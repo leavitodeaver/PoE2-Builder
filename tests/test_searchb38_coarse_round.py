@@ -1,0 +1,145 @@
+"""SEARCHB38: the coarse pass as its own round before the focus rounds (THE USER, 18 Dec: "a coarse pass that goes thru
+each part of the build and fills in everything ... after that's done, then the fine pass starts"). Pure: no PoB."""
+from __future__ import annotations
+
+import types
+
+from builder.search import coarse_fill, run as run_mod
+
+
+def _row(whole=False, filled=None, cut=None, steps=None, before=None, after=None):
+    return {"where": "round", "seconds": 1.0, "before": before or {"sockets": 5}, "after": after or {"sockets": 0},
+            "filled": filled or {}, "whole": whole, "cut": cut or [], "steps": steps or {"sweep": 1.0},
+            "rows": [["a row", 0.0]]}
+
+
+def _passes(monkeypatch, rows):
+    calls = []
+
+    def fake(search, end, where="task"):
+        calls.append(where)
+        return rows[min(len(calls), len(rows)) - 1]
+
+    monkeypatch.setattr(coarse_fill, "coarse_pass", fake)
+    return calls
+
+
+def test_round_switch_needs_the_coarse_pass(monkeypatch):
+    monkeypatch.setenv("POE2_SEARCH_COARSE_FILL", "0")
+    assert not coarse_fill.round_on()
+    monkeypatch.setenv("POE2_SEARCH_COARSE_FILL", "1")
+    assert coarse_fill.round_on()
+    monkeypatch.setenv("POE2_SEARCH_COARSE_ROUND", "0")
+    assert not coarse_fill.round_on()
+
+
+def test_until_whole_stops_once_the_build_is_whole(monkeypatch):
+    calls = _passes(monkeypatch, [_row(filled={"supports": {"2": ["A"]}}, cut=["gear"]),
+                                  _row(whole=True, filled={"supports": {"2": ["B"]}, "gear": ["Gloves"]})])
+    row = coarse_fill.until_whole(object(), 1e12)
+    assert len(calls) == 2 and row["whole"] and row["passes"] == 2
+    assert row["filled"] == {"supports": {"2": ["A", "B"]}, "gear": ["Gloves"]}
+    assert row["steps"] == {"sweep": 2.0} and row["where"] == "round"
+
+
+def test_until_whole_stops_when_a_pass_gains_nothing_and_nothing_was_cut(monkeypatch):
+    calls = _passes(monkeypatch, [_row(filled={"gear": ["Ring 1"]}), _row(), _row(filled={"gear": ["x"]})])
+    row = coarse_fill.until_whole(object(), 1e12)
+    assert len(calls) == 2 and not row["whole"] and row["filled"] == {"gear": ["Ring 1"]}
+
+
+def test_a_cut_pass_with_no_gain_gets_another_pass(monkeypatch):
+    calls = _passes(monkeypatch, [_row(cut=["sweep"]), _row(whole=True)])
+    assert coarse_fill.until_whole(object(), 1e12)["whole"] and len(calls) == 2
+
+
+def test_until_whole_is_held_to_its_pass_guard(monkeypatch):
+    calls = _passes(monkeypatch, [_row(filled={"gear": ["x"]}, cut=["sweep"])])
+    row = coarse_fill.until_whole(object(), 1e12)
+    assert len(calls) == coarse_fill.ROUND_PASSES and row["passes"] == coarse_fill.ROUND_PASSES
+
+
+class _Run:
+    """The bits of run.Run that coarse_round reads."""
+
+    def __init__(self, raw_of):
+        self.payload, self.statuses, self.recorded, self.task_close = {}, [], [], 7.5
+        self.raw_of, self.t = raw_of, 0.0
+        self.tasks_seen = []
+        self.request = types.SimpleNamespace(objective="dps")
+
+    def elapsed(self):
+        return self.t
+
+    def should_cancel(self):
+        return False
+
+    def task_seed(self, seed):
+        return seed
+
+    def emit(self, kind, **data):
+        self.statuses.append(data.get("message"))
+
+    def _tasks(self, pool, tasks):
+        self.tasks_seen = tasks
+        self.t += 40.0
+        self.task_close = 0.0  # (a coarse task that ended early)
+        return [self.raw_of(args) for _, args in tasks]
+
+    def _record(self, raw):
+        self.recorded = list(raw)
+        return [r for r in raw if isinstance(r, dict)]
+
+    line_state = run_mod.Run.line_state
+    state_for = run_mod.Run.state_for
+    coarse_round = run_mod.Run.coarse_round
+
+    def keep_states(self, states, results):
+        for r in results:
+            states[(r["label"], "dps")] = r["state"]
+
+
+class _Skel:
+    def __init__(self, label):
+        self.label = label
+
+    def as_dict(self):
+        return {"label": self.label}
+
+
+def test_the_coarse_round_runs_one_coarse_only_task_per_skeleton_and_goal_and_feeds_every_replica():
+    run = _Run(lambda args: {"label": args["skeleton"]["label"], "state": {"filled": args["skeleton"]["label"]},
+                             "coarse": {"seconds": 12.0, "whole": True}})
+    states = {("A", "dps"): {"x": 1}, ("B", "dps"): {"x": 2}}
+    lines: dict = {}
+    assert run.coarse_round(None, [_Skel("A"), _Skel("B")], 3, ["dps", "dps", "dps"], lines, states, 300.0)
+    assert len(run.tasks_seen) == 2
+    args = run.tasks_seen[0][1]
+    assert args["coarse_only"] is True and args["seconds"] == 300.0 and args["state"] == {"x": 1}
+    assert {lines[("A", r, "dps")]["filled"] for r in range(3)} == {"A"}
+    assert lines[("B", 2, "dps")] == {"filled": "B"}
+    assert [r["round"] for r in run.coarse_rows] == ["coarse", "coarse"]
+    assert run.coarse_round_seconds == 40.0
+    assert run.task_close == 7.5  # (the focus rounds' measured close-out stays theirs)
+
+
+def test_the_coarse_round_skips_when_no_time_is_left():
+    run = _Run(lambda args: None)
+    run.t = 298.0
+    assert not run.coarse_round(None, [_Skel("A")], 1, ["dps"], {}, {("A", "dps"): {}}, 300.0)
+    assert run.tasks_seen == []
+
+
+def test_a_failed_coarse_task_leaves_its_line_as_it_was():
+    run = _Run(lambda args: None)
+    lines = {("A", 0, "dps"): {"old": True}}
+    assert run.coarse_round(None, [_Skel("A")], 1, ["dps"], lines, {}, 300.0)
+    assert lines == {("A", 0, "dps"): {"old": True}}
+
+
+def test_optimize_task_takes_the_coarse_only_switch():
+    import inspect
+
+    from builder.search import inner
+
+    assert "coarse_only" in inspect.signature(inner.optimize_task).parameters

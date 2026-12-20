@@ -861,6 +861,56 @@ class Run:
     def lineage(self, result: dict) -> tuple[str, str]:
         return result["label"], result.get("goal") or self.request.objective
 
+    def coarse_round(self, pool: EnginePool, alive: list, replicas: int, goals: list, lines: dict, states: dict,
+                     end: float) -> bool:
+        """(SEARCHB38, THE USER 18 Dec: "we need a coarse pass that goes thru each part of the build and fills in
+        everything ... after that's done, then the fine pass starts ... everything that the fine pass doesn't finish by
+        the end of the time limit should still get a note on the results page") The coarse ROUND, before focus round 0:
+        one coarse-only task (inner.optimize_task coarse_only) per alive skeleton and distinct goal, from the state its
+        replica 0 would start from, running the coarse pass until the line is whole. Its seconds: everything up to the
+        focus stage's `end` (the pass ends early once whole; the time limit cuts the FINE pass, never this one, except
+        that it can't outrun the focus stage itself: what it leaves open is finalize's coarse fill's and the results
+        page's notes, coarse_fill.safety_net_notes). The focus rounds then share what is left. Its result becomes every
+        replica's line on that skeleton and goal (replicas would only repeat a deterministic fill). True when it ran."""
+        seconds = end - self.elapsed()
+        if not alive or seconds <= 5 or self.should_cancel():
+            return False
+        tasks, owners = [], []
+        for i, s in enumerate(alive):
+            seen: dict[str, int] = {}
+            for r in range(replicas):
+                goal = goals[r]
+                if (goal or "") in seen:
+                    owners[seen[goal or ""]][1].append(r)
+                    continue
+                state = self.line_state(lines, states, s.label, r, goal)
+                if state is None:
+                    continue
+                seen[goal or ""] = len(tasks)
+                owners.append((s.label, [r], goal))
+                tasks.append(("builder.search.inner:optimize_task", {
+                    "payload": self.payload, "skeleton": s.as_dict(), "seconds": seconds,
+                    "seed": self.task_seed(7907 * (r + 1) + i), "state": state, "goal": goal, "full": FOCUS_FULL_DPS,
+                    "coarse_only": True}))
+        if not tasks:
+            return False
+        self.emit("status", message=f"Filling every part of the best {len(alive)} skeleton(s) first (the coarse pass, "
+                                    f"up to {seconds:.0f}s)")
+        started, close = self.elapsed(), getattr(self, "task_close", None)
+        raw = self._tasks(pool, tasks)
+        if close is not None:  # (a coarse task ends early once whole: its close-out isn't a fine-pass task's, PERF186)
+            self.task_close = close
+        for (label, reps, goal), result in zip(owners, raw):
+            if isinstance(result, dict) and result.get("state") is not None:
+                for r in reps:
+                    lines[(label, r, goal or "")] = result["state"]
+        self.coarse_rows = [*getattr(self, "coarse_rows", []), *(
+            {**r["coarse"], "line": r.get("label"), "round": "coarse"}
+            for r in raw if isinstance(r, dict) and r.get("coarse"))]
+        self.coarse_round_seconds = round(self.elapsed() - started, 2)
+        self.keep_states(states, self._record(raw))
+        return True
+
     def keep_states(self, states: dict, results: list[dict]) -> None:
         """Where each (skeleton, goal) line of searches continues: the request's goal from the best
         result on it, any other goal from its own searches' best on that goal."""
@@ -1435,6 +1485,8 @@ class Run:
                 self.emit("status", message=f"Improving the best {len(alive)} skeleton(s) with {replicas} search(es) each "
                                             f"for {focus_seconds:.0f}s" + self.boss_share(goals))
                 end = self.elapsed() + focus_seconds
+                coarse_round = coarse_fill.round_on() and self.coarse_round(pool, alive, replicas, goals, lines, states,
+                                                                            end)
                 for focus_round in range(FOCUS_ROUNDS):
                     seconds = (end - self.elapsed()) / (FOCUS_ROUNDS - focus_round)
                     # (PERF186 row 3) the round ends on its own deadline: its tasks' close-out, measured last round, comes
@@ -1456,7 +1508,8 @@ class Run:
                         "last": focus_round == FOCUS_ROUNDS - 1})  # (SEARCH35: inner.LINE_REGROW in the line's last task)
                         for i, s in enumerate(alive) for r in range(replicas)]
                     if coarse_fill.on():  # (SEARCHB34: every line filled whole first; later rounds top up what opened)
-                        window = (coarse_fill.planned_seconds(self.seconds, seconds) if focus_round == 0
+                        window = (coarse_fill.planned_seconds(self.seconds, seconds)
+                                  if focus_round == 0 and not coarse_round  # (SEARCHB38: the round filled them first)
                                   else coarse_fill.TOPUP_SHARE * seconds)
                         for _, args in tasks:
                             args["coarse"] = window

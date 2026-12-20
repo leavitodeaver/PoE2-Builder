@@ -94,6 +94,58 @@ def on() -> bool:
     return os.environ.get("POE2_SEARCH_COARSE_FILL", "0") == "1"
 
 
+def round_on() -> bool:
+    """POE2_SEARCH_COARSE_ROUND (ON with the coarse pass; "0" off: the coarse pass inside the first focus round's tasks,
+    as before). THE USER, 18 Dec: "we need a coarse pass that goes thru each part of the build and fills in everything
+    ... after that's done, then the fine pass starts": the coarse pass runs as its OWN round, after the halving and
+    before focus round 0, until each line is whole; the focus rounds get what is left of the total."""
+    return on() and os.environ.get("POE2_SEARCH_COARSE_ROUND", "1") != "0"
+
+
+# (SEARCHB38) The coarse round's passes per task: a pass runs every step once (each in its share of the window), so a
+# step a pass cut, or a part a later step opened, gets another pass. It stops when the build is whole, when a pass
+# filled nothing and no step was cut (nothing left that a repeat would reach: coarse_tried bars a repeat at the same
+# state), or at the window's end. LOW: a guard against a loop that fills one part a pass forever.
+ROUND_PASSES = 6
+
+
+def until_whole(search: Any, end: float, where: str = "round") -> dict:
+    """coarse_pass repeated until the build is whole, a pass makes no progress, or `end`. One row like coarse_pass's:
+    `seconds` the total, `before` the first pass's counts, `after` / `whole` / `cut` the last pass's, `filled` merged,
+    `steps` summed, `passes` the count, `rows` the passes' rows (first 20)."""
+    started = clock.now()
+    rows: list[dict] = []
+    while clock.now() < end and len(rows) < ROUND_PASSES:
+        row = coarse_pass(search, end, where)
+        rows.append(row)
+        if row.get("whole") or (not row.get("filled") and not row.get("cut")):
+            break
+    if not rows:
+        found = census(search)
+        return {"where": where, "seconds": 0.0, "before": _counts(found), "after": _counts(found), "filled": {},
+                "whole": whole(found), "cut": list(STEPS), "steps": {}, "rows": [], "passes": 0}
+    filled: dict[str, Any] = {}
+    steps: dict[str, float] = {}
+    for row in rows:
+        for step, got in (row.get("filled") or {}).items():
+            if isinstance(got, dict) and isinstance(filled.get(step), dict):
+                merged = dict(filled[step])
+                for key, picks in got.items():
+                    merged[key] = list(dict.fromkeys([*(merged.get(key) or []), *(picks or [])]))
+                filled[step] = merged
+            elif isinstance(got, list) and isinstance(filled.get(step), list):
+                filled[step] = list(dict.fromkeys([*filled[step], *got]))
+            else:
+                filled[step] = got
+        for step, sec in (row.get("steps") or {}).items():
+            steps[step] = round(steps.get(step, 0.0) + float(sec or 0.0), 2)
+    last = rows[-1]
+    return {"where": where, "seconds": round(clock.now() - started, 2), "before": rows[0].get("before"),
+            "after": last.get("after"), "filled": filled, "whole": bool(last.get("whole")), "cut": last.get("cut") or [],
+            "steps": steps, "passes": len(rows),
+            "rows": [r for row in rows for r in (row.get("rows") or [])][:20]}
+
+
 def probes_on() -> bool:
     """POE2_SEARCH_COARSE_PROBES=1 (with the coarse pass on): each probe task coarse-fills its line at its end, so the
     halving cut compares whole builds (a support-hungry skeleton no longer loses the cut for want of supports)."""
