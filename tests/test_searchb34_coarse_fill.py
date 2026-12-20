@@ -822,3 +822,17 @@ def test_cheap_picks_switch_off_resolves_every_pick(search, monkeypatch):
     _two_routes(search)
     coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
     assert all(c[2] for c in search.calls if c[0] == "commit")
+
+
+def test_the_supports_step_sweeps_outside_its_kept_stop(search, monkeypatch):
+    # (POE2T35021: a set the sweep kept was put back by the step's kept_stop, which read the step's start on another settle)
+    order = []
+    monkeypatch.setattr(coarse_fill, "sweep", lambda search, end, kinds=None: order.append("sweep") or {})
+
+    def kept_stop(search, end, phase, fn, *args):
+        order.append(("kept_stop", phase))
+        return None, True
+
+    monkeypatch.setattr(inner, "kept_stop", kept_stop)
+    coarse_fill._supports(search, coarse_fill.clock.now() + 100.0, [], True)
+    assert order == ["sweep", ("kept_stop", "supports (coarse)")]

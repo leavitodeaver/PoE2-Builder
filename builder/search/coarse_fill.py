@@ -232,7 +232,6 @@ def _supports(search: Any, end: float, rows: list, open_parts: bool = True) -> d
             if clock.now() < end and hasattr(gems, "optimize_supports"):
                 gems.optimize_supports(end, 12, False)
             return True
-        sweep(search, end)  # (anything still open: the cheap sweep first)
         start = clock.now()
         if gems_module.ROLE_SEED_SPELL and getattr(gems, "granted_meta_groups", lambda: [])():
             gems.granted_meta_round(start + (end - start) * gems_module.ROLE_SEED_SHARE, fill=False)
@@ -245,6 +244,12 @@ def _supports(search: Any, end: float, rows: list, open_parts: bool = True) -> d
             gems.optimize_supports(end, 12, False)
         return True
 
+    # (SEARCHB37, POE2T35021: Sandblast's resolved set (+0.016) was kept by the sweep inside this step, then the step's
+    # window stop fired and kept_stop compared with the score the step began on, read on another settle (ROLES16's
+    # gap), and put the set back. The sweep watches its own window and moves the boundary after each set it keeps:
+    # it runs first, outside the kept_stop)
+    if open_parts:
+        sweep(search, end)  # (anything still open: the cheap sweep first)
     inner.kept_stop(search, end, "supports (coarse)", fill)
     # (POE2T33861: the hard stop usually cuts light_fill before it returns its picks, while kept_stop keeps the picks it
     # made (17 -> 9 open sockets reported as "0 filled"): the picks are read from each group's gems, before and after)
