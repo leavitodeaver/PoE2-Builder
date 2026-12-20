@@ -7550,16 +7550,18 @@ def seed_task(engine: Any, report: Any, payload: dict) -> dict:
             "notes": notes}
 
 
-def code_skeleton(engine: Any, ctx: Context, xml: str) -> tuple[Skeleton | None, list[str]]:
+def code_skeleton(engine: Any, ctx: Context, xml: str, central: str | None = None) -> tuple[Skeleton | None, list[str]]:
     """(SEARCH45: seed_task's import path, shared with gate4.fair_reference, SPEED8 / COV63) a build's PoB XML loaded on
     `engine`: its skeleton (seed_skeleton) with the passive points it spends beyond the standard budget granted
     (import_points, up to MAX_EXTRA_POINTS), and the notes; (None, why) when the request rules it out. The first of
-    code_skeletons' seeded starts."""
-    found, notes = code_skeletons(engine, ctx, xml)
+    code_skeletons' seeded starts. (MAINRULE3) `central`: the skill to set the build up around (gate4's reference: its own
+    main, which the retired request.main_skill carried before MAINRULE2), else the request's / the code's."""
+    found, notes = code_skeletons(engine, ctx, xml, central=central) if central else code_skeletons(engine, ctx, xml)
     return (found[0] if found else None), notes
 
 
-def code_skeletons(engine: Any, ctx: Context, xml: str, free_main: list | None = None) -> tuple[list[Skeleton], list[str]]:
+def code_skeletons(engine: Any, ctx: Context, xml: str, free_main: list | None = None,
+                   central: str | None = None) -> tuple[list[Skeleton], list[str]]:
     """code_skeleton's import path with every seeded start (SEARCHD4: seed_skeletons, the re-plan's other start after
     the first), each with the import_points; ([], why) when the request rules the build out. `free_main` (seed_task's:
     the screen shortlist) adds the free choice of main skill when the request names none (SEARCHD4; THE USER 28 Nov);
@@ -7569,7 +7571,7 @@ def code_skeletons(engine: Any, ctx: Context, xml: str, free_main: list | None =
     engine.call("loadXml", xml=xml)
     pasted_items.correct_loaded(engine.call, ctx.unique_gaps)  # (SEEDFIX1: the code's items as setup_seed reads them)
     facts = engine.call("facts", fields=[])
-    found, notes = seed_skeletons(ctx, facts)  # (SEARCHD4: the re-plan's other seeded start after the first)
+    found, notes = seed_skeletons(ctx, facts, central) if central else seed_skeletons(ctx, facts)  # (SEARCHD4: the re-plan's other seeded start after the first)
     if found and free_main is not None and not ctx.request.main_skill and not ctx.request.focus             and not getattr(getattr(ctx.request, "origin", None), "central_skill", None):  # (MAINRULE2: Continue)  # (SEARCHD4: a free
         readings = paste_readings(engine, facts, found[0].main_skill)  # choice; never in a focus run)
         free, said = free_main_skills(ctx, facts, found[0], readings, free_main)

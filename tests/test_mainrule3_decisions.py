@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from builder.request.schema import BuildRequest
 from builder.search import involvement, run, skeletons
 
 
@@ -81,3 +82,28 @@ def test_q3_a_continue_run_that_changes_its_central_skill_says_so_with_both_numb
     assert "Spark is a required skill, so it stays in the build beside Frost Bomb" in run.main_change_note(
         required, seed, final)
     assert run.main_change_note(request, seed, {**final, "skeleton": {"main_skill": "Spark"}}) is None
+
+
+def test_row4_a_gate_reference_is_scored_around_its_own_main(monkeypatch):
+    """(MAINRULE3 row 4) gate4.reference_request's main_skill folds into the required skills (MAINRULE2), so
+    reference_skeleton read None: the import path took the code's SAVED main (a SEARCH46 reference whose saved main deals
+    nothing lost its damaging group) and the fallback enumerated [None]. The reference's own main is now the hint."""
+    import importlib.util
+    import types
+
+    from builder import ROOT
+    from builder.search import inner, skeletons as sk
+
+    spec = importlib.util.spec_from_file_location("gate4", ROOT / "benchmarks" / "gate4.py")
+    gate4 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate4)
+    request = BuildRequest(main_skill="Ice Nova", require={"passives": []})
+    assert request.main_skill is None and gate4.reference_central(request) == "Ice Nova"
+    seen = []
+    monkeypatch.setattr("builder.search.context.context_for",
+                        lambda payload: types.SimpleNamespace(request=types.SimpleNamespace(main_skill=None)))
+    monkeypatch.setattr(gate4, "Context", lambda payload: None)
+    monkeypatch.setattr(inner, "code_skeleton", lambda engine, ctx, xml, central=None: seen.append(central) or (None, ["ruled out"]))
+    monkeypatch.setattr(sk, "enumerate_skeletons", lambda ctx, names: (seen.append(names) or ["enumerated"], []))
+    assert gate4.reference_skeleton(None, {}, "<xml/>", "Ice Nova") == "enumerated"
+    assert seen == ["Ice Nova", ["Ice Nova"]]

@@ -200,7 +200,8 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     from builder.search.inner import Search, adopt_code_items, boss_config, boss_stats, uptime_drift
 
     payload = make_payload(request)
-    skeleton = reference_skeleton(engine, payload, xml)
+    central = reference_central(request)  # (MAINRULE3: the reference's own main, its central skill)
+    skeleton = reference_skeleton(engine, payload, xml, central) if central else reference_skeleton(engine, payload, xml)
     search = Search(engine, None, payload, skeleton.as_dict(), 0, full=True)
     build = search.build
     build.objective.groups_enforced = False  # (a reference is scored as it stands: SEARCH38)
@@ -292,18 +293,29 @@ def credit_extra_points(search, request: BuildRequest) -> int:
     return over
 
 
-def reference_skeleton(engine: PobEngine, payload: dict, xml: str):
+def reference_central(request: BuildRequest) -> str | None:
+    """(MAINRULE3) The skill a reference is scored around: reference_request's main_skill, the reference's saved main or
+    (SEARCH46) its damaging group's skill. Since MAINRULE2 (THE USER 19 Dec: no main-skill category) main_skill folds into
+    the REQUIRED skills and reads None, so it is the first required skill (reference_request requires no other skill)."""
+    return getattr(request, "main_skill", None) or next(iter(getattr(request.require, "skills", None) or []), None)
+
+
+def reference_skeleton(engine: PobEngine, payload: dict, xml: str, central: str | None = None):
     """(SEARCH45; COV63 / SPEED8) a reference's skeleton by the import path first, as a pasted build gets it
     (inner.code_skeleton: seed_skeleton, with the passive points it spends beyond the standard budget granted; b03's
     weapon default attack, which enumerate_skeletons refuses; 2b75e's one extra point), the search's own enumeration as
-    the fallback (the import path rules the build out)."""
+    the fallback (the import path rules the build out). (MAINRULE3) `central` (reference_central): the reference's own
+    main as the central skill, as request.main_skill gave it before MAINRULE2's fold (without it the import path took
+    the code's SAVED main: a SEARCH46 reference whose saved main deals nothing lost its damaging group as the main, and
+    the fallback enumerated [None])."""
     from builder.search.context import context_for
     from builder.search.inner import code_skeleton
     from builder.search.skeletons import enumerate_skeletons
 
-    skeleton, why = code_skeleton(engine, context_for(payload), xml)
+    ctx = context_for(payload)
+    skeleton, why = code_skeleton(engine, ctx, xml, central) if central else code_skeleton(engine, ctx, xml)
     if skeleton is None:
-        main = context_for(payload).request.main_skill
+        main = central or ctx.request.main_skill
         found, problems = enumerate_skeletons(Context(payload), [main])
         if not found:
             # (SEARCH60: NINJA1's cea20271f4, main Volcano, ended in a bare IndexError in both arms) say why
@@ -648,7 +660,7 @@ def main() -> None:
               f"PoB's own (before our models) were {fair['pob_floors']}", flush=True)
         # (SEARCH68) the main-skill reading goes with the reference: the rows below run outside this function (since
         # the memory retry wrapped it), where saved_main / main_group don't exist (POE2T12214 / 12217 / 12227: NameError)
-        fair["reference_main"] = {"skill": request.main_skill, "saved": saved_main, "group": main_group,
+        fair["reference_main"] = {"skill": reference_central(request), "saved": saved_main, "group": main_group,
                                   "active": main_active}
         return (path.stem, request, reference_dps, fair)
 
