@@ -282,7 +282,7 @@ def test_finalize_reads_the_guide_on_the_delivered_state():
 
     from builder.search import play_guide
 
-    assert "play, open_sockets = guide_on_delivered(search, trace)" in inspect.getsource(inner.finalize_task)
+    assert "play, open_sockets = guide_on_delivered(search, trace, hard)" in inspect.getsource(inner.finalize_task)
     assert "play_guide.guide(search)" not in inspect.getsource(inner.finalize_task)
     assert "fresh_base_on() if fresh_base is None else fresh_base" in inspect.getsource(play_guide.guide)
 
