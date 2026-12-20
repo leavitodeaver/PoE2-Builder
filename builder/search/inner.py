@@ -410,6 +410,11 @@ SETTLE_CHOOSE_ONCE = os.environ.get("POE2_SEARCH_SETTLE_CHOOSE_ONCE", "1") != "0
 # took 162.3 s. SETTLE_NOISE_CHANGED: Search.settle reports a round that moved only numbers within noise (the test
 # above) as no change; the moved numbers stay installed. POE2_SEARCH_SETTLE_NOISE_CHANGED=0: as before.
 SETTLE_NOISE_CHANGED = os.environ.get("POE2_SEARCH_SETTLE_NOISE_CHANGED", "1") != "0"
+# (PERF190 round 2 row 2) In finalize (finalize_task sets search.weigh_reuse_on), weigh_uptimes keeps its last weighing
+# when the build is the same within noise since it (Search._weigh_reuse's test). Not in the search: its gear trials
+# reweigh after every put, a new build each time, and the key's export would only add cost there. A weighing with no
+# part-time effect to weigh is not remembered (nothing to save). POE2_SEARCH_WEIGH_REUSE=0: every weighing afresh.
+WEIGH_REUSE = os.environ.get("POE2_SEARCH_WEIGH_REUSE", "1") != "0"
 DISTANCE_SETTLES = 4  # (SEARCH41) settle rounds per boss-distance candidate at most, where the choice is final
 # (finalize_task, fresh_score, gate4's fair scoring: Search.distance_settles); mid-search one settle, as before: the
 # manager's 26 Nov bar (~2-3% of a pass) was missed (POE2T7561, b16: +35 s on a ~80 s conditions round)
@@ -5874,6 +5879,9 @@ class Search:
             # of the Warrior 59.9% vs 82.5%; 2b75d's reference 309 s vs 79 s). Done first, before anything is measured,
             # so the weighing reads one state (a slot crossing gear.FLASK_ON switches here, not mid-weighing)
             self.gear.sync_flasks()
+        reuse = WEIGH_REUSE and getattr(self, "weigh_reuse_on", False)  # (finalize only: finalize_task sets it)
+        if reuse and self._weigh_reuse():  # (PERF190 round 2 row 2: nothing moved past noise since the last one)
+            return
         objective.uptime_factor, objective.floor_deltas = 1.0, []
         objective.flask_uptime_factor = 1.0  # (FINALIZE11: flasks.FIGHT_FLASK_ONCE, the flask / charm slots' part)
         self.uptime_rows, self.uptime_cache, self.uptime_floor = [], {}, {}
@@ -5922,6 +5930,64 @@ class Search:
         # (SEARCH52; RAMP2's ask, the manager 1 Dec 00:19) the last WEIGHED headline, for fight_ramp.real_fight: at its
         # evidence step objective.dps holds no part-time weighing yet (RAMP1's gap: 2b75e read 184,496 vs 140,630)
         self.build.weighed_dps = objective.dps(self.build.stats)
+        if reuse:
+            self._weigh_mark(effects)
+
+    def _weigh_key(self) -> tuple | None:
+        """(PERF190, WEIGH_REUSE) What a weighing's reuse must find unchanged: the build's PoB code (items, tree, gems,
+        configuration: a hash of exportXml) and settle_shape (the main choice, presses, the assumption mods' shapes).
+        None for a stand-in without them."""
+        import hashlib
+
+        if not callable(getattr(self, "settle_shape", None)):
+            return None
+        xml = (self.build.call("exportXml") or {}).get("xml") or ""
+        return hashlib.blake2b(xml.encode("utf-8", "replace"), digest_size=16).hexdigest(), self.settle_shape()
+
+    def _weigh_mark(self, effects: dict) -> None:
+        """(PERF190, WEIGH_REUSE) Remember the weighing just made: its key, score, DPS and each effect's uptime."""
+        objective = self.build.objective
+        key = self._weigh_key() if any(not info.get("in_stats") for _, info in effects.values()) else None
+        self._weigh_last = None if key is None else {
+            "key": key, "score": self.build.score, "dps": objective.dps(self.build.stats),
+            "ups": {var: up for var, (up, _) in effects.items()},
+            "in_stats": {var for var, (_, info) in effects.items() if info.get("in_stats")},
+            "state": (objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas)}
+        self.weigh_reused = getattr(self, "weigh_reused", 0)
+
+    def _weigh_reuse(self) -> bool:
+        """(PERF190 round 2 row 2, WEIGH_REUSE) Keep the last weighing when the build is the same within noise since it:
+        the same _weigh_key, the same part-time effects, the score (still under the last weighing's factors) and the DPS
+        moved by under EPSILON, and every effect's uptime moved so little that its share u + (1 - u) x r moves by under
+        EPSILON (|du| x |1 - r|, r its last ratio; the score doesn't hold the uptimes). The weighing's rows, notes, factors
+        and floors stay as they are and the score is read again. THE USER's 19 Dec build: ~60 s a weighing (PERF189 /
+        PERF190's POE2T35446 / 35452: the finish pass's conditions round weighs, then its "uptimes" step weighs the same
+        state again). True when reused."""
+        last = getattr(self, "_weigh_last", None)
+        if not last:
+            return False
+        build, objective = self.build, self.build.objective
+        if (objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas) != last["state"]:
+            return False  # (something set the factors since: a restore, another weighing path)
+        effects = _part_time(self)
+        if set(effects) != set(last["ups"]):
+            return False
+        for var, (up, _) in effects.items():
+            if var in last["in_stats"]:
+                continue
+            ratio = bounded_ratio((self.uptime_cache.get(var) or (1.0,))[0])
+            if abs(up - last["ups"][var]) * abs(1.0 - ratio) >= EPSILON:
+                return False
+        score = objective.score(build.stats)
+        dps = objective.dps(build.stats)
+        if abs(score - last["score"]) >= EPSILON or abs(dps - last["dps"]) > EPSILON * abs(last["dps"]):
+            return False
+        if self._weigh_key() != last["key"]:
+            return False
+        build.score = score
+        build.weighed_dps = dps
+        self.weigh_reused = getattr(self, "weigh_reused", 0) + 1
+        return True
 
     def floor_without(self, live: dict, on_stats: dict | None) -> list[dict]:
         """The stats that change with every part-time effect off at once (the floors count an effect only at full uptime,
@@ -9552,6 +9618,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search = Search(engine, report, payload, skeleton, 1, full=True)
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)
     search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: and each stat-set option)
+    search.weigh_reuse_on = True  # (PERF190 round 2 row 2: WEIGH_REUSE, finalize's repeated weighings of one state)
     search.load(state)
     line_resume = search.resume_step  # (FINALIZE1: where the line's last pass stopped, for spent_spirit_row)
     search.resume_step, search.line_passes = None, 0  # (its polish starts a sweep pass, as before M1)
