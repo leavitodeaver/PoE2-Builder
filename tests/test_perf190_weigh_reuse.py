@@ -135,6 +135,7 @@ def rest_at(monkeypatch, w, rest):
 
 
 def test_weigh_rest_a_build_short_of_rest_is_brought_to_rest_and_reused(monkeypatch):
+    monkeypatch.setattr(inner, "WEIGH_REST", True)
     """(round 3, WEIGH_REST; POE2T35469) the same build read 0.09% off the last weighing, its models short of rest: at
     rest it reads the weighing's own DPS, and the weighing is kept, the score read at rest under its factors."""
     w = W()
@@ -149,6 +150,7 @@ def test_weigh_rest_a_build_short_of_rest_is_brought_to_rest_and_reused(monkeypa
 
 
 def test_weigh_rest_at_rest_off_by_more_than_noise_weighs_afresh(monkeypatch):
+    monkeypatch.setattr(inner, "WEIGH_REST", True)
     w = W()
     rested = w.dps_now
     w.mark(None)
@@ -160,6 +162,7 @@ def test_weigh_rest_at_rest_off_by_more_than_noise_weighs_afresh(monkeypatch):
 
 
 def test_weigh_rest_checks_the_key_before_resting(monkeypatch):
+    monkeypatch.setattr(inner, "WEIGH_REST", True)
     w = W()
     w.mark(None)
     w._weigh_last["on"] = w.dps_now
@@ -178,3 +181,10 @@ def test_weigh_rest_off_compares_as_it_stands(monkeypatch):
     w.dps_now *= 1 + 9e-4
     rest_at(monkeypatch, w, rested)
     assert w._weigh_reuse() is False
+
+
+def test_weigh_rest_is_off_by_default():
+    import os
+
+    if os.environ.get("POE2_SEARCH_WEIGH_REST") is None:
+        assert inner.WEIGH_REST is False

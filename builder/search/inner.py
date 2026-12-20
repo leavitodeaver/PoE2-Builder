@@ -425,8 +425,11 @@ WEIGH_FACTORS = os.environ.get("POE2_SEARCH_WEIGH_FACTORS", "1") != "0"
 # weighing's DPS, the settles in between having left the models short of rest (UPKEEP_REST, 0.1%). WEIGH_REST: the reuse
 # first brings the models to rest (_models_at_rest, a fresh weighing's own first act) and compares that DPS, at uptime
 # factor 1, with the last weighing's own (its `on`; POE2T35466: the two read 83,831.4408 / 83,831.4456).
-# POE2_SEARCH_WEIGH_REST=0: the score / DPS as they stand (WEIGH_FACTORS alone).
-WEIGH_REST = os.environ.get("POE2_SEARCH_WEIGH_REST", "1") != "0"
+# OFF BY DEFAULT (POE2T35470 / 35471): it skipped that weighing (57.4 -> 2.3 s) but delivered 83,520.006 where the
+# build delivers 83,443.931 (+0.09%, an OVERCOUNT): the build alternates between two states as the models are applied
+# again (finish_to_rest read 83,519 / 83,444 and the lower-of-two guard delivered the lower); the reuse's fewer applies
+# left it on the higher one, the finish read "at rest" and the guard never saw the lower. POE2_SEARCH_WEIGH_REST=1: on.
+WEIGH_REST = os.environ.get("POE2_SEARCH_WEIGH_REST", "0") == "1"
 # (PERF190 round 3 row 1) A conditions round chose the calculated skill twice when its play choices moved: once after
 # them, and again after the settle that followed found nothing changed (the same state the first choice ended in):
 # THE USER's finish pass, 48.2 s for the two, 20 settles (POE2T35466). CONDITIONS_CHOOSE_ONCE: in finalize
