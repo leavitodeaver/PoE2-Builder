@@ -126,7 +126,7 @@ def planned_seconds(asked: float, task_seconds: float) -> float:
 def open_sockets(search: Any) -> list[dict]:
     """Every fillable group with an open support socket: {index, skill, open, kind}. The groups Gems.fill_targets names
     with the side groups (main, meta, granted meta, side, free), enabled ones only."""
-    gems = search.gems
+    gems = getattr(search, "gems", None)  # (a stand-in Search with no Gems: nothing to fill, test_searchb36_arm_first)
     out = []
     try:
         targets = gems.fill_targets(side=True)
