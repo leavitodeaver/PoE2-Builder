@@ -39,10 +39,13 @@ def test_a_socketed_gem_is_still_cast_by_hand(monkeypatch):
     assert _use(OWN, [LINE], monkeypatch).by_hand
 
 
-def test_the_item_curse_is_flagged_for_its_mana_at_its_trigger_rate(monkeypatch):
+def test_the_item_curse_is_flagged_and_costs_no_mana(monkeypatch):
+    # (GEMR39, RESEARCH130 Q3: the mod grants no skill, so its trigger pays nothing; GEMR37 charged each trigger)
     use = _use(ITEM, [LINE], monkeypatch, blocks=0.07)
-    assert use.item and use.rate == pytest.approx(0.07) and "R60-4" in use.how and "once a duration" in use.how
-    assert not _use(ITEM, [], monkeypatch).item  # (an unread trigger keeps the old charge)
+    assert use.item and use.rate == pytest.approx(0.07) and "no Mana cost" in use.how
+    assert models.item_curse_paid(use) == 0.0
+    flat = _use(ITEM, [], monkeypatch)  # (an unread trigger is flagged too: never charged as a hand press)
+    assert flat.item and models.item_curse_paid(flat) == 0.0
 
 
 def test_side_mana_spend_charges_the_item_curse_at_its_triggers():
@@ -63,7 +66,9 @@ def test_side_mana_spend_charges_the_item_curse_at_its_triggers():
             return {"rates": [{"index": 2, "name": "Enfeeble", "manaCost": 41.0, "duration": 8.02}]}
 
     total, how = assumptions.side_mana_spend(B(), owned={})
-    assert total == pytest.approx(41.0 * 0.07) and "its own model" in how
+    assert total == pytest.approx(41.0 * 0.07) and "its own model" in how  # (the mechanism, at a given rate)
+    B.item_curse_rates = {"Enfeeble": 0.0}  # (GEMR39: what conditions records for an item curse now)
+    assert assumptions.side_mana_spend(B(), owned={})[0] == 0.0  # (its row's 41 Mana never charged)
 
 
 def _hit_use(groups, lines, speed=2.0, hit=100.0):
@@ -89,10 +94,11 @@ def test_a_chance_and_non_cursed_line():
     assert use.rate == pytest.approx(0.25) and use.share == pytest.approx(6 / (6 + 1 / 0.25))
 
 
-def test_an_item_curse_with_no_read_line_is_0_and_paid_once_a_duration():
-    assert _hit_use(TC, ["something else"])[0].share == 0.0
+def test_an_item_curse_with_no_read_line_is_0_and_never_paid():
+    unread = _hit_use(TC, ["something else"])[0]
+    assert unread.share == 0.0 and unread.item and models.item_curse_paid(unread) == 0.0
     use = _hit_use(TC, ["Curse Enemies with Temporal Chains on Hit"], speed=5.0)[0]
-    assert models.item_curse_paid(use) == pytest.approx(1 / 6)  # (5 hits a second, paid once a duration: LOW)
+    assert models.item_curse_paid(use) == 0.0  # (GEMR39, RESEARCH130 Q3: no skill, no cost; GEMR37 read 1 / 6)
 
 
 def test_a_line_pob_makes_no_skill_for_still_reads_its_hits():

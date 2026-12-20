@@ -5953,9 +5953,13 @@ def curse_rate_gap(meta: str, rate: float) -> bool:
 # triggers, MEDIUM); a "Non-Cursed" line lands only once the last has run out: D / (D + 1 / rate). No trigger source
 # (no Blocks, a main that doesn't hit): 0. A line with another event, or an item curse whose line isn't among the build's
 # texts: 0, said (no source: 0, the repo's rate rule); with no texts given at all (conditions' hand-cast list): flat.
-# Its Mana: each trigger pays (R60-4) at most once a duration while the boss is cursed (ITEM_CURSE_PAID: a trigger on an
-# already-cursed boss casting and paying is in no data, LOW; the strict every-trigger reading a row, the RESEARCH
-# question in OPEN_QUESTIONS).
+# Its Mana: NONE (GEMR39, RESEARCH130 Q3, MEDIUM-HIGH; an OVERCOUNT of cost before, GEMR37's per-trigger charge): the
+# mod grants no skill (Mods.GrantedEffectsPerLevel empty for every item curse row; no GrantedEffect "EnfeebleOnBlock"
+# exists) and applies the curse by its stat, with no skill use to pay for; poe2db's Rondel de Ezo lists no skill, level,
+# cost or cooldown (checked: RESEARCH130 Q3 + its poe2db pass, 19 Dec). R60-4's per-trigger cost stays for spells socketed
+# in META gems (Cast on Block and the like), which are skills. PoB still builds a group for it (ModParser 3643's
+# triggerExtraSkill) and that group's row carries the curse gem's manaCost: item_curse_paid gives 0, so side_mana_spend
+# charges it nothing. Every item curse is flagged `item` (read, unread or flat), so none falls back to a hand press.
 ITEM_CURSE_LINE = re.compile(r"^(?:(\d+(?:\.\d+)?)% chance to )?curse (non-cursed )?(?:enemies|targets) with "
                              r"(?:level \d+ )?(.+?) on ([a-z ]+?)(?:, with .*)?$", re.I)
 ITEM_CURSE_EVENTS = ("block", "hit")
@@ -5988,11 +5992,12 @@ def triggered_curse_up(rate: float, duration: float, uncursed: bool) -> float:
 def item_curse_use(name: str, lines, stats: dict, duration: float, lasts: str) -> "CurseUse":
     """(GEMR37, the note above) an item's own curse: triggered by its line, never by hand."""
     if not lines:
-        return CurseUse(name, 1.0, "triggered by its item: applied when needed (no lines given)", flat=True)
+        return CurseUse(name, 1.0, "triggered by its item: applied when needed (no lines given)", flat=True, item=True)
     found = item_curse_line(name, lines)
     if found is None or found[2] not in ITEM_CURSE_EVENTS:
         what = f"its line '{found[3][:60]}' has an event not modelled" if found else "its trigger line isn't read"
-        return CurseUse(name, 0.0, f"triggered by its item: {what}, so 0 (no source, the rate rule; a row to model)")
+        return CurseUse(name, 0.0, f"triggered by its item: {what}, so 0 (no source, the rate rule; a row to model)",
+                        item=True)
     chance, uncursed, event, line = found
     if event == "block":
         gain, how = energy_gain("Cast on Block", stats, "")
@@ -6008,15 +6013,13 @@ def item_curse_use(name: str, lines, stats: dict, duration: float, lasts: str) -
                                + (f" x {chance:.0%}" if chance < 1 else "") + f" = {rate:.3f} triggers a second), "
                                f"{lasts} each: {up:.0%} of the fight ("
                                + ("lands only once the last ran out" if uncursed else "each trigger reapplies it")
-                               + ", MEDIUM); no hand casts; it pays its Mana at most once a duration (R60-4; LOW)"),
+                               + ", MEDIUM); no hand casts; no Mana cost (the mod grants no skill: RESEARCH130 Q3)"),
                     duration=duration, rate=rate, item=True)
 
 
 def item_curse_paid(use: "CurseUse") -> float:
-    """(the note above) an item curse's paid casts a second: its triggers, at most one a duration (LOW)."""
-    if not use.item or use.rate <= 0:
-        return 0.0
-    return min(use.rate, 1 / use.duration) if use.duration > 0 else use.rate
+    """(the note above; GEMR39, RESEARCH130 Q3) an item curse's paid casts a second: none, the mod grants no skill."""
+    return 0.0
 
 
 def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
