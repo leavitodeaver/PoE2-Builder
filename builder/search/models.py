@@ -30686,18 +30686,22 @@ def crystal_impale_hit(row: dict, cold: bool) -> tuple[float, str]:
     the boss's resistances / Armour, and its <Type>EffMult is written only in its CALCS mode (CalcOffence 4210; the
     bridge's setRates runs CALCULATOR: POE2T31098 read it null), so the Cold part stays AFTER the boss's Cold resistance:
     the lower reading, an UNDERCOUNT of (1 / (1 - resistance)) - 1 (x1.67 at 40%), said. A row carrying ColdEffMult (none
-    today) is lifted by it. A row without the per-type fields (an older bridge): PoB's AverageDamage, the old reading."""
+    today) is lifted by it. (GEMR38, FIXUP6 L272 (a)) A row carrying the bridge's opt-in resistMult.Cold (fixup-2
+    c409d4f24: the Cold hit with the boss's Cold resistance over the same with it ignored, damage taken modifiers kept)
+    is lifted by that: the pre-resistance Cold hit. A row without the per-type fields (an older bridge): PoB's
+    AverageDamage, the old reading."""
     if "ColdHitAverage" not in row and "PhysicalHitAverage" not in row:
         return number(row.get("AverageDamage")), "PoB's AverageDamage (after the boss's resistances: the lower reading)"
     c = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100
     avg = lambda t: number(row.get(f"{t}HitAverage")) * (1 - c) + number(row.get(f"{t}CritAverage")) * c  # noqa: E731
-    eff = number(row.get("ColdEffMult"))
+    eff = number(row.get("ColdEffMult")) or number((row.get("resistMult") or {}).get("Cold"))
     cold_part = (avg("Cold") / eff if eff > 0 else avg("Cold")) if cold else 0.0
     phys = avg("Physical")
     if not cold:
         cold_how = "no Cold part (Crystalline Shards' Cold line absent)"
     elif eff > 0:
-        cold_how = f"its Cold {avg('Cold'):,.1f} / the boss's Cold multiplier {eff:.3f} = {cold_part:,.1f} before mitigation"
+        cold_how = (f"its Cold {avg('Cold'):,.1f} / the boss's Cold resistance factor {eff:.3f} = {cold_part:,.1f} before "
+                    "its resistance")
     else:
         cold_how = (f"its Cold {cold_part:,.1f} (after the boss's Cold resistance: PoB gives no multiplier to lift it, the "
                     f"lower reading)")

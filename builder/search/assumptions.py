@@ -9171,7 +9171,11 @@ def crystal_impale_sources(build: Build, choices: dict[str, float] | None = None
             uses = number(row.get("speed"))
         else:
             uses = conditions_mod.skill_use_rate(row, choices)[0]
-        sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot)["sets"] or []}
+        # (GEMR38, FIXUP6 L272 (a)) with a Cold part, ask the bridge for the boss's Cold resistance factor (fixup-2
+        # c409d4f24's opt-in resistMult) so the stored hit is the pre-resistance one
+        sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot,
+                                                      **({"resistMult": {"types": ["Cold"]}} if cold else {}))["sets"]
+                or []}
         hit = next((models.crystal_impale_hit(sets[k], cold)[0] for k in models.ICE_CRYSTAL_SETS[name]  # (GEMR12)
                     if k in sets and number(sets[k].get("AverageDamage")) > 0), 0.0)
         count, _ = crystal_explosion_count(build, name, index, spot,  # (GEM74, A61-5: explosions on the boss a use)
