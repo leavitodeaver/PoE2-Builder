@@ -544,6 +544,10 @@ CHARM_OWN_STUNS = os.environ.get("POE2_CHARM_OWN_STUNS", "1") != "0"  # (MECHC86
 # finds a refresh, they would lengthen each use: a higher reading). Cached per commit (build.commits), slot and item.
 # =0: the live reading, as before (the flip).
 OWN_OFF = os.environ.get("POE2_CHARM_OWN_OFF", "1") != "0"
+# (PERF188 row 3; POE2T35432, THE USER's reference build: chargeGainSlotOff took 137 s of 5 settles' 276 s, ~0.8 s a call
+# = two recalculations, 3 such charms read at each assumptions pass) the slots one reading needs go to the bridge in one
+# chargeGainSlotsOff call (each read with only its own slot off, as before). POE2_CHARM_OFF_BATCH=0: one call a slot.
+SLOTS_OFF_BATCH = os.environ.get("POE2_CHARM_OFF_BATCH", "1") != "0"
 OWN_OFF_TRIGGER = re.compile(r"used when you (?:become (?:ignited|frozen|shocked|poisoned|stunned)|start bleeding|"
                              r"are affected by a slow|take (?:fire|cold|lightning|chaos|physical) damage from a hit)", re.I)
 OWN_OFF_KEYS = ("enemySkillTime", "stunThreshold", "stunAvoid", "stunAvoidNoCharm", "takenByType", "evade", "block",
@@ -561,7 +565,7 @@ def own_off_readings(build, gain: Charges, data: dict, kills: float, boss: str |
     cache = getattr(build, "_own_off_cache", None)
     if not isinstance(cache, dict):
         cache = {}
-    pairs = []
+    wanted = []  # (slot, raw, key, the cached reading or None)
     for slot in CHARM_SLOTS:
         option = equipped.get(slot)
         raw = getattr(option, "raw", None) or ""
@@ -570,9 +574,17 @@ def own_off_readings(build, gain: Charges, data: dict, kills: float, boss: str |
         # (the live reading's hit inputs too: a change that skipped a commit still reads afresh)
         key = (commits, raw, boss, kills, stops, repr([data.get(k) for k in OWN_OFF_KEYS]))
         off = cache.get(slot) if commits is not None else None
-        if off is None or off[0] != key:
-            read = banner_flask(build, build.call("chargeGainSlotOff", slot=slot))
-            off = (key, Charges.from_bridge(read, kills, boss, deflect_stops=stops))
+        wanted.append((slot, raw, key, off if off is not None and off[0] == key else None))
+    missing = [slot for slot, _, _, off in wanted if off is None]
+    # (PERF188 row 3: SLOTS_OFF_BATCH) two or more slots to read: one bridge call, n + 1 recalculations instead of 2n
+    if len(missing) > 1 and SLOTS_OFF_BATCH:
+        reads = dict(zip(missing, build.call("chargeGainSlotsOff", slots=missing)["readings"]))
+    else:
+        reads = {slot: build.call("chargeGainSlotOff", slot=slot) for slot in missing}
+    pairs = []
+    for slot, raw, key, off in wanted:
+        if off is None:
+            off = (key, Charges.from_bridge(banner_flask(build, reads[slot]), kills, boss, deflect_stops=stops))
             cache[slot] = off
         pairs.append((raw, off[1]))
     if commits is not None:
