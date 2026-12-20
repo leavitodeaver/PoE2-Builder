@@ -6,6 +6,7 @@ from __future__ import annotations
 import faulthandler
 import random
 import re
+import time
 
 import pytest
 
@@ -382,6 +383,11 @@ def test_finalize_sweeps_supports_on_full_dps_despite_the_search_shortlist(engin
     # PC those took over 10 s and the sweep never ran (KeyError 'sweeps', MECHC73's POE2T5333): this test checks the
     # sweep despite the shortlist, not the clock, so the time gate is opened
     monkeypatch.setattr(inner, "FINALIZE_SWEEP_MIN", 0.0)
+    # (MECHR49, POE2T35349: on a loaded queue PC the steps before the sweep passed the 30 s deadline in WALL time and the
+    # sweep never started, KeyError 'sweeps'; in processor seconds mech-r1 and main take the same, 10.4-14.3 s vs
+    # 12.2-12.8 s for setup + press + weigh, POE2T35359-35363) the deadline counts this process's own processor time,
+    # the clock gates use to compare code, not load (inner.CPU_CLOCK); the 30 s budget is unchanged
+    monkeypatch.setattr(clock, "now", time.process_time)
     out = finalize_task(engine, None, payload, skeleton, state, seconds)
     # (counted over finalize's rounds: a sweep that finds a move is followed by shortlist rounds, which the census's
     # last-round fields describe)
