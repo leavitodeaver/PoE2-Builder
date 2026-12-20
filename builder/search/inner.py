@@ -404,6 +404,12 @@ SETTLE_CYCLE_PART = "settle cycle"
 # POE2_SEARCH_SETTLE_NOISE_STOP=0 / POE2_SEARCH_SETTLE_CHOOSE_ONCE=0: as before.
 SETTLE_NOISE_STOP = os.environ.get("POE2_SEARCH_SETTLE_NOISE_STOP", "1") != "0"
 SETTLE_CHOOSE_ONCE = os.environ.get("POE2_SEARCH_SETTLE_CHOOSE_ONCE", "1") != "0"
+# (PERF190 row 2) The same drift makes EVERY caller of Search.settle pay, not only settle_still: each "changed" re-runs
+# resolve's choose_active_skill (14 s a choice there), a DISTANCE_SETTLES loop runs all its rounds, and each stat-set
+# option's trial settles choice_settles (4 in finalize) times. In PERF189's POE2T35446 the finish pass's conditions step
+# took 162.3 s. SETTLE_NOISE_CHANGED: Search.settle reports a round that moved only numbers within noise (the test
+# above) as no change; the moved numbers stay installed. POE2_SEARCH_SETTLE_NOISE_CHANGED=0: as before.
+SETTLE_NOISE_CHANGED = os.environ.get("POE2_SEARCH_SETTLE_NOISE_CHANGED", "1") != "0"
 DISTANCE_SETTLES = 4  # (SEARCH41) settle rounds per boss-distance candidate at most, where the choice is final
 # (finalize_task, fresh_score, gate4's fair scoring: Search.distance_settles); mid-search one settle, as before: the
 # manager's 26 Nov bar (~2-3% of a pass) was missed (POE2T7561, b16: +35 s on a ~80 s conditions round)
@@ -2707,6 +2713,8 @@ class Search:
 
     def settle(self) -> bool:
         """Conditions and assumptions follow the build, and the part-time effects' weights follow them (follow_uptimes)."""
+        noise = SETTLE_NOISE_CHANGED and callable(getattr(self, "settle_shape", None))
+        before = self._noise_reading() if noise else None
         pressed = self.press_sync()  # (before the models read the choices: a skill that left the build loses its own)
         changed = self.conditions.resolve()
         changed = self.assumptions.apply() or changed
@@ -2718,7 +2726,23 @@ class Search:
             self.build.weighed_dps = self.build.objective.dps(self.build.stats)
         if pressed:
             self.build.score = self.build.objective.score(self.build.stats)
+        if noise and changed and not pressed and self._within_noise(before):
+            # (PERF190 row 2: SETTLE_NOISE_CHANGED) only numbers moved, within noise: no caller re-settles or re-chooses
+            changed = False
+            self.settle_noise = getattr(self, "settle_noise", 0) + 1
         return changed
+
+    def _noise_reading(self) -> tuple:
+        """(PERF190 row 2) settle_shape, the score and the DPS: what _within_noise compares."""
+        build = self.build
+        return self.settle_shape(), build.score, build.objective.dps(build.stats)
+
+    def _within_noise(self, before: tuple) -> bool:
+        """(PERF190) The state moved only in numbers since `before` (_noise_reading): the same settle_shape, the score by
+        under EPSILON and the DPS by under EPSILON of itself (state.EPSILON: the smallest gain the search commits)."""
+        now = self._noise_reading()
+        return (now[0] == before[0] and abs(now[1] - before[1]) < EPSILON
+                and abs(now[2] - before[2]) <= EPSILON * abs(before[2]))
 
     # Press rates (MECH55 / MECH56; THE USER, 12 Nov: "Search picks the rate") -----------------------------------------
     # A side skill with no cooldown and no duration (and Marks, "you use" events, side consumers, Rage spenders that read
