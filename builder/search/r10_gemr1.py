@@ -7991,16 +7991,24 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
 #   from its crits, Brutus' Molten Shower from its hits: "side skills' events not counted"): all of that damage is the
 #   main's (1), whenever the model gave it a rate. A same-named skill that isn't the granted copy (the gem Lightning Bolt)
 #   leaves the name unchanged (the lower reading: weights are kept by name);
-# - a skill triggered when YOU Heavy Stun (HEAVY_STUN_TRIGGERED: Tidebreaker's Anchor Drop, Sand of the Dunes' Sand Disk),
+# - a skill triggered when YOU Heavy Stun (HEAVY_STUN_TRIGGERED: Tidebreaker's Anchor Drop, Sand of the Dunes' Sand Disk;
+#   GEMR39: the "of Blood" suffix's Impaling Blade, Facebreaker's Smash to Smithereens),
 #   outside the main's group: the main skill's share of the boss's Heavy Stuns (1 - models.stun_landed_by_others: the
 #   same split MECHC74's Glory reads; MEDIUM-LOW), 0 when the main can't stun.
-# Which skills trigger on your Heavy Stun (checked: the 1.0 data game-27491293, Skills/*.lua descriptions and Mods
-# texts for "when you Heavy Stun" / "Heavy Stun ... Trigger": AnchorDropPlayer (UniqueGrantsTriggerAnchorDrop1),
-# SandDiskPlayer, and the supports Concussive Runes and Impaling Blade I-III (in the supported group: already the main's
-# when it supports the main); poe2db not checked, so other carriers are UNVERIFIED). Not done here (named, UNVERIFIED as
-# to their owners): Double Vision's Gemini Surge (the main's reloads), PARSE7's Eternal Screams on Pin, Keelhaul's Geyser
-# on Flask use (not the main's event), and items whose trigger has no model (PoB's own rate).
-HEAVY_STUN_TRIGGERED = {"AnchorDropPlayer": "Anchor Drop", "SandDiskPlayer": "Sand of the Dunes"}
+# Which skills trigger on your Heavy Stun (GEMR39, corrected by RESEARCH130 Q6; checked there: Stats ids holding
+# heavy_stun + trigger / on_ / when_, their holders in stat sets, per-level sets, Mods, PassiveSkills and buffs; poe2db 5
+# pages; the patch archive): AnchorDropPlayer (Tidebreaker, UniqueGrantsTriggerAnchorDrop1), SandDiskPlayer (Sand of the
+# Dunes), TriggeredImpalingBladeOnStunPlayer (the Conquerors "of Blood" sword / dagger suffix,
+# ConquerorsGrantsTriggerImpalingBladeOnHeavyStun1: the Bloodforged model's), SmashToSmithereensPlayer (Facebreaker under
+# Way of the Stonefist: COV70's models.smash_smithereens_model rates it from the boss's Heavy Stuns), and the support
+# Concussive Runes (in the supported group: already the main's when it supports the main); Impact Shockwave's aftershock is the supported hit's own, Cast on Melee Stun's is Energy (a meta gem). NOT
+# on Heavy Stun: the Impaling Blade I-III SUPPORTS (support_%_chance_to_trigger_forward_sword_on_attack_hit, Strikes you
+# use yourself: impaling_blade above rates them from the main's landing hits, never Heavy Stuns; in the main's group, so
+# classify credits them to it). Not done here (named, UNVERIFIED as to their owners): Double Vision's Gemini Surge (the
+# main's reloads), PARSE7's Eternal Screams on Pin, Keelhaul's Geyser on Flask use (not the main's event), and items
+# whose trigger has no model (PoB's own rate).
+HEAVY_STUN_TRIGGERED = {"AnchorDropPlayer": "Anchor Drop", "SandDiskPlayer": "Sand of the Dunes",
+                        BF_IMPALING_ID: "Impaling Blade", "SmashToSmithereensPlayer": "Smash to Smithereens"}
 
 
 def trigger_owners(found: list, main, stats: dict, item_notes: list[dict]) -> dict[str, tuple[float, str]]:

@@ -56,8 +56,25 @@ def test_a_skill_triggered_on_heavy_stun_takes_the_mains_share_of_the_stuns(monk
     assert r10_gemr1.trigger_owners(found, None, {}, []) == {}
 
 
+def test_the_other_heavy_stun_carriers_and_not_the_impaling_blade_supports(monkeypatch):
+    # (GEMR39, RESEARCH130 Q6) the "of Blood" suffix's Impaling Blade and Facebreaker's Smash to Smithereens fire on your
+    # Heavy Stuns; the Impaling Blade I-III supports' swords fire on attack HITS (their own model) and never take this
+    main = sk("Boneshatter", 1)
+    monkeypatch.setattr(models, "at_main_share", lambda st: st)
+    monkeypatch.setattr(models, "stun_landed_by_others", lambda st: 0.4)
+    found = [main, sk("Impaling Blade", 6, "TriggeredImpalingBladeOnStunPlayer", triggered=True),
+             sk("Smash to Smithereens", 7, "SmashToSmithereensPlayer", triggered=True)]
+    got = r10_gemr1.trigger_owners(found, main, {}, [])
+    assert got["Impaling Blade"][0] == 0.6 and got["Smash to Smithereens"][0] == 0.6
+    support = [main, sk("Impaling Blade", 2, "TriggeredImpalingBladePlayerTwo", triggered=True)]
+    assert r10_gemr1.trigger_owners(support, main, {}, []) == {}
+    assert not {"TriggeredImpalingBladePlayer", "TriggeredImpalingBladePlayerTwo",
+                "TriggeredImpalingBladePlayerThree"} & set(r10_gemr1.HEAVY_STUN_TRIGGERED)
+
+
 def test_credit_never_lowers_a_weight():
     inv = {"weights": {"Anchor Drop": (1.0, "x")}}
     r10_gemr1.credit_triggers(inv, {"Anchor Drop": (0.5, "y"), "New": (0.3, "z")})
     assert inv["weights"] == {"Anchor Drop": (1.0, "x"), "New": (0.3, "z")}
     r10_gemr1.credit_triggers(None, {"A": (1.0, "")})  # (no named main: nothing)
+
