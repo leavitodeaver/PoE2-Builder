@@ -148,6 +148,8 @@ class Search:
 
     def settle(self):
         self.settles += 1
+        if getattr(self, "drift", False):  # (the settle itself moves a floor reading: ROLES16's gap)
+            self.build.limit = 3.0
         return False
 
     def step(self, phase, fn, *args):
@@ -273,3 +275,13 @@ def test_one_culprit_in_the_main_set_is_left_out_and_the_rest_kept(search):
     assert row["filled"]["supports"]["1"] == ["Big", "Plain", "Curse"] and "Crit" in search.coarse_barred[1]
     assert any("Curse took the freed socket" in r[0] for r in row["rows"])
     assert len(search.build.gems[2]) == 4  # (the side group's whole set fits: kept in one go)
+
+
+def test_a_floor_the_settle_itself_moves_refuses_no_fill(search):
+    """POE2T35043 on THE USER's build: every fill was left out for "Survives the boss's Fire hit", which the settle
+    itself had moved (the start was read unsettled). The add-back's baseline is the settled build with every fill off."""
+    search.drift = True
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="Kept H", raw="kh", price=0.0)
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 60)
+    assert set(row["filled"]["supports"]) == {"1", "2"} and coarse_fill.open_sockets(search) == []
+    assert search.settles == 3  # (all in, all off, all back in: one check, no fill-by-fill settles)

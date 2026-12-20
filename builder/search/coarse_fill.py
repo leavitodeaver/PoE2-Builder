@@ -807,70 +807,107 @@ def _fits(search: Any, shorts: dict, floor: float) -> list[str]:
 
 def _add_back(search: Any, end: float, shorts: dict, fills: list, rows: list) -> list:
     """(POE2T35038 on run1fixed: one settle after the whole fill read the main's costs unpayable, ~-1e6, and taking the
-    fills off last-first removed all 13 before reaching the culprit) The fills go back ONE AT A TIME, each kept when the
-    build, settled, still fits (_fits against the score before it); a fill with parts (a group's picks) that doesn't fit
-    whole goes in a part at a time, the part that doesn't fit left out (barred for the group), and the freed place tried
-    with nxt(good) (the group's next legal pick). `fills`: (label, parts, put(parts), off()[, nxt]); all are off when
-    called. Returns [(label, parts kept)]."""
+    fills off last-first removed all 13 before reaching the culprit) The fills go back so the culprit is found in few
+    settles: all of them at once, and only when the build, settled, doesn't fit (_fits), each half on its own, down to a
+    single fill; a fill with parts (a group's picks) that doesn't fit is halved the same way, the part that doesn't fit
+    alone left out (barred for the group) and its place tried with nxt(good) (the group's next legal pick).
+    (POE2T35043 on THE USER's build: a settle there costs ~11 s, and one settle per fill and per pick took the whole 450 s
+    window; and the floors were compared with a reading taken BEFORE any settle, so every fill read as growing "Survives
+    the boss's Fire hit": the baseline is now the build as the caller left it, every fill off and settled.)
+    `fills`: (label, parts, put(parts), off()[, nxt]); all are off (and settled) when called. Returns
+    [(label, parts kept)]."""
+    if getattr(search, "gems", None) is not None and callable(getattr(search.gems, "_shorts", None)):
+        shorts = search.gems._shorts()  # (the settled, all-off build's own reading)
     kept: list = []
-    for label, parts, put, off, *more in fills:
-        nxt = more[0] if more else None
-        if clock.now() > end:
-            rows.append([f"quick fill: {label} not put back (the window ended)", round(search.build.score, 4)])
-            continue
-        base = search.build.score
-        put(parts)
-        _settled(search)
-        why = _fits(search, shorts, base)
-        if not why:
-            kept.append((label, list(parts)))
-            continue
-        good: list = []
-        if len(parts) > 1:
-            off()
-            _settled(search)
-            base = search.build.score
-            for part in parts:
-                if clock.now() > end:
-                    break
-                put(good + [part])
-                _settled(search)
-                if not _fits(search, shorts, base):
-                    good.append(part)
-                    base = search.build.score
-                else:
-                    rows.append([f"quick fill: {label}: {part} left out ({', '.join(_fits(search, shorts, base))})",
-                                 round(search.build.score, 4)])
-                    _bar(search, label, part)
-            # (POE2T35039 on run1fixed: Atziri's Impatience left out of the main's set and Arbiter's Reach out of Cast on
-            # Charm Use's left a socket open in each: an empty socket is a red flag (THE USER, 20 Nov). The next legal
-            # support in the group's quick order is tried there, at most SWEEP_TRIES misses)
-            misses = 0
-            while nxt is not None and len(good) < len(parts) and misses < SWEEP_TRIES and clock.now() <= end:
-                c = nxt(good)
-                if c is None:
-                    break
-                put(good + [c])
-                _settled(search)
-                if not _fits(search, shorts, base):
-                    good.append(c)
-                    base = search.build.score
-                    rows.append([f"quick fill: {label}: {c} took the freed socket", round(search.build.score, 4)])
-                else:
-                    _bar(search, label, c)
-                    misses += 1
-            if good:
-                put(good)
-            else:
-                off()
-            _settled(search)
-        else:
-            off()
-            _settled(search)
-            rows.append([f"quick fill: {label} left out ({', '.join(why)})", round(search.build.score, 4)])
-        if good:
-            kept.append((label, good))
+    _add_set(search, end, shorts, list(fills), rows, kept)
     return kept
+
+
+def _add_set(search: Any, end: float, shorts: dict, fills: list, rows: list, kept: list) -> None:
+    if not fills:
+        return
+    if clock.now() > end:
+        for label, *_ in fills:
+            rows.append([f"quick fill: {label} not put back (the window ended)", round(search.build.score, 4)])
+        return
+    if len(fills) == 1:
+        _add_one(search, end, shorts, fills[0], rows, kept)
+        return
+    base = search.build.score
+    for _, parts, put, _off, *_ in fills:
+        put(parts)
+    _settled(search)
+    if not _fits(search, shorts, base):
+        kept.extend((label, list(parts)) for label, parts, *_ in fills)
+        return
+    for _, _, _, off, *_ in fills:
+        off()
+    _settled(search)
+    mid = len(fills) // 2
+    _add_set(search, end, shorts, fills[:mid], rows, kept)
+    _add_set(search, end, shorts, fills[mid:], rows, kept)
+
+
+def _add_parts(search: Any, end: float, shorts: dict, label: str, put: Any, good: list, parts: list,
+               rows: list) -> list:
+    """`parts` added to `good` (already in, settled): all at once, halved when they don't fit; a single part that doesn't
+    fit is left out and barred. Returns the parts kept."""
+    if not parts or clock.now() > end:
+        return []
+    base = search.build.score
+    put(good + parts)
+    _settled(search)
+    why = _fits(search, shorts, base)
+    if not why:
+        return list(parts)
+    put(good)
+    _settled(search)
+    if len(parts) == 1:
+        rows.append([f"quick fill: {label}: {parts[0]} left out ({', '.join(why)})", round(search.build.score, 4)])
+        _bar(search, label, parts[0])
+        return []
+    mid = len(parts) // 2
+    first = _add_parts(search, end, shorts, label, put, good, parts[:mid], rows)
+    return first + _add_parts(search, end, shorts, label, put, good + first, parts[mid:], rows)
+
+
+def _add_one(search: Any, end: float, shorts: dict, fill: tuple, rows: list, kept: list) -> None:
+    label, parts, put, off, *more = fill
+    nxt = more[0] if more else None
+    base = search.build.score
+    put(parts)
+    _settled(search)
+    why = _fits(search, shorts, base)
+    if not why:
+        kept.append((label, list(parts)))
+        return
+    off()
+    _settled(search)
+    if len(parts) <= 1:
+        rows.append([f"quick fill: {label} left out ({', '.join(why)})", round(search.build.score, 4)])
+        return
+    mid = len(parts) // 2
+    good = _add_parts(search, end, shorts, label, put, [], list(parts[:mid]), rows)
+    good += _add_parts(search, end, shorts, label, put, good, list(parts[mid:]), rows)
+    # (POE2T35039 on run1fixed: Atziri's Impatience left out of the main's set and Arbiter's Reach out of Cast on Charm
+    # Use's left a socket open in each: an empty socket is a red flag (THE USER, 20 Nov). The next legal support in the
+    # group's quick order is tried there, at most SWEEP_TRIES misses)
+    misses = 0
+    while nxt is not None and len(good) < len(parts) and misses < SWEEP_TRIES and clock.now() <= end:
+        c = nxt(good)
+        if c is None:
+            break
+        got = _add_parts(search, end, shorts, label, put, good, [c], rows)
+        if got:
+            good += got
+            rows.append([f"quick fill: {label}: {c} took the freed socket", round(search.build.score, 4)])
+        else:
+            misses += 1
+    if good:
+        kept.append((label, good))
+    else:
+        off()
+        _settled(search)
 
 
 def _next_pick(search: Any, index: int, good: list) -> str | None:
