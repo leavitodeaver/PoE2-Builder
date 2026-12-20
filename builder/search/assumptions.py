@@ -8938,18 +8938,22 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
 
 
 def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRISLY_PYRE_SOURCE,
-                share: float = models.GRISLY_PYRE_SHARE, pillar: str = models.GRISLY_PYRE_SKILL
-                ) -> tuple[float, list[dict]]:
+                share: float = models.GRISLY_PYRE_SHARE, pillar: str = models.GRISLY_PYRE_SKILL,
+                group: int | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for His Winnowing Flame's Grisly Pyres (MECH71; models.grisly_pyre_model): the skill's uses
     (the main skill's Speed, else its group's rate: conditions.skill_use_rate, the search's chosen press rate where
     nothing else sets it, else 0), the boss's Ignited share (build.ailment_uptimes, after the consumption), and the main
     skill's Ignite (PoB's IgniteDPS, IgniteDuration, its hits x IgniteChancePerHit). Where the main skill doesn't Ignite
-    (His Winnowing Flame itself never does), another group's Ignite (MECH74: models.grisly_pyre_other_ignite)."""
+    (His Winnowing Flame itself never does), another group's Ignite (MECH74: models.grisly_pyre_other_ignite).
+    (MECHR47, the manager 19 Dec 17:57 row 3; an UNDERCOUNT) `group`: the supporting skill's own socket group, given for
+    a side copy of the main's name (Fireball + Flame Pillar beside a plain Fireball main). By name alone such a copy was
+    read AS the main (the main's Speed for its uses, and the main's own Ignite skipped as the source: 0 pillars); now its
+    uses are its own group's (its press rate under its group key) and the main's Ignite is the one it Consumes."""
     choices = models.press_choices(build)
     uses = 0.0
     pairs = [(each["index"], position, entry["name"]) for each in build.groups() if each["enabled"]
              for position, entry in enumerate(each["skills"], start=1)]
-    is_main = main is not None and main.name == skill
+    is_main = main is not None and main.name == skill and (group is None or group == main.group)  # (MECHR47)
     if is_main:
         uses = models.number(build.call("stats", fields=["Speed"]).get("Speed"))
     elif not any(name == skill for _, _, name in pairs):
@@ -8963,8 +8967,8 @@ def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRI
     raw = build.call("useRates", indices=[i for i, _, _ in rated], actives=[p for _, p, _ in rated])["rates"] if rated else []
     by = {(r.get("index"), r.get("active")): r for r in raw}
     rows = [(name, by.get((i, p)) or by.get((i, None)) or {}) for i, p, name in rated]
-    for name, row in rows:
-        if name == skill:
+    for (index, _, _), (name, row) in zip(rated, rows):
+        if name == skill and (group is None or index == group):  # (MECHR47: a copy's own group only)
             uses = max(uses, conditions_mod.skill_use_rate(row, choices)[0])
     # (MECH118) His Winnowing Flame's 3 more pillars on an Aggravated Ignite (models' GRISLY_PYRE_AGGRAVATED_EXTRA note):
     # the Ignite's Aggravated share from Saitha's Spear on the main skill's hits (models.saitha_aggravation)
@@ -9012,7 +9016,8 @@ def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRI
                                                 extra=extra, aggravated_how=aggravated_how)
             how = (f"{name}'s Ignite ({why}; PoB's {models.number(row.get('IgniteDPS')):,.0f} Ignite DPS for it as the "
                    f"main skill): {share_how}; {how}; the time split between the two skills not taken off*")
-    return dps, [{"label": f"{pillar} ({skill})*", "value": f"{dps:,.0f}", "basis": how,
+    shown = skill if group is None or is_main else models.press_label(models.press_group_key(skill, group))
+    return dps, [{"label": f"{pillar} ({shown})*", "value": f"{dps:,.0f}", "basis": how,
                   "confidence": "MEDIUM"}]
 
 
@@ -15503,9 +15508,14 @@ class Assumptions:
         hand_mods += [models.added_input("GrislyPyre", pyre)] if pyre > 0 else []
         hand_notes += pyre_notes
         # (GEM46) the Flame Pillar support's pillars from each skill it supports (models.FLAME_PILLAR; PoB holds none)
-        for supported in sorted({s.name for s in found if number(s.support_stats.get(models.FLAME_PILLAR_STAT)) > 0}):
-            pillar, pillar_notes = grisly_pyre(build, main, supported, models.FLAME_PILLAR_SHARE, models.FLAME_PILLAR)
-            hand_mods += [models.added_input("FlamePillar" + re.sub(r"\W", "", supported), pillar)] if pillar > 0 else []
+        # (MECHR47: grisly_pyre's `group` note) a copy of the main's name in a side group is read by its own group
+        for supported, at in sorted({(s.name, s.group if main is not None and s.name == main.name else None)
+                                     for s in found if number(s.support_stats.get(models.FLAME_PILLAR_STAT)) > 0},
+                                    key=lambda pair: (pair[0], -1 if pair[1] is None else pair[1])):
+            pillar, pillar_notes = grisly_pyre(build, main, supported, models.FLAME_PILLAR_SHARE, models.FLAME_PILLAR,
+                                               group=at)
+            hand_mods += [models.added_input("FlamePillar" + re.sub(r"\W", "", supported)
+                                             + ("" if at is None or at == main.group else f"G{at}"), pillar)] if pillar > 0 else []
             hand_notes += pillar_notes
         shout, shout_notes = battershout(build)  # (MECH72: Battershout's explosions, PoB holds no damage)
         hand_mods += [models.added_input("Battershout", shout)] if shout > 0 else []

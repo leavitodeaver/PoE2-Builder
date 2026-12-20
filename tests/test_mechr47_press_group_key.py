@@ -153,3 +153,47 @@ def test_the_copys_pool_hold_cuts_its_own_share_not_the_mains():
     assert held["Comet"] == pytest.approx((main_share + 0.1) / 2)
     assert models.copy_hold({"Comet@4": 0.4}, main) == 1.0  # (the main's own row is never held by the copy's fit)
     assert models.copy_hold({"Comet": 0.4}, side) == 1.0  # (only a group key holds a copy)
+
+
+# (3) the manager 19 Dec 17:57: assumptions.grisly_pyre read a side copy of the main (Fireball + Flame Pillar beside a
+# plain Fireball main) AS the main: the main's Speed for its uses and the main's own Ignite skipped: 0 pillars.
+
+def _pillar_build(choices):
+    class Build:
+        ailment_uptimes = {"Ignited": 0.5}
+        ctx = SimpleNamespace(gems={})
+        objective = SimpleNamespace(press_choices=choices)
+
+        def groups(self):
+            return [{"index": 1, "enabled": True, "skills": [{"name": "Fireball"}]},
+                    {"index": 4, "enabled": True, "skills": [{"name": "Fireball"}]}]
+
+        def call(self, what, **kw):
+            if what == "useRates":
+                return {"rates": [{"index": i, "name": "Fireball", "speed": 0.5} for i in kw.get("indices") or []]}
+            if what == "stats":
+                return {"Speed": 0.5, "HitChance": 100.0, "CritChance": 0.0, "IgniteDPS": 1000.0,
+                        "IgniteDuration": 4.0, "IgniteChancePerHit": 50.0}
+            if what == "getConfig":
+                return {"input": {}}
+            return {}
+    return Build()
+
+
+def test_a_side_copys_pillars_read_its_own_press_and_the_mains_ignite():
+    from builder.search import assumptions
+
+    main = models.Skill.of({"name": "Fireball", "group": 1})
+    dps, notes = assumptions.grisly_pyre(_pillar_build({"Fireball@4": 0.2}), main, "Fireball",
+                                         models.FLAME_PILLAR_SHARE, models.FLAME_PILLAR, group=4)
+    applications = models.hits_per_second({"Speed": 0.5, "HitChance": 100.0, "CritChance": 0.0}) * 0.5
+    remaining = 4.0 - min(1 / applications, 4.0) / 2
+    assert dps == pytest.approx(0.2 * 0.5 * 0.25 * 1000.0 * remaining)  # (its 0.2 presses, not the main's 0.5 Speed)
+    assert notes[0]["label"] == "Flame Pillar (Fireball (skill group 4))*"
+    unpressed, _ = assumptions.grisly_pyre(_pillar_build({}), main, "Fireball", models.FLAME_PILLAR_SHARE,
+                                           models.FLAME_PILLAR, group=4)
+    assert unpressed == 0.0  # (no press, no source: 0)
+    # the main's own Flame Pillar (group None or its own group): the main's Speed, as before
+    own, own_notes = assumptions.grisly_pyre(_pillar_build({}), main, "Fireball", models.FLAME_PILLAR_SHARE,
+                                             models.FLAME_PILLAR)
+    assert own_notes[0]["label"] == "Flame Pillar (Fireball)*"
