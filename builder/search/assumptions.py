@@ -7783,11 +7783,15 @@ def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list
     return models.fan_the_flames_model(parts)
 
 
-def sandblast_disk(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
+def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Sandblast's own Sand Disk hits (REFBUILD1 row k: mechr1.sandblast_disk_model's note): each
     enabled group beside the main whose active skill is Sandblast, read on its Sand Disk set (useRates' row for that
     set: Speed, TotalDPS, Duration), at the uses its press scale grants (none: 0, said), less what its Full DPS entry
-    already counts at that scale. A main Sandblast is left as PoB scores it (no change: a named gap)."""
+    already counts at that scale. A main Sandblast is left as PoB scores it (no change: a named gap).
+    (REFBUILD2 row 2) The disk's hits' Ignite / Bleed too: refbuild2.disk_ailment_model on its Sand Disk set's setRates
+    row, against the build's own (the main skill's ailment DPS in `stats`, or Full DPS's Best row at its press scale)."""
+    from builder.search import refbuild2
+
     press = getattr(build.objective, "press_scales", None) or {}
     main_index = build.call("groups")["mainSocketGroup"]
     total, notes, entries = 0.0, [], None
@@ -7817,6 +7821,22 @@ def sandblast_disk(build: Build, main: models.Skill | None) -> tuple[float, list
         added, note = mechr1.sandblast_disk_model(speed * scale, duration, hit, pob * scale)
         total += added
         notes += [note] if note else []
+        # (REFBUILD2 row 2: the disk's Ignite / Bleed at its hits a second; PoB's Sand Disk set row, one hit a use)
+        set_row = next((x for x in build.call("setRates", index=group["index"], active=active)["sets"] or []
+                        if x.get("label") == "Sand Disk"), None) or {}
+        own = {}
+        for ail, best in (("Ignite", "Best Ignite DPS"), ("Bleed", "Best Bleed DPS")):
+            counted = [models.number(e.get("dps")) * models.number(press.get(models.press_key(best, e.get("source")), 1.0))
+                       for e in entries if e.get("name") == best]
+            own[ail] = max([models.number((stats or {}).get(f"{ail}DPS"))] + counted)
+
+        def disk_ailments(uses):
+            return refbuild2.disk_ailment_model(set_row, min(1.0, uses * duration) / mechr1.DISK_HIT_S
+                                                if uses > 0 else 0.0, own)
+
+        ail_added, ail_note = disk_ailments(speed * scale)
+        total += ail_added
+        notes += [ail_note] if ail_note else []
         if models.PLAYER_TIME and mechr1.SANDBLAST in press:
             # (the player-time ledger's pay at the ASKED uses, as press_add reads it; press_add itself keeps a 0 forever
             # once the ledger grants the press nothing, since its model then reads no uses: the disk could never win
@@ -7824,6 +7844,7 @@ def sandblast_disk(build: Build, main: models.Skill | None) -> tuple[float, list
             plain = next(iter(build.call("useRates", indices=[group["index"]], actives=[active])["rates"]), None) or {}
             asked = conditions_mod.skill_use_rate(plain, models.press_choices(build))[0]
             pay = mechr1.sandblast_disk_model(asked, duration, hit, pob * asked / speed if speed > 0 else 0.0)[0]
+            pay += disk_ailments(asked)[0]  # (REFBUILD2 row 2)
             adds = build.__dict__.setdefault("press_adds_next", {})
             adds[(group["index"], "SandblastDisk")] = adds.get((group["index"], "SandblastDisk"), 0.0) + pay
     return total, notes
@@ -15574,7 +15595,7 @@ class Assumptions:
         flames, flames_notes = fan_the_flames(build, main)  # (GEM23: on hits vs an Ignited boss; PoB's entry out of Full DPS)
         hand_mods += [models.added_input("FanTheFlames", flames)] if flames > 0 else []
         hand_notes += flames_notes
-        disk, disk_notes = sandblast_disk(build, main)  # (REFBUILD1 row k: Sandblast's disk hits every 0.15 s while up)
+        disk, disk_notes = sandblast_disk(build, main, stats)  # (REFBUILD1 row k: Sandblast's disk hits every 0.15 s while up)
         hand_mods += [models.added_input("SandblastDisk", disk)] if disk > 0 else []
         hand_notes += disk_notes
         tear, tear_notes = ttr_tear(build, main, stats)  # (REFBUILD2 row 1: TTR's Readied uses slash the Tear; signed)

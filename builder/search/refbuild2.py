@@ -108,3 +108,59 @@ def tear_model(share: float, p: float, dash: dict, tear: dict, lift: float = 1.0
                  f"Readied the Tear's Ignite is up {min(1.0, sp_t * p):.0%}; without a Ready Stance entry every use "
                  "is a Dash")}
     return (added if s > 0 else 0.0), note
+
+
+# --- Sandblast's Sand Disk: its Ignite and Bleed (REFBUILD2 row 2; REFBUILD1 row k named them an UNDERCOUNT) ----------
+# mechr1.sandblast_disk_model counts the disk's HITS (every 0.15 s while it is up); each hit can also Ignite / Bleed the
+# boss, which nothing counted (PoB scores its Sand Disk set once a use; the Full DPS "Best <ailment>" rows take one source).
+# From PoB's own Sand Disk set row: the ailment's DPS at PoB's one hit a use (IgniteDPS / BleedDPS), its stack potential
+# (chance x duration x uses / the stack cap) and its stack cap (IgniteStacksMax / BleedStacksMax). The disk's hits are k
+# times PoB's uses (k = the disk's hits a second / PoB's Speed), so its potential is k times PoB's:
+#   instance = DPS / min(potential x cap, cap); active = min(potential x k x cap, cap);
+#   a cap of 1 (a non-stacking ailment: only the strongest burns / bleeds): the disk adds only where its instance beats the
+#   build's own (the oil / Torchoak convention, models.oil_ignite_model: share x max(0, disk - own)), the own being the
+#   larger of the main skill's ailment DPS and Full DPS's "Best <ailment> DPS" row at its press scale (the lower reading:
+#   the disk never fills the own ailment's gaps);
+#   a cap above 1 (stacking): every active stack counts, added beside the rest (their shared cap not read: named).
+# LOW-MEDIUM, as the hits: the boss within the disk all the time it is up.
+DISK_AILMENTS = (("Ignite", "IgniteDPS", "IgniteStackPotential", "IgniteStacksMax"),
+                 ("Bleed", "BleedDPS", "BleedStackPotential", "BleedStacksMax"))
+DISK_AILMENT_ENTRY = "model-refbuild2-sand-disk-ailments"
+
+
+def disk_ailment_model(row: dict, hits: float, own: dict[str, float]) -> tuple[float, dict | None]:
+    """(added DPS, note or None): the Sand Disk's Ignite / Bleed at `hits` disk hits a second on the boss; `row` PoB's
+    Sand Disk set row (setRates: Speed and the DISK_AILMENTS fields); `own` {ailment: the build's own counted DPS}."""
+    speed = _num(row.get("Speed"))
+    h = max(_num(hits), 0.0)
+    if speed <= 0 or h <= 0:
+        return 0.0, None
+    k = h / speed
+    total, parts = 0.0, []
+    for name, dps_f, pot_f, cap_f in DISK_AILMENTS:
+        dps, pot = _num(row.get(dps_f)), _num(row.get(pot_f))
+        cap = max(_num(row.get(cap_f)) or 1.0, 1.0)
+        if dps <= 0 or pot <= 0:
+            continue
+        inst = dps / min(pot * cap, cap)
+        active = min(pot * k * cap, cap)
+        if cap <= 1.0:
+            mine = _num(own.get(name))
+            add = active * max(0.0, inst - mine)
+            parts.append(f"{name}: {inst:,.0f} an instance, up {active:.0%}; only the strongest counts, so "
+                         f"{add:+,.0f} over the build's own {mine:,.0f}")
+        else:
+            add = inst * active
+            parts.append(f"{name}: {active:.1f} of {cap:g} stacks x {inst:,.0f} = {add:+,.0f} (stacking; the cap "
+                         "shared with the build's other sources not read)")
+        total += add
+    if not parts:
+        return 0.0, None
+    return total, {
+        "label": "Sandblast: its Sand Disk's Ignite / Bleed*", "value": f"{total:+,.1f} DPS", "confidence": "LOW-MEDIUM",
+        "entry": DISK_AILMENT_ENTRY,
+        "basis": (f"the disk hits {h:.2f} times a second on the boss ({k:.1f}x PoB's {speed:.3f} uses/s, each scored as one "
+                  f"hit), so its ailments' stack potential is {k:.1f}x PoB's: " + "; ".join(parts)
+                  + ". LOW-MEDIUM: the boss within the disk all the time it is up; a non-stacking ailment never fills "
+                  "the build's own gaps here (the lower reading)"),
+        "play": "Keep the Sand Disk up at the boss: its hits Ignite / Bleed too"}
