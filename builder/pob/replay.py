@@ -84,7 +84,12 @@ _fingerprint: str | None = None
 
 
 _TAG_MEMO: dict = {}  # (PERF185) {"key": the switches + file stats the last tag was read under, "tag": it, "files": [...]}
-TAG_RECHECK_SECONDS = 0.5  # (PBEXPORT11) over the real data folder its files are stat'ed / read at most this often
+# (PBEXPORT11) over the real data folder its files are stat'ed / read at most this often; POE2_TAG_RECHECK_SECONDS sets it
+# (0: every call, the old behaviour, for timing it)
+try:
+    TAG_RECHECK_SECONDS = float(os.environ.get("POE2_TAG_RECHECK_SECONDS", "") or 0.5)
+except ValueError:
+    TAG_RECHECK_SECONDS = 0.5
 
 
 def _stat_sig(path: Path | None) -> tuple | bytes | None:
