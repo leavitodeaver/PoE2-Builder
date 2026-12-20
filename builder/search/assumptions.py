@@ -7985,6 +7985,9 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
         bp_counted = sum(models.number(p[0]) for p in pools if p[2])
         bp_vaal = getattr(build, "vaal_blood_ground", None)  # (GEMR19, B33: the strongest ground only)
         bp_others = [(bp_vaal[0], bp_vaal[1], "Vaal Standard's Blood Fields")] if bp_vaal else []
+        bp_plunge = getattr(build, "plunge_blood_ground", None)  # (GEMR37, A67-400: mech-r1's Blade Plunge ground too)
+        if bp_plunge:
+            bp_others.append((bp_plunge[0], bp_plunge[1], "Blade Plunge's Blood Ground"))
         added, bp_notes = gemr16_wh.blood_pool_model(models.number(bp_dot), models.number(bp_seconds), bp_events,
                                                      bp_disks.how(), bp_counted, bp_others)
         mods += [models.added_input("BloodPool", added)] if abs(added) > 1e-9 else []

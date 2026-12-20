@@ -436,13 +436,26 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
             build.vaal_blood_ground = (dot, up)
         except Exception:
             pass
+        # (GEMR37, AUDIT101 A67-400, an OVERCOUNT after the mech-r1 merge: RESEARCH120 B33, only the strongest Blood Ground
+        # applies) a Blood Stance Blade Plunge's ground (mech-r1's build.plunge_blood_ground (DoT, uptime, counted), scored
+        # ALONE there, read a round behind) is under the boss too: the Blood Fields add only beyond it
+        plunge = getattr(build, "plunge_blood_ground", None)
+        beyond = ""
+        from builder.search import models as _m, r10_gemr1
+        if plunge and _m.number(plunge[0]) > 0 and _m.number(plunge[1]) > 0 and added > 0:
+            pair = (_m.number(plunge[0]), _m.number(plunge[1]))
+            alone = added
+            added = r10_gemr1.blood_ground_dps([(dot, up), pair]) - r10_gemr1.blood_ground_dps([pair])
+            beyond = (f" Blade Plunge's Blood Ground ({pair[0]:,.1f} a second, up {pair[1]:.0%}) is under the boss "
+                      f"too and only the strongest Blood Ground applies (RESEARCH120 B33, MEDIUM): {added:,.1f} beyond "
+                      f"it (alone {alone:,.1f}).")
         basis = (f"{where}. Its Blood Fields (2 m, limit {spec['limit']}) taken to stand while the Banner does, the boss "
                  f"in one (LOW): {up:.0%} of the fight x {dot:,.0f} Physical a second (10.1 on the level-1 card x"
                  f"{vaal_growth(lvl):.1f}, the Blood Field's own 1.0 row to level {lvl}, LOW; one field at a time, as "
                  f"ground effects); the build's modifiers to it not read (an UNDERCOUNT). Rows: level 1 "
                  f"{up * spec['dot']:,.1f}; the boss outside them 0. Not counted: its 30% Recoup (Allies only: 'You do "
-                 f"not count as your own Ally', KeywordPopups). Corrupted Blood is poe2db-only (not on GGG's card); "
-                 f"{tail}")
+                 f"not count as your own Ally', KeywordPopups). Corrupted Blood is poe2db-only (not on GGG's card);"
+                 f"{beyond} {tail}")
     notes.append({"label": label, "value": f"{added:,.0f} DPS", "confidence": "LOW", "basis": basis + ASTERISK,
                   **({"play": play} if play else {})})
     return [], notes, added
