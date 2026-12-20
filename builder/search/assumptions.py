@@ -6134,6 +6134,10 @@ def riven_armour(build: Build, main: models.Skill | None) -> tuple[float, list[d
 
 
 
+# (MECHR47, REFBUILD1 row (a)) _skill_hits reads a side group outside Full DPS at its use rate (0: PoB's rate, as before)
+SIDE_HITS_USE_RATE = os.environ.get("POE2_SIDE_HITS_USE_RATE", "1") != "0"
+
+
 def _skill_hits(build: Build, group: dict, position: int, press: dict) -> tuple[float, dict]:
     """(hits a second on the boss, its useRates row) for the active skill at `position` of `group`: PoB's use rate x
     hit chance x the press model's share for its Full DPS entry (objective.press_scales; 1 when it has none, as
@@ -6152,8 +6156,20 @@ def _skill_hits(build: Build, group: dict, position: int, press: dict) -> tuple[
         of = getattr(build, "main_cost_cut_of", None) or (None, None)
         if name == of[0] and (of[1] is None or group.get("index") == of[1]):
             paid = charged_use_cut(build)
-    return (models.number(row.get("speed")) * chance * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy)
-            * paid), row
+    speed = models.number(row.get("speed"))
+    if (SIDE_HITS_USE_RATE and not busy and not group.get("fullDPS") and not row.get("triggered")
+            and row.get("name") not in press and row.get("name") not in PRESS_TRIGGERED_NAMES
+            and group["index"] != build.call("groups")["mainSocketGroup"]
+            and not any(s_.get("triggered") and s_.get("group") == group["index"] and s_.get("name") == row.get("name")
+                        for s_ in build.call("activeSkills").get("skills") or [])):
+        # (MECHR47, REFBUILD1 row (a), an OVERCOUNT: Fan the Flames read a side Cyclone at PoB's 2.47 a second, its rate
+        # used nonstop, while Glory read the same Cyclone at 0.60, once per its duration) a side group outside Full DPS
+        # with no press share is used as often as conditions.skill_use_rate says (its cooldown, once per its duration,
+        # else the search's chosen presses, else 0), the rate the other side-use readers take; a triggered one (useRates'
+        # flag: Spells only; activeSkills' by data, as rate_presses' MECHB81 note; PRESS_TRIGGERED_NAMES) keeps PoB's
+        # rate (its trigger rate). A channelled use counts as one use here (UNVERIFIED: its hits while channelling)
+        speed = min(speed, conditions_mod.skill_use_rate(row, models.press_choices(build))[0]) if speed > 0 else 0.0
+    return (speed * chance * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy) * paid), row
 
 
 def press_add(build: Build, group: dict, source: str, press: dict, what: str, at, main_index: int | None = None) -> None:

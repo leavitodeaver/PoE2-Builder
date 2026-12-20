@@ -36585,6 +36585,12 @@ GLORY_SKILLS = {  # skill: (Glory per use, {event: Glory per event on a boss})
     "Walking Calamity": (50, {}), "Skyfall": (270, {}),
     "Shock and Awe": (50, {"shock": 5}),  # (R10 GEMR14: r10_gemr1.SHOCK_AND_AWE's note; flat, GLORY_FLAT_EVENTS)
     "Nightmare": (100, {}),  # (R10 GEMR14: GLORY_FROM_SHADES; r10_gemr1.NIGHTMARE's note)
+    # (MECHR47, REFBUILD1 row (g): THE USER's pressed Sandblast was used at its chosen rate whatever Glory paid, an
+    # OVERCOUNT on a slow-hitting build) SandblastPlayer (1.0 overlay game-27491293 act_str.lua, its Sand Disk set):
+    # active_skill_requires_X_glory 100, active_skill_generates_mp_%_glory_per_attack_hit 100 and
+    # glory_generated_from_unique_monsters_+%_final -50, so 20 Power x 100% x 0.5 = 10 an Attack hit on the boss (the
+    # Chariot's reading, GLORY_MAIN_ONLY). 0.5 has no player Sandblast (checked: vendor PoB act_str.lua, minion.lua only).
+    "Sandblast": (100, {"attack hit": 10.0}),
 }
 # (R10 GEMR18, AUDIT100 A67-389 HOLD on cca1eaf2e: a Chariot main was used at will, x1.65 a use, and the Knight's side
 # Chariot came on top) Liberator's Chariot as the MAIN skill only: MountedChargePlayer's Charge set has

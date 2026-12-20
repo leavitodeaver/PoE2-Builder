@@ -23,7 +23,7 @@ def test_static_shocks_never_takes_a_support_granted_skill_as_a_source():
                                {"group": 1, "name": "Boneshatter"}]}
         return {"SkillDPS": []}
 
-    build = SimpleNamespace(call=call, groups=lambda: [{"index": 1, "enabled": True, "skills": skills}],
+    build = SimpleNamespace(call=call, groups=lambda: [{"index": 1, "enabled": True, "skills": skills, "fullDPS": True}],
                             objective=SimpleNamespace(press_scales={}, busy=lambda: 0.0))
     seen = []
     real = models.static_shocks_model

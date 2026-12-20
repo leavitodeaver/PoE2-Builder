@@ -1589,8 +1589,13 @@ def readied_share(main_name: str | None, main_uses: float, entering: dict[str, t
     have = {n: (max(_num(v), 0.0), h) for n, (v, h) in (entering or {}).items() if _num(v) > 0}
     e = sum(v for v, _ in have.values())
     if e <= 0 or u <= 0:
-        return 0.0, 0.0, ("no skill that enters Ready Stance (Bloodied Blade, Sand Scour, Gladiator's Prowess) in the "
-                          "build: 0" if e <= 0 else f"the main skill's uses not read: 0")
+        # (MECHR47, REFBUILD1 row (e)) an entering skill IN the build at 0 uses is said so (THE USER's Gladiator's
+        # Prowess with no Frenzy Charges was reported as no such skill)
+        # (buried._uses: a skill not in the build comes back with no how, so only those with one are named)
+        idle = [f"{n} in the build, 0 uses ({h})" for n, (v, h) in (entering or {}).items() if _num(v) <= 0 and h]
+        none = ("; ".join(idle) + ": 0") if idle else (
+            "no skill that enters Ready Stance (Bloodied Blade, Sand Scour, Gladiator's Prowess) in the build: 0")
+        return 0.0, 0.0, (none if e <= 0 else f"the main skill's uses not read: 0")
     r = min(1.0, e / u)
     used = min(e, u)
     return r, used, (", ".join(f"{n} {v:.2f}/s ({h})" for n, (v, h) in have.items())
