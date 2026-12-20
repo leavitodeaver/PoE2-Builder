@@ -14124,6 +14124,47 @@ class Assumptions:
                     if mr27ss_note:
                         hand_mods = hand_mods + mr27ss_mods
                         hand_notes = hand_notes + [mr27ss_note]
+            # (MECHR48 row B(d), mechr1.SIDE_CHANNEL_ENTRY's note: a side Cyclone scored on its PLAIN set takes the blood
+            # waves / sand disks from the stance entries the main and the side groups above left)
+            mr48sc_groups = (mechr1.side_channel_groups(build.groups(), (group or {}).get("index"),
+                                                        mechr1.name_copy_groups(build.groups()))
+                             if mechr1.side_channel_on() else [])
+            if mr48sc_groups:
+                from builder.preview import buried as mr48sc_buried
+
+                mr48sc_st = {}
+                for mr48sc_name in r10_models10.STANCE_ENTERS:
+                    mr48sc_uses, mr48sc_h = mr48sc_buried._uses(build, main, stats, mr48sc_name)[:2]
+                    if mr48sc_uses > 0:
+                        mr48sc_st[mr48sc_name] = (mr48sc_uses, conditions_mod.charges_reaching(
+                            build, "Frenzy", mr48sc_name)[0], mr48sc_h)
+                mr48sc_entering = mechr1.with_parried_consumes(build, mr48sc_st)
+                mr48sc_sand, mr48sc_blood, mr48sc_how = r10_models10.stance_entries(mr48sc_entering)
+                if mr27ss_groups:  # (what the stance-set side groups above left)
+                    mr48sc_left = dict(mr27ss_left)
+                else:
+                    mr48sc_left = {"blood": max(mr48sc_blood - number(mr27ss_spent.get("blood")), 0.0),
+                                   "sand": max(mr48sc_sand - number(mr27ss_spent.get("sand")), 0.0)}
+                # (a Blood-and-Sand entry the main spent comes off both totals; what's left of them is at most either)
+                mr48sc_both = min(mechr1.both_entries(mr48sc_entering), mr48sc_left["blood"], mr48sc_left["sand"])
+                mr48sc_choices = models.press_choices(build)
+                for mr48sc_i, mr48sc_skill, mr48sc_label, mr48sc_act in mr48sc_groups:
+                    mr48sc_rows = build.call("useRates", indices=[mr48sc_i], actives=[mr48sc_act])["rates"]
+                    mr48sc_u = (conditions_mod.skill_use_rate(mr48sc_rows[0], mr48sc_choices)[0]
+                                if mr48sc_rows else 0.0)
+                    mr48sc_had = dict(mr48sc_left)
+                    mr48sc_mods, mr48sc_note, _mr48sc_added = mechr1.side_channel_stance(
+                        mr48sc_skill, mr48sc_label,
+                        build.call("setRates", index=mr48sc_i, active=mr48sc_act,
+                                   without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"],
+                        mr48sc_left, mr48sc_both, mr48sc_u,
+                        f"{mr48sc_had['blood']:.3f} Blood / {mr48sc_had['sand']:.3f} Sand Stance entries/s left "
+                        f"({mr48sc_both:.3f} of them Blood-and-Sand) by the main skill and the side groups before it "
+                        f"({mr48sc_how or 'no entry source'})")
+                    mr48sc_both = min(mr48sc_both, mr48sc_left["blood"], mr48sc_left["sand"])
+                    if mr48sc_note:
+                        hand_mods = hand_mods + mr48sc_mods
+                        hand_notes = hand_notes + [mr48sc_note]
         if main is not None and group and main.name in mechr1.FRENZY_VARIANTS and rules10.on():
             # (MECHR4: Sand Scour's Sand Disks set only on its uses that Consume a Frenzy Charge, mechr1.FRENZY_VARIANTS)
             mr4fv_u = number(models.at_main_share(stats).get("Speed"))
