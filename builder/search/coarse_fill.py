@@ -722,6 +722,11 @@ def quick_supports(search: Any, end: float) -> dict[int, list[str]]:
         banned = set((getattr(search, "coarse_barred", None) or {}).get(index, ())) | lower
         budget, spent0 = _budget(search)
         picks = _choose(search, order, open_, taken, banned, budget, spent0)
+        # (a pick the add-back leaves out frees its socket: the next legal one in this order is tried there, _next_pick)
+        spares = getattr(search, "quick_spares", None)
+        if spares is None:
+            spares = search.quick_spares = {}
+        spares[index] = (order, taken, banned, budget, spent0)
         _dbg("quick group", index, target["kind"], names[0], "open", open_, "options", len(options), "picks", picks,
              "lower", len(lower))
         if not picks:
@@ -804,10 +809,12 @@ def _add_back(search: Any, end: float, shorts: dict, fills: list, rows: list) ->
     """(POE2T35038 on run1fixed: one settle after the whole fill read the main's costs unpayable, ~-1e6, and taking the
     fills off last-first removed all 13 before reaching the culprit) The fills go back ONE AT A TIME, each kept when the
     build, settled, still fits (_fits against the score before it); a fill with parts (a group's picks) that doesn't fit
-    whole goes in a part at a time, the part that doesn't fit left out (barred for the group). `fills`: (label, parts,
-    put(parts), off()); all are off when called. Returns [(label, parts kept)]."""
+    whole goes in a part at a time, the part that doesn't fit left out (barred for the group), and the freed place tried
+    with nxt(good) (the group's next legal pick). `fills`: (label, parts, put(parts), off()[, nxt]); all are off when
+    called. Returns [(label, parts kept)]."""
     kept: list = []
-    for label, parts, put, off in fills:
+    for label, parts, put, off, *more in fills:
+        nxt = more[0] if more else None
         if clock.now() > end:
             rows.append([f"quick fill: {label} not put back (the window ended)", round(search.build.score, 4)])
             continue
@@ -835,6 +842,23 @@ def _add_back(search: Any, end: float, shorts: dict, fills: list, rows: list) ->
                     rows.append([f"quick fill: {label}: {part} left out ({', '.join(_fits(search, shorts, base))})",
                                  round(search.build.score, 4)])
                     _bar(search, label, part)
+            # (POE2T35039 on run1fixed: Atziri's Impatience left out of the main's set and Arbiter's Reach out of Cast on
+            # Charm Use's left a socket open in each: an empty socket is a red flag (THE USER, 20 Nov). The next legal
+            # support in the group's quick order is tried there, at most SWEEP_TRIES misses)
+            misses = 0
+            while nxt is not None and len(good) < len(parts) and misses < SWEEP_TRIES and clock.now() <= end:
+                c = nxt(good)
+                if c is None:
+                    break
+                put(good + [c])
+                _settled(search)
+                if not _fits(search, shorts, base):
+                    good.append(c)
+                    base = search.build.score
+                    rows.append([f"quick fill: {label}: {c} took the freed socket", round(search.build.score, 4)])
+                else:
+                    _bar(search, label, c)
+                    misses += 1
             if good:
                 put(good)
             else:
@@ -847,6 +871,18 @@ def _add_back(search: Any, end: float, shorts: dict, fills: list, rows: list) ->
         if good:
             kept.append((label, good))
     return kept
+
+
+def _next_pick(search: Any, index: int, good: list) -> str | None:
+    """The group's next legal support after `good` in its quick order (quick_supports' record), barring what the
+    add-back barred: no family clash with the group's gems or `good`, within the running budget (_choose)."""
+    saved = (getattr(search, "quick_spares", None) or {}).get(index)
+    if saved is None:
+        return None
+    order, taken, banned, budget, spent0 = saved
+    barred = set(banned) | set((getattr(search, "coarse_barred", None) or {}).get(index, ()))
+    picks = _choose(search, list(good) + [c for c in order if c not in good], len(good) + 1, taken, barred, budget, spent0)
+    return picks[-1] if len(picks) > len(good) else None
 
 
 def _bar(search: Any, label: str, part: Any) -> None:
@@ -901,8 +937,9 @@ def _quick_pass(search: Any, end: float, where: str, started: float, rows: list)
                         def off(i=index, n=names, g=group):
                             search.gems.commit(i, list(n), g, resolve=False)
 
-                        fills.append((f"group {index}'s supports", got[index], put, off))
-                    for _, _, _, off in fills:
+                        fills.append((f"group {index}'s supports", got[index], put, off,
+                                      lambda good, i=index: _next_pick(search, i, good)))
+                    for _, _, _, off, _ in fills:
                         off()
                     _settled(search)
                     got = {int(label.split()[1].split("'")[0]): picks
@@ -926,7 +963,7 @@ def _quick_pass(search: Any, end: float, where: str, started: float, rows: list)
                     if _fits(search, shorts, start):
                         fills = [(f"the {s}", [now[s]], lambda parts, s=s: search.gear.put(s, parts[0]),
                                   lambda s=s: search.gear.put(s, was[s])) for s in got_gear]
-                        for _, _, _, off in fills:
+                        for _, _, _, off in fills:  # (gear: no next pick)
                             off()
                         _settled(search)
                         got_gear = [label[4:] for label, _ in _add_back(search, end, shorts, fills, rows)]

@@ -219,7 +219,9 @@ def test_a_grown_game_limit_puts_the_fills_back_one_at_a_time(search):
     assert search.build.gems[2] == ["Side"] and search.build.limit == 0.0
     assert len(search.build.gems[1]) == 4  # (the main group's fill stays: it is put back first, and fits)
     assert "2" not in row["filled"].get("supports", {}) and "1" in row["filled"]["supports"]
-    assert search.coarse_barred[2] == {"Big", "Crit", "Plain"}  # (each side pick grew the limit alone: barred)
+    # (each side pick grew the limit alone: barred; then the freed sockets tried SWEEP_TRIES more legal ones, all unfit)
+    assert {"Big", "Crit", "Plain"} <= search.coarse_barred[2]
+    assert len(search.coarse_barred[2]) == 3 + coarse_fill.SWEEP_TRIES
     assert any("left out (Mana)" in r[0] for r in row["rows"])
 
 
@@ -266,6 +268,8 @@ def test_one_culprit_in_the_main_set_is_left_out_and_the_rest_kept(search):
     search.on_commit = on_commit
     search.build.equipped["Helmet"] = types.SimpleNamespace(name="Kept H", raw="kh", price=0.0)
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 60)
-    assert search.build.gems[1] == ["Main", "Big", "Plain"] and search.build.limit == 0.0
-    assert row["filled"]["supports"]["1"] == ["Big", "Plain"] and "Crit" in search.coarse_barred[1]
+    # (the freed socket takes the next legal support of the group's order: Twin clashes with Big, so Curse)
+    assert search.build.gems[1] == ["Main", "Big", "Plain", "Curse"] and search.build.limit == 0.0
+    assert row["filled"]["supports"]["1"] == ["Big", "Plain", "Curse"] and "Crit" in search.coarse_barred[1]
+    assert any("Curse took the freed socket" in r[0] for r in row["rows"])
     assert len(search.build.gems[2]) == 4  # (the side group's whole set fits: kept in one go)
