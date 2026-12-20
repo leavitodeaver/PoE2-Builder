@@ -5458,7 +5458,13 @@ def lunar_bombardment(build, main, stats: dict, lines: list[dict]) -> tuple[floa
               and any(x.get("name") == LUNAR_BOMBARDMENT and x.get("enabled", True) for x in g.get("gems") or [])]
     if not groups:
         return 0.0, [], False
-    st = {**(stats if stats.get("_main_share") is not None else main_time_stats(build, stats, main)),
+    # (GEMR38, MECHR10's L270 offer, an UNDERCOUNT: a gain line needing the kills, Mark uses or buildups read 0 on these
+    # lighter stats) the charge model's full inputs first (conditions.charge_stats, mech-r1 1193ea9f0; a round behind),
+    # this reader's own on top, as the charge model reads each line
+    from builder.search import conditions as lb_conditions
+
+    st = {**lb_conditions.charge_stats(build),
+          **(stats if stats.get("_main_share") is not None else main_time_stats(build, stats, main)),
           "_consume_gains": dict(getattr(build, "consume_gains", None) or {}),
           "_texts": [str(x.get("text") or "") for x in lines or []]}
     if any(x.get("name") == "Combat Frenzy" for g in groups for x in g.get("gems") or []):
