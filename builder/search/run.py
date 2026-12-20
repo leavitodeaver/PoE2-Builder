@@ -701,6 +701,7 @@ class Run:
         self.started = clock.now()
         self.notes: list[str] = []
         self.not_central: dict[str, str] = {}  # (MAINRULE3: required skills the screen never tries as the central skill, why)
+        self.notes += [issue.message for issue in part_notes]  # (MAINRULE3: a named skill part folded onto its gem, said)
         if note := preview_tree_note():  # (GGG1, the manager 11 Dec 00:20: a 1.0-tree result says so plainly)
             self.notes.append(note)
         # (the manager, 18 Nov 14:50) which league's prices the result rests on, and what's wrong with them, said in it
