@@ -21,7 +21,7 @@ class Fake:
     def __init__(self, moves, choice_moves=(), shape="A"):
         self.moves, self.choice_moves = list(moves), list(choice_moves)
         self.shape, self.settles, self.chosen = shape, 0, 0
-        self.build = SimpleNamespace(score=1.0, stats={}, objective=SimpleNamespace(dps=lambda stats: self._dps()))
+        self.build = SimpleNamespace(score=1.0, stats={}, main_group=lambda: {}, objective=SimpleNamespace(dps=lambda stats: self._dps()))
         self.gems = SimpleNamespace(scouting=False, settled_choice=False, choose_active_skill=self._choose)
         self.cycles = []
 
@@ -143,7 +143,7 @@ class Settler:
         import math
 
         self.step, self.shape = step, "A"
-        self.build = SimpleNamespace(score=1.0, stats={}, objective=SimpleNamespace(
+        self.build = SimpleNamespace(score=1.0, stats={}, main_group=lambda: {}, objective=SimpleNamespace(
             dps=lambda stats: math.exp(self.build.score), score=lambda stats: self.build.score))
         self.conditions = SimpleNamespace(resolve=lambda: self.step[2])
         self.assumptions = SimpleNamespace(apply=self._apply)
