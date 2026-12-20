@@ -44,6 +44,17 @@ RETALIATION_PCT = 125.0  # (R65-18: the Shade's retaliation, MEDIUM-LOW; the lev
 DUPLICITY_MULT = (0.65, 0.72, 0.79, 0.87, 0.94, 1.02, 1.1, 1.18, 1.25, 1.33, 1.42, 1.52, 1.62, 1.73, 1.85, 1.99, 2.13, 2.29,
                   2.46, 2.65, 2.86, 3.08, 3.32, 3.57, 3.85, 4.15, 4.47, 4.81, 5.19, 5.59, 6.02, 6.48, 6.99, 7.53, 8.11, 8.73,
                   9.41, 10.14, 10.92, 11.76)
+# (GEMR39, RESEARCH130 Q4 + its poe2db pass, MEDIUM-HIGH) a PRESSED Duplicity deals no hit of its own: a held bait stance
+# (Channel; one stat set, one damage line = the Shade's retaliation), so duplicity_rate is the baited boss hits (pressed
+# AND a landing boss Hit), the retaliation once a trigger at DUPLICITY_MULT, and Grasp of Darkness's explosion only on
+# a kill / Immobilise / Consume of the Engulf (skills.py: the build's Immobilises; Shadow Extraction's Backstab consumes
+# it). The explosion's damage follows the triggering gem's level too (poe2db Duplicity: "Triggers Grasp of Darkness ...
+# Attack Damage (48-102)% of base" at levels 9-20, the overlay act_dex.lua EngulfedInDarknessPlayer's baseMultiplier
+# 0.48 at 9 to 1.02 at 20): the fixed 94% (ENGULF_PCT, ~level 18.5) read x1.96 at gem 9 (an OVERCOUNT) and x0.92 at
+# gem 20 (an UNDERCOUNT). GRASP_MULT holds its 40 levels; engulf_pct reads Duplicity's gem level, none read: 94%.
+GRASP_MULT = (0.25, 0.28, 0.3, 0.33, 0.36, 0.39, 0.42, 0.45, 0.48, 0.51, 0.55, 0.58, 0.62, 0.67, 0.71, 0.76, 0.82, 0.88,
+              0.95, 1.02, 1.1, 1.18, 1.28, 1.37, 1.48, 1.6, 1.72, 1.85, 1.99, 2.15, 2.32, 2.49, 2.69, 2.89, 3.12, 3.36,
+              3.62, 3.9, 4.2, 4.52)
 # (RECHECK2 P3, 11 Dec) ActiveSkills engulfed_in_darkness (the installed 1.0 files, 27312575): the explosion "leaves
 # behind a Remnant that grants 3 Darkness when collected" (was poe2db's 5: an OVERCOUNT)
 REMNANT_DARKNESS = 3.0
@@ -118,6 +129,15 @@ def retaliation_pct(level: float) -> tuple[float, str]:
     lvl = min(max(int(round(level)), 1), len(DUPLICITY_MULT))
     pct = DUPLICITY_MULT[lvl - 1] * 100
     return pct, f"{pct:g}% at gem level {lvl} (its 1.0 baseMultiplier)"
+
+
+def engulf_pct(level: float) -> tuple[float, str]:
+    """(GEMR39) (Duplicity's Grasp of Darkness explosion %, how) at Duplicity's gem level (GRASP_MULT); none read: 94%."""
+    if not level or level <= 0:
+        return ENGULF_PCT, f"{ENGULF_PCT:g}% (no gem level read)"
+    lvl = min(max(int(round(level)), 1), len(GRASP_MULT))
+    pct = GRASP_MULT[lvl - 1] * 100
+    return pct, f"{pct:g}% at gem level {lvl} (Grasp of Darkness's 1.0 baseMultiplier)"
 
 
 def retaliation(hit: float, own_pct: float, rate: float, pct: float = RETALIATION_PCT) -> float:

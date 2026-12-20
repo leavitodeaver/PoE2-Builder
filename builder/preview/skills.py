@@ -695,14 +695,15 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         explosions = min(explosions, baited * f_dup)
         if f_how:
             how = f"{how or 'none'}; {f_how}"
-        each = hit * dup.ENGULF_PCT / own if own > 0 else 0.0
+        grasp_pct, grasp_how = dup.engulf_pct(dup.gem_level(build))  # (GEMR39: at Duplicity's gem level, not 94%)
+        each = hit * grasp_pct / own if own > 0 else 0.0
         dps = explosions * each
         added += dps
         notes.append({"label": f"Duplicity's Engulf in Darkness explosions{ASTERISK}", "value": f"{dps:,.0f} DPS",
                       "confidence": "LOW",
                       "basis": (f"each Duplicity trigger ({baited:.3f}/s) Engulfs the boss for 6 s; it explodes on the "
                                 f"build's own Immobilises: {explosions:.3f}/s ({how or 'no trigger'}), each "
-                                f"{dup.ENGULF_PCT:g}% against {main.name}'s {own:g}% (its damage effectiveness at its gem "
+                                f"{grasp_how} against {main.name}'s {own:g}% (its damage effectiveness at its gem "
                                 f"level), {each:,.0f} (the same modifiers taken to apply, LOW). No Immobilise or no trigger: "
                                 f"0{ASTERISK}"),
                       "play": f"Immobilise the boss (Freeze, Electrocute, Pin, Heavy Stun) while Duplicity's Engulf is on it{ASTERISK}"})
