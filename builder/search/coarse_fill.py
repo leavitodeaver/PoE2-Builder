@@ -1651,3 +1651,84 @@ def safety_net_notes(search: Any, final_open: list[dict] | None = None) -> list[
                      + ". Those sockets are open on purpose")
         unfinished.note(search.build, SAFETY_STEP, "side supports off", detail=lines[-1])
     return lines
+
+
+# The fine pass re-chooses the main's quick picks (SEARCHB40) ---------------------------------------------------------
+# (SEARCHB40, POE2T35480 / 35481, run1fixed 900 s seed 1 on perf-186r: ON 30,997 vs OFF 130,770. ON delivered the quick
+# pass's tag-picked main set (Cooldown Recovery II, Blazing Critical, Supercritical, Biting Frost I, Charge Inhibitor)
+# unchanged; OFF's fine pass filled the empty main with real trials one socket at a time and found the fire set (Eternal
+# Flame II, Scouring Flame, Fire Attunement, Magnified Area II). With the main full, optimize_supports only swaps the
+# weakest slot, then sweeps every candidate in every slot (~207 x 5 trials) before rebuild_main may leave the set, and
+# the focus rounds ran out first. THE USER 19 Dec: "the fine pass is what really matters ... so the fine pass has more
+# time to go over each choice". So the line's first fine supports step takes the main's quick picks out and fills those
+# sockets as today's search does; the quick set is the floor: put back when the re-fill ends lower, and the hard stop
+# never goes back to a state under it.
+
+def reopen_main_on() -> bool:
+    """POE2_COARSE_REOPEN_MAIN (ON with the quick coarse pass; "0" off)."""
+    return os.environ.get("POE2_COARSE_REOPEN_MAIN", "1") != "0"
+
+
+def _main_quick_row(search: Any) -> tuple[dict, dict, list[str]] | None:
+    """(the main group, its coarse_parts row, its names) when the main still holds the quick pass's picks exactly as the
+    pass left them and the fine pass hasn't re-chosen them yet; else None."""
+    gems = getattr(search, "gems", None)
+    if gems is None:
+        return None
+    try:
+        group = gems.supports_group(search.build.groups(), False)
+    except Exception:  # noqa: BLE001 (a stand-in)
+        return None
+    if group is None:
+        return None
+    names = [g["name"] for g in group["gems"]]
+    for row in getattr(search, "coarse_parts", None) or []:
+        if (row.get("kind") == "supports" and row.get("index") == group["index"] and list(row.get("key") or []) == names
+                and row.get("pick") and not row.get("reopened")):
+            return group, row, names
+    return None
+
+
+def fine_supports(search: Any, deadline: float, rounds: int = 12, allow_sweep: bool = True) -> bool:
+    """Gems.optimize_supports, with (once per line, the quick pass on) the main's quick picks taken out first so the
+    fine pass fills those sockets with real trials. Never ends below the quick set: restored when lower."""
+    from builder.search.state import EPSILON
+
+    gems, build = search.gems, search.build
+    found = _main_quick_row(search) if on() and quick_on() and reopen_main_on() else None
+    if found is None:
+        return gems.optimize_supports(deadline, rounds, allow_sweep)
+    group, row, names = found
+    row["reopened"] = True  # (travels with the line's state: once per line)
+    required = set(getattr(gems, "required_supports", None) or ())
+    picks = {n for n in row["pick"] if n not in required}
+    keep = [n for n in names if n not in picks]
+    score0, snap = build.score, build.snapshot()
+    hook = getattr(gems, "checkpoint", None)
+    if hook is not None:  # (a kept move under the quick set's score is no place for the hard stop to go back to)
+        gems.checkpoint = lambda: hook() if build.score >= score0 - EPSILON else None
+    try:
+        gems.commit(group["index"], keep, group)
+        gems._set_shortlist(False, None, None)  # (the next round fills the open sockets from every candidate)
+        improved = gems.optimize_supports(deadline, rounds, allow_sweep)
+    except BaseException:  # (a hard stop / cancel mid-fill: the quick set back if lower, best effort; the stop goes on)
+        gems.checkpoint = hook
+        row["reopen"] = "cut by the stop"
+        try:
+            if build.score < score0 - EPSILON:
+                build.restore(snap)
+        except Exception:  # noqa: BLE001 (the stop's own restore follows)
+            pass
+        raise
+    gems.checkpoint = hook
+    if build.score < score0 - EPSILON:
+        lower = build.score
+        build.restore(snap)
+        row["reopen"] = f"kept the quick picks: the re-fill read {lower:.4f} < {score0:.4f}"
+        improved = False
+    else:
+        now = next((g for g in build.groups() if g["index"] == group["index"]), None)
+        row["reopen"] = "re-chosen: " + ", ".join(g["name"] for g in (now or {}).get("gems", [])[1:])
+        improved = improved or build.score > score0 + EPSILON
+    _dbg("reopen main", names[0], row["reopen"])
+    return improved
