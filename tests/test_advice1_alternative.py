@@ -186,7 +186,9 @@ def test_advice_fires_only_past_the_margin():
     assert advice.advise(None, pooled, final()) is None  # (no main named)
     out = advice.advise("Spark", pooled, final())
     assert out["gain"] == pytest.approx(0.25) and out["confidence"] == "LOW" and out["also_misses"] == []
-    assert out["takes_over"] == ["Comet"] and "8%" in out["breaks"]
+    # (MAINRULE1: rewritten from "8%" of the 9 Dec share) the rule it breaks: Spark's 100 no more than Comet's 1,150
+    assert out["takes_over"] == ["Comet"] and "Spark (100) deals no more than Comet (1,150)" in out["breaks"]
+    assert out["rule"]["bar_skill"] == "Comet" and out["rule"]["ok"] is False
     ch = out["changes"]
     assert ch["skills_added"] == [{"skill": "Cast on Critical", "supports": []}]
     assert ch["supports"] == [{"skill": "Spark", "add": ["Controlled Destruction"], "remove": ["Arcane Tempo"]}]

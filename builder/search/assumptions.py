@@ -19150,6 +19150,8 @@ class Assumptions:
         self.granted_pass = None  # (MECHB96: set below where a granted main is rated this pass)
         mods, notes, self.extra_groups = self.models(skills)
         self.build.vivid_note = conditions_mod.vivid_note(notes)  # (MECH139: Vivid Stampede's landings, conditions' reader)
+        for index in named_main_groups(self.build, skills):  # (MAINRULE1: every named main counts, in Full DPS)
+            self.extra_groups.setdefault(index, None)
         if models.companions_on():  # (BEAST4: a Tamed Companion group the search added counts in Full DPS)
             groups_now = self.build.groups()
             for index in models.added_companion_groups(groups_now):
@@ -26644,8 +26646,8 @@ class Assumptions:
         # Mana / Life parts (objective.cost_paid: Mind over Matter's drain was taken off first, above)
         self.build.cost_cap_paid = self.cost_scale
         # (SEARCHB29: objective.COST_CAP_GAP's note) a NAMED main held at x0: how far its pools are from paying it
-        named_main = getattr(request, "main_skill", None)
-        self.build.cost_cap_gap = (payable_gap(pools) if named_main and named_main == main.name
+        named_main = main.name in named_mains(request)  # (MAINRULE1: any named main the setup is built on)
+        self.build.cost_cap_gap = (payable_gap(pools) if named_main
                                    and self.cost_scale <= PAYABLE_HELD else 0.0)
         self.count_held = scale if self.totem_cut == "count" else 1.0  # (MECHD30: the cut the next pass finds in PoB)
         upkeep = getattr(self.build, "totem_upkeep", None)
@@ -26872,11 +26874,14 @@ class Assumptions:
         from builder.search import involvement
 
         build = self.build
-        named = getattr(getattr(build.ctx, "request", None), "main_skill", None)
-        if not named or not involvement.NAMED_MAIN_SHARE:
+        mains = named_mains(getattr(build.ctx, "request", None))
+        if not mains or not involvement.NAMED_MAIN_SHARE:
             return None
         try:
-            return self._involvement_weights(found, named)
+            # (MAINRULE1; THE USER 19 Dec: several named mains) each main's weights; "main" / "weights" / "main_gems"
+            # stay the first main's (the readers that know one main)
+            per = {m: self._involvement_weights(found, m) for m in mains}
+            return {**per[mains[0]], "mains": mains, "per": per}
         except Exception as error:  # noqa: BLE001 (a reading error never breaks a resolve: the floor is then off, said)
             build.involvement_error = f"{type(error).__name__}: {error}"
             return None
@@ -32989,3 +32994,34 @@ def olroth_ward_cost_10(build: object) -> tuple[list[dict], list[dict]]:
                   "cost, replaced here. The Runic Ward plan (ward_paid) holds the skill's uses to what Ward pays. "
                   "POE2_RULES=0.5 keeps 0.5's"),
         "confidence": "HIGH (1.0 notes; the 1.0 export's base_ward_cost_+ 500)"}]
+
+
+def named_mains(request) -> list[str]:
+    """(MAINRULE1) The request's named mains (BuildRequest.main_skills; an old request object with main_skill only: that
+    one), [] with none."""
+    if request is None:
+        return []
+    mains = list(getattr(request, "main_skills", None) or [])
+    first = getattr(request, "main_skill", None)
+    return mains or ([first] if first else [])
+
+
+def named_main_groups(build, skills) -> list[int]:
+    """(MAINRULE1; THE USER 19 Dec: several named mains, each must out-damage every skill not named; memory
+    dps-first-priority) With SEVERAL named mains, the groups (not the setup's main group) holding a named main among
+    `skills` (the bridge's activeSkills rows, enabled): put in extra_groups so the search scores the build's Full DPS,
+    every named main counted, rather than the main group's DPS alone. [] with one main or none: as before."""
+    from builder.search import involvement
+
+    mains = named_mains(getattr(getattr(build, "ctx", None), "request", None))
+    if len(mains) < 2:
+        return []
+    main = build.main_group() if hasattr(build, "main_group") else None
+    main_index = (main or {}).get("index")
+    out = []
+    for row in skills or []:
+        if row.get("disabled") or row.get("group") is None or row.get("group") == main_index:
+            continue
+        if any(involvement.is_main(m, row.get("name")) for m in mains) and row["group"] not in out:
+            out.append(row["group"])
+    return out

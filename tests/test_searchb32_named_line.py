@@ -32,14 +32,20 @@ class FakeBt8:
         main, side = self.parts(self.rate)
         return main / (main + side)
 
+    def named_main_headroom(self):
+        """(MAINRULE1: THE USER's 19 Dec rule) Toxic Growth over Bow Shot, the only skill not named, as a share of the
+        boss DPS (with one other source, the same line as over half)."""
+        main, side = self.parts(self.rate)
+        return (main - side) / (main + side)
+
     def named_main_starved(self):
-        return False, self.named_main_share() <= 0.5
+        return False, self.named_main_headroom() <= 0.0
 
     def _press(self, name, rate):
         self.rate = rate
         self.pressed.append(rate)
         main, side = self.parts(rate)
-        score = math.log1p(main + side) - (10.0 if self.named_main_share() <= 0.5 else 0.0)
+        score = math.log1p(main + side) - (10.0 if self.named_main_headroom() <= 0.0 else 0.0)
         return score, main + side
 
 
@@ -62,7 +68,7 @@ def test_the_line_rate_keeps_the_main_over_half_and_scores_higher(monkeypatch):
     fake = run(monkeypatch)
     row = fake.press_rows["Bow Shot"]
     assert 0.0 < fake.rate < 0.25  # (between the plain rate that keeps the rule and the one that breaks it)
-    assert fake.named_main_share() >= 0.5 + inner.NAMED_LINE_MARGIN
+    assert fake.named_main_headroom() >= inner.NAMED_LINE_MARGIN  # (MAINRULE1: was the share >= 0.5 + the margin)
     dps = sum(fake.parts(fake.rate))
     assert dps > 1.5 * 378.0  # (the rough line ~630: t <= 378 / 2,378 less the margin)
     assert row["with"] == pytest.approx(dps) and row["named_line"]["kept_rates"]

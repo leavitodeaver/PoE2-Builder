@@ -7,6 +7,7 @@ constraint compiler resolves and validates them against the game data.
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -290,7 +291,13 @@ class BuildRequest(Model):
     # (UI3, additive; THE USER 10 Dec: a Require / Ban toggle "on everything you select ... ascendancies") ascendancies
     # the build may NOT use: taken out of what `ascendancies` / class_name allow
     banned_ascendancies: list[str] = []
-    main_skill: str | None = None  # the skill whose DPS is maximized
+    # (MAINRULE1; THE USER 19 Dec, memory named-main-involvement) the request's NAMED main skills, one or several: each
+    # must out-damage every skill the request didn't name (builder/search/involvement.py). ONE source of truth:
+    # `main_skills`; `main_skill` is always its first name (or None), kept so an old request (main_skill only) loads as a
+    # one-item list and the many readers of the first main (the PoB main group the setup is built on) still work. With
+    # several, every named main is also put in require.skills, so the search keeps and places each like a required skill
+    main_skill: str | None = None  # the first named main (the setup's main group; main_skills[0])
+    main_skills: list[str] = []
     max_buttons: int | None = Field(None, ge=1, le=12)  # player-pressed skills only
 
     require: Choices = Choices()
@@ -351,17 +358,31 @@ class BuildRequest(Model):
     focus: Focus | None = None  # (SEARCHD1) optimize only this part of the seed build
     origin: Origin | None = None  # (SEARCHD1) a Continue / focus run: the result it started from, its floor
 
+    @model_validator(mode="before")
+    @classmethod
+    def _one_main_list(cls, data: Any) -> Any:
+        """(MAINRULE1) main_skill and main_skills into one list: main_skill first (an old request's one main), then
+        main_skills, blanks and repeats dropped; main_skill = its first name."""
+        if not isinstance(data, dict):
+            return data
+        names = [data.get("main_skill")] + list(data.get("main_skills") or [])
+        mains = list(dict.fromkeys(str(n).strip() for n in names if n is not None and str(n).strip()))
+        return {**data, "main_skill": mains[0] if mains else None, "main_skills": mains}
+
     @model_validator(mode="after")
     def _consistent(self) -> BuildRequest:
         problems = []
+        if len(self.main_skills) > 1:  # (MAINRULE1: every named main kept and placed as a required skill is)
+            self.require.skills = list(dict.fromkeys(list(self.require.skills) + self.main_skills))
         required = set(self.require.items())
         for category, name in self.forbid.items():
             if (category, name) in required:
                 problems.append(f"{name} is both required and forbidden ({category})")
-        if self.main_skill and ("skills", self.main_skill) in set(self.forbid.items()):
-            problems.append(f"main skill {self.main_skill} is forbidden")
+        for main in self.main_skills:  # (MAINRULE1: each named main obeys what main_skill obeyed)
+            if ("skills", main) in set(self.forbid.items()):
+                problems.append(f"main skill {main} is forbidden")
         for pin in self.skill_supports:
-            if pin.skill != self.main_skill and pin.skill not in self.require.skills:
+            if pin.skill not in self.main_skills and pin.skill not in self.require.skills:
                 problems.append(f"supports are pinned to {pin.skill}, which is neither the main skill nor a required skill")
             if len(pin.supports) > PIN_SLOTS:
                 problems.append(f"{pin.skill} has {len(pin.supports)} pinned supports; a skill gem holds {PIN_SLOTS}")
@@ -374,7 +395,7 @@ class BuildRequest(Model):
             problems.append("a skill's pinned supports are listed twice")
         pinned_to = {pin.skill: set(pin.supports) for pin in self.skill_supports}
         for ban in self.skill_banned_supports:  # (UI5) a support kept out of one skill
-            if ban.skill != self.main_skill and ban.skill not in self.require.skills:
+            if ban.skill not in self.main_skills and ban.skill not in self.require.skills:
                 problems.append(f"supports are banned from {ban.skill}, which is neither the main skill nor a required skill")
             for name in ban.supports:
                 if name in pinned_to.get(ban.skill, ()):
@@ -390,7 +411,7 @@ class BuildRequest(Model):
                 problems.append(f"{name} is marked owned but isn't a required unique or the weapon unique")
         pinned = {name for pin in self.skill_supports for name in pin.supports}
         for name in self.owned_gems:
-            if name not in self.require.supports and name not in self.require.skills and name not in pinned                     and name != self.main_skill:
+            if name not in self.require.supports and name not in self.require.skills and name not in pinned                     and name not in self.main_skills:
                 problems.append(f"{name} is marked owned but isn't a required skill or support")
         for name in self.owned_augments:
             if name not in self.require.augments:

@@ -1751,14 +1751,22 @@ class Objective:
         whole = sum(parts.values())
         added = ({k: v * total / whole for k, v in parts.items()} if whole > 0 else
                  {"computed outside PoB": total}) if total > 0 else {}
-        return involvement.entry_rows(self, stats, added, inv["main"], inv.get("weights") or {}, inv.get("main_gems") or (),
-                                      owners=getattr(self, "added_owners", None) or {})
+        owners = getattr(self, "added_owners", None) or {}
+        per = inv.get("per") or {inv["main"]: inv}
+        # (MAINRULE1: several named mains) the rows read once per main, joined: each row's weight per main
+        return involvement.combine({m: involvement.entry_rows(self, stats, added, m, p.get("weights") or {},
+                                                              p.get("main_gems") or (), owners=owners)
+                                    for m, p in per.items()})
+
+    def named_mains(self) -> list[str]:
+        """(MAINRULE1) The named mains the involvement reads (one or several), [] with none."""
+        return involvement.mains_of(self)
 
     def involved_short(self, stats: dict) -> float:
-        """(SEARCH71) The named main's involved-share floor's normalized shortfall (0 when met, no main named, or no
-        damage)."""
+        """(SEARCH71; MAINRULE1) The named-main floor's normalized shortfall (involvement.floor_short: each named main
+        must out-damage every skill not named; 0 when met, no main named, or no damage)."""
         rows = Objective.involved_rows(self, stats)
-        return involvement.deficit(involvement.share(rows)) if rows else 0.0
+        return involvement.floor_short(rows, Objective.named_mains(self)) if rows else 0.0
 
     def penalty(self, stats: dict) -> float:
         return self._weight(self.deficits(stats))

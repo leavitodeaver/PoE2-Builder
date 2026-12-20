@@ -932,9 +932,15 @@ class Run:
         if self.request.main_skill:
             from builder.search.skeletons import NAMED_MAIN_WARNINGS  # (RECHECK7: Hotfix 4's Shroud, TEMPORARY)
 
-            if (warning := NAMED_MAIN_WARNINGS.get(self.request.main_skill)) and f"WARNING: {warning}." not in self.notes:
-                self.notes.insert(0, f"WARNING: {warning}.")
-            return enumerate_skeletons(self.ctx, [self.request.main_skill])
+            for named in request_mains(self.request):  # (MAINRULE1: each named main's)
+                if (warning := NAMED_MAIN_WARNINGS.get(named)) and f"WARNING: {warning}." not in self.notes:
+                    self.notes.insert(0, f"WARNING: {warning}.")
+            # (MAINRULE1; memory dps-first-priority) several named mains: each is tried as the setup's main group (the
+            # others placed as required skills); POE2_SEARCH_MAINS_AS_SETUP=first: the first named main only
+            mains = request_mains(self.request)
+            if os.environ.get("POE2_SEARCH_MAINS_AS_SETUP", "all") == "first":
+                mains = mains[:1]
+            return enumerate_skeletons(self.ctx, mains)
         skills = candidate_skills(self.ctx)
         minion_main = screen_rank.minion_main_wanted(self.request)  # (SEARCHD12; THE USER 9 Dec: a minion-damage main)
         if minion_main:
@@ -1830,17 +1836,20 @@ class Run:
         floors_at_full_uptime(checks, self.ctx.compiled.penalties, facts["stats"], final.get("floor_deltas") or [])
         dps_gate_on_headline(checks, self.request.dps_gate, unsettled_headline(final)[0], final.get("pob_full_dps"))
         inv = final.get("involvement")
-        if self.request.main_skill and inv and inv.get("share") is not None and final.get("dps", 0) > 0:
-            # (SEARCH71; THE USER 9 Dec: a named main must be involved in the majority of the damage, a requirement)
-            checks.append(involvement_mod.check_row(self.request.main_skill, inv))
-        elif self.request.main_skill and final.get("involvement_error"):
-            self.notes.insert(0, f"WARNING: the share of the damage {self.request.main_skill} is involved in couldn't be "
-                                 f"read ({final['involvement_error']}), so the search didn't hold it over half")
+        mains = request_mains(self.request)  # (MAINRULE1: one or several named mains)
+        setup = setup_main(self.request, final)  # (the named main the setup's main group holds)
+        if mains and inv and inv.get("share") is not None and final.get("dps", 0) > 0:
+            # (SEARCH71; MAINRULE1, THE USER 19 Dec: each named main must out-damage every skill not named, a requirement)
+            checks.append(involvement_mod.check_row(mains, inv))
+        elif mains and final.get("involvement_error"):
+            self.notes.insert(0, f"WARNING: the damage {', '.join(mains)} {'is' if len(mains) == 1 else 'are'} involved "
+                                 f"in couldn't be read ({final['involvement_error']}), so the search didn't hold "
+                                 f"{'it' if len(mains) == 1 else 'them'} above the skills not named")
         self.pool_alt(final)  # (ADVICE1: the delivered task's own readings, where no earlier pass took them)
-        alternative = advice_mod.advise(self.request.main_skill, getattr(self, "alt_pool", None), final)
+        alternative = advice_mod.advise(mains or None, getattr(self, "alt_pool", None), final)
         if alternative:  # (ADVICE1; THE USER 12 Dec: advice, never the delivered build)
             self.notes.append(alternative["text"])
-        unpaid_row, named_unpaid = named_main_unpaid(self.request.main_skill, final)  # (FINALIZE7: can't be cast)
+        unpaid_row, named_unpaid = named_main_unpaid(setup, final)  # (FINALIZE7: can't be cast)
         if unpaid_row is not None:
             checks.append(unpaid_row)
         failing = [c for c in checks if c["ok"] is False]
@@ -1904,13 +1913,13 @@ class Run:
                                   "counted and its slot is left switched off in the code"
                                   + (f"; its {flask['pool']} recovery counts at {flask['recovery']:,.0f}/s"
                                      if flask["pool"] and flask["recovery"] > 0 else ""))
-        named_zero = named_main_zero(self.request.main_skill, final)
+        named_zero = named_main_zero(setup, final)
         # (FINALIZE7) a named main its costs hold at x0: its WARNING in named_zero's place (it says why it deals none)
         named_zero = named_unpaid or named_zero
-        if named_zero is None and (own_zero := named_main_own_zero(self.request.main_skill, final)):
+        if named_zero is None and (own_zero := named_main_own_zero(setup, final)):
             self.notes.append(own_zero)
         # (FINALIZE1) a named main the involvement check fails: its own WARNING, said first (below)
-        named_short = None if named_zero else named_main_short(self.request.main_skill, failing, final)
+        named_short = None if named_zero else named_main_short(mains or None, failing, final)
         if named_zero and not NAMED_MAIN_FIRST:
             self.notes.insert(0, named_zero)
         source_note, label = damage_source(final.get("label") or "", facts.get("mainSkill"), final, named_zero)
@@ -2357,13 +2366,44 @@ def named_main_zero(named: str | None, final: dict) -> str | None:
 NAMED_MAIN_FIRST = os.environ.get("POE2_SEARCH_NAMED_MAIN_FIRST", "1") != "0"
 
 
-def named_main_short(named: str | None, failing: list[dict], final: dict) -> str | None:
-    """(FINALIZE1) The WARNING for a named main the involvement check fails (`failing`: the result's failing check rows;
-    final["involvement"]: involvement.report's share and sources), naming the sources that make the headline. None when
-    no main is named or the check passes."""
+def request_mains(request: Any) -> list[str]:
+    """(MAINRULE1) The request's named mains (main_skills; main_skill alone for an old request object), [] with none."""
+    mains = list(getattr(request, "main_skills", None) or [])
+    first = getattr(request, "main_skill", None)
+    return mains or ([first] if first else [])
+
+
+def setup_main(request: Any, final: dict) -> str | None:
+    """(MAINRULE1) The named main the delivered setup's main group holds (its skeleton's main, when it is one of the
+    named mains; else the first named main), None with none named. The own-damage / cost warnings read the main
+    group's numbers (final's main_dps, main_cost_cut), so they name that main."""
+    mains = request_mains(request)
+    sk = (final.get("skeleton") or {}).get("main_skill") if isinstance(final.get("skeleton"), dict) else None
+    return sk if sk in mains else (mains[0] if mains else None)
+
+
+def named_main_short(named: str | list[str] | None, failing: list[dict], final: dict) -> str | None:
+    """(FINALIZE1; MAINRULE1) The WARNING for named mains the involvement check fails (`failing`: the result's failing
+    check rows; final["involvement"]: involvement.report's sources and "rule"), naming the sources that make the
+    headline. None when no main is named or the check passes."""
     if not named or not any(c.get("label") == involvement_mod.LABEL for c in failing):
         return None
     inv = final.get("involvement") or {}
+    if not involvement_mod.half_rule():
+        mains = [named] if isinstance(named, str) else list(named)
+        row = next(c for c in failing if c.get("label") == involvement_mod.LABEL)
+        rule = row.get("rule") or {}
+        short = [m for m in rule.get("mains") or [] if not number(m.get("involved")) > number(rule.get("bar"))]
+        who = ", ".join(f"{m['name']} ({number(m['involved']):,.0f})" for m in short) or ", ".join(mains)
+        bar = (f"{rule['bar_skill']}, a skill you didn't name, deals {number(rule.get('bar')):,.0f} of it"
+               if rule.get("bar_skill") else "no skill outside the named ones deals any of it")
+        return (f"WARNING: you asked for {', '.join(mains)} as the main skill{'s' if len(mains) > 1 else ''}, but "
+                f"{who} {'does' if len(short) == 1 else 'do'} not out-damage every skill you didn't name in the boss "
+                f"DPS above ({number(final.get('dps')):,.0f}): {bar}. Each named main (counting what it triggers or "
+                f"primes) must deal more than any skill not named, so this build fails the request; this search found "
+                f"none where they do. The sources table and the skill cost rows below say what holds "
+                f"{'it' if len(short) == 1 else 'them'} back (a cost it can't keep up is cut to what the build pays).")
+    named = named if isinstance(named, str) else ", ".join(named)
     s = inv.get("share")
     others = [x for x in inv.get("sources") or [] if number(x.get("involved")) < 1.0][:3]
     where = ("; most of it comes from " + ", ".join(f"{x['name']} {number(x['dps']):,.0f} ({number(x['share']):.0%})"

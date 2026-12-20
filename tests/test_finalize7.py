@@ -75,7 +75,8 @@ def test_a_named_main_at_0_own_dps_with_involved_sources_gets_a_plain_note(monke
 
 def test_the_wiring():
     src = inspect.getsource(run_module.Run)
-    row, fail = src.index("named_main_unpaid(self.request.main_skill, final)"), src.index("failing = [c for c in checks")
+    # (MAINRULE1: the named main the setup's main group holds, setup_main, one of several named mains)
+    row, fail = src.index("named_main_unpaid(setup, final)"), src.index("failing = [c for c in checks")
     assert row < fail  # (the row is in the checks before the failing list: a reason, not feasible)
     assert "named_zero = named_unpaid or named_zero" in src  # (its WARNING goes first, in named_zero's place)
     assert src.index("named_zero = named_unpaid or named_zero") < src.index("self.notes.insert(0, named_zero or named_short)")

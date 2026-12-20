@@ -2,9 +2,11 @@
 damage, and provide some alternative advice when delivering the results if it finds a way to do significantly more damage
 using a different setup".
 
-The named-main rule (involvement.py, SEARCH71) stays the WHOLE rule for the delivered build: a candidate whose named main
-is involved in half the boss DPS or less pays involvement.LABEL's request floor in Objective.score, so the search never
-keeps it over a build that meets the rule. This module only WATCHES those candidates:
+The named-main rule (involvement.py, SEARCH71; MAINRULE1, THE USER 19 Dec: no fixed share, each named main must
+out-damage every skill the request didn't name) stays the WHOLE rule for the delivered build: a candidate where a named
+main is at or under that bar (was: involved in half the boss DPS or less) pays involvement.LABEL's request floor in
+Objective.score, so the search never keeps it over a build that meets the rule. The advice's trigger IS that floor, so it
+moved with it; MARGIN (25%) stays. This module only WATCHES those candidates:
 
 - Objective.score calls note() for every reading it scores while a main is named. A reading is a rule-breaker when its
   deficits (Objective.deficits, cached for that same stats dict) hold the involvement floor. Its OTHER misses (game
@@ -49,6 +51,9 @@ ON = os.environ.get("POE2_SEARCH_ALT_ADVICE", "1") != "0"
 MARGIN = float(os.environ.get("POE2_SEARCH_ALT_ADVICE_MARGIN", "0.25") or "0.25")
 CONFIDENCE = "LOW"  # (a mid-search reading, not finished or re-scored: see the module note)
 TOP_SOURCES = 5
+# (AUDIT91 nit; MAINRULE1 kept it apart from the rule) a source the named mains are involved in under this part is one
+# that "takes over" in the advice text: a description, not the rule (the rule has no fixed share since 19 Dec)
+TAKER_INVOLVED = 0.5
 FRONT_PER_KEY = 4  # (readings kept for one pattern of other misses: a search bound, not a game number)
 MAX_KEYS = 24  # (patterns kept per mode: a search bound)
 NO_WORSE = 1e-6  # (a miss "no worse" than the delivered build's: within float noise)
@@ -180,8 +185,8 @@ def note(objective: Any, stats: dict, value: float) -> None:
         if any(_beats(e, probe) for e in fronts.get(_key(misses), [])):
             return  # (cheap: no involvement read for a reading already beaten)
         rows = objective.involved_rows(stats)
-        rep = involvement.report(rows) if rows else {"share": None, "sources": []}
-        entry = {**probe, "value": round(float(value), 4), "share": rep.get("share"),
+        rep = involvement.report(rows, involvement.mains_of(objective)) if rows else {"share": None, "sources": []}
+        entry = {**probe, "value": round(float(value), 4), "share": rep.get("share"), "rule": rep.get("rule"),
                  "sources": (rep.get("sources") or [])[:TOP_SOURCES], "setup": None, "mode": mode,
                  "limits": game_limits(cached[1])}  # (GEMR35: no TOLERANCE on these)
         if insert(fronts, entry):
@@ -504,11 +509,14 @@ def differences(alt_setup: dict | None, delivered: dict) -> dict:
             "main_time": alt_setup.get("main_time")}
 
 
-def advise(named: str | None, pooled: dict | None, final: dict) -> dict | None:
+def advise(named: str | list[str] | None, pooled: dict | None, final: dict) -> dict | None:
     """The result's "alternative_advice" (None when it doesn't fire): the best qualifying rule-breaking reading the run
-    saw (best_qualifying), when its boss DPS beats the delivered build's by MARGIN or more."""
+    saw (best_qualifying), when its boss DPS beats the delivered build's by MARGIN or more. `named`: the named main, or
+    the list of them (MAINRULE1)."""
     if not ON or not named or not pooled:
         return None
+    mains = [named] if isinstance(named, str) else [m for m in named if m]
+    named = ", ".join(mains)
     alt = best_qualifying(pooled, final)
     if not alt:
         return None
@@ -521,12 +529,14 @@ def advise(named: str | None, pooled: dict | None, final: dict) -> dict | None:
                                                   final.get("press_choices") or {}))
     # (AUDIT91 nit) the sources that take over: those the named main is involved in under half (a partly involved row,
     # e.g. a trigger it mostly feeds, is still the main's, not a skill to name instead)
-    takers = [s for s in alt.get("sources") or [] if (s.get("involved") or 0.0) < involvement.INVOLVED_SHARE
+    takers = [s for s in alt.get("sources") or [] if (s.get("involved") or 0.0) < TAKER_INVOLVED
               and number_of(s.get("share")) >= 0.01]  # (a source under 1% doesn't take anything over)
     gain = alt["dps"] / delivered - 1.0 if delivered > 0 else None
     also = sorted(alt.get("misses") or {})
     return {"dps": alt["dps"], "delivered_dps": round(delivered, 1), "gain": None if gain is None else round(gain, 4),
-            "named_main": named, "named_share": alt.get("share"), "required_share": involvement.INVOLVED_SHARE,
+            "named_main": named, "named_mains": mains, "named_share": alt.get("share"),
+            "required_share": involvement.INVOLVED_SHARE if involvement.half_rule() else None,
+            "rule": alt.get("rule"),  # (MAINRULE1: each main's involved DPS, the bar and its skill, in that reading)
             "sources": alt.get("sources") or [], "takes_over": [s["name"] for s in takers[:3]],
             "changes": diff, "margin": MARGIN, "confidence": CONFIDENCE,
             "mode": alt.get("mode", "full"),  # (A67-244: "full" like the delivered build; "main": main-group DPS only)
@@ -540,16 +550,48 @@ def advise(named: str | None, pooled: dict | None, final: dict) -> dict | None:
             # (GEMR35, the manager 08:59) WHAT the setup is: its skill groups and items (the build's at the moment it
             # was read) and, for a what-if, the change tried on top (None / []: not recorded)
             "setup": alt.get("setup"), "whatif": alt.get("whatif") or [],
-            "breaks": f"{named} is involved in {_pct(alt.get('share'))} of this setup's damage, under the "
-                      f"> {involvement.INVOLVED_SHARE:.0%} your request asks for, so it is not the delivered build",
+            "breaks": breaks_text(named, alt),
             "text": advice_text(named, alt, delivered, gain, takers, diff, delivered_meets_rule(final),
                                 worse_misses(alt, delivered_misses(final))),
             "watch": watch(pooled)}
 
 
 def delivered_meets_rule(final: dict) -> bool | None:
-    share = (final.get("involvement") or {}).get("share")
-    return None if share is None else float(share) > involvement.INVOLVED_SHARE
+    """Whether the delivered build meets the named-main rule (its involvement report's "rule"; the share over half
+    under the 9 Dec rule or for a report without one), None where it isn't read."""
+    inv = final.get("involvement") or {}
+    rule = inv.get("rule")
+    if isinstance(rule, dict) and not involvement.half_rule():
+        return bool(rule.get("ok"))
+    share = inv.get("share")
+    if share is None:
+        return None
+    if involvement.half_rule() or not inv.get("sources"):
+        return float(share) > involvement.INVOLVED_SHARE
+    mains = inv.get("mains") or ([inv["main"]] if inv.get("main") else [])
+    return bool(involvement.check_row(mains, inv)["ok"]) if mains else None
+
+
+def breaks_text(named: str, alt: dict) -> str:
+    """(MAINRULE1) Why the alternative isn't the delivered build, in the rule it breaks."""
+    rule = alt.get("rule") if isinstance(alt.get("rule"), dict) else None
+    if involvement.half_rule() or rule is None:
+        return (f"{named} is involved in {_pct(alt.get('share'))} of this setup's damage, under the "
+                f"> {involvement.INVOLVED_SHARE:.0%} your request asks for, so it is not the delivered build")
+    short = [m for m in rule.get("mains") or [] if not number_of(m.get("involved")) > number_of(rule.get("bar"))]
+    who = ", ".join(f"{m['name']} ({number_of(m['involved']):,.0f})" for m in short) or named
+    bar_skill = rule.get("bar_skill") or "a skill you didn't name"
+    return (f"{who} {'deals' if len(short) <= 1 else 'deal'} no more than {bar_skill} "
+            f"({number_of(rule.get('bar')):,.0f}) in this setup, and your request asks each named main to out-damage "
+            "every skill you didn't name, so it is not the delivered build")
+
+
+def _short_text(named: str, rule: dict) -> str:
+    short = [m for m in rule.get("mains") or [] if not number_of(m.get("involved")) > number_of(rule.get("bar"))]
+    who = " and ".join(m["name"] for m in short) or named
+    bar_skill = rule.get("bar_skill") or "the biggest skill you didn't name"
+    return (f"{who} {'deals' if len(short) <= 1 else 'deal'} no more than {bar_skill}"
+            f" ({number_of(rule.get('bar')):,.0f} of its boss DPS), a skill you didn't name")
 
 
 def _pct(share: Any) -> str:
@@ -561,8 +603,9 @@ def advice_text(named: str, alt: dict, delivered: float, gain: float | None, tak
     """The plain-English note (Run.result's notes)."""
     head = (f"Alternative advice: the search also saw a setup with {alt['dps']:,.0f} boss DPS"
             + (f", {gain:.0%} more than this build's {delivered:,.0f}" if gain is not None else "")
-            + f", but {named} is involved in only {_pct(alt.get('share'))} of its damage, so it breaks your "
-            "named-main rule"
+            + (f", but {named} is involved in only {_pct(alt.get('share'))} of its damage, so it breaks your "
+               "named-main rule" if involvement.half_rule() or not isinstance(alt.get("rule"), dict) else
+               f", but {_short_text(named, alt['rule'])}, so it breaks your named-main rule")
             + (" (this build doesn't meet that rule either: see the WARNING above)" if meets is False else "")
             + " and wasn't delivered."
             + (" (Read as the main group's DPS only: the search's mid-run scoring, so it errs low.)"

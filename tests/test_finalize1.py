@@ -169,8 +169,10 @@ def test_a_failed_involvement_check_is_a_warning_naming_the_real_sources():
     failing = [involvement.check_row("Tempest Bell", final["involvement"])]
     assert failing[0]["ok"] is False
     note = run_module.named_main_short("Tempest Bell", failing, final)
-    assert note.startswith("WARNING: you asked for Tempest Bell as the main skill, but it is involved in only 0.0% of "
-                           "the boss DPS above (2,189); most of it comes from Quarterstaff Strike 2,060 (94%)")
+    # (MAINRULE1: rewritten from the 9 Dec "involved in only 0.0%" wording) the bar and the skill that sets it
+    assert note.startswith("WARNING: you asked for Tempest Bell as the main skill, but Tempest Bell (1) does not "
+                           "out-damage every skill you didn't name in the boss DPS above (2,189): Quarterstaff Strike, "
+                           "a skill you didn't name, deals 2,060 of it")
     assert "fails the request" in note
     assert run_module.named_main_short(None, failing, final) is None  # (no main named)
     assert run_module.named_main_short("Tempest Bell", [], final) is None  # (the check passed)

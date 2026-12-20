@@ -508,7 +508,8 @@ NAMED_MAIN_TIME_MIN = 1e-6  # (a share of the fight: "no time" within float nois
 # rate 0.25/s took 23% of the time and the main fell to 36.8% (POE2T24600), so the rule left Bow Shot at 0 and the build
 # at 100% main. Where a named main's press trial falls under the line (NAMED_MAIN_TIME's `under`) and a lower rate keeps
 # it, _press_one bisects between them (NAMED_LINE_STEPS trials, each scored for real) for the highest rate that keeps the
-# main's involved share at least involvement.INVOLVED_SHARE + NAMED_LINE_MARGIN; that rate is kept only if it scores
+# main's involved share at least involvement.INVOLVED_SHARE + NAMED_LINE_MARGIN (MAINRULE1: the rule's headroom, each
+# named main over the bar by NAMED_LINE_MARGIN of the boss DPS, Search.named_main_headroom); that rate is kept only if it scores
 # higher than the pick among the plain rates. (The rough line for bt8: t <= 378 / (378 + 2,000), ~16% of the time, ~630
 # DPS.) POE2_SEARCH_NAMED_LINE=0: off (the plain rates only, as before).
 NAMED_LINE = os.environ.get("POE2_SEARCH_NAMED_LINE", "1") != "0"
@@ -3445,8 +3446,6 @@ class Search:
         if named and NAMED_LINE and floor <= 0:
             # (SEARCHB32, NAMED_LINE) the rate on the named-main line, between the highest plain rate that keeps the
             # main over it and the lowest that puts it under
-            from builder.search.involvement import INVOLVED_SHARE
-
             low = starved.get(rates[0], (False, False))
             under = sorted(r for r in rates if r != rates[0] and starved[r][1] and not low[1])
             lo = max((r for r in rates if under and r < under[0] and r in fits), default=None)
@@ -3458,8 +3457,8 @@ class Search:
                         break
                     trials[mid] = trial(mid)
                     tried.append(mid)
-                    share = self.named_main_share()
-                    keeps = (share is not None and share >= INVOLVED_SHARE + NAMED_LINE_MARGIN
+                    room = self.named_main_headroom()  # (MAINRULE1: the rule's margin, a share of the boss DPS)
+                    keeps = (room is not None and room >= NAMED_LINE_MARGIN
                              and (not PRESS_FIT or overs.get(mid, 0.0) <= 1e-6)
                              and not (starved[mid][0] and not low[0]))
                     if keeps:
@@ -3518,14 +3517,31 @@ class Search:
                 rows = objective.involved_rows(self.build.stats)
             except Exception:  # noqa: BLE001 (a reading, never a reason to lose the round)
                 rows = None
-            s = involvement_mod.share(rows) if rows else None
+            v = involvement_mod.verdict(rows, involvement_mod.mains_of(objective)) if rows else None
             # (MECHR10, an UNDERCOUNT in Full DPS: rows read but no damage at all is the named main's share at its
             # lowest, 0 of 0, so starved too. Before, it read "not under", and _press_one then dropped every press rate
             # as one that starves the main where the lowest rate didn't: a main fed only by presses (Incinerate's fuel
             # from Fireball, POE2T30184) kept no press under Full DPS, scored 0 (-1e6) where 0.5/s scores 7.86; the
             # non-Full round kept 0.5/s. The share floor itself still prices the press in the score.)
-            under = rows is not None and (s is None or s <= involvement_mod.INVOLVED_SHARE)
+            # (MAINRULE1: "under" = the named mains fail THE USER's 19 Dec rule; =half: the share at or under half)
+            under = rows is not None and (v is None or not v["ok"])
         return no_time, under
+
+    def named_main_headroom(self) -> float | None:
+        """(MAINRULE1; NAMED_LINE) The margin the build as it stands passes the named-main rule by, as a share of the
+        boss DPS (involvement.verdict's headroom: the lowest named main's involved DPS less the bar; under =half, the
+        share less half), None where it isn't read."""
+        from builder.search import involvement as involvement_mod
+
+        objective = self.build.objective
+        if not getattr(objective, "involvement", None):
+            return None
+        try:
+            rows = objective.involved_rows(self.build.stats)
+        except Exception:  # noqa: BLE001 (a reading, never a reason to lose the round)
+            return None
+        v = involvement_mod.verdict(rows, involvement_mod.mains_of(objective)) if rows else None
+        return None if v is None else v["headroom"]
 
     def named_main_share(self) -> float | None:
         """(SEARCHB32, NAMED_LINE) The named main's involved share of the build as it stands (involvement.share over the
@@ -4509,8 +4525,9 @@ class Search:
         (switch on) the setup's own main (Search.skeleton.main_skill); None when neither."""
         ctx = getattr(self, "ctx", None)  # (a stand-in search without one: no named main)
         named = getattr(getattr(ctx, "request", None), "main_skill", None)
-        if named:
-            return named
+        if named:  # (MAINRULE1: the setup's own main when it is one of several named mains)
+            own = getattr(getattr(self, "skeleton", None), "main_skill", None)
+            return own if own and own in named_of(ctx.request) else named
         if not FREE_MAIN_FEEDERS:
             return None
         return getattr(getattr(self, "skeleton", None), "main_skill", None) or None
@@ -7578,7 +7595,7 @@ def screen_partial_entry(search: "Search", skeleton: dict, started: float) -> di
     reading it needs PoB to score again (the pool's report raises on every call after a cancel)."""
     try:
         main = search.skeleton.main_skill
-        blocked = [] if main == search.ctx.request.main_skill else search.usage.blockers(main)
+        blocked = [] if main in named_of(search.ctx.request) else search.usage.blockers(main)
         if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:
             blocked = [b for b in blocked if "glory" not in b.lower()]
         if blocked:
@@ -7663,7 +7680,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             search.setup(quests=False)
             ready = True
             search.gear.gear_round(clock.now() + seconds_each)
-            blocked = [] if main == search.ctx.request.main_skill else search.usage.blockers(main)
+            blocked = [] if main in named_of(search.ctx.request) else search.usage.blockers(main)
             if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
                 blocked = [b for b in blocked if "glory" not in b.lower()]
             fed, supported = {}, False
@@ -9991,7 +10008,9 @@ def involvement_report(objective: Any, stats: dict) -> dict | None:
     if not rows:
         return None
     from builder.search import involvement
-    return {**involvement.report(rows), "main": (getattr(objective, "involvement", None) or {}).get("main")}
+    mains = involvement.mains_of(objective)  # (MAINRULE1: the rule's reading for every named main)
+    return {**involvement.report(rows, mains), "main": (getattr(objective, "involvement", None) or {}).get("main"),
+            "mains": mains}
 
 
 def skill_slot_notes(stats: dict) -> list[dict]:
@@ -10008,3 +10027,10 @@ def skill_slot_notes(stats: dict) -> list[dict]:
 
 
 __all__ = ["Search", "optimize_task", "screen_task", "finalize_task", "ItemOption"]
+
+
+def named_of(request: Any) -> list[str]:
+    """(MAINRULE1) The request's named mains (main_skills; main_skill alone for an old request object), [] with none."""
+    mains = list(getattr(request, "main_skills", None) or [])
+    first = getattr(request, "main_skill", None)
+    return mains or ([first] if first else [])

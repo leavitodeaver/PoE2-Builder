@@ -668,7 +668,10 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     if narrowed != allowed_classes and not request.ascendancies:
         allowed_ascendancies = [a for a in allowed_ascendancies if any(a in classes[c] for c in narrowed)]
 
-    main = resolve("skills", request.main_skill, "main_skill") if request.main_skill else None
+    # (MAINRULE1) every named main resolved as main_skill was; `main` stays the first (the setup's main group)
+    names = list(getattr(request, "main_skills", None) or ([request.main_skill] if request.main_skill else []))
+    mains = [m for m in (resolve("skills", n, "main_skill") for n in names) if m]
+    main = mains[0] if mains else None
     weapon_type = request.weapon_type
     if weapon_type and weapon_type not in data.weapon_types:
         issues.append(Issue("error", "weapon_type", f"Unknown weapon type '{weapon_type}'. Types: {', '.join(data.weapon_types)}."))
@@ -680,8 +683,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     for gem in data.gems:
         if mechanics & {t.lower() for t in gem["tags"] + gem["skillTypes"]}:
             forbidden_gems.add(gem["name"])
-    if main and main in forbidden_gems:
-        issues.append(Issue("error", "main_skill", f"Main skill {main} is excluded by the banned mechanics."))
+    for named in mains:
+        if named in forbidden_gems:
+            issues.append(Issue("error", "main_skill", f"Main skill {named} is excluded by the banned mechanics."))
     filters = Filters(
         ascendancies=allowed_ascendancies,
         forbidden_gems=forbidden_gems,
@@ -727,8 +731,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     if request.ascendancies or request.class_name or request.banned_ascendancies:
         checks.append(lambda f: CheckResult("Ascendancy", " or ".join(allowed_ascendancies), f["ascendClassName"],
                                             f["ascendClassName"] in allowed_ascendancies))
-    if main:
-        checks.append(lambda f: CheckResult("Main skill", main, main_skill(f) or "none", main_skill(f) == main))
+    if main:  # (MAINRULE1: the setup's main group is one of the named mains)
+        checks.append(lambda f: CheckResult("Main skill", " or ".join(mains), main_skill(f) or "none",
+                                            main_skill(f) in mains))
     if request.max_buttons:
         checks.append(lambda f: CheckResult(
             "Buttons", f"at most {request.max_buttons}", f"{len(player_buttons(f))} ({listing(player_buttons(f))})",
