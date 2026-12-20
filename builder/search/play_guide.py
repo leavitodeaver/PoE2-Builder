@@ -16,6 +16,7 @@ resolver never sets that a fight decides or a player chooses:
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from builder.search.conditions import CONDITIONS, MELEE_DISTANCE, RANGED_DISTANCE
@@ -23,6 +24,13 @@ from builder.search.objective import number
 
 PLAYER, BUILD, FIGHT = "player", "build", "fight"
 MIN_CHANGE = 0.005  # a row only when the condition moves the DPS by at least 0.5%
+# (PERF190 round 3 row 3; the manager 20 Dec 11:21) the guide's trials cost two assumption applies each (the trial, then
+# the put-back): THE USER's 19 Dec build read the guide in 60.4 s past its hard end (POE2T35466). GUIDE_CHAIN: one apply
+# per trial, the last trial's put-back and the next trial switched together, and one put-back at the end. Each trial
+# then starts from the last trial's applied state, not the base's, so a model that reads the state before it (SEARCH54's
+# lag) moves the rows' readings a little; the delivered build doesn't move (inner.guide_on_delivered puts the finishing
+# check's state back). OFF until the manager rules: POE2_PLAY_GUIDE_CHAIN=1 turns it on.
+GUIDE_CHAIN = os.environ.get("POE2_PLAY_GUIDE_CHAIN", "0") == "1"
 # (MECHC98; SEARCH65's route 5 Dec 20:33: finalize takes 25-38% of each gate's wall, and the guide's what-ifs, each a
 # switch + a re-score (+ a settle), are part of it) POE2_PLAY_GUIDE_WHATIFS=0 skips every row that re-scores the build
 # (the per-condition trials and the trial rows: seething_pause, alignment_row, sigil_row, raised_row, orb_near_row,
@@ -169,12 +177,16 @@ def guide(search: Any, fresh_base: bool | None = None) -> list[dict]:
         if config.get(var) in (None, False, 0):
             trials.append((var, label, k, True, False, False))
     rows = []
+    pending: dict = {}  # (GUIDE_CHAIN: the last trial's put-back, not applied yet)
     for var, label, k, trial, restore, counted in trials:
-        build.set_config({var: trial})
+        build.set_config({**pending, var: trial})
         search.assumptions.apply()
         dps = build.objective.dps(build.stats)
-        build.set_config({var: restore})
-        search.assumptions.apply()
+        if GUIDE_CHAIN:
+            pending = {var: restore}
+        else:
+            build.set_config({var: restore})
+            search.assumptions.apply()
         if abs(dps - base) < MIN_CHANGE * base:
             continue
         play = KINDS[var][1] if var in KINDS else OFF_OPTIONS[var][2]
@@ -196,6 +208,9 @@ def guide(search: Any, fresh_base: bool | None = None) -> list[dict]:
             "change": (dps - scaled) / scaled,
             "confidence": "modelled" if k == PLAYER else "theory",
         })
+    if pending:  # (GUIDE_CHAIN: the last trial put back)
+        build.set_config(pending)
+        search.assumptions.apply()
     build.objective.life_factor = factor
     for row in getattr(search, "uptime_rows", []):  # effects counted at their share of the fight (Search.weigh_uptimes)
         never = headline / row["factor"] * row["ratio"] if row["factor"] > 0 else 0.0
