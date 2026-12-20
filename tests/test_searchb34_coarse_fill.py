@@ -836,3 +836,30 @@ def test_the_supports_step_sweeps_outside_its_kept_stop(search, monkeypatch):
     monkeypatch.setattr(inner, "kept_stop", kept_stop)
     coarse_fill._supports(search, coarse_fill.clock.now() + 100.0, [], True)
     assert order == ["sweep", ("kept_stop", "supports (coarse)")]
+
+
+# (the manager 19 Dec 18:50, row 1: SEARCHB37's POE2T35023: on the cheap route Atziri's Impatience read +0.54 with nothing
+# grown; only the resolve shows it makes the main unpayable, and shedding from the END sank the whole set) -------------
+
+def test_a_culprit_at_the_front_of_a_cheap_set_is_found_and_dropped_alone(search):
+    _two_routes(search, resolved_of=lambda gems: -1e6 if "A" in gems else 1.0)
+    done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    assert done == {1: ["B", "C", "D", "E"]} and search.build.gems[1] == ["Sandblast", "B", "C", "D", "E"]
+    assert search.coarse_barred == {1: {"A"}}
+
+
+def test_a_culprit_in_the_middle_is_found_by_bisection(search):
+    _two_routes(search, resolved_of=lambda gems: 0.5 if "C" in gems else 1.0)
+    done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    assert done == {1: ["A", "B", "D", "E"]}
+    resolves = [c for c in search.calls if c[0] == "commit" and c[2]]
+    assert len(resolves) <= 1 + 1 + 3 + 1  # (baseline, the set, ~log2(5) prefixes, the set without C)
+
+
+def test_a_barred_culprit_is_not_picked_again_by_a_later_sweep(search):
+    _two_routes(search, resolved_of=lambda gems: -1e6 if "A" in gems else 1.0)
+    coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    search.build.gems[1] = ["Sandblast"]  # (a later step emptied the group)
+    search.calls.clear()
+    coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    assert not any(c[0] == "commit" and "A" in c[1] for c in search.calls)

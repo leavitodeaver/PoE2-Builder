@@ -455,7 +455,7 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
             gems.commit(index, list(names), group, resolve=False)
         before, snap, shorts = build.score, build.snapshot(), gems._shorts()
         cut0 = _main_cut(search)
-        banned: set[str] = set()
+        banned: set[str] = set((getattr(search, "coarse_barred", None) or {}).get(index, ()))  # (a culprit a resolve found: SEARCHB37)
         # (POE2T33892, the probe on 33882's skeleton: the what-if ranks on DPS without the costs, so its top picks
         # (Atziri's Impatience, Eternal Flame II) made the main's Mana unpayable; a whole-set commit that then shrank
         # from its END never took the culprit out, and the window ended with nothing in. So each pick goes in on its
@@ -559,37 +559,61 @@ def refill(search: Any, phase: str) -> dict[int, list[str]]:
     return got
 
 
-RESOLVE_POPS = 2  # (the picks a resolved set may shed from its end before the group keeps none; LOW)
+RESOLVE_DROPS = 2  # (the culprits a resolved set may lose, one at a time, before the group keeps none; LOW)
+
+
+def _holds(search: Any, index: int, names: list[str], picks: list[str], group: dict, meta: Any, resolved: tuple,
+           budget: float | None, spent0: float) -> bool:
+    """`picks` committed WITH the resolve hold against the resolved baseline `resolved` = (score, snapshot, shortfalls,
+    main's cut): every pick took a socket, no game limit or new floor grows, the spend stays within max(budget, spent0),
+    the main's pace holds where the score falls, and the score is at most BATCH_SLACK under the baseline."""
+    gems, build = search.gems, search.build
+    before, _snap, shorts, cut0 = resolved
+    gems.commit(index, names + picks, group)
+    now = next((g for g in build.groups() if g["index"] == index), None)
+    open_now = gems.socket_use(now, meta)[2] if now is not None else -1
+    took = now is not None and open_now == gems.socket_use(group, meta)[2] - len(picks)
+    grown = _blocking(search, shorts)
+    within = budget is None or _budget(search)[1] <= max(budget, spent0) + 1e-9
+    paced = _main_cut(search) >= cut0 - 1e-6 or (PACE_ONLY_WHEN_LOWER and build.score > before + 1e-9)
+    _dbg("  resolved", index, picks, "took", took, "grown", grown, "within", within, "paced", paced,
+         "score", round(build.score - before, 4))
+    return bool(took and not grown and within and paced and build.score >= before - BATCH_SLACK)
 
 
 def _resolve_set(search: Any, index: int, names: list[str], good: list[str], group: dict, meta: Any,
                  resolved: tuple, budget: float | None, spent0: float) -> list[str]:
-    """(SEARCHB37: CHEAP_PICKS) The cheap picks `good`, committed WITH the resolve, against the group's resolved baseline
-    `resolved` = (score, snapshot, shortfalls, main's cut): kept when every pick took a socket, no game limit or new
-    floor grows, the spend stays within max(budget, spent0), the main's pace holds where the score falls, and the score is
-    at most BATCH_SLACK under the baseline. Else the last pick comes off (at most RESOLVE_POPS times) and again; else
-    the resolved baseline comes back. Returns the picks kept."""
-    gems, build = search.gems, search.build
-    before, snap, shorts, cut0 = resolved
+    """(SEARCHB37: CHEAP_PICKS) The cheap picks `good`, committed WITH the resolve, kept when they hold (_holds). When
+    they don't, the culprit is found by bisecting the set's prefixes (the shortest prefix that fails ends with it: about
+    log2(picks) resolves), dropped ALONE and barred for the group (search.coarse_barred), and the rest is tried again (at
+    most RESOLVE_DROPS culprits); else the resolved baseline comes back. Returns the picks kept.
+    (the manager 19 Dec 18:50, SEARCHB37's own finding POE2T35023: on the cheap route Atziri's Impatience read +0.54
+    with nothing grown, the cost failure shows only on the resolve, and the old rule shed picks from the END, so a
+    culprit at the front sank the whole set: POE2T33892's pattern again)"""
+    build = search.build
+    snap = resolved[1]
+    barred = getattr(search, "coarse_barred", None)
+    if barred is None:
+        barred = search.coarse_barred = {}
     picks = list(good)
-    for _ in range(RESOLVE_POPS + 1):
+    for _ in range(RESOLVE_DROPS + 1):
         if not picks:
             break
-        gems.commit(index, names + picks, group)
-        now = next((g for g in build.groups() if g["index"] == index), None)
-        _names, _first, open_now = gems.socket_use(now, meta) if now is not None else ([], 0, -1)
-        open_before = gems.socket_use(group, meta)[2]
-        took = now is not None and open_now == open_before - len(picks)
-        grown = _blocking(search, shorts)
-        within = budget is None or _budget(search)[1] <= max(budget, spent0) + 1e-9
-        paced = _main_cut(search) >= cut0 - 1e-6 or (PACE_ONLY_WHEN_LOWER and build.score > before + 1e-9)
-        _dbg("  resolved", index, picks, "took", took, "grown", grown, "within", within, "paced", paced,
-             "score", round(build.score - before, 4))
-        if took and not grown and within and paced and build.score >= before - BATCH_SLACK:
+        if _holds(search, index, names, picks, group, meta, resolved, budget, spent0):
             if callable(getattr(search, "checkpoint", None)):
                 search.checkpoint()
             return picks
-        picks = picks[:-1]
+        lo, hi = 0, len(picks)  # (prefix[:lo] holds: the baseline; prefix[:hi] fails)
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if _holds(search, index, names, picks[:mid], group, meta, resolved, budget, spent0):
+                lo = mid
+            else:
+                hi = mid
+        culprit = picks[hi - 1]
+        _dbg("  culprit", index, culprit)
+        barred.setdefault(index, set()).add(culprit)
+        picks = picks[:hi - 1] + picks[hi:]
     build.restore(snap)
     return []
 
