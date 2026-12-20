@@ -83,3 +83,65 @@ def test_the_hounds_minion_damage_modifiers_scale_the_explosion(monkeypatch):
     assert boosted == pytest.approx(plain * 1.5)
     assert any("x1.50 from the hound's minion damage modifiers" in n["basis"] for n in notes)
     assert nn.hound_damage_mult(_Build(20)) == (1.0, "its minion damage modifiers not read (x1)")
+
+
+# (GEMR37 round 3, the manager 17:52) the explosion's conversion, penetration and crits, as CalcOffence applies them
+def test_pen_resist_follows_pobs_calcpenresist():
+    assert nn.pen_resist(45, 20) == 25
+    assert nn.pen_resist(45, 60) == 0  # (never below the minimum, 0)
+    assert nn.pen_resist(-10, 20) == -10  # (no penetration at or below the minimum)
+    assert nn.pen_resist(45, 60, 10) == 10
+
+
+def _resists(t):
+    return {"Fire": 45.0, "Cold": 30.0, "Chaos": 25.0, "Physical": 0.0}.get(t, 0.0)
+
+
+def test_the_hit_factor_reads_conversion_penetration_and_crits():
+    # all Fire, x1.5, 20 Fire pen: before resistance 1.5, after 1.5 x (1 - 25%)
+    hit = {"types": {"Fire": {"share": 1.0, "mult": 1.5, "pen": 20, "minPen": 0}}, "critBase": 0, "critInc": 0,
+           "critMore": 1, "critCap": 100, "critMulti": 2.0}
+    pre, post, how = nn.hound_hit_factor(None, hit, _resists)
+    assert pre == pytest.approx(1.5) and post == pytest.approx(1.5 * 0.75)
+    assert "through 25% (pen 20)" in how and "no crits" in how
+    # 40% converted to Cold (its own x1.2, no pen), 10% gained as Chaos (x1.0), 5% flat crit at +100%
+    hit = {"types": {"Fire": {"share": 0.6, "mult": 1.5, "pen": 0, "minPen": 0},
+                     "Cold": {"share": 0.4, "mult": 1.2, "pen": 0, "minPen": 0},
+                     "Chaos": {"share": 0.1, "mult": 1.0, "pen": 0, "minPen": 0}},
+           "critBase": 5, "critInc": 100, "critMore": 1, "critCap": 100, "critMulti": 2.0}
+    pre, post, how = nn.hound_hit_factor(None, hit, _resists)
+    crit = 1 + 0.10 * 1.0
+    assert pre == pytest.approx((0.6 * 1.5 + 0.4 * 1.2 + 0.1) * crit)
+    assert post == pytest.approx((0.6 * 1.5 * 0.55 + 0.4 * 1.2 * 0.70 + 0.1 * 0.75) * crit)
+    assert "Cold 40% x1.20" in how and "crits 10% x2.00" in how
+    # a NoCritMultiplier flag: crits add nothing
+    hit["noCritMulti"] = True
+    assert nn.hound_hit_factor(None, hit, _resists)[0] == pytest.approx(0.6 * 1.5 + 0.4 * 1.2 + 0.1)
+
+
+class _HitBuild(_Build):
+    def __init__(self, level, hit):
+        super().__init__(level)
+        self.hit = hit
+
+    def call(self, method, **kw):
+        if method == "getConfig":
+            return {"input": {"enemyFireResist": 40.0}}
+        if method == "activeSkills":
+            return {"skills": [{"name": nn.HOUND_SKILL, "gemLevel": self.level, "group": 3}]}
+        if method == "useRates":
+            return {"rates": [{"index": 3, "name": nn.HOUND_SKILL, "minionFireSpellHit": 1.0, "minionHoundHit": self.hit}]}
+        return super().call(method, **kw)
+
+
+@needs_export
+def test_the_explosion_uses_the_penetrated_resistance(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    plain = {"types": {"Fire": {"share": 1.0, "mult": 1.0, "pen": 0, "minPen": 0}}, "critCap": 100, "critMulti": 2.0}
+    pen = {"types": {"Fire": {"share": 1.0, "mult": 1.0, "pen": 20, "minPen": 0}}, "critCap": 100, "critMulti": 2.0}
+    a = nn.command_plan(_HitBuild(20, plain), set(), {"TotalDPS": 0.0})
+    b = nn.command_plan(_HitBuild(20, pen), set(), {"TotalDPS": 0.0})
+    assert a["boom"] == pytest.approx(a["hit"] * 0.60)
+    assert b["boom"] == pytest.approx(a["hit"] * 0.80)
+    assert b["hit"] == pytest.approx(a["hit"])
+    assert nn._explode_crit() == 0.0  # (checked: game-27491293 GrantedEffectStatSetsPerLevel row 45775)

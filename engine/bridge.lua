@@ -12032,6 +12032,72 @@ function bridge.useRates(args)
 						end
 					end
 					entry.minionFireSpellHit = jsonNumber(math.max((1 + inc / 100) * more, 0))
+					-- (GEMR37 round 3, the manager 17:52: the UNDER the note named) the same hit's conversion, gains,
+					-- penetration and crit pieces, as CalcOffence applies them to a Fire Spell Area hit: global conversion of
+					-- Fire (processDamageConversion: DamageConvertToX, FireDamageConvertToX, ElementalDamageConvertToX,
+					-- NonChaosDamageConvertToX, scaled to 100%; the explosion has no skill conversion, so one step), gains from
+					-- the unconverted base (buildGainTable's names), each type's share x its OWN type's modifiers (calcDamage's
+					-- damageStatsForTypes), each type's penetration / minimum (the resist step: XPenetration +
+					-- ElementalPenetration, ChaosPenetration), crit pieces (base / INC / MORE CritChance, CritChanceCap,
+					-- CritMultiplier BASE x INC x MORE, the enemy's SelfCritChance / SelfCritMultiplier); the skill's own base
+					-- crit is the export's (Python). The tool's model mods (source "Assumption...") left out throughout.
+					do
+						local mdb = env.minion.modDB
+						local function own(kind, cfgx, ...)
+							local total = kind == "MORE" and 1 or 0
+							for _, row in ipairs(mdb:Tabulate(kind, cfgx, ...)) do
+								if not tostring(row.mod.source or ""):find("^Assumption") and type(row.value) == "number" then
+									if kind == "MORE" then total = total * (1 + row.value / 100) else total = total + row.value end
+								end
+							end
+							return total
+						end
+						local elemental = { Fire = true, Cold = true, Lightning = true }
+						local base = { flags = bit.bor(ModFlag.Spell, ModFlag.Hit, ModFlag.Area),
+							keywordFlags = bit.bor(KeywordFlag.Spell, KeywordFlag.Fire, KeywordFlag.Hit) }
+						local conv, total = { }, 0
+						for _, to in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+							conv[to] = math.max(own("BASE", base, "DamageConvertTo" .. to, "FireDamageConvertTo" .. to,
+								"ElementalDamageConvertTo" .. to, "NonChaosDamageConvertTo" .. to), 0)
+							total = total + conv[to]
+						end
+						local scale = total > 100 and 100 / total or 1
+						local types = { }
+						for _, to in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+							local gain = math.max(own("BASE", base, "DamageAs" .. to, "DamageGainAs" .. to, "FireDamageAs" .. to,
+								"FireDamageGainAs" .. to, "ElementalDamageAs" .. to, "ElementalDamageGainAs" .. to,
+								"NonChaosDamageAs" .. to, "NonChaosDamageGainAs" .. to), 0)
+							local share = conv[to] * scale / 100 + gain / 100
+							if to == "Fire" then share = share + 1 - math.min(total, 100) / 100 end
+							if share > 0 then
+								local kw = KeywordFlag[to] or 0
+								local tcfg = { flags = base.flags, keywordFlags = bit.bor(KeywordFlag.Spell, KeywordFlag.Hit, kw) }
+								local names = elemental[to] and { "Damage", to .. "Damage", "ElementalDamage" } or { "Damage", to .. "Damage" }
+								local mult = (1 + own("INC", tcfg, unpack(names)) / 100) * own("MORE", tcfg, unpack(names))
+								local pen, minPen = 0, 0
+								if elemental[to] then
+									pen = own("BASE", tcfg, to .. "Penetration", "ElementalPenetration")
+									minPen = own("BASE", tcfg, to .. "PenetrationMinimum", "ElementalPenetrationMinimum")
+								elseif to == "Chaos" then
+									pen = own("BASE", tcfg, "ChaosPenetration")
+								end
+								types[to] = { share = jsonNumber(share), mult = jsonNumber(math.max(mult, 0)), pen = jsonNumber(pen),
+									minPen = jsonNumber(minPen) }
+							end
+						end
+						local edb = env.enemy and env.enemy.modDB
+						local cap = mdb:Override(nil, "CritChanceCap") or mdb:Sum("BASE", base, "CritChanceCap")
+						entry.minionHoundHit = { types = types,
+							critBase = jsonNumber(own("BASE", base, "CritChance") + (edb and edb:Sum("BASE", nil, "SelfCritChance") or 0)),
+							critInc = jsonNumber(own("INC", base, "CritChance") + (edb and edb:Sum("INC", nil, "SelfCritChance") or 0)),
+							critMore = jsonNumber(own("MORE", base, "CritChance")),
+							critCap = jsonNumber(type(cap) == "number" and cap > 0 and cap or 100),
+							noCritMulti = mdb:Flag(base, "NoCritMultiplier") and true or false,
+							critMulti = jsonNumber(1 + math.max(0, (own("BASE", base, "CritMultiplier") / 100
+								* (1 + own("INC", base, "CritMultiplier") / 100) * own("MORE", base, "CritMultiplier")
+								+ (edb and edb:Sum("BASE", nil, "SelfCritMultiplier") or 0) / 100)
+								* (1 + (edb and edb:Sum("INC", nil, "SelfCritMultiplier") or 0) / 100))) }
+					end
 				end
 				-- (MECHB82) and its Life regenerated a second (CalcDefence's LifeRegenRecovery on the minion actor), for
 				-- Minion Pact's uses per Kill (models.minion_regen / pact_uses_per_kill)
