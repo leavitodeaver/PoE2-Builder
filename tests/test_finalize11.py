@@ -102,7 +102,8 @@ def test_finalize_and_the_fresh_score_read_the_charges_before_their_last_weighin
         src = inspect.getsource(fn)
         at = src.find(call)
         assert at > 0, fn.__name__
-        assert src.find("press_round(", 0) < at < src.find("weigh_life()", at) < src.find("weigh_uptimes()", at)
+        # (PERF187 own_clock(seen, "uptimes", search.weigh_life) passes the method: match the name, either spelling)
+        assert src.find("press_round(", 0) < at < src.find("weigh_life", at) < src.find("weigh_uptimes", at)
 
 
 class _Objective:

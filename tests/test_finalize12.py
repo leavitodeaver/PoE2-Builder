@@ -396,7 +396,7 @@ def test_finalize_runs_the_light_fill_after_each_fill_and_the_reserve_holds_it()
 
     src = inspect.getsource(inner.finalize_task)
     at = src.index("light_supports(search, trace,")  # (PERF186 row 3: its hard end and owed seconds follow)
-    assert src.index('"open sockets", search.gems.fill_open') < at < src.index("search.choose_play()")
+    assert src.index('"open sockets", search.gems.fill_open') < at < src.index("search.choose_play")  # (PERF187 own_clock passes the method: either spelling)
     assert src.index('"late fill"') < src.index("light_supports(search, trace, late=True,")  # (PERF186 row 3)
     assert "light supports" in tail_costs.STEPS and "light supports" in tail_costs.ONE_FORM
     assert inner.TAIL_ORDER.index("light supports") == inner.TAIL_ORDER.index("open sockets") + 1
