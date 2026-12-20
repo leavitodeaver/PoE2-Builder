@@ -3300,7 +3300,21 @@ function bridge.installWeaponRows05()
 	end
 end
 
+-- (PBEXPORT11) each off-hand weapon Parry and the Weapon 2 type it attacks with alone: the Parrying Dagger's and the
+-- one-hand sword's (ParrySwordPlayer, a dual-sword default skill: engine/data10_patch.lua note 4b). Its own type only:
+-- a main-hand Parrying Dagger beside an off-hand sword keeps its dagger Parry disabled (the game: off hand only).
+bridge.WEAPON_PARRY_OFF_HAND = { ParryDaggerPlayer = "Dagger", ParrySwordPlayer = "One Hand Sword" }
+
 function bridge.installWeaponParryOffHand()
+	-- (PBEXPORT11) the dual-sword Parry gem shares the name "Parry" with the buckler's: the name keeps the buckler's
+	-- (Data.lua's gemForBaseName is filled in pairs() order, so either could have won)
+	if data and data.gems and data.gemForBaseName then
+		for id, gem in pairs(data.gems) do
+			if gem.grantedEffectId == "ParryPlayer" and not gem.weaponParry10Gem then
+				data.gemForBaseName["parry"] = id
+			end
+		end
+	end
 	local calcs = require("Modules.CalcBase")
 	if not calcs or not calcs.buildActiveSkillModList or calcs.pbexport9WeaponParry then
 		return
@@ -3312,7 +3326,7 @@ function bridge.installWeaponParryOffHand()
 		local parry = effect and effect.grantedEffect and effect.grantedEffect.weaponParry10
 		local items = parry and parry.offHand and activeSkill.actor and activeSkill.actor.itemList
 		local dagger = items and items["Weapon 2"]
-		if not dagger or dagger.type ~= "Dagger" then
+		if not dagger or dagger.type ~= bridge.WEAPON_PARRY_OFF_HAND[effect.grantedEffect.id or ""] then
 			return build(env, activeSkill, ...)
 		end
 		items["Weapon 2"] = setmetatable({ type = "Shield" }, { __index = dagger })
@@ -15397,6 +15411,9 @@ function dumpers.gems()
 	for _, entry in ipairs(gemsInOrder()) do  -- (PERF24) the same order from every PoB process
 		local id, gem = entry.id, entry.gem
 		local effect = gem.grantedEffect or { }
+		-- (PBEXPORT11) the dual-sword Parry gem (engine/data10_patch.lua 4b) stays out: a weapon pair's default skill,
+		-- never offered, and a second "Parry" would shadow the buckler's in the tool's by-name tables
+		if not gem.weaponParry10Gem then
 		gems[#gems + 1] = {
 			id = id, name = gem.name, baseTypeName = gem.baseTypeName, tier = gem.Tier,
 			gemType = gem.gemType, tags = keyList(gem.tags), tagString = gem.tagString,
@@ -15411,6 +15428,7 @@ function dumpers.gems()
 			weaponTypes = effect.weaponTypes and keyList(effect.weaponTypes) or nil,
 			levelRequirement = effect.levels and effect.levels[1] and effect.levels[1].levelRequirement or nil,
 		}
+		end
 	end
 	return { gems = gems }
 end
