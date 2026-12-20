@@ -4375,6 +4375,9 @@ def _charges_held(kind: str):
             extra_how.append(f"Charge Profusion {bonus / gains:.0%} of gains")
         extra = min(1.0, extra + (bonus / gains if gains else 0.0))
         rate = gains * (1 + extra)
+        # (MECHR48: the charges MADE a second, whatever the consumers ask, for a press's value at its ASKED uses:
+        # assumptions' side-channel credit to Gladiator's Prowess; build.charge_made)
+        stats.setdefault("_charge_made", {})[kind] = rate
         stats.setdefault("_charge_gains", {})[kind] = (gains, extra, fill)  # (MECHC40: shared to allies, minion_shared)
         most = number(stats.get(f"{kind}ChargesMax"))
         duration = number(stats.get(f"{kind}ChargesDuration")) or 15.0
@@ -21240,6 +21243,7 @@ class Conditions:
                                       bosses._stop_parts(stop_stats, ("Electrocute", "Heavy Stun", "Light Stun")))
         # (MECHC13) charges consumed a second by kind ({kind: (rate, how)}; _charges_held), for recovery.spent_income
         self.build.charge_flow = dict(stats.get("_charge_flow") or {})
+        self.build.charge_made = dict(stats.get("_charge_made") or {})  # (MECHR48: {kind: made a second})
         # (MECHC76, recovery.MAIN_HIT_TAGS) {kind: the share of its flow that moves with the main skill's pace}, only where
         # a recovery line reads the flow (Endurance / Power consumed)
         texts = [line["text"] for line in lines]

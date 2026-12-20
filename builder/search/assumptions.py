@@ -14165,6 +14165,39 @@ class Assumptions:
                     if mr48sc_note:
                         hand_mods = hand_mods + mr48sc_mods
                         hand_notes = hand_notes + [mr48sc_note]
+                    # (MECHR48 row 2, the manager 19 Dec 23:38: Prowess's press value counts the payoff it enables)
+                    # each pressed Blood-and-Sand entering skill's pay gets this channel's gain from its own entries,
+                    # read at its ASKED presses (press_add's scale-0 rule would hold a press granted 0 at 0 forever):
+                    # its entries min(asked, the Frenzy made a second, build.charge_made), the others' as they stand
+                    mr48sc_press = getattr(build.objective, "press_scales", None) or {}
+                    for mr48sc_src in sorted(mechr1.BOTH_STANCES):
+                        if mr48sc_src not in mr48sc_press or not models.PLAYER_TIME:
+                            continue
+                        mr48sc_g = next((g for g in build.groups() if g.get("enabled") is not False and any(
+                            x.get("name") == mr48sc_src for x in g.get("skills") or [])), None)
+                        mr48sc_r = (build.call("useRates", indices=[mr48sc_g["index"]])["rates"]
+                                    if mr48sc_g is not None else [])
+                        mr48sc_ask = models.number(models.press_choice(mr48sc_r[0], mr48sc_choices)) if mr48sc_r else 0.0
+                        mr48sc_made = models.number((getattr(build, "charge_made", None) or {}).get("Frenzy"))
+                        mr48sc_own = min(mr48sc_ask, mr48sc_made)
+                        mr48sc_other = {n: e for n, e in mr48sc_entering.items() if n != mr48sc_src}
+                        mr48sc_s0, mr48sc_b0, _ = r10_models10.stance_entries(mr48sc_other)
+                        mr48sc_o_both = mechr1.both_entries(mr48sc_other)
+
+                        def mr48sc_gain(b, s_, both, skill=mr48sc_skill, label=mr48sc_label, i=mr48sc_i,
+                                        act=mr48sc_act, u=mr48sc_u):
+                            got = mechr1.side_channel_stance(
+                                skill, label, build.call("setRates", index=i, active=act,
+                                                         without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"],
+                                {"blood": b, "sand": s_}, both, u)
+                            return got[2]
+
+                        mr48sc_value = max(mr48sc_gain(mr48sc_b0 + mr48sc_own, mr48sc_s0 + mr48sc_own,
+                                                       mr48sc_o_both + mr48sc_own)
+                                           - mr48sc_gain(mr48sc_b0, mr48sc_s0, mr48sc_o_both), 0.0)
+                        if mr48sc_g is not None:
+                            press_add(build, mr48sc_g, mr48sc_src, {mr48sc_src: 1.0}, "SideChannelStance" + str(mr48sc_i),
+                                      lambda f, v=mr48sc_value: v)
         if main is not None and group and main.name in mechr1.FRENZY_VARIANTS and rules10.on():
             # (MECHR4: Sand Scour's Sand Disks set only on its uses that Consume a Frenzy Charge, mechr1.FRENZY_VARIANTS)
             mr4fv_u = number(models.at_main_share(stats).get("Speed"))

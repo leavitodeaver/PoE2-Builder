@@ -14926,7 +14926,15 @@ function bridge.sourceLines()
 		-- before, a model reading such a line counted it on the build (probe POE2T7507: the Oracle's swap wand's lines listed
 		-- on set 1). A group on the other set is calculated in PoB's own weaponSetEnvs; its lines aren't the main skill's
 		local offSet = slot.weaponSet and env and env.weaponSet and slot.weaponSet ~= env.weaponSet
-		if item and not slot.inactive and not inHiddenRing(slot) and not flaskOff and not toMinions and not offSet then
+		-- (MECHR48, the manager 19 Dec 23:38; THE USER: "I walk into the boss fight with full charges almost every time")
+		-- a switched-off slot's effect stays out (its share of the fight is under the 7% switch-on), but its PER-USE lines
+		-- still happen on each use: "... on use" (Valako's Roar's "Grants a Frenzy Charge on use") and Beira's "Creates
+		-- Ignited Ground ... when used". The readers rate them at the item's own uses (Conditions._item_uses /
+		-- _ignited_charms: flasks.uses_per_second, the starting stock and the trigger), never at full time. Before, the
+		-- whole slot gave no line, so a charm used ~2 times a fight lost its per-use gain (an UNDERCOUNT).
+		-- POE2_OFF_SLOT_USE_LINES=0: the old reading.
+		local perUseOnly = flaskOff and os.getenv("POE2_OFF_SLOT_USE_LINES") ~= "0"
+		if item and not slot.inactive and not inHiddenRing(slot) and (not flaskOff or perUseOnly) and not toMinions and not offSet then
 			for _, kind in ipairs({ "enchantModLines", "runeModLines", "implicitModLines", "explicitModLines" }) do
 				for _, modLine in ipairs(item[kind] or { }) do
 				-- (COV42; MECHB37 item 2) only the equipped variant's lines: a unique's text holds every variant's lines
@@ -14943,7 +14951,7 @@ function bridge.sourceLines()
 					-- condition's shown_for still finds it (Assumptions.has_line; before, the line was gone from here and
 					-- its share condition never switched on) and no model reads the bare line or a marker as a line
 					local shareName = type(text) == "string" and not modLine.ledgerBonded and text:match("^LedgerShare:(%w+)")
-					if shareName then
+					if shareName and not perUseOnly then
 						shares[#shares + 1] = "LedgerShare:" .. shareName
 					end
 					-- a Bonded rune line only while PoB applies it, without its "Bonded: " prefix, so the models and the
@@ -14967,7 +14975,10 @@ function bridge.sourceLines()
 							or text:match("^[Cc]onquered %a+ Passive Skills also grant ")) then
 						text = nil
 					end
-					add("item:" .. slotName, text)
+					if not perUseOnly or (type(text) == "string" and (text:lower():match("on use%s*$")
+							or text:lower():match("^creates ignited ground for %d+ seconds when used"))) then
+						add("item:" .. slotName, text)
+					end
 				end
 				end
 			end
