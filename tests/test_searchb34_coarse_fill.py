@@ -142,7 +142,8 @@ def test_census_names_every_open_part(search):
     assert found["gear"] == ["Helmet"]
 
 
-def test_pass_fills_sockets_and_slots_and_records_picks(search):
+def test_pass_fills_sockets_and_slots_and_records_picks(search, monkeypatch):
+    monkeypatch.setattr(coarse_fill, "CHEAP_PICKS", False)  # (the per-pick route; the cheap one: its own tests)
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
     assert row["whole"] and row["before"]["sockets"] == 5 and row["after"]["sockets"] == 0
     assert row["filled"]["supports"] == {"1": ["A", "B", "C", "D", "E"]} and row["filled"]["gear"] == ["Helmet"]
@@ -383,7 +384,8 @@ def test_a_step_cut_by_its_window_isnt_marked_tried(search, monkeypatch):
     assert not getattr(search, "coarse_tried", set())
 
 
-def test_batch_puts_a_side_group_s_set_in_one_commit_with_no_family_clash(search):
+def test_batch_puts_a_side_group_s_set_in_one_commit_with_no_family_clash(search, monkeypatch):
+    monkeypatch.setattr(coarse_fill, "CHEAP_PICKS", False)
     search.build.equipped["Helmet"] = types.SimpleNamespace(name="x", raw="x")
     search.gems.options = ("A", "F", "B", "C", "D", "E")  # (F shares A's family: skipped)
     done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
@@ -727,6 +729,7 @@ def test_the_main_group_s_ranking_puts_the_build_back(search):
 
 
 def test_a_group_the_window_cut_is_swept_again_later(search, monkeypatch):
+    monkeypatch.setattr(coarse_fill, "CHEAP_PICKS", False)
     # (POE2T35015: the main group's refill window ended after one refused pick; marked swept, it was never tried again)
     t = [0.0]
     monkeypatch.setattr(coarse_fill.clock, "now", lambda: t[0])
@@ -743,7 +746,8 @@ def test_a_group_the_window_cut_is_swept_again_later(search, monkeypatch):
     assert again == {1: ["B", "C", "D", "E"]}  # (came back to the open sockets once there was time)
 
 
-def test_a_group_swept_to_the_end_of_its_order_stays_swept(search):
+def test_a_group_swept_to_the_end_of_its_order_stays_swept(search, monkeypatch):
+    monkeypatch.setattr(coarse_fill, "CHEAP_PICKS", False)
     search.gems.options = ("A",)
     assert coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",)) == {1: ["A"]}
     assert coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",)) == {}
@@ -772,3 +776,49 @@ def test_the_hard_stop_inside_a_ranking_is_not_swallowed(search):
     search.build.gem_deltas = stopped
     with pytest.raises(OutOfTime):
         coarse_fill._ranked(search, {"index": 2}, "main", ["Main"], ["A", "B"])
+
+
+# (SEARCHB37, POE2T35017 / 35018 / 35020: a resolve per pick cost ~10-25 s on run1fixed: CHEAP_PICKS) -------------------
+
+def _two_routes(search, resolved_gap=0.0, resolved_of=None):
+    """Cheap commits (resolve=False) read the score one way; a resolved commit reads it `resolved_gap` lower, or by
+    `resolved_of(gems)`."""
+    def commit(index, names, group=None, resolve=True):
+        search.calls.append(("commit", tuple(names), resolve))
+        search.build.gems[index] = list(names)
+        n = len(search.build.gems[1]) - 1
+        if resolve:
+            search.build.score = resolved_of(search.build.gems[1]) if resolved_of else 1.0 - resolved_gap
+        else:
+            search.build.score = 1.0 + 0.0 * n
+
+    search.gems.commit = commit
+
+
+def test_cheap_picks_resolve_once_at_the_group_s_end(search):
+    _two_routes(search)
+    done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    assert done == {1: ["A", "B", "C", "D", "E"]}
+    resolves = [c for c in search.calls if c[0] == "commit" and c[2]]
+    assert resolves == [("commit", ("Sandblast",), True), ("commit", ("Sandblast", "A", "B", "C", "D", "E"), True)]
+
+
+def test_a_cheap_set_that_reads_lower_resolved_sheds_its_last_picks(search):
+    # (resolved: the set with E reads 2% under the baseline; without E it holds)
+    _two_routes(search, resolved_of=lambda gems: 0.98 if "E" in gems else 1.0)
+    done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    assert done == {1: ["A", "B", "C", "D"]} and search.build.gems[1] == ["Sandblast", "A", "B", "C", "D"]
+
+
+def test_a_cheap_set_that_never_holds_resolved_leaves_the_group_as_it_was(search):
+    _two_routes(search, resolved_of=lambda gems: 0.5 if len(gems) > 1 else 1.0)
+    assert coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",)) == {}
+    assert search.build.gems[1] == ["Sandblast"] and search.build.score == 1.0
+    assert "resolved" in search.sweep_open[1]
+
+
+def test_cheap_picks_switch_off_resolves_every_pick(search, monkeypatch):
+    monkeypatch.setattr(coarse_fill, "CHEAP_PICKS", False)
+    _two_routes(search)
+    coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    assert all(c[2] for c in search.calls if c[0] == "commit")

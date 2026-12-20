@@ -292,6 +292,8 @@ SWEEP_TRIES = 3  # (misses in a row for one socket before the group settles)
 # POE2_COARSE_PACE_ONLY_WHEN_LOWER=0: the main's paid pace vetoes a pick whatever its score (before)
 BASELINE_COMMIT = os.environ.get("POE2_COARSE_BASELINE_COMMIT", "1") != "0"
 PACE_ONLY_WHEN_LOWER = os.environ.get("POE2_COARSE_PACE_ONLY_WHEN_LOWER", "1") != "0"
+# (SEARCHB37) POE2_COARSE_CHEAP_PICKS=0: every pick committed with the condition resolve (before)
+CHEAP_PICKS = os.environ.get("POE2_COARSE_CHEAP_PICKS", "1") != "0"
 
 
 def _dbg(*parts: Any) -> None:
@@ -438,6 +440,14 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
         # in (the same commit and resolve), and every pick compares with that)
         if BASELINE_COMMIT:
             gems.commit(index, list(names), group)
+        # (SEARCHB37, POE2T35017 / 35018 / 35020 on run1fixed: a commit's condition resolve costs ~10-25 s there, so even
+        # 41 s of sweep got no pick in. CHEAP_PICKS: the resolved baseline above, then each pick goes in WITHOUT the
+        # resolve (Gems.commit's resolve=False, SEARCH34's greedy-fill route) against a no-change commit on that same
+        # route; the set is resolved ONCE at the group's end and kept only if it holds against the resolved baseline)
+        cheap = CHEAP_PICKS and BASELINE_COMMIT
+        resolved = (build.score, build.snapshot(), gems._shorts(), _main_cut(search))
+        if cheap:
+            gems.commit(index, list(names), group, resolve=False)
         before, snap, shorts = build.score, build.snapshot(), gems._shorts()
         cut0 = _main_cut(search)
         banned: set[str] = set()
@@ -454,7 +464,10 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
             if len(nxt) <= len(good):
                 break
             c = nxt[-1]
-            gems.commit(index, names + good + [c], group)
+            if cheap:
+                gems.commit(index, names + good + [c], group, resolve=False)
+            else:
+                gems.commit(index, names + good + [c], group)
             tries += 1
             now = next((g for g in build.groups() if g["index"] == index), None)
             took = now is not None and gems.socket_use(now, meta)[2] == open_ - len(good) - 1
@@ -473,7 +486,7 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
                 good.append(c)
                 snap_good = build.snapshot()
                 misses = 0
-                if callable(getattr(search, "checkpoint", None)):  # (POE2T33894: a hard stop keeps the picks made)
+                if not cheap and callable(getattr(search, "checkpoint", None)):  # (POE2T33894: a stop keeps them)
                     search.checkpoint()
                 continue
             reason = ("a pick took no socket" if not took else f"it grew {', '.join(grown)}" if grown
@@ -486,6 +499,10 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
         # window ended, and the group stayed marked swept, so no later pass ever came back to its 5 open sockets: a
         # group the window cut, with sockets still open and misses to spare, is NOT swept as it stands)
         window_cut = len(good) < open_ and misses < SWEEP_TRIES and clock.now() > end
+        if cheap:
+            good = _resolve_set(search, index, names, good, group, meta, resolved, budget, spent0)
+            if not good:
+                reason = reason or "the set read lower once its conditions were resolved"
         if good:
             done[index] = list(good)
             if not window_cut:
@@ -535,6 +552,41 @@ def refill(search: Any, phase: str) -> dict[int, list[str]]:
     if got:
         search.coarse_refills = int(getattr(search, "coarse_refills", 0) or 0) + sum(len(v) for v in got.values())
     return got
+
+
+RESOLVE_POPS = 2  # (the picks a resolved set may shed from its end before the group keeps none; LOW)
+
+
+def _resolve_set(search: Any, index: int, names: list[str], good: list[str], group: dict, meta: Any,
+                 resolved: tuple, budget: float | None, spent0: float) -> list[str]:
+    """(SEARCHB37: CHEAP_PICKS) The cheap picks `good`, committed WITH the resolve, against the group's resolved baseline
+    `resolved` = (score, snapshot, shortfalls, main's cut): kept when every pick took a socket, no game limit or new
+    floor grows, the spend stays within max(budget, spent0), the main's pace holds where the score falls, and the score is
+    at most BATCH_SLACK under the baseline. Else the last pick comes off (at most RESOLVE_POPS times) and again; else
+    the resolved baseline comes back. Returns the picks kept."""
+    gems, build = search.gems, search.build
+    before, snap, shorts, cut0 = resolved
+    picks = list(good)
+    for _ in range(RESOLVE_POPS + 1):
+        if not picks:
+            break
+        gems.commit(index, names + picks, group)
+        now = next((g for g in build.groups() if g["index"] == index), None)
+        _names, _first, open_now = gems.socket_use(now, meta) if now is not None else ([], 0, -1)
+        open_before = gems.socket_use(group, meta)[2]
+        took = now is not None and open_now == open_before - len(picks)
+        grown = _blocking(search, shorts)
+        within = budget is None or _budget(search)[1] <= max(budget, spent0) + 1e-9
+        paced = _main_cut(search) >= cut0 - 1e-6 or (PACE_ONLY_WHEN_LOWER and build.score > before + 1e-9)
+        _dbg("  resolved", index, picks, "took", took, "grown", grown, "within", within, "paced", paced,
+             "score", round(build.score - before, 4))
+        if took and not grown and within and paced and build.score >= before - BATCH_SLACK:
+            if callable(getattr(search, "checkpoint", None)):
+                search.checkpoint()
+            return picks
+        picks = picks[:-1]
+    build.restore(snap)
+    return []
 
 
 def batch_side(search: Any, end: float) -> dict[int, list[str]]:
