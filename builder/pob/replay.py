@@ -33,6 +33,7 @@ import hashlib
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
@@ -83,6 +84,7 @@ _fingerprint: str | None = None
 
 
 _TAG_MEMO: dict = {}  # (PERF185) {"key": the switches + file stats the last tag was read under, "tag": it, "files": [...]}
+TAG_RECHECK_SECONDS = 0.5  # (PBEXPORT11) over the real data folder its files are stat'ed / read at most this often
 
 
 def _stat_sig(path: Path | None) -> tuple | bytes | None:
@@ -99,18 +101,29 @@ def _stat_sig(path: Path | None) -> tuple | bytes | None:
     return stat.st_mtime_ns, stat.st_size
 
 
+def _cheap_key(data10: Any) -> tuple:
+    """(PBEXPORT11) The part of _tag_key that needs no file system call: the switches, the patched functions, the folders."""
+    env = tuple(os.environ.get(name) for name in ("POE2_RULES", "POE2_TREE", data10.VARIABLE, data10.DIR_VARIABLE))
+    patched = tuple(id(getattr(data10, name, None)) for name in
+                    ("active", "wanted", "approved", "checks_passed", "manifest", "overlay_dir", "stamp", "stamp_of",
+                     "tag", "live_json_path"))
+    return env, id(rules10.on), patched, str(data10.OUT_DIR), str(data10.ROOT)
+
+
+def _windowed(data10: Any) -> bool:
+    """(PBEXPORT11) Is the re-check window used? Only over the real data folder (data/pob-data-1_0 under the real root):
+    a test's stand-in folder (tmp_path) is re-checked on every call, so a marker it writes is seen at once."""
+    return data10.OUT_DIR == ROOT / "data" / "pob-data-1_0" and data10.ROOT == ROOT
+
+
 def _tag_key(data10: Any) -> tuple:
     """(PERF185) Everything rules_tag()'s answer depends on, read cheaply: the switches (POE2_RULES via rules10, POE2_TREE,
     POE2_POB_DATA, POE2_POB_DATA_DIR), the data10 functions and folders a test may patch (by identity), and the size +
     time of each file the last full read opened (current.txt, APPROVED, the overlay's manifest.json and Data/, live.json).
     A changed file or switch gives a new key, so the tag is still "read at every call" in effect, at ~5 stats a call
     instead of ~23 file operations, two 87 KB JSON parses and a sha256 (POE2T30754: 10-16 ms a PoB call on a loaded PC)."""
-    env = tuple(os.environ.get(name) for name in ("POE2_RULES", "POE2_TREE", data10.VARIABLE, data10.DIR_VARIABLE))
-    patched = tuple(id(getattr(data10, name, None)) for name in
-                    ("active", "wanted", "approved", "checks_passed", "manifest", "overlay_dir", "stamp", "stamp_of",
-                     "tag", "live_json_path"))
     files = tuple(_stat_sig(path) for path in _TAG_MEMO.get("files", ()))
-    return env, id(rules10.on), patched, str(data10.OUT_DIR), str(data10.ROOT), files
+    return _cheap_key(data10), files
 
 
 def _tag_files(data10: Any) -> list[Path]:
@@ -138,19 +151,31 @@ def _tag_files(data10: Any) -> list[Path]:
 
 def rules_tag() -> str:
     """(PERF185) _rules_tag(), memoized on _tag_key(): the same answer, read again whenever a switch, a patched function or
-    one of the files it reads changes. Under POE2_TREE (tree10's own stamp cache) it is read in full every call."""
+    one of the files it reads changes. Under POE2_TREE (tree10's own stamp cache) it is read in full every call.
+    (PBEXPORT11, MECHR49's profile POE2T35370: _tag_key's ~5 stats + 2 marker reads on EVERY call were ~16 s of a ~42 s
+    finalize) Over the real data folder the files are checked at most every TAG_RECHECK_SECONDS; the switches and the
+    patched functions are still compared on every call, so those move the tag at once. A new approval, current.txt or
+    overlay the manager writes is seen within the window; a stand-in folder (a test's) is re-checked every call."""
     from builder.data import tree_switch
     from builder.pob import data10
 
     if tree_switch() is not None:
         return _rules_tag()
-    if "files" in _TAG_MEMO and _TAG_MEMO.get("key") == _tag_key(data10):
-        return _TAG_MEMO["tag"]
+    now = time.monotonic()
+    if "files" in _TAG_MEMO:
+        key = _TAG_MEMO.get("key")
+        if (key is not None and now - _TAG_MEMO.get("checked", -1e9) < TAG_RECHECK_SECONDS and _windowed(data10)
+                and key[0] == _cheap_key(data10)):
+            return _TAG_MEMO["tag"]
+        if key == _tag_key(data10):
+            _TAG_MEMO["checked"] = now
+            return _TAG_MEMO["tag"]
     _TAG_MEMO.clear()
     _TAG_MEMO["files"] = _tag_files(data10)
     key = _tag_key(data10)  # (stats taken BEFORE the read: a file changed meanwhile gives a stale key, so a re-read)
     _TAG_MEMO["tag"] = _rules_tag()
     _TAG_MEMO["key"] = key
+    _TAG_MEMO["checked"] = now
     return _TAG_MEMO["tag"]
 
 
