@@ -3221,8 +3221,14 @@ def channel_end_note(build, main_name: str, speed: float) -> list[dict]:
         return []
     pct = CHANNEL_END_ROWS[main_name]
     if main_name in CHANNEL_END_RELEASE:
-        from builder.preview import plunge
-        n = plunge.best_channel(speed)[0]
+        from builder.preview import buried as _buried, plunge
+        from builder.search import r10_models10 as _m10
+        # (GEMR38, MECHR40 (2)) the channel plunge_model picks: the build's Blade Limit and Blades a plunge (was 10 / 3)
+        try:
+            _bonus = _m10.blade_limit_bonus(_m10.build_lines(build))
+        except Exception:  # (a stand-in build in a unit test)
+            _bonus = 0
+        n = plunge.best_channel(speed, plunge.LIMIT + _bonus, _buried.plunge_fissures(build))[0]
         row = channel_end_row_factor(main_name, speed, 0.0, False, n)
         how = (f"each release (a channel of {n} plunge(s), one an attack time) is followed by its {pct:g}% end "
                f"animation: paid, x{row:.3f} on the plunges and their Blades' explosions. The headline x1: it alone "
