@@ -68,7 +68,19 @@ def _cyclone(engine, dual: bool) -> float:
 
 def test_a_dual_sword_cyclone_hits_with_both_weapons(engines):
     on, off = engines
-    alone_on, alone_off = _cyclone(on, False), _cyclone(off, False)
-    dual_on, dual_off = _cyclone(on, True), _cyclone(off, True)
+    alone_on, alone_off = _cyclone(on, False)["TotalDPS"], _cyclone(off, False)["TotalDPS"]
+    dual_on, dual_off = _cyclone(on, True)["TotalDPS"], _cyclone(off, True)["TotalDPS"]
     assert alone_on == pytest.approx(alone_off) and alone_on > 0  # (one weapon: no change)
     assert dual_off > 0 and dual_on == pytest.approx(2 * dual_off, rel=1e-6)
+
+
+def test_each_hand_hits_with_its_own_damage(engines):
+    """The manager's 20:41 rule: each hand hits separately with its own damage, not one hand's x2: a use deals the
+    main hand's hit plus the off hand's, where the alternating reading dealt their average."""
+    on, off = engines
+    want = ("TotalDPS", "Speed", "MainHand.AverageDamage", "OffHand.AverageDamage")
+    got_on, got_off = _cyclone(on, True, STRONG, want), _cyclone(off, True, STRONG, want)
+    mh, oh = float(got_on["MainHand.AverageDamage"]), float(got_on["OffHand.AverageDamage"])
+    assert oh > mh > 0  # (the off hand's sword hits harder)
+    assert float(got_on["TotalDPS"]) == pytest.approx(float(got_on["Speed"]) * (mh + oh), rel=0.02)
+    assert float(got_off["TotalDPS"]) == pytest.approx(float(got_off["Speed"]) * (mh + oh) / 2, rel=0.02)

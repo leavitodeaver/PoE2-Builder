@@ -36,13 +36,20 @@ local function statMap10(mod, flag, skill)
 			mod("PoisonChance", "BASE", nil, ModFlag.Attack),
 			value = 100,
 		},
-		-- (MECHR47, REFBUILD1 row (n); an UNDERCOUNT x2 on every dual-wield build of these skills) 1.0 marks the skills
-		-- that hit with BOTH weapons only with this display stat (58 sets in game-27491293: Cyclone, Blade Conduit,
-		-- Gladiator's Prowess' Strike, Perforate, Boneshatter, Leap Slam ...); PoB doubles only for
-		-- skill_double_hits_when_dual_wielding (SkillStatMap 284), which no 1.0 set carries (0.5's one holder, the mace
-		-- basic attack, really alternated: 1.0.0 line 1680). 1.0.0 lines 577 / 599: such skills "perform two separate
-		-- hits, not a single combined hit" at the average attack speed of both weapons, which is PoB's own reading of
-		-- doubleHitsWhenDualWielding (CalcOffence 1287 DPS MORE 100, 3208 speed 2 / (1/MH + 1/OH), 4832 the average hit).
+		-- (MECHR47, REFBUILD1 row (n), the manager 19 Dec 20:41; an UNDERCOUNT x2 where it applies) 1.0's skills that hit
+		-- with BOTH weapons carry display_skill_hits_with_both_weapons_when_dual_wielding ("Both weapons [Hit] separately
+		-- while Dual Wielding", skill_stat_descriptions.csd 40862; 58 sets in game-27491293). PoB doubles a skill's hits
+		-- through skill_double_hits_when_dual_wielding or active_skill_damage_+%_final_while_dual_wielding (SkillStatMap
+		-- 284 / 1055); 43 of the 58 sets carry the latter, so PoB already scores them as two hits. The other 15 don't, and
+		-- PoB alternates their hands: Cyclone (Cyclone, Sand-, Blood-Enhanced: it has a 35% less attack speed line instead),
+		-- Blade Conduit, Gladiator's Prowess' Strike, Eviscerate, Earthshatter (Slam, Explosion), Volcanic Fissure,
+		-- Guillotine, Shade Dash and the Sword Slash shockwaves (two of those can't be dual wielded).
+		-- (checked: the 1.0 export's Skills/*.lua per set; poe2db 1.0 pages, 19 Dec: Gladiator's Prowess, Cyclone ("While
+		-- Dual Wielding, 35% less attack speed and both weapons Hit separately"), Blade Conduit, Eviscerate (1.0.0C: the
+		-- line added as a description fix), Boneshatter ("... with 30% less damage"); 1.0.0 notes lines 577 / 599 / 1680;
+		-- PoB-PoE2 dev at ce3850661 (19 Dec) maps no display stat either.)
+		-- PoB's own reading of the flag is each hand hitting separately with its own damage: (MH + OH) / 2 a hit, two hits a
+		-- use at 2 / (1/MH + 1/OH) speed (CalcOffence 1287 / 3208 / 4832), each hand's crit, ailments and leech its own.
 		["display_skill_hits_with_both_weapons_when_dual_wielding"] = {
 			skill("doubleHitsWhenDualWielding", true),
 		},
