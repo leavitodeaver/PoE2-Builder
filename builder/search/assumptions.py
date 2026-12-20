@@ -7817,9 +7817,15 @@ def sandblast_disk(build: Build, main: models.Skill | None) -> tuple[float, list
         added, note = mechr1.sandblast_disk_model(speed * scale, duration, hit, pob * scale)
         total += added
         notes += [note] if note else []
-        press_add(build, group, mechr1.SANDBLAST, press, "SandblastDisk",
-                  lambda f, s=speed * scale, d=duration, h=hit, c=pob * scale:
-                  mechr1.sandblast_disk_model(s * f, d, h, c * f)[0])
+        if models.PLAYER_TIME and mechr1.SANDBLAST in press:
+            # (the player-time ledger's pay at the ASKED uses, as press_add reads it; press_add itself keeps a 0 forever
+            # once the ledger grants the press nothing, since its model then reads no uses: the disk could never win
+            # time. The asked uses: the search's chosen rate / once per its duration, conditions.skill_use_rate)
+            plain = next(iter(build.call("useRates", indices=[group["index"]], actives=[active])["rates"]), None) or {}
+            asked = conditions_mod.skill_use_rate(plain, models.press_choices(build))[0]
+            pay = mechr1.sandblast_disk_model(asked, duration, hit, pob * asked / speed if speed > 0 else 0.0)[0]
+            adds = build.__dict__.setdefault("press_adds_next", {})
+            adds[(group["index"], "SandblastDisk")] = adds.get((group["index"], "SandblastDisk"), 0.0) + pay
     return total, notes
 
 
@@ -14857,9 +14863,21 @@ class Assumptions:
                                                  statSets=[spc_labels.index(spc_extra) + 1])["rates"]), None) or {}
                     spc_speed = number(spc_x.get("speed"))
                     spc_hit = number(spc_x.get("totalDPS") or spc_x.get("TotalDPS")) / spc_speed if spc_speed > 0 else 0.0
+                    # the takes read the consumer's ASKED uses (skill_use_rate, as side_parried_consumes): the headline
+                    # counts the explosions at the presses the player-time ledger GRANTS (its press scale x PoB's speed x
+                    # hit chance), the ledger's pay records them at the asked uses (as press_add would, which keeps a 0
+                    # forever once a press is granted nothing)
+                    spc_press = getattr(build.objective, "press_scales", None) or {}
+                    if spc_name in spc_press:
+                        spc_plain = spc_rows.get((spc_i, spc_name)) or {}
+                        spc_granted = (number(spc_plain.get("speed")) * number(spc_press.get(spc_name))
+                                       * models.hit_fraction({"HitChance": spc_plain.get("hitChanceUse")}))
+                        if models.PLAYER_TIME:
+                            spc_adds = build.__dict__.setdefault("press_adds_next", {})
+                            spc_key2 = (spc_i, "SideParriedExplosion")
+                            spc_adds[spc_key2] = spc_adds.get(spc_key2, 0.0) + spc_take * spc_hit
+                        spc_take = min(spc_take, spc_granted)
                     spc_boom.append((f"{spc_name} (group {spc_i})", spc_take, spc_hit))
-                    press_add(build, spc_by_index[spc_i], spc_name, getattr(build.objective, "press_scales", None) or {},
-                              "SideParriedExplosion", lambda f, t=spc_take, h=spc_hit, cap=spc_applied: min(t * f, cap) * h)
                 spc_added, spc_note = mechr1.side_explosion_note(spc_boom)
                 if spc_added > 0:
                     hand_mods = hand_mods + [models.added_input("SideParriedExplosions", spc_added)]
