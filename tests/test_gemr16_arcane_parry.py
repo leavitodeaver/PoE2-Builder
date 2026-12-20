@@ -139,8 +139,12 @@ def test_engage_explosion_only_on_a_parried_boss():
     assert notes[0]["set_shares"] == {"Engage": 1.0, "Explosion": 0.25}
 
 
-def test_bloodied_blade_explodes_on_parried_or_frenzy():
-    from builder.search import models
-    assert models.parried_or_frenzy(0.0, 0.0) == 0.0
-    assert abs(models.parried_or_frenzy(0.2, 0.5) - 0.6) < 1e-12
-    assert models.parried_or_frenzy(0.0, 1.0) == 1.0 and models.parried_or_frenzy(1.5, -1) == 1.0
+def test_bloodied_blade_explodes_on_parried_or_frenzy(monkeypatch):
+    # (GEMR38, AUDIT104 NIT) the one reader is mech-r1's explosion_share (models.parried_or_frenzy removed)
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    share = lambda p, q: mechr1.explosion_share("Bloodied Blade", p, q, 1.0)[0]  # noqa: E731 (q a use: uses 1/s)
+    assert share(0.0, 0.0) == 0.0
+    assert abs(share(0.2, 0.5) - 0.6) < 1e-12
+    assert share(0.0, 1.0) == 1.0 and share(1.5, -1) == 1.0

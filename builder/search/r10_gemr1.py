@@ -2859,8 +2859,10 @@ def grounding_rod(assumptions, main, stats: dict) -> tuple[float, list[dict]]:
 # (eviscerate_number_of_flickers_per_frenzy_charges_consumed 3, +0.05 a quality: 4 at 20%;
 # eviscerate_attack_speed_+%_final_while_flickering 480), "Deals 5% more damage per previous Strike during Skill use"
 # (skill_kill_zone_damage_+%_final_per_flicker 5); kills add Strikes (Rare / Unique 3) and widen the zone: none on a
-# lone boss (not counted). poe2db also: "You cannot gain Frenzy Charges while using this Skill": its own Strikes
-# feeding an on-Hit Frenzy line (counted by the charge model at the main's hits) is an OVERCOUNT there, labelled, not cut. Readers before: none
+# lone boss (not counted). poe2db also: "You cannot gain Frenzy Charges while using this Skill": (GEMR38, MECHR21's note:
+# was "an OVERCOUNT, labelled, not cut") applied since mech-r1 b08a0e513 (conditions.NO_FRENZY_DURING_STAT ->
+# _main_no_frenzy: its own Strikes feed no Frenzy line; the other pressed skills' hits still do, conditions._side_hit_gains)
+# and GEMR32 677460bdd (the gains during its use time cut by its busy share, conditions.FRENZY_BUSY). Readers before: none
 # (checked: Eviscerate and the three stat ids over gem-10 and the lane tips); the charge model already lists it as a
 # Frenzy consumer by its type (one charge a use). Real PoB POE2T31049 (the skeleton, no Frenzy source): PoB scores it as
 # one hit a use at 1.34 uses/s, 15.7 DPS, and our score kept that.

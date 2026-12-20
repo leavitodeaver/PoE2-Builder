@@ -18743,20 +18743,9 @@ PARRIED_SETS = {
     "Gladiator's Prowess": ("Strike", "Explosion", True, "model-mechr3-consumer-explosions"),
     "Bloodied Blade": ("Strikes", "Explosion", True, "model-mechr3-consumer-explosions"),
 }
-# (GEMR16) Bloodied Blade: "Hitting a Parried target Consumes the Debuff to cause an explosion of gore that inflicts
-# Bleeding, and expending a Frenzy Charge to use this Skill causes the explosion from every target Hit" (1.0 overlay
-# act_str.lua ChannelledBloodiedBladePlayer; SkillConsumesFrenzyChargesOnUse). A use explodes on the boss when it finds
-# the boss Parried (p, the parry plan) or expends a Frenzy Charge (q, the share of its uses the charge model's Frenzy
-# reaches, conditions.charges_reaching): p + (1 - p) x q (independent: MEDIUM).
-BLOODIED_BLADE = "Bloodied Blade"
-
-
-def parried_or_frenzy(parried: float, frenzy: float) -> float:
-    """The share of Bloodied Blade's uses that make its Explosion on the boss (see BLOODIED_BLADE)."""
-    p, q = (min(1.0, max(0.0, number(x))) for x in (parried, frenzy))
-    return p + (1 - p) * q
-
-
+# (GEMR16) Bloodied Blade's Explosion on a Parried boss or a spent Frenzy Charge, p + (1 - p) x q: read by mech-r1's
+# mechr1.explosion_share since the TRAIN185 merge (one reader). (GEMR38, AUDIT104 NIT) gem-10's parried_or_frenzy, left
+# unread, is removed; its test reads explosion_share.
 def parried_payoff(main_name: str | None, sets: list[dict]) -> float:
     """(MECH87) A PARRIED_SETS main skill's own payoff for each hit that Consumes Parried, as a share of its plain hit:
     the extra part's DPS over the plain part's (the bridge's setRates for its group, each set scored as if every hit made
