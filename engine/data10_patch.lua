@@ -36,6 +36,16 @@ local function statMap10(mod, flag, skill)
 			mod("PoisonChance", "BASE", nil, ModFlag.Attack),
 			value = 100,
 		},
+		-- (MECHR47, REFBUILD1 row (n); an UNDERCOUNT x2 on every dual-wield build of these skills) 1.0 marks the skills
+		-- that hit with BOTH weapons only with this display stat (58 sets in game-27491293: Cyclone, Blade Conduit,
+		-- Gladiator's Prowess' Strike, Perforate, Boneshatter, Leap Slam ...); PoB doubles only for
+		-- skill_double_hits_when_dual_wielding (SkillStatMap 284), which no 1.0 set carries (0.5's one holder, the mace
+		-- basic attack, really alternated: 1.0.0 line 1680). 1.0.0 lines 577 / 599: such skills "perform two separate
+		-- hits, not a single combined hit" at the average attack speed of both weapons, which is PoB's own reading of
+		-- doubleHitsWhenDualWielding (CalcOffence 1287 DPS MORE 100, 3208 speed 2 / (1/MH + 1/OH), 4832 the average hit).
+		["display_skill_hits_with_both_weapons_when_dual_wielding"] = {
+			skill("doubleHitsWhenDualWielding", true),
+		},
 	}
 end
 
