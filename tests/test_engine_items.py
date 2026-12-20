@@ -4,6 +4,7 @@ PoB engine for the module (a few seconds) and needs the game-data dump."""
 from __future__ import annotations
 
 import faulthandler
+import os
 import random
 import re
 
@@ -381,14 +382,50 @@ def test_finalize_sweeps_supports_on_full_dps_despite_the_search_shortlist(engin
     # (SEARCH47) the sweep runs only with FINALIZE_SWEEP_MIN left after the Full DPS / press / uptime steps; on a loaded
     # PC those took over 10 s and the sweep never ran (KeyError 'sweeps', MECHC73's POE2T5333): this test checks the
     # sweep despite the shortlist, not the clock, so the time gate is opened
-    monkeypatch.setattr(inner, "FINALIZE_SWEEP_MIN", 0.0)
-    out = finalize_task(engine, None, payload, skeleton, state, seconds)
+    # (PERF189) -inf, not 0: the polish deadline is set before the state loads, so a setup slower than `seconds` (a
+    # loaded PC) left it past and a gate of 0 still skipped the sweep
+    monkeypatch.setattr(inner, "FINALIZE_SWEEP_MIN", float("-inf"))
+    # (PERF189, POE2T35436's KeyError 'sweeps') the sweep's own first-round check (Gems.optimize_supports: `clock.now() >
+    # deadline` before each round) is the other clock gate: given at least a second, its first round, the full sweep the
+    # census counts, always starts; later rounds keep the real deadline
+    from builder.search.gems import Gems
+
+    optimize = Gems.optimize_supports
+
+    def sweep_starts(self, deadline, *args, **kwargs):
+        if getattr(self.build, "phase", None) == "supports":
+            deadline = max(deadline, clock.now() + 1.0)
+        return optimize(self, deadline, *args, **kwargs)
+
+    monkeypatch.setattr(Gems, "optimize_supports", sweep_starts)
+    # (PERF189; PBEXPORT11's POE2T35404: 15-24 min a run) with no hard_end finalize has no hard end and every step ran
+    # whole (PERF188's POE2T35434: 723 s, 603,800 PoB calls, no single culprit). The product always passes the hard end
+    # run.finalize_hard_seconds gives (seconds + grace): so does the test (POE2T35437: ~265 s). Past it finalize skips the
+    # fresh rescore of the exported code (reapply_fresh_skipped), which this test checks: it is run here as finalize runs
+    # it with no hard end (fresh_score on the exported code, its virtual state and its delivered presses)
+    from builder.search.run import finalize_hard_seconds
+
+    drift_of = inner.reapply_drift
+
+    def drift_with_fresh(search, fresh=None, fresh_out=None):
+        if fresh is None and os.environ.get(inner.TEST_SKIP_FRESH_SWITCH, "0") != "1":
+            build = search.build
+            xml = build.call("exportXml")["xml"]
+            virtual, press, fresh_out = inner._virtual_state(build), inner.press_choices(build), {}
+            fresh = lambda: inner.fresh_score(engine, payload, skeleton, xml, virtual=virtual, press=press,  # noqa: E731
+                                              out=fresh_out)
+        return drift_of(search, fresh, fresh_out)
+
+    monkeypatch.setattr(inner, "reapply_drift", drift_with_fresh)
+    out = finalize_task(engine, None, payload, skeleton, state, seconds, hard_end=finalize_hard_seconds(seconds, 0.0))
     # (counted over finalize's rounds: a sweep that finds a move is followed by shortlist rounds, which the census's
     # last-round fields describe)
     assert out["support_census"]["sweeps"] >= 1 and out["support_census"]["swept_cases"] > 50
-    # (SEARCH32) a plain Spark build is settled: applying the same state again moves nothing (inner.reapply_drift)
+    # (SEARCH32) a plain Spark build is settled: applying the same state again moves nothing (inner.reapply_drift), the
+    # same state re-settled and its code scored fresh
     drift = out["reapply_drift"]
     assert drift["after"] and not drift["flagged"] and "error" not in drift, drift
+    assert drift["fresh"] is not None or os.environ.get(inner.TEST_SKIP_FRESH_SWITCH, "0") == "1", drift
 
 
 @pytest.mark.own_pob_engine  # its PoB calls differ run to run (PERF6, POE2T2622 against POE2T2623)
@@ -567,7 +604,6 @@ def test_a_full_gear_round_stopped_by_its_time_goes_on_from_that_slot(engine):
     """A full gear round capped by its share of the time (inner.GEAR_SHARE) remembers the slot it stopped at, the line's
     next task carries it, and the next full round starts there: on gate 4's 2b75b one full round took all of a 240 s
     task, and no other step ran (POE2T202)."""
-    from builder import clock
     from builder.search.inner import Search
     from builder.search.skeletons import enumerate_skeletons
 
