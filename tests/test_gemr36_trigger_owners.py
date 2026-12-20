@@ -78,3 +78,18 @@ def test_credit_never_lowers_a_weight():
     assert inv["weights"] == {"Anchor Drop": (1.0, "x"), "New": (0.3, "z")}
     r10_gemr1.credit_triggers(None, {"A": (1.0, "")})  # (no named main: nothing)
 
+
+def test_credit_goes_to_the_required_skills_own_dict():
+    # (GEMR39, MAINRULE2's answer 19 Dec ~21:00) mainrule-1: involvement["per"][<required skill>]["weights"]
+    first, second = {"Boneshatter": (1.0, "own")}, {"Spark": (1.0, "own")}
+    inv = {"per": {"Boneshatter": {"weights": first}, "Spark": {"weights": second}}, "weights": first}
+    owners = {"Anchor Drop": (0.75, "Heavy Stun")}
+    r10_gemr1.credit_triggers(inv, owners, "Spark")
+    assert second["Anchor Drop"] == (0.75, "Heavy Stun") and "Anchor Drop" not in first
+    r10_gemr1.credit_triggers(inv, {"Lightning Bolt": (1.0, "crits")}, "Frost Bomb")  # (not required: nothing)
+    assert "Lightning Bolt" not in first and "Lightning Bolt" not in second
+    r10_gemr1.credit_triggers(inv, {"Lightning Bolt": (1.0, "crits")}, None)
+    assert "Lightning Bolt" not in first and "Lightning Bolt" not in second
+    old = {"weights": {}}  # (no "per": gem-10's single dict, as before)
+    r10_gemr1.credit_triggers(old, owners, "Boneshatter")
+    assert old["weights"]["Anchor Drop"][0] == 0.75

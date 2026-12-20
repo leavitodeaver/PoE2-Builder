@@ -11286,8 +11286,9 @@ class Assumptions:
         from builder.search import r10_gemr1 as gemr36_trig  # (GEMR36: skills triggered by the main's events)
 
         try:
-            gemr36_trig.credit_triggers(build.objective.involvement,
-                                        gemr36_trig.trigger_owners(found, main, stats, item_notes))
+            gemr36_trig.credit_triggers(build.objective.involvement,  # (GEMR39: the internal main's own dict)
+                                        gemr36_trig.trigger_owners(found, main, stats, item_notes),
+                                        main.name if main is not None else None)
         except Exception as error:  # noqa: BLE001 (a reading error never breaks a resolve: the old weights stand, said)
             build.involvement_error = f"{type(error).__name__}: {error}"
         storm_mods, storm_notes = storm_mods + anchor_mods, storm_notes + anchor_notes

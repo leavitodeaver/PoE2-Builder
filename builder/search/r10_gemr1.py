@@ -8043,11 +8043,25 @@ def trigger_owners(found: list, main, stats: dict, item_notes: list[dict]) -> di
     return out
 
 
-def credit_triggers(involvement: dict | None, owners: dict[str, tuple[float, str]]) -> None:
-    """(GEMR36) Raise the named-main weights (Objective.involvement["weights"]) to these triggered skills' (never lower)."""
+def credit_triggers(involvement: dict | None, owners: dict[str, tuple[float, str]], owner: str | None = None) -> None:
+    """(GEMR36) Raise the owning skill's weights to these triggered skills' (never lower). (GEMR39, MAINRULE2's answer
+    19 Dec ~21:00: THE USER retired the main-skill category; ONE required-skills list) mainrule-1 keeps one weights dict
+    per REQUIRED skill, involvement["per"][<required skill>]["weights"] ({entry: (weight, why)}; involvement["weights"]
+    is the first one's). trigger_owners reads the internal main's events (its hits / crits, its share of the Heavy
+    Stuns), so `owner` = the internal main's name: its own dict is raised when it is a required skill, nothing when it
+    isn't (that damage then counts as the search's own skill). With no "per" (gem-10 before mainrule-1's rebase): the
+    single involvement["weights"], as before."""
     if not involvement or not owners:
         return
-    weights = involvement.setdefault("weights", {})
+    per = involvement.get("per")
+    if isinstance(per, dict) and per:
+        from builder.search import involvement as inv_mod
+        key = next((k for k in per if owner is not None and (k == owner or inv_mod.is_main(k, owner))), None)
+        if key is None or not isinstance(per[key], dict):
+            return  # (the event's skill isn't required: no required skill's share is raised)
+        weights = per[key].setdefault("weights", {})
+    else:
+        weights = involvement.setdefault("weights", {})
     for name, (w, why) in owners.items():
         if name not in weights or w > weights[name][0]:
             weights[name] = (w, why)
