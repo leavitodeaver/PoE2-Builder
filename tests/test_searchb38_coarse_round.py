@@ -16,7 +16,7 @@ def _row(whole=False, filled=None, cut=None, steps=None, before=None, after=None
 def _passes(monkeypatch, rows):
     calls = []
 
-    def fake(search, end, where="task"):
+    def fake(search, end, where="task", later=False):
         calls.append(where)
         return rows[min(len(calls), len(rows)) - 1]
 
@@ -243,3 +243,30 @@ def test_a_spirit_step_cut_short_is_tried_again(search, monkeypatch):
     coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 600)
     coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 600)
     assert ran.count("spirit") == 2 and ran.count("flasks") == 1
+
+
+def test_a_later_pass_skips_ascendancy_flasks_and_spirit_unless_something_was_filled(search, monkeypatch):
+    monkeypatch.setattr(coarse_fill, "_open_for", lambda step, found: True)
+    ran, fills = [], {"gear": None}
+    monkeypatch.setattr(coarse_fill, "_run_step", lambda s, name, *a: (ran.append(name), fills.get(name))[1])
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 600, later=True)
+    assert not set(ran) & set(coarse_fill.LATER_SKIP) and "supports" in ran
+    ran.clear()
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 600)  # (the first pass runs them all)
+    assert set(coarse_fill.LATER_SKIP) <= set(ran)
+    ran.clear()
+    fills["gear"] = ["Helmet"]  # (a later pass whose gear step filled a slot: they run)
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 600, later=True)
+    assert set(coarse_fill.LATER_SKIP) <= set(ran)
+
+
+def test_until_whole_marks_its_later_passes(monkeypatch):
+    seen = []
+
+    def fake(search, end, where="task", later=False):
+        seen.append(later)
+        return _row(filled={"gear": ["x"]} if len(seen) < 3 else None)
+
+    monkeypatch.setattr(coarse_fill, "coarse_pass", fake)
+    coarse_fill.until_whole(object(), 1e12)
+    assert seen == [False, True, True]

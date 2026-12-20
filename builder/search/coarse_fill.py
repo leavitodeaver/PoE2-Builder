@@ -116,7 +116,7 @@ def until_whole(search: Any, end: float, where: str = "round") -> dict:
     started = clock.now()
     rows: list[dict] = []
     while clock.now() < end and len(rows) < ROUND_PASSES:
-        row = coarse_pass(search, end, where)
+        row = coarse_pass(search, end, where, later=bool(rows))
         rows.append(row)
         if row.get("whole") or (not row.get("filled") and not row.get("cut")):
             break
@@ -824,7 +824,7 @@ def _is_flask_slot(slot: str) -> bool:
     return is_flask_slot(slot) or slot in CHARM_SLOTS
 
 
-def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
+def coarse_pass(search: Any, end: float, where: str = "task", later: bool = False) -> dict:
     """Fill every open part of the build until `end` (each step under its own window, kept_stop's rule). Returns the
     pass's row: {where, seconds, before (counts), after (counts), filled {step: what}, whole, cut [steps not reached],
     rows (the steps' own trace rows)}. Records each pick in search.coarse_parts. Never raises a step's PobError /
@@ -837,7 +837,7 @@ def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
     busy, search._coarse_busy = getattr(search, "_coarse_busy", False), True
     weigh = _memo_weigh(search) if WEIGH_MEMO and not busy else None
     try:
-        return _coarse_pass(search, end, where, started, rows)
+        return _coarse_pass(search, end, where, started, rows, later)
     finally:
         search._coarse_busy = busy
         if weigh is not None:
@@ -895,9 +895,10 @@ def _unmemo_weigh(search: Any, real: Any) -> None:
 # build state) A step outside the census that ran to its end inside its window is not run again while the build is
 # exactly as it left it (fingerprint).
 STATE_STEPS = ("supports", "ascendancy", "flasks", "spirit")
+LATER_SKIP = ("ascendancy", "flasks", "spirit")
 
 
-def _coarse_pass(search: Any, end: float, where: str, started: float, rows: list) -> dict:
+def _coarse_pass(search: Any, end: float, where: str, started: float, rows: list, later: bool = False) -> dict:
     from builder.pob.engine import PobError
     from builder.pob.pool import Cancelled
 
@@ -927,6 +928,11 @@ def _coarse_pass(search: Any, end: float, where: str, started: float, rows: list
         if tried is None:
             tried = search.coarse_tried = set()
         state_key = None
+        if later and name in LATER_SKIP and not filled:
+            # (SEARCHB38, POE2T35032: pass 2 re-ran ascendancy, flasks and spirit for 42 s on a build that only an uptime
+            # re-weigh had moved since pass 1, gaining nothing) in a LATER pass of until_whole these run only after an
+            # earlier step of the same pass filled something (a new group, slot, point or socket they could use)
+            continue
         if name in STATE_STEPS:
             mark = fingerprint(search)
             state_key = None if mark is None else f"{name}@{mark}"
