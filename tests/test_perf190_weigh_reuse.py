@@ -35,8 +35,8 @@ class W:
     def settle_shape(self):
         return self.shape
 
-    def mark(self):
-        self._weigh_mark(inner._part_time(self))
+    def mark(self, start_key=None):
+        self._weigh_mark(inner._part_time(self), start_key)
 
 
 def test_the_same_build_within_noise_reuses_the_weighing():
@@ -48,7 +48,7 @@ def test_the_same_build_within_noise_reuses_the_weighing():
     assert w.build.score == pytest.approx(math.log(w.dps_now * 0.99))  # (the score read again under the kept factor)
 
 
-@pytest.mark.parametrize("change", ["xml", "shape", "dps", "uptime", "effects", "factor"])
+@pytest.mark.parametrize("change", ["xml", "shape", "dps", "uptime", "effects"])
 def test_anything_past_noise_weighs_afresh(change):
     w = W()
     w.mark()
@@ -60,11 +60,9 @@ def test_anything_past_noise_weighs_afresh(change):
         w.dps_now *= 1 + 1e-5
     elif change == "uptime":
         w.conditions.uptimes["conditionEnemyCursed"] = 0.04 + 1e-4  # (1e-4 x 0.1 = 1e-5: over EPSILON)
-    elif change == "effects":
+    else:
         w.conditions.uptimes["conditionShocked"] = 0.5
         w.conditions.active["conditionShocked"] = {}
-    else:
-        w.build.objective.uptime_factor = 0.98  # (a restore or another path set the factors)
     assert w._weigh_reuse() is False
 
 
@@ -80,3 +78,49 @@ def test_only_finalize_turns_it_on():
     src = inspect.getsource(Search.weigh_uptimes)
     assert 'getattr(self, "weigh_reuse_on", False)' in src
     assert src.index("self.gear.sync_flasks()") < src.index("self._weigh_reuse()")  # (the charge state read first)
+
+
+def test_factors_an_estimate_put_in_between_still_reuse_and_go_back():
+    """(round 3, WEIGH_FACTORS) follow_uptimes' estimate in the factors since the weighing is no change of the build: the
+    build is read under the weighing's own factors, and a reuse puts them back (POE2T35466's finish pass)."""
+    w = W()
+    w.mark()
+    w.build.objective.uptime_factor = 0.98  # (a settle's follow_uptimes)
+    assert w._weigh_reuse() is True
+    assert w.build.objective.uptime_factor == 0.99
+    assert w.build.score == pytest.approx(math.log(w.dps_now * 0.99))
+
+
+def test_factors_moved_and_the_build_moved_weighs_afresh_with_the_factors_left_as_they_were():
+    w = W()
+    w.mark()
+    w.build.objective.uptime_factor = 0.98
+    w.dps_now *= 1 + 1e-5
+    assert w._weigh_reuse() is False
+    assert w.build.objective.uptime_factor == 0.98
+
+
+def test_the_key_may_match_the_last_weighings_start():
+    """(round 3) one build's exportXml reads in another form after its effects were switched off and on again."""
+    w = W()
+    start = w._weigh_key()
+    w.xml = "<PathOfBuilding><Config written='1'/></PathOfBuilding>"  # (the form the weighing left)
+    w.mark(start)
+    w.xml = "<PathOfBuilding/>"  # (the next weighing starts from the first form)
+    assert w._weigh_reuse() is True
+    w.xml = "<PathOfBuilding><Items/></PathOfBuilding>"
+    assert w._weigh_reuse() is False
+
+
+def test_weigh_factors_off_is_round_2(monkeypatch):
+    monkeypatch.setattr(inner, "WEIGH_FACTORS", False)
+    w = W()
+    w.mark()
+    w.build.objective.uptime_factor = 0.98
+    assert w._weigh_reuse() is False
+    w = W()
+    start = w._weigh_key()
+    w.xml = "<PathOfBuilding><Config written='1'/></PathOfBuilding>"
+    w.mark(start)
+    w.xml = "<PathOfBuilding/>"
+    assert w._weigh_reuse() is False
