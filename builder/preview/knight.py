@@ -171,6 +171,12 @@ SHRINE_SECONDS = 20.0
 #   Vaal: Blood Fields (2 m) stand while the Banner stands and the boss stands in one: its 10.1 Physical damage a
 #     second (Spell) over that share, grown to the granted level along the Blood Field's own 1.0 row (vaal_growth).
 #     Row: the boss outside them (0). The build's modifiers to it not read (an UNDERCOUNT).
+#     (GEMR39, RESEARCH130 Q5, MEDIUM-HIGH) The fields ARE Ground Surfaces you create (CulturalBannerVaalBloodPoolPlayer
+#     has CreatesGroundEffect, the type Persistent Ground I-III's "Skills which create Ground Surfaces" allow; poe2db
+#     lists Blood Field under Persistent Ground), so Coagulation's 20% more area applies; but this model reads no field
+#     radius (the boss in a field whenever the Banner stands, the upper reading), so nothing moves. The boss walking
+#     out of a 2 m field (radius x sqrt(1.2) under Coagulation, conditions.ground_stay's reading) is NOT modelled: a
+#     possible OVERCOUNT where the Banner's own area is wider than the fields (UNVERIFIED where the fields form).
 #   Ezomyte: 0 (the note at its row).
 # - Their buffs go to "Allies", and "You do not count as your own Ally" (checked: KeywordPopups Allies, game 26650308,
 #   the tool's reading everywhere: models.py / recovery.py's Ally notes): rows, for the build's minions / Squire only.
@@ -459,7 +465,12 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                  f"ground effects); the build's modifiers to it not read (an UNDERCOUNT). Rows: level 1 "
                  f"{up * spec['dot']:,.1f}; the boss outside them 0. Not counted: its 30% Recoup (Allies only: 'You do "
                  f"not count as your own Ally', KeywordPopups). Corrupted Blood is poe2db-only (not on GGG's card);"
-                 + (f" {coag[1]}." if coag[1] else "") + f"{beyond} {tail}")
+                 + (f" {coag[1]}." if coag[1] else "")
+                 + (" Coagulation's 20% more Area of Effect of Ground Surfaces you create reaches the Blood Fields "
+                    "(RESEARCH130 Q5, MEDIUM-HIGH: Blood Field has CreatesGroundEffect, the type Persistent Ground's "
+                    "'Ground Surfaces' supports take); it is inside this reading already: the boss is taken in a field "
+                    "whenever the Banner stands, which no field size raises." if coag[1] else "")
+                 + f"{beyond} {tail}")
     notes.append({"label": label, "value": f"{added:,.0f} DPS", "confidence": "LOW", "basis": basis + ASTERISK,
                   **({"play": play} if play else {})})
     return [], notes, added
