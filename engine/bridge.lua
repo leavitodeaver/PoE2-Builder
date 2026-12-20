@@ -16157,6 +16157,46 @@ function bridge.chargeGainSlotOff(args)
 	return out
 end
 
+-- (PERF188 row 3) chargeGainSlotOff for several slots in ONE call: each reading has ONLY its own slot off (the others as
+-- they are), as one chargeGainSlotOff call each gives, but the slot read before is put back in the same recalculation that
+-- takes the next one off, and the build is recalculated as it was once at the end: n + 1 recalculations, not 2n (THE
+-- USER's reference build: ~0.4 s each, 3 such charms read at every assumptions pass). args.slots: the slot names;
+-- returns { readings = { [i] = chargeGain with slots[i] off } } (a slot not active reads as chargeGain does).
+function bridge.chargeGainSlotsOff(args)
+	local names = args.slots or { }
+	local readings = { }
+	local live
+	for i, name in ipairs(names) do
+		local slot = build.itemsTab.slots[name]
+		if not (slot and slot.active) then
+			live = live or bridge.chargeGain()
+			readings[i] = live
+		end
+	end
+	local off = nil  -- the slot switched off now
+	local ok, err = pcall(function()
+		for i, name in ipairs(names) do
+			if readings[i] == nil then
+				if off then
+					setSlotActive(off, true)
+				end
+				setSlotActive(name, false)
+				off = name
+				recalc()
+				readings[i] = bridge.chargeGain()
+			end
+		end
+	end)
+	if off then
+		setSlotActive(off, true)
+		recalc()
+	end
+	if not ok then
+		error(err, 0)
+	end
+	return { readings = readings }
+end
+
 -- (MECHC66; RESEARCH63 R63-5) The build's DPS with every flask and charm slot's effect off, for the length of a boss fight
 -- the flasks' and charms' starting stock of uses is spread over (flasks.Charges.of: the boss's Life / this DPS, the longer
 -- fight and the lower reading, since the flasks feed the DPS). The items stay equipped (a Concoction keeps its flask);
