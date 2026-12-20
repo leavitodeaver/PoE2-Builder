@@ -689,6 +689,11 @@ class Run:
         if cpu_clock:
             self.payload["cpu_clock"] = True  # (inner.CPU_CLOCK)
         self.ctx = Context(self.payload)
+        from builder.request.constraints import fold_skill_parts  # (MAINRULE3: a named skill part is its gem, as in ctx)
+
+        folded, part_notes = fold_skill_parts(request, self.ctx.data)
+        if part_notes:
+            self.request = folded
         self.workers = workers or default_workers()
         self.seconds = seconds if seconds is not None else request.effort_minutes * 60.0
         self.on_event = on_event or (lambda event: None)

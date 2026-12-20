@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from builder import settings
-from builder.data import GameData, search_tree_refusal, tree_file_override, unique_versions
+from builder.data import GameData, search_tree_refusal, skill_parts, tree_file_override, unique_versions
 from builder.data.prices import RELEASE_LEAGUE, PriceFeed
 from builder.data.rare_prices import RarePriceModel
 from builder.data.rules import OFF_HAND_ITEMS
@@ -232,6 +232,9 @@ def options() -> dict:
         # (PREVIEW1) 1.0 preview names, offered by the form while its "1.0 preview" box is ticked (builder/preview)
         "preview_lists": preview.option_lists(),
         "preview_note": preview.ASTERISK,
+        # (MAINRULE3) a skill's parts, {part: its gem} (builder/data/skill_parts: Archon of Chayula's "Chayula's Will"),
+        # offered in the Skills list marked "part of <gem>"; a request naming one is folded onto the gem
+        "skill_parts": skill_parts.part_names(shown.active_skills),
         "enums": {
             "offhand": [e.value for e in schema.Offhand], "weapon_swap": [e.value for e in schema.WeaponSwap],
             "defence": [e.value for e in schema.DefenceStyle], "gear_tier": [e.value for e in schema.GearTier],
@@ -346,6 +349,9 @@ def granted_skill_names(game) -> set[str]:
         for line in (base.get("implicit") or "").splitlines():
             if not line.startswith("{") and (m := GRANTS_SKILL.match(line)):
                 names.add(m.group(1))
+    from builder.preview import new_nodes  # (MAINRULE3: the 1.0 virtual nodes, Herald of the Dreamer's Herald of Chayula)
+
+    names |= {skill for _node, skill, _ascendancy in new_nodes.grants()}
     return names
 
 

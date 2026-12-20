@@ -633,6 +633,11 @@ class Context:
         self.payload = payload
         self.request = BuildRequest.model_validate(payload["request"])
         self.data = preview_data(self.request)
+        # (MAINRULE3) a named skill part ("Chayula's Will") is its gem (Archon of Chayula) everywhere the search reads the
+        # request (constraints.fold_skill_parts; compile_request folds the same way and says so)
+        from builder.request.constraints import fold_skill_parts
+
+        self.request = fold_skill_parts(self.request, self.data)[0]
         self.unique_prices: dict[str, list] = payload.get("unique_prices") or {}
         # (SEARCH25) Runeforged / Runemastered copies' prices, {copy_key: [divine, listings, confidence, how]} (copy_prices)
         self.copy_prices: dict[str, list] = payload.get("copy_prices") or {}
@@ -791,6 +796,13 @@ class Context:
             for line in unique["raw"].splitlines():
                 if m := pattern.search(re.sub(r"\{[^}]*\}", "", line)):
                     grants.setdefault(m.group(1), []).append(("unique", unique["name"], None))
+        # (MAINRULE3) the 1.0 virtual ascendancy nodes (preview/new_nodes.py: Herald of the Dreamer grants Herald of
+        # Chayula), which the 0.5 tree doesn't hold
+        from builder.preview import new_nodes
+
+        for node, skill, ascendancy in new_nodes.grants():
+            if ("passive", node, ascendancy) not in grants.get(skill, []):
+                grants.setdefault(skill, []).append(("passive", node, ascendancy))
         # (SEARCH36; the manager's 09:55 22 Nov, MECHB54's sweep) a line naming the skill by PoB's baseTypeName also
         # grants the gem of that name: The Last Lament's "Compose Requiem" is gem "Requiem" (all_gems), which was refused
         # as "no passive or unique grants it". Only for a gem no player can socket (not in self.gems): the Sceptres'

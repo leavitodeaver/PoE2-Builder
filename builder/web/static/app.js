@@ -85,7 +85,13 @@ function buildDatalists() {
       extra.map((name) => el("option", { value: name, label: `${name} (${options.preview_note || "*1.0 preview"})` }))));
     options.lists[key] = list.concat(extra);
   }
+  // (MAINRULE3; THE USER 14 Dec, every granted skill choosable) a skill's parts (Archon of Chayula's "Chayula's Will"),
+  // marked with their gem: the server folds a picked part onto its gem and says so (constraints.fold_skill_parts)
+  const parts = Object.keys(options.skill_parts || {}).filter((name) => !options.lists.skills.includes(name));
+  $("list-skills")?.append(...parts.map((name) => el("option", { value: name, label: `${name} (${partNote(name)})` })));
+  options.lists.skills = options.lists.skills.concat(parts);
 }
+const partNote = (name) => `part of ${options.skill_parts[name]}`;
 
 // (UI7) The 1.0 classes and ascendancies the preview modules add (Duelist, Shadow, ...: /api/options preview_classes):
 // marked with the 1.0 asterisk wherever they're offered. Their passives aren't in the Passives list: the tool picks
@@ -142,7 +148,8 @@ function pickerItems(key) {
   // the allowed ascendancies, class versions of that class)
   const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : key === "uniques" ? uniqueFits() : null;
   return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
-    .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }))
+    .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" }
+      : key === "skills" && options.skill_parts?.[name] && !BASE_LISTS.skills?.has(name) ? { name, note: partNote(name) } : { name }))
     .map((item) => (key === "passives" && globalThis.passiveSearchText ? { ...item, search: passiveSearchText(item.name) }
       : searchText[key]?.[item.name] ? { ...item, search: searchText[key][item.name] } : item));
 }
