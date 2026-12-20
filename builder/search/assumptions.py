@@ -14324,6 +14324,10 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr33_bb_mods, hand_notes + gemr33_bb_notes
         hand_notes = hand_notes + r10_gemr1.batwing_side(build, main, stats, forbidden)  # (GEMR33: beside the main)
         gemr31_su_mods, gemr31_su_notes = r10_gemr1.sulphite_for(self, main, forbidden)  # (GEMR31: Sulphite buff)
+        for gemr31_su_note in gemr31_su_notes:  # (GEMR37, A67 409v NIT: the grenades fired at your feet miss the boss)
+            for gemr31_su_name, gemr31_su_scale in (gemr31_su_note.get("full_dps") or {}).items():
+                build.objective.entry_scales[gemr31_su_name] = (build.objective.entry_scales.get(gemr31_su_name, 1.0)
+                                                                * gemr31_su_scale)
         hand_mods, hand_notes = hand_mods + gemr31_su_mods, hand_notes + gemr31_su_notes
         gemr28_fe_mods, gemr28_fe_notes = r10_gemr1.foul_eye_for(self, main, stats, forbidden)  # (GEMR28: Foul Eye)
         hand_mods, hand_notes = hand_mods + gemr28_fe_mods, hand_notes + gemr28_fe_notes

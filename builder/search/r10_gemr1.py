@@ -7689,6 +7689,12 @@ def sulphite_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], 
     in_blast = metres <= radius
     up = sulphite_uptime(uses)
     counted = up if (in_blast or not is_main) else 0.0
+    # (GEMR37, AUDIT106 409v NIT, an OVERCOUNT in Full DPS) a side group fired at your feet misses the boss, yet PoB's
+    # Full DPS scores every one of its blasts on the boss: both ways. The play: only 1 / 6 s of a grenade a second at your
+    # feet keeps the buff up as long as all of them would (the uptime is unchanged), the rest at the boss; so its Full DPS
+    # entry counts only the uses left for the boss (1 - feet / uses), said.
+    feet = min(uses, 1.0 / SULPHITE_SECONDS) if (not is_main and not in_blast and uses > 0) else 0.0
+    full_cut = ({SULPHITE: 1.0 - feet / uses} if feet > 0 and group.get("fullDPS") else {})
     ms, gain, res = SULPHITE_BUFF
     label = "Sulphite Intoxication (your Sulphite Grenades' blast)*"
     where = (f"you stand within its {radius:g} m blast at the boss ({metres:g} m away)" if in_blast else
@@ -7706,7 +7712,11 @@ def sulphite_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], 
                   f"The buff: {gain:g}% of Damage gained as Lightning, +{res:g}% all Elemental Resistances, {ms:g}% "
                   "movement speed (the grenade's stats; PoB reads none: 0 before)"),
         "rows": [f"with the keyword's +{SULPHITE_KW_RES:g}% resistances instead of the grenade's {res:g}%",
-                 "not counted (an UNDERCOUNT for minion builds): Allies (your minions) in the blast get it too"],
+                 "not counted (an UNDERCOUNT for minion builds): Allies (your minions) in the blast get it too"]
+        + ([f"{feet:.3g} of its {uses:.3g} grenades a second fired at your feet for the buff (enough for {up:.0%} "
+            f"uptime), so its Full DPS counts the other {1 - feet / uses:.0%} (A67 409v NIT: not both ways)"]
+           if full_cut else []),
+        **({"full_dps": full_cut} if full_cut else {}),
         "play": (f"Stand in your Sulphite Grenade's blast ({where}): with it {counted:.0%} uptime of +{gain:g}% "
                  "Damage as Lightning; without it none")}]
 
