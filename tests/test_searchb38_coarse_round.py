@@ -270,3 +270,17 @@ def test_until_whole_marks_its_later_passes(monkeypatch):
     monkeypatch.setattr(coarse_fill, "coarse_pass", fake)
     coarse_fill.until_whole(object(), 1e12)
     assert seen == [False, True, True]
+
+
+def test_the_flask_step_weighs_before_its_kept_stop_reads_the_start(search, monkeypatch):
+    order = []
+    search.build.equipped["Flask 1"] = None
+    search.gear.slots = ["Helmet", "Gloves", "Flask 1"]
+    search.gear.flask_fill = lambda reweigh, stop: order.append("flask_fill")
+    monkeypatch.setattr(coarse_fill, "_is_flask_slot", lambda slot: slot.startswith("Flask"))
+    type(search).weigh_uptimes = lambda self: order.append("weigh")
+    try:
+        coarse_fill._run_step(search, "flasks", coarse_fill.clock.now() + 60, {}, [])
+    finally:
+        type(search).weigh_uptimes = FakeSearch.weigh_uptimes
+    assert order == ["weigh", "flask_fill"]

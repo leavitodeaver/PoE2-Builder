@@ -800,6 +800,12 @@ def _run_step(search: Any, name: str, end: float, found: dict, rows: list) -> An
         if not empty:
             return None
         before = {s: _item_key(search.build.equipped.get(s)) for s in empty}
+        if FLASK_WEIGH_FIRST:
+            # (SEARCHB38, POE2T35032 on run1fixed: the step began at an UN-weighed 5.414; its trials re-weigh, which read
+            # the same build at 5.318, so kept_stop's "no worse than the start" put the stale build back: the line kept
+            # an overstated score and the spirit step paid the weigh again. Weighed first, the start and the end are read
+            # the same way; inside the coarse pass the memo makes this free on a build already weighed)
+            search.weigh_uptimes()
         inner.kept_stop(search, end, "flasks (coarse)", search.gear.flask_fill, search.weigh_uptimes, end)
         return [s for s in empty if _item_key(search.build.equipped.get(s)) != before[s]]
     if name == "jewels":
@@ -895,6 +901,7 @@ def _unmemo_weigh(search: Any, real: Any) -> None:
 # build state) A step outside the census that ran to its end inside its window is not run again while the build is
 # exactly as it left it (fingerprint).
 STATE_STEPS = ("supports", "ascendancy", "flasks", "spirit")
+FLASK_WEIGH_FIRST = os.environ.get("POE2_COARSE_FLASK_WEIGH_FIRST", "1") != "0"
 LATER_SKIP = ("ascendancy", "flasks", "spirit")
 
 
