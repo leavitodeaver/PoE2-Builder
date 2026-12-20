@@ -87,3 +87,17 @@ def test_sandblast_is_a_glory_skill_at_ten_an_attack_hit_on_the_boss():
     from builder.search import r10_mechc2
     assert models.glory_row("Sandblast") == (100, {"attack hit": 10.0})
     assert r10_mechc2.glory_skill("Sandblast", models.glory_row("Sandblast")) == (100, {"attack hit": 10.0})
+
+
+def test_herald_of_chayula_takes_decay_from_the_other_attacks_hits(monkeypatch):
+    """REFBUILD1 row (f): THE USER's side Cyclone's hits inflict the gem's Decay too (was: the main's hits only)."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    base, _ = models.herald_of_chayula_gem_model(20, 3.0, [], 0.0, "Archon of Chayula")
+    more, notes = models.herald_of_chayula_gem_model(20, 3.0, [], 0.0, "Archon of Chayula",
+                                                     side=[("Cyclone (group 5)", 1.0)])
+    assert base > 0 and more == pytest.approx(base * 4.0 / 3.0)
+    assert "Cyclone (group 5) 1.00" in notes[0]["basis"]
+    # a Herald main: its own hits inflict none, the side Attack's still do
+    herald, _ = models.herald_of_chayula_gem_model(20, 3.0, [], 0.0, "Herald of Blood", herald_main=True,
+                                                   side=[("Cyclone (group 5)", 1.0)])
+    assert herald == pytest.approx(base / 3.0)

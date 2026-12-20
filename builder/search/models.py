@@ -20502,18 +20502,25 @@ HERALD_CHAYULA_GEM_ENTRY = "model-pbexport8-herald-of-chayula-gem"
 # the name: the Lament Heralds) as the fallback.
 def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, float, float]], chaos_resist: float,
                                 main_name: str, node_held: bool = False,
-                                forbidden: set[str] = frozenset(), herald_main: bool = False) -> tuple[float, list[dict]]:
+                                forbidden: set[str] = frozenset(), herald_main: bool = False,
+                                side: list[tuple[str, float]] = ()) -> tuple[float, list[dict]]:
     """(added DPS, notes) of a socketed Herald of Chayula beside another main (see above): `level` the gem's, `hits`
     the main's non-Herald Attack hits a second on the boss, `other` the build's other Decay sources [(name, Decay a
-    second, share on the boss)]."""
+    second, share on the boss)], `side` (MECHR47, REFBUILD1 row (f)) the build's OTHER non-Herald Attack skills'
+    hits a second on the boss [(name, hits)] (THE USER's side Cyclone, "mostly there to build up decay stacks")."""
     if not rules10.on() or node_held or HERALD_CHAYULA_GEM_ENTRY in forbidden or main_name == HERALD_OF_CHAYULA:
         return 0.0, []
     label = "Herald of Chayula (gem): Dreamer's Wrath explosions on the boss's Decay*"
     # (AUDIT97 A67-338) a Herald main's hits inflict none of the gem's Decay (..._on_hit_with_non_herald_attacks);
     # (PBEXPORT9, AUDIT98 404u's NIT, an UNDERCOUNT) they still land, so the build's OTHER Decay is still exploded
-    own = 0.0 if herald_main else decay_from_hits(HERALD_OF_CHAYULA, hits, level)
+    side = [(n, max(number(h), 0.0)) for n, h in side or () if number(h) > 0]
+    side_hits = sum(h for _n, h in side)
+    own = (0.0 if herald_main else decay_from_hits(HERALD_OF_CHAYULA, hits, level))
+    own += decay_from_hits(HERALD_OF_CHAYULA, side_hits, level)  # (MECHR47 row (f): other attacks' hits inflict it too)
+    side_text = ("; ".join(f"{n} {h:.2f}" for n, h in side) + " hits a second (the build's other non-Herald Attacks, "
+                 "at their use rates)") if side else ""
     others = [s for s in other if s[0] != HERALD_OF_CHAYULA and number(s[1]) * number(s[2]) > 0]
-    if herald_main and (hits <= 0 or not others):
+    if herald_main and (hits <= 0 or not (others or side)):
         return 0.0, [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": HERALD_CHAYULA_GEM_ENTRY,
                       "basis": (f"{main_name} is a Herald: only non-Herald Attack hits inflict the gem's Decay (its "
                                 "stat ..._on_hit_with_non_herald_attacks), and the build has no other Decay on the "
@@ -20534,12 +20541,12 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
                    if herald_main else
                    f"the gem at level {level}: {decay_from_hits(HERALD_OF_CHAYULA, 1.0, level):g} Decay a non-Herald "
                    f"Attack hit x {main_name}'s {hits:.2f} hits a second on the boss; ") +
+                  (f"and on {side_text}; " if side_text else "") +
                   f"the build's Decay: {parts}; "
                   f"{fed:,.1f} a second, each consumed once by an explosion (Dreamer's Wrath, 0.5 s presses, their "
                   f"time not charged) at {HERALD_CHAYULA_PER_DECAY:g} Chaos per Decay (not based on the weapon) "
-                  f"through the boss's {number(chaos_resist):g}% Chaos resistance. Not counted: the build's other "
-                  "attacks' hits, Attack / Chaos modifiers on the explosion (UNDERCOUNTS). PoB counts none of it "
-                  "(POE2T29506)"),
+                  f"through the boss's {number(chaos_resist):g}% Chaos resistance. Not counted: Attack / Chaos modifiers on the "
+                  "explosion (an UNDERCOUNT). PoB counts none of it (POE2T29506)"),
         "play": (f"Keep Herald of Chayula up, hit the boss with {main_name} and press Dreamer's Wrath now and then to "
                  f"explode its Decay: with it {dps:,.0f} DPS; without the Herald 0.")}]
 

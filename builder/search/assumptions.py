@@ -6699,6 +6699,10 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
 
 
 
+# (MECHR47, REFBUILD1 row (f)) the Herald of Chayula gem's Decay from the build's other Attack skills' hits (0: off)
+HERALD_SIDE_HITS = os.environ.get("POE2_HERALD_SIDE_HITS", "1") != "0"
+
+
 def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
                           forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
     """(PBEXPORT8; added DPS, notes) for a socketed Herald of Chayula beside another main
@@ -6734,7 +6738,24 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
     ctx = getattr(build, "ctx", None)
     gem = (getattr(ctx, "all_gems", None) or {}).get(main.name) or (getattr(ctx, "gems", None) or {}).get(main.name) or {}
     herald_main = "Herald" in (gem.get("skillTypes") or ()) or "herald" in main.name.lower()  # (AUDIT97 A67-338)
-    return models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden, herald_main)
+    side = []
+    if HERALD_SIDE_HITS:  # (MECHR47, REFBUILD1 row (f), an UNDERCOUNT: the main's hits only)
+        main_index = (build.main_group() or {}).get("index")
+        gems_of = (getattr(ctx, "all_gems", None) or {}) | (getattr(ctx, "gems", None) or {})
+        for g in build.groups():
+            if not g.get("enabled", True) or g["index"] in (main_index, group["index"]):
+                continue
+            for position, active in enumerate(g.get("skills") or [], start=1):
+                name = active.get("name")
+                types = set(skill_types_of(ctx, name) or ()) if ctx is not None else set()
+                if (not name or name == models.HERALD_OF_CHAYULA or "Attack" not in types or "Herald" in types
+                        or "Herald" in ((gems_of.get(name) or {}).get("skillTypes") or ())):
+                    continue
+                got, _row = _skill_hits(build, g, position, {})
+                if got > 0:
+                    side.append((f"{name} (group {g['index']})", got))
+    return models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden, herald_main,
+                                              side)
 
 
 def soulbreaker(build: Build, main: models.Skill | None, stats: dict,
