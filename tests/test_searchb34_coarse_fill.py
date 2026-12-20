@@ -109,6 +109,7 @@ class FakeSearch:
 
 @pytest.fixture
 def search(monkeypatch):
+    monkeypatch.setenv("POE2_COARSE_QUICK", "0")  # (SEARCHB39: these test the full-trial pass)
     s = FakeSearch()
 
     def kept_stop(search, end, phase, fn, *args):
