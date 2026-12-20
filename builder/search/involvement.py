@@ -417,6 +417,13 @@ def _skill_of(row: dict) -> str | None:
     return m.group(1) if m else name
 
 
+def _skill_key(name: str) -> str:
+    """(MAINRULE2) One skill's entries under one key: case and a trailing " Gem" ignored, so an added source named after
+    the gem ("Herald Of Chayula Gem (computed outside PoB)") joins the skill's PoB entry ("Herald of Chayula")."""
+    s = _base(name)
+    return s[:-4].strip() if s.endswith(" gem") else s
+
+
 def _weights_of(row: dict, mains: list[str]) -> dict[str, float]:
     w = row.get("weights")
     if isinstance(w, dict):
@@ -438,6 +445,7 @@ def verdict(rows: list[dict] | None, mains: Iterable[str] | str | None) -> dict 
         return None
     involved = {m: 0.0 for m in mains}
     free: dict[str, float] = {}
+    shown: dict[str, str] = {}
     pooled_free = 0.0
     for r in rows:
         dps = max(float(r.get("dps") or 0.0), 0.0)
@@ -454,6 +462,7 @@ def verdict(rows: list[dict] | None, mains: Iterable[str] | str | None) -> dict 
             continue
         if loose <= 0 or any(is_main(m, skill) for m in mains):
             continue  # (a named main's own entry, or wholly a named main's: never the bar)
+        skill = shown.setdefault(_skill_key(skill), skill)  # (MAINRULE2: one skill's entries joined, its first name)
         free[skill] = free.get(skill, 0.0) + loose
     if pooled_free > 0:  # (PoB's combined entries: spread over the unnamed skills by their own uninvolved DPS)
         spread = sum(free.values())
@@ -483,6 +492,12 @@ def verdict(rows: list[dict] | None, mains: Iterable[str] | str | None) -> dict 
 
 
 TABLE_PARTS = 6  # (the parts listed per skill row: a display bound)
+
+
+def _plain_why(why: str) -> str:
+    """(MAINRULE2) The weights' reasons read per required skill: "the main skill" there is the skill in that row."""
+    return (str(why or "").replace("the main skill's own damage", "its own damage")
+            .replace("the main skill's", "this skill's").replace("the main skill", "this skill"))
 SHARE_NOTE = ("each required skill's damage counts its own hits and damage over time, what it triggers (Cast on "
               "Critical from its crits, Cast on Minion Death from its minions dying, its own group's supports) and the "
               "payoffs it primes; a skill the search added counts only the part no required skill is involved in. A "
@@ -511,7 +526,7 @@ def skill_table(rows: list[dict] | None, required: Iterable[str] | str | None) -
                 w = _weights_of(r, required)[m["name"]]
                 if dps > 0 and w > 0:
                     why = (r.get("whys") or {}).get(m["name"]) if isinstance(r.get("whys"), dict) else r.get("why")
-                    parts.append({"name": r.get("name"), "dps": round(dps * w, 1), "why": why or ""})
+                    parts.append({"name": r.get("name"), "dps": round(dps * w, 1), "why": _plain_why(why)})
             parts.sort(key=lambda x: -x["dps"])
             out.append({"skill": m["name"], "required": True, "dps": m["involved"], "share": m["share"],
                         "carries": m["carries"], "flagged": m["flagged"], "parts": parts[:TABLE_PARTS]})
@@ -528,7 +543,7 @@ def skill_table(rows: list[dict] | None, required: Iterable[str] | str | None) -
             continue
         parts = []
         for r in rows:
-            if _skill_of(r) != skill:
+            if _skill_key(_skill_of(r) or "") != _skill_key(skill):
                 continue
             d = max(float(r.get("dps") or 0.0), 0.0)
             joint = min(1.0, sum(_weights_of(r, required).values())) if required else 0.0
@@ -546,6 +561,10 @@ def skill_table(rows: list[dict] | None, required: Iterable[str] | str | None) -
 
 def flag_text(row: dict, table: dict) -> str:
     """(MAINRULE2) One plain-English line for a flagged required skill (a flag, never a failure)."""
+    if not float(row.get("dps") or 0.0) > 0:  # (a utility skill: its worth is what it gives the others)
+        return (f"{row['skill']} (required) deals no boss damage of its own and triggers or primes none in this build "
+                f"(the biggest skill the search added, {table.get('bar_skill')}, deals "
+                f"{float(table.get('bar') or 0.0):,.0f}); it is kept as you asked, for what it gives the other skills.")
     return (f"{row['skill']} (required) is a minor part of this build's damage: {row['dps']:,.0f} boss DPS "
             f"({row['share']:.0%}) counting what it triggers and primes, while {table.get('bar_skill')}, a skill the "
             f"search added, deals {float(table.get('bar') or 0.0):,.0f}. The build keeps {row['skill']} as you asked; "

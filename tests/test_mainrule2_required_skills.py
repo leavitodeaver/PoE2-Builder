@@ -144,3 +144,28 @@ def test_every_required_skills_group_counts_in_full_dps():
                             main_group=lambda: {"index": 1})
     skills = [{"name": "Frost Bomb", "group": 1}, {"name": "Spark", "group": 2}]
     assert named_main_groups(build, skills) == [2]  # (the search chose Frost Bomb as the centre; Spark still counts)
+
+
+def test_one_skills_entries_are_one_row_and_set_the_bar_together():
+    """(POE2T35267, THE USER's build: Herald of Chayula's PoB entry 1,940 and the model's 'Herald Of Chayula Gem
+    (computed outside PoB)' 965 showed as two skills) One skill: one row, one bar."""
+    rows = [{"name": "Cyclone", "dps": 2500.0, "weight": 1.0, "why": "the main skill's own damage"},
+            {"name": "Herald of Chayula", "dps": 1940.0, "weight": 0.0, "why": "on its own"},
+            {"name": "Herald Of Chayula Gem (computed outside PoB)", "dps": 965.0, "weight": 0.0, "why": "on its own"}]
+    table = involvement.skill_table(rows, ["Cyclone"])
+    by = {r["skill"]: r for r in table["rows"]}
+    assert set(by) == {"Cyclone", "Herald of Chayula"} and by["Herald of Chayula"]["dps"] == 2905.0
+    assert len(by["Herald of Chayula"]["parts"]) == 2
+    assert table["bar"] == 2905.0 and table["flagged"] == ["Cyclone"]
+    assert by["Cyclone"]["parts"][0]["why"] == "its own damage"  # (no "main skill" wording in the table)
+
+
+def test_a_utility_skill_flag_says_it_deals_nothing_itself():
+    rows = [{"name": "Gladiator's Prowess", "dps": 0.0, "weight": 1.0, "why": ""},
+            {"name": "Cyclone", "dps": 900.0, "weight": 0.0, "why": "on its own"}]
+    table = involvement.skill_table(rows, ["Gladiator's Prowess"])
+    row = next(r for r in table["rows"] if r["skill"] == "Gladiator's Prowess") if any(
+        r["skill"] == "Gladiator's Prowess" for r in table["rows"]) else {"skill": "Gladiator's Prowess", "dps": 0.0,
+                                                                           "share": 0.0}
+    assert table["flagged"] == ["Gladiator's Prowess"]
+    assert "deals no boss damage of its own" in involvement.flag_text(row, table)
