@@ -44113,12 +44113,11 @@ def corpse_consume_events(flow: dict | None, skill: str | None = None) -> tuple[
 # reader, checked: grep of PoB's src and our builder) takes its own count over Recently, 4 s (MECHB6, AUDIT17 A17-2; before,
 # the 8 s count: one spell more where a cooldown is 4-8 s).
 DIFFERENT_WINDOW = 8.0
-# (R10 GEMR14) skills the game triggers that PoB's data types only Triggerable (no Triggered type, so the bridge's
-# triggered flag is false): Shock and Awe's Charged Bolts ("Triggering Charged Bolts on Melee Hit" while its buff lasts;
-# r10_gemr1.SHOCK_AND_AWE's note). Read as triggered here and by assumptions.PRESS_TRIGGERED_NAMES.
-TRIGGERED_BY_NAME = frozenset({"Charged Bolts", "Shade Whip"})
-# (R10 GEMR14) Shade Whip (NightmareStrikePlayer: UsedByDemonShade, skill_disabled_unless_cloned) is Nightmare's demons'
-# attack, never the player's: the same reading (r10_gemr1.NIGHTMARE's note)
+# (R10 GEMR14) skills the game triggers that PoB's data types only Triggerable: Shock and Awe's Charged Bolts and
+# Nightmare's demons' Shade Whip were read as triggered by NAME here. (GEMR38, FIXUP6 L272 (b)) fixup-2 5ccae1e89's
+# bridge.dataTriggered flags both from the game data (a '...triggered_by_...' stat on the scored set; UsedByDemonShade),
+# with 11 more such skills (real PoB POE2T30347), so the name list is empty: kept as a name for old readers.
+TRIGGERED_BY_NAME: frozenset[str] = frozenset()
 
 
 # (RAMP5, RAMP4's (5) 2: an OVERCOUNT on short fights) a cooldown skill counted per 8 s was held as used within 8 s from
