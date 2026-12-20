@@ -38718,6 +38718,30 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     return scales, notes
 
 
+# (MECHR47; REFBUILD1 probe 5 POE2T35206 via the manager 19 Dec 20:38, THE USER's build, an UNDERCOUNT of ~15-20k DPS)
+# A COOLDOWN-GATED main (Tear Through Reality: PoB's Speed 0.32/s is its cooldown's, ~0.52 s a use) was given "the rest"
+# of the fight and priced each second at its whole DPS over that rest, so every pressed side skill (Cyclone, Blade
+# Conduit, Gladiator's Prowess, Sandblast) paid less a second and got 0, though the main can't use the time: its cooldown
+# leaves it idle. Now such a main needs only its own uses x its use time (main_need: PoB's Speed x press_action, the use
+# time before the cap), taken first (its pay a second of that time is its whole DPS over it, above any press); the rest
+# of the room is the presses' (their Mana / Divinity still checked by the press round), and the main's scale is
+# min(1, its share / its need). Pinned "side" (SEARCH73): the presses first, the main what they leave, up to its need.
+# A main whose Speed isn't capped needs the whole fight (need 1: the rule as before). =0: as before.
+LEDGER_IDLE_MAIN = os.environ.get("POE2_LEDGER_IDLE_MAIN", "1") != "0"
+
+
+def main_need(main_rate: dict | None) -> float | None:
+    """(MECHR47: LEDGER_IDLE_MAIN's note) the share of the fight a cooldown-gated main's own uses take (PoB's Speed x
+    its use time, press_action); None where its Speed isn't capped (it can use the whole fight) or nothing is read."""
+    if not LEDGER_IDLE_MAIN or not main_rate:
+        return None
+    speed = number(main_rate.get("speed"))
+    if speed <= 0 or number(main_rate.get("cooldown")) <= 0:
+        return None
+    need = speed * press_action(main_rate)
+    return need if 0 < need < 1.0 - 1e-6 else None
+
+
 def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[dict], scales: dict[str, float],
                         notes: list[dict], asks: TimeAsks, skip: str | None = None) -> tuple[dict[str, float], list[dict]]:
     """(TIME1, the ledger's note above) press_model's scales and notes with the presses and the main skill held to the
@@ -38779,9 +38803,19 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
     # (SEARCH73: LEDGER_PIN's note) the main's place in the order: its pay, or the pin
     order_pay = (math.inf if asks.pin == LEDGER_PIN_MAIN else -1.0 if asks.pin == LEDGER_PIN_SIDE else main_pay)
     contested = (asked > room + 1e-12 and main is not None and not free_main and not triggered_main and bool(damage))
+    need = (main_need(main_rate) if main is not None and not free_main and not triggered_main and not minion_main
+            else None)
+    idle_first = 0.0
+    if need is not None:
+        # (MECHR47: LEDGER_IDLE_MAIN's note) the main takes its need first (unless pinned to the side), the presses the
+        # rest; past the presses' asks the main keeps at most its need
+        contested = asked + need > room + 1e-12 and bool(damage)
+        if asks.pin != LEDGER_PIN_SIDE:
+            idle_first = min(need, room)
+            room -= idle_first
     if asked > room + 1e-12:
         left, main_share = room, 0.0
-        main_done = triggered_main or main is None or free_main
+        main_done = triggered_main or main is None or free_main or (need is not None and asks.pin != LEDGER_PIN_SIDE)
         taken = {id(g): 0.0 for g in damage}
         # (TIME6: granted_ratio's note) a storm's asked time comes in two pieces, the time that keeps it up first
         for g in sorted([p for g in damage for p in _time_pieces(g)] + live, key=lambda g: -g["pay"]):
@@ -38799,6 +38833,9 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
             main_share = left
     else:
         main_share = room - asked
+    if need is not None:
+        main_share = min(need, idle_first + (main_share if asks.pin == LEDGER_PIN_SIDE else 0.0))
+        room += idle_first
     if triggered_main:
         main_share = 0.0
     paid = sum(c["time"] * c["fit"] for c in cmds if c["taken"])  # (added back: the models took it off their own DPS)
@@ -38852,11 +38889,14 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
                 scales[key] = scales.get(key, 1.0) * (1.0 + objective + paid)
     if main is not None and not triggered_main and not free_main:
         # (+ paid: the deduction models already took main DPS x their share off their own added DPS, TIME2)
-        own = (main_share / product + objective + paid) if product > 1e-9 else objective + paid
+        # (MECHR47) a cooldown-gated main: the share of its need it gets (its idle time isn't its loss)
+        base = (min(1.0, main_share / need) if need is not None
+                else main_share / product if product > 1e-9 else 0.0)
+        own = base + objective + paid
         scales[main] = scales.get(main, 1.0) * own
         # (main-skill scoring, Objective.dps outside Full DPS: the main skill's share over what PoB's lines already took)
-        scales[MAIN_TIME] = (main_share / product if product > 1e-9 else 0.0) + paid
-        scales[MAIN_SHARE] = main_share / product if product > 1e-9 else 0.0
+        scales[MAIN_TIME] = base + paid
+        scales[MAIN_SHARE] = base
         for entry, ailment in PRESS_AILMENTS.items():
             share = _stack_share(main_rate, ailment, own)
             if share is not None:
@@ -38888,7 +38928,10 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
                   + (f" (pressed for an effect, no damage of its own: paid first: "
                      + ", ".join(g["rate"]["name"] for g in effects) + ")" if effects else "")
                   + (f", {who} keeps its whole rate (its damage needs no casts of yours: {asks.free or 'its minions act on their own'})"
-                     if free_main and not triggered_main else f", {who} the rest, {main_share:.1%}")
+                     if free_main and not triggered_main else
+                     f", {who} {main_share:.1%} of the {need:.1%} its own uses need (its cooldown leaves the rest of "
+                     f"the fight to the presses: MECHR47)" if need is not None
+                     else f", {who} the rest, {main_share:.1%}")
                   + (f". The presses asked {asked:.1%} where {room:.1%} was left: shared by what each deals per second "
                      f"of your time ({who} {main_pay:,.0f}; "
                      + ", ".join([f"{g['rate']['name']} {g['pay']:,.0f}"
