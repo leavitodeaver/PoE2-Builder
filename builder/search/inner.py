@@ -479,6 +479,32 @@ CHARGE_SYNC = os.environ.get("POE2_SEARCH_CHARGE_SYNC", "0") == "1"
 WEIGHED_SETTLE = os.environ.get("POE2_SEARCH_WEIGHED_SETTLE", "1") != "0"
 # (SEARCH56) each part-time effect's off / on-again reading taken at rest (_apply_to_rest): ON; 0 = one apply each
 WITHOUT_REST = os.environ.get("POE2_SEARCH_WITHOUT_REST", "1") != "0"
+# (PERF189 row 2; THE USER's 19 Dec build, scratch/perf188 POE2T35432 / 35435, scratch/perf189 POE2T35439) a task's
+# Search starts with an empty uptime_cache, so its FIRST settle re-read every part-time effect the line already had
+# ratios for: follow_uptimes' one-off "without" readings (two models-at-rest passes each) took 168.9 of 203.2 s over five
+# settles, the first settle alone 182.7 s (272 s on a loaded PC) for a task asked 20 s; SEARCHB39's POE2T35043: a first
+# task asked 30 s ran 842 s. The cache (and the SEARCH54 group corrections read with it) now goes with the line's state,
+# as it already goes on between the steps of one task: the ratios are the last round's estimate between rounds
+# (follow_uptimes' docstring); an effect the carried cache lacks still gets its reading, and the next weigh_uptimes round
+# reads them all afresh. POE2_SEARCH_CARRY_UPTIMES=0: as before (each task reads them again).
+CARRY_UPTIMES = os.environ.get("POE2_SEARCH_CARRY_UPTIMES", "1") != "0"
+
+
+def carried_uptimes(search: Any) -> dict:
+    """(PERF189) The part-time ratios for the line's state: {"uptime_cache": {var: [ratio, deltas]}, "uptime_groups":
+    [[names, share]]} (plain lists: the state crosses to the workers)."""
+    cache = getattr(search, "uptime_cache", None) or {}
+    groups = getattr(search, "uptime_groups", None) or {}
+    return {"uptime_cache": {var: [float(ratio), dict(deltas)] for var, (ratio, deltas) in cache.items()},
+            "uptime_groups": [[sorted(names), float(share)] for names, share in groups.items()]}
+
+
+def load_carried_uptimes(search: Any, state: dict) -> None:
+    """(PERF189) carried_uptimes' fields back on a loaded Search (a state without them leaves it as it was)."""
+    if isinstance(state.get("uptime_cache"), dict):
+        search.uptime_cache = {var: (float(row[0]), dict(row[1])) for var, row in state["uptime_cache"].items()}
+    if isinstance(state.get("uptime_groups"), list):
+        search.uptime_groups = {frozenset(names): float(share) for names, share in state["uptime_groups"]}
 # (SEARCH57; MECHB96's held note 3 Dec) the same for _off_stats (the grouped weigh rows, the floors' _all_off): ON; 0 = one
 # apply each way, which left the build one apply behind after its "back on" pass
 OFF_REST = os.environ.get("POE2_SEARCH_OFF_REST", "1") != "0"
@@ -2272,6 +2298,7 @@ class Search:
                      "idle": copy.deepcopy(self.idle), "empty_gear": self.empty_gear_done} if PERSIST_LINES else None,
             # (R10 NEWS3, the manager 10 Dec 13:09 grant) the 1.0 virtual class / ascendancy / nodes PoB's XML lacks
             "virtual": _virtual_state(self.build),
+            **(carried_uptimes(self) if CARRY_UPTIMES else {}),  # (PERF189 row 2)
         }
 
     # The objective's per-build factors (not its requirement weights: an escalation raises those for the rest of the
@@ -2381,6 +2408,8 @@ class Search:
         self.assumptions.infused_skipped = dict(state.get("infused_skipped") or {})
         self.assumptions.reinstall()
         self.build.refresh()
+        if CARRY_UPTIMES:  # (PERF189 row 2: the line's part-time ratios, as follow_uptimes left them)
+            load_carried_uptimes(self, state)
         self.tree.required = set(state["required"])
         self.tree.required_names = set(state.get("required_names") or self.tree.required_names)
         self.tree.sources = set(state.get("sources") or [])
