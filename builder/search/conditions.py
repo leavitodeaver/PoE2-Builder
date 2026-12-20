@@ -11477,6 +11477,34 @@ def lingering_hits(name: str, got: dict, uses: float, stats: dict, metres: float
 main_entry = models.main_entry  # (MECHR46: moved to models, which parried_keep reads too)
 
 
+# (MECHR48, MECHR47's row (n) left this UNDERCOUNT open) A side skill that hits with BOTH weapons each use while dual
+# wielding lands two hits a use: "Skills that hit with both weapons ... now perform two separate hits, not a single
+# combined hit" (1.0.0 notes line 599); the stat text "Both weapons Hit separately while Dual Wielding"
+# (skill_stat_descriptions.csd 40862). PoB marks such a skill with bothWeaponAttack + doubleHitsWhenDualWielding (its
+# second hit is a "DPS" MORE 100, CalcOffence 1287, while its Speed stays USES a second), so every side reader of
+# useRates' speed x hit chance counted ONE hit a use (the main skill had it already: dual_wield_hits_per_use, MECH120).
+# The bridge now marks the row (useRates' doubleHits); both_hands_hits gives 2 for it, and the readers take it each by
+# its own rule: the per-hit ones (Decay, on-hit triggers, buildup, Remnants, Static Shocks) count two hits; the
+# once-per-use ones (Glory's and Rage's 0.5 s lock, a charge line without the multiple-charges flag) one event at the
+# use's chance 1 - (1 - c)^2 (side_hits_a_use's hitsPerUse, SIDE_PER_USE's note). Which skills: 58 1.0 stat sets carry
+# the display stat, 43 of them also active_skill_damage_+%_final_while_dual_wielding (already doubled by PoB) and 15 more
+# by the data10_patch.lua mapping (a65cecf24); the two-mace Mace Strike alternates (ALTERNATING_DUAL: one hit a use).
+# Switch: POE2_BOTH_HANDS_SIDE_HITS=0 = one hit a use, as before.
+BOTH_HANDS_SIDE_HITS = os.environ.get("POE2_BOTH_HANDS_SIDE_HITS", "1") != "0"
+
+
+def both_hands_hits(row: dict | None, name: str | None = None) -> float:
+    """(MECHR48, the note above) a side useRates `row`'s hits a use from hitting with both weapons: 2 where the bridge
+    marks it (doubleHits) and it isn't the alternating two-mace Mace Strike, else 1."""
+    row = row or {}
+    if not BOTH_HANDS_SIDE_HITS or row.get("doubleHits") is not True:
+        return 1.0
+    label = str(name or row.get("name") or "")
+    if any(label.startswith(n) for n in ALTERNATING_DUAL):
+        return 1.0
+    return DUAL_WIELD_HITS
+
+
 def side_hits_a_use(row: dict, uses: float, cascades: float = 0.0, nova: bool = False, boss: tuple | None = None,
                     name: str = "") -> tuple[float, str]:
     """(hits a use, how) for a side group's useRates `row` at `uses` a second (see the note above); `cascades` its Spell
@@ -11498,7 +11526,10 @@ def side_hits_a_use(row: dict, uses: float, cascades: float = 0.0, nova: bool = 
         areas = max(number(mods[0].get(models.HIT_CUT_PER_USE)), 1.0) if mods else 1.0
         parts.append(f"x{areas:.2f} Spell Cascade areas on the boss (models.spell_cascade_model"
                      + (", a Nova about you" if nova else "") + ")")
-    hits = (repeats + seals) * areas
+    hands = both_hands_hits(row, name)  # (MECHR48: BOTH_HANDS_SIDE_HITS' note)
+    if hands > 1:
+        parts.append(f"x{hands:g}: each weapon Hits separately while dual wielding (1.0.0 line 599)")
+    hits = (repeats + seals) * areas * hands
     return hits, (f"{hits:.2f} hits a use: " + ", ".join(parts)) if hits > 1 else ""
 
 
@@ -11983,7 +12014,7 @@ def styrn_crush(groups: list[dict], rows: dict, main_index, choices: dict[str, f
             uses, why, _ = skill_use_rate(row, choices)
         else:
             uses, why = 0.0, "no use rate"
-        h = uses * models.hit_fraction(row)
+        h = uses * models.hit_fraction(row) * both_hands_hits(row)  # (MECHR48: BOTH_HANDS_SIDE_HITS' note)
         hits += h
         parts.append(f"{name} {h:.2f} hits/s ({why})")
     up = 1.0 - math.exp(-STYRN_CRUSH_SECONDS * hits) if hits > 0 else 0.0

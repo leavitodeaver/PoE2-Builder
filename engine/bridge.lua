@@ -11918,6 +11918,15 @@ function bridge.useRates(args)
 			-- (MECHB7, for COVE8: a side skill's own Heavy Stun buildup, hit / crit chance and per-type averages under
 			-- PoB's own output names, models.HEAVY_STUN_GROUP_FIELDS: Practical Magic on a stunning side skill)
 			local entry = rates[#rates]
+			-- (MECHR48, row (n)'s hit readers) whether this skill hits with BOTH weapons each use, as the main skill's
+			-- DualWieldDoubleHits (PoB's bothWeaponAttack with doubleHitsWhenDualWielding, CalcOffence 1287): the side
+			-- readers (conditions.both_hands_hits) count each hand's hit; nil otherwise
+			do
+				local flags = skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags or { }
+				if flags.bothWeaponAttack and skill.skillData and skill.skillData.doubleHitsWhenDualWielding then
+					entry.doubleHits = true
+				end
+			end
 			-- (R10 MECHBB3; AUDIT66 A66-9, 1.0.0 line 854: a cooldown now starts when the skill's EFFECT begins, so one
 			-- use's cycle is the use time to the effect + the cooldown; models.cooldown_at_effect_1_0) a cooldown skill's
 			-- Cooldown Recovery multiplier (INC / MORE only: calcSkillCooldown divides the base + added seconds by it,

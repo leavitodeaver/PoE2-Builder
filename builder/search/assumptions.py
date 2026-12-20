@@ -6138,10 +6138,11 @@ def riven_armour(build: Build, main: models.Skill | None) -> tuple[float, list[d
 SIDE_HITS_USE_RATE = os.environ.get("POE2_SIDE_HITS_USE_RATE", "1") != "0"
 
 
-def _skill_hits(build: Build, group: dict, position: int, press: dict) -> tuple[float, dict]:
+def _skill_hits(build: Build, group: dict, position: int, press: dict, per_hit: bool = True) -> tuple[float, dict]:
     """(hits a second on the boss, its useRates row) for the active skill at `position` of `group`: PoB's use rate x
     hit chance x the press model's share for its Full DPS entry (objective.press_scales; 1 when it has none, as
-    thorns' side skills: Full DPS counts it at PoB's own rate then)."""
+    thorns' side skills: Full DPS counts it at PoB's own rate then). (MECHR48) x2 for a skill hitting with both weapons
+    (conditions.both_hands_hits: each hand's hit is a separate Hit); `per_hit` False: its hitting USES a second."""
     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
     chance = models.hit_fraction(row)
     # (GEM22: the main group's skill also loses the time objective.busy() takes, as objective.dps scores it)
@@ -6169,7 +6170,8 @@ def _skill_hits(build: Build, group: dict, position: int, press: dict) -> tuple[
         # flag: Spells only; activeSkills' by data, as rate_presses' MECHB81 note; PRESS_TRIGGERED_NAMES) keeps PoB's
         # rate (its trigger rate). A channelled use counts as one use here (UNVERIFIED: its hits while channelling)
         speed = min(speed, conditions_mod.skill_use_rate(row, models.press_choices(build))[0]) if speed > 0 else 0.0
-    return (speed * chance * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy) * paid), row
+    hands = conditions_mod.both_hands_hits(row, name) if per_hit else 1.0  # (MECHR48: BOTH_HANDS_SIDE_HITS' note)
+    return (speed * chance * hands * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy) * paid), row
 
 
 def press_add(build: Build, group: dict, source: str, press: dict, what: str, at, main_index: int | None = None) -> None:
@@ -18763,7 +18765,7 @@ class Assumptions:
                 uses, why = number(row.get("speed")), "PoB's trigger rate"
             else:
                 uses, why, _ = conditions_mod.skill_use_rate(row, choices)
-            hits = uses * models.hit_fraction(row)
+            hits = uses * models.hit_fraction(row) * conditions_mod.both_hands_hits(row)  # (MECHR48: both weapons)
             if hits > 0:
                 total += hits
                 parts.append(f"{name} {hits:.2f} hits/s ({why})")
@@ -18818,7 +18820,7 @@ class Assumptions:
                 continue
             if "Attack" not in set(skill_types_of(ctx, name) if ctx is not None else ()):
                 continue
-            landed, _ = _skill_hits(build, group, position, press)
+            landed, _ = _skill_hits(build, group, position, press, per_hit=False)  # (MECHR48: its USES, as above)
             if landed > 0:
                 hits += landed
                 parts.append(f"{name} {landed:.2f} hitting uses/s (its group's)")
@@ -19963,7 +19965,7 @@ class Assumptions:
                     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]),
                                None) or {}
                     chosen = models.press_choice(row, choices)
-                    side = (number(chosen) * models.hit_fraction(row)
+                    side = (number(chosen) * models.hit_fraction(row) * conditions_mod.both_hands_hits(row)
                             if chosen is not None else 0.0)
                 if side > 0:
                     hits += side
@@ -24504,7 +24506,7 @@ class Assumptions:
         total, parts = 0.0, []
         for row in build.call("useRates", indices=indices)["rates"]:
             per_hit = number(row.get("HeavyStunBuildupAvg"))
-            hits = number(row.get("speed")) * models.hit_fraction(row)
+            hits = number(row.get("speed")) * models.hit_fraction(row) * conditions_mod.both_hands_hits(row)  # (MECHR48)
             if per_hit <= 0 or hits <= 0:
                 continue
             share = press.get(row.get("name"))
@@ -25004,7 +25006,7 @@ class Assumptions:
         side = {g["index"] for g in holders if g["index"] != main_index}
         if side:
             for row, uses, why in self._side_rows(main_index, lambda g: g["index"] in side):
-                k = (uses * models.hit_fraction(row)
+                k = (uses * models.hit_fraction(row) * conditions_mod.both_hands_hits(row)  # (MECHR48: both weapons)
                      * min(max(number(row.get("CritChance")), 0.0), 100.0) / 100)
                 crits += k
                 exposure += k * BLAZING_SECONDS  # (its Skill Effect Duration not read: the base 5 s, the lower reading)
