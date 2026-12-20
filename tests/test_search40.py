@@ -81,6 +81,8 @@ def close_build(score=10.0, started_ago=1000.0):
     b.reassume = lambda: calls.append(("reassume", None))
     b.added_stats = lambda: {}
     b.objective = SimpleNamespace(fields=[], prepare=lambda s: s, score=lambda s: s["v"])
+    # (TRAIN187: gem-10 58344b86d's trial calls self._advice_whatif; the real method, a no-op without an alt_recorder)
+    b._advice_whatif = lambda method, case, stats: state.Build._advice_whatif(b, method, case, stats)
     return b, calls
 
 
