@@ -2731,7 +2731,8 @@ class Search:
 
     def settle(self) -> bool:
         """Conditions and assumptions follow the build, and the part-time effects' weights follow them (follow_uptimes)."""
-        noise = SETTLE_NOISE_CHANGED and callable(getattr(self, "settle_shape", None))
+        noise = (SETTLE_NOISE_CHANGED and callable(getattr(self, "settle_shape", None))
+                 and callable(getattr(self.build, "main_group", None)))  # (a stand-in build without it: as before)
         before = self._noise_reading() if noise else None
         pressed = self.press_sync()  # (before the models read the choices: a skill that left the build loses its own)
         changed = self.conditions.resolve()
