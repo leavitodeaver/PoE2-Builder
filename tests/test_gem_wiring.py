@@ -82,6 +82,11 @@ def test_broken_stance_adds_damage_only_with_vaulting_impact_and_a_dazed_boss(en
     build.dazed_up = (0.0, "test: no Daze source")
     assert broken_stance(build, skill)[0] == 0
     build.dazed_up = (0.4, "test: Dazed 40% of the fight")
+    # (MECHR48: stale since MECHR47 5ec85ffbd) Vaulting Impact sits in its own group outside Full DPS: an unpressed side
+    # group is used as often as conditions.skill_use_rate says (no cooldown, duration or chosen press: 0 uses, the
+    # no-flat-rates rule). A player taking it for Broken Stance presses it: one press a second here.
+    assert broken_stance(build, skill)[0] == 0  # (not pressed: no Vaulting Impact hit)
+    setattr(build.objective, models.PRESS_CHOICES, {"Vaulting Impact": 1.0})
     dps, notes = broken_stance(build, skill)
     print("PROBE", dps, notes)
     assert dps > 0 and notes[0]["confidence"] == "LOW" and "Dazed 40% of the fight" in notes[0]["basis"]
