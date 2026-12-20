@@ -124,3 +124,57 @@ def test_weigh_factors_off_is_round_2(monkeypatch):
     w.mark(start)
     w.xml = "<PathOfBuilding/>"
     assert w._weigh_reuse() is False
+
+
+def rest_at(monkeypatch, w, rest):
+    """inner._models_at_rest as the models brought to rest: the DPS goes to `rest` (under the factors set)."""
+    def at_rest(search):
+        search.dps_now = rest
+        return search.build.objective.dps(search.build.stats)
+    monkeypatch.setattr(inner, "_models_at_rest", at_rest)
+
+
+def test_weigh_rest_a_build_short_of_rest_is_brought_to_rest_and_reused(monkeypatch):
+    """(round 3, WEIGH_REST; POE2T35469) the same build read 0.09% off the last weighing, its models short of rest: at
+    rest it reads the weighing's own DPS, and the weighing is kept, the score read at rest under its factors."""
+    w = W()
+    rested = w.dps_now
+    w.mark(None)
+    w._weigh_last["on"] = rested  # (the weighing's own at-rest DPS, factor 1)
+    w.dps_now *= 1 + 9e-4  # (the settles in between)
+    rest_at(monkeypatch, w, rested)
+    assert w._weigh_reuse() is True
+    assert w.build.score == pytest.approx(math.log(rested * 0.99))
+    assert w.build.objective.uptime_factor == 0.99
+
+
+def test_weigh_rest_at_rest_off_by_more_than_noise_weighs_afresh(monkeypatch):
+    w = W()
+    rested = w.dps_now
+    w.mark(None)
+    w._weigh_last["on"] = rested
+    w.build.objective.uptime_factor = 0.98
+    rest_at(monkeypatch, w, rested * (1 + 1e-5))
+    assert w._weigh_reuse() is False
+    assert w.build.objective.uptime_factor == 0.98  # (the factors as they were)
+
+
+def test_weigh_rest_checks_the_key_before_resting(monkeypatch):
+    w = W()
+    w.mark(None)
+    w._weigh_last["on"] = w.dps_now
+    w.xml = "<PathOfBuilding><Items/></PathOfBuilding>"
+    called = []
+    monkeypatch.setattr(inner, "_models_at_rest", lambda search: called.append(1) or 0.0)
+    assert w._weigh_reuse() is False and not called
+
+
+def test_weigh_rest_off_compares_as_it_stands(monkeypatch):
+    monkeypatch.setattr(inner, "WEIGH_REST", False)
+    w = W()
+    rested = w.dps_now
+    w.mark(None)
+    w._weigh_last["on"] = rested
+    w.dps_now *= 1 + 9e-4
+    rest_at(monkeypatch, w, rested)
+    assert w._weigh_reuse() is False
