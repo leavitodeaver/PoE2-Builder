@@ -431,6 +431,10 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
     elif standard == "Vaal Standard":
         up = standard_uptime(sources)
         dot = spec["dot"] * vaal_growth(lvl)
+        # (GEMR38, from MECHR21: Coagulation's Bleeding Magnitude on Blood Ground damage, which PoB leaves out)
+        from builder.search import r10_gemr1 as _g38, r10_models10 as _m38
+        coag = _g38.coagulation_for(build, _m38.build_lines(build))
+        dot *= coag[0]
         added = up * dot
         try:  # (GEMR19, B33: read by assumptions' Blood Pool block, a round behind)
             build.vaal_blood_ground = (dot, up)
@@ -455,7 +459,7 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                  f"ground effects); the build's modifiers to it not read (an UNDERCOUNT). Rows: level 1 "
                  f"{up * spec['dot']:,.1f}; the boss outside them 0. Not counted: its 30% Recoup (Allies only: 'You do "
                  f"not count as your own Ally', KeywordPopups). Corrupted Blood is poe2db-only (not on GGG's card);"
-                 f"{beyond} {tail}")
+                 + (f" {coag[1]}." if coag[1] else "") + f"{beyond} {tail}")
     notes.append({"label": label, "value": f"{added:,.0f} DPS", "confidence": "LOW", "basis": basis + ASTERISK,
                   **({"play": play} if play else {})})
     return [], notes, added

@@ -2241,7 +2241,8 @@ class Search:
                     "press_rate_fit_pools",  # (ROLES4: assumptions.LIFE_PRESS_FIT, each pool's own fit)
                     # (GEMR19, AUDIT101 A67-399: published a round behind; restored so a rejected trial's can't leak)
                     "vaal_blood_ground", "bf_rates",
-                    "plunge_blood_ground")  # (MECHR14: Blade Plunge's Blood Ground, read a round behind)
+                    "plunge_blood_ground",  # (MECHR14: Blade Plunge's Blood Ground, read a round behind)
+                    "blood_pool_ground")  # (GEMR38: Blood Pool's (DoT, uptime), for mech-r1's Blood Fever)
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "full_set", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 

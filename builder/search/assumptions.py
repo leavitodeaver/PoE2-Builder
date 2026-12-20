@@ -7907,6 +7907,10 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
     groups = [g for g in build.groups() if g["enabled"]]
     names = {g["index"]: [x["name"] for x in g.get("skills") or []] for g in groups}
     from builder.search import r10_gemr1 as gemr16_wh  # (GEMR16: Wasting Hex's Wasting Torment, as Profane Decay)
+    try:  # (GEMR38: reset each call; set below when the build's Blood Pool makes ground)
+        build.blood_pool_ground = None
+    except AttributeError:
+        pass
     if not any(models.PROFANE_DECAY in n or models.TWISTED_PACT in n or gemr16_wh.WASTING_TORMENT in n
                or gemr16_wh.BLOOD_POOL in n for n in names.values()):
         return [], []
@@ -7989,9 +7993,13 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
         if bp_plunge:
             bp_others.append((bp_plunge[0], bp_plunge[1], "Blade Plunge's Blood Ground"))
         added, bp_notes = gemr16_wh.blood_pool_model(models.number(bp_dot), models.number(bp_seconds), bp_events,
-                                                     bp_disks.how(), bp_counted, bp_others)
+                                                     bp_disks.how(), bp_counted, bp_others,
+                                                     gemr16_wh.coagulation_for(build, texts))  # (GEMR38: Coagulation)
         mods += [models.added_input("BloodPool", added)] if abs(added) > 1e-9 else []
         notes += bp_notes
+        # (GEMR38, the manager 17 Dec 07:18 from MECHR21) Blood Pool's ground published as (DoT, uptime), as
+        # plunge_blood_ground / vaal_blood_ground, for mech-r1's Blood Fever and other Blood Ground readers (a round behind)
+        build.blood_pool_ground = next((n["ground"] for n in bp_notes if n.get("ground")), None)
     if wasting and gemr16_wh.WASTING_ENTRY not in forbidden:
         added, wasting_notes = gemr16_wh.wasting_torment_model(wasting)
         mods += [models.added_input("WastingTorment", added)] if abs(added) > 1e-9 else []

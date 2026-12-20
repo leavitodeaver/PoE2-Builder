@@ -6358,12 +6358,34 @@ def blood_ground_dps(makers) -> float:
     return total
 
 
+def coagulation_for(build, texts) -> tuple[float, str]:
+    """(GEMR38, the manager 17 Dec 07:18 from MECHR21, an UNDERCOUNT) Coagulation's factor on the build's Blood Ground
+    DoT (mech-r1's mechr1.coagulation_scale: 'Increases and reductions to Magnitude of Bleeding also apply to Blood
+    Ground damage over time', PoB leaves it out) over the build's increased Bleeding Magnitude; (1.0, "") without the
+    line or the reader."""
+    from builder.search import mechr1
+
+    scale, line = getattr(mechr1, "coagulation_scale", None), getattr(mechr1, "COAGULATION_LINE", None)
+    if scale is None or line is None or not any(line.match(str(t).strip()) for t in texts or ()):
+        return 1.0, ""
+    field = mechr1.BLEED_MAGNITUDE_INC_FIELD
+    try:
+        inc = number(build.call("stats", fields=[field]).get(field))
+    except Exception:  # (a stand-in build)
+        inc = 0.0
+    return scale(texts, inc)
+
+
 def blood_pool_model(dot: float, seconds: float, events: float, events_how: str, counted: float,
-                     others: list[tuple[float, float, str]] | None = None) -> tuple[float, list[dict]]:
+                     others: list[tuple[float, float, str]] | None = None,
+                     scale: tuple[float, str] = (1.0, "")) -> tuple[float, list[dict]]:
     """(added DPS, notes): Blood Pool's DoT `dot` x its Blood Ground's uptime from `events` disk expiries a second,
     less PoB's `counted` always-up figure; with `others` [(DoT, uptime, name)] (the build's other counted Blood Ground
-    makers), only what it adds beyond them (blood_ground_dps: the strongest applies, B33)."""
+    makers), only what it adds beyond them (blood_ground_dps: the strongest applies, B33). (GEMR38) `scale` (factor,
+    how): Coagulation's on the DoT (coagulation_for; PoB's counted figure stays raw). The note's "ground" holds
+    (DoT, uptime) for the build field (build.blood_pool_ground)."""
     seconds = number(seconds) or BLOOD_POOL_SECONDS
+    dot = max(number(dot), 0.0) * max(number(scale[0]), 0.0)
     up = min(1.0, max(number(events), 0.0) * seconds)
     alone = max(number(dot), 0.0) * up
     others = [o for o in (others or []) if number(o[0]) > 0 and number(o[1]) > 0]
@@ -6375,8 +6397,10 @@ def blood_pool_model(dot: float, seconds: float, events: float, events_how: str,
     return have - counted, [{
         "label": "Blood Pool: Blood Ground where Sand Disks expire*", "value": f"{have:,.1f} DPS",
         "confidence": "MEDIUM-LOW" if up > 0 else "MEDIUM", "entry": "model-gemr16-blood-pool",
+        "ground": (dot, up),
         "basis": (f"{events:.3f} Sand Disk expiries a second ({events_how}) x {seconds:g} s = Blood Ground up {up:.0%} "
-                  f"(overlapping grounds one DoT), at {dot:,.1f} a second; the boss taken inside it (LOW).{beside} "
+                  f"(overlapping grounds one DoT), at {dot:,.1f} a second"
+                  + (f" ({scale[1]})" if scale[1] else "") + f"; the boss taken inside it (LOW).{beside} "
                   + (f"PoB counts {counted:,.1f} always up, so {have - counted:+,.1f} is added. " if counted > 0 else "")
                   + "Sand Disk makers not read yet (Sword Slash / Perforate from Sand Stance, Gladiator's Prowess, "
                   "the Glory disk) would add to it (an UNDERCOUNT where the build has them). Other Blood Ground "
