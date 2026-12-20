@@ -143,3 +143,103 @@ def test_optimize_task_takes_the_coarse_only_switch():
     from builder.search import inner
 
     assert "coarse_only" in inspect.signature(inner.optimize_task).parameters
+
+
+# The speed cuts (POE2T35026) -------------------------------------------------------------------------------------------
+
+from tests.test_searchb34_coarse_fill import FakeSearch, search  # noqa: E402,F401  (the stand-in and its fixture)
+
+
+class _Exported:
+    """A stand-in build that exports: its XML is its gems and gear, so a change shows."""
+
+    def __init__(self, build):
+        self.build = build
+
+    def __call__(self, name, **kw):
+        if name == "exportXml":
+            return {"xml": repr((sorted(self.build.gems.items()), sorted((k, getattr(v, "raw", v))
+                                                                         for k, v in self.build.equipped.items())))}
+        if name == "getConfig":
+            return {"input": {"conditionX": True}}
+        raise KeyError(name)
+
+
+def test_a_weigh_on_an_unchanged_build_is_skipped_inside_the_coarse_pass(search):
+    s = search
+    s.build.call = _Exported(s.build)
+    count = {"n": 0}
+    type(s).weigh_uptimes = lambda self: count.__setitem__("n", count["n"] + 1)
+    try:
+        real = coarse_fill._memo_weigh(s)
+        assert real is not None
+        s.weigh_uptimes()
+        s.weigh_uptimes()  # (nothing changed: skipped)
+        assert count["n"] == 1 and s.coarse_weighs_skipped == 1
+        s.build.gems[1] = ["Sandblast", "A"]  # (the build moved: weighed again)
+        s.weigh_uptimes()
+        assert count["n"] == 2
+        s.build.score = 2.0  # (the score moved: weighed again)
+        s.weigh_uptimes()
+        assert count["n"] == 3
+        coarse_fill._unmemo_weigh(s, real)
+        s.weigh_uptimes()
+        s.weigh_uptimes()  # (outside the coarse pass: every call weighs)
+        assert count["n"] == 5
+    finally:
+        type(s).weigh_uptimes = FakeSearch.weigh_uptimes
+
+
+def test_no_memo_on_a_build_that_cant_export(search):
+    s = search
+    count = {"n": 0}
+    type(s).weigh_uptimes = lambda self: count.__setitem__("n", count["n"] + 1)
+    try:
+        coarse_fill._memo_weigh(s)
+        s.weigh_uptimes()
+        s.weigh_uptimes()
+        assert count["n"] == 2
+    finally:
+        coarse_fill._unmemo_weigh(s, None)
+        type(s).weigh_uptimes = FakeSearch.weigh_uptimes
+
+
+def test_the_memo_switch_turns_it_off(search, monkeypatch):
+    monkeypatch.setattr(coarse_fill, "WEIGH_MEMO", False)
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 60)
+    assert "weigh_uptimes" not in vars(search)
+
+
+def test_a_state_step_is_not_rerun_on_an_unchanged_build(search, monkeypatch):
+    search.build.call = _Exported(search.build)
+    ran = []
+    real = coarse_fill._run_step
+
+    def run_step(s, name, end, found, rows):
+        ran.append(name)
+        return real(s, name, end, found, rows)
+
+    monkeypatch.setattr(coarse_fill, "_run_step", run_step)
+    monkeypatch.setattr(coarse_fill, "_open_for", lambda step, found: True)
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 600)
+    first = [n for n in ran if n in coarse_fill.STATE_STEPS]
+    assert first == list(coarse_fill.STATE_STEPS)
+    ran.clear()
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 600)
+    assert not [n for n in ran if n in coarse_fill.STATE_STEPS]  # (the same build: none of them again)
+    search.build.score = 9.0  # (the build moved: they run again)
+    ran.clear()
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 600)
+    assert [n for n in ran if n in coarse_fill.STATE_STEPS] == list(coarse_fill.STATE_STEPS)
+
+
+def test_a_spirit_step_cut_short_is_tried_again(search, monkeypatch):
+    search.build.call = _Exported(search.build)
+    search.spirit_stop = "time"
+    monkeypatch.setattr(coarse_fill, "_open_for", lambda step, found: True)
+    ran = []
+    real = coarse_fill._run_step
+    monkeypatch.setattr(coarse_fill, "_run_step", lambda s, name, *a: (ran.append(name), real(s, name, *a))[1])
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 600)
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 600)
+    assert ran.count("spirit") == 2 and ran.count("flasks") == 1

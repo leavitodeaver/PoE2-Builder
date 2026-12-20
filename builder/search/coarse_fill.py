@@ -830,10 +830,66 @@ def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
     started = clock.now()
     rows: list = []
     busy, search._coarse_busy = getattr(search, "_coarse_busy", False), True
+    weigh = _memo_weigh(search) if WEIGH_MEMO and not busy else None
     try:
         return _coarse_pass(search, end, where, started, rows)
     finally:
         search._coarse_busy = busy
+        if weigh is not None:
+            _unmemo_weigh(search, weigh)
+
+
+# (SEARCHB38, POE2T35026 on run1fixed, the probe server: Search.weigh_uptimes cost 15-30 s a call (n + 1 recalculations
+# for n part-time effects) and the coarse pass called it 5 times for nothing new: the spirit step's opening weigh came
+# right after the flask step's last one with the build unchanged, and took most of its window, so not one persistent
+# skill was tried in either pass. Inside the coarse pass a weigh is skipped when the build is EXACTLY as the last weigh
+# left it: the same exported XML, config (the conditions) and score. POE2_COARSE_WEIGH_MEMO=0: off (before))
+WEIGH_MEMO = os.environ.get("POE2_COARSE_WEIGH_MEMO", "1") != "0"
+
+
+def fingerprint(search: Any) -> Any:
+    """The build as a weigh or a step reads it: (exported XML, config, score), or None when the build can't say (a
+    stand-in: then nothing is skipped)."""
+    build = search.build
+    try:
+        xml = build.call("exportXml")["xml"]
+        config = build.call("getConfig")["input"]
+        return hash((xml, repr(sorted(config.items())), round(float(build.score), 9)))
+    except Exception:  # noqa: BLE001 (a stand-in build)
+        return None
+
+
+def _memo_weigh(search: Any) -> Any:
+    real = getattr(search, "weigh_uptimes", None)
+    if not callable(real) or "weigh_uptimes" in vars(search):
+        return None
+    seen = {"after": None}
+
+    def weigh(*args: Any, **kwargs: Any) -> Any:
+        now = fingerprint(search)
+        if now is not None and now == seen["after"]:
+            search.coarse_weighs_skipped = int(getattr(search, "coarse_weighs_skipped", 0) or 0) + 1
+            return None
+        out = real(*args, **kwargs)
+        seen["after"] = fingerprint(search)
+        return out
+
+    search.weigh_uptimes = weigh
+    return real
+
+
+def _unmemo_weigh(search: Any, real: Any) -> None:
+    try:
+        del search.weigh_uptimes
+    except AttributeError:
+        pass
+
+
+# (SEARCHB38, POE2T35026: the second pass re-ran the supports upgrade (14 s), ascendancy (2 s), flasks (5 s) and spirit
+# (28 s) on a build no step had changed, gaining nothing: THE USER's 26 Nov rule, no repeated tries at an unchanged
+# build state) A step outside the census that ran to its end inside its window is not run again while the build is
+# exactly as it left it (fingerprint).
+STATE_STEPS = ("supports", "ascendancy", "flasks", "spirit")
 
 
 def _coarse_pass(search: Any, end: float, where: str, started: float, rows: list) -> dict:
@@ -862,6 +918,15 @@ def _coarse_pass(search: Any, end: float, where: str, started: float, rows: list
         # (a step with work and no time left behind it gets the rest: the weights order, they don't starve)
         if _open_for(name, found) and not any(_open_for(s, found) for s in STEPS[i + 1:]):
             step_end = end
+        tried = getattr(search, "coarse_tried", None)
+        if tried is None:
+            tried = search.coarse_tried = set()
+        state_key = None
+        if name in STATE_STEPS:
+            mark = fingerprint(search)
+            state_key = None if mark is None else f"{name}@{mark}"
+            if state_key is not None and state_key in tried:
+                continue
         snap = search.build.snapshot()
         try:
             had_work = _open_for(name, found)
@@ -872,6 +937,8 @@ def _coarse_pass(search: Any, end: float, where: str, started: float, rows: list
                 steps[name] = round(steps.get(name, 0.0) + clock.now() - t0, 2)
             if had_work and clock.now() < step_end:
                 ran.append(name)
+            if state_key is not None and clock.now() < step_end and not got and not _cut_inside(search, name):
+                tried.add(state_key)
         except (PobError, Cancelled) as error:
             search.build.restore(snap)
             rows.append([f"{name} (coarse) stopped: {type(error).__name__}; the build as it was",
@@ -906,6 +973,11 @@ def _coarse_pass(search: Any, end: float, where: str, started: float, rows: list
            "rows": [r for r in rows if isinstance(r, list)][:20]}
     search.coarse_rows = [*(getattr(search, "coarse_rows", None) or []), row]
     return row
+
+
+def _cut_inside(search: Any, name: str) -> bool:
+    """A step that says it was cut short (the spirit step's spirit_stop "time") though it returned inside its window."""
+    return name == "spirit" and getattr(search, "spirit_stop", None) == "time"
 
 
 def _open_for(step: str, found: dict) -> bool:
