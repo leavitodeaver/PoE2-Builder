@@ -197,3 +197,19 @@ def test_a_side_copys_pillars_read_its_own_press_and_the_mains_ignite():
     own, own_notes = assumptions.grisly_pyre(_pillar_build({}), main, "Fireball", models.FLAME_PILLAR_SHARE,
                                              models.FLAME_PILLAR)
     assert own_notes[0]["label"] == "Flame Pillar (Fireball)*"
+
+
+def test_the_play_guide_names_a_chosen_copy_by_its_group():
+    """Search.press_guide_rows: a chosen side copy of the main reads "Fireball (skill group 4)", its var keeps the key."""
+    from builder.search.inner import Search
+
+    search = Search.__new__(Search)
+    search.build = SimpleNamespace(objective=SimpleNamespace(press_choices={"Fireball@4": 0.5}, press_scales={}))
+    search.press_rows = {"Fireball@4": {"row": {"index": 4, "name": "Fireball", "speed": 0.54},
+                                         "without": 400.0, "with": 450.0}}
+    rows = search.press_guide_rows()
+    assert len(rows) == 1
+    assert rows[0]["var"] == "press:Fireball@4"
+    assert rows[0]["label"] == "Fireball (skill group 4): pressed 0.5 times a second*"
+    assert "press Fireball (skill group 4) about 0.5 times a second" in rows[0]["play"]
+    assert rows[0]["dps_with"] == 450.0 and rows[0]["dps_without"] == 400.0
