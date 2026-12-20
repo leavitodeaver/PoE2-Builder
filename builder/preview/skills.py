@@ -27,7 +27,28 @@ from builder.preview import ASTERISK
 
 FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBaseMultiplier", "LifeCost",
           "AreaOfEffectRadius", "TotalDPS", "CritChance", "CritMultiplier"]  # (R10 NEWD1: the Master at Arms' Karui line and Blackguard Blades; NEWD2: new_nodes)
-ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0
+ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0  # (the preview cards' fixed pair; GEMR39: only when no gem level is read)
+# (GEMR39, the manager 19 Dec 20:18; an OVERCOUNT at every level) Blade of Night's Grasp of Darkness follows Blade of
+# Night's gem level: overlay act_dex.lua BladeOfNightPlayer baseMultiplier (level 9 has none: 1.0) and its own
+# EngulfedInDarknessPlayer (duplicity.GRASP_MULT, the same table Duplicity's uses); poe2db Blade_of_Night agrees (Blade of
+# Night 100% / 141% / 172% at 9 / 16 / 20; EngulfedInDarknessPlayer 48% / 76% / 102%). The fixed 94 / 144 = 0.653 read
+# x1.10 at gem 20 (102 / 172 = 0.593) and x1.36 at gem 9 (0.48). The explosion is scaled against the main hit by
+# grasp(L) / Blade of Night(L) at its gem level L.
+BLADE_OF_NIGHT_MULT = (0.55, 0.6, 0.67, 0.73, 0.78, 0.84, 0.9, 0.96, 1.0, 1.05, 1.11, 1.16, 1.22, 1.28, 1.34, 1.41, 1.48,
+                       1.56, 1.63, 1.72, 1.8, 1.89, 1.99, 2.09, 2.19, 2.3, 2.41, 2.53, 2.66, 2.79, 2.93, 3.08, 3.23,
+                       3.4, 3.57, 3.74, 3.93, 4.13, 4.33, 4.55)
+
+
+def blade_of_night_engulf(level: float) -> tuple[float, float, str]:
+    """(GEMR39) (Grasp of Darkness %, Blade of Night's own %, how) at Blade of Night's gem level; none read: the cards'
+    94% / 144%."""
+    from builder.preview import duplicity as dup
+
+    if not level or level <= 0:
+        return ENGULF_PCT, BLADE_OF_NIGHT_PCT, f"{ENGULF_PCT:g}% against {BLADE_OF_NIGHT_PCT:g}% (no gem level read)"
+    lvl = min(max(int(round(level)), 1), len(BLADE_OF_NIGHT_MULT))
+    grasp, own = dup.GRASP_MULT[lvl - 1] * 100, BLADE_OF_NIGHT_MULT[lvl - 1] * 100
+    return grasp, own, f"{grasp:g}% against Blade of Night's {own:g}% at gem level {lvl} (the 1.0 data)"
 DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 # (MECHR15, the manager 17 Dec 02:37 row 3; an OVERCOUNT ~x8.8 in Full DPS) Over the 1.0 overlay the Shadow Assault gem
 # also grants its Shade's dash as a hidden active skill in the same group (act_dex ShadowAssaultShadeStabPlayer "Shade
@@ -568,7 +589,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         f_bon, all_bon, f_how = engulfs_left(build, main, stats)  # (A67-404: a side Shadow Extraction's first)
         if f_how:
             rate, how = min(rate, f_bon * all_bon), f"{how or 'none'}; at most the Engulfs left: {f_how}"
-        each = hit * ENGULF_PCT / BLADE_OF_NIGHT_PCT
+        from builder.preview import duplicity as _dup39  # (GEMR39: at Blade of Night's gem level)
+        bon_grasp, bon_own, bon_how = blade_of_night_engulf(_dup39.gem_level(build, "Blade of Night"))
+        each = hit * bon_grasp / bon_own
         dps = rate * each
         added += dps
         # (MECHR15; real PoB POE2T31233: PoB's hidden Grasp of Darkness, the Engulf's explosion, 26.9 of a Blade of Night
@@ -585,10 +608,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                       "full_dps": {GRASP: 0.0},
                       "confidence": "LOW",
                       "basis": (f"every hit Engulfs the boss (6 s), which explodes when Immobilised: the build's own "
-                                f"Immobilises, {rate:.3f}/s ({how or 'none'}), each {ENGULF_PCT:g}% against Blade of "
-                                f"Night's {BLADE_OF_NIGHT_PCT:g}%, {each:,.0f} (the same modifiers taken to apply; 94% "
-                                f"at the levels shown, 127% on its own level-18 page: the triggering gem's level, "
-                                f"R65-18 MEDIUM). No Immobilise source: 0. Its Remnants' Darkness "
+                                f"Immobilises, {rate:.3f}/s ({how or 'none'}), each {bon_how}, {each:,.0f} (the same "
+                                f"modifiers taken to apply; the triggering gem's level, R65-18, the 1.0 data and poe2db "
+                                f"agree). No Immobilise source: 0. Its Remnants' Darkness "
                                 f"(+5 each) goes to the Ambush (stealth.py){ASTERISK}"),
                       "play": (f"Freeze, Electrocute, Pin or Heavy Stun the boss while it is Engulfed: each one blows the "
                                f"Engulf up ({rate:.3f} a second here){ASTERISK}")})

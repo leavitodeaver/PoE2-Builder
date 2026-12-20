@@ -47,3 +47,13 @@ def test_duplicitys_own_pob_entry_is_zero_and_a_disabled_gem_left_alone():
     assert [n["full_dps"] for n in notes] == [{"Duplicity": 0.0}] and "RESEARCH130 Q4" in notes[0]["basis"]
     off = {**g, "gems": [{"name": "Duplicity", "enabled": False}]}
     assert preview_skills.helper_side_notes(B([off]), {}) == []
+
+
+def test_blade_of_nights_engulf_follows_its_gem_level():
+    # (GEMR39: the 1.0 data, poe2db agrees: Grasp 48 / 76 / 102%, Blade of Night 100 / 141 / 172% at 9 / 16 / 20)
+    from builder.preview import skills as preview_skills
+    assert preview_skills.blade_of_night_engulf(20)[:2] == pytest.approx((102.0, 172.0))
+    assert preview_skills.blade_of_night_engulf(16)[:2] == pytest.approx((76.0, 141.0))
+    assert preview_skills.blade_of_night_engulf(9)[:2] == pytest.approx((48.0, 100.0))
+    assert preview_skills.blade_of_night_engulf(0)[:2] == (94.0, 144.0)  # (no level read: the cards' pair)
+    assert len(preview_skills.BLADE_OF_NIGHT_MULT) == 40

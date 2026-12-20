@@ -101,22 +101,22 @@ def duplicity_rate(build: Any, stats: dict) -> tuple[float, dict]:
                   "group": group, "speed": models.number((row or {}).get("speed"))}
 
 
-def gem_level(build: Any) -> float:
-    """(GEMR38) Duplicity's gem level: PoB's (activeSkills gemLevel, +level lines applied), else the socketed gem's; 0
-    unread."""
+def gem_level(build: Any, name: str = DUPLICITY) -> float:
+    """(GEMR38) Duplicity's gem level (GEMR39: or another gem's, `name`): PoB's (activeSkills gemLevel, +level lines
+    applied), else the socketed gem's; 0 unread."""
     from builder.search import models
 
     try:
         rows = build.call("activeSkills")["skills"]
-        level = max((models.number(r.get("gemLevel")) for r in rows if r.get("name") == DUPLICITY), default=0.0)
+        level = max((models.number(r.get("gemLevel")) for r in rows if r.get("name") == name), default=0.0)
     except Exception:  # (a stand-in build)
         level = 0.0
     if level > 0:
         return level
-    group = _group(build, DUPLICITY) if hasattr(build, "call") else None
+    group = _group(build, name) if hasattr(build, "call") else None
     try:
         return max((models.number(g.get("level")) for g in (group or {}).get("gems") or []
-                    if g.get("name") == DUPLICITY), default=0.0)
+                    if g.get("name") == name), default=0.0)
     except Exception:
         return 0.0
 
