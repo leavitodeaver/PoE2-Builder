@@ -82,3 +82,17 @@ def test_the_switch_off_leaves_it_swallowed(monkeypatch):
     search = _search(build)
     search.step("ascendancy", _swallow, build)
     assert build.stop_at is None
+
+
+def test_the_export_reserves_its_slow_readings(tmp_path, monkeypatch):
+    """(PERF188 row 2) the export, the last required step, reads the ~90th percentile of its recent readings."""
+    import json
+
+    from builder.search import tail_costs
+
+    path = tmp_path / "costs.json"
+    path.write_text(json.dumps({"3": {"export": [14.5, 22.0, 7.9, 12.4, 32.3]}}), encoding="utf-8")  # (PERF187's gate)
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(path))
+    assert "export" in tail_costs.WORST
+    assert abs(tail_costs.costs(3)["export"] - tail_costs.quantile([14.5, 22.0, 7.9, 12.4, 32.3], 0.9)) < 1e-9
+    assert tail_costs.costs(3)["export"] > 28.0  # (the median was 14.5)
