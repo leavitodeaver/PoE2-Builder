@@ -390,6 +390,20 @@ UPKEEP_WALK_PROBE = 1e-6  # (the near-zero fraction that shows whether the effec
 # round cap happens to stop on. POE2_SEARCH_SETTLE_CYCLES=0: as before.
 SETTLE_CYCLES = os.environ.get("POE2_SEARCH_SETTLE_CYCLES", "1") != "0"
 SETTLE_CYCLE_PART = "settle cycle"
+# (PERF190 row 1; PERF189's POE2T35447, THE USER's 19 Dec build) settle_still ran to its 10-round cap there without coming
+# to rest, ~14.7 s a round: the state DRIFTS. The drift probe (POE2T35448, scratch/perf190/drift_probe.py) read what moves:
+# round 1 a real change (the Cursed box off, DPS -0.86%), round 2 +2.2e-4, round 3 -3.9e-5, then -8.0e-7, -8.4e-7, ... a
+# round: only model VALUES creep (a 0.18 DPS Living Lightning input, Mana Flare's / Valako's Charge's trigger rates ~1% a
+# round, the Despair curse share), with every config box, the main choice, the presses and every mod's shape unchanged,
+# and every one of the rounds' choose_active_skill calls (14 s each) moved nothing.
+# SETTLE_NOISE_STOP: a round that changes no config input, choice, press or mod shape (only numbers) and moves the score
+# by under EPSILON and the DPS by under EPSILON of itself is at rest within noise: EPSILON is the smallest score gain the
+# search commits (state.EPSILON), so a move below it changes no decision the search makes on that state.
+# SETTLE_CHOOSE_ONCE: the calculated skill is chosen once the settle rounds stop (at rest or within noise), not after
+# every round; when that choice moves the state, the rounds go on (the same cap), and the choice is made again after.
+# POE2_SEARCH_SETTLE_NOISE_STOP=0 / POE2_SEARCH_SETTLE_CHOOSE_ONCE=0: as before.
+SETTLE_NOISE_STOP = os.environ.get("POE2_SEARCH_SETTLE_NOISE_STOP", "1") != "0"
+SETTLE_CHOOSE_ONCE = os.environ.get("POE2_SEARCH_SETTLE_CHOOSE_ONCE", "1") != "0"
 DISTANCE_SETTLES = 4  # (SEARCH41) settle rounds per boss-distance candidate at most, where the choice is final
 # (finalize_task, fresh_score, gate4's fair scoring: Search.distance_settles); mid-search one settle, as before: the
 # manager's 26 Nov bar (~2-3% of a pass) was missed (POE2T7561, b16: +35 s on a ~80 s conditions round)
@@ -2503,6 +2517,9 @@ class Search:
         rounds = 0
         printer = getattr(self, "settle_print", None) if SETTLE_CYCLES else None  # (a stand-in without it: as before)
         seen = {printer(): 0} if printer is not None else {}
+        # (PERF190 row 1; a stand-in without settle_shape, which fakes resolve's rounds: as before)
+        if (SETTLE_NOISE_STOP or SETTLE_CHOOSE_ONCE) and callable(getattr(self, "settle_shape", None)):
+            return Search._settle_still_rounds(self, printer, seen)
         while rounds < self.SETTLE_ROUNDS and self.resolve():
             rounds += 1
             if printer is None:
@@ -2515,6 +2532,105 @@ class Search:
         if printer is not None and rounds < self.SETTLE_ROUNDS:
             unfinished.done(self.build, "settle", SETTLE_CYCLE_PART)  # (at rest now: an earlier cycle's row goes)
         return rounds
+
+    def _settle_still_rounds(self, printer, seen: dict) -> int:
+        """(PERF190 row 1: SETTLE_NOISE_STOP / SETTLE_CHOOSE_ONCE) settle_still's rounds: Search.settle until it moves
+        nothing, or (SETTLE_NOISE_STOP) moves only numbers within noise (settle_shape, EPSILON); then (SETTLE_CHOOSE_ONCE)
+        the calculated skill chosen once, as resolve chooses it (settled_choice), and the rounds again if that choice
+        moved the state. A state seen before (settle_print, after a round or a choice) is a cycle: settle_cycle as before.
+        With SETTLE_CHOOSE_ONCE off, each changed round chooses at once (resolve's order). Returns the rounds that changed
+        something; self.settle_still_log gets {"rounds", "choices", "end"} ("rest", "noise", "cap", "cycle")."""
+        build, gems = self.build, self.gems
+        rounds = choices = 0
+        log = self.__dict__.setdefault("settle_still_log", [])
+
+        def reading() -> tuple:
+            return self.settle_shape(), build.score, build.objective.dps(build.stats)
+
+        def mark(at: int) -> bool:  # (SETTLE1's cycle check; True: a cycle, settle_cycle has run)
+            if printer is None:
+                return False
+            now = printer()
+            if now in seen:
+                self.settle_cycle(max(1, at - seen[now]))
+                return True
+            seen[now] = at
+            return False
+
+        def choose() -> None:
+            gems.settled_choice = True
+            try:
+                gems.choose_active_skill()
+            finally:
+                gems.settled_choice = False
+
+        end = "cap"
+        while True:
+            moved = False
+            last = reading() if SETTLE_NOISE_STOP else None
+            while rounds < self.SETTLE_ROUNDS:
+                if not self.settle():
+                    end = "rest"
+                    break
+                rounds += 1
+                moved = True
+                if not SETTLE_CHOOSE_ONCE and not gems.scouting:
+                    choose()
+                    choices += 1
+                if mark(rounds):
+                    log.append({"rounds": rounds, "choices": choices, "end": "cycle"})
+                    return rounds
+                if SETTLE_NOISE_STOP:
+                    now = reading()
+                    if (now[0] == last[0] and abs(now[1] - last[1]) < EPSILON
+                            and abs(now[2] - last[2]) <= EPSILON * abs(last[2])):
+                        end = "noise"
+                        break
+                    last = now
+            else:
+                end = "cap"
+            if not SETTLE_CHOOSE_ONCE or not moved or gems.scouting:
+                break
+            before = printer() if printer is not None else reading()
+            choose()
+            choices += 1
+            after = printer() if printer is not None else reading()
+            if after == before or rounds >= self.SETTLE_ROUNDS:
+                break  # (the choice moved nothing, or the cap: done)
+            if mark(rounds):
+                log.append({"rounds": rounds, "choices": choices, "end": "cycle"})
+                return rounds
+        log.append({"rounds": rounds, "choices": choices, "end": end})
+        if printer is not None and end != "cap":
+            unfinished.done(build, "settle", SETTLE_CYCLE_PART)  # (at rest now: an earlier cycle's row goes)
+        return rounds
+
+    def settle_shape(self) -> str:
+        """(PERF190 row 1) settle_print's parts less their numbers' values: PoB's Configuration inputs, the main group's
+        calculated skill and stat sets, the press choices, and each assumption mod with every number in it blanked
+        (its shape: which mods, on which skills / lines / tags). Two rounds with the same shape differ only in values."""
+        import json
+
+        build = self.build
+        group = build.main_group() or {}
+
+        def blank(value):
+            if isinstance(value, bool) or value is None or isinstance(value, str):
+                return value
+            if isinstance(value, (int, float)):
+                return "#"
+            if isinstance(value, dict):
+                return {str(k): blank(v) for k, v in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [blank(v) for v in value]
+            return repr(type(value))
+
+        parts = {"config": build.call("getConfig").get("input") or {},
+                 "choice": [group.get("mainActiveSkill"),
+                            [(k.get("part"), k.get("statSet")) for k in group.get("skills") or []]],
+                 "press": press_choices(build),
+                 "mods": sorted(json.dumps(blank(m), sort_keys=True, default=str) for m in (self.assumptions.mods or []))}
+        return json.dumps(gems_module.canonical(parts), sort_keys=True, default=str)
 
     def settle_print(self) -> str:
         """(SETTLE1) A digest of the state settle_still's rounds move: PoB's Configuration inputs, the main group's
