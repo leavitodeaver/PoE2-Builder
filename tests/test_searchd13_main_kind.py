@@ -58,7 +58,7 @@ def test_run_screens_only_spell_mains_for_a_spell_request(monkeypatch):
 
     on, run = screened()
     assert on and all(screen_rank.carries(run.ctx, s["main_skill"], "spell") for s in on)
-    assert any(n.startswith("Spell required and no main skill is named") for n in run.notes)
+    assert any(n.startswith("Spell required: the central skill") for n in run.notes)
     monkeypatch.setenv(screen_rank.MAIN_KIND_SWITCH, "0")
     off, _ = screened()
     assert any(not screen_rank.carries(run.ctx, s["main_skill"], "spell") for s in off) and len(off) > len(on)

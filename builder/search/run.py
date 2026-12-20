@@ -944,14 +944,14 @@ class Run:
         minion_main = screen_rank.minion_main_wanted(self.request)  # (SEARCHD12; THE USER 9 Dec: a minion-damage main)
         if minion_main:
             skills = [s for s in skills if screen_rank.minion_carrier(self.ctx, s)]
-            self.notes.append("Minions are required and no main skill is named: the main skill is chosen among minion "
-                              "skills, by the damage their minions deal (THE USER's ruling: a minion-damage build).")
+            self.notes.append("Minions are required: the central skill (the one the build is set up around) is chosen "
+                              "among minion skills, by the damage their minions deal (THE USER's ruling: a minion-damage build).")
         kinds = screen_rank.main_kinds_wanted(self.request)  # (SEARCHD13, COV80's bt5: Spell / Attack required, no main)
         if kinds:
             kept = screen_rank.kind_filter(self.ctx, skills, kinds)
             if len(kept) < len(skills):
-                self.notes.append(f"{' and '.join(k.title() for k in kinds)} required and no main skill is named: the "
-                                  f"main skill is chosen among {len(kept)} skills carrying it, so the requirement holds "
+                self.notes.append(f"{' and '.join(k.title() for k in kinds)} required: the central skill (the one the "
+                                  f"build is set up around) is chosen among {len(kept)} skills carrying it, so the requirement holds "
                                   "from the first setup.")
             skills = kept
         # (SEARCHB31; BUILDTEST10 F28) a required martial weapon: the free main among the attacks that use it
@@ -961,11 +961,11 @@ class Run:
         if wielded:
             kept = screen_rank.weapon_filter(self.ctx, skills, wielded)
             if len(kept) < len(skills):
-                self.notes.append(f"A required {' and '.join(wielded)} and no main skill named: the main skill is chosen "
-                                  f"among the {len(kept)} attacks that use it, so the weapon's lines pay off the main "
+                self.notes.append(f"A required {' and '.join(wielded)}: the central skill (the one the build is set up around) "
+                                  f"is chosen among the {len(kept)} attacks that use it, so the weapon's lines pay it off "
                                   "(a spell beside it would leave them unused).")
             skills = kept
-        self.emit("status", message=f"No main skill given: screening {len(skills)} skills")
+        self.emit("status", message=f"Screening {len(skills)} skills as the central skill")
         ascendancy = self.ctx.compiled.filters.ascendancies[0] if self.ctx.compiled.filters.ascendancies else None
         screen = []
         required = required_items.required_hand_items(self.ctx)
@@ -1183,8 +1183,8 @@ class Run:
             return screen
         if len(holding) < len(screen):
             skills = len({s.main_skill for s in holding})
-            self.notes.append(f"Required {what}: no main skill is named, so the screen tried only the {len(holding)} "
-                              f"setups ({skills} skills) that hold it in weapon set 1, where the main skill uses it.")
+            self.notes.append(f"Required {what}: the screen tried only the {len(holding)} setups ({skills} skills) that hold "
+                              f"it in weapon set 1, where the central skill uses it.")
         return holding
 
     def resolve_seed(self) -> None:
