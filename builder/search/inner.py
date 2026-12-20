@@ -8768,6 +8768,31 @@ def owed(light: dict, step: str) -> float:
     return rest + (gear_module.FILLERS_MIN_SECONDS if light and step in TRIALS_BEFORE else 0.0)
 
 
+def late_readings(search: "Search", hard: "FinalizeClock", build: Any, trace: list | None, seen: dict | None = None) -> None:
+    """(PERF190 row 2, LATE_SKIPS) Past finalize's hard end, the finished-state steps' READINGS without their CHOICES:
+    the play choices (choose_play: distance, standing still, moving, curse lapse, Remnant walk, Communion feed, roll pace)
+    and the calculated skill's choice (choose_active_skill, in resolve and the conditions round) are not made again;
+    what the build can't use still goes (drop_unusable: an overcount guard) and the conditions and assumptions still
+    follow the build (Search.settle). The Low Life factor and the part-time uptimes are weighed by the step that follows
+    each call (finalize's "uptimes", the pass's "life" / "uptimes"), so not here twice. A "Not finished" row says so
+    (once). PERF189's POE2T35446 / PERF190's POE2T35452
+    (THE USER's build, past a 300 s hard end): the pass's conditions step 148-162 s, play 43-45 s, resolve 20 s, almost
+    all of it the choices' trials (each option settled up to 4 times)."""
+    def clocked(name: str, fn):
+        return own_clock(seen, name, fn) if seen is not None else fn()
+
+    if not search.gems.drop_unusable():  # (it resolves when it takes something out)
+        clocked("resolve", search.settle)
+    search.note_curse_reach()  # (choose_play's play-guide note: a listing, no trial)
+    if "finish choices" not in hard.cuts:
+        hard.cut(build, "finish choices", "the run's time limit came before the play choices (distance, standing still, "
+                 "moving, curse lapse, Remnant walk, Communion feed, roll pace) and the main skill's stat set were made "
+                 "again in the finished state: the search's choices are kept, and the state's readings (conditions, "
+                 "uptimes, Low Life, what the build can't use) ran in full", trace)
+    elif trace is not None:
+        trace.append(["readings (no choices: past the time limit)", round(getattr(build, "score", 0.0), 4)])
+
+
 def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool | None, bool]:
     """(FINALIZE5; the manager 11 Dec 00:44: every required step gets a hard stop at its window that keeps what it
     found) search.step(phase, fn, *args) under the build's hard stop at `end`. On the stop (OutOfTime: raised at an
@@ -9697,10 +9722,13 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                       owe=owed(light, "light supports"))  # (PERF189: the steps after it, play onwards, kept)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
-    own_clock(seen, "play", search.choose_play)  # (PERF187: the pass's own sub-step, timed for its reserve)
-    trace.append(["play", round(build.score, 4)])
-    own_clock(seen, "resolve", search.resolve)
-    trace.append(["resolve", round(build.score, 4)])
+    if LATE_SKIPS and hard.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)
+        late_readings(search, hard, build, trace, seen=seen)
+    else:
+        own_clock(seen, "play", search.choose_play)  # (PERF187: the pass's own sub-step, timed for its reserve)
+        trace.append(["play", round(build.score, 4)])
+        own_clock(seen, "resolve", search.resolve)
+        trace.append(["resolve", round(build.score, 4)])
     if search.feeder_round(clock.now() + FEEDER_SECONDS):  # (SEARCH40: a Twister build's Whirlwind feeder press)
         trace.append(["feeder press", round(build.score, 4)])
     if complement > 0:  # (SYNERGY6, COMPLEMENTS_AT_FINISH: its own share of the run, run.py's plan; the passes below rest it)
@@ -9891,9 +9919,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         for _ in range(DISTANCE_SETTLES):
             if not timed("settle", search.settle):
                 break
-        timed("conditions", search.conditions_round)
-        timed("play", search.choose_play)
-        timed("resolve", search.resolve)
+        if LATE_SKIPS and hard.past():  # (PERF190 row 2: past the hard end, the pass's readings without its choices)
+            timed("conditions", lambda: late_readings(search, hard, build, None))
+        else:
+            timed("conditions", search.conditions_round)
+            timed("play", search.choose_play)
+            timed("resolve", search.resolve)
         # (FINALIZE5: past the hard end, no rate tried again; the guards run. PERF187: less the steps after it)
         timed("press rates", lambda: search.press_round(press_end(hard, pass_owe() if stops else 0.0)))
         timed("granted", lambda: stopped("granted presses", search.include_granted))
