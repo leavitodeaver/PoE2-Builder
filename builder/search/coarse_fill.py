@@ -464,9 +464,16 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
             build.restore(snap_good)
             banned.add(c)
             misses += 1
+        # (SEARCHB37, POE2T35015 on a loaded PC: the probe task's refill tried Atziri's Impatience in the main group, its
+        # window ended, and the group stayed marked swept, so no later pass ever came back to its 5 open sockets: a
+        # group the window cut, with sockets still open and misses to spare, is NOT swept as it stands)
+        window_cut = len(good) < open_ and misses < SWEEP_TRIES and clock.now() > end
         if good:
             done[index] = list(good)
-            swept.add((index, tuple(names + good)))
+            if not window_cut:
+                swept.add((index, tuple(names + good)))
+        if window_cut:
+            swept.discard(key)
         if index in done:
             if getattr(gems, "checkpoint", None) is not None:
                 gems.checkpoint()

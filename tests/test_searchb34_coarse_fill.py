@@ -724,3 +724,27 @@ def test_the_main_group_s_ranking_puts_the_build_back(search):
     search.gems.put_incumbent = lambda saved: seen.append(("back", saved["snap"]))
     order = coarse_fill._ranked(search, {"index": 2}, "main", ["Main"], ["A", "B"])
     assert order == ["A", "B"] and seen == ["saved", ("back", 1)]
+
+
+def test_a_group_the_window_cut_is_swept_again_later(search, monkeypatch):
+    # (POE2T35015: the main group's refill window ended after one refused pick; marked swept, it was never tried again)
+    t = [0.0]
+    monkeypatch.setattr(coarse_fill.clock, "now", lambda: t[0])
+
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        t[0] += 6.0  # (a slow commit: the window ends after the baseline and one pick)
+
+    search.gems.commit = commit
+    first = coarse_fill.sweep(search, 10.0, ("side",))
+    assert first == {1: ["A"]} and search.build.gems[1] == ["Sandblast", "A"]
+    t[0] = 100.0
+    again = coarse_fill.sweep(search, 1000.0, ("side",))
+    assert again == {1: ["B", "C", "D", "E"]}  # (came back to the open sockets once there was time)
+
+
+def test_a_group_swept_to_the_end_of_its_order_stays_swept(search):
+    search.gems.options = ("A",)
+    assert coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",)) == {1: ["A"]}
+    assert coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",)) == {}
+    assert len([c for c in search.calls if c[0] == "commit"]) == 2  # (baseline + A; nothing redone)
