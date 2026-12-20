@@ -1695,9 +1695,10 @@ def fine_supports(search: Any, deadline: float, rounds: int = 12, allow_sweep: b
     from builder.search.state import EPSILON
 
     gems, build = search.gems, search.build
+    pruned = prune_picks(search, deadline)
     found = _main_quick_row(search) if on() and quick_on() and reopen_main_on() else None
     if found is None:
-        return gems.optimize_supports(deadline, rounds, allow_sweep)
+        return gems.optimize_supports(deadline, rounds, allow_sweep) or pruned
     group, row, names = found
     row["reopened"] = True  # (travels with the line's state: once per line)
     required = set(getattr(gems, "required_supports", None) or ())
@@ -1731,4 +1732,72 @@ def fine_supports(search: Any, deadline: float, rounds: int = 12, allow_sweep: b
         row["reopen"] = "re-chosen: " + ", ".join(g["name"] for g in (now or {}).get("gems", [])[1:])
         improved = improved or build.score > score0 + EPSILON
     _dbg("reopen main", names[0], row["reopen"])
-    return improved
+    return improved or pruned
+
+
+# (SEARCHB40, POE2T35487 run1fixed seed 2 + probe POE2T35493 on its finalize input: the quick pass's five supports on
+# Cast on Charm Use (Direstrike I, Thornskin I, Cannibalism I, Cool Headed, Healing Runes) reserved 80 Spirit for no
+# Full DPS (97,077 with and without), and once Into the Breach's later quick fill reserved more, the build sat at -55
+# unreserved Spirit, a game limit, score -12.29; without those five it read +3.21. The fine pass's supports step only
+# swaps and fills, never takes a support out, so the line carried it to the end (OFF never put them in). A quick pick is
+# provisional: while the build is over a game limit, each side group's quick picks still in place are taken out, one
+# group a settle, and left out when the score rises.
+
+def prune_on() -> bool:
+    """POE2_COARSE_PRUNE (ON with the quick coarse pass; "0" off)."""
+    return os.environ.get("POE2_COARSE_PRUNE", "1") != "0"
+
+
+def _over_limit(search: Any) -> bool:
+    """A game limit (a hard deficit: Spirit over-reserved, an unmet attribute requirement ...) is short."""
+    try:
+        return any(hard for _, _, hard in search.build.objective.deficits(search.build.stats))
+    except (AttributeError, TypeError):
+        return False
+
+
+def prune_picks(search: Any, deadline: float) -> bool:
+    """While the build is over a game limit, each non-main group's quick picks (coarse_parts rows the group still holds
+    exactly, not yet tried) are taken out, one group a settle, and left out only when the settled score rises. True when
+    one was left out."""
+    from builder.search.state import EPSILON
+
+    if not (on() and quick_on() and prune_on()) or not _over_limit(search):
+        return False
+    gems, build = search.gems, search.build
+    try:
+        main = gems.supports_group(build.groups(), False)
+    except Exception:  # noqa: BLE001 (a stand-in)
+        main = None
+    rows = [r for r in getattr(search, "coarse_parts", None) or []
+            if r.get("kind") == "supports" and r.get("pick") and not r.get("prune")
+            and (main is None or r.get("index") != main["index"])]
+    if not rows:
+        return False
+    required = set(getattr(gems, "required_supports", None) or ())
+    before = _settled(search)  # (the baseline on the same settle as each trial's reading)
+    pruned = False
+    for row in rows:
+        if clock.now() > deadline or not _over_limit(search):
+            break
+        group = next((g for g in build.groups() if g["index"] == row.get("index")), None)
+        names = [g["name"] for g in group["gems"]] if group is not None else []
+        if not names or names != list(row.get("key") or []):
+            continue
+        picks = {n for n in row["pick"] if n not in required}
+        keep = [n for n in names if n not in picks]
+        if keep == names:
+            continue
+        snap = build.snapshot()
+        gems.commit(group["index"], keep, group, resolve=False)
+        after = _settled(search)
+        if after > before + EPSILON:
+            row["prune"] = f"taken out over a game limit: score {before:.4f} -> {after:.4f}"
+            before, pruned = after, True
+            if getattr(gems, "checkpoint", None) is not None:
+                gems.checkpoint()
+        else:
+            build.restore(snap)
+            row["prune"] = f"kept: taking them out read {after:.4f}, not above {before:.4f}"
+        _dbg("prune", names[0], row["prune"])
+    return pruned

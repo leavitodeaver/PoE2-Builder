@@ -3,6 +3,8 @@
 against OFF's 130,770, whose fine pass filled the empty main with real trials. Pure: stand-ins, no PoB."""
 from __future__ import annotations
 
+import types
+
 import pytest
 
 from builder.search import coarse_fill, inner
@@ -156,3 +158,92 @@ def test_the_search_pass_routes_its_supports_step_through_it():
 
     src = inspect.getsource(inner.Search.blocks)  # (the pass's step table)
     assert "coarse_fill.fine_supports" in src
+
+
+# The prune: a quick pick over a game limit (POE2T35487 + probe POE2T35493) -------------------------------------------
+
+class LimitBuild(Build):
+    """Group 1 is the main; group 4 a Spirit meta whose each support reserves `cost` Spirit of `spirit`. The score: the
+    main's supports + 3.0, less 15.5 while Spirit is over (a game limit)."""
+
+    def __init__(self, spirit=110, cost=16):
+        super().__init__(["Main", "X"], 0.0)
+        self.gems[4] = ["Cast on Charm Use", "P", "Q", "R", "S", "T"]
+        self.gems[6] = ["Into the Breach", "U"]
+        self.spirit, self.cost = spirit, cost
+        self.settles = 0
+        self.objective = types.SimpleNamespace(deficits=self.deficits, score=self.value)
+
+    @property
+    def stats(self):
+        reserved = self.cost * (len(self.gems[4]) - 1 + len(self.gems.get(6, [None])) - 1)
+        return {"SpiritUnreserved": self.spirit - reserved}
+
+    def deficits(self, stats):
+        out = [("Chaos resistance", 0.8, False)]
+        if stats["SpiritUnreserved"] < 0:
+            out.append(("Spirit", 0.5, True))
+        return out
+
+    def value(self, stats):
+        return 3.0 - (15.5 if stats["SpiritUnreserved"] < 0 else 0.0)
+
+
+class LimitSearch:
+    def __init__(self, build):
+        self.build = build
+        self.gems = Gems(build, [], end=None)
+        self.gems.optimize_supports = lambda *a, **k: False
+        self.gems.commit = lambda index, names, group=None, resolve=True: build.gems.__setitem__(index, list(names))
+        self.coarse_parts = [
+            {"kind": "supports", "index": 4, "key": list(build.gems[4]), "pick": ["P", "Q", "R", "S", "T"]},
+            {"kind": "supports", "index": 6, "key": list(build.gems[6]), "pick": ["U"]}]
+        build.score = build.objective.score(build.stats)
+
+    def settle(self):
+        self.build.settles += 1
+
+
+def test_a_quick_pick_over_a_game_limit_is_taken_out_when_the_score_rises():
+    b = LimitBuild()  # 6 supports x 16 = 96 of 110: fits; one more group over it
+    b.gems[6] = ["Into the Breach", "U", "V"]
+    s = LimitSearch(b)
+    s.coarse_parts[1]["key"], s.coarse_parts[1]["pick"] = list(b.gems[6]), ["U", "V"]
+    assert b.stats["SpiritUnreserved"] < 0
+    assert coarse_fill.prune_picks(s, 1e18) is True
+    assert b.gems[4] == ["Cast on Charm Use"]  # the first group out put the build back under the limit
+    assert b.gems[6] == ["Into the Breach", "U", "V"]  # so the next one wasn't tried
+    assert s.coarse_parts[0]["prune"].startswith("taken out over a game limit")
+    assert "prune" not in s.coarse_parts[1]
+
+
+def test_no_prune_while_the_build_is_within_its_game_limits():
+    b = LimitBuild()
+    s = LimitSearch(b)
+    assert b.stats["SpiritUnreserved"] >= 0
+    assert coarse_fill.prune_picks(s, 1e18) is False and b.settles == 0
+
+
+def test_a_prune_that_doesnt_raise_the_score_is_put_back():
+    b = LimitBuild(spirit=10)  # over the limit even with both groups empty
+    s = LimitSearch(b)
+    assert coarse_fill.prune_picks(s, 1e18) is False
+    assert b.gems[4] == ["Cast on Charm Use", "P", "Q", "R", "S", "T"] and b.gems[6] == ["Into the Breach", "U"]
+    assert all(r["prune"].startswith("kept") for r in s.coarse_parts)
+
+
+def test_the_main_and_a_changed_group_are_never_pruned(monkeypatch):
+    b = LimitBuild()
+    b.gems[6] = ["Into the Breach", "U", "V"]
+    s = LimitSearch(b)
+    s.coarse_parts[0]["key"] = ["Cast on Charm Use", "P"]  # the fine pass changed the group since
+    s.coarse_parts[1]["index"] = 1  # a row on the main group
+    assert coarse_fill.prune_picks(s, 1e18) is False
+
+
+def test_the_prune_switch(monkeypatch):
+    monkeypatch.setenv("POE2_COARSE_PRUNE", "0")
+    b = LimitBuild()
+    b.gems[6] = ["Into the Breach", "U", "V"]
+    s = LimitSearch(b)
+    assert coarse_fill.prune_picks(s, 1e18) is False and b.settles == 0
