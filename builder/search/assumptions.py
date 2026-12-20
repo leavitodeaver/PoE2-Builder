@@ -6174,7 +6174,8 @@ def _skill_hits(build: Build, group: dict, position: int, press: dict, per_hit: 
     return (speed * chance * hands * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy) * paid), row
 
 
-def press_add(build: Build, group: dict, source: str, press: dict, what: str, at, main_index: int | None = None) -> None:
+def press_add(build: Build, group: dict, source: str, press: dict, what: str, at, main_index: int | None = None,
+              uses: float | None = None) -> None:
     """(TIME3, models.PRESS_FIT's note) Record, for the player-time ledger's pay, the added DPS a model makes from a
     pressed side group's own uses (`source`, the press_scales name the model read): `at(f)` is the model's added DPS with
     that skill's uses x f; it's read at f = 1 / the ledger's last fit for it (its ASKED rate; a Ward or other share the
@@ -6197,6 +6198,8 @@ def press_add(build: Build, group: dict, source: str, press: dict, what: str, at
         value = models.number((getattr(build, "press_adds", None) or {}).get(key, 0.0))
     adds = build.__dict__.setdefault("press_adds_next", {})
     adds[key] = adds.get(key, 0.0) + value
+    if uses is not None:  # (MECHR49: models.LEDGER_FED_PIECES: the asked uses a second this add comes from)
+        build.__dict__.setdefault("press_add_uses_next", {})[key] = max(models.number(uses), 0.0)
 
 
 def boss_pool_note(name: str) -> dict:
@@ -9611,6 +9614,7 @@ class Assumptions:
         or None to leave it}) for the current build."""
         build = self.build
         build.press_adds_next = {}  # (TIME3: press_add's records for this pass; published before rate_presses)
+        build.press_add_uses_next = {}  # (MECHR49: press_add's named uses, models.LEDGER_FED_PIECES)
         build.main_hit_cut = None  # (MECHB52: set below by a model that cuts the main skill's hits; Conditions reads it)
         build.conduit_side = {}  # (MECHC85: a side Lightning Conduit's hits a use, side_lightning_conduit below)
         build.main_hits_per_use = None  # (MECH99: its hits a use, models.HIT_CUT_PER_USE; set by hit_cut below)
@@ -14197,7 +14201,8 @@ class Assumptions:
                                            - mr48sc_gain(mr48sc_b0, mr48sc_s0, mr48sc_o_both), 0.0)
                         if mr48sc_g is not None:
                             press_add(build, mr48sc_g, mr48sc_src, {mr48sc_src: 1.0}, "SideChannelStance" + str(mr48sc_i),
-                                      lambda f, v=mr48sc_value: v)
+                                      lambda f, v=mr48sc_value: v,
+                                      uses=mr48sc_own)  # (MECHR49: only its charge-fed uses make it)
         if main is not None and group and main.name in mechr1.FRENZY_VARIANTS and rules10.on():
             # (MECHR4: Sand Scour's Sand Disks set only on its uses that Consume a Frenzy Charge, mechr1.FRENZY_VARIANTS)
             mr4fv_u = number(models.at_main_share(stats).get("Speed"))
@@ -16952,6 +16957,7 @@ class Assumptions:
             notes.append(note)
         # (TIME3: press_add's records of this pass, for the ledger's pay from here on)
         build.press_adds = build.__dict__.pop("press_adds_next", None) or {}
+        build.press_add_uses = build.__dict__.pop("press_add_uses_next", None) or {}  # (MECHR49: LEDGER_FED_PIECES)
         self.press_notes_pass = self.rate_presses(keep_fight=False)  # (TIME6: reledger swaps them if it reads the ledger again;
         # MECHB105: keep_fight=False, the fight scales are set again just below)
         notes += self.press_notes_pass
@@ -17622,7 +17628,8 @@ class Assumptions:
                                self.press_adds(),  # (TIME3: the models' adds a pressed group's uses make)
                                models.time_effects(self.mods),  # (TIME3: presses with an unpriced effect)
                                self.main_free(main_index, main_name),  # (TIME2: a main that needs no casts)
-                               pin=getattr(self.build, "ledger_pin", None))  # (SEARCH73: Search.ledger_compare's choice)
+                               pin=getattr(self.build, "ledger_pin", None),  # (SEARCH73: Search.ledger_compare's choice)
+                               fed_adds=self.press_fed_adds())  # (MECHR49: models.LEDGER_FED_PIECES)
 
     def press_adds(self) -> dict[int, float]:
         """(TIME3) {group: the models' added DPS its asked presses make}, from the last finished models() pass
@@ -17630,6 +17637,22 @@ class Assumptions:
         out: dict[int, float] = {}
         for (index, _), value in (getattr(self.build, "press_adds", None) or {}).items():
             out[index] = out.get(index, 0.0) + max(models.number(value), 0.0)
+        return out
+
+    def press_fed_adds(self) -> dict[int, tuple[float, float]]:
+        """(MECHR49: models.LEDGER_FED_PIECES) {group: (the adds only its first N asked uses a second make, N)} from the
+        last finished pass's press_add records that named their uses (several such adds on one group: summed, at the
+        fewest uses named, the cautious side)."""
+        out: dict[int, tuple[float, float]] = {}
+        adds = getattr(self.build, "press_adds", None) or {}
+        for key, uses in (getattr(self.build, "press_add_uses", None) or {}).items():
+            value = max(models.number(adds.get(key, 0.0)), 0.0)
+            if value <= 0 or uses is None:
+                continue
+            index = key[0]
+            have = out.get(index)
+            out[index] = ((have[0] + value, min(have[1], models.number(uses))) if have
+                          else (value, models.number(uses)))
         return out
 
     def main_time_only(self, main: int | None, rates: list[dict] | None) -> tuple[dict[str, float], list[dict]]:

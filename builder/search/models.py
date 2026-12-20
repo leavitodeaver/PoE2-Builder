@@ -38481,6 +38481,8 @@ class TimeAsks:
     # (SEARCH73: LEDGER_PIN's note) None: the main ranks by its pay; "main": before every pressed damage group; "side":
     # after every press, the live Commands included (it gets what they all leave)
     pin: str | None = None
+    # (MECHR49: LEDGER_FED_PIECES' note) {group: (the part of its adds only its first N asked uses a second make, N)}
+    fed_adds: dict[int, tuple[float, float]] = field(default_factory=dict)
 
     @property
     def lines(self) -> float:
@@ -38632,11 +38634,35 @@ def granted_ratio(g: dict) -> float:
     return g["ratio"] * g["fit"]
 
 
+# (MECHR49 row 2, the manager 20 Dec 00:20; THE USER's 19 Dec build) An add a model credits to a pressed group may come
+# from only SOME of its asked uses: Gladiator's Prowess's Blood-and-Sand payoff on a side Cyclone comes from the uses that
+# find a Frenzy Charge, min(its asked presses, the Frenzy made: 0.014/s of 0.25-0.5/s asked), while its Strike and its
+# Parried consume come from every use. The ledger priced every asked second of it at the average, so the whole ask paid
+# 8,561 a second of time, under Blade Conduit's 10,018, and got none of the fight: the charge-fed uses (worth ~110,000 a
+# second of time each) went with the rest, and the press round's kept rate ended at Prowess 0% (real PoB POE2T35366:
+# its 0.5/s trial read 100,085, kept 98,787). Now press_add can name the uses a second that carry its add
+# (Assumptions.press_add `uses`), and the ledger fills those uses' time as their own piece, priced with the add, before
+# the rest of the group's asked time, priced without it (as a storm's two pieces). The group's fit and granted uses are
+# the sum of both pieces, so the fed uses granted first are the ones the models read (charges_reaching at the granted
+# uses). POE2_LEDGER_FED_PIECES=0: one piece at the average, as before.
+LEDGER_FED_PIECES = os.environ.get("POE2_LEDGER_FED_PIECES", "1") != "0"
+
+
 def _time_pieces(g: dict) -> list[dict]:
     """A damage group's asked time as the pieces the ledger fills by pay (above): one piece, or a storm's two (the time
     that keeps it up, paying its damage; the spare presses, paying only the models' adds)."""
     storm, time = g.get("storm"), g["time"]
     add_pay = g["add"] / time if time > 0 else 0.0
+    if storm is None and LEDGER_FED_PIECES and time > 0 and g.get("fed"):
+        # (MECHR49: LEDGER_FED_PIECES' note) the uses that carry a use-limited add are their own piece, paid first
+        value, fed_uses = g["fed"]
+        uses = number(g.get("uses"))
+        value = min(max(number(value), 0.0), g["add"])
+        if value > 0 and uses > 0 and 0 < number(fed_uses) < uses - 1e-9:
+            fed_time = time * number(fed_uses) / uses
+            base = (g["ratio"] * g.get("full", g["weight"]) + g["add"] - value) / time
+            return [{"of": g, "time": fed_time, "pay": base + value / fed_time},
+                    {"of": g, "time": time - fed_time, "pay": base}]
     if storm is None or not LEDGER_STORM or number(storm) <= 1.0 + 1e-9 or time <= 0:
         return [{"of": g, "time": time, "pay": g["pay"]}]
     need = time / number(storm)
@@ -38757,6 +38783,7 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
     # would pay 0 and give way, its effect kept: an overcount); past what's left, held to it together
     for g in spent:  # (TIME3: the models' own adds that this group's asked presses make: Assumptions.press_add)
         g["add"] = max(number(asks.adds.get(g["rate"].get("index"), 0.0)), 0.0)
+        g["fed"] = (asks.fed_adds or {}).get(g["rate"].get("index"))  # (MECHR49: LEDGER_FED_PIECES)
     effects = [g for g in spent if g.get("full", g["weight"]) <= 0 and g["add"] <= 0]
     spent_effect = sum(g["time"] for g in effects)
     room_before_effects = room  # (TIME8: EFFECT_FLAG's row)

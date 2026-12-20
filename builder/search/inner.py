@@ -280,6 +280,8 @@ def charge_fed_rate(build, name: str) -> tuple[float, str]:
     if not CONSUME_ALL_PRESS:
         return 0.0, ""
     kind = next((k for k, names in CONSUMES_ALL.items() if name in names), None)
+    if kind is None:
+        return one_charge_fed_rate(build, name)  # (MECHR49: a one-a-use consumer, ONE_CHARGE_FED_PRESS)
     left = number(((getattr(build, "consume_all_left", None) or {}).get(kind) or {}).get(name)) if kind else 0.0
     if left <= 0:
         return 0.0, ""
@@ -288,6 +290,46 @@ def charge_fed_rate(build, name: str) -> tuple[float, str]:
     rate = round(left / most, 4)
     return rate, (f"pressed each time the {kind} Charges reach the maximum: {left:.3f} {kind} Charges a second reach "
                   f"it / {most:g} held = {rate:.4f} presses a second (the build's own charge gains)")
+
+
+# (MECHR49 row 2, the manager 20 Dec 00:20; THE USER's 19 Dec build, an UNDERCOUNT of the press round's choice) A skill
+# that spends ONE charge a use (build.charge_wanted's one-a-use consumers: Gladiator's Prowess spends a Frenzy Charge to
+# enter Blood AND Sand Stance, Sand Scour, a Potential / Quench supported skill ...) does more on a use that finds a
+# charge than on one that doesn't, yet the press round tried only PRESS_RATES (0.25/s and up): on THE USER's build
+# Prowess was asked 0.25/s while 0.014/s Frenzy Charges are made (Valako's Roar's 2 starting uses over the 145 s fight,
+# MECHR48 cc8563497), so 94% of its asked presses found none, and the player-time ledger priced all of them at the
+# average (the charge-fed payoff spread over every asked press). Prowess still strikes with both swords and consumes
+# Parried without a charge, so neither "only with a charge" nor "every 4 s" is right by rule: both are tried for real.
+# Where the charges left for it (the charges made a second, build.charge_made, less what the other one-a-use consumers
+# ask, build.charge_wanted) are fewer than the lowest PRESS_RATE (so no tried rate has every press find a charge), that
+# rate is tried too: "press it each time a charge is held", every press with the charge; the score picks between it,
+# 0 and the PRESS_RATES (their extra presses without a charge), as for the consume-all skills (ROLES4). The trial is a
+# candidate rate only: its value is the models' own (charges_reaching at that rate). POE2_ONE_CHARGE_FED_PRESS=0: before.
+ONE_CHARGE_FED_PRESS = os.environ.get("POE2_ONE_CHARGE_FED_PRESS", "1") != "0"
+
+
+def one_charge_fed_rate(build, name: str) -> tuple[float, str]:
+    """(MECHR49: ONE_CHARGE_FED_PRESS) (presses a second, how) at which every press of the one-a-use consumer `name`
+    finds a charge: the charges of its kind made a second less the other consumers' asks, where that is above 0 and
+    under the lowest positive PRESS_RATE; (0, "") otherwise (not a consumer, no charge left for it, or a tried rate
+    already fed)."""
+    if not ONE_CHARGE_FED_PRESS:
+        return 0.0, ""
+    wanted = getattr(build, "charge_wanted", None) or {}
+    made = getattr(build, "charge_made", None) or {}
+    lowest = min((r for r in PRESS_RATES if r > 0), default=0.0)
+    for kind in ("Frenzy", "Power", "Endurance"):
+        asks = wanted.get(kind) or {}
+        if name not in asks:
+            continue
+        others = sum(max(number(u), 0.0) for n, u in asks.items() if n != name)
+        left = number(made.get(kind)) - others
+        rate = round(left, 4)
+        if 0 < rate < lowest:
+            return rate, (f"pressed each time a {kind} Charge is held: {number(made.get(kind)):.3f} {kind} Charges a "
+                          f"second made" + (f", {others:.3f} of them asked by the other consumers" if others > 0 else "")
+                          + f" = {rate:.4f} presses a second, every one with a charge (the build's own charge gains)")
+    return 0.0, ""
 
 
 def press_trial_rates(row: dict, start: float = 0.0, fed: float = 0.0) -> tuple[float, ...]:
