@@ -8713,10 +8713,35 @@ def charm_feed_step(search: "Search", hard, trace: list) -> None:
                       round(build.score, 4)])
 
 
-def charm_advice_step(search: "Search", hard, trace: list) -> None:
+# (PERF190 for TRAIN188) the charm advice step's three rounds and their own seconds, in the order they run
+CHARM_ROUNDS = ("advice", "sources", "weakness")
+
+
+def charm_window(hard, owe: float, name: str) -> float:
+    """(PERF190 for TRAIN188; AUDIT106's FIX REQUEST 20 Dec 05:36) The end of `name`'s window in charm_advice_step: now
+    + its own seconds, and, with a hard end, at most its share of the time left to hard.before(owe), shared with the rounds
+    still to run after it by their own seconds (advice 180, sources 180, weakness 240 s): the advice alone used to take
+    all of it to hard.before(owe), leaving ROLES8's two rounds nothing."""
+    from builder.search import charm_feed
+
+    own = {"advice": charm_feed.CHARM_ADVICE_SECONDS, "sources": charm_feed.CHARGE_SOURCE_SECONDS,
+           "weakness": charm_feed.WEAKNESS_SECONDS}
+    now = clock.now()
+    end = hard.before(owe)
+    if end == float("inf"):
+        return now + own[name]
+    rest = CHARM_ROUNDS[CHARM_ROUNDS.index(name):]
+    share = own[name] / max(sum(own[r] for r in rest), 1e-9)
+    return min(now + own[name], now + max(0.0, end - now) * share)
+
+
+def charm_advice_step(search: "Search", hard, trace: list, owe: float = 0.0) -> None:
     """(ROLES5, charm_feed.charm_advice_round's note) For each charm slot holding your own, a required or a locked charm:
     the best charm on offer tried there for real and the build restored; a with it / without it row. Stopped
-    (Cancelled / PobError): the build as it was, no rows."""
+    (Cancelled / PobError): the build as it was, no rows. (PERF189, the manager 20 Dec 05:31) Its window ends where the
+    steps after it still fit (`owe`: owed(light, "light supports"), the play step onwards with the finish), not at the
+    hard end itself: POE2T35440's advice ran in "play" to 393 s of a 460 s hard end and the finish ran 116 s past it.
+    It always writes its own trace row, so its seconds aren't read as the play step's (tail_costs)."""
     from builder.pob.engine import PobError
     from builder.pob.pool import Cancelled
     from builder.search import charm_feed
@@ -8728,13 +8753,17 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
     armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
     build.stop_at, build.stopped = None, False
     try:
-        rows = charm_feed.charm_advice_round(search, hard.clamp(clock.now() + charm_feed.CHARM_ADVICE_SECONDS))
+        # (PERF190 for TRAIN188, AUDIT106's FIX REQUEST 20 Dec 05:36: PERF189's window with ROLES8's two rounds) the
+        # advice, the charge sources and the weakness charms share ONE window that ends where the steps after them still
+        # fit (hard.before(owe)); each round gets its share of what is left, by its own seconds (charm_window), so a round
+        # that ends early passes its time on and the last two always get theirs. No hard end: each its own seconds.
+        rows = charm_feed.charm_advice_round(search, charm_window(hard, owe, "advice"))
         build.restore(snap)
         # (ROLES8: charm_feed.CHARGE_SOURCE_TRIES' note) the charm-charge sources the build could take, tried and restored
-        sources = charm_feed.charge_source_round(search, hard.clamp(clock.now() + charm_feed.CHARGE_SOURCE_SECONDS))
+        sources = charm_feed.charge_source_round(search, charm_window(hard, owe, "sources"))
         build.restore(snap)
         # (ROLES8, THE USER 18 Dec: charms picked to shore up the build's biggest weaknesses; charm_feed.weakness_round)
-        charm_feed.weakness_round(search, hard.clamp(clock.now() + charm_feed.WEAKNESS_SECONDS))
+        charm_feed.weakness_round(search, charm_window(hard, owe, "weakness"))
     except (Cancelled, PobError) as error:
         build.restore(snap)
         charm_feed._clear(build)  # (ROLES9: every trial attribute, the gain trial too)
@@ -8749,14 +8778,20 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
     timing = getattr(search, "charm_advice_timing", None) or {}  # (ROLES6: the ranking's and the tries' seconds)
     took = (f"; ranked in {timing.get('rank', 0.0):.0f} s, {timing.get('tried', 0)} tried in "
             f"{timing.get('tries', 0.0):.0f} s" if timing else "")
-    # (ROLES7, the manager 18 Dec 13:29: always a trace row, so "none better" reads apart from "didn't run")
+    # (ROLES7, the manager 18 Dec 13:29: always a trace row, so "none better" reads apart from "didn't run"; PERF189: and
+    # where its window ended, the rest named on the build)
     seen = getattr(search, "charm_advice_trace", None) or {}
+    cut = timing.get("cut") or next((r["slot"] for r in rows if "time ran out" in str(r.get("why", ""))), None)
     trace.append([f"charm advice ({len([r for r in rows if r.get('charm')])} slot(s) with a better charm{took}; "
                   f"{seen.get('ranked', 0)} ranked over {len(seen.get('slots') or [])} slot(s); charm charges "
-                  f"{seen.get('charges', 0.0)}/s)", round(build.score, 4)])
+                  f"{seen.get('charges', 0.0)}/s"
+                  + (f"; its window ended at {cut}: the rest named on the build" if cut else "") + ")",
+                  round(build.score, 4)])
     tried = [r for r in sources if "with" in r]
+    late = [r["source"] for r in sources if "time ran out" in str(r.get("why", ""))]
     trace.append([f"charm-charge sources ({len(tried)} tried, {len([r for r in tried if r.get('kept')])} worth taking: "
                   + ("; ".join(f"{r['source']} {r['with']['score']} vs {r['without']['score']}" for r in tried) or "none")
+                  + (f"; its window ended at {late[0]}: the rest named on the build" if late else "")
                   + ")", round(build.score, 4)])
 
 
@@ -9503,7 +9538,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     light_supports(search, trace, hard=hard,  # (FINALIZE12: every socket the full fill's time didn't reach gets the light fill)
                    owe=owed(light, "light supports"))  # (PERF186 row 3: the required steps after it kept)
     charm_feed_step(search, hard, trace)  # (ROLES3: charms that fire, for Cast on Charm Use's spell)
-    charm_advice_step(search, hard, trace)  # (ROLES5: a better charm for a slot holding your own, as advice)
+    charm_advice_step(search, hard, trace,  # (ROLES5: a better charm for a slot holding your own, as advice)
+                      owe=owed(light, "light supports"))  # (PERF189: the steps after it, play onwards, kept)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
     own_clock(seen, "play", search.choose_play)  # (PERF187: the pass's own sub-step, timed for its reserve)
