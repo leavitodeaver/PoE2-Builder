@@ -559,12 +559,31 @@ def skill_table(rows: list[dict] | None, required: Iterable[str] | str | None) -
             "bar": (v or {}).get("bar"), "bar_skill": (v or {}).get("bar_skill"), "note": SHARE_NOTE}
 
 
-def flag_text(row: dict, table: dict) -> str:
-    """(MAINRULE2) One plain-English line for a flagged required skill (a flag, never a failure)."""
-    if not float(row.get("dps") or 0.0) > 0:  # (a utility skill: its worth is what it gives the others)
-        return (f"{row['skill']} (required) deals no boss damage of its own and triggers or primes none in this build "
+def enables(inv: dict | None, skill: str) -> list[tuple[str, str]]:
+    """(MAINRULE3, the manager's Q2 decision) What required skill `skill` is involved in beyond its own damage: the
+    involvement report's rows for it (inv["per"][skill]["weights"]: {name: [weight, why]}) with a weight, its own entry
+    left out (Gladiator's Prowess: Ready Stance, "in Gladiator's Prowess's own group")."""
+    weights = (((inv or {}).get("per") or {}).get(skill) or {}).get("weights") or {}
+    out = []
+    for name, entry in weights.items():
+        weight, why = (entry[0], entry[1]) if isinstance(entry, (list, tuple)) and len(entry) > 1 else (entry, "")
+        if _skill_key(name) != _skill_key(skill) and isinstance(weight, (int, float)) and weight > 0:
+            out.append((name, str(why)))
+    return out
+
+
+def flag_text(row: dict, table: dict, enabled: list[tuple[str, str]] | None = None) -> str:
+    """(MAINRULE2) One plain-English line for a flagged required skill (a flag, never a failure). (MAINRULE3, the
+    manager's Q2 decision; memory skill-roles-not-utility) a required skill with no damage in the build is still flagged,
+    worded "deals no damage in this build", with what it enables (`enabled`: enables()), since a 0 there often means the
+    tool doesn't model the skill's use yet."""
+    if not float(row.get("dps") or 0.0) > 0:
+        what = (f" Here it gives {', '.join(f'{n} ({w})' if w else n for n, w in enabled)}, which deal no boss damage "
+                "either." if enabled else " Nothing in this build reads it as triggering, granting or priming another skill.")
+        return (f"{row['skill']} (required) deals no damage in this build: the tool's reading gives it 0 boss DPS "
                 f"(the biggest skill the search added, {table.get('bar_skill')}, deals "
-                f"{float(table.get('bar') or 0.0):,.0f}); it is kept as you asked, for what it gives the other skills.")
+                f"{float(table.get('bar') or 0.0):,.0f}).{what} It is kept as you asked; a 0 here can mean the tool "
+                "doesn't yet model what you use it for.")
     return (f"{row['skill']} (required) is a minor part of this build's damage: {row['dps']:,.0f} boss DPS "
             f"({row['share']:.0%}) counting what it triggers and primes, while {table.get('bar_skill')}, a skill the "
             f"search added, deals {float(table.get('bar') or 0.0):,.0f}. The build keeps {row['skill']} as you asked; "

@@ -1039,6 +1039,30 @@ def granted_candidates(ctx: Context) -> list[str]:
 TRIGGER_RATED = {"HollowResonancePlayer"} | set(models.GRANTED_MAINS)
 
 
+def central_hold(ctx: Context, name: str) -> str | None:
+    """(MAINRULE3; the manager's Q1 decision, 19 Dec) Why the open screen never tries required skill `name` as the central
+    skill (the one the build is set up around), in plain words, or None when it is a candidate as far as the skill itself
+    goes. A known OVERCOUNT as the centre comes first (SCREEN_HELD, UNCAPPED_MAIN: it must not win the screen), then a
+    granted skill whose trigger nothing models (triggered_held: its rate would be a guess), then what the skill is (a
+    support, a meta skill), then skill_problems. The request's own screen filters (minions / Spell / Attack / a required
+    weapon) are Run.skeletons'."""
+    if name in SCREEN_HELD:
+        return f"{name} {SCREEN_HELD[name]}"
+    if name in UNCAPPED_MAIN:
+        return f"{name} {UNCAPPED_MAIN[name]}"
+    gem = ctx.gems.get(name) or ctx.all_gems.get(name) or {}
+    if gem.get("support"):
+        return f"{name} is a support"
+    if "Meta" in (gem.get("skillTypes") or []):
+        return f"{name} is a meta skill: it deals its damage through the skills socketed in it"
+    if name not in ctx.gems and triggered_held(ctx, name):
+        return (f"something else triggers {name}, and nothing models that trigger yet, so its rate as the central skill "
+                "would be a guess (it stays in the build beside the central skill)")
+    if found := skill_problems(ctx, name):
+        return "; ".join(found)
+    return None
+
+
 def triggered_held(ctx: Context, name: str) -> bool:
     """Is `name` a Triggered granted skill the open screen leaves out (see above)? Every gem PoB has under that name (or
     baseTypeName) is read by its id: the name is held while any of them is Triggered and not TRIGGER_RATED."""

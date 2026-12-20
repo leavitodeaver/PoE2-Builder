@@ -168,4 +168,4 @@ def test_a_utility_skill_flag_says_it_deals_nothing_itself():
         r["skill"] == "Gladiator's Prowess" for r in table["rows"]) else {"skill": "Gladiator's Prowess", "dps": 0.0,
                                                                            "share": 0.0}
     assert table["flagged"] == ["Gladiator's Prowess"]
-    assert "deals no boss damage of its own" in involvement.flag_text(row, table)
+    assert "deals no damage in this build" in involvement.flag_text(row, table)  # (MAINRULE3: the Q2 wording)
