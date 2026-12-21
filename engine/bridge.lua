@@ -6858,6 +6858,15 @@ end
 -- values through the set's stat map, at any gem level the set has, at quality 0 or 20: a skillData key, an OVERRIDE
 -- mod's name, or a keyed list entry (alone or inside a MinionModifier-style wrapper). Sums and products are left out:
 -- their order picks no winner. After installStatSetSlots, so a healthy PoB answers no slots.
+-- (FIXUP15, TRAIN188A's FIX REQUEST 2 to mech-r1) A skillData key that every reader only tests for set / not set is
+-- compared by that alone: PoB's mergeLevelMod writes the STAT's value into skill("key", true) (CalcActiveSkill 22-49),
+-- so two writers leave different numbers, but any number reads true in Lua and the winner changes nothing.
+-- doubleHitsWhenDualWielding: written by active_skill_damage_+%_final_while_dual_wielding (SkillStatMap 1055) and, since
+-- MECHR47, by display_skill_hits_with_both_weapons_when_dual_wielding (engine/data10_patch.lua), both on 43 1.0 sets
+-- by MECHR47's count (TRAIN188A's failure showed BladeOfNightPlayer sets 1 / 2; the message was cut). (checked: every reader, git grep doubleHitsWhenDualWielding over vendor PoB Modules/, engine/
+-- and builder/ on mech-r1 81ca70b54: CalcOffence 1287 / 3208 / 4832 and bridge.lua's five reads are truth tests only;
+-- builder/ reads the bridge's boolean DualWieldDoubleHits.) A new reader doing arithmetic on it must leave this list.
+local STAT_SET_FLAG_SLOTS = { ["SkillData:doubleHitsWhenDualWielding"] = true }
 function bridge.statSetSlots()
 	installStatSetSlots()
 	local function slotOf(mod)
@@ -6913,9 +6922,15 @@ function bridge.statSetSlots()
 					stats[#stats + 1] = stat
 				end
 				table.sort(stats)
+				local flagSlot = STAT_SET_FLAG_SLOTS[slot]
 				for i = 2, #stats do
 					for at, value in pairs(byStat[stats[i]]) do
-						differ = differ or (byStat[stats[1]][at] ~= nil and byStat[stats[1]][at] ~= value)
+						local first = byStat[stats[1]][at]
+						if flagSlot then
+							differ = differ or (first ~= nil and (not first) ~= (not value))
+						else
+							differ = differ or (first ~= nil and first ~= value)
+						end
 					end
 				end
 				if differ then
