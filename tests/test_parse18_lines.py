@@ -115,12 +115,33 @@ def test_vaal_field_seconds_last_while_the_banner_stands():
     assert models.vaal_field_seconds(0.0) == 0.0
 
 
+def test_vaal_field_seconds_with_a_lifetime_and_the_limit_3():
+    # (GEMR43, RESEARCH132 Q2 (b)) 4 s fields in a 10 s Banner: 2 x 4 at placing + the 8 s one held to the window (2)
+    assert models.vaal_field_seconds(10.0, 1.0, 4.0) == pytest.approx(10.0)
+    # +100% recovery, one every 4 s: 2 x 4 + 4 + 2 (none overlap)
+    assert models.vaal_field_seconds(10.0, 2.0, 4.0) == pytest.approx(14.0)
+    # +300% recovery, one every 2 s: 0 s 2 x 4, 2 s 4, 4 s 4, 6 s 4, 8 s 2 = 22 (3 at once at most)
+    assert models.vaal_field_seconds(10.0, 4.0, 4.0) == pytest.approx(22.0)
+    # a 10 s field with one due every 2 s: the limit 3 binds (2 at 0, 1 at 2 s, then none made): 2 x 10 + 8
+    assert models.vaal_field_seconds(10.0, 4.0, 10.0) == pytest.approx(28.0)
+    assert models.vaal_field_seconds(10.0, 1.0, 0.0) == 0.0
+
+
+def test_vaal_fields_never_more_than_3_at_once():
+    # (GEMR43 row 1) any recovery / lifetime: the field-seconds never pass 3 x the window
+    for rec in (1.0, 2.0, 5.0, 20.0):
+        for life in (1.0, 4.0, 6.0, 30.0):
+            assert models.vaal_field_seconds(10.0, rec, life) <= 3 * 10.0 + 1e-9
+            assert models.vaal_field_seconds(10.0, rec) <= 3 * 10.0 + 1e-9
+
+
 def test_vaal_fields_from_the_knights_own_placements(monkeypatch):
     _knight(monkeypatch, sources=[{"name": "War Banner", "uses": 0.05, "stands": 10.0, "charging": 0.0}])
     got, how = models.vaal_blood_fields(object(), "Boneshatter", {}, None)
-    assert got == pytest.approx(0.05 * 22.0) and "while its Banner stands" in how
-    # the low row, 4 s fields: (2 + 10/8) a placement x 4 s
-    assert f"{0.05 * (2 + 10 / 8) * 4:.3f}" in how
+    # (GEMR43) the headline: 4 s fields (the stand-in build reads no Ground Surface duration): 10 field-seconds a placement
+    assert got == pytest.approx(0.05 * 10.0) and "4 s (KeywordPopups BloodGround's default)" in how
+    # the row: each field lasting while its Banner stands (RESEARCH126 C2, was the headline)
+    assert "while its Banner stands" in how and f"{0.05 * 22.0:.3f}" in how
     # the Banner stands only through one pack's 4 s fight on a map: 2 fields x 4 s
     assert models.vaal_blood_fields(object(), "Boneshatter", {}, 4.0)[0] == pytest.approx(0.05 * 8.0)
 

@@ -200,9 +200,17 @@ VAAL_FIELD_RADIUS = 2.0
 # Ground Surface duration stat a player source carries (checked: every Stats id holding ground + duration, blood_ground /
 # blood_field / cultural_banner, and their users in Mods, PassiveSkills, GrantedEffectStatSets(+PerLevel),
 # GrantedEffectQualityStats and BuffDefinitions, game 27491293, scratch/gemr41/scan.py; no Mods or passive row; the
-# rest are monster / Jagged / Shocked / Chilled / Ignited / Consecrated Ground stats), read from the Banner skills'
-# applied supports (vaal_field_seconds). "increased Skill Effect Duration" on a keyword-default ground: UNVERIFIED, not
-# read (a possible UNDERCOUNT). cultural_banner_cooldown_speed_+% (the Standards' Input_Stats) comes only from the
+# rest are monster / Jagged / Shocked / Chilled / Ignited / Consecrated Ground stats; GEMR43's second source: the 1.0
+# PoB overlay game-27491293 and the vendored 0.5 PoB carry it only in Data/Skills/sup_str.lua's four Ground supports'
+# stat sets, +50% each, and no ModCache line reads a Ground Surface duration; RESEARCH132 Q2 (b) found the same with
+# uses.py, 0 mods and 0 passives), read from the Banner skills' applied supports (vaal_field_seconds); the same 4 s x
+# that for the map packs' reader (models.vaal_blood_fields, GEMR43). "increased Skill Effect Duration" on the field's
+# keyword-default ground: UNVERIFIED, not read (RESEARCH132 Q2 (b), LOW-MEDIUM leaning NO: the field's only duration
+# stat is the allies' 1 s buff linger, base_secondary_skill_effect_duration, which SED does lengthen; ground lifetime runs
+# its own chain, ground_effect_duration_+% -> virtual_skill_ground_effect_duration_+%, not the SED virtual stat; no patch
+# note says either way). The 1 s linger is never read as a field's lifetime (GEMR43 row 1: checked, every reader of
+# the fields: knight.vaal_field_seconds / vaal_field_exposure and models.vaal_blood_fields read 4 s x the Ground Surface
+# duration). cultural_banner_cooldown_speed_+% (the Standards' Input_Stats) comes only from the
 # Chariot's charging buff (checked: the same scan), already in standard_rate. HEADLINE (the research's suggestion): the
 # Banner planted at the boss (the play), the fields at it; each field's 4 s from its forming (vaal_field_cover over the
 # Banner's window) x the boss in the Banner's area (its stay) x the boss staying inside the 2 m field over its seconds
