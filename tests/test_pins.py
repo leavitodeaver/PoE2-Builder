@@ -107,7 +107,7 @@ def test_guard_refills_a_recreated_group():
 
 
 def test_request_validation():
-    with pytest.raises(ValidationError, match="neither the main skill nor a required skill"):
+    with pytest.raises(ValidationError, match="pinned to Arc, which isn't a required skill"):  # (MAINRULE5, FIX FOR TRAIN188 (f): MAINRULE2's one list, THE USER 19 Dec: no main skill to name)
         BuildRequest(skill_supports=[{"skill": "Arc", "supports": ["Chain"]}])
     with pytest.raises(ValidationError, match="holds 5"):
         BuildRequest(main_skill="Arc", skill_supports=[{"skill": "Arc", "supports": list("abcdef")}])

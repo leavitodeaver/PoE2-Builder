@@ -63,7 +63,10 @@ def test_a_press_only_fed_main_keeps_its_press_under_full_dps(monkeypatch):
 
 
 def test_a_main_with_damage_of_its_own_is_still_kept_over_half(monkeypatch):
-    """The FINALIZE4 guard still holds where the lowest rate leaves the main over half (SEARCHB32's bt8 shape)."""
+    """The FINALIZE4 guard still holds where the lowest rate leaves the main over half (SEARCHB32's bt8 shape), under the
+    A/B half floor it was made for. (MAINRULE5, FIX FOR TRAIN188 (f): THE USER 19 Dec retired the share requirement;
+    MAINRULE2 keeps these press rules only under POE2_SEARCH_MAIN_RULE=half|outdamage; by default no rate is dropped.)"""
+    monkeypatch.setenv("POE2_SEARCH_MAIN_RULE", "half")
     monkeypatch.setattr(inner, "NAMED_MAIN_TIME", True)
     monkeypatch.setattr(inner, "NAMED_LINE", False)
     monkeypatch.setattr(inner, "PRESS_KEEP_TRIAL", False)

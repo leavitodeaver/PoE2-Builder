@@ -221,7 +221,15 @@ def _press_search(monkeypatch, named):
 
 
 def test_a_press_rate_that_leaves_a_named_main_no_time_is_not_kept(monkeypatch):
+    """(MAINRULE5, FIX FOR TRAIN188 (f)) THE USER's 19 Dec ruling (no share requirement of any kind): MAINRULE2 keeps the
+    named-main press rules only under the A/B floor (POE2_SEARCH_MAIN_RULE=half|outdamage, involvement.floor_on). By
+    default the best rate is kept; with the floor on, the FINALIZE4 guard holds as before (the required skill first)."""
     monkeypatch.setattr(inner, "NAMED_MAIN_TIME", True)
+    monkeypatch.delenv("POE2_SEARCH_MAIN_RULE", raising=False)
+    search, build = _press_search(monkeypatch, named=True)
+    search._press_one("Poisonburst Arrow", {"index": 2}, 0.0)
+    assert build.rate == 2.0 and "starves_main" not in search.press_rows["Poisonburst Arrow"]
+    monkeypatch.setenv("POE2_SEARCH_MAIN_RULE", "half")
     search, build = _press_search(monkeypatch, named=True)
     search._press_one("Poisonburst Arrow", {"index": 2}, 0.0)
     assert build.rate == 1.0  # (2.0 scores higher but gives Plague Bearer 0% of the player's time: MODEL15's bt32)

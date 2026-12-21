@@ -24,7 +24,9 @@ def test_a_waiting_request_still_validates():
     from builder.request.schema import BuildRequest
 
     request = BuildRequest.model_validate(body)
-    assert request.main_skill == "Kelari's Deception" and request.max_buttons == 2
+    # (MAINRULE5, FIX FOR TRAIN188 (f)) its main_skill folds into the required skills, first (MAINRULE2; THE USER 19 Dec)
+    assert request.main_skill is None and request.require.skills[:1] == ["Kelari's Deception"]
+    assert request.max_buttons == 2
 
 
 def test_a_request_needing_a_1_0_preview_unique_compiles(tmp_path, monkeypatch):

@@ -69,14 +69,19 @@ def test_gems_candidates_leave_out_a_skill_ban():
 
 def test_request_validation():
     assert BuildRequest().skill_banned_supports == []  # old requests: no field, today's behaviour
-    with pytest.raises(ValidationError, match="neither the main skill nor a required skill"):
+    with pytest.raises(ValidationError, match="banned from Arc, which isn't a required skill"):  # (MAINRULE5, FIX FOR TRAIN188 (f): MAINRULE2's one list, THE USER 19 Dec: no main skill to name)
         BuildRequest(skill_banned_supports=[{"skill": "Arc", "supports": ["Chain"]}])
     with pytest.raises(ValidationError, match="both pinned to Arc and banned from it"):
         BuildRequest(main_skill="Arc", skill_supports=[{"skill": "Arc", "supports": ["Chain"]}],
                      skill_banned_supports=[{"skill": "Arc", "supports": ["Chain"]}])
-    with pytest.raises(ValidationError, match="required in the main skill's group and banned"):
-        BuildRequest(main_skill="Arc", require={"supports": ["Chain"]},
-                     skill_banned_supports=[{"skill": "Arc", "supports": ["Chain"]}])
+    # (MAINRULE5, FIX FOR TRAIN188 (f)) no main skill since MAINRULE2 (THE USER 19 Dec: one list): the search picks the
+    # central skill whose group takes the required supports, so a support required AND banned from one required skill is
+    # no contradiction the request can see; the search keeps it out of Arc's group (pins.banned_in in Gems.candidates,
+    # pins.guard) and the end check says where it went. (schema's "required in the main skill's group" check reads
+    # main_skill, None now: never raised)
+    accepted = BuildRequest(main_skill="Arc", require={"supports": ["Chain"]},
+                            skill_banned_supports=[{"skill": "Arc", "supports": ["Chain"]}])
+    assert accepted.main_skill is None and accepted.require.skills == ["Arc"]
     # pinned to one skill, banned from another: fine
     BuildRequest(main_skill="Arc", require={"skills": ["Spark"]}, skill_supports=[{"skill": "Spark", "supports": ["Chain"]}],
                  skill_banned_supports=[{"skill": "Arc", "supports": ["Chain"]}])

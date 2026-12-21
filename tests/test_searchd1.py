@@ -161,10 +161,13 @@ def test_the_continue_route_builds_the_request_from_the_saved_result(tmp_path, m
     request = started[-1]
     assert request.seed_code == "eNoLAAAAAA" and request.effort_minutes == 3 and request.focus is None
     assert request.origin.kind == "continue" and request.origin.dps == 1234.0 and request.name == "Spear (continued)"
-    assert request.main_skill == "Explosive Spear"  # (the request's own; one naming none gets the result's)
+    # (MAINRULE5, FIX FOR TRAIN188 (f); MAINRULE2's one list) the request's own skill stays required, and the run is set
+    # up around the result's own central skill (origin.central_skill, the search's choice, never a requirement)
+    assert request.main_skill is None and request.require.skills == ["Explosive Spear"]
+    assert request.origin.central_skill == "Spark"
     (tmp_path / "r3.json").write_text(json.dumps({**saved, "request": BuildRequest().model_dump(mode="json")}), encoding="utf-8")
     post(result="r3.json")
-    assert started[-1].main_skill == "Spark"
+    assert started[-1].require.skills == [] and started[-1].origin.central_skill == "Spark"
     post(result="r1.json", minutes=2, focus={"kind": "slot", "slot": "Boots"})
     request = started[-1]
     assert request.focus.slot == "Boots" and request.origin.kind == "focus" and request.name == "Spear (one part: Boots)"
