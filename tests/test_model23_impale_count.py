@@ -46,7 +46,9 @@ def test_his_vile_intrusion_counts_the_game_files_and_rows_the_patch_notes(monke
     LedgerImpaleCountNotes and models.impale_model rows it."""
     from builder.search import models
 
-    assert 'output.LedgerImpaleCountNotes = math.max(1 + num(gem["number_of_additional_impaled_debuffs_to_apply"]),' in LUA
+    # (MECHR55 row 4) the notes' row reads the additional count from before PBEXPORT4's fold of the gem's X
+    assert 'output.LedgerImpaleCountNotes = math.max(1 + additionalOwn, perLevel, times)' in LUA
+    assert 'local additionalOwn = num(gem["number_of_additional_impaled_debuffs_to_apply"])' in LUA
     assert '"LedgerImpaleCount", "LedgerImpaleCountNotes", "LedgerImpaleExtract"' in LUA
     assert "LedgerImpaleCountNotes" in models.IMPALE_FIELDS
     row = {"AverageHit": 100.0, "TotalDPS": 200.0, "CritChance": 0.0, "LedgerImpaleChance": 100.0,

@@ -5062,6 +5062,8 @@ local function setImpale(env)
 	-- Impaling Blade III and Cluster Trap 3, the rest 1; the overlay maps it to ImpaleChance 100, tools/pbexport/
 	-- stat_maps_10.txt): X - 1 more Impales a hit, read below as additional ones. Absent from PoB's 0.5 data (checked:
 	-- vendor Data/Skills, 26744644 Stats), so 0.5 is unchanged.
+	-- (MECHR55 row 4) the additional count before this fold, for the notes' row below (LedgerImpaleCountNotes)
+	local additionalOwn = num(gem["number_of_additional_impaled_debuffs_to_apply"])
 	gem["number_of_additional_impaled_debuffs_to_apply"] = num(gem["number_of_additional_impaled_debuffs_to_apply"])
 		+ math.max(0, num(gem["inflict_impale_X_times_on_hit"]) - 1)
 
@@ -5134,8 +5136,9 @@ local function setImpale(env)
 		end
 		local perLevel = num(gem["inflict_impale_X_times_on_hit"]) - constant
 		if leveled and constant > 0 and perLevel > 0 then
-			output.LedgerImpaleCountNotes = math.max(1 + num(gem["number_of_additional_impaled_debuffs_to_apply"]),
-					perLevel, times)
+			-- (MECHR55 row 4; TRAIN180's model10 x main finding: PBEXPORT4's fold above put the gem's whole X into the
+			-- additional count, so this row read the headline, 2 / 3 / 4: the count before that fold)
+			output.LedgerImpaleCountNotes = math.max(1 + additionalOwn, perLevel, times)
 				+ math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraCount"))
 		end
 	end
