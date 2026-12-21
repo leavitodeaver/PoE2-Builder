@@ -1910,6 +1910,14 @@ class Run:
                                              getattr(self, "not_central", None))
         for line in required_view.get("lines") or []:
             self.notes.append(line)
+        from builder.request.constraints import meta_socketed
+        from builder.search.skeletons import is_button
+
+        gems = getattr(getattr(self, "ctx", None), "gems", None) or {}  # (a stand-in Run may carry none)
+        socketed = meta_socketed(list(mains), gems) if gems else set()
+        buttons = {n for n in mains if n in gems and is_button(gems[n]) and n not in socketed}
+        for line in required_time_flags(mains, final, buttons):  # (MAINRULE5: the manager's 06:46 decision 1)
+            self.notes.append(line)
         alternative = None  # (ADVICE1's 25% advice is retired: the variants replace it)
         unpaid_row, named_unpaid = named_main_unpaid(setup, final)  # (FINALIZE7: can't be cast)
         if unpaid_row is not None:
@@ -2444,6 +2452,53 @@ def request_mains(request: Any) -> list[str]:
     """(MAINRULE2) The request's REQUIRED skills (involvement.required_of: require.skills, an old main folded in first),
     [] with none."""
     return involvement_mod.required_of(request)
+
+
+# (MAINRULE5; the manager's 21 Dec 06:46 decision 1, THE USER may overrule) a press rate that gives a required skill no
+# time isn't refused by default (a required movement skill, Leap Slam, isn't forced into the boss rotation at a DPS cost:
+# FINALIZE4's guard stays an A/B under POE2_SEARCH_MAIN_RULE); the results FLAG it instead, beside the out-damaged flag.
+# Judged only for skills that take the player's time, from the delivered build's time ledger (models.player_time_ledger's
+# note in final["assumptions"]) and press choices (final["press_choices"]): the central skill with no share of the fight
+# (and not one that keeps its whole rate), or a required skill whose pressed group(s) were granted no time / uses or
+# whose chosen press rate is 0. A required skill that takes no presses (a persistent buff, a triggered or granted skill)
+# isn't judged by time. NO_TIME_MIN: a share of the fight, "none" within float noise (inner.NAMED_MAIN_TIME_MIN's)
+NO_TIME_MIN = 1e-6
+TIME_LEDGER_LABEL = "The player's time, shared out*"
+
+
+def required_time_flags(required: list[str], final: dict, buttons: set[str] | None = None) -> list[str]:
+    """(MAINRULE5) One FLAG line for each required skill that gets no time in the boss fight (see NO_TIME_MIN's note).
+    `buttons`: the required skills the player presses (skeletons.is_button, a spell socketed in a required meta left
+    out): one the time ledger doesn't name at all (no pressed group, use, deducted or charged time, press choice) and
+    that isn't the central skill gets no time either (not in the boss rotation)."""
+    if not required:
+        return []
+    note = next((n for n in final.get("assumptions") or [] if isinstance(n, dict) and n.get("label") == TIME_LEDGER_LABEL
+                 and isinstance(n.get("shares"), dict)), None)
+    shares = (note or {}).get("shares") or {}
+    choices = final.get("press_choices") or {}
+    central = (final.get("skeleton") or {}).get("main_skill") if isinstance(final.get("skeleton"), dict) else None
+    lines = []
+    for skill in required:
+        why = None
+        if skill == central:
+            if note is not None and "main" in shares and not shares.get("free") and number(shares["main"]) <= NO_TIME_MIN:
+                why = "it is the skill the build is set up around, but the other presses take all of the fight's time"
+        else:
+            pressed = {k: number(v) for k, v in (shares.get("presses") or {}).items()
+                       if str(k) == skill or str(k).startswith(f"{skill} (group ")}
+            uses = {k: number(v) for k, v in (shares.get("uses") or {}).items() if str(k).split("|", 1)[-1] == skill}
+            if skill in choices and number(choices[skill]) <= NO_TIME_MIN:
+                why = "the search chose to press it 0 times (more boss DPS without it)"
+            elif pressed and all(t <= NO_TIME_MIN for t in pressed.values()) and all(u <= NO_TIME_MIN for u in uses.values()):
+                why = "its presses were granted none of the fight's time (the other skills take it all)"
+            elif (note is not None and skill in (buttons or ()) and not pressed and not uses and skill not in choices
+                  and not any(skill in str(k) for part in ("deducted", "charged") for k in (shares.get(part) or {}))):
+                why = "it isn't part of the boss rotation the search plays (no presses of it are counted)"
+        if why:
+            lines.append(f"FLAG: required {skill} gets no time in the boss fight: {why}. It is kept in the build as you "
+                         "asked (for use outside the boss rotation, such as movement); its boss DPS counts none of it.")
+    return lines
 
 
 def required_skills_view(required: list[str], inv: dict | None, pooled: dict | None, final: dict,
