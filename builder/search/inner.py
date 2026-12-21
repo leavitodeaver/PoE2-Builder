@@ -8115,7 +8115,8 @@ def seed_task(engine: Any, report: Any, payload: dict) -> dict:
     """The skeleton of the request's PoB code, or why it can't be one."""
     ctx = context_for(payload)
     found, notes = code_skeletons(engine, ctx, codes.decode(ctx.request.seed_code),
-                                  free_main=list(payload.get("screen_shortlist") or []))
+                                  free_main=list(payload.get("screen_shortlist") or []),
+                                  screened_required=list(payload.get("screen_required") or []))  # (MAINRULE5)
     return {"skeleton": found[0].as_dict() if found else None, "others": [s.as_dict() for s in found[1:]],
             "notes": notes}
 
@@ -8131,7 +8132,7 @@ def code_skeleton(engine: Any, ctx: Context, xml: str, central: str | None = Non
 
 
 def code_skeletons(engine: Any, ctx: Context, xml: str, free_main: list | None = None,
-                   central: str | None = None) -> tuple[list[Skeleton], list[str]]:
+                   central: str | None = None, screened_required: list | None = None) -> tuple[list[Skeleton], list[str]]:
     """code_skeleton's import path with every seeded start (SEARCHD4: seed_skeletons, the re-plan's other start after
     the first), each with the import_points; ([], why) when the request rules the build out. `free_main` (seed_task's:
     the screen shortlist) adds the free choice of main skill when the request names none (SEARCHD4; THE USER 28 Nov);
@@ -8144,7 +8145,8 @@ def code_skeletons(engine: Any, ctx: Context, xml: str, free_main: list | None =
     found, notes = seed_skeletons(ctx, facts, central) if central else seed_skeletons(ctx, facts)  # (SEARCHD4: the re-plan's other seeded start after the first)
     if found and free_main is not None and not ctx.request.main_skill and not ctx.request.focus             and not getattr(getattr(ctx.request, "origin", None), "central_skill", None):  # (MAINRULE2: Continue)  # (SEARCHD4: a free
         readings = paste_readings(engine, facts, found[0].main_skill)  # choice; never in a focus run)
-        free, said = free_main_skills(ctx, facts, found[0], readings, free_main)
+        free, said = free_main_skills(ctx, facts, found[0], readings, free_main,
+                                      screened_required=screened_required)  # (MAINRULE5: each required damage skill)
         found, notes = found + free, notes + said
         engine.call("loadXml", xml=xml)  # (the readings moved the main group)
         pasted_items.correct_loaded(engine.call, ctx.unique_gaps)  # (SEEDFIX1)

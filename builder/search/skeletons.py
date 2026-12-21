@@ -662,8 +662,38 @@ def paste_main_candidates(facts: dict, saved: str | None) -> list[str]:
     return names
 
 
+# (MAINRULE5; the manager's 21 Dec 06:26 decision on MAINRULE5's Q4, THE USER may overrule) an import gives each
+# REQUIRED skill that deals damage its own seeded start, so the search tries it as the central skill (MAINRULE2's flag +
+# variant needs a reading built around it; DPS first). Since MAINRULE2's fold a required skill got one only through the
+# paste's top FREE_MAIN_FROM_PASTE by PoB reading or the shortlist's first FREE_MAIN_FROM_SCREEN. "Deals damage": PoB's
+# reading with its paste group as main above 0 (paste_readings, already read: no extra settle) or the screen's reading
+# above 0 (Run.skeletons' required_ranked, payload["screen_required"]); a required utility skill (both 0) gets none, and a
+# required skill read by neither says so. These starts don't count against the caps. POE2_SEED_REQUIRED_STARTS=0: before
+SEED_REQUIRED_STARTS = os.environ.get("POE2_SEED_REQUIRED_STARTS", "1") != "0"
+
+
+def required_damage_starts(ctx: Context, saved: str | None, readings: dict[str, float],
+                           screened: list[str] | None) -> tuple[list[str], list[str]]:
+    """(MAINRULE5) (the required skills, other than the code's saved main, that deal damage by the paste's or the screen's
+    reading, in the request's order; the required skills neither read). [] when off."""
+    if not SEED_REQUIRED_STARTS:
+        return [], []
+    from builder.search import involvement
+
+    screened_set = {str(n).lower() for n in screened or ()}
+    damage, unread = [], []
+    for name in involvement.required_of(ctx.request):
+        if name == saved:
+            continue
+        if readings.get(name, 0.0) > 0 or name.lower() in screened_set:
+            damage.append(name)
+        elif name not in readings:
+            unread.append(name)
+    return damage, unread
+
+
 def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[str, float],
-                     shortlist: list[str]) -> tuple[list[Skeleton], list[str]]:
+                     shortlist: list[str], screened_required: list[str] | None = None) -> tuple[list[Skeleton], list[str]]:
     """(SEARCHD4) The other seeded starts of an import whose request names no main skill: the paste's damaging groups
     (paste_main_candidates, the FREE_MAIN_FROM_PASTE best by `readings`, PoB's DPS with that group as main; a group PoB
     reads 0 still goes in while there's room: our models may count what PoB doesn't), then the screen's shortlist
@@ -671,9 +701,11 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
     here (the caller checks). Skills the request bans or that can't be a main skill drop out with their reasons."""
     if ctx.request.main_skill or central_of(ctx.request):  # (MAINRULE2: a Continue run keeps its central skill)
         return [], []
+    required, unread = required_damage_starts(ctx, saved.main_skill, readings, screened_required)
     paste = sorted(paste_main_candidates(facts, saved.main_skill), key=lambda n: -readings.get(n, 0.0))
+    paste = [n for n in paste if n not in required]
     picked = paste[:FREE_MAIN_FROM_PASTE]
-    picked += [n for n in shortlist if n != saved.main_skill and n not in picked][:FREE_MAIN_FROM_SCREEN]
+    picked += [n for n in shortlist if n != saved.main_skill and n not in picked and n not in required][:FREE_MAIN_FROM_SCREEN]
     starts, notes = [], []
     # (SEARCHB32, F28's import path: SEARCHB31's bf2152019 left it) a required martial weapon keeps the extra starts to
     # the attacks that use it, as Run.skeletons keeps the screen's (screen_rank.weapon_filter; none qualifying: unchanged)
@@ -689,6 +721,11 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
             notes.append(f"a required {' and '.join(wielded)}: the other starts are among the attacks that use it "
                          f"({', '.join(kept)}), so the weapon's lines pay off the main")
         picked = kept
+    picked = required + picked  # (MAINRULE5: required damage skills first, past the weapon filter: the user's skills)
+    if unread:
+        notes.append("no reading told whether " + ", ".join(unread) + " (required) deals damage (not in your code's "
+                     "skill groups and not reached by the skill screen), so the search doesn't also start from your code "
+                     "with it as the main skill")
     labels = {saved.label}
     for name in picked:
         if name in ctx.compiled.filters.forbidden_gems or name in UNCAPPED_MAIN or name in SCREEN_HELD:
@@ -698,6 +735,10 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
             if skeleton.label not in labels:
                 labels.add(skeleton.label)
                 starts.append(skeleton)
+    own = [s.main_skill for s in starts if s.main_skill in required]
+    if own:  # (MAINRULE5)
+        notes.append("each required skill that deals damage also gets its own start from your code, as the skill the "
+                     "build is set up around: " + ", ".join(own))
     if starts:
         notes.append("no main skill was named, so the search also starts from your code with "
                      + ", ".join(s.main_skill for s in starts) + f" as the main skill (your code was saved on "

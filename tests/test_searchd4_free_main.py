@@ -161,3 +161,35 @@ def test_an_import_with_no_main_skill_starts_from_the_shortlist_too_and_the_lack
     again = seed_task(engine, None, named)
     assert again["skeleton"]["main_skill"] == "Spark"
     assert "Arc" in [s["main_skill"] for s in again["others"]]
+
+
+def test_each_required_damage_skill_gets_its_own_seeded_start(monkeypatch):
+    """(MAINRULE5; the manager's 21 Dec 06:26 decision, THE USER may overrule) an import gives each REQUIRED skill that
+    deals damage (PoB's paste reading above 0, or the screen's) its own seeded start, past the paste / screen caps; a
+    required utility skill (read 0) gets none; one neither read says so. Before, a required skill got one only inside
+    the caps (FREE_MAIN_FROM_PASTE best paste readings, FREE_MAIN_FROM_SCREEN of the shortlist)."""
+    from builder.search import skeletons
+
+    paste = ["Frostbolt", "Ice Nova", "Arc", "Flame Wall", "Lightning Warp"]
+    code = facts(*paste)
+    readings = {"Frostbolt": 50.0, "Ice Nova": 40.0, "Arc": 30.0, "Flame Wall": 1.0, "Lightning Warp": 0.0}
+    ctx = ctx_for(require={"skills": ["Flame Wall", "Lightning Warp", "Fireball"]})
+    saved, _ = seed_skeleton(ctx, code)
+    assert saved.main_skill == "Spark"
+    starts, notes = free_main_skills(ctx, code, saved, readings, ["Comet"], screened_required=["Fireball"])
+    names = [s.main_skill for s in starts]
+    print(names, notes)
+    # Flame Wall (paste reading 1 > 0) and Fireball (the screen read it) first, then the caps' own picks as before
+    assert names[:2] == ["Flame Wall", "Fireball"]
+    assert names[2:] == ["Frostbolt", "Ice Nova", "Arc", "Comet"][:len(names) - 2]
+    assert "Lightning Warp" not in names  # (a required utility skill: PoB reads it 0, the screen didn't)
+    assert any("own start" in n and "Flame Wall, Fireball" in n for n in notes)
+    # a required skill neither the paste nor the screen read: no start, said
+    unread_ctx = ctx_for(require={"skills": ["Comet"]})
+    starts, notes = free_main_skills(unread_ctx, code, saved, readings, [], screened_required=[])
+    assert "Comet" not in [s.main_skill for s in starts] and any("Comet (required)" in n for n in notes)
+    # the switch off: as before (inside the caps only)
+    monkeypatch.setattr(skeletons, "SEED_REQUIRED_STARTS", False)
+    starts, _ = free_main_skills(ctx, code, saved, readings, ["Comet"], screened_required=["Fireball"])
+    assert [s.main_skill for s in starts][:3] == ["Frostbolt", "Ice Nova", "Arc"] and "Fireball" not in [
+        s.main_skill for s in starts]

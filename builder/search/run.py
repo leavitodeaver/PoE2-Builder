@@ -1133,6 +1133,9 @@ class Run:
                             "the main skill was chosen from the setups screened in time" if shortlist or not SCREEN_TIMEOUT
                             else "time ran out before any setup screened dealt damage, so no main skill was chosen")
         self.payload["screen_shortlist"] = shortlist  # (SEARCHD4: an import's free main skill starts from these too)
+        # (MAINRULE5; the manager's 21 Dec 06:26 decision) the required skills the screen read dealing damage: an import
+        # gives each its own seeded start (skeletons.free_main_skills' `required`)
+        self.payload["screen_required"] = list(required_ranked)
         self.emit("status", message="Shortlisted main skills: " + (", ".join(shortlist) or "none"))
         if not shortlist:
             if SCREEN_TIMEOUT and screened < len(screen) and not self.should_cancel():
