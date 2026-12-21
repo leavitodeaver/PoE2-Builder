@@ -7869,6 +7869,40 @@ def _group_attack(build: Build, group: dict, trigger: str, skip=()) -> bool:
     return _is_attack(build, src["name"]) if src else False
 
 
+def side_ground_pay(build: Build, main: models.Skill | None) -> None:
+    """(MECHR50 row 4; conditions.SIDE_SHOCKED_GROUND's note) Records, for the player-time ledger's pay only (press_add,
+    nothing added to the DPS: the Shock itself is the conditions' boss Shocked state, weighed by its uptime), what a
+    pressed side Shocked Ground skill's ground is worth at its ASKED uses: the build's DPS without its Shock x the
+    Shock's 20% increased damage taken (KeywordPopups Shock; the build's Shock-magnitude modifiers not read here, the
+    lower reading) x the share of the fight its ground covers the boss (conditions._covered x bosses' stay share,
+    MEDIUM-LOW as the ground's own reading). Other Shock sources on the boss aren't netted out (an OVERCOUNT of its pay
+    where the boss is Shocked anyway, said in the note of the ground)."""
+    if not conditions_mod.SIDE_SHOCKED_GROUND or not models.PLAYER_TIME or main is None:
+        return
+    press = getattr(build.objective, "press_scales", None) or {}
+    # (a plain copy of the press choices drops the ledger's fits: models.PressChoices, so the ASKED uses)
+    grounds = conditions_mod.side_shocked_grounds(build, dict(models.press_choices(build)))
+    if not grounds:
+        return
+    shocked = getattr(build, "shocked_ground_up", None) or (0.0, "")
+    now = min(max(models.number(shocked[0]), 0.0), 1.0)
+    magnitude = conditions_mod.SHOCKED_GROUND_MAGNITUDE / 100.0
+    try:
+        whole = models.number(build.objective.dps(build.stats))
+    except Exception:  # noqa: BLE001 (a stand-in build)
+        return
+    base = whole / (1.0 + magnitude * now)  # (the build's DPS without the ground's Shock)
+    main_index = (build.main_group() or {}).get("index")
+    adds = build.__dict__.setdefault("press_adds_next", {})
+    for index, name, uses, seconds, _how in grounds:
+        # (press_add's record, written here at the ASKED uses whatever the ledger granted: press_add skips a group granted
+        # 0, so a ground worth nothing until it wins time could never win it, REFBUILD3's self-keeping 0)
+        if name not in press or index == main_index:
+            continue
+        key = (index, "SideShockedGround")
+        adds[key] = adds.get(key, 0.0) + base * magnitude * conditions_mod._covered(uses, 1.0, seconds)
+
+
 def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Fan the Flames (GEM23's models.fan_the_flames_model): in each enabled group holding the
     triggered explosion, the supported skill's hits a second (_skill_hits), the explosion's row (cooldown, damage a use),
@@ -15621,6 +15655,7 @@ class Assumptions:
         hand_notes += shred_notes
         for note in shred_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
+        side_ground_pay(build, main)  # (MECHR50 row 4: a side Shocked Ground's worth, for the ledger's pay only)
         flames, flames_notes = fan_the_flames(build, main)  # (GEM23: on hits vs an Ignited boss; PoB's entry out of Full DPS)
         hand_mods += [models.added_input("FanTheFlames", flames)] if flames > 0 else []
         hand_notes += flames_notes

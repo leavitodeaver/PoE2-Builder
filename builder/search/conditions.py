@@ -14596,6 +14596,48 @@ def shocked_ground_radius(name: str, stats: dict) -> float:
     return radius
 
 
+# (MECHR50 row 4; REFBUILD3 U3 / row 22, an UNDERCOUNT on THE USER's build) A Shocked Ground skill used from a SIDE
+# group (Blade Conduit beside a Tear Through Reality main: THE USER's step 3, "Blade Conduit on the boss for Shocked
+# Ground, and Cyclone through it") laid ground no reader counted: shocked_ground read only the main skill's own ground
+# ("Labelled, not counted: ground from a skill other than the main one"), so the ground was worth nothing, the time
+# ledger priced Blade Conduit as its nova alone and granted it 0. (checked, by meaning: every Shocked Ground reader in
+# builder / engine (conditions' _sg_* keys: the main's, Shocking Leap, the "chance on Shocking" and trail lines, Charged
+# Mark, Thunderous Leap / Impact, Death Storm; the beast's grounds; mechr1.sevira_side_grounds is Sevira's Devotion's
+# Ignited / Chilled ground, not Shocked); the other open tips not searched past mech-r1 (UNVERIFIED there).) Now each
+# enabled side group's SHOCKED_GROUND_SKILLS skill lays its ground at its own use rate (skill_use_rate at the press
+# choices: the ledger's granted share, else its cooldown / duration / chosen presses, no source 0), for its useRates
+# duration (PoB's, with its duration modifiers), at the boss (as the main's: LOW; Astral Projection centres it there),
+# the boss walking out as the main's (ground_stay). Its Shock then feeds every Shocked reader (shock_share and
+# build.shocked_ground_up: the 'on Shocked Ground' lines, wind skills' boosts). The ground's value for the ledger's pay:
+# assumptions.side_ground_pay (press_add). Switch: POE2_SIDE_SHOCKED_GROUND=0.
+SIDE_SHOCKED_GROUND = os.environ.get("POE2_SIDE_SHOCKED_GROUND", "1") != "0"
+
+
+def side_shocked_grounds(build, choices=None) -> list[tuple[int, str, float, float, str]]:
+    """(MECHR50 row 4) [(group, skill, uses a second, ground seconds, how)] for each enabled side group's Shocked Ground skill
+    (SIDE_SHOCKED_GROUND's note); `choices` the press choices to read (default the build's)."""
+    try:
+        main = (build.main_group() or {}).get("index")
+        groups = build.groups()
+    except Exception:  # noqa: BLE001 (a stand-in build without groups)
+        return []
+    if choices is None:
+        choices = models.press_choices(build)
+    out = []
+    for group in groups:
+        if not group.get("enabled", True) or group.get("index") == main:
+            continue
+        for at, skill in enumerate(group.get("skills") or [], start=1):
+            name = skill.get("name")
+            if name not in SHOCKED_GROUND_SKILLS or skill.get("disabled"):
+                continue
+            row = (build.call("useRates", indices=[group["index"]], actives=[at])["rates"] or [{}])[0]
+            uses, why, _low = skill_use_rate(row, choices)
+            out.append((group["index"], name, max(number(uses), 0.0), max(number(row.get("duration")), 0.0),
+                        f"{number(uses):.3f} uses/s: {why}"))
+    return out
+
+
 def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
     """(share of the fight the boss stands in your Shocked Ground, how). Each ground is taken to be made at the boss and
     the boss to stay in it for its duration (LOW: bosses move, and the ground's radius isn't read). Sources combine as
@@ -14653,6 +14695,17 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
             radii.append((up0, radius))
         else:
             notes.append(f"{name}'s ground (no duration stat in its level stats: not counted, an undercount)")
+    for _group, name, rate, seconds, how in stats.get("_sg_side") or ():  # (MECHR50 row 4: SIDE_SHOCKED_GROUND's note)
+        if rate <= 0 or seconds <= 0:
+            notes.append(f"{name}'s ground from its own group ({how}: 0)")
+            continue
+        radius = shocked_ground_radius(name, stats)
+        up0 = _covered(rate, 1.0, seconds)
+        up = walk(up0, radius, seconds, rate)
+        parts.append(f"{name}'s ground from its own group ({how}; {seconds:.3g} s with its duration modifiers, "
+                     f"{radius:g} m): {up:.0%}")
+        off *= 1 - up
+        radii.append((up0, radius))
     if ms := number(stats.get("_sg_support")):
         crit = min(number(stats.get("CritChance")), 100.0) / 100.0
         up0 = _covered(uses * hit, crit, ms / 1000)
@@ -20379,6 +20432,7 @@ class Conditions:
                 stats["_sg_feed"] = self.ground_feed(texts, stats, names)
             stats["_sg_support"] = (number((main.get("supportStats") or {}).get(SHOCKED_GROUND_SUPPORT_STATS[0]))
                                     * (1 + ground_inc / 100))
+        stats["_sg_side"] = side_shocked_grounds(self.build) if SIDE_SHOCKED_GROUND else []  # (MECHR50 row 4)
         stats["_sg_charged_mark"] = self.charged_mark(stats) if CHARGED_MARK in names else None
         stats["_sg_death_storm"] = self.death_storm() if DEATH_STORM_SUMMON in names else None
         if any(BREAK_OVERGROWN.match(t.strip()) for t in texts):  # (MECH82: GEM16's overgrown_share, break_amount_scale)
