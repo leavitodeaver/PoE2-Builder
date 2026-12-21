@@ -1630,11 +1630,16 @@ function resultHeader(result) {
 // highest-DPS one found; a flagged required skill gets the best variant the search saw where it carries the damage
 function requiredSkillsView(view) {
   const table = view.table || {};
+  // (MAINRULE4, the manager's 05:00 decision) "Involved in" (overlapping: what a skill triggers / primes; the flags read
+  // it) beside "Own damage" (each source once: sums to 100%)
+  const hasOwn = (table.rows || []).some((r) => typeof r.own === "number");
   const rows = (table.rows || []).map((r) => el("tr", { class: r.flagged ? "flagged" : "" },
     el("td", {}, r.skill, r.required ? el("span", { class: "badge" }, "required") : null,
       r.flagged ? el("span", { class: "badge bad", title: "A skill the search added deals more damage than this one" }, "minor") : null),
     el("td", { class: "num" }, formatNumber(r.dps)),
     el("td", { class: "num" }, `${Math.round((r.share || 0) * 100)}%`),
+    ...(hasOwn ? [el("td", { class: "num" }, formatNumber(r.own || 0)),
+      el("td", { class: "num" }, `${Math.round((r.own_share || 0) * 100)}%`)] : []),
     el("td", { class: "hint" }, (r.parts || []).map((p) => `${p.name} ${formatNumber(p.dps)}${p.why ? ` (${p.why})` : ""}`).join(" · "))));
   const variants = (view.flagged || []).map((skill) => {
     const v = (view.variants || {})[skill];
@@ -1658,7 +1663,12 @@ function requiredSkillsView(view) {
     el("summary", {}, "Damage by skill" + ((view.flagged || []).length
       ? ` · ${view.flagged.join(", ")} flagged as a minor part (a flag, not a failure)` : "")),
     el("table", { class: "share-table" },
-      el("thead", {}, el("tr", {}, el("th", {}, "Skill"), el("th", {}, "Boss DPS"), el("th", {}, "Share"), el("th", {}, "Counts"))),
+      el("thead", {}, el("tr", {}, el("th", {}, "Skill"),
+        el("th", { title: "What it deals, triggers or primes; a source can count for several skills" }, hasOwn ? "Involved in" : "Boss DPS"),
+        el("th", {}, "Share"),
+        ...(hasOwn ? [el("th", { title: "Each source once, for the skill that deals it: sums to 100%" }, "Own damage"),
+          el("th", {}, "Own share")] : []),
+        el("th", {}, "Counts"))),
       el("tbody", {}, rows)),
     table.note ? el("p", { class: "hint" }, table.note + ".") : null,
     ...variants.filter(Boolean));

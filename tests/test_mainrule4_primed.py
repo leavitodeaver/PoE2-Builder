@@ -153,3 +153,27 @@ def test_no_chain_of_primes():
     weights = {"Despair": (1.0, "the main skill's own damage"),
                PROWESS: (1.0, "a payoff the main skill primes (Heavy Stun)")}
     assert involvement.primed_weight(prime, "Despair", weights)[0] == 0.0
+
+
+def test_own_column_sums_to_the_total_and_keeps_primes_out():
+    """(the manager's 05:00 decision) "own" counts each source once; "dps" (involved in) may overlap."""
+    required = [TTR, ARCHON, CYCLONE]
+    rows = _rows(required, [_prime()], {"Event Triggers": 40.0}, {"Event Triggers": {CYCLONE: 40.0}})
+    table = involvement.skill_table(rows, required)
+    by = {r["skill"]: r for r in table["rows"]}
+    assert sum(r["own"] for r in table["rows"]) == pytest.approx(table["total"], abs=0.5)
+    assert by[TTR]["own"] == pytest.approx(120.0, abs=0.1)  # (its own Ignite whole: the primed part stays its own)
+    assert by[ARCHON]["own"] == pytest.approx(50.0, abs=0.1)  # (Chayula's Will, its own group)
+    assert by[CYCLONE]["own"] == pytest.approx(70.0, abs=0.1)  # (its hits + its group's Event Triggers)
+    assert by[ARCHON]["dps"] > by[ARCHON]["own"]  # (involved in: + its part of TTR's Ignite)
+    assert sum(r["own_share"] for r in table["rows"]) == pytest.approx(1.0, abs=0.001)
+    assert "Own damage" in table["note"]
+
+
+def test_own_column_gives_an_added_skill_its_rest_and_spreads_pooled():
+    rows = [{"name": TTR, "dps": 60.0, "weight": 1.0, "why": "the main skill's own damage", "skill": TTR},
+            {"name": WILL, "dps": 30.0, "weight": 0.0, "why": "deals its damage on its own", "skill": WILL},
+            {"name": "Full DoT DPS", "dps": 10.0, "weight": 0.66, "why": "pooled", "skill": None}]
+    own = involvement.own_split(rows, [TTR])
+    assert own[TTR] == pytest.approx(60 + 10 * 60 / 90)
+    assert own[WILL] == pytest.approx(30 + 10 * 30 / 90)

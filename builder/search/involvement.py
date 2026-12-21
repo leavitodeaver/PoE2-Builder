@@ -303,6 +303,7 @@ def owned_weight(main: str, weights: dict[str, tuple[float, str]], parts: dict[s
 # source, so their builders get no primed credit (an UNDER of their share, said in the note).
 # POE2_INVOLVEMENT_PRIMED=0: no primed credit; POE2_INVOLVEMENT_OWNER_ROWS=0: an added source stays one row.
 PRIMED_ON = os.environ.get("POE2_INVOLVEMENT_PRIMED", "1") != "0"
+OWN_COLUMN = os.environ.get("POE2_INVOLVEMENT_OWN_COLUMN", "1") != "0"  # (MAINRULE4: the "own damage" column)
 OWNER_ROWS = os.environ.get("POE2_INVOLVEMENT_OWNER_ROWS", "1") != "0"
 # (the added sources whose name is no skill, so their owners take them as rows: Volcanic Eruption / Armour Explosion
 # from a group's hits, assumptions.EVENT_TRIGGERS_SOURCE. The djinn Commands and Foul Eye keep one row weighed by
@@ -632,6 +633,65 @@ SHARE_NOTE = ("each required skill's damage counts its own hits and damage over 
               "two required skills are both involved in counts for each, so the shares can sum past 100%")
 
 
+# (MAINRULE4; the manager's decision 21 Dec 05:00 on MAINRULE4's Q1, THE USER may overrule) TWO columns: "own damage",
+# each skill's own entries, every source counted once so the column sums to 100%; and "involved in", the overlapping
+# figure above (what it triggers / primes; the flags read it). A source goes to the required skills whose weight on it
+# isn't a primed payoff (its own, its own group's, a meta gem it feeds: their weights, at most 1 together); the rest to
+# the source's own skill; PoB's combined entries (no skill) spread over the skills by their own damage.
+OWN_NOTE = ("Own damage counts each source once, for the skill that deals it (its own hits and damage over time, and what "
+            "its own group triggers or grants), so that column sums to 100%; Involved in also counts what a skill "
+            "primes for others, so a source can count for several skills there")
+
+
+def own_split(rows: list[dict] | None, required: Iterable[str] | str | None) -> dict[str, float]:
+    """(MAINRULE4) {skill: its own damage} over rows (see OWN_NOTE); the values sum to the rows' total."""
+    if isinstance(required, str):
+        required = [required]
+    required = [m for m in dict.fromkeys(required or []) if m]
+    shown: dict[str, str] = {}
+    own: dict[str, float] = {}
+    pooled = 0.0
+
+    def add(skill: str, dps: float) -> None:
+        key = shown.setdefault(_skill_key(skill), skill)
+        own[key] = own.get(key, 0.0) + dps
+
+    for m in required:
+        shown.setdefault(_skill_key(m), m)
+    for r in rows or []:
+        dps = max(float(r.get("dps") or 0.0), 0.0)
+        if dps <= 0:
+            continue
+        skill = _skill_of(r)
+        if skill is None:
+            pooled += dps
+            continue
+        whys = r.get("whys") if isinstance(r.get("whys"), dict) else None
+        weights = _weights_of(r, required)
+        got: dict[str, float] = {}
+        for i, m in enumerate(required):
+            why = (whys or {}).get(m) if whys is not None else (r.get("why") if i == 0 else "")
+            if weights[m] > 0 and not str(why or "").startswith("a payoff"):
+                got[m] = weights[m]
+        if any(is_main(m, skill) for m in required):  # (a required skill's own entry: wholly its own)
+            got = {next(m for m in required if is_main(m, skill)): 1.0}
+        whole = sum(got.values())
+        if whole > 1.0:
+            got = {k: v / whole for k, v in got.items()}
+            whole = 1.0
+        for m, w in got.items():
+            add(m, dps * w)
+        if whole < 1.0:
+            add(skill, dps * (1.0 - whole))
+    if pooled > 0:
+        spread = sum(own.values())
+        if spread > 0:
+            own = {k: v + pooled * v / spread for k, v in own.items()}
+        else:
+            own[NO_SKILL] = own.get(NO_SKILL, 0.0) + pooled
+    return own
+
+
 def skill_table(rows: list[dict] | None, required: Iterable[str] | str | None) -> dict:
     """(MAINRULE2; THE USER 19 Dec, card "One list, flag + variant") The result's share table over rows (entry_rows /
     combine, the required skills as the mains): {"total", "rows": [{skill, required, dps, share, carries, flagged,
@@ -681,10 +741,24 @@ def skill_table(rows: list[dict] | None, required: Iterable[str] | str | None) -
         out.append({"skill": skill, "required": False, "dps": round(dps, 1),
                     "share": round(dps / total, 4) if total > 0 else 0.0, "carries": None, "flagged": None,
                     "parts": parts[:TABLE_PARTS]})
-    out.sort(key=lambda x: -x["dps"])
+    # (MAINRULE4, the manager's 05:00 decision) "own" / "own_share" beside the involved figure ("dps" / "share")
+    own = own_split(rows, required) if OWN_COLUMN else {}
+    keys = {_skill_key(x["skill"]): x for x in out}
+    for skill, dps in own.items():
+        if _skill_key(skill) not in keys and dps > 0:  # (a skill with own damage only: shown with no involved part)
+            keys[_skill_key(skill)] = {"skill": skill, "required": False, "dps": 0.0, "share": 0.0, "carries": None,
+                                       "flagged": None, "parts": []}
+            out.append(keys[_skill_key(skill)])
+    if OWN_COLUMN:
+        for x in out:
+            o = sum(d for k, d in own.items() if _skill_key(k) == _skill_key(x["skill"]))
+            x["own"] = round(o, 1)
+            x["own_share"] = round(o / total, 4) if total > 0 else 0.0
+    out.sort(key=lambda x: (-x["dps"], -x.get("own", 0.0)))
     return {"total": round(total, 1), "rows": out,
             "flagged": [m["name"] for m in (v or {}).get("mains") or [] if m["flagged"]],
-            "bar": (v or {}).get("bar"), "bar_skill": (v or {}).get("bar_skill"), "note": SHARE_NOTE}
+            "bar": (v or {}).get("bar"), "bar_skill": (v or {}).get("bar_skill"),
+            "note": SHARE_NOTE + (f". {OWN_NOTE}" if OWN_COLUMN else "")}
 
 
 def enables(inv: dict | None, skill: str) -> list[tuple[str, str]]:
@@ -816,5 +890,5 @@ def check_row(main: str | Iterable[str], rep: dict) -> dict:
             "note": note, "rule": rule}
 
 
-__all__ = ["add_prime", "primed_uptimes", "primed_weight", "flammability_prime", "skill_table", "flag_text", "required_of", "rule_mode", "floor_on", "FLAG_LABEL", "classify", "weight_of", "share", "entry_rows", "report", "deficit", "check_row", "INVOLVED_SHARE",
+__all__ = ["own_split", "OWN_NOTE", "add_prime", "primed_uptimes", "primed_weight", "flammability_prime", "skill_table", "flag_text", "required_of", "rule_mode", "floor_on", "FLAG_LABEL", "classify", "weight_of", "share", "entry_rows", "report", "deficit", "check_row", "INVOLVED_SHARE",
            "NAMED_MAIN_SHARE", "LABEL", "combine", "verdict", "floor_short", "half_rule", "MAIN_RULE_SWITCH"]
