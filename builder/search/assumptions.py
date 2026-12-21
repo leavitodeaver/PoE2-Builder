@@ -6853,10 +6853,13 @@ def full_dps_entry(build: Build, name: str) -> float:
     entry_scales = getattr(objective, "entry_scales", None) or {}
     press = getattr(objective, "press_scales", None) or {}
 
+    from builder.search.objective import busy_back  # (MECHR50 row 1: the main's entry less dps()'s busy)
+
     def scaled(e: dict) -> float:
         scale = models.number(entry_scales.get(name, 1.0)) * models.number(
             press.get(models.press_key(name, e.get("source")), 1.0))
-        return models.number(e.get("dps")) * max(scale, 0.0)
+        back = busy_back(objective, e) if objective is not None else 0.0
+        return max(models.number(e.get("dps")) * max(scale, 0.0) - back, 0.0)
 
     return max((scaled(e) for e in entries or [] if e.get("name") == name), default=0.0)
 

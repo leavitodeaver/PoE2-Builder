@@ -221,7 +221,7 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
     press scales, on-death entries left out; outside Full DPS the main skill's own DPS) and the added sources (`owners`:
     {added source: {the skill dealing it: DPS}}, weighed by owned_weight)."""
     from builder.search.models import entry_count, number, press_key
-    from builder.search.objective import main_dps
+    from builder.search.objective import busy_back, main_dps
 
     main_gems = list(main_gems)
     rows: list[dict] = []
@@ -234,7 +234,7 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
             if name in on_death or source in on_death:
                 continue
             dps = number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses.get(
-                press_key(name, e.get("source")), 1.0)
+                press_key(name, e.get("source")), 1.0) - busy_back(objective, e)  # (MECHR50 row 1: dps()'s busy)
             w, why = weight_of(main, weights, name, source, main_gems)
             rows.append({"name": name if source == name else f"{name} ({source})", "dps": dps, "weight": w, "why": why})
     else:

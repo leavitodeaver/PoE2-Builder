@@ -9742,7 +9742,7 @@ def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[di
     source; outside Full DPS the main skill's own DPS. Shares of their sum (the headline's common factors: life,
     uptime, whole scale, apply to all alike)."""
     from builder.search.models import press_key
-    from builder.search.objective import main_dps
+    from builder.search.objective import busy_back, main_dps
 
     rows: dict[str, float] = {}
     if getattr(objective, "full", False):
@@ -9754,7 +9754,7 @@ def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[di
             if name in on_death or source in on_death:
                 continue
             dps = number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses.get(
-                press_key(name, e.get("source")), 1.0)
+                press_key(name, e.get("source")), 1.0) - busy_back(objective, e)  # (MECHR50 row 1: dps()'s busy)
             shown = name or e.get("label") or "an unnamed skill"  # (FIXUP2 row 3, F41: the bridge's label, shown only)
             key = shown if source == name else f"{shown} ({source})"
             rows[key] = rows.get(key, 0.0) + dps

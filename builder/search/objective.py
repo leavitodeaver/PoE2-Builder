@@ -1193,6 +1193,30 @@ POOLED_DOT_SIDE = os.environ.get("POE2_SEARCH_POOLED_DOT_SIDE", "1") != "0"
 MAIN_DOT_TIME = os.environ.get("POE2_SEARCH_MAIN_DOT_TIME", "1") != "0"  # (MECHR11: Objective.main_dot_time; =0 off)
 
 
+# (MECHR50 row 1; REFBUILD3 M-O0, an OVERCOUNT of the main's SHARE, not of the headline) The player-time ledger gives
+# the main skill's press scale back the objective's busy (models._player_time_ledger: own = base + objective + paid),
+# because Objective.dps takes main_dps x busy off Full DPS again: the headline nets to the main's own share. The
+# by-source readers (inner.dps_sources, involvement.entry_rows: the share table and the named-main involvement floor)
+# applied the scale but never took the busy off, so the main's entries read x(1 + busy): Tear Through Reality x1.133 at
+# the press round and x1.507 after a finish pass on THE USER's build (real PoB POE2T35601: busy 0.1331 = press_busy;
+# Full 100,799 + rescaled -7,430 - 47,461 x 0.1331 + added 13,049 = the 99,953 headline; the main's entries Ignite
+# 39,592 + hits 7,869 = main_dps 47,461). Now each of the main's Full DPS entries (its own name, or its source: its
+# ailments) shows its scaled DPS less its raw DPS x busy, as dps() counts it. Switch: POE2_SOURCES_BUSY_OFF=0.
+SOURCES_BUSY_OFF = os.environ.get("POE2_SOURCES_BUSY_OFF", "1") != "0"
+
+
+def busy_back(objective, entry: dict) -> float:
+    """(MECHR50 row 1: SOURCES_BUSY_OFF's note) What dps() takes off a Full DPS `entry` for the objective's busy: its raw
+    DPS x busy where it is the main skill's own entry (by name, or its ailments by source), else 0."""
+    main = getattr(objective, "main_entry", None)
+    if not SOURCES_BUSY_OFF or not main or not getattr(objective, "full", False):
+        return 0.0
+    if entry.get("source") != main and not (entry.get("name") == main and not entry.get("source")):
+        return 0.0
+    busy = objective.busy() if callable(getattr(objective, "busy", None)) else 0.0
+    return number(entry.get("dps")) * entry_count(entry.get("count")) * max(number(busy), 0.0)
+
+
 def main_dps(stats: dict) -> float:
     return max(per_second(stats), per_second(stats, "Minion."))
 
