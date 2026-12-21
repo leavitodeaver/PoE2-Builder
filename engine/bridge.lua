@@ -11779,6 +11779,11 @@ function bridge.useRates(args)
 				-- (MECHD33, A67-95) the row's granted effect id: Assumptions.press_mana leaves a Command row out of the
 				-- side groups' Mana only where item_presses charges that same Command (models.COMMAND_SKILL_IDS)
 				skillId = skill.activeEffect and skill.activeEffect.grantedEffect and skill.activeEffect.grantedEffect.id or nil,
+				-- (MECHR52) its cooldown doesn't recover while its buff lasts (the game's display_this_skill_cooldown_does_
+				-- not_recover_during_buff, PoB's flag NoCooldownRecoveryInDuration, read by PoB for its uptime output only,
+				-- CalcOffence 2153): models.buff_wait, a use each cooldown + duration
+				cooldownWaitsBuff = skill.skillModList and skill.skillModList:Flag(skill.skillCfg,
+					"NoCooldownRecoveryInDuration") or nil,
 				-- (MECHB10) a DetonatesAfterTime skill's fuse, PoB's DetonationTime (base x inc x more)
 				detonationTime = output.DetonationTime and jsonNumber(output.DetonationTime) or nil,
 				-- (R10 MECHBB3, R101-48: Earthquake's 1.0 fuse is a detonation time, but 0.5's data gives it no
@@ -13633,6 +13638,14 @@ function bridge.activeSkills(args)
 			computedCooldown = computed,
 			cooldownRecovery = computed and activeSkill.skillData.cooldown / computed
 				or calcLib.mod(activeSkill.skillModList, activeSkill.skillCfg, "CooldownRecovery"),
+			-- (MECHR52) its cooldown doesn't recover while its buff lasts (PoB's NoCooldownRecoveryInDuration; useRates'
+			-- cooldownWaitsBuff), and that buff's duration (PoB's base duration x its Duration mods, as CalcOffence's
+			-- output.Duration without the server-tick rounding; nil where it has none: Mana Tempest's storm, Demon Form):
+			-- models.different_skills_counts' use cycle
+			cooldownWaitsBuff = activeSkill.skillModList:Flag(activeSkill.skillCfg, "NoCooldownRecoveryInDuration") or nil,
+			buffWait = activeSkill.skillModList:Flag(activeSkill.skillCfg, "NoCooldownRecoveryInDuration")
+				and (activeSkill.skillData.duration or 0) > 0 and jsonNumber(activeSkill.skillData.duration
+				* calcLib.mod(activeSkill.skillModList, activeSkill.skillCfg, "Duration")) or nil,
 			generatesRemnants = types[SkillType.GeneratesRemnants] and true or false,
 			-- it consumes or targets corpses (the game's skill types; models.corpse_model)
 			corpses = (types[SkillType.TargetsDestructibleCorpses] or types[SkillType.TargetsDestructibleRareCorpses]

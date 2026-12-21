@@ -805,9 +805,9 @@ def cooldown_cycle_10(rate: dict) -> float:
     if (cooldown <= 0 or not rate.get("warcry") or not rules10.on() or number(rate.get("storedUses")) > 1
             or not getattr(models, "POB_COOLDOWN_AT_USE", True)
             or rate.get("cooldownTriggered") or rate.get("cooldownNoLimit")):
-        return cooldown
+        return cooldown + models.buff_wait(rate)  # (MECHR52: models.BUFF_WAIT)
     cast = number(rate.get("castRate"))
-    return cooldown + (1.0 / cast if cast > 0 else 0.0)
+    return cooldown + (1.0 / cast if cast > 0 else 0.0) + models.buff_wait(rate)
 
 
 def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple[float, str, bool]:
@@ -819,7 +819,11 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
     low = False
     fight_k = 1.0
     if cooldown > 0:
+        wait = models.buff_wait(rate)  # (MECHR52: models.BUFF_WAIT)
         each, why = repeats / cooldown, (f"its {cooldown:.2f} s cooldown" if cooldown == number(rate.get("cooldown"))
+                                         else f"its {cooldown - wait:.2f} s cooldown, which doesn't recover during its "
+                                         f"{wait:.2f} s buff: once each {cooldown:.2f} s" if wait > 0 and not
+                                         rate.get("warcry")
                                          else f"its cast + its {number(rate.get('cooldown')):.2f} s cooldown, "
                                          f"{cooldown:.2f} s (the cooldown starts when the cry does, 1.0)")
         # (RAMP4, family 12: in the real fight a cooldown skill is ready at the start: fight_ramp.cooldown_fight_rate;

@@ -457,6 +457,10 @@ class Skill:
     # (PARSE2) an Attack that can Repeat (bridge activeSkills repeatableAttack: Barrageable or Multicastable, not
     # NonRepeatable / Instant / Channelling / Triggered, KeywordPopups Repeat): lioneye_model
     repeatable_attack: bool = False
+    # (MECHR52) its cooldown doesn't recover while its buff lasts (bridge activeSkills cooldownWaitsBuff: PoB's
+    # NoCooldownRecoveryInDuration) and that buff's duration (bridge buffWait; 0 where it has none): BUFF_WAIT
+    cooldown_waits_buff: bool = False
+    buff_wait: float = 0.0
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -475,7 +479,8 @@ class Skill:
                    bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")),
                    raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime"),
                    None, number(raw.get("projectileMore")) or 1.0,
-                   bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved")), bool(raw.get("repeatableAttack"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
+                   bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved")), bool(raw.get("repeatableAttack")),
+                   bool(raw.get("cooldownWaitsBuff")), number(raw.get("buffWait"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -23062,6 +23067,19 @@ def mana_tempest_presses(skill: Skill, stats: dict, fight_seconds: float | None)
                               f"{on + off:.1f} s")
 
 
+def storm_periods(skills: list[Skill], stats: dict, fight_seconds: float | None) -> dict[str, float]:
+    """(MECHR52 row 1: COUNT_CYCLE's note) {storm skill: seconds between its presses} for the per-8 s counts, from
+    mana_tempest_presses (the press model's storm cycle): inf where it is pressed once a fight or never."""
+    if not STORM_PRESS:
+        return {}
+    out = {}
+    for s in skills:
+        if s.name in STORM_PRESS_SKILLS and not s.triggered:
+            uses, _ = mana_tempest_presses(s, stats, fight_seconds)
+            out[s.name] = 1.0 / uses if uses else math.inf
+    return out
+
+
 MANA_TEMPEST_LINGER = 2.0  # seconds (0.4.0's "linger for 2 seconds after leaving the Tempest"; the quality adds to it)
 
 
@@ -38032,6 +38050,9 @@ def press_use_rate(rate: dict, chosen: float | None = None) -> tuple[float, str,
     cooldown, duration = warcry_cooldown_cycle(rate), number(rate.get("duration"))  # (R10 MECHBB3: a cry's, line 854)
     if cooldown > 0:
         real, how, confidence = repeats / cooldown, f"on its {cooldown:.2f} s cooldown", "MEDIUM"
+        if (wait := buff_wait(rate)) > 0:  # (MECHR52: BUFF_WAIT)
+            how = (f"once each {cooldown:.2f} s: its {cooldown - wait:.2f} s cooldown, which doesn't recover during its "
+                   f"{wait:.2f} s buff (without the wait: {repeats / (cooldown - wait):.3g} a second)")
     elif duration > 0:
         presses, how = duration_press_rate(rate, chosen)
         real, confidence = repeats * presses, "MEDIUM"
@@ -44242,6 +44263,29 @@ DIFFERENT_WINDOW = 8.0
 TRIGGERED_BY_NAME = frozenset({"Charged Bolts", "Shade Whip"})
 # (R10 GEMR14) Shade Whip (NightmareStrikePlayer: UsedByDemonShade, skill_disabled_unless_cloned) is Nightmare's demons'
 # attack, never the player's: the same reading (r10_gemr1.NIGHTMARE's note)
+# (MECHR52 row 1; MECHR51's Next (b), an OVERCOUNT on per-8 s lines) a skill counts per 8 s when it is USED that often,
+# so the count reads each skill's real use cycle, not its bare cooldown: a pressed skill's period on family 10's
+# timeline (fight["first"][name][1]: the press model's own rate, record_first_use, so its caps are in it: Mana Tempest
+# once a storm, MECHR51's STORM_PRESS), else its cooldown + the buff its cooldown waits for (BUFF_WAIT), else, for a
+# storm skill, the storm cycle (Assumptions.different_periods: mana_tempest_presses on the build's Mana; none where the
+# storm outlasts the fight's Mana drain: once a fight, never twice in 8 s). Before, Mana Tempest's 1 s cooldown counted
+# it in every 8 s while its cooldown can't come back while its storm is up. Not read: stepping out of the storm and
+# recasting it each 8 s to feed the count (a play that ends the storm each time; named in the note).
+# POE2_COUNT_CYCLE=0: the bare cooldown, as before.
+COUNT_CYCLE = os.environ.get("POE2_COUNT_CYCLE", "1") != "0"
+
+
+def use_every(s: Skill, periods: dict[str, float] | None = None) -> float:
+    """Seconds between `s`'s uses for the per-8 s counts (COUNT_CYCLE's note): `periods`' (a storm cycle), else its
+    cooldown over its recovery, plus the buff its cooldown waits for; 0 for no cooldown."""
+    cooldown = number(s.cooldown) / (s.cooldown_recovery or 1.0)
+    if not COUNT_CYCLE:
+        return cooldown
+    if periods and s.name in periods:
+        return periods[s.name]
+    if cooldown > 0 and BUFF_WAIT and s.cooldown_waits_buff:
+        cooldown += max(s.buff_wait, 0.0)
+    return cooldown
 
 
 # (RAMP5, RAMP4's (5) 2: an OVERCOUNT on short fights) a cooldown skill counted per 8 s was held as used within 8 s from
@@ -44253,14 +44297,18 @@ TRIGGERED_BY_NAME = frozenset({"Charged Bolts", "Shade Whip"})
 # floors (ModStore.lua EvalMod's m_floor), so it keeps the steady whole count: a GAP, an OVERCOUNT on short fights where
 # a spell's first use comes late (labelled in its note).
 def different_counts_real(skills: list[Skill], names: list[str], window: float, fight: dict | None,
-                          main: Skill | None) -> tuple[float, list[str]]:
-    """(the real fight's mean count of `names` used within `window` s, words) (RAMP5; the note above)."""
+                          main: Skill | None, periods: dict[str, float] | None = None) -> tuple[float, list[str]]:
+    """(the real fight's mean count of `names` used within `window` s, words) (RAMP5; the note above). (MECHR52) each
+    skill's period: its own on family 10's timeline where known, else use_every's."""
     from builder.search import fight_ramp  # noqa: PLC0415
 
     total, words = 0.0, []
     for name in names:
         s = next((k for k in skills if k.name == name), None)
-        every = number(s.cooldown) / (s.cooldown_recovery or 1.0) if s is not None and s.cooldown else 0.0
+        every = use_every(s, periods) if s is not None and s.cooldown else 0.0
+        known = ((fight or {}).get("first") or {}).get(name) if COUNT_CYCLE else None
+        if known and number(known[1]) > 0 and every > 0:
+            every = max(every, number(known[1]))  # (the press model's period: never sooner than its cycle)
         real = (fight_ramp.cooldown_recent_count(fight, name, every, window)
                 if every > 0 and not (main is not None and name == main.name) else None)
         if real is None:
@@ -44271,23 +44319,23 @@ def different_counts_real(skills: list[Skill], names: list[str], window: float, 
     return total, words
 
 
-def different_skills_counts(skills: list[Skill], main: Skill | None, persistent: set[str], fight: dict | None = None
-                            ) -> tuple[list[dict], list[dict]]:
+def different_skills_counts(skills: list[Skill], main: Skill | None, persistent: set[str], fight: dict | None = None,
+                            periods: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
     """The different Non-Instant Spells and Attacks the build uses per 8 s, as model inputs (see above). `fight`: family
-    10's real-fight context (fight_ramp.recent_fight), None for the steady counts."""
+    10's real-fight context (fight_ramp.recent_fight), None for the steady counts. `periods` (MECHR52): storm skills'
+    cycles (use_every)."""
     def used(s: Skill, window: float = DIFFERENT_WINDOW) -> bool:
         if (s.triggered or s.name in TRIGGERED_BY_NAME or s.name in persistent or (s.cast_time or 0.0) <= 0
                 or cast_by_totem(skills, s)):
             return False
         if main is not None and s.name == main.name:
             return True
-        cooldown = number(s.cooldown) / (s.cooldown_recovery or 1.0)
-        return cooldown <= window
+        return use_every(s, periods) <= window  # (MECHR52: its use cycle, COUNT_CYCLE)
 
     counts, real = {}, {}
     for kind, test in (("Spells", lambda s: s.spell), ("Attacks", lambda s: s.attack and not s.spell)):
         counts[kind] = sorted({s.name for s in skills if test(s) and used(s)})
-        real[kind] = different_counts_real(skills, counts[kind], DIFFERENT_WINDOW, fight, main)
+        real[kind] = different_counts_real(skills, counts[kind], DIFFERENT_WINDOW, fight, main, periods)
     mods = [derived("DifferentNonInstantSpells8s", "", real["Spells"][0] * UNIT),
             derived("DifferentNonInstantAttacks8s", "", real["Attacks"][0] * UNIT)]
     recent = sorted({s.name for s in skills if s.spell and used(s, RECENTLY)})
@@ -44301,7 +44349,8 @@ def different_skills_counts(skills: list[Skill], main: Skill | None, persistent:
                        "counted (\"Triggering a Skill does not count as using it\": the game's Trigger definition)"
                        + (f". In the real fight each counts from its first use: {'; '.join(real[kind][1])}: "
                           f"{real[kind][0]:.2f} on average (held from the first second: {len(names)}, the sustained "
-                          "row)" if abs(real[kind][0] - len(names)) >= 1e-6 else ""),
+                          "row)" if abs(real[kind][0] - len(names)) >= 1e-6 else "")
+                       + count_cycle_words(skills, main, periods),
               "confidence": "MEDIUM"} for kind, names in counts.items() if names]
     if recent:
         notes.append({"label": f"Different Non-Instant Spells Cast Recently ({RECENTLY:g} s)", "value": len(recent),
@@ -44312,6 +44361,25 @@ def different_skills_counts(skills: list[Skill], main: Skill | None, persistent:
                                   "comes late, a GAP)" if fight else ""), "confidence": "MEDIUM"})
     return mods, notes
 
+
+
+def count_cycle_words(skills: list[Skill], main: Skill | None, periods: dict[str, float] | None) -> str:
+    """(MECHR52) the per-8 s notes' words for skills whose use cycle is longer than their cooldown (COUNT_CYCLE)."""
+    if not COUNT_CYCLE:
+        return ""
+    out = []
+    for s in skills:
+        cooldown = number(s.cooldown) / (s.cooldown_recovery or 1.0)
+        if cooldown <= 0 or (main is not None and s.name == main.name):
+            continue
+        every = use_every(s, periods)
+        if every > cooldown + 1e-6:
+            out.append(f"{s.name} once each {every:.1f} s" if math.isfinite(every) else f"{s.name} once a fight")
+    if not out:
+        return ""
+    return ("; a skill counts per 8 s only as often as it is used, not each cooldown: " + ", ".join(sorted(set(out)))
+            + " (its cooldown doesn't recover while its buff / storm lasts; a storm skill cast again after stepping "
+              "out each 8 s would count, a play not read)")
 
 
 # Casting Cascade (6%) / Effervescent (4%) (MECHB44; COV45's routed rows, an UNDERCOUNT): "N% increased Cast Speed for
@@ -44326,7 +44394,8 @@ DIFFERENT_SPELL_SPEED = re.compile(r"^(\d+(?:\.\d+)?)% increased cast speed for 
 
 
 def different_spells_cast_speed(texts: list[str], skills: list[Skill], main: Skill | None, persistent: set[str],
-                                fight: dict | None = None) -> tuple[list[dict], list[dict]]:
+                                fight: dict | None = None, periods: dict[str, float] | None = None
+                                ) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for the "Cast Speed for each different Spell you've Cast in the last eight seconds" lines. `fight`
     (RAMP5): family 10's real-fight context, each cooldown Spell counted from its first use (different_counts_real)."""
     pct = sum(float(m.group(1)) for m in (DIFFERENT_SPELL_SPEED.match(t.strip()) for t in texts) if m)
@@ -44338,10 +44407,10 @@ def different_spells_cast_speed(texts: list[str], skills: list[Skill], main: Ski
             return False
         if main is not None and s.name == main.name:
             return True
-        return number(s.cooldown) / (s.cooldown_recovery or 1.0) <= DIFFERENT_WINDOW
+        return use_every(s, periods) <= DIFFERENT_WINDOW  # (MECHR52: its use cycle, COUNT_CYCLE)
 
     names = sorted({s.name for s in skills if cast(s)})
-    mean, words = different_counts_real(skills, names, DIFFERENT_WINDOW, fight, main)
+    mean, words = different_counts_real(skills, names, DIFFERENT_WINDOW, fight, main, periods)
     moved = abs(mean - len(names)) >= 1e-6
     note = {"label": f"Cast Speed per different Spell cast in the last {DIFFERENT_WINDOW:g} s",
             "value": round(mean, 2) if moved else len(names),
@@ -44352,7 +44421,7 @@ def different_spells_cast_speed(texts: list[str], skills: list[Skill], main: Ski
                       "applied nothing before"
                       + (f". In the real fight each counts from its first use: {'; '.join(words)}: {mean:.2f} on "
                          f"average (held from the first second: {len(names)}, +{pct * len(names):g}%, the sustained "
-                         "row)" if moved else "")),
+                         "row)" if moved else "") + count_cycle_words(skills, main, periods)),
             "confidence": "MEDIUM",
             "play": (f"Cast each of your Spells at least once every {DIFFERENT_WINDOW:g} s: with it +{pct * mean:.4g}% "
                      f"Cast Speed ({len(names)} Spells); with only the main skill +{pct if main is not None and main.spell else 0:g}%.")}
@@ -52795,15 +52864,53 @@ def cooldown_skip_mods(call, skills: list[Skill], chance: float, prior: dict, bu
                            "at once"}], given
 
 
+# (MECHR52 row 2; MECHR51's Next (a), an UNDERCOUNT of the main) Skills whose "Cooldown does not recover during Buff
+# effect" (the game's display_this_skill_cooldown_does_not_recover_during_buff; PoB's flag NoCooldownRecoveryInDuration,
+# which PoB reads only for its uptime output, duration / (cooldown + duration), CalcOffence 2153, never for Speed) come
+# back each cooldown + buff duration, not each cooldown: the press model pressed Convalescence, Refutation and
+# Contingency Plan every cooldown, so their time was charged ~(C + D) / C too often and the main lost it. Carriers of the
+# display stat (checked, 21 Dec: game-27491293 GrantedEffectStatSets for every Stats id holding cooldown_does_not_tick /
+# _not_recover: ManaTempestPlayer, DarkTempestPlayer, EternalManaTempestPlayer, ConvalescenceActivePlayer (+ a monster
+# copy), ForgeHammerPlayer, RefutationPlayer, ContingencyPlanPlayer; DemonFormPlayer carries demon_transformation_
+# cooldown_does_not_tick instead, which PoB maps to nothing; the same list in every 1.0 overlay Skills/*.lua; second
+# source, another table: BuffDefinitions' own pause stats on their buffs: convalescence_cooldown_stop, runic_fortress
+# (refutation_cooldown_does_not_recover), contingency_plan, mana_tempest_buff ...; poe2db NOT checked). Those with a
+# duration are read here: Convalescence, Refutation, Contingency Plan. Mana Tempest's storm has none (STORM_PRESS's
+# presses), Demon Form's form none (and no PoB flag), Forge Hammer's recall its own rule. NOT read (a gap, named):
+# buffs that pause their skill's cooldown only through a BuffDefinitions stat (no display stat, no PoB flag): of those,
+# only Unbound Avatar's ailment_bearer_buff (ailment_bearer_cooldown_does_not_tick) matches a 1.0 overlay player skill
+# (Berserk is Persistent in 1.0; no 1.0 overlay skill is named Mortal Call, Molten Shell, Bone Armour, Arcane Cloak,
+# Focus, Quick Guard, Shade Form or Slither, and none holds poison_coating / weapon_drenched_in_poison; checked: overlay
+# Skills/*.lua), and its Fury bar gates it
+# (unbound_uptime's note; UNVERIFIED whether that buff stat acts in 1.0). Read from the bridge's useRates
+# cooldownWaitsBuff (PoB's flag on the build's real skill, so a support or item that grants the display stat is read
+# too) and
+# PoB's Duration (the build's duration modifiers in it). Every reader of a cooldown as a use cycle takes it: the press
+# model (press_use_rate via warcry_cooldown_cycle), conditions.skill_use_rate (cooldown_cycle_10), family 10's timeline
+# (fight_ramp.press_fight / press_fight_factor) and the per-8 s counts (different_skills_counts). Contingency Plan's
+# own uptime (preview.contingency.uptime) added the 6 s itself: it now reads the use rate as the whole cycle.
+# POE2_BUFF_WAIT=0: each cooldown, as before.
+BUFF_WAIT = os.environ.get("POE2_BUFF_WAIT", "1") != "0"
+
+
+def buff_wait(rate: dict | None) -> float:
+    """Seconds a useRates `rate` row's cooldown waits for its own buff (BUFF_WAIT's note): its Duration where its
+    cooldown doesn't recover during the buff and it has both; else 0."""
+    if not BUFF_WAIT or not rate or not rate.get("cooldownWaitsBuff") or number(rate.get("cooldown")) <= 0:
+        return 0.0
+    return max(number(rate.get("duration")), 0.0)
+
+
 def warcry_cooldown_cycle(rate: dict) -> float:
     """A Warcry useRates row's cooldown as a use cycle: 1.0 (line 854; cooldown_at_effect_1_0's note) its cast + its
-    cooldown where it has one stored use, else PoB's cooldown (0 for none). 0.5: PoB's cooldown."""
+    cooldown where it has one stored use, else PoB's cooldown (0 for none). 0.5: PoB's cooldown. (MECHR52) Plus its buff's
+    duration where the cooldown waits for the buff (buff_wait)."""
     cooldown = number(rate.get("cooldown"))
     if (cooldown <= 0 or not rate.get("warcry") or not rules10.on() or not POB_COOLDOWN_AT_USE
             or number(rate.get("storedUses")) > 1 or rate.get("cooldownTriggered") or rate.get("cooldownNoLimit")):
-        return cooldown
+        return cooldown + buff_wait(rate)
     cast = number(rate.get("castRate"))
-    return cooldown + (1.0 / cast if cast > 0 else 0.0)
+    return cooldown + (1.0 / cast if cast > 0 else 0.0) + buff_wait(rate)
 
 
 # 917 (R10 MECHBB4; RESEARCH101 R101-68, LOW, best judgment, RE-CHECK at 1.0): Gas Grenade's Poison Cloud "now has a base

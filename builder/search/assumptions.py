@@ -13821,17 +13821,21 @@ class Assumptions:
                 hand_mods, hand_notes = hand_mods + power_mods, hand_notes + power_notes
         persistent = {s.name for s in found if "Persistent" in (skill_types_of(build.ctx, s.name))}  # (SEARCH40: skill_types)
         recent = fight_ramp.recent_fight(build)  # (RAMP5: each cooldown skill counted from its first use in the real fight)
-        diff_mods, diff_notes = models.different_skills_counts(found, main, persistent, recent)  # (MECH-B: different skills per 8 s)
+        # (MECHR52 row 1: models.COUNT_CYCLE) a pressed storm skill counts per 8 s at its storm cycle, the press model's
+        periods = (models.storm_periods(found, build.call("stats", fields=[
+            "Mana", "ManaRegenRecovery", "ManaPerSecondCost", "LifePerSecondCost"]), number((recent or {}).get("seconds")))
+            if models.COUNT_CYCLE and any(s.name in models.STORM_PRESS_SKILLS for s in found) else {})
+        diff_mods, diff_notes = models.different_skills_counts(found, main, persistent, recent, periods)  # (MECH-B: different skills per 8 s)
         hand_mods, hand_notes = hand_mods + diff_mods, hand_notes + diff_notes
         cascade_mods, cascade_notes = models.different_spells_cast_speed(  # (MECHB44: Casting Cascade / Effervescent)
-            [e["text"] for e in source_lines], found, main, persistent, recent)
+            [e["text"] for e in source_lines], found, main, persistent, recent, periods)
         hand_mods, hand_notes = hand_mods + cascade_mods, hand_notes + cascade_notes
         if main is not None and main.spell and main.group is not None:  # (POBA1: Rapid Casting III counts over 8 s)
             poba1_row = main_row([s for s in build.call("activeSkills", supportStats=[pobaudit1.RAPID_CASTING_STAT])
                                   ["skills"] if not s.get("disabled")], main.name, main.group) or {}
             poba1_mods, poba1_notes = pobaudit1.rapid_casting_eight_model(
                 (poba1_row.get("supportStats") or {}).get(pobaudit1.RAPID_CASTING_STAT), found, main, persistent, recent,
-                forbidden)
+                forbidden, periods)
             hand_mods, hand_notes = hand_mods + poba1_mods, hand_notes + poba1_notes
             if any("In the real fight each counts" in str(n.get("basis")) for n in poba1_notes):
                 build.recent_fight_moved = True  # (RAMP5's flag, as below: its count is a real-fight mean)

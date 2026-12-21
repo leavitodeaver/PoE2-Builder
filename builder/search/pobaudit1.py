@@ -154,8 +154,8 @@ RAPID_CASTING_STAT = "cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds
 RAPID_CASTING_ENTRY = "model-poba1-rapid-casting-eight-seconds"
 
 
-def rapid_casting_eight_model(pct: float, found: list, main, persistent: set, fight, forbidden=frozenset()
-                              ) -> tuple[list[dict], list[dict]]:
+def rapid_casting_eight_model(pct: float, found: list, main, persistent: set, fight, forbidden=frozenset(),
+                              periods: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): `pct` Rapid Casting III's stat on the main skill (its supportStats); `found` the build's skills;
     `fight` fight_ramp.recent_fight (None: the steady counts)."""
     from builder.search import models  # (late: models imports much of the search)
@@ -164,9 +164,9 @@ def rapid_casting_eight_model(pct: float, found: list, main, persistent: set, fi
         return [], []
     eight_mods, eight_notes = models.different_spells_cast_speed(
         ["1% increased Cast Speed for each different Spell you've Cast in the last eight seconds"], found, main,
-        persistent, fight)
+        persistent, fight, periods)  # (MECHR52: models.COUNT_CYCLE's storm cycles)
     eight = number(eight_mods[0].get("scale")) if eight_mods else 0.0  # (a models.line at 1%: its scale is the count)
-    pob_mods, _ = models.different_skills_counts(found, main, persistent, fight)
+    pob_mods, _ = models.different_skills_counts(found, main, persistent, fight, periods)
     pob = sum(number(m.get("value")) for m in pob_mods if m.get("name") == "Multiplier:NonInstantSpellCastRecently")
     gap = eight - pob
     if abs(gap) < 1e-6:
