@@ -44283,8 +44283,8 @@ def use_every(s: Skill, periods: dict[str, float] | None = None) -> float:
         return cooldown
     if periods and s.name in periods:
         return periods[s.name]
-    if cooldown > 0 and BUFF_WAIT and s.cooldown_waits_buff:
-        cooldown += max(s.buff_wait, 0.0)
+    if cooldown > 0 and BUFF_WAIT and s.cooldown_waits_buff and not (FORGE_OWN_RULE and own_wait_rule(s.name)):
+        cooldown += max(s.buff_wait, 0.0)  # (MECHR53: FORGE_OWN_RULE)
     return cooldown
 
 
@@ -52876,7 +52876,7 @@ def cooldown_skip_mods(call, skills: list[Skill], chance: float, prior: dict, bu
 # source, another table: BuffDefinitions' own pause stats on their buffs: convalescence_cooldown_stop, runic_fortress
 # (refutation_cooldown_does_not_recover), contingency_plan, mana_tempest_buff ...; poe2db NOT checked). Those with a
 # duration are read here: Convalescence, Refutation, Contingency Plan. Mana Tempest's storm has none (STORM_PRESS's
-# presses), Demon Form's form none (and no PoB flag), Forge Hammer's recall its own rule. NOT read (a gap, named):
+# presses), Demon Form's form none (and no PoB flag), Forge Hammer's recall its own rule (FORGE_OWN_RULE, MECHR53). NOT read (a gap, named):
 # buffs that pause their skill's cooldown only through a BuffDefinitions stat (no display stat, no PoB flag): of those,
 # only Unbound Avatar's ailment_bearer_buff (ailment_bearer_cooldown_does_not_tick) matches a 1.0 overlay player skill
 # (Berserk is Persistent in 1.0; no 1.0 overlay skill is named Mortal Call, Molten Shell, Bone Armour, Arcane Cloak,
@@ -52898,7 +52898,32 @@ def buff_wait(rate: dict | None) -> float:
     cooldown doesn't recover during the buff and it has both; else 0."""
     if not BUFF_WAIT or not rate or not rate.get("cooldownWaitsBuff") or number(rate.get("cooldown")) <= 0:
         return 0.0
+    if FORGE_OWN_RULE and own_wait_rule(rate.get("name"), rate.get("skillId")):  # (MECHR53, A67-508)
+        return 0.0
     return max(number(rate.get("duration")), 0.0)
+
+
+# (MECHR53 row 1; AUDIT106 A67-508, a small OVERCOUNT of the main) Forge Hammer carries the display stat AND an 8-12 s
+# duration (act_str.lua ForgeHammerPlayer: base_skill_effect_duration), so buff_wait made a SIDE Forge Hammer wait its
+# whole lodged duration, a press every throw + 8 s + 8-12 s: too few presses, its time charged too rarely. Its own rule
+# (ActiveSkills forge_hammer: "While the hammer is lodged in the ground, reusing this Skill recalls the hammer and resets
+# the Skill's cooldown. Alternatively, using a Warcry near the lodged hammer causes it to shatter"): the lodged time ends
+# when the player recalls it or a Warcry shatters it, not at the duration. The models that rate it read that rule:
+# forge_lodged_rate (with a Warcry: a throw every throw + its cooldown, 1.0's PoB cooldown, at most one a cry) and, with no
+# Warcry, PoB's rate (side_forge_hammer) or the recall loop (forge_hammer_loop_model, main only). So its use cycle here is
+# PoB's cooldown with no buff wait (the hammer ended as soon as it can be: recalled, or shattered by a ready cry), the
+# same cycle its side DPS model reads. Not read (named): a Warcry rarer than throw + cooldown (the hammer waits longer
+# for its cry, forge_lodged_rate's cap): the press reads one a cooldown there, its time charged a little too often (an
+# UNDERCOUNT of the main, the safe side). One rule for every cycle reader (buff_wait's callers and use_every).
+# POE2_FORGE_OWN_RULE=0: the hammer waits its duration, as MECHR52 read it.
+FORGE_OWN_RULE = os.environ.get("POE2_FORGE_OWN_RULE", "1") != "0"
+FORGE_HAMMER_IDS = ("ForgeHammerPlayer",)
+
+
+def own_wait_rule(name: str | None, skill_id: str | None = None) -> bool:
+    """True for a skill whose lodged / buff time ends by its own rule, not by its duration (FORGE_OWN_RULE's note):
+    Forge Hammer, by its name or its granted effect id."""
+    return name == FORGE_HAMMER or (skill_id or "") in FORGE_HAMMER_IDS
 
 
 def warcry_cooldown_cycle(rate: dict) -> float:
