@@ -52882,7 +52882,16 @@ def cooldown_skip_mods(call, skills: list[Skill], chance: float, prior: dict, bu
 # (Berserk is Persistent in 1.0; no 1.0 overlay skill is named Mortal Call, Molten Shell, Bone Armour, Arcane Cloak,
 # Focus, Quick Guard, Shade Form or Slither, and none holds poison_coating / weapon_drenched_in_poison; checked: overlay
 # Skills/*.lua), and its Fury bar gates it
-# (unbound_uptime's note; UNVERIFIED whether that buff stat acts in 1.0). Read from the bridge's useRates
+# (unbound_uptime's note). (MECHR53 row 5) Read as a leftover, not a pause, so not added: in game-27491293 Unbound
+# Avatar's ActiveSkills Input_Stats and its buff's ConditionStats hold the stat (the same pattern as Convalescence /
+# Contingency Plan / the Tempests / Demon Form), but its stat set has no display stat and poe2db's 1.0 page shows no
+# pause line (Convalescence's shows "Cooldown does not recover during Buff effect"; checked 21 Dec). Lunar Blessing and
+# Blessing of Lunaris read wolf_lunar_blessing_cooldown_does_not_tick the same way (Input_Stats; no buff carries it), and
+# poe2db's Lunar Blessing history says 0.4.0c made its "cooldown now recovers while the buff is active": an input stat
+# without the display stat is a leftover there; RESEARCH26 R26-75 says the same of Unbound Avatar (dropped in 0.4.0). So
+# the cooldown runs during those buffs (MEDIUM; checked: every Stats id holding cooldown_does_not_tick /
+# _not_recover / cooldown_stop against BuffDefinitions' Stats / GrantedFlags / GrantedStats / ConditionStats and
+# ActiveSkills' Input_Stats; poe2db Unbound Avatar, Convalescence, Lunar Blessing, Blessing of Lunaris). Read from the bridge's useRates
 # cooldownWaitsBuff (PoB's flag on the build's real skill, so a support or item that grants the display stat is read
 # too) and
 # PoB's Duration (the build's duration modifiers in it). Every reader of a cooldown as a use cycle takes it: the press
