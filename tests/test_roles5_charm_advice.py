@@ -1,6 +1,5 @@
 """ROLES5 (THE USER 17 Dec, Q-17-1): a better charm for a slot holding the player's own is offered as advice (with it /
 without it), tried for real, the build restored; nothing replaced."""
-from types import SimpleNamespace
 
 import pytest
 
@@ -71,7 +70,7 @@ def test_the_step_restores_and_traces(stubs, monkeypatch):
     _own(search)
     search.gear.settle = Scored(search)
     trace = []
-    inner.charm_advice_step(search, SimpleNamespace(clamp=lambda t: t), trace)
+    inner.charm_advice_step(search, inner.FinalizeClock(None), trace)  # (PERF189: the real clock, no hard end; the stub had only clamp)
     assert trace and trace[0][0].startswith("charm advice (1 slot(s)")  # (one Stun Charm: one slot)
     assert search.build.equipped["Charm 1"].name == "Ruby Charm"
 

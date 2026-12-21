@@ -390,6 +390,53 @@ UPKEEP_WALK_PROBE = 1e-6  # (the near-zero fraction that shows whether the effec
 # round cap happens to stop on. POE2_SEARCH_SETTLE_CYCLES=0: as before.
 SETTLE_CYCLES = os.environ.get("POE2_SEARCH_SETTLE_CYCLES", "1") != "0"
 SETTLE_CYCLE_PART = "settle cycle"
+# (PERF190 row 1; PERF189's POE2T35447, THE USER's 19 Dec build) settle_still ran to its 10-round cap there without coming
+# to rest, ~14.7 s a round: the state DRIFTS. The drift probe (POE2T35448, scratch/perf190/drift_probe.py) read what moves:
+# round 1 a real change (the Cursed box off, DPS -0.86%), round 2 +2.2e-4, round 3 -3.9e-5, then -8.0e-7, -8.4e-7, ... a
+# round: only model VALUES creep (a 0.18 DPS Living Lightning input, Mana Flare's / Valako's Charge's trigger rates ~1% a
+# round, the Despair curse share), with every config box, the main choice, the presses and every mod's shape unchanged,
+# and every one of the rounds' choose_active_skill calls (14 s each) moved nothing.
+# SETTLE_NOISE_STOP: a round that changes no config input, choice, press or mod shape (only numbers) and moves the score
+# by under EPSILON and the DPS by under EPSILON of itself is at rest within noise: EPSILON is the smallest score gain the
+# search commits (state.EPSILON), so a move below it changes no decision the search makes on that state.
+# SETTLE_CHOOSE_ONCE: the calculated skill is chosen once the settle rounds stop (at rest or within noise), not after
+# every round; when that choice moves the state, the rounds go on (the same cap), and the choice is made again after.
+# POE2_SEARCH_SETTLE_NOISE_STOP=0 / POE2_SEARCH_SETTLE_CHOOSE_ONCE=0: as before.
+SETTLE_NOISE_STOP = os.environ.get("POE2_SEARCH_SETTLE_NOISE_STOP", "1") != "0"
+SETTLE_CHOOSE_ONCE = os.environ.get("POE2_SEARCH_SETTLE_CHOOSE_ONCE", "1") != "0"
+# (PERF190 row 2) The same drift makes EVERY caller of Search.settle pay, not only settle_still: each "changed" re-runs
+# resolve's choose_active_skill (14 s a choice there), a DISTANCE_SETTLES loop runs all its rounds, and each stat-set
+# option's trial settles choice_settles (4 in finalize) times. In PERF189's POE2T35446 the finish pass's conditions step
+# took 162.3 s. SETTLE_NOISE_CHANGED: Search.settle reports a round that moved only numbers within noise (the test
+# above) as no change; the moved numbers stay installed. POE2_SEARCH_SETTLE_NOISE_CHANGED=0: as before.
+SETTLE_NOISE_CHANGED = os.environ.get("POE2_SEARCH_SETTLE_NOISE_CHANGED", "1") != "0"
+# (PERF190 round 2 row 2) In finalize (finalize_task sets search.weigh_reuse_on), weigh_uptimes keeps its last weighing
+# when the build is the same within noise since it (Search._weigh_reuse's test). Not in the search: its gear trials
+# reweigh after every put, a new build each time, and the key's export would only add cost there. A weighing with no
+# part-time effect to weigh is not remembered (nothing to save). POE2_SEARCH_WEIGH_REUSE=0: every weighing afresh.
+WEIGH_REUSE = os.environ.get("POE2_SEARCH_WEIGH_REUSE", "1") != "0"
+# (PERF190 round 3 row 1) THE USER's finish pass weighed one build twice (POE2T35466: conditions_round's weighing, then
+# the pass's "uptimes" step, 57 s, every effect's ratio the same to 6 decimals) and the reuse missed: the settles in
+# between (follow_uptimes) had put their own estimate in the factors, and the build's exportXml read in its other form.
+# WEIGH_FACTORS: the reuse reads the build under the last weighing's factors (put back on a reuse) instead of requiring
+# them untouched; its key may match the last weighing's start or end. POE2_SEARCH_WEIGH_FACTORS=0: as round 2.
+WEIGH_FACTORS = os.environ.get("POE2_SEARCH_WEIGH_FACTORS", "1") != "0"
+# (round 3 row 1, POE2T35469) and still it missed: the same build (its key, its uptimes to 1e-8) read 0.09% off the last
+# weighing's DPS, the settles in between having left the models short of rest (UPKEEP_REST, 0.1%). WEIGH_REST: the reuse
+# first brings the models to rest (_models_at_rest, a fresh weighing's own first act) and compares that DPS, at uptime
+# factor 1, with the last weighing's own (its `on`; POE2T35466: the two read 83,831.4408 / 83,831.4456).
+# OFF BY DEFAULT (POE2T35470 / 35471): it skipped that weighing (57.4 -> 2.3 s) but delivered 83,520.006 where the
+# build delivers 83,443.931 (+0.09%, an OVERCOUNT): the build alternates between two states as the models are applied
+# again (finish_to_rest read 83,519 / 83,444 and the lower-of-two guard delivered the lower); the reuse's fewer applies
+# left it on the higher one, the finish read "at rest" and the guard never saw the lower. POE2_SEARCH_WEIGH_REST=1: on.
+WEIGH_REST = os.environ.get("POE2_SEARCH_WEIGH_REST", "0") == "1"
+# (PERF190 round 3 row 1) A conditions round chose the calculated skill twice when its play choices moved: once after
+# them, and again after the settle that followed found nothing changed (the same state the first choice ended in):
+# THE USER's finish pass, 48.2 s for the two, 20 settles (POE2T35466). CONDITIONS_CHOOSE_ONCE: in finalize
+# (finalize_task sets search.choose_once_on) the second is not made when the first was made in this round, nothing was
+# dropped as unusable and the settle reported no change (within noise: SETTLE_NOISE_CHANGED). The search's own rounds
+# as before. POE2_SEARCH_CONDITIONS_CHOOSE_ONCE=0: as before.
+CONDITIONS_CHOOSE_ONCE = os.environ.get("POE2_SEARCH_CONDITIONS_CHOOSE_ONCE", "1") != "0"
 DISTANCE_SETTLES = 4  # (SEARCH41) settle rounds per boss-distance candidate at most, where the choice is final
 # (finalize_task, fresh_score, gate4's fair scoring: Search.distance_settles); mid-search one settle, as before: the
 # manager's 26 Nov bar (~2-3% of a pass) was missed (POE2T7561, b16: +35 s on a ~80 s conditions round)
@@ -479,6 +526,32 @@ CHARGE_SYNC = os.environ.get("POE2_SEARCH_CHARGE_SYNC", "0") == "1"
 WEIGHED_SETTLE = os.environ.get("POE2_SEARCH_WEIGHED_SETTLE", "1") != "0"
 # (SEARCH56) each part-time effect's off / on-again reading taken at rest (_apply_to_rest): ON; 0 = one apply each
 WITHOUT_REST = os.environ.get("POE2_SEARCH_WITHOUT_REST", "1") != "0"
+# (PERF189 row 2; THE USER's 19 Dec build, scratch/perf188 POE2T35432 / 35435, scratch/perf189 POE2T35439) a task's
+# Search starts with an empty uptime_cache, so its FIRST settle re-read every part-time effect the line already had
+# ratios for: follow_uptimes' one-off "without" readings (two models-at-rest passes each) took 168.9 of 203.2 s over five
+# settles, the first settle alone 182.7 s (272 s on a loaded PC) for a task asked 20 s; SEARCHB39's POE2T35043: a first
+# task asked 30 s ran 842 s. The cache (and the SEARCH54 group corrections read with it) now goes with the line's state,
+# as it already goes on between the steps of one task: the ratios are the last round's estimate between rounds
+# (follow_uptimes' docstring); an effect the carried cache lacks still gets its reading, and the next weigh_uptimes round
+# reads them all afresh. POE2_SEARCH_CARRY_UPTIMES=0: as before (each task reads them again).
+CARRY_UPTIMES = os.environ.get("POE2_SEARCH_CARRY_UPTIMES", "1") != "0"
+
+
+def carried_uptimes(search: Any) -> dict:
+    """(PERF189) The part-time ratios for the line's state: {"uptime_cache": {var: [ratio, deltas]}, "uptime_groups":
+    [[names, share]]} (plain lists: the state crosses to the workers)."""
+    cache = getattr(search, "uptime_cache", None) or {}
+    groups = getattr(search, "uptime_groups", None) or {}
+    return {"uptime_cache": {var: [float(ratio), dict(deltas)] for var, (ratio, deltas) in cache.items()},
+            "uptime_groups": [[sorted(names), float(share)] for names, share in groups.items()]}
+
+
+def load_carried_uptimes(search: Any, state: dict) -> None:
+    """(PERF189) carried_uptimes' fields back on a loaded Search (a state without them leaves it as it was)."""
+    if isinstance(state.get("uptime_cache"), dict):
+        search.uptime_cache = {var: (float(row[0]), dict(row[1])) for var, row in state["uptime_cache"].items()}
+    if isinstance(state.get("uptime_groups"), list):
+        search.uptime_groups = {frozenset(names): float(share) for names, share in state["uptime_groups"]}
 # (SEARCH57; MECHB96's held note 3 Dec) the same for _off_stats (the grouped weigh rows, the floors' _all_off): ON; 0 = one
 # apply each way, which left the build one apply behind after its "back on" pass
 OFF_REST = os.environ.get("POE2_SEARCH_OFF_REST", "1") != "0"
@@ -776,6 +849,83 @@ FINISH_REST = 0.001  # (0.1%: the manager's)
 # settled state is delivered; still moving -> the lower of the last two, as before (the overcount guard holds). The plan
 # reserves one more finish pass for it (tail_costs.CONFIRM_PASS). POE2_SEARCH_FINISH_CONFIRM=0: as before.
 FINISH_CONFIRM = os.environ.get("POE2_SEARCH_FINISH_CONFIRM", "1") != "0"
+# (FIXUP13; AUDIT106 A67-505, an OVERCOUNT hazard) THE USER's build ALTERNATES between two states each time the models
+# are applied (83,519 / 83,444: 0.09%, under UPKEEP_REST, so the rest loop's own cycle guard never sees it; PERF190's
+# POE2T35470 / 35471). The finish compares PASS ends, so when a pass holds an even number of applies every pass ends on
+# the same phase and reads "at rest" on whichever phase the apply count lands it: WEIGH_REST's fewer applies delivered
+# 83,520 (+0.09%). So the delivered state is probed: one more apply (the models re-applied once, exactly what flips it);
+# if it moves (by over FINISH_CYCLE_TOL) a second apply follows. Back where it started: a 2-cycle, and the LOWER of the
+# two states is delivered, whatever phase the passes ended on. Not back (a slide, or a longer cycle): the lowest of the
+# three readings (the cautious reading, as A67-216's three). Not moved: at rest, nothing put back. A stand-in search with
+# no models (no assumptions.apply) or no snapshot: as before. POE2_SEARCH_FINISH_CYCLE=0: off.
+FINISH_CYCLE = os.environ.get("POE2_SEARCH_FINISH_CYCLE", "1") != "0"
+FINISH_CYCLE_TOL = 1e-6  # (state.EPSILON: a move below it is numeric noise; the flip it must see is 9e-4)
+
+
+def _finish_moved(a: tuple[float, float], b: tuple[float, float]) -> bool:
+    """(FIXUP13) Two (score, DPS) readings apart by over FINISH_CYCLE_TOL (the score absolutely, as it is a log; the DPS
+    relatively)."""
+    return abs(a[0] - b[0]) > FINISH_CYCLE_TOL or abs(a[1] - b[1]) > FINISH_CYCLE_TOL * max(abs(a[1]), abs(b[1]), 1e-12)
+
+
+def finish_cycle_probe(search: "Search") -> dict | None:
+    """(FIXUP13, A67-505: FINISH_CYCLE's note) Probe the state the finish delivers for a per-apply cycle and deliver the
+    lowest state it passes through. Returns {"readings": [(score, DPS) ...], "kept": i, "found": "rest" | "2-cycle" |
+    "moving"} (also search.finish_cycle), or None when not probed."""
+    build = search.build
+    models_ = getattr(search, "assumptions", None)
+    if (not FINISH_CYCLE or models_ is None or not callable(getattr(models_, "apply", None))
+            or not callable(getattr(build, "snapshot", None)) or not callable(getattr(build, "restore", None))):
+        return None
+    gems = getattr(search, "gems", None)
+    owned = all(callable(getattr(gems, f, None)) for f in ("owner_state", "put_incumbent"))
+
+    def save():  # (settle_cycle's keep: the build, then the conditions' and assumptions' own attributes)
+        if owned:
+            return {"snap": build.snapshot(), "conditions": gems.owner_state(getattr(search, "conditions", None)),
+                    "assumptions": gems.owner_state(models_)}
+        return {"snap": build.snapshot()}
+
+    def put(state):
+        if owned:
+            gems.put_incumbent(state)
+        else:
+            build.restore(state["snap"])
+
+    def reading() -> tuple[float, float]:
+        return getattr(build, "score", 0.0), build.objective.dps(build.stats)
+
+    readings, states = [reading()], [save()]
+    models_.apply()
+    readings.append(reading())
+    found = "rest"
+    if _finish_moved(readings[0], readings[1]):
+        states.append(save())
+        models_.apply()
+        readings.append(reading())
+        found = "moving" if _finish_moved(readings[0], readings[2]) else "2-cycle"
+    states.append(None)  # (the current state: nothing to put back)
+    if found == "rest":
+        kept = len(readings) - 1
+    else:
+        kept = min(range(len(readings)), key=lambda i: (readings[i][1], readings[i][0]))
+        if states[kept] is not None:
+            put(states[kept])
+    out = {"readings": readings, "kept": kept, "found": found}
+    search.finish_cycle = out
+    return out
+
+
+def finish_cycle_note(probe: dict | None) -> str | None:
+    """(FIXUP13) The "Not finished" / trace text for a probe that found the delivered state still moving per apply."""
+    if not probe or probe["found"] == "rest":
+        return None
+    dps = [r[1] for r in probe["readings"]]
+    what = ("the models alternate between two states each time they are applied" if probe["found"] == "2-cycle"
+            else "the models still move each time they are applied")
+    return (f"the finish's delivered state was probed with the models applied again: {what} (DPS "
+            + " -> ".join(f"{d:,.1f}" for d in dps) + f"); the lowest, {dps[probe['kept']]:,.1f}, is delivered (the "
+            "overcount guard: no phase the pass count lands on reads higher)")
 
 
 def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClock | None" = None,
@@ -878,6 +1028,9 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
         one_pass()
         passes += 1
         readings.append(reading()[1])
+    # (FIXUP13, A67-505: FINISH_CYCLE) last, on the state delivered: a per-apply cycle the pass ends can't show
+    search.finish_cycle = None
+    search.finish_cycle_note = finish_cycle_note(finish_cycle_probe(search))
     search.finish_passes, search.finish_at_rest, search.finish_readings = passes, rested, readings
     search.finish_cut = cut
     search.finish_note = note
@@ -894,6 +1047,20 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
 # headline is the delivered number), and the snapshot goes back again if that moved it too. A put-back that doesn't read
 # the finishing check's score is named in "Not finished". POE2_SEARCH_GUIDE_KEEPS=0: as before (the guide's state kept)
 GUIDE_KEEPS = os.environ.get("POE2_SEARCH_GUIDE_KEEPS", "1") != "0"
+# (PERF190 row 2; PERF189's POE2T35446, THE USER's build: finalize ran 840 s past a 300 s hard end) past the hard end, two
+# steps that are not overcount guards are skipped with a "Not finished" row instead of run whole: the final choices before
+# the fills (Search.final_choices keeps a choice only when the score rises, so skipping it can only under-read; 143.9 s
+# there; the finish pass's own choices already stop at once past the end) and the play guide's second reading
+# (guide_on_delivered; ~62 s of its 124.8 s). The finish passes (their minimum of two: the manager 20 Dec), the budget
+# guards and the reload check still run. POE2_SEARCH_LATE_SKIPS=0: as before.
+LATE_SKIPS = os.environ.get("POE2_SEARCH_LATE_SKIPS", "1") != "0"
+# (PERF190 row 2) late_readings: past the hard end, the pre-fill block's play / resolve and the finish pass's conditions /
+# play / resolve take their readings without making their choices again. OFF BY DEFAULT, FOR THE MANAGER'S RULING: the
+# choices sit inside the finish passes (the overcount guard), and unlike final_choices they don't keep only a rise. Same
+# code, THE USER's build, 300 s hard end: ON (POE2T35459) finalize 597.0 s and DPS 83,212.9; OFF (POE2T35460) 1,072.3 s
+# and 83,179.6. The pass that skips the choices read +0.04% higher than the one that made them, and the lower-of-two guard
+# delivered it: a small OVERcount, inside the finish's own at-rest tolerance (FINISH_REST 0.1%). POE2_SEARCH_LATE_READINGS=1: on.
+LATE_READINGS = os.environ.get("POE2_SEARCH_LATE_READINGS", "0") == "1"
 
 
 def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[dict], list]:
@@ -933,9 +1100,11 @@ def _guide_dps(build: Any) -> float:
         return 0.0
 
 
-def guide_on_delivered(search: "Search", trace: list) -> tuple[list[dict], list]:
+def guide_on_delivered(search: "Search", trace: list, hard: "FinalizeClock | None" = None) -> tuple[list[dict], list]:
     """(FINALIZE6) The play guide's rows and the open sockets, the build left in the state the finishing check
-    delivered (GUIDE_KEEPS)."""
+    delivered (GUIDE_KEEPS). (PERF190 row 2, LATE_SKIPS) Past finalize's hard end (`hard`), a guide that moved the state
+    is not run a second time: the delivered state goes back (the headline is the finishing check's, as always), the
+    first guide's rows are kept as read, and a "Not finished" row says they were read on the moved state."""
     build = search.build
     if not GUIDE_KEEPS or not hasattr(build, "snapshot"):
         return _guide_rows(search)
@@ -950,6 +1119,12 @@ def guide_on_delivered(search: "Search", trace: list) -> tuple[list[dict], list]
     # (FINALIZE7; the manager 12 Dec 02:48 (2): POE2T20740 spent 12.0 s on a second guide for 5.9536 -> 5.9536) a move
     # of at most GUIDE_RERUN_SHARE (0.5%, SETTLE_NOTE_SHARE) of the DPS and of the score: the state is put back, the
     # guide's rows kept as read, no second guide; the trace says so. POE2_SEARCH_GUIDE_RERUN_ALWAYS=1: as FINALIZE6
+    if LATE_SKIPS and hard is not None and hard.past():
+        hard.cut(build, "play guide", (
+            f"the run's time limit came before the play guide could be read again on the delivered build: its first "
+            f"reading moved the build (DPS {dps_checked:,.0f} -> {dps_moved:,.0f}), so the delivered state was put back "
+            f"(now {_guide_dps(build):,.0f}) and the guide's rows are the ones read on the moved state"), trace)
+        return play, open_sockets
     if (not GUIDE_RERUN_ALWAYS and abs(moved - checked) <= GUIDE_RERUN_SHARE * max(abs(checked), 1.0)
             and abs(dps_moved - dps_checked) <= GUIDE_RERUN_SHARE * max(abs(dps_checked), 1e-9)):
         trace.append([f"play guide: its re-score moved the score {checked:.4f} -> {moved:.4f} (DPS {dps_checked:,.2f} -> "
@@ -1108,6 +1283,8 @@ def reapply_fresh_on(on: bool | None = None) -> bool:
 # of the task's time, at least STOP_GRACE_MIN seconds, so a step that watches the deadline itself finishes normally
 STOP_GRACE_SHARE = 0.01
 STOP_GRACE_MIN = 2.0
+# (PERF188) a stop a step swallowed is armed again at the step's end (Search.step)
+STOP_REARM = os.environ.get("POE2_SEARCH_STOP_REARM", "1") != "0"
 RESULT_FIELDS = sorted(set(FACT_FIELDS) | set(SUSTAIN_FIELDS) | set(MODEL_FIELDS) | set(DARKNESS_FIELDS) | set(CLEAR_FIELDS)
                        | set(RECOVERY_INPUTS) | {
     "TotalDPS", "TotalDotDPS", "Spirit", "TotalEHP", "Speed", "CritChance", "HitChance",
@@ -1262,6 +1439,7 @@ class Search:
         self.timing: dict[str, list[float]] = {}  # phase -> [seconds, evaluations, gain]
         self.deadline: float | None = None  # the running search's (Search.run)
         self.overrun: dict[str, float] = {}  # phase -> the most seconds a step of it ran past the deadline
+        self.stops_swallowed: dict[str, int] = {}  # (PERF188) phase -> times a step of it returned past a stop it caught
         self.boundary: dict | None = None  # the build as the last step left it (a stop goes back to it)
         self.stop_at: float | None = None  # the hard stop the build gets once a step has finished (Build.stop_at)
         self.passes = 0
@@ -2269,6 +2447,7 @@ class Search:
                      "idle": copy.deepcopy(self.idle), "empty_gear": self.empty_gear_done} if PERSIST_LINES else None,
             # (R10 NEWS3, the manager 10 Dec 13:09 grant) the 1.0 virtual class / ascendancy / nodes PoB's XML lacks
             "virtual": _virtual_state(self.build),
+            **(carried_uptimes(self) if CARRY_UPTIMES else {}),  # (PERF189 row 2)
         }
 
     # The objective's per-build factors (not its requirement weights: an escalation raises those for the rest of the
@@ -2378,6 +2557,8 @@ class Search:
         self.assumptions.infused_skipped = dict(state.get("infused_skipped") or {})
         self.assumptions.reinstall()
         self.build.refresh()
+        if CARRY_UPTIMES:  # (PERF189 row 2: the line's part-time ratios, as follow_uptimes left them)
+            load_carried_uptimes(self, state)
         self.tree.required = set(state["required"])
         self.tree.required_names = set(state.get("required_names") or self.tree.required_names)
         self.tree.sources = set(state.get("sources") or [])
@@ -2471,6 +2652,9 @@ class Search:
         rounds = 0
         printer = getattr(self, "settle_print", None) if SETTLE_CYCLES else None  # (a stand-in without it: as before)
         seen = {printer(): 0} if printer is not None else {}
+        # (PERF190 row 1; a stand-in without settle_shape, which fakes resolve's rounds: as before)
+        if (SETTLE_NOISE_STOP or SETTLE_CHOOSE_ONCE) and callable(getattr(self, "settle_shape", None)):
+            return Search._settle_still_rounds(self, printer, seen)
         while rounds < self.SETTLE_ROUNDS and self.resolve():
             rounds += 1
             if printer is None:
@@ -2483,6 +2667,105 @@ class Search:
         if printer is not None and rounds < self.SETTLE_ROUNDS:
             unfinished.done(self.build, "settle", SETTLE_CYCLE_PART)  # (at rest now: an earlier cycle's row goes)
         return rounds
+
+    def _settle_still_rounds(self, printer, seen: dict) -> int:
+        """(PERF190 row 1: SETTLE_NOISE_STOP / SETTLE_CHOOSE_ONCE) settle_still's rounds: Search.settle until it moves
+        nothing, or (SETTLE_NOISE_STOP) moves only numbers within noise (settle_shape, EPSILON); then (SETTLE_CHOOSE_ONCE)
+        the calculated skill chosen once, as resolve chooses it (settled_choice), and the rounds again if that choice
+        moved the state. A state seen before (settle_print, after a round or a choice) is a cycle: settle_cycle as before.
+        With SETTLE_CHOOSE_ONCE off, each changed round chooses at once (resolve's order). Returns the rounds that changed
+        something; self.settle_still_log gets {"rounds", "choices", "end"} ("rest", "noise", "cap", "cycle")."""
+        build, gems = self.build, self.gems
+        rounds = choices = 0
+        log = self.__dict__.setdefault("settle_still_log", [])
+
+        def reading() -> tuple:
+            return self.settle_shape(), build.score, build.objective.dps(build.stats)
+
+        def mark(at: int) -> bool:  # (SETTLE1's cycle check; True: a cycle, settle_cycle has run)
+            if printer is None:
+                return False
+            now = printer()
+            if now in seen:
+                self.settle_cycle(max(1, at - seen[now]))
+                return True
+            seen[now] = at
+            return False
+
+        def choose() -> None:
+            gems.settled_choice = True
+            try:
+                gems.choose_active_skill()
+            finally:
+                gems.settled_choice = False
+
+        end = "cap"
+        while True:
+            moved = False
+            last = reading() if SETTLE_NOISE_STOP else None
+            while rounds < self.SETTLE_ROUNDS:
+                if not self.settle():
+                    end = "rest"
+                    break
+                rounds += 1
+                moved = True
+                if not SETTLE_CHOOSE_ONCE and not gems.scouting:
+                    choose()
+                    choices += 1
+                if mark(rounds):
+                    log.append({"rounds": rounds, "choices": choices, "end": "cycle"})
+                    return rounds
+                if SETTLE_NOISE_STOP:
+                    now = reading()
+                    if (now[0] == last[0] and abs(now[1] - last[1]) < EPSILON
+                            and abs(now[2] - last[2]) <= EPSILON * abs(last[2])):
+                        end = "noise"
+                        break
+                    last = now
+            else:
+                end = "cap"
+            if not SETTLE_CHOOSE_ONCE or not moved or gems.scouting:
+                break
+            before = printer() if printer is not None else reading()
+            choose()
+            choices += 1
+            after = printer() if printer is not None else reading()
+            if after == before or rounds >= self.SETTLE_ROUNDS:
+                break  # (the choice moved nothing, or the cap: done)
+            if mark(rounds):
+                log.append({"rounds": rounds, "choices": choices, "end": "cycle"})
+                return rounds
+        log.append({"rounds": rounds, "choices": choices, "end": end})
+        if printer is not None and end != "cap":
+            unfinished.done(build, "settle", SETTLE_CYCLE_PART)  # (at rest now: an earlier cycle's row goes)
+        return rounds
+
+    def settle_shape(self) -> str:
+        """(PERF190 row 1) settle_print's parts less their numbers' values: PoB's Configuration inputs, the main group's
+        calculated skill and stat sets, the press choices, and each assumption mod with every number in it blanked
+        (its shape: which mods, on which skills / lines / tags). Two rounds with the same shape differ only in values."""
+        import json
+
+        build = self.build
+        group = build.main_group() or {}
+
+        def blank(value):
+            if isinstance(value, bool) or value is None or isinstance(value, str):
+                return value
+            if isinstance(value, (int, float)):
+                return "#"
+            if isinstance(value, dict):
+                return {str(k): blank(v) for k, v in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [blank(v) for v in value]
+            return repr(type(value))
+
+        parts = {"config": build.call("getConfig").get("input") or {},
+                 "choice": [group.get("mainActiveSkill"),
+                            [(k.get("part"), k.get("statSet")) for k in group.get("skills") or []]],
+                 "press": press_choices(build),
+                 "mods": sorted(json.dumps(blank(m), sort_keys=True, default=str) for m in (self.assumptions.mods or []))}
+        return json.dumps(gems_module.canonical(parts), sort_keys=True, default=str)
 
     def settle_print(self) -> str:
         """(SETTLE1) A digest of the state settle_still's rounds move: PoB's Configuration inputs, the main group's
@@ -2544,6 +2827,9 @@ class Search:
 
     def settle(self) -> bool:
         """Conditions and assumptions follow the build, and the part-time effects' weights follow them (follow_uptimes)."""
+        noise = (SETTLE_NOISE_CHANGED and callable(getattr(self, "settle_shape", None))
+                 and callable(getattr(self.build, "main_group", None)))  # (a stand-in build without it: as before)
+        before = self._noise_reading() if noise else None
         pressed = self.press_sync()  # (before the models read the choices: a skill that left the build loses its own)
         changed = self.conditions.resolve()
         changed = self.assumptions.apply() or changed
@@ -2555,7 +2841,23 @@ class Search:
             self.build.weighed_dps = self.build.objective.dps(self.build.stats)
         if pressed:
             self.build.score = self.build.objective.score(self.build.stats)
+        if noise and changed and not pressed and self._within_noise(before):
+            # (PERF190 row 2: SETTLE_NOISE_CHANGED) only numbers moved, within noise: no caller re-settles or re-chooses
+            changed = False
+            self.settle_noise = getattr(self, "settle_noise", 0) + 1
         return changed
+
+    def _noise_reading(self) -> tuple:
+        """(PERF190 row 2) settle_shape, the score and the DPS: what _within_noise compares."""
+        build = self.build
+        return self.settle_shape(), build.score, build.objective.dps(build.stats)
+
+    def _within_noise(self, before: tuple) -> bool:
+        """(PERF190) The state moved only in numbers since `before` (_noise_reading): the same settle_shape, the score by
+        under EPSILON and the DPS by under EPSILON of itself (state.EPSILON: the smallest gain the search commits)."""
+        now = self._noise_reading()
+        return (now[0] == before[0] and abs(now[1] - before[1]) < EPSILON
+                and abs(now[2] - before[2]) <= EPSILON * abs(before[2]))
 
     # Press rates (MECH55 / MECH56; THE USER, 12 Nov: "Search picks the rate") -----------------------------------------
     # A side skill with no cooldown and no duration (and Marks, "you use" events, side consumers, Rage spenders that read
@@ -5680,6 +5982,13 @@ class Search:
             # of the Warrior 59.9% vs 82.5%; 2b75d's reference 309 s vs 79 s). Done first, before anything is measured,
             # so the weighing reads one state (a slot crossing gear.FLASK_ON switches here, not mid-weighing)
             self.gear.sync_flasks()
+        reuse = WEIGH_REUSE and getattr(self, "weigh_reuse_on", False)  # (finalize only: finalize_task sets it)
+        start_key = None
+        if reuse:
+            self._weigh_now = None
+            if self._weigh_reuse():  # (PERF190 round 2 row 2: nothing moved past noise since the last one)
+                return
+            start_key = self._weigh_now if self._weigh_now is not None else self._weigh_key()  # (round 3: WEIGH_KEYS)
         objective.uptime_factor, objective.floor_deltas = 1.0, []
         objective.flask_uptime_factor = 1.0  # (FINALIZE11: flasks.FIGHT_FLASK_ONCE, the flask / charm slots' part)
         self.uptime_rows, self.uptime_cache, self.uptime_floor = [], {}, {}
@@ -5728,6 +6037,91 @@ class Search:
         # (SEARCH52; RAMP2's ask, the manager 1 Dec 00:19) the last WEIGHED headline, for fight_ramp.real_fight: at its
         # evidence step objective.dps holds no part-time weighing yet (RAMP1's gap: 2b75e read 184,496 vs 140,630)
         self.build.weighed_dps = objective.dps(self.build.stats)
+        if reuse:
+            self._weigh_mark(effects, start_key, on if effects else None)
+
+    def _weigh_key(self) -> tuple | None:
+        """(PERF190, WEIGH_REUSE) What a weighing's reuse must find unchanged: the build's PoB code (items, tree, gems,
+        configuration: a hash of exportXml) and settle_shape (the main choice, presses, the assumption mods' shapes).
+        None for a stand-in without them."""
+        import hashlib
+
+        if not callable(getattr(self, "settle_shape", None)):
+            return None
+        xml = (self.build.call("exportXml") or {}).get("xml") or ""
+        return hashlib.blake2b(xml.encode("utf-8", "replace"), digest_size=16).hexdigest(), self.settle_shape()
+
+    def _weigh_mark(self, effects: dict, start_key: tuple | None = None, on: float | None = None) -> None:
+        """(PERF190, WEIGH_REUSE) Remember the weighing just made: its keys, score, DPS and each effect's uptime.
+        (Round 3, WEIGH_KEYS) Its key at both ends, `start_key` taken before it switched anything: one build's exportXml
+        reads differently after its effects were switched off and on again (a configuration box written out where it
+        was left unset), and the next weighing may start from either form: POE2T35466's finish pass weighed the same
+        build twice (each effect's ratio the same to 6 decimals) and the second key matched only the first's start."""
+        objective = self.build.objective
+        key = self._weigh_key() if any(not info.get("in_stats") for _, info in effects.values()) else None
+        keys = [] if key is None else [key] + ([start_key] if start_key is not None and start_key != key else [])
+        self._weigh_last = None if key is None else {
+            "key": key, "keys": keys, "score": self.build.score, "dps": objective.dps(self.build.stats), "on": on,
+            "ups": {var: up for var, (up, _) in effects.items()},
+            "in_stats": {var for var, (_, info) in effects.items() if info.get("in_stats")},
+            "state": (objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas)}
+        self.weigh_reused = getattr(self, "weigh_reused", 0)
+
+    def _weigh_reuse(self) -> bool:
+        """(PERF190 round 2 row 2, WEIGH_REUSE) Keep the last weighing when the build is the same within noise since it:
+        the same _weigh_key, the same part-time effects, the score (still under the last weighing's factors) and the DPS
+        moved by under EPSILON, and every effect's uptime moved so little that its share u + (1 - u) x r moves by under
+        EPSILON (|du| x |1 - r|, r its last ratio; the score doesn't hold the uptimes). The weighing's rows, notes, factors
+        and floors stay as they are and the score is read again. THE USER's 19 Dec build: ~60 s a weighing (PERF189 /
+        PERF190's POE2T35446 / 35452: the finish pass's conditions round weighs, then its "uptimes" step weighs the same
+        state again). True when reused."""
+        last = getattr(self, "_weigh_last", None)
+        if not last:
+            return False
+        build, objective = self.build, self.build.objective
+        now = (objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas)
+        if now != last["state"] and not WEIGH_FACTORS:
+            return False  # (something set the factors since: a restore, another weighing path)
+        effects = _part_time(self)
+        if set(effects) != set(last["ups"]):
+            return False
+        for var, (up, _) in effects.items():
+            if var in last["in_stats"]:
+                continue
+            ratio = bounded_ratio((self.uptime_cache.get(var) or (1.0,))[0])
+            if abs(up - last["ups"][var]) * abs(1.0 - ratio) >= EPSILON:
+                return False
+        # (round 3, WEIGH_FACTORS) the build read under the last weighing's own factors: follow_uptimes (each settle) puts
+        # its estimate in between (the round's ratios, no shared-flag / either-or corrections), which is no change of
+        # the build; a reuse puts the weighing's factors back
+        at_rest = WEIGH_FACTORS and WEIGH_REST and last.get("on")
+        if at_rest:  # (WEIGH_REST: the key first, the models brought to rest after it, as the weighing would)
+            self._weigh_now = self._weigh_key()
+            if self._weigh_now not in last.get("keys", [last["key"]]):
+                return False
+            objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas = 1.0, 1.0, []
+            on = _models_at_rest(self)
+            objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas = last["state"]
+            if abs(on - last["on"]) > EPSILON * abs(last["on"]):
+                objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas = now
+                return False
+            score = objective.score(build.stats)
+            dps = objective.dps(build.stats)
+        else:
+            objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas = last["state"]
+            score = objective.score(build.stats)
+            dps = objective.dps(build.stats)
+            if abs(score - last["score"]) >= EPSILON or abs(dps - last["dps"]) > EPSILON * abs(last["dps"]):
+                objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas = now
+                return False
+            self._weigh_now = self._weigh_key()
+            if self._weigh_now not in (last.get("keys", [last["key"]]) if WEIGH_FACTORS else [last["key"]]):
+                objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas = now
+                return False
+        build.score = score
+        build.weighed_dps = dps
+        self.weigh_reused = getattr(self, "weigh_reused", 0) + 1
+        return True
 
     def floor_without(self, live: dict, on_stats: dict | None) -> list[dict]:
         """The stats that change with every part-time effect off at once (the floors count an effect only at full uptime,
@@ -5997,11 +6391,15 @@ class Search:
         """Resolve, and choose the calculated skill and stat set again: which one scores best
         changes as the rest of the build grows (Explosive Spear's explosion overtakes its spear).
         Gems whose usage requirement lost its source go first (builder/search/usage.py)."""
+        chosen = False
         if self.choose_play():
             self.gems.choose_active_skill()
+            chosen = True
         if self.gems.drop_unusable():
             return  # it resolved, which chose the stat set again
         if not self.resolve():
+            if CONDITIONS_CHOOSE_ONCE and chosen and getattr(self, "choose_once_on", False):
+                return  # (PERF190 round 3: chosen just now, on the state the settle found unchanged)
             self.gems.choose_active_skill()
 
     # Blocks ------------------------------------------------------------------------------------
@@ -6034,6 +6432,16 @@ class Search:
             # stop inside a fresh build's first gear round (it takes longer than a 60 s probe) handed on a half-done
             # state; all five of a gate run's lines then stuck at 15K with no main group (POE2T194, x0.09)
             self.build.stop_at = self.stop_at
+        elif (STOP_REARM and self.deadline is not None and getattr(self, "stop_at", None) is not None
+              and self.build.stop_at is None and getattr(self.build, "stopped", False)):
+            # (PERF188 rows 1-2: the hard stop fires once (Build.tick clears it); a step that caught it with a broad
+            # `except Exception` returned as if whole, and the rest of the task ran with no stop: POE2T35041's probe
+            # task's ascendancy step ran 127.65 s past its deadline. Re-armed: past the stop already, the next
+            # evaluation raises again, Search.run goes back to this boundary. A step that changed the score is re-armed
+            # above.) POE2_SEARCH_STOP_REARM=0: as before
+            self.build.stop_at = self.stop_at
+            swallowed = self.__dict__.setdefault("stops_swallowed", {})
+            swallowed[phase] = swallowed.get(phase, 0) + 1
         return self.build.score > before + EPSILON
 
     def checkpoint(self) -> None:
@@ -6728,6 +7136,7 @@ class Search:
             "condition_sources": list(self.sources.kept),
             "escalations": self.escalations, "multipliers": dict(build.objective.multipliers),
             "overrun": dict(self.overrun), "support_census": dict(self.gems.census),
+            **({"stops_swallowed": dict(self.stops_swallowed)} if getattr(self, "stops_swallowed", None) else {}),
             "main_gems": [g.get("name") for g in (build.main_group() or {}).get("gems", []) if g.get("name")],
             "timing": {k: {"seconds": round(v[0], 2), "evals": v[1], "gain": round(v[2], 4)} for k, v in self.timing.items()},
         }
@@ -8570,6 +8979,31 @@ def owed(light: dict, step: str) -> float:
     return rest + (gear_module.FILLERS_MIN_SECONDS if light and step in TRIALS_BEFORE else 0.0)
 
 
+def late_readings(search: "Search", hard: "FinalizeClock", build: Any, trace: list | None, seen: dict | None = None) -> None:
+    """(PERF190 row 2, LATE_SKIPS) Past finalize's hard end, the finished-state steps' READINGS without their CHOICES:
+    the play choices (choose_play: distance, standing still, moving, curse lapse, Remnant walk, Communion feed, roll pace)
+    and the calculated skill's choice (choose_active_skill, in resolve and the conditions round) are not made again;
+    what the build can't use still goes (drop_unusable: an overcount guard) and the conditions and assumptions still
+    follow the build (Search.settle). The Low Life factor and the part-time uptimes are weighed by the step that follows
+    each call (finalize's "uptimes", the pass's "life" / "uptimes"), so not here twice. A "Not finished" row says so
+    (once). PERF189's POE2T35446 / PERF190's POE2T35452
+    (THE USER's build, past a 300 s hard end): the pass's conditions step 148-162 s, play 43-45 s, resolve 20 s, almost
+    all of it the choices' trials (each option settled up to 4 times)."""
+    def clocked(name: str, fn):
+        return own_clock(seen, name, fn) if seen is not None else fn()
+
+    if not search.gems.drop_unusable():  # (it resolves when it takes something out)
+        clocked("resolve", search.settle)
+    search.note_curse_reach()  # (choose_play's play-guide note: a listing, no trial)
+    if "finish choices" not in hard.cuts:
+        hard.cut(build, "finish choices", "the run's time limit came before the play choices (distance, standing still, "
+                 "moving, curse lapse, Remnant walk, Communion feed, roll pace) and the main skill's stat set were made "
+                 "again in the finished state: the search's choices are kept, and the state's readings (conditions, "
+                 "uptimes, Low Life, what the build can't use) ran in full", trace)
+    elif trace is not None:
+        trace.append(["readings (no choices: past the time limit)", round(getattr(build, "score", 0.0), 4)])
+
+
 def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool | None, bool]:
     """(FINALIZE5; the manager 11 Dec 00:44: every required step gets a hard stop at its window that keeps what it
     found) search.step(phase, fn, *args) under the build's hard stop at `end`. On the stop (OutOfTime: raised at an
@@ -8670,10 +9104,35 @@ def charm_feed_step(search: "Search", hard, trace: list) -> None:
                       round(build.score, 4)])
 
 
-def charm_advice_step(search: "Search", hard, trace: list) -> None:
+# (PERF190 for TRAIN188) the charm advice step's three rounds and their own seconds, in the order they run
+CHARM_ROUNDS = ("advice", "sources", "weakness")
+
+
+def charm_window(hard, owe: float, name: str) -> float:
+    """(PERF190 for TRAIN188; AUDIT106's FIX REQUEST 20 Dec 05:36) The end of `name`'s window in charm_advice_step: now
+    + its own seconds, and, with a hard end, at most its share of the time left to hard.before(owe), shared with the rounds
+    still to run after it by their own seconds (advice 180, sources 180, weakness 240 s): the advice alone used to take
+    all of it to hard.before(owe), leaving ROLES8's two rounds nothing."""
+    from builder.search import charm_feed
+
+    own = {"advice": charm_feed.CHARM_ADVICE_SECONDS, "sources": charm_feed.CHARGE_SOURCE_SECONDS,
+           "weakness": charm_feed.WEAKNESS_SECONDS}
+    now = clock.now()
+    end = hard.before(owe)
+    if end == float("inf"):
+        return now + own[name]
+    rest = CHARM_ROUNDS[CHARM_ROUNDS.index(name):]
+    share = own[name] / max(sum(own[r] for r in rest), 1e-9)
+    return min(now + own[name], now + max(0.0, end - now) * share)
+
+
+def charm_advice_step(search: "Search", hard, trace: list, owe: float = 0.0) -> None:
     """(ROLES5, charm_feed.charm_advice_round's note) For each charm slot holding your own, a required or a locked charm:
     the best charm on offer tried there for real and the build restored; a with it / without it row. Stopped
-    (Cancelled / PobError): the build as it was, no rows."""
+    (Cancelled / PobError): the build as it was, no rows. (PERF189, the manager 20 Dec 05:31) Its window ends where the
+    steps after it still fit (`owe`: owed(light, "light supports"), the play step onwards with the finish), not at the
+    hard end itself: POE2T35440's advice ran in "play" to 393 s of a 460 s hard end and the finish ran 116 s past it.
+    It always writes its own trace row, so its seconds aren't read as the play step's (tail_costs)."""
     from builder.pob.engine import PobError
     from builder.pob.pool import Cancelled
     from builder.search import charm_feed
@@ -8685,13 +9144,17 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
     armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
     build.stop_at, build.stopped = None, False
     try:
-        rows = charm_feed.charm_advice_round(search, hard.clamp(clock.now() + charm_feed.CHARM_ADVICE_SECONDS))
+        # (PERF190 for TRAIN188, AUDIT106's FIX REQUEST 20 Dec 05:36: PERF189's window with ROLES8's two rounds) the
+        # advice, the charge sources and the weakness charms share ONE window that ends where the steps after them still
+        # fit (hard.before(owe)); each round gets its share of what is left, by its own seconds (charm_window), so a round
+        # that ends early passes its time on and the last two always get theirs. No hard end: each its own seconds.
+        rows = charm_feed.charm_advice_round(search, charm_window(hard, owe, "advice"))
         build.restore(snap)
         # (ROLES8: charm_feed.CHARGE_SOURCE_TRIES' note) the charm-charge sources the build could take, tried and restored
-        sources = charm_feed.charge_source_round(search, hard.clamp(clock.now() + charm_feed.CHARGE_SOURCE_SECONDS))
+        sources = charm_feed.charge_source_round(search, charm_window(hard, owe, "sources"))
         build.restore(snap)
         # (ROLES8, THE USER 18 Dec: charms picked to shore up the build's biggest weaknesses; charm_feed.weakness_round)
-        charm_feed.weakness_round(search, hard.clamp(clock.now() + charm_feed.WEAKNESS_SECONDS))
+        charm_feed.weakness_round(search, charm_window(hard, owe, "weakness"))
     except (Cancelled, PobError) as error:
         build.restore(snap)
         charm_feed._clear(build)  # (ROLES9: every trial attribute, the gain trial too)
@@ -8706,14 +9169,20 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
     timing = getattr(search, "charm_advice_timing", None) or {}  # (ROLES6: the ranking's and the tries' seconds)
     took = (f"; ranked in {timing.get('rank', 0.0):.0f} s, {timing.get('tried', 0)} tried in "
             f"{timing.get('tries', 0.0):.0f} s" if timing else "")
-    # (ROLES7, the manager 18 Dec 13:29: always a trace row, so "none better" reads apart from "didn't run")
+    # (ROLES7, the manager 18 Dec 13:29: always a trace row, so "none better" reads apart from "didn't run"; PERF189: and
+    # where its window ended, the rest named on the build)
     seen = getattr(search, "charm_advice_trace", None) or {}
+    cut = timing.get("cut") or next((r["slot"] for r in rows if "time ran out" in str(r.get("why", ""))), None)
     trace.append([f"charm advice ({len([r for r in rows if r.get('charm')])} slot(s) with a better charm{took}; "
                   f"{seen.get('ranked', 0)} ranked over {len(seen.get('slots') or [])} slot(s); charm charges "
-                  f"{seen.get('charges', 0.0)}/s)", round(build.score, 4)])
+                  f"{seen.get('charges', 0.0)}/s"
+                  + (f"; its window ended at {cut}: the rest named on the build" if cut else "") + ")",
+                  round(build.score, 4)])
     tried = [r for r in sources if "with" in r]
+    late = [r["source"] for r in sources if "time ran out" in str(r.get("why", ""))]
     trace.append([f"charm-charge sources ({len(tried)} tried, {len([r for r in tried if r.get('kept')])} worth taking: "
                   + ("; ".join(f"{r['source']} {r['with']['score']} vs {r['without']['score']}" for r in tried) or "none")
+                  + (f"; its window ended at {late[0]}: the rest named on the build" if late else "")
                   + ")", round(build.score, 4)])
 
 
@@ -9287,6 +9756,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search = Search(engine, report, payload, skeleton, 1, full=True)
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)
     search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: and each stat-set option)
+    search.weigh_reuse_on = True  # (PERF190 round 2 row 2: WEIGH_REUSE, finalize's repeated weighings of one state)
+    search.choose_once_on = True  # (PERF190 round 3 row 1: CONDITIONS_CHOOSE_ONCE)
     search.load(state)
     line_resume = search.resume_step  # (FINALIZE1: where the line's last pass stopped, for spent_spirit_row)
     search.resume_step, search.line_passes = None, 0  # (its polish starts a sweep pass, as before M1)
@@ -9460,13 +9931,17 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     light_supports(search, trace, hard=hard,  # (FINALIZE12: every socket the full fill's time didn't reach gets the light fill)
                    owe=owed(light, "light supports"))  # (PERF186 row 3: the required steps after it kept)
     charm_feed_step(search, hard, trace)  # (ROLES3: charms that fire, for Cast on Charm Use's spell)
-    charm_advice_step(search, hard, trace)  # (ROLES5: a better charm for a slot holding your own, as advice)
+    charm_advice_step(search, hard, trace,  # (ROLES5: a better charm for a slot holding your own, as advice)
+                      owe=owed(light, "light supports"))  # (PERF189: the steps after it, play onwards, kept)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
-    own_clock(seen, "play", search.choose_play)  # (PERF187: the pass's own sub-step, timed for its reserve)
-    trace.append(["play", round(build.score, 4)])
-    own_clock(seen, "resolve", search.resolve)
-    trace.append(["resolve", round(build.score, 4)])
+    if LATE_SKIPS and LATE_READINGS and hard.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)
+        late_readings(search, hard, build, trace, seen=seen)
+    else:
+        own_clock(seen, "play", search.choose_play)  # (PERF187: the pass's own sub-step, timed for its reserve)
+        trace.append(["play", round(build.score, 4)])
+        own_clock(seen, "resolve", search.resolve)
+        trace.append(["resolve", round(build.score, 4)])
     if search.feeder_round(clock.now() + FEEDER_SECONDS):  # (SEARCH40: a Twister build's Whirlwind feeder press)
         trace.append(["feeder press", round(build.score, 4)])
     if complement > 0:  # (SYNERGY6, COMPLEMENTS_AT_FINISH: its own share of the run, run.py's plan; the passes below rest it)
@@ -9551,7 +10026,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     trace.append(["uptimes", round(build.score, 4)])
     # (FINALIZE8; POE2T20742: unchanged choices wrote no row, so their ~10 s went into the "fillers" reading and
     # "choices" kept its DEFAULT: a row either way, so its cost is recorded)
-    if own_clock(seen, "choices", search.final_choices):  # (SEARCH39: the stat set and the distance chosen again in the finished state)
+    if LATE_SKIPS and hard.past():  # (PERF190 row 2: a search, not a guard; the passes below still read the state)
+        hard.cut(build, "final choices", "the run's time limit came before the main skill's stat set and the boss "
+                 "distance were chosen again in the finished state: the choices the search made are kept (a choice "
+                 "is kept only when it scores higher, so the delivered number is not raised by this)", trace)
+    elif own_clock(seen, "choices", search.final_choices):  # (SEARCH39: the stat set and the distance chosen again in the finished state)
         trace.append(["choices", round(build.score, 4)])
     else:
         trace.append(["choices (unchanged)", round(build.score, 4)])
@@ -9653,9 +10132,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         for _ in range(DISTANCE_SETTLES):
             if not timed("settle", search.settle):
                 break
-        timed("conditions", search.conditions_round)
-        timed("play", search.choose_play)
-        timed("resolve", search.resolve)
+        if LATE_SKIPS and LATE_READINGS and hard.past():  # (PERF190 row 2: past the hard end, the pass's readings without its choices)
+            timed("conditions", lambda: late_readings(search, hard, build, None))
+        else:
+            timed("conditions", search.conditions_round)
+            timed("play", search.choose_play)
+            timed("resolve", search.resolve)
         # (FINALIZE5: past the hard end, no rate tried again; the guards run. PERF187: less the steps after it)
         timed("press rates", lambda: search.press_round(press_end(hard, pass_owe() if stops else 0.0)))
         timed("granted", lambda: stopped("granted presses", search.include_granted))
@@ -9686,6 +10168,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                   round(build.score, 4)])
     if search.finish_note:  # (SEARCH46, the manager's interim ruling 28 Nov 03:45: the lower of the last two states)
         trace.append([search.finish_note, round(build.score, 4)])
+    if getattr(search, "finish_cycle_note", None):  # (FIXUP13, A67-505: the delivered state's per-apply cycle)
+        trace.append([search.finish_cycle_note, round(build.score, 4)])
     if getattr(search, "finish_confirmed", None):  # (FINALIZE9: one move up, then the confirm pass)
         trace.append([f"finish confirm pass: {search.finish_confirmed}", round(build.score, 4)])
 
@@ -9709,7 +10193,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     budget_notes += search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
-    play, open_sockets = guide_on_delivered(search, trace)  # (FINALIZE6: the delivered state never changes here)
+    play, open_sockets = guide_on_delivered(search, trace, hard)  # (FINALIZE6: the delivered state never changes here)
     facts = build.call("facts", fields=RESULT_FIELDS)
     facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]
@@ -9808,6 +10292,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions += result_rows_10(build, equipped, build.ctx.data.mods)
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
+    if getattr(search, "finish_cycle_note", None):  # (FIXUP13, A67-505)
+        assumptions.append({"label": "The finish's models alternate", "value": search.finish_cycle_note,
+                            "basis": "the delivered state was probed with the models applied again and moved; the lowest "
+                                     "state seen is delivered (FINISH_CYCLE, AUDIT106 A67-505)", "confidence": "LOW"})
     trace.append(["notes / 1.0 item rows", round(build.score, 4)])  # (FINALIZE3)
     # (FINALIZE7; POE2T20738: the per-item explanations took 8.1 s from 5.4 s before the hard end, 3.9 s past it) with
     # TAIL_LOOKAHEAD cut when their measured cost (tail_costs' "why items", the slowest recent) won't end by the hard end
@@ -9846,7 +10334,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "ascendancy_nodes": ascendancy_node_names(build, facts),
         "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),
         "finish_at_rest": getattr(search, "finish_at_rest", True),
-        "finish_note": getattr(search, "finish_note", None), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
+        "finish_note": getattr(search, "finish_note", None),
+        "finish_cycle": getattr(search, "finish_cycle", None), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
         "unloadable_gems": dict(getattr(build, "unloadable_gems", None) or {}),  # (SEARCH73, A67-105: Run's row)
         "recalc_failed": dict(getattr(build, "recalc_failed", None) or {}),  # (PARSE2: Build._recalc_failed, Run's row)
         "floor_deltas": [dict(d) for d in build.objective.floor_deltas],  # the floors' part-time effects off (run.result)

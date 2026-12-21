@@ -84,7 +84,10 @@ ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices", "re-settle", 
 # (FINALIZE6; the manager 12 Dec 01:19: POE2T20731's finish pass took 44.3 s against its 33.5 s median, 36 s past the
 # hard end with the fillers' fallback fill and the export) these read the SLOWEST of their recent readings, not the
 # median: the finish pass, and the fillers' fallback fill (their light form: with no light reading, the fillers read it)
-WORST = ("finish pass", "bare fill", "audit index", "why items", "reapply fresh", "flask fill", "flask fill (light)")
+WORST = ("finish pass", "bare fill", "audit index", "why items", "reapply fresh", "flask fill", "flask fill (light)",
+         # (PERF188 row 2: the play guide's re-score, the export and the checks' stats, the LAST required step: PERF187's
+         # gate read 8.0-32.2 s against a median of 12.4 s; gb s1 / s2 ran 16-19 s past the hard end on it)
+         "export")
 # (FINALIZE11; the manager 13 Dec 14:56 (2), on FINALIZE10's finding: one loaded run's slowest readings (a 315 s finish
 # pass) set the reserve for its next RECENT runs, so the 1-worker shortest time read 1,667 s and the search starved) a WORST
 # step reads the ~90th percentile of its recent readings (QUANTILE, linear between them, as confirm_cost reads the finish

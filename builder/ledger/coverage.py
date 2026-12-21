@@ -449,23 +449,39 @@ def box_only_vars(src: Path = POB_SRC) -> dict[tuple[str, str], tuple[str, ...]]
     pob = "\n".join(path.read_text(encoding="utf-8", errors="replace") for folder in ("Modules", "Classes")
                     for path in sorted((src / folder).glob("*.lua")) if path.name != "ConfigOptions.lua")
     ours = _our_sources()
+    # (PERF188 row 2: the finish's "blind spots (index built)" took 36-88 s, most of it here: one whole-text re.search
+    # per box variable and pattern, ~2,600 of them, over PoB's modules and our sources) each text is read ONCE into what
+    # the patterns ask, and each variable is a set lookup. The same matches as before (tests/test_perf188_index.py runs
+    # both on the real files): `"x"` occurs in a text exactly when x is the run between two consecutive quote characters
+    # (x holds no quote: the names are \w+); the setter patterns' variable is the \w+ they capture.
+    pob_quoted = _quoted(pob, '"')
+    pob_set = {m.group(1) or m.group(2)
+               for m in re.finditer(r'(?:conditions|multipliers)(?:\["(\w+)"\]|\.(\w+))\s*=', pob)}
+    # (COV68) CalcPerform / CalcDefence name modDB.conditions `condList` (CalcPerform 270 / 589):
+    # CalcPerform 527 sets condList["Surrounded"] itself (SurroundedMinimum 1 and the enemy in the radius)
+    cond_set = set(re.findall(r'condList\["(\w+)"\]\s*=', pob))
+    ours_quoted = _quoted(ours, "\"'")
     found = {}
     for (kind, var), names in boxes.items():
-        setters = (rf'"{kind}:{var}"', rf'(?:conditions|multipliers)\["{var}"\]\s*=', rf'(?:conditions|multipliers)\.{var}\s*=',
-                   # (COV68) CalcPerform / CalcDefence name modDB.conditions `condList` (CalcPerform 270 / 589):
-                   # CalcPerform 527 sets condList["Surrounded"] itself (SurroundedMinimum 1 and the enemy in the radius)
-                   *((rf'condList\["{var}"\]\s*=',) if kind == "Condition" else ()))
-        if (kind, var) in by_default or any(re.search(p, pob) for p in setters):
+        if ((kind, var) in by_default or f"{kind}:{var}" in pob_quoted or var in pob_set
+                or (kind == "Condition" and var in cond_set)):
             continue
         # (bridge.lua installBridgeConditions: a config input "bridgeCondition<Name>" sets Condition:<Name> alone)
         bridge = {f"bridgeCondition{var}"} if kind == "Condition" else set()
         names_all = set(names) | bridge
         ours_names = {f"{kind}:{var}", *names_all,
                       *(_ELEMENT_TAIL.sub("", n) for n in names_all if _ELEMENT_TAIL.search(n))}
-        if any(re.search(r"[\"']" + re.escape(n) + r"[\"']", ours) for n in ours_names):
+        if ours_names & ours_quoted:
             continue
         found[(kind, var)] = tuple(sorted(names))
     return found
+
+
+def _quoted(text: str, quotes: str) -> set[str]:
+    """(PERF188) Every run of text between two consecutive quote characters (any of `quotes`): q + x + q' occurs in
+    the text, for an x with no quote character in it, exactly when x is one of these."""
+    marks = [m.start() for m in re.finditer("[" + re.escape(quotes) + "]", text)]
+    return {text[a + 1:b] for a, b in zip(marks, marks[1:])}
 
 
 @lru_cache(maxsize=1)
@@ -1338,9 +1354,17 @@ def ledger_names(skill: dict, gems: list) -> list[str]:
     return [skill["name"], *[g for g in gems if isinstance(g, str)], skill["id"]]
 
 
+_PATTERN_ENTRIES: list = [None, ()]  # (PERF188) [the entries tuple read, its gem_stat entries with a pattern, in order]
+
+
 def gem_stat_pattern_entry(stat: str, skill: str | None = None):
-    for entry in entries():
-        if (entry.kind == "gem_stat" and entry.pattern is not None and entry.pattern.search(stat)
+    # (PERF188: the audit index asks this for ~8,350 gem stats; each walked every ledger entry) the gem_stat entries with
+    # a pattern are picked once per entries() tuple, in the same order, so the first match is the same entry
+    every = entries()
+    if _PATTERN_ENTRIES[0] is not every:
+        _PATTERN_ENTRIES[:] = [every, tuple(e for e in every if e.kind == "gem_stat" and e.pattern is not None)]
+    for entry in _PATTERN_ENTRIES[1]:
+        if (entry.pattern.search(stat)
                 and (skill is None or not entry.raw.get("skill") or skill in (
                     [entry.raw["skill"]] if isinstance(entry.raw["skill"], str) else entry.raw["skill"]))):
             return entry

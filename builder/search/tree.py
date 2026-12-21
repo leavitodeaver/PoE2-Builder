@@ -30,7 +30,7 @@ from itertools import product
 
 from builder import rules10
 from builder import clock
-from builder.search.state import EPSILON, Build
+from builder.search.state import EPSILON, Build, OutOfTime
 
 SMALL_REACH = 3
 FAR_REACH = 9
@@ -1367,7 +1367,11 @@ class Tree:
         # (GGG3, bt5) a node granting a main-tree point is worth what one more main-tree point adds (point_value); a what-if
         # can't see it (the point isn't spent until the tree grows), so it scored 0 and a full allocation never beat the held
         # 7-point one; and on a tie the allocation spending more points wins ("every ascendancy node used")
-        extra = self.granted_points_bonus(current, nodes)
+        # (PERF188: this ascendancy's own nodes, the only ones an allocation here can hold, so every bonus is the same.
+        # Read from every ascendancy, a class with no point node paid point_value's frontier what-ifs in each round for a
+        # bonus of 0 on all its allocations. Point nodes today: Oracle and Pathfinder (PoB 0_5 tree.json), + Master at
+        # Arms (data/pob-tree-1_0/tree.json); checked with GRANTS_POINTS over both files)
+        extra = self.granted_points_bonus(current, {i: nodes[i] for i in adjacency if i in nodes})
         coin_nodes = {i for i in adjacency if any(COIN_SLOTS_LINE.search(line or "") for line in nodes[i].get("stats") or [])}
         worn = sum(max(0.0, float(c.get("gain") or 0.0)) for c in getattr(build, "coins", None) or []) if coin_nodes else 0.0
         if worn > 0:  # (ITEMS25: COIN_SLOTS_LINE's note: the coins come off with the node)
@@ -1551,6 +1555,8 @@ class Tree:
             if fresh:
                 self.evaluate(fresh)
             values = [c.value for c in fresh if math.isfinite(c.value)]
+        except OutOfTime:
+            raise  # (PERF188: the hard stop fires once; swallowed here, the rest of the task ran with none)
         except Exception:
             kept = [c for c in getattr(self, "candidates", {}).values() if c.stamp >= 0 and math.isfinite(c.value)]
             allocated = set()
