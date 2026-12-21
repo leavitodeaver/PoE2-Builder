@@ -54,7 +54,7 @@ from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
 from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
                                    press_use_rate)
-from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, entry_count, press_action
+from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, buff_wait, entry_count, press_action
 from builder.search.models import PARRY_PLAY as PARRY_PLAY_KEY  # (MECHR26)
 from builder.search.models import press_group_key, press_group_split, press_label  # (MECHR47)
 
@@ -457,7 +457,9 @@ def upkeep_use(row: dict) -> tuple[float, str, float]:
         return 1.0 / lasts, f"once per its {lasts:.2f} s totem duration (one totem kept placed)", place
     uses, how, _ = press_use_rate(row, None)
     cooldown, lasts = number(row.get("cooldown")), number(row.get("duration"))
-    if cooldown > 0 and lasts > cooldown and not row.get("projectile"):
+    # (MECHR53 row 6, an OVERCOUNT of the main) a cooldown that waits for its own buff (models.buff_wait) is already
+    # used once per cooldown + duration (press_use_rate), never before its buff ends: the cut below took C / D off again
+    if cooldown > 0 and lasts > cooldown and not row.get("projectile") and buff_wait(row) <= 0:
         # (SEARCH44) kept up for its effect: once per its duration keeps it up; casting it again on its shorter cooldown
         # only refreshes it (press_use_rate charges a press skill on its cooldown). A projectile's duration is its
         # projectiles' life, not a thing kept up (MECHB39): left on its cooldown

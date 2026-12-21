@@ -36,3 +36,14 @@ def test_the_switch_puts_mechr52s_reading_back(monkeypatch):
     monkeypatch.setattr(models, "FORGE_OWN_RULE", False)
     assert models.buff_wait(_hammer()) == 10.0
     assert abs(models.press_use_rate(_hammer())[0] - 1 / 18.6) < 1e-12
+
+
+def test_a_waiting_buff_kept_up_isnt_cut_by_its_duration_again():
+    """(MECHR53 row 6, inner.upkeep_use) a cooldown that waits for its buff is used once per C + D already."""
+    from builder.search import inner
+    row = {"name": "Contingency Plan", "speed": 1.0, "cooldown": 2.0, "duration": 6.0, "repeats": 1, "castRate": 1.0,
+           "cooldownWaitsBuff": True}
+    uses, _, _ = inner.upkeep_use(row)
+    assert abs(uses - 1 / 8.0) < 1e-12
+    plain = inner.upkeep_use({**row, "cooldownWaitsBuff": None})[0]
+    assert abs(plain - 1 / 6.0) < 1e-12  # (SEARCH44's cut: once per its duration)
