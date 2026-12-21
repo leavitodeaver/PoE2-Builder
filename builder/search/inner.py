@@ -849,6 +849,83 @@ FINISH_REST = 0.001  # (0.1%: the manager's)
 # settled state is delivered; still moving -> the lower of the last two, as before (the overcount guard holds). The plan
 # reserves one more finish pass for it (tail_costs.CONFIRM_PASS). POE2_SEARCH_FINISH_CONFIRM=0: as before.
 FINISH_CONFIRM = os.environ.get("POE2_SEARCH_FINISH_CONFIRM", "1") != "0"
+# (FIXUP13; AUDIT106 A67-505, an OVERCOUNT hazard) THE USER's build ALTERNATES between two states each time the models
+# are applied (83,519 / 83,444: 0.09%, under UPKEEP_REST, so the rest loop's own cycle guard never sees it; PERF190's
+# POE2T35470 / 35471). The finish compares PASS ends, so when a pass holds an even number of applies every pass ends on
+# the same phase and reads "at rest" on whichever phase the apply count lands it: WEIGH_REST's fewer applies delivered
+# 83,520 (+0.09%). So the delivered state is probed: one more apply (the models re-applied once, exactly what flips it);
+# if it moves (by over FINISH_CYCLE_TOL) a second apply follows. Back where it started: a 2-cycle, and the LOWER of the
+# two states is delivered, whatever phase the passes ended on. Not back (a slide, or a longer cycle): the lowest of the
+# three readings (the cautious reading, as A67-216's three). Not moved: at rest, nothing put back. A stand-in search with
+# no models (no assumptions.apply) or no snapshot: as before. POE2_SEARCH_FINISH_CYCLE=0: off.
+FINISH_CYCLE = os.environ.get("POE2_SEARCH_FINISH_CYCLE", "1") != "0"
+FINISH_CYCLE_TOL = 1e-6  # (state.EPSILON: a move below it is numeric noise; the flip it must see is 9e-4)
+
+
+def _finish_moved(a: tuple[float, float], b: tuple[float, float]) -> bool:
+    """(FIXUP13) Two (score, DPS) readings apart by over FINISH_CYCLE_TOL (the score absolutely, as it is a log; the DPS
+    relatively)."""
+    return abs(a[0] - b[0]) > FINISH_CYCLE_TOL or abs(a[1] - b[1]) > FINISH_CYCLE_TOL * max(abs(a[1]), abs(b[1]), 1e-12)
+
+
+def finish_cycle_probe(search: "Search") -> dict | None:
+    """(FIXUP13, A67-505: FINISH_CYCLE's note) Probe the state the finish delivers for a per-apply cycle and deliver the
+    lowest state it passes through. Returns {"readings": [(score, DPS) ...], "kept": i, "found": "rest" | "2-cycle" |
+    "moving"} (also search.finish_cycle), or None when not probed."""
+    build = search.build
+    models_ = getattr(search, "assumptions", None)
+    if (not FINISH_CYCLE or models_ is None or not callable(getattr(models_, "apply", None))
+            or not callable(getattr(build, "snapshot", None)) or not callable(getattr(build, "restore", None))):
+        return None
+    gems = getattr(search, "gems", None)
+    owned = all(callable(getattr(gems, f, None)) for f in ("owner_state", "put_incumbent"))
+
+    def save():  # (settle_cycle's keep: the build, then the conditions' and assumptions' own attributes)
+        if owned:
+            return {"snap": build.snapshot(), "conditions": gems.owner_state(getattr(search, "conditions", None)),
+                    "assumptions": gems.owner_state(models_)}
+        return {"snap": build.snapshot()}
+
+    def put(state):
+        if owned:
+            gems.put_incumbent(state)
+        else:
+            build.restore(state["snap"])
+
+    def reading() -> tuple[float, float]:
+        return getattr(build, "score", 0.0), build.objective.dps(build.stats)
+
+    readings, states = [reading()], [save()]
+    models_.apply()
+    readings.append(reading())
+    found = "rest"
+    if _finish_moved(readings[0], readings[1]):
+        states.append(save())
+        models_.apply()
+        readings.append(reading())
+        found = "moving" if _finish_moved(readings[0], readings[2]) else "2-cycle"
+    states.append(None)  # (the current state: nothing to put back)
+    if found == "rest":
+        kept = len(readings) - 1
+    else:
+        kept = min(range(len(readings)), key=lambda i: (readings[i][1], readings[i][0]))
+        if states[kept] is not None:
+            put(states[kept])
+    out = {"readings": readings, "kept": kept, "found": found}
+    search.finish_cycle = out
+    return out
+
+
+def finish_cycle_note(probe: dict | None) -> str | None:
+    """(FIXUP13) The "Not finished" / trace text for a probe that found the delivered state still moving per apply."""
+    if not probe or probe["found"] == "rest":
+        return None
+    dps = [r[1] for r in probe["readings"]]
+    what = ("the models alternate between two states each time they are applied" if probe["found"] == "2-cycle"
+            else "the models still move each time they are applied")
+    return (f"the finish's delivered state was probed with the models applied again: {what} (DPS "
+            + " -> ".join(f"{d:,.1f}" for d in dps) + f"); the lowest, {dps[probe['kept']]:,.1f}, is delivered (the "
+            "overcount guard: no phase the pass count lands on reads higher)")
 
 
 def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClock | None" = None,
@@ -951,6 +1028,9 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
         one_pass()
         passes += 1
         readings.append(reading()[1])
+    # (FIXUP13, A67-505: FINISH_CYCLE) last, on the state delivered: a per-apply cycle the pass ends can't show
+    search.finish_cycle = None
+    search.finish_cycle_note = finish_cycle_note(finish_cycle_probe(search))
     search.finish_passes, search.finish_at_rest, search.finish_readings = passes, rested, readings
     search.finish_cut = cut
     search.finish_note = note
@@ -10088,6 +10168,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                   round(build.score, 4)])
     if search.finish_note:  # (SEARCH46, the manager's interim ruling 28 Nov 03:45: the lower of the last two states)
         trace.append([search.finish_note, round(build.score, 4)])
+    if getattr(search, "finish_cycle_note", None):  # (FIXUP13, A67-505: the delivered state's per-apply cycle)
+        trace.append([search.finish_cycle_note, round(build.score, 4)])
     if getattr(search, "finish_confirmed", None):  # (FINALIZE9: one move up, then the confirm pass)
         trace.append([f"finish confirm pass: {search.finish_confirmed}", round(build.score, 4)])
 
@@ -10210,6 +10292,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions += result_rows_10(build, equipped, build.ctx.data.mods)
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
+    if getattr(search, "finish_cycle_note", None):  # (FIXUP13, A67-505)
+        assumptions.append({"label": "The finish's models alternate", "value": search.finish_cycle_note,
+                            "basis": "the delivered state was probed with the models applied again and moved; the lowest "
+                                     "state seen is delivered (FINISH_CYCLE, AUDIT106 A67-505)", "confidence": "LOW"})
     trace.append(["notes / 1.0 item rows", round(build.score, 4)])  # (FINALIZE3)
     # (FINALIZE7; POE2T20738: the per-item explanations took 8.1 s from 5.4 s before the hard end, 3.9 s past it) with
     # TAIL_LOOKAHEAD cut when their measured cost (tail_costs' "why items", the slowest recent) won't end by the hard end
@@ -10248,7 +10334,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "ascendancy_nodes": ascendancy_node_names(build, facts),
         "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),
         "finish_at_rest": getattr(search, "finish_at_rest", True),
-        "finish_note": getattr(search, "finish_note", None), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
+        "finish_note": getattr(search, "finish_note", None),
+        "finish_cycle": getattr(search, "finish_cycle", None), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
         "unloadable_gems": dict(getattr(build, "unloadable_gems", None) or {}),  # (SEARCH73, A67-105: Run's row)
         "recalc_failed": dict(getattr(build, "recalc_failed", None) or {}),  # (PARSE2: Build._recalc_failed, Run's row)
         "floor_deltas": [dict(d) for d in build.objective.floor_deltas],  # the floors' part-time effects off (run.result)
