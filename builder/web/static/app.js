@@ -78,17 +78,19 @@ function buildDatalists() {
   // (PREVIEW1) 1.0 preview names join the lists marked "1.0 preview*"; a request uses them only with its
   // "Include 1.0 preview content" box ticked (the server says so otherwise)
   const preview = options.preview_lists || {};
+  const made = {};  // (MAINRULE5) the datalists this builds, by key: the page has no static element for them
   for (const [key, list] of Object.entries(options.lists)) {
     const extra = (preview[key] || []).filter((name) => !list.includes(name));
     BASE_LISTS[key] = new Set(list);
-    holder.append(el("datalist", { id: `list-${key}` }, list.map((name) => el("option", { value: name })),
-      extra.map((name) => el("option", { value: name, label: `${name} (${options.preview_note || "*1.0 preview"})` }))));
+    made[key] = el("datalist", { id: `list-${key}` }, list.map((name) => el("option", { value: name })),
+      extra.map((name) => el("option", { value: name, label: `${name} (${options.preview_note || "*1.0 preview"})` })));
+    holder.append(made[key]);
     options.lists[key] = list.concat(extra);
   }
   // (MAINRULE3; THE USER 14 Dec, every granted skill choosable) a skill's parts (Archon of Chayula's "Chayula's Will"),
   // marked with their gem: the server folds a picked part onto its gem and says so (constraints.fold_skill_parts)
   const parts = Object.keys(options.skill_parts || {}).filter((name) => !options.lists.skills.includes(name));
-  $("list-skills")?.append(...parts.map((name) => el("option", { value: name, label: `${name} (${partNote(name)})` })));
+  made.skills?.append(...parts.map((name) => el("option", { value: name, label: `${name} (${partNote(name)})` })));
   options.lists.skills = options.lists.skills.concat(parts);
 }
 const partNote = (name) => `part of ${options.skill_parts[name]}`;
