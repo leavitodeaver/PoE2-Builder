@@ -121,16 +121,44 @@ def tear_model(share: float, p: float, dash: dict, tear: dict, lift: float = 1.0
 #   build's own (the oil / Torchoak convention, models.oil_ignite_model: share x max(0, disk - own)), the own being the
 #   larger of the main skill's ailment DPS and Full DPS's "Best <ailment> DPS" row at its press scale (the lower reading:
 #   the disk never fills the own ailment's gaps);
-#   a cap above 1 (stacking): every active stack counts, added beside the rest (their shared cap not read: named).
+#   a cap above 1 (stacking; FIXUP13, AUDIT106 A67-500, an OVERCOUNT: the shared cap was not read): the cap is shared
+#   with the build's own stacks, filled strongest first (as the cap-1 branch takes the strongest): the own stacks are the
+#   main's (PoB's <ailment>StackPotential x <ailment>StacksMax, at most the cap) at an instance of the own DPS / them; an
+#   own DPS with no stack count (the Best row from another source) is taken as filling the cap (the lower reading,
+#   named). So a disk weaker than the own stacks adds only in the cap the own leave free (cap - own stacks); a stronger
+#   one displaces the weaker own stacks, its gain net of them.
 # LOW-MEDIUM, as the hits: the boss within the disk all the time it is up.
 DISK_AILMENTS = (("Ignite", "IgniteDPS", "IgniteStackPotential", "IgniteStacksMax"),
                  ("Bleed", "BleedDPS", "BleedStackPotential", "BleedStacksMax"))
 DISK_AILMENT_ENTRY = "model-refbuild2-sand-disk-ailments"
 
 
-def disk_ailment_model(row: dict, hits: float, own: dict[str, float]) -> tuple[float, dict | None]:
+def _shared_cap_add(inst: float, active: float, cap: float, mine: float, mine_n: float | None) -> tuple[float, str]:
+    """(FIXUP13, A67-500) (added DPS, how) of `active` disk stacks at `inst` each beside the build's own `mine` DPS in
+    `mine_n` stacks under one shared `cap`, filled strongest first; `mine_n` None with `mine` > 0: the own fill the cap."""
+    if mine <= 0:
+        return min(active, cap) * inst, "the build holds none of its own"
+    known = mine_n is not None and mine_n > 0
+    n = min(_num(mine_n), cap) if known else cap
+    each = mine / n
+    if inst > each:
+        d = min(active, cap)
+        m = min(n, cap - d)
+    else:
+        m = n
+        d = min(active, cap - m)
+    add = d * inst + m * each - mine
+    whence = "PoB's stack potential" if known else "no stack count: taken as filling the cap, the lower reading"
+    how = (f"the cap shared with the build's own {n:.1f} stacks x {each:,.0f} ({whence}), strongest first: {d:.1f} of "
+           "the disk's count")
+    return add, how
+
+
+def disk_ailment_model(row: dict, hits: float, own: dict[str, float],
+                       own_stacks: dict[str, float | None] | None = None) -> tuple[float, dict | None]:
     """(added DPS, note or None): the Sand Disk's Ignite / Bleed at `hits` disk hits a second on the boss; `row` PoB's
-    Sand Disk set row (setRates: Speed and the DISK_AILMENTS fields); `own` {ailment: the build's own counted DPS}."""
+    Sand Disk set row (setRates: Speed and the DISK_AILMENTS fields); `own` {ailment: the build's own counted DPS};
+    `own_stacks` {ailment: the stacks that own DPS holds (None / missing: not known, taken as filling the cap)}."""
     speed = _num(row.get("Speed"))
     h = max(_num(hits), 0.0)
     if speed <= 0 or h <= 0:
@@ -150,9 +178,8 @@ def disk_ailment_model(row: dict, hits: float, own: dict[str, float]) -> tuple[f
             parts.append(f"{name}: {inst:,.0f} an instance, up {active:.0%}; only the strongest counts, so "
                          f"{add:+,.0f} over the build's own {mine:,.0f}")
         else:
-            add = inst * active
-            parts.append(f"{name}: {active:.1f} of {cap:g} stacks x {inst:,.0f} = {add:+,.0f} (stacking; the cap "
-                         "shared with the build's other sources not read)")
+            add, how = _shared_cap_add(inst, active, cap, _num(own.get(name)), (own_stacks or {}).get(name))
+            parts.append(f"{name}: {active:.1f} of {cap:g} stacks x {inst:,.0f}; {how} = {add:+,.0f}")
         total += add
     if not parts:
         return 0.0, None

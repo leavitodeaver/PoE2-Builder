@@ -7824,15 +7824,25 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
         # (REFBUILD2 row 2: the disk's Ignite / Bleed at its hits a second; PoB's Sand Disk set row, one hit a use)
         set_row = next((x for x in build.call("setRates", index=group["index"], active=active)["sets"] or []
                         if x.get("label") == "Sand Disk"), None) or {}
-        own = {}
+        own, own_stacks = {}, {}
         for ail, best in (("Ignite", "Best Ignite DPS"), ("Bleed", "Best Bleed DPS")):
             counted = [models.number(e.get("dps")) * models.number(press.get(models.press_key(best, e.get("source")), 1.0))
                        for e in entries if e.get("name") == best]
-            own[ail] = max([models.number((stats or {}).get(f"{ail}DPS"))] + counted)
+            main_dps = models.number((stats or {}).get(f"{ail}DPS"))
+            own[ail] = max([main_dps] + counted)
+            # (FIXUP13, AUDIT106 A67-500, an OVERCOUNT) the stacks the main's own ailment holds, for the shared cap of a
+            # stacking one: PoB's stack potential x its cap; None (filling the cap) when another source's row is larger
+            ail_cap = models.number(set_row.get(f"{ail}StacksMax"))
+            if ail_cap > 1.0 and own[ail] > 0:
+                read = build.call("stats", fields=[f"{ail}DPS", f"{ail}StackPotential", f"{ail}StacksMax"])
+                main_dps = main_dps or models.number(read.get(f"{ail}DPS"))
+                stacks = (models.number(read.get(f"{ail}StackPotential"))
+                          * (models.number(read.get(f"{ail}StacksMax")) or 1.0))
+                own_stacks[ail] = stacks if stacks > 0 and main_dps >= own[ail] else None
 
         def disk_ailments(uses):
             return refbuild2.disk_ailment_model(set_row, min(1.0, uses * duration) / mechr1.DISK_HIT_S
-                                                if uses > 0 else 0.0, own)
+                                                if uses > 0 else 0.0, own, own_stacks)
 
         ail_added, ail_note = disk_ailments(speed * scale)
         total += ail_added
