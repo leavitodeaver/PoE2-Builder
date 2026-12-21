@@ -41,7 +41,9 @@ PRESSED_TOTEM = "SummonsTotem"
 PRESSED_META_USES = {"Attack", "Warcry"}
 # ... and persistent buffs you press to release what they stored ("Using this Skill releases the
 # stored damage as a nova of spikes"): their buff reserves Spirit, their use is a button
-PRESSED_PERSISTENT = {"Iron Ward", "Plague Bearer", "Savage Fury"}
+# (MECHR55 row 2) and Convalescence, whose gem grants a pressable "instantly begin Recharging Energy Shield" skill
+# (ConvalescenceActivePlayer: Buff / Cooldown, not Triggered; inner.HIT_GATED_PRESSES charges its presses)
+PRESSED_PERSISTENT = {"Iron Ward", "Plague Bearer", "Savage Fury", "Convalescence"}
 OFFHAND_TYPES = {Offhand.SHIELD: {"Shield"}, Offhand.FOCUS: {"Focus"}, Offhand.QUIVER: {"Quiver"}}
 
 
