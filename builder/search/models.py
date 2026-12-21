@@ -8800,8 +8800,15 @@ def alignment_match_share(skill: Skill, stats: dict, main: Skill | None = None, 
 # is the headline; a fresh channel climbs to it over its first ~4 s (not taken off: a small OVERCOUNT where channels are
 # broken often, named). Rows: 0 (before R102-24), the per-use reading, no cap (4 s x Sustains/s), the lockout applying
 # (the channel ends at the 6th Sustain within 4 s). A pressed (non-main) Sustained skill still gets 0 here (no rate).
-SUSTAIN_EVERY = {"Incinerate": 500.0, "Volcano": 100.0}  # <skill>_sustains_every_%_of_cast_time (PoB act_int / act_str)
-SUSTAIN_STAT = re.compile(r"_sustains_every_%_of_cast_time$")
+# (MECHR51 row 4, RESEARCH131 Q3; an OVERCOUNT of Cadence on a channelled Sustained ATTACK) the 1.0 data names the Sustain
+# stat by the use kind: main_channelling_action_sustains_every_%_of_cast_time (Incinerate 500), ..._of_attack_time
+# (Cyclone and Arctic Cyclone 600, Blade Vortex 1025) and active_skill_sustains_every_%_of_use_time (100) (checked: every
+# 1.0 overlay Data/Skills/*.lua, game 27491293). The reader matched "_of_cast_time" only, so a Cyclone read one Sustain an
+# attack: 6x its Sustains (Cyclone's PoB Speed is its attacks, RESEARCH131 Q3: one hit an attack, both hands while dual
+# wielding). All three kinds now; the by-name fallback (no level stats read) carries the attack ones too.
+SUSTAIN_EVERY = {"Incinerate": 500.0, "Volcano": 100.0, "Cyclone": 600.0, "Arctic Cyclone": 600.0,
+                 "Blade Vortex": 1025.0}  # <skill>'s sustains_every_% stat (PoB 1.0 overlay act_int / act_str / act_dex)
+SUSTAIN_STAT = re.compile(r"_sustains_every_%_of_(?:cast|attack|use)_time$")
 
 
 _SKILL_TYPES: dict[str, frozenset[str]] = {}
