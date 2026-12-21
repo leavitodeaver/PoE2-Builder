@@ -133,6 +133,68 @@ def decay_sources(build: Any) -> tuple[list[tuple[str, float, float]], list[str]
     return out, how
 
 
+# (MECHR58 row 1) The Decay removers' own rates (persist_press.DECAY_REMOVERS; checked by meaning there, MECHR57's
+# decay_meaning.txt): base_decay_to_consume_per_minute by gem level 1-20 (the 1.0 overlay game-27491293
+# Data/Skills/act_int.lua: SoulExtractionPlayer's set "Soul Extraction" = SOUL_REMOVED_PER_MINUTE_10 above; SoulrendPlayer's
+# set "Damage over Time", its debuff (base_skill_effect_duration 800 ms; BuffDefinitions soulrend carries the matching
+# base_decay_lost_per_minute)). Soul Extraction removes while it channels; Soulrend while its debuff is on the boss.
+SOULREND = "Soulrend"
+SOULREND_REMOVED_PER_MINUTE_10 = (1036, 1574, 2382, 3367, 4562, 6006, 7746, 9837, 12344, 15348, 18941, 23238, 28375,
+                                  34514, 41851, 50623, 61115, 73671, 88706, 106725)
+SOULREND_DEBUFF_S = 0.8  # (base_skill_effect_duration 800 on its Damage over Time set: the game's, used where PoB's row gives none)
+REMOVED_PER_MINUTE_10 = {SOUL_EXTRACTION: SOUL_REMOVED_PER_MINUTE_10, SOULREND: SOULREND_REMOVED_PER_MINUTE_10}
+
+
+def decay_remover_drains(build: Any, skip: tuple = ()) -> tuple[list[tuple[str, float, float]], list[str]]:
+    """(MECHR58 row 1) ([(remover, Decay removed a second while removing, share of the fight it removes on the boss)],
+    how) for the build's enabled non-main groups (and none in `skip`, group indices) holding a Decay remover: its
+    level's rate (REMOVED_PER_MINUTE_10) x its uses a second at the rate the side-hit readers take (assumptions._skill_hits
+    with per_hit False: its use rate, the press model's share, its hit chance) x each use's removing seconds (Soulrend:
+    PoB's debuff duration, else the game's 0.8 s; Soul Extraction: one use's channel time, 1 / its speed). No row or no
+    uses: not a drain (0, said). A Soulrend's Repeats re-apply the same debuff within the use (not added)."""
+    from builder.search import assumptions, models
+
+    out: list[tuple[str, float, float]] = []
+    how: list[str] = []
+    main = (build.main_group() or {}).get("index")
+    press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    for group in build.groups():
+        if not group.get("enabled", True) or group.get("index") == main or group.get("index") in skip:
+            continue
+        for at, active in enumerate(group.get("skills") or [], start=1):
+            name = active.get("name")
+            table = REMOVED_PER_MINUTE_10.get(name)
+            if not table:
+                continue
+            level = _gem_level(group, name)
+            per = table[min(max(int(round(level)), 1), len(table)) - 1] / 60.0
+            uses, row = assumptions._skill_hits(build, group, at, press, per_hit=False)
+            if name == SOULREND:
+                each = models.number(row.get("duration")) or SOULREND_DEBUFF_S
+            else:
+                speed = models.number(row.get("speed"))
+                each = 1.0 / speed if speed > 0 else 0.0
+            share = min(1.0, max(uses, 0.0) * each)
+            if per > 0 and share > 0:
+                out.append((name, per, share))
+            how.append(f"{name} level {level:g}: removes {per:,.1f} Decay/s x {share:.0%} of the fight ({uses:.3f} "
+                       f"uses/s x {each:.2f} s each)")
+    return out, how
+
+
+def decay_after_removers(build: Any, sources: list[tuple[str, float, float]], skip: tuple = ()
+                         ) -> tuple[list[tuple[str, float, float]], str]:
+    """(MECHR58 row 1) (`sources` as the Herald's explosions get them after the build's Decay removers, how; "" when no
+    remover drains: models.decay_pool_split)."""
+    from builder.search import models
+
+    try:
+        drains, _how = decay_remover_drains(build, skip)
+    except Exception as error:  # noqa: BLE001 (said in the row, not silent: the whole pool, as before)
+        return list(sources), f"the build's Decay removers not read ({type(error).__name__}): the whole pool"
+    left, _eaten, how = models.decay_pool_split(sources, drains)
+    return left, how
+
 # (R10 TREAD4, 1.0 PREVIEW tree GGG 73854d1; CLAIMS part D) The 1.0 tree's Decay smalls "N% increased Decay inflicted" (nine
 # "Decay" nodes at 17%; 1.0.0 line 824 "12 new Decay Passive Skills"): more Decay a second from each of the build's sources
 # above, so the boss holds Decay a larger share against the Decay a channel removes (models.decay_on_target). Read from

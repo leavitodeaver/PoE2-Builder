@@ -608,6 +608,11 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                 sources = [("Herald of Chayula", decay, 1.0)]
         else:
             sources = []
+        split_how = ""
+        if sources:  # (MECHR58 row 1, an OVERCOUNT: a Decay remover pressed beside the explosions eats part first)
+            from builder.preview.soul import decay_after_removers
+
+            sources, split_how = decay_after_removers(build, sources)
         fed = sum(rate * up for _n, rate, up in sources)
         resist = _config(build, "enemyChaosResist")
         wrath = WRATH_PER_DECAY * fed * (1 - resist / 100)
@@ -618,6 +623,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                  f"off your non-Herald Attack hits ({main.name}: {hits:.2f} a second), consuming its "
                                  f"Decay: {fed:,.1f} Decay a second from the build's sources ("
                                  + (", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources) or "none")
+                                 + (f"; {split_how}" if split_how else "")
                                  + f") x {WRATH_PER_DECAY:g} Chaos per Decay (the 1.0 data's constant; poe2db's L20 says "
                                  f"{WRATH_PER_DECAY_POE2DB:g}) through "
                                  f"the boss's {resist:g}% Chaos resistance; each Decay consumed once (the up-to-20 "
