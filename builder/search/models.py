@@ -52799,6 +52799,9 @@ COOLDOWN_SKIP_TAG = "CooldownSkip"
 COOLDOWN_SKIP_MAX = 1000.0  # (% more: only near chance 100 with no wait of its own; a ceiling, never reached by a real roll)
 
 
+SKIP_BUFF_WAIT = os.environ.get("POE2_SKIP_BUFF_WAIT", "1") != "0"  # (MECHR54 row 3: cooldown_skip_mods)
+
+
 def cooldown_skip_more(chance: float, k: float, a: float, free: float) -> float:
     """The % more Cooldown Recovery giving a skill its average gap between uses (the note above): `chance` (0..1) a use
     doesn't expend the cooldown, `k` the seconds of its cycle PoB's recovery divides, `a` the seconds it doesn't, `free`
@@ -52846,7 +52849,14 @@ def cooldown_skip_mods(call, skills: list[Skill], chance: float, prior: dict, bu
         use = 1.0 / cast_rate
         recovery = number(row.get("cooldownRecoveryMod")) or 1.0
         in_pob = number(row.get("cooldownAdded10")) / recovery  # (1.0's use time, CooldownAtEffect10, not divided)
-        outside = warcry_cooldown_cycle(row) - cooldown if row.get("warcry") else 0.0
+        # (MECHR54 row 3, MECHR53's B2; an UNDERCOUNT of the skill, an OVERCOUNT of the main's time) a skill whose
+        # cooldown waits for its own buff (buff_wait: Convalescence, Refutation, Contingency Plan; a Warcry's is in
+        # warcry_cooldown_cycle already) comes back each D + C, and a use that doesn't expend the cooldown each D: the
+        # mean gap D + (1 - p) C. The cycle readers add D to PoB's cooldown, so D is the part this MORE doesn't divide;
+        # before, the gap was read as p D + (1 - p) max(C, D) and the readers' D came on top (p D too long for D < C).
+        # POE2_SKIP_BUFF_WAIT=0: as before
+        outside = (warcry_cooldown_cycle(row) - cooldown if row.get("warcry")
+                   else buff_wait(row) if SKIP_BUFF_WAIT else 0.0)
         k = max(cooldown - in_pob, 0.0) * (1.0 + number(prior.get(name)) / 100)
         a = in_pob + outside
         free = max(use, number(row.get("duration"))) if name in buffs else use
