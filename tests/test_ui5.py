@@ -77,8 +77,7 @@ def test_request_validation():
     # (MAINRULE5, FIX FOR TRAIN188 (f)) no main skill since MAINRULE2 (THE USER 19 Dec: one list): the search picks the
     # central skill whose group takes the required supports, so a support required AND banned from one required skill is
     # no contradiction the request can see; the search keeps it out of Arc's group (pins.banned_in in Gems.candidates,
-    # pins.guard) and the end check says where it went. (schema's "required in the main skill's group" check reads
-    # main_skill, None now: never raised)
+    # pins.guard), and the setup names the ban when that skill is the central one (pins.required_support_problems)
     accepted = BuildRequest(main_skill="Arc", require={"supports": ["Chain"]},
                             skill_banned_supports=[{"skill": "Arc", "supports": ["Chain"]}])
     assert accepted.main_skill is None and accepted.require.skills == ["Arc"]
@@ -86,6 +85,26 @@ def test_request_validation():
     BuildRequest(main_skill="Arc", require={"skills": ["Spark"]}, skill_supports=[{"skill": "Spark", "supports": ["Chain"]}],
                  skill_banned_supports=[{"skill": "Arc", "supports": ["Chain"]}])
 
+
+
+def test_a_required_support_banned_from_the_central_skill_is_named_at_setup():
+    """(MAINRULE5; the manager's 21 Dec 06:46 decision) required supports go in the search's CENTRAL skill's group;
+    schema can't know that skill, so the setup names a required support the request bans from it (it was a schema check
+    on the retired main_skill, never raised since the fold); per-skill pin / ban pairs stay a schema error."""
+    from types import SimpleNamespace
+
+    from builder.search import pins
+
+    request = BuildRequest(require={"skills": ["Arc", "Spark"], "supports": ["Chain", "Fork"]},
+                           skill_banned_supports=[{"skill": "Arc", "supports": ["Chain"]}])
+    ctx = SimpleNamespace(request=request)
+    assert pins.required_support_problems(ctx, "Arc", ["Chain", "Fork"]) == [
+        "required support Chain is banned from Arc, the central skill whose group takes the required supports",
+        "required support Fork can't support Arc"]
+    assert pins.required_support_problems(ctx, "Spark", ["Chain"]) == ["required support Chain can't support Spark"]
+    with pytest.raises(ValidationError, match="both pinned to Arc and banned from it"):
+        BuildRequest(require={"skills": ["Arc"]}, skill_supports=[{"skill": "Arc", "supports": ["Chain"]}],
+                     skill_banned_supports=[{"skill": "Arc", "supports": ["Chain"]}])
 
 def test_end_check_reads_the_skills_own_group():
     from builder.data import GameData

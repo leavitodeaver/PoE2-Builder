@@ -36,6 +36,16 @@ def banned(ctx) -> dict[str, set[str]]:
     return {ban.skill: set(ban.supports) for ban in getattr(request, "skill_banned_supports", None) or () if ban.supports}
 
 
+def required_support_problems(ctx, central: str | None, missing: list[str]) -> list[str]:
+    """(MAINRULE5; the manager's 21 Dec 06:46 decision) The setup's problems for the required supports
+    Gems.add_required_supports couldn't put in the central skill's group (`missing`): one banned from `central` by the
+    request (skill_banned_supports) says so, the schema-time check that read the retired main_skill being dead; others
+    can't support it, as before."""
+    bans = banned(ctx).get(central or "", set())
+    return [f"required support {n} is banned from {central}, the central skill whose group takes the required supports"
+            if n in bans else f"required support {n} can't support {central}" for n in missing]
+
+
 def banned_in(ctx, group: dict) -> set[str]:
     """(UI5) The supports `group` (a groups() entry) may not hold: those banned from any skill in it."""
     bans = banned(ctx)

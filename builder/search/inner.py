@@ -1562,8 +1562,9 @@ class Search:
             if group["gems"] and group["gems"][0]["name"] in self.swap_locked:
                 build.set_group(index=group["index"], set1=False, set2=True)
         missing = self.gems.add_required_supports()
-        self.problems += [f"required support {n} can't support {sk.main_skill}" for n in missing]
         from builder.search import pins  # (UI2: supports pinned to a skill, into that skill's group)
+
+        self.problems += pins.required_support_problems(self.ctx, sk.main_skill, missing)  # (MAINRULE5: a ban says so)
 
         self.problems += pins.place(self.gems)
         self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques
@@ -2035,8 +2036,9 @@ class Search:
             if group["gems"] and group["gems"][0]["name"] in self.swap_locked:
                 build.set_group(index=group["index"], set1=False, set2=True)
         missing = self.gems.add_required_supports()
-        self.problems += [f"required support {n} can't support {sk.main_skill}" for n in missing]
         from builder.search import pins  # (UI2: supports pinned to a skill, into that skill's group)
+
+        self.problems += pins.required_support_problems(self.ctx, sk.main_skill, missing)  # (MAINRULE5: a ban says so)
 
         self.problems += pins.place(self.gems)
 

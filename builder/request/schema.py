@@ -406,8 +406,10 @@ class BuildRequest(Model):
             for name in ban.supports:
                 if name in pinned_to.get(ban.skill, ()):
                     problems.append(f"{name} is both pinned to {ban.skill} and banned from it")
-                if ban.skill == self.main_skill and name in self.require.supports:
-                    problems.append(f"{name} is required in the main skill's group and banned from {ban.skill}")
+                # (MAINRULE5; the manager's 21 Dec 06:46 decision) "required in the main skill's group and banned from
+                # it" read main_skill, None since MAINRULE2's fold: never raised. Required supports go in the search's
+                # CENTRAL skill's group (Gems.add_required_supports), unknown here: the setup names a required support
+                # banned from the central skill (pins.required_support_problems); here only the per-skill pairs above
         if len({ban.skill for ban in self.skill_banned_supports}) != len(self.skill_banned_supports):
             problems.append("a skill's banned supports are listed twice")
         if self.weapon_unique and ("uniques", self.weapon_unique) in set(self.forbid.items()):
