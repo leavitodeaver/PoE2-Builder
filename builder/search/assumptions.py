@@ -6706,6 +6706,7 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
 
 # (MECHR47, REFBUILD1 row (f)) the Herald of Chayula gem's Decay from the build's other Attack skills' hits (0: off)
 HERALD_SIDE_HITS = os.environ.get("POE2_HERALD_SIDE_HITS", "1") != "0"
+HERALD_LIVE_ATTACK = os.environ.get("POE2_HERALD_LIVE_ATTACK", "1") != "0"  # (MECHR50 row 3: the live Attack flag)
 
 
 def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
@@ -6750,12 +6751,21 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
         # (FIXUP13, AUDIT106 A67-497, an OVERCOUNT: an empty press dict read a pressed Full DPS side Attack at PoB's
         # nonstop rate x 1) the press model's shares, as every other _skill_hits reader takes them
         press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+        # (MECHR50 row 3, REFBUILD3 U1, an UNDERCOUNT ~950 DPS on THE USER's build) a skill granted by another skill
+        # (Archon of Chayula's Chayula's Will) is in no gem table, so skill_types_of gives it [] and it was dropped as
+        # "not an Attack", though PoB's own data marks it one (vendor Data/Skills/other.lua ChayulasWill: SkillType.Attack,
+        # Triggered, Storm, Chaos). Where the gem tables give no types, PoB's live activeSkills flag decides (the bridge's
+        # `attack`: the skill's SkillType.Attack). Switch: POE2_HERALD_LIVE_ATTACK=0.
+        live_attack = ({(s.get("group"), s.get("name")) for s in build.call("activeSkills").get("skills") or []
+                        if s.get("attack") and not s.get("disabled")} if HERALD_LIVE_ATTACK else set())
         for g in build.groups():
             if not g.get("enabled", True) or g["index"] in (main_index, group["index"]):
                 continue
             for position, active in enumerate(g.get("skills") or [], start=1):
                 name = active.get("name")
                 types = set(skill_types_of(ctx, name) or ()) if ctx is not None else set()
+                if not types and (g["index"], name) in live_attack:
+                    types = {"Attack"}
                 if (not name or name == models.HERALD_OF_CHAYULA or "Attack" not in types or "Herald" in types
                         or "Herald" in ((gems_of.get(name) or {}).get("skillTypes") or ())):
                     continue
