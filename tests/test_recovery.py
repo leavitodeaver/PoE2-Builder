@@ -198,8 +198,10 @@ def test_life_remnants_from_an_item_reach_the_recovery_field(engine):
 
     from builder.search.assumptions import main_time_share
 
+    # (MECHR51 row 2: Mana Tempest is pressed once a storm now, models.STORM_PRESS; on this build its storm can't be
+    # kept (Spark alone outspends the regeneration), so it isn't pressed and Spark keeps the whole fight: share 1.0)
     share = main_time_share(build, SimpleNamespace(name="Spark"), cost=False)
-    assert build.objective.full and 0 < share < 1
+    assert build.objective.full and 0 < share <= 1
     rate = 1 / (3 + 1 / (hits["Speed"] * hits["HitChance"] / 100 * share))
     assert build.recovery_sources["LifeRemnantRecovery"] == pytest.approx(rate * remnants["remnantGain"]["Life"], rel=1e-3)
     assert notes and "Life Remnants" in notes[0]["basis"]
