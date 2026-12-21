@@ -588,7 +588,10 @@ def consecrated_row(search: Any, headline: float) -> dict | None:
 
 # MECH-B's side-Orb note (models.orb_cycle, MECHB28) and the words its basis carries when the main Spell feeds the Orb
 ORB_NOTE_LABEL = "Orb of Storms: bolts per second beside the main skill*"
-ORB_NEAR_WORDS = "casts/s near the Orb (a play strategy"
+# (MAINRULE5, FIX FOR TRAIN188 (e)) models.orb_cycle puts "and the other pressed Spells' x casts/s (...)" between "casts/s"
+# and "near the Orb" when another pressed Spell casts near it (Mana Tempest beside Spark, POE2T35920), so the row was
+# lost on such builds; the words after it are in both texts (the not-casting text reads "near the Orb (the play-guide")
+ORB_NEAR_WORDS = " near the Orb (a play strategy"
 
 
 def orb_near_row(search: Any, headline: float) -> dict | None:
