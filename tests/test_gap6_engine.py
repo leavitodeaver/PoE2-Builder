@@ -51,30 +51,35 @@ def test_es_threshold_line_unread_by_pob_and_given_once(engine05):
     lined = engine05.call("stats", fields=fields)
     print("BARE", bare, "LINED", lined)
     assert lined["StunThreshold"] == pytest.approx(bare["StunThreshold"])  # PoB reads none of it
-    # (MECHR48, TRAIN187A's FIX REQUEST 19 Dec 21:10: STALE since MECHR42 b3a26b42d) every route to PoB runs the ledger
-    # (the search's items: ledger.items.corrected_item; a pasted code's: pasted_items; the tree: the gap list), whose
-    # tread3-es-to-stun-threshold entry rewrites the line to PoB's own "Gain N% ... as additional Stun Threshold". So the
-    # build PoB sees reads the 20% itself, and indomitable_will gives nothing more (counted once).
-    from builder.ledger.items import corrected_item
+    # (FIXUP14, TRAIN187 gap6, real PoB POE2T35630) the ledger's tread3-es-to-stun-threshold rewrite reaches PoB only
+    # where an item route adds its stand-in ("Gain N% ... as additional Stun Threshold"). corrected_item adds it only for
+    # a template coverage.json lists as unparsed; this test runs PoB's 0.5 data, whose list holds 0.5's wording, so the
+    # 1.0 line gets NO stand-in and PoB reads none of it: indomitable_will gives it, exactly once, from PoB's own lines.
+    from builder.ledger.items import ADDED, corrected_item, unparsed_templates, template
 
-    engine05.call("equip", slot="Body Armour", raw=corrected_item(f"Rarity: Magic\nTattered Robe\n{ES_LINE}"))  # (the ledger's casing)
+    assert template(ES_LINE) not in unparsed_templates()  # (this mode: 0.5 data's coverage)
+    ledgered = corrected_item(f"Rarity: Magic\nTattered Robe\n{ES_LINE}")  # (the ledger's casing)
+    assert ADDED not in ledgered
+    engine05.call("equip", slot="Body Armour", raw=ledgered)
     read = engine05.call("stats", fields=fields)
     print("LEDGER", read)
-    assert read["StunThreshold"] - bare["StunThreshold"] == pytest.approx(0.2 * read["EnergyShield"], abs=1.5)
-    assert recovery.indomitable_will([ES_LINE], read)[0] == []
-    # a line no ledger entry covers (the ledger switched off here) is still given by indomitable_will, exactly once
-    engine05.call("equip", slot="Body Armour", raw=f"Rarity: MAGIC\nTattered Robe\n{ES_LINE}")
-    from builder import ledger
-
-    keep = ledger.translate
-    ledger.translate = lambda *a, **k: None
-    try:
-        mods, _ = recovery.indomitable_will([ES_LINE], lined)
-    finally:
-        ledger.translate = keep
+    assert read["StunThreshold"] == pytest.approx(bare["StunThreshold"])
+    lines = engine05.call("sourceLines")["lines"]
+    mods, rows = recovery.indomitable_will([e["text"] for e in lines], read, lines)
+    assert rows and rows[0]["label"] == "Energy Shield to Stun / Ailment Threshold (1.0)*"
     after = engine05.call("setAssumptions", mods=mods, fields=fields)["stats"]
     print("AFTER", after)
-    assert after["StunThreshold"] - lined["StunThreshold"] == pytest.approx(0.2 * lined["EnergyShield"], abs=1.5)
+    assert after["StunThreshold"] - read["StunThreshold"] == pytest.approx(0.2 * read["EnergyShield"], abs=1.5)
+    engine05.call("setAssumptions", mods=[], fields=fields)
+    # where the stand-in IS beside the line (the 1.0 overlay's coverage lists the template: corrected_item adds it), PoB
+    # reads the 20% itself and indomitable_will gives nothing more (counted once, never twice)
+    stand = f"{ADDED}Gain 20% of maximum Energy Shield as additional Stun Threshold"
+    engine05.call("equip", slot="Body Armour", raw=f"Rarity: Magic\nTattered Robe\n{ES_LINE}\n{stand}")
+    stood = engine05.call("stats", fields=fields)
+    lines = engine05.call("sourceLines")["lines"]
+    print("STAND-IN", stood, [e for e in lines if "Threshold" in str(e.get("text"))])
+    assert stood["StunThreshold"] - bare["StunThreshold"] == pytest.approx(0.2 * stood["EnergyShield"], abs=1.5)
+    assert recovery.indomitable_will([e["text"] for e in lines], stood, lines) == ([], [])
 
 
 def test_crossbow_main_pays_per_shot(engine05):

@@ -12230,7 +12230,8 @@ class Assumptions:
         # (GAP6, A80-33: also 1.0's "Add N% of maximum Energy Shield to your Stun / Ailment Threshold" lines PoB can't read)
         if rules10.on() and recovery_mod.es_threshold_texts(texts):
             indom10_mods, indom10_rows = recovery_mod.indomitable_will(
-                texts, build.call("stats", fields=list(recovery_mod.INDOMITABLE_FIELDS)))
+                texts, build.call("stats", fields=list(recovery_mod.INDOMITABLE_FIELDS)),
+                source_lines)  # (FIXUP14: the lines tell a ledger stand-in PoB reads: es_threshold_rewritten)
             hand_mods, hand_notes = hand_mods + indom10_mods, hand_notes + indom10_rows
         # (MECHC103, R10, 1.0.0 lines 1289-1290: Mysticism I / II reworked; recovery.mysticism_10) own names
         mystic10_known = getattr(getattr(build, "ctx", None), "gems", {}) or {}
