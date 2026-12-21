@@ -294,9 +294,10 @@ def owned_weight(main: str, weights: dict[str, tuple[float, str]], parts: dict[s
 #     all the Flammability on it); the lift's part 1 - 1/L is split by each source's Ignite applications a second (the
 #     main's own stacking stays the main's). A LABELLED estimate (MEDIUM-LOW): the lift isn't linear in the applications
 #     (the uptime saturates) and PoB's crit weighting of the instance (flammability_crit_split) isn't split by source.
-#   - build.primed_payoffs ({publisher: prime}, the shape above): a model that knows a lift and who makes it publishes it
-#     each pass (FOR MECHR1: MECHR48's side Cyclone in Blood / Sand Stance, from the entries Gladiator's Prowess's Frenzy
-#     spends: entry "Cyclone", excess 1 - 1 / its channel factor, parts by the stance entries each skill leaves).
+#   - add_prime(objective, prime): a model that knows a lift and who makes it adds it in the same models() pass, after
+#     Assumptions set objective.involvement (so a prime never outlives its pass): MECHR48's side Cyclone in Blood / Sand
+#     Stance, from the entries Gladiator's Prowess's Frenzy spends (entry "Cyclone", excess 1 - 1 / its channel factor,
+#     parts by the stance entries each skill leaves; row 3).
 # NOT covered (UNVERIFIED, left as before, never zeroed): Shock, Freeze buildup, Exposure, Armour Break and the other
 # states other skills raise for every skill's damage: no model here yet publishes their lift with and without each
 # source, so their builders get no primed credit (an UNDER of their share, said in the note).
@@ -307,7 +308,6 @@ OWNER_ROWS = os.environ.get("POE2_INVOLVEMENT_OWNER_ROWS", "1") != "0"
 # from a group's hits, assumptions.EVENT_TRIGGERS_SOURCE. The djinn Commands and Foul Eye keep one row weighed by
 # owned_weight, SEARCHB31 / GEMR34's design)
 OWNER_SPLIT = frozenset({"Event Triggers"})
-PRIMED_PAYOFFS = "primed_payoffs"  # (the Build attribute other models publish their primes on: {publisher: prime})
 BEST_IGNITE = "Best Ignite DPS"  # (PoB's Full DPS entry for the strongest Ignite, Calcs.lua 450)
 
 
@@ -331,20 +331,35 @@ def flammability_prime(scale: Any, parts: dict | None, main: str | None) -> dict
 
 
 def primed_uptimes(build: Any) -> list[dict]:
-    """(MAINRULE4 row 1) The build's primes (see above): the Flammability one from Conditions' readings, then any a model
-    published on build.primed_payoffs. [] with the switch off or none."""
+    """(MAINRULE4 row 1) The build's primes Conditions' readings give (the Flammability one; see above). [] with the
+    switch off or none."""
     if not PRIMED_ON:
         return []
-    out = []
     flam = flammability_prime(getattr(build, "flammability_scale", None), getattr(build, "flammability_parts", None),
                               getattr(build, "main_skill", None) or None)
-    if flam is not None:
-        out.append(flam)
-    for p in (getattr(build, PRIMED_PAYOFFS, None) or {}).values():
-        if (isinstance(p, dict) and p.get("entry") and isinstance(p.get("parts"), dict)
-                and 0 < float(p.get("excess") or 0.0) <= 1.0):
-            out.append(dict(p))
-    return out
+    return [flam] if flam is not None else []
+
+
+def add_prime(objective: Any, prime: dict, key: str | None = None) -> bool:
+    """(MAINRULE4 row 3's hook) Add a model's prime (the shape above; "key" names it, so a second call in the pass replaces
+    it) to objective.involvement["primed"], read by the share table. False (nothing added) with the switch off, no
+    involvement read this pass (no required skill), or a malformed prime (no entry, no parts, excess outside (0, 1])."""
+    inv = getattr(objective, "involvement", None)
+    if not PRIMED_ON or not isinstance(inv, dict) or not isinstance(prime, dict):
+        return False
+    try:
+        excess = float(prime.get("excess") or 0.0)
+    except (TypeError, ValueError):
+        return False
+    parts = {str(k): float(v) for k, v in (prime.get("parts") or {}).items()
+             if isinstance(v, (int, float)) and v > 0} if isinstance(prime.get("parts"), dict) else {}
+    if not prime.get("entry") or not parts or not 0 < excess <= 1.0:
+        return False
+    total = sum(parts.values())
+    entry = {**prime, "key": key or prime.get("key") or prime["entry"], "excess": excess,
+             "parts": {k: v / total for k, v in parts.items()}}
+    inv["primed"] = [p for p in inv.get("primed") or [] if p.get("key") != entry["key"]] + [entry]
+    return True
 
 
 def primed_weight(prime: dict, main: str, weights: dict[str, tuple[float, str]],
@@ -799,5 +814,5 @@ def check_row(main: str | Iterable[str], rep: dict) -> dict:
             "note": note, "rule": rule}
 
 
-__all__ = ["primed_uptimes", "primed_weight", "flammability_prime", "skill_table", "flag_text", "required_of", "rule_mode", "floor_on", "FLAG_LABEL", "classify", "weight_of", "share", "entry_rows", "report", "deficit", "check_row", "INVOLVED_SHARE",
+__all__ = ["add_prime", "primed_uptimes", "primed_weight", "flammability_prime", "skill_table", "flag_text", "required_of", "rule_mode", "floor_on", "FLAG_LABEL", "classify", "weight_of", "share", "entry_rows", "report", "deficit", "check_row", "INVOLVED_SHARE",
            "NAMED_MAIN_SHARE", "LABEL", "combine", "verdict", "floor_short", "half_rule", "MAIN_RULE_SWITCH"]

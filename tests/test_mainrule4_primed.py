@@ -99,22 +99,32 @@ def test_event_triggers_from_an_added_skill_show_under_it():
     assert got[CYCLONE] == pytest.approx(70.0) and "Event Triggers" not in got
 
 
-def test_published_prime_credits_the_stance_maker():
-    build = SimpleNamespace(flammability_scale=(1.0, ""), flammability_parts={}, main_skill=TTR,
-                            primed_payoffs={"mechr48": {"entry": CYCLONE, "source": CYCLONE, "excess": 1 - 1 / 2.13,
-                                                        "parts": {PROWESS: 1.0}, "what": "Blood / Sand Stance",
-                                                        "how": "x2.13 of its channel"}})
-    primed = involvement.primed_uptimes(build)
-    assert len(primed) == 1
+def test_added_prime_credits_the_stance_maker():
+    objective = SimpleNamespace(involvement={"main": PROWESS, "primed": []})
+    prime = {"entry": CYCLONE, "source": CYCLONE, "excess": 1 - 1 / 2.13, "parts": {PROWESS: 2.0},
+             "what": "Blood / Sand Stance", "how": "x2.13 of its channel"}
+    assert involvement.add_prime(objective, prime, "mechr48:13")
+    assert involvement.add_prime(objective, prime, "mechr48:13")  # (the same key replaces)
+    primed = objective.involvement["primed"]
+    assert len(primed) == 1 and primed[0]["parts"] == {PROWESS: 1.0}
     weights = {PROWESS: (1.0, "the main skill's own damage"), CYCLONE: (0.0, "x")}
     rows = involvement.entry_rows(_objective(), _stats(), {}, PROWESS, weights, (), primed=primed)
     cyc = next(r for r in rows if r["name"] == CYCLONE)
     assert cyc["weight"] == pytest.approx(1 - 1 / 2.13)
 
 
-def test_primed_uptimes_reads_flammability_and_ignores_bad_publications():
-    build = SimpleNamespace(flammability_scale=(2.0, "how"), flammability_parts={TTR: 1.0, WILL: 3.0}, main_skill=TTR,
-                            primed_payoffs={"bad": {"entry": CYCLONE, "excess": 0.0, "parts": {}}, "worse": 3})
+def test_add_prime_refuses_without_involvement_or_bad_prime():
+    assert not involvement.add_prime(SimpleNamespace(involvement=None), {"entry": CYCLONE, "excess": 0.5,
+                                                                         "parts": {PROWESS: 1.0}})
+    objective = SimpleNamespace(involvement={"primed": []})
+    assert not involvement.add_prime(objective, {"entry": CYCLONE, "excess": 0.0, "parts": {PROWESS: 1.0}})
+    assert not involvement.add_prime(objective, {"entry": CYCLONE, "excess": 0.5, "parts": {}})
+    assert not involvement.add_prime(objective, {"excess": 0.5, "parts": {PROWESS: 1.0}})
+    assert objective.involvement["primed"] == []
+
+
+def test_primed_uptimes_reads_flammability():
+    build = SimpleNamespace(flammability_scale=(2.0, "how"), flammability_parts={TTR: 1.0, WILL: 3.0}, main_skill=TTR)
     primed = involvement.primed_uptimes(build)
     assert len(primed) == 1 and primed[0]["parts"][WILL] == pytest.approx(0.75)
 
