@@ -11858,10 +11858,16 @@ function bridge.useRates(args)
 				-- Attack hits with: "both" when dual wielding and each use hits with both (PoB's doubleHitsWhenDualWielding /
 				-- combinesHitsWhenDualWielding, CalcOffence 3200-3215), "alternate" when dual wielding otherwise (PoB's default
 				-- for a bothWeaponAttack: the uses alternate hands), "main" / "off" with one weapon only; nil for a non-Attack
-				weapons = (skill.skillFlags and skill.skillFlags.attack) and ((skill.skillFlags.bothWeaponAttack
+				-- (MECHR53 row 2, real PoB POE2T36031: every attack's row read nil) current PoB keeps the flags on the stat
+				-- set (CalcActiveSkill 170-177: activeEffect.statSet.skillFlags, CALCULATOR mode); activeSkill.skillFlags is
+				-- v0.23's, as activeSkills' "disabled" and the stats' 2559 read them
+				weapons = (function()
+					local flags = skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags or { }
+					return flags.attack and ((flags.bothWeaponAttack
 						and ((skill.skillData.doubleHitsWhenDualWielding or skill.skillData.combinesHitsWhenDualWielding)
 							and "both" or "alternate"))
-					or (skill.skillFlags.weapon1Attack and "main") or (skill.skillFlags.weapon2Attack and "off")) or nil,
+					or (flags.weapon1Attack and "main") or (flags.weapon2Attack and "off")) or nil
+				end)(),
 				-- (MECH57) its minion's counted skill's uses per second, PoB's minion Speed (cooldown-capped, CalcOffence 3008)
 				minionSpeed = env.minion and env.minion.output and type(env.minion.output.Speed) == "number"
 					and jsonNumber(env.minion.output.Speed) or nil,
