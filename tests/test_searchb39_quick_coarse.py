@@ -308,15 +308,16 @@ def test_the_quick_mode_refill_is_off_by_default(search, monkeypatch):
     assert search.build.gems == before and search.settles == 0
 
 
-def _spirit_build(search, unreserved, flat, mult=None, reserved=None):
-    """build.call stand-in: SpiritUnreserved, and bridge.supportReservation's flat / multiplier per support."""
-    mult, reserved = mult or {}, reserved or {}
+def _spirit_build(search, unreserved, flat, mult=None, reserved=None, req_int=None, have_int=0):
+    """build.call stand-in: SpiritUnreserved / Int, and bridge.supportReservation's flat / multiplier / reqInt."""
+    mult, reserved, req_int = mult or {}, reserved or {}, req_int or {}
 
     def call(name, **kw):
         if name == "stats":
-            return {"SpiritUnreserved": unreserved}
+            return {"SpiritUnreserved": unreserved, "Int": have_int, "Str": 0, "Dex": 0}
         if name == "supportReservation":
-            return {"supports": {c: {"spiritFlat": flat.get(c, 0), "reservation": mult.get(c, 0)} for c in kw["names"]}}
+            return {"supports": {c: {"spiritFlat": flat.get(c, 0), "reservation": mult.get(c, 0),
+                                     "reqInt": req_int.get(c, 0)} for c in kw["names"]}}
         raise AssertionError(name)
 
     search.build.call = call
@@ -348,3 +349,11 @@ def test_the_running_spirit_total_switch(search, monkeypatch):
     _spirit_build(search, 20, {"Big": 15, "Crit": 10})
     picks = coarse_fill.quick_supports(search, coarse_fill.clock.now() + 60)
     assert {"Big", "Crit"} <= set(picks[1])
+
+
+def test_same_colour_picks_in_one_group_count_their_support_requirement_together(search):
+    """POE2T35571: Clarity I, Harmonic Remnants I / II each within the build's Int alone (PoB: 5 per same-colour
+    support, other groups' picks already counted by set_group), together past it. 10 for the first, 15 with a second."""
+    _spirit_build(search, 100, {}, req_int={"Crit": 10, "Plain": 10, "Curse": 10}, have_int=12)
+    picks = coarse_fill.quick_supports(search, coarse_fill.clock.now() + 60)
+    assert "Crit" in picks[1] and "Plain" not in picks[1] and "Curse" not in picks[1]

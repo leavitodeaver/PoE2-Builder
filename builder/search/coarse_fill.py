@@ -740,9 +740,14 @@ def _spirit_left(search: Any) -> float | None:
 
 def _spirit_adds(search: Any, group: dict, options: list[str]) -> dict[str, float]:
     """{support: the Spirit it is predicted to add to this group's reservation} for those predicted to add any (one PoB
-    call, bridge.supportReservation; {} when it can't say)."""
+    call, bridge.supportReservation; {} when it can't say). Also sets search.quick_attr_walls: {support: (attribute,
+    PoB's "Support Gems" requirement with it added, the build's attribute)} (SEARCHB41, POE2T35571: Clarity I,
+    Harmonic Remnants I / II left out of one group for "Int requirement": each within the build's Int on its own, 5 more
+    a same-colour support, together past it)."""
+    search.quick_attr_walls = {}
     try:
         costs = search.build.call("supportReservation", names=list(options)).get("supports") or {}
+        have = search.build.call("stats", fields=["Str", "Dex", "Int"])
     except Exception:  # noqa: BLE001
         return {}
     reserved = sum(float(x.get("spiritReserved") or 0) for x in group.get("skills") or ())
@@ -751,19 +756,33 @@ def _spirit_adds(search: Any, group: dict, options: list[str]) -> dict[str, floa
         add = float(v.get("spiritFlat") or 0) + reserved * float(v.get("reservation") or 0) / 100.0
         if add > 0:
             out[c] = add
+        for a in ("Str", "Dex", "Int"):
+            if float(v.get("req" + a) or 0) > 0:
+                search.quick_attr_walls[c] = (a, float(v.get("req" + a)), float(have.get(a) or 0))
     return out
 
 
 def _spirit_choose(search: Any, order: list[str], open_: int, taken: set, banned: set, budget: float | None,
                    spent0: float, adds: dict[str, float], left: float) -> tuple[list[str], set]:
     """_choose under the running Spirit total: a pick whose predicted reservation, with the picks before it, passes
-    `left` is banned and the choice made again. Returns (picks, the supports banned for Spirit)."""
+    `left`, or whose colour's "Support Gems" attribute requirement, with the group's same-colour picks before it, passes
+    the build's attribute (search.quick_attr_walls), is banned and the choice made again. Returns (picks, the supports
+    banned)."""
     over: set = set()
+    walls = getattr(search, "quick_attr_walls", None) or {}
     while True:
         picks = _choose(search, order, open_, taken, banned | over, budget, spent0)
         total, bust = 0.0, None
-        for c in picks:
+        colour: dict[str, int] = {}  # (same-colour picks before this one in the group: PoB counts 5 each, set_group
+        for c in picks:              # already counts other groups' picks)
             total += adds.get(c, 0.0)
+            wall = walls.get(c)
+            if wall is not None:
+                a, need, have = wall
+                if need + 5.0 * colour.get(a, 0) > have + 1e-9:
+                    bust = c
+                    break
+                colour[a] = colour.get(a, 0) + 1
             if total > left + 1e-9:
                 bust = c
                 break
@@ -808,7 +827,7 @@ def quick_supports(search: Any, end: float) -> dict[int, list[str]]:
             spirit -= sum(adds.get(c, 0.0) for c in picks)
             banned = banned | over  # (the spare tries keep to it too: _next_pick)
             if over:
-                _dbg("quick group", index, "predicted over Spirit", sorted(over), "left", round(spirit, 1))
+                _dbg("quick group", index, "predicted over Spirit / an attribute", sorted(over), "Spirit left", round(spirit, 1))
         else:
             picks = _choose(search, order, open_, taken, banned, budget, spent0)
         # (a pick the add-back leaves out frees its socket: the next legal one in this order is tried there, _next_pick)
