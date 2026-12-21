@@ -1,0 +1,44 @@
+# TRAIN188 (21 Dec 2026): ledger entries for two model ban ids that had none (written by TRAIN188A on the manager's
+# 21 Dec 09:24 order, as PBEXPORT10's a18986675 did for TRAIN185; test_cov66 test_every_code_ban_id_has_a_ledger_entry:
+# mech-r1 6cd586016's mechr1.SIDE_CHANNEL_ENTRY and refbuild-1 f122922ae's refbuild2.DISK_AILMENT_ENTRY). Each is a
+# record only (no match / replace / stats), in the same form as model-mechr27-side-stance-sets; the notes restate each
+# model's own comment and note in builder/search, nothing more.
+
+- id: model-mechr48-side-channel-stance
+  model: mechr1.SIDE_CHANNEL_ENTRY
+  title: "A side Cyclone / Arctic Cyclone scored on its PLAIN set takes the blood waves / sand disks of the Blood / Sand Stance entries left for it, one entry a channel window (mechr1.side_channel_stance)"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/mechr1.py SIDE_CHANNEL_ENTRY (side_channel_groups, side_channel_stance)", "builder/search/assumptions.py (its caller, POE2_SIDE_CHANNEL_STANCE)"]
+  notes: >-
+    MECHR48 row B(d) (the manager 19 Dec 21:47; an UNDERCOUNT before: THE USER's Cyclone "does a ton when I'm in blood
+    and sand stance"). Cyclone / Arctic Cyclone used from Blood or Sand Stance fly blood waves / sand disks for the first
+    CHANNEL_WINDOW seconds of channelling (cyclone_empower_duration_ms 6000). The main's channel already took that share
+    by time (stance_variant_model) and a side group scored on a stance-only set its per-use share (side_stance_more);
+    a side group scored on its plain set took none. Now its channel's share of the fight c = uses / PoB's Speed; each
+    stance entry left by the main and the side groups before it enhances at most one window of the channel (at most
+    c / window entries a second), Blood-and-Sand entries first, then Blood, then Sand; that share of its channel time
+    gets the added sets (ADD_EVERY: a blood wave every 0.62 s, a sand disk every 0.333 s, one hit each, LOW as the
+    main's headline). A DPS MORE for the hits and a Dot Damage MORE for the added ailments on its PoB entry. Not read:
+    Blood-Soaked / Sand-Ingrained coats for a side channel (the lower reading). POE2_SIDE_CHANNEL_STANCE=0 leaves
+    every side channel use plain (the old reading); the mods carry this id as their tag. A record only (no match /
+    replace / stats).
+
+- id: model-refbuild2-sand-disk-ailments
+  model: refbuild2.DISK_AILMENT_ENTRY
+  title: "Sandblast's Sand Disk: the Ignite / Bleed of its hits on the boss, from PoB's own Sand Disk set row (refbuild2.disk_ailment_model)"
+  kind: model
+  confidence: LOW-MEDIUM
+  status: proposed
+  sources: ["builder/search/refbuild2.py DISK_AILMENT_ENTRY (disk_ailment_model, _shared_cap_add)", "builder/search/mechr1.py (sandblast_disk_model, the disk's hits it reads)"]
+  notes: >-
+    REFBUILD2 row 2 (REFBUILD1 row k named it an UNDERCOUNT). mechr1.sandblast_disk_model (model-refbuild1-sandblast-
+    disk-hits) counts the disk's hits; each hit can also Ignite / Bleed the boss, which nothing counted (PoB scores its
+    Sand Disk set once a use). From PoB's own Sand Disk set row (IgniteDPS / BleedDPS, their StackPotential and
+    StacksMax): the disk's hits are k = disk hits a second / PoB's Speed times PoB's uses, so its potential is k times
+    PoB's; instance = DPS / min(potential x cap, cap), active = min(potential x k x cap, cap). A cap of 1: the disk adds
+    only where its instance beats the build's own (share x max(0, disk - own), the oil convention). A cap above 1
+    (FIXUP13, AUDIT106 A67-500): the cap is shared with the build's own stacks, strongest first (an own DPS with no
+    stack count is taken as filling the cap, the lower reading). LOW-MEDIUM: the boss within the disk all the time it
+    is up. A record only (no match / replace / stats).
