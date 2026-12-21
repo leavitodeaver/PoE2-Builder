@@ -12736,12 +12736,23 @@ class Assumptions:
             mo_move, mo_rhoa = models.rhoa_action_move(number(mo_got.get(models.MOMENTUM_MOVE_STAT)), mo_types,
                                                        models.rhoa_penalty(build))  # (COV82: Rhoa Mount, mounted)
             mo_move, mo_pen = models.penalised_action_move(mo_move, texts, action_support_stats(build, main))  # (POBAFIX5)
+            mo_dash = None  # (MECHR50 row 2: models.MOMENTUM_DASH's note) a main that dashes to its target
+            mo_range = number(mo_got.get(models.MOMENTUM_DASH_STAT)) / 10.0  # (units: 10 a metre, usage.UNITS_PER_METRE)
+            if models.MOMENTUM_DASH and mo_range > 0:
+                from builder.preview import buried as mo_buried
+
+                mo_enter = {n: mo_buried._uses(build, main, stats, n)[:2]
+                            for n in r10_models10.READY_ENTERS if n != main.name}
+                mo_r, _mo_used, mo_how = r10_models10.readied_share(
+                    main.name, number(models.at_main_share(stats).get("Speed")), mo_enter,
+                    ready_stance_breaks(build, main, found, texts))
+                mo_dash = (mo_range, mo_r, mo_how)
             mo_mods, mo_notes = models.momentum_model(
                 main, mo_types, supports.get(main.group, []),
                 {**stats, **build.call("stats", fields=["Speed", "MovementSpeedMod"])},
                 mo_move,
                 bool(build.call("getConfig")["input"].get("conditionStationary")), forbidden,
-                sum(number(mo_got.get(k)) for k in models.MOMENTUM_CHANNEL_STATS) / 1000)
+                sum(number(mo_got.get(k)) for k in models.MOMENTUM_CHANNEL_STATS) / 1000, dash=mo_dash)
             hand_mods, hand_notes = hand_mods + mo_mods, hand_notes + mo_notes + ([mo_rhoa] if mo_rhoa else []) + ([mo_pen] if mo_pen else [])
         # (POBA2) PoB's "+N to Limit" as stored cooldown uses taken back off (pob_audit2.limit_not_cooldown_uses)
         lim_mods, lim_notes = models.pob_audit2.limit_not_cooldown_uses(

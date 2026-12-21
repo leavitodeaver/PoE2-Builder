@@ -53072,6 +53072,19 @@ MOMENTUM_METRES, MOMENTUM_MORE = 2.0, 40.0  # (SupportMomentumPlayer's two const
 MOMENTUM_MOVE_STAT = "movement_speed_+%_final_while_performing_action"
 MOMENTUM_CHANNEL_STATS = ("base_minimum_channel_time_ms", "shapeshift_minimum_channel_time_ms_+")
 MOMENTUM_ENTRY = "model-gem40-momentum-walk-a-use"
+# (MECHR50 row 2; REFBUILD3 row 30, an UNDERCOUNT on THE USER's build: Momentum on Tear Through Reality read x1 because
+# the skill "can't be used while moving") A skill whose use DASHES to its target (base_melee_dash_range: Tear Through
+# Reality 107 = 10.7 m, "Dash through an enemy or target location, dealing damage as you travel") moves you during the
+# use. Momentum (SupportMomentumPlayer: support_momentum_distance_travelled_to_gain_momentum 20 = 2 m) counts movement
+# during one use and leaves out only Teleportation (its description, PoB's data and poe2db's, 20 Dec); the 1.0.0 notes
+# ("Animation-driven movement ... None of the above changes apply to dashes, teleports, large leaps") treat dashes and
+# teleports as different movement. So a dash begun 2 m or more from the boss reaches it with Momentum on (MEDIUM-LOW:
+# no source says in so many words that a dash counts; checked: KeywordPopups (no Momentum entry), poe2db Momentum (only
+# "Teleportation does not count"), the patch-note archive (no Momentum line about dashes)). A use made from Ready
+# Stance (its tear) doesn't dash: no Momentum there (the lower reading, the manager's 20 Dec header). The step back
+# between uses isn't charged to the player's time (named in the note). Switch: POE2_MOMENTUM_DASH=0 (x1 as before).
+MOMENTUM_DASH = os.environ.get("POE2_MOMENTUM_DASH", "1") != "0"
+MOMENTUM_DASH_STAT = "base_melee_dash_range"
 
 # Rhoa Mount's ride (COV82; the coverage template rhoa_movement_speed_penalty_+%_final_while_performing_action, 12.0;
 # RESEARCH104 R104-26, HIGH): RhoaMountPlayer's constant -100 (PoB act_dex.lua; poe2db "100% reduced Movement Speed
@@ -53131,10 +53144,12 @@ def rhoa_penalty(build) -> float:
 
 def momentum_model(main: Skill | None, main_types: set[str], group_supports: list[str], stats: dict,
                    action_move: float, standing: bool = False,
-                   forbidden: set[str] = frozenset(), channel: float = 0.0) -> tuple[list[dict], list[dict]]:
+                   forbidden: set[str] = frozenset(), channel: float = 0.0,
+                   dash: tuple | None = None) -> tuple[list[dict], list[dict]]:
     """Momentum's 40% more on the main skill when the build's walk during one use reaches 2 m (see above).
     `action_move` the skill's movement_speed_+%_final_while_performing_action (0 if none); `channel` a channelled
-    Travel skill's shortest channel, seconds (MOMENTUM_CHANNEL_STATS)."""
+    Travel skill's shortest channel, seconds (MOMENTUM_CHANNEL_STATS); `dash` (MECHR50) (its dash's metres, the share
+    of its uses made from Ready Stance, how) for a skill whose use dashes to its target."""
     from builder.search.usage import BASE_RUN
     if main is None or MOMENTUM not in group_supports or MOMENTUM_ENTRY in forbidden or main.triggered:
         return [], []
@@ -53154,6 +53169,27 @@ def momentum_model(main: Skill | None, main_types: set[str], group_supports: lis
                       "with Rage gives more). Row: standing still x1"),
             "play": (f"Momentum works by itself on {main.name}'s charge: {share:.0%} of each channel after the first 2 m. "
                      f"Without it x1, with it x{1 + more / 100:.3f}")}]
+    if (MOMENTUM_DASH and dash is not None and number(dash[0]) >= MOMENTUM_METRES and speed > 0 and not standing
+            and "Channel" not in main_types):
+        # (MECHR50 row 2: MOMENTUM_DASH's note) the skill's own dash covers the 2 m on its dashing uses
+        metres, readied, readied_how = number(dash[0]), min(max(number(dash[1]), 0.0), 1.0), dash[2]
+        share = 1.0 - readied
+        more = MOMENTUM_MORE * share
+        note = {"label": label, "value": f"x{1 + more / 100:.3f}", "confidence": "MEDIUM-LOW", "entry": MOMENTUM_ENTRY,
+                "basis": (f"{main.name} dashes up to {metres:g} m to its target (base_melee_dash_range), \"dealing damage "
+                          f"as you travel\" (ActiveSkills, game 27491293): its dash moves you, and Momentum leaves out "
+                          f"only Teleportation (its description; the 1.0.0 notes name dashes and teleports as different "
+                          f"movement), so a dash begun at least 2 m from the boss's edge reaches it with Momentum on "
+                          f"(MEDIUM-LOW: no source says a dash counts in so many words, checked: KeywordPopups, poe2db "
+                          f"Momentum, the patch notes). Its Readied uses ({readied:.0%}: {readied_how}) slash a tear "
+                          f"instead of dashing: no Momentum (the lower reading). So x{1 + more / 100:.3f} on its "
+                          f"damage. Rows: every use from 2 m back x{1 + MOMENTUM_MORE / 100:.2f}; used beside the boss "
+                          f"x1. The step back between uses isn't charged to your time (the cooldown leaves it idle "
+                          f"time; an OVERCOUNT where the presses fill all of it)"),
+                "play": (f"Start each {main.name} dash at least 2 m from the boss's edge (step back while its cooldown "
+                         f"runs): Momentum's 40% more then lands on the dash. Without it x1, with it "
+                         f"x{1 + more / 100:.3f}")}
+        return ([raw_mod("Damage", "MORE", more, main.name, tag=MOMENTUM_ENTRY)] if more > 0 else []), [note]
     if not pob_audit2.usable_while_moving(main.name, main_types) or "Channel" in main_types or speed <= 0 or standing:
         why = ("the build stands still (its Standing still box)" if standing
                else f"{main.name} is channelled (the rest-of-the-channel share isn't read, UNVERIFIED)"
