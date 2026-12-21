@@ -252,8 +252,11 @@ def test_a_preview_name_without_the_switch_says_how_to_use_it():
     from builder.data import GameData
     from builder.request.constraints import compile_request
 
-    issues = compile_request(BuildRequest(main_skill="Viper Strike"), GameData()).issues
-    assert any("Include 1.0 preview content" in i.message for i in issues if i.field == "main_skill")
+    # (MAINRULE5, FIX FOR TRAIN188 (e)) an old main_skill folds into the required skills (MAINRULE2; THE USER 19 Dec: one
+    # list), so the hint is the require.skills field's; the same message as before
+    for request in (BuildRequest(main_skill="Viper Strike"), BuildRequest(require={"skills": ["Viper Strike"]})):
+        issues = compile_request(request, GameData()).issues
+        assert any("Include 1.0 preview content" in i.message for i in issues if i.field == "require.skills")
 
 
 def test_worldcutters_hold_comes_from_its_own_data():
