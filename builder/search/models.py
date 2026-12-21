@@ -23149,6 +23149,47 @@ def mana_tempest_uptime(skill: Skill, stats: dict) -> tuple[float, str, str]:
                 f"{on / (on + off):.0%} without it); then {off:.1f} s to refill without it, recast at full Mana"),         "Assumes you recast it whenever your Mana is full again and stand in it; recasting earlier gives shorter storms."
 
 
+# (MECHR51 row 2; MAINRULE5's Q1, an UNDERCOUNT of the main) How often Mana Tempest is PRESSED. Its storm has no timer:
+# "The storm will dissipate when you exit it or run out of Mana" (ActiveSkills / PoB 1.0 act_int.lua ManaTempestPlayer
+# description), and "Cooldown does not recover during Buff effect" (its display_this_skill_cooldown_does_not_recover_
+# during_buff; RESEARCH26 R26-75). So one press makes one storm, and the press model's cooldown reading (its 1 s
+# cooldown + 1.0's cast before it, cooldown_at_effect_1_0: a press every ~1.9 s, 0.51/s on test_engine_models' Spark
+# build, half of Spark's time) presses it ~every 2 s for a storm that is already up. The presses follow the same storm
+# cycle mana_tempest_uptime counts its benefit at: one per (storm + refill) where the Mana runs out, one per FIGHT where
+# it doesn't (the storm lasts while you stay in it; the press model's real fight, fight_ramp.press_fight), none where no
+# storm can be kept (the main alone outspends the regeneration, or no Mana). Stepping out ends it (a recast): not read
+# (the uptime model's own "stand in the storm" play; a lower reading for a build that must move, named).
+# POE2_STORM_PRESS=0: the cooldown reading, as before.
+STORM_PRESS = os.environ.get("POE2_STORM_PRESS", "1") != "0"
+STORM_PRESS_SKILLS = ("Mana Tempest",)  # (the storm skills mana_tempest_uptime counts; Eternal Mana Tempest is flask-
+# triggered, no press; Dark Tempest is DNT-UNUSED in 27491293)
+
+
+def mana_tempest_presses(skill: Skill, stats: dict, fight_seconds: float | None) -> tuple[float | None, str]:
+    """(presses a second, how) for a pressed Mana Tempest (STORM_PRESS's note); None where no fight length is known and
+    the storm outlasts the Mana's drain (the press model keeps its own reading)."""
+    mana, regen, spend = number(stats.get("Mana")), number(stats.get("ManaRegenRecovery")), number(stats.get("ManaPerSecondCost"))
+    life_spend = number(stats.get("LifePerSecondCost"))
+    drain = MANA_TEMPEST_DRAIN * mana + _mana_tempest_spent(skill) * (spend + life_spend)
+    if mana <= 0:
+        return 0.0, "no Mana: no storm to keep, so it isn't pressed"
+    deficit = spend + drain - regen
+    if deficit <= 0:
+        if not fight_seconds or fight_seconds <= 0:
+            return None, ""
+        return 1.0 / fight_seconds, (f"once a fight: its storm has no timer and its cooldown waits for the storm, which "
+                                     f"Mana regeneration ({regen:,.0f}/s) keeps up against the drain ({spend + drain:,.0f}/s) "
+                                     f"for the whole {fight_seconds:.0f} s fight while you stand in it")
+    refill = regen - spend
+    if refill <= 0:
+        return 0.0, (f"the main skill alone spends {spend:,.0f} Mana/s against {regen:,.0f}/s regenerated: no storm "
+                     "can be kept, so it isn't pressed")
+    on, off = mana / deficit, mana / refill
+    return 1.0 / (on + off), (f"once a storm: its cooldown waits for the storm, which lasts until the Mana runs out "
+                              f"({on:.1f} s) and is recast at full Mana ({off:.1f} s later): one press each "
+                              f"{on + off:.1f} s")
+
+
 MANA_TEMPEST_LINGER = 2.0  # seconds (0.4.0's "linger for 2 seconds after leaving the Tempest"; the quality adds to it)
 
 

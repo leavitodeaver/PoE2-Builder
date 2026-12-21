@@ -17856,6 +17856,7 @@ class Assumptions:
         self.salvo_inputs(rates, main, pressed)  # (MECHB83: a pressed side Freezing Salvo's Seals and Ice Fragments)
         # (RAMP3, A45-40: the real fight's ready cooldowns and buffs cast in the boss's arrival gap, fight_ramp family 10)
         fight = fight_ramp.press_fight(build, rates, main, pressed)
+        caps = self.storm_press_caps(rates, main, pressed, caps, fight)  # (MECHR51: models.STORM_PRESS)
         self.minion_main_row(rates, main)  # (TIME3: a minion main's pay from its minions' damage)
         asks = self.time_asks(next((r["name"] for r in rates if r["index"] == main), None), main)  # (TIME1: the ledger)
         self.ward_paid_rows(rates, main, pressed)  # (MECHB101: models.WARD_PRESS_TIME)
@@ -18768,6 +18769,33 @@ class Assumptions:
                 if cap is not None:
                     old = caps.get(group["index"])
                     caps[group["index"]] = cap if old is None or cap.uses < old.uses else old
+        return caps
+
+    def storm_press_caps(self, rates: list[dict], main: int | None, pressed: set[int],
+                         caps: dict[int, "models.PressCap"], fight: dict | None) -> dict[int, "models.PressCap"]:
+        """(MECHR51 row 2: models.STORM_PRESS's note) `caps` with each pressed side Mana Tempest held to one press a storm
+        (models.mana_tempest_presses: the build's Mana, regeneration and spend; the real fight's length from `fight`)."""
+        if not models.STORM_PRESS:
+            return caps
+        storms = [r for r in rates if r["index"] in pressed and r["index"] != main
+                  and r.get("name") in models.STORM_PRESS_SKILLS and not r.get("triggered")]
+        if not storms:
+            return caps
+        build = self.build
+        raw = build.call("activeSkills", levelStats=list(models.STORM_PRESS_SKILLS))["skills"]
+        stats = build.call("stats", fields=["Mana", "ManaRegenRecovery", "ManaPerSecondCost", "LifePerSecondCost"])
+        seconds = number((fight or {}).get("seconds"))
+        caps = dict(caps)
+        for r in storms:
+            skill = next((s for s in raw if s.get("group") == r["index"] and s.get("name") == r.get("name")), None)
+            if skill is None:
+                continue
+            uses, how = models.mana_tempest_presses(models.Skill.of(skill), stats, seconds)
+            if uses is None:
+                continue
+            old = caps.get(r["index"])
+            if old is None or uses < old.uses:
+                caps[r["index"]] = models.PressCap(uses, f"its storm: {how}", 0.0, "MEDIUM")
         return caps
 
     def consume_cap(self, index: int, name: str) -> "models.PressCap":
