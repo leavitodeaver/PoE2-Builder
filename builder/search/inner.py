@@ -56,6 +56,12 @@ from builder.search import lowlife_bundle
 from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, entry_count, press_action
+# (SEARCHB38, REFBUILD1's POE2T35207 on THE USER's build, an OVERCOUNT of ~29k: walking while using skills is one PoB box
+# (conditionMoving) for the whole build, so Tear Through Reality, which has no UsableWhileMoving type and no
+# can_perform_skill_while_moving, got THE USER's tree's "Attack Damage / Accuracy while moving". With the walking choice
+# made, each Full DPS entry of a skill that can't be used while moving and isn't triggered is read standing
+# (Search.walk_held). POE2_WALK_PER_SKILL=0: before (the box for every skill).
+WALK_PER_SKILL = os.environ.get("POE2_WALK_PER_SKILL", "1") != "0"
 from builder.search.models import PARRY_PLAY as PARRY_PLAY_KEY  # (MECHR26)
 from builder.search.models import press_group_key, press_group_split, press_label  # (MECHR47)
 
@@ -2464,6 +2470,10 @@ class Search:
             "squire_gear": dict(getattr(self.build, "squire_gear", None) or {}),  # (ITEMS22: not in the XML)
             "coins": [dict(c) for c in getattr(self.build, "coins", None) or []],  # (ITEMS24: Prospero's Coins)
             "curse_lapse": sorted(getattr(self.build.objective, "curse_lapse", None) or ()),  # (choose_curse_lapse)
+            # (SEARCHB38: choose_moving's per-skill standing readings, with the walking box in `active`)
+            "moving_scales": [[k[0], k[1], v] for k, v in (getattr(self.build.objective, "moving_scales", None)
+                                                           or {}).items()],
+            "moving_main": float(getattr(self.build.objective, "moving_main", 1.0) or 0.0),
             "remnant_skip": bool(getattr(self.build.objective, "remnant_skip", False)),  # (choose_remnant_walk)
             "communion_feed": bool(getattr(self.build.objective, "communion_feed", False)),  # (choose_communion_feed)
             "infused": self.assumptions.infused, "infused_skipped": self.assumptions.infused_skipped,
@@ -2593,6 +2603,8 @@ class Search:
         self.build.recovery_sources = dict(state.get("recovery_sources") or {})
         self.build.recovery_main_hits = dict(state.get("recovery_main_hits") or {})  # (SEARCH50: with recovery_sources)
         self.build.character_runes = {k: (v[0], v[1]) for k, v in state.get("character_runes") or []}  # (XML: the slots)
+        self.build.objective.moving_scales = {(k[0], k[1]): float(k[2]) for k in state.get("moving_scales") or []}
+        self.build.objective.moving_main = float(state.get("moving_main", 1.0))  # (SEARCHB38)
         if state.get("curse_lapse"):  # (models.CURSE_LAPSE = "curse_lapse": choose_curse_lapse's choice)
             self.build.objective.curse_lapse = set(state["curse_lapse"])
         self.build.objective.remnant_skip = bool(state.get("remnant_skip"))  # (choose_remnant_walk's choice)
@@ -5978,6 +5990,8 @@ class Search:
         conditions = self.conditions
         before = bool(getattr(conditions, "moving", False))
         self.play_notes.pop("moving", None)
+        objective = self.build.objective
+        objective.moving_scales, objective.moving_main = {}, 1.0
         lines = [line["text"] for line in self.build.call("sourceLines")["lines"]]
         if not moving_candidates(lines) or conditions.stationary_off == "moving scored better":
             if before:
@@ -5987,12 +6001,22 @@ class Search:
         conditions.moving = False
         self.settle()
         standing, standing_dps = self.build.score, self.build.objective.dps(self.build.stats)
+        still = dict(self.build.stats)
         conditions.moving = True
         self.settle()
+        held = Search.walk_held(self, still) if WALK_PER_SKILL else []  # (a stand-in search too)
         walking, walking_dps = self.build.score, self.build.objective.dps(self.build.stats)
         if walking <= standing + EPSILON:
+            objective.moving_scales, objective.moving_main = {}, 1.0
             conditions.moving = False
             self.settle()
+        elif held:
+            self.play_notes["moving_held"] = {
+                "label": "\"While moving\" lines not counted for skills you can't use while moving",
+                "value": ", ".join(held[:6]) + (" ..." if len(held) > 6 else ""),
+                "basis": "walking is chosen for the skills usable while moving (the game's UsableWhileMoving type or "
+                         "can_perform_skill_while_moving) and the skills they or other events trigger; these are scored "
+                         "standing (their own reading with the walking box off)", "confidence": "theory"}
         chosen = "walking" if conditions.moving else "standing"
         self.play_notes["moving"] = {
             "label": f"Walk while attacking or casting: {'yes' if conditions.moving else 'no'}",
@@ -6001,6 +6025,72 @@ class Search:
                      f"standing while using skills; {chosen} scores higher (full score, defence floors and sustain "
                      f"included); the movement-speed penalty while using skills isn't scored", "confidence": "theory"}
         return conditions.moving != before
+
+    def walk_held(self, still: dict) -> list[str]:
+        """(SEARCHB38, WALK_PER_SKILL) With the walking box on (the build settled walking) and `still` the stats read
+        standing: each Full DPS entry of a skill that can't be used while moving and isn't triggered gets its standing
+        reading back (objective.moving_scales, standing / walking per (name, source)), and the main-skill score the same
+        for such a main (objective.moving_main); the score is read again. An entry whose skill can't be told (no types,
+        not an active skill of the build) takes the LOWER of its two readings. Returns the skills held."""
+        from builder.search import pob_audit2
+        from builder.search.context import skill_types_of
+
+        objective, build = self.build.objective, self.build
+        walking = dict(build.stats)
+        try:
+            active = {s.get("name"): s for s in build.call("activeSkills")["skills"] if s.get("name")}
+        except Exception:  # (a stand-in build)
+            active = {}
+
+        def movable(name: str | None) -> bool | None:
+            if not name:
+                return None
+            row = active.get(name)
+            if row is not None and row.get("triggered"):
+                return True  # (a triggered skill fires on its own trigger: it hits while you walk)
+            try:
+                types = skill_types_of(self.ctx, name)
+            except Exception:
+                types = []
+            if not types and row is None:
+                return None
+            return pob_audit2.usable_while_moving(name, types)
+
+        def amounts(stats: dict) -> dict:
+            out: dict = {}
+            for e in stats.get("SkillDPS") or []:
+                key = (e.get("name"), e.get("source"))
+                out[key] = out.get(key, 0.0) + number(e.get("dps")) * entry_count(e.get("count"))
+            return out
+
+        off, on = amounts(still), amounts(walking)
+        scales, held = {}, []
+        for (name, source), value in on.items():
+            if value <= 0:
+                continue
+            owner = source or name
+            ok = movable(owner)
+            standing = off.get((name, source), 0.0)
+            if ok is None:
+                scale = min(standing, value) / value  # (can't tell: the lower reading)
+            elif ok:
+                continue
+            else:
+                scale = standing / value
+            if abs(scale - 1.0) > 1e-9:
+                scales[(name, source)] = max(scale, 0.0)
+                if owner not in held:
+                    held.append(str(owner))
+        main = getattr(objective, "main_entry", None)
+        main_scale = 1.0
+        if main and movable(main) is False:
+            walk_main, still_main = main_dps(walking), main_dps(still)
+            if walk_main > 0:
+                main_scale = max(still_main / walk_main, 0.0)
+        objective.moving_scales, objective.moving_main = scales, main_scale
+        if scales or main_scale != 1.0:
+            build.score = objective.score(build.stats)
+        return held
 
     # (SEARCH41; SPEED3's POE2T7883, the manager 25 Nov 00:14) LIFE_AFTER_PRESS: weigh_life ran only inside choose_play,
     # BEFORE the press round chose the rates, and never again: example build 15's damage comes from its pressed

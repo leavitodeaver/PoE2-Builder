@@ -21,10 +21,22 @@ from typing import Iterable
 # scratch/poba2/work/uwm2.py; GraveCommandPlayer and PrimalAvatarPlayer are in the game, not in PoB's data;
 # [DNT] Internecine Draw left out)
 MOVING_STAT = "can_perform_skill_while_moving"
+# (SEARCHB39, 20 Dec, an UNDERCOUNT for the 30 added: the list above was game 26650308's 17. Under the 1.0 data the
+# engine runs (data/pob-data-1_0, every game-* version from 27312575 to 27491293 the same) 47 *Player skills carry the
+# stat on a stat set with no UsableWhileMoving type, the old 17 among them: Sandblast, Herald of Chayula, Ready Stance,
+# Blade Vortex, the traps ... THE USER's build (POE2T35036) held Sandblast standing for want of it.
+# (checked: scratch/searchb39/uwm10.py over each 1.0 game-*/Data/Skills/*.lua, a skills[...] block whose text holds the
+# stat and whose skillTypes lack the type, *Player ids; test_searchb39_uwm_list re-derives it from current.txt's
+# version; second source: REFBUILD1's 19 Dec reading of 1.0 Sandblast, 'can_perform_skill_while_moving')
 STAT_ONLY_WHILE_MOVING = frozenset({
-    "Tame Beast", "Toxic Domain", "Toxic Growth", "Convalescence", "Feast of Flesh", "Wind Blast", "Requiem",
-    "Predator's Mark", "Thrashing Vines", "Conductive Runes", "Grim Pillars", "Hollow Shell", "Meditate",
-    "Ritual Sacrifice", "Soaring Midnight", "His Grave Command", "Primal Avatar",
+    "Blade Vortex", "Blood Sacrifice", "Chayula's Grasp", "Cluster Trap", "Concussive Trap", "Conductive Runes",
+    "Conduit of the Stormy Seas", "Contingency Plan", "Convalescence", "Crushing Earth", "Detonate",
+    "Electrocution Trap", "Feast of Flesh", "Fire Trap", "Forge of the Molten One", "Freezing Trap",
+    "Fungal Terrain", "Grim Pillars", "Herald of Chayula", "His Grave Command", "Hollow Shell", "Meditate",
+    "Mountain's Wake", "Nightmare", "Null Trap", "Poison Trap", "Predator's Mark", "Primal Avatar", "Rain of Steel",
+    "Ready Stance", "Requiem", "Ritual Sacrifice", "Sandblast", "Self Sacrifice", "Shield Throw", "Shock and Awe",
+    "Shrapnel Trap", "Shroud", "Slicing Winds", "Soaring Midnight", "Tame Beast", "Tempest of the Snowy Peaks",
+    "Thrashing Vines", "Toxic Domain", "Toxic Growth", "Weaver's Trap", "Wind Blast",
 })
 
 

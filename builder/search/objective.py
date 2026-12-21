@@ -1377,6 +1377,12 @@ class Objective:
         # Full DPS entries (SkillDPS, by name) counted x this, set at each resolve: Pounce's slam at its real use, its
         # carried wolves (models.mark_model, MECH36)
         self.entry_scales: dict[str, float] = {}
+        # (SEARCHB38, REFBUILD1's POE2T35207, an OVERCOUNT) walking while using skills (Search.choose_moving) is one PoB
+        # box for the whole build, so a skill that can't be used while moving got every "while moving" line too. Each Full
+        # DPS entry of such a skill is put back to its standing reading: {(entry name, source): standing / walking}, and
+        # the main-skill score's the same for a main that can't move (moving_main). Set by choose_moving only.
+        self.moving_scales: dict[tuple, float] = {}
+        self.moving_main = 1.0
         # (SEARCH73) the calculated main skill's SkillDPS name, set at each resolve: main_entry_scale reads its cut
         self.main_entry: str | None = None
         # and pressed non-main skills at their real use, the main skill at the time they leave it (models.press_model,
@@ -1500,7 +1506,7 @@ class Objective:
             if full > 0:
                 full = no_residue(full + self.rescaled(stats) - self.excluded(stats)[0] - main_dps(stats) * self.busy(), full)
                 return (full + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
-        main = main_dps(stats) * self.main_cull(stats) * self.main_entry_scale()
+        main = main_dps(stats) * self.main_cull(stats) * self.main_entry_scale() * self.walk_main()
         # (TIME1) the player-time ledger's share for the main skill (models.MAIN_TIME: its time lines added, the pressed
         # side skills and the busy already in it), else the busy alone as before
         time = (self.press_scales or {}).get(MAIN_TIME)
@@ -1552,6 +1558,11 @@ class Objective:
             return 1.0
         return max(number((getattr(self, "entry_scales", None) or {}).get(name, 1.0)), 0.0)
 
+    def walk_main(self) -> float:
+        """(SEARCHB38) The main-skill score's moving cut (moving_main: standing / walking for a main that can't be used while
+        moving; 1.0 otherwise)."""
+        return max(number(getattr(self, "moving_main", 1.0)), 0.0)
+
     def whole(self) -> float:
         """The product of whole_scales (1.0 with none): the gains a model counts on all of the build's damage."""
         return math.prod(max(number(v), 0.0) for v in (getattr(self, "whole_scales", None) or {}).values())
@@ -1566,15 +1577,17 @@ class Objective:
     def rescaled(self, stats: dict) -> float:
         """What entry_scales and press_scales add to Full DPS: each named entry's damage x (its scale - 1)."""
         cull = number(getattr(self, "cull_scale", 1.0))
-        if not self.entry_scales and not self.press_scales and cull == 1.0:
+        moving = getattr(self, "moving_scales", None) or {}
+        if not self.entry_scales and not self.press_scales and cull == 1.0 and not moving:
             return 0.0
         total = 0.0
         for e in stats.get("SkillDPS") or []:
             name, press = e.get("name"), press_key(e.get("name"), e.get("source"))
             own = max(cull, 0.0) if name == CULL_ENTRY else 1.0
-            if name in self.entry_scales or press in self.press_scales or own != 1.0:
+            walk = moving.get((name, e.get("source")), 1.0) if moving else 1.0
+            if name in self.entry_scales or press in self.press_scales or own != 1.0 or walk != 1.0:
                 total += number(e.get("dps")) * entry_count(e.get("count")) * (
-                    self.entry_scales.get(name, 1.0) * self.press_scales.get(press, 1.0) * own - 1)
+                    self.entry_scales.get(name, 1.0) * self.press_scales.get(press, 1.0) * own * walk - 1)
             if name == POOLED_DOT:
                 main = self.pooled_main_dot(stats, e) if POOLED_DOT_MAIN else 0.0
                 side = Objective.pooled_side_dot(self) if POOLED_DOT_SIDE else 0.0  # (test doubles too)
@@ -1624,7 +1637,7 @@ class Objective:
             full = number(stats.get("FullDPS"))
             if full > 0:
                 return (no_residue(full + self.rescaled(stats), full) + added) * scale
-        return (main_dps(stats) * self.main_entry_scale() + added) * scale
+        return (main_dps(stats) * self.main_entry_scale() * Objective.walk_main(self) + added) * scale
 
     def map_rares(self) -> float:
         """(R10 MAP4; AUDIT92 A67-261) The map Rares' "against Rare or Unique" credit (packs.rare_credit's whole_scales
