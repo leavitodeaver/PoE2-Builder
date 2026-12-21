@@ -92,8 +92,13 @@ def test_new_source_rows_carry_their_weights_and_labels(report):
     flavour = [r for r in records if r.get("new_source") in ("minion skill", "spectre skill")
                and r["line"].startswith("base_skill_can_be_blocked")]
     assert flavour and all(r["mechanic"] == "flavour" and "UNVERIFIED" in r["reason"] for r in flavour)
-    haemo = [r for r in records if r.get("new_source") == "stat set" and r["line"] == "chance_to_trigger_haemocrystals_%"]
+    # (MECHR54; STALE before: 1.0's set has no chance_to_trigger_haemocrystals_%, game-27491293 / 1.0.0 line 1261) the
+    # crystals' own damage stat, and the support's 1.0 trigger stat, are read by model-cov72-haemocrystals-crystals
+    haemo = [r for r in records if r.get("new_source") == "stat set"
+             and r["line"] == "support_haemocrystals_physical_damage_equal_to_%_of_remaining_bleed_damage"]
     assert haemo and haemo[0]["status"] == "model"  # (open in batch 1; batch 3 closes it: model-cov72-haemocrystals-crystals)
+    trigger = [r for r in records if r["line"] == "trigger_haemocrystals_on_hit_vs_bleeding_enemy"]
+    assert trigger and all(r["status"] == "model" for r in trigger)
     missing = {r["source"] for r in records if r.get("new_source") == "unique-missing"}
     assert "The Immortan" not in missing and "Reverie" not in missing  # (COV73; R93-12: renames, matched on Text2)
     assert all("UNVERIFIED" in r["reason"] for r in records if r.get("new_source") == "unique-missing")

@@ -8,7 +8,10 @@
   model: haemocrystals
   stats: ["support_haemocrystals_physical_damage_equal_to_%_of_remaining_bleed_damage", "chance_to_trigger_haemocrystals_%",
           "support_haemocrystals_crystal_creation_radius", "active_skill_base_area_of_effect_radius",
-          "base_skill_effect_duration"]
+          "base_skill_effect_duration", "trigger_haemocrystals_on_hit_vs_bleeding_enemy"]
+  # (MECHR54) 1.0 (1.0.0 line 1261; game-27491293 sup_str.lua) dropped chance_to_trigger_haemocrystals_% and the
+  # support's Consume: SupportHaemocrystalsPlayer's trigger_haemocrystals_on_hit_vs_bleeding_enemy Triggers the crystals,
+  # which PBEXPORT8's models.haemocrystals_model_10 reads under this same entry (assumptions 6924)
   skill: [Haemocrystals, TriggeredHaemocrystalsPlayer]
   confidence: MEDIUM
   notes: >-

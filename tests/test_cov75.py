@@ -394,6 +394,7 @@ def test_every_ledger_text_match_naming_an_enemy_also_takes_target():
             for item in doc if isinstance(doc, list) else [doc]:
                 if isinstance(item, dict) and item.get("match") and len(str(item.get("enemy_only") or "")) > 40:
                     exempt.add(str(item["match"]))
+    texts = _game_10_texts()
     bare = []
     for path in sorted(root.glob("*.yaml")):
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -401,14 +402,61 @@ def test_every_ledger_text_match_naming_an_enemy_also_takes_target():
             if not m:
                 continue
             try:
-                if str(yaml.safe_load(m[1])) in exempt:
+                pattern = str(yaml.safe_load(m[1]))
+                if pattern in exempt or _the_game_keeps_enemy(pattern, texts):
                     continue
             except yaml.YAMLError:  # (a match written over several lines: checked as text, as before)
                 pass
             for w in re.finditer(r"\b(enem(?:y|ies))\b", m[1], re.I):
-                if not re.match(r"\|targets?\b", m[1][w.end():], re.I):
+                # (MECHR54) either order of the alternation takes both words: "(?:targets|enemies)" too
+                if not (re.match(r"\|targets?\b", m[1][w.end():], re.I)
+                        or re.search(r"\btargets?\|$", m[1][:w.start()], re.I)):
                     bare.append(f"{path.name}: {m[1][:80]}")
     assert not bare, bare[:5]
+
+
+def _game_10_texts() -> set[str]:
+    """(MECHR54; main's cov75 failure, POE2T34340 / 34328) the 1.0 game's own texts, from the PoB 1.0 overlay named in
+    data/pob-data-1_0/current.txt: its stat descriptions, Mod*.lua and Uniques (placeholders read as 1, line breaks as
+    spaces, a mod's two quoted halves joined). Empty without the overlay: then only `enemy_only` exempts a match."""
+    import re
+    from pathlib import Path
+
+    base = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0"
+    try:
+        data = base / (base / "current.txt").read_text(encoding="utf-8").strip() / "Data"
+    except OSError:
+        return set()
+    quoted = re.compile(r'"((?:[^"\\]|\\.)*)"')
+    texts: set[str] = set()
+    for f in [data / "StatDescriptions" / "stat_descriptions.lua", *data.glob("Mod*.lua"), *data.glob("Uniques/*.lua")]:
+        if not f.is_file():
+            continue
+        body = f.read_text(encoding="utf-8", errors="replace")
+        for s in quoted.findall(body):
+            s = re.sub(r"\{\d+(?::[^}]*)?\}|#", "1", s).replace("\\n", " ")
+            texts.add(re.sub(r"^(\{[^}]*\})+", "", s).strip())
+        for a, b in re.findall(r'"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"', body):
+            texts.add((a + " " + b).strip())
+    return texts
+
+
+def _the_game_keeps_enemy(pattern: str, texts: set[str]) -> bool:
+    """(MECHR54) a match the 1.0 game's own text needs as written: it reads at least one 1.0 line, and its "target" form
+    reads no 1.0 line it misses. 1.0.0 line 587 renamed only some "enemy" lines: 'Generate Glory when Hit by an Enemy',
+    'Recover Mana when you Kill an Enemy with a Critical Hit' and the like keep the word in the 1.0 files. The automatic
+    form of MECHR35's `enemy_only` note, for the 1.0 item entries copied from the 1.0 export."""
+    import re
+
+    if not texts:
+        return False
+    try:
+        own = re.compile(pattern)
+        swapped = re.compile(re.sub(r"\b[Ee]nem(y|ies)\b", lambda x: "target" if x[1] == "y" else "targets", pattern))
+    except re.error:
+        return False
+    read = {x for x in texts if own.search(x)}
+    return bool(read) and not any(swapped.search(x) for x in texts - read)
 
 
 @pytest.mark.parametrize("old, new", [
