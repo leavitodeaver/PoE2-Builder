@@ -184,13 +184,26 @@ def run_checks(compiled, facts, label):
 
 
 def test_a_required_mechanic_is_checked_on_the_build_and_has_carriers():
+    """(MAINRULE5, FIX FOR TRAIN188 (a)) THE USER's 19 Dec ruling retires the named main (MAINRULE2 folds main_skill
+    into require.skills), so a request requiring minions is always SEARCHD12's minion-damage build (THE USER 9 Dec
+    ~12:00): the main group's skill carries the mechanic and its minions deal at least the player's damage
+    (constraints.minion_damage_main; screen_rank.minion_main_wanted the same). Before the fold this test's named main
+    (Detonate Living) made it a plain 'a minion gem is used' check; its facts had no main group, so the check raised
+    and was skipped (StopIteration). The facts now carry the fields real facts carry (main, stats)."""
     ctx = ctx_for(require={"mechanics": ["minion"]})
+    assert ctx.request.main_skill is None
     compiled = compile_request(ctx.request, ctx.data)
     facts = {"className": "Ranger", "ascendClassName": "Pathfinder", "passives": [], "stats": {}, "items": [],
-             "skillGroups": [{"enabled": True, "gems": [{"name": "Spark", "enabled": True, "support": False}]}]}
+             "skillGroups": [{"enabled": True, "main": True,
+                              "gems": [{"name": "Spark", "enabled": True, "support": False}]}]}
     assert not run_checks(compiled, facts, "Required mechanics").ok
     actives, supports = required_items.mechanic_gems(ctx, "minion")
     assert actives and supports
-    facts["skillGroups"].append({"enabled": True, "gems": [{"name": actives[0], "enabled": True, "support": False}]})
-    assert run_checks(compiled, facts, "Required mechanics").ok
+    minions = {"enabled": True, "main": False, "gems": [{"name": actives[0], "enabled": True, "support": False}]}
+    facts["skillGroups"].append(minions)
+    facts["stats"] = {"CombinedDPS": 100.0, "Minion.CombinedDPS": 0.0}
+    assert not run_checks(compiled, facts, "Required mechanics").ok  # (a minion gem beside a Spark main: not enough)
+    facts["skillGroups"][0]["main"], minions["main"] = False, True
+    facts["stats"] = {"CombinedDPS": 10.0, "Minion.CombinedDPS": 500.0}
+    assert run_checks(compiled, facts, "Required mechanics").ok  # (the main's minions deal the damage)
     assert required_items.mechanics_missing(ctx, [{"enabled": True, "gems": [{"name": "Spark"}]}]) == ["minion"]

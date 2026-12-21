@@ -224,7 +224,7 @@ def main_skill(facts: dict) -> str | None:
     active gem of the group (else the first, as before: an item- or tree-granted pick, or facts from an older bridge)."""
     for group in facts["skillGroups"]:
         if group["main"]:
-            active = [gem["name"] for gem in group["gems"] if gem["enabled"] and not gem["support"]]
+            active = [gem["name"] for gem in group["gems"] if gem.get("enabled", True) and not gem["support"]]  # (MAINRULE5: as the bridge, enabled unless false)
             pick = group.get("mainActiveGem")
             if AUTHOR_PICK and pick and pick in active:
                 return pick
