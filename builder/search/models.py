@@ -235,6 +235,27 @@ def of_skill_id(mods: list[dict], names: set[str], skill_id: str) -> list[dict]:
     return [{**m, "skillId": skill_id} if m.get("skill") in names else m for m in mods]
 
 
+def main_entry(build, name: str | None, rows: list[dict]) -> dict:
+    """(MECHC85, MECHB89's main_row; MECHR46 moved here from conditions) the main skill `name`'s activeSkills row: the main
+    group's own copy first (a gem and an item-granted copy, or one gem in two groups, can share a name, each with its own
+    supports: ROLES13 POE2T34263), else the first enabled one by name; {} without."""
+    named = [s for s in rows if s.get("name") == name and not s.get("disabled")]
+    if len(named) < 2:
+        return named[0] if named else {}
+    try:
+        group = (build.main_group() or {}).get("index")
+    except (AttributeError, KeyError, TypeError):  # (a stand-in build in a unit test, or None)
+        group = None
+    return main_copy(named, name, group)
+
+
+def main_copy(rows: list[dict], name: str | None, group) -> dict:
+    """(MECHR46) main_entry with the main's group index known (a Skill's .group): the enabled row named `name` in group
+    `group` first, else the first enabled one by name (group None, or a stand-in row with no group); {} without."""
+    named = [s for s in rows if s.get("name") == name and not s.get("disabled")]
+    return next((s for s in named if group is not None and s.get("group") == group), named[0] if named else {})
+
+
 def main_group_only(mods: list[dict], main: "Skill | None") -> list[dict]:
     """`mods` with those tagged to the main skill's name (and no group yet) for its own socket group only."""
     if main is None or main.group is None:
@@ -20500,18 +20521,25 @@ HERALD_CHAYULA_GEM_ENTRY = "model-pbexport8-herald-of-chayula-gem"
 # the name: the Lament Heralds) as the fallback.
 def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, float, float]], chaos_resist: float,
                                 main_name: str, node_held: bool = False,
-                                forbidden: set[str] = frozenset(), herald_main: bool = False) -> tuple[float, list[dict]]:
+                                forbidden: set[str] = frozenset(), herald_main: bool = False,
+                                side: list[tuple[str, float]] = ()) -> tuple[float, list[dict]]:
     """(added DPS, notes) of a socketed Herald of Chayula beside another main (see above): `level` the gem's, `hits`
     the main's non-Herald Attack hits a second on the boss, `other` the build's other Decay sources [(name, Decay a
-    second, share on the boss)]."""
+    second, share on the boss)], `side` (MECHR47, REFBUILD1 row (f)) the build's OTHER non-Herald Attack skills'
+    hits a second on the boss [(name, hits)] (THE USER's side Cyclone, "mostly there to build up decay stacks")."""
     if not rules10.on() or node_held or HERALD_CHAYULA_GEM_ENTRY in forbidden or main_name == HERALD_OF_CHAYULA:
         return 0.0, []
     label = "Herald of Chayula (gem): Dreamer's Wrath explosions on the boss's Decay*"
     # (AUDIT97 A67-338) a Herald main's hits inflict none of the gem's Decay (..._on_hit_with_non_herald_attacks);
     # (PBEXPORT9, AUDIT98 404u's NIT, an UNDERCOUNT) they still land, so the build's OTHER Decay is still exploded
-    own = 0.0 if herald_main else decay_from_hits(HERALD_OF_CHAYULA, hits, level)
+    side = [(n, max(number(h), 0.0)) for n, h in side or () if number(h) > 0]
+    side_hits = sum(h for _n, h in side)
+    own = (0.0 if herald_main else decay_from_hits(HERALD_OF_CHAYULA, hits, level))
+    own += decay_from_hits(HERALD_OF_CHAYULA, side_hits, level)  # (MECHR47 row (f): other attacks' hits inflict it too)
+    side_text = ("; ".join(f"{n} {h:.2f}" for n, h in side) + " hits a second (the build's other non-Herald Attacks, "
+                 "at their use rates)") if side else ""
     others = [s for s in other if s[0] != HERALD_OF_CHAYULA and number(s[1]) * number(s[2]) > 0]
-    if herald_main and (hits <= 0 or not others):
+    if herald_main and (hits <= 0 or not (others or side)):
         return 0.0, [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": HERALD_CHAYULA_GEM_ENTRY,
                       "basis": (f"{main_name} is a Herald: only non-Herald Attack hits inflict the gem's Decay (its "
                                 "stat ..._on_hit_with_non_herald_attacks), and the build has no other Decay on the "
@@ -20532,12 +20560,12 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
                    if herald_main else
                    f"the gem at level {level}: {decay_from_hits(HERALD_OF_CHAYULA, 1.0, level):g} Decay a non-Herald "
                    f"Attack hit x {main_name}'s {hits:.2f} hits a second on the boss; ") +
+                  (f"and on {side_text}; " if side_text else "") +
                   f"the build's Decay: {parts}; "
                   f"{fed:,.1f} a second, each consumed once by an explosion (Dreamer's Wrath, 0.5 s presses, their "
                   f"time not charged) at {HERALD_CHAYULA_PER_DECAY:g} Chaos per Decay (not based on the weapon) "
-                  f"through the boss's {number(chaos_resist):g}% Chaos resistance. Not counted: the build's other "
-                  "attacks' hits, Attack / Chaos modifiers on the explosion (UNDERCOUNTS). PoB counts none of it "
-                  "(POE2T29506)"),
+                  f"through the boss's {number(chaos_resist):g}% Chaos resistance. Not counted: Attack / Chaos modifiers on the "
+                  "explosion (an UNDERCOUNT). PoB counts none of it (POE2T29506)"),
         "play": (f"Keep Herald of Chayula up, hit the boss with {main_name} and press Dreamer's Wrath now and then to "
                  f"explode its Decay: with it {dps:,.0f} DPS; without the Herald 0.")}]
 
@@ -33513,10 +33541,10 @@ OWN_AGGRAVATE_STAT = "base_aggravate_bleeding_on_attack_hit_chance_%"
 OWN_AGGRAVATE_ALT_SKILLS = ("Rake",)
 
 
-def own_aggravate_line(raw: dict, name: str) -> str | None:
+def own_aggravate_line(raw: dict, name: str, build=None) -> str | None:
     """(MECH135) The skill `name`'s own OWN_AGGRAVATE_STAT (bridge activeSkills levelStats) as the stat's game wording
     ("{0}% chance to Aggravate Bleeding on targets you Hit with Attacks", stat_descriptions.csd 169359), or None."""
-    skill = next((s for s in (raw or {}).get("skills") or [] if s.get("name") == name and not s.get("disabled")), {})
+    skill = main_entry(build, name, (raw or {}).get("skills") or [])  # (MECHR46: the main group's copy; build None: the first)
     chance = number((skill.get("levelStats") or {}).get(OWN_AGGRAVATE_STAT))
     return f"{min(chance, 100.0):g}% chance to Aggravate Bleeding on targets you Hit with Attacks" if chance > 0 else None
 
@@ -34177,7 +34205,7 @@ def parried_keep(build, main_name: str | None) -> float:
     if not main_name:
         return 0.0
     raw = build.call("activeSkills", levelStats=[main_name])
-    got = next((s for s in raw["skills"] if s["name"] == main_name and not s.get("disabled")), {})
+    got = main_entry(build, main_name, raw["skills"])  # (MECHR46: the main group's copy, not the first by name)
     keep = min(max(number((got.get("levelStats") or {}).get(PARRIED_KEEP_STAT)) / 100, 0.0), 0.99)
     from builder.search import mechr1  # (MECHR2: Greentusk's "Hits do not remove the Parried Debuff while in your Main Hand")
 
@@ -36678,6 +36706,12 @@ GLORY_SKILLS = {  # skill: (Glory per use, {event: Glory per event on a boss})
     "Walking Calamity": (50, {}), "Skyfall": (270, {}),
     "Shock and Awe": (50, {"shock": 5}),  # (R10 GEMR14: r10_gemr1.SHOCK_AND_AWE's note; flat, GLORY_FLAT_EVENTS)
     "Nightmare": (100, {}),  # (R10 GEMR14: GLORY_FROM_SHADES; r10_gemr1.NIGHTMARE's note)
+    # (MECHR47, REFBUILD1 row (g): THE USER's pressed Sandblast was used at its chosen rate whatever Glory paid, an
+    # OVERCOUNT on a slow-hitting build) SandblastPlayer (1.0 overlay game-27491293 act_str.lua, its Sand Disk set):
+    # active_skill_requires_X_glory 100, active_skill_generates_mp_%_glory_per_attack_hit 100 and
+    # glory_generated_from_unique_monsters_+%_final -50, so 20 Power x 100% x 0.5 = 10 an Attack hit on the boss (the
+    # Chariot's reading, GLORY_MAIN_ONLY). 0.5 has no player Sandblast (checked: vendor PoB act_str.lua, minion.lua only).
+    "Sandblast": (100, {"attack hit": 10.0}),
 }
 # (R10 GEMR18, AUDIT100 A67-389 HOLD on cca1eaf2e: a Chariot main was used at will, x1.65 a use, and the Knight's side
 # Chariot came on top) Liberator's Chariot as the MAIN skill only: MountedChargePlayer's Charge set has
@@ -37908,15 +37942,72 @@ def press_choices(build, raw: bool = False) -> dict[str, float]:
     return PressChoices(got, fits=fits)
 
 
-def press_fit_of(rate: dict, choices: dict | None) -> float:
-    """(MECHR11) The ledger's granted share of a useRates row's asked uses, from a PressChoices' fits (its name, or its
-    name before a stat set's label, as press_choice matches); 1.0 with none."""
-    fits = getattr(choices, "fits", None) or {}
+# (MECHR47, MECHR46's round-3 design; the manager 19 Dec 18:30 row 1) press choices are keyed by skill NAME, so a side
+# group holding the MAIN skill's name (a second Fireball group beside the Fireball main, e.g. one carrying Flame Pillar)
+# could never be pressed: Search.press_candidates dropped it (any rate under "Fireball" would have pressed the main's own
+# row too), and its consumers / Arcane Surge / Full DPS share read 0 uses (an UNDERCOUNT where the player presses it).
+# Such a copy is now keyed "<name>@<group index>" (press_group_key), written ONLY for a side group holding the main's
+# name; every other key stays the plain name. press_choice / press_fit_of read a group key first, and only for the row in
+# that group; the name loop never matches a group key (its prefix match needs ' ' or ':' after the name).
+PRESS_GROUP_MARK = "@"
+
+
+def press_group_key(name: str, index) -> str:
+    """(MECHR47) The press-choice key for a side group `index` holding the main skill's name `name`."""
+    return f"{name}{PRESS_GROUP_MARK}{index}"
+
+
+def press_group_split(key) -> tuple[str, int] | None:
+    """(MECHR47) (skill name, group index) for a press_group_key, else None (a plain name, or a '_' marker)."""
+    key = str(key or "")
+    name, mark, index = key.rpartition(PRESS_GROUP_MARK)
+    if not mark or not name or not index.isdigit():
+        return None
+    return name, int(index)
+
+
+def press_label(key) -> str:
+    """(MECHR47) A press key as the play guide shows it: "Fireball (group 4)" for a group key, else the name."""
+    split = press_group_split(key)
+    return f"{split[0]} (skill group {split[1]})" if split else str(key)
+
+
+def _row_named(name: str, skill: str) -> bool:
+    return name == skill or name.startswith(f"{skill} ") or name.startswith(f"{skill}:")
+
+
+def _press_lookup(rate: dict, table: dict | None):
+    """(MECHR47) The value in `table` (press choices or fits) for a useRates row: its group key first (the row's own
+    group only), else its name (or its name before a stat set's label); None without. A group key never matches by
+    name, so a side copy's rate never reaches the main's row (or another copy's)."""
+    if not table:
+        return None
     name = str(rate.get("name") or "")
-    for skill, fit in fits.items():
-        if name == skill or name.startswith(f"{skill} ") or name.startswith(f"{skill}:"):
-            return min(max(number(fit), 0.0), 1.0)
-    return 1.0
+    index = rate.get("index")
+    plain = None
+    for skill, value in table.items():
+        split = press_group_split(skill)
+        if split is not None:
+            if index is not None and split[1] == index and _row_named(name, split[0]):
+                return value
+            continue
+        if plain is None and _row_named(name, str(skill)):
+            plain = (value,)
+    return plain[0] if plain else None
+
+
+def press_group_key_of(rate: dict, table: dict | None) -> str | None:
+    """(MECHR47) The group key in `table` that names this useRates row (its own group), else None."""
+    name, index = str(rate.get("name") or ""), rate.get("index")
+    return next((k for k in table or {} if (s := press_group_split(k)) is not None and index is not None
+                 and s[1] == index and _row_named(name, s[0])), None)
+
+
+def press_fit_of(rate: dict, choices: dict | None) -> float:
+    """(MECHR11) The ledger's granted share of a useRates row's asked uses, from a PressChoices' fits (its group key
+    (MECHR47), its name, or its name before a stat set's label, as press_choice matches); 1.0 with none."""
+    fit = _press_lookup(rate, getattr(choices, "fits", None) or {})
+    return 1.0 if fit is None else min(max(number(fit), 0.0), 1.0)
 
 
 # (MECHR25, the manager 17 Dec 09:58 / 10:07, from GEMR25 b52758093; an OVERCOUNT class) presses are keyed by skill
@@ -37933,11 +38024,8 @@ def press_choice(rate: dict, choices: dict[str, float] | None) -> float | None:
     out of Full DPS beside a Full DPS group of that name, or item-granted beside the player's own group, MECHR26)."""
     if rate.get("defaultCopy") or rate.get("nameCopy"):
         return None
-    name = str(rate.get("name") or "")
-    for skill, uses in (choices or {}).items():
-        if name == skill or name.startswith(f"{skill} ") or name.startswith(f"{skill}:"):
-            return number(uses)
-    return None
+    uses = _press_lookup(rate, choices)  # (MECHR47: a group key first, PRESS_GROUP_MARK's note)
+    return None if uses is None else number(uses)
 
 
 # A duration skill pressed more often than once per its duration (MECHB39; SEARCH28 item 4a, the manager 14:25): a skill
@@ -38174,7 +38262,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                 paced: dict[int, float] | None = None, caps: dict[int, "PressCap"] | None = None,
                 choices: dict[str, float] | None = None, near: bool = True,
                 boss: dict | None = None, fight: dict | None = None,
-                asks: "TimeAsks | None" = None) -> tuple[dict[str, float], list[dict]]:
+                asks: "TimeAsks | None" = None,
+                held: dict[str, float] | None = None) -> tuple[dict[str, float], list[dict]]:
     """Full DPS entry scales ({SkillDPS name: x}) and notes for the pressed non-main groups `pressed`, from the bridge's
     `useRates` (each group's skill as if it were the main one: its speed, capped by its cooldown as PoB does, its
     cooldown after recovery, repeats, duration and base cast time). `paced` ({group: most uses per second}): a group
@@ -38185,7 +38274,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
     during the boss's arrival gap and that gap; each press's uses / time over that fight (fight_ramp.press_fight_factor).
     None: the steady rates (as before). `asks` (TIME1, TimeAsks): the player's time the build's other consumers already
     take (the main skill's time lines, the objective's busy): with it, the presses and the main skill share only what
-    they leave (player_time_ledger); without it, as before."""
+    they leave (player_time_ledger); without it, as before. `held` (MECHR47: PRESS_MANA_COPIES' note): {group key: the
+    pool fit} for side copies of the main the build's Mana can't pay, applied to each copy's share of the main's name."""
     scales: dict[str, float] = {}
     notes: list[dict] = []
     busy, users = 0.0, []
@@ -38253,20 +38343,22 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share
         # one scale: the mean of their ratios weighted by each one's damage (its useRates totalDPS: PoB's entry dps for
         # that group; equal weights where it's missing), so the sum over the entries is each group's own share
-        shared.setdefault(rate["name"], []).append((ratio, max(number(rate.get("totalDPS")), 0.0)))
+        copy_held = (copy_hold(held, rate) if main_rate is not None and rate["name"] == main_rate["name"] else 1.0)
+        shared.setdefault(rate["name"], []).append((ratio * copy_held, max(number(rate.get("totalDPS")), 0.0)))
         parts = shared[rate["name"]]
         weight = sum(w for _, w in parts)
-        scales[rate["name"]] = (sum(r * w for r, w in parts) / weight if weight > 0
-                                else sum(r for r, _ in parts) / len(parts))
+        mean = sum(r * w for r, w in parts) / weight if weight > 0 else sum(r for r, _ in parts) / len(parts)
+        if main_rate is None or rate["name"] != main_rate["name"]:  # (MECHR46: main_scale_with_copies' note)
+            scales[rate["name"]] = mean
         if rate["name"] not in users:
             users.append(rate["name"])
-        ratios[rate["name"]] = scales[rate["name"]]
+        ratios[rate["name"]] = mean
         # Its ailments: PoB counts min(stacks, the most that count), stacks = chance x duration x its speed (its
         # StackPotential = stacks / most); at the real rate there are that x ratio
         ailing = []
         for entry, ailment in PRESS_AILMENTS.items():
             potential = number((rate.get("stackPotential") or {}).get(ailment))
-            if potential > 0:
+            if potential > 0 and (main_rate is None or rate["name"] != main_rate["name"]):  # (MECHR46: the main's own)
                 share = min(potential * ratio, 1.0) / min(potential, 1.0)
                 scales[press_key(entry, rate["name"])] = share
                 if entry != "Best Burning Ground DPS":
@@ -38286,7 +38378,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                         if ailing else ""),
             "confidence": confidence})
     if asks is not None and PLAYER_TIME:
-        return player_time_ledger(rates, main_rate, spent, scales, notes, asks)
+        return player_time_ledger(rates, main_rate, spent, scales, notes, asks, held)
+    copy_fit = 1.0 / busy if busy > 1.0 else 1.0  # (MECHR46: the main-named side groups, held to the fight as below)
     # (MECHR11: SIDE_DOT's note) each pressed group's plain DoT in the pooled entry, at its asked uses or, past the
     # fight, its 1 / busy share
     scales.update(side_dot_scales(spent, {id(g): (1.0 / busy if busy > 1.0 else 1.0) for g in spent}))
@@ -38298,7 +38391,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         # the press choice could stack presses beyond it
         fit = 1.0 / busy
         for name in users:
-            scales[name] = scales.get(name, 1.0) * fit
+            if main_rate is None or name != main_rate["name"]:  # (MECHR46: merged below)
+                scales[name] = scales.get(name, 1.0) * fit
         for rate in rates:
             if rate["name"] not in users:
                 continue
@@ -38326,6 +38420,9 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             "basis": f"the presses take {busy:.1%} of the fight (their uses x time per use); its ailments' stacks "
                      "shrink with it (PoB's chance x duration x rate, capped at the most that count)",
             "confidence": "MEDIUM"})
+    if main is not None and shared.get(main):  # (MECHR46: main_scale_with_copies' note)
+        scales[main] = main_scale_with_copies(scales.get(main, 1.0), max(number(main_rate.get("totalDPS")), 0.0),
+                                              [(r * copy_fit, w) for r, w in shared[main]])
     return scales, notes
 
 
@@ -38517,6 +38614,8 @@ class TimeAsks:
     # (SEARCH73: LEDGER_PIN's note) None: the main ranks by its pay; "main": before every pressed damage group; "side":
     # after every press, the live Commands included (it gets what they all leave)
     pin: str | None = None
+    # (MECHR49: LEDGER_FED_PIECES' note) {group: (the part of its adds only its first N asked uses a second make, N)}
+    fed_adds: dict[int, tuple[float, float]] = field(default_factory=dict)
 
     @property
     def lines(self) -> float:
@@ -38698,11 +38797,35 @@ def granted_ratio(g: dict) -> float:
     return g["ratio"] * g["fit"]
 
 
+# (MECHR49 row 2, the manager 20 Dec 00:20; THE USER's 19 Dec build) An add a model credits to a pressed group may come
+# from only SOME of its asked uses: Gladiator's Prowess's Blood-and-Sand payoff on a side Cyclone comes from the uses that
+# find a Frenzy Charge, min(its asked presses, the Frenzy made: 0.014/s of 0.25-0.5/s asked), while its Strike and its
+# Parried consume come from every use. The ledger priced every asked second of it at the average, so the whole ask paid
+# 8,561 a second of time, under Blade Conduit's 10,018, and got none of the fight: the charge-fed uses (worth ~110,000 a
+# second of time each) went with the rest, and the press round's kept rate ended at Prowess 0% (real PoB POE2T35366:
+# its 0.5/s trial read 100,085, kept 98,787). Now press_add can name the uses a second that carry its add
+# (Assumptions.press_add `uses`), and the ledger fills those uses' time as their own piece, priced with the add, before
+# the rest of the group's asked time, priced without it (as a storm's two pieces). The group's fit and granted uses are
+# the sum of both pieces, so the fed uses granted first are the ones the models read (charges_reaching at the granted
+# uses). POE2_LEDGER_FED_PIECES=0: one piece at the average, as before.
+LEDGER_FED_PIECES = os.environ.get("POE2_LEDGER_FED_PIECES", "1") != "0"
+
+
 def _time_pieces(g: dict) -> list[dict]:
     """A damage group's asked time as the pieces the ledger fills by pay (above): one piece, or a storm's two (the time
     that keeps it up, paying its damage; the spare presses, paying only the models' adds)."""
     storm, time = g.get("storm"), g["time"]
     add_pay = g["add"] / time if time > 0 else 0.0
+    if storm is None and LEDGER_FED_PIECES and time > 0 and g.get("fed"):
+        # (MECHR49: LEDGER_FED_PIECES' note) the uses that carry a use-limited add are their own piece, paid first
+        value, fed_uses = g["fed"]
+        uses = number(g.get("uses"))
+        value = min(max(number(value), 0.0), g["add"])
+        if value > 0 and uses > 0 and 0 < number(fed_uses) < uses - 1e-9:
+            fed_time = time * number(fed_uses) / uses
+            base = (g["ratio"] * g.get("full", g["weight"]) + g["add"] - value) / time
+            return [{"of": g, "time": fed_time, "pay": base + value / fed_time},
+                    {"of": g, "time": time - fed_time, "pay": base}]
     if storm is None or not LEDGER_STORM or number(storm) <= 1.0 + 1e-9 or time <= 0:
         return [{"of": g, "time": time, "pay": g["pay"]}]
     need = time / number(storm)
@@ -38726,8 +38849,90 @@ def _time_pieces(g: dict) -> list[dict]:
 LEDGER_PIN_MAIN, LEDGER_PIN_SIDE = "main", "side"
 
 
+# (MECHR46, the manager 19 Dec 16:29; real PoB POE2T34951, an UNDERCOUNT in Full DPS) PoB's Full DPS entries carry no
+# group, so press_scales holds ONE scale per SkillDPS name (MECHB87's damage-weighted mean over the pressed groups of
+# that name), and Objective.rescaled applies it to every entry of the name. A pressed side group holding the MAIN skill's
+# name (a second Fireball group in Full DPS beside the Fireball main) wrote its ratio under the main's name, and the
+# main's own share was then MULTIPLIED into it (or, with no press time, never applied): POE2T34951's unpressed side
+# Fireball (no rate: ratio 0) wrote press_scales {"Fireball": 0.0}, so the main's own entry counted 0 in Full DPS. Now
+# such side groups are kept apart while the scales are built (press_model and the ledger write no scale under the main's
+# name for them), the main's own scale is set as for a lone main (1.0 where nothing cuts it), and the name's scale is
+# then the damage-weighted mean of the main (its useRates totalDPS) and those side groups (main_scale_with_copies).
+# The name's ailment entries ("Best Ignite DPS from Fireball": PoB counts one best source) take the main's own share only
+# (POE2T34952: the side copy's 0 had cut the main's Ignite entry too); a side copy that is PoB's best source is read at
+# the main's share (UNVERIFIED which copy PoB picks; the main's share is the cautious side of a copy pressed less).
+# Their PRESS_FIT / TIME_USES keys (by name) are the side groups' alone, as before.
+# (MECHR47 (2), the manager 19 Dec 17:57; an UNDERCOUNT) a side copy of the main paced by its cooldown / duration (no
+# chosen rate) whose Mana the build can't pay was held under its row NAME (Assumptions.press_fit's `held` ->
+# build.press_mana_fit / press_mana_held): the entry hold then cut every Full DPS entry of the name (the main's own
+# included), and press_choices' fits reached the main's row by name. Such a row is now named by its group key
+# (assumptions.side_mana_spend), its uses' fit reaches its own row only (press_fit_of), the entry hold leaves group keys
+# out, and the pool fit is applied here instead, to the copy's own share where the main's name scale is merged
+# (build.press_mana_copies: {group key: pool fit}, kept for the pass; Assumptions.rate_presses hands it over).
+PRESS_MANA_COPIES = "press_mana_copies"
+
+
+def copy_hold(held: dict | None, rate: dict) -> float:
+    """(MECHR47: PRESS_MANA_COPIES' note) the pool fit held on a side copy's row (its group key), 1.0 without."""
+    key = press_group_key_of(rate, held)
+    return min(max(number(held[key]), 0.0), 1.0) if key else 1.0
+
+
+def main_scale_with_copies(own: float, main_weight: float, copies: list[tuple[float, float]]) -> float:
+    """The shared SkillDPS-name scale for the main skill: `own` (the main's own scale) and each pressed side group of
+    its name (ratio, weight), weighted by damage (equal weights only where no weight is read: MECHR47); `own` alone
+    without any."""
+    if not copies:
+        return own
+    parts = [(own, main_weight), *copies]
+    # (MECHR47: a weight of 0 is a group dealing none, e.g. a main its cost cap holds at x0, POE2T34961: equal weights
+    # there put the main's share on the copy's entry, an OVERCOUNT; equal weights only where none is read)
+    if sum(w for _, w in parts) > 0:
+        return sum(r * w for r, w in parts) / sum(w for _, w in parts)
+    return sum(r for r, _ in parts) / len(parts)
+
+
 def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[dict], scales: dict[str, float],
-                       notes: list[dict], asks: TimeAsks) -> tuple[dict[str, float], list[dict]]:
+                       notes: list[dict], asks: TimeAsks,
+                       held: dict[str, float] | None = None) -> tuple[dict[str, float], list[dict]]:
+    """_player_time_ledger, with the pressed side groups holding the main's name merged into its scale at their granted
+    shares (MECHR46: main_scale_with_copies' note)."""
+    main = main_rate["name"] if main_rate else None
+    copies = [g for g in spent if main is not None and g["rate"]["name"] == main]
+    scales, notes = _player_time_ledger(rates, main_rate, spent, scales, notes, asks, skip=main if copies else None)
+    if copies:
+        scales[main] = main_scale_with_copies(scales.get(main, 1.0), max(number(main_rate.get("totalDPS")), 0.0),
+                                              [(granted_ratio(g) * copy_hold(held, g["rate"]), g["weight"])
+                                               for g in copies])
+    return scales, notes
+
+
+# (MECHR47; REFBUILD1 probe 5 POE2T35206 via the manager 19 Dec 20:38, THE USER's build, an UNDERCOUNT of ~15-20k DPS)
+# A COOLDOWN-GATED main (Tear Through Reality: PoB's Speed 0.32/s is its cooldown's, ~0.52 s a use) was given "the rest"
+# of the fight and priced each second at its whole DPS over that rest, so every pressed side skill (Cyclone, Blade
+# Conduit, Gladiator's Prowess, Sandblast) paid less a second and got 0, though the main can't use the time: its cooldown
+# leaves it idle. Now such a main needs only its own uses x its use time (main_need: PoB's Speed x press_action, the use
+# time before the cap), taken first (its pay a second of that time is its whole DPS over it, above any press); the rest
+# of the room is the presses' (their Mana / Divinity still checked by the press round), and the main's scale is
+# min(1, its share / its need). Pinned "side" (SEARCH73): the presses first, the main what they leave, up to its need.
+# A main whose Speed isn't capped needs the whole fight (need 1: the rule as before). =0: as before.
+LEDGER_IDLE_MAIN = os.environ.get("POE2_LEDGER_IDLE_MAIN", "1") != "0"
+
+
+def main_need(main_rate: dict | None) -> float | None:
+    """(MECHR47: LEDGER_IDLE_MAIN's note) the share of the fight a cooldown-gated main's own uses take (PoB's Speed x
+    its use time, press_action); None where its Speed isn't capped (it can use the whole fight) or nothing is read."""
+    if not LEDGER_IDLE_MAIN or not main_rate:
+        return None
+    speed = number(main_rate.get("speed"))
+    if speed <= 0 or number(main_rate.get("cooldown")) <= 0:
+        return None
+    need = speed * press_action(main_rate)
+    return need if 0 < need < 1.0 - 1e-6 else None
+
+
+def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[dict], scales: dict[str, float],
+                        notes: list[dict], asks: TimeAsks, skip: str | None = None) -> tuple[dict[str, float], list[dict]]:
     """(TIME1, the ledger's note above) press_model's scales and notes with the presses and the main skill held to the
     time the main skill's lines and the objective leave. `spent` [{rate, ratio, time, weight}], each pressed group."""
     lines, product, objective = asks.lines, asks.product, max(asks.objective, 0.0)
@@ -38741,6 +38946,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     # would pay 0 and give way, its effect kept: an overcount); past what's left, held to it together
     for g in spent:  # (TIME3: the models' own adds that this group's asked presses make: Assumptions.press_add)
         g["add"] = max(number(asks.adds.get(g["rate"].get("index"), 0.0)), 0.0)
+        g["fed"] = (asks.fed_adds or {}).get(g["rate"].get("index"))  # (MECHR49: LEDGER_FED_PIECES)
     effects = [g for g in spent if g.get("full", g["weight"]) <= 0 and g["add"] <= 0]
     spent_effect = sum(g["time"] for g in effects)
     room_before_effects = room  # (TIME8: EFFECT_FLAG's row)
@@ -38787,9 +38993,19 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     # (SEARCH73: LEDGER_PIN's note) the main's place in the order: its pay, or the pin
     order_pay = (math.inf if asks.pin == LEDGER_PIN_MAIN else -1.0 if asks.pin == LEDGER_PIN_SIDE else main_pay)
     contested = (asked > room + 1e-12 and main is not None and not free_main and not triggered_main and bool(damage))
+    need = (main_need(main_rate) if main is not None and not free_main and not triggered_main and not minion_main
+            else None)
+    idle_first = 0.0
+    if need is not None:
+        # (MECHR47: LEDGER_IDLE_MAIN's note) the main takes its need first (unless pinned to the side), the presses the
+        # rest; past the presses' asks the main keeps at most its need
+        contested = asked + need > room + 1e-12 and bool(damage)
+        if asks.pin != LEDGER_PIN_SIDE:
+            idle_first = min(need, room)
+            room -= idle_first
     if asked > room + 1e-12:
         left, main_share = room, 0.0
-        main_done = triggered_main or main is None or free_main
+        main_done = triggered_main or main is None or free_main or (need is not None and asks.pin != LEDGER_PIN_SIDE)
         taken = {id(g): 0.0 for g in damage}
         # (TIME6: granted_ratio's note) a storm's asked time comes in two pieces, the time that keeps it up first
         for g in sorted([p for g in damage for p in _time_pieces(g)] + live, key=lambda g: -g["pay"]):
@@ -38807,19 +39023,27 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
             main_share = left
     else:
         main_share = room - asked
+    if need is not None:
+        main_share = min(need, idle_first + (main_share if asks.pin == LEDGER_PIN_SIDE else 0.0))
+        room += idle_first
     if triggered_main:
         main_share = 0.0
     paid = sum(c["time"] * c["fit"] for c in cmds if c["taken"])  # (added back: the models took it off their own DPS)
     for c in cmds:
         scales[TIME_FIT + c["what"]] = c["fit"]
     # the pressed groups at their granted share (groups of one skill name share one scale: MECHB87's damage-weighted mean)
+    # (MECHR47: PRESS_GROUP_MARK's note) a side group holding the main's name keys its PRESS_FIT / TIME_USES by its group
+    # (press_group_key), as its press choice is keyed, so its fit never reaches the main's row through press_fit_of
     by_name: dict[str, list[dict]] = {}
     for g in spent:
-        by_name.setdefault(g["rate"]["name"], []).append(g)
+        key = (press_group_key(skip, g["rate"].get("index")) if skip is not None and g["rate"]["name"] == skip
+               else g["rate"]["name"])
+        by_name.setdefault(key, []).append(g)
     for name, parts in by_name.items():
         weight = sum(g["weight"] for g in parts)
-        scales[name] = (sum(granted_ratio(g) * g["weight"] for g in parts) / weight if weight > 0
-                        else sum(granted_ratio(g) for g in parts) / len(parts))
+        if parts[0]["rate"]["name"] != skip:  # (MECHR46: the main's name, merged by player_time_ledger)
+            scales[name] = (sum(granted_ratio(g) * g["weight"] for g in parts) / weight if weight > 0
+                            else sum(granted_ratio(g) for g in parts) / len(parts))
         ask = (sum(g["ratio"] * g["weight"] for g in parts) / weight if weight > 0
                else sum(g["ratio"] for g in parts) / len(parts))
         # (TIME3: for press_add, a round behind: the share of the asked USES granted, so a storm's adds per press follow
@@ -38829,7 +39053,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         scales[PRESS_FIT + name] = uses / ask if ask > 1e-12 else 1.0
         if LEDGER_USES and any("uses" in g for g in parts):  # (TIME7: TIME_USES's note) the uses a second the ledger grants the groups of this name
             scales[TIME_USES + name] = sum(max(number(g.get("uses")), 0.0) * g["fit"] for g in parts)
-        for g in parts:
+        for g in parts if parts[0]["rate"]["name"] != skip else ():  # (MECHR46: the main's name keeps the main's own ailment shares)
             for entry, ailment in PRESS_AILMENTS.items():
                 share = _stack_share(g["rate"], ailment, granted_ratio(g))
                 if share is not None:
@@ -38855,11 +39079,14 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                 scales[key] = scales.get(key, 1.0) * (1.0 + objective + paid)
     if main is not None and not triggered_main and not free_main:
         # (+ paid: the deduction models already took main DPS x their share off their own added DPS, TIME2)
-        own = (main_share / product + objective + paid) if product > 1e-9 else objective + paid
+        # (MECHR47) a cooldown-gated main: the share of its need it gets (its idle time isn't its loss)
+        base = (min(1.0, main_share / need) if need is not None
+                else main_share / product if product > 1e-9 else 0.0)
+        own = base + objective + paid
         scales[main] = scales.get(main, 1.0) * own
         # (main-skill scoring, Objective.dps outside Full DPS: the main skill's share over what PoB's lines already took)
-        scales[MAIN_TIME] = (main_share / product if product > 1e-9 else 0.0) + paid
-        scales[MAIN_SHARE] = main_share / product if product > 1e-9 else 0.0
+        scales[MAIN_TIME] = base + paid
+        scales[MAIN_SHARE] = base
         for entry, ailment in PRESS_AILMENTS.items():
             share = _stack_share(main_rate, ailment, own)
             if share is not None:
@@ -38891,7 +39118,10 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                   + (f" (pressed for an effect, no damage of its own: paid first: "
                      + ", ".join(g["rate"]["name"] for g in effects) + ")" if effects else "")
                   + (f", {who} keeps its whole rate (its damage needs no casts of yours: {asks.free or 'its minions act on their own'})"
-                     if free_main and not triggered_main else f", {who} the rest, {main_share:.1%}")
+                     if free_main and not triggered_main else
+                     f", {who} {main_share:.1%} of the {need:.1%} its own uses need (its cooldown leaves the rest of "
+                     f"the fight to the presses: MECHR47)" if need is not None
+                     else f", {who} the rest, {main_share:.1%}")
                   + (f". The presses asked {asked:.1%} where {room:.1%} was left: shared by what each deals per second "
                      f"of your time ({who} {main_pay:,.0f}; "
                      + ", ".join([f"{g['rate']['name']} {g['pay']:,.0f}"
@@ -53035,6 +53265,19 @@ MOMENTUM_METRES, MOMENTUM_MORE = 2.0, 40.0  # (SupportMomentumPlayer's two const
 MOMENTUM_MOVE_STAT = "movement_speed_+%_final_while_performing_action"
 MOMENTUM_CHANNEL_STATS = ("base_minimum_channel_time_ms", "shapeshift_minimum_channel_time_ms_+")
 MOMENTUM_ENTRY = "model-gem40-momentum-walk-a-use"
+# (MECHR50 row 2; REFBUILD3 row 30, an UNDERCOUNT on THE USER's build: Momentum on Tear Through Reality read x1 because
+# the skill "can't be used while moving") A skill whose use DASHES to its target (base_melee_dash_range: Tear Through
+# Reality 107 = 10.7 m, "Dash through an enemy or target location, dealing damage as you travel") moves you during the
+# use. Momentum (SupportMomentumPlayer: support_momentum_distance_travelled_to_gain_momentum 20 = 2 m) counts movement
+# during one use and leaves out only Teleportation (its description, PoB's data and poe2db's, 20 Dec); the 1.0.0 notes
+# ("Animation-driven movement ... None of the above changes apply to dashes, teleports, large leaps") treat dashes and
+# teleports as different movement. So a dash begun 2 m or more from the boss reaches it with Momentum on (MEDIUM-LOW:
+# no source says in so many words that a dash counts; checked: KeywordPopups (no Momentum entry), poe2db Momentum (only
+# "Teleportation does not count"), the patch-note archive (no Momentum line about dashes)). A use made from Ready
+# Stance (its tear) doesn't dash: no Momentum there (the lower reading, the manager's 20 Dec header). The step back
+# between uses isn't charged to the player's time (named in the note). Switch: POE2_MOMENTUM_DASH=0 (x1 as before).
+MOMENTUM_DASH = os.environ.get("POE2_MOMENTUM_DASH", "1") != "0"
+MOMENTUM_DASH_STAT = "base_melee_dash_range"
 
 # Rhoa Mount's ride (COV82; the coverage template rhoa_movement_speed_penalty_+%_final_while_performing_action, 12.0;
 # RESEARCH104 R104-26, HIGH): RhoaMountPlayer's constant -100 (PoB act_dex.lua; poe2db "100% reduced Movement Speed
@@ -53094,10 +53337,12 @@ def rhoa_penalty(build) -> float:
 
 def momentum_model(main: Skill | None, main_types: set[str], group_supports: list[str], stats: dict,
                    action_move: float, standing: bool = False,
-                   forbidden: set[str] = frozenset(), channel: float = 0.0) -> tuple[list[dict], list[dict]]:
+                   forbidden: set[str] = frozenset(), channel: float = 0.0,
+                   dash: tuple | None = None) -> tuple[list[dict], list[dict]]:
     """Momentum's 40% more on the main skill when the build's walk during one use reaches 2 m (see above).
     `action_move` the skill's movement_speed_+%_final_while_performing_action (0 if none); `channel` a channelled
-    Travel skill's shortest channel, seconds (MOMENTUM_CHANNEL_STATS)."""
+    Travel skill's shortest channel, seconds (MOMENTUM_CHANNEL_STATS); `dash` (MECHR50) (its dash's metres, the share
+    of its uses made from Ready Stance, how) for a skill whose use dashes to its target."""
     from builder.search.usage import BASE_RUN
     if main is None or MOMENTUM not in group_supports or MOMENTUM_ENTRY in forbidden or main.triggered:
         return [], []
@@ -53117,6 +53362,27 @@ def momentum_model(main: Skill | None, main_types: set[str], group_supports: lis
                       "with Rage gives more). Row: standing still x1"),
             "play": (f"Momentum works by itself on {main.name}'s charge: {share:.0%} of each channel after the first 2 m. "
                      f"Without it x1, with it x{1 + more / 100:.3f}")}]
+    if (MOMENTUM_DASH and dash is not None and number(dash[0]) >= MOMENTUM_METRES and speed > 0 and not standing
+            and "Channel" not in main_types):
+        # (MECHR50 row 2: MOMENTUM_DASH's note) the skill's own dash covers the 2 m on its dashing uses
+        metres, readied, readied_how = number(dash[0]), min(max(number(dash[1]), 0.0), 1.0), dash[2]
+        share = 1.0 - readied
+        more = MOMENTUM_MORE * share
+        note = {"label": label, "value": f"x{1 + more / 100:.3f}", "confidence": "MEDIUM-LOW", "entry": MOMENTUM_ENTRY,
+                "basis": (f"{main.name} dashes up to {metres:g} m to its target (base_melee_dash_range), \"dealing damage "
+                          f"as you travel\" (ActiveSkills, game 27491293): its dash moves you, and Momentum leaves out "
+                          f"only Teleportation (its description; the 1.0.0 notes name dashes and teleports as different "
+                          f"movement), so a dash begun at least 2 m from the boss's edge reaches it with Momentum on "
+                          f"(MEDIUM-LOW: no source says a dash counts in so many words, checked: KeywordPopups, poe2db "
+                          f"Momentum, the patch notes). Its Readied uses ({readied:.0%}: {readied_how}) slash a tear "
+                          f"instead of dashing: no Momentum (the lower reading). So x{1 + more / 100:.3f} on its "
+                          f"damage. Rows: every use from 2 m back x{1 + MOMENTUM_MORE / 100:.2f}; used beside the boss "
+                          f"x1. The step back between uses isn't charged to your time (the cooldown leaves it idle "
+                          f"time; an OVERCOUNT where the presses fill all of it)"),
+                "play": (f"Start each {main.name} dash at least 2 m from the boss's edge (step back while its cooldown "
+                         f"runs): Momentum's 40% more then lands on the dash. Without it x1, with it "
+                         f"x{1 + more / 100:.3f}")}
+        return ([raw_mod("Damage", "MORE", more, main.name, tag=MOMENTUM_ENTRY)] if more > 0 else []), [note]
     if not pob_audit2.usable_while_moving(main.name, main_types) or "Channel" in main_types or speed <= 0 or standing:
         why = ("the build stands still (its Standing still box)" if standing
                else f"{main.name} is channelled (the rest-of-the-channel share isn't read, UNVERIFIED)"
@@ -62733,7 +62999,8 @@ def own_infusion_keep(build, name: str | None) -> float:
     if not name:
         return 0.0
     rows = (build.call("activeSkills", levelStats=[name]) or {}).get("skills") or []
-    return skill_keep_chances([r for r in rows if r.get("name") == name], ALT_KEEP_INFUSION).get(name, 0.0)
+    row = main_entry(build, name, rows)  # (MECHR46: the main group's copy, its own quality; not any copy's)
+    return skill_keep_chances([row] if row else [], ALT_KEEP_INFUSION).get(name, 0.0)
 
 
 def glory_keeps(build, names: list[str]) -> dict[str, float]:
@@ -62872,8 +63139,8 @@ def own_empower_keep(build, name: str | None) -> float:
     if not name:
         return 0.0
     rows = build.call("activeSkills", levelStats=[name])["skills"]
-    return max((min(100.0, max(0.0, number((r.get("levelStats") or {}).get(EMPOWER_KEEP_STAT))))
-                for r in rows or [] if r.get("name") == name and not r.get("disabled")), default=0.0)
+    # (MECHR46: the main group's copy, not the most over every same-named copy: another copy's quality raised it)
+    return min(100.0, max(0.0, number((main_entry(build, name, rows or []).get("levelStats") or {}).get(EMPOWER_KEEP_STAT))))
 
 
 # (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Toxic Domain's alternate quality

@@ -855,6 +855,8 @@ def publish_press_held(build, held: dict) -> None:
     both bind). The Full DPS entry (press_mana_fit) keeps the pool fit alone: the ledger scales the entry itself."""
     try:
         build.press_mana_fit = held
+        setattr(build, models.PRESS_MANA_COPIES,  # (MECHR47: the copies' pool fit, applied in press_model)
+                {n: f for n, f in held.items() if models.press_group_split(n)})
         if PRESS_MANA_HELD:
             setattr(build, PRESS_MANA_HELD_ATTR, {n: f * ledger_fit_of(build, n) for n, f in held.items()})
     except AttributeError:
@@ -6132,10 +6134,15 @@ def riven_armour(build: Build, main: models.Skill | None) -> tuple[float, list[d
 
 
 
-def _skill_hits(build: Build, group: dict, position: int, press: dict) -> tuple[float, dict]:
+# (MECHR47, REFBUILD1 row (a)) _skill_hits reads a side group outside Full DPS at its use rate (0: PoB's rate, as before)
+SIDE_HITS_USE_RATE = os.environ.get("POE2_SIDE_HITS_USE_RATE", "1") != "0"
+
+
+def _skill_hits(build: Build, group: dict, position: int, press: dict, per_hit: bool = True) -> tuple[float, dict]:
     """(hits a second on the boss, its useRates row) for the active skill at `position` of `group`: PoB's use rate x
     hit chance x the press model's share for its Full DPS entry (objective.press_scales; 1 when it has none, as
-    thorns' side skills: Full DPS counts it at PoB's own rate then)."""
+    thorns' side skills: Full DPS counts it at PoB's own rate then). (MECHR48) x2 for a skill hitting with both weapons
+    (conditions.both_hands_hits: each hand's hit is a separate Hit); `per_hit` False: its hitting USES a second."""
     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
     chance = models.hit_fraction(row)
     # (GEM22: the main group's skill also loses the time objective.busy() takes, as objective.dps scores it)
@@ -6150,11 +6157,25 @@ def _skill_hits(build: Build, group: dict, position: int, press: dict) -> tuple[
         of = getattr(build, "main_cost_cut_of", None) or (None, None)
         if name == of[0] and (of[1] is None or group.get("index") == of[1]):
             paid = charged_use_cut(build)
-    return (models.number(row.get("speed")) * chance * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy)
-            * paid), row
+    speed = models.number(row.get("speed"))
+    if (SIDE_HITS_USE_RATE and not busy and not group.get("fullDPS") and not row.get("triggered")
+            and row.get("name") not in press and row.get("name") not in PRESS_TRIGGERED_NAMES
+            and group["index"] != build.call("groups")["mainSocketGroup"]
+            and not any(s_.get("triggered") and s_.get("group") == group["index"] and s_.get("name") == row.get("name")
+                        for s_ in build.call("activeSkills").get("skills") or [])):
+        # (MECHR47, REFBUILD1 row (a), an OVERCOUNT: Fan the Flames read a side Cyclone at PoB's 2.47 a second, its rate
+        # used nonstop, while Glory read the same Cyclone at 0.60, once per its duration) a side group outside Full DPS
+        # with no press share is used as often as conditions.skill_use_rate says (its cooldown, once per its duration,
+        # else the search's chosen presses, else 0), the rate the other side-use readers take; a triggered one (useRates'
+        # flag: Spells only; activeSkills' by data, as rate_presses' MECHB81 note; PRESS_TRIGGERED_NAMES) keeps PoB's
+        # rate (its trigger rate). A channelled use counts as one use here (UNVERIFIED: its hits while channelling)
+        speed = min(speed, conditions_mod.skill_use_rate(row, models.press_choices(build))[0]) if speed > 0 else 0.0
+    hands = conditions_mod.both_hands_hits(row, name) if per_hit else 1.0  # (MECHR48: BOTH_HANDS_SIDE_HITS' note)
+    return (speed * chance * hands * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy) * paid), row
 
 
-def press_add(build: Build, group: dict, source: str, press: dict, what: str, at, main_index: int | None = None) -> None:
+def press_add(build: Build, group: dict, source: str, press: dict, what: str, at, main_index: int | None = None,
+              uses: float | None = None) -> None:
     """(TIME3, models.PRESS_FIT's note) Record, for the player-time ledger's pay, the added DPS a model makes from a
     pressed side group's own uses (`source`, the press_scales name the model read): `at(f)` is the model's added DPS with
     that skill's uses x f; it's read at f = 1 / the ledger's last fit for it (its ASKED rate; a Ward or other share the
@@ -6177,6 +6198,8 @@ def press_add(build: Build, group: dict, source: str, press: dict, what: str, at
         value = models.number((getattr(build, "press_adds", None) or {}).get(key, 0.0))
     adds = build.__dict__.setdefault("press_adds_next", {})
     adds[key] = adds.get(key, 0.0) + value
+    if uses is not None:  # (MECHR49: models.LEDGER_FED_PIECES: the asked uses a second this add comes from)
+        build.__dict__.setdefault("press_add_uses_next", {})[key] = max(models.number(uses), 0.0)
 
 
 def boss_pool_note(name: str) -> dict:
@@ -6711,6 +6734,11 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
 
 
 
+# (MECHR47, REFBUILD1 row (f)) the Herald of Chayula gem's Decay from the build's other Attack skills' hits (0: off)
+HERALD_SIDE_HITS = os.environ.get("POE2_HERALD_SIDE_HITS", "1") != "0"
+HERALD_LIVE_ATTACK = os.environ.get("POE2_HERALD_LIVE_ATTACK", "1") != "0"  # (MECHR50 row 3: the live Attack flag)
+
+
 def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
                           forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
     """(PBEXPORT8; added DPS, notes) for a socketed Herald of Chayula beside another main
@@ -6746,7 +6774,36 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
     ctx = getattr(build, "ctx", None)
     gem = (getattr(ctx, "all_gems", None) or {}).get(main.name) or (getattr(ctx, "gems", None) or {}).get(main.name) or {}
     herald_main = "Herald" in (gem.get("skillTypes") or ()) or "herald" in main.name.lower()  # (AUDIT97 A67-338)
-    return models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden, herald_main)
+    side = []
+    if HERALD_SIDE_HITS:  # (MECHR47, REFBUILD1 row (f), an UNDERCOUNT: the main's hits only)
+        main_index = (build.main_group() or {}).get("index")
+        gems_of = (getattr(ctx, "all_gems", None) or {}) | (getattr(ctx, "gems", None) or {})
+        # (FIXUP13, AUDIT106 A67-497, an OVERCOUNT: an empty press dict read a pressed Full DPS side Attack at PoB's
+        # nonstop rate x 1) the press model's shares, as every other _skill_hits reader takes them
+        press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+        # (MECHR50 row 3, REFBUILD3 U1, an UNDERCOUNT ~950 DPS on THE USER's build) a skill granted by another skill
+        # (Archon of Chayula's Chayula's Will) is in no gem table, so skill_types_of gives it [] and it was dropped as
+        # "not an Attack", though PoB's own data marks it one (vendor Data/Skills/other.lua ChayulasWill: SkillType.Attack,
+        # Triggered, Storm, Chaos). Where the gem tables give no types, PoB's live activeSkills flag decides (the bridge's
+        # `attack`: the skill's SkillType.Attack). Switch: POE2_HERALD_LIVE_ATTACK=0.
+        live_attack = ({(s.get("group"), s.get("name")) for s in build.call("activeSkills").get("skills") or []
+                        if s.get("attack") and not s.get("disabled")} if HERALD_LIVE_ATTACK else set())
+        for g in build.groups():
+            if not g.get("enabled", True) or g["index"] in (main_index, group["index"]):
+                continue
+            for position, active in enumerate(g.get("skills") or [], start=1):
+                name = active.get("name")
+                types = set(skill_types_of(ctx, name) or ()) if ctx is not None else set()
+                if not types and (g["index"], name) in live_attack:
+                    types = {"Attack"}
+                if (not name or name == models.HERALD_OF_CHAYULA or "Attack" not in types or "Herald" in types
+                        or "Herald" in ((gems_of.get(name) or {}).get("skillTypes") or ())):
+                    continue
+                got, _row = _skill_hits(build, g, position, press)
+                if got > 0:
+                    side.append((f"{name} (group {g['index']})", got))
+    return models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden, herald_main,
+                                              side)
 
 
 def soulbreaker(build: Build, main: models.Skill | None, stats: dict,
@@ -6826,10 +6883,13 @@ def full_dps_entry(build: Build, name: str) -> float:
     entry_scales = getattr(objective, "entry_scales", None) or {}
     press = getattr(objective, "press_scales", None) or {}
 
+    from builder.search.objective import busy_back  # (MECHR50 row 1: the main's entry less dps()'s busy)
+
     def scaled(e: dict) -> float:
         scale = models.number(entry_scales.get(name, 1.0)) * models.number(
             press.get(models.press_key(name, e.get("source")), 1.0))
-        return models.number(e.get("dps")) * max(scale, 0.0)
+        back = busy_back(objective, e) if objective is not None else 0.0
+        return max(models.number(e.get("dps")) * max(scale, 0.0) - back, 0.0)
 
     return max((scaled(e) for e in entries or [] if e.get("name") == name), default=0.0)
 
@@ -7837,6 +7897,45 @@ def _group_attack(build: Build, group: dict, trigger: str, skip=()) -> bool:
     src = next((x for x in skills if x["name"] != trigger and not x.get("disabled")
                 and (group.get("index"), x["name"]) not in skip), None)
     return _is_attack(build, src["name"]) if src else False
+
+
+def side_ground_pay(build: Build, main: models.Skill | None) -> None:
+    """(MECHR50 row 4; conditions.SIDE_SHOCKED_GROUND's note) Records, for the player-time ledger's pay only (press_add,
+    nothing added to the DPS: the Shock itself is the conditions' boss Shocked state, weighed by its uptime), what a
+    pressed side Shocked Ground skill's ground is worth at its ASKED uses: the build's DPS without its Shock x the
+    Shock's 20% increased damage taken (KeywordPopups Shock; the build's Shock-magnitude modifiers not read here, the
+    lower reading) x the share of the fight its ground covers the boss (conditions._covered x bosses' stay share,
+    MEDIUM-LOW as the ground's own reading). Other Shock sources on the boss aren't netted out (an OVERCOUNT of its pay
+    where the boss is Shocked anyway, said in the note of the ground)."""
+    if not conditions_mod.SIDE_SHOCKED_GROUND or not models.PLAYER_TIME or main is None:
+        return
+    press = getattr(build.objective, "press_scales", None) or {}
+    # (a plain copy of the press choices drops the ledger's fits: models.PressChoices, so the ASKED uses)
+    grounds = conditions_mod.side_shocked_grounds(build, dict(models.press_choices(build)))
+    if not grounds:
+        return
+    shocked = getattr(build, "shocked_ground_up", None) or (0.0, "")
+    now = min(max(models.number(shocked[0]), 0.0), 1.0)
+    magnitude = conditions_mod.SHOCKED_GROUND_MAGNITUDE / 100.0
+    try:
+        whole = models.number(build.objective.dps(build.stats))
+    except Exception:  # noqa: BLE001 (a stand-in build)
+        return
+    base = whole / (1.0 + magnitude * now)  # (the build's DPS without the ground's Shock)
+    main_index = (build.main_group() or {}).get("index")
+    adds = build.__dict__.setdefault("press_adds_next", {})
+    # (the boss walks out of the ground: conditions.ground_stay's share, read back as the last round's Shocked share over
+    # what the granted grounds cover; a round behind; 1 where nothing was granted or read. POE2T35603: 82% of a ground
+    # every 4.6 s lasting 5.2 s, so the pay at full cover was ~18% high)
+    granted = sum(conditions_mod._covered(u, 1.0, s) for _i, _n, u, s, _h in conditions_mod.side_shocked_grounds(build))
+    stay = min(1.0, now / granted) if granted > 1e-9 and now > 0 else 1.0
+    for index, name, uses, seconds, _how in grounds:
+        # (press_add's record, written here at the ASKED uses whatever the ledger granted: press_add skips a group granted
+        # 0, so a ground worth nothing until it wins time could never win it, REFBUILD3's self-keeping 0)
+        if name not in press or index == main_index:
+            continue
+        key = (index, "SideShockedGround")
+        adds[key] = adds.get(key, 0.0) + base * magnitude * conditions_mod._covered(uses, 1.0, seconds) * stay
 
 
 def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
@@ -8966,18 +9065,22 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
 
 
 def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRISLY_PYRE_SOURCE,
-                share: float = models.GRISLY_PYRE_SHARE, pillar: str = models.GRISLY_PYRE_SKILL
-                ) -> tuple[float, list[dict]]:
+                share: float = models.GRISLY_PYRE_SHARE, pillar: str = models.GRISLY_PYRE_SKILL,
+                group: int | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for His Winnowing Flame's Grisly Pyres (MECH71; models.grisly_pyre_model): the skill's uses
     (the main skill's Speed, else its group's rate: conditions.skill_use_rate, the search's chosen press rate where
     nothing else sets it, else 0), the boss's Ignited share (build.ailment_uptimes, after the consumption), and the main
     skill's Ignite (PoB's IgniteDPS, IgniteDuration, its hits x IgniteChancePerHit). Where the main skill doesn't Ignite
-    (His Winnowing Flame itself never does), another group's Ignite (MECH74: models.grisly_pyre_other_ignite)."""
+    (His Winnowing Flame itself never does), another group's Ignite (MECH74: models.grisly_pyre_other_ignite).
+    (MECHR47, the manager 19 Dec 17:57 row 3; an UNDERCOUNT) `group`: the supporting skill's own socket group, given for
+    a side copy of the main's name (Fireball + Flame Pillar beside a plain Fireball main). By name alone such a copy was
+    read AS the main (the main's Speed for its uses, and the main's own Ignite skipped as the source: 0 pillars); now its
+    uses are its own group's (its press rate under its group key) and the main's Ignite is the one it Consumes."""
     choices = models.press_choices(build)
     uses = 0.0
     pairs = [(each["index"], position, entry["name"]) for each in build.groups() if each["enabled"]
              for position, entry in enumerate(each["skills"], start=1)]
-    is_main = main is not None and main.name == skill
+    is_main = main is not None and main.name == skill and (group is None or group == main.group)  # (MECHR47)
     if is_main:
         uses = models.number(build.call("stats", fields=["Speed"]).get("Speed"))
     elif not any(name == skill for _, _, name in pairs):
@@ -8991,8 +9094,8 @@ def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRI
     raw = build.call("useRates", indices=[i for i, _, _ in rated], actives=[p for _, p, _ in rated])["rates"] if rated else []
     by = {(r.get("index"), r.get("active")): r for r in raw}
     rows = [(name, by.get((i, p)) or by.get((i, None)) or {}) for i, p, name in rated]
-    for name, row in rows:
-        if name == skill:
+    for (index, _, _), (name, row) in zip(rated, rows):
+        if name == skill and (group is None or index == group):  # (MECHR47: a copy's own group only)
             uses = max(uses, conditions_mod.skill_use_rate(row, choices)[0])
     # (MECH118) His Winnowing Flame's 3 more pillars on an Aggravated Ignite (models' GRISLY_PYRE_AGGRAVATED_EXTRA note):
     # the Ignite's Aggravated share from Saitha's Spear on the main skill's hits (models.saitha_aggravation)
@@ -9040,7 +9143,8 @@ def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRI
                                                 extra=extra, aggravated_how=aggravated_how)
             how = (f"{name}'s Ignite ({why}; PoB's {models.number(row.get('IgniteDPS')):,.0f} Ignite DPS for it as the "
                    f"main skill): {share_how}; {how}; the time split between the two skills not taken off*")
-    return dps, [{"label": f"{pillar} ({skill})*", "value": f"{dps:,.0f}", "basis": how,
+    shown = skill if group is None or is_main else models.press_label(models.press_group_key(skill, group))
+    return dps, [{"label": f"{pillar} ({shown})*", "value": f"{dps:,.0f}", "basis": how,
                   "confidence": "MEDIUM"}]
 
 
@@ -9595,6 +9699,7 @@ class Assumptions:
         or None to leave it}) for the current build."""
         build = self.build
         build.press_adds_next = {}  # (TIME3: press_add's records for this pass; published before rate_presses)
+        build.press_add_uses_next = {}  # (MECHR49: press_add's named uses, models.LEDGER_FED_PIECES)
         build.main_hit_cut = None  # (MECHB52: set below by a model that cuts the main skill's hits; Conditions reads it)
         build.conduit_side = {}  # (MECHC85: a side Lightning Conduit's hits a use, side_lightning_conduit below)
         build.main_hits_per_use = None  # (MECH99: its hits a use, models.HIT_CUT_PER_USE; set by hit_cut below)
@@ -10198,10 +10303,11 @@ class Assumptions:
             stat_mods, stat_notes = stat_mods + r10pt_mods, stat_notes + r10pt_notes
         from builder.search import r10_gemr1 as gemr16_fe  # (GEMR16: Ferocity's speed at the uses finding a charge)
         if main is not None and any(g.get("index") == main.group for g in r10_has(gemr16_fe.FEROCITY)):
-            gemr16_fe_more = max((number((s_.get("supportStats") or {}).get(gemr16_fe.FEROCITY_STAT))
-                                  for s_ in build.call("activeSkills", supportStats=[gemr16_fe.FEROCITY_STAT])["skills"]
-                                  if s_.get("name") == main.name and not s_.get("disabled")),
-                                 default=0.0) or gemr16_fe.FEROCITY_MORE
+            # (MECHR46: the main's own copy, not the most over every same-named copy: a side copy's support raised it)
+            gemr16_fe_row = models.main_copy(build.call("activeSkills", supportStats=[gemr16_fe.FEROCITY_STAT])["skills"],
+                                             main.name, main.group)
+            gemr16_fe_more = (number((gemr16_fe_row.get("supportStats") or {}).get(gemr16_fe.FEROCITY_STAT))
+                              or gemr16_fe.FEROCITY_MORE)
             gemr16_fe_got, gemr16_fe_how = conditions_mod.charges_reaching(build, "Frenzy", main.name)
             gemr16_fe_asks = number(((getattr(build, "charge_wanted", None) or {}).get("Frenzy") or {}).get(main.name))
             gemr16_fe_mods, gemr16_fe_notes = gemr16_fe.ferocity_mods(
@@ -10825,8 +10931,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + k_mods, hand_notes + k_notes
         # (MECHD16) Maul / Furious Slam's extra use time when a use has to Shapeshift you (models.shapeshift_use_mods)
         if main is not None and main.name in models.SHIFT_USE_SKILLS:
-            shift_level = next((s.get("levelStats") or {} for s in build.call(
-                "activeSkills", levelStats=[main.name])["skills"] if s.get("name") == main.name), {})
+            shift_level = models.main_copy(build.call("activeSkills", levelStats=[main.name])["skills"], main.name,
+                                           main.group).get("levelStats") or {}  # (MECHR46: the main's own copy)
             if models.number(shift_level.get(models.SHIFT_USE_STAT)) > 0:
                 shift_each, shift_how = self.shift_rate(main.name)
                 s_mods, s_notes = models.shapeshift_use_mods(
@@ -11176,7 +11282,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + siphon_mods, hand_notes + siphon_notes
         build.objective.entry_scales = {k: v for n in mark_notes for k, v in (n.get("full_dps") or {}).items()}
         for fit_name, fit in sorted((getattr(build, "press_mana_fit", None) or {}).items()):  # (ROLES2: PRESS_MANA_FIT)
-            if 0 <= fit < 1:
+            if 0 <= fit < 1 and not models.press_group_split(fit_name):  # (MECHR47: a copy's, press_model's)
                 build.objective.entry_scales[fit_name] = build.objective.entry_scales.get(fit_name, 1.0) * fit
         build.press_mana_fit = {}  # (read once: a pass whose mana_cap returns early leaves no stale hold)
         # (SEARCH73: the calculated main skill's SkillDPS name, Objective.main_entry_scale reads its cut)
@@ -11199,9 +11305,8 @@ class Assumptions:
         # (MECHC102: Soul Mantle's totem deaths read HERE, before the first Charges.of below; added later in models(),
         # the charm readers between saw only the reflected part, and this line reset it every pass)
         if rules10.on() and main is not None:  # (RECHECK5B: 1.0's Rakiata's Flow inverts on Empowered uses only)
-            rk_row = next((s for s in build.call("activeSkills", supportStats=[
-                conditions_mod.INVERT_STAT, conditions_mod.RAKIATA_10_STAT])["skills"]
-                if s.get("name") == main.name and not s.get("disabled")), {})
+            rk_row = models.main_copy(build.call("activeSkills", supportStats=[
+                conditions_mod.INVERT_STAT, conditions_mod.RAKIATA_10_STAT])["skills"], main.name, main.group)  # (MECHR46)
             rk_old = models.number((rk_row.get("supportStats") or {}).get(conditions_mod.INVERT_STAT))
             rk_new = models.number((rk_row.get("supportStats") or {}).get(conditions_mod.RAKIATA_10_STAT))
             if rk_old > 0 or rk_new > 0:
@@ -12032,17 +12137,15 @@ class Assumptions:
         # (MECHD14: the main skill's own "increased Stun Threshold while using Skill", models.ACTION_STUN_STAT's note)
         action_raise, action_immune, action_more = 0.0, False, 0.0
         if main is not None and stunned > 0:
-            action_level = next(
-                (s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[main.name])["skills"]
-                 if s.get("name") == main.name and not s.get("disabled")), {})
+            action_level = models.main_copy(build.call("activeSkills", levelStats=[main.name])["skills"], main.name,
+                                            main.group).get("levelStats") or {}  # (MECHR46: the main's own copy)
             action_raise = models.number(action_level.get(models.ACTION_STUN_STAT))
             action_immune = (models.number(action_level.get(models.UNSTUNNABLE_STAT)) > 0
                              or models.number(action_level.get(models.ACTIVE_BLOCK_UNSTUNNABLE_STAT)) > 0)  # (MECHD15)
             # (PBEXPORT2) a supporting Unbreakable's Light Stun "more" (models.UNBREAKABLE_LIGHT_STAT)
-            action_more = models.number(next(
-                ((s.get("supportStats") or {}) for s in build.call(
-                    "activeSkills", supportStats=[models.UNBREAKABLE_LIGHT_STAT])["skills"]
-                 if s.get("name") == main.name and not s.get("disabled")), {}).get(models.UNBREAKABLE_LIGHT_STAT))
+            action_more = models.number((models.main_copy(build.call(  # (MECHR46: the main's own copy)
+                "activeSkills", supportStats=[models.UNBREAKABLE_LIGHT_STAT])["skills"], main.name, main.group).get(
+                "supportStats") or {}).get(models.UNBREAKABLE_LIGHT_STAT))
         if action_raise > 0 or action_immune or action_more > 0:
             action_lost, action_how, action_rows = models.action_light_stun_lost(
                 light_read, action_raise, main_time_share(build, main, hits=False),
@@ -12189,8 +12292,8 @@ class Assumptions:
         # (GAP6, RECHECK6, 1.0.0 line 911: crossbow ammo skills pay every shot; recovery.crossbow_shot_cost_10, PoB's
         # 0.5 data only)
         if rules10.on() and models.pob_data_05() and recovery_mod.crossbow_cost_table():
-            xbow = next((s for s in build.call("activeSkills")["skills"] if s.get("name") == name
-                         and s.get("skillId") in recovery_mod.crossbow_cost_table() and not s.get("disabled")), None)
+            xbow = models.main_entry(build, name, [  # (MECHR46: the main group's copy first)
+                s for s in build.call("activeSkills")["skills"] if s.get("skillId") in recovery_mod.crossbow_cost_table()]) or None
             if xbow is not None:
                 xbow_mods, xbow_rows = recovery_mod.crossbow_shot_cost_10(
                     xbow, build.call("stats", fields=list(recovery_mod.CROSSBOW_COST_FIELDS)))
@@ -12667,7 +12770,7 @@ class Assumptions:
         # only: the model reads the main skill's hits, so the line stays the skill's own)
         # (COV76) or the main skill is one whose ALTERNATE quality carries the stat (Rake: models.OWN_AGGRAVATE_ALT_SKILLS;
         # without Advanced Thaumaturgy its levelStats lack it and the line is None)
-        agg_own = models.own_aggravate_line(build.call("activeSkills", levelStats=[name]), name) if name and (
+        agg_own = models.own_aggravate_line(build.call("activeSkills", levelStats=[name]), name, build) if name and (
             "Aggravat" in (gem_of(build.ctx, name).get("description") or "")
             or name in models.OWN_AGGRAVATE_ALT_SKILLS) else None
         agg_texts = texts + [agg_own] if agg_own else texts  # (its own name: `texts` is read below)
@@ -12765,12 +12868,23 @@ class Assumptions:
             mo_move, mo_rhoa = models.rhoa_action_move(number(mo_got.get(models.MOMENTUM_MOVE_STAT)), mo_types,
                                                        models.rhoa_penalty(build))  # (COV82: Rhoa Mount, mounted)
             mo_move, mo_pen = models.penalised_action_move(mo_move, texts, action_support_stats(build, main))  # (POBAFIX5)
+            mo_dash = None  # (MECHR50 row 2: models.MOMENTUM_DASH's note) a main that dashes to its target
+            mo_range = number(mo_got.get(models.MOMENTUM_DASH_STAT)) / 10.0  # (units: 10 a metre, usage.UNITS_PER_METRE)
+            if models.MOMENTUM_DASH and mo_range > 0:
+                from builder.preview import buried as mo_buried
+
+                mo_enter = {n: mo_buried._uses(build, main, stats, n)[:2]
+                            for n in r10_models10.READY_ENTERS if n != main.name}
+                mo_r, _mo_used, mo_how = r10_models10.readied_share(
+                    main.name, number(models.at_main_share(stats).get("Speed")), mo_enter,
+                    ready_stance_breaks(build, main, found, texts))
+                mo_dash = (mo_range, mo_r, mo_how)
             mo_mods, mo_notes = models.momentum_model(
                 main, mo_types, supports.get(main.group, []),
                 {**stats, **build.call("stats", fields=["Speed", "MovementSpeedMod"])},
                 mo_move,
                 bool(build.call("getConfig")["input"].get("conditionStationary")), forbidden,
-                sum(number(mo_got.get(k)) for k in models.MOMENTUM_CHANNEL_STATS) / 1000)
+                sum(number(mo_got.get(k)) for k in models.MOMENTUM_CHANNEL_STATS) / 1000, dash=mo_dash)
             hand_mods, hand_notes = hand_mods + mo_mods, hand_notes + mo_notes + ([mo_rhoa] if mo_rhoa else []) + ([mo_pen] if mo_pen else [])
         # (POBA2) PoB's "+N to Limit" as stored cooldown uses taken back off (pob_audit2.limit_not_cooldown_uses)
         lim_mods, lim_notes = models.pob_audit2.limit_not_cooldown_uses(
@@ -13152,8 +13266,8 @@ class Assumptions:
             kb_stats = build.call("stats", fields=["KnockbackChanceOnHit", "Speed", "MovementSpeedMod", "CritChance",
                                                    "BleedChancePerHit"])
             # (COV82) the main skill's own knockback-distance "more" stats at its level and quality (models.knockback_more)
-            kb_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[main.name])["skills"]
-                             if r.get("name") == main.name and r.get("levelStats")), {})
+            kb_level = models.main_copy(build.call("activeSkills", levelStats=[main.name])["skills"], main.name,
+                                        main.group).get("levelStats") or {}  # (MECHR46: the main's own copy)
             kb_rate = None
             if main.name == WIND_SERPENT:  # (COV83, R105-2: a thrust per charged use, a Serpent per charge at 1/3 push)
                 _u, kb_thrusts, kb_serpents, kb_how = self.wind_serpent_rates(main)
@@ -14179,6 +14293,81 @@ class Assumptions:
                     if mr27ss_note:
                         hand_mods = hand_mods + mr27ss_mods
                         hand_notes = hand_notes + [mr27ss_note]
+            # (MECHR48 row B(d), mechr1.SIDE_CHANNEL_ENTRY's note: a side Cyclone scored on its PLAIN set takes the blood
+            # waves / sand disks from the stance entries the main and the side groups above left)
+            mr48sc_groups = (mechr1.side_channel_groups(build.groups(), (group or {}).get("index"),
+                                                        mechr1.name_copy_groups(build.groups()))
+                             if mechr1.side_channel_on() else [])
+            if mr48sc_groups:
+                from builder.preview import buried as mr48sc_buried
+
+                mr48sc_st = {}
+                for mr48sc_name in r10_models10.STANCE_ENTERS:
+                    mr48sc_uses, mr48sc_h = mr48sc_buried._uses(build, main, stats, mr48sc_name)[:2]
+                    if mr48sc_uses > 0:
+                        mr48sc_st[mr48sc_name] = (mr48sc_uses, conditions_mod.charges_reaching(
+                            build, "Frenzy", mr48sc_name)[0], mr48sc_h)
+                mr48sc_entering = mechr1.with_parried_consumes(build, mr48sc_st)
+                mr48sc_sand, mr48sc_blood, mr48sc_how = r10_models10.stance_entries(mr48sc_entering)
+                if mr27ss_groups:  # (what the stance-set side groups above left)
+                    mr48sc_left = dict(mr27ss_left)
+                else:
+                    mr48sc_left = {"blood": max(mr48sc_blood - number(mr27ss_spent.get("blood")), 0.0),
+                                   "sand": max(mr48sc_sand - number(mr27ss_spent.get("sand")), 0.0)}
+                # (a Blood-and-Sand entry the main spent comes off both totals; what's left of them is at most either)
+                mr48sc_both = min(mechr1.both_entries(mr48sc_entering), mr48sc_left["blood"], mr48sc_left["sand"])
+                mr48sc_choices = models.press_choices(build)
+                for mr48sc_i, mr48sc_skill, mr48sc_label, mr48sc_act in mr48sc_groups:
+                    mr48sc_rows = build.call("useRates", indices=[mr48sc_i], actives=[mr48sc_act])["rates"]
+                    mr48sc_u = (conditions_mod.skill_use_rate(mr48sc_rows[0], mr48sc_choices)[0]
+                                if mr48sc_rows else 0.0)
+                    mr48sc_had = dict(mr48sc_left)
+                    mr48sc_mods, mr48sc_note, _mr48sc_added = mechr1.side_channel_stance(
+                        mr48sc_skill, mr48sc_label,
+                        build.call("setRates", index=mr48sc_i, active=mr48sc_act,
+                                   without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"],
+                        mr48sc_left, mr48sc_both, mr48sc_u,
+                        f"{mr48sc_had['blood']:.3f} Blood / {mr48sc_had['sand']:.3f} Sand Stance entries/s left "
+                        f"({mr48sc_both:.3f} of them Blood-and-Sand) by the main skill and the side groups before it "
+                        f"({mr48sc_how or 'no entry source'})")
+                    mr48sc_both = min(mr48sc_both, mr48sc_left["blood"], mr48sc_left["sand"])
+                    if mr48sc_note:
+                        hand_mods = hand_mods + mr48sc_mods
+                        hand_notes = hand_notes + [mr48sc_note]
+                    # (MECHR48 row 2, the manager 19 Dec 23:38: Prowess's press value counts the payoff it enables)
+                    # each pressed Blood-and-Sand entering skill's pay gets this channel's gain from its own entries,
+                    # read at its ASKED presses (press_add's scale-0 rule would hold a press granted 0 at 0 forever):
+                    # its entries min(asked, the Frenzy made a second, build.charge_made), the others' as they stand
+                    mr48sc_press = getattr(build.objective, "press_scales", None) or {}
+                    for mr48sc_src in sorted(mechr1.BOTH_STANCES):
+                        if mr48sc_src not in mr48sc_press or not models.PLAYER_TIME:
+                            continue
+                        mr48sc_g = next((g for g in build.groups() if g.get("enabled") is not False and any(
+                            x.get("name") == mr48sc_src for x in g.get("skills") or [])), None)
+                        mr48sc_r = (build.call("useRates", indices=[mr48sc_g["index"]])["rates"]
+                                    if mr48sc_g is not None else [])
+                        mr48sc_ask = models.number(models.press_choice(mr48sc_r[0], mr48sc_choices)) if mr48sc_r else 0.0
+                        mr48sc_made = models.number((getattr(build, "charge_made", None) or {}).get("Frenzy"))
+                        mr48sc_own = min(mr48sc_ask, mr48sc_made)
+                        mr48sc_other = {n: e for n, e in mr48sc_entering.items() if n != mr48sc_src}
+                        mr48sc_s0, mr48sc_b0, _ = r10_models10.stance_entries(mr48sc_other)
+                        mr48sc_o_both = mechr1.both_entries(mr48sc_other)
+
+                        def mr48sc_gain(b, s_, both, skill=mr48sc_skill, label=mr48sc_label, i=mr48sc_i,
+                                        act=mr48sc_act, u=mr48sc_u):
+                            got = mechr1.side_channel_stance(
+                                skill, label, build.call("setRates", index=i, active=act,
+                                                         without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"],
+                                {"blood": b, "sand": s_}, both, u)
+                            return got[2]
+
+                        mr48sc_value = max(mr48sc_gain(mr48sc_b0 + mr48sc_own, mr48sc_s0 + mr48sc_own,
+                                                       mr48sc_o_both + mr48sc_own)
+                                           - mr48sc_gain(mr48sc_b0, mr48sc_s0, mr48sc_o_both), 0.0)
+                        if mr48sc_g is not None:
+                            press_add(build, mr48sc_g, mr48sc_src, {mr48sc_src: 1.0}, "SideChannelStance" + str(mr48sc_i),
+                                      lambda f, v=mr48sc_value: v,
+                                      uses=mr48sc_own)  # (MECHR49: only its charge-fed uses make it)
         if main is not None and group and main.name in mechr1.FRENZY_VARIANTS and rules10.on():
             # (MECHR4: Sand Scour's Sand Disks set only on its uses that Consume a Frenzy Charge, mechr1.FRENZY_VARIANTS)
             mr4fv_u = number(models.at_main_share(stats).get("Speed"))
@@ -15570,6 +15759,7 @@ class Assumptions:
         hand_notes += shred_notes
         for note in shred_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
+        side_ground_pay(build, main)  # (MECHR50 row 4: a side Shocked Ground's worth, for the ledger's pay only)
         flames, flames_notes = fan_the_flames(build, main)  # (GEM23: on hits vs an Ignited boss; PoB's entry out of Full DPS)
         hand_mods += [models.added_input("FanTheFlames", flames)] if flames > 0 else []
         hand_notes += flames_notes
@@ -15602,9 +15792,14 @@ class Assumptions:
         hand_mods += [models.added_input("GrislyPyre", pyre)] if pyre > 0 else []
         hand_notes += pyre_notes
         # (GEM46) the Flame Pillar support's pillars from each skill it supports (models.FLAME_PILLAR; PoB holds none)
-        for supported in sorted({s.name for s in found if number(s.support_stats.get(models.FLAME_PILLAR_STAT)) > 0}):
-            pillar, pillar_notes = grisly_pyre(build, main, supported, models.FLAME_PILLAR_SHARE, models.FLAME_PILLAR)
-            hand_mods += [models.added_input("FlamePillar" + re.sub(r"\W", "", supported), pillar)] if pillar > 0 else []
+        # (MECHR47: grisly_pyre's `group` note) a copy of the main's name in a side group is read by its own group
+        for supported, at in sorted({(s.name, s.group if main is not None and s.name == main.name else None)
+                                     for s in found if number(s.support_stats.get(models.FLAME_PILLAR_STAT)) > 0},
+                                    key=lambda pair: (pair[0], -1 if pair[1] is None else pair[1])):
+            pillar, pillar_notes = grisly_pyre(build, main, supported, models.FLAME_PILLAR_SHARE, models.FLAME_PILLAR,
+                                               group=at)
+            hand_mods += [models.added_input("FlamePillar" + re.sub(r"\W", "", supported)
+                                             + ("" if at is None or at == main.group else f"G{at}"), pillar)] if pillar > 0 else []
             hand_notes += pillar_notes
         shout, shout_notes = battershout(build)  # (MECH72: Battershout's explosions, PoB holds no damage)
         hand_mods += [models.added_input("Battershout", shout)] if shout > 0 else []
@@ -15976,8 +16171,8 @@ class Assumptions:
             hand_mods += [models.added_input("BloodFever", mr21bf_gain)] if mr21bf_gain > 0 else []
             hand_notes += mr21bf_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
-            ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
-                           if s.get("name") == main.name and not s.get("disabled")), {})
+            ib_row = models.main_copy(build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"],
+                                      main.name, main.group)  # (MECHR46: the main's own copy)
             ib_gain = models.number((ib_row.get("supportStats") or {}).get(models.ICE_BITE_GAIN_STAT))
             ib_mods, ib_notes = models.ice_bite_10(ib_gain, models.number(build.freeze_rate[0]),
                                                    models.number(getattr(build, "froze_recently_box", 0.0)), main.name,
@@ -15998,9 +16193,8 @@ class Assumptions:
             models.number((getattr(build, "ailment_uptimes", None) or {}).get("Frozen")))
         hand_mods, hand_notes = hand_mods + pan_mods, hand_notes + pan_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 line 1257: Frostfire)
-            ff_row = next((s for s in build.call("activeSkills", supportStats=[models.FROSTFIRE_STAT,
-                                                                              models.FROSTFIRE_PER_STAT_10])["skills"]
-                           if s.get("name") == main.name and not s.get("disabled")), {})
+            ff_row = models.main_copy(build.call("activeSkills", supportStats=[
+                models.FROSTFIRE_STAT, models.FROSTFIRE_PER_STAT_10])["skills"], main.name, main.group)  # (MECHR46)
             ff_more = models.number((ff_row.get("supportStats") or {}).get(models.FROSTFIRE_STAT))
             ff_per = models.number((ff_row.get("supportStats") or {}).get(models.FROSTFIRE_PER_STAT_10))  # (GAP4)
             if ff_more > 0:
@@ -16155,9 +16349,8 @@ class Assumptions:
 
         cw_hits += assassin_mark.mark_cw_hits(build, main, stats)
         if rules10.on() and main is not None:  # (R10 MECH147, 1.0.0 line 1171: Ambush -> Find Weakness)
-            fw_row = next((s for s in build.call("activeSkills", supportStats=[
-                models.FIND_WEAKNESS_STAT, models.FIND_WEAKNESS_STACKS_STAT])["skills"]
-                           if s.get("name") == main.name and not s.get("disabled")), {})
+            fw_row = models.main_copy(build.call("activeSkills", supportStats=[
+                models.FIND_WEAKNESS_STAT, models.FIND_WEAKNESS_STACKS_STAT])["skills"], main.name, main.group)  # (MECHR46)
             fw_more = models.number((fw_row.get("supportStats") or {}).get(models.FIND_WEAKNESS_STAT))
             # (MECHR29, FIXUP10 item 3: the 1.0 gem carries only the stacks stat; the gate read 0 there)
             fw_stacks = models.number((fw_row.get("supportStats") or {}).get(models.FIND_WEAKNESS_STACKS_STAT))
@@ -16952,6 +17145,7 @@ class Assumptions:
             notes.append(note)
         # (TIME3: press_add's records of this pass, for the ledger's pay from here on)
         build.press_adds = build.__dict__.pop("press_adds_next", None) or {}
+        build.press_add_uses = build.__dict__.pop("press_add_uses_next", None) or {}  # (MECHR49: LEDGER_FED_PIECES)
         self.press_notes_pass = self.rate_presses(keep_fight=False)  # (TIME6: reledger swaps them if it reads the ledger again;
         # MECHB105: keep_fight=False, the fight scales are set again just below)
         notes += self.press_notes_pass
@@ -17418,7 +17612,7 @@ class Assumptions:
         self.ward_paid_rows(rates, main, pressed)  # (MECHB101: models.WARD_PRESS_TIME)
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                  models.press_choices(build), near, walk, fight,
-                                                                 asks)
+                                                                 asks, getattr(build, models.PRESS_MANA_COPIES, None))
         build.linger_presses = {n["label"].split(": pressed")[0]: n["presses"] for n in notes if "presses" in n}  # (MECH143)
         build.linger_timed = {n["label"].split(": pressed")[0] for n in notes  # (MECHBB6: on the hit timer)
                               if n.get("timer", "presses" in n)}
@@ -17434,7 +17628,8 @@ class Assumptions:
             if self.untether_side_feed[0] > 0:
                 caps = self.press_caps(groups["groups"], pressed)
                 build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
-                                                                         models.press_choices(build), near, walk, fight, asks)
+                                                                         models.press_choices(build), near, walk, fight, asks,
+                                                                         getattr(build, models.PRESS_MANA_COPIES, None))
                 build.linger_presses = {n["label"].split(": pressed")[0]: n["presses"]  # (MECH143)
                                         for n in notes if "presses" in n}
                 build.linger_timed = {n["label"].split(": pressed")[0] for n in notes
@@ -17625,7 +17820,8 @@ class Assumptions:
                                self.press_adds(),  # (TIME3: the models' adds a pressed group's uses make)
                                models.time_effects(self.mods),  # (TIME3: presses with an unpriced effect)
                                self.main_free(main_index, main_name),  # (TIME2: a main that needs no casts)
-                               pin=getattr(self.build, "ledger_pin", None))  # (SEARCH73: Search.ledger_compare's choice)
+                               pin=getattr(self.build, "ledger_pin", None),  # (SEARCH73: Search.ledger_compare's choice)
+                               fed_adds=self.press_fed_adds())  # (MECHR49: models.LEDGER_FED_PIECES)
 
     def press_adds(self) -> dict[int, float]:
         """(TIME3) {group: the models' added DPS its asked presses make}, from the last finished models() pass
@@ -17633,6 +17829,22 @@ class Assumptions:
         out: dict[int, float] = {}
         for (index, _), value in (getattr(self.build, "press_adds", None) or {}).items():
             out[index] = out.get(index, 0.0) + max(models.number(value), 0.0)
+        return out
+
+    def press_fed_adds(self) -> dict[int, tuple[float, float]]:
+        """(MECHR49: models.LEDGER_FED_PIECES) {group: (the adds only its first N asked uses a second make, N)} from the
+        last finished pass's press_add records that named their uses (several such adds on one group: summed, at the
+        fewest uses named, the cautious side)."""
+        out: dict[int, tuple[float, float]] = {}
+        adds = getattr(self.build, "press_adds", None) or {}
+        for key, uses in (getattr(self.build, "press_add_uses", None) or {}).items():
+            value = max(models.number(adds.get(key, 0.0)), 0.0)
+            if value <= 0 or uses is None:
+                continue
+            index = key[0]
+            have = out.get(index)
+            out[index] = ((have[0] + value, min(have[1], models.number(uses))) if have
+                          else (value, models.number(uses)))
         return out
 
     def main_time_only(self, main: int | None, rates: list[dict] | None) -> tuple[dict[str, float], list[dict]]:
@@ -18565,7 +18777,8 @@ class Assumptions:
         share = cap.uses / speed
         if (feeder := COMBO_FEED.match(cap.how)) and cap.uses > 0:
             self.build.combo_feed = self.combo_feed(feeder.group(1), share)
-        return [models.raw_mod("DPS", "MORE", 100 * (share - 1), main, tag=PRESS_CAP_TAG)], [{
+        return models.in_group([models.raw_mod("DPS", "MORE", 100 * (share - 1), main, tag=PRESS_CAP_TAG)],  # (MECHR47)
+                               group.get("index"), {main}), [{
             "label": f"{main}: used as often as {cap.how.split(':')[0].split(' (')[0]} allows*", "value": f"x{share:.3f}",
             "basis": f"PoB counts it used at will ({speed:.2f}/s); {cap.how} hold it to {cap.uses:.3g} uses/s "
                      "(the time between uses included)",
@@ -18586,6 +18799,8 @@ class Assumptions:
         at_will = number(own.get("speed"))
         bells = min(cap.uses, at_will) if cap is not None else at_will
         bell_rows = [x for x in build.call("activeSkills", levelStats=[name])["skills"] if x["name"] == name]
+        # (MECHR46: this group's own Bell copy, else every copy as before: another group's Durability raised it)
+        bell_rows = [x for x in bell_rows if x.get("group") == group.get("index") and not x.get("disabled")] or bell_rows
         level = next((x.get("levelStats") or {} for x in bell_rows), {})  # (MECHB59: the all-Bells row, R55-2; MECHB67:
         # the Ailments' stats) (GEM67: Durability's extra Hits a Bell, from the Bell's supports)
         bell_lasts = max((number((x.get("supportStats") or {}).get(models.DURABILITY_STAT)) for x in bell_rows), default=0.0)
@@ -18839,7 +19054,7 @@ class Assumptions:
                 uses, why = number(row.get("speed")), "PoB's trigger rate"
             else:
                 uses, why, _ = conditions_mod.skill_use_rate(row, choices)
-            hits = uses * models.hit_fraction(row)
+            hits = uses * models.hit_fraction(row) * conditions_mod.both_hands_hits(row)  # (MECHR48: both weapons)
             if hits > 0:
                 total += hits
                 parts.append(f"{name} {hits:.2f} hits/s ({why})")
@@ -18894,7 +19109,7 @@ class Assumptions:
                 continue
             if "Attack" not in set(skill_types_of(ctx, name) if ctx is not None else ()):
                 continue
-            landed, _ = _skill_hits(build, group, position, press)
+            landed, _ = _skill_hits(build, group, position, press, per_hit=False)  # (MECHR48: its USES, as above)
             if landed > 0:
                 hits += landed
                 parts.append(f"{name} {landed:.2f} hitting uses/s (its group's)")
@@ -20045,7 +20260,7 @@ class Assumptions:
                     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]),
                                None) or {}
                     chosen = models.press_choice(row, choices)
-                    side = (number(chosen) * models.hit_fraction(row)
+                    side = (number(chosen) * models.hit_fraction(row) * conditions_mod.both_hands_hits(row)
                             if chosen is not None else 0.0)
                 if side > 0:
                     hits += side
@@ -20316,7 +20531,7 @@ class Assumptions:
                 kalguur["multiplier"] *= got["share"]
             kalguur["multiplier"] *= r10_models10.typed_remnant_keep(texts)[0]  # (ITEMS13: Powertread)
         kills = getattr(build, "kills", None) or (0.0, 0.0, "")  # (models.kill_rate: the boss preset's adds, own minions)
-        melee = bool(next((s for s in skills if s["name"] == main), {}).get("melee"))
+        melee = bool(models.main_entry(build, main, skills).get("melee"))  # (MECHR46: the main's own copy)
         stuns, stuns_how = (models.stun_rate(models.at_paid_share(build, pools), melee)  # (R10 MODEL18: Ward, not Mana)
                             if kalguur is not None else (0.0, ""))
         if kalguur is not None and rules10.on():  # (GAP3: 1.0.0 line 1045, as the Infusion path: its Immobilises)
@@ -20646,7 +20861,7 @@ class Assumptions:
             stats = build.call("stats", fields=["Life", "LifeRegenRecovery", "LifeLeechRate", "LifeOnHitRate"])
             attacks = 0.0
             group = build.main_group()
-            info = next((s for s in skills if s["name"] == main and not s["disabled"]), {}) if main else {}
+            info = models.main_entry(build, main, skills) if main else {}  # (MECHR46: the main's own copy)
             if group is not None and info.get("attack"):
                 if skill is not None:
                     attacks = skill.rate  # (already after the press hook)
@@ -23098,7 +23313,8 @@ class Assumptions:
         if builder is not None:
             group, position, name = builder
             stats = self.stats_as_main(group, position, main_index, models.MODEL_FIELDS)
-            source = next((models.Skill.of(s) for s in skills if s["name"] == name), None)
+            source_row = models.main_copy(skills, name, group.get("index"))  # (MECHR46: the builder group's own copy)
+            source = models.Skill.of(source_row) if source_row else None
             texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]  # (Glory lines, MECHC13)
             uses, how = models.glory_uses([main], {**stats, **self.glory_presence(texts)}, source, [skill], texts)
             rate, basis = min(uses, cap), f"Glory from {name}'s hits: {how}"
@@ -23733,7 +23949,7 @@ class Assumptions:
         ctx = self.build.ctx
         texts = [gem_of(ctx, s["name"], s.get("skillId")).get("description") or "" for s in skills if not s["disabled"]]
         main = self.main_skill()
-        main_id = next((s.get("skillId") for s in skills if s["name"] == main and not s["disabled"]), None)
+        main_id = models.main_entry(self.build, main, skills).get("skillId")  # (MECHR46: the main's own copy)
         main_types = set(gem_of(ctx, main, main_id).get("skillTypes") or []) if main else set()
         main_group = self.build.main_group()
         main_info = next((s for s in skills if s["name"] == main and main_group and s.get("group") == main_group["index"]),
@@ -24094,7 +24310,8 @@ class Assumptions:
                 # window after a use (Thrill of the Fight), uses taken as evenly spaced. Its lines are `share:` lines.
                 if glory is None:
                     stats = self.build.call("stats", fields=models.MODEL_FIELDS)
-                    main_skill = next((models.Skill.of(s) for s in skills if not s["disabled"] and s["name"] == main), None)
+                    main_skill = (models.Skill.of(mr46_row) if (mr46_row := models.main_entry(self.build, main, skills))
+                                  else None)  # (MECHR46: the main's own copy)
                     glory_skills = [models.Skill.of(s) for s in skills if not s["disabled"]]
                     glory_texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]  # (MECHC13)
                     glory = self.glory_uses_capped(names, stats, main_skill, glory_skills, glory_texts)
@@ -24610,7 +24827,7 @@ class Assumptions:
         total, parts = 0.0, []
         for row in build.call("useRates", indices=indices)["rates"]:
             per_hit = number(row.get("HeavyStunBuildupAvg"))
-            hits = number(row.get("speed")) * models.hit_fraction(row)
+            hits = number(row.get("speed")) * models.hit_fraction(row) * conditions_mod.both_hands_hits(row)  # (MECHR48)
             if per_hit <= 0 or hits <= 0:
                 continue
             share = press.get(row.get("name"))
@@ -25110,7 +25327,7 @@ class Assumptions:
         side = {g["index"] for g in holders if g["index"] != main_index}
         if side:
             for row, uses, why in self._side_rows(main_index, lambda g: g["index"] in side):
-                k = (uses * models.hit_fraction(row)
+                k = (uses * models.hit_fraction(row) * conditions_mod.both_hands_hits(row)  # (MECHR48: both weapons)
                      * min(max(number(row.get("CritChance")), 0.0), 100.0) / 100)
                 crits += k
                 exposure += k * BLAZING_SECONDS  # (its Skill Effect Duration not read: the base 5 s, the lower reading)
@@ -26230,6 +26447,7 @@ class Assumptions:
             press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
         try:
             self.build.press_mana_fit = {}  # (ROLES2: PRESS_MANA_FIT, this pass's reading)
+            setattr(self.build, models.PRESS_MANA_COPIES, {})  # (MECHR47: rewritten by publish_press_held)
             if PRESS_MANA_HELD:  # (ROLES5: rewritten below by this pass's fits; none written = no hold left stale)
                 setattr(self.build, PRESS_MANA_HELD_ATTR, {})
         except AttributeError:
@@ -26672,7 +26890,7 @@ class Assumptions:
                              + (upkeep[2] if upkeep is not None else "no placement read") + "), the cut the headline"
                              + ("; on the totem's own attacks here, its Ancestral Spirits through their count"
                                 if self.totem_cut == "both" else ""))
-            return [cap_line(scale, main.name, tshare)], [row]
+            return models.main_group_only([cap_line(scale, main.name, tshare)], main), [row]  # (MECHR47: its group)
         if unclassified:  # (MECHD24's totem row, now only for a totem main no count / cap rule reads)
             row["value"] = f"x1 (a totem main: its spend read as placing nonstop, too high); row: x{scale:.3f}"
             row["basis"] += ("; a totem main no totem rule reads: a row, the headline unchanged (COV76 bt2 (c): a totem "
@@ -26681,7 +26899,7 @@ class Assumptions:
         if hand:
             row["basis"] += ("; a skill you use yourself, used only as fast as its pools pay: the headline (MECHD24; "
                              "the 10% sustain floor stays a feasibility check)")
-        return [cap_line(scale, main.name, tshare)], [row]
+        return models.main_group_only([cap_line(scale, main.name, tshare)], main), [row]  # (MECHR47: its group)
 
     def press_fit(self, gross: float, pressed: float, main_hit: float = 0.0) -> str:
         """(ROLES2: PRESS_MANA_FIT; ROLES3, A67-359: PRESS_FIT_AFTER_DRAIN) When the side presses ask more Mana a second
@@ -27431,7 +27649,7 @@ class Assumptions:
                 or bosses.DEFAULT, bosses.HELD_INPUT: getattr(self.build, "boss_held", None)}  # (RAMP17: one-rule stay)
         raw = self.build.call("activeSkills", levelStats=[main.name, *models.ROD_MAKERS])["skills"]
         level = lambda name: next((s.get("levelStats") or {} for s in raw if s["name"] == name and s.get("levelStats")), {})
-        own = level(main.name)
+        own = models.main_copy(raw, main.name, main.group).get("levelStats") or {}  # (MECHR46: the main's own copy)
         beams = number(own.get(models.ROD_BEAMS_STAT)) or 1.0  # (Galvanic Shards: one beam a hit, its chains)
         chains = number(own.get(models.ROD_CHAINS_STAT))
         hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
@@ -32421,7 +32639,7 @@ def demon_form_state(build, skills: list[dict], main: str | None) -> dict | None
     net = back + per_stack * now - hit_life - cost - steady
     rows = build.call("useRates", indices=[demon["group"]])["rates"] if demon.get("group") is not None else []
     cooldown = number((rows[0] if rows else {}).get("cooldown")) or DEMON_COOLDOWN
-    main_entry = next((s for s in skills if s["name"] == main and not s.get("disabled")), None)
+    main_entry = models.main_entry(build, main, skills) or None  # (MECHR46: the main's own copy)
     limit, interrupts = math.inf, ""
     if main_entry is not None and not main_entry.get("spell"):
         limit, interrupts = 0.0, f"your main skill ({main}) isn't a Spell: using it reverts you"
@@ -32568,6 +32786,8 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
     pool = "Life" if field == "lifeCost" else "Mana"
     main = build.main_group() if callable(getattr(build, "main_group", None)) else None
     main_index = (main or {}).get("index")
+    main_names = {n.get("name") for n in (main or {}).get("gems") or []  # (MECHR47: models.PRESS_MANA_COPIES' note)
+                  if n.get("enabled", True) and not n.get("support") and n.get("name")}
     if owned is None:  # (F7: every caller, the cost caps and the Sigils' spend alike, reads the model's own rates)
         owned = model_press_rates(build)
     indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") != main_index
@@ -32601,7 +32821,12 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
             continue
         total += cost * each
         if rows is not None:  # (ROLES2: PRESS_MANA_FIT's note, each row's spend)
-            rows.append((str(rate.get("name")), cost * each))
+            # (MECHR47: models.PRESS_GROUP_MARK's note) a side copy of the main chosen under its group key is named by
+            # that key, so press_fit's Mana fit lands on the copy's chosen rate, never on the main's name
+            label = models.press_group_key_of(rate, choices) or next(
+                (models.press_group_key(n, rate.get("index")) for n in sorted(main_names)
+                 if models._row_named(str(rate.get("name") or ""), n)), None)  # (MECHR47 (2): unchosen copies too)
+            rows.append((label or str(rate.get("name")), cost * each))
         if uses is not None:  # (ROLES4: LIFE_PRESS_FIT, each row's uses a second)
             uses.append(each)
         parts.append(f"{rate.get('name')} {cost:,.1f} {pool} x {each:.3g}/s on {why}")

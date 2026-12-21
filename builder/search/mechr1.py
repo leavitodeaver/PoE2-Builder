@@ -4333,6 +4333,120 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
                   "play": f"Use {name} right after a Blood / Sand Stance entry to get its {scored} set"}
 
 
+# --- A SIDE CHANNEL scored on its PLAIN set, from Blood / Sand Stance (MECHR48 row B(d); the manager 19 Dec 21:47;
+# THE USER: Cyclone "does a ton when I'm in blood and sand stance from using a frenzy charge with gladiator's"; an
+# UNDERCOUNT before) ---------------------------------------------------------------------------------------------------
+# Cyclone / Arctic Cyclone used from Blood or Sand Stance fly blood waves / sand disks "for the first few seconds of
+# Channelling" (CHANNEL_WINDOW's note: cyclone_empower_duration_ms 6000). The main skill's channel takes that share by
+# TIME (stance_variant_model, by_time), and a side group scored ON a stance-only set takes its per-use share
+# (side_stance_more); a side group scored on its PLAIN set (what PoB scores by default, the search's choice and THE
+# USER's build, group 13) took none, whatever entries the build made. Now: the channel's share of the fight c = its uses
+# a second / PoB's Speed (each use 1 / Speed, as the time ledger reads a press); each stance entry left by the main and the
+# side groups before it enhances at most one window of the channel (CHANNEL_WINDOW s), so it uses at most c / window
+# entries a second: Blood-and-Sand entries first (both_entries: both adds at once), then Blood, then Sand; those
+# entries' window share of its channel time gets the added sets (ADD_EVERY: a blood wave every 0.62 s, a sand disk every
+# 0.333 s; one hit each, LOW, as the main's headline), the rest is plain. A DPS MORE on its entry for the hits, a Dot MORE
+# for the rest of the added ailments (as stance_variant_model, AUDIT98 A67-344's split). The play: enter the stance,
+# then start (or restart) the channel. Not read: Blood-Soaked / Sand-Ingrained coats for a side channel (the lower
+# reading, as side_stance_more); a channel restarted inside a window to spend the next entry sooner (none needed: an
+# entry waits for the next channel start, so the cap c / window holds). POE2_SIDE_CHANNEL_STANCE=0: the old reading.
+SIDE_CHANNEL_ENTRY = "model-mechr48-side-channel-stance"
+
+
+def side_channel_on() -> bool:
+    import os  # noqa: PLC0415
+
+    return os.environ.get("POE2_SIDE_CHANNEL_STANCE", "1") != "0"
+
+
+def side_channel_groups(groups: list[dict], main_index, copies=()) -> list[tuple[int, str, str, int]]:
+    """[(group index, skill, its scored set's label, its active skill number)] for enabled groups beside the main whose
+    active skill has a channel window (CHANNEL_WINDOW) and is scored on a set that ISN'T stance-only (see above)."""
+    out = []
+    for g in groups or ():
+        if g.get("enabled") is False or g.get("index") == main_index or g.get("index") in set(copies or ()):
+            continue
+        active = int(g.get("mainActiveSkill") or 1)
+        skills = g.get("skills") or []
+        if not 0 < active <= len(skills):
+            continue
+        skill = skills[active - 1] or {}
+        name = skill.get("name") or ""
+        labels, at = skill.get("statSets") or [], skill.get("statSet")
+        if name not in CHANNEL_WINDOW or not isinstance(at, int) or not 0 < at <= len(labels):
+            continue
+        if labels[at - 1] not in (STANCE_ONLY_SETS.get(name) or {}):
+            out.append((g["index"], name, labels[at - 1], active))
+    return out
+
+
+def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str, float], both: float, uses: float,
+                        how: str = "") -> tuple[list[dict], dict | None, float]:
+    """(mods for the side channel's PoB entry, its note, the DPS they add over the fight) for side `name` scored on its
+    plain set `scored` (see above). `sets`: its setRates read without these mods; `left`: {"blood", "sand"} entries a
+    second left for it (each Blood-and-Sand entry counted in both), changed in place by what it takes; `both`: the
+    Blood-and-Sand entries a second among them; `uses`: its uses a second. ([], None, 0.0) when nothing changes."""
+    window = CHANNEL_WINDOW.get(name, 0.0)
+    rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, ailments a use, Speed)
+    for s in sets or ():
+        label, speed = s.get("label"), float(s.get("Speed") or 0)
+        if label and label not in rows and speed > 0:
+            ail = sum(float(s.get(f) or 0) for f in AILMENT_FIELDS)
+            rows[label] = (float(s.get("TotalDPS") or 0) / speed, ail / speed, speed)
+    if window <= 0 or scored not in rows:
+        return [], None, 0.0
+    hit_u, ail_u, speed = rows[scored]
+    c = min(1.0, max(float(uses or 0.0), 0.0) / speed)
+    blood_l, sand_l = max(float(left.get("blood") or 0.0), 0.0), max(float(left.get("sand") or 0.0), 0.0)
+    if c <= 0 or blood_l + sand_l <= 0 or hit_u <= 0:
+        return [], None, 0.0
+    cap = c / window  # (entries a second it can use: one a window of its channel time)
+    bo = min(max(float(both or 0.0), 0.0), blood_l, sand_l)
+    t_both = min(bo, cap)
+    t_blood = min(blood_l - bo, cap - t_both)
+    t_sand = min(sand_l - bo, cap - t_both - t_blood)
+    left["blood"] = max(blood_l - t_both - t_blood, 0.0)
+    left["sand"] = max(sand_l - t_both - t_sand, 0.0)
+    every = ADD_EVERY.get(name, {})
+    adds = {}  # kind: (hit, ailments) added a second of channel time
+    for kind, sets_k in (("blood", ("Blood-Enhanced",)), ("sand", ("Sand-Enhanced",)),
+                         ("both", ("Blood-Enhanced", "Sand-Enhanced"))):
+        adds[kind] = (sum(rows[a][0] / every[a] for a in sets_k if a in rows and every.get(a)),
+                      sum(rows[a][1] / every[a] for a in sets_k if a in rows and every.get(a)))
+    shares = {"both": t_both * window / c, "blood": t_blood * window / c, "sand": t_sand * window / c}
+    plain_hit, plain_ail = hit_u * speed, ail_u * speed  # (a second of channel time, PoB's own)
+    avg_hit = plain_hit + sum(w * adds[k][0] for k, w in shares.items())
+    avg_ail = plain_ail + sum(w * adds[k][1] for k, w in shares.items())
+    if avg_hit + avg_ail <= plain_hit + plain_ail + 1e-9:
+        return [], None, 0.0
+    fac = avg_hit / plain_hit
+    mods = [raw_mod("DPS", "MORE", 100 * (fac - 1), name, tag=SIDE_CHANNEL_ENTRY)]
+    ail_note = ""
+    if plain_ail > 0 and abs(avg_ail / plain_ail / fac - 1) > 1e-9:
+        mods.append(raw_mod("Damage", "MORE", max(-100.0, 100 * (avg_ail / plain_ail / fac - 1)), name,
+                            tag=SIDE_CHANNEL_ENTRY, mod_flags=["Dot"]))
+    elif plain_ail <= 0 < avg_ail - plain_ail:
+        ail_note = (f"; the added sets' ailments ({avg_ail - plain_ail:,.0f} DPS of channel time) not counted: the "
+                    f"plain set has none for a MORE to scale (an UNDER, named)")
+        avg_ail = plain_ail
+    added = c * (avg_hit + avg_ail - plain_hit - plain_ail)
+    parts = [f"{w:.0%} {k} (+{adds[k][0]:,.0f} hit / +{adds[k][1]:,.0f} ailment DPS a channel second)"
+             for k, w in shares.items() if w > 0]
+    return mods, {
+        "label": f"{name} beside the main: its blood waves / sand disks from Blood / Sand Stance*",
+        "value": f"x{(avg_hit + avg_ail) / (plain_hit + plain_ail):.3f} of its channel ({added:,.0f} DPS over the fight)",
+        "confidence": "MEDIUM-LOW", "entry": SIDE_CHANNEL_ENTRY,
+        "basis": (f"its channel {c:.0%} of the fight ({float(uses):.2f} uses/s at PoB's {speed:.2f}/s); "
+                  f"{t_both + t_blood + t_sand:.3f} stance entries/s used (at most one each {window:g} s window of "
+                  f"channel, {cap:.3f}/s; {how or 'no entry source'}): " + "; ".join(parts)
+                  + f" of its channel time, the rest its {scored} set ({plain_hit:,.0f} hit + {plain_ail:,.0f} "
+                  f"ailment DPS); a blood wave every {every.get('Blood-Enhanced', 0):g} s, a sand disk every "
+                  f"{every.get('Sand-Enhanced', 0):g} s, one hit each (LOW, as the main's); coats not read for a side "
+                  f"channel (the lower reading){ail_note}. Without a stance entry: x1.000"),
+        "play": (f"Enter Blood / Sand Stance (Gladiator's Prowess with a Frenzy Charge enters both), then start "
+                 f"{name}: its first {window:g} s fly blood waves / sand disks; restart it after the next entry")}, added
+
+
 # --- "Ignites you inflict spread to other Enemies that stay within N metres for T seconds" on MAPPING (MECHR35; THE
 # USER's mapping rule: spreading Ignite through packs; an UNDERCOUNT on a mapping request) ---------------------------
 # Carriers (by meaning, checked 18 Dec: git grep of every lane tip's builder / engine for "inflict spread" and "ignite ...

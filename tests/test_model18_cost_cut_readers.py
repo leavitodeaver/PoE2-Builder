@@ -50,7 +50,7 @@ def test_the_shared_reading(cut):
 
 @pytest.mark.parametrize("cut", CUTS)
 def test_skill_hits_cuts_the_main_row_only(cut):
-    groups = [{"index": 1, "skills": [{"name": "Arc"}]}, {"index": 2, "skills": [{"name": "Spark"}]}]
+    groups = [{"index": 1, "skills": [{"name": "Arc"}]}, {"index": 2, "skills": [{"name": "Spark"}], "fullDPS": True}]
     b = _fake(cut, group_list=groups, rates={1: [{"name": "Arc", "speed": 2.0, "HitChance": 100}],
                                              2: [{"name": "Spark", "speed": 3.0, "HitChance": 100}]})
     assert assumptions._skill_hits(b, groups[0], 1, {})[0] == pytest.approx(2.0 * cut)  # (event triggers, Shred ...)

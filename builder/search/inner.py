@@ -57,6 +57,7 @@ from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_MAIN_ONLY, G
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, entry_count, press_action
 from builder.search.models import PARRY_PLAY as PARRY_PLAY_KEY  # (MECHR26)
+from builder.search.models import press_group_key, press_group_split, press_label  # (MECHR47)
 
 
 def press_choices(build) -> dict:
@@ -281,6 +282,8 @@ def charge_fed_rate(build, name: str) -> tuple[float, str]:
     if not CONSUME_ALL_PRESS:
         return 0.0, ""
     kind = next((k for k, names in CONSUMES_ALL.items() if name in names), None)
+    if kind is None:
+        return one_charge_fed_rate(build, name)  # (MECHR49: a one-a-use consumer, ONE_CHARGE_FED_PRESS)
     left = number(((getattr(build, "consume_all_left", None) or {}).get(kind) or {}).get(name)) if kind else 0.0
     if left <= 0:
         return 0.0, ""
@@ -296,6 +299,46 @@ def charge_fed_rate(build, name: str) -> tuple[float, str]:
     rate = round(left / most, 4)
     return rate, (f"pressed each time the {kind} Charges reach the maximum: {left:.3f} {kind} Charges a second reach "
                   f"it / {most:g} held = {rate:.4f} presses a second (the build's own charge gains)")
+
+
+# (MECHR49 row 2, the manager 20 Dec 00:20; THE USER's 19 Dec build, an UNDERCOUNT of the press round's choice) A skill
+# that spends ONE charge a use (build.charge_wanted's one-a-use consumers: Gladiator's Prowess spends a Frenzy Charge to
+# enter Blood AND Sand Stance, Sand Scour, a Potential / Quench supported skill ...) does more on a use that finds a
+# charge than on one that doesn't, yet the press round tried only PRESS_RATES (0.25/s and up): on THE USER's build
+# Prowess was asked 0.25/s while 0.014/s Frenzy Charges are made (Valako's Roar's 2 starting uses over the 145 s fight,
+# MECHR48 cc8563497), so 94% of its asked presses found none, and the player-time ledger priced all of them at the
+# average (the charge-fed payoff spread over every asked press). Prowess still strikes with both swords and consumes
+# Parried without a charge, so neither "only with a charge" nor "every 4 s" is right by rule: both are tried for real.
+# Where the charges left for it (the charges made a second, build.charge_made, less what the other one-a-use consumers
+# ask, build.charge_wanted) are fewer than the lowest PRESS_RATE (so no tried rate has every press find a charge), that
+# rate is tried too: "press it each time a charge is held", every press with the charge; the score picks between it,
+# 0 and the PRESS_RATES (their extra presses without a charge), as for the consume-all skills (ROLES4). The trial is a
+# candidate rate only: its value is the models' own (charges_reaching at that rate). POE2_ONE_CHARGE_FED_PRESS=0: before.
+ONE_CHARGE_FED_PRESS = os.environ.get("POE2_ONE_CHARGE_FED_PRESS", "1") != "0"
+
+
+def one_charge_fed_rate(build, name: str) -> tuple[float, str]:
+    """(MECHR49: ONE_CHARGE_FED_PRESS) (presses a second, how) at which every press of the one-a-use consumer `name`
+    finds a charge: the charges of its kind made a second less the other consumers' asks, where that is above 0 and
+    under the lowest positive PRESS_RATE; (0, "") otherwise (not a consumer, no charge left for it, or a tried rate
+    already fed)."""
+    if not ONE_CHARGE_FED_PRESS:
+        return 0.0, ""
+    wanted = getattr(build, "charge_wanted", None) or {}
+    made = getattr(build, "charge_made", None) or {}
+    lowest = min((r for r in PRESS_RATES if r > 0), default=0.0)
+    for kind in ("Frenzy", "Power", "Endurance"):
+        asks = wanted.get(kind) or {}
+        if name not in asks:
+            continue
+        others = sum(max(number(u), 0.0) for n, u in asks.items() if n != name)
+        left = number(made.get(kind)) - others
+        rate = round(left, 4)
+        if 0 < rate < lowest:
+            return rate, (f"pressed each time a {kind} Charge is held: {number(made.get(kind)):.3f} {kind} Charges a "
+                          f"second made" + (f", {others:.3f} of them asked by the other consumers" if others > 0 else "")
+                          + f" = {rate:.4f} presses a second, every one with a charge (the build's own charge gains)")
+    return 0.0, ""
 
 
 def press_trial_rates(row: dict, start: float = 0.0, fed: float = 0.0) -> tuple[float, ...]:
@@ -2885,7 +2928,10 @@ class Search:
                     or (number(row.get("duration")) > 0 and (not DURATION_PRESS or totem_row(row)))):
                 continue  # (SEARCH45: a duration skill with no cooldown is offered too, from its floor: press_round)
             name = next((n for n in where[row["index"]] if row_named(row, n)), None)
-            if name is not None and name not in main_names and name not in out:
+            if name is not None and name in main_names:
+                # (MECHR47: models.PRESS_GROUP_MARK's note) a side copy of the main's name, under its group's own key
+                name = press_group_key(name, row["index"])
+            if name is not None and name not in out:
                 out[name] = dict(row)
         return out
 
@@ -2911,7 +2957,10 @@ class Search:
                 for n in g.get("gems") or []:
                     if n.get("enabled", True) and not n.get("support") and g not in present.setdefault(n["name"], []):
                         present[n["name"]].append(g)
-        kept = {name: rate for name, rate in choices.items() if name in present and name in self.press_rows}
+        for key in [k for k in choices if press_group_split(k)]:  # (MECHR47: a side copy of the main, its own group)
+            base, index = press_group_split(key)
+            present[key] = [g for g in present.get(base, ()) if g["index"] == index]
+        kept = {name: rate for name, rate in choices.items() if present.get(name) and name in self.press_rows}
         # (MECHR7, the manager 16 Dec 16:11; POE2T30143, a ZeroDivisionError: Gladiator's Prowess pressed as a side
         # skill has use speed 0 in PoB) a chosen skill PoB gives no use speed gets no presses, and a note
         # (Objective.press_no_speed, Assumptions.models), never a crash
@@ -3697,7 +3746,7 @@ class Search:
         group = next((g for g in build.groups() if g["index"] == row.get("index")), None)
         join = (group is not None and build.objective.full and not group["fullDPS"]
                 and pressed_group({**group, "fullDPS": True}, build.ctx.gems))
-        fed, fed_how = charge_fed_rate(build, name)  # (ROLES4: CONSUME_ALL_PRESS)
+        fed, fed_how = charge_fed_rate(build, (press_group_split(name) or (name,))[0])  # (ROLES4; MECHR47: the name)
         rates = press_trial_rates(row, start, fed)
         if fed > 0:
             self.press_rows[name]["fed"] = fed_how
@@ -5661,9 +5710,10 @@ class Search:
             # (models.TIME_USES, its uses a second after the main skill's time and the other presses), not the rate the
             # search asked; absent (not a pressed group the ledger shares out), the asked rate, as before
             granted = ledger_granted_uses(self.build.objective, name)
+            key, name = name, press_label(name)  # (MECHR47: "Fireball (skill group 4)" for a side copy of the main)
             if granted is not None and granted <= 1e-6:
                 rows.append({
-                    "var": f"press:{name}", "label": f"{name}: not pressed (the player's time goes elsewhere)*",
+                    "var": f"press:{key}", "label": f"{name}: not pressed (the player's time goes elsewhere)*",
                     "kind": play_guide.PLAYER, "counted": False,
                     "play": (f"don't spend time pressing {name}: the search asked for {rate:g} presses a second, but the "
                              f"player-time ledger gives it none of the fight (the main skill and the other presses deal "
@@ -5675,7 +5725,7 @@ class Search:
                         f"more elsewhere)")
                 rate = granted
             rows.append({
-                "var": f"press:{name}", "label": f"{name}: pressed {rate:.3g} times a second*", "kind": play_guide.PLAYER,
+                "var": f"press:{key}", "label": f"{name}: pressed {rate:.3g} times a second*", "kind": play_guide.PLAYER,
                 "counted": True,
                 "play": (f"press {name} about {rate:.3g} times a second beside the main skill ({why}; its presses' time is "
                          f"taken from the main skill): {with_it:,.0f} DPS with it, {without:,.0f} without it"),
@@ -10442,7 +10492,7 @@ def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[di
     source; outside Full DPS the main skill's own DPS. Shares of their sum (the headline's common factors: life,
     uptime, whole scale, apply to all alike)."""
     from builder.search.models import press_key
-    from builder.search.objective import main_dps
+    from builder.search.objective import busy_back, main_dps
 
     rows: dict[str, float] = {}
     if getattr(objective, "full", False):
@@ -10454,7 +10504,7 @@ def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[di
             if name in on_death or source in on_death:
                 continue
             dps = number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses.get(
-                press_key(name, e.get("source")), 1.0)
+                press_key(name, e.get("source")), 1.0) - busy_back(objective, e)  # (MECHR50 row 1: dps()'s busy)
             shown = name or e.get("label") or "an unnamed skill"  # (FIXUP2 row 3, F41: the bridge's label, shown only)
             key = shown if source == name else f"{shown} ({source})"
             rows[key] = rows.get(key, 0.0) + dps

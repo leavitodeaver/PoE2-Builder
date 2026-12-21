@@ -2130,13 +2130,13 @@ def gone_break_supports(skills: list[dict]) -> list[dict]:
     return skills
 
 
-def own_break_lines(skills: list[dict], main_skill: str | None) -> list[str]:
+def own_break_lines(skills: list[dict], main_skill: str | None, build=None) -> list[str]:
     """(FIXUP2, GEMR2's gate find; an UNDERCOUNT) the main skill's OWN Armour Break, as lines: its gem's and supports'
     BREAK_STATS (bridge activeSkills levelStats / supportStats, the 1.0 supports' removed stat dropped first:
     gone_break_supports). Armour Breaker's own "Break Armour equal to N% of Physical Damage dealt" lives there, not in any
     text line, so the Armour Break step (Conditions.evidence) must also open on these."""
     gone_break_supports(skills)
-    main = next((s for s in skills if s.get("name") == main_skill and not s.get("disabled")), {})
+    main = main_entry(build, main_skill, skills)  # (MECHR46: the main group's copy; build None: the first by name)
     return [BREAK_STATS[stat].format(f"{value:g}") for part in ("levelStats", "supportStats")
             for stat, value in (main.get(part) or {}).items() if stat in BREAK_STATS and value]
 
@@ -3905,7 +3905,7 @@ def _release_end_share(build, name: str) -> tuple[float, str]:
         rows = build.call("activeSkills", levelStats=[name])["skills"]
     except Exception:  # (a stand-in build in a unit test)
         return 0.0, ""
-    level = next((r.get("levelStats") or {} for r in rows if r.get("name") == name and r.get("levelStats")), {})
+    level = main_entry(build, name, rows).get("levelStats") or {}  # (MECHR46: the main group's copy)
     end = models.channel_end_pct(level) / 100
     mult = number(level.get(models.CHANNEL_END_MULT_STAT)) / 10000 or 1.0
     share = end * mult
@@ -4379,6 +4379,9 @@ def _charges_held(kind: str):
             extra_how.append(f"Charge Profusion {bonus / gains:.0%} of gains")
         extra = min(1.0, extra + (bonus / gains if gains else 0.0))
         rate = gains * (1 + extra)
+        # (MECHR48: the charges MADE a second, whatever the consumers ask, for a press's value at its ASKED uses:
+        # assumptions' side-channel credit to Gladiator's Prowess; build.charge_made)
+        stats.setdefault("_charge_made", {})[kind] = rate
         stats.setdefault("_charge_gains", {})[kind] = (gains, extra, fill)  # (MECHC40: shared to allies, minion_shared)
         most = number(stats.get(f"{kind}ChargesMax"))
         duration = number(stats.get(f"{kind}ChargesDuration")) or 15.0
@@ -7003,10 +7006,18 @@ def arcane_surge_sides(build, main: str | None) -> tuple:
     """((skill, threshold % of maximum Mana, seconds, Mana a second spent on it, how), ...) for each enabled skill other
     than the main one that the Arcane Surge support supports (ARCANE_SURGE_SUPPORT_STATS' second note)."""
     raw = build.call("activeSkills", supportStats=list(ARCANE_SURGE_SUPPORT_STATS))
+    # (MECHR47: models.PRESS_GROUP_MARK's note) the main skill's own copy is the one in the main GROUP: a side group holding
+    # the main's name (pressed under its group key) is a skill beside the main like any other; with no main group read,
+    # every copy of the main's name is skipped, as before
+    try:
+        main_group = (build.main_group() or {}).get("index")
+    except (AttributeError, KeyError, TypeError):
+        main_group = None
     found = []
     for skill in raw["skills"]:
         got = skill.get("supportStats") or {}
-        if (skill.get("name") == main or skill.get("disabled") or not skill.get("group")
+        if ((skill.get("name") == main and (main_group is None or skill.get("group") == main_group))
+                or skill.get("disabled") or not skill.get("group")
                 or not all(got.get(stat) for stat in ARCANE_SURGE_SUPPORT_STATS)):
             continue
         from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1176, 40% / 8 s)
@@ -10658,7 +10669,7 @@ def main_consumes(build, main_skill: str, main_gems: set[str]) -> dict[str, str]
         return {}
     every = [stat for ids in CONSUME_STATS.values() for stat in ids]
     raw = build.call("activeSkills", levelStats=[main_skill], supportStats=every)
-    main = next((s for s in raw["skills"] if s["name"] == main_skill and not s.get("disabled")), {})
+    main = main_entry(build, main_skill, raw["skills"])  # (MECHR46, ROLES13: the main group's copy, not the first by name)
     own, sup = main.get("levelStats") or {}, main.get("supportStats") or {}
     typed = _type_consumes(main)
     found = {ailment: (main_skill if ailment in typed or any(number(own.get(i)) for i in ids) else "a support of it")
@@ -10673,7 +10684,7 @@ def main_consumes(build, main_skill: str, main_gems: set[str]) -> dict[str, str]
 def freeze_consume_chills(build, main_skill: str) -> bool:
     """(MECH108) Does the main skill (its own stats or a support's) carry FREEZE_CONSUME_CHILL_STAT (Biting Frost II)?"""
     raw = build.call("activeSkills", levelStats=[main_skill], supportStats=[FREEZE_CONSUME_CHILL_STAT])
-    main = next((s for s in raw["skills"] if s["name"] == main_skill and not s.get("disabled")), {})
+    main = main_entry(build, main_skill, raw["skills"])  # (MECHR46)
     return bool(number((main.get("levelStats") or {}).get(FREEZE_CONSUME_CHILL_STAT))
                 or number((main.get("supportStats") or {}).get(FREEZE_CONSUME_CHILL_STAT)))
 
@@ -10734,14 +10745,16 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
                   and any(n.get("enabled", True) and (CONSUME_TEXT.search(gem_of(ctx, n["name"], n.get("skillId")).get("description") or "")
                                                       or n["name"] in TEXTLESS_CONSUMES)
                           for n in g.get("gems") or [])}
-    names = sorted({n for found in candidates.values() for n in found if n != main_skill})
+    # (MECHR47: models.PRESS_GROUP_MARK's note) `candidates` already leaves out the main GROUP; a side group holding the
+    # main's name (with its own consuming support, pressed under its group key) is a consumer beside the main
+    names = sorted({n for found in candidates.values() for n in found})
     if not names:
         return {}
     every = [stat for ids in CONSUME_STATS.values() for stat in ids]
     raw = build.call("activeSkills", levelStats=names, supportStats=every)
     consumers: dict[str, list[tuple[str, int, bool | str]]] = {}
     for skill in raw["skills"]:
-        if skill.get("disabled") or skill.get("group") not in candidates or skill["name"] == main_skill:
+        if skill.get("disabled") or skill.get("group") not in candidates:  # (MECHR47: by group, not the main's name)
             continue
         own, sup = skill.get("levelStats") or {}, skill.get("supportStats") or {}
         typed = _type_consumes(skill, minion=False)
@@ -11548,17 +11561,35 @@ def lingering_hits(name: str, got: dict, uses: float, stats: dict, metres: float
 # Refrain's Echoes, skill / melee repeat counts: PoB's Repeats reads all of them, "+N Repeats" lines included), Seals
 # (SealCount / SealGainFrequency lines: PoB's SealMax / SealCooldown read them), Cascades (the support's count; the area
 # modifiers through PoB's AreaOfEffectRadius), the boss's size (the preset's hit radius); gaps above.
-def main_entry(build, name: str | None, rows: list[dict]) -> dict:
-    """(MECHC85, MECHB89's main_row) the main skill `name`'s activeSkills row: the main group's own copy first (a gem and an
-    item-granted copy can share a name, each with its own supports), else the first enabled one by name; {} without."""
-    named = [s for s in rows if s.get("name") == name and not s.get("disabled")]
-    if len(named) < 2:
-        return named[0] if named else {}
-    try:
-        group = (build.main_group() or {}).get("index")
-    except (AttributeError, KeyError, TypeError):  # (a stand-in build in a unit test)
-        group = None
-    return next((s for s in named if group is not None and s.get("group") == group), named[0])
+main_entry = models.main_entry  # (MECHR46: moved to models, which parried_keep reads too)
+
+
+# (MECHR48, MECHR47's row (n) left this UNDERCOUNT open) A side skill that hits with BOTH weapons each use while dual
+# wielding lands two hits a use: "Skills that hit with both weapons ... now perform two separate hits, not a single
+# combined hit" (1.0.0 notes line 599); the stat text "Both weapons Hit separately while Dual Wielding"
+# (skill_stat_descriptions.csd 40862). PoB marks such a skill with bothWeaponAttack + doubleHitsWhenDualWielding (its
+# second hit is a "DPS" MORE 100, CalcOffence 1287, while its Speed stays USES a second), so every side reader of
+# useRates' speed x hit chance counted ONE hit a use (the main skill had it already: dual_wield_hits_per_use, MECH120).
+# The bridge now marks the row (useRates' doubleHits); both_hands_hits gives 2 for it, and the readers take it each by
+# its own rule: the per-hit ones (Decay, on-hit triggers, buildup, Remnants, Static Shocks) count two hits; the
+# once-per-use ones (Glory's and Rage's 0.5 s lock, a charge line without the multiple-charges flag) one event at the
+# use's chance 1 - (1 - c)^2 (side_hits_a_use's hitsPerUse, SIDE_PER_USE's note). Which skills: 58 1.0 stat sets carry
+# the display stat, 43 of them also active_skill_damage_+%_final_while_dual_wielding (already doubled by PoB) and 15 more
+# by the data10_patch.lua mapping (a65cecf24); the two-mace Mace Strike alternates (ALTERNATING_DUAL: one hit a use).
+# Switch: POE2_BOTH_HANDS_SIDE_HITS=0 = one hit a use, as before.
+BOTH_HANDS_SIDE_HITS = os.environ.get("POE2_BOTH_HANDS_SIDE_HITS", "1") != "0"
+
+
+def both_hands_hits(row: dict | None, name: str | None = None) -> float:
+    """(MECHR48, the note above) a side useRates `row`'s hits a use from hitting with both weapons: 2 where the bridge
+    marks it (doubleHits) and it isn't the alternating two-mace Mace Strike, else 1."""
+    row = row or {}
+    if not BOTH_HANDS_SIDE_HITS or row.get("doubleHits") is not True:
+        return 1.0
+    label = str(name or row.get("name") or "")
+    if any(label.startswith(n) for n in ALTERNATING_DUAL):
+        return 1.0
+    return DUAL_WIELD_HITS
 
 
 def side_hits_a_use(row: dict, uses: float, cascades: float = 0.0, nova: bool = False, boss: tuple | None = None,
@@ -11582,7 +11613,10 @@ def side_hits_a_use(row: dict, uses: float, cascades: float = 0.0, nova: bool = 
         areas = max(number(mods[0].get(models.HIT_CUT_PER_USE)), 1.0) if mods else 1.0
         parts.append(f"x{areas:.2f} Spell Cascade areas on the boss (models.spell_cascade_model"
                      + (", a Nova about you" if nova else "") + ")")
-    hits = (repeats + seals) * areas
+    hands = both_hands_hits(row, name)  # (MECHR48: BOTH_HANDS_SIDE_HITS' note)
+    if hands > 1:
+        parts.append(f"x{hands:g}: each weapon Hits separately while dual wielding (1.0.0 line 599)")
+    hits = (repeats + seals) * areas * hands
     return hits, (f"{hits:.2f} hits a use: " + ", ".join(parts)) if hits > 1 else ""
 
 
@@ -12067,7 +12101,7 @@ def styrn_crush(groups: list[dict], rows: dict, main_index, choices: dict[str, f
             uses, why, _ = skill_use_rate(row, choices)
         else:
             uses, why = 0.0, "no use rate"
-        h = uses * models.hit_fraction(row)
+        h = uses * models.hit_fraction(row) * both_hands_hits(row)  # (MECHR48: BOTH_HANDS_SIDE_HITS' note)
         hits += h
         parts.append(f"{name} {h:.2f} hits/s ({why})")
     up = 1.0 - math.exp(-STYRN_CRUSH_SECONDS * hits) if hits > 0 else 0.0
@@ -14586,6 +14620,48 @@ def shocked_ground_radius(name: str, stats: dict) -> float:
     return radius
 
 
+# (MECHR50 row 4; REFBUILD3 U3 / row 22, an UNDERCOUNT on THE USER's build) A Shocked Ground skill used from a SIDE
+# group (Blade Conduit beside a Tear Through Reality main: THE USER's step 3, "Blade Conduit on the boss for Shocked
+# Ground, and Cyclone through it") laid ground no reader counted: shocked_ground read only the main skill's own ground
+# ("Labelled, not counted: ground from a skill other than the main one"), so the ground was worth nothing, the time
+# ledger priced Blade Conduit as its nova alone and granted it 0. (checked, by meaning: every Shocked Ground reader in
+# builder / engine (conditions' _sg_* keys: the main's, Shocking Leap, the "chance on Shocking" and trail lines, Charged
+# Mark, Thunderous Leap / Impact, Death Storm; the beast's grounds; mechr1.sevira_side_grounds is Sevira's Devotion's
+# Ignited / Chilled ground, not Shocked); the other open tips not searched past mech-r1 (UNVERIFIED there).) Now each
+# enabled side group's SHOCKED_GROUND_SKILLS skill lays its ground at its own use rate (skill_use_rate at the press
+# choices: the ledger's granted share, else its cooldown / duration / chosen presses, no source 0), for its useRates
+# duration (PoB's, with its duration modifiers), at the boss (as the main's: LOW; Astral Projection centres it there),
+# the boss walking out as the main's (ground_stay). Its Shock then feeds every Shocked reader (shock_share and
+# build.shocked_ground_up: the 'on Shocked Ground' lines, wind skills' boosts). The ground's value for the ledger's pay:
+# assumptions.side_ground_pay (press_add). Switch: POE2_SIDE_SHOCKED_GROUND=0.
+SIDE_SHOCKED_GROUND = os.environ.get("POE2_SIDE_SHOCKED_GROUND", "1") != "0"
+
+
+def side_shocked_grounds(build, choices=None) -> list[tuple[int, str, float, float, str]]:
+    """(MECHR50 row 4) [(group, skill, uses a second, ground seconds, how)] for each enabled side group's Shocked Ground skill
+    (SIDE_SHOCKED_GROUND's note); `choices` the press choices to read (default the build's)."""
+    try:
+        main = (build.main_group() or {}).get("index")
+        groups = build.groups()
+    except Exception:  # noqa: BLE001 (a stand-in build without groups)
+        return []
+    if choices is None:
+        choices = models.press_choices(build)
+    out = []
+    for group in groups:
+        if not group.get("enabled", True) or group.get("index") == main:
+            continue
+        for at, skill in enumerate(group.get("skills") or [], start=1):
+            name = skill.get("name")
+            if name not in SHOCKED_GROUND_SKILLS or skill.get("disabled"):
+                continue
+            row = (build.call("useRates", indices=[group["index"]], actives=[at])["rates"] or [{}])[0]
+            uses, why, _low = skill_use_rate(row, choices)
+            out.append((group["index"], name, max(number(uses), 0.0), max(number(row.get("duration")), 0.0),
+                        f"{number(uses):.3f} uses/s: {why}"))
+    return out
+
+
 def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
     """(share of the fight the boss stands in your Shocked Ground, how). Each ground is taken to be made at the boss and
     the boss to stay in it for its duration (LOW: bosses move, and the ground's radius isn't read). Sources combine as
@@ -14643,6 +14719,17 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
             radii.append((up0, radius))
         else:
             notes.append(f"{name}'s ground (no duration stat in its level stats: not counted, an undercount)")
+    for _group, name, rate, seconds, how in stats.get("_sg_side") or ():  # (MECHR50 row 4: SIDE_SHOCKED_GROUND's note)
+        if rate <= 0 or seconds <= 0:
+            notes.append(f"{name}'s ground from its own group ({how}: 0)")
+            continue
+        radius = shocked_ground_radius(name, stats)
+        up0 = _covered(rate, 1.0, seconds)
+        up = walk(up0, radius, seconds, rate)
+        parts.append(f"{name}'s ground from its own group ({how}; {seconds:.3g} s with its duration modifiers, "
+                     f"{radius:g} m): {up:.0%}")
+        off *= 1 - up
+        radii.append((up0, radius))
     if ms := number(stats.get("_sg_support")):
         crit = min(number(stats.get("CritChance")), 100.0) / 100.0
         up0 = _covered(uses * hit, crit, ms / 1000)
@@ -15293,7 +15380,7 @@ def invert_row(inverted: tuple[float, str] | None) -> str:
 def main_inverted(build, main_skill: str, texts: list[str]) -> tuple[float, str]:
     """inverted_chance for the build's main skill (one bridge call for its supports' INVERT_STAT)."""
     raw = build.call("activeSkills", supportStats=[INVERT_STAT])
-    skill = next((s for s in raw.get("skills") or [] if s.get("name") == main_skill and not s.get("disabled")), {})
+    skill = main_entry(build, main_skill, raw.get("skills") or [])  # (MECHR46)
     return inverted_chance(number((skill.get("supportStats") or {}).get(INVERT_STAT)), texts)
 
 
@@ -17449,8 +17536,7 @@ class Conditions:
         """(R10 MECH147, MECHCB1's ask, 1.0.0 line 609) (Ancestral Spirits alive, how): one a Totem up, the main totem
         skill's Totem Limit (bridge activeSkills totemLimit, as models.ancestral_spirits_model counts them; Ancestral
         Bond's doubling not read here: an undercount, said); 0 when the main skill holds no Totem Limit."""
-        row = next((s for s in self.build.call("activeSkills")["skills"]
-                    if s.get("name") == self.main_skill and not s.get("disabled")), {})
+        row = main_entry(self.build, self.main_skill, self.build.call("activeSkills")["skills"])  # (MECHR46)
         limit = number(row.get("totemLimit"))
         if limit <= 0:
             return 0.0, "the main skill summons no Totem (no Totem Limit read): no Ancestral Spirits counted"
@@ -19284,7 +19370,7 @@ class Conditions:
         uruk_taken): its stat at the gem's level, the Full Break rate, the fight's length from the boss's pool over the
         build's Full DPS."""
         raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[URUK_STAT])
-        main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+        main = main_entry(self.build, self.main_skill, raw["skills"])
         per = number((main.get("supportStats") or {}).get(URUK_STAT))
         if per <= 0:
             return 0.0, f"{URUK}'s Physical Damage taken stat not read: 0"
@@ -19356,9 +19442,10 @@ class Conditions:
             play = f"{channel:g} s channels, {gap:.1f} s between them (its fuel)"
         else:
             raw = self.build.call("activeSkills", levelStats=[self.main_skill])["skills"]
-            got = next((s.get("levelStats") or {} for s in raw if s["name"] == self.main_skill), {})
+            mr46_row = main_entry(self.build, self.main_skill, raw)  # (MECHR46: the main's own copy)
+            got = mr46_row.get("levelStats") or {}
             free = (number(got.get(FLAME_BREATH_FREE_STAT)) or 4000.0) / 1000.0
-            base_cd = next((s.get("cooldown") for s in raw if s["name"] == self.main_skill), None)
+            base_cd = mr46_row.get("cooldown")
             channel, gap, play = flame_breath_cycle(
                 free, models.flame_breath_cooldown_1_0(  # (R10 MECHBB1: 1.0's 6 s on 0.5 data, line 992)
                     number(self.build.call("stats", fields=["Cooldown"]).get("Cooldown")), base_cd), raw_speed,
@@ -19963,8 +20050,8 @@ class Conditions:
             uses = self._group_uses(self.build.call("groups")["groups"], marks) if marks else {}
             stats["_mark_uses"] = sum(uses.get(n, self._chosen_use(n)) for n in marks)
         if self.main_skill in RAGE_PER_SECOND:  # (MECHC58: the channel's free start, CHANNEL_FREE_STAT's note)
-            own = next((r.get("levelStats") or {} for r in self.build.call(
-                "activeSkills", levelStats=[self.main_skill])["skills"] if r.get("name") == self.main_skill), {})
+            own = main_entry(self.build, self.main_skill, self.build.call(  # (MECHR46: the main's own copy)
+                "activeSkills", levelStats=[self.main_skill])["skills"]).get("levelStats") or {}
             stats["_channel_free"] = number(own.get(CHANNEL_FREE_STAT)) / 1000
             if self.main_skill in CHANNEL_RECAST:  # (MECHC59: CHANNEL_RECAST's note)
                 stats["_channel_min"] = sum(number(own.get(k)) for k in CHANNEL_MIN_STATS) / 1000
@@ -20234,7 +20321,7 @@ class Conditions:
             # a main skill that "cannot themselves inflict Blind" (Blindside's cannot_inflict_blind, on the skill or a
             # support of it; RESEARCH9 / COVE3's OVERCOUNT, MECH55): its hits and crits feed no Blind line (_debuff_source)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[NO_BLIND_STAT])
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             if number((main.get("supportStats") or {}).get(NO_BLIND_STAT)) or number(
                     (main.get("levelStats") or {}).get(NO_BLIND_STAT)):
                 stats["_main_no_blind"] = NO_BLIND_STAT
@@ -20264,7 +20351,7 @@ class Conditions:
             stats["_unbound"] = (duration, bool(self.build.call("getConfig")["input"].get("Unbound")))
         if any("incision" in name.lower() or name == "Bleed IV" for name in main_gems):  # (Incision, Bleed IV)
             raw = self.build.call("activeSkills", supportStats=list(INCISION_SUPPORT_STATS))
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             stats["_incision_per_hit"] = number((main.get("supportStats") or {}).get(INCISION_SUPPORT_STATS[0]))
         names = set(gem_types) | {g["name"] for grp in self.build.groups() if grp.get("enabled") is not False
                                   for g in grp["gems"] if g.get("enabled", True)}
@@ -20347,21 +20434,21 @@ class Conditions:
             stats[CONSUME_EXTRA] = extra
         if self.main_skill in BREAK_INC_SKILLS:  # (MECH97: its own armour_break_amount_+%, break_amount_scale)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill])
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             stats["_break_inc_gem"] = number((main.get("levelStats") or {}).get(BREAK_INC_STAT))
         if set(BREAK_MORE_SUPPORTS) & main_gems:  # (MECH66: Armour Demolisher / Uruk's Smelting, break_amount_scale)
             raw = self.build.call("activeSkills", supportStats=[BREAK_MORE_STAT])
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             stats["_break_more"] = number((main.get("supportStats") or {}).get(BREAK_MORE_STAT))
         if PIN_MORE_SUPPORT in main_gems:  # (MECH66, A12-1: Pin III's more Pin duration, models.pin_duration_scale)
             raw = self.build.call("activeSkills", supportStats=[PIN_MORE_STAT])
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             stats["_pin_more"] = number((main.get("supportStats") or {}).get(PIN_MORE_STAT))
         # Shocked Ground (shocked_ground): the main skill's own, the Shocking Leap support on it, and the lines
         if self.main_skill in SHOCKED_GROUND_SKILLS or SHOCKED_GROUND_SUPPORT in main_gems:
             raw = self.build.call("activeSkills", levelStats=[self.main_skill],
                                   supportStats=[*SHOCKED_GROUND_SUPPORT_STATS, GROUND_SURFACE_DURATION_STAT])
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             got = main.get("levelStats") or {}
             ground_inc = number((main.get("supportStats") or {}).get(GROUND_SURFACE_DURATION_STAT))
             if self.main_skill in SHOCKED_GROUND_SKILLS:
@@ -20369,6 +20456,7 @@ class Conditions:
                 stats["_sg_feed"] = self.ground_feed(texts, stats, names)
             stats["_sg_support"] = (number((main.get("supportStats") or {}).get(SHOCKED_GROUND_SUPPORT_STATS[0]))
                                     * (1 + ground_inc / 100))
+        stats["_sg_side"] = side_shocked_grounds(self.build) if SIDE_SHOCKED_GROUND else []  # (MECHR50 row 4)
         stats["_sg_charged_mark"] = self.charged_mark(stats) if CHARGED_MARK in names else None
         stats["_sg_death_storm"] = self.death_storm() if DEATH_STORM_SUMMON in names else None
         if any(BREAK_OVERGROWN.match(t.strip()) for t in texts):  # (MECH82: GEM16's overgrown_share, break_amount_scale)
@@ -20653,7 +20741,11 @@ class Conditions:
         dazing = {s["name"]: {stat: number(value) for part in ("levelStats", "supportStats")
                               for stat, value in (s.get(part) or {}).items() if stat in DAZE_SKILL_STATS and value}
                   for s in raw["skills"] if not s.get("disabled") and (s["name"] == self.main_skill or s["name"] in hitters)}
-        got = dazing.get(self.main_skill) or {}
+        mr46_main = main_entry(self.build, self.main_skill, raw["skills"])  # (MECHR46: the main's own copy, not the last)
+        got = {stat: number(value) for part in ("levelStats", "supportStats")
+               for stat, value in (mr46_main.get(part) or {}).items() if stat in DAZE_SKILL_STATS and value}
+        if mr46_main:
+            dazing[self.main_skill] = got
         stats["_daze"] = {"chance": got.get("base_chance_to_daze_%", 0.0), "cannot": bool(got.get("cannot_daze")),
                           "concussive": bool(got.get("spell_daze_on_critical_hit_dealing_physical_damage")),
                           "opening": bool(got.get(DAZE_FULL_LIFE_STAT))}
@@ -20793,10 +20885,10 @@ class Conditions:
         elif mark_pct > 0:
             stats["_mark_break"] = (mark_pct, *self._marked_share())
         # (MECH89) Rending Apex on the main skill: its Final Strikes (final_strike_break)
-        apex = max((number((s.get("supportStats") or {}).get(FINAL_BREAK_STAT)) for s in raw["skills"]
-                    if not s.get("disabled") and s["name"] == self.main_skill), default=0.0)
-        apex_flat = max((number((s.get("supportStats") or {}).get(FINAL_BREAK_FLAT_10)) for s in raw["skills"]
-                         if not s.get("disabled") and s["name"] == self.main_skill), default=0.0)  # (FIXUP4: 1.0's)
+        # (MECHR46: the main's own copy for the four Break readers below; before, the most over every same-named copy)
+        mr46_sup = main_entry(self.build, self.main_skill, raw["skills"]).get("supportStats") or {}
+        apex = number(mr46_sup.get(FINAL_BREAK_STAT))
+        apex_flat = number(mr46_sup.get(FINAL_BREAK_FLAT_10))  # (FIXUP4: 1.0's)
         if (apex > 0 or apex_flat > 0) and self.main_skill in models.COMBO_SEQUENCES and (
                 apex_group := self.build.main_group()):
             apex_sets = self.build.call("setRates", index=apex_group["index"],
@@ -20813,14 +20905,12 @@ class Conditions:
             got = _armour_break_source(PARRY_BREAK_LINE_10.format(f"{parry_break:g}"), stats)
             stats["_parry_break"] = (got[0], f"Shattering Parry: {got[3]}") if got else None
         # (MECH89) Brittle Armour on the main skill, at the Frozen share (BRITTLE_BREAK_STAT)
-        brittle = max((number((s.get("supportStats") or {}).get(BRITTLE_BREAK_STAT)) for s in raw["skills"]
-                       if not s.get("disabled") and s["name"] == self.main_skill), default=0.0)
+        brittle = number(mr46_sup.get(BRITTLE_BREAK_STAT))
         if brittle > 0:
             frozen_up, frozen_how = models.immobilised_share(stats, "Freeze")
             stats["_brittle_break"] = (brittle, frozen_up, frozen_how or "the main skill doesn't Freeze the boss")
         # (R10 GEMR5) Breaking Pin on the main skill: a flat Break per hit on the Pinned boss (r10_gemr1.breaking_pin)
-        pin_amount = max((number((s.get("supportStats") or {}).get(PIN_BREAK_STAT)) for s in raw["skills"]
-                          if not s.get("disabled") and s["name"] == self.main_skill), default=0.0)
+        pin_amount = number(mr46_sup.get(PIN_BREAK_STAT))
         if pin_amount > 0:
             from builder.search import r10_gemr1 as gemr5_bp
 
@@ -20978,7 +21068,7 @@ class Conditions:
         ef_names = models.eternal_flame_iii_names()  # (MECH147: 1.0's Inferno too, line 1243; renames10 when present)
         if any(g.startswith("Eternal Flame") or g in ef_names for g in main_gems):  # (MECH136: IGNITE_REFRESH_STAT's note)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[IGNITE_REFRESH_STAT])
-            ef = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            ef = main_entry(self.build, self.main_skill, raw["skills"])
             stats["_ignite_refresh"] = number((ef.get("supportStats") or {}).get(IGNITE_REFRESH_STAT))
         stats["_crushing"] = models.crushing_source(texts, self.main_skill)  # (MECH85: Crushing Blows, heavy_stun_rate)
         stats["_pin_primed"] = any(models.PIN_PRIMED_LINE.match(t.strip()) for t in texts)  # (MECH85: Primed Pins)
@@ -21023,9 +21113,9 @@ class Conditions:
               # (FIXUP2, GEMR2 POE2T29469 / 29470; an UNDERCOUNT) or the main's own gem / support break stats: Armour
               # Breaker alone scored no Armour Broken (weighed 3,739; 4,966 once any line opened this step)
               or own_break_lines(self.build.call("activeSkills", levelStats=[self.main_skill],
-                                                 supportStats=list(BREAK_STATS))["skills"], self.main_skill)):
+                                                 supportStats=list(BREAK_STATS))["skills"], self.main_skill, self.build)):
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=list(BREAK_STATS))
-            gem_lines = own_break_lines(raw["skills"], self.main_skill)  # (R10 MECH146, 1.0.0 line 1174: inside)
+            gem_lines = own_break_lines(raw["skills"], self.main_skill, self.build)  # (R10 MECH146, 1.0.0 line 1174: inside)
             texts = [line["text"] for line in lines if not line["source"].startswith("gem:")] + gem_lines
             texts += mecha2.molten_blast_break_lines(self.main_skill)  # (R10 MECHAB1, 1.0.0 line 960)
             armour_stats = {**stats, "_enemy_armour": number(raw.get("enemyArmour"))}
@@ -21118,14 +21208,14 @@ class Conditions:
         stats["_flammability_scale"] = flammability_ignite_scale(stats)  # (MECH81: models.flammability_mods)
         if STORMFIRE in main_gems and number(stats.get("IgniteChancePerHit")) > 0:  # (MECH81, G2-2: models.stormfire_mods)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[STORMFIRE_STAT])
-            sf = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            sf = main_entry(self.build, self.main_skill, raw["skills"])
             preset = bosses.of(stats)
             stats["_stormfire"] = stormfire_more(number((sf.get("supportStats") or {}).get(STORMFIRE_STAT)),
                                                  ailment_uptime(stats, "Shock"), preset.fire, preset.lightning)
         # (MECH69) the Exposure supports on the main skill, by their stats (_exposure_support_sources)
         if any(line["source"].startswith("gem:") and EXPOSURE_WORD.search(line["text"]) for line in lines):
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=list(EXPOSURE_SUPPORT_STATS))
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
+            main = main_entry(self.build, self.main_skill, raw["skills"])
             stats["_exposure_supports"] = {stat: value for part in ("levelStats", "supportStats")
                                            for stat, value in (main.get(part) or {}).items()
                                            if stat in EXPOSURE_SUPPORT_STATS and value}
@@ -21231,6 +21321,7 @@ class Conditions:
                                       bosses._stop_parts(stop_stats, ("Electrocute", "Heavy Stun", "Light Stun")))
         # (MECHC13) charges consumed a second by kind ({kind: (rate, how)}; _charges_held), for recovery.spent_income
         self.build.charge_flow = dict(stats.get("_charge_flow") or {})
+        self.build.charge_made = dict(stats.get("_charge_made") or {})  # (MECHR48: {kind: made a second})
         # (MECHC76, recovery.MAIN_HIT_TAGS) {kind: the share of its flow that moves with the main skill's pace}, only where
         # a recovery line reads the flow (Endurance / Power consumed)
         texts = [line["text"] for line in lines]
