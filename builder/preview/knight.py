@@ -184,6 +184,15 @@ STANDARD_L1 = {"Maraketh Standard": {"pct": 60.0, "stages": 3, "per_stage": 1.5,
                "Karui Standard": {"pct": 140.0, "limit": 10},
                "Vaal Standard": {"dot": 10.1, "limit": 3},
                "Kalguuran Standard": {"pct": 40.0, "base": (1.0, 8.0), "limit": 20}}
+# (GEMR40, GEMR39's open item; a possible OVERCOUNT, UNVERIFIED) Blood Field radius 2 m (game 27491293
+# CulturalBannerVaalBloodPoolPlayer active_skill_base_area_of_effect_radius 20; its csd "Blood Field radius is {0} metres",
+# divide_by_ten). Where a field forms is NOT in the game data (checked: ActiveSkills cultural_banner_vaal "Your placed
+# Banners periodically forms fields of Blood Ground"; the csd "Create a Blood Field when you place a Banner" / "Placed
+# Banners create a Blood Field every {0} seconds"; no placement / offset stat in either stat set; poe2db NOT read: a
+# second source is open, GEMR40 RESEARCH), so the headline keeps
+# the boss in a field whenever the Banner stands, and vaal_stay_row gives the reading where each field forms at the boss
+# and the boss walks out of its 2 m (conditions.ground_stay, Coagulation's area inside it) as a ROW only.
+VAAL_FIELD_RADIUS = 2.0
 CHARIOT_BANNER_SECONDS, BANNER_DURATION_NODE = 10.0, 0.25
 CHARGING_RECOVERY = 1.0  # "Standards are Triggered while Charging with 100% increased Cooldown Recovery Rate"
 # (RECHECK2, 11 Dec: the installed 1.0, snapshot-27312575; levels 1-20 for granted_level's level, RECHECK5B's A80-19)
@@ -233,6 +242,25 @@ def standard_rate(made: float, every: float, recovery: float, sources: list[dict
         out += max(0.0, s["uses"]) * (made + max(0.0, s["stands"]) * recovery / every
                                       + max(0.0, s.get("charging", 0.0)) * (recovery + CHARGING_RECOVERY) / every)
     return out
+
+
+def vaal_stay_row(stats: dict | None, sources: list[dict], fields: float, added: float) -> str:
+    """(GEMR40) The row text: each Blood Field formed at the boss, the boss walking out of its 2 m (VAAL_FIELD_RADIUS)
+    over the longest a field stands (a Banner's standing seconds), a new one every 1 / `fields` s; '' when not read or
+    no change."""
+    if not stats or added <= 0:
+        return ""
+    longest = max((max(0.0, s.get("stands", 0.0)) for s in sources), default=0.0)
+    try:
+        from builder.search import conditions
+        stay, fixed, how = conditions.ground_stay(stats, VAAL_FIELD_RADIUS, longest, fields)
+    except Exception:  # noqa: BLE001 (a stand-in's stats without the boss inputs: no row)
+        return ""
+    if stay >= 1.0 - 1e-9:
+        return ""
+    return (f" Row (UNVERIFIED where the fields form; a possible OVERCOUNT in the headline): each field formed at the "
+            f"boss, the boss walking out of its {VAAL_FIELD_RADIUS:g} m: x{stay:.2f} = {added * stay:,.1f} DPS ({how}); "
+            f"the fixed-move reading x{fixed:.2f} = {added * fixed:,.1f}.")
 
 
 def standard_uptime(sources: list[dict]) -> float:
@@ -352,7 +380,7 @@ def flat_attack_hit(build: Any, skill_id: str, name: str, pct: float, damage: di
 
 
 def standard_model(build: Any, main_name: str, standard: str, have: set,
-                   spend: dict) -> tuple[list[dict], list[dict], float]:
+                   spend: dict, stats: dict | None = None) -> tuple[list[dict], list[dict], float]:
     """(mods, notes, added DPS) of the chosen Standard (the note above STANDARD_L1)."""
     from builder.preview.master_at_arms import granted_weapon_hit
 
@@ -470,7 +498,7 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                     "(RESEARCH130 Q5, MEDIUM-HIGH: Blood Field has CreatesGroundEffect, the type Persistent Ground's "
                     "'Ground Surfaces' supports take); it is inside this reading already: the boss is taken in a field "
                     "whenever the Banner stands, which no field size raises." if coag[1] else "")
-                 + f"{beyond} {tail}")
+                 + f"{beyond}{vaal_stay_row(stats, sources, rate, added)} {tail}")
     notes.append({"label": label, "value": f"{added:,.0f} DPS", "confidence": "LOW", "basis": basis + ASTERISK,
                   **({"play": play} if play else {})})
     return [], notes, added
@@ -854,7 +882,7 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     # Bannerlord's Standard, Esteemed Mentor, Righteous Bastion: rows (GAPs)
     if "Bannerlord" in have and (alloc.get("standard") or not real):  # (R10 NEWD5: 1_0 needs the pick taken)
         standard = alloc.get("standard") or STANDARDS[0]
-        std_mods, std_notes, std_added = standard_model(build, main.name, standard, have, spend)
+        std_mods, std_notes, std_added = standard_model(build, main.name, standard, have, spend, stats)
         mods += std_mods
         notes += std_notes
         added += std_added
