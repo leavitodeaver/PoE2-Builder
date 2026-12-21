@@ -699,7 +699,13 @@ def test_earthrend_blade_of_night_shadow_assault_and_galvanising(engine):
     _, notes, added = skill_model(Build(), SimpleNamespace(name="Blade of Night"), one)
     rate, _ = models.immobilise_rate(one, {"freeze", "electrocute", "pin", "stun"})
     hit = one.get("AverageHit") or one["MainHand.AverageHit"]
-    assert added == pytest.approx(rate * hit * 94 / 144) and "Immobilise" in notes[0]["basis"]
+    # (FIXUP15, TRAIN188A's FIX REQUEST to gem-10; the fixed 94 / 144 was STALE since GEMR39 84df47b16) the Grasp of
+    # Darkness explosion against Blade of Night's own hit at Blade of Night's gem level, 13 here: 62% / 122% (checked:
+    # game-27491293 act_dex.lua EngulfedInDarknessPlayer [13] baseMultiplier 0.62, BladeOfNightPlayer [13] 1.22;
+    # other.lua's EngulfedInDarknessFromHitWithChaosSkillsPlayer [13] 0.62 too)
+    from builder.preview.skills import blade_of_night_engulf
+    assert blade_of_night_engulf(13)[:2] == pytest.approx((62, 122))
+    assert added == pytest.approx(rate * hit * 62 / 122) and "Immobilise" in notes[0]["basis"]
     engine.call("equip", slot="Weapon 2", fields=[], raw=DAGGER)
     two = engine.call("stats", fields=["Speed"])
     assert two["Speed"] > one["Speed"]  # (30% more attack speed while dual wielding)
