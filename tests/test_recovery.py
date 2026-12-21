@@ -190,7 +190,17 @@ def test_life_remnants_from_an_item_reach_the_recovery_field(engine):
     assert (remnants.get("remnantGain") or {}).get("Life", 0) > 0, remnants
     notes = hook.life_mana_income(skills, "Spark")
     hits = build.call("stats", fields=["Speed", "HitChance"])
-    rate = 1 / (3 + 1 / (hits["Speed"] * hits["HitChance"] / 100))
+    # (MAINRULE5, FIX FOR TRAIN188 (d): STALE, not an undercount) every build is scored on total boss DPS since
+    # MAINRULE2 (THE USER 19 Dec), so the required Mana Tempest is pressed in the press model and Spark's hits make
+    # Remnants at its share of the fight (MECHC44's main_time_share; POE2T35920: 0.523, 80.85 vs 100.40 at PoB's full
+    # Speed, which main scored main-skill-only, with no presses)
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import main_time_share
+
+    share = main_time_share(build, SimpleNamespace(name="Spark"), cost=False)
+    assert build.objective.full and 0 < share < 1
+    rate = 1 / (3 + 1 / (hits["Speed"] * hits["HitChance"] / 100 * share))
     assert build.recovery_sources["LifeRemnantRecovery"] == pytest.approx(rate * remnants["remnantGain"]["Life"], rel=1e-3)
     assert notes and "Life Remnants" in notes[0]["basis"]
 
