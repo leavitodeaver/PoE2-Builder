@@ -7972,6 +7972,11 @@ def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list
     return models.fan_the_flames_model(parts)
 
 
+# (REFBUILD3) sandblast_disk's ledger pay reads the ASKED uses, not the granted share, and names the keep-up uses as its
+# fed piece (see the note in it). POE2_DISK_ASKED_UNGRANTED=0: the granted read, as before.
+DISK_ASKED_UNGRANTED = os.environ.get("POE2_DISK_ASKED_UNGRANTED", "1") != "0"
+
+
 def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Sandblast's own Sand Disk hits (REFBUILD1 row k: mechr1.sandblast_disk_model's note): each
     enabled group beside the main whose active skill is Sandblast, read on its Sand Disk set (useRates' row for that
@@ -8040,12 +8045,25 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
             # (the player-time ledger's pay at the ASKED uses, as press_add reads it; press_add itself keeps a 0 forever
             # once the ledger grants the press nothing, since its model then reads no uses: the disk could never win
             # time. The asked uses: the search's chosen rate / once per its duration, conditions.skill_use_rate)
+            # (REFBUILD3, POE2T35541 / 35542 on THE USER's build, an UNDERCOUNT of ~4.2k: skill_use_rate applies the
+            # ledger's GRANTED share (MECHR11 row 3, models.PressChoices.fits), so once the ledger granted the press 0 this
+            # read 0 asked uses and the disk paid nothing: the self-keeping 0 this hook exists to avoid. A plain copy of
+            # the choices drops the fits (PressChoices' note): the ASKED rate. And the disk comes from the uses that keep
+            # it up alone (one instance; a press beyond only replaces it, models.duration_press_rate's MECHB74 note), so
+            # those uses are named as the add's fed piece (models.LEDGER_FED_PIECES, MECHR49): the ledger prices them
+            # with the disk first and the spare presses without it. POE2_DISK_ASKED_UNGRANTED=0: before.
             plain = next(iter(build.call("useRates", indices=[group["index"]], actives=[active])["rates"]), None) or {}
-            asked = conditions_mod.skill_use_rate(plain, models.press_choices(build))[0]
+            choices = models.press_choices(build)
+            asked = conditions_mod.skill_use_rate(plain, dict(choices) if DISK_ASKED_UNGRANTED else choices)[0]
             pay = mechr1.sandblast_disk_model(asked, duration, hit, pob * asked / speed if speed > 0 else 0.0)[0]
             pay += disk_ailments(asked)[0]  # (REFBUILD2 row 2)
+            key = (group["index"], "SandblastDisk")
             adds = build.__dict__.setdefault("press_adds_next", {})
-            adds[(group["index"], "SandblastDisk")] = adds.get((group["index"], "SandblastDisk"), 0.0) + pay
+            adds[key] = adds.get(key, 0.0) + pay
+            keep = 1.0 / duration if duration > 0 else 0.0
+            if DISK_ASKED_UNGRANTED and pay > 0 and 0 < keep < asked - 1e-9:
+                fed = build.__dict__.setdefault("press_add_uses_next", {})
+                fed[key] = min(fed.get(key, keep), keep)
     return total, notes
 
 
