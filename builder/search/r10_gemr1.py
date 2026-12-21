@@ -416,6 +416,30 @@ ANVIL_THRESHOLD = (18, 32, 54, 82, 120, 167, 230, 312, 416, 550, 719, 933, 1204,
                    6627, 7186, 8189, 9431, 10967, 12867, 15206, 18100, 21657, 26040, 30988, 36876, 43882, 52219, 62141,
                    73948, 87998, 104717, 124613, 148290)
 ANVIL_IGNITED_GAIN = 0.50
+# (GEMR42; MECHR58's coverage row #8, an OVERCOUNT fixed) "cannot damage a Bell or an Anvil": the 1.0 overlay's flag stat
+# cannot_damage_bell_or_anvil sits in the stat sets of Tempest Bell (all three sets), Molten Forge's Forge Slam / Anvil /
+# Shockwave, Forge of the Molten One with its Flare and Eruption, Brinerot Arc, Tempest of the Snowy Peaks and its Ice
+# Burst (checked: grep of game-27491293 Data/Skills/*.lua, 14 sites in act_int / act_str / other.lua, 21 Dec; the
+# vendored 0.5 PoB has no such stat, so over 0.5 data nothing is screened). A hitter is screened by its OWN stats as
+# PoB builds them (activeSkills levelStats, every stat set merged), never by a name list, so a new carrier follows.
+# Second source: MECHR58's own grep of the same game build (GEM13.txt, 21 Dec ~15:30) lists the same skills. Whether a
+# SUPPORT could grant the stat: no support carries it in that build (the same grep: no sup_*.lua hit).
+CANNOT_HIT_BELL_OR_ANVIL = "cannot_damage_bell_or_anvil"
+
+
+def cannot_hit_bell_or_anvil(build, names) -> set[str]:
+    """(GEMR42) The names among `names` whose own skill stats (PoB's activeSkills levelStats) carry
+    cannot_damage_bell_or_anvil: their Hits never strike a Tempest Bell or Molten Forge's anvil."""
+    names = [n for n in dict.fromkeys(names) if n]
+    if not names:
+        return set()
+    try:
+        rows = build.call("activeSkills", levelStats=names)
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return set()
+    return {str(r.get("name")) for r in rows or [] if r.get("name") in names
+            and number((r.get("levelStats") or {}).get(CANNOT_HIT_BELL_OR_ANVIL)) > 0}
 
 
 def anvil_threshold(gem_level: int) -> float:
@@ -443,11 +467,13 @@ def anvil_shockwaves(hit_rate: float, life: float, limit: float, gate: float = M
 
 def molten_forge_model(anvils: float, life: float, limit: float, hitters: list[tuple[str, float, bool]], hit: float,
                        counted: bool, main_slam_uses: float, forge_is_main: bool, claimed: float = 0.0,
-                       main_name: str = "", ignite: tuple | None = None) -> tuple[float, float, list[dict]]:
+                       main_name: str = "", ignite: tuple | None = None,
+                       barred: tuple = ()) -> tuple[float, float, list[dict]]:
     """(shockwave DPS added, Forged in Flame share of the main Slam's uses, notes). `hitters`: (name, hits a second on
     the anvil, is a Strike); `hit`: one shockwave's AverageDamage; `counted`: Molten Forge's group is scored;
     `main_slam_uses`: the main skill's uses a second if it is a Slam (0 otherwise); `claimed`: the share Stunforged
-    already took."""
+    already took. `barred` (GEMR42): the names left out of `hitters` because their own stats say they can't damage a
+    Bell or an Anvil (cannot_damage_bell_or_anvil), for the note."""
     rate = sum(h for _, h, _ in hitters)
     strike = sum(h for _, h, s in hitters if s)
     waves, hits = anvil_shockwaves(rate, life, limit)
@@ -467,6 +493,9 @@ def molten_forge_model(anvils: float, life: float, limit: float, hitters: list[t
                    f"+{ig_added:.1f} DPS (row, at the chance against the boss {c_boss:.0%}: +{low:.1f})")
         added += ig_added
     who = "; ".join(f"{n} {h:.2f}/s{' (Strike)' if s else ''}" for n, h, s in hitters) or "nothing hits it"
+    if barred:  # (GEMR42)
+        who += (f" ({', '.join(barred)} left out: {'its' if len(barred) == 1 else 'their'} own skill stats say "
+                f"{'it' if len(barred) == 1 else 'they'} can't damage a Bell or an Anvil, cannot_damage_bell_or_anvil)")
     notes = [{
         "label": f"{MOLTEN_FORGE}: anvil shockwaves*", "value": f"+{added:.1f} DPS",
         "entry": MOLTEN_SHOCKWAVE_ENTRY, "confidence": "MEDIUM-LOW (which Hits strike the anvil UNVERIFIED)",
@@ -523,20 +552,24 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
     limit = number((anvil.get("levelStats") or {}).get(MOLTEN_HIT_LIMIT_STAT)) or MOLTEN_HIT_LIMIT
     life = min(MOLTEN_ANVIL_SECONDS * (number(row.get("durationMod")) or 1.0), 1.0 / anvils)
     hitters: list[tuple[str, float, bool]] = []
-    if not forge_is_main and "Attack" in main_types:
+    # (GEMR42, an OVERCOUNT fixed) a hitter whose own stats carry cannot_damage_bell_or_anvil (Tempest Bell, ...) is left
+    # out: read from the skills' own stats, not a list (cannot_hit_bell_or_anvil)
+    side = [gem.get("name") for g in groups if g["index"] != main.group for gem in g.get("gems") or []
+            if not gem.get("support") and gem.get("enabled", True) and gem.get("name") != MOLTEN_FORGE
+            and is_strike(build, gem.get("name"))]
+    asked = ([main.name] if not forge_is_main and "Attack" in main_types else []) + side
+    barred_set = cannot_hit_bell_or_anvil(build, asked)
+    barred = tuple(n for n in dict.fromkeys(asked) if n in barred_set)
+    if not forge_is_main and "Attack" in main_types and main.name not in barred_set:
         uses = number(models.at_main_share(st).get("Speed"))
         if uses > 0:
             hitters.append((main.name, uses, is_strike(build, main.name)))
-    for g in groups:
-        if g["index"] == main.group:
+    for name in dict.fromkeys(side):
+        if name in barred_set:
             continue
-        for gem in g.get("gems") or []:
-            name = gem.get("name")
-            if gem.get("support") or not gem.get("enabled", True) or name == MOLTEN_FORGE or not is_strike(build, name):
-                continue
-            uses, _, _ = buried._uses(build, main, st, name)
-            if uses > 0:
-                hitters.append((name, uses, True))
+        uses, _, _ = buried._uses(build, main, st, name)
+        if uses > 0:
+            hitters.append((name, uses, True))
     counted = bool(group.get("fullDPS")) or group["index"] == main.group
     slam_uses = number(st.get("Speed")) * (number(st.get("_main_share")) if st.get("_main_share") is not None
                                            else models.main_paid_cut(build)) if "Slam" in main_types else 0.0
@@ -567,7 +600,7 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
                       f"gem level {gem_level}; {c_boss:.0f}% against the boss), {main_hits:.2f} Hits a second on it, "
                       f"Ignite {dur:.1f} s")
     added, share, notes = molten_forge_model(anvils, life, limit, hitters, number(wave.get("AverageDamage")), counted,
-                                             slam_uses, forge_is_main, claimed, main.name, ignite)
+                                             slam_uses, forge_is_main, claimed, main.name, ignite, barred)
     mods = []
     if added > 0 and MOLTEN_SHOCKWAVE_ENTRY not in forbidden:
         mods.append(models.added_input("MoltenForgeShockwave", added))
