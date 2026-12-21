@@ -6487,10 +6487,34 @@ def es_threshold_texts(texts: list[str]) -> bool:
     return any(INDOMITABLE_WILL.search(t) or ES_THRESHOLD_LINES_10.search(t.strip()) for t in texts)
 
 
-def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:
+def es_threshold_rewritten(text: str, source: str, by_source: dict[str, set[str]]) -> str | None:
+    """"tree" / "item" where the ledger's rewrite of a 1.0 "Add N% of maximum Energy Shield to your ... Threshold" line really
+    reaches PoB (FIXUP14, TRAIN187 gap6): a passive line through the bridge's gap route (context.passive_corrections,
+    translate(tree=True)); an item line only where its stand-in sits beside it on the same source. The item routes
+    (ledger.items.corrected_item, context's unique / pasted routes) add the stand-in only where coverage.json lists the
+    template as unparsed: under PoB's 0.5 data (pob_data_05) that list holds 0.5's wording, so the 1.0 line gets no
+    stand-in and PoB reads none of it (real PoB POE2T35630: LEDGER = BARE = 1243); None there. by_source: source -> its
+    stripped texts; source "" (texts with no source) is matched against every text the build has."""
+    from builder import ledger
+
+    tree = source.startswith("passive:")
+    got = ledger.translate(text, tree=True) if tree else ledger.translate(text)
+    if not got or not got[1]:
+        return None
+    if tree:
+        return "tree"
+    if not got[0].on_items:
+        return None
+    have = by_source.get(source, set()) if source else set().union(*by_source.values()) if by_source else set()
+    return "item" if any(x.strip() in have for x in ledger.item_lines(got[1])) else None
+
+
+def indomitable_will(texts: list[str], stats: dict, lines: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     """(PoB mods, rows) for Indomitable Will and 1.0's "Add N% of maximum Energy Shield to your Stun / Ailment Threshold"
-    lines (the notes above); ([], []) under the 0.5 rules or with neither in the build."""
-    from builder import ledger, rules10
+    lines (the notes above); ([], []) under the 0.5 rules or with neither in the build. `lines`: the build's sourceLines
+    ({'text', 'source'}), which tell an item line whose ledger stand-in PoB reads from one it doesn't
+    (es_threshold_rewritten); without them each text is matched against the texts given."""
+    from builder import rules10
     from builder.search import models
 
     if not rules10.on():
@@ -6499,14 +6523,31 @@ def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[di
     es, mana = max(_num(stats.get("EnergyShield")), 0.0), max(_num(stats.get("Mana")), 0.0)
     pct = {"Stun": 0.0, "Ailment": 0.0}      # PoB's own readings (on Energy Shield): moved with the keystone
     pct10 = {"Stun": 0.0, "Ailment": 0.0}    # 1.0's lines PoB doesn't read: given here
+    if lines is not None:
+        sourced = [(str(e.get("text") or "").strip(), str(e.get("source") or "")) for e in lines]
+    else:
+        sourced = [(t.strip(), "") for t in texts]
+    by_source: dict[str, set[str]] = {}
+    for t, source in sourced:
+        by_source.setdefault(source, set()).add(t)
+    tens = [(t, source) for t, source in sourced if ES_THRESHOLD_LINES_10.search(t)]
+    if lines is not None:  # (a text the caller gave that the lines lack: no source known)
+        tens += [(t.strip(), "") for t in texts if ES_THRESHOLD_LINES_10.search(t.strip())
+                 and not any(t.strip() == x for x, _ in sourced)]
+    for t, source in tens:
+        m = ES_THRESHOLD_LINES_10.search(t)
+        # (MECHR42, a DOUBLE MODEL: OVER) where the ledger's tree10-c tread3-es-to-stun / -ailment-threshold rewrite
+        # reaches PoB ("Gain N% of maximum Energy Shield as additional ... Threshold"), PoB already counts it on Energy
+        # Shield: read as PoB's own (moved with the keystone), not given again. (FIXUP14, TRAIN187 gap6: an UNDER) only
+        # there: under PoB's 0.5 data no item route rewrites it, and it is given here (es_threshold_rewritten). An item
+        # line's stand-in is itself a build line ("Gain N% ...", ES_THRESHOLD_LINES below reads it as PoB's own), so the
+        # 1.0 line adds nothing more (no double move with the keystone); a passive's rewrite has no line of its own
+        how = es_threshold_rewritten(t, source, by_source)
+        if how == "item":
+            continue
+        (pct if how == "tree" else pct10)[m.group("kind").capitalize()] += float(m.group("pct"))
     for t in texts:
-        if m := ES_THRESHOLD_LINES_10.search(t.strip()):
-            # (MECHR42, a DOUBLE MODEL: OVER) the ledger's tree10-c tread3-es-to-stun / -ailment-threshold rewrite the
-            # line to PoB's "Gain N% of maximum Energy Shield as additional ... Threshold" (on the tree and items), so
-            # PoB already counts it on Energy Shield: read as PoB's own (moved with the keystone), not given again
-            got = ledger.translate(t.strip())
-            into = pct if got and got[1] and got[0].on_items and got[0].on_tree else pct10
-            into[m.group("kind").capitalize()] += float(m.group("pct"))
+        if ES_THRESHOLD_LINES_10.search(t.strip()):
             continue
         for pattern in ES_THRESHOLD_LINES:
             if m := pattern.search(t):

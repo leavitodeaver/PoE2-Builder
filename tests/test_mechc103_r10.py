@@ -474,16 +474,33 @@ def test_es_threshold_lines_in_1_0_wording_count_on_es_or_on_mana_with_indomitab
     stats = {"EnergyShield": 1000.0, "Mana": 3000.0}
     assert recovery.es_threshold_texts(lines) and recovery.es_threshold_texts([key])
     assert not recovery.es_threshold_texts(lines[3:])
-    # (MECHR42) the ledger's tread3-es-to-stun / -ailment-threshold give PoB the 1.0 lines (real PoB POE2T34655): PoB's
-    # own, so nothing more without the keystone, and moved from Energy Shield to Mana with it
+    # (MECHR42; FIXUP14, TRAIN187 gap6) the ledger's tread3-es-to-stun / -ailment-threshold give PoB the 1.0 lines only
+    # where the rewrite really reaches PoB: a PASSIVE line (the bridge's gap route) or an item line whose stand-in sits
+    # beside it. Bare texts with no stand-in (an item under PoB's 0.5 data: corrected_item adds none, real PoB
+    # POE2T35630) are given here: 12 + 20 = 32% Stun, 12% Ailment of Energy Shield
     mods, rows = recovery.indomitable_will(lines, stats)
+    assert {m["name"]: m["value"] for m in mods} == {"StunThreshold": pytest.approx(320.0),
+                                                      "AilmentThreshold": pytest.approx(120.0)}
+    passive = [{"text": t, "source": "passive:Dampening Shield"} for t in lines]
+    mods, rows = recovery.indomitable_will(lines, stats, passive)
     assert mods == [] and rows == []
-    mods, rows = recovery.indomitable_will([key, *lines, "Gain 10% of maximum Energy Shield as additional Stun Threshold"],
-                                           stats)
-    # 32% + PoB's own 10% moved from Energy Shield to Mana: 42% x 2000; 12% x 2000
-    assert {m["name"]: m["value"] for m in mods} == {"StunThreshold": pytest.approx(840.0),
-                                                      "AilmentThreshold": pytest.approx(240.0)}
-    assert rows[0]["label"] == "Indomitable Will (1.0)*"
+    stand = "Gain {} of maximum Energy Shield as additional {} Threshold"
+    on_item = [{"text": t, "source": "Body Armour"} for t in lines[:3]] + [
+        {"text": stand.format(p, k), "source": "Body Armour"} for p, k in (("12%", "Stun"), ("12%", "Ailment"), ("20%", "Stun"))]
+    assert recovery.indomitable_will([e["text"] for e in on_item], stats, on_item) == ([], [])
+    # a stand-in on ANOTHER item doesn't stand in for this one's line: the 20% line is given (UNDER otherwise)
+    split = on_item[:3] + [{**e, "source": "Helmet"} if "20%" in e["text"] else e for e in on_item[3:]]
+    mods, _ = recovery.indomitable_will([e["text"] for e in split], stats, split)
+    assert {m["name"]: m["value"] for m in mods} == {"StunThreshold": pytest.approx(200.0)}
+    # with the keystone: 32% + PoB's own 10% moved from Energy Shield to Mana: 42% x 2000; 12% x 2000, whether PoB reads
+    # the 1.0 lines on the tree (no text of their own) or through stand-ins (read once, as the stand-in lines)
+    extra = "Gain 10% of maximum Energy Shield as additional Stun Threshold"
+    for given in (passive + [{"text": key, "source": "passive:Indomitable Will"}, {"text": extra, "source": "Ring 1"}],
+                  on_item + [{"text": key, "source": "passive:Indomitable Will"}, {"text": extra, "source": "Ring 1"}]):
+        mods, rows = recovery.indomitable_will([e["text"] for e in given], stats, given)
+        assert {m["name"]: m["value"] for m in mods} == {"StunThreshold": pytest.approx(840.0),
+                                                          "AilmentThreshold": pytest.approx(240.0)}
+        assert rows[0]["label"] == "Indomitable Will (1.0)*"
     # a 1.0 line no ledger entry gives PoB: given here (GAP6), N% of Energy Shield, or of Mana with the keystone
     from builder import ledger
     monkeypatch.setattr(ledger, "translate", lambda *a, **k: None)
