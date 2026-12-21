@@ -6567,12 +6567,32 @@ class Search:
 
     # Blocks ------------------------------------------------------------------------------------
 
+    def held_short(self) -> set[str]:
+        """(SEARCHB41 row 1, HELD_LIMITS) The game limits finalize was handed meeting (self.held_limits) that the build
+        is short of now."""
+        held = getattr(self, "held_limits", None)
+        if not held:
+            return set()
+        try:
+            return {label for label, _, hard in self.build.objective.deficits(self.build.stats) if hard is True} & held
+        except (AttributeError, TypeError):
+            return set()
+
     def step(self, phase: str, fn, *args) -> bool:
         self.build.phase = phase
         before, evals, started = self.build.score, self.build.evals, clock.now()
         stopped = False
+        held = getattr(self, "held_limits", None)
+        guard = (self.build.snapshot(), self.held_short()) if held else None  # (HELD_LIMITS: finalize only)
         try:
             fn(*args)
+            if guard is not None and (broken := self.held_short() - guard[1]):
+                # (SEARCHB41 row 1, HELD_LIMITS) the step left the build short of a game limit finalize was handed
+                # meeting: undone, whatever it gained (POE2T35494: finalize's gear step swapped the Body Armour's
+                # "+32 to Dexterity" for "+60 to Spirit", +4.85, and the build went out at Dex 71 / 86)
+                self.build.restore(guard[0])
+                undone = self.__dict__.setdefault("held_undone", [])
+                undone.append(f"{phase}: {', '.join(sorted(broken))}")
         except OutOfTime:
             stopped = True
             raise
@@ -9902,6 +9922,18 @@ def spent_jewels_row(search: "Search") -> dict | None:
         ))
 
 
+# (SEARCHB41 row 1; the manager 20 Dec: "finalize never delivers a build below a requirement it was handed meeting")
+# POE2T35494 (run1fixed seed 2, quick coarse ON): finalize was handed Dex 103 / 86 and delivered 71 / 86, Sandblast
+# unusable; its gear step swapped the Body Armour's "+32 to Dexterity" for "+60 to Spirit" (timing "gear" +4.85). The
+# score weighs an attribute shortfall like any other, and Search.run's feasible_first keeps only the TOTAL shortfall
+# from growing, so with the build already short elsewhere (every arm: Chaos res) one game limit could be traded for
+# another. Now each Search.step in finalize that leaves the build short of a game limit the handed build met is undone
+# (Search.held_short). The limits: the game's own (objective._deficits' hard ones by label): attribute requirements and
+# Spirit. POE2_FINALIZE_HELD_LIMITS=0: before.
+HELD_LIMITS = os.environ.get("POE2_FINALIZE_HELD_LIMITS", "1") != "0"
+HELD_LABELS = ("Str requirement", "Dex requirement", "Int requirement", "Spirit")
+
+
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
                   spend_fit: float | None = None, hard_end: float | None = None, tail: float = 0.0,
@@ -9924,6 +9956,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.weigh_reuse_on = True  # (PERF190 round 2 row 2: WEIGH_REUSE, finalize's repeated weighings of one state)
     search.choose_once_on = True  # (PERF190 round 3 row 1: CONDITIONS_CHOOSE_ONCE)
     search.load(state)
+    if HELD_LIMITS:  # (SEARCHB41 row 1: the game limits the handed build meets; a finalize step never breaks one)
+        try:
+            short_now = {label for label, _, hard in search.build.objective.deficits(search.build.stats) if hard is True}
+            search.held_limits = set(HELD_LABELS) - short_now
+        except (AttributeError, TypeError):
+            search.held_limits = set()
     line_resume = search.resume_step  # (FINALIZE1: where the line's last pass stopped, for spent_spirit_row)
     search.resume_step, search.line_passes = None, 0  # (its polish starts a sweep pass, as before M1)
     search.tree_rebuilt = True  # (M2: no tree rebuild in finalize's short polish)
@@ -10013,6 +10051,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         search.run(deadline, escalate=False, feasible_first=True)
         coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (SEARCHB34)
         trace.append(["polish", round(build.score, 4)])
+        if undone := getattr(search, "held_undone", None):  # (SEARCHB41 row 1, HELD_LIMITS)
+            trace.append(["steps undone for a game limit the handed build met: " + "; ".join(undone),
+                          round(build.score, 4)])
     except Cancelled:
         pass
     if LATE_SWEEP:  # (SEARCH42, OFF by default: the sweep-only steps once more on the finished build)
@@ -10382,6 +10423,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     quests = search.conditions.quests()
     equipped = dict(build.equipped)
     spent = build.spent()
+    if broken := search.held_short():  # (SEARCHB41 row 1: a limit broken outside a step, said, never silent)
+        why = (f"finalize left the build short of {', '.join(sorted(broken))}, which the search's build met; "
+               "a finalize step outside the step guard did it (HELD_LIMITS)")
+        if why not in search.problems:
+            search.problems.append(why)
     summary = search.summary()
 
     # Reload the exported code in this engine and compare every stat (the assumptions aren't in
