@@ -44267,7 +44267,7 @@ TRIGGERED_BY_NAME = frozenset({"Charged Bolts", "Shade Whip"})
 # so the count reads each skill's real use cycle, not its bare cooldown: a pressed skill's period on family 10's
 # timeline (fight["first"][name][1]: the press model's own rate, record_first_use, so its caps are in it: Mana Tempest
 # once a storm, MECHR51's STORM_PRESS), else its cooldown + the buff its cooldown waits for (BUFF_WAIT), else, for a
-# storm skill, the storm cycle (Assumptions.different_periods: mana_tempest_presses on the build's Mana; none where the
+# storm skill, the storm cycle (storm_periods: mana_tempest_presses on the build's Mana; none where the
 # storm outlasts the fight's Mana drain: once a fight, never twice in 8 s). Before, Mana Tempest's 1 s cooldown counted
 # it in every 8 s while its cooldown can't come back while its storm is up. Not read: stepping out of the storm and
 # recasting it each 8 s to feed the count (a play that ends the storm each time; named in the note).
