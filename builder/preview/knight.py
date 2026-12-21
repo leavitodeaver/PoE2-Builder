@@ -315,7 +315,7 @@ def vaal_field_back(stats: dict | None, radius: float = VAAL_FIELD_RADIUS) -> tu
     if rate <= 0 or metres <= 0:
         return 0.0, f"the boss taken to stay in it ({how})"
     b = rate * (1 - math.exp(-reach / metres))
-    return b, (f"the boss walking back in: each of its {rate * 60:.1f} moves a minute a relocation about the Banner's "
+    return b, (f"each of its {rate * 60:.1f} moves a minute a relocation about the Banner's "
                f"spot, {1 - math.exp(-reach / metres):.0%} landing within {reach:.1f} m ({b * 60:.1f} a minute; LOW, an "
                f"upper reading of returns; RESEARCH132 Q2 (c): no re-entry lock)")
 

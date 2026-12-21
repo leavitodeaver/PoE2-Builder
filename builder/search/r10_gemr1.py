@@ -564,8 +564,16 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
         uses = number(models.at_main_share(st).get("Speed"))
         if uses > 0:
             hitters.append((main.name, uses, is_strike(build, main.name)))
+    # (GEMR43, GEMR42's open UNDERCOUNT; real PoB POE2T36341: a Tempest Bell main's Tempest Flurry read 0 uses, no press
+    # rate) the main skill's Combo builder strikes at build.combo_feed's rate (assumptions.COMBO_FEED's note: its Strikes
+    # for the time the main's uses leave), read a round behind as the Glory readers read it (conditions.glory_rows): it
+    # replaces the builder's own press reading, as there
+    feed = getattr(build, "combo_feed", None)
     for name in dict.fromkeys(side):
         if name in barred_set:
+            continue
+        if feed and feed[0] == name and number(feed[1]) > 0:
+            hitters.append((name, number(feed[1]), True))
             continue
         uses, _, _ = buried._uses(build, main, st, name)
         if uses > 0:
