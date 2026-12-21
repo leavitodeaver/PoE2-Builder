@@ -2677,6 +2677,8 @@ def pressed_group(group: dict, gems: dict[str, dict], granted: dict[str, dict] |
     return any(presses(g) for g in active)
 
 
+# (FIXUP13, AUDIT106 A67-498) a pressed group apply() puts into Full DPS is priced in the same pass (press_entered)
+PRESS_ENTERED = os.environ.get("POE2_SEARCH_PRESS_ENTERED", "1") != "0"
 # (MECHB81) rate_presses reads a rated skill as triggered by activeSkills' own flag (Attacks included); a switch only for
 # a probe's before arm and tests (True in every search)
 PRESS_TRIGGERED_BY_DATA = True
@@ -32009,6 +32011,7 @@ class Assumptions:
         # build's own flags don't promise)
         main = build.main_group() if self.extra_groups else None
         wanted = {**({main["index"]: None} if main else {}), **self.extra_groups}
+        entered = []  # (FIXUP13, A67-498: the groups this pass puts into Full DPS)
         for group in build.groups():
             index = group["index"]
             if index not in wanted:
@@ -32017,11 +32020,14 @@ class Assumptions:
             if not group["fullDPS"] or (stat_set is not None and self.stat_sets.get(index) != stat_set):
                 if not group["fullDPS"]:
                     self.__dict__.setdefault("full_set", {})[index] = self.full_signature(group)
+                    entered.append(index)
                 build.set_group(index=index, fullDPS=True, **({"statSet": stat_set} if stat_set else {}))
                 if stat_set:
                     self.stat_sets[index] = stat_set
                 flagged = True
         flagged = self.unset_unwanted_full(wanted) or flagged
+        if entered and main is not None and PRESS_ENTERED:
+            self.press_entered(entered, main["index"])
         extra = bool(self.extra_groups)
         switched = build.objective.extra != extra
         build.objective.extra = extra
@@ -32066,6 +32072,26 @@ class Assumptions:
     # lines just installed differ from those the ledger read, rate_presses runs again under them (one more useRates
     # call, only then). POE2_LEDGER_REREAD=0: as before.
     LEDGER_REREAD = os.environ.get("POE2_LEDGER_REREAD", "1") != "0"
+
+    def press_entered(self, entered: list[int], main_index: int) -> None:
+        """(FIXUP13; AUDIT106 A67-498, an OVERCOUNT for one pass) models() prices the presses (rate_presses) BEFORE
+        apply() puts the extra groups into Full DPS (named_main_groups' required groups among them, added after
+        models()), and rate_presses prices only groups already in Full DPS (pressed_group). So in the pass a group first
+        enters Full DPS, a pressed one (a required Attack / Spell in its own group, THE USER's Cyclone / Sandblast) had no
+        press scale: Full DPS counted it at PoB's nonstop rate x 1 on top of the central skill's whole time, until the
+        next pass priced it (a settle did; a single resolve's reading didn't). Here, when an entered group is one
+        rate_presses would price (pressed_group), the presses are read again under the new flags, as reledger swaps
+        them (the ledger then takes its time from the central skill's). POE2_SEARCH_PRESS_ENTERED=0: off."""
+        build = self.build
+        gems, granted = build.ctx.gems, getattr(build.ctx, "all_gems", None)
+        by_index = {g["index"]: g for g in build.call("groups")["groups"]}
+        if not any(i != main_index and i in by_index and pressed_group(by_index[i], gems, granted) for i in entered):
+            return
+        old = getattr(self, "press_notes_pass", None) or []
+        new = self.rate_presses()
+        labels = {n.get("label") for n in new}
+        self.active = [n for n in self.active if not any(n is o for o in old) and n.get("label") not in labels] + new
+        self.press_notes_pass = new
 
     def reledger(self) -> None:
         """(TIME6, above) read the ledger again under the mods just installed if the main's time lines moved."""
