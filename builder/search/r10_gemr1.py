@@ -8007,6 +8007,18 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
 # classify credits them to it). Not done here (named, UNVERIFIED as to their owners): Double Vision's Gemini Surge (the
 # main's reloads), PARSE7's Eternal Screams on Pin, Keelhaul's Geyser on Flask use (not the main's event), and items
 # whose trigger has no model (PoB's own rate).
+# (GEMR40, A67-475; the manager 21 Dec ~01:25, THE USER's 9 Dec rule: "cast on dodge" isn't involvement) Which
+# models.ITEM_TRIGGERS events are the internal main's OWN: item_trigger_model rates "crit" from the main's crits
+# (crits_per_second of the main's stats) and "weapon_hit" from the main Attack's hits (hits_per_second), so all of that
+# rate is the main's. Every other event is NOT credited: "kill" (Earthbound's Spark, 'Trigger Spark Skill on killing a
+# Shocked Enemy', roles-1 d68b0251d) is rated from the build's kills of Shocked enemies (conditions.kill_events, any
+# skill's), not the main's hits; blocks, taking damage, charm use and any event added later stay out until someone
+# reads whose they are (the lower reading: classify's 0 stands, as before GEMR36). A side skill's events don't reach
+# these weights here: the model rates "crit" / "weapon_hit" from the main's stats only (checked: models.item_trigger_model
+# on 4a31d3a18, its crits_per_second / hits_per_second calls take the caller's main-skill stats, and its notes say "side
+# skills' events not counted"; a code fact, no game claim), and credit_triggers raises the dict of the skill named as
+# the owner (the internal main), never the first required skill's by default.
+ITEM_TRIGGER_MAIN_EVENTS = {"crit": "crits", "weapon_hit": "hits"}
 HEAVY_STUN_TRIGGERED = {"AnchorDropPlayer": "Anchor Drop", "SandDiskPlayer": "Sand of the Dunes",
                         BF_IMPALING_ID: "Impaling Blade", "SmashToSmithereensPlayer": "Smash to Smithereens"}
 
@@ -8020,11 +8032,15 @@ def trigger_owners(found: list, main, stats: dict, item_notes: list[dict]) -> di
     out: dict[str, tuple[float, str]] = {}
     rated = {str(n.get("label", "")).split(" triggered by your item")[0] for n in item_notes or []
              if " triggered by your item" in str(n.get("label", "")) and number(n.get("value")) > 0}
+    flagged = getattr(models, "ITEM_TRIGGER_FLAGGED", frozenset())
     for _, name, event, _, _ in models.ITEM_TRIGGERS:
         sid = models.ITEM_TRIGGER_IDS.get(name)
-        if name not in rated or any(s.name == name and not models.granted_copy(s, name, sid) for s in found):
-            continue
-        what = "crits" if event == "crit" else "hits"
+        what = ITEM_TRIGGER_MAIN_EVENTS.get(event)
+        if what is None or name not in rated:
+            continue  # (GEMR40, A67-475: its impetus isn't the main's own hits / crits: not the main's)
+        if any(s.name == name and (not models.granted_copy(s, name, sid)
+                                   or (name in flagged and not getattr(s, "item_triggered", False))) for s in found):
+            continue  # (a same-named gem beside it, e.g. a Spark gem shares SparkPlayer: the name's weight left alone)
         out[name] = (1.0, f"triggered by your item from the main skill's {what} (its model counts only the main's)")
     stun_skills = [s for s in found if getattr(s, "skill_id", None) in HEAVY_STUN_TRIGGERED
                    and s.group is not None and s.group != main.group]
