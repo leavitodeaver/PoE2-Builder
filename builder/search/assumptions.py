@@ -6809,7 +6809,8 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
             fight_s, fight_how = flasks_mod.fight_length(build, boss)
         except Exception:  # noqa: BLE001 (no fight read: no press charged, said)
             fight_s, fight_how = 0.0, ""
-        rate, share, how, row = persist_press.dreamers_wrath_press(dps, fed, level, press_s, fight_s, fight_how)
+        rate, share, how, row = persist_press.dreamers_wrath_press(  # (MECHR57 row 2: a Decay remover's cadence)
+            dps, fed, level, press_s, fight_s, fight_how, persist_press.decay_removers(build))
         if rate > 0:
             persist_press.record(build, persist_press.DREAMERS_WRATH, rate, how)
             notes[0] = {**notes[0], "basis": notes[0]["basis"].replace(
@@ -13681,6 +13682,13 @@ class Assumptions:
         build.minion_alive = {((m.get("skill"), m["group"]) if m.get("group") is not None else m.get("skill")):
                               models.minion_alive_share(m) for m in alive_mods  # (MECHR45: either form)
                               if models.minion_alive_share(m) is not None and m.get("skill")}
+        for grim_note in alive_notes:  # (MECHR57 row 3: Grim Resurrection's presses, a button: models.GRIM_PRESSES)
+            grim_revives = models.number(grim_note.pop(models.GRIM_PRESSES, 0.0))
+            grim_rate, grim_share, grim_how = persist_press.grim_resurrection_press(build, grim_revives)
+            if grim_rate > 0:
+                persist_press.record(build, persist_press.GRIM_RESURRECTION, grim_rate, grim_how)
+                alive_mods = alive_mods + persist_press.time_mods(main, grim_share, "Grim Resurrection presses")
+                grim_note["basis"] = grim_note.get("basis", "") + f". Grim Resurrection: {grim_how}; a button"
         hand_mods, hand_notes = hand_mods + alive_mods, hand_notes + alive_notes
         demise, demise_mods, demise_notes = self.explosive_demise(found, main)  # (MECHB68: its rate and explosion)
         hand_mods, hand_notes = hand_mods + demise_mods + self.command_mods, hand_notes + demise_notes
@@ -13845,6 +13853,14 @@ class Assumptions:
         periods = (models.storm_periods(found, build.call("stats", fields=[
             "Mana", "ManaRegenRecovery", "ManaPerSecondCost", "LifePerSecondCost"]), number((recent or {}).get("seconds")))
             if models.COUNT_CYCLE and any(s.name in models.STORM_PRESS_SKILLS for s in found) else {})
+        if models.COUNT_CYCLE and models.COUNT_PRESSED:  # (MECHR57 row 1: a no-cooldown side skill at its real presses)
+            # (its useRates read only where a reader of the counts is in the build: a "for each different ..." line,
+            # or a Spell main, for Rapid Casting III's count; elsewhere every no-cooldown side skill reads inf, which
+            # no count then uses)
+            read = (main is not None and main.spell) or any(models.DIFFERENT_READER.search(str(e.get("text") or ""))
+                                                            for e in source_lines)
+            periods = {**models.pressed_periods(found, main, self.pressed_side_rates(found, main, persistent)
+                                                if read else {}, persistent), **periods}
         diff_mods, diff_notes = models.different_skills_counts(found, main, persistent, recent, periods)  # (MECH-B: different skills per 8 s)
         hand_mods, hand_notes = hand_mods + diff_mods, hand_notes + diff_notes
         cascade_mods, cascade_notes = models.different_spells_cast_speed(  # (MECHB44: Casting Cascade / Effervescent)
@@ -17406,6 +17422,51 @@ class Assumptions:
         near = self.orb_stand(rows, main.group) if spells else (1.0, "")
         boss = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
         return orb, spells, near, boss
+
+    def pressed_side_rates(self, found: list[models.Skill], main: models.Skill | None, persistent: set[str]
+                           ) -> dict[str, tuple[float, str]]:
+        """(MECHR57 row 1: models.COUNT_PRESSED's note) {skill: (presses a second, how)} for the build's no-cooldown
+        side Attacks and Spells the per-8 s counts could read: a Persistent gem's pressed half at its model's rate
+        (persist_press, a round behind: its model runs after the counts), else conditions.skill_use_rate on the skill's
+        own useRates row (its duration, else the search's chosen rate, else 0). Triggered, Persistent and totem-cast
+        skills are left out (the counts never read them)."""
+        build = self.build
+        out: dict[str, tuple[float, str]] = {}
+        held = persist_press.last_rates(build)
+        for s in found:  # (MECHR57 row 3: a cooldown skill a model presses at its own rate too, e.g. Grim Resurrection)
+            if s.name in held and models.count_candidate(s, found, main, persistent, any_cooldown=True):
+                out[s.name] = (held[s.name], "its own model's presses (persist_press)")
+        want = [s for s in found if s.group is not None and models.count_candidate(s, found, main, persistent)]
+        if not want:
+            return out
+        rest = [s for s in want if s.name not in out]
+        if not rest:
+            return out
+        try:
+            by_index = {g["index"]: g for g in build.call("groups")["groups"]}
+        except Exception:  # noqa: BLE001 (no groups: nothing read, each not pressed)
+            by_index = {}
+        pairs = []
+        for s in rest:
+            names = [k.get("name") for k in (by_index.get(s.group) or {}).get("skills") or []]
+            if s.name in names and (s.group, names.index(s.name) + 1) not in pairs:
+                pairs.append((s.group, names.index(s.name) + 1))
+        rows = []
+        if pairs:
+            try:
+                rows = build.call("useRates", indices=[p[0] for p in pairs], actives=[p[1] for p in pairs])["rates"] or []
+            except Exception:  # noqa: BLE001 (no rows: each not pressed)
+                rows = []
+        choices = models.press_choices(build)
+        for s in rest:
+            row = next((r for r in rows if r.get("index") == s.group and models._row_named(str(r.get("name") or ""),
+                                                                                           s.name)), None)
+            if row is None:
+                out[s.name] = (0.0, "no use row read")
+                continue
+            rate, how, _ = conditions_mod.skill_use_rate(row, choices)
+            out[s.name] = (rate, how)
+        return out
 
     def rate_presses(self, keep_fight: bool = True) -> list[dict]:
         """Pressed non-main skills in Full DPS count at their real use, the main skill at the time they leave it

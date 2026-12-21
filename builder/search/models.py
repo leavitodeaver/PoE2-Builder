@@ -44289,19 +44289,67 @@ TRIGGERED_BY_NAME = frozenset({"Charged Bolts", "Shade Whip"})
 # recasting it each 8 s to feed the count (a play that ends the storm each time; named in the note).
 # POE2_COUNT_CYCLE=0: the bare cooldown, as before.
 COUNT_CYCLE = os.environ.get("POE2_COUNT_CYCLE", "1") != "0"
+# (MECHR57 row 1, the manager 21 Dec 12:20; a POSSIBLE OVERCOUNT) a side skill with NO cooldown read use_every 0, so it
+# counted in every 8 s window (0 <= 8) though nothing pressed it that often, and none of those presses was charged:
+# Dreamer's Wrath (one press a fight, persist_press), every side attack / spell no model presses. Now such a skill counts
+# only at the rate the play really presses it, each press of which a model charges: persist_press's rate (Dreamer's
+# Wrath, Blood Reservoir: their models charge them), else the press model's (conditions.skill_use_rate on its own
+# useRates row: once per its duration (the upkeep / press model charge it), else the rate the search chose (press_sync /
+# press_model charge it), else 0: no source, not pressed). Assumptions puts those periods (1 / rate; inf for 0) in
+# `periods` (pressed_periods); a no-cooldown skill with no period there reads inf (not pressed). The search may still
+# choose a press rate for such a skill to feed a per-8 s line (its press round prices the line with the press charged).
+# The main skill counts as before (it is used nonstop). Callers that hand no `periods` (None) keep the old reading.
+# POE2_COUNT_PRESSED=0: as before (a no-cooldown skill counted in every window).
+COUNT_PRESSED = os.environ.get("POE2_COUNT_PRESSED", "1") != "0"
+# the lines that read these counts (Emboldening Casts / Enhancing Attacks, Casting Cascade / Effervescent, the Kurgal
+# suffix; Rapid Casting III is a Spell main's support, read by Assumptions on a Spell main)
+DIFFERENT_READER = re.compile(r"for each different (?:non-instant )?(?:spell|attack)", re.I)
 
 
 def use_every(s: Skill, periods: dict[str, float] | None = None) -> float:
-    """Seconds between `s`'s uses for the per-8 s counts (COUNT_CYCLE's note): `periods`' (a storm cycle), else its
-    cooldown over its recovery, plus the buff its cooldown waits for; 0 for no cooldown."""
+    """Seconds between `s`'s uses for the per-8 s counts (COUNT_CYCLE's note): `periods`' (a storm cycle; MECHR57: a
+    no-cooldown skill's pressed period), else its cooldown over its recovery, plus the buff its cooldown waits for; for
+    no cooldown 0 (before MECHR57, or `periods` None), else inf: no press read (COUNT_PRESSED)."""
     cooldown = number(s.cooldown) / (s.cooldown_recovery or 1.0)
     if not COUNT_CYCLE:
         return cooldown
     if periods and s.name in periods:
         return periods[s.name]
+    if cooldown <= 0:
+        return math.inf if COUNT_PRESSED and periods is not None else 0.0
     if cooldown > 0 and BUFF_WAIT and s.cooldown_waits_buff and not (FORGE_OWN_RULE and own_wait_rule(s.name)):
         cooldown += max(s.buff_wait, 0.0)  # (MECHR53: FORGE_OWN_RULE)
     return cooldown
+
+
+def count_candidate(s: Skill, skills: list[Skill], main: Skill | None, persistent: set[str] | frozenset = frozenset(),
+                    any_cooldown: bool = False) -> bool:
+    """(MECHR57 row 1) A no-cooldown (`any_cooldown`: any) side Attack or Spell the per-8 s counts could read (not
+    triggered, Persistent or cast by a totem; the main skill is counted on its own)."""
+    return ((any_cooldown or number(s.cooldown) <= 0) and (s.attack or s.spell)
+            and not (main is not None and s.name == main.name)
+            and not s.triggered and s.name not in TRIGGERED_BY_NAME and s.name not in persistent
+            and not cast_by_totem(skills, s))
+
+
+def pressed_periods(skills: list[Skill], main: Skill | None, rates: dict[str, tuple[float, str]],
+                    persistent: set[str] | frozenset = frozenset()) -> dict[str, float]:
+    """(MECHR57 row 1: COUNT_PRESSED's note) {skill: seconds between its presses} for the build's no-cooldown side
+    Attacks and Spells (count_candidate), from `rates` {skill: (presses a second, how)} (persist_press's, else
+    conditions.skill_use_rate's); inf for a skill with no rate (not pressed). Other skills: none (use_every reads them
+    inf: the counts never take them anyway)."""
+    out: dict[str, float] = {}
+    for s in skills:
+        if s.name in out:
+            continue
+        rate = number((rates.get(s.name) or (0.0, ""))[0])
+        if count_candidate(s, skills, main, persistent):
+            out[s.name] = 1.0 / rate if rate > 0 else math.inf
+        elif rate > 0 and count_candidate(s, skills, main, persistent, any_cooldown=True):
+            # (MECHR57 row 3) a cooldown skill a model presses at its own rate (persist_press: Grim Resurrection, one
+            # press a revive): its presses, never sooner than its cooldown cycle
+            out[s.name] = max(use_every(s), 1.0 / rate)
+    return out
 
 
 # (RAMP5, RAMP4's (5) 2: an OVERCOUNT on short fights) a cooldown skill counted per 8 s was held as used within 8 s from
@@ -44391,11 +44439,21 @@ def count_cycle_words(skills: list[Skill], main: Skill | None, periods: dict[str
         every = use_every(s, periods)
         if every > cooldown + 1e-6:
             out.append(f"{s.name} once each {every:.1f} s" if math.isfinite(every) else f"{s.name} once a fight")
-    if not out:
-        return ""
-    return ("; a skill counts per 8 s only as often as it is used, not each cooldown: " + ", ".join(sorted(set(out)))
-            + " (its cooldown doesn't recover while its buff / storm lasts; a storm skill cast again after stepping "
-              "out each 8 s would count, a play not read)")
+    # (MECHR57 row 1: COUNT_PRESSED) the no-cooldown side skills the play doesn't press once per 8 s
+    unpressed = sorted({s.name for s in skills if COUNT_PRESSED and periods and s.name in periods
+                        and number(s.cooldown) <= 0 and not (main is not None and s.name == main.name)
+                        and periods[s.name] > DIFFERENT_WINDOW})
+    words = ("; a skill counts per 8 s only as often as it is used, not each cooldown: " + ", ".join(sorted(set(out)))
+             + " (its cooldown doesn't recover while its buff / storm lasts; a storm skill cast again after stepping "
+               "out each 8 s would count, a play not read)") if out else ""
+    if unpressed:
+        words += ("; not counted, no cooldown but not pressed once per 8 s by the play (MECHR57): "
+                  + ", ".join(f"{n} once each {periods[n]:.1f} s" if math.isfinite(periods[n]) else f"{n} not pressed"
+                              for n in unpressed)
+                  + " (a skill counts only at the rate a model presses and charges it: its own model, its duration, "
+                    "or a press rate the search chose; pressing each once per 8 s is a play the search's press round "
+                    "can choose, its time then charged)")
+    return words
 
 
 # Casting Cascade (6%) / Effervescent (4%) (MECHB44; COV45's routed rows, an UNDERCOUNT): "N% increased Cast Speed for
@@ -47693,6 +47751,8 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
             "play": (f"{alive:.0%} of your minions are alive on average. Keep more minions than the boss and the build "
                      "kill, more minion Life and resistances, or a revive source, to keep their damage up"),
             "confidence": "LOW" if catch_rows else "MEDIUM"}
+    if grim > 0:  # (MECHR57 row 3: Grim Resurrection's presses, which Assumptions charges: GRIM_PRESSES' note)
+        note[GRIM_PRESSES] = grim
     return mods, [note]
 
 
@@ -62716,8 +62776,16 @@ def magma_aim(distance: float | None, level: dict, clamp: bool = True, least: fl
 # the group's minionLife (bridge useRates)}): a kind whose one minion's Life is above the cap never revives this way
 # ("as many as possible with total maximum Life equal to or less than the Life stored"), so the forced revives are the
 # eligible kinds' share of the reviving minions (by their Limits) x the stored share x the deaths; a kind with no Life
-# read is taken as eligible (as before). Not charged (named): Grim Resurrection's own presses
-# (one a revive at most) taken from the main skill's time; an overcount, small. Without Grim Feast: 0.
+# read is taken as eligible (as before). Without Grim Feast: 0.
+# (MECHR57 row 3, the manager 21 Dec 12:20; an OVERCOUNT of the main's time and a button never counted) Grim
+# Resurrection's presses: the model above revives "at once", so the play presses it each time a minion's worth of Life is
+# stored: one press a forced Grim revive (the build's own minion deaths x the stored share x the eligible share; never a
+# flat rate), held to its 1 s cooldown (a press then revives every minion stored since: none lost). Each press takes its
+# 0.4 s cast (GrimFeastResummonPlayer: Spell, castTime 0.4, cooldown 1, hidden, granted by Grim Feast; 1.0 overlay
+# act_int.lua), at the build's cast speed where PoB rates the granted active (persist_press.granted_press_seconds), else
+# the 0.4 s. minion_alive_model hands the revives a second on its note (GRIM_PRESSES); Assumptions records the button
+# (persist_press) and charges the time (persist_press.time_mods), once. No minion deaths: no revive, no press.
+GRIM_PRESSES = "grim_presses"
 GRIM_FEAST, GRIM_STORED = "Grim Feast", 0.35  # grim_remnant_health_stored_in_globe_% 35
 GRIM_FEAST_ENTRY = "model-covp3-grim-feast-stored-life"
 
@@ -62747,7 +62815,7 @@ def grim_feast_revives(skills: list["Skill"], deaths: float, cap_info: tuple | N
                    f"store at its level, so never revived this way: {eligible:.0%} of the reviving minions eligible")
     grim = share * deaths * eligible
     return grim, (f"Grim Feast stores {share:.0%} of each dead minion's Life and Grim Resurrection revives "
-                  f"that much at once: {grim:.3f}/s (minions alike in Life, MEDIUM; its presses not charged){cut}")
+                  f"that much at once: {grim:.3f}/s (minions alike in Life, MEDIUM; one Grim Resurrection press a revive, charged: GRIM_PRESSES){cut}")
 
 
 # (COVU3, 5 Dec 2026; the manager's claims rule 5: a new function in my section) Jarngreipr as Way of the Stonefist
