@@ -74,3 +74,19 @@ def test_the_round_before_is_taken_back_out_and_1_0_added_seconds_stay_undivided
                                             {"Frost Bomb": 20.0}, set())
     assert given["Frost Bomb"] == pytest.approx(models.cooldown_skip_more(0.33, 6.0, 0.5, 0.5))
     assert given["Frost Bomb"] == pytest.approx(100 * 0.33 / 0.67)
+
+
+def test_a_buff_whose_cooldown_waits_for_it_comes_back_each_duration_plus_the_unspent_cooldown(monkeypatch):
+    # (MECHR54 row 3, MECHR53's B2) Convalescence-like: C 30 s, D 4.45 s, cooldown waits for the buff. Truth: a use each
+    # D + (1 - p) C; the cycle readers read PoB's cooldown + D (buff_wait), so this MORE must give that.
+    monkeypatch.setattr(models, "BUFF_WAIT", True)
+    p, c, d = 0.33, 30.0, 4.45
+    rows = [{"index": 1, "name": "Convalescence", "cooldown": c, "castRate": 2.0, "duration": d, "cooldownWaitsBuff": True}]
+    _, _, given = models.cooldown_skip_mods(fake_call(rows), [Skill("Convalescence", group=1, cooldown=c)], p, {},
+                                            {"Convalescence"})
+    cycle = c / (1 + given["Convalescence"] / 100) + models.buff_wait(rows[0])
+    assert cycle == pytest.approx(d + (1 - p) * c)
+    monkeypatch.setattr(models, "SKIP_BUFF_WAIT", False)  # (before: p x D too long)
+    _, _, old = models.cooldown_skip_mods(fake_call(rows), [Skill("Convalescence", group=1, cooldown=c)], p, {},
+                                          {"Convalescence"})
+    assert c / (1 + old["Convalescence"] / 100) + d == pytest.approx(d + (1 - p) * c + p * d)

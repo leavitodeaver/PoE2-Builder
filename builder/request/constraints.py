@@ -42,7 +42,13 @@ PRESSED_TOTEM = "SummonsTotem"
 PRESSED_META_USES = {"Attack", "Warcry"}
 # ... and persistent buffs you press to release what they stored ("Using this Skill releases the
 # stored damage as a nova of spikes"): their buff reserves Spirit, their use is a button
-PRESSED_PERSISTENT = {"Iron Ward", "Plague Bearer", "Savage Fury"}
+# (MECHR55 row 2) and Convalescence, whose gem grants a pressable "instantly begin Recharging Energy Shield" skill
+# (ConvalescenceActivePlayer: Buff / Cooldown, not Triggered; inner.HIT_GATED_PRESSES charges its presses)
+# (MECHR56 row 1, builder/search/persist_press.py's note) and the Banners: the gem's Persistent half only builds Glory
+# ("When you have maximum Glory, you can place an inspiring Banner"); the placing (WarBannerPlayer / DefianceBannerPlayer
+# / DreadBannerPlayer: Banner, Buff, castTime 0.5, not Triggered) is pressed, and the Banner's buff exists only placed
+PRESSED_PERSISTENT = {"Iron Ward", "Plague Bearer", "Savage Fury", "Convalescence", "War Banner", "Defiance Banner",
+                      "Dread Banner"}
 OFFHAND_TYPES = {Offhand.SHIELD: {"Shield"}, Offhand.FOCUS: {"Focus"}, Offhand.QUIVER: {"Quiver"}}
 
 

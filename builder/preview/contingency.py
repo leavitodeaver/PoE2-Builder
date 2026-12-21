@@ -44,11 +44,14 @@ def trap_cdr(level: float) -> float:
     return float(TRAP_CDR_BY_LEVEL[max(n, 1) - 1] if n <= 20 else 40 + 2 * (n - 20))
 
 
-def uptime(casts: float) -> float:
+def uptime(casts: float, waited: bool = False) -> float:
     """Share of the fight under the 6 s Buff: its cooldown doesn't recover during the Buff, so a cast at most every
-    (the read period + 6 s)."""
+    (the read period + 6 s). `waited` (MECHR52): the read use rate already holds the 6 s (models.BUFF_WAIT: the
+    useRates row's cooldown waits for the Buff), so each cast's 6 s over the read period."""
     if casts <= 0:
         return 0.0
+    if waited:
+        return min(1.0, BUFF_SECONDS * casts)
     return min(1.0, BUFF_SECONDS / (1 / casts + BUFF_SECONDS))
 
 
@@ -101,7 +104,7 @@ def contingency_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
     casts, why, _ = conditions.skill_use_rate(rate, models.press_choices(build)) if rate else (0.0, "no rate read", True)
     level = _level(group)
     cdr = trap_cdr(level)
-    up = uptime(casts)
+    up = uptime(casts, models.buff_wait(rate) > 0)
     if up <= 0 or cooldown <= 0:
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
                      "basis": (f"Contingency Plan is in the build but isn't cast ({why}), or {main.name} has no "

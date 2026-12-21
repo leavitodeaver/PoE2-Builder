@@ -2280,7 +2280,7 @@ def press_fight(build, rates: list[dict], main: int | None, pressed: set[int]) -
     for r in ready:
         if str(r.get("name")) in PRECAST_PLACED and staged:
             continue
-        cooldown = number(r.get("cooldown"))
+        cooldown = number(r.get("cooldown")) + models_mod.buff_wait(r)  # (MECHR52: models.BUFF_WAIT)
         plays.append(GapPlay(f"press:{r.get('name')}", "cry" if "Warcry" in types[r["index"]] else "press",
                              models_mod.press_action(r), s_main * (min(1.0, seconds / cooldown) if cooldown > 0
                                                                    else 1.0)))
@@ -2304,7 +2304,7 @@ def press_fight(build, rates: list[dict], main: int | None, pressed: set[int]) -
     # else its cast time (castRate; castTime), then one each cooldown: the 'used Recently' readers' timeline
     first = {}
     for r in rates:
-        cooldown = number(r.get("cooldown"))
+        cooldown = number(r.get("cooldown")) + models_mod.buff_wait(r)  # (MECHR52: models.BUFF_WAIT, the use cycle)
         if cooldown <= 0 or not r.get("name") or r.get("triggered"):
             continue
         cast = 1.0 / number(r.get("castRate")) if number(r.get("castRate")) > 0 else number(r.get("castTime"))
@@ -2318,6 +2318,7 @@ def press_fight(build, rates: list[dict], main: int | None, pressed: set[int]) -
 def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> tuple[float, float, str]:
     """(x on its uses, x on its time per use, words) for one pressed row at `real` uses a second (family 10's note):
     its time in the fight is uses x use time x both."""
+    from builder.search import models as models_mod  # noqa: PLC0415  (MECHR52: models.buff_wait)
     from builder.search.objective import number
 
     seconds = float(fight.get("seconds") or 0.0)
@@ -2334,6 +2335,7 @@ def press_fight_factor(rate: dict, real: float, action: float, fight: dict) -> t
                         f"needs no target; {fight.get('gap_how', '')}), so its presses in the fight start one period "
                         f"({period:.2f} s) in: its time x{k:.3f} (the steady charge, as if pressed in the fight, a row)")
     cooldown, repeats = number(rate.get("cooldown")), number(rate.get("repeats")) or 1.0
+    cooldown += models_mod.buff_wait(rate) if cooldown > 0 else 0.0  # (MECHR52: models.BUFF_WAIT, the use cycle)
     if cooldown > 0 and action > 0 and real >= repeats / cooldown * (1 - 1e-6) and real * action < 1.0:
         fuse = float((fight.get("delay") or {}).get(rate.get("index"), 0.0))
         land = action + fuse

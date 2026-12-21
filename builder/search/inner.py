@@ -55,7 +55,7 @@ from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
 from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
                                    press_use_rate)
-from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, entry_count, press_action
+from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, buff_wait, entry_count, press_action
 # (SEARCHB38, REFBUILD1's POE2T35207 on THE USER's build, an OVERCOUNT of ~29k: walking while using skills is one PoB box
 # (conditionMoving) for the whole build, so Tear Through Reality, which has no UsableWhileMoving type and no
 # can_perform_skill_while_moving, got THE USER's tree's "Attack Damage / Accuracy while moving". With the walking choice
@@ -393,6 +393,35 @@ def press_trial_rates(row: dict, start: float = 0.0, fed: float = 0.0) -> tuple[
 UPKEEP_PRESS = os.environ.get("POE2_SEARCH_UPKEEP", "1") != "0"
 UPKEEP_TYPES_CHARGED = frozenset({"AppliesCurse", "Mark", "Warcry"})
 UPKEEP_MOST = 0.9  # the most of the fight upkeep may take (as models.WARCRY_PRESS_MOST)
+# (MECHR55 row 2; MECHR53's (c), a small OVERCOUNT of the main) Convalescence's press (ConvalescenceActivePlayer, the
+# gem's second effect: "While active, grants a skill that you can use to instantly begin Recharging Energy Shield"; 1.0
+# overlay act_int.lua: Buff / Cooldown, cooldown 30 s, its cooldown waits for its buff) was never charged: (1) its gem is
+# Persistent, so it was no button (constraints.PRESSED_PERSISTENT now holds it); (2) useRates read the group's selected
+# active, the Persistent half, with no use (upkeep_candidates now reads the group's other active of the same name when
+# the selected one has none); (3) it deals no damage and the score holds no Energy Shield recharge, so the "used?" test
+# never kept it. It is a defensive button whose real rate comes from the boss's hits: pressed when a hit has taken
+# Energy Shield, at most once a cycle (its cooldown + its buff: press_use_rate with buff_wait). So its uses a second =
+# min(1 / cycle, the boss's damaging uses a second, Assumptions.boss_hit_rate: the boss preset's skill time, LOW), 0 with
+# no Energy Shield (nothing to recharge) or no boss hits (no source: 0). Charged whatever the score says (its effect
+# isn't in the score), never dropped or walked by a score test. POE2_UPKEEP_HIT_GATED=0: as before (not charged).
+UPKEEP_HIT_GATED = os.environ.get("POE2_UPKEEP_HIT_GATED", "1") != "0"
+HIT_GATED_PRESSES = frozenset({"ConvalescenceActivePlayer"})
+
+
+def hit_gated_use(row: dict, hit_rate: float, hit_how: str, energy_shield: float) -> tuple[float, str, float]:
+    """(uses a second, how, the player's seconds a use) of a defensive press used after the boss's hits
+    (HIT_GATED_PRESSES' note): min(its cycle's rate, the boss's damaging uses a second); 0 with no Energy Shield or no
+    boss hits."""
+    cycle, cycle_how, _ = press_use_rate(row, None)
+    if energy_shield <= 0:
+        return 0.0, "0 (no Energy Shield for it to recharge)", 0.0
+    if hit_rate <= 0 or cycle <= 0:
+        return 0.0, "0 (no boss hits read, or no cooldown: no source)", 0.0
+    if hit_rate < cycle:
+        return hit_rate, (f"after the boss's hits, {hit_rate:.3g} a second ({hit_how}); its own cycle allows "
+                          f"{cycle:.3g} ({cycle_how})"), press_action(row)
+    return cycle, (f"each time it's ready ({cycle_how}): the boss's hits ({hit_rate:.3g} a second; {hit_how}) take "
+                   "Energy Shield more often than that"), press_action(row)
 # (SEARCH46; GEM53 / the manager 28 Nov: the drop check compared single settles that don't repeat) every on / off reading
 # of the upkeep round and its drop check is settled to rest (Search._rest_rescore), the finish's rule: under UPKEEP_REST
 # (0.1%), at most UPKEEP_REST_PASSES settles, else the lower of the last two
@@ -519,7 +548,9 @@ def upkeep_use(row: dict) -> tuple[float, str, float]:
         return 1.0 / lasts, f"once per its {lasts:.2f} s totem duration (one totem kept placed)", place
     uses, how, _ = press_use_rate(row, None)
     cooldown, lasts = number(row.get("cooldown")), number(row.get("duration"))
-    if cooldown > 0 and lasts > cooldown and not row.get("projectile"):
+    # (MECHR53 row 6, an OVERCOUNT of the main) a cooldown that waits for its own buff (models.buff_wait) is already
+    # used once per cooldown + duration (press_use_rate), never before its buff ends: the cut below took C / D off again
+    if cooldown > 0 and lasts > cooldown and not row.get("projectile") and buff_wait(row) <= 0:
         # (SEARCH44) kept up for its effect: once per its duration keeps it up; casting it again on its shorter cooldown
         # only refreshes it (press_use_rate charges a press skill on its cooldown). A projectile's duration is its
         # projectiles' life, not a thing kept up (MECHB39): left on its cooldown
@@ -3043,17 +3074,29 @@ class Search:
         if not where:
             return {}
         out: dict[str, dict] = {}
-        for row in build.call("useRates", indices=sorted(where))["rates"]:
-            if row.get("index") not in where or number(row.get("speed")) <= 0:
-                continue
-            if totem_row(row):
-                if number(row.get("totemDuration")) <= 0:
-                    continue  # (a totem with no duration read: no data sets how often it is placed)
-            elif number(row.get("cooldown")) <= 0 and number(row.get("duration")) <= 0:
-                continue  # (no data sets its use: the press round's choice, press_candidates)
-            name = next((n for n in where[row["index"]] if row_named(row, n)), None)
-            if name is not None and name not in main_names and name not in out:
-                out[name] = dict(row)
+
+        def take(rows: list[dict]) -> None:
+            for row in rows:
+                if row.get("index") not in where or number(row.get("speed")) <= 0:
+                    continue
+                if totem_row(row):
+                    if number(row.get("totemDuration")) <= 0:
+                        continue  # (a totem with no duration read: no data sets how often it is placed)
+                elif number(row.get("cooldown")) <= 0 and number(row.get("duration")) <= 0:
+                    continue  # (no data sets its use: the press round's choice, press_candidates)
+                name = next((n for n in where[row["index"]] if row_named(row, n)), None)
+                if name is not None and name not in main_names and name not in out:
+                    out[name] = dict(row)
+        take(build.call("useRates", indices=sorted(where))["rates"])
+        # (MECHR55 row 2, HIT_GATED_PRESSES' note) a kept name with no row yet: the group's other active of that name
+        # that is a hit-gated press (Convalescence's pressable half beside its selected Persistent one). Only those: the
+        # other Persistent gems' second halves (Iron Ward's nova ...) are read by their own models
+        again = [(g["index"], position) for g in result["groups"] if g["index"] in where
+                 for position, skill in enumerate(g.get("skills") or [], 1)
+                 if position != (g.get("mainActiveSkill") or 1) and skill.get("id") in HIT_GATED_PRESSES
+                 and skill.get("name") in where[g["index"]] and skill.get("name") not in out]
+        if UPKEEP_HIT_GATED and again:
+            take(build.call("useRates", indices=[i for i, _ in again], actives=[p for _, p in again])["rates"])
         # (SEARCH45, AUDIT42 A42-31: an OVERCOUNT) a skill held in more than one group (b15's Sigil of Power: its gem in
         # one group, Apocalypse Post's granted copy in another) is one skill the player casts: every enabled side group
         # holding it is switched off and on together (upkeep_groups), its casts charged once
@@ -3106,6 +3149,15 @@ class Search:
                 self.upkeep_groups(row, False)
                 score, dps = self._rest_rescore(f"{name} off (used?)")
                 self.upkeep_groups(row, True)
+                if UPKEEP_HIT_GATED and row.get("skillId") in HIT_GATED_PRESSES:
+                    # (MECHR55 row 2) a defensive press: its rate is the boss's hits', whatever the score says
+                    hits, hits_how = self.assumptions.boss_hit_rate()
+                    shield = number((build.stats or {}).get("EnergyShield"))
+                    uses, how, seconds = hit_gated_use(row, hits, hits_how, shield)
+                    if uses > 0 and seconds > 0:
+                        self.upkeep_rows[name] = {"row": row, "uses": uses, "seconds": seconds, "how": how,
+                                                  "without": dps, "hit_gated": True}
+                    continue
                 if score < base - EPSILON:
                     uses, how, seconds = upkeep_use(row)
                     if uses > 0 and seconds > 0:
@@ -3153,7 +3205,7 @@ class Search:
         while changed and self.upkeep_rows:
             changed = False
             for name in sorted(self.upkeep_rows):
-                if name in required:
+                if name in required or self.upkeep_rows[name].get("hit_gated"):  # (MECHR55: not a score's choice)
                     continue
                 info = self.upkeep_rows[name]
                 charged, charged_dps = self._rest_rescore(f"{name} charged")
@@ -3195,6 +3247,8 @@ class Search:
         lowered: list[str] = []
         for name in sorted(self.upkeep_rows):
             info = self.upkeep_rows[name]
+            if info.get("hit_gated"):  # (MECHR55 row 2: its rate is the boss's hits', not a score's choice)
+                continue
             need = info.get("need", info["uses"])
             info["need"], info["need_how"] = need, info.get("need_how", info["how"])
 

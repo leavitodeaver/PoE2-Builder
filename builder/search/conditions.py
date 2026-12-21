@@ -805,9 +805,9 @@ def cooldown_cycle_10(rate: dict) -> float:
     if (cooldown <= 0 or not rate.get("warcry") or not rules10.on() or number(rate.get("storedUses")) > 1
             or not getattr(models, "POB_COOLDOWN_AT_USE", True)
             or rate.get("cooldownTriggered") or rate.get("cooldownNoLimit")):
-        return cooldown
+        return cooldown + models.buff_wait(rate)  # (MECHR52: models.BUFF_WAIT)
     cast = number(rate.get("castRate"))
-    return cooldown + (1.0 / cast if cast > 0 else 0.0)
+    return cooldown + (1.0 / cast if cast > 0 else 0.0) + models.buff_wait(rate)
 
 
 def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple[float, str, bool]:
@@ -818,8 +818,26 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
     repeats = number(rate.get("repeats")) or 1.0
     low = False
     fight_k = 1.0
-    if cooldown > 0:
+    # (MECHR55 row 3, models.FORM_WAITS' note) Demon Form: its cooldown waits out its stint in the form
+    form = number((getattr(choices, "waits", None) or {}).get(rate.get("name"))) if cooldown > 0 else 0.0
+    if form == math.inf:
+        return 0.0, (f"once: its stint lasts the whole fight (its {cooldown:.2f} s cooldown doesn't recover in the "
+                     "form)"), False
+    if form > 0:
+        cooldown += form
+    if cooldown > 0 and form > 0:
+        each = repeats / cooldown
+        why = (f"once each {cooldown:.2f} s: its {cooldown - form:.2f} s cooldown, which doesn't recover during its "
+               f"{form:.2f} s in the form")
+        fight_each, fight_why = fight_ramp.cooldown_fight_rate(rate, each, cooldown)
+        fight_k = fight_each / each if each > 0 else 1.0
+        why += fight_why
+    elif cooldown > 0:
+        wait = models.buff_wait(rate)  # (MECHR52: models.BUFF_WAIT)
         each, why = repeats / cooldown, (f"its {cooldown:.2f} s cooldown" if cooldown == number(rate.get("cooldown"))
+                                         else f"its {cooldown - wait:.2f} s cooldown, which doesn't recover during its "
+                                         f"{wait:.2f} s buff: once each {cooldown:.2f} s" if wait > 0 and not
+                                         rate.get("warcry")
                                          else f"its cast + its {number(rate.get('cooldown')):.2f} s cooldown, "
                                          f"{cooldown:.2f} s (the cooldown starts when the cry does, 1.0)")
         # (RAMP4, family 12: in the real fight a cooldown skill is ready at the start: fight_ramp.cooldown_fight_rate;

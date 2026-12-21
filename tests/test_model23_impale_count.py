@@ -32,7 +32,10 @@ def test_the_weapons_own_extract_line_is_local_to_that_weapon():
     read +1 an Extracting hit (2 Impales), not +2; the global "Extract ..." form stays untagged."""
     assert 'if text:match("^extracts ") then\n\t\t\t\t\tmod[#mod + 1] = copyTable(hand)' in LUA
     assert 'mods:Sum("BASE", skill.weapon1Cfg, "LedgerImpaleExtraExtract")' in LUA
-    assert 'skill.weapon2Cfg and skill.skillFlags and skill.skillFlags.bothWeaponAttack' in LUA
+    # (MECHR54 c2f1d12b0) the flags now come from the stat set (current PoB keeps them there; v0.23's
+    # skill.skillFlags is nil): the bridge's `flags` local reads skill.skillFlags or the stat set's
+    assert 'skill.weapon2Cfg and flags.bothWeaponAttack' in LUA
+    assert 'skill.weapon2Cfg and skill.skillFlags and skill.skillFlags.bothWeaponAttack' not in LUA
     assert 'localExtra = (mh + oh) / 2' in LUA
     assert 'return { modLib.createMod("LedgerImpaleExtraExtract", "BASE", 100, "Impale extract") }, nil' not in LUA
 
@@ -43,7 +46,9 @@ def test_his_vile_intrusion_counts_the_game_files_and_rows_the_patch_notes(monke
     LedgerImpaleCountNotes and models.impale_model rows it."""
     from builder.search import models
 
-    assert 'output.LedgerImpaleCountNotes = math.max(1 + num(gem["number_of_additional_impaled_debuffs_to_apply"]),' in LUA
+    # (MECHR55 row 4) the notes' row reads the additional count from before PBEXPORT4's fold of the gem's X
+    assert 'output.LedgerImpaleCountNotes = math.max(1 + additionalOwn, perLevel, times)' in LUA
+    assert 'local additionalOwn = num(gem["number_of_additional_impaled_debuffs_to_apply"])' in LUA
     assert '"LedgerImpaleCount", "LedgerImpaleCountNotes", "LedgerImpaleExtract"' in LUA
     assert "LedgerImpaleCountNotes" in models.IMPALE_FIELDS
     row = {"AverageHit": 100.0, "TotalDPS": 200.0, "CritChance": 0.0, "LedgerImpaleChance": 100.0,
