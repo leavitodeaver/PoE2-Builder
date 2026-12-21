@@ -10546,6 +10546,29 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
                          f"x{final / pob:.2f} on the main skill's Ignite (MEDIUM)")
 
 
+def flammability_live_parts(stats: dict, main: str | None) -> dict[str, float]:
+    """(MAINRULE4 row 1; REFBUILD3's SEARCHB32 row (A), THE USER: "the tornadoes probably do the majority") Who makes the
+    live Flammability flammability_ignite_scale lifts the main skill's Ignite by: {skill: its part of the live
+    Flammability, 0-1}, each source's Ignite applications a second (its landing hits x its chance a hit, as
+    stacked_ignite_chance sums them: the main skill's own at its share of the fight, the other groups' from
+    stats["_ailment_others"]) over their sum. {} where the scale doesn't apply (no chance, a consumed Ignite, Incinerate's
+    gated path) or nothing applies. Read only by the share table (involvement's primed credit), never by the score."""
+    own = models.at_main_share(stats)
+    chance = min(number(own.get("IgniteChancePerHit")) / 100.0, 1.0)
+    hits = number(own.get("Speed")) * (number(own.get("HitChance")) or 100.0) / 100.0
+    if (chance <= 0 or hits <= 0 or "Ignite" in (stats.get("_consumes") or {})
+            or "Ignite" in (stats.get("_side_consumes") or {}) or incinerate_fight_ignites(stats) is not None):
+        return {}
+    parts: dict[str, float] = {}
+    if main:
+        parts[main] = hits * chance
+    for o in (stats.get("_ailment_others") or {}).get("Ignite") or ():
+        if o[1] > 0 and o[2] > 0:
+            parts[str(o[0])] = parts.get(str(o[0]), 0.0) + o[1] * o[2]
+    total = sum(parts.values())
+    return {k: v / total for k, v in parts.items()} if total > 0 else {}
+
+
 # Ailments the main skill consumes on hit (MECH51; FIX_QUEUE RESEARCH18 #92, HIGH): the stats of its own stat sets or its
 # supports that make its hit consume Freeze, Shock or Ignite (checked: every Stats.json id holding "consum" and an ailment
 # word, game 26476662, 45 ids, and their carriers in PoB's skill data; AUDIT22 A22-2 added the ones that consume on the
@@ -21210,6 +21233,7 @@ class Conditions:
             stats["_syzygy"] = self._syzygy(stats, broken)
             self.build.syzygy = stats["_syzygy"]
         stats["_flammability_scale"] = flammability_ignite_scale(stats)  # (MECH81: models.flammability_mods)
+        stats["_flammability_parts"] = flammability_live_parts(stats, self.main_skill)  # (MAINRULE4: the share table)
         if STORMFIRE in main_gems and number(stats.get("IgniteChancePerHit")) > 0:  # (MECH81, G2-2: models.stormfire_mods)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[STORMFIRE_STAT])
             sf = main_entry(self.build, self.main_skill, raw["skills"])
@@ -21505,6 +21529,7 @@ class Conditions:
         self.build.uruk_taken = stats.get("_uruk") or (0.0, "")  # (MECH80: Uruk's Smelting, models.uruk_mods)
         self.build.stormfire = stats.get("_stormfire") or (0.0, "")  # (MECH81: Stormfire, models.stormfire_mods)
         self.build.flammability_scale = stats.get("_flammability_scale") or (1.0, "")  # (MECH81)
+        self.build.flammability_parts = dict(stats.get("_flammability_parts") or {})  # (MAINRULE4: who makes it)
         self.build.oil_ignite = list(stats.get("_oil_ignite") or [])  # (MECH82: lit Oil Ground, models.oil_ignite_model)
         self.build.ground_life_ignite = list(stats.get("_ground_life_ignite") or [])  # (MECH83: ground_life_ignite_model)
         # (MECH78, MC-1; for COV-A's OpenWeakness ledger condition, the manager 12:43: one share for both) the share of

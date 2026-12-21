@@ -277,11 +277,103 @@ def owned_weight(main: str, weights: dict[str, tuple[float, str]], parts: dict[s
     return w, why
 
 
+# (MAINRULE4 row 1; the manager 21 Dec ~01:50; THE USER: the Archon tornadoes do the MAJORITY of their damage; REFBUILD3's
+# SEARCHB32 row (A)) PRIMED AILMENT UPTIME. When the hits of one skill build a state on the boss that ANOTHER skill's
+# damage reads, the builder is involved in the part of that damage the state makes, by its part of the buildup: the 9 Dec
+# rule's "priming a payoff skill" (memory named-main-involvement: "even if it's just in a support interaction (priming a
+# payoff skill, for example)"). Each prime: {"entry": the PoB Full DPS entry it lifts, "source": that entry's skill ("" any),
+# "excess": the part of the entry the state makes (1 - 1 / its lift), "parts": {skill: its part of the buildup, summing
+# to 1}, "what", "how"}. A skill's weight on the entry is then excess x the parts of the skills it is involved in (its own,
+# its group's, what it triggers: weight_of), at most 1, and only where that beats its own weight (the payoff's own skill
+# keeps its 1). The table's overlap rule holds: a source two skills are both involved in counts for each, and a skill the
+# search added still shows only the part no required skill is involved in.
+# Filled from:
+#   - Flammability (conditions.flammability_ignite_scale / flammability_live_parts): the main skill's Ignite ("Best
+#     Ignite DPS", Calcs.lua 450, its source the main skill: models.flammability_mods puts the lift on the main) is
+#     lifted x L by the live Flammability every Igniting hit stacks on the boss (KeywordPopups: a hit's Ignite chance is
+#     all the Flammability on it); the lift's part 1 - 1/L is split by each source's Ignite applications a second (the
+#     main's own stacking stays the main's). A LABELLED estimate (MEDIUM-LOW): the lift isn't linear in the applications
+#     (the uptime saturates) and PoB's crit weighting of the instance (flammability_crit_split) isn't split by source.
+#   - build.primed_payoffs ({publisher: prime}, the shape above): a model that knows a lift and who makes it publishes it
+#     each pass (FOR MECHR1: MECHR48's side Cyclone in Blood / Sand Stance, from the entries Gladiator's Prowess's Frenzy
+#     spends: entry "Cyclone", excess 1 - 1 / its channel factor, parts by the stance entries each skill leaves).
+# NOT covered (UNVERIFIED, left as before, never zeroed): Shock, Freeze buildup, Exposure, Armour Break and the other
+# states other skills raise for every skill's damage: no model here yet publishes their lift with and without each
+# source, so their builders get no primed credit (an UNDER of their share, said in the note).
+# POE2_INVOLVEMENT_PRIMED=0: no primed credit; POE2_INVOLVEMENT_OWNER_ROWS=0: an added source stays one row.
+PRIMED_ON = os.environ.get("POE2_INVOLVEMENT_PRIMED", "1") != "0"
+OWNER_ROWS = os.environ.get("POE2_INVOLVEMENT_OWNER_ROWS", "1") != "0"
+# (the added sources whose name is no skill, so their owners take them as rows: Volcanic Eruption / Armour Explosion
+# from a group's hits, assumptions.EVENT_TRIGGERS_SOURCE. The djinn Commands and Foul Eye keep one row weighed by
+# owned_weight, SEARCHB31 / GEMR34's design)
+OWNER_SPLIT = frozenset({"Event Triggers"})
+PRIMED_PAYOFFS = "primed_payoffs"  # (the Build attribute other models publish their primes on: {publisher: prime})
+BEST_IGNITE = "Best Ignite DPS"  # (PoB's Full DPS entry for the strongest Ignite, Calcs.lua 450)
+
+
+def flammability_prime(scale: Any, parts: dict | None, main: str | None) -> dict | None:
+    """(MAINRULE4 row 1) The prime of the main skill's Ignite from the live Flammability (see above), None where there is
+    no lift over 1 or no split: `scale` the build's flammability_scale (x, how), `parts` flammability_live_parts."""
+    try:
+        lift, how = float(scale[0]), str(scale[1] or "")
+    except (TypeError, ValueError, IndexError):
+        return None
+    parts = {str(k): float(v) for k, v in (parts or {}).items() if isinstance(v, (int, float)) and v > 0}
+    if not main or not how or lift <= 1.0 + 1e-3 or not parts:
+        return None
+    total = sum(parts.values())
+    return {"entry": BEST_IGNITE, "source": main, "excess": 1.0 - 1.0 / lift,
+            "parts": {k: v / total for k, v in parts.items()}, "what": "Flammability",
+            "how": (f"{main}'s Ignite is x{lift:.2f} with the live Flammability the build's Igniting hits stack on the "
+                    f"boss, so {1.0 - 1.0 / lift:.0%} of it comes from that Flammability, split by each skill's Ignite "
+                    "applications a second (" + ", ".join(f"{k} {v / total:.0%}" for k, v in
+                                                          sorted(parts.items(), key=lambda kv: -kv[1])) + ")")}
+
+
+def primed_uptimes(build: Any) -> list[dict]:
+    """(MAINRULE4 row 1) The build's primes (see above): the Flammability one from Conditions' readings, then any a model
+    published on build.primed_payoffs. [] with the switch off or none."""
+    if not PRIMED_ON:
+        return []
+    out = []
+    flam = flammability_prime(getattr(build, "flammability_scale", None), getattr(build, "flammability_parts", None),
+                              getattr(build, "main_skill", None) or None)
+    if flam is not None:
+        out.append(flam)
+    for p in (getattr(build, PRIMED_PAYOFFS, None) or {}).values():
+        if (isinstance(p, dict) and p.get("entry") and isinstance(p.get("parts"), dict)
+                and 0 < float(p.get("excess") or 0.0) <= 1.0):
+            out.append(dict(p))
+    return out
+
+
+def primed_weight(prime: dict, main: str, weights: dict[str, tuple[float, str]],
+                  main_gems: Iterable[str] = ()) -> tuple[float, str]:
+    """(MAINRULE4 row 1) (weight, why) of `main` on a primed entry: the prime's excess x the parts of the skills main is
+    involved in (weight_of each part's skill), at most 1."""
+    excess = min(max(float(prime.get("excess") or 0.0), 0.0), 1.0)
+    got, mine = 0.0, []
+    for skill, part in (prime.get("parts") or {}).items():
+        w = weight_of(main, weights, skill, None, main_gems)[0]
+        if w > 0 and part > 0:
+            got += float(part) * w
+            mine.append(f"{skill} {float(part):.0%}")
+    w = min(1.0, excess * got)
+    if w <= 0:
+        return 0.0, "deals its damage on its own"
+    return w, (f"a payoff the main skill primes ({prime.get('what') or 'a state on the boss'}: {', '.join(mine)} of it; "
+               f"{w:.0%} of this entry, a LABELLED estimate): {prime.get('how') or ''}")
+
+
 def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, weights: dict[str, tuple[float, str]],
-               main_gems: Iterable[str] = (), owners: dict[str, dict[str, float]] | None = None) -> list[dict]:
+               main_gems: Iterable[str] = (), owners: dict[str, dict[str, float]] | None = None,
+               primed: list[dict] | None = None) -> list[dict]:
     """[{name, dps, weight, why}] of the boss DPS by source, as dps_sources reads them (Full DPS entries x their entry /
     press scales, on-death entries left out; outside Full DPS the main skill's own DPS) and the added sources (`owners`:
-    {added source: {the skill dealing it: DPS}}, weighed by owned_weight)."""
+    {added source: {the skill dealing it: DPS}}, weighed by owned_weight; (MAINRULE4 row 2) a source in OWNER_SPLIT, whose
+    name is no skill, takes one row per skill dealing it, under that skill, at its own weight: before, "Event Triggers"
+    read as a skill the search added). `primed` (primed_uptimes): an entry whose damage another skill's priming lifts takes, for `main`,
+    the part main primes (primed_weight) where that is more than its own weight."""
     from builder.search.models import entry_count, number, press_key
     from builder.search.objective import busy_back, main_dps
 
@@ -298,6 +390,11 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
             dps = number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses.get(
                 press_key(name, e.get("source")), 1.0) - busy_back(objective, e)  # (MECHR50 row 1: dps()'s busy)
             w, why = weight_of(main, weights, name, source, main_gems)
+            for p in primed or ():  # (MAINRULE4 row 1: a primed ailment uptime / stance on this entry)
+                if name == p.get("entry") and (not p.get("source") or source == p.get("source")):
+                    pw, pwhy = primed_weight(p, main, weights, main_gems)
+                    if pw > w + 1e-12:
+                        w, why = pw, pwhy
             rows.append({"name": name if source == name else f"{name} ({source})", "dps": dps, "weight": w, "why": why,
                          "skill": None if name in POOLED or name == CULLING else source, "pob": True})
     else:
@@ -307,6 +404,18 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
                      "skill": str(stats.get("SkillName") or main), "pob": True})
     pob_names = {r["name"] for r in rows}
     for name, dps in (added or {}).items():
+        who = {k: max(number(v), 0.0) for k, v in ((owners or {}).get(name) or {}).items()}
+        whole = sum(who.values())
+        if OWNER_ROWS and name in OWNER_SPLIT and whole > 0 and number(dps) > 0:
+            # (MAINRULE4 row 2; REFBUILD3's SEARCHB32 row (B): "Event Triggers" is Volcanic Eruption from Cyclone's
+            # group) each skill dealing an added source gets its part as a row of its own, under that skill
+            for k in sorted(who, key=lambda k: -who[k]):
+                if who[k] <= 0:
+                    continue
+                w, why = weight_of(main, weights, k, None, main_gems)
+                rows.append({"name": f"{name}: {k}{ADDED_SUFFIX}", "dps": number(dps) * who[k] / whole, "weight": w,
+                             "why": f"{name} dealt by {k}: {why}", "skill": k})
+            continue
         w, why = (owned_weight(main, weights, (owners or {}).get(name) or {}, main_gems)
                   or weight_of(main, weights, name, None, main_gems))
         rows.append({"name": f"{name}{ADDED_SUFFIX}", "dps": number(dps), "weight": w, "why": why, "skill": name})
@@ -500,8 +609,10 @@ def _plain_why(why: str) -> str:
             .replace("the main skill's", "this skill's").replace("the main skill", "this skill"))
 SHARE_NOTE = ("each required skill's damage counts its own hits and damage over time, what it triggers (Cast on "
               "Critical from its crits, Cast on Minion Death from its minions dying, its own group's supports) and the "
-              "payoffs it primes; a skill the search added counts only the part no required skill is involved in. A "
-              "source two required skills are both involved in counts for each, so the shares can sum past 100%")
+              "payoffs it primes, among them the part of another skill's damage its hits make possible by keeping an "
+              "ailment state up on the boss (the Flammability behind an Ignite, by its part of the buildup: an "
+              "estimate); a skill the search added counts only the part no required skill is involved in. A source "
+              "two required skills are both involved in counts for each, so the shares can sum past 100%")
 
 
 def skill_table(rows: list[dict] | None, required: Iterable[str] | str | None) -> dict:
@@ -688,5 +799,5 @@ def check_row(main: str | Iterable[str], rep: dict) -> dict:
             "note": note, "rule": rule}
 
 
-__all__ = ["skill_table", "flag_text", "required_of", "rule_mode", "floor_on", "FLAG_LABEL", "classify", "weight_of", "share", "entry_rows", "report", "deficit", "check_row", "INVOLVED_SHARE",
+__all__ = ["primed_uptimes", "primed_weight", "flammability_prime", "skill_table", "flag_text", "required_of", "rule_mode", "floor_on", "FLAG_LABEL", "classify", "weight_of", "share", "entry_rows", "report", "deficit", "check_row", "INVOLVED_SHARE",
            "NAMED_MAIN_SHARE", "LABEL", "combine", "verdict", "floor_short", "half_rule", "MAIN_RULE_SWITCH"]

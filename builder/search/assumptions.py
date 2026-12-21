@@ -7815,6 +7815,9 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
     return total, notes
 
 
+EVENT_TRIGGERS_SOURCE = "Event Triggers"  # (the added source's name the result reads: added_input("EventTriggers"))
+
+
 def event_triggers(build: Build, texts: list[str], cut=None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for the supports whose triggered skill fires on an event of the supported skill's hits (GEM27's
     models.event_trigger_model: Volcanic Eruption on an Ignited boss, Armour Explosion on a Full Break): in each enabled
@@ -7824,6 +7827,8 @@ def event_triggers(build: Build, texts: list[str], cut=None) -> tuple[float, lis
     main_index = build.call("groups")["mainSocketGroup"]
     full = bool(getattr(build.objective, "full", False))
     total, notes, mine = 0.0, [], {}
+    owners: dict[str, float] = {}  # (MAINRULE4 row 2: {the group's skill whose hits make the events: its DPS})
+    build.event_trigger_owners = owners
     up = None
     for group in build.groups():
         if not group["enabled"]:
@@ -7874,6 +7879,8 @@ def event_triggers(build: Build, texts: list[str], cut=None) -> tuple[float, lis
                                                  a[2] if a[0] == models.VOLCANIC_ERUPTION else a[2] * f, *a[3:])[0],
                       main_index)
             total, notes = total + dps, notes + these
+            if dps > 0:  # (MAINRULE4 row 2: counted under the skill whose hits fire it, its group's)
+                owners[source] = owners.get(source, 0.0) + dps
     if cut is not None and any(own > 0 for own in mine.values()):  # (MECHB45's tally: each group's own entry off the
         cut({name: own for name, own in mine.items() if own > 0})  # name's total; Ancestral Cry's eruptions keep theirs)
     return total, notes
@@ -16608,6 +16615,11 @@ class Assumptions:
         gemr34_fe_owners = getattr(build, gemr34_fe.FOUL_EYE_OWNERS, None)
         if gemr34_fe_owners and isinstance(gemr34_fe_owners, dict):
             build.objective.added_owners = {**build.objective.added_owners, gemr34_fe.FOUL_EYE_SOURCE: gemr34_fe_owners}
+        # (MAINRULE4 row 2; REFBUILD3's SEARCHB32 row (B)) an event-triggered skill (Volcanic Eruption from Cyclone's
+        # group) counts under the skill of its group whose hits fire it, never as a skill of its own
+        mr4_ev = {k: v for k, v in (getattr(build, "event_trigger_owners", None) or {}).items() if models.number(v) > 0}
+        if mr4_ev and events > 0:
+            build.objective.added_owners = {**build.objective.added_owners, EVENT_TRIGGERS_SOURCE: mr4_ev}
         hand_mods, hand_notes = hand_mods + djinn_mods, hand_notes + djinn_notes
         texts = [e["text"] for e in source_lines]  # (MECH107: the Critical Weakness hook, moved after the djinns)
         malice = self.malice_rate(build)  # (MECH106, COV56 U2: Malice's aura, models.MALICE's note)
@@ -27416,7 +27428,8 @@ class Assumptions:
             # (MAINRULE1; THE USER 19 Dec: several named mains) each main's weights; "main" / "weights" / "main_gems"
             # stay the first main's (the readers that know one main)
             per = {m: self._involvement_weights(found, m) for m in mains}
-            return {**per[mains[0]], "mains": mains, "per": per}
+            # (MAINRULE4 row 1) the primed ailment uptimes (who makes the state another skill's damage reads)
+            return {**per[mains[0]], "mains": mains, "per": per, "primed": involvement.primed_uptimes(build)}
         except Exception as error:  # noqa: BLE001 (a reading error never breaks a resolve: the floor is then off, said)
             build.involvement_error = f"{type(error).__name__}: {error}"
             return None

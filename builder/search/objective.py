@@ -1791,8 +1791,9 @@ class Objective:
         owners = getattr(self, "added_owners", None) or {}
         per = inv.get("per") or {inv["main"]: inv}
         # (MAINRULE1: several named mains) the rows read once per main, joined: each row's weight per main
+        primed = inv.get("primed") or []  # (MAINRULE4 row 1: involvement.primed_uptimes)
         return involvement.combine({m: involvement.entry_rows(self, stats, added, m, p.get("weights") or {},
-                                                              p.get("main_gems") or (), owners=owners)
+                                                              p.get("main_gems") or (), owners=owners, primed=primed)
                                     for m, p in per.items()})
 
     def named_mains(self) -> list[str]:
