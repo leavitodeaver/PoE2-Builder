@@ -168,15 +168,14 @@ SHRINE_SECONDS = 20.0
 #     recently). No Warcry: 0. The boss taken within 1 m of each (the Banner planted at it). Row: none reach it (0).
 #   Kalguuran: every Runemark is set off by the boss (it fights in the Banner's area; 0.5 m activation, limit 20), a 40%
 #     Attack on its own 1-8 Lightning, "not based on your Weapon's damage". Row: none set off (a boss standing still).
-#   Vaal: Blood Fields (2 m) stand while the Banner stands and the boss stands in one: its 10.1 Physical damage a
-#     second (Spell) over that share, grown to the granted level along the Blood Field's own 1.0 row (vaal_growth).
-#     Row: the boss outside them (0). The build's modifiers to it not read (an UNDERCOUNT).
+#   Vaal: Blood Fields (2 m) under the boss for the seconds each lasts (GEMR41: VAAL_FIELD_SECONDS' note; was "while
+#     the Banner stands", an OVERCOUNT): its 10.1 Physical damage a second (Spell) over that share, grown to the granted
+#     level along the Blood Field's own 1.0 row (vaal_growth). Row: the boss outside them (0). The build's modifiers to
+#     it not read (an UNDERCOUNT).
 #     (GEMR39, RESEARCH130 Q5, MEDIUM-HIGH) The fields ARE Ground Surfaces you create (CulturalBannerVaalBloodPoolPlayer
 #     has CreatesGroundEffect, the type Persistent Ground I-III's "Skills which create Ground Surfaces" allow; poe2db
-#     lists Blood Field under Persistent Ground), so Coagulation's 20% more area applies; but this model reads no field
-#     radius (the boss in a field whenever the Banner stands, the upper reading), so nothing moves. The boss walking
-#     out of a 2 m field (radius x sqrt(1.2) under Coagulation, conditions.ground_stay's reading) is NOT modelled: a
-#     possible OVERCOUNT where the Banner's own area is wider than the fields (UNVERIFIED where the fields form).
+#     lists Blood Field under Persistent Ground), so Coagulation's 20% more area applies: (GEMR41) the boss staying
+#     inside a 2 m field (radius x sqrt(1.2) under Coagulation, conditions.ground_stay) is in the headline now.
 #   Ezomyte: 0 (the note at its row).
 # - Their buffs go to "Allies", and "You do not count as your own Ally" (checked: KeywordPopups Allies, game 26650308,
 #   the tool's reading everywhere: models.py / recovery.py's Ally notes): rows, for the build's minions / Squire only.
@@ -184,6 +183,32 @@ STANDARD_L1 = {"Maraketh Standard": {"pct": 60.0, "stages": 3, "per_stage": 1.5,
                "Karui Standard": {"pct": 140.0, "limit": 10},
                "Vaal Standard": {"dot": 10.1, "limit": 3},
                "Kalguuran Standard": {"pct": 40.0, "base": (1.0, 8.0), "limit": 20}}
+# (GEMR40, GEMR39's open item; a possible OVERCOUNT, UNVERIFIED) Blood Field radius 2 m (game 27491293
+# CulturalBannerVaalBloodPoolPlayer active_skill_base_area_of_effect_radius 20; its csd "Blood Field radius is {0} metres",
+# divide_by_ten). Where a field forms is NOT in the game data (checked: ActiveSkills cultural_banner_vaal "Your placed
+# Banners periodically forms fields of Blood Ground"; the csd "Create a Blood Field when you place a Banner" / "Placed
+# Banners create a Blood Field every {0} seconds"; no placement / offset stat in either stat set; poe2db NOT read: a
+# second source is open, GEMR40 RESEARCH). (GEMR41: RESEARCH131 Q5 answered it, in the Banner's area: the note below.)
+VAAL_FIELD_RADIUS = 2.0
+# (GEMR41, the manager 21 Dec 08:30 from RESEARCH131 Q5 (MEDIUM), an OVERCOUNT: the headline kept the boss in a field
+# whenever the Banner stood) The fields form in the placed Banner's area, not under enemies (no targeting stat or text;
+# the exact spot UNVERIFIED), 2 on placement then 1 every 8 s over Cooldown Recovery, limit 3 (checked: the stat sets
+# CulturalBannerVaalPlayer / CulturalBannerVaalBloodPoolPlayer, game 27491293; poe2db "Create 2 Blood Fields when you
+# place a Banner", RESEARCH131). They carry no duration stat, so KeywordPopups BloodGround's "lasts 4 seconds by default"
+# applies (UNVERIFIED that the default covers them; mechr1.BLOOD_GROUND_SECONDS reads the same 4 s for Sevira's pools).
+# Their duration modifiers by meaning: ground_effect_duration_+% (Lasting Ground, Persistent Ground I-III) is the only
+# Ground Surface duration stat a player source carries (checked: every Stats id holding ground + duration, blood_ground /
+# blood_field / cultural_banner, and their users in Mods, PassiveSkills, GrantedEffectStatSets(+PerLevel),
+# GrantedEffectQualityStats and BuffDefinitions, game 27491293, scratch/gemr41/scan.py; no Mods or passive row; the
+# rest are monster / Jagged / Shocked / Chilled / Ignited / Consecrated Ground stats), read from the Banner skills'
+# applied supports (vaal_field_seconds). "increased Skill Effect Duration" on a keyword-default ground: UNVERIFIED, not
+# read (a possible UNDERCOUNT). cultural_banner_cooldown_speed_+% (the Standards' Input_Stats) comes only from the
+# Chariot's charging buff (checked: the same scan), already in standard_rate. HEADLINE (the research's suggestion): the
+# Banner planted at the boss (the play), the fields at it; each field's 4 s from its forming (vaal_field_cover over the
+# Banner's window) x the boss in the Banner's area (its stay) x the boss staying inside the 2 m field over its seconds
+# (conditions.ground_stay, Coagulation's area inside it). Rows: the old upper reading (in a field whenever the Banner
+# stands); the fields scattered over the Banner's whole area; the Banner planted where you fight from.
+VAAL_FIELD_SECONDS = 4.0
 CHARIOT_BANNER_SECONDS, BANNER_DURATION_NODE = 10.0, 0.25
 CHARGING_RECOVERY = 1.0  # "Standards are Triggered while Charging with 100% increased Cooldown Recovery Rate"
 # (RECHECK2, 11 Dec: the installed 1.0, snapshot-27312575; levels 1-20 for granted_level's level, RECHECK5B's A80-19)
@@ -233,6 +258,75 @@ def standard_rate(made: float, every: float, recovery: float, sources: list[dict
         out += max(0.0, s["uses"]) * (made + max(0.0, s["stands"]) * recovery / every
                                       + max(0.0, s.get("charging", 0.0)) * (recovery + CHARGING_RECOVERY) / every)
     return out
+
+
+def vaal_field_cover(window: float, seconds: float, every: float) -> float:
+    """(GEMR41) Seconds of a Banner's `window` at least one Blood Field stands at a spot: the opening pair at 0 (both
+    over the same [0, seconds]), then one every `every` s while the Banner stands, each `seconds` long."""
+    window, seconds = max(0.0, window), max(0.0, seconds)
+    if window <= 0 or seconds <= 0:
+        return 0.0
+    if every <= 0:
+        return min(seconds, window)
+    if seconds >= every:
+        return window
+    covered, start = 0.0, 0.0
+    while start < window - 1e-12:
+        covered += min(seconds, window - start)
+        start += every
+    return covered
+
+
+def vaal_field_uptime(sources: list[dict], seconds: float, every: float) -> float:
+    """(GEMR41) The share of the fight a Blood Field stands under the boss: each source's placements a second x the
+    seconds its Banner's fields cover (vaal_field_cover over the Banner's standing window) x the share of that window the
+    boss is in the Banner's area (`stay`), capped at 1. A stand-in source without `window` reads its `stands`."""
+    out = 0.0
+    for s in sources:
+        window = s.get("window", s.get("stands", 0.0))
+        out += max(0.0, s["uses"]) * vaal_field_cover(window, seconds, every) * max(0.0, s.get("stay", 1.0))
+    return min(1.0, out)
+
+
+def vaal_field_seconds(build: Any) -> tuple[float, str]:
+    """(GEMR41) A Blood Field's seconds: KeywordPopups BloodGround's 4 s default (the fields carry no duration stat) x
+    (1 + the Ground Surface duration PoB applies to the build's Banner skills: ground_effect_duration_+%, Lasting Ground /
+    Persistent Ground I-III, the stat's only carriers; UNVERIFIED that a Banner's support reaches its Standard's fields)."""
+    from builder.search import conditions, models as _m
+
+    inc = 0.0
+    try:
+        rows = build.call("activeSkills", supportStats=[conditions.GROUND_SURFACE_DURATION_STAT])["skills"]
+        inc = max((_m.number((r.get("supportStats") or {}).get(conditions.GROUND_SURFACE_DURATION_STAT))
+                   for r in rows if not r.get("disabled") and r.get("name") in conditions.BANNERS), default=0.0)
+    except Exception:  # (a stand-in build: the default)
+        inc = 0.0
+    seconds = VAAL_FIELD_SECONDS * (1 + max(inc, -100.0) / 100)
+    how = (f"{VAAL_FIELD_SECONDS:g} s (KeywordPopups BloodGround's default)"
+           + (f" x{1 + inc / 100:.2f} (the Banner's {inc:+g}% Ground Surface duration, UNVERIFIED that it reaches the "
+              f"fields)" if inc else ""))
+    return seconds, how
+
+
+def vaal_spot_rows(stats: dict | None, added: float) -> str:
+    """(GEMR41) The rows on where the fields form (UNVERIFIED): scattered over the Banner's whole area, and the Banner
+    planted where you fight from (the build's fight distance against the field's radius)."""
+    if not stats or added <= 0:
+        return ""
+    from builder.search import conditions, r10_mechc2
+
+    try:
+        radius = VAAL_FIELD_RADIUS * conditions.ground_surface_scale(stats)
+        area = r10_mechc2.banner_metres(conditions.BANNER_METRES)
+        out = (f" Row: the fields scattered over the Banner's whole {area:g} m area (spot UNVERIFIED) x"
+               f"{min(1.0, (radius / area) ** 2):.2f} = {added * min(1.0, (radius / area) ** 2):,.1f}")
+        metres = conditions._boss_metres(stats)
+        out += (f"; the Banner planted where you fight from ({metres:g} m from the boss) "
+                + (f"{added:,.1f} (inside the field's {radius:.1f} m)." if metres <= radius
+                   else f"0 (outside the field's {radius:.1f} m)."))
+        return out
+    except Exception:  # noqa: BLE001 (a stand-in's stats without the fight inputs: no row)
+        return ""
 
 
 def standard_uptime(sources: list[dict]) -> float:
@@ -308,7 +402,8 @@ def standard_sources(build: Any, main_name: str, have: set, spend: dict) -> tupl
             stands = p["duration"] * p["stay"]
             if uses > 0:
                 stands = min(stands, 1 / uses)  # (one per type: the next placement replaces it)
-            out.append({"name": p["name"], "uses": uses, "stands": stands, "charging": 0.0})
+            out.append({"name": p["name"], "uses": uses, "stands": stands, "charging": 0.0,
+                        "window": min(p["duration"], 1 / uses) if uses > 0 else p["duration"], "stay": p["stay"]})
             how.append(f"{p['name']} placed {uses:.3f}/s (its Glory, as the Banner placed box reads it), "
                        f"{stands:.1f} s in the boss's area each ({p['duration']:.1f} s x{p['stay']:.2f}: a melee main "
                        f"follows the boss out of it, conditions.banner_stay)")
@@ -326,7 +421,7 @@ def standard_sources(build: Any, main_name: str, have: set, spend: dict) -> tupl
             how.append(f"the boss's moves not read ({type(error).__name__}): taken to stay in the Banner's area")
         stands = min(seconds * stay, 1 / uses)
         out.append({"name": "Liberator's Chariot", "uses": uses, "stands": stands,
-                    "charging": spend.get("use_time", 0.0)})
+                    "charging": spend.get("use_time", 0.0), "window": min(seconds, 1 / uses), "stay": stay})
         how.append(f"each Chariot charge ({uses:.3f}/s) places its Banner, {seconds:g} s (10 s + 25% Banner Duration; "
                    f"other duration modifiers not read) x{stay:.2f} in the boss's area (its own Banner type beside a "
                    f"Banner skill's, LOW), and the Standard runs +100% Cooldown Recovery during the "
@@ -352,7 +447,7 @@ def flat_attack_hit(build: Any, skill_id: str, name: str, pct: float, damage: di
 
 
 def standard_model(build: Any, main_name: str, standard: str, have: set,
-                   spend: dict) -> tuple[list[dict], list[dict], float]:
+                   spend: dict, stats: dict | None = None) -> tuple[list[dict], list[dict], float]:
     """(mods, notes, added DPS) of the chosen Standard (the note above STANDARD_L1)."""
     from builder.preview.master_at_arms import granted_weapon_hit
 
@@ -435,7 +530,21 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                  f"count as your own Ally', KeywordPopups: your minions / Squire, not modelled); {tail}")
         play = f"Fight the boss over the Kalguuran Runemarks: {added:,.0f} DPS{ASTERISK}"
     elif standard == "Vaal Standard":
-        up = standard_uptime(sources)
+        upper = standard_uptime(sources)  # (the old reading: the boss in a field whenever the Banner stands, a row)
+        seconds, sec_how = vaal_field_seconds(build)
+        cycle = every / recovery if recovery > 0 else every
+        timed = vaal_field_uptime(sources, seconds, cycle)
+        stay, stay_fixed, stay_how = 1.0, 1.0, "the boss's moves not read: taken to stay in it"
+        if stats and timed > 0:
+            try:
+                from builder.search import conditions as _c41
+                # (each field read over its own seconds: the opening pair form together, so the fields made a
+                # second don't re-centre the ground on the boss; per_second 0)
+                stay, stay_fixed, stay_how = _c41.ground_stay(stats, VAAL_FIELD_RADIUS, seconds, 0.0)
+                stay_how = stay_how or "the boss stays inside it"
+            except Exception:  # noqa: BLE001 (a stand-in's stats without the boss inputs)
+                stay, stay_fixed = 1.0, 1.0
+        up = timed * stay
         dot = spec["dot"] * vaal_growth(lvl)
         # (GEMR38, from MECHR21: Coagulation's Bleeding Magnitude on Blood Ground damage, which PoB leaves out)
         from builder.search import r10_gemr1 as _g38, r10_models10 as _m38
@@ -459,18 +568,30 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
             beyond = (f" Blade Plunge's Blood Ground ({pair[0]:,.1f} a second, up {pair[1]:.0%}) is under the boss "
                       f"too and only the strongest Blood Ground applies (RESEARCH120 B33, MEDIUM): {added:,.1f} beyond "
                       f"it (alone {alone:,.1f}).")
-        basis = (f"{where}. Its Blood Fields (2 m, limit {spec['limit']}) taken to stand while the Banner does, the boss "
-                 f"in one (LOW): {up:.0%} of the fight x {dot:,.0f} Physical a second (10.1 on the level-1 card x"
+        scale = added / (up * dot) if up * dot > 0 else 0.0  # (beyond the plunge, the rows below at the same share)
+        basis = (f"{where}. Its Blood Fields (2 m, limit {spec['limit']}) form in the placed Banner's area, not under "
+                 f"enemies (RESEARCH131 Q5, MEDIUM; the spot UNVERIFIED): the Banner planted at the boss, the fields at "
+                 f"it (LOW). Each lasts {sec_how}: 2 at placing, then one every {cycle:.1f} s ({every:g} s over "
+                 f"recovery x{recovery:.2f}), so a field stands under the boss {timed:.0%} of the fight (the Banners' "
+                 f"windows, the boss in their area), x{stay:.2f} for the boss staying inside the field ({stay_how}) = "
+                 f"{up:.0%} x {dot:,.0f} Physical a second (10.1 on the level-1 card x"
                  f"{vaal_growth(lvl):.1f}, the Blood Field's own 1.0 row to level {lvl}, LOW; one field at a time, as "
-                 f"ground effects); the build's modifiers to it not read (an UNDERCOUNT). Rows: level 1 "
-                 f"{up * spec['dot']:,.1f}; the boss outside them 0. Not counted: its 30% Recoup (Allies only: 'You do "
+                 f"ground effects); the build's other modifiers to it not read (an UNDERCOUNT). Rows: the boss in a "
+                 f"field whenever the Banner stands (the old reading, an OVERCOUNT by RESEARCH131) "
+                 f"{upper * dot * scale:,.1f}; the boss's fixed-move reading x{stay_fixed:.2f} "
+                 f"{timed * stay_fixed * dot * scale:,.1f}; the boss never leaving the field {timed * dot * scale:,.1f}; "
+                 f"level 1 "
+                 f"{up * spec['dot'] * coag[0] * scale:,.1f}; the boss outside them 0."
+                 f"{vaal_spot_rows(stats, added)} Not counted: its 30% Recoup (Allies only: 'You do "
                  f"not count as your own Ally', KeywordPopups). Corrupted Blood is poe2db-only (not on GGG's card);"
                  + (f" {coag[1]}." if coag[1] else "")
                  + (" Coagulation's 20% more Area of Effect of Ground Surfaces you create reaches the Blood Fields "
                     "(RESEARCH130 Q5, MEDIUM-HIGH: Blood Field has CreatesGroundEffect, the type Persistent Ground's "
-                    "'Ground Surfaces' supports take); it is inside this reading already: the boss is taken in a field "
-                    "whenever the Banner stands, which no field size raises." if coag[1] else "")
+                    "'Ground Surfaces' supports take): the field's radius x sqrt(1.2) in the boss's stay above."
+                    if coag[1] else "")
                  + f"{beyond} {tail}")
+        play = (f"Plant the Banner at the boss so its Blood Fields form under it: without it 0, with it "
+                f"{added:,.0f} DPS{ASTERISK}")
     notes.append({"label": label, "value": f"{added:,.0f} DPS", "confidence": "LOW", "basis": basis + ASTERISK,
                   **({"play": play} if play else {})})
     return [], notes, added
@@ -854,7 +975,7 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     # Bannerlord's Standard, Esteemed Mentor, Righteous Bastion: rows (GAPs)
     if "Bannerlord" in have and (alloc.get("standard") or not real):  # (R10 NEWD5: 1_0 needs the pick taken)
         standard = alloc.get("standard") or STANDARDS[0]
-        std_mods, std_notes, std_added = standard_model(build, main.name, standard, have, spend)
+        std_mods, std_notes, std_added = standard_model(build, main.name, standard, have, spend, stats)
         mods += std_mods
         notes += std_notes
         added += std_added
