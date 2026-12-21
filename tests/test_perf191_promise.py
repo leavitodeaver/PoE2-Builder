@@ -171,7 +171,7 @@ def test_build_tick_raises_at_every_evaluation_past_the_promise():
 
 def test_finalize_marks_and_wraps_the_steps():
     src = inspect.getsource(inner.finalize_task)
-    assert 'promise.mark("weighed")' in src and 'promise.mark("uptimes")' in src
+    assert 'promise.mark("weighed")' in src and 'promise.mark("uptimes")' not in src  # (POE2T36116: no pre-fill mark)
     assert "promise.mark(PROMISE_FINISHED)" in src
     for name in ("play", "press rates", "granted presses", "flask charges", "uptimes", "final choices", "fillers",
                  "infused", "late fill", "finish passes", "play guide"):

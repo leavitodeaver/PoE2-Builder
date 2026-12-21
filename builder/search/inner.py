@@ -9796,17 +9796,18 @@ class FinalizeClock:
 
 # (PERF191 row 3; THE USER: "a run delivers what it promised, on time, and a partial result beats an empty one") THE
 # TIME PROMISE. FinalizeClock's rule above runs every overcount guard past the hard end in its least form, and on THE
-# USER's build (PERF190: finalize ~708-785 s on a 300 s hard end) that least form is minutes long: one finish pass
-# (263 s) and the play guide (60 s) start after the end. With the promise on, finalize keeps MARKS of the states it has
-# weighed (the handed build, weighed: "weighed"; the pre-fill block's "uptimes"; the finished passes' state), and once
-# the clock passes the hard end less the export after it (owed(light, "finish pass")), the step running is stopped (the
-# build's persistent promise stop: every evaluation raises) and every step after it is skipped, each with a "Not
-# finished" row "the finish ran out of time: <step> not done". The state delivered is the best mark: the finished
-# passes' state when they ended, else the weighed mark scoring highest (so never below the handed build as finalize
-# weighed it); then the per-apply cycle probe (FIXUP13's finish_cycle_probe) delivers the lowest phase of an alternating
-# build, the overcount guard that a skipped finish pass would have applied to it. What is NOT guarded on a pre-finish
-# mark: the finish pass's choices re-made on it (a re-made choice can read lower: PERF190's late_readings +0.04%), which
-# the Not finished row says. OFF by default, FOR THE MANAGER'S RULING (POE2_FINALIZE_PROMISE=1: on).
+# USER's build (PERF190: finalize ~708-785 s on a 300 s hard end; PERF191's POE2T36110 on t188: 906.7 s) that least
+# form is minutes long: one finish pass (358 s) and the play guide (75 s) start after the end. With the promise on,
+# finalize keeps two MARKS: the handed build, weighed ("weighed"), and the finished passes' state. No pre-finish mark
+# past the handed build: POE2T36116's pre-fill state read DPS 121,816 where the finish pass then read 111,415, so a
+# state the finish hasn't passed can read ~9% high on this build; the handed build is the floor THE USER's rule names
+# ("never a worse state than its input"). Once the clock passes the hard end less the export after it (owed(light,
+# "finish pass")), the step running is stopped (the build's persistent promise stop: every evaluation raises) and every
+# step after it is skipped, each with a "Not finished" row "the finish ran out of time: <step> not done". The state
+# delivered is the finished passes' state when they ended, else the handed build as finalize weighed it; then the
+# per-apply cycle probe (FIXUP13's finish_cycle_probe) delivers the lowest phase of an alternating build. What is NOT
+# guarded on the handed build: the finish pass's readings and choices made again on it (it is the search's reading,
+# weighed), which its Not finished row says. OFF by default, FOR THE MANAGER'S RULING (POE2_FINALIZE_PROMISE=1: on).
 PROMISE = os.environ.get("POE2_FINALIZE_PROMISE", "0") == "1"
 PROMISE_FINISHED = "finished"  # (the mark finish_to_rest's state takes: it outranks every pre-finish mark)
 PROMISE_SEARCH_FIELDS = ("uptime_rows", "uptime_cache", "uptime_floor", "uptime_groups", "play_notes", "press_rows",
@@ -10398,7 +10399,6 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             own_clock(seen, "uptimes", search.weigh_life)  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
             own_clock(seen, "uptimes", search.weigh_uptimes)  # exact for the finished build
             trace.append(["uptimes", round(build.score, 4)])
-    promise.mark("uptimes")  # (PERF191 row 3: the pre-fill block's state, weighed)
     # (FINALIZE8; POE2T20742: unchanged choices wrote no row, so their ~10 s went into the "fillers" reading and
     # "choices" kept its DEFAULT: a row either way, so its cost is recorded)
     if promise.go("final choices"):  # (PERF191 row 3, PROMISE: OFF by default)
