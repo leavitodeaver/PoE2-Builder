@@ -348,9 +348,34 @@ def vaal_field_seconds(build: Any) -> tuple[float, str]:
     return seconds, how
 
 
-def vaal_spot_rows(stats: dict | None, added: float) -> str:
+def fight_metres(build: Any, main_name: str | None, stats: dict | None = None) -> float:
+    """(GEMR42, GEMR41's open row) The metres the build fights the boss from, as Assumptions.fight_metres reads them:
+    the stats' own distance inputs where present (conditions._boss_metres), else PoB's enemyDistance (the conditions'
+    choice), else the main skill's natural distance (a melee main 2 m). The preview's stats carry no _main_types, so
+    _boss_metres alone read every main at the ranged 5 m."""
+    from builder.search import conditions, models as _m
+
+    if stats and (stats.get("_distance_choice") or stats.get("_main_types")):
+        return conditions._boss_metres(stats)
+    try:
+        given = _m.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+    except Exception:  # noqa: BLE001 (a stand-in build)
+        given = 0.0
+    if given > 0:
+        return given
+    from builder.search.context import skill_types_of
+
+    try:
+        types = set(skill_types_of(build.ctx, main_name)) if main_name else set()
+    except Exception:  # noqa: BLE001 (a stand-in build without ctx)
+        types = set()
+    return conditions.natural_distance(types, main_name or "")
+
+
+def vaal_spot_rows(stats: dict | None, added: float, build: Any = None, main_name: str | None = None) -> str:
     """(GEMR41) The rows on where the fields form (UNVERIFIED): scattered over the Banner's whole area, and the Banner
-    planted where you fight from (the build's fight distance against the field's radius)."""
+    planted where you fight from (the build's fight distance against the field's radius; GEMR42: fight_metres where a
+    build is given)."""
     if not stats or added <= 0:
         return ""
     from builder.search import conditions, r10_mechc2
@@ -360,7 +385,7 @@ def vaal_spot_rows(stats: dict | None, added: float) -> str:
         area = r10_mechc2.banner_metres(conditions.BANNER_METRES)
         out = (f" Row: the fields scattered over the Banner's whole {area:g} m area (spot UNVERIFIED) x"
                f"{min(1.0, (radius / area) ** 2):.2f} = {added * min(1.0, (radius / area) ** 2):,.1f}")
-        metres = conditions._boss_metres(stats)
+        metres = fight_metres(build, main_name, stats) if build is not None else conditions._boss_metres(stats)
         out += (f"; the Banner planted where you fight from ({metres:g} m from the boss) "
                 + (f"{added:,.1f} (inside the field's {radius:.1f} m)." if metres <= radius
                    else f"0 (outside the field's {radius:.1f} m)."))
@@ -631,7 +656,7 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                  f"{timed * stay_fixed * dot * scale:,.1f}; the boss never leaving the field {timed * dot * scale:,.1f}; "
                  f"level 1 "
                  f"{up * spec['dot'] * coag[0] * scale:,.1f}; the boss outside them 0."
-                 f"{vaal_spot_rows(stats, added)} Not counted: its 30% Recoup (Allies only: 'You do "
+                 f"{vaal_spot_rows(stats, added, build, main_name)} Not counted: its 30% Recoup (Allies only: 'You do "
                  f"not count as your own Ally', KeywordPopups). Corrupted Blood is poe2db-only (not on GGG's card);"
                  + (f" {coag[1]}." if coag[1] else "")
                  + (" Coagulation's 20% more Area of Effect of Ground Surfaces you create reaches the Blood Fields "

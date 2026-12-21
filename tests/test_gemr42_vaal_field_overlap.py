@@ -48,3 +48,21 @@ def test_the_escape_rate_follows_stay_share(monkeypatch):
     assert knight.vaal_field_exposure(4.0, 4.0, 8.0, k) / 4.0 == pytest.approx(share)
     monkeypatch.setattr(bosses, "relocations", lambda *a, **k: 1 / 0)
     assert knight.vaal_field_escape({"x": 1}) is None
+
+
+def test_the_fight_from_row_reads_the_builds_distance(monkeypatch):
+    """(GEMR42, GEMR41's open row) the preview's stats carry no _main_types: the row read every main at the ranged 5 m.
+    Now PoB's enemyDistance (the conditions' choice), else the main skill's natural distance (melee 2 m)."""
+    from types import SimpleNamespace
+
+    from builder.search import conditions, context
+
+    monkeypatch.setattr(context, "skill_types_of", lambda ctx, name: ["Melee", "Attack"] if name == "Boneshatter" else [])
+    unset = SimpleNamespace(call=lambda *a, **k: {"input": {}}, ctx=None)
+    assert knight.fight_metres(unset, "Boneshatter", {}) == pytest.approx(conditions.MELEE_DISTANCE)
+    assert knight.fight_metres(unset, "Spark", {}) == pytest.approx(conditions.RANGED_DISTANCE)
+    chosen = SimpleNamespace(call=lambda *a, **k: {"input": {"enemyDistance": 35}}, ctx=None)
+    assert knight.fight_metres(chosen, "Boneshatter", {}) == pytest.approx(3.5)
+    assert knight.fight_metres(unset, "Spark", {"_distance_choice": (1.0, "t")}) == pytest.approx(1.0)
+    row = knight.vaal_spot_rows({"x": 1}, 100.0, unset, "Boneshatter")
+    assert "(2 m from the boss) 100.0 (inside the field's 2.0 m)" in row
