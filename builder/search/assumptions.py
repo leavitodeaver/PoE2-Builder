@@ -6796,8 +6796,13 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
                 got, _row = _skill_hits(build, g, position, press)
                 if got > 0:
                     side.append((f"{name} (group {g['index']})", got))
+    try:  # (MECHR58 row 1, an OVERCOUNT: a Decay remover pressed beside the explosions eats part of the pool first)
+        from builder.preview.soul import decay_remover_drains
+        drains, _drain_how = decay_remover_drains(build, skip=(group["index"],))
+    except Exception:  # noqa: BLE001 (no remover read: the whole pool, as before)
+        drains = []
     dps, notes = models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden, herald_main,
-                                                    side)
+                                                    side, **({"drains": drains} if drains else {}))
     # (MECHR56 row 1, persist_press' note; an OVERCOUNT of the main's time, and a button never counted) Dreamer's Wrath's
     # presses: the button and their time off the main. The note's "time_mods" go into the caller's mods.
     if dps > 0 and persist_press.PERSIST_PRESS and notes:
@@ -15338,6 +15343,11 @@ class Assumptions:
                 hc_sources, hc_how = hc_decay_sources(build)
             except Exception:  # noqa: BLE001 (no source read: none, said)
                 hc_sources, hc_how = [], ["the build's Decay sources couldn't be read"]
+            from builder.preview.soul import decay_after_removers as hc_after_removers
+
+            hc_sources, hc_split = hc_after_removers(build, hc_sources)  # (MECHR58 row 1: the removers eat first)
+            if hc_split:
+                hc_how = [*hc_how, hc_split]
             hc_decay = sum(models.number(r) * min(max(models.number(u), 0.0), 1.0) for _n, r, u in hc_sources)
             hc_resist = models.number((build.call("getConfig")["input"] or {}).get("enemyChaosResist"))
             hc_mods, hc_notes = models.herald_of_chayula_model(

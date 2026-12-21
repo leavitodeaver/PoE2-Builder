@@ -20461,6 +20461,40 @@ HERALD_CHAYULA_ENTRY = "model-pbexport8-herald-of-chayula-explosion"
 HERALD_CHAYULA_PER_DECAY = 1.0  # skill_deal_X_chaos_damage_per_decay_consumed (HeraldOfChayulaExplosionPlayer, 1.0)
 
 
+# (MECHR58 row 1, AUDIT106's 21 Dec 12:55 leftover; an OVERCOUNT of the Herald's explosions) ONE Decay pool on the boss,
+# two kinds of consumer: a Decay REMOVER (Soul Extraction, Soulrend: persist_press.DECAY_REMOVERS' note, checked there
+# by meaning) eats it over time at its own base_decay_to_consume_per_minute while its channel / debuff is on the boss;
+# Herald of Chayula's explosions consume what is held when Dreamer's Wrath is pressed. Every Herald reader (the Herald
+# main, the gem beside a main, the Acolyte's node) credited the WHOLE inflicted pool to the explosions, though a
+# remover pressed beside them eats part of it first. Split (the build's own rates, no flat number): the removers eat
+# min(inflicted, sum of each remover's removal a second x the share of the fight it is removing on the boss), and
+# the explosions get the rest. The remover gets first claim (it drains continuously; the presses collect what is
+# left, LOW-MEDIUM: a player timing presses just ahead of a remover's channel would shift some back); the pool banked
+# before the remover starts is not added (steady state). Where the removers' demand reaches the inflicted rate the
+# explosions get 0. The remover's own Decay bonus is not scored beside an Attack main (soul_model scores Soul
+# Extraction only as a Spell main; nothing scores Soulrend's: AUDIT106 12:55): an UNDERCOUNT of the remover, named.
+# Switch POE2_HERALD_REMOVER_SPLIT=0 (the whole pool to the explosions, as before).
+HERALD_REMOVER_SPLIT = os.environ.get("POE2_HERALD_REMOVER_SPLIT", "1") != "0"
+
+
+def decay_pool_split(sources: list[tuple[str, float, float]], drains: list[tuple[str, float, float]]
+                     ) -> tuple[list[tuple[str, float, float]], float, str]:
+    """(MECHR58 row 1; see above) (`sources` scaled to what the explosions get, Decay a second the removers eat, how):
+    `sources` [(name, Decay a second, share on the boss)], `drains` [(remover, Decay removed a second while removing,
+    share of the fight it removes on the boss)]."""
+    inflict = sum(max(number(r), 0.0) * min(max(number(u), 0.0), 1.0) for _n, r, u in sources)
+    demand = sum(max(number(r), 0.0) * min(max(number(u), 0.0), 1.0) for _n, r, u in drains)
+    if not HERALD_REMOVER_SPLIT or inflict <= 0 or demand <= 0:
+        return list(sources), 0.0, ""
+    eaten = min(inflict, demand)
+    keep = (inflict - eaten) / inflict
+    parts = "; ".join(f"{n} {r:,.1f}/s x {min(max(number(u), 0.0), 1.0):.0%}" for n, r, u in drains if r * u > 0)
+    how = (f"the build's Decay remover(s) eat it first ({parts}: {demand:,.1f} a second against {inflict:,.1f} "
+           f"inflicted): {eaten:,.1f} a second to them, {inflict - eaten:,.1f} ({keep:.0%}) left for the explosions "
+           "(the remover drains as it goes, the presses take what is left: LOW-MEDIUM; MECHR58)")
+    return [(n, r * keep, u) for n, r, u in sources], eaten, how
+
+
 def herald_of_chayula_model(main: Skill | None, scored: str | None, sets: list[dict], decay: float, how: str,
                             chaos_resist: float = 0.0,
                             forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
@@ -20515,7 +20549,8 @@ HERALD_CHAYULA_GEM_ENTRY = "model-pbexport8-herald-of-chayula-gem"
 def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, float, float]], chaos_resist: float,
                                 main_name: str, node_held: bool = False,
                                 forbidden: set[str] = frozenset(), herald_main: bool = False,
-                                side: list[tuple[str, float]] = ()) -> tuple[float, list[dict]]:
+                                side: list[tuple[str, float]] = (),
+                                drains: list[tuple[str, float, float]] = ()) -> tuple[float, list[dict]]:
     """(added DPS, notes) of a socketed Herald of Chayula beside another main (see above): `level` the gem's, `hits`
     the main's non-Herald Attack hits a second on the boss, `other` the build's other Decay sources [(name, Decay a
     second, share on the boss)], `side` (MECHR47, REFBUILD1 row (f)) the build's OTHER non-Herald Attack skills'
@@ -20544,9 +20579,12 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
                                 "explosion consumes the build's Decay (AUDIT75 A67-120's rule, as the Acolyte node's): 0"),
                       "play": ""}]
     sources = [(HERALD_OF_CHAYULA, own, 1.0)] + others
+    parts = ", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources if r * u > 0) or "none"
+    sources, _eaten, split_how = decay_pool_split(sources, list(drains or ()))  # (MECHR58 row 1: the removers' share)
+    if split_how:
+        parts += "; " + split_how
     fed = sum(max(number(r), 0.0) * min(max(number(u), 0.0), 1.0) for _n, r, u in sources)
     dps = fed * HERALD_CHAYULA_PER_DECAY * (1 - number(chaos_resist) / 100)
-    parts = ", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources if r * u > 0) or "none"
     return dps, [{
         "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": HERALD_CHAYULA_GEM_ENTRY,
         "basis": ((f"{main_name} is a Herald: none of the gem's Decay from its hits (AUDIT97 A67-338); "
