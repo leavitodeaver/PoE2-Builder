@@ -7970,6 +7970,164 @@ def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list
     return models.fan_the_flames_model(parts)
 
 
+def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None = None) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Sandblast's own Sand Disk hits (REFBUILD1 row k: mechr1.sandblast_disk_model's note): each
+    enabled group beside the main whose active skill is Sandblast, read on its Sand Disk set (useRates' row for that
+    set: Speed, TotalDPS, Duration), at the uses its press scale grants (none: 0, said), less what its Full DPS entry
+    already counts at that scale. A main Sandblast is left as PoB scores it (no change: a named gap).
+    (REFBUILD2 row 2) The disk's hits' Ignite / Bleed too: refbuild2.disk_ailment_model on its Sand Disk set's setRates
+    row, against the build's own (the main skill's ailment DPS in `stats`, or Full DPS's Best row at its press scale)."""
+    from builder.search import refbuild2
+
+    press = getattr(build.objective, "press_scales", None) or {}
+    main_index = build.call("groups")["mainSocketGroup"]
+    total, notes, entries = 0.0, [], None
+    for group in build.groups():
+        if not group.get("enabled", True) or group.get("index") == main_index:
+            continue
+        skills = group.get("skills") or []
+        active = int(group.get("mainActiveSkill") or 1)
+        if not 0 < active <= len(skills) or skills[active - 1].get("name") != mechr1.SANDBLAST:
+            continue
+        labels = skills[active - 1].get("statSets") or []
+        at = next((i for i, label in enumerate(labels, 1) if label == "Sand Disk"), None)
+        if at is None:
+            continue
+        row = next(iter(build.call("useRates", indices=[group["index"]], actives=[active], statSets=[at])["rates"]),
+                   None) or {}
+        speed = models.number(row.get("speed"))
+        total_dps = models.number(row.get("totalDPS") or row.get("TotalDPS"))
+        hit = total_dps / speed if speed > 0 else 0.0
+        duration = models.number(row.get("duration")) or mechr1.SANDBLAST_SECONDS * (models.number(row.get("durationMod"))
+                                                                                       or 1.0)
+        scale = models.number(press.get(mechr1.SANDBLAST, 0.0))
+        if entries is None:
+            entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+        pob = sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
+                  if e.get("name") == mechr1.SANDBLAST)
+        added, note = mechr1.sandblast_disk_model(speed * scale, duration, hit, pob * scale)
+        total += added
+        notes += [note] if note else []
+        # (REFBUILD2 row 2: the disk's Ignite / Bleed at its hits a second; PoB's Sand Disk set row, one hit a use)
+        set_row = next((x for x in build.call("setRates", index=group["index"], active=active)["sets"] or []
+                        if x.get("label") == "Sand Disk"), None) or {}
+        own, own_stacks = {}, {}
+        for ail, best in (("Ignite", "Best Ignite DPS"), ("Bleed", "Best Bleed DPS")):
+            counted = [models.number(e.get("dps")) * models.number(press.get(models.press_key(best, e.get("source")), 1.0))
+                       for e in entries if e.get("name") == best]
+            main_dps = models.number((stats or {}).get(f"{ail}DPS"))
+            own[ail] = max([main_dps] + counted)
+            # (FIXUP13, AUDIT106 A67-500, an OVERCOUNT) the stacks the main's own ailment holds, for the shared cap of a
+            # stacking one: PoB's stack potential x its cap; None (filling the cap) when another source's row is larger
+            ail_cap = models.number(set_row.get(f"{ail}StacksMax"))
+            if ail_cap > 1.0 and own[ail] > 0:
+                read = build.call("stats", fields=[f"{ail}DPS", f"{ail}StackPotential", f"{ail}StacksMax"])
+                main_dps = main_dps or models.number(read.get(f"{ail}DPS"))
+                stacks = (models.number(read.get(f"{ail}StackPotential"))
+                          * (models.number(read.get(f"{ail}StacksMax")) or 1.0))
+                own_stacks[ail] = stacks if stacks > 0 and main_dps >= own[ail] else None
+
+        def disk_ailments(uses):
+            return refbuild2.disk_ailment_model(set_row, min(1.0, uses * duration) / mechr1.DISK_HIT_S
+                                                if uses > 0 else 0.0, own, own_stacks)
+
+        ail_added, ail_note = disk_ailments(speed * scale)
+        total += ail_added
+        notes += [ail_note] if ail_note else []
+        if models.PLAYER_TIME and mechr1.SANDBLAST in press:
+            # (the player-time ledger's pay at the ASKED uses, as press_add reads it; press_add itself keeps a 0 forever
+            # once the ledger grants the press nothing, since its model then reads no uses: the disk could never win
+            # time. The asked uses: the search's chosen rate / once per its duration, conditions.skill_use_rate)
+            plain = next(iter(build.call("useRates", indices=[group["index"]], actives=[active])["rates"]), None) or {}
+            asked = conditions_mod.skill_use_rate(plain, models.press_choices(build))[0]
+            pay = mechr1.sandblast_disk_model(asked, duration, hit, pob * asked / speed if speed > 0 else 0.0)[0]
+            pay += disk_ailments(asked)[0]  # (REFBUILD2 row 2)
+            adds = build.__dict__.setdefault("press_adds_next", {})
+            adds[(group["index"], "SandblastDisk")] = adds.get((group["index"], "SandblastDisk"), 0.0) + pay
+    return total, notes
+
+
+def ready_entries_granted(build: Build, main: models.Skill | None, stats: dict) -> dict[str, tuple[float, str]]:
+    """(REFBUILD2) {Ready Stance entering skill: (uses a second, how)} at the uses the build GETS: a pressed skill at its
+    PoB rate x the press scale the player-time ledger grants (REFBUILD1 58dc94743: a press asked but granted 0 enters
+    nothing), else buried._uses's reading (the main's own share, or the group's rate)."""
+    from builder.preview import buried as rb2_buried
+
+    press = getattr(build.objective, "press_scales", None) or {}
+    out = {}
+    for name in r10_models10.READY_ENTERS:
+        if main is not None and name == main.name:
+            continue
+        uses, how, row = rb2_buried._uses(build, main, stats, name)
+        if name in press and row:
+            uses = number(row.get("speed")) * number(press.get(name))
+            how = f"pressed at x{number(press.get(name)):.2f} of its {number(row.get('speed')):.2f}/s"
+        if uses > 0:
+            out[name] = (uses, how)
+    return out
+
+
+def ttr_tear(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Tear Through Reality's Readied uses performing the Tear (REFBUILD2 row 1; refbuild2's
+    module note). The TTR group scored as the main (its share of the fight; the Flammability raise divided out) or else
+    the first enabled side TTR group that isn't a same-name copy (its granted press scale; the copy takes no name-keyed
+    press: mechr1.name_copy_groups). The Readied share: r10_models10.readied_share's r for a main TTR; for a side TTR the
+    entries left after the main's Readied uses (when the main reads Readied lines) and the side stance-set groups' takes
+    (build.side_stance_taken, MECHR27's block), over its granted uses."""
+    from builder.search import refbuild2
+
+    taken = number(getattr(build, "side_stance_taken", 0.0))
+    build.side_stance_taken = 0.0  # (MECHR27's block adds this resolve's takes before this reads; reset for the next)
+    groups = [g for g in build.groups() if g.get("enabled") is not False]
+    main_index = build.call("groups")["mainSocketGroup"]
+    copies = mechr1.name_copy_groups(build.groups())
+
+    def ttr_active(g):
+        skills = g.get("skills") or []
+        active = int(g.get("mainActiveSkill") or 1)
+        ok = 0 < active <= len(skills) and skills[active - 1].get("name") == refbuild2.TTR
+        return active if ok and {refbuild2.DASH, refbuild2.TEAR} <= set(skills[active - 1].get("statSets") or []) else None
+
+    group = next((g for g in groups if g.get("index") == main_index and ttr_active(g)), None)
+    is_main = group is not None and main is not None and main.name == refbuild2.TTR
+    if not is_main:
+        group = next((g for g in groups if g.get("index") != main_index and g.get("index") not in copies
+                      and ttr_active(g)), None)
+    if group is None:
+        return 0.0, []
+    active = ttr_active(group)
+    sets = {s.get("label"): s for s in build.call("setRates", index=group["index"], active=active)["sets"] or []}
+    dash, tear = sets.get(refbuild2.DASH), sets.get(refbuild2.TEAR)
+    if not dash or not tear:
+        return 0.0, []
+    speed = number(dash.get("Speed"))
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[active])["rates"]), None) or {}
+    enter = ready_entries_granted(build, main, stats)
+    if is_main:
+        uses = number(models.at_main_share(stats).get("Speed"))
+        p = min(1.0, uses / speed) if speed > 0 else 0.0
+        lift = number((getattr(build, "flammability_scale", None) or (1.0, ""))[0]) or 1.0
+        r, _, how = r10_models10.readied_share(main.name, uses, enter)
+    else:
+        press = getattr(build.objective, "press_scales", None) or {}
+        p = number(press.get(refbuild2.TTR)) if refbuild2.TTR in press else 1.0
+        uses = speed * p
+        lift = 1.0
+        spent = taken
+        main_how = ""
+        if main is not None and r10_models10.readied_lines(r10_models10.build_lines(build)):
+            m_used = r10_models10.readied_share(main.name, number(models.at_main_share(stats).get("Speed")), enter)[1]
+            spent += m_used
+            main_how = f", {m_used:.3f}/s Readied {main.name} uses"
+        e = sum(v for v, _ in enter.values())
+        left = max(e - spent, 0.0)
+        r = min(1.0, left / uses) if uses > 0 else 0.0
+        how = (", ".join(f"{n} {v:.2f}/s ({h})" for n, (v, h) in enter.items()) or "no Ready Stance entering skill used")
+        how += f": {left:.3f} entries/s left (less the side stance sets' {taken:.3f}/s{main_how}) for its {uses:.2f} uses/s"
+    added, note = refbuild2.tear_model(r, p, dash, tear, lift, number(row.get("IgniteDuration")), how)
+    return added, [note] if note else []
+
+
 def persistent_ground(build: Build, group, name: str, base_seconds: float, seconds: float | None = None,
                       contains: bool = False) -> tuple[float, bool, float]:
     """(MECH113; the manager's item 5: ONE Persistent Ground reader for MECH-A's Gas Arrow clouds and MECH-B's Sniper /
@@ -14282,6 +14440,8 @@ class Assumptions:
                     mr27ss_had = mr27ss_left[mr27ss_kind]
                     # (MECHR28 row 2: each side group spends the entries it takes; the next one shares what is left)
                     mr27ss_share = mechr1.take_stance_share(mr27ss_left, mr27ss_kind, mr27ss_u)
+                    # (REFBUILD2: the Ready Stance entries these side uses spend, for ttr_tear, which reads after)
+                    build.side_stance_taken = number(getattr(build, "side_stance_taken", 0.0)) + mr27ss_share * mr27ss_u
                     mr27ss_mods, mr27ss_note = mechr1.side_stance_more(
                         mr27ss_skill, mr27ss_label,
                         build.call("setRates", index=mr27ss_i, active=mr27ss_act,
@@ -15153,6 +15313,42 @@ class Assumptions:
                 for spc_text, spc_gain in spc_gains.items():
                     spc_prev = consume_gains.get(spc_text)
                     consume_gains[spc_text] = ((spc_prev[0] + spc_gain[0], f"{spc_prev[1]}; {spc_gain[1]}") if spc_prev else spc_gain)
+                # (REFBUILD1: a side PARRIED_SETS consumer's own Explosion at the Parried it takes; mechr1.SIDE_EXPLOSION_ENTRY)
+                spc_takes = mechr1.side_parried_takes(spc_applied, spc_eaten, [h for _, _, h in spc_side])
+                spc_by_index = {g["index"]: g for g in build.groups()}
+                spc_boom = []
+                for (spc_i, spc_name, spc_key), spc_take in zip(spc_where, spc_takes):
+                    if spc_key != spc_name or spc_name not in models.PARRIED_SETS or spc_take <= 0:
+                        continue
+                    spc_skills = (spc_by_index.get(spc_i) or {}).get("skills") or []
+                    spc_at = next((n for n, s in enumerate(spc_skills, 1) if s.get("name") == spc_name), None)
+                    spc_labels = (spc_skills[spc_at - 1].get("statSets") or []) if spc_at else []
+                    spc_extra = models.PARRIED_SETS[spc_name][1]
+                    if spc_extra not in spc_labels:
+                        continue
+                    spc_x = next(iter(build.call("useRates", indices=[spc_i], actives=[spc_at],
+                                                 statSets=[spc_labels.index(spc_extra) + 1])["rates"]), None) or {}
+                    spc_speed = number(spc_x.get("speed"))
+                    spc_hit = number(spc_x.get("totalDPS") or spc_x.get("TotalDPS")) / spc_speed if spc_speed > 0 else 0.0
+                    # the takes read the consumer's ASKED uses (skill_use_rate, as side_parried_consumes): the headline
+                    # counts the explosions at the presses the player-time ledger GRANTS (its press scale x PoB's speed x
+                    # hit chance), the ledger's pay records them at the asked uses (as press_add would, which keeps a 0
+                    # forever once a press is granted nothing)
+                    spc_press = getattr(build.objective, "press_scales", None) or {}
+                    if spc_name in spc_press:
+                        spc_plain = spc_rows.get((spc_i, spc_name)) or {}
+                        spc_granted = (number(spc_plain.get("speed")) * number(spc_press.get(spc_name))
+                                       * models.hit_fraction({"HitChance": spc_plain.get("hitChanceUse")}))
+                        if models.PLAYER_TIME:
+                            spc_adds = build.__dict__.setdefault("press_adds_next", {})
+                            spc_key2 = (spc_i, "SideParriedExplosion")
+                            spc_adds[spc_key2] = spc_adds.get(spc_key2, 0.0) + spc_take * spc_hit
+                        spc_take = min(spc_take, spc_granted)
+                    spc_boom.append((f"{spc_name} (group {spc_i})", spc_take, spc_hit))
+                spc_added, spc_note = mechr1.side_explosion_note(spc_boom)
+                if spc_added > 0:
+                    hand_mods = hand_mods + [models.added_input("SideParriedExplosions", spc_added)]
+                    hand_notes = hand_notes + [spc_note]
                 hand_notes = hand_notes + [{
                     "label": "Parried consumed beside the main skill (Frenzy Charges / Blood Stance)*",
                     "value": ", ".join(spc_rows_how),
@@ -15763,6 +15959,12 @@ class Assumptions:
         flames, flames_notes = fan_the_flames(build, main)  # (GEM23: on hits vs an Ignited boss; PoB's entry out of Full DPS)
         hand_mods += [models.added_input("FanTheFlames", flames)] if flames > 0 else []
         hand_notes += flames_notes
+        disk, disk_notes = sandblast_disk(build, main, stats)  # (REFBUILD1 row k: Sandblast's disk hits every 0.15 s while up)
+        hand_mods += [models.added_input("SandblastDisk", disk)] if disk > 0 else []
+        hand_notes += disk_notes
+        tear, tear_notes = ttr_tear(build, main, stats)  # (REFBUILD2 row 1: TTR's Readied uses slash the Tear; signed)
+        hand_mods += [models.added_input("TTRTear", tear)] if abs(tear) > 1e-9 else []
+        hand_notes += tear_notes
         for note in flames_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
         static, static_notes = static_shocks(build, main)  # (MECH112: pulses from the Static Shock on the boss)
