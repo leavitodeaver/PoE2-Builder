@@ -14567,6 +14567,30 @@ class Assumptions:
                     if mr48sc_note:
                         hand_mods = hand_mods + mr48sc_mods
                         hand_notes = hand_notes + [mr48sc_note]
+                        # (MAINRULE4 row 3; REFBUILD3's SEARCHB32 row (D), THE USER: Cyclone "does a ton when I'm in
+                        # blood and sand stance from using a frenzy charge with gladiator's") the share table: the
+                        # skills whose stance entries enhance the channel prime that part of its entry, each by its
+                        # entries a second (stance_entries alone; the entries a stance-set side group above spent
+                        # first are not taken out by maker: a LABELLED estimate). The table only, never the score.
+                        mr4p_fac = re.match(r"x([0-9.]+)", str(mr48sc_note.get("value") or ""))
+                        mr4p_parts = {}
+                        for mr4p_n, mr4p_e in mr48sc_entering.items():
+                            mr4p_s, mr4p_b, _ = r10_models10.stance_entries({mr4p_n: mr4p_e})
+                            if mr4p_s + mr4p_b > 0:
+                                mr4p_parts[mr4p_n] = mr4p_s + mr4p_b
+                        if mr4p_fac and float(mr4p_fac.group(1)) > 1.0 and mr4p_parts:
+                            from builder.search import involvement as mr4p_inv
+
+                            mr4p_x = float(mr4p_fac.group(1))
+                            mr4p_inv.add_prime(build.objective, {
+                                "entry": mr48sc_skill, "source": mr48sc_skill, "excess": 1.0 - 1.0 / mr4p_x,
+                                "parts": mr4p_parts, "what": "Blood / Sand Stance",
+                                "how": (f"{mr48sc_skill}'s channel is x{mr4p_x:.3f} with the blood waves / sand disks "
+                                        f"of the stance entries it uses ({1.0 - 1.0 / mr4p_x:.0%} of its entry), split "
+                                        "by each skill's stance entries a second ("
+                                        + ", ".join(f"{k} {v / sum(mr4p_parts.values()):.0%}" for k, v in
+                                                    sorted(mr4p_parts.items(), key=lambda kv: -kv[1])) + ")")},
+                                f"mechr48-side-channel:{mr48sc_i}")
                     # (MECHR48 row 2, the manager 19 Dec 23:38: Prowess's press value counts the payoff it enables)
                     # each pressed Blood-and-Sand entering skill's pay gets this channel's gain from its own entries,
                     # read at its ASKED presses (press_add's scale-0 rule would hold a press granted 0 at 0 forever):
