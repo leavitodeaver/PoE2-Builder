@@ -6714,7 +6714,9 @@ class Search:
             # (ascendancy before supports: an ascendancy can grant a Remnant source (that build's: Into the Breach), and supports
             # swept before it scored all alike; a line's one pass of focus round 1 then ended support-less, POE2T220)
             ("ascendancy", self.tree.ascendancy_round, (deadline,)),  # (SEARCH37: the unlock trials' time)
-            ("supports", self.gems.optimize_supports, (deadline, 12, sweep or "supports" in self.kicked)),
+            # (SEARCHB40: with the quick coarse pass, the line's first supports step re-chooses the main's quick picks)
+            ("supports", functools.partial(coarse_fill.fine_supports, self) if coarse_fill.on() else
+             self.gems.optimize_supports, (deadline, 12, sweep or "supports" in self.kicked)),
             ("tree rebuild", self.tree_rebuild, (deadline,)),
             ("tree", self.tree.grow, (deadline,)),
             ("attributes", self.tree.attributes_round, ()),
@@ -7921,7 +7923,8 @@ def seed_numbers(objective: Any, stats: dict) -> dict:
 
 def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, seed: int = 0,
                   state: dict | None = None, goal: str | None = None, full: bool = False, curses: bool = False,
-                  last: bool = False, coarse: float = 0.0, coarse_probe: float = 0.0) -> dict:
+                  last: bool = False, coarse: float = 0.0, coarse_probe: float = 0.0,
+                  coarse_only: bool = False) -> dict:
     """`goal` overrides the request's (a balanced run's boss-DPS searches); the result's `value` is
     on that goal, so the run ranks results on its own goal from `dps` and `clear`. `full`: scored on PoB's Full
     DPS, as the delivered build is, the damaging non-main groups included (the run's focus stage)."""
@@ -7931,15 +7934,26 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     search = Search(engine, report, payload, skeleton, seed, goal=goal, full=full)
     start = floor = seed_start = None
     coarse_row = None
+    only = coarse_only and state is not None and coarse_fill.on()  # (SEARCHB38: run.py's coarse round)
     if state is not None:
         search.load(state)
         if full:
             search.include_in_full_dps()
-        if coarse > 0 and coarse_fill.on():
+        if only:
+            # (SEARCHB38, THE USER 18 Dec: "a coarse pass that goes thru each part of the build and fills in everything
+            # ... after that's done, then the fine pass starts") run.py's coarse round: this task runs ONLY the coarse
+            # pass, pass after pass until the line is whole (or no pass gains, or its seconds end); no fine step
+            from builder.pob.pool import Cancelled as _Cancelled
+
+            try:
+                coarse_row = coarse_fill.until_whole(search, deadline, "round")
+            except _Cancelled:
+                coarse_row = None
+        elif coarse > 0 and coarse_fill.on():
             # (SEARCHB34, THE USER 18 Dec: coarse first, then fine) every open part of the line's build filled before the
             # fine pass's steps; before a restarted line's floor, so the floor it never falls below is the whole build
             coarse_row = coarse_fill.coarse_pass(search, min(deadline, clock.now() + coarse), "task")
-        if state.get("restarted"):
+        if state.get("restarted") and not only:
             # A line restarted from the best line's state (run.restart_behind) starts with a kick from its own rng:
             # the search is deterministic from a state until its first kick, which a 235 s round seldom reaches, so
             # copies did the same work (2b75b POE2T649 and POE2T654: all five round-3 tasks the same evals and DPS).
@@ -7967,27 +7981,28 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         search.overrun["setup"] = round(clock.now() - deadline, 2)
     from builder.pob.pool import Cancelled
 
-    try:
-        if curses:  # (SEARCH29, the manager 19 Nov 06:50: the seeded curse trial once per RUN: run.py flags one task)
-            search.gems.curse_task = True
-            search.step("curses", search.gems.curse_round, deadline)
-        regrow = LINE_REGROW and last  # (SEARCH35: the line's last focus task; run.py's `last`)
-        jewels_module.last_task_round(search, last, seconds, deadline)  # (JEWEL10: POE2_SEARCH_JEWEL_LAST_TASK, OFF)
-        # (SEARCHB34, COARSE_PROBES: a probe keeps `coarse_probe` seconds at its end to coarse-fill its line, so the
-        # halving cut ranks whole builds; run.py sizes it from the last round's measured coarse seconds)
-        probe_fill = coarse_probe if coarse_probe > 0 and coarse_fill.probes_on() else 0.0
-        search.run(deadline - (LINE_REGROW_SHARE * seconds if regrow else 0.0) - probe_fill, best=start or floor,
-                   weigh_floor=SEED_WEIGHED and (start or floor) is not None)
-        if regrow:
-            search.step("line regrow", search.line_regrow, deadline - probe_fill)
-        if probe_fill:
-            coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (the passes ran before these picks)
-            coarse_row = coarse_fill.coarse_pass(search, deadline, "probe")
-    except Cancelled:
-        kept = start or floor
-        if kept is not None and kept["score"] > search.build.score:
-            search.build.restore(kept)
-        search.keep_feasible()
+    if not only:  # (SEARCHB38: a coarse-round task runs no fine step)
+        try:
+            if curses:  # (SEARCH29, the manager 19 Nov 06:50: the seeded curse trial once per RUN: run.py flags one task)
+                search.gems.curse_task = True
+                search.step("curses", search.gems.curse_round, deadline)
+            regrow = LINE_REGROW and last  # (SEARCH35: the line's last focus task; run.py's `last`)
+            jewels_module.last_task_round(search, last, seconds, deadline)  # (JEWEL10: POE2_SEARCH_JEWEL_LAST_TASK, OFF)
+            # (SEARCHB34, COARSE_PROBES: a probe keeps `coarse_probe` seconds at its end to coarse-fill its line, so the
+            # halving cut ranks whole builds; run.py sizes it from the last round's measured coarse seconds)
+            probe_fill = coarse_probe if coarse_probe > 0 and coarse_fill.probes_on() else 0.0
+            search.run(deadline - (LINE_REGROW_SHARE * seconds if regrow else 0.0) - probe_fill, best=start or floor,
+                       weigh_floor=SEED_WEIGHED and (start or floor) is not None)
+            if regrow:
+                search.step("line regrow", search.line_regrow, deadline - probe_fill)
+            if probe_fill:
+                coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (the passes ran before these picks)
+                coarse_row = coarse_fill.coarse_pass(search, deadline, "probe")
+        except Cancelled:
+            kept = start or floor
+            if kept is not None and kept["score"] > search.build.score:
+                search.build.restore(kept)
+            search.keep_feasible()
     coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (SEARCHB34: the fine pass reached them)
     summary = search.summary()
     if coarse_row is not None:

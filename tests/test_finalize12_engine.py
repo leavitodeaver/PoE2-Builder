@@ -71,4 +71,8 @@ def test_support_reservation_reads_pobs_flat_spirit_and_attribute_requirements(c
     assert blue >= 5 and blue % 5 == 0 and out["Energy Retention"]["reqInt"] == blue
     assert out["Bloodthirst"]["reqInt"] == 0 and out["Bloodthirst"]["reqStr"] >= 5
     for v in out.values():
-        assert {"reqStr", "reqDex", "reqInt", "spiritFlat", "multiplier", "color"} <= set(v)
+        assert {"reqStr", "reqDex", "reqInt", "spiritFlat", "multiplier", "color", "reservation"} <= set(v)
+    # (SEARCHB41 row 3) the support's own Reservation Multiplier, apart from its Cost Multiplier: Durability I carries
+    # reservationMultiplier 10 in the 1.0 data (poe2db: "Reservation Multiplier: 110%"); Boundless Energy I none
+    more = search.build.call("supportReservation", names=["Durability I"])["supports"]
+    assert float(more["Durability I"]["reservation"]) == 10 and float(out["Boundless Energy I"]["reservation"]) == 0
