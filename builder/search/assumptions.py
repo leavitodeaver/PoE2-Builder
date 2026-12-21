@@ -21834,9 +21834,12 @@ class Assumptions:
         state = demon_form_state(build, skills, main)
         if state is None:
             build.demon_form, build.demon_offset = None, 0.0
+            setattr(build, models.FORM_WAITS, {})
             return [], []
         share, stacks, pob = state["share"], state["stacks"], state["pob"]
         build.demon_form = (share, state["how"])
+        # (MECHR55 row 3, models.FORM_WAITS' note) its cooldown waits out the stint: a round behind for the readers
+        setattr(build, models.FORM_WAITS, {DEMON_FORM: state["stint"]} if models.FORM_WAIT and share > 0 else {})
         offset = (stacks - pob) if share > 0 else 0.0
         build.demon_offset = offset
         mods = [models.raw_mod("Multiplier:DemonFlameStacks", "BASE", offset)] if abs(offset) > 1e-9 else []
@@ -32573,8 +32576,9 @@ def demon_form_state(build, skills: list[dict], main: str | None) -> dict | None
              f"Life recovery {back + per_stack * now:,.1f}/s before the form: {net:,.1f}/s out of the form. {how}"
              + (f"; at the fight's start (a start value for the real-fight average, A47-15): {start[2]} (the boss's "
                 f"shortest usable arrival gap, {walk:g} s (bank.USABLE); row, entered as the boss appears: 0)" if start else ""))
+    # (MECHR55 row 3) the stint's seconds and the cooldown, for the use-rate readers (DEMON_FORM_WAIT's note)
     return {"share": share, "stacks": stacks, "pob": pob, "how": how, "basis": basis,
-            "start": start[0] if start else 0.0}
+            "start": start[0] if start else 0.0, "stint": stint, "cooldown": cooldown}
 
 
 # (MECHC87; MECHC86's finding of 2 Dec 17:46, a possible OVERCOUNT) DEMON_WALK_ROOM: "use a Skill that isn't a Spell"

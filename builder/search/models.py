@@ -37827,10 +37827,25 @@ class PressChoices(dict):
     uses the player-time ledger GRANTED, PRESS_FIT, only those below 1}) for conditions.skill_use_rate. A plain copy
     ({**choices}, dict(choices)) drops them: the asked rate, as before."""
     fits: dict[str, float]
+    waits: dict[str, float]  # (MECHR55 row 3: FORM_WAITS' note)
 
-    def __init__(self, *args, fits: dict[str, float] | None = None, **kw):
+    def __init__(self, *args, fits: dict[str, float] | None = None, waits: dict[str, float] | None = None, **kw):
         super().__init__(*args, **kw)
         self.fits = dict(fits or {})
+        self.waits = dict(waits or {})
+
+
+# (MECHR55 row 3; MECHR53 / MECHR54's open (d), an OVERCOUNT of Demon Form's uses) Demon Form's cooldown doesn't recover
+# while you are in the form (its stat set's demon_transformation_cooldown_does_not_tick, which PoB maps to nothing, so
+# useRates has no cooldownWaitsBuff for it: MECHR52's carrier list), and the form lasts the stint
+# Assumptions.demon_form_state works out from the build (its Life, Life recovery less the boss's hits, the Life lost per
+# Demonflame, the non-Spell presses that revert it: recovery.demon_form_cycle). So it is entered once each cooldown +
+# stint, not each cooldown: conditions.skill_use_rate's cycle takes the stint from press_choices' `waits`
+# ({"Demon Form": stint}, set on the build by Assumptions.demon_form, a round behind like the ledger's fits). A stint of
+# the whole fight is one entry (0 a second). Not set where the form can't be kept (share 0): read as before there (named).
+# POE2_FORM_WAIT=0: as before (each cooldown).
+FORM_WAIT = os.environ.get("POE2_FORM_WAIT", "1") != "0"
+FORM_WAITS = "form_waits"  # (the build attribute: {skill name: seconds its cooldown waits in the form})
 
 
 # (MECHR11 row 3; MECHR10's UNVERIFIED point, an OVERCOUNT where two or more pressed groups together ask more than the
@@ -37864,15 +37879,16 @@ def press_choices(build, raw: bool = False) -> dict[str, float]:
     if not raw and PRESS_RATE_FIT:
         fit = getattr(build, PRESS_RATE_FIT_ATTR, None) or {}
         got = {k: v * max(0.0, min(1.0, number(fit[k]))) if k in fit else v for k, v in got.items()}
+    waits = (getattr(build, FORM_WAITS, None) or {}) if FORM_WAIT else {}  # (MECHR55 row 3)
     if not LEDGER_GRANTED_READS:
-        return got
+        return PressChoices(got, waits=waits) if waits else got
     scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
     fits = {k[len(PRESS_FIT):]: min(max(number(v), 0.0), 1.0) for k, v in scales.items()
             if isinstance(k, str) and k.startswith(PRESS_FIT) and number(v) < 1.0 - 1e-9}
     for name, fit in (getattr(build, PRESS_MANA_HELD, None) or {}).items():  # (MECHR23: PRESS_MANA_HELD's note)
         if isinstance(name, str) and 0.0 <= number(fit) < 1.0 - 1e-9:
             fits[name] = min(fits.get(name, 1.0), number(fit))
-    return PressChoices(got, fits=fits)
+    return PressChoices(got, fits=fits, waits=waits)
 
 
 # (MECHR47, MECHR46's round-3 design; the manager 19 Dec 18:30 row 1) press choices are keyed by skill NAME, so a side

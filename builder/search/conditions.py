@@ -818,7 +818,21 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
     repeats = number(rate.get("repeats")) or 1.0
     low = False
     fight_k = 1.0
-    if cooldown > 0:
+    # (MECHR55 row 3, models.FORM_WAITS' note) Demon Form: its cooldown waits out its stint in the form
+    form = number((getattr(choices, "waits", None) or {}).get(rate.get("name"))) if cooldown > 0 else 0.0
+    if form == math.inf:
+        return 0.0, (f"once: its stint lasts the whole fight (its {cooldown:.2f} s cooldown doesn't recover in the "
+                     "form)"), False
+    if form > 0:
+        cooldown += form
+    if cooldown > 0 and form > 0:
+        each = repeats / cooldown
+        why = (f"once each {cooldown:.2f} s: its {cooldown - form:.2f} s cooldown, which doesn't recover during its "
+               f"{form:.2f} s in the form")
+        fight_each, fight_why = fight_ramp.cooldown_fight_rate(rate, each, cooldown)
+        fight_k = fight_each / each if each > 0 else 1.0
+        why += fight_why
+    elif cooldown > 0:
         wait = models.buff_wait(rate)  # (MECHR52: models.BUFF_WAIT)
         each, why = repeats / cooldown, (f"its {cooldown:.2f} s cooldown" if cooldown == number(rate.get("cooldown"))
                                          else f"its {cooldown - wait:.2f} s cooldown, which doesn't recover during its "
