@@ -360,17 +360,17 @@ def test_karui_needs_the_builds_warcries(monkeypatch):
 
 
 def test_vaal_fields_and_the_ezomyte_curse(monkeypatch):
-    from builder.search import conditions
-
-    monkeypatch.setattr(conditions, "ground_stay", lambda stats, radius, seconds, per_second, still=0.0: (0.5, 0.4, "how"))
+    # (GEMR42, A67-509) the boss's escape from the field, read once (vaal_field_escape), weighs each field second
+    monkeypatch.setattr(knight, "vaal_field_escape", lambda stats, radius=2.0: (0.1, 0.2, "how"))
     row, added, uses, stands, _ = _standard(monkeypatch, "Vaal Standard")
     # (GEMR41, RESEARCH131 Q5: an OVERCOUNT before) a field stands 4 s from its forming: the opening pair, then one every
     # 8 s over recovery, over each Banner's window; the old "whenever the Banner stands" reading is a row
     recovery = knight._recovery(_build())[0]
     timed = min(1.0, uses * knight.vaal_field_cover(stands, 4.0, 8.0 / recovery))
     assert timed < min(1.0, uses * stands)
-    assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(timed * 0.5 * 10.1 * knight.VAAL_DOT_GROWTH,
-                                                                           abs=1)
+    up = min(1.0, uses * knight.vaal_field_exposure(stands, 4.0, 8.0 / recovery, 0.1))
+    assert up < timed
+    assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(up * 10.1 * knight.VAAL_DOT_GROWTH, abs=1)
     old = min(1.0, uses * stands) * 10.1 * knight.VAAL_DOT_GROWTH
     assert f"{old:,.1f}" in row["basis"] and "RESEARCH131" in row["basis"] and "Plant the Banner" in row["play"]
     row, _, _, _, _ = _standard(monkeypatch, "Ezomyte Standard")
