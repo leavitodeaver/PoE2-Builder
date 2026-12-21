@@ -2344,7 +2344,7 @@ def test_explosive_transmutations_trigger_assumption_keeps_the_explosions_runic_
                      .read_text(encoding="utf-8"))["rows"][0]
     request = BuildRequest.model_validate(row["request"])
     payload = make_payload(request)
-    skeleton = enumerate_skeletons(Context(payload), [request.main_skill])[0][0]
+    skeleton = enumerate_skeletons(Context(payload), request.require.skills[:1])[0][0]  # (MAINRULE2: main_skill folds into require.skills)
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
     build = search.build
@@ -2404,7 +2404,7 @@ def test_runic_ward_regeneration_holds_the_transmutation_explosions(engine):
                      .read_text(encoding="utf-8"))["rows"][0]
     request = BuildRequest.model_validate(row["request"])
     payload = make_payload(request)
-    skeleton = enumerate_skeletons(Context(payload), [request.main_skill])[0][0]
+    skeleton = enumerate_skeletons(Context(payload), request.require.skills[:1])[0][0]  # (MAINRULE2: main_skill folds into require.skills)
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
     build = search.build
