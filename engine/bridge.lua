@@ -4911,7 +4911,10 @@ local function setImpale(env)
 	local chance = math.min(100, math.max(0, mods:Sum("BASE", cfg, "ImpaleChance")))
 	local crit = math.min(100, math.max(0, mods:Sum("BASE", critCfg, "ImpaleChance")))
 	-- (the Extracting share is published for every Attack, Impaling or not: it Extracts other skills' Impales)
-	local attack = (skill.skillFlags and skill.skillFlags.attack) or (skill.skillTypes and skill.skillTypes[SkillType.Attack])
+	-- (MECHR54 row 1) current PoB keeps the flags on the stat set (CalcActiveSkill 170-177); skill.skillFlags is v0.23's
+	-- and nil there, so bothWeaponAttack read nil and a dual wielder's weapon-local Impale lines read the main hand's only
+	local flags = skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags or { }
+	local attack = flags.attack or (skill.skillTypes and skill.skillTypes[SkillType.Attack])
 	-- (R10 MODEL23: the item lines' Impale counts, the parse hook's note at the top of this file) "Impale N times" means
 	-- the hit always Impales, N times: a weapon's own line read through the main hand's cfg (PoB's MainHandAttack; the
 	-- off hand's is not read, the lower reading)
@@ -4974,7 +4977,7 @@ local function setImpale(env)
 	if attack and skill.weapon1Cfg then
 		local mh = mods:Sum("BASE", skill.weapon1Cfg, "LedgerImpaleExtraExtract") - mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract")
 		localExtra = mh
-		if skill.weapon2Cfg and skill.skillFlags and skill.skillFlags.bothWeaponAttack then
+		if skill.weapon2Cfg and flags.bothWeaponAttack then
 			local oh = mods:Sum("BASE", skill.weapon2Cfg, "LedgerImpaleExtraExtract") - mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract")
 			localExtra = (mh + oh) / 2
 		end
@@ -5013,7 +5016,7 @@ local function setImpale(env)
 		local share = mods:Sum("BASE", cfg, "LedgerImpaleElectrified") > 0 and 1 or 0
 		if share == 0 and attack and skill.weapon1Cfg then
 			share = mods:Sum("BASE", skill.weapon1Cfg, "LedgerImpaleElectrified") > 0 and 1 or 0
-			if skill.weapon2Cfg and skill.skillFlags and skill.skillFlags.bothWeaponAttack then
+			if skill.weapon2Cfg and flags.bothWeaponAttack then
 				share = (share + (mods:Sum("BASE", skill.weapon2Cfg, "LedgerImpaleElectrified") > 0 and 1 or 0)) / 2
 			end
 		end
@@ -6985,7 +6988,11 @@ function bridge.installFeral()
 		w1.asThoughUsing = using
 		local ok, result = pcall(buildModList, env, activeSkill, ...)
 		w1.asThoughUsing = before
-		activeSkill.ledgerFeral = ok and not (activeSkill.skillFlags and activeSkill.skillFlags.disable) or nil
+		-- (MECHR54 row 1) the disable PoB set while the list was built sits on the mode's stat set (CalcActiveSkill 431-437)
+		local set = activeSkill.activeEffect and (env.mode == "CALCS" and activeSkill.activeEffect.statSetCalcs
+			or activeSkill.activeEffect.statSet)
+		local flags = activeSkill.skillFlags or (set and set.skillFlags) or { }
+		activeSkill.ledgerFeral = ok and not flags.disable or nil
 		if not ok then
 			error(result, 0)
 		end
@@ -11733,7 +11740,7 @@ function bridge.useRates(args)
 			-- with a BASE TotemDuration, at that skill's own TotemDuration modifiers, rounded to the server tick as
 			-- CalcOffence 2128-2131 does; totemDurationFrom names it
 			local totemDuration, totemDurationFrom = type(output.TotemDuration) == "number" and output.TotemDuration or nil, nil
-			if (totemDuration or 0) <= 0 and ((skill.skillFlags and skill.skillFlags.totem)
+			if (totemDuration or 0) <= 0 and ((skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags or { }).totem
 					or (type(output.TotemLife) == "number" and output.TotemLife > 0)) then  -- (the Slam: TotemLife, no totem flag)
 				for _, other in ipairs(env.player.activeSkillList or { }) do
 					if other ~= skill and other.socketGroup == skill.socketGroup and other.skillModList then
@@ -11977,7 +11984,8 @@ function bridge.useRates(args)
 					return total ~= 0 and jsonNumber(total) or nil
 				end)()
 				entry.cooldownTriggered = ((skill.skillTypes and skill.skillTypes[SkillType.Triggered])
-					or (skill.skillFlags and skill.skillFlags.triggered) or (skill.skillData and skill.skillData.triggered))
+					or (skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags or { }).triggered
+					or (skill.skillData and skill.skillData.triggered))
 					and true or nil
 				entry.cooldownChannel = (skill.skillTypes and skill.skillTypes[SkillType.Channel]) and true or nil
 				entry.cooldownNoLimit = skill.skillModList:Flag(skill.skillCfg, "CooldownDoesNotLimitSkillSpeed") and true or nil
@@ -12212,7 +12220,8 @@ function bridge.useRates(args)
 			end
 			if types[SkillType.Spell] then
 				entry.spell = true
-				entry.triggered = (types[SkillType.Triggered] or (skill.skillFlags and skill.skillFlags.triggered)) and true or nil
+				entry.triggered = (types[SkillType.Triggered] or (skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags or { }).triggered)
+					and true or nil
 				entry.channel = types[SkillType.Channel] and true or nil
 			end
 			if set and set.constantStats then
@@ -13225,7 +13234,9 @@ function bridge.setRates(args)
 			entry.BaseMultiplier = jsonNumber((level and level.baseMultiplier) or skillData.baseMultiplier or 1)
 			entry.GemLevel = effect and effect.level and jsonNumber(effect.level) or nil
 			-- (MECHR28, A67-433: a stacking DoT is scaled by the DPS multiplier, mechr1.side_stance_more)
-			entry.DotCanStack = (env.player.mainSkill.skillFlags or { }).DotCanStack and true or nil
+			-- (MECHR54 row 1: CalcOffence 6129-6130 sets it on the stat set's flags; mainSkill.skillFlags is v0.23's)
+			entry.DotCanStack = (env.player.mainSkill.skillFlags
+				or ((env.player.mainSkill.activeEffect or { }).statSet or { }).skillFlags or { }).DotCanStack and true or nil
 			-- (MECHR30, AUDIT105 A67-438) the set's hit base before modifiers: every type's (skill + added flat) x added
 			-- and base multipliers, CalcOffence 4135-4138's <Type>MinBase / MaxBase, summed as a mean (top level only:
 			-- a spell's; models.pact_press_model scales the Pact's Life part by AverageDamage over it)
@@ -13671,7 +13682,15 @@ function bridge.activeSkills(args)
 			-- Bolt), which fire nothing ("The Ammunition Skill itself does not fire the Ammunition, only load it"); every
 			-- crossbow firing effect carries CrossbowSkill, the three without Projectile (Hailstorm Rounds, Siege Cascade,
 			-- Stormblast Bolts) firing upwards (checked: every PoB Skills/*.lua effect's skillTypes)
-			byTotem = ((activeSkill.skillFlags and activeSkill.skillFlags.totem) or types[SkillType.UsedByTotem]) and true or false,
+			-- (MECHR54 row 1) PoB's totem flag read from the stat set (activeSkill.skillFlags is v0.23's, nil), less the
+			-- skills that PLACE the totem: Shockwave Totem, the Ballistas, Dark Effigy, Mortar Cannon and Ancestral Warrior
+			-- Totem carry the flag in baseFlags, but the player casts them (byTotem's readers mean "a totem uses it":
+			-- Cannons, Ready!'s totem speeds, the energy feeders, main_free; a placer's own rows read totemLimit). Every
+			-- other flag carrier has UsedByTotem too (checked: PoB Data/Skills baseFlags / addFlags totem, POE2T36080), so
+			-- this reads as before for every skill today: a guard for a flag without the type
+			byTotem = (((activeSkill.skillFlags or (activeSkill.activeEffect.statSet or { }).skillFlags or { }).totem
+				and not (types[SkillType.SummonsTotem] or types[SkillType.SummonsAttackTotem]))
+				or types[SkillType.UsedByTotem]) and true or false,
 			projectileAttack = (types[SkillType.Attack] and (types[SkillType.Projectile] or types[SkillType.CrossbowSkill]
 				or types[SkillType.GroundTargetedProjectile])) and true or false,
 			hitsOnUse = hitsOnUse(effect, types),
@@ -15221,7 +15240,8 @@ function bridge.gemCounts()
 				totemLimit = skillModList and (skillModList:Override(skillCfg, "ActiveTotemLimit", "ActiveBallistaLimit")
 					or sum("ActiveTotemLimit", "ActiveBallistaLimit")) or 0,
 				minionLimitLines = sum("ActiveMinionLimit"),
-				minion = (activeSkill.minion ~= nil or (activeSkill.skillFlags and activeSkill.skillFlags.minion)) and true or false,
+				minion = (activeSkill.minion ~= nil or (activeSkill.skillFlags or ((activeSkill.activeEffect or { }).statSet
+					or { }).skillFlags or { }).minion) and true or false,  -- (MECHR54 row 1: the stat set's flags)
 			}
 		end
 	end
