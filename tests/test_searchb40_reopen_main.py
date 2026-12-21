@@ -107,6 +107,10 @@ def test_a_stop_mid_fill_puts_the_quick_set_back_and_goes_on():
     with pytest.raises(Stop):
         coarse_fill.fine_supports(s, 1e18)
     assert s.build.gems[1] == ["Main", "A", "B"] and s.gems.checkpoint is hook
+    # (SEARCHB41 row 2) a cut reopen isn't a re-choice: the line's next supports step tries again
+    assert s.coarse_parts[0].get("reopened") is None and s.coarse_parts[0]["reopen"] == "cut by the stop"
+    s.gems.optimize_supports = types.MethodType(Gems.optimize_supports, s.gems)
+    assert coarse_fill.fine_supports(s, 1e18) is True and s.coarse_parts[0]["reopened"] is True
 
 
 def test_the_hard_stop_never_goes_back_under_the_quick_set():

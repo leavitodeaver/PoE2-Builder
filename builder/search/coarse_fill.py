@@ -1730,6 +1730,11 @@ def fine_supports(search: Any, deadline: float, rounds: int = 12, allow_sweep: b
     except BaseException:  # (a hard stop / cancel mid-fill: the quick set back if lower, best effort; the stop goes on)
         gems.checkpoint = hook
         row["reopen"] = "cut by the stop"
+        # (SEARCHB41 row 2, POE2T35504 seed 3: every focus task's supports step ran 142-153 s, so a reopen the stop cut
+        # left the line marked re-chosen while the quick set came back: the line, and every line restarted from it,
+        # never re-chose again. A cut reopen isn't a re-choice: the line's next supports step tries again, if the main
+        # still holds the quick set then (a kept partial fill changes the set, which ends the reopen anyway))
+        row.pop("reopened", None)
         try:
             if build.score < score0 - EPSILON:
                 build.restore(snap)

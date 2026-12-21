@@ -680,6 +680,26 @@ class SearchTreeRefused(RuntimeError):
     """(GGG2; AUDIT75 A67-121) No search on a tree PoB can't build on (builder.data.search_tree_refusal says why)."""
 
 
+def line_debug(tag: str, results: list[dict], picked: Any = None) -> None:
+    """(SEARCHB41 row 2, POE2_SEARCH_COARSE_DEBUG=1) one line per result a round ranks: its line, value, shortfall and
+    hard deficits, whether its state was a restart copy, and its main group's coarse row (re-chosen / kept / not yet)."""
+    if os.environ.get("POE2_SEARCH_COARSE_DEBUG") != "1":
+        return
+    for n, result in enumerate(results):
+        if not isinstance(result, dict) or result.get("state") is None:
+            continue
+        state = result["state"]
+        rows = [r for r in state.get("coarse_parts") or [] if r.get("kind") == "supports" and r.get("pick")]
+        mains = [f"#{r.get('index')} reopened={bool(r.get('reopened'))} {r.get('reopen') or ''}".strip() for r in rows
+                 if r.get("reopened") or r.get("reopen")]
+        hard = [d.get("label") for d in result.get("deficits") or [] if d.get("hard") is True]
+        print("COARSE_DEBUG lines", tag, n, result.get("label"), "goal", result.get("goal"),
+              "value", round(float(result.get("search_value", result.get("value", result.get("dps"))) or 0), 2),
+              "dps", round(float(result.get("dps") or 0), 1), "short", round(shortfall(result.get("deficits") or []), 6),
+              "hard", hard, "restarted", bool(state.get("restarted")), "picked", result is picked,
+              "main rows", mains or "none", flush=True)
+
+
 class Run:
     regrow_seconds = 0.0  # (plan: finalize's final tree regrow time)
     complement_seconds = 0.0  # (plan: finalize's complement step time, SYNERGY6)
@@ -923,6 +943,10 @@ class Run:
                     best[key] = ((short, -value), result)
         for key, (_, result) in best.items():
             states[key] = result["state"]
+        if os.environ.get("POE2_SEARCH_COARSE_DEBUG") == "1":  # (SEARCHB41 row 2: the line ranking)
+            picked = {id(r) for _, r in best.values()}
+            for result in results:
+                line_debug("keep_states", [result], result if id(result) in picked else None)
 
     def restart_behind(self, lines: dict, tasks: list[tuple[str, dict]], raw: list[Any]) -> int:
         """Lines far behind the best line on their skeleton and goal (infeasible while it isn't, or under RESTART_BELOW
@@ -945,6 +969,9 @@ class Run:
                 if short > top_short or -value < RESTART_BELOW * -top_value:
                     lines[(label, replica, goal)] = {**top["state"], "restarted": True}  # (kicked first: optimize_task)
                     restarted += 1
+                    if os.environ.get("POE2_SEARCH_COARSE_DEBUG") == "1":  # (SEARCHB41 row 2)
+                        print("COARSE_DEBUG lines restart", label, "replica", replica, "goal", goal, "from the top line",
+                              "value", -top_value, "short", top_short, flush=True)
         if restarted:
             self.emit("status", message=f"{restarted} search(es) far behind the best continue from it")
         return restarted
