@@ -552,6 +552,9 @@ class Build:
         # finish its own trials first, so a 600 s gate run took about 966 s (MECH15's runs, 8 Nov)
         self.stop_at: float | None = None
         self.item_trial_deadline: float | None = None  # (SEARCHB27, A67-142: _rescore_model_items' extra trials)
+        # (PERF191 row 3, inner.PROMISE) finalize's time promise: past it EVERY evaluation raises OutOfTime (not once, as
+        # stop_at), so a step that catches one stop and goes on still ends; the promise clears it and delivers its mark
+        self.promise_end: float | None = None
 
     def judging_keeps(self) -> bool:
         """(JUDGE) Whether this phase's keep / revert is judged on the settled score (JUDGE_KEEP_PHASES)."""
@@ -768,6 +771,9 @@ class Build:
         now = clock.now()
         if self.stop_at is not None and now > self.stop_at:
             self.stop_at = None  # once: what the search does next to wrap up runs to its end
+            self.stopped = True
+            raise OutOfTime()
+        if getattr(self, "promise_end", None) is not None and now > self.promise_end:  # (PERF191 row 3: persistent)
             self.stopped = True
             raise OutOfTime()
         if self.report is None:
@@ -1616,7 +1622,7 @@ class Build:
         "reassume", "rescored", "close_rescored", "close_seconds", "model_gem", "gem_settle", "gem_rescored",
         "gem_rescore_restores", "gem_rescore_log", "gem_rescore_seconds", "judge_seconds", "judge_log", "judge_settle",
         "judge_keeps", "judge_fit", "_gem_trial", "uptime_whatif", "uptime_whatif_fields", "_uptime_reweigh", "stopped",
-        "_model_texts", "stop_at", "item_trial_deadline"})
+        "_model_texts", "stop_at", "item_trial_deadline", "promise_end"})
     # Set later but not model values: restore's own field, and flasks.fight_length's cache keyed on the PoB state (kept
     # across a restore: an entry for another state is never read for this one)
     CARRY_SKIP = frozenset({"recovery_main_hits", "_stock_fights"})
