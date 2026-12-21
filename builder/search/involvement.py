@@ -336,7 +336,7 @@ def primed_uptimes(build: Any) -> list[dict]:
     if not PRIMED_ON:
         return []
     flam = flammability_prime(getattr(build, "flammability_scale", None), getattr(build, "flammability_parts", None),
-                              getattr(build, "main_skill", None) or None)
+                              getattr(build, "flammability_main", None) or None)  # (Conditions' main_skill)
     return [flam] if flam is not None else []
 
 
@@ -369,7 +369,9 @@ def primed_weight(prime: dict, main: str, weights: dict[str, tuple[float, str]],
     excess = min(max(float(prime.get("excess") or 0.0), 0.0), 1.0)
     got, mine = 0.0, []
     for skill, part in (prime.get("parts") or {}).items():
-        w = weight_of(main, weights, skill, None, main_gems)[0]
+        w, why = weight_of(main, weights, skill, None, main_gems)
+        if str(why).startswith("a payoff"):
+            continue  # (POE2T35853: a skill that primes the builder doesn't make the builder's state: no chain of primes)
         if w > 0 and part > 0:
             got += float(part) * w
             mine.append(f"{skill} {float(part):.0%}")

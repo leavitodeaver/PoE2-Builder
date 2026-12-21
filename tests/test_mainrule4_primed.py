@@ -124,7 +124,8 @@ def test_add_prime_refuses_without_involvement_or_bad_prime():
 
 
 def test_primed_uptimes_reads_flammability():
-    build = SimpleNamespace(flammability_scale=(2.0, "how"), flammability_parts={TTR: 1.0, WILL: 3.0}, main_skill=TTR)
+    build = SimpleNamespace(flammability_scale=(2.0, "how"), flammability_parts={TTR: 1.0, WILL: 3.0},
+                            flammability_main=TTR)
     primed = involvement.primed_uptimes(build)
     assert len(primed) == 1 and primed[0]["parts"][WILL] == pytest.approx(0.75)
 
@@ -138,3 +139,17 @@ def test_flammability_live_parts_by_applications():
     assert parts[WILL] == pytest.approx(14 * 0.2 / (14 * 0.2 + mine))
     assert "Nothing" not in parts
     assert conditions.flammability_live_parts({**stats, "IgniteChancePerHit": 0.0}, TTR) == {}
+
+
+def test_primed_uptimes_needs_the_main_conditions_names():
+    """POE2T35853: the Build has no main_skill; Conditions stores flammability_main beside the parts."""
+    build = SimpleNamespace(flammability_scale=(2.0, "how"), flammability_parts={TTR: 1.0, WILL: 3.0}, main_skill=TTR)
+    assert involvement.primed_uptimes(build) == []
+
+
+def test_no_chain_of_primes():
+    """POE2T35853: Despair primes Gladiator's Prowess (Heavy Stun); it doesn't make Prowess's stance entries."""
+    prime = {"entry": CYCLONE, "source": CYCLONE, "excess": 0.5, "parts": {PROWESS: 1.0}}
+    weights = {"Despair": (1.0, "the main skill's own damage"),
+               PROWESS: (1.0, "a payoff the main skill primes (Heavy Stun)")}
+    assert involvement.primed_weight(prime, "Despair", weights)[0] == 0.0

@@ -21530,6 +21530,7 @@ class Conditions:
         self.build.stormfire = stats.get("_stormfire") or (0.0, "")  # (MECH81: Stormfire, models.stormfire_mods)
         self.build.flammability_scale = stats.get("_flammability_scale") or (1.0, "")  # (MECH81)
         self.build.flammability_parts = dict(stats.get("_flammability_parts") or {})  # (MAINRULE4: who makes it)
+        self.build.flammability_main = self.main_skill  # (MAINRULE4: whose Ignite the scale lifts; the Build has no name)
         self.build.oil_ignite = list(stats.get("_oil_ignite") or [])  # (MECH82: lit Oil Ground, models.oil_ignite_model)
         self.build.ground_life_ignite = list(stats.get("_ground_life_ignite") or [])  # (MECH83: ground_life_ignite_model)
         # (MECH78, MC-1; for COV-A's OpenWeakness ledger condition, the manager 12:43: one share for both) the share of
