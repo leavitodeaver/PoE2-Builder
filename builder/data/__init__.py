@@ -361,10 +361,15 @@ class GameData:
     @cached_property
     def gems(self) -> list[dict]:
         """PoB's gems, then the skills the bridge adds that PoB's dump lacks (tool_gems.json: Untether, COV35), each only
-        while PoB has no gem of that name (MECHB33: lookups by name or skill id missed Untether)."""
+        while PoB has no gem of that name (MECHB33: lookups by name or skill id missed Untether). (GEMR38, FIXUP10 (4), a
+        wrong offer) nor of that skill id: 1.0 renamed Empowered Sparks II to Polar Sparks with the same grantedEffectId
+        (SupportEmpoweredSparksPlayerTwo, the 27491293 overlay's Gems.lua), so the 0.5 stand-in stayed beside it and
+        gems_by_skill_id kept the stand-in."""
         gems = list(self._part("gems")["gems"])
         names = {g["name"] for g in gems}
-        gems += [{k: v for k, v in extra.items() if k != "sources"} for extra in tool_gems() if extra["name"] not in names]
+        ids = {g.get("grantedEffectId") for g in gems} - {None}
+        gems += [{k: v for k, v in extra.items() if k != "sources"} for extra in tool_gems()
+                 if extra["name"] not in names and extra.get("grantedEffectId") not in ids]
         return gems
 
     @cached_property

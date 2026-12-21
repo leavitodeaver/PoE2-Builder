@@ -8254,6 +8254,10 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
     groups = [g for g in build.groups() if g["enabled"]]
     names = {g["index"]: [x["name"] for x in g.get("skills") or []] for g in groups}
     from builder.search import r10_gemr1 as gemr16_wh  # (GEMR16: Wasting Hex's Wasting Torment, as Profane Decay)
+    try:  # (GEMR38: reset each call; set below when the build's Blood Pool makes ground)
+        build.blood_pool_ground = None
+    except AttributeError:
+        pass
     if not any(models.PROFANE_DECAY in n or models.TWISTED_PACT in n or gemr16_wh.WASTING_TORMENT in n
                or gemr16_wh.BLOOD_POOL in n for n in names.values()):
         return [], []
@@ -8332,10 +8336,17 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
         bp_counted = sum(models.number(p[0]) for p in pools if p[2])
         bp_vaal = getattr(build, "vaal_blood_ground", None)  # (GEMR19, B33: the strongest ground only)
         bp_others = [(bp_vaal[0], bp_vaal[1], "Vaal Standard's Blood Fields")] if bp_vaal else []
+        bp_plunge = getattr(build, "plunge_blood_ground", None)  # (GEMR37, A67-400: mech-r1's Blade Plunge ground too)
+        if bp_plunge:
+            bp_others.append((bp_plunge[0], bp_plunge[1], "Blade Plunge's Blood Ground"))
         added, bp_notes = gemr16_wh.blood_pool_model(models.number(bp_dot), models.number(bp_seconds), bp_events,
-                                                     bp_disks.how(), bp_counted, bp_others)
+                                                     bp_disks.how(), bp_counted, bp_others,
+                                                     gemr16_wh.coagulation_for(build, texts))  # (GEMR38: Coagulation)
         mods += [models.added_input("BloodPool", added)] if abs(added) > 1e-9 else []
         notes += bp_notes
+        # (GEMR38, the manager 17 Dec 07:18 from MECHR21) Blood Pool's ground published as (DoT, uptime), as
+        # plunge_blood_ground / vaal_blood_ground, for mech-r1's Blood Fever and other Blood Ground readers (a round behind)
+        build.blood_pool_ground = next((n["ground"] for n in bp_notes if n.get("ground")), None)
     if wasting and gemr16_wh.WASTING_ENTRY not in forbidden:
         added, wasting_notes = gemr16_wh.wasting_torment_model(wasting)
         mods += [models.added_input("WastingTorment", added)] if abs(added) > 1e-9 else []
@@ -9515,7 +9526,11 @@ def crystal_impale_sources(build: Build, choices: dict[str, float] | None = None
             uses = number(row.get("speed"))
         else:
             uses = conditions_mod.skill_use_rate(row, choices)[0]
-        sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot)["sets"] or []}
+        # (GEMR38, FIXUP6 L272 (a)) with a Cold part, ask the bridge for the boss's Cold resistance factor (fixup-2
+        # c409d4f24's opt-in resistMult) so the stored hit is the pre-resistance one
+        sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot,
+                                                      **({"resistMult": {"types": ["Cold"]}} if cold else {}))["sets"]
+                or []}
         hit = next((models.crystal_impale_hit(sets[k], cold)[0] for k in models.ICE_CRYSTAL_SETS[name]  # (GEMR12)
                     if k in sets and number(sets[k].get("AverageDamage")) > 0), 0.0)
         count, _ = crystal_explosion_count(build, name, index, spot,  # (GEM74, A61-5: explosions on the boss a use)
@@ -11658,6 +11673,14 @@ class Assumptions:
         storm_mods, storm_notes = storm_mods + smash_mods, storm_notes + smash_notes
         storm_groups = {**storm_groups, **smash_groups}
         anchor_mods, anchor_notes, anchor_groups = self.anchor_drop(stats, found, main)  # (ITEMS12: Tidebreaker)
+        from builder.search import r10_gemr1 as gemr36_trig  # (GEMR36: skills triggered by the main's events)
+
+        try:
+            gemr36_trig.credit_triggers(build.objective.involvement,  # (GEMR39: the internal main's own dict)
+                                        gemr36_trig.trigger_owners(found, main, stats, item_notes),
+                                        main.name if main is not None else None)
+        except Exception as error:  # noqa: BLE001 (a reading error never breaks a resolve: the old weights stand, said)
+            build.involvement_error = f"{type(error).__name__}: {error}"
         storm_mods, storm_notes = storm_mods + anchor_mods, storm_notes + anchor_notes
         storm_groups = {**storm_groups, **anchor_groups}
         feral_mods, feral_notes, feral_groups = self.feral_invocation(stats, found, main, inputs)  # (COV71)
@@ -14829,6 +14852,10 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr33_bb_mods, hand_notes + gemr33_bb_notes
         hand_notes = hand_notes + r10_gemr1.batwing_side(build, main, stats, forbidden)  # (GEMR33: beside the main)
         gemr31_su_mods, gemr31_su_notes = r10_gemr1.sulphite_for(self, main, forbidden)  # (GEMR31: Sulphite buff)
+        for gemr31_su_note in gemr31_su_notes:  # (GEMR37, A67 409v NIT: the grenades fired at your feet miss the boss)
+            for gemr31_su_name, gemr31_su_scale in (gemr31_su_note.get("full_dps") or {}).items():
+                build.objective.entry_scales[gemr31_su_name] = (build.objective.entry_scales.get(gemr31_su_name, 1.0)
+                                                                * gemr31_su_scale)
         hand_mods, hand_notes = hand_mods + gemr31_su_mods, hand_notes + gemr31_su_notes
         gemr28_fe_mods, gemr28_fe_notes = r10_gemr1.foul_eye_for(self, main, stats, forbidden)  # (GEMR28: Foul Eye)
         hand_mods, hand_notes = hand_mods + gemr28_fe_mods, hand_notes + gemr28_fe_notes
@@ -33023,6 +33050,12 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
                   if n.get("enabled", True) and not n.get("support") and n.get("name")}
     if owned is None:  # (F7: every caller, the cost caps and the Sigils' spend alike, reads the model's own rates)
         owned = model_press_rates(build)
+    # (GEMR37, real PoB POE2T35053; GEMR39, RESEARCH130 Q3) an item's own curse (Rondel's "Curse Enemies with Enfeeble
+    # on Block": models.item_curse_use) is applied by its mod's stat, no skill used: charged 0 here (item_curse_paid),
+    # never as a hand press (41 Mana x 0.125/s charged there before GEMR37: an OVERCOUNT; GEMR37's per-trigger charge,
+    # 41 x 0.07/s, one too)
+    if isinstance(item_curses := getattr(build, "item_curse_rates", None), dict) and item_curses:
+        owned = {**owned, **{str(k): number(v) for k, v in item_curses.items()}}
     indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") != main_index
                       and g.get("index") not in (skip_groups or ())
                       and any(n.get("enabled", True) and not n.get("support") for n in g.get("gems") or [])

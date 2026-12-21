@@ -1774,7 +1774,9 @@ def test_a_curse_is_up_by_how_the_build_applies_it(monkeypatch):
     meta = [{"gems": [{"name": "Cast on Critical", "support": False}, {"name": "Elemental Weakness", "support": False}]}]
     assert "triggered" in models.curse_uses(meta, gems, stats, 8.0)[0].how
     (hit,) = models.curse_uses([], gems, stats, 8.0, ["Curse Non-Cursed Enemies with Enfeeble on Hit"])
-    assert hit.name == "Enfeeble" and hit.share == 1.0
+    # (GEMR37) a Non-Cursed on-Hit line lands again only after the last ran out: D / (D + 1 / hits a second)
+    duration = models.curse_fallback("Enfeeble")
+    assert hit.name == "Enfeeble" and hit.share == pytest.approx(duration / (duration + 1 / 2.0))
     bow = models.Skill("Lightning Arrow", group=1, attack=True)
     weakness = models.Skill("Elemental Weakness", group=2, spell=True, cast_time=0.7)
     lines = [{"text": "Enemies you Curse take 10% increased Damage"}]

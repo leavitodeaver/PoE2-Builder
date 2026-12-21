@@ -27,6 +27,7 @@ for 15 s at 50% of monster damage). Dominate's Curse on the boss: modelled (RECH
 
 from __future__ import annotations
 
+import functools
 from copy import deepcopy
 from typing import Any, NamedTuple
 
@@ -137,6 +138,181 @@ def _config(build: Any, key: str) -> float:
         return 0.0
 
 
+# (GEMR37, MECHR44 / the manager 19 Dec 12:36: an UNDER, the explosion stayed at its level-20 number while PoB's own
+# minion damage rose with '+N to Level of all Skills') the Command's explosion is the hound's own skill
+# GSPlayerHellHoundSuicideExplode (1.0 export game-27491293 GrantedEffectStatSets 5482: BaseEffectiveness 10,
+# IncrementalEffectiveness 0.25, DamageIncrementalEffectiveness 0.0415; one level row, spell_minimum / maximum_base_fire
+# damage 0.8 / 1.2 at StatInterpolations 3, the effectiveness kind). PoB's rule for such a stat (CalcTools 185-194, a
+# set with under 5 level rows takes the actor's level): round(SkillDamageBaseEffectiveness (3.885209, Data/Misc.lua
+# gameConstants) x 10 x (1 + 0.25 (A - 1)) x 1.0415^(A - 1) x 0.8 / 1.2), A the hound's level = PoB's minion level for
+# the Summon Infernal Hound gem level (data.minionLevelTable: 2 x the gem level, 40 at 20; CalcActiveSkill 969-974). Checked:
+# actor level 1 gives the export's own BaseResolvedValues 31-47, and gem level 20 (minion level 40) gives 1632-2447, exactly
+# poe2db's L20 card (HOUND_EXPLOSION). The gem level is PoB's (the bridge's gemLevel, its +level lines applied); unread
+# (a stand-in build): HOUND_EXPLOSION, said. Minion damage modifiers: hound_damage_mult below (GEMR37 round 2).
+HOUND_EXPLODE_SET = "GSPlayerHellHoundSuicideExplode"
+HOUND_SKILL = "Summon Infernal Hound"
+
+
+def hound_explosion(gem_level: float) -> tuple[float, float, str]:
+    """(min, max Fire, how) of the hound's Command explosion at the Summon Infernal Hound gem level (the note above);
+    HOUND_EXPLOSION when the level or the export isn't read."""
+    from builder.search import models
+
+    level = models.pob_minion_level(int(gem_level)) if gem_level and gem_level >= 1 else 0.0
+    got = _explode_at(min(max(level, 1.0), 100.0)) if level else None
+    if got is None:
+        return (*HOUND_EXPLOSION, "1632-2447 (poe2db L20, provisional: the hound's level or the export not read)")
+    lo, hi = got
+    return lo, hi, (f"{lo:,.0f}-{hi:,.0f} (the hound's own explosion at minion level {level:g}, gem level "
+                    f"{gem_level:g}: PoB's effectiveness rule on the 1.0 export's {HOUND_EXPLODE_SET})")
+
+
+@functools.cache
+def _explode_at(actor: float) -> tuple[float, float] | None:
+    import re
+    from builder.pob import data10
+    from builder.search import support10_data
+
+    try:
+        folder = str(support10_data.newest_game_dir())
+        row = next(r for r in support10_data._table(folder, "GrantedEffectStatSets") if r.get("Id") == HOUND_EXPLODE_SET)
+        level = next(r for r in support10_data._table(folder, "GrantedEffectStatSetsPerLevel")
+                     if r.get("StatSet") == row["_index"])
+        text = data10.pob_data_file("Misc.lua").read_text(encoding="utf-8", errors="replace")
+        base = float(re.search(r'\["SkillDamageBaseEffectiveness"\] = ([\d.]+)', text).group(1))
+    except (OSError, StopIteration, AttributeError, KeyError, ValueError):
+        return None
+    values = level.get("FloatStatsValues") or []
+    if len(values) != 2:
+        return None
+    eff = (base * float(row.get("BaseEffectiveness") or 1) * (1 + float(row.get("IncrementalEffectiveness") or 0)
+           * (actor - 1)) * (1 + float(row.get("DamageIncrementalEffectiveness") or 0)) ** (actor - 1))
+    return float(round(eff * values[0])), float(round(eff * values[1]))
+
+
+def hound_gem_level(build: Any) -> float:
+    """PoB's gem level of the build's Summon Infernal Hound (the bridge's gemLevel, +level lines applied); 0 unread."""
+    from builder.search import models
+
+    try:
+        rows = build.call("activeSkills")["skills"]
+    except Exception:  # (a stand-in build)
+        return 0.0
+    return max((models.number(r.get("gemLevel")) for r in rows if r.get("name") == HOUND_SKILL), default=0.0)
+
+
+# (GEMR37 round 2, the manager 17:32: an UNDER) the explosion is the hound's own Fire Spell Area hit, which PoB never
+# scores (not a PoB skill), so the minion's damage modifiers never reached it: your "Minions deal N% increased Damage"
+# lines, the minion's own Damage / Fire / Elemental modifiers. The bridge's useRates minionFireSpellHit reads them off the
+# hound's minion actor as PoB applies them (its modDB with your MinionModifier lines: (1 + INC / 100) x MORE over Damage,
+# FireDamage, ElementalDamage at a Spell Hit Area cfg; the tool's own model mods left out). Unread (a stand-in build, an
+# older bridge): x1, said.
+# (GEMR37 round 3, the manager 17:52: the UNDER named here) and the hit's conversion, gains, penetration and crits as
+# CalcOffence applies them to a Fire Spell Area hit (the bridge's useRates minionHoundHit): each damage type's share of
+# the base Fire (global conversion of Fire scaled to 100%, gains from the unconverted base) x that type's OWN modifiers
+# (PoB 1.0 scales a type by its final type's modifiers: calcDamage on the summed base) x (1 - its penetrated resistance)
+# (calcPenResist: max(resist - pen, minimum) while resist > minimum; the boss's resistances from the config,
+# Physical = enemyPhysicalReduction with no penetration), x the crit effect 1 + chance x (multiplier - 1) (the export's
+# SpellCritChance, 0 for this explosion, + the minion's BASE crit, x INC x MORE, capped; the minion's crit multiplier
+# with the enemy's SelfCrit terms). (GEMR37 round 4, the manager 18:07) and the boss's side as the hit step reads it:
+# each type's resistance from the enemy's mods (calcResistForType: curses, exposure; clamped by the config maximum)
+# and its damage taken ((1 + INC) x MORE over DamageTaken / XDamageTaken, + ElementalDamageTaken), and the type's
+# Min / Max damage MOREs on the roll. Not read: Physical's armour per hit (the config's reduction), a second conversion
+# step (none: the explosion has no skill conversion), resistances 'equal to yours'.
+def hound_damage_mult(build: Any) -> tuple[float, str]:
+    """(the hound's damage multiplier on its explosion, how) from the bridge's useRates minionFireSpellHit (the note above)."""
+    from builder.search import models
+
+    try:
+        rows = build.call("activeSkills")["skills"]
+        groups = sorted({r.get("group") for r in rows if r.get("name") == HOUND_SKILL and r.get("group") is not None})
+        rates = build.call("useRates", indices=groups)["rates"] if groups else []
+    except Exception:  # (a stand-in build)
+        return 1.0, "its minion damage modifiers not read (x1)"
+    got = [models.number(r.get("minionFireSpellHit")) for r in rates if r.get("minionFireSpellHit") is not None]
+    if not got or got[0] <= 0:
+        return 1.0, "its minion damage modifiers not read (x1)"
+    return got[0], f"x{got[0]:.2f} from the hound's minion damage modifiers (PoB's, on a Fire Spell Area hit)"
+
+
+HOUND_TYPES = ("Physical", "Lightning", "Cold", "Fire", "Chaos")
+
+
+@functools.cache
+def _explode_crit() -> float:
+    """The explosion's own base crit chance (%) from the 1.0 export (GrantedEffectStatSetsPerLevel SpellCritChance, in
+    hundredths: Spark 900 = 9%); 0 for GSPlayerHellHoundSuicideExplode (checked: game-27491293 row 45775) or unread."""
+    from builder.search import support10_data
+
+    try:
+        folder = str(support10_data.newest_game_dir())
+        row = next(r for r in support10_data._table(folder, "GrantedEffectStatSets") if r.get("Id") == HOUND_EXPLODE_SET)
+        level = next(r for r in support10_data._table(folder, "GrantedEffectStatSetsPerLevel")
+                     if r.get("StatSet") == row["_index"])
+    except (OSError, StopIteration, KeyError, ValueError):
+        return 0.0
+    return float(level.get("SpellCritChance") or 0) / 100.0
+
+
+def pen_resist(resist: float, pen: float, minimum: float = 0.0) -> float:
+    """CalcOffence's calcPenResist: penetration lowers a resistance above the minimum, never below it."""
+    return max(resist - pen, minimum) if resist > minimum else resist
+
+
+def hound_hit_factor(build: Any, hit: dict, resist_of: Any, lo: float = 1.0, hi: float = 1.0) -> tuple[float, float, str]:
+    """(the factor on the explosion's base Fire average before the boss's side, after it, how) from the bridge's
+    minionHoundHit `hit` (the note above); resist_of(type) the boss's resistance % where the bridge gives none (an older
+    bridge, Physical). (GEMR37 round 4) with the bridge's boss side: each type's resistance from the enemy's mods
+    (curses, exposure) and its damage taken; the type's Min / Max damage MOREs on the roll `lo`-`hi`."""
+    from builder.search import models
+
+    types = hit.get("types") or {}
+    base_crit = _explode_crit()
+    chance = (base_crit + models.number(hit.get("critBase"))) * (1 + models.number(hit.get("critInc")) / 100) *         (models.number(hit.get("critMore")) if hit.get("critMore") is not None else 1.0)
+    cap = models.number(hit.get("critCap")) or 100.0
+    chance = min(max(chance, 0.0), cap, 100.0) / 100.0
+    multi = 1.0 if hit.get("noCritMulti") else max(models.number(hit.get("critMulti")), 1.0)
+    crit = 1.0 + chance * (multi - 1.0)
+    pre = post = 0.0
+    parts = []
+    for name in HOUND_TYPES:
+        row = types.get(name)
+        if not row:
+            continue
+        share, mult = models.number(row.get("share")), max(models.number(row.get("mult")), 0.0)
+        lo_more = models.number(row.get("minMore")) if row.get("minMore") is not None else 1.0
+        hi_more = models.number(row.get("maxMore")) if row.get("maxMore") is not None else 1.0
+        roll = (lo * lo_more + hi * hi_more) / (lo + hi) if lo + hi > 0 else 1.0
+        mult *= max(roll, 0.0)
+        taken = max(models.number(row.get("taken")), 0.0) if row.get("taken") is not None else 1.0
+        config = resist_of(name)
+        res = models.number(row.get("resist")) if row.get("resist") is not None else config
+        eff = pen_resist(res, models.number(row.get("pen")), models.number(row.get("minPen"))) if name != "Physical" else res
+        pre += share * mult
+        post += share * mult * (1 - eff / 100) * taken
+        if name != "Fire" or share != 1.0 or mult != 1.0 or eff != config or taken != 1.0:
+            parts.append(f"{name} {share:.0%} x{mult:.2f}"
+                         + (f" through {eff:g}%" + (f" (pen {res - eff:g})" if eff != res else "")
+                            + (f" (the boss's {res:g}%, the config's {config:g}%)" if res != config else "") if eff != config else "")
+                         + (f", the boss takes x{taken:.2f}" if taken != 1.0 else ""))
+    how = "the hit as PoB applies the minion's modifiers: " + ("; ".join(parts) if parts else "all Fire, no modifiers")
+    how += (f"; crits {chance:.0%} x{multi:.2f} (x{crit:.3f})" if chance > 0 else
+            f"; no crits (the explosion's base crit {base_crit:g}%, no flat crit chance)")
+    return pre * crit, post * crit, how
+
+
+def hound_hit(build: Any) -> dict | None:
+    """The bridge's minionHoundHit for the build's Summon Infernal Hound group; None unread (a stand-in, an older bridge)."""
+    try:
+        rows = build.call("activeSkills")["skills"]
+        groups = sorted({r.get("group") for r in rows if r.get("name") == HOUND_SKILL and r.get("group") is not None})
+        rates = build.call("useRates", indices=groups)["rates"] if groups else []
+    except Exception:
+        return None
+    got = [r.get("minionHoundHit") for r in rates if isinstance(r.get("minionHoundHit"), dict)]
+    return got[0] if got else None
+
+
 def revive_timer(deaths: int, revive: float = HOUND_REVIVE) -> float:
     """(RECHECK2B, A80-15) the 1.0 Reviving timer after `deaths` minion deaths since it started: the 1st starts it at
     `revive` (8 s), the k-th adds revive / k (KeywordPopups 'Reviving'); every minion dead in that window revives when it ends."""
@@ -212,11 +388,23 @@ def command_plan(build: Any, have: set[str], stats: dict) -> dict:
     main_dps = _number(stats.get("TotalDPS"))
     hounds = 1 + (2 if "Loyal Pack" in have else 0)
     resist = _config(build, "enemyFireResist")
-    boom = sum(HOUND_EXPLOSION) / 2 * (1 - resist / 100)
+    lo, hi, boom_how = hound_explosion(hound_gem_level(build))  # (GEMR37: at the hound's own level)
+    hit = hound_hit(build)  # (GEMR37 round 3: conversion, penetration, crits too)
+    if hit is not None and hit.get("types"):
+        keys = {"Physical": "enemyPhysicalReduction"}
+        pre, post, how = hound_hit_factor(build, hit, lambda t: _config(build, keys.get(t, f"enemy{t}Resist")), lo, hi)
+        avg = (lo + hi) / 2
+        lo, hi, boom_how = lo * pre, hi * pre, f"{boom_how}; {how}"
+        boom = avg * post
+    else:
+        mult, mult_how = hound_damage_mult(build)  # (GEMR37 round 2: the minion's damage modifiers)
+        lo, hi, boom_how = lo * mult, hi * mult, f"{boom_how}; {mult_how}"
+        boom = (lo + hi) / 2 * (1 - resist / 100)
     first, gain = hound_presses(hounds, boom, main_dps)
     burn, burn_how = hound_burn(build, stats) if first > 0 else (0.0, "")
     presses, off, _net = hound_choice(hounds, boom, main_dps, burn)
-    return {"hounds": hounds, "resist": resist, "boom": boom, "gain": gain, "burn": burn, "burn_how": burn_how,
+    return {"hounds": hounds, "resist": resist, "boom": boom, "boom_how": boom_how, "hit": (lo + hi) / 2,
+            "gain": gain, "burn": burn, "burn_how": burn_how,
             "presses": presses, "off": off, "main_dps": main_dps}
 
 
@@ -339,9 +527,9 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                 f"(the 1.0 Reviving keyword's ONE shared timer: {HOUND_REVIVE:g} s for a lone death, "
                                 f"+{HOUND_REVIVE:g}/k for the k-th; {revive_timer(hounds):.2f} s for {hounds}; "
                                 f"revival-speed modifiers and the build's other minion deaths not read): "
-                                f"{hounds / revive_timer(hounds):.2f} presses a second at most; each {sum(HOUND_EXPLOSION) / 2:,.0f} "
-                                f"Fire (1632-2447, poe2db L20, provisional) through the boss's {resist:g}% Fire "
-                                f"resistance = {boom:,.0f}, against {main.name}'s {main_dps:,.0f} DPS over a press "
+                                f"{hounds / revive_timer(hounds):.2f} presses a second at most; each {plan['hit']:,.0f} "
+                                f"Fire ({plan['boom_how']}) through the boss's {resist:g}% Fire "
+                                f"resistance (a converted part through its own type's) = {boom:,.0f}, against {main.name}'s {main_dps:,.0f} DPS over a press "
                                 f"({COMMAND_CAST:g} s, LOW): {'pressed' if presses > 0 else 'not pressed (the main skill deals more in that time)'}"
                                 f" ({gain:+,.0f} a press). Its press rate is chosen here, not by Search.command_round "
                                 f"(the hound's Command isn't a PoB skill: a labelled exception, A67-71 (b)); a button "
@@ -349,7 +537,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                 f"OVERCOUNT, fixed): {burn_how or 'not pressed'}; off {off:.0%} of the fight at "
                                 f"{presses:.3f} presses a second (the last hound held until the shared timer is about to end, LOW), -{burn * off:,.1f} DPS; the "
                                 f"press rate the best of never / k hounds each timer cycle (one kept alive or all pressed). Not counted: the "
-                                f"minion damage modifiers on the explosion (base only, an UNDERCOUNT); Loyal Pack's 2 "
+                                f"the explosion's penetration / conversion / crits (an UNDERCOUNT); Loyal Pack's 2 "
                                 f"extra hounds' Ignite auras (only the strongest Ignite counts on a boss){ASTERISK}"),
                       "play": (f"Command your Infernal Hounds to explode on the boss each time they revive (about "
                                f"{presses * 60:.0f} a minute; they share one revival timer){ASTERISK}" if presses > 0 else "")})  # (A80-15)

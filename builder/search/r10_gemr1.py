@@ -2859,8 +2859,10 @@ def grounding_rod(assumptions, main, stats: dict) -> tuple[float, list[dict]]:
 # (eviscerate_number_of_flickers_per_frenzy_charges_consumed 3, +0.05 a quality: 4 at 20%;
 # eviscerate_attack_speed_+%_final_while_flickering 480), "Deals 5% more damage per previous Strike during Skill use"
 # (skill_kill_zone_damage_+%_final_per_flicker 5); kills add Strikes (Rare / Unique 3) and widen the zone: none on a
-# lone boss (not counted). poe2db also: "You cannot gain Frenzy Charges while using this Skill": its own Strikes
-# feeding an on-Hit Frenzy line (counted by the charge model at the main's hits) is an OVERCOUNT there, labelled, not cut. Readers before: none
+# lone boss (not counted). poe2db also: "You cannot gain Frenzy Charges while using this Skill": (GEMR38, MECHR21's note:
+# was "an OVERCOUNT, labelled, not cut") applied since mech-r1 b08a0e513 (conditions.NO_FRENZY_DURING_STAT ->
+# _main_no_frenzy: its own Strikes feed no Frenzy line; the other pressed skills' hits still do, conditions._side_hit_gains)
+# and GEMR32 677460bdd (the gains during its use time cut by its busy share, conditions.FRENZY_BUSY). Readers before: none
 # (checked: Eviscerate and the three stat ids over gem-10 and the lane tips); the charge model already lists it as a
 # Frenzy consumer by its type (one charge a use). Real PoB POE2T31049 (the skeleton, no Frenzy source): PoB scores it as
 # one hit a use at 1.34 uses/s, 15.7 DPS, and our score kept that.
@@ -2943,6 +2945,18 @@ KINETIC_STAT = "damage_+%_final_per_5%_heavy_stun_threshold_buildup"
 KINETIC_ENTRY = "model-gemr7-kinetic-overload-buildup"
 
 
+def main_copy(rows: list[dict], main) -> dict:
+    """(GEMR37, MECHR46) mech-r1's models.main_copy(rows, main.name, main.group) where the branch has it: the enabled row
+    named as the main in the main's own group first, else the first enabled one by name ({} without). The same rule
+    inline until the train merges mech-r1 d83f5d291 (one reader, not a second rule)."""
+    from builder.search import models
+    group = getattr(main, "group", None)
+    if hasattr(models, "main_copy"):
+        return models.main_copy(rows, main.name, group)
+    named = [r for r in rows if r.get("name") == main.name and not r.get("disabled")]
+    return next((r for r in named if group is not None and r.get("group") == group), named[0] if named else {})
+
+
 # (GEMR35; the manager 19 Dec 07:43 FOR GEM from PARSE21, parse-3 18126cfc6 / 451dec25d) ONE hit-mix reader of the bar:
 # before, the gem lane's Heavy Stun readers (Kinetic Overload here, Retaliate's parry in support10, the Retaliate Raise
 # Shield taps in models) took ONE average blocked hit (sum(w x b) over recovery.heavy_buildups' per-type averages), so a
@@ -2955,6 +2969,29 @@ def hit_mix(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, float]],
     from builder.search import recovery
     read = getattr(recovery, "hit_mix", None) or recovery.heavy_buildups
     return read(stats, scale)
+
+
+# (GEMR37; PARSE21's on_worst_preset, THE USER's MECHD4 / AUDIT29 A29-1 rule boss_hits.gain_floor applies) the gem
+# lane's hit-mix readers are GAINS for the player (Kinetic Overload's damage, Retaliate's buildup share): on the
+# worst-case pinnacle (a composite with no skill list: hit_mix fell back to its pooled per-type averages, the biggest
+# hit of each type, a mix no real boss has) each is read on every real preset's own hits and pace
+# (boss_hits.real_readings) and the LOWEST is taken, the preset named; a named boss reads its own, as before.
+def floor_on_worst(stats: dict, read, key=lambda r: r[0]) -> tuple[object, str]:
+    """(reading, where): read(stats) on a named boss (where ""); on the worst-case pinnacle the reading with the lowest
+    key over the real presets (each read marked _real_read, so a nested reader doesn't recurse), where naming it and the
+    highest."""
+    from builder.search import boss_hits
+
+    worst = boss_hits._worst()
+    if worst is None or boss_hits.boss_name(stats) != worst or stats.get("_real_read"):
+        return read(stats), ""
+    rows = [(name, read({**r, "_real_read": True})) for name, r in boss_hits.real_readings(stats)]
+    if not rows:
+        return read(stats), ""
+    low = min(rows, key=lambda r: key(r[1]))
+    high = max(rows, key=lambda r: key(r[1]))
+    return low[1], (f"worst case: a gain reads the lowest real boss (AUDIT29 A29-1), {low[0]}'s"
+                    + (f"; the highest, {high[0]}'s, not counted" if high[0] != low[0] else ""))
 
 
 def kinetic_mix(buildups: list[tuple[float, float]], per5: float, grid: int = 2000) -> tuple[float, float]:
@@ -3000,15 +3037,20 @@ def kinetic_overload_for(assumptions, main, forbidden=frozenset()) -> tuple[list
         return [], []
     build = assumptions.build
     raw = build.call("activeSkills", levelStats=[main.name])["skills"]
-    own = next((s.get("levelStats") or {} for s in raw if s.get("name") == main.name and not s.get("disabled")), {})
+    own = main_copy(raw, main).get("levelStats") or {}  # (MECHR46: the main group's copy, not the first by name)
     per5 = number(own.get(KINETIC_STAT)) or 10.0
     stats, support, texts = recovery._heavy_stun_reads(build, main.name)
     scale, what = recovery.heavy_stun_scale(texts, support, channel=True)
-    buildups, how = hit_mix(stats, scale)  # (GEMR35: each blocked hit from the mix, not one average)
-    more, fill = kinetic_mix(buildups, per5)
+    def one(st: dict) -> tuple[float, float, float, str, float, str]:
+        buildups, how = hit_mix(st, scale)  # (GEMR35: each blocked hit from the mix, not one average)
+        more, fill = kinetic_mix(buildups, per5)
+        share, _rate, stun_how = recovery.channel_heavy_stun(st, scale)
+        return more * (1 - share), more, fill, how, share, stun_how
+
+    (factor, more, fill, how, share, stun_how), where = floor_on_worst(stats, one)  # (GEMR37: a gain, the lowest)
+    if where:
+        how = f"{where}: {how}"
     hits = round(fill, 1)
-    share, _rate, stun_how = recovery.channel_heavy_stun(stats, scale)
-    factor = more * (1 - share)
     label = f"{main.name}: more damage per 5% Heavy Stun buildup on you*"
     note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": KINETIC_ENTRY,
             "basis": (f"{per5:g}% more per 5% of your Heavy Stun bar at release; the bar climbs by each blocked boss "
@@ -3181,8 +3223,14 @@ def channel_end_note(build, main_name: str, speed: float) -> list[dict]:
         return []
     pct = CHANNEL_END_ROWS[main_name]
     if main_name in CHANNEL_END_RELEASE:
-        from builder.preview import plunge
-        n = plunge.best_channel(speed)[0]
+        from builder.preview import buried as _buried, plunge
+        from builder.search import r10_models10 as _m10
+        # (GEMR38, MECHR40 (2)) the channel plunge_model picks: the build's Blade Limit and Blades a plunge (was 10 / 3)
+        try:
+            _bonus = _m10.blade_limit_bonus(_m10.build_lines(build))
+        except Exception:  # (a stand-in build in a unit test)
+            _bonus = 0
+        n = plunge.best_channel(speed, plunge.LIMIT + _bonus, _buried.plunge_fissures(build))[0]
         row = channel_end_row_factor(main_name, speed, 0.0, False, n)
         how = (f"each release (a channel of {n} plunge(s), one an attack time) is followed by its {pct:g}% end "
                f"animation: paid, x{row:.3f} on the plunges and their Blades' explosions. The headline x1: it alone "
@@ -4022,8 +4070,8 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
     build = assumptions.build
     kind, stat, base_pct, per_quality, self_more = PACTS[main.name]
     try:
-        level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[main.name])["skills"]
-                      if r.get("name") == main.name and r.get("levelStats")), {})
+        level = main_copy([r for r in build.call("activeSkills", levelStats=[main.name])["skills"] if r.get("levelStats")],
+                          main).get("levelStats") or {}  # (MECHR46: the main group's copy first)
     except Exception:  # (a stand-in build without the read)
         level = {}
     gem = next((g for g in group.get("gems") or [] if g.get("name") == main.name), {})
@@ -5412,7 +5460,13 @@ def lunar_bombardment(build, main, stats: dict, lines: list[dict]) -> tuple[floa
               and any(x.get("name") == LUNAR_BOMBARDMENT and x.get("enabled", True) for x in g.get("gems") or [])]
     if not groups:
         return 0.0, [], False
-    st = {**(stats if stats.get("_main_share") is not None else main_time_stats(build, stats, main)),
+    # (GEMR38, MECHR10's L270 offer, an UNDERCOUNT: a gain line needing the kills, Mark uses or buildups read 0 on these
+    # lighter stats) the charge model's full inputs first (conditions.charge_stats, mech-r1 1193ea9f0; a round behind),
+    # this reader's own on top, as the charge model reads each line
+    from builder.search import conditions as lb_conditions
+
+    st = {**lb_conditions.charge_stats(build),
+          **(stats if stats.get("_main_share") is not None else main_time_stats(build, stats, main)),
           "_consume_gains": dict(getattr(build, "consume_gains", None) or {}),
           "_texts": [str(x.get("text") or "") for x in lines or []]}
     if any(x.get("name") == "Combat Frenzy" for g in groups for x in g.get("gems") or []):
@@ -6306,12 +6360,34 @@ def blood_ground_dps(makers) -> float:
     return total
 
 
+def coagulation_for(build, texts) -> tuple[float, str]:
+    """(GEMR38, the manager 17 Dec 07:18 from MECHR21, an UNDERCOUNT) Coagulation's factor on the build's Blood Ground
+    DoT (mech-r1's mechr1.coagulation_scale: 'Increases and reductions to Magnitude of Bleeding also apply to Blood
+    Ground damage over time', PoB leaves it out) over the build's increased Bleeding Magnitude; (1.0, "") without the
+    line or the reader."""
+    from builder.search import mechr1
+
+    scale, line = getattr(mechr1, "coagulation_scale", None), getattr(mechr1, "COAGULATION_LINE", None)
+    if scale is None or line is None or not any(line.match(str(t).strip()) for t in texts or ()):
+        return 1.0, ""
+    field = mechr1.BLEED_MAGNITUDE_INC_FIELD
+    try:
+        inc = number(build.call("stats", fields=[field]).get(field))
+    except Exception:  # (a stand-in build)
+        inc = 0.0
+    return scale(texts, inc)
+
+
 def blood_pool_model(dot: float, seconds: float, events: float, events_how: str, counted: float,
-                     others: list[tuple[float, float, str]] | None = None) -> tuple[float, list[dict]]:
+                     others: list[tuple[float, float, str]] | None = None,
+                     scale: tuple[float, str] = (1.0, "")) -> tuple[float, list[dict]]:
     """(added DPS, notes): Blood Pool's DoT `dot` x its Blood Ground's uptime from `events` disk expiries a second,
     less PoB's `counted` always-up figure; with `others` [(DoT, uptime, name)] (the build's other counted Blood Ground
-    makers), only what it adds beyond them (blood_ground_dps: the strongest applies, B33)."""
+    makers), only what it adds beyond them (blood_ground_dps: the strongest applies, B33). (GEMR38) `scale` (factor,
+    how): Coagulation's on the DoT (coagulation_for; PoB's counted figure stays raw). The note's "ground" holds
+    (DoT, uptime) for the build field (build.blood_pool_ground)."""
     seconds = number(seconds) or BLOOD_POOL_SECONDS
+    dot = max(number(dot), 0.0) * max(number(scale[0]), 0.0)
     up = min(1.0, max(number(events), 0.0) * seconds)
     alone = max(number(dot), 0.0) * up
     others = [o for o in (others or []) if number(o[0]) > 0 and number(o[1]) > 0]
@@ -6323,8 +6399,10 @@ def blood_pool_model(dot: float, seconds: float, events: float, events_how: str,
     return have - counted, [{
         "label": "Blood Pool: Blood Ground where Sand Disks expire*", "value": f"{have:,.1f} DPS",
         "confidence": "MEDIUM-LOW" if up > 0 else "MEDIUM", "entry": "model-gemr16-blood-pool",
+        "ground": (dot, up),
         "basis": (f"{events:.3f} Sand Disk expiries a second ({events_how}) x {seconds:g} s = Blood Ground up {up:.0%} "
-                  f"(overlapping grounds one DoT), at {dot:,.1f} a second; the boss taken inside it (LOW).{beside} "
+                  f"(overlapping grounds one DoT), at {dot:,.1f} a second"
+                  + (f" ({scale[1]})" if scale[1] else "") + f"; the boss taken inside it (LOW).{beside} "
                   + (f"PoB counts {counted:,.1f} always up, so {have - counted:+,.1f} is added. " if counted > 0 else "")
                   + "Sand Disk makers not read yet (Sword Slash / Perforate from Sand Stance, Gladiator's Prowess, "
                   "the Glory disk) would add to it (an UNDERCOUNT where the build has them). Other Blood Ground "
@@ -7649,6 +7727,12 @@ def sulphite_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], 
     in_blast = metres <= radius
     up = sulphite_uptime(uses)
     counted = up if (in_blast or not is_main) else 0.0
+    # (GEMR37, AUDIT106 409v NIT, an OVERCOUNT in Full DPS) a side group fired at your feet misses the boss, yet PoB's
+    # Full DPS scores every one of its blasts on the boss: both ways. The play: only 1 / 6 s of a grenade a second at your
+    # feet keeps the buff up as long as all of them would (the uptime is unchanged), the rest at the boss; so its Full DPS
+    # entry counts only the uses left for the boss (1 - feet / uses), said.
+    feet = min(uses, 1.0 / SULPHITE_SECONDS) if (not is_main and not in_blast and uses > 0) else 0.0
+    full_cut = ({SULPHITE: 1.0 - feet / uses} if feet > 0 and group.get("fullDPS") else {})
     ms, gain, res = SULPHITE_BUFF
     label = "Sulphite Intoxication (your Sulphite Grenades' blast)*"
     where = (f"you stand within its {radius:g} m blast at the boss ({metres:g} m away)" if in_blast else
@@ -7666,7 +7750,11 @@ def sulphite_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], 
                   f"The buff: {gain:g}% of Damage gained as Lightning, +{res:g}% all Elemental Resistances, {ms:g}% "
                   "movement speed (the grenade's stats; PoB reads none: 0 before)"),
         "rows": [f"with the keyword's +{SULPHITE_KW_RES:g}% resistances instead of the grenade's {res:g}%",
-                 "not counted (an UNDERCOUNT for minion builds): Allies (your minions) in the blast get it too"],
+                 "not counted (an UNDERCOUNT for minion builds): Allies (your minions) in the blast get it too"]
+        + ([f"{feet:.3g} of its {uses:.3g} grenades a second fired at your feet for the buff (enough for {up:.0%} "
+            f"uptime), so its Full DPS counts the other {1 - feet / uses:.0%} (A67 409v NIT: not both ways)"]
+           if full_cut else []),
+        **({"full_dps": full_cut} if full_cut else {}),
         "play": (f"Stand in your Sulphite Grenade's blast ({where}): with it {counted:.0%} uptime of +{gain:g}% "
                  "Damage as Lightning; without it none")}]
 
@@ -7891,3 +7979,89 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
                                 f"Its own damage only (its grant is more Evasion, a defence)"),
                       "play": f"Recast {BATWING} as its cooldown allows to keep its storms on the boss"})
     return notes
+
+
+# (GEMR36; the manager's row, 19 Dec: "Concussive Runes' shockwave is TRIGGERED by the supported Attack's Heavy Stun, so
+# under THE USER's rule ('what it triggers') it counts for the main: check + fix (and the class: other on-Heavy-Stun /
+# on-hit triggered damage)"; memory named-main-involvement) involvement.classify credits a triggered skill IN the main's
+# group (Concussive Runes' shockwave, Impaling Blade's blade: supports, so the shockwave only fires on the supported
+# Attack's own Heavy Stuns) and a meta gem's by its Energy kind, but a skill an ITEM or another gem triggers from YOUR
+# events read 0 ("deals its damage on its own") though the main's events set it off. Two kinds are fixed here:
+# - an item trigger models.item_trigger_model rates from the MAIN skill's events only (Choir of the Storm's Lightning Bolt
+#   from its crits, Brutus' Molten Shower from its hits: "side skills' events not counted"): all of that damage is the
+#   main's (1), whenever the model gave it a rate. A same-named skill that isn't the granted copy (the gem Lightning Bolt)
+#   leaves the name unchanged (the lower reading: weights are kept by name);
+# - a skill triggered when YOU Heavy Stun (HEAVY_STUN_TRIGGERED: Tidebreaker's Anchor Drop, Sand of the Dunes' Sand Disk;
+#   GEMR39: the "of Blood" suffix's Impaling Blade, Facebreaker's Smash to Smithereens),
+#   outside the main's group: the main skill's share of the boss's Heavy Stuns (1 - models.stun_landed_by_others: the
+#   same split MECHC74's Glory reads; MEDIUM-LOW), 0 when the main can't stun.
+# Which skills trigger on your Heavy Stun (GEMR39, corrected by RESEARCH130 Q6; checked there: Stats ids holding
+# heavy_stun + trigger / on_ / when_, their holders in stat sets, per-level sets, Mods, PassiveSkills and buffs; poe2db 5
+# pages; the patch archive): AnchorDropPlayer (Tidebreaker, UniqueGrantsTriggerAnchorDrop1), SandDiskPlayer (Sand of the
+# Dunes), TriggeredImpalingBladeOnStunPlayer (the Conquerors "of Blood" sword / dagger suffix,
+# ConquerorsGrantsTriggerImpalingBladeOnHeavyStun1: the Bloodforged model's), SmashToSmithereensPlayer (Facebreaker under
+# Way of the Stonefist: COV70's models.smash_smithereens_model rates it from the boss's Heavy Stuns), and the support
+# Concussive Runes (in the supported group: already the main's when it supports the main); Impact Shockwave's aftershock is the supported hit's own, Cast on Melee Stun's is Energy (a meta gem). NOT
+# on Heavy Stun: the Impaling Blade I-III SUPPORTS (support_%_chance_to_trigger_forward_sword_on_attack_hit, Strikes you
+# use yourself: impaling_blade above rates them from the main's landing hits, never Heavy Stuns; in the main's group, so
+# classify credits them to it). Not done here (named, UNVERIFIED as to their owners): Double Vision's Gemini Surge (the
+# main's reloads), PARSE7's Eternal Screams on Pin, Keelhaul's Geyser on Flask use (not the main's event), and items
+# whose trigger has no model (PoB's own rate).
+HEAVY_STUN_TRIGGERED = {"AnchorDropPlayer": "Anchor Drop", "SandDiskPlayer": "Sand of the Dunes",
+                        BF_IMPALING_ID: "Impaling Blade", "SmashToSmithereensPlayer": "Smash to Smithereens"}
+
+
+def trigger_owners(found: list, main, stats: dict, item_notes: list[dict]) -> dict[str, tuple[float, str]]:
+    """{skill name: (the named main's weight, why)} for the triggered skills above (GEMR36); {} with no main."""
+    from builder.search import models
+
+    if main is None:
+        return {}
+    out: dict[str, tuple[float, str]] = {}
+    rated = {str(n.get("label", "")).split(" triggered by your item")[0] for n in item_notes or []
+             if " triggered by your item" in str(n.get("label", "")) and number(n.get("value")) > 0}
+    for _, name, event, _, _ in models.ITEM_TRIGGERS:
+        sid = models.ITEM_TRIGGER_IDS.get(name)
+        if name not in rated or any(s.name == name and not models.granted_copy(s, name, sid) for s in found):
+            continue
+        what = "crits" if event == "crit" else "hits"
+        out[name] = (1.0, f"triggered by your item from the main skill's {what} (its model counts only the main's)")
+    stun_skills = [s for s in found if getattr(s, "skill_id", None) in HEAVY_STUN_TRIGGERED
+                   and s.group is not None and s.group != main.group]
+    if stun_skills:
+        try:
+            own = models.at_main_share(stats)
+            share = 0.0 if own.get("Flag:CannotStun") else 1.0 - models.stun_landed_by_others(stats)
+        except Exception:  # noqa: BLE001 (a stand-in's stats without the stun inputs: left as classify read it)
+            return out
+        share = min(max(share, 0.0), 1.0)
+        for s in stun_skills:
+            if any(o.name == s.name and getattr(o, "skill_id", None) not in HEAVY_STUN_TRIGGERED for o in found):
+                continue  # (a same-named skill set off by something else: the name's weight left as it is)
+            out[s.name] = (share, f"triggered when you Heavy Stun: the main skill's share of the boss's Heavy Stuns "
+                                  f"({share:.0%}; MEDIUM-LOW)")
+    return out
+
+
+def credit_triggers(involvement: dict | None, owners: dict[str, tuple[float, str]], owner: str | None = None) -> None:
+    """(GEMR36) Raise the owning skill's weights to these triggered skills' (never lower). (GEMR39, MAINRULE2's answer
+    19 Dec ~21:00: THE USER retired the main-skill category; ONE required-skills list) mainrule-1 keeps one weights dict
+    per REQUIRED skill, involvement["per"][<required skill>]["weights"] ({entry: (weight, why)}; involvement["weights"]
+    is the first one's). trigger_owners reads the internal main's events (its hits / crits, its share of the Heavy
+    Stuns), so `owner` = the internal main's name: its own dict is raised when it is a required skill, nothing when it
+    isn't (that damage then counts as the search's own skill). With no "per" (gem-10 before mainrule-1's rebase): the
+    single involvement["weights"], as before."""
+    if not involvement or not owners:
+        return
+    per = involvement.get("per")
+    if isinstance(per, dict) and per:
+        from builder.search import involvement as inv_mod
+        key = next((k for k in per if owner is not None and (k == owner or inv_mod.is_main(k, owner))), None)
+        if key is None or not isinstance(per[key], dict):
+            return  # (the event's skill isn't required: no required skill's share is raised)
+        weights = per[key].setdefault("weights", {})
+    else:
+        weights = involvement.setdefault("weights", {})
+    for name, (w, why) in owners.items():
+        if name not in weights or w > weights[name][0]:
+            weights[name] = (w, why)

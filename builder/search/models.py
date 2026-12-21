@@ -5873,6 +5873,7 @@ class CurseUse:
     hexblast: bool = False
     delay: float = CURSE_DELAY  # (MECH86) its activation delay: PoB's with the build's modifiers, else 1.5 s
     flat: bool = False  # (MECH116, A41-31) a meta-triggered curse counted always on for want of any trigger rate (LOW)
+    item: bool = False  # (GEMR37) an item's own curse on its read trigger: `rate` its triggers a second (its Mana)
     # (MECHBB4, hexblast_play) Hexblast main under 1.0: the build's other damage a second this curse raises while on, in
     # Hexblast detonations (Assumptions.hexblast_other); 0 not read
     hex_other: float = 0.0
@@ -5957,6 +5958,95 @@ def curse_rate_gap(meta: str, rate: float) -> bool:
     return number(rate) <= 0 and ((meta not in META_GEMS and meta not in DEPRECATED) or meta in NOT_MODELED_YET)
 
 
+# (GEMR37; real PoB POE2T35051, Boneshatter + a ring with Rondel's "Curse Enemies with Enfeeble on Block": an OVERCOUNT
+# of its cost GEMR35's 6fe8c1efa uncovered) an ITEM's own curse (curse_level_capped's note: the first gem of a group an
+# item grants) is TRIGGERED by the item, never cast by hand: it took the hand-cast branch, so it was charged recasts
+# (10.8% of the player's time) and its Mana cost (the sustain x0.491). Now: by_hand False, its rate from the item's own
+# line (ITEM_CURSE_LINE). The lines (checked: the 1.0 export's Stats ids holding "curse" with an event word, every Mods
+# row using one, and every GrantedEffectStatSet; PoB's 1.0 overlay mod tables ModItemExclusive / ModRunes and its
+# Uniques; ModParser 3643-3660 / ModCache): the player items' curses fire only "on Block" (UniqueEnfeebleOnBlockChance1,
+# Rondel's buckler) or "on Hit" (Flammability: FlammabilityOnHitUniqueOneHandAxe7 / FlammabilityOnHitUnique__1, Temporal
+# Chains: TemporalChainsOnHitUniqueGlovesInt3, Vulnerability: CurseLevel10VulnerabilityOnHitUnique__1, each 100%; the
+# stat descriptions' "#% chance to Curse Enemies with <curse> on Hit" forms; PoB's "25% chance to Curse Non-Cursed Enemies
+# with Enfeeble on Hit"); the rest are monster / map mods or other mechanics (trigger socketed curses on a curse cast,
+# curse spread on kill). Second source: poe2db not checked (UNVERIFIED for unlisted items).
+# - on Block: the build's Blocks a second (energy_gain's block reader: Cast on Block's events, the boss's blockable hits
+#   after Evasion, the raised-shield share; MECHB6 / MECHB85);
+# - on Hit: the main skill's hits on the boss a second (hits_per_second; the other skills' and minions' hits not counted:
+#   an UNDERCOUNT, named), x the line's chance.
+# Up: a curse reapplied by each trigger is on while one landed in the last duration D: 1 - exp(-rate x D) (Poisson
+# triggers, MEDIUM); a "Non-Cursed" line lands only once the last has run out: D / (D + 1 / rate). No trigger source
+# (no Blocks, a main that doesn't hit): 0. A line with another event, or an item curse whose line isn't among the build's
+# texts: 0, said (no source: 0, the repo's rate rule); with no texts given at all (conditions' hand-cast list): flat.
+# Its Mana: NONE (GEMR39, RESEARCH130 Q3, MEDIUM-HIGH; an OVERCOUNT of cost before, GEMR37's per-trigger charge): the
+# mod grants no skill (Mods.GrantedEffectsPerLevel empty for every item curse row; no GrantedEffect "EnfeebleOnBlock"
+# exists) and applies the curse by its stat, with no skill use to pay for; poe2db's Rondel de Ezo lists no skill, level,
+# cost or cooldown (checked: RESEARCH130 Q3 + its poe2db pass, 19 Dec). R60-4's per-trigger cost stays for spells socketed
+# in META gems (Cast on Block and the like), which are skills. PoB still builds a group for it (ModParser 3643's
+# triggerExtraSkill) and that group's row carries the curse gem's manaCost: item_curse_paid gives 0, so side_mana_spend
+# charges it nothing. Every item curse is flagged `item` (read, unread or flat), so none falls back to a hand press.
+ITEM_CURSE_LINE = re.compile(r"^(?:(\d+(?:\.\d+)?)% chance to )?curse (non-cursed )?(?:enemies|targets) with "
+                             r"(?:level \d+ )?(.+?) on ([a-z ]+?)(?:, with .*)?$", re.I)
+ITEM_CURSE_EVENTS = ("block", "hit")
+
+
+def item_curse(group: dict, present: list[dict], name: str) -> bool:
+    """Whether curse `name` is the item-granted group's own skill (its first gem; curse_level_capped's note)."""
+    return bool(group.get("fromItem")) and bool(present) and present[0].get("name") == name
+
+
+def item_curse_line(name: str, lines) -> tuple[float, bool, str, str] | None:
+    """(chance 0-1, Non-Cursed only, event, the line) of the build's line that curses with `name` on an event."""
+    for t in lines or ():
+        m = ITEM_CURSE_LINE.match(t.strip())
+        if m and m.group(3).strip().lower() == name.lower():
+            chance = min(float(m.group(1)), 100.0) / 100 if m.group(1) else 1.0
+            return chance, bool(m.group(2)), m.group(4).strip().lower(), t.strip()
+    return None
+
+
+def triggered_curse_up(rate: float, duration: float, uncursed: bool) -> float:
+    """(the note above) the share of the fight a curse each trigger reapplies is on: Poisson triggers at `rate`."""
+    if rate <= 0 or duration <= 0:
+        return 0.0
+    if uncursed:
+        return duration / (duration + 1 / rate)
+    return 1 - math.exp(-rate * duration)
+
+
+def item_curse_use(name: str, lines, stats: dict, duration: float, lasts: str) -> "CurseUse":
+    """(GEMR37, the note above) an item's own curse: triggered by its line, never by hand."""
+    if not lines:
+        return CurseUse(name, 1.0, "triggered by its item: applied when needed (no lines given)", flat=True, item=True)
+    found = item_curse_line(name, lines)
+    if found is None or found[2] not in ITEM_CURSE_EVENTS:
+        what = f"its line '{found[3][:60]}' has an event not modelled" if found else "its trigger line isn't read"
+        return CurseUse(name, 0.0, f"triggered by its item: {what}, so 0 (no source, the rate rule; a row to model)",
+                        item=True)
+    chance, uncursed, event, line = found
+    if event == "block":
+        gain, how = energy_gain("Cast on Block", stats, "")
+        base = gain / META_GEMS["Cast on Block"]["per"]
+        source = how.split(" for ")[0]
+    else:
+        base = hits_per_second(stats)
+        source = (f"the main skill's {base:.2f} hits a second on the boss (other skills' and minions' hits not counted: "
+                  "an undercount)")
+    rate = base * chance
+    up = triggered_curse_up(rate, duration, uncursed)
+    return CurseUse(name, up, (f"triggered by its item ('{line[:70]}': {source}"
+                               + (f" x {chance:.0%}" if chance < 1 else "") + f" = {rate:.3f} triggers a second), "
+                               f"{lasts} each: {up:.0%} of the fight ("
+                               + ("lands only once the last ran out" if uncursed else "each trigger reapplies it")
+                               + ", MEDIUM); no hand casts; no Mana cost (the mod grants no skill: RESEARCH130 Q3)"),
+                    duration=duration, rate=rate, item=True)
+
+
+def item_curse_paid(use: "CurseUse") -> float:
+    """(the note above; GEMR39, RESEARCH130 Q3) an item curse's paid casts a second: none, the mod grants no skill."""
+    return 0.0
+
+
 def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
                lines: list[str] = (), rates: dict[str, float] | None = None,
                deaths: dict[str, tuple[float, str]] | None = None) -> list[CurseUse]:
@@ -6004,6 +6094,8 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
                 how = (f"an Aura (Blasphemy) on enemies within {what}, with the boss {metres:g} m away: "
                        f"{'inside' if up else 'outside'} it")
                 uses.append(CurseUse(name, up, how))
+            elif meta is None and item_curse(group, present, name):  # (GEMR37: the item triggers it, never by hand)
+                uses.append(item_curse_use(name, lines, stats, duration, lasts))
             elif meta is not None and deaths and name in deaths:  # (MECH116, A41-31: its rate from your minion deaths)
                 rate, fed = number(deaths[name][0]), str(deaths[name][1])
                 up = min(1.0, rate * duration)
@@ -6052,12 +6144,23 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
                 rate = number(rates[name]) if meta is not None and rates is not None and name in rates else None
                 uses[-1] = repulsion_use(uses[-1], stats, gems, "Blasphemy" in types or meta is not None, rate)
             uses[-1] = curse_level_capped(  # (MECH100: under gem level 18, a cap below the boss's level)
-                uses[-1], stats, item=bool(group.get("fromItem")) and bool(present) and present[0]["name"] == name)
+                uses[-1], stats, item=item_curse(group, present, name))
         if zone:  # (every curse this group applies is laid as the support's area, the Blasphemy aura excepted)
             uses[before:] = [curse_zone_walk(u, zone, stats) if "Blasphemy" not in u.how else u for u in uses[before:]]
     hits = hits_per_second(stats) > 0
+    from_items = {u.name for u in uses if u.item or "triggered by its item" in u.how}
     for text in lines:
         if m := CURSE_ON_HIT.search(text):
+            if m.group(1) in from_items:  # (GEMR37: PoB made it an item skill, counted above; not twice)
+                continue
+            found = item_curse_line(m.group(1), [text])  # (GEMR37: its chance and the main's hits, not always up)
+            if found is not None and found[2] == "hit":
+                rate = hits_per_second(stats) * found[0]
+                duration = curse_fallback(m.group(1))
+                up = triggered_curse_up(rate, duration, found[1])
+                uses.append(CurseUse(m.group(1), up, f"'{text[:50]}': {rate:.3f} triggers a second from the main "
+                                     f"skill's hits, {duration:g} s each: {up:.0%} of the fight (MEDIUM)"))
+                continue
             uses.append(CurseUse(m.group(1), 1.0 if hits else 0.0, f"'{text[:50]}': "
                                  + ("up while the main skill hits" if hits else "the main skill doesn't hit")))
     return uses
@@ -18668,20 +18771,9 @@ PARRIED_SETS = {
     "Gladiator's Prowess": ("Strike", "Explosion", True, "model-mechr3-consumer-explosions"),
     "Bloodied Blade": ("Strikes", "Explosion", True, "model-mechr3-consumer-explosions"),
 }
-# (GEMR16) Bloodied Blade: "Hitting a Parried target Consumes the Debuff to cause an explosion of gore that inflicts
-# Bleeding, and expending a Frenzy Charge to use this Skill causes the explosion from every target Hit" (1.0 overlay
-# act_str.lua ChannelledBloodiedBladePlayer; SkillConsumesFrenzyChargesOnUse). A use explodes on the boss when it finds
-# the boss Parried (p, the parry plan) or expends a Frenzy Charge (q, the share of its uses the charge model's Frenzy
-# reaches, conditions.charges_reaching): p + (1 - p) x q (independent: MEDIUM).
-BLOODIED_BLADE = "Bloodied Blade"
-
-
-def parried_or_frenzy(parried: float, frenzy: float) -> float:
-    """The share of Bloodied Blade's uses that make its Explosion on the boss (see BLOODIED_BLADE)."""
-    p, q = (min(1.0, max(0.0, number(x))) for x in (parried, frenzy))
-    return p + (1 - p) * q
-
-
+# (GEMR16) Bloodied Blade's Explosion on a Parried boss or a spent Frenzy Charge, p + (1 - p) x q: read by mech-r1's
+# mechr1.explosion_share since the TRAIN185 merge (one reader). (GEMR38, AUDIT104 NIT) gem-10's parried_or_frenzy, left
+# unread, is removed; its test reads explosion_share.
 def parried_payoff(main_name: str | None, sets: list[dict]) -> float:
     """(MECH87) A PARRIED_SETS main skill's own payoff for each hit that Consumes Parried, as a share of its plain hit:
     the extra part's DPS over the plain part's (the bridge's setRates for its group, each set scored as if every hit made
@@ -30624,18 +30716,22 @@ def crystal_impale_hit(row: dict, cold: bool) -> tuple[float, str]:
     the boss's resistances / Armour, and its <Type>EffMult is written only in its CALCS mode (CalcOffence 4210; the
     bridge's setRates runs CALCULATOR: POE2T31098 read it null), so the Cold part stays AFTER the boss's Cold resistance:
     the lower reading, an UNDERCOUNT of (1 / (1 - resistance)) - 1 (x1.67 at 40%), said. A row carrying ColdEffMult (none
-    today) is lifted by it. A row without the per-type fields (an older bridge): PoB's AverageDamage, the old reading."""
+    today) is lifted by it. (GEMR38, FIXUP6 L272 (a)) A row carrying the bridge's opt-in resistMult.Cold (fixup-2
+    c409d4f24: the Cold hit with the boss's Cold resistance over the same with it ignored, damage taken modifiers kept)
+    is lifted by that: the pre-resistance Cold hit. A row without the per-type fields (an older bridge): PoB's
+    AverageDamage, the old reading."""
     if "ColdHitAverage" not in row and "PhysicalHitAverage" not in row:
         return number(row.get("AverageDamage")), "PoB's AverageDamage (after the boss's resistances: the lower reading)"
     c = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100
     avg = lambda t: number(row.get(f"{t}HitAverage")) * (1 - c) + number(row.get(f"{t}CritAverage")) * c  # noqa: E731
-    eff = number(row.get("ColdEffMult"))
+    eff = number(row.get("ColdEffMult")) or number((row.get("resistMult") or {}).get("Cold"))
     cold_part = (avg("Cold") / eff if eff > 0 else avg("Cold")) if cold else 0.0
     phys = avg("Physical")
     if not cold:
         cold_how = "no Cold part (Crystalline Shards' Cold line absent)"
     elif eff > 0:
-        cold_how = f"its Cold {avg('Cold'):,.1f} / the boss's Cold multiplier {eff:.3f} = {cold_part:,.1f} before mitigation"
+        cold_how = (f"its Cold {avg('Cold'):,.1f} / the boss's Cold resistance factor {eff:.3f} = {cold_part:,.1f} before "
+                    "its resistance")
     else:
         cold_how = (f"its Cold {cold_part:,.1f} (after the boss's Cold resistance: PoB gives no multiplier to lift it, the "
                     f"lower reading)")
@@ -40000,6 +40096,19 @@ class RetaliateTaps:
 def retaliate_taps(stats: dict, more: float, texts: list[str] = (), planned: float = 0.0, taps_on: bool = True,
                    main=None) -> RetaliateTaps:
     """Raise Shield taps feeding Retaliate's "more Attack Damage while you have Stun Buildup" (`more`: 0.35 / 0.40)."""
+    from builder.search import boss_hits, r10_gemr1, recovery
+
+    # (GEMR37) a gain: on the worst-case pinnacle each real preset plans its own taps and the lowest net gain is taken
+    # (r10_gemr1.floor_on_worst; a named boss reads its own)
+    m_ = max(number(more), 0.0)
+    taps, where = r10_gemr1.floor_on_worst(
+        stats, lambda st: _retaliate_taps(st, more, texts, planned, taps_on, main),
+        key=lambda t: (1 + m_ * t.share) * (1 - t.lost))
+    return replace(taps, how=f"{where}: {taps.how}") if where else taps
+
+
+def _retaliate_taps(stats: dict, more: float, texts: list[str] = (), planned: float = 0.0, taps_on: bool = True,
+                    main=None) -> RetaliateTaps:
     from builder.search import boss_hits, recovery
 
     skills = stats.get("_skills") or []
@@ -44385,12 +44494,11 @@ def corpse_consume_events(flow: dict | None, skill: str | None = None) -> tuple[
 # reader, checked: grep of PoB's src and our builder) takes its own count over Recently, 4 s (MECHB6, AUDIT17 A17-2; before,
 # the 8 s count: one spell more where a cooldown is 4-8 s).
 DIFFERENT_WINDOW = 8.0
-# (R10 GEMR14) skills the game triggers that PoB's data types only Triggerable (no Triggered type, so the bridge's
-# triggered flag is false): Shock and Awe's Charged Bolts ("Triggering Charged Bolts on Melee Hit" while its buff lasts;
-# r10_gemr1.SHOCK_AND_AWE's note). Read as triggered here and by assumptions.PRESS_TRIGGERED_NAMES.
-TRIGGERED_BY_NAME = frozenset({"Charged Bolts", "Shade Whip"})
-# (R10 GEMR14) Shade Whip (NightmareStrikePlayer: UsedByDemonShade, skill_disabled_unless_cloned) is Nightmare's demons'
-# attack, never the player's: the same reading (r10_gemr1.NIGHTMARE's note)
+# (R10 GEMR14) skills the game triggers that PoB's data types only Triggerable: Shock and Awe's Charged Bolts and
+# Nightmare's demons' Shade Whip were read as triggered by NAME here. (GEMR38, FIXUP6 L272 (b)) fixup-2 5ccae1e89's
+# bridge.dataTriggered flags both from the game data (a '...triggered_by_...' stat on the scored set; UsedByDemonShade),
+# with 11 more such skills (real PoB POE2T30347), so the name list is empty: kept as a name for old readers.
+TRIGGERED_BY_NAME: frozenset[str] = frozenset()
 
 
 # (RAMP5, RAMP4's (5) 2: an OVERCOUNT on short fights) a cooldown skill counted per 8 s was held as used within 8 s from

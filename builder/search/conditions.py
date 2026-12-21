@@ -1250,9 +1250,8 @@ NO_FRENZY_STAT = "skill_cannot_generate_frenzy_charges"
 # cannot_gain_power_charges_during_skill (NO_POWER_STAT) and Eviscerate's cannot_gain_frenzy_charges_during_skill; the
 # character-wide cannot_gain_*_charges / map_players_* are other mechanics; carriers in the 1.0 overlay's Skills/*.lua:
 # Ferocity, Potential, Rally, Eviscerate, Flicker Strike, Hollow Form and two act_int / other skills with Flicker's
-# stat). NOT here: Eviscerate's (r10_gemr1's labelled OVERCOUNT stays): cut, an Eviscerate whose only Frenzy source is
-# an on-Hit line reads 0 (real PoB POE2T31341), because the charge model counts no other skill's hits, which is how a
-# player feeds it (a builder skill between uses): that needs a side-skill hit source first (FOR the charge model).
+# stat). Eviscerate's: not in this table; MECHR21's NO_FRENZY_DURING_STAT below reads it (GEMR38: the old note here said
+# the charge model counts no other skill's hits; it does, _side_hit_gains, MECHC46).
 # Kind -> (stats, stats key).
 NO_GEN_STATS = {"Frenzy": ((NO_FRENZY_STAT,), "_main_no_frenzy"),
                 "Power": (("skill_cannot_generate_power_charges",), "_main_no_power_gen"),
@@ -7225,6 +7224,9 @@ def curse_uses(build: Build, stats: dict, texts: list[str], metres: float | None
     gems = curse_gems(build.ctx)  # (ROLES3: an item-granted meta, Bijouborne's Cast on Charm Use, is read as a meta)
     uses = models.curse_uses(build.groups(), gems, stats, metres, texts, getattr(build, "trigger_rates", None),
                              getattr(build, "minion_death_triggers", None))  # (MECH116, A41-31)
+    # (GEMR37; GEMR39: every item curse, read or flat, at 0 paid casts: it costs nothing, RESEARCH130 Q3) side_mana_spend
+    # reads these, so the item's group is never charged as a hand press
+    build.item_curse_rates = {u.name: models.item_curse_paid(u) for u in uses if u.item}
     if uses and any(models.CURSE_PINNED_HOLD.search((t or "").strip()) for t in texts):  # (MECHR32: Eternal Agony)
         pin, pin_how = models.immobilised_share(stats, "Pin")
         uses = models.curse_pinned_hold(uses, pin, pin_how or "no Pin buildup: 0")

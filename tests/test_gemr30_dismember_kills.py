@@ -59,6 +59,6 @@ def test_kills_enter_the_headline(monkeypatch):
     hit = 29.787 / 0.962
     dps, notes, _ = r10_gemr1.dismember(_Build("Dismember I", kills=0.5), {})
     assert dps == pytest.approx(0.5 * 0.4 * hit)
-    assert "Killing Blows Dismember" in notes[0]["basis"] and "Row: every kill"  # (GEMR31: was "Some Hits") in notes[0]["basis"]
+    assert "Killing Blows Dismember" in notes[0]["basis"] and "Row: every kill" in notes[0]["basis"]  # (GEMR31: was "Some Hits")
     # no kills: 0 (a lone boss)
     assert r10_gemr1.dismember(_Build("Dismember I"), {})[0] == 0.0

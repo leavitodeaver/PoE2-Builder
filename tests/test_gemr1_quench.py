@@ -1610,7 +1610,8 @@ def test_gemr14_shock_and_awe(monkeypatch):
     assert ("Shock and Awe", "shock") in models.GLORY_FLAT_EVENTS
     assert models.glory_instance("Shock and Awe", {"_glory_instances": {"Shock and Awe": 13.0}}) == 13.0
     # (Charged Bolts: triggered by the buff, never a press or a 'used' Attack)
-    assert "Charged Bolts" in assumptions.PRESS_TRIGGERED_NAMES and "Charged Bolts" in models.TRIGGERED_BY_NAME
+    # (GEMR38) the bridge's data flag (fixup-2 5ccae1e89) reads it triggered: no name list
+    assert "Charged Bolts" not in assumptions.PRESS_TRIGGERED_NAMES and not models.TRIGGERED_BY_NAME
     assert g.shock_and_awe_shape(0.05, 10.0, 3.0, 10.0) == pytest.approx((0.5, 1.5))
     assert g.shock_and_awe_shape(0.2, 10.0, 30.0, 10.0) == pytest.approx((1.0, 10.0))  # (uptime 1; the 0.1 s cooldown)
     assert g.shock_and_awe_shape(0.0, 10.0, 3.0, 10.0) == (0.0, 0.0)
@@ -1643,7 +1644,7 @@ def test_gemr14_nightmare(monkeypatch):
     from builder.search import models, r10_gemr1 as g
     monkeypatch.setattr(rules10, "on", lambda: True)
     assert models.GLORY_SKILLS["Nightmare"] == (100, {}) and models.GLORY_FROM_SHADES["Nightmare"] == 10.0
-    assert models.glory_instance("Nightmare") == 15.0 and "Shade Whip" in models.TRIGGERED_BY_NAME
+    assert models.glory_instance("Nightmare") == 15.0 and "Shade Whip" not in models.TRIGGERED_BY_NAME  # (GEMR38: data)
     # (the Glory plan: 0.1 Shades a second x 10 = 1 Glory a second; a use per 15 s instance + 100 s)
     plan, how = models.glory_plan(["Nightmare"], {"_shades_made": (0.1, "Shroud")}, None)
     assert plan["Nightmare"][0] == pytest.approx(1 / 115.0, rel=0.02) and "Shades made" in how

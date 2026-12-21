@@ -58,3 +58,23 @@ def test_side_group_fired_at_your_feet():
     assert _gain(mods) == pytest.approx(30.0) and "own feet" in notes[0]["basis"]
     assert {m["name"] for m in mods} == {"DamageGainAsLightning", "ElementalResist", "MovementSpeed"}
     assert g.sulphite_for(SimpleNamespace(build=_Build(6.0)), main, frozenset({g.SULPHITE_ENTRY})) == ([], [])
+
+
+class _FullBuild(_Build):
+    def groups(self):
+        return [{**gr, "fullDPS": True} for gr in super().groups()]
+
+
+def test_a_side_group_at_your_feet_counts_only_the_rest_in_full_dps():
+    # (GEMR37, AUDIT106 409v NIT) 0.25 grenades/s, 1/6 a second at your feet keeps 100% uptime; 1/3 of its uses
+    # (0.0833 of 0.25) leave the boss, so its Full DPS entry x 1/3 ... the rest (2/3) at the boss
+    main = SimpleNamespace(name="Galvanic Shards", group=1)
+    mods, notes = g.sulphite_for(SimpleNamespace(build=_FullBuild(6.0)), main)
+    assert _gain(mods) == pytest.approx(30.0)  # (the uptime unchanged)
+    assert notes[0]["full_dps"] == {g.SULPHITE: pytest.approx(1 - (1 / 6) / 0.25)}
+    assert any("not both ways" in r for r in notes[0]["rows"])
+    # not in Full DPS (the group isn't scored), in the blast, or a main: no cut
+    assert "full_dps" not in g.sulphite_for(SimpleNamespace(build=_Build(6.0)), main)[1][0]
+    assert "full_dps" not in g.sulphite_for(SimpleNamespace(build=_FullBuild(1.5)), main)[1][0]
+    main = SimpleNamespace(name=g.SULPHITE, group=2)
+    assert "full_dps" not in g.sulphite_for(SimpleNamespace(build=_FullBuild(6.0, speed=0.1)), main)[1][0]

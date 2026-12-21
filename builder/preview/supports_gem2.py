@@ -14,6 +14,8 @@ them: one constant each).
 
 from __future__ import annotations
 
+import functools
+from pathlib import Path
 from typing import Any
 
 from builder.preview import ASTERISK
@@ -25,11 +27,24 @@ OPEN_WOUND_TAG = "GEMB1OpenWound"
 
 def open_wound_taken() -> float:
     """OPEN_WOUND_TAKEN, or the 1.0 export's value once it holds Open Wound (support10_data: the 11 Dec fill)."""
+    from builder.search.support10_data import newest_game_dir
+
+    try:
+        folder = str(newest_game_dir())
+    except OSError:
+        return OPEN_WOUND_TAKEN
+    return _open_wound_taken(folder)
+
+
+@functools.cache
+def _open_wound_taken(folder: str) -> float:
+    """(GEMR37, SEARCHB37's POE2T35002: ~0.26 s a call uncached, ~41 s of a 90 s task) open_wound_taken read once per
+    export folder (the newest folder itself comes from newest_game_dir's stamped cache)."""
     from builder.search.support10_data import game_value, is_1_0_export
 
     try:
-        if is_1_0_export():
-            return game_value("Open Wound", r"physical_damage_taken", OPEN_WOUND_TAKEN)[0]
+        if is_1_0_export(Path(folder)):
+            return game_value("Open Wound", r"physical_damage_taken", OPEN_WOUND_TAKEN, Path(folder))[0]
     except (OSError, ValueError, KeyError):
         pass
     return OPEN_WOUND_TAKEN

@@ -795,8 +795,11 @@ class Build:
                 cases: list[dict] | None = None) -> list[tuple[float, dict]]:
         self.evals += len(results)
         watch = getattr(self.objective, "alt_recorder", None) is not None and cases is not None  # (GEMR35)
+        offset = getattr(self, "_alt_offset", 0)  # (GEMR36: the chunk's first case index in its batch)
         scored = []
         for index, stats in enumerate(results):
+            if cases is not None:
+                setattr(self.objective, "alt_case", offset + index)  # (GEMR36: advice.CASE_FIELD)
             stats.update(self.added_stats())
             if extras and extras[index]:
                 stats.update(extras[index])
@@ -823,6 +826,8 @@ class Build:
             scored.append((self.objective.score(stats), stats))
             if watch:  # (GEMR35: a new best rule-breaker read as a what-if: its setup and the case tried)
                 self._advice_whatif(method, cases[index], stats)
+        if cases is not None:
+            setattr(self.objective, "alt_case", None)
         self.tick()
         return scored
 
@@ -831,6 +836,9 @@ class Build:
         scored: list[tuple[float, dict]] = []
         extras = [case.get("extra") for case in cases]
         cases = [{k: v for k, v in case.items() if k != "extra"} for case in cases]
+        from builder.search import advice
+
+        advice.batch_begin(self.objective)  # (GEMR36: this batch's trial candidates; a recorder made in it starts empty)
         for start in range(0, len(cases), DELTA_CHUNK):
             fields = self.objective.fields
             if method == "gemDeltas" and judge_enabled() and not self._gem_trial:  # (JUDGE: our models' inputs too)
@@ -842,12 +850,138 @@ class Build:
             # (GEMR35) a batch what-if carries the build's CURRENT model output, not the case's (SEARCHB5's note: a
             # support the models cut reads too high), so the alternative advice doesn't watch it (advice.BATCH_FLAG)
             setattr(self.objective, "alt_batch", True)
+            self._alt_offset = start
             try:
                 scored += self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK],
                                        method, cases[start:start + DELTA_CHUNK])
             finally:
                 setattr(self.objective, "alt_batch", False)
+                self._alt_offset = 0
+        self._alt_picks = None
+        if getattr(self.objective, "alt_recorder", None) is not None:
+            picks = advice.batch_picks(self.objective, self._alt_current_dps())
+            found = [(i, scored[i], dps, slot) for i, dps, slot in picks if 0 <= i < len(scored)]
+            if method in advice.TRIAL_METHODS:
+                self._alt_picks = (method, found)  # (gem_deltas / item_deltas try them: _alt_trials)
+            else:
+                advice.batch_untried(self.objective, len(found))  # (a tree / rune / squire case: TRIALS' note)
         return scored
+
+    def _alt_current_dps(self) -> float:
+        """(GEMR36) The build's boss DPS as the advice watch reads it (advice.reading_dps)."""
+        from builder.search import advice
+
+        try:
+            return advice.reading_dps(self.objective, self.stats, self.objective.value(self.stats))
+        except Exception:  # noqa: BLE001 (no reading: no bound, every candidate is tried)
+            return 0.0
+
+    def _alt_trials(self, cases: list[dict], scored: list[tuple[float, dict]]) -> None:
+        """(GEMR36; advice.TRIALS' note, the MANAGER DECISION 19 Dec) The batch just scored left its best rule-breaking
+        case per pattern (Build._deltas: self._alt_picks): each gets ONE real trial: the case made on the build (a gem in
+        its group's slot / a new group / an item in its slot), settled as the build is (gem_settle), scored, so the
+        advice watch reads the settled reading (advice.note, Objective.score) and its setup (_advice_whatif); then the
+        build put back and settled again, its snapshot restored if its score moved. Changes no case's score (the
+        search's own choices are as before) and nothing in the build."""
+        from builder.search import advice
+
+        picks, self._alt_picks = getattr(self, "_alt_picks", None), None
+        if not picks or not picks[1]:
+            return
+        method, found = picks
+        if (getattr(self, "_gem_trial", False) or getattr(self, "_alt_trial", False) or getattr(self, "stopped", False)
+                or getattr(self, "gem_settle", None) is None):
+            advice.batch_untried(self.objective, len(found), "time")
+            return
+        rec = getattr(self.objective, "alt_recorder", None)
+        started = clock.now()
+        left = advice.TRIAL_SHARE * (started - self.started) - (rec.batch_trial_seconds if rec is not None else 0.0)
+        limit = min(advice.TRIAL_SECONDS, left)
+        if left <= 0:
+            advice.batch_untried(self.objective, len(found), "time")
+            return
+        runs = []
+        for i, held, dps, slot in found:
+            case = cases[i]
+            if scored[i] is not held:
+                advice.batch_untried(self.objective, 1, "rescored")
+                continue  # (already re-scored for real by the gem / item trials: the watch read that reading)
+            if method == "itemDeltas" and (case.get("extra") or "active" in case or not case.get("slot")):
+                advice.batch_untried(self.objective)  # (an Alloy factor / a flask switch: a plain equip isn't the case)
+                continue
+            runs.append((case, dps, slot))
+        if not runs:
+            return
+        before = self.score
+        snap = self.snapshot()
+        groups = {g["index"]: g for g in self.groups()} if method == "gemDeltas" else {}
+        current = self.call("equipped")["slots"] if method == "itemDeltas" else {}
+        self._alt_trial = True
+        tried = False
+        begun = clock.now()  # (POE2T34800: the snapshot ate an early task's few seconds, so no trial ever ran; the
+        # first trial always runs once the budget let the call start, and the per-call cap counts from here)
+        try:
+            for n, (case, dps, slot) in enumerate(runs):
+                now = clock.now()
+                if (n and now - begun > limit) or (self.stop_at is not None
+                                                   and now > self.stop_at - advice.TRIAL_SECONDS):
+                    advice.batch_untried(self.objective, len(runs) - n, "time")
+                    break
+                tried = True
+                try:
+                    self._alt_trial_one(method, case, groups, current)
+                except OutOfTime:
+                    raise
+                except Exception:  # noqa: BLE001 (a trial PoB refuses: no reading, the build put back below)
+                    pass
+                advice.batch_tried(self.objective, slot, dps, 0.0)
+        finally:
+            self._alt_trial = False
+            try:
+                if tried:
+                    self.gem_settle()
+                    self.refresh()
+                    if abs(self.score - before) > EPSILON:
+                        self.restore(snap)
+            finally:
+                if rec is not None:  # (the snapshot and the settle back count too)
+                    rec.batch_trial_seconds += clock.now() - started
+
+    def _alt_trial_one(self, method: str, case: dict, groups: dict[int, dict], current: dict) -> None:
+        """(GEMR36) One batch case made on the build, settled, scored (watched) and undone (the caller settles again)."""
+        def read() -> None:
+            self.gem_settle()
+            stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields), **self.added_stats()})
+            self.objective.score(stats)
+            self._advice_whatif(method, case, stats)
+
+        if method == "gemDeltas":
+            if case.get("newGroup"):
+                levels = case.get("levels") or []
+                gems = [{"name": n, **({"level": levels[k]} if k < len(levels) and levels[k] else
+                                       {"level": case["level"]} if case.get("level") else {})}
+                        for k, n in enumerate(case["newGroup"])]
+                made = self.call("setGroup", gems=gems, fields=[], **({"fullDPS": True} if case.get("fullDPS") else {}))
+                index = (made.get("group") or {}).get("index")
+                try:
+                    read()
+                finally:
+                    if index is not None:
+                        self.call("removeGroup", index=index, fields=[])
+                return
+            group = groups[case["group"]]
+            self.call("setGroup", index=group["index"], gems=self._trial_gems(group, case), fields=[])
+            try:
+                read()
+            finally:
+                self.call("setGroup", index=group["index"], gems=self._group_gems(group), fields=[])
+            return
+        old = current.get(case["slot"])
+        self.call("equip", slot=case["slot"], raw=case.get("raw"), fields=[])
+        try:
+            read()
+        finally:
+            self.call("equip", slot=case["slot"], raw=old, fields=[])
 
     def _advice_whatif(self, method: str, case: dict | None, stats: dict) -> None:
         """(GEMR35) advice.on_whatif for a what-if just scored (the alternative advice's setup snapshot)."""
@@ -875,6 +1009,7 @@ class Build:
                 scored = self._rescore_model_gems(cases, scored)
             elif hooked_rescore_enabled():
                 scored = self._rescore_model_gems(cases, scored, hooked=True)
+        Build._alt_trials(self, cases, scored)  # (GEMR36: the best rule-breaking case per pattern, one real trial)
         return scored
 
     def _hooked_picks(self, cases: list[dict], groups: dict[int, dict], support: dict[int, str],
@@ -1137,6 +1272,7 @@ class Build:
             scored = self._rescore_model_items(cases, scored)
             if close_calls_enabled():  # (SEARCH40) the cases it didn't re-score: a new tuple is a re-scored case
                 scored = self._rescore_close_calls(cases, scored, {i for i, s in enumerate(scored) if s is not plain[i]})
+        Build._alt_trials(self, cases, scored)  # (GEMR36: the best rule-breaking case per pattern, one real trial)
         return scored
 
     def _rescore_close_calls(self, cases: list[dict], scored: list[tuple[float, dict]],

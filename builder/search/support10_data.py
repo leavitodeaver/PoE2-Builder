@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from functools import cache
 from pathlib import Path
 
@@ -28,8 +29,27 @@ class MissingSupports(LookupError):
 
 
 def newest_game_dir(root: Path = ROOT) -> Path:
-    """The newest data/game-<build> folder (the highest build number; legality.py's rule, by number not string)."""
-    found = [p for p in root.glob("game-*") if p.is_dir() and p.name[5:].isdigit() and (p / "tables").is_dir()]
+    """The newest data/game-<build> folder (the highest build number; legality.py's rule, by number not string).
+    (GEMR37, SEARCHB37's profile POE2T35002) The glob is cached per root and the root folder's modification stamp
+    (adding or removing a game-* folder changes it): the search called this ~11,000 times a task at ~3.8 ms each.
+    The stamp itself is re-read at most every STAMP_SECONDS (a stat costs ~0.2 ms on Windows)."""
+    key = str(root)
+    now = time.monotonic()
+    held = _STAMPS.get(key)
+    if held is None or now - held[0] > STAMP_SECONDS:
+        root = Path(root)
+        held = (now, root.stat().st_mtime_ns if root.exists() else -1)
+        _STAMPS[key] = held
+    return _newest_game_dir(key, held[1])
+
+
+STAMP_SECONDS = 5.0  # (GEMR37: how stale newest_game_dir may be after a new export lands; a search-effort setting)
+_STAMPS: dict[str, tuple[float, int]] = {}
+
+
+@cache
+def _newest_game_dir(root: str, stamp: int) -> Path:
+    found = [p for p in Path(root).glob("game-*") if p.is_dir() and p.name[5:].isdigit() and (p / "tables").is_dir()]
     if not found:
         raise FileNotFoundError(f"no data/game-<build> export under {root}")
     return max(found, key=lambda p: int(p.name[5:]))
@@ -145,8 +165,14 @@ def check_catalog(names: list[str] | None = None, folder: Path | None = None) ->
 
 
 def is_1_0_export(folder: Path | None = None) -> bool:
-    """Whether the newest export holds 1.0 content: any of the catalog's new supports is in it."""
-    return any(row is not None for row in fill(folder=folder).values())
+    """Whether the newest export holds 1.0 content: any of the catalog's new supports is in it. (GEMR37) Cached per
+    folder: an export folder's tables don't change under a running process."""
+    return _is_1_0_export(str(folder or newest_game_dir()))
+
+
+@cache
+def _is_1_0_export(folder: str) -> bool:
+    return any(row is not None for row in fill(folder=Path(folder)).values())
 
 
 # --- the 1.0 rows, filled: support10's constants and the preview layer's install rows ---------------------------------

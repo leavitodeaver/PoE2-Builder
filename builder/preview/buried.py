@@ -35,7 +35,7 @@ from builder.preview import ASTERISK
 BLADE_SECONDS, BLADE_LIMIT = 8.0, 10.0
 EARTHREND, RAIN, PLUNGE = "Earthrend", "Rain of Steel", "Blade Plunge"
 RAIN_BLADES, RAIN_LIMIT_BONUS = 15.0, 5.0  # (GEMR33: 1.0 RainOfSteelPlayer 15 swords, dummy_+_maximum_number_of_blade_pillars_allowed 5 = TriggeredBladePillarPlayerHighLimit's limit 15; was the preview's 18 / +10)
-PLUNGE_BLADES = 3.0
+PLUNGE_BLADES = 3.0  # (the base only: plunge_fissures reads the build's count, MECHR40's plunge.fissures_a_plunge)
 EXPLODE_REACH, PRIMED_REACH, NEAR_YOU = 1.7, 2.3, 2.0  # (m: Blade Plunge's explosion, primed; Galvanising's 2 m)
 CYCLONE_SAND_S = 6.0  # (Cyclone's Sand-Enhanced part: the first 6 s of a channel, at most: MECHR1, the 1.0 data's
 # cyclone_empower_duration_ms 6000 (export 27404403); was poe2db's 8 s, an OVERCOUNT of disks)
@@ -112,6 +112,29 @@ def _uses(build: Any, main: Any, stats: dict, name: str) -> tuple[float, str, di
     return rate, how, row
 
 
+def plunge_fissures(build: Any, main: Any = None) -> float:
+    """(GEMR38, MECHR40 (2), an UNDERCOUNT: was a fixed 3) Blade Plunge's Blades a plunge, as plunge_model reads them:
+    plunge.fissures_a_plunge over PoB's level stats (its count with quality: 4 at q20), its supports' additional
+    Fissures and the build's chance lines; the main's group when it is the main, else its group; 3 unread."""
+    from builder.preview import plunge
+    from builder.preview.duplicity import _group
+    from builder.search import models, r10_models10
+
+    if build is None:
+        return PLUNGE_BLADES
+    try:
+        rows = build.call("activeSkills", levelStats=[PLUNGE], supportStats=[models.FISSURE_EXTRA_STAT])["skills"]
+        group = (getattr(main, "group", None) if main is not None and main.name == PLUNGE
+                 else (_group(build, PLUNGE) or {}).get("index"))
+        lines = r10_models10.build_lines(build)
+    except Exception:  # (a stand-in build in pure tests: the base 3)
+        return PLUNGE_BLADES
+    got = next((x for x in rows if x.get("name") == PLUNGE and (group is None or x.get("group") == group)), None)
+    if got is None:
+        return PLUNGE_BLADES
+    return plunge.fissures_a_plunge(got.get("levelStats"), got.get("supportStats"), lines)
+
+
 def _rain_uses(build: Any, main: Any, stats: dict) -> tuple[float, str]:
     """Rain of Steel's Glory-gated uses a second (rain.py's reading, as the main skill or beside it)."""
     from builder.preview import rain
@@ -166,7 +189,8 @@ def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = Non
     bonus = r10_models10.blade_limit_bonus(r10_models10.build_lines(build))
     out = Supply(limit=BLADE_LIMIT + bonus)
     plunge_uses, plunge_how, _ = _uses(build, main, stats, PLUNGE)
-    n = plunge.best_channel(plunge_uses, plunge.LIMIT + bonus)[0] if plunge_uses > 0 else 0
+    fis = plunge_fissures(build, main) if plunge_uses > 0 else PLUNGE_BLADES  # (GEMR38, MECHR40 (2): was 3)
+    n = plunge.best_channel(plunge_uses, plunge.LIMIT + bonus, fis)[0] if plunge_uses > 0 else 0
     channel_s = n / plunge_uses if n else 0.0
     life = min(BLADE_SECONDS, channel_s / 2) if n else BLADE_SECONDS
     alive = 0.0
@@ -185,8 +209,8 @@ def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = Non
             out.limit += RAIN_LIMIT_BONUS
             alive += uses * near * life
     if (only is None or PLUNGE in only) and n:
-        made = min(plunge.LIMIT + bonus, PLUNGE_BLADES * n) / channel_s
-        out.makers.append((PLUNGE, made, f"3 a plunge up to {plunge.LIMIT + bonus}, {n} plunges a channel "
+        made = min(plunge.LIMIT + bonus, fis * n) / channel_s
+        out.makers.append((PLUNGE, made, f"{fis:g} a plunge up to {plunge.LIMIT + bonus}, {n} plunges a channel "
                                          f"({plunge_how}); every Blade explodes, used up, at the channel's end ({channel_s:.1f} s)"))
         alive += made * min(BLADE_SECONDS, channel_s / 2)
     out.rate = sum(rate for _, rate, _ in out.makers)
@@ -219,7 +243,7 @@ def plunge_combo_dps(build: Any, main: Any, stats: dict, hit: float) -> tuple[fl
 
     uses = models_number(stats)
     limit = plunge.LIMIT + r10_models10.blade_limit_bonus(r10_models10.build_lines(build))
-    n = plunge.best_channel(uses, limit)[0] if uses > 0 else 0
+    n = plunge.best_channel(uses, limit, plunge_fissures(build, main))[0] if uses > 0 else 0  # (GEMR38: plunge_model's)
     if not n:
         return 0.0, ""
     primed = n > 1

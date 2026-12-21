@@ -203,19 +203,25 @@ def stun_buildup_share(skill, stats: dict, main=None, prev: float = 0.0) -> tupl
             readings.append(1.0)
             parts.append(f"{main.name} channelled: buildup on the bar all fight (its Heavy-Stunned share not reported)")
     if names & set(models.PARRY_SKILLS) or models.parries_made(skills, stats):  # (MECHR4: the dual-sword Parry too)
-        bars = 0.0
-        if fields:
-            # (GEMR35, PARSE21: one hit-mix reader) each parried hit's own buildup, capped at a full bar per hit
-            from builder.search import r10_gemr1
-            buildups, _ = r10_gemr1.hit_mix(stats, recovery.PARRY_STUN_THRESHOLD)
-            bars = min(1.0, sum(w * min(1.0, b) for w, b in buildups))
-        evade = boss_hits.evade_block(stats)[0]
-        hold = recovery.HEAVY_DECAY_DELAY + bars / recovery.HEAVY_DECAY_PER_SECOND
-        share = min(1.0, hold / models.PARRY_EVERY) * (1 - evade)
+        from builder.search import r10_gemr1
+
+        def parried(st: dict) -> tuple[float, float, float, float]:
+            bars = 0.0
+            if fields:
+                # (GEMR35, PARSE21: one hit-mix reader) each parried hit's own buildup, capped at a full bar per hit
+                buildups, _ = r10_gemr1.hit_mix(st, recovery.PARRY_STUN_THRESHOLD)
+                bars = min(1.0, sum(w * min(1.0, b) for w, b in buildups))
+            evade = boss_hits.evade_block(st)[0]
+            hold = recovery.HEAVY_DECAY_DELAY + bars / recovery.HEAVY_DECAY_PER_SECOND
+            return min(1.0, hold / models.PARRY_EVERY) * (1 - evade), bars, evade, hold
+
+        # (GEMR37) a gain: on the worst-case pinnacle the lowest real preset's reading (r10_gemr1.floor_on_worst)
+        (share, bars, evade, hold), where = r10_gemr1.floor_on_worst(stats, parried)
         readings.append(share)
         parts.append(f"a parry every {models.PARRY_EVERY:g} s leaves buildup {hold:.1f} s (2 s delay + {bars:.0%} of the "
                      f"bar at 50%/s" + ("" if fields else ", its size not reported: the lower reading") + ")"
-                     + (f", less {evade:.0%} Evasion's chance to avoid it" if evade > 0 else ""))
+                     + (f", less {evade:.0%} Evasion's chance to avoid it" if evade > 0 else "")
+                     + (f" ({where})" if where else ""))
     refute = next((s for s in skills if s.name == REFUTATION), None)
     if refute is not None:
         buff = recovery.REFUTATION_BUFF_SECONDS

@@ -28,7 +28,28 @@ from builder.preview import ASTERISK
 FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBaseMultiplier", "LifeCost",
           "AreaOfEffectRadius", "TotalDPS", "CritChance", "CritMultiplier",  # (R10 NEWD1: the Master at Arms' Karui line and Blackguard Blades; NEWD2: new_nodes)
           "IgniteChancePerHit"]  # (MECHR42, A67-447: mechr1.ignite_spread_model's Ignited share)
-ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0
+ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0  # (the preview cards' fixed pair; GEMR39: only when no gem level is read)
+# (GEMR39, the manager 19 Dec 20:18; an OVERCOUNT at every level) Blade of Night's Grasp of Darkness follows Blade of
+# Night's gem level: overlay act_dex.lua BladeOfNightPlayer baseMultiplier (level 9 has none: 1.0) and its own
+# EngulfedInDarknessPlayer (duplicity.GRASP_MULT, the same table Duplicity's uses); poe2db Blade_of_Night agrees (Blade of
+# Night 100% / 141% / 172% at 9 / 16 / 20; EngulfedInDarknessPlayer 48% / 76% / 102%). The fixed 94 / 144 = 0.653 read
+# x1.10 at gem 20 (102 / 172 = 0.593) and x1.36 at gem 9 (0.48). The explosion is scaled against the main hit by
+# grasp(L) / Blade of Night(L) at its gem level L.
+BLADE_OF_NIGHT_MULT = (0.55, 0.6, 0.67, 0.73, 0.78, 0.84, 0.9, 0.96, 1.0, 1.05, 1.11, 1.16, 1.22, 1.28, 1.34, 1.41, 1.48,
+                       1.56, 1.63, 1.72, 1.8, 1.89, 1.99, 2.09, 2.19, 2.3, 2.41, 2.53, 2.66, 2.79, 2.93, 3.08, 3.23,
+                       3.4, 3.57, 3.74, 3.93, 4.13, 4.33, 4.55)
+
+
+def blade_of_night_engulf(level: float) -> tuple[float, float, str]:
+    """(GEMR39) (Grasp of Darkness %, Blade of Night's own %, how) at Blade of Night's gem level; none read: the cards'
+    94% / 144%."""
+    from builder.preview import duplicity as dup
+
+    if not level or level <= 0:
+        return ENGULF_PCT, BLADE_OF_NIGHT_PCT, f"{ENGULF_PCT:g}% against {BLADE_OF_NIGHT_PCT:g}% (no gem level read)"
+    lvl = min(max(int(round(level)), 1), len(BLADE_OF_NIGHT_MULT))
+    grasp, own = dup.GRASP_MULT[lvl - 1] * 100, BLADE_OF_NIGHT_MULT[lvl - 1] * 100
+    return grasp, own, f"{grasp:g}% against Blade of Night's {own:g}% at gem level {lvl} (the 1.0 data)"
 DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 # (MECHR15, the manager 17 Dec 02:37 row 3; an OVERCOUNT ~x8.8 in Full DPS) Over the 1.0 overlay the Shadow Assault gem
 # also grants its Shade's dash as a hidden active skill in the same group (act_dex ShadowAssaultShadeStabPlayer "Shade
@@ -186,6 +207,24 @@ def helper_side_notes(build: Any, done: dict) -> list[dict]:
                                      "a Viper Strike main by its own note; beside the main, 0 (LOW)"
                                      if helper == "Virulent Burst" else "") + ASTERISK),
                         "play": f"Make {parent} the main skill to have its {helper} counted{ASTERISK}"})
+    # (GEMR39, RESEARCH130 Q4, an OVERCOUNT; real PoB POE2T35077) PoB scores Duplicity ITSELF as an attack in Full DPS
+    # (29.1 DPS at gem 20 beside a Viper Strike, 1.21 uses a second; 14.7 as a main, GEMR38's POE2T35069), and the press
+    # scale kept that at the chosen press rate. The game deals no hit on the press (a held bait stance: Channel; its one
+    # damage line is the Shade's retaliation, poe2db agrees), and that retaliation is counted once a trigger by
+    # skill_model's note. So its own entry is 0 wherever it sits; its press still takes the main skill's time.
+    for group in build.call("groups")["groups"]:
+        if group.get("enabled") is False or "Duplicity" in seen:
+            continue
+        if any(g.get("name") == "Duplicity" and g.get("enabled", True) for g in group.get("gems") or []) and any(
+                s.get("name") == "Duplicity" for s in group.get("skills") or []):
+            seen.add("Duplicity")
+            out.append({"label": f"Duplicity: no hit of its own{ASTERISK}", "value": "x0",
+                        "full_dps": {"Duplicity": 0.0}, "confidence": "MEDIUM-HIGH",
+                        "basis": ("PoB scores Duplicity in Full DPS as an attack used at its own rate; the game deals "
+                                  "no hit when you press it (a bait stance, RESEARCH130 Q4: its one damage line is "
+                                  "the Shade's retaliation when the boss's Hit is baited), counted once a trigger by "
+                                  "'Duplicity's Shade retaliating'. Its entry is 0" + ASTERISK),
+                        "play": f"Press Duplicity as the boss winds up: the Shade's retaliation is its damage{ASTERISK}"})
     return out
 
 
@@ -551,7 +590,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         f_bon, all_bon, f_how = engulfs_left(build, main, stats)  # (A67-404: a side Shadow Extraction's first)
         if f_how:
             rate, how = min(rate, f_bon * all_bon), f"{how or 'none'}; at most the Engulfs left: {f_how}"
-        each = hit * ENGULF_PCT / BLADE_OF_NIGHT_PCT
+        from builder.preview import duplicity as _dup39  # (GEMR39: at Blade of Night's gem level)
+        bon_grasp, bon_own, bon_how = blade_of_night_engulf(_dup39.gem_level(build, "Blade of Night"))
+        each = hit * bon_grasp / bon_own
         dps = rate * each
         added += dps
         # (MECHR15; real PoB POE2T31233: PoB's hidden Grasp of Darkness, the Engulf's explosion, 26.9 of a Blade of Night
@@ -568,10 +609,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                       "full_dps": {GRASP: 0.0},
                       "confidence": "LOW",
                       "basis": (f"every hit Engulfs the boss (6 s), which explodes when Immobilised: the build's own "
-                                f"Immobilises, {rate:.3f}/s ({how or 'none'}), each {ENGULF_PCT:g}% against Blade of "
-                                f"Night's {BLADE_OF_NIGHT_PCT:g}%, {each:,.0f} (the same modifiers taken to apply; 94% "
-                                f"at the levels shown, 127% on its own level-18 page: the triggering gem's level, "
-                                f"R65-18 MEDIUM). No Immobilise source: 0. Its Remnants' Darkness "
+                                f"Immobilises, {rate:.3f}/s ({how or 'none'}), each {bon_how}, {each:,.0f} (the same "
+                                f"modifiers taken to apply; the triggering gem's level, R65-18, the 1.0 data and poe2db "
+                                f"agree). No Immobilise source: 0. Its Remnants' Darkness "
                                 f"(+5 each) goes to the Ambush (stealth.py){ASTERISK}"),
                       "play": (f"Freeze, Electrocute, Pin or Heavy Stun the boss while it is Engulfed: each one blows the "
                                f"Engulf up ({rate:.3f} a second here){ASTERISK}")})
@@ -674,16 +714,18 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         read = {**build.call("stats", fields=dup.FIELDS), **stats}
         baited, bait = dup.duplicity_rate(build, read)
         own = models.number(read.get("LedgerBaseMultiplier")) * 100
-        # (PREVIEW6; RESEARCH65 R65-18) its 125% = its Shade's retaliation, once a trigger, any main skill
-        back = dup.retaliation(hit, own, baited)
+        # (PREVIEW6; RESEARCH65 R65-18) its attack damage = its Shade's retaliation, once a trigger, any main skill;
+        # (GEMR38, FIXUP10 (3)) at Duplicity's gem level's 1.0 baseMultiplier, not the level-9 card's fixed 125%
+        dup_pct, dup_pct_how = dup.retaliation_pct(dup.gem_level(build))
+        back = dup.retaliation(hit, own, baited, dup_pct)
         added += back
         notes.append({"label": f"Duplicity's Shade retaliating{ASTERISK}", "value": f"{back:,.0f} DPS",
                       "confidence": "LOW",
                       "basis": (f"each Duplicity trigger ({baited:.3f}/s) leaves a Shade that takes the Hit and "
-                                f"retaliates: its 125% read as that retaliation (RESEARCH65 R65-18, MEDIUM-LOW: the "
+                                f"retaliates: its attack damage, {dup_pct_how}, read as that retaliation (RESEARCH65 R65-18, MEDIUM-LOW: the "
                                 f"Engulf part is listed apart at 94%), against {main.name}'s {own:g}% (its damage "
                                 f"effectiveness at its gem level; the Shade taken to carry the main skill's modifiers, "
-                                f"LOW), one hit a trigger. Row: 0 if the 125% is something else. No trigger or no "
+                                f"LOW), one hit a trigger. Row: 0 if that damage is something else. No trigger or no "
                                 f"yardstick: 0{ASTERISK}"),
                       "play": f"Press Duplicity into the boss's attacks: its Shade hits back each time{ASTERISK}"})
     # (NEWS1, R101-17) Shadow Extraction's next hit consumes the Engulf for its Backstab (counted above), so no explosion
@@ -694,14 +736,15 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         explosions = min(explosions, baited * f_dup)
         if f_how:
             how = f"{how or 'none'}; {f_how}"
-        each = hit * dup.ENGULF_PCT / own if own > 0 else 0.0
+        grasp_pct, grasp_how = dup.engulf_pct(dup.gem_level(build))  # (GEMR39: at Duplicity's gem level, not 94%)
+        each = hit * grasp_pct / own if own > 0 else 0.0
         dps = explosions * each
         added += dps
         notes.append({"label": f"Duplicity's Engulf in Darkness explosions{ASTERISK}", "value": f"{dps:,.0f} DPS",
                       "confidence": "LOW",
                       "basis": (f"each Duplicity trigger ({baited:.3f}/s) Engulfs the boss for 6 s; it explodes on the "
                                 f"build's own Immobilises: {explosions:.3f}/s ({how or 'no trigger'}), each "
-                                f"{dup.ENGULF_PCT:g}% against {main.name}'s {own:g}% (its damage effectiveness at its gem "
+                                f"{grasp_how} against {main.name}'s {own:g}% (its damage effectiveness at its gem "
                                 f"level), {each:,.0f} (the same modifiers taken to apply, LOW). No Immobilise or no trigger: "
                                 f"0{ASTERISK}"),
                       "play": f"Immobilise the boss (Freeze, Electrocute, Pin, Heavy Stun) while Duplicity's Engulf is on it{ASTERISK}"})
