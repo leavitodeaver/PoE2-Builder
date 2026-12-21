@@ -8283,7 +8283,8 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
             entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
         pob = sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                   if e.get("name") == mechr1.SANDBLAST)
-        added, note = mechr1.sandblast_disk_model(speed * scale, duration, hit, pob * scale)
+        hands = mechr1.disk_hands(row)  # (MECHR52 row 3: both weapons a tick while dual wielding)
+        added, note = mechr1.sandblast_disk_model(speed * scale, duration, hit, pob * scale, hands)
         total += added
         notes += [note] if note else []
         # (REFBUILD2 row 2: the disk's Ignite / Bleed at its hits a second; PoB's Sand Disk set row, one hit a use)
@@ -8306,8 +8307,8 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
                 own_stacks[ail] = stacks if stacks > 0 and main_dps >= own[ail] else None
 
         def disk_ailments(uses):
-            return refbuild2.disk_ailment_model(set_row, min(1.0, uses * duration) / mechr1.DISK_HIT_S
-                                                if uses > 0 else 0.0, own, own_stacks)
+            return refbuild2.disk_ailment_model(set_row, hands * min(1.0, uses * duration) / mechr1.DISK_HIT_S
+                                                if uses > 0 else 0.0, own, own_stacks)  # (MECHR52: both hands)
 
         ail_added, ail_note = disk_ailments(speed * scale)
         total += ail_added
@@ -8326,7 +8327,7 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
             plain = next(iter(build.call("useRates", indices=[group["index"]], actives=[active])["rates"]), None) or {}
             choices = models.press_choices(build)
             asked = conditions_mod.skill_use_rate(plain, dict(choices) if DISK_ASKED_UNGRANTED else choices)[0]
-            pay = mechr1.sandblast_disk_model(asked, duration, hit, pob * asked / speed if speed > 0 else 0.0)[0]
+            pay = mechr1.sandblast_disk_model(asked, duration, hit, pob * asked / speed if speed > 0 else 0.0, hands)[0]
             pay += disk_ailments(asked)[0]  # (REFBUILD2 row 2)
             key = (group["index"], "SandblastDisk")
             adds = build.__dict__.setdefault("press_adds_next", {})

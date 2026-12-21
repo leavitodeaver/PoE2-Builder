@@ -8,6 +8,7 @@ sources (CLAUDE.md: no flat rates; no source = 0 with a note).
 from __future__ import annotations
 
 import math
+import os
 import re
 
 from builder import rules10
@@ -2849,14 +2850,40 @@ def sandblast_disks(uses: float) -> tuple[float, float, str]:
 # sand_disks_use_both_hands_while_dual_wielding left at PoB's hit (UNVERIFIED how the two hands combine: FOR mech-r1 row
 # n); its Ignite / Bleed from the disk hits not counted (an UNDERCOUNT, named). No uses (not pressed): 0, said.
 SANDBLAST_DISK_ENTRY = "model-refbuild1-sandblast-disk-hits"
+# (MECHR52 row 3; RESEARCH131 Q3, an UNDERCOUNT up to x2 while dual wielding) the disk set carries
+# sand_disks_use_both_hands_while_dual_wielding (game-27491293 GrantedEffectStatSets SandblastSandDiskPlayer
+# ImplicitStats; also BladePlungeSandDisksPlayer and PlungingBladeSandDisksRogueExileDuelist1; checked 21 Dec: every
+# GrantedEffectStatSets, Mods, PassiveSkills, SoulCoreStats and BuffDefinitions row for Stats ids holding both_hands
+# (none in the last four); poe2db Sandblast 21 Dec shows it only as the raw stat line, no text). It has no stat description and
+# no PoB map (checked: the 1.0 overlay and vendor SkillStatMap), so PoB alternates the hands on it: its hit is
+# (main hand + off hand) / 2 (bridge useRates weapons "alternate"; CalcOffence combineStat). Reading (MEDIUM, from the
+# stat's name): each disk tick uses BOTH weapons. Whether as one combined hit or as two separate hits isn't in the data
+# (LOW-MEDIUM; the disk set's IgnoredStats drop the "both weapons Hit separately" display, but Sand Scour's and
+# Gladiator's Prowess' sand sets drop it too without the stat, so that tells nothing; poe2db's Blade Plunge disks show
+# "both weapons Hit separately with 30% less damage", Sandblast's show no such line); a tick's damage is the two hands'
+# sum either way, so the headline is x2 PoB's alternating hit, and the disk's Ignite / Bleed read two hits a tick (the
+# separate-hits reading: the lower for a strongest-only Ignite, where one combined hit would make a bigger instance).
+# Row: one hand a tick (PoB's alternation), named in the note. A weapons "both" row already holds both. Off with
+# POE2_DISK_BOTH_HANDS=0.
+DISK_BOTH_HANDS = os.environ.get("POE2_DISK_BOTH_HANDS", "1") != "0"
 
 
-def sandblast_disk_model(uses: float, duration: float, hit: float, counted: float) -> tuple[float, dict | None]:
+def disk_hands(row: dict | None) -> float:
+    """(MECHR52) PoB-hits a Sand Disk tick deals for a disk set row whose stat uses both hands (DISK_BOTH_HANDS' note):
+    2 where PoB alternates the hands, else 1."""
+    return 2.0 if DISK_BOTH_HANDS and (row or {}).get("weapons") == "alternate" else 1.0
+
+
+def sandblast_disk_model(uses: float, duration: float, hit: float, counted: float, hands: float = 1.0
+                         ) -> tuple[float, dict | None]:
     """(added DPS, note or None) for Sandblast's own disk (see above): `uses` its uses a second (the press rate the
     ledger grants), `duration` its Sand Disk's Duration (s, PoB's), `hit` the disk's damage a hit on the boss (PoB's
-    TotalDPS / Speed for the Sand Disk set), `counted` what Full DPS already counts for it (its entry x press scale)."""
+    TotalDPS / Speed for the Sand Disk set), `counted` what Full DPS already counts for it (its entry x press scale),
+    `hands` (MECHR52: disk_hands) PoB's hits a tick deals: 2 while dual wielding, both weapons a tick."""
     u, d = max(float(uses or 0.0), 0.0), max(float(duration or 0.0), 0.0)
-    h, c = max(float(hit or 0.0), 0.0), max(float(counted or 0.0), 0.0)
+    one, c = max(float(hit or 0.0), 0.0), max(float(counted or 0.0), 0.0)
+    k = max(float(hands or 1.0), 1.0)
+    h = one * k
     if h <= 0:
         return 0.0, None
     up = min(1.0, u * d)
@@ -2876,9 +2903,10 @@ def sandblast_disk_model(uses: float, duration: float, hit: float, counted: floa
                   f"sand_disk_hit_frequency_ms 150; PoB scores one hit a use): {u:.3f} uses a second x {d:.2f} s = up "
                   f"{up:.0%} of the fight, {hits:.2f} hits a second on the boss you stand at x {h:,.0f} a hit (PoB's "
                   f"average damage for the set, hit chance in) = {disk:,.1f} DPS, where the press counted {c:,.1f}. LOW-"
-                  "MEDIUM: the boss within the disk's radius all the time it is up; the disk's Ignite / Bleed not "
-                  "counted (an undercount); how both hands combine for the disk (sand_disks_use_both_hands_while_dual_"
-                  "wielding) left at PoB's"),
+                  "MEDIUM: the boss within the disk's radius all the time it is up"
+                  + (f"; dual wielding, each tick uses both weapons (sand_disks_use_both_hands_while_dual_wielding, "
+                     f"MEDIUM; combined or two hits: LOW-MEDIUM, the same sum): {k:g} x PoB's alternating hit "
+                     f"{one:,.0f}; row, one hand a tick (PoB's alternation): {hits * one:,.1f} DPS" if k > 1 else "")),
         "play": (f"Keep a Sand Disk up: use Sandblast when its Glory is full and stay at the boss; with it up "
                  f"{up:.0%} of the fight {disk:,.0f} DPS, without it 0")}
 
