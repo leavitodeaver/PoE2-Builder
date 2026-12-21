@@ -101,3 +101,38 @@ def test_herald_of_chayula_takes_decay_from_the_other_attacks_hits(monkeypatch):
     herald, _ = models.herald_of_chayula_gem_model(20, 3.0, [], 0.0, "Herald of Blood", herald_main=True,
                                                    side=[("Cyclone (group 5)", 1.0)])
     assert herald == pytest.approx(base / 3.0)
+
+
+def test_herald_side_reader_takes_the_press_models_share(monkeypatch):
+    """FIXUP13, AUDIT106 A67-497 (an OVERCOUNT): the Herald gem's side reader called _skill_hits with an EMPTY press dict,
+    so a pressed Full DPS side Attack fed Decay at PoB's nonstop rate x 1. It now passes objective.press_scales, as every
+    other _skill_hits reader does: a side Cyclone pressed at 0.25 of its time feeds 0.25 of its nonstop hits."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    herald = {"index": 3, "enabled": True, "gems": [{"name": models.HERALD_OF_CHAYULA, "level": 20}],
+              "skills": [{"name": models.HERALD_OF_CHAYULA}]}
+    main = {"index": 1, "enabled": True, "gems": [], "skills": [{"name": "Archon"}], "fullDPS": True}
+    side = {"index": 2, "enabled": True, "gems": [], "skills": [{"name": "Cyclone"}], "fullDPS": True}
+
+    class B(Fake):
+        def call(self, method, **kw):
+            if method == "getConfig":
+                return {"input": {}}
+            return Fake.call(self, method, **kw)
+
+        def main_group(self):
+            return main
+
+    seen = {}
+
+    def model(level, hits, other, resist, name, node, forbidden, herald_main, side_):
+        seen["side"] = side_
+        return 0.0, []
+
+    monkeypatch.setattr(models, "herald_of_chayula_gem_model", model)
+    monkeypatch.setattr(assumptions, "skill_types_of", lambda ctx, name: ("Attack",) if name == "Cyclone" else ())
+    for press, want in (({"Cyclone": 0.25}, 2.47 * 0.25), ({}, 2.47)):
+        b = B(group_list=[main, side, herald], rates={2: [CYCLONE]}, ctx=SimpleNamespace(),
+              objective=SimpleNamespace(busy=lambda: 0.0, press_scales=press))
+        assumptions.herald_of_chayula_gem(b, SimpleNamespace(name="Archon", attack=False), {})
+        assert [n for n, _ in seen["side"]] == ["Cyclone (group 2)"]
+        assert seen["side"][0][1] == pytest.approx(want)  # (unpressed Full DPS side: PoB's rate, as before)

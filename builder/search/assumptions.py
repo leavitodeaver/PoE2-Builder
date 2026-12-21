@@ -6747,6 +6747,9 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
     if HERALD_SIDE_HITS:  # (MECHR47, REFBUILD1 row (f), an UNDERCOUNT: the main's hits only)
         main_index = (build.main_group() or {}).get("index")
         gems_of = (getattr(ctx, "all_gems", None) or {}) | (getattr(ctx, "gems", None) or {})
+        # (FIXUP13, AUDIT106 A67-497, an OVERCOUNT: an empty press dict read a pressed Full DPS side Attack at PoB's
+        # nonstop rate x 1) the press model's shares, as every other _skill_hits reader takes them
+        press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
         for g in build.groups():
             if not g.get("enabled", True) or g["index"] in (main_index, group["index"]):
                 continue
@@ -6756,7 +6759,7 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
                 if (not name or name == models.HERALD_OF_CHAYULA or "Attack" not in types or "Herald" in types
                         or "Herald" in ((gems_of.get(name) or {}).get("skillTypes") or ())):
                     continue
-                got, _row = _skill_hits(build, g, position, {})
+                got, _row = _skill_hits(build, g, position, press)
                 if got > 0:
                     side.append((f"{name} (group {g['index']})", got))
     return models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden, herald_main,
