@@ -1671,11 +1671,10 @@ def test_pounce_s_slam_and_its_carried_wolves_are_scaled_in_full_dps(engine):
         * build.objective.uptime_factor, rel=1e-6)
 
 
-def test_a_pressed_non_main_skill_counts_at_its_real_use_in_full_dps(engine):
-    """MECH37: PoB's Full DPS counts a pressed non-main skill as used nonstop beside the nonstop main skill. It counts at
-    its cooldown (Frost Bomb), and the main skill loses the time its presses take (Objective.press_scales)."""
-    payload = make_payload(BuildRequest(main_skill="Cross Slash"))
-    skeletons = enumerate_skeletons(Context(payload), ["Cross Slash"])[0]
+def _frost_bomb_beside(engine, main: str):
+    """(FIXUP15) the MECH37 set-up: `main` as the main skill, a Frost Bomb group in Full DPS, the press round applied."""
+    payload = make_payload(BuildRequest(main_skill=main))
+    skeletons = enumerate_skeletons(Context(payload), [main])[0]
     search = Search(engine, None, payload, skeletons[0].as_dict(), 0, full=True)
     search.setup(quests=False)
     build = search.build
@@ -1683,25 +1682,58 @@ def test_a_pressed_non_main_skill_counts_at_its_real_use_in_full_dps(engine):
     build.set_group(index=group["index"], fullDPS=True)
     search.assumptions.mods = None
     search.assumptions.apply()
-    scales = build.objective.press_scales
-    print("PROBE", scales, [n["basis"] for n in search.assumptions.active if "pressed" in n["label"] or "time left" in n["label"]])
-    # (RAMP7: a Frost Bomb thrown in the boss's arrival gap goes off at the fight's start: one use more than the steady
-    # rate gives over the real fight, never more)
-    thrown = any("thrown" in n["basis"] for n in search.assumptions.active if n["label"].startswith("Frost Bomb"))
-    assert 0 < scales["Cross Slash"] < 1 and 0 < scales["Frost Bomb"] <= (1.02 if thrown else 1)
-    assert any(n["label"].startswith("Frost Bomb: pressed beside") for n in search.assumptions.active)
+    print("PROBE", main, build.objective.press_scales,
+          [n["basis"] for n in search.assumptions.active if "pressed" in n["label"] or "time left" in n["label"]])
+    return search, build
+
+
+def _press_entries_add_up(build, scales: dict, main: str) -> dict:
     stats = build.call("stats", fields=build.objective.fields)
     entries = {models.press_key(e["name"], e.get("source")): e["dps"] * (e.get("count") or 1) for e in stats["SkillDPS"]}
     print("ENTRIES", entries)
-    assert "Cross Slash" in entries and "Frost Bomb" in entries
+    assert main in entries and "Frost Bomb" in entries
     counted = build.objective.dps(stats)
     build.objective.press_scales = {}
     plain = build.objective.dps(stats)
-    assert counted < plain
     # (every scaled entry, the skills' and their ailments' where they're the best source)
     assert plain - counted == pytest.approx(
         sum(dps * (1 - scales[key]) for key, dps in entries.items() if key in scales)
         * build.objective.life_factor * build.objective.uptime_factor, rel=1e-6)
+    return {"counted": counted, "plain": plain}
+
+
+def test_a_pressed_side_skill_leaves_a_cooldown_main_its_whole_rate_where_it_fits_the_idle_time(engine):
+    """FIXUP15 (TRAIN188A's FIX REQUEST 1 to mech-r1; the old Cross Slash case of the test below was STALE, not an
+    OVERCOUNT): on 1.0 Cross Slash is the Druid's Wolf skill with a 2 s cooldown (WolfCrossSlashPlayer: SkillType.Cooldown,
+    cooldown = 2 at every level, storedUses 1; game-27491293 act_str.lua), so PoB's Speed is its cooldown's. MECHR47's
+    d883eda1c (models.main_need, POE2_LEDGER_IDLE_MAIN): a cooldown-gated main needs only its own uses' time (Speed x its
+    use time) and can't use the rest; the presses take the rest first, and the main's scale is min(1, its share / its
+    need). So a Frost Bomb that fits in Cross Slash's idle time costs it nothing (scale 1.0), and the ledger says so."""
+    search, build = _frost_bomb_beside(engine, "Cross Slash")
+    scales = dict(build.objective.press_scales)
+    thrown = any("thrown" in n["basis"] for n in search.assumptions.active if n["label"].startswith("Frost Bomb"))
+    assert any(n["label"].startswith("Frost Bomb: pressed beside") for n in search.assumptions.active)
+    assert 0 < scales["Frost Bomb"] <= (1.02 if thrown else 1)
+    need = [n for n in search.assumptions.active if "its own uses need" in str(n.get("basis", ""))]
+    assert need, "the ledger's note names the cooldown main's need (MECHR47)"
+    assert 0 < scales["Cross Slash"] <= 1
+    _press_entries_add_up(build, scales, "Cross Slash")
+
+
+def test_a_pressed_non_main_skill_counts_at_its_real_use_in_full_dps(engine):
+    """MECH37: PoB's Full DPS counts a pressed non-main skill as used nonstop beside the nonstop main skill. It counts at
+    its cooldown (Frost Bomb), and the main skill loses the time its presses take (Objective.press_scales).
+    (FIXUP15: the main is Boneshatter, which has no cooldown on 1.0 (BoneshatterPlayer: no cooldown in its levels,
+    game-27491293 act_str.lua): Cross Slash became a 2 s cooldown Wolf skill, whose case is the test above.)"""
+    search, build = _frost_bomb_beside(engine, "Boneshatter")
+    scales = dict(build.objective.press_scales)
+    # (RAMP7: a Frost Bomb thrown in the boss's arrival gap goes off at the fight's start: one use more than the steady
+    # rate gives over the real fight, never more)
+    thrown = any("thrown" in n["basis"] for n in search.assumptions.active if n["label"].startswith("Frost Bomb"))
+    assert 0 < scales["Boneshatter"] < 1 and 0 < scales["Frost Bomb"] <= (1.02 if thrown else 1)
+    assert any(n["label"].startswith("Frost Bomb: pressed beside") for n in search.assumptions.active)
+    dps = _press_entries_add_up(build, scales, "Boneshatter")
+    assert dps["counted"] < dps["plain"]
 
 
 def test_withering_presence_withers_the_boss_in_your_presence(engine):
