@@ -35,6 +35,7 @@ from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
 from builder.search import mechr1  # (MECHR1: 1.0 lines nothing read, UI14's sweep)
+from builder.search import persist_press  # (MECHR56: the pressable halves of Persistent gems)
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
@@ -6795,8 +6796,27 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
                 got, _row = _skill_hits(build, g, position, press)
                 if got > 0:
                     side.append((f"{name} (group {g['index']})", got))
-    return models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden, herald_main,
-                                              side)
+    dps, notes = models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden, herald_main,
+                                                    side)
+    # (MECHR56 row 1, persist_press' note; an OVERCOUNT of the main's time, and a button never counted) Dreamer's Wrath's
+    # presses: the button and their time off the main. The note's "time_mods" go into the caller's mods.
+    if dps > 0 and persist_press.PERSIST_PRESS and notes:
+        fed = dps / (models.HERALD_CHAYULA_PER_DECAY * max(1 - resist / 100, 1e-9))
+        press_s, press_how = persist_press.dreamers_wrath_inputs(build, group)
+        boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+        try:
+            from builder.search import flasks as flasks_mod
+            fight_s, fight_how = flasks_mod.fight_length(build, boss)
+        except Exception:  # noqa: BLE001 (no fight read: no press charged, said)
+            fight_s, fight_how = 0.0, ""
+        rate, share, how, row = persist_press.dreamers_wrath_press(dps, fed, level, press_s, fight_s, fight_how)
+        if rate > 0:
+            persist_press.record(build, persist_press.DREAMERS_WRATH, rate, how)
+            notes[0] = {**notes[0], "basis": notes[0]["basis"].replace(
+                "(Dreamer's Wrath, 0.5 s presses, their time not charged)",
+                f"(Dreamer's Wrath: {how}; {press_how}; a button)") + f". Row: {row}",
+                "time_mods": persist_press.time_mods(main, share, "Dreamer's Wrath presses")}
+    return dps, notes
 
 
 def soulbreaker(build: Build, main: models.Skill | None, stats: dict,
@@ -15612,6 +15632,8 @@ class Assumptions:
         hand_mods += [models.added_input("Soulbreaker", soul_nova)] if soul_nova > 0 else []
         hand_notes += soul_notes
         hand_mods += [models.added_input("HeraldOfChayulaGem", chayula)] if chayula > 0 else []
+        for note in chayula_notes:  # (MECHR56: Dreamer's Wrath's presses off the main, persist_press)
+            hand_mods += note.pop("time_mods", None) or []
         hand_notes += chayula_notes
         mech149_zero(models.HERALD_OF_THUNDER, thunder, thunder_notes)  # (R10 MECH149)
         hand_mods += [models.added_input("HeraldOfThunder", thunder)] if thunder > 0 else []
@@ -19295,6 +19317,7 @@ class Assumptions:
                           EXTRA_REMNANT_STAT, "remnant_pickup_range_+%",
                           models.GREATWOOD_REGEN_STAT, models.pob_audit2.ROAR_EMPOWERED_STAT])["skills"]  # (POBA2B: Ferocious Roar; MECH-B: A23-3; MECHB36 Spell Cascade; MECHC60: Harmonic Remnants II; MECHC64: remnant_walk.PICKUP_STAT; COV78: Cirel's totem regeneration)
         self.granted_pass = None  # (MECHB96: set below where a granted main is rated this pass)
+        persist_press.reset(self.build)  # (MECHR56: each model records its pressed halves again this pass)
         mods, notes, self.extra_groups = self.models(skills)
         self.build.vivid_note = conditions_mod.vivid_note(notes)  # (MECH139: Vivid Stampede's landings, conditions' reader)
         if models.companions_on():  # (BEAST4: a Tamed Companion group the search added counts in Full DPS)
@@ -19566,6 +19589,17 @@ class Assumptions:
         from builder.search import r10_mechc2  # (R10 MECHCB2 block: Blood Reservoir, 1.0.0 line 749; after the income)
         r10c2_blood_dps, r10c2_blood_notes = r10_mechc2.blood_reservoir_10(self.build)
         mods += [models.added_input("BloodReservoir", r10c2_blood_dps)] if r10c2_blood_dps > 0 else []
+        # (MECHR56 row 1, an OVERCOUNT of the main's time and a button never counted) Blood Reservoir's presses: one a
+        # cycle (its own model's), each its 1 s cast (castTime 1; the build's cast speed not read: the higher time)
+        for r10c2_note in r10c2_blood_notes if r10c2_blood_dps > 0 else []:
+            r10c2_rate = models.number(r10c2_note.pop("presses", 0.0))
+            if r10c2_rate > 0 and persist_press.PERSIST_PRESS:
+                r10c2_how = (f"once a store, {r10c2_rate:.3g} presses a second x its {persist_press.BLOOD_RESERVOIR_CAST_S:g} s "
+                             "cast (the build's cast speed not read: the higher time)")
+                persist_press.record(self.build, persist_press.BLOOD_RESERVOIR, r10c2_rate, r10c2_how)
+                mods += persist_press.time_mods(main, r10c2_rate * persist_press.BLOOD_RESERVOIR_CAST_S,
+                                                "Blood Reservoir presses")
+                r10c2_note["basis"] = r10c2_note.get("basis", "") + f". Its presses: {r10c2_how}, a button"
         notes += r10c2_blood_notes
         if self.full_guard_mods and any(m.get("tag") == "JadeHeritage" for m in mods):
             # (MECHC38; RESEARCH31 R31-4, research/jade-guard-glowswarm-amount.md: ANY Guard stops Jade building, MEDIUM)
@@ -24503,7 +24537,21 @@ class Assumptions:
                 if pick:
                     found[g["index"]] = pick[-1]["name"]
             if found:
-                for rate in self.build.call("useRates", indices=sorted(found))["rates"]:
+                # (MECHR56 row 1, persist_press' note; the press time of a placed Banner was never charged) a Banner
+                # group's selected active is its Persistent reservation half (castTime 1, no press); its placing is the
+                # gem's second effect (WarBannerPlayer / DefianceBannerPlayer / DreadBannerPlayer, castTime 0.5): rate
+                # that one, as upkeep_candidates reads Convalescence's press (MECHR55 row 2)
+                place = {}
+                for g in listed:
+                    if g["index"] in found and persist_press.PERSIST_PRESS:
+                        at = next((i for i, k in enumerate(g.get("skills") or [], start=1)
+                                   if k.get("id") in persist_press.BANNER_PLACE_IDS), None)
+                        if at is not None and at != (g.get("mainActiveSkill") or 1):
+                            place[g["index"]] = at
+                order = sorted(found)
+                actives = {"actives": [place.get(i, next((g.get("mainActiveSkill") or 1 for g in listed
+                                                          if g["index"] == i), 1)) for i in order]} if place else {}
+                for rate in self.build.call("useRates", indices=order, **actives)["rates"]:
                     name, speed = found.get(rate.get("index")), number(rate.get("speed"))
                     if name and speed > 0:
                         speeds[name] = max(speed, speeds.get(name, 0.0))

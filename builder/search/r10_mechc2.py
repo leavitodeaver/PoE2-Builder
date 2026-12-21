@@ -670,6 +670,8 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
                   "(level-1 card: 200% of Remnant Life, 100% of Leech, 58 cap); the installed 1.0's LeechBearerPlayer "
                   f"rows: 100% / 200% at every level, cap {cap:,.0f} at {level_how} ("
                   f"{granted_level.GRANTED_LEVEL_LABEL})"),
+        # (MECHR56 row 1, persist_press' note) its presses a second, one a cycle: for the button and its time
+        "presses": 1.0 / max(fill, active, BLOOD_RESERVOIR_COOLDOWN_10, 1e-9),
         "play": (f"Press Blood Reservoir when its store is full (about every "
                  f"{max(fill, active, BLOOD_RESERVOIR_COOLDOWN_10):.0f} s), standing next to "
                  "the boss. Without it: 0; with it: this row.")}]
