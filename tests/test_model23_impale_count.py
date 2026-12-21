@@ -32,7 +32,10 @@ def test_the_weapons_own_extract_line_is_local_to_that_weapon():
     read +1 an Extracting hit (2 Impales), not +2; the global "Extract ..." form stays untagged."""
     assert 'if text:match("^extracts ") then\n\t\t\t\t\tmod[#mod + 1] = copyTable(hand)' in LUA
     assert 'mods:Sum("BASE", skill.weapon1Cfg, "LedgerImpaleExtraExtract")' in LUA
-    assert 'skill.weapon2Cfg and skill.skillFlags and skill.skillFlags.bothWeaponAttack' in LUA
+    # (MECHR54 c2f1d12b0) the flags now come from the stat set (current PoB keeps them there; v0.23's
+    # skill.skillFlags is nil): the bridge's `flags` local reads skill.skillFlags or the stat set's
+    assert 'skill.weapon2Cfg and flags.bothWeaponAttack' in LUA
+    assert 'skill.weapon2Cfg and skill.skillFlags and skill.skillFlags.bothWeaponAttack' not in LUA
     assert 'localExtra = (mh + oh) / 2' in LUA
     assert 'return { modLib.createMod("LedgerImpaleExtraExtract", "BASE", 100, "Impale extract") }, nil' not in LUA
 
