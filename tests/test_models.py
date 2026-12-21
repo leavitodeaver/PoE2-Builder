@@ -7010,6 +7010,34 @@ def test_a_side_orb_fires_cast_bolts_only_while_you_stand_in_its_radius():
     assert "casts/s near the Orb (a play strategy" in half[2]["basis"]  # (play_guide.ORB_NEAR_WORDS finds the row)
 
 
+def test_the_orb_row_is_found_with_another_pressed_spell_near_it():
+    """(MAINRULE5, FIX FOR TRAIN188 (e)) with Mana Tempest pressed beside Spark (POE2T35920: every build scored on Full DPS
+    since MAINRULE2) orb_cycle's note puts the other Spells' casts between "casts/s" and "near the Orb"; the play guide's
+    words still find it, and never the not-casting note."""
+    from builder.search import play_guide
+
+    orb = {"orbMaxHits": 6, "orbBoltFrequency": 4000, "duration": 12.0, "speed": 1.0}
+    main = {"name": "Spark", "spell": True, "speed": 0.25}
+    beside = models.orb_cycle(orb, main, 0.3, spells={"Mana Tempest": 0.51}, near=(0.45, "stands in it"))
+    assert "Mana Tempest 0.51" in beside[2]["basis"] and play_guide.ORB_NEAR_WORDS in beside[2]["basis"]
+    assert play_guide.ORB_NEAR_WORDS not in models.orb_cycle(orb, main, 0.0, near=False)[2]["basis"]
+
+
+def test_the_sigil_and_rite_read_the_main_spend_the_mana_cap_charged(monkeypatch):
+    """(MAINRULE5, FIX FOR TRAIN188 (e): an OVERCOUNT) Assumptions.mana_cap charges the main's Mana at its pace (press share
+    x time share) and its cap is the share of THAT the income pays: POE2T35920's Spark beside a pressed Mana Tempest
+    (time share 0.523, cap 0.725) read 51.7 x 0.725 = 37.4 Mana/s against ~19.4/s regeneration; at its pace 19.6/s."""
+    from types import SimpleNamespace
+
+    build = SimpleNamespace(mana_cap_scale=0.725, mana_cap_pace=0.523)
+    assert models.mana_cap_paid_spend(build, 51.7) == pytest.approx(51.7 * 0.523 * 0.725)
+    assert models.mana_cap_paid_spend(SimpleNamespace(mana_cap_scale=0.4), 50.0) == pytest.approx(20.0)  # (no pace yet)
+    assert models.mana_cap_paid_spend(SimpleNamespace(), 50.0) == 50.0  # (no cap, no pace: PoB's)
+    assert models.mana_cap_paid_spend(SimpleNamespace(mana_cap_scale=1.3, mana_cap_pace=1.2), 10.0) == 10.0  # (at most 1)
+    monkeypatch.setattr(models, "MANA_CAP_PACE_READERS", False)
+    assert models.mana_cap_paid_spend(build, 51.7) == pytest.approx(51.7 * 0.725)  # (the old reading)
+
+
 def test_group_exception_model_spark_and_freezing_shards(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     # (MECHB45, R35-15) Spark: one cast's sparks hit a boss once per 0.66 s of their life, at most one per spark

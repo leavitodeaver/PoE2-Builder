@@ -20704,11 +20704,10 @@ class Assumptions:
         level = found[0].get("levelStats") or {}
         duration = number(level.get("base_skill_effect_duration")) / 1000 or 10.0
         pool = build.call("stats", fields=["Mana", "ManaPerSecondCost"])
-        cap = min(models.mana_cap_scale(build), 1.0)
         sigil = any(g.get("name") == conditions_mod.SIGIL and g.get("enabled", True)  # (MECHC79, R73-8)
                     for grp in build.call("groups")["groups"] if grp.get("enabled") is not False
                     for g in grp.get("gems") or [])
-        main_spend = number(pool.get("ManaPerSecondCost")) * cap
+        main_spend = models.mana_cap_paid_spend(build, number(pool.get("ManaPerSecondCost")))  # (MAINRULE5: at its pace)
         side, side_how = (sigil_side_spend(build, main_spend) if conditions_mod.SIGIL_SIDE
                           else (0.0, ""))  # (MECHC81, A44-23)
         if any(recovery_mod.PACT_NO_MANA.search(line["text"]) for line in build.call("sourceLines")["lines"]):
@@ -26533,6 +26532,7 @@ class Assumptions:
         self.cost_scale, self.count_held = 1.0, 1.0
         self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
         self.build.cost_cap_paid = 1.0  # (R10 MODEL16, A67-163: objective.COST_CAP_PAID, set below)
+        self.build.mana_cap_pace = 1.0  # (MAINRULE5: models.mana_cap_paid_spend, set below with the main's pace)
         self.build.cost_cap_gap = 0.0  # (SEARCHB29: objective.COST_CAP_GAP, set below)
         self.build.cost_cap_drain = {}  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, set below)
         self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
@@ -26696,6 +26696,10 @@ class Assumptions:
                 # which no pass leaves stale
                 tshare = 1.0
             press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
+        try:  # (MAINRULE5: the pace the main's cost is charged at, for models.mana_cap_paid_spend's readers)
+            self.build.mana_cap_pace = press * placed_share
+        except AttributeError:
+            pass
         try:
             self.build.press_mana_fit = {}  # (ROLES2: PRESS_MANA_FIT, this pass's reading)
             setattr(self.build, models.PRESS_MANA_COPIES, {})  # (MECHR47: rewritten by publish_press_held)

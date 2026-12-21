@@ -150,6 +150,24 @@ def entry_count(value: object) -> float:
     return 1.0 if value is None else number(value)
 
 
+# (MAINRULE5, FIX FOR TRAIN188 (e): an OVERCOUNT on every Full DPS build with a pressed side skill) Assumptions.mana_cap
+# charges the main skill's Mana at PoB's ManaPerSecondCost x its pace (main_press_share x the press-model time share,
+# MANA_CAP_TIME_SHARE; x the totem placing share), and its cap x is the share of THAT spend the income pays. Sigil of
+# Power's and Rite of Restoration's readers took PoB's full-pace cost x the cap, so the main's time the pressed skills
+# take was counted as Mana spent: POE2T35920, Spark + the required Mana Tempest scored on Full DPS (time share 0.523):
+# 51.7/s x0.725 = 37.4/s read against ~19.4/s of Mana regeneration. build.mana_cap_pace (mana_cap's pace, this pass or a
+# round behind; 1 before any) now goes in too. POE2_MANA_CAP_PACE_READERS=0: the old reading
+MANA_CAP_PACE_READERS = os.environ.get("POE2_MANA_CAP_PACE_READERS", "1") != "0"
+
+
+def mana_cap_paid_spend(owner: object, cost: float) -> float:
+    """(MAINRULE5) The main skill's Mana spend a second its income pays: PoB's full-pace `cost` x mana_cap's pace
+    (build.mana_cap_pace) x its cap (mana_cap_scale, at most 1), as Assumptions.mana_cap charged it."""
+    held = getattr(owner, "mana_cap_pace", None)
+    pace = 1.0 if held is None or not MANA_CAP_PACE_READERS else min(max(number(held), 0.0), 1.0)
+    return number(cost) * pace * min(mana_cap_scale(owner), 1.0)
+
+
 def mana_cap_scale(owner: object) -> float:
     """(FIXUP7, the `x or 1.0` sweep) The main skill's Mana cap scale (Assumptions.mana_cap's x, build.mana_cap_scale):
     1.0 when none is set. A cap of 0 (mana_cap_row's `worst <= 0`: the starting pool runs dry with no income) stays 0;

@@ -20105,7 +20105,9 @@ class Conditions:
                        for g in grp.get("gems") or [])
             from builder.search.assumptions import sigil_side_spend  # (MECHC81, A44-23: SIGIL_SIDE's note)
 
-            main_spend = number(pool.get("ManaPerSecondCost")) * min(cap, 1.0)
+            main_spend = (models.mana_cap_paid_spend(self.build, number(pool.get("ManaPerSecondCost")))  # (MAINRULE5:
+                          if cap == models.mana_cap_scale(self.build)  # mana_cap's pace too; POE2_SIGIL_UNCAPPED: none)
+                          else number(pool.get("ManaPerSecondCost")) * min(cap, 1.0))
             side, side_how = sigil_side_spend(self.build, main_spend) if SIGIL_SIDE else (0.0, "")
             if any(SIGIL_PACT.search(t) for t in texts):  # (SIGIL_SIDE's note: no Mana spent at all)
                 main_spend, side, side_how = 0.0, 0.0, "Pyromantic Pact: skills spend no Mana"
