@@ -33,9 +33,14 @@ def test_cast_on_dodge_is_not_the_main_bt03():
             {"name": "Wardbound Minions", "dps": 2622.2, "weight": 0.0, "why": ""}]
     s = involvement.share(rows)
     assert s == pytest.approx(12.8 / 11635, rel=1e-6)
-    assert involvement.deficit(s) > 0.99
-    row = involvement.check_row("Skeletal Warrior", involvement.report(rows))
-    assert row["ok"] is False and row["delivered"] == "0.1%" and "Tornado" in row["note"]
+    assert involvement.deficit(s) > 0.99  # (the 9 Dec half rule's floor, kept for POE2_SEARCH_MAIN_RULE=half)
+    # (MAINRULE1, THE USER 19 Dec: rewritten from the 9 Dec "0.1% under half" row) the warrior's 12.8 is under the bar,
+    # Tornado's 9,000 (a skill not named, the dodge its impetus): FAIL, the row naming both
+    row = involvement.check_row("Skeletal Warrior", involvement.report(rows, ["Skeletal Warrior"]))
+    assert row["ok"] is False and row["rule"]["bar_skill"] == "Tornado" and row["rule"]["bar"] == 9000.0
+    assert row["delivered"] == "Skeletal Warrior 13 (0%); the biggest skill not named: Tornado 9,000"
+    assert "at or under the bar: Skeletal Warrior" in row["note"]
+    assert involvement.floor_short(rows, ["Skeletal Warrior"]) == pytest.approx((9000 - 12.8) / 9000 + 1e-3)
 
 
 def test_cast_on_critical_from_the_mains_crits():
@@ -149,9 +154,15 @@ def test_entry_rows_and_the_floor():
     assert involvement.deficit(s) > 0
     assert involvement.deficit(0.6) == 0.0 and involvement.deficit(None) == 0.0
     assert involvement.deficit(0.5) > 0  # (exactly half isn't the majority)
-    rep = involvement.report(rows)
+    rep = involvement.report(rows, "Skeletal Warrior")
     assert rep["sources"][0]["name"] == "Tornado" and rep["sources"][0]["involved"] == 0.0
-    assert involvement.check_row("Skeletal Warrior", {**rep, "share": 0.62})["ok"] is True
+    # (MAINRULE1: rewritten from "a share of 0.62 passes") the warrior's 350 (its 300 + its Bleed 50) is under Tornado's
+    # 700: FAIL whatever share is written; with Tornado at 0.4 of its 1,400 (280) the warrior out-damages it: PASS
+    assert involvement.check_row("Skeletal Warrior", {**rep, "share": 0.62})["ok"] is False
+    obj.entry_scales = {"Tornado": 0.2}
+    rows = involvement.entry_rows(obj, stats, {"Living Lightning": 50.0}, "Skeletal Warrior", weights,
+                                  ["Skeletal Warrior"])
+    assert involvement.check_row("Skeletal Warrior", involvement.report(rows, "Skeletal Warrior"))["ok"] is True
 
 
 def test_objective_floor_and_switch(monkeypatch):
@@ -163,7 +174,12 @@ def test_objective_floor_and_switch(monkeypatch):
     obj.added_parts, obj.added_dps = {}, 0.0
     obj.involvement = {"main": "Spark", "weights": {"Spark": (1.0, ""), "Comet": (0.0, "")}, "main_gems": ["Spark"]}
     stats = {"FullDPS": 1000.0, "SkillDPS": [{"name": "Spark", "dps": 200.0}, {"name": "Comet", "dps": 800.0}]}
-    assert obj.involved_short(stats) == pytest.approx(0.6 + 1e-3)
+    # (MAINRULE2: no floor by default, THE USER 19 Dec; the A/B switch restores MAINRULE1's)
+    monkeypatch.delenv(involvement.MAIN_RULE_SWITCH, raising=False)
+    assert obj.involved_short(stats) == 0.0
+    monkeypatch.setenv(involvement.MAIN_RULE_SWITCH, "outdamage")
+    # (MAINRULE1: rewritten from the 9 Dec (0.5 - 0.2) / 0.5) Spark's 200 under Comet's 800: (800 - 200) / 800
+    assert obj.involved_short(stats) == pytest.approx(0.75 + 1e-3)
     obj.involvement = None
     assert obj.involved_short(stats) == 0.0
     obj.involvement = {"main": "Spark", "weights": {}, "main_gems": []}

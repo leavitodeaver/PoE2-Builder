@@ -270,7 +270,9 @@ for (const button of document.querySelectorAll(".form-index [data-target]")) {
 function footerNote() {
   const minutes = Number($("effort_minutes").value) || 10;
   const cls = $("class_name").value || "any class";
-  const skill = $("main_skill").value.trim() || "any main skill";
+  // (MAINRULE2: no Main skill box) the required skills' count, the Skills row's cards
+  const required = document.querySelectorAll("#chips-require-skills .skill-pin-card").length;
+  const skill = required ? `${required} required skill${required === 1 ? "" : "s"}` : "any skills";
   const budget = $("ssf").checked ? "solo self-found" : $("divines").value ? `${$("divines").value} divine budget` : "no budget";
   $("form-footer-note").textContent = `${cls} · ${skill} · ${budget} · searches for ${minutes} minute${minutes === 1 ? "" : "s"}`;
 }

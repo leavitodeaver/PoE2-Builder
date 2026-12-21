@@ -2768,14 +2768,15 @@ class Gems:
         from builder.search import involvement
 
         request = getattr(getattr(self, "ctx", None), "request", None)
-        main = getattr(request, "main_skill", None)
+        mains = list(getattr(request, "main_skills", None) or []) or [getattr(request, "main_skill", None)]
+        main = next((m for m in mains if m), None)  # (MAINRULE1: any named main the group holds)
         if not main or os.environ.get("POE2_SEARCH_NAMED_CALC", "1") == "0":
             return []
         skills = group.get("skills") or []
         out = []
         for option in options:
             skill = skills[option[0] - 1] if 0 < option[0] <= len(skills) else {}
-            if involvement.is_main(main, skill.get("name")) and option[2] not in (skill.get("noDamageSets") or ()):
+            if any(involvement.is_main(m, skill.get("name")) for m in mains if m)                     and option[2] not in (skill.get("noDamageSets") or ()):
                 out.append(option)
         # (a named Meta gem's own skill deals nothing: the spell it triggers is the damage, so the choice stays free)
         types = getattr(getattr(self, "ctx", None), "skill_types", None)

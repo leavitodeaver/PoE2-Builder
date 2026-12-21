@@ -85,7 +85,13 @@ function buildDatalists() {
       extra.map((name) => el("option", { value: name, label: `${name} (${options.preview_note || "*1.0 preview"})` }))));
     options.lists[key] = list.concat(extra);
   }
+  // (MAINRULE3; THE USER 14 Dec, every granted skill choosable) a skill's parts (Archon of Chayula's "Chayula's Will"),
+  // marked with their gem: the server folds a picked part onto its gem and says so (constraints.fold_skill_parts)
+  const parts = Object.keys(options.skill_parts || {}).filter((name) => !options.lists.skills.includes(name));
+  $("list-skills")?.append(...parts.map((name) => el("option", { value: name, label: `${name} (${partNote(name)})` })));
+  options.lists.skills = options.lists.skills.concat(parts);
 }
+const partNote = (name) => `part of ${options.skill_parts[name]}`;
 
 // (UI7) The 1.0 classes and ascendancies the preview modules add (Duelist, Shadow, ...: /api/options preview_classes):
 // marked with the 1.0 asterisk wherever they're offered. Their passives aren't in the Passives list: the tool picks
@@ -142,7 +148,8 @@ function pickerItems(key) {
   // the allowed ascendancies, class versions of that class)
   const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : key === "uniques" ? uniqueFits() : null;
   return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
-    .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }))
+    .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" }
+      : key === "skills" && options.skill_parts?.[name] && !BASE_LISTS.skills?.has(name) ? { name, note: partNote(name) } : { name }))
     .map((item) => (key === "passives" && globalThis.passiveSearchText ? { ...item, search: passiveSearchText(item.name) }
       : searchText[key]?.[item.name] ? { ...item, search: searchText[key][item.name] } : item));
 }
@@ -383,7 +390,10 @@ function choiceChip(mode, key, name, at = null) {
 let skillPins = {};
 // (UI5) {skill: [supports banned from that skill only]}, sent as request.skill_banned_supports (builder/search/pins.py)
 let skillBans = {};
-const singlePickers = []; // the main skill's and the weapon unique's pickers (settled after a request loads)
+// (MAINRULE2; THE USER 19 Dec: "a user-required skill is something the build must include ... it doesn't seem like we
+// need separate categories for skills") no Main skill box and no "More main skills": the Skills row's required skills
+// are the one list. An older request's main_skill / main_skills load into it (legacyMains)
+const singlePickers = []; // the weapon unique's picker (settled after a request loads)
 const supportFits = {}; // skill -> Promise of the supports PoB says fit it (/api/supports_for), or null (unknown)
 
 function fitsFor(skill) {
@@ -391,10 +401,13 @@ function fitsFor(skill) {
   return supportFits[skill];
 }
 
+/** (MAINRULE2) An older request's main skill(s), first and in order (the server folds them into require.skills too). */
+function legacyMains(request) {
+  return [...new Set([request.main_skill, ...(request.main_skills || [])].filter((n) => n && String(n).trim()))];
+}
+
 function pinnedSkills() {
-  const main = text("main_skill");
-  const required = choices.require.skills.filter((name) => name !== main);
-  return (main ? [main] : []).concat(required);
+  return [...new Set(choices.require.skills)]; // (MAINRULE2: the required skills, the one list)
 }
 
 /** (UI2, UI3) A picker of the supports that fit `skill` (THE USER: "only offer legal supports as a prerequisite or a
@@ -527,7 +540,7 @@ function drawSkillCards() {
   // (UI8; UIBREAK1 F18) a skill that leaves the list only because the main skill changed keeps its pins, per-skill
   // bans and their owned ticks while the form is open, so switching back restores them; the request sends pins only
   // for the skills listed (readPins, ownedLists). Removing a skill (its x) or banning it still clears them.
-  holder.replaceChildren(...skills.map((name, i) => skillCard(name, i === 0 && name === text("main_skill"))));
+  holder.replaceChildren(...skills.map((name) => skillCard(name, false))); // (MAINRULE2: no main card)
 }
 
 function readPins(from = skillPins) {
@@ -564,8 +577,8 @@ function writeOwnedBoxes(request) {
   const left = {};
   for (const name of request.owned_gems ?? []) left[name] = (left[name] || 0) + 1;
   const take = (name, entry) => { if (left[name] > 0) { left[name] -= 1; owned.add(entry); } };
-  const main = request.main_skill;
-  for (const skill of (main ? [main] : []).concat((request.require?.skills ?? []).filter((n) => n !== main))) take(skill, ownKey("skills", skill));
+  const mains = legacyMains(request); // (MAINRULE2: an older request's mains are required skills now)
+  for (const skill of mains.concat((request.require?.skills ?? []).filter((n) => !mains.includes(n)))) take(skill, ownKey("skills", skill));
   for (const name of request.require?.supports ?? []) take(name, ownKey("supports", name));
   for (const pin of request.skill_supports ?? []) for (const name of pin.supports) take(name, ownKey("pin", `${pin.skill}|${name}`));
 }
@@ -716,7 +729,6 @@ function readForm() {
     class_name: text("class_name"),
     ascendancies: [...$("ascendancies").querySelectorAll("input:checked")].map((box) => box.value),
     banned_ascendancies: [...bannedAscendancies],
-    main_skill: text("main_skill"),
     max_buttons: num("max_buttons"),
     // (UI5) a name listed twice (a second owned copy) is required once; its owned entries say how many copies are free
     require: Object.fromEntries(Object.entries(choices.require).map(([key, names]) => [key, COPIES_KEYS.includes(key) ? [...names] : [...new Set(names)]])),
@@ -772,7 +784,6 @@ function writeForm(request) {
   bannedAscendancies = new Set(request.banned_ascendancies || []);
   renderClassCards();
   renderAscendancies(request.ascendancies);
-  set("main_skill", request.main_skill);
   set("max_buttons", request.max_buttons);
   choices = emptyChoices();
   parkedCopies = {}; // (UI8; F7)
@@ -781,6 +792,8 @@ function writeForm(request) {
   skillBans = Object.fromEntries((request.skill_banned_supports || []).map((ban) => [ban.skill, [...ban.supports]]));
   for (const mode of ["require", "forbid"]) {
     for (const [key] of CATEGORIES) choices[mode][key] = [...(request[mode]?.[key] ?? [])];
+    // (MAINRULE2) an older request's main skill(s) load as required skills, first (as the server folds them)
+    if (mode === "require") choices.require.skills = [...new Set([...legacyMains(request), ...choices.require.skills])];
     // (UI6) an older request's raw mechanic names show as their catalog entry (once each)
     choices[mode].mechanics = [...new Set(choices[mode].mechanics.map((name) => mechanicEntryName(name)[0]))];
   }
@@ -1601,10 +1614,52 @@ function resultHeader(result) {
   verdict,
   // (ADVICE1: a much higher-DPS setup the named-main rule kept out; AUDIT91 A67-243: only when there is one, never a
   // null into replaceChildren, which prints it as the word "null")
-  ...(result.alternative_advice ? [alternativeAdvice(result.alternative_advice)] : []),
+  ...(result.alternative_advice ? [alternativeAdvice(result.alternative_advice)] : []), // (an older saved result's)
+  // (MAINRULE2; THE USER 19 Dec, "One list, flag + variant") each skill's share, the flags and the variants
+  ...(result.required_skills ? [requiredSkillsView(result.required_skills)] : []),
   el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
     el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, userCode(result))),
     ...leftOutNote(result))];
+}
+
+// (MAINRULE2; THE USER 19 Dec, card "One list, flag + variant (Recommended)") result.required_skills (run.py
+// required_skills_view): {table: {rows: [{skill, required, dps, share, flagged, parts}], note}, flagged: [...],
+// variants: {skill: {found, dps, change, text, changes}}}. A FLAG only, never a failure: the delivered build is the
+// highest-DPS one found; a flagged required skill gets the best variant the search saw where it carries the damage
+function requiredSkillsView(view) {
+  const table = view.table || {};
+  const rows = (table.rows || []).map((r) => el("tr", { class: r.flagged ? "flagged" : "" },
+    el("td", {}, r.skill, r.required ? el("span", { class: "badge" }, "required") : null,
+      r.flagged ? el("span", { class: "badge bad", title: "A skill the search added deals more damage than this one" }, "minor") : null),
+    el("td", { class: "num" }, formatNumber(r.dps)),
+    el("td", { class: "num" }, `${Math.round((r.share || 0) * 100)}%`),
+    el("td", { class: "hint" }, (r.parts || []).map((p) => `${p.name} ${formatNumber(p.dps)}${p.why ? ` (${p.why})` : ""}`).join(" · "))));
+  const variants = (view.flagged || []).map((skill) => {
+    const v = (view.variants || {})[skill];
+    if (!v) return null;
+    const ch = v.changes || {};
+    const items = [];
+    for (const s of ch.skills_added || []) items.push(`Adds ${s.skill}${s.supports?.length ? ` with ${s.supports.join(", ")}` : ""}`);
+    if (ch.skills_dropped?.length) items.push(`Drops ${ch.skills_dropped.join(", ")}`);
+    for (const s of ch.supports || []) items.push(`${s.skill}: ${[s.add?.length ? `adds ${s.add.join(", ")}` : "",
+      s.remove?.length ? `removes ${s.remove.join(", ")}` : ""].filter(Boolean).join("; ")}`);
+    for (const g of ch.gear || []) items.push(`${g.slot}: ${g.alternative || "empty"} (this build: ${g.delivered || "empty"})`);
+    for (const p of ch.press || []) items.push(`Uses ${p.skill} ${p.alternative} times a second (this build: ${p.delivered})`);
+    return el("details", { class: "alt-advice" },
+      el("summary", {}, v.found ? `Variant where ${skill} carries the damage: ${formatNumber(v.dps)} DPS`
+        + (typeof v.change === "number" ? ` (${v.change < 0 ? "" : "+"}${Math.round(v.change * 100)}%)` : "")
+        : `No variant where ${skill} carries the damage`),
+      el("p", { class: "hint" }, v.text),
+      items.length ? el("ul", {}, items.map((r) => el("li", {}, r))) : null);
+  });
+  return el("details", { class: "required-skills", open: (view.flagged || []).length > 0 },
+    el("summary", {}, "Damage by skill" + ((view.flagged || []).length
+      ? ` · ${view.flagged.join(", ")} flagged as a minor part (a flag, not a failure)` : "")),
+    el("table", { class: "share-table" },
+      el("thead", {}, el("tr", {}, el("th", {}, "Skill"), el("th", {}, "Boss DPS"), el("th", {}, "Share"), el("th", {}, "Counts"))),
+      el("tbody", {}, rows)),
+    table.note ? el("p", { class: "hint" }, table.note + ".") : null,
+    ...variants.filter(Boolean));
 }
 
 // (ADVICE1; THE USER 12 Dec: "provide some alternative advice when delivering the results if it finds a way to do
@@ -2330,12 +2385,8 @@ async function start() {
     $("optimize").title = preview.refusal ?? "";
   }
   buildDatalists();
-  // (UI2) the main skill and the weapon unique: the same searchable dropdown, keeping the chosen name
-  singlePickers.push(Picker.attach($("main_skill"), { items: () => pickerItems("skills"), kind: "gem", single: true,
-    placeholder: "Any", ariaLabel: "Main skill (empty: any)",
-    // (UI8; UIBREAK1 F5) a banned skill can't be the main skill
-    exclude: () => new Set(choices.forbid.skills), whyExcluded: () => "is banned (Skills row): switch it back to Require first" }));
-  $("main_skill").addEventListener("change", drawSkillCards); // (UI2: the main skill's card and its slots)
+  // (MAINRULE2) no Main skill box: required skills are picked in the Skills row (pickerItems("skills"), granted skills
+  // included: memory item-granted-skills-selectable)
   // (UI8; UIBREAK1 F19) 1.0 is live (11 Dec): under the 1.0 rules its content is always in, so the old preview box
   // would say it excludes something it doesn't: it shows only on a server running the 0.5 rules (POE2_RULES=0.5)
   $("preview_1_0").closest("label").hidden = options.rules_1_0 !== false;

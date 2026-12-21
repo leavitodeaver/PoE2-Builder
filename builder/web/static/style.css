@@ -671,3 +671,9 @@ select { max-width: 100%; }
   .inv-charms .inv-slot { flex: 1 1 70px; }
   .inv-pop { max-width: 280px; }
 }
+
+/* (MAINRULE2) the results' damage-by-skill table: each skill's share; a flagged (minor) required skill marked */
+.required-skills .share-table { border-collapse: collapse; width: 100%; margin: 0.4rem 0; }
+.required-skills .share-table th, .required-skills .share-table td { padding: 0.2rem 0.5rem; text-align: left; vertical-align: top; }
+.required-skills .share-table td.num { text-align: right; white-space: nowrap; }
+.required-skills .share-table tr.flagged td:first-child { font-weight: 600; }

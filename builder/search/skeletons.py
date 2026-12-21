@@ -591,7 +591,7 @@ def _seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple
     if ascendancy not in ctx.compiled.filters.ascendancies:
         return None, [f"your PoB code's ascendancy ({ascendancy or 'none'}) isn't one the request allows"]
     chosen = skill
-    skill = skill or ctx.request.main_skill or facts_main_skill(facts)
+    skill = skill or ctx.request.main_skill or central_of(ctx.request) or facts_main_skill(facts)  # (MAINRULE2)
     present = {gem["name"] for group in facts["skillGroups"] if group["enabled"] for gem in group["gems"]
                if not gem["support"]}
     if skill is None or (skill not in present and not (chosen and skill in ctx.gems)):
@@ -669,7 +669,7 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
     reads 0 still goes in while there's room: our models may count what PoB doesn't), then the screen's shortlist
     (FREE_MAIN_FROM_SCREEN not already in), each a seed_skeletons start on the same code. A NAMED main skill never gets
     here (the caller checks). Skills the request bans or that can't be a main skill drop out with their reasons."""
-    if ctx.request.main_skill:
+    if ctx.request.main_skill or central_of(ctx.request):  # (MAINRULE2: a Continue run keeps its central skill)
         return [], []
     paste = sorted(paste_main_candidates(facts, saved.main_skill), key=lambda n: -readings.get(n, 0.0))
     picked = paste[:FREE_MAIN_FROM_PASTE]
@@ -865,6 +865,14 @@ def fits_holders(ctx: Context, weapon: str | None, offhand: str | None) -> bool:
     return True
 
 
+def central_of(request) -> str | None:
+    """(MAINRULE2) The central skill a Continue / focus run starts from (request.origin.central_skill: the earlier
+    result's own Skeleton.main_skill, the search's choice), None otherwise. Never a user requirement: the request's one
+    skill list is require.skills (THE USER 19 Dec)."""
+    origin = getattr(request, "origin", None)
+    return getattr(origin, "central_skill", None) or None
+
+
 def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> tuple[list[Skeleton], list[str]]:
     """`lazy` (FIXUP9; lazy_twins) opens game_rules' lazy pairs (Arcane Archery's Bow + Wand) to every skill."""
     problems: list[str] = []
@@ -1029,6 +1037,30 @@ def granted_candidates(ctx: Context) -> list[str]:
 # Brutus' Lead Sprinkler's Molten Shower, Tempest Caller's Elemental Storm; 0 with a note where nothing feeds it, never
 # the Cooldown cap). For MECH-B (triggered skills from items and passives): the rest stay held until a model rates them.
 TRIGGER_RATED = {"HollowResonancePlayer"} | set(models.GRANTED_MAINS)
+
+
+def central_hold(ctx: Context, name: str) -> str | None:
+    """(MAINRULE3; the manager's Q1 decision, 19 Dec) Why the open screen never tries required skill `name` as the central
+    skill (the one the build is set up around), in plain words, or None when it is a candidate as far as the skill itself
+    goes. A known OVERCOUNT as the centre comes first (SCREEN_HELD, UNCAPPED_MAIN: it must not win the screen), then a
+    granted skill whose trigger nothing models (triggered_held: its rate would be a guess), then what the skill is (a
+    support, a meta skill), then skill_problems. The request's own screen filters (minions / Spell / Attack / a required
+    weapon) are Run.skeletons'."""
+    if name in SCREEN_HELD:
+        return f"{name} {SCREEN_HELD[name]}"
+    if name in UNCAPPED_MAIN:
+        return f"{name} {UNCAPPED_MAIN[name]}"
+    gem = ctx.gems.get(name) or ctx.all_gems.get(name) or {}
+    if gem.get("support"):
+        return f"{name} is a support"
+    if "Meta" in (gem.get("skillTypes") or []):
+        return f"{name} is a meta skill: it deals its damage through the skills socketed in it"
+    if name not in ctx.gems and triggered_held(ctx, name):
+        return (f"something else triggers {name}, and nothing models that trigger yet, so its rate as the central skill "
+                "would be a guess (it stays in the build beside the central skill)")
+    if found := skill_problems(ctx, name):
+        return "; ".join(found)
+    return None
 
 
 def triggered_held(ctx: Context, name: str) -> bool:

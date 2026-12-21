@@ -2679,6 +2679,8 @@ def pressed_group(group: dict, gems: dict[str, dict], granted: dict[str, dict] |
     return any(presses(g) for g in active)
 
 
+# (FIXUP13, AUDIT106 A67-498) a pressed group apply() puts into Full DPS is priced in the same pass (press_entered)
+PRESS_ENTERED = os.environ.get("POE2_SEARCH_PRESS_ENTERED", "1") != "0"
 # (MECHB81) rate_presses reads a rated skill as triggered by activeSkills' own flag (Attacks included); a switch only for
 # a probe's before arm and tests (True in every search)
 PRESS_TRIGGERED_BY_DATA = True
@@ -19568,6 +19570,8 @@ class Assumptions:
         self.granted_pass = None  # (MECHB96: set below where a granted main is rated this pass)
         mods, notes, self.extra_groups = self.models(skills)
         self.build.vivid_note = conditions_mod.vivid_note(notes)  # (MECH139: Vivid Stampede's landings, conditions' reader)
+        for index in named_main_groups(self.build, skills):  # (MAINRULE2: every required skill counts, in Full DPS)
+            self.extra_groups.setdefault(index, None)
         if models.companions_on():  # (BEAST4: a Tamed Companion group the search added counts in Full DPS)
             groups_now = self.build.groups()
             for index in models.added_companion_groups(groups_now):
@@ -27065,8 +27069,8 @@ class Assumptions:
         # Mana / Life parts (objective.cost_paid: Mind over Matter's drain was taken off first, above)
         self.build.cost_cap_paid = self.cost_scale
         # (SEARCHB29: objective.COST_CAP_GAP's note) a NAMED main held at x0: how far its pools are from paying it
-        named_main = getattr(request, "main_skill", None)
-        self.build.cost_cap_gap = (payable_gap(pools) if named_main and named_main == main.name
+        named_main = main.name in named_mains(request)  # (MAINRULE1: any named main the setup is built on)
+        self.build.cost_cap_gap = (payable_gap(pools) if named_main
                                    and self.cost_scale <= PAYABLE_HELD else 0.0)
         self.count_held = scale if self.totem_cut == "count" else 1.0  # (MECHD30: the cut the next pass finds in PoB)
         upkeep = getattr(self.build, "totem_upkeep", None)
@@ -27293,11 +27297,14 @@ class Assumptions:
         from builder.search import involvement
 
         build = self.build
-        named = getattr(getattr(build.ctx, "request", None), "main_skill", None)
-        if not named or not involvement.NAMED_MAIN_SHARE:
+        mains = named_mains(getattr(build.ctx, "request", None))
+        if not mains or not involvement.NAMED_MAIN_SHARE:
             return None
         try:
-            return self._involvement_weights(found, named)
+            # (MAINRULE1; THE USER 19 Dec: several named mains) each main's weights; "main" / "weights" / "main_gems"
+            # stay the first main's (the readers that know one main)
+            per = {m: self._involvement_weights(found, m) for m in mains}
+            return {**per[mains[0]], "mains": mains, "per": per}
         except Exception as error:  # noqa: BLE001 (a reading error never breaks a resolve: the floor is then off, said)
             build.involvement_error = f"{type(error).__name__}: {error}"
             return None
@@ -32425,6 +32432,7 @@ class Assumptions:
         # build's own flags don't promise)
         main = build.main_group() if self.extra_groups else None
         wanted = {**({main["index"]: None} if main else {}), **self.extra_groups}
+        entered = []  # (FIXUP13, A67-498: the groups this pass puts into Full DPS)
         for group in build.groups():
             index = group["index"]
             if index not in wanted:
@@ -32433,11 +32441,14 @@ class Assumptions:
             if not group["fullDPS"] or (stat_set is not None and self.stat_sets.get(index) != stat_set):
                 if not group["fullDPS"]:
                     self.__dict__.setdefault("full_set", {})[index] = self.full_signature(group)
+                    entered.append(index)
                 build.set_group(index=index, fullDPS=True, **({"statSet": stat_set} if stat_set else {}))
                 if stat_set:
                     self.stat_sets[index] = stat_set
                 flagged = True
         flagged = self.unset_unwanted_full(wanted) or flagged
+        if entered and main is not None and PRESS_ENTERED:
+            self.press_entered(entered, main["index"])
         extra = bool(self.extra_groups)
         switched = build.objective.extra != extra
         build.objective.extra = extra
@@ -32482,6 +32493,26 @@ class Assumptions:
     # lines just installed differ from those the ledger read, rate_presses runs again under them (one more useRates
     # call, only then). POE2_LEDGER_REREAD=0: as before.
     LEDGER_REREAD = os.environ.get("POE2_LEDGER_REREAD", "1") != "0"
+
+    def press_entered(self, entered: list[int], main_index: int) -> None:
+        """(FIXUP13; AUDIT106 A67-498, an OVERCOUNT for one pass) models() prices the presses (rate_presses) BEFORE
+        apply() puts the extra groups into Full DPS (named_main_groups' required groups among them, added after
+        models()), and rate_presses prices only groups already in Full DPS (pressed_group). So in the pass a group first
+        enters Full DPS, a pressed one (a required Attack / Spell in its own group, THE USER's Cyclone / Sandblast) had no
+        press scale: Full DPS counted it at PoB's nonstop rate x 1 on top of the central skill's whole time, until the
+        next pass priced it (a settle did; a single resolve's reading didn't). Here, when an entered group is one
+        rate_presses would price (pressed_group), the presses are read again under the new flags, as reledger swaps
+        them (the ledger then takes its time from the central skill's). POE2_SEARCH_PRESS_ENTERED=0: off."""
+        build = self.build
+        gems, granted = build.ctx.gems, getattr(build.ctx, "all_gems", None)
+        by_index = {g["index"]: g for g in build.call("groups")["groups"]}
+        if not any(i != main_index and i in by_index and pressed_group(by_index[i], gems, granted) for i in entered):
+            return
+        old = getattr(self, "press_notes_pass", None) or []
+        new = self.rate_presses()
+        labels = {n.get("label") for n in new}
+        self.active = [n for n in self.active if not any(n is o for o in old) and n.get("label") not in labels] + new
+        self.press_notes_pass = new
 
     def reledger(self) -> None:
         """(TIME6, above) read the ledger again under the mods just installed if the main's time lines moved."""
@@ -33417,3 +33448,33 @@ def olroth_ward_cost_10(build: object) -> tuple[list[dict], list[dict]]:
                   "cost, replaced here. The Runic Ward plan (ward_paid) holds the skill's uses to what Ward pays. "
                   "POE2_RULES=0.5 keeps 0.5's"),
         "confidence": "HIGH (1.0 notes; the 1.0 export's base_ward_cost_+ 500)"}]
+
+
+def named_mains(request) -> list[str]:
+    """(MAINRULE2) The request's REQUIRED skills, the one list the involvement reads (involvement.required_of), [] with
+    none. (MAINRULE1's "named mains" are retired: THE USER 19 Dec, one list.)"""
+    from builder.search import involvement
+
+    return involvement.required_of(request)
+
+
+def named_main_groups(build, skills) -> list[int]:
+    """(MAINRULE2; THE USER 19 Dec: one list of required skills, the search maximizes the build's TOTAL boss DPS; memory
+    dps-first-priority) The groups (not the setup's main group) holding a REQUIRED skill among `skills` (the bridge's
+    activeSkills rows, enabled): put in extra_groups so the search scores the build's Full DPS, every required skill's
+    damage counted, rather than the central skill's group alone. (MAINRULE1 did this for 2+ named mains; the central skill
+    is now the search's choice, so one required skill can sit outside the main group too.) [] with none."""
+    from builder.search import involvement
+
+    required = named_mains(getattr(getattr(build, "ctx", None), "request", None))
+    if not required or os.environ.get("POE2_SEARCH_REQUIRED_FULL", "1") == "0":
+        return []
+    main = build.main_group() if hasattr(build, "main_group") else None
+    main_index = (main or {}).get("index")
+    out = []
+    for row in skills or []:
+        if row.get("disabled") or row.get("group") is None or row.get("group") == main_index:
+            continue
+        if any(involvement.is_main(m, row.get("name")) for m in required) and row["group"] not in out:
+            out.append(row["group"])
+    return out

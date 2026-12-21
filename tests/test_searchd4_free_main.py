@@ -46,11 +46,16 @@ def test_the_pastes_other_groups_and_the_shortlist_become_seeded_starts():
     assert any("no main skill was named" in n and "saved on Spark" in n for n in notes)
 
 
-def test_a_named_main_skill_is_kept_and_a_banned_skill_is_never_offered():
+def test_an_old_named_main_is_required_not_central_and_a_banned_skill_is_never_offered():
+    """(MAINRULE3, rewritten to THE USER's 19 Dec ruling: no main-skill category) an old request's main_skill folds into
+    the required skills: it stays in the build, and the import's other starts are still tried as the central skill (was
+    test_a_named_main_skill_is_kept_and_a_banned_skill_is_never_offered: no free starts for a named main)."""
     named = ctx_for(main_skill="Spark")
+    assert named.request.main_skill is None and named.request.require.skills == ["Spark"]
     code = facts("Frostbolt")
     saved, _ = seed_skeleton(named, code)
-    assert free_main_skills(named, code, saved, {"Frostbolt": 1.0}, ["Arc"]) == ([], [])
+    starts, _ = free_main_skills(named, code, saved, {"Frostbolt": 1.0}, ["Arc"])
+    assert [s.main_skill for s in starts] == ["Frostbolt", "Arc"]
     banned = ctx_for(forbid={"skills": ["Frostbolt"]})
     saved, _ = seed_skeleton(banned, code)
     starts, _ = free_main_skills(banned, code, saved, {"Frostbolt": 1.0}, [])
@@ -83,9 +88,13 @@ def test_the_result_says_when_the_main_skill_changed_with_both_numbers():
     final = {"skeleton": {"main_skill": "Entangle"}, "dps": 2_385_969.0}
     note = main_change_note(BuildRequest(**FREE), seed, final)
     print(note)
-    assert "Main skill: Entangle instead of the saved Detonate Dead" in note
+    assert "Central skill (the one the build is set up around): Entangle instead of the saved Detonate Dead" in note
     assert "2,385,969" in note and "832,704" in note and "+187%" in note
-    assert main_change_note(BuildRequest(**{**FREE, "main_skill": "Detonate Dead"}), seed, final) is None
+    assert "Require Detonate Dead to keep it in the build" in note
+    # (MAINRULE3: an old main_skill folds into the required skills; the central skill may still change, and the note
+    # says the required one stays, THE USER 19 Dec: no main-skill category)
+    kept = main_change_note(BuildRequest(**{**FREE, "main_skill": "Detonate Dead"}), seed, final)
+    assert "Detonate Dead is a required skill, so it stays in the build beside Entangle" in kept
     assert main_change_note(BuildRequest(**FREE), seed, {**final, "skeleton": {"main_skill": "Detonate Dead"}}) is None
 
 
@@ -98,7 +107,7 @@ def test_a_main_change_at_lower_dps_says_the_code_missed_a_requirement():
     print(note)
     assert "-99%" in note and "most damage" not in note
     assert "misses the request's requirements (Skill costs: not enough Mana (a game limit))" in note
-    assert "Name a main skill to keep Cast on Elemental Ailment" in note
+    assert "Require Cast on Elemental Ailment to keep it in the build" in note
     note = main_change_note(BuildRequest(**FREE), {**seed, "deficits": []}, final)
     assert "ranks lower on the request's requirements and goal together" in note and "most damage" not in note
 

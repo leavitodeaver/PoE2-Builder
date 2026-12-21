@@ -558,8 +558,61 @@ class _Names:
         return [self.by_lower[c] for c in close]
 
 
-def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
+def _preview_on(request: BuildRequest) -> bool:
+    from builder import preview
+
+    return preview.on(request)
+
+
+def _preview_uniques() -> set[str]:
+    from builder import preview
+
+    return set(preview.unique_names())
+
+
+def fold_skill_parts(request: BuildRequest, data: GameData) -> tuple[BuildRequest, list[Issue]]:
+    """(MAINRULE3; THE USER 14 Dec, "every granted skill must be choosable") A request that names a skill's PART (Archon of
+    Chayula's tornado "Chayula's Will": builder/data/skill_parts) names the gem it comes with, which is the thing a build
+    can hold: the part is folded onto its gem in the required / banned skills and the per-skill support pins / bans, each
+    with a warning saying so. A real skill of that name always wins. Returns (the request, the warnings); the request
+    itself when nothing names a part. A SUPPORT's part (Doom Blast) isn't folded (which tier of the support is meant isn't
+    known): compile_request refuses it naming the support."""
+    from builder.data import skill_parts
+
+    by_lower = {part.lower(): (part, gem) for part, gem in skill_parts.part_names(data.active_skills).items()}
+    if not by_lower:
+        return request, []
+    real = {name.lower() for name in data.active_skills}
     issues: list[Issue] = []
+
+    def fold(name: str, field_name: str, verb: str) -> str:
+        key = name.strip().lower()
+        if key in real or key not in by_lower:
+            return name
+        part, gem = by_lower[key]
+        issues.append(Issue("warning", field_name, f"{part} is part of {gem} (it comes with it and can't be had apart), "
+                            f"so this request {verb} {gem}."))
+        return gem
+
+    def folded(names: list[str], field_name: str, verb: str) -> list[str]:
+        return list(dict.fromkeys(fold(n, field_name, verb) for n in names))
+
+    if not any(n.strip().lower() in by_lower and n.strip().lower() not in real for n in
+               [*request.require.skills, *request.forbid.skills, *(p.skill for p in request.skill_supports),
+                *(b.skill for b in request.skill_banned_supports)]):
+        return request, []
+    require = request.require.model_copy(update={"skills": folded(request.require.skills, "require.skills", "requires")})
+    forbid = request.forbid.model_copy(update={"skills": folded(request.forbid.skills, "forbid.skills", "bans")})
+    pins = [p.model_copy(update={"skill": fold(p.skill, f"skill_supports[{i}].skill", "pins those supports to")})
+            for i, p in enumerate(request.skill_supports)]
+    bans = [b.model_copy(update={"skill": fold(b.skill, f"skill_banned_supports[{i}].skill", "bans those supports from")})
+            for i, b in enumerate(request.skill_banned_supports)]
+    return request.model_copy(update={"require": require, "forbid": forbid, "skill_supports": pins,
+                                      "skill_banned_supports": bans}), issues
+
+
+def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
+    request, issues = fold_skill_parts(request, data)
     from builder.request import mechanics_catalog
 
     # (UI6) the curated catalog's entry names (they win a case-folded tie: 'Melee' the entry over 'melee' the tag) and
@@ -569,7 +622,10 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         "skills": _Names(data.active_skills),
         "supports": _Names(data.supports),
         "passives": _Names(passive_names(data)),
-        "uniques": _Names(data.unique_names),
+        # (MAINRULE3) the 1.0 uniques (builder/preview/uniques.json: Benevolence) whenever the request sees 1.0 content,
+        # also when a caller passes plain GameData (REFBUILD1's probe: "Unknown unique 'Benevolence'"); the form
+        # (preview.data_for) and the search (context.preview_data) add them to the data already
+        "uniques": _Names(sorted(set(data.unique_names) | (_preview_uniques() if _preview_on(request) else set()))),
         "item_classes": _Names(data.item_classes),
         "augments": _Names(data.augments),
         "mechanics": _Names(mechanic_names),
@@ -587,6 +643,14 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                         "(preview_1_0) to use it.")
             if name in preview.TRAP_SKILLS:
                 hint = f" {preview.TRAP_HOLD}"
+            if category == "skills":  # (MAINRULE3) a skill a SUPPORT grants: the support is what a build can hold
+                from builder.data import skill_parts
+
+                tiers = [g for part, gems in skill_parts.parts().items() if part.lower() == name.strip().lower()
+                         for g, support in gems if support and g in set(data.supports)]
+                if tiers:
+                    hint = (f" {name.strip()} is a skill the support {' / '.join(tiers)} grants: require that support "
+                            "(Supports) instead.")
             issues.append(Issue("error", field_name, f"Unknown {category.replace('_', ' ').rstrip('s')} '{name}'.{hint}"))
         return found
 
@@ -668,7 +732,10 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     if narrowed != allowed_classes and not request.ascendancies:
         allowed_ascendancies = [a for a in allowed_ascendancies if any(a in classes[c] for c in narrowed)]
 
-    main = resolve("skills", request.main_skill, "main_skill") if request.main_skill else None
+    # (MAINRULE1) every named main resolved as main_skill was; `main` stays the first (the setup's main group)
+    names = list(getattr(request, "main_skills", None) or ([request.main_skill] if request.main_skill else []))
+    mains = [m for m in (resolve("skills", n, "main_skill") for n in names) if m]
+    main = mains[0] if mains else None
     weapon_type = request.weapon_type
     if weapon_type and weapon_type not in data.weapon_types:
         issues.append(Issue("error", "weapon_type", f"Unknown weapon type '{weapon_type}'. Types: {', '.join(data.weapon_types)}."))
@@ -680,8 +747,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     for gem in data.gems:
         if mechanics & {t.lower() for t in gem["tags"] + gem["skillTypes"]}:
             forbidden_gems.add(gem["name"])
-    if main and main in forbidden_gems:
-        issues.append(Issue("error", "main_skill", f"Main skill {main} is excluded by the banned mechanics."))
+    for named in mains:
+        if named in forbidden_gems:
+            issues.append(Issue("error", "main_skill", f"Main skill {named} is excluded by the banned mechanics."))
     filters = Filters(
         ascendancies=allowed_ascendancies,
         forbidden_gems=forbidden_gems,
@@ -727,8 +795,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     if request.ascendancies or request.class_name or request.banned_ascendancies:
         checks.append(lambda f: CheckResult("Ascendancy", " or ".join(allowed_ascendancies), f["ascendClassName"],
                                             f["ascendClassName"] in allowed_ascendancies))
-    if main:
-        checks.append(lambda f: CheckResult("Main skill", main, main_skill(f) or "none", main_skill(f) == main))
+    if main:  # (MAINRULE1: the setup's main group is one of the named mains)
+        checks.append(lambda f: CheckResult("Main skill", " or ".join(mains), main_skill(f) or "none",
+                                            main_skill(f) in mains))
     if request.max_buttons:
         checks.append(lambda f: CheckResult(
             "Buttons", f"at most {request.max_buttons}", f"{len(player_buttons(f))} ({listing(player_buttons(f))})",

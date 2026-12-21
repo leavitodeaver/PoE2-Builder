@@ -92,6 +92,17 @@ def _real_tree() -> bool:
     return real_tree()
 
 
+def grants() -> list[tuple[str, str, str]]:
+    """(MAINRULE3) (node, granted skill, ascendancy) for the virtual nodes, where they are virtual (the 1.0 rules on the
+    0.5 tree). The search's "who grants this skill" map (Context.granted_by) and the form's granted list read the tree,
+    where these nodes aren't: a required Herald of Chayula (under 1.0 only Herald of the Dreamer grants it: no cut gem,
+    data10.live_entry 'passive: Herald of the Dreamer (AscendancyMonk3Notable9)') was refused as granted by nothing
+    (POE2T35264). On tree 1_0 the real nodes carry their own lines: none here."""
+    if not _rules_on() or _real_tree():
+        return []
+    return [(n.name, n.skill, ascendancy) for ascendancy, nodes in NEW_NODES.items() for n in nodes]
+
+
 def taken(build: Any, ascendancy: str | None) -> list[str]:
     """The virtual nodes the build holds for `ascendancy` (none under the 0.5 rules or for another ascendancy). (GGG1) On
     PoB's tree 1_0 the six are real nodes: the ones PoB has allocated (PoB parses none of their lines: real-PoB probe
@@ -556,9 +567,28 @@ def choose(tree: Any) -> bool:
         return build.score
 
     changed = False
+    required = getattr(tree, "required_names", None) or set()
     for node in NEW_NODES[ascendancy]:
         have = taken(build, ascendancy)
         before, snap, old = build.score, build.snapshot(), deepcopy(getattr(build, "new_nodes", None) or [])
+        if node.name in required:
+            # (MAINRULE3) the source of a required skill (Context.granted_by: a required Herald of Chayula's Herald of the
+            # Dreamer): taken whatever it scores, never tried out
+            if node.name in have or (node.requires and node.requires not in names):
+                continue
+            if tree.ascendancy_spent(current) + len(have) >= cap:
+                leaves = _leaves(tree, start, adjacency, current, keep | ({names[node.requires]} if node.requires else set()))
+                if not leaves:
+                    continue
+                deltas = list(build.node_deltas([{"add": [], "remove": [leaf]} for leaf in leaves]))
+                build.allocate(remove=[max(zip((s for s, _ in deltas), leaves), key=lambda x: x[0])[1]], add=[])
+            build.new_nodes = old + [node.name]
+            rescore()
+            changed = True
+            facts = build.call("facts", fields=[])
+            current = sorted(p["id"] for p in facts["passives"] if p["id"] in adjacency and p["id"] != start)
+            names = {tree.ctx.nodes[i].get("name"): i for i in current}
+            continue
         if node.name in have:
             build.new_nodes = [n for n in old if n != node.name]
             if tree.resolve is not None:

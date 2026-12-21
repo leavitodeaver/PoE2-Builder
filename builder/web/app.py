@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from builder import settings
-from builder.data import GameData, search_tree_refusal, tree_file_override, unique_versions
+from builder.data import GameData, search_tree_refusal, skill_parts, tree_file_override, unique_versions
 from builder.data.prices import RELEASE_LEAGUE, PriceFeed
 from builder.data.rare_prices import RarePriceModel
 from builder.data.rules import OFF_HAND_ITEMS
@@ -232,6 +232,9 @@ def options() -> dict:
         # (PREVIEW1) 1.0 preview names, offered by the form while its "1.0 preview" box is ticked (builder/preview)
         "preview_lists": preview.option_lists(),
         "preview_note": preview.ASTERISK,
+        # (MAINRULE3) a skill's parts, {part: its gem} (builder/data/skill_parts: Archon of Chayula's "Chayula's Will"),
+        # offered in the Skills list marked "part of <gem>"; a request naming one is folded onto the gem
+        "skill_parts": skill_parts.part_names(shown.active_skills),
         "enums": {
             "offhand": [e.value for e in schema.Offhand], "weapon_swap": [e.value for e in schema.WeaponSwap],
             "defence": [e.value for e in schema.DefenceStyle], "gear_tier": [e.value for e in schema.GearTier],
@@ -346,6 +349,9 @@ def granted_skill_names(game) -> set[str]:
         for line in (base.get("implicit") or "").splitlines():
             if not line.startswith("{") and (m := GRANTS_SKILL.match(line)):
                 names.add(m.group(1))
+    from builder.preview import new_nodes  # (MAINRULE3: the 1.0 virtual nodes, Herald of the Dreamer's Herald of Chayula)
+
+    names |= {skill for _node, skill, _ascendancy in new_nodes.grants()}
     return names
 
 
@@ -838,10 +844,11 @@ def continued_request(result: dict, name: str, minutes: int, focus: dict | None)
         raise HTTPException(422, "that result has no build to continue (no PoB code)")
     request = dict(result["request"])
     # (the app check POE2T8202: a request naming no main skill re-ran the skill screen, 393 setups, on a Continue run: the
-    # result's own main skill is the build being continued)
-    request["main_skill"] = request.get("main_skill") or (result.get("skeleton") or {}).get("main_skill")
+    # result's own main skill is the build being continued. MAINRULE2: carried as origin.central_skill, the search's own
+    # choice; main_skill would now make it a REQUIRED skill, which the user never asked for)
+    central = (result.get("skeleton") or {}).get("main_skill")
     request.update(seed_code=result["code"], effort_minutes=minutes, focus=focus,
-                   origin={"kind": "focus" if focus else "continue", "result": name,
+                   origin={"kind": "focus" if focus else "continue", "result": name, "central_skill": central,
                            "dps": (result.get("dps") or {}).get("full"), "label": result.get("label"),
                            "items": schema.origin_items(result)})
     base = re.sub(r" \((continued|one part: .*)\)$", "", request.get("name") or "Untitled request")
