@@ -19254,7 +19254,13 @@ class Assumptions:
             if row:
                 every = getattr(build.ctx, "all_gems", None) or build.ctx.gems  # (a builder the request didn't name)
                 types = set(((every.get(found[2]) or build.ctx.gems.get(found[2])) or {}).get("skillTypes") or [])
-                builder = (found[2], number(row.get("speed")), 100.0 * models.hit_fraction(row), "Area" in types)
+                # (GEMR42) a builder whose own stats carry cannot_damage_bell_or_anvil can't hit the Bell: its hit
+                # chance on it 0 (read from its stats, r10_gemr1.cannot_hit_bell_or_anvil; no Strike carries it in game
+                # 27491293, a guard that follows the data)
+                from builder.search import r10_gemr1 as gemr42_bell
+                barred = found[2] in gemr42_bell.cannot_hit_bell_or_anvil(build, [found[2]])
+                builder = (found[2], number(row.get("speed")), 0.0 if barred else 100.0 * models.hit_fraction(row),
+                           "Area" in types)
                 if gain is not None and threshold > 0:  # (MECHB67, R63-3: the builder's Ailments against the Bell's own)
                     rated = next(iter(build.call("useRates", indices=[where], ailmentThreshold=threshold)["rates"]),
                                  None) or {}
