@@ -9,8 +9,9 @@
   skill: [Herald of Chayula]
   confidence: LOW
   notes: >-
-    PBEXPORT8 (the manager 16 Dec 05:13 item 2; an OVERCOUNT ~x33 with a strong bow, wrong in kind). 1.0 makes Herald of
-    Chayula a gem (Gems.lua SkillGemHeraldOfChayula); its Buff and Dreamer's Wrath sets carry base_deal_no_damage, so a
+    PBEXPORT8 (the manager 16 Dec 05:13 item 2; an OVERCOUNT ~x33 with a strong bow, wrong in kind). In 1.0 Herald of
+    Chayula is granted only, by the Acolyte's Herald of the Dreamer, not a cut gem (PBEXPORT11, 20 Dec; checked:
+    game-27491293 SkillGems row 761 CraftingTypes [] / Tier 0, no UncutGems row; poe2db Herald_of_Chayula); its Buff and Dreamer's Wrath sets carry base_deal_no_damage, so a
     Herald main is scored on the Explosion set (HeraldOfChayulaExplosionPlayer), which PoB scores as a weapon hit at the
     attack rate (probe POE2T29507: 2.56 DPS on a Normal Crude Bow, 84.9 on a rare one). The game:
     skill_deal_X_chaos_damage_per_decay_consumed 1, "explosions of Chaos damage which are not based on your weapon",

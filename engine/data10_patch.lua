@@ -227,6 +227,40 @@ function M.weaponParry(file, skills)
 			set.stats = kept
 			skills[id] = g
 			M.applied.weaponParry = M.applied.weaponParry + 1
+			M.addedParry = M.addedParry or { }
+			M.addedParry[id] = true
+		end
+	end
+end
+
+-- 4b. (PBEXPORT11, REFBUILD1's row: THE USER's dual-sword Parry group was dropped at load) the GEM of a weapon Parry
+--    the game grants as a weapon pair's default skill (data10_parry.lua `gem`: ParrySwordPlayer, SkillGemParrySword,
+--    in CharacterMeleeSkills for One Hand Sword + One Hand Sword and Two Hand Sword + One Hand Sword). PoB's 1.0
+--    CharacterMeleeSkills.lua names the gem but its Gems.lua lacks it, so Data.lua resolved that pair's Parry to false
+--    and a saved group holding it (gemId Metadata/Items/Gem/SkillGemParrySword) lost its skill. Added as a copy of
+--    PoB's own buckler Parry gem (its tags / type) under the game's id, variant and name, only while Gems.lua lacks it
+--    and the skill was added (section 4). Its name is "Parry" as in the game: engine/bridge.lua keeps the buckler's
+--    gem first for the name (gemForBaseName) and leaves this one out of the gem dump (weaponParry10Gem).
+M.applied.weaponParryGems = 0
+
+function M.gems(gems)
+	local data = parryData()
+	local buckler
+	for _, gem in pairs(gems) do
+		if type(gem) == "table" and gem.grantedEffectId == data.from then
+			buckler = gem
+		end
+	end
+	for id, want in pairs(data.skills or { }) do
+		local spec = want.gem
+		if spec and buckler and M.addedParry and M.addedParry[id] and gems[spec.id] == nil then
+			local gem = copy(buckler)
+			gem.name, gem.baseTypeName = spec.name, spec.name
+			gem.gameId, gem.variantId, gem.grantedEffectId = spec.gameId, spec.variantId, id
+			gem.additionalStatSet1, gem.grantedEffectDisplayOrder = nil, nil
+			gem.weaponParry10Gem = true
+			gems[spec.id] = gem
+			M.applied.weaponParryGems = M.applied.weaponParryGems + 1
 		end
 	end
 end

@@ -20448,8 +20448,13 @@ def herald_of_blood_model(main: Skill | None, scored: str | None, sets: list[dic
 
 
 # (PBEXPORT8, the manager 16 Dec 05:13 item 2; an OVERCOUNT ~x33 with a strong bow, wrong in kind) Herald of Chayula's
-# Explosion as the MAIN skill. 1.0 makes Herald of Chayula a gem (Gems.lua SkillGemHeraldOfChayula, Tier 4: anyone can
-# socket it). Its three sets: "Buff" and Dreamer's Wrath carry base_deal_no_damage (never a set choice: gems.active_options),
+# Explosion as the MAIN skill. (PBEXPORT11, MAINRULE3's question, 20 Dec: CORRECTED) In 1.0 Herald of Chayula is NOT a cut
+# gem: it comes only from the Acolyte of Chayula's Herald of the Dreamer (AscendancyMonk3Notable9), as data10.live_entry
+# says (checked: game-27491293 SkillGems row 761: CraftingTypes [], CraftingLevel 0, Tier 0, GemColour 4 (Herald of
+# Ash's row 98: [6, 11], 4, colour 1), no UncutGems row for it, the 1.0 overlay's Gems.lua Tier = 0 and no attribute
+# requirement; poe2db Herald_of_Chayula, 20 Dec: 'From' Herald of the Dreamer only, no tier, version 1.0.0 'Added a new
+# Ascendancy Passive Skill, Herald of the Dreamer. This grants the Herald of Chayula Reservation Skill'). It still
+# takes supports like a gem (a granted skill's group). Its three sets: "Buff" and Dreamer's Wrath carry base_deal_no_damage (never a set choice: gems.active_options),
 # so the Explosion set (HeraldOfChayulaExplosionPlayer) is the one a Herald main is scored on, and PoB scores it as a
 # weapon hit at the weapon's attack rate: probe POE2T29507 (1.0 overlay, Ranger 90, Herald main, boss config) Explosion
 # 2.56 DPS on a Normal Crude Bow, 84.9 on a rare one (60-110 added, 150% increased Physical), Speed 1.2 both (x33 the
@@ -20497,8 +20502,9 @@ def herald_of_chayula_model(main: Skill | None, scored: str | None, sets: list[d
                  f"this build's {real:,.0f} DPS; without Decay: 0.")}]
 
 
-# (PBEXPORT8, the manager 16 Dec 05:26 (a); an UNDERCOUNT) the Herald of Chayula GEM beside another main. 1.0 makes it a
-# socketable gem (Gems.lua SkillGemHeraldOfChayula), but its Decay a hit and its Dreamer's Wrath explosions were counted
+# (PBEXPORT8, the manager 16 Dec 05:26 (a); an UNDERCOUNT) the Herald of Chayula GEM beside another main. (PBEXPORT11:
+# in 1.0 it is granted only, by Herald of the Dreamer, not a cut gem: see above; the 'GEM' is the granted skill's
+# group, which takes supports) Its Decay a hit and its Dreamer's Wrath explosions were counted
 # only through the Acolyte's 1.0 node Herald of the Dreamer (preview/new_nodes.py, which alone filled
 # build.decay_sources) (checked: every reader of "decay" in builder/ and engine/ by meaning: per_decay_consumed,
 # decay_to_consume, decay_sources, Herald of Chayula, Dreamer's Wrath: preview new_nodes / soul, complements' Decay

@@ -92,6 +92,17 @@ local function patched(path, chunk)
 			end
 		end
 	end
+	-- (PBEXPORT11) Data/Gems.lua, whose chunk returns the gem table: data10_patch.gems adds the game's weapon-pair
+	-- Parry gem (its note 4b)
+	if rel == "Data/Gems.lua" and patch.gems then
+		return function(...)
+			local gems = chunk(...)
+			if type(gems) == "table" then
+				patch.gems(gems)
+			end
+			return gems
+		end
+	end
 	-- (PBEXPORT9) Data/Bases/<type>.lua, called by PoB's Data.lua with data.itemBases: data10_patch.bases
 	local baseFile = rel:match("^Data/Bases/([%w_]+)%.lua$")
 	if baseFile and patch.bases then
