@@ -696,6 +696,8 @@ def quick_order(search: Any, group: dict, kind: str, names: list[str], options: 
         if saved is not None and callable(getattr(gems, "put_incumbent", None)):
             gems.put_incumbent(saved)
     value = {c: sc for (sc, _), c in zip(scored, batch)}
+    # (SEARCHB42: a batch that tells no candidate apart from the group as it stands doesn't read the group's damage)
+    search.quick_unread = bool(value) and all(abs(v - base) <= EPSILON_WHATIF for v in value.values())
     lower = {c for c, v in value.items() if v < base - EPSILON_WHATIF}
     order = sorted(batch, key=lambda c: (c in walls, -value[c], pos[c])) + static[len(batch):]
     return order, lower
@@ -791,14 +793,85 @@ def _spirit_choose(search: Any, order: list[str], open_: int, taken: set, banned
         over.add(bust)
 
 
+# (SEARCHB42 rows 1 and 2; SEARCHB41's POE2T35576, run1fixed seed 3, quick coarse ON 19,934 vs OFF 95,244) Two kinds
+# of open sockets are the FINE pass's, and the quick fill leaves them to it:
+#  - the main's, once the fine pass's re-choice of the main has started (fine_supports' reopen: its coarse_parts row has
+#    a "reopen" entry). 35576's balanced line re-chose 3 of the main's 5 sockets by real trials before its supports step
+#    ended; the 2 left open were then topped up with tag picks (Blazing Critical, Supercritical), and those were
+#    delivered, where OFF's real trials gave Eternal Flame II and Concussive Runes. The next supports step (a focus
+#    task's, finalize's Full DPS sweep and polish, then finalize's open-sockets fill: all real trials) fills them.
+#  - a side / free group, or a meta / granted group, that DEALS DAMAGE (roles: damage or trigger) while the score can't
+#    read that damage (light_role not "damage": the focus tasks score the main skill, not Full DPS; a meta / granted
+#    group whose what-if batch read every candidate the same). 35576's Cast on Charm Use got the static tag order there
+#    (Direstrike I, Thornskin I, Cannibalism I, Cool Headed, Healing Runes: defensive picks), where OFF's finalize,
+#    reading Full DPS, gave it Precision II, Wasting Hex, Elemental Discharge, Living Lightning I. Finalize scores Full
+#    DPS, so its own coarse fill (a what-if batch on that damage) and its fills reach them there.
+# POE2_COARSE_FINE_OWNED=0: before (the quick fill takes every open socket).
+def fine_owned_on() -> bool:
+    return os.environ.get("POE2_COARSE_FINE_OWNED", "1") != "0"
+
+
+def _main_reopened(search: Any, index: int, skill: str) -> bool:
+    """The main group's coarse_parts row records a re-choice by the fine pass (fine_supports' "reopen" entry)."""
+    for row in getattr(search, "coarse_parts", None) or []:
+        if row.get("kind") == "supports" and "reopen" in row and (
+                row.get("index") == index or row.get("part") == f"{skill}'s group"):
+            return True
+    return False
+
+
+def _deals_damage(search: Any, group: dict) -> bool:
+    """The group's active gems read the damage or trigger role (roles.group_roles)."""
+    try:
+        from builder.search import roles as roles_mod
+        found = roles_mod.group_roles(group, _role_gems(search))
+    except Exception:  # noqa: BLE001 (a stand-in)
+        return False
+    return roles_mod.DAMAGE in found or roles_mod.TRIGGER in found
+
+
+def fine_owned(search: Any, group: dict, kind: str, names: list[str]) -> str | None:
+    """Why this group's open sockets are left to the fine pass (the note above), or None."""
+    if not (fine_owned_on() and quick_on()):
+        return None
+    if kind == "main":
+        if _main_reopened(search, group["index"], names[0] if names else ""):
+            return "the fine pass's re-choice of the main is under way: its open sockets get real trials"
+        return None
+    if kind in ("side", "free"):
+        gems = search.gems
+        role = gems.light_role(group) if hasattr(gems, "light_role") else None
+        try:
+            from builder.search import roles as roles_mod
+            reads = role == roles_mod.DAMAGE
+        except Exception:  # noqa: BLE001
+            reads = False
+        if not reads and _deals_damage(search, group):
+            return ("it deals damage the score can't read yet (scored on the main skill, not Full DPS): a tag pick "
+                    "there would be a guess; finalize, scored on Full DPS, fills it")
+    return None
+
+
+def _flat_batch(search: Any, group: dict, kind: str) -> str | None:
+    """(the note above) A meta / granted group that deals damage whose what-if batch read every candidate the same."""
+    if not (fine_owned_on() and quick_on()) or kind not in ("meta", "granted"):
+        return None
+    if getattr(search, "quick_unread", False) and _deals_damage(search, group):
+        return ("it deals damage the score can't read yet (every candidate's what-if read the same): the fine pass's "
+                "real trials fill it")
+    return None
+
+
 def quick_supports(search: Any, end: float) -> dict[int, list[str]]:
     """Every open support group filled in ONE commit each (quick_order's picks: no family clash, not barred, within a
-    running budget; a pick the what-if read lower is skipped). No resolve, no settle: the pass settles once at its end."""
+    running budget; a pick the what-if read lower is skipped). No resolve, no settle: the pass settles once at its end.
+    Sockets the fine pass owns (fine_owned) are left open."""
     gems, build = search.gems, search.build
     done: dict[int, list[str]] = {}
     why = getattr(search, "sweep_open", None)
     if why is None:
         why = search.sweep_open = {}
+    left_open = search.quick_fine_owned = {}  # (SEARCHB42: {group index: why}, for the trace and the tests)
     spirit = _spirit_left(search) if spirit_running_on() else None  # (SEARCHB41 row 3: the running Spirit total)
     for target in open_sockets(search):
         if clock.now() > end:
@@ -812,11 +885,22 @@ def quick_supports(search: Any, end: float) -> dict[int, list[str]]:
         names, first, open_ = gems.socket_use(group, meta)
         if open_ <= 0:
             continue
+        owned = fine_owned(search, group, target["kind"], names)
+        if owned:
+            why[index] = left_open[index] = owned
+            _dbg("quick group", index, target["kind"], names[0], "left to the fine pass:", owned)
+            continue
         options = gems._fill_options(index, names, first, groups)
         if not options:
             why[index] = "no legal support left (offered, allowed, usable, affordable, no family clash)"
             continue
+        search.quick_unread = False
         order, lower = quick_order(search, group, target["kind"], names, options)
+        owned = _flat_batch(search, group, target["kind"])
+        if owned:
+            why[index] = left_open[index] = owned
+            _dbg("quick group", index, target["kind"], names[0], "left to the fine pass:", owned)
+            continue
         taken = set().union(*(gems.families(n) for n in names[first:])) if names[first:] else set()
         banned = set((getattr(search, "coarse_barred", None) or {}).get(index, ())) | lower
         budget, spent0 = _budget(search)
