@@ -9794,6 +9794,163 @@ class FinalizeClock:
             trace.append([f"{part}: cut by the run's time limit", round(getattr(build, "score", 0.0), 4)])
 
 
+# (PERF191 row 3; THE USER: "a run delivers what it promised, on time, and a partial result beats an empty one") THE
+# TIME PROMISE. FinalizeClock's rule above runs every overcount guard past the hard end in its least form, and on THE
+# USER's build (PERF190: finalize ~708-785 s on a 300 s hard end; PERF191's POE2T36110 on t188: 906.7 s) that least
+# form is minutes long: one finish pass (358 s) and the play guide (75 s) start after the end. With the promise on,
+# finalize keeps two MARKS: the handed build, weighed ("weighed"), and the finished passes' state. No pre-finish mark
+# past the handed build: POE2T36116's pre-fill state read DPS 121,816 where the finish pass then read 111,415, so a
+# state the finish hasn't passed can read ~9% high on this build; the handed build is the floor THE USER's rule names
+# ("never a worse state than its input"). Once the clock passes the hard end less the export after it (owed(light,
+# "finish pass")), the step running is stopped (the build's persistent promise stop: every evaluation raises) and every
+# step after it is skipped, each with a "Not finished" row "the finish ran out of time: <step> not done". The state
+# delivered is the finished passes' state when they ended, else the handed build as finalize weighed it; then the
+# per-apply cycle probe (FIXUP13's finish_cycle_probe) delivers the lowest phase of an alternating build. What is NOT
+# guarded on the handed build: the finish pass's readings and choices made again on it (it is the search's reading,
+# weighed), which its Not finished row says. OFF by default, FOR THE MANAGER'S RULING (POE2_FINALIZE_PROMISE=1: on).
+PROMISE = os.environ.get("POE2_FINALIZE_PROMISE", "0") == "1"
+# (PERF191 row 3) seconds past the hard end the promise still lets run before it stops (0: none). FOR THE MANAGER'S
+# RULING with the default: run1fixed's finalize (POE2T36112) ends 93 s past its hard end with its finish passes at rest
+# (134.7 s of them), so with no grace the promise there delivers the handed build (score 11.549 against the finished
+# 11.818); THE USER's (POE2T36110) runs 607 s past, which no small grace covers. A time budget, not a game rate.
+PROMISE_GRACE = float(os.environ.get("POE2_FINALIZE_PROMISE_GRACE", "0") or 0.0)
+PROMISE_FINISHED = "finished"  # (the mark finish_to_rest's state takes: it outranks every pre-finish mark)
+PROMISE_SEARCH_FIELDS = ("uptime_rows", "uptime_cache", "uptime_floor", "uptime_groups", "play_notes", "press_rows",
+                         "_weigh_last")
+
+
+class FinalizePromise:
+    """(PERF191 row 3, PROMISE's note) finalize's marks and its stop past the hard end. Inert when PROMISE is off, with no
+    hard end, or on a stand-in build without snapshots: run() then just calls."""
+
+    def __init__(self, search: "Search", hard: FinalizeClock, owe: float = 0.0, trace: list | None = None) -> None:
+        build = search.build
+        self.search, self.trace = search, trace
+        self.on = (PROMISE and hard.end is not None and callable(getattr(build, "snapshot", None))
+                   and hasattr(build, "promise_end"))
+        self.end = hard.before(owe) + max(0.0, PROMISE_GRACE) if self.on else float("inf")
+        self.best: dict | None = None  # {"label", "score", "dps", "state"}
+        self.fired: str | None = None  # (the step the promise stopped or first skipped)
+        self.skipped: list[str] = []
+
+    def _save(self) -> dict:
+        search, build = self.search, self.search.build
+        gems = getattr(search, "gems", None)
+        out = {"snap": build.snapshot(), "fields": {}}
+        if callable(getattr(gems, "owner_state", None)):
+            out["conditions"] = gems.owner_state(getattr(search, "conditions", None))
+            out["assumptions"] = gems.owner_state(getattr(search, "assumptions", None))
+        for name in PROMISE_SEARCH_FIELDS:
+            if hasattr(search, name):
+                try:
+                    out["fields"][name] = copy.deepcopy(getattr(search, name))
+                except Exception:  # noqa: BLE001 (a field that can't be copied stays as it is)
+                    pass
+        return out
+
+    def _put(self, state: dict) -> None:
+        search = self.search
+        gems = getattr(search, "gems", None)
+        if "conditions" in state and callable(getattr(gems, "put_incumbent", None)):
+            gems.put_incumbent(state)
+        else:
+            search.build.restore(state["snap"])
+        for name, value in state["fields"].items():
+            setattr(search, name, copy.deepcopy(value))
+
+    def mark(self, label: str) -> None:
+        """Keep the state as it stands as a candidate: the finished passes' state always; a pre-finish weighed state when
+        it scores at least the best pre-finish one (ties to the later)."""
+        if not self.on or self.fired is not None:
+            return
+        build = self.search.build
+        score = getattr(build, "score", 0.0)
+        best = self.best
+        if label != PROMISE_FINISHED and best is not None and (best["label"] == PROMISE_FINISHED
+                                                               or score < best["score"] - EPSILON):
+            return
+        self.best = {"label": label, "score": score, "dps": build.objective.dps(build.stats), "state": self._save()}
+
+    def due(self) -> bool:
+        return self.on and (self.fired is not None or clock.now() > self.end)
+
+    def go(self, name: str) -> bool:
+        """Whether step `name` may start: False (and its row; the first one delivers the best mark) once the promise is
+        due. Always True with the promise off."""
+        if self.due():
+            self._skip(name)
+            return False
+        return True
+
+    @contextlib.contextmanager
+    def stop(self, name: str):
+        """The step's body under the promise stop: an OutOfTime past the promise's end is caught here and the best mark
+        delivered; a body that returns past the end is put back the same way (the state past the end is unguarded)."""
+        if not self.on:
+            yield
+            return
+        build = self.search.build
+        build.promise_end = self.end
+        try:
+            yield
+        except OutOfTime:
+            build.promise_end = None
+            if clock.now() <= self.end:
+                raise  # (another stop's: not the promise's)
+            self._skip(name)
+            return
+        finally:
+            build.promise_end = None
+        if clock.now() > self.end:
+            self._skip(name)
+
+    def run(self, name: str, fn, default: Any = None) -> Any:
+        """fn() under the promise (go + stop): `default` when skipped or stopped."""
+        out = default
+        if self.go(name):
+            with self.stop(name):
+                out = fn()
+            if self.fired is not None and name in self.skipped:
+                return default
+        return out
+
+    def _skip(self, name: str) -> None:
+        build = self.search.build
+        first = self.fired is None
+        if first:
+            self.fired = name
+            self._deliver(name)
+        if name not in self.skipped:
+            self.skipped.append(name)
+            unfinished.note(build, "finalize", f"the finish ran out of time: {name} not done", detail=(
+                f"the run's time limit came {'during' if first else 'before'} {name}, so it was not done; the time "
+                "promise (PERF191) delivered the best state finalize had weighed instead of running past the limit"))
+
+    def _deliver(self, name: str) -> None:
+        search, build, best = self.search, self.search.build, self.best
+        finished = best is not None and best["label"] == PROMISE_FINISHED
+        probe = None
+        if best is not None:
+            self._put(best["state"])
+            probe = finish_cycle_probe(search)
+        if not finished:  # (the finish never ran on it: its readings as the finish would say them)
+            search.finish_passes = max(1, int(getattr(search, "finish_passes", 1) or 1))
+            search.finish_at_rest = False
+            search.finish_readings = [] if best is None else [best["dps"]]
+            search.finish_cut, search.finish_note = True, None
+            search.finish_cycle_note = finish_cycle_note(probe)
+        if best is None:
+            return  # (no mark yet: the state stands, as with the promise off)
+        note = (f"the finish ran out of time at {name}: delivered the state weighed at '{best['label']}' (DPS "
+                f"{best['dps']:,.0f}" + (f", {number(build.objective.dps(build.stats)):,.0f} after the per-apply cycle "
+                                         "probe" if probe and probe['found'] != 'rest' else "") + ")"
+                + ("" if finished else "; the finishing pass (its choices made again on this state) did not run, so "
+                   "the number is the search's reading of it, weighed, not a finished one"))
+        unfinished.note(build, "finalize", "the finish ran out of time", detail=note)
+        if self.trace is not None:
+            self.trace.append([note, round(getattr(build, "score", 0.0), 4)])
+
+
 def _bounded(search: "Search", deadline: float, phase: str, fn, *args) -> bool | None:
     """(FINALIZE1) search.step(phase, fn, *args) under the build's hard stop at `deadline` + LEFTOVER_GRACE (POE2T20701:
     the persistent step, which watches its deadline only between rounds, took 57.6 s of a ~9 s window). A cut puts the
@@ -10004,6 +10161,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # uptime. Weigh them first; the polish's conditions rounds refresh them as before
     search.weigh_uptimes()
     trace.append(["weighed", round(build.score, 4)])
+    # (PERF191 row 3, PROMISE: OFF by default) the handed build, weighed: the time promise's first mark
+    promise = FinalizePromise(search, hard, owed(light, "finish pass"), trace)
+    promise.mark("weighed")
     if coarse_fill.on():  # (SEARCHB34: whatever the fine pass left open is filled before finalize's polish, its fine part)
         try:
             row = coarse_fill.coarse_pass(search, min(deadline, clock.now() + coarse_fill.FINAL_SHARE * polish_seconds),
@@ -10145,13 +10305,15 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                       owe=owed(light, "light supports"))  # (PERF189: the steps after it, play onwards, kept)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
-    if LATE_SKIPS and LATE_READINGS and hard.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)
-        late_readings(search, hard, build, trace, seen=seen)
-    else:
-        own_clock(seen, "play", search.choose_play)  # (PERF187: the pass's own sub-step, timed for its reserve)
-        trace.append(["play", round(build.score, 4)])
-        own_clock(seen, "resolve", search.resolve)
-        trace.append(["resolve", round(build.score, 4)])
+    if promise.go("play"):  # (PERF191 row 3, PROMISE: OFF by default)
+        with promise.stop("play"):
+            if LATE_SKIPS and LATE_READINGS and hard.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)
+                late_readings(search, hard, build, trace, seen=seen)
+            else:
+                own_clock(seen, "play", search.choose_play)  # (PERF187: the pass's own sub-step, timed for its reserve)
+                trace.append(["play", round(build.score, 4)])
+                own_clock(seen, "resolve", search.resolve)
+                trace.append(["resolve", round(build.score, 4)])
     if search.feeder_round(clock.now() + FEEDER_SECONDS):  # (SEARCH40: a Twister build's Whirlwind feeder press)
         trace.append(["feeder press", round(build.score, 4)])
     if complement > 0:  # (SYNERGY6, COMPLEMENTS_AT_FINISH: its own share of the run, run.py's plan; the passes below rest it)
@@ -10218,32 +10380,42 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 f" with {', '.join(r.get('feeders') or []) or 'no feeder'}: {number(r.get('start_dps')):,.0f} -> "
                 f"{number(r.get('dps')):,.0f} DPS") for r in rows) + ("; kept the best pair" if kept else "; kept nothing"),
                 round(build.score, 4)])
-    own_clock(seen, "press rates", lambda: search.press_round(press_end(hard, owed(light, "press rates"))))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end; FINALIZE6: less the rest)
-    trace.append(["press rates", round(build.score, 4)])
-    if LIGHT_FORMS:  # (FINALIZE5: inside the hard end, or its light window past it; a hard stop that keeps what it found)
-        end = light_end(hard, float("inf"), light.get("granted presses", 0.0), owed(light, "granted presses"))
-        gained, cut = own_clock(seen, "granted presses",
-                                lambda: kept_stop(search, end + LIGHT_GRACE, "granted presses", search.include_granted))
-        if gained or cut:
-            trace.append(["granted presses" + (" (cut at its window: what it found kept)" if cut else ""),
-                          round(build.score, 4)])
-    elif own_clock(seen, "granted presses", search.include_granted):  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)
-        trace.append(["granted presses", round(build.score, 4)])
-    if charge_rounds := final_charges(search):  # (FINALIZE11: the finished build's flask / charm charges read again)
-        trace.append([f"flask charges re-read ({charge_rounds} round(s) moved an uptime)", round(build.score, 4)])
-    own_clock(seen, "uptimes", search.weigh_life)  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
-    own_clock(seen, "uptimes", search.weigh_uptimes)  # exact for the finished build
-    trace.append(["uptimes", round(build.score, 4)])
+    if promise.go("press rates"):  # (PERF191 row 3, PROMISE: OFF by default)
+        with promise.stop("press rates"):
+            own_clock(seen, "press rates", lambda: search.press_round(press_end(hard, owed(light, "press rates"))))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end; FINALIZE6: less the rest)
+            trace.append(["press rates", round(build.score, 4)])
+    if promise.go("granted presses"):  # (PERF191 row 3, PROMISE: OFF by default)
+        with promise.stop("granted presses"):
+            if LIGHT_FORMS:  # (FINALIZE5: inside the hard end, or its light window past it; a hard stop that keeps what it found)
+                end = light_end(hard, float("inf"), light.get("granted presses", 0.0), owed(light, "granted presses"))
+                gained, cut = own_clock(seen, "granted presses",
+                                        lambda: kept_stop(search, end + LIGHT_GRACE, "granted presses", search.include_granted))
+                if gained or cut:
+                    trace.append(["granted presses" + (" (cut at its window: what it found kept)" if cut else ""),
+                                  round(build.score, 4)])
+            elif own_clock(seen, "granted presses", search.include_granted):  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)
+                trace.append(["granted presses", round(build.score, 4)])
+    if promise.go("flask charges"):  # (PERF191 row 3, PROMISE: OFF by default)
+        with promise.stop("flask charges"):
+            if charge_rounds := final_charges(search):  # (FINALIZE11: the finished build's flask / charm charges read again)
+                trace.append([f"flask charges re-read ({charge_rounds} round(s) moved an uptime)", round(build.score, 4)])
+    if promise.go("uptimes"):  # (PERF191 row 3, PROMISE: OFF by default)
+        with promise.stop("uptimes"):
+            own_clock(seen, "uptimes", search.weigh_life)  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
+            own_clock(seen, "uptimes", search.weigh_uptimes)  # exact for the finished build
+            trace.append(["uptimes", round(build.score, 4)])
     # (FINALIZE8; POE2T20742: unchanged choices wrote no row, so their ~10 s went into the "fillers" reading and
     # "choices" kept its DEFAULT: a row either way, so its cost is recorded)
-    if LATE_SKIPS and hard.past():  # (PERF190 row 2: a search, not a guard; the passes below still read the state)
-        hard.cut(build, "final choices", "the run's time limit came before the main skill's stat set and the boss "
-                 "distance were chosen again in the finished state: the choices the search made are kept (a choice "
-                 "is kept only when it scores higher, so the delivered number is not raised by this)", trace)
-    elif own_clock(seen, "choices", search.final_choices):  # (SEARCH39: the stat set and the distance chosen again in the finished state)
-        trace.append(["choices", round(build.score, 4)])
-    else:
-        trace.append(["choices (unchanged)", round(build.score, 4)])
+    if promise.go("final choices"):  # (PERF191 row 3, PROMISE: OFF by default)
+        with promise.stop("final choices"):
+            if LATE_SKIPS and hard.past():  # (PERF190 row 2: a search, not a guard; the passes below still read the state)
+                hard.cut(build, "final choices", "the run's time limit came before the main skill's stat set and the boss "
+                         "distance were chosen again in the finished state: the choices the search made are kept (a choice "
+                         "is kept only when it scores higher, so the delivered number is not raised by this)", trace)
+            elif own_clock(seen, "choices", search.final_choices):  # (SEARCH39: the stat set and the distance chosen again in the finished state)
+                trace.append(["choices", round(build.score, 4)])
+            else:
+                trace.append(["choices (unchanged)", round(build.score, 4)])
     pass_rows = dict(seen) if OWN_PASS else {}
     if (own := own_pass_seconds(pass_rows)) > one_pass and TAIL_LOOKAHEAD and light:
         # (PERF187 row 1) the build's own pass cost, when above the file's: the fills and the late fills below leave it
@@ -10267,18 +10439,21 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                           owed(light, "fillers") + (float(light.get("fillers", 0.0) or 0.0) if TAIL_LOOKAHEAD
                                                                     else 0.0)))
 
-    if HARD_TAIL and hard.end is not None:  # (PERF186 row 3: the light forms end where the short bare fill and the rest fit)
-        filled_box: dict = {}
-        _, fill_cut = kept_stop(search, hard.before(owed(light, "fillers") + float(light.get("bare fill", 0.0) or 0.0)),
-                                "fillers", lambda: filled_box.__setitem__("rows", fill_empty()))
-        filled = filled_box.get("rows")
-        if fill_cut:
-            hard.cut(build, "fillers", "the run's time limit stopped the filler fill's light forms (trade down, flask / "
-                     "charm fill, light gear); what they reached is kept when it scores no worse, and every slot left "
-                     "empty got the short bare fill (the cheapest item that fits, from a short list)", trace)
-            filled = search.gear.bare_fill(search.weigh_uptimes, short=True) or filled
-    else:
-        filled = fill_empty()
+    filled = None
+    if promise.go("fillers"):  # (PERF191 row 3, PROMISE: OFF by default)
+        with promise.stop("fillers"):
+            if HARD_TAIL and hard.end is not None:  # (PERF186 row 3: the light forms end where the short bare fill and the rest fit)
+                filled_box: dict = {}
+                _, fill_cut = kept_stop(search, hard.before(owed(light, "fillers") + float(light.get("bare fill", 0.0) or 0.0)),
+                                        "fillers", lambda: filled_box.__setitem__("rows", fill_empty()))
+                filled = filled_box.get("rows")
+                if fill_cut:
+                    hard.cut(build, "fillers", "the run's time limit stopped the filler fill's light forms (trade down, flask / "
+                             "charm fill, light gear); what they reached is kept when it scores no worse, and every slot left "
+                             "empty got the short bare fill (the cheapest item that fits, from a short list)", trace)
+                    filled = search.gear.bare_fill(search.weigh_uptimes, short=True) or filled
+            else:
+                filled = fill_empty()
     if filled:
         cut = getattr(search.gear, "fillers_cut", None)  # (FINALIZE2, F41: the trials' window ended before these slots)
         parts = getattr(search.gear, "fill_seconds", None) or {}  # (FINALIZE3: where the step's time went)
@@ -10293,24 +10468,28 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # The Infused factor read again in the finished build's state, after the last step that moves the conditions (the
     # manager's routing of MECH88's leftover, SEARCH28: measured where the skill was chosen, it went stale through the
     # play choices, presses and uptime weighing; 2b75e 0.273 -> 0.314), then the uptimes weighed on it
-    if search.gems.refresh_infused():
-        search.weigh_uptimes()
-        trace.append(["infused", round(build.score, 4)])
+    if promise.go("infused"):  # (PERF191 row 3, PROMISE: OFF by default)
+        with promise.stop("infused"):
+            if search.gems.refresh_infused():
+                search.weigh_uptimes()
+                trace.append(["infused", round(build.score, 4)])
 
     # (SEARCH70; COV80's bt1 (c): the item-granted Lightning Bolt delivered with 5 empty sockets, "not tried as delivered
     # (finalize's fill never saw the group in this state)") the groups a step after the fill changed (weapon-set rules,
     # complements, presses, granted presses, fillers) get the fill now, LATE_FILL_SECONDS at most; the finish passes below
     # rest the result. POE2_SEARCH_LATE_SUPPORT_FILL=0 = the old finalize (POE2_SEARCH_LATE_FILL is SEARCHB16's gear one)
-    if os.environ.get("POE2_SEARCH_LATE_SUPPORT_FILL", "1") != "0":
-        try:
-            if search.step("late fill", lambda d: search.gems.fill_open(d, unseen=True),
-                           min(hard.clamp(clock.now() + late_support_fill_seconds(seconds)),  # (FINALIZE3: hard end)
-                               hard.before(owed(light, "fillers")))):  # (FINALIZE6: the finish pass's light form kept)
-                trace.append(["late fill", round(build.score, 4)])
-        except Cancelled:
-            pass
-        light_supports(search, trace, late=True, hard=hard,  # (FINALIZE12: and the groups the late fill's time didn't reach)
-                       owe=owed(light, "fillers"))  # (PERF186 row 3: the finish pass, export and re-settle kept)
+    if promise.go("late fill"):  # (PERF191 row 3, PROMISE: OFF by default)
+        with promise.stop("late fill"):
+            if os.environ.get("POE2_SEARCH_LATE_SUPPORT_FILL", "1") != "0":
+                try:
+                    if search.step("late fill", lambda d: search.gems.fill_open(d, unseen=True),
+                                   min(hard.clamp(clock.now() + late_support_fill_seconds(seconds)),  # (FINALIZE3: hard end)
+                                       hard.before(owed(light, "fillers")))):  # (FINALIZE6: the finish pass's light form kept)
+                        trace.append(["late fill", round(build.score, 4)])
+                except Cancelled:
+                    pass
+                light_supports(search, trace, late=True, hard=hard,  # (FINALIZE12: and the groups the late fill's time didn't reach)
+                               owe=owed(light, "fillers"))  # (PERF186 row 3: the finish pass, export and re-settle kept)
 
     # (FINALIZE10; the manager 13 Dec 08:13, "a clock in the finish pass": first WHERE a pass's time goes. One pass took
     # 95-315 s on bt14 / bt11 against its 34-58 s readings; each sub-step's wall seconds, summed over the passes run here,
@@ -10357,19 +10536,22 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         if timed("infused", search.gems.refresh_infused):
             timed("uptimes", search.weigh_uptimes)
 
-    finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
-                   ahead=(one_pass + owed(light, "finish pass")
-                          if TAIL_LOOKAHEAD else 0.0),  # (FINALIZE6: one pass and the export after it)
-                   # (FINALIZE9, A67-219: the confirm pass runs only if a SLOW pass and the export still end by the hard end)
-                   confirm_ahead=(float(light.get("confirm pass", one_pass) or 0.0) + owed(light, "finish pass")
-                                  if TAIL_LOOKAHEAD else 0.0))
+    if promise.go("finish passes"):  # (PERF191 row 3, PROMISE: OFF by default)
+        with promise.stop("finish passes"):
+            finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
+                           ahead=(one_pass + owed(light, "finish pass")
+                                  if TAIL_LOOKAHEAD else 0.0),  # (FINALIZE6: one pass and the export after it)
+                           # (FINALIZE9, A67-219: the confirm pass runs only if a SLOW pass and the export still end by the hard end)
+                           confirm_ahead=(float(light.get("confirm pass", one_pass) or 0.0) + owed(light, "finish pass")
+                                          if TAIL_LOOKAHEAD else 0.0))
+    promise.mark(PROMISE_FINISHED)  # (PERF191 row 3: the guarded state; no mark once the promise has fired)
     finish_here = max(0, int(getattr(search, "finish_passes", 1) or 1) - 1)  # (FINALIZE5: the passes run just now)
     if pass_cut:  # (PERF187 row 1: OWN_PASS_STOPS)
         hard.cut(build, "finish pass searches", "the run's time limit stopped the finishing pass's "
                  + " and ".join(pass_cut) + " search before its end; what it reached is kept when it scores no worse "
                  "(else the state before it), and the state's readings (conditions, play, uptimes) ran in full")
         # (no trace row here: the "finish passes" row below is read as the pass's cost from the row before it)
-    if getattr(search, "finish_cut", False):
+    if getattr(search, "finish_cut", False) and promise.fired is None:  # (PERF191: the promise's own row says it)
         hard.cut(build, "finish passes", f"the run's time limit ended the finishing passes at {search.finish_passes} "
                  "before they came to rest, so the lower of the last two states is delivered (the overcount guard held)")
     trace.append([f"finish passes {search.finish_passes}" + ("" if search.finish_at_rest else " (NOT at rest: DPS "
@@ -10403,7 +10585,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     budget_notes += search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
-    play, open_sockets = guide_on_delivered(search, trace, hard)  # (FINALIZE6: the delivered state never changes here)
+    play, open_sockets = [], []  # (PERF191 row 3: no rows when the promise skips the guide)
+    if promise.go("play guide"):  # (PERF191 row 3, PROMISE: OFF by default)
+        with promise.stop("play guide"):
+            play, open_sockets = guide_on_delivered(search, trace, hard)  # (FINALIZE6: the delivered state never changes here)
     facts = build.call("facts", fields=RESULT_FIELDS)
     facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]
