@@ -51,7 +51,7 @@ def test_dps_reads_it_and_the_switch(monkeypatch):
     ns = SimpleNamespace(full=False, press_scales={models.MAIN_TIME: 0.5, models.MAIN_SHARE: 0.5}, main_dot_reach=3.8,
                          added_dps=0.0, life_factor=1.0, uptime_factor=1.0, cull_scale=1.0, whole_scales={},
                          busy=lambda: 0.0, main_entry=None, entry_scales={})
-    for name in ("main_cull", "main_entry_scale", "whole", "main_dot_time"):
+    for name in ("main_cull", "main_entry_scale", "whole", "main_dot_time", "walk_main"):  # (+ SEARCHB38 walk_main)
         setattr(ns, name, getattr(Objective, name).__get__(ns))
     stats = {**_stats(1000.0), objective.ADDED_FIELD: 0.0}
     assert Objective.dps(ns, stats) == pytest.approx(1000.0 * objective.alloy_scale(stats))
