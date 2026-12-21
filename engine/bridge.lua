@@ -4206,6 +4206,68 @@ bridge.installBitingGaleDeflect = function()
 		end
 	end
 end
+-- (MECHR55 row 1; an UNDERCOUNT: a minion skill read nothing) PoB runs calcs.triggers on the minion only (CalcPerform
+-- 3525; the player's call is commented out there). It looks up a trigger config by the minion skill's own NAME, and its
+-- table holds PoE1 trigger names. Three 1.0 monster skills share one: The Ravenous Fang's Shockwave
+-- (GAArenaBeastBossShockwave) and the Risen / Black Scythe Arbalests' Snipe (checked: every name in the 1.0 overlay's
+-- Skills/minion.lua, spectre.lua, other.lua and sup_*.lua against CalcTriggers' 61 configTable keys; those three
+-- monster skills match by name, plus three player skills that never reach this call (Combust, Doom Blast, Uul-Netol's Embrace)).
+-- The "shockwave" handler then reads actor.mainSkill.skillFlags, which current PoB never sets (the flags live on the
+-- stat set, CalcActiveSkill 170-177). PoB's whole calculation fails, and monsterRates / setMonster lose that skill:
+-- real PoB POE2T36150 gave the Fang's 8th skill an empty row. The "snipe" handler reads and writes the PLAYER's main skill
+-- instead (a PoE1 channel), which is wrong too. So for a minion, only the trigger-support (triggeredBy) and unique
+-- lookups run, as for every other minion skill: its own name is hidden for the call. The skill's flags are also lent as
+-- actor.mainSkill.skillFlags for that call (a legit config would read them there). Both are put back after the call.
+-- POE2_MINION_TRIGGER_NAMES=0: PoB's own call, as before.
+bridge.installMinionTriggerNames = function()
+	if bridge.minionTriggerNamesInstalled or os.getenv("POE2_MINION_TRIGGER_NAMES") == "0" then
+		return
+	end
+	local calcs = require("Modules.CalcBase")
+	local original = calcs.triggers
+	if not original then
+		return
+	end
+	-- (CalcTriggers' configTable is a file-level local: calcs.triggers holds it as an upvalue)
+	local configs
+	for i = 1, 64 do
+		local name, value = debug.getupvalue(original, i)
+		if name == nil then
+			break
+		elseif name == "configTable" and type(value) == "table" then
+			configs = value
+		end
+	end
+	bridge.minionTriggerNamesInstalled = true
+	bridge.minionTriggerConfigsFound = configs ~= nil
+	calcs.triggers = function(env, actor)
+		local skill = actor and actor.mainSkill
+		if not skill or actor == env.player or not skill.activeEffect or not skill.activeEffect.grantedEffect then
+			return original(env, actor)
+		end
+		local effect = skill.activeEffect
+		local set = env.mode == "CALCS" and effect.statSetCalcs or effect.statSet
+		local lent = skill.skillFlags == nil and set and set.skillFlags or nil
+		if lent then
+			skill.skillFlags = lent
+		end
+		local key = type(effect.grantedEffect.name) == "string" and effect.grantedEffect.name:lower() or nil
+		local hidden = configs and key and configs[key] or nil
+		if hidden then
+			configs[key] = nil
+		end
+		local ok, err = pcall(original, env, actor)
+		if hidden then
+			configs[key] = hidden
+		end
+		if lent then
+			skill.skillFlags = nil
+		end
+		if not ok then
+			error(err, 0)
+		end
+	end
+end
 local function installBossSlow()
 	if bossSlowInstalled then
 		return
@@ -7560,6 +7622,7 @@ local function installDerived()
 	installAttackSetFlags()
 	installBossSlow()
 	bridge.installBitingGaleDeflect()  -- (MECHC103, R10: The Biting Gale's Deflect all Hits)
+	bridge.installMinionTriggerNames()  -- (MECHR55 row 1: a minion skill named like a PoE1 trigger config)
 	BRIDGE_R10.installExposureDefault()  -- (R10 POBA2D: 1.0.0 line 556, Exposure's default -30%)
 	installNoCritReroll()
 	BRIDGE_R10.installInevitableStep()  -- (GGG4, R10: 1.0.0 line 621, Inevitable Critical Hits' 50% step)
