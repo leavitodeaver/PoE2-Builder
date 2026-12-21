@@ -306,3 +306,45 @@ def test_the_quick_mode_refill_is_off_by_default(search, monkeypatch):
     before = {k: list(v) for k, v in search.build.gems.items()}
     assert coarse_fill.refill(search, "tree") == {}
     assert search.build.gems == before and search.settles == 0
+
+
+def _spirit_build(search, unreserved, flat, mult=None, reserved=None):
+    """build.call stand-in: SpiritUnreserved, and bridge.supportReservation's flat / multiplier per support."""
+    mult, reserved = mult or {}, reserved or {}
+
+    def call(name, **kw):
+        if name == "stats":
+            return {"SpiritUnreserved": unreserved}
+        if name == "supportReservation":
+            return {"supports": {c: {"spiritFlat": flat.get(c, 0), "reservation": mult.get(c, 0)} for c in kw["names"]}}
+        raise AssertionError(name)
+
+    search.build.call = call
+    groups = search.build.groups
+    search.build.groups = lambda: [{**g, "skills": [{"spiritReserved": reserved.get(g["index"], 0)}]} for g in groups()]
+
+
+def test_the_quick_fill_keeps_a_running_spirit_total_across_groups(search):
+    """SEARCHB41 row 3, POE2T35499 on THE USER's build: flat-Spirit supports each within the Spirit left on its own,
+    together past it, were found one settle at a time. The running total leaves a pick predicted past it out."""
+    _spirit_build(search, 20, {"Big": 15, "Crit": 10})
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="Kept H", raw="kh", price=0.0)
+    picks = coarse_fill.quick_supports(search, coarse_fill.clock.now() + 60)
+    assert "Big" in picks[1] and "Crit" not in picks[1]  # 15 fits the 20; 15 + 10 doesn't
+    assert "Big" not in picks.get(2, []) and "Crit" not in picks.get(2, [])  # 5 left: neither
+    assert "Crit" in search.quick_spares[1][2]  # (the spare tries keep to it)
+
+
+def test_a_reservation_multiplier_counts_its_share_of_the_group_reservation(search):
+    """Only a Reservation Multiplier (or a flat cost) adds reservation (the 1.0 data; a Cost Multiplier doesn't): +40%
+    of a group reserving 30 is 12, past 10 left."""
+    _spirit_build(search, 10, {}, mult={"Big": 40}, reserved={1: 30})
+    picks = coarse_fill.quick_supports(search, coarse_fill.clock.now() + 60)
+    assert "Big" not in picks[1] and "Twin" in picks[1]  # (Twin, Big's family, takes the place)
+
+
+def test_the_running_spirit_total_switch(search, monkeypatch):
+    monkeypatch.setenv("POE2_COARSE_SPIRIT_RUNNING", "0")
+    _spirit_build(search, 20, {"Big": 15, "Crit": 10})
+    picks = coarse_fill.quick_supports(search, coarse_fill.clock.now() + 60)
+    assert {"Big", "Crit"} <= set(picks[1])

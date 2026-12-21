@@ -704,6 +704,74 @@ def quick_order(search: Any, group: dict, kind: str, names: list[str], options: 
 EPSILON_WHATIF = 1e-9
 
 
+# (SEARCHB41 row 3; POE2T35499 on THE USER's build: the quick pass used its whole 450 s window and filled 9 of 31
+# sockets; 65 settles at ~6 s, most of them the add-back finding, one at a time, a flat-Spirit support that didn't fit:
+# Atmospheric Mana, Direstrike II, Thornskin II, Cannibalism I / II, Cool Headed, Strong Hearted, Warm Blooded, each
+# within the Spirit left on its own (Gems._reservation_adders reads one support against the build as it stands), but
+# together, over several groups, past it. The quick pass keeps a RUNNING Spirit total instead: the build's unreserved
+# Spirit (less the request's spare floor) at the pass's start, less each pick's predicted added reservation, and a pick
+# predicted past what is left is not taken by the quick fill (the fine pass still tries every support by real trials).
+# Which supports add reservation (checked 20 Dec: the 1.0 data, data/pob-data-1_0/game-27434897 Skills/sup_*.lua: 28 of
+# ~697 support entries carry a flat spiritReservationFlat (10-40), 8 a reservationMultiplier (+10..+40; Dialla's
+# Desire -10); PoB's CalcDefence 201 applies only ReservationMultiplier and the flat ExtraSpirit to a skill's Spirit,
+# never the Cost Multiplier (manaMultiplier) that most supports carry; poe2db 20 Dec: Durability I "Reservation
+# Multiplier: 110%", Mysticism I "Additional Reservation: 15 Spirit", Concentrated Area no reservation line). So NOT
+# every support raises a Spirit skill's reservation: only those. The prediction: a flat cost in full, a multiplier as
+# its share of the group's reservation now (PoB's SpiritReservedBase); reservation efficiency on the skill is not
+# modelled (an assumption: it can only make the prediction too high, so a pick may be left to the fine pass that would
+# have fitted; the add-back still checks every pick the quick fill takes). POE2_COARSE_SPIRIT_RUNNING=0: before.
+def spirit_running_on() -> bool:
+    return os.environ.get("POE2_COARSE_SPIRIT_RUNNING", "1") != "0"
+
+
+def _spirit_left(search: Any) -> float | None:
+    """The build's unreserved Spirit less the request's spare Spirit floor, or None when it can't be read."""
+    try:
+        have = float(search.build.call("stats", fields=["SpiritUnreserved"]).get("SpiritUnreserved") or 0.0)
+    except Exception:  # noqa: BLE001 (a stand-in: no running total)
+        return None
+    floors = getattr(getattr(getattr(search.gems, "ctx", None), "request", None), "floors", None)
+    try:
+        floor = max(0.0, float(getattr(floors, "spare_spirit", 0) or 0))
+    except (TypeError, ValueError):
+        floor = 0.0
+    return have - floor
+
+
+def _spirit_adds(search: Any, group: dict, options: list[str]) -> dict[str, float]:
+    """{support: the Spirit it is predicted to add to this group's reservation} for those predicted to add any (one PoB
+    call, bridge.supportReservation; {} when it can't say)."""
+    try:
+        costs = search.build.call("supportReservation", names=list(options)).get("supports") or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    reserved = sum(float(x.get("spiritReserved") or 0) for x in group.get("skills") or ())
+    out = {}
+    for c, v in costs.items():
+        add = float(v.get("spiritFlat") or 0) + reserved * float(v.get("reservation") or 0) / 100.0
+        if add > 0:
+            out[c] = add
+    return out
+
+
+def _spirit_choose(search: Any, order: list[str], open_: int, taken: set, banned: set, budget: float | None,
+                   spent0: float, adds: dict[str, float], left: float) -> tuple[list[str], set]:
+    """_choose under the running Spirit total: a pick whose predicted reservation, with the picks before it, passes
+    `left` is banned and the choice made again. Returns (picks, the supports banned for Spirit)."""
+    over: set = set()
+    while True:
+        picks = _choose(search, order, open_, taken, banned | over, budget, spent0)
+        total, bust = 0.0, None
+        for c in picks:
+            total += adds.get(c, 0.0)
+            if total > left + 1e-9:
+                bust = c
+                break
+        if bust is None:
+            return picks, over
+        over.add(bust)
+
+
 def quick_supports(search: Any, end: float) -> dict[int, list[str]]:
     """Every open support group filled in ONE commit each (quick_order's picks: no family clash, not barred, within a
     running budget; a pick the what-if read lower is skipped). No resolve, no settle: the pass settles once at its end."""
@@ -712,6 +780,7 @@ def quick_supports(search: Any, end: float) -> dict[int, list[str]]:
     why = getattr(search, "sweep_open", None)
     if why is None:
         why = search.sweep_open = {}
+    spirit = _spirit_left(search) if spirit_running_on() else None  # (SEARCHB41 row 3: the running Spirit total)
     for target in open_sockets(search):
         if clock.now() > end:
             why[target["index"]] = "the quick fill's time window ended first"
@@ -732,7 +801,16 @@ def quick_supports(search: Any, end: float) -> dict[int, list[str]]:
         taken = set().union(*(gems.families(n) for n in names[first:])) if names[first:] else set()
         banned = set((getattr(search, "coarse_barred", None) or {}).get(index, ())) | lower
         budget, spent0 = _budget(search)
-        picks = _choose(search, order, open_, taken, banned, budget, spent0)
+        over: set = set()
+        if spirit is not None:
+            adds = _spirit_adds(search, group, order)
+            picks, over = _spirit_choose(search, order, open_, taken, banned, budget, spent0, adds, spirit)
+            spirit -= sum(adds.get(c, 0.0) for c in picks)
+            banned = banned | over  # (the spare tries keep to it too: _next_pick)
+            if over:
+                _dbg("quick group", index, "predicted over Spirit", sorted(over), "left", round(spirit, 1))
+        else:
+            picks = _choose(search, order, open_, taken, banned, budget, spent0)
         # (a pick the add-back leaves out frees its socket: the next legal one in this order is tried there, _next_pick)
         spares = getattr(search, "quick_spares", None)
         if spares is None:
@@ -741,7 +819,8 @@ def quick_supports(search: Any, end: float) -> dict[int, list[str]]:
         _dbg("quick group", index, target["kind"], names[0], "open", open_, "options", len(options), "picks", picks,
              "lower", len(lower))
         if not picks:
-            why[index] = "no pick: every legal support read lower on its what-if, clashed or was over the budget"
+            why[index] = ("no pick: every legal support read lower on its what-if, clashed, was over the budget"
+                          + (" or was predicted past the Spirit left" if over else ""))
             continue
         gems.commit(index, names + picks, group, resolve=False)
         now = next((g for g in build.groups() if g["index"] == index), None)

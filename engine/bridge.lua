@@ -11203,7 +11203,11 @@ function bridge.supportReservation(args)
 			if count[effect.color or 0] and not effect.hidden then
 				req[effect.color] = (count[effect.color] + 1) * 5
 			end
+			-- (SEARCHB41 row 3: reservation = the support's own Reservation Multiplier, CalcActiveSkill's
+			-- "ReservationMultiplier"; the Cost Multiplier above (manaMultiplier) is NOT applied to reservation,
+			-- CalcDefence 201 reads only ReservationMultiplier)
 			out[name] = { multiplier = level.manaMultiplier or 0, spiritFlat = level.spiritReservationFlat or 0,
+				reservation = level.reservationMultiplier or 0,
 				color = effect.color or 0, reqStr = req[1], reqDex = req[2], reqInt = req[3] }
 		end
 	end
