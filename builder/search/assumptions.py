@@ -7894,13 +7894,18 @@ def side_ground_pay(build: Build, main: models.Skill | None) -> None:
     base = whole / (1.0 + magnitude * now)  # (the build's DPS without the ground's Shock)
     main_index = (build.main_group() or {}).get("index")
     adds = build.__dict__.setdefault("press_adds_next", {})
+    # (the boss walks out of the ground: conditions.ground_stay's share, read back as the last round's Shocked share over
+    # what the granted grounds cover; a round behind; 1 where nothing was granted or read. POE2T35603: 82% of a ground
+    # every 4.6 s lasting 5.2 s, so the pay at full cover was ~18% high)
+    granted = sum(conditions_mod._covered(u, 1.0, s) for _i, _n, u, s, _h in conditions_mod.side_shocked_grounds(build))
+    stay = min(1.0, now / granted) if granted > 1e-9 and now > 0 else 1.0
     for index, name, uses, seconds, _how in grounds:
         # (press_add's record, written here at the ASKED uses whatever the ledger granted: press_add skips a group granted
         # 0, so a ground worth nothing until it wins time could never win it, REFBUILD3's self-keeping 0)
         if name not in press or index == main_index:
             continue
         key = (index, "SideShockedGround")
-        adds[key] = adds.get(key, 0.0) + base * magnitude * conditions_mod._covered(uses, 1.0, seconds)
+        adds[key] = adds.get(key, 0.0) + base * magnitude * conditions_mod._covered(uses, 1.0, seconds) * stay
 
 
 def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:

@@ -62,3 +62,16 @@ def test_the_ledger_pay_reads_the_asked_uses_even_when_granted_nothing(monkeypat
     assumptions.side_ground_pay(b, models.Skill("Tear Through Reality", 1))
     pay = b.press_adds_next[(2, "SideShockedGround")]
     assert pay == pytest.approx(100000.0 * 0.20 * conditions._covered(asked, 1.0, 6.0))
+
+
+def test_the_pay_follows_the_boss_walking_out(monkeypatch):
+    """POE2T35603: the ground covered the boss 82% (it walks out); the pay takes that share of the full cover."""
+    monkeypatch.setattr(models, "PLAYER_TIME", True)
+    b = _build(press={"Blade Conduit": 1.0})
+    b.shocked_ground_up = (0.82, "")
+    assumptions.side_ground_pay(b, models.Skill("Tear Through Reality", 1))
+    asked = conditions.side_shocked_grounds(b, {})[0][2]
+    full = conditions._covered(asked, 1.0, 6.0)
+    assert full == pytest.approx(1.0)
+    pay = b.press_adds_next[(2, "SideShockedGround")]
+    assert pay == pytest.approx(100000.0 / (1 + 0.2 * 0.82) * 0.2 * 0.82)
