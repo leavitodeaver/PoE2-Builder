@@ -41,7 +41,7 @@ def search_for(engine, **fields):
 
     payload = make_payload(BuildRequest(**{**THEIRS, **fields}))
     ctx = Context(payload)
-    skeleton = enumerate_skeletons(ctx, [ctx.request.main_skill])[0][0]
+    skeleton = enumerate_skeletons(ctx, ctx.request.require.skills[:1])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
     return search

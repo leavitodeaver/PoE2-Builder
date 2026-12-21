@@ -91,7 +91,7 @@ def test_marked_for_sickness_anointed_moves_no_dps_as_on_the_tree(engine):
     xml, request_dict, raw, item = delivered()
     request = BuildRequest.model_validate(request_dict)
     payload = make_payload(request)
-    skeleton = enumerate_skeletons(Context(payload), [request.main_skill])[0][0]
+    skeleton = enumerate_skeletons(Context(payload), request.require.skills[:1])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0, full=True)
     build = search.build
     build.objective.groups_enforced = False

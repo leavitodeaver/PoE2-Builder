@@ -21,7 +21,7 @@ def ctx_for(**fields) -> Context:
 
 def skeletons(**fields):
     ctx = ctx_for(**fields)
-    return ctx, *enumerate_skeletons(ctx, [ctx.request.main_skill])
+    return ctx, *enumerate_skeletons(ctx, ctx.request.require.skills[:1])
 
 
 def test_the_users_three_uniques_get_a_wand_main_hand():

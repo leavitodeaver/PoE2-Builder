@@ -71,7 +71,7 @@ def test_the_support_screen_s_what_if_sees_a_support_move_the_ward_held_trigger_
     row = json.loads((Path(__file__).parent / "fixtures" / "mechb73_2b75b_gate4_7890.json").read_text(encoding="utf-8"))
     request = BuildRequest.model_validate(row["request"])
     payload = make_payload(request)
-    skeleton = enumerate_skeletons(Context(payload), [request.main_skill])[0][0]
+    skeleton = enumerate_skeletons(Context(payload), request.require.skills[:1])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0, full=True)
     build = search.build
     build.objective.groups_enforced = False

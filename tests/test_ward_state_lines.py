@@ -110,7 +110,7 @@ def test_a_real_build_that_spends_its_ward_counts_the_missing_ward_lines(engine)
                      .read_text(encoding="utf-8"))["rows"][0]
     request = BuildRequest.model_validate(row["request"])
     payload = make_payload(request)
-    skeleton = enumerate_skeletons(Context(payload), [request.main_skill])[0][0]
+    skeleton = enumerate_skeletons(Context(payload), request.require.skills[:1])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
     build = search.build

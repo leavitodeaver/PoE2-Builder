@@ -55,7 +55,7 @@ def fixture(name: str) -> Context:
 
 def test_every_allowed_ascendancy_gets_a_skeleton():
     ctx = fixture("explosive_transmutation")
-    skeletons, problems = enumerate_skeletons(ctx, [ctx.request.main_skill])
+    skeletons, problems = enumerate_skeletons(ctx, ctx.request.require.skills[:1])
     assert {s.ascendancy for s in skeletons} == {"Shaman", "Acolyte of Chayula"}
     assert all(s.main_skill == "Explosive Transmutation" for s in skeletons)
 

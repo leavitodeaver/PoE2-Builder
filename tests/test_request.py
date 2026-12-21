@@ -162,7 +162,7 @@ def test_checks_on_a_real_build(data):
         facts = pool.broadcast("facts", fields=FACT_FIELDS)[0]
     results = {r.label: r for r in compile_request(load("explosive_transmutation"), data).check(facts)}
     assert results["Ascendancy"].ok, results["Ascendancy"]
-    assert results["Main skill"].ok, results["Main skill"]
+    assert results["Required skills"].ok, results["Required skills"]  # (MAINRULE2: main_skill folds into require.skills)
     assert results["Fire resistance"].requested == "≥ 75"
 
 
