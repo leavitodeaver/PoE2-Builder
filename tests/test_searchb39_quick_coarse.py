@@ -255,6 +255,7 @@ def test_the_full_pass_comes_back_with_the_switch_off(search, monkeypatch):
 
 
 def test_a_refill_after_a_fine_step_uses_the_quick_fill(search, monkeypatch):
+    monkeypatch.setenv("POE2_COARSE_QUICK_REFILL", "1")  # (SEARCHB40: OFF by default in quick mode)
     monkeypatch.setattr(coarse_fill, "sweep", lambda *a, **k: (_ for _ in ()).throw(AssertionError("sweep")))
     search.deadline = None
     got = coarse_fill.refill(search, "tree")
@@ -295,3 +296,13 @@ def test_a_known_spirit_or_attribute_wall_goes_last(search):
     coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 60)
     assert "Big" not in search.build.gems[1] and "Big" not in search.build.gems[2]
     assert search.build.gems[1][1] == "Crit"  # (the best what-if that is no wall)
+
+
+def test_the_quick_mode_refill_is_off_by_default(search, monkeypatch):
+    """SEARCHB40 (POE2T35480-35497): the per-step refill pre-empted the fine supports step, broke the Spirit limit with no
+    add-back and recorded no coarse_parts row. With the quick pass it stays out of the fine pass unless switched on."""
+    monkeypatch.delenv("POE2_COARSE_QUICK_REFILL", raising=False)
+    search.deadline = None
+    before = {k: list(v) for k, v in search.build.gems.items()}
+    assert coarse_fill.refill(search, "tree") == {}
+    assert search.build.gems == before and search.settles == 0

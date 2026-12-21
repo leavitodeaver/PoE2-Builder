@@ -1052,10 +1052,25 @@ def _quick_pass(search: Any, end: float, where: str, started: float, rows: list)
 REFILL_SECONDS = 30.0
 
 
+def quick_refill_on() -> bool:
+    """POE2_COARSE_QUICK_REFILL ("1": with the quick pass, refill runs after every fine-pass step as before; OFF by
+    default). (SEARCHB40, run1fixed 900 s, perf-186r, POE2T35480-35497: with the quick pass on, refill ran after EVERY
+    fine-pass step, from the probe round's first: it filled the main with tag picks before the fine supports step could
+    fill it by real trials (35496 delivered the quick main set, 27,888 vs OFF's 90,617); it has no add-back, so it filled
+    Spirit metas past the limit (35495 delivered -55 unreserved Spirit); it records no coarse_parts row, so neither
+    fine_supports' reopen nor prune_picks ever found its picks (no "reopen main" / "prune" line in 35487 / 35494-35496);
+    and its ~30 extra supports in side groups halved the evaluations a second (14-15 against OFF's 27-35). The quick
+    pass's own round fills the line once, checked and recorded; the fine pass's supports step fills the sockets its
+    steps open, as today's search does; finalize's coarse top-up covers what is still open at the end.)"""
+    return os.environ.get("POE2_COARSE_QUICK_REFILL", "0") == "1"
+
+
 def refill(search: Any, phase: str) -> dict[int, list[str]]:
     """After a fine-pass step (Search.step): any support socket it opened (a gem moved, a group added, a meta that got its
     spell) gets the sweep at once, within REFILL_SECONDS and the search's deadline. Not inside the coarse pass itself."""
     if not on() or getattr(search, "_coarse_busy", False) or "coarse" in phase:
+        return {}
+    if quick_on() and not quick_refill_on():  # (SEARCHB40: the fine pass fills what its own steps open)
         return {}
     if not open_sockets(search):
         return {}
