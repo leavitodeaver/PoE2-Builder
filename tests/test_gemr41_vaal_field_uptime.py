@@ -9,6 +9,7 @@ import pytest
 
 from builder.preview import knight
 from builder.search import conditions
+from tests.test_knight import engine  # noqa: F401 (the real-PoB fixture)
 
 
 def test_a_banners_fields_cover_the_opening_pair_then_4_s_of_every_8():
@@ -56,3 +57,32 @@ def test_the_spot_rows_read_the_banner_area_and_the_fight_distance(monkeypatch):
     assert f"x{(2 / area) ** 2:.2f}" in row and "inside the field's 2.0 m" in row
     assert "0 (outside the field's 2.0 m)" in knight.vaal_spot_rows({"_m": 8.0}, 100.0)
     assert knight.vaal_spot_rows(None, 100.0) == "" and knight.vaal_spot_rows({"_m": 1.0}, 0.0) == ""
+
+
+def test_the_vaal_fields_on_real_pob(engine, monkeypatch):
+    """Real PoB: test_knight's Boneshatter Knight with War Banner and Bannerlord, the Vaal Standard: the timed headline
+    sits under the old 'whenever the Banner stands' reading (a row now)."""
+    import re
+
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+    from tests.test_knight import BANNER_ALLOC
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    ctx = Context(make_payload(BuildRequest(main_skill="Boneshatter", class_name="Duelist", ascendancies=["Knight"])))
+    skeleton = enumerate_skeletons(ctx, ["Boneshatter"])[0][0]
+    search = Search(engine, None, make_payload(ctx.request), skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.set_group(gems=[{"name": "War Banner", "level": 20, "quality": 0}])
+    build.knight_alloc = {"nodes": list(BANNER_ALLOC), "standard": "Vaal Standard", "crusade": 1}
+    search.resolve()
+    row = next(n for n in search.assumptions.active if n.get("label", "").startswith("Bannerlord"))
+    print("PROBE Vaal Standard", row["value"], row["basis"])
+    value = float(row["value"].split()[0].replace(",", ""))
+    old = float(re.search(r"the old reading, an OVERCOUNT by RESEARCH131\) ([\d,.]+)", row["basis"]).group(1)
+                .replace(",", ""))
+    assert "War Banner placed" in row["basis"] and "RESEARCH131" in row["basis"]
+    assert 0 < value < old, (value, old)
