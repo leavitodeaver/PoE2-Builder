@@ -182,3 +182,12 @@ def test_finalize_marks_and_wraps_the_steps():
     # (the export, the reload check and the budget guards are never wrapped: they run on the delivered state)
     tail = src[src.index('with promise.stop("play guide")'):]
     assert "promise." not in tail.split(chr(10), 3)[3]
+
+
+def test_the_grace_moves_the_promise_end(monkeypatch):
+    search = _search(5.0)
+    monkeypatch.setattr(inner, "PROMISE_GRACE", 0.0)
+    no_grace, _ = _promise(monkeypatch, search, end_in=100.0)
+    monkeypatch.setattr(inner, "PROMISE_GRACE", 120.0)
+    graced, _ = _promise(monkeypatch, search, end_in=100.0)
+    assert abs((graced.end - no_grace.end) - 120.0) < 1.0

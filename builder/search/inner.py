@@ -9809,6 +9809,11 @@ class FinalizeClock:
 # guarded on the handed build: the finish pass's readings and choices made again on it (it is the search's reading,
 # weighed), which its Not finished row says. OFF by default, FOR THE MANAGER'S RULING (POE2_FINALIZE_PROMISE=1: on).
 PROMISE = os.environ.get("POE2_FINALIZE_PROMISE", "0") == "1"
+# (PERF191 row 3) seconds past the hard end the promise still lets run before it stops (0: none). FOR THE MANAGER'S
+# RULING with the default: run1fixed's finalize (POE2T36112) ends 93 s past its hard end with its finish passes at rest
+# (134.7 s of them), so with no grace the promise there delivers the handed build (score 11.549 against the finished
+# 11.818); THE USER's (POE2T36110) runs 607 s past, which no small grace covers. A time budget, not a game rate.
+PROMISE_GRACE = float(os.environ.get("POE2_FINALIZE_PROMISE_GRACE", "0") or 0.0)
 PROMISE_FINISHED = "finished"  # (the mark finish_to_rest's state takes: it outranks every pre-finish mark)
 PROMISE_SEARCH_FIELDS = ("uptime_rows", "uptime_cache", "uptime_floor", "uptime_groups", "play_notes", "press_rows",
                          "_weigh_last")
@@ -9823,7 +9828,7 @@ class FinalizePromise:
         self.search, self.trace = search, trace
         self.on = (PROMISE and hard.end is not None and callable(getattr(build, "snapshot", None))
                    and hasattr(build, "promise_end"))
-        self.end = hard.before(owe) if self.on else float("inf")
+        self.end = hard.before(owe) + max(0.0, PROMISE_GRACE) if self.on else float("inf")
         self.best: dict | None = None  # {"label", "score", "dps", "state"}
         self.fired: str | None = None  # (the step the promise stopped or first skipped)
         self.skipped: list[str] = []
