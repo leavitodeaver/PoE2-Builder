@@ -6522,6 +6522,29 @@ def main_use_cut(build, name: str | None = None, group=None) -> float:
     return models.main_paid_cut(build)  # (R10 MODEL18: the one shared reading)
 
 
+# (MECHR51 row 3; MAINRULE5's Q2 after its a0ff2d42d Sigil / Rite fix) Assumptions.infusion_share spreads the Infusion
+# supply over the main skill's casts. It took PoB's Speed x main_use_cut, which is cut x t (the time share) only where a
+# time-charged Mana cap line exists (held_cost_cut); with no Mana line, or before a pass publishes the cut
+# (mana_cap_scale's share of the PACED spend), the casts kept PoB's full pace, though the press model gives the main
+# only t of the player's time (Spark beside a pressed Mana Tempest: t 0.523). Too many casts spread the supply thinner,
+# so the Infused share read LOW: an UNDERCOUNT, not the overcount Q2 feared (the supply is what's consumed, at most).
+# Now the casts are PoB's Speed x t (the press model's scale on the main, main_press_scale) x the cost cut as its line
+# charges it at that share (charged_use_cut; mana_cap_scale before a pass). The MECH46 Remnant-press term stays: its
+# presses are never press-model groups (remnant_presses skips them). POE2_INFUSION_PACE=0: as before.
+INFUSION_PACE = os.environ.get("POE2_INFUSION_PACE", "1") != "0"
+
+
+def main_press_scale(build, name: str | None) -> float:
+    """(MECHR51) The press model's scale on the main skill `name` (objective.press_scales, as main_time_share reads it),
+    in [0, 1]; 1.0 with none."""
+    press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    if not name:
+        return 1.0
+    own = next((models.number(v) for k, v in press.items() if k == name or str(k).startswith(f"{name} ")
+                or str(k).startswith(f"{name}:")), 1.0)
+    return max(0.0, min(1.0, own))
+
+
 def charged_use_cut(build) -> float:
     """(ROLES3, A67-358: MANA_CAP_READERS' note) The cost cap's cut as its line charges it (cut_t, at the main's time
     share): build.main_cost_cut_charged, else main_use_cut (no time-charged line: the same)."""
@@ -24130,9 +24153,19 @@ class Assumptions:
         # (R10 MODEL18: COST_CUT_READERS' one shared reading, the cut PoB holds; mana_cap_scale only before a pass sets it)
         paid = (main_use_cut(build) if getattr(build, "main_cost_cut", None) is not None
                 else min(max(models.mana_cap_scale(build), 0.0), 1.0))
+        pace = 1.0
+        if INFUSION_PACE and casts is None:
+            # (MECHR51 row 3, MAINRULE5's Q2; INFUSION_PACE's note) the main's casts at its share of the player's time
+            # (the press model's scale on it), then the cost cut as its line charges it at that share
+            pace = main_press_scale(build, self.main_skill())
+            if pace < 1.0:
+                paid = (charged_use_cut(build) if getattr(build, "main_cost_cut", None) is not None
+                        else min(max(models.mana_cap_scale(build), 0.0), 1.0))
+            else:
+                pace = 1.0
         unpaid = uses
-        if casts is None and not totem and paid < 1.0:
-            uses *= paid
+        if casts is None and not totem and paid * pace < 1.0:
+            uses *= paid * pace
         have = supply[element] + supply["Any"]
         others, other_how = self.other_infusion_users(element)
         needed = uses * (1.0 - keep)
@@ -24146,7 +24179,9 @@ class Assumptions:
         seconds = infusion_pool_seconds(lines, element, supply)  # (MECHC46: each lasts this long; MECHC63: the pool)
         share = infusion_found(have, uses + others, keep, cap, seconds) if uses + others > 0 else float(have > 0)
         basis = (f"{have:.2f} {element} Infusions/s from {', '.join(used) or 'nothing'} for {uses:.2f} casts/s"
-                 + (f" (the {paid:.0%} of PoB's {unpaid:.2f} casts/s the Mana pays for)" if uses < unpaid else "")
+                 + (f" (the {paid:.0%} of PoB's {unpaid:.2f} casts/s the Mana pays for)" if uses < unpaid and pace >= 1.0
+                    else f" (PoB's {unpaid:.2f} casts/s at its {pace:.0%} share of your time, {paid:.0%} of that paid "
+                         "for by its Mana)" if uses < unpaid else "")
                  + (f", {keep:.0%} of casts keeping theirs" if keep else "")
                  + (f"; shared with {other_how}, so {mine:.2f}/s reach the main skill" if others > 0 else "")
                  + f"; at most {cap} held (Infusions picked up at the cap are lost; random pickups, MEDIUM-LOW), each "
