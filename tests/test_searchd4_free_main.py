@@ -153,7 +153,11 @@ def test_an_import_with_no_main_skill_starts_from_the_shortlist_too_and_the_lack
     print(main["gems"], search.seed_notes)
     assert main["gems"][0]["name"] == "Arc"
     assert any("added Arc as the main skill" in n for n in search.seed_notes)
-    # a named main skill: no other start
+    # (MAINRULE5, FIX FOR TRAIN188 (b)) an old named main folds into the required skills (THE USER 19 Dec: one list, no
+    # main category); an import is a seed, not a cage (import-free-main-skill), so the free starts stay and the code's
+    # saved Spark is still the first start (test_an_old_named_main_is_required_not_central_..., MAINRULE3, the same)
     named = make_payload(BuildRequest(**{**FREE, "main_skill": "Spark", "seed_code": code}))
     named["screen_shortlist"] = ["Arc"]
-    assert seed_task(engine, None, named)["others"] == []
+    again = seed_task(engine, None, named)
+    assert again["skeleton"]["main_skill"] == "Spark"
+    assert "Arc" in [s["main_skill"] for s in again["others"]]

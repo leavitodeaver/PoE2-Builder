@@ -637,7 +637,8 @@ class Context:
         # request (constraints.fold_skill_parts; compile_request folds the same way and says so)
         from builder.request.constraints import fold_skill_parts
 
-        self.request = fold_skill_parts(self.request, self.data)[0]
+        if self.data is not None:  # (MAINRULE5: a test's stand-in preview_data gives None; real calls always GameData)
+            self.request = fold_skill_parts(self.request, self.data)[0]
         self.unique_prices: dict[str, list] = payload.get("unique_prices") or {}
         # (SEARCH25) Runeforged / Runemastered copies' prices, {copy_key: [divine, listings, confidence, how]} (copy_prices)
         self.copy_prices: dict[str, list] = payload.get("copy_prices") or {}
