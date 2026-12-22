@@ -1667,7 +1667,7 @@ function resultHeader(result) {
   const codeBox = el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
     el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, userCode(result))),
     ...leftOutNote(result));
-  if (!s) return result.code ? [verdict, codeBox] : [verdict];
+  if (!s) return [verdict, notCompared(result), result.code ? codeBox : null].filter(Boolean);
   // (UI10, FRESH_AUDIT A2) the search after an edit gave no build: this one is from before it, judged by the settings then
   const rescued = result.rescued ? el("div", { class: "verdict bad rescued", role: "alert" },
     `${result.rescued.why[0].toUpperCase()}${result.rescued.why.slice(1)}. This is the best build found before that edit, `

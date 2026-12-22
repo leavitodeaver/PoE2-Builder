@@ -72,7 +72,9 @@ def test_off_by_default_and_wired_into_the_finalize():
     source = inspect.getsource(run_module.Run.execute)
     assert "final_candidates(self.seen, best" in source and "pick_final(finals, self.floor_key)" in source
     # the floor (a seed's finalize) keeps its own slot and is read apart from the finalists
-    assert "seed_final = finals[len(final_tasks)]" in source
+    # (UI10: Run.finish hands back the finalists' finals alone and keeps each floor's by name)
+    assert 'seed_final = self.floor_finals.get("seed")' in source
+    assert "return found[:len(tasks)]" in inspect.getsource(run_module.Run.finish)
 
 
 def test_rank_key_is_what_ranks_the_pool():

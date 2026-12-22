@@ -226,6 +226,7 @@ def test_a_result_not_held_against_the_start_says_so_at_the_headline(drive):
         assert said[key].startswith("alert NOT COMPARED with the build you started from: it still wasn't scored 30 s after."), said
         assert "may be worse" in said[key]
     assert said["HELD"].startswith("none") and said["NONE"].startswith("none"), said
+    assert said["LEFT"].startswith("alert NOT COMPARED"), said
     assert "| eNo |" in said["LEFT"] and "couldn't be finished" in said["LEFT"] and "boom" in said["LEFT"], "a build's code is never kept back"
 
 
