@@ -2833,6 +2833,8 @@ class Search:
         self.tree.sources = set(state.get("sources") or [])
         self.tree.attribute = state["attribute"]
         self.conditions.active = dict(state["active"])
+        if state.get("play"):  # (MECHR62: walking, standing still and the ledger's order had no key: moving_scales came alone)
+            play_state.put_stance(self, state["play"])
         self.gems.shortlist = state["shortlist"]
         self.gems.meta_shortlist = state.get("meta_shortlist")
         self.gear.shortlist = dict(state.get("gear_shortlist") or {})

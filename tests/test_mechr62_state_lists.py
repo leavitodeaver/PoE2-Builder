@@ -136,6 +136,16 @@ def test_the_code_a_line_and_a_handed_build_carry_every_choice(name):
     assert getattr(line, name) == CHOICES[name]
 
 
+def test_a_line_keeps_its_stance():
+    s = search_with(moving_scales={("Sword Slash", None): 0.8})
+    s.conditions.distance, s.conditions.stationary_off, s.build.ledger_pin = (2.0, "close range"), "moving scored better", "main"
+    play, fresh = play_state.read(s), search_with()
+    fresh.conditions.moving = False
+    play_state.put_stance(fresh, play)
+    assert (fresh.conditions.moving, fresh.conditions.stationary_off, fresh.build.ledger_pin) == (True, "moving scored better", "main")
+    assert fresh.conditions.distance[0] == 2.0
+
+
 def test_a_play_without_a_choice_puts_its_default_back():
     s = search_with(**copy.deepcopy(CHOICES))
     play_state.put(s, {"distance": None})
@@ -159,6 +169,7 @@ def test_the_player_reads_the_new_choices_in_words():
 def test_search_state_and_load_move_the_whole_play():
     assert '"play": play_state.read(self)' in inspect.getsource(Search.state)
     source = inspect.getsource(Search.load)
+    assert "play_state.put_stance(self" in source
     assert "play_state.put_fields(self.build.objective" in source
     own = {n for n in play_state.FIELDS if f'state.get("{n}"' in source}  # (the ones with an older key of their own)
     assert own == {n for n in play_state.FIELDS if f'"{n}":' in inspect.getsource(Search.state)}

@@ -116,23 +116,28 @@ def read(search: Any) -> dict:
     return out
 
 
+def put_stance(search: Any, play: dict) -> None:
+    """The choices kept beside the objective: where the player stands, standing still, walking, the time ledger's order."""
+    conditions, metres = search.conditions, play.get("distance")
+    conditions.distance = (float(metres), "as the build was delivered") if metres else None
+    conditions.stationary_off = play.get("stationary_off") or None
+    conditions.moving = bool(play.get("moving"))
+    search.build.ledger_pin = play.get("ledger_pin")
+
+
 def put(search: Any, play: dict | None) -> list[str]:
     """Put `play` (read's dict) on `search`, whose build is loaded; nothing is settled here (the caller's next settle reads
     it). The press choices this build has no press row for are left out and returned."""
     if not play:
         return []
-    build, conditions = search.build, search.conditions
+    build = search.build
     objective = build.objective
-    metres = play.get("distance")
-    conditions.distance = (float(metres), "as the build was delivered") if metres else None
-    conditions.stationary_off = play.get("stationary_off") or None
-    conditions.moving = bool(play.get("moving"))
+    put_stance(search, play)
     put_fields(objective, play)
     have = _held(build) if objective.remnant_press else None
     gone = sorted(n for n in objective.remnant_press if have is not None and n not in have)
     for name in gone:
         del objective.remnant_press[name]
-    build.ledger_pin = play.get("ledger_pin")
     press = {str(k): float(v) for k, v in (play.get("press") or {}).items()}
     if press:
         found = search.press_candidates()
