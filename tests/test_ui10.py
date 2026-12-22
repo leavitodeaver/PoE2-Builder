@@ -252,3 +252,21 @@ def test_a_first_search_that_crashes_is_still_an_error(monkeypatch, tmp_path):
     record = script.manager.start(form())
     wait(lambda: record.status != "running")
     assert record.status == "error" and record.result is None and "boom" in record.error
+
+
+# After an edit, the budget still counts what the search bought ------------------------------------------------------------
+
+def test_an_ordinary_runs_carried_items_keep_their_price(monkeypatch, tmp_path):
+    from builder.search.gear import SEED_YOURS, seed_item_label
+
+    rare = {"name": "Doom Loop", "base": "Sapphire Ring", "price": 12.0, "confidence": "rare model", "rare": True}
+    script = Script(monkeypatch, tmp_path, {"code": "GOOD", "gear": {"Ring 1": rare}, "skeleton": {"main_skill": "Arc"}}, {"code": "LAST"})
+    record = script.manager.start(form(budget={"divines": 20}))
+    wait(lambda: len(script.calls) == 1)
+    script.manager.update(record.id, form(budget={"divines": 20}, max_buttons=3), form(budget={"divines": 20}))
+    wait(lambda: record.status != "running")
+    carried = script.calls[1]["request"].origin
+    price, label = seed_item_label("Ring 1", "Sapphire Ring", "RARE", carried)
+    assert price == 12.0 and "before your edit" in label and label != SEED_YOURS, "the search's own rare counted as the user's, free"
+    assert carried.central_skill is None, "the search still chooses the central skill"
+    assert record.result["request"]["origin"] is None, "it is the search's own bookkeeping, not the user's request"

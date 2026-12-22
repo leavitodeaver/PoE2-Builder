@@ -23,7 +23,7 @@ from datetime import datetime
 
 from builder import settings
 from builder.data import DATA_ROOT
-from builder.request.schema import BuildRequest, origin_items
+from builder.request.schema import BuildRequest, Origin, origin_items
 
 RESULTS_DIR = DATA_ROOT / "results"
 # A search needs a little time to probe and finalize: an edit near the end of a run still gets this
@@ -31,6 +31,7 @@ MIN_CONTINUE_SECONDS = 45.0
 # Fields that change nothing about the search
 INERT_FIELDS = {"name", "notes"}
 CARRIED = "the best build carried over from before the edit"
+BEFORE_EDIT = "(this run, before your edit)"  # (gear.seed_item_label: "kept from your earlier result (this run, ...)")
 
 
 def changed_fields(old: BuildRequest, new: BuildRequest) -> list[str]:
@@ -394,13 +395,19 @@ class RunManager:
         """The edited request with the best build so far as its seed. (UI10, A1) A Continue / one-part run's origin names
         that build's central skill and items, as a new Continue from it would (app.continued_request): with the first
         build's central skill the search refused a carried build whose central skill had changed ("your PoB code has no
-        ... to keep as the main skill"), and the floor went with it."""
+        ... to keep as the main skill"), and the floor went with it.
+
+        (UI10, 21 Dec) An ordinary run gets an origin for the restarted search too, naming the items alone (no central
+        skill: the search chooses as before). Without it gear.seed_item_label read every rare the search itself had bought
+        as the user's own, at price 0, so after any edit the budget no longer counted them."""
         update: dict = {"seed_code": best["code"]}
         if follow.origin is not None:
             central = (best.get("skeleton") or {}).get("main_skill")
             update["origin"] = follow.origin.model_copy(update={
                 "central_skill": central or follow.origin.central_skill,
                 "items": origin_items(best) or follow.origin.items})
+        else:
+            update["origin"] = Origin(kind="continue", result=BEFORE_EDIT, items=origin_items(best))
         return follow.model_copy(update=update)
 
     def _rescued(self, record: RunRecord, ran: BuildRequest, ended: dict, kept: Leg, crash: BaseException | None) -> dict:
