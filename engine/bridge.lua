@@ -1575,6 +1575,33 @@ do
 	end
 end
 
+-- (MECHR60; an OVERCOUNT of survival) Sorcery Ward's Barrier: "Barrier can take Elemental Damage equal to 30% of your
+-- Armour and Evasion Rating, up to a maximum of 5,000 (previously 32,000)" (1.0.0 line 632; the 1.0 stat
+-- aegis_unique_shield_max_value_unscalable_cap 5000 on SorceryWardPlayer, game 27491293). PoB's hand-written map gives
+-- 30% with no maximum at all (0.5's 32,000 needed 106,667 Armour + Evasion), so 40,000 of them made a 12,000 Barrier in
+-- its hit pools and in recovery.aegis_taken. The cap the 1.0 data carries is put on both of the map's modifiers
+-- (Elemental, and Ceremonial Ablution's every-type one) as PoB's own PercentStat limit on the total; once at load, only
+-- over the overlay (0.5's data has no such stat).
+do
+	local ward = BRIDGE_DATA10 and data and data.skills and data.skills.SorceryWardPlayer
+	for _, set in ipairs(ward and ward.statSets or { }) do
+		local cap
+		for _, stat in ipairs(set.constantStats or { }) do
+			if stat[1] == "aegis_unique_shield_max_value_unscalable_cap" then
+				cap = tonumber(stat[2])
+			end
+		end
+		for _, m in ipairs(cap and set.statMap and set.statMap["aegis_unique_shield_max_value_from_%_armour_evasion"] or { }) do
+			for _, tag in ipairs(m) do
+				if tag.type == "PercentStat" then
+					tag.limit, tag.limitTotal = cap, true
+					BRIDGE_DATA10.barrierCap = cap
+				end
+			end
+		end
+	end
+end
+
 -- (PBEXPORT6, the manager 12 Dec 06:40, from RECHECK2B) PoB's 1.0 data splits each trap gem in two: the THROW
 -- (<X>TrapThrowPlayer, SkillType.ThrowsTrap: castTime, cost, cooldown, storedUses) and the damage the trap triggers
 -- (<X>TrapPlayer, TriggeredByTrap / InbuiltTrigger: no cooldown), the gem's additionalGrantedEffectId<n>. The damage
