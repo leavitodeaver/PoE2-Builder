@@ -7,7 +7,8 @@ back in the original case order.
 Workers can also run whole Python tasks next to their engine (`run_tasks`): a task is a function
 `fn(engine, report, **kwargs)` named "module:function". Running the search loop inside the worker
 avoids a pipe round trip per PoB call. `report(payload)` streams progress to the parent and raises
-`Cancelled` once the parent has asked the task to stop.
+`Cancelled` once the parent has asked the task to stop. A task that can end early in good order puts a
+function on `report.hurry`: it is called once when the parent says the time is up.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from builder import clock
 from builder.pob import slots
 
 CANCEL = "cancel"
+HURRY = "hurry"  # (UI10, 22 Dec) the time the task was given ends now: unlike CANCEL it never raises (run_tasks' `hurry`)
 # Watchdog for tasks: a worker over this much memory, or silent this long, is replaced and its
 # task reported as failed. Healthy workers sit at 0.5-1 GB and report about once a second.
 WORKER_MEMORY_LIMIT = 4 * 1024**3
@@ -80,13 +82,17 @@ def _run_task(conn: Connection, engine: Any, name: str, kwargs: dict) -> Any:
     def report(payload: Any) -> None:
         nonlocal cancelled
         while conn.poll():
-            if conn.recv() == CANCEL:
+            message = conn.recv()
+            if message == CANCEL:
                 cancelled = True
+            elif message == HURRY and callable(report.hurry):
+                report.hurry()
         if payload is not None:
             conn.send(("progress", payload))
         if cancelled:
             raise Cancelled()
 
+    report.hurry = None
     return function(engine, report, **kwargs)
 
 
@@ -115,7 +121,7 @@ def _worker_main(conn: Connection, pob_dir: Path | None) -> None:
         message = conn.recv()
         if message is None:
             return
-        if message == CANCEL:  # arrived after its task finished
+        if message in (CANCEL, HURRY):  # arrived after its task finished
             continue
         method, kwargs = message
         try:
@@ -236,6 +242,16 @@ class EnginePool:
         self.replaced += 1
         return new_conn
 
+    def adopt(self, other: "EnginePool") -> int:
+        """(UI10, 22 Dec) Take over another pool's idle engines (web/start_check.py's, its score done), booted and warm.
+        `other` is left with none. Returns how many came."""
+        came = len(other._conns)
+        self._conns += other._conns
+        self._procs += other._procs
+        other._conns, other._procs = [], []
+        self.size += came
+        return came
+
     def _retire(self, conn: Connection) -> None:
         """(UI10, 21 Dec) End a worker whose task nobody waits for any more, with none booted in its place (run_tasks boots
         one if a pool left with no worker is asked for more): booting takes as long as the wait it would save."""
@@ -286,6 +302,7 @@ class EnginePool:
         should_cancel: Callable[[], bool] | None = None,
         spare: Iterable[int] = (),
         give_up: Callable[[float, list[Any]], bool] | None = None,
+        hurry: Callable[[], bool] | None = None,
     ) -> list[Any]:
         """Run Python tasks ("module:function", kwargs) on whichever worker is free.
 
@@ -296,6 +313,9 @@ class EnginePool:
         (UI10, 21 Dec) `spare`: the indices of tasks the others' results must never be held back for. Once every other
         task is done, `give_up(seconds waited since, results)` is asked about twice a second; when it says True (at once
         with no `give_up`) the spare tasks not done are dropped, each with a GaveUp in its place, and their workers ended.
+
+        (UI10, 22 Dec) `hurry` is polled the same way; once it returns True the running tasks are told, once, that their
+        time ends now (`report.hurry`), and go on to a whole result. Queued ones still start.
         """
         if not self._conns:  # (every worker was retired by an earlier call)
             conn, proc = self._spawn()
@@ -309,7 +329,7 @@ class EnginePool:
         pending = list(range(len(tasks)))
         busy: dict[Connection, int] = {}
         heard: dict[Connection, float] = {}
-        cancelling = False
+        cancelling = hurried = False
         last_check = 0.0
 
         def dispatch(conn: Connection) -> None:
@@ -353,6 +373,10 @@ class EnginePool:
                 pending.clear()
                 for conn in busy:
                     conn.send(CANCEL)
+            if hurry and not hurried and hurry():
+                hurried = True
+                for conn in busy:
+                    conn.send(HURRY)
             for conn in wait(list(busy), timeout=0.5):
                 if conn not in busy:  # (its spare task was given up a moment ago, below)
                     continue

@@ -22,7 +22,7 @@ from typing import Any
 from builder import clock
 from builder.search import unfinished
 from builder.search.jewels import jewel_slot, round_change
-from builder.search.state import EPSILON, OutOfTime, held_passive_ids
+from builder.search.state import EPSILON, OutOfTime, held_passive_ids, quiet_build
 
 SLOT, GROUP, TREE = "slot", "group", "tree"
 JEWELS = "jewels"  # (JEWEL9, on loan from SEARCH-D) one more full jewel round (jewels.FOCUS_JEWELS)
@@ -115,7 +115,12 @@ def _call(fn: Any, args: tuple, deadline: float) -> Any:
 
 def run_focus(search: Any, focus: dict, deadline: float) -> dict:
     """Passes of the part's rounds until one gains nothing or the time is up; each step that changed a held part undone.
-    The build never ends below where it started (score), nor further from its requirements."""
+    The build never ends below where it started (score), nor further from its requirements.
+
+    (UI10, 22 Dec) A Stop or an edit ends it as the time does, with the best it reached: its Cancelled went through here
+    uncaught, so stopping a one-part run threw away all it had found."""
+    from builder.pob.pool import Cancelled
+
     build = search.build
     index = group_index(search, focus.get("skill"), focus.get("group")) if focus["kind"] == GROUP else None
     steps = focus_steps(search, focus, index)
@@ -126,12 +131,16 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
     if not steps:
         report["problem"] = f"{part_label(focus)} isn't in this build (nothing to optimize)"
         return report
+    cancelled = False
     if focus["kind"] == TREE and deadline - clock.now() > 30.0:
-        _tree_rebuild(search, focus, deadline, report)
+        try:
+            _tree_rebuild(search, focus, deadline, report)
+        except Cancelled:
+            cancelled = True
     search.deadline, search.boundary = deadline, None
     search.stop_at = deadline + max(STOP_GRACE_MIN, STOP_GRACE_SHARE * max(0.0, deadline - clock.now()))
     try:
-        while clock.now() < deadline and report["passes"] < MAX_PASSES:
+        while not cancelled and clock.now() < deadline and report["passes"] < MAX_PASSES:
             report["passes"] += 1
             gained = False
             for phase, fn, args in steps:
@@ -149,12 +158,16 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
             if not gained and clock.now() < deadline:
                 report["converged"] = True
                 break
-    except OutOfTime:
-        if search.boundary is not None:
-            build.restore(search.boundary)
+    except (OutOfTime, Cancelled) as stopped:
+        cancelled = isinstance(stopped, Cancelled)
+        whole = search.boundary or (start if cancelled else None)
+        if whole is not None:
+            quiet_build(build, lambda: build.restore(whole))
     finally:
         build.stop_at = search.stop_at = None
         search.deadline, search.boundary, search.current_step = None, None, None
+    if cancelled:  # (its report raises Cancelled again at every evaluation: held off for the readings below)
+        build.report = None
     # (PARSE19, TRAIN185's test_searchd1_engine [slot] / [group]) the found build at ITS OWN part-time weighing before it
     # is compared with the start (weighed by focus_task before the passes): the moves were scored with the factor of the
     # last conditions round, and PARSE4's split boxes (a mean count weighed ceil / floor) make that factor depend on the
@@ -167,13 +180,16 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
         report["kept_start"] = True
     if not report["converged"]:
         unfinished.note(search, "optimize one part", report["part"], report["passes"], None, "passes",
-                        "time ran out while it was still improving; it keeps the best it reached")
+                        ("it was stopped" if cancelled else "time ran out")
+                        + " while it was still improving; it keeps the best it reached")
     return report
 
 
 def _tree_rebuild(search: Any, focus: dict, deadline: float, report: dict) -> None:
     """The tree focus's one clear-and-regrow (inner.tree_rebuild's move), on TREE_REBUILD_SHARE of its time; kept only if
     the build scores higher, no further from its requirements and with every held part (items, jewels, groups) as it was."""
+    from builder.pob.pool import Cancelled
+
     build = search.build
     snap, held, short = build.snapshot(), fingerprint(search), search.shortfall(build.stats)
     try:
@@ -183,6 +199,10 @@ def _tree_rebuild(search: Any, focus: dict, deadline: float, report: dict) -> No
         search.resolve()
     except OutOfTime:
         pass
+    except Cancelled:  # (UI10: half regrown)
+        quiet_build(build, lambda: build.restore(snap))
+        search.tree.candidates.clear()
+        raise
     kept = (build.score > snap["score"] + EPSILON and search.shortfall(build.stats) <= short + 1e-6
             and not held_changes(held, fingerprint(search), focus))
     report["rebuild"] = {"kept": kept, "score": round(build.score, 4), "before": round(snap["score"], 4)}
@@ -245,11 +265,13 @@ def focus_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds:
 
 
 def seed_finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict | None = None,
-                       hard_end: float | None = None) -> dict:
+                       hard_end: float | None = None, score_only: bool = False) -> dict:
     """The seed build finalized with no polish (finalize_task at 0 s: export, reload check, facts), the floor a Continue
     or focus run is compared with. `state`: a seed state a focus task made; None: made here from the request's code.
     `hard_end` (UI10, 21 Dec): the seconds it has, loading included; past them finalize runs its least forms
-    (inner.FinalizeClock). None: no end, which it had until then, whatever the run's own."""
+    (inner.FinalizeClock) and names the steps it cut ("score_cut"): that score may be too low, so it never says that the
+    result beat this build (Run.at_least_seed). None: no end, which it had until then, whatever the run's own.
+    `score_only` (UI10, 22 Dec): inner.finalize_task's."""
     from builder.search.inner import Search, finalize_task
 
     started = clock.now()
@@ -259,10 +281,11 @@ def seed_finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, 
         search.settle_still()
         state = lock_all(search.state(), search)
     left = None if hard_end is None else max(0.0, hard_end - (clock.now() - started))
-    return finalize_task(engine, report, payload, skeleton, state, 0.0, hard_end=left)
+    return finalize_task(engine, report, payload, skeleton, state, 0.0, hard_end=left, **({"score_only": True} if score_only else {}))
 
 
-def code_finalize_task(engine: Any, report: Any, payload: dict, hard_end: float | None = None) -> dict:
+def code_finalize_task(engine: Any, report: Any, payload: dict, hard_end: float | None = None,
+                       score_only: bool = False) -> dict:
     """(UI10, A1) seed_finalize_task for the build of the payload's PoB code when the run itself starts from another one (an
     edited Continue run's starting build): loaded first, as a run loads its own. {"ruled_out": why} when the request
     rules it out."""
@@ -273,4 +296,5 @@ def code_finalize_task(engine: Any, report: Any, payload: dict, hard_end: float 
     if found["skeleton"] is None:
         return {"ruled_out": list(found["notes"])}
     left = None if hard_end is None else max(0.0, hard_end - (clock.now() - started))
-    return seed_finalize_task(engine, report, payload, found["skeleton"], hard_end=left)
+    return seed_finalize_task(engine, report, payload, found["skeleton"], hard_end=left,
+                              **({"score_only": True} if score_only else {}))

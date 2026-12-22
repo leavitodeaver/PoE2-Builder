@@ -85,7 +85,7 @@ from builder.search.objective import (
 )
 from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
-from builder.search.state import EPSILON, Build, OutOfTime, held_passive_ids, model_valued_supports
+from builder.search.state import EPSILON, Build, OutOfTime, held_passive_ids, model_valued_supports, quiet_build
 from builder.search.tree import Tree
 from builder.search import tree as tree_module  # (SEARCHB35: MANA_FIRST_REJUDGE)
 from builder.search.usage import ANCESTRAL_BOND, Usage
@@ -7138,10 +7138,17 @@ class Search:
         weights as they are (finalize's short polish, where clearing the tree can only hurt).
         `feasible_first` (finalize): the score lets a build trade a small shortfall for enough damage,
         but the delivered build never ends further from feasible than it started."""
+        from builder.pob.pool import Cancelled
+
         start = self.build.snapshot()
         self.note_feasible()
         try:
             best, start = self._ascend(deadline, start, best, escalate)
+        except Cancelled:
+            # (UI10, 22 Dec) a Stop or an edit, raised inside a step as the hard stop below is: the trial under way goes back
+            # to the last whole build (or a better one seen), which is what the next search goes on from
+            quiet_build(self.build, self._back_to_whole)
+            raise
         except OutOfTime:
             # Stopped inside a step, whose own bookkeeping (what's equipped, a trial under way) may not match the
             # engine: back to where the last step left the build, then the usual best-of below
@@ -7176,6 +7183,14 @@ class Search:
             # (its path back may cost more points than are free: SEARCH8, Defect C)
             self.tree.trim_to_budget()
         self.resolve()
+
+    def _back_to_whole(self) -> None:
+        """(UI10) The build where the last finished step left it (none yet: as it is), or the best kept one if that is better."""
+        if self.boundary is not None:
+            self.build.restore(self.boundary)
+        kept = [snap for snap in self._kept if snap is not None]
+        if kept and (top := max(kept, key=lambda snap: snap["score"]))["score"] > self.build.score + EPSILON:
+            self.build.restore(top)
 
     def _ascend(self, deadline: float, start: dict | None, best: dict | None,
                 escalate: bool) -> tuple[dict | None, dict | None]:
@@ -8023,6 +8038,9 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
                 coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (the passes ran before these picks)
                 coarse_row = coarse_fill.coarse_pass(search, deadline, "probe")
         except Cancelled:
+            # (UI10, 22 Dec) nobody reads this task's progress any more, and its report raises Cancelled again at every
+            # evaluation: a put-back below then lost the task, and with it all it had found
+            search.build.report = None
             kept = start or floor
             if kept is not None and kept["score"] > search.build.score:
                 search.build.restore(kept)
@@ -10192,13 +10210,20 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
                   spend_fit: float | None = None, hard_end: float | None = None, tail: float = 0.0,
                   fill_cost: float = 0.0, opening: float = 0.0, light: dict | None = None,
-                  fill: float = 0.0) -> dict:
+                  fill: float = 0.0, score_only: bool = False) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
-    the build and reload the exported code to prove it reproduces the same numbers."""
+    the build and reload the exported code to prove it reproduces the same numbers.
+
+    (UI10, 22 Dec) `score_only`: what THIS build does (a run's starting build, web/start_check.py). The steps that settle its
+    number (press rates, granted presses, uptimes, the final choices, the finish passes to rest) run in full, with no hard
+    end; the ones that would make it another build (the fills, the trials of new gems and gear) and the explanations run as
+    past the hard end, in their least form."""
     from builder.pob.pool import Cancelled
 
     use_cpu_clock(payload, engine)
+    hard_end = 0.0 if score_only else hard_end
     hard = FinalizeClock(hard_end)  # (FINALIZE3, F41: the run's hard end; None from the run: no hard end)
+    scoring = FinalizeClock(None) if score_only else hard  # (UI10: the clock of the steps that settle the number)
     started, wall = clock.now(), time.perf_counter()  # (SEARCH64: TimedTrace's zero, before the load)
     cpu_started = time.process_time()  # (FINALIZE11: the share of finalize's wall time this worker got the processor)
     polish_seconds, fill_seconds = finalize_windows(seconds, gems_module.FILL_SECONDS)  # (SEARCH65: FINALIZE_CLOCK)
@@ -10217,6 +10242,21 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         except (AttributeError, TypeError):
             search.held_limits = set()
     line_resume = search.resume_step  # (FINALIZE1: where the line's last pass stopped, for spent_spirit_row)
+    hurried: list[bool] = []
+
+    def hurry() -> None:
+        """(UI10, 22 Dec) Stop was pressed during this finish: its hard end is now. The polish under way goes back to its
+        last whole step (Build.stop_at, where it is armed), the improvement steps still to come are left out, and the
+        required ones run in their least form, as past any hard end (the manager, 21 Dec 12:43: never without them)."""
+        now = clock.now()
+        hurried.append(True)
+        if hard.end is not None:
+            hard.end = min(hard.end, now)
+        if getattr(search.build, "stop_at", None) is not None:
+            search.build.stop_at = min(search.build.stop_at, now)
+
+    with contextlib.suppress(AttributeError):  # (a stand-in's report)
+        report.hurry = hurry
     search.resume_step, search.line_passes = None, 0  # (its polish starts a sweep pass, as before M1)
     search.tree_rebuilt = True  # (M2: no tree rebuild in finalize's short polish)
     build = search.build
@@ -10344,7 +10384,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # never given up: the uptimes weighed first (the floors' part-time deltas belong to the tree they were measured on:
     # SEARCHB1's regrow probe read every regrow short on Physical max hit without it), and after each variant. Its own
     # time (run.py FINAL_REGROW_SHARE, `regrow`), not finalize's polish
-    regrow = search.jewels.final_round(regrow, trace)  # (JEWEL7, POE2_SEARCH_FINAL_JEWEL_ROUND: its share of `regrow`, OFF)
+    regrow = 0.0 if hurried else search.jewels.final_round(regrow, trace)  # (JEWEL7, POE2_SEARCH_FINAL_JEWEL_ROUND: its share of `regrow`, OFF)
     regrow_rows: list[dict] = []
     from builder.search.run import FINAL_REGROW, joint_regrow_on
 
@@ -10368,7 +10408,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             trace.append(["final regrow", round(build.score, 4)])
         except Cancelled:
             pass
-    if tree_pass > 0:  # (SEARCHT1: finalize's tree pass, FINALIZE_TREE_SHARE; after the regrows, on the finished gear)
+    if tree_pass > 0 and not hurried:  # (SEARCHT1: finalize's tree pass, FINALIZE_TREE_SHARE; after the regrows, on the finished gear)
         tree_pass_round(search, tree_pass, trace)
     polish_finished(search, seconds, trace)  # (SEARCHB10's hook: POE2_SEARCH_POLISH, OFF by default)
     # (SEARCH65 / GEM74: the finished build's gems at the highest payable level, RELEVEL_FINISH, before the fill;
@@ -10400,7 +10440,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
     if promise.go("play"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("play"):
-            if LATE_SKIPS and LATE_READINGS and hard.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)
+            if LATE_SKIPS and LATE_READINGS and scoring.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)
                 late_readings(search, hard, build, trace, seen=seen)
             else:
                 own_clock(seen, "play", search.choose_play)  # (PERF187: the pass's own sub-step, timed for its reserve)
@@ -10473,14 +10513,17 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 f" with {', '.join(r.get('feeders') or []) or 'no feeder'}: {number(r.get('start_dps')):,.0f} -> "
                 f"{number(r.get('dps')):,.0f} DPS") for r in rows) + ("; kept the best pair" if kept else "; kept nothing"),
                 round(build.score, 4)])
+    press_cut = False
     if promise.go("press rates"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("press rates"):
-            own_clock(seen, "press rates", lambda: search.press_round(press_end(hard, owed(light, "press rates"))))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end; FINALIZE6: less the rest)
+            rates_end = press_end(scoring, owed(light, "press rates"))
+            own_clock(seen, "press rates", lambda: search.press_round(rates_end))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end; FINALIZE6: less the rest)
+            press_cut = clock.now() >= rates_end
             trace.append(["press rates", round(build.score, 4)])
     if promise.go("granted presses"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("granted presses"):
             if LIGHT_FORMS:  # (FINALIZE5: inside the hard end, or its light window past it; a hard stop that keeps what it found)
-                end = light_end(hard, float("inf"), light.get("granted presses", 0.0), owed(light, "granted presses"))
+                end = light_end(scoring, float("inf"), light.get("granted presses", 0.0), owed(light, "granted presses"))
                 gained, cut = own_clock(seen, "granted presses",
                                         lambda: kept_stop(search, end + LIGHT_GRACE, "granted presses", search.include_granted))
                 if gained or cut:
@@ -10501,7 +10544,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # "choices" kept its DEFAULT: a row either way, so its cost is recorded)
     if promise.go("final choices"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("final choices"):
-            if LATE_SKIPS and hard.past():  # (PERF190 row 2: a search, not a guard; the passes below still read the state)
+            if LATE_SKIPS and scoring.past():  # (PERF190 row 2: a search, not a guard; the passes below still read the state)
                 hard.cut(build, "final choices", "the run's time limit came before the main skill's stat set and the boss "
                          "distance were chosen again in the finished state: the choices the search made are kept (a choice "
                          "is kept only when it scores higher, so the delivered number is not raised by this)", trace)
@@ -10596,7 +10639,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         finally:
             parts[name] = parts.get(name, 0.0) + clock.now() - mark
 
-    stops = OWN_PASS_STOPS and HARD_TAIL and hard.end is not None and TAIL_LOOKAHEAD and bool(light)
+    stops = OWN_PASS_STOPS and HARD_TAIL and scoring.end is not None and TAIL_LOOKAHEAD and bool(light)
     pass_cut: list[str] = []
 
     def pass_owe() -> float:  # (PERF187 row 1: the export and re-settle after the pass, and the pass's own uptime weigh)
@@ -10614,14 +10657,14 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         for _ in range(DISTANCE_SETTLES):
             if not timed("settle", search.settle):
                 break
-        if LATE_SKIPS and LATE_READINGS and hard.past():  # (PERF190 row 2: past the hard end, the pass's readings without its choices)
+        if LATE_SKIPS and LATE_READINGS and scoring.past():  # (PERF190 row 2: past the hard end, the pass's readings without its choices)
             timed("conditions", lambda: late_readings(search, hard, build, None))
         else:
             timed("conditions", search.conditions_round)
             timed("play", search.choose_play)
             timed("resolve", search.resolve)
         # (FINALIZE5: past the hard end, no rate tried again; the guards run. PERF187: less the steps after it)
-        timed("press rates", lambda: search.press_round(press_end(hard, pass_owe() if stops else 0.0)))
+        timed("press rates", lambda: search.press_round(press_end(scoring, pass_owe() if stops else 0.0)))
         timed("granted", lambda: stopped("granted presses", search.include_granted))
         timed("life", search.weigh_life)
         timed("uptimes", search.weigh_uptimes)
@@ -10629,6 +10672,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         if timed("infused", search.gems.refresh_infused):
             timed("uptimes", search.weigh_uptimes)
 
+    steps_clock, hard = hard, scoring  # (UI10: the state delivered is settled on the scoring clock, to the play guide)
     if promise.go("finish passes"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("finish passes"):
             finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
@@ -10647,6 +10691,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if getattr(search, "finish_cut", False) and promise.fired is None:  # (PERF191: the promise's own row says it)
         hard.cut(build, "finish passes", f"the run's time limit ended the finishing passes at {search.finish_passes} "
                  "before they came to rest, so the lower of the last two states is delivered (the overcount guard held)")
+    # (UI10; AUDIT107's A67-531) the steps the time limit cut before this build's number was final: it may read low
+    score_cut = [] if score_only else (["press rates"] if press_cut else []) + list(dict.fromkeys(hard.cuts))
     trace.append([f"finish passes {search.finish_passes}" + ("" if search.finish_at_rest else " (NOT at rest: DPS "
                   + " -> ".join(f"{r:,.0f}" for r in search.finish_readings) + ")")
                   + (" [" + ", ".join(f"{k} {v:.1f} s" for k, v in parts.items() if v >= 0.05) + "]" if parts else ""),
@@ -10679,6 +10725,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
     play, open_sockets = [], []  # (PERF191 row 3: no rows when the promise skips the guide)
+    hard = steps_clock
     if promise.go("play guide"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("play guide"):
             play, open_sockets = guide_on_delivered(search, trace, hard)  # (FINALIZE6: the delivered state never changes here)
@@ -10839,6 +10886,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "main_cost_cut": main_cost_cut(search, facts.get("mainSkill")),  # (FINALIZE7: run.named_main_unpaid)
         "involvement_error": getattr(build, "involvement_error", None),  # (SEARCH71: a reading error, said)
         "budget_notes": budget_notes,  # (SEARCH71: supports given back to keep the budget)
+        "score_cut": score_cut,  # (UI10: the steps the time limit cut before the number was final; [] = scored in full)
         "swap_first": list(getattr(search, "swap_first", None) or []),  # (SLOTS1: a ticked item in swap, said first)
         "empty_slots": empty_slot_reasons(search.gear),  # (SEARCH71 / SEARCHB30: a slot left empty, why)
         "made_with": made_with(),  # (SEARCHB30: code version, rules, tree, game data, PoB data: a reload can tell)
