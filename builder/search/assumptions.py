@@ -8757,7 +8757,8 @@ def natures_archon_effects(build: Build, found: list[models.Skill], texts: list[
     uses = models.number((stats or {}).get("Speed")) * share_main
     per, per_how = models.PLANTS_A_USE.get(main.name, (1.0, "one plant a use (assumed, LOW)"))
     if main.name == models.TOXIC_GROWTH:  # (MECHD23: every Pustule made is a plant that can Overgrow: models.plants_made)
-        per, per_how = models.plants_made(main.name), "its 5 Pustules a use, each a plant wherever it lands"
+        per, per_how = models.plants_made(main.name), (f"its {models.toxic_pustules():g} Pustules a use, each a "
+                                                          "plant wherever it lands")
     storms = sorted({s.group for s in found if s.name in models.OVERGROW_SKILLS and s.group is not None})
     press = getattr(build.objective, "press_scales", None) or {}
     groups = {r["index"]: {**r, "_press": press.get(r["name"])}

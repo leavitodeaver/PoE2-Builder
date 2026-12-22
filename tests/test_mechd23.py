@@ -125,10 +125,15 @@ def test_essence_harvest_recoup_takes_the_mana_recovery_rate():
     assert rated["per_second"] == pytest.approx(0.5 * plain["per_second"]) and "Mana Recovery rate" in how
 
 
-def test_plants_made_counts_every_toxic_growth_pustule():
+def test_plants_made_counts_every_toxic_growth_pustule(monkeypatch):
     """Nature's Archon is gained "when your Plants Overgrow", wherever they land: a Toxic Growth use makes its 5
-    Pustules (the explosions REACHING the boss stay pustules_reaching's)."""
+    Pustules, 1.0's 4 (MECHR65) (the explosions REACHING the boss stay pustules_reaching's)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.plants_made(models.TOXIC_GROWTH) == models.TOXIC_PUSTULES == 5.0
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert models.plants_made(models.TOXIC_GROWTH) == models.TOXIC_PUSTULES_1_0 == 4.0
+    five = models.toxic_impacts_model(models.TOXIC_GROWTH, models.TOXIC_IMPACT_SET, 0.8, 0.5, n=5.0)[0]
+    assert models.toxic_impacts_model(models.TOXIC_GROWTH, models.TOXIC_IMPACT_SET, 0.8, 0.5)[0] == pytest.approx(0.8 * five)
     assert models.plants_made("Vine Arrow") == 1.0 and models.plants_made("Thrashing Vines") == 2.0
     assert models.plants_made("an untabled plant") == 1.0
     assert models.PLANTS_A_USE["Toxic Growth"][0] == 1.0  # (the fallback on-boss count is unchanged)

@@ -21386,8 +21386,8 @@ def plants_made(name: str) -> float:
     TOXIC_PUSTULES (base_number_of_projectiles 5, each Pustule a plant: "Overgrown Pustules ..."; quality's +1 not read),
     else PLANTS_A_USE's count (the plants a use, one where untabled). The explosions REACHING the boss stay
     PLANTS_A_USE / pustules_reaching's."""
-    if name == TOXIC_GROWTH:
-        return TOXIC_PUSTULES
+    if name == TOXIC_GROWTH:  # (MECHR65, an OVERCOUNT x1.25 under 1.0: ToxicGrowthPlayer fires 4, 1.0.0 line 903)
+        return toxic_pustules()
     return PLANTS_A_USE.get(name, (1.0, ""))[0]
 
 
@@ -21514,13 +21514,14 @@ def pustule_impacts(n: float, boss_radius: float, scale: float = 1.0) -> float:
 
 
 def toxic_impacts_model(name: str, stat_set: str | None, impact_radius: float, boss_radius: float,
-                        largest_radius: float | None = None, n: float = TOXIC_PUSTULES,
+                        largest_radius: float | None = None, n: float | None = None,
                         forbidden: set[str] | None = None) -> tuple[float, list[dict]]:
     """(JEWEL19, above) (the impacts a use, notes) for a Toxic Growth group PoB scores at its Pustules set;
     `impact_radius` PoB's AreaOfEffectRadius for it in metres (0: the base 0.8 m). (1.0, []) otherwise."""
     if name != TOXIC_GROWTH or stat_set != TOXIC_IMPACT_SET or TOXIC_IMPACTS_ENTRY in (forbidden or set()):
         return 1.0, []
     scale = impact_radius / TOXIC_IMPACT_RADIUS if impact_radius > 0 else 1.0
+    n = toxic_pustules() if n is None else n  # (MECHR65, an OVERCOUNT up to x1.25 under 1.0: its 4, not 0.5's 5)
     k = pustule_impacts(n, boss_radius, scale)
     if k >= 1.0 - 1e-9:
         return 1.0, []
