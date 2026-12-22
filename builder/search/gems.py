@@ -3459,7 +3459,7 @@ class Gems:
                 self.resolve()
         return best
 
-    def relevel_added(self, every: bool | None = None, main_first: bool = False) -> bool:
+    def relevel_added(self, every: bool | None = None, main_first: bool = False, only: int | None = None) -> bool:
         """(`every`: GEM64's every-gem payable mode, RELEVEL_ALL when None; SEARCH65: the finished build's relevel asks
         for it, inner.RELEVEL_FINISH) Raise every skill and meta gem the search added (persistent skills, Blasphemy and its Curse, meta gems and their
         spells, Marks, Mirages, the roar, a totem meta in the main group) to the highest gem level the attributes and
@@ -3467,7 +3467,7 @@ class Gems:
         build was too weak to break the boss's Armour. Supports keep theirs. One group at a time, kept if the build
         scores no worse and the spare Spirit floor still holds.
         (FINALIZE4, A67-167) `main_first`: the main group's gems first, then the rest in their order (finalize's relevel
-        past the run's hard time limit: the main's level lands first)."""
+        past the run's hard time limit: the main's level lands first). `only` (UI10): that group alone, by PoB's index."""
         from builder.search import models
 
         build = self.build
@@ -3477,7 +3477,7 @@ class Gems:
         groups = build.groups()
         if main_first:
             groups = [g for g in groups if g.get("main")] + [g for g in groups if not g.get("main")]
-        for group in groups:
+        for group in groups if only is None else [g for g in groups if g["index"] == only]:
             if group["fromItem"]:
                 if not (group["gems"] and (group["gems"][0]["name"] in GRANTED_METAS
                                            or group["gems"][0]["name"] in models.META_GEMS)):

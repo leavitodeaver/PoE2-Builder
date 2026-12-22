@@ -31,8 +31,6 @@ class Check:
         self.payload: dict | None = payload
         self.code = payload["request"]["seed_code"]
         self.request, self.compiled, self.budget = run.request, run.ctx.compiled, run.ctx.budget
-        # (what the build does as it is; a one-part run's start is finished just as its result is: run.focus_report)
-        self.score_only = run.request.focus is None
         self.state, self.dropped = WAITING, False
         self.final: Any = None  # finalize_task's result, {"ruled_out": why}, or a WorkerError
         self.seconds: float | None = None
@@ -140,7 +138,7 @@ class StartCheck:
                 if self.pool is None:
                     self.pool = pools.EnginePool(1)
                 # (a spare task: dropped, its engine is ended at once, wherever the score is)
-                found, = self.pool.run_tasks([(TASK, {"payload": check.payload, "score_only": check.score_only})], spare=[0],
+                found, = self.pool.run_tasks([(TASK, {"payload": check.payload, "score_only": True})], spare=[0],
                                              give_up=lambda waited, results: check.dropped or self.closed)
             except Exception:  # (no engine to be had: the finish scores the build itself)
                 found = pools.WorkerError(traceback.format_exc())

@@ -65,6 +65,29 @@ def held_changes(before: dict, after: dict, focus: dict, group_index: int | None
     return changed
 
 
+class HeldParts:
+    """(UI10, 22 Dec; the manager 03:25: a one-part run "must NAME every change outside the part") The parts a one-part
+    run's finish holds: `look(why)` after each step that keeps the build legal; what changed since the last look goes in
+    `rows` with that reason."""
+
+    def __init__(self, search: Any, focus: dict) -> None:
+        self.search, self.focus, self.rows = search, focus, []
+        self.index = group_index(search, focus.get("skill"), focus.get("group")) if focus["kind"] == GROUP else None
+        self.last = fingerprint(search)
+
+    def look(self, why: str) -> None:
+        now = fingerprint(self.search)
+        if changed := held_changes(self.last, now, self.focus, self.index):
+            self.rows.append({"changed": changed, "why": why})
+        self.last = now
+
+
+def game_limits_short(search: Any) -> set[str]:
+    """The game's own limits (attribute requirements, Spirit, ...) the build breaks now."""
+    objective = getattr(search.build, "objective", None)
+    return {label for label, _, hard in objective.deficits(search.build.stats) if hard is True} if objective else set()
+
+
 def group_index(search: Any, skill: str | None, index: int | None = None) -> int | None:
     """The focused group: by PoB's index if it still holds the skill, else the first group whose first gem is it."""
     groups = search.build.groups()
@@ -98,10 +121,12 @@ def focus_steps(search: Any, focus: dict, index: int | None) -> list[tuple[str, 
         if index is None:
             return []
         main = search.build.main_group()
+        # (UI10: its gems at the highest level the build can pay for, here: the finish of a one-part run raises none)
+        levels = ("gem levels", lambda: search.gems.relevel_added(every=True, only=index), ())
         if main is not None and main["index"] == index:
             return [("supports", search.gems.refill_main_supports, (None, 12)),
-                    ("open sockets", search.gems.fill_open, (None, ("main",)))]
-        return [("supports", search.gems.fill_granted_supports, (index, None, 12))]
+                    ("open sockets", search.gems.fill_open, (None, ("main",))), levels]
+        return [("supports", search.gems.fill_granted_supports, (index, None, 12)), levels]
     if kind == JEWELS:  # (JEWEL9) the full round: every socket refilled, a new socket, the full-round-only trials
         return [("jewels", search.jewels.jewel_round, (None, True))]
     return [("ascendancy", search.tree.ascendancy_round, (None,)), ("tree", search.tree.grow, (None,)),
@@ -115,7 +140,9 @@ def _call(fn: Any, args: tuple, deadline: float) -> Any:
 
 def run_focus(search: Any, focus: dict, deadline: float) -> dict:
     """Passes of the part's rounds until one gains nothing or the time is up; each step that changed a held part undone.
-    The build never ends below where it started (score), nor further from its requirements.
+    The build never ends below where it started (score), nor further from its requirements, nor breaking a limit of the
+    game (an attribute requirement, Spirit) it met: a pass that does is undone, so nothing outside the part has to be
+    changed to repair it.
 
     (UI10, 22 Dec) A Stop or an edit ends it as the time does, with the best it reached: its Cancelled went through here
     uncaught, so stopping a one-part run threw away all it had found."""
@@ -131,7 +158,7 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
     if not steps:
         report["problem"] = f"{part_label(focus)} isn't in this build (nothing to optimize)"
         return report
-    cancelled = False
+    cancelled, begun, met = False, start, game_limits_short(search)
     if focus["kind"] == TREE and deadline - clock.now() > 30.0:
         try:
             _tree_rebuild(search, focus, deadline, report)
@@ -143,6 +170,7 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
         while not cancelled and clock.now() < deadline and report["passes"] < MAX_PASSES:
             report["passes"] += 1
             gained = False
+            begun, met = build.snapshot(), game_limits_short(search)
             for phase, fn, args in steps:
                 if clock.now() >= deadline:
                     break
@@ -155,6 +183,8 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
                     report["undone"].append({"step": phase, "changed": changed})
                     continue
                 gained = kept or gained
+            if game_limits_short(search) - met:
+                break
             if not gained and clock.now() < deadline:
                 report["converged"] = True
                 break
@@ -168,6 +198,9 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
         search.deadline, search.boundary, search.current_step = None, None, None
     if cancelled:  # (its report raises Cancelled again at every evaluation: held off for the readings below)
         build.report = None
+    if broke := game_limits_short(search) - met:  # (the pass that did it, whole or cut)
+        build.restore(begun)
+        report["broke"] = sorted(broke)
     # (PARSE19, TRAIN185's test_searchd1_engine [slot] / [group]) the found build at ITS OWN part-time weighing before it
     # is compared with the start (weighed by focus_task before the passes): the moves were scored with the factor of the
     # last conditions round, and PARSE4's split boxes (a mean count weighed ceil / floor) make that factor depend on the
@@ -178,7 +211,7 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
     if short > start_short + 1e-6 or (short >= start_short - 1e-6 and build.score < start["score"] - EPSILON):
         build.restore(start)  # (the seed is the floor: never further from the request, never lower)
         report["kept_start"] = True
-    if not report["converged"]:
+    if not report["converged"] and not broke:
         unfinished.note(search, "optimize one part", report["part"], report["passes"], None, "passes",
                         ("it was stopped" if cancelled else "time ran out")
                         + " while it was still improving; it keeps the best it reached")

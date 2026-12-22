@@ -147,6 +147,7 @@ def test_a_stop_during_the_finish_leaves_out_the_improvement_steps_still_to_come
         pass
 
     search, given = MagicMock(), {}
+    search.ctx.request.focus = None
     search.build = MagicMock(score=1.0, evals=0, stop_at=None, **{"snapshot.return_value": {"score": 1.0}})
 
     def report(payload):

@@ -1944,6 +1944,7 @@ class Run:
                       deficits=[d["label"] for d in final["deficits"]], final=True)
             report = best.get("focus") or {}
             final["unfinished"] = (final.get("unfinished") or []) + (best.get("unfinished") or [])
+            left_out = whole_build_steps(focus, final)
             if report.get("problem"):
                 self.notes.insert(0, f"Nothing was optimized: {report['problem']}.")
             if report.get("overtime"):
@@ -1951,10 +1952,29 @@ class Run:
                                   f"its minimum time: the run went {report['overtime']:g} s past the minutes asked.")
             result = self.result(final, [])
             result["focus"] = focus_report(focus, report, getattr(self, "seed_final", None), final, self.ctx)
+            result["focus"].update(left_out=left_out, **self.outside_the_part(result["focus"], final))
             if result["focus"]["held_changed"]:
                 result["notes"].insert(0, "WARNING: a part this run should have held changed in the finished build: "
                                        + ", ".join(result["focus"]["held_changed"]))
             return result
+
+    def outside_the_part(self, focus: dict, final: dict) -> dict:
+        """(UI10, 22 Dec; the manager 03:25: a one-part run "must NAME every change outside the part on the page")
+        "also_changed": what differs outside the part between the code the run began with and the one it delivers (None:
+        they couldn't be read); "also_why": the reasons on record: what loading that build took out or switched off, and the
+        finish's legality steps. "held_changed": the parts those steps don't account for (focus_report's check)."""
+        from builder.search import outside_part
+
+        begun = ((getattr(self, "start_build", None) or {}).get("request") or {}).get("seed_code")  # (an edited run's)
+        start, end = outside_part.read(begun or self.payload["request"]["seed_code"]), outside_part.read(final.get("code"))
+        nodes = (getattr(getattr(self.ctx, "data", None), "tree", None) or {}).get("nodes", [])
+        changed = (None if start is None or end is None else
+                   outside_part.changes(start, end, focus, {n["id"]: n.get("name") for n in nodes}))
+        log = [row for side in (final, getattr(self, "seed_final", None) or {}) for row in side.get("held_log") or []]
+        why = [*((getattr(self, "seed_start", None) or {}).get("notes") or []), *(row["why"] for row in log)]
+        known = {part for row in log for part in row["changed"]}
+        return {"also_changed": changed, "also_why": list(dict.fromkeys(w for w in why if w)) if changed else [],
+                "held_changed": [part for part in focus.get("held_changed") or [] if part not in known]}
 
     # Results -----------------------------------------------------------------------------------
 
@@ -2598,11 +2618,37 @@ def _gem_lists(groups: list[dict] | None, skip: int | None = None) -> list:
             and g.get("index") != skip]
 
 
+def whole_build_steps(focus: dict, final: dict) -> list[str]:
+    """(UI10, 22 Dec; the manager 03:25: "when whole-build improvements were left out, say so once") What a one-part run
+    left open outside its part, in a few words each: "3 passive points unspent". The rows and warnings that would say the
+    same one by one ("Not finished", empty slots, open sockets) are taken out of `final`; the part's own stay."""
+    kind, left = focus["kind"], []
+    rows = {("passive tree", "the main tree"): "tree", ("spirit", "persistent skills"): "", ("jewels", "empty jewel sockets"): "jewels"}
+    kept = []
+    for row in final.get("unfinished") or []:
+        own = rows.get((row.get("step"), row.get("part")))
+        if own is None or own == kind:
+            kept.append(row)
+        else:
+            left.append((row.get("detail") or "").split(":")[0])
+    final["unfinished"] = kept
+    sockets = final.get("open_sockets") or []
+    mine = [o for o in sockets if kind == "group" and o.get("skill") == focus.get("skill")]
+    if count := sum(int(o.get("open") or 0) for o in sockets if o not in mine):
+        left.append(f"{count} support socket{'s' if count > 1 else ''} open")
+    final["open_sockets"] = mine
+    empty = final.get("empty_slots") or {}
+    final["empty_slots"] = {slot: why for slot, why in empty.items() if kind == "slot" and slot == focus.get("slot")}
+    if others := [slot for slot in empty if slot not in final["empty_slots"]]:
+        left.append("nothing in " + ", ".join(others))
+    return [text for text in left if text]
+
+
 def focus_report(focus: dict, report: dict, seed_final: dict | None, final: dict, ctx: Any) -> dict:
     """(SEARCHD1) The part's before / after, the whole build's DPS before / after, and any held part that differs between
     the seed as finalized and the delivered build (expected: none)."""
     before = seed_final or {}
-    out = {**focus, **{k: report.get(k) for k in ("part", "passes", "converged", "undone", "rebuild", "kept_start",
+    out = {**focus, **{k: report.get(k) for k in ("part", "passes", "converged", "undone", "rebuild", "kept_start", "broke",
                                                    "problem", "setup_seconds", "overtime")},
            "dps_before": before.get("dps"), "dps_after": final.get("dps"), "held_changed": []}
     kind = focus["kind"]

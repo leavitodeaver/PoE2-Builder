@@ -72,13 +72,13 @@ def test_the_start_is_scored_in_full_and_its_engine_is_free_then(engines):
     assert check.release() is engines.made[0] and check.release() is None and not check.has_engine
 
 
-def test_a_one_part_runs_start_is_finished_as_its_result_is(engines):
-    # (a one-part result is finished with no time limit, its empty support sockets filled too: a start scored without that
-    # made focus_report say that a held part changed)
+def test_a_one_part_runs_start_is_scored_as_such(engines):
+    # (its request names the part, so the finish holds the other parts on this side too: inner.finalize_task's `whole`)
     check = StartCheck()
     check.want(*asked(focus={"kind": "slot", "slot": "Gloves"}))
     wait(lambda: engines.made and engines.made[0].tasks)
-    assert engines.made[0].tasks[0][1]["score_only"] is False and "hard_end" not in engines.made[0].tasks[0][1]
+    args = engines.made[0].tasks[0][1]
+    assert args["payload"]["request"]["focus"]["slot"] == "Gloves" and args["score_only"] and "hard_end" not in args
     check.close()
 
 

@@ -175,7 +175,8 @@ def test_finalize_marks_and_wraps_the_steps():
     assert "promise.mark(PROMISE_FINISHED)" in src
     for name in ("play", "press rates", "granted presses", "flask charges", "uptimes", "final choices", "fillers",
                  "infused", "late fill", "finish passes", "play guide"):
-        assert f'if promise.go("{name}"):' in src and f'with promise.stop("{name}"):' in src, name
+        whole = "whole and " if name in ("fillers", "late fill") else ""  # (UI10: a one-part run's finish leaves these out)
+        assert f'if {whole}promise.go("{name}"):' in src and f'with promise.stop("{name}"):' in src, name
     assert src.index('promise.mark("weighed")') < src.index('promise.go("play")')
     assert src.index('with promise.stop("finish passes")') < src.index("promise.mark(PROMISE_FINISHED)") < src.index(
         'promise.go("play guide")')

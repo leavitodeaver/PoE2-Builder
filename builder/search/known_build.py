@@ -58,8 +58,8 @@ def same_score(was: Any, now: Any) -> bool:
     if changed - JUDGED:
         return False
     if now.focus is not None and was.focus is None:
-        return False  # (a one-part run finishes with no time limit, empty support sockets filled and all: beside a score
-        # without that, everything the finish did would read as a held part changed: run.focus_report)
+        return False  # (a one-part run's before / after shows what the PART did, so both sides are finished in the same
+        # way, the other parts held: inner.finalize_task's `whole`. A whole-build run's score isn't)
     if "objective" in changed and "mapping" in (before["objective"], after["objective"]):
         return False  # (that goal fights packs of monsters, not the boss)
     if before["require"]["skills"] != after["require"]["skills"]:

@@ -2045,7 +2045,7 @@ function keepWorkingSection(result) {
     el("div", { class: "focus-row" }, select,
       el("button", { type: "button", onclick: () => start(choices[Number(select.value)].focus, partMinutes) },
         "Optimize this part only"), "for", partMinutes, "minutes",
-      el("span", { class: "hint" }, "everything else stays exactly as it is")),
+      el("span", { class: "hint" }, "everything else is held as it is; a change the game or your request forces is named in the result")),
     status);
 }
 
@@ -2065,9 +2065,29 @@ function focusSection(result) {
   if (f.converged) notes.push(`Finished: a pass over the part found nothing more (${f.passes} pass${f.passes === 1 ? "" : "es"}).`);
   if (f.undone?.length) notes.push(`${f.undone.length} step${f.undone.length === 1 ? " was" : "s were"} undone because `
     + "they changed a part this run holds.");
+  if (f.broke?.length) notes.push(`The last pass was undone: it would have broken a limit your build met (${f.broke.join(", ")}).`);
   if (f.held_changed?.length) notes.push(`WARNING: held parts changed: ${f.held_changed.join(", ")}.`);
   return el("div", { class: "result-section" }, el("h3", {}, `Optimized one part: ${f.part || f.kind}`),
-    simpleTable(["", "Before", "After"], rows), ...notes.map((n) => el("p", { class: "hint" }, n)));
+    simpleTable(["", "Before", "After"], rows), ...outsidePart(f), ...notes.map((n) => el("p", { class: "hint" }, n)));
+}
+
+function outsidePart(f) {
+  // (UI10, 22 Dec) What the run changed outside its part, each by name, and the steps it left out (older results have neither)
+  if (f.left_out === undefined) return [];
+  const out = [];
+  if (f.also_changed === null) {
+    out.push(el("p", { class: "error-text" }, "The build's other parts couldn't be compared with your starting build."));
+  } else if (f.also_changed.length) {
+    out.push(el("p", { class: "error-text" }, "Also changed, outside this part:"),
+      el("ul", {}, ...f.also_changed.map((text) => el("li", {}, text))),
+      el("p", { class: "hint" }, f.also_why?.length ? `Why: ${f.also_why.join("; ")}.` : "No reason was recorded for this."));
+  } else {
+    out.push(el("p", { class: "hint" }, "Nothing else in the build changed."));
+  }
+  out.push(el("p", { class: "hint" }, "Steps that improve the whole build were left out of this run"
+    + `${f.left_out.length ? ` (still open: ${f.left_out.join(", ")})` : ""}. To run them, use Continue the whole build, under `
+    + "Keep working on this build in the Search tab."));
+  return out;
 }
 
 // Shopping list and trade links ------------------------------------------------------------

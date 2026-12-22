@@ -341,7 +341,7 @@ def test_with_time_grow_spends_first_and_the_quick_fill_closes_inside_the_hard_e
 
 def test_with_no_time_the_fill_alone_runs_first_in_finalize():
     src = inspect.getsource(inner.finalize_task)
-    decide = src.index("grow_first = spend_points_on() and tree_spend_first(")
+    decide = src.index("grow_first = whole and spend_points_on() and tree_spend_first(")
     early = src.index("quick_fill_round(search, hard.clamp(")
     assert decide < early < src.index('search.step("press rates"')
     assert "and not grow_first:" in src[decide:early]  # (the early fill only when grow has no room)
