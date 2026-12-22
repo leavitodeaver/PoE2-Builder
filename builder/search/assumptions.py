@@ -6984,16 +6984,14 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
                           forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
     """(PBEXPORT8; added DPS, notes) for a socketed Herald of Chayula beside another main
     (models.herald_of_chayula_gem_model): the gem's level, the main's attack hits on the boss (main_time_share), the
-    build's other Decay sources (preview.soul.decay_sources), the boss's Chaos resistance; none while the Acolyte's
-    Herald of the Dreamer node is held (preview/new_nodes.py counts it)."""
+    build's other Decay sources (preview.soul.decay_sources), the boss's Chaos resistance.
+    (MECHR63) The passive Herald of the Dreamer's explosions too, whether or not its granted skill sits in an enabled
+    group: one reader for both (decay_hits' note), so preview/new_nodes.py adds none of its own."""
     if not rules10.on() or main is None or main.name == models.HERALD_OF_CHAYULA:
         return 0.0, []
     group = next((g for g in build.groups() if g["enabled"] and not g.get("fromItem")
                   and any(x["name"] == models.HERALD_OF_CHAYULA and not x.get("support") and x.get("enabled", True)
                           for x in g.get("gems") or [])), None)
-    if group is None:
-        return 0.0, []
-    level = int(next(models.number(x.get("level")) for x in group["gems"] if x["name"] == models.HERALD_OF_CHAYULA)) or 20
     node = False
     try:
         from builder.preview import new_nodes
@@ -7001,60 +6999,45 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
         node = "Herald of the Dreamer" in set(new_nodes.taken(build, asc))
     except Exception:  # noqa: BLE001 (no facts: not held)
         node = False
-    if main.attack:
-        got = build.call("stats", fields=["Speed", "HitChance"])
-        hits = models.number(got.get("Speed")) * models.hit_fraction(got) * main_time_share(build, main)
+    if group is None and not node:
+        return 0.0, []
+    ctx = getattr(build, "ctx", None)
+    if group is None:  # (MECHR63: the passive alone, its skill in no enabled group: the level the character gives it)
+        level = models.granted_level_10(int(models.number(getattr(ctx, "level", 0)) or 0))
     else:
-        hits = 0.0
+        level = int(next(models.number(x.get("level")) for x in group["gems"]
+                         if x["name"] == models.HERALD_OF_CHAYULA)) or 20
+    own = group["index"] if group is not None else None
+    # (MECHR63, an UNDERCOUNT with the 1.0 tree on) one reader of the hits for the passive and the gem: decay_hits' note
+    from builder.search import decay_hits
+
+    hits, herald_main, side = decay_hits.attack_hits(build, main, (own,))
     try:
         from builder.preview.soul import decay_sources
         other, _how = decay_sources(build)
     except Exception:  # noqa: BLE001
         other = []
+    inflicted = 0.0  # (MECHR63, an UNDERCOUNT: the build's "increased Decay inflicted" reached every source but this one)
+    try:
+        from builder.preview.soul import decay_inflicted
+        inflicted = decay_inflicted(build)[0] if decay_hits.ONE_READER else 0.0
+    except Exception:  # noqa: BLE001 (no lines read: none)
+        inflicted = 0.0
     resist = models.number((build.call("getConfig")["input"] or {}).get("enemyChaosResist"))
-    ctx = getattr(build, "ctx", None)
-    gem = (getattr(ctx, "all_gems", None) or {}).get(main.name) or (getattr(ctx, "gems", None) or {}).get(main.name) or {}
-    herald_main = "Herald" in (gem.get("skillTypes") or ()) or "herald" in main.name.lower()  # (AUDIT97 A67-338)
-    side = []
-    if HERALD_SIDE_HITS:  # (MECHR47, REFBUILD1 row (f), an UNDERCOUNT: the main's hits only)
-        main_index = (build.main_group() or {}).get("index")
-        gems_of = (getattr(ctx, "all_gems", None) or {}) | (getattr(ctx, "gems", None) or {})
-        # (FIXUP13, AUDIT106 A67-497, an OVERCOUNT: an empty press dict read a pressed Full DPS side Attack at PoB's
-        # nonstop rate x 1) the press model's shares, as every other _skill_hits reader takes them
-        press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
-        # (MECHR50 row 3, REFBUILD3 U1, an UNDERCOUNT ~950 DPS on THE USER's build) a skill granted by another skill
-        # (Archon of Chayula's Chayula's Will) is in no gem table, so skill_types_of gives it [] and it was dropped as
-        # "not an Attack", though PoB's own data marks it one (vendor Data/Skills/other.lua ChayulasWill: SkillType.Attack,
-        # Triggered, Storm, Chaos). Where the gem tables give no types, PoB's live activeSkills flag decides (the bridge's
-        # `attack`: the skill's SkillType.Attack). Switch: POE2_HERALD_LIVE_ATTACK=0.
-        live_attack = ({(s.get("group"), s.get("name")) for s in build.call("activeSkills").get("skills") or []
-                        if s.get("attack") and not s.get("disabled")} if HERALD_LIVE_ATTACK else set())
-        for g in build.groups():
-            if not g.get("enabled", True) or g["index"] in (main_index, group["index"]):
-                continue
-            for position, active in enumerate(g.get("skills") or [], start=1):
-                name = active.get("name")
-                types = set(skill_types_of(ctx, name) or ()) if ctx is not None else set()
-                if not types and (g["index"], name) in live_attack:
-                    types = {"Attack"}
-                if (not name or name == models.HERALD_OF_CHAYULA or "Attack" not in types or "Herald" in types
-                        or "Herald" in ((gems_of.get(name) or {}).get("skillTypes") or ())):
-                    continue
-                got, _row = _skill_hits(build, g, position, press)
-                if got > 0:
-                    side.append((f"{name} (group {g['index']})", got))
     try:  # (MECHR58 row 1, an OVERCOUNT: a Decay remover pressed beside the explosions eats part of the pool first)
         from builder.preview.soul import decay_remover_drains
-        drains, _drain_how = decay_remover_drains(build, skip=(group["index"],))
+        drains, _drain_how = decay_remover_drains(build, skip=(own,))
     except Exception:  # noqa: BLE001 (no remover read: the whole pool, as before)
         drains = []
-    dps, notes = models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden, herald_main,
-                                                    side, **({"drains": drains} if drains else {}))
+    extra = {**({"drains": drains} if drains else {}), **({"inflicted": inflicted} if inflicted else {}),
+             **({"remover_main": True} if main.name in persist_press.DECAY_REMOVERS else {})}
+    dps, notes = models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, False, forbidden, herald_main,
+                                                    side, **extra)
     # (MECHR56 row 1, persist_press' note; an OVERCOUNT of the main's time, and a button never counted) Dreamer's Wrath's
     # presses: the button and their time off the main. The note's "time_mods" go into the caller's mods.
     if dps > 0 and persist_press.PERSIST_PRESS and notes:
         fed = dps / (models.HERALD_CHAYULA_PER_DECAY * max(1 - resist / 100, 1e-9))
-        press_s, press_how = persist_press.dreamers_wrath_inputs(build, group)
+        press_s, press_how = persist_press.dreamers_wrath_inputs(build, group or {})
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
         try:
             from builder.search import flasks as flasks_mod
@@ -7629,7 +7612,12 @@ def gale_force(build: Build, stats: dict) -> tuple[float, list[dict]]:
              if dancer else 0.0)
     landed = boss_hits.land_share(stats) / bosses.benefit_skill_time(stats)
     pob = models.number(row.get("TotalDPS")) * _child_left(build, group) if group.get("fullDPS") else 0.0
-    return models.gale_force_model(landed, every, blast, models.number(row.get("cooldown")), pob)
+    dps, notes = models.gale_force_model(landed, every, blast, models.number(row.get("cooldown")), pob)
+    from builder.search import decay_hits  # (MECHR63: its own rate, for the readers of the build's Attack hits)
+
+    if blast > 0:
+        decay_hits.publish(build, models.GALE_FORCE, dps / blast)
+    return dps, notes
 
 
 def voltaic_beams(build: Build, main: models.Skill | None, cut=None) -> tuple[float, list[dict]]:
@@ -16264,7 +16252,14 @@ class Assumptions:
         for note in discharge_notes:  # (PBEXPORT7, F40: PoB's ungated 1.0 entry, MECHB45's tally)
             self.cut_entries(note.pop("entry_cut", None) or {})
         thunder, thunder_notes = herald_of_thunder(build, main)  # (GEM23: its bolts after Shocked kills)
+        build.trigger_rated = set(models.rates_by_name(self.mods or []))  # (MECHR63: decay_hits.child_rate, a round behind)
         chayula, chayula_notes = herald_of_chayula_gem(build, main, stats, forbidden)  # (PBEXPORT8: the GEM's explosions)
+        if rules10.on() and main is not None and main.name != models.HERALD_OF_CHAYULA:
+            # (MECHR63, an OVERCOUNT of 2,695 DPS on THE USER's build) PoB scores the Herald's Explosion set as a hit of your
+            # WEAPON at its attack rate (POE2T29507; models.herald_of_chayula_model's note), though its text says
+            # "explosions of Chaos damage which are not based on your weapon". A loaded build with the Herald ticked in Full
+            # DPS counted that beside the model's own explosions above. PoB's entry comes out; the model's stays
+            self.cut_entries(owned_entry_cuts(build, models.HERALD_OF_CHAYULA, models.HERALD_OF_CHAYULA))
         soul_nova, soul_notes = soulbreaker(build, main, stats, forbidden)  # (PBEXPORT8: the ES-break nova)
         pin_boom, pin_notes = models.bone_shrapnel_on_pin_model(  # (PBEXPORT8: the Conqueror mod, each Pin)
             [e["text"] for e in source_lines], models.buildup_rate(stats, "Pin"),

@@ -21058,20 +21058,24 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
                                 main_name: str, node_held: bool = False,
                                 forbidden: set[str] = frozenset(), herald_main: bool = False,
                                 side: list[tuple[str, float]] = (),
-                                drains: list[tuple[str, float, float]] = ()) -> tuple[float, list[dict]]:
+                                drains: list[tuple[str, float, float]] = (), inflicted: float = 0.0,
+                                remover_main: bool = False) -> tuple[float, list[dict]]:
     """(added DPS, notes) of a socketed Herald of Chayula beside another main (see above): `level` the gem's, `hits`
     the main's non-Herald Attack hits a second on the boss, `other` the build's other Decay sources [(name, Decay a
     second, share on the boss)], `side` (MECHR47, REFBUILD1 row (f)) the build's OTHER non-Herald Attack skills'
-    hits a second on the boss [(name, hits)] (THE USER's side Cyclone, "mostly there to build up decay stacks")."""
+    hits a second on the boss [(name, hits)] (THE USER's side Cyclone, "mostly there to build up decay stacks").
+    (MECHR63) `inflicted`: the build's summed % increased Decay inflicted (soul.decay_inflicted; `other` has it in
+    already); `remover_main`: the main skill removes Decay itself (Soul Extraction, Soulrend: one pool, A67-120)."""
     if not rules10.on() or node_held or HERALD_CHAYULA_GEM_ENTRY in forbidden or main_name == HERALD_OF_CHAYULA:
         return 0.0, []
-    label = "Herald of Chayula (gem): Dreamer's Wrath explosions on the boss's Decay*"
+    label = "Herald of Chayula: Dreamer's Wrath explosions on the boss's Decay*"
     # (AUDIT97 A67-338) a Herald main's hits inflict none of the gem's Decay (..._on_hit_with_non_herald_attacks);
     # (PBEXPORT9, AUDIT98 404u's NIT, an UNDERCOUNT) they still land, so the build's OTHER Decay is still exploded
     side = [(n, max(number(h), 0.0)) for n, h in side or () if number(h) > 0]
     side_hits = sum(h for _n, h in side)
     own = (0.0 if herald_main else decay_from_hits(HERALD_OF_CHAYULA, hits, level))
     own += decay_from_hits(HERALD_OF_CHAYULA, side_hits, level)  # (MECHR47 row (f): other attacks' hits inflict it too)
+    own *= max(0.0, 1 + number(inflicted) / 100)  # (MECHR63)
     side_text = ("; ".join(f"{n} {h:.2f}" for n, h in side) + " hits a second (the build's other non-Herald Attacks, "
                  "at their use rates)") if side else ""
     others = [s for s in other if s[0] != HERALD_OF_CHAYULA and number(s[1]) * number(s[2]) > 0]
@@ -21081,7 +21085,10 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
                                 "stat ..._on_hit_with_non_herald_attacks), and the build has no other Decay on the "
                                 "boss to explode: 0 (AUDIT97 A67-338)"),
                       "play": ""}]
-    if hits <= 0:
+    # (MECHR63, an UNDERCOUNT) a main that is no Attack: the build's other Attacks still inflict Decay, and Dreamer's Wrath
+    # is pressed ("Use this skill to make Herald of Chayula Consume Decay to cause an explosion on a living target"), so
+    # it explodes; not beside a main that removes the Decay itself (one pool, A67-120)
+    if hits <= 0 and (remover_main or not side):
         return 0.0, [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": HERALD_CHAYULA_GEM_ENTRY,
                       "basis": (f"{main_name or 'the main skill'} lands no non-Herald Attack hits on the boss: no "
                                 "explosion consumes the build's Decay (AUDIT75 A67-120's rule, as the Acolyte node's): 0"),
@@ -21100,6 +21107,7 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
                    f"the gem at level {level}: {decay_from_hits(HERALD_OF_CHAYULA, 1.0, level):g} Decay a non-Herald "
                    f"Attack hit x {main_name}'s {hits:.2f} hits a second on the boss; ") +
                   (f"and on {side_text}; " if side_text else "") +
+                  (f"{number(inflicted):+g}% increased Decay inflicted; " if inflicted else "") +
                   f"the build's Decay: {parts}; "
                   f"{fed:,.1f} a second, each consumed once by an explosion (Dreamer's Wrath, 0.5 s presses, their "
                   f"time not charged) at {HERALD_CHAYULA_PER_DECAY:g} Chaos per Decay (not based on the weapon) "
@@ -37310,8 +37318,19 @@ BOSS_POWER = 20
 # skill's own text, the manager's brief); the Freezes-only reading is given beside it (MEDIUM-LOW; to RESEARCH).
 OTHER_ATTACK_HITS = "_other_attack_hits"  # (the legacy single-figure form: an Attack row, when GLORY_ROWS isn't given)
 GLORY_ROWS = "_glory_rows"
-GLORY_OWN_HITS = {"Apocalypse": ("Hailstorm", "Meteor", "Crash Lightning"),  # (APOCALYPSE_SUBS)
-                  "Archon of Chayula": ("Chayula's Will",)}  # (CHAYULAS_WILL)
+GLORY_OWN_HITS = {"Apocalypse": ("Hailstorm", "Meteor", "Crash Lightning")}  # (APOCALYPSE_SUBS)
+# (MECHR63; RESEARCH88 R88-7, 4 Dec, MEDIUM-HIGH, never wired in: an UNDERCOUNT of THE USER's main damage) Archon of
+# Chayula's tornadoes DO refill its Glory. They stood in GLORY_OWN_HITS ("its granted hits come while it is up"), but they
+# outlive the buff: one every 3 s of its 10 s, each lasting its own Duration (THE USER's: 14.06 s), so all three still hit
+# the boss when the buff ends and Glory can be gained again. A player's 0.5 video shows it (R88-7's transcript): "because
+# it's a triggered skill, it can actually generate glory ... as soon as it ends, we can begin to build glory again ... the
+# tornadoes themselves can build glory, and they will linger". The popup's rule (1.0, game 27491293: "You cannot gain
+# Glory for a Skill while any instance of that Skill is active") blocks while the BUFF is up: glory_plan already gives no
+# Glory then. Each Glory skill still gains at most once each 0.5 s (merged_gains). UNVERIFIED under 1.0 (the popup's words
+# are the same; no 1.0 recording read). Switch: POE2_WILL_FEEDS_GLORY=0 (its hits left out, as before).
+WILL_FEEDS_GLORY = os.environ.get("POE2_WILL_FEEDS_GLORY", "1") != "0"
+if not WILL_FEEDS_GLORY:
+    GLORY_OWN_HITS["Archon of Chayula"] = ("Chayula's Will",)
 # (MECHC74; MECH120 via the manager 29 Nov 13:20) The same rule for a Glory skill that IS the main skill: glory_events
 # read the main skill's own hits, so a Hammer of the Gods main paid its uses with its own Heavy Stuns; the press cap then
 # cut its Speed, its Heavy Stuns with it, and every settle cut it again (Boyfist: 0.87 -> 0 -> 4e-31 -> ... -> 0, MECH120's

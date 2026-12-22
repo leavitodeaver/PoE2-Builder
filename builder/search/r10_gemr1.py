@@ -5658,6 +5658,9 @@ def lunar_bombardment(build, main, stats: dict, lines: list[dict]) -> tuple[floa
     cap = min(cap, 1.0 / LB_COOLDOWN) if cap > 0 else 1.0 / LB_COOLDOWN
     attack = bool(getattr(main, "attack", None))
     dps = lunar_bombardment_model(total, cap, beam) if attack else 0.0
+    from builder.search import decay_hits  # (MECHR63: its beams a second, for the readers of the build's Attack hits)
+
+    decay_hits.publish(build, "Moonbeam", min(total, cap) if attack else 0.0)
     label = f"{LUNAR_BOMBARDMENT}: Moonbeams on Frenzy Charge gain*"
     basis = (f"each Frenzy Charge the supported skill gains makes your next Attack call a Moonbeam: {total:.3f} gains a "
              f"second ({'; '.join(how) or 'no Frenzy Charge line of the supported skill rated'}), at most its cooldown "

@@ -1748,11 +1748,45 @@ def glory_rows(build, main) -> list[dict]:
     attacks = {s.name for s in found if s.attack and s.name != skip}
     out = [{**_glory_use(r), "attack": r.get("name") in attacks} for r in rows
            if number(r.get("hits")) > 0 and r.get("name") != skip]
+    out = _glory_lingering(build, found, out)  # (MECHR63: the Archon tornadoes' and the Sandblast disk's hits)
     if feed and feed[0] in attacks:  # (MECHC55: the Combo builder's Strikes replace its own row)
         base = next((r for r in out if r.get("name") == feed[0]), {})
         out = [r for r in out if r.get("name") != feed[0]] + [{**base, "name": feed[0], "hits": number(feed[1]),
                                                                 "how": feed[2], "attack": True}]
     return out
+
+
+def _glory_lingering(build, found: list, rows: list[dict]) -> list[dict]:
+    """(MECHR63, two UNDERCOUNTS) `rows` with the hits of what a skill leaves on the boss, which one row a use missed:
+    Chayula's Will (models.WILL_FEEDS_GLORY's note; a triggered part, in no side row) at its model's rate, and Sandblast's
+    Sand Disk at its ticks (decay_hits.sandblast_ticks: one each 0.15 s while up), each its own event in time (Glory's
+    0.5 s lock is merged_gains')."""
+    from builder.search import decay_hits, mechr1
+
+    press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    try:
+        groups = [g for g in build.groups() if g.get("enabled", True)]
+        spot = {n: next(((g, i) for g in groups for i, x in enumerate(g.get("skills") or [], 1) if x.get("name") == n),
+                        None) for n in (models.CHAYULAS_WILL, mechr1.SANDBLAST)}
+        disk = spot[mechr1.SANDBLAST]
+        if decay_hits.ONE_READER and disk is not None and any(r.get("name") == mechr1.SANDBLAST for r in rows):
+            ticks = decay_hits.sandblast_ticks(build, *disk, press)
+            rows = [{**r, "hits": ticks, "how": f"{mechr1.SANDBLAST}'s Sand Disk {ticks:.2f} hits/s (a hit each "
+                                                f"{mechr1.DISK_HIT_S:g} s while it is on you)"}
+                    if ticks and r.get("name") == mechr1.SANDBLAST and ticks > number(r.get("hits")) else r for r in rows]
+        will = spot[models.CHAYULAS_WILL]
+        if models.WILL_FEEDS_GLORY and will is not None and any(s.name == models.CHAYULAS_WILL for s in found):
+            row = next(iter(build.call("useRates", indices=[will[0]["index"]], actives=[will[1]])["rates"]), None) or {}
+            hits = number(row.get("speed")) * models.hit_fraction(row)
+            if hits > 0 and row.get("triggered"):
+                types = [t for t in models.DAMAGE_TYPES
+                         if max(number(row.get(f"{p}{t}HitAverage")) for p in ("", "MainHand.", "OffHand.")) > 0]
+                rows = [*rows, {"name": models.CHAYULAS_WILL, "index": None, "hits": hits, "attack": True,
+                                "types": types or ["Chaos"], "ignite": 0.0, "poison": 0.0, "shock": 0.0, "chill": 0.0,
+                                "how": f"{models.CHAYULAS_WILL}'s tornadoes {hits:.2f} hits/s (they outlive the Archon)"}]
+    except (AttributeError, KeyError, TypeError, IndexError):  # (a stand-in build in a unit test: the rows as they were)
+        return rows
+    return rows
 
 
 def _glory_use(row: dict) -> dict:
