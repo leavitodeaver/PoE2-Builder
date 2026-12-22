@@ -21,7 +21,7 @@ from typing import Any
 
 from builder.pob import codes
 from builder.pob.pool import WorkerError
-from builder.search import unfinished
+from builder.search import play_state, unfinished
 
 SETTLE_SECONDS = 60.0  # `partial_task` settles the build to rest for at most this long (a time budget, LOW)
 SEARCH, SCREEN = "search", "screen"
@@ -76,7 +76,7 @@ def partial_task(engine: Any, report: Any, payload: dict, skeleton: dict, state:
     """The found build scored on PoB's Full DPS as it stands, exported and reloaded: finalize_task's readings with none of
     its searches (no polish, fills, presses or play choices). What run.Run.result reads. A reading beside the build's
     code, stats and items that fails is left out and named."""
-    from builder.search import inner, play_state, usable_gems
+    from builder.search import inner, usable_gems
     from builder.search import gems as gems_module
 
     inner.use_cpu_clock(payload, engine)
@@ -109,8 +109,12 @@ def partial_task(engine: Any, report: Any, payload: dict, skeleton: dict, state:
     config = dict(build.call("getConfig")["input"])
     from builder import ledger
 
+    from builder.pob import quest_rewards
+
+    # (MECHR62, AUDIT108 A67-538: with the quest rewards as nodes, as finalize_task makes the user's code)
+    rewarded = reading("the quest rewards in the code", lambda: quest_rewards.for_user(build, xml), xml)
     pob_code, removed = reading("the code's tool-only lines", lambda: codes.user_code(
-        xml, ledger.replaced_line, ledger.added_beside), (code, []))
+        rewarded, ledger.replaced_line, ledger.added_beside), (code, []))
     clear = reading("clear estimate", lambda: objective.clear(build.stats))
     excluded, excluded_names = reading("on-death effects", lambda: objective.excluded(build.stats), (0.0, []))
     added = reading("damage outside PoB", objective.added_report, {})
@@ -229,7 +233,7 @@ def bare_result(run: Any, build: dict, stage: str, problems: list[str]) -> dict:
     result = run._base("unfinished")
     short = [d["label"] for d in build.get("deficits") or []]
     result.update(
-        feasible=None, label=build["label"], skeleton=build["skeleton"], code=codes.encode(state["xml"]),
+        feasible=None, label=build["label"], skeleton=build["skeleton"], code=play_state.code_of_state(state),
         dps={"full": build["dps"], "main": build.get("main_dps")}, partial={**partial, "verdict": text},
         reasons=[f"{text} It read {build['dps']:,.0f} DPS while searching; no engine could score it again, so its "
                  "requirements weren't checked. Its PoB code is below.",
@@ -238,10 +242,18 @@ def bare_result(run: Any, build: dict, stage: str, problems: list[str]) -> dict:
         # (what play_state.code_of puts into the code)
         press_choices=dict(state.get("press_choices") or {}),
         conditions=[{"var": var, **info} for var, info in sorted((state.get("active") or {}).items())],
-        virtual=state.get("virtual") or {}, stop_context=list(problems or []),
+        virtual=state.get("virtual") or {}, stop_context=list(problems or []), floor=getattr(run, "floor_check", None),
         unfinished=[{**row, "text": unfinished.describe(row)}
                     for row in unfinished.merge(run.unfinished, state.get("unfinished"))])
     return result
+
+
+def uncompared(run: Any) -> None:
+    """(MECHR62, AUDIT108 A67-537) A run that ends here has not been held against the build it started from (Run.at_least_seed
+    is the finish's step): said, where nothing said it yet. Before, such a result read as compared."""
+    started = getattr(run, "from_seed", False) or getattr(run, "start_build", None) is not None
+    if started and getattr(run, "floor_check", None) is None:
+        run.floor_check = run.not_compared(run.floor_name, "the run ended before it compared the two")
 
 
 def deliver(run: Any, problems: list[str], error: Any = None) -> dict | None:
@@ -249,6 +261,7 @@ def deliver(run: Any, problems: list[str], error: Any = None) -> dict | None:
     found = found_build(run)
     if found is None:
         return None
+    uncompared(run)
     final = finish(run, error if error is not None else WorkerError("; ".join(str(p) for p in problems)))
     if isinstance(final, dict):
         return run.result(final, [])

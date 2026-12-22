@@ -46,7 +46,7 @@ from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, c
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
-from builder.search import partial_build, screen_first  # (SEARCHB46: a found build is always delivered)
+from builder.search import partial_build, play_state, screen_first  # (SEARCHB46: a found build is always delivered)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
@@ -2082,7 +2082,7 @@ class Run:
         should no later search of the run find a build."""
         best, state = self.best, self.best["state"]
         result = self._base(HANDED)
-        result.update(feasible=None, label=best["label"], skeleton=best["skeleton"], code=codes.encode(state["xml"]),
+        result.update(feasible=None, label=best["label"], skeleton=best["skeleton"], code=play_state.code_of_state(state),
                       dps={"full": best["dps"], "main": best.get("main_dps")},
                       gear={slot: option.describe() for slot, option in state["equipped"].items() if option is not None},
                       # (what a delivered result names of its play: play_state.code_of puts it into the code)

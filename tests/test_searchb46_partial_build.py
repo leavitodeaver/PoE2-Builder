@@ -276,3 +276,44 @@ def test_renew_ends_every_engine_and_boots_one(monkeypatch):
     old = list(pool._conns)
     assert pool.renew(1) == 1 == pool.size and all(c.closed for c in old)
     assert pool.run_tasks([("m:f", {"n": 7})]) == ["did 7"] and pool.replaced == 0
+
+
+@pytest.mark.parametrize("started, engine_left", [("from_seed", True), ("from_seed", False), ("start_build", True), (None, True)])
+def test_a_crashed_continue_says_it_was_not_compared(run, capsys, started, engine_left):
+    """(MECHR62, AUDIT108 A67-537) Before: `floor` None, which the page reads as compared with the build it started from."""
+    if started:
+        setattr(run, started, True if started == "from_seed" else {"request": {}})
+    Pool.answers = {"finalize_task": RuntimeError("the pool broke"),
+                    "partial_task": (lambda a: finished(a["skeleton"], 1200.0)) if engine_left else WorkerError(MEMORY)}
+    result = run.execute()
+    assert result["code"] and result["partial"]
+    if started:
+        assert result["floor"]["compared"] is False and "ended before" in result["floor"]["why"]
+        assert sum(n.startswith("NOT COMPARED with your starting build") for n in result["notes"]) == 1
+    else:
+        assert result["floor"] is None and not any("NOT COMPARED" in n for n in result["notes"])
+
+
+def test_an_unscored_builds_code_keeps_its_whole_play(run):
+    """(MECHR62) The search's state goes out as it was played, not only its press rates."""
+    from builder.search import play_state
+
+    play = {"distance": 2.0, "remnant_press": {"Snap": 0.5}, "press": {"Arc": 1.0}, "raised_taps": False}
+    state = {"xml": XML, "equipped": {}, "active": {}, "press_choices": {"Arc": 1.0}, "virtual": {}, "play": play}
+    Pool.answers = {"finalize_task": WorkerError(MEMORY), "partial_task": WorkerError(MEMORY),
+                    "optimize_task": lambda a: {**finished(a["skeleton"], 1234.0), "value": 1234.0, "goal": a["goal"],
+                                                "evals": 1, "state": state}}
+    result = run.execute()
+    assert play_state.of_xml(codes.decode(play_state.code_of(result))) == play
+
+
+def test_an_unfinished_builds_code_holds_the_quest_rewards():
+    """(MECHR62, AUDIT108 A67-538) As finalize_task's: quest_rewards.for_user before codes.user_code."""
+    import inspect
+
+    from builder.search import inner
+
+    for task in (partial_build.partial_task, inner.finalize_task):
+        source = inspect.getsource(task)
+        assert "quest_rewards.for_user(build, xml)" in source
+        assert source.index("play_state.write(") < source.index("quest_rewards.for_user(build, xml)")
