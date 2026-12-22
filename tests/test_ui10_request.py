@@ -130,6 +130,22 @@ def test_the_gate_and_the_part_time_rows_too():
     assert whole_below("820") == "820" and whole_below("-3.2") == "-4" and whole_below("just under 25") == "24"
 
 
+def test_the_way_out_is_a_floor_the_build_meets(data):
+    """AUDIT107 A67-522: a figure far below its floor is shown rounded, and the hint took the rounded one."""
+    from builder.search.run import dps_gate_on_headline, relaxations
+
+    compiled = compile_request(BuildRequest(), data)
+    facts = {"stats": {"FireResist": 30.6}, "skillGroups": [], "passives": [], "items": [], "warnings": [], "className": "",
+             "ascendClassName": ""}
+    fire, = [r for check in compiled.checks for r in [check(facts)] if r.label == "Fire resistance"]
+    assert fire.delivered == "31" and "floor to 30, the most found" in relaxations([fire.__dict__])[0]
+    gate = [{"label": "DPS gate", "requested": "≥ 100,000", "delivered": "0", "ok": False, "note": ""}]
+    dps_gate_on_headline(gate, 100_000, 45_678.6)
+    assert gate[0]["delivered"] == "45,679" and relaxations(gate)[0].startswith("lower the DPS gate to 45,678")
+    short = [{**fire.__dict__, "delivered": "31 with part-time effects off (80 with them on)"}]
+    assert "to 30 with part-time effects off (80 with them on), the most" in relaxations(short)[0]
+
+
 def test_a_soft_floors_warning_and_the_rarity_row():
     row = constraints.soft_check(constraints.Penalty("Survives the boss's Fire hit", "FireMaximumHitTaken", 9000, soft=True), 8999.7)
     assert "8,999.7 of 9,000 (0.3 short" in row.delivered
@@ -217,3 +233,12 @@ def test_the_pages_tree_carries_todays_label(monkeypatch, tmp_path):
     assert GameData().page_tree["label"] == page_tree.LABEL
     path.write_text(json.dumps({**old, "source": "another export", "label": "its own"}), encoding="utf-8")
     assert GameData().page_tree["label"] == "its own"
+
+
+def test_a_jewels_numbers_are_read_against_jewel_affixes(data):
+    """AUDIT107 A67-523: gear rolls far more of the same line than a jewel can, or doesn't roll it at all."""
+    jewel = "Item Class: Jewels\nRarity: Rare\nHonour Bane\nRuby\n--------\nItem Level: 80\n--------\n"
+    for line, odd in (("12% increased Global Physical Damage", False), ("24% increased Global Physical Damage", False),
+                      ("18% increased Thorns damage", False), ("60% increased Global Physical Damage", True),
+                      ("90% increased Thorns damage", True)):
+        assert bool(read_item(jewel + line, data).remarks) is odd, line

@@ -94,6 +94,7 @@ class CheckResult:
     ok: bool | None  # None: not checked yet (or a soft floor not met: `warning` says by how much)
     note: str = ""
     warning: str = ""  # a soft floor's plain warning when it isn't met (soft_check); the result is still delivered
+    have: float | None = None  # (UI10) a floor's row: the figure `delivered` shows rounded (run.whole_below reads it)
 
 
 Check = Callable[[dict], CheckResult]
@@ -982,7 +983,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         note = (f"the request's movement floor (25 unless changed: Min move speed % on the Build page), applied from level "
                 f"{ENDGAME_LEVEL}; increased movement speed net of armour penalties") if penalty.stat == MOVEMENT_STAT else ""
         checks.append(lambda f, p=penalty, n=note: CheckResult(p.label, f"≥ {fmt(p.floor)}", fmt_against(stat(f, p.stat), p.floor),
-                                                                    stat(f, p.stat) >= p.floor, n))
+                                                                    stat(f, p.stat) >= p.floor, n, have=stat(f, p.stat)))
     for penalty in soft_penalties:
         checks.append(lambda f, p=penalty: soft_check(p, stat(f, p.stat)))
 
@@ -1048,7 +1049,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         def dps_check(f: dict) -> CheckResult:
             dps = max(stat(f, "FullDPS"), stat(f, "CombinedDPS"), stat(f, "Minion.CombinedDPS"))
             return CheckResult("DPS gate", f"≥ {fmt(request.dps_gate)}", fmt_against(dps, request.dps_gate), dps >= request.dps_gate,
-                               "PoB number before ledger corrections")
+                               "PoB number before ledger corrections", have=dps)
         checks.append(dps_check)
 
     if request.budget.divines is not None:

@@ -17,6 +17,9 @@ import re
 # quality, or a sanctified or corrupted item can lift a roll past its range. LOW: a round margin, a remark only
 FAR = 2.0
 AFFIXES = {"RARE": 6, "MAGIC": 2}
+# Item classes whose affixes are a pool of their own, with other ranges (AUDIT107 A67-523: a Ruby's 12% increased Global
+# Physical Damage was read against the gear affixes)
+OWN_POOLS = ("Flask", "Charm", "Jewel")
 # The game's "Item Class:" words whose singular isn't PoB's class name (the others drop their plural s)
 CLASS_WORDS = {"staves": "Staff", "quarterstaves": "Staff", "warstaves": "Staff", "foci": "Focus", "bucklers": "Shield",
                "life flasks": "Flask", "mana flasks": "Flask", "utility flasks": "Charm"}
@@ -35,7 +38,7 @@ def class_of(text: str, classes) -> str | None:
 
 def affix_table(data, pool: str) -> dict[str, dict]:
     """{line template: {"top": the most its first number reaches in one affix, "lines": the most lines one affix with it has,
-    "same": how many of them are this template}} over every affix of a pool ("Item", "Flask", "Charm"), whatever base rolls it:
+    "same": how many of them are this template}} over every affix of a pool (OWN_POOLS, or "Item"), whatever base rolls it:
     a real helmet (tests/test_itemtext.py's Aegis Crown) carries a line that only body armours roll by themselves."""
     from builder.request import slot_picks
     from builder.search.rares import mod_lines
@@ -45,7 +48,7 @@ def affix_table(data, pool: str) -> dict[str, dict]:
     if key in cache:
         return cache[key]
     table: dict[str, dict] = {}
-    for mod in list(slot_picks.pool_rows(data, pool)) + (list(data.mods.get("Desecrated", [])) if pool == "Item" else []):
+    for mod in list(slot_picks.pool_rows(data, pool)) + (list(data.mods.get("Desecrated", [])) if pool in ("Item", "Jewel") else []):
         if mod.get("type") not in ("Prefix", "Suffix"):
             continue
         lines = mod_lines(mod)
@@ -82,7 +85,7 @@ def remarks(parsed, base: dict, data) -> list[str]:
     limit = AFFIXES.get(parsed.rarity)
     if limit is None:
         return out
-    table = affix_table(data, kind if kind in ("Flask", "Charm") else "Item")
+    table = affix_table(data, kind if kind in OWN_POOLS else "Item")
     lines = [m.text for m in parsed.mods if m.kind == "explicit"]
     far = []
     for line in dict.fromkeys(lines):

@@ -563,7 +563,7 @@ def dps_gate_on_headline(checks: list[dict], gate: float | None, headline: float
     for check in checks:
         if check["label"] == "DPS gate":
             raw = "" if pob_full is None else f"; PoB's own FullDPS reads {fmt(pob_full)}"
-            check.update(delivered=fmt_against(headline, gate), ok=headline >= gate,
+            check.update(delivered=fmt_against(headline, gate), ok=headline >= gate, have=headline,
                          note="the Full DPS headline (press rates, uptimes and the tool's models)" + raw)
 
 
@@ -583,7 +583,7 @@ def floors_at_full_uptime(checks: list[dict], penalties: list, stats: dict, floo
         for check in checks:
             if check["label"] == penalty.label and check["requested"] == requested:
                 check.update(delivered=f"{fmt_against(worst, penalty.floor)} with part-time effects off ({check['delivered']} with them on)",
-                             ok=worst >= penalty.floor,
+                             ok=worst >= penalty.floor, have=worst,
                              note="floors count an effect only at full uptime: checked with the effects the build keeps "
                                   "up for part of the fight off")
                 break
@@ -2828,10 +2828,10 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
     for check in failing:
         label, delivered = check["label"], check["delivered"]
         if label == "DPS gate":
-            hints.append(f"lower the DPS gate to {whole_below(delivered)}{more}")
+            hints.append(f"lower the DPS gate to {whole_below(delivered, check.get('have'))}{more}")
         elif check["requested"].startswith("≥"):
-            hints.append(f"lower the {label.lower()} floor to {whole_below(delivered)}, the most found in this search while "
-                         f"meeting the other requirements{more}")
+            hints.append(f"lower the {label.lower()} floor to {whole_below(delivered, check.get('have'))}, the most found in "
+                         f"this search while meeting the other requirements{more}")
         elif label == "Buttons":
             hints.append(f"allow {delivered.split()[0]} buttons")
         elif label == involvement_mod.LABEL:  # (SEARCH71)
@@ -2844,9 +2844,12 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
     return hints
 
 
-def whole_below(delivered: str) -> str:
+def whole_below(delivered: str, have: float | None = None) -> str:
     """(UI10; FRESH_AUDIT A10) A delivered figure as a floor the user can type and this build meets: the floors are whole
-    numbers, so 24.6 (shown with its decimal because 25 was asked for) becomes 24, never the 25 it just missed."""
+    numbers, so 24.6 (shown with its decimal because 25 was asked for) becomes 24, never the 25 it just missed. `have`:
+    the figure itself (AUDIT107 A67-522: 30.6 against 75 is shown as 31, and a floor of 31 isn't met either)."""
+    if have is not None and math.isfinite(have):
+        return re.sub(r"^(just under )?-?[\d,]+(\.\d+)?", lambda _: f"{math.floor(have):,}", delivered, count=1)
     if near := re.fullmatch(r"just under (-?[\d,]+)", delivered):  # (constraints.fmt_against's words for 24.99999)
         return f"{int(near.group(1).replace(',', '')) - 1:,}"
     m = re.match(r"-?[\d,]+\.\d+", delivered)
