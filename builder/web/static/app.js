@@ -2067,7 +2067,7 @@ function focusSection(result) {
     + `${f.undone.length === 1 ? "it" : "they"} changed a part this run holds: ${[...new Set(f.undone.flatMap((u) => u.changed))].join(", ")}.`);
   if (f.broke?.length) notes.push(`The last pass was undone: it would have broken a limit your build met (${f.broke.join(", ")}).`);
   if (f.held_changed?.length) notes.push(`WARNING: held parts changed: ${f.held_changed.join(", ")}.`);
-  return el("div", { class: "result-section" }, el("h3", {}, `Optimized one part: ${f.part || f.kind}`),
+  return el("div", { class: "result-section one-part" }, el("h3", {}, `Optimized one part: ${f.part || f.kind}`),
     simpleTable(["", "Before", "After"], rows), ...outsidePart(f), ...notes.map((n) => el("p", { class: "hint" }, n)));
 }
 
@@ -2085,7 +2085,7 @@ function outsidePart(f) {
     out.push(el("p", { class: "hint" }, "Nothing else in the build changed."));
   }
   out.push(el("p", { class: "hint" }, "Steps that improve the whole build were left out of this run"
-    + `${f.left_out.length ? ` (still open: ${f.left_out.join(", ")})` : ""}. To run them, use Continue the whole build, under `
+    + `${f.left_out.length ? ` (left as they are: ${f.left_out.join(", ")})` : ""}. To run them, use Continue the whole build, under `
     + "Keep working on this build in the Search tab."));
   return out;
 }

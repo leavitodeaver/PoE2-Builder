@@ -270,7 +270,7 @@ def test_the_page_names_them(drive):  # noqa: F811
                  shown("unread", also_changed=None, also_why=[], left_out=[]),
                  shown("old")])
     assert "Also changed, outside this part:Spark's skill group: switched offWhy: switched Spark off (button cap 1)." in out["forced"]
-    assert "(still open: 2 support sockets open)" in out["forced"] and out["forced"].count("left out of this run") == 1
+    assert "(left as they are: 2 support sockets open)" in out["forced"] and out["forced"].count("left out of this run") == 1
     assert "Keep working on this build" in out["clean"] and "Nothing else in the build changed." in out["clean"]
     assert "couldn't be compared" in out["unread"] and "left out" not in out["old"]
 
@@ -285,3 +285,16 @@ def test_a_one_part_run_keeps_the_quest_rewards_it_has():
     build = SimpleNamespace(score=1.0, set_config=config.update, call=lambda name, **k: {"quests": quests} if name == "questOptions" else {"input": config})
     assert Conditions.choose_quests(SimpleNamespace(build=build), keep=True) is True
     assert config == {"questA": "None", "questB": "+5 to Strength", "questC": "None"}
+
+
+def test_the_part_before_reads_like_the_part_after():
+    """A result lists no lines for a unique and a rare's own lines without its implicits: the part read from the code does
+    the same, or gloves the run kept look changed."""
+    from builder import ROOT
+
+    codes = ROOT / "tests" / "fixtures" / "codes"
+    for name, item in (("one_part_thunderfist_main", ("Thunderfist", "Utility Wraps")), ("one_part_spark_wand", ("Candlemaker", "Runeforged Sombre Gloves"))):
+        read = outside_part.read((codes / f"{name}.txt").read_text(encoding="utf-8").strip())
+        assert outside_part.part_of(read, GLOVES) == {"name": item[0], "base": item[1], "affixes": []}
+    rare = ("Rarity: RARE", "Rare Gloves", "Utility Wraps", "Implicits: 1", "{implicit}10% increased Attack Speed", "+44% to Fire Resistance")
+    assert outside_part.part_of({"items": {"Gloves": rare}}, GLOVES)["affixes"] == ["+44% to Fire Resistance"]

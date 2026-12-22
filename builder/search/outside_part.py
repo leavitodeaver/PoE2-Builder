@@ -119,11 +119,15 @@ def part_of(build: dict, focus: dict) -> Any:
     item = build["items"].get(focus.get("slot")) if focus["kind"] == "slot" else None
     if not item:
         return None
+    named = {"name": item[1] if item[0].startswith("Rarity:") else item[0], "base": item[2] if len(item) > 2 and ":" not in item[2] else ""}
+    if "UNIQUE" in item[0].upper():  # (a result lists no lines for a unique: with them here, kept gloves looked changed)
+        return {**named, "affixes": []}
     at = next((i for i, line in enumerate(item) if line.startswith("Implicits:")), len(item) - 1)
+    first = at + 1 + int((re.search(r"\d+", item[at]) or [0])[0]) if item[at].startswith("Implicits:") else len(item)
     chosen = next((line.split(":")[1].strip() for line in item if line.startswith("Selected Variant:")), None)
     shown = lambda line: (v := re.search(r"\{variant:([\d,]+)\}", line)) is None or chosen in v.group(1).split(",")
-    lines = [_flat(line) for line in item[at + 1:] if shown(line) and not re.match(r"Rune: |Sockets: ", line)]
-    return {"name": item[1] if item[0].startswith("Rarity:") else item[0], "base": item[2] if len(item) > 2 and ":" not in item[2] else "", "affixes": lines}
+    lines = [_flat(line) for line in item[first:] if shown(line) and not re.match(r"Rune: |Sockets: ", line)]
+    return {**named, "affixes": lines}
 
 
 def _jewels_own(slot: str, was: tuple | None, now: tuple | None) -> bool:
