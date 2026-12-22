@@ -711,7 +711,66 @@ function renderDamageInputs() {
 const num = (id) => ($(id).value === "" ? null : Number($(id).value));
 const text = (id) => ($(id).value.trim() === "" ? null : $(id).value.trim());
 
+// (UI10, FRESH_AUDIT A3) What a loaded request holds that the form has no box for (a named boss, map density, switched-off
+// corrections, the one part to optimize, the build it continues, the Life + Energy Shield floor, the survive-a-boss-hit
+// floor, ...): Save and Optimize used to drop it with no word. Kept as it was, whatever the field (a new one too), and
+// said on the page with a Drop button each (drawKept).
+let kept = { top: {}, floors: {}, seed: null };
+// read by the form under another name (legacyMains, themes) or set by the server: never carried
+const NOT_KEPT = ["main_skill", "main_skills", "themes", "schema_version", "saved_version"];
+
+function unshown(request) {
+  const shown = new Set([...Object.keys(formValues()), ...NOT_KEPT]);
+  const rest = (object, known) => Object.fromEntries(Object.entries(object || {}).filter(([key]) => !known.has(key)));
+  return { top: rest(request, shown), floors: rest(request.floors, new Set([...FLOORS, "resists", "max_hit"])), seed: request.seed_code || null };
+}
+
+/** The form's request: what its boxes say, and what it keeps from the request it loaded. */
 function readForm() {
+  const form = formValues();
+  return { ...form, ...kept.top, floors: { ...form.floors, ...kept.floors } };
+}
+
+const keptPart = (focus) => focus.slot || (focus.skill ? `${focus.skill}'s supports` : focus.kind === "jewels" ? "the jewels" : "the passive tree");
+const KEPT_WORDS = {
+  boss: (v) => `Its damage is scored against the boss ${v}.`,
+  map_juice: (v) => `Map density: ${{ plain: "plain maps", t15_3_tablets: "a tier-15 map with 3 tablets" }[v] || pretty(v)}.`,
+  forbid_ledger_entries: (v) => `Corrections to PoB switched off: ${v.join(", ")}.`,
+  focus: (v) => `It optimizes one part only: ${keptPart(v)}. Everything else stays as in its PoB code.`,
+  origin: (v) => `It goes on from ${v.result ? `the saved result ${v.result}` : "an earlier result"} and never returns less than that build.`,
+  // (UI10, A4) nothing in the search reads allow_exploits (schema.py), so its box is gone
+  allow_exploits: () => "Known exploits: not allowed. This changes nothing yet: exploits aren't built.",
+  life_es: (v) => `Minimum Life + Energy Shield together: ${formatNumber(v)}.`,
+  survive_boss_hits: () => "The build needn't survive the boss's ordinary hits.",
+};
+
+function drawKept() {
+  const lines = [];
+  for (const [where, usual] of [["top", options.defaults], ["floors", options.defaults?.floors]]) {
+    for (const [key, value] of Object.entries(kept[where])) {
+      if (value == null || JSON.stringify(value) === JSON.stringify(usual?.[key])) continue; // (as in a new request)
+      const words = KEPT_WORDS[key]?.(value) ?? `${pretty(key)}: ${JSON.stringify(value).slice(0, 120)}.`;
+      lines.push(el("li", {}, words, " ", el("button", { type: "button", class: "link", "data-kept": key, onclick: () => {
+        kept[where][key] = structuredClone(usual?.[key] ?? null);
+        drawKept();
+        formTouched = true; // (an unsaved edit, as a box's change is)
+        formChanged();
+      } }, "Drop it")));
+    }
+  }
+  $("kept-note").replaceChildren(...(lines.length ? [el("p", {}, "Kept from this request (there is no box for these here; "
+    + "Save and Optimize send them as they are):"), el("ul", {}, lines)] : []));
+  $("kept-note").hidden = !lines.length;
+}
+
+/** Another PoB code (or none) in the box: the request no longer goes on from the result it came from. */
+function seedEdited() {
+  if (!kept.top.origin || text("seed_code") === kept.seed) return;
+  kept.top.origin = null;
+  drawKept();
+}
+
+function formValues() {
   const floors = { resists: {}, max_hit: {} };
   for (const key of FLOORS) floors[key] = num(`floor-${key}`);
   for (const type of options.enums.damage) {
@@ -759,7 +818,6 @@ function readForm() {
     budget: { divines: num("divines"), gear_tier: $("gear_tier").value, ssf: $("ssf").checked },
     objective: $("objective").value,
     dps_gate: num("dps_gate"),
-    allow_exploits: $("allow_exploits").checked,
     preview_1_0: $("preview_1_0").checked,
     seed_code: text("seed_code"),
     effort_minutes: num("effort_minutes") ?? 10,
@@ -771,6 +829,8 @@ function readForm() {
 
 function writeForm(request) {
   const set = (id, value) => { $(id).value = value ?? ""; };
+  kept = unshown(request); // (UI10, A3)
+  drawKept();
   // (UI8; UIBREAK1 F20) the default name is the field's placeholder, not its text (typing went into the middle of it);
   // readForm sends "Untitled request" for an empty field, as before
   set("name", request.name === "Untitled request" ? "" : request.name);
@@ -822,7 +882,6 @@ function writeForm(request) {
   $("ssf").checked = request.budget.ssf;
   set("objective", request.objective);
   set("dps_gate", request.dps_gate);
-  $("allow_exploits").checked = request.allow_exploits;
   $("preview_1_0").checked = !!request.preview_1_0;
   set("seed_code", request.seed_code);
   set("effort_minutes", request.effort_minutes);
@@ -2397,6 +2456,19 @@ async function loadSettings() {
   });
 }
 
+/** (UI10; FRESH_AUDIT A9) What the search doesn't try yet, said beside the goal (the server's switched_off.rows). */
+function drawSearchOff() {
+  const rows = options.search_off ?? [];
+  const box = $("search-off");
+  box.hidden = !rows.length;
+  if (!rows.length) return;
+  box.replaceChildren(
+    el("summary", {}, `${rows.length} things the search doesn't try yet, or only in part`),
+    el("p", { class: "hint" }, "They are built but switched off: tests haven't shown that they give better builds in the same "
+      + "search time. So a build without one may still gain from it. An item of your own that you paste in keeps whatever it has."),
+    el("ul", {}, rows.map((row) => el("li", {}, row.text))));
+}
+
 // Start ------------------------------------------------------------------------------------
 
 async function start() {
@@ -2411,6 +2483,7 @@ async function start() {
     $("optimize").title = preview.refusal ?? "";
   }
   buildDatalists();
+  drawSearchOff();
   // (MAINRULE2) no Main skill box: required skills are picked in the Skills row (pickerItems("skills"), granted skills
   // included: memory item-granted-skills-selectable)
   // (UI8; UIBREAK1 F19) 1.0 is live (11 Dec): under the 1.0 rules its content is always in, so the old preview box
@@ -2450,6 +2523,7 @@ async function start() {
   $("inspect").addEventListener("click", () => inspect()); // (UI10; F44: not the click event as `against`)
   $("optimize").addEventListener("click", optimize);
   $("request-form").addEventListener("input", scheduleCheck); // (UI3: the request checked as it changes)
+  $("seed_code").addEventListener("input", seedEdited); // (UI10, A3)
   $("effort_minutes").addEventListener("input", effortHint);  // (FINALIZE5: the shortest workable time)
   $("request-form").addEventListener("change", scheduleCheck);
   $("run-cancel").addEventListener("click", cancelRun);

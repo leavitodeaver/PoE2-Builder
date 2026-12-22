@@ -83,6 +83,12 @@
 .result-tree-section > summary { cursor: pointer; font-weight: 600; font-size: 0.95rem; margin-bottom: 10px; }
 
 /* The notice about an edit, and the best build so far */
+.kept-note p { margin: 0; }
+.kept-note ul { margin: 6px 0 0; padding-left: 20px; }
+.verdict.rescued { margin-bottom: 8px; }
+.search-off { margin: 10px 0; font-size: 0.88rem; }
+.search-off > summary { cursor: pointer; color: var(--muted); }
+.search-off ul { margin: 6px 0 0; padding-left: 20px; columns: 2 320px; }
 .notice { margin: 10px 0 0; padding: 8px 10px; background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: 6px; font-size: 0.88rem; }
 .synopsis { margin-top: 12px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; }
 .synopsis-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }

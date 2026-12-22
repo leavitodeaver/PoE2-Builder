@@ -354,6 +354,9 @@ class BuildRequest(Model):
     # and weapon classes (builder/preview): every number they touch is "1.0 preview, subject to change"
     preview_1_0: bool = False
 
+    # NOT BUILT (UI10, FRESH_AUDIT A4, 21 Dec 2026): nothing in the search reads this (checked: git grep -i exploit
+    # over builder/, engine/ and ledger/*.py: no other use of this field outside the page and tests; second source: PLAN.md's
+    # Phase 4 row, "Not yet: approval queue, calibration form, exploits"). Its box is off the page; a saved request keeps its value
     allow_exploits: bool = True
     forbid_ledger_entries: list[str] = []
 

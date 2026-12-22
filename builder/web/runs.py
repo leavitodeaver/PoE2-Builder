@@ -23,7 +23,7 @@ from datetime import datetime
 
 from builder import settings
 from builder.data import DATA_ROOT
-from builder.request.schema import BuildRequest, Origin, origin_items
+from builder.request.schema import BuildRequest, Origin, origin_items, weapon_set_points
 
 RESULTS_DIR = DATA_ROOT / "results"
 # A search needs a little time to probe and finalize: an edit near the end of a run still gets this
@@ -227,6 +227,8 @@ class RunManager:
         if record is None:
             raise KeyError(run_id)
         differs = changed_fields(record.request, form)
+        if weapon_set_points(record.request) == weapon_set_points(form):  # (None: the rules decide; the form's box says which)
+            differs = [key for key in differs if key != "extra_weapon_set_points"]
         if not is_held(record.request):
             return differs
         own = {None, record.request.seed_code, record.source.seed_code if record.source else None}
