@@ -137,6 +137,30 @@ def test_black_powder_blitz_blasts_at_your_dodge_rolls(monkeypatch, ticked, metr
     assert notes[0]["value"] == f"{kept:,.1f} DPS"
 
 
+@pytest.mark.parametrize("rolls, cooldown, every", [
+    ({"rolls": 0.67 / 2.33, "share": 0.67, "every": 2.33}, 3.5, 2.33 * (2 + 1 / 0.67 - 1)),  # (the fight's: AUDIT108's 1.67x)
+    ({"rolls": 0.5, "share": 1.0, "every": 2.0}, 3.5, 4.0), ({"rolls": 1.0, "share": 1.0, "every": 1.0}, 3.5, 4.0),  # (on purpose)
+    ({"rolls": 0.1, "share": 1.0, "every": 10.0}, 4.5, 10.0),  # (slower than the cooldown: every roll)
+    ({"rolls": 0.25}, 3.5, 3.5 + 4.0), ({"rolls": 0.25, "share": 1.0, "every": 9.0}, 0.0, 4.0)])  # (no pattern; no cooldown)
+def test_the_blast_waits_for_its_cooldown(rolls, cooldown, every):
+    """A67-549 (an OVERCOUNT up to x4 with a roll every second): the first roll once the 3.5-4.5 s cooldown is over."""
+    assert follow_ups.blitz_rate(rolls, cooldown) == pytest.approx(1 / every)
+    assert follow_ups.blitz_rate({"rolls": 0.0}, cooldown) == 0.0
+
+
+def test_the_blasts_dps_at_its_cooldown(monkeypatch):
+    group = {"index": 2, "fullDPS": True, "skills": [{"name": "Black Powder Blitz"}, {"name": "Black Powder Blitz", "id": follow_ups.BLITZ_ID}]}
+    build = Build([MAIN, group], {(2, 2): {"speed": 1 / 0.7, "cooldown": 3.5, "TotalDPS": 100.0 / 0.7}},
+                  entries=[{"name": "Black Powder Blitz", "dps": 100.0 / 0.7}])
+    monkeypatch.setattr(assumptions, "roll_rate", lambda b, t, **k: {"rolls": 1.0, "share": 1.0, "every": 1.0, "how": "on purpose"})
+    monkeypatch.setattr("builder.search.packs.is_mapping_build", lambda b: False)
+    cuts = {}
+    me = SimpleNamespace(build=build, cut_entries=lambda c, side=False: cuts.update(c), fight_metres=lambda: (1.0, "stub"))
+    _, notes = follow_ups.black_powder_blitz(me, [])
+    assert notes[0]["value"] == "25.0 DPS" and 100.0 / 0.7 - cuts["Black Powder Blitz"] == pytest.approx(25.0)  # (was 100.0)
+    assert "3.50 s cooldown" in notes[0]["basis"]
+
+
 def test_toxic_domains_pustule_is_one_a_fuse_over_the_1_0_data(monkeypatch):
     """An OVERCOUNT: 1.0 names it "Toxic Pustule", its own skill, so the one-a-fuse cap (keyed on 0.5's name) never read it."""
     name = models.PUSTULE_DOMAIN_1_0
