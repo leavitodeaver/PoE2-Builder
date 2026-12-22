@@ -8365,6 +8365,35 @@ def use_cpu_clock(payload: dict, engine: Any = None) -> None:
         clock.now = time.process_time
 
 
+# (PERF192; the manager 22 Dec 15:30: "on a loaded PC a player gets a worse build: a product fault") The finish's windows and its
+# hard end count the time its worker got the processor (clock.WorkedClock), not the time that passed. On a busy PC the same
+# steps then make the same choices and the finish takes longer, where before each step was cut at less work: run1fixed,
+# one code and one state, 192,152 DPS at 377 processor seconds in 694 s, 176,612 at 238 in 548 (POE2T37067 / 37163: "unspent
+# spirit" stopped at 8.7 processor seconds against 25.7). THE USER's rule: never a worse result for being on time.
+# FINISH_SLOWEST: at most this many times the planned time (a third of a processor or more is a busy PC, less is a stuck
+# one). A time budget (LOW), not a game number. POE2_FINALIZE_WORKED_CLOCK=0: the time that passed, as before.
+FINISH_SLOWEST = 3.0
+
+
+def finish_clock(payload: Any) -> contextlib.AbstractContextManager:
+    """Every deadline inside it on the worked clock (a gate's own clocks, use_cpu_clock, count work already)."""
+    if (os.environ.get("POE2_FINALIZE_WORKED_CLOCK", "1") == "0" or not isinstance(payload, dict) or payload.get(CPU_CLOCK)):
+        return contextlib.nullcontext()
+    return clock.worked(FINISH_SLOWEST)
+
+
+def on_finish_clock(task: Any) -> Any:
+    """A finish's task (engine, report, payload, ...) on finish_clock; its result says what the clock left out."""
+    @functools.wraps(task)
+    def run(engine: Any, report: Any, payload: dict, *args: Any, **kwargs: Any) -> Any:
+        with finish_clock(payload) as worked:
+            out = task(engine, report, payload, *args, **kwargs)
+            if worked is not None and isinstance(out, dict):
+                out["busy_seconds"] = round(worked.left_out(), 1)
+            return out
+    return run
+
+
 # (PARSE19, the manager 18 Dec 11:09) a seeded / restarted task weighs its seed (or floor) at its own part-time weighing
 # before the snapshot the search must not fall below, reads the seed's numbers then, and weighs the found build before
 # that comparison (Search.run's weigh_floor). POE2_SEARCH_SEED_WEIGHED=0: as before (the seed unweighed, its numbers
@@ -10026,7 +10055,8 @@ def cpu_share(cpu_started: float, wall_started: float) -> float:
 
 
 def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[str, float]:
-    """(FINALIZE5, builder/search/tail_costs.py) The wall seconds finalize's required steps took, from its TimedTrace
+    """(FINALIZE5, builder/search/tail_costs.py) The seconds finalize's required steps took (PERF192: on finalize's own clock,
+    the rows' work column, as the windows they size count them), from its TimedTrace
     rows ([label, score, work, wall, evals], cumulative): the last "press rates" row, the "fillers" row and the "finish
     passes" row (per pass run there: `passes`), each less the row before it. (FINALIZE6) `hard_at`: the hard end on the
     rows' work column (FinalizeClock.end less TimedTrace's zero); a required step whose row STARTED at or past it ran
@@ -10037,7 +10067,7 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
     for i, row in enumerate(trace):
         if i == 0 or not isinstance(row, list) or len(row) < 4 or not isinstance(row[0], str):
             continue
-        took = max(0.0, float(row[3]) - float(trace[i - 1][3]))
+        took = max(0.0, float(row[2]) - float(trace[i - 1][2]))
         step = None
         if row[0] == "press rates":
             step = "press rates"
@@ -10701,6 +10731,7 @@ def held_parts(search: "Search") -> Any:
     return HeldParts(search, focus.model_dump(mode="json"))
 
 
+@on_finish_clock
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
                   spend_fit: float | None = None, hard_end: float | None = None, tail: float = 0.0,

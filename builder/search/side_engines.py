@@ -27,6 +27,8 @@ from collections import deque
 from multiprocessing.reduction import ForkingPickler
 from typing import Any
 
+from builder import clock
+
 SWITCH = "POE2_SEARCH_SIDE_ENGINES"
 CONNECT_SECONDS = 60.0  # (a helper waits this long for finalize's pipe, then returns)
 HEARTBEAT = 60.0  # (a helper's progress at least this often: the pool replaces a worker silent 180 s)
@@ -247,7 +249,8 @@ def share(search: Any, jobs: list[tuple], infos: dict[str, dict], on_stats: dict
                 bound = max(LATE_LEAST, LATE * max(took, default=0.0))
                 late = [conn for conn, (_, since) in running.items() if now - since > bound]
                 if not late and running:
-                    lock.wait(1.0)
+                    with clock.waiting():
+                        lock.wait(1.0)
                     continue
                 if not late:  # (every thread ended and a job is still open: this engine's)
                     job = next(j for j in jobs if j not in done)

@@ -136,6 +136,17 @@ FINALIZE_GRACE_SHARE = 0.10
 FINALIZE_GRACE_MIN = 30.0
 
 
+def busy_note(final: Any) -> str | None:
+    """(PERF192) What the player reads when a busy PC made the finish longer (inner.finish_clock): BUSY_TOLD seconds or more."""
+    busy = number(final.get("busy_seconds")) if isinstance(final, dict) else 0.0
+    if busy < BUSY_TOLD:
+        return None
+    return f"Your PC was busy during the finish, so it took {busy:.0f} s longer than planned instead of skipping steps."
+
+
+BUSY_TOLD = 30.0  # (seconds; the finish's least grace, FINALIZE_GRACE_MIN)
+
+
 def finalize_costs_args(run: "Run", quick: bool) -> dict:
     """(FINALIZE5, A67-180) finalize_task's measured costs: `tail` (the plan's required tail), `fill_cost` (the quick
     fill's) and `opening` (the steps before the spend), from tail_costs at the run's workers ({} for a quick retry, or
@@ -1762,6 +1773,8 @@ class Run:
                 self.notes.append(f"{pool.replaced} PoB worker(s) ran away and were replaced; their "
                                   "searches were lost, the rest continued.")
             self.finalize_wall = round(clock.now() - finalize_started, 1)  # (SEARCHD1: the floor's cost, measured)
+            if (note := busy_note(final)):
+                self.notes.append(note)
             if not self.cpu_clock and isinstance(final, dict):  # (FINALIZE5: this PC's required-tail costs, for the plan)
                 tail_costs.record(self.workers, final.get("tail_costs"), getattr(self, "warm_seconds", None))
             final = self.at_least_seed(final, seed_final)

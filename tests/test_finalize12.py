@@ -400,9 +400,9 @@ def test_finalize_runs_the_light_fill_after_each_fill_and_the_reserve_holds_it()
     assert src.index('"late fill"') < src.index("light_supports(search, trace, late=True,")  # (PERF186 row 3)
     assert "light supports" in tail_costs.STEPS and "light supports" in tail_costs.ONE_FORM
     assert inner.TAIL_ORDER.index("light supports") == inner.TAIL_ORDER.index("open sockets") + 1
-    trace = [["start", 0, 0, 0.0], ["open sockets", 1.0, 0, 10.0], ["light supports (7 group(s), 30 socket(s) filled)",
-             1.1, 0, 52.0], ["late fill", 1.1, 0, 60.0], ["light supports (late) (1 group(s), 2 socket(s) filled)",
-                                                          1.1, 0, 64.0]]
+    trace = [["start", 0, 0, 0.0], ["open sockets", 1.0, 10.0, 10.0], ["light supports (7 group(s), 30 socket(s) filled)",
+             1.1, 52.0, 52.0], ["late fill", 1.1, 60.0, 60.0], ["light supports (late) (1 group(s), 2 socket(s) filled)",
+                                                          1.1, 64.0, 64.0]]
     assert inner.tail_costs(trace, 0)["light supports"] == pytest.approx(46.0)
 
 

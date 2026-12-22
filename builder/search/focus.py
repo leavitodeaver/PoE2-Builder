@@ -321,16 +321,18 @@ def seed_finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, 
     (inner.FinalizeClock) and names the steps it cut ("score_cut"): that score may be too low, so it never says that the
     result beat this build (Run.at_least_seed). None: no end, which it had until then, whatever the run's own.
     `score_only` (UI10, 22 Dec): inner.finalize_task's."""
-    from builder.search.inner import Search, finalize_task
+    from builder.search.inner import Search, finalize_task, finish_clock
 
-    started = clock.now()
-    if state is None:
-        search = Search(engine, report, payload, skeleton, 0, full=True)
-        search.setup_seed()
-        search.settle_still()
-        state = lock_all(search.state(), search)
-    left = None if hard_end is None else max(0.0, hard_end - (clock.now() - started))
-    return finalize_task(engine, report, payload, skeleton, state, 0.0, hard_end=left, **({"score_only": True} if score_only else {}))
+    with finish_clock(payload):  # (PERF192: its seconds are the ones this worker got the processor, the setup's too)
+        started = clock.now()
+        if state is None:
+            search = Search(engine, report, payload, skeleton, 0, full=True)
+            search.setup_seed()
+            search.settle_still()
+            state = lock_all(search.state(), search)
+        left = None if hard_end is None else max(0.0, hard_end - (clock.now() - started))
+        return finalize_task(engine, report, payload, skeleton, state, 0.0, hard_end=left,
+                             **({"score_only": True} if score_only else {}))
 
 
 def code_finalize_task(engine: Any, report: Any, payload: dict, hard_end: float | None = None,
@@ -338,12 +340,13 @@ def code_finalize_task(engine: Any, report: Any, payload: dict, hard_end: float 
     """(UI10, A1) seed_finalize_task for the build of the payload's PoB code when the run itself starts from another one (an
     edited Continue run's starting build): loaded first, as a run loads its own. {"ruled_out": why} when the request
     rules it out."""
-    from builder.search.inner import seed_task
+    from builder.search.inner import finish_clock, seed_task
 
-    started = clock.now()
-    found = seed_task(engine, report, payload)
-    if found["skeleton"] is None:
-        return {"ruled_out": list(found["notes"])}
-    left = None if hard_end is None else max(0.0, hard_end - (clock.now() - started))
-    return seed_finalize_task(engine, report, payload, found["skeleton"], hard_end=left,
-                              **({"score_only": True} if score_only else {}))
+    with finish_clock(payload):
+        started = clock.now()
+        found = seed_task(engine, report, payload)
+        if found["skeleton"] is None:
+            return {"ruled_out": list(found["notes"])}
+        left = None if hard_end is None else max(0.0, hard_end - (clock.now() - started))
+        return seed_finalize_task(engine, report, payload, found["skeleton"], hard_end=left,
+                                  **({"score_only": True} if score_only else {}))
