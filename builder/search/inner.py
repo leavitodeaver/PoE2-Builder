@@ -1246,6 +1246,94 @@ def finish_note_entry(note: str) -> dict:
             "confidence": "LOW"}
 
 
+# (SEARCHB45; THE MANAGER's ruling 21 Dec 22:45 on SEARCHB44's question) finalize settles the state it delivers to rest and
+# delivers THAT reading, labelled, inside the hard end. Before, a finish whose last pass ended one settle short of rest
+# delivered the unrested number: run1fixed 93,988 / 93,916 / 93,390 for 94,439 / 94,398 / 93,842 at rest (POE2T36731,
+# 36732, 36738; SEARCHB44's sweep: 9 of 88 saved results sat more than 0.5% below their own at-rest reading, none more
+# than 0.5% above). POE2_SEARCH_DELIVER_AT_REST=0: as before
+DELIVER_AT_REST = os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "1") != "0"
+DELIVER_ROUNDS = 4  # settles at most (the four builds above rested in 1-2)
+
+
+def deliver_at_rest(search: "Search", hard: "FinalizeClock | None" = None, ahead: float = 0.0, each: float = 0.0,
+                    weigh: float = 0.0) -> dict | None:
+    """(DELIVER_AT_REST) The finished state settled until its DPS moves by under FINISH_REST, at most DELIVER_ROUNDS
+    rounds, before the play guide, the export and every reading of the result. Where that moved the DPS by more than
+    FINISH_REST, its Low Life factor and part-time uptimes are weighed again on the rested state. Never past the hard end:
+    `ahead` the seconds the steps after it need, `each` a settle's, `weigh` a weighing's. Not at rest when the rounds or
+    the time run out: the LOWEST state read is kept (the finish's own overcount guard). Returns {"from", "to", "readings",
+    "rested", "weighed", "cut"}, or None when off."""
+    build = search.build
+    if not DELIVER_AT_REST or not hasattr(build, "snapshot"):
+        return None
+
+    def fits(seconds: float) -> bool:
+        return hard is None or not hard.past(ahead + seconds)
+
+    def reading() -> float:
+        return build.objective.dps(build.stats)
+
+    start = reading()
+    if not fits(each):
+        return {"from": start, "to": start, "readings": [start], "rested": False, "weighed": False, "cut": True}
+    readings, states = [start], [build.snapshot()]
+    rested = weighed = cut = False
+    for _ in range(DELIVER_ROUNDS):
+        if not fits(each):
+            cut = True
+            break
+        mark = clock.now()
+        changed = search.settle()
+        each = max(each, clock.now() - mark)
+        readings.append(reading())
+        if not changed or abs(readings[-1] - readings[-2]) <= FINISH_REST * abs(readings[-2]):
+            rested = True
+            break
+        states.append(build.snapshot())
+    if not rested:
+        low = min(range(len(readings)), key=lambda i: readings[i])
+        if low != len(readings) - 1:
+            build.restore(states[low])
+    elif abs(readings[-1] - start) > FINISH_REST * abs(start) and fits(weigh + each):
+        search.weigh_life()
+        search.weigh_uptimes()
+        readings.append(reading())
+        weighed = True
+    build.score = build.objective.score(build.stats)
+    return {"from": start, "to": reading(), "readings": readings, "rested": rested, "weighed": weighed, "cut": cut}
+
+
+def rest_row(rest: dict) -> str:
+    """deliver_at_rest's row in finalize's trace."""
+    if rest["rested"]:
+        return (f"settled to rest: DPS {rest['from']:,.0f} -> {rest['to']:,.0f} ({len(rest['readings']) - 1 - rest['weighed']} "
+                "settle(s)" + (", its part-time effects weighed again" if rest["weighed"] else "") + ")")
+    return (("not settled to rest: the run's time limit" if rest["cut"] else f"still moving after {DELIVER_ROUNDS} settles")
+            + f" (DPS {' -> '.join(f'{r:,.0f}' for r in rest['readings'])}; {rest['to']:,.0f} delivered)")
+
+
+def rest_entry(rest: dict | None, finish_note: str | None) -> dict | None:
+    """(DELIVER_AT_REST) The label of a delivered number the settle moved by more than FINISH_REST, as an assumption
+    entry; None where it didn't move (or the finish's own note says it: rest_note)."""
+    if not rest or finish_note or abs(rest["to"] - rest["from"]) <= FINISH_REST * abs(rest["from"]):
+        return None
+    return {"label": "Settled to rest at the end" if rest["rested"] else "Not at rest at the end",
+            "value": f"{rest['from']:,.0f} -> {rest['to']:,.0f} DPS",
+            "basis": "the last finishing pass ended before the models stopped moving, so the same build was applied again "
+                     + ("until its DPS moved by under 0.1%; that reading is the one shown" if rest["rested"] else
+                        "and still moved; the lowest reading is the one shown"),
+            "confidence": "MEDIUM" if rest["rested"] else "LOW"}
+
+
+def rest_note(note: str | None, rest: dict | None) -> str | None:
+    """(DELIVER_AT_REST) finish_to_rest's note with what the delivered state reads at rest, so the number it calls
+    "shown" is the delivered one."""
+    if not note or not rest or abs(rest["to"] - rest["from"]) <= FINISH_REST * abs(rest["from"]):
+        return note
+    return (f"{note}; that state then settled" + (" to rest" if rest["rested"] else ", still moving,")
+            + f" and reads {rest['to']:,.0f} DPS, the number delivered")
+
+
 FEEDER_LABEL = "Feeder (search)"
 FILL_FINALIZE_RATIO = 1.5  # (SEARCH34) the open-socket fill's time, at most this x finalize's own (LOW, a time budget)
 # (SEARCH35; SEARCH34's ranked list, item 5: the search stalls in the Uhtred's Augury set on 2b75b seeds 1 / 4, and the
@@ -10650,9 +10738,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
 
     stops = OWN_PASS_STOPS and HARD_TAIL and hard.end is not None and TAIL_LOOKAHEAD and bool(light)
     pass_cut: list[str] = []
+    # (SEARCHB45: deliver_at_rest's settles, read from the reapply check's own cost)
+    rest_seconds = float(light.get("re-settle", 0.0) or 0.0) if DELIVER_AT_REST and TAIL_LOOKAHEAD else 0.0
 
     def pass_owe() -> float:  # (PERF187 row 1: the export and re-settle after the pass, and the pass's own uptime weigh)
-        return owed(light, "finish pass") + float(pass_rows.get("uptimes", 0.0))
+        return owed(light, "finish pass") + float(pass_rows.get("uptimes", 0.0)) + rest_seconds
 
     def stopped(name: str, fn):  # (PERF187 row 1: OWN_PASS_STOPS)
         if not stops:
@@ -10684,10 +10774,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if promise.go("finish passes"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("finish passes"):
             finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
-                           ahead=(one_pass + owed(light, "finish pass")
+                           ahead=(one_pass + owed(light, "finish pass") + rest_seconds  # (SEARCHB45: deliver_at_rest after it)
                                   if TAIL_LOOKAHEAD else 0.0),  # (FINALIZE6: one pass and the export after it)
                            # (FINALIZE9, A67-219: the confirm pass runs only if a SLOW pass and the export still end by the hard end)
-                           confirm_ahead=(float(light.get("confirm pass", one_pass) or 0.0) + owed(light, "finish pass")
+                           confirm_ahead=(float(light.get("confirm pass", one_pass) or 0.0) + owed(light, "finish pass") + rest_seconds
                                           if TAIL_LOOKAHEAD else 0.0))
     promise.mark(PROMISE_FINISHED)  # (PERF191 row 3: the guarded state; no mark once the promise has fired)
     finish_here = max(0, int(getattr(search, "finish_passes", 1) or 1) - 1)  # (FINALIZE5: the passes run just now)
@@ -10730,6 +10820,13 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     budget_notes += search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
+    rest = None
+    if promise.fired is None:  # (SEARCHB45: the state delivered settled to rest, before anything reads it)
+        rest = deliver_at_rest(search, hard, owed(light, "finish pass"), rest_seconds / REAPPLY_ROUNDS,
+                               parts.get("uptimes", 0.0) / max(1, finish_here))
+        if rest is not None:
+            trace.append([rest_row(rest), round(build.score, 4)])
+            search.finish_note = rest_note(search.finish_note, rest)
     play, open_sockets = [], []  # (PERF191 row 3: no rows when the promise skips the guide)
     if promise.go("play guide"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("play guide"):
@@ -10838,6 +10935,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions += result_rows_10(build, equipped, build.ctx.data.mods)
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
+    if (row := rest_entry(rest, getattr(search, "finish_note", None))) is not None:  # (SEARCHB45)
+        assumptions.append(row)
     if getattr(search, "finish_cycle_note", None):  # (FIXUP13, A67-505)
         assumptions.append({"label": "The finish's models alternate", "value": search.finish_cycle_note,
                             "basis": "the delivered state was probed with the models applied again and moved; the lowest "
@@ -10880,7 +10979,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "ascendancy_nodes": ascendancy_node_names(build, facts),
         "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),
         "finish_at_rest": getattr(search, "finish_at_rest", True),
-        "finish_note": getattr(search, "finish_note", None),
+        "finish_note": getattr(search, "finish_note", None), "delivered_rest": rest,  # (SEARCHB45)
         "finish_cycle": getattr(search, "finish_cycle", None), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
         "unloadable_gems": dict(getattr(build, "unloadable_gems", None) or {}),  # (SEARCH73, A67-105: Run's row)
         "recalc_failed": dict(getattr(build, "recalc_failed", None) or {}),  # (PARSE2: Build._recalc_failed, Run's row)
