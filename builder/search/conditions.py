@@ -21725,7 +21725,10 @@ class Conditions:
 
     def resolve(self) -> bool:
         """Match the config to the evidence. Returns True if anything changed."""
-        found = self._rage_edge_hold(self.evidence())  # (MECHC91: RAGE_EDGE's note)
+        from builder.search.assumptions import condition_reads
+
+        with condition_reads(self.build):  # (MECHR62, A67-534: the Infusion presses the conditions read)
+            found = self._rage_edge_hold(self.evidence())  # (MECHC91: RAGE_EDGE's note)
         # (PARSE4: PoB floors a Multiplier count, ModStore.lua 530: a fractional mean count goes in as ceil for its
         # fractional share of the fight and floor the rest, weighed; floored_counts' note)
         from builder.search import floored_counts

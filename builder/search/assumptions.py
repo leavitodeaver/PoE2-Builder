@@ -19,6 +19,7 @@ included in it and the objective switches to Full DPS while any exist.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import math
 from types import SimpleNamespace
@@ -491,8 +492,11 @@ REMNANT_PARTS = (0.0, 0.1, 0.25, 0.5, 1.0)
 # outside Full DPS") Every reader of these sources' Remnants says so here (remnants_read), and the press time of the ones
 # read is charged once a pass (Assumptions.wanted, remnant_presses), whoever reads them: a main's or side skill's infused
 # casts, the Inhibitors, "collected an Infusion" / "when you collect a Remnant" lines, Ignited Ground, Ashcaller. Before,
-# only Explosive Transmutation, a chosen Infused set and infused_gate's mains paid. The conditions' readers run after the
-# models pass, so a pass charges what it reads and what was read since the last one ("last").
+# only Explosive Transmutation, a chosen Infused set and infused_gate's mains paid. A pass charges what it reads ("now") and
+# what the last one read after its charge ("last"). (MECHR62, AUDIT108 A67-534, an OVERCOUNT) The conditions' readers
+# (Arc's infused casts) run between the passes, in Conditions.resolve alone, so theirs are a list of their own
+# ("conditions", condition_reads) that only the next resolve clears: a models pass with no resolve before it (the uptime
+# weighing, the guide, the finish's rest) forgot them and dropped the presses' time (Arc + Snap: 483,430 read 550,366).
 # How often to press them is the player's: REMNANT_PRESS on the objective, {name: one of REMNANT_PARTS}, chosen by the full
 # score (inner.choose_remnant_press); not chosen yet: all of them. infused_gate still prices its own mains' sources.
 REMNANT_READS = "remnant_reads"
@@ -505,6 +509,26 @@ def remnants_read(build, names) -> None:
     held = getattr(build, REMNANT_READS, None)
     if isinstance(held, dict):
         held["now"] |= PRESSED_SOURCES & set(names)
+
+
+@contextlib.contextmanager
+def condition_reads(build):
+    """(MECHR62, A67-534) Conditions.resolve reads its evidence inside this: the pressed sources it reads are REMNANT_READS'
+    "conditions", in place of the last resolve's, and every models pass until the next one charges them."""
+    held = getattr(build, REMNANT_READS, None)
+    if not isinstance(held, dict):
+        held = {"last": set(), "now": set()}
+        try:
+            setattr(build, REMNANT_READS, held)
+        except AttributeError:
+            yield
+            return
+    models_pass, held["now"] = held["now"], set()
+    try:
+        yield
+        held["conditions"] = held["now"]
+    finally:
+        held["now"] = models_pass
 
 
 def infusion_makers(names, texts: list[str], elements=None) -> set[str]:
@@ -23923,7 +23947,7 @@ class Assumptions:
         reads = getattr(self.build, REMNANT_READS, None)
         if not press_charge.PRESS_CHARGE or not isinstance(reads, dict):
             return None
-        return reads["last"] | reads["now"] | self.infused_sources()
+        return reads["last"] | reads["now"] | reads.get("conditions", set()) | self.infused_sources()
 
     def infused_sources(self) -> set[str]:
         """(MECHR61) The pressed sources that can make the chosen Infused set's Infusion (self.infused: its share was read
@@ -23999,7 +24023,9 @@ class Assumptions:
         build = self.build
         self.gate_names, self.remnant_pass = set(), True
         held = getattr(build, REMNANT_READS, None)
-        setattr(build, REMNANT_READS, {"last": set(held["now"]) if isinstance(held, dict) else set(), "now": set()})
+        held = held if isinstance(held, dict) else {"now": ()}
+        setattr(build, REMNANT_READS, {"last": set(held["now"]), "now": set(),
+                                       "conditions": set(held.get("conditions") or ())})  # (A67-534)
         setattr(build, REMNANT_PRESS_OFFERED, {})
         chosen = getattr(getattr(build, "objective", None), REMNANT_PRESS, None)
         if chosen and press_charge.PRESS_CHARGE:

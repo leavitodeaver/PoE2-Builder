@@ -168,3 +168,48 @@ def test_a_choice_for_a_source_nothing_offers_goes():
     s = search_of(lambda p: 100.0, start={BOMB: 0.1})
     setattr(s.build, A.REMNANT_PRESS_OFFERED, {})
     assert s.choose_remnant_press() and s.build.objective.remnant_press == {} and not s.play_notes
+
+
+def test_a_models_pass_with_no_conditions_pass_before_it_still_charges_what_they_read(monkeypatch):
+    """(MECHR62, AUDIT108 A67-534: Arc + Snap, settled 483,430, read 550,366 after one apply() and was delivered so)"""
+    a = assume(build_of([(BOMB, {})]), monkeypatch)
+    build, skills = a.build, rows(BOMB)
+    with A.condition_reads(build):  # (Conditions.resolve, before the first pass: no register yet)
+        A.remnants_read(build, {BOMB})
+    for _ in range(4):  # (the uptime weighing, the guide, the finish's rest: passes one after another)
+        a.remnants_start(skills)
+        assert charged(a, skills) == ({BOMB: pytest.approx(0.2)}, pytest.approx(0.1))
+    with A.condition_reads(build):  # (the next resolve reads it no more)
+        pass
+    a.remnants_start(skills)
+    assert charged(a, skills) == ({}, 0.0)
+
+
+def test_a_resolve_leaves_what_the_models_read_alone(monkeypatch):
+    a = assume(build_of([(BOMB, {}), (FROST, {})]), monkeypatch)
+    a.remnants_start(rows(BOMB, FROST))
+    A.remnants_read(a.build, {BOMB})
+    with A.condition_reads(a.build):
+        A.remnants_read(a.build, {FROST})
+    assert (a.build.remnant_reads["now"], a.build.remnant_reads["conditions"]) == ({BOMB}, {FROST})
+    with pytest.raises(ZeroDivisionError), A.condition_reads(a.build):  # (evidence that fails: the last reading stays)
+        1 / 0
+    assert (a.build.remnant_reads["now"], a.build.remnant_reads["conditions"]) == ({BOMB}, {FROST})
+    a.remnants_start(rows(BOMB, FROST))
+    assert a.remnants_wanted() == {BOMB, FROST}
+
+
+def test_conditions_resolve_reads_its_evidence_as_the_conditions(monkeypatch):
+    build = SimpleNamespace()
+    c = conditions.Conditions.__new__(conditions.Conditions)
+    c.build = build
+
+    def evidence():
+        A.remnants_read(build, {BOMB})
+        raise StopIteration
+    c.evidence = evidence
+    monkeypatch.setattr(A, "condition_reads", lambda b, real=A.condition_reads: seen.append(b) or real(b))
+    seen = []
+    with pytest.raises(StopIteration):
+        c.resolve()
+    assert seen == [build]
