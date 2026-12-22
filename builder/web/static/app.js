@@ -1648,9 +1648,11 @@ function classLine(s) {
 function notCompared(result) {
   const floor = result.floor?.start ?? result.floor;
   if (floor?.compared !== false) return null;
-  const why = floor.why || "no reason given";
+  const why = floor.why || "no reason given", was = result.request?.origin?.dps;
   return el("div", { class: "verdict bad not-compared", role: "alert" }, el("strong", {}, "NOT COMPARED"),
-    ` with the build you started from: ${why}${/[.!?]$/.test(why) ? "" : "."} So this result may be worse than that build.`);
+    ` with the build you started from: ${why}${/[.!?]$/.test(why) ? "" : "."}`
+    + (floor.kept ? "" : " So this result may be worse than that build."
+      + (typeof was === "number" ? ` Its own saved result showed ${formatNumber(was)} DPS.` : "")));
 }
 
 function resultHeader(result) {

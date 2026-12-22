@@ -1831,16 +1831,21 @@ class Run:
                 while not check.over and not give_up(clock.now() - ready, found):
                     time.sleep(0.2)
                 self.floor_finals[name] = check.final if check.over else GaveUp("its score wasn't ready")
+                self.unscored = 0.0 if check.over else check.running_for
         return found[:len(tasks)]
 
-    def not_compared(self, what: str, why: str | None = None) -> dict:
+    unscored = 0.0  # (UI10: how long an early score had been under way when `finish` gave it up)
+
+    def not_compared(self, what: str, why: str | None = None, kept: bool = False) -> dict:
         """(UI10) The result's first note, and what its `floor` says: delivered without the never-worse check. `why`: None
-        when nothing waited for that build's score any longer."""
+        when nothing waited for that build's score any longer. `kept`: that build itself is what is delivered."""
         why = why or ("the search was stopped before that build was scored again" if self.should_cancel() else
                       f"that build still wasn't scored {known_build.wait_seconds(self.seconds):.0f} s after this result was "
-                      "ready, and a ready result isn't held back for it")
-        self.notes.insert(0, f"NOT COMPARED with {what}: {why}. So this result may be worse than that build.")
-        return {"compared": False, "why": why}
+                      "ready, and a ready result isn't held back for it" + (
+                          f". Scoring it had taken {known_build.span(self.unscored)} by then; a longer search leaves it more time"
+                          if self.unscored else ""))
+        self.notes.insert(0, f"NOT COMPARED with {what}: {why}." + ("" if kept else " So this result may be worse than that build."))
+        return {"compared": False, "why": why, **({"kept": True} if kept else {})}
 
     floor_name = "your starting build"
     floor_finals: dict = {}  # `finish`'s answer for each floor
@@ -1874,6 +1879,8 @@ class Run:
                               f"({seed_final['dps']:,.0f} DPS, scored here under this request), so that build is delivered "
                               "as it was (a run never returns a build worse than the one it was given). More time, or "
                               "Optimize one part, may still improve it.")
+            if seed_final.get("score_cut"):
+                self.floor_check.update(self.not_compared(self.floor_name, known_build.cut_short(seed_final, True), True))
             seed_final["floor_kept"] = True
             return seed_final
         focus = getattr(self.request, "focus", None) is not None

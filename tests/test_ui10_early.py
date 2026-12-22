@@ -293,14 +293,49 @@ def test_a_start_whose_score_crashed_is_not_compared(plain):
     assert not runs_module.start_compared({"floor": plain.floor_check})
 
 
-def test_a_score_cut_short_can_only_say_the_start_is_better(plain):
+def test_a_score_cut_short_is_never_a_comparison(plain):
     # (AUDIT107's A67-531) it may read low: the result above it proves nothing ...
     result = finished(9.0)
     assert plain.at_least_seed(result, finished(5.0, score_cut=["press rates"])) is result
     assert plain.floor_check["compared"] is False and "press rates cut short" in plain.notes[0]
-    # ... while a start above the result, even so, is better
+    assert "may be worse than that build" in plain.notes[0]
+    # ... and a start above the result even so is delivered, as not compared too
     start = finished(12.0, score_cut=["press rates"])
     assert plain.at_least_seed(result, start) is start and plain.floor_check["kept_seed"]
+    assert plain.floor_check["compared"] is False and plain.floor_check["kept"] and plain.notes[0].startswith("NOT COMPARED")
+    assert "may be too low" in plain.notes[0] and "may be worse" not in plain.notes[0]
+    assert not runs_module.start_compared({"floor": plain.floor_check}), "the next search of the run holds its result against it"
+
+
+def test_an_edited_runs_start_cut_short_is_never_a_comparison_either(plain, monkeypatch):
+    from builder.search import known_build
+
+    monkeypatch.setattr(known_build, "broken", lambda *a: {})
+    plain.start_build = {"request": {"seed_code": "START", "origin": None}, "first": None}
+    result, low = finished(9.0), finished(5.0, score_cut=["press rates"])
+    assert runs_module.at_least_start(plain, result, low) is result
+    assert plain.floor_check["start"]["compared"] is False and "kept" not in plain.floor_check["start"]
+    high = finished(12.0, score_cut=["press rates"])
+    assert runs_module.at_least_start(plain, result, high) is high and high["floor_kept"]
+    assert plain.floor_check["start"]["compared"] is False and plain.floor_check["start"]["kept"] is True
+    assert plain.notes[0].startswith("NOT COMPARED") and "nothing beat the build you started from" in plain.notes[1]
+
+
+def test_a_score_that_took_too_long_says_how_long(monkeypatch):
+    # (THE USER's build: half an hour; the manager 22 Dec 03:00)
+    from builder import clock
+    from builder.search.run import Run
+
+    monkeypatch.setattr(Run, "floor_task", lambda self: ("m:f", {}))
+    monkeypatch.setattr("builder.search.known_build.wait_seconds", lambda seconds: 0.3)
+    run = web_run_of(BuildRequest(objective="boss", seed_code="START"))
+    run.start_check, one = scored(over=False)
+    one.begun = clock.now() - 1560.0
+    run.floor_task()
+    run.finish(Pool({"dps": 9.0}), [("m:g", {})], {})
+    result = finished(9.0)
+    assert run.at_least_seed(result, None) is result and not runs_module.start_compared({"floor": run.floor_check})
+    assert "Scoring it had taken 26 min by then; a longer search leaves it more time" in run.notes[0], run.notes[0]
 
 
 # The whole run -----------------------------------------------------------------------------------------------------------------

@@ -9,7 +9,8 @@ the probe POE2T18949 was still at it after 112 minutes, with its own result long
 The rules (the manager, 21 Dec 23:09):
 - the finished result is never held back for that score: past WAIT it is delivered, labelled as not compared. So the score
   is begun when the search is, on an engine of its own (web/start_check.py; 22 Dec: beside the finish, WAIT ran out);
-- a score the time limit cut into may read low, so it can only say that the starting build is better (`cut_short`);
+- a score the time limit cut into is no comparison: THE USER's build reads about half until its last press round (AUDIT107's
+  POE2T32161). Should it rank above the result all the same, the starting build is delivered, as not compared (`cut_short`);
 - a score the tool already has is used when neither the build nor what the score is made of has changed. An edit to what is
   ASKED of a build (JUDGED: floors, bans, budget, ...) changes no number of a finished one, so its saved facts are judged
   against the new requirements here, with no engine. Any field not listed is taken to change the score.
@@ -97,10 +98,17 @@ def usable(known: Known | None, run: Any) -> dict | None:
     return found if broken(found, run.ctx.compiled, run.ctx.budget).items() <= before.items() else None
 
 
-def cut_short(final: dict) -> str:
-    """Why a score the time limit cut into can't say that another build beat this one (AUDIT107's A67-531)."""
+def cut_short(final: dict, kept: bool = False) -> str:
+    """Why a score the time limit cut into is no comparison (AUDIT107's A67-531). `kept`: it ranked above the result even
+    so, or the run finished no other build: it is what the run delivers."""
     return ("the time ran out while that build was being scored (" + ", ".join(final["score_cut"]) + " cut short), so its "
-            f"{final['dps']:,.0f} DPS here may be too low to compare")
+            f"{final['dps']:,.0f} DPS here may be too low" + (
+                ". This run finished nothing that ranks above even that, so that build is delivered as it was" if kept
+                else " to compare"))
+
+
+def span(seconds: float) -> str:
+    return f"{seconds / 60:.0f} min" if seconds >= 90 else f"{seconds:.0f} s"
 
 
 def broken(final: dict, compiled: Any, budget: float) -> dict[str, str]:

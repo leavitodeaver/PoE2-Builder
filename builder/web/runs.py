@@ -283,14 +283,17 @@ def at_least_start(run, chosen, start):
     if not kept and start.get("score_cut"):
         unfit(cut_short(start))
         return chosen
-    says(compared=True, reused=run.start_judged is start, kept=kept, dps=start["dps"], key=list(run.floor_key(start)),
-         searched_dps=None if failed else chosen["dps"], searched_key=None if failed else list(run.floor_key(chosen)))
+    told = dict(compared=True, reused=run.start_judged is start, kept=kept, dps=start["dps"], key=list(run.floor_key(start)),
+                searched_dps=None if failed else chosen["dps"], searched_key=None if failed else list(run.floor_key(chosen)))
+    says(**told)
     if not kept:
         return chosen
     run.notes.insert(0, f"Under {under} nothing beat the build you started from ({start['dps']:,.0f} DPS under "
                         "it), so that build is delivered as it was." + (
                             " It doesn't meet the request either: " + "; ".join(
                                 f"{label}: {why}" for label, why in breaks.items()) + "." if breaks else ""))
+    if start.get("score_cut"):
+        says(**{**told, **run.not_compared("the build you started from", cut_short(start, True), True)})
     start["floor_kept"] = True
     return start
 

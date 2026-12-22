@@ -218,13 +218,18 @@ def test_a_result_not_held_against_the_start_says_so_at_the_headline(drive):
     show = lambda floor, **more: (f"(() => {{ const box = document.createElement('div'); box.append(...resultHeader({json.dumps({**result, 'floor': floor, **more})})"
                                   ".flat().filter(Boolean)); const r = box.querySelector('.not-compared'); return (r ? r.getAttribute('role') + ' ' + r.textContent : 'none') "
                                   "+ ' | ' + [...box.querySelectorAll('textarea')].map((t) => t.value).join() + ' | ' + (box.querySelector('.verdict:not(.not-compared)')?.textContent || ''); })()")
+    origin = {"origin": {"kind": "continue", "dps": 138909.4}}
     said = drive([{"eval": f"'SEED ' + {show(late)}"}, {"eval": f"'START ' + {show({**held, 'start': late})}"},
                   # (the best build so far was not compared, the one the run started from was: the promise holds)
+                  {"eval": f"'KEPT ' + {show({**late, 'kept': True, 'why': 'its score was cut short'}, request=origin)}"},
+                  {"eval": f"'WAS ' + {show(late, request=origin)}"},
                   {"eval": f"'HELD ' + {show({**late, 'start': {'compared': True}})}"}, {"eval": f"'NONE ' + {show(None)}"},
                   {"eval": f"'LEFT ' + {show(late, summary=None, status='handed over', feasible=None, reasons=['It could not be finished (boom).'])}"}])
     for key in ("SEED", "START"):
         assert said[key].startswith("alert NOT COMPARED with the build you started from: it still wasn't scored 30 s after."), said
         assert "may be worse" in said[key]
+    assert "Its own saved result showed 138,909 DPS." in said["WAS"], said["WAS"]
+    assert said["KEPT"].startswith("alert NOT COMPARED") and "may be worse" not in said["KEPT"] and "138" not in said["KEPT"], said["KEPT"]
     assert said["HELD"].startswith("none") and said["NONE"].startswith("none"), said
     assert said["LEFT"].startswith("alert NOT COMPARED"), said
     assert "| eNo |" in said["LEFT"] and "couldn't be finished" in said["LEFT"] and "boom" in said["LEFT"], "a build's code is never kept back"

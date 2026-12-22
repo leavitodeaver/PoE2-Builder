@@ -36,6 +36,12 @@ class Check:
         self.state, self.dropped = WAITING, False
         self.final: Any = None  # finalize_task's result, {"ruled_out": why}, or a WorkerError
         self.seconds: float | None = None
+        self.begun: float | None = None
+
+    @property
+    def running_for(self) -> float:
+        """Seconds since its scoring began (0: not yet)."""
+        return 0.0 if self.begun is None else clock.now() - self.begun
 
     @property
     def over(self) -> bool:
@@ -129,7 +135,7 @@ class StartCheck:
         from builder.pob import pool as pools
 
         while (check := self._next()) is not None:
-            started = clock.now()
+            check.begun = started = clock.now()
             try:
                 if self.pool is None:
                     self.pool = pools.EnginePool(1)
