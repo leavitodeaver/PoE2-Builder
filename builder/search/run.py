@@ -44,6 +44,7 @@ from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, c
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
+from builder.search import partial_build, screen_first  # (SEARCHB46: a found build is always delivered)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
@@ -703,6 +704,8 @@ def line_debug(tag: str, results: list[dict], picked: Any = None) -> None:
 class Run:
     regrow_seconds = 0.0  # (plan: finalize's final tree regrow time)
     complement_seconds = 0.0  # (plan: finalize's complement step time, SYNERGY6)
+    pool: Any = None  # (SEARCHB46: the search's engines, ended before a partial build is scored: partial_build.finish)
+    screened_build: dict | None = None  # (SEARCHB46: the best setup the skill screen built, partial_build.note_screened)
 
     def __init__(self, request: BuildRequest, prices: Any = None, workers: int | None = None,
                  seconds: float | None = None, on_event: Callable[[dict], None] | None = None,
@@ -1136,22 +1139,39 @@ class Run:
         mains_wanted = {n.lower() for n in request_mains(self.request)}
         screen = ([s for s in screen if s.main_skill.lower() in mains_wanted]
                   + [s for s in screen if s.main_skill.lower() not in mains_wanted])
-        chunks = [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)]
+        named = sum(1 for s in screen if s.main_skill.lower() in mains_wanted)
+        # (SEARCHB46 row 2) in real time each worker's first setups come back one by one, and their builds are kept
+        # (screen_first); the gates' clock keeps its chunks
+        live = not self.cpu_clock
+        chunks = (screen_first.chunks(screen, named, self.workers, SCREEN_CHUNK) if live
+                  else [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)])
         self.warm_workers(pool)  # (FINALIZE3: the workers' first-task cost before the share starts)
         deadline = self.elapsed() + SCREEN_SHARE * self.seconds
         work_cut = SCREEN_WORK_CUT and self.cpu_clock  # (SEARCH59: the gates' clock cuts the screen by its own work)
         done: list = [None] * len(chunks)
         budget = self.workers * SCREEN_SHARE * self.seconds
+        cut = screen_first.Cut(self, len(chunks), deadline, named=named)
 
         def finished(index: int, result: Any) -> None:
             done[index] = result
 
+        def screened_live(cut: Any) -> Any:  # (SEARCHB46: the stop's count, and the best setup's build so far)
+            def heard(index: int, result: Any) -> None:
+                cut.heard(index, result)
+                partial_build.note_screened(self, result)
+            return heard
+
         results = pool.run_tasks([("builder.search.inner:screen_task",
-                                   {"payload": self.payload, "skeletons": [s.as_dict() for s in chunk]})
+                                   {"payload": self.payload, "skeletons": [s.as_dict() for s in chunk],
+                                    **({"keep_build": True} if live else {})})
                                   for chunk in chunks],
-                                 **({"on_result": finished} if work_cut else {}),  # (OFF: the call as before)
+                                 **({"on_result": finished} if work_cut else
+                                    {"on_result": screened_live(cut)} if live else {}),  # (OFF: the call as before)
                                  should_cancel=lambda: self.should_cancel() or (
-                                     screen_cut(done, budget)[1] if work_cut else self.elapsed() > deadline))
+                                     screen_cut(done, budget)[1] if work_cut else
+                                     cut.due() if live and SCREEN_TIMEOUT else self.elapsed() > deadline))
+        if live and self.elapsed() > deadline + SCREEN_MORE_MIN:  # (the probe round is fitted to the time left)
+            self.screen_extended = True
         if work_cut:
             results, _ = screen_cut(results, budget)
         if self.cpu_clock:  # (each chunk's screen takes its seconds_each per setup; the share is what the plan gave it)
@@ -1181,18 +1201,34 @@ class Run:
             seen_setups = {json.dumps(e["skeleton"], sort_keys=True) for chunk in results if isinstance(chunk, list)
                            for e in chunk}
             rest = [s for s in screen if json.dumps(s.as_dict(), sort_keys=True) not in seen_setups]
-            if rest and until - self.elapsed() > SCREEN_MORE_MIN:
+            # (SEARCHB46 row 2; THE USER: a partial build beats an empty one) past `until` it goes on for the first
+            # damaging setup only (a PoB code's seed gives the run a build without it)
+            spare = until - self.elapsed()
+            seeded = bool(self.payload["request"].get("seed_code"))
+            if rest and (spare > SCREEN_MORE_MIN or not seeded):
                 self.emit("status", message=f"No screened skill dealt damage yet: screening the other {len(rest)} "
-                                            f"setups for up to {until - self.elapsed():.0f}s more")
+                                            + (f"setups for up to {spare:.0f}s more" if spare > SCREEN_MORE_MIN else
+                                               "setups until one does"))
+                rest, own = screen_first.likely_first(self.ctx, rest, mains_wanted)
+                wait = until if seeded else min(self.seconds, max(until, self.elapsed()) + screen_first.FIRST_SECONDS)
+                more_cut = screen_first.Cut(self, len(rest), until, wait, named=own)
                 more = pool.run_tasks([("builder.search.inner:screen_task",
-                                        {"payload": self.payload, "skeletons": [s.as_dict() for s in rest[i:i + SCREEN_CHUNK]]})
-                                       for i in range(0, len(rest), SCREEN_CHUNK)],
-                                      should_cancel=lambda: self.should_cancel() or self.elapsed() > until)
+                                        {"payload": self.payload, "skeletons": [s.as_dict()], "keep_build": True})
+                                       for s in rest],
+                                      on_result=screened_live(more_cut),
+                                      should_cancel=lambda: self.should_cancel() or more_cut.due())
                 results = list(results) + list(more)
                 self.screen_extended = True  # (its time left room for two probes only: fit_probes fits the round to it)
         screened = count(results)
         ranked = rank_all(results)
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
+        # (SEARCHB46 row 2) no damaging setup in time, and a skill the request names wasn't reached: the search goes on with it
+        unscreened = ([n for n in request_mains(self.request) if n in tried and n not in ranked][:SHORTLIST_SKILLS]
+                      if live and SCREEN_TIMEOUT and not shortlist and not self.should_cancel()
+                      and not self.payload["request"].get("seed_code") else [])
+        if unscreened:
+            shortlist = list(unscreened)
+            self.screen_extended = True  # (the probe round is fitted to the time left)
         # (MAINRULE3) the best-screened required skill is searched as the central skill too when none made the shortlist,
         # so the variant watch (advice.py) has readings built around one (THE USER's "flag + variant"); a required skill
         # the screen never reached says so in its flag (Run.not_central), not "tried as the central skill"
@@ -1203,13 +1239,15 @@ class Run:
                               "is set up around), beside the screen's best, for its variant.")
         seen_mains = {n.lower() for n in ranked}
         for name in request_mains(self.request):
-            if name in tried and name.lower() not in seen_mains and name not in self.not_central:
+            if name in tried and name.lower() not in seen_mains and name not in self.not_central and name not in unscreened:
                 self.not_central[name] = (f"the skill screen's time ran out before it reached {name} ({screened} of "
                                           f"{len(screen)} setups screened); a longer search time tries it")
         if screened < len(screen):
             self.notes.append(f"The skill screen covered {screened} of {len(screen)} skill setups in its time share; "
                               "a longer search time screens them all.")
             unfinished.note(self, "skill screen", "main skill choice", screened, len(screen), "skill setups",
+                            f"no setup screened in time dealt damage: the search went on with {', '.join(unscreened)}, "
+                            "which your request names" if unscreened else
                             "the main skill was chosen from the setups screened in time" if shortlist or not SCREEN_TIMEOUT
                             else "time ran out before any setup screened dealt damage, so no main skill was chosen")
         self.payload["screen_shortlist"] = shortlist  # (SEARCHD4: an import's free main skill starts from these too)
@@ -1417,11 +1455,14 @@ class Run:
         A short pool does less work in the same time; the result says so in a plain note and carries both counts
         (workers_asked, workers), so a gate can void the run (SEARCHB26; the manager 10 Dec 20:07: 17053 / 17055 each ran
         on 1 of 3 engines beside another gate run and lost their A/B silently)."""
+        self.pool = pool
         self.workers_asked = self.workers
         self.workers = pool.size
         if pool.size < self.workers_asked:
-            self.notes.append(f"* Only {pool.size} of the {self.workers_asked} PoB engines asked for could start: other "
-                              "PoB work on this PC held the rest. This search did less work in its time than a full one, "
+            why = getattr(pool, "start_error", "")  # (SEARCHB46: an engine that failed to start no longer ends the run)
+            self.notes.append(f"* Only {pool.size} of the {self.workers_asked} PoB engines asked for could start: "
+                              + (f"the rest failed ({error_text(why, 200)})" if why else "other PoB work on this PC held the rest")
+                              + ". This search did less work in its time than a full one, "
                               "so running it again when the PC is less busy may find a better build.")
             self.emit("status", message=f"Short of engines: {pool.size} of {self.workers_asked} started")
 
@@ -1452,6 +1493,7 @@ class Run:
         self.notes.append(f"Probe round: {fit} of {len(skeletons)} skeletons probed for {probe:.0f} s each.")
         return kept, probe, finalize
 
+    @partial_build.never_empty
     def execute(self) -> dict:
         if self.ctx.compiled.errors:
             return self.result_invalid()
@@ -1684,6 +1726,8 @@ class Run:
                 if not isinstance(final, WorkerError):
                     break
                 self.notes.append(f"finalizing failed once: {error_text(final, 200)}")
+                if attempt == 0 and not partial_build.fresh_engine(pool):  # (SEARCHB46: the second try on a fresh engine)
+                    break
             if pool.replaced:
                 self.notes.append(f"{pool.replaced} PoB worker(s) ran away and were replaced; their "
                                   "searches were lost, the rest continued.")
@@ -1760,6 +1804,8 @@ class Run:
     def at_least_seed(self, final: Any, seed_final: Any) -> Any:
         """(SEARCHD1: the seed is the floor) The seed build as delivered if it ranks above the search's (fewer requirements
         short, then the goal): a Continue or focus run never returns less than the build it started from, scored now."""
+        if isinstance(final, WorkerError):  # (SEARCHB46: the search's own build as it stands, before any comparison)
+            final = partial_build.finish(self, final)
         if seed_final is None:
             return final
         if isinstance(seed_final, WorkerError):
@@ -1890,6 +1936,8 @@ class Run:
         return result
 
     def result_infeasible(self, problems: list[str]) -> dict:
+        if (partial := partial_build.deliver(self, problems)) is not None:  # (SEARCHB46: partial beats empty)
+            return partial
         if self.should_cancel():
             return self.result_stopped(problems)
         if SCREEN_TIMEOUT and getattr(self, "screen_unfinished", None):
@@ -2104,6 +2152,7 @@ class Run:
             self.notes.insert(0, note[0].upper() + note[1:] + ".")
         if NAMED_MAIN_FIRST and (named_zero or named_short):  # (FINALIZE1: the named main's failure is the FIRST note)
             self.notes.insert(0, named_zero or named_short)
+        partial_build.label(self, final)
         unfinished_rows = self.unfinished_rows(final)  # (the "Not finished" rows; relaxations reads them too)
         result = self._base("ok" if not reasons else "infeasible")
         result.update({
@@ -2180,7 +2229,7 @@ class Run:
         from builder.report import budget_verdict
         budget_verdict.settle(result)  # (ITEMS22, AUDIT99 A67-360: within budget only on guessed prices = a warning)
         result["checklist"] = checklist(result)
-        return result
+        return partial_build.head(result, final)
 
     def unfinished_rows(self, final: dict) -> list[dict]:
         """(SEARCHD1) What the time budget cut off in the delivered build, each row with its plain line (`text`): the run's
@@ -2805,7 +2854,10 @@ def optimize(request: BuildRequest, **kwargs: Any) -> dict:
 def short_pool(result: dict) -> str | None:
     """(SEARCHB26) Why a gate's reading of this result is VOID: its pool started fewer PoB engines than asked (Run.
     pool_started; inside the PC queue another PoE2 run can hold the slots), so it did less work than the arm it's
-    compared with. None when the pool was full, or for a result from before the count was kept (no workers_asked)."""
+    compared with. None when the pool was full, or for a result from before the count was kept (no workers_asked).
+    (SEARCHB46) A build delivered unfinished (its finish failed) is no reading of the search either."""
+    if partial := result.get("partial"):
+        return f"an unfinished build: {partial.get('why')}"
     asked, started = result.get("workers_asked"), result.get("workers")
     if asked is None or started is None or started >= asked:
         return None

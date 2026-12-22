@@ -136,7 +136,7 @@ def test_the_key_reads_any_dict_keys_and_sets_in_a_fixed_order():
 # Proposal 4 (run.FULL_LAST): only the last focus round scores Full DPS -------------------------------------------------
 
 
-class Stop(Exception):
+class Stop(BaseException):  # (SEARCHB46: a run that fails on an Exception delivers the build it had found)
     pass
 
 

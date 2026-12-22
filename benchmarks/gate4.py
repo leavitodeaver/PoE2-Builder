@@ -227,6 +227,10 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     # can keep alive is held to that limit, as the paste path does (Search.fit_gem_counts, SEARCH-D's 2d84764f): a
     # reference skipped it, so a saved count multiplied its skill's Full DPS (43e23bcc35 380,808 vs 65,755)
     gem_counts = search.fit_gem_counts()
+    from builder.search import play_state
+
+    # (SEARCHB44) a code this tool delivered carries its play (refloor.py scores such codes); an author's has none
+    play_state.put(search, play_state.of_xml(xml))
     _score_finished(search)
     out = {"dps": build.objective.dps(build.stats), "short": [d[0] for d in build.objective.deficits(build.stats)],
            "conditions": sorted(search.conditions.active), "floor_stats": fair_floor_stats(build),

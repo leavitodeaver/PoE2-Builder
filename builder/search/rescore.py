@@ -24,11 +24,13 @@ def rescore_payload(result: dict, prices_table: Any = None) -> dict:
     """The pool task's kwargs for `result` (a saved optimizer result: its request, skeleton, code, press_choices and,
     when saved, virtual)."""
     from builder.request.schema import BuildRequest
+    from builder.search import play_state
     from builder.search.context import make_payload
 
     request = BuildRequest.model_validate(result["request"])
     press = result.get("press_choices")
-    return {"payload": make_payload(request, prices_table), "skeleton": result["skeleton"], "code": result["code"],
+    return {"payload": make_payload(request, prices_table), "skeleton": result["skeleton"],
+            "code": play_state.code_of(result),  # (SEARCHB44: with its play; an older result's press rates and distance)
             # (a result saved before FINALIZE5 has no press_choices key: None lets the fresh search choose its own)
             "press": dict(press) if isinstance(press, dict) else None,
             "virtual": result.get("virtual") or None}

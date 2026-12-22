@@ -847,7 +847,9 @@ def continued_request(result: dict, name: str, minutes: int, focus: dict | None)
     # result's own main skill is the build being continued. MAINRULE2: carried as origin.central_skill, the search's own
     # choice; main_skill would now make it a REQUIRED skill, which the user never asked for)
     central = (result.get("skeleton") or {}).get("main_skill")
-    request.update(seed_code=result["code"], effort_minutes=minutes, focus=focus,
+    from builder.search import play_state  # (SEARCHB44: the build as it was played, an older result's press rates too)
+
+    request.update(seed_code=play_state.code_of(result), effort_minutes=minutes, focus=focus,
                    origin={"kind": "focus" if focus else "continue", "result": name, "central_skill": central,
                            "dps": (result.get("dps") or {}).get("full"), "label": result.get("label"),
                            "items": schema.origin_items(result)})

@@ -37,6 +37,14 @@ WORKER_MEMORY_LIMIT = 4 * 1024**3
 ALIVE_POLL_S = 1.0
 BOOT_RETRIES = 1  # a worker that dies while starting is started again this many times (a passing memory squeeze), then the pool fails with a clear error
 TASK_SILENCE_LIMIT = 180.0
+# (SEARCHB46 row 1; TRAIN189A's memory-cap runs, POE2T36638 / 36639) what a task says when its engine ran out of memory.
+# 0xe24c4a04 is LuaJIT's own: its exception code 0xe24c4a00 with LUA_ERRMEM, 4 (checked: lj_err.c's LJ_EXCODE, lua.h). The
+# engine keeps what filled it, so its next task fails the same way: it gets a fresh process first
+MEMORY_ERRORS = ("not enough memory", "MemoryError", "0xe24c4a04", "WinError 1455", "bad allocation", "Cannot allocate memory")
+
+
+def out_of_memory(error: object) -> bool:
+    return any(text in str(error) for text in MEMORY_ERRORS)
 
 
 def default_workers() -> int:
@@ -193,24 +201,42 @@ class EnginePool:
         self._conns: list[Connection] = []
         self._procs: list[mp.Process] = []
         self.replaced = 0  # workers the watchdog replaced
+        self._spent: set[Connection] = set()  # (SEARCHB46) out of memory: replaced before the next task
+        self._dead: set[Connection] = set()  # (SEARCHB46) no engine could be started in this place: it gets no task
+        self.start_error = ""  # (SEARCHB46) why
         started = clock.now()
         for _ in range(self.size):
             conn, proc = self._spawn()
             self._conns.append(conn)
             self._procs.append(proc)
         self.boot_seconds = []
+        unstarted: list[int] = []
+        failed: WorkerError | None = None
         for index in range(self.size):
             for attempt in range(BOOT_RETRIES + 1):
                 try:
                     self.boot_seconds.append(self._receive(self._conns[index], self._procs[index]))
                     break
-                except WorkerDied:
-                    if attempt == BOOT_RETRIES:
-                        self.close()
-                        raise
+                except WorkerError as error:
+                    if attempt == BOOT_RETRIES or not (isinstance(error, WorkerDied) or out_of_memory(error)):
+                        failed = error
+                        unstarted.append(index)
+                        break
                     self._conns[index].close()
                     self._conns[index], self._procs[index] = self._spawn()
                     self.replaced += 1
+        if failed is not None:
+            # (SEARCHB46 row 1; THE USER: a partial build beats an empty one) one engine that can't start ended the whole
+            # run; the others go on, `size` counts them (Run.pool_started says it). None started: the error, as before
+            if len(unstarted) == self.size:
+                self.close()
+                raise failed
+            self.start_error = str(failed)
+            for index in reversed(unstarted):
+                self._procs[index].kill()
+                self._conns[index].close()
+                del self._conns[index], self._procs[index]
+            self.size = len(self._conns)
         self.startup_seconds = clock.now() - started
 
     def _spawn(self) -> tuple[Connection, mp.Process]:
@@ -221,16 +247,30 @@ class EnginePool:
         return parent, proc
 
     def _replace(self, conn: Connection) -> Connection:
-        """Kill a worker and boot a fresh one in its place; returns the new connection."""
+        """Kill a worker and boot a fresh one in its place; returns the new connection. (SEARCHB46 row 1) One that can't
+        start, tried BOOT_RETRIES more times, is marked dead (it gets no task) instead of ending the whole run."""
         index = self._conns.index(conn)
         self._procs[index].kill()
         self._procs[index].join(timeout=5)
         conn.close()
-        new_conn, proc = self._spawn()
-        self._receive(new_conn, proc)
-        self._conns[index], self._procs[index] = new_conn, proc
+        self._spent.discard(conn)
         self.replaced += 1
-        return new_conn
+        for _ in range(BOOT_RETRIES + 1):
+            try:
+                new_conn, proc = self._spawn()
+            except (OSError, MemoryError) as error:
+                self.start_error = f"{type(error).__name__}: {error}"
+                continue
+            self._conns[index], self._procs[index] = new_conn, proc
+            try:
+                self._receive(new_conn, proc)
+                return new_conn
+            except WorkerError as error:
+                self.start_error = str(error)
+                proc.kill()
+                proc.join(timeout=5)
+        self._dead.add(self._conns[index])
+        return self._conns[index]
 
     def broadcast(self, method: str, **kwargs: Any) -> list[Any]:
         """Run the same call on every worker (e.g. load a build) and return every result."""
@@ -285,6 +325,10 @@ class EnginePool:
         last_check = 0.0
 
         def dispatch(conn: Connection) -> None:
+            if conn in self._spent:  # (SEARCHB46: its engine ran out of memory)
+                conn = self._replace(conn)
+            if conn in self._dead:
+                return
             index = pending.pop(0)
             name, kwargs = tasks[index]
             conn.send(("task:" + name, kwargs))
@@ -294,6 +338,8 @@ class EnginePool:
         def finish(conn: Connection, result: Any) -> None:
             index = busy.pop(conn)
             heard.pop(conn, None)
+            if isinstance(result, WorkerError) and out_of_memory(result):
+                self._spent.add(conn)
             results[index] = result
             if on_result:
                 on_result(index, result)
@@ -336,7 +382,36 @@ class EnginePool:
                         fresh = self._replace(conn)
                         if pending and not cancelling:
                             dispatch(fresh)
+        if pending and not cancelling:  # (SEARCHB46: every worker's place is dead)
+            for index in pending:
+                results[index] = WorkerError(f"no PoB engine could be started: {self.start_error}")
         return results
+
+    def renew(self, size: int = 1) -> int:
+        """(SEARCHB46 row 1) Every worker ended and `size` fresh ones booted, so a task that failed is tried again on an
+        engine that holds nothing, with the idle engines' memory free. Returns how many started."""
+        self.close()
+        for conn in self._conns:
+            conn.close()
+        self._conns, self._procs = [], []
+        self._spent, self._dead = set(), set()
+        for _ in range(size):
+            try:
+                conn, proc = self._spawn()
+            except (OSError, MemoryError) as error:
+                self.start_error = f"{type(error).__name__}: {error}"
+                continue
+            self._conns.append(conn)
+            self._procs.append(proc)
+            try:
+                self._receive(conn, proc)
+            except WorkerError as error:
+                self.start_error = str(error)
+                proc.kill()
+                proc.join(timeout=5)
+                self._dead.add(conn)
+        self.size = len(self._conns) - len(self._dead)
+        return self.size
 
     def close(self) -> None:
         for conn in self._conns:

@@ -91,8 +91,8 @@ def test_run_orders_the_open_screen_by_relevance_when_switched_on(monkeypatch):
         seen: list[dict] = []
 
         class Pool:
-            def run_tasks(self, tasks, should_cancel=None, on_progress=None):
-                for _, args in tasks:
+            def run_tasks(self, tasks, should_cancel=None, on_progress=None, on_result=None):
+                for _, args in tasks if not seen else []:  # (SEARCHB46: the screen's own call, not its extension)
                     seen.extend(args["skeletons"])
                 return [[] for _ in tasks]
 

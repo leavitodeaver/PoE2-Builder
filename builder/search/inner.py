@@ -84,13 +84,15 @@ from builder.search.objective import (
     with_boss_recovery,
     with_life_es,
 )
-from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
+from builder.search.skeletons import Skeleton, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
 from builder.search.state import EPSILON, Build, OutOfTime, held_passive_ids, model_valued_supports
 from builder.search.tree import Tree
 from builder.search import tree as tree_module  # (SEARCHB35: MANA_FIRST_REJUDGE)
 from builder.search.usage import ANCESTRAL_BOND, Usage
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
+from builder.search import usable_gems  # (SEARCHB46 row 6: a skill the build can't use never counts)
+from builder.search import play_state  # (SEARCHB44: the delivered play, carried in the code)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
 
 KICK_TREE_POINTS = (6, 16)
@@ -1246,6 +1248,96 @@ def finish_note_entry(note: str) -> dict:
             "confidence": "LOW"}
 
 
+# (SEARCHB45; THE MANAGER's ruling 21 Dec 22:45 on SEARCHB44's question) finalize settles the state it delivers to rest and
+# delivers THAT reading, labelled, inside the hard end. Before, a finish whose last pass ended one settle short of rest
+# delivered the unrested number: run1fixed 93,988 / 93,916 / 93,390 for 94,439 / 94,398 / 93,842 at rest (POE2T36731,
+# 36732, 36738; SEARCHB44's sweep: 9 of 88 saved results sat more than 0.5% below their own at-rest reading, none more
+# than 0.5% above). POE2_SEARCH_DELIVER_AT_REST=0: as before
+DELIVER_AT_REST = os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "1") != "0"
+DELIVER_ROUNDS = 4  # settles at most (the four builds above rested in 1-2)
+
+
+def deliver_at_rest(search: "Search", hard: "FinalizeClock | None" = None, ahead: float = 0.0, each: float = 0.0,
+                    weigh: float = 0.0) -> dict | None:
+    """(DELIVER_AT_REST) The finished state settled until its DPS moves by under FINISH_REST, at most DELIVER_ROUNDS
+    rounds, before the play guide, the export and every reading of the result. Where that moved the DPS by more than
+    FINISH_REST, its Low Life factor and part-time uptimes are weighed again on the rested state. Never past the hard end:
+    `ahead` the seconds the steps after it need, `each` a settle's, `weigh` a weighing's. Not at rest when the rounds or
+    the time run out: the LOWEST state read is kept (the finish's own overcount guard). Returns {"from", "to", "readings",
+    "rested", "weighed", "cut"}, or None when off."""
+    build = search.build
+    if not DELIVER_AT_REST or not hasattr(build, "snapshot"):
+        return None
+
+    def fits(seconds: float) -> bool:
+        return hard is None or not hard.past(ahead + seconds)
+
+    def reading() -> float:
+        return build.objective.dps(build.stats)
+
+    start = reading()
+    if not fits(each):
+        return {"from": start, "to": start, "readings": [start], "rested": False, "weighed": False, "cut": True}
+    readings, states = [start], [build.snapshot()]
+    rested = weighed = cut = False
+    for _ in range(DELIVER_ROUNDS):
+        if not fits(each):
+            cut = True
+            break
+        mark = clock.now()
+        changed = search.settle()
+        each = max(each, clock.now() - mark)
+        readings.append(reading())
+        if not changed or abs(readings[-1] - readings[-2]) <= FINISH_REST * abs(readings[-2]):
+            rested = True
+            break
+        states.append(build.snapshot())
+    if not rested:
+        low = min(range(len(readings)), key=lambda i: readings[i])
+        if low != len(readings) - 1:
+            build.restore(states[low])
+    elif abs(readings[-1] - start) > FINISH_REST * abs(start) and fits(weigh + each):
+        search.weigh_life()
+        search.weigh_uptimes()
+        readings.append(reading())
+        weighed = True
+    build.score = build.objective.score(build.stats)
+    return {"from": start, "to": reading(), "readings": readings, "rested": rested, "weighed": weighed, "cut": cut}
+
+
+def rest_row(rest: dict) -> str:
+    """deliver_at_rest's row in finalize's trace."""
+    if rest["rested"]:
+        return (f"settled to rest: DPS {rest['from']:,.0f} -> {rest['to']:,.0f} ({len(rest['readings']) - 1 - rest['weighed']} "
+                "settle(s)" + (", its part-time effects weighed again" if rest["weighed"] else "") + ")")
+    if len(rest["readings"]) == 1:  # (nothing was read again, so this says nothing about whether the finish was at rest)
+        return f"settle to rest: not run, past the run's time limit (DPS {rest['to']:,.0f} delivered as the finish left it)"
+    return (("not settled to rest: the run's time limit" if rest["cut"] else f"still moving after {DELIVER_ROUNDS} settles")
+            + f" (DPS {' -> '.join(f'{r:,.0f}' for r in rest['readings'])}; {rest['to']:,.0f} delivered)")
+
+
+def rest_entry(rest: dict | None, finish_note: str | None) -> dict | None:
+    """(DELIVER_AT_REST) The label of a delivered number the settle moved by more than FINISH_REST, as an assumption
+    entry; None where it didn't move (or the finish's own note says it: rest_note)."""
+    if not rest or finish_note or abs(rest["to"] - rest["from"]) <= FINISH_REST * abs(rest["from"]):
+        return None
+    return {"label": "Settled to rest at the end" if rest["rested"] else "Not at rest at the end",
+            "value": f"{rest['from']:,.0f} -> {rest['to']:,.0f} DPS",
+            "basis": "the last finishing pass ended before the models stopped moving, so the same build was applied again "
+                     + ("until its DPS moved by under 0.1%; that reading is the one shown" if rest["rested"] else
+                        "and still moved; the lowest reading is the one shown"),
+            "confidence": "MEDIUM" if rest["rested"] else "LOW"}
+
+
+def rest_note(note: str | None, rest: dict | None) -> str | None:
+    """(DELIVER_AT_REST) finish_to_rest's note with what the delivered state reads at rest, so the number it calls
+    "shown" is the delivered one."""
+    if not note or not rest or abs(rest["to"] - rest["from"]) <= FINISH_REST * abs(rest["from"]):
+        return note
+    return (f"{note}; that state then settled" + (" to rest" if rest["rested"] else ", still moving,")
+            + f" and reads {rest['to']:,.0f} DPS, the number delivered")
+
+
 FEEDER_LABEL = "Feeder (search)"
 FILL_FINALIZE_RATIO = 1.5  # (SEARCH34) the open-socket fill's time, at most this x finalize's own (LOW, a time budget)
 # (SEARCH35; SEARCH34's ranked list, item 5: the search stalls in the Uhtred's Augury set on 2b75b seeds 1 / 4, and the
@@ -1929,7 +2021,8 @@ class Search:
         build.phase = "seed"
         filters = ctx.compiled.filters
         seed_xml = codes.decode(ctx.request.seed_code)
-        loaded = build.call("loadXml", xml=seed_xml)
+        play = play_state.of_xml(seed_xml)  # (SEARCHB44: the play a tool-made code carries; put on before the resolve below)
+        loaded = build.call("loadXml", xml=play_state.without(seed_xml))
         # (PARSE2) an item whose base this engine's PoB data lacks: PoB's load drops it silently (ItemsTab.lua 1276);
         # each is now said, with its slot and base (the bridge's skippedItems)
         self.seed_notes.extend(import10.skipped_item_notes(loaded))
@@ -1976,10 +2069,9 @@ class Search:
                                    fullDPS=True)["index"]
             notes.append(f"added {sk.main_skill} as the main skill (your code doesn't have it)")
         notes += fold_granted_twins(build)  # (GEM59, A51-20)
+        usable_gems.fit_character(self)  # (SEARCHB46 row 6)
         cap = ctx.request.max_buttons
-        buttons = [g for g in build.groups() if g["enabled"] and not g["fromItem"] and g["gems"]
-                   and not g["main"] and g["gems"][0]["name"] in ctx.gems and is_button(ctx.gems[g["gems"][0]["name"]])]
-        for group in buttons[max(0, (cap or len(buttons) + 1) - 1):] if cap else []:
+        for group in usable_gems.buttons_off(build.groups(), ctx, sk.main_skill, set(ctx.request.require.skills), cap):
             build.set_group(index=group["index"], enabled=False)
             notes.append(f"switched {group['gems'][0]['name']} off (button cap {cap})")
         if not sk.swap:
@@ -2089,6 +2181,12 @@ class Search:
         self.problems += [f"required passive {n} isn't reachable" for n in self.tree.allocate_required(sk.class_name)]
         if trimmed := self.tree.trim_to_budget():
             notes.append(f"removed {trimmed} passive(s) over a level {ctx.level} character's points")
+        if play:
+            # (SEARCHB44, an UNDERCOUNT) a Continue run's or pasted tool code's start is the build as it was DELIVERED: without
+            # its play run1fixed's 98,919 read 81,714, the floor the run is held to (play_state's note)
+            dropped = play_state.put(self, play)
+            notes.append("started from the play this code was delivered with (" + play_state.words(play).rstrip(".") + ")"
+                         + (f"; not kept, no use of it here: {', '.join(dropped)}" if dropped else ""))
         self.resolve()
         self.gems.choose_active_skill()
         if quests:
@@ -2572,6 +2670,14 @@ class Search:
                     "vaal_blood_ground", "bf_rates",
                     "plunge_blood_ground",  # (MECHR14: Blade Plunge's Blood Ground, read a round behind)
                     "blood_pool_ground")  # (GEMR38: Blood Pool's (DoT, uptime), for mech-r1's Blood Fever)
+    # (SEARCHB45; POE2T36735, THE USER's build: a finish step stopped inside its 5 m distance trial, the 2 m build restored,
+    # and its conditions still read "the boss 5 m away, outside your Presence") the play choices and the conditions' own
+    # record, carried with the state: a restore used to keep the rejected trial's. The conditions go back before the
+    # after_load hooks, so Conditions.sync (which reads the values from PoB's config) finds the state's own evidence, off
+    # values and distance. CONDITION_FIELDS' last three say which boss shares the config holds (Conditions.resolve writes
+    # one only when it differs)
+    PLAY_FIELDS = ("moving_scales", "moving_main", "curse_lapse", "remnant_skip", "communion_feed", "roll_pace")
+    CONDITION_FIELDS = ("active", "distance", "moving", "stationary_off", "freeze_share", "stop_written", "chill_written")
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "full_set", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
@@ -2581,6 +2687,9 @@ class Search:
         return copy.deepcopy({
             "objective": {k: getattr(objective, k, None) for k in self.SCORING_FIELDS},
             "assumptions": {k: getattr(assumptions, k) for k in self.ASSUMPTION_FIELDS},
+            "play": {k: getattr(objective, k) for k in Search.PLAY_FIELDS if hasattr(objective, k)} if CARRY_PLAY else None,
+            "conditions": {k: getattr(conditions, k) for k in Search.CONDITION_FIELDS if hasattr(conditions, k)}
+            if CARRY_PLAY else None,
             "uptimes": conditions.uptimes, "found_uptimes": getattr(conditions, "found_uptimes", None),
             "uptime_cache": self.uptime_cache, "uptime_floor": self.uptime_floor, "uptime_rows": self.uptime_rows,
             "uptime_groups": getattr(self, "uptime_groups", None) or {},  # (SEARCH54)
@@ -2601,6 +2710,13 @@ class Search:
             setattr(self.build.objective, k, v)
         for k, v in saved["assumptions"].items():
             setattr(self.assumptions, k, v)
+        for owner, fields, kept in ((self.build.objective, Search.PLAY_FIELDS, saved.get("play")),
+                                    (self.conditions, Search.CONDITION_FIELDS, saved.get("conditions"))):  # (SEARCHB45)
+            for k in fields if kept is not None else ():
+                if k in kept:
+                    setattr(owner, k, kept[k])
+                else:
+                    vars(owner).pop(k, None)  # (the state never had it)
         self.conditions.uptimes = saved["uptimes"]
         if saved["found_uptimes"] is not None:
             self.conditions.found_uptimes = saved["found_uptimes"]
@@ -2687,7 +2803,20 @@ class Search:
             self.tree_rebuilt = bool(line.get("tree_rebuilt"))
             self.fill_seen = [list(k) for k in line.get("fill_seen") or []]
             self.idle = {k: list(v) for k, v in (line.get("idle") or {}).items()}
+        self.fold_twins()
         self.gear.sync_flasks()
+
+    def fold_twins(self) -> bool:
+        """(SEARCHB46 row 3, an OVERCOUNT: THE USER's build delivered at 139,088, 136,375 from its own code) A granted
+        skill the build also holds as a written group (an import's, with its supports) is one skill in game: setup_seed
+        folds the pair (GEM59, fold_granted_twins). But PoB makes a granted group anew, switched on, whenever its source
+        is taken again (CalcSetup: the ascendancy step moving off the node and back), so the pair came back in the
+        search; include_granted then put the copy in Full DPS and Herald of Chayula counted twice (5,390 beside 2,695;
+        POE2T36886). Folded again at every load of a line's state and before a granted group may join Full DPS. True if
+        a copy was switched off."""
+        notes = fold_granted_twins(self.build)
+        self.seed_notes.extend(n for n in notes if n not in self.seed_notes)
+        return bool(notes)
 
     SETTLE_ROUNDS = 10  # (settle_still: the boss's Freeze on you settles in 3-4, MECHC40's probe POE2T3739)
 
@@ -6059,10 +6188,10 @@ class Search:
             # choose_moving, right after, chooses again)
             conditions.moving = False
             conditions.stationary_off = None
-            self.settle()
+            Search.settle_arm(self)
             still = self.build.score
             conditions.stationary_off = "moving scored better"
-            self.settle()
+            Search.settle_arm(self)
             if self.build.score < still:
                 conditions.stationary_off = None
                 self.settle()
@@ -6070,6 +6199,22 @@ class Search:
         if conditions.stationary_off != before:
             self.settle()
         return conditions.stationary_off != before
+
+    def settle_arm(self) -> None:
+        """(SEARCHB45, an UNDERCOUNT) One arm of the standing / walking trial settled until its DPS moves by under
+        FINISH_REST of itself: at least ARM_SETTLES rounds, at most distance_settles where that is more (the finish). One
+        settle runs the models once, on numbers the OTHER arm left (choose_roll_pace's note), so the scales walk_held reads
+        from the two arms rested on two half-moved readings. THE USER's build (POE2T36741): Full DPS standing 117,953 after
+        one settle, 125,636 at rest; walking 168,789, then 155,367; the main's standing share x0.597-0.709 for x0.826."""
+        build = self.build
+        last = None
+        for _ in range(max(ARM_SETTLES, getattr(self, "distance_settles", 1))):
+            if not self.settle():
+                break
+            now = build.objective.dps(build.stats)
+            if last is not None and abs(now - last) <= FINISH_REST * abs(last):
+                break
+            last = now
 
     def choose_moving(self) -> bool:
         """Walking while using skills is the player's choice (MECH86's conditionMoving; the manager's routing, SEARCH28): a
@@ -6090,11 +6235,11 @@ class Search:
                 self.settle()
             return before
         conditions.moving = False
-        self.settle()
+        Search.settle_arm(self)
         standing, standing_dps = self.build.score, self.build.objective.dps(self.build.stats)
         still = dict(self.build.stats)
         conditions.moving = True
-        self.settle()
+        Search.settle_arm(self)
         held = Search.walk_held(self, still) if WALK_PER_SKILL else []  # (a stand-in search too)
         walking, walking_dps = self.build.score, self.build.objective.dps(self.build.stats)
         if walking <= standing + EPSILON:
@@ -7374,6 +7519,7 @@ class Search:
         granted = getattr(build.ctx, "all_gems", None)
         if not GRANTED_PRESS or not build.objective.full or not granted:
             return False
+        self.fold_twins()  # (SEARCHB46 row 3: never the second copy of a skill the build holds as its own group)
         kept = False
         # (SEARCH51; the manager 30 Nov: "search time is search strength") a trial that failed is not run again on an
         # unchanged build: the finish passes (finish_to_rest) call this on a build that often hasn't moved since, and
@@ -8407,10 +8553,13 @@ def screen_feeder(search: "Search", seconds: float = None) -> dict:
                     "ranked": [{k: r.get(k) for k in ("name", "ranked_dps", "skipped")} for r in row.get("ranked") or []]}}
 
 
-def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], seconds_each: float = 3.0) -> list[dict]:
-    """Main-skill DPS with a starting weapon and greedy supports, no tree: a cheap shortlist."""
+def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], seconds_each: float = 3.0,
+                keep_build: bool = False) -> list[dict]:
+    """Main-skill DPS with a starting weapon and greedy supports, no tree: a cheap shortlist. `keep_build`: the best
+    damaging setup's entry carries its build ("build", SEARCHB46: what the run delivers if nothing later finishes)."""
     use_cpu_clock(payload, engine)
     from builder.pob.pool import Cancelled
+    from builder.search.partial_build import keep_best
 
     results = []
     for skeleton in skeletons:
@@ -8461,9 +8610,13 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
                             "score": build.score, "work": clock.now() - started, **fed,
                             # (SEARCHD12: a minion-damage request ranks by the minions' share: screen_rank.minion_rank)
                             "minion": per_second(build.stats, "Minion."), "player": per_second(build.stats)})
+            if keep_build:
+                keep_best(search, results)
         except Cancelled:
             if ready and SCREEN_PARTIAL and (entry := screen_partial_entry(search, skeleton, started)) is not None:
                 results.append(entry)
+                if keep_build:
+                    keep_best(search, results)
             break
         except Exception as error:  # a skill PoB can't set up is simply not shortlisted
             results.append({"skeleton": skeleton, "dps": 0.0, "value": 0.0, "score": float("-inf"), "error": str(error)[:300],
@@ -8761,13 +8914,19 @@ def heartbeat(report: Any, build: "Build") -> Callable[[Any], None] | None:
 # them, so a re-score of the delivered build reproduces the delivered play. The play guide already reads the delivered
 # search's own choices (it never re-runs press_round). POE2_SEARCH_FRESH_PRESS=0: fresh_score chooses its own (before)
 FRESH_PRESS = os.environ.get("POE2_SEARCH_FRESH_PRESS", "1") != "0"
+# (SEARCHB45) a snapshot carries the play and the conditions' record (Search.PLAY_FIELDS, CONDITION_FIELDS). 0: as before
+CARRY_PLAY = os.environ.get("POE2_SEARCH_CARRY_PLAY", "1") != "0"
+ARM_SETTLES = max(1, int(os.environ.get("POE2_SEARCH_ARM_SETTLES", "2")))  # (SEARCHB45: Search.settle_arm; 1: as before mid-search)
 
 
-def apply_press_choices(search: "Search", press: dict) -> list[str]:
+def apply_press_choices(search: "Search", press: dict, play: dict | None = None) -> list[str]:
     """(FINALIZE5) Put the delivered press choices `press` on `search`'s objective (Search.press_sync keeps those whose
     skill has a press row here) and settle the build on them (to rest, DISTANCE_SETTLES at most), then the Life and
-    uptime weighting, as finalize's last steps run. Returns the names it couldn't keep (no press row in this build)."""
+    uptime weighting, as finalize's last steps run. Returns the names it couldn't keep (no press row in this build).
+    (SEARCHB44) `play`: the rest of the delivered play (play_state.of_xml), the boss distance first, put on with them."""
     build = search.build
+    if play:
+        play_state.put(search, {**play, "press": dict(press)})
     setattr(build.objective, PRESS_CHOICES, dict(press))
     search.press_sync()
     kept = press_choices(build)
@@ -8856,8 +9015,12 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
     fresh.weigh_uptimes()
     if fresh.gems.refresh_infused():
         fresh.weigh_uptimes()
-    if press is not None and FRESH_PRESS and press != press_choices(build):  # (FINALIZE5: the delivered play)
-        fresh.press_dropped = apply_press_choices(fresh, press)
+    play = play_state.of_xml(xml) if FRESH_PRESS else None  # (SEARCHB44: the whole delivered play, from the code itself)
+    if press is None and play:
+        press = play.get("press") or {}
+    if press is not None and FRESH_PRESS and (press != press_choices(build)  # (FINALIZE5: the delivered play)
+                                              or (play and {**play, "press": press} != {"press": {}, **play_state.read(fresh)})):
+        fresh.press_dropped = apply_press_choices(fresh, press, play) if play else apply_press_choices(fresh, press)
         if out is not None:
             out["press_dropped"] = list(fresh.press_dropped)
     return build.objective.dps(build.stats)
@@ -10670,9 +10833,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
 
     stops = OWN_PASS_STOPS and HARD_TAIL and hard.end is not None and TAIL_LOOKAHEAD and bool(light)
     pass_cut: list[str] = []
+    # (SEARCHB45: deliver_at_rest's settles, read from the reapply check's own cost)
+    rest_seconds = float(light.get("re-settle", 0.0) or 0.0) if DELIVER_AT_REST and TAIL_LOOKAHEAD else 0.0
 
     def pass_owe() -> float:  # (PERF187 row 1: the export and re-settle after the pass, and the pass's own uptime weigh)
-        return owed(light, "finish pass") + float(pass_rows.get("uptimes", 0.0))
+        return owed(light, "finish pass") + float(pass_rows.get("uptimes", 0.0)) + rest_seconds
 
     def stopped(name: str, fn):  # (PERF187 row 1: OWN_PASS_STOPS)
         if not stops:
@@ -10704,10 +10869,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if promise.go("finish passes"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("finish passes"):
             finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
-                           ahead=(one_pass + owed(light, "finish pass")
+                           ahead=(one_pass + owed(light, "finish pass") + rest_seconds  # (SEARCHB45: deliver_at_rest after it)
                                   if TAIL_LOOKAHEAD else 0.0),  # (FINALIZE6: one pass and the export after it)
                            # (FINALIZE9, A67-219: the confirm pass runs only if a SLOW pass and the export still end by the hard end)
-                           confirm_ahead=(float(light.get("confirm pass", one_pass) or 0.0) + owed(light, "finish pass")
+                           confirm_ahead=(float(light.get("confirm pass", one_pass) or 0.0) + owed(light, "finish pass") + rest_seconds
                                           if TAIL_LOOKAHEAD else 0.0))
     promise.mark(PROMISE_FINISHED)  # (PERF191 row 3: the guarded state; no mark once the promise has fired)
     finish_here = max(0, int(getattr(search, "finish_passes", 1) or 1) - 1)  # (FINALIZE5: the passes run just now)
@@ -10744,12 +10909,22 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if emptied := search.gear.empty_charm_trials():  # (SLOTS1: Sacred Flow / Magnum Opus value an empty charm slot)
         search.seed_notes.extend(emptied)  # (a charm only a build code put there: what was taken out of it, and why)
         trace.append(["charms off for empty-slot value", round(build.score, 4)])
+    if usable_gems.fit(search):  # (SEARCHB46 row 6: a skill the build can't use never counts)
+        search.weigh_uptimes()
+        trace.append(["usable gems", round(build.score, 4)])
     search.gems.meta_candidates()  # the Meta gems the search can't propose yet, with why, for the result
     trace.append(["sync / meta notes", round(build.score, 4)])  # (SEARCH64: the steps' costs to here)
     budget_notes = search.gems.family_guard()  # (SEARCH71, R102-17: never two supports of one family on a skill)
     budget_notes += search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
+    rest = None
+    if promise.fired is None:  # (SEARCHB45: the state delivered settled to rest, before anything reads it)
+        rest = deliver_at_rest(search, hard, owed(light, "finish pass"), rest_seconds / REAPPLY_ROUNDS,
+                               parts.get("uptimes", 0.0) / max(1, finish_here))
+        if rest is not None:
+            trace.append([rest_row(rest), round(build.score, 4)])
+            search.finish_note = rest_note(search.finish_note, rest)
     play, open_sockets = [], []  # (PERF191 row 3: no rows when the promise skips the guide)
     if promise.go("play guide"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("play guide"):
@@ -10765,6 +10940,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
 
     if note := quest_nodes.note(facts.get("passives") or []):
         xml = codes.with_note(xml, note)
+    xml = play_state.write(xml, play_state.read(search))  # (SEARCHB44: the delivered play, which PoB's XML can't hold)
     code = codes.encode(xml)
     # (PBEXPORT10, the manager 18 Dec 03:51) the code the user copies into PoB: without the tool-only item lines real PoB
     # can't read (codes.user_xml); `code` keeps them for the reload check, rescoring and continuing a search. (06:01) A
@@ -10860,6 +11036,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions += result_rows_10(build, equipped, build.ctx.data.mods)
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
+    if (row := rest_entry(rest, getattr(search, "finish_note", None))) is not None:  # (SEARCHB45)
+        assumptions.append(row)
     if getattr(search, "finish_cycle_note", None):  # (FIXUP13, A67-505)
         assumptions.append({"label": "The finish's models alternate", "value": search.finish_cycle_note,
                             "basis": "the delivered state was probed with the models applied again and moved; the lowest "
@@ -10902,7 +11080,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "ascendancy_nodes": ascendancy_node_names(build, facts),
         "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),
         "finish_at_rest": getattr(search, "finish_at_rest", True),
-        "finish_note": getattr(search, "finish_note", None),
+        "finish_note": getattr(search, "finish_note", None), "delivered_rest": rest,  # (SEARCHB45)
         "finish_cycle": getattr(search, "finish_cycle", None), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
         "unloadable_gems": dict(getattr(build, "unloadable_gems", None) or {}),  # (SEARCH73, A67-105: Run's row)
         "recalc_failed": dict(getattr(build, "recalc_failed", None) or {}),  # (PARSE2: Build._recalc_failed, Run's row)

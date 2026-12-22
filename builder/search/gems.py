@@ -20,6 +20,7 @@ from typing import Callable
 
 from builder import clock, preview, rules10
 from builder.pob.engine import PobError
+from builder.search import minion_counts  # (SEARCHB46 row 4)
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, gem_group_limit, gem_of
 from builder.search.objective import main_dps
@@ -3070,8 +3071,8 @@ class Gems:
             for (score, _), group in zip(scored, own + cursed):
                 if score > build.score + EPSILON and (best is None or score > best[0]):
                     best = (score, "remove", group["index"])
-        if best is None:
-            return self.relevel_added()
+        if best is None:  # (SEARCHB46 row 4: then more of the persistent minions the build has, with the Spirit left)
+            return minion_counts.fill(self, spare_floor, takeback_snapshot) or self.relevel_added()
         before = build.score
         if best[1] == "swap":
             return self.commit_companion_swap(*best[2], before)
@@ -3763,6 +3764,7 @@ class Gems:
         # (SEARCH69; COV78's bt01 F3 via the manager 9 Dec 05:37: Tamed Companion 7 and Cast on Dodge 12 at 400 divines, and
         # nothing said why) every other player skill gem under GEM_LEVEL gets a row naming what holds it: the next
         # level's attribute or character level (the build's Dex 50 there), else the relevel's own choice
+        young = []  # (SEARCHB46 row 6: gems only the character's level holds: one row for them all)
         for group in self.build.groups():
             if group.get("fromItem"):
                 continue
@@ -3775,9 +3777,13 @@ class Gems:
                     row = self.held_row(gem["name"], gem["level"])
                 except Exception:  # (a reading aid: never stops the result)
                     row = None
-                if row:
+                if row and row.partition(" needs ")[2].startswith("character level "):
+                    young.append(f"{gem['name']} {gem['level']}")
+                elif row:
                     rows[key] = row
-        return list(dict.fromkeys(rows.values()))
+        if young:
+            rows[(None, "")] = (f"{', '.join(dict.fromkeys(young))}: the highest a level {self.ctx.level} character can use")
+        return [*dict.fromkeys(rows.values()), *(getattr(self.build, "usable_notes", None) or [])]
 
     def held_row(self, name: str, level: int) -> str | None:
         """(SEARCH69) Why skill gem `name` sits at `level` under GEM_LEVEL: the next level's requirement the build doesn't
@@ -3987,11 +3993,15 @@ class Gems:
     def optimize_persistent(self, deadline: float, rounds: int = 6) -> bool:
 
         improved = self.item_spirit_off(deadline) if ITEM_SPIRIT_OFF else False
-        for _ in range(rounds):
-            if clock.now() > deadline or not self.persistent_round():
-                break
-            improved = True
-        return improved
+
+        def again() -> bool:
+            gained = False
+            for _ in range(rounds):
+                if clock.now() > deadline or not self.persistent_round():
+                    break
+                gained = True
+            return gained
+        return minion_counts.refit(self, again, takeback_snapshot) or improved  # (SEARCHB46 row 4)
 
     def item_spirit_off(self, deadline: float) -> bool:
         """(SEARCH36; the manager's 02:45 22 Nov, R45-6b) An item-granted group PoB reserves Spirit for (a unique's
