@@ -3382,6 +3382,86 @@ function bridge.installWeaponParryOffHand()
 	end
 end
 
+-- (MECHR65, AUDIT109 A67-553: an OVERCOUNT with Attack Speed or a fast weapon) "This Skill's Attack Speed cannot be modified"
+-- (attack_speed_cannot_be_modified): the skill has its own attack time (its level's attackTime: Perfect Draw 1.5 s, Supercharged
+-- Slam 0.85 s), and PoB maps nothing for the stat (checked: the 27491293 overlay's SkillStatMap and Data/Skills, vendor PoB's
+-- Modules; second source: the stat's own text in skill_stat_descriptions.lua). PoB timed the main hand by the weapon x Attack
+-- Speed (it reads attackTime on its off-hand pass alone): a main Perfect Draw read 1,955 / 2,905 / 3,883 DPS at +0 / 50 / 100%
+-- increased Attack Speed (real PoB POE2T37180). Here, while calcs.offence runs such a skill, its weapon's AttackRate is
+-- 1000 / attackTime and its Speed modifiers count nothing, so its rate, its costs a second and a side copy's presses all follow.
+-- (calcs.perform makes a new skillModList each time, so the skill's own list is changed here, not where it is built.)
+-- Action Speed (MEDIUM, UNVERIFIED): a bonus isn't counted ("cannot be modified", as GEMR21 reads Supercharged Slam), a Slow on
+-- you still slows it: the lower reading of each. Stampede carries the stat with no attackTime: its use is timed by movement
+-- speed (models.stampede_use_time). POE2_FIXED_ATTACK_TIME=0: PoB's, as before.
+function bridge.fixedAttackTime(activeSkill)
+	local known = bridge.fixedAttackTimeKnown or { }
+	bridge.fixedAttackTimeKnown = known
+	local effect = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+	if not effect then
+		return nil
+	end
+	if known[effect] == nil then
+		known[effect] = false
+		for _, set in ipairs(effect.statSets or { }) do
+			for _, stat in ipairs(set.stats or { }) do
+				known[effect] = known[effect] or stat == "attack_speed_cannot_be_modified"
+			end
+		end
+	end
+	local own = known[effect] and activeSkill.skillData and tonumber(activeSkill.skillData.attackTime)
+	return own and own > 0 and own or nil
+end
+
+function bridge.installFixedAttackTime()
+	local calcs = require("Modules.CalcBase")
+	if bridge.fixedAttackTimeInstalled or not calcs or not calcs.offence
+			or bridge_env("POE2_FIXED_ATTACK_TIME") == "0" then
+		return
+	end
+	bridge.fixedAttackTimeInstalled = true
+	local offence = calcs.offence
+	calcs.offence = function(env, actor, activeSkill, ...)
+		local own = bridge.fixedAttackTime(activeSkill)
+		local list = own and activeSkill.skillModList
+		if not list or not actor then
+			return offence(env, actor, activeSkill, ...)
+		end
+		local sum, more, weapon, before = list.Sum, list.More, actor.weaponData1, activeSkill.skillData.attackTime
+		local rawSum, rawMore = rawget(list, "Sum"), rawget(list, "More")
+		list.Sum = function(self, modType, cfg, ...)
+			if select("#", ...) == 1 and (...) == "Speed" then
+				return 0
+			end
+			return sum(self, modType, cfg, ...)
+		end
+		list.More = function(self, cfg, ...)
+			if select("#", ...) == 1 and (...) == "Speed" then
+				return 1
+			end
+			return more(self, cfg, ...)
+		end
+		-- (calcs.offence multiplies a used skill's rate by Action Speed: a bonus is taken back out)
+		local action = actor.output and tonumber(actor.output.ActionSpeedMod) or 1
+		local time = own * math.max(action, 1)
+		if type(weapon) == "table" then
+			local mine = { }
+			for key, value in pairs(weapon) do
+				mine[key] = value
+			end
+			mine.AttackRate = 1000 / time
+			actor.weaponData1 = setmetatable(mine, getmetatable(weapon))
+		end
+		activeSkill.skillData.attackTime = time  -- (the off-hand pass)
+		local results = { n = 0 }
+		local function keep(...)
+			results = { n = select("#", ...), ... }
+		end
+		keep(offence(env, actor, activeSkill, ...))
+		list.Sum, list.More, actor.weaponData1, activeSkill.skillData.attackTime = rawSum, rawMore, weapon, before
+		return unpack(results, 1, results.n)
+	end
+end
+
 local wrappedPerform
 -- Spirit Vessel (Forgotten Warden's granted skill): a companion that uses copies of the Bear, Werewolf and Wyvern
 -- skills socketed with it, 20% more damage per different socketed skill. PoB has neither its monster nor a minion list
@@ -7754,6 +7834,7 @@ local function installDerived()
 	bridge.installLedgerWeaponBase()  -- (ITEMS24: a unique's anvil weapon row, base_variants.weapon_row_copies)
 	installLedgerSkill()
 	bridge.installWeaponParryOffHand()  -- (PBEXPORT9: the off-hand dagger's own Parry past PoB's shield check)
+	bridge.installFixedAttackTime()  -- (MECHR65, A67-553: Perfect Draw, Supercharged Slam: their own attack time)
 	bridge.installWeaponRows05()  -- (PBEXPORT9: PoB 0.5's own Runeforged Sturdy Crossbow row, overlay off)
 	installSpiritVessel()
 	bridge.installSocketCompanions()  -- (META1, R10: Demon Magus / Keeper of the Flame use their socketed skills)

@@ -49932,16 +49932,27 @@ STAMPEDE_POB_TIME = 1.0  # s: PoB's castTime for Stampede (act_str.lua), all at 
 # Slows (KeywordPopups JaggedGround: "Slows the movement speed of enemies in its area by 20%"; of the 16 "jagged" stats
 # none deals damage, jagged_ground_enemy_damage_taken_+% being a debuff; checked 26650308; UNVERIFIED: poe2db not
 # checked, AUDIT70 A67-78).
-STAMPEDE_START = 0.5  # s: the start animation (stampede.atl start_charge 0.5 s), at attack speed (UNVERIFIED)
+# (MECHR65, AUDIT109 A67-557; an OVERCOUNT with Attack Speed) In 1.0 the start is timed by movement speed too: the gem now
+# says "The speed of this Skill is affected by movement speed instead of Attack speed", without the older "Once you begin
+# your charge", and each of its sets carries "This Skill's Attack Speed cannot be modified" (attack_speed_cannot_be_modified;
+# the 27491293 overlay's StampedePlayer). So Attack Speed shortens nothing of it (stampede_start_by_move); the row keeps the
+# older reading. Its active_skill_base_attack_time_override 270 (ms) is read by nothing here: which part it times is UNVERIFIED.
+STAMPEDE_START = 0.5  # s: the start animation (stampede.atl start_charge 0.5 s)
 STAMPEDE_SLAM = 0.54  # s: the leaping Slam until the next action (stampede.atl lock_cancelling to 0.543 s; hit 0.498 s)
 STAMPEDE_SLAM_FULL = 1.25  # s: the Slam's whole end animation (the slow row)
 
 
-def stampede_use_time(pob_use: float, movement: float, run: float, start_by_move: bool = False,
+def stampede_start_by_move() -> bool:
+    """(MECHR65, A67-557: STAMPEDE_START's note) whether movement speed times Stampede's start too: 1.0's text."""
+    return rules10.on() and os.environ.get("POE2_FIXED_ATTACK_TIME", "1") != "0"
+
+
+def stampede_use_time(pob_use: float, movement: float, run: float, start_by_move: bool | None = None,
                       slam: float = STAMPEDE_SLAM) -> float:
-    """(MECHB115, R97) Seconds a Stampede use takes in game: the start at attack speed (read back from PoB's
-    `pob_use`, its castTime 1 s / attack speed) and the charge of `run` m and the Slam at movement speed (`movement`,
-    the multiplier); `start_by_move`: the row timing the start by movement speed too."""
+    """(MECHB115, R97) Seconds a Stampede use takes in game: its start, the charge of `run` m and the Slam at movement speed
+    (`movement`, the multiplier). `start_by_move` (None: stampede_start_by_move): False times the start by attack speed (read
+    back from PoB's `pob_use`, its castTime 1 s / attack speed), 0.5's reading."""
+    start_by_move = stampede_start_by_move() if start_by_move is None else start_by_move
     move = movement if movement > 0 else 1.0
     attack = STAMPEDE_POB_TIME / pob_use if pob_use > 0 else 1.0
     start = STAMPEDE_START / (move if start_by_move else attack)
@@ -49982,7 +49993,7 @@ def stampede_counts(sets: list[dict], step: float = STAMPEDE_STEP, short: float 
 
 
 def stampede_model(scored: str | None, sets: list[dict], dps: dict[str, float], movement: float = 1.0,
-                   free_runup: bool = True) -> tuple[list[dict], list[dict]]:
+                   free_runup: bool = True, action: float = 1.0) -> tuple[list[dict], list[dict]]:
     """(MECHB80) multi_set_model's Stampede: a DPS "more" of the Slam + the footstep impacts and patch explosions that
     reach the boss (stampede_counts) over the one set PoB scored; rows for the spacing, the explosion's area, a leap
     starting short and no run-up. (MECHB104) With STAMPEDE_RUNUP and not `free_runup`: the run-up's time charged and the
@@ -49991,7 +50002,7 @@ def stampede_model(scored: str | None, sets: list[dict], dps: dict[str, float], 
     if dps.get(scored or "", 0) <= 0:
         return [], []
     if STAMPEDE_RUNUP and not free_runup:
-        return stampede_runup(scored, sets, dps, movement)
+        return stampede_runup(scored, sets, dps, movement, action)
 
     def factor(counts: dict[str, float]) -> float:
         return sum(n * dps.get(label, 0.0) for label, n in counts.items()) / dps[scored]
@@ -50019,11 +50030,14 @@ def stampede_model(scored: str | None, sets: list[dict], dps: dict[str, float], 
 
 
 
-def stampede_runup(scored: str, sets: list[dict], dps: dict[str, float], movement: float) -> tuple[list[dict], list[dict]]:
+def stampede_runup(scored: str, sets: list[dict], dps: dict[str, float], movement: float,
+                   action: float = 1.0) -> tuple[list[dict], list[dict]]:
     """(MECHB104) Stampede with the run-up's time (see STAMPEDE_RUNUP above): the better of a run-up of the counts'
     radius (its DPS "more" + the run's seconds as TotalAttackTime) and the Slam alone, by damage per second of time.
     (MECHB115) With STAMPEDE_USE_TIME the use itself is the game's (stampede_use_time: the start at attack speed, the
-    charge and the Slam at movement speed) instead of PoB's 1 s / attack speed, the difference as TotalAttackTime."""
+    charge and the Slam at movement speed) instead of PoB's 1 s / attack speed, the difference as TotalAttackTime.
+    (MECHR65) `action`: PoB divides that added time by the build's Action Speed (CalcOffence: a used skill's Speed x
+    ActionSpeedMod), so the line holds the seconds x it (`movement` and PoB's Speed already count Action Speed)."""
     by = {x.get("label"): x for x in sets}
     speed = number((by.get(scored) or {}).get("Speed"))
     move = movement if movement > 0 else 1.0
@@ -50052,17 +50066,20 @@ def stampede_runup(scored: str, sets: list[dict], dps: dict[str, float], movemen
     added = seconds - use
     hits = sum(counts.values()) if take else 1.0  # (MECHBB6: the chosen play's hits a use, STAMPEDE_HITS' note)
     mods = ([with_per_use(raw_mod("DPS", "MORE", 100 * (more - 1), STAMPEDE), hits)] if abs(more - 1) > 1e-9 else []) + (
-        [raw_mod("TotalAttackTime", "BASE", added, STAMPEDE, tag=STAMPEDE_RUNUP_TAG)] if abs(added) > 1e-9 else [])
+        [raw_mod("TotalAttackTime", "BASE", added * (action if action > 0 else 1.0), STAMPEDE,
+                 tag=STAMPEDE_RUNUP_TAG)] if abs(added) > 1e-9 else [])
     attack = STAMPEDE_POB_TIME / use
     best = max  # (each row takes its own better play: the run-up or the Slam alone)
     rows = [f"the Slam alone (charge from beside the boss, {alone_t:.3f} s a use) x{alone:.3f}",
             f"a {run:.2f} m run-up x{ran:.3f} ({run_t:.3f} s a use with the walk back)",
             f"the run-up with no walk back (the boss coming to you) x{no_back:.3f}"]
     if STAMPEDE_USE_TIME:
-        start_move = (game(0.0, start_by_move=True), game(run, start_by_move=True) + back)
+        by_move = stampede_start_by_move()  # (MECHR65: the row is the other reading)
+        start_move = (game(0.0, start_by_move=not by_move), game(run, start_by_move=not by_move) + back)
         full = (game(0.0, slam=STAMPEDE_SLAM_FULL), game(run, slam=STAMPEDE_SLAM_FULL) + back)
         old = (use, use + charge + back)
-        rows += [f"the 0.5 s start timed by movement speed too (UNVERIFIED either way) "
+        rows += [("the 0.5 s start timed by attack speed (0.5's text) " if by_move else
+                  "the 0.5 s start timed by movement speed too (UNVERIFIED either way) ") +
                  f"x{best(rate(slam, start_move[0]), rate(with_run, start_move[1])):.3f}",
                  f"the Slam's whole {STAMPEDE_SLAM_FULL:g} s end animation (no cancel at 0.54 s) "
                  f"x{best(rate(slam, full[0]), rate(with_run, full[1])):.3f}",
@@ -50072,10 +50089,13 @@ def stampede_runup(scored: str, sets: list[dict], dps: dict[str, float], movemen
     rows += [f"footsteps {step:g} m apart, the run-up charged x{rate(factor(stampede_counts(sets, step)[0]), run_t):.3f}"
              for step in STAMPEDE_STEP_ROWS]
     parts = " + ".join(f"{counts[k]:.2f} x {k} {dps.get(k, 0.0):,.0f}" for k in MULTI_SET_SKILLS[STAMPEDE])
-    timing = (f"a use takes {STAMPEDE_START:g} s to start at attack speed x{attack:.3f} (read from PoB's {use:.3f} s) "
-              f"+ the charge at {STAMPEDE_CHARGE_SPEED:g} m/s + {STAMPEDE_SLAM:g} s of Slam, the charge and the Slam at "
-              f"movement speed x{move:.3f} ('Once you begin your charge, the use speed of this Skill is affected by "
-              f"movement speed instead of Attack speed', the gem; RESEARCH97 R96-3's timeline): {alone_t:.3f} s from "
+    timing = ((f"a use takes {STAMPEDE_START:g} s to start + the charge at {STAMPEDE_CHARGE_SPEED:g} m/s + {STAMPEDE_SLAM:g} s "
+               f"of Slam, all at movement speed x{move:.3f} ('The speed of this Skill is affected by movement speed instead "
+               f"of Attack speed', the 1.0 gem; RESEARCH97 R96-3's timeline): {alone_t:.3f} s from " if stampede_start_by_move()
+               else f"a use takes {STAMPEDE_START:g} s to start at attack speed x{attack:.3f} (read from PoB's {use:.3f} s) "
+               f"+ the charge at {STAMPEDE_CHARGE_SPEED:g} m/s + {STAMPEDE_SLAM:g} s of Slam, the charge and the Slam at "
+               f"movement speed x{move:.3f} ('Once you begin your charge, the use speed of this Skill is affected by "
+               f"movement speed instead of Attack speed', the gem; RESEARCH97 R96-3's timeline): {alone_t:.3f} s from ") +
               f"beside the boss against PoB's {use:.3f} s" if STAMPEDE_USE_TIME else
               f"PoB's use time {use:.3f} s (1 s / attack speed) taken as the Slam's")
     return mods, [{
@@ -50093,15 +50113,18 @@ def stampede_runup(scored: str, sets: list[dict], dps: dict[str, float], movemen
                   f"charging from beside it gives the Slam alone, x{alone:.3f}") if take else
                  (f"Charge from beside the boss (the Slam alone, {alone_t:.2f} s a use): x{alone:.3f}; a {run:.1f} m "
                   f"run-up adds footsteps but costs more time than it pays here: x{ran:.3f}"))
-                + ("; movement speed shortens every use (the charge and the Slam), attack speed only its 0.5 s start"
-                   if STAMPEDE_USE_TIME else ""),
-        "confidence": ("MEDIUM-LOW (RESEARCH97's timeline and the gem's text; whether the 0.5 s start scales with "
+                + ("" if not STAMPEDE_USE_TIME else "; movement speed shortens every use, attack speed nothing of it"
+                   if stampede_start_by_move() else
+                   "; movement speed shortens every use (the charge and the Slam), attack speed only its 0.5 s start"),
+        "confidence": ("MEDIUM-LOW (RESEARCH97's timeline and the gem's text; the run's speeds)"
+                       if STAMPEDE_USE_TIME and stampede_start_by_move() else
+                       "MEDIUM-LOW (RESEARCH97's timeline and the gem's text; whether the 0.5 s start scales with "
                        "attack speed UNVERIFIED; the run's speeds)" if STAMPEDE_USE_TIME else
                        "MEDIUM-LOW (the run's speeds and PoB's use time as the Slam's)")}]
 
 
 def multi_set_model(main: str | None, scored: str | None, sets: list[dict], movement: float = 1.0,
-                    free_runup: bool = True) -> tuple[list[dict], list[dict]]:
+                    free_runup: bool = True, action: float = 1.0) -> tuple[list[dict], list[dict]]:
     """A main skill whose one use performs several damaging stat sets (MULTI_SET_SKILLS), PoB scoring one: a DPS "more"
     of their summed TotalDPS over the scored set's. `sets`: the bridge's setRates for the main group's skill."""
     want = MULTI_SET_SKILLS.get(main or "")
@@ -50109,7 +50132,7 @@ def multi_set_model(main: str | None, scored: str | None, sets: list[dict], move
         return [], []
     dps = {s.get("label"): number(s.get("TotalDPS")) for s in sets}
     if main == STAMPEDE:  # (MECHB80: the use's sets at their hits on the boss, not one each; MECHB104: the run-up's time)
-        return stampede_model(scored, sets, dps, movement, free_runup)
+        return stampede_model(scored, sets, dps, movement, free_runup, action)
     if dps.get(scored, 0) <= 0 or any(dps.get(label, 0) <= 0 for label in want):
         return [], []
     more = sum(dps[label] for label in want) / dps[scored]

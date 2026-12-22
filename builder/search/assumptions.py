@@ -23942,13 +23942,14 @@ class Assumptions:
                                                   sum(speed * scale for speed, scale in uses), duration)
         return models.frostflame_plan(uses, share, how, duration)
 
-    def stampede_run(self, group: dict) -> tuple[float, bool]:
+    def stampede_run(self, group: dict) -> tuple[float, bool, float]:
         """(MECHB104) (the build's movement speed multiplier, whether Stampede's run-up is free) for multi_set_model:
-        free in a group holding Hollow Form (its images run, not the player: R73-2)."""
+        free in a group holding Hollow Form (its images run, not the player: R73-2). (MECHR65) + the build's Action Speed,
+        which PoB divides an added attack time by."""
         free = any(g.get("name") == models.HOLLOW_FORM for g in group.get("gems") or [])
-        movement = models.number(self.build.call("stats", fields=["EffectiveMovementSpeedMod"]).get(
-            "EffectiveMovementSpeedMod")) or 1.0
-        return movement, free
+        got = self.build.call("stats", fields=["EffectiveMovementSpeedMod", "ActionSpeedMod"])
+        movement = models.number(got.get("EffectiveMovementSpeedMod")) or 1.0
+        return movement, free, models.number(got.get("ActionSpeedMod")) or 1.0
 
     def multi_set_side(self, main: "models.Skill | None") -> tuple[list[dict], list[dict]]:
         """MECHB16: a MULTI_SET_SKILLS skill (Rolling Slam) in an enabled Full DPS group other than the main one: PoB

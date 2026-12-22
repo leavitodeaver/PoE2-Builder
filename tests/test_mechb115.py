@@ -14,6 +14,7 @@ SETS = [{"label": "Slam", "TotalDPS": 100.0, "Speed": 2.0, "AreaOfEffectRadius":
 def _on(monkeypatch):
     monkeypatch.setattr(models, "STAMPEDE_RUNUP", True)
     monkeypatch.setattr(models, "STAMPEDE_USE_TIME", True)
+    monkeypatch.setattr(models, "stampede_start_by_move", lambda: False)  # (0.5's text; 1.0's: the test at the end)
 
 
 def _time(mods):
@@ -213,3 +214,29 @@ def test_umbral_correction_never_takes_more_than_pob_counted():
     assert [m["value"] for m in mods] == [-3.0, -3.0]
     assert [m["value"] for m in models.umbral_presence_mods(notes)] == [-2.0, -2.0]  # (no count read: the notes')
     assert models.umbral_presence_mods([], 3.0) == []
+
+
+def test_no_attack_speed_shortens_stampede_in_1_0(monkeypatch):
+    """MECHR65, A67-557: "The speed of this Skill is affected by movement speed instead of Attack speed", and "This Skill's
+    Attack Speed cannot be modified": the 0.5 s start goes by movement speed too."""
+    monkeypatch.undo()
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert models.stampede_start_by_move()
+    for pob in (1.0, 1 / 1.5, 1 / 8):
+        assert models.stampede_use_time(pob, 1.3, 0.0) == pytest.approx((0.5 + 0.54) / 1.3)
+    rates = set()
+    for speed in (1.0, 2.0, 8.0):  # (PoB's DPS and rate both follow Attack Speed: the game's use rate does not)
+        sets = [dict(x, Speed=speed, TotalDPS=x["TotalDPS"] * speed) for x in SETS]
+        mods, notes = models.multi_set_model("Stampede", "Slam", sets, 1.0, False)
+        rates.add(round(_more(mods) * 100 / (1 / speed + _time(mods)), 2))
+        assert "attack speed nothing of it" in notes[0]["play"] and "0.5's text" in notes[0]["basis"]
+    assert max(rates) - min(rates) < 0.05
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert not models.stampede_start_by_move()
+
+
+def test_the_added_time_is_the_games_seconds_at_any_action_speed():
+    """MECHR65: PoB divides an added attack time by Action Speed, so the line holds the seconds times it."""
+    plain = _time(models.multi_set_model("Stampede", "Slam", SETS, 1.0, False)[0])
+    slowed = _time(models.multi_set_model("Stampede", "Slam", SETS, 1.0, False, 0.9)[0])
+    assert plain > 0 and slowed == pytest.approx(0.9 * plain, abs=1e-4)
