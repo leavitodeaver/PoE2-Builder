@@ -3672,11 +3672,12 @@ class Search:
             self.press_rows.setdefault(name, {}).setdefault("held_to_fight", now)  # (the rate it was chosen at)
         return steps
 
-    def press_round(self, deadline: float, only: set[str] | None = None) -> bool:
+    def press_round(self, deadline: float, only: set[str] | None = None, sure: bool = False) -> bool:
         """Choose how often the player presses each side skill with no cooldown or duration (PRESS_RATES), one skill at a
         time: each rate scored for real (settle: the models, conditions and Full DPS read the choice; the main skill
         loses the presses' time), the best kept, ties to the lower rate. The DPS with and without it go to the play guide
-        (press_guide_rows). True if the score rose."""
+        (press_guide_rows). True if the score rose. `sure` (PERF192, finalize's first round): the deadline ends the round only
+        once a skill has its rate, or each was tried."""
         self.fit_buttons()
         if not PRESS_ROUND:
             return False
@@ -3703,7 +3704,8 @@ class Search:
             self.press_passes_run += 1
             changed = False
             for name in sorted(found):
-                if clock.now() > deadline:
+                if clock.now() > deadline and not (sure and self.press_passes_run == 1
+                                                   and not any(press_choices(build).get(n) for n in found)):
                     break
                 if only is not None and name not in only:  # (SEARCH56: the side presses step rates its trial only)
                     continue
@@ -10005,11 +10007,12 @@ def press_first_end(scoring: "FinalizeClock", polish_end: float, owe: float) -> 
     every part-time effect the line had no ratio for): THE USER's build got no rate there, nor in the next round
     (past the hard end by then), so every step up to the granted presses measured, distanced and weighed a build that
     presses nothing (POE2T37060: 0 rates at 190 s and 786 s, then in 10 CPU s with no end 69,883 -> 133,220 DPS;
-    POE2T32161 the same three times). With the switch on: no end, as the granted presses' own round has none (include_granted):
-    it is bounded by the build's buttons, and a round that ends before its first trial leaves every later step a build that
-    presses nothing (the first form, the hard end less the steps still to come, passed at 145 s of a 300 s finish on a busy
-    PC: no rate, 47,609 DPS delivered, POE2T37076)."""
-    return float("inf") if press_first_on() else polish_end
+    POE2T32161 the same three times). With the switch on: the late rounds' own bound (press_end: the hard end less the
+    required steps still to come; none for a start's score), never before the polish's; and the round goes past it until a
+    skill has its rate (press_round's `sure`): on a busy PC it had passed at 145 s of a 300 s finish, before the first trial (no
+    rate, 47,609 DPS delivered, POE2T37076). With no end at all (POE2T37087) the first skill's rate took 59 CPU s and
+    47,603 -> 91,206 DPS, the other three 170 more and 92,226: they wait for the later rounds."""
+    return max(polish_end, press_end(scoring, owe)) if press_first_on() else polish_end
 
 
 def cpu_share(cpu_started: float, wall_started: float) -> float:
@@ -10794,7 +10797,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # The press rates on Full DPS (a pressed group's own damage counts now), then the groups again: one with no chosen
     # rate added nothing and stayed out
     # (PERF192 row 2: press_first_end's note; its end is the polish's own only with the switch off)
-    if search.step("press rates", search.press_round, press_first_end(scoring, deadline, owed(light, "press rates"))):
+    if search.step("press rates", search.press_round, press_first_end(scoring, deadline, owed(light, "press rates")), None,
+                   press_first_on()):
         search.include_in_full_dps()
     trace.append(["full dps", round(build.score, 4)])
     # A loaded state has no uptime weighting yet (objective.uptime_factor 1.0): 2b75e (POE2T653) loaded at 14.43 against

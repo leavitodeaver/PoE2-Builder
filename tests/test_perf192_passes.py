@@ -177,9 +177,33 @@ def test_the_first_press_round_ends_with_the_late_rounds_bound_only_with_its_swi
     monkeypatch.setenv("POE2_FINALIZE_PRESS_FIRST", "0")
     assert inner.press_first_end(hard, now + 50, 100.0) == now + 50  # (the polish's end, as before)
     monkeypatch.setenv("POE2_FINALIZE_PRESS_FIRST", "1")
-    # (POE2T37076: an end that has passed before the round's first trial chooses nothing: no end, whatever is owed)
-    assert inner.press_first_end(hard, now + 50, 100.0) == inner.press_first_end(hard, now, 280.0) == float("inf")
-    assert inner.press_first_end(none, now, 100.0) == float("inf")
+    assert inner.press_first_end(hard, now + 50, 100.0) == now + 200  # (the hard end less what is still owed)
+    assert inner.press_first_end(hard, now + 50, 280.0) == now + 50  # (never before the polish's)
+    assert inner.press_first_end(none, now, 100.0) == float("inf")  # (a start's score: no end)
+
+
+@pytest.mark.parametrize("sure, useful, tried", [(False, {"a", "b", "c"}, ""), (True, {"a", "b", "c"}, "a"), (True, {"b"}, "ab"),
+                                                 (True, set(), "abc")])
+def test_the_first_press_round_goes_on_past_its_end_until_one_rate_is_chosen(monkeypatch, sure, useful, tried):
+    """(POE2T37076 / 37087) its end had passed before the first trial: nothing was chosen, and every later step measured a build
+    that presses nothing. A round that finds no useful skill tries each once."""
+    chosen, asked = {}, []
+    nothing = lambda *a, **k: False  # noqa: E731
+    build = SimpleNamespace(score=1.0, stats={}, objective=SimpleNamespace(), restore=nothing)
+
+    def one(name, row, start):
+        asked.append(name)
+        if name in useful:
+            chosen[name] = 0.25
+            build.score += 1.0
+
+    search = SimpleNamespace(build=build, press_rows={}, fit_buttons=nothing, press_sync=nothing, settle=nothing,
+                             press_candidates=lambda: {n: {} for n in "cab"}, _press_one=one, time_over=lambda: 0.0,
+                             **{n: nothing for n in ("bypass_round", "command_round", "barrier_round", "totem_main_round", "parry_play_round",
+                                                     "consume_order_round", "upkeep_round", "press_fit_trim")})
+    monkeypatch.setattr(inner, "press_choices", lambda build: chosen)
+    inner.Search.press_round(search, inner.clock.now() - 100.0, None, sure)
+    assert "".join(asked) == tried
 
 
 def test_a_finish_pass_repeats_its_play_choices_only_when_something_moved(monkeypatch):
