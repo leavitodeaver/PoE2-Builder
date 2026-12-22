@@ -19031,8 +19031,10 @@ class Conditions:
         metres = None
         if any(s.name == models.PREDATORS_MARK for s in found):
             metres = number(self.build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(set())
-        _, notes = models.mark_model(found, models.at_paid(self.build, self.build.call(  # (R10 MODEL18)
-                                         "stats", fields=models.MODEL_FIELDS)), main,
+        from builder.search.assumptions import with_wolves  # (MECHR61)
+
+        _, notes = models.mark_model(found, with_wolves(self.build, models.at_paid(self.build, self.build.call(
+                                         "stats", fields=models.MODEL_FIELDS))), main,  # (at_paid: R10 MODEL18)
                                      [{"text": "Enemies you Mark take 1% increased Damage"}], metres,
                                      [models.Skill.of(s) for s in raw if s.get("disabled")],
                                      rates=getattr(self.build, "trigger_rates", None))

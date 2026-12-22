@@ -4088,6 +4088,49 @@ PREDATOR_RADIUS = 6.0
 # WolfLimit (Minions.lua WolfMinion), so its MinionPresenceCount leaves them out.
 SUMMON_WOLF = "Summon Wolf"
 WOLVES_ALLOWED_AT_LEVEL_1 = 4
+# (MECHR61, MECHR59's Open 2, an OVERCOUNT: a required Pounce alone read 401 DPS against 48 without it, POE2T36850) How
+# often the wolves are there. They were counted at their limit for the whole fight, but a wolf "follows you as long as it
+# lives" (ActiveSkills wolf_warcry_wolf, 27491293) and isn't a Reviving minion (no minion_base_resummon_time_ms or
+# Persistent type on WolfPounceSummonWolfPlayer), so one the boss kills is gone until the Mark's next Activation. Now:
+# the wolves you carry in (THE USER, 11 Nov: counted, labelled; none with bank.CARRY_IN off), each Killed at the rate the
+# boss's hits kill any minion of its Life and place (minion_boss_kills, as a Reviving one), and 2 back (1, +1 on a
+# Unique) an Activation: one a Pounce, and only as often as the build presses Cross Slash (a side Cross Slash with no
+# press rate gives none; before, having the gem was enough). WOLF_FIELD: the stats key Assumptions.wolf_field sets;
+# without it (a caller with no build) the limit, as before. Not read: heals and Guards on the wolves (LOW, an undercount).
+WOLF_FIELD = "_wolf_field"
+WOLVES_ALIVE = os.environ.get("POE2_WOLVES_ALIVE", "1") != "0"
+WOLVES_PER_ACTIVATION = 2  # (every boss preset is a Unique)
+CROSS_SLASH = "Cross Slash"
+
+
+def wolves_alive(limit: float, start: float, deaths: float, every: float, seconds: float,
+                 each: int = WOLVES_PER_ACTIVATION) -> float:
+    """The mean number of wolves alive over a fight of `seconds`: `start` at its beginning, each Killed `deaths` a second,
+    `each` summoned every `every` s (0 or infinite: never), never above `limit`. Exact: the chance of each count is
+    followed from one Activation to the next."""
+    top = int(number(limit) + 1e-9)
+    if top <= 0 or seconds <= 0:
+        return 0.0
+    chance = [0.0] * (top + 1)
+    chance[min(int(number(start) + 1e-9), top)] = 1.0
+    deaths = max(number(deaths), 0.0)
+    gap = every if every and 0 < every < math.inf else seconds
+    left, total = seconds, 0.0
+    while left > 1e-9:
+        step = min(gap, left)
+        stay = math.exp(-deaths * step)
+        area = (1.0 - stay) / deaths if deaths > 0 else step
+        total += sum(n * p for n, p in enumerate(chance)) * area
+        left -= step
+        after = [0.0] * (top + 1)
+        for n, p in enumerate(chance):
+            if p > 0:
+                for k in range(n + 1):
+                    after[min(k + each, top)] += p * math.comb(n, k) * stay ** k * (1.0 - stay) ** (n - k)
+        if step == gap and max(abs(a - b) for a, b in zip(after, chance)) < 1e-9:  # (settled: every gap the same)
+            return (total + sum(n * p for n, p in enumerate(after)) * area * left / gap) / seconds
+        chance = after
+    return total / seconds
 # Ferocious Roar (slice 7; model: roar_model, conditions.Conditions.roar_evidence) ----------------------------------------
 # Game files (build 26476662, FerociousRoarMetaPlayer): 1.1 s cast, 8 s cooldown; gains 200 centirage per enemy Power
 # (bear_warcry_gain_X_centirage_per_enemy_power, quality +5 per %); Empowers attacks, one per 8 Power (cap 64), to Break
@@ -5418,11 +5461,18 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
         held, consumed_by = dur, "Bloodhound's Mark's consumption on a Heavy Stun isn't rated (held its full duration)"
         if mark.name == PREDATORS_MARK:
             held, consumed_by = dur, "not consumed on a boss (only its death or Cross Slash consume it)"
-            if main is not None and main.name == "Cross Slash" and mark_hits(stats):  # (R10 MODEL19: its share)
-                held = min(1 / mark_hits(stats), dur)
+            field = stats.get(WOLF_FIELD) or {} if WOLVES_ALIVE else {}  # (MECHR61: WOLF_FIELD's note)
+            slashes = max(number(field.get("slashes")), 0.0)  # (a side Cross Slash's presses a second)
+            if main is not None and main.name == CROSS_SLASH and mark_hits(stats):  # (R10 MODEL19: its share)
+                slashes = mark_hits(stats)
+                held = min(1 / slashes, dur)
                 # (Pounce recast once consumed, cooldown allowing: MECH36, it went under the cooldown before)
                 period = max(period - dur + held, held, every)
                 consumed_by = "each Cross Slash that lands both gouges consumes it (assumed: every hit)"
+            elif slashes > 0:  # (MECHR61: a side one consumes it just the same; Pounce's own pace kept)
+                held = min(1 / slashes, dur)
+                consumed_by = (f"each Cross Slash that lands both gouges consumes it ({slashes:.3g} a second, "
+                               f"{field.get('slashes_how')}; assumed: every hit)")
             marked = min(1.0, held / period) if period and period != math.inf else 0.0
             minions = sum(number((s.minion or {}).get("limit")) for s in skills)
             wolf = next((s for s in skills if s.name == SUMMON_WOLF and s.group == mark.group), None)
@@ -5431,6 +5481,12 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 wolves = number(wolf.level_stats.get("number_of_wolves_allowed")) or WOLVES_ALLOWED_AT_LEVEL_1
                 wolves = max(0.0, wolves - number((wolf.minion or {}).get("limit")))  # (PoB's own count, 0, is in minions)
             near = 1 if metres is not None and metres <= PREDATOR_RADIUS else 0
+            most, again, lone = wolves, 0.0, 0.0
+            if wolves and field:  # (MECHR61: the wolves alive on average, not their limit)
+                start, deaths, seconds = (number(field.get(k)) for k in ("start", "deaths", "seconds"))
+                again = min(slashes, 1.0 / period) if slashes > 0 and period and period != math.inf else 0.0
+                wolves = wolves_alive(most, most * start, deaths, 1.0 / again if again > 0 else 0.0, seconds)
+                lone = wolves_alive(most, most * start, deaths, 0.0 if again > 0 else period, seconds)
             pob = min(PREDATOR_CAP, PREDATOR_PER_ENEMY * minions)
             game = min(PREDATOR_CAP, PREDATOR_PER_ENEMY * (minions + wolves + near)) * marked
             # PoB's own value (minions only, always on) taken out; the game's added as an enemy damage-taken line
@@ -5444,7 +5500,31 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                      f"{minions:g} minions (PoB's count of your minions at their limit, assumed all within 6 m of the "
                      f"boss; PoB never counts you); marked {marked:.0%} of the fight ({how}; held {held:.1f} s, "
                      f"{consumed_by})")
-            if wolves:
+            if wolf is not None and field and not most:  # (MECHR61: Pounce can't be used, so no wolf was ever summoned)
+                scales[SUMMON_WOLF] = 0.0
+            elif most and field:  # (MECHR61)
+                scales[SUMMON_WOLF] = wolves + number((wolf.minion or {}).get("limit"))
+                carry = (f"{most:g} carried in (THE USER, 11 Nov: they follow you through area transitions)" if start > 0 else
+                         "none carried in")
+                back = (f"{WOLVES_PER_ACTIVATION} back every {1 / again:.1f} s: Cross Slash's two gouges Activate the Mark "
+                        f"({slashes:.3g} presses a second, {field.get('slashes_how')}; at most one a Pounce; RESEARCH26 "
+                        "R26-50, MEDIUM-HIGH)" if again > 0 else
+                        "none back: only the Mark's Activation summons them, and the build presses no Cross Slash "
+                        f"({field.get('slashes_how')})")
+                other = (f"without Cross Slash: {lone:.2f}" if again > 0 else
+                         f"with a Cross Slash each Pounce: {lone:.2f}")
+                basis += (f"; plus {wolves:.2f} Pounce wolves alive on average* (of at most {most:g}, Summon Wolf's limit at "
+                          f"its level; {carry}; each dies {deaths:.3g} times a second to {field.get('deaths_how')}, over a "
+                          f"{seconds:,.0f} s fight; they don't revive; {back}). Rows: {other}; never dying, the old "
+                          f"reading: {most:g}. Their own hits count at that number* (LOW: each wolf's damage is PoB's Wolf "
+                          f"Companion; PoB's Full DPS counts one, counted x{scales[SUMMON_WOLF]:.2f})")
+                play = (f"Pounce, then Cross Slash the Marked boss with both gouges: each Activation summons "
+                        f"{WOLVES_PER_ACTIVATION} wolves. Without it: {lone:.1f} wolves on average (the ones you carry in, "
+                        f"until the boss kills them); with it: {wolves:.1f}." if again > 0 else
+                        f"Your Pounce wolves are the ones you carry in: {wolves:.1f} alive on average before the boss kills "
+                        f"them. Cross Slash after each Pounce (both gouges on the Marked boss) would summon 2 at a time: "
+                        f"{lone:.1f} on average.")
+            elif wolves:
                 carried = wolves + number((wolf.minion or {}).get("limit"))
                 # Their own hits (the user, 11 Nov: "Yes, count it labelled"): PoB's Full DPS counts the Wolf Companion
                 # once (its group's count, 1; its WolfLimit reads 0), so its entry counts x the carried number
@@ -5529,6 +5609,20 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                          f"x{more:.3f} of PoB's hit (\"up to 100% more damage ... based on the percentage of target's "
                          f"Heavy Stun buildup caused by Blood Loss\": {share_how}; read as linear, MEDIUM, RESEARCH36 "
                          f"R36-19; PoB applies none of it): x{scales[BLOOD_EXPLOSION]:.3f} of PoB's entry")
+        others = next((s for s in skills if s.name == SUMMON_WOLF), None) if mark.name != PREDATORS_MARK else None
+        field = stats.get(WOLF_FIELD) if WOLVES_ALIVE else None
+        if others is not None and field:  # (MECHR61: another Mark is the one counted; PoB's Full DPS counts one wolf all fight)
+            most = number(others.level_stats.get("number_of_wolves_allowed")) or WOLVES_ALLOWED_AT_LEVEL_1
+            if others.group in marked_groups:
+                scales[SUMMON_WOLF] = 0.0
+                basis += ("; no Pounce wolves: the Mark gem in Pounce replaces Predator's Mark, whose Activation is what "
+                          "summons them (ActiveSkills wolf_pounce, wolf_warcry_wolf)")
+            else:
+                scales[SUMMON_WOLF] = wolves_alive(most, most * number(field.get("start")), number(field.get("deaths")), 0.0,
+                                                   number(field.get("seconds")))
+                basis += (f"; {scales[SUMMON_WOLF]:.2f} Pounce wolves alive on average* (of the {most:g} carried in; each "
+                          f"dies {number(field.get('deaths')):.3g} times a second to {field.get('deaths_how')}, over a "
+                          f"{number(field.get('seconds')):,.0f} s fight; none summoned on the boss beside {mark.name})")
         if share < 1.0:
             mods.append(line("1% more Effect of your Curses", 100 * (share - 1), skill=mark.name))
         if (use.pressed is not None and use.pressed.name in MARK_CARRIERS and use.pressed is not main

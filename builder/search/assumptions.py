@@ -2288,7 +2288,8 @@ def siphoning_model(found: list, stats: dict, main, groups: list[dict], mark_arg
     if not pools:
         return [], []
     metres, disabled, rates = mark_args
-    _, probe = models.mark_model(found, stats, main, [{"text": SIPHON_PROBE_LINE}], metres, disabled, rates=rates)
+    _, probe = models.mark_model(found, with_wolves(build, stats), main, [{"text": SIPHON_PROBE_LINE}], metres, disabled,
+                                 rates=rates)
     share = next((float(n["value"]) for n in probe if n.get("label", "").startswith("Lines while the boss is Marked")),
                  1.0)
     how = next((n["basis"].split(": marked")[0] for n in probe
@@ -3213,6 +3214,36 @@ def boss_kills(*args, **kwargs) -> tuple[float, str]:
         _BOSS_KILLS[key] = (answer, models._SHIELD_EXPLODED[0])
     answer, models._SHIELD_EXPLODED[0] = _BOSS_KILLS[key]
     return answer
+
+
+def wolf_deaths(build: Build, found: list[models.Skill], rows: dict, boss: str | None) -> tuple[float, str] | None:
+    """(MECHR61, models.WOLF_FIELD's note) (one of Pounce's wolves' deaths a second to the boss's hits, how), read as
+    minion_boss_kill_rates reads a Reviving minion (its useRates row, THE USER's 'aims at you, areas catch') without the
+    build's heals and Guards; None with no Summon Wolf row."""
+    wolf = next((s for s in found if s.name == models.SUMMON_WOLF), None)
+    row = copy_row(rows, (wolf.name, wolf.group)) if wolf is not None else {}
+    if not models.WOLVES_ALIVE or models.number(row.get("minionLife")) <= 0:
+        return None
+    if wolf.name in undamageable_minions(build, found):
+        return 0.0, "nothing: they can't be damaged"
+    from builder.search import bosses
+    name = boss or bosses.DEFAULT
+    every = models.number(build.call("stats", fields=["enemySkillTime"]).get("enemySkillTime"))
+    slow = max(1.0, every / bosses.defence_hit_every(name)) if every > 0 else 1.0
+    config = build.call("getConfig") or {}
+    config = config.get("input", config) if isinstance(config, dict) else {}
+    place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+    rate, how = boss_kills(row.get("minionDefence") or {}, models.number(row.get("minionLife")),
+                           models.number(row.get("minionLifeRegen")), place, wolf.name, name, slow,
+                           player=models.number(config.get("enemyDistance")) / 10 or None)
+    return rate, f"the boss's hits ({how})"
+
+
+def with_wolves(build, stats: dict) -> dict:
+    """(MECHR61) `stats` with the build's wolf field (models.WOLF_FIELD), so every caller of models.mark_model reads the
+    Mark's time on the boss and the wolves alike."""
+    field = getattr(build, "wolf_field", None)
+    return {**stats, models.WOLF_FIELD: field} if field else stats
 
 
 def undamageable_minions(build: Build, found: list[models.Skill]) -> set[str]:
@@ -10074,6 +10105,7 @@ class Assumptions:
         build.hollow_guard_cast = 0.0  # (MECHB114: set by minion_guard_stats when Hollow Shell's Guard reaches a minion)
         build.minion_boss_kills = minion_boss_kill_rates(build, found, rows, boss,
                                                          getattr(self, "beast_choices", None))  # (MECHB115: Ethereal)
+        build.wolf_deaths = wolf_deaths(build, found, rows, boss)  # (MECHR61: Pounce's wolves, models.WOLF_FIELD's note)
         build.side_pacts = side_pacts(build, found, main)  # (MECHB106, models.SIDE_PACT: Minion Pact on a side skill)
         # (R10 MECHBB1, 1.0.0 line 901: plants made inside a Toxic Domain Bloom are Overgrown; models.overgrown_share)
         build.bloom_overgrow = self.bloom_share(main) if rules10.on() else (0.0, "")
@@ -11525,6 +11557,8 @@ class Assumptions:
                       else models.at_cost_cut(stats, main_use_cut(build)))  # (R10 MODEL17: COST_CUT_READERS)
         if any(s.name == models.SNIPERS_MARK for s in found):  # (MECHB79: any skill's crit on the boss consumes it)
             mark_stats = {**mark_stats, "_side_crits": self.side_crits()}
+        build.wolf_field = self.wolf_field(found, main, boss)  # (MECHR61: how often Pounce's wolves are there)
+        mark_stats = with_wolves(build, mark_stats)
         mark_mods, mark_notes = models.mark_model(
             found, mark_stats, main, source_lines, metres, [models.Skill.of(s) for s in skills if s["disabled"]],
             rates=build.trigger_rates)
@@ -17760,8 +17794,8 @@ class Assumptions:
             metres = None
             if any(s.name == models.PREDATORS_MARK for s in found):
                 metres = number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(set())
-            _, probe = models.mark_model(found, models.at_paid(build, build.call(  # (R10 MODEL18: COST_CUT_READERS)
-                                             "stats", fields=models.MODEL_FIELDS)), head,
+            _, probe = models.mark_model(found, with_wolves(build, models.at_paid(build, build.call(  # (R10 MODEL18)
+                                             "stats", fields=models.MODEL_FIELDS))), head,
                                          [{"text": SIPHON_PROBE_LINE}], metres, off,
                                          rates=getattr(build, "trigger_rates", None))
             note = next((n for n in probe if str(n.get("label", "")).startswith("Lines while the boss is Marked")), None)
@@ -24164,6 +24198,41 @@ class Assumptions:
             if each > uses or not uses:
                 uses, how = each, why + ("; LOW" if low else "")
         return uses, how
+
+    def wolf_field(self, found: list[models.Skill], main: models.Skill | None, boss: str | None) -> dict | None:
+        """(MECHR61, models.WOLF_FIELD's note) What decides how many of Pounce's wolves are alive: {"start": the share of
+        their limit carried in, "deaths" a second each and "deaths_how", "seconds" of the fight, "slashes": a side Cross
+        Slash's presses a second and "slashes_how"}; None without Pounce's Summon Wolf."""
+        from builder.search import bank as bank_wolves
+
+        build = self.build
+        got = getattr(build, "wolf_deaths", None)
+        if got is None:
+            return None
+        deathless = min(max(number((getattr(build, "minion_deathless", None) or (0.0,))[0]), 0.0), 1.0)
+        limit = max((number(s.level_stats.get("number_of_wolves_allowed")) for s in found if s.name == models.SUMMON_WOLF),
+                    default=0.0) or models.WOLVES_ALLOWED_AT_LEVEL_1
+        if bank_wolves.RECORD is not None:  # (the play guide's "carried into the boss's area" row names them)
+            bank_wolves.RECORD.append(("Pounce wolves", limit, 0.0, 0.0, ""))
+        slashes, slashes_how = self.side_cross_slash(main)
+        return {"start": 1.0 if bank_wolves.CARRY_IN else 0.0, "deaths": got[0] * (1.0 - deathless), "deaths_how": got[1],
+                "seconds": flasks_mod.fight_length(build, boss)[0], "slashes": slashes, "slashes_how": slashes_how}
+
+    def side_cross_slash(self, main: models.Skill | None) -> tuple[float, str]:
+        """(MECHR61) (a side Cross Slash's presses a second that the player's time pays for, how): press_model's share of
+        its use rate in Full DPS, else the rate the search chose for it (Search.press_sync charges that), else 0."""
+        build = self.build
+        held = [g for g in build.groups() if g.get("enabled", True) and g["index"] != (main.group if main else None)
+                and any(x.get("name") == models.CROSS_SLASH and x.get("enabled", True) for x in g.get("gems") or [])]
+        if not held:
+            return 0.0, "no Cross Slash beside the main skill"
+        scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+        if number(scales.get(models.CROSS_SLASH)) > 0:
+            speed = max((number(r.get("speed")) for r in build.call("useRates", indices=[g["index"] for g in held])["rates"]
+                         if r.get("name") == models.CROSS_SLASH), default=0.0)
+            return speed * number(scales[models.CROSS_SLASH]), "its presses in Full DPS"
+        chosen = number((models.press_choices(build) or {}).get(models.CROSS_SLASH))
+        return (chosen, "the rate the search chose") if chosen > 0 else (0.0, "Cross Slash is in the build but not pressed")
 
     def navira_calming(self) -> tuple[list[dict], list[dict]]:
         """(MECHD17; models.navira_calming_mods) Navira's Calming from the djinn's level stat and the djinn model's
@@ -31857,6 +31926,7 @@ class Assumptions:
                  or any(s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found)
                  or granted_pact(build))  # (MECHB82: a granted Dark / Abyssal Pact reads them too)
         names = {s.name for s in found if s.summon and any(m in s.name for m in models.COMMANDS)}
+        names |= {s.name for s in found if s.name == models.SUMMON_WOLF and models.WOLVES_ALIVE}  # (MECHR61: wolf_deaths)
         names |= reviving  # (MECHB87: every Reviving summon's minion defences, for minion_boss_kill_rates; was only
         # with `lives`)
         if not names:
