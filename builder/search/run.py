@@ -1046,17 +1046,17 @@ class Run:
 
     def _tasks(self, pool: EnginePool, tasks: list[tuple[str, dict]]) -> list[Any]:
         raw = pool.run_tasks(tasks, on_progress=self._progress(), should_cancel=self.should_cancel, **self.memory_retry(
-            lambda results: self.best is None and not any(isinstance(r, dict) for r in results)
+            pool, lambda results: self.best is None and not any(isinstance(r, dict) for r in results)
             or self.remaining() - getattr(self, "probe_finalize", 0.0) > max(number(t[1].get("seconds")) for t in tasks)))
         self.fewer_engines(pool)
         self.hand_out(tasks)
         self.task_close = task_close(tasks, raw, getattr(self, "task_close", 0.0))
         return raw
 
-    def memory_retry(self, wanted: Callable[[list], bool]) -> dict:
+    def memory_retry(self, pool: Any, wanted: Callable[[list], bool]) -> dict:
         """(SEARCHB47 row 2) run_tasks' `retry` for a search round: a task that ran out of memory gets its second try, on fewer
-        engines, while the run has no build at all, or has the time for it (`wanted`)."""
-        return {"retry": wanted} if MEMORY_RETRY else {}
+        engines, while the run has no build at all, or has the time for it (`wanted`). (A test's stand-in pool: none.)"""
+        return {"retry": wanted} if MEMORY_RETRY and hasattr(pool, "memory_short") else {}
 
     def fewer_engines(self, pool: Any) -> None:
         """(SEARCHB47 row 2) After a round: engines ended because this PC ran out of memory leave the search with fewer."""
@@ -1173,10 +1173,12 @@ class Run:
         screen, relevance = screen_order.order(screen, lambda s: s.main_skill, self.ctx, ascendancy,
                                                seed=self.task_seed(0),
                                                code=(self.payload.get("request") or {}).get("seed_code"),
-                                               weapon_of=lambda s: s.weapon)
+                                               weapon_of=lambda s: s.weapon, mixed=not self.cpu_clock)  # (SEARCHB47 row 3)
         if relevance and any(relevance.values()):
             lead = [n for n, v in sorted(relevance.items(), key=lambda x: -x[1])[:5] if v > 0]
-            self.notes.append("The skill screen drew its setups by how much damage the game's data gives their skill and by "
+            self.notes.append(("The skill screen drew its setups" if screen_order.enabled() else
+                               "The skill screen drew every other setup") +
+                              " by how much damage the game's data gives their skill and by "
                               "their relevance to your request (its ascendancy, its class's passives, required items and "
                               f"passives, your PoB code; most relevant: {', '.join(lead)}); every skill keeps a share of "
                               "the draw.")
@@ -1214,7 +1216,7 @@ class Run:
                                   for chunk in chunks],
                                  **({"on_result": finished} if work_cut else
                                     {"on_result": screened_live(cut)} if live else {}),  # (OFF: the call as before)
-                                 **self.memory_retry(lambda _: self.elapsed() < deadline),
+                                 **self.memory_retry(pool, lambda _: self.elapsed() < deadline),
                                  should_cancel=lambda: self.should_cancel() or (
                                      screen_cut(done, budget)[1] if work_cut else
                                      cut.due() if live and SCREEN_TIMEOUT else self.elapsed() > deadline))
@@ -1264,7 +1266,7 @@ class Run:
                 more = pool.run_tasks([("builder.search.inner:screen_task",
                                         {"payload": self.payload, "skeletons": [s.as_dict()], "keep_build": True})
                                        for s in rest],
-                                      on_result=screened_live(more_cut), **self.memory_retry(lambda _: True),
+                                      on_result=screened_live(more_cut), **self.memory_retry(pool, lambda _: True),
                                       should_cancel=lambda: self.should_cancel() or more_cut.due())
                 self.fewer_engines(pool)
                 results = list(results) + list(more)
@@ -2200,7 +2202,7 @@ class Run:
             return partial
         if self.should_cancel():
             return self.result_stopped(problems)
-        if self.best is None and self.no_memory():
+        if getattr(self, "best", None) is None and self.no_memory():
             return self.result_no_memory(problems)
         if SCREEN_TIMEOUT and getattr(self, "screen_unfinished", None):
             return self.result_not_finished(problems)

@@ -8656,6 +8656,9 @@ def screen_feeder(search: "Search", seconds: float = None) -> dict:
                     "ranked": [{k: r.get(k) for k in ("name", "ranked_dps", "skipped")} for r in row.get("ranked") or []]}}
 
 
+SCREEN_LIGHT = os.environ.get("POE2_SEARCH_SCREEN_LIGHT", "1") != "0"
+
+
 def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], seconds_each: float = 3.0,
                 keep_build: bool = False) -> list[dict]:
     """Main-skill DPS with a starting weapon and greedy supports, no tree: a cheap shortlist. `keep_build`: the best
@@ -8677,7 +8680,14 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             # failed on a fresh engine, and passes on its own Quarterstaff, whose Strike builds it)
             search.setup(quests=False)
             ready = True
-            search.gear.gear_round(clock.now() + seconds_each)
+            # (SEARCHB47 row 3; POE2T37276) on the real clock the screen's one gear step reads its what-ifs only: the real
+            # trials of the best few took 13 of a setup's ~50 s, whatever `seconds_each` said, and moved no reading
+            # (four of four skills). The search's own gear rounds make them
+            reassume, search.build.reassume = search.build.reassume, None if keep_build and SCREEN_LIGHT else search.build.reassume
+            try:
+                search.gear.gear_round(clock.now() + seconds_each)
+            finally:
+                search.build.reassume = reassume
             blocked = [] if main in named_of(search.ctx.request) else search.usage.blockers(main)
             if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
                 blocked = [b for b in blocked if "glory" not in b.lower()]
