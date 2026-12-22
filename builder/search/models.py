@@ -22292,6 +22292,16 @@ def repulsion_wave_model(wave: float, hits: float, cast: float, delay: float, du
 # DPS. LOW.
 VOID_ILLUSION = "Void Illusion"
 VOID_ILLUSION_ENTRY = "model-gem27-void-illusion"
+# (MECHR63 row 4; MECHR62's find, POE2T36921) The 1.0 data moved the explosion to a skill of its own with no name: the copy
+# (VoidIllusionSpawnPlayer) keeps the Cooldown and now says base_deal_no_damage, the explosion (ExplodeVoidIllusionPlayer,
+# baseMultiplier 3.5) says base_skill_show_average_damage_instead_of_dps. The model read the damage from the copy: 0 (an
+# UNDERCOUNT), and a ticked group kept PoB's row, one explosion a second (548 on a bare mace build, an OVERCOUNT). Read by
+# id: {the granted skill: (the copy's id, the explosion's id, its Full DPS row's name, bridge.skillLabel's)}. Shadow
+# Illusion (Gloomform's) is the same skill twice over: same Cooldown (4 s), damage and words, plus "The same explosion is
+# also Triggered if you are Hit while Sprinting", which isn't counted (an UNDERCOUNT).
+SHADOW_ILLUSION = "Shadow Illusion"
+ILLUSIONS = {VOID_ILLUSION: ("VoidIllusionSpawnPlayer", "ExplodeVoidIllusionPlayer", "Explode Void Illusion"),
+             SHADOW_ILLUSION: ("ShadowIllusionSpawnPlayer", "ExplodeShadowIllusionPlayer", "Explode Shadow Illusion")}
 VOID_COPY_SECONDS = 2.0  # VoidIllusionSpawnPlayer base_skill_effect_duration 2000 (PoB 0.5 and the 1.0 overlay)
 LINGERING_COPY_SECONDS = 3.0  # LingeringIllusionSpawnPlayer base_skill_effect_duration 3000 (PoB 0.5 and the 1.0 overlay)
 LINGERING_REMNANTS_A_COPY = 1.76  # 1 + its level-20 chance_%_to_create_additional_remnant 76: the FALLBACK only
@@ -22412,8 +22422,10 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
                         roll_seconds: float = DODGE_ROLL_SECONDS, charged: bool = False,
                         main: str = "", fight_gap: float = 0.0, use_every: float = 0.0,
                         where: str = "", draws: bool = True,
-                        copy: tuple[float, str] = (VOID_COPY_SECONDS, "")) -> tuple[float, list[dict], list[dict]]:
-    """(added DPS, mods, notes) for Void Illusion (see above): `blast` one explosion's damage (PoB's), `cooldown` the
+                        copy: tuple[float, str] = (VOID_COPY_SECONDS, ""), name: str = VOID_ILLUSION,
+                        row: str = VOID_ILLUSION) -> tuple[float, list[dict], list[dict]]:
+    """(added DPS, mods, notes) for Void Illusion, or its twin Shadow Illusion (`name`; `row`: its explosion's Full DPS
+    row) (see above): `blast` one explosion's damage (PoB's), `cooldown` the
     copy's cooldown (PoB's, after recovery), `main_dps` the main skill's, `pob` PoB's Full DPS entry (taken out);
     `charged`: another model already has the build rolling every DODGE_EVERY s; `fight_gap`: seconds between the
     fight's own rolls (roll_cadence; 0 = none); `use_every`: seconds between the boss's uses (boss_use_every, at
@@ -22423,9 +22435,9 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
     blast, cooldown = max(number(blast), 0.0), max(number(cooldown), 0.0)
     copy_s = copy[0] if copy[0] == math.inf else (number(copy[0]) or VOID_COPY_SECONDS)
     fight_gap, use_every = max(number(fight_gap), 0.0), max(number(use_every), 0.0)
-    label = "Void Illusion: explosions when the boss destroys your dodge-roll copies*"
-    out = {VOID_ILLUSION: pob} if pob > 0 else {}  # (MECHB45's tally: this group's own entry off the name's total)
-    took = f"PoB rates the explosion at its cooldown ({pob:,.1f} DPS in Full DPS), taken out. " if pob > 0 else ""
+    label = f"{name}: explosions when the boss destroys your dodge-roll copies*"
+    out = {row: pob} if pob > 0 else {}  # (MECHB45's tally: this group's own entry off the name's total)
+    took = f"PoB rates the explosion at a flat rate ({pob:,.1f} DPS in Full DPS), taken out. " if pob > 0 else ""
     if blast <= 0 or use_every <= 0:
         return 0.0, [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": VOID_ILLUSION_ENTRY,
                           "entry_cut": out, "basis": took + ("PoB gives the explosion no damage here" if blast <= 0 else
@@ -22459,13 +22471,13 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
     if dps <= 0:
         why = (f"; rolling on purpose every {purpose:g} s would cost {main or 'the main skill'} more of its time than "
                "it gives: not counted" if fight_gap <= 0 and not charged else "")
-        return 0.0, [], [{"label": "Void Illusion: not worth rolling for*", "value": "0 DPS", "confidence": "LOW",
+        return 0.0, [], [{"label": f"{name}: not worth rolling for*", "value": "0 DPS", "confidence": "LOW",
                           "entry": VOID_ILLUSION_ENTRY, "entry_cut": out, "basis": basis + why,
-                          "play": "Rolling for Void Illusion costs more than it gives here: 0 DPS from it."}]
+                          "play": f"Rolling for {name} costs more than it gives here: 0 DPS from it."}]
     mods = [{**line("1% more Attack and Cast Speed", -100 * busy, skill=main),
-               PLAYER_TIME_KEY: "Void Illusion's rolls"}] if busy > 0 and main else []
+               PLAYER_TIME_KEY: f"{name}'s rolls"}] if busy > 0 and main else []
     roll_note = [{"label": f"Time spent dodge rolling ({main})", "value": f"{busy:.1%} less Attack and Cast Speed",
-                  "basis": (f"the build rolls every {every:g} s for Void Illusion's copies (beyond the fight's own "
+                  "basis": (f"the build rolls every {every:g} s for {name}'s copies (beyond the fight's own "
                             f"rolls), each roll {roll_seconds:.3g} s away from {main}"), "confidence": "theory"}] if mods else []
     literal = min(1 / every, 1 / cooldown if cooldown > 0 else 1 / every, 1 / use_every) * blast
     return dps, mods, roll_note + [{

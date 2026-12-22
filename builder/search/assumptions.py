@@ -7565,21 +7565,39 @@ def _child_left(build: Build, group: dict) -> float:
 
 def void_illusion(build: Build, stats: dict, main: models.Skill | None = None,
                   charged: bool = False) -> tuple[float, list[dict], list[dict]]:
-    """(added DPS, mods, notes) for Void Illusion (GEM27's models.void_illusion_model): in the first enabled group
-    holding the copy's explosion (the second "Void Illusion" skill: VoidIllusionSpawnPlayer), its useRates row (TotalDPS /
-    speed, cooldown) and PoB's Full DPS entry."""
+    """(added DPS, mods, notes) for Void Illusion and Shadow Illusion (GEM27's models.void_illusion_model), each in the
+    first enabled group holding its copy: the copy's useRates row (cooldown, duration), the explosion's (its damage: a
+    skill of its own in the 1.0 data, models.ILLUSIONS; the copy's own row before) and PoB's Full DPS entry."""
+    total, mods, notes = 0.0, [], []
+    for name in models.ILLUSIONS:
+        dps, more, said = _illusion(build, stats, main, charged, name)
+        total, mods, notes = total + dps, mods + more, notes + said
+        charged = charged or bool(more)  # (one roll makes both copies: its time is paid once)
+    return total, mods, notes
+
+
+def _illusion(build: Build, stats: dict, main: models.Skill | None, charged: bool, name: str
+              ) -> tuple[float, list[dict], list[dict]]:
+    """One of models.ILLUSIONS (void_illusion)."""
+    copy_id, blast_id, entry = models.ILLUSIONS[name]
     for group in build.groups():
         if not group["enabled"]:
             continue
-        found = [i for i, s in enumerate(group.get("skills") or [], 1) if s["name"] == models.VOID_ILLUSION]
-        rows = [next(iter(build.call("useRates", indices=[group["index"]], actives=[i])["rates"]), None) or {}
-                for i in found]
-        row = next((r for r in rows if models.number(r.get("cooldown")) > 0 or models.number(r.get("speed")) > 0), None)
+        skills = group.get("skills") or []
+
+        def rated(spots: list[int]) -> list[dict]:
+            return [next(iter(build.call("useRates", indices=[group["index"]], actives=[i])["rates"]), None) or {}
+                    for i in spots]
+
+        row = next((r for r in rated([i for i, s in enumerate(skills, 1) if s["name"] == name or s.get("id") == copy_id])
+                    if models.number(r.get("cooldown")) > 0 or models.number(r.get("speed")) > 0), None)
         if row is None:
             continue
-        speed = models.number(row.get("speed"))
-        blast = models.number(row.get("TotalDPS")) / speed if speed > 0 else models.number(row.get("AverageHit"))
-        pob = models.number(row.get("TotalDPS")) * _child_left(build, group) if group.get("fullDPS") else 0.0
+        blasts = rated([i for i, s in enumerate(skills, 1) if s.get("id") == blast_id])[:1]
+        hit = blasts[0] if blasts else row
+        speed, damage = models.number(hit.get("speed")), models.number(hit.get("TotalDPS"))
+        blast = damage / speed if speed > 0 else (damage if blasts else 0.0) or models.number(hit.get("AverageHit"))
+        pob = damage * _child_left(build, group) if group.get("fullDPS") else 0.0
         roll = (stats.get("_dodge_roll") or {}).get("seconds", models.DODGE_ROLL_SECONDS)
         main_dps = models.number(build.call("stats", fields=["CombinedDPS"]).get("CombinedDPS"))
         seen = roll_stats(build)  # (PBEXPORT7, THE USER's 13 Dec ruling: the build's rolls x the boss's uses)
@@ -7588,7 +7606,8 @@ def void_illusion(build: Build, stats: dict, main: models.Skill | None = None,
         return models.void_illusion_model(blast, models.number(row.get("cooldown")), main_dps, pob, roll, charged,
                                           main.name if main is not None else "", fight_gap, use_every, where,
                                           rules10.on(),  # (PBEXPORT7: 1.0's copies are Shades)
-                                          mechr1.void_shade_seconds(build, row))  # (MECHR4: the Shade's own seconds)
+                                          mechr1.void_shade_seconds(build, row),  # (MECHR4: the Shade's own seconds)
+                                          name, entry if blasts else name)
     return 0.0, [], []
 
 
