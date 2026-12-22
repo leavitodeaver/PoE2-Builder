@@ -38,8 +38,8 @@ def test_bunkerbuster_casts_are_minion_deaths():
     skills, main = _skills()
     rate, how = models.minion_deaths(skills, main, _stats())
     assert rate > 0 and "Bunkerbuster" in how
-    # 4 minions, 0.25 kills/s, 7.5 s revive: 4 x 0.25 / (4 + 7.5 x 0.25)
-    assert rate == pytest.approx(4 * 0.25 / (4 + models.RESUMMON_SECONDS * 0.25))
+    # 4 minions, 0.25 kills/s, one 7.5 s revive timer for all (MECHR60): 4 x 0.25 / (4 + the mean wait x 0.25)
+    assert rate == pytest.approx(4 * 0.25 / (4 + models.shared_wait(4, 0.25, models.RESUMMON_SECONDS) * 0.25))
     assert models.minion_deaths(skills, main, _stats(casts=0.0))[0] == 0
     assert models.BUNKER_STAT == parse13_lines.BUNKER_STAT
 
@@ -49,7 +49,7 @@ def test_siegebreaker_cut_shortens_the_revival_more_deaths_found():
     plain = models.minion_deaths(skills, main, _stats())[0]
     cut, how = models.minion_deaths(skills, main, _stats(cut=1.5))
     revive = models.RESUMMON_SECONDS / (1 + 1.5 * 0.25)
-    assert cut == pytest.approx(4 * 0.25 / (4 + revive * 0.25))
+    assert cut == pytest.approx(4 * 0.25 / (4 + models.shared_wait(4, 0.25, revive) * 0.25))
     assert cut > plain and "Siegebreaker" in how
 
 

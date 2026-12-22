@@ -66,8 +66,12 @@ HOUND_EXPLOSION = (1632.0, 2447.0)  # (poe2db 1.0, 9 Dec 2026, provisional) Comm
 # the Keeper's (was the 15 s Companion timer: an UNDERCOUNT). (RECHECK2B, AUDIT80 A80-15) Several deaths share ONE timer:
 # k deaths since it started revive together after revive_timer(k) = 8 x (1 + 1/2 + ... + 1/k) s, so 3 hounds pressed
 # together come back after 14.67 s, not 8 s each (was 3 / 8 = 0.375 presses a second: an OVERCOUNT x1.83 at 3 hounds;
-# checked: data/snapshot-27312575 KeywordPopups 'Reviving' text). Not modelled: the build's OTHER minions' deaths, which
-# join the same timer and would lengthen it (LOW, an OVERCOUNT where the boss kills them).
+# checked: data/snapshot-27312575 KeywordPopups 'Reviving' text). (MECHR60, an UNDERCOUNT of that reading) The timer never
+# stands above its maximum: the same popup ends "with each addition to the timer capped at the maximum 8 seconds" (no
+# addition is above 8, so it can only mean the timer), and GGG's 0.2.0e line 120, the rule's own patch note, says "still
+# capped to a max of 7.5 seconds". So the hounds pressed one after another (COMMAND_CAST apart) are back 8 s after the
+# LAST press: 10 s for 3, 0.3 presses a second (MEDIUM-HIGH on the cap, LOW on the presses' spacing). Not modelled: the
+# build's OTHER minions' deaths, which join the same timer and would lengthen it (LOW, an OVERCOUNT where the boss kills them).
 HOUND_REVIVE = 8.0
 COMMAND_CAST = 1.0  # (LOW: the hound Command's own use time isn't on its card; models.COMMAND_CAST, Packleader's 1.0 s)
 DREAMERS_PATH = (531.0, 797.0)  # (poe2db 1.0, 9 Dec 2026, provisional) L20
@@ -313,10 +317,16 @@ def hound_hit(build: Any) -> dict | None:
     return got[0] if got else None
 
 
-def revive_timer(deaths: int, revive: float = HOUND_REVIVE) -> float:
-    """(RECHECK2B, A80-15) the 1.0 Reviving timer after `deaths` minion deaths since it started: the 1st starts it at
-    `revive` (8 s), the k-th adds revive / k (KeywordPopups 'Reviving'); every minion dead in that window revives when it ends."""
-    return revive * sum(1.0 / k for k in range(1, max(0, int(deaths)) + 1))
+def revive_timer(deaths: int, revive: float = HOUND_REVIVE, cast: float = COMMAND_CAST) -> float:
+    """(RECHECK2B, A80-15; MECHR60's cap) seconds from the first of `deaths` presses, `cast` apart, to the revival: the 1st
+    death starts the 1.0 Reviving timer at `revive` (8 s), the k-th adds revive / k, and the timer never stands above
+    `revive`; every minion dead in that window revives when it ends."""
+    left = now = 0.0
+    for k in range(1, max(0, int(deaths)) + 1):
+        wait = min(cast, left) if k > 1 else 0.0  # (a press never waits past the timer's end)
+        now += wait
+        left = min(left - wait + revive / k, revive)
+    return now + left
 
 
 def hound_presses(hounds: int, explosion: float, main_dps: float, cast: float = COMMAND_CAST,
@@ -327,33 +337,55 @@ def hound_presses(hounds: int, explosion: float, main_dps: float, cast: float = 
     if hounds <= 0 or explosion <= 0 or revive <= 0:
         return 0.0, 0.0
     gain = explosion - max(0.0, main_dps) * cast
-    return (hounds / revive_timer(hounds, revive) if gain > 0 else 0.0), gain
+    return (hounds / revive_timer(hounds, revive, cast) if gain > 0 else 0.0), gain
 
 
-def hound_burn_off(hounds: int, pressed: int, revive: float = HOUND_REVIVE) -> float:
+def hound_plays(hounds: int, cast: float = COMMAND_CAST, revive: float = HOUND_REVIVE) -> list[tuple[float, float]]:
+    """(presses a second, the share of the fight no hound is alive) of each way to press them: k of them one after another
+    (one kept alive while k < hounds; all k = hounds: none alive from the last press to the timer's end), or (MECHR60: the
+    cap makes holding cost presses) all but one, the last held until the timer is about to end."""
+    plays = []
+    for pressed in range(1, max(0, int(hounds)) + 1):
+        cycle = revive_timer(pressed, revive, cast)
+        if cycle <= 0:
+            continue
+        if pressed < hounds:
+            plays.append((pressed / cycle, 0.0))
+            continue
+        last = (pressed - 1) * cast
+        plays.append((pressed / cycle, max(0.0, min(1.0, (cycle - last) / cycle))))
+        plays.append((pressed / hold_cycle(pressed, revive, cast), hound_burn_off(hounds, pressed, revive, cast)))
+    return plays
+
+
+def hold_cycle(pressed: int, revive: float = HOUND_REVIVE, cast: float = COMMAND_CAST) -> float:
+    """One cycle with the last of `pressed` hounds held until the others' timer is about to end: its own addition, revive /
+    pressed, on top."""
+    return revive_timer(pressed - 1, revive, cast) + revive / max(pressed, 1)
+
+
+def hound_burn_off(hounds: int, pressed: int, revive: float = HOUND_REVIVE, cast: float = COMMAND_CAST) -> float:
     """(AUDIT69 A67-71 (c)'s OVERCOUNT; RECHECK2B A80-15's shared timer) the share of the fight NO hound is alive to burn
     the boss when `pressed` of the `hounds` explode each timer cycle: 0 while one is kept alive; with all pressed, the
-    last one is held until the timer (8 x (1 + ... + 1/(k-1)) s) is about to end, so none is alive only for its own
-    addition, revive / k of the cycle's revive_timer(k) (LOW: the player times the last press; 1 for a lone hound)."""
+    last one is held until the others' timer is about to end, so none is alive only for its own addition, revive / k of
+    the hold_cycle (LOW: the player times the last press; 1 for a lone hound)."""
     if hounds <= 0 or pressed <= 0:
         return 0.0
     if pressed < hounds:
         return 0.0
-    cycle = revive_timer(pressed, revive)
+    cycle = hold_cycle(pressed, revive, cast)
     return min(1.0, (revive / pressed) / cycle) if cycle > 0 else 0.0
 
 
 def hound_choice(hounds: int, explosion: float, main_dps: float, burn: float, cast: float = COMMAND_CAST,
                  revive: float = HOUND_REVIVE) -> tuple[float, float, float]:
     """(presses a second, burn-off share, net DPS) of the best play: never press, or press k of the hounds each shared
-    Reviving cycle (k / revive_timer(k) a second; k = hounds - 1 keeps one alive, k = hounds presses them all). Net = the
-    explosions - the main skill's damage in the presses' time - the hound's burn (`burn` DPS) while no hound is alive."""
+    Reviving cycle (hound_plays: k = hounds - 1 keeps one alive, k = hounds presses them all, at once or the last held).
+    Net = the explosions - the main skill's damage in the presses' time - the hound's burn (`burn` DPS) while no hound is alive."""
     best = (0.0, 0.0, 0.0)
     if hound_presses(hounds, explosion, main_dps, cast, revive)[0] <= 0:
         return best
-    for pressed in range(1, hounds + 1):
-        rate = pressed / revive_timer(pressed, revive)
-        off = hound_burn_off(hounds, pressed, revive)
+    for rate, off in hound_plays(hounds, cast, revive):
         net = rate * (explosion - max(0.0, main_dps) * cast) - max(0.0, burn) * off
         if net > best[2]:
             best = (rate, off, net)
@@ -525,7 +557,8 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                       "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"{hounds} hound{'s' if hounds > 1 else ''}, each exploding once a revival "
                                 f"(the 1.0 Reviving keyword's ONE shared timer: {HOUND_REVIVE:g} s for a lone death, "
-                                f"+{HOUND_REVIVE:g}/k for the k-th; {revive_timer(hounds):.2f} s for {hounds}; "
+                                f"+{HOUND_REVIVE:g}/k for the k-th, never above {HOUND_REVIVE:g} s; {revive_timer(hounds):.2f} s "
+                                f"for {hounds} pressed {COMMAND_CAST:g} s apart; "
                                 f"revival-speed modifiers and the build's other minion deaths not read): "
                                 f"{hounds / revive_timer(hounds):.2f} presses a second at most; each {plan['hit']:,.0f} "
                                 f"Fire ({plan['boom_how']}) through the boss's {resist:g}% Fire "
@@ -535,7 +568,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                 f"(the hound's Command isn't a PoB skill: a labelled exception, A67-71 (b)); a button "
                                 f"(master_at_arms.granted_buttons). The burn lost while no hound is alive (AUDIT69's "
                                 f"OVERCOUNT, fixed): {burn_how or 'not pressed'}; off {off:.0%} of the fight at "
-                                f"{presses:.3f} presses a second (the last hound held until the shared timer is about to end, LOW), -{burn * off:,.1f} DPS; the "
+                                f"{presses:.3f} presses a second (all pressed one after another, or the last held until the shared timer is about to end, LOW), -{burn * off:,.1f} DPS; the "
                                 f"press rate the best of never / k hounds each timer cycle (one kept alive or all pressed). Not counted: the "
                                 f"the explosion's penetration / conversion / crits (an UNDERCOUNT); Loyal Pack's 2 "
                                 f"extra hounds' Ignite auras (only the strongest Ignite counts on a boss){ASTERISK}"),

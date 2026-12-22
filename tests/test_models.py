@@ -1453,10 +1453,16 @@ def test_cast_on_charm_use_gains_energy_from_the_charm_charges_spent():
     assert models.energy_gain("Cast on Charm Use", {}, "Spark")[0] == 0.0
 
 
+def _killed(count, tries, seconds=7.5):
+    """Reviving minions Killed a second: `tries` kills a second, held to the living by the one revive timer they share
+    (MECHR60, models.shared_wait; tests/test_mechr60_shared_revive.py checks the wait against a random fight)."""
+    return count * tries / (count + models.shared_wait(count, tries, seconds) * tries)
+
+
 def test_cast_on_minion_death_gains_energy_only_from_minions_the_build_kills():
     """MECH45 (the user, 11 Nov: no flat "one dies every 10 s"): Cast on Minion Death gains 50 Energy per Persistent minion
     Killed (expired or despawned ones aren't Killed: KeywordPopups MinionDeath), at the rate the build's own sources kill
-    them, capped by Reviving (7.5 s after the last death); nothing that kills them: 0, with a note."""
+    them, capped by Reviving (one 7.5 s timer for all); nothing that kills them: 0, with a note."""
     zombies = models.Skill("Raise Zombie", summon={"limit": 6, "duration": 0, "persistent": True, "undead": True})
     spirits = models.Skill("Raging Spirits", summon={"limit": 20, "duration": 8, "persistent": False})
     main = models.Skill("Detonate Dead", group=1, spell=True, corpses=True)
@@ -1465,10 +1471,10 @@ def test_cast_on_minion_death_gains_energy_only_from_minions_the_build_kills():
     assert rate == 0.0 and "nothing in this build kills its minions" in how
     # only temporary minions: none Persistent to be Killed
     assert models.minion_deaths([spirits, main], main, {"Speed": 2.0})[0] == 0.0
-    # Sacrifice: each corpse use takes a zombie: 6 x 2 / (6 + 7.5 x 2) = 0.571/s
+    # Sacrifice: each corpse use takes a zombie: 6 x 2 / (6 + the mean wait x 2)
     sacrifice = models.Skill("Sacrifice")
     rate, how = models.minion_deaths([zombies, sacrifice, main], main, {"Speed": 2.0})
-    assert rate == pytest.approx(6 * 2 / (6 + 7.5 * 2)) and "R26-68" in how
+    assert rate == pytest.approx(_killed(6, 2)) and "R26-68" in how
     energy, basis = models.energy_gain("Cast on Minion Death", {"_minion_deaths": (rate, how)}, "Detonate Dead")
     assert energy == pytest.approx(50 * rate) and "100% relative Power assumed" in basis
     assert models.energy_gain("Cast on Minion Death", {"_minion_deaths": (0.0, "x")}, "Spark")[0] == 0.0
@@ -1479,7 +1485,7 @@ def test_cast_on_minion_death_gains_energy_only_from_minions_the_build_kills():
     slow = models.Skill("Raise Zombie", summon={"limit": 6, "duration": 0, "persistent": True, "undead": True,
                                                 "reviveSpeed": 0.6, "reviveBase": 12})
     rate, how = models.minion_deaths([slow, sacrifice, main], main, {"Speed": 2.0})
-    assert rate == pytest.approx(6 * 2 / (6 + 12.5 * 2)) and "12.5 s" in how and "base 7.5 s" in how and "20 s" in how
+    assert rate == pytest.approx(_killed(6, 2, 12.5)) and "12.5 s" in how and "base 7.5 s" in how and "20 s" in how
     # a skill with its own 12 s beside one without (the Infernal Hound, the djinns: 7.5 s): the count-weighted mean
     own = models.Skill("Raise Zombie", summon={"limit": 6, "duration": 0, "persistent": True, "undead": True,
                                                "reviveBase": 12})
@@ -1493,7 +1499,7 @@ def test_cast_on_minion_death_gains_energy_only_from_minions_the_build_kills():
     spark = models.Skill("Spark", group=1, spell=True)
     rate, how = models.minion_deaths([zombies, arsonist, spark], spark, {"Speed": 2.0})
     kills = min(2 * 1.5 / 3, 1 / 0.6)  # (MECHD28, R102-8: the 2 Arsonists in turn, at most one 0.6 s Command a press)
-    assert rate == pytest.approx(8 * kills / (8 + 7.5 * kills)) and "Explosive Demise" in how
+    assert rate == pytest.approx(_killed(8, kills)) and "Explosive Demise" in how
     assert models.minion_deaths([arsonist, spark], spark, {"Speed": 2.0})[0] == 0.0  # (no other minion to detonate)
     assert "Cast on Minion Death" not in models.NO_ENERGY_ON_A_BOSS
     groups = [{"gems": [{"name": "Raise Zombie", "support": False, "enabled": True},
@@ -1573,7 +1579,7 @@ def test_explosive_transmutation_counts_every_remnant_source_the_build_has():
     arsonist = skill("Skeletal Arsonist Minion", minions=True,
                      summon={"limit": 2, "duration": 0, "persistent": True, "undead": True})
     rate, _ = run([explosion, skill("Grim Feast"), zombies, arsonist])  # Explosive Demise: 2 Arsonists, each every 3 s
-    assert rate == pytest.approx(8 * (2 / 3) / (8 + 7.5 * 2 / 3))  # (MECHD28, R102-8)
+    assert rate == pytest.approx(_killed(8, 2 / 3))  # (MECHD28, R102-8)
     rate, notes = run([explosion, skill("Into the Breach")],
                       ["Remnants you create reappear once, 1 second after being collected"])
     assert rate == pytest.approx(2 * breach) and any("twice" in n["basis"] for n in notes)  # (MECHC26: by content)
@@ -3739,16 +3745,17 @@ def test_minion_pact_kills_a_minion_each_use_and_holds_its_bonus_to_uses_that_fi
     assert models.minion_pact_model([zombies, main], main, stats) == ([], [])
     main.support_stats = {models.MINION_PACT_STAT: 100, "support_minion_pact_damage_+%_final": 30}
     rate, how = models.minion_deaths([zombies, main], main, stats)  # (2,000 removed >= 1,500: one use a kill)
-    assert rate == pytest.approx(6 * 2 / (6 + 7.5 * 2)) and "Minion Pact" in how and "Without it: 0.00" in how
+    assert rate == pytest.approx(_killed(6, 2)) and "Minion Pact" in how and "Without it: 0.00" in how
     mods, notes = models.minion_pact_model([zombies, main], main, stats)
-    share = 6 / (6 + 7.5 * 2)  # (a minion is there for this share of uses)
+    share = _killed(6, 2) / 2  # (a minion is there for this share of uses)
     # (MECHBB6: the main group's copy only, models.main_group_only)
-    assert mods == [{**models.raw_mod("Damage", "MORE", 100 * ((1 + 0.3 * share) / 1.3 - 1), "Spark"), "group": 1}]
+    cut = pytest.approx(100 * ((1 + 0.3 * share) / 1.3 - 1), rel=1e-4)
+    assert mods == [{**models.raw_mod("Damage", "MORE", cut, "Spark"), "group": 1}]
     assert notes[0]["confidence"].startswith("MEDIUM-LOW")
     # a sturdier minion (5,000 Life against 2,000 removed) dies every 3 uses
     sturdy = {**stats, "_minion_lives": {"Raise Zombie": 5000}}
     rate, how = models.minion_deaths([zombies, main], main, sturdy)
-    assert rate == pytest.approx(6 * (2 / 3) / (6 + 7.5 * (2 / 3))) and "every 3 uses" in how
+    assert rate == pytest.approx(_killed(6, 2 / 3)) and "every 3 uses" in how
     # no minion Life read: no Kills counted (a note, not a flat guess)
     rate, how = models.minion_deaths([zombies, main], main, {"Speed": 2.0, "Life": 2000})
     assert rate == 0.0 and "no minion's Life" in how
@@ -3791,7 +3798,7 @@ def test_sacrifice_supplies_corpses_at_the_builds_own_undead_minion_deaths():
     deaths, _ = models.minion_deaths(skills, detonate, stats)
     rate, how = models.sacrifice_corpses(skills, detonate, stats)
     revive = 7.5 / 0.6  # (MECHB33: the game constant, RESEARCH26 R26-12; the skill's own 12 s in the note)
-    assert rate == pytest.approx(deaths) == pytest.approx(6 * 1.0 / (6 + revive * 1.0))
+    assert rate == pytest.approx(deaths) and deaths == pytest.approx(_killed(6, 1.0, revive))
     assert "MEDIUM-HIGH" in how and "Without Sacrifice: 0" in how
     # MECHB33 (RESEARCH26 R26-68): Sacrifice uses a LIVING minion, so Minion Pact's deaths leave no corpse: with Pact on
     # the corpse skill the deaths rise, the corpses are only the corpse skill's own uses' share of them
@@ -3810,7 +3817,7 @@ def test_sacrifice_supplies_corpses_at_the_builds_own_undead_minion_deaths():
     # (MECHB33: half the Reviving minions undead: only the 6 undead ones are used, capped by their own revival)
     hounds = models.Skill("Summon Infernal Hound", group=5, summon={"limit": 6, "persistent": True})
     both = skills + [hounds]
-    t = models.revive_seconds([skeletons, hounds])[0]
+    t = models.shared_wait(12, 1.0, models.revive_seconds([skeletons, hounds])[0])  # (MECHR60: all 12 on one timer)
     assert models.sacrifice_corpses(both, detonate, stats)[0] == pytest.approx(min(
         models.minion_deaths(both, detonate, stats)[0], 6 * 1.0 / (6 + t * 1.0)))
     # (nothing kills them: the main skill doesn't use corpses; no undead minions; no Sacrifice)
@@ -5065,7 +5072,9 @@ def test_death_storm_strikes_the_builds_own_fallen_skeletons():
     killed, _ = models.minion_deaths(skills, detonate, stats)
     revive, _ = models.revive_seconds([mages, warriors, hounds])
     fallen, rate, how = models.fallen_skeletons(skills, detonate, stats)
-    assert rate == pytest.approx(killed * 6 / 12) and fallen == pytest.approx(rate * revive) and "LOW" in how
+    wait = models.shared_wait_at(12, killed, revive)  # (MECHR60: all 12 on one timer, so longer than it)
+    assert wait > revive
+    assert rate == pytest.approx(killed * 6 / 12) and fallen == pytest.approx(rate * wait) and "LOW" in how
     uses, struck, some, how = models.death_storm(skills, detonate, stats)
     down = (fallen / 6) ** 2
     # (MECHD28, R102-8: the 2 Storm Mages in turn, at most one press per the player's 2 s Command)
@@ -6419,10 +6428,10 @@ def test_umbilicus_immortalis_stops_minion_pact_kills_while_the_life_flask_is_up
                         support_stats={models.MINION_PACT_STAT: 100})
     stats = {"Speed": 2.0, "Life": 2000, "_minion_lives": {"Raise Zombie": 1500}}
     free, _ = models.minion_deaths([zombies, main], main, stats)
-    assert free == pytest.approx(6 * 2 / (6 + 7.5 * 2))
+    assert free == pytest.approx(_killed(6, 2))
     rate, how = models.minion_deaths([zombies, main], main, {**stats, models.MINION_DEATHLESS_STAT: (share, how)})
     kills = 2 * 0.6  # (Minion Pact's 2 Kills/s while the flask is down, 60% of the fight)
-    assert rate == pytest.approx(6 * kills / (6 + 7.5 * kills)) and "(without the line: 2.000)" in how
+    assert rate == pytest.approx(_killed(6, kills)) and "(without the line: 2.000)" in how
     assert models.minion_deaths([zombies, main], main, {**stats, models.MINION_DEATHLESS_STAT: None})[0] == free
 
     # Sacrifice's own uses (a consumption, not 0 Life): kept, with the cut reading in the note
@@ -6585,13 +6594,13 @@ def test_minions_the_build_kills_itself_deal_damage_only_while_alive():
     detonate = models.Skill("Detonate Dead", group=1, spell=True, corpses=True)
     stats = {"Speed": 1.0}
     mods, notes = models.minion_alive_model([skeletons, sacrifice, detonate], detonate, stats)
-    revive = 7.5 / 0.6
+    revive = models.shared_wait(6, 1.0, 7.5 / 0.6)  # (MECHR60: the mean wait under the one 12.5 s timer)
     alive = 6 / (6 + revive * 1.0)
     # (MECHR45) the share is the minions' DPS MORE (models.MINION_ALIVE_DPS's note: fewer hits, not smaller ones)
     assert len(mods) == 1 and mods[0]["name"] == "DPS" and mods[0]["minion"] and mods[0]["tag"] == models.MINION_ALIVE_TAG
     assert mods[0]["value"] == pytest.approx(-100 * (1 - alive), abs=0.01) and mods[0]["skill"] == skeletons.name
     assert notes[0]["value"] == f"{alive:.0%} of the fight" and "OVERCOUNT" in notes[0]["basis"]
-    assert f"{6 / (6 + 12 / 0.6):.0%} alive" in notes[0]["basis"]  # (the skills' own 12 s base row)
+    assert f"{6 / (6 + revive * 12 / 7.5):.0%} alive" in notes[0]["basis"]  # (the skills' own 12 s base row)
     assert models.minion_alive_model([skeletons, detonate], detonate, stats) == ([], [])  # (no Sacrifice: none die)
     assert models.minion_alive_model([sacrifice, detonate], detonate, stats) == ([], [])  # (no Reviving minions)
     # (forced revives: 2 Skeletal Clerics bring back 0.4 fallen Skeletons a second; Replenishing Horde's 25% of the
@@ -6601,7 +6610,8 @@ def test_minions_the_build_kills_itself_deal_damage_only_while_alive():
     forced, parts = models.forced_revives([skeletons, clerics])
     assert forced == pytest.approx(2 / 5) and "Skeletal Clerics" in parts[0]
     mods, notes = models.minion_alive_model([skeletons, clerics, sacrifice, detonate], detonate, stats)
-    t = models.revive_seconds([skeletons, clerics])[0]
+    alone = models.revive_seconds([skeletons, clerics])[0]
+    t = models.shared_wait(8, 1.0, alone)  # (MECHR60)
     # (MECHB96: each copy its own revival and share of the kills and forced revives; the pooled reading a row)
     copies = models.minion_alive_copies([skeletons, clerics, sacrifice, detonate], detonate, stats,
                                         [skeletons, clerics], 0.4)

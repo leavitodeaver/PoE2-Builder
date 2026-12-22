@@ -46,7 +46,7 @@ def test_the_boss_share_reads_the_kills_back_from_the_revival_cap_and_own_kills_
 
     def fake(skills, main, stats, sacrifice_only=False):  # (minion_deaths' cap on own + the boss's kills)
         k = own + sum(v[0] for v in (stats.get(models.MINION_BOSS_KILLS_STAT) or {}).values())
-        return n * k / (n + t * k), "fake"
+        return n * k / (n + models.shared_wait(n, k, t) * k), "fake"
     monkeypatch.setattr(models, "minion_deaths", fake)
     stats = {models.MINION_BOSS_KILLS_STAT: {(name, 2): (boss, "the boss")}}
     assert models.minion_death_boss_share(copies, None, stats) == pytest.approx(boss / (own + boss))

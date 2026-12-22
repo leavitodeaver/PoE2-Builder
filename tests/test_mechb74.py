@@ -61,7 +61,7 @@ def test_lord_of_the_squall_gives_spell_minions_archon_at_their_revives_and_atta
     pact = replace(main, support_stats={models.MINION_PACT_STAT: 100})  # (Minion Pact: the main skill kills them)
     skills = [mage, cleric, warrior, pact]
     deaths, _ = models.minion_deaths(skills, pact, {**stats, "_skills": skills})
-    revive, _ = models.revive_seconds([mage, cleric, warrior])
+    revive = models.shared_wait_at(6, deaths, models.revive_seconds([mage, cleric, warrior])[0])  # (MECHR60: one timer)
     period = 6 / deaths
     share = models.archon_on_revive_share(5, period, period - revive)
     mods, notes = models.lord_squall_model(text, skills, pact, stats)

@@ -57,7 +57,7 @@ def test_mech_bs_boss_share_reads_the_boss_table(monkeypatch):
     # ramp1's 3a5415aa body)
     n, t = 4.0, models.revive_seconds([_reviving()])[0]
     def back(rate):
-        return n * rate / (n - t * rate)
+        return n * rate / (n - models.shared_wait_at(n, rate, t) * rate)  # (MECHR60: one timer for all)
     assert models.minion_death_boss_share([_reviving()], None, stats) == pytest.approx(1 - back(0.1) / back(0.4))
     assert models.minion_death_boss_share([_reviving()], None, {}) == 0.0
 
