@@ -12,11 +12,14 @@ import dataclasses
 import hashlib
 import json
 import math
+import os
 import re
 import time
+import zlib
 from collections import Counter, deque
 from dataclasses import dataclass
 from functools import cached_property
+from xml.etree import ElementTree
 
 from builder.data import GameData, liveness, new_1_0_uniques, rare_prices, unique_versions
 from builder.data.rules import rules as game_rules
@@ -634,6 +637,27 @@ def is_strike(ctx, name: str | None) -> bool:
     return "strike" in {str(t).lower() for t in (tags if isinstance(tags, (list, tuple, set)) else list(tags))}
 
 
+# (MECHR63) Context.skill_source: a source the build already has before the list's first
+SOURCE_THE_BUILD_HAS = os.environ.get("POE2_SOURCE_THE_BUILD_HAS", "1") != "0"
+
+
+def worn_uniques(xml: str) -> frozenset[str]:
+    """(MECHR63) The names of the uniques a PoB build's active item set wears."""
+    items = ElementTree.fromstring(xml).find("Items")
+    if items is None:
+        return frozenset()
+    sets = items.findall("ItemSet")
+    worn = next((s for s in sets if s.get("id") == items.get("activeItemSet")), sets[0] if sets else items)
+    held = {slot.get("itemId") for slot in worn.iter("Slot")}
+    names = set()
+    for item in items.findall("Item"):
+        lines = [line.strip() for line in (item.text or "").strip().splitlines()]
+        rarity = next((i for i, line in enumerate(lines) if line.upper() in ("RARITY: UNIQUE", "RARITY: RELIC")), None)
+        if item.get("id") in held and rarity is not None and rarity + 1 < len(lines):
+            names.add(lines[rarity + 1])
+    return frozenset(names)
+
+
 class Context:
     def __init__(self, payload: dict) -> None:
         self.payload = payload
@@ -916,16 +940,47 @@ class Context:
     def skill_source(self, skill: str, ascendancy: str | None = None) -> tuple[str, str, str | None] | None:
         """For a skill no gem gives, the first allowed passive or unique that grants it. (MECHR61) With `ascendancy` (the
         setup's), the first one a build of it can have: Life Remnants comes from Sanguimancy on a Blood Mage, from The
-        Covenant on anyone else."""
+        Covenant on anyone else.
+
+        (MECHR63) A source the build already has comes before the list's order: a unique the request requires or picks,
+        then an allowed passive, then a unique the pasted build wears, then the list's first unique. THE USER's request
+        requires Impurity and Duskblight (Boots, "Grants Skill: Impurity"); the list's first unique for Impurity is Palm of
+        the Dreamer, a Sceptre, so the setup had to hold one, their off-hand sword (+22 Dexterity) went out for a Normal
+        Sceptre, and the build they wear became unusable (Dexterity 72 of 82; four gems lowered a level at the end).
+        POE2_SOURCE_THE_BUILD_HAS=0: the list's order alone (before)."""
+        found = []
         for kind, source, home in self.granted_by.get(skill, []):
             if kind == "passive" and source not in self.compiled.filters.forbidden_passives:
                 if ascendancy is not None and (homes := self.passive_homes(source, home)) and ascendancy not in homes:
                     continue
-                return kind, source, home
+                found.append((kind, source, home))
             if kind == "unique" and source not in self.compiled.filters.forbidden_uniques and not gone_unique(
                     source, next((u["raw"] for u in self.data.uniques if u["name"] == source), None)):
-                return kind, source, home
-        return None
+                found.append((kind, source, home))
+        if len(found) > 1 and SOURCE_THE_BUILD_HAS:
+            named, worn = self.named_uniques, self.pasted_uniques
+            found.sort(key=lambda s: 0 if s[0] == "unique" and s[1] in named else 1 if s[0] == "passive"
+                       else 2 if s[1] in worn else 3)  # (a stable sort: the list's order within each)
+        return found[0] if found else None
+
+    @cached_property
+    def named_uniques(self) -> frozenset[str]:
+        """(MECHR63) The uniques the request puts on the build: required ones, the weapon unique and slot picks."""
+        request = self.compiled.request
+        picks = (getattr(pick, "unique", None) for pick in getattr(request, "slot_picks", None) or [])
+        return frozenset(n for n in (*request.require.uniques, getattr(request, "weapon_unique", None), *picks) if n)
+
+    @cached_property
+    def pasted_uniques(self) -> frozenset[str]:
+        """(MECHR63) The uniques the request's PoB code wears (its active item set); none without a code."""
+        if not self.request.seed_code:
+            return frozenset()
+        from builder.pob import codes
+
+        try:
+            return worn_uniques(codes.decode(self.request.seed_code))
+        except (ValueError, zlib.error, ElementTree.ParseError):  # (setup_seed reports an unreadable code)
+            return frozenset()
 
     def allowed_gem(self, name: str) -> bool:
         return name in self.gems and name not in self.compiled.filters.forbidden_gems
