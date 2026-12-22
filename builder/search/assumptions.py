@@ -904,7 +904,7 @@ TOTEM_TIME_NOW = os.environ.get("POE2_TOTEM_TIME_NOW", "1") != "0"  # (ROLES3, A
 # both). POE2_LIFE_PRESS_FIT=0: before.
 LIFE_PRESS_FIT = os.environ.get("POE2_LIFE_PRESS_FIT", "1") != "0"
 # (ROLES18, ROLES17's row 3 list, an OVERCOUNT) two costs side_mana_spend never charged a side skill. (1) A cost by the
-# MINUTE while channelled (Cyclone, Flameblast, Snipe, Volcano, ...: 23 skills with ManaPerMinute in the 1.0 tables, among
+# MINUTE while channelled (Cyclone, Flameblast, Snipe, Volcano, ...: 24 skills with ManaPerMinute in the 1.0 tables, among
 # them item-granted ones; THE USER, 22 Dec 2026: "don't assume all item-granted skills are free"): PoB's ManaCost is only
 # the upfront part, so a side Cyclone channelled for free. Now a press costs that rate x the time a press takes
 # (models.press_action: the seconds the player-time ledger charges it), as PoB charges a main skill for its. (2) Energy
@@ -921,6 +921,10 @@ SIDE_POOL_COSTS = os.environ.get("POE2_SIDE_POOL_COSTS", "1") != "0"
 # Presses the search chose for it on top stay press_mana's. POE2_COMBO_BUILDER_COST=0: before.
 COMBO_BUILDER_COST = os.environ.get("POE2_COMBO_BUILDER_COST", "1") != "0"
 COMBO_WHOLE = "combo_feed_whole"  # (build attribute: (main's group, builder, its useRates row, Strikes a second uncut))
+# (ROLES18, REFBUILD1's ask, an OVERCOUNT) Immaculate Adherence's Divinity paid the MAIN skill's costs alone; every other
+# skill's were free (their PoB costs read 0 under the Divinity lines). Now Assumptions.divinity_presses reads them with
+# those lines out, as press_mana / press_life do, and press_charge.pay_order pays them from the same regeneration.
+DIVINITY_SIDES = os.environ.get("POE2_DIVINITY_SIDES", "1") != "0"
 SIDE_PER_SECOND = {"manaCost": "manaPerSecond", "lifeCost": "lifePerSecond", "esCost": "esPerSecond"}
 SIDE_COST_POOL = {"manaCost": "Mana", "lifeCost": "Life", "esCost": "Energy Shield"}
 # (ROLES14; MECHR44's find via the manager 19 Dec 12:36, a possible UNDERCOUNT; memory recovery-every-source: conditional
@@ -12868,22 +12872,32 @@ class Assumptions:
             # (MECHC39, R31-3: Immaculate Adherence's Divinity pays every Mana / Life cost; the main skill held to what it
             # regenerates). The costs it pays are read without its own mods (they zero PoB's costs): one recalculation
             # without them and one back, only for a build with the line.
-            cost_fields = list(recovery_mod.DIVINITY_COST_FIELDS)
+            cost_fields, sides = list(recovery_mod.DIVINITY_COST_FIELDS), None
             if any(m.get("tag") == recovery_mod.DIVINITY_TAG for m in self.mods or []):
                 costs = build.call("setAssumptions", mods=[m for m in self.mods if m.get("tag") != recovery_mod.DIVINITY_TAG],
                                    fields=cost_fields)["stats"]
-                build.call("setAssumptions", mods=self.mods, fields=[])
+                try:
+                    sides = self.divinity_presses(main, found)  # (ROLES18: read in the same state)
+                finally:
+                    build.call("setAssumptions", mods=self.mods, fields=[])
             else:
                 costs = build.call("stats", fields=cost_fields)
+                sides = self.divinity_presses(main, found)
             es_got = build.call("stats", fields=list(recovery_mod.DIVINITY_FIELDS + recovery_mod.DIVINITY_INC_FIELDS))
             pool_es = number(es_got.get("MaximumEnergyShield"))
             div_mods, div_rows, _ = recovery_mod.divinity(
                 texts, pool_es, recovery_mod.corrupted_items(build.call("equipped").get("slots") or {}),
                 number(costs.get("ManaPerSecondCost")), number(costs.get("LifePerSecondCost")), name,
-                es_inc=sum(number(es_got.get(f)) for f in recovery_mod.DIVINITY_INC_FIELDS))  # (MECHR17)
+                es_inc=sum(number(es_got.get(f)) for f in recovery_mod.DIVINITY_INC_FIELDS),  # (MECHR17)
+                sides=sides)
+            self.divinity_beside(div_mods, name)
             hand_mods, hand_notes = hand_mods + div_mods, hand_notes + div_rows
             # (MECHC51, the manager 18:15: a HIT-CUT: uses held to what Divinity pays)
             hit_cut(build, div_mods, name)
+        else:  # (ROLES18: no such amulet, or it came off: its holds go with it)
+            build.divinity_paid = None
+            if (getattr(build, PRESS_FIT_POOLS_ATTR, None) or {}).get("Divinity"):
+                self.hold_presses("Divinity", [])
         if valour_mod.has_valour(texts):
             # (MECHC103, R10, 1.0.0 line 482: Valour, The Knight-errant; valour.py's note) its own names only. (R10 NEWD2,
             # the manager's grant 10 Dec: every Valour source, Honourbound's too: its Strikes a second and the boss in
@@ -18506,7 +18520,8 @@ class Assumptions:
         for r in rates:
             r.pop(press_charge.POOL_FIT, None)
             if press_charge.PAY_ORDER and main is not None and r.get("index") == main:
-                if (cut := charged_use_cut(self.build)) < 1.0 - 1e-9:
+                divinity = getattr(self.build, "divinity_paid", None)  # (its costs paid in Divinity: no Mana cap line)
+                if (cut := charged_use_cut(self.build) * (1.0 if divinity is None else divinity)) < 1.0 - 1e-9:
                     r[press_charge.POOL_FIT] = cut
                 continue
             if not press_charge.PAY_ORDER or not held or r.get("index") == main or r.get("index") not in pressed:
@@ -28112,6 +28127,8 @@ class Assumptions:
                 main_share_how += f"; the main used {tshare:.0%} of the fight (its press-model time share, A67-358)"
         # (ROLES17: press_charge.pay_order) who pays first where a pool runs short: the one rule, both pools
         beside: dict[str, list] = {}
+        if ordered:
+            Assumptions.drop_stale_holds(self, pressing)
         for pool, (side_rows, side_uses, side_infos, asked) in pressing.items():
             income, how, spend = pools[pool]
             main_spend = spend + sum(number((f.get("row") or {}).get(models.COST_FEED_FIELDS[pool]))
@@ -28343,6 +28360,18 @@ class Assumptions:
         except AttributeError:
             pass
         publish_press_held(build, low["held"])
+
+    def drop_stale_holds(self, pressing) -> None:
+        """(ROLES18; real PoB POE2T37107, an UNDERCOUNT) A pool no press asks anything of now (its costs went to Divinity, the
+        skill came off) kept the hold its last pass published, and every other pool's reading merged it back in: Frost Bomb
+        and an Orb stayed at x0.083, their Mana hold from before the amulet, with 406 Divinity a second for 79. `pressing`:
+        the pools with a spend now. The Divinity's own hold (divinity_presses, earlier in the pass) is published again,
+        the pass's reset of build.press_mana_held having taken it."""
+        pools = dict(getattr(self.build, PRESS_FIT_POOLS_ATTR, None) or {})
+        for pool in [p for p in pools if p not in pressing and p != "Divinity"]:
+            Assumptions.hold_presses(self, pool, [])
+        if pools.get("Divinity"):
+            Assumptions.hold_presses(self, "Divinity", [], more=True)
 
     def press_rate_fit(self, rows: list, gross: float, pressed: float, main_hit: float = 0.0,
                        pool: str = "Mana", uses: list | None = None) -> str:
@@ -30539,6 +30568,63 @@ class Assumptions:
             parts.append(f"{key} {cost:g} Mana (gem level {level or 20}{'' if level else ', taken as 20'}; base cost, the "
                          f"build's cost modifiers not read) x {rate:.3g} presses/s")
         return total, "; ".join(parts)
+
+    def divinity_presses(self, main, found):
+        """(ROLES18: DIVINITY_SIDES' note) recovery.divinity's `sides`: the other groups' Mana and Life costs, read NOW (the
+        caller holds PoB with the Divinity lines out), as a call that pays them from the Divinity regeneration in
+        press_charge.pay_order's order; None where nothing else costs anything. The groups feeding the main's meta gem are
+        charged at their own uses here (mana_cap's feeders read the zeroed costs), a Combo builder at its uncut Strikes
+        (COMBO_WHOLE) at the main's pace. The required ones left to the main's pace wait for divinity_beside."""
+        build = self.build
+        self.divinity_pace: list = []
+        if not DIVINITY_SIDES:
+            return None
+        kept = {k: getattr(build, k, None) for k in ("press_mana_rows", "press_mana_uses", "press_mana_infos")}
+        mana, mana_how = Assumptions.press_mana(self, main, found)
+        rows, uses, infos = (list(getattr(build, k, None) or ()) for k in kept)
+        for k, v in kept.items():  # (press_mana leaves its rows for mana_cap, which reads its own)
+            setattr(build, k, v)
+        life_rows, life_uses, life_infos = [], [], []
+        life, life_how = Assumptions.press_life(self, None, life_rows, life_uses, life_infos)
+        at = {models.press_uses_key(r.get("index"), r.get("name")): i for i, r in enumerate(infos)}
+        for row, each, info in zip(life_rows, life_uses, life_infos):  # (one skill paying both: one claim)
+            if (i := at.get(models.press_uses_key(info.get("index"), info.get("name")))) is not None:
+                rows[i] = (rows[i][0], number(rows[i][1]) + number(row[1]))
+            else:
+                rows.append(row), uses.append(each), infos.append(info)
+        whole = getattr(build, COMBO_WHOLE, None) if COMBO_BUILDER_COST else None
+        strikes = 0.0
+        if whole and main is not None and whole[0] == main.group:
+            again = next((r for r in build.call("useRates", indices=[whole[2].get("index")])["rates"]
+                          if r.get("name") == whole[2].get("name")), {})
+            strikes = number(again.get("manaCost")) * number(whole[3])
+        asked = mana + life
+        if asked <= 0 and strikes <= 0:
+            Assumptions.hold_presses(self, "Divinity", [])
+            return None
+        stats = Assumptions.cap_stats(build)  # (with the Divinity lines out: the main's damage at its full pace)
+        self.press_fit_now = dict(getattr(build, models.PRESS_RATE_FIT_ATTR, None) or {})
+
+        def pay(regen: float, cost: float) -> tuple[float, float, str]:
+            taken, words, pace = Assumptions.pay_presses(self, "Divinity", rows, uses, infos, asked, regen, cost + strikes, 0.0,
+                                                         0.0, lambda: Assumptions.main_full_dps(self, main, stats, 1.0))
+            self.press_fit_now, self.divinity_pace = None, pace
+            how = "; ".join(h for h in (mana_how, life_how) if h)
+            return taken, strikes + sum(p[2] for p in pace), (
+                f"the other skills' costs, {asked:,.1f} a second, paid 1:1 from the same Divinity ({how or 'none'})" + words
+                + (f"; {whole[1]}'s Strikes for your Combo {strikes:,.1f} a second at the main skill's pace" if strikes > 0
+                   else ""))
+        return pay
+
+    def divinity_beside(self, mods: list[dict], main: str | None) -> None:
+        """(ROLES18) The share the Divinity pays the main skill, `mods`' own "DPS" line on `main`, for hold_pressed_rows
+        (build.divinity_paid) and for the required presses divinity_presses left at the main skill's pace."""
+        cut = next((number(m.get("value")) for m in mods if m.get("name") == "DPS" and m.get("skill") == main), 0.0)
+        self.build.divinity_paid = paid = max(1.0 + cut / 100.0, 0.0)
+        if pace := getattr(self, "divinity_pace", None):
+            Assumptions.hold_presses(self, "Divinity", [(n, k, first + later * paid) for n, k, _s, first, later in pace],
+                                     more=True)
+        self.divinity_pace = []
 
     def press_life(self, skip_groups: set | None = None, rows: list | None = None,
                    uses: list | None = None, infos: list | None = None) -> tuple[float, str]:

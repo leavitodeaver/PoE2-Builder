@@ -4409,8 +4409,10 @@ def soul_mantle(texts: list[str], deaths: float, deaths_how: str, full: bool = F
 # old feed as a row"; R32-1: not Mana spent, MEDIUM: the game tracks its own divinity_spent_per_minute
 # stat apart). The cost the main skill would pay a second (PoB's ManaPerSecondCost + LifePerSecondCost without
 # the tag) against the regeneration: above it, the main skill is held to the share Divinity pays (DPS MORE, the Runic
-# Ward hold's form; the starting pool's burst not counted, a fight-long average). Other skills' costs not counted (as
-# every Mana-spent reader here: an undercount of the spend, named).
+# Ward hold's form; the starting pool's burst not counted, a fight-long average). (ROLES18, REFBUILD1's ask, an OVERCOUNT)
+# The other skills' costs come out of the same Divinity: the amulet's line names your Skills, not one skill (its words
+# above). `sides` pays them by press_charge.pay_order (Assumptions.divinity_presses), each held to what is left as under
+# Mana, and the main skill gets the rest. POE2_DIVINITY_SIDES=0: the main skill's alone, as before.
 DIVINITY_COST = re.compile(r"^Skills Cost Divinity instead of Mana or Life$", re.I)
 DIVINITY_CONVERT = re.compile(r"^Convert (\d+(?:\.\d+)?)% of maximum Energy Shield to maximum Divinity$", re.I)
 DIVINITY_INC = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) maximum Divinity$", re.I)
@@ -4474,11 +4476,13 @@ def _signed(m: re.Match) -> float:
 
 
 def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, life_cost: float,
-             main: str | None, es_inc: float = 0.0) -> tuple[list[dict], list[dict], float]:
+             main: str | None, es_inc: float = 0.0, sides=None) -> tuple[list[dict], list[dict], float]:
     """(PoB mods, rows, maximum Divinity) for "Skills Cost Divinity instead of Mana or Life" (the note above); ([], [], 0)
     without it. `max_es`: PoB's MaximumEnergyShield; `mana_cost` / `life_cost`: the main skill's costs a second without
     this model's own mods; `main`: the main skill, held to the share Divinity pays; `es_inc`: PoB's global increased
-    Energy Shield (DIVINITY_INC_FIELDS' sum, percent), taken off: global % Energy Shield doesn't convert (THE USER)."""
+    Energy Shield (DIVINITY_INC_FIELDS' sum, percent), taken off: global % Energy Shield doesn't convert (THE USER);
+    `sides`: a call (regeneration, the main's cost, both a second) -> (what the other skills' costs take first, the cost of
+    those sharing the main's pace, words) (ROLES18), None: the main skill's costs alone."""
     from builder.search import models
 
     lines = [t.strip() for t in texts]
@@ -4507,7 +4511,9 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
     cost = mana_cost + life_cost
     mods = [models.raw_mod("ManaCost", "MORE", -100.0, tag=DIVINITY_TAG),
             models.raw_mod("LifeCost", "MORE", -100.0, tag=DIVINITY_TAG)]
-    paid = 1.0 if cost <= 0 or regen >= cost else regen / cost
+    first, beside, side_how = sides(regen, cost) if sides is not None else (0.0, 0.0, "")  # (ROLES18)
+    left, asked = max(regen - first, 0.0), cost + beside
+    paid = 1.0 if cost <= 0 or left >= asked else left / asked
     if paid < 1.0 and main:
         mods.append(models.raw_mod("DPS", "MORE", 100 * (paid - 1), main, tag=DIVINITY_TAG))
     scale = ""
@@ -4533,11 +4539,13 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
     else:
         value = (f"{cost:,.1f} cost a second from {regen:,.0f} Divinity a second: {paid:.0%} paid, "
                  f"{main or 'the main skill'} held to that share")
+    if first + beside > 0:
+        value += f" (your other skills' costs take {first + beside * paid:,.1f} a second of it)"
     rows = [{"label": "Divinity pays your skill costs*", "value": value,
              "basis": (pool_how + f"; the main skill's Mana + Life costs ({mana_cost:,.1f} + {life_cost:,.1f} a second, "
                        "PoB) paid 1:1 in Divinity (MEDIUM), so Mana and Life pay nothing (PoB: ManaCost / LifeCost 100% "
                        "less) and the Mana pool stays full; Mana / Energy Shield recovery read as not refilling Divinity "
-                       "(MEDIUM-LOW); other skills' costs not counted; you have no Energy Shield (PoB applies it). "
+                       "(MEDIUM-LOW); " + (side_how or "other skills' costs: none counted") + "; you have no Energy Shield (PoB applies it). "
                        "Without the model: PoB charges the costs to Mana / Life as if the amulet had no cost line"),
              "confidence": "MEDIUM (costs 1:1; the increases adding)" + (" (RE-CHECK at 1.0)" if rules10.on() else ""),
              "play": ""},
