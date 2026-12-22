@@ -305,7 +305,12 @@ CRAFTED_BASES: dict[str, str] = {"Grasping Mail": "60 Breach Rings at the Genesi
 # the data's Thunderstep is the 1.0 one (the 0.5 text is a different item no league character can get: not offered).
 # Lines 269-270: "Infernoclasp ... Has been renamed to Molten Tenet, and can once again be obtained": the old name stays
 # gone; the 1.0 data's "Molten Tenet" is a new name GONE_UNIQUES never holds (builder/preview/uniques.json has it now).
-BACK_IN_10 = {"Thunderstep": "Thunderous Impact"}
+# (MECHR61, a MISSING OPTION: the unique was never offered and a request requiring its Enduring Legacy was refused) Lines
+# 1911-1912: "(NEW) Reworked Unique Item: The Fallen Formation. Has been completely reworked and re-enabled."; poe.ninja
+# lists it in the 1.0 league (data/prices/Conquerors of Wraeclast). The other names stay gone (checked: every archived 1.0
+# note and the league's price files, 22 Dec: none names Forbidden Gaze, The Wailing Wall, The Deepest Tower, Wylund's
+# Stake, The Road Warrior, Merit of Service or Blessed Bonds).
+BACK_IN_10 = {"Thunderstep": "Thunderous Impact", "The Fallen Formation": "Enduring Legacy"}
 # (TRAIN171: ITEMS1's GONE_GEMS_10 / rules10_on copy dropped here: gems' GONE_GEMS_10 above is the one removed-gems list and
 # already holds Refutation, AUDIT66 A66-40 / TRAIN_BINDINGS 23:23)
 
