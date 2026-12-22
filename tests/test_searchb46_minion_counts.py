@@ -51,12 +51,10 @@ class Build:
         if what == "setGemCount":
             self.gems[kw["group"]]["count"] = kw["count"]
             return {"stats": {"SpiritUnreserved": self.left()}}
-        if what == "gemCounts":
-            return {"rows": [{"group": i, "gem": 1, "name": g["name"], "minion": True, "enabled": True, "own": g.get("own") or [],
-                              "count": g["count"]} for i, g in self.gems.items()]}
-        assert what == "activeSkills"
+        assert what == "activeSkills", what  # (bridge.gemCounts lists no gem at a count of 1: POE2T36887)
         return {"skills": [{"group": i, "name": g["name"], "summon": {
             "persistent": True, "duration": 0, "gemCount": g["count"], "desired": g.get("fresh", 1), "limit": self.standing(g),
+            "limitFrom": "count" if g["count"] > 1 else "default",
             **(g.get("summon") or {})}} for i, g in self.gems.items()]}
 
 
@@ -102,7 +100,7 @@ def test_no_gain_changes_nothing():
 @pytest.mark.parametrize("gem, kw", [
     ({"name": "Summon Infernal Hound", "each": 10.0, "summon": {"fixed": 1}}, {}),  # (the game fixes its number)
     ({"name": "Tame Beast", "each": 10.0}, {"companions": ("Tame Beast",)}),  # (its own limit: Gems.companion_room)
-    ({"name": "Imps", "each": 10.0, "own": [{"id": "limit", "value": 3}]}, {}),  # (a Limit)
+    ({"name": "Imps", "each": 10.0, "summon": {"limitFrom": None}}, {}),  # (a Limit of its own)
     ({"name": "Imps", "each": 10.0, "summon": {"persistent": False}}, {}),
     ({"name": "Imps", "each": 10.0, "summon": {"duration": 8}}, {}),
     ({"name": "No charge", "each": 0.0}, {}),  # (PoB reserves nothing a minion: it would read as free)
@@ -157,7 +155,7 @@ def test_a_sceptres_own_warriors_keep_a_raised_count():
     engine.call("newBuild")
     engine.call("setLevel", level=90)
     engine.call("equip", slot="Weapon 1", raw="Rarity: NORMAL\nRattling Sceptre\nItem Level: 80", fields=[])
-    row = next(r for r in engine.call("gemCounts")["rows"] if "Skeletal Warrior" in r["name"])
-    engine.call("setGemCount", group=row["group"], gem=row["gem"], count=4, fields=["SpiritUnreserved"])
+    group = next(g for g in engine.call("groups")["groups"] if any("Skeletal Warrior" in gem["name"] for gem in g["gems"]))
+    engine.call("setGemCount", group=group["index"], gem=1, count=4, fields=["SpiritUnreserved"])
     again = next(r for r in engine.call("gemCounts")["rows"] if "Skeletal Warrior" in r["name"])
     assert again["count"] == 4

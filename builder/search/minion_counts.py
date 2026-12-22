@@ -28,25 +28,28 @@ def number(value: Any) -> float:
 
 
 def raisable(gems: Any) -> list[dict]:
-    """The persistent minion gems whose number the player sets: [{"group", "gem", "name", "count": the gem's own count,
-    "standing": how many it summons now, "fresh": how many at a count of 1}]."""
+    """The persistent minion gems whose number the player sets: [{"group", "gem" (its place in the group, from 1), "name",
+    "count": the gem's own count, "standing": how many it summons now, "fresh": how many at a count of 1}]. (POE2T36887:
+    bridge.gemCounts lists only gems already above 1, so the gem's place is read from the group itself.)"""
     build = gems.build
-    groups = [g for g in build.groups() if g.get("enabled", True)]
-    if not any("CreatesMinion" in types and "Persistent" in types
-               for g in groups for gem in g["gems"] if (types := gems.ctx.skill_types(gem["name"]))):
+    places = {}  # {(group, gem name): its place in the group}
+    for g in build.groups():
+        for place, gem in enumerate(g["gems"], start=1):
+            types = () if gem.get("support") or not gem.get("enabled", True) else gems.ctx.skill_types(gem["name"]) or ()
+            if g.get("enabled", True) and "CreatesMinion" in types and "Persistent" in types:
+                places.setdefault((g["index"], gem["name"]), place)
+    if not places:
         return []  # (no such gem: no PoB call)
-    on_groups = {g["index"] for g in groups}
-    rows = {(r["group"], r["name"]): r for r in build.call("gemCounts")["rows"]
-            if r.get("minion") and r.get("enabled", True) and not r.get("own")}
     out = {}
     for skill in build.call("activeSkills")["skills"]:
         summon, key = skill.get("summon") or {}, (skill.get("group"), skill.get("name"))
-        if (key not in rows or key[0] not in on_groups or summon.get("gemCount") is None or summon.get("fixed")
+        if (key not in places or summon.get("gemCount") is None or summon.get("fixed")
+                or not summon.get("limitFrom")  # (a Limit of its own: the bridge names where any other count came from)
                 or not summon.get("persistent") or number(summon.get("duration")) > 0
                 or gems.creates_companion(skill["name"])):
             continue
-        out[(key[0], rows[key]["gem"])] = {
-            "group": key[0], "gem": rows[key]["gem"], "name": skill["name"], "count": int(number(summon["gemCount"])) or 1,
+        out[key] = {
+            "group": key[0], "gem": places[key], "name": skill["name"], "count": int(number(summon["gemCount"])) or 1,
             "standing": max(int(number(summon.get("limit"))), 1), "fresh": max(int(number(summon.get("desired"))), 1)}
     return list(out.values())
 
