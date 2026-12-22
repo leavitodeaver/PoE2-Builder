@@ -330,6 +330,22 @@ def misc_pass_mode() -> str:
     raise PobError(f"{MISC_PASS_VARIABLE}={text!r}: unset or now, or late")
 
 
+COST_LOOP_VARIABLE = "POE2_COST_LOOP"
+
+
+def cost_loop_mode() -> str:
+    """How PoB's cost-warning loop (every active skill calculated once more after the main pass, Calcs.lua 533-576) sets its
+    skills up (PERF192, 22 Dec 2026): "own" (an environment from nothing for each, PoB untouched) or "shared" (one, reset
+    between skills as PoB's own calcFullDPS does: engine/bridge.lua, BRIDGE_COST_LOOP). POE2_CALCS_PASS=check shares it too in its
+    "late" PoB."""
+    text = os.environ.get(COST_LOOP_VARIABLE, "").strip().lower()
+    if text in ("", "0", "own"):
+        return "own"
+    if text == "shared":
+        return text
+    raise PobError(f"{COST_LOOP_VARIABLE}={text!r}: unset or own, or shared")
+
+
 def _table_orders_out(value: Any) -> Any:
     """value with every text's runs of PoB's table-order lines sorted (replay.table_order_free: an item's "{base:N}"
     lines, a gem's StatSetIndex lines), which two Lua states write in different orders."""
@@ -425,8 +441,9 @@ class PobEngine:
         started = time.perf_counter()
         os.chdir(src)
         calcs = calcs_pass_mode()
-        misc = misc_pass_mode()
-        self.lua = self._boot(pob_dir, src, "now" if calcs == "now" else "late", "late" if calcs == "check" else misc)
+        misc, costs = misc_pass_mode(), cost_loop_mode()
+        self.lua = self._boot(pob_dir, src, "now" if calcs == "now" else "late", "late" if calcs == "check" else misc,
+                              "shared" if calcs == "check" else costs)
         if calcs == "check":
             self.lua = _Checked(self.lua, self._boot(pob_dir, src, "now"))  # type: ignore[assignment]
         self.boot_seconds = time.perf_counter() - started
@@ -448,8 +465,9 @@ class PobEngine:
             self._new_base()
             self.lua = _SettledLua(self, self.lua)  # type: ignore[assignment]
 
-    def _boot(self, pob_dir: Path, src: Path, calcs: str, misc: str = "now") -> LuaState:
-        """A Lua state with PoB and the bridge loaded; calcs, misc: "now" or "late" (calcs_pass_mode, misc_pass_mode)."""
+    def _boot(self, pob_dir: Path, src: Path, calcs: str, misc: str = "now", costs: str = "own") -> LuaState:
+        """A Lua state with PoB and the bridge loaded; calcs, misc: "now" or "late" (calcs_pass_mode, misc_pass_mode); costs: "own" or
+        "shared" (cost_loop_mode)."""
         lua = LuaState(pob_dir / "runtime")
         tight = boot_gc()
         if tight:
@@ -478,6 +496,8 @@ class PobEngine:
             lua.run(f'BRIDGE_CALCS_PASS = "{calcs}"', "calcs_pass_mode")
         if misc != "now":
             lua.run(f'BRIDGE_MISC_PASS = "{misc}"', "misc_pass_mode")
+        if costs != "own":
+            lua.run(f'BRIDGE_COST_LOOP = "{costs}"', "cost_loop_mode")
         return lua
 
     def sync_rules(self) -> None:

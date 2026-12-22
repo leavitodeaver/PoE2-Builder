@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder.pob import engine as engine_module
-from builder.pob.engine import PobError, misc_pass_mode
+from builder.pob.engine import PobError, cost_loop_mode, misc_pass_mode
 from builder.search import inner, side_engines
 
 
@@ -274,3 +274,12 @@ def test_the_promise_keeps_the_pressed_state_only_with_press_rates_first():
     at = src.index("promise.mark(PROMISE_PRESSED)")
     assert "if press_first_on():" in src[at - 120:at]
     assert src.index('with promise.stop("uptimes")') < at < src.index('promise.go("final choices")')
+
+
+def test_the_cost_loop_is_pobs_own_unless_the_variable_says_otherwise(monkeypatch):
+    for text, mode in (("", "own"), ("0", "own"), ("own", "own"), (" Shared ", "shared")):
+        monkeypatch.setenv(engine_module.COST_LOOP_VARIABLE, text)
+        assert cost_loop_mode() == mode
+    monkeypatch.setenv(engine_module.COST_LOOP_VARIABLE, "late")
+    with pytest.raises(PobError, match="POE2_COST_LOOP"):
+        cost_loop_mode()

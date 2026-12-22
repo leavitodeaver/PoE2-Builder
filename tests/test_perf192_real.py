@@ -56,8 +56,30 @@ def test_every_answer_is_the_same_with_the_unread_passes_put_off(engine):
         engine.call("setConfig", vars={"enemyIsBoss": "Pinnacle"}, fields=FIELDS)
         engine.call("equip", slot="Amulet", raw=AMULET, fields=FIELDS)
         engine.call("outputAll")
+    # (the cost loop: another main group, a disabled one while it is main, and a new build, whose CalcsTab loads Calcs.lua again)
+    engine.call("setGroup", index=other, main=True, fields=FIELDS)
+    engine.call("setGroup", index=other, enabled=False, fields=FIELDS)
+    engine.call("setGroup", index=other, enabled=True, fields=FIELDS)
+    engine.call("setGroup", index=groups["mainSocketGroup"], main=True, fields=FIELDS)
+    engine.call("outputAll")
     assert engine.call("exportXml")["xml"]
     late = engine.lua.late.run("return table.concat({ BRIDGE_MISC_COUNT.late, BRIDGE_MISC_COUNT.made, BRIDGE_MISC_COUNT.plain }, ' ')", "count")
     owed, made, plain = (int(x) for x in late[0].split())
     print("what-if base passes put off", owed, "made", made, "what-ifs without one", plain, "answers compared", engine.lua.compared)
     assert owed >= 10 and made == 2 and plain >= 4  # (made: gemDeltas alone, once each time round)
+
+
+def test_the_cost_loop_shares_one_environment_and_answers_the_same(engine):
+    def counted():
+        got = engine.lua.late.run("return BRIDGE_COST_COUNT.shared .. ' ' .. BRIDGE_COST_COUNT.own", "count")
+        return tuple(int(x) for x in got[0].split())
+
+    rows = json.loads(BUILD.read_text(encoding="utf-8"))["rows"]
+    for row in rows[:3]:
+        before = counted()
+        engine.call("loadXml", xml=codes.decode(row["code"]))
+        engine.call("setConfig", vars={"enemyIsBoss": "Pinnacle"}, fields=FIELDS)
+        engine.call("outputAll")  # (the cost lists among them, compared with PoB's own loop)
+        shared, own = (b - a for a, b in zip(before, counted()))
+        print(row.get("id") or row.get("name"), "skills on the shared environment", shared, "on their own", own)
+        assert shared > 0

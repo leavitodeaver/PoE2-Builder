@@ -17182,6 +17182,112 @@ BRIDGE_MISC_COUNT = { late = 0, made = 0, plain = 0 }
 	end
 end)()
 
+-- (PERF192) PoB's cost-warning loop on one shared environment.
+-- After the main pass and Full DPS, calcs.buildOutput "MAIN" (Modules/Calcs.lua 533-576) calculates EVERY active skill once more,
+-- each in an environment of its own set up from nothing (calcs.buildActiveSkill), for its "not enough Mana / Life / Rage to use"
+-- lists, which the search scores (objective.COST_WARNINGS), and for GlobalCache.cachedData.MAIN, which a what-if's cost check reads
+-- (setCostShort). PoB's own calcFullDPS does the same work on ONE environment, reset between skills with its `accelerate` table
+-- (Calcs.lua 420-432): BRIDGE_COST_LOOP = "shared" (POE2_COST_LOOP, builder/pob/engine.py) runs the loop that way. A skill keeps
+-- its own environment where calcFullDPS gives it one (another weapon set) and where the setup itself depends on the group asked
+-- for (CalcSetup.lua 2181 / 2250 / 2380: a disabled main group is set up only while it is the main one; checked: every
+-- "mainSocketGroup" in Modules/Calc*.lua). Each cache entry keeps its own output and skill (the shared environment moves on).
+-- "own": PoB untouched. The equality check: POE2_CALCS_PASS=check, which shares it in one of its two PoBs.
+BRIDGE_COST_LOOP = BRIDGE_COST_LOOP or "own"
+BRIDGE_COST_COUNT = { shared = 0, own = 0 }
+;(function()  -- (a function: the main chunk is at LuaJIT's 200-local limit)
+	local calcs = require("Modules.CalcBase")
+	local ALL = { nodeAlloc = true, requirementsItems = true, requirementsGems = true, skills = true, everything = true }
+	local inside = 0  -- (calcs.perform running: a trigger's or a mirage's own request, not the loop's)
+	local held  -- (the shared environment of the buildOutput under way)
+	local function guarded(real, before, after)
+		return function(...)
+			local kept = before()
+			local out = { pcall(real, ...) }
+			after(kept)
+			if not out[1] then
+				error(out[2], 0)
+			end
+			return unpack(out, 2, table.maxn(out))
+		end
+	end
+	local function shared(env, mode, skill, uuid)
+		local group, owner = skill.socketGroup, env.build
+		local main = owner.skillsTab.socketGroupList[env.mainSocketGroup]
+		if not (group and group.usingSkillSet == env.weaponSet and main and main.enabled) or env.weaponSetEnvs or (held and held.no) then
+			return false
+		end
+		if held then
+			held.env = calcs.initEnv(owner, mode, env.override, held.spec)
+		else
+			local own, player, enemy, minion = calcs.initEnv(owner, mode, env.override)
+			held = { env = own, spec = { cachedPlayerDB = player, cachedEnemyDB = enemy, cachedMinionDB = minion, accelerate = ALL } }
+		end
+		local own = held.env
+		held.spec.env = own
+		if own.weaponSetEnvs or own.weaponSet ~= env.weaponSet then
+			held.no = true
+			return false
+		end
+		own.buildBreakdown = false
+		own.limitedSkills = { }
+		for id in pairs(env.limitedSkills or { }) do
+			own.limitedSkills[id] = true
+		end
+		for _, active in ipairs(own.player.activeSkillList) do
+			if cacheSkillUUID(active, own) == uuid then
+				own.player.mainSkill = active
+				calcs.perform(own, true)
+				local entry = GlobalCache.cachedData[mode][uuid]
+				if entry then
+					entry.Env = setmetatable({ player = setmetatable({ output = own.player.output, mainSkill = active },
+						{ __index = own.player }) }, { __index = own })
+				end
+				return true
+			end
+		end
+		return false
+	end
+	-- (a new build's CalcsTab loads Modules/Calcs.lua again, CalcsTab.lua 29, which writes its functions anew into the one CalcBase
+	-- table: buildOutput and buildActiveSkill are hooked again before a recalculation that finds them bare; perform is
+	-- CalcPerform.lua's, loaded once)
+	local output, one
+	local function install()
+		if calcs.buildOutput ~= output then
+			output = guarded(calcs.buildOutput, function()
+				local kept = { held, inside }
+				held, inside = nil, 0
+				return kept
+			end, function(kept) held, inside = kept[1], kept[2] end)
+			calcs.buildOutput = output
+		end
+		if calcs.buildActiveSkill ~= one then
+			local real = calcs.buildActiveSkill
+			one = function(env, mode, skill, uuid, limited)
+				if mode == "MAIN" and inside == 0 and not limited and uuid and shared(env, mode, skill, uuid) then
+					BRIDGE_COST_COUNT.shared = BRIDGE_COST_COUNT.shared + 1
+					return
+				end
+				BRIDGE_COST_COUNT.own = BRIDGE_COST_COUNT.own + 1
+				return real(env, mode, skill, uuid, limited)
+			end
+			calcs.buildActiveSkill = one
+		end
+	end
+	local hooked = false
+	local class = common.classes.CalcsTab
+	local buildOutput = class.BuildOutput
+	class.BuildOutput = function(self, ...)
+		if BRIDGE_COST_LOOP == "shared" then
+			if not hooked then
+				calcs.perform = guarded(calcs.perform, function() inside = inside + 1 end, function() inside = inside - 1 end)
+				hooked = true
+			end
+			install()
+		end
+		return buildOutput(self, ...)
+	end
+end)()
+
 -- (R10 TREE1; 1.0.0 line 1514, an OVERCOUNT fix) "The effect Radius of all Jewels that modify Passives in a radius has been
 -- lowered by 30%. This includes Unique items, and existing items will be affected by this change." PoB (0.5 code) keeps
 -- the 0.5 radii (Data.lua jewelRadii "0_1": Small 1000 / Medium 1150 / Large 1300 / Very Large 1500, x the game constant
