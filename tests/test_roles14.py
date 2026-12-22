@@ -1,4 +1,5 @@
 """ROLES14: the cost cap counts a part-time box's regeneration at its uptime in both its states (MECHR44's Nightscale find)."""
+import re
 from pathlib import Path
 
 from builder.search import assumptions
@@ -99,3 +100,14 @@ def test_an_item_triggered_row_keeps_its_added_cost_and_loses_only_its_base():
     block = text[at:at + 1600]
     assert 'bridge.itemAddedCost(skill, "Mana"), bridge.itemAddedCost(skill, "Life")' in block
     assert "entry.manaPerSecond, entry.lifePerSecond = jsonNumber(mana * rate), jsonNumber(life * rate)" in block
+
+
+def test_a_triggered_skill_1_0_names_has_no_cost_at_all():
+    # (ROLES17; the manager 22 Dec) 1.0.0.md 874's 59 names take no added cost either; an item's curse trigger isn't named
+    text = open(Path(__file__).resolve().parents[1] / "engine" / "bridge.lua", encoding="utf-8").read()
+    block = text[text.index("bridge.NO_COST_NAMED = (function()"):text.index("function bridge.itemAddedCost(skill, resource)")]
+    names = "".join(re.findall(r'"([^"]*, )"', block)).split(", ")[:-1]
+    assert len(names) == len(set(names)) == 59 and {"Meteor", "Valako's Charge", "Shattering Spite"} <= set(names)
+    assert not {"Enfeeble", "Despair", "Tear Through Reality", "Spark"} & set(names)
+    helper = text[text.index("function bridge.itemAddedCost(skill, resource)"):][:600]
+    assert "bridge.NO_COST_NAMED[tostring(effect.name" in helper

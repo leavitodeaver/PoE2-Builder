@@ -11898,9 +11898,32 @@ end
 
 -- (ROLES14, A67-472: useRates' item-triggered note) a skill's per-use cost of `resource` ("Mana" / "Life") by PoB's own
 -- formula (CalcOffence's costs block) with its level cost at 0: what an item-triggered skill still pays.
+-- (ROLES17; THE USER, 22 Dec: "don't assume all item-granted skills are free") only a skill an item line TRIGGERS comes here,
+-- never one an item grants for you to press (Tear Through Reality, Spark: their own cost stays). Of the triggered ones, those
+-- 1.0.0.md line 874 names have no cost at all, so added costs don't reach them: bridge.NO_COST_NAMED, that line's list.
+bridge.NO_COST_NAMED = (function()  -- (a function: its locals stay out of the chunk's 200)
+	local named = {}
+	for name in ("Accelerated Growth, Armour Explosion, Battershout, Blood Explosion, Bone Shrapnel Explosion, Brambleslam, "
+	.."Burning Inscription, Bursting Fen Toads, Caltrops, Catalysing Discharge, Charged Mark, Corrupted Cry, Coursing Current, "
+	.."Crash Lightning, Crater, Creeping Chill, Dark Consequences, Deadly Resolve, Decompose, Electromagnetism, Elemental Discharge, "
+	.."Elemental Surge, Embrace The Fall, Empowered Sparks, Fan the Flames, Fiery Death, Fiery Reclamation, Flame Pillar, "
+	.."Fortifying Cry, Fragment Self, Gale Force, Grim Resurrection, Grisly Pyre, Haemocrystals, Hailstorm, Ice Fragments, "
+	.."Iron Ward, Living Lightning, Mana Flare, Meteor, Molten Shower, Plague Bearer, Plague Burst, Poison Spores, Profane Decay, "
+	.."Quill Burst, Righteous Descent, Shattering Spite, Skittering Stone, Soaring Midnight, Starborn Onslaught, Starfall, "
+	.."Static Shocks, Summon Wolf, Tawhoa's Vengeance, Twisted Pact, Valako's Charge, Volcanic Eruption, Volcanic Steps, "
+	):gmatch("%s*(.-),") do
+		named[name:lower()] = true
+	end
+	return named
+end)()
+
 function bridge.itemAddedCost(skill, resource)  -- (a field: the chunk is near Lua's 200-local limit)
 	local ml, cfg = skill.skillModList, skill.skillCfg
 	if not ml or ml:Flag(cfg, "HasNoCost") then
+		return 0
+	end
+	local effect = skill.activeEffect and skill.activeEffect.grantedEffect
+	if effect and bridge.NO_COST_NAMED[tostring(effect.name or ""):lower()] then
 		return 0
 	end
 	local base = (ml:Sum("BASE", cfg, resource.."CostNoMult") or 0) + (ml:Sum("BASE", cfg, resource.."CostBase") or 0)
