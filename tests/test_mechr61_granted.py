@@ -48,7 +48,8 @@ def test_every_skill_a_1_0_passive_grants_can_be_required(monkeypatch):
     folded, _ = fold_skill_parts(BuildRequest(main_skill="Spark", require=Choices(skills=sorted(granted))), ctx.data)
     known = _Names(ctx.data.active_skills)
     assert not [s for s in folded.require.skills if known.resolve(s) is None]
-    monkeypatch.setitem(ctx.data.__dict__, "tree", {**ctx.data.tree, "nodes": [{**n, "ascendancy": n.get("ascendancyName"), "type": "Notable"} for n in nodes]})
+    named = [{**n, "id": n["skill"], "ascendancy": n.get("ascendancyName"), "type": "Notable"} for n in nodes]
+    monkeypatch.setitem(ctx.data.__dict__, "tree", {**ctx.data.tree, "nodes": named})
     assert not {s for s in granted if ctx.skill_source(s) is None and s not in ctx.gems}
 
 
