@@ -71,7 +71,7 @@ def test_a_state_that_never_rests_delivers_the_lowest_it_read():
 def test_nothing_runs_past_the_hard_end():
     s = Search(100.0, 150.0)
     rest = inner.deliver_at_rest(s, Hard(5.0), ahead=4.0, each=2.0)
-    assert s.n == 0 and rest["cut"] and rest["to"] == 100.0 and "time limit" in inner.rest_row(rest)
+    assert s.n == 0 and rest["cut"] and rest["to"] == 100.0 and inner.rest_row(rest).startswith("settle to rest: not run, past the run's time limit")
     s = Search(100.0, 150.0, 150.0, weigh=0.5)
     rest = inner.deliver_at_rest(s, Hard(5.0), ahead=2.0, each=1.0, weigh=60.0)
     assert rest["rested"] and not rest["weighed"] and rest["to"] == 150.0  # (the weighing doesn't fit; the settles do)

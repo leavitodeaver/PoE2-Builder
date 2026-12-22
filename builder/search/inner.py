@@ -1308,6 +1308,8 @@ def rest_row(rest: dict) -> str:
     if rest["rested"]:
         return (f"settled to rest: DPS {rest['from']:,.0f} -> {rest['to']:,.0f} ({len(rest['readings']) - 1 - rest['weighed']} "
                 "settle(s)" + (", its part-time effects weighed again" if rest["weighed"] else "") + ")")
+    if len(rest["readings"]) == 1:  # (nothing was read again, so this says nothing about whether the finish was at rest)
+        return f"settle to rest: not run, past the run's time limit (DPS {rest['to']:,.0f} delivered as the finish left it)"
     return (("not settled to rest: the run's time limit" if rest["cut"] else f"still moving after {DELIVER_ROUNDS} settles")
             + f" (DPS {' -> '.join(f'{r:,.0f}' for r in rest['readings'])}; {rest['to']:,.0f} delivered)")
 
