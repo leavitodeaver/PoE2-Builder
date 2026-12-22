@@ -27704,6 +27704,7 @@ class Assumptions:
         ordered = press_charge.PAY_ORDER and PRESS_MANA_FIT and models.PRESS_RATE_FIT and PRESS_FIT_AFTER_DRAIN
         pressing: dict[str, tuple] = {}  # (ROLES17: press_charge.pay_order, each pool's presses, paid below)
         pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
+        upfront = Assumptions.main_upfront(self, main) if not totem_main else {}  # (ROLES18: models.VOLCANO_UPFRONT)
         mom_spent_start = False  # (BLOCK178: recovery.mom_cost_drain's note: the hits outrun the Mana income)
         life_start = None  # (R10 MODEL24: the Life the boss's damage shares with the Life costs, below)
         main_made = getattr(self.build, "recovery_main_hits", None) or {}  # (MECHB78: models.main_hit_income)
@@ -27814,7 +27815,7 @@ class Assumptions:
             # below. Only for a main with a Life cost; the survival floors keep their own (defence) reading.
             life_spend = 0.0
             if pool == "Life" and stats:
-                life_spend = ((own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
+                life_spend = ((own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field)) + upfront.get(pool, 0.0)) * placed_share
                               * press + use_spend.get(pool, 0.0))
             life_fit = LIFE_PRESS_FIT and models.PRESS_RATE_FIT and pool == "Life"  # (ROLES4: LIFE_PRESS_FIT's note)
             side_life, side_life_how, life_rows, life_each, life_infos = 0.0, "", [], [], []
@@ -27912,8 +27913,10 @@ class Assumptions:
                 else:
                     how += Assumptions.press_fit(self, sum(got.values()) + extra + pressed_mana, pressed_mana, main_hit)
             how = how[2:] if how.startswith(", ") else how
+            if upfront.get(pool, 0.0) > 0 and pool not in own_cost:
+                how += f"; its cost has {upfront[pool]:,.1f} {pool} a second for what each eruption costs up front"
             pools[pool] = (sum(got.values()) + extra, how or "none",
-                           (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
+                           (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field)) + upfront.get(pool, 0.0)) * placed_share
                            * press + use_spend.get(pool, 0.0) + (placing_spend if pool == "Mana" else 0.0))
             hits[pool] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])  # (MECHB77)
             hits[pool] += models.main_hit_income(got, main_made)  # (MECHB78: event recovery the main's hits make)
@@ -28268,6 +28271,13 @@ class Assumptions:
                 f"({', '.join(sorted(held))}; their Full DPS entries and every reader of their uses (A67-488); a buff or curse PoB "
                 f"gives whole stays whole and their press time is charged whole; a same-named "
                 f"entry of an unpressed group is held too, A67-359's NIT)")
+
+    def main_upfront(self, main) -> dict[str, float]:
+        """(ROLES18: models.VOLCANO_UPFRONT) {pool: a second} a main Volcano pays up front, which PoB's per-second cost omits."""
+        if main is None or main.name != models.VOLCANO or main.group is None:
+            return {}
+        rows = self.build.call("useRates", indices=[main.group])["rates"]
+        return models.volcano_upfront(main, next((r for r in rows if r.get("name") == main.name), None))
 
     def main_full_dps(self, main, stats: dict, cut_held: float, uncut=None) -> float:
         """(ROLES17: press_charge.pay_order) the main skill's DPS a second at its full pace, its group's children with it,

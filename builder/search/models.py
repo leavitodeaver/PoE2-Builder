@@ -53054,6 +53054,37 @@ def volcano_side_ignite(potential: float, ratio: float, added: float, squared: f
     return at(squared), at(added), old
 
 
+def volcano_rate(k: int) -> float:
+    """An eruption channelled to `k` additional stages against PoB's one hit a cast time (VOLCANO's note)."""
+    return (1 + VOLCANO_MORE * k) / (2 + k)
+
+
+def volcano_best() -> int:
+    """The additional stages the play channels to: the best a second."""
+    return max(range(VOLCANO_STAGES), key=volcano_rate)
+
+
+# (ROLES18, an OVERCOUNT) Volcano costs Mana when used AND Mana a second while channelled (VolcanoPlayer's cost table: Mana 73,
+# ManaPerMinute 3680 at level 20; poe2db's card: "(7-73) Mana (6-61.33) Mana per second"). PoB's ManaPerSecondCost is the
+# channel alone where a skill has both (CalcOffence, "cost per second for skills that don't already have one"), so a MAIN
+# Volcano's upfront Mana was free. It is paid once an eruption (MEDIUM: neither source says how often), and the play above is
+# one eruption per 2 + k cast times, so it adds ManaCost x cast rate / (2 + k): 12.2 a second on 45. A SIDE Volcano's is
+# assumptions.side_mana_spend's. Oil Barrage is the other skill with both costs (checked: every cost table in the 1.0
+# overlay's Skills files; poe2db's card): 0.5.0's notes tie its per-second cost to the EMPOWERED barrage alone, so it isn't
+# added here (a gap: UNVERIFIED which of the two an uncharged main pays). Read by the cost cap only, not by the readers of
+# "Mana spent" (a small UNDERCOUNT of those). POE2_VOLCANO_UPFRONT=0: before.
+VOLCANO_UPFRONT = os.environ.get("POE2_VOLCANO_UPFRONT", "1") != "0"
+
+
+def volcano_upfront(main: Skill | None, row: dict | None) -> dict[str, float]:
+    """{pool: its upfront cost a second} of a main Volcano from its useRates `row` (the note above); {} otherwise."""
+    if not VOLCANO_UPFRONT or main is None or main.name != VOLCANO or main.triggered or not (row or {}).get("channelCost"):
+        return {}
+    eruptions = (number(row.get("castRate")) or number(row.get("speed"))) / (2 + volcano_best())
+    found = {pool: number(row.get(cost)) * eruptions for pool, cost in (("Mana", "manaCost"), ("Life", "lifeCost"))}
+    return {pool: spend for pool, spend in found.items() if spend > 0}
+
+
 def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dict],
                           forbidden: set[str] = frozenset(), dodges: float = 0.0, cast_rate: float = 0.0,
                           slams: tuple[float, str] = (0.0, ""), lifetime: float = 0.0, boss_radius: float = 0.5,
@@ -53070,9 +53101,7 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
     if scored == "Projectiles":  # (MECHB61: the same play scored from the Projectiles set: the eruptions' cast rate)
         cast_rate = speeds.get("Eruption", 0.0)
 
-    def rate(k: int) -> float:
-        return (1 + VOLCANO_MORE * k) / (2 + k)
-    best = max(range(VOLCANO_STAGES), key=rate)  # (0..3 additional stages)
+    rate, best = volcano_rate, volcano_best()  # (0..3 additional stages)
     factor = rate(best)
     avg = {x.get("label"): number(x.get("AverageDamage")) for x in sets}
     eruption, projectile = avg.get("Eruption", 0.0), avg.get("Projectiles", 0.0)
