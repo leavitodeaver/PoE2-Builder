@@ -44,6 +44,7 @@ from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, c
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
+from builder.search import partial_build  # (SEARCHB46: a found build is always delivered)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
@@ -703,6 +704,8 @@ def line_debug(tag: str, results: list[dict], picked: Any = None) -> None:
 class Run:
     regrow_seconds = 0.0  # (plan: finalize's final tree regrow time)
     complement_seconds = 0.0  # (plan: finalize's complement step time, SYNERGY6)
+    pool: Any = None  # (SEARCHB46: the search's engines, ended before a partial build is scored: partial_build.finish)
+    screened_build: dict | None = None  # (SEARCHB46: the best setup the skill screen built, partial_build.note_screened)
 
     def __init__(self, request: BuildRequest, prices: Any = None, workers: int | None = None,
                  seconds: float | None = None, on_event: Callable[[dict], None] | None = None,
@@ -1414,11 +1417,14 @@ class Run:
         A short pool does less work in the same time; the result says so in a plain note and carries both counts
         (workers_asked, workers), so a gate can void the run (SEARCHB26; the manager 10 Dec 20:07: 17053 / 17055 each ran
         on 1 of 3 engines beside another gate run and lost their A/B silently)."""
+        self.pool = pool
         self.workers_asked = self.workers
         self.workers = pool.size
         if pool.size < self.workers_asked:
-            self.notes.append(f"* Only {pool.size} of the {self.workers_asked} PoB engines asked for could start: other "
-                              "PoB work on this PC held the rest. This search did less work in its time than a full one, "
+            why = getattr(pool, "start_error", "")  # (SEARCHB46: an engine that failed to start no longer ends the run)
+            self.notes.append(f"* Only {pool.size} of the {self.workers_asked} PoB engines asked for could start: "
+                              + (f"the rest failed ({error_text(why, 200)})" if why else "other PoB work on this PC held the rest")
+                              + ". This search did less work in its time than a full one, "
                               "so running it again when the PC is less busy may find a better build.")
             self.emit("status", message=f"Short of engines: {pool.size} of {self.workers_asked} started")
 
@@ -1449,6 +1455,7 @@ class Run:
         self.notes.append(f"Probe round: {fit} of {len(skeletons)} skeletons probed for {probe:.0f} s each.")
         return kept, probe, finalize
 
+    @partial_build.never_empty
     def execute(self) -> dict:
         if self.ctx.compiled.errors:
             return self.result_invalid()
@@ -1681,6 +1688,8 @@ class Run:
                 if not isinstance(final, WorkerError):
                     break
                 self.notes.append(f"finalizing failed once: {error_text(final, 200)}")
+                if attempt == 0 and not partial_build.fresh_engine(pool):  # (SEARCHB46: the second try on a fresh engine)
+                    break
             if pool.replaced:
                 self.notes.append(f"{pool.replaced} PoB worker(s) ran away and were replaced; their "
                                   "searches were lost, the rest continued.")
@@ -1757,6 +1766,8 @@ class Run:
     def at_least_seed(self, final: Any, seed_final: Any) -> Any:
         """(SEARCHD1: the seed is the floor) The seed build as delivered if it ranks above the search's (fewer requirements
         short, then the goal): a Continue or focus run never returns less than the build it started from, scored now."""
+        if isinstance(final, WorkerError):  # (SEARCHB46: the search's own build as it stands, before any comparison)
+            final = partial_build.finish(self, final)
         if seed_final is None:
             return final
         if isinstance(seed_final, WorkerError):
@@ -1887,6 +1898,8 @@ class Run:
         return result
 
     def result_infeasible(self, problems: list[str]) -> dict:
+        if (partial := partial_build.deliver(self, problems)) is not None:  # (SEARCHB46: partial beats empty)
+            return partial
         if self.should_cancel():
             return self.result_stopped(problems)
         if SCREEN_TIMEOUT and getattr(self, "screen_unfinished", None):
@@ -2101,6 +2114,7 @@ class Run:
             self.notes.insert(0, note[0].upper() + note[1:] + ".")
         if NAMED_MAIN_FIRST and (named_zero or named_short):  # (FINALIZE1: the named main's failure is the FIRST note)
             self.notes.insert(0, named_zero or named_short)
+        partial_build.label(self, final)
         unfinished_rows = self.unfinished_rows(final)  # (the "Not finished" rows; relaxations reads them too)
         result = self._base("ok" if not reasons else "infeasible")
         result.update({
@@ -2177,7 +2191,7 @@ class Run:
         from builder.report import budget_verdict
         budget_verdict.settle(result)  # (ITEMS22, AUDIT99 A67-360: within budget only on guessed prices = a warning)
         result["checklist"] = checklist(result)
-        return result
+        return partial_build.head(result, final)
 
     def unfinished_rows(self, final: dict) -> list[dict]:
         """(SEARCHD1) What the time budget cut off in the delivered build, each row with its plain line (`text`): the run's
@@ -2802,7 +2816,10 @@ def optimize(request: BuildRequest, **kwargs: Any) -> dict:
 def short_pool(result: dict) -> str | None:
     """(SEARCHB26) Why a gate's reading of this result is VOID: its pool started fewer PoB engines than asked (Run.
     pool_started; inside the PC queue another PoE2 run can hold the slots), so it did less work than the arm it's
-    compared with. None when the pool was full, or for a result from before the count was kept (no workers_asked)."""
+    compared with. None when the pool was full, or for a result from before the count was kept (no workers_asked).
+    (SEARCHB46) A build delivered unfinished (its finish failed) is no reading of the search either."""
+    if partial := result.get("partial"):
+        return f"an unfinished build: {partial.get('why')}"
     asked, started = result.get("workers_asked"), result.get("workers")
     if asked is None or started is None or started >= asked:
         return None

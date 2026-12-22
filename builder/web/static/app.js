@@ -1581,6 +1581,7 @@ function resultHeader(result) {
   const verdict = result.feasible
     ? el("div", { class: "verdict ok" }, "Every requirement is met.")
     : el("div", { class: "verdict bad" }, result.status === "invalid" ? "The request has errors:"
+      : result.partial ? "This build isn't finished."  // (SEARCHB46: the search's own build, its finish failed)
       : result.status === "stopped" ? "Stopped before any build was found."  // (SEARCH73, F26: not judged)
       : result.status === "unfinished" ? "Not finished: the search's time ran out before it had a build."  // (FINALIZE2, F39)
       : "Infeasible: no build met every requirement.",
