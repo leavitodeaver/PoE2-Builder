@@ -21856,6 +21856,12 @@ class Conditions:
                 old = self.active.get(condition.var) or {}
                 active[condition.var] = {"label": condition.label, "value": value,
                                          "evidence": old.get("evidence", "restored")}
+                # (SEARCHB45, an UNDERCOUNT) what the box holds while the effect is off (Withered 9 stacks, 8 otherwise)
+                # goes with its record: dropped, the next weighing measured the whole box off (0 stacks). THE USER's
+                # build: x0.9218 for x0.9914 (POE2T36735)
+                for part in ("off", "mean"):
+                    if part in old and old.get("value") == value:
+                        active[condition.var][part] = old[part]
         self.active = active
         metres = number(config.get("enemyDistance")) / 10
         natural = natural_distance(self.main_types, self.main_skill, getattr(self, "nova_reach", (None, ""))[0])

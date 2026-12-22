@@ -2576,6 +2576,14 @@ class Search:
                     "vaal_blood_ground", "bf_rates",
                     "plunge_blood_ground",  # (MECHR14: Blade Plunge's Blood Ground, read a round behind)
                     "blood_pool_ground")  # (GEMR38: Blood Pool's (DoT, uptime), for mech-r1's Blood Fever)
+    # (SEARCHB45; POE2T36735, THE USER's build: a finish step stopped inside its 5 m distance trial, the 2 m build restored,
+    # and its conditions still read "the boss 5 m away, outside your Presence") the play choices and the conditions' own
+    # record, carried with the state: a restore used to keep the rejected trial's. The conditions go back before the
+    # after_load hooks, so Conditions.sync (which reads the values from PoB's config) finds the state's own evidence, off
+    # values and distance. CONDITION_FIELDS' last three say which boss shares the config holds (Conditions.resolve writes
+    # one only when it differs)
+    PLAY_FIELDS = ("moving_scales", "moving_main", "curse_lapse", "remnant_skip", "communion_feed", "roll_pace")
+    CONDITION_FIELDS = ("active", "distance", "moving", "stationary_off", "freeze_share", "stop_written", "chill_written")
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "full_set", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
@@ -2585,6 +2593,9 @@ class Search:
         return copy.deepcopy({
             "objective": {k: getattr(objective, k, None) for k in self.SCORING_FIELDS},
             "assumptions": {k: getattr(assumptions, k) for k in self.ASSUMPTION_FIELDS},
+            "play": {k: getattr(objective, k) for k in Search.PLAY_FIELDS if hasattr(objective, k)} if CARRY_PLAY else None,
+            "conditions": {k: getattr(conditions, k) for k in Search.CONDITION_FIELDS if hasattr(conditions, k)}
+            if CARRY_PLAY else None,
             "uptimes": conditions.uptimes, "found_uptimes": getattr(conditions, "found_uptimes", None),
             "uptime_cache": self.uptime_cache, "uptime_floor": self.uptime_floor, "uptime_rows": self.uptime_rows,
             "uptime_groups": getattr(self, "uptime_groups", None) or {},  # (SEARCH54)
@@ -2605,6 +2616,13 @@ class Search:
             setattr(self.build.objective, k, v)
         for k, v in saved["assumptions"].items():
             setattr(self.assumptions, k, v)
+        for owner, fields, kept in ((self.build.objective, Search.PLAY_FIELDS, saved.get("play")),
+                                    (self.conditions, Search.CONDITION_FIELDS, saved.get("conditions"))):  # (SEARCHB45)
+            for k in fields if kept is not None else ():
+                if k in kept:
+                    setattr(owner, k, kept[k])
+                else:
+                    vars(owner).pop(k, None)  # (the state never had it)
         self.conditions.uptimes = saved["uptimes"]
         if saved["found_uptimes"] is not None:
             self.conditions.found_uptimes = saved["found_uptimes"]
@@ -6057,10 +6075,10 @@ class Search:
             # choose_moving, right after, chooses again)
             conditions.moving = False
             conditions.stationary_off = None
-            self.settle()
+            Search.settle_arm(self)
             still = self.build.score
             conditions.stationary_off = "moving scored better"
-            self.settle()
+            Search.settle_arm(self)
             if self.build.score < still:
                 conditions.stationary_off = None
                 self.settle()
@@ -6068,6 +6086,22 @@ class Search:
         if conditions.stationary_off != before:
             self.settle()
         return conditions.stationary_off != before
+
+    def settle_arm(self) -> None:
+        """(SEARCHB45, an UNDERCOUNT) One arm of the standing / walking trial settled until its DPS moves by under
+        FINISH_REST of itself: at least ARM_SETTLES rounds, at most distance_settles where that is more (the finish). One
+        settle runs the models once, on numbers the OTHER arm left (choose_roll_pace's note), so the scales walk_held reads
+        from the two arms rested on two half-moved readings. THE USER's build (POE2T36741): Full DPS standing 117,953 after
+        one settle, 125,636 at rest; walking 168,789, then 155,367; the main's standing share x0.597-0.709 for x0.826."""
+        build = self.build
+        last = None
+        for _ in range(max(ARM_SETTLES, getattr(self, "distance_settles", 1))):
+            if not self.settle():
+                break
+            now = build.objective.dps(build.stats)
+            if last is not None and abs(now - last) <= FINISH_REST * abs(last):
+                break
+            last = now
 
     def choose_moving(self) -> bool:
         """Walking while using skills is the player's choice (MECH86's conditionMoving; the manager's routing, SEARCH28): a
@@ -6088,11 +6122,11 @@ class Search:
                 self.settle()
             return before
         conditions.moving = False
-        self.settle()
+        Search.settle_arm(self)
         standing, standing_dps = self.build.score, self.build.objective.dps(self.build.stats)
         still = dict(self.build.stats)
         conditions.moving = True
-        self.settle()
+        Search.settle_arm(self)
         held = Search.walk_held(self, still) if WALK_PER_SKILL else []  # (a stand-in search too)
         walking, walking_dps = self.build.score, self.build.objective.dps(self.build.stats)
         if walking <= standing + EPSILON:
@@ -8697,6 +8731,9 @@ def heartbeat(report: Any, build: "Build") -> Callable[[Any], None] | None:
 # them, so a re-score of the delivered build reproduces the delivered play. The play guide already reads the delivered
 # search's own choices (it never re-runs press_round). POE2_SEARCH_FRESH_PRESS=0: fresh_score chooses its own (before)
 FRESH_PRESS = os.environ.get("POE2_SEARCH_FRESH_PRESS", "1") != "0"
+# (SEARCHB45) a snapshot carries the play and the conditions' record (Search.PLAY_FIELDS, CONDITION_FIELDS). 0: as before
+CARRY_PLAY = os.environ.get("POE2_SEARCH_CARRY_PLAY", "1") != "0"
+ARM_SETTLES = max(1, int(os.environ.get("POE2_SEARCH_ARM_SETTLES", "2")))  # (SEARCHB45: Search.settle_arm; 1: as before mid-search)
 
 
 def apply_press_choices(search: "Search", press: dict, play: dict | None = None) -> list[str]:
