@@ -693,10 +693,10 @@ class PobEngine:
         from builder.pob import replay  # (replay imports this module)
 
         a, b = ({"ok": replay._strip_timings(json.loads(x))} for x in (kept, real))
-        if method == "summary":
-            # (POE2T37078) build.outputRevision counts PoB's recalculations (Build.lua 1392), which the memo makes fewer of: it
+        if method in ("summary", "facts"):  # (facts answers with bridge.summary's own table and more)
+            # (POE2T37078 / 37082) build.outputRevision counts PoB's recalculations (Build.lua 1392), which the memo makes fewer of: it
             # keys the drawn tooltips' and lists' caches and says nothing about the build (checked: every outputRevision in
-            # vendor src; bridge.summary is its one reader here, and no caller of summary reads that key)
+            # vendor src; bridge.summary is its one reader here, and nothing in builder, benchmarks, tools or the page reads the key)
             for answer in (a, b):
                 answer["ok"].pop("outputRevision", None)
         if replay.same_answer(f"call:{method}", a, b) or _table_orders_out(a) == _table_orders_out(b):

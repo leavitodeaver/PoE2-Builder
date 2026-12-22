@@ -146,14 +146,16 @@ def test_check_asks_again_and_raises_on_a_difference(monkeypatch):
 
 
 def test_check_leaves_out_the_count_of_recalculations_alone(monkeypatch):
-    """(POE2T37078) bridge.summary's outputRevision counts PoB's recalculations; any other difference in it still raises."""
+    """(POE2T37078 / 37082) bridge.summary's outputRevision, which facts answers with too, counts PoB's recalculations; any other
+    difference still raises."""
     engine = make(monkeypatch, "check")
     a, b = (json.dumps({"mainSkill": "Spark", "level": 90, "outputRevision": n}).encode() for n in (14, 16))
-    engine._memo_same("summary", a, b)
-    with pytest.raises(PobError, match="summary"):
-        engine._memo_same("summary", a, b.replace(b"90", b"91"))
-    with pytest.raises(PobError, match="facts"):
-        engine._memo_same("facts", a, b)
+    for method in ("summary", "facts"):
+        engine._memo_same(method, a, b)
+        with pytest.raises(PobError, match=method):
+            engine._memo_same(method, a, b.replace(b"90", b"91"))
+    with pytest.raises(PobError, match="groups"):
+        engine._memo_same("groups", a, b)
 
 
 @pytest.mark.parametrize("seed", range(12))
