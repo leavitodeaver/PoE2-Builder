@@ -1,4 +1,4 @@
-"""(UI10, 21 Dec 2026) FRESH_AUDIT A7 (requests that can't work), A10 (a missed floor's figure)
+"""(UI10, 21 Dec 2026) FRESH_AUDIT A7 (requests that can't work), A10 (a missed floor's figure), A14 (impossible pasted items)
 and B6 / B8 (texts out of date since launch). Pure: no PoB, no server."""
 
 import json
@@ -9,6 +9,7 @@ import pytest
 from builder.data import GameData
 from builder.request import constraints, legal
 from builder.request.constraints import compile_request, fmt_against, fmt_gap
+from builder.request.owned import read_item
 from builder.request.schema import BuildRequest
 
 
@@ -135,6 +136,61 @@ def test_a_soft_floors_warning_and_the_rarity_row():
     rarity = constraints.rarity_check(constraints.Penalty(constraints.RARITY_LABEL, constraints.RARITY_STAT, 60),
                                       {"stats": {constraints.RARITY_STAT: 59.8}})
     assert rarity.delivered == "59.8 (short by 0.2)"
+
+
+# A14 -------------------------------------------------------------------------------------------------------------------
+
+RING = "Item Class: Rings\nRarity: Rare\nDoom Loop\nSapphire Ring\n--------\nItem Level: 80\n--------\n"
+
+
+def test_impossible_pasted_items_get_a_remark_and_are_still_used(data):
+    slip = read_item(RING + "+99999 to maximum Life", data, "Ring 1")
+    assert slip.error is None and len(slip.remarks) == 1 and "+99999 to maximum Life" in slip.remarks[0]
+    assert slip.remarks[0] in slip.card["notes"]
+    twelve = read_item(RING + "\n".join(f"+{n} to maximum Life" for n in range(40, 52)), data, "Ring 1")
+    assert "at least 12 affixes" in twelve.remarks[0] and "normally holds 6" in twelve.remarks[0]
+    bows = read_item(RING.replace("Rings", "Bows") + "+30 to maximum Life", data, "Ring 1")
+    assert "Item Class: Bows" in bows.remarks[0] and bows.type == "Ring"
+
+
+def test_check_request_says_them_too(data):
+    issues = compile_request(BuildRequest(owned_items=[{"text": RING + "+99999 to maximum Life", "slot": "Ring 1"}],
+                                          slot_picks=[{"slot": "Amulet", "text": RING.replace("Rings", "Amulets").replace(
+                                              "Sapphire Ring", "Azure Amulet") + "+45000 to maximum Mana"}]), data).issues
+    said = [(i.level, i.field, i.message) for i in issues if "Check the number" in i.message]
+    assert [s[:2] for s in said] == [("warning", "owned_items.0"), ("warning", "slot_picks")], issues
+
+
+def test_real_items_get_no_remark(data):
+    # every item text the item-reader's own tests hold (the game's, trade's and PoB's copies of real items)
+    import test_itemtext
+    import test_owned_items
+
+    texts = {v for module in (test_itemtext, test_owned_items) for v in vars(module).values()
+             if isinstance(v, str) and "\n" in v and ("Rarity:" in v or "Item Class:" in v)}
+    assert len(texts) >= 3
+    remarked = {read.name: read.remarks for text in texts if (read := read_item(text, data)).remarks}
+    assert not remarked, remarked
+
+
+def test_a_figure_two_affixes_add_up_to_is_fine_and_a_slip_of_a_digit_is_not(data):
+    for line, odd in (("+238 to maximum Life", False), ("+1100 to maximum Life", True), ("+45% to Fire Resistance", False),
+                      ("+450% to Fire Resistance", True)):
+        assert bool(read_item(RING + line, data, "Ring 1").remarks) is odd, line
+
+
+def test_hybrid_lines_and_a_wide_ring_are_fine(data):
+    six = RING + ("+110 to maximum Life\n+140 to maximum Mana\nAdds 10 to 18 Fire damage to Attacks\n+40% to Fire Resistance\n"
+                  "+40% to Cold Resistance\n+40% to Lightning Resistance")
+    assert read_item(six, data, "Ring 1").remarks == []
+
+
+@pytest.mark.parametrize("said, kind", [("Two Hand Maces", "Two Hand Mace"), ("Quarterstaves", "Staff"), ("Foci", "Focus"),
+                                        ("Boots", "Boots"), ("Gloves", "Gloves"), ("Body Armours", "Body Armour"), ("Nonsense", None)])
+def test_the_games_class_words(data, said, kind):
+    from builder.request.oddities import class_of
+
+    assert class_of(said, {b["type"] for b in data.bases}) == kind
 
 
 # B6 / B8 -----------------------------------------------------------------------------------------------------------------

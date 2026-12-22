@@ -1116,6 +1116,7 @@ def owned_items(request: BuildRequest, data: GameData, issues: list[Issue], filt
         if problems:
             issues.append(Issue("error", where, f"{label} ({read.slot}): " + "; ".join(problems) + "."))
             continue
+        issues.extend(Issue("warning", where, f"{label} ({read.slot}): {remark}") for remark in read.remarks)  # (UI10; A14)
         reads.append(read)
     main = next((r for r in reads if r.slot == "Weapon 1"), None)
     off = next((r for r in reads if r.slot == "Weapon 2"), None)

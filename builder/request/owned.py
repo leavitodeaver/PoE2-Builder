@@ -36,6 +36,9 @@ class OwnedRead:
     slot: str | None = None  # where it goes (the request's choice, or the only one)
     error: str | None = None
     card: dict | None = None  # (UI4) the item card's parts (itemtext.ItemText.card)
+    # (UI10; FRESH_AUDIT A14) what looks wrong in the text (oddities.remarks): said on the card and by Check request, and
+    # the item is used as pasted either way
+    remarks: list[str] = field(default_factory=list)
 
     @property
     def unique(self) -> bool:
@@ -75,6 +78,11 @@ def read_item(text: str, data: GameData, slot: str | None = None, taken: tuple[s
         return read
     read.base, read.type, read.sub_type = base["name"], base["type"], base.get("subType")
     read.level = (base.get("req") or {}).get("level") or 0
+    from builder.request import oddities
+
+    read.remarks = oddities.remarks(parsed, base, data)
+    if read.remarks and read.card is not None:
+        read.card["notes"] = [*read.card.get("notes", []), *read.remarks]
     read.two_handed = bool({"two_hand_weapon", "twohand"} & set(base.get("tags") or []))
     if read.type in ONE_SLOT:
         read.slots = [ONE_SLOT[read.type]]

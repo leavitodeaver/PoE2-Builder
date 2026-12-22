@@ -627,6 +627,7 @@ def compile_picks(request, data, issues: list, owned: list) -> dict:
             read = read_item(pick.text, data, slot=read_slot(pick.slot))
             read.slot = pick.slot
             read.picked = True  # (a slot pick, not request.owned_items: Gear.setup_owned prices it 0 either way)
+            issues.extend(Issue("warning", "slot_picks", f"{pick.slot}, {read.name}: {remark}") for remark in read.remarks)
             owned.append(read)
     return picks
 
