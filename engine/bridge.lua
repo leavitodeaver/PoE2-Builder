@@ -17001,8 +17001,13 @@ BRIDGE_CALCS_GUARD = true -- (false only in the probe that shows the check catch
 BRIDGE_CALCS_COUNT = { late = 0, guarded = 0, settled = 0, why = { } } -- (why: which choice made the guard run the pass)
 do
 	local owed = setmetatable({ }, { __mode = "k" })
-	local GEM_CHOICES = { { "skillPart", "skillPartCalcs" }, { "skillMinion", "skillMinionCalcs" },
-		{ "skillMinionItemSet", "skillMinionItemSetCalcs" }, { "skillMinionSkill", "skillMinionSkillCalcs" },
+	-- (PERF192: a third `true`: the pass reads it for the Calcs tab's own main skill alone, so it is compared in that skill's
+	-- group alone: CalcActiveSkill.lua 946-949 and 991-995, `env.mode == "CALCS" and activeSkill == env.player.mainSkill`; checked:
+	-- every skillMinionCalcs / skillMinionItemSetCalcs in vendor src Modules/Calc*.lua: those, and 1003 / 1045-1048, which clear both
+	-- twins in every mode. THE USER's build holds a minion skill beside its main one: its Calcs twin is never set, and the
+	-- guard ran the whole pass on 33 of 35 recalculations, POE2T37062)
+	local GEM_CHOICES = { { "skillPart", "skillPartCalcs" }, { "skillMinion", "skillMinionCalcs", true },
+		{ "skillMinionItemSet", "skillMinionItemSetCalcs", true }, { "skillMinionSkill", "skillMinionSkillCalcs" },
 		{ "statSet", "statSetCalcs" }, { "skillMineCount", "skillMineCountCalcs" },
 		{ "skillStageCount", "skillStageCountCalcs" },
 		{ "skillMinionSkillStatSetIndexLookup", "skillMinionSkillStatSetIndexLookupCalcs" } }
@@ -17044,7 +17049,7 @@ do
 		for _, group in ipairs(list) do
 			for _, gem in ipairs(group.gemList) do
 				for _, pair in ipairs(GEM_CHOICES) do
-					if not same(gem[pair[1]], gem[pair[2]]) then
+					if (group == own or not pair[3]) and not same(gem[pair[1]], gem[pair[2]]) then
 						return pair[1] .. (gem[pair[2]] == nil and " (Calcs unset)" or gem[pair[1]] == nil and " (main unset)" or "")
 					end
 				end
