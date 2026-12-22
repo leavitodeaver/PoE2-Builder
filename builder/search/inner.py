@@ -10673,9 +10673,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (PBEXPORT10, the manager 18 Dec 03:51) the code the user copies into PoB: without the tool-only item lines real PoB
     # can't read (codes.user_xml); `code` keeps them for the reload check, rescoring and continuing a search. (06:01) A
     # stand-in that replaced a real line in place gets that line back (ledger.replaced_line, carried at the replacement)
+    # (MECHR60, FRESH_AUDIT B7) and with the quest rewards and endgame Boons as tree nodes too, where PoB v0.27.0 reads them
     from builder import ledger as ledger_lines
+    from builder.pob import quest_rewards
 
-    pob_code, pob_code_removed = codes.user_code(xml, ledger_lines.replaced_line, ledger_lines.added_beside)
+    pob_code, pob_code_removed = codes.user_code(quest_rewards.for_user(build, xml), ledger_lines.replaced_line,
+                                                 ledger_lines.added_beside)
     groups = build.groups()
     conditions = search.conditions.describe()
     quests = search.conditions.quests()

@@ -11409,8 +11409,10 @@ end
 -- The boss's own resistances (MECH50; builder/search/bosses.py PRESETS), not PoB's Pinnacle placeholder 50/50/50/0;
 -- by default the invented worst-case pinnacle (MECHD5, the user's decision 12 Nov 2026: each stat the worst of the 12
 -- real presets), its hits per type included. Must equal bosses.config_vars(bosses.DEFAULT) (tests/test_models.py).
+-- (MECHR60: the 1.0 rules' values, Physical 1477 with Kulemak's new slam; under POE2_RULES=0.5 it is 1467, which the
+-- search and baseline.py send themselves: this copy is for a resetConfig that names no boss)
 local BOSS_DEFAULT = { enemyFireResist = 45, enemyColdResist = 45, enemyLightningResist = 45, enemyChaosResist = 25,
-	enemySpeed = 510, cullingStrikeUniqueThreshold = 4.6086, enemyPhysicalDamage = 1467, enemyFireDamage = 8993,
+	enemySpeed = 510, cullingStrikeUniqueThreshold = 4.6086, enemyPhysicalDamage = 1477, enemyFireDamage = 8993,
 	enemyColdDamage = 4059, enemyLightningDamage = 3490, enemyChaosDamage = 1471,
 	-- (MECHC34, R28-11 CD-1..3: the worst case's Armour +80% / Evasion +40% of the level-82 table, no penetration; PoB's
 	-- Pinnacle preset gave 150% / 124.9% (PoE1 bosses' means) and 3% penetration of your elemental resistances)

@@ -50,10 +50,13 @@ def test_a_path_node_grants_four_passive_points(engine10, path):
     engine10.call("setLevel", level=20)
     engine10.call("setClass", className="Ranger", ascendancy="Pathfinder")
     engine10.call("setExtraPoints", points=0)
-    before = engine10.call("pointBudget")["passives"]
-    stats = engine10.call("allocate", add=[path], fields=["ExtraPoints", OVER])["stats"]
-    assert stats["ExtraPoints"] == 4
-    assert engine10.call("pointBudget")["passives"] == before + 4
+    engine10.call("allocate", add=[path], fields=[])
+    budget = engine10.call("pointBudget")["passives"]
+    # (the way there takes one small "Passive Points" node, +1, which PoB counted before too: 5 with the Path, 1 without)
+    with_path = engine10.call("stats", fields=["ExtraPoints"])["ExtraPoints"]
+    without = engine10.call("allocate", remove=[path], fields=["ExtraPoints"])["stats"]["ExtraPoints"]
+    assert (with_path, without) == (5, 1)
+    assert budget == engine10.call("pointBudget")["passives"] + 4
 
 
 def spend_one(engine) -> int:
