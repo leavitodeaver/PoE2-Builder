@@ -11355,6 +11355,9 @@ function bridge.setConfig(args)
 		end
 	end
 	configTab:BuildModList()
+	if args.later then  -- (PERF192: as bridge.setAssumptions)
+		return { }
+	end
 	recalc()
 	return { stats = pickStats(build.calcsTab.mainOutput, args.fields) }
 end
@@ -11796,6 +11799,9 @@ function bridge.setAssumptions(args)
 	end
 	installDerived()
 	installAssumptions()
+	if args.later then  -- (PERF192, POE2_STATE_MEMO: engine.py sends another write that recalculates right after it)
+		return { }
+	end
 	recalc()
 	return { stats = pickStats(build.calcsTab.mainOutput, args.fields) }
 end
