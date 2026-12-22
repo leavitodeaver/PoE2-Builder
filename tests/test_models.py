@@ -882,7 +882,7 @@ def test_crazed_minions_count_from_the_builds_own_minion_kills():
     # (a kill every 3 s over 5 minions, the dead back when their one timer ends (MECHR60): each dies every 5 / deaths s, is
     # down the mean wait, and has the 30% for the first 4 s of the rest)
     deaths = _killed(5, 1 / 3)
-    share = 4 / (5 / deaths - models.shared_wait_at(5, deaths, 7.5))
+    share = 4 / (5 / deaths - _dead_for(5, 1 / 3))
     assert 4 / 15 < share < 1  # (a timer each: 4 of 15 s, the reading before)
     assert [(m["line"], m.get("skill")) for m in mods] == [("Minions deal 1% more Damage", "Raise Zombie")]
     assert mods[0]["scale"] == pytest.approx(30 * share, rel=1e-3)
@@ -1459,11 +1459,16 @@ def test_cast_on_charm_use_gains_energy_from_the_charm_charges_spent():
     assert models.energy_gain("Cast on Charm Use", {}, "Spark")[0] == 0.0
 
 
-def _killed(count, tries, seconds=7.5):
+def _killed(count, tries, seconds=7.5, steady=None):
     """Reviving minions Killed a second by the build itself: `tries` kills a second, each of any living minion, all the dead
-    back when their one revive timer ends (MECHR60, models.shared_field; tests/test_mechr60_shared_revive.py checks it
-    against a random fight)."""
-    return models.shared_field(count, 0.0, tries, seconds)[0]
+    back when their one revive timer ends (MECHR60, models.shared_field), at an even pace (MECHR61; `steady`: the busiest of
+    several sources; tests/test_mechr61_even_pace.py checks both against a played fight)."""
+    return models.shared_field(count, 0.0, tries, seconds, steady=tries if steady is None else steady)[0]
+
+
+def _dead_for(count, tries, seconds=7.5):
+    """The mean seconds a dead minion waits in _killed's fight (one even source)."""
+    return models.shared_field(count, 0.0, tries, seconds, steady=tries)[1]
 
 
 def test_cast_on_minion_death_gains_energy_only_from_minions_the_build_kills():
@@ -5083,7 +5088,7 @@ def test_death_storm_strikes_the_builds_own_fallen_skeletons():
     killed, _ = models.minion_deaths(skills, detonate, stats)
     revive, _ = models.revive_seconds([mages, warriors, hounds])
     fallen, rate, how = models.fallen_skeletons(skills, detonate, stats)
-    wait = models.shared_wait_at(12, killed, revive)  # (MECHR60: all 12 on one timer, so longer than it)
+    wait = _dead_for(12, 1.0, revive)  # (MECHR60: all 12 on one timer, so longer than it)
     assert wait > revive
     assert rate == pytest.approx(killed * 6 / 12) and fallen == pytest.approx(rate * wait) and "LOW" in how
     uses, struck, some, how = models.death_storm(skills, detonate, stats)
@@ -6607,7 +6612,7 @@ def test_minions_the_build_kills_itself_deal_damage_only_while_alive():
     stats = {"Speed": 1.0}
     mods, notes = models.minion_alive_model([skeletons, sacrifice, detonate], detonate, stats)
     deaths = _killed(6, 1.0, 7.5 / 0.6)
-    revive = models.shared_wait_at(6, deaths, 7.5 / 0.6)  # (MECHR60: the mean wait under the one 12.5 s timer)
+    revive = _dead_for(6, 1.0, 7.5 / 0.6)  # (MECHR60: the mean wait under the one 12.5 s timer)
     alive = 1 - deaths * revive / 6
     assert alive < 6 / (6 + 12.5)  # (a timer each: the reading before, an overcount)
     # (MECHR45) the share is the minions' DPS MORE (models.MINION_ALIVE_DPS's note: fewer hits, not smaller ones)
@@ -6626,7 +6631,7 @@ def test_minions_the_build_kills_itself_deal_damage_only_while_alive():
     assert forced == pytest.approx(2 / 5) and "Skeletal Clerics" in parts[0]
     mods, notes = models.minion_alive_model([skeletons, clerics, sacrifice, detonate], detonate, stats)
     alone = models.revive_seconds([skeletons, clerics])[0]
-    t = models.shared_wait_at(8, rate, alone)  # (MECHR60)
+    t = _dead_for(8, 1.0, alone)  # (MECHR60)
     # (MECHB96: each copy its own revival and share of the kills and forced revives; the pooled reading a row)
     held = 0.4 - models.cleric_excess([skeletons, clerics, sacrifice, detonate], [skeletons, clerics], rate)[0]  # (R33-15)
     copies = models.minion_alive_copies([skeletons, clerics, sacrifice, detonate], detonate, stats,
@@ -6646,9 +6651,9 @@ def test_minions_the_build_kills_itself_deal_damage_only_while_alive():
     keyed = {**stats, models.FORCED_REVIVES_STAT: (0.4, ["two Clerics"])}
     built = [skeletons, clerics, sacrifice, detonate]
     deaths = models.minion_deaths(built, detonate, keyed)[0]
-    plain, wait, _ = models.shared_field(8, 0.0, 1.0, alone)
+    plain, wait, _ = models.shared_field(8, 0.0, 1.0, alone, steady=1.0)
     assert deaths == pytest.approx(min(1.0, plain * (1 + 0.4 * wait / 8))) and deaths > rate
-    t = models.shared_wait_at(8, deaths, alone, forced=0.4)
+    t = _dead_for(8, 1.0, alone)
     mods, notes = models.minion_alive_model(built, detonate, keyed)
     assert f"pooled (every death spread evenly, the reading before): {1 - (deaths - 0.4) * t / 8:.0%}" in notes[0]["basis"]
     copies = models.minion_alive_copies(built, detonate, keyed, [skeletons, clerics], 0.4)

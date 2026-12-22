@@ -11928,12 +11928,12 @@ class Assumptions:
         if any(p.match(t.strip()) for t in texts for p in (p5_unholy.UNHOLY_ON_REVIVE, p5_unholy.MINION_UNHOLY_ON_REVIVE)):
             uh_reviving = [s for s in found if s.summon and s.summon.get("persistent")
                            and not number(s.summon.get("duration"))]
-            uh_deaths, uh_how = models.minion_deaths(found, main, stats)
+            uh_out: dict = {}
+            uh_deaths, uh_how = models.minion_deaths(found, main, stats, out=uh_out)
             uh_count = sum(number(s.summon.get("limit")) for s in uh_reviving)
             uh_mods, uh_notes = p5_unholy.unholy_on_revive_model(
                 texts, uh_deaths, uh_count,
-                models.shared_wait_at(uh_count, uh_deaths, models.revive_seconds(uh_reviving, stats)[0],  # (MECHR60)
-                                      models.companion_count(uh_reviving)) if uh_reviving else 0.0, uh_how,
+                models.dead_wait(uh_out, uh_reviving, uh_count, uh_deaths, stats) if uh_reviving else 0.0, uh_how,  # (MECHR60)
                 getattr(build, "unholy_might_boxes", None) or (0.0, 0.0))  # (A67-351: Kurgal's boxes, a round behind)
             squall_mods, squall_notes = squall_mods + uh_mods, squall_notes + uh_notes
         weeping_hit = getattr(build, "weeping_selfhit", None)  # (PARSE6: Hand of Weeping Black's raises, a round behind)
@@ -29331,17 +29331,20 @@ class Assumptions:
         the gem, in Full DPS or not) multiplied its own scale into the one name key (THE USER's Spirit Walker: Cackling
         Companions x7.954 (group 7) x x9.000 (group 17, not in Full DPS) = x71.59). Now each copy is scaled on its own
         (name, group): a copy outside Full DPS has no entry and scales nothing; two copies in Full DPS share the name's
-        entries, so the name's scale is their scales weighted by each copy's share of the name's damage
-        (copy_full_dps: its minion's hit rate x count; else its count), never multiplied."""
+        entries, so the name's scale is their scales weighted by each copy's share of the name's damage as PoB counts it
+        (copy_full_dps' split, one minion each or the gem's own count: MECHR61), never multiplied."""
         build = self.build
         objective = getattr(build, "objective", None)
         minions = [s for s in found if s.summon and s.group is not None]
+        if objective is not None:
+            objective.main_gem_count = 1.0  # (MECHR61: set below for a minion main pasted at a count)
         if objective is None or not minions:
             return []
         entry_list = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
         entries = {e.get("name"): e for e in entry_list}
         full = ({g["index"] for g in build.groups() if g.get("enabled") and g.get("fullDPS")}
                 if hasattr(build, "groups") else None)
+        main_group = (build.main_group() or {}).get("index") if hasattr(build, "main_group") else None
         notes, copy_scales, seen = [], {}, set()
         for s in minions:
             if (s.name, s.group) in seen:
@@ -29366,14 +29369,23 @@ class Assumptions:
             # (MECHR30 turn 2: the counts, by copy, for covenant.beidat_rows' temporary Undead minions; a round behind)
             build.minion_counts_read = {**(getattr(build, "minion_counts_read", None) or {}), (s.name, s.group): count}
             outside = full is not None and s.group not in full
+            # (MECHR61, an OVERCOUNT) PoB already multiplies the entry by the gem's own count (a pasted build's; 1 on the
+            # search's own gems): 8 Skeletal Warriors in one gem were x8, then x2 for the 2 a fresh gem summons. The count
+            # here is of all that stand, so the scale is what PoB's own count leaves; a Temporary minion's that no model
+            # rates ("UNVERIFIED") stays as pasted (Search.fit_gem_counts holds it to its limit)
+            pasted = models.number((s.summon or {}).get("gemCount")) if confidence != "UNVERIFIED" else 1.0
             scale, hit, combined = 1.0, 0.0, 0.0
             if count < 1:  # (under one alive on average: all its damage scaled, a zombie's damage over time with it)
                 scale = max(count, 0.0)
-            elif count > 1:
+            elif count > 1 or pasted > 1:
                 types = build.call("minionTypes", index=s.group).get("types") or []
                 chosen = types[0] if len(types) == 1 else None
                 hit, combined = (models.number(chosen.get("TotalDPS")), models.number(chosen.get("CombinedDPS")))                     if chosen else (0.0, 0.0)
                 scale = models.minion_count_scale(count, hit, combined) if combined > 0 else count
+            if pasted > 1:
+                scale /= pasted
+                if s.name == getattr(objective, "main_entry", None) and s.group == main_group:
+                    objective.main_gem_count = pasted
             if outside:  # (MECHB97: no Full DPS entry of its own: nothing to scale)
                 notes.append({"label": f"{models.copy_label((s.name, s.group))}: {count:.3g} minions, not in Full DPS",
                               "value": "x1 (no entry)", "confidence": confidence, "entry": models.MINION_COUNT_ENTRY,
@@ -29386,7 +29398,9 @@ class Assumptions:
                    "Ignites / Bleeds don't add on one boss; Poison would: an undercount)") if combined > hit > 0 else ""
             notes.append({"label": f"{s.name}: {count:.3g} minions dealing damage*", "value": f"x{scale:.3f}",
                           "confidence": confidence, "entry": models.MINION_COUNT_ENTRY,
-                          "basis": (f"PoB's Full DPS scores one minion (the gem count 1); the build keeps {how}: "
+                          "basis": ((f"PoB's Full DPS multiplies one minion by the gem's count, {pasted:g}; the build keeps "
+                                     if pasted > 1 else "PoB's Full DPS scores one minion (the gem count 1); the build keeps ")
+                                    + f"{how}: "
                                     f"its hits x{count:.3g}{dot}; all of them taken to reach the boss")})
         rows = (getattr(self, "minion_cache", None) or (None, {}))[1]
         for name, scales in copy_scales.items():
@@ -29396,6 +29410,13 @@ class Assumptions:
             counted = [s for s in minions if (s.name, s.group) in scales]
             shares = copy_full_dps([e for e in entry_list if e.get("name") == name], counted, rows, set(
                 g for _, g in scales))
+            # (MECHR61, an OVERCOUNT with unequal copies) that split is by all of a copy's minions; PoB's entries hold only
+            # the gem's own count of them (1, or a pasted build's), so the scales are weighted by those: 9 and 3 minions of
+            # equal damage are 12 on PoB's 2 entries, x6, not x7.5
+            for k in scales:
+                rows_of = [s.summon for s in counted if (s.name, s.group) == k]
+                standing = sum(models.number(x.get("limit")) for x in rows_of) or 1.0
+                shares[k] = shares.get(k, 0.0) / standing * max(models.number(rows_of[0].get("gemCount")), 1.0)
             whole = sum(shares.get(k, 0.0) for k in scales)
             scale = (sum(shares.get(k, 0.0) * v for k, v in scales.items()) / whole) if whole > 0 else (
                 sum(scales.values()) / len(scales))

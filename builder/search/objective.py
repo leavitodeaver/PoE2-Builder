@@ -1385,6 +1385,7 @@ class Objective:
         self.moving_main = 1.0
         # (SEARCH73) the calculated main skill's SkillDPS name, set at each resolve: main_entry_scale reads its cut
         self.main_entry: str | None = None
+        self.main_gem_count = 1.0  # (MECHR61: Assumptions.minion_counts; the main's minions PoB's entry is multiplied by)
         # and pressed non-main skills at their real use, the main skill at the time they leave it (models.press_model,
         # set by Assumptions.rate_presses; MECH37)
         self.press_scales: dict[str, float] = {}
@@ -1556,7 +1557,9 @@ class Objective:
         name = getattr(self, "main_entry", None)
         if not name or not main_entry_cut_on():
             return 1.0
-        return max(number((getattr(self, "entry_scales", None) or {}).get(name, 1.0)), 0.0)
+        scale = max(number((getattr(self, "entry_scales", None) or {}).get(name, 1.0)), 0.0)
+        # (MECHR61) a pasted minion gem's own count: PoB multiplies the Full DPS entry by it, not the minion's own DPS
+        return scale * max(number(getattr(self, "main_gem_count", 1.0)), 1.0)
 
     def walk_main(self) -> float:
         """(SEARCHB38) The main-skill score's moving cut (moving_main: standing / walking for a main that can't be used while

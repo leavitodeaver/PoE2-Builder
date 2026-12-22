@@ -152,8 +152,10 @@ def test_a_copys_own_revival_and_the_builds_own_kills_by_count():
     copies = models.minion_alive_copies([slow, fast, sacrifice, detonate], detonate, stats, [slow, fast], 0.0)
     rate = models.minion_deaths([slow, fast, sacrifice, detonate], detonate, stats)[0]
     pool_t = models.revive_seconds([slow, fast])[0]
-    own = 8 * rate / (8 - models.shared_wait_at(8, rate, pool_t) * rate)  # (the attempted kills read back through the cap)
-    held = models.shared_wait(8, own, pool_t) / pool_t  # (MECHR60: how much longer the shared timer keeps them waiting)
+    deaths, wait, _ = models.shared_field(8, 0.0, 1.0, pool_t, steady=1.0)  # (MECHR61: one corpse a use, an even pace)
+    assert deaths == pytest.approx(rate)
+    own = 8 * deaths / (8 - deaths * wait)  # (the kills on a living minion: the deaths over the living ones)
+    held = wait / pool_t  # (MECHR60: how much longer the shared timer keeps them waiting)
     for key, n, t in ((("Summon Skeletal Warriors", 3), 6, models.RESUMMON_SECONDS / 0.6),
                       (("Summon Skeletal Snipers", 4), 2, models.RESUMMON_SECONDS)):
         lam = own / 8

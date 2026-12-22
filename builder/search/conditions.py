@@ -16133,9 +16133,11 @@ def _with_expiries(up: float, stats: dict, chance: float, window: float) -> tupl
 # with one minion an undercount (the deaths are evenly spaced). The cycle's coverage, each death's chance independent,
 # from Conditions.evidence's stats["_minion_waves"] = (N, T) beside "_minion_deaths" (the same skills; models.
 # revive_seconds). Without it (a reader given only the rate): evenly random, as before.
-def minion_wave_uptime(rate: float, count: float, revive: float, window: float, chance: float = 1.0) -> float | None:
+def minion_wave_uptime(rate: float, count: float, revive: float, window: float, chance: float = 1.0,
+                       pace: float = 0.0) -> float | None:
     """Share of the fight within `window` s after a minion death that triggers (each with `chance`), for deaths at `rate`
-    a second in waves of `count` with a `revive` s wait after each wave's last; None when the waves can't be read."""
+    a second in waves of `count` with a `revive` s wait after each wave's last; None when the waves can't be read. `pace`:
+    the build's own kills a second where one even source makes them all (stats["_minion_pace"]; else from `rate`)."""
     if rate <= 0 or count < 1 or revive <= 0 or window <= 0:
         return None
     from builder.search import models
@@ -16149,7 +16151,7 @@ def minion_wave_uptime(rate: float, count: float, revive: float, window: float, 
     else:
         if rate >= count / revive * (1 - 1e-6):  # (more than the revival allows: not this model's rate)
             return None
-        gap = 1 / models.shared_kills(count, rate, revive)
+        gap = 1 / (pace if pace >= rate else models.shared_kills(count, rate, revive))  # (MECHR61: its own pace)
         left, died = revive, 1
         while died < n and left > gap:  # (MECHR60: the wave ends when the timer does, with every minion dead or not)
             died += 1
@@ -16180,7 +16182,7 @@ def _minion_death_uptime(stats: dict, chance: float, duration: float) -> tuple[f
     split, own = _minion_death_split(stats, events, chance)
     even = fight_ramp.window_share(split, duration)
     count, revive = stats.get("_minion_waves") or (0.0, 0.0)
-    wave = minion_wave_uptime(events, count, revive, duration, chance)
+    wave = minion_wave_uptime(events, count, revive, duration, chance, number(stats.get("_minion_pace")))
     if wave is None:
         kind = ("the deaths are the build's own uses / presses: evenly spaced, MEDIUM" if own >= 1 else
                 f"{own:.0%} of the deaths the build's own uses / presses, evenly spaced, {1 - own:.0%} the boss's hits, "
@@ -16212,7 +16214,7 @@ def _minion_died_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     split, own = _minion_death_split(stats, rate)
     up = fight_ramp.window_share(split, RECENTLY)
     count, revive = stats.get("_minion_waves") or (0.0, 0.0)
-    wave = minion_wave_uptime(rate, count, revive, RECENTLY)
+    wave = minion_wave_uptime(rate, count, revive, RECENTLY, pace=number(stats.get("_minion_pace")))
     if wave is not None:  # (MECHC32: the deaths' waves, minion_wave_uptime)
         both, more = _with_expiries(wave, stats, 1.0, RECENTLY)  # (MECHD27)
         return _box(both, f"one of your minions died in the past {RECENTLY:g} s {both:.0%} of the fight: {how}{more} "
@@ -20108,7 +20110,9 @@ class Conditions:
             stats["_commiserate_cut"] = self.build.commiserate_cut
         if any(MINION_DIES.search(t) for t in texts):  # (MECHC7: "when a Minion Dies" lines, from the build's own sources)
             inputs = self._minion_inputs()
-            stats["_minion_deaths"] = models.minion_deaths(*inputs)
+            paced: dict = {}
+            stats["_minion_deaths"] = models.minion_deaths(*inputs, out=paced)
+            stats["_minion_pace"] = paced.get("pace", 0.0)  # (MECHR61: one even source of the build's own makes them all)
             stats["_minion_waves"] = self._minion_waves(inputs[0], inputs[2])  # (MECHC32: the deaths' waves under revival)
             stats["_minion_death_own_share"] = minion_death_own_share(*inputs)  # (RAMP8: the boss's kills apart)
             stats["_minion_expiries"] = getattr(self.build, "minion_expired", None) or (0.0, "")  # (MECHD27)

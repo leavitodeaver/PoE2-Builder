@@ -52,13 +52,14 @@ def test_a_copy_outside_full_dps_scales_nothing():
 
 
 def test_two_full_dps_copies_are_weighted_not_multiplied():
-    # two copies, both in Full DPS: two entries under one name; no hit rows: weighted by count (9 and 3)
+    # two copies, both in Full DPS: two entries under one name, one minion each: 9 + 3 minions of 1,000 on PoB's 2,000 (MECHR61:
+    # x7.5 before, each copy weighted by its count and then multiplied by it again)
     build = _Build([{"name": "Cackling Companions", "dps": 1000.0, "count": 1},
                     {"name": "Cackling Companions", "dps": 1000.0, "count": 1}],
                    [{"index": 2, "enabled": True, "fullDPS": True}, {"index": 5, "enabled": True, "fullDPS": True}],
                    {})
     notes = _assume(build).minion_counts([_companions(2, 9.0), _companions(5, 3.0)])
-    want = (9.0 * 9.0 + 3.0 * 3.0) / 12.0
+    want = (9.0 + 3.0) / 2
     assert build.objective.entry_scales["Cackling Companions"] == pytest.approx(want)
     assert any("2 copies in Full DPS" in n["label"] for n in notes)
 

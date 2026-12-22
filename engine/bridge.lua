@@ -14484,6 +14484,16 @@ function bridge.activeSkills(args)
 					-- gives no count either; an undercount if a gem summons more)
 					summon.limit, summon.limitFrom = 1, "default"
 				end
+				-- (MECHR61 row 4, A67-529) the gem's own count (bridge.gemCounts reads it so): a Persistent minion has no
+				-- Limit, the player sets the count with Spirit (RESEARCH77 R76-8), so a pasted gem at 8 is 8 minions, not the
+				-- 2 a fresh gem summons (POE2T36858: PoB multiplies the entry by 8, minion_counts by 2 again, and the
+				-- deaths were read over 2)
+				local src = activeSkill.activeEffect and activeSkill.activeEffect.srcInstance
+				local group = activeSkill.socketGroup
+				summon.gemCount = tonumber(group and (group.groupCount or (src and src.count)) or 1) or 1
+				if summon.persistent and summon.gemCount > (summon.limit or 0) then
+					summon.limit, summon.limitFrom = summon.gemCount, "count"
+				end
 				skills[#skills].summon = summon
 			end
 		end

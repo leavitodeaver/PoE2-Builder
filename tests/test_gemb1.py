@@ -198,7 +198,10 @@ def test_from_the_icy_brink_counts_at_the_revived_recently_share():
     arsonist = Skill(models.ARSONIST, group=2, summon={"persistent": True, "duration": 0, "limit": 1})
     mods, _ = models.gem_stat_model([zombies, arsonist], main=zombies, stats={})
     got = {m["line"]: round(m["scale"], 6) for m in mods if m.get("skill") == "Raise Zombie"}
-    share = 8.0 / 30  # (test_models' Crazed Minions case: 8 of 30 -> 4/15)
+    # (test_models' Crazed Minions case: a kill every 3 s over 5 minions on one revive timer, MECHR60; at an even pace, MECHR61)
+    deaths, wait, _ = models.shared_field(5, 0.0, 1 / 3, 7.5, steady=1 / 3)
+    share = 4 / (5 / deaths - wait)
+    assert share == pytest.approx(0.5246, abs=1e-3)
     assert got == {"Minions Gain 1% of Damage as Extra Cold Damage": pytest.approx(40 * share, rel=1e-3),
                    "Minions Convert 1% of Physical Damage to Cold Damage": pytest.approx(100 * share, rel=1e-3)}
     assert "gemb1_icy_brink_minion_gain_cold_%_if_revived_recently" in models.gem_stat_support_stats()
