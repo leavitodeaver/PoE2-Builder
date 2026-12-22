@@ -7,7 +7,9 @@ result, 20261214-150351-run3), many times that on one. Nothing bounded it, and a
 the probe POE2T18949 was still at it after 112 minutes, with its own result long found.
 
 The rules (the manager, 21 Dec 23:09):
-- the finished result is never held back for that score: past WAIT it is delivered, labelled as not compared;
+- the finished result is never held back for that score: past WAIT it is delivered, labelled as not compared. So the score
+  is begun when the search is, on an engine of its own (web/start_check.py; 22 Dec: beside the finish, WAIT ran out);
+- a score the time limit cut into may read low, so it can only say that the starting build is better (`cut_short`);
 - a score the tool already has is used when neither the build nor what the score is made of has changed. An edit to what is
   ASKED of a build (JUDGED: floors, bans, budget, ...) changes no number of a finished one, so its saved facts are judged
   against the new requirements here, with no engine. Any field not listed is taken to change the score.
@@ -90,6 +92,12 @@ def usable(known: Known | None, run: Any) -> dict | None:
         return None
     before = broken(known.final, known.compiled, known.budget)
     return found if broken(found, run.ctx.compiled, run.ctx.budget).items() <= before.items() else None
+
+
+def cut_short(final: dict) -> str:
+    """Why a score the time limit cut into can't say that another build beat this one (AUDIT107's A67-531)."""
+    return ("the time ran out while that build was being scored (" + ", ".join(final["score_cut"]) + " cut short), so its "
+            f"{final['dps']:,.0f} DPS here may be too low to compare")
 
 
 def broken(final: dict, compiled: Any, budget: float) -> dict[str, str]:

@@ -13,11 +13,16 @@ crashes, or ends without a build, after an edit never costs the build found befo
 (UI10, the manager 21 Dec 23:09) A build finished once in this server isn't finished again to be compared: its score is kept
 (known_build.Known) and judged against the edited request, unless the edit changes what the score is made of. Where the
 engine must score it, the finished result waits for that a bounded time only (Run.finish) and says so.
+
+(22 Dec 02:14) So that score is begun with the search, on an engine of its own (start_check.StartCheck). And an edit no longer
+waits for the search in progress to finish its build: the next one goes on from that build as it stands (Run.result_handed),
+which is finished later only if no other is found (`_finished`).
 """
 
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import threading
 import time
@@ -30,6 +35,7 @@ from typing import Any
 from builder import settings
 from builder.data import DATA_ROOT
 from builder.request.schema import BuildRequest, Origin, origin_items, weapon_set_points
+from builder.web.start_check import StartCheck
 
 RESULTS_DIR = DATA_ROOT / "results"
 # A search needs a little time to probe and finalize: an edit near the end of a run still gets this
@@ -38,6 +44,7 @@ MIN_CONTINUE_SECONDS = 45.0
 INERT_FIELDS = {"name", "notes"}
 CARRIED = "the best build carried over from before the edit"
 SCORES = "_scores"  # web_run's result: {"seed" / "start" / "best": known_build.Known}, taken out by the RunManager
+LEFT = "_left"  # and what an edit left unfinished (Run.handed), the same way
 KEPT_SCORES = 4  # results whose score a RunManager keeps in memory (a whole finished build each)
 BEFORE_EDIT = "(this run, before your edit)"  # (gear.seed_item_label: "kept from your earlier result (this run, ...)")
 
@@ -95,49 +102,123 @@ def web_run(request: BuildRequest, **kwargs):
     event, for the page's live summary. (A subclass, so the optimizer itself stays untouched.)"""
     global _web_run_class
     if _web_run_class is None:
-        from builder.search.known_build import Known, judged, usable
+        from builder.search.known_build import Known, broken, judged, usable
         from builder.search.run import Run
 
         class WebRun(Run):
+            hands_over = True
             # (UI10, A1) `web_run`'s `start`: the build a Continue / one-part run began with, before an edit; and its
             # `known`: the score of the build this search starts from (its seed code), if this server has one
             start_build: dict | None = None
             seed_known = None
             seed_judged = start_judged = None  # those two scores as this request judges them (known_build.judged)
+            start_check: StartCheck | None = None  # (22 Dec) where the run's starting build is scored beside the search
+            carries_unfinished = False  # (22 Dec) it starts from a build an edit left unfinished: a state, no result to keep
+
+            def start_payload(self):
+                """The payload the run's starting build is scored with, and its score if this server has one."""
+                if self.start_build is None:
+                    return self.payload, self.seed_known
+                own = {**self.payload["request"], **self.start_build["request"]}
+                return {**self.payload, "request": own}, self.start_build.get("known")
+
+            def resolve_seed(self):
+                super().resolve_seed()
+                if self.start_check is None:
+                    return
+                payload, known = self.start_payload()
+                if not payload["request"].get("seed_code") or (self.start_build is None and self.carries_unfinished):
+                    self.start_check.drop()
+                elif judged(known, self) is not None:
+                    self.start_check.drop()
+                elif not self.start_check.want(self, payload).over:
+                    self.emit("status", message="Scoring your starting build on one engine while the others search")
+                if self.start_check.has_engine:
+                    self.workers = max(1, self.workers - 1)
+
+            def more_engines(self, pool):
+                free = self.start_check.release() if self.start_check is not None else None
+                if free is None or not pool.adopt(free):
+                    return False
+                self.workers = pool.size
+                self.emit("status", message=f"{self.start_check.news()}. Its engine joins the search")
+                return True
+
+            def early(self, name, judge):
+                """(22 Dec) The starting build's score on its own engine: (it, as this request judges it; whether `finish`
+                waits for it). (None, False): there is none, or it failed there, so it is scored beside the finish."""
+                check = self.start_check and self.start_check.find(self.start_payload()[0]["request"].get("seed_code"),
+                                                                   self.request)
+                if check is None or (check.over and not isinstance(check.final, dict)):
+                    return None, False
+                if check.known is not None:
+                    return judge(check.known, self), False
+                if check.over and name == "seed":  # (ruled out there, and this search began from it: scored again)
+                    return None, False
+                self.waiting = {**self.waiting, name: check}
+                return None, True
 
             def floor_task(self):
                 task = super().floor_task()
-                if task is not None:
-                    self.seed_judged = usable(self.seed_known, self)
-                return None if self.seed_judged is not None else task
+                if task is None or self.carries_unfinished:
+                    return None
+                self.seed_judged, awaited = usable(self.seed_known, self), False
+                if self.seed_judged is None and self.start_build is None:
+                    self.seed_judged, awaited = self.early("seed", usable)
+                return None if awaited or self.seed_judged is not None else task
+
+            def part_floor(self, best):
+                return {} if self.floor_task() is None else super().part_floor(best)
 
             def more_floors(self):
                 if self.start_build is None:
                     return {}
-                self.start_judged = judged(self.start_build.get("known"), self)
-                if self.start_judged is not None or self.should_cancel():  # (ended already: nobody waits for it)
+                payload, known = self.start_payload()
+                self.start_judged, awaited = judged(known, self), False
+                if self.start_judged is None:
+                    self.start_judged, awaited = self.early("start", judged)
+                if awaited or self.start_judged is not None or self.should_cancel():  # (ended already: nobody waits for it)
                     return {}
-                payload = {**self.payload, "request": {**self.payload["request"], **self.start_build["request"]}}
                 return {"start": ("builder.search.focus:code_finalize_task", {"payload": payload})}
+
+            def awaited(self, name):
+                """What `finish` got for a floor: one scored for an earlier request is judged by this one."""
+                check, found = self.waiting.get(name), self.floor_finals.get(name)
+                return judged(check.known, self) if check is not None and found is check.final and check.known else found
+
+            def newly_broken(self, breaks):
+                """Those of a starting build's broken requirements that an edit brought: what it missed under the run's
+                first request too is no change (it was the floor with them)."""
+                first = (self.start_build or {}).get("first")
+                if not breaks or first is None:
+                    return breaks
+                from builder.search.context import Context, make_payload
+
+                was = Context(make_payload(first, self.price_table))
+                old = broken(self.start_final, was.compiled, was.budget)
+                return {label: why for label, why in breaks.items() if label not in old}
 
             def at_least_seed(self, final, seed_final):
                 """(UI10, A1) After an edit the search's own floor is the best build so far, which was judged under the
                 settings before the edit. The page promises a Continue / one-part run never returns less than the build
                 it STARTED from: that one is a floor too, as the edited request scores it (`at_least_start`)."""
                 reused = seed_final is None and self.seed_judged is not None
-                if reused:
-                    seed_final = self.seed_judged
+                if seed_final is None:
+                    seed_final = self.seed_judged if reused else self.awaited("seed")
                 chosen = super().at_least_seed(final, seed_final)
                 if reused:
                     self.floor_check["reused"] = True
                 start = None
                 if self.start_build is not None:
-                    start = self.start_judged or self.floor_finals.get("start")
+                    start = self.start_final = self.start_judged or self.awaited("start")
                     chosen = at_least_start(self, chosen, start)
-                # (copies: Run.result writes its labels into the delivered one)
+                    if seed_final is None and isinstance(start, dict) and "facts" in start:
+                        self.seed_final = start  # (a one-part run's before / after: focus_report)
+                # (copies: Run.result writes its labels into the delivered one. 22 Dec: a score the time limit cut into may
+                # read low, so it is no floor for another run: that build is scored again, in full)
                 self.scores = {name: Known(self.request, self.ctx.compiled, self.ctx.budget, copy.deepcopy(build)) for name, build in
                                (("seed", seed_final), ("start", start), ("best", chosen))
-                               if isinstance(build, dict) and "facts" in build}
+                               if isinstance(build, dict) and "facts" in build and not build.get("score_cut")}
                 return chosen
 
             def _record(self, results):
@@ -152,58 +233,89 @@ def web_run(request: BuildRequest, **kwargs):
 
         _web_run_class = WebRun
     start, known = kwargs.pop("start", None), kwargs.pop("known", None)
+    check, unfinished, left = (kwargs.pop(key, None) for key in ("check", "unfinished", "left"))
     run = _web_run_class(request, **kwargs)
-    run.start_build = start  # (UI10, A1) {"request": {seed_code, origin}, "known": Known | None}, or None
+    run.start_build = start  # (UI10, A1) {"request": {seed_code, origin}, "known": Known | None, "first": its request}, or None
     run.seed_known = known
-    result = run.execute()
+    run.start_check, run.carries_unfinished = check, bool(unfinished)
+    result = run.finish_handed(left) if left is not None else run.execute()
     if getattr(run, "scores", None):
         result[SCORES] = run.scores  # (the RunManager takes it out again: it is no part of the result)
+    if run.handed is not None:
+        result[LEFT] = run.handed
     return result
 
 
 def at_least_start(run, chosen, start):
     """(UI10, A1; WebRun.at_least_seed) `chosen` (what the search would deliver), or `start`, the build the run started
     from as the edited request scores it, when that one ranks higher (fewer requirements short, then the goal). One that
-    the edited request rules out, or that has no score (yet), leaves `chosen`, and a note says so."""
+    the edited request NEWLY rules out, or that has no whole score, leaves `chosen`, and the first note says so."""
     from builder.pob.pool import GaveUp, WorkerError
-    from builder.search.known_build import broken
+    from builder.search.known_build import broken, cut_short
 
     def says(**told) -> None:
         run.floor_check = {**(getattr(run, "floor_check", None) or {}), "start": told}
 
-    def unfit(why: str) -> None:
-        says(compared=False, why=why)
-        run.notes.append(f"The build you started from couldn't be compared under your edited request ({why}); it is still in "
-                         "its saved result.")
+    def unfit(why: str | None = None) -> None:
+        saved = run.start_build["request"].get("origin") is not None  # (a pasted code has no saved result)
+        says(**run.not_compared("the build you started from" + (" (it is still in its saved result)" if saved else ""), why))
 
     failed = isinstance(chosen, WorkerError)
-    if start is None or isinstance(start, GaveUp):
-        says(**run.not_compared("the build you started from (it is still in its saved result)"))
-        return chosen
-    if isinstance(start, WorkerError):
-        unfit("it failed to load or to finish")
+    if start is None or isinstance(start, WorkerError):
+        unfit("that build failed to load or to finish" if start is not None and not isinstance(start, GaveUp) else None)
         return chosen
     if start.get("ruled_out") is not None:
-        unfit("; ".join(start["ruled_out"]) or "it doesn't fit")
+        unfit("your edited request rules that build out (" + ("; ".join(start["ruled_out"]) or "it doesn't fit") + ")")
         return chosen
     breaks, own = broken(start, run.ctx.compiled, run.ctx.budget), {}
     if not failed:  # (what the delivered build breaks too rules neither out)
         own = broken(chosen, run.ctx.compiled, run.ctx.budget)
-        breaks = {label: why for label, why in breaks.items() if label not in own}
+        breaks = run.newly_broken({label: why for label, why in breaks.items() if label not in own})
         if breaks:
-            unfit("it doesn't meet it: " + "; ".join(f"{label}: {why}" for label, why in breaks.items()))
+            unfit("that build doesn't meet your edited request: " + "; ".join(f"{label}: {why}" for label, why in breaks.items()))
             return chosen
+    under = "your edited request" if run.start_build.get("edited", True) else "your request"
     kept = failed or run.floor_key(start) < run.floor_key(chosen)
+    if not kept and start.get("score_cut"):
+        unfit(cut_short(start))
+        return chosen
     says(compared=True, reused=run.start_judged is start, kept=kept, dps=start["dps"], key=list(run.floor_key(start)),
          searched_dps=None if failed else chosen["dps"], searched_key=None if failed else list(run.floor_key(chosen)))
     if not kept:
         return chosen
-    run.notes.insert(0, f"Under your edited request nothing beat the build you started from ({start['dps']:,.0f} DPS under "
+    run.notes.insert(0, f"Under {under} nothing beat the build you started from ({start['dps']:,.0f} DPS under "
                         "it), so that build is delivered as it was." + (
-                            " It doesn't meet the edited request either: " + "; ".join(
+                            " It doesn't meet the request either: " + "; ".join(
                                 f"{label}: {why}" for label, why in breaks.items()) + "." if breaks else ""))
     start["floor_kept"] = True
     return start
+
+
+@functools.lru_cache(maxsize=8)
+def plain_code(code: str) -> str:
+    """The PoB code behind a pasted share link (Run.resolve_seed does the same); any other text as it is."""
+    from builder.pob import codes
+
+    try:
+        codes.decode(code)
+    except Exception:
+        try:
+            from builder.web.app import resolve_code
+
+            return resolve_code(code)
+        except Exception:  # (the search says it couldn't be read)
+            pass
+    return code
+
+
+def carried_code(result: dict) -> str:
+    """A result's code for the search that goes on from it, with how it is played where the code can say it (SEARCHB45's
+    play_state, TRAIN190: press rates and boss distance, which PoB's file has no place for)."""
+    try:
+        from builder.search import play_state
+    except ImportError:
+        return result["code"]
+    return play_state.code_of(result)
 
 
 def start_compared(result: dict) -> bool:
@@ -219,6 +331,8 @@ class Leg:
     result: dict
     carrying: bool = False
     known: Any = None  # (known_build.Known) the score of the build it delivered, for the search that goes on from it
+    ran_as: BuildRequest | None = None  # `request` as the search had it: with the build carried over as its seed code
+    left: dict | None = None  # (22 Dec) Run.handed: its best build isn't finished, and this is what finishing it takes
 
 
 @dataclass
@@ -381,19 +495,51 @@ class RunManager:
             record.status = "error"
 
     def _search(self, record: RunRecord) -> None:
+        # (UI10, 22 Dec) the build the run starts from is scored beside its searches, whatever edits end them
+        check = StartCheck() if settings.workers() > 1 else None
+        try:
+            self._searches(record, check)
+        finally:
+            if check is not None:
+                check.close()
+
+    def _prices(self, record: RunRecord, request: BuildRequest) -> Any:
+        try:
+            return self.prices.table(request.league, refresh=False)
+        except Exception as error:
+            self._note(record, "status", f"No price data ({error}); uniques can't be priced")
+            return None
+
+    @staticmethod
+    def _ended(record: RunRecord, ran: BuildRequest) -> str:
+        """Why the search in progress should end (run.STOP / run.EDIT), or "". An edit that only cut the search time to
+        about what is spent is a Stop: no search follows it."""
+        pending = record.pending
+        if record.cancel:
+            return "stop"
+        if pending is None:
+            return ""
+        left = record.total_seconds - (time.time() - record.started)
+        return "stop" if left < MIN_CONTINUE_SECONDS and changed_fields(ran, pending) == ["effort_minutes"] else "edit"
+
+    def _start_floor(self, record: RunRecord, first: BuildRequest, ran: BuildRequest) -> dict:
+        """web_run's `start`: the build the run began with, which its result is held against."""
+        own = first.model_dump(mode="json")
+        return {"request": {"seed_code": plain_code(own["seed_code"]), "origin": own["origin"]}, "known": record.known_start,
+                "first": first, "edited": changed_fields(first, ran) not in ([], ["effort_minutes"])}
+
+    def _searches(self, record: RunRecord, check: StartCheck | None) -> None:
         ran = record.request  # the request the search in progress was started for
         request = ran  # ... and what it runs: that, or with the build carried over as its seed code
         first = ran  # (UI10, A1) the request the run began with: a Continue / one-part run's starting build
         carrying = False
         crash: BaseException | None = None
         stopped: list[Leg] = []  # the searches an edit ended early
+        best: Leg | None = None  # the one whose build the search in progress goes on from
         known = record.known_start  # the score of the build the search in progress starts from
+        unapplied: list[str] = []  # what an edit changed that no search took up any more
         while True:
-            try:
-                prices = self.prices.table(request.league, refresh=False)
-            except Exception as error:
-                prices = None
-                self._note(record, "status", f"No price data ({error}); uniques can't be priced")
+            prices = self._prices(record, request)
             offset = time.time() - record.started
             seconds = record.total_seconds - offset
             if stopped:
@@ -401,26 +547,34 @@ class RunManager:
                 record.total_seconds = max(record.total_seconds, offset + seconds)
             record.segment_end = offset + seconds
             floors: dict = {"known": known} if known is not None else {}
-            if carrying and is_held(first) and (changed_fields(first, ran) not in ([], ["effort_minutes"])
-                                                or not all(start_compared(leg.result) for leg in stopped)):
-                # (UI10, A1) the edit can change how builds rank, so the starting build is judged under it too; so it is
-                # when a search ended before it was held against it
-                own = first.model_dump(mode="json")
-                floors["start"] = {"request": {"seed_code": own["seed_code"], "origin": own["origin"]},
-                                   "known": record.known_start}
+            if first.seed_code and check is not None:
+                floors["check"] = check
+            if carrying and best.left is not None:
+                floors["unfinished"] = True
+            # (a pasted code the first search couldn't start from is no floor)
+            if carrying and first.seed_code and (is_held(first) or any(leg.result.get("floor") for leg in stopped)):
+                start = self._start_floor(record, first, ran)
+                if start["edited"] or not all(start_compared(leg.result) for leg in stopped):
+                    # (UI10, A1) the edit can change how builds rank, so the starting build is judged under it too; so it
+                    # is when a search ended before it was held against it
+                    floors["start"] = start
             try:
                 # Read the worker setting per search, so a change on the page applies to the next one
                 result = web_run(request, prices=prices, workers=settings.workers(), seconds=seconds,
                                  on_event=self._emit(record, offset, carrying),
-                                 should_cancel=lambda: record.cancel or record.pending is not None, **floors)
+                                 should_cancel=lambda: self._ended(record, ran), **floors)
             except Exception as error:
                 if not any(leg.result.get("code") for leg in stopped):
                     raise
                 crash, result = error, {}  # (UI10, A2) the build found before the edit is delivered, below
                 record.error = traceback.format_exc()
-            scores = result.pop(SCORES, None) or {}
+            scores, left = result.pop(SCORES, None) or {}, result.pop(LEFT, None)
             began = scores.get("start") or (scores.get("seed") if request.seed_code == first.seed_code else None)
+            if began is None and "check" in floors:  # (its own engine may have made it before the edit ended the search)
+                found = check.find(plain_code(first.seed_code), ran)
+                began = found.known if found is not None else None
             record.known_start = began or record.known_start
+            leg = Leg(ran, result, carrying, scores.get("best"), request, left)
             with self.lock:
                 remaining = record.total_seconds - (time.time() - record.started)
                 follow = None if record.cancel else record.pending
@@ -429,6 +583,8 @@ class RunManager:
                 elif (follow is None and record.extended and not record.cancel and crash is None
                       and remaining >= MIN_CONTINUE_SECONDS):
                     follow = record.request  # the search time was raised: carry on for the time added
+                elif record.cancel and record.pending is not None:
+                    unapplied = [key for key in changed_fields(ran, record.pending) if key != "effort_minutes"]
                 record.pending, record.extended = None, False
                 record.closing = follow is None
             if follow is None:
@@ -437,38 +593,70 @@ class RunManager:
                 self._note(record, "status", f"The search failed ({type(crash).__name__}: {str(crash).strip()[:200]}); going "
                                              "on with your next edit")
                 crash = record.error = None
-            stopped.append(Leg(ran, result, carrying, scores.get("best")))
+            stopped.append(leg)
             record.restarts += 1
             changed = changed_fields(ran, follow)
             # (UI10, A1 / A2) the best build so far: this search's, or an earlier one's when this one was stopped before
             # it had any (two edits in a row)
             best = next((leg for leg in reversed(stopped) if leg.result.get("code")), None)
-            code = best.result["code"] if best else None
             # A PoB code the user changed in the form wins over the build the search had found
-            carrying = bool(code) and "seed_code" not in changed
+            carrying = best is not None and "seed_code" not in changed
+            if "seed_code" in changed:  # (never a Continue / one-part run's: `edited`)
+                first, record.known_start = follow, None
+                if check is not None:
+                    check.drop()
             request = self._carry(follow, best.result) if carrying else follow
-            known = best.known if carrying else record.known_start if follow.seed_code == first.seed_code else None
+            known = best.known if carrying else record.known_start
             ran = follow
             self._note(record, "restart", (
                 "Request changed: the search continued from its best build so far with the new settings"
                 if carrying else "Request changed: the search restarted " + (
                     "from the build it started with, " if is_held(follow) else "") + "with the new settings"
-                + (" (it had no build to carry over yet)" if not code else "")), changed=changed)
+                + (" (it had no build to carry over yet)" if best is None else "")), changed=changed)
         evaluations = sum(r.get("evaluations", 0) for r in [*(leg.result for leg in stopped), result])
-        kept = next((leg for leg in reversed(stopped) if leg.result.get("code")), None)
-        if kept is not None and not result.get("code"):
-            result, carrying = self._rescued(record, ran, result, kept, crash), kept.carrying
+        kept = leg if result.get("code") else next((leg for leg in reversed(stopped) if leg.result.get("code")), None)
+        if kept is not None:
+            evaluations += self._finish_left(record, kept, first, check)
+        if kept is not None and (kept is not leg or unapplied):
+            ended = result if kept is not leg else {"status": "stopped"}
+            result, carrying = self._rescued(record, record.request if unapplied else ran, ended, kept, crash), kept.carrying
         else:
+            result = leg.result
             result["request"] = record.request.model_dump(mode="json")
         if stopped:
             self._merge(record, result, evaluations, len(stopped), carrying)
         record.result = result
         self._save(record)
-        if (score := kept.known if result.get("rescued") else scores.get("best")) is not None:
-            self.finished[result["saved_as"]] = score
+        if kept is not None and kept.known is not None:
+            self.finished[result["saved_as"]] = kept.known
             for old in list(self.finished)[:-KEPT_SCORES]:
                 del self.finished[old]
         record.status = "error" if crash is not None else "cancelled" if record.cancel else "done"
+
+    def _finish_left(self, record: RunRecord, leg: Leg, first: BuildRequest, check: StartCheck | None) -> int:
+        """(UI10, 22 Dec) A build an edit took from its search before its finish, which turned out to be the run's result (no
+        search after it found one, or none ran): finished now. If that fails twice, it is delivered as it is, its PoB code
+        and why: partial beats empty. Returns the evaluations it took."""
+        if leg.left is None:
+            return 0
+        self._note(record, "status", "Finishing the best build found before your edit")
+        floors: dict = {"check": check} if check is not None else {}
+        if first.seed_code and leg.result.get("floor"):
+            floors["start"] = self._start_floor(record, first, leg.request)
+        try:
+            result = web_run(leg.ran_as, prices=self._prices(record, leg.ran_as), workers=1, seconds=MIN_CONTINUE_SECONDS,
+                             on_event=self._emit(record, time.time() - record.started, leg.carrying),
+                             should_cancel=lambda: "stop" if record.cancel else "", left=leg.left, **floors)
+            why = "; ".join(str(r) for r in result.get("reasons") or [])
+        except Exception as error:
+            result, why = {}, f"{type(error).__name__}: {str(error).strip()[:300]}"
+        scores = result.pop(SCORES, None) or {}
+        if result.get("code"):
+            leg.result, leg.known, leg.left = result, scores.get("best"), None
+        else:
+            leg.result["reasons"] = [f"The best build found before your edit ({leg.result['dps']['full']:,.0f} DPS while "
+                                     f"searching) couldn't be finished ({why or 'no reason given'}). Its PoB code is below."]
+        return result.get("evaluations", 0)
 
     @staticmethod
     def _carry(follow: BuildRequest, best: dict) -> BuildRequest:
@@ -480,7 +668,7 @@ class RunManager:
         (UI10, 21 Dec) An ordinary run gets an origin for the restarted search too, naming the items alone (no central
         skill: the search chooses as before). Without it gear.seed_item_label read every rare the search itself had bought
         as the user's own, at price 0, so after any edit the budget no longer counted them."""
-        update: dict = {"seed_code": best["code"]}
+        update: dict = {"seed_code": carried_code(best)}
         if follow.origin is not None:
             central = (best.get("skeleton") or {}).get("main_skill")
             update["origin"] = follow.origin.model_copy(update={

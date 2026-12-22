@@ -33,7 +33,7 @@ def wait(condition, seconds=10.0):
 
 class Script:
     """Stand-in searches: each entry of `ends` is a result (or an exception to raise). A search waits until it is told to
-    stop, except the last one, which ends at once."""
+    stop, except the last one and any marked "at_once"."""
 
     def __init__(self, monkeypatch, tmp_path, *ends):
         self.ends, self.calls = list(ends), []
@@ -42,13 +42,13 @@ class Script:
         self.manager = RunManager(NoPrices())
 
     def run(self, request, prices=None, workers=1, seconds=None, on_event=None, should_cancel=None, start=None,
-            known=None):
-        self.calls.append({"request": request, "start": start, "seconds": seconds, "known": known})
+            known=None, **more):
+        self.calls.append({"request": request, "start": start, "seconds": seconds, "known": known, **more})
         index = len(self.calls) - 1
-        if index < len(self.ends) - 1:
+        end = self.ends[index]
+        if index < len(self.ends) - 1 and not (isinstance(end, dict) and end.get("at_once")):
             while not should_cancel():
                 time.sleep(0.01)
-        end = self.ends[index]
         if isinstance(end, Exception):
             raise end
         return {"status": "ok", "feasible": True, "evaluations": 10, "notes": [], "request": request.model_dump(mode="json"), **end}
@@ -155,16 +155,21 @@ class FloorRun:
     """What at_least_start reads of a run: its rank (short, then DPS), its requirement rows and its notes."""
 
     start_judged = None
+    before: tuple = ()  # the requirements the start broke before the edit too
 
     def __init__(self, **rows):
         self.notes, self.floor_check = [], {"kept_seed": False}
+        self.start_build = {"request": {"seed_code": "START", "origin": {"kind": "continue"}}}
         checks = [SimpleNamespace(label=label, requested="none", delivered=of, ok=False) for label, of in rows.items()]
         self.ctx = SimpleNamespace(budget=50.0, compiled=SimpleNamespace(
             penalties=[], soft_penalties=[], check=lambda facts: [c for c in checks if c.delivered in facts["has"]]))
 
-    def not_compared(self, what):
-        self.notes.insert(0, f"NOT COMPARED with {what}")
-        return {"compared": False, "why": "late"}
+    def not_compared(self, what, why=None):
+        self.notes.insert(0, f"NOT COMPARED with {what}: {why or 'late'}")
+        return {"compared": False, "why": why or "late"}
+
+    def newly_broken(self, breaks):
+        return {label: why for label, why in breaks.items() if label not in self.before}
 
     floor_key = staticmethod(lambda final: (final["short"], -final["dps"]))
 
@@ -193,6 +198,10 @@ def test_a_starting_build_the_edit_rules_out_is_said_not_lost():
     # ... nor one over the edited budget
     run = FloorRun()
     assert runs_module.at_least_start(run, found, built(900.0, spent=80.0)) is found and "Budget" in run.notes[0]
+    # one it missed before the edit too was no reason then and is none now (real PoB, POE2T18958: a 30-DPS build lost to 1.63)
+    run, start = FloorRun(Buttons="6"), built(900.0, has=["6"])
+    run.before = ("Buttons",)
+    assert runs_module.at_least_start(run, found, start) is start
     # a requirement both break rules out neither
     run, start = FloorRun(Buttons="6"), built(900.0, has=["6"])
     assert runs_module.at_least_start(run, built(5.0, has=["6"]), start) is start and "doesn't meet" not in run.notes[0]

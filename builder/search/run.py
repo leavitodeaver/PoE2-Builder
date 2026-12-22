@@ -17,6 +17,7 @@ import math
 import os
 import re
 import sys
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -666,6 +667,10 @@ def assumption_notes(assumptions: list) -> list[str]:
     return notes
 
 
+# (UI10, 22 Dec) what the web page's `should_cancel` answers: the user stops the run, or edited its request, so the next
+# search goes on from this one's best build. Any other true answer stops it, as ever
+STOP, EDIT = "stop", "edit"
+HANDED = "handed over"  # (Run.result_handed's status: a build as the search left it, not finished)
 STOPPED_REASON = ("Stopped before any build was found: the search was stopped before it had a build to show, so "
                   "whether the request can be met isn't judged. Run it again and let it finish.")
 # (FINALIZE2; UIBREAK3's F39) a run whose time ran out in the skill screen before any setup it screened dealt damage
@@ -702,6 +707,10 @@ def line_debug(tag: str, results: list[dict], picked: Any = None) -> None:
 
 
 class Run:
+    hands_over = False  # (UI10, 22 Dec; runs.WebRun) an edit ends the search with its best build unfinished: `result_handed`
+    waiting: dict = {}  # (UI10, 22 Dec; runs.WebRun) floors being scored on an engine of their own: {name: start_check.Check}
+    handed: dict | None = None  # (UI10: `result_handed`'s best, with its state)
+    from_seed = False  # (UI10: with_seed loaded the request's code)
     regrow_seconds = 0.0  # (plan: finalize's final tree regrow time)
     complement_seconds = 0.0  # (plan: finalize's complement step time, SYNERGY6)
 
@@ -1351,6 +1360,7 @@ class Run:
         if found["skeleton"] is None:
             self.notes.append("The search didn't start from your PoB code: " + "; ".join(found["notes"]) + ".")
             return skeletons
+        self.from_seed = True
         seed = Skeleton(**found["skeleton"])
         others = [Skeleton(**s) for s in found.get("others") or []]  # (SEARCHD4: the re-plan's other seeded start)
         self.notes += [f"Your PoB code: {note}." for note in found["notes"]]
@@ -1494,6 +1504,7 @@ class Run:
             alive = skeletons
             round_index = 0
             while alive and not self.should_cancel():
+                self.more_engines(pool)
                 # With fewer skeletons than workers, each gets several searches (different seeds)
                 replicas = max(1, self.workers // len(alive))
                 goals = replica_goals(self.request.objective, replicas)
@@ -1550,6 +1561,7 @@ class Run:
             # Focus: the best K skeletons share every worker until it's time to finalize
             focus_seconds = self.remaining() - finalize - closing
             if alive and focus_seconds > 5 and not self.should_cancel():
+                self.more_engines(pool)
                 replicas = max(1, self.workers // len(alive))
                 goals = replica_goals(self.request.objective, replicas)
                 self.emit("status", message=f"Improving the best {len(alive)} skeleton(s) with {replicas} search(es) each "
@@ -1568,6 +1580,9 @@ class Run:
                                         "the last improvement round" + ("s" if FOCUS_ROUNDS - focus_round > 1 else "")
                                         + " didn't run")
                         break
+                    if self.more_engines(pool):  # (UI10: a new replica starts from its setup's best state)
+                        replicas = max(1, self.workers // len(alive))
+                        goals = replica_goals(self.request.objective, replicas)
                     tasks = [("builder.search.inner:optimize_task", {
                         "payload": self.payload, "skeleton": s.as_dict(), "seconds": seconds,
                         "seed": self.task_seed(7919 * (r + 1) + i + 104729 * focus_round),
@@ -1605,6 +1620,8 @@ class Run:
                                    max(0.0, self.remaining() - finalize))
             if self.best is None:
                 return self.result_infeasible(problems + ["every search task failed"])
+            if self.edited():
+                return self.result_handed()
             best = self.best
             self.emit("status", message=f"Finalizing {best['label']} on Full DPS")
             final = seed_final = None
@@ -1650,6 +1667,9 @@ class Run:
                 spec, helpers = scatter_helpers(self, len(finalists) + len(with_floors), quick, tree_pass, best)
                 final_tasks = []
                 hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
+                if self.hands_over and self.should_cancel() and hard_end is not None:
+                    # (UI10, 22 Dec) a Stop ends the time asked now: the finish gets its grace from here, not the run's rest
+                    hard_end = min(hard_end, finalize_hard_seconds(self.elapsed(), self.elapsed()))
                 for chosen in finalists:
                     final_task = ("builder.search.inner:finalize_task", {
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
@@ -1668,9 +1688,11 @@ class Run:
                     held = list((best["state"] or {}).get("coarse_held") or []) if isinstance(best["state"], dict) else []
                     helpers = [coarse.wrap(h, held) for h in helpers]
                 floor_runs = {name: coarse.wrap(task, []) if coarse_on else task for name, task in with_floors.items()}
-                finals = self.finish(pool, final_tasks, floor_runs, helpers, hard_end)
+                finals = self.finish(pool, final_tasks, floor_runs, helpers, hard_end, last=bool(attempt))
                 if with_floors:
                     seed_final = self.floor_finals.get("seed")
+                if self.edited() and all(f is None or isinstance(f, WorkerError) for f in finals):
+                    return self.result_handed()
                 for f in finals:  # (ADVICE1: every finalist's readings, the delivered one's too)
                     self.pool_alt(f)
                 chosen_index = pick_final(finals, self.floor_key) if len(finals) > 1 else 0
@@ -1756,16 +1778,31 @@ class Run:
         """(UI10) Other builds this run must not fall below, finished beside its own: {name: engine task} (runs.WebRun)."""
         return {}
 
+    def more_engines(self, pool: Any) -> bool:
+        """(UI10, 22 Dec) Whether engines joined the search's since the last wave (runs.WebRun: the starting build's score is
+        done, so the one that made it is free)."""
+        return False
+
+    def edited(self) -> bool:
+        """(UI10, 22 Dec) An edit ended this search: the run goes on from its best build with the new settings."""
+        return self.hands_over and self.should_cancel() == EDIT
+
     def finish(self, pool: Any, tasks: list[tuple[str, dict]], floors: dict[str, tuple[str, dict]],
-               helpers: list[tuple[str, dict]] = (), hard_end: float | None = None) -> list[Any]:
+               helpers: list[tuple[str, dict]] = (), hard_end: float | None = None, last: bool = True) -> list[Any]:
         """(UI10; the manager, 21 Dec 23:09) Finalize's tasks with the floors beside them: the finals of `tasks`; each floor's
         in self.floor_finals. The floors are never waited for past known_build.wait_seconds once every other task is
         done, nor at all after a Stop or an edit: such a floor is a GaveUp (at_least_seed says so in the result). With
         no build of the run's own finished they are waited for: partial beats empty. (The gates' CPU clock: no bound, as
-        before, so a gate's result doesn't hang on how busy the PC was.)"""
+        before, so a gate's result doesn't hang on how busy the PC was.)
+
+        (22 Dec) `self.waiting`'s floors are scored on an engine of their own since the search began, so they are only waited
+        for here, under the same rule (`last` False: a failed finish is tried once more first). On the page an edit stops
+        the finish at once (its best build is in hand: result_handed), and a Stop during it ends its time (pool.HURRY)."""
         wait, told = known_build.wait_seconds(self.seconds), []
 
         def give_up(waited: float, results: list[Any]) -> bool:
+            if self.edited():
+                return True
             if all(r is None or isinstance(r, WorkerError) for r in results[:len(tasks)]):
                 return False
             if self.should_cancel():
@@ -1782,16 +1819,26 @@ class Run:
             floors = {name: (task, {**args, "hard_end": hard_end if alone else wait / 2})
                       for name, (task, args) in floors.items()}
         spares = range(len(tasks), len(tasks) + len(floors))
+        stopped = bool(self.should_cancel())  # (then the hard end was set for it)
         found = pool.run_tasks([*tasks, *floors.values(), *helpers], on_progress=self._progress(),
-                               **({"spare": spares, "give_up": give_up} if floors else {}))
+                               **({"spare": spares, "give_up": give_up} if floors else {}),
+                               **({"should_cancel": self.edited, "hurry": lambda: not stopped and bool(self.should_cancel())}
+                                  if self.hands_over else {}))
         self.floor_finals = {**self.floor_finals, **{name: found[i] for i, name in zip(spares, floors)}}  # (a retry has none)
+        if last or not all(r is None or isinstance(r, WorkerError) for r in found[:len(tasks)]):
+            ready = clock.now()
+            for name, check in self.waiting.items():
+                while not check.over and not give_up(clock.now() - ready, found):
+                    time.sleep(0.2)
+                self.floor_finals[name] = check.final if check.over else GaveUp("its score wasn't ready")
         return found[:len(tasks)]
 
-    def not_compared(self, what: str) -> dict:
-        """(UI10) The result's first note, and what its `floor` says: delivered without the never-worse check."""
-        why = ("the search was stopped before that build was scored again" if self.should_cancel() else
-               f"that build still wasn't scored {known_build.wait_seconds(self.seconds):.0f} s after this result was ready, "
-               "and a ready result isn't held back for it")
+    def not_compared(self, what: str, why: str | None = None) -> dict:
+        """(UI10) The result's first note, and what its `floor` says: delivered without the never-worse check. `why`: None
+        when nothing waited for that build's score any longer."""
+        why = why or ("the search was stopped before that build was scored again" if self.should_cancel() else
+                      f"that build still wasn't scored {known_build.wait_seconds(self.seconds):.0f} s after this result was "
+                      "ready, and a ready result isn't held back for it")
         self.notes.insert(0, f"NOT COMPARED with {what}: {why}. So this result may be worse than that build.")
         return {"compared": False, "why": why}
 
@@ -1806,12 +1853,10 @@ class Run:
         short, then the goal): a Continue or focus run never returns less than the build it started from, scored now."""
         if seed_final is None:
             return final
-        if isinstance(seed_final, GaveUp):
-            self.floor_check = {**self.not_compared(self.floor_name), "finalize_wall": getattr(self, "finalize_wall", None)}
-            return final
         if isinstance(seed_final, WorkerError):
-            self.notes.append("The starting build couldn't be finalized for the never-worse check "
-                              f"({error_text(seed_final, 200)}); the search's result stands.")
+            # (AUDIT107's A67-533: a crashed score was a note at the end, and the result read as compared)
+            why = None if isinstance(seed_final, GaveUp) else f"that build couldn't be scored ({error_text(seed_final, 200)})"
+            self.floor_check = {**self.not_compared(self.floor_name, why), "finalize_wall": getattr(self, "finalize_wall", None)}
             return final
         self.seed_final = seed_final
         kept = isinstance(final, WorkerError) or self.floor_key(seed_final) < self.floor_key(final)
@@ -1821,6 +1866,9 @@ class Run:
                             "seed_dps": seed_final["dps"], "searched_dps": None if isinstance(final, WorkerError)
                             else final["dps"], "kept_seed": kept, "seed_key": list(self.floor_key(seed_final)),
                             "delivered_key": list(self.floor_key(chosen))}
+        if not kept and seed_final.get("score_cut"):
+            self.floor_check.update(self.not_compared(self.floor_name, known_build.cut_short(seed_final)))
+            return final
         if kept:
             self.notes.append(f"The search found nothing better than the build it started from in this time "
                               f"({seed_final['dps']:,.0f} DPS, scored here under this request), so that build is delivered "
@@ -1838,6 +1886,11 @@ class Run:
             # a Gloves focus delivered 481,942 against the seed's 501,578, ranked higher by the requirements.)
             self.notes.append(replaced_seed_note(seed_final, final))
         return final
+
+    def part_floor(self, best: dict) -> dict[str, tuple[str, dict]]:
+        """A one-part run's own floor: the build it holds, from the state its search began with ({} when it isn't needed)."""
+        return {"seed": ("builder.search.focus:seed_finalize_task", {
+            "payload": self.payload, "skeleton": best["skeleton"], "state": best["seed_state"]})}
 
     def execute_focus(self) -> dict:
         """Optimize one part of the seed build (focus.focus_task), everything else held; the seed finalized beside it is
@@ -1857,6 +1910,7 @@ class Run:
             seed = skeletons[0]
             wrap = min(FINALIZE_MAX, max(FOCUS_WRAP, FINALIZE_SHARE * self.seconds))
             seconds = max(5.0, self.remaining() - wrap)
+            self.more_engines(pool)
             replicas = self.workers if focus["kind"] == "tree" else 1  # (the tree's rounds draw: several draws, the best)
             tasks = [("builder.search.focus:focus_task", {"payload": self.payload, "skeleton": seed.as_dict(),
                                                           "seconds": seconds, "focus": focus, "seed": self.task_seed(r)})
@@ -1864,15 +1918,17 @@ class Run:
             results = self._record(self._tasks(pool, tasks))
             if not results or self.best is None:
                 return self.result_infeasible(["the one-part search failed: " + "; ".join(self.notes[-1:])])
+            if self.edited():
+                return self.result_handed()
             best = self.best
             self.emit("status", message=f"Finalizing {best['label']}")
             finals = self.finish(pool, [
                 ("builder.search.inner:finalize_task", {"payload": self.payload, "skeleton": best["skeleton"],
                                                          "state": best["state"], "seconds": 0.0})],
-                {**self.more_floors(), "seed": (
-                    "builder.search.focus:seed_finalize_task", {"payload": self.payload, "skeleton": best["skeleton"],
-                                                                "state": best["seed_state"]})})
-            final = self.at_least_seed(finals[0], self.floor_finals["seed"])
+                {**self.more_floors(), **self.part_floor(best)})
+            if self.edited() and isinstance(finals[0], WorkerError):
+                return self.result_handed()
+            final = self.at_least_seed(finals[0], self.floor_finals.get("seed"))
             if isinstance(final, WorkerError):
                 return self.result_infeasible([f"finalizing failed: {error_text(final)}"])
             self.evals_done += final.get("evals", 0)
@@ -1936,6 +1992,44 @@ class Run:
         result["feasible"] = False
         result["reasons"] = [f"{i.field}: {i.message}" for i in self.ctx.compiled.errors]
         return result
+
+    def result_handed(self) -> dict:
+        """(UI10; the manager 22 Dec 02:14 (5)) An edit ended this search: its best build as the search left it, for the next
+        search to go on from (runs.RunManager). Finishing it first held THE USER's Monk up for 270 s (POE2T18954), for
+        numbers the edit had made old, and the next search finishes its own. `self.handed` keeps what `finish_handed` needs
+        should no later search of the run find a build."""
+        best, state = self.best, self.best["state"]
+        result = self._base(HANDED)
+        result.update(feasible=None, label=best["label"], skeleton=best["skeleton"], code=codes.encode(state["xml"]),
+                      dps={"full": best["dps"], "main": best.get("main_dps")},
+                      gear={slot: option.describe() for slot, option in state["equipped"].items() if option is not None},
+                      # (what a delivered result names of its play: play_state.code_of puts it into the code)
+                      press_choices=dict(state.get("press_choices") or {}),
+                      conditions=[{"var": var, **info} for var, info in sorted((state.get("active") or {}).items())])
+        if self.from_seed:
+            result["floor"] = {"compared": False, "why": "an edit ended the search before that build was compared"}
+        self.handed = best
+        return result
+
+    def finish_handed(self, best: dict) -> dict:
+        """(UI10) The finish `result_handed` left out, in its least form: no later search of the run gave a build."""
+        self.best = best
+        self.probes = {best["label"]: best}
+        self.emit("status", message=f"Finishing {best['label']}")
+        with EnginePool(self.workers) as pool:
+            task = ("builder.search.inner:finalize_task", {
+                "payload": self.payload, "skeleton": best["skeleton"], "state": best["state"], "seconds": 5.0,
+                "hard_end": finalize_hard_seconds(0.0, 0.0)})
+            for attempt in range(2):  # (as execute's: a worker the watchdog replaced gets one retry)
+                final, = self.finish(pool, [coarse.wrap(task) if coarse.on() else task],
+                                     {} if attempt else self.more_floors(), last=bool(attempt))
+                if not isinstance(final, WorkerError):
+                    break
+        final = self.at_least_seed(final, None)
+        if isinstance(final, WorkerError):
+            return self.result_infeasible([f"finalizing failed: {error_text(final)}"])
+        self.evals_done += final.get("evals", 0)
+        return self.result(final, [])
 
     def result_infeasible(self, problems: list[str]) -> dict:
         if self.should_cancel():
