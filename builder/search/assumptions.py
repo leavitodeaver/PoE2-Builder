@@ -2334,7 +2334,9 @@ SIPHON_PROBE_LINE = "Enemies you Mark take 1% increased Damage"  # (a MARKED_LIN
 
 
 def siphoning_model(found: list, stats: dict, main, groups: list[dict], mark_args: tuple) -> tuple[list[dict], list[dict]]:
-    """Mark of Siphoning's leech lines at the boss's Marked share. `found`: the build's models.Skill list; `groups`: the
+    """Mark of Siphoning's leech lines at the boss's Marked share. `found`: the build's models.Skill list; `stats`: with
+    the build's wolf field (with_wolves: MECHR61 read it here from a `build` this function doesn't have, a NameError on
+    every build with the support in a Mark's group; MECHR63); `groups`: the
     bridge's groups (the support sits in the Mark's group); `mark_args`: (metres, disabled, rates) as mark_model is
     called with. The Mark on the boss is mark_model's first (one Mark on an enemy at a time)."""
     marks = [s for s in found if s.name in (*models.MARKS, models.PREDATORS_MARK) and s is not main]
@@ -2347,8 +2349,7 @@ def siphoning_model(found: list, stats: dict, main, groups: list[dict], mark_arg
     if not pools:
         return [], []
     metres, disabled, rates = mark_args
-    _, probe = models.mark_model(found, with_wolves(build, stats), main, [{"text": SIPHON_PROBE_LINE}], metres, disabled,
-                                 rates=rates)
+    _, probe = models.mark_model(found, stats, main, [{"text": SIPHON_PROBE_LINE}], metres, disabled, rates=rates)
     share = next((float(n["value"]) for n in probe if n.get("label", "").startswith("Lines while the boss is Marked")),
                  1.0)
     how = next((n["basis"].split(": marked")[0] for n in probe
@@ -11737,7 +11738,7 @@ class Assumptions:
         if any(g.get("name") in SIPHONING for grp in build.groups() for g in grp.get("gems") or []):
             # (MECH-C, MECHC28: Mark of Siphoning's leech at the boss's Marked share)
             siphon_mods, siphon_notes = siphoning_model(
-                found, stats, main, build.groups(),
+                found, with_wolves(build, stats), main, build.groups(),
                 (metres, [models.Skill.of(s) for s in skills if s["disabled"]], build.trigger_rates))
             hand_mods, hand_notes = hand_mods + siphon_mods, hand_notes + siphon_notes
         build.objective.entry_scales = {k: v for n in mark_notes for k, v in (n.get("full_dps") or {}).items()}
