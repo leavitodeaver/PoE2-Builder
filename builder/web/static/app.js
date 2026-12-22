@@ -737,7 +737,7 @@ const KEPT_WORDS = {
   map_juice: (v) => `Map density: ${{ plain: "plain maps", t15_3_tablets: "a tier-15 map with 3 tablets" }[v] || pretty(v)}.`,
   forbid_ledger_entries: (v) => `Corrections to PoB switched off: ${v.join(", ")}.`,
   focus: (v) => `It optimizes one part only: ${keptPart(v)}. Everything else stays as in its PoB code.`,
-  origin: (v) => `It goes on from ${v.result ? `the saved result ${v.result}` : "an earlier result"} and never returns less than that build.`,
+  origin: (v) => `It goes on from ${v.result ? `the saved result ${v.result}` : "an earlier result"} and never returns less than that build, unless the result says NOT COMPARED.`,
   // (UI10, A4) nothing in the search reads allow_exploits (schema.py), so its box is gone
   allow_exploits: () => "Known exploits: not allowed. This changes nothing yet: exploits aren't built.",
   life_es: (v) => `Minimum Life + Energy Shield together: ${formatNumber(v)}.`,
@@ -1643,6 +1643,16 @@ function classLine(s) {
   return [...new Set([s.className, s.ascendClassName].filter(Boolean))].join(" · ");
 }
 
+// (UI10; AUDIT107's A67-532) a run from a build promises never to return a worse one; this result wasn't held against it
+// (Run's floor_check; web/runs.py start_compared reads it the same way). At the headline, not only among the notes
+function notCompared(result) {
+  const floor = result.floor?.start ?? result.floor;
+  if (floor?.compared !== false) return null;
+  const why = floor.why || "no reason given";
+  return el("div", { class: "verdict bad not-compared", role: "alert" }, el("strong", {}, "NOT COMPARED"),
+    ` with the build you started from: ${why}${/[.!?]$/.test(why) ? "" : "."} So this result may be worse than that build.`);
+}
+
 function resultHeader(result) {
   const s = result.summary;
   const verdict = result.feasible
@@ -1650,10 +1660,14 @@ function resultHeader(result) {
     : el("div", { class: "verdict bad" }, result.status === "invalid" ? "The request has errors:"
       : result.status === "stopped" ? "Stopped before any build was found."  // (SEARCH73, F26: not judged)
       : result.status === "unfinished" ? "Not finished: the search's time ran out before it had a build."  // (FINALIZE2, F39)
+      : result.status === "handed over" ? "This build couldn't be finished."  // (UI10: Run.result_handed, _finish_left)
       : "Infeasible: no build met every requirement.",
       el("ul", {}, (result.reasons || []).map((r) => el("li", {}, r)),
         (result.relaxations || []).map((r) => el("li", {}, `Cheapest relaxation: ${r}`))));
-  if (!s) return [verdict];
+  const codeBox = el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
+    el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, userCode(result))),
+    ...leftOutNote(result));
+  if (!s) return result.code ? [verdict, codeBox] : [verdict];
   // (UI10, FRESH_AUDIT A2) the search after an edit gave no build: this one is from before it, judged by the settings then
   const rescued = result.rescued ? el("div", { class: "verdict bad rescued", role: "alert" },
     `${result.rescued.why[0].toUpperCase()}${result.rescued.why.slice(1)}. This is the best build found before that edit, `
@@ -1685,16 +1699,14 @@ function resultHeader(result) {
       madeWithLine(result),
       ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),
-  ...(rescued ? [rescued] : []),
+  ...[rescued, notCompared(result)].filter(Boolean),
   verdict,
   // (ADVICE1: a much higher-DPS setup the named-main rule kept out; AUDIT91 A67-243: only when there is one, never a
   // null into replaceChildren, which prints it as the word "null")
   ...(result.alternative_advice ? [alternativeAdvice(result.alternative_advice)] : []), // (an older saved result's)
   // (MAINRULE2; THE USER 19 Dec, "One list, flag + variant") each skill's share, the flags and the variants
   ...(result.required_skills ? [requiredSkillsView(result.required_skills)] : []),
-  el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
-    el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, userCode(result))),
-    ...leftOutNote(result))];
+  codeBox];
 }
 
 // (MAINRULE2; THE USER 19 Dec, card "One list, flag + variant (Recommended)") result.required_skills (run.py
@@ -1938,7 +1950,7 @@ function unfinishedSection(result) {
     el("h3", {}, "Not finished"),
     el("p", { class: "hint" }, "The search's time ran out while it worked on these. The build keeps what each step had "
       + "reached (a partly filled item beats an empty slot). Continue, below, runs the search again from this exact "
-      + "build, and never returns anything worse than it."),
+      + "build, and never returns anything worse than it, unless that result says NOT COMPARED."),
     el("ul", {}, result.unfinished.map((row) => el("li", {}, row.text))));
 }
 
@@ -2010,7 +2022,7 @@ function keepWorkingSection(result) {
       const run = await api("/api/runs/continue", { method: "POST",
         body: { result: result.saved_as, minutes: Number(chosen.value), focus } });
       $("run-hint").textContent = focus ? "Optimizing one part of this build; everything else is held as it is."
-        : "Continuing from this exact build. The result is never worse than it.";
+        : "Continuing from this exact build. The result is never worse than it, unless it says NOT COMPARED at the top.";
       $("run-log").replaceChildren();
       $("run-status").textContent = "Starting…";
       pollRun(run.id);
@@ -2023,8 +2035,8 @@ function keepWorkingSection(result) {
   return el("div", { class: "result-section keep-working" },
     el("h3", {}, "Keep working on this build"),
     el("p", { class: "hint" }, "Both start a new run from this exact build (its PoB code, the same request) and never "
-      + "return anything worse than it: if nothing better turns up, you get this build back. Loading the build takes "
-      + "a minute or so of the time."),
+      + "return anything worse than it: if nothing better turns up, you get this build back. If this build couldn't be "
+      + "scored in time, the new result says NOT COMPARED at the top. Loading the build takes a minute or so of the time."),
     el("div", { class: "focus-row" },
       el("button", { type: "button", onclick: () => start(null, minutes) }, "Continue the whole build"), "for", minutes,
       "minutes", el("span", { class: "hint" }, "searches every part again, starting here")),

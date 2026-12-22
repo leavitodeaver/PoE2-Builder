@@ -210,6 +210,32 @@ def test_a_rescued_build_says_what_happened(drive):
     assert "best build found before that edit" in said["BOX"] and "not applied: " in said["BOX"]
 
 
+def test_a_result_not_held_against_the_start_says_so_at_the_headline(drive):
+    # (AUDIT107's A67-532) the page promised "never worse" while the NOT COMPARED note sat in the Labels tab
+    result = {"feasible": True, "label": "a build", "code": "eNo", "verified": True, "groups": [], "dps": {"full": 100, "main": 90},
+              "summary": {"className": "Sorceress", "ascendClassName": "Stormweaver", "level": 90, "allocated": 100, "ascendancyAllocated": 8}}
+    late, held = {"compared": False, "why": "it still wasn't scored 30 s after"}, {"seed_dps": 5.0}
+    show = lambda floor, **more: (f"(() => {{ const box = document.createElement('div'); box.append(...resultHeader({json.dumps({**result, 'floor': floor, **more})})"
+                                  ".flat().filter(Boolean)); const r = box.querySelector('.not-compared'); return (r ? r.getAttribute('role') + ' ' + r.textContent : 'none') "
+                                  "+ ' | ' + [...box.querySelectorAll('textarea')].map((t) => t.value).join() + ' | ' + (box.querySelector('.verdict:not(.not-compared)')?.textContent || ''); })()")
+    said = drive([{"eval": f"'SEED ' + {show(late)}"}, {"eval": f"'START ' + {show({**held, 'start': late})}"},
+                  # (the best build so far was not compared, the one the run started from was: the promise holds)
+                  {"eval": f"'HELD ' + {show({**late, 'start': {'compared': True}})}"}, {"eval": f"'NONE ' + {show(None)}"},
+                  {"eval": f"'LEFT ' + {show(late, summary=None, status='handed over', feasible=None, reasons=['It could not be finished (boom).'])}"}])
+    for key in ("SEED", "START"):
+        assert said[key].startswith("alert NOT COMPARED with the build you started from: it still wasn't scored 30 s after."), said
+        assert "may be worse" in said[key]
+    assert said["HELD"].startswith("none") and said["NONE"].startswith("none"), said
+    assert "| eNo |" in said["LEFT"] and "couldn't be finished" in said["LEFT"] and "boom" in said["LEFT"], "a build's code is never kept back"
+
+
+def test_every_never_worse_promise_names_its_exception():
+    page = (ROOT / "builder" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    for promise in ("never returns less than", "never returns anything worse", "never worse than it"):
+        for at in [i for i in range(len(page)) if page.startswith(promise, i)]:
+            assert "NOT COMPARED" in page[at:at + 200], page[at:at + 200]
+
+
 def test_map_juice_words_cover_every_choice():
     page = (ROOT / "builder" / "web" / "static" / "app.js").read_text(encoding="utf-8")
     line = next(x for x in page.splitlines() if x.strip().startswith("map_juice:"))
