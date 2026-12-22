@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import dataclass
 
 from builder import rules10
 from builder.search.models import entry_count, number
@@ -376,12 +377,11 @@ def stunforged_for(assumptions, main, main_types: set[str], forbidden=frozenset(
 # - an anvil lives L = min(10 s x its duration modifier, 1 / a) (Limit 1: the next one replaces it, LOW);
 # - hits on the anvil a second r: the main skill's Attack uses at its share of the player's time (an Attack main other
 #   than Molten Forge; one hit a use on the anvil, which lies under the boss, so an area / cleaving Hit takes both, LOW)
-#   + each other group's Strike at its use rate (buried._uses); spells not counted (UNVERIFIED whether a Spell Hit
-#   strikes it: an undercount there);
+#   + each other group's Strike at its use rate (buried._uses); spells not counted (a Spell isn't a Strike);
+#   (GEMR44: the "takes both" reading is a row now, ANVIL_IGNITED_GAIN's note below)
 # - a hit makes a shockwave if 0.3 s have passed since the last: every k = ceil(0.3 r)-th hit; the anvil breaks at its
-#   hit limit h, so a life makes min(h, r L) hits and ceil(that / k) shockwaves (anvil_shockwaves). Which hits count as
-#   "striking" it is UNVERIFIED: any Attack Hit read (the shockwave text says "the triggering Hit"; the Strike-only words
-#   are on the Forged in Flame line): MEDIUM-LOW. Row: the paced play (one hit every 0.3 s: h shockwaves);
+#   hit limit h, so a life makes min(h, r L) hits and ceil(that / k) shockwaves (anvil_shockwaves). (GEMR44: only a
+#   Strike makes one, any Hit uses up h: the note below);
 # - the shockwave's damage is its set's AverageDamage (PoB's setRates; hit chance in it), added as its own source
 #   (models.added_input), only where Molten Forge's group is in Full DPS or is the main group;
 # - Forged in Flame: each Strike hit on the anvil gains 1 (r's Strike part, no 0.3 s gate), at most h a life, so
@@ -416,6 +416,23 @@ ANVIL_THRESHOLD = (18, 32, 54, 82, 120, 167, 230, 312, 416, 550, 719, 933, 1204,
                    6627, 7186, 8189, 9431, 10967, 12867, 15206, 18100, 21657, 26040, 30988, 36876, 43882, 52219, 62141,
                    73948, 87998, 104717, 124613, 148290)
 ANVIL_IGNITED_GAIN = 0.50
+# (GEMR44; AUDIT107 A67-519, a plausible OVERCOUNT) WHICH HITS STRIKE THE ANVIL. Two readings of GEMR17's are replaced:
+# (b) SETTLED by the game's text (27491293; poe2db the same words, 22 Dec): only a STRIKE makes a shockwave: ActiveSkills
+#   molten_forge_fall "[Strike|Striking] the Anvil creates a damaging shockwave" with KeywordPopups Strike "[Slam] attacks
+#   do not count as Strikes" (the Bell's own text differs: it "can be [Hit] by your skills, creating a damaging
+#   shockwave"). Any Hit on it uses up its limit ("Anvil is destroyed after {0} Hits", against "when you Hit the Anvil
+#   with a Strike" for Forged in Flame), so a Slam beside it breaks it sooner and makes none. GEMR17 gave every Attack
+#   Hit a shockwave: now a row.
+# (a) NOT SETTLED: does a Strike aimed at the boss also hit an anvil beside it? No text says so (KeywordPopups Strike:
+#   "directly hits with weapons or body parts"; only MeleeSplash, a support's, gives "an additional Hit to other enemies
+#   around"). Most Strikes have the Area type, but Tempest Flurry, Armour Breaker, Perfect Strike, Spinning Inferno and
+#   the basic Strikes carry no radius (checked: their 1.0 overlay stat sets), so the data can't say whether the swing
+#   reaches it. Video: none read (YouTube asked for a bot check, 22 Dec). The Bell's twin question is LOW-MEDIUM "yes for
+#   an Area Strike" from two player sources (R55-2). So (the manager, 22 Dec) the LOWER reading is the headline: a Strike
+#   hits what it is aimed at. The anvil can be aimed at (ToggleSpawnedObjectTargetable_DefaultOn), so this is a play,
+#   not a zero: the Strikes worth aiming at it are (aimed_at_anvil), each losing its hit on the boss (`loss`) for a
+#   shockwave and, before a main Slam, a Forged in Flame. Rows: an Area Strike aimed at the boss hits both (the Bell's
+#   reading); every Attack Hit makes a shockwave (GEMR17's).
 # (GEMR42; MECHR58's coverage row #8, an OVERCOUNT fixed) "cannot damage a Bell or an Anvil": the 1.0 overlay's flag stat
 # cannot_damage_bell_or_anvil sits in the stat sets of Tempest Bell (all three sets), Molten Forge's Forge Slam / Anvil /
 # Shockwave, Forge of the Molten One with its Flare and Eruption, Brinerot Arc, Tempest of the Snowy Peaks and its Ice
@@ -465,64 +482,143 @@ def anvil_shockwaves(hit_rate: float, life: float, limit: float, gate: float = M
     return float(min(waves, hits)), hits
 
 
-def molten_forge_model(anvils: float, life: float, limit: float, hitters: list[tuple[str, float, bool]], hit: float,
+@dataclass(frozen=True)
+class AnvilHitter:
+    """(GEMR44) An Attack of the build near the anvil: its uses a second, whether it is a Strike / has the Area type, and
+    what one use aimed at the anvil costs in damage on the boss."""
+
+    name: str
+    rate: float
+    strike: bool
+    area: bool = True
+    loss: float = 0.0
+
+
+def anvil_beside(hitters: list[AnvilHitter], life: float, limit: float,
+                 any_hit: bool = False) -> tuple[float, float]:
+    """(GEMR44) (shockwaves, Strike hits) one anvil takes where every one of `hitters`, aimed at the boss, hits it too:
+    all of them use up its hit limit, the Strikes alone make shockwaves (`any_hit`: every Hit does, GEMR17's reading)."""
+    rate = sum(h.rate for h in hitters)
+    if rate <= 0:
+        return 0.0, 0.0
+    up = min(life, limit / rate)
+    strike = sum(h.rate for h in hitters if h.strike)
+    return anvil_shockwaves(rate if any_hit else strike, up, limit)[0], strike * up
+
+
+def aimed_at_anvil(hitters: list[AnvilHitter], anvils: float, life: float, limit: float, wave: float,
+                   flame: float, spend: float) -> tuple[AnvilHitter | None, float]:
+    """(GEMR44) (the Strike worth aiming at the anvil, how many a life): the best of the build's Strikes, each giving a
+    shockwave (`wave`) and, while the Slams still `spend` them, a Forged in Flame (worth `flame`), for its own hit on the
+    boss (`loss`). One every MOLTEN_GATE s at most (each makes a shockwave). (None, 0) where none pays."""
+    best, most, count = None, 0.0, 0.0
+    for h in hitters:
+        if not h.strike or h.rate <= 0 or life <= 0 or anvils <= 0:
+            continue
+        top = min(limit, life * min(h.rate, 1 / MOLTEN_GATE))
+        used = min(top, spend / anvils)  # (the Forged in Flame a life the Slams use up)
+        for n in (top, used):
+            worth = n * (wave - h.loss) + min(n, used) * flame
+            if worth > most * (1 + 1e-9):
+                best, most, count = h, worth, n
+    return best, count
+
+
+def molten_forge_model(anvils: float, life: float, limit: float, hitters: list[AnvilHitter], hit: float,
                        counted: bool, main_slam_uses: float, forge_is_main: bool, claimed: float = 0.0,
-                       main_name: str = "", ignite: tuple | None = None,
-                       barred: tuple = ()) -> tuple[float, float, list[dict]]:
-    """(shockwave DPS added, Forged in Flame share of the main Slam's uses, notes). `hitters`: (name, hits a second on
-    the anvil, is a Strike); `hit`: one shockwave's AverageDamage; `counted`: Molten Forge's group is scored;
-    `main_slam_uses`: the main skill's uses a second if it is a Slam (0 otherwise); `claimed`: the share Stunforged
-    already took. `barred` (GEMR42): the names left out of `hitters` because their own stats say they can't damage a
-    Bell or an Anvil (cannot_damage_bell_or_anvil), for the note."""
-    rate = sum(h for _, h, _ in hitters)
-    strike = sum(h for _, h, s in hitters if s)
-    waves, hits = anvil_shockwaves(rate, life, limit)
-    paced = min(limit, life / MOLTEN_GATE) if life > 0 else 0.0
-    added = anvils * waves * hit if counted else 0.0
+                       main_name: str = "", ignite: tuple | None = None, barred: tuple = (),
+                       slam_use: float = 0.0) -> tuple[float, float, list[dict]]:
+    """(shockwave DPS added net of the Strikes it takes off the boss, Forged in Flame share of the main Slam's uses,
+    notes). `hitters`: the build's Attacks near the anvil; `hit`: one shockwave's AverageDamage; `counted`: Molten
+    Forge's group is scored; `main_slam_uses`: the main skill's uses a second if it is a Slam (0 otherwise), `slam_use` its
+    damage a use; `claimed`: the share Stunforged already took. `barred` (GEMR42): the names left out of `hitters` because
+    their own stats say they can't damage a Bell or an Anvil (cannot_damage_bell_or_anvil), for the note. (GEMR44) The
+    headline aims a Strike at the anvil only where that pays (aimed_at_anvil); the other readings are rows."""
+    spend = main_slam_uses + (0.0 if forge_is_main else anvils)
+    room = max(0.0, 1.0 - claimed) if main_slam_uses > 0 else 0.0
+    wave = hit if counted else 0.0
+
+    def charged(strike_hits: float) -> float:
+        return max(0.0, min(room, anvils * strike_hits / spend)) if spend > 0 else 0.0
+
+    flame = FORGED_GAIN_PCT / 100 * slam_use * (main_slam_uses / spend) if spend > 0 and room > 0 else 0.0
+    aimed, n = aimed_at_anvil(hitters, anvils, life, limit, wave, flame, spend * room)
+    added = anvils * n * (wave - aimed.loss) if aimed is not None else 0.0
+    share = charged(n)
+    near = [h for h in hitters if h.area]
+    beside, beside_hits = anvil_beside(near, life, limit)
+    every, every_hits = anvil_beside(hitters, life, limit, any_hit=True)
     # (GEMR31) the Ignited Anvil: ignite = (chance a main Hit ignites it, the main's hits a second on it, Ignite
     # duration, the extra damage of one shockwave on an Ignited Anvil (GEMR32: the set's own gainAs), the chance against
-    # the boss, how)
-    ig_text, ig_added = ("The Ignited Anvil: no Fire Hit of the main skill on it (0)", 0.0)
+    # the boss, how). (GEMR44) In the headline the main's hits on it are the ones it aims there
+    ig_text = "The Ignited Anvil: no Fire Hit of the main skill on it (0)"
     if ignite and counted:
         c, r_main, dur, extra, c_boss, ig_how = ignite
-        share = anvil_ignited_share(c, r_main, dur, waves)
-        ig_added = anvils * waves * max(0.0, extra) * share
-        low = anvils * waves * max(0.0, extra) * anvil_ignited_share(c_boss, r_main, dur, waves)
-        ig_text = (f"The Ignited Anvil (+{ANVIL_IGNITED_GAIN:.0%} of Physical as extra Fire): {ig_how}; {share:.0%} of "
+        extra = max(0.0, extra)
+        r_aimed = n / life if aimed is not None and aimed.name == main_name and life > 0 else 0.0
+        lit = anvil_ignited_share(c, r_aimed, dur, n)
+        ig_added = anvils * n * extra * lit
+        low = anvils * n * extra * anvil_ignited_share(c_boss, r_aimed, dur, n)
+        ig_row = anvils * beside * extra * anvil_ignited_share(c, r_main, dur, beside)
+        ig_text = (f"The Ignited Anvil (+{ANVIL_IGNITED_GAIN:.0%} of Physical as extra Fire): {ig_how}; {lit:.0%} of "
                    f"the shockwaves on an Ignited Anvil x +{extra:.1f} a shockwave (its own set with the gain, PoB): "
-                   f"+{ig_added:.1f} DPS (row, at the chance against the boss {c_boss:.0%}: +{low:.1f})")
+                   f"+{ig_added:.1f} DPS (row, at the chance against the boss {c_boss:.0%}: +{low:.1f}; row, the main "
+                   f"skill hitting the boss and the anvil: +{ig_row:.1f})")
         added += ig_added
-    who = "; ".join(f"{n} {h:.2f}/s{' (Strike)' if s else ''}" for n, h, s in hitters) or "nothing hits it"
+    who = "; ".join(f"{h.name} {h.rate:.2f}/s ({'Strike' if h.strike else 'not a Strike'}"
+                    f"{'' if h.area else ', no Area'}, {h.loss:.1f} on the boss a use)" for h in hitters) or "none"
     if barred:  # (GEMR42)
         who += (f" ({', '.join(barred)} left out: {'its' if len(barred) == 1 else 'their'} own skill stats say "
                 f"{'it' if len(barred) == 1 else 'they'} can't damage a Bell or an Anvil, cannot_damage_bell_or_anvil)")
+    play_how = (f"{aimed.name} aimed at the anvil {n:.2f} times a life: a shockwave each ({wave:.1f}, its set's "
+                f"AverageDamage) for {aimed.loss:.1f} less on the boss" if aimed is not None else
+                "no Strike of the build gains by being aimed at the anvil instead of the boss: none")
+    near_dps, every_dps = anvils * beside * wave, anvils * every * wave
     notes = [{
-        "label": f"{MOLTEN_FORGE}: anvil shockwaves*", "value": f"+{added:.1f} DPS",
-        "entry": MOLTEN_SHOCKWAVE_ENTRY, "confidence": "MEDIUM-LOW (which Hits strike the anvil UNVERIFIED)",
-        "basis": (f"{anvils:.3f} anvils/s, each up {life:.1f} s and broken after {limit:g} Hits; hits on it: {who} "
-                  f"= {hits:.2f} a life, a shockwave at most every {MOLTEN_GATE:g} s: {waves:.2f} a life x "
-                  f"{hit:.1f} a shockwave (its set's AverageDamage)"
-                  + ("" if counted else ": Molten Forge's group isn't in Full DPS, so not counted")
-                  + f". Row, paced (one hit every {MOLTEN_GATE:g} s): {anvils * paced * hit:.1f} DPS. " + ig_text
+        "label": f"{MOLTEN_FORGE}: anvil shockwaves*", "value": f"{added:+.1f} DPS",
+        "entry": MOLTEN_SHOCKWAVE_ENTRY, "confidence": "LOW (whether a Strike aimed at the boss reaches the anvil)",
+        "basis": (f"{anvils:.3f} anvils/s, each up {life:.1f} s and broken after {limit:g} Hits; a shockwave from a "
+                  f"Strike alone (the game's text; a Slam only uses up its Hits), at most every {MOLTEN_GATE:g} s. The "
+                  f"build's Attacks: {who}. Headline, a Strike hits only what it is aimed at (LOW, the lower reading): "
+                  f"{play_how}"
+                  + ("" if counted else "; Molten Forge's group isn't in Full DPS, so its shockwaves aren't counted")
+                  + f". Row, an Area Strike aimed at the boss hits the anvil beside it too (the Tempest Bell's reading, "
+                    f"R55-2, LOW-MEDIUM): {beside:.2f} shockwaves a life, +{near_dps:.1f} DPS. Row, every Attack Hit "
+                    f"makes one (before 22 Dec): +{every_dps:.1f} DPS. " + ig_text
                   + ". Side Strikes' Ignites on it not read (an UNDERCOUNT)"),
-        "play": (f"Drop the anvil on the boss and hit it with your attacks: no hits 0, with {main_name or 'them'} "
-                 f"+{added:.1f} DPS; spacing hits {MOLTEN_GATE:g} s apart gets all {limit:g} shockwaves")}]
-    gains = anvils * hits * (strike / rate) if rate > 0 else 0.0
-    spend = main_slam_uses + (0.0 if forge_is_main else anvils)
-    share = max(0.0, min(1.0 - claimed, gains / spend)) if spend > 0 and main_slam_uses > 0 else 0.0
+        "play": ((f"Drop the anvil at the boss and aim {aimed.name} at it {n:.1f} times before the next one: "
+                  f"{added:+.1f} DPS" if aimed is not None else
+                  "Drop the anvil at the boss and keep hitting the boss: aiming a Strike at the anvil loses more than its "
+                  "shockwave gives") + f"; if your Strikes at the boss hit the anvil too: +{near_dps:.1f} DPS")}]
+    gains = anvils * n
     if main_slam_uses > 0 or gains > 0:
         notes.append({
             "label": f"{main_name or 'Main Slam'}: Forged in Flame from Molten Forge's anvil*",
             "value": f"+{FORGED_GAIN_PCT * share:.3g}% as Extra Fire", "entry": MOLTEN_FORGED_ENTRY,
-            "confidence": "MEDIUM-LOW",
+            "confidence": "LOW (as the shockwaves)",
             "basis": (f"each Strike Hit on the anvil gains 1 Forged in Flame (at most {limit:g} a life): {gains:.2f} "
                       f"a second; spent one a Slam use by {main_name or 'no main Slam'} ({main_slam_uses:.2f}/s)"
                       + ("" if forge_is_main else f" and the Forge Slam ({anvils:.3f}/s)")
                       + f": {share:.0%} of the main's uses charged (+{FORGED_GAIN_PCT:g}% of damage as Extra Fire)"
                       + (f", after Stunforged's {claimed:.0%}" if claimed > 0 else "")
+                      + f". Row, an Area Strike at the boss hits the anvil too: {charged(beside_hits):.0%}; row, every "
+                        f"Strike does: {charged(every_hits):.0%}"
                       + ". The Forge Slam's own charged uses not counted (an UNDERCOUNT)"),
-            "play": "Hit the anvil with a Strike, then Slam: without a Strike +0"})
+            "play": "Aim a Strike at the anvil, then Slam: without a Strike +0"})
     return added, share, notes
+
+
+MAIN_USE_FIELDS = ("Speed", "CombinedDPS", "ShowAverage", "TotalDPS", "AverageDamage", "TotalDotDPS", "CullMultiplier",
+                   "ReservationDpsMultiplier", "LedgerNoHit", "LedgerUseShare")
+
+
+def combo_strike_loss(build, groups: list[dict], name: str, main_dps: float) -> float:
+    """(GEMR44) What one Strike of the Combo builder `name` costs when it builds no Combo: `main_dps` (the main skill's
+    damage a second in its Combo rotation, at the full pace) x the Strike's time, 1 / PoB's speed for it."""
+    index = next((g["index"] for g in groups if any(n.get("name") == name for n in g.get("gems") or [])), None)
+    rows = build.call("useRates", indices=[index])["rates"] if index is not None else []
+    speed = number(next((r for r in rows if r.get("name") == name), rows[0] if rows else {}).get("speed"))
+    return max(0.0, main_dps) / speed if speed > 0 else 0.0
 
 
 def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[dict],
@@ -530,7 +626,8 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
     """Assumptions' hook: Molten Forge's shockwaves and Forged in Flame (molten_forge_model). `prior_mods`: the mods so
     far, for Stunforged's claimed share."""
     from builder.preview import buried
-    from builder.search import models
+    from builder.search import models, objective
+    from builder.search.assumptions import main_press_share, skill_types_of
     if main is None or not rules10.on():
         return [], []
     build = assumptions.build
@@ -551,7 +648,25 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
     anvil = next((s for s in raw if s.get("skillId") == MOLTEN_ANVIL_ID and not s.get("disabled")), {})
     limit = number((anvil.get("levelStats") or {}).get(MOLTEN_HIT_LIMIT_STAT)) or MOLTEN_HIT_LIMIT
     life = min(MOLTEN_ANVIL_SECONDS * (number(row.get("durationMod")) or 1.0), 1.0 / anvils)
-    hitters: list[tuple[str, float, bool]] = []
+    hitters: list[AnvilHitter] = []
+    # (GEMR44) what one use aimed at the anvil costs on the boss: the main's own damage a use (PoB's, at the uses its cost
+    # and Combo cuts leave); a side Strike's, where its group is in Full DPS
+    read = build.call("stats", fields=list(MAIN_USE_FIELDS))
+    uses_now = number(read.get("Speed")) * objective.use_share(read)
+    main_use = objective.per_second(read) / uses_now if uses_now > 0 else 0.0
+    scored = {gem.get("name"): g["index"] for g in reversed(groups) if g.get("fullDPS") for gem in g.get("gems") or []
+              if not gem.get("support")}
+
+    def area(name: str) -> bool:
+        return "Area" in skill_types_of(build.ctx, name)
+
+    def side_loss(name: str) -> float:
+        if name not in scored:
+            return 0.0
+        rows = build.call("useRates", indices=[scored[name]])["rates"]
+        got = next((r for r in rows if r.get("name") == name), rows[0] if rows else {})
+        return number(got.get("TotalDPS")) / number(got.get("speed")) if number(got.get("speed")) > 0 else 0.0
+
     # (GEMR42, an OVERCOUNT fixed) a hitter whose own stats carry cannot_damage_bell_or_anvil (Tempest Bell, ...) is left
     # out: read from the skills' own stats, not a list (cannot_hit_bell_or_anvil)
     side = [gem.get("name") for g in groups if g["index"] != main.group for gem in g.get("gems") or []
@@ -563,7 +678,7 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
     if not forge_is_main and "Attack" in main_types and main.name not in barred_set:
         uses = number(models.at_main_share(st).get("Speed"))
         if uses > 0:
-            hitters.append((main.name, uses, is_strike(build, main.name)))
+            hitters.append(AnvilHitter(main.name, uses, is_strike(build, main.name), "Area" in main_types, main_use))
     # (GEMR43, GEMR42's open UNDERCOUNT; real PoB POE2T36341: a Tempest Bell main's Tempest Flurry read 0 uses, no press
     # rate) the main skill's Combo builder strikes at build.combo_feed's rate (assumptions.COMBO_FEED's note: its Strikes
     # for the time the main's uses leave), read a round behind as the Glory readers read it (conditions.glory_rows): it
@@ -573,18 +688,22 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
         if name in barred_set:
             continue
         if feed and feed[0] == name and number(feed[1]) > 0:
-            hitters.append((name, number(feed[1]), True))
+            # (GEMR44) one of its Strikes at the anvil builds no Combo (KeywordPopups Combo: "when you Strike Enemies"):
+            # the main's next use comes one Strike later, so it costs the main's damage in that time
+            hitters.append(AnvilHitter(name, number(feed[1]), True, area(name), combo_strike_loss(
+                build, groups, name, main_use * number(read.get("Speed"))
+                * main_press_share(getattr(assumptions, "mods", None), main.name))))
             continue
         uses, _, _ = buried._uses(build, main, st, name)
         if uses > 0:
-            hitters.append((name, uses, True))
+            hitters.append(AnvilHitter(name, uses, True, area(name), side_loss(name)))
     counted = bool(group.get("fullDPS")) or group["index"] == main.group
     slam_uses = number(st.get("Speed")) * (number(st.get("_main_share")) if st.get("_main_share") is not None
                                            else models.main_paid_cut(build)) if "Slam" in main_types else 0.0
     claimed = sum(number(m.get("value")) for m in prior_mods
                   if m.get("tag") == STUNFORGED_ENTRY and m.get("name") == "DamageGainAsFire") / FORGED_GAIN_PCT
     ignite = None
-    main_hits = next((h for n, h, _ in hitters if n == main.name), 0.0)
+    main_hits = next((h.rate for h in hitters if h.name == main.name), 0.0)
     if main_hits > 0 and counted:
         gem_level = int(number(anvil.get("gemLevel")) or number(anvil.get("level")) or 20)
         anvil_t = anvil_threshold(gem_level)
@@ -608,9 +727,10 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
                       f"gem level {gem_level}; {c_boss:.0f}% against the boss), {main_hits:.2f} Hits a second on it, "
                       f"Ignite {dur:.1f} s")
     added, share, notes = molten_forge_model(anvils, life, limit, hitters, number(wave.get("AverageDamage")), counted,
-                                             slam_uses, forge_is_main, claimed, main.name, ignite, barred)
+                                             slam_uses, forge_is_main, claimed, main.name, ignite, barred,
+                                             main_use if slam_uses > 0 else 0.0)
     mods = []
-    if added > 0 and MOLTEN_SHOCKWAVE_ENTRY not in forbidden:
+    if added != 0 and MOLTEN_SHOCKWAVE_ENTRY not in forbidden:  # (GEMR44: below 0 where only Forged in Flame pays it)
         mods.append(models.added_input("MoltenForgeShockwave", added))
     gain = round(FORGED_GAIN_PCT * share, 4)
     if gain > 0 and MOLTEN_FORGED_ENTRY not in forbidden:

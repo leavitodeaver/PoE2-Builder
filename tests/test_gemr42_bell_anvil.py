@@ -37,8 +37,8 @@ def test_a_barred_hitter_is_named_in_the_note_and_feeds_nothing():
                                            barred=("Tempest Bell",))
     assert added == 0.0
     assert "Tempest Bell left out" in notes[0]["basis"] and g.CANNOT_HIT_BELL_OR_ANVIL in notes[0]["basis"]
-    with_hit, _, _ = g.molten_forge_model(0.135, 7.4, 8.0, [("Tempest Bell", 0.7, False)], 40.0, True, 0.0, False)
-    assert with_hit > 0  # (the old reading counted the Bell's hits on the anvil)
+    with_hit, _, _ = g.molten_forge_model(0.135, 7.4, 8.0, [g.AnvilHitter("Tempest Bell", 0.7, True)], 40.0, True, 0.0, False)
+    assert with_hit > 0  # (a hitter that isn't barred feeds it)
 
 
 def test_molten_forge_for_and_the_bell_builder_ask_the_screen():

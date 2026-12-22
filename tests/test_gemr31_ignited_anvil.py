@@ -28,7 +28,7 @@ def test_ignited_share_skips_the_first_wave():
 
 
 def test_model_adds_the_ignited_extra_only_with_an_ignite():
-    hitters = [("Boneshatter", 2.0, False)]
+    hitters = [g.AnvilHitter("Boneshatter", 2.0, True)]
     base, _, notes0 = g.molten_forge_model(0.15, 3.0, 6.0, hitters, 100.0, True, 0.0, False, main_name="Boneshatter")
     ignite = (1.0, 2.0, 4.0, 40.0, 0.1, "test")  # (GEMR32: +40 a shockwave, the set's own gainAs extra)
     more, _, notes = g.molten_forge_model(0.15, 3.0, 6.0, hitters, 100.0, True, 0.0, False, main_name="Boneshatter",
@@ -40,7 +40,7 @@ def test_model_adds_the_ignited_extra_only_with_an_ignite():
 
 
 def test_row_at_the_boss_chance_is_lower_and_extra_never_negative():
-    hitters = [("Boneshatter", 2.0, False)]
+    hitters = [g.AnvilHitter("Boneshatter", 2.0, True)]
     base, _, _ = g.molten_forge_model(0.15, 3.0, 6.0, hitters, 100.0, True, 0.0, False, main_name="Boneshatter")
     _, _, notes = g.molten_forge_model(0.15, 3.0, 6.0, hitters, 100.0, True, 0.0, False, main_name="Boneshatter",
                                        ignite=(0.9, 2.0, 4.0, 40.0, 0.05, "t"))

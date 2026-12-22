@@ -15,5 +15,5 @@ def test_molten_forge_for_reads_the_combo_feed_for_its_builder():
 def test_the_builders_strikes_break_the_anvil():
     # (molten_forge_model's own inputs: 0.131 anvils/s, 7.6 s up, broken after 8 Hits, as POE2T36341 read them)
     nothing, _, _ = g.molten_forge_model(0.131, 7.6, 8.0, [], 39.9, True, 0.0, False)
-    flurry, _, notes = g.molten_forge_model(0.131, 7.6, 8.0, [("Tempest Flurry", 0.92, True)], 39.9, True, 0.0, False)
+    flurry, _, notes = g.molten_forge_model(0.131, 7.6, 8.0, [g.AnvilHitter("Tempest Flurry", 0.92, True)], 39.9, True, 0.0, False)
     assert nothing == 0.0 and flurry > 0
