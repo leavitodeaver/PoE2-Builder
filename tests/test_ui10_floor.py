@@ -150,6 +150,16 @@ def test_with_no_build_of_its_own_the_run_waits_for_the_start(run):
     assert pool.waited is None, "partial beats empty: it's the answer"
 
 
+def test_a_retry_of_the_finish_keeps_the_floors_scores(run):
+    class Both:
+        def run_tasks(self, tasks, on_progress=None, spare=(), give_up=None):
+            return [WorkerError("boom"), {"dps": 7.0}] if len(tasks) == 2 else [{"dps": 9.0}]
+
+    run.finish(Both(), [("m:f", {})], FLOOR)  # (the best failed; Run.execute tries it once more, alone)
+    assert run.finish(Both(), [("m:f", {})], {}) == [{"dps": 9.0}] and run.floor_finals["seed"] == {"dps": 7.0}
+    assert type(run).floor_finals == {}, "one run's scores are no other's"
+
+
 def test_the_gates_clock_has_no_wait(run):
     run.cpu_clock = True
     pool = Pool({"dps": 9.0})

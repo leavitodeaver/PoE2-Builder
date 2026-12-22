@@ -1784,7 +1784,7 @@ class Run:
         spares = range(len(tasks), len(tasks) + len(floors))
         found = pool.run_tasks([*tasks, *floors.values(), *helpers], on_progress=self._progress(),
                                **({"spare": spares, "give_up": give_up} if floors else {}))
-        self.floor_finals = {name: found[i] for i, name in zip(spares, floors)}
+        self.floor_finals = {**self.floor_finals, **{name: found[i] for i, name in zip(spares, floors)}}  # (a retry has none)
         return found[:len(tasks)]
 
     def not_compared(self, what: str) -> dict:
@@ -1796,6 +1796,7 @@ class Run:
         return {"compared": False, "why": why}
 
     floor_name = "your starting build"
+    floor_finals: dict = {}  # `finish`'s answer for each floor
 
     def floor_key(self, final: dict) -> tuple[float, float]:
         return rank_key({"dps": final["dps"], "value": self.goal_of(final), "deficits": final["deficits"]})

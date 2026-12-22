@@ -134,7 +134,7 @@ def web_run(request: BuildRequest, **kwargs):
                     self.floor_check["reused"] = True
                 start = None
                 if self.start_build is not None:
-                    start = self.start_judged or getattr(self, "floor_finals", {}).get("start")
+                    start = self.start_judged or self.floor_finals.get("start")
                     chosen = at_least_start(self, chosen, start)
                 # (copies: Run.result writes its labels into the delivered one)
                 self.scores = {name: Known(self.request, self.ctx.compiled, copy.deepcopy(build)) for name, build in
