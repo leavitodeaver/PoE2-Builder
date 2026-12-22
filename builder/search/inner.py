@@ -6425,7 +6425,7 @@ class Search:
         """One weighing (_weigh_uptimes); (PERF192 row 4) the readings finalize's idle engines made for it, side_ahead,
         belong to the state it weighs and go with it however it ends."""
         try:
-            self._weigh_uptimes()
+            Search._weigh_uptimes(self)
         finally:
             self.side_ahead = {}
 
@@ -6454,6 +6454,7 @@ class Search:
             start_key = self._weigh_now if self._weigh_now is not None else self._weigh_key()  # (round 3: WEIGH_KEYS)
         objective.uptime_factor, objective.floor_deltas = 1.0, []
         objective.flask_uptime_factor = 1.0  # (FINALIZE11: flasks.FIGHT_FLASK_ONCE, the flask / charm slots' part)
+        before = dict(getattr(self, "uptime_cache", None) or {}) if neutral_together_on() else {}  # (PERF192 row 3)
         self.uptime_rows, self.uptime_cache, self.uptime_floor = [], {}, {}
         self.uptime_groups: dict[frozenset[str], float] = {}  # (SEARCH54: effects read together -> their correction)
         for key in [k for k in self.play_notes if k.startswith("uptime:")]:
@@ -6465,12 +6466,13 @@ class Search:
             factor = 1.0
             flask_part = 1.0  # (FINALIZE11: the flask / charm slots' share of the factor)
             ratios = []
+            together = _neutral_together(self, effects, before, on_stats, on) if before else {}
             if side_engines.CURRENT is not None and on >= UPTIME_MIN_DPS:  # (PERF192 row 4: finalize's idle engines)
-                self.side_ahead = side_engines.ahead(self, effects, on_stats, on)
+                self.side_ahead = side_engines.ahead(self, effects, on_stats, on, skip=frozenset(together))
             for var, (up, info) in sorted(effects.items()):
                 if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise: no weighing)
                     continue
-                ratio, deltas, off_stats = _without(self, var, info, on_stats, on)
+                ratio, deltas, off_stats = together.get(var) or _without(self, var, info, on_stats, on)
                 self.uptime_cache[var] = (ratio, deltas)
                 share = 1.0 if info.get("in_stats") else up + (1.0 - up) * bounded_ratio(ratio)  # (LEDGER_VAR: in PoB's stats)
                 factor *= share
@@ -7905,6 +7907,43 @@ def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tu
     deltas = {k: number(v) - number(on_stats.get(k)) for k, v in off_stats.items()
               if isinstance(v, (int, float)) and number(v) != number(on_stats.get(k))}
     return max(objective.dps(off_stats), 0.0) / on, deltas, off_stats
+
+
+def neutral_together_on() -> bool:
+    """(PERF192 row 3) POE2_SEARCH_NEUTRAL_TOGETHER=1 (OFF until its A/B): the part-time effects whose last reading left the DPS
+    as it was (x1.0000) are read again TOGETHER, all off at once, and one by one only when that reading says something
+    moved. THE USER's build: five of its eight effects read x1.0000 in all five weighings, 9-15 CPU s each time."""
+    return os.environ.get("POE2_SEARCH_NEUTRAL_TOGETHER", "0") == "1"
+
+
+# (a ratio this near 1 is "no effect on the DPS": POE2T37060's five neutral effects read 1.0000002 to 0.9999941, one number for
+# all of them in a weighing, the models' own drift between two settles; the next effect up read 0.99987 and is read alone)
+NEUTRAL = 2e-5
+
+
+def _neutral_together(search: Any, effects: dict[str, tuple[float, dict]], before: dict[str, tuple[float, dict]],
+                      on_stats: dict, on: float) -> dict[str, tuple[float, dict, dict]]:
+    """{effect: _without's answer} for the effects that were neutral in the last weighing (`before`: its uptime_cache) and
+    still are on THIS build: with all of them off at once the DPS stays, and each defence floor's stat moves by the sum of
+    what they moved one by one. {}: something moved (or the set failed here before), so each is read alone. What one
+    reading can't tell apart: two effects that now move the DPS by the same amount in opposite directions."""
+    names = [var for var in sorted(effects) if var in before and abs(before[var][0] - 1.0) <= NEUTRAL]
+    failed = search.__dict__.setdefault("neutral_failed", set())
+    if len(names) < 2 or on < UPTIME_MIN_DPS or frozenset(names) in failed:
+        return {}
+    objective = search.build.objective
+    off = _off_stats(search, {var: effects[var][1] for var in names})
+    still = abs(max(objective.dps(off), 0.0) / on - 1.0) <= NEUTRAL
+    for stat in {p.stat for p in objective.penalties} if still else ():
+        moved = number(off.get(stat)) - number(on_stats.get(stat))
+        if abs(moved - sum(number(before[var][1].get(stat)) for var in names)) > 1e-3 * max(1.0, abs(number(on_stats.get(stat)))):
+            still = False
+    if not still:
+        failed.add(frozenset(names))
+        return {}
+    search.neutral_read = getattr(search, "neutral_read", 0) + len(names)
+    return {var: (*before[var], {**on_stats, **{k: number(on_stats.get(k)) + d for k, d in before[var][1].items()}})
+            for var in names}
 
 
 # Support gems whose stats scale with the distance from you to the enemy, by their game text (gem_stat_descriptions.csd,

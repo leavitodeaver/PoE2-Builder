@@ -224,3 +224,45 @@ def test_a_reading_that_moved_anything_else_is_settled_back_as_before(monkeypatc
     # an input that doesn't come back as it was: PoB and the models' list agree, and the caller settles
     assert not inner._go_home(search, home, {"Shocked": {"value": 1.5}})
     assert search.at[2] == search.assumptions.mods == "on mods" and search.model == {"value": 2}
+
+
+class _Neutral:
+    """A search whose DPS and floors follow which effects are on; every reading with some off is counted."""
+
+    def __init__(self, dps, life=lambda off: 100.0):
+        self.dps, self.life, self.reads = dps, life, []
+        self.build = SimpleNamespace(objective=SimpleNamespace(dps=lambda s: s["dps"], penalties=[SimpleNamespace(stat="Life", label="Life")]))
+
+    def off_stats(self, infos):
+        self.reads.append(tuple(sorted(infos)))
+        return {"dps": self.dps(set(infos)), "Life": self.life(set(infos))}
+
+
+def _neutral_case(monkeypatch, search, before):
+    monkeypatch.setattr(inner, "_off_stats", lambda s, infos: s.off_stats(infos))
+    effects = {var: (0.5, {"value": True}) for var in ("a", "b", "c", "d")}
+    return inner._neutral_together(search, effects, before, {"dps": 1000.0, "Life": 100.0}, 1000.0)
+
+
+def test_neutral_effects_are_read_again_together(monkeypatch):
+    before = {"a": (1.0000002, {}), "b": (0.999994, {"Life": -7.0}), "c": (0.8, {}), "d": (1.0, {})}
+    search = _Neutral(lambda off: 1000.0, lambda off: 100.0 - 7.0 * ("b" in off))
+    got = _neutral_case(monkeypatch, search, before)
+    assert search.reads == [("a", "b", "d")] and set(got) == {"a", "b", "d"}  # (c moved the DPS: read alone)
+    assert got["b"] == (0.999994, {"Life": -7.0}, {"dps": 1000.0, "Life": 93.0}) and got["a"][2]["Life"] == 100.0
+
+
+def test_neutral_effects_that_moved_are_read_one_by_one(monkeypatch):
+    before = {var: (1.0, {}) for var in ("a", "b", "d")}
+    search = _Neutral(lambda off: 900.0 if "b" in off else 1000.0)  # (b counts on this build)
+    assert _neutral_case(monkeypatch, search, before) == {} and len(search.reads) == 1
+    assert _neutral_case(monkeypatch, search, before) == {} and len(search.reads) == 1  # (not tried again)
+    search = _Neutral(lambda off: 1000.0, lambda off: 90.0 if "d" in off else 100.0)  # (d holds a floor now)
+    assert _neutral_case(monkeypatch, search, before) == {}
+    search = _Neutral(lambda off: 1000.0)
+    assert _neutral_case(monkeypatch, search, {"a": (1.0, {}), "c": (0.8, {})}) == {} and search.reads == []  # (one alone)
+
+
+def test_neutral_together_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("POE2_SEARCH_NEUTRAL_TOGETHER", raising=False)
+    assert not inner.neutral_together_on()

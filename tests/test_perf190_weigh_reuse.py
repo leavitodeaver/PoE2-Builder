@@ -75,7 +75,7 @@ def test_nothing_is_remembered_without_an_effect_to_weigh():
 
 def test_only_finalize_turns_it_on():
     assert "search.weigh_reuse_on = True" in inspect.getsource(inner.finalize_task)
-    src = inspect.getsource(Search.weigh_uptimes)
+    src = inspect.getsource(Search._weigh_uptimes)
     assert 'getattr(self, "weigh_reuse_on", False)' in src
     assert src.index("self.gear.sync_flasks()") < src.index("self._weigh_reuse()")  # (the charge state read first)
 

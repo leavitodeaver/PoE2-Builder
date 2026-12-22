@@ -150,12 +150,12 @@ def do(search: Any, job: tuple[str, tuple[str, ...]], infos: dict[str, dict], on
     return inner._off_stats(search, {var: infos[var] for var in names})
 
 
-def ahead(search: Any, effects: dict[str, tuple[float, dict]], on_stats: dict, on: float) -> dict:
+def ahead(search: Any, effects: dict[str, tuple[float, dict]], on_stats: dict, on: float, skip: frozenset = frozenset()) -> dict:
     """{job: answer} for the weighing about to be made on this state (at rest, every effect on), {} with no helper: inner's
     weigh_uptimes puts it in search.side_ahead for its length."""
     side = CURRENT
     conns = side.ready() if side is not None else []
-    jobs = jobs_of(search, effects) if conns else []
+    jobs = [job for job in jobs_of(search, effects) if not (job[0] == "one" and job[1][0] in skip)] if conns else []
     if not conns or len(jobs) < 2:
         return {}
     started = time.perf_counter()

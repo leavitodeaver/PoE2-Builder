@@ -63,7 +63,7 @@ def test_three_boxes_measure_every_state():
 
 
 def test_weigh_uptimes_applies_the_groups():
-    assert "_weigh_or_groups(self, effects, on_stats, on)" in inspect.getsource(inner.Search.weigh_uptimes)
+    assert "_weigh_or_groups(self, effects, on_stats, on)" in inspect.getsource(inner.Search._weigh_uptimes)
 
 
 def test_the_dps_readings_use_the_whole_off_stats():
