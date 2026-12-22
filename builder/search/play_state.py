@@ -30,8 +30,66 @@ HEAD = "PoE2 Builder, how this build is played: "
 MARK = "[play data for the builder, leave as it is] "
 _LINE = re.compile(r"^[^\n]*" + re.escape(MARK) + r"(\{[^\n]*\})[ \t]*$", re.M)
 _NOTES = re.compile(r"<Notes>(.*?)</Notes>", re.S)
-# the objective's play flags, as Search.state carries them (choose_remnant_walk, choose_communion_feed)
-FLAGS = ("remnant_skip", "communion_feed")
+
+
+def _rates(value: Any) -> dict[str, float]:
+    return {str(k): float(v) for k, v in (value or {}).items()}
+
+
+# (MECHR62, AUDIT108 A67-535 / 539) THE ONE LIST of the player's choices kept on the objective: {attribute: (its default, how
+# it is written as JSON, how it is read back)}. Whatever keeps or moves a build reads it here: a snapshot and its restore
+# (inner.Search.PLAY_FIELDS), a line's state on its way to another engine (Search.state / load), the code (read / put, so
+# a Continue, the reload check and a re-score), the code of a build handed on or left unfinished (Search.state's "play").
+# Before, each of those had a list of its own by hand, and a new choice was missing from some: the Remnant press rates
+# (606,644 DPS read back at 418,078), Raise Shield's taps, parrying for Magic Barriers.
+# A NEW CHOICE GOES IN HERE. tests/test_mechr62_state_lists.py fails while an attribute written on the objective is neither
+# here nor in NOT_PLAY.
+FIELDS: dict[str, tuple[Any, Any, Any]] = {
+    "moving_scales": ({}, lambda v: [[k[0], k[1], float(x)] for k, x in v.items()],
+                      lambda v: {(k[0], k[1]): float(k[2]) for k in v}),  # (choose_moving; with conditions.moving)
+    "moving_main": (1.0, float, float),
+    "curse_lapse": (frozenset(), sorted, set),  # (choose_curse_lapse)
+    "roll_pace": (None, lambda v: v, lambda v: v),  # (choose_roll_pace)
+    "remnant_skip": (False, bool, bool),  # (choose_remnant_walk)
+    "communion_feed": (False, bool, bool),  # (choose_communion_feed)
+    "remnant_press": ({}, _rates, _rates),  # (choose_remnant_press)
+    "raised_taps": (True, bool, bool),  # (fit_buttons: Raise Shield tapped for its raised-shield lines)
+    "barrier_parry": (False, bool, bool),  # (barrier_round: parrying for Magic Barriers)
+}
+WALKING = ("moving_scales", "moving_main")  # (choose_moving's readings: they mean something only while walking)
+# Written on the objective and not a choice to carry in the code, each with why
+NOT_PLAY = {
+    "press_choices": "the chosen press rates: \"press\" in the code, held to the skills the loaded build has",
+    **dict.fromkeys(("extra", "added_dps", "added_parts", "added_named", "added_owners", "clear_added", "entry_scales",
+                     "press_scales", "whole_scales", "cull_scale", "press_busy", "glory_busy", "upkeep_busy", "upkeep_rates",
+                     "life_factor", "uptime_factor", "flask_uptime_factor", "floor_deltas", "involvement", "main_entry",
+                     "main_dot_reach", "main_gem_count"), "a reading: every settle or weighing works it out again"),
+    "press_no_speed": "press_sync's note on a choice it dropped",
+    "barrier_trials": "barrier_round's rows for the play guide",
+    "last_stand_flaskless_reading": "the play guide's row",
+    **dict.fromkeys(("ctx", "base_full", "goal", "style", "penalties", "_fields", "on_death", "groups_enforced",
+                     "slots_hard"), "the request's, the same for every build scored under it"),
+    "multipliers": "the requirement weights a line has raised (Search.state carries them; a restore must not undo them)",
+    "points_slack": "set and put back inside Jewels.unlock_round",
+    "penalty": "set and taken off inside Tree.offence_only",
+    **dict.fromkeys(("_found_for", "alt_batch", "alt_case", "alt_recorder"), "advice.py's watch on the last score"),
+}
+
+
+def _held(build: Any) -> set[str] | None:
+    """The names of the build's enabled gems, or None where they can't be read (a stand-in build)."""
+    groups = getattr(build, "groups", None)
+    if not callable(groups):
+        return None
+    return {x["name"] for g in groups() if g.get("enabled") is not False for x in g.get("gems") or []
+            if x.get("enabled", True)}
+
+
+def put_fields(objective: Any, play: dict, skip: Any = ()) -> None:
+    """Each of FIELDS on `objective` as `play` has it, its default where `play` has none; `skip`: left as they are."""
+    for name, (default, _, back) in FIELDS.items():
+        if name not in skip:
+            setattr(objective, name, back(play[name]) if name in play else back(default) if default is not None else None)
 
 
 def read(search: Any) -> dict:
@@ -46,16 +104,13 @@ def read(search: Any) -> dict:
         out["press"] = press
     if getattr(conditions, "stationary_off", None):
         out["stationary_off"] = str(conditions.stationary_off)
-    if getattr(conditions, "moving", False):
+    moving = bool(getattr(conditions, "moving", False))
+    if moving:
         out["moving"] = True
-        out["moving_scales"] = [[k[0], k[1], float(v)] for k, v in
-                                (getattr(objective, "moving_scales", None) or {}).items()]
-        out["moving_main"] = float(getattr(objective, "moving_main", 1.0))
-    if getattr(objective, "curse_lapse", None):
-        out["curse_lapse"] = sorted(objective.curse_lapse)
-    if getattr(objective, "roll_pace", None) is not None:
-        out["roll_pace"] = objective.roll_pace
-    out.update({flag: True for flag in FLAGS if getattr(objective, flag, False)})
+    for name, (default, there, _) in FIELDS.items():
+        value = getattr(objective, name, None)
+        if value is not None and value != default and (moving or name not in WALKING):
+            out[name] = there(value)
     if getattr(build, "ledger_pin", None):
         out["ledger_pin"] = build.ledger_pin
     return out
@@ -72,12 +127,11 @@ def put(search: Any, play: dict | None) -> list[str]:
     conditions.distance = (float(metres), "as the build was delivered") if metres else None
     conditions.stationary_off = play.get("stationary_off") or None
     conditions.moving = bool(play.get("moving"))
-    objective.moving_scales = {(k[0], k[1]): float(k[2]) for k in play.get("moving_scales") or []}
-    objective.moving_main = float(play.get("moving_main", 1.0))
-    objective.curse_lapse = set(play.get("curse_lapse") or ())
-    objective.roll_pace = play.get("roll_pace")
-    for flag in FLAGS:
-        setattr(objective, flag, bool(play.get(flag)))
+    put_fields(objective, play)
+    have = _held(build) if objective.remnant_press else None
+    gone = sorted(n for n in objective.remnant_press if have is not None and n not in have)
+    for name in gone:
+        del objective.remnant_press[name]
     build.ledger_pin = play.get("ledger_pin")
     press = {str(k): float(v) for k, v in (play.get("press") or {}).items()}
     if press:
@@ -86,7 +140,7 @@ def put(search: Any, play: dict | None) -> list[str]:
     setattr(objective, models.PRESS_CHOICES, press)
     search.press_sync()  # (keeps the choices with a row here)
     kept = models.press_choices(build, raw=True)
-    return sorted(name for name in (play.get("press") or {}) if name not in kept)
+    return sorted({*(name for name in (play.get("press") or {}) if name not in kept), *gone})
 
 
 def words(play: dict) -> str:
@@ -97,6 +151,13 @@ def words(play: dict) -> str:
     for name, rate in sorted((play.get("press") or {}).items()):
         if rate > 0 and name[:1].isalpha():
             parts.append(f"press {name.split('@')[0]} when it is ready, up to {rate:.3g} times a second")
+    for name, part in sorted((play.get("remnant_press") or {}).items()):
+        parts.append(f"press {name} for its Infusions at {part:.0%} of the most you can" if part > 0 else
+                     f"don't press {name} for its Infusions")
+    if play.get("raised_taps") is False:
+        parts.append("don't tap Raise Shield")
+    if play.get("barrier_parry"):
+        parts.append("parry the boss's telegraphed hits for Magic Barriers")
     if play.get("moving"):
         parts.append("walk while using skills")
     if play.get("curse_lapse"):
@@ -137,6 +198,14 @@ def of_xml(xml: str | None) -> dict | None:
     except ValueError:
         return None
     return play if isinstance(play, dict) else None
+
+
+def code_of_state(state: dict) -> str:
+    """(MECHR62) The code of a build no engine reads again (handed to the next search, or left unfinished), from the search's
+    own state (Search.state): its XML with its whole play. Before, only the press rates and the distance went with it."""
+    from builder.pob import codes
+
+    return codes.encode(write(state["xml"], state["play"]) if state.get("play") else state["xml"])
 
 
 def code_of(result: dict) -> str:

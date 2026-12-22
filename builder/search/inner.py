@@ -86,7 +86,7 @@ from builder.search.objective import (
 )
 from builder.search.skeletons import Skeleton, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
-from builder.search.state import EPSILON, Build, OutOfTime, held_passive_ids, model_valued_supports, quiet_build
+from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, quiet_build
 from builder.search.tree import Tree
 from builder.search import tree as tree_module  # (SEARCHB35: MANA_FIRST_REJUDGE)
 from builder.search.usage import ANCESTRAL_BOND, Usage
@@ -2605,6 +2605,7 @@ class Search:
             "character_runes": [[k, list(v)] for k, v in sorted(self.build.character_runes.items())],
             "squire_gear": dict(getattr(self.build, "squire_gear", None) or {}),  # (ITEMS22: not in the XML)
             "coins": [dict(c) for c in getattr(self.build, "coins", None) or []],  # (ITEMS24: Prospero's Coins)
+            "play": play_state.read(self),  # (MECHR62: every play choice, play_state.FIELDS; the ones below are older keys)
             "curse_lapse": sorted(getattr(self.build.objective, "curse_lapse", None) or ()),  # (choose_curse_lapse)
             # (SEARCHB38: choose_moving's per-skill standing readings, with the walking box in `active`)
             "moving_scales": [[k[0], k[1], v] for k, v in (getattr(self.build.objective, "moving_scales", None)
@@ -2646,6 +2647,9 @@ class Search:
     SCORING_FIELDS = ("extra", "added_dps", "added_parts", "added_named", "added_owners", "clear_added", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
                       "press_busy", "glory_busy", "upkeep_busy", "upkeep_rates", "life_factor", "uptime_factor",
                       "floor_deltas", "involvement", "main_entry",
+                      # (MECHR62, A67-539: a rejected minion count stayed in the main skill's score, 196.4 for 122.5; and the
+                      # flask slots' part of uptime_factor, which a restore left at the trial's)
+                      "main_gem_count", "flask_uptime_factor",
                       "main_dot_reach")  # (SEARCH71: involvement, the named main's weights; MECHR10: main_dot_reach)
     # (SEARCH55; AUDIT52 A52-3 / A52-7) the readings left on the Build that describe the state they were read in, carried
     # with it so a restore after a rejected trial doesn't leave the REJECTED state's: weighed_dps (the last weighed
@@ -2676,15 +2680,63 @@ class Search:
     # after_load hooks, so Conditions.sync (which reads the values from PoB's config) finds the state's own evidence, off
     # values and distance. CONDITION_FIELDS' last three say which boss shares the config holds (Conditions.resolve writes
     # one only when it differs)
-    PLAY_FIELDS = ("moving_scales", "moving_main", "curse_lapse", "remnant_skip", "communion_feed", "roll_pace")
+    PLAY_FIELDS = tuple(play_state.FIELDS)  # (MECHR62: the one list, play_state's; a new choice goes in there)
     CONDITION_FIELDS = ("active", "distance", "moving", "stationary_off", "freeze_share", "stop_written", "chill_written")
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "full_set", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
+    # (MECHR62, AUDIT108 A67-535 / 539, the class behind them) A snapshot carries EVERY other attribute of the objective, the
+    # assumptions and the conditions too, so one a later change adds can't be left at a rejected trial's, as Build.carried
+    # does for the build's own (SEARCH56) and final_choices for these two. NOT_CARRIED: the ones a restore leaves alone.
+    # POE2_SEARCH_CARRY_PLAY=0: none of them, as before
+    NOT_CARRIED = {
+        # (the request's, the weights an escalation raised, and what a caller sets and puts back around its trials)
+        "objective": frozenset({"ctx", "base_full", "goal", "style", "penalties", "_fields", "on_death", "groups_enforced",
+                                "slots_hard", "multipliers", "points_slack", "penalty", "_found_for", "alt_batch",
+                                "alt_case", "alt_recorder"}),
+        # (kept by their own key, so right for any state: the monsters' ratings and the caches; ledger_switch: _switch's)
+        "assumptions": frozenset({"build", "monster_short", "monster_rated", "minion_cache", "ledger_switch", "_rest_cert",
+                                  "_glory_feed_cache", "_breach_walk", "_target_walk"}),
+        "conditions": frozenset({"build"}),
+    }
+    # (their rounds hold the dict itself while they try rates, so it is refilled in place; its memo of builds seen stays)
+    CARRIED_IN_PLACE = ("commands", "demise")
+
+    def _carried_owners(self) -> list[tuple[str, dict, frozenset]]:
+        """[(kind, the owner's attributes, the names not carried by _carried_rest)]"""
+        rows = (("objective", self.build.objective, (*Search.SCORING_FIELDS, *Search.PLAY_FIELDS)),
+                ("assumptions", self.assumptions, Search.ASSUMPTION_FIELDS),
+                ("conditions", self.conditions, (*Search.CONDITION_FIELDS, "uptimes", "found_uptimes")))
+        return [(kind, getattr(owner, "__dict__", {}), Search.NOT_CARRIED[kind] | frozenset(listed))
+                for kind, owner, listed in rows]
+
+    def _carried_rest(self) -> dict:
+        """(MECHR62) {kind: {attribute: a copy}} for what NOT_CARRIED's note says."""
+        out = {}
+        for kind, held, skip in Search._carried_owners(self):
+            out[kind] = {k: _carry_copy({n: x for n, x in v.items() if n != "memo"}
+                                        if k in Search.CARRIED_IN_PLACE and isinstance(v, dict) else v)
+                         for k, v in held.items() if k not in skip}
+        return out
+
+    def _put_carried_rest(self, rest: dict) -> None:
+        for kind, held, skip in Search._carried_owners(self):
+            kept = rest.get(kind) or {}
+            for k in [k for k in held if k not in skip and k not in kept]:
+                del held[k]  # (the state never had it)
+            for k, v in kept.items():
+                now = held.get(k)
+                if k in Search.CARRIED_IN_PLACE and isinstance(now, dict):
+                    memo = {"memo": now["memo"]} if "memo" in now else {}
+                    now.clear()
+                    now.update({**_carry_copy(v), **memo})
+                else:
+                    held[k] = _carry_copy(v)
 
     def _scoring_state(self) -> dict:
         """What the score rests on outside PoB's XML, for Build.snapshot (Build.snapshot_state)."""
         objective, assumptions, conditions = self.build.objective, self.assumptions, self.conditions
-        return copy.deepcopy({
+        rest = Search._carried_rest(self) if CARRY_PLAY else None
+        return {"rest": rest, **copy.deepcopy({
             "objective": {k: getattr(objective, k, None) for k in self.SCORING_FIELDS},
             "assumptions": {k: getattr(assumptions, k) for k in self.ASSUMPTION_FIELDS},
             "play": {k: getattr(objective, k) for k in Search.PLAY_FIELDS if hasattr(objective, k)} if CARRY_PLAY else None,
@@ -2702,10 +2754,12 @@ class Search:
             # (ROLES10, FIX186D POE2T34221: the unfed granted metas gems.seed_unfed_spell noted; a restore used to keep the
             # last trial's, so the note named a meta the kept item doesn't hold)
             "unfed_metas": getattr(getattr(self, "gems", None), "unfed_metas", None),
-            "build": {k: getattr(self.build, k) for k in self.BUILD_FIELDS if hasattr(self.build, k)}})
+            "build": {k: getattr(self.build, k) for k in self.BUILD_FIELDS if hasattr(self.build, k)}})}
 
     def _put_scoring_state(self, saved: dict) -> None:
-        saved = copy.deepcopy(saved)
+        if saved.get("rest") is not None:
+            Search._put_carried_rest(self, saved["rest"])
+        saved = copy.deepcopy({k: v for k, v in saved.items() if k != "rest"})
         for k, v in saved["objective"].items():
             setattr(self.build.objective, k, v)
         for k, v in saved["assumptions"].items():
@@ -2766,6 +2820,7 @@ class Search:
         self.build.objective.remnant_skip = bool(state.get("remnant_skip"))  # (choose_remnant_walk's choice)
         self.build.objective.remnant_press = dict(state.get("remnant_press") or {})  # (choose_remnant_press's choice)
         self.build.objective.communion_feed = bool(state.get("communion_feed"))  # (choose_communion_feed's choice)
+        play_state.put_fields(self.build.objective, state.get("play") or {}, skip=state)  # (MECHR62: those with no key above)
         self.assumptions.infused = state.get("infused")  # (the Infused set the XML calculates, at its share)
         self.assumptions.infused_skipped = dict(state.get("infused_skipped") or {})
         self.assumptions.reinstall()
