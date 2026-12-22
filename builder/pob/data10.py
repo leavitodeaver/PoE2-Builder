@@ -325,8 +325,7 @@ def live_status(name: str, folder: Path | None = None) -> str:
     path = live_json_path(build)
     if not path.is_file():
         return f"no live.json for game build {build}"
-    gems = json.loads(path.read_text(encoding="utf-8")).get("gems") or {}
-    entry = gems.get(name)
+    entry = _live_gems(str(path), path.stat().st_mtime_ns).get(name)  # (asked for each of ~470 stubs a Context: MECHR64)
     return entry.get("status", "?") if entry else f"not in game-{build}/live.json"
 
 
