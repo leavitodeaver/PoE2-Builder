@@ -227,3 +227,23 @@ def test_the_cost_loop_is_pobs_own_unless_the_variable_says_otherwise(monkeypatc
     monkeypatch.setenv(engine_module.COST_LOOP_VARIABLE, "late")
     with pytest.raises(PobError, match="POE2_COST_LOOP"):
         cost_loop_mode()
+
+
+def test_the_distances_are_settled_side_by_side_and_the_best_is_settled_here(monkeypatch):
+    """(row 4) With idle engines each distance is an arm from the state as it stands; this engine then settles the best one to
+    rest itself. Without them nothing changes."""
+    made = []
+    search = SimpleNamespace(distance_settles=4, conditions=SimpleNamespace(distance=None))
+    search.settle = lambda: made.append(search.conditions.distance) or len(made) < 3
+    search.build = SimpleNamespace(stats={}, objective=SimpleNamespace(value=lambda s: 7.0, choice_key=lambda s: (1, 2, 3.0)))
+    assert inner.Search.distance_arm(search, 4.0, 2.0) == (7.0, (1, 2, 3.0))
+    assert made == [(4.0, "")] * 3  # (settled until at rest)
+    monkeypatch.setattr(side_engines, "CURRENT", None)
+    assert side_engines.distances(search, [2.0, 4.0], 2.0) == {}
+    asked = []
+    monkeypatch.setattr(side_engines, "CURRENT", SimpleNamespace(ready=lambda: ["a helper"]))
+    monkeypatch.setattr(side_engines, "share", lambda s, jobs, *rest: asked.extend(jobs) or {job: (job[1][0], ()) for job in jobs})
+    assert side_engines.distances(search, [2.0, 4.0], 2.0) == {2.0: (2.0, ()), 4.0: (4.0, ())}
+    assert asked == [("distance", (2.0, 2.0)), ("distance", (4.0, 2.0))]
+    src = inspect.getsource(inner.Search.choose_distance)
+    assert "if best in ahead else 1" in src and "side_engines.CURRENT is not None" in src

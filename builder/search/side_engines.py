@@ -145,6 +145,8 @@ def do(search: Any, job: tuple[str, tuple[str, ...]], infos: dict[str, dict], on
     from builder.search import inner
 
     kind, names = job
+    if kind == "distance":
+        return search.distance_arm(*names)
     if kind == "one":
         return inner._without(search, names[0], infos[names[0]], on_stats, on)
     return inner._off_stats(search, {var: infos[var] for var in names})
@@ -153,14 +155,29 @@ def do(search: Any, job: tuple[str, tuple[str, ...]], infos: dict[str, dict], on
 def ahead(search: Any, effects: dict[str, tuple[float, dict]], on_stats: dict, on: float, skip: frozenset = frozenset()) -> dict:
     """{job: answer} for the weighing about to be made on this state (at rest, every effect on), {} with no helper: inner's
     weigh_uptimes puts it in search.side_ahead for its length."""
+    if CURRENT is None or not CURRENT.ready():
+        return {}
+    jobs = [job for job in jobs_of(search, effects) if not (job[0] == "one" and job[1][0] in skip)]
+    return share(search, jobs, {var: info for var, (_, info) in effects.items()}, on_stats, on)
+
+
+def distances(search: Any, candidates: list[float], natural: float) -> dict[float, tuple]:
+    """{metres: Search.distance_arm's answer} for the distances choose_distance is about to try, each settled from the state
+    as it stands; {} with no helper."""
+    if CURRENT is None or not CURRENT.ready():
+        return {}
+    done = share(search, [("distance", (metres, natural)) for metres in candidates], {}, {}, 0.0)
+    return {names[0]: answer for (_, names), answer in done.items()}
+
+
+def share(search: Any, jobs: list[tuple], infos: dict[str, dict], on_stats: dict, on: float) -> dict:
+    """The jobs made by the helpers and this engine at once, each from this state: {job: answer}."""
     side = CURRENT
     conns = side.ready() if side is not None else []
-    jobs = [job for job in jobs_of(search, effects) if not (job[0] == "one" and job[1][0] in skip)] if conns else []
     if not conns or len(jobs) < 2:
         return {}
     started = time.perf_counter()
     message = ("state", search.skeleton.as_dict(), search.state(), search.build.snapshot())
-    infos = {var: info for var, (_, info) in effects.items()}
     todo, done, took, by = deque(jobs), {}, [], {}
     running: dict[Any, tuple[Any, float]] = {}
     lock = threading.Condition()
@@ -230,7 +247,7 @@ def ahead(search: Any, effects: dict[str, tuple[float, dict]], on_stats: dict, o
                 continue
             mine = do(search, job, infos, on_stats, on)
             dps = search.build.objective.dps
-            a, b = ((x[0] for x in (answer, mine)) if job[0] == "one" else (dps(x) / on for x in (answer, mine)))
+            a, b = ((x[0] for x in (answer, mine)) if job[0] in ("one", "distance") else (dps(x) / on for x in (answer, mine)))
             if abs(a - b) > SAME * max(abs(b), 1e-9):
                 side.differs.append({"job": [job[0], list(job[1])], "helper": a, "own": b})
     return done

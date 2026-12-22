@@ -6161,17 +6161,10 @@ class Search:
         # "further than N m" distances that score the same keep the nearer one, every run; PERF12)
         candidates = [natural] + sorted(candidates[1:])
         scores, keys = {}, {}
+        # (PERF192 row 4: finalize's idle engines settle some of the distances beside this one, each from the state here)
+        ahead = side_engines.distances(self, candidates, natural) if side_engines.CURRENT is not None else {}
         for metres in candidates:
-            conditions.distance = None if metres == natural else (metres, "")
-            # (SEARCH41; MECH108's POE2T8811 / 8816: a Presence build's Withered / Presence numbers keep moving over further
-            # settles, so one settle could rank the distances on half-moved numbers) each candidate is settled to rest,
-            # up to self.distance_settles rounds (DISTANCE_SETTLES where the choice is final, 1 mid-search)
-            for _ in range(getattr(self, "distance_settles", 1)):
-                if not self.settle():
-                    break
-            scores[metres] = self.build.objective.value(self.build.stats)
-            # (SEARCH39: the choice compares damage, then the hard shortfall, then the rest: Objective.choice_key)
-            keys[metres] = self.build.objective.choice_key(self.build.stats)
+            scores[metres], keys[metres] = ahead[metres] if metres in ahead else Search.distance_arm(self, metres, natural)
         best = max(candidates, key=lambda m: (keys[m], m == natural))
         tried = ", ".join(f"{m:g} m {scores[m]:,.0f}" for m in candidates)
         if best <= MELEE_DISTANCE:
@@ -6184,8 +6177,23 @@ class Search:
             why = "beyond its \"further than\" lines"
         why += f" (DPS at {tried}; game limits first, then DPS against the defence floors)"
         conditions.distance = None if best == natural else (best, why)
-        self.settle()
+        # (PERF192 row 4: this engine never stood there, so the distance is settled to rest here as its arm was)
+        for _ in range(getattr(self, "distance_settles", 1) if best in ahead else 1):
+            if not self.settle():
+                break
         return conditions.distance != before
+
+    def distance_arm(self, metres: float, natural: float) -> tuple[float, tuple]:
+        """One distance of choose_distance settled: (its value, its choice key)."""
+        self.conditions.distance = None if metres == natural else (metres, "")
+        # (SEARCH41; MECH108's POE2T8811 / 8816: a Presence build's Withered / Presence numbers keep moving over further
+        # settles, so one settle could rank the distances on half-moved numbers) each candidate is settled to rest,
+        # up to self.distance_settles rounds (DISTANCE_SETTLES where the choice is final, 1 mid-search)
+        for _ in range(getattr(self, "distance_settles", 1)):
+            if not self.settle():
+                break
+        # (SEARCH39: the choice compares damage, then the hard shortfall, then the rest: Objective.choice_key)
+        return self.build.objective.value(self.build.stats), self.build.objective.choice_key(self.build.stats)
 
     def final_choices(self) -> bool:
         """(SEARCH39, the manager's 24 Nov item 1) The main skill's stat set / part and the boss distance chosen once more
