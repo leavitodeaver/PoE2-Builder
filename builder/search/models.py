@@ -37712,6 +37712,18 @@ def merged_gains(main_events: float, uses: float, side_events: float) -> float:
     return (base + side) / (1.0 + GLORY_GAIN_EVERY * side)
 
 
+def main_merged_gains(stats: dict, main_events: float, side_events: float) -> float:
+    """merged_gains at the main skill's own rhythm. (MECHR65, AUDIT109 A67-556, an UNDERCOUNT) A main Sandblast's disk hits
+    each mechr1.DISK_HIT_S while it is up (SPREAD_LIFE's note), each tick its own event in time, so another Glory skill
+    gains from it as often as Glory's 0.5 s allows, not once a use; while it is down, from the other skills alone."""
+    speed, share = number(stats.get("Speed")), spread_window(stats, 0.0)
+    if share >= 1.0 or share <= 0.0:
+        return merged_gains(main_events, speed, side_events)
+    from builder.search import mechr1
+    return (share * merged_gains(main_events / share, 1.0 / mechr1.DISK_HIT_S, side_events)
+            + (1.0 - share) * merged_gains(0.0, 0.0, side_events))
+
+
 def hit_gain_share(own_gains: float, hits: float) -> float:
     """(PARSE17: GLORY_WHEN_HIT's note (2)) The share of a skill's Glory gains on one boss (merged_gains over its own
     events and the hits together) that come from `hits` (landed Hits taken a second, random): in proportion to what
@@ -38315,10 +38327,9 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             hit_glory = 0.0
             if rate + hit_rate > 0:  # one gain per 0.5 s per monster
                 # (MECHC56: merged_gains, the main skill's rhythm plus the other skills' events at random)
-                speed = number(stats.get("Speed"))
                 main_rate = 0.0 if self_main else sum(events.get(e, 0.0) for e in gains)
-                total = merged_gains(main_rate, speed, rate + hit_rate - main_rate)
-                alone = merged_gains(main_rate, speed, rate - main_rate) if rate > 0 else 0.0
+                total = main_merged_gains(stats, main_rate, rate + hit_rate - main_rate)
+                alone = main_merged_gains(stats, main_rate, rate - main_rate) if rate > 0 else 0.0
                 hit_gains = total * hit_gain_share(alone, hit_rate)
                 kept = (total - hit_gains) / rate if rate > 0 else 0.0  # (the skill's own events: the gains left)
                 hit_glory = lines["hit_each"] * hit_gains  # (not scaled by increased Glory generation: added after)
@@ -38338,7 +38349,7 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
                     alt = {e: g for e, g in gains.items() if e not in stated}
                     alt_rate = sum(own[e] for e in alt) + hit_rate  # (PARSE17: the hits taken share the limit)
                     alt_main = 0.0 if self_main else sum(events.get(e, 0.0) for e in alt)
-                    alt_glory = (sum(own[e] * g for e, g in alt.items()) * merged_gains(alt_main, speed, alt_rate - alt_main)
+                    alt_glory = (sum(own[e] * g for e, g in alt.items()) * main_merged_gains(stats, alt_main, alt_rate - alt_main)
                                  / alt_rate if alt_rate > 0 else 0.0)
                     how += (f"; {'; '.join(GLORY_STATED[e] for e in stated)}: counted (the skill's own text); without "
                             f"them {alt_glory:.2f} Glory/s instead of {glory:.2f} (MEDIUM-LOW)")

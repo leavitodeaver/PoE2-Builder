@@ -148,3 +148,52 @@ def test_a_glory_gated_main_needs_only_its_uses_time():
     assert scales["Cyclone"] == pytest.approx(0.4) and "its Glory leaves the rest" in notes[-1]["basis"]
     scales, _ = models.player_time_ledger([row, side], row, spent(), {}, [], models.TimeAsks(free=""))
     assert scales["Sandblast"] == pytest.approx(0.6)  # (before: it lost the presses' share)
+
+
+# --- timed buffs and gains on a cooldown (AUDIT109 A67-555) ---------------------------------------------------------------
+# 0.03 uses a second, a 14.5 s disk: up 43.5% of the fight, 200 hits a use
+SPREAD = {"Speed": 0.03, "HitChance": 100.0, "CritChance": 5.0, models.SPREAD_HITS: 200.0, models.SPREAD_LIFE: 14.5}
+EVEN = {"Speed": 6.0, "HitChance": 100.0, "CritChance": 5.0}  # (the same 6 hits a second, evenly)
+SIDE = {"_side_rows": [{"name": "Cyclone", "index": 2, "hits": 3.0, "crits": 0.1, "melee": True, "flagged": False,
+                        "how": "Cyclone 3.00 hits/s"}]}
+
+
+def test_an_on_hit_buff_is_up_while_the_disk_or_another_skill_hits():
+    line = "Gain Onslaught for 4 seconds on Hit"
+    assert conditions._onslaught_source(line, [], dict(EVEN))[0] == 1.0
+    alone = conditions._onslaught_source(line, [], dict(SPREAD))[0]
+    assert alone == pytest.approx(0.03 * (14.5 + 4))
+    assert conditions._onslaught_source(line, [], {**SPREAD, **SIDE})[0] == pytest.approx(1.0)  # (the gap filled)
+    assert conditions._onslaught_source("Gain Onslaught for 4 seconds when Hit", [], dict(SPREAD)) == \
+        conditions._onslaught_source("Gain Onslaught for 4 seconds when Hit", [], dict(EVEN))  # (the boss's hits)
+
+
+def test_rage_on_hit_is_gained_while_the_disk_is_up():
+    line = "Gain 1 Rage on Melee Hit"
+    assert conditions._rage_gain(line, dict(EVEN), True)[1] == pytest.approx(2.0)
+    assert conditions._rage_gain(line, dict(SPREAD), True)[1] == pytest.approx(0.435 * 2)
+    assert conditions._rage_gain(line, {**SPREAD, **SIDE}, True)[1] == pytest.approx(2.0)
+
+
+def test_a_gain_held_to_one_each_few_seconds():
+    assert conditions.spread_gains(EVEN, 6.0, 0.5, 1.0) == 1.0
+    assert conditions.spread_gains(SPREAD, 6.0, 0.5, 1.0) == pytest.approx(0.435 * 1.0 + 0.565 * 0.5)
+    assert conditions.spread_gains(SPREAD, 0.1, 0.2, 1.0) == pytest.approx(0.3)  # (under the cap: every one counts)
+
+
+def test_the_window_never_raises_an_uptime():
+    assert conditions.spread_up(0.2, SPREAD, 1.0, 4.0) == 0.2
+    assert conditions.spread_up(1.0, EVEN, 1.0, 4.0) == 1.0
+
+
+def test_the_disk_feeds_another_glory_skill_as_often_as_glory_allows():
+    """AUDIT109 A67-556: one gain each 0.5 s (four 0.15 s ticks) while it is up, not one a use."""
+    assert models.main_merged_gains(EVEN, 6.0, 0.4) == models.merged_gains(6.0, 6.0, 0.4)
+    alone = models.main_merged_gains(SPREAD, 6.0, 0.0)
+    assert alone == pytest.approx(0.435 / 0.6)  # (before: 0.03, one a use)
+    # the other skills' events run through the gaps too, and never more than one gain each 0.5 s
+    both = models.main_merged_gains(SPREAD, 6.0, 1.0)
+    assert models.merged_gains(0.0, 0.0, 1.0) < both < 2.0 and both > alone
+    # a source that makes an event on a quarter of the ticks: fewer gains than every tick, more than one a use
+    some = models.main_merged_gains(SPREAD, 0.435 / 0.15 / 4, 0.0)
+    assert 0.03 < some < alone

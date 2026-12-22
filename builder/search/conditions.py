@@ -1596,6 +1596,12 @@ def _charge_rate_shared(text: str, kind: str, stats: dict) -> tuple[float, str] 
     if got is None or cap is None:
         return got
     most = 1 / float(cap.group(1) or 1.0)
+    if models.spread_window(stats, 0.0) < 1.0:  # (MECHR65: spread_gains' note)
+        beside = _charge_rate_uncapped(text, kind, {**stats, "Speed": 0.0, "CritChance": 0.0})
+        side = min(number((beside or (0.0,))[0]), got[0])
+        held = spread_gains(stats, got[0] - side, side, most)
+        if held < got[0]:
+            return held, f"{got[1]}; at most once every {1 / most:g} s (the line's cap), the main's while its disk is up"
     return (got[0], got[1]) if got[0] <= most else (most, f"{got[1]}; at most once every {1 / most:g} s (the line's cap)")
 
 
@@ -5127,7 +5133,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
     if (weapon := re.search(r"\b(axe|mace|sword|spear|flail|quarterstaff|dagger|claw|crossbow|bow)\b[^.;]*\bhit", when)) \
             and not any(weapon.group(1) in t.lower().split() for t in stats.get("_weapon_types") or ()):
         return 0.0, 0.0, f"on {weapon.group(1).capitalize()} hits, and no {weapon.group(1).capitalize()} is equipped"
-    own_hit = False  # (MECHC75: set where the gain comes on the build's own hits, RAGE_FILL_ON_HIT's note)
+    own_hit, beside = False, 0.0  # (MECHC75: set where the gain comes on the build's own hits, RAGE_FILL_ON_HIT's note)
     if "critically hit" in when or "critical|critically hit" in when:
         events, how = land * 0.05, "when the boss crits you (5% of its hits that land)"
         stats[RAGE_STREAM_KEY] = "boss_hit"  # (POBA3F: RAGE_STREAM_KEY's note)
@@ -5151,7 +5157,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
             if text not in (stats.get("_gem_line_texts") or ()):  # (MECHC46: the other groups' crits, GENERIC_HIT's note)
                 side = _side_sum(stats, melee=bool(re.search(r"\bmelee\b", when)), per="use")  # (MECHC82: the Rage lock)
                 if side[1] + side[3] > 0:
-                    events += side[1] + side[3]
+                    events, beside = events + side[1] + side[3], side[1] + side[3]
                     how += f" + the other groups' {side[1] + side[3]:.2f} crits/s ({side[4]})"
         elif "hit" in when:
             own_hit = True  # (MECHC75: a gain on your own hit, RAGE_FILL_ON_HIT's note)
@@ -5159,7 +5165,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
             if text not in (stats.get("_gem_line_texts") or ()):  # (MECHC46: the other groups' hits, GENERIC_HIT's note)
                 side = _side_sum(stats, melee=bool(re.search(r"\bmelee\b", when)), per="use")  # (MECHC82: the Rage lock)
                 if side[0] + side[2] > 0:
-                    events += side[0] + side[2]
+                    events, beside = events + side[0] + side[2], side[0] + side[2]
                     how += f" + the other groups' {side[0] + side[2]:.2f} hits/s ({side[4]})"
         elif re.fullmatch(r"\s*on use\s*", when) and (used := (stats.get("_item_uses") or {}).get(text)) is not None:
             events, how = used[0], f"the item's uses: {used[1]}"  # (a flask's or charm's own line, MECH48)
@@ -5171,9 +5177,12 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
             if events <= 0:
                 return 0.0, 0.0, blocked
             how += f" (the main skill's own: none, {blocked})"
-    events = min(events * chance, 1 / RAGE_HIT_EVERY)  # (one Hit every 0.5 s can gain Rage)
+    most = 1 / RAGE_HIT_EVERY  # (one Hit every 0.5 s can gain Rage)
     if cap := re.search(r"no more than once every (\d+(?:\.\d+)?) seconds?", when):
-        events = min(events, 1 / float(cap.group(1)))
+        most = min(most, 1 / float(cap.group(1)))
+    # (MECHR65: spread_gains' note: a main Sandblast's own hits come while its disk is up)
+    events = (spread_gains(stats, (events - beside) * chance, beside * chance, most)
+              if own_hit and models.spread_window(stats, 0.0) < 1.0 else min(events * chance, most))
     rolls = 0.0
     if own_hit:  # (MECHC80: RAGE_RAMP's note, the own-hit gains a fill can roll on; MECHC81: RAGE_IGNITE_FILL's note, shared)
         stats[RAGE_OWN_KEY] = True
@@ -6236,6 +6245,8 @@ def _onslaught_source(text: str, lines: list[str], stats: dict) -> tuple[float, 
     else:
         events, how = no_event_rate(when)  # (MECHC54: no_event_rate's note; was one per 4 s)
     up = 1 - (1 - min(chance, 1.0)) ** (events * duration) if chance < 1 else (1.0 if events * duration >= 1 else events * duration)
+    if "when hit" not in when and re.search(r"critical|hit", when):
+        up = spread_up(up, stats, chance * (number(stats.get("CritChance")) / 100 if "critical" in when else 1.0), duration)
     return up, f"{chance:.0%} x {how}, {duration:g} s: {up:.0%} up"
 
 
@@ -7071,6 +7082,8 @@ def _arcane_surge_source(text: str, lines: list[str], stats: dict) -> tuple[floa
         events, how = no_event_rate(when)  # (MECHC54: no_event_rate's note; was one per 4 s)
     n = events * duration
     up = 1 - (1 - min(chance, 1.0)) ** n if chance < 1 else min(1.0, n)
+    if how in ("crits", "hits"):  # (MECHR65: spread_up's note)
+        up = spread_up(up, stats, chance * (number(stats.get("CritChance")) / 100 if how == "crits" else 1.0), duration)
     return up, f"{chance:.0%} x {events:.2f} {how}/s, {duration:g} s: {up:.0%} up"
 
 
@@ -7727,6 +7740,8 @@ def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[
         events, how = events * share, f"{how} on a {q.group(1).lower()} boss (it is {share:.0%} of the fight)"
     n = events * duration
     up = 1 - (1 - min(chance, 1.0)) ** n if chance < 1 else min(1.0, n)
+    if not how.startswith("the boss's hits"):  # (MECHR65: spread_up's note)
+        up = spread_up(up, stats, chance * (number(stats.get("CritChance")) / 100 if "critical" in when else 1.0), duration)
     return up, f"{chance:.0%} x {events:.2f} {how}/s, {duration:g} s: {up:.0%} up"
 
 
@@ -9060,14 +9075,17 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
             return False, ("Dazed 0% of the fight: the main skill can't Daze (cannot_daze), and no other skill of the "
                            "build Dazes; sources: " + "; ".join(t[:50] for t, _ in found[:3]))
         found = []  # (the main skill's hits apply none; the other skills' still Daze the boss)
+    mains = len(found)
     found = found + others
     down, how = 1.0, []
     if opening[0] > 0:
         down *= 1 - opening[0]
         how.append(f"Opening Move on {', '.join(openers)}: {opening[1]}")
-    for text, (chance, events, what) in found:
+    for at, (text, (chance, events, what)) in enumerate(found):
         n = events * duration
         up = (1 - (1 - min(chance, 1.0)) ** n if chance < 1 else min(1.0, n)) if events > 0 else 0.0
+        if at < mains:  # (MECHR65: spread_up's note; the other skills' Dazes are their own sources here)
+            up = spread_up(up, stats, chance, duration, side=False)
         down *= 1 - up
         how.append(f"{text[:60]} ({chance:.0%} x {events:.2f} {what}/s, {duration:g} s: {up:.0%} up)" if events > 0
                    else f"{text[:60]} ({what})")
@@ -10102,6 +10120,7 @@ def _exposure_source(text: str, element: str, stats: dict, raised: bool = False)
         return 0.0, f"'{when.strip()[:40]}': its rate isn't modelled (0, labelled)"
     n = events * EXPOSURE_DURATION
     up = 1 - (1 - min(chance, 1.0)) ** n if chance < 1 else min(1.0, n)
+    up = spread_up(up, stats, chance, EXPOSURE_DURATION, side="on hit" in when)  # (MECHR65: spread_up's note)
     return up, f"{chance:.0%} x {events:.2f} {how}/s, {EXPOSURE_DURATION:g} s: {up:.0%} up"
 
 
@@ -10115,7 +10134,7 @@ def _exposure_support_sources(stats: dict) -> list[tuple[float, str]]:
             continue
         seconds = number(ms) / 1000
         events, how = _exposure_events(exposure_support_kind(stat), stats)
-        up = min(1.0, events * seconds)
+        up = spread_up(min(1.0, events * seconds), stats, 1.0, seconds, side=False)  # (MECHR65: spread_up's note)
         out.append((up, f"{stat} (a support on the main skill): {events:.2f} {how}/s, {seconds:g} s: {up:.0%} up"))
     for name, group, found in stats.get("_exposure_side") or ():
         row = next((r for r in stats.get("_side_rows") or () if r.get("index") == group and r.get("name") == name), None)
@@ -10375,6 +10394,31 @@ def main_absent(stats: dict, chance: float, hits: float, seconds: float) -> floa
     """periodic_absent for the MAIN skill's own `hits` a second, each leaving its effect for `seconds`; (MECHR65) at least the
     share of the fight that neither a main Sandblast's disk nor its last hit's effect covers (models.spread_window)."""
     return max(periodic_absent(chance, hits * seconds), 1.0 - models.spread_window(stats, seconds))
+
+
+# (MECHR65, AUDIT109 A67-555, a small OVERCOUNT) A main Sandblast's hits come while its Sand Disk is up (models.SPREAD_LIFE's
+# note), not evenly over the fight: a buff or debuff each hit gives for some seconds is up while the disk or its last hit
+# covers, and beyond that only as the other skills' hits renew it (_side_sum: the attack that builds its Glory usually fills
+# the gap); a gain held to one each so many seconds is held to it while the disk is up, and to the other skills' hits
+# while it isn't. Any other main skill: unchanged (its window is the whole fight).
+def spread_up(up: float, stats: dict, chance: float, seconds: float, side: bool = True) -> float:
+    """The uptime `up` of something the main skill's hits give for `seconds`, held to what its hitting time covers (the note
+    above); `side`: the other skills' hits renew it too, at `chance` each."""
+    window = models.spread_window(stats, seconds)
+    if window >= 1.0:
+        return up
+    rows = _side_sum(stats, per="use") if side else (0.0, 0.0, 0.0, 0.0, "")
+    fill = 1.0 - periodic_absent(chance, (rows[0] + rows[2]) * seconds)
+    return min(up, window + (1.0 - window) * fill)
+
+
+def spread_gains(stats: dict, main: float, side: float, most: float) -> float:
+    """Gains a second at most `most` a second, from the main skill's hits (`main`, the mean over the fight) and the other
+    skills' (`side`): min(main + side, most), with a main Sandblast's own while its disk is up (the note above)."""
+    share = models.spread_window(stats, 0.0)
+    if share >= 1.0 or share <= 0.0:
+        return min(main + side, most)
+    return share * min(main / share + side, most) + (1.0 - share) * min(side, most)
 
 
 # Eternal Flame III (MECH136; coverage template refresh_ignite_duration_on_critical_strike_chance_%, an UNDERCOUNT before:
