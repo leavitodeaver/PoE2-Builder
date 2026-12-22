@@ -83,13 +83,14 @@ from builder.search.objective import (
     with_boss_recovery,
     with_life_es,
 )
-from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
+from builder.search.skeletons import Skeleton, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
 from builder.search.state import EPSILON, Build, OutOfTime, held_passive_ids, model_valued_supports
 from builder.search.tree import Tree
 from builder.search import tree as tree_module  # (SEARCHB35: MANA_FIRST_REJUDGE)
 from builder.search.usage import ANCESTRAL_BOND, Usage
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
+from builder.search import usable_gems  # (SEARCHB46 row 6: a skill the build can't use never counts)
 from builder.search import play_state  # (SEARCHB44: the delivered play, carried in the code)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
 
@@ -2066,10 +2067,9 @@ class Search:
                                    fullDPS=True)["index"]
             notes.append(f"added {sk.main_skill} as the main skill (your code doesn't have it)")
         notes += fold_granted_twins(build)  # (GEM59, A51-20)
+        usable_gems.fit_character(self)  # (SEARCHB46 row 6)
         cap = ctx.request.max_buttons
-        buttons = [g for g in build.groups() if g["enabled"] and not g["fromItem"] and g["gems"]
-                   and not g["main"] and g["gems"][0]["name"] in ctx.gems and is_button(ctx.gems[g["gems"][0]["name"]])]
-        for group in buttons[max(0, (cap or len(buttons) + 1) - 1):] if cap else []:
+        for group in usable_gems.buttons_off(build.groups(), ctx, sk.main_skill, set(ctx.request.require.skills), cap):
             build.set_group(index=group["index"], enabled=False)
             notes.append(f"switched {group['gems'][0]['name']} off (button cap {cap})")
         if not sk.swap:
@@ -10843,6 +10843,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     budget_notes += search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
+    if usable_gems.fit(search):  # (SEARCHB46 row 6: a skill the build can't use never counts)
+        search.weigh_uptimes()
+        trace.append(["usable gems", round(build.score, 4)])
     rest = None
     if promise.fired is None:  # (SEARCHB45: the state delivered settled to rest, before anything reads it)
         rest = deliver_at_rest(search, hard, owed(light, "finish pass"), rest_seconds / REAPPLY_ROUNDS,

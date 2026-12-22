@@ -76,7 +76,7 @@ def partial_task(engine: Any, report: Any, payload: dict, skeleton: dict, state:
     """The found build scored on PoB's Full DPS as it stands, exported and reloaded: finalize_task's readings with none of
     its searches (no polish, fills, presses or play choices). What run.Run.result reads. A reading beside the build's
     code, stats and items that fails is left out and named."""
-    from builder.search import inner, play_state
+    from builder.search import inner, play_state, usable_gems
     from builder.search import gems as gems_module
 
     inner.use_cpu_clock(payload, engine)
@@ -85,6 +85,7 @@ def partial_task(engine: Any, report: Any, payload: dict, skeleton: dict, state:
     build, objective = search.build, search.build.objective
     build.phase = "finalize"
     search.include_in_full_dps()
+    usable_gems.fit(search)  # (row 6: a skill the build can't use never counts)
     search.weigh_uptimes()
     rest = inner.deliver_at_rest(search, inner.FinalizeClock(SETTLE_SECONDS))  # (the lowest reading if it never rests)
     left_out: list[str] = []
@@ -134,6 +135,7 @@ def partial_task(engine: Any, report: Any, payload: dict, skeleton: dict, state:
     from builder.search.ascendancy_nodes import names as ascendancy_names
 
     nodes = reading("ascendancy passives", lambda: ascendancy_names(build, facts), [])
+    levels = reading("gem levels", search.gems.level_rows, [])
     empty = reading("empty slots", lambda: inner.empty_slot_reasons(search.gear), {})
     # last: it loads the exported code in this engine
     checked = reading("reload check", lambda: inner.reload_code(search, code, compared, config))
@@ -145,6 +147,7 @@ def partial_task(engine: Any, report: Any, payload: dict, skeleton: dict, state:
             "gear": {slot: option.describe() for slot, option in equipped.items()},
             "squire_gear": {slot: option.describe() for slot, option in (getattr(build, "squire_gear", None) or {}).items()},
             "ascendancy_nodes": nodes, "flasks": flasks, "assumptions": assumptions, "empty_slots": empty,
+            "gem_levels": levels,
             "floor_deltas": deltas, "clear_estimate": clear, "excluded_dps": excluded, "excluded_from": excluded_names,
             "added_dps": added, "dps_sources": sources, "involvement": involvement, "main_cost_cut": cost_cut,
             "pob_full_dps": facts["stats"].get("FullDPS"), "press_choices": dict(press), "virtual": virtual,

@@ -10818,6 +10818,26 @@ function bridge.gemRequirements(args)
 	return { gems = results }
 end
 
+-- (SEARCHB46 row 6, an OVERCOUNT under level 90) The level a gem the player sockets goes in at: `level`, no higher than the
+-- character's own level allows (each gem level's levelRequirement: a level 20 skill gem needs level 90). The search puts
+-- its skills in at 20 and PoB calculates them so at any character level: a level 30 request got a level 20 Spark.
+-- `granted`: an item's or passive's own skill, at the level its source gives. Supports have no such levels here.
+function bridge.heldGemLevel(gemData, level, granted)
+	local effect = gemData and gemData.grantedEffect
+	level = level or (gemData and gemData.naturalMaxLevel)
+	if granted or not effect or effect.support or not effect.levels or not level or not (build and build.characterLevel)
+			or bridge_env("POE2_GEM_CHARACTER_LEVEL") == "0" then
+		return level
+	end
+	for lower = level, 1, -1 do
+		local row = effect.levels[lower]
+		if row and (row.levelRequirement or 0) <= build.characterLevel then
+			return lower
+		end
+	end
+	return level
+end
+
 local function gemInstance(gemData, level, quality)
 	local instance = {
 		level = level or gemData.naturalMaxLevel, quality = quality or 0, count = 1, enabled = true,
@@ -10989,9 +11009,10 @@ function bridge.setGroup(args)
 			-- Unleash: gemByName's socketable-first rule gives the support)
 			local was = kept[spec.name]
 			local held = was and was.heldGemData
-			local instance = gemInstance(spec.skillId and gemBySkillId(spec.skillId)
-				or (held and held.grantedEffect and not held.grantedEffect.support and held) or gemByName(spec.name),
-				spec.level, spec.quality)
+			local gemData = spec.skillId and gemBySkillId(spec.skillId)
+				or (held and held.grantedEffect and not held.grantedEffect.support and held) or gemByName(spec.name)
+			local instance = gemInstance(gemData,
+				bridge.heldGemLevel(gemData, spec.level, group.source and #group.gemList == 0), spec.quality)
 			instance.enabled = spec.enabled ~= false
 			if spec.enabled == nil and was and was.wasEnabled == false then
 				instance.enabled = false
@@ -11165,7 +11186,8 @@ function bridge.gemDeltas(args)
 			for index, name in ipairs(case.newGroup) do
 				-- (SEARCH62) case.levels: each gem's own level (a Blasphemy screen with each curse at its usable level)
 				local level = case.levels and case.levels[index] or case.level
-				group.gemList[#group.gemList + 1] = gemInstance(gemByName(name), level, case.quality)
+				local gemData = gemByName(name)
+				group.gemList[#group.gemList + 1] = gemInstance(gemData, bridge.heldGemLevel(gemData, level), case.quality)
 			end
 			list[#list + 1] = group
 			ok, output = pcall(derivedCalc, run, args.fields)
@@ -11186,7 +11208,7 @@ function bridge.gemDeltas(args)
 				end
 				local gemData = gemByName(case.gem)
 				current.gemData, current.gemId, current.nameSpec, current.skillId = gemData, gemData.id, gemData.name, gemData.grantedEffectId
-				current.level = case.level or gemData.naturalMaxLevel
+				current.level = bridge.heldGemLevel(gemData, case.level, socketGroup(case.group).source and case.slot == 1)
 				current.displayEffect = nil
 				setGemRequirements(current)
 				ok, output = pcall(derivedCalc, run, args.fields)
@@ -11194,7 +11216,8 @@ function bridge.gemDeltas(args)
 					current[key] = value
 				end
 			elseif case.slot == #gemList + 1 then
-				gemList[case.slot] = gemInstance(gemByName(case.gem), case.level)
+				local gemData = gemByName(case.gem)
+				gemList[case.slot] = gemInstance(gemData, bridge.heldGemLevel(gemData, case.level))
 				ok, output = pcall(derivedCalc, run, args.fields)
 				gemList[case.slot] = nil
 			else

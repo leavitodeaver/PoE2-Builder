@@ -3764,6 +3764,7 @@ class Gems:
         # (SEARCH69; COV78's bt01 F3 via the manager 9 Dec 05:37: Tamed Companion 7 and Cast on Dodge 12 at 400 divines, and
         # nothing said why) every other player skill gem under GEM_LEVEL gets a row naming what holds it: the next
         # level's attribute or character level (the build's Dex 50 there), else the relevel's own choice
+        young = []  # (SEARCHB46 row 6: gems only the character's level holds: one row for them all)
         for group in self.build.groups():
             if group.get("fromItem"):
                 continue
@@ -3776,9 +3777,13 @@ class Gems:
                     row = self.held_row(gem["name"], gem["level"])
                 except Exception:  # (a reading aid: never stops the result)
                     row = None
-                if row:
+                if row and row.partition(" needs ")[2].startswith("character level "):
+                    young.append(f"{gem['name']} {gem['level']}")
+                elif row:
                     rows[key] = row
-        return list(dict.fromkeys(rows.values()))
+        if young:
+            rows[(None, "")] = (f"{', '.join(dict.fromkeys(young))}: the highest a level {self.ctx.level} character can use")
+        return [*dict.fromkeys(rows.values()), *(getattr(self.build, "usable_notes", None) or [])]
 
     def held_row(self, name: str, level: int) -> str | None:
         """(SEARCH69) Why skill gem `name` sits at `level` under GEM_LEVEL: the next level's requirement the build doesn't
