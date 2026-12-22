@@ -134,6 +134,15 @@ def test_a_skill_with_no_usable_level_is_off_and_said(monkeypatch):
                                   "switched off and counts nothing"]
 
 
+def test_a_group_switched_off_stays_off_when_its_other_skill_is_lowered(monkeypatch):
+    real = rows("Arc")
+    hard = [{**r, "int": 90 + r["level"]} for r in real]
+    monkeypatch.setitem(globals(), "rows", lambda name: hard if name == "Spark" else real)
+    build = Build([{"gems": [gem("Boneshatter", 1)]}, {"gems": [gem("Spark"), gem("Arc")]}], have=(500, 50, 50))
+    build.rows[0]["gems"][0]["enabled"] = False
+    assert usable_gems.fit(search(build)) and build.rows[1]["enabled"] is False
+
+
 def test_supports_past_the_attributes_come_out_the_cheapest_first():
     build = Build([{"gems": [gem("Boneshatter", 1), gem("Blue", 1), gem("Blue Two", 1), gem("Red", 1)]}], have=(50, 50, 5))
     assert usable_gems.fit(search(build))

@@ -99,7 +99,8 @@ def _lower(search: Any, short: dict[str, tuple[float, float]]) -> list[str]:
             return
         gems = _gems(next(g for g in build.groups() if g["index"] == row["group"]))
         gems[row["i"]]["level"] = level or 1
-        build.set_group(index=row["group"], gems=gems, enabled=True)
+        # (only the gem that switched its group off switches it back on)
+        build.set_group(index=row["group"], gems=gems, **({"enabled": True} if row["level"] is None else {}))
 
     for row in lowered:
         put(row, row["level"])
