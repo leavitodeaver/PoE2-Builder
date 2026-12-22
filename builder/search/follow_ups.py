@@ -22,7 +22,8 @@ its own attack or cast rate. Found by ticking every 1.0 gem that brings a hidden
 - Black Powder Blitz's blast (BlackPowderBlitzPlayer; Shankgonne): it "Replaces your dodge roll with an explosive-assisted
   leap", so it comes when you dodge, not each cooldown (542.3 DPS ticked, POE2T37154). Now: at the build's own dodge rolls
   (assumptions.roll_rate), at most one a cooldown, and only where the boss stands in the blast you leave behind. A build
-  that holds it unticked gets the same number (an UNDERCOUNT before: 0).
+  that holds it unticked gets the same number (an UNDERCOUNT before: 0). (A67-549, an OVERCOUNT) The cooldown is the skill's own,
+  4.5 s at level 1 and 3.5 s at 20 (blitz_rate): PoB's rate here is its 0.7 s cast, 1.43 a second, which capped nothing.
 
 POE2_FOLLOW_UPS=0: none of it.
 """
@@ -277,6 +278,18 @@ def ngamahu_flame(assumptions, main, stats: dict, texts: list[str]) -> list[dict
     return notes
 
 
+def blitz_rate(rolls: dict, cooldown: float) -> float:
+    """(A67-549) Blasts a second from roll_rate's `rolls`: the first roll once the blast's `cooldown` is over (a roll before that
+    is a plain one). The fight's rolls come with the boss's attacks (one each "every" s, a "share" of them rolled), a pace on
+    purpose every "every" s: models.cooldown_trigger_rate's own count. Rolls with no such pattern: at random."""
+    rate, every, share = (number(rolls.get(k)) for k in ("rolls", "every", "share"))
+    if rate <= 0 or cooldown <= 0:
+        return max(rate, 0.0)
+    if every > 0 and share > 0 and abs(share / every - rate) <= 1e-6 * rate:
+        return models.cooldown_trigger_rate(1 / every, share, cooldown)
+    return 1 / (cooldown + 1 / rate)
+
+
 def black_powder_blitz(assumptions, texts: list[str]) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Black Powder Blitz's blast at the build's dodge rolls: PoB's nonstop entry cut to it where the group
     is in Full DPS, else added beside PoB."""
@@ -292,7 +305,8 @@ def black_powder_blitz(assumptions, texts: list[str]) -> tuple[list[dict], list[
     if hit <= 0:
         return [], []
     rolls = assumptions_mod.roll_rate(build, texts)
-    rate = min(number(rolls.get("rolls")), speed)
+    cooldown = number(row.get("cooldown"))
+    rate = min(blitz_rate(rolls, cooldown), speed)
     metres, where = assumptions.fight_metres()
     edge = bosses.hit_radius({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT})[0]
     near = packs.is_mapping_build(build) or metres <= BLITZ_RADIUS + edge
@@ -309,9 +323,9 @@ def black_powder_blitz(assumptions, texts: list[str]) -> tuple[list[dict], list[
         "label": "Black Powder Blitz: its blast at your dodge rolls*", "value": f"{want:,.1f} DPS",
         "confidence": "MEDIUM-LOW", "entry": BLITZ_ENTRY,
         "basis": (f"it replaces your dodge roll, so it blasts when you dodge: {rate:.3f} a second ({rolls.get('how', '')}; "
-                  f"at most one a cooldown, {speed:.3f}) x {hit:,.0f} a blast; "
+                  f"the first roll once its {cooldown:.2f} s cooldown is over) x {hit:,.0f} a blast; "
                   + (f"the boss is in the {BLITZ_RADIUS:g} m blast you leave ({where}, its {edge:g} m)" if near else
                      f"the boss isn't in the {BLITZ_RADIUS:g} m blast you leave behind ({where}, its {edge:g} m): 0")
-                  + (f". PoB counted {hit * speed:,.1f} DPS, one a cooldown nonstop" if ticked else
+                  + (f". PoB counted {hit * speed:,.1f} DPS, {speed:.2f} blasts a second nonstop" if ticked else
                      ". PoB counts none of it: the group isn't in Full DPS") + ". Its Blind and Ignite not counted"),
         "play": f"Dodge away from beside the boss: without a dodge there 0, as built {want:,.1f} DPS"}]
