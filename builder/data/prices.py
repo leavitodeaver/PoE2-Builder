@@ -212,15 +212,19 @@ class PriceFeed:
         """The configured league (configured_league): never poe.ninja's first listed one, which was an event league."""
         return configured_league()
 
+    def listed_leagues(self) -> list[str] | None:
+        """The league ids of the CACHED poe.ninja list (no request of its own), None when none is cached."""
+        try:
+            cached = json.loads((self.cache_dir / "leagues.json").read_text(encoding="utf-8"))
+            return [entry["id"] for entry in cached["payload"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
     def league_warnings(self, league: str, priced: bool) -> list[str]:
         """What a result priced on `league` must say: the league missing from poe.ninja's list, no local prices for it
         (`priced` False: nothing cached), or no rare price model fitted on it (the default parameters price rares)."""
         out = []
-        try:  # (the cached list only: pricing a run makes no request of its own)
-            cached = json.loads((self.cache_dir / "leagues.json").read_text(encoding="utf-8"))
-            listed = [entry["id"] for entry in cached["payload"]]
-        except (OSError, ValueError, KeyError, TypeError):
-            listed = None
+        listed = self.listed_leagues()  # (the cached list only: pricing a run makes no request of its own)
         if listed is None:
             out.append(f"poe.ninja's league list isn't cached: '{league}' not checked")
         elif league not in listed:

@@ -20,6 +20,7 @@ import json
 import math
 import os
 import re
+from collections.abc import Callable
 
 from builder.request.schema import DefenceStyle, Objective as Goal
 from builder.search import advice, boss_hits, flasks, involvement, recovery
@@ -965,6 +966,37 @@ def negated_boxes(names, texts: list[str], flask_prefix: str = "flaskSlot:") -> 
             or (flaskless and str(name).startswith(flask_prefix))}
 
 
+def penalty_deficits(penalties: list, stats: dict) -> list[tuple[str, float, bool | None]]:
+    """Objective._deficits' floors part: (label, normalized deficit, hard) of each floor (a constraints.Penalty) that `stats`
+    miss. Its own function since a finished build's saved stats are judged by an edited request's floors too, with no
+    Objective at hand (UI10: known_build.judged)."""
+    found: list[tuple[str, float, bool | None]] = []
+    for penalty in penalties:
+        size = penalty.floor
+        if penalty.stat in PERCENT_FLOOR_STATS and graded():  # (SEARCHB14: a percent floor's gap in points)
+            size = max(size, GRADE_PERCENT_SCALE)
+        amount = max(0.0, penalty.floor - number(stats.get(penalty.stat))) / max(size, 1.0)
+        if amount > 0:
+            found.append((penalty.label, amount, None if getattr(penalty, "soft", False) else False))
+        # A resistance floor above the maximum can't be met by any amount of resistance, so it counts as fully short
+        # on top: else a modifier that trades maximum for resistance wins every single-item trial. 2b75e, 9 Nov:
+        # a Rune of the Prism (+20% to all Elemental Resistances, -10% to all Maximum) held fire at a 70% maximum
+        # under the 72% floor from the first result to the last; taking it out alone cost 20% (POE2T294)
+        top = maximum_resist(stats, penalty.stat)
+        if top is not None and top < penalty.floor:
+            found.append((f"Maximum {penalty.label}", 1.0 + (penalty.floor - top) / max(penalty.floor, 1.0), False))
+    return found
+
+
+def worst_deficits(judge: Callable[[dict], list], stats: dict, deltas: list[dict]) -> list[tuple[str, float, bool | None]]:
+    """`judge(stats)`'s shortfalls, each at its worst over the build as it is and the build without the effects it keeps up
+    for part of the fight only (Objective.floor_deltas; POBAFIX3, Objective.deficits' note)."""
+    if not deltas:
+        return judge(stats)
+    return worst_per_floor(judge(stats), [judge({**stats, **{k: number(stats.get(k)) + d for k, d in off.items()}})
+                                          for off in deltas])
+
+
 def worst_per_floor(found: list[tuple[str, float, bool | None]],
                     others: list[list[tuple[str, float, bool | None]]]) -> list[tuple[str, float, bool | None]]:
     """Each floor at its worst over the states (NEGATED_BOX_LINES' note): one entry per label, the largest shortfall."""
@@ -1682,10 +1714,7 @@ class Objective:
         note; before, the whole state with the larger weight, so a part-time COST in the live state hid behind a heavier
         shortfall with the boxes off, and a negated box's benefit counted in the off state).
         `hard`: True a game limit, False a request floor, None a SOFT floor (Penalty.soft: the note at soft_cost)."""
-        found = self._deficits(stats)
-        if self.floor_deltas:
-            found = worst_per_floor(found, [self._deficits({**stats, **{k: number(stats.get(k)) + d for k, d in deltas.items()}})
-                                            for deltas in self.floor_deltas])
+        found = worst_deficits(self._deficits, stats, self.floor_deltas)
         self._found_for = (stats, found)  # (ADVICE1: advice.note reads it for the same stats, no second read)
         return found
 
@@ -1710,21 +1739,7 @@ class Objective:
         return total
 
     def _deficits(self, stats: dict) -> list[tuple[str, float, bool]]:
-        found: list[tuple[str, float, bool]] = []
-        for penalty in self.penalties:
-            size = penalty.floor
-            if penalty.stat in PERCENT_FLOOR_STATS and graded():  # (SEARCHB14: a percent floor's gap in points)
-                size = max(size, GRADE_PERCENT_SCALE)
-            amount = max(0.0, penalty.floor - number(stats.get(penalty.stat))) / max(size, 1.0)
-            if amount > 0:
-                found.append((penalty.label, amount, None if getattr(penalty, "soft", False) else False))
-            # A resistance floor above the maximum can't be met by any amount of resistance, so it counts as fully short
-            # on top: else a modifier that trades maximum for resistance wins every single-item trial. 2b75e, 9 Nov:
-            # a Rune of the Prism (+20% to all Elemental Resistances, -10% to all Maximum) held fire at a 70% maximum
-            # under the 72% floor from the first result to the last; taking it out alone cost 20% (POE2T294)
-            top = maximum_resist(stats, penalty.stat)
-            if top is not None and top < penalty.floor:
-                found.append((f"Maximum {penalty.label}", 1.0 + (penalty.floor - top) / max(penalty.floor, 1.0), False))
+        found = penalty_deficits(self.penalties, stats)
         for attribute in ("Str", "Dex", "Int"):
             need = number(stats.get("Req" + attribute))
             have = number(stats.get(attribute))

@@ -38,9 +38,11 @@ from builder.report.shopping import shopping_list, trade_link
 from builder.report.version_prices import VersionPricing
 from builder.request.schema import BuildRequest
 from builder.search.context import SUPPORT_SLOTS, make_payload
-from builder.web.runs import RESULTS_DIR, RunManager
+from builder.web.runs import RESULTS_DIR, EditRefused, RunManager, edited
 from builder.web.store import RequestStore, StaleVersion
-from builder.web import gameart, treeart
+from builder.web import gameart, switched_off, treeart
+from builder.web.guard import LocalOnly
+from builder.web.identity import identity
 from builder.web.lore import Lore
 from builder.web.treedata import synopsis_of, tree_payload
 
@@ -134,6 +136,15 @@ async def always_revalidate_page(request, call_next):
             or response.headers.get("content-type", "").startswith("text/html")):
         response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+app.add_middleware(LocalOnly)  # (UI10, A8: other web pages can't use this server; added last, so it comes first)
+
+
+@app.get("/api/identity")
+def page_identity() -> dict:
+    """(UI10, A5; additive) Which PoE2 Builder this is (builder/web/identity.py), so the launcher opens its own only."""
+    return identity()
 
 
 # (UI9; the manager 23:00, a launch-critical bug: after a server update the browser kept the old page and scripts)
@@ -270,6 +281,8 @@ def options() -> dict:
         # (UI8; UIBREAK1 F19, additive) which rules the server runs: under 1.0 (the default) the 1.0 content is always on
         # (preview.on), so the page hides the 'Include 1.0 preview content' box, which only a 0.5 server reads
         "rules_1_0": rules10.on(),
+        # (UI10; FRESH_AUDIT A9, additive) what the search doesn't try yet (its switches that are off), in plain words
+        "search_off": switched_off.rows(),
         # (TREE10UI, additive) the page shows GGG's 1.0 preview tree: its label, and (GGG2) the note every result on it
         # carries; "refusal" only while the search can't run on it here (search_tree_refusal: Optimize refuses), else None
         **({"tree_preview": tree_preview()} if tree_file_override() else {}),
@@ -408,7 +421,19 @@ def plain_message(text: str) -> str:
 
 
 def issues_of(request: BuildRequest) -> list[dict]:
-    return [issue.__dict__ for issue in compile_request(request, preview.data_for(request, data)).issues]
+    return [issue.__dict__ for issue in compile_request(request, preview.data_for(request, data)).issues] + league_issues(request)
+
+
+def league_issues(request: BuildRequest) -> list[dict]:
+    """(UI10; FRESH_AUDIT A7) A league poe.ninja doesn't list, said by Check request (the search goes ahead with no unique,
+    gem or currency prices for it). A warning: its list may be older than the league. Read from the cached list, and
+    nothing is said while none is cached."""
+    listed = prices.listed_leagues() if request.league else None
+    if not listed or request.league in listed:
+        return []
+    return [{"level": "warning", "field": "league", "message":
+             f"'{request.league}' isn't a league poe.ninja lists ({', '.join(listed)}), so the search may have no prices "
+             "for it. Pick one from the list, or leave it empty for the usual one."}]
 
 
 # The passive tree page (interactive tree for the request form and for results) ------------------
@@ -872,7 +897,7 @@ def continue_run(body: ContinueBody) -> dict:
     if errors:
         raise HTTPException(422, detail=[{"field": i.field, "message": i.message} for i in errors])
     try:
-        record = runs.start(request, None)
+        record = runs.start(request, None, source=parse_request(result["request"]))
     except RuntimeError as error:
         raise HTTPException(409, str(error))
     return for_display(record.view())
@@ -894,18 +919,39 @@ def get_run(run_id: int, since: int = 0) -> dict:
 
 @app.post("/api/runs/{run_id}/request")
 def update_run_request(run_id: int, body: dict) -> dict:
-    """An edit to the request of a run in progress: the search continues from its best build with it."""
+    """An edit to the request of a run in progress: the search continues from its best build with it. (UI10, A1) The page
+    sends {"request": the form now, "was": the form as the run last had it}: what differs is the edit (runs.edited), and a
+    Continue / one-part run keeps its part, its starting build and its floor. A bare request is taken whole, as before."""
     refuse_on_preview_tree()
-    request = parse_request(body)
+    whole = "request" not in body  # (a request has no field of that name)
+    form = parse_request(body if whole else body["request"])
+    was = None if whole or body.get("was") is None else parse_request(body["was"])
+    record = runs.runs.get(run_id)
+    if record is None:
+        raise HTTPException(404, "no such run")
+    try:
+        request = edited(record.request, form, was)
+    except ValidationError as error:
+        raise HTTPException(422, detail=[{"field": "request", "message": plain_message(e["msg"])} for e in error.errors()])
+    except EditRefused as error:
+        raise HTTPException(409, str(error))
     errors = [i for i in compile_request(request, preview.data_for(request, data)).issues if i.level == "error"]
     if errors:
         raise HTTPException(422, detail=[{"field": i.field, "message": i.message} for i in errors])
     try:
-        return runs.update(run_id, request)
-    except KeyError:
-        raise HTTPException(404, "no such run")
-    except RuntimeError as error:
+        return runs.update(run_id, form, was)
+    except (RuntimeError, EditRefused) as error:
         raise HTTPException(409, str(error))
+
+
+@app.post("/api/runs/{run_id}/compare")
+def compare_with_run(run_id: int, body: dict) -> dict:
+    """(UI10, A1; additive) Whether the form shows this run's request ({"differs": []}), so its edits may reach the run;
+    else the fields that differ. A Continue / one-part run started while the form showed something else took the form's
+    first edit as its new request, and silently became that other request."""
+    if run_id not in runs.runs:
+        raise HTTPException(404, "no such run")
+    return {"differs": runs.form_differs(run_id, parse_request(body))}
 
 
 @app.post("/api/runs/{run_id}/cancel")

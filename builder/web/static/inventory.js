@@ -61,6 +61,7 @@ const Inventory = (() => {
       // a unique's owned box is its Requirements entry's (one item, one box); a paste's is its own (default: owned)
       if (p.unique) out.owned = uniqueOwned(p.unique, p.slot);
       else if (p.text) out.owned = p.owned !== false;
+      else if (p.owned != null) out.owned = p.owned; // (UI10, A3: a base or rare pick's own, which has no box here)
       return out;
     });
   }

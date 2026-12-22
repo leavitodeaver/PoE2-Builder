@@ -379,6 +379,7 @@ class GameData:
         search's ids are the ones its engines' builds have. (TREE10UI; GGG2) Else a tree file the switch names
         (tree_file_override(): POE2_TREE_FILE, or the page's converted 1.0 tree when POE2_TREE asks for 1.0 but PoB can't
         build on 1_0): look-only, every search entry refuses (search_tree_refusal()). Else the 0_5 dump."""
+        from builder.data.tree10 import relabelled
         from builder.pob import tree10
 
         if tree10.active() and not os.environ.get("POE2_TREE_FILE"):
@@ -390,7 +391,7 @@ class GameData:
             return name_same_named_options(tree)
         alt = tree_file_override()
         if alt is not None:
-            return json.loads(alt.read_text(encoding="utf-8"))
+            return relabelled(json.loads(alt.read_text(encoding="utf-8")))
         return name_same_named_options(self._part("tree"))
 
     @cached_property
@@ -401,10 +402,12 @@ class GameData:
         (54 of 5,469 differ on the 1.0.0 preview: TREE10UI's choice options read "Bannerlord: Karui Standard" where PoB
         reads "Bannerlord of the Karui"), so a passive the page requires or bans is one the request check and the search
         know (requests name passives); TREE10UI's label goes on as the option's description line."""
+        from builder.data.tree10 import relabelled
+
         alt = tree_file_override()
         if alt is None:
             return self.tree
-        page = json.loads(alt.read_text(encoding="utf-8"))
+        page = relabelled(json.loads(alt.read_text(encoding="utf-8")))
         search = self.tree
         if search.get("treeVersion") == "1_0" and TREE10_GAPS in search:
             names = {n["id"]: n.get("name") for n in search["nodes"]}

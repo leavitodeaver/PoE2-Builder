@@ -17,19 +17,21 @@ import math
 import os
 import re
 import sys
+import time
 from collections.abc import Callable
 from typing import Any
 
 from builder import clock
 from builder.search import tail_costs  # (FINALIZE5: the required tail's measured costs)
+from builder.search import known_build  # (UI10: the starting build's score, bounded and reused)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
 from builder.pob import codes
-from builder.pob.pool import EnginePool, WorkerError, default_workers
+from builder.pob.pool import EnginePool, GaveUp, WorkerError, default_workers
 from builder.report.checklist import checklist
 from builder.report.shopping import shopping_list
-from builder.request.constraints import fmt
+from builder.request.constraints import fmt, fmt_against
 from builder.request.schema import BuildRequest
 from builder.search.context import Context, make_payload
 from builder.search.gear import OWNED, SEED_LABELS  # (SEARCHB3: the user's own items, listed apart from the budget)
@@ -563,7 +565,7 @@ def dps_gate_on_headline(checks: list[dict], gate: float | None, headline: float
     for check in checks:
         if check["label"] == "DPS gate":
             raw = "" if pob_full is None else f"; PoB's own FullDPS reads {fmt(pob_full)}"
-            check.update(delivered=fmt(headline), ok=headline >= gate,
+            check.update(delivered=fmt_against(headline, gate), ok=headline >= gate, have=headline,
                          note="the Full DPS headline (press rates, uptimes and the tool's models)" + raw)
 
 
@@ -582,8 +584,8 @@ def floors_at_full_uptime(checks: list[dict], penalties: list, stats: dict, floo
         requested = f"≥ {fmt(penalty.floor)}"
         for check in checks:
             if check["label"] == penalty.label and check["requested"] == requested:
-                check.update(delivered=f"{fmt(worst)} with part-time effects off ({check['delivered']} with them on)",
-                             ok=worst >= penalty.floor,
+                check.update(delivered=f"{fmt_against(worst, penalty.floor)} with part-time effects off ({check['delivered']} with them on)",
+                             ok=worst >= penalty.floor, have=worst,
                              note="floors count an effect only at full uptime: checked with the effects the build keeps "
                                   "up for part of the fight off")
                 break
@@ -666,6 +668,10 @@ def assumption_notes(assumptions: list) -> list[str]:
     return notes
 
 
+# (UI10, 22 Dec) what the web page's `should_cancel` answers: the user stops the run, or edited its request, so the next
+# search goes on from this one's best build. Any other true answer stops it, as ever
+STOP, EDIT = "stop", "edit"
+HANDED = "handed over"  # (Run.result_handed's status: a build as the search left it, not finished)
 STOPPED_REASON = ("Stopped before any build was found: the search was stopped before it had a build to show, so "
                   "whether the request can be met isn't judged. Run it again and let it finish.")
 # (FINALIZE2; UIBREAK3's F39) a run whose time ran out in the skill screen before any setup it screened dealt damage
@@ -702,6 +708,10 @@ def line_debug(tag: str, results: list[dict], picked: Any = None) -> None:
 
 
 class Run:
+    hands_over = False  # (UI10, 22 Dec; runs.WebRun) an edit ends the search with its best build unfinished: `result_handed`
+    waiting: dict = {}  # (UI10, 22 Dec; runs.WebRun) floors being scored on an engine of their own: {name: start_check.Check}
+    handed: dict | None = None  # (UI10: `result_handed`'s best, with its state)
+    from_seed = False  # (UI10: with_seed loaded the request's code)
     regrow_seconds = 0.0  # (plan: finalize's final tree regrow time)
     complement_seconds = 0.0  # (plan: finalize's complement step time, SYNERGY6)
     pool: Any = None  # (SEARCHB46: the search's engines, ended before a partial build is scored: partial_build.finish)
@@ -1391,6 +1401,7 @@ class Run:
         if found["skeleton"] is None:
             self.notes.append("The search didn't start from your PoB code: " + "; ".join(found["notes"]) + ".")
             return skeletons
+        self.from_seed = True
         seed = Skeleton(**found["skeleton"])
         others = [Skeleton(**s) for s in found.get("others") or []]  # (SEARCHD4: the re-plan's other seeded start)
         self.notes += [f"Your PoB code: {note}." for note in found["notes"]]
@@ -1538,6 +1549,7 @@ class Run:
             alive = skeletons
             round_index = 0
             while alive and not self.should_cancel():
+                self.more_engines(pool)
                 # With fewer skeletons than workers, each gets several searches (different seeds)
                 replicas = max(1, self.workers // len(alive))
                 goals = replica_goals(self.request.objective, replicas)
@@ -1594,6 +1606,7 @@ class Run:
             # Focus: the best K skeletons share every worker until it's time to finalize
             focus_seconds = self.remaining() - finalize - closing
             if alive and focus_seconds > 5 and not self.should_cancel():
+                self.more_engines(pool)
                 replicas = max(1, self.workers // len(alive))
                 goals = replica_goals(self.request.objective, replicas)
                 self.emit("status", message=f"Improving the best {len(alive)} skeleton(s) with {replicas} search(es) each "
@@ -1612,6 +1625,9 @@ class Run:
                                         "the last improvement round" + ("s" if FOCUS_ROUNDS - focus_round > 1 else "")
                                         + " didn't run")
                         break
+                    if self.more_engines(pool):  # (UI10: a new replica starts from its setup's best state)
+                        replicas = max(1, self.workers // len(alive))
+                        goals = replica_goals(self.request.objective, replicas)
                     tasks = [("builder.search.inner:optimize_task", {
                         "payload": self.payload, "skeleton": s.as_dict(), "seconds": seconds,
                         "seed": self.task_seed(7919 * (r + 1) + i + 104729 * focus_round),
@@ -1649,13 +1665,17 @@ class Run:
                                    max(0.0, self.remaining() - finalize))
             if self.best is None:
                 return self.result_infeasible(problems + ["every search task failed"])
+            if self.edited():
+                return self.result_handed()
             best = self.best
             self.emit("status", message=f"Finalizing {best['label']} on Full DPS")
             final = seed_final = None
             # (SEARCHD1) a seeded run's seed (a pasted code, Continue), finalized beside the best on another worker: the floor
             # it never falls below (the manager, 24 Nov 13:48: "The user should never get back a build worse than the one
             # they gave")
+            # (UI10, 21 Dec: and WebRun's more_floors; the result never waits long for either: `finish`)
             floor = self.floor_task() if attempt_floor(self) else None
+            floors = {**self.more_floors(), **({"seed": floor} if floor else {})}
             finalize_started = clock.now()
             for attempt in range(2):  # a worker the watchdog replaced gets one retry
                 tree_planned = getattr(self, "tree_pass_seconds", 0.0)  # (SEARCH71 / SEARCHT1: the tree pass's reserve)
@@ -1683,15 +1703,18 @@ class Run:
                                                - FINALIZE_WRAP)
                 # (SEARCH64, FINAL_LINES: the next best distinct states too, on the workers finalize leaves idle; on the
                 # first attempt only: a retry finalizes the best alone, as before)
-                spare = max(0, self.workers - 1 - (1 if floor else 0))
+                spare = max(0, self.workers - 1 - len(floors))
                 finalists = (final_candidates(self.seen, best, min(FINAL_LINES, 1 + spare))
                              if FINAL_LINES > 1 and attempt == 0 else [best])
-                with_floor = bool(floor and attempt == 0)
+                with_floors = floors if attempt == 0 else {}
                 # (SEARCH72; SEARCHT1's idea B, run_tree_pass_scatter.patch, the manager 9 Dec 21:23) the workers the
                 # finalists and the floor leave idle run finalize's tree-pass helpers (scatter_helpers)
-                spec, helpers = scatter_helpers(self, len(finalists) + int(with_floor), quick, tree_pass, best)
+                spec, helpers = scatter_helpers(self, len(finalists) + len(with_floors), quick, tree_pass, best)
                 final_tasks = []
                 hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
+                if self.hands_over and self.should_cancel() and hard_end is not None:
+                    # (UI10, 22 Dec) a Stop ends the time asked now: the finish gets its grace from here, not the run's rest
+                    hard_end = min(hard_end, finalize_hard_seconds(self.elapsed(), self.elapsed()))
                 for chosen in finalists:
                     final_task = ("builder.search.inner:finalize_task", {
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
@@ -1709,12 +1732,12 @@ class Run:
                 if coarse_on and helpers:  # (SEARCHT1: the helpers hold the floors the delivered line holds)
                     held = list((best["state"] or {}).get("coarse_held") or []) if isinstance(best["state"], dict) else []
                     helpers = [coarse.wrap(h, held) for h in helpers]
-                floor_run = coarse.wrap(floor, []) if coarse_on and floor else floor
-                finals = pool.run_tasks(final_tasks + ([floor_run] if with_floor else []) + helpers,
-                    on_progress=self._progress())
-                if with_floor:
-                    seed_final = finals[len(final_tasks)]
-                finals = finals[:len(final_tasks)]
+                floor_runs = {name: coarse.wrap(task, []) if coarse_on else task for name, task in with_floors.items()}
+                finals = self.finish(pool, final_tasks, floor_runs, helpers, hard_end, last=bool(attempt))
+                if with_floors:
+                    seed_final = self.floor_finals.get("seed")
+                if self.edited() and all(f is None or isinstance(f, WorkerError) for f in finals):
+                    return self.result_handed()
                 for f in finals:  # (ADVICE1: every finalist's readings, the delivered one's too)
                     self.pool_alt(f)
                 chosen_index = pick_final(finals, self.floor_key) if len(finals) > 1 else 0
@@ -1798,6 +1821,82 @@ class Run:
             return None
         return ("builder.search.focus:seed_finalize_task", {"payload": self.payload, "skeleton": skeleton})
 
+    def more_floors(self) -> dict[str, tuple[str, dict]]:
+        """(UI10) Other builds this run must not fall below, finished beside its own: {name: engine task} (runs.WebRun)."""
+        return {}
+
+    def more_engines(self, pool: Any) -> bool:
+        """(UI10, 22 Dec) Whether engines joined the search's since the last wave (runs.WebRun: the starting build's score is
+        done, so the one that made it is free)."""
+        return False
+
+    def edited(self) -> bool:
+        """(UI10, 22 Dec) An edit ended this search: the run goes on from its best build with the new settings."""
+        return self.hands_over and self.should_cancel() == EDIT
+
+    def finish(self, pool: Any, tasks: list[tuple[str, dict]], floors: dict[str, tuple[str, dict]],
+               helpers: list[tuple[str, dict]] = (), hard_end: float | None = None, last: bool = True) -> list[Any]:
+        """(UI10; the manager, 21 Dec 23:09) Finalize's tasks with the floors beside them: the finals of `tasks`; each floor's
+        in self.floor_finals. The floors are never waited for past known_build.wait_seconds once every other task is
+        done, nor at all after a Stop or an edit: such a floor is a GaveUp (at_least_seed says so in the result). With
+        no build of the run's own finished they are waited for: partial beats empty. (The gates' CPU clock: no bound, as
+        before, so a gate's result doesn't hang on how busy the PC was.)
+
+        (22 Dec) `self.waiting`'s floors are scored on an engine of their own since the search began, so they are only waited
+        for here, under the same rule (`last` False: a failed finish is tried once more first). On the page an edit stops
+        the finish at once (its best build is in hand: result_handed), and a Stop during it ends its time (pool.HURRY)."""
+        wait, told = known_build.wait_seconds(self.seconds), []
+
+        def give_up(waited: float, results: list[Any]) -> bool:
+            if self.edited():
+                return True
+            if all(r is None or isinstance(r, WorkerError) for r in results[:len(tasks)]):
+                return False
+            if self.should_cancel():
+                return True
+            if self.cpu_clock:
+                return False
+            if not told:
+                told.append(True)
+                self.emit("status", message=f"Comparing the result with {self.floor_name} (at most {wait:.0f} s more)")
+            return waited >= wait
+
+        if hard_end is not None:  # (with no worker of its own a floor starts only once the others are done)
+            alone = self.workers >= len(tasks) + len(floors) + len(helpers)
+            floors = {name: (task, {**args, "hard_end": hard_end if alone else wait / 2})
+                      for name, (task, args) in floors.items()}
+        spares = range(len(tasks), len(tasks) + len(floors))
+        stopped = bool(self.should_cancel())  # (then the hard end was set for it)
+        found = pool.run_tasks([*tasks, *floors.values(), *helpers], on_progress=self._progress(),
+                               **({"spare": spares, "give_up": give_up} if floors else {}),
+                               **({"should_cancel": self.edited, "hurry": lambda: not stopped and bool(self.should_cancel())}
+                                  if self.hands_over else {}))
+        self.floor_finals = {**self.floor_finals, **{name: found[i] for i, name in zip(spares, floors)}}  # (a retry has none)
+        if last or not all(r is None or isinstance(r, WorkerError) for r in found[:len(tasks)]):
+            ready = clock.now()
+            for name, check in self.waiting.items():
+                while not check.over and not give_up(clock.now() - ready, found):
+                    time.sleep(0.2)
+                self.floor_finals[name] = check.final if check.over else GaveUp("its score wasn't ready")
+                self.unscored = 0.0 if check.over else check.running_for
+        return found[:len(tasks)]
+
+    unscored = 0.0  # (UI10: how long an early score had been under way when `finish` gave it up)
+
+    def not_compared(self, what: str, why: str | None = None, kept: bool = False) -> dict:
+        """(UI10) The result's first note, and what its `floor` says: delivered without the never-worse check. `why`: None
+        when nothing waited for that build's score any longer. `kept`: that build itself is what is delivered."""
+        why = why or ("the search was stopped before that build was scored again" if self.should_cancel() else
+                      f"that build still wasn't scored {known_build.wait_seconds(self.seconds):.0f} s after this result was "
+                      "ready, and a ready result isn't held back for it" + (
+                          f". Scoring it had taken {known_build.span(self.unscored)} by then; a longer search leaves it more time"
+                          if self.unscored else ""))
+        self.notes.insert(0, f"NOT COMPARED with {what}: {why}." + ("" if kept else " So this result may be worse than that build."))
+        return {"compared": False, "why": why, **({"kept": True} if kept else {})}
+
+    floor_name = "your starting build"
+    floor_finals: dict = {}  # `finish`'s answer for each floor
+
     def floor_key(self, final: dict) -> tuple[float, float]:
         return rank_key({"dps": final["dps"], "value": self.goal_of(final), "deficits": final["deficits"]})
 
@@ -1809,8 +1908,9 @@ class Run:
         if seed_final is None:
             return final
         if isinstance(seed_final, WorkerError):
-            self.notes.append("The starting build couldn't be finalized for the never-worse check "
-                              f"({error_text(seed_final, 200)}); the search's result stands.")
+            # (AUDIT107's A67-533: a crashed score was a note at the end, and the result read as compared)
+            why = None if isinstance(seed_final, GaveUp) else f"that build couldn't be scored ({error_text(seed_final, 200)})"
+            self.floor_check = {**self.not_compared(self.floor_name, why), "finalize_wall": getattr(self, "finalize_wall", None)}
             return final
         self.seed_final = seed_final
         kept = isinstance(final, WorkerError) or self.floor_key(seed_final) < self.floor_key(final)
@@ -1820,11 +1920,16 @@ class Run:
                             "seed_dps": seed_final["dps"], "searched_dps": None if isinstance(final, WorkerError)
                             else final["dps"], "kept_seed": kept, "seed_key": list(self.floor_key(seed_final)),
                             "delivered_key": list(self.floor_key(chosen))}
+        if not kept and seed_final.get("score_cut"):
+            self.floor_check.update(self.not_compared(self.floor_name, known_build.cut_short(seed_final)))
+            return final
         if kept:
             self.notes.append(f"The search found nothing better than the build it started from in this time "
                               f"({seed_final['dps']:,.0f} DPS, scored here under this request), so that build is delivered "
                               "as it was (a run never returns a build worse than the one it was given). More time, or "
                               "Optimize one part, may still improve it.")
+            if seed_final.get("score_cut"):
+                self.floor_check.update(self.not_compared(self.floor_name, known_build.cut_short(seed_final, True), True))
             seed_final["floor_kept"] = True
             return seed_final
         focus = getattr(self.request, "focus", None) is not None
@@ -1837,6 +1942,11 @@ class Run:
             # a Gloves focus delivered 481,942 against the seed's 501,578, ranked higher by the requirements.)
             self.notes.append(replaced_seed_note(seed_final, final))
         return final
+
+    def part_floor(self, best: dict) -> dict[str, tuple[str, dict]]:
+        """A one-part run's own floor: the build it holds, from the state its search began with ({} when it isn't needed)."""
+        return {"seed": ("builder.search.focus:seed_finalize_task", {
+            "payload": self.payload, "skeleton": best["skeleton"], "state": best["seed_state"]})}
 
     def execute_focus(self) -> dict:
         """Optimize one part of the seed build (focus.focus_task), everything else held; the seed finalized beside it is
@@ -1856,6 +1966,7 @@ class Run:
             seed = skeletons[0]
             wrap = min(FINALIZE_MAX, max(FOCUS_WRAP, FINALIZE_SHARE * self.seconds))
             seconds = max(5.0, self.remaining() - wrap)
+            self.more_engines(pool)
             replicas = self.workers if focus["kind"] == "tree" else 1  # (the tree's rounds draw: several draws, the best)
             tasks = [("builder.search.focus:focus_task", {"payload": self.payload, "skeleton": seed.as_dict(),
                                                           "seconds": seconds, "focus": focus, "seed": self.task_seed(r)})
@@ -1863,14 +1974,17 @@ class Run:
             results = self._record(self._tasks(pool, tasks))
             if not results or self.best is None:
                 return self.result_infeasible(["the one-part search failed: " + "; ".join(self.notes[-1:])])
+            if self.edited():
+                return self.result_handed()
             best = self.best
             self.emit("status", message=f"Finalizing {best['label']}")
-            finals = pool.run_tasks([
+            finals = self.finish(pool, [
                 ("builder.search.inner:finalize_task", {"payload": self.payload, "skeleton": best["skeleton"],
-                                                         "state": best["state"], "seconds": 0.0}),
-                ("builder.search.focus:seed_finalize_task", {"payload": self.payload, "skeleton": best["skeleton"],
-                                                            "state": best["seed_state"]})], on_progress=self._progress())
-            final = self.at_least_seed(finals[0], finals[1])
+                                                         "state": best["state"], "seconds": 0.0})],
+                {**self.more_floors(), **self.part_floor(best)})
+            if self.edited() and isinstance(finals[0], WorkerError):
+                return self.result_handed()
+            final = self.at_least_seed(finals[0], self.floor_finals.get("seed"))
             if isinstance(final, WorkerError):
                 return self.result_infeasible([f"finalizing failed: {error_text(final)}"])
             self.evals_done += final.get("evals", 0)
@@ -1879,6 +1993,7 @@ class Run:
                       deficits=[d["label"] for d in final["deficits"]], final=True)
             report = best.get("focus") or {}
             final["unfinished"] = (final.get("unfinished") or []) + (best.get("unfinished") or [])
+            left_out = whole_build_steps(focus, final)
             if report.get("problem"):
                 self.notes.insert(0, f"Nothing was optimized: {report['problem']}.")
             if report.get("overtime"):
@@ -1886,10 +2001,35 @@ class Run:
                                   f"its minimum time: the run went {report['overtime']:g} s past the minutes asked.")
             result = self.result(final, [])
             result["focus"] = focus_report(focus, report, getattr(self, "seed_final", None), final, self.ctx)
+            result["focus"].update(left_out=left_out, **self.outside_the_part(result["focus"], final))
             if result["focus"]["held_changed"]:
                 result["notes"].insert(0, "WARNING: a part this run should have held changed in the finished build: "
                                        + ", ".join(result["focus"]["held_changed"]))
             return result
+
+    def outside_the_part(self, focus: dict, final: dict) -> dict:
+        """(UI10, 22 Dec; the manager 03:25: a one-part run "must NAME every change outside the part on the page")
+        "also_changed": what differs outside the part between the code the run began with and the one it delivers (None:
+        they couldn't be read); "also_why": the reasons on record: what loading that build took out or switched off, and the
+        finish's legality steps. "held_changed": the parts those steps don't account for (focus_report's check)."""
+        from builder.search import outside_part
+
+        begun = ((getattr(self, "start_build", None) or {}).get("request") or {}).get("seed_code")  # (an edited run's)
+        start, end = outside_part.read(begun or self.payload["request"]["seed_code"]), outside_part.read(final.get("code"))
+        nodes = (getattr(getattr(self.ctx, "data", None), "tree", None) or {}).get("nodes", [])
+        changed = (None if start is None or end is None else
+                   outside_part.changes(start, end, focus, {n["id"]: n.get("name") for n in nodes}))
+        log = [row for side in (final, getattr(self, "seed_final", None) or {}) for row in side.get("held_log") or []]
+        loaded = [n for n in (getattr(self, "seed_start", None) or {}).get("notes") or [] if not n.startswith("started from the play")]
+        # (a gem lowered to a level the build can use: SEARCHB46's rows in the result's gem levels)
+        levels = [row for row in final.get("gem_levels") or [] if any(f"{row.split(' at level ')[0]} level " in c for c in changed or [])]
+        why = [*loaded, *levels, *(row["why"] for row in log)]
+        known = {part for row in log for part in row["changed"]}
+        out = {"also_changed": changed, "also_why": list(dict.fromkeys(w for w in why if w)) if changed else [],
+               "held_changed": [part for part in focus.get("held_changed") or [] if part not in known]}
+        if focus.get("before") is None and start is not None:  # (NOT COMPARED: the part as the code has it, no DPS)
+            out["before"] = outside_part.part_of(start, focus)
+        return out
 
     # Results -----------------------------------------------------------------------------------
 
@@ -1934,6 +2074,44 @@ class Run:
         result["feasible"] = False
         result["reasons"] = [f"{i.field}: {i.message}" for i in self.ctx.compiled.errors]
         return result
+
+    def result_handed(self) -> dict:
+        """(UI10; the manager 22 Dec 02:14 (5)) An edit ended this search: its best build as the search left it, for the next
+        search to go on from (runs.RunManager). Finishing it first held THE USER's Monk up for 270 s (POE2T18954), for
+        numbers the edit had made old, and the next search finishes its own. `self.handed` keeps what `finish_handed` needs
+        should no later search of the run find a build."""
+        best, state = self.best, self.best["state"]
+        result = self._base(HANDED)
+        result.update(feasible=None, label=best["label"], skeleton=best["skeleton"], code=codes.encode(state["xml"]),
+                      dps={"full": best["dps"], "main": best.get("main_dps")},
+                      gear={slot: option.describe() for slot, option in state["equipped"].items() if option is not None},
+                      # (what a delivered result names of its play: play_state.code_of puts it into the code)
+                      press_choices=dict(state.get("press_choices") or {}),
+                      conditions=[{"var": var, **info} for var, info in sorted((state.get("active") or {}).items())])
+        if self.from_seed:
+            result["floor"] = {"compared": False, "why": "an edit ended the search before that build was compared"}
+        self.handed = best
+        return result
+
+    def finish_handed(self, best: dict) -> dict:
+        """(UI10) The finish `result_handed` left out, in its least form: no later search of the run gave a build."""
+        self.best = best
+        self.probes = {best["label"]: best}
+        self.emit("status", message=f"Finishing {best['label']}")
+        with EnginePool(self.workers) as pool:
+            task = ("builder.search.inner:finalize_task", {
+                "payload": self.payload, "skeleton": best["skeleton"], "state": best["state"], "seconds": 5.0,
+                "hard_end": finalize_hard_seconds(0.0, 0.0)})
+            for attempt in range(2):  # (as execute's: a worker the watchdog replaced gets one retry)
+                final, = self.finish(pool, [coarse.wrap(task) if coarse.on() else task],
+                                     {} if attempt else self.more_floors(), last=bool(attempt))
+                if not isinstance(final, WorkerError):
+                    break
+        final = self.at_least_seed(final, None)
+        if isinstance(final, WorkerError):
+            return self.result_infeasible([f"finalizing failed: {error_text(final)}"])
+        self.evals_done += final.get("evals", 0)
+        return self.result(final, [])
 
     def result_infeasible(self, problems: list[str]) -> dict:
         if (partial := partial_build.deliver(self, problems)) is not None:  # (SEARCHB46: partial beats empty)
@@ -2498,11 +2676,37 @@ def _gem_lists(groups: list[dict] | None, skip: int | None = None) -> list:
             and g.get("index") != skip]
 
 
+def whole_build_steps(focus: dict, final: dict) -> list[str]:
+    """(UI10, 22 Dec; the manager 03:25: "when whole-build improvements were left out, say so once") What a one-part run
+    left open outside its part, in a few words each: "3 passive points unspent". The rows and warnings that would say the
+    same one by one ("Not finished", empty slots, open sockets) are taken out of `final`; the part's own stay."""
+    kind, left = focus["kind"], []
+    rows = {("passive tree", "the main tree"): "tree", ("spirit", "persistent skills"): "", ("jewels", "empty jewel sockets"): "jewels"}
+    kept = []
+    for row in final.get("unfinished") or []:
+        own = rows.get((row.get("step"), row.get("part")))
+        if own is None or own == kind:
+            kept.append(row)
+        else:
+            left.append((row.get("detail") or "").split(":")[0])
+    final["unfinished"] = kept
+    sockets = final.get("open_sockets") or []
+    mine = [o for o in sockets if kind == "group" and o.get("skill") == focus.get("skill")]
+    if count := sum(int(o.get("open") or 0) for o in sockets if o not in mine):
+        left.append(f"{count} support socket{'s' if count > 1 else ''} open")
+    final["open_sockets"] = mine
+    empty = final.get("empty_slots") or {}
+    final["empty_slots"] = {slot: why for slot, why in empty.items() if kind == "slot" and slot == focus.get("slot")}
+    if others := [slot for slot in empty if slot not in final["empty_slots"]]:
+        left.append("nothing in " + ", ".join(others))
+    return [text for text in left if text]
+
+
 def focus_report(focus: dict, report: dict, seed_final: dict | None, final: dict, ctx: Any) -> dict:
     """(SEARCHD1) The part's before / after, the whole build's DPS before / after, and any held part that differs between
     the seed as finalized and the delivered build (expected: none)."""
     before = seed_final or {}
-    out = {**focus, **{k: report.get(k) for k in ("part", "passes", "converged", "undone", "rebuild", "kept_start",
+    out = {**focus, **{k: report.get(k) for k in ("part", "passes", "converged", "undone", "rebuild", "kept_start", "broke",
                                                    "problem", "setup_seconds", "overtime")},
            "dps_before": before.get("dps"), "dps_after": final.get("dps"), "held_changed": []}
     kind = focus["kind"]
@@ -2830,10 +3034,10 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
     for check in failing:
         label, delivered = check["label"], check["delivered"]
         if label == "DPS gate":
-            hints.append(f"lower the DPS gate to {delivered}{more}")
+            hints.append(f"lower the DPS gate to {whole_below(delivered, check.get('have'))}{more}")
         elif check["requested"].startswith("≥"):
-            hints.append(f"lower the {label.lower()} floor to {delivered}, the most found in this search while "
-                         f"meeting the other requirements{more}")
+            hints.append(f"lower the {label.lower()} floor to {whole_below(delivered, check.get('have'))}, the most found in "
+                         f"this search while meeting the other requirements{more}")
         elif label == "Buttons":
             hints.append(f"allow {delivered.split()[0]} buttons")
         elif label == involvement_mod.LABEL:  # (SEARCH71)
@@ -2844,6 +3048,18 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
         else:
             hints.append(f"relax '{label}' (delivered: {delivered})")
     return hints
+
+
+def whole_below(delivered: str, have: float | None = None) -> str:
+    """(UI10; FRESH_AUDIT A10) A delivered figure as a floor the user can type and this build meets: the floors are whole
+    numbers, so 24.6 (shown with its decimal because 25 was asked for) becomes 24, never the 25 it just missed. `have`:
+    the figure itself (AUDIT107 A67-522: 30.6 against 75 is shown as 31, and a floor of 31 isn't met either)."""
+    if have is not None and math.isfinite(have):
+        return re.sub(r"^(just under )?-?[\d,]+(\.\d+)?", lambda _: f"{math.floor(have):,}", delivered, count=1)
+    if near := re.fullmatch(r"just under (-?[\d,]+)", delivered):  # (constraints.fmt_against's words for 24.99999)
+        return f"{int(near.group(1).replace(',', '')) - 1:,}"
+    m = re.match(r"-?[\d,]+\.\d+", delivered)
+    return f"{math.floor(float(m.group().replace(',', ''))):,}{delivered[m.end():]}" if m else delivered
 
 
 def optimize(request: BuildRequest, **kwargs: Any) -> dict:

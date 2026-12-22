@@ -34,8 +34,12 @@ OWNED_SLOT_CLASS = {"Ring 1": "Ring", "Ring 2": "Ring", "Ring 3": "Ring"}
 # scratch/manager/research/master-at-arms-nodes-1-0.md line 192, GGG's 1.0 screenshots, MEDIUM-HIGH). A Duelist
 # ascendancy of 1.0, not in PoB 0.5's data: read from the request when the data doesn't have it
 MASTER_AT_ARMS, DUELIST = "Master at Arms", "Duelist"
-THIRD_SET_NOTE = ("a third weapon set needs Master at Arms' Manifold Master; the tool can't fill a third set yet (PoB 0.5 "
-                  "has two), so weapons beyond two sets won't be used until 1.0's PoB")
+# (UI10; FRESH_AUDIT B8) PoB added a third set in v0.25.0, 11 Dec 2026 (its release notes); the tool's pinned copy is
+# older (engine/pob-pin.json: v0.23.1). RE-CHECK both texts (here, slot_picks.slot_layout) when the pin moves
+OLD_POB_TWO_SETS = ("the Path of Building version this tool runs has two weapon sets (a third came in v0.25.0, which the "
+                    "tool hasn't moved to yet)")
+THIRD_SET_NOTE = (f"a third weapon set needs Master at Arms' Manifold Master, and the tool can't fill one yet: {OLD_POB_TWO_SETS}, "
+                  "so weapons beyond two sets won't be used")
 MAX_RESIST_CAP = 90  # PoB's MaxResistCap (Modules/Data.lua 249): see RULES["resist_cap"]
 LIMIT_LINE = re.compile(r"^Limited to: (\d+)(?: (\w+))?$")
 
@@ -134,6 +138,27 @@ RULES = {r.id: r for r in (
     Rule("banned_class", ERROR, "A required unique of a banned item class",
          "A unique's item class is fixed by its base (PoB's unique data).",
          "None: a unique can't change class."),
+    # (UI10; FRESH_AUDIT A7) requests that contradict themselves, which Check request passed with no word
+    Rule("required_banned", ERROR, "The same thing required and banned",
+         "The request's own checks (constraints.compile_request) want every required name in the build and no banned one, "
+         "so both can't hold. The schema refuses the same spelling in both lists; this rule compares the names once "
+         "they are resolved ('spark' is Spark), and a required mechanic or skill with the mechanics banned.",
+         "A required mechanic counts only when EVERY tag it stands for is banned (mechanics_catalog.tags_for), and a "
+         "required skill when one of its own tags is (the 'Banned mechanics' check reads the same tags). A required "
+         "SUPPORT with a banned tag is a warning: that check leaves supports out."),
+    Rule("weapon_conflict", ERROR, "The weapon asked for contradicts the request's other weapon rules",
+         "The weapon type and the weapon unique are both checked on the item in weapon set 1's main hand, and a banned "
+         "item class on every item, so a unique of another class, or a banned class, can't meet both. An off hand asked "
+         "for is checked the same way against the banned classes.",
+         "None looked for: these are the request's own rules against each other, not the game's."),
+    Rule("skill_weapon", WARNING, "A required skill can't be used with the weapon asked for",
+         "Read with the search's own weapon rule (skeletons.main_hands: the weapon types the gem lists; an Attack that "
+         "lists none takes the melee weapons).",
+         "A warning only: the skill can still be used from weapon set 2 with a weapon of its own, and a passive or item "
+         "that lifts a skill's weapon requirement isn't searched for here (UNVERIFIED whether one fits the request)."),
+    Rule("ledger_ids", WARNING, "A banned ledger entry the ledger doesn't have",
+         "request.forbid_ledger_entries is compared with the ids of the ledger's active entries (builder/ledger).",
+         "A warning only: an unknown id stops nothing, it is most likely a typo or an entry since removed."),
     Rule("unique_limit", ERROR, "More copies of a unique than its 'Limited to' line allows",
          "A unique's 'Limited to: N' line (N copies per character; 'Limited to: 1 Historic': one of the Historic jewels "
          "at all). PoB reads it for Jewels (Classes/Item.lua 843: 'Limited to' when type is Jewel).",
@@ -304,6 +329,8 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
         if u.get("type") and u["type"] in (forbidden.get("item_classes") or []):
             add("banned_class", f"{name} is a {u['type']}, and {u['type']} is banned.")
 
+    out.extend(self_contradictions(request, data, required, forbidden, req_uniques, uniques, owned_reads))
+
     # buttons
     if request.max_buttons:
         gems = {g["name"]: g for g in data.gems}
@@ -322,6 +349,118 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
         if floor is not None and floor < 0:
             out.append(Found("max_hit_negative", f"{str(getattr(damage, 'value', damage)).capitalize()} max-hit floor {floor}: "
                                                  f"every build meets a negative floor, so it asks nothing. Did you mean {-floor}?"))
+    return out
+
+
+CHOICE_WORDS = {"skills": "skill", "supports": "support", "passives": "passive", "uniques": "unique",
+                "item_classes": "item class", "augments": "augment", "mechanics": "mechanic"}
+
+
+def self_contradictions(request, data, required, forbidden, req_uniques, uniques, owned_reads=None) -> list[Found]:
+    """(UI10; FRESH_AUDIT A7) Rules 'required_banned', 'weapon_conflict', 'skill_weapon' and 'ledger_ids': a request that
+    contradicts itself. The names in `required` / `forbidden` are already resolved, so spelling and case don't hide one."""
+    from builder.request import mechanics_catalog
+    from builder.request.constraints import OFFHAND_TYPES
+    from builder.request.schema import Offhand
+
+    out: list[Found] = []
+    # one name in both lists
+    for category, word in CHOICE_WORDS.items():
+        banned = {n.lower() for n in forbidden.get(category) or []}
+        for name in dict.fromkeys(required.get(category) or []):
+            if name.lower() in banned:
+                out.append(Found("required_banned", f"{name} is both required and banned ({word}). Drop one."))
+    if request.weapon_unique and request.weapon_unique not in (required.get("uniques") or []) \
+            and request.weapon_unique in (forbidden.get("uniques") or []):
+        out.append(Found("required_banned", f"{request.weapon_unique} is the weapon asked for and a banned unique. "
+                                            "Drop one."))
+    # the mechanics banned against the mechanics, skills and supports required
+    banned_names = {n.lower() for n in forbidden.get("mechanics") or []}
+    banned_by = {tag: name for name in forbidden.get("mechanics") or [] for tag in mechanics_catalog.tags_for(name)}
+    if banned_by:
+        for name in dict.fromkeys(required.get("mechanics") or []):
+            tags = mechanics_catalog.tags_for(name)
+            if tags and name.lower() not in banned_names and tags <= set(banned_by):
+                by = sorted({banned_by[t] for t in tags})
+                out.append(Found("required_banned", f"The mechanic {name} is required, and banning {' and '.join(by)} "
+                                                    "rules out everything that has it. Drop one."))
+        gems = {g["name"]: g for g in data.gems}
+        for category in ("skills", "supports"):
+            for name in dict.fromkeys(required.get(category) or []):
+                gem = gems.get(name)
+                by = sorted({banned_by[t.lower()] for t in gem["tags"] + gem["skillTypes"] if t.lower() in banned_by}) \
+                    if gem else []
+                if by:
+                    out.append(Found("required_banned" + ("" if category == "skills" else ":warning"),
+                                     f"{name} is required, and it is a {' / '.join(by)} {CHOICE_WORDS[category]}, which "
+                                     f"this request bans (Mechanics). Drop one."))
+
+    # the weapon asked for against the bans and the weapon unique
+    banned_classes = set(forbidden.get("item_classes") or [])
+    weapon_type = request.weapon_type if request.weapon_type in data.weapon_types else None
+    if weapon_type and weapon_type in banned_classes:
+        out.append(Found("weapon_conflict", f"The weapon type asked for is {weapon_type}, and {weapon_type} is a banned "
+                                            "item class. Drop one."))
+    unique_type = (uniques.get(request.weapon_unique) or {}).get("type") if request.weapon_unique else None
+    if weapon_type and unique_type and unique_type != weapon_type:
+        out.append(Found("weapon_conflict", f"The weapon type asked for is {weapon_type}, and the weapon asked for, "
+                                            f"{request.weapon_unique}, is a {unique_type}. Drop one."))
+    offhand = Offhand(request.offhand)
+    if offhand in OFFHAND_TYPES and OFFHAND_TYPES[offhand] and set(OFFHAND_TYPES[offhand]) <= banned_classes:
+        out.append(Found("weapon_conflict", f"The off hand asked for is a {offhand.value}, and that item class is banned. "
+                                            "Drop one."))
+
+    # a required skill the weapon asked for can't use
+    if not any(f.rule == "weapon_conflict" for f in out):
+        for name, why in unusable_skills(request, data, required.get("skills") or [], uniques, owned_reads):
+            swap = ("weapon swap is 'never', so it would sit in the build unused" if request.weapon_swap == "never" else
+                    "it would need a weapon of its own in weapon set 2")
+            out.append(Found("skill_weapon", f"{why}: {swap}."))
+
+    if request.forbid_ledger_entries:
+        import difflib
+
+        from builder.ledger import entries
+
+        ids = [e.id for e in entries()]
+        for name in dict.fromkeys(request.forbid_ledger_entries):
+            if name not in ids:
+                close = difflib.get_close_matches(name, ids, n=3, cutoff=0.6)
+                out.append(Found("ledger_ids", f"No ledger entry has the id '{name}', so that ban may do nothing."
+                                               + (f" Did you mean {', '.join(close)}?" if close else "")))
+    return out
+
+
+def unusable_skills(request, data, skills, uniques, owned_reads=None) -> list[tuple[str, str]]:
+    """(UI10; A7) (skill, why) for the required skills whose weapon types leave out the main hand the request fixes: its
+    weapon type, its weapon unique or the user's own weapon. The rule is the search's (skeletons.main_hands), read
+    through a stand-in for its context that has only what that function reads."""
+    from types import SimpleNamespace
+
+    owned = [r for r in owned_reads or [] if r.slot == "Weapon 1"]
+    if not (request.weapon_type in data.weapon_types or request.weapon_unique or owned):
+        return []
+    from builder.search import skeletons
+
+    bases = {b["name"]: b for b in data.bases}
+
+    def unique_option(name):
+        for u in data.uniques:
+            if u["name"] == name and u.get("type"):
+                return SimpleNamespace(type=u["type"], sub_type=(bases.get(u.get("base")) or {}).get("subType"))
+        return None
+
+    gems = {g["name"]: g for g in data.gems}
+    ctx = SimpleNamespace(all_gems=gems, request=request, unique_option=unique_option, compiled=SimpleNamespace(
+        request=request, owned=owned, filters=SimpleNamespace(forbidden_item_classes=set())))
+    out = []
+    for name in dict.fromkeys(skills):
+        gem = gems.get(name)
+        if gem is None or gem.get("support"):
+            continue
+        mains, problems = skeletons.main_hands(ctx, name)
+        if not mains and problems:
+            out.append((name, problems[0]))
     return out
 
 

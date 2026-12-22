@@ -79,7 +79,8 @@ def test_the_late_press_rounds_end_their_trials_by_the_hard_end(monkeypatch):
     monkeypatch.setattr(inner, "PRESS_HARD", False)
     assert inner.press_end(hard) == float("inf")
     src = inspect.getsource(inner.finalize_task)
-    assert 'press_round(float("inf"))' not in src and src.count("press_round(press_end(hard, pass_owe() if stops else 0.0))") == 1 and 'press_round(press_end(hard, owed(light, "press rates")))' in src  # (FINALIZE6: the late round less the rest)
+    assert 'press_round(float("inf"))' not in src and src.count("press_round(press_end(scoring, pass_owe() if stops else 0.0))") == 1 and 'rates_end = press_end(scoring, owed(light, "press rates"))' in src and "search.press_round(rates_end)" in src  # (FINALIZE6: the late round less the rest)
+    assert "scoring = FinalizeClock(None) if score_only else hard  #" in src  # (UI10: outside a score-only finish, the hard clock itself)
     assert '"tail_costs": {**tail_costs(trace, finish_here,' in src and 'hard_at=None if hard.end is None else hard.end - started' in src  # (FINALIZE6: the light forms)
 
 

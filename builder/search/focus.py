@@ -22,7 +22,7 @@ from typing import Any
 from builder import clock
 from builder.search import unfinished
 from builder.search.jewels import jewel_slot, round_change
-from builder.search.state import EPSILON, OutOfTime, held_passive_ids
+from builder.search.state import EPSILON, OutOfTime, held_passive_ids, quiet_build
 
 SLOT, GROUP, TREE = "slot", "group", "tree"
 JEWELS = "jewels"  # (JEWEL9, on loan from SEARCH-D) one more full jewel round (jewels.FOCUS_JEWELS)
@@ -43,7 +43,18 @@ def fingerprint(search: Any) -> dict:
     groups = {g["index"]: (tuple((x.get("name"), x.get("level"), x.get("quality")) for x in g["gems"]), g["enabled"])
               for g in build.groups() if not g.get("fromItem")}
     tree = frozenset(held_passive_ids(build))  # (FIXUP10: with the ascendancy passives, which allocatedNodes leaves out)
-    return {"items": items, "groups": groups, "tree": tree}
+    # (UI10, 22 Dec) the skill the build is set up around, by name: gloves that grant it (Thunderfist's Crackling Palm)
+    # were swapped for better resistances by a gloves-only run, and the main skill with its supports was gone (POE2T18968)
+    main = next((g["gems"][0].get("name") for g in build.groups() if g.get("main") and g["gems"]), None)
+    return {"items": items, "groups": groups, "tree": tree, "main": main}
+
+
+def granted_skills(search: Any, focus: dict) -> dict:
+    """The skills other items and passives grant, and whether each is on (the optimized part's own left out)."""
+    own = lambda g: (g.get("slot") == focus.get("slot") if focus["kind"] == SLOT else
+                     focus["kind"] in (TREE, JEWELS) and str(g.get("source") or "").startswith("Tree"))
+    return {(g.get("slot") or g.get("source"), g["gems"][0].get("name")): g["enabled"] for g in search.build.groups()
+            if g.get("fromItem") and g["gems"] and not own(g)}
 
 
 def held_changes(before: dict, after: dict, focus: dict, group_index: int | None = None) -> list[str]:
@@ -62,7 +73,35 @@ def held_changes(before: dict, after: dict, focus: dict, group_index: int | None
         changed.append("skill groups")
     if kind not in (TREE, JEWELS) and before["tree"] != after["tree"]:
         changed.append("passive tree")
+    if before.get("main") != after.get("main"):
+        changed.append(f"main skill ({before.get('main')})")
     return changed
+
+
+class HeldParts:
+    """(UI10, 22 Dec; the manager 03:25: a one-part run "must NAME every change outside the part") The parts a one-part
+    run's finish holds: `look(why)` after each step that keeps the build legal; what changed since the last look goes in
+    `rows` with that reason."""
+
+    def __init__(self, search: Any, focus: dict) -> None:
+        self.search, self.focus, self.rows = search, focus, []
+        self.index = group_index(search, focus.get("skill"), focus.get("group")) if focus["kind"] == GROUP else None
+        self.last, self.granted = fingerprint(search), granted_skills(search, focus)
+
+    def look(self, why: str) -> None:
+        now, granted = fingerprint(self.search), granted_skills(self.search, self.focus)
+        changed = held_changes(self.last, now, self.focus, self.index)
+        if granted != self.granted:
+            changed.append("skills other items grant")
+        if changed:
+            self.rows.append({"changed": changed, "why": why})
+        self.last, self.granted = now, granted
+
+
+def game_limits_short(search: Any) -> set[str]:
+    """The game's own limits (attribute requirements, Spirit, ...) the build breaks now."""
+    objective = getattr(search.build, "objective", None)
+    return {label for label, _, hard in objective.deficits(search.build.stats) if hard is True} if objective else set()
 
 
 def group_index(search: Any, skill: str | None, index: int | None = None) -> int | None:
@@ -98,10 +137,12 @@ def focus_steps(search: Any, focus: dict, index: int | None) -> list[tuple[str, 
         if index is None:
             return []
         main = search.build.main_group()
+        # (UI10: its gems at the highest level the build can pay for, here: the finish of a one-part run raises none)
+        levels = ("gem levels", lambda: search.gems.relevel_added(every=True, only=index), ())
         if main is not None and main["index"] == index:
             return [("supports", search.gems.refill_main_supports, (None, 12)),
-                    ("open sockets", search.gems.fill_open, (None, ("main",)))]
-        return [("supports", search.gems.fill_granted_supports, (index, None, 12))]
+                    ("open sockets", search.gems.fill_open, (None, ("main",))), levels]
+        return [("supports", search.gems.fill_granted_supports, (index, None, 12)), levels]
     if kind == JEWELS:  # (JEWEL9) the full round: every socket refilled, a new socket, the full-round-only trials
         return [("jewels", search.jewels.jewel_round, (None, True))]
     return [("ascendancy", search.tree.ascendancy_round, (None,)), ("tree", search.tree.grow, (None,)),
@@ -115,7 +156,14 @@ def _call(fn: Any, args: tuple, deadline: float) -> Any:
 
 def run_focus(search: Any, focus: dict, deadline: float) -> dict:
     """Passes of the part's rounds until one gains nothing or the time is up; each step that changed a held part undone.
-    The build never ends below where it started (score), nor further from its requirements."""
+    The build never ends below where it started (score), nor further from its requirements, nor breaking a limit of the
+    game (an attribute requirement, Spirit) it met: a pass that does is undone, so nothing outside the part has to be
+    changed to repair it.
+
+    (UI10, 22 Dec) A Stop or an edit ends it as the time does, with the best it reached: its Cancelled went through here
+    uncaught, so stopping a one-part run threw away all it had found."""
+    from builder.pob.pool import Cancelled
+
     build = search.build
     index = group_index(search, focus.get("skill"), focus.get("group")) if focus["kind"] == GROUP else None
     steps = focus_steps(search, focus, index)
@@ -126,14 +174,19 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
     if not steps:
         report["problem"] = f"{part_label(focus)} isn't in this build (nothing to optimize)"
         return report
+    cancelled, begun, met = False, start, game_limits_short(search)
     if focus["kind"] == TREE and deadline - clock.now() > 30.0:
-        _tree_rebuild(search, focus, deadline, report)
+        try:
+            _tree_rebuild(search, focus, deadline, report)
+        except Cancelled:
+            cancelled = True
     search.deadline, search.boundary = deadline, None
     search.stop_at = deadline + max(STOP_GRACE_MIN, STOP_GRACE_SHARE * max(0.0, deadline - clock.now()))
     try:
-        while clock.now() < deadline and report["passes"] < MAX_PASSES:
+        while not cancelled and clock.now() < deadline and report["passes"] < MAX_PASSES:
             report["passes"] += 1
             gained = False
+            begun, met = build.snapshot(), game_limits_short(search)
             for phase, fn, args in steps:
                 if clock.now() >= deadline:
                     break
@@ -146,15 +199,24 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
                     report["undone"].append({"step": phase, "changed": changed})
                     continue
                 gained = kept or gained
+            if game_limits_short(search) - met:
+                break
             if not gained and clock.now() < deadline:
                 report["converged"] = True
                 break
-    except OutOfTime:
-        if search.boundary is not None:
-            build.restore(search.boundary)
+    except (OutOfTime, Cancelled) as stopped:
+        cancelled = isinstance(stopped, Cancelled)
+        whole = search.boundary or (start if cancelled else None)
+        if whole is not None:
+            quiet_build(build, lambda: build.restore(whole))
     finally:
         build.stop_at = search.stop_at = None
         search.deadline, search.boundary, search.current_step = None, None, None
+    if cancelled:  # (its report raises Cancelled again at every evaluation: held off for the readings below)
+        build.report = None
+    if broke := game_limits_short(search) - met:  # (the pass that did it, whole or cut)
+        build.restore(begun)
+        report["broke"] = sorted(broke)
     # (PARSE19, TRAIN185's test_searchd1_engine [slot] / [group]) the found build at ITS OWN part-time weighing before it
     # is compared with the start (weighed by focus_task before the passes): the moves were scored with the factor of the
     # last conditions round, and PARSE4's split boxes (a mean count weighed ceil / floor) make that factor depend on the
@@ -165,15 +227,18 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
     if short > start_short + 1e-6 or (short >= start_short - 1e-6 and build.score < start["score"] - EPSILON):
         build.restore(start)  # (the seed is the floor: never further from the request, never lower)
         report["kept_start"] = True
-    if not report["converged"]:
+    if not report["converged"] and not broke:
         unfinished.note(search, "optimize one part", report["part"], report["passes"], None, "passes",
-                        "time ran out while it was still improving; it keeps the best it reached")
+                        ("it was stopped" if cancelled else "time ran out")
+                        + " while it was still improving; it keeps the best it reached")
     return report
 
 
 def _tree_rebuild(search: Any, focus: dict, deadline: float, report: dict) -> None:
     """The tree focus's one clear-and-regrow (inner.tree_rebuild's move), on TREE_REBUILD_SHARE of its time; kept only if
     the build scores higher, no further from its requirements and with every held part (items, jewels, groups) as it was."""
+    from builder.pob.pool import Cancelled
+
     build = search.build
     snap, held, short = build.snapshot(), fingerprint(search), search.shortfall(build.stats)
     try:
@@ -183,6 +248,10 @@ def _tree_rebuild(search: Any, focus: dict, deadline: float, report: dict) -> No
         search.resolve()
     except OutOfTime:
         pass
+    except Cancelled:  # (UI10: half regrown)
+        quiet_build(build, lambda: build.restore(snap))
+        search.tree.candidates.clear()
+        raise
     kept = (build.score > snap["score"] + EPSILON and search.shortfall(build.stats) <= short + 1e-6
             and not held_changes(held, fingerprint(search), focus))
     report["rebuild"] = {"kept": kept, "score": round(build.score, 4), "before": round(snap["score"], 4)}
@@ -244,14 +313,37 @@ def focus_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds:
             "unfinished": unfinished.rows(search)}
 
 
-def seed_finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict | None = None) -> dict:
+def seed_finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict | None = None,
+                       hard_end: float | None = None, score_only: bool = False) -> dict:
     """The seed build finalized with no polish (finalize_task at 0 s: export, reload check, facts), the floor a Continue
-    or focus run is compared with. `state`: a seed state a focus task made; None: made here from the request's code."""
+    or focus run is compared with. `state`: a seed state a focus task made; None: made here from the request's code.
+    `hard_end` (UI10, 21 Dec): the seconds it has, loading included; past them finalize runs its least forms
+    (inner.FinalizeClock) and names the steps it cut ("score_cut"): that score may be too low, so it never says that the
+    result beat this build (Run.at_least_seed). None: no end, which it had until then, whatever the run's own.
+    `score_only` (UI10, 22 Dec): inner.finalize_task's."""
     from builder.search.inner import Search, finalize_task
 
+    started = clock.now()
     if state is None:
         search = Search(engine, report, payload, skeleton, 0, full=True)
         search.setup_seed()
         search.settle_still()
         state = lock_all(search.state(), search)
-    return finalize_task(engine, report, payload, skeleton, state, 0.0)
+    left = None if hard_end is None else max(0.0, hard_end - (clock.now() - started))
+    return finalize_task(engine, report, payload, skeleton, state, 0.0, hard_end=left, **({"score_only": True} if score_only else {}))
+
+
+def code_finalize_task(engine: Any, report: Any, payload: dict, hard_end: float | None = None,
+                       score_only: bool = False) -> dict:
+    """(UI10, A1) seed_finalize_task for the build of the payload's PoB code when the run itself starts from another one (an
+    edited Continue run's starting build): loaded first, as a run loads its own. {"ruled_out": why} when the request
+    rules it out."""
+    from builder.search.inner import seed_task
+
+    started = clock.now()
+    found = seed_task(engine, report, payload)
+    if found["skeleton"] is None:
+        return {"ruled_out": list(found["notes"])}
+    left = None if hard_end is None else max(0.0, hard_end - (clock.now() - started))
+    return seed_finalize_task(engine, report, payload, found["skeleton"], hard_end=left,
+                              **({"score_only": True} if score_only else {}))

@@ -78,7 +78,8 @@ def test_past_the_hard_end_a_guide_that_moved_nothing_is_unchanged(monkeypatch):
 
 def test_finalize_skips_the_final_choices_past_the_hard_end_and_still_runs_the_guards():
     src = inspect.getsource(inner.finalize_task)
-    skip = src.index("if LATE_SKIPS and hard.past():  # (PERF190 row 2")
+    assert "scoring = FinalizeClock(None) if score_only else hard  #" in src  # (UI10: outside a score-only finish, the hard clock itself)
+    skip = src.index("if LATE_SKIPS and scoring.past():  # (PERF190 row 2")
     assert src.index('hard.cut(build, "final choices"', skip) < src.index('own_clock(seen, "choices", search.final_choices)')
     assert "play, open_sockets = guide_on_delivered(search, trace, hard)" in src
     # (the guards after it: the finish passes, the budget guards, the reload check, never behind LATE_SKIPS)
@@ -127,7 +128,7 @@ def test_late_readings_run_the_guard_and_the_settle_never_a_choice():
 def test_finalize_takes_the_readings_past_the_hard_end_in_the_pre_fill_block_and_the_finish_pass():
     src = inspect.getsource(inner.finalize_task)
     pre = src.index("late_readings(search, hard, build, trace, seen=seen)")
-    assert src.rindex("if LATE_SKIPS and LATE_READINGS and hard.past():", 0, pre) > src.index("charm_advice_step(")
+    assert src.rindex("if LATE_SKIPS and LATE_READINGS and scoring.past():", 0, pre) > src.index("charm_advice_step(")
     assert inner.LATE_READINGS is False or __import__("os").environ.get("POE2_SEARCH_LATE_READINGS") == "1"  # (off by default)
     assert pre < src.index('own_clock(seen, "play", search.choose_play)')
     in_pass = src.index("late_readings(search, hard, build, None)")

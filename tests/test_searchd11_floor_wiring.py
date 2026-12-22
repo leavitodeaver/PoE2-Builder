@@ -41,7 +41,7 @@ class FloorPool:
     def __exit__(self, *exc) -> bool:
         return False
 
-    def run_tasks(self, tasks, on_progress=None, should_cancel=None):
+    def run_tasks(self, tasks, on_progress=None, should_cancel=None, **_):
         out = []
         for name, args in tasks:
             self.names.append(name)

@@ -31,7 +31,7 @@ from pathlib import Path
 SOURCE_COMMIT = "73854d1d34"
 SOURCE = f"github.com/grindinggear/poe2-skilltree-export {SOURCE_COMMIT} (1.0.0 preview, 11 Dec 2026)"
 ART_FILES = tuple(f"{stem}.{ext}" for stem in ("skills", "frame") for ext in ("json", "webp"))
-LABEL = "1.0.0 preview tree (GGG 11 Dec), subject to change"
+LABEL = "1.0 tree (GGG's export of 11 Dec 2026)"  # (UI10; FRESH_AUDIT B6: it said preview after launch)
 
 _TAGGED = re.compile(r"<[A-Za-z]+>\{([^{}]*)\}")  # "<underline>{Covenant of Beidat}" -> "Covenant of Beidat"
 _MARKUP = re.compile(r"\[([^\[\]|]*)\|([^\[\]]*)\]|\[([^\[\]|]*)\]")
@@ -319,6 +319,15 @@ def convert(ggg: dict, source: str = SOURCE) -> dict:
                           "Delirium anoints and jewel-granted sockets aren't drawn (they aren't on the tree); "
                           "the search above still finds them."],
             "notes": {"dropped_nodes_of_unlisted_ascendancies": dropped, "missing_variants": missing_variants}}
+
+
+def relabelled(tree: dict) -> dict:
+    """(UI10; FRESH_AUDIT B6) A converted tree as loaded, with today's LABEL: the file keeps the label of the day it was
+    written, so the page went on saying "preview, subject to change" after the code's label had changed. A file from
+    another export (POE2_TREE_FILE, --source) keeps its own."""
+    if SOURCE_COMMIT in str(tree.get("source")):
+        tree["label"] = LABEL
+    return tree
 
 
 def main(argv: list[str]) -> int:

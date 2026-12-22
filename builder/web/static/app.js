@@ -57,7 +57,7 @@ async function api(path, init = {}) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = body.detail;
-    const message = Array.isArray(detail) ? detail.map((d) => `${d.field}: ${d.message}`).join("; ")
+    const message = Array.isArray(detail) ? detail.map((d) => (d.field ? `${d.field}: ` : "") + d.message).join("; ")
       : detail?.message || detail || response.statusText;
     // (UI8) the status and the detail ride along: a caller can tell a stale Save (409) from a refused request
     throw Object.assign(new Error(message), { status: response.status, detail });
@@ -711,7 +711,66 @@ function renderDamageInputs() {
 const num = (id) => ($(id).value === "" ? null : Number($(id).value));
 const text = (id) => ($(id).value.trim() === "" ? null : $(id).value.trim());
 
+// (UI10, FRESH_AUDIT A3) What a loaded request holds that the form has no box for (a named boss, map density, switched-off
+// corrections, the one part to optimize, the build it continues, the Life + Energy Shield floor, the survive-a-boss-hit
+// floor, ...): Save and Optimize used to drop it with no word. Kept as it was, whatever the field (a new one too), and
+// said on the page with a Drop button each (drawKept).
+let kept = { top: {}, floors: {}, seed: null };
+// read by the form under another name (legacyMains, themes) or set by the server: never carried
+const NOT_KEPT = ["main_skill", "main_skills", "themes", "schema_version", "saved_version"];
+
+function unshown(request) {
+  const shown = new Set([...Object.keys(formValues()), ...NOT_KEPT]);
+  const rest = (object, known) => Object.fromEntries(Object.entries(object || {}).filter(([key]) => !known.has(key)));
+  return { top: rest(request, shown), floors: rest(request.floors, new Set([...FLOORS, "resists", "max_hit"])), seed: request.seed_code || null };
+}
+
+/** The form's request: what its boxes say, and what it keeps from the request it loaded. */
 function readForm() {
+  const form = formValues();
+  return { ...form, ...kept.top, floors: { ...form.floors, ...kept.floors } };
+}
+
+const keptPart = (focus) => focus.slot || (focus.skill ? `${focus.skill}'s supports` : focus.kind === "jewels" ? "the jewels" : "the passive tree");
+const KEPT_WORDS = {
+  boss: (v) => `Its damage is scored against the boss ${v}.`,
+  map_juice: (v) => `Map density: ${{ plain: "plain maps", t15_3_tablets: "a tier-15 map with 3 tablets" }[v] || pretty(v)}.`,
+  forbid_ledger_entries: (v) => `Corrections to PoB switched off: ${v.join(", ")}.`,
+  focus: (v) => `It optimizes one part only: ${keptPart(v)}. Everything else stays as in its PoB code.`,
+  origin: (v) => `It goes on from ${v.result ? `the saved result ${v.result}` : "an earlier result"} and never returns less than that build, unless the result says NOT COMPARED.`,
+  // (UI10, A4) nothing in the search reads allow_exploits (schema.py), so its box is gone
+  allow_exploits: () => "Known exploits: not allowed. This changes nothing yet: exploits aren't built.",
+  life_es: (v) => `Minimum Life + Energy Shield together: ${formatNumber(v)}.`,
+  survive_boss_hits: () => "The build needn't survive the boss's ordinary hits.",
+};
+
+function drawKept() {
+  const lines = [];
+  for (const [where, usual] of [["top", options.defaults], ["floors", options.defaults?.floors]]) {
+    for (const [key, value] of Object.entries(kept[where])) {
+      if (value == null || JSON.stringify(value) === JSON.stringify(usual?.[key])) continue; // (as in a new request)
+      const words = KEPT_WORDS[key]?.(value) ?? `${pretty(key)}: ${JSON.stringify(value).slice(0, 120)}.`;
+      lines.push(el("li", {}, words, " ", el("button", { type: "button", class: "link", "data-kept": key, onclick: () => {
+        kept[where][key] = structuredClone(usual?.[key] ?? null);
+        drawKept();
+        formTouched = true; // (an unsaved edit, as a box's change is)
+        formChanged();
+      } }, "Drop it")));
+    }
+  }
+  $("kept-note").replaceChildren(...(lines.length ? [el("p", {}, "Kept from this request (there is no box for these here; "
+    + "Save and Optimize send them as they are):"), el("ul", {}, lines)] : []));
+  $("kept-note").hidden = !lines.length;
+}
+
+/** Another PoB code (or none) in the box: the request no longer goes on from the result it came from. */
+function seedEdited() {
+  if (!kept.top.origin || text("seed_code") === kept.seed) return;
+  kept.top.origin = null;
+  drawKept();
+}
+
+function formValues() {
   const floors = { resists: {}, max_hit: {} };
   for (const key of FLOORS) floors[key] = num(`floor-${key}`);
   for (const type of options.enums.damage) {
@@ -759,7 +818,6 @@ function readForm() {
     budget: { divines: num("divines"), gear_tier: $("gear_tier").value, ssf: $("ssf").checked },
     objective: $("objective").value,
     dps_gate: num("dps_gate"),
-    allow_exploits: $("allow_exploits").checked,
     preview_1_0: $("preview_1_0").checked,
     seed_code: text("seed_code"),
     effort_minutes: num("effort_minutes") ?? 10,
@@ -771,6 +829,8 @@ function readForm() {
 
 function writeForm(request) {
   const set = (id, value) => { $(id).value = value ?? ""; };
+  kept = unshown(request); // (UI10, A3)
+  drawKept();
   // (UI8; UIBREAK1 F20) the default name is the field's placeholder, not its text (typing went into the middle of it);
   // readForm sends "Untitled request" for an empty field, as before
   set("name", request.name === "Untitled request" ? "" : request.name);
@@ -822,7 +882,6 @@ function writeForm(request) {
   $("ssf").checked = request.budget.ssf;
   set("objective", request.objective);
   set("dps_gate", request.dps_gate);
-  $("allow_exploits").checked = request.allow_exploits;
   $("preview_1_0").checked = !!request.preview_1_0;
   set("seed_code", request.seed_code);
   set("effort_minutes", request.effort_minutes);
@@ -984,7 +1043,7 @@ function showIssues(issues, savedMessage) {
   list.replaceChildren();
   if (savedMessage) list.append(el("li", { class: "ok" }, savedMessage));
   if (!issues.length) list.append(el("li", { class: "ok" }, "Every name and setting checks out."));
-  for (const issue of issues) list.append(el("li", { class: issue.level }, `${issue.field}: ${issue.message}`));
+  for (const issue of issues) list.append(el("li", { class: issue.level }, (issue.field ? `${issue.field}: ` : "") + issue.message));
   list.hidden = false;
 }
 
@@ -1320,6 +1379,8 @@ function showRun(run, events) {
   $("run-bar").style.width = `${Math.min(100, (100 * elapsed) / Math.max(run.seconds, 1))}%`;
 }
 
+const runFailureText = (run) => (globalThis.runFailure ? runFailure(run) : "The run failed.");
+
 async function pollRun(runId, since = 0) {
   clearTimeout(runPoll);
   let run;
@@ -1346,14 +1407,19 @@ async function pollRun(runId, since = 0) {
   $("optimize").disabled = false;
   $("run-bar").style.width = "100%";
   // (UI8; UIBREAK1 F25) how it ended, from the server's state (any tab, after a reload): not the last progress line
+  const kept = run.result?.rescued ? " The best build found before your edit is on the Result page." : ""; // (UI10, A2)
   if (run.status === "cancelled") $("run-status").textContent = "Stopped: the best build so far is kept.";
+  else if (kept) $("run-status").textContent = `${run.status === "error" ? runFailureText(run) : "Finished: no build was found under your edited settings."}${kept}`;
   else if (!runStatus.scored) { // (UI10; F40) no progress line ever replaced "Starting…"
-    $("run-status").textContent = run.status === "error" ? (globalThis.runFailure ? runFailure(run) : "The run failed.") : "Finished.";
+    $("run-status").textContent = run.status === "error" ? runFailureText(run) : "Finished.";
   }
-  if (run.status === "error") {
-    $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
-  } else if (run.result) {
+  // (UI10, FRESH_AUDIT A2) a run that failed after an edit still has the best build found before it: shown, with what
+  // went wrong above it (rescuedNote), never only the error
+  if (run.result) {
     renderResult(run.result);
+    if (run.status === "error" && !run.result.rescued) $("run-result").prepend(el("p", { class: "error-text" }, runFailureText(run)));
+  } else if (run.status === "error") {
+    $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
   }
 }
 
@@ -1445,6 +1511,7 @@ async function optimize() {
     $("run-hint").textContent = "Searching. Progress streams below, and the result replaces it when the search ends.";
     $("run-log").replaceChildren();
     $("run-status").textContent = "Starting…";
+    globalThis.startLive?.(run.id, request); // (UI10, A1) live.js: the form is linked by the request it sent
     pollRun(run.id);
     globalThis.go?.("run");  // (UI1) the Run page shows the progress
   } catch (error) {
@@ -1576,6 +1643,18 @@ function classLine(s) {
   return [...new Set([s.className, s.ascendClassName].filter(Boolean))].join(" · ");
 }
 
+// (UI10; AUDIT107's A67-532) a run from a build promises never to return a worse one; this result wasn't held against it
+// (Run's floor_check; web/runs.py start_compared reads it the same way). At the headline, not only among the notes
+function notCompared(result) {
+  const floor = result.floor?.start ?? result.floor;
+  if (floor?.compared !== false) return null;
+  const why = floor.why || "no reason given", was = result.request?.origin?.dps;
+  return el("div", { class: "verdict bad not-compared", role: "alert" }, el("strong", {}, "NOT COMPARED"),
+    ` with the build you started from: ${why}${/[.!?]$/.test(why) ? "" : "."}`
+    + (floor.kept ? "" : " So this result may be worse than that build."
+      + (typeof was === "number" ? ` Its own saved result showed ${formatNumber(was)} DPS.` : "")));
+}
+
 function resultHeader(result) {
   const s = result.summary;
   const verdict = result.feasible
@@ -1584,10 +1663,19 @@ function resultHeader(result) {
       : result.partial ? "This build isn't finished."  // (SEARCHB46: the search's own build, its finish failed)
       : result.status === "stopped" ? "Stopped before any build was found."  // (SEARCH73, F26: not judged)
       : result.status === "unfinished" ? "Not finished: the search's time ran out before it had a build."  // (FINALIZE2, F39)
+      : result.status === "handed over" ? "This build couldn't be finished."  // (UI10: Run.result_handed, _finish_left)
       : "Infeasible: no build met every requirement.",
       el("ul", {}, (result.reasons || []).map((r) => el("li", {}, r)),
         (result.relaxations || []).map((r) => el("li", {}, `Cheapest relaxation: ${r}`))));
-  if (!s) return [verdict];
+  const codeBox = el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
+    el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, userCode(result))),
+    ...leftOutNote(result));
+  if (!s) return [verdict, notCompared(result), result.code ? codeBox : null].filter(Boolean);
+  // (UI10, FRESH_AUDIT A2) the search after an edit gave no build: this one is from before it, judged by the settings then
+  const rescued = result.rescued ? el("div", { class: "verdict bad rescued", role: "alert" },
+    `${result.rescued.why[0].toUpperCase()}${result.rescued.why.slice(1)}. This is the best build found before that edit, `
+    + "judged by the settings from before it"
+    + (result.rescued.changed?.length ? ` (not applied: ${result.rescued.changed.map((key) => globalThis.fieldName?.(key) ?? key).join(", ")}).` : ".")) : null;
   const main = (result.groups || []).find((g) => g.main)?.gems?.[0]?.name;
   const copy = el("button", { type: "button", class: "primary", onclick: async (event) => {
     await navigator.clipboard.writeText(userCode(result));
@@ -1614,15 +1702,14 @@ function resultHeader(result) {
       madeWithLine(result),
       ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),
+  ...[rescued, notCompared(result)].filter(Boolean),
   verdict,
   // (ADVICE1: a much higher-DPS setup the named-main rule kept out; AUDIT91 A67-243: only when there is one, never a
   // null into replaceChildren, which prints it as the word "null")
   ...(result.alternative_advice ? [alternativeAdvice(result.alternative_advice)] : []), // (an older saved result's)
   // (MAINRULE2; THE USER 19 Dec, "One list, flag + variant") each skill's share, the flags and the variants
   ...(result.required_skills ? [requiredSkillsView(result.required_skills)] : []),
-  el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
-    el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, userCode(result))),
-    ...leftOutNote(result))];
+  codeBox];
 }
 
 // (MAINRULE2; THE USER 19 Dec, card "One list, flag + variant (Recommended)") result.required_skills (run.py
@@ -1866,7 +1953,7 @@ function unfinishedSection(result) {
     el("h3", {}, "Not finished"),
     el("p", { class: "hint" }, "The search's time ran out while it worked on these. The build keeps what each step had "
       + "reached (a partly filled item beats an empty slot). Continue, below, runs the search again from this exact "
-      + "build, and never returns anything worse than it."),
+      + "build, and never returns anything worse than it, unless that result says NOT COMPARED."),
     el("ul", {}, result.unfinished.map((row) => el("li", {}, row.text))));
 }
 
@@ -1938,7 +2025,7 @@ function keepWorkingSection(result) {
       const run = await api("/api/runs/continue", { method: "POST",
         body: { result: result.saved_as, minutes: Number(chosen.value), focus } });
       $("run-hint").textContent = focus ? "Optimizing one part of this build; everything else is held as it is."
-        : "Continuing from this exact build. The result is never worse than it.";
+        : "Continuing from this exact build. The result is never worse than it, unless it says NOT COMPARED at the top.";
       $("run-log").replaceChildren();
       $("run-status").textContent = "Starting…";
       pollRun(run.id);
@@ -1951,15 +2038,15 @@ function keepWorkingSection(result) {
   return el("div", { class: "result-section keep-working" },
     el("h3", {}, "Keep working on this build"),
     el("p", { class: "hint" }, "Both start a new run from this exact build (its PoB code, the same request) and never "
-      + "return anything worse than it: if nothing better turns up, you get this build back. Loading the build takes "
-      + "a minute or so of the time."),
+      + "return anything worse than it: if nothing better turns up, you get this build back. If this build couldn't be "
+      + "scored in time, the new result says NOT COMPARED at the top. Loading the build takes a minute or so of the time."),
     el("div", { class: "focus-row" },
       el("button", { type: "button", onclick: () => start(null, minutes) }, "Continue the whole build"), "for", minutes,
       "minutes", el("span", { class: "hint" }, "searches every part again, starting here")),
     el("div", { class: "focus-row" }, select,
       el("button", { type: "button", onclick: () => start(choices[Number(select.value)].focus, partMinutes) },
         "Optimize this part only"), "for", partMinutes, "minutes",
-      el("span", { class: "hint" }, "everything else stays exactly as it is")),
+      el("span", { class: "hint" }, "everything else is held as it is; a change the game or your request forces is named in the result")),
     status);
 }
 
@@ -1978,10 +2065,30 @@ function focusSection(result) {
   if (f.problem) notes.push(f.problem);
   if (f.converged) notes.push(`Finished: a pass over the part found nothing more (${f.passes} pass${f.passes === 1 ? "" : "es"}).`);
   if (f.undone?.length) notes.push(`${f.undone.length} step${f.undone.length === 1 ? " was" : "s were"} undone because `
-    + "they changed a part this run holds.");
+    + `${f.undone.length === 1 ? "it" : "they"} changed a part this run holds: ${[...new Set(f.undone.flatMap((u) => u.changed))].join(", ")}.`);
+  if (f.broke?.length) notes.push(`The last pass was undone: it would have broken a limit your build met (${f.broke.join(", ")}).`);
   if (f.held_changed?.length) notes.push(`WARNING: held parts changed: ${f.held_changed.join(", ")}.`);
-  return el("div", { class: "result-section" }, el("h3", {}, `Optimized one part: ${f.part || f.kind}`),
-    simpleTable(["", "Before", "After"], rows), ...notes.map((n) => el("p", { class: "hint" }, n)));
+  return el("div", { class: "result-section one-part" }, el("h3", {}, `Optimized one part: ${f.part || f.kind}`),
+    simpleTable(["", "Before", "After"], rows), ...outsidePart(f), ...notes.map((n) => el("p", { class: "hint" }, n)));
+}
+
+function outsidePart(f) {
+  // (UI10, 22 Dec) What the run changed outside its part, each by name, and the steps it left out (older results have neither)
+  if (f.left_out === undefined) return [];
+  const out = [];
+  if (f.also_changed === null) {
+    out.push(el("p", { class: "error-text" }, "The build's other parts couldn't be compared with your starting build."));
+  } else if (f.also_changed.length) {
+    out.push(el("p", { class: "error-text" }, "Also changed, outside this part:"),
+      el("ul", {}, ...f.also_changed.map((text) => el("li", {}, text))),
+      el("p", { class: "hint" }, f.also_why?.length ? `Why: ${f.also_why.join("; ")}.` : "No reason was recorded for this."));
+  } else {
+    out.push(el("p", { class: "hint" }, "Nothing else in the build changed."));
+  }
+  out.push(el("p", { class: "hint" }, "Steps that improve the whole build were left out of this run"
+    + `${f.left_out.length ? ` (left as they are: ${f.left_out.join(", ")})` : ""}. To run them, use Continue the whole build, under `
+    + "Keep working on this build in the Search tab."));
+  return out;
 }
 
 // Shopping list and trade links ------------------------------------------------------------
@@ -2384,6 +2491,19 @@ async function loadSettings() {
   });
 }
 
+/** (UI10; FRESH_AUDIT A9) What the search doesn't try yet, said beside the goal (the server's switched_off.rows). */
+function drawSearchOff() {
+  const rows = options.search_off ?? [];
+  const box = $("search-off");
+  box.hidden = !rows.length;
+  if (!rows.length) return;
+  box.replaceChildren(
+    el("summary", {}, `${rows.length} things the search doesn't try yet, or only in part`),
+    el("p", { class: "hint" }, "They are built but switched off: tests haven't shown that they give better builds in the same "
+      + "search time. So a build without one may still gain from it. An item of your own that you paste in keeps whatever it has."),
+    el("ul", {}, rows.map((row) => el("li", {}, row.text))));
+}
+
 // Start ------------------------------------------------------------------------------------
 
 async function start() {
@@ -2393,11 +2513,12 @@ async function start() {
   $("data-version").textContent = `PoB ${pob.branch} ${pob.commit.slice(0, 7)} (${pob.commit_date})`;
   if (options.tree_preview) {  // (TREE10UI) GGG's 1.0 preview tree: look-only while the server refuses (GGG2: else searchable)
     const preview = options.tree_preview;
-    $("data-version").textContent += ` · tree: ${preview.label}` + (preview.refusal ? " (look only)" : " (PREVIEW: subject to change)");
+    $("data-version").textContent += ` · tree: ${preview.label}` + (preview.refusal ? " (look only)" : "");
     $("data-version").title = preview.refusal || preview.note || "";
     $("optimize").title = preview.refusal ?? "";
   }
   buildDatalists();
+  drawSearchOff();
   // (MAINRULE2) no Main skill box: required skills are picked in the Skills row (pickerItems("skills"), granted skills
   // included: memory item-granted-skills-selectable)
   // (UI8; UIBREAK1 F19) 1.0 is live (11 Dec): under the 1.0 rules its content is always in, so the old preview box
@@ -2437,6 +2558,7 @@ async function start() {
   $("inspect").addEventListener("click", () => inspect()); // (UI10; F44: not the click event as `against`)
   $("optimize").addEventListener("click", optimize);
   $("request-form").addEventListener("input", scheduleCheck); // (UI3: the request checked as it changes)
+  $("seed_code").addEventListener("input", seedEdited); // (UI10, A3)
   $("effort_minutes").addEventListener("input", effortHint);  // (FINALIZE5: the shortest workable time)
   $("request-form").addEventListener("change", scheduleCheck);
   $("run-cancel").addEventListener("click", cancelRun);

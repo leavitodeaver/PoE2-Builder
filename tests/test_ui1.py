@@ -290,7 +290,7 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert "(all 2 copies, 1 owned: switch back for them)" in cf["banned"]["hint"], cf
     assert cf["back"] == {"require": ["Andvarius", "Andvarius"], "forbid": [], "owned": ["Andvarius"]}, cf
     assert cf["fresh"] == {"require": ["Andvarius"], "owned": []}, cf
-    # (UI8; UIBREAK1 F18) the main skill switched away and back: its pins, bans and owned ticks come back, and aren't
+    # (UI8; UIBREAK1 F18) a skill that left the list and came back: its pins, bans and owned ticks come back, and aren't
     # sent while it is away; a skill's x still clears its pins
     ms = page["mainSwitch"]
     assert ms["before"] == ms["back"] and json.loads(ms["back"]["pins"]) == [{"skill": "Arc", "supports": ["Arcane Surge"]}], ms
@@ -338,9 +338,9 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert picker["afterClick"] == {"picked": ["Firestorm"], "closed": True, "cleared": True}
     assert picker["afterKeys"] == ["Firestorm", "Gem 001"]
     assert picker["single"] == "Gem 002"
-    # (UI2) the main skill and the required skill as cards, 5 support slots each; the pin goes out per skill
+    # (UI2) each required skill as a card, 5 support slots each; the pin goes out per skill (MAINRULE2: no main card)
     cards = page["cards"]
-    assert cards["cards"] == 2 and cards["main"] == 1 and cards["slots"] == 10, cards
+    assert cards["cards"] == 2 and cards["main"] == 0 and cards["slots"] == 10, cards
     assert len(cards["filled"]) == 1 and cards["filled"][0].endswith("Chain I×"), cards  # (icon letter, name, ×)
     assert json.loads(cards["pins"]) == [{"skill": "Arc", "supports": ["Chain I"]}]  # the stale "Ghost" pin is gone
     assert json.loads(cards["afterRemove"]) == [{"skill": "Arc", "supports": ["Chain I"]}]
@@ -361,8 +361,8 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert "zzz" in fix["multi"]["flag"]
     # (UI3; THE USER 10 Dec) a Require / Ban switch on every entry; 'owned' under it on what the search prices (uniques,
     # augments, priced gems such as lineage supports), not on an item class; owned goes out per kind and only while
-    # required; a required skill and a pinned support switch to Ban (the pin leaves its slot), the main skill has no
-    # switch; the chosen class card clicked again unselects the class
+    # required; a required skill and a pinned support switch to Ban (the pin leaves its slot), each card has
+    # the switch (MAINRULE2: no main skill's card without one); the chosen class card clicked again unselects the class
     # (UI6) the Mechanics box by group with the game's definitions; raw names of older requests map to their entry;
     # the Themes row only with themes in the options, a slider each, 'themes' sent only when set
     ui6 = page["ui6"]
@@ -386,7 +386,7 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert ui3["owned1"] == {"uniques": ["Ring Of Tests"], "gems": ["Rakiata's Flow"], "augments": ["Iron Rune"]}, ui3
     assert ui3["shieldBanned"] == {"require": [], "forbid": ["Shield"], "chip": True}, ui3
     assert ui3["shieldBack"] == ["Shield"]
-    assert ui3["sparkBanned"] == {"require": [], "forbid": ["Spark"]} and not ui3["mainCardToggle"], ui3
+    assert ui3["sparkBanned"] == {"require": ["Arc"], "forbid": ["Spark"]} and ui3["firstCardToggle"], ui3
     assert json.loads(ui3["chainBanned"]["pins"]) == [{"skill": "Arc", "supports": ["Rakiata's Flow"]}], ui3
     # (UI5; THE USER 10 Dec: "That skill only") the slot's ban keeps Chain I out of Arc alone, not the build
     assert ui3["chainBanned"]["forbid"] == [], ui3

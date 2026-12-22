@@ -21907,7 +21907,7 @@ class Conditions:
 
     # Quest rewards -----------------------------------------------------------------------------
 
-    def choose_quests(self) -> bool:
+    def choose_quests(self, keep: bool = False) -> bool:
         """One pass of coordinate ascent over the campaign's reward choices.
 
         (SEARCH69; COV79's note via the manager 9 Dec 01:45) Every choice is a free reward each character takes, and
@@ -21918,7 +21918,8 @@ class Conditions:
         only when every option scores worse than none (a downside, e.g. Alima's Disgrace) or the reward isn't in the game:
         under the 1.0 rules the Seven Pillars (Interlude 2, Qimah) reward is gone (1.0.0.md line 597: the Interludes'
         removal took the Seven Pillar bonus off every character; line 24: the rest of the Interludes' content moved
-        elsewhere, so their other rewards stay)."""
+        elsewhere, so their other rewards stay). `keep` (UI10, a one-part run): only what the character's level or the
+        rules don't allow is changed."""
         from builder import rules10
 
         build = self.build
@@ -21942,6 +21943,8 @@ class Conditions:
                 if current != "None":
                     build.set_config({quest["var"]: "None"})
                     improved = True
+                continue
+            if keep:
                 continue
             if current != "None":
                 best = (build.score, current)
