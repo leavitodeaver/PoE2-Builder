@@ -7977,10 +7977,12 @@ local function derivedCalc(run, fields)
 	return picked
 end
 
-local function calculator()
+-- `fast`: the caller passes PoB's fast options (gemDeltas), which reuse the base pass's stored results (PERF192:
+-- BRIDGE_MISC_PASS's note; the others' function needs no base pass).
+local function calculator(fast)
 	installRadiusModel()
 	installDerived()
-	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator(true)  -- (true: PERF192, made now if it was put off)
+	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator(fast and true or "plain")
 	return calcFunc, calcBase
 end
 
@@ -11235,7 +11237,7 @@ end
 --   { newGroup = {names} }                add a temporary group with these gems
 -- Gem requirements are recomputed (not accelerated), so attribute shortfalls show up.
 function bridge.gemDeltas(args)
-	local calcFunc = calculator()
+	local calcFunc = calculator(true)
 	local useFullDPS = args.fullDPS == true
 	-- (SEARCHB4, 22 Nov) no requirementsItems: with it PoB's misc calculator skips CalcSetup's item block on a reused
 	-- environment, and an item's Spirit (CalcSetup 1692: a Sceptre's) and Charm limit (1689) are written into env.modDB,
@@ -17106,11 +17108,13 @@ end
 -- (Modules/Build.lua 1400), which only a drawn tooltip calls (checked: every GetMiscCalculator / miscCalculator /
 -- calcFunc in vendor src: CalcsTab's power coroutine, CompareTab, ConfigTab 65 / 797, GemSelectControl, ItemDBControl,
 -- ItemsTab, TreeTab and the tooltips, all drawing or clicks; and engine/*.lua: calculator() alone).
--- BRIDGE_MISC_PASS = "late" (POE2_MISC_PASS, builder/pob/engine.py): BuildOutput leaves it owed; calculator() makes it,
--- before the what-if changes anything, from the build as it stands. "now": PoB untouched. The equality check is
--- POE2_CALCS_PASS=check, which puts both passes off in one of its two PoBs.
+-- BRIDGE_MISC_PASS = "late" (POE2_MISC_PASS, builder/pob/engine.py): BuildOutput leaves it owed; calculator(true) makes it,
+-- before the what-if changes anything, from the build as it stands. A what-if without PoB's fast options takes from that
+-- pass one thing: whether any skill is in Full DPS (Calcs.lua 100-131, `usedFullDPS`; its store is read under fastCalcOptions
+-- alone), which the MAIN pass's SkillDPS says: "plain" is PoB's own function made with that and no calculation.
+-- "now": PoB untouched. The equality check is POE2_CALCS_PASS=check, which puts both passes off in one of its two PoBs.
 BRIDGE_MISC_PASS = BRIDGE_MISC_PASS or "now"
-BRIDGE_MISC_COUNT = { late = 0, made = 0 }
+BRIDGE_MISC_COUNT = { late = 0, made = 0, plain = 0 }
 ;(function()
 	local owed = setmetatable({ }, { __mode = "k" })
 	local class = common.classes.CalcsTab
@@ -17137,8 +17141,25 @@ BRIDGE_MISC_COUNT = { late = 0, made = 0 }
 		owed[self] = true
 		BRIDGE_MISC_COUNT.late = BRIDGE_MISC_COUNT.late + 1
 	end
+	local function plain(tab)
+		local calcs, skills = tab.calcs, tab.mainOutput and tab.mainOutput.SkillDPS or { }
+		local initEnv, perform, full = calcs.initEnv, calcs.perform, calcs.calcFullDPS
+		calcs.initEnv = function() return { player = { output = { } } } end
+		calcs.perform = function() end
+		calcs.calcFullDPS = function() return { skills = skills } end
+		local ok, func = pcall(calcs.getMiscCalculator, tab.build)
+		calcs.initEnv, calcs.perform, calcs.calcFullDPS = initEnv, perform, full
+		if not ok then
+			error(func, 0)
+		end
+		BRIDGE_MISC_COUNT.plain = BRIDGE_MISC_COUNT.plain + 1
+		return func
+	end
 	class.GetMiscCalculator = function(self, wanted)
 		if owed[self] then
+			if wanted == "plain" then
+				return plain(self), nil
+			end
 			if wanted ~= true then  -- (Build.lua 1400, after each recalculation: a function that makes it when called)
 				return function(...)
 					return (self:GetMiscCalculator(true))(...)
