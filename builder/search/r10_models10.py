@@ -755,8 +755,8 @@ def rage_on_totem_summon(text: str, stats: dict) -> tuple[float, float, str] | N
 # "5% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to 50%" (1 node, TREAD2 CLAIMS 213;
 # no PoB parse, no reader before: 0, an UNDERCOUNT): the main skill's hits in the past 4 s (KeywordPopups Recently) at
 # its share of the fight (models.at_main_share; models.hits_per_second: a no-hit skill 0) x N%, up to the cap, as
-# AilmentMagnitude INC (Bleeding; PoB's "Magnitude of Bleeding" form). The build's other skills' hits aren't counted (an
-# UNDERCOUNT, small: the cap is reached at a few hits a second).
+# AilmentMagnitude INC (Bleeding; PoB's "Magnitude of Bleeding" form). (MECHR64, an UNDERCOUNT) "you have Hit" is every
+# skill's: the build's other skills' hits too, by the Glory readers' rows (conditions.glory_rows, a round behind).
 BLEED_PER_HIT = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Bleeding for each time you have Hit an Enemy "
                            r"Recently, up to (\d+(?:\.\d+)?)%$", re.I)
 RECENT_S = 4.0
@@ -771,12 +771,15 @@ def bleed_per_hit_model(build: Any, main: Any, stats: dict, lines: list[str] | N
     found = [m for t in lines if (m := BLEED_PER_HIT.match(t))]
     if not found:
         return [], [], 0.0
-    hits = models.hits_per_second(models.at_main_share(stats)) * RECENT_S
+    from builder.search import conditions
+
+    side = [(r["name"], _num(r.get("hits"))) for r in conditions.glory_rows(build, main)] if build is not None else []
+    hits = (models.hits_per_second(models.at_main_share(stats)) + sum(h for _n, h in side)) * RECENT_S
     total = sum(min(_num(m.group(2)), _num(m.group(1)) * hits) for m in found)
     mods = [models.raw_mod("AilmentMagnitude", "INC", total, keywords=["Bleed"])] if total > 0 else []
     return mods, [{"label": "Magnitude of Bleeding per Hit Recently*", "value": f"{total:.1f}%", "confidence": "MEDIUM",
                    "basis": (f"{hits:.1f} hits in the past 4 s from {getattr(main, 'name', 'the main skill')} (its share "
-                             f"of the fight; other skills' hits not counted) x "
+                             "of the fight)" + "".join(f", {n} {h:.2f}/s" for n, h in side) + " x "
                              + ", ".join(f"{m.group(1)}% up to {m.group(2)}%" for m in found) + f"; {PREVIEW}*"),
                    "play": "Keep hitting: the bonus counts your Hits in the past 4 seconds*"}], 0.0
 

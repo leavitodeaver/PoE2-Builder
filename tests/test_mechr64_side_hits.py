@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from builder.preview import covenant, knight, new_nodes
-from builder.search import conditions, models
+from builder.preview import covenant, duplicity, knight, new_nodes
+from builder.search import conditions, models, r10_models10
 from tests.test_mechr63_decay_hits import CYCLONE, MAIN, MAIN_SKILL, RATES, TYPES, Build, _row, _tables  # noqa: F401
 
 
@@ -45,6 +45,23 @@ def test_the_chariot_reads_the_builds_other_attacks_but_not_its_own():
                         groups=lambda: [])
     assert knight.chariot_side_hits(b, "Boneshatter") == [("Cyclone", 1.5)]  # (Spark is no Attack)
     assert knight.chariot_side_hits(SimpleNamespace(), "Boneshatter") == []
+
+
+def test_bleeding_per_hit_recently_counts_every_skills_hits(monkeypatch):
+    line = "5% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to 50%"
+    monkeypatch.setattr(conditions, "glory_rows", lambda build, main: [{"name": "Cyclone", "hits": 1.0}])
+    stats, main = {"Speed": 1.0, "HitChance": 50.0}, SimpleNamespace(name="Boneshatter")
+    alone = r10_models10.bleed_per_hit_model(None, main, stats, [line])[0][0]["value"]
+    both = r10_models10.bleed_per_hit_model(object(), main, stats, [line])[0][0]["value"]
+    assert (alone, both) == (pytest.approx(10.0), pytest.approx(30.0))
+
+
+def test_darkness_counts_every_skills_impales_on_the_engulfed_boss(monkeypatch):
+    monkeypatch.setattr(duplicity, "engulf_uptime", lambda *a: (0.5, "test"))
+    stats = {"Speed": 2.0, "HitChance": 100, "LedgerImpaleChance": 50}
+    assert duplicity.darkness_gain(stats, "Viper Strike", 0.1, 0.0)[0] == pytest.approx(0.5)
+    assert duplicity.darkness_gain(stats, "Viper Strike", 0.1, 0.0, 3.0)[0] == pytest.approx(2.0)
+    assert duplicity.side_impales(object()) == 0.0
 
 
 def test_every_spell_you_cast_spends_beidats_tribute(monkeypatch):

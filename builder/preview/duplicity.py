@@ -201,16 +201,29 @@ def engulf_uptime(main_name: str, duplicity: float, uses: float = 0.0) -> tuple[
     return 0.0, ""
 
 
-def darkness_gain(stats: dict, main_name: str, duplicity: float, explosions: float) -> tuple[float, str]:
+def side_impales(build: Any) -> float:
+    """(MECHR64) The Impales a second the build's other skills put on the boss (vortex.impale_inflow); 0 where a build
+    can't be read (a stand-in)."""
+    from builder.preview.vortex import impale_inflow
+
+    try:
+        return max(0.0, impale_inflow(build)[0])
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def darkness_gain(stats: dict, main_name: str, duplicity: float, explosions: float,
+                  side: float = 0.0) -> tuple[float, str]:
     """(Darkness gained a second, how) from Engulf: each explosion's Remnant (+3, collected: LOW) and each Impale on an
-    Engulfed boss (+1; one Impale a hit at the main skill's Impale chance)."""
+    Engulfed boss (+1; one Impale a hit at the main skill's Impale chance; MECHR64, an UNDERCOUNT: and `side`, the build's
+    other skills' Impales a second, side_impales)."""
     from builder.search import models
 
     uptime, how = engulf_uptime(main_name, duplicity, models.number(models.at_main_share(stats).get("Speed")))
     if uptime <= 0:
         return 0.0, ""
     hits = models.number(models.at_main_share(stats).get("Speed")) * models.hit_fraction(stats)
-    impales = hits * min(models.number(stats.get("LedgerImpaleChance")), 100.0) / 100 * uptime
+    impales = (hits * min(models.number(stats.get("LedgerImpaleChance")), 100.0) / 100 + max(0.0, side)) * uptime
     gain = explosions * REMNANT_DARKNESS + impales * IMPALE_DARKNESS
     parts = []
     if explosions > 0:

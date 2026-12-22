@@ -450,7 +450,8 @@ def side_engulf_darkness(build: Any, name: str | None, stats: dict) -> tuple[flo
     if core is None:
         return x_booms, x_gain, x_part
     hits = models.number(models.at_main_share(stats).get("Speed")) * models.hit_fraction(stats)
-    impales = hits * min(models.number(stats.get("LedgerImpaleChance")), 100.0) / 100 * core["extra"]
+    impales = (hits * min(models.number(stats.get("LedgerImpaleChance")), 100.0) / 100 + dup.side_impales(build)
+               ) * core["extra"]
     gain = core["booms"] * dup.REMNANT_DARKNESS + impales * dup.IMPALE_DARKNESS
     makers = ", ".join(dict.fromkeys(m for m, *_ in core["makers"]))
     how = (f"{makers}: {core['booms']:.3f} Engulf explosions/s x {dup.REMNANT_DARKNESS:g} (Remnants, collected: LOW)"
@@ -509,7 +510,7 @@ def duplicity_darkness(build: Any, name: str | None, read: dict, baited: float) 
     if f_how:
         explosions = min(explosions, f * engulfs if name == dup.BLADE_OF_NIGHT else baited * f)
         boom = f"{boom or 'none'}; {f_how}"
-    gain, gained = dup.darkness_gain(read, name, baited * f, explosions)
+    gain, gained = dup.darkness_gain(read, name, baited * f, explosions, dup.side_impales(build))
     return explosions, boom, gain, gained
 
 
