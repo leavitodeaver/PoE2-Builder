@@ -178,13 +178,26 @@ def free_carriers(build, groups: list[dict], main_index: int | None, carriers: t
 # 4. every other damage press: what is left. It slows itself before it starves the main skill.
 # Before, every press was paid whole before the main skill. ROLES16 paid the main first always, which would starve a press
 # worth more than the main (Null Trap beside Boneshatter: 5.9 DPS a Mana against 1.3). POE2_SIDE_YIELDS_MAIN=0: before.
+# (ROLES18) NEAR A TIE a press is paid before the main in part (first_share): none of it at half the main's worth per Mana,
+# half at a tie, all of it from half as much again. Paying it moves the very worths compared (a side Orb of Storms gets a
+# bolt a main cast; Frost Bomb's exposure raises every hit), so a yes or no flipped each pass and no state was ever at
+# rest (POE2T37106: Fireball + an Orb, 227 / 248 an Orb about the main's worth; POE2T37108: with Frost Bomb a cycle of
+# three, 13 / 58 / 65 DPS). In part, the passes meet at the split whose worths give that split; near a tie either order
+# deals about the same, so little is lost.
 PAY_ORDER = os.environ.get("POE2_SIDE_YIELDS_MAIN", "1") != "0"
 POOL_FIT = "poolFit"  # (the useRates row's key: the share of its uses the pools pay, read by models.press_model)
+# (ROLES18, A67-545's class) the main row's POOL_FIT: the share of its uses its own pools pay (assumptions.charged_use_cut),
+# for what its casts feed beside it (a side Orb of Storms' bolts, a side Freezing Salvo's Ice Fragments)
 WORTH = "worth"  # (the ledger note's shares key: {models.press_uses_key: the damage one use deals})
 # (skill types whose effect PoB applies whole from the enabled skill, whatever its uses a second. Not Shapeshift: Maul,
 # Rend, Rolling Magma and 12 more damage skills carry it)
 EFFECT_TYPES = frozenset({"Buff", "Aura", "Herald", "Warcry", "Banner", "Mark", "AppliesCurse", "Hex", "Guard", "Blessing",
                           "Link", "ModifiesNextSkill", "EmpowersOtherSkill", "Stance", "Offering"})
+
+
+def pool_fit(row: dict | None) -> float:
+    """(ROLES17 / ROLES18) The share of a useRates row's uses its cost pools pay (POOL_FIT), in [0, 1]; 1.0 with none."""
+    return min(max(_number((row or {}).get(POOL_FIT, 1.0)), 0.0), 1.0)
 
 
 @dataclass(frozen=True)
@@ -199,13 +212,21 @@ class Claim:
 
 @dataclass
 class Paid:
-    """pay_order's answer: `fits` the share of each claim's uses the pool pays (a `beside` claim's is the main's pace, read
-    by the caller), `first` / `after` the spend taken before / after the main, `beside` the claims at its pace."""
+    """pay_order's answer: `fits` the share of each claim's uses the pool pays, `first` / `after` the spend taken before /
+    after the main, `beside` the claims that share the main's pace: `later[i]` of claim i's uses do, on top of its `fits`
+    (the part paid first); the caller reads that pace."""
 
     fits: list[float]
     first: float = 0.0
     after: float = 0.0
     beside: list[int] = field(default_factory=list)
+    later: list[float] = field(default_factory=list)
+
+
+def first_share(worth: float, bar: float) -> float:
+    """The share of a press's uses paid before the main skill (NEAR A TIE's note): `worth` its damage per Mana, `bar` the
+    main's."""
+    return min(max(worth / bar - 0.5, 0.0), 1.0) if 0 < bar < math.inf else 0.0
 
 
 def pay_order(income: float, main_spend: float, main_damage: float, claims: list[Claim], main_hit: float = 0.0,
@@ -232,10 +253,19 @@ def pay_order(income: float, main_spend: float, main_damage: float, claims: list
         return paid
     bar = main_damage / main_spend if main_damage > 0 else math.inf
     best = sorted(worth, key=lambda i: (-worth[i], i))
-    for i in (i for i in best if worth[i] > bar):
-        paid.first += share([i], max(left - paid.first, 0.0))
-    paid.beside = [i for i in best if worth[i] <= bar and claims[i].required]
-    after = max(income + max(start, 0.0) - paid.first - main_spend - sum(claims[i].spend for i in paid.beside), 0.0)
-    for i in (i for i in best if worth[i] <= bar and not claims[i].required):
-        paid.after += share([i], max(after - paid.after, 0.0))
+    paid.later = [0.0] * len(claims)
+
+    def take(i: int, part: float, left: float) -> float:  # (up to `part` of claim i's uses out of `left`)
+        got = min(part, max(left, 0.0) / claims[i].spend)
+        paid.fits[i] += got
+        return got * claims[i].spend
+
+    for i in best:
+        paid.fits[i], early = 0.0, first_share(worth[i], bar)
+        paid.later[i] = 1.0 - early
+        paid.first += take(i, early, left - paid.first)
+    paid.beside = [i for i in best if claims[i].required and paid.later[i] > 0]
+    after = income + max(start, 0.0) - paid.first - main_spend - sum(claims[i].spend * paid.later[i] for i in paid.beside)
+    for i in (i for i in best if not claims[i].required):
+        paid.after += take(i, paid.later[i], after - paid.after)
     return paid

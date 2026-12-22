@@ -38822,6 +38822,18 @@ def press_use_rate(rate: dict, chosen: float | None = None) -> tuple[float, str,
     return min(real, ceiling), how, confidence
 
 
+def granted_use_rate(rate: dict, choices: dict | None = None) -> tuple[float, str, str]:
+    """(ROLES18, A67-545's class, an OVERCOUNT) press_use_rate at the search's chosen rate, held to the share of those uses
+    the player's time and the cost pools grant (press_fit_of: the ledger's fit x the pools' hold), as
+    conditions.skill_use_rate holds them. For a reader of what a skill's uses GIVE (Arcane Surge's Mana spent, Heat, a
+    Bloodwell charge, an ailment's Consumes). Not for what feeds press_model or a pool's spend: those start from the
+    asked uses, and a held one would be held twice."""
+    uses, how, confidence = press_use_rate(rate, press_choice(rate, choices))
+    if uses > 0 and (fit := press_fit_of(rate, choices)) < 1.0:
+        return uses * fit, how + f", held to {fit:.0%} of those by the player's time and the costs paid", confidence
+    return uses, how, confidence
+
+
 def warcry_use_rate(rate: dict, speed: float) -> tuple[float, str]:
     """(uses a second, how) of a Warcry used nonstop (GEM28, the manager 18:20 from MECHB47): its castRate (the bridge's
     useRates: 1 / WarcryCastTime), not PoB's Speed, which counts the action speed twice for a warcry (probe POE2T4710:
@@ -38890,7 +38902,10 @@ def side_orbs(rates: list[dict], main_index: int | None, pressed: set[int],
               choices: dict[str, float] | None = None, near: bool = True,
               boss: dict | None = None) -> dict[int, tuple[float, float, dict]]:
     """{group: (presses/s, bolts/s, note)} for each pressed side Orb of Storms (orb_cycle), from the same inputs as
-    press_model: the main skill's casts near it are what it's left after the other presses (MECHB28)."""
+    press_model: the main skill's casts near it are what it's left after the other presses (MECHB28).
+    (ROLES18, A67-545, an OVERCOUNT) Every use here is one the cost pools pay (press_charge.pool_fit): the Orb's own casts,
+    so its bolts; the other presses', so their time and the bolts they fire; the main skill's, whose unpaid casts fired
+    bolts too. Before, an Orb held to 47% of its casts kept every bolt (28.4 DPS for 13.4 paid, POE2T32181)."""
     main_rate = next((r for r in rates if r["index"] == main_index), None)
     orbs = {r["index"]: r for r in rates if r["index"] in pressed and r["index"] != main_index
             and r.get("name") == ORB_OF_STORMS and number(r.get("orbMaxHits")) > 0 and number(r.get("speed")) > 0}
@@ -38900,7 +38915,9 @@ def side_orbs(rates: list[dict], main_index: int | None, pressed: set[int],
     def press_rates(rate: dict) -> tuple[float, float]:  # (its presses a second, as press_model counts them; those it charges)
         cap = (caps or {}).get(rate["index"])
         asked = press_group_rate(rate, (paced or {}).get(rate["index"]), cap, press_choice(rate, choices))[0]
-        return press_charge.split(rate, asked, press_choice(rate, choices))[:2]  # (MECHR59)
+        real, charge, _ = press_charge.split(rate, asked, press_choice(rate, choices))  # (MECHR59)
+        fit = press_charge.pool_fit(rate)
+        return real * fit, charge * fit
 
     def press_rate(rate: dict) -> float:
         return press_rates(rate)[0]
@@ -38914,8 +38931,20 @@ def side_orbs(rates: list[dict], main_index: int | None, pressed: set[int],
     # (MECHB29) the other pressed Spells the player casts fire bolts too ("when you cast a Spell near the Orb")
     spells = {str(r.get("name")): press_rate(r) for r in side if r.get("spell") and not r.get("triggered")
               and not r.get("channel")}
-    return {index: orb_cycle(orb, main_rate, others, (paced or {}).get(index), (caps or {}).get(index), spells, near,
-                             boss) for index, orb in orbs.items()}
+    return {index: held_orb(orb_cycle(orb, main_rate, others, (paced or {}).get(index), (caps or {}).get(index), spells,
+                                      near, boss), press_charge.pool_fit(orb)) for index, orb in orbs.items()}
+
+
+def held_orb(cycle: tuple[float, float, dict], fit: float) -> tuple[float, float, dict]:
+    """(ROLES18, A67-545) A side Orb's orb_cycle at the share `fit` of its casts its cost pools pay: each unpaid Orb is one
+    never cast, and its bolts with it."""
+    if fit >= 1.0:
+        return cycle
+    presses, bolts, note = cycle
+    return presses * fit, bolts * fit, {
+        **note, "value": f"{bolts * fit:.2f}/s ({presses * fit:.3f} Orbs/s), held to x{fit:.3f} by what its cost pool pays",
+        "basis": f"{note.get('basis', '')}. Its cost pool pays x{fit:.3f} of those Orbs ({bolts:.2f} bolts a second if paid "
+                 "whole): an Orb not cast fires no bolts (ROLES18, MEDIUM)"}
 
 
 def orbs_per_second(rates: list[dict], main_index: int | None, pressed: set[int],
@@ -38984,8 +39013,10 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         notes.append(orb_note)
     # (MECHB83) every group's uses a second, for a side Freezing Salvo's Ice Fragment makers (salvo_side_use): a pressed
     # group at its press rate, the main skill at PoB's Speed
-    reals = {rate["index"]: (number(rate.get("speed")) if rate["index"] == main_index else press_group_rate(
-        rate, (paced or {}).get(rate["index"]), (caps or {}).get(rate["index"]), press_choice(rate, choices))[0])
+    # (ROLES18, A67-545's class) each at the uses its cost pools pay
+    reals = {rate["index"]: press_charge.pool_fit(rate) * (
+        number(rate.get("speed")) if rate["index"] == main_index else press_group_rate(
+            rate, (paced or {}).get(rate["index"]), (caps or {}).get(rate["index"]), press_choice(rate, choices))[0])
         for rate in rates if rate["index"] in pressed or rate["index"] == main_index}
     for rate in rates:
         if rate["index"] not in pressed or rate["index"] == main_index:
@@ -39002,9 +39033,11 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         mine = rate.get(press_charge.ROW)
         real, charge, own_how = press_charge.split(rate, real, press_choice(rate, choices))
         how = own_how or how
-        pool = min(max(number(rate.get(press_charge.POOL_FIT, 1.0)), 0.0), 1.0)
+        pool = press_charge.pool_fit(rate)
         if pool < 1.0:  # (ROLES17: press_charge.pay_order; before, its Full DPS entry was held, its time charged whole)
-            real, charge, how = real * pool, charge * pool, how + f", held to x{pool:.3f} of that by what its cost pool pays"
+            held_k = 1.0 if rate["index"] in orb_rates else pool  # (ROLES18, A67-545: side_orbs held its Orbs and bolts)
+            real, charge, how = (real * held_k, charge * held_k,
+                                 how + f", held to x{pool:.3f} of that by what its cost pool pays")
         action = press_action(rate)
         time_k = 1.0
         if fight and rate["index"] not in orb_rates and mine is None:  # (RAMP3, A45-40: ready cooldowns, buffs cast before the fight)
@@ -46029,7 +46062,7 @@ def orb_cycle(orb: dict, main: dict | None, others: float, pace: float | None = 
     stand, stand_how = (near if isinstance(near, tuple) else (1.0 if near else 0.0, ""))
     near = stand > 0
     casting = near and bool(main) and main.get("spell") and not main.get("triggered") and not main.get("channel")
-    own = number(main.get("speed")) * max(0.0, 1.0 - others) * stand if casting else 0.0
+    own = number(main.get("speed")) * max(0.0, 1.0 - others) * press_charge.pool_fit(main) * stand if casting else 0.0
     beside = sum(number(v) for v in (spells or {}).values()) * stand if near else 0.0  # (MECHB30: ORB_NEAR off: none)
     casts = own + beside
     timer = math.floor(duration / every + 1e-9)

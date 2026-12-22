@@ -877,8 +877,8 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
     # (MECHR11 row 3: models.LEDGER_GRANTED_READS' note) a pressed group the player-time ledger held below its asked uses
     if each > 0 and (fit := models.press_fit_of(rate, choices)) < 1.0:
         each *= fit
-        why += (f"; held to {fit:.0%} of those uses: the presses ask more than the fight, and the player-time ledger "
-                "grants this one only that share")
+        why += (f"; held to {fit:.0%} of those uses: all the time the player-time ledger grants it and all its cost pools "
+                "(Mana, Life, ...) pay for")
     return each, why, low
 
 
@@ -7060,7 +7060,7 @@ def arcane_surge_sides(build, main: str | None) -> tuple:
         row = next((r for r in mine if str(r.get("name") or "").startswith(name)), mine[0] if mine else None)
         if row is None:
             continue
-        uses, how, _ = models.press_use_rate(row, models.press_choice(row, choices))
+        uses, how, _ = models.granted_use_rate(row, choices)
         cost = number(row.get("manaCost"))
         out.append((name, pct, seconds, uses * cost, f"{uses:.3g} uses/s {how}, {cost:.0f} Mana each"))
     return tuple(out)
@@ -10839,6 +10839,7 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
                               for x in (by_index.get(group) or {}).get("gems") or [])
                 uses, how, conf = models.press_group_rate(row, models.CADENCE_PACE if cadence else None,
                                                           caps.get(group), models.press_choice(row, choices))
+                uses *= models.press_fit_of(row, choices)  # (ROLES18: the presses the time and the pools grant)
             if uses <= 0:
                 continue
             total += uses

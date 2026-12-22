@@ -543,13 +543,16 @@ def infusion_makers(names, texts: list[str], elements=None) -> set[str]:
 
 def source_fit(build, name: str) -> float:
     """The share of a pressed Remnant source's asked presses it makes: the ledger's grant for a pressed Full DPS skill, the
-    player's choice (REMNANT_PART) for one outside it, else 1."""
+    player's choice (REMNANT_PART) for one outside it, else 1; (ROLES18, A67-545's class) held to what its cost pools pay
+    (PRESS_MANA_HELD: the ledger's fit is in it already)."""
     part = getattr(build, REMNANT_PART, None)
+    held = getattr(build, PRESS_MANA_HELD_ATTR, None)
+    paid = models.press_fit_of({"name": name}, models.PressChoices({}, fits=held)) if isinstance(held, dict) else 1.0
     if isinstance(part, dict) and name in part:
-        return min(max(number(part[name]), 0.0), 1.0)
+        return min(max(number(part[name]), 0.0), 1.0, paid)
     scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
     key = models.PRESS_FIT + name
-    return min(max(number(scales[key]), 0.0), 1.0) if key in scales else 1.0
+    return min(max(number(scales[key]), 0.0), 1.0, paid) if key in scales else paid
 
 
 def with_snap_press(build, present: dict[str, dict]) -> dict[str, dict]:
@@ -2824,7 +2827,7 @@ def group_uses(build: Build, gem: str) -> tuple[float, str] | None:
     if index is None:
         return None
     rate = next((r for r in build.call("useRates", indices=[index])["rates"]), {})
-    uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, models.press_choices(build)))
+    uses, how, _ = models.granted_use_rate(rate, models.press_choices(build))
     return uses, how
 
 
@@ -2838,7 +2841,7 @@ def temporal_rift_uses(build: Build) -> tuple[float, str] | None:
         return None
     choices = models.press_choices(build)
     rate = next((r for r in build.call("useRates", indices=[index])["rates"]), {})
-    uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, choices))
+    uses, how, _ = models.granted_use_rate(rate, choices)
     return uses, how
 
 
@@ -3087,8 +3090,8 @@ def cradle_of_blood(build: Build, main, texts: list[str]) -> tuple[list[dict], l
         for rate in build.call("useRates", indices=indices)["rates"]:
             cost = number(rate.get("lifeCost"))
             if cost > 0:
-                per_second = number(rate.get("speed")) if rate.get("triggered") else models.press_use_rate(
-                    rate, models.press_choice(rate, choices))[0]
+                per_second = (number(rate.get("speed")) if rate.get("triggered") else
+                              models.granted_use_rate(rate, choices)[0])
                 uses.append((str(rate.get("name") or "another skill"), per_second, cost))
     pct, how = r10_models10.bloodwell_gain(float(gain_m.group(1)), uses, life, cap, float(well_m.group(1)))
     note = {"label": "Cradle of Blood: Bloodwell from your Life costs (1.0)*", "entry": BLOODWELL_ENTRY,
@@ -5790,7 +5793,7 @@ def perfect_timing_rate(build: Build, main: models.Skill | None, stats: dict) ->
         return 0.0, "no Perfect Timing skill in the build"
     choices, total, parts = models.press_choices(build), 0.0, []
     for rate in build.call("useRates", indices=indices)["rates"]:
-        uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, choices))
+        uses, how, _ = models.granted_use_rate(rate, choices)
         total += uses
         parts.append(f"{rate.get('name')} {how}")
     return total, "; ".join(parts) or "no press rate"
@@ -6054,7 +6057,7 @@ def spell_casts(build: Build, main: models.Skill | None, stats: dict) -> tuple[f
     if indices:
         choices = models.press_choices(build)
         for rate in build.call("useRates", indices=indices)["rates"]:
-            uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, choices))
+            uses, how, _ = models.granted_use_rate(rate, choices)
             total += uses
             parts.append(f"{rate.get('name')} {how}")
     return total, "; ".join(parts) or "no Spell in the build"
@@ -7701,7 +7704,7 @@ def caltrops_travel_uses(build: Build, main: models.Skill | None) -> tuple[float
                 choices = choices if choices is not None else models.press_choices(build)
                 rate = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
                              if r.get("name") == gem["name"]), None) or {}
-                uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, choices))
+                uses, how, _ = models.granted_use_rate(rate, choices)
             if uses > 0:
                 total += uses
                 parts.append(f"{gem['name']} {uses:.2f}/s ({how})")
@@ -18227,7 +18230,8 @@ class Assumptions:
             if (r["index"] not in pressed or not r.get("spell") or r.get("triggered") or r.get("channel")
                     or is_fired(r, fired) or number(r.get("speed")) <= 0):
                 continue
-            each = models.press_group_rate(r, paced.get(r["index"]), None, models.press_choice(r, choices))[0]
+            each = (models.press_group_rate(r, paced.get(r["index"]), None, models.press_choice(r, choices))[0]
+                    * models.press_fit_of(r, choices))  # (ROLES18: the presses the time and the pools grant)
             if each > 0:
                 spells[str(r.get("name"))] = spells.get(str(r.get("name")), 0.0) + each
         near = self.orb_stand(rows, main.group) if spells else (1.0, "")
@@ -18474,11 +18478,17 @@ class Assumptions:
     def hold_pressed_rows(self, rates: list[dict], main, pressed: set[int]) -> None:
         """(ROLES17: press_charge.pay_order; A67-488) A pressed row no chosen rate names, held to what its cost pools pay
         (publish_press_held), is held as a press: its time, its uses and its damage alike (press_model). Before, only
-        its Full DPS entry was held, and the main skill still lost the time of uses never made."""
+        its Full DPS entry was held, and the main skill still lost the time of uses never made.
+        (ROLES18, A67-545's class) The main's row carries the share of its uses its own pools pay (charged_use_cut), for
+        what its casts feed beside it: a side Orb's bolts kept PoB's full casting pace (POE2T32181, Fireball at 17.5%)."""
         held = getattr(self, "pool_held", None) or {}
         entries, scales = getattr(self, "pool_entries", None) or {}, getattr(self.build.objective, "entry_scales", None)
         for r in rates:
             r.pop(press_charge.POOL_FIT, None)
+            if press_charge.PAY_ORDER and main is not None and r.get("index") == main:
+                if (cut := charged_use_cut(self.build)) < 1.0 - 1e-9:
+                    r[press_charge.POOL_FIT] = cut
+                continue
             if not press_charge.PAY_ORDER or not held or r.get("index") == main or r.get("index") not in pressed:
                 continue
             name = models.press_group_key_of(r, held) or str(r.get("name"))
@@ -20102,7 +20112,7 @@ class Assumptions:
         for rate in rates:  # (the display name may carry its stat set's label after the skill's name)
             spender = next((n for n in models.HEAT_SPENDERS if str(rate.get("name") or "").startswith(n)), None)
             if spender is not None:
-                uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, models.press_choices(self.build)))
+                uses, how, _ = models.granted_use_rate(rate, models.press_choices(self.build))
                 if uses > 0:
                     out.append((spender, uses, how))
         return out
@@ -20130,7 +20140,7 @@ class Assumptions:
         total, parts = 0.0, []
         for rate in self.build.call("useRates", indices=sorted(groups))["rates"]:
             if str(rate.get("name") or "").startswith(models.RAPID_SHOT):
-                uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, models.press_choices(self.build)))
+                uses, how, _ = models.granted_use_rate(rate, models.press_choices(self.build))
                 total += uses * models.HEAT_PER_ATTACK
                 parts.append(f"Rapid Shot {uses:.2f} attacks/s ({how})")
         return total, "; ".join(parts)
@@ -20838,7 +20848,7 @@ class Assumptions:
             return None
         position = next((i for i, x in enumerate(group["skills"], start=1) if x["name"] == skill.name), 1)
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
-        uses, uses_how, _ = models.press_use_rate(row, models.press_choice(row, models.press_choices(build)))
+        uses, uses_how, _ = models.granted_use_rate(row, models.press_choices(build))
         cooldown = models.number(row.get("cooldown"))
         if uses <= 0 and models.number(row.get("speed")) <= 0 and cooldown > 0:
             # (probe POE2T4622: PoB gives this Instant, no-damage skill speed 0, which press_use_rate's cap at PoB's speed
@@ -28073,7 +28083,7 @@ class Assumptions:
                 life_fit_how = (f"the other skills' Life costs, {asked:,.1f}/s, against the Life income "
                                 f"{income + asked:,.1f}/s" + words)
             fed = fed + [{"name": n, "row": {models.COST_FEED_FIELDS[pool]: s}, "used": 1.0, "speed": 1.0}
-                         for n, _k, s, _g in beside[pool]]
+                         for n, _k, s, _first, _later in beside[pool]]
 
         # (ROLES14: REGEN_UPTIME_CAP) a part-time box's regeneration at its uptime in both its states
         def shifted(shift: dict) -> tuple[dict, dict]:
@@ -28098,7 +28108,8 @@ class Assumptions:
             if rows_beside:
                 pace = models.mana_cap_row({pool: pools[pool]}, main.name, fed, bool(main.triggered), starts, fight,
                                            breaks, phases, regens, hits, main_share, main_share_how)[0]
-                Assumptions.hold_presses(self, pool, [(n, k, pace) for n, k, _s, _g in rows_beside], more=True)
+                Assumptions.hold_presses(self, pool, [(n, k, first + later * pace) for n, k, _s, first, later in rows_beside],
+                                         more=True)
         self.press_fit_now = None  # (ROLES4: read only within this pass's pools)
         life_note = ({"label": "Other skills' Life costs held to what the Life pays", "confidence": "MEDIUM",
                       "value": "", "basis": f"(ROLES4) {life_fit_how.lstrip(', ')}" + " (the main pays no Life)"}
@@ -28211,8 +28222,8 @@ class Assumptions:
     def pay_presses(self, pool: str, rows: list, uses: list, infos: list, asked: float, income: float,
                     main_spend: float, main_hit: float, start: float, main_damage) -> tuple[float, str, list]:
         """(ROLES17: press_charge.pay_order's rule over `pool`) (what the presses take off the income as a fixed spend,
-        words, the required presses at the main's pace [(row, chosen skill or None, spend a second, share its time
-        ledger grants)]). `rows` / `uses` / `infos`: side_mana_spend's, in step; `asked`: their spend, the Commands'
+        words, the required presses at the main's pace [(row, chosen skill or None, their spend a second at its full pace,
+        the share of their uses paid before it, the share at its pace)]). `rows` / `uses` / `infos`: side_mana_spend's, in step; `asked`: their spend, the Commands'
         with it; `income`: before any of it; `main_damage`: a call giving the main's DPS at the pace of `main_spend`."""
         build = self.build
         raw = models.press_choices(build, raw=True)
@@ -28245,13 +28256,14 @@ class Assumptions:
         at_pace = set(paid.beside)
         Assumptions.hold_presses(self, pool, [(n, k, fit) for i, ((n, k, _f, _g), fit) in enumerate(zip(items, paid.fits))
                                               if i not in at_pace])
-        taken = nothing + sum(f * g * fit for i, ((_n, _k, f, g), fit) in enumerate(zip(items, paid.fits))
-                              if i not in at_pace)
+        taken = nothing + sum(f * g * fit for (_n, _k, f, g), fit in zip(items, paid.fits))
         held = [f"{n} x{fit:.3f}" for i, ((n, _k, _f, _g), fit) in enumerate(zip(items, paid.fits))
                 if fit < 1.0 - 1e-9 and i not in at_pace]
-        pace = [(items[i][0], items[i][1], items[i][2] * items[i][3], items[i][3]) for i in paid.beside]
+        pace = [(items[i][0], items[i][1], items[i][2] * items[i][3] * paid.later[i], paid.fits[i], paid.later[i])
+                for i in paid.beside]
         words = ((f"; {pool} runs short: paid in order (what nothing slows and uses made for an effect; then what deals "
-                  f"most per {pool}; a skill you require shares the main skill's pace at worst: ROLES17, MEDIUM), the "
+                  f"most per {pool}, in part near a tie with the main skill; a skill you require shares the main skill's "
+                  f"pace at worst: ROLES17, MEDIUM), the "
                   f"presses take {taken:,.1f}/s")
                  + (f", held to {', '.join(held)} of their uses" if held else "")
                  + (f", {', '.join(p[0] for p in pace)} (required) at the main skill's pace" if pace else ""))
