@@ -68722,6 +68722,12 @@ def conditional_chain_extra(name: str, level_stats: dict, ambush: float | None, 
 # model's: no second reader of the rate), each placement's standing seconds held to one map pack's fight
 # (packs.kill_stats' _map_fight: the fields form at the Banner, and the build moves to the next pack), the fields up at
 # once held to the limit 3. Rows: each field lasting while its Banner stands (RESEARCH126 C2's upper reading).
+# (GEMR44, GEMR43's open row) the fields a Chariot makes DURING its 0.5 s charge ("Standards are Triggered while Charging
+# with 100% increased Cooldown Recovery Rate") aren't in the headline: 0.5 x (recovery + 1) / 8 = 0.125 of a field a
+# charge at no Cooldown Recovery, beside the 2 its Banner makes at the crash, and it forms on the way in, where the
+# Chariot is, not at the pack. The most they could add is a row (vaal_charge_field_seconds): an UNDERCOUNT of at most
+# 0.5 field-seconds a charge against the Banner's 8 to 10. On the boss the same 0.125 field starts at most 0.5 s before
+# the Banner's own two at the same spot: at most 0.06 s of cover a charge, so knight.standard_model leaves it out too.
 VAAL_STANDARD = "Vaal Standard"
 VAAL_FIELDS_MADE, VAAL_FIELD_EVERY, VAAL_FIELD_LIMIT = 2.0, 8.0, 3.0
 VAAL_FIELD_SECONDS, VAAL_FIELD_RADIUS = 4.0, 2.0
@@ -68752,6 +68758,16 @@ def vaal_field_seconds(stands: float, recovery: float = 1.0, lifetime: float | N
     return total
 
 
+def vaal_charge_field_seconds(sources: list[dict], recovery: float, life: float, fight: float | None) -> float:
+    """(GEMR44) The most field-seconds a second the Standard could make while the Chariot charges: each source's charges a
+    second x its charging seconds x (recovery + 1) / 8 fields, each its whole life (held to the pack's fight) on it."""
+    from builder.preview import knight
+
+    each = min(max(number(life), 0.0), number(fight)) if fight else max(number(life), 0.0)
+    return sum(max(number(s.get("uses")), 0.0) * max(number(s.get("charging")), 0.0) for s in sources) * (
+        max(number(recovery), 0.0) + knight.CHARGING_RECOVERY) / VAAL_FIELD_EVERY * each
+
+
 def vaal_blood_fields(build, main_name: str, stats: dict, fight: float | None) -> tuple[float, str]:
     """(PARSE18 row 3, the note above; RESEARCH126 C2) (Vaal Standard's Blood Field-seconds a second on the map packs,
     how). (GEMR43, RESEARCH132 Q2 (b)) Headline: each field lasts Blood Ground's 4 s default x the Banners' Ground
@@ -68778,9 +68794,12 @@ def vaal_blood_fields(build, main_name: str, stats: dict, fight: float | None) -
     upper = sum(max(number(s.get("uses")), 0.0) * vaal_field_seconds(s.get("stands"), recovery) for s in held)
     if field_s <= 0:
         return 0.0, f"{VAAL_STANDARD}: no Banner placed ({'; '.join(how)}): 0"
+    charging = vaal_charge_field_seconds(held, recovery, life, fight)
     return field_s, (f"{VAAL_STANDARD}: {VAAL_FIELDS_MADE:g} fields a placement + one every {VAAL_FIELD_EVERY:g} s over "
                      f"{rec_how}, at most {VAAL_FIELD_LIMIT:g} at once ({'; '.join(how)}; each Banner's standing held "
                      f"to a pack's {number(fight):.1f} s fight), each field lasting {life_how} (RESEARCH132 Q2 (b); "
                      f"Skill Effect Duration on it UNVERIFIED, not read), held to its Banner's window: {field_s:.3f} "
                      f"field-seconds a second; row, each field lasting while its Banner stands (RESEARCH126 C2, "
-                     f"the upper reading): {upper:.3f}")
+                     f"the upper reading): {upper:.3f}"
+                     + (f"; row, the fields the Chariot makes while it charges, all reaching the pack (they form on the "
+                        f"way in, not counted): at most +{charging:.3f}" if charging > 0 else ""))

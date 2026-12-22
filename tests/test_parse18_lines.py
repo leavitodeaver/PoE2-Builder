@@ -146,6 +146,16 @@ def test_vaal_fields_from_the_knights_own_placements(monkeypatch):
     assert models.vaal_blood_fields(object(), "Boneshatter", {}, 4.0)[0] == pytest.approx(0.05 * 8.0)
 
 
+def test_vaal_fields_while_the_chariot_charges_are_a_row(monkeypatch):
+    # (GEMR44) 0.05 charges/s x 0.5 s x (1 + 1) / 8 s = 0.00625 fields/s x 4 s: a row, the headline unchanged
+    _knight(monkeypatch, sources=[{"name": "Liberator's Chariot", "uses": 0.05, "stands": 10.0, "charging": 0.5}])
+    got, how = models.vaal_blood_fields(object(), "Boneshatter", {}, None)
+    assert got == pytest.approx(0.05 * 10.0) and "at most +0.025" in how
+    assert models.vaal_charge_field_seconds([{"uses": 0.05, "charging": 0.5}], 1.0, 4.0, 2.0) == pytest.approx(0.0125)
+    _knight(monkeypatch, sources=[{"name": "War Banner", "uses": 0.05, "stands": 10.0, "charging": 0.0}])
+    assert "while it charges" not in models.vaal_blood_fields(object(), "Boneshatter", {}, None)[1]
+
+
 def test_vaal_fields_zero_without_a_banner(monkeypatch):
     _knight(monkeypatch, sources=[])
     rate, how = models.vaal_blood_fields(object(), "x", {}, None)
