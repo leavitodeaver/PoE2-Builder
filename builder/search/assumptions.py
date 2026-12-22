@@ -2822,6 +2822,46 @@ def rated_rows(build: Build, indices: list[int]) -> list[dict]:
     return build.call("useRates", indices=indices)["rates"]
 
 
+# (MECHR64, an OVERCOUNT; real PoB POE2T37138) A gem whose pressed skill shares its name with its triggered part (GEMR44's
+# twelve: fired_skills' note), OUTSIDE Full DPS: its group's selected skill is the triggered part, which costs nothing and
+# has its own speed. A Null Trap the kept-up round (Search.upkeep_round) or its own model presses there paid no Mana (53 a
+# throw) and 0.77 s of the 0.85 s a throw takes. rated_rows has the right row only for the groups the press model rated.
+def press_places(build: Build, groups: list[dict], names=None) -> dict[int, int]:
+    """{group: the place of the skill you press} for each enabled group whose selected skill is its own triggered part, the
+    pressed one of the same name beside it (`names`: only these skills). No bridge call where no group lists a name twice."""
+    twins = []
+    for g in groups:
+        skills, own = g.get("skills") or [], g.get("mainActiveSkill") or 1
+        if g.get("enabled") is False or not 0 < own <= len(skills):
+            continue
+        name = skills[own - 1].get("name")
+        if (names is None or name in names) and sum(1 for s in skills if s.get("name") == name) > 1:
+            twins.append((g["index"], name, skills, skills[own - 1].get("id")))
+    if not twins:
+        return {}
+    shown = build.call("activeSkills").get("skills") or []
+    fired = fired_skills(shown) | disabled_presses(shown)
+    out = {}
+    for index, name, skills, selected in twins:
+        if (index, selected) in fired:
+            at = next((k for k, s in enumerate(skills, start=1) if s.get("name") == name and (index, s.get("id")) not in fired), None)
+            if at is not None:
+                out[index] = at
+    return out
+
+
+def paid_rows(build: Build, indices: list[int], pressed) -> list[dict]:
+    """(MECHR64) The useRates rows a press's cost is read from: the skill the press model rated (rated_rows), and for a
+    skill pressed outside it (`pressed`: names) the one you press (press_places), never its triggered part."""
+    rated = getattr(build, "press_actives", None) or {}
+    groups = getattr(build, "groups", None)
+    places = press_places(build, [g for g in groups() if g["index"] in indices and g["index"] not in rated], pressed) if pressed else {}
+    if not places:
+        return rated_rows(build, indices) if rated else build.call("useRates", indices=indices)["rates"]
+    own = {g["index"]: g.get("mainActiveSkill") or 1 for g in build.call("groups")["groups"]}
+    return build.call("useRates", indices=indices, actives=[places.get(i) or rated.get(i) or own.get(i) or 1 for i in indices])["rates"]
+
+
 CROSSBOW_AMMO_TYPES = {"CrossbowAmmoSkill", "CrossbowSkill"}  # (a gem's types: its Load skill's, CrossbowAmmoSkill)
 
 
@@ -33894,7 +33934,9 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
     # (MECHR62, an OVERCOUNT; press_charge's rule: a press's cost at the presses its time is charged at) the row of the
     # skill the press model rated, not the selected one: a thrown Trap's group selects its triggered trap, which costs
     # nothing, so its throws' Mana was free (real PoB POE2T36921: Null Trap 53 a throw, Cluster 107, all read as 0)
-    for rate in (rated_rows(build, indices) if getattr(build, "press_actives", None) else build.call("useRates", indices=indices)["rates"]):
+    # (MECHR64: and one its own model or the kept-up round presses outside Full DPS, paid_rows' note)
+    kept = getattr(getattr(build, "objective", None), "upkeep_rates", None)
+    for rate in paid_rows(build, indices, {n for n, u in mine.items() if u > 0} | set(kept if isinstance(kept, dict) else ())):
         if field == "lifeCost":  # (R10 MODEL25: a use's Life, PoB's per-second cost over its use speed)
             speed = number(rate.get("speed"))
             cost = number(rate.get("lifePerSecond")) / speed if speed > 0 else 0.0

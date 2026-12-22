@@ -28,7 +28,7 @@ from builder.ledger.parse_audit import GATED_FIELDS
 from builder.pob import codes
 from builder.request.constraints import FACT_FIELDS, meta_socketed
 from builder.request.schema import WeaponSwap, weapon_set_points
-from builder.search.assumptions import Assumptions, fold_granted_twins, pressed_group
+from builder.search.assumptions import Assumptions, fold_granted_twins, press_places, pressed_group
 from builder.search.conditions import (
     LOW_LIFE_LINE, LOW_LIFE_SHARE, MELEE_DISTANCE, STATIONARY_LINE, UPTIME, Conditions, distance_candidates,
     moving_candidates,
@@ -3308,7 +3308,11 @@ class Search:
                 name = next((n for n in where[row["index"]] if row_named(row, n)), None)
                 if name is not None and name not in main_names and name not in out:
                     out[name] = dict(row)
-        take(build.call("useRates", indices=sorted(where))["rates"])
+        # (MECHR64: a thrown Trap's selected skill is its trap; the press, its time and its cost are its throw's)
+        thrown = press_places(build, [g for g in result["groups"] if g["index"] in where])
+        own_place = {g["index"]: g.get("mainActiveSkill") or 1 for g in result["groups"]}
+        take(build.call("useRates", indices=sorted(where), **(
+            {"actives": [thrown.get(i) or own_place.get(i) or 1 for i in sorted(where)]} if thrown else {}))["rates"])
         # (MECHR55 row 2, HIT_GATED_PRESSES' note) a kept name with no row yet: the group's other active of that name
         # that is a hit-gated press (Convalescence's pressable half beside its selected Persistent one). Only those: the
         # other Persistent gems' second halves (Iron Ward's nova ...) are read by their own models

@@ -156,6 +156,23 @@ def extraction_more(share: float, backstab: float | None = None) -> float:
     L11 181 / 121) on `share` of uses."""
     ratio = EXTRACTION_BACKSTAB_PCT / EXTRACTION_PCT if backstab is None else backstab
     return EXTRACTION_HITS + share * ratio
+
+
+def null_trap_worth(engulfs: float, throws: float, seconds: float, uses: float, back_r: float, boom_r: float
+                    ) -> tuple[bool, float, str]:
+    """(MECHR64, A67-544) (are Null Trap's `throws` a second worth their time to a Shadow Extraction main, the share of the
+    fight they take, how): its damage a second over PoB's one hit, two hits, the Backstabs and the explosions their Consumes
+    set off, at `uses` a second and the build's `engulfs` (the throws' among them), against the same without the throws."""
+    busy = min(max(throws * seconds, 0.0), 1.0)
+
+    def worth(engulfs: float, left: float) -> float:
+        share = backstab_share(engulfs, uses * left)
+        return left * (extraction_more(share, back_r) + share * boom_r)
+    with_it, without = worth(engulfs, 1.0 - busy), worth(engulfs - throws, 1.0)
+    return with_it > without, busy, (f"x{with_it:.2f} of its one hit with {throws:.3f} throws a second at {seconds:.2f} s each "
+                                     f"({busy:.1%} of the fight), x{without:.2f} without them")
+
+
 IMMOBILISE = {"freeze", "electrocute", "pin", "stun"}
 
 
@@ -469,6 +486,9 @@ def main_extraction_booms(build: Any, main: Any, stats: dict) -> tuple[float, st
     if main is None or main.name != SHADOW_EXTRACTION:
         return 0.0, ""
     uses = models.number(models.at_main_share(stats).get("Speed"))
+    trap, _throws, seconds = _dup().null_trap_unpaid(build)  # (MECHR64: the throws' time, skill_model's own line)
+    if trap is not None:
+        uses *= 1.0 - min(_dup().null_trap_rate(build, trap)[0] * seconds, 1.0)
     engulfs, _parts = engulf_rate_all(build, main, stats)
     booms = uses * backstab_share(engulfs, uses)
     return booms, (f"Shadow Extraction (the main skill) {uses:.3f} uses/s, {engulfs:.3f} Engulfs/s x "
@@ -562,10 +582,11 @@ def side_shade_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], fl
 
 def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods on the main skill, notes, added DPS beside it) for the main skill's 1.0 parts above."""
-    from builder.search import models
+    from builder.search import models, press_charge
 
     if main is None:
         return [], [], 0.0
+    _dup().set_throws(build, None)  # (MECHR64: duplicity.THROWS)
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
     uses = models.number(models.at_main_share(stats).get("Speed"))
     mods: list[dict] = []
@@ -642,9 +663,26 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     elif main.name == SHADOW_EXTRACTION:  # (NEWS1, AUDIT67 A67-7: two hits of 122% a use, never one of 244%)
         from builder.preview import duplicity as dup
 
+        back_r, boom_r, lvl_how = extraction_ratios(build)  # (MECHR17, A67-407 a: the build's gem levels)
+        trap, throws, seconds = dup.null_trap_unpaid(build)  # (MECHR64, A67-544: duplicity.null_trap_unpaid's note)
+        if trap is not None and throws > 0 and seconds > 0:
+            thrown, busy, worth_how = null_trap_worth(engulf_rate_all(build, main, stats)[0], throws, seconds, uses,
+                                                      back_r, boom_r)
+            dup.set_throws(build, throws if thrown else 0.0)
+            if thrown:
+                press_charge.note(build, dup.NULL_TRAP, throws, "Shadow Extraction's model, for its Engulfs")
+                mods.append({**models.raw_mod("DPS", "MORE", -100.0 * busy, main.name),
+                             models.PLAYER_TIME_KEY: "Null Trap's throws"})
+                uses *= 1.0 - busy
+            notes.append({"label": f"Null Trap thrown for Shadow Extraction's Engulfs{ASTERISK}",
+                          "value": f"{busy:.1%} of your time" if thrown else "not thrown", "confidence": "MEDIUM",
+                          "basis": (f"Shadow Extraction does {worth_how}. The trap's group is outside Full DPS, so its own "
+                                    f"damage isn't counted; its throws' time and Mana are (A67-544: before, neither). Their "
+                                    f"Mana isn't weighed in the choice{ASTERISK}"),
+                          "play": (f"Throw Null Trap each time it's ready: {throws:.3f} a second{ASTERISK}" if thrown else
+                                   f"Don't throw Null Trap here: Shadow Extraction alone does more{ASTERISK}")})
         engulfs, sources = engulf_rate_all(build, main, stats)  # (MECHR16: plus the dagger mod's Engulfs)
         share = backstab_share(engulfs, uses)
-        back_r, boom_r, lvl_how = extraction_ratios(build)  # (MECHR17, A67-407 a: the build's gem levels)
         k = extraction_more(share, back_r)
         mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name),
                                              EXTRACTION_HITS + share))

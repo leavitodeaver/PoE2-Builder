@@ -245,11 +245,14 @@ ENGULF_SIDE_SKILLS = (BLADE_OF_NIGHT, NULL_TRAP)
 # Backstabs counted no Null Trap Engulf (an UNDERCOUNT). Its triggered Grasp of Darkness row in the same group carries the
 # throw's cooldown (5.016 s with the build's recovery; Speed 0.199 = 1 / 5.016): the throws are read there, on cooldown
 # as every cooldown skill is (skill_use_rate). Null Trap's own row first when it has a rate.
-def null_trap_rate(build: Any, group: dict) -> tuple[float, str]:
+def null_trap_rate(build: Any, group: dict, asked: bool = False) -> tuple[float, str]:
     """(Null Trap throws a second, why) from its group's rows: its own row's rate, else its Grasp of Darkness row's
-    cooldown (the Engulf it triggers once a throw), else 0."""
+    cooldown (the Engulf it triggers once a throw), else 0. (MECHR64, A67-544) Where a Shadow Extraction main's own model
+    pays the throws (null_trap_unpaid), the throws it makes; `asked`: what the trap could be thrown, whoever pays."""
     from builder.search import conditions, models
 
+    if not asked and (paid := getattr(build, THROWS, None)) is not None:
+        return paid, "the throws Shadow Extraction's own model makes and charges"
     choices = models.press_choices(build)
     rows = []
     for k, skill in enumerate(group.get("skills") or [], start=1):
@@ -268,6 +271,49 @@ def null_trap_rate(build: Any, group: dict) -> tuple[float, str]:
 
 
 GRASP_NAME = "Grasp of Darkness"
+NULL_TRAP_THROW = "NullTrapThrowPlayer"  # (the skill you press; NullTrapPlayer is the trap it throws, which costs nothing)
+THROWS = "null_trap_throws"  # (the build attribute: the throws a second a Shadow Extraction main's model makes and pays, 0
+# where they cost more than they give; None: it pays none, the group is somebody else's. Set each pass by skills.skill_model)
+
+
+# (MECHR64; AUDIT108 A67-544, an OVERCOUNT; real PoB POE2T32179 / 37138) A Null Trap OUTSIDE Full DPS Engulfed the boss for a
+# Shadow Extraction main at a throw every 5 s, at no time and no Mana: 93.7 DPS against 47.4 with the group off. The press
+# model charges a pressed group in Full DPS alone (press_charge's note), so every choice the search makes at rest saw the
+# Engulfs free (which of the two to tick among them: ticked, the same throws cost 17% of the time); its kept-up round
+# (Search.upkeep_round) charged the time afterwards, by the trap's row (0.77 s) and not the throw's (0.85 s), and never the
+# Mana. Now the model that reads the Engulfs pays for them: each throw's time off the main skill, its Mana through
+# press_charge (assumptions.side_mana_spend, the throw's own cost), or no throw at all where the time costs the main
+# skill more than the Backstabs and explosions give (skills.null_trap_worth; the Mana isn't weighed there: LOW, an
+# OVERCOUNT of the throws' worth where Mana is short). Not thrown, it says nothing to press_charge: ticking the group is
+# then the search's own trial (Search.include_in_full_dps), the trap's damage for its time as any other skill's.
+# Another main's readers of the trap (skills.engulf_side_model, a side Shadow Extraction, the Ambush's Darkness) still
+# leave the charge to the kept-up round, as it does for the other cooldown skills it finds used outside Full DPS.
+def set_throws(build: Any, throws: float | None) -> None:
+    """(MECHR64) THROWS on the build, read by null_trap_rate; the readers that run before the model see the last pass's."""
+    try:
+        setattr(build, THROWS, throws)
+    except AttributeError:  # (a stand-in build)
+        pass
+
+
+def null_trap_unpaid(build: Any) -> tuple[dict | None, float, float]:
+    """(the build's Null Trap group whose throws are yours and that nobody else charges, its throws a second, the seconds
+    each takes); (None, 0, 0) without one: none in the build, in Full DPS (the press model charges it), or thrown by a
+    totem or a meta skill (no press of yours)."""
+    from builder.search import assumptions, models, press_charge
+
+    group = _group(build, NULL_TRAP) if press_charge.PRESS_CHARGE else None
+    gems = getattr(getattr(build, "ctx", None), "gems", None)
+    if group is None or not gems or group.get("index") == build.call("groups").get("mainSocketGroup"):
+        return None, 0.0, 0.0
+    if not assumptions.pressed_group({**group, "enabled": True, "fullDPS": True, "fromItem": False}, gems):
+        return None, 0.0, 0.0
+    full = getattr(getattr(build, "objective", None), "full", False)
+    if group.get("fullDPS") and models.ledger_charges_presses(full):
+        return None, 0.0, 0.0
+    at = next((k for k, s in enumerate(group.get("skills") or [], start=1) if s.get("id") == NULL_TRAP_THROW), None)
+    row = (build.call("useRates", indices=[group["index"]], actives=[at]).get("rates") or [{}])[0] if at else {}
+    return group, null_trap_rate(build, group, asked=True)[0], models.press_action(row)
 
 
 def engulf_applications(build: Any, stats: dict, main_name: str) -> tuple[float, list[str]]:
