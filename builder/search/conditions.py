@@ -12964,6 +12964,13 @@ def _element_gain(var: str, element: str) -> Callable[[list[str], dict], tuple[o
             return 0.0, ""
         share, how = (stats.get("_element_gain") or {}).get(element) or (0.0, "not read")
         if var == ELEMENT_GAIN_VARS[EYE_OF_WINTER] and rules10.on() and share > 0:
+            from builder.search import models
+
+            # (MECHR64, an UNDERCOUNT over PoB's 1.0 data: 25% counted) that data holds the 50 itself (checked: EyeOfWinterPlayer,
+            # data/pob-data-1_0/game-27491293 act_int.lua 7042), so the box's own value is right there
+            if not models.pob_data_05():
+                return _box(share, f"{skill} gaining {element} {share:.0%} of the fight ({how}), 1.0's "
+                                   f"{EYE_OF_WINTER_GAIN_10:g}% of damage gained (PoB's 1.0 data)")
             scale = EYE_OF_WINTER_GAIN_10 / EYE_OF_WINTER_GAIN_POB
             return _box(share * scale, f"{skill} gaining {element} {share:.0%} of the fight ({how}), at 1.0's "
                                        f"{EYE_OF_WINTER_GAIN_10:g}% of damage gained (PoB's data: "

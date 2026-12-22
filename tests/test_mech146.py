@@ -139,14 +139,12 @@ def test_overcharge_matches_its_1_0_name_too():
 
 
 def test_herald_of_blood_under_1_0_grants_bleed_magnitude_not_aggravate(monkeypatch):
-    """1.0.0 line 1060: 10-29% increased Magnitude of Bleeding at gem levels 4-20; no Aggravate chance."""
+    """1.0.0 line 1060: increased Magnitude of Bleeding (MECHR64: the game files' 6% + 1% a level; the note's 29% at level
+    20 doesn't match them); no Aggravate chance."""
     from builder.search import bosses
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert models.herald_bleed_magnitude(20) == pytest.approx(29.0)
-    assert models.herald_bleed_magnitude(4) == pytest.approx(10.0)
-    assert models.herald_bleed_magnitude(12) == pytest.approx(19.5)  # (linear between the ends: provisional)
-    assert models.herald_bleed_magnitude(1) == pytest.approx(10.0)
+    assert [models.herald_bleed_magnitude(x) for x in (1, 4, 20, 23, 40)] == [7.0, 10.0, 26.0, 29.0, 46.0]
     king = next(iter(bosses.PRESETS))
     cycle, how = models.herald_aggravate_cycle(king, 40, 5.0)
     assert cycle is None and "1.0.0 line 1060" in how

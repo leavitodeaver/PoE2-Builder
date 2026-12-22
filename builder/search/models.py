@@ -17094,10 +17094,13 @@ GRENADE_ENTRY = "model-gem35-grenades-a-throw"
 # their own fuse is CLUSTER_MINI_FUSE 3 s against the primary's CLUSTER_FUSE 2 s (both x the same Detonation Time
 # multiplier) and their flight at most CLUSTER_FAR / CLUSTER_MINI_SPEED = 0.75 s, so a stuck mini sits at least as long
 # as the primary (whether a mini counts as "fired by" the supported skill: UNVERIFIED, read as yes; said in the note). Main skill only (a side grenade with
-# the support: not read, a GAP). WAITS-1.0-DATA: the stat's id and its exact values (the note's 10% / 40%: provisional).
+# the support: not read, a GAP). (MECHR64) The 1.0 game files hold 10 and 40 (SupportAdhesiveGrenadesPlayerTwo, game-
+# 27491293) but name the stat grenade_hit_damage_+%_final_per_500_ms_stopped_up_to_cap: 10% each HALF second by its id,
+# "for each Second" by its own text and by the patch note. The text stands (the lower reading); the id's is a row. It is
+# HIT damage by the id; the model's more reaches the whole skill (the Ailments follow the hit; LOW).
 ADHESIVE_II = "Adhesive Grenades II"
-ADHESIVE_PER_SECOND_1_0 = 10.0  # (1.0.0 line 1167; provisional)
-ADHESIVE_MAX_1_0 = 40.0  # (1.0.0 line 1167; provisional)
+ADHESIVE_PER_SECOND_1_0 = 10.0  # (1.0.0 line 1167; the game files' 10)
+ADHESIVE_MAX_1_0 = 40.0  # (1.0.0 line 1167; the game files' 40)
 
 
 def adhesive_stationary_model(main: Skill | None, main_types: set[str], supports: Iterable[str],
@@ -17113,6 +17116,7 @@ def adhesive_stationary_model(main: Skill | None, main_types: set[str], supports
     whole = min(ADHESIVE_MAX_1_0, ADHESIVE_PER_SECOND_1_0 * math.floor(fuse + 1e-9))
     less = min(ADHESIVE_MAX_1_0, ADHESIVE_PER_SECOND_1_0 * max(0.0, math.floor(fuse + 1e-9) - 1))
     smooth = min(ADHESIVE_MAX_1_0, ADHESIVE_PER_SECOND_1_0 * fuse)
+    halves = min(ADHESIVE_MAX_1_0, ADHESIVE_PER_SECOND_1_0 * math.floor(2 * fuse + 1e-9))
     mods = [line("1% more Damage", whole, skill=main.name)] if whole > 0 else []
     return mods, [{
         "label": label, "value": f"x{1 + whole / 100:.3f}", "confidence": "LOW",
@@ -17121,7 +17125,8 @@ def adhesive_stationary_model(main: Skill | None, main_types: set[str], supports
                   f"{fuse:.2f} s fuse (PoB's DetonationTime): {math.floor(fuse + 1e-9):g} whole seconds, "
                   f"{whole:g}% more (per whole second UNVERIFIED; the flight before it lands isn't modelled, so this "
                   f"is the upper reading within one step). Rows: one step less (a flight longer than the fuse's "
-                  f"fraction) x{1 + less / 100:.3f}; counted continuously x{1 + smooth / 100:.3f}"
+                  f"fraction) x{1 + less / 100:.3f}; counted continuously x{1 + smooth / 100:.3f}; 10% each half "
+                  f"second, as the stat's id says against its text, x{1 + halves / 100:.3f}"
                   + ("; Cluster Grenade's minis take the same more: their own fuse (3 s base against the primary's 2 s) "
                      "less a flight of at most 0.75 s leaves them at least as long still (whether they count as fired by "
                      "the supported skill: UNVERIFIED, read as yes)" if main.name == CLUSTER_GRENADE else "")),
@@ -20559,6 +20564,9 @@ PLAGUE_ENTRY = "model-gem46-plague-bearer-store"
 # PLAGUE_CAP_1_0_SCALE. Not counted (a GAP, MECH-A's Necrotic Poison): the nova's Necrotic Poison.
 PLAGUE_GAIN_1_0_ADD = 2.0  # (1.0.0 line 1063: 6% from 4%; provisional until the 1.0 export)
 PLAGUE_CAP_1_0_SCALE = 22886 / 15257  # (1.0.0 line 1063: 197-15257 -> 296-22886 at levels 4-20; provisional)
+# (MECHR64, an OVERCOUNT over PoB's 1.0 data: 8% stored and a cap x1.5 too high) The 1.0 game data holds both numbers itself
+# (checked: PlagueBearerPlayer in data/pob-data-1_0/game-27491293 act_dex.lua: 6, 22,886 at level 20, still + 0.1 a quality
+# point; vendor PoB 4), so the two apply over PoB's 0.5 data only.
 PLAGUE_ADDED = "PlagueBearer"
 # (MECHBB7; BUILDTEST3 bt23 via the manager 10 Dec 03:16 / 04:44 (3), an UNDERCOUNT BY CONSTRUCTION) Plague Bearer as the
 # MAIN skill: the store was filled from "the main skill's PoisonDPS", which plague_bearer zeroed (the nova's own Poisons
@@ -20601,8 +20609,9 @@ def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: floa
         return [], [{"label": label, "value": "not counted", "confidence": "MEDIUM", "entry": PLAGUE_ENTRY,
                      "basis": f"the request switches off ledger entry {PLAGUE_ENTRY}: the nova deals no damage, as in PoB"}]
     new = rules10.on()
-    gain = (number(buff.level_stats.get(PLAGUE_GAIN)) + (PLAGUE_GAIN_1_0_ADD if new else 0.0)) / 100
-    cap = number(buff.level_stats.get(PLAGUE_CAP)) * (PLAGUE_CAP_1_0_SCALE if new else 1.0)
+    old_data = new and pob_data_05()  # (MECHR64: PLAGUE_GAIN_1_0_ADD's note)
+    gain = (number(buff.level_stats.get(PLAGUE_GAIN)) + (PLAGUE_GAIN_1_0_ADD if old_data else 0.0)) / 100
+    cap = number(buff.level_stats.get(PLAGUE_CAP)) * (PLAGUE_CAP_1_0_SCALE if old_data else 1.0)
     fill = gain * max(poison_dps, 0.0)
     use_time = nova.cast_time or 1.0
     area = number(nova.level_stats.get(PLAGUE_AREA)) * 100
@@ -20655,8 +20664,9 @@ def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: floa
             "basis": (f"1.0 (1.0.0 line 1063): stores {gain:.1%} of "
                       + (source if source else f"the main skill's Poison damage on the boss (PoB's {poison_dps:,.0f} a "
                          "second, after its resistance)")
-                      + f", {fill:,.0f} a second, up to {cap:,.0f} (6% and "
-                      f"the cap x{PLAGUE_CAP_1_0_SCALE:.3f}: the note's numbers, provisional until the 1.0 export): full "
+                      + f", {fill:,.0f} a second, up to {cap:,.0f} ("
+                      + (f"6% and the cap x{PLAGUE_CAP_1_0_SCALE:.3f}: the note's numbers over PoB's 0.5 data" if old_data
+                         else "the 1.0 game data's own numbers") + "): full "
                       f"every {refill:.1f} s" + (f", faster than one use every {use_time:g} s" if capped else "")
                       + f"; released full ({reach:.1f} m"
                       + (", cast at the target)" if at_target else f", the boss {distance:.1f} m away)")
@@ -21401,6 +21411,9 @@ AG_DELAY = 1.2  # (seconds: the explosion's "Explosion occurs after 1.2 seconds"
 # (x2.025), provisional until the 1.0 gem data (11 Dec). MEDIUM at level 20 (the search's usual gem level); LOW at other
 # levels (level 1's ratios are 8 / 10 and 12 / 10: the curve between isn't in the note); and the ratio carries to any
 # flat damage PoB added to the explosion (none read for it: the lower-risk reading is the base's).
+# (MECHR64, an OVERCOUNT x1.35 / x2.03 over PoB's 1.0 data) That data holds 1.0's base itself (checked:
+# TriggeredExplosiveGrowthPlayer / PlayerTwo in data/pob-data-1_0/game-27491293 sup_int.lua: 3-5 and 5-7 at level 1 on a
+# steeper growth; vendor PoB 4-6 for both), so the ratio applies over PoB's 0.5 data only.
 MALIGNANT_GROWTH_DELAY_10, MALIGNANT_GROWTH_RADIUS_10 = 3.0, 2.5
 AG_TIER_TWO = ("Accelerated Growth II", "Malignant Growth")
 AG_TIER_ONE = ("Accelerated Growth", "Accelerated Growth I")  # (PoB 0.5's name, 1.0's)
@@ -21409,7 +21422,10 @@ AG_DAMAGE_10 = {1: (150 + 225) / (111 + 167), 2: (225 + 338) / (111 + 167)}
 
 def ag_damage_10(gems: list[dict]) -> tuple[float, str]:
     """(R10 GEM77, AUDIT66 A66-19) (the factor on PoB 0.5's explosion hit under the 1.0 rules, how) for a group's gems:
-    Malignant Growth's or tier I's level-20 ratio (AG_DAMAGE_10), 1.0 with no Accelerated Growth support enabled."""
+    Malignant Growth's or tier I's level-20 ratio (AG_DAMAGE_10), 1.0 with no Accelerated Growth support enabled, and over
+    PoB's 1.0 data, which holds the new base (MECHR64)."""
+    if not pob_data_05():
+        return 1.0, ""
     on = [g for g in gems or [] if g.get("enabled", True)]
     tier = 2 if any(g.get("name") in AG_TIER_TWO for g in on) else 1 if any(
         g.get("name") in AG_TIER_ONE for g in on) else 0
@@ -62007,17 +62023,19 @@ HERALD_EXPLOSION_METRES = 1.5  # (Explosion set: active_skill_base_area_of_effec
 # corpses of enemies it causes to explode. Now grants 10-29% increased Magnitude of Bleeding you Inflict at gem levels
 # 4-20, and no longer grants 43-59% Chance to Aggravate Bleeding." Under 1.0: herald_aggravate_cycle gives no Aggravate,
 # and while Herald of Blood is active the build's Bleeds have herald_bleed_magnitude(level)% increased Magnitude. The
-# levels between 4 and 20 aren't in the note: linear between its ends (provisional until the 11 Dec game files; one
-# table, HERALD_BLEED_MAGNITUDE_10, to replace); below 4 the note's 10% (provisional). The corpses it now leaves feed
-# corpse skills in packs only (no killable adds' corpses are read on a lone boss here: not counted).
-HERALD_BLEED_MAGNITUDE_10 = ((4, 10.0), (20, 29.0))  # (1.0.0 line 1060's ends; provisional between them)
+# corpses it now leaves feed corpse skills in packs only (no killable adds' corpses are read on a lone boss here: not
+# counted).
+# (MECHR64, an OVERCOUNT of 3 points at level 20) The 1.0 game files: herald_of_blood_bleeding_effect_granted_+% is 7 at
+# level 1 and 1 more a level to 46 at 40 (HeraldOfBloodPlayer, game-27491293 act_str.lua): 10 at level 4 as the note says,
+# but 26 at 20. The note's 29 is level 23's. The files stand; PoB maps the stat nowhere (checked: grep over the overlay's
+# SkillStatMap / act_str.lua statMaps and engine/), so this reader counts it once.
+HERALD_BLEED_STAT = "herald_of_blood_bleeding_effect_granted_+%"
+HERALD_BLEED_BASE_10, HERALD_BLEED_LEVELS_10 = 6.0, 40.0
 
 
 def herald_bleed_magnitude(level: float) -> float:
-    """(R10 MECH146) Herald of Blood's 1.0 increased Magnitude of Bleeding (%) at gem `level` (see the note above)."""
-    (lo, at_lo), (hi, at_hi) = HERALD_BLEED_MAGNITUDE_10
-    level = min(max(level, lo), hi)
-    return at_lo + (at_hi - at_lo) * (level - lo) / (hi - lo)
+    """(R10 MECH146; MECHR64: the game files) Herald of Blood's 1.0 increased Magnitude of Bleeding (%) at gem `level`."""
+    return HERALD_BLEED_BASE_10 + min(max(level, 1.0), HERALD_BLEED_LEVELS_10)
 
 
 def herald_aggravate_cycle(boss: str, chance_pct: float, reach: float,

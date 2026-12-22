@@ -13395,13 +13395,17 @@ class Assumptions:
             hob_level = max((models.number(g.get("level")) for grp in build.groups() if grp.get("enabled") is not False
                              for g in grp.get("gems") or [] if g.get("name") == models.HERALD_OF_BLOOD
                              and g.get("enabled", True)), default=20.0)
-            hob_pct = models.herald_bleed_magnitude(hob_level)
+            hob_stats = next((x.get("levelStats") or {} for x in build.call(
+                "activeSkills", levelStats=[models.HERALD_OF_BLOOD])["skills"] if x["name"] == models.HERALD_OF_BLOOD), {})
+            hob_read = number(hob_stats.get(models.HERALD_BLEED_STAT))  # (MECHR64: PoB's own level, the +levels in)
+            hob_pct = hob_read or models.herald_bleed_magnitude(hob_level)
             hand_mods = hand_mods + [models.line("1% increased Magnitude of Bleeding you inflict", hob_pct)]
             hand_notes = hand_notes + [{
                 "label": "Herald of Blood: increased Magnitude of Bleeding (1.0)*", "value": f"{hob_pct:.0f}%",
-                "basis": (f"1.0.0 notes: 10-29% at gem levels 4-20; level {hob_level:g}: {hob_pct:.1f}% (between the "
-                          "note's ends: linear, provisional until the 11 Dec game files); its Aggravate chance is gone"),
-                "confidence": "MEDIUM"}]
+                "basis": (f"{hob_pct:.0f}% at " + ("the level PoB gives it" if hob_read else f"level {hob_level:g}")
+                          + " (the 1.0 game files: 6% + 1% a level, 26% at 20; the 1.0.0 notes' 29% at 20 doesn't match "
+                          "them); its Aggravate chance is gone"),
+                "confidence": "HIGH" if hob_read else "MEDIUM"}]
         passive_mods, passive_notes = passive_models.build_models(build, inputs, texts, found, main, supports)  # (COV-B)
         hand_mods, hand_notes = hand_mods + passive_mods, hand_notes + passive_notes
         if main is not None and main.group is not None and models.MOMENTUM in supports.get(main.group, []):

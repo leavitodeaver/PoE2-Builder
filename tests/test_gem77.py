@@ -198,11 +198,12 @@ def test_malignant_growth_parts_use_their_own_boss_still_there_share():
     assert "Malignant Growth (1.0)" in notes[0]["basis"] or any("Malignant" in str(n) for n in notes)
 
 
-def test_accelerated_growth_explosions_hit_with_1_0s_base():
+def test_accelerated_growth_explosions_hit_with_1_0s_base(monkeypatch):
     """AUDIT66 A66-19, 1.0.0 lines 1162 / 1163: the explosion's level-20 base 150-225 (tier I) / 225-338 (Malignant
     Growth), from 111-167: PoB 0.5's hit x375 / 278 and x563 / 278; MEDIUM at level 20, LOW at other levels."""
     from builder.search import models
 
+    monkeypatch.setattr(models, "POB_DATA_05", True)  # (MECHR64: the note's numbers over PoB's 0.5 data only)
     two, how = models.ag_damage_10([{"name": "Malignant Growth", "level": 20}, {"name": "Vine Arrow"}])
     assert two == pytest.approx(563 / 278) and "line 1163" in how and "MEDIUM" in how
     one, how = models.ag_damage_10([{"name": "Accelerated Growth", "level": 15}])

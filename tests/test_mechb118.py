@@ -104,6 +104,7 @@ def test_plague_bearer_1_0_unscalable_hit_beside_pob(monkeypatch):
     """1.0.0 line 1063: 6% stored, cap 22886 at level 20, the hit unscalable: PoB's nova at 0, the stored amount beside
     PoB's total following the what-if's PoisonDPS, through the boss's Armour."""
     monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", True)  # (MECHR64: the note's numbers over PoB's 0.5 data only)
     buff, nova = _plague()
     mods, notes = models.plague_bearer_model(buff, nova, 10_000.0, radius=1.8, distance=2.0, boss_radius=1.0,
                                              boss_armour=8000.0)
@@ -128,6 +129,7 @@ def test_plague_bearer_1_0_unscalable_hit_beside_pob(monkeypatch):
 
 def test_plague_bearer_1_0_capped_by_cast_time_is_fixed(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", True)  # (MECHR64: the note's numbers over PoB's 0.5 data only)
     buff, nova = _plague(cap=100.0)
     mods, _ = models.plague_bearer_model(buff, nova, 1e6, radius=1.8, distance=1.0)
     added = next(m for m in mods if m.get("kind") == "Derived")
