@@ -2157,19 +2157,15 @@ def skill_defence_fields(name: str | None = None) -> list[dict]:
 # a boss area (checked: grep of bosses.py / boss_hits.py for area, radius, centre: none places a BOSS skill's area;
 # still_there / relocations place the PLAYER's effects); the reader is MECH-B's models.area_catch (minion catches),
 # which read every area at you before this. The worst case has no skill list of its own: None.
-_AREA_CENTRES: dict | None = None
+_AREA_CENTRES: dict | None = None  # (a test's stand-in for the file)
 AREA_CENTRE_ROWS = ("headline", "at the boss")
 
 
 def area_centre_rows(name: str | None = None) -> dict:
     """{skill id: {"origin", "delay_ms", "monster", "reach"}} for the preset ({} for none)."""
-    global _AREA_CENTRES
-    if _AREA_CENTRES is None:
-        import json
-        from pathlib import Path
-        path = Path(__file__).resolve().parent.parent / "data" / "boss_area_centres.json"
-        _AREA_CENTRES = json.loads(path.read_text(encoding="utf-8"))["presets"]
-    return _AREA_CENTRES.get(name or DEFAULT, {})
+    from builder.data import boss_tables  # (MECHR60: under the rules in force)
+    table = _AREA_CENTRES if _AREA_CENTRES is not None else boss_tables.presets("boss_area_centres")
+    return table.get(name or DEFAULT, {})
 
 
 def area_centre(name: str | None, skill_id: str, apart: float,

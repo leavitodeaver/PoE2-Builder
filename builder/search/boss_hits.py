@@ -393,23 +393,29 @@ READINGS = ("headline", "harsh", "low")
 # A red-flash hit over NUKE_OVER x the preset's biggest ordinary hit is a nuke (the Arbiter of Ash's Flame Seed and
 # Bullet Hell High, 28,825 Fire raw; the Fell Serpent's Flesh Bubble Explosion; the King's Bug Bomb impact): made to be
 # walked out of, not tanked. hit_sizes leaves them out and nuke_hits gives them their own row (LOW: the 3x line is ours).
+# (MECHR60, FRESH_AUDIT C6) made again from the 1.0 files (27491293): Kulemak's triggered slam is 80% (was 100%) and he has
+# a second one at 150%; the Aberration's Verisium Wall monster (x4.0) is gone and its basic attack is the boss's own (x3.2).
+# Kulemak's average Physical hit +0.7%, the Aberration's -1.4%, no preset's biggest hit moves. MeleeAtAnimationSpeedBoss
+# (the Raven Trickster, the Aberration, Kulemak, both Atziris) stays at x1.8: its stat set reads x1.0 (what poe2db prints)
+# but seven more sets go with it, x0.4 to x1.8, the same in 26744644 and 27491293. The strongest is stored; which part a
+# swing uses is not in the tables (LOW, the harder reading).
 # The readings per part: headline x0.65 x the level's more on every Elemental (x4) / Chaos (x2) part; harsh without the
 # 0.65; low with the level's more only on parts converted from Physical (base elemental spells none, PoE1's rule).
 # Types the RESEARCH13 count (HIT_TABLE) gives no skill stay at 0, so the hit sizes and the type shares agree (the
 # King's toads' Fire: not counted, LOW).
 NUKE_OVER = 3.0
 _SKILL_HITS: dict | None = None
+_SKILL_HITS_RULES: bool | None = None  # (MECHR60: the rules _SKILL_HITS was read under; builder/data/boss_tables.py)
 
 
 def skill_hits(name: str | None = None, adds: bool = False) -> list[dict]:
     """The preset's damaging skills from builder/data/boss_skill_hits.json ([] for a name it doesn't hold); with `adds`,
     instead its adds' hits (rows marked "add": the Royal Acolytes' explosion, MECHC34), which aren't the boss's own."""
-    global _SKILL_HITS
-    if _SKILL_HITS is None:
-        import json
-        from pathlib import Path
-        path = Path(__file__).resolve().parent.parent / "data" / "boss_skill_hits.json"
-        _SKILL_HITS = json.loads(path.read_text(encoding="utf-8"))["presets"]
+    global _SKILL_HITS, _SKILL_HITS_RULES
+    from builder import rules10
+    if _SKILL_HITS is None or _SKILL_HITS_RULES not in (None, rules10.on()):
+        from builder.data import boss_tables
+        _SKILL_HITS, _SKILL_HITS_RULES = boss_tables.presets("boss_skill_hits"), rules10.on()
     return [r for r in _SKILL_HITS.get(name or DEFAULT_BOSS, []) if bool(r.get("add")) == adds]
 
 

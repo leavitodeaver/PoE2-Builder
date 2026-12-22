@@ -4752,5 +4752,51 @@
 }
 }
 ]
+},
+"_source_10": "MECHR60 (21 Dec 2026): the same method over game 27491293 (1.0); builder/data/boss_tables.py merges these over \"presets\" under the 1.0 rules. Kulemak's triggered slam 80% of base (was 100%) and a new one at 150%; the Aberration's Verisium Wall monster (x4.0) is gone, so its basic attack is the boss's own (x3.2)",
+"presets_10": {
+ "Vessel of Kulemak": {
+  "MASKulemakMeleeTriggeredSlam": {
+   "id": "MASKulemakMeleeTriggeredSlam",
+   "monster": "KulemakBoss",
+   "kind": "Attack",
+   "red": false,
+   "nuke": false,
+   "hit": {
+    "Physical": [
+     1505.2,
+     "attack"
+    ]
+   }
+  },
+  "GAKulemakMeleeTriggeredSlam": {
+   "id": "GAKulemakMeleeTriggeredSlam",
+   "monster": "KulemakBoss",
+   "kind": "Attack",
+   "red": false,
+   "nuke": false,
+   "hit": {
+    "Physical": [
+     2822.3,
+     "attack"
+    ]
+   }
+  }
+ },
+ "The Aberration": {
+  "MeleeAtAnimationSpeedBoss": {
+   "id": "MeleeAtAnimationSpeedBoss",
+   "monster": "CyclopsSpiderBoss",
+   "kind": "Attack",
+   "red": false,
+   "nuke": false,
+   "hit": {
+    "Physical": [
+     2037.1,
+     "attack"
+    ]
+   }
+  }
+ }
 }
 }

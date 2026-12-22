@@ -44,12 +44,16 @@
     one x1.6), Xesht / the Trialmaster unique melee x2, Arbiter of Ash fire melee x2, the Aberration mortar x1.4,
     Atziri blood spear pulse x1.5; Olroth's slam x0.5 and aftershocks x0.3, the Trialmaster's nova / omega explosion /
     tether spike x0.5. Applied to every boss hit on a minion (the Life walk, Bone Offering's thresholds, Offering
-    spikes, zombies), not on totems (UNVERIFIED that totems are spared: kept as before). UNVERIFIED: whether the
-    bosses' own monster Mods carry MonsterDamageVersusPlayerMinions* (MonsterVarieties not extracted). Builds it moves:
+    spikes, zombies), not on totems (UNVERIFIED that totems are spared: kept as before). The 14 preset bosses' own
+    monster Mods hold no such stat (checked, MECHR60: every *Mods column of their MonsterVarieties rows, by the mods'
+    stats, 26744644 and 27491293). 1.0 (MECHR60; game 27491293; an OVERCOUNT of minion survival before): all eight parts
+    of MeleeAtAnimationSpeedBoss, the basic attack of the Raven Trickster, the Aberration, Kulemak and both Atziris, now
+    hold 100 (x2; none in 0.5), and Atziri's blood spear pulse no longer holds its 50 ("presets_10" in the file). Builds it moves:
     minion builds against those presets (more deaths on the King, Xesht, Arbiter of Ash, Trialmaster melee, Atziri,
     the Aberration; fewer on Olroth): minion damage alive-share, on-death readers.
   sources: ["builder/search/models.py (BOSS_MINION_PENALTY note, boss_minion_penalty, minion_boss_kills' minion)",
-            "builder/data/boss_minion_penalty.json", "builder/search/assumptions.py (totem_boss_kills: minion=False)"]
+            "builder/data/boss_minion_penalty.json", "builder/data/boss_tables.py",
+            "builder/search/assumptions.py (totem_boss_kills: minion=False)"]
   status: proposed
 
 - id: model-mechb112-ice-armour

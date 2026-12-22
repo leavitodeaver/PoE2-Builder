@@ -59433,18 +59433,14 @@ MINION_AREA_ROWS = (MINION_AREA_BONE_AT_BOSS, MINION_AREA_AT_YOU)
 # independent of the boss's areas catching it (minion_boss_kills' `routed`). POE2_COMPANION_ROUTED=0: the old reading.
 COMPANION_ROUTED = os.environ.get("POE2_COMPANION_ROUTED", "1") != "0"
 MINION_BOSS_KILLS_STAT = "_minion_boss_kills"  # stats key: {minion skill: (deaths a second per minion, how)}
-_BOSS_AREAS: dict | None = None
+_BOSS_AREAS: dict | None = None  # (a test's stand-in for the file)
 
 
 def boss_skill_areas(preset: str) -> dict:
     """{skill id: its area row} for boss preset `preset` from builder/data/boss_skill_areas.json ({} for none)."""
-    global _BOSS_AREAS
-    if _BOSS_AREAS is None:
-        import json
-        from pathlib import Path
-        path = Path(__file__).resolve().parent.parent / "data" / "boss_skill_areas.json"
-        _BOSS_AREAS = json.loads(path.read_text(encoding="utf-8"))["presets"]
-    return _BOSS_AREAS.get(preset, {})
+    from builder.data import boss_tables  # (MECHR60: under the rules in force)
+    table = _BOSS_AREAS if _BOSS_AREAS is not None else boss_tables.presets("boss_skill_areas")
+    return table.get(preset, {})
 
 
 def _strip_share(half: float, radius: float) -> float:
@@ -60412,24 +60408,20 @@ def with_guard(defence: dict | None, amount: float) -> dict:
 # minion_boss_kills (its Life walk, Bone Offering's thresholds, Offering spikes), not on a totem (`minion` False:
 # totems are not minions: KeywordPopups Totem, "Totems are not Minions", so a "vs player minions" stat skips them,
 # MEDIUM-HIGH (checked MECHD27; the stat has no text of its own); the lower reading of their deaths kept, as before).
-# Whether the bosses' own monster Mods carry MonsterDamageVersusPlayerMinions* is UNVERIFIED (MonsterVarieties not
-# extracted): not applied. The type of "+%_final" read as a plain more / less multiplier (MEDIUM: the game's _final
+# (MECHR60; an OVERCOUNT of minion survival under 1.0) 1.0 (27491293) puts the stat at 100 on all eight parts of
+# MeleeAtAnimationSpeedBoss, the basic attack of the Raven Trickster, the Aberration, Kulemak and both Atziris (none in
+# 26744644): x2 against your minions. Atziri's blood spear pulse lost its 50. The rest are unchanged.
+# The bosses' own monster Mods carry no MonsterDamageVersusPlayerMinions* (checked, MECHR60: every *Mods column of the 14
+# preset bosses' MonsterVarieties rows, 26744644 and 27491293, for a mod id holding "inion"). The type of "+%_final" read as a plain more / less multiplier (MEDIUM: the game's _final
 # convention).
-_BOSS_MINION_PENALTY: dict | None = None
+_BOSS_MINION_PENALTY: dict | None = None  # (a test's stand-in for the file)
 
 
 def boss_minion_penalty(preset: str) -> dict[str, float]:
     """(MECHB112) {boss skill row id: its damage +% (final) against player minions} for preset `preset`."""
-    global _BOSS_MINION_PENALTY
-    if _BOSS_MINION_PENALTY is None:
-        import json
-        from pathlib import Path
-        path = Path(__file__).resolve().parent.parent / "data" / "boss_minion_penalty.json"
-        try:
-            _BOSS_MINION_PENALTY = json.loads(path.read_text(encoding="utf-8"))["presets"]
-        except OSError:
-            _BOSS_MINION_PENALTY = {}
-    return _BOSS_MINION_PENALTY.get(preset, {})
+    from builder.data import boss_tables  # (MECHR60: under the rules in force)
+    table = _BOSS_MINION_PENALTY if _BOSS_MINION_PENALTY is not None else boss_tables.presets("boss_minion_penalty")
+    return table.get(preset, {})
 
 
 # (MECHB115; RESEARCH96's tamed-beast object mods note (a), research	amed-beast-object-mods-player-twins-r96.md,
