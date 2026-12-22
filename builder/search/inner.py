@@ -90,6 +90,7 @@ from builder.search.tree import Tree
 from builder.search import tree as tree_module  # (SEARCHB35: MANA_FIRST_REJUDGE)
 from builder.search.usage import ANCESTRAL_BOND, Usage
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
+from builder.search import play_state  # (SEARCHB44: the delivered play, carried in the code)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
 
 KICK_TREE_POINTS = (6, 16)
@@ -1927,7 +1928,8 @@ class Search:
         build.phase = "seed"
         filters = ctx.compiled.filters
         seed_xml = codes.decode(ctx.request.seed_code)
-        loaded = build.call("loadXml", xml=seed_xml)
+        play = play_state.of_xml(seed_xml)  # (SEARCHB44: the play a tool-made code carries; put on before the resolve below)
+        loaded = build.call("loadXml", xml=play_state.without(seed_xml))
         # (PARSE2) an item whose base this engine's PoB data lacks: PoB's load drops it silently (ItemsTab.lua 1276);
         # each is now said, with its slot and base (the bridge's skippedItems)
         self.seed_notes.extend(import10.skipped_item_notes(loaded))
@@ -2087,6 +2089,12 @@ class Search:
         self.problems += [f"required passive {n} isn't reachable" for n in self.tree.allocate_required(sk.class_name)]
         if trimmed := self.tree.trim_to_budget():
             notes.append(f"removed {trimmed} passive(s) over a level {ctx.level} character's points")
+        if play:
+            # (SEARCHB44, an UNDERCOUNT) a Continue run's or pasted tool code's start is the build as it was DELIVERED: without
+            # its play run1fixed's 98,919 read 81,714, the floor the run is held to (play_state's note)
+            dropped = play_state.put(self, play)
+            notes.append("started from the play this code was delivered with (" + play_state.words(play).rstrip(".") + ")"
+                         + (f"; not kept, no use of it here: {', '.join(dropped)}" if dropped else ""))
         self.resolve()
         self.gems.choose_active_skill()
         if quests:
@@ -8691,11 +8699,14 @@ def heartbeat(report: Any, build: "Build") -> Callable[[Any], None] | None:
 FRESH_PRESS = os.environ.get("POE2_SEARCH_FRESH_PRESS", "1") != "0"
 
 
-def apply_press_choices(search: "Search", press: dict) -> list[str]:
+def apply_press_choices(search: "Search", press: dict, play: dict | None = None) -> list[str]:
     """(FINALIZE5) Put the delivered press choices `press` on `search`'s objective (Search.press_sync keeps those whose
     skill has a press row here) and settle the build on them (to rest, DISTANCE_SETTLES at most), then the Life and
-    uptime weighting, as finalize's last steps run. Returns the names it couldn't keep (no press row in this build)."""
+    uptime weighting, as finalize's last steps run. Returns the names it couldn't keep (no press row in this build).
+    (SEARCHB44) `play`: the rest of the delivered play (play_state.of_xml), the boss distance first, put on with them."""
     build = search.build
+    if play:
+        play_state.put(search, {**play, "press": dict(press)})
     setattr(build.objective, PRESS_CHOICES, dict(press))
     search.press_sync()
     kept = press_choices(build)
@@ -8784,8 +8795,12 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
     fresh.weigh_uptimes()
     if fresh.gems.refresh_infused():
         fresh.weigh_uptimes()
-    if press is not None and FRESH_PRESS and press != press_choices(build):  # (FINALIZE5: the delivered play)
-        fresh.press_dropped = apply_press_choices(fresh, press)
+    play = play_state.of_xml(xml) if FRESH_PRESS else None  # (SEARCHB44: the whole delivered play, from the code itself)
+    if press is None and play:
+        press = play.get("press") or {}
+    if press is not None and FRESH_PRESS and (press != press_choices(build)  # (FINALIZE5: the delivered play)
+                                              or (play and {**play, "press": press} != {"press": {}, **play_state.read(fresh)})):
+        fresh.press_dropped = apply_press_choices(fresh, press, play) if play else apply_press_choices(fresh, press)
         if out is not None:
             out["press_dropped"] = list(fresh.press_dropped)
     return build.objective.dps(build.stats)
@@ -10693,6 +10708,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
 
     if note := quest_nodes.note(facts.get("passives") or []):
         xml = codes.with_note(xml, note)
+    xml = play_state.write(xml, play_state.read(search))  # (SEARCHB44: the delivered play, which PoB's XML can't hold)
     code = codes.encode(xml)
     # (PBEXPORT10, the manager 18 Dec 03:51) the code the user copies into PoB: without the tool-only item lines real PoB
     # can't read (codes.user_xml); `code` keeps them for the reload check, rescoring and continuing a search. (06:01) A
