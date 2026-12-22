@@ -17,7 +17,9 @@
     off); else up min(1, uses/s x 12 s) (4 s to Detonation, then each pulse's 8 s Exposure), the build's own casts.
     Not counted (an undercount, labelled): the growth of 2% a pulse up to 50% (no pulse interval in the game files'
     stats (26476662: FrostBombPlayer's set, Stats ids with frost_bomb / pulse_frequency), PoB's data, poe2db or the
-    patch notes; routed to RESEARCH).
+    patch notes; routed to RESEARCH). GEM14 counts it since (a pulse every 0.5 s, LOW). MECHR60, 1.0 (game 27491293): the
+    first pulse is 30%, not 20% (the 2% a pulse and the 50% cap unchanged), so one bomb ends at 46%; PoB applies the
+    data's 30 and the model scaled it from 20, giving 54% (an OVERCOUNT, fixed: models.FROST_BOMB_BASE_10).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (FrostBombPlayer)",
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/frost_bomb.lua",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 2477-2482",

@@ -47,18 +47,16 @@ def test_own_share_is_one_less_mech_bs_boss_share(monkeypatch):
 
 def test_mech_bs_boss_share_reads_the_boss_table(monkeypatch):
     """(1cf803ad's own test lives in MECH-B's test_mechb93.py, not on main: this one covers the function here)"""
-    def deaths(skills, main, stats, sacrifice_only=False):
+    def deaths(skills, main, stats, sacrifice_only=False, out=None):
         boss = sum(v[0] for v in (stats.get(models.MINION_BOSS_KILLS_STAT) or {}).values())
+        if out is not None:
+            out["boss_share"] = boss / (0.1 + boss)
         return 0.1 + boss, ""
     monkeypatch.setattr(models, "minion_deaths", deaths)
     stats = {models.MINION_BOSS_KILLS_STAT: {"Summon Skeletal Warriors": (0.3, "x")}}
-    # (TRAIN 166 merge: bbedcb23 ships WITH MECH-B's c1dfa0eb (= MECHB95's c57719e5), whose share reads each kill rate
-    # back from minion_deaths' revival cap, k = N rate / (N - T rate); 0.75 was the first reading's 1 - own / total, on
-    # ramp1's 3a5415aa body)
-    n, t = 4.0, models.revive_seconds([_reviving()])[0]
-    def back(rate):
-        return n * rate / (n - t * rate)
-    assert models.minion_death_boss_share([_reviving()], None, stats) == pytest.approx(1 - back(0.1) / back(0.4))
+    # (TRAIN 166 merge: MECHB95 read each kill rate back from minion_deaths' revival cap; MECHR60: minion_deaths gives the
+    # boss's share itself, worked out from the field both kinds of kill share)
+    assert models.minion_death_boss_share([_reviving()], None, stats) == pytest.approx(0.75)
     assert models.minion_death_boss_share([_reviving()], None, {}) == 0.0
 
 

@@ -586,6 +586,13 @@ def fold_skill_parts(request: BuildRequest, data: GameData) -> tuple[BuildReques
     from builder.data import skill_parts
 
     by_lower = {part.lower(): (part, gem) for part, gem in skill_parts.part_names(data.active_skills).items()}
+    # (MECHR61, THE USER 14 Dec, "every granted skill must be choosable") the name an item's "Grants Skill" line uses, where
+    # the gem list has another (PoB's baseTypeName: The Last Lament's "Compose Requiem" is gem Requiem, Penance's "Load
+    # Graven Stakes" Graven Stakes, a Sceptre's "Skeletal Warrior Minion" Skeletal Warrior), was refused as unknown
+    called = {alias.lower(): (alias, g["name"]) for g in data.gems
+              if not g["support"] and (alias := g.get("baseTypeName")) and alias != g["name"] and "{" not in alias
+              and not g["name"].startswith("[")}
+    by_lower = {**called, **by_lower}
     if not by_lower:
         return request, []
     real = {name.lower() for name in data.active_skills}
@@ -596,8 +603,9 @@ def fold_skill_parts(request: BuildRequest, data: GameData) -> tuple[BuildReques
         if key in real or key not in by_lower:
             return name
         part, gem = by_lower[key]
-        issues.append(Issue("warning", field_name, f"{part} is part of {gem} (it comes with it and can't be had apart), "
-                            f"so this request {verb} {gem}."))
+        issues.append(Issue("warning", field_name, f"{part} is the name items use for {gem}, so this request {verb} {gem}."
+                            if called.get(key) == (part, gem) else
+                            f"{part} is part of {gem} (it comes with it and can't be had apart), so this request {verb} {gem}."))
         return gem
 
     def folded(names: list[str], field_name: str, verb: str) -> list[str]:

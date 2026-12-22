@@ -122,7 +122,8 @@ def test_a_ferocious_roar_is_a_rage_source_for_furious_slams_enraged_part():
                  level_stats={"bear_warcry_gain_X_centirage_per_enemy_power": 200})
     assert a.gated_set_share("Furious Slam", [], set(), main=slam, skills=[slam])[0] == 0.0  # (no source: 0, as before)
     share, how = a.gated_set_share("Furious Slam", [], set(), main=slam, skills=[slam, roar], power=20)
-    assert share == pytest.approx(40 / 8.0 / (models.FURIOUS_RAGE_A_SLAM * 1.0)) and "Ferocious Roar" in how
+    # (MECHR59: once a cast + cooldown, 1.0 line 854)
+    assert share == pytest.approx(40 / 8.5 / (models.FURIOUS_RAGE_A_SLAM * 1.0)) and "Ferocious Roar" in how
     warcry = Skill("Infernal Cry", 2)  # (the roar triggers a socketed Warcry instead: no Rage of its own)
     assert a.gated_set_share("Furious Slam", [], set(), main=slam, skills=[slam, roar, warcry], power=20)[0] == 0.0
 

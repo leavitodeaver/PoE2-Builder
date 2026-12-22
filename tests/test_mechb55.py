@@ -42,7 +42,7 @@ def _stub(main, groups, uses, rows, lightning=0.0, made=()):
         return {n: uses[n] for n in names if n in uses}
     stub._group_uses = group_uses
     stub._chosen_use = lambda name: 0.0
-    stub._infusion_supply = lambda lines, bomb=False: ({"Fire": 0.0, "Cold": 0.0, "Lightning": lightning, "Any": 0.0},
+    stub._infusion_supply = lambda lines, bomb=False, elements=None: ({"Fire": 0.0, "Cold": 0.0, "Lightning": lightning, "Any": 0.0},
                                                       list(made))
     return stub
 

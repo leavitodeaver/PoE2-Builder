@@ -18,7 +18,7 @@
     Command scored 0. Read: PoB's hit with Mad Flight chosen (bridge.minionSkillHit: AverageDamage, Cooldown, Duration),
     floor(Duration / 0.12) hits a flight (41; 42 a row), x the share of the 5 s the boss stays inside the placed 2.2 m area (bosses.stay_share: AUDIT61 A61-8, RESEARCH95 R95-16; a still boss all 5 s a row; outside the mirrors 0, a row);
     presses simulated over the real fight: the cooldown up AND 10 ravens in the flock (joins from the flock's interval
-    with the boss in Presence + adds slain), from 0 (BANK1; carried-in a row); the flock's mean from the same
+    with the boss in Presence + adds slain), from a full flock carried in (MECHR60; from 0 a row); the flock's mean from the same
     simulation (raven_flock_model's `flight`); the 1 s Command cast as player time; a button press. Rows: 42 hits,
     carried-in, save to a full flock then press at 30, outside the mirrors, never pressed. NOT counted (named):
     Puppet Master stacks from these presses; whether the minion's attack speed shortens the tick (UNVERIFIED, fixed).

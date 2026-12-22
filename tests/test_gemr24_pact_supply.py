@@ -17,8 +17,10 @@ from builder.search import r10_gemr1 as g
 def test_supply_bounds_the_minion_share():
     f, k, supply = g.pact_supply(1.4, 0.13, 2000.0, 0.0, 1.0, 7.5)
     assert k == 8.0  # (ceil(1 / 0.13))
-    assert supply == pytest.approx(8 / 7.5)
-    assert f == pytest.approx((8 / 7.5) / 1.4)
+    # (MECHR60) 8 casts at 1.4 a second, the last kills it 5 s after the first, then 7.5 s with none to cast at (before: 8 a
+    # 7.5 s, casts landing on a dead minion)
+    assert supply == pytest.approx(8 / (7 / 1.4 + 7.5))
+    assert f == pytest.approx(supply / 1.4)
 
 
 def test_supply_is_whole_when_plenty_of_minions():
@@ -70,7 +72,7 @@ def _run(minions, name="Dark Pact", pct=13.0, speed=1.4, life=5000.0):
 def test_dark_pact_one_minion_is_bounded_and_the_rest_is_self():
     mods, notes = _run([("Raise Zombie", 8000.0, 1.0, 7.5, 50.0, 0.0)])
     by = {(m["name"], m["type"]): m for m in mods if m.get("kind") != "Derived"}
-    f = (8 / 7.5) / 1.4
+    f = 8 / (7 / 1.4 + 7.5) / 1.4
     base = sum(models.PACT_DAMAGE["Dark Pact"][20]) / 2
     added, more_pct, expected = g.pact_mix(base, 0.13 * 8000.0, 650.0, 100.0, f)
     assert by[("ChaosMin", "BASE")]["value"] == pytest.approx(added, abs=0.01)
@@ -87,7 +89,7 @@ def test_abyssal_pact_rest_is_base_only():
     mods, notes = _run([("Raise Zombie", 8000.0, 1.0, 7.5, 0.0, 0.0)], name="Abyssal Pact", pct=20.0)
     by = {(m["name"], m["type"]): m["value"] for m in mods if m.get("kind") != "Derived"}
     k = models.pact_casts_per_kill(0.2, 8000.0, 0.0, 1.4)
-    f = (k / 7.5) / 1.4
+    f = k / ((k - 1) / 1.4 + 7.5) / 1.4
     assert by[("PhysicalMin", "BASE")] == pytest.approx(f * 1600.0, abs=0.01)
     assert ("Damage", "MORE") not in by
 

@@ -391,8 +391,11 @@
   notes: >-
     MECHB83 (AUDIT47 A47-3, an UNDERCOUNT up to x2.5: every build scored 0 ravens): models.py ~36805-36870 sets PoB's
     Multiplier:MistRavenCount, which only its box set before. COV66's computed box list (coverage.box_only_vars) sees it
-    set by this model.
-  sources: ["builder/search/models.py (RAVEN_ENTRY, RAVEN_INTERVAL_STAT, raven_mean)"]
+    set by this model. MECHR60 (FRESH_AUDIT C1, an UNDERCOUNT): the fight starts with the flock carried in from the map
+    (30, the game's BuffLimit), as every banked resource (bank.CARRY_IN, the manager's 30 Nov ruling; R76-5 the same for
+    ravens, MEDIUM-LOW); from 0 is a row. Before, this model alone read its switch's default as off.
+  sources: ["builder/search/models.py (RAVEN_ENTRY, RAVEN_INTERVAL_STAT, raven_mean)",
+            "scratch/manager/research/spiraling-conspiracy-ravens-r76.md"]
   status: proposed
 
 - id: model-mechb84-on-death-rows

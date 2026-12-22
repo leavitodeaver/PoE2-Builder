@@ -1045,6 +1045,8 @@ class Run:
             if (warning := NAMED_MAIN_WARNINGS.get(central)) and f"WARNING: {warning}." not in self.notes:
                 self.notes.insert(0, f"WARNING: {warning}.")
             return enumerate_skeletons(self.ctx, [central])
+        if self.ctx.ascendancy_conflict:  # (MECHR61: nothing to screen: no ascendancy can have all that's required)
+            return [], [self.ctx.ascendancy_conflict]
         skills = candidate_skills(self.ctx)
         minion_main = screen_rank.minion_main_wanted(self.request)  # (SEARCHD12; THE USER 9 Dec: a minion-damage main)
         if minion_main:
@@ -1071,7 +1073,8 @@ class Run:
                                   "(a spell beside it would leave them unused).")
             skills = kept
         self.emit("status", message=f"Screening {len(skills)} skills as the central skill")
-        ascendancy = self.ctx.compiled.filters.ascendancies[0] if self.ctx.compiled.filters.ascendancies else None
+        # (MECHR61: the first that can have every required passive and granted skill, Context.ascendancies)
+        ascendancy = self.ctx.ascendancies[0] if self.ctx.ascendancies else None
         screen = []
         required = required_items.required_hand_items(self.ctx)
         for skill in skills:

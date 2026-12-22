@@ -14,7 +14,8 @@ def side(**row):
     return {2: {"index": 2, "name": "Frost Bomb", "speed": 1 / 6, "cooldown": 6.0, "_press": None, **row}}
 
 
-def test_short_fuse_two_leaves_one_small_pulse():
+def test_short_fuse_two_leaves_one_small_pulse(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHR60: 0.5's numbers; 1.0's: test_mechr60_numbers10)
     # PoB's DetonationTime 4 x (1 - 0.8) = 0.8 s: one small pulse, 22% (the forum's count), not 36%
     assert models.frost_bomb_magnitude(1 / 6, fuse=0.8) == (22.0, 1)
     mods, notes = models.frost_bomb_exposure_model([MAIN, BOMB], STILL, MAIN, side(detonationTime=0.8, durationMod=1.0),
@@ -24,11 +25,13 @@ def test_short_fuse_two_leaves_one_small_pulse():
     assert "Short Fuse" in notes[0]["play"]
 
 
-def test_long_fuse_two_adds_pulses():
+def test_long_fuse_two_adds_pulses(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHR60: 0.5's numbers; 1.0's: test_mechr60_numbers10)
     assert models.frost_bomb_magnitude(1 / 6, fuse=6.8) == (46.0, 13)
 
 
-def test_overabundance_shortens_the_exposure_so_it_ramps_again():
+def test_overabundance_shortens_the_exposure_so_it_ramps_again(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHR60: 0.5's numbers; 1.0's: test_mechr60_numbers10)
     # 8 s x 0.5 = 4 s: a 6 s cooldown no longer holds it; each window a 4 s ramp (28% on average) then 4 s at 36%
     mods, notes = models.frost_bomb_exposure_model([MAIN, BOMB], STILL, MAIN, side(detonationTime=4.0, durationMod=0.5),
                                                    boss_level=82)

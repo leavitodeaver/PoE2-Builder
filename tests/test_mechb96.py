@@ -124,7 +124,8 @@ def test_each_reviving_copy_dies_at_its_own_boss_rate_not_a_pooled_one():
     boss = {("Summon Skeletal Warriors", 3): (0.05, "melee"), ("Summon Skeletal Snipers", 4): (0.005, "ranged")}
     stats = {"Speed": 1.0, models.MINION_BOSS_KILLS_STAT: boss}
     copies = models.minion_alive_copies([melee, ranged, main], main, stats, [melee, ranged], 0.0)
-    t = models.RESUMMON_SECONDS
+    t = models.shared_wait(8, 4 * 0.05 + 4 * 0.005, models.RESUMMON_SECONDS)  # (MECHR60: both wait on one timer)
+    assert t > models.RESUMMON_SECONDS
     assert copies[("Summon Skeletal Warriors", 3)][0] == pytest.approx(1 / (1 + 0.05 * t))
     assert copies[("Summon Skeletal Snipers", 4)][0] == pytest.approx(1 / (1 + 0.005 * t))
     mods, notes = models.minion_alive_model([melee, ranged, main], main, stats)
@@ -137,7 +138,7 @@ def test_each_reviving_copy_dies_at_its_own_boss_rate_not_a_pooled_one():
     alike = models.minion_alive_copies([melee, ranged, main], main, {**stats, models.MINION_BOSS_KILLS_STAT: same},
                                        [melee, ranged], 0.0)
     rate = models.minion_deaths([melee, ranged, main], main, {**stats, models.MINION_BOSS_KILLS_STAT: same})[0]
-    pooled = 1 - rate * t / 8
+    pooled = 1 - rate * models.shared_wait(8, 8 * 0.02, models.RESUMMON_SECONDS) / 8
     assert all(a == pytest.approx(pooled) for a, _, _ in alike.values())
 
 
@@ -151,9 +152,12 @@ def test_a_copys_own_revival_and_the_builds_own_kills_by_count():
     copies = models.minion_alive_copies([slow, fast, sacrifice, detonate], detonate, stats, [slow, fast], 0.0)
     rate = models.minion_deaths([slow, fast, sacrifice, detonate], detonate, stats)[0]
     pool_t = models.revive_seconds([slow, fast])[0]
-    own = 8 * rate / (8 - pool_t * rate)  # (the attempted kills read back through the pooled cap)
+    deaths, wait, _ = models.shared_field(8, 0.0, 1.0, pool_t, steady=1.0)  # (MECHR61: one corpse a use, an even pace)
+    assert deaths == pytest.approx(rate)
+    own = 8 * deaths / (8 - deaths * wait)  # (the kills on a living minion: the deaths over the living ones)
+    held = wait / pool_t  # (MECHR60: how much longer the shared timer keeps them waiting)
     for key, n, t in ((("Summon Skeletal Warriors", 3), 6, models.RESUMMON_SECONDS / 0.6),
                       (("Summon Skeletal Snipers", 4), 2, models.RESUMMON_SECONDS)):
         lam = own / 8
-        assert copies[key][0] == pytest.approx(1 / (1 + lam * t)) and copies[key][1] == n
+        assert copies[key][0] == pytest.approx(1 / (1 + lam * t * held)) and copies[key][1] == n
     assert copies[("Summon Skeletal Warriors", 3)][0] < copies[("Summon Skeletal Snipers", 4)][0]

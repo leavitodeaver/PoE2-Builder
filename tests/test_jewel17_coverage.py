@@ -33,10 +33,21 @@ def test_one_skeleton_shared_revive_cycle():
     assert abs(_more(mods, "BuffEffect")[0]["value"] + 20) < 1e-3
 
 
-def test_many_skeletons_cycle_matches_danse_form():
-    mods, notes = models.offering_target_model([_offering(), _skel(4)], {1: []}, [], {SOUL: 6.0})
-    share = 4 * 6 / max(4 * 6, 3 * 6 + 7.5)
+def test_many_skeletons_share_one_revive_timer():
+    # (MECHR60's one revive timer; the old form gave each dead Skeleton its own) 4 Skeletons, a 2 s spike each: they die at
+    # 0, 2, 4 and 6 s, each death puts 7.5 s / its place in the row on the timer (at most 7.5 s), so it ends at 13.375 s
+    mods, notes = models.offering_target_model([_offering(), _skel(4)], {1: []}, [], {SOUL: 2.0})
+    left = 0.0
+    for place in range(1, 5):
+        left = min(max(left - 2.0, 0.0) + 7.5 / place, 7.5)
+    assert abs(6.0 + left - 13.375) < 1e-9
+    share = 4 * 2 / (6.0 + left)
     assert abs(_more(mods, "BuffEffect")[0]["value"] + 100 * (1 - share)) < 1e-3
+
+
+def test_many_skeletons_and_a_long_spike_are_always_up():
+    # a 6 s spike: the timer always brings one back before the fourth dies
+    assert models.offering_target_model([_offering(), _skel(4)], {1: []}, [], {SOUL: 6.0}) == ([], [])
 
 
 def test_enough_time_between_casts_is_full_uptime():

@@ -9,4 +9,5 @@ if [ ! -f vendor/luajit-linux/libluajit.so ] || ! command -v uv >/dev/null 2>&1;
     echo "PoE2 Builder isn't set up yet: run ./setup-linux.sh once, then ./start.sh again."
     exit 1
 fi
+export POE2_TREE="${POE2_TREE:-1.0}"  # the 1.0 tree, as "PoE2 Builder.bat" sets it (POE2_TREE=0.5 ./start.sh: the 0.5 one)
 exec uv run --no-dev --python 3.14 python -m builder.web "$@"

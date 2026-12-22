@@ -1509,5 +1509,16 @@
 "kind":"other"
 }
 }
+},
+"_source_10": "MECHR60 (21 Dec 2026): the same method over game 27491293 (1.0); builder/data/boss_tables.py merges these over \"presets\" under the 1.0 rules. The one new area skill",
+"presets_10": {
+ "Vessel of Kulemak": {
+  "GAKulemakMeleeTriggeredSlam": {
+   "kind": "area",
+   "shape": "rectangle",
+   "size_m": 6.0,
+   "width_m": 1.7
+  }
+ }
 }
 }

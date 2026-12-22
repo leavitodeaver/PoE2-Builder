@@ -179,7 +179,8 @@ def test_final_gasp_headline_keeps_the_plain_alive_share():
     share, how = a.beast_alive("Companion: X", 3)  # (auras / grounds: the plain share, the ghost a row)
     assert share == pytest.approx(0.6) and "ROWS" in how and "; ;" not in how
     acting = a.beast_life(0.6, "", 3, hits=True)[0]  # (its hits: +10 s acting a death, R99-3 (a))
-    assert acting == pytest.approx(21.25 / 28.75)
+    # (MECHR60: a Companion's own 15 s timer, 1.0.0 line 593; 60% alive = 22.5 s a life, and 10 s as a ghost)
+    assert acting == pytest.approx(32.5 / 47.5)
 
 
 # --- RESEARCH99 R99-3 (a) / (b): models.beast_life_share ---
@@ -202,7 +203,8 @@ def test_kurgal_raises_the_auras_share_too():
     a.build = type("B", (), {"minion_alive": {"Companion: X": 0.6}, "call": lambda self, *x, **k: {"skills": []}})()
     a.beast_choices = {3: {"mods": [models.KURGAL_MOD], "skill": "Companion: X"}}
     share, how = a.beast_alive("Companion: X", 3)
-    assert share == pytest.approx(22.5 / 31.5) and "Kurgal" in how
+    # (MECHR60: two lives of 22.5 s with a 1.5 s pause between them, then the Companion's own 15 s timer)
+    assert share == pytest.approx(45 / 61.5) and "Kurgal" in how
 
 
 # --- Soulflame Geysers: (MECHB118, the manager's 8 Dec ruling from R101-25b's clip) a line every 8 s burning 6 s,

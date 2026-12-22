@@ -17,7 +17,7 @@ def test_every_boss_attack_row_reads_its_monsters_own_crit():
             assert row["crit_bonus"] == 30
             if row["kind"] == "Attack" and "AttackCrit" in row["crit_how"]:
                 attacks.add(row["id"])
-    assert len(attacks) == 207  # (MECHD10's 208 less TrialmasterTetherSpike, whose kind the file doesn't hold)
+    assert len(attacks) == 208  # 1.0's (MECHR60: + Kulemak's new slam); 0.5's 207 (MECHD10's 208 less TrialmasterTetherSpike, whose kind the file doesn't hold)
     assert "MEDIUM-LOW" in bosses.skill_crit("TrialmasterTetherSpike")[1]
 
 

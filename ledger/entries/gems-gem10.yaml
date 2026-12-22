@@ -53,6 +53,8 @@
     non-main Kelari's is read against its 1 s cast, not its minion speed. GEM71 (COV72's find, an UNDERCOUNT closed):
     each explosion also carries Sandblast's active_skill_damage_+%_final_vs_unique_enemies 40 (game 26650308
     CorpseBeetleExplode; PoB maps the stat to nothing), x1.4 against the Unique boss, folded into the same line.
+    MECHR60: 1.0 holds the interval on base_cooldown_modifiable_repeat_interval_ms (1.5 s at gem level 1, 0.9 s at 20;
+    game 27491293), read first (models.KELARI_INTERVAL_STATS); before, every gem level read the 0.9 s fallback.
   sources: ["data/game-26476662/files/data/statdescriptions/specific_skill_stat_descriptions/corpse_beetles.csd",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (CorpseBeetlesPlayer), minion.lua (CorpseBeetleExplode)",
             "scratch/gem10/probe_kelari.json (POE2T2066)"]

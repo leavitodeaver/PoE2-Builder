@@ -255,7 +255,8 @@ def test_from_the_icy_brink_reads_the_real_1_0_ids():
     arsonist = Skill(models.ARSONIST, group=2, summon={"persistent": True, "duration": 0, "limit": 1})
     mods, _ = models.gem_stat_model([zombies, arsonist], main=zombies, stats={})
     got = {m["line"]: round(m["scale"], 6) for m in mods if m.get("skill") == "Raise Zombie"}
-    share = 8.0 / 30
+    deaths, wait, _ = models.shared_field(5, 0.0, 1 / 3, 7.5, steady=1 / 3)  # (one revive timer, an even pace: MECHR60 / 61)
+    share = 4 / (5 / deaths - wait)
     assert got == {"Minions Gain 1% of Damage as Extra Cold Damage": pytest.approx(40 * share, rel=1e-3),
                    "Minions Convert 1% of Physical Damage to Cold Damage": pytest.approx(100 * share, rel=1e-3)}
     needed = models.gem_stat_support_stats()

@@ -50,7 +50,10 @@ def engine():
 
 def test_pob_with_no_empowered_use_scores_rakiatas_flow_as_no_inversion(engine, monkeypatch):
     """Real PoB: Ice Nova + Rakiata's Flow against a 30% Cold resistance. With the 1.0 correction at share 0 it scores as
-    Ice Nova without the support's inversion (the support's other stats: none but its cost); at share 1 PoB's own."""
+    Ice Nova without the support's inversion (the support's other stats: none but its cost); at share 1 every hit inverts.
+    (MECHR61, 22 Dec 2026: the "every hit inverted" side was PoB's own reading of the 0.5 stat; the 1.0 gem data carries
+    only the new stat, which PoB maps to nothing, so PoB alone inverts no hit, and our correction at share 1 does. Both
+    data sets are held to what PoB does by itself.)"""
     from builder.search import conditions
 
     monkeypatch.delenv("POE2_RULES", raising=False)
@@ -75,11 +78,13 @@ def test_pob_with_no_empowered_use_scores_rakiatas_flow_as_no_inversion(engine, 
                    if s["name"] == "Ice Nova")
         old = models.number(row["supportStats"].get(conditions.INVERT_STAT))
         new = models.number(row["supportStats"].get(conditions.RAKIATA_10_STAT))
-        full = dps([])
+        alone = dps([])
+        full = dps(conditions.rakiata_empowered_mods(old, new, 1.0, "x", "Ice Nova")[0])
         none = dps(conditions.rakiata_empowered_mods(old, new, 0.0, "x", "Ice Nova")[0])
         half = dps(conditions.rakiata_empowered_mods(old, new, 0.5, "x", "Ice Nova")[0])
-        print("PROBE rakiata", {"old": old, "new": new, "plain": plain, "full": full, "none": none, "half": half})
+        print("PROBE rakiata", {"old": old, "new": new, "plain": plain, "alone": alone, "full": full, "none": none, "half": half})
         assert old == 100 or new == 100
+        assert alone == pytest.approx(full if old == 100 else plain, rel=1e-3)  # (0.5's data: every hit; 1.0's: none)
         assert full > plain * 1.5  # (30% resistance inverted: x1.3 / x0.7)
         assert none == pytest.approx(plain, rel=1e-3)
         assert half == pytest.approx((none + full) / 2, rel=1e-3)

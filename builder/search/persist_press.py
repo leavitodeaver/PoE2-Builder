@@ -255,7 +255,7 @@ _register()
 BANNER_PLACE_IDS = frozenset({"WarBannerPlayer", "DefianceBannerPlayer", "DreadBannerPlayer"})
 
 
-def placing_active(group: dict | None) -> int | None:
+def placing_active(group: dict | None, whose: str | None = None) -> int | None:
     """(MECHR59) The position of a Banner group's placing effect where another active is selected (its Persistent
     reservation half: a pasted code may select it), else None. The press is the placing's, whoever charges it:
     Assumptions.glory_uses_capped, or press_model for a pressed Full DPS group (a REQUIRED Banner: MAINRULE2), which
@@ -264,6 +264,9 @@ def placing_active(group: dict | None) -> int | None:
     if not PERSIST_PRESS or not group:
         return None
     skills = group.get("skills") or []
+    if whose is not None:  # (MECHR59, A67-526) asked for the Banner `whose`, not for the selected skill: its placing
+        return next((i for i, k in enumerate(skills, start=1) if k.get("id") in BANNER_PLACE_IDS and k.get("name") == whose),
+                    None)
     at = next((i for i, k in enumerate(skills, start=1) if k.get("id") in BANNER_PLACE_IDS), None)
     selected = group.get("mainActiveSkill") or 1
     if at is None or at == selected or selected > len(skills):

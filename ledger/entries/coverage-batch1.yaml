@@ -168,7 +168,11 @@
     Against a boss, once, at the start: the fight against the rest of its life is shorter by that share, so the boss dies
     1/(1 - f) as fast. What decides 5% or 30% isn't published: the middle, 17.5%, is assumed, so x1.21 counted as the
     equivalent 21% more Damage (5% would be x1.05, 30% x1.43). A boss that heals to full or has phases that reset to full
-    life would give it again (not counted).
+    life would give it again (not counted). MECHR60: 1.0 reworded it (KeywordPopups DecimatingStrike, 27491293): "Having
+    Decimating Strikes makes Opening Blows remove between 5% and 30% of Life, in addition to the damage of the Hit." An
+    Opening Blow needs a Unique at 95% of its Life or more (KeywordPopups OpeningBlow), and the first one takes at least 5%
+    plus its own damage, so it is still once a fight: the number is unchanged. Not read: a build with "increased Opening Blow
+    Threshold" (conditions.OPENING_BLOW_THRESHOLD) could strike twice (an UNDERCOUNT there).
   sources: ["https://poe2db.tw/us/Decimating_Strike"]
   test_in_game: "Hit a full-life map boss once with a weak skill: note how much of its life bar goes on that first hit, beyond the hit's own damage. Repeat on three bosses to see what decides the share."
   status: proposed

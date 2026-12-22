@@ -2956,6 +2956,11 @@ REGULATION_EVERY_STAT = "consume_frenzy_power_and_endurance_charge_every_x_ms"
 REGULATION_BUFF_STATS = {"Frenzy": "charge_mastery_skill_speed_+%_with_frenzy_charges",
                          "Power": "charge_mastery_crit_chance_+%_final_with_power_charges",
                          "Endurance": "charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges"}
+# (MECHR60, an OVERCOUNT under the 1.0 rules) 1.0's crit bonus is INCREASED, not more, on its own stat (1.0.0 line 1060:
+# "Now grants 27-30% increased Critical Hit Chance while you have a Power Charge at gem levels 14-20 (previously 24-26%
+# more ...)"; ChargeRegulationPlayer in game 27491293; the overlay maps it to CritChance INC at 1 Power Charge). The
+# reader knew only 0.5's id, so the bonus stayed on all fight wherever PoB held a Power Charge, whatever its real share.
+REGULATION_CRIT_INC_STAT = "charge_mastery_crit_chance_+%_with_power_charges"
 
 
 @lru_cache(maxsize=4096)
@@ -16120,25 +16125,39 @@ def _with_expiries(up: float, stats: dict, chance: float, window: float) -> tupl
     return 1.0 - (1.0 - up) * (1.0 - mine), how
 
 
-# Deaths in waves (MECHC32; MECHC31's brief item 7, MECHB33's 7.5 s revive): models.minion_deaths caps the rate by
-# revival, N k / (N + T k) (N Reviving minions, kills at k a second, each revives T s after the LAST death: KeywordPopups
-# Reviving, "This delay is reset whenever another Reviving Minion dies"). So the deaths aren't evenly random: N of them
-# 1 / k s apart, then none for T s. A buff of d s on each death (or "died Recently", 4 s) covers the wave plus d, not
-# 1 - e^(-rate d): with many minions killed fast that was an OVERCOUNT (10 minions at 2 a second, 7.5 s: 68% up, not 96%),
+# Deaths in waves (MECHC32; MECHC31's brief item 7, MECHB33's 7.5 s revive): the build's own kills, k a second, take N
+# Reviving minions one after another, and the dead all wait on one timer of T s (MECHR60: models.SHARED_REVIVE's note; it
+# was read as reset in full by each death). So the deaths aren't evenly random: up to N of them 1 / k s apart, then none
+# until the timer ends. A buff of d s on each death (or "died Recently", 4 s) covers the wave plus d, not 1 - e^(-rate d):
+# with many minions killed fast that was an OVERCOUNT (10 minions at 2 a second, 7.5 s: 68% up, not 96%),
 # with one minion an undercount (the deaths are evenly spaced). The cycle's coverage, each death's chance independent,
 # from Conditions.evidence's stats["_minion_waves"] = (N, T) beside "_minion_deaths" (the same skills; models.
 # revive_seconds). Without it (a reader given only the rate): evenly random, as before.
-def minion_wave_uptime(rate: float, count: float, revive: float, window: float, chance: float = 1.0) -> float | None:
+def minion_wave_uptime(rate: float, count: float, revive: float, window: float, chance: float = 1.0,
+                       pace: float = 0.0) -> float | None:
     """Share of the fight within `window` s after a minion death that triggers (each with `chance`), for deaths at `rate`
-    a second in waves of `count` with a `revive` s wait after each wave's last; None when the waves can't be read."""
+    a second in waves of `count` with a `revive` s wait after each wave's last; None when the waves can't be read. `pace`:
+    the build's own kills a second where one even source makes them all (stats["_minion_pace"]; else from `rate`)."""
     if rate <= 0 or count < 1 or revive <= 0 or window <= 0:
         return None
-    room = count - revive * rate
-    if room <= 1e-9:
-        return None
-    kills = rate * count / room  # (the build's own kills a second, from rate = N k / (N + T k))
-    gap, n = 1 / kills, int(round(count))
-    cycle = n * gap + revive
+    from builder.search import models
+
+    n = int(round(count))
+    if not models.SHARED_REVIVE:
+        if count - revive * rate <= 1e-9:
+            return None
+        gap = (count - revive * rate) / (rate * count)  # (the build's own kills a second, from rate = N k / (N + T k))
+        cycle = n * gap + revive
+    else:
+        if rate >= count / revive * (1 - 1e-6):  # (more than the revival allows: not this model's rate)
+            return None
+        gap = 1 / (pace if pace >= rate else models.shared_kills(count, rate, revive))  # (MECHR61: its own pace)
+        left, died = revive, 1
+        while died < n and left > gap:  # (MECHR60: the wave ends when the timer does, with every minion dead or not)
+            died += 1
+            left = min(revive, left - gap + revive / died)
+        n = died
+        cycle = max(n / rate, (n - 1) * gap)  # (as long as the deaths a second say)
     deaths = [i * gap for i in range(n)]
     steps = 600
     up = 0.0
@@ -16163,7 +16182,7 @@ def _minion_death_uptime(stats: dict, chance: float, duration: float) -> tuple[f
     split, own = _minion_death_split(stats, events, chance)
     even = fight_ramp.window_share(split, duration)
     count, revive = stats.get("_minion_waves") or (0.0, 0.0)
-    wave = minion_wave_uptime(events, count, revive, duration, chance)
+    wave = minion_wave_uptime(events, count, revive, duration, chance, number(stats.get("_minion_pace")))
     if wave is None:
         kind = ("the deaths are the build's own uses / presses: evenly spaced, MEDIUM" if own >= 1 else
                 f"{own:.0%} of the deaths the build's own uses / presses, evenly spaced, {1 - own:.0%} the boss's hits, "
@@ -16195,7 +16214,7 @@ def _minion_died_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     split, own = _minion_death_split(stats, rate)
     up = fight_ramp.window_share(split, RECENTLY)
     count, revive = stats.get("_minion_waves") or (0.0, 0.0)
-    wave = minion_wave_uptime(rate, count, revive, RECENTLY)
+    wave = minion_wave_uptime(rate, count, revive, RECENTLY, pace=number(stats.get("_minion_pace")))
     if wave is not None:  # (MECHC32: the deaths' waves, minion_wave_uptime)
         both, more = _with_expiries(wave, stats, 1.0, RECENTLY)  # (MECHD27)
         return _box(both, f"one of your minions died in the past {RECENTLY:g} s {both:.0%} of the fight: {how}{more} "
@@ -18591,13 +18610,15 @@ class Conditions:
         return next((s.get("levelStats") or {} for s in self.build.call("activeSkills", levelStats=[name])["skills"]
                      if s.get("name") == name and not s.get("disabled")), None)
 
-    def _infusion_supply(self, lines: list[dict], bomb: bool = False) -> tuple[dict[str, float], list[str]]:
+    def _infusion_supply(self, lines: list[dict], bomb: bool = False,
+                         elements=None) -> tuple[dict[str, float], list[str]]:
         """assumptions.infusion_supply for the build as it stands: Infusions per second by element and what makes them
-        (with Living Bomb's when `bomb`, as Assumptions.infusion_share counts them)."""
-        from builder.search.assumptions import (LIVING_BOMB, LIVING_BOMB_FIELDS, ORB_OF_STORMS, SIPHON, infusion_supply,
-                                                living_bomb_rate, orb_remnants, siphon_rates, still_far,
+        (with Living Bomb's when `bomb`, as Assumptions.infusion_share counts them). `elements` (MECHR61): the ones the
+        caller counts, None any: the presses that make them are charged (assumptions.REMNANT_READS)."""
+        from builder.search.assumptions import (LIVING_BOMB, ORB_OF_STORMS, SIPHON, infusion_supply,
+                                                living_bomb_of, orb_remnants, siphon_rates, still_far,
                                                 VERISIUM, verisium_infusions, EXTRA_REMNANT_STAT, EXTRACTION_STAT,
-                                                with_snap_press,
+                                                with_snap_press, infusion_makers, remnants_read,
                                                 extraction_remnants, extraction_shares)
 
         from builder.search import r10_models10
@@ -18607,11 +18628,11 @@ class Conditions:
         groups = getattr(self.build, "groups", None)  # (MECHC50: SELFLESS_REMNANTS' note; none on a stand-in build)
         selfless = selfless_skills(groups()) if callable(groups) else set()
         present = {s["name"]: s for s in raw if not s["disabled"] and s["name"] not in selfless}
+        remnants_read(self.build, infusion_makers(present, [line["text"] for line in lines], elements)
+                      - (set() if bomb else {LIVING_BOMB}))
         siphon = siphon_rates(self.build) if SIPHON in present else (0.0, "")
         orb = orb_remnants(self.build, present[ORB_OF_STORMS]) if ORB_OF_STORMS in present else (0.0, "")
-        living = (living_bomb_rate(self.build.call("stats", fields=list(LIVING_BOMB_FIELDS)),
-                                   present[LIVING_BOMB].get("castTime") or 0.0)
-                  if bomb and LIVING_BOMB in present else (0.0, ""))
+        living = living_bomb_of(self.build, present[LIVING_BOMB]) if bomb and LIVING_BOMB in present else (0.0, "")
         return infusion_supply(with_snap_press(self.build, present), [line["text"] for line in lines],
                                self.found_uptimes, siphon, living, orb,
                                far=still_far(self.build.call("getConfig")),
@@ -18756,7 +18777,7 @@ class Conditions:
         arc = uses.get(ARC, 0.0)
         if arc <= 0:
             return 0.0, f"{ARC} isn't cast (no use rate): 0"
-        supply, made = self._infusion_supply(lines, bomb=True)
+        supply, made = self._infusion_supply(lines, bomb=True, elements={"Lightning"})
         have = supply["Lightning"] + supply["Any"]
         texts = [line["text"].strip() for line in lines]
         keep = infusion_keep(texts, getattr(self.build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
@@ -18833,7 +18854,7 @@ class Conditions:
         mine = uses.get(skill, 0.0)
         if mine <= 0:
             return 0.0, f"{skill} isn't cast (no use rate): 0"
-        supply, made = self._infusion_supply(lines, bomb=True)
+        supply, made = self._infusion_supply(lines, bomb=True, elements={element})
         have = supply[element] + supply["Any"]
         texts = [line["text"].strip() for line in lines]
         keep = infusion_keep(texts, getattr(self.build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
@@ -18867,8 +18888,8 @@ class Conditions:
         if CANDLEMAKER in uses and uses[CANDLEMAKER] > 0:  # (GEMR33: one Infusion an 8 s of channelling)
             uses[CANDLEMAKER] = candlemaker_infusion_uses(
                 uses[CANDLEMAKER], number(stats.get("Speed")) if CANDLEMAKER == self.main_skill else 0.0)
-        supply, made = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         elements = {e for each in consumers.values() for e in each}
+        supply, made = self._infusion_supply(lines, bomb=True, elements=elements)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         have = sum(supply[e] for e in elements) + supply["Any"]
         self._infusion_own = min(1.0, number(supply.get("_self")) / have) if have > 0 else 0.0  # (RAMP5: Verisium's share)
         cast = sum(uses.values())
@@ -18909,7 +18930,7 @@ class Conditions:
         if uses.get(EMBER_FUSILLADE, 0.0) > 0:
             uses[EMBER_FUSILLADE] = self._fusillades(uses[EMBER_FUSILLADE])[0]
         keep = infusion_keep([line["text"] for line in lines], getattr(self.build, "archon_losses", None))[0]
-        supply, _ = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
+        supply, _ = self._infusion_supply(lines, bomb=True, elements={e for n in consumers for e in consumers[n]})  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         left = {e: number(supply.get(e)) for e in ("Fire", "Cold", "Lightning")}
         short, parts = 0.0, []
         for n in sorted(consumers, key=lambda x: (len(consumers[x]), x)):
@@ -18984,7 +19005,7 @@ class Conditions:
         sustain = ""
         if INCINERATE in uses:  # (COV76, RESEARCH101 R101-78: its 'on use' re-runs once each sustain step, not each cast)
             uses[INCINERATE], sustain = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())
-        supply, made = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
+        supply, made = self._infusion_supply(lines, bomb=True, elements={"Fire"})  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         have = supply["Fire"] + supply["Any"]
         total = sum(uses.values())
         for name in sorted(names & set(INFUSED_MAKERS)):
@@ -19016,8 +19037,10 @@ class Conditions:
         metres = None
         if any(s.name == models.PREDATORS_MARK for s in found):
             metres = number(self.build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(set())
-        _, notes = models.mark_model(found, models.at_paid(self.build, self.build.call(  # (R10 MODEL18)
-                                         "stats", fields=models.MODEL_FIELDS)), main,
+        from builder.search.assumptions import with_wolves  # (MECHR61)
+
+        _, notes = models.mark_model(found, with_wolves(self.build, models.at_paid(self.build, self.build.call(
+                                         "stats", fields=models.MODEL_FIELDS))), main,  # (at_paid: R10 MODEL18)
                                      [{"text": "Enemies you Mark take 1% increased Damage"}], metres,
                                      [models.Skill.of(s) for s in raw if s.get("disabled")],
                                      rates=getattr(self.build, "trigger_rates", None))
@@ -19918,6 +19941,8 @@ class Conditions:
             if every > 0:
                 self.build.regulation = {"every": every,
                                          **{kind: number(level.get(stat)) for kind, stat in REGULATION_BUFF_STATS.items()}}
+                if (crit := number(level.get(REGULATION_CRIT_INC_STAT))) > 0:  # (MECHR60: 1.0's "increased")
+                    self.build.regulation.update({"Power": crit, "power_inc": True})
                 for kind in CHARGE_KINDS:
                     consumers.setdefault(kind, {})[REGULATION] = 1 / every
         if (gale := biting_gale_spend(lines, {**stats, "_boss": getattr(getattr(getattr(
@@ -20085,7 +20110,9 @@ class Conditions:
             stats["_commiserate_cut"] = self.build.commiserate_cut
         if any(MINION_DIES.search(t) for t in texts):  # (MECHC7: "when a Minion Dies" lines, from the build's own sources)
             inputs = self._minion_inputs()
-            stats["_minion_deaths"] = models.minion_deaths(*inputs)
+            paced: dict = {}
+            stats["_minion_deaths"] = models.minion_deaths(*inputs, out=paced)
+            stats["_minion_pace"] = paced.get("pace", 0.0)  # (MECHR61: one even source of the build's own makes them all)
             stats["_minion_waves"] = self._minion_waves(inputs[0], inputs[2])  # (MECHC32: the deaths' waves under revival)
             stats["_minion_death_own_share"] = minion_death_own_share(*inputs)  # (RAMP8: the boss's kills apart)
             stats["_minion_expiries"] = getattr(self.build, "minion_expired", None) or (0.0, "")  # (MECHD27)
@@ -20567,7 +20594,7 @@ class Conditions:
         if ash_n > 0:
             # (MECHR6: Living Bomb's Fire Infusion Remnants count too, as Arc's and Assumptions.infusion_share's do; the
             # default leaves them out, which read a Living Bomb build as having no Fire Infusion source: an UNDERCOUNT)
-            ash_supply, ash_made = self._infusion_supply(lines, bomb=True)
+            ash_supply, ash_made = self._infusion_supply(lines, bomb=True, elements={"Fire"})
             self.build.fire_infusion_boost = (ash_n, number(ash_supply.get("Fire")),
                                               "; ".join(ash_made) or "no Fire Infusion source")
         else:
