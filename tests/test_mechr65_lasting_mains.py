@@ -7,7 +7,7 @@ from types import MethodType, SimpleNamespace
 
 import pytest
 
-from builder.search import assumptions, bosses, models
+from builder.search import assumptions, bosses, conditions, models
 
 BOSS = {"_boss": bosses.DEFAULT}
 
@@ -117,7 +117,15 @@ def test_the_large_squall_hits_every_interval_it_is_on_the_boss():
 def test_a_squall_that_dies_short_of_the_boss_keeps_pobs_one_hit():
     assert models.squall_pass_hits(SEEN, 9.0, 0.5)[0] == 1.0
     main = models.Skill(models.SQUALL_SKILL, 1, attack=True)
-    assert models.squall_pass_model(main, models.SQUALL_LARGE, SEEN, 9.0, "9 m", BOSS) == ([], [])
+    mods, notes = models.squall_pass_model(main, models.SQUALL_LARGE, SEEN, 9.0, "9 m", BOSS)
+    assert mods == [] and "1 hit a release" in notes[0]["value"] and "beside the boss" in notes[0]["play"]
+
+
+def test_a_perfect_squall_build_also_tries_close_range():
+    bow = {"Attack", "Projectile"}
+    assert conditions.distance_candidates([], bow, skill=models.SQUALL_SKILL) == [conditions.RANGED_DISTANCE,
+                                                                                   conditions.MELEE_DISTANCE]
+    assert conditions.distance_candidates([], bow, skill="Snipe") == []
 
 
 def test_the_repeat_hits_are_a_damage_line_on_the_large_squall_alone(monkeypatch):

@@ -821,7 +821,8 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
     # (MECHR55 row 3, models.FORM_WAITS' note) Demon Form: its cooldown waits out its stint in the form
     # (MECHR59: not where models.form_rows wrote the stint on the row: the cycle above holds it already)
     form = (number((getattr(choices, "waits", None) or {}).get(rate.get("name")))
-            if cooldown > 0 and not rate.get(models.FORM_STINT) else 0.0)
+            if cooldown > 0 and not rate.get(models.FORM_STINT) and not rate.get(models.FOLLOW_WAIT) else 0.0)
+    inside = "in the form" if rate.get("name") == "Demon Form" else "use"  # (MECHR65: a side Siege's channel)
     if form == math.inf:
         return 0.0, (f"once: its stint lasts the whole fight (its {cooldown:.2f} s cooldown doesn't recover in the "
                      "form)"), False
@@ -830,7 +831,7 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
     if cooldown > 0 and form > 0:
         each = repeats / cooldown
         why = (f"once each {cooldown:.2f} s: its {cooldown - form:.2f} s cooldown, which doesn't recover during its "
-               f"{form:.2f} s in the form")
+               f"{form:.2f} s {inside}")
         fight_each, fight_why = fight_ramp.cooldown_fight_rate(rate, each, cooldown)
         fight_k = fight_each / each if each > 0 else 1.0
         why += fight_why
@@ -2490,6 +2491,10 @@ def distance_candidates(lines: list[str], main_types: set[str], presence_radius:
     edge = math.floor(presence_radius * 10) / 10
     if skill == "Icestorm" and MELEE_DISTANCE < edge < natural:
         found.append(edge)
+    # (MECHR65; POE2T37246) Perfect Squall's slow squall crosses the boss in one hit from 5 m and stays on it for five from
+    # beside it (models.squall_pass_hits), with no distance line of its own: the build also tries close range, the score decides
+    if skill == models.SQUALL_SKILL and models.SQUALL_PASS and MELEE_DISTANCE < natural:
+        found.append(MELEE_DISTANCE)
     found = list(dict.fromkeys(found))
     return found if len(found) > 1 else []
 
@@ -3917,6 +3922,8 @@ def side_channel_hold(name: str, row: dict, level: dict) -> tuple[float, str, st
     if name in RELEASE_SKILLS:
         end = models.channel_end_pct(level) / 100 if name in CHANNEL_END_OVERRIDES else 1.0
         at = use / end if end > 0 else use
+        if (cast := number(row.get("castRate"))) > speed * (1 + 1e-6):  # (MECHR65: Stormhunt's 8 s cooldown isn't held)
+            at = 1 / cast
         return at, f"released at its payoff (the perfect window / the shot ready): one attack time, {at:.2f} s", "MEDIUM"
     for stat in STAGE_MAX_STATS:
         if (stages := number(level.get(stat))) > 0:
@@ -3946,7 +3953,7 @@ def side_channel_hold(name: str, row: dict, level: dict) -> tuple[float, str, st
 # channel whose end the dodge cuts off in the headline, so nothing is left out; the end paid at each restart is that
 # model's row, named here. Oil Barrage (models.oil_barrage_volley_model): its 1000% end (OIL_CHANNEL_END) is only that
 # model's row: the headline left whole, named.
-RELEASE_SKILLS = ("Perfect Strike", "Gathering Storm", "Snipe", "Plasma Blast")
+RELEASE_SKILLS = tuple(models.CHANNEL_RELEASE)  # (MECHR65: the one list, 1.0's three Perfect Timing skills in it)
 
 
 def _release_end_share(build, name: str) -> tuple[float, str]:

@@ -32,7 +32,9 @@ def test_a_row_pob_scored_by_its_casts_and_the_own_model_skills_are_left_alone()
 
 def test_a_main_storm_under_a_cooldown_takes_a_more_line_in_its_own_group():
     main = models.Skill("Thunderstorm", group=3)
-    mods, notes = models.lingering_main_model(main, {"Speed": 0.1, "HitTime": 0.35, "Duration": 4.0}, {"Thunderstorm"})
-    assert mods and mods[0]["value"] == pytest.approx(100 * (0.4 - 1)) and mods[0].get("group") == 3
-    assert notes[0]["value"] == "x0.400"
-    assert models.lingering_main_model(main, {"Speed": 1.0, "HitTime": 0.35, "Duration": 4.0}) == ([], [])
+    mods, notes = models.lingering_main_model(main, {"Speed": 0.1, "HitTime": 0.5, "Duration": 4.0}, {"Thunderstorm"})
+    tick = 0.5 / 0.7  # (MECHR65: a bolt each 0.35 s, the boss hit once each 0.5 s: every second bolt, one hit each 0.7 s)
+    assert mods and mods[0]["value"] == pytest.approx(100 * (0.4 * tick - 1), abs=1e-3) and mods[0].get("group") == 3
+    assert notes[0]["value"] == "x0.400" and notes[1]["value"] == "x0.714"
+    full, notes = models.lingering_main_model(main, {"Speed": 1.0, "HitTime": 0.5, "Duration": 4.0})
+    assert full[0]["value"] == pytest.approx(100 * (tick - 1), abs=1e-3) and len(notes) == 1  # (up all fight: the bolts alone)

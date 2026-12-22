@@ -106,6 +106,10 @@ def mark_rows(build, rows: list[dict], main_index: int | None) -> None:
     setattr(build, SIEGE_PLANS, plans)
     from builder.search import r10_gemr1 as g1
 
+    for row in rows:  # (MECHR65, an OVERCOUNT of the main's time: models.RELEASE_ENDS) a side release's end after its channel
+        end, rate = models.RELEASE_ENDS.get(row.get("name"), 0.0), number(row.get("castRate"))
+        if end > 0 and rate > 0 and row.get("index") != main_index and not row.get("triggered"):
+            row[models.FOLLOW_SECONDS] = end / rate
     if not FOLLOW_UPS or not any(r.get("name") == SOARING or r.get("name") in g1.SIEGES for r in rows):
         return
     by_index = {g["index"]: g for g in build.groups()}

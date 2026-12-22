@@ -36220,6 +36220,34 @@ LINGER_STAY_PARTS = {"Storm Lance": (("Lodged Spear", "AreaOfEffectRadius", None
 # (linger_parts_stay over its main group's sets, the boss's moves). Storm Lance is NOT here: its main has PoB's Duration
 # and its Lodged Spear's stay is its own detonation model's (GEM48, `lodged`, STORM_LANCE_REACH): one cut, not two.
 LINGER_MAIN_STAY = frozenset({"Spear of Solaris"})
+# (MECHR65, two OVERCOUNTS: POE2T37246) Thunderstorm's and Stormshroud's bolts: "Hits one target every 0.35 seconds", "Can
+# Hit each enemy only once every 0.5 seconds" (thunderstorm.lua / stormshroud.lua; lightning_storm_hit_frequency_ms 350,
+# lightning_storm_hit_prevention_duration_ms 500, the 27491293 data). PoB takes the larger, a hit each 0.5 s; but on one
+# boss the bolt after a hit comes 0.35 s later, inside its 0.5 s, so each second bolt hits: one each 0.7 s
+# (limited_landings' own count, GEM50, every bolt aimed at the boss), x0.714 on its damage. LOW-MEDIUM: a bolt read as
+# lost when its target can't be hit; if it waits for one, PoB's 0.5 s (the row). Thunderstorm's interval varies by 0.15 s (0.72 s
+# on the mean: read as 0.7). Not cut: the bolts falling at random over the storm (LINGERING_HITS' reading for the bars; the
+# text aims them). Rain of Arrows (0.08 / 0.12), Firestorm and Icestorm have their own readers or a tick as long as the lock
+# (checked: every maxHitRatePerEnemy set in act_dex / act_int / act_str / other.lua). POE2_STORM_TICK=0: PoB's.
+STORM_TICKS = {"Thunderstorm": (0.35, 0.5), "Stormshroud": (0.35, 0.5)} if os.environ.get("POE2_STORM_TICK", "1") != "0" else {}
+# (MECHR65, an OVERCOUNT) {a storm another skill of its group makes: (the maker, its radius, its Limit)}: PoB scores
+# Stormshroud as a triggered child of Stormhunt on its hit timer all fight. It stands where you landed for its Duration (8 s, at
+# most 2 at once), so it counts for min(1, the maker's uses x its Duration) of the fight x the boss's stay in it, as
+# LINGER_STAY's storms. Its buff (30% more Electrocute buildup, 30% of Physical damage taken as Lightning) isn't read.
+LINGER_CHILDREN = ({"Stormshroud": ("Stormhunt", "AreaOfEffectRadius", 2)}
+                   if os.environ.get("POE2_LINGER_CHILDREN", "1") != "0" else {})
+
+
+def storm_tick_share(name: str, hit_time: float) -> tuple[float, str]:
+    """(STORM_TICKS' note) (the share of PoB's hits, one each `hit_time` s, that `name`'s bolts land on one boss, how)."""
+    tick, lock = STORM_TICKS.get(name, (0.0, 0.0))
+    if tick <= 0 or number(hit_time) <= 0:
+        return 1.0, ""
+    every = 1 / limited_landings(1 / tick, 1.0, lock)
+    share = min(1.0, number(hit_time) / every)
+    return share, (f"a bolt each {tick:g} s, the boss hit at most once each {lock:g} s: every second bolt, one hit each "
+                   f"{every:.2f} s where PoB counts one each {number(hit_time):.2f} s: x{share:.3f} (row: a bolt waiting "
+                   "for the boss, x1)" if share < 1 - 1e-9 else "")
 LINGER_STAY.update({name: parts[0][1:2] + parts[0][3:4] for name, parts in LINGER_STAY_PARTS.items()})
 
 
@@ -36301,7 +36329,8 @@ def lingering_main_model(main: Skill | None, stats: dict, shared: set[str] = fro
     stay, stay_fixed, stay_how = 1.0, 1.0, ""
     if main.name in LINGER_MAIN_STAY and sets:
         stay, stay_fixed, stay_how, _, _ = linger_parts_stay(stats, sets, LINGER_STAY_PARTS[main.name], speed)
-    factor = up * stay
+    tick, tick_how = storm_tick_share(main.name, number(stats.get("HitTime")))  # (MECHR65)
+    factor = up * stay * tick
     if factor >= 1.0 - 1e-6:
         return [], []
     mods = in_group([raw_mod("DPS", "MORE", 100 * (factor - 1), main.name)], main.group, shared)
@@ -36313,7 +36342,10 @@ def lingering_main_model(main: Skill | None, stats: dict, shared: set[str] = fro
                   f"boss all fight; it is cast {speed:.3f} times a second (PoB's Speed, its cooldown in it) and {lasts}, "
                   f"so one is up {up:.0%} of the fight (overlap shares the per-target limit, R42-3; "
                   "AUDIT53 A53-4: an OVERCOUNT before)"),
-        "play": f"Recast {main.name} as soon as it is ready."}]
+        "play": f"Recast {main.name} as soon as it is ready."}] if up < 1.0 - 1e-6 or stay < 1.0 - 1e-9 else []
+    if tick < 1.0 - 1e-9:
+        notes.append({"label": f"{main.name}: its bolts on one boss*", "value": f"x{tick:.3f}", "confidence": "LOW-MEDIUM",
+                      "basis": f"{main.name}: {tick_how}"})
     if stay < 1.0 - 1e-9:
         notes.append({
             "label": f"{main.name}: the boss walking out of it (the main skill)*", "value": f"x{stay:.3f}",
@@ -38732,6 +38764,11 @@ def press_choices(build, raw: bool = False) -> dict[str, float]:
         fit = getattr(build, PRESS_RATE_FIT_ATTR, None) or {}
         got = {k: v * max(0.0, min(1.0, number(fit[k]))) if k in fit else v for k, v in got.items()}
     waits = (getattr(build, FORM_WAITS, None) or {}) if FORM_WAIT else {}  # (MECHR55 row 3)
+    # (MECHR65, a small OVERCOUNT: MECHR64's named gap) a side Siege's cooldown starts when its use ends (follow_ups.siege_side's
+    # plan, a round behind): press_model's row says so (FOLLOW_WAIT), the on-use readers' own rows didn't
+    plans = (getattr(build, "siege_side_plans", None) or {}).values()
+    if plans:
+        waits = {**{p["name"]: p["use"] for p in plans}, **waits}
     if not LEDGER_GRANTED_READS:
         return PressChoices(got, waits=waits) if waits else got
     scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
@@ -52803,7 +52840,8 @@ def rampage_slam_model(main: Skill | None, rate: dict | None, movement: float,
 # "Small Squall" sets are the perfect release (POE2T31216: the skeleton scored Large Squall, 4,296 vs the Arrow's 2,015).
 PERFECT_SETS = {"Gathering Storm": (("Perfect Dash", "Tempest Shockwave"), ("Normal Dash", "Shockwave")),
                 "Perfect Strike": (("Perfect Strike",), ("Normal Strikes",)),
-                "Perfect Squall": (("Large Squall", "Small Squall"), ("Arrow",))}  # (GEMR17: Windripper's granted skill)
+                "Perfect Squall": (("Large Squall", "Small Squall"), ("Arrow",)),  # (GEMR17: Windripper's granted skill)
+                "Perfect Draw": (("Perfect Dash",), ("Dash",))}  # (MECHR65: Makoto's)
 
 # Perfect Squall's small squalls (GEMR17 round 2, the manager 16 Dec: "the cautious reading as headline where research is
 # open, the other as a row"; an UNDERCOUNT at most). poe2db (read 16 Dec): "Releasing with Perfect Timing causes the arrow to
@@ -52850,11 +52888,18 @@ def squall_pass_model(main: Skill | None, scored: str | None, seen: dict, distan
         return [], []
     edge = bosses.hit_radius(boss)[0]
     still, on, speed = squall_pass_hits(seen, distance, edge)
+    close = squall_pass_hits(seen, 0.0, edge)[0]
     if still <= 1.0:
-        return [], []
+        return [], [] if close <= 1.0 else [{
+            "label": f"{main.name}: its Large Squall's repeat hits*", "value": "x1.00 (1 hit a release)",
+            "confidence": "LOW-MEDIUM", "entry": "model-mechr65-squall-pass",
+            "basis": (f"at {speed:.2f} m/s fired from {where} it is on the boss {on:.2f} s, under the {SQUALL_GATE:g} s "
+                      f"between its hits on one target: one hit, as PoB scores. Row: fired from beside the boss "
+                      f"{close:g} hits"),
+            "play": (f"Release {main.name} from beside the boss if you can: the slow squall then stays on it for {close:g} "
+                     f"hits, not the 1 it lands from {where}.")}]
     share, how = bosses.stay_share(boss, number(seen.get("AreaOfEffectRadiusMetres")) or SQUALL_BASE_RADIUS, on)
     hits = 1 + (still - 1) * share
-    close = squall_pass_hits(seen, 0.0, edge)[0]
     return [with_per_use(raw_mod("DPS", "MORE", 100 * (hits - 1), main.name, tag="PerfectSquallPass"), hits)], [{
         "label": f"{main.name}: its Large Squall's repeat hits*", "value": f"x{hits:.2f} ({still:g} hits a release)",
         "confidence": "LOW-MEDIUM", "entry": "model-mechr65-squall-pass",
@@ -57055,7 +57100,25 @@ def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[st
 # ("cannot be fired at all unless fully charged"), then the fire animation (the ordinary aimed crossbow shot, contact
 # on its first frame). Headline 1.35 AT (x0.74, MEDIUM); row: the end cut by a dodge roll the build makes anyway, 1.0 AT
 # (PoB's). It has no start-lock stat, so no files' floor row; its charge can't be released early.
-CHANNEL_RELEASE = {"Perfect Strike": "HIGH", "Gathering Storm": "MEDIUM-HIGH", "Snipe": "MEDIUM-LOW", "Plasma Blast": "MEDIUM"}
+# (MECHR65) 1.0's three other Perfect Timing skills (checked: SkillType.PerfectTiming over every Skills/*.lua of the
+# 27491293 overlay: Snipe, Gathering Storm, Perfect Strike and these three), released on the same plan (every release Perfect,
+# PERFECT_SETS' note), took nothing for their end:
+# - Perfect Squall (Windripper): the end 133% x its 2500 permyriad, Snipe's own numbers: 1.33 AT a use (an OVERCOUNT x1.33);
+# - Stormhunt (Zalatl's Ire): the end 100%, 2 AT; Perfect Draw (Makoto): the end 61%, 1.61 AT. Both texts: "Failing to
+#   Perfectly Time this skill causes it to go on cooldown" (uniques-1-0-READABLE.md's in-game text has it too), so a build
+#   that releases each one Perfectly isn't held to the 8 s cooldown. PoB held it to one use a cooldown (a large UNDERCOUNT:
+#   Stormhunt 0.125 uses/s for 0.374). PERFECT_NO_COOLDOWN: PoB's own CooldownDoesNotLimitSkillSpeed flag on such a MAIN
+#   scored at its perfect set (None: it has one set). A side copy stays on its cooldown (press_model's; a faster press
+#   isn't offered to the search: an UNDERCOUNT, named). MEDIUM-LOW: the perfect moment at one attack time, as the others'.
+# RELEASE_ENDS: each end as a share of the attack time (the 1.0 data's), for a side copy's press (follow_ups.mark_rows: the
+# main's time a press takes was the channel alone). POE2_PERFECT_RELEASE=0: all as before.
+PERFECT_RELEASE = os.environ.get("POE2_PERFECT_RELEASE", "1") != "0"
+CHANNEL_RELEASE = {"Perfect Strike": "HIGH", "Gathering Storm": "MEDIUM-HIGH", "Snipe": "MEDIUM-LOW", "Plasma Blast": "MEDIUM",
+                   **({"Perfect Squall": "MEDIUM-LOW", "Stormhunt": "MEDIUM-LOW", "Perfect Draw": "MEDIUM-LOW"}
+                      if PERFECT_RELEASE else {})}
+PERFECT_NO_COOLDOWN = {"Stormhunt": None, "Perfect Draw": "Perfect Dash"} if PERFECT_RELEASE else {}
+RELEASE_ENDS = {"Perfect Strike": 0.35, "Gathering Storm": 0.85, "Snipe": 1.33 * 0.25, "Plasma Blast": 0.35,
+                "Perfect Squall": 1.33 * 0.25, "Stormhunt": 1.0, "Perfect Draw": 0.61} if PERFECT_RELEASE else {}
 CHANNEL_CHARGED = {"Plasma Blast"}  # (a full charge, then the end: R44-14)
 CHANNEL_RELEASE_ENTRY = "model-mechb52-channel-plus-end"
 CHANNEL_END_STAT = "channel_end_duration_as_%_of_attack_time"
@@ -57076,13 +57139,21 @@ CHANNEL_END_MULT_STAT = "channel_skill_end_animation_duration_multiplier_permyri
 CHANNEL_MIN_STAT = "base_minimum_channel_time_ms"
 
 
+def perfect_free(main: Skill | None) -> bool:
+    """(MECHR65, PERFECT_NO_COOLDOWN's note) whether the main skill's releases, all Perfect, leave its cooldown unused."""
+    return (main is not None and main.name in PERFECT_NO_COOLDOWN and not main.triggered
+            and PERFECT_NO_COOLDOWN[main.name] in (None, getattr(main, "stat_set", None)))
+
+
 def channel_release_model(main: Skill | None, level_stats: dict, speed: float, hit_speed: float,
-                          forbidden: set[str] = frozenset(), cast_rate: float = 0.0) -> tuple[list[dict], list[dict]]:
+                          forbidden: set[str] = frozenset(), cast_rate: float = 0.0,
+                          cooldown: float = 0.0) -> tuple[list[dict], list[dict]]:
     """A Snipe / Gathering Storm / Perfect Strike use as channel + end (see above). `speed` PoB's Speed (1 / attack time),
     `hit_speed` its HitSpeed (the uses it scores); `level_stats` the gem's stats. (MECHB86) `cast_rate` PoB's CastRate,
     its use rate before the cooldown cap (bridge useRates castRate): where a Cooldown caps Speed below it (Excise), the
     attack time is 1 / CastRate and a use is the larger of PoB's Cooldown-capped time and the channel plus its end (the
-    end played within the Cooldown; when the Cooldown starts: UNVERIFIED)."""
+    end played within the Cooldown; when the Cooldown starts: UNVERIFIED). (MECHR65) `cooldown`: a PERFECT_NO_COOLDOWN
+    skill's, for the row of missed releases."""
     if main is None or main.name not in CHANNEL_RELEASE or CHANNEL_RELEASE_ENTRY in forbidden or main.triggered:
         return [], []
     end = channel_end_pct(level_stats) / 100
@@ -57094,9 +57165,14 @@ def channel_release_model(main: Skill | None, level_stats: dict, speed: float, h
     seen = at  # (the uses the readers count: PoB's Speed)
     # (MECHB86: a Cooldown caps PoB's Speed, Excise: the charge is 1 / CastRate; for a charged channel only, where PoB's
     # use is its attack time: the Perfect Timing skills' HitSpeed under a Cooldown is not read here)
-    capped = main.name in CHANNEL_CHARGED and cast_rate > speed * (1 + 1e-6)
+    # (MECHR65: a Stormhunt / Perfect Draw scored at a missed release is held by its own cooldown the same way: its channel and
+    # end fit inside it)
+    capped = main.name in {*CHANNEL_CHARGED, *PERFECT_NO_COOLDOWN} and cast_rate > speed * (1 + 1e-6)
     if capped:
         at = 1 / cast_rate
+    free = perfect_free(main) and cast_rate > 0  # (MECHR65: no cooldown on a Perfect release: PoB's Speed is 1 / AT then)
+    if free:
+        at = pob_time = seen = 1 / cast_rate
     mult = number(level_stats.get(CHANNEL_END_MULT_STAT)) / 10000 or 1.0
     lock = number(level_stats.get(CHANNEL_LOCK_STAT)) / 100
     least = number(level_stats.get(CHANNEL_MIN_STAT)) / 1000
@@ -57111,10 +57187,13 @@ def channel_release_model(main: Skill | None, level_stats: dict, speed: float, h
     if lock > 0:
         rows.append(f"the files' floor, the {lock:.0%} start lock + the end ({lock + end * mult:.2f} AT): "
                     f"x{factor(at * (lock + end * mult)):.3f}")
+    if free:
+        every = max(number(cooldown), head_time)
+        rows.append(f"every release missed: one use each {every:.2f} s (its cooldown), x{head_time / every:.3f} of these uses")
     charged = main.name in CHANNEL_CHARGED
     if charged:
         rows.append(f"the end cut by a dodge roll the build makes anyway ({pob_time / at:.2f} AT, PoB's): x1.000")
-    mods = []
+    mods = [raw_mod("CooldownDoesNotLimitSkillSpeed", "FLAG", 1, main.name, tag=CHANNEL_RELEASE_ENTRY)] if free else []
     if head < 1 - 1e-9:
         mod = raw_mod("DPS", "MORE", 100 * (head - 1), main.name, tag=CHANNEL_RELEASE_ENTRY)
         mod["hit_cut"] = min(1.0, seen / max(head_time, least, 1e-9))  # (the readers count Speed, 1 / AT: MECH99's hook)
@@ -57128,7 +57207,9 @@ def channel_release_model(main: Skill | None, level_stats: dict, speed: float, h
         "value": f"x{head:.3f}", "confidence": CHANNEL_RELEASE[main.name], "entry": CHANNEL_RELEASE_ENTRY,
         "basis": ((f"PoB's Speed is capped by its Cooldown: a use every {pob_time:.3f} s, the charge {at:.3f} s "
                    f"(1 / its CastRate, the attack time with its +2 s) and its {end:.0%} end inside it: x{head:.3f} "
-                   "(when the Cooldown starts, at the channel or at the shot: UNVERIFIED). ") if capped and charged else ""
+                   "(when the Cooldown starts, at the channel or at the shot: UNVERIFIED). ") if capped and charged else
+                  (f"Failing to Perfectly Time {main.name} puts it on cooldown, so with every release Perfect its "
+                   f"{number(cooldown):.2f} s cooldown never holds it (PoB held it to one use a cooldown). ") if free else ""
                   ) + (f"PoB charges a use its attack time, {pob_time:.3f} s (the charge, with its +2 s), nothing for the "
                   f"{end:.0%} end. The game files (RESEARCH44 R44-14): the charge runs the whole attack time (it can't fire "
                   f"until fully charged), then the fire animation, {end:.0%} of it: {head_time:.3f} s a use: x{head:.3f}. "

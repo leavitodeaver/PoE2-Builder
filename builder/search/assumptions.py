@@ -10132,7 +10132,8 @@ PARTIAL_CHILD_CUT = os.environ.get("POE2_PARTIAL_CHILD_CUT", "1") != "0"
 # useRates speed x press_scales[slam]); Implosion (armour_implosion <- conditions' _implosion_rate <- runeforged_uses(...,
 # ARMOUR_IMPLOSION) <- _group_uses <- skill_use_rate(row, press_choices): the maker's CHOSEN presses). A child some other
 # model scaled keeps that scale AND takes the cut (composed: model x cut), never one overwriting the other.
-PRESS_RATED_CHILDREN = frozenset({models.BRAMBLES, conditions_mod.IMPLOSION})
+# (MECHR65) Stormshroud (linger_child: its maker's real uses, the main's cost cut in them too)
+PRESS_RATED_CHILDREN = frozenset({models.BRAMBLES, conditions_mod.IMPLOSION, *models.LINGER_CHILDREN})
 COMPOSE_CHILD_CUT = os.environ.get("POE2_COMPOSE_CHILD_CUT", "1") != "0"
 # (SEARCHB33; AUDIT92 A67-270, an OVERCOUNT) The cost cap (Assumptions.mana_cap's MANA_CAP_TAG line, the Runic Ward cap's
 # WARD_CAP_TAG) is a "DPS" MORE line on the MAIN skill only, so the main group's other active skills (the ones the main's
@@ -13775,10 +13776,11 @@ class Assumptions:
             # (MECHB86) its use rate before a Cooldown's cap (Excise's 8 s on b5c415b25e: PoB's Speed is the Cooldown's)
             cr_spot = self.skill_spot(main.group, main.name) if main.group is not None else None
             cr_rate = number(next(iter(build.call("useRates", indices=[cr_spot[0]], actives=[cr_spot[1]])["rates"]),
-                                  {}).get("castRate")) if cr_spot and main.name in models.CHANNEL_CHARGED else 0.0
+                                  {}).get("castRate")) if cr_spot and main.name in {
+                                      *models.CHANNEL_CHARGED, *models.PERFECT_NO_COOLDOWN} else 0.0
             cr_mods, cr_notes = models.channel_release_model(  # (no HitSpeed: PoB's DPS uses Speed, MECHB53's probe)
                 main, cr_level, number(cr_stats.get("Speed")),
-                number(cr_stats.get("HitSpeed")) or number(cr_stats.get("Speed")), forbidden, cr_rate)
+                number(cr_stats.get("HitSpeed")) or number(cr_stats.get("Speed")), forbidden, cr_rate, number(main.cooldown))
             hand_mods, hand_notes = hand_mods + cr_mods, hand_notes + cr_notes
             hit_cut(build, cr_mods, main.name)
             if main.name in models.CHANNEL_CHARGED:  # (MECHB85: a charge the fight's moves break, GEM55's A48-3 finding)
@@ -30004,8 +30006,8 @@ class Assumptions:
                     parts.append(f"{child['name']} from {parent}: its own model rates it from {parent}'s real uses "
                                  "(not cut again)")
                     continue
-                if (0 < keep < 1 and parent in scales and child["name"] in PRESS_RATED_CHILDREN
-                        and child["name"] in held):  # (ROLES2: its model read the maker's presses: not cut twice)
+                if (0 < keep < 1 and (parent in scales or child["name"] in models.LINGER_CHILDREN)
+                        and child["name"] in PRESS_RATED_CHILDREN and child["name"] in held):  # (ROLES2: its model read the maker's presses: not cut twice)
                     parts.append(f"{child['name']} from {parent}: its own model rates it from {parent}'s real uses "
                                  f"(x{held[child['name']]:.4g}, the press share in it; not cut again)")
                     continue
@@ -30286,12 +30288,17 @@ class Assumptions:
         PoB scores on its hit timer: its Full DPS entry x the share of its life the boss stays inside it
         (Objective.entry_scales, as side_delayed_landing's), its presses press_model's (build.linger_presses, a round
         behind; none read yet: no cut), its radius and Duration its group's setRates. The main skill's is not cut here.
-        (MECHBB6, R102-50) A side Volcano: models.volcano_side_model, its random sprays over the boss's path."""
+        (MECHBB6, R102-50) A side Volcano: models.volcano_side_model, its random sprays over the boss's path.
+        (MECHR65) A storm its group's own skill makes (models.LINGER_CHILDREN: Stormhunt's Stormshroud), the main skill's
+        too: up for its maker's uses x its Duration; and each storm's bolts at their own tick (models.STORM_TICKS)."""
         from builder.search import bosses  # (as Assumptions' boss readers import it)
         build = self.build
         objective = getattr(build, "objective", None)
         presses = getattr(build, "linger_presses", None) or {}
-        if objective is None or not getattr(objective, "full", False) or not presses:
+        if objective is None or not getattr(objective, "full", False):
+            return []
+        if not presses and not (models.LINGER_CHILDREN and any(
+                x["name"] in models.LINGER_CHILDREN for g in build.groups() for x in g.get("skills") or [])):
             return []
         off, notes, done = pob_disabled(build), [], set()
         for g in build.groups():
@@ -30300,6 +30307,11 @@ class Assumptions:
             for n, x in enumerate(g.get("skills") or [], 1):
                 name = x["name"]
                 spec = models.LINGER_STAY.get(name)
+                if name in models.LINGER_CHILDREN:
+                    if name not in done and (g["index"], name) not in off:
+                        done.add(name)
+                        notes += self.linger_child(g, name, n, stats)
+                    continue
                 if ((spec is None and name != models.VOLCANO) or name in done or name not in presses
                         or (g["index"], name) in off or (main is not None and main.name == name)):
                     continue
@@ -30327,6 +30339,12 @@ class Assumptions:
                     ls_radius = max((number(s_.get(spec[0])) for s_ in got), default=0.0) / 10
                     ls_duration = max((number(s_.get("Duration")) for s_ in got), default=0.0)
                     ls_stay, ls_fixed, ls_how = models.linger_stay(stats, ls_radius, ls_duration, presses[name], spec[1])
+                ls_tick, ls_tick_how = models.storm_tick_share(name, next((1 / number(s_.get("HitSpeed")) for s_ in got
+                                                                           if number(s_.get("HitSpeed")) > 0), 0.0))
+                if ls_tick < 1.0 - 1e-9:  # (MECHR65: its bolts' tick against the per-target lock)
+                    objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * ls_tick
+                    notes.append({"label": f"{name} (side group {g.get('label') or g['index']}): its bolts on one boss*",
+                                  "value": f"x{ls_tick:.3f}", "confidence": "LOW-MEDIUM", "basis": f"{name}: {ls_tick_how}"})
                 if ls_stay >= 1.0 - 1e-9:
                     continue
                 objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * ls_stay
@@ -30339,6 +30357,39 @@ class Assumptions:
                                         f"length x{ls_fixed:.3f}"),
                               "play": f"Recast {name} on the boss when it walks out of it."})
         return notes
+
+    def linger_child(self, group: dict, name: str, position: int, stats: dict) -> list[dict]:
+        """(MECHR65; models.LINGER_CHILDREN's note) The Full DPS entry of a storm `name` that `group`'s own skill makes:
+        x min(1, the maker's uses x its Duration) x the boss's stay in it x its bolts' tick. Always set, 1 too: with
+        PRESS_RATED_CHILDREN, child_entry_cuts then doesn't cut it again by the maker's press share."""
+        build, objective = self.build, self.build.objective
+        maker, key, limit = models.LINGER_CHILDREN[name]
+        spot = next((k for k, x in enumerate(group.get("skills") or [], 1) if x["name"] == maker), None)
+        if spot is None:
+            return []
+        rows = {r.get("active"): r for r in build.call("useRates", indices=[group["index"]] * 2,
+                                                       actives=[spot, position])["rates"]}
+        press = getattr(objective, "press_scales", None) or {}
+        uses = (number((rows.get(spot) or {}).get("speed")) * number(press.get(maker, 1.0))
+                * main_use_cut(build, maker, group["index"]))
+        got = build.call("setRates", index=group["index"], active=position).get("sets") or []
+        radius = max((number(s.get(key)) for s in got), default=0.0) / 10
+        child = rows.get(position) or {}
+        duration = number(child.get("duration")) or max((number(s.get("Duration")) for s in got), default=0.0)
+        if uses <= 0 or duration <= 0:
+            return []  # (an unused maker: child_entry_cuts takes the whole entry)
+        up = min(1.0, uses * duration)
+        stay, fixed, how = models.linger_stay(stats, radius, duration, uses, limit)
+        tick, tick_how = models.storm_tick_share(name, number(child.get("time")))
+        scale = up * stay * tick
+        objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * scale
+        return [{"label": f"{name}: the storm {maker} makes*", "value": f"x{scale:.3f}", "confidence": "LOW-MEDIUM",
+                 "basis": (f"PoB scores {name} on its hit timer all fight. {maker} makes one a use, {uses:.3f} a second "
+                           f"(every release Perfect), each lasting {duration:.2f} s where you landed: up {up:.0%} of the "
+                           f"fight; the boss inside its {radius:.2f} m {how or 'all of it (no radius read)'}: x{stay:.3f} "
+                           f"(every move its mean length x{fixed:.3f})" + (f"; {tick_how}" if tick_how else "")
+                           + ". Not counted: its more Electrocute buildup and Physical damage taken as Lightning"),
+                 "play": f"Release {maker} with Perfect Timing on the boss each {duration:.0f} s, again when it walks off."}]
 
     def press_mana(self, main: models.Skill | None, found: list | None = None,
                    skip_groups: set | None = None) -> tuple[float, str]:
