@@ -20961,8 +20961,8 @@ def herald_of_blood_model(main: Skill | None, scored: str | None, sets: list[dic
 # (preview.soul.decay_sources, the Acolyte node's Dreamer's Wrath reading in preview/new_nodes.py: WRATH_PER_DECAY 1 a
 # Decay), through the boss's Chaos resistance; PoB's set is scaled to it, held at AILMENT_FLOOR without a source (a
 # DPS line, as Herald of Blood's). Not counted: Attack / Chaos modifiers on the explosion (base only, an UNDERCOUNT, as
-# the preview's), the presses' time (few, each consuming the pool: LOW). Full DPS never counts the Herald group
-# (POE2T29506: SkillDPS holds only the attack with it ticked or not), so a Herald beside another main is untouched.
+# the preview's), the presses' time (few, each consuming the pool: LOW). A Herald beside another main:
+# herald_of_chayula_gem_model, with PoB's own Full DPS entry for it cut (MECHR63; POE2T29506 saw none, THE USER's has one).
 HERALD_OF_CHAYULA = "Herald of Chayula"
 HERALD_CHAYULA_ENTRY = "model-pbexport8-herald-of-chayula-explosion"
 HERALD_CHAYULA_PER_DECAY = 1.0  # skill_deal_X_chaos_damage_per_decay_consumed (HeraldOfChayulaExplosionPlayer, 1.0)
@@ -21037,14 +21037,17 @@ def herald_of_chayula_model(main: Skill | None, scored: str | None, sets: list[d
 # only through the Acolyte's 1.0 node Herald of the Dreamer (preview/new_nodes.py, which alone filled
 # build.decay_sources) (checked: every reader of "decay" in builder/ and engine/ by meaning: per_decay_consumed,
 # decay_to_consume, decay_sources, Herald of Chayula, Dreamer's Wrath: preview new_nodes / soul, complements' Decay
-# state (a label only), models' Decay tables; PoB scores neither: POE2T29506, the Herald group adds nothing to Full DPS).
-# Same reading as the node's (one rule for both, so a build holding both is counted once: the node's wins): the gem's
-# Decay a non-Herald Attack hit (HERALD_CHAYULA_DECAY_10 at the GEM's level) x the main's attack hits on the boss, plus
+# state (a label only), models' Decay tables).
+# (MECHR63) POE2T29506 saw no Full DPS from the Herald's group, but that isn't so on every build: on THE USER's, PoB's own
+# "Herald of Chayula" Full DPS entry scores the Explosion as a weapon hit nonstop (2,695 DPS at rest; MECHR62's reading user_join.json, 22 Dec), so
+# Assumptions.models cuts that entry wherever this model runs. The passive's skill and the gem are ONE reader now
+# (new_nodes only lists the Decay sources), and decay_hits.attack_hits counts every non-Herald Attack that hits the boss.
+# The Decay a non-Herald Attack hit (HERALD_CHAYULA_DECAY_10 at the skill's level) x the build's attack hits on the boss, plus
 # the build's other Decay sources (preview.soul.decay_sources: Contagion, Essence Drain, Profane Ritual), each consumed
 # once by an explosion at HERALD_CHAYULA_PER_DECAY through the boss's Chaos resistance; no attack hits from the main:
-# 0 (AUDIT75 A67-120's rule: one Decay pool with Soul Extraction, which is scored only as a Spell main). Not counted:
-# the build's other attacks' hits (an UNDERCOUNT, as the node's), Attack / Chaos modifiers on the explosion (base
-# only), the Dreamer's Wrath presses' time (few, each consuming the pool: LOW). LOW.
+# or any other attack: 0; a main that removes Decay itself: 0 (AUDIT75 A67-120's rule: one Decay pool with Soul Extraction,
+# which is scored only as a Spell main). Not counted: Attack / Chaos modifiers on the explosion (base only: a possible
+# large UNDERCOUNT), the Dreamer's Wrath presses' time (few, each consuming the pool: LOW). LOW.
 HERALD_CHAYULA_GEM_ENTRY = "model-pbexport8-herald-of-chayula-gem"
 
 
@@ -21112,7 +21115,7 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
                   f"{fed:,.1f} a second, each consumed once by an explosion (Dreamer's Wrath, 0.5 s presses, their "
                   f"time not charged) at {HERALD_CHAYULA_PER_DECAY:g} Chaos per Decay (not based on the weapon) "
                   f"through the boss's {number(chaos_resist):g}% Chaos resistance. Not counted: Attack / Chaos modifiers on the "
-                  "explosion (an UNDERCOUNT). PoB counts none of it (POE2T29506)"),
+                  "explosion (an UNDERCOUNT). PoB's own Full DPS entry for the Herald (a weapon hit, nonstop) is taken out"),
         "play": (f"Keep Herald of Chayula up, hit the boss with {main_name} and press Dreamer's Wrath now and then to "
                  f"explode its Decay: with it {dps:,.0f} DPS; without the Herald 0.")}]
 
@@ -37299,7 +37302,8 @@ BOSS_POWER = 20
 # bar (stats["_buildup_others"], which buildup_rate and heavy_stun_rate already add). A row's uses join the gain stream
 # (glory_gains) when it feeds the skill. A Glory skill's own hits never feed it: "You cannot gain Glory for a Skill while
 # any instance of that Skill is active" (the same popup), and its granted hits come while it is up, so rows in its own
-# group or named for it (GLORY_OWN_HITS: Apocalypse's disasters, Chayula's Will) are left out of its feed.
+# group or named for it (GLORY_OWN_HITS: Apocalypse's disasters) are left out of its feed; Chayula's Will outlives its
+# buff and does feed it (WILL_FEEDS_GLORY's note).
 # RESEARCH51 R51-3 (HIGH; research/glory-from-every-hit-r51.md, its sources: the keyword, odealo's Chayula guide, the
 # 0.4.0 note "when you inflict Freeze, Shock or Ignite") agrees: every qualifying event of yours, any skill. Two more
 # from it, with one change: (1) Archon of Chayula's stat text "on dealing Chaos Hit damage to an enemy or inflicting a Chaos damage over
