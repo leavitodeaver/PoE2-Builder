@@ -125,7 +125,7 @@ def test_extraction_at_the_supported_skills_damage_share():
 def test_play_guide_whatifs_switch(monkeypatch):
     from types import SimpleNamespace
 
-    from builder.search import fight_ramp, play_guide
+    from builder.search import fight_ramp, minion_counts, play_guide
 
     calls = []
 
@@ -141,10 +141,13 @@ def test_play_guide_whatifs_switch(monkeypatch):
 
     search = SimpleNamespace(build=Build(), conditions=SimpleNamespace(active={"conditionMoving": {"value": True}}),
                              assumptions=SimpleNamespace(apply=lambda: calls.append("apply")), uptime_rows=[],
-                             usage=None)
-    for name in play_guide.TRIAL_ROWS[:-1]:
+                             usage=None, gems=SimpleNamespace())
+    elsewhere = ("steady_rows", "minion_counts.guide_rows")  # (in fight_ramp and minion_counts, patched there)
+    assert play_guide.TRIAL_ROWS[-2:] == elsewhere
+    for name in play_guide.TRIAL_ROWS[:-2]:
         monkeypatch.setattr(play_guide, name, lambda *a, _n=name, **k: calls.append(_n) or ([] if _n == "bank_rows" else None))
     monkeypatch.setattr(fight_ramp, "steady_rows", lambda *a, **k: calls.append("steady_rows") or [])
+    monkeypatch.setattr(minion_counts, "guide_rows", lambda search, headline, trials: calls.append("minions") or [] if trials else [])
     for name in ("boss_moving_row", "heavy_stunned_row", "consecrated_row"):
         monkeypatch.setattr(play_guide, name, lambda *a, **k: None)
     for name in ("kept_flask_rows", "curse_zone_rows", "time_rows"):
@@ -155,5 +158,5 @@ def test_play_guide_whatifs_switch(monkeypatch):
     assert calls == [] and rows[-1]["label"] == "(what-if rows skipped)"
     monkeypatch.delenv(play_guide.WHATIFS_SWITCH)
     rows = play_guide.guide(search)
-    assert any(isinstance(c, tuple) and c[0] == "set_config" for c in calls) and "steady_rows" in calls and "bank_rows" in calls
+    assert any(isinstance(c, tuple) and c[0] == "set_config" for c in calls) and "steady_rows" in calls and "bank_rows" in calls and "minions" in calls
     assert all(r["label"] != "(what-if rows skipped)" for r in rows)
