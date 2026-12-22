@@ -15,7 +15,7 @@ def _stub(main: str, groups: list[list[str]], others: dict[str, float], lightnin
     stub = SimpleNamespace(build=build, main_skill=main)
     stub._group_uses = lambda groups, names: {n: others[n] for n in names if n in others}
     stub._chosen_use = lambda name: 0.0
-    stub._infusion_supply = lambda lines, bomb=False: ({"Fire": 0.0, "Cold": 0.0, "Lightning": lightning, "Any": 0.0},
+    stub._infusion_supply = lambda lines, bomb=False, elements=None: ({"Fire": 0.0, "Cold": 0.0, "Lightning": lightning, "Any": 0.0},
                                                       made)
     return stub
 
