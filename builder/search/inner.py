@@ -9445,6 +9445,7 @@ def polish_finished(search: "Search", seconds: float, trace: list) -> bool:
     (Lasting Trauma x1.126, POE2T7898). Its own time past finalize's (gear.polish_seconds), the uptimes weighed first
     and after each kept change; finalize_task calls it after the final regrow, before the open sockets. A tree without
     SEARCH-B's Gear.polish (80c088c9) or with the switch off: nothing runs. True if it ran."""
+    from builder.pob.pool import Cancelled
     from builder.search import gear as gear_module
 
     polish_on, polish_seconds = getattr(gear_module, "polish_on", None), getattr(gear_module, "polish_seconds", None)

@@ -1651,7 +1651,10 @@ def test_pounce_s_slam_and_its_carried_wolves_are_scaled_in_full_dps(engine):
     note = next(n for n in search.assumptions.active if n["label"].startswith("Predator's Mark"))
     scales = build.objective.entry_scales
     mark = note.get("full_dps") or {}
-    assert mark["Summon Wolf"] == 6 and mark["Pounce"] == pytest.approx(1.0)  # (Cross Slash consumes it: Pounce on its cooldown)
+    assert mark["Pounce"] == pytest.approx(1.0)  # (Cross Slash consumes it: Pounce on its cooldown)
+    # (MECHR63: a STALE pin since MECHR61's c088da98d) the wolves count at how many are ALIVE: carried in at their limit
+    # (6), each dies at the rate the boss's hits kill a minion of its Life; 1.51 on this ungeared build (POE2T36950)
+    assert 0 < mark["Summon Wolf"] < 6
     # (ROLES6, TRAIN186: a STALE pin since ROLES2's PRESS_MANA_FIT, merged with roles-1 76854f1b7) Pounce is a side skill
     # pressed on its cooldown, and its presses cost Mana: when the presses ask more than the income, each pressed row's
     # Full DPS entry is held to what the Mana pays (build.press_mana_fit, applied once after the Mark scales). This
@@ -1667,7 +1670,7 @@ def test_pounce_s_slam_and_its_carried_wolves_are_scaled_in_full_dps(engine):
     build.objective.entry_scales = {}
     plain = build.objective.dps(stats)
     assert counted - plain == pytest.approx(
-        (entries["Summon Wolf"] * 5 + entries["Pounce"] * (scales["Pounce"] - 1)) * build.objective.life_factor
+        (entries["Summon Wolf"] * (scales["Summon Wolf"] - 1) + entries["Pounce"] * (scales["Pounce"] - 1)) * build.objective.life_factor
         * build.objective.uptime_factor, rel=1e-6)
 
 
