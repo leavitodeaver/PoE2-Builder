@@ -5,6 +5,10 @@ A run can take edits to its request while it is going (`RunManager.update`): the
 is stopped with its best build kept, and a new search with the edited request starts from that
 build's PoB code for the time that is left. The page sees one run throughout, with one event log
 and one saved result, which reflects the latest request.
+
+(UI10, FRESH_AUDIT A1 / A2, 21 Dec) A "Continue" or "Optimize this part only" run keeps what makes it one through every
+edit: its part, the build it started from and the never-worse floor (`edited`, `WebRun.at_least_seed`). And a search that
+crashes, or ends without a build, after an edit never costs the build found before it (`_rescued`).
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ from datetime import datetime
 
 from builder import settings
 from builder.data import DATA_ROOT
-from builder.request.schema import BuildRequest
+from builder.request.schema import BuildRequest, origin_items
 
 RESULTS_DIR = DATA_ROOT / "results"
 # A search needs a little time to probe and finalize: an edit near the end of a run still gets this
@@ -35,6 +39,45 @@ def changed_fields(old: BuildRequest, new: BuildRequest) -> list[str]:
     return [key for key in after if key not in INERT_FIELDS and before.get(key) != after[key]]
 
 
+def is_held(request: BuildRequest) -> bool:
+    """A run made from a build ("Continue the whole build", "Optimize this part only"): its request names what it came from."""
+    return request.focus is not None or request.origin is not None
+
+
+class EditRefused(ValueError):
+    """An edit this run can't take; the message says why, in the page's words."""
+
+
+def edited(current: BuildRequest, form: BuildRequest, was: BuildRequest | None = None) -> BuildRequest:
+    """(UI10, A1) The run's request with an edit of the form applied. `form`: the whole form now; `was`: the form as the
+    run last had it. With `was`, only the fields that differ between the two are taken, so what the form shows
+    differently from the run (a Continue run's own minutes, its name, its starting build) is no edit. Without it (an
+    older page, a direct caller) the form is the request, as before.
+
+    A Continue / one-part run keeps its focus, origin and starting build (seed_code): the form doesn't send them, and
+    taking that for "none" restarted the run as a whole-build search and threw the build away. Asking for others is
+    refused, never half done."""
+    if was is None:
+        merged = form.model_dump(mode="json")
+        asked = {key for key in ("focus", "origin", "seed_code") if merged[key] is not None
+                 and merged[key] != current.model_dump(mode="json")[key]}
+    else:
+        before, after, merged = was.model_dump(mode="json"), form.model_dump(mode="json"), current.model_dump(mode="json")
+        changed = [key for key in after if before.get(key) != after[key]]
+        merged.update({key: after[key] for key in changed})
+        asked = set(changed) & {"focus", "origin", "seed_code"}
+    if is_held(current):
+        if "seed_code" in asked:
+            raise EditRefused("this run improves the build it started from, so it can't switch to another PoB code. Stop it "
+                              "(it keeps its best build), then press Optimize")
+        if "focus" in asked:
+            raise EditRefused("this run was started to optimize one part, or the whole build, and that can't change while "
+                              "it goes. Stop it (it keeps its best build), then start the other one")
+        own = current.model_dump(mode="json")
+        merged.update({key: own[key] for key in ("focus", "origin", "seed_code")})
+    return BuildRequest.model_validate(merged)
+
+
 _web_run_class = None
 
 
@@ -46,6 +89,22 @@ def web_run(request: BuildRequest, **kwargs):
         from builder.search.run import Run
 
         class WebRun(Run):
+            start_build: dict | None = None  # (UI10, A1) `web_run`'s `start`: the build the run began with, before an edit
+            web_pool = None
+
+            def pool_started(self, pool):
+                self.web_pool = pool
+                super().pool_started(pool)
+
+            def at_least_seed(self, final, seed_final):
+                """(UI10, A1) After an edit the search's own floor is the best build so far, which was judged under the
+                settings before the edit. The page promises a Continue / one-part run never returns less than the build
+                it STARTED from: that build is scored under the edited request too, and delivered if it ranks higher."""
+                chosen = super().at_least_seed(final, seed_final)
+                if self.start_build is None or self.web_pool is None or self.start_build["skip"]():
+                    return chosen
+                return at_least_start(self, chosen)
+
             def _record(self, results):
                 before = self.best
                 good = super()._record(results)
@@ -57,7 +116,45 @@ def web_run(request: BuildRequest, **kwargs):
                 return good
 
         _web_run_class = WebRun
-    return _web_run_class(request, **kwargs).execute()
+    start = kwargs.pop("start", None)
+    run = _web_run_class(request, **kwargs)
+    run.start_build = start  # (UI10, A1) {"request": {seed_code, origin}, "skip": () -> bool}, or None
+    return run.execute()
+
+
+def at_least_start(run, chosen):
+    """(UI10, A1; WebRun.at_least_seed) `chosen` (what the search would deliver), or the build the run started from,
+    finalized under the edited request, when that one ranks higher (fewer requirements short, then the goal). A starting
+    build the edited request rules out, or one that can't be scored, leaves `chosen`, and a note says so."""
+    from builder.pob.pool import WorkerError
+
+    run.emit("status", message="Checking the result against the build you started from, under the new settings")
+    payload = {**run.payload, "request": {**run.payload["request"], **run.start_build["request"]}}
+    unchecked = "The build you started from couldn't be compared under your edited request ({}); it is still in its saved result."
+    found = run.web_pool.run_tasks([("builder.search.inner:seed_task", {"payload": payload})])[0]
+    if isinstance(found, WorkerError) or found.get("skeleton") is None:
+        why = "it failed to load" if isinstance(found, WorkerError) else "; ".join(found.get("notes") or ["it doesn't fit"])
+        run.notes.append(unchecked.format(why))
+        return chosen
+    start = run.web_pool.run_tasks([("builder.search.focus:seed_finalize_task",
+                                     {"payload": payload, "skeleton": found["skeleton"]})])[0]
+    if isinstance(start, WorkerError):
+        run.notes.append(unchecked.format("it failed to finish"))
+        return chosen
+    if not isinstance(chosen, WorkerError) and run.floor_key(chosen) <= run.floor_key(start):
+        return chosen
+    run.notes.insert(0, f"Under your edited request nothing beat the build you started from ({start['dps']:,.0f} DPS, scored "
+                        "here), so that build is delivered as it was.")
+    start["floor_kept"] = True
+    return start
+
+
+@dataclass
+class Leg:
+    """One search of a run, ended by an edit: the request it was for, its result, and whether it began from a carried build."""
+    request: BuildRequest
+    result: dict
+    carrying: bool = False
 
 
 @dataclass
@@ -77,6 +174,8 @@ class RunRecord:
     pending: BuildRequest | None = None  # an edit waiting for the search in progress to stop
     closing: bool = False  # the last search is over: edits can no longer be applied
     restarts: int = 0
+    # (UI10, A1) a Continue / one-part run: the request the build came from, as the form shows it (matches_form)
+    source: BuildRequest | None = None
     synopsis: dict | None = None  # the best build so far, summarized for the page
     synopsis_job: dict | None = None
     synopsis_thread: threading.Thread | None = None
@@ -104,12 +203,13 @@ class RunManager:
     def current(self) -> RunRecord | None:
         return self.runs.get(self.next_id - 1)
 
-    def start(self, request: BuildRequest, request_id: int | None = None, seconds: float | None = None) -> RunRecord:
+    def start(self, request: BuildRequest, request_id: int | None = None, seconds: float | None = None,
+              source: BuildRequest | None = None) -> RunRecord:
         with self.lock:
             running = self.current()
             if running and running.status == "running":
                 raise RuntimeError("a run is already in progress")
-            record = RunRecord(self.next_id, request, request_id)
+            record = RunRecord(self.next_id, request, request_id, source=source)
             record.total_seconds = seconds if seconds is not None else request.effort_minutes * 60.0
             self.runs[record.id] = record
             self.next_id += 1
@@ -118,15 +218,34 @@ class RunManager:
 
     # Edits while running ------------------------------------------------------------------------
 
-    def update(self, run_id: int, request: BuildRequest) -> dict:
+    def form_differs(self, run_id: int, form: BuildRequest) -> list[str]:
+        """(UI10, A1) The fields in which the form shows another request than the run's: [] means its edits may reach the
+        run (live.js). What a Continue / one-part run brings itself is no difference: its part and origin, its search
+        time, and its starting build where the form shows none, that build, or the code the build's own request had."""
+        record = self.runs.get(run_id)
+        if record is None:
+            raise KeyError(run_id)
+        differs = changed_fields(record.request, form)
+        if not is_held(record.request):
+            return differs
+        own = {None, record.request.seed_code, record.source.seed_code if record.source else None}
+        fine = {"origin", "effort_minutes"}
+        if form.seed_code in own:
+            fine.add("seed_code")
+        if form.focus is None:
+            fine.add("focus")
+        return [key for key in differs if key not in fine]
+
+    def update(self, run_id: int, request: BuildRequest, was: BuildRequest | None = None) -> dict:
         """Apply an edited request to a run in progress: {"restarting": bool, "changed": [fields]}.
-        The search in progress stops (keeping its best build) and the next one picks the edit up."""
+        The search in progress stops (keeping its best build) and the next one picks the edit up. `was`: `edited`."""
         with self.lock:
             record = self.runs.get(run_id)
             if record is None:
                 raise KeyError(run_id)
             if record.status != "running" or record.closing or record.cancel:
                 raise RuntimeError("that run has finished or is stopping, so it can't take changes")
+            request = edited(record.request, request, was)
             changed = changed_fields(record.request, request)
             record.request = request  # the result reflects the latest request, name and notes included
             if not changed:
@@ -193,8 +312,10 @@ class RunManager:
     def _search(self, record: RunRecord) -> None:
         ran = record.request  # the request the search in progress was started for
         request = ran  # ... and what it runs: that, or with the build carried over as its seed code
+        first = ran  # (UI10, A1) the request the run began with: a Continue / one-part run's starting build
         carrying = False
-        stopped: list[dict] = []  # results of the searches an edit ended early
+        crash: BaseException | None = None
+        stopped: list[Leg] = []  # the searches an edit ended early
         while True:
             try:
                 prices = self.prices.table(request.league, refresh=False)
@@ -207,45 +328,108 @@ class RunManager:
                 seconds = max(seconds, MIN_CONTINUE_SECONDS)
                 record.total_seconds = max(record.total_seconds, offset + seconds)
             record.segment_end = offset + seconds
-            # Read the worker setting per search, so a change on the page applies to the next one
-            result = web_run(request, prices=prices, workers=settings.workers(), seconds=seconds,
-                             on_event=self._emit(record, offset, carrying),
-                             should_cancel=lambda: record.cancel or record.pending is not None)
+            start = {}
+            if carrying and is_held(first) and changed_fields(first, ran) not in ([], ["effort_minutes"]):
+                # (UI10, A1) the edit can change how builds rank, so the starting build is judged under it too (skipped
+                # for a search another edit has already ended: the next one does it)
+                own = first.model_dump(mode="json")
+                start = {"start": {"request": {"seed_code": own["seed_code"], "origin": own["origin"]},
+                                   "skip": lambda: record.pending is not None}}
+            try:
+                # Read the worker setting per search, so a change on the page applies to the next one
+                result = web_run(request, prices=prices, workers=settings.workers(), seconds=seconds,
+                                 on_event=self._emit(record, offset, carrying),
+                                 should_cancel=lambda: record.cancel or record.pending is not None, **start)
+            except Exception as error:
+                if not any(leg.result.get("code") for leg in stopped):
+                    raise
+                crash, result = error, {}  # (UI10, A2) the build found before the edit is delivered, below
+                record.error = traceback.format_exc()
             with self.lock:
                 remaining = record.total_seconds - (time.time() - record.started)
                 follow = None if record.cancel else record.pending
                 if follow is not None and remaining < MIN_CONTINUE_SECONDS and changed_fields(ran, follow) == ["effort_minutes"]:
                     follow = None  # the search time was cut and nothing else changed: this search's result is the answer
-                elif follow is None and record.extended and not record.cancel and remaining >= MIN_CONTINUE_SECONDS:
+                elif (follow is None and record.extended and not record.cancel and crash is None
+                      and remaining >= MIN_CONTINUE_SECONDS):
                     follow = record.request  # the search time was raised: carry on for the time added
                 record.pending, record.extended = None, False
                 record.closing = follow is None
             if follow is None:
                 break
-            stopped.append(result)
+            if crash is not None:  # (another edit was waiting: the run goes on with it, from the best build so far)
+                self._note(record, "status", f"The search failed ({type(crash).__name__}: {str(crash).strip()[:200]}); going "
+                                             "on with your next edit")
+                crash = record.error = None
+            stopped.append(Leg(ran, result, carrying))
             record.restarts += 1
             changed = changed_fields(ran, follow)
-            code = result.get("code")
+            # (UI10, A1 / A2) the best build so far: this search's, or an earlier one's when this one was stopped before
+            # it had any (two edits in a row)
+            best = next((leg for leg in reversed(stopped) if leg.result.get("code")), None)
+            code = best.result["code"] if best else None
             # A PoB code the user changed in the form wins over the build the search had found
             carrying = bool(code) and "seed_code" not in changed
-            request = follow.model_copy(update={"seed_code": code}) if carrying else follow
+            request = self._carry(follow, best.result) if carrying else follow
             ran = follow
             self._note(record, "restart", (
                 "Request changed: the search continued from its best build so far with the new settings"
-                if carrying else "Request changed: the search restarted with the new settings"
+                if carrying else "Request changed: the search restarted " + (
+                    "from the build it started with, " if is_held(follow) else "") + "with the new settings"
                 + (" (it had no build to carry over yet)" if not code else "")), changed=changed)
+        evaluations = sum(r.get("evaluations", 0) for r in [*(leg.result for leg in stopped), result])
+        kept = next((leg for leg in reversed(stopped) if leg.result.get("code")), None)
+        if kept is not None and not result.get("code"):
+            result, carrying = self._rescued(record, ran, result, kept, crash), kept.carrying
+        else:
+            result["request"] = record.request.model_dump(mode="json")
         if stopped:
-            self._merge(record, result, stopped, carrying)
-        result["request"] = record.request.model_dump(mode="json")
+            self._merge(record, result, evaluations, len(stopped), carrying)
         record.result = result
         self._save(record)
-        record.status = "cancelled" if record.cancel else "done"
+        record.status = "error" if crash is not None else "cancelled" if record.cancel else "done"
 
     @staticmethod
-    def _merge(record: RunRecord, result: dict, stopped: list[dict], carrying: bool) -> None:
-        """One result for a run an edit split into several searches: totals over all of them, and the
-        notes about a seed describing the carried-over build instead of a PoB code the user gave."""
-        evaluations = sum(r.get("evaluations", 0) for r in stopped) + result.get("evaluations", 0)
+    def _carry(follow: BuildRequest, best: dict) -> BuildRequest:
+        """The edited request with the best build so far as its seed. (UI10, A1) A Continue / one-part run's origin names
+        that build's central skill and items, as a new Continue from it would (app.continued_request): with the first
+        build's central skill the search refused a carried build whose central skill had changed ("your PoB code has no
+        ... to keep as the main skill"), and the floor went with it."""
+        update: dict = {"seed_code": best["code"]}
+        if follow.origin is not None:
+            central = (best.get("skeleton") or {}).get("main_skill")
+            update["origin"] = follow.origin.model_copy(update={
+                "central_skill": central or follow.origin.central_skill,
+                "items": origin_items(best) or follow.origin.items})
+        return follow.model_copy(update=update)
+
+    def _rescued(self, record: RunRecord, ran: BuildRequest, ended: dict, kept: Leg, crash: BaseException | None) -> dict:
+        """(UI10, A2; THE USER's rule: partial beats empty) The last search of an edited run gave no build (it crashed,
+        was stopped too early, or found none under the new settings): the best build found before the edit is the
+        result. It says so first, keeps the request it was searched with (its requirement rows are that request's) and
+        names what the edit changed; `rescued` carries the same for the page."""
+        changed = changed_fields(kept.request, ran)
+        if crash is not None:
+            why = f"the search failed after your edit ({type(crash).__name__}: {str(crash).strip()[:300] or 'no message'})"
+        elif record.cancel or ended.get("status") == "stopped":
+            why = "the search was stopped before it had a build under your edited settings"
+        else:
+            reasons = "; ".join(str(r) for r in ended.get("reasons") or []) or "no reason given"
+            why = f"the search found no build under your edited settings ({reasons})"
+        note = (f"WARNING: {why}. This is the best build found before that edit, searched with the settings from before it"
+                + (f" (not applied: {', '.join(changed)})" if changed else "") + ".")
+        result = dict(kept.result)
+        request = kept.request.model_copy(update={"name": record.request.name, "notes": record.request.notes})
+        result.update(request=request.model_dump(mode="json"), notes=[note, *(kept.result.get("notes") or [])],
+                      rescued={"why": why, "changed": changed, "crashed": crash is not None,
+                               "status": ended.get("status"), "reasons": ended.get("reasons") or []})
+        self._note(record, "status", f"{why[0].upper()}{why[1:]}: the best build found before that edit is delivered")
+        return result
+
+    @staticmethod
+    def _merge(record: RunRecord, result: dict, evaluations: int, count: int, carrying: bool) -> None:
+        """One result for a run `count` edits split into several searches: totals over all of them, and the notes about a
+        seed describing the carried-over build instead of a PoB code the user gave."""
         elapsed = time.time() - record.started
         result.update(evaluations=evaluations, seconds=round(elapsed, 1),
                       evals_per_second=round(evaluations / elapsed) if elapsed > 0 else 0)
@@ -259,7 +443,8 @@ class RunManager:
                 result["label"] = relabel(result["label"])
             for probe in result.get("probes") or []:
                 probe["skeleton"] = relabel(probe["skeleton"])
-        count = len(stopped)
+        if result.get("rescued"):  # (UI10, A2: its first note says which settings the build was searched with)
+            return
         notes.append(f"The request was edited {count} time{'s' if count != 1 else ''} while the search ran. Each time, the "
                      "search stopped, kept its best build and continued from it with the new settings, so the evaluations "
                      "and seconds above add up all the searches, and the skeleton table covers the last one.")

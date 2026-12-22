@@ -1320,6 +1320,8 @@ function showRun(run, events) {
   $("run-bar").style.width = `${Math.min(100, (100 * elapsed) / Math.max(run.seconds, 1))}%`;
 }
 
+const runFailureText = (run) => (globalThis.runFailure ? runFailure(run) : "The run failed.");
+
 async function pollRun(runId, since = 0) {
   clearTimeout(runPoll);
   let run;
@@ -1346,14 +1348,19 @@ async function pollRun(runId, since = 0) {
   $("optimize").disabled = false;
   $("run-bar").style.width = "100%";
   // (UI8; UIBREAK1 F25) how it ended, from the server's state (any tab, after a reload): not the last progress line
+  const kept = run.result?.rescued ? " The best build found before your edit is on the Result page." : ""; // (UI10, A2)
   if (run.status === "cancelled") $("run-status").textContent = "Stopped: the best build so far is kept.";
+  else if (kept) $("run-status").textContent = `${run.status === "error" ? runFailureText(run) : "Finished: no build was found under your edited settings."}${kept}`;
   else if (!runStatus.scored) { // (UI10; F40) no progress line ever replaced "Starting…"
-    $("run-status").textContent = run.status === "error" ? (globalThis.runFailure ? runFailure(run) : "The run failed.") : "Finished.";
+    $("run-status").textContent = run.status === "error" ? runFailureText(run) : "Finished.";
   }
-  if (run.status === "error") {
-    $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
-  } else if (run.result) {
+  // (UI10, FRESH_AUDIT A2) a run that failed after an edit still has the best build found before it: shown, with what
+  // went wrong above it (rescuedNote), never only the error
+  if (run.result) {
     renderResult(run.result);
+    if (run.status === "error" && !run.result.rescued) $("run-result").prepend(el("p", { class: "error-text" }, runFailureText(run)));
+  } else if (run.status === "error") {
+    $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
   }
 }
 
@@ -1445,6 +1452,7 @@ async function optimize() {
     $("run-hint").textContent = "Searching. Progress streams below, and the result replaces it when the search ends.";
     $("run-log").replaceChildren();
     $("run-status").textContent = "Starting…";
+    globalThis.startLive?.(run.id, request); // (UI10, A1) live.js: the form is linked by the request it sent
     pollRun(run.id);
     globalThis.go?.("run");  // (UI1) the Run page shows the progress
   } catch (error) {
@@ -1587,6 +1595,11 @@ function resultHeader(result) {
       el("ul", {}, (result.reasons || []).map((r) => el("li", {}, r)),
         (result.relaxations || []).map((r) => el("li", {}, `Cheapest relaxation: ${r}`))));
   if (!s) return [verdict];
+  // (UI10, FRESH_AUDIT A2) the search after an edit gave no build: this one is from before it, judged by the settings then
+  const rescued = result.rescued ? el("div", { class: "verdict bad rescued", role: "alert" },
+    `${result.rescued.why[0].toUpperCase()}${result.rescued.why.slice(1)}. This is the best build found before that edit, `
+    + "judged by the settings from before it"
+    + (result.rescued.changed?.length ? ` (not applied: ${result.rescued.changed.map((key) => globalThis.fieldName?.(key) ?? key).join(", ")}).` : ".")) : null;
   const main = (result.groups || []).find((g) => g.main)?.gems?.[0]?.name;
   const copy = el("button", { type: "button", class: "primary", onclick: async (event) => {
     await navigator.clipboard.writeText(userCode(result));
@@ -1613,6 +1626,7 @@ function resultHeader(result) {
       madeWithLine(result),
       ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),
+  ...(rescued ? [rescued] : []),
   verdict,
   // (ADVICE1: a much higher-DPS setup the named-main rule kept out; AUDIT91 A67-243: only when there is one, never a
   // null into replaceChildren, which prints it as the word "null")

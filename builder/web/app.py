@@ -38,7 +38,7 @@ from builder.report.shopping import shopping_list, trade_link
 from builder.report.version_prices import VersionPricing
 from builder.request.schema import BuildRequest
 from builder.search.context import SUPPORT_SLOTS, make_payload
-from builder.web.runs import RESULTS_DIR, RunManager
+from builder.web.runs import RESULTS_DIR, EditRefused, RunManager, edited
 from builder.web.store import RequestStore, StaleVersion
 from builder.web import gameart, treeart
 from builder.web.lore import Lore
@@ -870,7 +870,7 @@ def continue_run(body: ContinueBody) -> dict:
     if errors:
         raise HTTPException(422, detail=[{"field": i.field, "message": i.message} for i in errors])
     try:
-        record = runs.start(request, None)
+        record = runs.start(request, None, source=parse_request(result["request"]))
     except RuntimeError as error:
         raise HTTPException(409, str(error))
     return for_display(record.view())
@@ -892,18 +892,39 @@ def get_run(run_id: int, since: int = 0) -> dict:
 
 @app.post("/api/runs/{run_id}/request")
 def update_run_request(run_id: int, body: dict) -> dict:
-    """An edit to the request of a run in progress: the search continues from its best build with it."""
+    """An edit to the request of a run in progress: the search continues from its best build with it. (UI10, A1) The page
+    sends {"request": the form now, "was": the form as the run last had it}: what differs is the edit (runs.edited), and a
+    Continue / one-part run keeps its part, its starting build and its floor. A bare request is taken whole, as before."""
     refuse_on_preview_tree()
-    request = parse_request(body)
+    whole = "request" not in body  # (a request has no field of that name)
+    form = parse_request(body if whole else body["request"])
+    was = None if whole or body.get("was") is None else parse_request(body["was"])
+    record = runs.runs.get(run_id)
+    if record is None:
+        raise HTTPException(404, "no such run")
+    try:
+        request = edited(record.request, form, was)
+    except ValidationError as error:
+        raise HTTPException(422, detail=[{"field": "request", "message": plain_message(e["msg"])} for e in error.errors()])
+    except EditRefused as error:
+        raise HTTPException(409, str(error))
     errors = [i for i in compile_request(request, preview.data_for(request, data)).issues if i.level == "error"]
     if errors:
         raise HTTPException(422, detail=[{"field": i.field, "message": i.message} for i in errors])
     try:
-        return runs.update(run_id, request)
-    except KeyError:
-        raise HTTPException(404, "no such run")
-    except RuntimeError as error:
+        return runs.update(run_id, form, was)
+    except (RuntimeError, EditRefused) as error:
         raise HTTPException(409, str(error))
+
+
+@app.post("/api/runs/{run_id}/compare")
+def compare_with_run(run_id: int, body: dict) -> dict:
+    """(UI10, A1; additive) Whether the form shows this run's request ({"differs": []}), so its edits may reach the run;
+    else the fields that differ. A Continue / one-part run started while the form showed something else took the form's
+    first edit as its new request, and silently became that other request."""
+    if run_id not in runs.runs:
+        raise HTTPException(404, "no such run")
+    return {"differs": runs.form_differs(run_id, parse_request(body))}
 
 
 @app.post("/api/runs/{run_id}/cancel")

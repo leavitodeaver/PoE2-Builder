@@ -387,7 +387,7 @@ extend("writeForm", (original, request) => {
 
 // Live edits ---------------------------------------------------------------------------------------
 
-let liveRun = null; // {id, applied, tried, linked, busy}: the run the form is linked to
+let liveRun = null; // {id, applied, tried, linked, busy}: the run going, and whether the form is linked to it
 let liveTimer = null;
 let adoptingRun = false;
 const LIVE_DELAY_MS = 1500;
@@ -395,9 +395,12 @@ const snapshot = () => JSON.stringify(readForm());
 
 const FIELD_NAMES = {
   require: "requirements", forbid: "bans", floors: "defence floors", main_skill: "main skill", class_name: "class",
+  origin: "the build it continues", focus: "the part optimized", boss: "boss", map_juice: "map density",
   effort_minutes: "search time", dps_gate: "minimum DPS", seed_code: "PoB code", max_buttons: "max buttons",
   allow_exploits: "known exploits", preview_1_0: "1.0 preview content", weapon_unique: "weapon", weapon_type: "weapon type", weapon_swap: "weapon swap",
 };
+
+globalThis.fieldName = (key) => FIELD_NAMES[key] || key.replaceAll("_", " ");
 
 function showNotice(text) {
   const notice = $("run-notice");
@@ -422,14 +425,17 @@ async function applyLive() {
     return;
   }
   const now = snapshot();
-  if (now === run.applied) { // back to what the run has: an earlier error no longer applies
+  const was = run.applied;
+  if (now === was) { // back to what the run has: an earlier error no longer applies
     if (run.showingError) { showIssues(null); run.showingError = false; }
     return;
   }
   run.busy = true;
   run.tried = now;
   try {
-    const result = await api(`/api/runs/${run.id}/request`, { method: "POST", body: JSON.parse(now) });
+    // (UI10, A1) the form now and as the run last had it: the server takes what differs, so a Continue / one-part run
+    // keeps what the form doesn't show (its part, its starting build, its own minutes)
+    const result = await api(`/api/runs/${run.id}/request`, { method: "POST", body: { request: JSON.parse(now), was: JSON.parse(was) } });
     run.applied = now;
     if (run.showingError) { showIssues(null); run.showingError = false; }
     if (result.restarting) {
@@ -448,11 +454,38 @@ async function applyLive() {
   }
 }
 
-function startLive(runId) {
+/** A run starts: link the form to it, so edits reach it. `sent`: the form's request the run was started with (Optimize), or
+ * the form itself when it was filled from the run (a reload). (UI10, FRESH_AUDIT A1) Without it (Continue, Optimize this
+ * part only) the form may show anything: it used to be linked whatever it showed, and the first edit sent all of it as the
+ * run's new request. Now the server says whether it shows this run's request (/compare); if not, it is never linked. */
+function startLive(runId, sent = null) {
   clearTimeout(liveTimer);
-  liveRun = { id: runId, applied: snapshot(), tried: snapshot(), linked: true, busy: false, showingError: false };
+  const applied = sent ? JSON.stringify(sent) : snapshot();
+  liveRun = { id: runId, applied, tried: applied, linked: Boolean(sent), busy: false, showingError: false };
   showNotice("");
   $("run-synopsis").dataset.key = "";
+  if (!sent) return linkIfSame(liveRun);
+  if (snapshot() !== applied) liveEdited(); // (edited while the run was starting: that edit reaches it too)
+  return null;
+}
+
+async function linkIfSame(run) {
+  const shown = run.applied;
+  let differs;
+  try {
+    ({ differs } = await api(`/api/runs/${run.id}/compare`, { method: "POST", body: JSON.parse(shown) }));
+  } catch (error) {
+    differs = null; // (not known to be the same: not linked)
+  }
+  if (liveRun !== run || run.linked) return;
+  if (Array.isArray(differs) && !differs.length) {
+    run.linked = true;
+    if (snapshot() !== shown) liveEdited();
+    return;
+  }
+  const names = (differs || []).map(fieldName);
+  showNotice(`The Build form shows a different request than this run${names.length ? ` (different: ${names.join(", ")})` : ""}, `
+    + "so editing it doesn't change the run.");
 }
 
 function detachLive() {
@@ -476,6 +509,7 @@ async function adoptRunningRequest() {
   adoptingRun = true;
   try {
     writeForm(run.request);
+    startLive(run.id, readForm()); // (UI10, A1: the form was just filled from this run's request, so it shows it)
     currentId = run.request_id;
     refreshSaved();
   } finally {
@@ -497,7 +531,7 @@ extend("showRun", (original, run, events) => {
   original(run, events);
   for (const event of events) {
     if (event.kind === "restart") {
-      const fields = (event.changed || []).map((key) => FIELD_NAMES[key] || key.replaceAll("_", " "));
+      const fields = (event.changed || []).map(fieldName);
       showNotice(event.message + (fields.length ? ` (changed: ${fields.join(", ")})` : "") + ".");
     }
   }
