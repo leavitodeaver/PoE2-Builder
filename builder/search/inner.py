@@ -10837,15 +10837,15 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if emptied := search.gear.empty_charm_trials():  # (SLOTS1: Sacred Flow / Magnum Opus value an empty charm slot)
         search.seed_notes.extend(emptied)  # (a charm only a build code put there: what was taken out of it, and why)
         trace.append(["charms off for empty-slot value", round(build.score, 4)])
+    if usable_gems.fit(search):  # (SEARCHB46 row 6: a skill the build can't use never counts)
+        search.weigh_uptimes()
+        trace.append(["usable gems", round(build.score, 4)])
     search.gems.meta_candidates()  # the Meta gems the search can't propose yet, with why, for the result
     trace.append(["sync / meta notes", round(build.score, 4)])  # (SEARCH64: the steps' costs to here)
     budget_notes = search.gems.family_guard()  # (SEARCH71, R102-17: never two supports of one family on a skill)
     budget_notes += search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
-    if usable_gems.fit(search):  # (SEARCHB46 row 6: a skill the build can't use never counts)
-        search.weigh_uptimes()
-        trace.append(["usable gems", round(build.score, 4)])
     rest = None
     if promise.fired is None:  # (SEARCHB45: the state delivered settled to rest, before anything reads it)
         rest = deliver_at_rest(search, hard, owed(light, "finish pass"), rest_seconds / REAPPLY_ROUNDS,

@@ -101,6 +101,13 @@ def test_the_tree_pays_first():
     assert usable_gems.fit(search(build, turned={"Int": 160})) and levels(build) == [("Spark", 20, True)]
 
 
+def test_a_one_part_run_leaves_the_tree_alone():
+    build = Build([{"gems": [gem("Spark")]}])
+    made = search(build, turned={"Int": 160})
+    made.ctx.request = SimpleNamespace(focus={"kind": "slot"})
+    assert usable_gems.fit(made) and levels(build) == [("Spark", 6, True)]
+
+
 def test_a_gem_the_builds_lines_make_usable_keeps_its_level():
     build = Build([{"gems": [gem("Spark")]}, {"gems": [gem("Arc")]}], ignored=("Arc",))
     assert usable_gems.fit(search(build)) and levels(build) == [("Spark", 6, True), ("Arc", 20, True)]

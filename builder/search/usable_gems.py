@@ -165,7 +165,8 @@ def fit(search: Any) -> bool:
         return False
     build = search.build
     short = lacking(build)
-    turned = bool(short) and search.tree.attributes_round()
+    one_part = getattr(getattr(search.ctx, "request", None), "focus", None) is not None  # (UI10: the other parts stay)
+    turned = bool(short) and not one_part and search.tree.attributes_round()
     if turned:
         short = lacking(build)
     said = _lower(search, short)
