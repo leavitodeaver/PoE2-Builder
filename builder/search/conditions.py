@@ -1775,17 +1775,22 @@ def _glory_lingering(build, found: list, rows: list[dict]) -> list[dict]:
                                                 f"{mechr1.DISK_HIT_S:g} s while it is on you)"}
                     if ticks and r.get("name") == mechr1.SANDBLAST and ticks > number(r.get("hits")) else r for r in rows]
         will = spot[models.CHAYULAS_WILL]
-        # (MECHR64, an UNDERCOUNT: the row never came on real PoB) useRates flags a triggered SPELL only, and the tornado is
-        # an Attack: its skill's own flag (activeSkills, by data) is the one to read
+        # (MECHR64, an UNDERCOUNT: the row never came on real PoB, POE2T37131) useRates flags a triggered SPELL only, and the
+        # tornado is an Attack: its skill's own flag (activeSkills, by data) is the one to read
         if models.WILL_FEEDS_GLORY and will is not None and any(s.name == models.CHAYULAS_WILL and s.triggered for s in found):
             row = next(iter(build.call("useRates", indices=[will[0]["index"]], actives=[will[1]])["rates"]), None) or {}
             hits = number(row.get("speed")) * models.hit_fraction(row)
             if hits > 0:
                 types = [t for t in models.DAMAGE_TYPES
                          if max(number(row.get(f"{p}{t}HitAverage")) for p in ("", "MainHand.", "OffHand.")) > 0]
-                rows = [*rows, {"name": models.CHAYULAS_WILL, "index": None, "hits": hits, "attack": True,
-                                "types": types or ["Chaos"], "ignite": 0.0, "poison": 0.0, "shock": 0.0, "chill": 0.0,
-                                "how": f"{models.CHAYULAS_WILL}'s tornadoes {hits:.2f} hits/s (they outlive the Archon)"}]
+                # (MECHR64, POE2T37156 on THE USER's build) the side rows can hold the tornado already, in the Archon's own
+                # group: the Archon's plan leaves it out as its own (index), every other Glory skill read it. One row, with
+                # that one's types and ailments and no group, so each plan reads it once
+                base = next((r for r in rows if r.get("name") == models.CHAYULAS_WILL), None) or {
+                    "types": types or ["Chaos"], "ignite": 0.0, "poison": 0.0, "shock": 0.0, "chill": 0.0}
+                rows = [*(r for r in rows if r.get("name") != models.CHAYULAS_WILL),
+                        {**base, "name": models.CHAYULAS_WILL, "index": None, "hits": hits, "attack": True,
+                         "how": f"{models.CHAYULAS_WILL}'s tornadoes {hits:.2f} hits/s (they outlive the Archon)"}]
     except (AttributeError, KeyError, TypeError, IndexError):  # (a stand-in build in a unit test: the rows as they were)
         return rows
     return rows

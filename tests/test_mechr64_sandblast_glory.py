@@ -104,6 +104,37 @@ def test_no_glory_plan_read_yet_keeps_the_given_uses():
     assert mechr1.sandblast_held(_build(sandblast_life=(40.0, "x")), 0.05, DURATION)[:2] == (0.05, 40.0)
 
 
+# --- the tornadoes' row ---------------------------------------------------------------------------------------------------
+ARCHON = {"index": 7, "enabled": True, "gems": [{"name": "Archon of Chayula"}],
+          "skills": [{"name": "Archon of Chayula"}, {"name": models.CHAYULAS_WILL}]}
+
+
+def test_every_glory_skill_reads_the_tornadoes_once():
+    """THE USER's build, POE2T37156: the side rows held the tornado already, in the Archon's own group: the Archon's plan left
+    it out as its own, and Sandblast's read it twice."""
+    class WillBuild(Build):
+        def groups(self):
+            return [MAIN, SAND, ARCHON]
+
+        def call(self, method, **kw):
+            if method == "useRates" and kw["indices"] == [7]:
+                return {"rates": [{"name": models.CHAYULAS_WILL, "speed": 17.0, "hitChance": 100, "HitChance": 100.0}]}
+            if method == "activeSkills":
+                return {"skills": [{"name": n, "group": g, "attack": True, "disabled": False,
+                                    "triggered": n == models.CHAYULAS_WILL}
+                                   for n, g in (("Sandblast", 6), ("Archon of Chayula", 7), (models.CHAYULAS_WILL, 7))]}
+            return super().call(method, **kw)
+
+    b = WillBuild(objective=SimpleNamespace(press_scales={}, busy=lambda: 0.0), stats={}, side_rows=[
+        {"name": models.CHAYULAS_WILL, "index": 7, "hits": 17.0, "types": ["Physical", "Chaos"], "ignite": 0.2, "how": "PoB's"}])
+    rows = [r for r in conditions.glory_rows(b, SimpleNamespace(name="Tear Through Reality")) if r["name"] == models.CHAYULAS_WILL]
+    assert len(rows) == 1 and rows[0]["types"] == ["Physical", "Chaos"] and rows[0]["ignite"] == 0.2
+    skills = [SimpleNamespace(name=n, group=g) for n, g in (("Archon of Chayula", 7), ("Sandblast", 6))]
+    for name, event in (("Archon of Chayula", "chaos hit"), ("Sandblast", "attack hit")):
+        got = models._glory_with_rows({}, {event: 10}, {models.GLORY_ROWS: rows}, name, skills)[0]
+        assert got[event] == pytest.approx(17.0)
+
+
 # --- the tornadoes' note --------------------------------------------------------------------------------------------------
 def test_the_tornado_note_says_what_each_feeder_is_worth():
     tornado = SimpleNamespace(group=1)
