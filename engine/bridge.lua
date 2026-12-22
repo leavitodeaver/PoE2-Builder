@@ -13375,9 +13375,15 @@ function bridge.grantedAttackHit(args)
 		local range = args.damage and args.damage[kind]
 		if range then
 			local low = kind:lower()
-			local prefix = args.spell and "spell_" or "main_hand_weapon_"
-			stats[#stats + 1] = prefix .. "minimum_" .. (args.spell and "base_" or "") .. low .. "_damage"
-			stats[#stats + 1] = prefix .. "maximum_" .. (args.spell and "base_" or "") .. low .. "_damage"
+			local prefix, base = args.spell and "spell_" or "main_hand_weapon_", args.spell and "base_" or ""
+			-- (MECHR65, an UNDERCOUNT) PoB's SkillStatMap has no main_hand_weapon_minimum / maximum_chaos_damage (checked: 0.23.1
+			-- and this vendor's), so a weapon's own Chaos damage scored nothing; the added-damage stat makes the same mod
+			-- (ChaosMin / ChaosMax BASE, Attack) as the other types' weapon stats do
+			if kind == "Chaos" and not args.spell then
+				prefix, base = "attack_", "added_"
+			end
+			stats[#stats + 1] = prefix .. "minimum_" .. base .. low .. "_damage"
+			stats[#stats + 1] = prefix .. "maximum_" .. base .. low .. "_damage"
 			values[#values + 1], values[#values + 2] = tonumber(range[1]) or 0, tonumber(range[2]) or 0
 			interpolation[#interpolation + 1], interpolation[#interpolation + 2] = 1, 1
 		end
