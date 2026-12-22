@@ -31,10 +31,17 @@ def engine():
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("POE2_CALCS_PASS", "check")
         made = PobEngine()
-    yield made
-    made.close()
+        yield made  # (the setting held for the whole file: the tests' stand-in engine may boot its PoB at the first call)
+        made.close()
     if enabled:
         faulthandler.enable()
+
+
+def pair(engine):
+    """POE2_CALCS_PASS=check's two PoBs (engine._Checked) under the tests' stand-in engine (builder.pob.replay)."""
+    real = engine._real() if hasattr(engine, "_real") else engine
+    assert hasattr(real.lua, "compared"), "this PoB is not the comparing pair: nothing was checked"
+    return real.lua
 
 
 def test_every_answer_is_the_same_with_the_unread_passes_put_off(engine):
@@ -63,15 +70,16 @@ def test_every_answer_is_the_same_with_the_unread_passes_put_off(engine):
     engine.call("setGroup", index=groups["mainSocketGroup"], main=True, fields=FIELDS)
     engine.call("outputAll")
     assert engine.call("exportXml")["xml"]
-    late = engine.lua.late.run("return table.concat({ BRIDGE_MISC_COUNT.late, BRIDGE_MISC_COUNT.made, BRIDGE_MISC_COUNT.plain }, ' ')", "count")
+    late = pair(engine).late.run("return table.concat({ BRIDGE_MISC_COUNT.late, BRIDGE_MISC_COUNT.made, BRIDGE_MISC_COUNT.plain }, ' ')", "count")
     owed, made, plain = (int(x) for x in late[0].split())
-    print("what-if base passes put off", owed, "made", made, "what-ifs without one", plain, "answers compared", engine.lua.compared)
+    print("what-if base passes put off", owed, "made", made, "what-ifs without one", plain, "answers compared", pair(engine).compared)
+    assert pair(engine).compared >= 30
     assert owed >= 10 and made == 2 and plain >= 4  # (made: gemDeltas alone, once each time round)
 
 
 def test_the_cost_loop_shares_one_environment_and_answers_the_same(engine):
     def counted():
-        got = engine.lua.late.run("return BRIDGE_COST_COUNT.shared .. ' ' .. BRIDGE_COST_COUNT.own", "count")
+        got = pair(engine).late.run("return BRIDGE_COST_COUNT.shared .. ' ' .. BRIDGE_COST_COUNT.own", "count")
         return tuple(int(x) for x in got[0].split())
 
     rows = json.loads(BUILD.read_text(encoding="utf-8"))["rows"]

@@ -1161,8 +1161,21 @@ LATE_SKIPS = os.environ.get("POE2_SEARCH_LATE_SKIPS", "1") != "0"
 LATE_READINGS = os.environ.get("POE2_SEARCH_LATE_READINGS", "0") == "1"
 
 
+def guide_dps_only_on() -> bool:
+    """(PERF192) POE2_GUIDE_DPS_ONLY=1, read at call time (OFF until its A/B is read): the play guide's trials keep the
+    delivered build's defence floors (Search.floors_held). They read the DPS alone, but a trial that adds or drops a
+    part-time effect made its settle read the floors again with every effect off, up to three states settled off and on:
+    THE USER's build spent 132 of the guide's 222 s past the hard end on one row, "Skeletal Warrior: set to 3 minions"
+    (POE2T37063)."""
+    return os.environ.get("POE2_GUIDE_DPS_ONLY", "0") == "1"
+
+
 def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[dict], list]:
-    play = play_guide.guide(search, fresh_base)  # "How to play it": the DPS without each condition the player or fight decides
+    search.floors_held = guide_dps_only_on()
+    try:
+        play = play_guide.guide(search, fresh_base)  # "How to play it": the DPS without each condition the player or fight decides
+    finally:
+        search.floors_held = False
     play += search.press_guide_rows()  # (and each chosen press rate, without it / with it)
     play += search.upkeep_guide_rows()  # (SEARCH41: and each kept-up side skill's casts, without it / with it)
     play += search.gear.filler_rows()  # (and each filler: no item raised the score in its slot)
@@ -6103,7 +6116,9 @@ class Search:
                     flask_part *= share
         objective.flask_uptime_factor = flask_part
         factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state measured)
-        floor_deltas = self.floor_without(live, on_stats=None)
+        # (PERF192: guide_dps_only_on: a trial read for its DPS alone keeps the floors' part-time changes as they stand)
+        held = getattr(self, "floors_held", False)
+        floor_deltas = objective.floor_deltas if held else self.floor_without(live, on_stats=None)
         if factor != objective.uptime_factor or floor_deltas != objective.floor_deltas:
             objective.uptime_factor, objective.floor_deltas = factor, floor_deltas
             self.build.score = objective.score(self.build.stats)
