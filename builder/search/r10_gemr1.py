@@ -6735,8 +6735,8 @@ BF_BURIED_ID = "TriggeredBuriedBladeFromFrenzyChargePlayer"
 # (assumptions.elemental_discharge, accelerated_growth, crater_fissures), which read a group holding the supported skill
 # beside the triggered one; elemental_discharge now skips this id. Each rated from the build's own events (no source: 0):
 # - Elemental Discharge ("Trigger Elemental Discharge when you Consume Ignite"): the build's Ignite consumes a second
-#   (bf_ignite_consumes: the main's own consuming hits, each ending the Ignite, then the 1 s Consume immunity, then the
-#   wait to Ignite again; plus side consumers, conditions.side_consumes, an upper bound), at most one a 1 s Cooldown
+#   (bf_ignite_consumes: the main's own consuming hits and the side consumers' uses, conditions.side_consumes, the first of
+#   them ending the Ignite, then the 1 s Consume immunity, then the wait to Ignite again), at most one a 1 s Cooldown
 #   (1 stored use, game GrantedEffectsPerLevel); Fire only (its description "to deal Fire Damage": the copy deals no
 #   Cold / Lightning). The game's description says "when supported skill Consumes Ignite" (the support's boilerplate);
 #   the mod's own line says "when you": any of your consumes is read (UNVERIFIED in game; MEDIUM-LOW).
@@ -6792,22 +6792,21 @@ def bf_crater_asks(texts, name: str | None, types, stats: dict) -> float:
 
 def bf_ignite_consumes(main_hits: float, chance: float, duration: float, own: bool, side: float = 0.0,
                        ignited: bool = True, others: float = 0.0) -> float:
-    """Ignite consumes a second: the main's own consuming hits (`own`), each ending the boss's Ignite at the next hit,
-    then the 1 s Consume immunity, then the wait for the next Ignite: 1 / (the main's own hits x chance + `others`, the
-    other groups' Ignites a second, MECH75's ailment_others); neither read but the boss is Ignited (a source no reader
-    names): no wait, an upper bound. An Ignite lasting less than the gap to the next hit is gone before it (0); plus
-    `side` consumes a second from other skills (an upper bound: each use taken to find it). Nothing Ignites: 0."""
+    """Ignite consumes a second, never more than the Ignites applied (ROLES17, AUDIT106 A67-476, an OVERCOUNT: the main's
+    own cycle and the `side` consumers' upper bound were summed, bounded by nothing). Every consumer takes from the one
+    Ignite on the boss, so they share one cycle: the wait for whichever consumer comes first (the main's hits where it
+    Consumes (`own`) and the Ignite lasts to its next hit; `side` consuming uses a second), the 1 s Consume immunity, then
+    the wait for the next Ignite: 1 / (the main's hits x chance + `others`, the other groups' Ignites a second, MECH75's
+    ailment_others). No Ignite at a rate the build reads: 0 (no source, no flat rate). LOW-MEDIUM: mean waits, and a side
+    use is taken to come before the Ignite burns out."""
     from builder.search import models
-    if not ignited:
+    ignites = max(main_hits, 0.0) * max(chance, 0.0) + max(others, 0.0)
+    if not ignited or ignites <= 0:
         return 0.0
-    out = max(side, 0.0)
-    if own and main_hits > 0:
-        last = 1.0 / main_hits
-        if duration <= 0 or duration >= last:
-            ignites = main_hits * max(chance, 0.0) + max(others, 0.0)
-            wait = 1.0 / ignites if ignites > 0 else 0.0
-            out += 1.0 / (last + models.CONSUME_IMMUNE + wait)
-    return out
+    takes = max(side, 0.0)
+    if own and main_hits > 0 and (duration <= 0 or duration >= 1.0 / main_hits):
+        takes += main_hits
+    return 1.0 / (1.0 / takes + models.CONSUME_IMMUNE + 1.0 / ignites) if takes > 0 else 0.0
 
 
 BF_MOONBEAM_CONSUMER = "Moonbeams (Bloodforged)"
@@ -6919,7 +6918,8 @@ def bf_discharge_events(build, main, stats: dict) -> tuple[float, str]:
                      + (f"Ignited again by its own {chance:.0%} chance a hit" if chance > 0 else "Ignited again")
                      + (f" and the other groups' {others:.3f} Ignites/s)" if others > 0 else ")"))
     if side:
-        parts.append(f"{side[1]} (an upper bound)")
+        parts.append(f"{side[1]} (they share the boss's Ignites with it: {hits * chance + others:.3f} applied a second; "
+                     f"row, each of those uses finding one of its own: {number(side[0]):.3f}/s, an upper bound)")
     if not ignited:
         return 0.0, ("nothing Ignites the boss at a rate the build reads (the main's Ignite chance, or another group's "
                      "Ignites at its use rate, MECH75's ignite_others): 0")

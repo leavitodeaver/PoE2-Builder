@@ -27,8 +27,10 @@ def test_ignite_consumes_from_the_build():
     from builder.search import models, r10_gemr1 as g
     # the main consumes at its next hit, then the 1 s immunity, then its own wait to Ignite again
     assert g.bf_ignite_consumes(2.0, 0.5, 4.0, True) == pytest.approx(1 / (0.5 + models.CONSUME_IMMUNE + 1.0))
-    # another skill's Ignite: no wait (an upper bound); side consumers add
-    assert g.bf_ignite_consumes(2.0, 0.0, 4.0, True, side=0.25) == pytest.approx(1 / 1.5 + 0.25)
+    # (ROLES17, A67-476) side consumers take from the same Ignites: one cycle, never more consumes than Ignites applied
+    both = g.bf_ignite_consumes(2.0, 0.1, 4.0, True, side=0.5)
+    assert both == pytest.approx(1 / (1 / 2.5 + models.CONSUME_IMMUNE + 1 / 0.2)) and both < 0.2
+    assert g.bf_ignite_consumes(2.0, 0.1, 4.0, True, side=50.0) < 0.2 and g.bf_ignite_consumes(2.0, 0.1, 4.0, False, side=50.0) < 0.2
     # an Ignite gone before the next hit: nothing to consume; nothing consumes, or nothing Ignites: 0 (no flat rate)
     assert g.bf_ignite_consumes(2.0, 0.5, 0.2, True) == 0.0
     assert g.bf_ignite_consumes(2.0, 0.5, 4.0, False) == 0.0
@@ -138,5 +140,5 @@ def test_a_consumer_that_never_ignites_waits_for_the_other_groups_ignites():
     # (POE2T34264: Fireball + Flame Pillar, a side Fireball Igniting) the wait is 1 / the others' Ignites a second
     assert g.bf_ignite_consumes(0.7, 0.0, 4.0, True, others=0.07) == pytest.approx(
         1 / (1 / 0.7 + models.CONSUME_IMMUNE + 1 / 0.07))
-    # no source read but the boss is Ignited: no wait, the labelled upper bound
-    assert g.bf_ignite_consumes(0.7, 0.0, 4.0, True) == pytest.approx(1 / (1 / 0.7 + models.CONSUME_IMMUNE))
+    # (ROLES17) no Ignite at a rate the build reads: 0 (no source, no flat rate)
+    assert g.bf_ignite_consumes(0.7, 0.0, 4.0, True, side=1.0) == 0.0

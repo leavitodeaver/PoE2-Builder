@@ -69,6 +69,22 @@ def test_the_trial_reading_is_a_decaying_high_water_mark_by_kind(monkeypatch):
     assert gems_mod.TRIAL_SECONDS["trial"] == pytest.approx(22.0)
 
 
+def test_a_slow_trial_shuts_later_windows_only_a_few_times(timed, monkeypatch):
+    """(ROLES17, AUDIT106 A67-481) a 22 s reading from an earlier build turns a trial away from 5 s windows; each such
+    window halves it, so the third one lets a trial start. A window whose own time was up changes nothing."""
+    gems, clock = timed[0], gems_mod.clock
+    monkeypatch.setattr(gems_mod, "TRIAL_SECONDS", {"trial": 22.0, "scout": 3.0})
+    turned = []
+    for _ in range(4):
+        with gems.support_window(clock.now() + 5.0):
+            turned.append(gems.support_late("trial"))
+            assert not gems.support_late("scout")
+    assert turned == [True, True, True, False] and gems_mod.TRIAL_SECONDS == {"trial": 2.75, "scout": 3.0}
+    with gems.support_window(clock.now() - 1.0):
+        assert gems.support_late("trial")
+    assert gems_mod.TRIAL_SECONDS["trial"] == 2.75
+
+
 def test_off_the_round_runs_all_its_trials_as_before(timed, monkeypatch):
     g, build, now, _ = timed
     monkeypatch.setenv(gems_mod.SUPPORT_DEADLINE_SWITCH, "0")

@@ -529,12 +529,20 @@ WHATIF_SECONDS: list = [None]
 # same deadline.
 TRIAL_SECONDS: dict = {"trial": None, "scout": None}
 TRIAL_DECAY = 0.95  # (per trial: the long ones come back every round, POE2T34853-34854)
+# (ROLES17, AUDIT106 A67-481, an UNDERCOUNT of support trials) the readings live as long as the worker process, which
+# runs many tasks, and only a trial that RUNS moved them: one 22 s trial shut every later support trial, pair and rebuild
+# out of any window with less than that left, on any build, for good. A window that turned a trial, a scout or a what-if
+# batch away on its reading alone (its own time not yet up) and timed none of that kind itself now halves that reading as
+# it closes, so a slow one costs a few short windows at most, then the next one is tried and timed again.
+SKIP_DECAY = 0.5
+TIMED: dict = {}  # ({kind: how many this process has timed}: support_window's "timed none of that kind itself")
 
 
 def note_trial_seconds(kind: str, seconds: float) -> None:
     """(ROLES15) Fold one timed real trial ("trial") or scout ("scout") into TRIAL_SECONDS (a decaying high-water mark)."""
     if seconds < 0:
         return
+    TIMED[kind] = TIMED.get(kind, 0) + 1
     held = TRIAL_SECONDS.get(kind)
     TRIAL_SECONDS[kind] = seconds if held is None else max(seconds, TRIAL_DECAY * held)
 
@@ -544,6 +552,7 @@ def note_whatif_seconds(cases: int, seconds: float) -> None:
     if cases <= 0 or seconds < 0:
         return
     each = seconds / cases
+    TIMED["whatif"] = TIMED.get("whatif", 0) + 1
     held = WHATIF_SECONDS[0]
     WHATIF_SECONDS[0] = each if held is None else 0.5 * (held + each)
 
@@ -1253,8 +1262,16 @@ class Gems:
         end = getattr(self, "support_deadline", None)
         if end is None or not support_deadline_on():
             return False
-        need = (TRIAL_SECONDS.get(kind) or 0.0) if kind else 0.0
-        return clock.now() + need > end
+        need, now = (TRIAL_SECONDS.get(kind) or 0.0) if kind else 0.0, clock.now()
+        if need > 0 and now <= end < now + need:
+            self._turned_away().add(kind)
+        return now + need > end
+
+    def _turned_away(self) -> set:
+        """(ROLES17, A67-481: SKIP_DECAY's note) the kinds of work this window turned away on their reading alone."""
+        if getattr(self, "support_turned_away", None) is None:
+            self.support_turned_away = set()
+        return self.support_turned_away
 
     @contextlib.contextmanager
     def support_window(self, deadline: float):
@@ -1264,7 +1281,7 @@ class Gems:
         build = getattr(self, "build", None)
         end = deadline if outer is None else min(outer, deadline)
         held, set_build = None, False
-        self.support_deadline = end
+        self.support_deadline, before = end, dict(TIMED)
         if build is not None and support_deadline_on():
             held = getattr(build, "gem_trial_deadline", None)
             try:
@@ -1278,6 +1295,14 @@ class Gems:
             self.support_deadline = outer
             if set_build:
                 build.gem_trial_deadline = held
+            for kind in self._turned_away():  # (ROLES17, A67-481: SKIP_DECAY's note)
+                if TIMED.get(kind) != before.get(kind):
+                    continue
+                if kind == "whatif":
+                    WHATIF_SECONDS[0] = None if WHATIF_SECONDS[0] is None else WHATIF_SECONDS[0] * SKIP_DECAY
+                elif TRIAL_SECONDS.get(kind) is not None:
+                    TRIAL_SECONDS[kind] *= SKIP_DECAY
+            self.support_turned_away = set()
 
     def whatif_wont_fit(self, cases: int) -> bool:
         """(ROLES15) Whether a what-if batch of `cases` (one engine call, not cut once begun) is expected to end past the
@@ -1287,7 +1312,10 @@ class Gems:
         each = WHATIF_SECONDS[0]
         if end is None or each is None or not support_deadline_on():
             return False
-        return clock.now() + cases * each > end
+        now = clock.now()
+        if now <= end < now + cases * each:
+            self._turned_away().add("whatif")
+        return now + cases * each > end
 
     def supports_round(self, full_sweep: bool = False, meta: bool = False, granted: int | None = None) -> bool:
         """Improve one group's supports by one change: the main skill's, with `meta` the meta group's, or with `granted`
