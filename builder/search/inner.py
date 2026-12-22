@@ -2797,7 +2797,20 @@ class Search:
             self.tree_rebuilt = bool(line.get("tree_rebuilt"))
             self.fill_seen = [list(k) for k in line.get("fill_seen") or []]
             self.idle = {k: list(v) for k, v in (line.get("idle") or {}).items()}
+        self.fold_twins()
         self.gear.sync_flasks()
+
+    def fold_twins(self) -> bool:
+        """(SEARCHB46 row 3, an OVERCOUNT: THE USER's build delivered at 139,088, 136,375 from its own code) A granted
+        skill the build also holds as a written group (an import's, with its supports) is one skill in game: setup_seed
+        folds the pair (GEM59, fold_granted_twins). But PoB makes a granted group anew, switched on, whenever its source
+        is taken again (CalcSetup: the ascendancy step moving off the node and back), so the pair came back in the
+        search; include_granted then put the copy in Full DPS and Herald of Chayula counted twice (5,390 beside 2,695;
+        POE2T36886). Folded again at every load of a line's state and before a granted group may join Full DPS. True if
+        a copy was switched off."""
+        notes = fold_granted_twins(self.build)
+        self.seed_notes.extend(n for n in notes if n not in self.seed_notes)
+        return bool(notes)
 
     SETTLE_ROUNDS = 10  # (settle_still: the boss's Freeze on you settles in 3-4, MECHC40's probe POE2T3739)
 
@@ -7434,6 +7447,7 @@ class Search:
         granted = getattr(build.ctx, "all_gems", None)
         if not GRANTED_PRESS or not build.objective.full or not granted:
             return False
+        self.fold_twins()  # (SEARCHB46 row 3: never the second copy of a skill the build holds as its own group)
         kept = False
         # (SEARCH51; the manager 30 Nov: "search time is search strength") a trial that failed is not run again on an
         # unchanged build: the finish passes (finish_to_rest) call this on a build that often hasn't moved since, and
