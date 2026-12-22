@@ -70,6 +70,12 @@ HELPER_SKILLS = {"Shade Dash": "Shadow Assault",  # (a hidden helper skill: the 
                  # (MECHR25, RESEARCH124 U4: Viper Strike's InbuiltTrigger burst, only on a dash or an Ambush-Empowered
                  # attack; mechr1.virulent_burst_note counts it for the main, a side group's entry 0: an UNDERCOUNT where
                  # a side Viper Strike dashes or Ambushes, named)
+                 # (MECHR64, an OVERCOUNT: POE2T37151, Intimidate ticked, 50.98 -> 82.33 DPS) PoB scores the triggered
+                 # Shockwave nonstop; intimidate.py counts the Empowered attacks' (2 a Warcry at the boss's 20 Power)
+                 "Shockwave": "Intimidate",
+                 # (MECHR64, an OVERCOUNT: POE2T37152, 98.36 -> 141.74 DPS) the support's hidden blast, nonstop in PoB;
+                 # supports.py counts one a Shade that dies
+                 "Shade Explosion": "Volatile Shades",
                  "Virulent Burst": "Viper Strike"}  # (its Engulf note, POE2T31233; Duplicity / Null Trap: see GRASP_MAKERS)
 SEETHING_HELPER = "Floating Sword Projectile"  # (seething_model handles it in any group)
 GRASP = "Grasp of Darkness"  # (1.0 EngulfedInDarknessPlayer, hidden; granted by these gems)
@@ -222,8 +228,14 @@ def helper_side_notes(build: Any, done: dict) -> list[dict]:
                                      if helper == GRASP else "")
                                   + (". It fires only on a dash or an Ambush-Empowered attack (1.0 text): counted for "
                                      "a Viper Strike main by its own note; beside the main, 0 (LOW)"
-                                     if helper == "Virulent Burst" else "") + ASTERISK),
-                        "play": f"Make {parent} the main skill to have its {helper} counted{ASTERISK}"})
+                                     if helper == "Virulent Burst" else "")
+                                  + (". It fires once for each Shade that dies: supports.py's note counts them"
+                                     if helper == "Shade Explosion" else "")
+                                  + (". It fires only on the Melee Attacks Intimidate Empowers: intimidate.py's note counts "
+                                     "the main skill's" if helper == "Shockwave" else "") + ASTERISK),
+                        "play": (f"Warcry Intimidate next to the boss and attack{ASTERISK}" if helper == "Shockwave" else
+                                 f"Make Shades beside the boss: each explodes as it dies{ASTERISK}" if helper == "Shade Explosion" else
+                                 f"Make {parent} the main skill to have its {helper} counted{ASTERISK}")})
     # (GEMR39, RESEARCH130 Q4, an OVERCOUNT; real PoB POE2T35077) PoB scores Duplicity ITSELF as an attack in Full DPS
     # (29.1 DPS at gem 20 beside a Viper Strike, 1.21 uses a second; 14.7 as a main, GEMR38's POE2T35069), and the press
     # scale kept that at the chosen press rate. The game deals no hit on the press (a held bait stance: Channel; its one

@@ -60472,7 +60472,10 @@ def bone_offering_shield(level_stats: dict, life: float, duration: float) -> tup
     threshold = number(level_stats.get(BONE_OFFERING_THRESHOLD)) or 25.0
     after = number(level_stats.get(BONE_OFFERING_AFTER_LOSS))  # (COV81: the 0.5 quality stat, BONE_OFFERING_AFTER's note)
     seconds = BONE_OFFERING_AFTER_SECONDS
-    if rules10.on():  # (COV81 / RECHECK1: the 1.0 export's threshold 5%, and the after-loss less = the level's own)
+    window = number(level_stats.get(BONE_OFFERING_AFTER_MS))
+    if rules10.on() and window > 0:  # (MECHR64: PoB's 1.0 data: every number is the skill's own, quality in it)
+        seconds, after = window / 1000.0, after or taken
+    elif rules10.on():  # (COV81 / RECHECK1: the 1.0 export's threshold 5%, and the after-loss less = the level's own)
         quality = abs(after) / BONE_OFFERING_QUALITY_05 if after else 0.0  # (PoB 0.5's quality line gives the quality)
         seconds = BONE_OFFERING_AFTER_SECONDS_10 + BONE_OFFERING_QUALITY_MS_10 / 1000.0 * quality
         threshold, after = BONE_OFFERING_THRESHOLD_10, taken
@@ -60501,6 +60504,9 @@ def bone_offering_shield(level_stats: dict, life: float, duration: float) -> tup
 # re-shields (walked as shielded: the higher reading of the shield's time).
 BONE_OFFERING_AFTER_LOSS = "bone_offering_damage_taken_+%_final_after_shield_loss"
 BONE_OFFERING_AFTER_SECONDS = 1.0
+# (MECHR64, an OVERCOUNT) 1.0's data gives the after-loss less at every gem level (-25 at 20), where 0.5 had it on quality
+# alone: reading a quality back from it made the 3 s window 4.7 s at quality 0. The window's own stat is read now.
+BONE_OFFERING_AFTER_MS = "bone_offering_after_shield_loss_buff_duration_ms"
 # RECHECK1 (11 Dec, the 1.0 export 27312575, GrantedEffectStatSets / PerLevel BoneOfferingPlayer): constant
 # bone_offering_hit_threshold_%_of_maximum_life = 5 (0.5: 25) and bone_offering_after_shield_loss_buff_duration_ms = 3000
 # (new; the notes' "1 second" was the 0.5 quality line's), and per level bone_offering_damage_taken_+%_final_after_
