@@ -502,11 +502,11 @@ WEIGH_REUSE = os.environ.get("POE2_SEARCH_WEIGH_REUSE", "1") != "0"
 # drift of 2e-7 in the DPS made "another build" of the same one: POE2T37063's saved states around the first two weighings hold
 # the same inputs to the letter. With this on, the key is the inputs alone; how far the results may move stays _weigh_reuse's
 # own test (the score, the DPS and each uptime within EPSILON; a looser one overcounted by 0.09%, WEIGH_REST's note).
-# OFF until its A/B is read.
+# POE2_SEARCH_WEIGH_INPUTS=0: as before.
 
 
 def weigh_inputs_on() -> bool:
-    return os.environ.get("POE2_SEARCH_WEIGH_INPUTS", "0") == "1"
+    return os.environ.get("POE2_SEARCH_WEIGH_INPUTS", "1") != "0"
 
 
 CALCULATED_ROWS = re.compile(r"<(?:PlayerStat|MinionStat|FullDPSSkill|Buffs)\b[^>]*?/>\s*")
@@ -1162,12 +1162,12 @@ LATE_READINGS = os.environ.get("POE2_SEARCH_LATE_READINGS", "0") == "1"
 
 
 def guide_dps_only_on() -> bool:
-    """(PERF192) POE2_GUIDE_DPS_ONLY=1, read at call time (OFF until its A/B is read): the play guide's trials keep the
+    """(PERF192) POE2_GUIDE_DPS_ONLY, read at call time ("0": as before): the play guide's trials keep the
     delivered build's defence floors (Search.floors_held). They read the DPS alone, but a trial that adds or drops a
     part-time effect made its settle read the floors again with every effect off, up to three states settled off and on:
     THE USER's build spent 132 of the guide's 222 s past the hard end on one row, "Skeletal Warrior: set to 3 minions"
     (POE2T37063)."""
-    return os.environ.get("POE2_GUIDE_DPS_ONLY", "0") == "1"
+    return os.environ.get("POE2_GUIDE_DPS_ONLY", "1") != "0"
 
 
 def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[dict], list]:
@@ -1281,16 +1281,16 @@ def finish_note_entry(note: str) -> dict:
 # delivered the unrested number: run1fixed 93,988 / 93,916 / 93,390 for 94,439 / 94,398 / 93,842 at rest (POE2T36731,
 # 36732, 36738; SEARCHB44's sweep: 9 of 88 saved results sat more than 0.5% below their own at-rest reading, none more
 # than 0.5% above). POE2_SEARCH_DELIVER_AT_REST=0: as before
-DELIVER_AT_REST = os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "1") != "0"
+DELIVER_AT_REST = os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "always") != "0"
 DELIVER_ROUNDS = 4  # settles at most (the four builds above rested in 1-2)
-# (PERF192 row 5) POE2_SEARCH_DELIVER_AT_REST=always (OFF until its A/B is read): past the hard end too, with at most this
+# (PERF192 row 5) POE2_SEARCH_DELIVER_AT_REST=always, the default ("1": inside the hard end alone): past it too, with at most this
 # many plain settles (~3 CPU s each) and no weighing: past it nothing was settled, and THE USER's build went out at
 # 131,570 where one more settle reads 130,609 (POE2T37063), while the play guide after it ran 222 s. A time budget
 DELIVER_LATE_ROUNDS = 2
 
 
 def deliver_late_on() -> bool:
-    return os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "1") == "always"
+    return os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "always") == "always"
 
 
 def deliver_at_rest(search: "Search", hard: "FinalizeClock | None" = None, ahead: float = 0.0, each: float = 0.0,
@@ -7874,10 +7874,10 @@ def _note_cycle(search: Any, one: tuple[float, dict], two: tuple[float, dict], k
 
 
 def play_once_on() -> bool:
-    """(PERF192 row 3) POE2_SEARCH_PLAY_ONCE=1 (OFF until its A/B): a finish pass makes its play choices once. Its conditions
+    """(PERF192 row 3) POE2_SEARCH_PLAY_ONCE ("0": as before): a finish pass makes its play choices once. Its conditions
     round makes them (choose_play), then the pass made them all again right after: THE USER's build, 114.7 then 99.7 CPU s,
     the same choices through the same states (POE2T37060)."""
-    return os.environ.get("POE2_SEARCH_PLAY_ONCE", "0") == "1"
+    return os.environ.get("POE2_SEARCH_PLAY_ONCE", "1") != "0"
 
 
 def play_choices(search: Any) -> dict:
@@ -7917,10 +7917,10 @@ def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tu
 
 
 def neutral_together_on() -> bool:
-    """(PERF192 row 3) POE2_SEARCH_NEUTRAL_TOGETHER=1 (OFF until its A/B): the part-time effects whose last reading left the DPS
+    """(PERF192 row 3) POE2_SEARCH_NEUTRAL_TOGETHER ("0": as before): the part-time effects whose last reading left the DPS
     as it was (x1.0000) are read again TOGETHER, all off at once, and one by one only when that reading says something
     moved. THE USER's build: five of its eight effects read x1.0000 in all five weighings, 9-15 CPU s each time."""
-    return os.environ.get("POE2_SEARCH_NEUTRAL_TOGETHER", "0") == "1"
+    return os.environ.get("POE2_SEARCH_NEUTRAL_TOGETHER", "1") != "0"
 
 
 # (a ratio this near 1 is "no effect on the DPS": POE2T37060's five neutral effects read 1.0000002 to 0.9999941, one number for
@@ -9984,18 +9984,19 @@ def press_end(hard: "FinalizeClock", owe: float = 0.0) -> float:
 
 
 def press_first_on() -> bool:
-    """(PERF192 row 2) POE2_FINALIZE_PRESS_FIRST=1, read at call time (OFF until its A/B is read)."""
-    return os.environ.get("POE2_FINALIZE_PRESS_FIRST", "0") == "1"
+    """(PERF192 row 2) POE2_FINALIZE_PRESS_FIRST, read at call time ("0": as before). ON since POE2T37063 / 37075 and 37066 / 37067: THE USER's build 131,570 -> 134,626 DPS, run1fixed 190,755 -> 192,152 (with the
+    other PERF192 finish switches, at rest)."""
+    return os.environ.get("POE2_FINALIZE_PRESS_FIRST", "1") != "0"
 
 
 def usable_first_on() -> bool:
-    """(PERF192 row 2) POE2_FINALIZE_USABLE_FIRST=1, read at call time (OFF until its A/B is read): the handed build is
+    """(PERF192 row 2) POE2_FINALIZE_USABLE_FIRST, read at call time ("0": as before): the handed build is
     held to what the character can use (usable_gems.fit) BEFORE finalize's first press round, and again at the end as
     before. THE USER's build came to finalize short of Dexterity (POE2T37063): every step for 956 s chose, distanced and
     weighed it with four side gems one level above what it can use, at a score of -4.87 (a hard shortfall); then the end's
     fit took those four from 18 to 17 (136,328 -> 131,840 DPS, score +4.88; the main skill's level never moved), one more
     whole weighing, and choices that were made for another build."""
-    return os.environ.get("POE2_FINALIZE_USABLE_FIRST", "0") == "1"
+    return os.environ.get("POE2_FINALIZE_USABLE_FIRST", "1") != "0"
 
 
 def press_first_end(scoring: "FinalizeClock", polish_end: float, owe: float) -> float:

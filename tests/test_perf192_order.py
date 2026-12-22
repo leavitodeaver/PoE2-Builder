@@ -11,10 +11,22 @@ from builder.search import inner
 from tests.test_searchb45_deliver_at_rest import Hard, Search
 
 
-def test_both_are_off_by_default(monkeypatch):
-    monkeypatch.delenv("POE2_FINALIZE_USABLE_FIRST", raising=False)
-    monkeypatch.delenv("POE2_SEARCH_DELIVER_AT_REST", raising=False)
-    assert not inner.usable_first_on() and not inner.deliver_late_on()
+SWITCHES = {"POE2_FINALIZE_USABLE_FIRST": inner.usable_first_on, "POE2_FINALIZE_PRESS_FIRST": inner.press_first_on,
+            "POE2_SEARCH_PLAY_ONCE": inner.play_once_on, "POE2_SEARCH_NEUTRAL_TOGETHER": inner.neutral_together_on,
+            "POE2_SEARCH_WEIGH_INPUTS": inner.weigh_inputs_on, "POE2_GUIDE_DPS_ONLY": inner.guide_dps_only_on,
+            "POE2_SEARCH_DELIVER_AT_REST": inner.deliver_late_on}
+
+
+def test_the_finish_switches_are_on_and_0_turns_each_off(monkeypatch):
+    """(POE2T37063 / 37075 on one build, 37066 / 37067 on another: the same or better DPS at rest). The promise stays off."""
+    for name, on in SWITCHES.items():
+        monkeypatch.delenv(name, raising=False)
+        assert on(), name
+        monkeypatch.setenv(name, "0")
+        assert not on(), name
+    assert not inner.PROMISE
+    monkeypatch.setenv("POE2_SEARCH_DELIVER_AT_REST", "1")  # (inside the hard end alone)
+    assert not inner.deliver_late_on()
     s = Search(100.0, 150.0)
     assert inner.deliver_at_rest(s, Hard(-300.0), each=3.0)["to"] == 100.0 and s.n == 0
 

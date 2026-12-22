@@ -84,7 +84,7 @@ def test_every_reading_is_made_once_and_the_helpers_share_them(monkeypatch):
     assert jobs == [("one", (v,)) for v in sorted(INFOS)] + [("off", tuple(sorted(INFOS)))]
     assert got == {job: reading(None, job) for job in jobs}
     assert sorted(job for _, job in seen) == sorted(jobs)
-    assert {who for who, _ in seen} == {True, False}
+    assert True in {who for who, _ in seen}  # (on a busy PC the helpers may have taken every job before this thread's first)
     assert side.rounds[-1]["jobs"] == 6 and side.rounds[-1]["helpers"] == 2 and not side.differs
 
 
@@ -174,7 +174,7 @@ def test_the_first_press_round_ends_with_the_late_rounds_bound_only_with_its_swi
     now = 1000.0
     monkeypatch.setattr(inner.clock, "now", lambda: now)
     hard, none = inner.FinalizeClock(300.0), inner.FinalizeClock(None)
-    monkeypatch.delenv("POE2_FINALIZE_PRESS_FIRST", raising=False)
+    monkeypatch.setenv("POE2_FINALIZE_PRESS_FIRST", "0")
     assert inner.press_first_end(hard, now + 50, 100.0) == now + 50  # (the polish's end, as before)
     monkeypatch.setenv("POE2_FINALIZE_PRESS_FIRST", "1")
     # (POE2T37076: an end that has passed before the round's first trial chooses nothing: no end, whatever is owed)
@@ -200,7 +200,7 @@ def test_a_finish_pass_repeats_its_play_choices_only_when_something_moved(monkey
     stats["dps"], held["distance"] = 100.0, 5.0
     assert not inner.play_settled(search)
     held["distance"] = 2.0
-    monkeypatch.delenv("POE2_SEARCH_PLAY_ONCE")
+    monkeypatch.setenv("POE2_SEARCH_PLAY_ONCE", "0")
     assert not inner.play_settled(search)
 
 
@@ -239,11 +239,6 @@ def test_neutral_effects_that_moved_are_read_one_by_one(monkeypatch):
     assert _neutral_case(monkeypatch, search, before) == {}
     search = _Neutral(lambda off: 1000.0)
     assert _neutral_case(monkeypatch, search, {"a": (1.0, {}), "c": (0.8, {})}) == {} and search.reads == []  # (one alone)
-
-
-def test_neutral_together_is_off_by_default(monkeypatch):
-    monkeypatch.delenv("POE2_SEARCH_NEUTRAL_TOGETHER", raising=False)
-    assert not inner.neutral_together_on()
 
 
 def test_the_promise_keeps_the_pressed_state_only_with_press_rates_first():
