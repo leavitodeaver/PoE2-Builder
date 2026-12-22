@@ -16123,11 +16123,11 @@ def _with_expiries(up: float, stats: dict, chance: float, window: float) -> tupl
     return 1.0 - (1.0 - up) * (1.0 - mine), how
 
 
-# Deaths in waves (MECHC32; MECHC31's brief item 7, MECHB33's 7.5 s revive): models.minion_deaths caps the rate by
-# revival, N k / (N + T k) (N Reviving minions, kills at k a second, T the mean wait of models.shared_wait). (MECHR60:
-# one revive timer for all, each later death adding less: SHARED_REVIVE's note; it was read as reset by each death.) So
-# the deaths aren't evenly random: up to N of them 1 / k s apart, then none until the timer ends. A buff of d s on each death (or "died Recently", 4 s) covers the wave plus d, not
-# 1 - e^(-rate d): with many minions killed fast that was an OVERCOUNT (10 minions at 2 a second, 7.5 s: 68% up, not 96%),
+# Deaths in waves (MECHC32; MECHC31's brief item 7, MECHB33's 7.5 s revive): the build's own kills, k a second, take N
+# Reviving minions one after another, and the dead all wait on one timer of T s (MECHR60: models.SHARED_REVIVE's note; it
+# was read as reset in full by each death). So the deaths aren't evenly random: up to N of them 1 / k s apart, then none
+# until the timer ends. A buff of d s on each death (or "died Recently", 4 s) covers the wave plus d, not 1 - e^(-rate d):
+# with many minions killed fast that was an OVERCOUNT (10 minions at 2 a second, 7.5 s: 68% up, not 96%),
 # with one minion an undercount (the deaths are evenly spaced). The cycle's coverage, each death's chance independent,
 # from Conditions.evidence's stats["_minion_waves"] = (N, T) beside "_minion_deaths" (the same skills; models.
 # revive_seconds). Without it (a reader given only the rate): evenly random, as before.
@@ -16138,19 +16138,22 @@ def minion_wave_uptime(rate: float, count: float, revive: float, window: float, 
         return None
     from builder.search import models
 
-    room = count - models.shared_wait_at(count, rate, revive) * rate
-    if room <= 1e-9:
-        return None
-    kills = rate * count / room  # (the build's own kills a second, from rate = N k / (N + T k))
-    gap, n = 1 / kills, int(round(count))
-    cycle = n * gap + revive
-    if models.SHARED_REVIVE:  # (MECHR60) the wave ends when the timer does, with every minion dead or not
+    n = int(round(count))
+    if not models.SHARED_REVIVE:
+        if count - revive * rate <= 1e-9:
+            return None
+        gap = (count - revive * rate) / (rate * count)  # (the build's own kills a second, from rate = N k / (N + T k))
+        cycle = n * gap + revive
+    else:
+        if rate >= count / revive * (1 - 1e-6):  # (more than the revival allows: not this model's rate)
+            return None
+        gap = 1 / models.shared_kills(count, rate, revive)
         left, died = revive, 1
-        while died < n and left > gap:
+        while died < n and left > gap:  # (MECHR60: the wave ends when the timer does, with every minion dead or not)
             died += 1
             left = min(revive, left - gap + revive / died)
-        n, ends = died, (died - 1) * gap + left
-        cycle = max(math.ceil(ends / gap - 1e-9), n) * gap  # (the next kill that finds a living minion)
+        n = died
+        cycle = max(n / rate, (n - 1) * gap)  # (as long as the deaths a second say)
     deaths = [i * gap for i in range(n)]
     steps = 600
     up = 0.0

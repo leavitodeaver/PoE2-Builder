@@ -2037,28 +2037,15 @@ def ally_regen_flat_in(texts: list[str]) -> bool:
 def minion_death_boss_share(skills: list[Skill], main: Skill | None, stats: dict) -> float:
     """(MECHB94, the manager's 2 Dec 14:18 question from the TRAIN 165 merge; MECHB95: the kills read back from the cap)
     The share of minion_deaths' deaths that the BOSS's hits cause (MINION_BOSS_KILLS_STAT, MECHB87 = 83187bee), the rest
-    the build's own (Sacrifice, Minion Pact, Explosive Demise, ...). Both kinds take minions from the same field, so each
-    death is the boss's with its KILLS' share: each kill rate read back from minion_deaths' revival cap without forced
-    revives (rate = N k / (N + T k), so k = N rate / (N - T rate); RAMP8's ea5dc539 reads it the same way), MEDIUM. (The
-    first reading, 1 - capped own / capped total, under-read the boss's share: the build's own deaths alone meet less of
-    the cap.) 0 when the boss kills none."""
+    the build's own (Sacrifice, Minion Pact, Explosive Demise, ...). Both kinds take minions from the same field:
+    minion_deaths' "boss_share" (MECHR60, shared_field: the build's own kills take any living minion, the boss's hits each
+    living one on its own; before, both read back from one cap). Without forced revives, MEDIUM. 0 when the boss kills
+    none."""
     if not any(number((v or (0.0,))[0]) > 0 for v in (stats.get(MINION_BOSS_KILLS_STAT) or {}).values()):
         return 0.0
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
-    count = sum(number(s.summon.get("limit")) for s in reviving)
-    revive = revive_seconds(reviving, stats)[0] if count > 0 else 0.0
-    plain = {k: v for k, v in stats.items() if k != FORCED_REVIVES_STAT}
-
-    def kills(at: dict) -> float:
-        rate = max(number(minion_deaths(skills, main, at)[0]), 0.0)
-        wait = shared_wait_at(count, rate, revive, companion_count(reviving))  # (MECHR60: the shared timer)
-        room = count - wait * rate
-        return rate if revive <= 0 else (count * rate / room if room > 1e-9 else math.inf)
-    every = kills(plain)
-    mine = kills({**plain, MINION_BOSS_KILLS_STAT: {}})
-    if every <= 0 or every == math.inf or mine == math.inf:
-        return 0.0
-    return min(max(1.0 - mine / every, 0.0), 1.0)
+    got: dict = {}
+    minion_deaths(skills, main, {k: v for k, v in stats.items() if k != FORCED_REVIVES_STAT}, out=got)
+    return number(got.get("boss_share"))
 
 
 def own_minion_kills(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[float, str]:
@@ -2246,10 +2233,15 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     excess, excess_how = cleric_excess(skills, reviving, kills)  # (MECHB42, R33-15: Clerics revive Skeletons only)
     forced = max(0.0, number(forced) - excess)
     forced_parts = list(forced_parts) + ([excess_how] if excess_how else [])
-    wait = shared_wait(count, kills, revive, companion_count(reviving))  # (MECHR60: SHARED_REVIVE's note)
-    rate = min(kills, kills * (count + forced * wait) / (count + wait * kills))
-    if out is not None:  # (PARSE6: the share of attempts that find a living minion)
-        out["found"] = rate / kills
+    # (MECHR60: SHARED_REVIVE's note) the boss's hits on each living minion, the build's own kills on any of them
+    own = max(kills - boss_kills, 0.0)
+    rate, wait, there = shared_field(count, boss_kills, own, revive, companion_count(reviving))
+    more = 1.0 + forced * wait / count
+    if out is not None:  # (PARSE6: the share of the build's own attempts that find a living minion; MECHR60: the boss's
+        # share of the deaths)
+        out["found"] = min(there * more, 1.0)
+        out["boss_share"] = min(max(1.0 - own * there / rate, 0.0), 1.0) if boss_kills > 0 and rate > 0 else 0.0
+    rate = min(kills, rate * more)
     if forced > 0:
         how += f"; forced revives {forced:.2f}/s ({'; '.join(forced_parts)}) bring fallen ones back sooner"
     defaults = [s.name for s in reviving if s.summon.get("limitFrom") == "default"]
@@ -2258,7 +2250,7 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                 "undercount if a gem summons more)")
     if sacrifice_only:
         undead = sum(number(s.summon.get("limit")) for s in reviving if s.summon.get("undead"))
-        cap = undead * sacrificed / (undead + wait * sacrificed) if sacrificed > 0 else 0.0  # (only undead ones used)
+        cap = shared_field(undead, 0.0, sacrificed, revive)[0]  # (only undead ones used)
         used = min(rate * sacrificed / kills, cap)
         others = [p for p in parts if not p.startswith("Sacrifice")]
         return used, (f"{used:.3f} corpses a second: " + "; ".join(p for p in parts if p.startswith("Sacrifice"))
@@ -2267,8 +2259,8 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                       + f"; each lies dead {wait:.3g} s on average (one {revive:.3g} s revive timer for all; {how})")
     return rate, (f"{rate:.3f} of your {count:g} Reviving minions Killed per second: " + "; ".join(parts)
                   + f"; each lies dead {wait:.3g} s on average (one revive timer for all, {revive:.3g} s, each later "
-                    f"death adding less, never above {revive:.3g} s: 0.2.0e; {how}), so {count:g} x {kills:.2f} / "
-                    f"({count:g} + {wait:.3g} x {kills:.2f}); "
+                    f"death adding less, never above {revive:.3g} s: 0.2.0e; {how}), so {rate / kills:.0%} of the "
+                    f"{kills:.2f} kills a second find a living one; "
                   + not_counted)
 
 
@@ -2388,84 +2380,161 @@ def explosive_demise_model(rate: float, most: float, hit: float, life: float, li
 #   reset whenever another Reviving Minion dies") was older than 0.2.0e, so the rule is the same under both rule sets.
 # 7.5 or 8 s: the game constant and 1.0.0 line 593 ("will continue to revive after 7.5 seconds") say 7.5, the popup 8; 7.5
 # is kept (MEDIUM-HIGH). 1.0.0 line 593: Companions have a separate Revival Timer, so they are a pool of their own.
-# Everyone dead comes back when the timer ends, so a minion that dies while others wait lies dead longer than T alone:
-# shared_wait gives the mean seconds, by the timer's own steps with the deaths at random (each living minion at the same
-# rate; checked against a random simulation to 0.003 of the alive share, tests/test_mechr60_shared_revive.py). Alone or
-# seldom dying: T, as before. 10 minions each dying every 10 s: 50% alive, not 57%. The readers keep their one formula,
-# N k / (N + wait x k), with this wait. Not read: a forced revive's effect on the timer (none taken), and the readers of
-# one skill's own uses (the Offerings' skeletons, the Pacts, Devour), which still wait T (LOW, a small OVERCOUNT).
-# POE2_SHARED_REVIVE=0: the old reading.
+# Everyone dead comes back when the timer ends, so a minion that dies while others wait lies dead longer than T alone.
+# shared_field works out the deaths a second, the mean seconds dead and how often any minion is there, by the timer's own
+# steps, for the two kinds of kill (within 0.01 of a random simulated fight, tests/test_mechr60_shared_revive.py):
+# - the boss's hits fall on each living minion on its own, so fewer living minions means fewer deaths;
+# - the build's own kills (Sacrifice, Minion Pact, Explosive Demise ...) take any living minion, so they go on at their
+#   full pace until none is left (as minion_deaths' N k / (N + T k) already meant: N deaths, then T s).
+# Alone, or dying seldom: T, as before. 10 minions, each hit dead every 10 s: 50% alive, not 57%; 10 with one sacrificed a
+# second: 35% alive, not 57% (0.63 deaths a second, not 0.57). A reader that has only the deaths a second takes the wait
+# from shared_wait_at (within 0.03 of the alive share for either kind). Not read: a forced revive's effect on the timer
+# (none taken). Skills that use up their own minions at an even pace (the Offerings, the Pacts) read shared_wave instead:
+# the same timer, use by use. POE2_SHARED_REVIVE=0: the old reading.
 SHARED_REVIVE = os.environ.get("POE2_SHARED_REVIVE", "1") != "0"
-WAIT_STEPS = 8  # (the stretch is worked out at 8 points a decade and read between them)
+FIELD_STEPS = 8  # (the field is worked out at 8 points a decade of each rate and read between them)
+FIELD_LOW, FIELD_HIGH = -2 * FIELD_STEPS, 3 * FIELD_STEPS  # (0.01 to 1,000 kills in one timer)
 
 
-@functools.lru_cache(maxsize=4096)
-def _wait_point(count: int, step: int) -> float:
-    """The mean wait over the timer T, for `count` minions of which each living one dies 10^(step / WAIT_STEPS) times a T."""
-    rate, grid = 10 ** (step / WAIT_STEPS), 160
+@functools.lru_cache(maxsize=8192)
+def _field_point(count: int, boss: int | None, own: int | None) -> tuple[float, float]:
+    """(the mean wait over the timer T, the share of the time any minion lives) for `count` minions, of which each living one is Killed 10^(boss / FIELD_STEPS) times a T and any one of them
+    10^(own / FIELD_STEPS) times a T by the build itself (None: never)."""
+    each = 0.0 if boss is None else 10 ** (boss / FIELD_STEPS)
+    mine = 0.0 if own is None else 10 ** (own / FIELD_STEPS)
+    tries, grid = count * each + mine, 160
+    if tries <= 0:
+        return 1.0, 1.0
     level = [0.0] * grid + [1.0]  # (how likely the timer stands at i / grid when the n-th minion dies)
-    deaths = waited = 0.0
-    reach = 1.0
+    deaths = waited = none = 0.0
+    reach, length = 1.0, 1.0 / tries
     for n in range(1, count + 1):
         deaths += reach
-        each = (count - n) * rate
-        stay = math.exp(-each / grid)
+        rate = (count - n) * each + mine if n < count else 0.0
+        stay = math.exp(-rate / grid)
         after, here, time, reach = [0.0] * (grid + 1), 0.0, 0.0, 0.0
         for i in range(grid, 0, -1):
             here += level[i]
             died = here * (1.0 - stay)
-            time += died / each if each > 0 else here / grid
+            time += died / rate if rate > 0 else here / grid
             if died > 0:
                 after[min(grid, round(i - 0.5 + grid / (n + 1)))] += died
                 reach += died
             here -= died
         waited += n * time
+        length += time
+        if n == count:
+            none = time
         level = after
         if reach < 1e-7:
             break
-    return waited / deaths
+    return waited / deaths, 1.0 - none / length
 
 
-def _wait_stretch(count: float, rate: float) -> float:
-    """_wait_point between its points: `rate` deaths a living minion in one T, `count` minions (a part of one read between)."""
-    if count <= 1 or rate <= 0:
-        return 1.0
-    low = int(count)
-    if count > low:
-        return _wait_stretch(low, rate) * (low + 1 - count) + _wait_stretch(low + 1, rate) * (count - low)
-    place = min(math.log10(rate) * WAIT_STEPS, 2.0 * WAIT_STEPS)
-    first = -2 * WAIT_STEPS
-    if place <= first:  # (seldom: straight to 1 at no deaths)
-        return 1.0 + (_wait_point(low, first) - 1.0) * rate / 10 ** (first / WAIT_STEPS)
-    step = min(math.floor(place), 2 * WAIT_STEPS - 1)
-    return _wait_point(low, step) * (step + 1 - place) + _wait_point(low, step + 1) * (place - step)
+def _field_axis(rate: float) -> list[tuple[int | None, float]]:
+    """The two points `rate` (kills in one timer) lies between, with their weights (None: no kills)."""
+    if rate <= 0:
+        return [(None, 1.0)]
+    place = min(math.log10(rate) * FIELD_STEPS, FIELD_HIGH)
+    if place <= FIELD_LOW:
+        part = rate / 10 ** (FIELD_LOW / FIELD_STEPS)
+        return [(None, 1.0 - part), (FIELD_LOW, part)]
+    step = min(math.floor(place), FIELD_HIGH - 1)
+    return [(step, step + 1 - place), (step + 1, place - step)]
+
+
+def _field(count: float, boss: float, own: float) -> tuple[float, float, float]:
+    """(deaths in one timer T, the mean wait over T, the share of the time any minion lives): _field_point between its points
+    (a part of a minion read between too; up to one minion exact)."""
+    if count <= 1:
+        found = 1.0 / (1.0 + boss + own / count)
+        return (count * boss + own) * found, 1.0, found
+    low, wait, there = int(count), 0.0, 0.0
+    for n, part in ((low, low + 1 - count), (low + 1, count - low)):
+        for b, x in _field_axis(boss) if part > 0 else ():
+            for o, y in _field_axis(own):
+                if x * y > 0:
+                    at = _field_point(n, b, o)
+                    wait, there = wait + part * x * y * at[0], there + part * x * y * at[1]
+    # (the deaths, from the two: the boss's fall on the living, 1 - deaths x wait / count of them; the build's own find any)
+    return (count * boss + own * there) / (1.0 + boss * wait), wait, there
+
+
+def shared_field(count: float, boss: float, own: float, seconds: float, companions: float = 0.0
+                 ) -> tuple[float, float, float]:
+    """(deaths a second, mean seconds a dead minion waits, the share of the time any minion lives: how often a kill of the
+    build's own finds one) for `count` Reviving minions on the one timer of `seconds` (above), of them `companions` on
+    their own: `boss` kills a second while all live (each living minion its part), `own` by the build itself."""
+    tries = max(boss, 0.0) + max(own, 0.0)
+    if count <= 0 or tries <= 0:
+        return 0.0, seconds, 1.0
+    if seconds <= 0:
+        return tries, 0.0, 1.0
+    if tries == math.inf:
+        return count / seconds, seconds, 0.0
+    if not SHARED_REVIVE:
+        rate = tries * count / (count + seconds * tries)
+        return rate, seconds, rate / tries
+    deaths = waited = 0.0
+    none = 1.0
+    kept = min(max(companions, 0.0), count)
+    for pool in (count - kept, kept):
+        if pool > 0:
+            died, wait, there = _field(pool, max(boss, 0.0) * seconds / count, max(own, 0.0) * pool / count * seconds)
+            deaths, waited, none = deaths + died, waited + died * wait, none * (1.0 - there)
+    return deaths / seconds, seconds * waited / deaths, 1.0 - none
 
 
 def shared_wait(count: float, tries: float, seconds: float, companions: float = 0.0) -> float:
-    """Mean seconds a Killed Reviving minion lies dead under the shared timer of `seconds` (above), for `count` minions, of
-    them `companions` on their own timer, with `tries` kills a second while all live (count x each living one's rate)."""
-    if not SHARED_REVIVE or count <= 0 or seconds <= 0 or tries <= 0 or tries == math.inf:
-        return seconds
-    rate = tries * seconds / count
-    own = min(max(companions, 0.0), count)
-    return seconds * ((count - own) * _wait_stretch(count - own, rate) + own * _wait_stretch(own, rate)) / count
+    """shared_field's mean wait where each living minion is Killed on its own, `tries` kills a second while all live."""
+    return shared_field(count, tries, 0.0, seconds, companions)[1]
 
 
 def shared_wait_at(count: float, deaths: float, seconds: float, companions: float = 0.0, forced: float = 0.0) -> float:
-    """shared_wait from the deaths a second themselves (after revival's cap): the wait whose k (N + forced x wait) /
-    (N + wait k) is `deaths` (minion_deaths' formula; `forced` revives a second)."""
+    """shared_wait from the deaths a second themselves (after revival's cap): the wait whose deaths, with `forced` revives a
+    second (k (N + forced x wait) / (N + wait k), minion_deaths' formula), are `deaths`."""
     if not SHARED_REVIVE or count <= 0 or seconds <= 0 or deaths <= 0:
         return seconds
-    low, high = 1e-4, 1e3  # (deaths a living minion in one timer)
+    low, high = 1e-4, 1e3  # (kills of a living minion in one timer)
     for _ in range(40):
         middle = math.sqrt(low * high)
         tries = middle * count / seconds
-        wait = shared_wait(count, tries, seconds, companions)
-        if min(tries, tries * (count + forced * wait) / (count + wait * tries)) < deaths:
+        found, wait, _ = shared_field(count, tries, 0.0, seconds, companions)
+        if min(tries, found * (1.0 + forced * wait / count)) < deaths:
             low = middle
         else:
             high = middle
     return shared_wait(count, high * count / seconds, seconds, companions)
+
+
+def shared_kills(count: float, deaths: float, seconds: float) -> float:
+    """The build's own kills a second whose deaths (shared_field) are `deaths` a second."""
+    low, high = deaths, max(deaths, 1.0 / seconds) * 1e4
+    for _ in range(50):
+        middle = math.sqrt(low * high)
+        low, high = (middle, high) if shared_field(count, 0.0, middle, seconds)[0] < deaths else (low, middle)
+    return high
+
+
+def shared_wave(count: float, every: float, seconds: float, each: int = 1, lead: float = 0.0) -> tuple[int, float, float]:
+    """(uses, the cycle's seconds, mean seconds a dead minion waits) of a skill that uses up `each` of `count` Reviving
+    minions every `every` s under the one timer (above): the uses run until the timer ends or no minion is left, then
+    everyone is back. `lead`: seconds from that revival to the next use (a Pact's casts that wear a fresh minion down).
+    POE2_SHARED_REVIVE=0: the timer reset in full by each use (0.5's popup)."""
+    most = int(count + 1e-9) // max(each, 1)
+    if most < 1 or every <= 0 or seconds <= 0:
+        return max(most, 0), max(most, 0) * max(every, 0.0), max(seconds, 0.0)
+    if not SHARED_REVIVE:
+        return most, max(most * every, (most - 1) * every + seconds), seconds
+    left, uses, died = seconds, 1, each  # (the first death alone fills the timer)
+    while uses < most and left > every:
+        left -= every
+        for _ in range(each):
+            died += 1
+            left = min(seconds, left + seconds / died)
+        uses += 1
+    ends = (uses - 1) * every + left
+    return uses, max(uses * every, ends + (lead if uses == most else 0.0)), ends - (uses - 1) * every / 2
 
 
 def companion_count(reviving: Iterable[Skill]) -> float:
@@ -22412,12 +22481,12 @@ def wing_blast_power_a_stun(quality: float, most: float, power: float = UNIQUE_M
 def corpse_charges(uses: float, a_use: float, kills: float, undead: float, revive: float) -> tuple[float, float]:
     """(Power Charges a second, of them from minions) for a corpse skill that takes up to `a_use` corpses a use, each a
     Power Charge (Devour 3, Profane Ritual 1): the preset's add kills' corpses first, then `undead` Reviving minions
-    used as corpses through Sacrifice, each back `revive` s after (minion_deaths' N r / (N + T r))."""
+    used as corpses through Sacrifice, back when their one timer of `revive` s ends (shared_field, as minion_deaths)."""
     want = max(number(uses), 0.0) * max(number(a_use), 0.0)
     from_kills = min(want, max(number(kills), 0.0))
     rest = want - from_kills
     undead, revive = max(number(undead), 0.0), max(number(revive), 0.0)
-    minions = undead * rest / (undead + revive * rest) if undead > 0 and rest > 0 else 0.0
+    minions = shared_field(undead, 0.0, rest, revive)[0]
     return from_kills + minions, minions
 
 
@@ -32866,10 +32935,10 @@ def kulemak_dominion_model(main: Skill | None, main_types: set[str], skills: lis
         if count <= 0:
             share, why = 0.0, "no Persistent Skeleton to skewer"
         else:
-            cycle = max(count * every, (count - 1) * every + revive)
-            share = count * every / cycle
-            why = (f"{count} Skeleton{'s' if count != 1 else ''}, one skewered every {every:g} s, reviving in "
-                   f"{revive:.3g} s ({revive_how}): up {share:.0%}")
+            casts, cycle, _ = shared_wave(count, every, revive)  # (MECHR60)
+            share = casts * every / cycle
+            why = (f"{count} Skeleton{'s' if count != 1 else ''}, one skewered every {every:g} s, reviving "
+                   f"together (one {revive:.3g} s timer; {revive_how}): up {share:.0%}")
             if boss_stats is not None:  # (MECHD21: the one rule; the spike stands, the boss walks away)
                 spike_stay, spike_how = bosses.stay_share(boss_stats, max(radius, 0.0), every)
                 if spike_stay < 1.0:
@@ -45767,12 +45836,12 @@ def side_orb_hits(rows: dict, bolt_groups: dict | None, main_index=None) -> list
 # (skill_offering_targets_an_additional_skeleton; its 30% more damage and 30% increased Buff effect). Offerings use up the
 # skeleton they target (KeywordPopups Offering; "Impale / Skewer a Skeleton on a bone spike"): with Danse Macabre each cast
 # uses 2 (MEDIUM-HIGH). PoB applies the bonus with no check. The build's skeletons: its Persistent "Skelet..." minion
-# skills' limits (other skeleton sources aren't counted: an undercount). They revive T s after the last one is used
-# (revive_seconds; one timer for all, SHARED_REVIVE's note: read here as 0.5's popup, reset on each death, LOW), so with
+# skills' limits (other skeleton sources aren't counted: an undercount). They revive when their one timer ends
+# (revive_seconds, shared_wave; MECHR60, an UNDERCOUNT before: the timer was read as reset in full by each use), so with
 # N skeletons an Offering kept up every D s (its spike duration: the group's useRates duration with the build's modifiers, MECHB83 / AUDIT47 A47-19, since a
 # duration-cutting support such as Overabundance shortens it; the game files' base where none is read: Bone 8 s, Pain 6 s,
 # Soul 6 s)
-# casts k = N // 2 times per wave, then waits for the revive: up k D of every max(k D, (k - 1) D + T) s. That share of the
+# casts up to N // 2 times per wave, then waits for the revive: up k D of every shared_wave cycle. That share of the
 # Offering's damage and Buff effect counts (as less of both, MECHB6's play: cast it only when 2 skeletons are there);
 # with fewer than 2 skeletons, none. The base Offering's own single skeleton isn't checked here (PoB's, unchanged).
 OFFERING_SECONDS = {"Bone Offering": 8.0, "Pain Offering": 6.0, "Soul Offering": 6.0}
@@ -45785,10 +45854,10 @@ def danse_share(every: float, skeletons: list[Skill], count: int, revive: float,
     if casts <= 0:
         return 0.0, (f"the build has {count} skeleton{'s' if count != 1 else ''}: each cast needs 2, so no cast gets "
                      "damage or Buff effect")
-    cycle = max(casts * every, (casts - 1) * every + revive)
+    casts, cycle, _ = shared_wave(count, every, revive, each=2)  # (MECHR60)
     return casts * every / cycle, (
         f"{count} skeletons ({', '.join(s.name for s in skeletons)}): {casts} cast{'s' if casts > 1 else ''} of 2 each, "
-        f"one every {every:.3g} s (its spike duration), then they revive {revive:.3g} s after the last ({how}): up "
+        f"one every {every:.3g} s (its spike duration), then they revive together (one {revive:.3g} s timer; {how}): up "
         f"{casts * every:g} s of every {cycle:.3g} s")
 
 
@@ -46933,7 +47002,7 @@ def annihilation_model(skills: list[Skill], curses: list[CurseUse], main: Skill 
 #   - Killed: minion_deaths (Sacrifice, Explosive Demise; 0 with its note);
 #   - Witchtoads exploding: toad_model's rate;
 #   - Offerings: each cast impales (uses up) a skeleton, two with Danse Macabre (KeywordPopups Offering; RESEARCH22
-#     #133), at the cycle danse_macabre_model uses: k = N // n casts of D s each, then the revive (MEDIUM: that a used
+#     #133), at the cycle danse_macabre_model uses: up to N // n casts of D s each, then the revive (shared_wave; MEDIUM: that a used
 #     skeleton "died" and isn't only consumed is the MinionDeath reading);
 #   - temporary minions from a triggered summon (Skill.minion: Wardbound Minions ...): each use's minion dies once, at its
 #     duration's end or replaced at the limit, so one death per use at steady state (HIGH from MinionDeath).
@@ -46964,7 +47033,7 @@ def minion_died_rate(skills: list[Skill], main: Skill | None, stats: dict, suppo
             parts.append(f"{offering.name}: no skeleton to impale (0)")
             continue
         revive, _ = revive_seconds(skeletons, stats)
-        cycle = max(casts * every, (casts - 1) * every + revive)
+        casts, cycle, _ = shared_wave(count, every, revive, each=n)  # (MECHR60)
         used = casts * n / cycle
         total += used
         parts.append(f"{offering.name} impales {n} skeleton{'s' if n > 1 else ''} a cast, {casts} cast"
@@ -48405,7 +48474,8 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
     uses = number(stats.get("Speed"))
     if pact <= 0 or more <= 0 or uses <= 0:
         return [], []
-    rate, how = minion_deaths(skills, main, stats)
+    found: dict = {}
+    rate, how = minion_deaths(skills, main, stats, out=found)
     reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
     count = sum(number(s.summon.get("limit")) for s in reviving)
     if count <= 0 and temporary is not None and temporary <= 0:  # (MECH149: no minion at all to drain, above)
@@ -48423,10 +48493,9 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
     if count <= 0 or any(s.summon and s not in reviving for s in skills):
         return [], []  # (none: PoB's Presence count is 0 too; temporary minions also feed it: their supply isn't modelled)
     revive = shared_wait_at(count, rate, revive_seconds(reviving, stats)[0], companion_count(reviving))  # (MECHR60)
-    kills = count * rate / max(count - revive * rate, 1e-9)  # (minion_deaths' rate solved back for its kills)
-    share = count / (count + revive * kills)
-    why = (f"{count:g} Reviving minions, each dead {revive:.3g} s on average, against {kills:.2f} "
-           f"attempted kills/s: a minion is there for {share:.0%} of uses")
+    share = number(found.get("found", 1.0))  # (MECHR60: any living minion will do)
+    why = (f"{count:g} Reviving minions, {rate:.2f} a second Killed and each dead about {revive:.3g} s: a minion is there "
+           f"for {share:.0%} of uses")
     if share >= 0.999:
         return [], []
     scale = (1 + more / 100 * share) / (1 + more / 100)
@@ -50937,13 +51006,27 @@ def pact_casts_per_kill(share: float, life: float, regen: float, rate: float) ->
     return float(math.ceil((life - removed) / net - 1e-9) + 1)
 
 
+# (MECHR60, an OVERCOUNT of both Pact models where few minions feed them) The supply was count x k / T casts a second: each
+# minion back T s after its own death, and casts landing on it while it lay dead. The dead share one timer (SHARED_REVIVE's
+# note) and a fresh minion takes k casts to kill: one minion at 8 casts a kill, 0.7 s a cast, gives 8 casts every 4.9 +
+# 7.5 s, 0.65 a second, not 8 / 7.5 = 1.07.
+def pact_wave(count: float, k: float, cast: float, revive: float) -> tuple[float, float]:
+    """(the share of a Pact's casts, one every `cast` s, that find one of `count` minions, mean seconds a dead one waits),
+    each dying after `k` casts."""
+    if k == math.inf or revive <= 0:
+        return 1.0, 0.0
+    if not SHARED_REVIVE:
+        return min(1.0, count * k * cast / revive), revive
+    uses, cycle, wait = shared_wave(max(count, 1.0), k * cast, revive, lead=(k - 1) * cast)
+    return min(1.0, uses * k * cast / cycle), wait
+
+
 def pact_press_model(name: str, level: int, minions: list[tuple], main_dps: float, scale: float = 0.0,
                      life_scale: float | None = None, added_hit: float = 0.0) -> tuple[float, list[dict], list[dict]]:
     """(MECHB70, above) (added DPS, mods, notes) for a granted Pact: `minions` [(skill, maximum Life, count, revive s,
     the skill's Full DPS[, Life regenerated a second])] of the build's Reviving minions; `main_dps` the main skill's.
-    (MECHB82) The regeneration between casts raises the casts a Kill (pact_casts_per_kill) at the cast rate, which the
-    supply of minions sets in turn: the rate is the one where min(1 / cast time, count x casts a Kill / revive) meets
-    itself (bisection: casts a Kill fall as the rate rises, so one crossing).
+    (MECHB82) The regeneration between casts raises the casts a Kill (pact_casts_per_kill), at the cast's own pace: the
+    casts come one after another while a minion lives, then wait for the revive (MECHR60, pact_wave).
     (MECHR30, an UNDERCOUNT / OVERCOUNT by the build) `scale`: PoB's own hit for the Pact it built over the base's mean
     (pact_scale: the build's Spell / Chaos modifiers, crit and the boss's resistance); the Life part, which PoB maps
     nowhere (skeletal_chains_aoe_%_health_dealt_as_chaos_damage: no SkillStatMap entry, checked overlay + vendor), is
@@ -50964,42 +51047,30 @@ def pact_press_model(name: str, level: int, minions: list[tuple], main_dps: floa
         if life <= 0 or count <= 0:
             continue
         regen = number(more[0]) if more else 0.0
-
-        def supply_at(rate: float) -> float:
-            k_at = pact_casts_per_kill(share, life, regen, rate)
-            return math.inf if k_at == math.inf or revive <= 0 else count * k_at / revive
-        if supply_at(cap) >= cap:
-            rate = cap
-        else:
-            lo_r, hi_r = 0.0, cap
-            for _ in range(60):
-                mid = (lo_r + hi_r) / 2
-                lo_r, hi_r = (mid, hi_r) if supply_at(mid) > mid else (lo_r, mid)
-            rate = lo_r
-        k = pact_casts_per_kill(share, life, regen, rate)
-        supply = supply_at(rate)
+        k = pact_casts_per_kill(share, life, regen, cap)
+        found, wait = pact_wave(count, k, PACT_CAST, revive)  # (MECHR60)
         if life_scale is not None and life_scale > 0:
             hit = ((lo + hi) / 2 + share * life) * life_scale + max(float(added_hit or 0.0), 0.0)
         elif scale > 0:
             hit = ((lo + hi) / 2 + share * life) * scale
         else:
             hit = ((lo + hi) / 2 + share * life) * (1 + PACT_CRIT)
-        dead = dps / count * revive / k if k != math.inf else 0.0  # (its damage lost while dead, a cast)
+        dead = dps / count * wait / k if k != math.inf else 0.0  # (its damage lost while dead, a cast)
         gain = hit - lost_main - dead
         if best is None or gain > best[0]:
-            best = (gain, skill, life, count, revive, hit, dead, min(cap, supply), supply, k, regen)
+            best = (gain, skill, life, count, revive, hit, dead, cap * found, found, k, regen)
     label = f"{name}: presses on the boss (added to the boss DPS)*"
     if best is None:
         return 0.0, [], []
-    gain, skill, life, count, revive, hit, dead, rate, supply, k, regen = best
+    gain, skill, life, count, revive, hit, dead, rate, found, k, regen = best
     kills = (f"so it dies every {k:g} casts" if k != math.inf else "never killed by it (its regeneration pays each "
              "cast back)") + (f" ({regen:,.1f} Life a second regenerated between casts; without that every "
                                f"{plain_k} casts)" if regen > 0 and k != plain_k else "")
-    supply_text = f"{supply:.2f}" if supply != math.inf else "no limit"
     added = rate * gain if gain > 0 else 0.0
     basis = (f"no cooldown or cost (game files): the build's minions set the rate. Your {skill} ({count:g}, {life:,.0f} "
-             f"Life each): {share:.0%} of its Life a cast, {kills}, and revives in {revive:.3g} s "
-             f"(revive_seconds): at most {supply_text} casts a second ({1 / PACT_CAST:.2f} by the {PACT_CAST:g} s cast). A "
+             f"Life each): {share:.0%} of its Life a cast, {kills}; the dead revive together (one {revive:.3g} s timer, "
+             f"revive_seconds), so one is there for {found:.0%} of the casts: at most {rate:.2f} casts a second "
+             f"({1 / PACT_CAST:.2f} by the {PACT_CAST:g} s cast). A "
              f"cast: level {level}'s {lo}-{hi} {PACTS[name]} + {share:.0%} of {life:,.0f}, "
              + ((f"x{life_scale:.3g} by PoB's own hit of it (its modifiers, crit and the boss's resistance) + "
                    f"{max(float(added_hit or 0.0), 0.0):,.0f} of its added flat damage as PoB hits with it" if life_scale
@@ -65526,15 +65597,16 @@ def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | 
             share, why = 1.0, (f"temporary Skeletons ({', '.join(dict.fromkeys(s.name for s in temporary))}) taken as targets "
                                "while summoned (LOW)")
         elif count > 0:
-            cycle = max(count * every, (count - 1) * every + revive)
-            share = count * every / cycle
+            casts, cycle, _ = shared_wave(count, every, revive)  # (MECHR60)
+            share = casts * every / cycle
             why = (f"{count} Persistent Skeleton{'s' if count != 1 else ''} "
                    f"({', '.join(dict.fromkeys(s.name for s in persistent))}), one skewered a cast every {every:.3g} s, "
-                   f"reviving {revive:.3g} s after the last ({revive_how}): up {count * every:g} s of every {cycle:.3g} s")
+                   f"reviving together (one {revive:.3g} s timer; {revive_how}): up {casts * every:g} s of every {cycle:.3g} s")
             # (JEWEL18) the row on the skills' own revive base (revive_seconds' other row: reviveBase / reviveSpeed)
             own = (sum(number(s.summon.get("limit")) * (number(s.summon.get("reviveBase")) or RESUMMON_SECONDS)
                        / (number(s.summon.get("reviveSpeed")) or 1.0) for s in persistent) / count)
-            own_share = count * every / max(count * every, (count - 1) * every + own)
+            own_casts, own_cycle, _ = shared_wave(count, every, own)
+            own_share = own_casts * every / own_cycle
             if abs(own_share - share) > 1e-9:
                 rows.append(f"{offering.name}: with the skills' own {own:.3g} s revive, up {own_share:.0%}")
         else:

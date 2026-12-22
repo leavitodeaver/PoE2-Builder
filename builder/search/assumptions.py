@@ -3735,7 +3735,10 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     if clerics is not None:
         revive = models.revive_seconds([s for s in reviving if s.name == clerics[0]],
                                        {models.BUNKER_STAT: getattr(build, "bunker_casts", None)})[0]  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
-        alive = 1 / (1 + deaths(clerics, 0.0) * revive)
+        # (MECHR60) the dead Clerics wait on one timer; other minions' deaths, which hold it up too, not read (LOW, OVER)
+        own_deaths = deaths(clerics, 0.0)
+        many = sum(number(s.summon.get("limit")) for s in reviving if s.name == clerics[0])
+        alive = 1 / (1 + own_deaths * models.shared_wait(many, many * own_deaths, revive))
     boon = any(s.name == models.ALCHEMISTS_BOON for s in found)
     if boon:  # (its per-level share, read only when it's in the build)
         levels = {s["name"]: s.get("levelStats") or {} for s in
@@ -11785,9 +11788,11 @@ class Assumptions:
             uh_reviving = [s for s in found if s.summon and s.summon.get("persistent")
                            and not number(s.summon.get("duration"))]
             uh_deaths, uh_how = models.minion_deaths(found, main, stats)
+            uh_count = sum(number(s.summon.get("limit")) for s in uh_reviving)
             uh_mods, uh_notes = p5_unholy.unholy_on_revive_model(
-                texts, uh_deaths, sum(number(s.summon.get("limit")) for s in uh_reviving),
-                models.revive_seconds(uh_reviving, stats)[0] if uh_reviving else 0.0, uh_how,
+                texts, uh_deaths, uh_count,
+                models.shared_wait_at(uh_count, uh_deaths, models.revive_seconds(uh_reviving, stats)[0],  # (MECHR60)
+                                      models.companion_count(uh_reviving)) if uh_reviving else 0.0, uh_how,
                 getattr(build, "unholy_might_boxes", None) or (0.0, 0.0))  # (A67-351: Kurgal's boxes, a round behind)
             squall_mods, squall_notes = squall_mods + uh_mods, squall_notes + uh_notes
         weeping_hit = getattr(build, "weeping_selfhit", None)  # (PARSE6: Hand of Weeping Black's raises, a round behind)
@@ -31003,33 +31008,27 @@ class Assumptions:
         return out, how + ("; " + said if said else "")
 
     def beast_revive(self, group: int | None) -> float:
-        """(BEAST11) RESUMMON_SECONDS over the beast skill's revival speed (revive_seconds' headline)."""
-        speed = 1.0
+        """(BEAST11) The beast's own revive seconds (models.revive_seconds: its base over its revival speed). (MECHR60, an
+        OVERCOUNT of a Final Gasp beast's hits) A beast is a Companion, on 1.0's own 15 s timer (1.0.0 line 593), as its
+        alive share already read it (MECHB118); this still took 7.5 s, so its 10 s ghost weighed double."""
         try:
-            speed = next((number((e.get("summon") or {}).get("reviveSpeed")) or 1.0
-                          for e in self.build.call("activeSkills")["skills"] if e.get("group") == group
-                          and isinstance(e.get("summon"), dict)), 1.0)
+            beast = next((models.Skill.of(e) for e in self.build.call("activeSkills")["skills"] if e.get("group") == group
+                          and isinstance(e.get("summon"), dict)), None)
         except Exception:  # (a test double with no bridge)
-            pass
-        return models.RESUMMON_SECONDS / max(speed, 1e-6)
+            beast = None
+        if beast is None:  # (not read: a tamed beast is a Companion)
+            return models.COMPANION_REVIVE_SECONDS if rules10.on() else models.RESUMMON_SECONDS
+        return models.revive_seconds([beast])[0]
 
     def final_gasp(self, group: int | None) -> tuple[float, float] | None:
         """(BEAST11; models.final_gasp_alive) (ghost seconds, revive seconds) when group `group`'s beast keeps Final Gasp,
-        else None. Revive: RESUMMON_SECONDS over the beast skill's revival speed (bridge activeSkills summon
-        reviveSpeed; revive_seconds' headline)."""
+        else None. Revive: beast_revive."""
         choice = (getattr(self, "beast_choices", None) or {}).get(group) or {}
         if models.FINAL_GASP_MOD not in list(choice.get("mods") or [])[:models.BEAST_KEEP]:
             return None
         twin = (models.beast_catalog()["mods"].get(models.FINAL_GASP_MOD) or {}).get("twin_stats") or {}
         ghost = number(twin.get(models.FINAL_GASP_STAT)) / 1000
-        speed = 1.0
-        try:
-            speed = next((number((e.get("summon") or {}).get("reviveSpeed")) or 1.0
-                          for e in self.build.call("activeSkills")["skills"] if e.get("group") == group
-                          and isinstance(e.get("summon"), dict)), 1.0)
-        except Exception:  # (a test double with no bridge)
-            pass
-        return ghost, models.RESUMMON_SECONDS / max(speed, 1e-6)
+        return ghost, self.beast_revive(group)
 
     def beast_alive_choices(self) -> list[dict]:
         """(BEAST6) The beast choices in group order, each with its alive share (models.beast_grounds / beast_breaks)."""

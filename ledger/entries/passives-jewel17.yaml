@@ -16,7 +16,7 @@
     skills (act_int.lua) apply their buff with no target check, and danse_macabre_model checks only Danse Macabre's second
     Skeleton. models.offering_target_model (hook beside Danse Macabre's in Assumptions.models): each Offering not supported
     by Danse Macabre is up the share its Persistent Skeletons allow (one skewered a cast, the shared revive delay:
-    revive_seconds; N D of every max(N D, (N - 1) D + T) s), as less Damage and Buff effect on the Offering; temporary
+    revive_seconds; MECHR60: the one timer's own cycle, models.shared_wave, not reset in full by each cast), as less Damage and Buff effect on the Offering; temporary
     Skeleton summons count as targets (LOW); Umbral Well ("Skeletal Minions you would create instead grant you Umbral
     Souls") leaves no Skeleton. This line (Unwilling Offering, the Abyssal Lich's option of Blackened Heart, node 2877;
     PoB: ModCache nil) adds the boss preset's killable adds as targets, one Offering per add entering Culling range

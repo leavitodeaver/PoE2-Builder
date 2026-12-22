@@ -4006,7 +4006,8 @@ def pact_added(minion_lives: list[float], own_life: float, pct: float, self_more
 # (GEMR24; AUDIT104 A67-416, an OVERCOUNT on GEMR22's pact_for) The minion branch is bounded by the minions' supply, as
 # models.pact_press_model / pact_casts_per_kill bound a granted Pact's presses (MECHB70 / MECHB82): a sacrificed minion
 # dies every k = pact_casts_per_kill(share, its Life, its regeneration, the cast rate) casts and is gone for its revive
-# (models.revive_seconds), so the build's Reviving minions give at most count x k / revive minion casts a second. The
+# (models.revive_seconds; MECHR60: one timer for all the dead, and none takes a cast while dead: models.pact_wave), so the
+# build's Reviving minions give only a share of the casts. The
 # main's casts (PoB's Speed at the main's share) take a minion while the supply lasts (the player aims at the minion
 # giving the biggest mean hit; CLAUDE.md, a source picked on purpose); the rest use
 # your own Life at Dark Pact's 100% more (skeletal_chains_no_minions_targets_self: "Uses your life if no Minion in range")
@@ -4052,8 +4053,8 @@ def pact_supply(rate: float, share: float, life: float, regen: float, count: flo
     k = models.pact_casts_per_kill(share, life, regen, rate)
     if k == math.inf or revive <= 0:
         return 1.0, k, math.inf
-    supply = count * k / revive
-    return min(1.0, supply / rate), k, supply
+    f = models.pact_wave(count, k, 1 / rate, revive)[0]  # (MECHR60)
+    return f, k, f * rate if f < 1 else max(rate, count * k / revive)
 
 
 def pact_mix(base: float, minion_part: float, own_part: float, self_more: float, f: float) -> tuple[float, float, float]:
@@ -4138,7 +4139,8 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
         if f <= 0:
             continue
         added, more_pct, expected = pact_mix(base, share * life, own_part, self_more, f)
-        lost = (dps / count) * revive * (f * rate) / k if k not in (0.0, math.inf) and count > 0 else 0.0
+        lost = ((dps / count) * models.pact_wave(count, k, 1 / rate, revive)[1] * (f * rate) / k  # (MECHR60: the mean wait)
+                if k not in (0.0, math.inf) and count > 0 and rate > 0 else 0.0)
         net = expected - plain_expected
         if best is None or expected > best[12]:
             best = (net, skill, life, count, revive, regen, f, k, supply, added, more_pct, lost, expected)
@@ -4202,7 +4204,7 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
     kills = f"dies every {k:g} casts" if k != math.inf else "is never killed (its regeneration pays each cast back)"
     basis = (f"{pct:g}% of your {skill}'s {life:,.0f} Life = {share * life:,.0f} added {kind} on a minion cast. Supply "
              f"(A67-416): {count:g} {skill}, each {kills}" + (f" ({regen:,.1f} Life/s regenerated)" if regen > 0 else "")
-             + f", revive {revive:.3g} s (revive_seconds): at most {supply_text} minion casts a second against "
+             + f", revive together, one {revive:.3g} s timer (revive_seconds): at most {supply_text} minion casts a second against "
              f"{main.name}'s {rate:.2f} casts a second, so {f:.0%} of casts sacrifice a minion and the rest use {rest}. "
              f"Mean hit in base units: {expected:,.0f} (level {gem_level} base {base:g}; every cast on a minion would give "
              f"{unbounded:,.0f}: the unbounded row; standing away to use only your own Life: {plain_expected:,.0f}, its "

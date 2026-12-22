@@ -101,7 +101,7 @@
   notes: "models.kulemak_dominion_model via Assumptions.models (after spell_cascade_model): DPS x (1 + 0.5 x the
     supported Offerings' summed uptime) on the main skill when it is a Cascadable Spell, with its hits a use (1 + the
     uptime). Uptime: each Offering recast as its spike ends (OFFERING_SECONDS), one Persistent Skeleton skewered a cast,
-    reviving (revive_seconds): N D of every max(N D, (N - 1) D + T) s; no Skeleton 0. The spike taken to stand at the
+    reviving together (revive_seconds; MECHR60: the one timer's own cycle, models.shared_wave); no Skeleton 0. The spike taken to stand at the
     boss (LOW, the play; row: away, x1). gem_stat_descriptions: 'Spells you cast which affect an area around you or a
     targeted location also affect an area around Supported Offerings / Spells deal {1}% less damage when affecting areas
     around Offerings this way'. Carriers (checked: Stats ids over GrantedEffectStatSets / PerLevel, Mods, PassiveSkills,

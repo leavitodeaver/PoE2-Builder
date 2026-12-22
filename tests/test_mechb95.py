@@ -44,14 +44,20 @@ def test_the_boss_share_reads_the_kills_back_from_the_revival_cap_and_own_kills_
     copies = [models.Skill(name, group=2, summon={"limit": 4, "duration": 0, "persistent": True, "reviveBase": 8.0})]
     n, t, own, boss = 4.0, models.revive_seconds(copies)[0], 0.3, 0.2
 
-    def fake(skills, main, stats, sacrifice_only=False):  # (minion_deaths' cap on own + the boss's kills)
-        k = own + sum(v[0] for v in (stats.get(models.MINION_BOSS_KILLS_STAT) or {}).values())
-        return n * k / (n + models.shared_wait(n, k, t) * k), "fake"
+    def fake(skills, main, stats, sacrifice_only=False, out=None):  # (minion_deaths' field: own + the boss's kills)
+        by_boss = sum(v[0] for v in (stats.get(models.MINION_BOSS_KILLS_STAT) or {}).values())
+        rate, _, there = models.shared_field(n, by_boss, own, t)
+        if out is not None:
+            out["boss_share"] = 1 - own * there / rate
+        return rate, "fake"
+    deaths, _, there = models.shared_field(n, boss, own, t)
+    share = 1 - own * there / deaths  # (MECHR60: your own kills take any living minion, the boss's hits each on its own)
+    assert 0.1 < share < boss / (own + boss)
     monkeypatch.setattr(models, "minion_deaths", fake)
     stats = {models.MINION_BOSS_KILLS_STAT: {(name, 2): (boss, "the boss")}}
-    assert models.minion_death_boss_share(copies, None, stats) == pytest.approx(boss / (own + boss))
+    assert models.minion_death_boss_share(copies, None, stats) == pytest.approx(share)
     rate, how = models.own_minion_kills(copies, None, stats)
-    assert rate == pytest.approx(fake(copies, None, stats)[0] * own / (own + boss)) and "not yours" in how
+    assert rate == pytest.approx(own * there) and "not yours" in how
     assert models.own_minion_kills(copies, None, {})[0] == pytest.approx(fake(copies, None, {})[0])  # (no boss kills)
     # kill_rate counts only your own as your Kills
     enemies, total, _ = models.kill_rate({}, rate, how)

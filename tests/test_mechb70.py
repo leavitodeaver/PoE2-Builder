@@ -97,12 +97,14 @@ def test_the_bodach_attacks_the_boss_in_your_presence_unscaled():
 
 
 def test_dark_pact_is_pressed_from_the_builds_minions_when_a_cast_gains():
-    """AUDIT40 A40-29: no cooldown or cost; at most 1 / 0.7 casts a second and count x k / revive (k = ceil(1 / 13%) = 8
-    casts a minion); a cast's gain = its hit - the main skill's DPS x 0.7 - the minion's damage lost while dead."""
+    """AUDIT40 A40-29: no cooldown or cost; at most 1 / 0.7 casts a second, and only while a minion lives (k = ceil(1 / 13%) = 8
+    casts a minion; MECHR60: the dead share one revive timer); a cast's gain = its hit - the main skill's DPS x 0.7 - the minion's damage lost while dead."""
     big = [("Skeletal Brute", 20000.0, 2.0, 7.5, 0.0)]
     added, mods, notes = models.pact_press_model("Dark Pact", 20, big, 100.0)
     hit = ((52 + 97) / 2 + 0.13 * 20000) * 1.07
-    rate = min(1 / 0.7, 2 * 8 / 7.5)
+    # 2 minions: dead at 0 and 5.6 s, the timer 1.9 + 3.75 s then, both back at 11.25 s, 7 casts of 0.7 s to the next death
+    rate = 16 / (5.6 + 1.9 + 3.75 + 4.9)
+    assert rate < 1 / 0.7
     assert added == pytest.approx(rate * (hit - 70.0)) and mods and "UNSCALED" in notes[0]["basis"]
     assert "without it +0" in notes[0]["play"]
     lost, mods, notes = models.pact_press_model("Dark Pact", 20, big, 10 ** 6)
