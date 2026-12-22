@@ -107,7 +107,7 @@ def attack_hits(build: Any, main: Any, skip: tuple = ()) -> Hits:
     hits = 0.0
     if getattr(main, "attack", False):
         got = build.call("stats", fields=["Speed", "HitChance", *(["DualWieldDoubleHits"] if ONE_READER else [])])
-        hits = models.number(got.get("Speed")) * models.hit_fraction(got) * assumptions.main_time_share(build, main)
+        hits = models.number(got.get("Speed")) * models.spread_hits(got) * models.hit_fraction(got) * assumptions.main_time_share(build, main)
         if ONE_READER:
             hits *= models.number(conditions.dual_wield_hits_per_use(got, None, name)) or 1.0
     side: list[tuple[str, float]] = []

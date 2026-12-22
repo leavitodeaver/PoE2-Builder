@@ -155,10 +155,13 @@ def _shared_cap_add(inst: float, active: float, cap: float, mine: float, mine_n:
 
 
 def disk_ailment_model(row: dict, hits: float, own: dict[str, float],
-                       own_stacks: dict[str, float | None] | None = None) -> tuple[float, dict | None]:
+                       own_stacks: dict[str, float | None] | None = None,
+                       windows: dict[str, float] | None = None) -> tuple[float, dict | None]:
     """(added DPS, note or None): the Sand Disk's Ignite / Bleed at `hits` disk hits a second on the boss; `row` PoB's
     Sand Disk set row (setRates: Speed and the DISK_AILMENTS fields); `own` {ailment: the build's own counted DPS};
-    `own_stacks` {ailment: the stacks that own DPS holds (None / missing: not known, taken as filling the cap)}."""
+    `own_stacks` {ailment: the stacks that own DPS holds (None / missing: not known, taken as filling the cap)};
+    `windows` (MECHR65, an OVERCOUNT where the disk isn't up all fight) {ailment: the most of the fight it can be on the
+    boss, uses x (the disk's life + its duration)}: `hits` are the fight's mean, but they come only while the disk is up."""
     speed = _num(row.get("Speed"))
     h = max(_num(hits), 0.0)
     if speed <= 0 or h <= 0:
@@ -171,7 +174,8 @@ def disk_ailment_model(row: dict, hits: float, own: dict[str, float],
         if dps <= 0 or pot <= 0:
             continue
         inst = dps / min(pot * cap, cap)
-        active = min(pot * k * cap, cap)
+        window = min(max(_num((windows or {}).get(name, 1.0)), 0.0), 1.0)
+        active = min(pot * k * cap, cap * window)
         if cap <= 1.0:
             mine = _num(own.get(name))
             add = active * max(0.0, inst - mine)
@@ -180,6 +184,8 @@ def disk_ailment_model(row: dict, hits: float, own: dict[str, float],
         else:
             add, how = _shared_cap_add(inst, active, cap, _num(own.get(name)), (own_stacks or {}).get(name))
             parts.append(f"{name}: {active:.1f} of {cap:g} stacks x {inst:,.0f}; {how} = {add:+,.0f}")
+        if window < 1.0 and active >= cap * window * (1 - 1e-9):
+            parts[-1] += f" (held to {window:.0%} of the fight: the disk's life and one {name} after it)"
         total += add
     if not parts:
         return 0.0, None

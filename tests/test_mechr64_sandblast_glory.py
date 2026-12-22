@@ -80,9 +80,11 @@ def test_a_use_waits_out_the_disk_then_the_refill():
     assert _plan(life=2 * DURATION)[0]["Sandblast"][0] == pytest.approx(1 / (2 * DURATION + refill), rel=1e-6)
 
 
-def test_a_main_sandblast_is_left_as_it_was():
-    uses = _plan(main="Sandblast")[0]["Sandblast"][0]
-    assert uses > 1 / DURATION  # (scored one hit a use: its disk isn't modelled, so no wait is charged)
+def test_a_main_sandblast_waits_out_its_disk_too(monkeypatch):
+    """(MECHR65: its disk's hits are counted now, tests/test_mechr65_sandblast_main.py, so the wait is charged)"""
+    assert _plan(main="Sandblast")[0]["Sandblast"][0] == pytest.approx(_plan()[0]["Sandblast"][0], rel=1e-6)
+    monkeypatch.setattr(models, "SANDBLAST_MAIN", False)
+    assert _plan(main="Sandblast")[0]["Sandblast"][0] > 1 / DURATION  # (one hit a use, no wait: as before)
 
 
 # --- the readers of the disk ----------------------------------------------------------------------------------------------

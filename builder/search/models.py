@@ -663,7 +663,35 @@ def hits_per_second(stats: dict) -> float:
     # read from its uses (Speed) where they're modelled (conditions.ailment_uptime, incinerate_ignites)
     if number(stats.get("LedgerNoHit")):
         return 0.0
-    return number(stats.get("Speed")) * number(stats.get("HitChance")) / 100
+    return number(stats.get("Speed")) * spread_hits(stats) * number(stats.get("HitChance")) / 100
+
+
+# (MECHR65, an UNDERCOUNT) A main skill whose one use leaves something that hits for a while (a main Sandblast's Sand Disk:
+# mechr1.SANDBLAST_MAIN's note): PoB's Speed is its USES a second (its cost, its on-use readers), and its damage carries the
+# hits in a "DPS" MORE line. The hits a use sit on the skill's SkillData SPREAD_KEY; the bridge puts them on every read of
+# the main's stats as SPREAD_HITS (bridge.setSpreadHits, carried as LedgerNoHit is), so each reader of its HITS a second
+# (hits_per_second, crits_per_second, and those that work Speed x HitChance out themselves) counts them, each its own hit in
+# time (0.15 s apart), not together as hits_raise's; the readers of its uses keep Speed. 1 for every other skill.
+SPREAD_KEY, SPREAD_HITS = "ledgerSpreadHits", "LedgerSpreadHits"
+# ... and the seconds one use's hits last (one disk's life): between two disks nothing hits, so what a hit leaves on the boss
+# is there at most min(1, uses x (life + its own duration)) of the fight (spread_window; an OVERCOUNT where the hits were
+# read as even over the whole fight).
+SPREAD_LIFE_KEY, SPREAD_LIFE = "ledgerSpreadLife", "LedgerSpreadLife"
+
+
+def spread_hits(stats: dict) -> float:
+    """(MECHR65, above) the main skill's hits a use, spread over what the use leaves (>= 1; 1 without one)."""
+    got = stats.get(SPREAD_HITS)
+    return max(1.0, float(got)) if isinstance(got, (int, float)) and not isinstance(got, bool) else 1.0
+
+
+def spread_window(stats: dict, seconds: float) -> float:
+    """(MECHR65, SPREAD_LIFE's note) the most of the fight something the main skill's hits leave for `seconds` can be on the
+    boss: min(1, its uses x (one use's hitting time + `seconds`)); 1 for a skill whose hits aren't spread."""
+    life = stats.get(SPREAD_LIFE)
+    if not isinstance(life, (int, float)) or isinstance(life, bool) or life <= 0:
+        return 1.0
+    return min(1.0, max(number(stats.get("Speed")), 0.0) * (float(life) + max(number(seconds), 0.0)))
 
 
 def hit_fraction(stats: dict) -> float:
@@ -27966,7 +27994,7 @@ def eternal_flame_refresh(stats: dict, main_name: str | None, ranges: dict | Non
                           forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the main skill's Ignite with Eternal Flame III's refreshes (see above)."""
     s, d = number(stats.get("IgniteStackPotential")), number(stats.get("IgniteDuration"))
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+    hits = number(stats.get("Speed")) * spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
     crit = min(1.0, max(0.0, number(stats.get("CritChance")) / 100.0))
     if (ETERNAL_FLAME_ENTRY in forbidden or not main_name or number(stats.get("IgniteDPS")) <= 0 or s <= 0 or d <= 0
             or hits <= 0 or crit <= 0):
@@ -37571,6 +37599,7 @@ GLORY_INSTANCE = {"Ancestral Cry": 8.0, "Apocalypse": 12.0, "Walking Calamity": 
                   "Sandblast": 10.0}  # (MECHR64: its Sand Disk's life, mechr1.SANDBLAST_INSTANCE's note)
 if os.environ.get("POE2_SANDBLAST_INSTANCE", "1") == "0":
     GLORY_INSTANCE.pop("Sandblast")
+SANDBLAST_MAIN = os.environ.get("POE2_SANDBLAST_MAIN", "1") != "0"  # (MECHR65: mechr1.sandblast_main_model's note)
 # (REWORK1, AUDIT87 pass 32's base_skill_effect_duration readers) 1.0.0 line 959: "Hammer of the Gods: Hammerfall duration
 # is now unscalable". The 1.0 export moves its 2500 from base_skill_effect_duration to skill_unscalable_fall_time_ms
 # ("Hammerfall delay is {0} second", hammer_of_the_gods.csd 27335028). So under the 1.0 rules its instance is the base
@@ -38297,8 +38326,8 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
                     continue
                 glory = kept_glory
         held = glory_instance(name, stats)  # (MECHC83: the build's duration where it is the instance)
-        if name == "Sandblast" and main is not None and main.name == name:
-            held = 0.0  # (MECHR64: a main Sandblast's disk isn't modelled, one hit a use; left as before: a named gap)
+        if name == "Sandblast" and main is not None and main.name == name and not SANDBLAST_MAIN:
+            held = 0.0  # (MECHR64: a main Sandblast scored one hit a use, no wait charged; MECHR65 counts its disk)
         every = held + needed / glory
         cooldown = cooldowns.get(name, 0.0)
         if cooldown > every:
@@ -39383,6 +39412,7 @@ class TimeAsks:
     pin: str | None = None
     # (MECHR49: LEDGER_FED_PIECES' note) {group: (the part of its adds only its first N asked uses a second make, N)}
     fed_adds: dict[int, tuple[float, float]] = field(default_factory=dict)
+    paced: bool = False  # (MECHR65: LEDGER_PACED_MAIN's note, the main's uses are held by its Glory)
 
     @property
     def lines(self) -> float:
@@ -39692,14 +39722,26 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
 # min(1, its share / its need). Pinned "side" (SEARCH73): the presses first, the main what they leave, up to its need.
 # A main whose Speed isn't capped needs the whole fight (need 1: the rule as before). =0: as before.
 LEDGER_IDLE_MAIN = os.environ.get("POE2_LEDGER_IDLE_MAIN", "1") != "0"
+# (MECHR65, an UNDERCOUNT; POE2T37240: a main Sandblast beside a pressed Cyclone lost 26-43% of its damage) The same for a
+# GLORY-gated main (Assumptions.glory_main sets its rate from the Glory the build's other skills make): it can't use more
+# time than its uses take, and the presses beside it are what pay for its Glory, so it needs only its uses x its use time.
+# POE2_LEDGER_PACED_MAIN=0: as before (it got "the rest" of the fight and lost the presses' share).
+LEDGER_PACED_MAIN = os.environ.get("POE2_LEDGER_PACED_MAIN", "1") != "0"
 
 
-def main_need(main_rate: dict | None) -> float | None:
+def main_need(main_rate: dict | None, paced: bool = False) -> float | None:
     """(MECHR47: LEDGER_IDLE_MAIN's note) the share of the fight a cooldown-gated main's own uses take (PoB's Speed x
-    its use time, press_action); None where its Speed isn't capped (it can use the whole fight) or nothing is read."""
+    its use time, press_action); None where its Speed isn't capped (it can use the whole fight) or nothing is read.
+    `paced` (MECHR65, LEDGER_PACED_MAIN's note): its uses are held by its Glory, so its Speed is that rate whatever the
+    time it gets: each use takes PoB's use time where read, else its base cast time (LOW: its attack speed not read)."""
     if not LEDGER_IDLE_MAIN or not main_rate:
         return None
     speed = number(main_rate.get("speed"))
+    if speed > 0 and paced and LEDGER_PACED_MAIN and number(main_rate.get("cooldown")) <= 0:
+        cast_rate = number(main_rate.get("castRate"))
+        action = 1 / cast_rate if cast_rate > speed * (1 + 1e-6) else number(main_rate.get("castTime"))
+        need = speed * action
+        return need if 0 < need < 1.0 - 1e-6 else None
     if speed <= 0 or number(main_rate.get("cooldown")) <= 0:
         return None
     need = speed * press_action(main_rate)
@@ -39768,7 +39810,7 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
     # (SEARCH73: LEDGER_PIN's note) the main's place in the order: its pay, or the pin
     order_pay = (math.inf if asks.pin == LEDGER_PIN_MAIN else -1.0 if asks.pin == LEDGER_PIN_SIDE else main_pay)
     contested = (asked > room + 1e-12 and main is not None and not free_main and not triggered_main and bool(damage))
-    need = (main_need(main_rate) if main is not None and not free_main and not triggered_main and not minion_main
+    need = (main_need(main_rate, asks.paced) if main is not None and not free_main and not triggered_main and not minion_main
             else None)
     idle_first = 0.0
     if need is not None:
@@ -39894,7 +39936,8 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
                      + ", ".join(g["rate"]["name"] for g in effects) + ")" if effects else "")
                   + (f", {who} keeps its whole rate (its damage needs no casts of yours: {asks.free or 'its minions act on their own'})"
                      if free_main and not triggered_main else
-                     f", {who} {main_share:.1%} of the {need:.1%} its own uses need (its cooldown leaves the rest of "
+                     f", {who} {main_share:.1%} of the {need:.1%} its own uses need (its "
+                     f"{'Glory' if asks.paced and number(main_rate.get('cooldown')) <= 0 else 'cooldown'} leaves the rest of "
                      f"the fight to the presses: MECHR47)" if need is not None
                      else f", {who} the rest, {main_share:.1%}")
                   + (f". The presses asked {asked:.1%} where {room:.1%} was left: shared by what each deals per second "
@@ -40399,7 +40442,7 @@ def commiserate_model(main_gems: set[str], main: Skill | None, stats: dict, on_y
     build reflects back to you."""
     if COMMISERATE not in main_gems or main is None:
         return [], [], {}
-    hps = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
+    hps = number(stats.get("Speed")) * spread_hits(stats) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
     mods, parts, cut = [], [], {}
     for ailment, (cond, chance, dur, name, keyword, stacks) in COMMISERATE_AILMENTS.items():
         if ailment in reflected:
@@ -68063,7 +68106,7 @@ def minion_corrupted_blood_model(label: str, innate: dict, hit: dict, fight: flo
         return 0.0, [], []
     name = f"{label}'s Corrupted Blood on hit (its innate mod; PoB counts none)"
     average = number(hit.get("AverageHit"))
-    lands = number(hit.get("Speed")) * min(number(hit.get("HitChance")) or 100.0, 100.0) / 100.0
+    lands = number(hit.get("Speed")) * spread_hits(hit) * min(number(hit.get("HitChance")) or 100.0, 100.0) / 100.0
     if not counted or average <= 0 or lands <= 0:
         why = ("the score counts none of its hits (not the main skill, its group not in Full DPS): 0" if not counted
                else "PoB gave no hit for it: 0")
@@ -68112,7 +68155,7 @@ def minion_impale_row(label: str, innate: dict, hit: dict, alive: float = 1.0) -
     counted skill (AverageHit, Speed, HitChance, CritChance, PhysicalHitAverage / CritAverage, ImpaleEffectInc / More)."""
     chance = number(innate.get(MINION_IMPALE_CHANCE))
     average = number(hit.get("AverageHit"))
-    lands = (number(hit.get("Speed")) * min(number(hit.get("HitChance")) or 100.0, 100.0) / 100.0
+    lands = (number(hit.get("Speed")) * spread_hits(hit) * min(number(hit.get("HitChance")) or 100.0, 100.0) / 100.0
              * min(max(alive, 0.0), 1.0))
     if chance <= 0 or average <= 0 or lands <= 0:
         return None

@@ -7161,7 +7161,7 @@ def lunaris_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
                                + (f"; PoB's own {pob:,.1f} DPS entry for the beam taken out" if pob > 0 else "")})
         return mods, notes
     got = {**stats, **build.call("stats", fields=["Speed", "HitChance"])}
-    hits = number(got.get("Speed")) * models.hit_fraction(got) * main_time_share(build, main)
+    hits = number(got.get("Speed")) * models.spread_hits(got) * models.hit_fraction(got) * main_time_share(build, main)
     boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}
     radius = number(row.get("AreaOfEffectRadius")) / 10 or LUNARIS_RADIUS
@@ -7282,7 +7282,7 @@ def rending_dash_for(build, main, texts: list[str]) -> tuple[list[dict], list[di
                 if e.get("name") == "Best Bleed DPS"), default=0.0)
     bleed = best or (0.0 if is_main else number(stats.get("BleedDPS")))
     share = sum(float(m.group(1)) / 100 for t in texts if (m := models.HIT_BLOOD_LOSS.match(t.strip())))
-    hits = 0.0 if is_main else number(stats.get("Speed")) * models.hit_fraction(stats)
+    hits = 0.0 if is_main else number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
     physical = number(stats.get("PhysicalHitAverage")) or number(stats.get("MainHand.PhysicalHitAverage"))
     blood_loss = bleed + share * physical * hits
     dps = rending_dash_loss(pct, consume, blood_loss, uses)

@@ -2699,6 +2699,10 @@ local function pickStats(output, fields)
 	if fields and output.LedgerNoHit == 1 then
 		picked.LedgerNoHit = 1  -- (R10 MECH148: every reading of a main skill that doesn't Hit carries it, bridge.setNoHitDamage)
 	end
+	if fields and output.LedgerSpreadHits then
+		picked.LedgerSpreadHits = output.LedgerSpreadHits  -- (MECHR65: models.SPREAD_KEY's note, bridge.setSpreadHits)
+		picked.LedgerSpreadLife = output.LedgerSpreadLife
+	end
 	return picked
 end
 
@@ -2946,6 +2950,7 @@ local HEAVY_STUN_TYPES = { "Physical", "Fire", "Cold", "Lightning", "Chaos" }
 function DERIVED.guidedHand(out, a)
 	local speed = num(out.Speed)
 	local hits = num(out.LedgerNoHit) == 1 and 0 or speed * num(out.HitChance) / 100  -- (R10 MECH148: no hits)
+		* math.max(num(out.LedgerSpreadHits), 1)  -- (MECHR65: a use's hits over time)
 	local perHit = num(out.HeavyStunBuildupAvg) / 100
 	if speed <= 0 or hits <= 0 or perHit <= 0 then
 		return 0
@@ -5318,6 +5323,17 @@ function bridge.noHitTypes(set)
 		bridge.noHitCache[scope] = types
 	end
 	return bridge.noHitCache[scope]
+end
+-- (MECHR65; models.SPREAD_KEY's note) The hits a use the search's SkillData ledgerSpreadHits gives the main skill (a main
+-- Sandblast's Sand Disk), put on its output for the on-hit readers; PoB's Speed stays its uses. Above 1 only.
+function bridge.setSpreadHits(env)
+	local skill = env and env.player and env.player.mainSkill
+	local output = env and env.player and env.player.output
+	local hits = skill and skill.skillData and skill.skillData.ledgerSpreadHits
+	if output and type(hits) == "number" and hits > 1 then
+		output.LedgerSpreadHits = hits
+		output.LedgerSpreadLife = type(skill.skillData.ledgerSpreadLife) == "number" and skill.skillData.ledgerSpreadLife or nil
+	end
 end
 function bridge.setNoHitDamage(env)
 	local skill = env and env.player and env.player.mainSkill
@@ -7883,6 +7899,7 @@ local function installDerived()
 			setLifeRecharge(env)
 			setManaRegenOnly(env)
 			bridge.setNoHitDamage(env)  -- (R10 MECH148: as-though damage isn't a hit)
+			bridge.setSpreadHits(env)  -- (MECHR65: the hits a use of a main Sandblast's disk)
 			bridge.setLeechWindow(env)  -- (R10 ITEMS15: Feasting Blade, Leech restores Life only in Blood Harvest)
 			bridge.setNoUseAilments(env)  -- (R10 MECH148: a main used 0 times a second inflicts no ailment)
 			bridge.setUseShare(env)  -- (BUILDTEST5 bt29 / A67-141: the search's use cuts, for DERIVED.owndot)
@@ -16493,7 +16510,8 @@ function bridge.chargeGain()
 		-- "while at maximum Frenzy Charges" threshold tag evaluated here), the main skill's crits; "reduced / increased Flask
 		-- Charges used" (and "from Mana Flasks"), which change a Concoction throw's cost; Crown of Thorns' Life loss
 		flaskOnCrit = base("FlaskChargeOnCritChance"),
-		critRate = output.LedgerNoHit == 1 and 0 or (output.Speed or 0) * (output.HitChance or 100) / 100 * (output.CritChance or 0) / 100,
+		critRate = output.LedgerNoHit == 1 and 0 or (output.Speed or 0) * (output.HitChance or 100) / 100 * (output.CritChance or 0) / 100
+			* math.max(output.LedgerSpreadHits or 1, 1),  -- (MECHR65: a use's hits over time)
 		manaChargesUsedInc = inc("FlaskChargesUsed") + inc("ManaFlaskChargesUsed"),
 		manaChargesUsedMore = modDB:More(nil, "FlaskChargesUsed", "ManaFlaskChargesUsed"),
 		-- (POBAFIX3; POBA2D ranks 103 / 385 / 421, POBA3E's #966) the same for a Life flask's own uses, and "increased Life /

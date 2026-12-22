@@ -234,7 +234,7 @@ def hit_remnant_rate(name: str, stats: dict) -> tuple[float, str]:
     of the main skill's hits that qualifies (on a Bleeding boss; a Critical Hit on an Elementally Ailmented boss; any hit),
     the ailments at their uptime from the main skill's own hits. Other skills' hits aren't counted (an undercount)."""
     cooldown = HIT_REMNANTS[name]
-    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
     if stats.get("_main_share") is not None:  # (MECHC45, an OVERCOUNT before: at its share of the fight)
         hits *= max(0.0, min(1.0, number(stats["_main_share"])))
     share, how = hit_remnant_condition(name, stats, hits)
@@ -362,7 +362,7 @@ def snap_reapply_rates(stats: dict) -> dict[str, float]:
     """(MECHB105) Ignite / Shock / Freeze applications a second on the boss from the main skill (at its share of the
     fight) and the other groups (stats["_ailment_others"]); Freeze: models.buildup_rate's Freezes a second."""
     main = models.at_main_share(stats)
-    hits = number(main.get("Speed")) * (number(main.get("HitChance")) or 100.0) / 100.0
+    hits = number(main.get("Speed")) * models.spread_hits(main) * (number(main.get("HitChance")) or 100.0) / 100.0
     out = {}
     for ailment, key in (("Ignite", "Ignited"), ("Shock", "Shocked")):
         own = hits * min(number(main.get(f"{ailment}ChancePerHit")) / 100.0, 1.0)
@@ -7146,7 +7146,7 @@ def herald_of_thunder(build: Build, main: models.Skill | None) -> tuple[float, l
         hits = 0.0
     else:
         got = build.call("stats", fields=["Speed", "HitChance"])
-        hits = (models.number(got.get("Speed")) * models.hit_fraction(got)
+        hits = (models.number(got.get("Speed")) * models.spread_hits(got) * models.hit_fraction(got)
                 * main_time_share(build, main))
     from builder.search import bosses
     request = getattr(getattr(build, "ctx", None), "request", None)
@@ -7194,7 +7194,7 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
     hc_sums = ["ModSum:INC:Damage", "ModSum:INC:PhysicalDamage", "ModSum:MORE:Damage", "ModSum:MORE:PhysicalDamage",
                "ModSum:INC:AreaOfEffect", "ModSum:MORE:AreaOfEffect"]
     got = build.call("stats", fields=["Speed", "HitChance", "BleedDuration"] + hc_sums)
-    hits = models.number(got.get("Speed")) * (models.number(got.get("HitChance")) or 100.0) / 100.0
+    hits = models.number(got.get("Speed")) * models.spread_hits(got) * (models.number(got.get("HitChance")) or 100.0) / 100.0
     bleed = full_dps_entry(build, "Best Bleed DPS")  # (MECHR8: build.stats alone read 0 off a Full DPS objective)
     duration = models.number(got.get("BleedDuration")) or conditions_mod.AILMENT_DURATION["Bleed"]
     # (COV74, R95-4) the crystals are your own Physical Area Hit: your unflagged generic Damage / Physical Damage and
@@ -7509,7 +7509,7 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
     cap = models.number(row.get("Speed"))
     beam = models.number(row.get("TotalDPS")) / cap if cap > 0 else 0.0
     got = {**stats, **build.call("stats", fields=["Speed", "HitChance", "MaximumRage"])}
-    hits = (models.number(got.get("Speed")) * models.hit_fraction(got)
+    hits = (models.number(got.get("Speed")) * models.spread_hits(got) * models.hit_fraction(got)
             * main_time_share(build, main))
     info = next((s for s in build.call("activeSkills", levelStats=[models.LUNAR_BLESSING])["skills"]
                  if s["name"] == models.LUNAR_BLESSING and not s.get("disabled")), None)
@@ -8302,7 +8302,9 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
     """(added DPS, notes) for Sandblast's own Sand Disk hits (REFBUILD1 row k: mechr1.sandblast_disk_model's note): each
     enabled group beside the main whose active skill is Sandblast, read on its Sand Disk set (useRates' row for that
     set: Speed, TotalDPS, Duration), at the uses its press scale grants (none: 0, said), less what its Full DPS entry
-    already counts at that scale. A main Sandblast is left as PoB scores it (no change: a named gap).
+    already counts at that scale. A main Sandblast: Assumptions.sandblast_main (MECHR65); a second copy beside it adds no disk
+    here (the main's is the one on you: "that remains centred on you", and "Creating additional Sand Disks while the disk is
+    attached to you extends its duration"; its own Glory filling the main's gaps is an UNDERCOUNT, said).
     (REFBUILD2 row 2) The disk's hits' Ignite / Bleed too: refbuild2.disk_ailment_model on its Sand Disk set's setRates
     row, against the build's own (the main skill's ailment DPS in `stats`, or Full DPS's Best row at its press scale)."""
     from builder.search import refbuild2
@@ -8320,6 +8322,12 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
         labels = skills[active - 1].get("statSets") or []
         at = next((i for i, label in enumerate(labels, 1) if label == "Sand Disk"), None)
         if at is None:
+            continue
+        if models.SANDBLAST_MAIN and main is not None and main.name == mechr1.SANDBLAST:
+            notes.append({"label": "Sandblast: a second copy's Sand Disk*", "value": "not counted", "confidence": "LOW",
+                          "entry": mechr1.SANDBLAST_DISK_ENTRY,
+                          "basis": "the main Sandblast's disk is the one on you, counted at its own uptime; this copy's "
+                                   "would only fill the time between (its own Glory: an UNDERCOUNT, not modelled)"})
             continue
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[active], statSets=[at])["rates"]),
                    None) or {}
@@ -8359,7 +8367,8 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
 
         def disk_ailments(uses):
             return refbuild2.disk_ailment_model(set_row, hands * min(1.0, uses * lasts) / mechr1.DISK_HIT_S
-                                                if uses > 0 else 0.0, own, own_stacks)  # (MECHR52: both hands)
+                                                if uses > 0 else 0.0, own, own_stacks,  # (MECHR52: both hands)
+                                                {a: mechr1.disk_window(uses, lasts, a, row) for a in ("Ignite", "Bleed")})
 
         ail_added, ail_note = disk_ailments(used)
         total += ail_added
@@ -9171,7 +9180,7 @@ def broken_stance(build: Build, main: models.Skill | None) -> tuple[float, list[
         phys_taken, taken = after / before, f"the boss takes x{after / before:.2f} of the main skill's Physical hit"
     else:
         phys_taken, taken = 1.0, "the main skill has no Physical hit to read the boss's mitigation from: x1.00 (labelled)"
-    hits = (models.number(main_stats.get("Speed")) * models.hit_fraction(main_stats)
+    hits = (models.number(main_stats.get("Speed")) * models.spread_hits(main_stats) * models.hit_fraction(main_stats)
             * main_time_share(build, main))  # (GEM22: its press scale x the time objective.busy() takes)
     # (its hit limit at the gem's level and quality: GrantedEffectQualityStats gives +1 hit per 10% quality)
     raw_skills = build.call("activeSkills", levelStats=[models.STANCE_SKILL])["skills"]
@@ -9356,7 +9365,7 @@ def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tup
     # (R10 MODEL18: COST_CUT_READERS, an OVERCOUNT: the main's hits at what its pools pay)
     stats = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage",
                                                              "MainHand.PhysicalHitAverage", "BleedDPS"]))
-    hits = models.number(stats.get("Speed")) * models.hit_fraction(stats)
+    hits = models.number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
     # (MECHR8, the manager 16 Dec 18:40; POE2T30166, an UNDERCOUNT: build.stats has no SkillDPS off a Full DPS objective,
     # so this read 0) PoB's Best Bleed DPS asked of PoB when build.stats lacks it, or the main's own Bleed: the larger
     # (Blood Hunt can't Bleed itself, so its own is 0 today; the larger, never both)
@@ -14084,7 +14093,7 @@ class Assumptions:
                     and (timed.name, timed.group) == (main.name, main.group)):
                 # (RECHECK3E: its 1.0 explosion on the boss Ignited by the build's other groups, a round behind)
                 es_stats = build.call("stats", fields=["Speed", "HitChance"])
-                es_hits = number(es_stats.get("Speed")) * min(number(es_stats.get("HitChance")) or 100.0, 100.0) / 100
+                es_hits = number(es_stats.get("Speed")) * models.spread_hits(es_stats) * min(number(es_stats.get("HitChance")) or 100.0, 100.0) / 100
                 es_mods, es_notes = models.explosive_shot_explosion_1_0(
                     es_hits, getattr(build, "ignite_sources", None) or [])
                 hand_mods, hand_notes = hand_mods + es_mods, hand_notes + es_notes
@@ -15746,7 +15755,7 @@ class Assumptions:
                 spc_plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s,
                                                      models.PARRY_PLAY: models.parry_play_on(build)},
                                              main.attack, spc_eats, parry_stun, refute_stun, 0.0, spc_keep)
-                spc_eaten = (number(stats.get("Speed")) * models.hit_fraction(stats) * spc_plan.box * (1 - spc_keep)
+                spc_eaten = (number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats) * spc_plan.box * (1 - spc_keep)
                              if spc_eats else 0.0)
                 spc_side = []
                 for spc_i, spc_name, spc_key in spc_where:
@@ -16506,7 +16515,7 @@ class Assumptions:
                     main.name, mr8d,
                     max(number(mr8d_hit.get("BleedDPS")), full_dps_entry(build, "Best Bleed DPS")),
                     (number(mr8d_hit.get("PhysicalHitAverage")) or number(mr8d_hit.get("MainHand.PhysicalHitAverage")))
-                    * number(mr8d_hit.get("Speed")) * models.hit_fraction(mr8d_hit),
+                    * number(mr8d_hit.get("Speed")) * models.spread_hits(mr8d_hit) * models.hit_fraction(mr8d_hit),
                     sum(float(m.group(1)) / 100 for e in source_lines
                         if (m := models.HIT_BLOOD_LOSS.match(str(e["text"]).strip())))
                     + arena_share(build, [str(e["text"]) for e in source_lines])[0])  # (MECHR9: Blood of the Arena)
@@ -16802,7 +16811,7 @@ class Assumptions:
             mr21bf_all = {g.get("name") for grp in build.groups() or [] for g in grp.get("gems") or []
                           if g.get("enabled", True)}
             if main is not None and mechr1.SEVIRA in mr21bf_main:
-                mr21bf_hits = number(mr21bf_stats.get("Speed")) * (number(mr21bf_stats.get("HitChance")) or 100.0) / 100
+                mr21bf_hits = number(mr21bf_stats.get("Speed")) * models.spread_hits(mr21bf_stats) * (number(mr21bf_stats.get("HitChance")) or 100.0) / 100
                 mr21bf_up, mr21bf_how = mechr1.sevira_ground_up(mr21bf_stats, mr21bf_hits)
                 mr21bf_grounds.append((mechr1.SEVIRA, mr21bf_up, mr21bf_how))
             # (MECHR21, the manager 07:18 row 3) Sevira's Devotion in a SIDE group: mechr1.sevira_side_grounds
@@ -18581,7 +18590,8 @@ class Assumptions:
                                models.time_effects(self.mods),  # (TIME3: presses with an unpriced effect)
                                self.main_free(main_index, main_name),  # (TIME2: a main that needs no casts)
                                pin=getattr(self.build, "ledger_pin", None),  # (SEARCH73: Search.ledger_compare's choice)
-                               fed_adds=self.press_fed_adds())  # (MECHR49: models.LEDGER_FED_PIECES)
+                               fed_adds=self.press_fed_adds(),  # (MECHR49: models.LEDGER_FED_PIECES)
+                               paced=main_name is not None and getattr(self, "glory_paced", None) == main_name)  # (MECHR65)
 
     def press_adds(self) -> dict[int, float]:
         """(TIME3) {group: the models' added DPS its asked presses make}, from the last finished models() pass
@@ -18732,7 +18742,7 @@ class Assumptions:
             other = self.other_culler(mult) if main_mult < mult - 1e-6 else None
             scale, how, confidence = conditions_mod.cull_window_scale(
                 mult, main_mult, pool_c, base,
-                number(stats.get("Speed")) * models.hit_fraction(stats),
+                number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats),
                 number(stats.get("TotalDPS")), number(stats.get("TotalDotDPS")), split, heavy, empowered, other,
                 bars=bars_c)  # (MECHC31: the Cull on the last Life bar only, R26-64; R10 MAP3: one bar a map monster)
             hit_gain = (mult - 1.0) * scale
@@ -19181,7 +19191,7 @@ class Assumptions:
                 continue
             fields = ["Speed", "HitChance", f"{ailment}ChancePerHit", f"{ailment}Duration", f"{ailment}StackPotential"]
             stats = models.at_paid(build, build.call("stats", fields=fields))  # (R10 MODEL18: COST_CUT_READERS)
-            hits = number(stats.get("Speed")) * models.hit_fraction(stats)
+            hits = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
             chance = min(number(stats.get(f"{ailment}ChancePerHit")) / 100.0, 1.0)
             for entry in entries:
                 source = entry.get("source") or ""
@@ -20377,10 +20387,13 @@ class Assumptions:
             notes += [flare[1]] if flare[1] else []  # (MECHBB4: no note for the standing rate)
             flare = flare if flare[1] else None
         glory = self.glory_main(skills, main)
+        self.glory_paced = main if glory is not None else None  # (MECHR65: models.LEDGER_PACED_MAIN, read a round behind)
         if glory is not None:
             mods += glory[0]
             notes.append(glory[1])
             hit_cut(self.build, [m for m in glory[0] if m.get("name") == "DPS"], main)  # (MECHC83: 0 uses, 0 hits)
+            disk_mods, disk_notes = self.sandblast_main(skills, main, number(glory[1].get("uses")))  # (MECHR65: its disk's hits)
+            mods, notes = mods + disk_mods, notes + disk_notes
         apocalypse_mods, apocalypse_notes = self.apocalypse(skills)  # (MECH-B: Apocalypse's disasters, MECHB7)
         mods, notes = mods + apocalypse_mods, notes + apocalypse_notes
         temper_mods, temper_notes = self.temper_weapon(skills)  # (GEM19: Temper Weapon's Combust, Smith of Kitava)
@@ -24304,11 +24317,58 @@ class Assumptions:
             mods = mods + [models.with_hit_cut(models.raw_mod("DPS", "MORE", -100, main), 0.0)]
             basis += "; 0 uses: no damage at all (PoB's ailment residue of a never-used skill cut)"
         return mods, {
-            "label": f"{main} uses per second (Glory)", "value": round(rate, 3),
+            "label": f"{main} uses per second (Glory)", "value": round(rate, 3), "uses": rate,
             "basis": basis + "; the time spent on the skill that builds it isn't taken from that skill's own DPS",
             "play": f"Use {main} whenever you have the Glory for it.",
             "confidence": "theory: game files' Glory costs and gains; event rates as glory_uses labels them",
         }
+
+    def sandblast_main(self, skills: list[dict], main: str | None, uses: float) -> tuple[list[dict], list[dict]]:
+        """(MECHR65; mechr1.sandblast_main_model's note) (mods, notes) for a MAIN Sandblast's Sand Disk at its Glory's `uses` a
+        second: the hits a use as a "DPS" MORE line on the main group's copy and as models.SPREAD_KEY for the on-hit
+        readers; its disk hits a second on build.sand_disks (Eroding Sands, the Wind Blades). ([], []) for another main, no
+        use, or no Sand Disk set."""
+        build = self.build
+        if main != mechr1.SANDBLAST or not models.SANDBLAST_MAIN:
+            return [], []
+        build.sand_disks = None
+        group = build.main_group() or {}
+        life = getattr(build, "sandblast_life", None) or self._sandblast_life(group.get("index"))
+        spot = self.skill_spot(group.get("index"), main)
+        labels = next((x.get("statSets") or [] for x in group.get("skills") or [] if x.get("name") == main), [])
+        if uses <= 0 or spot is None or "Sand Disk" not in labels:
+            return [], []
+        row = next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]],
+                                   statSets=[labels.index("Sand Disk") + 1])["rates"]), None) or {}
+        lasts, how = life if life else (number(row.get("duration")) or mechr1.SANDBLAST_SECONDS, "its Duration")
+        hands = mechr1.disk_hands(row)
+        hit = number(row.get("totalDPS")) / number(row.get("speed")) if number(row.get("speed")) > 0 else 0.0
+        already = number(build.call("stats", fields=["Speed"]).get(models.SPREAD_HITS))
+        k, note = mechr1.sandblast_main_model(uses, lasts, how, hands, hit / already if already > 0 else hit)
+        if note is None:
+            return [], []
+        build.sand_disks = (*mechr1.sandblast_disks(uses, lasts), main)
+        shared = {main} if sum(s["name"] == main and not s["disabled"] for s in skills) > 1 else set()
+        # ("hit_cut" 1: its factor is hits spread over the disk's life, not time: models.SPREAD_KEY's readers count them)
+        line = models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (k - 1), main), 1.0)
+        return (models.in_group([line], group.get("index"), shared)
+                + [{"kind": "SkillData", "skill": main, "key": key, "value": models._round(value)}
+                   for key, value in ((models.SPREAD_KEY, k), (models.SPREAD_LIFE_KEY, lasts))]
+                + self.sandblast_main_dots(main, group.get("index"), shared, uses, lasts, row, k / max(already, 1.0)), [note])
+
+    def sandblast_main_dots(self, main: str, group: int | None, shared: set, uses: float, lasts: float, row: dict,
+                            more: float) -> list[dict]:
+        """(MECHR65; mechr1.disk_window, an OVERCOUNT without it) a main Sandblast's Bleeding / Poison held to the share of the
+        fight its disk and one ailment after it cover: PoB reads its hits as even over the fight (min(1, its stack
+        potential) of the stacks, `more` the hits this pass adds to it). Its Ignite: conditions.flammability_ignite_scale."""
+        got = self.build.call("stats", fields=["BleedStackPotential", "PoisonStackPotential"])
+        mods = []
+        for ailment in ("Bleed", "Poison"):
+            held = min(number(got.get(f"{ailment}StackPotential")) * more, 1.0)
+            window = mechr1.disk_window(uses, lasts, ailment, row)
+            if held > window + 1e-9:
+                mods.append(models.raw_mod("AilmentMagnitude", "MORE", 100 * (window / held - 1), main, keywords=[ailment]))
+        return models.in_group(mods, group, shared)
 
     def glory_rate(self, skills: list[dict], main: str, as_main: bool = False) -> tuple[float, str] | None:
         """A Glory skill's uses per second and how (glory_main's rule, for any Glory skill in the build); None if it
@@ -25992,7 +26052,7 @@ class Assumptions:
             stats["_boss"] = request.boss
         up, up_how = models.ailment_up_of(build)
         base = up.get("Shock", 0.0)
-        hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+        hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
         if (getattr(build, "ailment_others", None) or {}).get("Shock"):
             # (MECH102: the resolver's Shocked share already holds the other groups' Shocks, conditions.shock_others,
             # consumed or not as shock_share reads it: joining them again here would count them twice)
@@ -26677,7 +26737,7 @@ class Assumptions:
         uses = number(stats.get("Speed")) * share
         hit = build.call("stats", fields=["Speed", "HitChance"])
         row = next(iter(build.call("useRates", indices=[main.group])["rates"]), {}) if main.group is not None else {}
-        hits = (number(hit.get("Speed")) * models.hit_fraction(hit)
+        hits = (number(hit.get("Speed")) * models.spread_hits(hit) * models.hit_fraction(hit)
                 * max(number(row.get("repeats")) or 1.0, 1.0) * share)  # (R44-16: one a hit)
         talisman = next((slot for slot in CHARGED_STAFF_WEAPON_SLOTS if getattr(  # (MECHB56: MECHC54's gate on the buff)
             (getattr(build, "equipped", None) or {}).get(slot), "type", None) == CHARGED_STAFF_TALISMAN), None)
@@ -26864,7 +26924,7 @@ class Assumptions:
             "activeSkills", supportStats=[models.KALGUUR_LIMIT_STAT])["skills"] if s.get("name") == main
             and s.get("group") == group["index"]), {})
         stats = build.call("stats", fields=["Speed", "HitChance"])
-        hits = (number(stats.get("Speed")) * models.hit_fraction(stats)
+        hits = (number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
                 * main_time_share(build, models.Skill(name=main)))
         from builder.search import bosses as rune_bosses  # (MECHB116: the rune erupts where it was made)
         rune_boss = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or rune_bosses.DEFAULT,
@@ -28800,7 +28860,7 @@ class Assumptions:
         own = models.main_copy(raw, main.name, main.group).get("levelStats") or {}  # (MECHR46: the main's own copy)
         beams = number(own.get(models.ROD_BEAMS_STAT)) or 1.0  # (Galvanic Shards: one beam a hit, its chains)
         chains = number(own.get(models.ROD_CHAINS_STAT))
-        hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+        hits = number(stats.get("Speed")) * models.spread_hits(stats) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
         allowed = {n: number(level(n).get("lightning_rod_number_of_chains_allowed")) or models.ROD_CHAINS
                    for n in models.ROD_MAKERS}
 
@@ -31318,7 +31378,7 @@ class Assumptions:
         staff = main is not None and main.attack and "Staff" in ((build.ctx.gems.get(main.name) or {}).get(
             "weaponTypes") or [])
         if staff:
-            attacks = number(stats.get("Speed")) * models.hit_fraction(stats)
+            attacks = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
             who = f"{main.name} ({attacks:.2f} hitting attacks a second)"
         else:
             attacks = number(palm_row.get("speed")) * models.hit_fraction(palm_row)
@@ -32172,7 +32232,7 @@ class Assumptions:
         # press scale x the time objective.busy() takes x the cost cap's cut, each once), as every reader of the main's
         # hits that objective.dps adds whole; PoB's Speed is the main pressed all fight
         share, share_how = Assumptions.acidic_main_share(self, skills, main)
-        h = (number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+        h = (number(stats.get("Speed")) * models.spread_hits(stats) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
              * min(chance, 100.0) / 100 * share)
         throws, how = self.throw_rate(models.ACIDIC_CONCOCTION)
         # (PoB's PoisonDPS carries this model's own last factor, set in the round before: taken back out, so it never
@@ -33029,7 +33089,7 @@ class Assumptions:
         total, parts = 0.0, []
         if main is not None and main.attack and main.name not in skip and (
                 getattr(main, "projectile_attack", False) or "Projectile" in set(skill_types_of(ctx, main.name))):
-            hits = number(stats.get("Speed")) * models.hit_fraction(stats)
+            hits = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
             # (MECHB83, AUDIT44 A44-4, an UNDERCOUNT: one hit a use was counted) a skill whose projectiles all hit one
             # target (models.SHOTGUN_SKILLS / SEQUENCE_SKILLS, as tornado_copy_model's "direct") lands each of them:
             # its ProjectileCount hits a use; any other, one (the Projectile keyword's one-per-group rule)

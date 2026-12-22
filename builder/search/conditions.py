@@ -1619,7 +1619,7 @@ def consume_gain(build, skill: str, share: float, what: str) -> dict[str, tuple[
         return {}
     # (R10 MODEL18: COST_CUT_READERS, an OVERCOUNT: the main's hits at what its pools pay)
     got = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance"]))
-    hits = number(got.get("Speed")) * models.hit_fraction(got)
+    hits = number(got.get("Speed")) * models.spread_hits(got) * models.hit_fraction(got)
     return {text: (hits * share, f"{hits:.2f} hits/s x {share:.0%} {what} (GEM19's share, the last resolve's)")}
 
 
@@ -1911,7 +1911,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
     chance = float(m.group(1)) / 100 if m.group(1) else 1.0
     chance *= float(m.group("count") or 1)  # ("Gain 3 Power Charges on use": three per event; MECH48, was one)
     when = m.group(3).lower()
-    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
     hits *= _main_share(stats)  # (MECHC44: MAIN_SHARE's note)
     hits *= models.per_use_factor(stats)  # (MECHC52, MECH99's split: a hits-a-use cut, the hit readers only)
     # (MECHC52: its own key since MECH99's "_hits_per_use" (a float, the per-use cut) took the old one: this tuple there
@@ -5104,7 +5104,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
         events = chance * rate / float(spend.group(1))
         return events * amount, events, (f"{chance:.0%} x {amount:g} Rage per {spend.group(1)} Mana spent, the main skill "
                                          f"spending {rate:.1f}/s (other skills' Mana not counted): {events:.2f} gains/s")
-    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
     hits *= _main_share(stats) * models.per_use_factor(stats)  # (MECHC44: at its share; MECHC52: MECH99's per-use cut)
     hits, totem = _totem_cut(hits, stats)  # (MECHC64: TOTEM_TYPES' note)
     every = bosses.benefit_skill_time(stats)  # (a "when hit" benefit: one hit per boss skill use, MECHD4 / MECHC11)
@@ -6189,7 +6189,7 @@ def _onslaught_source(text: str, lines: list[str], stats: dict) -> tuple[float, 
     d = re.search(r"for (\d+(?:\.\d+)?) seconds?", when)
     duration = float(d.group(1)) if d else ONSLAUGHT_DURATION
     duration *= _buff_scale(stats)  # (MECHC35: "Buffs on you expire N% slower")
-    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
     hits *= _main_share(stats) * models.per_use_factor(stats)  # (MECHC45: at its share; MECHC52: the per-use cut)
     every = bosses.benefit_skill_time(stats)  # (a "when hit" benefit: one hit per boss skill use, MECHD4 / MECHC11)
     # (red-flash hits always land, MECHC5; MECHC20: a gain, so the worst case reads the lowest real boss's landed hits)
@@ -7908,7 +7908,7 @@ def chill_share(stats: dict) -> float:
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     if number(stats.get("ChillChanceOnHit")) <= 0:
         return 0.0
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
     if number(stats.get("EnemyAilmentThreshold")) > 0:
         normal, critical, _ = chill_effect(stats)
         crit = min(max(number(stats.get("CritChance")), 0.0), 100.0) / 100.0
@@ -7921,7 +7921,7 @@ def chill_share(stats: dict) -> float:
         chill = 1.0 - (1.0 - min(chill, 1.0)) ** together
     # (MECH110, MECH109's gap: 1 - (1 - c)^(hD) read a 100% Chill as always on below one hit a duration, an OVERCOUNT
     # for slow hits; the evenly spaced hits' share instead, periodic_absent, as the boss's other ailments, MECHB54)
-    share = 1.0 - periodic_absent(chill, hits * (number(stats.get("ChillDuration")) or CHILL_SECONDS))
+    share = 1.0 - main_absent(stats, chill, hits, number(stats.get("ChillDuration")) or CHILL_SECONDS)
     # (a skill beside the main one that consumes Chill, Icestorm, ends it at its use rate: side_consumed; MECH56)
     return side_consumed(share, stats, "Chill", hits, chill)
 
@@ -8333,7 +8333,7 @@ def reflected_ignite_share(lines: list[str], stats: dict) -> tuple[float, str]:
     if avoid >= 1.0:
         return 0.0, "Self Immolation: your Ignites reflected back to you: you can't be Ignited (PoB's avoidance 100%)"
     chance = min(number(stats.get("IgniteChancePerHit")) / 100.0, 1.0)
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
     seconds = number(stats.get("IgniteDuration")) or AILMENT_DURATION["Ignite"]  # (R30-8 4a: the inflicted duration)
     scale = number(stats.get("SelfIgniteDuration")) / 100 if "SelfIgniteDuration" in stats else 1.0
     yours = AILMENT_DURATION["Ignite"] * scale  # (the row: your "Ignite on you" duration instead)
@@ -8462,7 +8462,7 @@ def overcharge_sources(groups: dict, main_skill: str, stats: dict, rows: dict,
                 n.get("enabled", True) and n["name"] in OVERCHARGE_NAMES for n in group.get("gems") or []):
             continue
         if group["index"] == main_index:
-            hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+            hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
             chance = min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0)
             out.append((main_skill, hits * chance))
             continue
@@ -10333,7 +10333,7 @@ def crit_recently_share(stats: dict) -> float:
     main = models.at_main_share(stats)
     hits = (models.hits_per_second(main) if "HitChance" in main or number(main.get("LedgerNoHit"))
             else number(main.get("Speed")))  # (R10 MECH148: a main skill that doesn't Hit crits nothing)
-    absent = periodic_absent(min(max(number(main.get("CritChance")), 0.0), 100.0) / 100.0, hits * RECENTLY)
+    absent = main_absent(main, min(max(number(main.get("CritChance")), 0.0), 100.0) / 100.0, hits, RECENTLY)
     for row in stats.get("_side_rows") or ():
         if (h := number(row.get("hits"))) > 0 and (k := number(row.get("crits"))) > 0:
             absent *= periodic_absent(min(k / h, 1.0), h * RECENTLY)
@@ -10362,6 +10362,12 @@ def periodic_absent(chance: float, n: float) -> float:
     frac = n - k
     miss = 1.0 - chance
     return (1.0 - frac) * miss ** k + frac * miss ** (k + 1)
+
+
+def main_absent(stats: dict, chance: float, hits: float, seconds: float) -> float:
+    """periodic_absent for the MAIN skill's own `hits` a second, each leaving its effect for `seconds`; (MECHR65) at least the
+    share of the fight that neither a main Sandblast's disk nor its last hit's effect covers (models.spread_window)."""
+    return max(periodic_absent(chance, hits * seconds), 1.0 - models.spread_window(stats, seconds))
 
 
 # Eternal Flame III (MECH136; coverage template refresh_ignite_duration_on_critical_strike_chance_%, an UNDERCOUNT before:
@@ -10416,7 +10422,7 @@ def ailment_uptime(stats: dict, ailment: str) -> float:
     chance = min(number(stats.get(f"{ailment}ChancePerHit")) / 100.0, 1.0)
     if together > 1.0 and chance > 0:
         chance = 1.0 - (1.0 - chance) ** together
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
     if gated is not None:  # (its 75 ms applications through the 50% gate: the reach is in the rate, each Ignites)
         hits, chance = gated if gated[0] > 0 else (0.0, 0.0)
     duration = number(stats.get(f"{ailment}Duration")) or AILMENT_DURATION[ailment]
@@ -10439,7 +10445,7 @@ def ailment_uptime(stats: dict, ailment: str) -> float:
         chance = ignite_roll_chance(stats, live, together, fallback=min(1.0, chance + live)) if own else chance
         others = [(n, h, min(1.0, c + live), d) for n, h, c, d in others]
         extra = sum(h * c for h, c, _ in ignite_events(others, stats.get("_vivid")))
-    absent = (periodic_absent(chance, hits * duration) if own else 1.0) * (1.0 - ground)  # (MECH99: periodic_absent)
+    absent = (main_absent(stats, chance, hits, duration) if own else 1.0) * (1.0 - ground)  # (MECH99: periodic_absent)
     if ailment == "Ignite" and own and number(stats.get("_ignite_refresh")) > 0:  # (MECH136: Eternal Flame III)
         absent *= refreshed_absent_factor(chance, min(number(stats.get("CritChance")), 100) / 100
                                           * number(stats["_ignite_refresh"]) / 100, hits * duration)
@@ -10559,7 +10565,7 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
     raw_stats = stats
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     chance = min(number(stats.get("IgniteChancePerHit")) / 100.0, 1.0)
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
     if (chance <= 0 or hits <= 0 or "Ignite" in (stats.get("_consumes") or {})
             or "Ignite" in (stats.get("_side_consumes") or {})):
         return 1.0, ""
@@ -10595,7 +10601,7 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
     up0 = min(1.0, hits * ignite_roll_chance(stats, 0.0, fallback=chance) * duration)
     if pob <= 0 or up0 <= 0:
         return 1.0, ""
-    final = min(1.0, pob * up / up0)
+    final = min(1.0, pob * up / up0, models.spread_window(stats, duration))  # (MECHR65: a main Sandblast's disk down)
     if abs(final / pob - 1.0) < 1e-3:
         return 1.0, ""
     split = flammability_crit_split(stats, live, pob, final, potential if potential > 0 else pob, eff / chance)
@@ -10621,7 +10627,7 @@ def flammability_live_parts(stats: dict, main: str | None) -> dict[str, float]:
     gated path) or nothing applies. Read only by the share table (involvement's primed credit), never by the score."""
     own = models.at_main_share(stats)
     chance = min(number(own.get("IgniteChancePerHit")) / 100.0, 1.0)
-    hits = number(own.get("Speed")) * (number(own.get("HitChance")) or 100.0) / 100.0
+    hits = number(own.get("Speed")) * models.spread_hits(own) * (number(own.get("HitChance")) or 100.0) / 100.0
     if (chance <= 0 or hits <= 0 or "Ignite" in (stats.get("_consumes") or {})
             or "Ignite" in (stats.get("_side_consumes") or {}) or incinerate_fight_ignites(stats) is not None):
         return {}
@@ -12664,7 +12670,7 @@ APPLIED_RECENTLY_FIELDS = tuple(dict.fromkeys(("IgniteChancePerHit", "ShockChanc
 def applied_recently(stats: dict, ailment: str) -> tuple[float, str]:
     """(share of the fight you applied `ailment` to the boss in the past 4 s, how); see the note above."""
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
     if ailment == "Freeze":
         # (RAMP1, A45-32: a Freeze comes each time the buildup bar fills: evenly spaced, min(1, rate x 4 s); was random)
         rate = models.buildup_rate(stats, "Freeze")
@@ -12674,7 +12680,7 @@ def applied_recently(stats: dict, ailment: str) -> tuple[float, str]:
     # (RAMP1, A45-32: evenly spaced hits, each applying with its chance: periodic_absent (MECH99), as the ailment boxes;
     # the count reading (1 - c)^(hits x 4) read a hitter under one hit a window as always covered at 100% (an
     # OVERCOUNT: one hit every 10 s read 100%, the game 40%); with several hits a window the two agree within a hair)
-    absent = periodic_absent(chance, hits * RECENTLY) if chance > 0 and hits > 0 else 1.0
+    absent = main_absent(stats, chance, hits, RECENTLY) if chance > 0 and hits > 0 else 1.0
     parts = [f"the main skill's {hits:.2f} hits/s x {chance:.0%}"] if chance > 0 and hits > 0 else []
     for name, h, c, _ in (stats.get("_ailment_others") or {}).get(ailment) or ():
         if h > 0 and c > 0:
@@ -13016,7 +13022,7 @@ def _poisons_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     if not any(POISONS_RECENTLY.search(line) for line in lines):
         return 0, ""
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
     chance = min(number(stats.get("PoisonChancePerHit")) / 100.0, 1.0)
     count = hits * chance * RECENTLY
     return count, (f"the main skill's {hits:.2f} hits/s x {chance:.0%} Poison chance x {RECENTLY:g} s = {count:.1f} "
@@ -13857,7 +13863,7 @@ def flammability_sources(stats: dict) -> list[tuple[str, float, float]]:
     # so hits a use above 1 count as more applications: raise_hits, AT_MAIN_SHARE's step-3 note)
     stats = models.at_main_share(stats, raise_hits=True)
     out = []
-    hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
     each = min(number(stats.get("IgniteChancePerHit")), 100.0)
     if hits > 0 and each > 0:
         out.append(("the main skill's hits", hits, each))
@@ -15369,14 +15375,14 @@ def _shock_share_hits(stats: dict) -> float:
     others = [o for o in (stats.get("_ailment_others") or {}).get("Shock") or () if o[1] > 0 and o[2] > 0 and o[3] > 0]
     if "Shock" in (stats.get("_consumes") or {}):  # (consumed: the ground reapplies it after the 1 s immunity too)
         chance = use_chance(min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0))
-        return consumed_share(number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0, chance, ground,
+        return consumed_share(number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0, chance, ground,
                               extra=sum(h * c for _, h, c, _ in others),  # (MECH102: they reapply it too)
                               kept=consume_reapply(stats, "Shock"))  # (MECH85: Endless Circuit)
     if (stats.get("_side_consumes") or {}).get("Shock"):  # (consumed beside: on the combined share, the ground reapplying)
-        hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+        hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
         chance = use_chance(min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0))
         duration = number(stats.get("ShockDuration")) or AILMENT_DURATION["Shock"]
-        by_hits = 1.0 - periodic_absent(chance, hits * duration) if hits > 0 and chance > 0 else 0.0  # (MECH99)
+        by_hits = 1.0 - main_absent(stats, chance, hits, duration) if hits > 0 and chance > 0 else 0.0  # (MECH99)
         absent = 1.0 - by_hits
         for _, h, c, d in others:  # (MECH102)
             absent *= periodic_absent(c, h * d)
@@ -15574,7 +15580,7 @@ def ailment_stacks(kind: str) -> Callable[[list[str], dict], tuple[object, str]]
         cap = ailment_stack_cap(lines, kind)
         if cap <= 1:
             return 0.0, ""
-        hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+        hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
         if kind == "Shock":
             chance = min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0)
             duration = number(stats.get("ShockDuration")) or AILMENT_DURATION["Shock"]
@@ -16421,7 +16427,7 @@ def _divinity(lines: list[str], stats: dict) -> tuple[object, str]:
         return 0.0, ""
     maximum = sum(float(m.group(1)) for t in lines if (m := DIVINE_MAX.search(t.strip())))
     chance = sum(float(m.group(1) or 100) / 100 for t in lines if (m := DIVINE_ON_HIT.search(t.strip())))
-    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
     if maximum <= 0 or chance * hits <= 0:
         return 0.0, (f"Divinity on reaching maximum Divine Charges, but the build "
                      + ("has no maximum Divine Charges" if maximum <= 0 else "gains no Divine Charges") + ": 0")
@@ -17544,7 +17550,7 @@ class Conditions:
             return 0.0
         rates = self._group_uses(groups, attacks - {self.main_skill})
         main = models.at_paid(self.build, self.build.call("stats", fields=["Speed", "HitChance"]))  # (R10 MODEL18)
-        return sum(number(main.get("Speed")) * models.hit_fraction(main)
+        return sum(number(main.get("Speed")) * models.spread_hits(main) * models.hit_fraction(main)
                    if name == self.main_skill else rates.get(name, self._chosen_use(name)) for name in attacks)
 
     def main_cannot_break(self, skills: list[dict]) -> str:
@@ -17619,7 +17625,7 @@ class Conditions:
         main = 0.0
         if self.main_skill in eaters:
             got = models.at_paid(self.build, self.build.call("stats", fields=["Speed", "HitChance"]))  # (R10 MODEL18)
-            main = number(got.get("Speed")) * models.hit_fraction(got)
+            main = number(got.get("Speed")) * models.spread_hits(got) * models.hit_fraction(got)
         side = sum(rates.get(n, self._chosen_use(n)) for n in eaters if n != self.main_skill)
         return main, side, " and ".join(sorted(eaters.values()))
 
@@ -17802,7 +17808,7 @@ class Conditions:
                 if attacks_only and "Attack" not in main_types:
                     continue
                 own = models.at_main_share(stats)
-                hits = number(own.get("Speed")) * models.hit_fraction(own)
+                hits = number(own.get("Speed")) * models.spread_hits(own) * models.hit_fraction(own)
                 where = f"the main skill, {name}"
             else:
                 row = next((r for r in side_rows or () if r.get("index") == group and r.get("name") == name), None)
@@ -18362,7 +18368,7 @@ class Conditions:
             if bolts <= 0 or cast <= 0:
                 row["how"] += "; its Orb's bolts weren't read (no Orb set with a HitSpeed from PoB): 0 hits"
                 continue
-            main_rate = (number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+            main_rate = (number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
                          * min(number(stats.get("ShockChancePerHit")), 100.0) / 100.0 * _main_share(stats)
                          * models.per_use_factor(stats))  # (MECHC52: MECH99's per-use cut)
             shocks, parts = main_rate, ([f"{self.main_skill} {main_rate:.3g} Shocks/s"] if main_rate > 0 else [])
@@ -21259,7 +21265,8 @@ class Conditions:
                         r10_eroding.build_lines(self.build), eroding_mechr1.boss_hit_radius(self.build))
                 elif self.main_skill == eroding_mechr1.SANDBLAST:  # (MECHR4: its disk on you, at its uses)
                     eroding_uses = models.at_main_share(models.at_paid_share(self.build, stats), per_use=False)
-                    armour_stats["_sand_disks"] = eroding_mechr1.sandblast_disks(number(eroding_uses.get("Speed")))
+                    armour_stats["_sand_disks"] = eroding_mechr1.sandblast_disks(  # (MECHR65: its life, not a flat 10 s)
+                        number(eroding_uses.get("Speed")), *(getattr(self.build, "sandblast_life", None) or ())[:1])
                 else:  # (a Sand Stance variant set's / Blade Plunge's disks: the stance model's, a round behind)
                     eroding_got = getattr(self.build, "sand_disks", None) or ()
                     armour_stats["_sand_disks"] = (eroding_got[:3] if len(eroding_got) > 3

@@ -2834,7 +2834,7 @@ SANDBLAST_SECONDS = 10.0
 # (buried.disk_supply: Sand Scour, Gladiator's Prowess, Cyclone from Sand Stance, Sand of the Dunes) x each one's radius as
 # it is made (RESEARCH126's: SAND_DISK_EXPIRY_RADIUS' note; the build's Area of Effect not read: an UNDERCOUNT). No other
 # maker: its plain Duration. Not counted: a Sand Stance variant main's disks and Blade Plunge's (an UNDERCOUNT). A MAIN
-# Sandblast is left as it was (scored one hit a use, its disk not modelled: a named gap, a large UNDERCOUNT).
+# Sandblast's disk is counted the same way (MECHR65: sandblast_main_model).
 # POE2_SANDBLAST_INSTANCE=0: as before.
 SANDBLAST_INSTANCE = os.environ.get("POE2_SANDBLAST_INSTANCE", "1") != "0"
 DISK_MADE_RADIUS = {"Sand Scour": 0.7, "Gladiator's Prowess": 0.7, "Cyclone": 0.9, "Sand of the Dunes": 1.5}
@@ -2957,6 +2957,58 @@ def sandblast_disk_model(uses: float, duration: float, hit: float, counted: floa
                      f"{one:,.0f}; row, one hand a tick (PoB's alternation): {hits * one:,.1f} DPS" if k > 1 else "")),
         "play": (f"Keep a Sand Disk up: use Sandblast when its Glory is full and stay at the boss; with it up "
                  f"{up:.0%} of the fight {disk:,.0f} DPS, without it 0")}
+
+
+# (MECHR65, the manager 22 Dec 13:50, MECHR64's named gap; a large UNDERCOUNT) A MAIN Sandblast: PoB scores its Sand Disk set
+# at the trigger rate Assumptions.glory_main gives it (its Glory's uses a second), ONE hit a use (POE2T37240: 18.8 a hit x
+# 0.058 uses/s = 1.09 DPS). A use's disk is the side disk above: one on you for its life, a hit every 0.15 s, both weapons
+# a tick while dual wielding (disk_hands: x2 on PoB's alternating hit, once). Its uses wait out the disk and then refill
+# (models.glory_plan, KeywordPopups Glory), so it is up min(1, uses x life). The line: "DPS" MORE x k on the main's own group,
+# k = up / 0.15 x hands / uses, the hits a use. PoB multiplies its ailments' stacks by the same line (CalcOffence 5089: the
+# chance x DpsMultiplier x duration x Speed), so its Ignite / Bleed / Poison are those hits' too, at PoB's own caps, and
+# its leech and hit recovery rates (3899). Its Speed stays the uses (its cost); its on-hit readers take the hits from
+# models.SPREAD_KEY. LOW-MEDIUM, as the side disk: you stand at the boss all the time it is up. No Glory source: 0 uses, 0.
+# POE2_SANDBLAST_MAIN=0: one hit a use, as before.
+def sandblast_main_hits(uses: float, life: float, hands: float = 1.0) -> tuple[float, float]:
+    """(share of the fight a main Sandblast's disk is up, PoB-hits a use) from its uses a second and one disk's life (s);
+    `hands`: disk_hands. (0, 0) with no use."""
+    u, d = max(float(uses or 0.0), 0.0), max(float(life or 0.0), 0.0)
+    up = min(1.0, u * d)
+    return (up, up / DISK_HIT_S * max(float(hands or 1.0), 1.0) / u) if up > 0 else (0.0, 0.0)
+
+
+DISK_AILMENT_SECONDS = {"Ignite": 4.0, "Bleed": 5.0, "Poison": 2.0}  # (PoB's Data bases, where the row has no duration)
+
+
+def disk_window(uses: float, life: float, ailment: str, row: dict | None = None) -> float:
+    """The most of the fight an ailment of Sandblast's disk can be on the boss: min(1, uses x (its life + the ailment's
+    duration)), since nothing hits between two disks; the duration from PoB's `row` (useRates), else the base."""
+    lasts = float((row or {}).get(f"{ailment}Duration") or 0.0) or DISK_AILMENT_SECONDS[ailment]
+    return min(1.0, max(float(uses or 0.0), 0.0) * (max(float(life or 0.0), 0.0) + lasts))
+
+
+def sandblast_main_model(uses: float, life: float, life_how: str, hands: float, hit: float) -> tuple[float, dict | None]:
+    """(hits a use, note or None) for a main Sandblast (the note above): `uses` its Glory's uses a second, `life` one disk's
+    seconds (sandblast_life), `hands` disk_hands, `hit` PoB's average damage a hit for the set (one alternating hit)."""
+    up, k = sandblast_main_hits(uses, life, hands)
+    if k <= 0:
+        return 0.0, None
+    one = max(float(hit or 0.0), 0.0)
+    a_second = k * uses
+    return k, {
+        "label": "Sandblast: its Sand Disk's hits (the main skill)*", "value": f"{k:.1f} hits a use ({a_second:.2f} a second)",
+        "confidence": "LOW-MEDIUM", "entry": SANDBLAST_DISK_ENTRY,
+        "basis": (f"one disk a use stays on you {life:.2f} s ({life_how}) and hits every 0.15 s (the 1.0 Sand Disk set: "
+                  f"sand_disk_hit_frequency_ms 150; PoB scores one hit a use): {uses:.3f} uses a second (its Glory; none comes "
+                  f"while the disk is up, KeywordPopups Glory) = up {up:.0%} of the fight, {a_second:.2f} hits a second on the "
+                  f"boss you stand at x {one:,.0f} a hit (PoB's average damage for the set); its ailments and on-hit effects "
+                  f"at the same hits. LOW-MEDIUM: the boss within the disk's radius all the time it is up. Rows: one hit a "
+                  f"use (as before) x{1 / k:.4f}; the disk up all fight x{1 / up:.2f}"
+                  + (f"; dual wielding, each tick uses both weapons (sand_disks_use_both_hands_while_dual_wielding, MEDIUM; "
+                     f"combined or two hits: LOW-MEDIUM, the same sum), {hands:g} x PoB's alternating hit; one hand a tick "
+                     f"(PoB's alternation) x{1 / hands:g}" if hands > 1 else "")),
+        "play": (f"Use Sandblast as soon as its Glory is full and stay at the boss: its disk is up {up:.0%} of the fight. "
+                 "Keep hitting with your other skills once it ends: they make the Glory for the next one.")}
 
 
 def plunge_disks(uses: float, sand: float, others: float = 0.0, limit: int = 10) -> tuple[float, float, str]:
