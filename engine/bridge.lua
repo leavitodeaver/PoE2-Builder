@@ -17191,6 +17191,9 @@ end)()
 -- its own environment where calcFullDPS gives it one (another weapon set) and where the setup itself depends on the group asked
 -- for (CalcSetup.lua 2181 / 2250 / 2380: a disabled main group is set up only while it is the main one; checked: every
 -- "mainSocketGroup" in Modules/Calc*.lua). Each cache entry keeps its own output and skill (the shared environment moves on).
+-- One write of that setup lasts: made with the skill's own group as the main one, it holds the group's chosen skill to the group's
+-- skills (CalcSetup.lua 2397-2399), and the saved code carries the choice, so the shared loop writes it too (POE2T37077: "nil" for
+-- "1" in the code of a group never made main; a choice past a shrunken group's last skill would have stayed past it).
 -- "own": PoB untouched. The equality check: POE2_CALCS_PASS=check, which shares it in one of its two PoBs.
 BRIDGE_COST_LOOP = BRIDGE_COST_LOOP or "own"
 BRIDGE_COST_COUNT = { shared = 0, own = 0 }
@@ -17235,6 +17238,9 @@ BRIDGE_COST_COUNT = { shared = 0, own = 0 }
 		end
 		for _, active in ipairs(own.player.activeSkillList) do
 			if cacheSkillUUID(active, own) == uuid then
+				if group.displaySkillList and #group.displaySkillList > 0 then
+					group.mainActiveSkill = math.min(#group.displaySkillList, group.mainActiveSkill or 1)
+				end
 				own.player.mainSkill = active
 				calcs.perform(own, true)
 				local entry = GlobalCache.cachedData[mode][uuid]

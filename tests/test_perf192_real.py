@@ -69,7 +69,11 @@ def test_every_answer_is_the_same_with_the_unread_passes_put_off(engine):
     engine.call("setGroup", index=other, enabled=True, fields=FIELDS)
     engine.call("setGroup", index=groups["mainSocketGroup"], main=True, fields=FIELDS)
     engine.call("outputAll")
-    assert engine.call("exportXml")["xml"]
+    # (a side group's chosen skill, none and one past its last: PoB's own cost loop writes it, and the saved code carries it)
+    for chosen in (1, 9):
+        engine.call("setGroup", index=other, mainActiveSkill=chosen, fields=FIELDS)
+        engine.call("outputAll")
+        assert engine.call("exportXml")["xml"]
     late = pair(engine).late.run("return table.concat({ BRIDGE_MISC_COUNT.late, BRIDGE_MISC_COUNT.made, BRIDGE_MISC_COUNT.plain }, ' ')", "count")
     owed, made, plain = (int(x) for x in late[0].split())
     print("what-if base passes put off", owed, "made", made, "what-ifs without one", plain, "answers compared", pair(engine).compared)
