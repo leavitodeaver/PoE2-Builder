@@ -7539,6 +7539,26 @@ function bridge.ricochetTerrainCount(activeSkill)
 	return base * more
 end
 
+-- (ROLES18, ROLES17's percentage costs, an OVERCOUNT) an UPFRONT cost in % of Life (Exsanguinate's base_life_cost_% 5, "5%
+-- Life", at every level) is on PoB's LifePercentPerSecondCost alone, which no Life reader here read (checked: git grep of
+-- LifePercent over builder and this file, 22 Dec 2026: one-use warnings and a cost report), so it was cast for free. It joins
+-- LifePerSecondCost, the field the cost cap, the sustain floor and the "Life spent" readers take, and LedgerPercentLifeCost
+-- holds one use's Life. Read as % of MAXIMUM Life (MEDIUM: the text says "% Life"; at full Life the two agree). Not the
+-- per-minute percentages: the Covenants' drain is builder/preview/covenant.py's. POE2_PERCENT_COSTS=0: as before.
+function bridge.percentLifeCost(out)
+	if bridge_env("POE2_PERCENT_COSTS") == "0" or out.LedgerPercentLifeCost then
+		return
+	end
+	local pct, perSecond, life = out.LifePercentCost, out.LifePercentPerSecondCost, out.Life
+	if type(pct) == "number" and pct > 0 and type(life) == "number" and life > 0 then
+		out.LedgerPercentLifeCost = pct / 100 * life
+		if type(perSecond) == "number" and perSecond > 0 then
+			out.LifePerSecondCost = (out.LifePerSecondCost or 0) + perSecond / 100 * life
+			out.LifePerSecondHasCost = true
+		end
+	end
+end
+
 function bridge.installRicochetTerrain()
 	local calcs = require("Modules.CalcBase")
 	if bridge.ricochetTerrainInstalled or not calcs or not calcs.offence then
@@ -7555,6 +7575,9 @@ function bridge.installRicochetTerrain()
 					out.LedgerRicochetTerrainChains = out.ProjectileCount - own
 					out.ProjectileCount = own
 				end
+			end
+			if out then
+				bridge.percentLifeCost(out)
 			end
 			return ...
 		end
@@ -12124,7 +12147,9 @@ function bridge.useRates(args)
 				-- (bridge.weaverSumCosts): the other reading's cost is manaCost x this
 				weaverOwnShare = skill.weaverOwnShare and jsonNumber(skill.weaverOwnShare) or nil,
 				-- (ITEMS14, Cradle of Blood's charges per 1% of maximum Life in a skill's Upfront Cost) PoB's LifeCost
-				lifeCost = type(output.LifeCost) == "number" and jsonNumber(output.LifeCost) or nil,
+				-- (ROLES18) with a % of maximum Life cost's Life (bridge.percentLifeCost)
+				lifeCost = (type(output.LifeCost) == "number" or output.LedgerPercentLifeCost)
+					and jsonNumber((type(output.LifeCost) == "number" and output.LifeCost or 0) + (output.LedgerPercentLifeCost or 0)) or nil,
 				-- (MECH140, R93-16: Animus Splinters' press costs its % of the socketed skills' BASE costs, then the meta's
 				-- own cost modifiers) the level table's Mana cost x the supports' SupportManaMultiplier (CalcOffence 2217-2245's
 				-- finalBaseCost before INC / MORE / efficiency), and this skill's Mana cost modifiers as CalcOffence 2310-2316
@@ -12149,6 +12174,14 @@ function bridge.useRates(args)
 				-- per-second cost, GEM15's cast-speed override in it; else ManaCost x Speed)
 				manaPerSecond = type(output.ManaPerSecondCost) == "number" and jsonNumber(output.ManaPerSecondCost) or nil,
 				lifePerSecond = type(output.LifePerSecondCost) == "number" and jsonNumber(output.LifePerSecondCost) or nil,
+				-- (ROLES18, an OVERCOUNT: assumptions.side_mana_spend) the level's cost is by the MINUTE while channelled
+				-- (Cyclone, Flameblast, Snipe ...): PoB's per-second fields above are that channel's own rate, and its upfront
+				-- cost, if any (Volcano, Oil Barrage), is manaCost alone
+				channelCost = (function()
+					local level = skill.activeEffect and skill.activeEffect.grantedEffectLevel
+					local cost = level and level.cost
+					return cost and ((cost.ManaPerMinute or 0) > 0 or (cost.LifePerMinute or 0) > 0) and true or nil
+				end)(),
 				-- (MECHC63, conditions.RAGE_COST_LINE) one use's upfront Rage cost, PoB's RageCost
 				rageCost = type(output.RageCost) == "number" and jsonNumber(output.RageCost) or nil,
 				esPerSecond = type(output.ESPerSecondCost) == "number" and jsonNumber(output.ESPerSecondCost) or nil,  -- (MECHB66)
