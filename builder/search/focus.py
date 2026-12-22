@@ -244,14 +244,33 @@ def focus_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds:
             "unfinished": unfinished.rows(search)}
 
 
-def seed_finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict | None = None) -> dict:
+def seed_finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict | None = None,
+                       hard_end: float | None = None) -> dict:
     """The seed build finalized with no polish (finalize_task at 0 s: export, reload check, facts), the floor a Continue
-    or focus run is compared with. `state`: a seed state a focus task made; None: made here from the request's code."""
+    or focus run is compared with. `state`: a seed state a focus task made; None: made here from the request's code.
+    `hard_end` (UI10, 21 Dec): the seconds it has, loading included; past them finalize runs its least forms
+    (inner.FinalizeClock). None: no end, which it had until then, whatever the run's own."""
     from builder.search.inner import Search, finalize_task
 
+    started = clock.now()
     if state is None:
         search = Search(engine, report, payload, skeleton, 0, full=True)
         search.setup_seed()
         search.settle_still()
         state = lock_all(search.state(), search)
-    return finalize_task(engine, report, payload, skeleton, state, 0.0)
+    left = None if hard_end is None else max(0.0, hard_end - (clock.now() - started))
+    return finalize_task(engine, report, payload, skeleton, state, 0.0, hard_end=left)
+
+
+def code_finalize_task(engine: Any, report: Any, payload: dict, hard_end: float | None = None) -> dict:
+    """(UI10, A1) seed_finalize_task for the build of the payload's PoB code when the run itself starts from another one (an
+    edited Continue run's starting build): loaded first, as a run loads its own. {"ruled_out": why} when the request
+    rules it out."""
+    from builder.search.inner import seed_task
+
+    started = clock.now()
+    found = seed_task(engine, report, payload)
+    if found["skeleton"] is None:
+        return {"ruled_out": list(found["notes"])}
+    left = None if hard_end is None else max(0.0, hard_end - (clock.now() - started))
+    return seed_finalize_task(engine, report, payload, found["skeleton"], hard_end=left)

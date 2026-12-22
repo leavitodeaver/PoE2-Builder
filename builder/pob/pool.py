@@ -17,7 +17,7 @@ import multiprocessing as mp
 import os
 import sys
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from multiprocessing.connection import Connection, wait
 from pathlib import Path
 from typing import Any
@@ -131,6 +131,10 @@ class WorkerError(RuntimeError):
     pass
 
 
+class GaveUp(WorkerError):
+    """(UI10, 21 Dec) A spare task run_tasks stopped waiting for (its `spare` / `give_up`): not a fault of the task."""
+
+
 class WorkerDied(WorkerError):
     """The worker's process ended without answering."""
 
@@ -232,6 +236,16 @@ class EnginePool:
         self.replaced += 1
         return new_conn
 
+    def _retire(self, conn: Connection) -> None:
+        """(UI10, 21 Dec) End a worker whose task nobody waits for any more, with none booted in its place (run_tasks boots
+        one if a pool left with no worker is asked for more): booting takes as long as the wait it would save."""
+        index = self._conns.index(conn)
+        proc = self._procs[index]
+        proc.kill()
+        proc.join(timeout=5)
+        conn.close()
+        del self._conns[index], self._procs[index]
+
     def broadcast(self, method: str, **kwargs: Any) -> list[Any]:
         """Run the same call on every worker (e.g. load a build) and return every result."""
         for conn in self._conns:
@@ -270,13 +284,27 @@ class EnginePool:
         on_progress: Callable[[int, Any], None] | None = None,
         on_result: Callable[[int, Any], None] | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        spare: Iterable[int] = (),
+        give_up: Callable[[float, list[Any]], bool] | None = None,
     ) -> list[Any]:
         """Run Python tasks ("module:function", kwargs) on whichever worker is free.
 
         Returns results in task order; a task that raised gives a WorkerError in its place, so one
         failure doesn't lose the others. `should_cancel` is polled about twice a second; once it
         returns True, running tasks are asked to stop and queued ones are skipped (None).
+
+        (UI10, 21 Dec) `spare`: the indices of tasks the others' results must never be held back for. Once every other
+        task is done, `give_up(seconds waited since, results)` is asked about twice a second; when it says True (at once
+        with no `give_up`) the spare tasks not done are dropped, each with a GaveUp in its place, and their workers ended.
         """
+        if not self._conns:  # (every worker was retired by an earlier call)
+            conn, proc = self._spawn()
+            self._conns.append(conn)
+            self._procs.append(proc)
+            self._receive(conn, proc)
+        spare = set(spare)
+        needed = set(range(len(tasks))) - spare
+        waited_from: float | None = None
         results: list[Any] = [None] * len(tasks)
         pending = list(range(len(tasks)))
         busy: dict[Connection, int] = {}
@@ -298,6 +326,24 @@ class EnginePool:
             if on_result:
                 on_result(index, result)
 
+        def dropped() -> bool:
+            """Only spare tasks are left, and they aren't waited for any longer: they are given up."""
+            nonlocal waited_from
+            if needed & (set(pending) | set(busy.values())):
+                return False
+            if waited_from is None:
+                waited_from = clock.now()
+            waited = clock.now() - waited_from
+            if give_up is not None and not give_up(waited, results):
+                return False
+            for index in pending:
+                results[index] = GaveUp("not started: nothing waited for it")
+            pending.clear()
+            for conn, index in list(busy.items()):
+                finish(conn, GaveUp(f"not done {waited:.0f} s after the other tasks"))
+                self._retire(conn)
+            return True
+
         for conn in self._conns:
             if pending:
                 dispatch(conn)
@@ -308,6 +354,8 @@ class EnginePool:
                 for conn in busy:
                     conn.send(CANCEL)
             for conn in wait(list(busy), timeout=0.5):
+                if conn not in busy:  # (its spare task was given up a moment ago, below)
+                    continue
                 try:
                     status, payload = conn.recv()
                 except (EOFError, OSError):
@@ -320,8 +368,12 @@ class EnginePool:
                             on_progress(busy[conn], payload)
                         continue
                     finish(conn, payload if status == "ok" else WorkerError(payload))
+                if spare and dropped():
+                    continue
                 if pending and not cancelling:
                     dispatch(conn)
+            if spare and dropped():
+                break
             now = clock.now()
             if now - last_check >= 2.0:
                 last_check = now

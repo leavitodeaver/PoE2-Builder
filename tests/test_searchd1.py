@@ -149,7 +149,7 @@ def test_the_continue_route_builds_the_request_from_the_saved_result(tmp_path, m
 
     started = []
     monkeypatch.setattr(app_module, "RESULTS_DIR", tmp_path)
-    monkeypatch.setattr(app_module.runs, "start", lambda request, request_id=None: started.append(request)
+    monkeypatch.setattr(app_module.runs, "start", lambda request, request_id=None, **_: started.append(request)
                         or SimpleNamespace(view=lambda: {"id": 7}))
     saved = {"request": BuildRequest(name="Spear", main_skill="Explosive Spear").model_dump(mode="json"),
              "code": "eNoLAAAAAA", "dps": {"full": 1234.0}, "label": "Huntress", "skeleton": {"main_skill": "Spark"}}

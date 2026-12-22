@@ -5,6 +5,7 @@ import json
 import pathlib
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -40,8 +41,9 @@ class Script:
         monkeypatch.setattr(runs_module, "RESULTS_DIR", tmp_path)
         self.manager = RunManager(NoPrices())
 
-    def run(self, request, prices=None, workers=1, seconds=None, on_event=None, should_cancel=None, start=None):
-        self.calls.append({"request": request, "start": start, "seconds": seconds})
+    def run(self, request, prices=None, workers=1, seconds=None, on_event=None, should_cancel=None, start=None,
+            known=None):
+        self.calls.append({"request": request, "start": start, "seconds": seconds, "known": known})
         index = len(self.calls) - 1
         if index < len(self.ends) - 1:
             while not should_cancel():
@@ -149,45 +151,109 @@ def test_which_forms_show_a_runs_request(monkeypatch, tmp_path):
     wait(lambda: record.status != "running")
 
 
-class FakePool:
-    """run_tasks' answers by task name."""
-
-    def __init__(self, **answers):
-        self.answers, self.asked = answers, []
-
-    def run_tasks(self, tasks):
-        self.asked += tasks
-        return [self.answers[name.split(":")[1]] for name, _ in tasks]
-
-
 class FloorRun:
-    def __init__(self, pool, final):
-        self.web_pool, self.notes, self.final, self.events = pool, [], final, []
-        self.payload = {"request": {"seed_code": "BEST", "level": 95, "origin": None}, "prices": 1}
-        self.start_build = {"request": {"seed_code": "START", "origin": {"central_skill": "Spark"}}, "skip": lambda: False}
+    """What at_least_start reads of a run: its rank (short, then DPS), its requirement rows and its notes."""
 
-    def emit(self, kind, **data):
-        self.events.append((kind, data))
+    start_judged = None
+
+    def __init__(self, **rows):
+        self.notes, self.floor_check = [], {"kept_seed": False}
+        checks = [SimpleNamespace(label=label, requested="none", delivered=of, ok=False) for label, of in rows.items()]
+        self.ctx = SimpleNamespace(budget=50.0, compiled=SimpleNamespace(
+            penalties=[], soft_penalties=[], check=lambda facts: [c for c in checks if c.delivered in facts["has"]]))
+
+    def not_compared(self, what):
+        self.notes.insert(0, f"NOT COMPARED with {what}")
+        return {"compared": False, "why": "late"}
 
     floor_key = staticmethod(lambda final: (final["short"], -final["dps"]))
 
 
+def built(dps, short=0.0, has=(), spent=1.0) -> dict:
+    return {"dps": dps, "short": short, "facts": {"has": list(has)}, "spent": spent}
+
+
 def test_the_starting_build_comes_back_when_the_edit_makes_it_the_better_one():
-    start = {"dps": 100.0, "short": 0.0}
-    pool = FakePool(seed_task={"skeleton": {"main_skill": "Spark"}, "notes": []}, seed_finalize_task=start)
-    run = FloorRun(pool, {"dps": 900.0, "short": 0.4})
-    assert runs_module.at_least_start(run, run.final) is start and start["floor_kept"] and "started from" in run.notes[0]
-    asked = pool.asked[0][1]["payload"]
-    assert asked["request"]["seed_code"] == "START" and asked["request"]["level"] == 95 and run.payload["request"]["seed_code"] == "BEST"
-    better = FloorRun(pool, {"dps": 101.0, "short": 0.0})
-    assert runs_module.at_least_start(better, better.final) is better.final and not better.notes
+    run, start, found = FloorRun(), built(100.0), built(900.0, short=0.4)
+    assert runs_module.at_least_start(run, found, start) is start and start["floor_kept"] and "started from" in run.notes[0]
+    assert run.floor_check["start"]["kept"] and run.floor_check["kept_seed"] is False, "the search's own floor stays noted"
+    run, better = FloorRun(), built(101.0)
+    assert runs_module.at_least_start(run, better, built(100.0)) is better and not run.notes
+    assert run.floor_check["start"]["compared"] and not run.floor_check["start"]["kept"]
 
 
 def test_a_starting_build_the_edit_rules_out_is_said_not_lost():
-    pool = FakePool(seed_task={"skeleton": None, "notes": ["your PoB code's ascendancy (Lich) isn't one the request allows"]})
-    run = FloorRun(pool, {"dps": 5.0, "short": 0.0})
-    assert runs_module.at_least_start(run, run.final) is run.final
+    found = built(5.0)
+    run = FloorRun()
+    assert runs_module.at_least_start(run, found, {"ruled_out": ["your PoB code's ascendancy (Lich) isn't one the request allows"]}) is found
     assert "Lich" in run.notes[0] and "saved result" in run.notes[0]
+    # one the edited request bans something in: far more DPS doesn't bring it back
+    run = FloorRun(Banned="Mageblood")
+    assert runs_module.at_least_start(run, found, built(900.0, has=["Mageblood"])) is found and "Mageblood" in run.notes[0]
+    # ... nor one over the edited budget
+    run = FloorRun()
+    assert runs_module.at_least_start(run, found, built(900.0, spent=80.0)) is found and "Budget" in run.notes[0]
+    # a requirement both break rules out neither
+    run, start = FloorRun(Buttons="6"), built(900.0, has=["6"])
+    assert runs_module.at_least_start(run, built(5.0, has=["6"]), start) is start and "doesn't meet" not in run.notes[0]
+
+
+def test_a_result_is_never_held_back_for_the_starting_build():
+    from builder.pob.pool import GaveUp, WorkerError
+
+    found = built(5.0)
+    for late in (None, GaveUp("late")):
+        run = FloorRun()
+        assert runs_module.at_least_start(run, found, late) is found
+        assert run.notes[0].startswith("NOT COMPARED with the build you started from") and run.floor_check["start"]["compared"] is False
+        assert not runs_module.start_compared({"floor": run.floor_check})
+    run = FloorRun()
+    assert runs_module.at_least_start(run, found, WorkerError("boom")) is found and "failed" in run.notes[0]
+    # no build of its own: the starting build is the answer, whatever it misses (partial beats empty)
+    run, start = FloorRun(Banned="Mageblood"), built(9.0, has=["Mageblood"])
+    assert runs_module.at_least_start(run, WorkerError("boom"), start) is start and "Mageblood" in run.notes[0]
+
+
+# The scores this server already has -----------------------------------------------------------------------------------
+
+def test_scores_go_from_search_to_search_and_to_the_next_continue(monkeypatch, tmp_path):
+    ends = [{"code": "ONE", "_scores": {"seed": "start's score", "best": "ONE's score"}},
+            {"code": "TWO", "_scores": {"seed": "ONE's score", "best": "TWO's score"}}]
+    script = Script(monkeypatch, tmp_path, *ends)
+    record = script.manager.start(continued(), source=form())
+    wait(lambda: len(script.calls) == 1)
+    script.manager.update(record.id, form(max_buttons=3), form())
+    wait(lambda: record.status != "running")
+    first, second = script.calls
+    assert first["known"] is None and first["start"] is None
+    assert second["known"] == "ONE's score" and second["request"].seed_code == "ONE"
+    assert second["start"]["known"] == "start's score" and second["start"]["request"]["seed_code"] == "START"
+    # the saved result holds no score, and a Continue from it begins with the one kept in memory
+    name = record.result["saved_as"]
+    assert "_scores" not in record.result and "_scores" not in json.loads((tmp_path / name).read_text(encoding="utf-8"))
+    script.ends.append({"code": "THREE"})
+    again = continued(seed_code="TWO", origin={"kind": "continue", "result": name})
+    record = script.manager.start(again, source=form())
+    wait(lambda: record.status != "running")
+    assert script.calls[2]["known"] == "TWO's score"
+    # (a request that only names that result, not made by the Continue route, may hold another code)
+    script.ends.append({"code": "FOUR"})
+    record = script.manager.start(again)
+    wait(lambda: record.status != "running")
+    assert script.calls[3]["known"] is None
+
+
+def test_a_search_ended_before_its_check_leaves_it_to_the_next_one(monkeypatch, tmp_path):
+    # only the minutes changed, so builds rank as before; but the first search never held its build against the start
+    for floor, asked in (({"compared": False}, True), ({"kept_seed": False}, False)):
+        script = Script(monkeypatch, tmp_path, {"code": "ONE", "floor": floor}, {"code": "TWO"})
+        record = script.manager.start(continued(effort_minutes=30), source=form())
+        wait(lambda: len(script.calls) == 1)
+        script.manager.update(record.id, form(effort_minutes=1), form())
+        wait(lambda: record.pending is None and (record.status != "running" or len(script.calls) == 2))
+        wait(lambda: record.status != "running")
+        if len(script.calls) == 2:
+            assert (script.calls[1]["start"] is not None) is asked
 
 
 # A2: the best build found before an edit outlives the search after it ----------------------------------------------------
