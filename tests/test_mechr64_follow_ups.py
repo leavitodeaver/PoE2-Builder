@@ -115,6 +115,12 @@ def test_the_spirits_of_ngamahu_come_from_boosted_hits():
                          cut_entries=lambda c, side=False: cuts.update(c))
     notes = follow_ups.ngamahu_flame(me, None, {"Speed": 1.0}, [])
     assert cuts == {"Ancestral Flame": pytest.approx(114.5)} and notes[0]["value"].startswith("0.0 DPS")
+    # (MECHR65, A67-548, an UNDERCOUNT) Kaom's Blessing: one Boosted Fire Spell a Warcry
+    me.warcry_uses, main = (lambda: (0.05, "stub")), models.Skill("Fireball", 1, spell=True)
+    me.build.ctx = SimpleNamespace(gems={"Fireball": {"skillTypes": ["Spell", "Fire", "Projectile", "Damage"]}}, all_gems={})
+    kaom = ["The next Fire Spell you cast yourself after using a Warcry is Ancestrally Boosted"]
+    assert not follow_ups.ngamahu_flame(me, main, {"Speed": 1.0}, kaom)[0]["value"].startswith("0.0 DPS")
+    assert follow_ups.ngamahu_flame(me, main, {"Speed": 1.0}, [])[0]["value"].startswith("0.0 DPS")
     group["fullDPS"] = False  # (PoB counts none: nothing to cut)
     assert follow_ups.ngamahu_flame(me, None, {"Speed": 1.0}, []) == []
     assert parse8_lines.spirits_held(["+1 to maximum Fire Infusions"], 0.05)[0] == pytest.approx(0.6)
@@ -154,3 +160,14 @@ def test_the_pustule_needs_your_projectile_attacks_in_the_bloom(hits, inside, ke
     mods, notes = assumptions.Assumptions.domain_pustule_feed(me, None, {}, 15.0)
     assert mods[0]["value"] == pytest.approx(100 * (keep - 1), rel=1e-4) and mods[0]["skill"] == models.PUSTULE_DOMAIN_1_0
     assert notes[0]["value"] == f"x{keep:.3f}"
+
+
+@pytest.mark.parametrize("poison, over", [(0.0, 1.0), (5000.0, 1.2), (100000.0, 1.9)])
+def test_a_stored_poison_bursts_the_pustule_sooner(poison, over):
+    """A67-547 (an OVERCOUNT up to x1.98): the wait for the next Hit against the Pustule's own shorter life."""
+    row = {"detonationTime": 15.0, "pustuleExpirePer": 17.61, "pustuleExpireScale": 1.0}
+    burst = models.pustule_burst_time(row, poison)
+    assert burst == pytest.approx(models.pustule_fuse_with_store(poison, 15.0, 17.61)) and burst <= 15.0
+    before, after = (t / (t + 1 / 1.5) for t in (15.0, burst))
+    assert before / after == pytest.approx(over, rel=0.35) if poison else before == after
+    assert models.pustule_burst_time({}, 0.0) == models.PUSTULE_FUSE

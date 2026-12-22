@@ -158,6 +158,7 @@ def _entry(build, name: str) -> float:
 def ngamahu_flame(assumptions, main, stats: dict, texts: list[str]) -> list[dict]:
     """Notes; PoB's Ancestral Flame entry cut to the Spirits of Ngamahu the build's Boosted Fire Spell Hits keep up."""
     from builder.search import parse8_lines, r10_models10
+    from builder.search.context import skill_types_of
 
     build = assumptions.build
     if not FOLLOW_UPS or not any(
@@ -171,6 +172,11 @@ def ngamahu_flame(assumptions, main, stats: dict, texts: list[str]) -> list[dict
     boosted = 1.0
     for share, _how in (r10_models10.boost_support_shares(build, main.name, speed) if main is not None else []):
         boosted *= 1.0 - min(max(number(share), 0.0), 1.0)
+    # (MECHR65, A67-548, an UNDERCOUNT) Kaom's Blessing: "The next Fire Spell you cast yourself after using a Warcry is
+    # Ancestrally Boosted" (models.KAOMS_BLESSING, as the main's own Boost reads it): one cast a Warcry
+    if (main is not None and speed > 0 and not main.triggered and callable(getattr(assumptions, "warcry_uses", None))
+            and r10_models10.boost_support_skill(skill_types_of(build.ctx, main.name)) and any(models.KAOMS_BLESSING.match(t.strip()) for t in texts)):
+        boosted *= 1.0 - min(max(number(assumptions.warcry_uses()[0]), 0.0) / speed, 1.0)
     held, how = parse8_lines.spirits_held(texts, (1.0 - boosted) * speed)
     kept = min(held, 1.0)
     if kept < 1.0:

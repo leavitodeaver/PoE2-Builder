@@ -49333,6 +49333,14 @@ def pustule_fuse_with_store(rate: float, fuse: float, expire_per: float) -> floa
     return (-1 + math.sqrt(1 + 2 * a * fuse)) / a
 
 
+def pustule_burst_time(row: dict, poison_dps: float) -> float:
+    """(MECHR65, A67-547) The seconds one attached Pustule of the useRates `row` lives while it stores `poison_dps` a second:
+    pustule_growth_model's own burst time without the Overgrown share."""
+    fuse = number(row.get("detonationTime")) or PUSTULE_FUSE
+    unit = number(row.get("pustuleExpireScale")) or PUSTULE_EXPIRE_SCALE
+    return pustule_fuse_with_store(max(number(poison_dps), 0.0), fuse, number(row.get("pustuleExpirePer")) * unit)
+
+
 def pustule_growth_model(rates: list[dict], name: str, poison_dps: float, overgrown: float, radius: float,
                          overgrown_how: str = "") -> tuple[list[dict], list[dict]]:
     """Pustules' Overgrown growth, sooner burst and wider burst (see above), as a DPS MORE on `name` beside pustule_cap:

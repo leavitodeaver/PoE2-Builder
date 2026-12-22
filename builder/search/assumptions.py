@@ -19518,20 +19518,22 @@ class Assumptions:
                                       f"{' and '.join(supports)} (its support's Glory): {how}")
         return found
 
-    def domain_pustule_feed(self, main: "models.Skill | None", stats: dict, fuse: float) -> tuple[list[dict], list[dict]]:
+    def domain_pustule_feed(self, main: "models.Skill | None", stats: dict, burst: float) -> tuple[list[dict], list[dict]]:
         """(MECHR64) (mods, notes): 1.0's Toxic Pustule comes from your Projectile Attacks' Hits made inside the Bloom, so
         a burst each fuse is held to the share of the fight you stand in one (bloom_share) and to the wait for the next
-        such Hit (projectile_attack_hits); no Projectile Attack Hits: none."""
+        such Hit (projectile_attack_hits); no Projectile Attack Hits: none. (MECHR65, A67-547, an OVERCOUNT) `burst`: the
+        seconds a Pustule lives, its fuse shortened by the Poison it stores (models.pustule_fuse_with_store), not its bare
+        15 s: the wait is a larger share of a short life."""
         name = models.PUSTULE_DOMAIN_1_0
         inside, bloom_how = self.bloom_share(main)
         hits, hit_how = self.projectile_attack_hits(stats, main, frozenset({name}))
-        keep = min(inside, 1.0) * fuse / (fuse + 1 / hits) if hits > 0 else 0.0
+        keep = min(inside, 1.0) * burst / (burst + 1 / hits) if hits > 0 else 0.0
         return [models.raw_mod("DPS", "MORE", 100 * (keep - 1), name)], [{
             "label": f"{name}: attached by your Projectile Attack Hits in the Bloom*", "value": f"x{keep:.3f}",
             "confidence": "MEDIUM",
             "basis": (f"\"while in the Bloom ... your Projectile Attacks Trigger Toxic Pustule on Hit\": {bloom_how or 'no Bloom'}"
-                      f"; {hits:.2f} Projectile Attack Hits a second ({hit_how or 'none in the build'}), so after a burst the "
-                      f"next Pustule waits {1 / hits:.2f} s" if hits > 0 else
+                      f"; {hits:.2f} Projectile Attack Hits a second ({hit_how or 'none in the build'}), so after a burst "
+                      f"(each {burst:.2f} s here) the next Pustule waits {1 / hits:.2f} s" if hits > 0 else
                       f"your Projectile Attacks' Hits attach the Pustule and the build lands none ({hit_how or 'no Projectile Attack'}): 0"),
             "play": "Stand in your Toxic Bloom and hit the boss with a Projectile Attack: each Hit attaches a Pustule when it holds none"}]
 
@@ -19567,8 +19569,8 @@ class Assumptions:
             more, why = models.pustule_cap(rates, name, poison, radius, boss)  # (MECHB70: the boss still there)
             mods, notes = mods + more, notes + why
             if name == models.PUSTULE_DOMAIN_1_0 and stats is not None:  # (MECHR64: its feed)
-                fuses = [number(r.get("detonationTime")) for r in rates if number(r.get("detonationTime")) > 0]
-                more, why = self.domain_pustule_feed(main, stats, min(fuses, default=models.PUSTULE_FUSE))
+                bursts = [models.pustule_burst_time(r, poison) for r in rates]  # (MECHR65, A67-547)
+                more, why = self.domain_pustule_feed(main, stats, min(bursts, default=models.PUSTULE_FUSE))
                 mods, notes = mods + more, notes + why
         # (MECHB71, b11: an UNDERCOUNT) a counted Toxic Growth group PoB calculates at its Pustules set: its Explosion
         # from setRates, held as above (models.pustule_explosion_added), added beside PoB
@@ -27515,6 +27517,7 @@ class Assumptions:
         self.build.cost_cap_paid = 1.0  # (R10 MODEL16, A67-163: objective.COST_CAP_PAID, set below)
         self.build.mana_cap_pace = 1.0  # (MAINRULE5: models.mana_cap_paid_spend, set below with the main's pace)
         self.build.cost_cap_gap = 0.0  # (SEARCHB29: objective.COST_CAP_GAP, set below)
+        self.build.null_trap_mana_pay = None  # (MECHR65: duplicity.MANA_PAY, set below)
         self.build.cost_cap_drain = {}  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, set below)
         self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
@@ -28079,6 +28082,12 @@ class Assumptions:
                 kept = main_share * tshare
                 main_share = kept / (kept + (1.0 - main_share)) if kept + (1.0 - main_share) > 0 else 1.0
                 main_share_how += f"; the main used {tshare:.0%} of the fight (its press-model time share, A67-358)"
+        if main.name == "Shadow Extraction" and "Mana" in pools and number(stats.get("Speed")) > 0:  # (MECHR65)
+            from builder.preview import duplicity
+
+            self.build.null_trap_mana_pay = (
+                number(pools["Mana"][0]) + duplicity.throw_mana(self.build, duplicity.null_trap_unpaid(self.build)[0]),
+                number(stats.get("ManaPerSecondCost")) / number(stats.get("Speed")))
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
                                          regens, hits, main_share, main_share_how)
         self.press_fit_now = None  # (ROLES4: read only within this pass's pools)

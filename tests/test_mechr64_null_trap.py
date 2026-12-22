@@ -81,6 +81,34 @@ def test_the_trap_is_not_thrown_where_its_time_costs_more_than_it_gives():
     assert not ps.null_trap_worth(1.2, 0.2, 0.85, 0.67, 1.5, 0.545)[0]  # (another maker already Engulfs for every use)
 
 
+@pytest.mark.parametrize("income, thrown", [(1000.0, True), (30.0, True), (12.0, False), (4.0, False), (0.0, False)])
+def test_the_throws_mana_is_weighed_from_the_same_state(income, thrown):
+    """A67-551 (an UNDERCOUNT, and never at rest at 90% less Mana Regeneration): with 53 Mana a throw and 20 a use, the trap
+    is thrown where the uses its Mana takes are worth less than its Backstabs and explosions, whatever the last pass did."""
+    seen = set()
+    for before in (0.0, 0.2):
+        build = _Build()
+        dup.set_throws(build, before)
+        setattr(build, dup.MANA_PAY, (income, 20.0))
+        time, own, added, notes = _model(build)
+        assert (own is not None) is thrown and (time < 0) is thrown
+        seen.add((round(time, 6), round(added, 6)))
+        setattr(build, dup.MANA_PAY, (income, 20.0))
+        again = _model(build)
+        assert (round(again[0], 6), round(again[2], 6)) in seen
+    assert len(seen) == 1
+
+
+def test_the_paid_share_is_the_income_over_the_uses_cost():
+    build = _Build()
+    assert dup.extraction_paid(build, 0.67) == 1.0  # (nothing read: as before)
+    setattr(build, dup.MANA_PAY, (10.0, 20.0))
+    assert dup.extraction_paid(build, 1.0) == pytest.approx(0.5) and dup.extraction_paid(build, 1.0, 4.0) == pytest.approx(0.3)
+    assert dup.extraction_paid(build, 1.0, 50.0) == 0.0 and dup.extraction_paid(build, 0.25) == 1.0
+    dup.set_throws(build, 0.2)
+    assert dup.throw_mana(build, build.trap) == pytest.approx(53 * 0.2) and dup.throw_mana(build, None) == 0.0
+
+
 @pytest.mark.parametrize("trap, types, why", [
     ({"fullDPS": True}, ("Attack",), "in Full DPS: the press model charges it"),
     ({"enabled": False}, ("Attack",), "switched off"),

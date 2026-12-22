@@ -285,6 +285,22 @@ def null_trap_rate(build: Any, group: dict, asked: bool = False) -> tuple[float,
 
 GRASP_NAME = "Grasp of Darkness"
 NULL_TRAP_THROW = "NullTrapThrowPlayer"  # (the skill you press; NullTrapPlayer is the trap it throws, which costs nothing)
+# (MECHR65, A67-551, an UNDERCOUNT that also never came to rest) The Mana now is weighed: Assumptions.mana_cap publishes what
+# the main has left for its uses, the throws' own Mana put back, and a use's cost (MANA_PAY), so both choices are read from
+# the same state: Shadow Extraction at the uses each one leaves it in time AND in Mana (extraction_paid), the higher taken.
+# Its Backstabs and explosions count at those paid uses too (fewer uses find an Engulf more often, and set off no more
+# explosions than they Consume). LOW: the starting Mana pool isn't in it (the cap spreads it over the fight).
+MANA_PAY = "null_trap_mana_pay"  # (the build attribute: (Mana a second for the main without the throws, Mana a use))
+
+
+def extraction_paid(build: Any, uses: float, throw_mana: float = 0.0) -> float:
+    """(MANA_PAY's note) The share of `uses` a second the Mana left after `throw_mana` a second of throws pays; 1 unread."""
+    income, each = getattr(build, MANA_PAY, None) or (0.0, 0.0)
+    if uses <= 0 or each <= 0:
+        return 1.0
+    return max(0.0, min(1.0, (income - max(throw_mana, 0.0)) / (each * uses)))
+
+
 THROWS = "null_trap_throws"  # (the build attribute: the throws a second a Shadow Extraction main's model makes and pays, 0
 # where they cost more than they give; None: it pays none, the group is somebody else's. Set each pass by skills.skill_model)
 
@@ -307,6 +323,21 @@ def set_throws(build: Any, throws: float | None) -> None:
         setattr(build, THROWS, throws)
     except AttributeError:  # (a stand-in build)
         pass
+
+
+def throw_mana(build: Any, group: dict | None) -> float:
+    """(MECHR65) Mana a second the throws PAID last pass cost (THROWS x the throw's own cost), 0 with none."""
+    throws = getattr(build, THROWS, None)
+    if group is None or not throws:
+        return 0.0
+    return float(throws) * throw_cost(build, group)
+
+
+def throw_cost(build: Any, group: dict) -> float:
+    """(MECHR65) Mana one throw of the build's Null Trap costs (its throw row's; the trap's own is 0)."""
+    at = next((k for k, s in enumerate(group.get("skills") or [], start=1) if s.get("id") == NULL_TRAP_THROW), None)
+    row = (build.call("useRates", indices=[group["index"]], actives=[at]).get("rates") or [{}])[0] if at else {}
+    return max(float(row.get("manaCost") or 0.0), 0.0)
 
 
 def null_trap_unpaid(build: Any) -> tuple[dict | None, float, float]:
