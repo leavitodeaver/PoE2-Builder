@@ -321,6 +321,15 @@ def convert(ggg: dict, source: str = SOURCE) -> dict:
             "notes": {"dropped_nodes_of_unlisted_ascendancies": dropped, "missing_variants": missing_variants}}
 
 
+def relabelled(tree: dict) -> dict:
+    """(UI10; FRESH_AUDIT B6) A converted tree as loaded, with today's LABEL: the file keeps the label of the day it was
+    written, so the page went on saying "preview, subject to change" after the code's label had changed. A file from
+    another export (POE2_TREE_FILE, --source) keeps its own."""
+    if SOURCE_COMMIT in str(tree.get("source")):
+        tree["label"] = LABEL
+    return tree
+
+
 def main(argv: list[str]) -> int:
     args = [a for a in argv if not a.startswith("--")]
     source = SOURCE

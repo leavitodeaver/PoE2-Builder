@@ -57,7 +57,7 @@ async function api(path, init = {}) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = body.detail;
-    const message = Array.isArray(detail) ? detail.map((d) => `${d.field}: ${d.message}`).join("; ")
+    const message = Array.isArray(detail) ? detail.map((d) => (d.field ? `${d.field}: ` : "") + d.message).join("; ")
       : detail?.message || detail || response.statusText;
     // (UI8) the status and the detail ride along: a caller can tell a stale Save (409) from a refused request
     throw Object.assign(new Error(message), { status: response.status, detail });
@@ -1043,7 +1043,7 @@ function showIssues(issues, savedMessage) {
   list.replaceChildren();
   if (savedMessage) list.append(el("li", { class: "ok" }, savedMessage));
   if (!issues.length) list.append(el("li", { class: "ok" }, "Every name and setting checks out."));
-  for (const issue of issues) list.append(el("li", { class: issue.level }, `${issue.field}: ${issue.message}`));
+  for (const issue of issues) list.append(el("li", { class: issue.level }, (issue.field ? `${issue.field}: ` : "") + issue.message));
   list.hidden = false;
 }
 

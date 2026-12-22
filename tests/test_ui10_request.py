@@ -203,3 +203,17 @@ def test_no_text_waits_for_the_launch(monkeypatch):
     for text in (tree10.preview_note(), page_tree.LABEL, legal.THIRD_SET_NOTE):
         assert "subject to change" not in text and "PREVIEW" not in text and "until 1.0" not in text, text
     assert "v0.25.0" in legal.THIRD_SET_NOTE
+
+
+def test_the_pages_tree_carries_todays_label(monkeypatch, tmp_path):
+    # the converted tree on disk was written before launch, with the label of that day, and the page showed that one
+    from builder.data import tree10 as page_tree
+
+    old = {"treeVersion": "1_0", "label": "1.0.0 preview tree (GGG 11 Dec), subject to change", "source": page_tree.SOURCE,
+           "nodes": [], "classes": []}
+    path = tmp_path / "tree.json"
+    monkeypatch.setenv("POE2_TREE_FILE", str(path))
+    path.write_text(json.dumps(old), encoding="utf-8")
+    assert GameData().page_tree["label"] == page_tree.LABEL
+    path.write_text(json.dumps({**old, "source": "another export", "label": "its own"}), encoding="utf-8")
+    assert GameData().page_tree["label"] == "its own"
