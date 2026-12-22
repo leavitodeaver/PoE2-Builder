@@ -6617,6 +6617,8 @@ class Search:
 
     def choose_play(self) -> bool:
         """The play-style choices and fight weights (play_guide's spec): distance, standing still, Low Life."""
+        held = play_choices(self) if play_once_on() else None  # (PERF192 row 3: play_settled)
+        self.play_made = None
         moving = getattr(self.conditions, "moving", False)  # (choose_stationary's trial sets it off; choose_moving chooses)
         changed = self.choose_distance()
         changed = self.choose_stationary() or changed
@@ -6628,6 +6630,8 @@ class Search:
         changed = self.choose_roll_pace() or changed
         self.weigh_life()
         self.note_curse_reach()
+        if held is not None and play_choices(self) == held:
+            self.play_made = (held, self.build.objective.dps(self.build.stats))
         return changed
 
     def note_curse_reach(self) -> None:
@@ -7804,6 +7808,27 @@ def _note_cycle(search: Any, one: tuple[float, dict], two: tuple[float, dict], k
             "basis": (f"each recalculation flipped the build between {d1:,.0f} and {d2:,.0f} DPS, so it never settles; the "
                       f"lower is kept (no overcount; now {kept:,.0f}). What flips: {what}"),
             "confidence": "LOW"}
+
+
+def play_once_on() -> bool:
+    """(PERF192 row 3) POE2_SEARCH_PLAY_ONCE=1 (OFF until its A/B): a finish pass makes its play choices once. Its conditions
+    round makes them (choose_play), then the pass made them all again right after: THE USER's build, 114.7 then 99.7 CPU s,
+    the same choices through the same states (POE2T37060)."""
+    return os.environ.get("POE2_SEARCH_PLAY_ONCE", "0") == "1"
+
+
+def play_choices(search: Any) -> dict:
+    """The play choices held (play_state.read), without the readings that go with walking."""
+    return {k: v for k, v in play_state.read(search).items() if k not in play_state.WALKING}
+
+
+def play_settled(search: Any) -> bool:
+    """(PERF192 row 3) The last choose_play tried every choice and kept each one it began with, the same choices are held now
+    and the DPS has moved by under FINISH_REST since it ended (the finish passes' own "at rest"): it would choose the same."""
+    made = getattr(search, "play_made", None)
+    if not play_once_on() or made is None or play_choices(search) != made[0]:
+        return False
+    return abs(search.build.objective.dps(search.build.stats) - made[1]) <= FINISH_REST * abs(made[1])
 
 
 def without_home_on() -> bool:
@@ -11080,7 +11105,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             timed("conditions", lambda: late_readings(search, hard, build, None))
         else:
             timed("conditions", search.conditions_round)
-            timed("play", search.choose_play)
+            if not play_settled(search):
+                timed("play", search.choose_play)
             timed("resolve", search.resolve)
         # (FINALIZE5: past the hard end, no rate tried again; the guards run. PERF187: less the steps after it)
         timed("press rates", lambda: search.press_round(press_end(scoring, pass_owe() if stops else 0.0)))

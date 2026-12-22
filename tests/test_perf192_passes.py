@@ -146,3 +146,25 @@ def test_the_first_press_round_ends_with_the_late_rounds_bound_only_with_its_swi
     assert inner.press_first_end(hard, now + 50, 100.0) == now + 200  # (the hard end less what is still owed)
     assert inner.press_first_end(hard, now + 50, 280.0) == now + 50  # (never before the polish's)
     assert inner.press_first_end(none, now, 100.0) == float("inf")  # (a start's score: no end)
+
+
+def test_a_finish_pass_repeats_its_play_choices_only_when_something_moved(monkeypatch):
+    from builder.search import play_state
+
+    held = {"distance": 2.0, "moving": True, "moving_scales": [["a", "b", 1.0]]}
+    monkeypatch.setattr(play_state, "read", lambda search: dict(held))
+    stats = {"dps": 100.0}
+    search = SimpleNamespace(build=SimpleNamespace(stats=stats, objective=SimpleNamespace(dps=lambda s: s["dps"])))
+    monkeypatch.setenv("POE2_SEARCH_PLAY_ONCE", "1")
+    assert not inner.play_settled(search)  # (never chosen)
+    search.play_made = (inner.play_choices(search), 100.0)
+    held["moving_scales"] = [["a", "b", 1.01]]  # (a reading, not a choice)
+    stats["dps"] = 100.05
+    assert inner.play_settled(search)
+    stats["dps"] = 100.2
+    assert not inner.play_settled(search)
+    stats["dps"], held["distance"] = 100.0, 5.0
+    assert not inner.play_settled(search)
+    held["distance"] = 2.0
+    monkeypatch.delenv("POE2_SEARCH_PLAY_ONCE")
+    assert not inner.play_settled(search)
