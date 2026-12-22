@@ -2807,6 +2807,18 @@ PRESS_TRIGGERED_NAMES = frozenset({models.FALLING_BLADE}) | models.TRIGGERED_BY_
 COMMAND_NAMES = frozenset(d.name for d in models.DJINN_COMMANDS)
 
 
+def preview_skill_stats(build) -> dict:
+    """The stats preview.skills' models read. (MECHR65) With IMMOBILISE_FIELDS (the Pin buildup) and dazed_stats: before,
+    these models read the main skill's own Stuns and Immobilises alone (Engulf's explosions, Rain of Steel, the Dunes'
+    Sand: UNDERCOUNTS beside a side Stun / Pin source) and none of the cuts on them (a STUN_SETS main's own hits, the Dazed
+    box's real share)."""
+    from builder.preview import skills as preview_skills
+
+    fields = dict.fromkeys([*models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS, *preview_skills.FIELDS])
+    return {**build.call("stats", fields=list(fields)), **models.dazed_stats(build),
+            "_boss": getattr(build.ctx.request, "boss", None)}
+
+
 def rated_rows(build: Build, indices: list[int]) -> list[dict]:
     """(MECHB87; GEM57's note, the manager 1 Dec 09:48) The bridge's useRates rows for `indices`, each group's row for the
     active skill Assumptions.rate_presses rated (build.press_actives: GEM46's damaging fallback, MECHB72's untriggered
@@ -7110,8 +7122,13 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
             fight_s, fight_how = flasks_mod.fight_length(build, boss)
         except Exception:  # noqa: BLE001 (no fight read: no press charged, said)
             fight_s, fight_how = 0.0, ""
+        removers = persist_press.decay_removers(build)
         rate, share, how, row = persist_press.dreamers_wrath_press(  # (MECHR57 row 2: a Decay remover's cadence)
-            dps, fed, level, press_s, fight_s, fight_how, persist_press.decay_removers(build))
+            dps, fed, level, press_s, fight_s, fight_how, removers)
+        kept, kept_how = persist_press.decay_kept(rate, removers)  # (MECHR65: the immunity each press leaves)
+        if kept < 1:
+            dps *= kept
+            notes[0] = {**notes[0], "value": f"{dps:,.1f} DPS", "basis": f"{notes[0]['basis']}. {kept_how}: {dps:,.1f} DPS"}
         if rate > 0:
             persist_press.record(build, persist_press.DREAMERS_WRATH, rate, how)
             notes[0] = {**notes[0], "basis": notes[0]["basis"].replace(
@@ -17396,12 +17413,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + gem2_mods, hand_notes + gem2_notes
             from builder.preview import skills as preview_skills  # (PREVIEW4: Earthrend, Blade of Night, Shade dashes)
 
-            # (MECHR65) with IMMOBILISE_FIELDS (the Pin buildup) and dazed_stats: before, these models read the main skill's own
-            # Stuns and Immobilises alone (Engulf's explosions, Rain of Steel, the Dunes' Sand: UNDERCOUNTS beside a side
-            # Stun / Pin source) and none of the cuts on them (a STUN_SETS main's own hits, the Dazed box's real share)
-            skill_stats = {**build.call("stats", fields=list(dict.fromkeys([
-                               *models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS, *preview_skills.FIELDS]))),
-                           **models.dazed_stats(build), "_boss": getattr(build.ctx.request, "boss", None)}
+            skill_stats = preview_skill_stats(build)
             if getattr(build, "objective", None) is not None:
                 skill_stats["_main_share"] = main_time_share(build, main)
             skill_mods, skill_notes, skill_added = preview_skills.skill_model(build, main, skill_stats)

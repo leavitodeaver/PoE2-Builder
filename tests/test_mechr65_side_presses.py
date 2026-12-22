@@ -155,3 +155,30 @@ def test_critical_breaks_read_each_skills_own_crits():
     # beside "Break 30% increased Armour", which _armour_broken applies after: (1 + 0.3 + 0.1) / 1.3 here
     assert rate([line, "Break 30% increased Armour"], 40.0)[1] == pytest.approx(rate([], 40.0)[1] * 1.4 / 1.3)
     assert r10_models10.crit_break_increase([line], {"CritChance": 40.0})[1].startswith("+10.0% increased")
+
+
+def test_the_preview_skills_models_read_every_stun_and_pin_of_the_boss(monkeypatch):
+    """Engulf, Rain of Steel and Sand of the Dunes read the main skill's own Stuns and Immobilises alone: a side source's
+    buildup (build.buildup_others) and the Pin buildup were not among their stats."""
+    from builder.search import assumptions
+
+    asked = []
+
+    class B(Bridge):
+        def call(self, what, **kw):
+            if what == "stats":
+                asked.extend(kw["fields"])
+                return {"Speed": 1.0, "HitChance": 100.0, "PinBuildupAvg": 0.0}
+            if what == "getConfig":
+                return {"input": {"conditionEnemyDazed": True}}
+            return super().call(what, **kw)
+
+    build = B(buildup_others={"Heavy Stun": 0.1, "Pin": 0.2, "how": "a side Slam"})
+    build.ctx = SimpleNamespace(gems=GEMS, request=SimpleNamespace(boss="Arbiter of Ash"))
+    monkeypatch.setattr(models, "main_stun_set", lambda b: False)
+    monkeypatch.setattr(models, "dazed_share", lambda b: 0.5)
+    stats = assumptions.preview_skill_stats(build)
+    assert set(models.IMMOBILISE_FIELDS) <= set(asked) and len(asked) == len(set(asked))
+    assert stats["_buildup_others"]["Pin"] == 0.2 and stats["_dazed_box"] is True and stats["_boss"] == "Arbiter of Ash"
+    alone = {**stats, "_buildup_others": {}}
+    assert models.buildup_rate(alone, "Pin") == 0 < models.buildup_rate(stats, "Pin")

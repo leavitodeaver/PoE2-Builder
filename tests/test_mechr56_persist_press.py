@@ -17,7 +17,7 @@ def test_dreamers_wrath_is_one_press_a_fight():
     assert share == pytest.approx(0.4 / 80)
     assert "one 0.40 s press a fight" in how and "pool / DPS" in how
     # the indicator row: 1000 Decay a second / 1076 at level 20
-    assert "1076 Decay at gem level 20" in row and "0.929 presses a second" in row
+    assert "1076 Decay at gem level 20" in row and "0.482 presses a second" in row
 
 
 def test_dreamers_wrath_no_press_without_explosions_or_fight():

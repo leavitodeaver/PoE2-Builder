@@ -149,6 +149,23 @@ DREAMERS_WRATH_INDICATOR = (41, 55, 74, 96, 120, 148, 178, 212, 249, 291, 337, 3
 
 
 REMOVER_CADENCE = os.environ.get("POE2_DECAY_REMOVER_CADENCE", "1") != "0"  # (MECHR57 row 2; 0: one a fight always)
+# (MECHR65, an OVERCOUNT) What a press leaves: "Consuming a Debuff on an enemy causes the enemy to be immune to that Debuff
+# for 1 second" (KeywordPopups Consume, game-27491293), Decay is a Debuff (KeywordPopups Decay), and a press Consumes it
+# (Herald of Chayula's description). So the Decay inflicted in that second is lost: at the indicator cadence a press comes
+# once the mark is filled again AND the second is over, and the explosions keep the other seconds' Decay. One press a
+# fight, timed before the kill, loses nothing (its immunity falls after the kill). MEDIUM (the text; the removers' own
+# Consumes leave the same second once they deplete the Decay: not counted, an OVERCOUNT of what they and the press share).
+# POE2_DECAY_IMMUNE=0: no loss, as before.
+DECAY_IMMUNE = os.environ.get("POE2_DECAY_IMMUNE", "1") != "0"
+
+
+def decay_kept(rate: float, removers: tuple[str, ...] = ()) -> tuple[float, str]:
+    """(the share of the inflicted Decay the presses can still explode, how) at `rate` presses a second: the note above."""
+    if not (DECAY_IMMUNE and REMOVER_CADENCE and removers) or rate <= 0:
+        return 1.0, ""
+    lost = min(rate * models.CONSUME_IMMUNE, 1.0)
+    return 1.0 - lost, (f"each press leaves the boss immune to Decay for {models.CONSUME_IMMUNE:g} s (KeywordPopups Consume): "
+                        f"{lost:.0%} of the Decay inflicted is lost at {rate:.3g} presses a second")
 
 
 def dreamers_wrath_press(dps: float, fed: float, level: int, press_s: float, fight_s: float,
@@ -161,8 +178,12 @@ def dreamers_wrath_press(dps: float, fed: float, level: int, press_s: float, fig
     table = DREAMERS_WRATH_INDICATOR
     mark = float(table[min(max(int(level or 20), 1), len(table)) - 1])
     often = models.number(fed) / mark if mark > 0 else 0.0
+    if DECAY_IMMUNE and often > 0:  # (the mark fills only after the last press's second of immunity: decay_kept's note)
+        often = 1.0 / (1.0 / often + models.CONSUME_IMMUNE)
     cadence = (f"pressed each time the boss shows 'fully Decayed' ({mark:g} Decay at gem level {int(level or 20)}; the "
-               f"game's mark that a remover has 3 s of Decay, not a cap): {often:.3g} presses a second, "
+               f"game's mark that a remover has 3 s of Decay, not a cap"
+               + (f"; each press leaves {models.CONSUME_IMMUNE:g} s of immunity first" if DECAY_IMMUNE else "")
+               + f"): {often:.3g} presses a second, "
                f"{min(often * press_s, 1.0):.1%} of the fight")
     once = (f"one {press_s:.2f} s press a fight, timed before the kill (the Decay banked since the fight began; "
             "ASSUMED, UNVERIFIED: held Decay neither expires nor caps, A67-511)")

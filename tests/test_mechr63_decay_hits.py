@@ -186,3 +186,21 @@ def test_the_tornadoes_and_the_disk_feed_glory(monkeypatch):
                                    "Sandblast")[0]["attack hit"] == pytest.approx(15.0)
     monkeypatch.setattr(models, "WILL_FEEDS_GLORY", False)
     assert models.CHAYULAS_WILL not in {r["name"] for r in conditions.glory_rows(_glory_build(15.0), MAIN_SKILL)}
+
+
+def test_beside_a_decay_remover_each_press_loses_a_second_of_decay(monkeypatch):
+    """MECHR65, an OVERCOUNT: a press Consumes the Decay, which leaves the boss immune to it for 1 s; at the indicator's
+    cadence (a Decay remover in the build) that second's Decay is lost, and the press comes a second later."""
+    from builder.search import flasks, persist_press
+
+    monkeypatch.setattr(persist_press, "decay_removers", lambda build: ("Soulrend",))
+    monkeypatch.setattr(flasks, "fight_length", lambda build, boss: (100.0, "a stand-in"))
+    rates, dps, notes = {}, {}, {}
+    monkeypatch.setattr(persist_press, "record", lambda build, name, rate, how: rates.__setitem__(on, rate))
+    for on in (False, True):
+        monkeypatch.setattr(persist_press, "DECAY_IMMUNE", on)
+        dps[on], notes[on] = assumptions.herald_of_chayula_gem(Build([MAIN, CYCLONE, HERALD], RATES), MAIN_SKILL, {})
+    assert rates[True] == pytest.approx(1 / (1 / rates[False] + 1)) and 0 < rates[True] < rates[False]
+    assert dps[True] == pytest.approx(dps[False] * (1 - rates[True]))
+    assert notes[True][0]["value"] == f"{dps[True]:,.1f} DPS" and "immune to Decay" in notes[True][0]["basis"]
+    assert "immune to Decay" not in notes[False][0]["basis"]
