@@ -14425,6 +14425,10 @@ function bridge.activeSkills(args)
 				local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
 				local minionData = activeSkill.minion.minionData
 				local base = (activeSkill.skillData.duration or 0) + list:Sum("BASE", cfg, "Duration", "PrimaryDuration")
+				local sets = effect.statSets
+				local ok2, built = pcall(calcLib.buildSkillInstanceStats, activeSkill.activeEffect, effect,
+					sets and sets[1], altGemQuality())
+				built = ok2 and built or { }
 				return {
 					-- (MECHB20, MECHC15's silent 0) as PoB's ActiveMinionLimit, CalcOffence 1420: the override, else the
 					-- minion's own limit stat plus ActiveMinionLimit (Skeletal Warriors' count comes from the latter;
@@ -14434,13 +14438,9 @@ function bridge.activeSkills(args)
 					-- PoE2's persistent minion gems carry no limit stat (Skeletal Warrior: probe POE2T1072 gave 0); their
 					-- own count is skill_desired_initial_amount (2 on Skeletal Warrior), which PoB doesn't map
 					-- (SkillStatMap has only first_X_minions_have_0_base_spirit_reservation -> MinionFreeSpiritCount)
-					desired = (function()
-						local sets = effect.statSets
-						local ok2, built = pcall(calcLib.buildSkillInstanceStats, activeSkill.activeEffect, effect,
-							sets and sets[1], altGemQuality())
-						return ok2 and built and (built["skill_desired_initial_amount"] or built["skill_desired_amount_override"])
-							or nil
-					end)(),
+					desired = built["skill_desired_initial_amount"] or built["skill_desired_amount_override"] or nil,
+					-- (MECHR61) the skills whose number the game fixes (Infernal Hound, the djinns, Mist Raven ...: R76-8)
+					fixed = built["skill_desired_amount_override"] or nil,
 					duration = base * calcLib.mod(list, cfg, "Duration", "PrimaryDuration"),
 					persistent = types[SkillType.Persistent] and true or false,
 					undead = types[SkillType.CreatesUndeadMinion] and true or false,
@@ -14487,11 +14487,11 @@ function bridge.activeSkills(args)
 				-- (MECHR61 row 4, A67-529) the gem's own count (bridge.gemCounts reads it so): a Persistent minion has no
 				-- Limit, the player sets the count with Spirit (RESEARCH77 R76-8), so a pasted gem at 8 is 8 minions, not the
 				-- 2 a fresh gem summons (POE2T36858: PoB multiplies the entry by 8, minion_counts by 2 again, and the
-				-- deaths were read over 2)
+				-- deaths were read over 2). A skill the game fixes the number of keeps it, whatever was pasted
 				local src = activeSkill.activeEffect and activeSkill.activeEffect.srcInstance
 				local group = activeSkill.socketGroup
 				summon.gemCount = tonumber(group and (group.groupCount or (src and src.count)) or 1) or 1
-				if summon.persistent and summon.gemCount > (summon.limit or 0) then
+				if summon.persistent and not summon.fixed and summon.gemCount > (summon.limit or 0) then
 					summon.limit, summon.limitFrom = summon.gemCount, "count"
 				end
 				skills[#skills].summon = summon

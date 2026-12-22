@@ -2571,7 +2571,7 @@ def dead_wait(found: dict, reviving: list[Skill], count: float, deaths: float, s
     """(MECHR61, an OVERCOUNT of the minions alive before) The mean seconds a dead minion waits, for a reader of
     minion_deaths: its own "wait" (`found`, the dict given as `out`), which knows whose kills they are and at what pace.
     Read back from the deaths a second alone (shared_wait_at, the boss's kind of kill), 10 minions with one Sacrificed a
-    second read 39% alive, not 30%. Without it: as before."""
+    second read 37% alive, not 30%. Without it: as before."""
     if number(found.get("wait")) > 0:
         return number(found["wait"])
     return shared_wait_at(count, deaths, revive_seconds(reviving, stats)[0], companion_count(reviving), forced)

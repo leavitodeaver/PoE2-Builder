@@ -96,7 +96,7 @@ def test_minion_deaths_hands_out_its_wait_and_pace():
 
 
 def test_the_readers_take_that_wait(monkeypatch):
-    """The alive share (minion damage), the undead alive and the fallen Skeletons: 30% alive, not 39%."""
+    """The alive share (minion damage), the undead alive and the fallen Skeletons: 30% alive, not 37%."""
     skills, main, stats = army()
     _, alive, _ = played(10, 0.0, [1.0])
     copies = models.minion_alive_copies(skills, main, stats, [skills[1]], 0.0)
@@ -105,7 +105,9 @@ def test_the_readers_take_that_wait(monkeypatch):
     assert models.undead_alive(skills, main, stats)[0] == pytest.approx(10 * alive, abs=0.12)
     assert models.fallen_skeletons(skills, main, stats)[0] == pytest.approx(10 * (1 - alive), abs=0.12)
     rate = models.minion_deaths(skills, main, stats)[0]
-    assert 1 - rate * models.shared_wait_at(10, rate, T) / 10 == pytest.approx(0.39, abs=0.01)  # (the reading before)
+    assert 1 - rate * models.shared_wait_at(10, rate, T) / 10 == pytest.approx(0.39, abs=0.01)  # (rebuilt from these deaths alone)
+    old = models.shared_field(10, 0.0, 1.0, T)[0]  # (the deaths as random in time: the reading before)
+    assert 1 - old * models.shared_wait_at(10, old, T) / 10 == pytest.approx(0.37, abs=0.01)
     # the boss's kills alone: as before
     boss = {models.MINION_BOSS_KILLS_STAT: {("Skeletal Warrior", 2): (0.1, "0.1/s", {})}}
     assert models.minion_alive_copies(skills, None, boss, [skills[1]], 0.0)[("Skeletal Warrior", 2)][0] == pytest.approx(0.50, abs=0.01)

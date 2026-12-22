@@ -52,6 +52,15 @@ def test_pobs_own_count_is_not_counted_again(count, scale, minions):
     assert ("the gem's count, " in notes[0]["basis"]) is (count > 1)
 
 
+def test_a_skill_fixed_at_one_minion_stays_one():
+    """Infernal Hound and the like (skill_desired_amount_override 1): the bridge keeps the limit at 1, PoB counts the pasted 3."""
+    build = _Build([{"name": "Summon Infernal Hound", "dps": 100.0, "count": 3}], main="Summon Infernal Hound")
+    counted(build, models.Skill(name="Summon Infernal Hound", group=2, summon={
+        "limit": 1, "persistent": True, "duration": 0, "desired": 1, "fixed": 1, "gemCount": 3, "limitFrom": "desired"}))
+    assert build.objective.entry_scales["Summon Infernal Hound"] == pytest.approx(1 / 3)
+    assert Objective.main_entry_scale(build.objective) == pytest.approx(1.0)  # (the main's own DPS is one minion's)
+
+
 def test_two_copies_at_their_own_counts():
     # 8 in one gem, 2 in another left at a count of 1: PoB holds 8 + 1 of them, 10 stand
     build = _Build([{"name": "Skeletal Warrior Minion", "dps": 100.0, "count": 8}, {"name": "Skeletal Warrior Minion", "dps": 100.0, "count": 1}])
@@ -105,11 +114,16 @@ def test_the_bridge_reads_the_gems_count(engine):
     engine.call("setLevel", level=90)
     engine.call("addSkillGroup", text="Skeletal Warrior 20/0 1")
 
-    def summon():
-        return next(s["summon"] for s in engine.call("activeSkills")["skills"] if s["name"].startswith("Skeletal Warrior") and s.get("summon"))
+    def summon(name="Skeletal Warrior"):
+        return next(s["summon"] for s in engine.call("activeSkills")["skills"] if name in s["name"] and s.get("summon"))
 
     fresh = summon()
     assert (fresh["limit"], fresh["gemCount"], fresh["limitFrom"]) == (2, 1, "desired")
     engine.call("setGemCount", group=1, gem=1, count=8, fields=[])
     pasted = summon()
     assert (pasted["limit"], pasted["gemCount"], pasted["limitFrom"]) == (8, 8, "count")
+    # a skill whose number the game fixes keeps it, whatever count was pasted
+    engine.call("addSkillGroup", text="Summon Infernal Hound 20/0 1")
+    engine.call("setGemCount", group=2, gem=1, count=3, fields=[])
+    hound = summon("Infernal Hound")
+    assert (hound["limit"], hound["gemCount"], hound["fixed"]) == (1, 3, 1)
