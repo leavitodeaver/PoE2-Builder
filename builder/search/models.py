@@ -29030,6 +29030,9 @@ def spectre_summon_notes(groups: list[dict]) -> list[dict]:
 # R104-18); spectre_groups reads only Spectre / Tamed Companion gems. The monster chooser rates monsters without this (a
 # GAP, as the other spectre models). Re-run the builder on the 1.0 snapshot (its rig.amd / .ao) and commit the JSON.
 ANIM_ENTRY = "model-cov84-spectre-animation-length"
+# (MECHR60: the file is made from the 1.0 files now, snapshot-27491293 with PoB's 1.0 monster lists. Against 0.5.5's, 757
+# timed skills are shared and two changed: the basic attack of HooksMonster and FallenHooksFoundry takes 1.6 s, was
+# 1.17 s (an OVERCOUNT of its rate, x1.37); the other 14 were on spectres 1.0 no longer has.)
 ANIM_LENGTHS = Path(__file__).resolve().parents[1] / "data" / "anim_lengths.json"
 
 

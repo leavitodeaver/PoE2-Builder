@@ -6,6 +6,9 @@
   "Metadata/Monsters/BoneCultists/BoneCultist_Necromancer/BoneCultistNecromancer": {
    "MPSBoneCultistNecromancerLightning": "its action SpellProjectileLightning (and its fallbacks) is in no block of the .act"
   },
+  "Metadata/Monsters/BoneCultists/BoneCultists_Beast/BoneCultistBeast": {
+   "CultistBeastSunder": "GroundSlam -> mining_01: no length in Art/Models/MONSTERS/BoneCultists/BoneCultists_Beast/rig.amd"
+  },
   "Metadata/Monsters/CaveDweller/CaveDweller": {
    "GSCaveDwellerSuperProjectile": "no Animation of its own (a triggered sub-skill)"
   },
@@ -94,10 +97,6 @@
   "Metadata/Monsters/LeagueExpeditionNew/Expedition2/ArachnidFaction/TumourSpiderExpedition": {
    "MeleeAtAnimationSpeed": "Melee -> attack_01: PoB gives it no use time (castTime 0)"
   },
-  "Metadata/Monsters/LeagueExpeditionNew/Expedition2/Fodder/Cocoon3Expedition": {
-   "GSAbyssCocoon3BallSpitImpact": "no Animation of its own (a triggered sub-skill)",
-   "GSAbyssCocoon3BallSpitSmallImpact": "no Animation of its own (a triggered sub-skill)"
-  },
   "Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster": {
    "MPSMercurialCasterEnrage": "no Animation of its own (a triggered sub-skill)"
   },
@@ -119,9 +118,6 @@
   },
   "Metadata/Monsters/LeagueIncursionNew/Constructs/VaalConstructSkitterbotIncursion": {
    "GSVaalConstructSkitterbotGrenadeExplode": "no Animation of its own (a triggered sub-skill)"
-  },
-  "Metadata/Monsters/LeagueIncursionNew/Smithy/ProcessionBannerIncursion": {
-   "ABTTProcessionBannerDrain": "no Animation of its own (a triggered sub-skill)"
   },
   "Metadata/Monsters/LeagueIncursionNew/Thaumaturge/GoreChargerExperiment": {
    "MeleeAtAnimationSpeed": "Melee -> attack_01:weight=30, attack_02:weight=70: no length in Art/Models/MONSTERS/GoreCharger/rig.amd"
@@ -968,18 +964,6 @@
    }
   },
   "Metadata/Monsters/BoneCultists/BoneCultists_Beast/BoneCultistBeast": {
-   "CultistBeastSunder": {
-    "action": "GroundSlam",
-    "anim": "rage_attack_01",
-    "basic": false,
-    "carries_stat": false,
-    "default_action": false,
-    "kind": "attack",
-    "loop": false,
-    "ms": 3133,
-    "stance": "",
-    "table_ms": 1665
-   },
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo",
     "anim": "rage_attack_01",
@@ -2281,13 +2265,13 @@
   "Metadata/Monsters/FallenGods/FallenHooksFoundry": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
-    "anim": "attack_01",
+    "anim": "attack_01, flurry_combo_01, attack_02",
     "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
     "loop": false,
-    "ms": 1166,
+    "ms": 1600,
     "stance": "",
     "table_ms": 1500
    }
@@ -2929,20 +2913,6 @@
     "basic": true,
     "carries_stat": true,
     "default_action": true,
-    "kind": "attack",
-    "loop": false,
-    "ms": 2000,
-    "stance": "",
-    "table_ms": 1500
-   }
-  },
-  "Metadata/Monsters/Goblins/Beast/FireBeastBoss/FireBeastBossMinion1": {
-   "MeleeAtAnimationSpeedFire": {
-    "action": "MeleeFire -> Melee",
-    "anim": "attack_01",
-    "basic": true,
-    "carries_stat": true,
-    "default_action": false,
     "kind": "attack",
     "loop": false,
     "ms": 2000,
@@ -4518,56 +4488,6 @@
     "table_ms": 1500
    }
   },
-  "Metadata/Monsters/LeagueExpeditionNew/Expedition2/Fodder/Cocoon3Expedition": {
-   "CGEAbyssCocoon3FlameGeyser": {
-    "action": "SpellProjectileUpwardLightning -> SpellProjectileUpward",
-    "anim": "mortar_01",
-    "basic": false,
-    "carries_stat": false,
-    "default_action": false,
-    "kind": "spell",
-    "loop": false,
-    "ms": 1166,
-    "stance": "",
-    "table_ms": 3532
-   },
-   "MPSAbyssCocoon3BallSpit": {
-    "action": "SpellProjectile",
-    "anim": "mortar_02",
-    "basic": false,
-    "carries_stat": true,
-    "default_action": false,
-    "kind": "spell",
-    "loop": false,
-    "ms": 1466,
-    "stance": "",
-    "table_ms": 1000
-   },
-   "MPSAbyssCocoon3BallSpitSmall": {
-    "action": "SpellProjectileUpward",
-    "anim": "mortar_01",
-    "basic": false,
-    "carries_stat": true,
-    "default_action": false,
-    "kind": "spell",
-    "loop": false,
-    "ms": 1166,
-    "stance": "",
-    "table_ms": 1000
-   },
-   "MeleeAtAnimationSpeed": {
-    "action": "Melee",
-    "anim": "attack_01",
-    "basic": true,
-    "carries_stat": true,
-    "default_action": true,
-    "kind": "attack",
-    "loop": false,
-    "ms": 1200,
-    "stance": "",
-    "table_ms": 1500
-   }
-  },
   "Metadata/Monsters/LeagueExpeditionNew/Expedition2/Fodder/PlagueBringerExpedition": {
    "MASExtraAttackDistance6": {
     "action": "OffFrenzy",
@@ -5287,20 +5207,6 @@
     "table_ms": 1170
    }
   },
-  "Metadata/Monsters/LeagueIncursionNew/Constructs/VaalBowlingPinIncursion": {
-   "MeleeAtAnimationSpeed": {
-    "action": "Melee",
-    "anim": "attack_01",
-    "basic": true,
-    "carries_stat": true,
-    "default_action": true,
-    "kind": "attack",
-    "loop": false,
-    "ms": 566,
-    "stance": "",
-    "table_ms": 1500
-   }
-  },
   "Metadata/Monsters/LeagueIncursionNew/Constructs/VaalConstructPyramidIncursion": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
@@ -5327,32 +5233,6 @@
     "ms": 1066,
     "stance": "",
     "table_ms": 1500
-   }
-  },
-  "Metadata/Monsters/LeagueIncursionNew/Garrison/VaalOverseerLivingIncursion": {
-   "MeleeAtAnimationSpeed2": {
-    "action": "OffMelee",
-    "anim": "attack_01",
-    "basic": true,
-    "carries_stat": true,
-    "default_action": false,
-    "kind": "attack",
-    "loop": false,
-    "ms": 1166,
-    "stance": "",
-    "table_ms": 2250
-   },
-   "MeleeAtAnimationSpeedComboTEMP": {
-    "action": "MeleeCombo -> Melee",
-    "anim": "attack_01",
-    "basic": true,
-    "carries_stat": true,
-    "default_action": false,
-    "kind": "attack",
-    "loop": false,
-    "ms": 1166,
-    "stance": "",
-    "table_ms": 2250
    }
   },
   "Metadata/Monsters/LeagueIncursionNew/Garrison/VaalOverseerLivingIncursionRare": {
@@ -5407,34 +5287,6 @@
     "ms": 2266,
     "stance": "",
     "table_ms": 1995
-   }
-  },
-  "Metadata/Monsters/LeagueIncursionNew/Smithy/ProcessionAxeThrowerIncursion": {
-   "MeleeAtAnimationSpeed": {
-    "action": "Melee",
-    "anim": "attack_01",
-    "basic": true,
-    "carries_stat": true,
-    "default_action": true,
-    "kind": "attack",
-    "loop": false,
-    "ms": 1433,
-    "stance": "",
-    "table_ms": 1500
-   }
-  },
-  "Metadata/Monsters/LeagueIncursionNew/Smithy/ProcessionCasterIncursion": {
-   "MeleeAtAnimationSpeed": {
-    "action": "Melee",
-    "anim": "attack_01",
-    "basic": true,
-    "carries_stat": true,
-    "default_action": true,
-    "kind": "attack",
-    "loop": false,
-    "ms": 1000,
-    "stance": "",
-    "table_ms": 1500
    }
   },
   "Metadata/Monsters/LeagueIncursionNew/Smithy/ProcessionSwordShieldIncursion": {
@@ -5718,13 +5570,13 @@
   "Metadata/Monsters/LeagueRitual/DryadFaction/HooksMonster/HooksMonster": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
-    "anim": "attack_01",
+    "anim": "attack_01, flurry_combo_01, attack_02",
     "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
     "loop": false,
-    "ms": 1166,
+    "ms": 1600,
     "stance": "",
     "table_ms": 1500
    }
@@ -5842,7 +5694,7 @@
    },
    "GAMantisRatDualStrike": {
     "action": "Melee",
-    "anim": "attack_01",
+    "anim": "attack_01, attack_02",
     "basic": true,
     "carries_stat": false,
     "default_action": true,
@@ -5854,7 +5706,7 @@
    },
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
-    "anim": "attack_01",
+    "anim": "attack_01, attack_02",
     "basic": true,
     "carries_stat": true,
     "default_action": true,
@@ -7531,32 +7383,6 @@
     "table_ms": 1500
    }
   },
-  "Metadata/Monsters/Quadrilla/IcyQuadrillaBossMinion1": {
-   "GAIcyQuadrillaBossRectSlam": {
-    "action": "Melee",
-    "anim": "attack_pillar_01",
-    "basic": true,
-    "carries_stat": false,
-    "default_action": true,
-    "kind": "attack",
-    "loop": false,
-    "ms": 2266,
-    "stance": "",
-    "table_ms": 1995
-   },
-   "MeleeAtAnimationSpeedUnique": {
-    "action": "Melee",
-    "anim": "attack_pillar_01",
-    "basic": true,
-    "carries_stat": true,
-    "default_action": true,
-    "kind": "attack",
-    "loop": false,
-    "ms": 2266,
-    "stance": "",
-    "table_ms": 1995
-   }
-  },
   "Metadata/Monsters/Quadrilla/IcyQuadrillaBossMinion2": {
    "GAIcyQuadrillaBossRectSlam": {
     "action": "Melee",
@@ -9098,20 +8924,6 @@
     "table_ms": 1500
    }
   },
-  "Metadata/Monsters/TwilightOrderStigmata/TwilightOrderStigmataArcher_": {
-   "MeleeAtAnimationSpeed": {
-    "action": "Melee",
-    "anim": "attack_01",
-    "basic": true,
-    "carries_stat": true,
-    "default_action": true,
-    "kind": "attack",
-    "loop": false,
-    "ms": 1333,
-    "stance": "",
-    "table_ms": 1500
-   }
-  },
   "Metadata/Monsters/TwilightOrderStigmata/TwilightOrderStigmataAxe_": {
    "MASExtraAttackDistance6": {
     "action": "OffFrenzy",
@@ -9706,7 +9518,7 @@
   },
   "Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving": {
    "MMSVaalGuardGrenade": {
-    "action": "Throw",
+    "action": "ExplosiveGrenade",
     "anim": "throw_underarm_01",
     "basic": false,
     "carries_stat": false,
@@ -9718,7 +9530,7 @@
     "table_ms": 1500
    },
    "MMSVaalGuardOilTrap": {
-    "action": "Throw",
+    "action": "ExplosiveGrenade",
     "anim": "throw_underarm_01",
     "basic": false,
     "carries_stat": false,
@@ -10673,7 +10485,7 @@
    }
   }
  },
- "pob": "PathOfBuilding-PoE2",
- "snapshot": "snapshot-26744644",
+ "pob": "pob-data-1_0",
+ "snapshot": "snapshot-27491293",
  "stat": "action_attack_or_cast_time_uses_animation_length"
 }
