@@ -287,6 +287,10 @@ def at_least_start(run, chosen, start):
                 searched_dps=None if failed else chosen["dps"], searched_key=None if failed else list(run.floor_key(chosen)))
     says(**told)
     if not kept:
+        if chosen["dps"] < start["dps"]:  # (SEARCHD2's rule: the result says plainly why; POE2T18965: 283,248 for 331,222)
+            from builder.search.run import replaced_seed_note
+
+            run.notes.insert(0, replaced_seed_note(start, chosen).replace("he build you gave", "he build you started from"))
         return chosen
     run.notes.insert(0, f"Under {under} nothing beat the build you started from ({start['dps']:,.0f} DPS under "
                         "it), so that build is delivered as it was." + (

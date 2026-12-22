@@ -321,6 +321,22 @@ def test_an_edited_runs_start_cut_short_is_never_a_comparison_either(plain, monk
     assert plain.notes[0].startswith("NOT COMPARED") and "nothing beat the build you started from" in plain.notes[1]
 
 
+def test_an_edited_run_says_why_a_build_with_less_dps_replaced_its_start(monkeypatch):
+    # (real PoB, POE2T18965: 283,248 DPS delivered for a start of 331,222, for 11 more Life of an edited floor, and no word of it)
+    from builder.search import known_build
+
+    monkeypatch.setattr(known_build, "broken", lambda *a: {})
+    run = web_run_of()
+    run.start_build = {"request": {"seed_code": "START", "origin": None}, "first": None}
+    life = lambda short: [{"label": "Life", "amount": short, "hard": False}]
+    start, result = {**finished(331222.0), "deficits": life(0.109771)}, {**finished(283248.0), "deficits": life(0.105198)}
+    assert runs_module.at_least_start(run, result, start) is result and run.floor_check["start"]["compared"]
+    assert "283,248 DPS instead of 331,222" in run.notes[0] and "The build you started from was" in run.notes[0]
+    assert "even at lower DPS" in run.notes[0] and "you gave" not in run.notes[0]
+    run.notes.clear()
+    assert runs_module.at_least_start(run, {**result, "dps": 400000.0}, start) and not run.notes, "more DPS needs no reason"
+
+
 def test_a_score_that_took_too_long_says_how_long(monkeypatch):
     # (THE USER's build: half an hour; the manager 22 Dec 03:00)
     from builder import clock
