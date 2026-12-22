@@ -47,6 +47,7 @@ from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, c
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
 from builder.search import partial_build, play_state, screen_first  # (SEARCHB46: a found build is always delivered)
+from builder.search import finish_search  # (SEARCHB47: the finish's idle engines search on, then finish)
 from builder.search import trial_pick  # (SEARCHB47: how trials rank, which are finished, required skills used)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
@@ -1649,6 +1650,7 @@ class Run:
                 round_index += 1
 
             # Focus: the best K skeletons share every worker until it's time to finalize
+            improved = False  # (SEARCHB47: whether an improving round ran)
             focus_seconds = self.remaining() - finalize - closing
             if alive and focus_seconds > 5 and not self.should_cancel():
                 self.more_engines(pool)
@@ -1692,7 +1694,7 @@ class Run:
                     self.diverge(tasks)
                     if coarse_on:  # (SEARCHB18: each line holds the floors its state meets)
                         tasks = [coarse.wrap(t) for t in tasks]
-                    raw = self._tasks(pool, tasks)
+                    raw, improved = self._tasks(pool, tasks), True
                     self.keep_lines(lines, tasks, raw)
                     if coarse_fill.on():  # (SEARCHB34: each line's coarse row, for the result)
                         self.coarse_rows = [*getattr(self, "coarse_rows", []), *(
@@ -1751,16 +1753,21 @@ class Run:
                 # first attempt only: a retry finalizes the best alone, as before)
                 spare = max(0, self.workers - 1 - len(floors))
                 finalists = (self.finalists(best, min(final_lines(self.cpu_clock), 1 + spare)) if attempt == 0 else [best])
+                hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
+                # (SEARCHB47 row 1, finish_search: the engines the finish leaves idle search on first, then finish)
+                further = finish_search.seconds_for(hard_end, self.cpu_clock, quick or coarse_on or spare < 1)
+                if further:
+                    finalists = [finalists[0], *finish_search.targets(finalists, self.required_setups(), spare)]
+                    self.emit("status", message=f"{spare} more engine(s) search on for {further:.0f} s, then finish what they find")
                 with_floors = floors if attempt == 0 else {}
                 # (SEARCH72; SEARCHT1's idea B, run_tree_pass_scatter.patch, the manager 9 Dec 21:23) the workers the
                 # finalists and the floor leave idle run finalize's tree-pass helpers (scatter_helpers)
                 spec, helpers = scatter_helpers(self, len(finalists) + len(with_floors), quick, tree_pass, best)
                 final_tasks = []
-                hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
                 if self.hands_over and self.should_cancel() and hard_end is not None:
                     # (UI10, 22 Dec) a Stop ends the time asked now: the finish gets its grace from here, not the run's rest
                     hard_end = min(hard_end, finalize_hard_seconds(self.elapsed(), self.elapsed()))
-                for chosen in finalists:
+                for line, chosen in enumerate(finalists):
                     final_task = ("builder.search.inner:finalize_task", {
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
                         "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
@@ -1771,6 +1778,8 @@ class Run:
                         **({"hard_end": hard_end} if hard_end is not None else {}),
                         **finalize_costs_args(self, quick),  # (FINALIZE5, A67-180: the measured costs)
                         **({"scatter": spec} if spec and chosen is best else {})})
+                    if further and line:
+                        final_task = self.search_then_finish(final_task[1], chosen, further, line, base, first=not improved)
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)
                     final_tasks.append(final_task)
@@ -1872,6 +1881,16 @@ class Run:
         full = self.with_required(taken, sorted((r for r in self.seen if r.get("state") is not None), key=trial_pick.trial_key))
         return full if len(full) <= count else [*taken[:-1], full[-1]]
 
+    def search_then_finish(self, args: dict, searched: dict, seconds: float, line: int, base: float, first: bool) -> tuple[str, dict]:
+        """(SEARCHB47 row 1; finish_search) `args`, finalize_task's, after `seconds` more of searching: as an improving round's
+        last task searches (Run.execute), with what its first one does once when no improving round ran (`first`)."""
+        search = {"seed": self.task_seed(7919 * line + 104729 * FOCUS_ROUNDS), "full": FOCUS_FULL_DPS or FULL_LAST,
+                  "curses": first and line == 1, "last": True}  # (on the request's own goal, as the finished builds are compared)
+        if coarse_fill.on():
+            search["coarse"] = (coarse_fill.planned_seconds(self.seconds, seconds) if first else coarse_fill.TOPUP_SHARE * seconds)
+        args = finish_search.windows(args, seconds, self.remaining(), base, FINALIZE_WRAP)
+        return finish_search.task(args, searched, seconds, search)
+
     def note_final_lines(self, finalists: list[dict], finals: list[Any], chosen: int) -> dict:
         """(SEARCH64, FINAL_LINES) Each finalist's searched and finished readings in self.final_lines (the result's
         "final_lines"), and a note when the build delivered is not the run's best line finished. Returns the finalist
@@ -1885,12 +1904,20 @@ class Run:
             else:
                 row.update({"dps": final["dps"], "score": final["score"],
                             "short": [d["label"] for d in final["deficits"]], "key": list(self.floor_key(final))})
+                if final.get("searched_on"):  # (SEARCHB47: finish_search)
+                    row["searched_on"] = final["searched_on"]
             rows.append(row)
         self.final_lines = rows
         if chosen != 0 and "dps" in rows[chosen]:
             top, row = rows[0], rows[chosen]
             top_text = (f"{top['dps']:,.0f} DPS" + (f", short on {', '.join(top['short'])}" if top["short"] else "")
                         if "dps" in top else f"it failed to finish ({top.get('error')})")
+            if on := row.get("searched_on"):  # (SEARCHB47: its state is the later one, when that was better)
+                self.notes.append(
+                    f"While one engine finished the best build of the search ({top_text}), {len(rows) - 1} other(s) searched on for "
+                    f"about {on['seconds']:.0f} s and then finished theirs. The build delivered came from one of those: "
+                    f"{row['dps']:,.0f} DPS" + (f", short on {', '.join(row['short'])}" if row["short"] else ", every requirement met") + ".")
+                return {**finalists[chosen], "score": on["score"]} if on["kept"] else finalists[chosen]
             self.notes.append(
                 f"Finalized the {len(rows)} best distinct builds the search held: the one delivered was ranked "
                 f"#{chosen + 1} while searching ({row['dps']:,.0f} DPS finished"
@@ -2321,7 +2348,7 @@ class Run:
         if unpaid_row is not None:
             checks.append(unpaid_row)
         failing = [c for c in checks if c["ok"] is False]
-        reasons = [f"{c['label']}: requested {c['requested']}, delivered {c['delivered']}" for c in failing]
+        reasons = [trial_pick.reason(c) or f"{c['label']}: requested {c['requested']}, delivered {c['delivered']}" for c in failing]
         if note := sustain_only_note([c["label"] for c in failing]):
             reasons.append(note)
         reasons += final.get("problems") or []

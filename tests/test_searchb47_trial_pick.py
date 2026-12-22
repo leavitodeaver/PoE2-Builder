@@ -140,3 +140,11 @@ def test_a_real_run_finishes_three_on_idle_engines_and_the_gates_clock_one():
 def test_a_rounds_idle_engines_get_a_second_search(setups, replicas, workers, extra):
     assert stub_run(workers=workers).idle_places(setups, replicas) == extra
     assert stub_run(workers=workers, cpu_clock=True).idle_places(setups, replicas) == 0
+
+
+def test_the_reason_is_one_plain_sentence():
+    """(The manager, 22 Dec 17:17: the build is still delivered, labelled, with the reason in one plain sentence)"""
+    row = trial_pick.check_row("Ice Shot", "the build can't pay its costs: it is used at x0.001 of its pace")
+    assert trial_pick.reason(row) == ("Ice Shot is in the build as you asked, but never used in the boss fight: the build can't pay "
+                                      "its costs: it is used at x0.001 of its pace.")
+    assert trial_pick.reason({"label": "Life", "ok": False}) is None

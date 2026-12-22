@@ -121,6 +121,15 @@ def check_row(skill: str, why: str) -> dict:
             "ok": False, "note": why}
 
 
+def reason(check: dict) -> str | None:
+    """(The manager, 22 Dec 17:17: "the reason in one plain sentence") What the result says of an unused skill; None for
+    any other check."""
+    if not is_unused_row(check):
+        return None
+    skill = str(check["label"]).split(": ", 1)[-1]
+    return f"{skill} is in the build as you asked, but never used in the boss fight: {check.get('note')}."
+
+
 def deficits(unused: dict[str, str]) -> list[dict]:
     """The unused skills as a result's deficit rows, one whole request floor each (hard False)."""
     return [{"label": f"{USED_LABEL}: {skill}", "amount": 1.0, "hard": False} for skill in unused]
