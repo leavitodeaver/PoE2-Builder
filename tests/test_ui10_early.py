@@ -217,6 +217,20 @@ def test_the_result_waits_a_little_for_a_score_under_way_never_scoring_it_twice(
     assert run.floor_task() == ("m:f", {}) and not run.waiting
 
 
+def test_a_score_nobody_waited_for_is_still_told(monkeypatch):
+    # (SEARCHB46: a failed finish with no engine for a second try ends without the wait)
+    from builder.search.run import Run
+
+    monkeypatch.setattr(Run, "floor_task", lambda self: ("m:f", {}))
+    run = web_run_of(BuildRequest(objective="boss", seed_code="START"))
+    run.start_check, one = scored(over=False)
+    run.floor_task()
+    run.finish(Pool(WorkerError("boom")), [("m:g", {})], {}, last=False)
+    assert "seed" not in run.floor_finals and isinstance(run.awaited("seed"), GaveUp)
+    one.state, one.final = start_check.DONE, {"ruled_out": ["Lich"]}
+    assert run.awaited("seed") == {"ruled_out": ["Lich"]}
+
+
 def test_a_stop_hurries_the_finish_and_an_edit_ends_it():
     run = web_run_of()
     answer = [""]

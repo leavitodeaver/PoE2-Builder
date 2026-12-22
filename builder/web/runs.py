@@ -102,6 +102,7 @@ def web_run(request: BuildRequest, **kwargs):
     event, for the page's live summary. (A subclass, so the optimizer itself stays untouched.)"""
     global _web_run_class
     if _web_run_class is None:
+        from builder.pob.pool import GaveUp
         from builder.search.known_build import Known, broken, judged, usable
         from builder.search.run import Run
 
@@ -184,6 +185,8 @@ def web_run(request: BuildRequest, **kwargs):
             def awaited(self, name):
                 """What `finish` got for a floor: one scored for an earlier request is judged by this one."""
                 check, found = self.waiting.get(name), self.floor_finals.get(name)
+                if check is not None and name not in self.floor_finals:  # (a failed finish not tried again: SEARCHB46)
+                    found = check.final if check.over else GaveUp("its score wasn't ready")
                 return judged(check.known, self) if check is not None and found is check.final and check.known else found
 
             def newly_broken(self, breaks):
@@ -215,10 +218,11 @@ def web_run(request: BuildRequest, **kwargs):
                     if seed_final is None and isinstance(start, dict) and "facts" in start:
                         self.seed_final = start  # (a one-part run's before / after: focus_report)
                 # (copies: Run.result writes its labels into the delivered one. 22 Dec: a score the time limit cut into may
-                # read low, so it is no floor for another run: that build is scored again, in full)
+                # read low, so it is no floor for another run: that build is scored again, in full. Nor is one whose finish
+                # failed, SEARCHB46's "partial")
                 self.scores = {name: Known(self.request, self.ctx.compiled, self.ctx.budget, copy.deepcopy(build)) for name, build in
                                (("seed", seed_final), ("start", start), ("best", chosen))
-                               if isinstance(build, dict) and "facts" in build and not build.get("score_cut")}
+                               if isinstance(build, dict) and "facts" in build and not (build.get("score_cut") or build.get("partial"))}
                 return chosen
 
             def _record(self, results):
