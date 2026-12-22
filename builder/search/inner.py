@@ -9858,6 +9858,22 @@ def press_end(hard: "FinalizeClock", owe: float = 0.0) -> float:
     return max(min(hard.clamp(float("inf")), hard.before(owe)), clock.now()) if owe > 0 else hard.clamp(float("inf"))
 
 
+def press_first_on() -> bool:
+    """(PERF192 row 2) POE2_FINALIZE_PRESS_FIRST=1, read at call time (OFF until its A/B is read)."""
+    return os.environ.get("POE2_FINALIZE_PRESS_FIRST", "0") == "1"
+
+
+def press_first_end(scoring: "FinalizeClock", polish_end: float, owe: float) -> float:
+    """(PERF192 row 2) The end of finalize's FIRST press round, before anything measures the build. It was the polish's (50 s
+    in, 0 s for a start), which passes before the round's own guards are done on a heavy build (fit_buttons' settle reads
+    every part-time effect the line had no ratio for): THE USER's build got no rate there, nor in the next round
+    (past the hard end by then), so every step up to the granted presses measured, distanced and weighed a build that
+    presses nothing (POE2T37060: 0 rates at 190 s and 786 s, then in 10 CPU s with no end 69,883 -> 133,220 DPS;
+    POE2T32161 the same three times). With the switch on: the late rounds' own bound (press_end: the hard end less the
+    required steps still to come; none for a start's score), never before the polish's."""
+    return max(polish_end, press_end(scoring, owe)) if press_first_on() else polish_end
+
+
 def cpu_share(cpu_started: float, wall_started: float) -> float:
     """(FINALIZE11; the manager 13 Dec 14:56 (2): "stop recording readings from loaded-PC runs") The processor seconds
     this worker's process used over the wall seconds since finalize started (PoB's LuaJIT runs in this process, on one
@@ -10620,7 +10636,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             pass
     # The press rates on Full DPS (a pressed group's own damage counts now), then the groups again: one with no chosen
     # rate added nothing and stayed out
-    if search.step("press rates", search.press_round, deadline):
+    # (PERF192 row 2: press_first_end's note; its end is the polish's own only with the switch off)
+    if search.step("press rates", search.press_round, press_first_end(scoring, deadline, owed(light, "press rates"))):
         search.include_in_full_dps()
     trace.append(["full dps", round(build.score, 4)])
     # A loaded state has no uptime weighting yet (objective.uptime_factor 1.0): 2b75e (POE2T653) loaded at 14.43 against

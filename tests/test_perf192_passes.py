@@ -134,3 +134,15 @@ def test_a_weighing_reads_what_was_made_ahead_and_drops_it(monkeypatch):
     made = inner.Search.__new__(inner.Search)
     made.weigh_uptimes()
     assert made.side_ahead == {}
+
+
+def test_the_first_press_round_ends_with_the_late_rounds_bound_only_with_its_switch(monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr(inner.clock, "now", lambda: now)
+    hard, none = inner.FinalizeClock(300.0), inner.FinalizeClock(None)
+    monkeypatch.delenv("POE2_FINALIZE_PRESS_FIRST", raising=False)
+    assert inner.press_first_end(hard, now + 50, 100.0) == now + 50  # (the polish's end, as before)
+    monkeypatch.setenv("POE2_FINALIZE_PRESS_FIRST", "1")
+    assert inner.press_first_end(hard, now + 50, 100.0) == now + 200  # (the hard end less what is still owed)
+    assert inner.press_first_end(hard, now + 50, 280.0) == now + 50  # (never before the polish's)
+    assert inner.press_first_end(none, now, 100.0) == float("inf")  # (a start's score: no end)
