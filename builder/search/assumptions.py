@@ -33789,14 +33789,23 @@ def demon_walk_room(build, skills: list[dict], walk: float) -> tuple[float, str]
 
 def non_spell_presses(build, skills: list[dict], main: str | None) -> tuple[float, str]:
     """(presses a second, named) of the non-Spell skills the player uses beside the main skill (MECHC28, Demon Form:
-    "use a Skill that isn't a Spell" reverts you): enabled, not triggered, not Persistent / Meta (nor in a group holding
-    a triggered skill), not a support, each at its group's rate (conditions.skill_use_rate: cooldown, duration, else the
+    "use a Skill that isn't a Spell" reverts you): enabled, not triggered, not Persistent / Meta (nor in a meta's
+    group), not a support, each at its group's rate (conditions.skill_use_rate: cooldown, duration, else the
     search's chosen rate, else 0)."""
     ctx = getattr(build, "ctx", None)
     groups: dict[int, list[str]] = {}
     # (a group holding a triggered skill is a meta group, Spellslinger, Cast on X: it fires on its own, and an
     # item-granted meta isn't in the gem table, so its types can't be read there)
-    metas = {s.get("group") for s in skills if s.get("triggered") and not s.get("disabled")}
+    # (MECHR63, A67-542, an OVERCOUNT) A triggered skill alone doesn't make it one: a thrown Trap's trap, Molten Forge's
+    # Anvil and a support's explosion are triggered parts of a skill the player presses, and those presses end Demon Form.
+    # So: a group holding a triggered skill whose own untriggered skill is typed Meta, or can't be typed
+    fired = {s.get("group") for s in skills if s.get("triggered") and not s.get("disabled")}
+    by_hand = [s for s in skills if not s.get("triggered") and not s.get("disabled")]
+    metas = {g for g in fired if not any(s.get("group") == g for s in by_hand)}
+    for s in by_hand:
+        types = gem_of(ctx, s["name"], s.get("skillId")).get("skillTypes") or []
+        if s.get("group") in fired and (not types or "Meta" in types):
+            metas.add(s["group"])
     for s in skills:
         if (s.get("disabled") or s["name"] in (main, DEMON_FORM) or s.get("spell") or s.get("triggered")
                 or s["name"] in PRESS_TRIGGERED_NAMES  # (R10 GEMR14: Charged Bolts, triggered by Shock and Awe's buff)
