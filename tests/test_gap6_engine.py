@@ -18,8 +18,12 @@ def engine05():
     os.environ.pop("POE2_RULES", None)
     os.environ["POE2_POB_DATA"] = "off"
     os.environ["POE2_POB_DATA_DIR"] = "off"
+    from builder.ledger.items import unparsed_templates
     from builder.pob.engine import PobEngine
 
+    # (TRAIN189, an order leak) unparsed_templates is cached on directory=None: a 1.0 test earlier in the process left the
+    # 1.0 dump's coverage in it, so this 0.5 test read the 1.0 list (POE2T36514 / 36579 fail, 36580 alone passes)
+    unparsed_templates.cache_clear()
     enabled = faulthandler.is_enabled()
     faulthandler.disable()
     engine = PobEngine()
@@ -32,6 +36,7 @@ def engine05():
             os.environ.pop(k, None)
         else:
             os.environ[k] = v
+    unparsed_templates.cache_clear()  # (and the 0.5 list isn't left for a later 1.0 test)
 
 
 def _fresh(engine):
