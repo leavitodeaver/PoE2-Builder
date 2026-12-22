@@ -19206,7 +19206,7 @@ class Assumptions:
                 ledger and any(pressed_group(g, gems, granted) for g in holding) or (choices or {}).get(name)):
             return 1.0, ""
         group = next((g for g in holding if pressed_group(g, gems, granted)), holding[0])
-        at = persist_press.placing_active(group) or group.get("mainActiveSkill") or 1
+        at = persist_press.placing_active(group, name) or group.get("mainActiveSkill") or 1
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[at])["rates"]), None) or {}
         if number(row.get("speed")) <= 0 or row.get("triggered"):
             return 1.0, ""  # (press_model rates no such row)
@@ -25297,8 +25297,8 @@ class Assumptions:
                 # that one, as upkeep_candidates reads Convalescence's press (MECHR55 row 2)
                 place = {}
                 for g in listed:
-                    if g["index"] in found and (at := persist_press.placing_active(g)) is not None:
-                        place[g["index"]] = at
+                    if g["index"] in found and (at := persist_press.placing_active(g, found[g["index"]])) is not None:
+                        place[g["index"]] = at  # (MECHR59, A67-526: the Banner's own row, whatever skill is selected)
                 order = sorted(found)
                 actives = {"actives": [place.get(i, next((g.get("mainActiveSkill") or 1 for g in listed
                                                           if g["index"] == i), 1)) for i in order]} if place else {}

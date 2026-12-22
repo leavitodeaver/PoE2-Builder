@@ -206,6 +206,8 @@ def test_a_banner_beside_another_selected_skill_is_that_skills_press():
     group = {"skills": [{"name": "Boneshatter"}, *banner], "mainActiveSkill": 1}
     assert persist_press.placing_active(group) is None
     assert persist_press.placing_active({**group, "mainActiveSkill": 3}) == 2
+    assert persist_press.placing_active(group, "War Banner") == 2  # (A67-526: asked for the Banner's own row)
+    assert persist_press.placing_active(group, "Boneshatter") is None
 
 
 # --- the other readers ask first -----------------------------------------------------------------------------------------
