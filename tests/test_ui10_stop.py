@@ -131,3 +131,48 @@ def test_stopping_a_one_part_run_keeps_what_it_found(monkeypatch):
     monkeypatch.setattr(focus.unfinished, "note", lambda *a: noted.append(a[-1]))
     report = focus.run_focus(search, {"kind": "slot", "slot": "Helmet"}, time.time() * 10)
     assert build.score == 4.0 and report["passes"] == 2 and "stopped" in noted[0]
+
+
+# A Stop during the finish ------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_a_stop_during_the_finish_leaves_out_the_improvement_steps_still_to_come(monkeypatch, stop):
+    # (seen on real PoB: Stop pressed before the Spirit step began, and it still took its whole 12.6 s)
+    from unittest.mock import MagicMock
+
+    from builder import clock
+    from builder.search import inner
+
+    class Reached(Exception):
+        pass
+
+    search, given = MagicMock(), {}
+    search.build = MagicMock(score=1.0, evals=0, stop_at=None, **{"snapshot.return_value": {"score": 1.0}})
+
+    def report(payload):
+        pass
+
+    def points(search, seconds, trace, **how):
+        given["points"] = seconds
+        if stop:
+            report.hurry()
+
+    def polish(deadline, **how):
+        given["polish"] = deadline - clock.now()
+        raise Reached()
+
+    search.run = polish
+    monkeypatch.setattr(inner, "Search", lambda *a, **k: search)
+    monkeypatch.setattr(inner, "use_cpu_clock", lambda *a: None)
+    monkeypatch.setattr(inner, "tree_spend_first", lambda *a: False)
+    monkeypatch.setattr(inner, "quick_fill_round", lambda *a: None)
+    monkeypatch.setattr(inner, "spend_points_round", points)
+    monkeypatch.setattr(inner, "spend_spirit_round", lambda search, seconds, trace: given.update(spirit=seconds))
+    monkeypatch.setattr(inner, "spend_jewels_round", lambda search, seconds, trace: given.update(jewels=seconds))
+    with pytest.raises(Reached):
+        inner.finalize_task(None, report, {}, {}, {}, 60.0, spend=10.0, hard_end=500.0)
+    assert given["points"] == 10.0
+    if stop:
+        assert max(given["spirit"], given["jewels"], given["polish"]) <= 0.0, given
+    else:
+        assert min(given["spirit"], given["jewels"]) > 5.0 and given["polish"] > 30.0, given

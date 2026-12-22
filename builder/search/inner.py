@@ -10242,14 +10242,17 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         except (AttributeError, TypeError):
             search.held_limits = set()
     line_resume = search.resume_step  # (FINALIZE1: where the line's last pass stopped, for spent_spirit_row)
-    hurried: list[bool] = []
+    window = deadline  # (`spend`'s, once it begins)
 
     def hurry() -> None:
         """(UI10, 22 Dec) Stop was pressed during this finish: its hard end is now. The polish under way goes back to its
-        last whole step (Build.stop_at, where it is armed), the improvement steps still to come are left out, and the
-        required ones run in their least form, as past any hard end (the manager, 21 Dec 12:43: never without them)."""
+        last whole step (Build.stop_at, where it is armed), the improvement steps still to come are left out (their windows
+        end now, as in a run stopped before its finish), and the required ones run in their least form, as past any hard
+        end (the manager, 21 Dec 12:43: never without them)."""
+        nonlocal deadline, window, regrow, tree_pass, spend
         now = clock.now()
-        hurried.append(True)
+        deadline, window = min(deadline, now), min(window, now)
+        regrow = tree_pass = spend = 0.0
         if hard.end is not None:
             hard.end = min(hard.end, now)
         if getattr(search.build, "stop_at", None) is not None:
@@ -10384,7 +10387,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # never given up: the uptimes weighed first (the floors' part-time deltas belong to the tree they were measured on:
     # SEARCHB1's regrow probe read every regrow short on Physical max hit without it), and after each variant. Its own
     # time (run.py FINAL_REGROW_SHARE, `regrow`), not finalize's polish
-    regrow = 0.0 if hurried else search.jewels.final_round(regrow, trace)  # (JEWEL7, POE2_SEARCH_FINAL_JEWEL_ROUND: its share of `regrow`, OFF)
+    regrow = search.jewels.final_round(regrow, trace)  # (JEWEL7, POE2_SEARCH_FINAL_JEWEL_ROUND: its share of `regrow`, OFF)
     regrow_rows: list[dict] = []
     from builder.search.run import FINAL_REGROW, joint_regrow_on
 
@@ -10408,7 +10411,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             trace.append(["final regrow", round(build.score, 4)])
         except Cancelled:
             pass
-    if tree_pass > 0 and not hurried:  # (SEARCHT1: finalize's tree pass, FINALIZE_TREE_SHARE; after the regrows, on the finished gear)
+    if tree_pass > 0:  # (SEARCHT1: finalize's tree pass, FINALIZE_TREE_SHARE; after the regrows, on the finished gear)
         tree_pass_round(search, tree_pass, trace)
     polish_finished(search, seconds, trace)  # (SEARCHB10's hook: POE2_SEARCH_POLISH, OFF by default)
     # (SEARCH65 / GEM74: the finished build's gems at the highest payable level, RELEVEL_FINISH, before the fill;
