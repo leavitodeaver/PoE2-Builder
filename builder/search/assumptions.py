@@ -1067,6 +1067,11 @@ BOSS_TIME_CUTS = True
 # Strikes a second, how) = its PoB speed x (1 - the main skill's share), the same rotation usage.combo_rotation sizes
 # (uses = 1 / (N / (gain x speed) + 1 / own)), one hit a Strike. Read by the banners' Glory (models.OTHER_ATTACK_HITS),
 # as the side rows don't rate a builder the search never chose a press for.
+# (GEMR44, AUDIT107 A67-518, an OVERCOUNT) The main skill and its builder are ONE rotation, so the builder's Strikes take
+# the cuts the main's uses take: x main_time_share (the time the pressed side skills leave, and what the pools pay).
+# Before, the feed was the whole fight's: Tempest Flurry struck Molten Forge's anvil 0.92 times a second while the
+# Tempest Bell it feeds was held to x0.30 by its Mana (real PoB POE2T36342 / 32150: +36.6 DPS, +11.0 with the cut). The
+# main's hit cut (build.main_hit_cut) isn't taken: it holds the Combo cut itself, which `share` already is.
 COMBO_FEED = re.compile(r"^Combo: [\d.]+ (.+) Strikes a use$")
 DREAD_BANNER = "Dread Banner"  # (MECHD15: models.dread_banner_mods)
 WAR_BANNER, WAR_BANNER_SPEED = "War Banner", 25.0  # (MECHC50: gs-war-banner-speed, Assumptions.models)
@@ -19498,7 +19503,7 @@ class Assumptions:
             return [], []
         share = cap.uses / speed
         if (feeder := COMBO_FEED.match(cap.how)) and cap.uses > 0:
-            self.build.combo_feed = self.combo_feed(feeder.group(1), share)
+            self.build.combo_feed = self.combo_feed(feeder.group(1), share, self.rotation_cut(main, group["index"]))
         return models.in_group([models.raw_mod("DPS", "MORE", 100 * (share - 1), main, tag=PRESS_CAP_TAG)],  # (MECHR47)
                                group.get("index"), {main}), [{
             "label": f"{main}: used as often as {cap.how.split(':')[0].split(' (')[0]} allows*", "value": f"x{share:.3f}",
@@ -19576,18 +19581,30 @@ class Assumptions:
         # (MECHB116: the one rule, the boss walking away from the Bell)
 
 
-    def combo_feed(self, builder: str, share: float) -> tuple[str, float, str] | None:
+    def rotation_cut(self, main: str, index: int | None) -> float:
+        """(GEMR44, A67-518: COMBO_FEED's note) The share of the main skill `main`'s Combo rotation the build really
+        makes: main_time_share without the hit cut (the pressed side skills' time x what the pools pay). 1.0 for a
+        stand-in build with no objective."""
+        if not callable(getattr(getattr(self.build, "objective", None), "busy", None)):
+            return 1.0
+        return main_time_share(self.build, models.Skill(main, index), hits=False)
+
+    def combo_feed(self, builder: str, share: float, cut: float = 1.0) -> tuple[str, float, str] | None:
         """(MECHC55: COMBO_FEED's note) (the Combo builder, its Strikes a second, how): the builder used for the share
-        of the time the main skill's uses leave (1 - `share`), at PoB's speed for it."""
+        of the time the main skill's uses leave (1 - `share`), at PoB's speed for it, x `cut` (GEMR44, A67-518:
+        rotation_cut, the main skill's own time and cost cuts: one rotation)."""
         where = [g["index"] for g in self.build.groups() if g.get("enabled", True)
                  and any(n["name"] == builder and n.get("enabled", True) for n in g.get("gems") or [])]
         row = next(iter(self.build.call("useRates", indices=where[:1])["rates"]), None) if where else None
         speed = number((row or {}).get("speed"))
         if speed <= 0:
             return None
-        strikes = speed * max(0.0, 1.0 - share)
+        cut = min(max(number(cut), 0.0), 1.0)
+        strikes = speed * max(0.0, 1.0 - share) * cut
         return builder, strikes, (f"{builder} {strikes:.2f} Strikes/s building the main skill's Combo ({speed:.2f}/s for "
-                                  f"the {1 - share:.0%} of the time its uses leave)")
+                                  f"the {1 - share:.0%} of the time its uses leave"
+                                  + (f", x{cut:.3f} as the main skill's own uses: the time the pressed skills leave and "
+                                     "what the build's pools pay" if cut < 1.0 else "") + ")")
 
     def remnant_supply(self, skills: list[dict], skip: tuple[str, ...] = (),
                        chance: float | None = None, collect: bool = True) -> tuple[float, list[str]]:
