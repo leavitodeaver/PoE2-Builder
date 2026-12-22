@@ -200,9 +200,17 @@ VAAL_FIELD_RADIUS = 2.0
 # Ground Surface duration stat a player source carries (checked: every Stats id holding ground + duration, blood_ground /
 # blood_field / cultural_banner, and their users in Mods, PassiveSkills, GrantedEffectStatSets(+PerLevel),
 # GrantedEffectQualityStats and BuffDefinitions, game 27491293, scratch/gemr41/scan.py; no Mods or passive row; the
-# rest are monster / Jagged / Shocked / Chilled / Ignited / Consecrated Ground stats), read from the Banner skills'
-# applied supports (vaal_field_seconds). "increased Skill Effect Duration" on a keyword-default ground: UNVERIFIED, not
-# read (a possible UNDERCOUNT). cultural_banner_cooldown_speed_+% (the Standards' Input_Stats) comes only from the
+# rest are monster / Jagged / Shocked / Chilled / Ignited / Consecrated Ground stats; GEMR43's second source: the 1.0
+# PoB overlay game-27491293 and the vendored 0.5 PoB carry it only in Data/Skills/sup_str.lua's four Ground supports'
+# stat sets, +50% each, and no ModCache line reads a Ground Surface duration; RESEARCH132 Q2 (b) found the same with
+# uses.py, 0 mods and 0 passives), read from the Banner skills' applied supports (vaal_field_seconds); the same 4 s x
+# that for the map packs' reader (models.vaal_blood_fields, GEMR43). "increased Skill Effect Duration" on the field's
+# keyword-default ground: UNVERIFIED, not read (RESEARCH132 Q2 (b), LOW-MEDIUM leaning NO: the field's only duration
+# stat is the allies' 1 s buff linger, base_secondary_skill_effect_duration, which SED does lengthen; ground lifetime runs
+# its own chain, ground_effect_duration_+% -> virtual_skill_ground_effect_duration_+%, not the SED virtual stat; no patch
+# note says either way). The 1 s linger is never read as a field's lifetime (GEMR43 row 1: checked, every reader of
+# the fields: knight.vaal_field_seconds / vaal_field_exposure and models.vaal_blood_fields read 4 s x the Ground Surface
+# duration). cultural_banner_cooldown_speed_+% (the Standards' Input_Stats) comes only from the
 # Chariot's charging buff (checked: the same scan), already in standard_rate. HEADLINE (the research's suggestion): the
 # Banner planted at the boss (the play), the fields at it; each field's 4 s from its forming (vaal_field_cover over the
 # Banner's window) x the boss in the Banner's area (its stay) x the boss staying inside the 2 m field over its seconds
@@ -260,12 +268,14 @@ def standard_rate(made: float, every: float, recovery: float, sources: list[dict
     return out
 
 
-def vaal_field_exposure(window: float, seconds: float, every: float, escape: float = 0.0) -> float:
+def vaal_field_exposure(window: float, seconds: float, every: float, escape: float = 0.0, back: float = 0.0) -> float:
     """(GEMR41; GEMR42, A67-509) Seconds of a Banner's `window` a Blood Field stands at its spot AND the boss is still
     there: the opening pair at 0 (both over the same [0, seconds]), then one every `every` s while the Banner stands, each
     `seconds` long, each second weighed by exp(-escape x t), the chance the boss hasn't yet left the field it stood in at
     the placing (`escape`: its moves a second that leave the field, bosses.stay_share's k; 0: never leaves, the plain
-    cover). The boss doesn't come back (stay_share's reading)."""
+    cover). The boss doesn't come back (stay_share's reading, the lower one). (GEMR43, RESEARCH132 Q2 (c)) `back` > 0:
+    the boss outside walks back in at `back` a second (a ground affects whoever stands in it, no re-entry lock), so it is
+    in with chance b/(k+b) + k/(k+b) x exp(-(k+b) t), a row."""
     window, seconds = max(0.0, window), max(0.0, seconds)
     if window <= 0 or seconds <= 0:
         return 0.0
@@ -278,10 +288,36 @@ def vaal_field_exposure(window: float, seconds: float, every: float, escape: flo
         while start < window - 1e-12:
             spans.append((start, min(start + seconds, window)))
             start += every
-    k = max(0.0, escape)
+    k, r = max(0.0, escape), max(0.0, back)
     if k <= 0:
         return sum(b - a for a, b in spans)
-    return sum((math.exp(-k * a) - math.exp(-k * b)) / k for a, b in spans)
+    m = k + r
+    return sum(r / m * (b - a) + k / m * (math.exp(-m * a) - math.exp(-m * b)) / m for a, b in spans)
+
+
+def vaal_field_back(stats: dict | None, radius: float = VAAL_FIELD_RADIUS) -> tuple[float, str] | None:
+    """(GEMR43, RESEARCH132 Q2 (c): a boss that walks back into a ground is affected again, MEDIUM-HIGH) (the boss's
+    moves a second that bring it back inside a Blood Field at the Banner's spot, how), the 'returns' ROW: each of the
+    preset's moves (bosses.relocations: L a second, mean M m, lengths exponential) a relocation about the fight's spot,
+    where the Banner is planted (the headline's play), so a move lands within the field's reach with chance
+    1 - exp(-reach / M): back at L x (1 - exp(-reach / M)). LOW (how often a boss walks back is boss behaviour, no data
+    gives it; this reads the preset's own moves, no flat rate) and an upper reading of returns: a boss that chases a
+    player who left the spot returns less. None where the boss's moves can't be read."""
+    if not stats:
+        return None
+    try:
+        from builder.search import bosses, conditions
+
+        rate, metres, how = bosses.relocations(stats, "headline", gain=False)
+        reach = radius * conditions.ground_surface_scale(stats) + bosses.hit_radius(stats)[0]
+    except Exception:  # noqa: BLE001 (a stand-in's stats without the boss inputs)
+        return None
+    if rate <= 0 or metres <= 0:
+        return 0.0, f"the boss taken to stay in it ({how})"
+    b = rate * (1 - math.exp(-reach / metres))
+    return b, (f"the boss walking back in: each of its {rate * 60:.1f} moves a minute a relocation about the Banner's "
+               f"spot, {1 - math.exp(-reach / metres):.0%} landing within {reach:.1f} m ({b * 60:.1f} a minute; LOW, an "
+               f"upper reading of returns; RESEARCH132 Q2 (c): no re-entry lock)")
 
 
 def vaal_field_cover(window: float, seconds: float, every: float) -> float:
@@ -290,7 +326,8 @@ def vaal_field_cover(window: float, seconds: float, every: float) -> float:
     return vaal_field_exposure(window, seconds, every)
 
 
-def vaal_field_uptime(sources: list[dict], seconds: float, every: float, escape: float | None = None) -> float:
+def vaal_field_uptime(sources: list[dict], seconds: float, every: float, escape: float | None = None,
+                      back: float = 0.0) -> float:
     """(GEMR41) The share of the fight a Blood Field stands under the boss: each source's placements a second x the
     seconds its Banner's fields cover (vaal_field_cover over the Banner's standing window) x the share of that window the
     boss is in the Banner's area (`stay`), capped at 1. A stand-in source without `window` reads its `stands`.
@@ -301,7 +338,7 @@ def vaal_field_uptime(sources: list[dict], seconds: float, every: float, escape:
     for s in sources:
         window = s.get("window", s.get("stands", 0.0))
         if escape is not None:
-            out += max(0.0, s["uses"]) * vaal_field_exposure(window, seconds, every, escape)
+            out += max(0.0, s["uses"]) * vaal_field_exposure(window, seconds, every, escape, back)
         else:
             out += max(0.0, s["uses"]) * vaal_field_cover(window, seconds, every) * max(0.0, s.get("stay", 1.0))
     return min(1.0, out)
@@ -600,6 +637,7 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
         cycle = every / recovery if recovery > 0 else every
         timed = vaal_field_uptime(sources, seconds, cycle)
         stay, stay_fixed, stay_how = 1.0, 1.0, "the boss's moves not read: taken to stay in it"
+        back_row, back_up = "", 0.0
         # (GEMR42, AUDIT106 A67-509) the fields form at the Banner's spot and lie inside its area: a boss still in the
         # field is in the area too, so the two stays overlap and aren't multiplied. Each field second is weighed by
         # the chance the boss hasn't left the field since the placing (vaal_field_exposure; GEMR41 restarted that
@@ -610,6 +648,12 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
         if escape is not None:
             up = vaal_field_uptime(sources, seconds, cycle, escape[0])
             up_fixed = vaal_field_uptime(sources, seconds, cycle, escape[1])
+            back = vaal_field_back(stats)  # (GEMR43 row 3: a labelled row, the headline keeps "never returns")
+            if back is not None and back[0] > 0:
+                up_back = vaal_field_uptime(sources, seconds, cycle, escape[0], back[0])
+                back_row = (f" the boss walking back in x{up_back / never if never > 0 else 1.0:.2f} "
+                            f"{{:,.1f}} ({back[1]});")
+                back_up = up_back
             stay = up / never if never > 0 else 1.0
             stay_fixed = up_fixed / never if never > 0 else 1.0
             stay_how = (f"from each placing, {escape[2]}; leaving the Banner's area means leaving the field, so the "
@@ -653,7 +697,8 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                  f"ground effects); the build's other modifiers to it not read (an UNDERCOUNT). Rows: the boss in a "
                  f"field whenever the Banner stands (the old reading, an OVERCOUNT by RESEARCH131) "
                  f"{upper * dot * scale:,.1f}; the boss's fixed-move reading x{stay_fixed:.2f} "
-                 f"{timed * stay_fixed * dot * scale:,.1f}; the boss never leaving the field {timed * dot * scale:,.1f}; "
+                 f"{timed * stay_fixed * dot * scale:,.1f};{back_row.format(back_up * dot * scale)} the boss never "
+                 f"leaving the field {timed * dot * scale:,.1f}; "
                  f"level 1 "
                  f"{up * spec['dot'] * coag[0] * scale:,.1f}; the boss outside them 0."
                  f"{vaal_spot_rows(stats, added, build, main_name)} Not counted: its 30% Recoup (Allies only: 'You do "

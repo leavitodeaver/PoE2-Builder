@@ -68709,22 +68709,41 @@ def conditional_chain_extra(name: str, level_stats: dict, ambush: float | None, 
 # (base_cultural_banner_initial_spawned_object_count), then one every 8 s while it stands
 # (base_cooldown_modifiable_repeat_interval_ms 8000, Cooldown Recovery applies), at most 3 fields
 # (base_cultural_banner_spawned_object_limit), radius 2 m (its Blood Pool set). No field duration in the data (only the
-# allies' 1 s buff): (RESEARCH126 C2) each field taken to last while its Banner stands (the Limit 3 can only bind so;
-# MEDIUM-LOW); Blood Ground's default 4 s (KeywordPopups 1074) the low row. Fields a second
+# allies' 1 s buff). (GEMR43, an OVERCOUNT; RESEARCH132 Q2 (b), the manager 21 Dec 14:00) HEADLINE: each field lasts
+# Blood Ground's 4 s default (KeywordPopups 1074) x the Ground Surface duration PoB applies to the build's Banner skills
+# (knight.vaal_field_seconds: ground_effect_duration_+%, Lasting Ground / Persistent Ground I-III, the boss model's same
+# reading), held to its Banner's standing window, at most 3 at once (a field due when 3 stand isn't made). Was each field
+# lasting while its Banner stands (RESEARCH126 C2, MEDIUM-LOW: "the Limit 3 can only bind so"): 22 field-seconds a 10 s
+# Banner against 10, and the boss model already read 4 s. The two researches disagree; RESEARCH132 is the newer, from
+# the 1.0 data (the 1 s stat is the buff's linger, the ground's lifetime its own stat chain), so the Banner-long reading
+# is the row (the upper one). Skill Effect Duration on the field: UNVERIFIED, not read (RESEARCH132 (b), LOW-MEDIUM
+# leaning no). Fields a second
 # from the Knight's own placement reading (preview/knight.py standard_sources / standard_rate / _recovery, the boss
 # model's: no second reader of the rate), each placement's standing seconds held to one map pack's fight
 # (packs.kill_stats' _map_fight: the fields form at the Banner, and the build moves to the next pack), the fields up at
-# once held to the limit 3 (fields a second <= 3 / 4 s). Rows: fields lasting until replaced (the limit 3 always up).
+# once held to the limit 3. Rows: each field lasting while its Banner stands (RESEARCH126 C2's upper reading).
 VAAL_STANDARD = "Vaal Standard"
 VAAL_FIELDS_MADE, VAAL_FIELD_EVERY, VAAL_FIELD_LIMIT = 2.0, 8.0, 3.0
 VAAL_FIELD_SECONDS, VAAL_FIELD_RADIUS = 4.0, 2.0
 VAAL_FIELDS_KEY = "Vaal Standard's Blood Fields"  # (PARSE21: its Rivers of Blood source key; not widened by Coagulation)
 
 
-def vaal_field_seconds(stands: float, recovery: float = 1.0) -> float:
+def vaal_field_seconds(stands: float, recovery: float = 1.0, lifetime: float | None = None) -> float:
     """(PARSE18; RESEARCH126 C2) Field-seconds one Banner placement gives when each field lasts while the Banner stands
-    `stands` s: 2 fields from placing, one more every 8 s / recovery, at most 3 at once."""
+    `stands` s: 2 fields from placing, one more every 8 s / recovery, at most 3 at once. (GEMR43) With `lifetime`: each
+    field lasts that long (held to the Banner's window), and a field due while 3 stand isn't made (the limit)."""
     stands, every = max(number(stands), 0.0), VAAL_FIELD_EVERY / max(number(recovery), 1e-9)
+    if lifetime is not None:
+        life, starts, t = max(number(lifetime), 0.0), [], 0.0
+        if life <= 0:
+            return 0.0
+        made = int(VAAL_FIELDS_MADE)
+        while t < stands - 1e-12:
+            for _ in range(made):
+                if sum(1 for a in starts if a + life > t + 1e-12) < VAAL_FIELD_LIMIT:
+                    starts.append(t)
+            made, t = 1, t + every
+        return sum(min(a + life, stands) - a for a in starts)
     total, t, alive = 0.0, 0.0, VAAL_FIELDS_MADE
     while t < stands:
         nxt = min(stands, (math.floor(t / every + 1e-9) + 1) * every)
@@ -68735,8 +68754,9 @@ def vaal_field_seconds(stands: float, recovery: float = 1.0) -> float:
 
 def vaal_blood_fields(build, main_name: str, stats: dict, fight: float | None) -> tuple[float, str]:
     """(PARSE18 row 3, the note above; RESEARCH126 C2) (Vaal Standard's Blood Field-seconds a second on the map packs,
-    how). Headline: each field lasts while its Banner stands (no field duration in the data; the Limit 3 can only bind
-    so, MEDIUM-LOW); row: Blood Ground's 4 s default (the low reading)."""
+    how). (GEMR43, RESEARCH132 Q2 (b)) Headline: each field lasts Blood Ground's 4 s default x the Banners' Ground
+    Surface duration (knight.vaal_field_seconds, the boss model's reading), at most 3 at once; row: each field lasting
+    while its Banner stands (RESEARCH126 C2, the upper reading; was the headline, an OVERCOUNT)."""
     from builder.preview import knight
 
     try:
@@ -68749,17 +68769,18 @@ def vaal_blood_fields(build, main_name: str, stats: dict, fight: float | None) -
         spend = knight.chariot_spend(build, main_name, stats)
         sources, how = knight.standard_sources(build, main_name, have, spend)
         recovery, rec_how = knight._recovery(build)
+        life, life_how = knight.vaal_field_seconds(build)
     except Exception as error:  # (said, not silent)
         return 0.0, f"{VAAL_STANDARD}'s Banner placements not read ({type(error).__name__}): 0"
     held = [{**s, "stands": min(max(number(s.get("stands")), 0.0), max(number(fight), 0.0))} if fight else s
             for s in sources]
-    field_s = sum(max(number(s.get("uses")), 0.0) * vaal_field_seconds(s.get("stands"), recovery) for s in held)
-    made = knight.standard_rate(VAAL_FIELDS_MADE, VAAL_FIELD_EVERY, recovery, held)
-    low = min(made, VAAL_FIELD_LIMIT / VAAL_FIELD_SECONDS) * VAAL_FIELD_SECONDS
+    field_s = sum(max(number(s.get("uses")), 0.0) * vaal_field_seconds(s.get("stands"), recovery, life) for s in held)
+    upper = sum(max(number(s.get("uses")), 0.0) * vaal_field_seconds(s.get("stands"), recovery) for s in held)
     if field_s <= 0:
         return 0.0, f"{VAAL_STANDARD}: no Banner placed ({'; '.join(how)}): 0"
     return field_s, (f"{VAAL_STANDARD}: {VAAL_FIELDS_MADE:g} fields a placement + one every {VAAL_FIELD_EVERY:g} s over "
-                     f"{rec_how}, at most {VAAL_FIELD_LIMIT:g} ({'; '.join(how)}; each Banner's standing held to a "
-                     f"pack's {number(fight):.1f} s fight), each field lasting while its Banner stands (no field "
-                     f"duration in the data; RESEARCH126 C2, MEDIUM-LOW): {field_s:.3f} field-seconds a second; row, "
-                     f"each field {VAAL_FIELD_SECONDS:g} s (Blood Ground's default, the low reading): {low:.3f}")
+                     f"{rec_how}, at most {VAAL_FIELD_LIMIT:g} at once ({'; '.join(how)}; each Banner's standing held "
+                     f"to a pack's {number(fight):.1f} s fight), each field lasting {life_how} (RESEARCH132 Q2 (b); "
+                     f"Skill Effect Duration on it UNVERIFIED, not read), held to its Banner's window: {field_s:.3f} "
+                     f"field-seconds a second; row, each field lasting while its Banner stands (RESEARCH126 C2, "
+                     f"the upper reading): {upper:.3f}")
