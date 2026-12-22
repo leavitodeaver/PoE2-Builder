@@ -54692,8 +54692,19 @@ def beast_alive(alive: "dict | None", skill: str | None, group: int | None = Non
     (TRAIN 166 merge, AUDIT55 A55-2 (c), an OVERCOUNT otherwise: MECH-B's d9883d98 keys Build.minion_alive by copy,
     (skill, group), and PoB names every Tamed Companion alike, so a name lookup found nothing and read every beast
     alive all fight. Read through copy_get with the beast's own `group`: its own copy's share; with no group, the
-    plain name, else the first copy, as copy_get does.)"""
-    share = copy_get(alive, skill or "", group)
+    plain name, else the first copy, as copy_get does.)
+    (SEARCHB45, an OVERCOUNT) `skill` is the name the beast had when it was CHOSEN, and PoB names a Companion skill after
+    the monster it holds ("Companion: <monster>"), so a beast the tool picked kept the name from before its monster was set,
+    its share was never found and it read alive all fight. The share is then its own group's Companion's, whatever the
+    monster in its name: POE2T35595 delivered 41,609 DPS with its Fungal Artillery's Shocked Ground up 43% of the fight,
+    for 34,505 with the beast alive 13% of it (the same build from its own code, whose monster is set from the start)."""
+    share = None
+    if group is not None and ":" in (skill or "") and (skill, group) not in (alive or {}):
+        kind = (skill or "").split(":")[0] + ":"
+        share = next((v for k, v in (alive or {}).items()
+                      if isinstance(k, tuple) and len(k) > 1 and k[1] == group and str(k[0]).startswith(kind)), None)
+    if share is None:
+        share = copy_get(alive, skill or "", group)
     if share is None:
         return 1.0, "alive all fight (nothing in the build or the boss kills it in this reading)"
     share = min(max(number(share), 0.0), 1.0)
