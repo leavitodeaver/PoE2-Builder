@@ -1,0 +1,119 @@
+"""(SEARCHB46 row 4; MECHR61's find, an UNDERCOUNT) Spare Spirit summons more of a persistent minion the build already has.
+
+A persistent summon has no Limit: the player sets how many ("Set Minion Count: Allocate your spirit reserves to summon
+minions at will", KeywordPopups; RESEARCH77 R76-8), and each reserves the gem's Spirit again (PoB: CalcDefence, the
+reservation x the gem's count, the first 2 Skeletal Warriors free). The search only ever trimmed a pasted count, so a build
+it made kept 2 Skeletal Warriors, or 1 of any other, per gem, however much Spirit lay unused.
+
+`fill`: once no other persistent skill raises the score (Gems.persistent_round), the count that scores best of one more and
+as many as the spare Spirit holds, kept only on a real gain. `refit`: the persistent step starts again
+with one of each, so a better buff can still take the Spirit more minions hold; the state stays if nothing better comes. Left out: a skill the game fixes at one number (summon.fixed: skill_desired_amount_override, 11 skills), a
+Temporary minion (it has a Limit), a Companion (its own limit: Gems.companion_room), and one whose Spirit PoB doesn't
+charge per minion (it would read as free). Needs MECHR61's bridge fields (summon.gemCount): without them nothing is raised."""
+from __future__ import annotations
+
+import os
+from typing import Any
+
+SWITCH = "POE2_SEARCH_MINION_COUNTS"  # (ON; "0" = before)
+EPSILON = 1e-9
+
+
+def on() -> bool:
+    return os.environ.get(SWITCH, "1") != "0"
+
+
+def number(value: Any) -> float:
+    return float(value) if isinstance(value, (int, float)) else 0.0
+
+
+def raisable(gems: Any) -> list[dict]:
+    """The persistent minion gems whose number the player sets: [{"group", "gem", "name", "count": the gem's own count,
+    "standing": how many it summons now, "fresh": how many at a count of 1}]."""
+    build = gems.build
+    groups = [g for g in build.groups() if g.get("enabled", True)]
+    if not any("CreatesMinion" in types and "Persistent" in types
+               for g in groups for gem in g["gems"] if (types := gems.ctx.skill_types(gem["name"]))):
+        return []  # (no such gem: no PoB call)
+    on_groups = {g["index"] for g in groups}
+    rows = {(r["group"], r["name"]): r for r in build.call("gemCounts")["rows"]
+            if r.get("minion") and r.get("enabled", True) and not r.get("own")}
+    out = {}
+    for skill in build.call("activeSkills")["skills"]:
+        summon, key = skill.get("summon") or {}, (skill.get("group"), skill.get("name"))
+        if (key not in rows or key[0] not in on_groups or summon.get("gemCount") is None or summon.get("fixed")
+                or not summon.get("persistent") or number(summon.get("duration")) > 0
+                or gems.creates_companion(skill["name"])):
+            continue
+        out[(key[0], rows[key]["gem"])] = {
+            "group": key[0], "gem": rows[key]["gem"], "name": skill["name"], "count": int(number(summon["gemCount"])) or 1,
+            "standing": max(int(number(summon.get("limit"))), 1), "fresh": max(int(number(summon.get("desired"))), 1)}
+    return list(out.values())
+
+
+def _spirit(build: Any) -> float:
+    return number(build.call("stats", fields=["SpiritUnreserved"]).get("SpiritUnreserved"))
+
+
+def _set(gems: Any, row: dict, count: int) -> float:
+    """The gem at `count` minions: the Spirit left, read before our models."""
+    left = gems.build.call("setGemCount", group=row["group"], gem=row["gem"], count=count, fields=["SpiritUnreserved"])
+    return number(left["stats"].get("SpiritUnreserved"))
+
+
+def _resolve(gems: Any) -> float:
+    if gems.resolve is not None:
+        gems.resolve()
+    else:
+        gems.build.refresh()
+    return gems.build.score
+
+
+def fill(gems: Any, floor: float, snapshot: Any) -> bool:
+    """One raise: every raisable gem tried at one more minion and at the most its Spirit holds; the best-scoring one kept
+    if the full rescore is higher. `snapshot(build)`: the exact take-back (gems.takeback_snapshot)."""
+    if not on():
+        return False
+    build = gems.build
+    spare = number(build.stats.get("SpiritUnreserved")) - floor
+    if spare <= 0 or not (rows := raisable(gems)):
+        return False
+    before, snap = build.score, snapshot(build) or build.snapshot()
+    best: tuple[float, dict, int] | None = None
+    for row in rows:
+        now = _spirit(build)
+        one = row["standing"] + 1
+        each = now - _set(gems, row, one)
+        build.restore(snap)
+        if each <= 0 or each > spare:  # (PoB charges nothing for it, or it doesn't fit)
+            continue
+        for count in sorted({one, row["standing"] + int(spare // each)}):
+            if _set(gems, row, count) >= floor and (score := _resolve(gems)) > before + EPSILON and (
+                    best is None or score > best[0] + EPSILON):
+                best = (score, row, count)
+            build.restore(snap)
+    if best is None:
+        return False
+    _set(gems, best[1], best[2])
+    if _resolve(gems) <= before + EPSILON or _spirit(build) < floor:
+        build.restore(snap)
+        return False
+    return True
+
+
+def refit(gems: Any, again: Any, snapshot: Any) -> bool:
+    """`again()` (the persistent rounds, which end in `fill`) with every raised count back at one first; the state as it was
+    unless that scores higher. True if it did. With no raised count: just `again()`."""
+    build = gems.build
+    rows = [r for r in raisable(gems) if r["count"] > 1] if on() else []
+    if not rows:
+        return again()
+    before, snap = build.score, snapshot(build) or build.snapshot()
+    for row in rows:
+        _set(gems, row, 1)
+    _resolve(gems)
+    again()
+    if build.score > before + EPSILON:
+        return True
+    build.restore(snap)
+    return False

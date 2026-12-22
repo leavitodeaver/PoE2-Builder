@@ -15511,7 +15511,7 @@ end
 -- (SEARCHD6) Set a gem's count (or its group's groupCount, where the group carries one): inner.fit_gem_counts
 function bridge.setGemCount(args)
 	local group = socketGroup(args.group)
-	if group.groupCount ~= nil then
+	if group.groupCount ~= nil or group.source then  -- (SEARCHB46: an item's own group: PoB rebuilds its gem each time)
 		group.groupCount = args.count
 	end
 	local gem = group.gemList[args.gem]

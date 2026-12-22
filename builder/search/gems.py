@@ -20,6 +20,7 @@ from typing import Callable
 
 from builder import clock, preview, rules10
 from builder.pob.engine import PobError
+from builder.search import minion_counts  # (SEARCHB46 row 4)
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, gem_group_limit, gem_of
 from builder.search.objective import main_dps
@@ -3070,8 +3071,8 @@ class Gems:
             for (score, _), group in zip(scored, own + cursed):
                 if score > build.score + EPSILON and (best is None or score > best[0]):
                     best = (score, "remove", group["index"])
-        if best is None:
-            return self.relevel_added()
+        if best is None:  # (SEARCHB46 row 4: then more of the persistent minions the build has, with the Spirit left)
+            return minion_counts.fill(self, spare_floor, takeback_snapshot) or self.relevel_added()
         before = build.score
         if best[1] == "swap":
             return self.commit_companion_swap(*best[2], before)
@@ -3987,11 +3988,15 @@ class Gems:
     def optimize_persistent(self, deadline: float, rounds: int = 6) -> bool:
 
         improved = self.item_spirit_off(deadline) if ITEM_SPIRIT_OFF else False
-        for _ in range(rounds):
-            if clock.now() > deadline or not self.persistent_round():
-                break
-            improved = True
-        return improved
+
+        def again() -> bool:
+            gained = False
+            for _ in range(rounds):
+                if clock.now() > deadline or not self.persistent_round():
+                    break
+                gained = True
+            return gained
+        return minion_counts.refit(self, again, takeback_snapshot) or improved  # (SEARCHB46 row 4)
 
     def item_spirit_off(self, deadline: float) -> bool:
         """(SEARCH36; the manager's 02:45 22 Nov, R45-6b) An item-granted group PoB reserves Spirit for (a unique's
