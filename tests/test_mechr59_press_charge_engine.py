@@ -60,7 +60,9 @@ def dps(search: Search) -> float:
 
 @pytest.mark.parametrize("main, ascendancy, name", [
     ("Lightning Arrow", "Deadeye", "Barrage"), ("Rampage", None, "Ferocious Roar"),
-    ("Spark", "Stormweaver", "Inevitable Agony"), ("Boneshatter", "Titan", "Temper Weapon")])
+    # (MECHR61 row 5: on the ascendancies whose passives grant them, Inevitability and Against the Anvil; a request that
+    # requires them on a Stormweaver or a Titan is refused now)
+    ("Spark", "Chronomancer", "Inevitable Agony"), ("Boneshatter", "Smith of Kitava", "Temper Weapon")])
 def test_a_skill_its_own_model_charges_reads_the_same_required_or_not(engine, main, ascendancy, name):
     seen = {}
     for required in (True, False):
