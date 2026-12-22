@@ -9,7 +9,7 @@ another one did, so a press was charged twice or not at all:
 - the objective's busy: Search.press_sync (a chosen rate outside Full DPS), upkeep_round (kept-up skills), glory_uses_capped.
 
 THE RULE: a skill whose own model presses it says so HERE, each models pass (note: its presses a second, 0 where the
-model decided not to press it). Whoever else would charge that skill asks here first (own / share_of), and charges only the
+model decided not to press it). Whoever else would charge that skill asks here first (own / split), and charges only the
 presses beyond those. So each press is charged by exactly one reader, whether or not the skill is required.
 
 The build's own item_presses (models.ITEM_PRESSES: "a press a model counts and charges itself") are read as the same

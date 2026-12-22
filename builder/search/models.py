@@ -38427,7 +38427,9 @@ def duration_press_rate(rate: dict, chosen: float | None) -> tuple[float, str]:
 
 # (MECHR59, A67-513) a side Living Bomb's presses, (uses a second, how) of assumptions.living_bomb_rate: one seed at a time
 # (living_bomb_base_number_of_bombs_allowed 1), the next planted as it explodes, 0 where the damage never sets it off within
-# its 15 s. Planting more often only replaces the seed, so a rate the search chose doesn't count. Set by rate_presses.
+# its 15 s. A press while a seed waits is taken to replace it for no explosion (UNVERIFIED: the 1-seed Limit is the game's,
+# what the replaced seed does isn't stated; the lower reading), so a rate the search chose above this doesn't count. Set by
+# rate_presses.
 SEED_RATE = "seedRate"
 
 
