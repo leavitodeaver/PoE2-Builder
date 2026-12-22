@@ -48,7 +48,20 @@ def test_a_strike_is_aimed_at_the_anvil_only_where_it_pays():
     # the best Strike is taken, one every 0.3 s at most
     who, n = g.aimed_at_anvil([H("A", 9.0, True, 40.0), H("B", 9.0, True, 10.0), H("Slam", 9.0, False)], 0.5, 1.5, 6.0,
                               100.0, 0.0, 0.0)
+    assert who.name == "B" and n == pytest.approx(6.0 * (1 / 0.3) / (1 / 0.3 + 9.0))  # (MECHR64: the Slam's Hits, below)
+    who, n = g.aimed_at_anvil([H("A", 9.0, True, 40.0), H("B", 9.0, True, 10.0)], 0.5, 1.5, 6.0, 100.0, 0.0, 0.0)
     assert who.name == "B" and n == pytest.approx(1.5 / 0.3)
+
+
+def test_the_slams_hits_use_up_the_anvil():
+    # (MECHR64, AUDIT108 A67-543) an Area Slam at the boss hits the anvil beside it: 6 Hits in all, 1 Strike to 2 Slams
+    strike, slam = H("Boneshatter", 1.0, True), H("Slam", 2.0, False)
+    assert g.aimed_at_anvil([strike, slam], 0.125, 8.0, 6.0, 100.0, 0.0, 0.0)[1] == pytest.approx(2.0)
+    # where they don't reach the limit together nothing changes, nor for a Slam with no Area type
+    assert g.aimed_at_anvil([strike, slam], 0.125, 1.5, 6.0, 100.0, 0.0, 0.0)[1] == pytest.approx(1.5)
+    assert g.aimed_at_anvil([strike, H("Slam", 2.0, False, area=False)], 0.125, 8.0, 6.0, 100.0, 0.0, 0.0)[1] == pytest.approx(6.0)
+    added, _, notes = g.molten_forge_model(0.125, 8.0, 6.0, [strike, slam], 100.0, True, 0.0, False)
+    assert added == pytest.approx(0.125 * 2 * 100) and "use up its Hits too, 2.00 a second" in notes[0]["basis"]
 
 
 def test_the_row_where_both_are_hit_shares_the_anvils_hits():
@@ -64,9 +77,10 @@ def test_the_row_where_both_are_hit_shares_the_anvils_hits():
 
 def test_model_forged_in_flame_share():
     hit = [H("Slam", 1.0, False), H("Boneshatter", 1.0, True)]
-    # a main Slam 1 use/s + the Forge Slam 0.125/s spend; the side Strike aimed 6 times a life x 0.125 = 0.75 gained/s
+    # a main Slam 1 use/s + the Forge Slam 0.125/s spend; the side Strike aimed 3 times a life (MECHR64: the Slam's own Hits
+    # take the other 3 of its 6) x 0.125 = 0.375 gained/s
     _, share, _ = g.molten_forge_model(0.125, 8.0, 6.0, hit, 50.0, True, 1.0, False, main_name="Slam")
-    assert share == pytest.approx(0.75 / 1.125)
+    assert share == pytest.approx(0.375 / 1.125)
     # Stunforged already claimed 80%: at most the 20% left
     _, share, _ = g.molten_forge_model(0.125, 8.0, 6.0, [H("Boneshatter", 3.0, True)], 50.0, True, 1.0, False, 0.8)
     assert share == pytest.approx(0.2)
@@ -85,4 +99,4 @@ def test_forged_in_flame_can_pay_a_strike_its_shockwave_does_not():
     assert (added, share) == (0.0, 0.0)
     # 25% of a 400-damage Slam pays it: the Strikes' loss is taken off, the Slams get their charges
     added, share, _ = g.molten_forge_model(0.125, 8.0, 6.0, side, 50.0, True, 1.0, False, main_name="Slam", slam_use=400.0)
-    assert added == pytest.approx(0.125 * 6 * -30) and share == pytest.approx(0.75 / 1.125)
+    assert added == pytest.approx(0.125 * 3 * -30) and share == pytest.approx(0.375 / 1.125)  # (MECHR64: 3 of its 6 Hits are the Slam's)
