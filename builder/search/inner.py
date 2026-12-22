@@ -51,7 +51,7 @@ from builder.search.context import SUPPORT_SLOTS  # (SEARCHD3: required mechanic
 # search reach, not a game number (jewels.SOCKET_REACH, 4, is the score-driven socket trial's)
 REQUIRED_SOCKET_REACH = 40
 MECHANIC_TRIALS = 6  # (SEARCHD3) supports / active skills tried for a required mechanic (a search budget)
-from builder.search import flasks, play_guide
+from builder.search import flasks, play_guide, side_engines
 from builder.search import advice  # (ADVICE1: the named-main rule-breaker watch)
 from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
@@ -6422,6 +6422,14 @@ class Search:
         return _part_time(self)
 
     def weigh_uptimes(self) -> None:
+        """One weighing (_weigh_uptimes); (PERF192 row 4) the readings finalize's idle engines made for it, side_ahead,
+        belong to the state it weighs and go with it however it ends."""
+        try:
+            self._weigh_uptimes()
+        finally:
+            self.side_ahead = {}
+
+    def _weigh_uptimes(self) -> None:
         """Effects the build keeps up for only part of the fight (conditions.uptimes: ailments, Onslaught, Arcane Surge,
         Armour Broken, Exposure, the debuffs) count at their real share (the user, 9 Nov 2026). With all of them on the
         DPS is D; one recalculation with effect c off gives r_c = D(c off) / D; the headline is D x the product of
@@ -6457,6 +6465,8 @@ class Search:
             factor = 1.0
             flask_part = 1.0  # (FINALIZE11: the flask / charm slots' share of the factor)
             ratios = []
+            if side_engines.CURRENT is not None and on >= UPTIME_MIN_DPS:  # (PERF192 row 4: finalize's idle engines)
+                self.side_ahead = side_engines.ahead(self, effects, on_stats, on)
             for var, (up, info) in sorted(effects.items()):
                 if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise: no weighing)
                     continue
@@ -7799,6 +7809,9 @@ def _note_cycle(search: Any, one: tuple[float, dict], two: tuple[float, dict], k
 def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tuple[float, dict, dict]:
     """One recalculation with a part-time effect off, then back on: (DPS without it / with it, the stats it changes
     (off - on), the stats without it). (Search.weigh_uptimes and follow_uptimes)"""
+    made = (getattr(search, "side_ahead", None) or {}).get(("one", (var,)))
+    if made is not None:  # (PERF192 row 4: this reading, made on an idle engine from this state)
+        return made
     objective = search.build.objective
     _switch(search, {var: info.get("off", False)})
     _apply_to_rest(search)
@@ -8139,6 +8152,9 @@ def _off_stats(search: Any, infos: dict[str, dict]) -> dict:
     (PoB's per-skill rows, "Best Poison DPS" ...), which objective.dps reads: dfb6d407a3 with Bleeding off read 0.829
     that way against 0.940 from the real off stats (its Best Poison DPS falls 313,850 -> 261,632 through an "affected
     by Ailments" line; POE2T0148). The floors read numbers only and keep _all_off."""
+    made = (getattr(search, "side_ahead", None) or {}).get(("off", tuple(sorted(infos))))
+    if made is not None:  # (PERF192 row 4)
+        return dict(made)
     settle = _apply_to_rest if OFF_REST else (lambda s: s.assumptions.apply())
     _switch(search, {var: info.get("off", False) for var, info in infos.items()})
     settle(search)

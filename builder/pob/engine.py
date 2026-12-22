@@ -257,6 +257,21 @@ def calcs_pass_mode() -> str:
     raise PobError(f"{CALCS_PASS_VARIABLE}={text!r}: unset or now, late or check")
 
 
+MISC_PASS_VARIABLE = "POE2_MISC_PASS"
+
+
+def misc_pass_mode() -> str:
+    """When PoB's third calculation pass (the what-if calculator's base, CalcsTab.lua 525) runs (PERF192, 22 Dec 2026):
+    "now" (on every recalculation, PoB untouched) or "late" (made when a what-if first asks for it, before it changes
+    anything: engine/bridge.lua, BRIDGE_MISC_PASS). POE2_CALCS_PASS=check puts this pass off too in its "late" PoB."""
+    text = os.environ.get(MISC_PASS_VARIABLE, "").strip().lower()
+    if text in ("", "0", "now"):
+        return "now"
+    if text == "late":
+        return text
+    raise PobError(f"{MISC_PASS_VARIABLE}={text!r}: unset or now, or late")
+
+
 def _table_orders_out(value: Any) -> Any:
     """value with every text's runs of PoB's table-order lines sorted (replay.table_order_free: an item's "{base:N}"
     lines, a gem's StatSetIndex lines), which two Lua states write in different orders."""
@@ -352,7 +367,8 @@ class PobEngine:
         started = time.perf_counter()
         os.chdir(src)
         calcs = calcs_pass_mode()
-        self.lua = self._boot(pob_dir, src, "now" if calcs == "now" else "late")
+        misc = misc_pass_mode()
+        self.lua = self._boot(pob_dir, src, "now" if calcs == "now" else "late", "late" if calcs == "check" else misc)
         if calcs == "check":
             self.lua = _Checked(self.lua, self._boot(pob_dir, src, "now"))  # type: ignore[assignment]
         self.boot_seconds = time.perf_counter() - started
@@ -366,8 +382,8 @@ class PobEngine:
         self.rate_asks = self.rate_hits = 0
         self._rules10: bool | None = None  # (R10 ITEMS1: the rules the bridge was last told, BRIDGE_RULES10)
 
-    def _boot(self, pob_dir: Path, src: Path, calcs: str) -> LuaState:
-        """A Lua state with PoB and the bridge loaded; calcs: "now" or "late" (calcs_pass_mode)."""
+    def _boot(self, pob_dir: Path, src: Path, calcs: str, misc: str = "now") -> LuaState:
+        """A Lua state with PoB and the bridge loaded; calcs, misc: "now" or "late" (calcs_pass_mode, misc_pass_mode)."""
         lua = LuaState(pob_dir / "runtime")
         tight = boot_gc()
         if tight:
@@ -394,6 +410,8 @@ class PobEngine:
             lua.run(f'BRIDGE_SETGROUP = "{mode}"', "setgroup_mode")
         if calcs != "now":
             lua.run(f'BRIDGE_CALCS_PASS = "{calcs}"', "calcs_pass_mode")
+        if misc != "now":
+            lua.run(f'BRIDGE_MISC_PASS = "{misc}"', "misc_pass_mode")
         return lua
 
     def sync_rules(self) -> None:

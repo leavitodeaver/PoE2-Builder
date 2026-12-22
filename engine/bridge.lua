@@ -7980,7 +7980,7 @@ end
 local function calculator()
 	installRadiusModel()
 	installDerived()
-	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator(true)  -- (true: PERF192, made now if it was put off)
 	return calcFunc, calcBase
 end
 
@@ -17098,6 +17098,57 @@ do
 		end
 	end
 end
+
+-- (PERF192) PoB's what-if calculator, made when a what-if first asks for it.
+-- CalcsTab:BuildOutput ends every recalculation with calcs.getMiscCalculator (Modules/Calcs.lua 92-105): a THIRD whole
+-- calculation (setup, the main skill's pass, Full DPS over every Full DPS skill) that only fills the what-if function's
+-- store and base output. Headless, its readers are this bridge's calculator() and ConfigTab's calcFunc / calcBase
+-- (Modules/Build.lua 1400), which only a drawn tooltip calls (checked: every GetMiscCalculator / miscCalculator /
+-- calcFunc in vendor src: CalcsTab's power coroutine, CompareTab, ConfigTab 65 / 797, GemSelectControl, ItemDBControl,
+-- ItemsTab, TreeTab and the tooltips, all drawing or clicks; and engine/*.lua: calculator() alone).
+-- BRIDGE_MISC_PASS = "late" (POE2_MISC_PASS, builder/pob/engine.py): BuildOutput leaves it owed; calculator() makes it,
+-- before the what-if changes anything, from the build as it stands. "now": PoB untouched. The equality check is
+-- POE2_CALCS_PASS=check, which puts both passes off in one of its two PoBs.
+BRIDGE_MISC_PASS = BRIDGE_MISC_PASS or "now"
+BRIDGE_MISC_COUNT = { late = 0, made = 0 }
+;(function()
+	local owed = setmetatable({ }, { __mode = "k" })
+	local class = common.classes.CalcsTab
+	local realBuildOutput, realGet = class.BuildOutput, class.GetMiscCalculator
+	local function make(tab)
+		owed[tab] = nil
+		local func, base = tab.calcs.getMiscCalculator(tab.build)
+		tab.miscCalculator = { func, base }
+		BRIDGE_MISC_COUNT.made = BRIDGE_MISC_COUNT.made + 1
+	end
+	class.BuildOutput = function(self, ...)
+		owed[self] = nil
+		if BRIDGE_MISC_PASS ~= "late" then
+			return realBuildOutput(self, ...)
+		end
+		local calcs = self.calcs
+		local real = calcs.getMiscCalculator
+		calcs.getMiscCalculator = function() end
+		local ok, err = xpcall(function(...) return realBuildOutput(self, ...) end, debug.traceback, ...)
+		calcs.getMiscCalculator = real
+		if not ok then
+			error(err, 0)
+		end
+		owed[self] = true
+		BRIDGE_MISC_COUNT.late = BRIDGE_MISC_COUNT.late + 1
+	end
+	class.GetMiscCalculator = function(self, wanted)
+		if owed[self] then
+			if wanted ~= true then  -- (Build.lua 1400, after each recalculation: a function that makes it when called)
+				return function(...)
+					return (self:GetMiscCalculator(true))(...)
+				end, nil
+			end
+			make(self)
+		end
+		return realGet(self)
+	end
+end)()
 
 -- (R10 TREE1; 1.0.0 line 1514, an OVERCOUNT fix) "The effect Radius of all Jewels that modify Passives in a radius has been
 -- lowered by 30%. This includes Unique items, and existing items will be affected by this change." PoB (0.5 code) keeps

@@ -46,6 +46,7 @@ from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, c
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
+from builder.search import side_engines  # (PERF192: finalize's idle engines)
 from builder.search import partial_build, play_state, screen_first  # (SEARCHB46: a found build is always delivered)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
@@ -1710,6 +1711,9 @@ class Run:
                 # (SEARCH72; SEARCHT1's idea B, run_tree_pass_scatter.patch, the manager 9 Dec 21:23) the workers the
                 # finalists and the floor leave idle run finalize's tree-pass helpers (scatter_helpers)
                 spec, helpers = scatter_helpers(self, len(finalists) + len(with_floors), quick, tree_pass, best)
+                # (PERF192 row 4, POE2_SEARCH_SIDE_ENGINES, off by default) the workers all of them leave idle weigh the
+                # part-time effects beside the best finalist's finish
+                side = side_engines.spec(self.workers - len(finalists) - len(with_floors) - len(helpers))
                 final_tasks = []
                 hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
                 if self.hands_over and self.should_cancel() and hard_end is not None:
@@ -1726,9 +1730,12 @@ class Run:
                         **({"hard_end": hard_end} if hard_end is not None else {}),
                         **finalize_costs_args(self, quick),  # (FINALIZE5, A67-180: the measured costs)
                         **({"scatter": spec} if spec and chosen is best else {})})
+                    if chosen is best:
+                        final_task = side_engines.wrap(final_task, side)
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)
                     final_tasks.append(final_task)
+                helpers = [*helpers, *side_engines.tasks(self.payload, side)]
                 if coarse_on and helpers:  # (SEARCHT1: the helpers hold the floors the delivered line holds)
                     held = list((best["state"] or {}).get("coarse_held") or []) if isinstance(best["state"], dict) else []
                     helpers = [coarse.wrap(h, held) for h in helpers]
