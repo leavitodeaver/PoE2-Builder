@@ -561,7 +561,8 @@ def test_leap_slams_quality_is_more_damage_against_fully_broken_armour():
                                           "Leap Slam")]
 
 
-def test_frost_bombs_exposure_stops_above_its_level_cap_and_follows_its_casts():
+def test_frost_bombs_exposure_stops_above_its_level_cap_and_follows_its_casts(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHR60: 0.5's numbers; 1.0's: test_mechr60_numbers10)
     # (GEM48: a boss with no movement tally, so GEM47's stay rule reads 1 and this checks GEM13's reading; the stay
     # rule itself: tests/test_gem48.py)
     STILL = {"Speed": 2.0, "_boss": "The Bodach", "_held": (1.0, "held")}  # (MECHD11)
@@ -1702,8 +1703,9 @@ def test_empowered_sparks_wing_blast_three_a_heavy_stun_and_devour_three_corpses
     assert models.wing_blast_power_a_stun(20, 5)[0] == pytest.approx(4.0)
     assert models.corpse_charges(1.0, 3.0, 0.5, 0.0, 7.5) == (pytest.approx(0.5), 0.0)
     assert models.corpse_charges(1.0, 3.0, 5.0, 0.0, 7.5)[0] == pytest.approx(3.0)
-    got, minions = models.corpse_charges(1.0, 3.0, 0.0, 6.0, 7.5)  # (6 undead, 3 wanted a second: 6x3 / (6 + 22.5))
-    assert minions == pytest.approx(18.0 / 28.5) and got == pytest.approx(minions)
+    got, minions = models.corpse_charges(1.0, 3.0, 0.0, 6.0, 7.5)  # (6 undead, 3 wanted a second)
+    # (MECHR60: all 6 used in about 2 s, then their one 7.5 s timer: close to 6x3 / (6 + 22.5))
+    assert minions == pytest.approx(models.shared_field(6, 0.0, 3.0, 7.5)[0]) == pytest.approx(18.0 / 28.5, rel=0.02) and got == pytest.approx(minions)
     dps, notes = models.empowered_sparks_model(0.3, "t", 10.0, 50.0, "Wing Blast", rows=[("15% a stun", 0.015)])
     assert dps == pytest.approx(45.0) and "15% a stun: 2.2 DPS" in notes[0]["play"]
     assert "capped" in notes[0]["play"] and "R37-4" in notes[0]["basis"]

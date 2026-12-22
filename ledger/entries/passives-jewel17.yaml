@@ -16,7 +16,7 @@
     skills (act_int.lua) apply their buff with no target check, and danse_macabre_model checks only Danse Macabre's second
     Skeleton. models.offering_target_model (hook beside Danse Macabre's in Assumptions.models): each Offering not supported
     by Danse Macabre is up the share its Persistent Skeletons allow (one skewered a cast, the shared revive delay:
-    revive_seconds; N D of every max(N D, (N - 1) D + T) s), as less Damage and Buff effect on the Offering; temporary
+    revive_seconds; MECHR60: the one timer's own cycle, models.shared_wave, not reset in full by each cast), as less Damage and Buff effect on the Offering; temporary
     Skeleton summons count as targets (LOW); Umbral Well ("Skeletal Minions you would create instead grant you Umbral
     Souls") leaves no Skeleton. This line (Unwilling Offering, the Abyssal Lich's option of Blackened Heart, node 2877;
     PoB: ModCache nil) adds the boss preset's killable adds as targets, one Offering per add entering Culling range
@@ -62,20 +62,27 @@
   status: proposed
 
 - id: parse-jewel17-umbral-well
-  title: "Umbral Well (Abyssal Lich): Skeletal minions become Umbral Souls: PoB computes it, its eight buffs checked against the game's"
+  title: "Umbral Well (Abyssal Lich): Skeletal minions become Umbral Souls: the bridge gives 1.0's eight buffs (PoB gives 0.5's kinds at 1.0's sizes: an OVERCOUNT)"
   kind: parse_checked
   match: '^Skeletal Minions you would create instead grant you Umbral Souls for each Minion you would have created$'
   confidence: datamined
   notes: >-
     PoB: the UmbralWell flag (ModCache), CalcPerform 1360-1393: each Skeleton skill's minions deal no damage and grant
-    skeletal_graft_buff_effect_magnitude x its count as a Buff. Values and buff kinds checked against the game's
-    KeywordPopups LichSkeletalBuff (26650308) and GrantedEffectStatSets' ConstantStats: Warriors 15% increased Attack
-    Damage, Snipers 15% Projectile Speed, Clerics 30% Energy Shield Recharge Rate, Arsonists 15% Area of Effect, Storm
-    Mages 25% Spell Damage, Frost Mages 35% maximum Energy Shield, Brutes 60% Stun buildup (PoB: EnemyHeavyStunBuildup),
-    Reavers 6% Skill Speed (PoB: Speed, WarcrySpeed, TotemPlacementSpeed, ReloadSpeed): all match. With it, no Skeleton
-    exists for an Offering (model-jewel17-offering-needs-a-target reads it).
+    skeletal_graft_buff_effect_magnitude x its count as a Buff, of a KIND PoB hard-codes. 0.5 (KeywordPopups
+    LichSkeletalBuff, 26650308, and GrantedEffectStatSets' ConstantStats): Warriors 15% increased Attack Damage, Snipers
+    15% Projectile Speed, Clerics 30% Energy Shield Recharge Rate, Arsonists 15% Area of Effect, Storm Mages 25% Spell
+    Damage, Frost Mages 35% maximum Energy Shield, Brutes 60% Stun buildup, Reavers 6% Skill Speed: PoB's eight match.
+    1.0 changed all eight (MECHR60, FRESH_AUDIT C7; 1.0.0 lines 773-781 and LichSkeletalBuff in 27491293 agree): Warriors
+    10% increased Block chance, Snipers +25% Surpassing chance to Pierce, Clerics 15% maximum Energy Shield, Arsonists
+    20% Ignite Magnitude, Storm Mages 20% Mana Regeneration Rate, Frost Mages 10% of Damage Gained as Extra Cold,
+    Brutes 25% Immobilisation buildup, Reavers 20% Impale Magnitude. The 1.0 overlay gave PoB the new sizes on the old
+    kinds (each Reaver 20% attack / cast / warcry / reload / totem speed). Under the 1.0 rules engine/bridge.lua
+    BRIDGE_R10.umbralSoul gives the 1.0 buffs from inside PoB's own calculation; 0.5's rules keep PoB's. Moves: every
+    Abyssal Lich with Umbral Well and a Skeletal gem (Reavers, Storm Mages, Warriors, Arsonists down; Frost Mages up).
+    With it, no Skeleton exists for an Offering (model-jewel17-offering-needs-a-target reads it).
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua:1360-1393", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (skeletal_graft_buff_effect_magnitude)",
-            "data/game-26650308/tables/KeywordPopups.json (LichSkeletalBuff)"]
+            "data/game-26650308/tables/KeywordPopups.json (LichSkeletalBuff)", "data/snapshot-27491293/tables/KeywordPopups.json (LichSkeletalBuff)",
+            "patch notes 1.0.0 lines 773-781", "engine/bridge.lua (BRIDGE_R10.umbralSoul)"]
   test_in_game: "n/a (read by hand)."
   status: proposed
 

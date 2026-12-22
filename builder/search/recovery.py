@@ -5994,7 +5994,8 @@ def life_lost_armour(texts: list[str], stats: dict, forbidden: set | frozenset =
 # Sorcery Ward's barrier against the boss's elemental hits (MECHC96; the manager's ruling 1, 5 Dec; the coverage ranking's
 # gem-stat row aegis_recharge_delay_ms, 12.0). The gem (game 26650308 stat descriptions sorcery_ward; poe2db Sorcery_Ward,
 # checked 5 Dec): "Elemental Damage from Hits is taken from the Barrier before your Life, Mana or Energy Shield"; "Barrier
-# can take Elemental Damage equal to 30% of your Armour and Evasion Rating, up to a maximum of 32,000" (PoB's
+# can take Elemental Damage equal to 30% of your Armour and Evasion Rating, up to a maximum of 32,000" (1.0: 5,000,
+# 1.0.0 line 632; MECHR60: PoB held no maximum at all, bridge.lua puts the 1.0 data's on its two modifiers) (PoB's
 # ElementalAegisValue, output sharedElementalAegis; with Ceremonial Ablution it covers every type instead: AegisValue,
 # output sharedAegis, poe2db 0.4.0 "Sorcery Ward also protects against Physical and Chaos Damage"); "Barrier recharges after
 # {aegis_recharge_delay_ms} seconds" (8 s at level 1 down to 6.1 at 20 and 4.6 at 40); poe2db's description:

@@ -37,5 +37,25 @@
    "MeleeAtAnimationSpeedUnique": 100,
    "TrialmasterTetherSpike": -50
   }
+ },
+"_source_10": "MECHR60 (21 Dec 2026): the same method over game 27491293 (1.0); builder/data/boss_tables.py merges these over \"presets\" under the 1.0 rules. All eight parts of MeleeAtAnimationSpeedBoss hold 100 in 1.0 (none in 0.5); MPSAtziriBloodSpearPulse no longer holds its 50",
+"presets_10": {
+ "The Raven Trickster": {
+  "MeleeAtAnimationSpeedBoss": 100
+ },
+ "The Aberration": {
+  "MeleeAtAnimationSpeedBoss": 100
+ },
+ "Vessel of Kulemak": {
+  "MeleeAtAnimationSpeedBoss": 100
+ },
+ "Atziri, the Red Queen": {
+  "MPSAtziriBloodSpearPulse": null,
+  "MeleeAtAnimationSpeedBoss": 100
+ },
+ "Atziri, the Fell Serpent": {
+  "MPSAtziriBloodSpearPulse": null,
+  "MeleeAtAnimationSpeedBoss": 100
  }
+}
 }

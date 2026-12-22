@@ -325,8 +325,16 @@ def convert(g10: dict, tmpl: dict, g05: dict) -> tuple[dict, list[str]]:
             oid = int(v["effect"])
             ov = overrides.get(str(v["effect"]), {})
             lines = [escape_ggg(s) for s in (v.get("stats") or [])]
-            if not lines:
-                lines = [escape_ggg(s) for s in ov.get("stats", []) if escape_ggg(s) not in parent_lines]
+            # (MECHR60, FRESH_AUDIT B3; an UNDERCOUNT) plus the option's own lines that neither the variant nor the
+            # parent shows. Pathfinder's Path of the Sorceress (12795) / Path of the Warrior (57253): the variant lists
+            # "Can Allocate Passive Skills from ...", the option also "Grants 4 Passive Skill Points" (GGG's own
+            # grantedPassivePoints 4; PassiveSkills.SkillPointsGranted 4 in games 26744644 and 27491293), so a
+            # Pathfinder who took one read 4 points over. (checked: all 47 choice options of the 1.0.0 export: these two
+            # are the ones this adds a line to; the rest list every line or no variant line at all)
+            for text in ov.get("stats", []):
+                line = escape_ggg(text)
+                if line not in parent_lines and line not in lines:
+                    lines.append(line)
             if oid in nodes:
                 notes.append("option id %d is also a node: kept the node, linked it" % oid)
             else:

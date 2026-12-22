@@ -26,10 +26,10 @@ def test_pact_casts_a_kill_count_the_regeneration_between_casts():
 
 
 def test_dark_pact_presses_read_the_regeneration():
-    # one Brute (10,000 Life), revive 7.5 s: plain 8 casts a Kill, supply 8 / 7.5 = 1.07 / s, under the 1.43 cast cap
+    # one Brute (10,000 Life), revive 7.5 s: plain 8 casts a Kill, 8 casts every 4.9 + 7.5 s (MECHR60), under the 1.43 cast cap
     plain = models.pact_press_model("Dark Pact", 20, [("Skeletal Brute", 10_000.0, 1.0, 7.5, 0.0)], 100.0)
     regen = models.pact_press_model("Dark Pact", 20, [("Skeletal Brute", 10_000.0, 1.0, 7.5, 0.0, 300.0)], 100.0)
-    assert plain[2][0]["uses"] == pytest.approx(8 / 7.5)
+    assert plain[2][0]["uses"] == pytest.approx(8 / 12.4)
     assert regen[2][0]["uses"] > plain[2][0]["uses"]  # (more casts a Kill: more casts before the revival waits)
     assert "regenerated between casts" in regen[2][0]["basis"]
     # paying each cast back: never killed, so the cast time caps the presses

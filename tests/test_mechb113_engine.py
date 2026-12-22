@@ -3,6 +3,7 @@ cooldown 10 s and duration 5 s; the search's assumptions carry Mad Flight's note
 boss is in your Presence."""
 import pytest
 
+from builder import renames10
 from builder.request.schema import BuildRequest
 from builder.search import models
 from builder.search.context import Context, make_payload
@@ -31,11 +32,12 @@ def test_mad_flight_hits_are_scored(engine):
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
     build = search.build
-    group = build.set_group(gems=[{"name": models.RAVEN_SKILL, "level": 20, "quality": 0}], fullDPS=True)
+    flock = renames10.current(models.RAVEN_SKILL)  # (MECHR60: 1.0 spells it "Spiralling Conspiracy")
+    group = build.set_group(gems=[{"name": flock, "level": 20, "quality": 0}], fullDPS=True)
     search.settle()
     skills = next(g for g in build.groups() if g["index"] == group["index"])["skills"]
     print("PROBE skills", [x["name"] for x in skills])
-    n = next(i for i, x in enumerate(skills, 1) if x["name"] == models.RAVEN_SKILL)
+    n = next(i for i, x in enumerate(skills, 1) if x["name"] == flock)
     hit = build.call("minionSkillHit", index=group["index"], active=n, skill=models.MAD_FLIGHT)
     print("PROBE mad flight", hit)
     assert (hit.get("AverageDamage") or hit.get("AverageHit") or 0) > 0

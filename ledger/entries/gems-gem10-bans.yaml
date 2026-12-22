@@ -453,6 +453,7 @@
   sources: ["builder/search/r10_gemr1.py PACT_SUPPLY_ENTRY"]
   notes: >-
     The ban id of the model read in builder/search/r10_gemr1.py (PACT_SUPPLY_ENTRY); a request forbidding this id turns that model off.
+    MECHR60 (an OVERCOUNT with few minions): the dead share one revive timer and take no casts while dead (models.pact_wave).
     A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
 
 - id: model-gemr9-ignite-latch

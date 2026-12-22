@@ -14,7 +14,8 @@ CalcBreakdown.lua; KeywordPopups.json Penetration, game 26476662.)
 
 Resistances, the game files agree (MECHD5, research13's MonsterVarieties -> MonsterTypes.MonsterResistances, a LIST of
 MonsterResistances rows that add up: the Arbiter of Ash MinorFireResist + MinorColdVuln, the Arbiter of Divinity
-MinorLightningResist + MinorFireVuln, Olroth MinorColdResist, the Aberration MinorFireResist, Xesht / Zarokh / both
+MinorLightningResist + MinorFireVuln, Olroth MinorColdResist, the Aberration MinorFireResist + (1.0) MinorColdResist,
+Xesht / Zarokh / both
 Atziris MinorAllElementalResists, the King / Raven / Bodach / Kulemak None). Each row's fourth column per type is a
 by-level list, the fifth the area levels it starts at: the Minor resist rows [15, 15, 20, 45] from levels [0, 45, 64,
 76], so 45 at the pinnacles' level 82; the Vuln rows -15; MinorAllElementalResists 15 at every level. The first three
@@ -24,6 +25,12 @@ Every value: poe2db's current monster rows (read 12 Nov 2026, game 0.5.5), via R
 x29 rarity at level 82 (formula HIGH, level MEDIUM). A game update (26476662 -> 26579160) was waiting on 12 Nov:
 recheck after it. The default (MECHD5, the user's decision 12 Nov 2026) is an invented worst-case pinnacle, WORST: each
 stat the worst for the player among the 12 real presets; a request can still name a real one.
+
+Re-read on 1.0 (MECHR60, 21 Dec 2026; game 27491293 against 0.5.5's 26744644): resistances, Armour, Evasion, Energy
+Shield from Life, Life multiplier, stun threshold, category, Attack Speed and damage multiplier of all 12, and the level-82
+row of DefaultMonsterStats (MonsterVarieties / MonsterTypes / MonsterResistances). One value changed: the Aberration gained
+45% Cold (poe2db the same, FRESH_AUDIT C5: Fire 45, Cold 45, Lightning 0, Chaos 0; the 1.0.0 notes don't name it), an OVERCOUNT of up
+to x1.8 for Cold against it before. The worst case already had 45% Cold (Olroth's), so the default is unchanged.
 
 Models read the boss a calculation is scored against with `of(stats)`: stats["_boss"] (kill_stats() puts it there beside
 the models), else the default.
@@ -167,7 +174,7 @@ PRESETS: dict[str, Boss] = {b.name: b for b in (
     Boss("Olroth, Origin of the Fall", 0, 45, 0, 0, 3364148, "Undead",
          "Expedition; Heavy Stun lasts 6.07 s (Olroth_.ot)", poise=703, heavy_stun_s=6.066,
          inflicts=("Chill", "Freeze", "Bleed")),
-    Boss("The Aberration", 45, 0, 0, 0, 9461668, "Demon",
+    Boss("The Aberration", 45, 45, 0, 0, 9461668, "Demon",  # (MECHR60: Cold 45 since 1.0; 0.5: 0)
          "Runes of Aldur pinnacle; Monster Category Demon (CyclopsSpiderBoss MonsterCategory 1 = Demon, tag demon; poe2db "
          "agrees, RESEARCH INDEX #49; MECHD2)",
          poise=1235, inflicts=("Shock", "Chill", "Freeze")),
@@ -1103,7 +1110,7 @@ _POISE_FROM = max(REAL, key=lambda n: PRESETS[n].poise)
 _ES_FROM = max(REAL, key=lambda n: PRESETS[n].es_from_life)
 WORST_SOURCES = {
     "resistances": "Fire / Cold / Lightning 45 / 45 / 45: the highest of each (Fire: the Arbiter of Ash and the "
-                   "Aberration; Cold: Olroth; Lightning: the Arbiter of Divinity); Chaos 25: the user's choice (12 Nov "
+                   "Aberration; Cold: Olroth and the Aberration; Lightning: the Arbiter of Divinity); Chaos 25: the user's choice (12 Nov "
                    "2026), no real pinnacle has any (checked: MonsterResistances, the boss .ot files, PinnacleAtlasBoss, "
                    "poe2db), 25 matching the largest map / area 'additional chaos resistance' mods in the game data "
                    "(+25), whether or not they reach a pinnacle arena (UNVERIFIED that they do)",
@@ -1142,7 +1149,7 @@ USE_EVERY[WORST] = max(USE_EVERY[n] for n in REAL)  # (as HIT_EVERY[WORST]: the 
 MOVING_CEILING[WORST] = max(MOVING_CEILING[n] for n in REAL)  # (the play guide's optional row: the most a boss moves)
 
 DEFAULT = WORST
-SOURCE ="poe2db's monster rows, read 12 Nov 2026 (game 0.5.5), RESEARCH9; MEDIUM-HIGH"
+SOURCE ="poe2db's monster rows, read 12 Nov 2026 (game 0.5.5), RESEARCH9; re-read on 1.0's files 21 Dec (MECHR60); MEDIUM-HIGH"
 
 
 def of(stats: dict | None = None) -> Boss:
@@ -1755,7 +1762,7 @@ def note(name: str = DEFAULT) -> dict:
                         "is gone first and never regained)" if b.es_from_life > 0 else "") + f"; hits every {defence_hit_every(name):g} s for "
                      f"defences, every {HIT_EVERY[name]:g} s for \"when hit\" benefits (LOW); "
                      f"add kills {kills * 60:.2f}/min ({how}); " + defence_text(name) + (f"; {b.note}" if b.note else ""),
-            "confidence": "MEDIUM-HIGH (recheck after the 12 Nov game update)"}
+            "confidence": "MEDIUM-HIGH (re-read on 1.0, game 27491293, 21 Dec: MECHR60)"}
 
 
 # "Ignited yourself" from the boss (MECHD4; MECH53's note): the box (conditions' conditionIgnited) was on only for
@@ -2150,19 +2157,15 @@ def skill_defence_fields(name: str | None = None) -> list[dict]:
 # a boss area (checked: grep of bosses.py / boss_hits.py for area, radius, centre: none places a BOSS skill's area;
 # still_there / relocations place the PLAYER's effects); the reader is MECH-B's models.area_catch (minion catches),
 # which read every area at you before this. The worst case has no skill list of its own: None.
-_AREA_CENTRES: dict | None = None
+_AREA_CENTRES: dict | None = None  # (a test's stand-in for the file)
 AREA_CENTRE_ROWS = ("headline", "at the boss")
 
 
 def area_centre_rows(name: str | None = None) -> dict:
     """{skill id: {"origin", "delay_ms", "monster", "reach"}} for the preset ({} for none)."""
-    global _AREA_CENTRES
-    if _AREA_CENTRES is None:
-        import json
-        from pathlib import Path
-        path = Path(__file__).resolve().parent.parent / "data" / "boss_area_centres.json"
-        _AREA_CENTRES = json.loads(path.read_text(encoding="utf-8"))["presets"]
-    return _AREA_CENTRES.get(name or DEFAULT, {})
+    from builder.data import boss_tables  # (MECHR60: under the rules in force)
+    table = _AREA_CENTRES if _AREA_CENTRES is not None else boss_tables.presets("boss_area_centres")
+    return table.get(name or DEFAULT, {})
 
 
 def area_centre(name: str | None, skill_id: str, apart: float,

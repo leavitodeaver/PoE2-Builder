@@ -63,7 +63,8 @@ TRIALS = 2  # ascendancy allocations tried for real when they grant a skill an a
 # (GGG3, BUILDTEST7 F7) when the round's best allocation loses on the real calculation, the next best few (by the what-if,
 # each with a set of notables the lost ones don't all hold) are tried for real before giving up
 FALLBACKS = 4
-# (GGG3) an ascendancy node granting main-tree passive points (1.0: "Grants 1 Passive Skill Point", 5 nodes on the 1_0 tree)
+# (GGG3) an ascendancy node granting main-tree passive points (1.0: "Grants 1 Passive Skill Point", 5 nodes on the 1_0 tree;
+# MECHR60: and Pathfinder's two Paths, 4 each)
 GRANTS_POINTS = re.compile(r"^Grants (\d+) Passive Skill Points?$")
 # Traveller's Wisdom: "Attribute Passive Skills can instead grant 5% increased Damage / Armour,
 # Evasion and Energy Shield / Cost Efficiency" (bridge attribute options 4-6). It is worth nothing

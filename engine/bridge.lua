@@ -1575,6 +1575,33 @@ do
 	end
 end
 
+-- (MECHR60; an OVERCOUNT of survival) Sorcery Ward's Barrier: "Barrier can take Elemental Damage equal to 30% of your
+-- Armour and Evasion Rating, up to a maximum of 5,000 (previously 32,000)" (1.0.0 line 632; the 1.0 stat
+-- aegis_unique_shield_max_value_unscalable_cap 5000 on SorceryWardPlayer, game 27491293). PoB's hand-written map gives
+-- 30% with no maximum at all (0.5's 32,000 needed 106,667 Armour + Evasion), so 40,000 of them made a 12,000 Barrier in
+-- its hit pools and in recovery.aegis_taken. The cap the 1.0 data carries is put on both of the map's modifiers
+-- (Elemental, and Ceremonial Ablution's every-type one) as PoB's own PercentStat limit on the total; once at load, only
+-- over the overlay (0.5's data has no such stat).
+do
+	local ward = BRIDGE_DATA10 and data and data.skills and data.skills.SorceryWardPlayer
+	for _, set in ipairs(ward and ward.statSets or { }) do
+		local cap
+		for _, stat in ipairs(set.constantStats or { }) do
+			if stat[1] == "aegis_unique_shield_max_value_unscalable_cap" then
+				cap = tonumber(stat[2])
+			end
+		end
+		for _, m in ipairs(cap and set.statMap and set.statMap["aegis_unique_shield_max_value_from_%_armour_evasion"] or { }) do
+			for _, tag in ipairs(m) do
+				if tag.type == "PercentStat" then
+					tag.limit, tag.limitTotal = cap, true
+					BRIDGE_DATA10.barrierCap = cap
+				end
+			end
+		end
+	end
+end
+
 -- (PBEXPORT6, the manager 12 Dec 06:40, from RECHECK2B) PoB's 1.0 data splits each trap gem in two: the THROW
 -- (<X>TrapThrowPlayer, SkillType.ThrowsTrap: castTime, cost, cooldown, storedUses) and the damage the trap triggers
 -- (<X>TrapPlayer, TriggeredByTrap / InbuiltTrigger: no cooldown), the gem's additionalGrantedEffectId<n>. The damage
@@ -6783,7 +6810,39 @@ function bridge.wildwoodSlots()
 	return { active = found ~= nil, slots = found and slots or 0, bonuses = out }
 end
 
--- calcs.perform from PoB's own CalcPerform.lua with only the cap line changed to read charmCap(); loaded once, at the
+-- (MECHR60, FRESH_AUDIT C7; an OVERCOUNT) Umbral Well's Umbral Souls (Abyssal Lich): 1.0 changed what all eight Skeletal
+-- gems give (1.0.0 lines 773-781; KeywordPopups LichSkeletalBuff, game 27491293; the two agree). PoB hard-codes 0.5's
+-- KINDS (CalcPerform 1360-1393) and reads each SIZE from the gem's skeletal_graft_buff_effect_magnitude, which the 1.0
+-- overlay already carries: so a Skeletal Reaver's 20 (Impale Magnitude now) was 20% attack / cast / warcry / reload /
+-- totem speed, x its count. Under the 1.0 rules each soul gives its 1.0 buff instead, written as PoB's own parser writes
+-- the same words (ModCache: "10% increased Block chance", "12% increased Immobilisation buildup", "10% increased Ignite
+-- Magnitude", "Gain 10% of Damage as Extra Cold Damage", ...; Impale Magnitude: ImpaleEffect, read by setImpale; a
+-- Surpassing chance to Pierce: PierceChance, as items14-surpassing-pierce). `size`: 1.0's size, used only when PoB's data
+-- is still 0.5's (no overlay). 0.5's rules: PoB's own branch, unchanged.
+BRIDGE_R10.UMBRAL_SOULS = {
+	SkeletalWarrior = { stat = "BlockChance", kind = "INC", size = 10, words = "%g%% increased Block chance" },
+	SkeletalSniper = { stat = "PierceChance", kind = "BASE", size = 25, words = "+%g%% Surpassing chance to Pierce a target" },
+	SkeletalCleric = { stat = "EnergyShield", kind = "INC", size = 15, words = "%g%% increased maximum Energy Shield" },
+	SkeletalArsonist = { stat = "AilmentMagnitude", kind = "INC", size = 20, keyword = "Ignite", words = "%g%% increased Ignite Magnitude" },
+	SkeletalStormMage = { stat = "ManaRegen", kind = "INC", size = 20, words = "%g%% increased Mana Regeneration Rate" },
+	SkeletalFrostMage = { stat = "DamageGainAsCold", kind = "BASE", size = 10, words = "%g%% of Damage Gained as Extra Cold Damage" },
+	SkeletalBrute = { stat = "EnemyImmobilisationBuildup", kind = "INC", size = 25, words = "%g%% increased Immobilisation buildup" },
+	SkeletalReaver = { stat = "ImpaleEffect", kind = "INC", size = 20, words = "%g%% increased Impale Magnitude" },
+}
+-- Called by the patched perform (installCharmCap) in front of PoB's own list: true when it gave the soul's 1.0 buff
+function BRIDGE_R10.umbralSoul(modDB, variantId, buffValue, count, minionName)
+	local soul = BRIDGE_R10.on() and BRIDGE_R10.UMBRAL_SOULS[variantId]
+	if not soul then
+		return false
+	end
+	local each = BRIDGE_POB_DATA_10 and buffValue or soul.size
+	modDB:NewMod(soul.stat, soul.kind, each * count, "Umbral Well - " .. string.format(soul.words, each) .. " per " .. tostring(minionName),
+		0, soul.keyword and KeywordFlag[soul.keyword] or 0, { type = "GlobalEffect", effectType = "Buff" })
+	return true
+end
+
+-- calcs.perform from PoB's own CalcPerform.lua with only the cap line changed to read charmCap() (and, MECHR60, one
+-- call to umbralSoul put in front of its Umbral Souls list); loaded once, at the
 -- bridge's load (before the bridge wraps calcs.perform), into a table whose misses fall back to PoB's calcs, and only its
 -- perform taken: the module's other functions (and the bridge's wrappers of them, e.g. actionSpeedMod) stay PoB's. A
 -- source without the cap line exactly once keeps PoB's perform (cap 3; logged).
@@ -6807,6 +6866,16 @@ function BRIDGE_R10.installCharmCap()
 		return
 	end
 	src = src:sub(1, at - 1) .. cap:sub(1, -3) .. "BRIDGE_R10.charmCap())" .. src:sub(done + 1)
+	-- (MECHR60) Umbral Well's 1.0 buffs, in front of PoB's 0.5 list (BRIDGE_R10.umbralSoul)
+	local souls = 'if variantId == "SkeletalWarrior" then'
+	local s1, s2 = src:find(souls, 1, true)
+	if s1 and not src:find(souls, s2 + 1, true) then
+		src = src:sub(1, s1 - 1) .. "if BRIDGE_R10.umbralSoul(modDB, variantId, buffValue, count, minionName) then else"
+			.. src:sub(s1)
+		BRIDGE_R10.umbralSoulsPatched = true
+	else
+		engineLog[#engineLog + 1] = "Umbral Well: PoB's list of Umbral Souls not found once; PoB's 0.5 buffs kept (an OVERCOUNT)"
+	end
 	local h1, h2 = src:find(head, 1, true)
 	src = src:sub(1, h1 - 1) .. "local calcs = BRIDGE_R10.charmCapCalcs" .. src:sub(h2 + 1)
 	BRIDGE_R10.charmCapCalcs = setmetatable({ }, { __index = calcs })
@@ -11340,8 +11409,10 @@ end
 -- The boss's own resistances (MECH50; builder/search/bosses.py PRESETS), not PoB's Pinnacle placeholder 50/50/50/0;
 -- by default the invented worst-case pinnacle (MECHD5, the user's decision 12 Nov 2026: each stat the worst of the 12
 -- real presets), its hits per type included. Must equal bosses.config_vars(bosses.DEFAULT) (tests/test_models.py).
+-- (MECHR60: the 1.0 rules' values, Physical 1477 with Kulemak's new slam; under POE2_RULES=0.5 it is 1467, which the
+-- search and baseline.py send themselves: this copy is for a resetConfig that names no boss)
 local BOSS_DEFAULT = { enemyFireResist = 45, enemyColdResist = 45, enemyLightningResist = 45, enemyChaosResist = 25,
-	enemySpeed = 510, cullingStrikeUniqueThreshold = 4.6086, enemyPhysicalDamage = 1467, enemyFireDamage = 8993,
+	enemySpeed = 510, cullingStrikeUniqueThreshold = 4.6086, enemyPhysicalDamage = 1477, enemyFireDamage = 8993,
 	enemyColdDamage = 4059, enemyLightningDamage = 3490, enemyChaosDamage = 1471,
 	-- (MECHC34, R28-11 CD-1..3: the worst case's Armour +80% / Evasion +40% of the level-82 table, no penetration; PoB's
 	-- Pinnacle preset gave 150% / 124.9% (PoE1 bosses' means) and 3% penetration of your elemental resistances)

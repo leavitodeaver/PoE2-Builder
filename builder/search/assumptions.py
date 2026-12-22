@@ -3788,7 +3788,10 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     if clerics is not None:
         revive = models.revive_seconds([s for s in reviving if s.name == clerics[0]],
                                        {models.BUNKER_STAT: getattr(build, "bunker_casts", None)})[0]  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
-        alive = 1 / (1 + deaths(clerics, 0.0) * revive)
+        # (MECHR60) the dead Clerics wait on one timer; other minions' deaths, which hold it up too, not read (LOW, OVER)
+        own_deaths = deaths(clerics, 0.0)
+        many = sum(number(s.summon.get("limit")) for s in reviving if s.name == clerics[0])
+        alive = 1 / (1 + own_deaths * models.shared_wait(many, many * own_deaths, revive))
     boon = any(s.name == models.ALCHEMISTS_BOON for s in found)
     if boon:  # (its per-level share, read only when it's in the build)
         levels = {s["name"]: s.get("levelStats") or {} for s in
@@ -4727,7 +4730,7 @@ def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, 
     """(MECHB83, A47-3; models.raven_flock_model) Spiraling Conspiracy's ravens at their mean over the real fight, in any
     enabled group (the multiplier is the player's: it reaches the flock wherever it is): its level's join interval, the
     boss in your Presence (conditions.boss_in_presence), the fight's seconds (flasks.fight_length), Command: Mad Flight's
-    presses (its press scale x its useRates speed; none pressed: 0), BANK1's carry-in switch (POE2_BANK_CARRY_IN).
+    presses (its press scale x its useRates speed; none pressed: 0), the banks' carry-in switch (bank.CARRY_IN; MECHR60).
     (MECHB113) Gives (Mad Flight's added DPS, mods, notes): the Command's Hits (models.mad_flight_model) at presses the
     flock's own joins allow, whose simulation gives the flock's mean."""
     raw = [s for s in build.call("activeSkills", levelStats=list(models.RAVEN_SKILLS))["skills"]
@@ -4762,7 +4765,11 @@ def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, 
     from builder.search import bosses as bosses_raven
     kills = number(packs_mod.kill_stats(build, getattr(getattr(build.ctx, "request", None), "boss", None)
                                            or bosses_raven.DEFAULT).get(bosses_raven.KILLS_STAT))  # (MECHB109)
-    carry = os.environ.get("POE2_BANK_CARRY_IN", "0") == "1"
+    from builder.search import bank as bank_ravens
+
+    carry = bank_ravens.CARRY_IN  # (MECHR60, FRESH_AUDIT C1: this read its own default "0", raven_flock_model's note)
+    if bank_ravens.RECORD is not None:  # (the play guide's "carried into the boss's area" row names them)
+        bank_ravens.RECORD.append(("ravens", models.RAVEN_CAP, 0.0, 0.0, ""))
     per_power = number(level.get(models.RAVEN_POWER_STAT))
     inside = bool(presence.get("_boss_in_presence"))
     joins = ((1000 / interval if inside else 0.0)
@@ -11858,9 +11865,11 @@ class Assumptions:
             uh_reviving = [s for s in found if s.summon and s.summon.get("persistent")
                            and not number(s.summon.get("duration"))]
             uh_deaths, uh_how = models.minion_deaths(found, main, stats)
+            uh_count = sum(number(s.summon.get("limit")) for s in uh_reviving)
             uh_mods, uh_notes = p5_unholy.unholy_on_revive_model(
-                texts, uh_deaths, sum(number(s.summon.get("limit")) for s in uh_reviving),
-                models.revive_seconds(uh_reviving, stats)[0] if uh_reviving else 0.0, uh_how,
+                texts, uh_deaths, uh_count,
+                models.shared_wait_at(uh_count, uh_deaths, models.revive_seconds(uh_reviving, stats)[0],  # (MECHR60)
+                                      models.companion_count(uh_reviving)) if uh_reviving else 0.0, uh_how,
                 getattr(build, "unholy_might_boxes", None) or (0.0, 0.0))  # (A67-351: Kurgal's boxes, a round behind)
             squall_mods, squall_notes = squall_mods + uh_mods, squall_notes + uh_notes
         weeping_hit = getattr(build, "weeping_selfhit", None)  # (PARSE6: Hand of Weeping Black's raises, a round behind)
@@ -26127,6 +26136,10 @@ class Assumptions:
                              for name, keywords in (("Speed", None), ("WarcrySpeed", ["Warcry"]),
                                                     ("TotemPlacementSpeed", None))]
                 what = f"{value:.3g}% increased Skill Speed"
+            elif kind == "Power" and gem.get("power_inc"):  # (MECHR60: 1.0's, REGULATION_CRIT_INC_STAT's note)
+                if share != on:
+                    mods.append(models.raw_mod("CritChance", "INC", value * (share - on), tag=REGULATION_TAG))
+                what = f"{value:.3g}% increased Critical Hit Chance"
             else:
                 if share != on:
                     more = 100 * ((1 + value * share / 100) / (1 + value * on / 100) - 1)
@@ -31241,33 +31254,27 @@ class Assumptions:
         return out, how + ("; " + said if said else "")
 
     def beast_revive(self, group: int | None) -> float:
-        """(BEAST11) RESUMMON_SECONDS over the beast skill's revival speed (revive_seconds' headline)."""
-        speed = 1.0
+        """(BEAST11) The beast's own revive seconds (models.revive_seconds: its base over its revival speed). (MECHR60, an
+        OVERCOUNT of a Final Gasp beast's hits) A beast is a Companion, on 1.0's own 15 s timer (1.0.0 line 593), as its
+        alive share already read it (MECHB118); this still took 7.5 s, so its 10 s ghost weighed double."""
         try:
-            speed = next((number((e.get("summon") or {}).get("reviveSpeed")) or 1.0
-                          for e in self.build.call("activeSkills")["skills"] if e.get("group") == group
-                          and isinstance(e.get("summon"), dict)), 1.0)
+            beast = next((models.Skill.of(e) for e in self.build.call("activeSkills")["skills"] if e.get("group") == group
+                          and isinstance(e.get("summon"), dict)), None)
         except Exception:  # (a test double with no bridge)
-            pass
-        return models.RESUMMON_SECONDS / max(speed, 1e-6)
+            beast = None
+        if beast is None:  # (not read: a tamed beast is a Companion)
+            return models.COMPANION_REVIVE_SECONDS if rules10.on() else models.RESUMMON_SECONDS
+        return models.revive_seconds([beast])[0]
 
     def final_gasp(self, group: int | None) -> tuple[float, float] | None:
         """(BEAST11; models.final_gasp_alive) (ghost seconds, revive seconds) when group `group`'s beast keeps Final Gasp,
-        else None. Revive: RESUMMON_SECONDS over the beast skill's revival speed (bridge activeSkills summon
-        reviveSpeed; revive_seconds' headline)."""
+        else None. Revive: beast_revive."""
         choice = (getattr(self, "beast_choices", None) or {}).get(group) or {}
         if models.FINAL_GASP_MOD not in list(choice.get("mods") or [])[:models.BEAST_KEEP]:
             return None
         twin = (models.beast_catalog()["mods"].get(models.FINAL_GASP_MOD) or {}).get("twin_stats") or {}
         ghost = number(twin.get(models.FINAL_GASP_STAT)) / 1000
-        speed = 1.0
-        try:
-            speed = next((number((e.get("summon") or {}).get("reviveSpeed")) or 1.0
-                          for e in self.build.call("activeSkills")["skills"] if e.get("group") == group
-                          and isinstance(e.get("summon"), dict)), 1.0)
-        except Exception:  # (a test double with no bridge)
-            pass
-        return ghost, models.RESUMMON_SECONDS / max(speed, 1e-6)
+        return ghost, self.beast_revive(group)
 
     def beast_alive_choices(self) -> list[dict]:
         """(BEAST6) The beast choices in group order, each with its alive share (models.beast_grounds / beast_breaks)."""

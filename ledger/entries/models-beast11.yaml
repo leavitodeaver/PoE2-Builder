@@ -76,8 +76,8 @@
   confidence: "LOW (rows only: the ghost attacking / keeping its auras UNVERIFIED, RESEARCH99 R99-3 (a))"
   notes: >-
     BEAST11 (BEAST10's named model). The player twin's retaliation_godmode_ghost_duration_ms 10000 (daemon
-    NemesisDaemonGodmodeGhostPreload, server-side). Alive share a = T / (T + R) -> (T + 10) / (T + 10 + R), R = 7.5 s over
-    the beast skill's revival speed. AUDIT64 A64-8 (the lower-reading ruling): the HEADLINE keeps the plain alive share
+    NemesisDaemonGodmodeGhostPreload, server-side). Alive share a = T / (T + R) -> (T + 10) / (T + 10 + R), R = the Companions' own
+    timer (15 s in 1.0, MECHR60: it still read 7.5 s; 1.0.0 line 593) over the beast skill's revival speed. AUDIT64 A64-8 (the lower-reading ruling): the HEADLINE keeps the plain alive share
     (the ghost's hits and auras are UNVERIFIED); the ghost attacking / keeping its auras and the revive running during
     it are ROWS in the beast's alive note until RESEARCH99 R99-3 (a) answers.
   sources: ["builder/search/models.py (final_gasp_alive)", "builder/search/assumptions.py (beast_alive, final_gasp, beast_mod_lines)", "tests/test_beast11_coverage.py"]

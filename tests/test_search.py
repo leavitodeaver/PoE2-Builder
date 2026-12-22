@@ -3830,15 +3830,15 @@ def test_life_bars_lengthen_the_fight_and_keep_the_cull_to_the_last_bar():
 
 
 def test_minion_deaths_come_in_waves_under_revival():
-    """MECHC32 (MECHC31's brief item 7; MECHB33's 7.5 s revive): models.minion_deaths' rate N k / (N + T k) comes in waves
-    (N deaths 1 / k s apart, then T s to revive after the last), so buffs on a death and "died Recently" cover the wave
-    plus their duration, not 1 - e^(-rate d): many minions killed fast were an OVERCOUNT, one minion an undercount."""
+    """MECHC32 (MECHC31's brief item 7; MECHB33's 7.5 s revive): models.minion_deaths' rate comes in waves (N deaths
+    1 / k s apart, then all back together: MECHR60's one shared revive timer), so buffs on a death and "died Recently"
+    cover the wave plus their duration, not 1 - e^(-rate d): many minions killed fast were an OVERCOUNT, one an undercount."""
     from builder.search.conditions import CONDITIONS, minion_wave_uptime, onslaught_uptime
 
     n, k, t = 10, 2.0, 7.5
-    rate = n * k / (n + t * k)
+    rate = models.shared_field(n, 0.0, k, t)[0]  # (the build's own kills, any living minion)
     wave = minion_wave_uptime(rate, n, t, 4.0)
-    assert wave == pytest.approx((9 / k + 4) / (n / k + t), abs=0.01)  # (8.5 s covered of a 12.5 s cycle: 68%)
+    assert wave == pytest.approx((9 / k + 4) * rate / n, abs=0.01)  # (8.5 s covered of each n / rate cycle)
     assert wave < 1 - math.exp(-rate * 4)  # (evenly random: 96%)
     one = minion_wave_uptime(1 * 0.5 / (1 + t * 0.5), 1, t, 4.0)  # (one minion, every 9.5 s)
     assert one == pytest.approx(4 / 9.5, abs=0.01) and one > 1 - math.exp(-(1 / 9.5) * 4)

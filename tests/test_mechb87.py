@@ -131,8 +131,8 @@ def test_minion_deaths_and_the_alive_share_take_the_boss_kills_with_rows():
     assert plain[0] == 0.0 and "the boss killing your minions" in plain[1]
     stats = {models.MINION_BOSS_KILLS_STAT: {skeletons.name: (0.05, "five hundredths", {0.0: 0.0, 1.0: 0.1})}}
     rate, how = models.minion_deaths([skeletons, main], main, stats)
-    t = models.revive_seconds([skeletons])[0]
     k = 6 * 0.05
+    t = models.shared_wait(6, k, models.revive_seconds([skeletons])[0])  # (MECHR60: one timer for all)
     assert rate == pytest.approx(min(k, k * 6 / (6 + t * k))) and "the boss's hits" in how
     assert "the boss killing your minions" not in how
     mods, notes = models.minion_alive_model([skeletons, main], main, stats)

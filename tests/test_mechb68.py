@@ -38,7 +38,7 @@ def test_explosive_demise_never_presses_faster_than_its_cast():
     assert models.command_every(arsonist(5.13), models.EXPLOSIVE_DEMISE_COOLDOWN, models.EXPLOSIVE_DEMISE_CAST) == 1.0
     assert models.demise_most(arsonist(5.13)) == 1.0 and models.demise_most(arsonist(1.5)) == pytest.approx(0.5)
     rate, how = models.minion_deaths([ZOMBIES, arsonist(5.13), SPARK], SPARK, {"Speed": 2.0})
-    assert rate == pytest.approx(9 * 1.0 / (9 + 7.5 * 1.0)) and "every 1.00 s" in how
+    assert rate == pytest.approx(models.shared_field(9, 0.0, 1.0, 7.5)[0]) and "every 1.00 s" in how
 
 
 def test_a_chosen_press_rate_sets_the_deaths_and_every_command_reader():
@@ -46,7 +46,7 @@ def test_a_chosen_press_rate_sets_the_deaths_and_every_command_reader():
     Undeath, different Commands); 0 presses none and says so."""
     slow = arsonist(5.13, 0.25)
     rate, how = models.minion_deaths([ZOMBIES, slow, SPARK], SPARK, {"Speed": 2.0})
-    assert rate == pytest.approx(9 * 0.25 / (9 + 7.5 * 0.25)) and "the build's DPS is highest at" in how
+    assert rate == pytest.approx(models.shared_field(9, 0.0, 0.25, 7.5)[0]) and "the build's DPS is highest at" in how
     assert models.command_uses([slow]) == (0.25, ["Explosive Demise every 4 s"])
     never = arsonist(5.13, 0.0)
     rate, how = models.minion_deaths([ZOMBIES, never, SPARK], SPARK, {"Speed": 2.0})
