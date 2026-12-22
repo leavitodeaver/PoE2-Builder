@@ -288,8 +288,10 @@ NULL_TRAP_THROW = "NullTrapThrowPlayer"  # (the skill you press; NullTrapPlayer 
 # (MECHR65, A67-551, an UNDERCOUNT that also never came to rest) The Mana now is weighed: Assumptions.mana_cap publishes what
 # the main has left for its uses, the throws' own Mana put back, and a use's cost (MANA_PAY), so both choices are read from
 # the same state: Shadow Extraction at the uses each one leaves it in time AND in Mana (extraction_paid), the higher taken.
-# Its Backstabs and explosions count at those paid uses too (fewer uses find an Engulf more often, and set off no more
-# explosions than they Consume). LOW: the starting Mana pool isn't in it (the cap spreads it over the fight).
+# The uses weighed are those it has TIME for (extraction_asked): the model's own `uses` hold the last pass's Mana cut
+# already, so either choice read as paid in full, and at 60% less Mana Regeneration the trap was thrown for 11.2 DPS where
+# not throwing it gives 15.9 (real PoB POE2T37259 / 37261). LOW: the starting Mana pool isn't in it (the cap spreads it
+# over the fight).
 MANA_PAY = "null_trap_mana_pay"  # (the build attribute: (Mana a second for the main without the throws, Mana a use))
 
 
@@ -299,6 +301,18 @@ def extraction_paid(build: Any, uses: float, throw_mana: float = 0.0) -> float:
     if uses <= 0 or each <= 0:
         return 1.0
     return max(0.0, min(1.0, (income - max(throw_mana, 0.0)) / (each * uses)))
+
+
+TIME_SHARE = "_main_time_share"  # (the stats key: assumptions.main_time_share without the cost cut)
+
+
+def extraction_asked(build: Any, stats: dict, uses: float) -> float:
+    """(MANA_PAY's note) The uses a second Shadow Extraction has time for, before its Mana cuts them; `uses` (what the model
+    counts, the cut in it) where no Mana was read (extraction_paid weighs none then) or no time share came with the stats."""
+    share = stats.get(TIME_SHARE)
+    if share is None or not (getattr(build, MANA_PAY, None) or (0.0, 0.0))[1] > 0:
+        return uses
+    return max(float(stats.get("Speed") or 0.0) * float(share), uses)
 
 
 THROWS = "null_trap_throws"  # (the build attribute: the throws a second a Shadow Extraction main's model makes and pays, 0
@@ -312,8 +326,7 @@ THROWS = "null_trap_throws"  # (the build attribute: the throws a second a Shado
 # (Search.upkeep_round) charged the time afterwards, by the trap's row (0.77 s) and not the throw's (0.85 s), and never the
 # Mana. Now the model that reads the Engulfs pays for them: each throw's time off the main skill, its Mana through
 # press_charge (assumptions.side_mana_spend, the throw's own cost), or no throw at all where the time costs the main
-# skill more than the Backstabs and explosions give (skills.null_trap_worth; the Mana isn't weighed there: LOW, an
-# OVERCOUNT of the throws' worth where Mana is short). Not thrown, it says nothing to press_charge: ticking the group is
+# skill more than the Backstabs and explosions give (skills.null_trap_worth, the Mana weighed: MANA_PAY's note). Not thrown, it says nothing to press_charge: ticking the group is
 # then the search's own trial (Search.include_in_full_dps), the trap's damage for its time as any other skill's.
 # Another main's readers of the trap (skills.engulf_side_model, a side Shadow Extraction, the Ambush's Darkness) still
 # leave the charge to the kept-up round, as it does for the other cooldown skills it finds used outside Full DPS.

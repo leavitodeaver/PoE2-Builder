@@ -50,9 +50,9 @@ def _alone(monkeypatch):
     monkeypatch.setattr(ps, "extraction_ratios", lambda build: (1.5, 0.545, "stub levels"))
 
 
-def _model(build, speed=0.67):
+def _model(build, speed=0.67, more=None):
     press_charge.reset(build)
-    mods, notes, added = ps.skill_model(build, MAIN, {"Speed": speed, "AverageHit": 35.0})
+    mods, notes, added = ps.skill_model(build, MAIN, {"Speed": speed, "AverageHit": 35.0, **(more or {})})
     time = sum(m["value"] for m in mods if m.get(models.PLAYER_TIME_KEY) == "Null Trap's throws")
     return time, press_charge.own(build, "Null Trap"), added, {n["label"].split("*")[0]: n for n in notes}
 
@@ -97,6 +97,24 @@ def test_the_throws_mana_is_weighed_from_the_same_state(income, thrown):
         again = _model(build)
         assert (round(again[0], 6), round(again[2], 6)) in seen
     assert len(seen) == 1
+
+
+def test_the_mana_is_weighed_on_the_uses_there_is_time_for():
+    """Real PoB (POE2T37261; 60% less Mana Regeneration): 0.673 uses a second at 82 Mana, 18.27 Mana a second, 53 a throw. The
+    model's uses held the last pass's Mana cut (a third of them), so both choices read as paid in full and the trap was
+    thrown for 11.2 DPS where not throwing it gives 15.9."""
+    for cut in (0.33, 0.17, 1.0):
+        build = _Build()
+        setattr(build, dup.MANA_PAY, (18.27, 82.0))
+        time, own, _added, notes = _model(build, speed=0.673, more={"_main_share": cut, dup.TIME_SHARE: 1.0})
+        assert (time, own) == (0, None) and notes["Null Trap thrown for Shadow Extraction's Engulfs"]["value"] == "not thrown"
+        setattr(build, dup.MANA_PAY, (45.8, 82.0))  # (no less Regeneration: thrown, 51.3 DPS against 39.8)
+        assert _model(build, speed=0.673, more={"_main_share": cut, dup.TIME_SHARE: 1.0})[1] is not None
+    build = _Build()
+    assert dup.extraction_asked(build, {"Speed": 2.0, dup.TIME_SHARE: 0.5}, 0.3) == 0.3  # (no Mana read: as before)
+    setattr(build, dup.MANA_PAY, (18.27, 82.0))
+    assert dup.extraction_asked(build, {"Speed": 2.0, dup.TIME_SHARE: 0.5}, 0.3) == 1.0
+    assert dup.extraction_asked(build, {"Speed": 2.0}, 0.3) == 0.3
 
 
 def test_the_paid_share_is_the_income_over_the_uses_cost():

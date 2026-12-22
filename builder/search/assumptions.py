@@ -17416,6 +17416,7 @@ class Assumptions:
             skill_stats = preview_skill_stats(build)
             if getattr(build, "objective", None) is not None:
                 skill_stats["_main_share"] = main_time_share(build, main)
+                skill_stats["_main_time_share"] = main_time_share(build, main, cost=False)  # (duplicity.TIME_SHARE)
             skill_mods, skill_notes, skill_added = preview_skills.skill_model(build, main, skill_stats)
             for note in skill_notes:  # (FIXUP6: a preview model's cut of PoB's own entry, e.g. Death's Dagger)
                 self.cut_entries(note.pop("entry_cut", None) or {})
