@@ -164,3 +164,19 @@ def test_a_sceptres_own_warriors_keep_a_raised_count():
     engine.call("setGemCount", group=group["index"], gem=1, count=4, fields=["SpiritUnreserved"])
     again = next(r for r in engine.call("gemCounts")["rows"] if "Skeletal Warrior" in r["name"])
     assert again["count"] == 4
+
+
+def test_a_raised_count_is_a_step_in_the_play_guide():
+    """(MECHR62, AUDIT108 A67-540: 13 Skeletal Snipers only stand if the player sets 13; the guide didn't say so)"""
+    build = Build(100.0, {"name": "Skeletal Sniper", "each": 10.0, "worth": 2.0, "count": 6},
+                  {"name": "Skeletal Warrior Minion", "each": 10.0, "free": 2, "fresh": 2, "count": 2},
+                  {"name": "Skeletal Arsonist", "each": 10.0})
+    build.objective = SimpleNamespace(dps=lambda stats: 100.0 * build.score)
+    search = SimpleNamespace(build=build, gems=gems_of(build), settle=build.refresh)
+    headline = 100.0 * build.score
+    row, = minion_counts.guide_rows(search, headline)  # (the other two stand at what a fresh gem summons)
+    assert row["play"].startswith('set Skeletal Sniper to 6 minions ("Set Minion Count"') and row["counted"] and row["kind"] == "player"
+    assert row["dps_with"] == headline and row["dps_without"] == headline - 1000.0 and "with 1" in row["play"]
+    assert build.gems[1]["count"] == 6 and 100.0 * build.score == headline  # (put back)
+    quiet, = minion_counts.guide_rows(search, headline, trials=False)
+    assert quiet["change"] == 0.0 and "set Skeletal Sniper to 6 minions" in quiet["play"]

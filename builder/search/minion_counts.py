@@ -105,6 +105,34 @@ def fill(gems: Any, floor: float, snapshot: Any) -> bool:
     return True
 
 
+def guide_rows(search: Any, headline: float, trials: bool = True) -> list[dict]:
+    """(MECHR62, AUDIT108 A67-540) The player's step for every persistent minion gem the build summons more of than a fresh
+    gem does: in game the number is set by hand, so 13 Skeletal Snipers are 1 until the player sets 13. With `trials`,
+    the DPS with that gem left as a fresh one summons (settled, then the build put back)."""
+    build, rows = search.build, []
+    for row in raisable(search.gems):
+        if row["standing"] <= row["fresh"]:
+            continue
+        without = headline
+        if trials:
+            snap = build.snapshot()
+            try:
+                _set(search.gems, row, 1)
+                search.settle()
+                without = build.objective.dps(build.stats)
+            finally:
+                build.restore(snap)
+        rows.append({
+            "var": f"minions:{row['group']}:{row['name']}", "label": f"{row['name']}: set to {row['standing']} minions*",
+            "kind": "player", "counted": True,
+            "play": (f'set {row["name"]} to {row["standing"]} minions ("Set Minion Count" on the skill): a gem you put in '
+                     f"summons {row['fresh']}, and each one more reserves its Spirit again"
+                     + (f". {headline:,.0f} DPS with {row['standing']}, {without:,.0f} with {row['fresh']}" if trials else "")),
+            "dps_with": headline, "dps_without": without,
+            "change": (headline - without) / without if without > 0 else 0.0, "confidence": "modelled"})
+    return rows
+
+
 def refit(gems: Any, again: Any, snapshot: Any) -> bool:
     """`again()` (the persistent rounds, which end in `fill`) with every raised count back at one first; the state as it was
     unless that scores higher. True if it did. With no raised count: just `again()`."""

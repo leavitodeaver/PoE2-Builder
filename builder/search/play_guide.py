@@ -41,7 +41,7 @@ GUIDE_CHAIN = os.environ.get("POE2_PLAY_GUIDE_CHAIN", "0") == "1"
 # stores it only) can set 0. The skipped rows are named in one row so a reader knows.
 WHATIFS_SWITCH = "POE2_PLAY_GUIDE_WHATIFS"
 TRIAL_ROWS = ("seething_pause", "alignment_row", "sigil_row", "raised_row", "orb_near_row", "curse_lapse_row",
-              "last_stand_row", "bank_rows", "steady_rows")
+              "last_stand_row", "bank_rows", "steady_rows", "minion_counts.guide_rows")
 
 
 # (FINALIZE4; BUILDTEST6's bt9 (c), POE2T20611: Smith of Kitava, Rolling Slam) THE GUIDE'S HEADLINE ON THE TRIALS' OWN
@@ -282,6 +282,9 @@ def guide(search: Any, fresh_base: bool | None = None) -> list[dict]:
         rows.append(row)
     if whatifs and (row := raised_row(search, headline)):
         rows.append(row)
+    if getattr(search, "gems", None) is not None:  # (a stand-in search in a test has none)
+        from builder.search import minion_counts  # (MECHR62, A67-540)
+        rows += minion_counts.guide_rows(search, headline, whatifs)
     if row := heavy_stunned_row(search, headline):
         rows.append(row)
     if row := consecrated_row(search, headline):
