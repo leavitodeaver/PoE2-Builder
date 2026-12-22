@@ -22296,12 +22296,13 @@ VOID_ILLUSION_ENTRY = "model-gem27-void-illusion"
 # (VoidIllusionSpawnPlayer) keeps the Cooldown and now says base_deal_no_damage, the explosion (ExplodeVoidIllusionPlayer,
 # baseMultiplier 3.5) says base_skill_show_average_damage_instead_of_dps. The model read the damage from the copy: 0 (an
 # UNDERCOUNT), and a ticked group kept PoB's row, one explosion a second (548 on a bare mace build, an OVERCOUNT). Read by
-# id: {the granted skill: (the copy's id, the explosion's id, its Full DPS row's name, bridge.skillLabel's)}. Shadow
+# id: {the granted skill: (the copy's id, the explosion's id)}. PoB's Full DPS row for it has an EMPTY name ("Explode Void
+# Illusion" is only the bridge's label for it), so it is cut by the skill's own name, as the beams' (POE2T37135). Shadow
 # Illusion (Gloomform's) is the same skill twice over: same Cooldown (4 s), damage and words, plus "The same explosion is
 # also Triggered if you are Hit while Sprinting", which isn't counted (an UNDERCOUNT).
 SHADOW_ILLUSION = "Shadow Illusion"
-ILLUSIONS = {VOID_ILLUSION: ("VoidIllusionSpawnPlayer", "ExplodeVoidIllusionPlayer", "Explode Void Illusion"),
-             SHADOW_ILLUSION: ("ShadowIllusionSpawnPlayer", "ExplodeShadowIllusionPlayer", "Explode Shadow Illusion")}
+ILLUSIONS = {VOID_ILLUSION: ("VoidIllusionSpawnPlayer", "ExplodeVoidIllusionPlayer"),
+             SHADOW_ILLUSION: ("ShadowIllusionSpawnPlayer", "ExplodeShadowIllusionPlayer")}
 VOID_COPY_SECONDS = 2.0  # VoidIllusionSpawnPlayer base_skill_effect_duration 2000 (PoB 0.5 and the 1.0 overlay)
 LINGERING_COPY_SECONDS = 3.0  # LingeringIllusionSpawnPlayer base_skill_effect_duration 3000 (PoB 0.5 and the 1.0 overlay)
 LINGERING_REMNANTS_A_COPY = 1.76  # 1 + its level-20 chance_%_to_create_additional_remnant 76: the FALLBACK only

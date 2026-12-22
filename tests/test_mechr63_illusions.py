@@ -44,13 +44,13 @@ def fight(monkeypatch):
     monkeypatch.setattr(assumptions.rules10, "on", lambda value=None: True)
 
 
-@pytest.mark.parametrize("skill, entry", [(VOID, "Explode Void Illusion"), (SHADOW, "Explode Shadow Illusion")])
-def test_the_1_0_explosion_counts_at_the_destroyed_copies_and_pobs_row_goes(skill, entry):
+@pytest.mark.parametrize("skill", [VOID, SHADOW])
+def test_the_1_0_explosion_counts_at_the_destroyed_copies_and_pobs_row_goes(skill):
     ticked, _, notes = assumptions.void_illusion(Build((*skill, True)), {})
     outside, _, plain = assumptions.void_illusion(Build((*skill, False)), {})
     rate = models.copies_destroyed(4.0, 2.0, 2.0, 4.0, dodge_gap=4.0)
     assert ticked == outside == pytest.approx(400.0 * rate) and 0 < rate < 0.25
-    assert notes[-1]["entry_cut"] == {entry: 400.0} and plain[-1]["entry_cut"] == {}
+    assert notes[-1]["entry_cut"] == {"": 400.0} and plain[-1]["entry_cut"] == {}  # (PoB's row has no name; POE2T37135)
     assert notes[-1]["label"].startswith(skill[0])
 
 

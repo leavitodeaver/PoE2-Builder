@@ -7579,7 +7579,7 @@ def void_illusion(build: Build, stats: dict, main: models.Skill | None = None,
 def _illusion(build: Build, stats: dict, main: models.Skill | None, charged: bool, name: str
               ) -> tuple[float, list[dict], list[dict]]:
     """One of models.ILLUSIONS (void_illusion)."""
-    copy_id, blast_id, entry = models.ILLUSIONS[name]
+    copy_id, blast_id = models.ILLUSIONS[name]
     for group in build.groups():
         if not group["enabled"]:
             continue
@@ -7593,7 +7593,8 @@ def _illusion(build: Build, stats: dict, main: models.Skill | None, charged: boo
                     if models.number(r.get("cooldown")) > 0 or models.number(r.get("speed")) > 0), None)
         if row is None:
             continue
-        blasts = rated([i for i, s in enumerate(skills, 1) if s.get("id") == blast_id])[:1]
+        spots = [i for i, s in enumerate(skills, 1) if s.get("id") == blast_id][:1]
+        blasts = rated(spots)
         hit = blasts[0] if blasts else row
         speed, damage = models.number(hit.get("speed")), models.number(hit.get("TotalDPS"))
         blast = damage / speed if speed > 0 else (damage if blasts else 0.0) or models.number(hit.get("AverageHit"))
@@ -7607,7 +7608,7 @@ def _illusion(build: Build, stats: dict, main: models.Skill | None, charged: boo
                                           main.name if main is not None else "", fight_gap, use_every, where,
                                           rules10.on(),  # (PBEXPORT7: 1.0's copies are Shades)
                                           mechr1.void_shade_seconds(build, row),  # (MECHR4: the Shade's own seconds)
-                                          name, entry if blasts else name)
+                                          name, skills[spots[0] - 1]["name"] if spots else name)  # (its row's: "")
     return 0.0, [], []
 
 
