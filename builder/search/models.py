@@ -37567,7 +37567,10 @@ def glory_gains(events: float, uses: float) -> float:
 GLORY_INSTANCE = {"Ancestral Cry": 8.0, "Apocalypse": 12.0, "Walking Calamity": 10.0, "Skyfall": 20.0,
                   "Starborn Onslaught": 8.0, "Hammer of the Gods": 2.5, "Archon of Chayula": 10.0,
                   "Spear of Solaris": SOLARIS_PULSE_SECONDS,
-                  "Shock and Awe": 10.0, "Nightmare": 15.0}  # (R10 GEMR14: its buff, base_skill_effect_duration 10000; MEDIUM: the buff read as its instance)
+                  "Shock and Awe": 10.0, "Nightmare": 15.0,  # (R10 GEMR14: its buff, base_skill_effect_duration 10000; MEDIUM: the buff read as its instance)
+                  "Sandblast": 10.0}  # (MECHR64: its Sand Disk's life, mechr1.SANDBLAST_INSTANCE's note)
+if os.environ.get("POE2_SANDBLAST_INSTANCE", "1") == "0":
+    GLORY_INSTANCE.pop("Sandblast")
 # (REWORK1, AUDIT87 pass 32's base_skill_effect_duration readers) 1.0.0 line 959: "Hammer of the Gods: Hammerfall duration
 # is now unscalable". The 1.0 export moves its 2500 from base_skill_effect_duration to skill_unscalable_fall_time_ms
 # ("Hammerfall delay is {0} second", hammer_of_the_gods.csd 27335028). So under the 1.0 rules its instance is the base
@@ -37575,7 +37578,7 @@ GLORY_INSTANCE = {"Ancestral Cry": 8.0, "Apocalypse": 12.0, "Walking Calamity": 
 # skipped it already, the same answer; over PoB's 0.5 data under the 1.0 rules it had read PoB's scaled duration).
 GLORY_UNSCALABLE_10 = frozenset({"Hammer of the Gods"})
 GLORY_OWN_DURATION = frozenset({"Walking Calamity", "Apocalypse", "Skyfall", "Starborn Onslaught", "Hammer of the Gods",
-                                "Shock and Awe", "Nightmare"})
+                                "Shock and Awe", "Nightmare", "Sandblast"})
 
 
 def glory_instance(name: str, stats: dict | None = None) -> float:
@@ -38294,6 +38297,8 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
                     continue
                 glory = kept_glory
         held = glory_instance(name, stats)  # (MECHC83: the build's duration where it is the instance)
+        if name == "Sandblast" and main is not None and main.name == name:
+            held = 0.0  # (MECHR64: a main Sandblast's disk isn't modelled, one hit a use; left as before: a named gap)
         every = held + needed / glory
         cooldown = cooldowns.get(name, 0.0)
         if cooldown > every:
@@ -42136,11 +42141,12 @@ ARCHON_BUFF_SECONDS = 10.0  # KeywordPopups Archon: "By default, each Archon Buf
 
 
 def chayulas_will_model(tornado: Skill, archons: float, archons_how: str, duration: float = 0.0,
-                        archon_seconds: float = 0.0, moving: tuple[float, str] = (0.0, "")
-                        ) -> tuple[list[dict], list[dict], set[int]]:
+                        archon_seconds: float = 0.0, moving: tuple[float, str] = (0.0, ""),
+                        without: list[tuple[str, float]] | None = None) -> tuple[list[dict], list[dict], set[int]]:
     """(mods, notes, Full DPS groups): Chayula's Will's attacks a second as its trigger rate, from `archons` (Archon of
     Chayula uses a second, how `archons_how`), the tornado's `duration` (PoB's; 0: its base 8 s), the Archon's own
-    `archon_seconds` (the build's Archon duration; 0: the base 10 s) and the boss preset's `moving` ceiling (a row)."""
+    `archon_seconds` (the build's Archon duration; 0: the base 10 s) and the boss preset's `moving` ceiling (a row).
+    `without` (MECHR64): [(a feeder of its Glory, the Archons a second without its hits)], a row each."""
     seconds = duration if duration > 0 else CHAYULA_TORNADO_SECONDS
     lasts = archon_seconds if archon_seconds > 0 else ARCHON_BUFF_SECONDS
     per_archon = math.floor(lasts / CHAYULA_TORNADO_EVERY + 1e-9)
@@ -42161,6 +42167,13 @@ def chayulas_will_model(tornado: Skill, archons: float, archons_how: str, durati
             "play": ("Become the Archon whenever your Glory is full: each one conjures Chaos tornadoes that chase the "
                      f"boss (without it 0; with it {per_archon} tornadoes an Archon)"),
             "confidence": "MEDIUM-LOW"}
+    if hits > 0 and (fed := [(n, max(0.0, a)) for n, a in without or [] if a < archons * (1 - 1e-6)]):
+        # (MECHR64, the manager 22 Dec 09:50: the refill rests on R88-7's 0.5 video, so what each feeder is worth shows)
+        said = "; ".join(f"without {n} refilling its Glory: {a * per_archon * seconds / CHAYULA_TORNADO_ATTACK:.2f} attacks/s"
+                         + (f" (an Archon every {1 / a:.1f} s, not {1 / archons:.1f} s)" if a > 0 else " (no Archon)")
+                         for n, a in fed)
+        note["basis"] += f"; {said}"
+        note["play"] += f". Stay on the boss between Archons, what still hits it refills your Glory: with all of it {hits:.2f} attacks/s; {said}"
     if hits <= 0 or tornado.group is None:
         return [], [note], set()
     return trigger_rate(CHAYULAS_WILL, hits), [note], {tornado.group}

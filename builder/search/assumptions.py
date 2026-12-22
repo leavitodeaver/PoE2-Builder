@@ -8334,7 +8334,8 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
         pob = sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                   if e.get("name") == mechr1.SANDBLAST)
         hands = mechr1.disk_hands(row)  # (MECHR52 row 3: both weapons a tick while dual wielding)
-        added, note = mechr1.sandblast_disk_model(speed * scale, duration, hit, pob * scale, hands)
+        used, lasts, life_how = mechr1.sandblast_held(build, speed * scale, duration)  # (MECHR64: up only what its Glory pays)
+        added, note = mechr1.sandblast_disk_model(used, lasts, hit, pob * scale, hands, life_how)
         total += added
         notes += [note] if note else []
         # (REFBUILD2 row 2: the disk's Ignite / Bleed at its hits a second; PoB's Sand Disk set row, one hit a use)
@@ -8357,10 +8358,10 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
                 own_stacks[ail] = stacks if stacks > 0 and main_dps >= own[ail] else None
 
         def disk_ailments(uses):
-            return refbuild2.disk_ailment_model(set_row, hands * min(1.0, uses * duration) / mechr1.DISK_HIT_S
+            return refbuild2.disk_ailment_model(set_row, hands * min(1.0, uses * lasts) / mechr1.DISK_HIT_S
                                                 if uses > 0 else 0.0, own, own_stacks)  # (MECHR52: both hands)
 
-        ail_added, ail_note = disk_ailments(speed * scale)
+        ail_added, ail_note = disk_ailments(used)
         total += ail_added
         notes += [ail_note] if ail_note else []
         if models.PLAYER_TIME and mechr1.SANDBLAST in press:
@@ -8377,12 +8378,13 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
             plain = next(iter(build.call("useRates", indices=[group["index"]], actives=[active])["rates"]), None) or {}
             choices = models.press_choices(build)
             asked = conditions_mod.skill_use_rate(plain, dict(choices) if DISK_ASKED_UNGRANTED else choices)[0]
-            pay = mechr1.sandblast_disk_model(asked, duration, hit, pob * asked / speed if speed > 0 else 0.0, hands)[0]
+            asked = mechr1.sandblast_held(build, asked, duration)[0]  # (MECHR64: the press is held to its Glory too)
+            pay = mechr1.sandblast_disk_model(asked, lasts, hit, pob * asked / speed if speed > 0 else 0.0, hands)[0]
             pay += disk_ailments(asked)[0]  # (REFBUILD2 row 2)
             key = (group["index"], "SandblastDisk")
             adds = build.__dict__.setdefault("press_adds_next", {})
             adds[key] = adds.get(key, 0.0) + pay
-            keep = 1.0 / duration if duration > 0 else 0.0
+            keep = 1.0 / lasts if lasts > 0 else 0.0
             if DISK_ASKED_UNGRANTED and pay > 0 and 0 < keep < asked - 1e-9:
                 fed = build.__dict__.setdefault("press_add_uses_next", {})
                 fed[key] = min(fed.get(key, keep), keep)
@@ -14354,7 +14356,8 @@ class Assumptions:
             lasts = models.ARCHON_BUFF_SECONDS * max(0.0, 1 + inputs.total("ArchonDuration") / 100) * expiry
             will_mods, will_notes, chayula_groups = models.chayulas_will_model(
                 tornado, archons, archons_how, models.number((rows or [{}])[0].get("duration")), lasts,
-                bosses.moving_ceiling({"_boss": boss}))  # (the boss preset's moving ceiling, a row: R34-3)
+                bosses.moving_ceiling({"_boss": boss}),  # (the boss preset's moving ceiling, a row: R34-3)
+                getattr(self, "chayula_without", None))  # (MECHR64: rows, without each lasting feeder of its Glory)
             hand_mods, hand_notes = hand_mods + will_mods, hand_notes + will_notes
         if any(s.name == models.ARCHON_OF_CHAYULA for s in found):  # (MECH101, R48-12: the Archon's 20% more)
             self.glory_caps()
@@ -19387,6 +19390,18 @@ class Assumptions:
             # its Glory pays for. A REQUIRED Archon (in Full DPS, so press_model's) nothing pressed gave it all for 0 s.
             share, why = self.press_share(models.ARCHON_OF_CHAYULA, most[0])
             self.chayula = (most[0] * share, most[1] * share, most[2] * share, most[3] + why)
+            # (MECHR64, the manager 22 Dec 09:50) the Archons a second without each lasting feeder's hits (rows)
+            given, self.chayula_without = self.glory_stats(stats, main), []
+            fed = given.get(models.GLORY_ROWS) or []
+            for lone, words in ((models.CHAYULAS_WILL, "its own tornadoes' hits"), (mechr1.SANDBLAST, "Sandblast's Sand Disk")):
+                if any(r.get("name") == lone for r in fed):
+                    less = models.glory_plan([models.ARCHON_OF_CHAYULA], {**given, models.GLORY_ROWS: [
+                        r for r in fed if r.get("name") != lone]}, main, skills, texts)[0]
+                    slow = models.chayula_cycle(less.get(models.ARCHON_OF_CHAYULA, (0.0, 0.0))[0], inputs.total("ArchonDuration"),
+                                                inputs.total("ArchonRecovery"), conditions_mod.buff_expiry(texts)[0],
+                                                inputs.has("ArchonNoRecovery"))
+                    self.chayula_without.append((words, slow[0] * share))
+        build.glory_pays = {name: uses for name, (uses, _how) in out.items()}  # (MECHR64: mechr1.sandblast_held's cap)
         return out
 
     def glory_made(self) -> dict[str, tuple[float, str]]:
@@ -25478,8 +25493,13 @@ class Assumptions:
         except Exception:  # (a stand-in build in a unit test)
             raw = []
         out: dict[str, float] = {}
+        build.sandblast_life = None
         for s in raw:
             name = s["name"]
+            if name == mechr1.SANDBLAST:  # (MECHR64: its disk's life, mechr1.SANDBLAST_INSTANCE's note)
+                if name not in out and (life := self._sandblast_life(s.get("group"))) is not None:
+                    out[name], build.sandblast_life = life[0], life
+                continue
             if name in models.GLORY_UNSCALABLE_10 and rules10.on():
                 continue  # (REWORK1, models.GLORY_UNSCALABLE_10: 1.0's Hammerfall can't be scaled: its base instance)
             base = number((s.get("levelStats") or {}).get("base_skill_effect_duration")) / 1000
@@ -25491,6 +25511,28 @@ class Assumptions:
                 out[name] = number(row.get("duration"))
         build.glory_instances = out
         return out
+
+    def _sandblast_life(self, group: int | None) -> tuple[float, str] | None:
+        """(MECHR64, mechr1.SANDBLAST_INSTANCE's note) (seconds, how) one Sandblast disk lasts: PoB's Duration on its Sand
+        Disk set, longer for the build's other Sand Disks (mechr1.sandblast_life); None where it holds no such set."""
+        from builder.preview import buried
+        build = self.build
+        if not mechr1.SANDBLAST_INSTANCE:
+            return None
+        spot = self.skill_spot(group, mechr1.SANDBLAST)
+        labels = next((x.get("statSets") or [] for g in build.groups() if spot and g.get("index") == spot[0]
+                       for x in g.get("skills") or [] if x.get("name") == mechr1.SANDBLAST), [])
+        if "Sand Disk" not in labels:
+            return None
+        row = next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]],
+                                   statSets=[labels.index("Sand Disk") + 1])["rates"]), {}) or {}
+        lasts = number(row.get("duration")) or mechr1.SANDBLAST_SECONDS * (number(row.get("durationMod")) or 1.0)
+        first = build.main_group() or {}
+        mains = [x.get("name") for x in first.get("skills") or []]
+        at = int(first.get("mainActiveSkill") or 1) - 1
+        main = SimpleNamespace(name=mains[at]) if 0 <= at < len(mains) else None
+        stats = dict(getattr(build, "stats", None) or {})
+        return mechr1.sandblast_life(lasts, buried.disk_supply(build, main, stats).makers)
 
     def _glory_feed(self, stats: dict, main_skill) -> dict:
         """(MECHC56) conditions.glory_feed (the other skills' Glory rows, the other groups' buildup, the main skill's

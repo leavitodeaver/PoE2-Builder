@@ -2820,15 +2820,59 @@ def sword_slash_row_hit(row: dict, gems: list[dict]) -> tuple[float, float, str]
 #   the boss: made through the channel, held half of it on average: max(1, floor(n x attack time / 2 / 0.15)) hits.
 SANDBLAST = "Sandblast"
 SANDBLAST_SECONDS = 10.0
+# (MECHR64, the manager 22 Dec 09:50; an OVERCOUNT of the disk's damage, of its Decay ticks and of the Glory they feed) The
+# disk was read up 100% of the fight, "once per its duration, to keep it up". Sandblast is a Glory skill, and "You cannot
+# gain Glory for a Skill while any instance of that Skill is active unless that Skill is a Banner" (KeywordPopups Glory,
+# game-27491293): no Glory toward the next use comes while its disk is up. Its 1.0 record carries no exception stat
+# (active_skill_can_generate_glory_even_if_an_instance_of_this_skill_is_active; checked: every place that stat stands in
+# the 1.0 overlay's skill files: Defiance, Dread and War Banner, Liberator's Chariot; second source poe2db Sandblast, its
+# current entry, 22 Dec: no line lets it gain Glory while the disk is up; the disk as the skill's "instance" is
+# our reading, MEDIUM-HIGH). So a cycle is the disk's life, then the refill (models.GLORY_INSTANCE, glory_plan), and the
+# disk is up life / (life + refill). Its life is longer than its Duration: "Disk gains 10% more duration per 1.0 metre
+# radius of Sand Disks created during effect, up to 100% more" (sandblast statset_1.csd,
+# sand_vortex_duration_+%_final_per_newly_created_disk_radius 10, its maximum 100): the build's other Sand Disks a second
+# (buried.disk_supply: Sand Scour, Gladiator's Prowess, Cyclone from Sand Stance, Sand of the Dunes) x each one's radius as
+# it is made (RESEARCH126's: SAND_DISK_EXPIRY_RADIUS' note; the build's Area of Effect not read: an UNDERCOUNT). No other
+# maker: its plain Duration. Not counted: a Sand Stance variant main's disks and Blade Plunge's (an UNDERCOUNT). A MAIN
+# Sandblast is left as it was (scored one hit a use, its disk not modelled: a named gap, a large UNDERCOUNT).
+# POE2_SANDBLAST_INSTANCE=0: as before.
+SANDBLAST_INSTANCE = os.environ.get("POE2_SANDBLAST_INSTANCE", "1") != "0"
+DISK_MADE_RADIUS = {"Sand Scour": 0.7, "Gladiator's Prowess": 0.7, "Cyclone": 0.9, "Sand of the Dunes": 1.5}
+DISK_EXTENDS_PER_METRE, DISK_EXTENDS_MOST = 0.10, 1.0
+
+
+def sandblast_life(duration: float, makers: list[tuple]) -> tuple[float, str]:
+    """(seconds one Sandblast disk lasts, how) from its Duration and the build's other Sand Disk `makers` [(name, disks a
+    second, how)]: SANDBLAST_INSTANCE's note. The disks made during the longer life count too: D' = D x (1 + 10% x m D')."""
+    d = max(float(duration or 0.0), 0.0)
+    named = [(n, r, DISK_MADE_RADIUS.get(n, 0.7)) for n, r, *_ in makers or [] if r > 0]
+    metres = sum(r * m for _n, r, m in named)
+    if d <= 0 or metres <= 0:
+        return d, "no other Sand Disks made while it is up: its Duration alone"
+    grow = DISK_EXTENDS_PER_METRE * metres * d
+    more = DISK_EXTENDS_MOST if grow >= 1 else min(DISK_EXTENDS_MOST, 1.0 / (1.0 - grow) - 1.0)
+    return d * (1 + more), (f"its {d:.2f} s Duration x {1 + more:.2f}: 10% more a metre of radius of the Sand Disks made "
+                            "while it is up, at most 100% ("
+                            + ", ".join(f"{n} {r:.2f} disks/s of {m:g} m" for n, r, m in named) + ")")
+
+
+def sandblast_held(build, uses: float, duration: float) -> tuple[float, float, str]:
+    """(uses a second at most what its Glory pays for, seconds a use's disk lasts, how) for a Sandblast beside the main, from
+    the last Glory plan (Assumptions.glory_caps: build.glory_pays, build.sandblast_life); as given where none was read."""
+    life = getattr(build, "sandblast_life", None) if SANDBLAST_INSTANCE else None
+    if not life or life[0] <= 0:
+        return uses, duration, ""
+    pays = (getattr(build, "glory_pays", None) or {}).get(SANDBLAST)
+    return (uses if pays is None else min(uses, pays)), life[0], life[1]
 BLADE_PLUNGE = "Blade Plunge"
 PLUNGE_DISKS = 3.0
 
 
-def sandblast_disks(uses: float) -> tuple[float, float, str]:
-    """(Sand Disk hits a second on the boss, 1, how) of Sandblast's disk on you (see above)."""
-    u = max(float(uses or 0.0), 0.0)
-    up = min(1.0, u * SANDBLAST_SECONDS)
-    return up / DISK_HIT_S, 1.0, (f"Sandblast's disk on you {up:.0%} of the fight ({u:.3f} uses/s x 10 s), a hit every "
+def sandblast_disks(uses: float, seconds: float = SANDBLAST_SECONDS) -> tuple[float, float, str]:
+    """(Sand Disk hits a second on the boss, 1, how) of Sandblast's disk on you (see above), each lasting `seconds`."""
+    u, seconds = max(float(uses or 0.0), 0.0), float(seconds or SANDBLAST_SECONDS)
+    up = min(1.0, u * seconds)
+    return up / DISK_HIT_S, 1.0, (f"Sandblast's disk on you {up:.0%} of the fight ({u:.3f} uses/s x {seconds:.4g} s), a hit every "
                                   f"0.15 s on the boss you stand at (LOW)")
 
 
@@ -2874,12 +2918,13 @@ def disk_hands(row: dict | None) -> float:
     return 2.0 if DISK_BOTH_HANDS and (row or {}).get("weapons") == "alternate" else 1.0
 
 
-def sandblast_disk_model(uses: float, duration: float, hit: float, counted: float, hands: float = 1.0
-                         ) -> tuple[float, dict | None]:
+def sandblast_disk_model(uses: float, duration: float, hit: float, counted: float, hands: float = 1.0,
+                         life_how: str = "") -> tuple[float, dict | None]:
     """(added DPS, note or None) for Sandblast's own disk (see above): `uses` its uses a second (the press rate the
     ledger grants), `duration` its Sand Disk's Duration (s, PoB's), `hit` the disk's damage a hit on the boss (PoB's
     TotalDPS / Speed for the Sand Disk set), `counted` what Full DPS already counts for it (its entry x press scale),
-    `hands` (MECHR52: disk_hands) PoB's hits a tick deals: 2 while dual wielding, both weapons a tick."""
+    `hands` (MECHR52: disk_hands) PoB's hits a tick deals: 2 while dual wielding, both weapons a tick. `life_how`
+    (MECHR64, sandblast_held): `duration` is the disk's whole life, worked out so."""
     u, d = max(float(uses or 0.0), 0.0), max(float(duration or 0.0), 0.0)
     one, c = max(float(hit or 0.0), 0.0), max(float(counted or 0.0), 0.0)
     k = max(float(hands or 1.0), 1.0)
@@ -2904,6 +2949,9 @@ def sandblast_disk_model(uses: float, duration: float, hit: float, counted: floa
                   f"{up:.0%} of the fight, {hits:.2f} hits a second on the boss you stand at x {h:,.0f} a hit (PoB's "
                   f"average damage for the set, hit chance in) = {disk:,.1f} DPS, where the press counted {c:,.1f}. LOW-"
                   "MEDIUM: the boss within the disk's radius all the time it is up"
+                  + (f"; the disk's life: {life_how}; no Glory toward the next one comes while it is up (KeywordPopups "
+                     f"Glory), so it is down while its Glory refills; row, up all fight (as read before): "
+                     f"{h / DISK_HIT_S:,.1f} DPS" if life_how else "")
                   + (f"; dual wielding, each tick uses both weapons (sand_disks_use_both_hands_while_dual_wielding, "
                      f"MEDIUM; combined or two hits: LOW-MEDIUM, the same sum): {k:g} x PoB's alternating hit "
                      f"{one:,.0f}; row, one hand a tick (PoB's alternation): {hits * one:,.1f} DPS" if k > 1 else "")),

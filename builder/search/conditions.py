@@ -1775,10 +1775,12 @@ def _glory_lingering(build, found: list, rows: list[dict]) -> list[dict]:
                                                 f"{mechr1.DISK_HIT_S:g} s while it is on you)"}
                     if ticks and r.get("name") == mechr1.SANDBLAST and ticks > number(r.get("hits")) else r for r in rows]
         will = spot[models.CHAYULAS_WILL]
-        if models.WILL_FEEDS_GLORY and will is not None and any(s.name == models.CHAYULAS_WILL for s in found):
+        # (MECHR64, an UNDERCOUNT: the row never came on real PoB) useRates flags a triggered SPELL only, and the tornado is
+        # an Attack: its skill's own flag (activeSkills, by data) is the one to read
+        if models.WILL_FEEDS_GLORY and will is not None and any(s.name == models.CHAYULAS_WILL and s.triggered for s in found):
             row = next(iter(build.call("useRates", indices=[will[0]["index"]], actives=[will[1]])["rates"]), None) or {}
             hits = number(row.get("speed")) * models.hit_fraction(row)
-            if hits > 0 and row.get("triggered"):
+            if hits > 0:
                 types = [t for t in models.DAMAGE_TYPES
                          if max(number(row.get(f"{p}{t}HitAverage")) for p in ("", "MainHand.", "OffHand.")) > 0]
                 rows = [*rows, {"name": models.CHAYULAS_WILL, "index": None, "hits": hits, "attack": True,
@@ -11977,9 +11979,10 @@ def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: se
                  build_lines: list[str], every: dict, choices: dict[str, float] | None = None,
                  marked: tuple | None = None, frozen: tuple | None = None,
                  frenzy: dict[str, tuple[float, str]] | None = None,
-                 sand_left: tuple[float, str] | None = None) -> list[tuple]:
+                 sand_left: tuple[float, str] | None = None, sandblast=None) -> list[tuple]:
     """[(name, Armour broken a second, how)] for the build's other hitting groups (see the note above). `frenzy`:
     {Sand Scour / Gladiator's Prowess: (Frenzy Charges reaching it a second, how)}, its Sand Disks for Eroding Sands
+    (`sandblast`, MECHR64: Sandblast's (uses its Glory pays, seconds a disk lasts) from its uses);
     (MECHR4 row b, mechr1.frenzy_disks). `sand_left`: (Sand Stance entries a second left after the main's, how) for
     a Sword Slash / Perforate / Blade Plunge group beside the main (MECHR5 row 2, mechr1.side_stance_disks). `skills`: the
     bridge's activeSkills entries with levelStats and supportStats (BREAK_STATS, BREAK_MORE_STAT, CANNOT_BREAK) for the
@@ -12029,7 +12032,7 @@ def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: se
         elif names[index][0] == "Sandblast":  # (MECHR4: its disk on you, at its uses)
             from builder.search import mechr1 as eroding_mechr1
 
-            side["_sand_disks"] = eroding_mechr1.sandblast_disks(uses)
+            side["_sand_disks"] = eroding_mechr1.sandblast_disks(*(sandblast(uses) if sandblast else (uses,)))
         elif sand_left is not None and names[index][0] in _mechr1_side_disks():  # (MECHR5 row 2: the entries left)
             from builder.search import mechr1 as eroding_mechr1
 
@@ -21031,6 +21034,8 @@ class Conditions:
 
             if (pin_break := gemr5_bp.breaking_pin(stats, pin_amount, self.build.main_group()))[0] > 0:
                 stats["_pin_break"] = pin_break
+        from builder.search import mechr1 as glory_mechr1
+
         # (MECH89) the other groups' Armour Break, for _armour_broken (break_others): the same rows and hitters
         stats["_break_others"] = break_others(raw["skills"], own_rows, own_groups, hitters,
                                               groups_all.get("mainSocketGroup"),
@@ -21039,7 +21044,9 @@ class Conditions:
                                               stats.get("_mark_break"), stats.get("_brittle_break"),
                                               frenzy={n: charges_reaching(self.build, "Frenzy", n)
                                                       for n in ("Sand Scour", "Gladiator's Prowess") if n in hitters},
-                                              sand_left=getattr(self.build, "sand_left", None)  # (MECHR5 row 2)
+                                              sand_left=getattr(self.build, "sand_left", None),  # (MECHR5 row 2)
+                                              sandblast=lambda u: glory_mechr1.sandblast_held(  # (MECHR64: its Glory's uses)
+                                                  self.build, u, glory_mechr1.SANDBLAST_SECONDS)[:2]
                                               ) if hitters else []
         if beast_breaks := self.beast_break_others(stats):  # (BEAST3: a tamed beast's Armour Break, models.beast_breaks)
             stats["_break_others"] = list(stats["_break_others"]) + beast_breaks

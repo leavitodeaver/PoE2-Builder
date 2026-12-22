@@ -90,8 +90,8 @@ def sandblast_ticks(build: Any, group: dict, position: int, press: dict) -> floa
     uses, _row = assumptions._skill_hits(build, group, position, press, per_hit=False)
     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position], statSets=[at])["rates"]), None) or {}
     chance = models.hit_fraction(_row)
-    lasts = models.number(row.get("duration")) or mechr1.SANDBLAST_SECONDS
-    pressed = uses / chance if chance > 0 else 0.0
+    pressed, lasts, _ = mechr1.sandblast_held(build, uses / chance if chance > 0 else 0.0,  # (MECHR64: its Glory's uses)
+                                              models.number(row.get("duration")) or mechr1.SANDBLAST_SECONDS)
     return min(1.0, pressed * lasts) / mechr1.DISK_HIT_S * mechr1.disk_hands(row) * chance
 
 

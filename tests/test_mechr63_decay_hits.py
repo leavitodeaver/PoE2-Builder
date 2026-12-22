@@ -164,9 +164,10 @@ ARCHON = {"index": 7, "enabled": True, "gems": [{"name": "Archon of Chayula"}],
 
 def _glory_build(will_speed):
     names = ["Tear Through Reality", "Archon of Chayula", models.CHAYULAS_WILL, "Sandblast"]
-    b = Build([MAIN, ARCHON, SAND], {**SAND_RATES, (7, 2, ()): _row(models.CHAYULAS_WILL, will_speed, triggered=True,
-                                                                    ChaosHitAverage=5.0)}, {"Sandblast": 0.05},
-              active=[{"name": n, "attack": True, "disabled": False, "group": 7} for n in names])
+    # (MECHR64: the real rows' shape: useRates flags a triggered Spell only, activeSkills flags the tornado, an Attack)
+    b = Build([MAIN, ARCHON, SAND], {**SAND_RATES, (7, 2, ()): _row(models.CHAYULAS_WILL, will_speed, ChaosHitAverage=5.0)},
+              {"Sandblast": 0.05}, active=[{"name": n, "attack": True, "disabled": False, "group": 7,
+                                            "triggered": n == models.CHAYULAS_WILL} for n in names])
     b.side_rows = [{"name": "Sandblast", "index": 6, "hits": 0.05, "types": ["Chaos"], "how": "Sandblast"}]
     return b
 
