@@ -2986,13 +2986,13 @@ def lifelong_rates(build: Build, skills: list[dict], texts: list[str]) -> dict[s
 
 # (GEMR44, an OVERCOUNT; real PoB POE2T36344 / 36345: Molten Forge in Full DPS beside a main took none of its time)
 # PoB flags a skill triggered by its own effect; the press readers matched that flag to a useRates row by (group, NAME).
-# Nine gems grant a pressed skill and a triggered part of the SAME name: Molten Forge (MoltenForgeFallPlayer, its Anvil
-# triggered) and the thrown Traps (Cluster, Concussive, Electrocution, Fire, Freezing, Null, Poison, Shrapnel: <X>Trap
-# ThrowPlayer, its <X>TrapPlayer triggered), so the throw read as triggered, untriggered_presses found nothing pressed in
-# the group and dropped it: its damage counted, its presses free (checked: every gem of the 1.0 overlay 27491293 whose
-# triggered and untriggered skills share a name, scratch/gemr44/samename.py; Lightning Bolt, Serpent Bearer, Storm Caster,
-# Void Illusion and Wind Wave share one too). Now by the skill's own id; by name only where the group has no untriggered
-# skill of that name.
+# Twelve gems grant a pressed skill and a triggered part of the SAME name: Molten Forge (MoltenForgeFallPlayer, its Anvil
+# triggered), the thrown Traps (Cluster, Concussive, Electrocution, Fire, Freezing, Null, Poison, Shrapnel: <X>Trap
+# ThrowPlayer, its <X>TrapPlayer triggered), Serpent Bearer, Storm Caster and Void Illusion. The press read as triggered,
+# untriggered_presses found nothing pressed in the group and dropped it: its damage counted, its presses free (real PoB
+# POE2T36347 for Molten Forge, Fire Trap and Cluster Trap; the others not measured. checked: each of the 1,326 gems of
+# the 1.0 overlay 27491293 for a triggered and an untriggered granted skill of one name, scratch/gemr44/samegem.py; no
+# second source). Now by the skill's own id; by name only where the group has no untriggered skill of that name.
 def fired_skills(skills: list[dict], items: bool = True) -> set[tuple]:
     """{(group, skill id)} and {(group, name)} of the build's triggered skills (activeSkills rows; `items`: an item line's
     trigger too), without a name an untriggered skill of the same group carries."""
