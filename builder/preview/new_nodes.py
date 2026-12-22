@@ -600,7 +600,11 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
         from builder.search import decay_hits
 
         try:
-            hits, herald_main, side = decay_hits.attack_hits(build, main)
+            # (MECHR64, an OVERCOUNT of the Decay for Soul Extraction: 1.22 hits a second on THE USER's build) without the
+            # Herald's own group, as the gem's reader: its Dreamer's Wrath is pressed about once a fight and priced there
+            own = tuple(g["index"] for g in build.groups() if g.get("enabled", True)
+                        and any(x.get("name") == models.HERALD_OF_CHAYULA for x in g.get("gems") or []))
+            hits, herald_main, side = decay_hits.attack_hits(build, main, own)
         except Exception:  # noqa: BLE001 (a stand-in build with no skill rows: the main skill's hits alone)
             attack = bool(getattr(main, "attack", False))
             herald_main = "herald" in str(getattr(main, "name", "")).lower()

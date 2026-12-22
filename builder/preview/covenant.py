@@ -239,6 +239,34 @@ def native_pin(main: Any, texts: list[str], supports: list[str]) -> str:
     return f"the line '{line}'" if line else ""
 
 
+def side_spell_casts(build: Any, main: Any) -> tuple[float, str]:
+    """(MECHR64) (Spells a second you cast beside the main skill, how): each other enabled group's Spell at its press rate
+    (models.press_use_rate with the search's press choices). Left out: Beidat itself, Persistent Spells (switched on once),
+    what a totem or mine uses for you, and Triggered ones ("Triggering a Skill does not count as using it",
+    KeywordPopups 196; that a Triggered Spell isn't "Cast" either is best judgment, RE-CHECK at 1.0)."""
+    from builder.search import conditions, models
+
+    try:
+        known = conditions.all_gems(build.ctx)
+        spells = {}
+        for group in build.groups():
+            if group.get("enabled") is False or group.get("index") == getattr(main, "group", None):
+                continue
+            for gem in group.get("gems") or ():
+                types = set((known.get(gem.get("name")) or {}).get("skillTypes") or ())
+                if (gem.get("enabled", True) and not gem.get("support") and "Spell" in types
+                        and gem["name"] not in (getattr(main, "name", None), "Covenant of Beidat")
+                        and not types & {"Persistent", "Meta", "UsedByProxy", "RemoteMined", "SummonsTotem"}):
+                    spells.setdefault(group["index"], gem["name"])
+        rows = build.call("useRates", indices=sorted(spells))["rates"] if spells else []
+        choices = models.press_choices(build)
+        found = [(spells.get(r.get("index")) or r.get("name"), models.press_use_rate(r, models.press_choice(r, choices))[0])
+                 for r in rows if not r.get("triggered")]
+    except Exception:  # noqa: BLE001 (a stand-in build: the main skill's casts alone)
+        return 0.0, ""
+    return sum(u for _n, u in found), ", ".join(f"{n} {u:.2f}" for n, u in found if u > 0)
+
+
 def beidat_rows(build: Any, main: Any, stats: dict, recasts: float) -> tuple[list[dict], str]:
     """(mods, how) for Beidat's sacrifice (above) in a build whose main Spell presses it `recasts` times a second."""
     from builder.search import models
@@ -276,6 +304,10 @@ def beidat_rows(build: Any, main: Any, stats: dict, recasts: float) -> tuple[lis
         level = models.granted_level_10(char)
     tribute = tribute_seconds(level)
     rate = models.number((stats or {}).get("Speed"))
+    # (MECHR64, an OVERCOUNT for a build that casts other Spells) "Spells remove a stack when Cast": every Spell of yours
+    # spends them, so an average cast's gain is worked out over all of them; the main skill's casts get that average
+    side, side_how = side_spell_casts(build, main)
+    own, rate = rate, rate + side
     gain, lost, stacks = beidat_sacrifice(1 / recasts, minions, tribute, rate, temporary=temporary)
     lower, _, _ = beidat_sacrifice(1 / recasts, minions, tribute, rate, consumed_counts=False, temporary=temporary)
     pinned = min(max(models.number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), 0.0), 1.0)
@@ -306,7 +338,8 @@ def beidat_rows(build: Any, main: Any, stats: dict, recasts: float) -> tuple[lis
                        for n, c, r, d in temporary])
     return mods, (f"Tribute of Beidat (KeywordPopups BeidatBuff): each cast sacrifices your Undead minions ({who}): "
                   f"{stacks:.3g} stacks a cast on average, lasting {tribute:.1f} s (level {level}); your {main.name}'s "
-                  f"{rate:.2f} casts a second spend one a cast for {TRIBUTE_PER_STACK:g}% per stack: {gain:.2f}% of "
+                  f"{own:.2f} casts a second" + (f" and your other Spells' {side:.2f} ({side_how})" if side > 0 else "")
+                  + f" spend one a cast for {TRIBUTE_PER_STACK:g}% per stack: {gain:.2f}% of "
                   f"Damage gained as extra Physical a cast on average (row, the removed stack not counted: "
                   f"{lower:.2f}%; RE-CHECK at 1.0), against Pinned only: the boss Pinned {pinned:.0%} of the fight "
                   f"(models.immobilised_share) = {gain * pinned:.2f}%; their damage lost while dead: -{lost:,.1f} DPS; "

@@ -23868,8 +23868,10 @@ class Assumptions:
     def queens_procession_built(self, skills: list[dict], texts: list[str]) -> list[dict]:
         """(MECHR8, the manager 16 Dec 18:40) Queen's Procession built by the bridge from Devotion to the King (the 1.0
         overlay's QueensProcessionReservationPlayer): its rows priced from PoB's useRates row of its group
-        (models.queens_procession_priced), the added DPS into self.grant_mods. PoB's group stays out of Full DPS
-        (checked: POE2T30168, fullDPS false, no SkillDPS entry), so nothing of PoB's is counted twice."""
+        (models.queens_procession_priced), the added DPS into self.grant_mods. The bridge leaves PoB's group out of Full
+        DPS (checked: POE2T30168, fullDPS false, no SkillDPS entry), but a loaded code or the finish's include_granted can
+        tick it, and PoB then counts the swarm nonstop beside the main skill, though it only runs while you sprint
+        (MECHR64, an OVERCOUNT: POE2T37144, ticked +94.12 DPS with no cut). So PoB's own entry comes out here."""
         from builder.search.objective import main_dps
 
         spots = [(s.get("group"), i) for i, s in enumerate(skills) if s.get("name") == models.QUEENS_PROCESSION
@@ -23880,6 +23882,7 @@ class Assumptions:
         row = next((r for r in rates if r.get("name") == models.QUEENS_PROCESSION), None)
         if row is None:
             return []
+        self.cut_entries(owned_entry_cuts(self.build, models.QUEENS_PROCESSION, models.QUEENS_PROCESSION))
         stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax"])
         rows = models.queens_procession_model(getattr(getattr(self.build, "ctx", None), "level", 1) or 1, stats,
                                               main_dps(getattr(self.build, "stats", None) or {}), texts, pob_row=row)
