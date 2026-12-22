@@ -6095,8 +6095,19 @@ class Search:
             on_stats = dict(self.build.stats)
             if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise)
                 return
-            for var in missing:
-                cache[var] = _without(self, var, effects[var][1], on_stats, on)[:2]
+            made = {}
+            if side_engines.CURRENT is not None:  # (PERF192 row 4: a settle's own readings on finalize's idle engines too)
+                known = getattr(self, "floors_held", False) or frozenset(live) in self.uptime_floor
+                floors = None if known else tuple(sorted(live))
+                made = self.side_ahead = side_engines.missing(self, effects, missing, floors, on_stats, on)
+            try:
+                for var in missing:
+                    cache[var] = _without(self, var, effects[var][1], on_stats, on)[:2]
+                if made and floors:  # (the floors' all-off reading, made beside them: kept, uptime_floor)
+                    self.floor_without(live, on_stats=on_stats)
+            finally:
+                if made:
+                    self.side_ahead = {}
         factor = 1.0
         flask_part = 1.0  # (FINALIZE11: the flask / charm slots' share of the factor, as weigh_uptimes keeps it)
         ratios = []

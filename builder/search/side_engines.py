@@ -161,6 +161,17 @@ def ahead(search: Any, effects: dict[str, tuple[float, dict]], on_stats: dict, o
     return share(search, jobs, {var: info for var, (_, info) in effects.items()}, on_stats, on)
 
 
+def missing(search: Any, effects: dict[str, tuple[float, dict]], names: list[str], floors: tuple[str, ...] | None,
+            on_stats: dict, on: float) -> dict:
+    """{job: answer} for the readings a settle is about to make itself (Search.follow_uptimes): each effect the line has no
+    ratio for (`names`), and every effect off at once for the defence floors (`floors`, None when they are known); {}
+    with no helper or a single reading. THE USER's build: five effects and the floors in its first settle, 106 CPU s."""
+    if CURRENT is None or not CURRENT.ready():
+        return {}
+    jobs = [("one", (var,)) for var in names] + ([("off", floors)] if floors and len(floors) > 1 else [])
+    return share(search, jobs, {var: info for var, (_, info) in effects.items()}, on_stats, on)
+
+
 def distances(search: Any, candidates: list[float], natural: float) -> dict[float, tuple]:
     """{metres: Search.distance_arm's answer} for the distances choose_distance is about to try, each settled from the state
     as it stands; {} with no helper."""

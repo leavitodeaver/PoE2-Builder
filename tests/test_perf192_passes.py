@@ -137,6 +137,38 @@ def test_a_weighing_reads_what_was_made_ahead_and_drops_it(monkeypatch):
     assert made.side_ahead == {}
 
 
+@pytest.mark.parametrize("helpers", [False, True])
+def test_a_settles_own_readings_go_to_the_idle_engines(monkeypatch, helpers):
+    """Search.follow_uptimes: each effect without a ratio and the floors' all-off reading, asked in one round, then dropped."""
+    effects = {name: (up, {"value": True}) for name, up in (("a", 0.5), ("b", 0.5), ("known", 1.0))}
+    monkeypatch.setattr(inner, "_part_time", lambda search: effects)
+    monkeypatch.setattr(inner, "_models_at_rest", lambda search: 1e6)
+    own, asked = [], []
+    monkeypatch.setattr(inner, "_switch", lambda *a: own.append(a) or None)
+    monkeypatch.setattr(inner, "_apply_to_rest", lambda search: None)
+    monkeypatch.setattr(side_engines, "CURRENT", SimpleNamespace(ready=lambda: ["a helper"]) if helpers else None)
+
+    def share(search, jobs, infos, on_stats, on):
+        asked.extend(jobs)
+        return {job: ((0.6, {}, {}) if job[0] == "one" else {"Life": 7.0}) for job in jobs}
+
+    monkeypatch.setattr(side_engines, "share", share)
+    s = inner.Search.__new__(inner.Search)
+    s.build = SimpleNamespace(stats={"Life": 9.0}, score=0.0, objective=SimpleNamespace(
+        dps=lambda stats: 1e6, score=lambda stats: 1.0, uptime_factor=1.0, flask_uptime_factor=1.0, floor_deltas=[]))
+    s.uptime_cache, s.uptime_floor, s.uptime_groups = {"known": (1.0, {})}, {}, {}
+    s.follow_uptimes()
+    if helpers:
+        assert asked == [("one", ("a",)), ("one", ("b",)), ("off", ("a", "b", "known"))] and not own
+        assert s.uptime_cache["a"][0] == 0.6 and s.build.objective.floor_deltas == [{"Life": -2.0}]
+        assert s.build.objective.uptime_factor == pytest.approx(0.8 * 0.8) and s.side_ahead == {}
+        asked.clear()
+        s.follow_uptimes()
+        assert asked == []  # (every ratio and the floors known: nothing to read)
+    else:
+        assert not asked and own and "side_ahead" not in s.__dict__
+
+
 def test_the_first_press_round_ends_with_the_late_rounds_bound_only_with_its_switch(monkeypatch):
     now = 1000.0
     monkeypatch.setattr(inner.clock, "now", lambda: now)
