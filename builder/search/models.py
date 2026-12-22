@@ -38857,7 +38857,8 @@ def press_use_rate(rate: dict, chosen: float | None = None) -> tuple[float, str,
         real, how, confidence = repeats / cooldown, f"on its {cooldown:.2f} s cooldown", "MEDIUM"
         if (wait := buff_wait(rate)) > 0:  # (MECHR52: BUFF_WAIT)
             how = (f"once each {cooldown:.2f} s: its {cooldown - wait:.2f} s cooldown, which doesn't recover during its "
-                   f"{wait:.2f} s {'in the form' if rate.get(FORM_STINT) else 'buff'} (without the wait: "
+                   f"{wait:.2f} s {'in the form' if rate.get(FORM_STINT) else 'use' if rate.get(FOLLOW_WAIT) else 'buff'} "
+                   "(without the wait: "
                    f"{repeats / (cooldown - wait):.3g} a second)")
     elif duration > 0:
         presses, how = duration_press_rate(rate, chosen)
@@ -38906,6 +38907,11 @@ def press_group_rate(rate: dict, pace: float | None = None, cap: "PressCap | Non
     return real, how, confidence
 
 
+# (MECHR64 row 6: builder/search/follow_ups.py) two useRates row keys: the seconds more a press takes for the skill's second
+# part (Soaring Midnight's slam, Siege of Sands' channel), and the seconds its cooldown waits for the use to end
+FOLLOW_SECONDS, FOLLOW_WAIT = "followSeconds", "followWait"
+
+
 def press_action(rate: dict) -> float:
     """The main skill's time one press of a `useRates` row takes: 1/speed, unless the cooldown capped PoB's speed: then
     its own use time (PoB's HitTime where shorter than the capped interval), else its base cast time.
@@ -38920,15 +38926,16 @@ def press_action(rate: dict) -> float:
     speed, repeats, cooldown = number(rate.get("speed")), number(rate.get("repeats")) or 1.0, number(rate.get("cooldown"))
     if speed <= 0:
         return 0.0
+    more = number(rate.get(FOLLOW_SECONDS))  # (MECHR64: a second part each press goes on to)
     cast_rate = number(rate.get("castRate"))
     if cast_rate > 0:  # (uncapped too: a Warcry's PoB Speed counts the action speed twice, probe POE2T4710: Ancestral
-        return min(1 / speed, 1 / cast_rate)  # Cry, no cooldown, 2.99 s for its 1.55 s WarcryCastTime)
+        return min(1 / speed, 1 / cast_rate) + more  # Cry, no cooldown, 2.99 s for its 1.55 s WarcryCastTime)
     capped = cooldown > 0 and speed >= repeats / cooldown * (1 - 1e-6)
     if not capped:
-        return 1 / speed
+        return 1 / speed + more
     time = number(rate.get("time"))
     uncapped = time if 0 < time < (1 / speed) * (1 - 1e-6) else number(rate.get("castTime"))
-    return min(1 / speed, uncapped)
+    return min(1 / speed, uncapped) + more
 
 
 # (MECHB30, for MECHC26's play-guide row) the switch for "the player casts Spells near the side Orb" (MECHB28's play
@@ -48892,9 +48899,18 @@ PUSTULE_SKILL, PUSTULE_SET, PUSTULE_FUSE = "Poison Spores", "Pustule Explosion",
 # damage target has taken from Poison", RECHECK3E's table PUSTULE_LEVELS_1_0 by the supported gem's level). Over the
 # 0.5 PoB data the bridge still names it Poison Spores / Pustule Explosion (PUSTULE_SKILL), so both names are read.
 PUSTULE_SKILL_1_0 = "Poison Pustule"
-PUSTULE_SKILLS = (PUSTULE_SKILL, PUSTULE_SKILL_1_0, "Toxic Domain", "Toxic Growth")
-PUSTULE_SETS = {"Toxic Growth": "Explosion", PUSTULE_SKILL_1_0: "Poison Pustule"}  # (the others: PUSTULE_SET)
-PUSTULE_TABLE_OF = {PUSTULE_SKILL_1_0: PUSTULE_SKILL}  # (1.0's Pustule reads the Spores' level table)
+# (MECHR64 row 6, the same OVERCOUNT for Toxic Domain, real PoB POE2T37154) 1.0 makes its Pustule a hidden skill too
+# (ToxicDomainPustulePlayer, "Toxic Pustule", its one set "Toxic Pustule"; "your Projectile Attacks Trigger Toxic Pustule on
+# Hit"), so nothing named "Toxic Domain" is on a "Pustule Explosion" set over PoB's 1.0 data: the cap never read it and
+# PoB's own rate stood. The rule holds: "Each enemy can have up to 1 Pustule attached", "Pustule Detonates after 15 seconds"
+# (game-27491293 toxic_domain.csd / toxic_domain_pustule.csd; second source poe2db Toxic_Domain, its current entry, 22 Dec).
+# Its feed (Projectile Attack Hits from inside the Bloom): Assumptions.domain_pustule_feed.
+PUSTULE_DOMAIN_1_0 = "Toxic Pustule"
+PUSTULE_SKILLS = (PUSTULE_SKILL, PUSTULE_SKILL_1_0, "Toxic Domain", PUSTULE_DOMAIN_1_0, "Toxic Growth")
+PUSTULE_SETS = {"Toxic Growth": "Explosion", PUSTULE_SKILL_1_0: "Poison Pustule",
+                PUSTULE_DOMAIN_1_0: PUSTULE_DOMAIN_1_0}  # (the others: PUSTULE_SET)
+PUSTULE_TABLE_OF = {PUSTULE_SKILL_1_0: PUSTULE_SKILL,  # (1.0's Pustule reads the Spores' level table)
+                    PUSTULE_DOMAIN_1_0: "Toxic Domain"}
 PUSTULE_LIMIT = {"Toxic Growth": 5}  # (base, when the bridge gives no pustuleLimit; the others: one per enemy)
 # 1.0 (R10 MECHBB1; 1.0.0 line 903: "Toxic Growth: Now fires 4 Pustules (previously 5) with a limit of 12 (previously
 # 5) ... Quality now grants 0-20% more magnitude of Poisons inflicted (Fires +0-1 Pustule and Limit +0-1 Pustule)":
@@ -49205,7 +49221,8 @@ def pustule_rates_1_0(rates: list[dict], name: str, indices: list[int], groups: 
             levels = [number(g.get("level")) for g in gems if not g.get("support") and number(g.get("level")) > 0]
             level = max(levels) if levels else None
         else:
-            level = next((number(g.get("level")) for g in gems if g.get("name") == name and number(g.get("level")) > 0),
+            own = PUSTULE_TABLE_OF.get(name, name)  # (MECHR64: Toxic Pustule at its Toxic Domain gem's level)
+            level = next((number(g.get("level")) for g in gems if g.get("name") == own and number(g.get("level")) > 0),
                          None)
         out.append(pustule_row_1_0(row, name, int(level) if level else None))
     return out
@@ -53939,6 +53956,8 @@ def buff_wait(rate: dict | None) -> float:
     cooldown doesn't recover during the buff and it has both; a form's stint where form_rows wrote one; else 0."""
     if rate and number(rate.get(FORM_STINT)) > 0 and number(rate.get("cooldown")) > 0:  # (MECHR59: FORM_STINT's note)
         return number(rate.get(FORM_STINT))
+    if rate and number(rate.get(FOLLOW_WAIT)) > 0 and number(rate.get("cooldown")) > 0:  # (MECHR64: follow_ups' note)
+        return number(rate.get(FOLLOW_WAIT))
     if not BUFF_WAIT or not rate or not rate.get("cooldownWaitsBuff") or number(rate.get("cooldown")) <= 0:
         return 0.0
     if FORGE_OWN_RULE and own_wait_rule(rate.get("name"), rate.get("skillId")):  # (MECHR53, A67-508)

@@ -38,6 +38,7 @@ from builder.search import r10_mechb3
 from builder.search import mechr1  # (MECHR1: 1.0 lines nothing read, UI14's sweep)
 from builder.search import persist_press  # (MECHR56: the pressable halves of Persistent gems)
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
+from builder.search import follow_ups  # (MECHR64: a skill's second part PoB counts nonstop)
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
@@ -13080,6 +13081,9 @@ class Assumptions:
                                                                "_parried_seconds": parried_s, "_distance": parry_metres},
                                                  parry_eats, parry_stun, refute_stun, parried_payoff, parry_keep)
             hand_mods, hand_notes = hand_mods + aw_mods, hand_notes + aw_notes
+        hand_notes = hand_notes + follow_ups.ngamahu_flame(self, main, stats, texts)  # (MECHR64: Ashcaller's Spirits)
+        r64_bb_mods, r64_bb_notes = follow_ups.black_powder_blitz(self, texts)  # (MECHR64: Shankgonne's dodge-roll blast)
+        hand_mods, hand_notes = hand_mods + r64_bb_mods, hand_notes + r64_bb_notes
         sos_mods, sos_notes = self.spirits_of_solerai(found, main, stats)  # (GEMR16: Spiritfire at the Spirits made)
         hand_mods, hand_notes = hand_mods + sos_mods, hand_notes + sos_notes
         hand_notes = hand_notes + self.electrocution_trap_rows(found)  # (GEMR16: its secondary explosions, a row)
@@ -16050,7 +16054,7 @@ class Assumptions:
             bell_mods, bell_notes = self.tempest_bell_shockwaves(group, name, [e["text"] for e in source_lines])
             hand_mods, hand_notes = hand_mods + bell_mods, hand_notes + bell_notes
             hit_cut(build, bell_mods, name)
-        spore_mods, spore_notes = self.pustule_cap(found)  # (MECH-B: Poison Spores' one Pustule a fuse, MECHB10)
+        spore_mods, spore_notes = self.pustule_cap(found, main, stats)  # (MECH-B: Poison Spores' one Pustule a fuse, MECHB10)
         hand_mods, hand_notes = hand_mods + spore_mods, hand_notes + spore_notes
         grow_mods, grow_notes = self.pustule_growth(found, [e["text"] for e in source_lines])  # (RAMP14)
         hand_mods, hand_notes = hand_mods + grow_mods, hand_notes + grow_notes
@@ -18304,6 +18308,7 @@ class Assumptions:
         curses |= {r["index"] for r in rates if r["index"] != main and r.get("name") in models.MARKS}
         # (MECHR59) the presses a skill's own model makes and charges, on its row: press_model counts them, never charges them
         press_charge.mark_rows(build, rates, main, COMMAND_NAMES)
+        follow_ups.mark_rows(build, rates, main)  # (MECHR64: a Soaring Midnight's slam, a side Siege's channel)
         for r in rates:  # (MECHR59, A67-513: a Living Bomb seed is replanted as each explodes: one rate for its time,
             # its damage and its Infusions; before, its time and damage went at one cast a 15 s duration, its Infusions at
             # living_bomb_rate, and a rate the search chose above it paid as if each cast exploded)
@@ -19456,7 +19461,25 @@ class Assumptions:
                                       f"{' and '.join(supports)} (its support's Glory): {how}")
         return found
 
-    def pustule_cap(self, found: list["models.Skill"]) -> tuple[list[dict], list[dict]]:
+    def domain_pustule_feed(self, main: "models.Skill | None", stats: dict, fuse: float) -> tuple[list[dict], list[dict]]:
+        """(MECHR64) (mods, notes): 1.0's Toxic Pustule comes from your Projectile Attacks' Hits made inside the Bloom, so
+        a burst each fuse is held to the share of the fight you stand in one (bloom_share) and to the wait for the next
+        such Hit (projectile_attack_hits); no Projectile Attack Hits: none."""
+        name = models.PUSTULE_DOMAIN_1_0
+        inside, bloom_how = self.bloom_share(main)
+        hits, hit_how = self.projectile_attack_hits(stats, main, frozenset({name}))
+        keep = min(inside, 1.0) * fuse / (fuse + 1 / hits) if hits > 0 else 0.0
+        return [models.raw_mod("DPS", "MORE", 100 * (keep - 1), name)], [{
+            "label": f"{name}: attached by your Projectile Attack Hits in the Bloom*", "value": f"x{keep:.3f}",
+            "confidence": "MEDIUM",
+            "basis": (f"\"while in the Bloom ... your Projectile Attacks Trigger Toxic Pustule on Hit\": {bloom_how or 'no Bloom'}"
+                      f"; {hits:.2f} Projectile Attack Hits a second ({hit_how or 'none in the build'}), so after a burst the "
+                      f"next Pustule waits {1 / hits:.2f} s" if hits > 0 else
+                      f"your Projectile Attacks' Hits attach the Pustule and the build lands none ({hit_how or 'no Projectile Attack'}): 0"),
+            "play": "Stand in your Toxic Bloom and hit the boss with a Projectile Attack: each Hit attaches a Pustule when it holds none"}]
+
+    def pustule_cap(self, found: list["models.Skill"], main: "models.Skill | None" = None,
+                    stats: dict | None = None) -> tuple[list[dict], list[dict]]:
         """Poison Spores' Pustule Explosion at one a fuse on the boss (models.pustule_cap): PoB's rate for each group's
         Spores skill (useRates with that active skill), and its Detonation Time."""
         mods, notes, by_index, poison = [], [], None, None
@@ -19486,6 +19509,10 @@ class Assumptions:
                                                   NATURES_ARCHON_LIMIT)}
             more, why = models.pustule_cap(rates, name, poison, radius, boss)  # (MECHB70: the boss still there)
             mods, notes = mods + more, notes + why
+            if name == models.PUSTULE_DOMAIN_1_0 and stats is not None:  # (MECHR64: its feed)
+                fuses = [number(r.get("detonationTime")) for r in rates if number(r.get("detonationTime")) > 0]
+                more, why = self.domain_pustule_feed(main, stats, min(fuses, default=models.PUSTULE_FUSE))
+                mods, notes = mods + more, notes + why
         # (MECHB71, b11: an UNDERCOUNT) a counted Toxic Growth group PoB calculates at its Pustules set: its Explosion
         # from setRates, held as above (models.pustule_explosion_added), added beside PoB
         for skill in found:
@@ -29798,9 +29825,23 @@ class Assumptions:
             else:
                 if parent in scales and number(scales[parent]) < 1:
                     partial.append(parent)
-                continue
+                if not any(follow_ups.second_part(k["name"]) for k in group["skills"][1:]):
+                    continue
+                keep, why = 1.0, f"{parent} is used as often as PoB counts it"  # (MECHR64: only its second part below)
             for position, child in enumerate(group["skills"][1:], start=2):
                 if child.get("disabled") or child["name"] == parent:
+                    continue
+                # (MECHR64: follow_ups' note) a second part (Embrace The Fall, a side Siege's Sand Dash) comes once a use
+                # of its maker, not at the maker's share of PoB's own nonstop rate for it
+                if keep > 0 and (r64 := follow_ups.child_keep(build, group, child["name"], keep, bool(group.get("main")))):
+                    dps = number((build.call("useRates", indices=[group["index"]], actives=[position])["rates"] or [{}])[0]
+                                 .get("TotalDPS"))
+                    if dps > 0 and r64[0] < 1:
+                        into = cuts if group.get("main") else side_cuts
+                        into[child["name"]] = into.get(child["name"], 0.0) + dps * (1 - r64[0])
+                        parts.append(f"{child['name']} from {parent}: {dps:,.1f} x {r64[0]:.1%} ({r64[1]})")
+                    continue
+                if keep >= 1:
                     continue
                 if 0 < keep < 1 and child["name"] in (rated or ()):
                     parts.append(f"{child['name']} from {parent}: its own model rates it from {parent}'s real uses "
