@@ -33865,7 +33865,10 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
         return 0.0, ""
     total, parts = 0.0, []
     mine = press_charge.rates(build)  # (MECHR59: the presses each skill's own model makes, its time charged there)
-    for rate in build.call("useRates", indices=indices)["rates"]:
+    # (MECHR62, an OVERCOUNT; press_charge's rule: a press's cost at the presses its time is charged at) the row of the
+    # skill the press model rated, not the selected one: a thrown Trap's group selects its triggered trap, which costs
+    # nothing, so its throws' Mana was free (real PoB POE2T36921: Null Trap 53 a throw, Cluster 107, all read as 0)
+    for rate in (rated_rows(build, indices) if getattr(build, "press_actives", None) else build.call("useRates", indices=indices)["rates"]):
         if field == "lifeCost":  # (R10 MODEL25: a use's Life, PoB's per-second cost over its use speed)
             speed = number(rate.get("speed"))
             cost = number(rate.get("lifePerSecond")) / speed if speed > 0 else 0.0

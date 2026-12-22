@@ -74,3 +74,27 @@ def test_a_disabled_skill_is_passed_over_for_the_one_the_player_presses():
 def test_a_disabled_copy_of_a_pressed_skill_doesnt_hide_it():
     both = [{"group": 2, "name": "Spark", "skillId": "SparkPlayer"}, {"group": 2, "name": "Spark", "skillId": "SparkPlayer", "triggered": True, "disabled": True}]
     assert not fired_skills(both) and not disabled_presses(both)
+
+
+def test_a_throw_pays_its_mana_at_the_presses_it_is_charged(monkeypatch):
+    """(MECHR62, an OVERCOUNT) The trap's own row costs 0, its throw's 53 Mana (POE2T36921): charged once the press model rates the throw."""
+    from types import SimpleNamespace
+
+    import pytest
+
+    from builder.search import assumptions
+
+    rows = {1: {"index": 2, "name": "Null Trap", "skillId": "NullTrapPlayer", "manaCost": 0, "speed": 0.2, "cooldown": 5},
+            3: {"index": 2, "name": "Null Trap", "skillId": "NullTrapThrowPlayer", "manaCost": 53, "speed": 0.2, "cooldown": 5}}
+    group = {"index": 2, "enabled": True, "mainActiveSkill": 1, "gems": [{"name": "Null Trap", "enabled": True}], "skills": [{}] * 3}
+
+    def call(method, indices=(), actives=None, **_):
+        return {"groups": [group]} if method == "groups" else {"rates": [rows[(actives or [1])[0]]] if indices else []}
+
+    monkeypatch.setattr(assumptions.conditions_mod, "skill_use_rate", lambda r, c: (0.2, "its 5.00 s cooldown", ""))
+    build = SimpleNamespace(call=call, groups=lambda: [group], main_group=lambda: {"index": 1, "gems": []})
+    assert assumptions.side_mana_spend(build)[0] == 0.0  # (not pressed: the trap's own row, as before)
+    build.press_actives = {1: 1, 2: 3}
+    spend, how = assumptions.side_mana_spend(build)
+    assert spend == pytest.approx(53 * 0.2) and "Null Trap" in how
+    assert assumptions.side_mana_spend(build, skip=("Null Trap",))[0] == 0.0
