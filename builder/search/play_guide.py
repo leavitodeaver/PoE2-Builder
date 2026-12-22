@@ -150,7 +150,8 @@ def guide(search: Any, fresh_base: bool | None = None) -> list[dict]:
     labels = {c.var: c.label for c in CONDITIONS}
     # (FINALIZE4: the headline re-scored as each trial is, FRESH_BASE_SWITCH; FINALIZE6: `fresh_base` False, finalize's
     # second guide on the delivered state when the first one's re-score moved it, inner.guide_on_delivered)
-    if whatifs_on() and (fresh_base_on() if fresh_base is None else fresh_base):
+    light = getattr(search, "guide_light", False)  # (PERF192 row 5: past the time promise: the rows that re-score nothing)
+    if whatifs_on() and not light and (fresh_base_on() if fresh_base is None else fresh_base):
         build.set_config({})
         search.assumptions.apply()
     headline = build.objective.dps(build.stats)
@@ -160,7 +161,7 @@ def guide(search: Any, fresh_base: bool | None = None) -> list[dict]:
     if base <= 0:
         build.objective.life_factor = factor
         return []
-    whatifs = whatifs_on()  # (MECHC98: WHATIFS_SWITCH's note)
+    whatifs = whatifs_on() and not light  # (MECHC98: WHATIFS_SWITCH's note)
     trials: list[tuple[str, str, str, object, object, bool]] = []  # var, label, kind, trial value, restore value, counted
     weighed = {row["var"] for row in getattr(search, "uptime_rows", [])}  # (their row below: Parried)
     for var, info in (active.items() if whatifs else ()):
@@ -303,8 +304,8 @@ def guide(search: Any, fresh_base: bool | None = None) -> list[dict]:
     if not whatifs:
         rows.append({"var": "", "label": "(what-if rows skipped)", "kind": BUILD, "counted": False, "play": "",
                      "dps_with": headline, "dps_without": headline, "change": 0.0,
-                     "confidence": (f"{WHATIFS_SWITCH}=0: the per-condition trials and the rows that re-score the build "
-                                    f"({', '.join(TRIAL_ROWS)}) weren't run")})
+                     "confidence": (("the run's time limit" if light else f"{WHATIFS_SWITCH}=0") + ": the per-condition trials "
+                                    f"and the rows that re-score the build ({', '.join(TRIAL_ROWS)}) weren't run")})
     after, base = build.objective.dps(build.stats), headline
     if abs(after - base) > 1e-6 * base:  # the switches must leave the build as it was; say so if they didn't
         rows.append({"var": "", "label": "(restore check)", "kind": BUILD, "counted": False, "play": "",

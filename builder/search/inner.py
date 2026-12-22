@@ -11229,7 +11229,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
     rest = None
-    if promise.fired is None:  # (SEARCHB45: the state delivered settled to rest, before anything reads it)
+    # (PERF192 row 5: with deliver_late_on, a state the time promise delivers is settled too, at most DELIVER_LATE_ROUNDS)
+    if promise.fired is None or deliver_late_on():  # (SEARCHB45: the state delivered settled to rest, before anything reads it)
         rest = deliver_at_rest(search, hard, owed(light, "finish pass"), rest_seconds / REAPPLY_ROUNDS,
                                parts.get("uptimes", 0.0) / max(1, finish_here))
         if rest is not None:
@@ -11240,6 +11241,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if promise.go("play guide"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("play guide"):
             play, open_sockets = guide_on_delivered(search, trace, hard)  # (FINALIZE6: the delivered state never changes here)
+    if promise.fired is not None and not play:  # (PERF192 row 5: how to play it, in the rows that re-score nothing)
+        search.guide_light = True
+        try:
+            play, open_sockets = _guide_rows(search)
+        finally:
+            search.guide_light = False
     facts = build.call("facts", fields=RESULT_FIELDS)
     facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]

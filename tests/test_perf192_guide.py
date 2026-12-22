@@ -45,3 +45,29 @@ def test_the_guide_holds_them_only_with_the_switch_and_lets_go_after(monkeypatch
     with pytest.raises(RuntimeError):
         inner._guide_rows(s)
     assert seen == [switch == "1"] and s.floors_held is False
+
+
+def test_past_the_promise_the_guide_keeps_the_rows_that_cost_nothing():
+    """Row 5: a finish the time promise cut still says how to play the build, with no trial and no re-score."""
+    from tests.test_play_guide import search_with
+
+    active = {"enemyDistance": {"label": "Boss distance", "value": 20}}
+    applied = []
+    for light in (False, True):
+        search = search_with({"enemyDistance": 20}, active)
+        search.assumptions = SimpleNamespace(apply=lambda: applied.append(light))
+        search.guide_light = light
+        rows = inner.play_guide.guide(search)
+        assert any(r["var"] == "enemyDistance" for r in rows) is not light
+        said = [r["confidence"] for r in rows if r["label"] == "(what-if rows skipped)"]
+        assert len(said) == light and all(s.startswith("the run's time limit: ") for s in said)
+    assert applied and True not in applied  # (no re-score past the promise)
+
+
+def test_a_cut_finish_is_settled_and_gets_the_light_guide():
+    import inspect
+
+    src = inspect.getsource(inner.finalize_task)
+    assert "if promise.fired is None or deliver_late_on():" in src
+    cut = src.index("if promise.fired is not None and not play:")
+    assert src.index('with promise.stop("play guide")') < cut < src.index("search.guide_light = False") < src.index('facts = build.call("facts"')
