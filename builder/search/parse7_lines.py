@@ -348,7 +348,9 @@ def lucky_deflect_stealth(texts: list[str], chance: float, rating: float, entrie
 # - each hit 90 / 1000 of the Bleed's remaining damage: PoB's Bleed DPS of the main skill x (its duration - the time
 #   since the last hit refreshed it, min(duration, 1 / hits)) (Haemocrystals' reading), x your generic Damage / Physical
 #   and Fragment Skill modifiers (R95-4, as Haemocrystals: Spell-flagged lines not read, lower), less the boss's Armour
-#   (a Physical Hit, at most 75%). Side skills' hits not counted (lower).
+#   (a Physical Hit, at most 75%).
+# (MECHR65, an UNDERCOUNT) "on Hitting" names no skill: your other skills' hits (follow_ups.side_hits, each at its use rate; a
+# totem's left out) Trigger it too, sharing its 0.33 s. The Bleed is still the main skill's, refreshed by its own hits alone.
 BLOOD_MOON = re.compile(r"^Trigger Blood ?Moon Crystals on Hitting a Bleeding and Frozen (?:target|enemy)$", re.I)
 BLOOD_MOON_PERMILLE = 90.0  # level 20 (71 at level 1, +1 a level)
 BLOOD_MOON_COOLDOWN = 0.33
@@ -369,9 +371,10 @@ def blood_moon_reach(boss_radius: float, area_inc: float = 0.0) -> float:
 
 def blood_moon_model(hits: float, bleeding: float, frozen: float, bleed_dps: float, duration: float,
                      boss_radius: float, *, scale: float = 1.0, area_inc: float = 0.0, armour: float = 0.0,
-                     scale_how: str = "") -> tuple[float, list[dict]]:
+                     scale_how: str = "", side: list[tuple[str, float]] = ()) -> tuple[float, list[dict]]:
     """(added DPS, notes): `hits` the main skill's hits a second at its share of the fight, `bleeding` / `frozen` the
-    boss's shares, `bleed_dps` the main skill's Bleed DPS (PoB), `duration` the Bleed's (s)."""
+    boss's shares, `bleed_dps` the main skill's Bleed DPS (PoB), `duration` the Bleed's (s); `side` your other skills'
+    (name, hits a second), which Trigger it too."""
     from builder.search.models import cooldown_trigger_rate
 
     label = "Shattered Moon: Bloodmoon Crystals on the Bleeding and Frozen boss*"
@@ -381,8 +384,9 @@ def blood_moon_model(hits: float, bleeding: float, frozen: float, bleed_dps: flo
                else f"the boss is never both Bleeding ({bleeding:.0%}) and Frozen ({frozen:.0%})")
         return 0.0, [{"label": label, "value": "+0", "confidence": "MEDIUM", "basis": f"{why}: no Crystals, 0",
                       "play": "Bleed and Freeze the boss, then hit it, to fire Bloodmoon Crystals"}]
-    uses = cooldown_trigger_rate(hits, both, BLOOD_MOON_COOLDOWN)
-    upper = cooldown_trigger_rate(hits, min(bleeding, frozen), BLOOD_MOON_COOLDOWN)
+    others = sum(h for _, h in side)
+    uses = cooldown_trigger_rate(hits + others, both, BLOOD_MOON_COOLDOWN)
+    upper = cooldown_trigger_rate(hits + others, min(bleeding, frozen), BLOOD_MOON_COOLDOWN)
     reach = blood_moon_reach(boss_radius, area_inc)
     remaining = max(duration - min(duration, 1.0 / hits), 0.0)
     raw = BLOOD_MOON_PERMILLE / 1000 * bleed_dps * remaining * max(scale, 0.0)
@@ -390,20 +394,21 @@ def blood_moon_model(hits: float, bleeding: float, frozen: float, bleed_dps: flo
     each = raw * (1 - cut)
     dps = uses * reach * each
     return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM",
-                  "basis": (f"{hits:.2f} hits a second on the boss, {both:.0%} of them while it is Bleeding "
+                  "basis": (f"{hits:.2f} hits a second on the boss"
+                            + "".join(f" + {n} {h:.2f}" for n, h in side) + f", {both:.0%} of them while it is Bleeding "
                             f"({bleeding:.0%}) and Frozen ({frozen:.0%}) (taken as independent), at most one use per "
                             f"{BLOOD_MOON_COOLDOWN:g} s: {uses:.3f} uses a second; {reach:.0%} with a Fragment within "
                             f"reach (only one can hit the boss); each {BLOOD_MOON_PERMILLE:g}/1000 of the Bleed's "
                             f"remaining {bleed_dps:,.0f} x {remaining:.2f} s, x{scale:.2f} ({scale_how or 'no modifiers read'}),"
                             f" less {cut:.0%} to the boss's Armour = {each:,.0f}. Row: Bleeding and Frozen always "
                             f"together: {upper * reach * each:,.1f} DPS. PoB maps no damage to the skill (0 before); "
-                            "side skills' hits and Spell-flagged modifiers not read (lower)"),
+                            "Spell-flagged modifiers not read (lower)"),
                   "play": (f"Keep the boss Bleeding and Frozen and hit it: without it +0; with it +{dps:,.1f} DPS")}]
 
 
 def blood_moon_crystals(build, stats: dict, main) -> tuple[float, list[dict]]:
     """(added DPS, notes) for BLOOD_MOON from the build (the gatherer of blood_moon_model's inputs)."""
-    from builder.search import assumptions, bosses, conditions, models, r10_models10
+    from builder.search import assumptions, bosses, conditions, follow_ups, models, r10_models10
 
     sums = ["ModSum:INC:Damage", "ModSum:INC:PhysicalDamage", "ModSum:MORE:Damage", "ModSum:MORE:PhysicalDamage",
             "ModSum:INC:AreaOfEffect"]
@@ -430,4 +435,4 @@ def blood_moon_crystals(build, stats: dict, main) -> tuple[float, list[dict]]:
         armour = max(armour - broken, 0.0) if broken >= 1 else 0.0
     return blood_moon_model(hits, bleeding, frozen, models.number(got.get("BleedDPS")), duration,
                             bosses.hit_radius(stats)[0], scale=scale, area_inc=area, armour=armour,
-                            scale_how=f"+{inc:g}% increased, +{more:g}% more Damage / Physical")
+                            side=follow_ups.side_hits(build), scale_how=f"+{inc:g}% increased, +{more:g}% more Damage / Physical")

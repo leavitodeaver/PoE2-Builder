@@ -128,6 +128,83 @@ def mark_rows(build, rows: list[dict], main_index: int | None) -> None:
             row[models.FOLLOW_WAIT] = plan["use"]
 
 
+# (MECHR65, two UNDERCOUNTS MECHR64 named) The Strikes / Slams you use BESIDE the main skill. Honourbound's Waves of Justice (one
+# a Strike) and its Valour's defence, and Blades of the Blackguard ("Triggered when you use a Slam") read the main skill's
+# uses alone. Each side group's own skill at its use rate (its cooldown, once a duration, or the rate the search chose; no
+# source: 0); not a triggered one ("Triggering a Skill does not count as using it", KeywordPopups Trigger), nor a
+# companion's (conditions.companion_firsts). POE2_SIDE_PRESSES=0: the main's alone, as before.
+SIDE_PRESSES = os.environ.get("POE2_SIDE_PRESSES", "1") != "0"
+
+
+def side_presses(build, want) -> list[tuple[str, float, dict]]:
+    """[(name, uses a second, its useRates row)] of the other groups' own skills that `want`(name) picks (the note above)."""
+    from builder.search import assumptions, conditions
+
+    if not SIDE_PRESSES:
+        return []
+    try:
+        main = build.call("groups").get("mainSocketGroup")
+        groups = [g for g in build.groups() if g.get("enabled") is not False and g["index"] != main]
+        gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
+        theirs = set(conditions.companion_firsts(groups, gems))
+        indices = sorted({g["index"] for g in groups if g["index"] not in theirs
+                          and any(want(s["name"]) for s in g.get("skills") or [])})
+        rows = assumptions.rated_rows(build, indices) if indices else []
+    except (AttributeError, KeyError, TypeError):  # (a stand-in build)
+        return []
+    choices, out = models.press_choices(build), []
+    for row in rows:
+        if row.get("triggered") or row.get("itemTriggered") or not want(str(row.get("name") or "")):
+            continue
+        uses = conditions.skill_use_rate(row, choices)[0]
+        if uses > 0:
+            out.append((str(row["name"]), uses, row))
+    return out
+
+
+def side_hits(build, attacks: bool = False, first_set: bool = False) -> list[tuple[str, float]]:
+    """(MECHR65) [(name, hits a second)] of the hits YOU land beside the main skill: the last resolve's side_hit_rows
+    (build.side_rows: each skill at its use rate x its hit chance; no source, 0), a totem's left out (conditions' _own_side_hits).
+    `attacks`: Attacks alone; `first_set`: not a group used from the second weapon set (its hits are the other weapons')."""
+    rows = list(getattr(build, "side_rows", None) or []) if SIDE_PRESSES else []
+    if not rows:
+        return []
+    try:
+        shown = [s for s in build.call("activeSkills").get("skills") or [] if not s.get("disabled")]
+        off = {g["index"] for g in build.groups() if g.get("set1") is False} if first_set else set()
+    except (AttributeError, KeyError, TypeError):  # (a stand-in build)
+        return []
+    totems = {s.get("group") for s in shown if s.get("byTotem")}
+    kinds = {(s.get("group"), s.get("name")) for s in shown if s.get("attack")}
+    return [(str(r.get("name")), number(r.get("hits"))) for r in rows
+            if number(r.get("hits")) > 0 and r.get("index") not in totems and r.get("index") not in off
+            and (not attacks or (r.get("index"), r.get("name")) in kinds)]
+
+
+def side_strikes(build) -> tuple[float, str]:
+    """(Strikes a second you use beside the main skill, which): side_presses of the skills context.is_strike names."""
+    from builder.search.context import is_strike
+
+    ctx = getattr(build, "ctx", None)
+    found = side_presses(build, lambda name: is_strike(ctx, name)) if ctx is not None else []
+    return sum(u for _, u, _ in found), ", ".join(f"{n} {u:.2f}/s" for n, u, _ in found)
+
+
+def side_slams(build) -> list[tuple[str, float, float]]:
+    """[(name, uses a second, its area's radius in metres)] of the Slams you use beside the main skill."""
+    from builder.search.context import skill_types_of
+
+    ctx = getattr(build, "ctx", None)
+    if ctx is None:
+        return []
+    out = []
+    for name, uses, row in side_presses(build, lambda n: "Slam" in skill_types_of(ctx, n)
+                                        and not {"Triggered", "UsedByTotem"} & set(skill_types_of(ctx, n))):
+        sets = build.call("setRates", index=row["index"], **({"active": row["active"]} if row.get("active") else {})).get("sets") or []
+        out.append((name, uses, max((number(s.get("AreaOfEffectRadius")) for s in sets), default=0.0) / 10))
+    return out
+
+
 def child_keep(build, group: dict, child: str, press: float, main: bool) -> tuple[float, str] | None:
     """(The share of PoB's own entry of a group's second part `child` that the maker's uses make, how), or None where
     `child` isn't one. `press`: the maker's press scale (1 for the main skill). A main Siege's Sand Dash is siege_for's."""

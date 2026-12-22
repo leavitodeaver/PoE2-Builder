@@ -182,6 +182,7 @@ FORMATIVE_LINES = {
 
 # The granted skills' cards (R102-52)
 BLACKGUARD_PCT, BLACKGUARD_RADIUS, BLACKGUARD_MAX, BLACKGUARD_AREA_EACH = 66.0, 1.0, 5, 2.5
+BLACKGUARD_ID = "WeaponmasterTriggeredBladePillarPlayer"
 BLACKGUARD_COOLDOWN, BLACKGUARD_USES = 0.5, 5  # (cooldown 0.5 s, 5 uses: at most 2 triggers a second sustained)
 DUNES_PCT, DUNES_EVERY, DUNES_SECONDS = 47.0, 0.15, 1.4
 REDBLADE_EVERY, SPHERE_SECONDS, LESSON_COOLDOWN = 0.6, 10.0, 6.0
@@ -976,6 +977,30 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
     if alloc["formative"] == "Blades of the Blackguard":
         label = f"Blades of the Blackguard{ASTERISK}"
         triggered, proxy = blackguard_user(build, main.name)
+        from builder.search import follow_ups, mechr1 as bb_mechr1, r10_models10 as bb_r10  # (MECHR7: Boosted Buried Blades)
+
+        bb_lines = bb_r10.build_lines(build)
+        bb_boost, bb_how = bb_mechr1.buried_boost(bb_lines)
+        # (MECHR65, an UNDERCOUNT) the Slams you use beside the main skill Trigger it too, sharing its two Triggers a second
+        slams = follow_ups.side_slams(build)
+        asked = sum(u for _, u, _ in slams) + (uses if "slam" in tags and not triggered else 0.0)
+        room = min(1.0, 1 / BLACKGUARD_COOLDOWN / asked) if asked > 0 else 1.0
+        if slams:
+            bb_pct = granted_pct("Blades of the Blackguard", granted_level_of(build))
+            blade, blade_how = granted_weapon_hit(build, BLACKGUARD_ID, "Blades of the Blackguard", bb_pct,
+                                                  ["Melee", "Area", "Physical"])
+            side_dps, parts = 0.0, []
+            for s_name, s_uses, s_radius in slams:
+                each, s_on = blackguard_dps(s_uses * room, blade, bb_pct, s_radius, boss_radius, bb_pct,
+                                            bb_mechr1.buried_boost_radius(bb_lines))
+                side_dps += each * bb_boost
+                parts.append(f"{s_name} {s_uses:.2f}/s, {s_on:.2f} Blades of its {s_radius:.1f} m area on the boss")
+            added += side_dps
+            notes.append({"label": f"Blades of the Blackguard from your other Slams{ASTERISK}",
+                          "value": f"{side_dps:,.0f} DPS", "confidence": "LOW",
+                          "basis": (f"{'; '.join(parts)}; x{room:.2f} for its Trigger every 0.5 s, shared with the main "
+                                    f"skill's; each Blade {blade:,.0f}: {blade_how}{ASTERISK}"),
+                          "play": f"Slam the boss: Blades of the Blackguard erupt around it{ASTERISK}"})
         if "slam" in tags and triggered:
             # (FIXUP5, AUDIT98 A67-370, an OVERCOUNT) "This Skill is Triggered when you use a Slam" (game 27404403,
             # weaponmaster_triggered_blade_pillar/statset_0.csd, weaponmaster_trigger_buried_blade_on_slam) and
@@ -987,11 +1012,7 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                                     f"Blades, if it has one, not counted){ASTERISK}")})
         elif "slam" in tags:
             radius = models.number(stats.get("AreaOfEffectRadius")) / 10
-            from builder.search import mechr1 as bb_mechr1, r10_models10 as bb_r10  # (MECHR7: Boosted Buried Blades)
-
-            bb_lines = bb_r10.build_lines(build)
-            bb_boost, bb_how = bb_mechr1.buried_boost(bb_lines)
-            dps, on_boss = blackguard_dps(uses, hit, own, radius, boss_radius,
+            dps, on_boss = blackguard_dps(uses * room, hit, own, radius, boss_radius,
                                           granted_pct("Blades of the Blackguard", granted_level_of(build)),
                                           bb_mechr1.buried_boost_radius(bb_lines))  # (MECHR13, B18: 25% increased area)
             dps *= bb_boost
@@ -1008,7 +1029,8 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                                        f"\"you use\" is UNVERIFIED, counted as yours")
         else:
             notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
-                          "basis": f"Triggered by Slams; {main.name} isn't a Slam: 0 (a side Slam's not counted){ASTERISK}"})
+                          "basis": (f"Triggered by Slams; {main.name} isn't a Slam: 0"
+                                    f"{' (your other Slams: the row above)' if slams else ''}{ASTERISK}")})
     elif alloc["formative"] == "Sand of the Dunes":
         heavy, heavy_how = models.heavy_stun_rate(stats)
         dps = dunes_dps(heavy, hit, own, granted_pct("Sand of the Dunes", granted_level_of(build)))

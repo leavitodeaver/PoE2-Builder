@@ -48,7 +48,10 @@ def evasion_chaos_model(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # that factor on the main skill's Bleed Duration (EnemyBleedDuration MORE), which PoB's uptime and roll average then read.
 # The rate is the build's own: the main Attack's hits a second (PoB's HitSpeed or Speed x HitChance), with the weapon's
 # share of them (one weapon: all; two weapons alternating: half each; a skill hitting with both each use: all). MEDIUM:
-# random refreshes; Bleeds from other skills not counted (the lower reading); RE-CHECK at 1.0 whether a refresh also
+# random refreshes; Bleeds from other skills not counted (the lower reading). (MECHR65, an UNDERCOUNT) Your other Attacks' hits
+# with the weapon refresh it too ("Hits have ...", a line of the weapon: follow_ups.side_hits, Attacks used from the first
+# weapon set, the weapon's half of them beside a second one; LOW: which hand a side Attack uses isn't read); a Bleed's own
+# damage is the main skill's still. RE-CHECK at 1.0 whether a refresh also
 # re-applies the Bleed's damage (taken as the duration only, as the line says).
 BLEED_REFRESH = re.compile(r"^Hits have (\d+(?:\.\d+)?)% chance to refresh Bleeding Duration$", re.I)
 BLEED_REFRESH_TAG = "BleedRefresh"
@@ -74,7 +77,8 @@ def bleed_life_factor(rate: float, duration: float, fight: float) -> float:
 
 
 def bleed_refresh_model(lines: list[tuple[str, str]], weapons: set[str], read: dict, main_name: str | None,
-                        attack: bool, fight: float, fight_how: str = "") -> tuple[list[dict], list[dict]]:
+                        attack: bool, fight: float, fight_how: str = "",
+                        side: list[tuple[str, float]] = ()) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for BLEED_REFRESH. `lines`: (source, text) of the build's lines (bridge.sourceLines' "item:<slot>");
     `weapons`: the weapon slots holding a weapon (not a shield, focus or quiver); `read`: PoB's BLEED_REFRESH_FIELDS for
     the main skill WITHOUT this model's mod; `attack`: the main is an Attack; `fight`: the fight's seconds."""
@@ -97,10 +101,12 @@ def bleed_refresh_model(lines: list[tuple[str, str]], weapons: set[str], read: d
         return zero(f"{main_name} inflicts no Bleeding (PoB's BleedDPS 0): nothing to refresh")
     hits = float(read.get("HitSpeed") or read.get("Speed") or 0) * float(read.get("HitChance") or 0) / 100
     both = read.get("DualWieldDoubleHits") is True
-    held = [s for s in WEAPON_SLOTS if s in weapons]
+    wielded = held = [s for s in WEAPON_SLOTS if s in weapons]
     if any(read.get(HAND_OF[s]) is not None for s in held):
         held = [s for s in held if read.get(HAND_OF[s]) is not None]
     rate = sum(hits * (1.0 if (len(held) < 2 or both) else 0.5) * c for s, c in chances.items() if s in held)
+    others = sum(h for _, h in side) * sum(c * (1.0 if len(wielded) < 2 else 0.5) for s, c in chances.items() if s in wielded)
+    rate += others
     factor = bleed_life_factor(rate, duration, fight)
     if factor <= 1.0:
         return zero(f"no refreshing hit with the weapon ({rate:.3f} a second): 0")
@@ -108,7 +114,9 @@ def bleed_refresh_model(lines: list[tuple[str, str]], weapons: set[str], read: d
     return [raw_mod("EnemyBleedDuration", "MORE", round(100 * (factor - 1), 2), main_name, tag=BLEED_REFRESH_TAG)], [{
         "label": label, "value": f"x{factor:.2f} Bleed life", "confidence": "MEDIUM",
         "basis": (f"{main_name}: {hits:.2f} hits a second" + (", the weapon's half of two alternating" if
-                  len(held) == 2 and not both and len(chances) < 2 else "") + f", {rate:.3f} refreshing hits a second; a "
+                  len(held) == 2 and not both and len(chances) < 2 else "")
+                  + (f", your other Attacks ({', '.join(f'{n} {h:.2f}/s' for n, h in side)}) {others:.3f} refreshing hits"
+                     if others > 0 else "") + f", {rate:.3f} refreshing hits a second; a "
                   f"{duration:.1f} s Bleed lives (e^(L D) - 1) / L = {factor * duration:.1f} s on average"
                   + (f" (capped at the fight, {fight:.0f} s: {fight_how})" if capped else "")
                   + ", given to PoB as Bleed Duration, so its uptime and the strongest-Bleed average read it (refreshes "

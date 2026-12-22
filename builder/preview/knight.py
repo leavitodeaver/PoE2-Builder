@@ -1052,13 +1052,17 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     # Honourbound, Oathsworn (valour.honourbound_cycle: the one reading, A67-68 (a))
     consumed = chariot_uses * CHARIOT_GLORY  # (= glory_consumed(build, main.name, stats): one reading, A67-74)
     if "Honourbound" in have:
-        strikes = uses if "strike" in tags else 0.0
+        from builder.search import follow_ups
+
+        side, side_how = follow_ups.side_strikes(build)  # (MECHR65: a side Strike spends Valour and makes a Wave too)
+        strikes = (uses if "strike" in tags else 0.0) + side
         gain, most, fill, held = valour.honourbound_cycle(texts, strikes, consumed, inside)
         waves = strikes if math.isfinite(held) else 0.0
         cycle = fill + held
         how = ("no Valour source (the boss outside your Presence, no Glory consumed): never" if gain <= 0 else
                f"{gain:.2f} Valour a second fills {most:g} in {fill:.1f} s; " + (
-                   f"then {most / VALOUR_PER_STRIKE:g} Strikes at {strikes:.2f}/s spend it in {held:.1f} s"
+                   f"then {most / VALOUR_PER_STRIKE:g} Strikes at {strikes:.2f}/s "
+                   f"{f'({side_how} beside the main skill) ' if side else ''}spend it in {held:.1f} s"
                    if math.isfinite(held) else "no Strike spends it: Honourbound the rest of the fight"))
         # (R10 NEWD4: the damage from GGG's tree export, 80% at L1, was a GAP) a Wave a Strike while Honourbound, at
         # most one every 0.25 s (its cooldown), the weapon's own hit (the Chariot's route)

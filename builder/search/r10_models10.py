@@ -33,11 +33,12 @@ def _num(value: Any) -> float:
 # enters it at the main skill's Critical Hit share (PoB's CritChance, the share of its hits that crit: MEDIUM, an average
 # over hits). Its Freeze / Electrocute Breaks (conditions._armour_break_source's buildup form) aren't Critical Hits but
 # share that one scale: an OVERCOUNT on those, labelled (small: a build breaking by Freeze rarely also crits for it).
-# The other hitting groups' Breaks (break_amount_scale(lines, {})) get none: their crit share isn't read, an UNDERCOUNT.
+# The other hitting groups' Breaks (break_amount_scale(lines, {}) gives none) take it at each one's own crit share in
+# conditions.break_others (MECHR65, an UNDERCOUNT before).
 CRIT_BREAK = re.compile(r"^Critical Hits Break (\d+(?:\.\d+)?)% (increased|reduced) Armour$", re.I)
 
 
-def crit_break_increase(lines: Iterable[str], stats: dict) -> tuple[float, str]:
+def crit_break_increase(lines: Iterable[str], stats: dict, whose: str = "the main skill's") -> tuple[float, str]:
     """(the increase, in %, to add to the Break lines' increase; how) for CRIT_BREAK lines at the main skill's crit share
     (stats["CritChance"], PoB's); 0 without the line or without crits."""
     total = sum(_num(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
@@ -46,10 +47,10 @@ def crit_break_increase(lines: Iterable[str], stats: dict) -> tuple[float, str]:
         return 0.0, ""
     share = min(max(_num(stats.get("CritChance")) / 100, 0.0), 1.0)
     if share <= 0:
-        return 0.0, (f"Critical Hits Break {total:+g}% Armour: the main skill doesn't crit (or isn't read here), so 0 "
+        return 0.0, (f"Critical Hits Break {total:+g}% Armour: {whose} hits don't crit (or aren't read here), so 0 "
                      f"({PREVIEW})")
-    return total * share, (f"{total * share:+.1f}% increased from 'Critical Hits Break {total:+g}% Armour' x the main "
-                           f"skill's {share:.0%} crit chance (an average over its hits; its Freeze / Electrocute Breaks "
+    return total * share, (f"{total * share:+.1f}% increased from 'Critical Hits Break {total:+g}% Armour' x "
+                           f"{whose} {share:.0%} crit chance (an average over its hits; its Freeze / Electrocute Breaks "
                            f"share it, an OVERCOUNT there; {PREVIEW})")
 
 

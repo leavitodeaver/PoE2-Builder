@@ -12814,6 +12814,7 @@ class Assumptions:
                     valour_stats = build.call("stats", fields=["Speed", "HitChance"]) or {}
                     if is_strike(build.ctx, name):  # (FIXUP2: the gem tag or the Strike type, granted Strikes too)
                         valour_strikes = number(models.at_main_share(valour_stats).get("Speed"))
+                    valour_strikes += follow_ups.side_strikes(build)[0]  # (MECHR65: the Knight's Waves read the same)
                     valour_inside = bool(conditions_mod.boss_in_presence(build, None).get("_boss_in_presence", True))
                 except Exception as valour_error:
                     valour_failed = f"{type(valour_error).__name__}: {valour_error}"
@@ -13592,7 +13593,8 @@ class Assumptions:
             p3_fight, p3_fight_how = flasks_mod.fight_length(build) if p3_attack else (0.0, "")
             p3_mods, p3_notes = parse3_lines.bleed_refresh_model(
                 [(e.get("source") or "", e["text"]) for e in source_lines], p3_weapons, p3_read,
-                main.name if main is not None else None, p3_attack, p3_fight, p3_fight_how)
+                main.name if main is not None else None, p3_attack, p3_fight, p3_fight_how,
+                side=follow_ups.side_hits(build, attacks=True, first_set=True) if p3_attack else ())
             hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
         if any(mechr1.DAGGER_DOUBLE.match(t.strip()) for t in texts):  # (MECHR19: its dagger twin, Sharpened Storm)
             dd_mods, dd_notes = mechr1.dagger_double_model(
@@ -17394,8 +17396,12 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + gem2_mods, hand_notes + gem2_notes
             from builder.preview import skills as preview_skills  # (PREVIEW4: Earthrend, Blade of Night, Shade dashes)
 
-            skill_stats = {**build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *preview_skills.FIELDS]))),
-                           "_boss": getattr(build.ctx.request, "boss", None)}
+            # (MECHR65) with IMMOBILISE_FIELDS (the Pin buildup) and dazed_stats: before, these models read the main skill's own
+            # Stuns and Immobilises alone (Engulf's explosions, Rain of Steel, the Dunes' Sand: UNDERCOUNTS beside a side
+            # Stun / Pin source) and none of the cuts on them (a STUN_SETS main's own hits, the Dazed box's real share)
+            skill_stats = {**build.call("stats", fields=list(dict.fromkeys([
+                               *models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS, *preview_skills.FIELDS]))),
+                           **models.dazed_stats(build), "_boss": getattr(build.ctx.request, "boss", None)}
             if getattr(build, "objective", None) is not None:
                 skill_stats["_main_share"] = main_time_share(build, main)
             skill_mods, skill_notes, skill_added = preview_skills.skill_model(build, main, skill_stats)
