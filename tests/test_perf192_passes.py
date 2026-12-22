@@ -1,4 +1,5 @@
 """PERF192: the put-off what-if calculator (POE2_MISC_PASS) and finalize's side engines (POE2_SEARCH_SIDE_ENGINES), no PoB."""
+import inspect
 import threading
 import time
 from types import SimpleNamespace
@@ -266,3 +267,10 @@ def test_neutral_effects_that_moved_are_read_one_by_one(monkeypatch):
 def test_neutral_together_is_off_by_default(monkeypatch):
     monkeypatch.delenv("POE2_SEARCH_NEUTRAL_TOGETHER", raising=False)
     assert not inner.neutral_together_on()
+
+
+def test_the_promise_keeps_the_pressed_state_only_with_press_rates_first():
+    src = inspect.getsource(inner.finalize_task)
+    at = src.index("promise.mark(PROMISE_PRESSED)")
+    assert "if press_first_on():" in src[at - 120:at]
+    assert src.index('with promise.stop("uptimes")') < at < src.index('promise.go("final choices")')

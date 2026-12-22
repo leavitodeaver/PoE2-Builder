@@ -10371,6 +10371,11 @@ PROMISE = os.environ.get("POE2_FINALIZE_PROMISE", "0") == "1"
 # 11.818); THE USER's (POE2T36110) runs 607 s past, which no small grace covers. A time budget, not a game rate.
 PROMISE_GRACE = float(os.environ.get("POE2_FINALIZE_PROMISE_GRACE", "0") or 0.0)
 PROMISE_FINISHED = "finished"  # (the mark finish_to_rest's state takes: it outranks every pre-finish mark)
+# (PERF192 row 5) with the press rates chosen first (press_first_on), one more mark: the state after finalize's own play
+# choices, press rates and exact weighing, before the fills and the finish pass. Taken when it scores above the handed
+# build. PERF191 left it out because a pre-finish state can read above what the finish then reads; its number is
+# labelled as one the finishing pass did not run on, as the handed build's is.
+PROMISE_PRESSED = "press rates chosen and weighed"
 PROMISE_SEARCH_FIELDS = ("uptime_rows", "uptime_cache", "uptime_floor", "uptime_groups", "play_notes", "press_rows",
                          "_weigh_last")
 
@@ -11021,6 +11026,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             own_clock(seen, "uptimes", search.weigh_life)  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
             own_clock(seen, "uptimes", search.weigh_uptimes)  # exact for the finished build
             trace.append(["uptimes", round(build.score, 4)])
+    if press_first_on():  # (PERF192 row 5; inert with the promise off or once it has fired)
+        promise.mark(PROMISE_PRESSED)
     # (FINALIZE8; POE2T20742: unchanged choices wrote no row, so their ~10 s went into the "fillers" reading and
     # "choices" kept its DEFAULT: a row either way, so its cost is recorded)
     if promise.go("final choices"):  # (PERF191 row 3, PROMISE: OFF by default)
