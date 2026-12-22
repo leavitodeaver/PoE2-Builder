@@ -7022,6 +7022,27 @@ HERALD_SIDE_HITS = os.environ.get("POE2_HERALD_SIDE_HITS", "1") != "0"
 HERALD_LIVE_ATTACK = os.environ.get("POE2_HERALD_LIVE_ATTACK", "1") != "0"  # (MECHR50 row 3: the live Attack flag)
 
 
+def herald_explosion_per_decay(build: Build, group: dict | None, level: int = 20) -> tuple[float | None, str]:
+    """(MECHR65 row 3; models.HERALD_EXPLOSION_MODS' note) (damage to the boss a Decay consumed, how): PoB's average hit
+    of Herald of Chayula's Explosion on a flat Chaos base (bridge.flatHitOf), in its own group with its supports, or as a
+    granted skill of its own at `level` (the passive, its skill in no enabled group). (None, "") where PoB gives none."""
+    if not models.HERALD_EXPLOSION_MODS:
+        return None, ""
+    where = {"index": group["index"]} if group is not None else {"level": level}
+    try:
+        row = build.call("flatHitOf", id="HeraldOfChayulaPlayer", label="Explosion", kind="Chaos",
+                         amount=models.HERALD_EXPLOSION_BASE, **where)
+    except Exception:  # noqa: BLE001 (no such calculation: the base alone, said)
+        return None, ""
+    per = models.number((row or {}).get("AverageDamage")) / models.HERALD_EXPLOSION_BASE
+    if per <= 0:
+        return None, ""
+    return per, (f"With the build's own damage modifiers a Decay does {per:.3g} to the boss (PoB's average hit of the "
+                 f"Explosion on its own Chaos base: Chaos, Attack, Area and Herald modifiers, the Herald's supports, its "
+                 f"{models.number(row.get('CritChance')):.3g}% critical chance, the boss's resistance and damage taken; it is "
+                 "an ordinary Hit that rules out only the weapon's damage, MEDIUM-HIGH; its own Ignite isn't counted)")
+
+
 def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
                           forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
     """(PBEXPORT8; added DPS, notes) for a socketed Herald of Chayula beside another main
@@ -7073,12 +7094,15 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
         drains = []
     extra = {**({"drains": drains} if drains else {}), **({"inflicted": inflicted} if inflicted else {}),
              **({"remover_main": True} if main.name in persist_press.DECAY_REMOVERS else {})}
+    per, per_how = herald_explosion_per_decay(build, group, level)  # (MECHR65: the build's own modifiers on it)
+    if per is not None:
+        extra = {**extra, "per_decay": per, "per_how": per_how}
     dps, notes = models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, False, forbidden, herald_main,
                                                     side, **extra)
     # (MECHR56 row 1, persist_press' note; an OVERCOUNT of the main's time, and a button never counted) Dreamer's Wrath's
     # presses: the button and their time off the main. The note's "time_mods" go into the caller's mods.
     if dps > 0 and persist_press.PERSIST_PRESS and notes:
-        fed = dps / (models.HERALD_CHAYULA_PER_DECAY * max(1 - resist / 100, 1e-9))
+        fed = dps / max(models.decay_worth(per, resist), 1e-9)
         press_s, press_how = persist_press.dreamers_wrath_inputs(build, group or {})
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
         try:
@@ -16046,7 +16070,7 @@ class Assumptions:
             hc_resist = models.number((build.call("getConfig")["input"] or {}).get("enemyChaosResist"))
             hc_mods, hc_notes = models.herald_of_chayula_model(
                 main, main.stat_set, sets, hc_decay, "; ".join(hc_how) or "no Decay source in the build", hc_resist,
-                forbidden)
+                forbidden, *herald_explosion_per_decay(build, group))
             hand_mods, hand_notes = hand_mods + hc_mods, hand_notes + hc_notes
             hit_cut(build, hc_mods, main.name)
         mix = next((n for n in hand_notes if n.get("set_shares")), None) if main is not None and group else None

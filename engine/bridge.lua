@@ -13703,6 +13703,93 @@ function bridge.setRates(args)
 	return { sets = sets, chosen = chosen and chosen.label or "" }
 end
 
+-- (MECHR65 row 3; assumptions.herald_explosion_per_decay) one stat set of a skill hit on a base damage of its OWN instead of
+-- the weapon's: Herald of Chayula's Explosion ("Deals 1 Chaos damage per Decay Consumed", "not based on Weapon Damage"),
+-- which PoB scores as a hit of the weapon because its set carries the attack flag. args.id the skill, args.label the set,
+-- args.kind the damage type, args.amount the base; args.index its socket group (its own supports and level), or none: a group
+-- of its own at args.level, taken out again. The set is given PoB's nonWeaponAttack flag for the calculation (Attack and
+-- Area modifiers apply, no weapon damage) and the base after initEnv. Gives AverageDamage, CritChance (or reason). Every
+-- change is put back, as setRates' are.
+function bridge.flatHitOf(args)
+	local calcs = require("Modules.CalcBase")
+	local list, saved = build.skillsTab.socketGroupList, build.mainSocketGroup
+	local id, row, index = args.id, { }, tonumber(args.index)
+	local granted = data.skills[id]
+	local spot, set
+	for k, statSet in ipairs(granted and granted.statSets or { }) do
+		if statSet.label == args.label then
+			spot, set = k, statSet
+		end
+	end
+	if not set then
+		return { reason = "PoB has no such stat set" }
+	end
+	local own
+	if not index then
+		own = { label = args.id, enabled = true, mainActiveSkill = 1, gemList = { { skillId = id, quality = 0,
+			level = tonumber(args.level) or 20, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1,
+			nameSpec = "", statSet = { }, statSetCalcs = { } } } }
+		list[#list + 1] = own
+		index = #list
+	end
+	local group, instance, position = list[index], nil, 1
+	if own then
+		instance = own.gemList[1]
+	else
+		for at, activeSkill in ipairs(group and group.displaySkillList or { }) do
+			if activeSkill.activeEffect.grantedEffect.id == id then
+				instance, position = activeSkill.activeEffect.srcInstance, at
+				break
+			end
+		end
+	end
+	if not instance then
+		return { reason = "the group holds no such skill" }
+	end
+	instance.statSet, instance.statSetCalcs = instance.statSet or { }, instance.statSetCalcs or { }
+	local oldSet, oldCalcs, oldActive = instance.statSet[id], instance.statSetCalcs[id], group.mainActiveSkill
+	local oldFlags, flags = set.baseFlags, { }
+	for flag, on in pairs(oldFlags or { }) do
+		flags[flag] = on
+	end
+	flags.attack, flags.nonWeaponAttack = nil, true
+	local ok, problem = pcall(function()
+		if own then
+			build.skillsTab:ProcessSocketGroup(own)
+		end
+		instance.statSet[id], instance.statSetCalcs[id], group.mainActiveSkill = spot, spot, position
+		build.mainSocketGroup, set.baseFlags = index, flags
+		local env = calcs.initEnv(build, "CALCULATOR", { mainSocketGroup = index })
+		local main = env and env.player.mainSkill
+		if not (main and main.activeEffect.grantedEffect.id == id) then
+			row.reason = "PoB calculated no such skill"
+			return
+		end
+		for _, bound in ipairs({ "Min", "Max" }) do
+			main.skillModList:NewMod(args.kind .. bound, "BASE", tonumber(args.amount) or 0, "Bridge flat hit", 0,
+				KeywordFlag.Attack)
+		end
+		calcs.perform(env, true)
+		for _, field in ipairs({ "AverageDamage", "CritChance", "HitChance" }) do
+			if type(env.player.output[field]) == "number" then
+				row[field] = jsonNumber(env.player.output[field])
+			end
+		end
+	end)
+	set.baseFlags = oldFlags
+	instance.statSet[id], instance.statSetCalcs[id], group.mainActiveSkill = oldSet, oldCalcs, oldActive
+	build.mainSocketGroup = saved
+	for at = #list, 1, -1 do
+		if own and list[at] == own then
+			table.remove(list, at)
+		end
+	end
+	if not ok then
+		row.reason = tostring(problem)
+	end
+	return row
+end
+
 -- MECH-B (models.hazard_early_model): "N% less damage if destroyed within 0.5 seconds by something other than you", a
 -- stat PoB maps to nothing, read from the skill's scored stat set with what keeps the boss from setting it off that
 -- early: the set's arming time, and supports that delay triggering (Controlled Hazard's "can't trigger for N seconds

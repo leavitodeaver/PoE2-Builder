@@ -20998,12 +20998,34 @@ def herald_of_blood_model(main: Skill | None, scored: str | None, sets: list[dic
 # So the Explosion's DPS is the Decay the boss gets a second from the build's own sources, consumed once each
 # (preview.soul.decay_sources, the Acolyte node's Dreamer's Wrath reading in preview/new_nodes.py: WRATH_PER_DECAY 1 a
 # Decay), through the boss's Chaos resistance; PoB's set is scaled to it, held at AILMENT_FLOOR without a source (a
-# DPS line, as Herald of Blood's). Not counted: Attack / Chaos modifiers on the explosion (base only, an UNDERCOUNT, as
-# the preview's), the presses' time (few, each consuming the pool: LOW). A Herald beside another main:
+# DPS line, as Herald of Blood's). Not counted: the presses' time (few, each consuming the pool: LOW). A Herald beside
+# another main:
 # herald_of_chayula_gem_model, with PoB's own Full DPS entry for it cut (MECHR63; POE2T29506 saw none, THE USER's has one).
 HERALD_OF_CHAYULA = "Herald of Chayula"
 HERALD_CHAYULA_ENTRY = "model-pbexport8-herald-of-chayula-explosion"
 HERALD_CHAYULA_PER_DECAY = 1.0  # skill_deal_X_chaos_damage_per_decay_consumed (HeraldOfChayulaExplosionPlayer, 1.0)
+# (MECHR65 row 3, a large UNDERCOUNT: MECHR63's question to RESEARCH) The explosion takes the build's damage modifiers.
+# Its set is an ordinary Attack Hit with a base of its own: it holds global_always_hit, is_area_damage and the skill's own
+# critical chance (7% in the 1.0 file and on poe2db, 22 Dec 2026); the text rules out the WEAPON's damage only ("Explosion
+# damage is not based on Weapon Damage"), and no line of the set, the skill or KeywordPopups Decay shields it from modifiers
+# (checked: herald_of_chayula.lua's every text, HeraldOfChayulaPlayer's both sets, 1.0.0 to 1.0.0C notes; poe2db's
+# card, whose support list holds the crit and "Skills that Hit" supports). Players see it critically hit and Ignite through
+# Benevolence (conquestcapped.com's Acolyte of Decay guide, 22 Dec 2026: "turns that explosion into a huge chaos ignite").
+# So a Decay is worth PoB's own average hit of that set on a base of HERALD_EXPLOSION_BASE Chaos, over that base
+# (bridge.flatHitOf): Chaos, Attack, Area, Herald and Hit modifiers, the Herald group's supports, crits, and the boss's Chaos
+# resistance and damage taken. The base is big (about the Decay one press consumes) so the build's added Attack damage,
+# once a press, stays under 1%. MEDIUM-HIGH that they apply; no in-game number seen (UNVERIFIED). Not counted: the
+# explosion's own Ignite (one Ignite counts, the strongest, and one press a fight holds it one duration: an UNDERCOUNT).
+HERALD_EXPLOSION_MODS = os.environ.get("POE2_HERALD_EXPLOSION_MODS", "1") != "0"
+HERALD_EXPLOSION_BASE = 100000.0
+
+
+def decay_worth(per_decay: float | None, chaos_resist: float) -> float:
+    """Damage to the boss a Decay consumed: PoB's (`per_decay`, HERALD_EXPLOSION_MODS' note), else the base through the
+    boss's Chaos resistance."""
+    if per_decay is not None and number(per_decay) > 0:
+        return number(per_decay)
+    return HERALD_CHAYULA_PER_DECAY * (1 - number(chaos_resist) / 100)
 
 
 # (MECHR58 row 1, AUDIT106's 21 Dec 12:55 leftover; an OVERCOUNT of the Herald's explosions) ONE Decay pool on the boss,
@@ -21041,17 +21063,18 @@ def decay_pool_split(sources: list[tuple[str, float, float]], drains: list[tuple
 
 
 def herald_of_chayula_model(main: Skill | None, scored: str | None, sets: list[dict], decay: float, how: str,
-                            chaos_resist: float = 0.0,
-                            forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                            chaos_resist: float = 0.0, forbidden: set[str] = frozenset(),
+                            per_decay: float | None = None, per_how: str = "") -> tuple[list[dict], list[dict]]:
     """(mods, notes): a Herald of Chayula main's Explosion set scaled from PoB's weapon hit to the Decay it consumes
-    (see above): `decay` the build's Decay a second on the boss (its sources x their share), `how` their words."""
+    (see above): `decay` the build's Decay a second on the boss (its sources x their share), `how` their words,
+    `per_decay` the damage a Decay does with the build's modifiers (HERALD_EXPLOSION_MODS' note), `per_how` its words."""
     if (main is None or main.name != HERALD_OF_CHAYULA or scored != "Explosion" or HERALD_CHAYULA_ENTRY in forbidden
             or not rules10.on()):
         return [], []
     pob = set_dps_unscaled(sets).get(scored, 0.0)
     if pob <= 0:
         return [], []
-    real = max(number(decay), 0.0) * HERALD_CHAYULA_PER_DECAY * (1 - number(chaos_resist) / 100)
+    real = max(number(decay), 0.0) * decay_worth(per_decay, chaos_resist)
     factor = max(real / pob, AILMENT_FLOOR)
     floor = real <= 0
     mods = [raw_mod("DPS", "MORE", 100 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9 else []
@@ -21063,7 +21086,7 @@ def herald_of_chayula_model(main: Skill | None, scored: str | None, sets: list[d
                   f"weapon, set off by Dreamer's Wrath presses (0.5 s; their time not charged, LOW) or an Attack Killing "
                   f"Blow (none on a lone boss): {how}; through the boss's {number(chaos_resist):g}% Chaos resistance: "
                   f"{real:,.1f} DPS" + ("; no Decay source on the boss: held at 1%" if floor else "")
-                  + ". Attack / Chaos modifiers on the explosion not read (an UNDERCOUNT)"),
+                  + (f". {per_how}" if per_how else ". Attack / Chaos modifiers on the explosion not read (an UNDERCOUNT)")),
         "play": (f"Herald of Chayula explodes only on Decay: put Decay on the boss (your other attacks' hits with the "
                  f"Herald up, Contagion, Profane Ritual, Essence Drain) and press Dreamer's Wrath to consume it: with "
                  f"this build's {real:,.0f} DPS; without Decay: 0.")}]
@@ -21084,8 +21107,7 @@ def herald_of_chayula_model(main: Skill | None, scored: str | None, sets: list[d
 # the build's other Decay sources (preview.soul.decay_sources: Contagion, Essence Drain, Profane Ritual), each consumed
 # once by an explosion at HERALD_CHAYULA_PER_DECAY through the boss's Chaos resistance; no attack hits from the main:
 # or any other attack: 0; a main that removes Decay itself: 0 (AUDIT75 A67-120's rule: one Decay pool with Soul Extraction,
-# which is scored only as a Spell main). Not counted: Attack / Chaos modifiers on the explosion (base only: a possible
-# large UNDERCOUNT), the Dreamer's Wrath presses' time (few, each consuming the pool: LOW). LOW.
+# which is scored only as a Spell main). The explosion's damage modifiers: HERALD_EXPLOSION_MODS' note (MECHR65). LOW.
 HERALD_CHAYULA_GEM_ENTRY = "model-pbexport8-herald-of-chayula-gem"
 
 
@@ -21100,13 +21122,15 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
                                 forbidden: set[str] = frozenset(), herald_main: bool = False,
                                 side: list[tuple[str, float]] = (),
                                 drains: list[tuple[str, float, float]] = (), inflicted: float = 0.0,
-                                remover_main: bool = False) -> tuple[float, list[dict]]:
+                                remover_main: bool = False, per_decay: float | None = None,
+                                per_how: str = "") -> tuple[float, list[dict]]:
     """(added DPS, notes) of a socketed Herald of Chayula beside another main (see above): `level` the gem's, `hits`
     the main's non-Herald Attack hits a second on the boss, `other` the build's other Decay sources [(name, Decay a
     second, share on the boss)], `side` (MECHR47, REFBUILD1 row (f)) the build's OTHER non-Herald Attack skills'
     hits a second on the boss [(name, hits)] (THE USER's side Cyclone, "mostly there to build up decay stacks").
     (MECHR63) `inflicted`: the build's summed % increased Decay inflicted (soul.decay_inflicted; `other` has it in
-    already); `remover_main`: the main skill removes Decay itself (Soul Extraction, Soulrend: one pool, A67-120)."""
+    already); `remover_main`: the main skill removes Decay itself (Soul Extraction, Soulrend: one pool, A67-120).
+    (MECHR65) `per_decay`, `per_how`: a Decay's damage with the build's modifiers (HERALD_EXPLOSION_MODS' note)."""
     if not rules10.on() or node_held or HERALD_CHAYULA_GEM_ENTRY in forbidden or main_name == HERALD_OF_CHAYULA:
         return 0.0, []
     label = "Herald of Chayula: Dreamer's Wrath explosions on the boss's Decay*"
@@ -21140,7 +21164,8 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
     if split_how:
         parts += "; " + split_how
     fed = sum(max(number(r), 0.0) * min(max(number(u), 0.0), 1.0) for _n, r, u in sources)
-    dps = fed * HERALD_CHAYULA_PER_DECAY * (1 - number(chaos_resist) / 100)
+    bare = fed * HERALD_CHAYULA_PER_DECAY * (1 - number(chaos_resist) / 100)
+    dps = fed * decay_worth(per_decay, chaos_resist)
     return dps, [{
         "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": HERALD_CHAYULA_GEM_ENTRY,
         "basis": ((f"{main_name} is a Herald: none of the gem's Decay from its hits (AUDIT97 A67-338); "
@@ -21152,8 +21177,9 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
                   f"the build's Decay: {parts}; "
                   f"{fed:,.1f} a second, each consumed once by an explosion (Dreamer's Wrath, 0.5 s presses, their "
                   f"time not charged) at {HERALD_CHAYULA_PER_DECAY:g} Chaos per Decay (not based on the weapon) "
-                  f"through the boss's {number(chaos_resist):g}% Chaos resistance. Not counted: Attack / Chaos modifiers on the "
-                  "explosion (an UNDERCOUNT). PoB's own Full DPS entry for the Herald (a weapon hit, nonstop) is taken out"),
+                  f"through the boss's {number(chaos_resist):g}% Chaos resistance: {bare:,.1f} DPS. " +
+                  (per_how or "Not counted: Attack / Chaos modifiers on the explosion (an UNDERCOUNT)") +
+                  ". PoB's own Full DPS entry for the Herald (a weapon hit, nonstop) is taken out"),
         "play": (f"Keep Herald of Chayula up, hit the boss with {main_name} and press Dreamer's Wrath now and then to "
                  f"explode its Decay: with it {dps:,.0f} DPS; without the Herald 0.")}]
 

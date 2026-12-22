@@ -34,3 +34,9 @@ def test_other_mains_sets_and_rules_are_untouched(monkeypatch):
                                           forbidden={models.HERALD_CHAYULA_ENTRY}) == ([], [])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.herald_of_chayula_model(HERALD, "Explosion", SETS, 10.0, "x") == ([], [])
+
+
+def test_a_herald_mains_explosion_takes_the_builds_modifiers():  # (MECHR65 row 3)
+    pob = models.set_dps_unscaled(SETS)["Explosion"]
+    mods, notes = models.herald_of_chayula_model(HERALD, "Explosion", SETS, 47.0, "x", 20, frozenset(), 5.0, "With them")
+    assert mods[0]["value"] == pytest.approx(100 * (47.0 * 5.0 / pob - 1), rel=1e-3) and "With them" in notes[0]["basis"]
