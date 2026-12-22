@@ -39,13 +39,30 @@ def found_build(run: Any) -> tuple[dict, str] | None:
     return None
 
 
+def keep_best(search: Any, results: list[dict]) -> None:
+    """In the screen's worker: the setup just screened (the last of `results`) carries its build ("build") if it deals
+    damage and scores best of the task's. Read without the pool's report: after a stop that raises on every call."""
+    entry, kept = results[-1], next((r for r in results[:-1] if r.get("build")), None)
+    if entry.get("dps", 0.0) <= 0 or (kept is not None and entry["score"] <= kept["score"]):
+        return
+    report, search.build.report = getattr(search.build, "report", None), None
+    try:
+        entry["build"] = {**search.summary(), "state": search.state()}
+    except Exception:  # noqa: BLE001  (its reading still ranks the skill; only the build to fall back on is missing)
+        return
+    finally:
+        search.build.report = report
+    if kept is not None:
+        kept.pop("build")
+
+
 def note_screened(run: Any, chunk: Any) -> None:
-    """Keep the best damaging setup the skill screen has built so far (screen_task gives each chunk's best its state)."""
+    """In the run: keep the best damaging setup the skill screen has built so far (`keep_best`), by the search's score."""
     for entry in chunk if isinstance(chunk, list) else []:
         made = entry.pop("build", None)
         if made and (made.get("state") or {}).get("xml") and made["dps"] > 0:
             kept = getattr(run, "screened_build", None)
-            if kept is None or made["dps"] > kept["dps"]:
+            if kept is None or made["score"] > kept["score"]:
                 run.screened_build = made
 
 

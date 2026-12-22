@@ -8467,10 +8467,13 @@ def screen_feeder(search: "Search", seconds: float = None) -> dict:
                     "ranked": [{k: r.get(k) for k in ("name", "ranked_dps", "skipped")} for r in row.get("ranked") or []]}}
 
 
-def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], seconds_each: float = 3.0) -> list[dict]:
-    """Main-skill DPS with a starting weapon and greedy supports, no tree: a cheap shortlist."""
+def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], seconds_each: float = 3.0,
+                keep_build: bool = False) -> list[dict]:
+    """Main-skill DPS with a starting weapon and greedy supports, no tree: a cheap shortlist. `keep_build`: the best
+    damaging setup's entry carries its build ("build", SEARCHB46: what the run delivers if nothing later finishes)."""
     use_cpu_clock(payload, engine)
     from builder.pob.pool import Cancelled
+    from builder.search.partial_build import keep_best
 
     results = []
     for skeleton in skeletons:
@@ -8521,9 +8524,13 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
                             "score": build.score, "work": clock.now() - started, **fed,
                             # (SEARCHD12: a minion-damage request ranks by the minions' share: screen_rank.minion_rank)
                             "minion": per_second(build.stats, "Minion."), "player": per_second(build.stats)})
+            if keep_build:
+                keep_best(search, results)
         except Cancelled:
             if ready and SCREEN_PARTIAL and (entry := screen_partial_entry(search, skeleton, started)) is not None:
                 results.append(entry)
+                if keep_build:
+                    keep_best(search, results)
             break
         except Exception as error:  # a skill PoB can't set up is simply not shortlisted
             results.append({"skeleton": skeleton, "dps": 0.0, "value": 0.0, "score": float("-inf"), "error": str(error)[:300],

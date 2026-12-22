@@ -92,9 +92,9 @@ def test_run_screens_granted_skills_from_their_sources(monkeypatch):
     seen: list[dict] = []
 
     class Pool:
-        def run_tasks(self, tasks, should_cancel=None, on_progress=None):
+        def run_tasks(self, tasks, should_cancel=None, on_progress=None, on_result=None):
             out = []
-            for _, args in tasks:
+            for _, args in tasks if not seen else []:  # (SEARCHB46: the screen's own call, not its extension)
                 seen.extend(args["skeletons"])
                 out.append([])
             return out

@@ -48,7 +48,7 @@ def test_run_screens_only_spell_mains_for_a_spell_request(monkeypatch):
         seen: list[dict] = []
 
         class Pool:
-            def run_tasks(self, tasks, should_cancel=None, on_progress=None):
+            def run_tasks(self, tasks, should_cancel=None, on_progress=None, on_result=None):
                 for _, args in tasks:
                     seen.extend(args["skeletons"])
                 return [[] for _ in tasks]

@@ -44,7 +44,7 @@ from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, c
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
-from builder.search import partial_build  # (SEARCHB46: a found build is always delivered)
+from builder.search import partial_build, screen_first  # (SEARCHB46: a found build is always delivered)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
@@ -1136,22 +1136,39 @@ class Run:
         mains_wanted = {n.lower() for n in request_mains(self.request)}
         screen = ([s for s in screen if s.main_skill.lower() in mains_wanted]
                   + [s for s in screen if s.main_skill.lower() not in mains_wanted])
-        chunks = [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)]
+        named = sum(1 for s in screen if s.main_skill.lower() in mains_wanted)
+        # (SEARCHB46 row 2) in real time each worker's first setups come back one by one, and their builds are kept
+        # (screen_first); the gates' clock keeps its chunks
+        live = not self.cpu_clock
+        chunks = (screen_first.chunks(screen, named, self.workers, SCREEN_CHUNK) if live
+                  else [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)])
         self.warm_workers(pool)  # (FINALIZE3: the workers' first-task cost before the share starts)
         deadline = self.elapsed() + SCREEN_SHARE * self.seconds
         work_cut = SCREEN_WORK_CUT and self.cpu_clock  # (SEARCH59: the gates' clock cuts the screen by its own work)
         done: list = [None] * len(chunks)
         budget = self.workers * SCREEN_SHARE * self.seconds
+        cut = screen_first.Cut(self, len(chunks), deadline, named=named)
 
         def finished(index: int, result: Any) -> None:
             done[index] = result
 
+        def screened_live(cut: Any) -> Any:  # (SEARCHB46: the stop's count, and the best setup's build so far)
+            def heard(index: int, result: Any) -> None:
+                cut.heard(index, result)
+                partial_build.note_screened(self, result)
+            return heard
+
         results = pool.run_tasks([("builder.search.inner:screen_task",
-                                   {"payload": self.payload, "skeletons": [s.as_dict() for s in chunk]})
+                                   {"payload": self.payload, "skeletons": [s.as_dict() for s in chunk],
+                                    **({"keep_build": True} if live else {})})
                                   for chunk in chunks],
-                                 **({"on_result": finished} if work_cut else {}),  # (OFF: the call as before)
+                                 **({"on_result": finished} if work_cut else
+                                    {"on_result": screened_live(cut)} if live else {}),  # (OFF: the call as before)
                                  should_cancel=lambda: self.should_cancel() or (
-                                     screen_cut(done, budget)[1] if work_cut else self.elapsed() > deadline))
+                                     screen_cut(done, budget)[1] if work_cut else
+                                     cut.due() if live and SCREEN_TIMEOUT else self.elapsed() > deadline))
+        if live and self.elapsed() > deadline + SCREEN_MORE_MIN:  # (the probe round is fitted to the time left)
+            self.screen_extended = True
         if work_cut:
             results, _ = screen_cut(results, budget)
         if self.cpu_clock:  # (each chunk's screen takes its seconds_each per setup; the share is what the plan gave it)
@@ -1181,18 +1198,34 @@ class Run:
             seen_setups = {json.dumps(e["skeleton"], sort_keys=True) for chunk in results if isinstance(chunk, list)
                            for e in chunk}
             rest = [s for s in screen if json.dumps(s.as_dict(), sort_keys=True) not in seen_setups]
-            if rest and until - self.elapsed() > SCREEN_MORE_MIN:
+            # (SEARCHB46 row 2; THE USER: a partial build beats an empty one) past `until` it goes on for the first
+            # damaging setup only (a PoB code's seed gives the run a build without it)
+            spare = until - self.elapsed()
+            seeded = bool(self.payload["request"].get("seed_code"))
+            if rest and (spare > SCREEN_MORE_MIN or not seeded):
                 self.emit("status", message=f"No screened skill dealt damage yet: screening the other {len(rest)} "
-                                            f"setups for up to {until - self.elapsed():.0f}s more")
+                                            + (f"setups for up to {spare:.0f}s more" if spare > SCREEN_MORE_MIN else
+                                               "setups until one does"))
+                rest, own = screen_first.likely_first(self.ctx, rest, mains_wanted)
+                wait = until if seeded else min(self.seconds, max(until, self.elapsed()) + screen_first.FIRST_SECONDS)
+                more_cut = screen_first.Cut(self, len(rest), until, wait, named=own)
                 more = pool.run_tasks([("builder.search.inner:screen_task",
-                                        {"payload": self.payload, "skeletons": [s.as_dict() for s in rest[i:i + SCREEN_CHUNK]]})
-                                       for i in range(0, len(rest), SCREEN_CHUNK)],
-                                      should_cancel=lambda: self.should_cancel() or self.elapsed() > until)
+                                        {"payload": self.payload, "skeletons": [s.as_dict()], "keep_build": True})
+                                       for s in rest],
+                                      on_result=screened_live(more_cut),
+                                      should_cancel=lambda: self.should_cancel() or more_cut.due())
                 results = list(results) + list(more)
                 self.screen_extended = True  # (its time left room for two probes only: fit_probes fits the round to it)
         screened = count(results)
         ranked = rank_all(results)
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
+        # (SEARCHB46 row 2) no damaging setup in time, and a skill the request names wasn't reached: the search goes on with it
+        unscreened = ([n for n in request_mains(self.request) if n in tried and n not in ranked][:SHORTLIST_SKILLS]
+                      if live and SCREEN_TIMEOUT and not shortlist and not self.should_cancel()
+                      and not self.payload["request"].get("seed_code") else [])
+        if unscreened:
+            shortlist = list(unscreened)
+            self.screen_extended = True  # (the probe round is fitted to the time left)
         # (MAINRULE3) the best-screened required skill is searched as the central skill too when none made the shortlist,
         # so the variant watch (advice.py) has readings built around one (THE USER's "flag + variant"); a required skill
         # the screen never reached says so in its flag (Run.not_central), not "tried as the central skill"
@@ -1203,13 +1236,15 @@ class Run:
                               "is set up around), beside the screen's best, for its variant.")
         seen_mains = {n.lower() for n in ranked}
         for name in request_mains(self.request):
-            if name in tried and name.lower() not in seen_mains and name not in self.not_central:
+            if name in tried and name.lower() not in seen_mains and name not in self.not_central and name not in unscreened:
                 self.not_central[name] = (f"the skill screen's time ran out before it reached {name} ({screened} of "
                                           f"{len(screen)} setups screened); a longer search time tries it")
         if screened < len(screen):
             self.notes.append(f"The skill screen covered {screened} of {len(screen)} skill setups in its time share; "
                               "a longer search time screens them all.")
             unfinished.note(self, "skill screen", "main skill choice", screened, len(screen), "skill setups",
+                            f"no setup screened in time dealt damage: the search went on with {', '.join(unscreened)}, "
+                            "which your request names" if unscreened else
                             "the main skill was chosen from the setups screened in time" if shortlist or not SCREEN_TIMEOUT
                             else "time ran out before any setup screened dealt damage, so no main skill was chosen")
         self.payload["screen_shortlist"] = shortlist  # (SEARCHD4: an import's free main skill starts from these too)

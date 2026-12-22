@@ -19,6 +19,7 @@ class Pool:
     def run_tasks(self, tasks, should_cancel=None, on_progress=None, on_result=None):
         call = len(self.calls)
         self.calls.append([s for _, args in tasks for s in args["skeletons"]])
+        self.chunks = [*getattr(self, "chunks", []), [args["skeletons"] for _, args in tasks]]
         return [self.answer(call, args["skeletons"]) for _, args in tasks]
 
 
@@ -51,20 +52,21 @@ def test_the_extension_skips_setups_already_screened(monkeypatch):
     run.skeletons(pool)
     first = {tuple(sorted(s.items())) for chunk in [pool.calls[0]] for s in chunk}
     assert len(pool.calls) == 2
-    screened = [s for i in range(0, len(pool.calls[0]), 6) for s in pool.calls[0][i:i + 6][:2]]
+    screened = [s for chunk in pool.chunks[0] for s in chunk[:2]]
     again = {tuple(sorted(s.items())) for s in pool.calls[1]}
     assert not again & {tuple(sorted(s.items())) for s in screened}
     assert len(again) == len(first) - len(screened)
 
 
 def test_a_short_run_out_of_time_says_not_finished():
-    """60 s: no time to spare for more screening; the run has no build and says Not finished, with how far it got."""
+    """60 s, and no setup ever comes back (SEARCHB46: the screen goes on past its share for a first damaging setup, so
+    this is the case where it found none): the run has no build and says Not finished, with how far it got."""
     from builder.search.run import NOT_FINISHED_REASON
 
     run = make_run(60.0)
     pool = Pool(lambda call, chunk: [])
     skeletons, problems = run.skeletons(pool)
-    assert len(pool.calls) == 1 and not skeletons
+    assert len(pool.calls) == 2 and not skeletons
     assert run.screen_unfinished == {"screened": 0, "of": len(pool.calls[0])}
     result = run.result_infeasible(problems)
     assert result["status"] == "unfinished" and result["feasible"] is None
