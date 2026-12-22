@@ -460,6 +460,28 @@ FLASK_RESCORE_TOP = 16  # (LOW, a search-effort bound: a flask / charm slot's ca
 # settle (~9 s on bt9), and before its deadline a slot's trials take time the later slots lose, so OFF until gated
 # ("1" on); TIED_TOP = 3 (LOW, a search-effort bound).
 TIED_TRIALS = os.environ.get("POE2_SEARCH_TIED_TRIALS", "0") == "1"
+# (SEARCHB47 row 1; THE USER's Ice Shot request, POE2T37276) A main skill whose Mana (or Life) can't pay its full pace is
+# held to the share it pays by a DPS line PoB keeps through every what-if (Assumptions.mana_cap; Ice Shot under a required
+# Mind Over Matter: x0.199). So a support that costs less, or moves the cost to Life, read no gain at all, one that costs
+# more read its whole damage, lost its real trial, and used up the round's few: 230 what-ifs and 32 s of supports left Ice
+# Shot at the 7.2 DPS it started with, Lightning Arrow at 5.3. Each support what-if of a capped main is now read at the
+# share its OWN cost and recovery would pay (`cap_factor`). It only orders the moves: a support still stays in on its
+# settled score. POE2_SEARCH_CAPPED_WHATIF=0: before.
+CAPPED_WHATIF = os.environ.get("POE2_SEARCH_CAPPED_WHATIF", "1") != "0"
+CAPPED_MIN = 0.01  # (LOW: a main held under one use in a hundred gives no figure to scale; COST_CAP_GAP steers those)
+
+
+def cap_factor(cut: float, now: dict, case: dict) -> float:
+    """What a what-if's main-skill damage is to be multiplied by: the share of its costs the case would pay over the share
+    held now (`cut`). Both by objective.sustain (each pool's recovery over its cost a second); what `cut` holds beside
+    that (the starting pool spread over the fight, the boss's damage on the pool) is kept as it is. 1 where `sustain` reads
+    no cost short now: then the cut comes from something it doesn't hold."""
+    from builder.search.objective import sustain
+
+    paid = sustain(now)[0]
+    return min(max(sustain(case)[0] + cut - paid, 0.0), 1.0) / cut if paid < 1.0 else 1.0
+
+
 TIE_LN = 1e-9
 TIED_TOP = 3
 
@@ -858,8 +880,9 @@ class Build:
             setattr(self.objective, "alt_batch", True)
             self._alt_offset = start
             try:
-                scored += self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK],
-                                       method, cases[start:start + DELTA_CHUNK])
+                read = self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK],
+                                    method, cases[start:start + DELTA_CHUNK])
+                scored += self._uncapped(read) if method == "gemDeltas" else read
             finally:
                 setattr(self.objective, "alt_batch", False)
                 self._alt_offset = 0
@@ -872,6 +895,24 @@ class Build:
             else:
                 advice.batch_untried(self.objective, len(found))  # (a tree / rune / squire case: TRIALS' note)
         return scored
+
+    def _uncapped(self, scored: list[tuple[float, dict]]) -> list[tuple[float, dict]]:
+        """(SEARCHB47, CAPPED_WHATIF) Support what-ifs of a main its costs hold back, each read at the pace it would pay."""
+        from builder.search.models import mana_cap_scale
+        from builder.search.objective import main_dps
+
+        cut = mana_cap_scale(self) if CAPPED_WHATIF else 1.0
+        if not CAPPED_MIN < cut < 1.0 - 1e-9:
+            return scored
+        out = []
+        for score, stats in scored:
+            value = self.objective.value(stats)
+            if value > 0:
+                main = min(max(main_dps(stats), 0.0), value) if self.objective.goal.value == "boss" else value
+                score += (math.log1p(max(value + main * (cap_factor(cut, self.stats, stats) - 1.0), 0.0))
+                          - math.log1p(value))
+            out.append((score, stats))
+        return out
 
     def _alt_current_dps(self) -> float:
         """(GEMR36) The build's boss DPS as the advice watch reads it (advice.reading_dps)."""
