@@ -35,7 +35,7 @@ class Build:
         return 0.0
 
     def groups(self) -> list[dict]:
-        return [{"index": i, "enabled": True, "gems": [{"name": g["name"]}]} for i, g in self.gems.items()]
+        return [{"index": i, "enabled": True, "gems": [{"name": g["name"], "skillId": f"id {g['name']}"}]} for i, g in self.gems.items()]
 
     def snapshot(self) -> dict:
         return {i: dict(g) for i, g in self.gems.items()}
@@ -52,7 +52,8 @@ class Build:
             self.gems[kw["group"]]["count"] = kw["count"]
             return {"stats": {"SpiritUnreserved": self.left()}}
         assert what == "activeSkills", what  # (bridge.gemCounts lists no gem at a count of 1: POE2T36887)
-        return {"skills": [{"group": i, "name": g["name"], "summon": {
+        # (as PoB: the skill's name isn't the gem's)
+        return {"skills": [{"group": i, "skillId": f"id {g['name']}", "name": f"{g['name']} Minion", "summon": {
             "persistent": True, "duration": 0, "gemCount": g["count"], "desired": g.get("fresh", 1), "limit": self.standing(g),
             "limitFrom": "count" if g["count"] > 1 else "default",
             **(g.get("summon") or {})}} for i, g in self.gems.items()]}
@@ -147,6 +148,10 @@ def test_the_persistent_step_ends_with_the_minions():
     assert "minion_counts.refit(self, again, takeback_snapshot)" in inspect.getsource(Gems.optimize_persistent)
 
 
+SCEPTRE = ("Rarity: NORMAL\nRattling Sceptre\nItem Level: 80\nImplicits: 1\n"
+           "{tags:minion}Grants Skill: Level 20 Skeletal Warrior Minion")
+
+
 @pytest.mark.skipif(os.environ.get("POE2_REAL_POB") != "1", reason="real PoB only (POE2_REAL_POB=1)")
 def test_a_sceptres_own_warriors_keep_a_raised_count():
     from builder.pob.engine import PobEngine
@@ -154,7 +159,7 @@ def test_a_sceptres_own_warriors_keep_a_raised_count():
     engine = PobEngine()
     engine.call("newBuild")
     engine.call("setLevel", level=90)
-    engine.call("equip", slot="Weapon 1", raw="Rarity: NORMAL\nRattling Sceptre\nItem Level: 80", fields=[])
+    engine.call("equip", slot="Weapon 1", raw=SCEPTRE, fields=[])
     group = next(g for g in engine.call("groups")["groups"] if any("Skeletal Warrior" in gem["name"] for gem in g["gems"]))
     engine.call("setGemCount", group=group["index"], gem=1, count=4, fields=["SpiritUnreserved"])
     again = next(r for r in engine.call("gemCounts")["rows"] if "Skeletal Warrior" in r["name"])

@@ -30,26 +30,27 @@ def number(value: Any) -> float:
 def raisable(gems: Any) -> list[dict]:
     """The persistent minion gems whose number the player sets: [{"group", "gem" (its place in the group, from 1), "name",
     "count": the gem's own count, "standing": how many it summons now, "fresh": how many at a count of 1}]. (POE2T36887:
-    bridge.gemCounts lists only gems already above 1, so the gem's place is read from the group itself.)"""
+    bridge.gemCounts lists only gems already above 1, so the gem's place is read from the group itself. POE2T36888: the
+    gem Skeletal Arsonist's skill is named "Skeletal Arsonist Minion", so the two are matched by the granted effect's id.)"""
     build = gems.build
-    places = {}  # {(group, gem name): its place in the group}
+    places = {}  # {(group, granted effect): (its place in the group, the gem's name)}
     for g in build.groups():
         for place, gem in enumerate(g["gems"], start=1):
             types = () if gem.get("support") or not gem.get("enabled", True) else gems.ctx.skill_types(gem["name"]) or ()
             if g.get("enabled", True) and "CreatesMinion" in types and "Persistent" in types:
-                places.setdefault((g["index"], gem["name"]), place)
+                places.setdefault((g["index"], gem.get("skillId")), (place, gem["name"]))
     if not places:
         return []  # (no such gem: no PoB call)
     out = {}
     for skill in build.call("activeSkills")["skills"]:
-        summon, key = skill.get("summon") or {}, (skill.get("group"), skill.get("name"))
+        summon, key = skill.get("summon") or {}, (skill.get("group"), skill.get("skillId"))
         if (key not in places or summon.get("gemCount") is None or summon.get("fixed")
                 or not summon.get("limitFrom")  # (a Limit of its own: the bridge names where any other count came from)
                 or not summon.get("persistent") or number(summon.get("duration")) > 0
-                or gems.creates_companion(skill["name"])):
+                or gems.creates_companion(places[key][1])):
             continue
         out[key] = {
-            "group": key[0], "gem": places[key], "name": skill["name"], "count": int(number(summon["gemCount"])) or 1,
+            "group": key[0], "gem": places[key][0], "name": places[key][1], "count": int(number(summon["gemCount"])) or 1,
             "standing": max(int(number(summon.get("limit"))), 1), "fresh": max(int(number(summon.get("desired"))), 1)}
     return list(out.values())
 
