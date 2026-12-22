@@ -2984,6 +2984,33 @@ def lifelong_rates(build: Build, skills: list[dict], texts: list[str]) -> dict[s
     return {name: conditions_mod.skill_use_rate(by.get(spot) or {}, choices)[0] for name, spot in order}
 
 
+# (GEMR44, an OVERCOUNT; real PoB POE2T36344 / 36345: Molten Forge in Full DPS beside a main took none of its time)
+# PoB flags a skill triggered by its own effect; the press readers matched that flag to a useRates row by (group, NAME).
+# Nine gems grant a pressed skill and a triggered part of the SAME name: Molten Forge (MoltenForgeFallPlayer, its Anvil
+# triggered) and the thrown Traps (Cluster, Concussive, Electrocution, Fire, Freezing, Null, Poison, Shrapnel: <X>Trap
+# ThrowPlayer, its <X>TrapPlayer triggered), so the throw read as triggered, untriggered_presses found nothing pressed in
+# the group and dropped it: its damage counted, its presses free (checked: every gem of the 1.0 overlay 27491293 whose
+# triggered and untriggered skills share a name, scratch/gemr44/samename.py; Lightning Bolt, Serpent Bearer, Storm Caster,
+# Void Illusion and Wind Wave share one too). Now by the skill's own id; by name only where the group has no untriggered
+# skill of that name.
+def fired_skills(skills: list[dict], items: bool = True) -> set[tuple]:
+    """{(group, skill id)} and {(group, name)} of the build's triggered skills (activeSkills rows; `items`: an item line's
+    trigger too), without a name an untriggered skill of the same group carries."""
+    on = [s for s in skills if not s.get("disabled")]
+
+    def fires(s: dict) -> bool:
+        return bool(s.get("triggered") or (items and s.get("itemTriggered")))
+
+    used = {(s.get("group"), s.get("name")) for s in on if not fires(s)}
+    return {(s.get("group"), key) for s in on if fires(s) for key in (s.get("skillId"), s.get("name"))
+            if key and not (key == s.get("name") and (s.get("group"), key) in used)}
+
+
+def is_fired(row: dict, fired: set | frozenset) -> bool:
+    """Is a useRates row (or any {index, name, skillId}) one of fired_skills'?"""
+    return (row.get("index"), row.get("name")) in fired or (row.get("index"), row.get("skillId")) in fired
+
+
 def untriggered_presses(call, rates: list[dict], actives: list[int], indices: list[int], by_index: dict,
                         main: int | None, fired: set | frozenset = frozenset()
                         ) -> tuple[list[dict], list[int], dict[int, int], set[int]]:
@@ -2993,7 +3020,7 @@ def untriggered_presses(call, rates: list[dict], actives: list[int], indices: li
     found not triggered, tried in the group's order, one useRates call a round; with none, the group is dropped
     (nothing in it is pressed; PoB's rate kept for its triggered damage)."""
     def triggered(r: dict) -> bool:
-        return bool(r.get("triggered")) or (r.get("index"), r.get("name")) in fired
+        return bool(r.get("triggered")) or is_fired(r, fired)
     still = {r["index"]: [actives[indices.index(r["index"])]] for r in rates
              if triggered(r) and r["index"] != main and r["index"] in indices}
     swapped, dropped = {}, set()
@@ -18021,15 +18048,14 @@ class Assumptions:
         orb = next((r for r in rows if r["index"] == main.group), None)
         if orb is None:
             return None
-        fired = {(s_.get("group"), s_.get("name")) for s_ in build.call("activeSkills")["skills"]
-                 if (s_.get("triggered") or s_.get("itemTriggered")) and not s_.get("disabled")}
+        fired = fired_skills(build.call("activeSkills")["skills"])  # (GEMR44: by id)
         paced = {g["index"]: models.CADENCE_PACE for g in groups["groups"] if g["index"] in pressed
                  and any(x["enabled"] and x["name"] in models.CADENCE_SUPPORTS for x in g["gems"])}
         choices = models.press_choices(build)
         spells: dict[str, float] = {}
         for r in rows:
             if (r["index"] not in pressed or not r.get("spell") or r.get("triggered") or r.get("channel")
-                    or (r.get("index"), r.get("name")) in fired or number(r.get("speed")) <= 0):
+                    or is_fired(r, fired) or number(r.get("speed")) <= 0):
                 continue
             each = models.press_group_rate(r, paced.get(r["index"]), None, models.press_choice(r, choices))[0]
             if each > 0:
@@ -18140,8 +18166,7 @@ class Assumptions:
         # by name: activeSkills' own triggered flag (SkillType.Triggered) on the row's (group, skill), marked on every
         # useRates read of this flow. The button cap never counted them (constraints.presses: NOT_A_BUTTON holds
         # Triggered / InbuiltTrigger, by type).
-        fired = {(s_.get("group"), s_.get("name")) for s_ in build.call("activeSkills")["skills"]
-                 if (s_.get("triggered") or s_.get("itemTriggered")) and not s_.get("disabled")} if PRESS_TRIGGERED_BY_DATA else set()
+        fired = fired_skills(build.call("activeSkills")["skills"]) if PRESS_TRIGGERED_BY_DATA else set()  # (GEMR44: by id)
         self.press_fired = fired  # (for probes and tests: the (group, skill) pairs read as triggered by data)
 
         def mark(rows: list[dict]) -> list[dict]:
@@ -18149,7 +18174,7 @@ class Assumptions:
                 # (ROLES12, POE2T34252: Earthbound's Spark, in Full DPS at its trigger rate, was charged 1 / that rate a
                 # press, 2246 s, the main's whole time: objective 107.6 -> 0) an item line's trigger (ROLES11's
                 # itemTriggered, on activeSkills and useRates) costs no press either, as a data-triggered skill
-                if (r.get("name") in PRESS_TRIGGERED_NAMES or (r.get("index"), r.get("name")) in fired
+                if (r.get("name") in PRESS_TRIGGERED_NAMES or is_fired(r, fired)
                         or (r.get("itemTriggered") and PRESS_TRIGGERED_BY_DATA)):
                     r["triggered"] = True
             return models.form_rows(build, rows)  # (MECHR59: Demon Form's cooldown waits out its stint: FORM_STINT)
