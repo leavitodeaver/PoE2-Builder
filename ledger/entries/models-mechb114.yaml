@@ -16,8 +16,11 @@
     damage stat's value (equal in both gems' data). POE2_TOTEM_SPLINTER_LIFE=0: every splinter at full Life. GAPS: the
     per-splinter less area isn't read; totem_deaths exposes a totem over its whole duration, not the few-second cycle.
     Builds it moves: Splinter Totem builds whose totems the boss can kill: more re-placings (DOWN, small).
+    1.0 (MECHR60; 1.0.0 lines 1347-1348; both stats gone from the two gems in game 27491293): no less Life and no less
+    Skill Speed a splinter, so every stage reads the placed totem's Life and speed (models.splinter_speed); this entry's
+    smaller Life is 0.5's rules only.
   sources: ["builder/search/models.py (SPLINTER_LIFE_STAT note, splinter_life_stages)",
-            "builder/search/assumptions.py (totem_boss_kills)"]
+            "builder/search/assumptions.py (totem_boss_kills)", "patch notes 1.0.0 lines 1347-1348"]
   status: proposed
 
 - id: model-mechb114-umbral-offering-target

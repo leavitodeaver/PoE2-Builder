@@ -10073,6 +10073,10 @@ def kill_reload_share(skill: Skill, stats: dict, main: Skill | None = None, prev
 # while they're commanded as they come).
 KELARI = "Kelari's Malediction"
 KELARI_INTERVAL, KELARI_PER_CORPSE = 0.9, 2.0  # (its level-20 900 ms; the mode's value, when the stats aren't read)
+# (MECHR60, an OVERCOUNT below gem level 20) 1.0 moved the interval's levels to another stat: CorpseBeetlesPlayer's
+# base_cooldown_modifiable_repeat_interval_ms, 1500 at gem level 1 to 900 at 20 (game 27491293; 0.5's
+# base_secondary_skill_effect_duration is gone from it, the numbers the same), so every level read the 0.9 s fallback.
+KELARI_INTERVAL_STATS = ("base_cooldown_modifiable_repeat_interval_ms", "base_secondary_skill_effect_duration")
 # (GEM71, COV72's find: an UNDERCOUNT) Sandblast (CorpseBeetleExplode) carries active_skill_damage_+%_final_vs_unique_enemies
 # 40: "40% more Damage against Unique enemies" (game 26650308 GrantedEffectStatSets CorpseBeetleExplode's ConstantStats;
 # vendored PoB minion.lua the same). PoB maps the stat to nothing (checked: SkillStatMap.lua and Modules/*.lua hold no
@@ -10088,7 +10092,8 @@ KELARI_SANDBLAST_VS_UNIQUE = 40.0  # CorpseBeetleExplode's active_skill_damage_+
 
 def kelari_interval(skill: Skill) -> tuple[float, str]:
     """(s between Kelari's Malediction's corpse consumptions, how the 1.0 rules changed it: "" if not)."""
-    interval = number(skill.level_stats.get("base_secondary_skill_effect_duration")) / 1000 or KELARI_INTERVAL
+    interval = next((v for s in KELARI_INTERVAL_STATS if (v := number(skill.level_stats.get(s)) / 1000) > 0),
+                    KELARI_INTERVAL)  # (MECHR60: 1.0's stat first)
     recovery = number(skill.cooldown_recovery)
     if rules10.on() and recovery > 0 and abs(recovery - 1.0) > 1e-9:  # (R10 MECHBC1: 1.0.0 line 780)
         return interval / recovery, f", x{recovery:.3g} cooldown recovery (1.0)"
@@ -14101,22 +14106,34 @@ FROST_BOMB_WINDOW = 4.0 + 8.0  # seconds of Exposure one cast gives: pulses to i
 FROST_BOMB_DETONATION, FROST_BOMB_EXPOSURE = 4.0, 8.0  # base_skill_detonation_time 4000, base_secondary_skill_effect_duration 8000
 FROST_BOMB_PULSE = 0.5  # seconds between pulses (LOW: one player's count, comment above)
 FROST_BOMB_RADIUS = 2.4  # metres: its active_skill_base_area_of_effect_radius 24 (PoB FrostBombPlayer; GEM47's stay share)
-FROST_BOMB_BASE, FROST_BOMB_STEP, FROST_BOMB_CAP = 20.0, 2.0, 50.0  # its three Exposure stats
+FROST_BOMB_BASE, FROST_BOMB_STEP, FROST_BOMB_CAP = 20.0, 2.0, 50.0  # its three Exposure stats (0.5: game 26650308)
+# (MECHR60, an OVERCOUNT under the 1.0 rules) 1.0 starts it at 30%: FrostBombPlayer's active_skill_all_elemental_exposure_
+# magnitude 30 (0.5: 20), its 2% a pulse and 50% cap unchanged (GrantedEffectStatSets, game 27491293; the overlay's
+# act_int.lua the same; the 1.0.0 notes don't say it: lines 933 and 1701 are their only Frost Bomb lines). PoB applies the
+# data's 30, and the model multiplied that by 36 / 20: 54%, over the game's own 50% cap; now 46 / 30 (46%).
+FROST_BOMB_BASE_10 = 30.0
+FROST_BOMB_BASE_STAT = "active_skill_all_elemental_exposure_magnitude"
+
+
+def frost_bomb_base() -> float:
+    """The first pulse's Exposure % (FROST_BOMB_BASE; 1.0's 30: FROST_BOMB_BASE_10's note)."""
+    return FROST_BOMB_BASE_10 if rules10.on() else FROST_BOMB_BASE
 
 
 def frost_bomb_magnitude(rate: float, quality: float = 0.0, inside: float = 1.0, fuse: float = FROST_BOMB_DETONATION,
                          exposure: float = FROST_BOMB_EXPOSURE) -> tuple[float, int]:
     """(average Exposure magnitude while Frost Bomb's Exposure is up, small pulses a bomb) at `rate` casts a second
-    (comment above, item 3): M = min(cap + quality / 2, 20 + 2 x the pulses before its Detonation), held whole when
+    (comment above, item 3): M = min(cap + quality / 2, 20 (1.0: 30) + 2 x the pulses before its Detonation), held whole when
     recast within the Exposure's duration, else a fuse-long ramp then the Exposure's duration at M. (GEM47) `inside`:
     the share of the pulses the boss is inside the orb's area for (frost_bomb_exposure_model). (GEM54, item 4) `fuse`,
     `exposure`: the build's Detonation time and Exposure duration (the base 4 s / 8 s by default)."""
     fuse, exposure = max(fuse, 0.0), max(exposure, 0.0)
     pulses = int(fuse * min(max(inside, 0.0), 1.0) / FROST_BOMB_PULSE + 1e-9)
-    top = min(FROST_BOMB_CAP + max(quality, 0.0) / 2, FROST_BOMB_BASE + FROST_BOMB_STEP * pulses)
+    base = frost_bomb_base()  # (MECHR60)
+    top = min(FROST_BOMB_CAP + max(quality, 0.0) / 2, base + FROST_BOMB_STEP * pulses)
     if (rate > 0 and 1 / rate <= exposure) or fuse + exposure <= 0:
         return top, pulses
-    ramp = (FROST_BOMB_BASE + top) / 2
+    ramp = (base + top) / 2
     return (fuse * ramp + exposure * top) / (fuse + exposure), pulses
 
 
@@ -14146,7 +14163,9 @@ def frost_bomb_exposure_model(skills: list[Skill], stats: dict, main: Skill | No
     if bomb is None or FROST_BOMB_ENTRY in forbidden:
         return [], []
     label = "Frost Bomb: its Elemental Exposure on the boss*"
-    growth = ("The game's growth of 2% a pulse up to 50% isn't counted here (no use rate read for it), so PoB's 20% "
+    first = frost_bomb_base()  # (MECHR60: the game's first pulse; `pob` the magnitude PoB applies, from its data)
+    pob = number(bomb.level_stats.get(FROST_BOMB_BASE_STAT)) or first
+    growth = (f"The game's growth of 2% a pulse up to 50% isn't counted here (no use rate read for it), so PoB's {pob:g}% "
               "stays")
     cap = number(bomb.level_stats.get(FROST_BOMB_LEVEL_STAT))
     if 0 < cap < 100 and boss_level > cap:
@@ -14168,24 +14187,24 @@ def frost_bomb_exposure_model(skills: list[Skill], stats: dict, main: Skill | No
     up = min(1.0, rate * window)
     quality = number(bomb.level_stats.get("quality"))
     magnitude, pulses = frost_bomb_magnitude(rate, quality, inside, fuse, exposure)
-    factor = up * magnitude / FROST_BOMB_BASE
+    factor = up * magnitude / pob
     still_up = min(1.0, rate * (fuse + exposure))
-    still_factor = still_up * frost_bomb_magnitude(rate, quality, 1.0, fuse, exposure)[0] / FROST_BOMB_BASE
+    still_factor = still_up * frost_bomb_magnitude(rate, quality, 1.0, fuse, exposure)[0] / pob
     basis = (f"{how} {rate:.3g}/s, {fuse + exposure:.3g} s of Exposure a cast (pulses to its Detonation, then the last "
              f"pulse's Exposure: {timing}; GEM54): "
-             f"up {up:.0%} of the fight (PoB: always). Its Exposure grows 2% a pulse from 20%: a pulse every "
+             f"up {up:.0%} of the fight (PoB: always). Its Exposure grows 2% a pulse from {first:g}%: a pulse every "
              f"{FROST_BOMB_PULSE:g} s (LOW: one player's count, 9 small pulses in 4 s; no data gives it) is {pulses} "
-             f"pulses a bomb, {FROST_BOMB_BASE + FROST_BOMB_STEP * pulses:g}% at its end, {magnitude:.1f}% on average while "
+             f"pulses a bomb, {first + FROST_BOMB_STEP * pulses:g}% at its end, {magnitude:.1f}% on average while "
              f"up (held between casts when recast within {exposure:.3g} s; MEDIUM); new bombs compounding on old ones toward 50% not "
              f"counted (UNVERIFIED). The orb stays where it was cast, and the boss walks out of its "
              f"{FROST_BOMB_RADIUS:g} m (PoB's base radius; your area modifiers not read: the lower reading) during its "
              f"pulses: {inside_how} (GEM47, MECHD9's reader rule, LOW), so {window:.1f} s of Exposure a cast. "
-             f"x{factor:.2f} of PoB's 20%; standing still x{still_factor:.2f}. Its Detonation's own hit on the boss "
+             f"x{factor:.2f} of PoB's {pob:g}%; standing still x{still_factor:.2f}. Its Detonation's own hit on the boss "
              "(where Frost Bomb is a damage skill) isn't cut here (not read: an OVERCOUNT where it is)")
     held = rate > 0 and 1 / rate <= exposure
     play = ("Cast Frost Bomb on cooldown near the boss: " + (
         "its Exposure then never drops and holds the bomb's last pulse" if held else
-        f"its Exposure ({exposure:.3g} s) runs out before the next cast, so each bomb ramps again from 20% (a longer "
+        f"its Exposure ({exposure:.3g} s) runs out before the next cast, so each bomb ramps again from {first:g}% (a longer "
         "Exposure or a faster recast holds it)") +
             f" ({magnitude:.0f}%). Without it: no Exposure from it; with it: up {up:.0%} now at {magnitude:.0f}%."
             + (" A shorter fuse (Short Fuse) leaves fewer pulses and less Exposure." if fuse < FROST_BOMB_DETONATION
@@ -47089,6 +47108,14 @@ SPLINTER_SPEED_STAT = "support_splinter_totem_skill_speed_+%_final_each_splinter
 SPLINTER_PER = 2  # totems per splinter (ASSUMED, R26-76)
 
 
+def splinter_speed(support: dict) -> float:
+    """% skill speed each time a totem has splintered (0.5: -10 / -7). (MECHR60, an UNDERCOUNT under the 1.0 rules) 1.0
+    took it away, and the less maximum Life too (1.0.0 lines 1347-1348: "No longer has ... 10% less Skill Speed for each
+    time they have splintered, or ... 20% less maximum Life"; both stats are gone from SupportSplinteringTotemPlayer and
+    ...PlayerTwo in game 27491293), but the readers' fallback put 0.5's back where the stat wasn't found."""
+    return 0.0 if rules10.on() else number(support.get(SPLINTER_SPEED_STAT)) or -10.0
+
+
 def splinter_factor(times: float, actions: float, damage: float, speed: float, action_time: float,
                     place_time: float) -> tuple[float, float, str]:
     """(the lower reading's factor on PoB's one-totem DPS, the higher one's, how) for Splinter Totem (see above)."""
@@ -47126,8 +47153,9 @@ def splinter_life_stages(support: dict) -> list[tuple[float, float]]:
     if times <= 0:
         return []
     actions = number(support.get(SPLINTER_ACTIONS_STAT)) or 1.0
-    speed = number(support.get(SPLINTER_SPEED_STAT)) or -10.0
-    life = number(support.get(SPLINTER_LIFE_STAT)) or number(support.get(SPLINTER_DAMAGE_STAT)) or -20.0
+    speed = splinter_speed(support)
+    life = 0.0 if rules10.on() else (  # (MECHR60: 1.0's splinters keep the placed totem's Life; splinter_speed's note)
+        number(support.get(SPLINTER_LIFE_STAT)) or number(support.get(SPLINTER_DAMAGE_STAT)) or -20.0)
     span = [SPLINTER_PER ** k * actions / (1 + speed / 100) ** k for k in range(times + 1)]
     total = sum(span)
     return [((1 + life / 100) ** k, t / total) for k, t in enumerate(span)]
@@ -48181,7 +48209,7 @@ def splinter_model(main: Skill, group: list[Skill], stats: dict) -> tuple[list[d
     times = number(support.get(TOTEM_SPLINTER_STAT))
     actions = number(support.get(SPLINTER_ACTIONS_STAT)) or 1.0
     damage = number(support.get(SPLINTER_DAMAGE_STAT)) or -20.0
-    speed = number(support.get(SPLINTER_SPEED_STAT)) or -10.0
+    speed = splinter_speed(support)
     summoner = next((s for s in group if s.totem_limit > 0), None)
     place = (summoner.cast_time if summoner is not None and summoner.cast_time else 1.0)
     low, high, how = splinter_factor(times, actions, damage, speed, 1 / speed_now, place)
@@ -48206,7 +48234,7 @@ def splinter_cycle(group: list[Skill], speed_now: float) -> tuple[float, str]:
     support = carrier.support_stats
     times = number(support.get(TOTEM_SPLINTER_STAT))
     actions = number(support.get(SPLINTER_ACTIONS_STAT)) or 1.0
-    speed = number(support.get(SPLINTER_SPEED_STAT)) or -10.0
+    speed = splinter_speed(support)
     summoner = next((s for s in group if s.totem_limit > 0), None)
     place = (summoner.cast_time if summoner is not None and summoner.cast_time else 1.0)
     cycle = sum(actions * SPLINTER_PER ** k / speed_now / (1 + speed / 100) ** k for k in range(int(times) + 1)) + place

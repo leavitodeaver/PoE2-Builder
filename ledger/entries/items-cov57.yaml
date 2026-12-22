@@ -22,7 +22,9 @@
   notes: >-
     conditions.REGULATION_EVERY_STAT read from the gem's levelStats (10 s, +120 ms a quality %): the tick joins each
     kind's consumers at 1 / interval, and charge_held_share works out the share of the fight each bonus is up
-    (Assumptions.regulation_mods). A link only.
+    (Assumptions.regulation_mods). A link only. MECHR60: 1.0's crit bonus is INCREASED on its own stat,
+    charge_mastery_crit_chance_+%_with_power_charges (1.0.0 line 1060), read since (conditions.REGULATION_CRIT_INC_STAT);
+    before, it stayed on all fight wherever PoB held a Power Charge (an OVERCOUNT).
   sources: ["builder/search/conditions.py (REGULATION, REGULATION_EVERY_STAT, charge_held_share)"]
   status: proposed
 

@@ -561,7 +561,8 @@ def test_leap_slams_quality_is_more_damage_against_fully_broken_armour():
                                           "Leap Slam")]
 
 
-def test_frost_bombs_exposure_stops_above_its_level_cap_and_follows_its_casts():
+def test_frost_bombs_exposure_stops_above_its_level_cap_and_follows_its_casts(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHR60: 0.5's numbers; 1.0's: test_mechr60_numbers10)
     # (GEM48: a boss with no movement tally, so GEM47's stay rule reads 1 and this checks GEM13's reading; the stay
     # rule itself: tests/test_gem48.py)
     STILL = {"Speed": 2.0, "_boss": "The Bodach", "_held": (1.0, "held")}  # (MECHD11)

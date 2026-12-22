@@ -25883,6 +25883,10 @@ class Assumptions:
                              for name, keywords in (("Speed", None), ("WarcrySpeed", ["Warcry"]),
                                                     ("TotemPlacementSpeed", None))]
                 what = f"{value:.3g}% increased Skill Speed"
+            elif kind == "Power" and gem.get("power_inc"):  # (MECHR60: 1.0's, REGULATION_CRIT_INC_STAT's note)
+                if share != on:
+                    mods.append(models.raw_mod("CritChance", "INC", value * (share - on), tag=REGULATION_TAG))
+                what = f"{value:.3g}% increased Critical Hit Chance"
             else:
                 if share != on:
                     more = 100 * ((1 + value * share / 100) / (1 + value * on / 100) - 1)

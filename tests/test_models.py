@@ -3337,9 +3337,10 @@ def test_ancestral_bonds_doubling_counts_the_builds_totem_adders_on_every_totem_
     assert notes[0]["value"] == 3 and "+1 from the build's lines" in notes[0]["basis"]
 
 
-def test_splinter_totems_splinters_count_at_the_lower_reading():
+def test_splinter_totems_splinters_count_at_the_lower_reading(monkeypatch):
     """MECHB34 (RESEARCH26 R26-76, LOW): Splinter Totem I's totem acts 1 + 2 + 4 times (5.16 full-totem actions at -20%
     damage per splinter), then is placed again; the stages acting at once (x>1) or in turn (x<1): the lower counted."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHR60: 0.5's numbers; 1.0's: test_mechr60_numbers10)
     low, high, how = models.splinter_factor(2, 1, -20, -10, 1.0, 1.0)
     at_once = 1 + 1 / 0.9 + 1 / 0.81 + 1.0
     in_turn = 1 + 2 / 0.9 + 4 / 0.81 + 1.0

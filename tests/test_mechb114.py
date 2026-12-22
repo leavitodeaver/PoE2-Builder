@@ -14,7 +14,8 @@ def test_premit_reads_the_offhand_of_a_shield_attack(monkeypatch):
     assert typed["Physical"] == pytest.approx((2_500.0, 6_000.0))
 
 
-def test_splinter_life_stages_read_the_life_stat_and_time():
+def test_splinter_life_stages_read_the_life_stat_and_time(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHR60: 0.5's numbers; 1.0's: test_mechr60_numbers10)
     support = {models.TOTEM_SPLINTER_STAT: 2, models.SPLINTER_ACTIONS_STAT: 1, models.SPLINTER_SPEED_STAT: -10,
                models.SPLINTER_DAMAGE_STAT: -20, models.SPLINTER_LIFE_STAT: -20}
     stages = models.splinter_life_stages(support)
@@ -23,7 +24,8 @@ def test_splinter_life_stages_read_the_life_stat_and_time():
     assert [s for _, s in stages] == pytest.approx([t / sum(span) for t in span])
 
 
-def test_splinter_life_falls_back_to_the_damage_stat_and_none_without_the_support():
+def test_splinter_life_falls_back_to_the_damage_stat_and_none_without_the_support(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHR60: 0.5's numbers; 1.0's: test_mechr60_numbers10)
     stages = models.splinter_life_stages({models.TOTEM_SPLINTER_STAT: 2, models.SPLINTER_DAMAGE_STAT: -15,
                                           models.SPLINTER_SPEED_STAT: -7})
     assert [m for m, _ in stages] == pytest.approx([1.0, 0.85, 0.85 ** 2])
@@ -31,6 +33,7 @@ def test_splinter_life_falls_back_to_the_damage_stat_and_none_without_the_suppor
 
 
 def test_totem_boss_kills_weights_the_splinters_life(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHR60: 0.5's numbers; 1.0's: test_mechr60_numbers10)
     from builder.search import assumptions
     seen = []
 

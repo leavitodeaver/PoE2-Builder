@@ -2954,6 +2954,11 @@ REGULATION_EVERY_STAT = "consume_frenzy_power_and_endurance_charge_every_x_ms"
 REGULATION_BUFF_STATS = {"Frenzy": "charge_mastery_skill_speed_+%_with_frenzy_charges",
                          "Power": "charge_mastery_crit_chance_+%_final_with_power_charges",
                          "Endurance": "charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges"}
+# (MECHR60, an OVERCOUNT under the 1.0 rules) 1.0's crit bonus is INCREASED, not more, on its own stat (1.0.0 line 1060:
+# "Now grants 27-30% increased Critical Hit Chance while you have a Power Charge at gem levels 14-20 (previously 24-26%
+# more ...)"; ChargeRegulationPlayer in game 27491293; the overlay maps it to CritChance INC at 1 Power Charge). The
+# reader knew only 0.5's id, so the bonus stayed on all fight wherever PoB held a Power Charge, whatever its real share.
+REGULATION_CRIT_INC_STAT = "charge_mastery_crit_chance_+%_with_power_charges"
 
 
 @lru_cache(maxsize=4096)
@@ -19916,6 +19921,8 @@ class Conditions:
             if every > 0:
                 self.build.regulation = {"every": every,
                                          **{kind: number(level.get(stat)) for kind, stat in REGULATION_BUFF_STATS.items()}}
+                if (crit := number(level.get(REGULATION_CRIT_INC_STAT))) > 0:  # (MECHR60: 1.0's "increased")
+                    self.build.regulation.update({"Power": crit, "power_inc": True})
                 for kind in CHARGE_KINDS:
                     consumers.setdefault(kind, {})[REGULATION] = 1 / every
         if (gale := biting_gale_spend(lines, {**stats, "_boss": getattr(getattr(getattr(
