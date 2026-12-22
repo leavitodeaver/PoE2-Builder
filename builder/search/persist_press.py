@@ -263,5 +263,10 @@ def placing_active(group: dict | None) -> int | None:
     rate for that half, its 1.49 s "cast" a press for the placing's 0.75 s (real PoB POE2T36703)."""
     if not PERSIST_PRESS or not group:
         return None
-    at = next((i for i, k in enumerate(group.get("skills") or [], start=1) if k.get("id") in BANNER_PLACE_IDS), None)
-    return at if at is not None and at != (group.get("mainActiveSkill") or 1) else None
+    skills = group.get("skills") or []
+    at = next((i for i, k in enumerate(skills, start=1) if k.get("id") in BANNER_PLACE_IDS), None)
+    selected = group.get("mainActiveSkill") or 1
+    if at is None or at == selected or selected > len(skills):
+        return None
+    # (TRAIN189, A67-521) only the Banner's own other half: another skill of the group selected keeps its own row
+    return at if skills[selected - 1].get("name") == skills[at - 1].get("name") else None

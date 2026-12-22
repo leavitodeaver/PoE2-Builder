@@ -26,17 +26,23 @@ def engine05():
     unparsed_templates.cache_clear()
     enabled = faulthandler.is_enabled()
     faulthandler.disable()
-    engine = PobEngine()
-    yield engine
-    engine.close()
-    if enabled:
-        faulthandler.enable()
-    for k, v in keep.items():
-        if v is None:
-            os.environ.pop(k, None)
-        else:
-            os.environ[k] = v
-    unparsed_templates.cache_clear()  # (and the 0.5 list isn't left for a later 1.0 test)
+    # (TRAIN189, AUDIT107's find) try / finally: a PobEngine() that raises (RealPobRefused outside the queue) left the 1.0
+    # overlay off for every later test of the process (test_cov75's failure in q155)
+    try:
+        engine = PobEngine()
+        try:
+            yield engine
+        finally:
+            engine.close()
+    finally:
+        if enabled:
+            faulthandler.enable()
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        unparsed_templates.cache_clear()  # (and the 0.5 list isn't left for a later 1.0 test)
 
 
 def _fresh(engine):

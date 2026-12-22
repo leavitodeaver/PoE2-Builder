@@ -20087,7 +20087,10 @@ class Assumptions:
                 r10c2_how = (f"once a store, {r10c2_rate:.3g} presses a second x its {persist_press.BLOOD_RESERVOIR_CAST_S:g} s "
                              "cast (the build's cast speed not read: the higher time)")
                 persist_press.record(self.build, persist_press.BLOOD_RESERVOIR, r10c2_rate, r10c2_how)
-                mods += persist_press.time_mods(main, r10c2_rate * persist_press.BLOOD_RESERVOIR_CAST_S,
+                # (TRAIN189, A67-520) time_mods reads the main's Skill; `main` here is its NAME (a crash on every 1.0
+                # build with Sanguine Tides fed by Leech or Life Remnants)
+                mods += persist_press.time_mods(models.Skill.of(info) if info is not None else None,
+                                                r10c2_rate * persist_press.BLOOD_RESERVOIR_CAST_S,
                                                 "Blood Reservoir presses")
                 r10c2_note["basis"] = r10c2_note.get("basis", "") + f". Its presses: {r10c2_how}, a button"
         notes += r10c2_blood_notes

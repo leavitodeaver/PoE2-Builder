@@ -115,6 +115,14 @@ def test_a_banners_press_is_its_placing(selected, want):
     assert persist_press.placing_active({"mainActiveSkill": selected, "skills": BANNER}) == want
 
 
+@pytest.mark.parametrize("selected, want", [(1, None), (2, None), (3, 2), (4, None)])
+def test_another_skill_selected_beside_a_banner_keeps_its_own_row(selected, want):
+    """(TRAIN189, AUDIT107 A67-521) a group of another skill and a Banner: with the other one selected the group's press
+    is that skill's, so placing_active gives None (it gave the Banner's placing); 4: past the list, no such skill."""
+    group = {"mainActiveSkill": selected, "skills": [{"id": "BoneshatterPlayer", "name": "Boneshatter"}, *BANNER]}
+    assert persist_press.placing_active(group) == want
+
+
 def test_other_groups_have_no_placing(monkeypatch):
     assert persist_press.placing_active({"mainActiveSkill": 2, "skills": HALVES}) is None
     assert persist_press.placing_active(None) is None
