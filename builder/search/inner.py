@@ -1569,7 +1569,8 @@ class Search:
             build.set_group(gems=[{"name": sk.main_skill, "level": GEM_LEVEL, "quality": GEM_QUALITY}], main=True,
                             fullDPS=True)
         elif kind == "passive":
-            self.tree.required_names.add(source)
+            self.tree.require_source(source, next((a for k, s, a in self.ctx.granted_by.get(sk.main_skill, [])
+                                                   if (k, s) == (kind, source)), None))
         if sk.requires_passive:  # the passive the skeleton's off hand needs (Instruments of Power: Staff + Focus)
             self.tree.required_names.add(sk.requires_passive)
         granted_uniques = []
@@ -1586,10 +1587,10 @@ class Search:
                 names = [name] + (socketed if metas and name == metas[0] else [])
                 build.set_group(gems=[{"name": n, "level": GEM_LEVEL, "quality": GEM_QUALITY} for n in names],
                                 label="required")
-            elif source := self.ctx.skill_source(name):
+            elif source := self.ctx.skill_source(name, sk.ascendancy):
                 # A skill only a passive or unique grants comes with its source
                 if source[0] == "passive":
-                    self.tree.required_names.add(source[1])
+                    self.tree.require_source(source[1], source[2])
                 else:
                     granted_uniques.append(source[1])
         for group in build.groups() if self.swap_locked else []:
@@ -2500,6 +2501,7 @@ class Search:
             "escalations": self.escalations,
             "extra_groups": [[k, v] for k, v in sorted(self.assumptions.extra_groups.items())],
             "required_names": sorted(self.tree.required_names), "sources": sorted(self.tree.sources),
+            "required_ascendancy": sorted(self.tree.required_ascendancy),  # (MECHR61)
             "extra_stats": dict(self.build.extra_stats), "recovery_sources": dict(self.build.recovery_sources),
             "recovery_main_hits": dict(getattr(self.build, "recovery_main_hits", None) or {}),  # (SEARCH50, as state.py)
             "character_runes": [[k, list(v)] for k, v in sorted(self.build.character_runes.items())],
@@ -2654,6 +2656,7 @@ class Search:
             load_carried_uptimes(self, state)
         self.tree.required = set(state["required"])
         self.tree.required_names = set(state.get("required_names") or self.tree.required_names)
+        self.tree.required_ascendancy = set(state.get("required_ascendancy") or self.tree.required_ascendancy)
         self.tree.sources = set(state.get("sources") or [])
         self.tree.attribute = state["attribute"]
         self.conditions.active = dict(state["active"])

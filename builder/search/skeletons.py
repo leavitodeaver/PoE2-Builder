@@ -590,6 +590,10 @@ def _seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple
     ascendancy = facts.get("ascendClassName")
     if ascendancy not in ctx.compiled.filters.ascendancies:
         return None, [f"your PoB code's ascendancy ({ascendancy or 'none'}) isn't one the request allows"]
+    if ascendancy not in (getattr(ctx, "ascendancies", None) or [ascendancy]):  # (MECHR61)
+        lacks = [f"{name} ({' or '.join(sorted(homes))})" for name, (_, homes) in ctx.needs_ascendancy.items()
+                 if ascendancy not in homes]
+        return None, [f"your PoB code's ascendancy ({ascendancy}) can't have {', '.join(lacks)}, which you require"]
     chosen = skill
     skill = skill or ctx.request.main_skill or central_of(ctx.request) or facts_main_skill(facts)  # (MAINRULE2)
     present = {gem["name"] for group in facts["skillGroups"] if group["enabled"] for gem in group["gems"]
@@ -609,7 +613,7 @@ def _seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple
         return None, found
     granted_by = None
     if skill not in ctx.gems:
-        source = ctx.skill_source(skill)
+        source = ctx.skill_source(skill, ascendancy)
         granted_by = f"{source[0]}:{source[1]}" if source else None
     notes = []
     hands = seed_hands(ctx, items, "Weapon 1", "Weapon 2")
@@ -753,9 +757,11 @@ PREVIEW_ASCENDANCIES = PREVIEW_ASCENDANCIES | {"Assassin", "Infiltrator"}  # (R1
 
 
 def usable_ascendancies(ctx: Context) -> list[str]:
-    """Allowed ascendancies that have passives of their own."""
+    """Allowed ascendancies that have passives of their own. (MECHR61: and can have all the request requires,
+    Context.ascendancies)"""
     names = []
-    for name in ctx.compiled.filters.ascendancies:
+    allowed = getattr(ctx, "ascendancies", None)
+    for name in ctx.compiled.filters.ascendancies if allowed is None else allowed:
         start, adjacency = ctx.ascendancy_graph(name)
         if (start is not None and len(adjacency) > 1) or name in PREVIEW_ASCENDANCIES:
             names.append(name)
@@ -874,7 +880,8 @@ def slot_bases(ctx: Context, skeleton: Skeleton) -> tuple[tuple[str, ...], tuple
     if kind in ("base", "bases"):
         needs.append((skeleton.main_skill, kind, source))
     for name in ctx.request.require.skills:
-        if name != skeleton.main_skill and name not in ctx.gems and ctx.skill_source(name) is None:
+        # (MECHR61: this ascendancy's sources: Exsanguinate comes from a Blood Mage's passive, from a Wand on anyone else)
+        if name != skeleton.main_skill and name not in ctx.gems and ctx.skill_source(name, skeleton.ascendancy) is None:
             grants = base_grants(ctx, name)
             held = [g for g in grants if g[1] in (skeleton.weapon, skeleton.offhand)]
             if not held:
@@ -919,7 +926,7 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
     problems: list[str] = []
     ascendancies = usable_ascendancies(ctx)
     if not ascendancies:
-        problems.append("no allowed ascendancy has passives to allocate")
+        problems.append(getattr(ctx, "ascendancy_conflict", None) or "no allowed ascendancy has passives to allocate")
     skeletons = []
     for skill in skills:
         found = skill_problems(ctx, skill)
@@ -958,7 +965,8 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
                 archetypes = [a for a in archetypes if a[0 if grant_hand(kind, source, a[0]) == 0 else 2] == source]
                 if not archetypes:
                     problems.append(f"{skill} comes from a {source}, which no allowed weapon setup holds")
-            usable = [a for a in ascendancies if source_ascendancy in (None, a)]
+            usable = [a for a in ascendancies if source_ascendancy in (None, a)
+                      or kind == "passive" and a in (ctx.passive_homes(source, source_ascendancy) or ())]
             if not usable:
                 problems.append(f"{skill} comes from the {source_ascendancy} passive {source}, which the request doesn't allow")
             named: set[str | None] = set()  # (SEARCHB7) main hands a named_only passive pair gives this granted skill

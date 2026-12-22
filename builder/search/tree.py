@@ -299,6 +299,9 @@ class Tree:
     socket_value: Callable[[], float] | None = None  # (JEWEL2: class defaults, for a Tree made without __init__)
     fill_socket: Callable[[int, float], bool] | None = None
     anchored: dict[int, set[int]] = {}  # (SEARCHB8: the same; only ever replaced, never changed in place)
+    required_ascendancy: set[str] | frozenset[str] = frozenset()  # (MECHR61: the same, as the next two)
+    class_name: str | None = None
+    ascendancy: str | None = None
     # (ITEMS25) deadline -> True when the coins changed: the search's coin round (coins.coin_round on its Gear; set by the
     # search only when coins may be offered, no budget cap); None: no coin trial
     coin_round: Callable[[float], bool] | None = None
@@ -370,6 +373,9 @@ class Tree:
         self.allocations_since_full = FULL_EVERY
         self.required: set[int] = set()
         self.required_names: set[str] = set(self.ctx.compiled.request.require.passives)
+        # (MECHR61) required ascendancy passives whose name a main-tree passive has too (the Assassin's Marked for Death
+        # grants Assassin's Mark, the main tree's doesn't): only the ascendancy round looks for these
+        self.required_ascendancy: set[str] = set()
         self.class_name: str | None = None  # the skeleton's, set by the search: names follow it (Context.node_as)
         self.ascendancy: str | None = None
         self.resolve = None  # re-resolves conditions and assumptions (set by the search)
@@ -414,6 +420,12 @@ class Tree:
     @property
     def forbidden(self) -> set[int]:
         return self.ctx.forbidden_nodes(self.class_name, self.ascendancy)
+
+    def require_source(self, name: str, ascendancy: str | None) -> None:
+        """(MECHR61) The passive that grants a required skill, kept as a required passive is; `ascendancy`: its own."""
+        shared = ascendancy is not None and any(n.get("name") == name and not n.get("ascendancy")
+                                                for n in self.ctx.nodes.values())
+        (self.required_ascendancy if shared else self.required_names).add(name)
 
     def allocate_required(self, class_name: str) -> list[str]:
         """Allocate required main-tree passives (with their paths), by the names this class sees.
@@ -1334,7 +1346,10 @@ class Tree:
                    for i in adjacency if nodes[i].get("isMultipleChoice")}
         core = {i: [j for j in adjacency[i] if not nodes[j].get("isMultipleChoiceOption")]
                 for i in adjacency if not nodes[i].get("isMultipleChoiceOption")}
-        required = {i for i in adjacency if nodes[i].get("name") in self.required_names}
+        # (MECHR61: by the names this ascendancy sees, as allocate_required: Abyssal Lich's own passives on the Lich's nodes)
+        wanted = set(self.required_names) | set(self.required_ascendancy)
+        seen = getattr(self.ctx, "node_as", None) or (lambda node, *_: node)  # (a stand-in context names nodes itself)
+        required = {i for i in adjacency if seen(nodes[i], self.class_name, self.ascendancy).get("name") in wanted}
         core, options, required = ascendancy_choices(core, options, required, self.forbidden & set(adjacency))
         self.anchored = self.path_anchored(facts, adjacency)
 

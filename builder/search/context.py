@@ -22,7 +22,8 @@ from builder.data import GameData, liveness, new_1_0_uniques, rare_prices, uniqu
 from builder.data.rules import rules as game_rules
 from builder.data.rules import set_preview
 from builder.ledger import gap_list, item_lines, translate, wrong
-from builder.request.constraints import PRESSED_PERSISTENT, CompiledRequest, compile_request
+from builder.request.constraints import (PRESSED_PERSISTENT, CompiledRequest, ascendancy_groups, compile_request,
+                                         passive_rules)
 from builder.request.schema import BuildRequest, DefenceStyle, GearTier
 from builder.search import alloys, anoints, base_variants, cultivated, desecrated, essences, granted_rolls, influence
 from builder.search import unique_line_variants  # (ITEMS17: one-of-N optional unique lines)
@@ -798,6 +799,12 @@ class Context:
             for line in node.get("stats") or []:
                 if m := pattern.search(line):
                     grants.setdefault(m.group(1), []).append(("passive", node["name"], node.get("ascendancy")))
+            # (MECHR61) what an alternate ascendancy gets in the node's place (Abyssal Lich's Steward of Kulemak on the
+            # Lich's Price of Power: "Grants Skill: Abyssal Apparition"), which was refused as granted by nothing
+            for owner, other in (node.get("variants") or {}).items():
+                for line in (other.get("stats") or []) if owner in self.class_of else []:
+                    if m := pattern.search(line):
+                        grants.setdefault(m.group(1), []).append(("passive", other["name"], owner))
         for unique in self.data.uniques:
             for line in unique["raw"].splitlines():
                 if m := pattern.search(re.sub(r"\{[^}]*\}", "", line)):
@@ -838,14 +845,86 @@ class Context:
         """The bases of `item_type` whose implicit grants `skill` (all of them for Spear Throw on a Spear)."""
         return self._base_grants.get((item_type, skill), ())
 
-    def skill_source(self, skill: str) -> tuple[str, str, str | None] | None:
-        """For a skill no gem gives, the first allowed passive or unique that grants it."""
-        for kind, source, ascendancy in self.granted_by.get(skill, []):
+    def passive_homes(self, source: str, ascendancy: str | None) -> set[str] | None:
+        """(MECHR61) The ascendancies that can take the granting passive `source` of `ascendancy` (granted_by's row): that
+        one, and those sharing its start node unless they get another passive in its place (Abyssal Lich on the Lich's
+        nodes). None: a main-tree passive."""
+        if ascendancy is None:
+            return None
+        members = ascendancy_groups(self.data).get(ascendancy, {ascendancy})
+        nodes = [n for n in self.data.tree["nodes"] if n.get("ascendancy") in members]
+        homes = {a for a in members
+                 if any(self.node_as(n, self.class_of.get(a), a).get("name") == source for n in nodes)}
+        return homes or {ascendancy}  # (a 1.0 virtual node, new_nodes.grants: not in the 0.5 tree)
+
+    @cached_property
+    def needs_ascendancy(self) -> dict[str, tuple[str, frozenset[str]]]:
+        """(MECHR61) {what the request requires: (the passive it comes from, the ascendancies that can have it)}: each
+        required ascendancy passive, and each required skill no socketable gem, main-tree passive, unique or weapon base
+        gives (every item and passive the request bans left out)."""
+        found: dict[str, tuple[str, frozenset[str]]] = {}
+        rules = passive_rules(self.data)
+        for name in self.compiled.request.require.passives:
+            homes = (rules.get(name) or {}).get("ascendancies")
+            if homes is not None:
+                found[name] = (name, frozenset(homes))
+        filters = self.compiled.filters
+        for skill in self.compiled.request.require.skills:
+            if skill in self.gems:
+                continue
+            homes, sources = set(), []
+            for kind, source, ascendancy in self.granted_by.get(skill, []):
+                if kind == "passive" and source in filters.forbidden_passives:
+                    continue
+                if kind == "unique" and (source in filters.forbidden_uniques or gone_unique(
+                        source, next((u["raw"] for u in self.data.uniques if u["name"] == source), None))):
+                    continue
+                if kind in ("base", "bases") and source in filters.forbidden_item_classes:
+                    continue
+                own = self.passive_homes(source, ascendancy) if kind == "passive" else None
+                if own is None:  # (any ascendancy can have it)
+                    break
+                homes |= own
+                sources.append(source)
+            else:
+                if homes:
+                    found[skill] = (" or ".join(dict.fromkeys(sources)), frozenset(homes))
+        return found
+
+    @cached_property
+    def ascendancies(self) -> list[str]:
+        """(MECHR61; THE USER 14 Dec, "every granted skill must be choosable") The allowed ascendancies that can have every
+        ascendancy passive the request requires and every required skill only such a passive grants. Before, a required
+        Blood Reservoir (Blood Mage) was accepted, but the open screen tried every skill on the FIRST allowed ascendancy
+        (Abyssal Lich) and setups on every other one followed, none of which can ever hold it (POE2T36852: 10 of 10
+        such skills missing). Empty when no one ascendancy has them all: ascendancy_conflict says why."""
+        allowed = list(self.compiled.filters.ascendancies)
+        for _, homes in self.needs_ascendancy.values():
+            allowed = [a for a in allowed if a in homes]
+        return allowed
+
+    @property
+    def ascendancy_conflict(self) -> str | None:
+        """Why no allowed ascendancy can have all the request requires, in plain words; None when one can."""
+        if self.ascendancies or not self.needs_ascendancy or not self.compiled.filters.ascendancies:
+            return None
+        parts = [f"{name} needs {' or '.join(sorted(homes))}" + (f" (the passive {source})" if source != name else "")
+                 for name, (source, homes) in self.needs_ascendancy.items()]
+        return ("no one ascendancy this request allows can have everything you require: " + "; ".join(parts)
+                + ". Allow that ascendancy, or drop one of them")
+
+    def skill_source(self, skill: str, ascendancy: str | None = None) -> tuple[str, str, str | None] | None:
+        """For a skill no gem gives, the first allowed passive or unique that grants it. (MECHR61) With `ascendancy` (the
+        setup's), the first one a build of it can have: Life Remnants comes from Sanguimancy on a Blood Mage, from The
+        Covenant on anyone else."""
+        for kind, source, home in self.granted_by.get(skill, []):
             if kind == "passive" and source not in self.compiled.filters.forbidden_passives:
-                return kind, source, ascendancy
+                if ascendancy is not None and (homes := self.passive_homes(source, home)) and ascendancy not in homes:
+                    continue
+                return kind, source, home
             if kind == "unique" and source not in self.compiled.filters.forbidden_uniques and not gone_unique(
                     source, next((u["raw"] for u in self.data.uniques if u["name"] == source), None)):
-                return kind, source, ascendancy
+                return kind, source, home
         return None
 
     def allowed_gem(self, name: str) -> bool:
