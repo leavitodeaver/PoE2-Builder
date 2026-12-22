@@ -36812,6 +36812,91 @@ def volcano_reach(each: float, triggers: float, radius: float, by_area: bool = F
             + fragment_reach(each + VOLCANO_ERUPTION, radius, 0.0, by_area)) / (triggers + 1)
 
 
+# (MECHR65, AUDIT109 A67-552: an OVERCOUNT, x1.83 on the fragments in POE2T37267) The volcano stays where it was made and the
+# boss walks: each
+# group's reach is taken where the boss is when that group Detonates (its firing time + the fuse; the eruption's at the
+# fuse), over the paths of volcano_side_hits (bosses.relocations' moves: random directions, exponential lengths, LOW; a
+# boss that walks back is hit again), a new volcano made on the boss each use. Off its centre the fragments' directions
+# are taken as random (LOW, the lower reading; a volcano's sprays are too, R102-50). Rows: a boss that never moves.
+FRAGMENT_STAY = os.environ.get("POE2_FRAGMENT_STAY", "1") != "0"
+FRAGMENT_GRID = 0.05  # m: the reach's table over the boss's distance
+
+
+def fragment_ring_share(d: float, radius: float, by_area: bool = False) -> float:
+    """The share of fragments landing within `radius` metres of a boss `d` metres from where they're made, in random
+    directions, FRAGMENT_LAND's distances (even over the distance, or `by_area`)."""
+    lo, hi = FRAGMENT_LAND
+    if d <= 0:
+        return fragment_area_share(radius, by_area, 0.0)
+    if d >= hi + radius:
+        return 0.0
+    steps, total, inside = FRAGMENT_STEPS[0], 0.0, 0.0
+    for i in range(steps):
+        r = lo + (hi - lo) * (i + 0.5) / steps
+        weight = r if by_area else 1.0
+        total += weight
+        if d + r <= radius:
+            inside += weight
+        elif abs(r - d) < radius:
+            inside += weight * math.acos(max(-1.0, min(1.0, (r * r + d * d - radius * radius) / (2 * r * d)))) / math.pi
+    return inside / total
+
+
+@functools.lru_cache(maxsize=512)
+def volcano_boss_reach(each: float, triggers: float, radius: float, fuse: float, rate: float, metres: float,
+                       by_area: bool = False) -> float:
+    """volcano_reach with the boss walking `rate` times a second, `metres` each (the note above); volcano_reach's own
+    where it doesn't move."""
+    if rate <= 0 or metres <= 0 or triggers < 0:
+        return volcano_reach(each, max(triggers, 0.0), radius, by_area)
+    far = FRAGMENT_LAND[1] + radius
+    shares = [fragment_ring_share(i * FRAGMENT_GRID, radius, by_area) for i in range(int(far / FRAGMENT_GRID) + 2)]
+    first = [1 - (1 - s) ** (each + VOLCANO_ERUPTION) for s in shares]
+    later = [1 - (1 - s) ** each for s in shares]
+    # (each group's time and weight: the eruption's, one each VOLCANO_EVERY, the last one's part of an interval)
+    whole = int(triggers + 1e-9)
+    groups = ([(fuse, 1.0, first)] + [(fuse + VOLCANO_EVERY * (i + 1), 1.0, later) for i in range(whole)]
+              + ([(fuse + VOLCANO_EVERY * (whole + 1), triggers - whole, later)] if triggers - whole > 1e-9 else []))
+    return _over_the_walk(groups, rate, metres) / (triggers + 1)
+
+
+def _over_the_walk(groups: list[tuple[float, float, list[float]]], rate: float, metres: float) -> float:
+    """The sum over `groups` (seconds after the volcano is made, weight, a table by the boss's distance from it, one value
+    each FRAGMENT_GRID m) of weight x the table where the boss is then: the mean over STAR_PATHS fixed-seed walks from it."""
+    import random
+    rng, total = random.Random(STAR_SEED), 0.0
+    for _ in range(STAR_PATHS):
+        x = y = 0.0
+        move = rng.expovariate(rate)
+        for t, weight, table in groups:
+            while move <= t:
+                step, angle = rng.expovariate(1.0 / metres), rng.uniform(0.0, 2 * math.pi)
+                x, y = x + step * math.cos(angle), y + step * math.sin(angle)
+                move += rng.expovariate(rate)
+            at = int(math.hypot(x, y) / FRAGMENT_GRID + 0.5)
+            total += weight * table[at] if at < len(table) else 0.0
+    return total / STAR_PATHS
+
+
+VOLCANO_AGES = 4  # (volcano_near_share: a live fragment's age, evenly over its life, in this many steps)
+
+
+@functools.lru_cache(maxsize=512)
+def volcano_near_share(triggers: float, radius: float, life: float, rate: float, metres: float,
+                       by_area: bool = False) -> float:
+    """(MECHR65, A67-552's class: Freezing Salvo's Repeats) The share of a volcano's live fragments within `radius` metres of
+    a boss that walks away from it (volcano_boss_reach's walk): each group of its `triggers` and its eruption, over the
+    `life` seconds its fragments lie there. fragment_area_share's own where the boss doesn't move."""
+    if rate <= 0 or metres <= 0:
+        return fragment_area_share(radius, by_area, 0.0)
+    table = [fragment_ring_share(i * FRAGMENT_GRID, radius, by_area)
+             for i in range(int((FRAGMENT_LAND[1] + radius) / FRAGMENT_GRID) + 2)]
+    fired = [VOLCANO_EVERY * i for i in range(int(max(triggers, 0.0) + 1e-9) + 1)]
+    ages = [life * (j + 0.5) / VOLCANO_AGES for j in range(VOLCANO_AGES)]
+    times = sorted(t + a for t in fired for a in ages)
+    return _over_the_walk([(t, 1.0, table) for t in times], rate, metres) / len(times)
+
+
 def escape_arrow_hits(offset: float, impact: float, edge: float) -> bool:
     """(MECHB84, R76-4) Escape Shot's own arrow lands where you leapt from, `offset` metres from the boss's centre: its
     impact (`impact` m) reaches the boss's `edge` m hit radius, or not."""
@@ -36893,8 +36978,14 @@ def salvo_repeats(salvo: dict, real: float | None, rates: dict | None = None) ->
         uses = max(0.0, number(uses))
         each, fuse = number(maker.get("each")), number(maker.get("fuse")) or FRAGMENT_FUSE
         window = min(fuse, between)
+        volcano = maker.get("volcano")  # (MECHR65: (fragments a trigger, its duration, the boss's moves a second, metres each))
+        if volcano and FRAGMENT_STAY:  # (one volcano at a time, and the boss walks out of it: A67-552's class)
+            triggers = round(volcano_groups(uses, volcano[1])[0], 2)
+            each = volcano[0] * (triggers + 1) + VOLCANO_ERUPTION
         for k, (radius, by_area) in readings.items():
-            there[k] += uses * each * fragment_area_share(radius, by_area, number(maker.get("offset"))) * window
+            share = (volcano_near_share(triggers, round(radius, 2), round(window, 2), round(volcano[2], 4), volcano[3], by_area)
+                     if volcano and FRAGMENT_STAY else fragment_area_share(radius, by_area, number(maker.get("offset"))))
+            there[k] += uses * each * share * window
         beside += uses * each * fragment_area_share(readings["primary"][0]) * window
         offset = number(maker.get("offset"))
         parts.append(f"{maker.get('name')}: {each:g} a use x {uses:.3g}/s ({maker.get('how') or 'its rate'}), each "

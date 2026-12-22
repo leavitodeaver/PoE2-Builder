@@ -25,6 +25,59 @@ def test_a_recast_replaces_the_volcano_before_its_time():
     assert 1.0 * fast < 2 * 0.5 * groups  # (recasting twice as often is less than twice the groups)
 
 
+# --- the boss walks out of it (AUDIT109 A67-552) ------------------------------------------------------------------------
+def test_a_boss_that_never_moves_takes_every_group_as_before():
+    for by_area in (False, True):
+        assert models.volcano_boss_reach(2, 16, 2.3, 2.5, 0.0, 4.0, by_area) == models.volcano_reach(2, 16, 2.3, by_area)
+
+
+def test_off_the_centre_fewer_fragments_reach_the_boss():
+    shares = [models.fragment_ring_share(d, 2.3) for d in (0.0, 0.05, 1.0, 2.0, 3.0, 4.0, 5.5, 5.9)]
+    assert shares == sorted(shares, reverse=True) and shares[-1] == 0.0
+    assert shares[1] == pytest.approx(shares[0], abs=0.02)  # (the ring's sum meets the closed form at the centre)
+
+
+def test_a_walking_boss_leaves_the_volcanos_fragments_behind():
+    still = models.volcano_reach(2, 16, 2.3)
+    walk = models.volcano_boss_reach(2, 16, 2.3, 2.5, 0.2, 4.0)  # (12 moves a minute, 4 m each: the default boss)
+    assert still / walk == pytest.approx(1.8, abs=0.35)
+    # a volcano recast every 2 s starts on the boss again: more of its groups land
+    assert walk < models.volcano_boss_reach(2, 4, 2.3, 2.5, 0.2, 4.0) < still
+    # a shorter fuse, a wider explosion, a calmer boss: each loses less
+    assert models.volcano_boss_reach(2, 16, 2.3, 0.5, 0.2, 4.0) > walk
+    assert models.volcano_boss_reach(2, 16, 3.3, 2.5, 0.2, 4.0) > walk
+    assert models.volcano_boss_reach(2, 16, 2.3, 2.5, 0.05, 4.0) > walk
+
+
+def test_the_eruptions_group_lands_after_its_fuse():
+    # (no timed group: the eruption alone, 4 fragments; no fuse and it is the standing boss's)
+    alone = models.volcano_boss_reach(2, 0, 2.3, 2.5, 0.2, 4.0)
+    assert alone < models.fragment_reach(4, 2.3, 0.0)
+    assert models.volcano_boss_reach(2, 0, 2.3, 0.0, 0.2, 4.0) == pytest.approx(models.fragment_reach(4, 2.3, 0.0), abs=0.01)
+
+
+def test_freezing_salvos_repeats_find_fewer_of_a_volcanos_fragments(monkeypatch):
+    salvo = {"gain": 1.0, "most": 6.0, "per_seal": 1.0, "extra": 0.0, "t0": 1.0, "radius": 1.6, "radius2": 3.0}
+    volcano = {"name": models.FRAGMENTS_OF_THE_PAST, "uses": 0.125, "each": 34.0, "fuse": 2.5}
+    before = models.salvo_repeats({**salvo, "makers": [volcano]}, 0.2)
+    walks = models.salvo_repeats({**salvo, "makers": [{**volcano, "volcano": (2.0, 8.0, 0.2, 4.0)}]}, 0.2)
+    assert 0 < walks["fragments"] < 0.75 * before["fragments"]
+    # a boss that never moves: its 16 triggers x 2 and the eruption's 2 + 2 (each held 2 fewer before)
+    stands = models.salvo_repeats({**salvo, "makers": [{**volcano, "volcano": (2.0, 8.0, 0.0, 4.0)}]}, 0.2)
+    assert stands["fragments"] == pytest.approx(before["fragments"] * 36 / 34)
+    # recast twice as often it is one volcano all the same: never twice the fragments
+    twice = models.salvo_repeats({**salvo, "makers": [{**volcano, "uses": 0.25, "volcano": (2.0, 8.0, 0.0, 4.0)}]}, 0.2)
+    assert twice["fragments"] < 1.2 * stands["fragments"]
+    monkeypatch.setattr(models, "FRAGMENT_STAY", False)
+    assert models.salvo_repeats({**salvo, "makers": [{**volcano, "volcano": (2.0, 8.0, 0.2, 4.0)}]}, 0.2)["fragments"] == \
+        before["fragments"]
+
+
+def test_part_of_a_trigger_counts_as_that_part():
+    low, mid, high = (models.volcano_boss_reach(2, n, 2.3, 2.5, 0.2, 4.0) * (n + 1) for n in (4, 4.5, 5))
+    assert mid == pytest.approx((low + high) / 2, abs=0.02)
+
+
 VOLCANO = {"index": 2, "fullDPS": True, "skills": [{"name": models.FRAGMENTS_OF_THE_PAST},
                                                     {"name": models.ICE_TIPPED_FRAGMENT}]}
 MAIN = {"index": 1, "main": True, "fullDPS": True, "skills": [{"name": "Boneshatter"}]}
@@ -65,8 +118,21 @@ def _cut(build):
     return build.objective.entry_scales.get(models.ICE_TIPPED_FRAGMENT, 1.0), build.fragment_hits[2], notes
 
 
-def test_the_volcanos_fragments_are_raised_to_their_real_rate():
+def _still(monkeypatch):
+    monkeypatch.setattr(models, "FRAGMENT_STAY", False)  # (a boss that never moves: the rates alone)
+
+
+def test_the_default_boss_walks_out_of_some_of_them(monkeypatch):
+    walked, hits, notes = _cut(Build(0.125 / 0.8))
+    _still(monkeypatch)
+    stood, all_hits, _ = _cut(Build(0.125 / 0.8))
+    assert 1.4 < all_hits / hits < 2.3 and walked < stood
+    assert "a boss that never moves" in notes[0]["value"] + notes[0].get("basis", "")
+
+
+def test_the_volcanos_fragments_are_raised_to_their_real_rate(monkeypatch):
     # pressed 0.125 a second: one volcano always up, 17 groups each: 2.1 hits a second against PoB's 0.8
+    _still(monkeypatch)
     scale, hits, notes = _cut(Build(0.125 / 0.8))
     assert hits == pytest.approx(0.125 * 17, rel=0.15) and hits > 0.8
     assert scale == pytest.approx(hits / 0.8)
@@ -88,7 +154,8 @@ def test_a_volcano_never_pressed_makes_no_fragments():
     assert build.objective.entry_scales[models.ICE_TIPPED_FRAGMENT] == 0.0
 
 
-def test_a_ward_short_volcano_still_fires_its_whole_life():
+def test_a_ward_short_volcano_still_fires_its_whole_life(monkeypatch):
+    _still(monkeypatch)
     ward = {"_share": 0.5, models.FRAGMENTS_OF_THE_PAST: 1.0}
     scale, hits, _ = _cut(Build(0.05 / 0.8, ward))  # (its press scale, 0.05 uses a second, is the shorter one)
     assert hits == pytest.approx(0.05 * 17, rel=0.15)
@@ -97,7 +164,8 @@ def test_a_ward_short_volcano_still_fires_its_whole_life():
     assert paid > 0.05  # (before: the fragments cut to the Ward's share of PoB's one a use)
 
 
-def test_a_slow_volcano_is_still_cut_below_pobs_rate():
+def test_a_slow_volcano_is_still_cut_below_pobs_rate(monkeypatch):
+    _still(monkeypatch)
     scale, hits, _ = _cut(Build(0.02 / 0.8))  # (0.02 x 17 = 0.34 a second against 0.8)
     assert scale == pytest.approx(hits / 0.8) and scale < 1
 

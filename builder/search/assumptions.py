@@ -29902,11 +29902,24 @@ class Assumptions:
         else:
             duration = number(maker.get("duration")) or models.VOLCANO_DURATION
             triggers, groups = models.volcano_groups(uses, duration)  # (MECHR65: one volcano at a time)
-            reach = models.volcano_reach(fragments, triggers, radius)
-            rows = {"even over the area": models.volcano_reach(fragments, triggers, radius, True),
-                    f"a {models.FRAGMENT_AUTO_AIM_ROW:g} m pull": models.volcano_reach(fragments, triggers, wide)}
-            row = (f"the volcano under the boss, {fragments:g} a trigger and {fragments + models.VOLCANO_ERUPTION:g} on "
-                   "the eruption (R76-4, replacing R74-10's flat 1.0 / 0.85)")
+            # (MECHR65, A67-552: the boss walks out of it; models.volcano_boss_reach)
+            raw = build.call("activeSkills", supportStats=[models.FRAGMENT_FUSE_FINAL, models.FRAGMENT_FUSE_INC])["skills"]
+            mine = [s for s in raw if s.get("group") == group["index"]]
+            fuse = models.fragment_fuse((next((s for s in mine if s.get("name") == models.ICE_TIPPED_FRAGMENT),
+                                              mine[0] if mine else None) or {}).get("supportStats"))
+            rate, metres, moves_how = bosses.relocations(bosses.held_boss(build), gain=False)
+            if not models.FRAGMENT_STAY:
+                rate = 0.0
+            shots, moves = round(triggers, 2), (round(fuse, 3), round(rate, 4), metres)  # (rounded: the paths are cached)
+            reach = models.volcano_boss_reach(fragments, shots, round(radius, 2), *moves)
+            rows = {"even over the area": models.volcano_boss_reach(fragments, shots, round(radius, 2), *moves, True),
+                    f"a {models.FRAGMENT_AUTO_AIM_ROW:g} m pull": models.volcano_boss_reach(
+                        fragments, shots, round(wide, 2), *moves),
+                    "a boss that never moves": models.volcano_reach(fragments, triggers, radius)}
+            row = (f"the volcano made under the boss, {fragments:g} a trigger and {fragments + models.VOLCANO_ERUPTION:g} "
+                   f"on the eruption (R76-4), each group where the boss is {fuse:.3g} s after it is fired: it moves "
+                   f"{rate * 60:.1f} times a minute, {metres:g} m each (random directions, exponential lengths, LOW; "
+                   f"{moves_how})")
         keep, hits = models.fragment_child_keep(uses, groups, reach, speed)
         row += ("; reach rows (spread even over the distance and a 0.2 m pull are the headline, UNVERIFIED): "
                 + ", ".join(f"{k} {v:.0%}" for k, v in rows.items()))
@@ -30203,10 +30216,15 @@ class Assumptions:
                 row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]), {})
                 duration = number(row.get("duration")) or models.VOLCANO_DURATION
                 count = each(group, models.SALVO_MAKER_EACH[name])
+                from builder.search import bosses
+
                 makers.append({"name": name, "index": group["index"], "uses": uses,
+                               "volcano": (count, duration, *bosses.relocations(bosses.held_boss(build), gain=False)[:2]),
                                "each": count * duration / models.VOLCANO_EVERY + models.VOLCANO_ERUPTION, "fuse": fuse_s,
                                "how": f"volcanoes a second; {count:g} every {models.VOLCANO_EVERY:g} s for its "
-                                      f"{duration:.2f} s + {models.VOLCANO_ERUPTION:g} on the eruption"})
+                                      f"{duration:.2f} s + {models.VOLCANO_ERUPTION:g} on the eruption"
+                                      + ("; the boss walks out of it (models.volcano_near_share)" if models.FRAGMENT_STAY
+                                         else "")})
         if ita and number(ita[0]) > 0:
             group = next((g for g in groups if g["index"] == ita[1]), {})
             makers.append({"name": models.ICE_TIPPED, "index": ita[1], "uses": number(ita[0]),
