@@ -19578,7 +19578,8 @@ class Assumptions:
                 # 27491293, a guard that follows the data)
                 from builder.search import r10_gemr1 as gemr42_bell
                 barred = found[2] in gemr42_bell.cannot_hit_bell_or_anvil(build, [found[2]])
-                builder = (found[2], number(row.get("speed")), 0.0 if barred else 100.0 * models.hit_fraction(row),
+                from builder.search.usage import builder_speed
+                builder = (found[2], builder_speed(row), 0.0 if barred else 100.0 * models.hit_fraction(row),
                            "Area" in types)
                 if gain is not None and threshold > 0:  # (MECHB67, R63-3: the builder's Ailments against the Bell's own)
                     rated = next(iter(build.call("useRates", indices=[where], ailmentThreshold=threshold)["rates"]),
@@ -19621,7 +19622,9 @@ class Assumptions:
         where = [g["index"] for g in self.build.groups() if g.get("enabled", True)
                  and any(n["name"] == builder and n.get("enabled", True) for n in g.get("gems") or [])]
         row = next(iter(self.build.call("useRates", indices=where[:1])["rates"]), None) if where else None
-        speed = number((row or {}).get("speed"))
+        from builder.search.usage import builder_speed
+
+        speed = builder_speed({"name": builder, **(row or {})})  # (GEMR44: a Shield Bash only as often as you Block)
         if speed <= 0:
             return None
         cut = min(max(number(cut), 0.0), 1.0)

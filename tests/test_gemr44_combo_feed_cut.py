@@ -49,3 +49,10 @@ def test_main_cap_publishes_the_cut_feed():
     _hook(build, cap).main_cap({"index": 1, "gems": []}, BELL)
     assert build.combo_feed[0] == FLURRY
     assert build.combo_feed[1] == pytest.approx(1.3427 * (1 - 0.3175) * 0.8 * 0.3)
+
+
+def test_a_shield_bash_feeds_only_as_often_as_you_block():
+    build = SimpleNamespace(groups=lambda: [{"index": 3, "enabled": True, "gems": [{"name": "Raise Shield"}]}],
+                            call=lambda what, **_: {"rates": [{"index": 3, "name": "Raise Shield", "speed": 1.24}]})
+    _, strikes, _ = _hook(build).combo_feed("Raise Shield", 0.25)
+    assert strikes == pytest.approx(0.75 / models.PARRY_EVERY)
