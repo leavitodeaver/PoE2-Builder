@@ -669,6 +669,8 @@ def seed_item_label(slot: str, base: str, rarity: str, origin) -> tuple[float, s
         return 0.0, OWNED
     if entry and entry.get("base") == base and entry.get("price") is not None:
         label = entry.get("confidence")
+        if str(label or "").startswith((SEED_YOURS, KEPT_PREFIX)):  # (UI10, AUDIT107: it grew by a "kept from" a run)
+            return float(entry["price"]), label
         return float(entry["price"]), f"{KEPT_PREFIX} {result}" + (f" ({label})" if label else "")
     return 0.0, f"{KEPT_PREFIX} {result} (its price there isn't known: not counted in the budget)"
 

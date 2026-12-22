@@ -322,6 +322,19 @@ def test_a_first_search_that_crashes_is_still_an_error(monkeypatch, tmp_path):
 
 # After an edit, the budget still counts what the search bought ------------------------------------------------------------
 
+def test_an_items_label_doesnt_grow_with_every_run():
+    """AUDIT107: "kept from your earlier result (this run, before your edit) (yours (from your PoB code))", once more per edit."""
+    from builder.search.gear import SEED_YOURS, seed_item_label
+
+    def origin(confidence, price=3.0):
+        items = {"Ring 1": {"name": "X", "base": "Ring", "price": price, "confidence": confidence}}
+        return SimpleNamespace(result="b.json", items=items)
+
+    assert seed_item_label("Ring 1", "Ring", "RARE", origin("rare model"))[1] == "kept from your earlier result b.json (rare model)"
+    for label in (SEED_YOURS, "kept from your earlier result a.json (rare model)"):
+        assert seed_item_label("Ring 1", "Ring", "RARE", origin(label)) == (3.0, label)
+
+
 def test_an_ordinary_runs_carried_items_keep_their_price(monkeypatch, tmp_path):
     from builder.search.gear import SEED_YOURS, seed_item_label
 
