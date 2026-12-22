@@ -40,9 +40,11 @@ def wait_seconds(run_seconds: float) -> float:
 
 @dataclass
 class Known:
-    """A build finished by a run of this server, under `request` (`compiled`: its requirements), as finalize_task gave it."""
+    """A build finished by a run of this server, under `request` (`compiled`: its requirements, `budget`: its divines), as
+    finalize_task gave it."""
     request: Any
     compiled: Any
+    budget: float
     final: dict
 
 
@@ -80,13 +82,23 @@ def judged(known: Known | None, run: Any) -> dict | None:
     return final
 
 
-def broken(final: dict, run: Any) -> dict[str, str]:
-    """The requirements the run's request makes that this build doesn't meet and its shortfalls don't hold (a banned item, a
-    missing skill, the budget): {label: "requested ..., has ..."}. The floors are ranked by how far short they are."""
-    floors = {p.label for p in [*run.ctx.compiled.penalties, *run.ctx.compiled.soft_penalties]}
-    found = {c.label: f"requested {c.requested}, it has {c.delivered}" for c in run.ctx.compiled.check(final["facts"])
+def usable(known: Known | None, run: Any) -> dict | None:
+    """`judged`, or None too when the run's request newly rules out something the build has (a ban, a smaller budget): the
+    engine loads such a build without that. What it missed under its own request as well (a game limit) is no change."""
+    found = judged(known, run)
+    if found is None:
+        return None
+    before = broken(known.final, known.compiled, known.budget)
+    return found if broken(found, run.ctx.compiled, run.ctx.budget).items() <= before.items() else None
+
+
+def broken(final: dict, compiled: Any, budget: float) -> dict[str, str]:
+    """The requirements of a request that this build doesn't meet and its shortfalls don't hold (a banned item, a missing
+    skill, the budget): {label: "requested ..., has ..."}. The floors are ranked by how far short they are."""
+    floors = {p.label for p in [*compiled.penalties, *compiled.soft_penalties]}
+    found = {c.label: f"requested {c.requested}, it has {c.delivered}" for c in compiled.check(final["facts"])
              if c.ok is False and c.label not in floors}
-    budget, spent = getattr(run.ctx, "budget", None), final.get("spent")
-    if budget is not None and spent is not None and spent > budget + 1e-9:
+    spent = final.get("spent")
+    if spent is not None and spent > budget + 1e-9:
         found["Budget"] = f"requested ≤ {budget:g} divine, it costs {spent:.2f}"
     return found

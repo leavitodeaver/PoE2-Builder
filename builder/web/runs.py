@@ -95,7 +95,7 @@ def web_run(request: BuildRequest, **kwargs):
     event, for the page's live summary. (A subclass, so the optimizer itself stays untouched.)"""
     global _web_run_class
     if _web_run_class is None:
-        from builder.search.known_build import Known, broken, judged
+        from builder.search.known_build import Known, judged, usable
         from builder.search.run import Run
 
         class WebRun(Run):
@@ -108,9 +108,7 @@ def web_run(request: BuildRequest, **kwargs):
             def floor_task(self):
                 task = super().floor_task()
                 if task is not None:
-                    found = judged(self.seed_known, self)
-                    # (one that breaks the edited request, a banned item in it, is loaded without that by the engine)
-                    self.seed_judged = found if found is not None and not broken(found, self) else None
+                    self.seed_judged = usable(self.seed_known, self)
                 return None if self.seed_judged is not None else task
 
             def more_floors(self):
@@ -137,7 +135,7 @@ def web_run(request: BuildRequest, **kwargs):
                     start = self.start_judged or self.floor_finals.get("start")
                     chosen = at_least_start(self, chosen, start)
                 # (copies: Run.result writes its labels into the delivered one)
-                self.scores = {name: Known(self.request, self.ctx.compiled, copy.deepcopy(build)) for name, build in
+                self.scores = {name: Known(self.request, self.ctx.compiled, self.ctx.budget, copy.deepcopy(build)) for name, build in
                                (("seed", seed_final), ("start", start), ("best", chosen))
                                if isinstance(build, dict) and "facts" in build}
                 return chosen
@@ -188,9 +186,10 @@ def at_least_start(run, chosen, start):
     if start.get("ruled_out") is not None:
         unfit("; ".join(start["ruled_out"]) or "it doesn't fit")
         return chosen
-    breaks = broken(start, run)
+    breaks, own = broken(start, run.ctx.compiled, run.ctx.budget), {}
     if not failed:  # (what the delivered build breaks too rules neither out)
-        breaks = {label: why for label, why in breaks.items() if label not in broken(chosen, run)}
+        own = broken(chosen, run.ctx.compiled, run.ctx.budget)
+        breaks = {label: why for label, why in breaks.items() if label not in own}
         if breaks:
             unfit("it doesn't meet it: " + "; ".join(f"{label}: {why}" for label, why in breaks.items()))
             return chosen

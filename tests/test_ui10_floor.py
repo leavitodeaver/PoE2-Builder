@@ -11,7 +11,7 @@ import pytest
 from builder.pob.pool import GaveUp, WorkerError
 from builder.request.schema import BuildRequest
 from builder.search import known_build
-from builder.search.known_build import JUDGED, NEUTRAL, Known, broken, judged, same_score, wait_seconds
+from builder.search.known_build import JUDGED, NEUTRAL, Known, broken, judged, same_score, usable, wait_seconds
 
 
 def request(**more) -> BuildRequest:
@@ -62,19 +62,19 @@ def test_a_known_score_is_judged_by_the_edited_floors():
     was = as_run(request(), [penalty("Life", "Life", 1000)])
     final = finished(Life=2000)
     final["deficits"] = [{"label": "Mana sustain", "amount": 0.2, "hard": False}]
-    known = Known(was.request, was.ctx.compiled, final)
+    known = Known(was.request, was.ctx.compiled, 100.0, final)
     now = as_run(request(floors={"life": 4000}), [penalty("Life", "Life", 4000)])
     found = judged(known, now)
     assert {d["label"]: d["amount"] for d in found["deficits"]} == {"Mana sustain": 0.2, "Life": 0.5}
     assert found["evals"] == 0 and final["evals"] == 50 and len(final["deficits"]) == 1, "the kept one is left as it was"
     # back to a floor it meets: no shortfall is left over from the edit before
-    again = judged(Known(now.request, now.ctx.compiled, found), was)
+    again = judged(Known(now.request, now.ctx.compiled, 100.0, found), was)
     assert [d["label"] for d in again["deficits"]] == ["Mana sustain"]
 
 
 def test_a_known_score_isnt_used_where_it_could_differ():
     was = as_run(request())
-    known = Known(was.request, was.ctx.compiled, finished(Life=2000))
+    known = Known(was.request, was.ctx.compiled, 100.0, finished(Life=2000))
     assert judged(None, was) is None
     assert judged(known, as_run(request(level=80))) is None, "the level changes the build's numbers"
     assert judged(known, as_run(request(floors={"life": 1}), [penalty("Spirit", "Spirit", 9)])) is None, "a stat it lacks"
@@ -84,13 +84,24 @@ def test_the_part_time_effects_count_against_a_new_floor():
     was = as_run(request())
     final = {**finished(Life=2000), "floor_deltas": [{"Life": -500}]}
     now = as_run(request(floors={"life": 2000}), [penalty("Life", "Life", 2000)])
-    assert judged(Known(was.request, was.ctx.compiled, final), now)["deficits"][0]["amount"] == pytest.approx(0.25)
+    assert judged(Known(was.request, was.ctx.compiled, 100.0, final), now)["deficits"][0]["amount"] == pytest.approx(0.25)
 
 
 def test_what_a_build_breaks():
     row = lambda label, ok: SimpleNamespace(label=label, requested="none", delivered="Mageblood", ok=ok)
     run = as_run(request(), [penalty("Life", "Life", 1)], [row("Banned", False), row("Fine", True), row("Life", False)], 3.0)
-    assert set(broken(finished(), run)) == {"Banned", "Budget"}, "a floor is ranked by its shortfall, not ruled out"
+    assert set(broken(finished(), run.ctx.compiled, 3.0)) == {"Banned", "Budget"}, "a floor is ranked by its shortfall, not ruled out"
+
+
+def test_only_what_an_edit_newly_rules_out_needs_the_engine():
+    """The first small proof (21 Dec, POE2T18956): a level 12 build over a game limit was scored again on every Continue."""
+    row = lambda label: SimpleNamespace(label=label, requested="met", delivered="Str 9/20", ok=False)
+    was = as_run(request(), checks=[row("Attributes")])
+    known = Known(was.request, was.ctx.compiled, 100.0, finished())
+    assert usable(known, was) is not None, "it missed that under its own request too"
+    assert usable(known, as_run(request(), checks=[row("Attributes"), row("Banned")])) is None
+    assert usable(known, as_run(request(budget={"divines": 3}), checks=[row("Attributes")], budget=3.0)) is None, "it costs 4"
+    assert usable(None, was) is None
 
 
 # The wait -----------------------------------------------------------------------------------------------------------------
@@ -218,7 +229,7 @@ def whole(code, dps) -> dict:
 
 
 def known(req, final) -> Known:
-    return Known(req, compiled(), final)
+    return Known(req, compiled(), 100.0, final)
 
 
 def test_a_known_seed_is_a_floor_without_the_engine(web):
