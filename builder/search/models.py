@@ -36721,6 +36721,19 @@ def fragment_child_keep(uses: float, groups: float, reach: float, child_speed: f
     return min(1.0, hits / child_speed), hits
 
 
+# (MECHR65, an UNDERCOUNT: MECHB83's "kept at PoB's, not added") A volcano stands for its duration and fires a group every
+# 0.5 s, so its real groups a second pass PoB's one a use of the hidden skill; the entry is now raised to them
+# (Assumptions.fragment_child_cut). One volcano at a time (base_number_of_ice_volcanos_allowed 1): a recast before the last
+# one ends replaces it, so a use's triggers are at most those until the next use. A raised limit isn't read (an UNDERCOUNT).
+FRAGMENT_RAISE = os.environ.get("POE2_FRAGMENT_RAISE", "1") != "0"
+
+
+def volcano_groups(uses: float, duration: float) -> tuple[float, float]:
+    """(the volcano's triggers a use, its fragment groups a use: + the eruption's) at `uses` a second, one volcano up."""
+    stands = min(max(duration, 0.0), 1.0 / uses) if uses > 0 and FRAGMENT_RAISE else max(duration, 0.0)
+    return stands / VOLCANO_EVERY, stands / VOLCANO_EVERY + 1.0
+
+
 def fragment_reach(fragments: float, radius: float, offset: float, by_area: bool = False) -> float:
     """The share of a fragment group with at least one of its `fragments` landing within `radius` metres of the boss,
     made `offset` metres from it (fragment_area_share, even over the distance or `by_area`; independent landings:
@@ -52772,6 +52785,50 @@ PERFECT_SETS = {"Gathering Storm": (("Perfect Dash", "Tempest Shockwave"), ("Nor
 # Whirlwinds or Elemental Ground (the build's other skills).
 SQUALL_SKILL, SQUALL_LARGE, SQUALL_SMALL = "Perfect Squall", "Large Squall", "Small Squall"
 SQUALL_GATE, SQUALL_LIFE = 0.66, 3.0
+# (MECHR65, the class of a main whose use hits for a while; an UNDERCOUNT GEMR17 named) The Large Squall's own repeat hits as
+# it crosses the boss: it Pierces all Targets (always_pierce) and "can Hit each target no more than once every 0.66 seconds"
+# (twister_hit_interval_ms 660), and it is slow: twister_base_movement_speed 30 = 3 m/s (recovery.TWISTER_SPEED_STAT's note,
+# 10 units a metre, MEDIUM) x PoB's ProjectileSpeedMod (its 60% less in it). Fired from the build's distance it is on the
+# boss from (distance - reach) / v to (distance + reach) / v, at most its 3 s life; reach = its radius + the boss's hit
+# radius; hits = that time / 0.66 s + 1, x the boss staying put (bosses.stay_share). PoB scores one. LOW-MEDIUM: the speed's
+# unit, a straight flight (a smaller one bounces: not read). Never under PoB's one (a boss out of its reach: said).
+SQUALL_PASS = os.environ.get("POE2_SQUALL_PASS", "1") != "0"
+SQUALL_PASS_FIELDS = ["Duration", "ProjectileSpeedMod", "AreaOfEffectRadiusMetres"]
+SQUALL_BASE_SPEED, SQUALL_BASE_RADIUS = 3.0, 1.5
+
+
+def squall_pass_hits(seen: dict, distance: float, boss_radius: float) -> tuple[float, float, float]:
+    """(hits on a boss standing still, seconds the squall is on it, its speed in m/s): the note above."""
+    speed = SQUALL_BASE_SPEED * (number(seen.get("ProjectileSpeedMod")) or 0.4)
+    reach = (number(seen.get("AreaOfEffectRadiusMetres")) or SQUALL_BASE_RADIUS) + max(boss_radius, 0.0)
+    life = number(seen.get("Duration")) or SQUALL_LIFE
+    on = max(0.0, min(life, (distance + reach) / speed) - max(0.0, (distance - reach) / speed))
+    return max(1.0, math.floor(on / SQUALL_GATE + 1e-9) + 1.0), on, speed
+
+
+def squall_pass_model(main: Skill | None, scored: str | None, seen: dict, distance: float, where: str,
+                      boss: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a main Perfect Squall scored on its Large Squall: its repeat hits crossing the boss."""
+    from builder.search import bosses
+
+    if not SQUALL_PASS or main is None or main.name != SQUALL_SKILL or scored != SQUALL_LARGE:
+        return [], []
+    edge = bosses.hit_radius(boss)[0]
+    still, on, speed = squall_pass_hits(seen, distance, edge)
+    if still <= 1.0:
+        return [], []
+    share, how = bosses.stay_share(boss, number(seen.get("AreaOfEffectRadiusMetres")) or SQUALL_BASE_RADIUS, on)
+    hits = 1 + (still - 1) * share
+    close = squall_pass_hits(seen, 0.0, edge)[0]
+    return [with_per_use(raw_mod("DPS", "MORE", 100 * (hits - 1), main.name, tag="PerfectSquallPass"), hits)], [{
+        "label": f"{main.name}: its Large Squall's repeat hits*", "value": f"x{hits:.2f} ({still:g} hits a release)",
+        "confidence": "LOW-MEDIUM", "entry": "model-mechr65-squall-pass",
+        "basis": (f"it Pierces the boss and hits it again every {SQUALL_GATE:g} s (twister_hit_interval_ms 660); at "
+                  f"{speed:.2f} m/s (3 m/s base x PoB's projectile speed, MEDIUM) fired from {where} it is on the boss "
+                  f"{on:.2f} s = {still:g} hits, the later ones x {share:.0%} ({how}). PoB scores one hit: x1. Row: fired "
+                  f"from beside the boss {close:g} hits"),
+        "play": (f"Release {main.name} close to the boss: the slow squall then stays on it ({close:g} hits from beside it, "
+                 f"{still:g} from {where}); from far away it ends before it has crossed the boss.")}]
 
 
 def squall_burst_note(main: Skill | None, scored: str | None, sets: list[dict]) -> list[dict]:
@@ -52791,8 +52848,8 @@ def squall_burst_note(main: Skill | None, scored: str | None, sets: list[dict]) 
                        f"set); it Pierces all Targets, so whether the boss bursts it is UNVERIFIED (RESEARCH): the "
                        f"headline counts none (cautious). Rows: the burst on the boss, the 5 fired together sharing one "
                        f"hit every {SQUALL_GATE:g} s: one hit a release, x{one:.3f}; lingering on the boss for their "
-                       f"{SQUALL_LIFE:g} s: {most} hits, x{linger:.3f} (LOW). Not counted: the {SQUALL_LARGE}'s repeat "
-                       f"hits as it passes through the boss; squalls from Whirlwinds or Elemental Ground"),
+                       f"{SQUALL_LIFE:g} s: {most} hits, x{linger:.3f} (LOW). Not counted: squalls from Whirlwinds or "
+                       f"Elemental Ground"),
              "play": (f"Release {main.name} with Perfect Timing at the boss; if the squall bursts on it, its small "
                       f"squalls add x{one:.3f} to x{linger:.3f} (not counted).")}]
 

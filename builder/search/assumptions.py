@@ -13698,6 +13698,13 @@ class Assumptions:
             perfect_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             hand_notes = hand_notes + models.perfect_timing_note(main, main.stat_set, perfect_sets)
             hand_notes = hand_notes + models.squall_burst_note(main, main.stat_set, perfect_sets)  # (GEMR17: rows)
+            if main.name == models.SQUALL_SKILL:  # (MECHR65: its Large Squall's repeat hits)
+                squall_seen = build.call("stats", fields=models.SQUALL_PASS_FIELDS)
+                pass_mods, pass_notes = models.squall_pass_model(main, main.stat_set, squall_seen, *self.fight_metres(),
+                                                                 {"_boss": getattr(build.ctx.request, "boss", None)
+                                                                  or bosses.DEFAULT})
+                hand_mods, hand_notes = hand_mods + pass_mods, hand_notes + pass_notes
+                hit_cut(build, pass_mods, main.name)
             if main.stat_set == models.TEMPEST_SHOCKWAVE:  # (MECHB59, AUDIT37 W3: one shockwave per Bell exploded)
                 storm_mods, storm_notes = models.gathering_shockwave_model(
                     main, main.stat_set, number(build.call("stats", fields=["Speed"]).get("Speed")),
@@ -29838,8 +29845,7 @@ class Assumptions:
                              f"Row: used as you leap away from beside the boss, PoB's whole)")
         else:
             duration = number(maker.get("duration")) or models.VOLCANO_DURATION
-            triggers = duration / models.VOLCANO_EVERY
-            groups = triggers + 1
+            triggers, groups = models.volcano_groups(uses, duration)  # (MECHR65: one volcano at a time)
             reach = models.volcano_reach(fragments, triggers, radius)
             rows = {"even over the area": models.volcano_reach(fragments, triggers, radius, True),
                     f"a {models.FRAGMENT_AUTO_AIM_ROW:g} m pull": models.volcano_reach(fragments, triggers, wide)}
@@ -29852,13 +29858,24 @@ class Assumptions:
         build.fragment_hits = {**(getattr(build, "fragment_hits", None) or {}), group["index"]: hits}
         if keep < 1:
             cuts[models.ICE_TIPPED_FRAGMENT] = cuts.get(models.ICE_TIPPED_FRAGMENT, 0.0) + dps * (1 - keep)
+        raised = models.FRAGMENT_RAISE and hits > speed * (1 + 1e-9)
+        if raised:  # (MECHR65: FRAGMENT_RAISE's note: this group's hits above PoB's rate, over every entry of the name)
+            name = models.ICE_TIPPED_FRAGMENT
+            same = sum(number(e.get("dps")) * models.entry_count(e.get("count"))
+                       for e in build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or [] if e.get("name") == name)
+            if same > 0:
+                have = getattr(self, "entry_bases", None) or {}
+                self.entry_bases = {**have, name: number(have.get(name, 1.0)) + dps * (hits / speed - 1) / same}
+                cuts.setdefault(name, 0.0)  # (cut_entries then writes the name's scale)
         parts.append(f"{models.ICE_TIPPED_FRAGMENT} from {parent}: PoB's {dps:,.1f} DPS at {speed:.3g} uses/s x {keep:.0%}: "
                      f"{parent} {uses:.3g} uses/s ({'its press scale ' + format(press, '.3g') if parent in scales else 'PoB rate'}) "
                      f"x {groups:g} group(s) ({models.FRAGMENT_GROUPS[parent]}) x {reach:.0%} reaching the boss "
                      f"({fragments:g} fragments, {explosion:g} m explosions + its {edge:g} m + "
                      f"{models.FRAGMENT_AUTO_AIM:g} m pull, {row}) = {hits:.3g} "
                      "fragment hits a second, one a group (KeywordPopups IceFragment; 0.4.0)"
-                     + ("" if keep < 1 else ": more than PoB's rate, kept at PoB's (an UNDERCOUNT, not added)")
+                     + ("" if keep < 1 else f": x{hits / speed:.2f} PoB's rate, raised to it" if raised else
+                        ": PoB's rate" if hits <= speed * (1 + 1e-9) else
+                        ": more than PoB's rate, kept at PoB's (an UNDERCOUNT, not added)")
                      + "; on their 2.5 s timer x Short / Long Fuse (an early detonation by Freezing Salvo, Cross Slash, "
                        "Vruun's Aftermath or possibly any Detonator, R75-3 UNVERIFIED, moves the hit earlier, adds none)")
 
@@ -29916,10 +29933,14 @@ class Assumptions:
                 if parent in ward and parent not in ("_share", "WardRecoveryPerSecond") and share < keep:
                     keep = share
                 why = f"{parent} is used {keep:.1%} as often as PoB counts it (what its cost pools pay: its cost cap)"
-            elif parent in ward and parent not in ("_share", "WardRecoveryPerSecond") and share < 1:
+            elif (parent in ward and parent not in ("_share", "WardRecoveryPerSecond") and share < 1
+                  and not (models.FRAGMENT_RAISE and parent in models.FRAGMENT_GROUPS)):
                 keep, why = share, f"{parent} is used {share:.0%} as often as planned (Runic Ward pays for that)"
             elif parent in models.FRAGMENT_GROUPS:  # (MECHB83, item 2: its fragments at its real uses, one hit a group)
-                self.fragment_child_cut(group, parent, scales, cuts, parts)
+                # (MECHR65, an UNDERCOUNT) a volcano its Ward pays for less often still fires every 0.5 s: at those uses
+                paid = share if parent in ward else 1.0
+                self.fragment_child_cut(group, parent, {**scales, parent: min(number(scales.get(parent, 1.0)), paid)}
+                                        if paid < 1 else scales, cuts, parts)
                 continue
             elif PARTIAL_CHILD_CUT and parent in scales and 0 < number(scales[parent]) < 1:
                 keep = number(scales[parent])
