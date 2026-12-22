@@ -32,6 +32,7 @@ class _Build:
 def _search(build, trials):
     search = inner.Search.__new__(inner.Search)
     search.build = build
+    search.seed_notes = []
     search.assumptions = SimpleNamespace(rate_presses=lambda: None)
     search.press_sync = lambda: None
     search._rescore = lambda: None
