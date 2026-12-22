@@ -160,6 +160,27 @@ def fit_character(search: Any) -> bool:
     return on() and bool(_lower(search, {}))
 
 
+def fit_seed(search: Any) -> bool:
+    """(MECHR63; the manager 22 Dec 07:41: a seeded start must never go from usable to unusable) A pasted build that met its
+    attributes when it was loaded (Search.seed_usable) and doesn't after its setup is fitted BEFORE the start is measured and
+    kept as the floor. THE USER's build: a Sceptre put on for a required skill took the off-hand sword's +22 Dexterity out,
+    and every step until the end's fit chose for a build the character can't use. True if anything changed. A build that was
+    short as pasted is left to the search and the end's fit, as before."""
+    if not on() or not getattr(search, "seed_usable", False):
+        return False
+    short = lacking(search.build)
+    if not short:
+        return False
+    changed = fit(search)
+    left = lacking(search.build)
+    search.seed_notes.append(
+        "your build met its attribute requirements as pasted, but what this search put on it left it short of "
+        + ", ".join(f"{ATTRIBUTES[a]} ({have:.0f} of {need:.0f})" for a, (have, need) in short.items())
+        + (": attribute passives were moved and, where that wasn't enough, gems lowered" if changed else "")
+        + (f"; still short of {', '.join(ATTRIBUTES[a] for a in left)}" if left else ""))
+    return changed
+
+
 def fit(search: Any) -> bool:
     """The finished build's gems held to what it can use (see above). True if anything changed."""
     if not on():

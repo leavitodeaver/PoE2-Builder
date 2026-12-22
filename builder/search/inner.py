@@ -2038,6 +2038,7 @@ class Search:
         build.boss_stats = boss_stats(ctx.request)
         self.correct_passives()
         build.call("setLevel", level=ctx.level)
+        self.seed_usable = usable_gems.on() and not usable_gems.lacking(build)  # (MECHR63: usable_gems.fit_seed)
         notes = self.seed_notes
 
         # Skill groups: banned gems out, the main skill's group main, buttons within the cap
@@ -8281,6 +8282,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         search.setup_seed()
         search.settle_still()  # (SEARCH29: the start is the settled build, MECHC40's item (b))
         relevel_all(search, "seed")  # (SEARCH64; GEM69 / THE USER 4 Dec: the seed's gems at the highest payable level)
+        if usable_gems.fit_seed(search):  # (MECHR63: a start that was usable as pasted stays usable)
+            search.settle_still()
         if SEED_WEIGHED:
             # (PARSE19, the manager 18 Dec 11:09; focus.py's TRAIN185 fix) the seed at ITS OWN part-time weighing before
             # its snapshot: unweighed, its score (uptime_factor 1) was the floor Search.run held every weighed build to,
