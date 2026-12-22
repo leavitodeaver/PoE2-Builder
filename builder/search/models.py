@@ -36,6 +36,7 @@ from builder import rules10
 from builder import rules10
 from builder import rules10
 from builder.ledger import model_entry
+from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
 from builder.search import support10  # (R10 GEMB1: 1.0 changes to existing supports)
 from builder.search import boss_hits, bosses
 
@@ -4027,7 +4028,13 @@ def swap_set_notes(skills: list[Skill], main: Skill | None) -> list[dict]:
 
 
 def roar_period(skill: Skill) -> float:
-    return max((skill.cooldown or ROAR_COOLDOWN) / (skill.cooldown_recovery or 1.0), skill.cast_time)
+    """Seconds from one Ferocious Roar to the next, used on its cooldown. (MECHR59, an OVERCOUNT) 1.0 (line 854,
+    warcry_cooldown_cycle's rule, which press_model already rated the same roar by): its cooldown starts at its effect, so
+    one use each cast + cooldown (8.94 s, not 8.02 s, at POE2T36712's roar): its Rage, its Break and its time come at that."""
+    cooldown = (skill.cooldown or ROAR_COOLDOWN) / (skill.cooldown_recovery or 1.0)
+    if rules10.on() and POB_COOLDOWN_AT_USE:
+        return cooldown + skill.cast_time
+    return max(cooldown, skill.cast_time)
 
 
 def echo_power(skill: Skill, power: float) -> tuple[float, str]:
@@ -17236,6 +17243,16 @@ def valako_threshold_model(main: Skill | None, forbidden: set[str] = frozenset()
                   "right, MEDIUM-LOW: on an enemy-hitting set it can only be the target's threshold)")}]
 
 
+def gated_total(main: Skill, scored: str | None, sets: list[dict], share: float, previous: list[dict] | None = None) -> float:
+    """(MECHR59) A GATED_SETS skill's DPS with its gated part at `share` (gated_set_model's total, the same inputs)."""
+    base_label, gated_label, _, entry = GATED_SETS[main.name]
+    dps = unscale_own(sets, previous, entry)
+    plain = (base_label,) + GATED_PLAIN_ALSO.get(main.name, ())
+    base = dps.get(scored if scored in plain else max(plain, key=lambda k: dps.get(k, 0.0)), 0.0)
+    gated, share = dps.get(gated_label, 0.0), min(1.0, max(0.0, number(share)))
+    return base + gated * share if main.name in GATED_ADDS else base * (1 - share) + gated * share
+
+
 def gated_set_model(main: Skill | None, scored: str | None, sets: list[dict], share: float, how: str,
                     forbidden: set[str] = frozenset(), previous: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     """A GATED_SETS skill's use as the game makes it (see above): `sets` the bridge's setRates for its group, `share` of
@@ -18497,6 +18514,7 @@ def temper_weapon_model(main: Skill | None, main_dps: float, uses: float, hit_ch
     channel = n * strike + TEMPER_END
     return mods, [{
         "label": label, "value": f"{combusts:.3f} Combusts a second", "confidence": "MEDIUM", "entry": TEMPER_ENTRY,
+        "channels": (1 - share) / channel,  # (MECHR59: channels a second, for press_charge)
         "basis": (f"PoB gave Combust ({combust_hit:,.0f} a hit) no rate. The game: each anvil strike Empowers the next "
                   f"{TEMPER_PER_STRIKE} Melee Attacks (at most {TEMPER_MAX}), each Combusting on a hit. {n} strike"
                   f"{'s' if n != 1 else ''} a channel ({channel:.2f} s), then {TEMPER_PER_STRIKE * n} Empowered "
@@ -26265,6 +26283,18 @@ BARRAGE_REPEAT_TIME = 0.05  # KeywordPopups Repeat: "5% longer to perform for ea
 OLROTH_EMPOWERS = "support_empowers_x_additional_other_skills"
 
 
+def barrage_uses(speed: float, repeats: float, cooldown_pct: float, recovery: float = 1.0, cast: float = BARRAGE_CAST,
+                 extra: float = 0.0, added: float = 0.0) -> float:
+    """(MECHR59) Barrage's presses a second in barrage_model's cycle (the same inputs): one a period, the longer of its
+    cooldown and its cast with the attacks it Empowers."""
+    if speed <= 0:
+        return 0.0
+    t = 1.0 / speed
+    cooldown = min((BARRAGE_COOLDOWN + cooldown_pct / 100 * t) / (recovery or 1.0), BARRAGE_MAX_COOLDOWN)
+    longer = t * (1 + BARRAGE_REPEAT_TIME * (repeats + max(0.0, added)))
+    return 1.0 / max(cooldown, cast + (1 + max(0.0, extra)) * longer)
+
+
 def barrage_model(speed: float, repeats: float, less: float, cooldown_pct: float, recovery: float = 1.0,
                   cast: float = BARRAGE_CAST, extra: float = 0.0, added: float = 0.0) -> tuple[float, float, str]:
     """(the main skill's damage over the fight with Barrage, as a factor of its damage without, PoB's own factor, how).
@@ -26445,6 +26475,22 @@ def mantra_fed_cycle(speed: float, gain: float, empowers: float, combo: float, p
         return 1.0, 0.0, head + f": +{k * gain / 100 * t:.2f} s of damage for {cost:.2f} s spent, a loss: not pressed"
     time = k * t / (k * t + cost)
     return time, 1.0, head + f": pressed back to back, the main attack keeps {time:.1%} of its time, every attack Empowered"
+
+
+def mantra_uses(time: float, share: float, speed: float, empowers: float) -> float:
+    """(MECHR59) Mantra of Destruction's presses a second in mantra_cycle / mantra_fed_cycle: the Empowered attacks a second
+    (the main attack's `time` x its `speed` x their `share`) over the attacks a press Empowers."""
+    return time * speed * share / empowers if empowers > 0 else 0.0
+
+
+def unleash_uses(speed: float, repeats: float, cooldown_pct: float, recovery: float = 1.0, empowers: float = 1.0,
+                 cast: float = UNLEASH_CAST) -> float:
+    """(MECHR59) Unleash's presses a second in unleash_factor's cycle (the same inputs)."""
+    if speed <= 0:
+        return 0.0
+    t = 1.0 / speed
+    return 1.0 / max((UNLEASH_COOLDOWN + cooldown_pct / 100 * t) / (recovery or 1.0),
+                     cast + max(empowers, 1.0) * t * (1 + BARRAGE_REPEAT_TIME * repeats))
 
 
 def unleash_factor(speed: float, repeats: float, cooldown_pct: float, recovery: float = 1.0, empowers: float = 1.0,
@@ -34480,6 +34526,9 @@ class ParryPlan:
     # Greentusk Engage use that applies it. 0: read as `parries` (parried_applied). `parries` stays the Parry events only
     # (the retaliation sweep, the on-Parry readers: Refutation isn't a Parry, R30-8)
     applied: float = 0.0
+    # (MECHR59, press_charge's rule) (the skill pressed, its presses a second, whose time `lost` already takes): Parry's
+    # attempts, stunned ones too, or Refutation's casts; ("", 0.0): neither is pressed
+    pressed: tuple[str, float] = ("", 0.0)
 
 
 def parried_applied(plan) -> float:
@@ -34561,7 +34610,8 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
         if not attack:  # (PARSE16: parried for Magic Barriers only: the Parried box can't raise a Spell's damage)
             box = 0.0
         options.append(((1 + more * box) * (1 - lost), ParryPlan(
-            box, lost, parries=(1 - stunned) / PARRY_EVERY, how=f"Parry the boss's telegraphed hits (one every {PARRY_EVERY:g} s, assumed; the user called it fair, MEDIUM) and attack the rest "
+            box, lost, parries=(1 - stunned) / PARRY_EVERY, pressed=("Parry", 1 / PARRY_EVERY),
+            how=f"Parry the boss's telegraphed hits (one every {PARRY_EVERY:g} s, assumed; the user called it fair, MEDIUM) and attack the rest "
                        f"of the time: each parry costs its {PARRY_ACTION:g} s retaliation ({lost:.0%} of the main skill's "
                        f"time) and leaves the boss Parried {lasting:g} s from the parry, taken as half-way through "
                        f"the retaliation (LOW), so {share:.0%} of the main skill's hits land on a Parried boss (the play "
@@ -34596,7 +34646,8 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
             # same count as the consuming main skill's above, at the boss's pace; a stunning block's runs out in the stun)
             applied = max((max(buff_up - wait, 0.0) / every if every > 0 else 0.0) + (0 if stun_at else 1), 0.0) / period
             options.append(((1 + more * up) * (1 - lost), ParryPlan(
-                up, lost, applied=applied, guarded=min(1.0, buff_up / period), how=f"Refutation cast on its cooldown ({cooldown:.2f} s, not recovering during its {REFUTATION_BUFF:g} s "
+                up, lost, applied=applied, guarded=min(1.0, buff_up / period), pressed=("Refutation", 1 / period),
+                how=f"Refutation cast on its cooldown ({cooldown:.2f} s, not recovering during its {REFUTATION_BUFF:g} s "
                           f"buff): the boss Parried from its first blocked hit ({wait:.2f} s in, one every {every:g} s) until "
                           f"{lasting:g} s after the buff, {up:.0%} of the fight; the {cast:.2f} s cast takes {lost:.0%} of "
                           "the main skill's time (Runic Ward assumed back by each cast, LOW; duration modifiers not read)"
@@ -34613,7 +34664,7 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
         if best.parries > 0:
             return ParryPlan(best.box, best.lost, "for Magic Barriers (the search's play choice): " + best.how + eaten
                              + f" (x{gain:.2f} the main skill's damage: the time is paid for the Barriers)", best.parries,
-                             best.guarded)
+                             best.guarded, pressed=best.pressed)
     if gain <= 1.0:
         live = [o for o in options if o[1].box > 0 or o[1].parries > 0 or o[1].applied > 0]
         if stats.get(PARRY_PLAY) and live:  # (MECHR26: the search's "parry anyway" play, PARRY_PLAY's note)
@@ -34621,10 +34672,11 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
             return ParryPlan(best.box, best.lost, best.how + eaten + f" (PARRY ANYWAY, the search's play choice: x{gain:.2f} "
                              "the main skill's Attack damage alone, so it parries for what its Parried feeds beside it, "
                              "a side consumer's charges; the time and stuns charged as above)", best.parries, best.guarded,
-                             best.applied)
+                             best.applied, best.pressed)
         return ParryPlan(0.0, 0.0, "; ".join(p.how for _, p in options) + f": x{gain:.2f} at best, not worth the time: not used")
     return ParryPlan(best.box, best.lost, best.how + eaten + f" (x{gain:.2f} the main skill's Attack damage, 50% more taken"
-                     + (" and its own extra part" if payoff > 0 else "") + ")", best.parries, best.guarded, best.applied)
+                     + (" and its own extra part" if payoff > 0 else "") + ")", best.parries, best.guarded, best.applied,
+                     best.pressed)
 
 
 def parries_made(skills: list[Skill], stats: dict | None = None) -> bool:
@@ -38373,13 +38425,22 @@ def duration_press_rate(rate: dict, chosen: float | None) -> tuple[float, str]:
                      + f"; without it, once per its duration: {once:.3g} a second)")
 
 
+# (MECHR59, A67-513) a side Living Bomb's presses, (uses a second, how) of assumptions.living_bomb_rate: one seed at a time
+# (living_bomb_base_number_of_bombs_allowed 1), the next planted as it explodes, 0 where the damage never sets it off within
+# its 15 s. Planting more often only replaces the seed, so a rate the search chose doesn't count. Set by rate_presses.
+SEED_RATE = "seedRate"
+
+
 def press_use_rate(rate: dict, chosen: float | None = None) -> tuple[float, str, str]:
     """A pressed skill's uses per second from one bridge `useRates` row: on its cooldown, else once per its duration
     (or the chosen rate up to its instance limit, duration_press_rate), else the rate the search chose (`chosen`,
     press_choice), else 0 (labelled); never faster than PoB's speed. (uses/s, how, confidence)."""
     speed, repeats = number(rate.get("speed")), number(rate.get("repeats")) or 1.0
     cooldown, duration = warcry_cooldown_cycle(rate), number(rate.get("duration"))  # (R10 MECHBB3: a cry's, line 854)
-    if cooldown > 0:
+    if rate.get(SEED_RATE) is not None:  # (MECHR59: SEED_RATE's note)
+        real, how = rate[SEED_RATE]
+        confidence = "MEDIUM"
+    elif cooldown > 0:
         real, how, confidence = repeats / cooldown, f"on its {cooldown:.2f} s cooldown", "MEDIUM"
         if (wait := buff_wait(rate)) > 0:  # (MECHR52: BUFF_WAIT)
             how = (f"once each {cooldown:.2f} s: its {cooldown - wait:.2f} s cooldown, which doesn't recover during its "
@@ -38475,13 +38536,17 @@ def side_orbs(rates: list[dict], main_index: int | None, pressed: set[int],
     if not orbs:
         return {}
 
-    def press_rate(rate: dict) -> float:  # (its presses a second, as press_model counts them)
+    def press_rates(rate: dict) -> tuple[float, float]:  # (its presses a second, as press_model counts them; those it charges)
         cap = (caps or {}).get(rate["index"])
-        return press_group_rate(rate, (paced or {}).get(rate["index"]), cap, press_choice(rate, choices))[0]
+        asked = press_group_rate(rate, (paced or {}).get(rate["index"]), cap, press_choice(rate, choices))[0]
+        return press_charge.split(rate, asked, press_choice(rate, choices))[:2]  # (MECHR59)
+
+    def press_rate(rate: dict) -> float:
+        return press_rates(rate)[0]
 
     def press_time(rate: dict) -> float:  # (the main skill's time each other press takes, as press_model counts it)
         cap = (caps or {}).get(rate["index"])
-        return press_rate(rate) * (press_action(rate) + (cap.moving if cap is not None else 0.0))
+        return press_rates(rate)[1] * (press_action(rate) + (cap.moving if cap is not None else 0.0))
     side = [r for r in rates if r["index"] in pressed and r["index"] != main_index and r["index"] not in orbs
             and number(r.get("speed")) > 0]
     others = sum(press_time(r) for r in side)
@@ -38571,13 +38636,19 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         real, how, confidence = press_group_rate(rate, (paced or {}).get(rate["index"]), cap, press_choice(rate, choices))
         if rate["index"] in orb_rates:  # (MECHB28: its presses from the Orb's cycle, its damage from its bolts below)
             real, how, confidence = orb_rates[rate["index"]][0], "once each Orb's life (orb_cycle)", "MEDIUM"
+        # (MECHR59, press_charge's rule) the presses the skill's own model makes and charges are the rate; `charge`: those
+        # still to be charged here (all of them with no own model; only a chosen rate's beyond them with one)
+        mine = rate.get(press_charge.ROW)
+        real, charge, own_how = press_charge.split(rate, real, press_choice(rate, choices))
+        how = own_how or how
         action = press_action(rate)
         time_k = 1.0
-        if fight and rate["index"] not in orb_rates:  # (RAMP3, A45-40: ready cooldowns, buffs cast before the fight)
+        if fight and rate["index"] not in orb_rates and mine is None:  # (RAMP3, A45-40: ready cooldowns, buffs cast before the fight)
             from builder.search import fight_ramp  # noqa: PLC0415
             uses_k, time_k, words = fight_ramp.press_fight_factor(rate, real, action, fight)
             real, how = real * uses_k, how + words
-        walked = real * cap.moving * time_k if cap is not None and cap.moving > 0 else 0.0
+            charge = real
+        walked = charge * cap.moving * time_k if cap is not None and cap.moving > 0 else 0.0
         busy += walked  # (no skill is used while walking between its uses)
         # (MECHB83) a side Freezing Salvo: its Seals, extra projectiles and Ice Fragments as Repeats at this press rate,
         # each an arrow and 5% longer use (salvo_side_use; Assumptions.salvo_inputs put them on its row)
@@ -38586,9 +38657,10 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             hits, longer, salvo_note = salvo_side_use(real, rate["salvo"], reals)
             notes.append(salvo_note)
         action *= longer
-        busy += real * action * time_k
+        busy += charge * action * time_k
         # (MECHB28: a side Orb of Storms' damage is its bolts, orb_cycle: PoB's entry is one bolt per cast)
-        ratio = (orb_rates[rate["index"]][1] if rate["index"] in orb_rates else real * hits) / speed
+        ratio = (orb_rates[rate["index"]][1] if rate["index"] in orb_rates else
+                 (charge if mine is not None and mine.counted else real) * hits) / speed  # (its own model adds the rest)
         # (MECHB94, AUDIT53 A53-4: hit_timer_up's note) a skill PoB scores on its hit timer keeps one storm on the boss
         # ALL FIGHT whatever its Speed, so presses / Speed read x1 under a cooldown (Hourglass' 10 s Icestorm): its
         # storm is up min(1, presses x Duration) of the fight instead
@@ -38600,7 +38672,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                     f"lasts {linger_seconds(rate['name'], rate.get('duration')):.2f} s, so one is up {linger:.0%} of the fight "
                     "(min(1, uses x Duration); overlap shares the per-target limit, R42-3)")
         paid = ward_paid(rate)  # (MECHB101: WARD_PRESS_TIME's note: only the uses Runic Ward pays for take time)
-        spent.append({"rate": rate, "ratio": ratio, "time": (real * action * time_k + walked) * paid,  # (RAMP3's real fight)
+        spent.append({"rate": rate, "ratio": ratio, "time": (charge * action * time_k + walked) * paid,  # (RAMP3's real fight)
+                      "own": 1.0 - charge / real if real > 0 else 0.0,  # (MECHR59: the presses already charged, never cut)
                       "weight": max(number(rate.get("totalDPS")), 0.0), "full": full_dps(rate),
                       # (TIME6; the TRAIN 166 builder's note) a hit-timer storm's uses x Duration UNCAPPED: the ledger
                       # reads its storm at the uses it grants, min(1, this x fit), not its capped ratio x fit
@@ -38638,7 +38711,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                if linger is not None or rate["name"] == VOLCANO else {}),
             "label": f"{rate['name']}: pressed beside the main skill*", "value": f"x{ratio:.3f}",
             "basis": f"PoB's Full DPS counts it used nonstop ({speed:.2f}/s); it's pressed {how}, {real:.2f} uses/s, "
-                     f"each taking {action:.2f} s from the main skill"
+                     + (f"each taking {action:.2f} s from the main skill" if mine is None else
+                        f"{charge:.2f} of them charged here at {action:.2f} s each")
                      + (f"; the player's time counts only the {paid:.1%} of those uses Runic Ward pays for (the last "
                         "round's Ward plan: the rest are never pressed)" if paid < 1.0 else "")
                      + (f". Its ailments, where it's their best source in Full DPS, at the stacks those presses keep "
@@ -39061,8 +39135,16 @@ def granted_ratio(g: dict) -> float:
     """A pressed group's Full DPS scale at the ledger's granted share g["fit"] of its asked uses (above)."""
     storm = g.get("storm")
     if storm is not None and LEDGER_STORM:
-        return min(1.0, max(number(storm), 0.0) * g["fit"])
-    return g["ratio"] * g["fit"]
+        return min(1.0, max(number(storm), 0.0) * uses_fit(g))
+    counted = getattr(g["rate"].get(press_charge.ROW), "counted", False)  # (its ratio holds only the presses charged here)
+    return g["ratio"] * (g["fit"] if counted else uses_fit(g))
+
+
+def uses_fit(g: dict) -> float:
+    """(MECHR59) The share of a pressed group's presses it makes: those its own model charges in full (g["own"], press_charge's
+    rule), the rest at the ledger's granted share g["fit"]."""
+    mine = min(max(number(g.get("own")), 0.0), 1.0)
+    return mine + (1.0 - mine) * g["fit"]
 
 
 # (MECHR49 row 2, the manager 20 Dec 00:20; THE USER's 19 Dec build) An add a model credits to a pressed group may come
@@ -39316,11 +39398,11 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
                else sum(g["ratio"] for g in parts) / len(parts))
         # (TIME3: for press_add, a round behind: the share of the asked USES granted, so a storm's adds per press follow
         # its presses, not its uptime: TIME6) the ratio-weighted fit, as before
-        uses = (sum(g["ratio"] * g["fit"] * g["weight"] for g in parts) / weight if weight > 0
-                else sum(g["ratio"] * g["fit"] for g in parts) / len(parts))
+        uses = (sum(g["ratio"] * uses_fit(g) * g["weight"] for g in parts) / weight if weight > 0
+                else sum(g["ratio"] * uses_fit(g) for g in parts) / len(parts))
         scales[PRESS_FIT + name] = uses / ask if ask > 1e-12 else 1.0
         if LEDGER_USES and any("uses" in g for g in parts):  # (TIME7: TIME_USES's note) the uses a second the ledger grants the groups of this name
-            scales[TIME_USES + name] = sum(max(number(g.get("uses")), 0.0) * g["fit"] for g in parts)
+            scales[TIME_USES + name] = sum(max(number(g.get("uses")), 0.0) * uses_fit(g) for g in parts)
         for g in parts if parts[0]["rate"]["name"] != skip else ():  # (MECHR46: the main's name keeps the main's own ailment shares)
             for entry, ailment in PRESS_AILMENTS.items():
                 share = _stack_share(g["rate"], ailment, granted_ratio(g))
@@ -39419,7 +39501,7 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
                                for g in spent},
                    # (MECHD33: each pressed row's uses a second as granted, its asked uses x its fit, keyed
                    # press_uses_key(group, name), for Assumptions.press_mana's Mana: the presses made, not asked)
-                   "uses": {press_uses_key(g["rate"].get("index"), g["rate"]["name"]): number(g.get("uses")) * g["fit"]
+                   "uses": {press_uses_key(g["rate"].get("index"), g["rate"]["name"]): number(g.get("uses")) * uses_fit(g)
                             for g in spent}}})
     if EFFECT_FLAG and effects and room_before_effects > 1e-9 and spent_effect >= room_before_effects - 1e-9:
         # (TIME8; the manager's ruling 4 Dec 16:36 on TIME7's proposal) presses for an effect are paid first at the time

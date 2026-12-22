@@ -37,15 +37,16 @@ class Build:
         if name == "sourceLines":
             return {"lines": [], "overrides": []}
         assert name == "useRates"
-        return {"rates": [{"index": 1, "speed": 4.0}]}
+        return {"rates": [{"index": 1, "name": "Hammer of the Gods", "speed": 4.0}]}
 
 
-def busy(monkeypatch, **kw) -> float:
+def busy(monkeypatch, uses=2.0, **kw) -> float:
+    """glory_busy, with `uses` a second counted (MECHR59, A67-517: those the build presses, not the most its Glory pays for)."""
     monkeypatch.setattr(models, "glory_uses", lambda names, *more: (2.0 if "Hammer of the Gods" in names else 0.0, "x"))
     a = Assumptions.__new__(Assumptions)
     a.build = Build(**kw)
     total, how = a.glory_uses_capped(["Hammer of the Gods", "Fireball"], {}, models.Skill(name="Fireball"))
-    assert total == pytest.approx(2.0)
+    assert total == pytest.approx(uses)
     return a.build.objective.glory_busy
 
 
@@ -54,8 +55,9 @@ def test_pressing_a_glory_skill_takes_the_main_skills_time(monkeypatch):
 
 
 def test_glory_press_time_is_never_charged_twice_or_for_a_skill_nobody_presses(monkeypatch):
-    assert busy(monkeypatch, full=True) == 0.0  # (a pressed Full DPS group: press_model charges it)
-    assert busy(monkeypatch, choices={"Hammer of the Gods": 1.0}) == 0.0  # (a chosen rate: press_sync charges it)
+    assert busy(monkeypatch, 0.0, full=True) == 0.0  # (a pressed Full DPS group: press_model's, 0 presses with no rate)
+    assert busy(monkeypatch, 1.0, full=True, choices={"Hammer of the Gods": 1.0}) == 0.0  # (its chosen rate)
+    assert busy(monkeypatch, 1.0, choices={"Hammer of the Gods": 1.0}) == 0.0  # (a chosen rate: press_sync charges it)
     assert busy(monkeypatch, meta=True) == 0.0  # (a meta skill uses it: no press)
 
 

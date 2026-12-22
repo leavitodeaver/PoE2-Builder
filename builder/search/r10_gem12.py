@@ -140,8 +140,7 @@ def held_infusions(a, ailments) -> dict[str, tuple[float, str]]:
     present = {s["name"]: s for s in raw if not s["disabled"] and s["name"] not in selfless}
     lines = [line["text"] for line in build.call("sourceLines")["lines"]]
     siphon = A.siphon_rates(build) if A.SIPHON in present else (0.0, "")
-    bomb = A.living_bomb_rate(build.call("stats", fields=list(A.LIVING_BOMB_FIELDS)),
-                              present[A.LIVING_BOMB].get("castTime") or 0.0) if A.LIVING_BOMB in present else (0.0, "")
+    bomb = A.living_bomb_of(build, present[A.LIVING_BOMB]) if A.LIVING_BOMB in present else (0.0, "")
     orb = A.orb_remnants(build, present[A.ORB_OF_STORMS]) if A.ORB_OF_STORMS in present else (0.0, "")
     supply, used = A.infusion_supply(A.with_snap_press(build, present), lines, ailments, siphon, bomb, orb,
                                      far=A.still_far(build.call("getConfig")),

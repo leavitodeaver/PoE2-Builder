@@ -40,6 +40,7 @@ from builder.search import complements, import10
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import pasted_items  # (SEEDFIX1: the ledger's item corrections on a pasted code)
 from builder.search import persist_press  # (MECHR59: a Banner group's placing effect)
+from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
 from builder.search.gems import META_LABEL, PERSISTENT_LABEL, Gems
 from builder.search.jewels import Jewels
 from builder.search import jewels as jewels_module  # (JEWEL10: the last task's jewel round)
@@ -3047,6 +3048,9 @@ class Search:
                             for g in present[name])):  # (SEARCH25: A36-14)
                 continue  # (press_model charges it: Assumptions.rate_presses)
             uses, _, _ = press_use_rate(row, rate)
+            mine = press_charge.own(self.build, name)
+            if mine is not None:  # (MECHR59: the presses its own model already charges; only the chosen ones beyond them)
+                uses = max(uses - mine.uses, 0.0)
             place = number(row.get("totemPlacementTime")) if TOTEM_PRESS and totem_row(row) else 0.0
             busy += uses * place if place > 0 else uses / number(row.get("speed"))  # (SEARCHB33: TOTEM_PRESS's note)
         busy = round(busy, 9)
@@ -3064,6 +3068,7 @@ class Search:
         buttons, choices = set(self.gems.buttons()), press_choices(build)
         # (a press a model counts and charges itself: models.ITEM_PRESSES, e.g. the Commands djinn_commands_model presses)
         own = set(getattr(build, gems_module.ITEM_PRESSES, None) or {})
+        own |= press_charge.names(build)  # (MECHR59: a skill's own model charges its presses, 0 of them among its answers)
         known = getattr(build.ctx, "any_gems", None) or {}
         granted = getattr(build.ctx, "all_gems", None)
         where: dict[int, list[str]] = {}

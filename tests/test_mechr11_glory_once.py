@@ -10,17 +10,18 @@ from builder.search import models
 from tests.test_glory_press_time import Build, busy
 
 
-def _busy(monkeypatch, objective_full: bool, group_full: bool) -> float:
+def _busy(monkeypatch, objective_full: bool, group_full: bool, uses: float = 2.0) -> float:
     def make(**kw):
         b = Build(full=group_full)
         b.objective.full = objective_full
         return b
     monkeypatch.setattr("tests.test_glory_press_time.Build", make)
-    return busy(monkeypatch)
+    return busy(monkeypatch, uses)
 
 
 def test_a_pressed_full_dps_glory_group_outside_full_dps_is_charged_once(monkeypatch):
-    assert _busy(monkeypatch, objective_full=False, group_full=True) == 0.0  # (the ledger charges it)
+    # (the ledger charges it: MECHR59, A67-517: at the presses the search chose, none here, so no use counts either)
+    assert _busy(monkeypatch, objective_full=False, group_full=True, uses=0.0) == 0.0
 
 
 def test_a_group_out_of_full_dps_or_the_ledger_off_still_charges_glory_busy(monkeypatch):

@@ -18594,8 +18594,8 @@ class Conditions:
     def _infusion_supply(self, lines: list[dict], bomb: bool = False) -> tuple[dict[str, float], list[str]]:
         """assumptions.infusion_supply for the build as it stands: Infusions per second by element and what makes them
         (with Living Bomb's when `bomb`, as Assumptions.infusion_share counts them)."""
-        from builder.search.assumptions import (LIVING_BOMB, LIVING_BOMB_FIELDS, ORB_OF_STORMS, SIPHON, infusion_supply,
-                                                living_bomb_rate, orb_remnants, siphon_rates, still_far,
+        from builder.search.assumptions import (LIVING_BOMB, ORB_OF_STORMS, SIPHON, infusion_supply,
+                                                living_bomb_of, orb_remnants, siphon_rates, still_far,
                                                 VERISIUM, verisium_infusions, EXTRA_REMNANT_STAT, EXTRACTION_STAT,
                                                 with_snap_press,
                                                 extraction_remnants, extraction_shares)
@@ -18609,9 +18609,7 @@ class Conditions:
         present = {s["name"]: s for s in raw if not s["disabled"] and s["name"] not in selfless}
         siphon = siphon_rates(self.build) if SIPHON in present else (0.0, "")
         orb = orb_remnants(self.build, present[ORB_OF_STORMS]) if ORB_OF_STORMS in present else (0.0, "")
-        living = (living_bomb_rate(self.build.call("stats", fields=list(LIVING_BOMB_FIELDS)),
-                                   present[LIVING_BOMB].get("castTime") or 0.0)
-                  if bomb and LIVING_BOMB in present else (0.0, ""))
+        living = living_bomb_of(self.build, present[LIVING_BOMB]) if bomb and LIVING_BOMB in present else (0.0, "")
         return infusion_supply(with_snap_press(self.build, present), [line["text"] for line in lines],
                                self.found_uptimes, siphon, living, orb,
                                far=still_far(self.build.call("getConfig")),

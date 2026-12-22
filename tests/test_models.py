@@ -1371,9 +1371,10 @@ def test_ferocious_roar_keeps_rage_on_average_and_breaks_armour_with_enough_per_
                         level_stats={"bear_warcry_gain_X_centirage_per_enemy_power": 200,
                                      "warcry_grant_break_X_armour_on_hit": 6147})
     mods, notes = models.roar_model([slam, roar], {"MaximumRage": 30}, slam)
-    assert [n["value"] for n in notes] == [25.0, round(1.1 / 8, 3)]
-    assert mods[0]["line"] == "1% more Attack Damage" and mods[0]["scale"] == 25.0
-    assert mods[1]["skill"] == "Furious Slam" and mods[1]["scale"] == pytest.approx(-100 * 1.1 / 8)
+    rage = models.rage_average(40, 30, 9.1)  # (MECHR59: once a cast + cooldown, 1.0 line 854: every 9.1 s, 22.9 Rage)
+    assert [n["value"] for n in notes] == [round(rage, 1), round(1.1 / 9.1, 3)]
+    assert mods[0]["line"] == "1% more Attack Damage" and mods[0]["scale"] == pytest.approx(rage, abs=0.01)
+    assert mods[1]["skill"] == "Furious Slam" and mods[1]["scale"] == pytest.approx(-100 * 1.1 / 9.1, abs=1e-3)
     assert len(models.roar_model([slam, roar], {"Rage": 30, "MaximumRage": 30}, slam)[0]) == 1  # (PoB counts Rage)
     assert models.roar_break(roar, 8063)[0] == 1.0 and models.roar_break(roar, 12295)[0] == 0.0
     shout = models.Skill("Infernal Cry", group=2, triggered=True)
@@ -2152,7 +2153,7 @@ def test_snap_needs_an_ailment_and_its_presses_cost_the_main_skill_time():
             self.stats = stats
 
         def call(self, method, **kw):
-            return {"stats": self.stats}[method]
+            return {"stats": self.stats, "useRates": {"rates": []}}[method]  # (MECHR59: no row: the base cast time)
 
         def main_group(self):
             return {"index": 1}
@@ -6661,7 +6662,8 @@ def test_echoing_cry_halves_ferocious_roars_power_for_its_rage_and_armour_break(
     roar = models.Skill("Ferocious Roar", group=2, cast_time=1.1, cooldown=8.0, level_stats=stats,
                         support_stats={models.ECHO_POWER_STAT: -50})
     mods, notes = models.roar_model([slam, roar], {"MaximumRage": 30}, slam)
-    assert notes[0]["value"] == 15.0 and "Echoing Cry's 50% less Power: 20 -> 10" in notes[0]["basis"]
+    # (MECHR59: every 9.1 s, 1.0 line 854; 15.0 at 8 s)
+    assert notes[0]["value"] == round(models.rage_average(20, 30, 9.1), 1) and "Echoing Cry's 50% less Power: 20 -> 10" in notes[0]["basis"]
     share, basis = models.roar_break(roar, 8063)
     assert share == 0.0 and "Empowers 1 Attacks" in basis  # (2 x 6147 Broke 8063 at the full Power)
     assert models.echo_power(models.Skill("Ferocious Roar", level_stats=stats), 20.0) == (20.0, "")

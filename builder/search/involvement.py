@@ -118,13 +118,37 @@ def _base(name: str) -> str:
     return _ROMAN.sub("", str(name or "")).strip().lower()
 
 
+# (MECHR59, A67-516; AUDIT96) One skill's names: a gem and the active skills it makes are named alike but for these
+# (checked: every gem of PoB's Gems.lua against its granted effects' names, 434 gems with the 1.0 overlay, scratch
+# mechr59/names.py: "Load X" for crossbow ammunition, "Summon X", "Compose X", "X Minion", a Command's own name), and an
+# entry can carry a label ("X (Cold-Infused)", "X, exploding", "X (computed outside PoB)").
+_NAME_PREFIX = re.compile(r"^(?:load|summon|compose|command:|spectre:|companion:)\s+", re.I)
+_NAME_SUFFIX = re.compile(r"\s+minion$")
+_NAME_LABEL = re.compile(r"\s*[(\[,:].*$")
+
+
+def _skill_name(name: str) -> str:
+    """A gem's / active skill's / entry's name as one skill's name (above), lower case, without its tier."""
+    core = _NAME_PREFIX.sub("", str(name or "").strip())
+    return _NAME_SUFFIX.sub("", _base(_NAME_LABEL.sub("", core)))
+
+
 def is_main(main: str, name: str | None) -> bool:
-    """Whether a skill / entry name is the main's (its name holds the main's, either way: "Summon Skeletal Warrior" /
-    "Skeletal Warrior")."""
+    """Whether a skill / entry name is the main's: the same skill's name (_skill_name). (MECHR59, A67-516) Whole names:
+    before, either one inside the other, so a required Arc took Arctic Armour and Archon of Chayula into Full DPS as its
+    own, Snap took Time Snap, Barrage Oil Barrage (32 pairs of different gems, names.py)."""
     if not name or not main:
         return False
-    a, b = main.lower(), str(name).lower()
-    return a in b or b in a
+    a, b = _skill_name(main), _skill_name(name)
+    return bool(a) and a == b
+
+
+def names_it(gem: str, text: str) -> bool:
+    """(MECHR59) Whether `text` (an added source's name) and a gem's name hold one another as whole words ("Living
+    Lightning" from Living Lightning II), never part of a word ("Arc" in "Arctic Armour")."""
+    if not gem or not text:
+        return False
+    return any(re.search(rf"(?<!\w){re.escape(x)}(?!\w)", y) for x, y in ((gem, text), (text, gem)))
 
 
 def _attr(s: Any, key: str, default: Any = None) -> Any:
@@ -247,7 +271,7 @@ def weight_of(main: str, weights: dict[str, tuple[float, str]], name: str | None
     base = _base(str(name or "").replace(ADDED_SUFFIX, ""))
     for gem in main_gems:
         g = _base(gem)
-        if g and base and (g in base or base in g):
+        if names_it(g, base):  # (MECHR59: whole words, so an Arc's group doesn't claim "Arctic Armour")
             return 1.0, f"from {gem} in the main skill's group"
     return 0.0, "deals its damage on its own"
 

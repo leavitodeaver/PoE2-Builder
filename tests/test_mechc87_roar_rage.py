@@ -41,7 +41,8 @@ def test_roar_model_reads_the_rage_models_count_where_it_is_published():
     new, notes = m.roar_model([roar, main], {"Rage": 0, "MaximumRage": 0, "_texts": [], "_rage_held": (13.0, "b")},
                               main)
     assert new[0]["line"] == "1% more Attack Damage" and new[0]["scale"] == 13.0
-    assert old[0]["scale"] == pytest.approx(m.rage_average(40, 30, 8.0))  # (no count published: the roar alone)
+    # (no count published: the roar alone; MECHR59: once a cast + cooldown, 1.0 line 854)
+    assert old[0]["scale"] == pytest.approx(m.rage_average(40, 30, 9.0), abs=0.01)
     assert "MECHC87" in notes[0]["basis"]
     # (0 when the spenders take it all: still the model's count, not the roar alone)
     zero, _ = m.roar_model([roar, main], {"Rage": 0, "MaximumRage": 0, "_texts": [], "_rage_held": (0.0, "b")}, main)

@@ -5594,6 +5594,12 @@ def shock_and_awe_shape(uses: float, seconds: float, hits: float, cap: float) ->
     return up, up * min(max(number(hits), 0.0), max(number(cap), 0.0))
 
 
+def glory_made(assume) -> dict:
+    """(MECHR59, A67-517) The Glory skills' uses a second the build really presses (Assumptions.glory_made); a stand-in with
+    none: glory_caps, the most their Glory pays for."""
+    return getattr(assume, "glory_made", None)() if callable(getattr(assume, "glory_made", None)) else assume.glory_caps()
+
+
 def shock_and_awe(build, main, stats: dict, assume) -> tuple[list[dict], float, list[dict], bool]:
     """(mods, bolts DPS, notes, held) for Shock and Awe (see above); held: an enabled group holds it (PoB's Charged Bolts
     entry is cut). `assume`: the Assumptions (glory_caps, glory_instances), read only when held."""
@@ -5604,7 +5610,7 @@ def shock_and_awe(build, main, stats: dict, assume) -> tuple[list[dict], float, 
     if group is None:
         return [], 0.0, [], False
     from builder.search import models
-    uses, uses_how = (assume.glory_caps() or {}).get(SHOCK_AND_AWE, (0.0, "its Glory wasn't read"))
+    uses, uses_how = (glory_made(assume) or {}).get(SHOCK_AND_AWE, (0.0, "its Glory wasn't read"))
     try:
         instances = assume.glory_instances()
     except Exception:  # (a stand-in in a unit test)
@@ -5732,7 +5738,7 @@ def nightmare(build, main, stats: dict, assume) -> tuple[float, list[dict], bool
     from builder.search import models
     made, made_how = shades_made(build, main, stats)
     build.shades_made = (made, made_how)
-    uses, uses_how = (assume.glory_caps() or {}).get(NIGHTMARE, (0.0, "its Glory wasn't read"))
+    uses, uses_how = (glory_made(assume) or {}).get(NIGHTMARE, (0.0, "its Glory wasn't read"))
     try:
         instances = assume.glory_instances()
     except Exception:  # (a stand-in in a unit test)
