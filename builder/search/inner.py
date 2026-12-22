@@ -10718,7 +10718,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                           if TAIL_LOOKAHEAD else 0.0))
     promise.mark(PROMISE_FINISHED)  # (PERF191 row 3: the guarded state; no mark once the promise has fired)
     if held:
-        held.look("a gem the build can no longer use was taken out, or a skill over your button cap was switched off")
+        cap = getattr(search.ctx.request, "max_buttons", None)
+        held.look("a gem the build can no longer use was taken out" + (
+            f", or a skill over your cap of {cap} button{'s' if cap != 1 else ''} was switched off" if cap else ""))
     finish_here = max(0, int(getattr(search, "finish_passes", 1) or 1) - 1)  # (FINALIZE5: the passes run just now)
     if pass_cut:  # (PERF187 row 1: OWN_PASS_STOPS)
         hard.cut(build, "finish pass searches", "the run's time limit stopped the finishing pass's "

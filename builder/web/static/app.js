@@ -2064,7 +2064,7 @@ function focusSection(result) {
   if (f.problem) notes.push(f.problem);
   if (f.converged) notes.push(`Finished: a pass over the part found nothing more (${f.passes} pass${f.passes === 1 ? "" : "es"}).`);
   if (f.undone?.length) notes.push(`${f.undone.length} step${f.undone.length === 1 ? " was" : "s were"} undone because `
-    + "they changed a part this run holds.");
+    + `${f.undone.length === 1 ? "it" : "they"} changed a part this run holds: ${[...new Set(f.undone.flatMap((u) => u.changed))].join(", ")}.`);
   if (f.broke?.length) notes.push(`The last pass was undone: it would have broken a limit your build met (${f.broke.join(", ")}).`);
   if (f.held_changed?.length) notes.push(`WARNING: held parts changed: ${f.held_changed.join(", ")}.`);
   return el("div", { class: "result-section" }, el("h3", {}, `Optimized one part: ${f.part || f.kind}`),

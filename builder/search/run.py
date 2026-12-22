@@ -1971,10 +1971,16 @@ class Run:
         changed = (None if start is None or end is None else
                    outside_part.changes(start, end, focus, {n["id"]: n.get("name") for n in nodes}))
         log = [row for side in (final, getattr(self, "seed_final", None) or {}) for row in side.get("held_log") or []]
-        why = [*((getattr(self, "seed_start", None) or {}).get("notes") or []), *(row["why"] for row in log)]
+        loaded = [n for n in (getattr(self, "seed_start", None) or {}).get("notes") or [] if not n.startswith("started from the play")]
+        # (a gem lowered to a level the build can use: SEARCHB46's rows in the result's gem levels)
+        levels = [row for row in final.get("gem_levels") or [] if any(f"{row.split(' at level ')[0]} level " in c for c in changed or [])]
+        why = [*loaded, *levels, *(row["why"] for row in log)]
         known = {part for row in log for part in row["changed"]}
-        return {"also_changed": changed, "also_why": list(dict.fromkeys(w for w in why if w)) if changed else [],
-                "held_changed": [part for part in focus.get("held_changed") or [] if part not in known]}
+        out = {"also_changed": changed, "also_why": list(dict.fromkeys(w for w in why if w)) if changed else [],
+               "held_changed": [part for part in focus.get("held_changed") or [] if part not in known]}
+        if focus.get("before") is None and start is not None:  # (NOT COMPARED: the part as the code has it, no DPS)
+            out["before"] = outside_part.part_of(start, focus)
+        return out
 
     # Results -----------------------------------------------------------------------------------
 

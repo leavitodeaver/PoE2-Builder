@@ -72,13 +72,31 @@ def test_a_one_part_runs_finish_leaves_the_whole_build_steps_out(monkeypatch, fo
 def test_the_finish_says_which_step_changed_another_part(monkeypatch):
     now = {"items": {"Amulet": "A", "Gloves": "G"}, "groups": {1: ("Spark", True)}, "tree": frozenset({1})}
     monkeypatch.setattr(focus_module, "fingerprint", lambda s: json.loads(json.dumps({**now, "tree": sorted(now["tree"])})))
-    held = focus_module.HeldParts(None, GLOVES)
+    granted = [{"fromItem": True, "slot": slot, "enabled": True, "gems": [{"name": name}]} for slot, name in
+               (("Gloves", "Crackling Palm"), ("Weapon 1", "Power Siphon"))]
+    held = focus_module.HeldParts(SimpleNamespace(build=SimpleNamespace(groups=lambda: granted)), GLOVES)
     now["items"]["Gloves"] = "G2"
     held.look("the part itself")
     now["items"]["Amulet"] = None
     held.look("over the budget")
     held.look("nothing since")
-    assert held.rows == [{"changed": ["item in Amulet"], "why": "over the budget"}]
+    granted[0]["enabled"] = False  # (the gloves' own)
+    held.look("the part's own skill")
+    granted[1]["enabled"] = False
+    held.look("over your cap of 1 button")
+    assert held.rows == [{"changed": ["item in Amulet"], "why": "over the budget"},
+                         {"changed": ["skills other items grant"], "why": "over your cap of 1 button"}]
+
+
+def test_the_skill_the_build_is_set_up_around_is_held(monkeypatch):
+    # (real PoB, POE2T18968: a gloves-only run swapped the Thunderfist that granted the main skill for better resistances)
+    monkeypatch.setattr(focus_module, "held_passive_ids", lambda build: [])
+    palm = {"index": 2, "main": True, "fromItem": True, "slot": "Gloves", "enabled": True, "gems": [{"name": "Crackling Palm"}]}
+    spark = {"index": 1, "main": False, "fromItem": False, "enabled": True, "gems": [{"name": "Spark", "level": 8, "quality": 0}]}
+    seen = lambda *groups: focus_module.fingerprint(SimpleNamespace(build=SimpleNamespace(equipped={}, groups=lambda: groups)))
+    before = seen(spark, palm)
+    assert focus_module.held_changes(before, seen(spark, {**palm, "index": 3}), GLOVES) == []
+    assert focus_module.held_changes(before, seen({**spark, "main": True}), GLOVES) == ["main skill (Crackling Palm)"]
 
 
 # The part's own search ---------------------------------------------------------------------------------------------------
@@ -159,9 +177,11 @@ def test_nothing_outside_the_part_is_no_change():
     items = {"Gloves": "Rarity: UNIQUE\nThunderfist\nUtility Wraps", "Amulet": "Rarity: RARE\nOptimizer Amulet\nJade Amulet\n+5 to Mana\n+10 to Life"}
     new = {**items, "Gloves": "Rarity: RARE\nOptimizer Gloves\nStocky Mitts"}
     granted = group("Crackling Palm", more='slot="Gloves" source="Item:1:Thunderfist"')
-    # the gloves, the skill they granted, an item's lines in another order (PoB's), the groups in another order
+    # the gloves, the skill they granted (PoB keeps its settings in the file), an item's lines in another order (PoB's), the
+    # groups in another order
+    memory = group(more='removed="true" removedSlot="Gloves" removedSource="Item:1:Thunderfist"')
     assert between(code(groups=granted + group("Spark", "Pierce") + group("Frost Bomb")),
-                   code(items=new, groups=group("Frost Bomb") + group("Spark", "Pierce"))) == []
+                   code(items=new, groups=group("Frost Bomb") + group("Spark", "Pierce") + memory)) == []
 
 
 def test_every_kind_of_change_is_named():
@@ -216,9 +236,10 @@ def test_what_was_left_out_is_said_once():
 
 
 def told(start, end, held=(), **more):
-    run = SimpleNamespace(payload={"request": {"seed_code": start}}, ctx=None, seed_start={"notes": ["switched Spark off (button cap 1)"]},
-                          seed_final=None, **more)
-    return run_module.Run.outside_the_part(run, {**GLOVES, "held_changed": ["skill groups", "item in Amulet"]}, {"code": end, "held_log": list(held)})
+    run = SimpleNamespace(payload={"request": {"seed_code": start}}, ctx=None, seed_final=None,
+                          seed_start={"notes": ["started from the play this code was delivered with", "switched Spark off (button cap 1)"]}, **more)
+    return run_module.Run.outside_the_part(run, {**GLOVES, "held_changed": ["skill groups", "item in Amulet"]},
+                                           {"code": end, "held_log": list(held), "gem_levels": ["Spark at level 4, not 10: level 5 needs character level 14"]})
 
 
 def test_the_result_names_the_changes_and_the_reasons_on_record():
@@ -229,6 +250,10 @@ def test_the_result_names_the_changes_and_the_reasons_on_record():
     assert got["held_changed"] == ["item in Amulet"], "a change no step accounts for stays a warning"
     assert told(start, start)["also_changed"] == [] and told(start, start)["also_why"] == []
     assert told("unreadable", start)["also_changed"] is None
+    lowered = told(start, code(groups=group("Spark", level=4)))
+    assert lowered["also_changed"] == ["Spark's skill group: Spark level 10 -> 4"] and "Spark at level 4, not 10" in lowered["also_why"][1]
+    # without a scored start, the part itself is shown as the code has it, never as an empty slot
+    assert told(start, end)["before"] == {"name": "Thunderfist", "base": "Utility Wraps", "affixes": []}
     # an edited run began with the build from before the edit
     assert told(end, end, start_build={"request": {"seed_code": start}})["also_changed"] == ["Spark's skill group: switched off"]
 

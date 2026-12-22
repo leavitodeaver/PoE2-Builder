@@ -51,7 +51,8 @@ def read(code: str | None) -> dict | None:
                "sets": (g.get("set1") != "false", g.get("set2") != "false"),
                "gems": [(x.get("nameSpec") or x.get("skillId") or "?", x.get("level"), x.get("quality"),
                          x.get("enabled") != "false", x.get("count") or "1") for x in g.iter("Gem")]}
-              for g in (skills if skills is not None else ()) if g.tag == "Skill"]
+              for g in (skills if skills is not None else ()) if g.tag == "Skill" and g.get("removed") != "true"]
+    # (removed="true": PoB's memory of the settings of a skill whose item is gone, no group of the build)
     quests = {i.get("name"): i.get("string") for i in (config if config is not None else ())
               if (i.get("name") or "").startswith("quest") and i.get("string")}
     return {"items": items, "groups": groups, "tree": tree,
@@ -104,6 +105,25 @@ def changes(start: dict | None, end: dict | None, focus: dict, names: dict[int, 
         if was != now:
             out.append(f"quest reward, {_quest(quest)}: {_flat(was)} -> {_flat(now)}")
     return out
+
+
+def part_of(build: dict, focus: dict) -> Any:
+    """The part itself as a code has it, in the shape focus_report shows it (run._gear_view, _group_view); None for the
+    tree and the jewels, whose rows are counts."""
+    if focus["kind"] == "group":
+        held = _groups(build, focus)
+        own = next((g for g in build["groups"] if not any(g is other for other in held)), None)
+        return [g[0] for g in own["gems"]] if own else None
+    if focus["kind"] == "tree":
+        return {"passives": len(build["tree"])}
+    item = build["items"].get(focus.get("slot")) if focus["kind"] == "slot" else None
+    if not item:
+        return None
+    at = next((i for i, line in enumerate(item) if line.startswith("Implicits:")), len(item) - 1)
+    chosen = next((line.split(":")[1].strip() for line in item if line.startswith("Selected Variant:")), None)
+    shown = lambda line: (v := re.search(r"\{variant:([\d,]+)\}", line)) is None or chosen in v.group(1).split(",")
+    lines = [_flat(line) for line in item[at + 1:] if shown(line) and not re.match(r"Rune: |Sockets: ", line)]
+    return {"name": item[1] if item[0].startswith("Rarity:") else item[0], "base": item[2] if len(item) > 2 and ":" not in item[2] else "", "affixes": lines}
 
 
 def _jewels_own(slot: str, was: tuple | None, now: tuple | None) -> bool:

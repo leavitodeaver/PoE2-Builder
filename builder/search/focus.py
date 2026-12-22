@@ -43,7 +43,18 @@ def fingerprint(search: Any) -> dict:
     groups = {g["index"]: (tuple((x.get("name"), x.get("level"), x.get("quality")) for x in g["gems"]), g["enabled"])
               for g in build.groups() if not g.get("fromItem")}
     tree = frozenset(held_passive_ids(build))  # (FIXUP10: with the ascendancy passives, which allocatedNodes leaves out)
-    return {"items": items, "groups": groups, "tree": tree}
+    # (UI10, 22 Dec) the skill the build is set up around, by name: gloves that grant it (Thunderfist's Crackling Palm)
+    # were swapped for better resistances by a gloves-only run, and the main skill with its supports was gone (POE2T18968)
+    main = next((g["gems"][0].get("name") for g in build.groups() if g.get("main") and g["gems"]), None)
+    return {"items": items, "groups": groups, "tree": tree, "main": main}
+
+
+def granted_skills(search: Any, focus: dict) -> dict:
+    """The skills other items and passives grant, and whether each is on (the optimized part's own left out)."""
+    own = lambda g: (g.get("slot") == focus.get("slot") if focus["kind"] == SLOT else
+                     focus["kind"] in (TREE, JEWELS) and str(g.get("source") or "").startswith("Tree"))
+    return {(g.get("slot") or g.get("source"), g["gems"][0].get("name")): g["enabled"] for g in search.build.groups()
+            if g.get("fromItem") and g["gems"] and not own(g)}
 
 
 def held_changes(before: dict, after: dict, focus: dict, group_index: int | None = None) -> list[str]:
@@ -62,6 +73,8 @@ def held_changes(before: dict, after: dict, focus: dict, group_index: int | None
         changed.append("skill groups")
     if kind not in (TREE, JEWELS) and before["tree"] != after["tree"]:
         changed.append("passive tree")
+    if before.get("main") != after.get("main"):
+        changed.append(f"main skill ({before.get('main')})")
     return changed
 
 
@@ -73,13 +86,16 @@ class HeldParts:
     def __init__(self, search: Any, focus: dict) -> None:
         self.search, self.focus, self.rows = search, focus, []
         self.index = group_index(search, focus.get("skill"), focus.get("group")) if focus["kind"] == GROUP else None
-        self.last = fingerprint(search)
+        self.last, self.granted = fingerprint(search), granted_skills(search, focus)
 
     def look(self, why: str) -> None:
-        now = fingerprint(self.search)
-        if changed := held_changes(self.last, now, self.focus, self.index):
+        now, granted = fingerprint(self.search), granted_skills(self.search, self.focus)
+        changed = held_changes(self.last, now, self.focus, self.index)
+        if granted != self.granted:
+            changed.append("skills other items grant")
+        if changed:
             self.rows.append({"changed": changed, "why": why})
-        self.last = now
+        self.last, self.granted = now, granted
 
 
 def game_limits_short(search: Any) -> set[str]:
