@@ -40,7 +40,9 @@ from builder.request.schema import BuildRequest
 from builder.search.context import SUPPORT_SLOTS, make_payload
 from builder.web.runs import RESULTS_DIR, EditRefused, RunManager, edited
 from builder.web.store import RequestStore, StaleVersion
-from builder.web import gameart, treeart
+from builder.web import gameart, switched_off, treeart
+from builder.web.guard import LocalOnly
+from builder.web.identity import identity
 from builder.web.lore import Lore
 from builder.web.treedata import synopsis_of, tree_payload
 
@@ -134,6 +136,15 @@ async def always_revalidate_page(request, call_next):
             or response.headers.get("content-type", "").startswith("text/html")):
         response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+app.add_middleware(LocalOnly)  # (UI10, A8: other web pages can't use this server; added last, so it comes first)
+
+
+@app.get("/api/identity")
+def page_identity() -> dict:
+    """(UI10, A5; additive) Which PoE2 Builder this is (builder/web/identity.py), so the launcher opens its own only."""
+    return identity()
 
 
 # (UI9; the manager 23:00, a launch-critical bug: after a server update the browser kept the old page and scripts)
@@ -270,6 +281,8 @@ def options() -> dict:
         # (UI8; UIBREAK1 F19, additive) which rules the server runs: under 1.0 (the default) the 1.0 content is always on
         # (preview.on), so the page hides the 'Include 1.0 preview content' box, which only a 0.5 server reads
         "rules_1_0": rules10.on(),
+        # (UI10; FRESH_AUDIT A9, additive) what the search doesn't try yet (its switches that are off), in plain words
+        "search_off": switched_off.rows(),
         # (TREE10UI, additive) the page shows GGG's 1.0 preview tree: its label, and (GGG2) the note every result on it
         # carries; "refusal" only while the search can't run on it here (search_tree_refusal: Optimize refuses), else None
         **({"tree_preview": tree_preview()} if tree_file_override() else {}),
