@@ -913,6 +913,14 @@ LIFE_PRESS_FIT = os.environ.get("POE2_LIFE_PRESS_FIT", "1") != "0"
 # those uses leave running (objective.es_recharge; MEDIUM: the boss's hits on Energy Shield not taken off, so it may read
 # high). POE2_SIDE_POOL_COSTS=0: before.
 SIDE_POOL_COSTS = os.environ.get("POE2_SIDE_POOL_COSTS", "1") != "0"
+# (ROLES18, GEMR44's find, an OVERCOUNT) a Combo-capped main's BUILDER (Tempest Bell's Tempest Flurry, a Slam's Armour
+# Breaker) struck for free: the player-time ledger grants it 0 presses (its time is inside the main's rotation: main_cap's
+# "the time between uses included"), so press_mana charged it 0, while the rotation runs on its Strikes. Now its cost is
+# part of the rotation's: mana_cap takes it as a feeder of the main at its Strikes a second BEFORE the pools' cut
+# (COMBO_WHOLE, set beside build.combo_feed), so the main and its builder slow together and no pass reads its own cut back.
+# Presses the search chose for it on top stay press_mana's. POE2_COMBO_BUILDER_COST=0: before.
+COMBO_BUILDER_COST = os.environ.get("POE2_COMBO_BUILDER_COST", "1") != "0"
+COMBO_WHOLE = "combo_feed_whole"  # (build attribute: (main's group, builder, its useRates row, Strikes a second uncut))
 SIDE_PER_SECOND = {"manaCost": "manaPerSecond", "lifeCost": "lifePerSecond", "esCost": "esPerSecond"}
 SIDE_COST_POOL = {"manaCost": "Mana", "lifeCost": "Life", "esCost": "Energy Shield"}
 # (ROLES14; MECHR44's find via the manager 19 Dec 12:36, a possible UNDERCOUNT; memory recovery-every-source: conditional
@@ -19736,6 +19744,7 @@ class Assumptions:
         from builder.search.flasks import THROW_CHARGES
 
         self.build.combo_feed = None  # (MECHC55: COMBO_FEED's note; set below for a Combo-capped main skill)
+        setattr(self.build, COMBO_WHOLE, None)
         if group is None or main is None or main in THROW_CHARGES:
             return [], []
         cap = self.press_caps([group], {group["index"]}).get(group["index"])
@@ -19748,6 +19757,8 @@ class Assumptions:
         share = cap.uses / speed
         if (feeder := COMBO_FEED.match(cap.how)) and cap.uses > 0:
             self.build.combo_feed = self.combo_feed(feeder.group(1), share, self.rotation_cut(main, group["index"]))
+            if (whole := getattr(self.build, COMBO_WHOLE, None)) is not None:
+                setattr(self.build, COMBO_WHOLE, (group["index"], *whole))
         return models.in_group([models.raw_mod("DPS", "MORE", 100 * (share - 1), main, tag=PRESS_CAP_TAG)],  # (MECHR47)
                                group.get("index"), {main}), [{
             "label": f"{main}: used as often as {cap.how.split(':')[0].split(' (')[0]} allows*", "value": f"x{share:.3f}",
@@ -19847,6 +19858,7 @@ class Assumptions:
         if speed <= 0:
             return None
         cut = min(max(number(cut), 0.0), 1.0)
+        setattr(self.build, COMBO_WHOLE, (builder, row, speed * max(0.0, 1.0 - share)))  # (ROLES18: main_cap adds the group)
         strikes = speed * max(0.0, 1.0 - share) * cut
         return builder, strikes, (f"{builder} {strikes:.2f} Strikes/s building the main skill's Combo ({speed:.2f}/s for "
                                   f"the {1 - share:.0%} of the time its uses leave"
@@ -27652,6 +27664,12 @@ class Assumptions:
                 # which no pass leaves stale
                 tshare = 1.0
             press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
+        whole = getattr(self.build, COMBO_WHOLE, None) if COMBO_BUILDER_COST else None
+        if whole and whole[0] == main.group and number(whole[2].get("speed")) > 0:  # (ROLES18: COMBO_BUILDER_COST's note)
+            feeders = {**(feeders or {}), main.group: [
+                *((feeders or {}).get(main.group) or []),
+                {"name": f"{whole[1]} (its Combo builder)", "row": whole[2], "used": whole[3] * tshare,
+                 "speed": number(whole[2].get("speed")), COMBO_WHOLE: True}]}
         try:  # (MAINRULE5: the pace the main's cost is charged at, for models.mana_cap_paid_spend's readers)
             self.build.mana_cap_pace = press * placed_share
         except AttributeError:
@@ -27688,7 +27706,7 @@ class Assumptions:
             # (MECHBB7: the presses no PoB cost field holds, a fixed spend off the income: press_mana's note)
             # (MECHD33: the groups feeding the main's meta gem are charged by mana_cap_row's feeders: not again)
             fed_groups = {(f.get("row") or {}).get("index") for group in (feeders or {}).values() for f in group
-                          if number(f.get("used")) > 0} - {None}
+                          if number(f.get("used")) > 0 and not f.get(COMBO_WHOLE)} - {None}
             pressed_mana, pressed_how = (Assumptions.press_mana(self, main, found, fed_groups) if pool == "Mana"
                                          else (0.0, ""))  # (stand-in selfs)
             if pressed_mana > 0:
@@ -27913,7 +27931,7 @@ class Assumptions:
         side_es, side_es_how, es_rows, es_each, es_infos = 0.0, "", [], [], []  # (ROLES18: SIDE_POOL_COSTS' note (2))
         if SIDE_POOL_COSTS and ordered and stats:
             fed_groups = {(f.get("row") or {}).get("index") for group in (feeders or {}).values() for f in group
-                          if number(f.get("used")) > 0} - {None}
+                          if number(f.get("used")) > 0 and not f.get(COMBO_WHOLE)} - {None}
             side_es, side_es_how = Assumptions.press_es(self, fed_groups, rows=es_rows, uses=es_each, infos=es_infos)
             if side_es <= 0 and (getattr(self.build, PRESS_FIT_POOLS_ATTR, None) or {}).get("EnergyShield"):
                 Assumptions.hold_presses(self, "EnergyShield", [])  # (no such cost now: the last pass's hold goes)
