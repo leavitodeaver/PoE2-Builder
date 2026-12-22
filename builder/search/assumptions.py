@@ -4674,7 +4674,7 @@ def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, 
     """(MECHB83, A47-3; models.raven_flock_model) Spiraling Conspiracy's ravens at their mean over the real fight, in any
     enabled group (the multiplier is the player's: it reaches the flock wherever it is): its level's join interval, the
     boss in your Presence (conditions.boss_in_presence), the fight's seconds (flasks.fight_length), Command: Mad Flight's
-    presses (its press scale x its useRates speed; none pressed: 0), BANK1's carry-in switch (POE2_BANK_CARRY_IN).
+    presses (its press scale x its useRates speed; none pressed: 0), the banks' carry-in switch (bank.CARRY_IN; MECHR60).
     (MECHB113) Gives (Mad Flight's added DPS, mods, notes): the Command's Hits (models.mad_flight_model) at presses the
     flock's own joins allow, whose simulation gives the flock's mean."""
     raw = [s for s in build.call("activeSkills", levelStats=list(models.RAVEN_SKILLS))["skills"]
@@ -4709,7 +4709,11 @@ def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, 
     from builder.search import bosses as bosses_raven
     kills = number(packs_mod.kill_stats(build, getattr(getattr(build.ctx, "request", None), "boss", None)
                                            or bosses_raven.DEFAULT).get(bosses_raven.KILLS_STAT))  # (MECHB109)
-    carry = os.environ.get("POE2_BANK_CARRY_IN", "0") == "1"
+    from builder.search import bank as bank_ravens
+
+    carry = bank_ravens.CARRY_IN  # (MECHR60, FRESH_AUDIT C1: this read its own default "0", raven_flock_model's note)
+    if bank_ravens.RECORD is not None:  # (the play guide's "carried into the boss's area" row names them)
+        bank_ravens.RECORD.append(("ravens", models.RAVEN_CAP, 0.0, 0.0, ""))
     per_power = number(level.get(models.RAVEN_POWER_STAT))
     inside = bool(presence.get("_boss_in_presence"))
     joins = ((1000 / interval if inside else 0.0)

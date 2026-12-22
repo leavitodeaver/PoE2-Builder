@@ -57666,9 +57666,9 @@ def mountain_held_share(gains: float, per_gain: float, losses: float, cap: int =
 # fight's first gap (before the first Immobilise) for E[min(A, 20 s, the time to S0 losses)] (mountain_first_gap: A the
 # gap, Poisson gains and losses as mountain_held_share), which the steady share (each gap starting at a gain) leaves out:
 # that time over the on-field fight (stats["_fight_on"]) is added to the share. No source gains Teachings without an
-# Immobilised enemy (checked: the two carriers' lines, MOUNTAIN_GAIN's note), so the HEADLINE (nothing carried in from the
-# map, R75-6 open) adds 0; the ROW is the stock carried in from the map's packs (up to 30, a 11-17 s walk-in under the
-# 20 s), the headline if R75-6 says it survives the zone change (POE2_BANK_CARRY_IN=1). An off-field gap past 20 s drops the
+# Immobilised enemy (checked: the two carriers' lines, MOUNTAIN_GAIN's note). HEADLINE (the manager's 30 Nov ruling 1,
+# bank.CARRY_IN): the stock carried in from the map's packs (up to 30) where the load and arrival gap leave it inside the
+# 20 s; ROW: nothing carried in, which adds 0 (POE2_BANK_CARRY_IN=0). An off-field gap past 20 s drops the
 # stock (the next gap starts from 0, as the steady model already reads for a gap past 20 s with no gain).
 def mountain_first_gap(gains: float, losses: float, start: int, lapse: float = MOUNTAIN_LAPSE, steps: int = 400) -> float:
     """E[the time a start stock of `start` Teachings stays above 0 before the first gain] (the note above)."""
@@ -58570,22 +58570,25 @@ def unbound_potential_model(texts: list[str], main: "Skill | None", visits: tupl
 # SummonSpiralingConspiracyPlayer): "A Raven joins the Flock every {0} second while a Rare or Unique enemy is in your
 # Presence" (tangmazu_raven_added_to_your_flock_every_x_msec_a_rare_or_unique_enemy_is_in_your_presence: 2000 ms at level
 # 1 to 1050 ms at 20) and "for every {0} total Power of enemies slain by you or your Minions" (1); Command: Mad Flight
-# consumes 10 (command_skill_consumes_x_stacks_of_tangmazu_raven_to_use). The 30 maximum is PoB's (its box's tooltip;
-# not found in the extracted tables: UNVERIFIED); no line found that removes ravens over time (UNVERIFIED).
+# consumes 10 (command_skill_consumes_x_stacks_of_tangmazu_raven_to_use). The 30 maximum is the game's (BuffDefinitions
+# tangmazu_raven BuffLimit 30, RESEARCH76 R76-5 and game 27491293; PoB's box the same); no line found that removes ravens
+# over time (R76-5: no decay stated anywhere, MEDIUM-LOW).
 # Ravens over the REAL fight (the user's real-fight headline): from the start count, one more every interval while the
 # boss is in your Presence (conditions.boss_in_presence; outside it: none join), less 10 a Mad Flight press, up to the
-# cap: the mean over the fight's seconds (flasks.fight_length). Start count (BANK1's rule, bank.py: nothing carried in
-# from the map, RESEARCH75 R75-6's non-charge survival only MEDIUM-LOW; POE2_BANK_CARRY_IN=1 makes the carried-in reading
-# the headline): 0, no Rare or Unique in your Presence on the walk-in; row: carried in full (a flock filled on the map's
-# kills; no decay found). Row: the sustained fight (the cap). Not counted (named): kills of the boss's adds (1 a Power:
-# an undercount where the boss has adds), off-field phases (no ravens join while the boss is away: the fight's seconds
+# cap: the mean over the fight's seconds (flasks.fight_length). Start count (MECHR60, FRESH_AUDIT C1, an UNDERCOUNT): the
+# flock is CARRIED IN full, filled on the map's kills (1 raven a Power slain), as every banked resource (bank.CARRY_IN: the
+# manager's 30 Nov 22:12 ruling, "carried-in headline for ALL banked resources per R75-6", 'nothing carried in' a row;
+# R76-5 (3) says the same of ravens by name, MEDIUM-LOW: a stacking buff with no duration, no source tests it across a
+# load). This model was written at 20:47 that evening, on BANK1's earlier rule (from 0), and kept its own switch's
+# default "0" after the ruling. Row: from 0. Row: the sustained fight (the cap). Kills of the boss's adds count since
+# MECHB109. Not counted (named): off-field phases (no ravens join while the boss is away: the fight's seconds
 # are taken as all on-field, a small overcount on the bosses that leave).
 RAVEN_INTERVAL_STAT = "tangmazu_raven_added_to_your_flock_every_x_msec_a_rare_or_unique_enemy_is_in_your_presence"
 RAVEN_SKILL = "Spiraling Conspiracy"
 # (GAP4) 1.0 spells it "Spiralling Conspiracy" (renames_1_0.yaml; SkillGemSpiralingConspiracy; PoB's 1.0 skill data
 # the same): the flock is found under either name (the 0.5 name alone missed it over 1.0 data: an UNDERCOUNT)
 RAVEN_SKILLS = (RAVEN_SKILL, "Spiralling Conspiracy")
-RAVEN_CAP = 30.0  # PoB's box (ConfigOptions 616): UNVERIFIED in the game tables
+RAVEN_CAP = 30.0  # BuffDefinitions tangmazu_raven BuffLimit 30 (R76-5; game 27491293 the same); PoB's box too
 RAVEN_COMMAND_COST = 10.0  # command_skill_consumes_x_stacks_of_tangmazu_raven_to_use
 RAVEN_ENTRY = "model-mechb83-raven-flock"
 
@@ -58637,17 +58640,18 @@ def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds
                 f"{ADD_POWER:g} / {number(per_power):g}, LOW)" if slain > 0 else "")
              + (f", less {RAVEN_COMMAND_COST:g} a Command: Mad Flight press ({commands:.3g} a second)" if commands > 0
                 else "")
-             + f": {gain:+.3g} a second, at most {RAVEN_CAP:g} (PoB's box; UNVERIFIED in the game tables); over the real "
+             + f": {gain:+.3g} a second, at most {RAVEN_CAP:g} (the game's BuffLimit); over the real "
              f"fight ({seconds_how}): mean {mean:.1f} from {'a full flock carried in' if carry_in else '0'} at the start "
-             "(BANK1's rule: nothing carried in from the map, RESEARCH75 R75-6 MEDIUM-LOW; no Rare or Unique on the "
-             "walk-in). 5% more damage over time and area a raven (PoB's MistRavenCount, which nothing set: 0 before). "
+             + ("(filled on the map's kills; RESEARCH76 R76-5: no decay stated and it most likely survives the zone "
+                "change, MEDIUM-LOW)" if carry_in else "(nothing carried in from the map: POE2_BANK_CARRY_IN=0)")
+             + ". 5% more damage over time and area a raven (PoB's MistRavenCount, which nothing set: 0 before). "
              f"Rows: carried in full {full:.1f}; from 0 {fresh:.1f}; the sustained fight {sustained:.1f}. Not counted: "
              "off-field phases taken as on-field (a small overcount)")
     note = {"label": label, "value": f"{mean:.1f} ravens on average (x{1 + 0.05 * mean:.2f} damage over time)",
             "basis": basis, "confidence": "MEDIUM-LOW", "entry": RAVEN_ENTRY,
             "play": (f"Keep the boss in your Presence: a raven joins every {interval_ms / 1000:g} s. Without it: 0 "
-                     f"ravens; with it {fresh:.1f} on average over this fight (a flock filled on the map's kills and "
-                     f"carried in: {full:.1f})")}
+                     f"ravens; with it {mean:.1f} on average over this fight (a flock filled on the map's kills and "
+                     f"carried in: {full:.1f}; arriving with none: {fresh:.1f})")}
     return ([raw_mod("Multiplier:MistRavenCount", "BASE", round(mean, 3))] if mean > 0 else []), [note]
 
 
@@ -58667,7 +58671,7 @@ def raven_flock_model(interval_ms: float, inside: bool, inside_how: str, seconds
 # 5 s; the first at the start: 42, a row), every one on the boss (it stands between the mirrors you aim at it: MEDIUM;
 # outside them: 0, a row); presses (the build's own rate, no flat number): each time the cooldown is up AND 10 ravens are in
 # the flock, from the flock's own joins (raven_flock's interval x the boss in your Presence + the adds slain), simulated
-# over the real fight from BANK1's start (0 ravens; carried-in a row), hits past the fight's end dropped. The ravens it
+# over the real fight from the flock's start (carried in full since MECHR60; from 0 a row), hits past the fight's end dropped. The ravens it
 # spends leave the flock: the flock's mean over the fight (its Winged Entropy's 5% more a raven) is read from the same
 # simulation. The Command's 1 s cast is the player's time (COMMAND_CAST, as Mirror Breaker). Not counted (named): the
 # second play "save to a full flock, then press at 30" (a row: fewer presses early, more ravens for the flock's damage over
@@ -58750,7 +58754,7 @@ def mad_flight_model(hit: dict, player_dps: float, joins: float, seconds: float,
                 if stay is not None else "all 5 s (no boss movement read)")
              + f"; {len(times)} presses in the real fight ({seconds_how}): each "
              f"when its {cooldown:.3g} s cooldown is up AND {RAVEN_COMMAND_COST:g} ravens are in the flock (ravens join "
-             f"{joins:.3g} a second; from {'a full flock carried in' if carry_in else '0 at the start (BANK1)'}): one "
+             f"{joins:.3g} a second; from {'a full flock carried in' if carry_in else '0 at the start'}): one "
              f"every {every:.3g} s on average, hits past the fight's end dropped: {gross:,.1f} DPS, less {lost:,.1f} for "
              f"the Command's {COMMAND_CAST:g} s cast ({player_dps:,.0f} main-skill DPS): {dps:,.1f} DPS. The ravens it "
              f"spends leave the flock: its mean over the fight {mean:.1f} (the flock's 5% more damage over time a "
