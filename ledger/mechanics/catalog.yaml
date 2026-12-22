@@ -1238,12 +1238,12 @@
   name: Umbral Souls (Umbral Well)
   terms: [Umbral Souls]
   category: minions and totems
-  game: "With Umbral Well, Skeletal Minions you would create instead grant Umbral Souls, each a buff by type (Warriors 15% Attack Damage, Snipers 15% Projectile Speed, ... Reavers 6% Skill Speed)."
-  game_source: "poe2db Keywords; the passive AscendancyAltWitch1Notable2"
+  game: "With Umbral Well, Skeletal Minions you would create instead grant Umbral Souls, each a buff by type (1.0: Warriors 10% Block chance, Snipers +25% chance to Pierce, Clerics 15% maximum Energy Shield, Arsonists 20% Ignite Magnitude, Storm Mages 20% Mana Regeneration Rate, Frost Mages 10% of Damage Gained as Extra Cold, Brutes 25% Immobilisation buildup, Reavers 20% Impale Magnitude)."
+  game_source: "KeywordPopups LichSkeletalBuff (27491293); patch notes 1.0.0 lines 773-781; the passive AscendancyAltWitch1Notable2"
   pob: partial
-  pob_check: "PoB parses the line (status pob; ModParser flags UmbralWell, CalcPerform turns the Skeletons' damage off); whether PoB grants the Souls' buffs: UNVERIFIED."
-  handling: "models.umbral_well (MECHB112): no Persistent Skeleton stands, so Skeleton-targeting skills lose their Skeletons."
-  plan: {approach: custom model, how: "Check whether PoB's overlay grants the Souls' buffs; if not, FOR MINIONS: each Soul's buff from the Skeletal skills the build would summon, at their summon rate.", inputs: [Skeletal summons]}
+  pob_check: "PoB parses the line (ModParser flags UmbralWell), CalcPerform 1360-1393 turns the Skeletons' damage off and grants 0.5's eight buffs."
+  handling: "engine/bridge.lua BRIDGE_R10.umbralSoul (MECHR60): the eight 1.0 buffs inside PoB's calculation. models.umbral_well (MECHB112): no Persistent Skeleton stands, so Skeleton-targeting skills lose their Skeletons."
+  plan: {approach: custom model, how: "Done (the bridge gives each Soul's 1.0 buff x the count PoB holds).", inputs: [Skeletal summons]}
   what_if: invisible
   impact: 2
   effort: S

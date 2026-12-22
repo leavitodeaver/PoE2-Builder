@@ -45674,7 +45674,8 @@ def danse_share(every: float, skeletons: list[Skill], count: int, revive: float,
 # AscendancyAltWitch1Notable2, stat ascendancy_lich_skeletons_are_buffs_instead_of_minions) "Skeletal Minions you would
 # create instead grant you Umbral Souls for each Minion you would have created": with it no Persistent Skeleton stands,
 # so Danse Macabre's second Skeleton and Lust for Sacrifice's Skeletons to skewer are none (PoB's ModParser 3196 flags
-# UmbralWell and CalcPerform 1360 only turns the Skeletons' damage off). Read from the line's text (UMBRAL_WELL_LINE).
+# UmbralWell; CalcPerform 1360 turns the Skeletons' damage off and gives the Souls' buffs, 1.0's through
+# BRIDGE_R10.umbralSoul). Read from the line's text (UMBRAL_WELL_LINE).
 # GAP (UNVERIFIED, a research question): what an Offering targets with no Skeleton under Umbral Well (the keyword says
 # "target an active Skeleton"); the Offering itself is left as PoB scores it.
 UMBRAL_WELL_LINE = re.compile(r"^Skeletal Minions you would create instead grant you Umbral Souls", re.I)
@@ -45733,6 +45734,29 @@ UMBRAL_COUNT_KEY = "umbralGone"  # (umbral_gone's note: the Skeletal gems' minio
 # read by the caller), never more. GAP (said): "per summoned skeleton" / "per skeleton you own" lines read the
 # ActiveSkeletonLimit stat itself (ModParser PerStat), not these multipliers: not corrected here.
 UMBRAL_LIMIT_FIELD = "ActiveSkeletonLimit"
+# (MECHR60, FRESH_AUDIT C7; an OVERCOUNT) What each Skeletal gem's Umbral Soul gives: 1.0 changed all eight (1.0.0 lines
+# 773-781; KeywordPopups LichSkeletalBuff, game 27491293), PoB still gives 0.5's kinds. The numbers are the bridge's
+# (BRIDGE_R10.umbralSoul, in PoB's own calculation); these are the words for the row, 0.5's from the same keyword in
+# game 26650308.
+UMBRAL_SOULS_10 = {"Skeletal Warrior": "10% increased Block chance", "Skeletal Sniper": "+25% chance to Pierce",
+                   "Skeletal Cleric": "15% increased maximum Energy Shield",
+                   "Skeletal Arsonist": "20% increased Ignite Magnitude",
+                   "Skeletal Storm Mage": "20% increased Mana Regeneration Rate",
+                   "Skeletal Frost Mage": "10% of Damage Gained as Extra Cold Damage",
+                   "Skeletal Brute": "25% increased Immobilisation buildup",
+                   "Skeletal Reaver": "20% increased Impale Magnitude"}
+UMBRAL_SOULS_05 = {"Skeletal Warrior": "15% increased Attack Damage", "Skeletal Sniper": "15% increased Projectile Speed",
+                   "Skeletal Cleric": "30% increased Energy Shield Recharge Rate",
+                   "Skeletal Arsonist": "15% increased Area of Effect", "Skeletal Storm Mage": "25% increased Spell Damage",
+                   "Skeletal Frost Mage": "35% increased maximum Energy Shield",
+                   "Skeletal Brute": "60% increased Stun buildup", "Skeletal Reaver": "6% increased Skill Speed"}
+
+
+def umbral_soul_words(names: Iterable[str]) -> str:
+    """(MECHR60) "Skeletal Reaver 20% increased Impale Magnitude; ..." for the Skeletal gems `names`, each Soul's buff."""
+    table = UMBRAL_SOULS_10 if rules10.on() else UMBRAL_SOULS_05
+    found = [(gem, words) for gem, words in table.items() if any(str(n).startswith(gem) for n in names)]
+    return "; ".join(f"{gem} {words}" for gem, words in found)
 
 
 def umbral_presence_mods(notes: list[dict], counted: float | None = None) -> list[dict]:
@@ -45764,7 +45788,8 @@ def umbral_gone(skills: list[Skill], texts: Iterable[str] | None,
         "confidence": "HIGH (the line's own words)",
         "basis": (f"{names}: \"Skeletal Minions you would create instead grant you Umbral Souls\", so no such minion "
                   "exists: not counted as a living minion (deaths, Cast on Minion Death, Minion Pact, Offerings, "
-                  "Commands); PoB gives their Umbral Soul buffs and still counts them in its own minion-count "
+                  f"Commands). Each Umbral Soul gives you: {umbral_soul_words(k.name for k in gone)} (in PoB's "
+                  "calculation, once per minion you would have). PoB still counts them in its own minion-count "
                   "multipliers (not taken off here: named)")}]
 
 

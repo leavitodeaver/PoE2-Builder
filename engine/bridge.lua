@@ -6783,7 +6783,39 @@ function bridge.wildwoodSlots()
 	return { active = found ~= nil, slots = found and slots or 0, bonuses = out }
 end
 
--- calcs.perform from PoB's own CalcPerform.lua with only the cap line changed to read charmCap(); loaded once, at the
+-- (MECHR60, FRESH_AUDIT C7; an OVERCOUNT) Umbral Well's Umbral Souls (Abyssal Lich): 1.0 changed what all eight Skeletal
+-- gems give (1.0.0 lines 773-781; KeywordPopups LichSkeletalBuff, game 27491293; the two agree). PoB hard-codes 0.5's
+-- KINDS (CalcPerform 1360-1393) and reads each SIZE from the gem's skeletal_graft_buff_effect_magnitude, which the 1.0
+-- overlay already carries: so a Skeletal Reaver's 20 (Impale Magnitude now) was 20% attack / cast / warcry / reload /
+-- totem speed, x its count. Under the 1.0 rules each soul gives its 1.0 buff instead, written as PoB's own parser writes
+-- the same words (ModCache: "10% increased Block chance", "12% increased Immobilisation buildup", "10% increased Ignite
+-- Magnitude", "Gain 10% of Damage as Extra Cold Damage", ...; Impale Magnitude: ImpaleEffect, read by setImpale; a
+-- Surpassing chance to Pierce: PierceChance, as items14-surpassing-pierce). `size`: 1.0's size, used only when PoB's data
+-- is still 0.5's (no overlay). 0.5's rules: PoB's own branch, unchanged.
+BRIDGE_R10.UMBRAL_SOULS = {
+	SkeletalWarrior = { stat = "BlockChance", kind = "INC", size = 10, words = "%g%% increased Block chance" },
+	SkeletalSniper = { stat = "PierceChance", kind = "BASE", size = 25, words = "+%g%% Surpassing chance to Pierce a target" },
+	SkeletalCleric = { stat = "EnergyShield", kind = "INC", size = 15, words = "%g%% increased maximum Energy Shield" },
+	SkeletalArsonist = { stat = "AilmentMagnitude", kind = "INC", size = 20, keyword = "Ignite", words = "%g%% increased Ignite Magnitude" },
+	SkeletalStormMage = { stat = "ManaRegen", kind = "INC", size = 20, words = "%g%% increased Mana Regeneration Rate" },
+	SkeletalFrostMage = { stat = "DamageGainAsCold", kind = "BASE", size = 10, words = "%g%% of Damage Gained as Extra Cold Damage" },
+	SkeletalBrute = { stat = "EnemyImmobilisationBuildup", kind = "INC", size = 25, words = "%g%% increased Immobilisation buildup" },
+	SkeletalReaver = { stat = "ImpaleEffect", kind = "INC", size = 20, words = "%g%% increased Impale Magnitude" },
+}
+-- Called by the patched perform (installCharmCap) in front of PoB's own list: true when it gave the soul's 1.0 buff
+function BRIDGE_R10.umbralSoul(modDB, variantId, buffValue, count, minionName)
+	local soul = BRIDGE_R10.on() and BRIDGE_R10.UMBRAL_SOULS[variantId]
+	if not soul then
+		return false
+	end
+	local each = BRIDGE_POB_DATA_10 and buffValue or soul.size
+	modDB:NewMod(soul.stat, soul.kind, each * count, "Umbral Well - " .. string.format(soul.words, each) .. " per " .. tostring(minionName),
+		0, soul.keyword and KeywordFlag[soul.keyword] or 0, { type = "GlobalEffect", effectType = "Buff" })
+	return true
+end
+
+-- calcs.perform from PoB's own CalcPerform.lua with only the cap line changed to read charmCap() (and, MECHR60, one
+-- call to umbralSoul put in front of its Umbral Souls list); loaded once, at the
 -- bridge's load (before the bridge wraps calcs.perform), into a table whose misses fall back to PoB's calcs, and only its
 -- perform taken: the module's other functions (and the bridge's wrappers of them, e.g. actionSpeedMod) stay PoB's. A
 -- source without the cap line exactly once keeps PoB's perform (cap 3; logged).
@@ -6807,6 +6839,16 @@ function BRIDGE_R10.installCharmCap()
 		return
 	end
 	src = src:sub(1, at - 1) .. cap:sub(1, -3) .. "BRIDGE_R10.charmCap())" .. src:sub(done + 1)
+	-- (MECHR60) Umbral Well's 1.0 buffs, in front of PoB's 0.5 list (BRIDGE_R10.umbralSoul)
+	local souls = 'if variantId == "SkeletalWarrior" then'
+	local s1, s2 = src:find(souls, 1, true)
+	if s1 and not src:find(souls, s2 + 1, true) then
+		src = src:sub(1, s1 - 1) .. "if BRIDGE_R10.umbralSoul(modDB, variantId, buffValue, count, minionName) then else"
+			.. src:sub(s1)
+		BRIDGE_R10.umbralSoulsPatched = true
+	else
+		engineLog[#engineLog + 1] = "Umbral Well: PoB's list of Umbral Souls not found once; PoB's 0.5 buffs kept (an OVERCOUNT)"
+	end
 	local h1, h2 = src:find(head, 1, true)
 	src = src:sub(1, h1 - 1) .. "local calcs = BRIDGE_R10.charmCapCalcs" .. src:sub(h2 + 1)
 	BRIDGE_R10.charmCapCalcs = setmetatable({ }, { __index = calcs })
