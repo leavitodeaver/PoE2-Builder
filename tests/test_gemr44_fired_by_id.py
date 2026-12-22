@@ -1,6 +1,6 @@
 """GEMR44 (an OVERCOUNT): the press readers matched PoB's triggered flag by (group, name), so a pressed skill whose own
 triggered part shares its name (Molten Forge and its Anvil, the thrown Traps) took none of the player's time."""
-from builder.search.assumptions import fired_skills, is_fired, untriggered_presses
+from builder.search.assumptions import disabled_presses, fired_skills, is_fired, untriggered_presses
 
 FORGE = [{"group": 2, "name": "Molten Forge", "skillId": "MoltenForgeFallPlayer"},
          {"group": 2, "name": "Molten Forge", "skillId": "MoltenForgeAnvilPlayer", "triggered": True}]
@@ -21,7 +21,8 @@ def test_a_name_no_pressed_skill_shares_still_matches():
     fired = fired_skills(rows)
     assert (3, "Hollow Resonance") in fired and is_fired({"index": 4, "name": "Spark"}, fired)
     assert not is_fired({"index": 5, "name": "Spark", "skillId": "SparkPlayer"}, fired)
-    assert not is_fired({"index": 6, "name": "Crater", "skillId": "X"}, fired)
+    assert is_fired({"index": 6, "name": "Crater", "skillId": "X"}, fired)  # (MECHR62, A67-541: disabled, and no press)
+    assert not is_fired({"index": 6, "name": "Crater", "skillId": "Y"}, fired)
     assert not is_fired({"index": 4, "name": "Spark"}, fired_skills(rows, items=False))
 
 
@@ -36,3 +37,40 @@ def test_a_rated_trap_is_swapped_for_its_throw():
     rates = call("useRates", [2], [1])["rates"]
     rates, actives, swapped, dropped = untriggered_presses(call, rates, [1], [2], {2: {"skills": [{}, {}]}}, 1, fired)
     assert swapped == {2: 2} and not dropped and rates[0]["skillId"] == "FireTrapThrowPlayer"
+
+
+def walk(skills: list[dict]):
+    """untriggered_presses on group 2's `skills` (its first selected) beside main group 1."""
+    for s in skills:
+        s.setdefault("group", 2)
+    calls = []
+
+    def call(method, indices, actives):
+        calls.append(actives[0])
+        return {"rates": [{"index": 2, "name": skills[a - 1]["name"], "skillId": skills[a - 1]["skillId"]} for a in actives]}
+
+    rates = call("useRates", [2], [1])["rates"]
+    got = untriggered_presses(call, rates, [1], [2], {2: {"skills": [{}] * len(skills)}}, 1, fired_skills(skills), disabled_presses(skills))
+    assert len(calls) <= len(skills) + 1
+    return [r["skillId"] for r in got[0]], got[2], got[3]
+
+
+def test_a_disabled_skill_is_passed_over_for_the_one_the_player_presses():
+    """(MECHR62) AUDIT108 A67-541, an OVERCOUNT: Null Trap's throws were free (its group as PoB lists it, POE2T32176)."""
+    trap = {"name": "Null Trap", "skillId": "NullTrapPlayer", "triggered": True}
+    grasp = {"name": "Grasp of Darkness", "skillId": "EngulfedInDarknessPlayer", "triggered": True, "disabled": True}
+    throw = {"name": "Null Trap", "skillId": "NullTrapThrowPlayer"}
+    assert walk([dict(trap), dict(grasp), dict(throw)]) == (["NullTrapThrowPlayer"], {2: 3}, set())
+    # not triggered but disabled: passed over too, whether before or after the throw
+    aside = {"name": "Aside", "skillId": "AsidePlayer", "disabled": True}
+    assert walk([dict(trap), dict(aside), dict(throw)]) == (["NullTrapThrowPlayer"], {2: 3}, set())
+    assert walk([dict(trap), dict(throw), dict(aside)]) == (["NullTrapThrowPlayer"], {2: 2}, set())
+    # the group's one untriggered skill disabled: rated by it, as before (never made free by dropping the group)
+    assert walk([dict(trap), dict(aside), dict(grasp)]) == (["AsidePlayer"], {2: 2}, set())
+    # nothing untriggered at all: dropped, as before
+    assert walk([dict(trap), dict(grasp)]) == ([], {}, {2})
+
+
+def test_a_disabled_copy_of_a_pressed_skill_doesnt_hide_it():
+    both = [{"group": 2, "name": "Spark", "skillId": "SparkPlayer"}, {"group": 2, "name": "Spark", "skillId": "SparkPlayer", "triggered": True, "disabled": True}]
+    assert not fired_skills(both) and not disabled_presses(both)

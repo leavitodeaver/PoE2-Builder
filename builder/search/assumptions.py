@@ -2995,15 +2995,24 @@ def lifelong_rates(build: Build, skills: list[dict], texts: list[str]) -> dict[s
 # second source). Now by the skill's own id; by name only where the group has no untriggered skill of that name.
 def fired_skills(skills: list[dict], items: bool = True) -> set[tuple]:
     """{(group, skill id)} and {(group, name)} of the build's triggered skills (activeSkills rows; `items`: an item line's
-    trigger too), without a name an untriggered skill of the same group carries."""
+    trigger too), without a name an untriggered skill of the same group carries. (MECHR62, A67-541) One PoB disables goes in
+    by its id: it is no press either (untriggered_presses' note)."""
     on = [s for s in skills if not s.get("disabled")]
 
     def fires(s: dict) -> bool:
         return bool(s.get("triggered") or (items and s.get("itemTriggered")))
 
-    used = {(s.get("group"), s.get("name")) for s in on if not fires(s)}
-    return {(s.get("group"), key) for s in on if fires(s) for key in (s.get("skillId"), s.get("name"))
-            if key and not (key == s.get("name") and (s.get("group"), key) in used)}
+    used = {(s.get("group"), key) for s in on if not fires(s) for key in (s.get("skillId"), s.get("name"))}
+    return ({(s.get("group"), key) for s in on if fires(s) for key in (s.get("skillId"), s.get("name"))
+             if key and not (key == s.get("name") and (s.get("group"), key) in used)}
+            | {(s.get("group"), s["skillId"]) for s in skills if s.get("disabled") and fires(s) and s.get("skillId")
+               and (s.get("group"), s["skillId"]) not in used})
+
+
+def disabled_presses(skills: list[dict]) -> set[tuple]:
+    """(MECHR62) {(group, skill id)} of the skills PoB disables with no enabled copy in the group (activeSkills rows)."""
+    on = {(s.get("group"), s.get("skillId")) for s in skills if not s.get("disabled")}
+    return {(s.get("group"), s["skillId"]) for s in skills if s.get("disabled") and s.get("skillId")} - on
 
 
 def is_fired(row: dict, fired: set | frozenset) -> bool:
@@ -3012,23 +3021,28 @@ def is_fired(row: dict, fired: set | frozenset) -> bool:
 
 
 def untriggered_presses(call, rates: list[dict], actives: list[int], indices: list[int], by_index: dict,
-                        main: int | None, fired: set | frozenset = frozenset()
+                        main: int | None, fired: set | frozenset = frozenset(), off: set | frozenset = frozenset()
                         ) -> tuple[list[dict], list[int], dict[int, int], set[int]]:
     """(MECHB72; AUDIT41 A41-39, Assumptions.rate_presses) (rates, actives, {group: the active skill now rated},
     {groups dropped}): a pressed side group whose rated skill comes back TRIGGERED (useRates' flag, or (MECHB81) its
     (group, skill) in `fired`: activeSkills' own triggered flag, Attacks included) is rated by its next active skill
     found not triggered, tried in the group's order, one useRates call a round; with none, the group is dropped
-    (nothing in it is pressed; PoB's rate kept for its triggered damage)."""
+    (nothing in it is pressed; PoB's rate kept for its triggered damage).
+    (MECHR62; AUDIT108 A67-541, an OVERCOUNT; real PoB POE2T32175 / 32176) `off`: disabled_presses. Null Trap's skills are
+    its trap (triggered), Grasp of Darkness (triggered, and disabled by PoB, so not in `fired` then) and its throw: the
+    walk took Grasp for the press, at 0 uses a second, so each throw was free. A disabled skill is taken only where the
+    group holds no other untriggered one."""
     def triggered(r: dict) -> bool:
         return bool(r.get("triggered")) or is_fired(r, fired)
     still = {r["index"]: [actives[indices.index(r["index"])]] for r in rates
              if triggered(r) and r["index"] != main and r["index"] in indices}
     swapped, dropped = {}, set()
+    spare: dict[int, int] = {}  # {group: its first disabled untriggered skill, `off`}
     while still:
         trying = {}
         for index, tried in still.items():
             count = len((by_index.get(index) or {}).get("skills") or [])
-            pick = next((i for i in range(1, count + 1) if i not in tried), None)
+            pick = next((i for i in range(1, count + 1) if i not in tried), spare.get(index))
             if pick is None:
                 dropped.add(index)
             else:
@@ -3040,8 +3054,12 @@ def untriggered_presses(call, rates: list[dict], actives: list[int], indices: li
         rates = call("useRates", indices=indices, actives=actives)["rates"]
         for r in rates:
             if r["index"] in trying:
+                at = trying[r["index"]]
                 if triggered(r):
-                    still[r["index"]].append(trying[r["index"]])
+                    still[r["index"]].append(at)
+                elif (r["index"], r.get("skillId")) in off and spare.get(r["index"]) != at:
+                    spare.setdefault(r["index"], at)
+                    still[r["index"]].append(at)
                 else:
                     swapped[r["index"]] = trying[r["index"]]
                     still.pop(r["index"], None)
@@ -18166,7 +18184,8 @@ class Assumptions:
         # by name: activeSkills' own triggered flag (SkillType.Triggered) on the row's (group, skill), marked on every
         # useRates read of this flow. The button cap never counted them (constraints.presses: NOT_A_BUTTON holds
         # Triggered / InbuiltTrigger, by type).
-        fired = fired_skills(build.call("activeSkills")["skills"]) if PRESS_TRIGGERED_BY_DATA else set()  # (GEMR44: by id)
+        shown = build.call("activeSkills")["skills"] if PRESS_TRIGGERED_BY_DATA else []
+        fired, off = fired_skills(shown), disabled_presses(shown)  # (GEMR44: by id; MECHR62: A67-541)
         self.press_fired = fired  # (for probes and tests: the (group, skill) pairs read as triggered by data)
 
         def mark(rows: list[dict]) -> list[dict]:
@@ -18202,7 +18221,7 @@ class Assumptions:
         # useRates finds NOT triggered (its triggered flag, by data; tried in the group's order, one useRates call a
         # round): the trigger's source (a curse: the curse exclusion below then takes it out) or another skill; with
         # none, nothing in it is pressed and it isn't charged (PoB's rate kept for its triggered damage).
-        rates, actives, swapped, dropped = untriggered_presses(build.call, rates, actives, indices, by_index, main, fired)
+        rates, actives, swapped, dropped = untriggered_presses(build.call, rates, actives, indices, by_index, main, fired, off)
         rates = mark(rates)  # (a swapped group's new row: marked as the rest)
         build.press_actives = dict(zip(indices, actives))  # (MECHB87: rated_rows' note)
         pressed -= dropped
