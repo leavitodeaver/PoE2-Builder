@@ -1267,14 +1267,23 @@ def finish_note_entry(note: str) -> dict:
 # than 0.5% above). POE2_SEARCH_DELIVER_AT_REST=0: as before
 DELIVER_AT_REST = os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "1") != "0"
 DELIVER_ROUNDS = 4  # settles at most (the four builds above rested in 1-2)
+# (PERF192 row 5) POE2_SEARCH_DELIVER_AT_REST=always (OFF until its A/B is read): past the hard end too, with at most this
+# many plain settles (~3 CPU s each) and no weighing: past it nothing was settled, and THE USER's build went out at
+# 131,570 where one more settle reads 130,609 (POE2T37063), while the play guide after it ran 222 s. A time budget
+DELIVER_LATE_ROUNDS = 2
+
+
+def deliver_late_on() -> bool:
+    return os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "1") == "always"
 
 
 def deliver_at_rest(search: "Search", hard: "FinalizeClock | None" = None, ahead: float = 0.0, each: float = 0.0,
                     weigh: float = 0.0) -> dict | None:
     """(DELIVER_AT_REST) The finished state settled until its DPS moves by under FINISH_REST, at most DELIVER_ROUNDS
     rounds, before the play guide, the export and every reading of the result. Where that moved the DPS by more than
-    FINISH_REST, its Low Life factor and part-time uptimes are weighed again on the rested state. Never past the hard end:
-    `ahead` the seconds the steps after it need, `each` a settle's, `weigh` a weighing's. Not at rest when the rounds or
+    FINISH_REST, its Low Life factor and part-time uptimes are weighed again on the rested state. Never past the hard end
+    (but DELIVER_LATE_ROUNDS with deliver_late_on): `ahead` the seconds the steps after it need, `each` a settle's, `weigh`
+    a weighing's. Not at rest when the rounds or
     the time run out: the LOWEST state read is kept (the finish's own overcount guard). Returns {"from", "to", "readings",
     "rested", "weighed", "cut"}, or None when off."""
     build = search.build
@@ -1288,12 +1297,13 @@ def deliver_at_rest(search: "Search", hard: "FinalizeClock | None" = None, ahead
         return build.objective.dps(build.stats)
 
     start = reading()
-    if not fits(each):
+    least = DELIVER_LATE_ROUNDS if deliver_late_on() else 0
+    if not least and not fits(each):
         return {"from": start, "to": start, "readings": [start], "rested": False, "weighed": False, "cut": True}
     readings, states = [start], [build.snapshot()]
     rested = weighed = cut = False
-    for _ in range(DELIVER_ROUNDS):
-        if not fits(each):
+    for n in range(DELIVER_ROUNDS):
+        if n >= least and not fits(each):
             cut = True
             break
         mark = clock.now()
@@ -9949,6 +9959,15 @@ def press_first_on() -> bool:
     return os.environ.get("POE2_FINALIZE_PRESS_FIRST", "0") == "1"
 
 
+def usable_first_on() -> bool:
+    """(PERF192 row 2) POE2_FINALIZE_USABLE_FIRST=1, read at call time (OFF until its A/B is read): the handed build is
+    held to what the character can use (usable_gems.fit) BEFORE finalize's first press round, and again at the end as
+    before. THE USER's build came to finalize short of Dexterity (POE2T37063): every step for 956 s chose, distanced and
+    weighed on its level 18 main skill at a score of -4.87 (a hard shortfall), then the end's fit took it to the usable
+    level 17 (136,328 -> 131,840 DPS, score +4.88), one more whole weighing, and choices that were made for another build."""
+    return os.environ.get("POE2_FINALIZE_USABLE_FIRST", "0") == "1"
+
+
 def press_first_end(scoring: "FinalizeClock", polish_end: float, owe: float) -> float:
     """(PERF192 row 2) The end of finalize's FIRST press round, before anything measures the build. It was the polish's (50 s
     in, 0 s for a start), which passes before the round's own guards are done on a heavy build (fit_buttons' settle reads
@@ -10725,6 +10744,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             quick_fill_round(search, hard.clamp(clock.now() + QUICK_FILL_CAP), trace)
         except Cancelled:
             pass
+    if usable_first_on() and usable_gems.fit(search):
+        search.include_in_full_dps()
+        trace.append(["usable gems, first", round(build.score, 4)])
     # The press rates on Full DPS (a pressed group's own damage counts now), then the groups again: one with no chosen
     # rate added nothing and stayed out
     # (PERF192 row 2: press_first_end's note; its end is the polish's own only with the switch off)
