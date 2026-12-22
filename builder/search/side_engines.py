@@ -22,7 +22,9 @@ import contextlib
 import os
 import threading
 import time
+import types
 from collections import deque
+from multiprocessing.reduction import ForkingPickler
 from typing import Any
 
 SWITCH = "POE2_SEARCH_SIDE_ENGINES"
@@ -30,6 +32,16 @@ CONNECT_SECONDS = 60.0  # (a helper waits this long for finalize's pipe, then re
 HEARTBEAT = 60.0  # (a helper's progress at least this often: the pool replaces a worker silent 180 s)
 LATE = 3.0  # (a job is given up once it has taken this many times the longest finished one, at least LATE_LEAST)
 LATE_LEAST = 45.0
+
+
+def _view(values: dict) -> Any:
+    return types.MappingProxyType(values)
+
+
+# (POE2T37065 / 37076: "cannot pickle 'mappingproxy' object" took both helpers out of their first round, so neither ever made
+# a reading) the conditions publish their inputs on the build as a read-only view (conditions._share_stats, CHARGE_STATS), which a
+# snapshot carries and pickle can't send: sent as its dict and made a view again on the other side
+ForkingPickler.register(types.MappingProxyType, lambda view: (_view, (dict(view),)))
 SAME = 1e-3  # ("check": the ratios' allowed difference, inner.UPKEEP_REST: what a settled reading may still move by)
 
 

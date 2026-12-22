@@ -49,3 +49,56 @@ def test_inside_the_hard_end_nothing_changes(monkeypatch, value):
     s = Search(100.0, 120.0, 90.0, 120.0, 90.5)
     rest = inner.deliver_at_rest(s, Hard(1e6))
     assert not rest["rested"] and not rest["cut"] and s.restored == [2] and rest["to"] == 90.0
+
+
+def test_the_promise_keeps_the_pressed_state_until_an_exact_reading_replaces_it(monkeypatch):
+    """Row 5: a cut finish hands back the last state whose press rates were chosen. The state before the exact weighing stands
+    until that weighing, whose reading then counts even when it is the lower one; below the weighed start, the start."""
+    from tests.test_perf191_promise import _promise, _search
+
+    def marks(played, pressed=None):
+        search = _search(5.0)
+        promise, _ = _promise(monkeypatch, search, end_in=100.0)
+        promise.mark("weighed")
+        search.build.evaluate(played)
+        promise.mark(inner.PROMISE_PLAYED, exact=False)
+        if pressed is not None:
+            search.build.evaluate(pressed)
+            promise.mark(inner.PROMISE_PRESSED)
+        return promise.best["label"], promise.best["score"]
+
+    assert marks(6.0) == (inner.PROMISE_PLAYED, 6.0)
+    assert marks(4.0) == ("weighed", 5.0)
+    assert marks(6.0, 5.9) == (inner.PROMISE_PRESSED, 5.9)  # (never the unweighed reading once there is an exact one)
+    assert marks(6.0, 4.9) == ("weighed", 5.0)
+    src = inspect.getsource(inner.finalize_task)
+    assert (src.index('with promise.stop("granted presses")') < src.index("promise.mark(PROMISE_PLAYED, exact=False)")
+            < src.index('promise.go("flask charges")'))
+
+
+def test_a_second_guide_reading_runs_only_when_it_fits(monkeypatch):
+    """(from SEARCHB36's 0676f65e6) the first reading's own seconds are what the second is expected to take."""
+    now = [0.0]
+    monkeypatch.setattr(inner.clock, "now", lambda: now[0])
+    asked = []
+
+    class Clock:
+        def past(self, ahead=0.0):
+            asked.append(ahead)
+            return True
+
+        def cut(self, *args):
+            asked.append(args[1])
+
+    from types import SimpleNamespace
+    build = SimpleNamespace(score=5.0, stats={}, snapshot=lambda: 5.0, objective=SimpleNamespace(dps=lambda stats: 100.0))
+    build.restore = lambda snap: setattr(build, "score", snap)
+
+    def rows(search, fresh_base=None):
+        now[0] += 40.0
+        build.score = 4.0
+        return ["row"], []
+
+    monkeypatch.setattr(inner, "_guide_rows", rows)
+    assert inner.guide_on_delivered(SimpleNamespace(build=build), [], Clock()) == (["row"], [])
+    assert asked == [40.0, "play guide"] and build.score == 5.0 and now[0] == 40.0

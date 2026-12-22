@@ -2,7 +2,7 @@
 import inspect
 import threading
 import time
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
@@ -36,7 +36,8 @@ INFOS = {f"v{i}": (0.5, {"label": f"v{i}", "value": True}) for i in range(5)}
 
 
 def fake_search():
-    build = SimpleNamespace(snapshot=lambda: {"snap": 1}, objective=SimpleNamespace(dps=lambda stats: stats["dps"]))
+    # (a snapshot carries a read-only view, conditions._share_stats: pickle alone can't send it, POE2T37065)
+    build = SimpleNamespace(snapshot=lambda: {"snap": MappingProxyType({"n": 1})}, objective=SimpleNamespace(dps=lambda stats: stats["dps"]))
     return SimpleNamespace(state=lambda: {"state": 1}, skeleton=SimpleNamespace(as_dict=lambda: {"label": "x"}), build=build)
 
 
@@ -176,9 +177,9 @@ def test_the_first_press_round_ends_with_the_late_rounds_bound_only_with_its_swi
     monkeypatch.delenv("POE2_FINALIZE_PRESS_FIRST", raising=False)
     assert inner.press_first_end(hard, now + 50, 100.0) == now + 50  # (the polish's end, as before)
     monkeypatch.setenv("POE2_FINALIZE_PRESS_FIRST", "1")
-    assert inner.press_first_end(hard, now + 50, 100.0) == now + 200  # (the hard end less what is still owed)
-    assert inner.press_first_end(hard, now + 50, 280.0) == now + 50  # (never before the polish's)
-    assert inner.press_first_end(none, now, 100.0) == float("inf")  # (a start's score: no end)
+    # (POE2T37076: an end that has passed before the round's first trial chooses nothing: no end, whatever is owed)
+    assert inner.press_first_end(hard, now + 50, 100.0) == inner.press_first_end(hard, now, 280.0) == float("inf")
+    assert inner.press_first_end(none, now, 100.0) == float("inf")
 
 
 def test_a_finish_pass_repeats_its_play_choices_only_when_something_moved(monkeypatch):

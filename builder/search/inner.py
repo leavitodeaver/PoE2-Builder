@@ -1215,14 +1215,17 @@ def guide_on_delivered(search: "Search", trace: list, hard: "FinalizeClock | Non
     """(FINALIZE6) The play guide's rows and the open sockets, the build left in the state the finishing check
     delivered (GUIDE_KEEPS). (PERF190 row 2, LATE_SKIPS) Past finalize's hard end (`hard`), a guide that moved the state
     is not run a second time: the delivered state goes back (the headline is the finishing check's, as always), the
-    first guide's rows are kept as read, and a "Not finished" row says they were read on the moved state."""
+    first guide's rows are kept as read, and a "Not finished" row says they were read on the moved state. (PERF192, from
+    SEARCHB36's 0676f65e6) The same when a second reading, as long as the first, would end past it."""
     build = search.build
     if not GUIDE_KEEPS or not hasattr(build, "snapshot"):
         return _guide_rows(search)
     checked = build.score
     dps_checked = _guide_dps(build)
     snap = build.snapshot()
+    began = clock.now()
     play, open_sockets = _guide_rows(search)
+    took = clock.now() - began
     if abs(build.score - checked) <= EPSILON:
         return play, open_sockets
     moved, dps_moved = build.score, _guide_dps(build)
@@ -1230,7 +1233,7 @@ def guide_on_delivered(search: "Search", trace: list, hard: "FinalizeClock | Non
     # (FINALIZE7; the manager 12 Dec 02:48 (2): POE2T20740 spent 12.0 s on a second guide for 5.9536 -> 5.9536) a move
     # of at most GUIDE_RERUN_SHARE (0.5%, SETTLE_NOTE_SHARE) of the DPS and of the score: the state is put back, the
     # guide's rows kept as read, no second guide; the trace says so. POE2_SEARCH_GUIDE_RERUN_ALWAYS=1: as FINALIZE6
-    if LATE_SKIPS and hard is not None and hard.past():
+    if LATE_SKIPS and hard is not None and hard.past(took):
         hard.cut(build, "play guide", (
             f"the run's time limit came before the play guide could be read again on the delivered build: its first "
             f"reading moved the build (DPS {dps_checked:,.0f} -> {dps_moved:,.0f}), so the delivered state was put back "
@@ -9989,8 +9992,9 @@ def usable_first_on() -> bool:
     """(PERF192 row 2) POE2_FINALIZE_USABLE_FIRST=1, read at call time (OFF until its A/B is read): the handed build is
     held to what the character can use (usable_gems.fit) BEFORE finalize's first press round, and again at the end as
     before. THE USER's build came to finalize short of Dexterity (POE2T37063): every step for 956 s chose, distanced and
-    weighed on its level 18 main skill at a score of -4.87 (a hard shortfall), then the end's fit took it to the usable
-    level 17 (136,328 -> 131,840 DPS, score +4.88), one more whole weighing, and choices that were made for another build."""
+    weighed it with four side gems one level above what it can use, at a score of -4.87 (a hard shortfall); then the end's
+    fit took those four from 18 to 17 (136,328 -> 131,840 DPS, score +4.88; the main skill's level never moved), one more
+    whole weighing, and choices that were made for another build."""
     return os.environ.get("POE2_FINALIZE_USABLE_FIRST", "0") == "1"
 
 
@@ -10000,9 +10004,11 @@ def press_first_end(scoring: "FinalizeClock", polish_end: float, owe: float) -> 
     every part-time effect the line had no ratio for): THE USER's build got no rate there, nor in the next round
     (past the hard end by then), so every step up to the granted presses measured, distanced and weighed a build that
     presses nothing (POE2T37060: 0 rates at 190 s and 786 s, then in 10 CPU s with no end 69,883 -> 133,220 DPS;
-    POE2T32161 the same three times). With the switch on: the late rounds' own bound (press_end: the hard end less the
-    required steps still to come; none for a start's score), never before the polish's."""
-    return max(polish_end, press_end(scoring, owe)) if press_first_on() else polish_end
+    POE2T32161 the same three times). With the switch on: no end, as the granted presses' own round has none (include_granted):
+    it is bounded by the build's buttons, and a round that ends before its first trial leaves every later step a build that
+    presses nothing (the first form, the hard end less the steps still to come, passed at 145 s of a 300 s finish on a busy
+    PC: no rate, 47,609 DPS delivered, POE2T37076)."""
+    return float("inf") if press_first_on() else polish_end
 
 
 def cpu_share(cpu_started: float, wall_started: float) -> float:
@@ -10386,6 +10392,9 @@ PROMISE_FINISHED = "finished"  # (the mark finish_to_rest's state takes: it outr
 # build. PERF191 left it out because a pre-finish state can read above what the finish then reads; its number is
 # labelled as one the finishing pass did not run on, as the handed build's is.
 PROMISE_PRESSED = "press rates chosen and weighed"
+# (the same choices before that weighing: the part-time effects at the last weighing's ratios, follow_uptimes; it stands only
+# until an exact mark comes, whatever each reads)
+PROMISE_PLAYED = "play choices and press rates made, not weighed again yet"
 PROMISE_SEARCH_FIELDS = ("uptime_rows", "uptime_cache", "uptime_floor", "uptime_groups", "play_notes", "press_rows",
                          "_weigh_last")
 
@@ -10400,7 +10409,8 @@ class FinalizePromise:
         self.on = (PROMISE and hard.end is not None and callable(getattr(build, "snapshot", None))
                    and hasattr(build, "promise_end"))
         self.end = hard.before(owe) + max(0.0, PROMISE_GRACE) if self.on else float("inf")
-        self.best: dict | None = None  # {"label", "score", "dps", "state"}
+        self.best: dict | None = None  # {"label", "score", "dps", "state", "exact"}
+        self.weighed: dict | None = None  # (PERF192: the best exact mark, what a later exact one is compared with)
         self.fired: str | None = None  # (the step the promise stopped or first skipped)
         self.skipped: list[str] = []
 
@@ -10429,18 +10439,23 @@ class FinalizePromise:
         for name, value in state["fields"].items():
             setattr(search, name, copy.deepcopy(value))
 
-    def mark(self, label: str) -> None:
+    def mark(self, label: str, exact: bool = True) -> None:
         """Keep the state as it stands as a candidate: the finished passes' state always; a pre-finish weighed state when
-        it scores at least the best pre-finish one (ties to the later)."""
+        it scores at least the best pre-finish one (ties to the later). (PERF192) `exact` False: a state whose part-time
+        effects are at the last weighing's ratios; the next exact mark is never compared with its reading."""
         if not self.on or self.fired is not None:
             return
         build = self.search.build
         score = getattr(build, "score", 0.0)
-        best = self.best
+        best = self.weighed if exact and self.best is not None and not self.best["exact"] else self.best
         if label != PROMISE_FINISHED and best is not None and (best["label"] == PROMISE_FINISHED
                                                                or score < best["score"] - EPSILON):
+            self.best = best
             return
-        self.best = {"label": label, "score": score, "dps": build.objective.dps(build.stats), "state": self._save()}
+        self.best = {"label": label, "score": score, "dps": build.objective.dps(build.stats), "state": self._save(),
+                     "exact": exact}
+        if exact:
+            self.weighed = self.best
 
     def due(self) -> bool:
         return self.on and (self.fired is not None or clock.now() > self.end)
@@ -10512,11 +10527,13 @@ class FinalizePromise:
             search.finish_cycle_note = finish_cycle_note(probe)
         if best is None:
             return  # (no mark yet: the state stands, as with the promise off)
-        note = (f"the finish ran out of time at {name}: delivered the state weighed at '{best['label']}' (DPS "
+        note = (f"the finish ran out of time at {name}: delivered the state {'weighed' if best['exact'] else 'kept'} at "
+                f"'{best['label']}' (DPS "
                 f"{best['dps']:,.0f}" + (f", {number(build.objective.dps(build.stats)):,.0f} after the per-apply cycle "
                                          "probe" if probe and probe['found'] != 'rest' else "") + ")"
                 + ("" if finished else "; the finishing pass (its choices made again on this state) did not run, so "
-                   "the number is the search's reading of it, weighed, not a finished one"))
+                   "the number is the search's reading of it, " + ("weighed" if best["exact"] else "its part-time effects at "
+                   "the last weighing's ratios") + ", not a finished one"))
         unfinished.note(build, "finalize", "the finish ran out of time", detail=note)
         if self.trace is not None:
             self.trace.append([note, round(getattr(build, "score", 0.0), 4)])
@@ -11030,6 +11047,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                   round(build.score, 4)])
             elif own_clock(seen, "granted presses", search.include_granted):  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)
                 trace.append(["granted presses", round(build.score, 4)])
+    if press_first_on():  # (PERF192 row 5: a finish cut in the flask charges or the weighing keeps these choices)
+        promise.mark(PROMISE_PLAYED, exact=False)
     if promise.go("flask charges"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("flask charges"):
             if charge_rounds := final_charges(search):  # (FINALIZE11: the finished build's flask / charm charges read again)
