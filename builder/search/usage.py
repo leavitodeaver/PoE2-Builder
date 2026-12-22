@@ -202,7 +202,7 @@ from builder.search.conditions import UPTIME
 from builder.search.context import gem_of
 from builder.search.flasks import THROW_CHARGES, THROW_POOL
 from builder import rules10
-from builder.search.models import (COMBO_FALLOFF_10, COMBO_SLOWER, DODGE_ROLL_SECONDS, SHIELD_CHARGE,
+from builder.search.models import (COMBO_FALLOFF_10, COMBO_SLOWER, DODGE_ROLL_SECONDS, PARRY_EVERY, SHIELD_CHARGE,
                                    SHIELD_CHARGE_MIN_TRAVEL)
 from builder.search.objective import number
 
@@ -290,6 +290,26 @@ MARTIAL_ADEPT = "Martial Adept"
 # combo_rate(..., finality=False) for the raw rates, so the share is the same wherever it is read (MECH-C's Final Strike
 # model too) and nothing recurses. Carriers: Duality's "Gain Finality for 0.5 seconds per Combo expended when using
 # Skills" and the Legacy of Duality rune's Bonded 0.2 s (models.finality_seconds reads them).
+# (GEMR44, an OVERCOUNT; real PoB POE2T36344: Rolling Slam + Combo Finisher I on a mace and shield took Raise Shield as
+# its Combo builder at PoB's 1.24 uses a second, over Armour Breaker's 0.81: x0.342 of the main's pace against x0.254)
+# An attack that is only released by Blocking a hit can't be struck at will: Raise Shield "Release immediately after
+# Blocking when an enemy is close to perform a Shield Bash", Parry / Redirection "parry the next Hit you would take ...
+# retaliating with a quick sweep", Kinetic Overload "Releasing shortly after you Block a Hit" (1.0 overlay 27491293;
+# found by scanning every Attack + Melee, non-Slam skill whose types or description name a Block or Parry,
+# scratch/gemr44/ab.py; Resonating Shield, Shield Charge, Shield Wall and Perfect Draw hit without a Block and keep their
+# speed). So it builds Combo at most once a telegraphed boss hit: models.PARRY_EVERY, the cadence models.bash_light_stuns
+# already counts the same bashes at (THE USER's, MEDIUM). Whether a Shield Bash is a Strike at all ("directly hits with
+# weapons or body parts") is UNVERIFIED: kept as one, at that rate.
+BLOCK_RELEASED = frozenset({"Raise Shield", "Parry", "Redirection", "Kinetic Overload", "Kinetic Bash"})
+
+
+def builder_speed(row: dict) -> float:
+    """(GEMR44) A Combo builder's Strikes a second from its useRates row: PoB's speed, or for a skill whose attack only a
+    Block releases at most one a telegraphed boss hit (BLOCK_RELEASED)."""
+    speed = number(row.get("speed"))
+    return min(speed, 1 / PARRY_EVERY) if row.get("name") in BLOCK_RELEASED else speed
+
+
 COMBO_DECAY = {"Tempest Bell": 8.0, "Mantra of Destruction": 8.0, "Combo Finisher I": 4.0, "Combo Finisher II": 4.0}
 
 
@@ -636,6 +656,7 @@ class Usage:
             return None
         rates = self.build.call("useRates", indices=sorted({mine[0]["index"]} | {i for i, _ in builders}))["rates"]
         own = next((number(r.get("speed")) for r in rates if r["index"] == mine[0]["index"]), 0.0)
+        rates = [{**r, "speed": builder_speed(r)} if r["index"] != mine[0]["index"] else r for r in rates]  # (GEMR44)
         builder = max((r for r in rates if r["index"] != mine[0]["index"]), key=lambda r: number(r.get("speed")),
                       default=None)
         if builder is None or own <= 0 or number(builder.get("speed")) <= 0:

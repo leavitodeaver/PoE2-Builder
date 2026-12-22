@@ -5359,18 +5359,18 @@ def empowered_presses(build: Build, main: models.Skill | None) -> tuple[list[dic
                                                    number(level.get(models.MANTRA_COMBO)) or 8.0, per_hit, empowers,
                                                    number(mantra.get("castTime")) or 1.0)
         else:  # (MECHB35: the main attack builds no Combo; another of the build's Strikes feeds it, if that trade pays)
-            from builder.search.usage import MARTIAL_ADEPT, Usage
+            from builder.search.usage import MARTIAL_ADEPT, Usage, builder_speed
             usage = Usage(build, None)
             builders = [b for b in usage.combo_builders(models.MANTRA_OF_DESTRUCTION)
                         if b[0] is not None and b[0] != main.group]
             rates = build.call("useRates", indices=sorted({i for i, _ in builders}))["rates"] if builders else []
-            best = max(rates, key=lambda r: number(r.get("speed")), default=None)
+            best = max(rates, key=builder_speed, default=None)  # (GEMR44: a Shield Bash only as often as you Block)
             per_hit = 1.0 + (1.0 if usage.has_passive(MARTIAL_ADEPT) else 0.0) + min(
                 usage.combo_chance() + (usage.group_combo_chance(best["index"]) if best else 0.0), 100.0) / 100
             time, share, how = models.mantra_fed_cycle(
                 speed, gain, empowers, number(level.get(models.MANTRA_COMBO)) or 8.0, per_hit,
                 models.hit_fraction(stats),  # (the builder's hit chance taken as the main's)
-                number(best.get("speed")) if best else 0.0, best["name"] if best else "",
+                builder_speed(best) if best else 0.0, best["name"] if best else "",
                 number(mantra.get("castTime")) or 1.0)
             how = "the main attack isn't a Strike, so it builds no Combo; " + how
         pays = share > 0 and gain > 0  # (MECHR59: its cast is in the factor below, charged there, once)
