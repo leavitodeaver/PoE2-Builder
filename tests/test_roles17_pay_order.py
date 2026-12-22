@@ -86,3 +86,15 @@ def test_a_held_press_gives_its_time_back_and_its_spend_is_read_whole():
     first, second = (next(n["shares"] for n in ns if "shares" in n) for ns in (notes, held_notes))
     assert second["uses"] == pytest.approx(first["uses"])  # (no compounding: the next pass reads the whole ask)
     assert second[press_charge.WORTH] == pytest.approx(first[press_charge.WORTH])
+
+
+def test_a_thrown_traps_press_is_worth_what_the_trap_deals():
+    # (POE2T37091) the row is the throw's (3.8 DPS), the group's Full DPS entry the trap's (62.3)
+    row = {"index": 2, "name": "Null Trap", "speed": 0.2, "castRate": 1.0, "cooldown": 5.0, "totalDPS": 3.8, "combinedDPS": 3.8}
+    main = {"index": 1, "name": "Boneshatter", "speed": 1.0, "totalDPS": 40.0}
+    worth = []
+    for r in (row, {**row, models.ENTRY_DPS: 62.3}):
+        _scales, notes = models.press_model([main, dict(r)], 1, {2}, asks=models.TimeAsks())
+        worth.append(next(n["shares"] for n in notes if "shares" in n)[press_charge.WORTH]["2|Null Trap"])
+    assert worth == [pytest.approx(19.0, rel=0.01), pytest.approx(311.5, rel=0.01)]
+    assert models.full_dps({**row, models.ENTRY_DPS: 62.3}) == 62.3

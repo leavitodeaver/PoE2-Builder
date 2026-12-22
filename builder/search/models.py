@@ -39038,7 +39038,7 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         paid = ward_paid(rate)  # (MECHB101: WARD_PRESS_TIME's note: only the uses Runic Ward pays for take time)
         spent.append({"rate": rate, "ratio": ratio, "time": (charge * action * time_k + walked) * paid,  # (RAMP3's real fight)
                       "own": 1.0 - charge / real if real > 0 else 0.0,  # (MECHR59: the presses already charged, never cut)
-                      "weight": max(number(rate.get("totalDPS")), 0.0), "full": full_dps(rate),
+                      "weight": max(number(rate.get(ENTRY_DPS, rate.get("totalDPS"))), 0.0), "full": full_dps(rate),
                       # (TIME6; the TRAIN 166 builder's note) a hit-timer storm's uses x Duration UNCAPPED: the ledger
                       # reads its storm at the uses it grants, min(1, this x fit), not its capped ratio x fit
                       "storm": (max(real, 0.0) * linger_seconds(rate["name"], rate.get("duration"))  # (MECHBB7, A67-85)
@@ -39049,7 +39049,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         # one scale: the mean of their ratios weighted by each one's damage (its useRates totalDPS: PoB's entry dps for
         # that group; equal weights where it's missing), so the sum over the entries is each group's own share
         copy_held = (copy_hold(held, rate) if press_charge.POOL_FIT not in rate and main_rate is not None and rate["name"] == main_rate["name"] else 1.0)
-        shared.setdefault(rate["name"], []).append((ratio * copy_held, max(number(rate.get("totalDPS")), 0.0)))
+        shared.setdefault(rate["name"], []).append((ratio * copy_held,
+                                                    max(number(rate.get(ENTRY_DPS, rate.get("totalDPS"))), 0.0)))
         parts = shared[rate["name"]]
         weight = sum(w for _, w in parts)
         mean = sum(r * w for r, w in parts) / weight if weight > 0 else sum(r for r, _ in parts) / len(parts)
@@ -39347,6 +39348,14 @@ class TimeAsks:
 MINION_DPS = "minionDPS"
 
 
+# (ROLES17, an UNDERCOUNT; real PoB POE2T37091) A thrown trap's press row is its THROW's (untriggered_presses, MECHB72 /
+# MECHR62: the trap itself is triggered), and the throw's own hit is small: Null Trap's reads 3.8 DPS where the trap, the
+# group's Full DPS entry, deals 62.3 (Cluster Trap 2.4 against 4.3). The player-time ledger and press_charge.pay_order
+# weighed the press by the throw's, so past the fight, or short of Mana, a trap worth its time gave way to a weaker main.
+# The row now carries the entry's DPS (its hits: PoB's TotalDPS, the entry's own number; its ailments aren't in it, LOW).
+ENTRY_DPS = "entryDPS"  # (the row's key: the DPS of the group's Full DPS entry where the row is another skill's)
+
+
 def full_dps(rate: dict | None) -> float:
     """(TIME2; MECHB92's review, the manager 2 Dec 08:07: "ORDER BY THE FULL DAMAGE (hits + Ignite / Poison / Bleed +
     the models' own adds)") A useRates row's damage for the ledger's pay: PoB's CombinedDPS (hits + damage over time +
@@ -39354,6 +39363,8 @@ def full_dps(rate: dict | None) -> float:
     group's uses come in apart, by group (TimeAsks.adds, Assumptions.press_add: PRESS_FIT's note)."""
     if not rate:
         return 0.0
+    if ENTRY_DPS in rate:
+        return max(number(rate[ENTRY_DPS]), 0.0)
     full = rate.get("combinedDPS")
     return max(number(full if full is not None else rate.get("totalDPS")), 0.0)
 

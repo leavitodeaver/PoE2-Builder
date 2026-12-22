@@ -18373,8 +18373,15 @@ class Assumptions:
         # useRates finds NOT triggered (its triggered flag, by data; tried in the group's order, one useRates call a
         # round): the trigger's source (a curse: the curse exclusion below then takes it out) or another skill; with
         # none, nothing in it is pressed and it isn't charged (PoB's rate kept for its triggered damage).
+        entries = {r["index"]: r for a, i, r in ((actives[indices.index(r["index"])], r["index"], r) for r in rates
+                                                 if r["index"] in indices)
+                   if a == ((by_index.get(i) or {}).get("mainActiveSkill") or 1)}  # (ROLES17: models.ENTRY_DPS)
         rates, actives, swapped, dropped = untriggered_presses(build.call, rates, actives, indices, by_index, main, fired, off)
         rates = mark(rates)  # (a swapped group's new row: marked as the rest)
+        for r in rates:  # (ROLES17: models.ENTRY_DPS, a thrown trap's row is its throw's)
+            entry = entries.get(r["index"]) if r["index"] in swapped else None
+            if entry is not None and entry.get("name") == r.get("name") and number(entry.get("totalDPS")) > 0:
+                r[models.ENTRY_DPS] = number(entry.get("totalDPS"))
         build.press_actives = dict(zip(indices, actives))  # (MECHB87: rated_rows' note)
         pressed -= dropped
         self.triggered_selected = {"swapped": swapped, "dropped": sorted(dropped)}  # (MECHB72: the probe's / tests')
