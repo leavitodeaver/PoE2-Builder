@@ -56,6 +56,9 @@ def same_score(was: Any, now: Any) -> bool:
     changed = {key for key in after if before.get(key) != after[key]} - NEUTRAL
     if changed - JUDGED:
         return False
+    if now.focus is not None and was.focus is None:
+        return False  # (a one-part run finishes with no time limit, empty support sockets filled and all: beside a score
+        # without that, everything the finish did would read as a held part changed: run.focus_report)
     if "objective" in changed and "mapping" in (before["objective"], after["objective"]):
         return False  # (that goal fights packs of monsters, not the boss)
     if before["require"]["skills"] != after["require"]["skills"]:

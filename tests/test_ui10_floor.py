@@ -34,6 +34,12 @@ def test_an_edit_to_what_the_score_is_made_of_does_not(edit):
     assert not same_score(request(), request(**edit))
 
 
+def test_a_whole_runs_score_is_no_before_of_a_one_part_run():
+    part = {"focus": {"kind": "slot", "slot": "Gloves"}, "seed_code": "eNo"}
+    assert not same_score(request(), request(**part)), "its finish may have been cut before the fills a one-part run's does"
+    assert same_score(request(**part), request(**part)) and same_score(request(**part), request())
+
+
 def test_every_other_field_counts_as_scoring():
     """A field nobody listed is scored again by the engine: the lists name real fields, and none twice."""
     fields = set(BuildRequest.model_fields)
