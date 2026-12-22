@@ -498,6 +498,18 @@ SETTLE_NOISE_CHANGED = os.environ.get("POE2_SEARCH_SETTLE_NOISE_CHANGED", "1") !
 # reweigh after every put, a new build each time, and the key's export would only add cost there. A weighing with no
 # part-time effect to weigh is not remembered (nothing to save). POE2_SEARCH_WEIGH_REUSE=0: every weighing afresh.
 WEIGH_REUSE = os.environ.get("POE2_SEARCH_WEIGH_REUSE", "1") != "0"
+# (PERF192 row 3) exportXml also holds what PoB CALCULATED (PlayerStat, MinionStat and FullDPSSkill rows, the Buffs line), so a
+# drift of 2e-7 in the DPS made "another build" of the same one: POE2T37063's saved states around the first two weighings hold
+# the same inputs to the letter. With this on, the key is the inputs alone; how far the results may move stays _weigh_reuse's
+# own test (the score, the DPS and each uptime within EPSILON; a looser one overcounted by 0.09%, WEIGH_REST's note).
+# OFF until its A/B is read.
+
+
+def weigh_inputs_on() -> bool:
+    return os.environ.get("POE2_SEARCH_WEIGH_INPUTS", "0") == "1"
+
+
+CALCULATED_ROWS = re.compile(r"<(?:PlayerStat|MinionStat|FullDPSSkill|Buffs)\b[^>]*?/>\s*")
 # (PERF190 round 3 row 1) THE USER's finish pass weighed one build twice (POE2T35466: conditions_round's weighing, then
 # the pass's "uptimes" step, 57 s, every effect's ratio the same to 6 decimals) and the reuse missed: the settles in
 # between (follow_uptimes) had put their own estimate in the factors, and the build's exportXml read in its other form.
@@ -6516,6 +6528,8 @@ class Search:
         if not callable(getattr(self, "settle_shape", None)):
             return None
         xml = (self.build.call("exportXml") or {}).get("xml") or ""
+        if weigh_inputs_on():
+            xml = CALCULATED_ROWS.sub("", xml)
         return hashlib.blake2b(xml.encode("utf-8", "replace"), digest_size=16).hexdigest(), self.settle_shape()
 
     def _weigh_mark(self, effects: dict, start_key: tuple | None = None, on: float | None = None) -> None:
