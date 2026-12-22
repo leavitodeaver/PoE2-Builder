@@ -639,6 +639,7 @@ def is_strike(ctx, name: str | None) -> bool:
 
 # (MECHR63) Context.skill_source: a source the build already has before the list's first
 SOURCE_THE_BUILD_HAS = os.environ.get("POE2_SOURCE_THE_BUILD_HAS", "1") != "0"
+SOURCE_LOOKS = 2000  # (MECHR64) the most arrangements Context._sources_together tries when some sources have no slot
 
 
 def worn_uniques(xml: str) -> frozenset[str]:
@@ -947,7 +948,55 @@ class Context:
         requires Impurity and Duskblight (Boots, "Grants Skill: Impurity"); the list's first unique for Impurity is Palm of
         the Dreamer, a Sceptre, so the setup had to hold one, their off-hand sword (+22 Dexterity) went out for a Normal
         Sceptre, and the build they wear became unusable (Dexterity 72 of 82; four gems lowered a level at the end).
-        POE2_SOURCE_THE_BUILD_HAS=0: the list's order alone (before)."""
+        POE2_SOURCE_THE_BUILD_HAS=0: the list's order alone (before).
+
+        (MECHR64, A67-546: a build lost) And a source must have a free slot beside everything else the request puts on the
+        build (_sources_together): required Impurity and Wanderlust (Boots) with a pasted Duskblight (Boots) took
+        Duskblight, which had no slot, so the build had no Impurity; Palm of the Dreamer, a Sceptre, fits."""
+        found = self.skill_sources(skill, ascendancy)
+        if len(found) > 1 and SOURCE_THE_BUILD_HAS:
+            return self._sources_together(skill, ascendancy).get(skill, found[0])
+        return found[0] if found else None
+
+    def _sources_together(self, skill: str, ascendancy: str | None) -> dict[str, tuple[str, str, str | None]]:
+        """(MECHR64, A67-546) The sources of the required granted skills (and of `skill`), chosen together: each skill's
+        best (skill_sources' order) such that all have a slot (required_items.sources_fit); a skill left out has none that
+        fits beside the rest, and skill_source keeps its first, whose missing slot the run then names."""
+        from builder.search import required_items
+
+        filters = self.compiled.filters
+        wanted = [s for s in dict.fromkeys([*self.request.require.skills, skill]) if s not in self.gems]
+        key = (tuple(wanted), ascendancy, frozenset(filters.forbidden_uniques), frozenset(filters.forbidden_passives))
+        cache = self.__dict__.setdefault("_sources_chosen", {})
+        if key in cache:
+            return cache[key]
+        lists = [(s, found) for s in wanted if (found := self.skill_sources(s, ascendancy))]
+        lists.sort(key=lambda row: len(row[1]))  # (the skills with the fewest sources first; then the request's order)
+        persistent = {s: "Persistent" in ((self.all_gems.get(s) or {}).get("skillTypes") or []) for s, _ in lists}
+        best: dict[str, tuple[str, str, str | None]] = {}
+        looks = 0
+
+        def place(at: int, chosen: dict) -> bool:
+            nonlocal best, looks
+            if len(chosen) > len(best):
+                best = dict(chosen)
+            if at == len(lists):
+                return len(chosen) == len(lists)
+            name, found = lists[at]
+            for source in found:
+                looks += 1
+                trial = {**chosen, name: source}
+                if looks <= SOURCE_LOOKS and required_items.sources_fit(
+                        self, [(s[1], persistent[n]) for n, s in trial.items() if s[0] == "unique"]) and place(at + 1, trial):
+                    return True
+            return len(chosen) + len(lists) - at - 1 > len(best) and place(at + 1, chosen)  # (this one has no slot)
+
+        place(0, {})
+        cache[key] = best
+        return best
+
+    def skill_sources(self, skill: str, ascendancy: str | None = None) -> list[tuple[str, str, str | None]]:
+        """The allowed passives and uniques that grant a skill, the best source first (skill_source)."""
         found = []
         for kind, source, home in self.granted_by.get(skill, []):
             if kind == "passive" and source not in self.compiled.filters.forbidden_passives:
@@ -961,7 +1010,7 @@ class Context:
             named, worn = self.named_uniques, self.pasted_uniques
             found.sort(key=lambda s: 0 if s[0] == "unique" and s[1] in named else 1 if s[0] == "passive"
                        else 2 if s[1] in worn else 3)  # (a stable sort: the list's order within each)
-        return found[0] if found else None
+        return found
 
     @cached_property
     def named_uniques(self) -> frozenset[str]:
