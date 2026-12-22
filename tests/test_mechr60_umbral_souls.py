@@ -82,6 +82,15 @@ def test_the_row_says_what_each_soul_gives(monkeypatch, rules, want, never):
     assert want in notes[0]["basis"] and never not in notes[0]["basis"]
 
 
+def test_the_row_names_every_kind_of_soul():
+    table = models.UMBRAL_SOULS_10 if models.rules10.on() else models.UMBRAL_SOULS_05
+    skills = [models.Skill.of({"name": gem, "group": i, "types": ["Minion"], "summon": {"limit": 1, "persistent": True}})
+              for i, gem in enumerate(table, 1)]
+    _, notes = models.umbral_gone(skills, WELL)
+    for gem, words in table.items():
+        assert f"{gem} {words}" in notes[0]["basis"]
+
+
 def test_the_rows_words_are_the_games(monkeypatch):
     for gem, (words, size) in _game_souls().items():
         ours = models.UMBRAL_SOULS_10[gem]

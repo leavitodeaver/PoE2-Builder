@@ -45774,7 +45774,8 @@ UMBRAL_SOULS_05 = {"Skeletal Warrior": "15% increased Attack Damage", "Skeletal 
 def umbral_soul_words(names: Iterable[str]) -> str:
     """(MECHR60) "Skeletal Reaver 20% increased Impale Magnitude; ..." for the Skeletal gems `names`, each Soul's buff."""
     table = UMBRAL_SOULS_10 if rules10.on() else UMBRAL_SOULS_05
-    found = [(gem, words) for gem, words in table.items() if any(str(n).startswith(gem) for n in names)]
+    names = [str(n) for n in names]  # (a generator would be spent on the first gem)
+    found = [(gem, words) for gem, words in table.items() if any(n.startswith(gem) for n in names)]
     return "; ".join(f"{gem} {words}" for gem, words in found)
 
 
