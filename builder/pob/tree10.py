@@ -99,15 +99,14 @@ def active() -> bool:
 
 
 def preview_note() -> str | None:
-    """(GGG1; GGG2) On tree 1_0 (active()) every result says, in its notes and in its PoB code's Notes tab, that it's
-    planned on GGG's 1.0 PREVIEW tree; None otherwise. (When GGG's launch export replaces the preview, SOURCE_10's
-    label changes and so does this note's wording: say "preview" only while the source is one.)"""
+    """(GGG1; GGG2) On tree 1_0 (active()) every result says, in its notes and in its PoB code's Notes tab, which tree it's
+    planned on; None otherwise. (UI10; FRESH_AUDIT B6) It said "PREVIEW tree, subject to change before and at launch" after
+    launch. The export is the released tree: its tag is 1.0.0 and it hasn't changed since, though the folder's name still
+    says preview (checked: FRESH_AUDIT B6, GGG's export repository and the live game's own passive table, 21 Dec 2026)."""
     if not active():
         return None
-    if "preview" not in SOURCE_10:
-        return f"Passive tree: GGG's 1.0 tree (their export {SOURCE_10}), converted for PoB before PoB's own 1.0 release."
-    return (f"Passive tree: GGG's 1.0 PREVIEW tree (their export {SOURCE_10}), subject to change before and at "
-            "launch; node names, values and paths may differ in the released game.")
+    return (f"Passive tree: GGG's 1.0 tree (their export {SOURCE_10}), converted by this tool for the Path of Building "
+            "version it runs, which is older than the 1.0 tree.")
 
 
 def stamp() -> str:

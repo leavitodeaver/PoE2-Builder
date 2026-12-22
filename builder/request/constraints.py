@@ -150,7 +150,7 @@ def rarity_check(penalty: Penalty, facts: dict) -> CheckResult:
     stats = facts.get("stats") or {}
     have = stat(facts, RARITY_STAT)
     ok = have >= penalty.floor
-    delivered = fmt(have) if ok else f"{fmt(have)} (short by {fmt(penalty.floor - have)})"
+    delivered = fmt(have) if ok else f"{fmt_against(have, penalty.floor)} (short by {fmt_gap(penalty.floor - have)})"
     note = ("increased Rarity of Items found from every source Path of Building applies (gear, passives, jewels, "
             "flasks and charms as the build's config uses them); conditional rarity (on Low Life, while a flask is "
             "active) counts only when the config has the condition on, and rarity from what kills an enemy (a "
@@ -199,7 +199,8 @@ SOFT_NOTE = ("A default the search strives for, not a requirement (the request's
 
 def short_text(label: str, have: float, want: float) -> str:
     """'Fire max hit 4,200 of 8,993 (4,793 short, 53%)': a soft floor not met, and by how much."""
-    return f"{label} max hit {fmt(have)} of {fmt(want)} ({fmt(want - have)} short, {(want - have) / max(want, 1.0):.0%})"
+    return (f"{label} max hit {fmt_against(have, want)} of {fmt(want)} ({fmt_gap(want - have)} short, "
+            f"{(want - have) / max(want, 1.0):.0%})")
 
 
 def soft_check(penalty: Penalty, have: float) -> CheckResult:
@@ -211,7 +212,7 @@ def soft_check(penalty: Penalty, have: float) -> CheckResult:
     kind = (penalty.label.removeprefix("Survives the boss's ").removeprefix("Survives a map monster's ")
             .removesuffix(" hit"))
     warning = "WARNING: " + short_text(kind, have, penalty.floor) + ": one such hit kills the build"
-    return CheckResult(penalty.label, requested, f"{fmt(have)}: {warning}", None, SOFT_NOTE, warning)
+    return CheckResult(penalty.label, requested, f"{fmt_against(have, penalty.floor)}: {warning}", None, SOFT_NOTE, warning)
 
 
 # (SEARCH61; RAMP11's question, the manager's 12:33 4 Dec ruling) a build's main skill is the AUTHOR'S OWN PICK: the
@@ -351,6 +352,27 @@ def stat(facts: dict, name: str) -> float:
 
 def fmt(value: float) -> str:
     return "∞" if value == float("inf") else f"{value:,.0f}"
+
+
+def fmt_against(have: float, floor: float) -> str:
+    """(UI10; FRESH_AUDIT A10: "at least 25, delivered 25, FAIL" on 24.6) A figure shown beside the floor it is judged by:
+    whole as everywhere else, with decimals only when the whole number would read as meeting a floor it misses."""
+    if have >= floor or have != have or have == float("-inf"):
+        return fmt(have)
+    for digits in range(4):
+        text = f"{have:,.{digits}f}"
+        if float(text.replace(",", "")) < floor:
+            return text
+    return f"just under {fmt(floor)}"
+
+
+def fmt_gap(gap: float) -> str:
+    """(UI10; A10) How far short a floor is: whole, or with decimals when it would read 0."""
+    for digits in range(4):
+        text = f"{gap:,.{digits}f}"
+        if gap <= 0 or float(text.replace(",", "")) > 0:
+            return text
+    return "under 0.001"
 
 
 def listing(names: list[str] | set[str]) -> str:
@@ -959,7 +981,8 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         # (UI9; F32) the movement floor is the request's default from ENDGAME_LEVEL (THE USER 23 Nov): its row says so
         note = (f"the request's movement floor (25 unless changed: Min move speed % on the Build page), applied from level "
                 f"{ENDGAME_LEVEL}; increased movement speed net of armour penalties") if penalty.stat == MOVEMENT_STAT else ""
-        checks.append(lambda f, p=penalty, n=note: CheckResult(p.label, f"≥ {fmt(p.floor)}", fmt(stat(f, p.stat)), stat(f, p.stat) >= p.floor, n))
+        checks.append(lambda f, p=penalty, n=note: CheckResult(p.label, f"≥ {fmt(p.floor)}", fmt_against(stat(f, p.stat), p.floor),
+                                                                    stat(f, p.stat) >= p.floor, n))
     for penalty in soft_penalties:
         checks.append(lambda f, p=penalty: soft_check(p, stat(f, p.stat)))
 
@@ -969,7 +992,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     checks.append(lambda f: (lambda short: CheckResult(
         "Attribute requirements", "met", "met" if not short else "short: " + ", ".join(short), not short,
         "; ".join(f.get("reqOverrideNotes") or [])))(
-        [f"{a} {fmt(stat(f, a))}/{fmt(stat(f, 'Req' + a))}" for a in ("Str", "Dex", "Int") if stat(f, a) < stat(f, "Req" + a)]))
+        [f"{a} {fmt_against(stat(f, a), stat(f, 'Req' + a))}/{fmt(stat(f, 'Req' + a))}" for a in ("Str", "Dex", "Int") if stat(f, a) < stat(f, "Req" + a)]))
     if floors.spare_spirit is None:
         checks.append(lambda f: CheckResult("Spirit", "not over-reserved", f"{fmt(stat(f, 'SpiritUnreserved'))} spare",
                                             stat(f, "SpiritUnreserved") >= 0))
@@ -1024,7 +1047,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         # result replaces it with its Full DPS headline (run.dps_gate_on_headline)
         def dps_check(f: dict) -> CheckResult:
             dps = max(stat(f, "FullDPS"), stat(f, "CombinedDPS"), stat(f, "Minion.CombinedDPS"))
-            return CheckResult("DPS gate", f"≥ {fmt(request.dps_gate)}", fmt(dps), dps >= request.dps_gate,
+            return CheckResult("DPS gate", f"≥ {fmt(request.dps_gate)}", fmt_against(dps, request.dps_gate), dps >= request.dps_gate,
                                "PoB number before ledger corrections")
         checks.append(dps_check)
 

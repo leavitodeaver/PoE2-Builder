@@ -31,7 +31,7 @@ from pathlib import Path
 SOURCE_COMMIT = "73854d1d34"
 SOURCE = f"github.com/grindinggear/poe2-skilltree-export {SOURCE_COMMIT} (1.0.0 preview, 11 Dec 2026)"
 ART_FILES = tuple(f"{stem}.{ext}" for stem in ("skills", "frame") for ext in ("json", "webp"))
-LABEL = "1.0.0 preview tree (GGG 11 Dec), subject to change"
+LABEL = "1.0 tree (GGG's export of 11 Dec 2026)"  # (UI10; FRESH_AUDIT B6: it said preview after launch)
 
 _TAGGED = re.compile(r"<[A-Za-z]+>\{([^{}]*)\}")  # "<underline>{Covenant of Beidat}" -> "Covenant of Beidat"
 _MARKUP = re.compile(r"\[([^\[\]|]*)\|([^\[\]]*)\]|\[([^\[\]|]*)\]")

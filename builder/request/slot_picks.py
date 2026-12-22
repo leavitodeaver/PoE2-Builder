@@ -133,7 +133,7 @@ def slot_layout(request, data) -> dict:
             add(slot, why="weapon set 1" if not slot.endswith("Swap") else
                 "weapon set 2 (an item goes here only when ticked 'may go in weapon swap')")
     third = _givers(data, THIRD_SET_LINE)
-    from builder.request.legal import MASTER_AT_ARMS, master_at_arms_possible
+    from builder.request.legal import MASTER_AT_ARMS, OLD_POB_TWO_SETS, master_at_arms_possible
 
     third_ok = _possible(request, data, third, ascendancies) if third else (
         [f"Manifold Master ({MASTER_AT_ARMS})"] if master_at_arms_possible(request, data, ascendancies) else [])
@@ -141,8 +141,8 @@ def slot_layout(request, data) -> dict:
         if request.weapon_swap == "never":
             add(slot, "no", "weapon set 3: the request sets Weapon swap to 'never'", False)
         elif third_ok:
-            add(slot, "if", f"weapon set 3, only with {' or '.join(third_ok)} ('{THIRD_SET_LINE}'); PoB can't score a "
-                            "third weapon set yet (it has two)", False)
+            add(slot, "if", f"weapon set 3, only with {' or '.join(third_ok)} ('{THIRD_SET_LINE}'); the tool can't score "
+                            f"a third weapon set yet: {OLD_POB_TWO_SETS}", False)
         else:
             who = ", ".join(f"{n} ({h})" if h else n for n, h in third) or f"Manifold Master ({MASTER_AT_ARMS})"
             add(slot, "no", f"weapon set 3 needs {who}, which this request rules out (ascendancy or ban)", False)

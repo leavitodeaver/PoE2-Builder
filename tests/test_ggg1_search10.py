@@ -155,11 +155,13 @@ def test_passive_corrections_read_the_1_0_tree(on_1_0, tmp_path, monkeypatch):
     assert [f["id"] for f in Context.passive_corrections.func(ctx)] == [5]
 
 
-def test_a_1_0_result_says_preview_tree(monkeypatch):
-    """(GGG1, the manager 11 Dec 00:20) a 1.0-tree result says plainly it's on GGG's 1.0 PREVIEW tree; 0.5 says nothing."""
+def test_a_1_0_result_says_which_tree(monkeypatch):
+    """(GGG1, the manager 11 Dec 00:20) a 1.0-tree result says plainly it's on GGG's 1.0 tree; 0.5 says nothing. (UI10;
+    FRESH_AUDIT B6: no "PREVIEW, subject to change before and at launch" once launched.)"""
     from builder.search.run import preview_tree_note
 
     monkeypatch.setattr(tree10, "active", lambda: False)
     assert preview_tree_note() is None
     monkeypatch.setattr(tree10, "active", lambda: True)
-    assert "1.0 PREVIEW tree" in preview_tree_note() and tree10.SOURCE_10 in preview_tree_note()
+    assert "GGG's 1.0 tree" in preview_tree_note() and tree10.SOURCE_10 in preview_tree_note()
+    assert "PREVIEW" not in preview_tree_note() and "subject to change" not in preview_tree_note()

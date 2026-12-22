@@ -29,7 +29,7 @@ from builder.pob import codes
 from builder.pob.pool import EnginePool, WorkerError, default_workers
 from builder.report.checklist import checklist
 from builder.report.shopping import shopping_list
-from builder.request.constraints import fmt
+from builder.request.constraints import fmt, fmt_against
 from builder.request.schema import BuildRequest
 from builder.search.context import Context, make_payload
 from builder.search.gear import OWNED, SEED_LABELS  # (SEARCHB3: the user's own items, listed apart from the budget)
@@ -562,7 +562,7 @@ def dps_gate_on_headline(checks: list[dict], gate: float | None, headline: float
     for check in checks:
         if check["label"] == "DPS gate":
             raw = "" if pob_full is None else f"; PoB's own FullDPS reads {fmt(pob_full)}"
-            check.update(delivered=fmt(headline), ok=headline >= gate,
+            check.update(delivered=fmt_against(headline, gate), ok=headline >= gate,
                          note="the Full DPS headline (press rates, uptimes and the tool's models)" + raw)
 
 
@@ -581,7 +581,7 @@ def floors_at_full_uptime(checks: list[dict], penalties: list, stats: dict, floo
         requested = f"≥ {fmt(penalty.floor)}"
         for check in checks:
             if check["label"] == penalty.label and check["requested"] == requested:
-                check.update(delivered=f"{fmt(worst)} with part-time effects off ({check['delivered']} with them on)",
+                check.update(delivered=f"{fmt_against(worst, penalty.floor)} with part-time effects off ({check['delivered']} with them on)",
                              ok=worst >= penalty.floor,
                              note="floors count an effect only at full uptime: checked with the effects the build keeps "
                                   "up for part of the fight off")
@@ -2778,9 +2778,9 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
     for check in failing:
         label, delivered = check["label"], check["delivered"]
         if label == "DPS gate":
-            hints.append(f"lower the DPS gate to {delivered}{more}")
+            hints.append(f"lower the DPS gate to {whole_below(delivered)}{more}")
         elif check["requested"].startswith("≥"):
-            hints.append(f"lower the {label.lower()} floor to {delivered}, the most found in this search while "
+            hints.append(f"lower the {label.lower()} floor to {whole_below(delivered)}, the most found in this search while "
                          f"meeting the other requirements{more}")
         elif label == "Buttons":
             hints.append(f"allow {delivered.split()[0]} buttons")
@@ -2792,6 +2792,15 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
         else:
             hints.append(f"relax '{label}' (delivered: {delivered})")
     return hints
+
+
+def whole_below(delivered: str) -> str:
+    """(UI10; FRESH_AUDIT A10) A delivered figure as a floor the user can type and this build meets: the floors are whole
+    numbers, so 24.6 (shown with its decimal because 25 was asked for) becomes 24, never the 25 it just missed."""
+    if near := re.fullmatch(r"just under (-?[\d,]+)", delivered):  # (constraints.fmt_against's words for 24.99999)
+        return f"{int(near.group(1).replace(',', '')) - 1:,}"
+    m = re.match(r"-?[\d,]+\.\d+", delivered)
+    return f"{math.floor(float(m.group().replace(',', ''))):,}{delivered[m.end():]}" if m else delivered
 
 
 def optimize(request: BuildRequest, **kwargs: Any) -> dict:

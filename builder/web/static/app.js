@@ -2478,7 +2478,7 @@ async function start() {
   $("data-version").textContent = `PoB ${pob.branch} ${pob.commit.slice(0, 7)} (${pob.commit_date})`;
   if (options.tree_preview) {  // (TREE10UI) GGG's 1.0 preview tree: look-only while the server refuses (GGG2: else searchable)
     const preview = options.tree_preview;
-    $("data-version").textContent += ` · tree: ${preview.label}` + (preview.refusal ? " (look only)" : " (PREVIEW: subject to change)");
+    $("data-version").textContent += ` · tree: ${preview.label}` + (preview.refusal ? " (look only)" : "");
     $("data-version").title = preview.refusal || preview.note || "";
     $("optimize").title = preview.refusal ?? "";
   }

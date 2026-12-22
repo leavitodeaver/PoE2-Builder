@@ -158,7 +158,7 @@ def test_the_third_weapon_set_is_shown_but_refused_until_pob_has_it(data):
     assert third["state"] == "if" and not third["calculated"] and "Manifold Master" in third["why"]
     found = " | ".join(problems(data, {"slot": "Weapon 1 Set 3", "unique": "Benevolence"}, class_name=None,
                                 ascendancies=[]))
-    assert "PoB can't score a third weapon set yet" in found and "pick it in weapon set 1 or 2" in found
+    assert "the tool can't score a third weapon set yet" in found and "v0.25.0" in found and "pick it in weapon set 1 or 2" in found
     assert layout(data)["Weapon 1 Set 3"]["state"] == "no"  # (a Monk: no Master at Arms)
     assert layout(data, class_name=None, ascendancies=[], weapon_swap="never")["Weapon 2 Set 3"]["state"] == "no"
 

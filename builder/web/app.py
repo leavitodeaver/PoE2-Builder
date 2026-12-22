@@ -421,7 +421,19 @@ def plain_message(text: str) -> str:
 
 
 def issues_of(request: BuildRequest) -> list[dict]:
-    return [issue.__dict__ for issue in compile_request(request, preview.data_for(request, data)).issues]
+    return [issue.__dict__ for issue in compile_request(request, preview.data_for(request, data)).issues] + league_issues(request)
+
+
+def league_issues(request: BuildRequest) -> list[dict]:
+    """(UI10; FRESH_AUDIT A7) A league poe.ninja doesn't list, said by Check request (the search goes ahead with no unique,
+    gem or currency prices for it). A warning: its list may be older than the league. Read from the cached list, and
+    nothing is said while none is cached."""
+    listed = prices.listed_leagues() if request.league else None
+    if not listed or request.league in listed:
+        return []
+    return [{"level": "warning", "field": "league", "message":
+             f"'{request.league}' isn't a league poe.ninja lists ({', '.join(listed)}), so the search may have no prices "
+             "for it. Pick one from the list, or leave it empty for the usual one."}]
 
 
 # The passive tree page (interactive tree for the request form and for results) ------------------
