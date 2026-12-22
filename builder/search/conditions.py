@@ -18608,13 +18608,15 @@ class Conditions:
         return next((s.get("levelStats") or {} for s in self.build.call("activeSkills", levelStats=[name])["skills"]
                      if s.get("name") == name and not s.get("disabled")), None)
 
-    def _infusion_supply(self, lines: list[dict], bomb: bool = False) -> tuple[dict[str, float], list[str]]:
+    def _infusion_supply(self, lines: list[dict], bomb: bool = False,
+                         elements=None) -> tuple[dict[str, float], list[str]]:
         """assumptions.infusion_supply for the build as it stands: Infusions per second by element and what makes them
-        (with Living Bomb's when `bomb`, as Assumptions.infusion_share counts them)."""
+        (with Living Bomb's when `bomb`, as Assumptions.infusion_share counts them). `elements` (MECHR61): the ones the
+        caller counts, None any: the presses that make them are charged (assumptions.REMNANT_READS)."""
         from builder.search.assumptions import (LIVING_BOMB, ORB_OF_STORMS, SIPHON, infusion_supply,
                                                 living_bomb_of, orb_remnants, siphon_rates, still_far,
                                                 VERISIUM, verisium_infusions, EXTRA_REMNANT_STAT, EXTRACTION_STAT,
-                                                with_snap_press,
+                                                with_snap_press, infusion_makers, remnants_read,
                                                 extraction_remnants, extraction_shares)
 
         from builder.search import r10_models10
@@ -18624,6 +18626,8 @@ class Conditions:
         groups = getattr(self.build, "groups", None)  # (MECHC50: SELFLESS_REMNANTS' note; none on a stand-in build)
         selfless = selfless_skills(groups()) if callable(groups) else set()
         present = {s["name"]: s for s in raw if not s["disabled"] and s["name"] not in selfless}
+        remnants_read(self.build, infusion_makers(present, [line["text"] for line in lines], elements)
+                      - (set() if bomb else {LIVING_BOMB}))
         siphon = siphon_rates(self.build) if SIPHON in present else (0.0, "")
         orb = orb_remnants(self.build, present[ORB_OF_STORMS]) if ORB_OF_STORMS in present else (0.0, "")
         living = living_bomb_of(self.build, present[LIVING_BOMB]) if bomb and LIVING_BOMB in present else (0.0, "")
@@ -18771,7 +18775,7 @@ class Conditions:
         arc = uses.get(ARC, 0.0)
         if arc <= 0:
             return 0.0, f"{ARC} isn't cast (no use rate): 0"
-        supply, made = self._infusion_supply(lines, bomb=True)
+        supply, made = self._infusion_supply(lines, bomb=True, elements={"Lightning"})
         have = supply["Lightning"] + supply["Any"]
         texts = [line["text"].strip() for line in lines]
         keep = infusion_keep(texts, getattr(self.build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
@@ -18848,7 +18852,7 @@ class Conditions:
         mine = uses.get(skill, 0.0)
         if mine <= 0:
             return 0.0, f"{skill} isn't cast (no use rate): 0"
-        supply, made = self._infusion_supply(lines, bomb=True)
+        supply, made = self._infusion_supply(lines, bomb=True, elements={element})
         have = supply[element] + supply["Any"]
         texts = [line["text"].strip() for line in lines]
         keep = infusion_keep(texts, getattr(self.build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
@@ -18882,8 +18886,8 @@ class Conditions:
         if CANDLEMAKER in uses and uses[CANDLEMAKER] > 0:  # (GEMR33: one Infusion an 8 s of channelling)
             uses[CANDLEMAKER] = candlemaker_infusion_uses(
                 uses[CANDLEMAKER], number(stats.get("Speed")) if CANDLEMAKER == self.main_skill else 0.0)
-        supply, made = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         elements = {e for each in consumers.values() for e in each}
+        supply, made = self._infusion_supply(lines, bomb=True, elements=elements)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         have = sum(supply[e] for e in elements) + supply["Any"]
         self._infusion_own = min(1.0, number(supply.get("_self")) / have) if have > 0 else 0.0  # (RAMP5: Verisium's share)
         cast = sum(uses.values())
@@ -18924,7 +18928,7 @@ class Conditions:
         if uses.get(EMBER_FUSILLADE, 0.0) > 0:
             uses[EMBER_FUSILLADE] = self._fusillades(uses[EMBER_FUSILLADE])[0]
         keep = infusion_keep([line["text"] for line in lines], getattr(self.build, "archon_losses", None))[0]
-        supply, _ = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
+        supply, _ = self._infusion_supply(lines, bomb=True, elements={e for n in consumers for e in consumers[n]})  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         left = {e: number(supply.get(e)) for e in ("Fire", "Cold", "Lightning")}
         short, parts = 0.0, []
         for n in sorted(consumers, key=lambda x: (len(consumers[x]), x)):
@@ -18999,7 +19003,7 @@ class Conditions:
         sustain = ""
         if INCINERATE in uses:  # (COV76, RESEARCH101 R101-78: its 'on use' re-runs once each sustain step, not each cast)
             uses[INCINERATE], sustain = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())
-        supply, made = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
+        supply, made = self._infusion_supply(lines, bomb=True, elements={"Fire"})  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         have = supply["Fire"] + supply["Any"]
         total = sum(uses.values())
         for name in sorted(names & set(INFUSED_MAKERS)):
@@ -20586,7 +20590,7 @@ class Conditions:
         if ash_n > 0:
             # (MECHR6: Living Bomb's Fire Infusion Remnants count too, as Arc's and Assumptions.infusion_share's do; the
             # default leaves them out, which read a Living Bomb build as having no Fire Infusion source: an UNDERCOUNT)
-            ash_supply, ash_made = self._infusion_supply(lines, bomb=True)
+            ash_supply, ash_made = self._infusion_supply(lines, bomb=True, elements={"Fire"})
             self.build.fire_infusion_boost = (ash_n, number(ash_supply.get("Fire")),
                                               "; ".join(ash_made) or "no Fire Infusion source")
         else:

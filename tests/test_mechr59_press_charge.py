@@ -294,7 +294,7 @@ def _gate(monkeypatch, seconds: float, gated: float = 100.0):
     assume.build, assume.mods = SimpleNamespace(call=lambda what, **kw: {"skills": []}, remnant_part={}), []
     assume.remnants_fed = False
 
-    def presses(raw, main):
+    def presses(raw, main, names=None):
         if assume.remnant_hand is not None:
             assume.remnant_hand.add("Living Bomb")
         return [], [{"value": seconds * assumptions.source_fit(assume.build, "Living Bomb")}]

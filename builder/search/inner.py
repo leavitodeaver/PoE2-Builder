@@ -2513,6 +2513,7 @@ class Search:
                                                            or {}).items()],
             "moving_main": float(getattr(self.build.objective, "moving_main", 1.0) or 0.0),
             "remnant_skip": bool(getattr(self.build.objective, "remnant_skip", False)),  # (choose_remnant_walk)
+            "remnant_press": dict(getattr(self.build.objective, "remnant_press", None) or {}),  # (choose_remnant_press)
             "communion_feed": bool(getattr(self.build.objective, "communion_feed", False)),  # (choose_communion_feed)
             "infused": self.assumptions.infused, "infused_skipped": self.assumptions.infused_skipped,
             "problems": self.problems,
@@ -2647,6 +2648,7 @@ class Search:
         if state.get("curse_lapse"):  # (models.CURSE_LAPSE = "curse_lapse": choose_curse_lapse's choice)
             self.build.objective.curse_lapse = set(state["curse_lapse"])
         self.build.objective.remnant_skip = bool(state.get("remnant_skip"))  # (choose_remnant_walk's choice)
+        self.build.objective.remnant_press = dict(state.get("remnant_press") or {})  # (choose_remnant_press's choice)
         self.build.objective.communion_feed = bool(state.get("communion_feed"))  # (choose_communion_feed's choice)
         self.assumptions.infused = state.get("infused")  # (the Infused set the XML calculates, at its share)
         self.assumptions.infused_skipped = dict(state.get("infused_skipped") or {})
@@ -6409,6 +6411,7 @@ class Search:
         changed = self.choose_moving() or changed or self.conditions.moving != moving
         changed = self.choose_curse_lapse() or changed
         changed = self.choose_remnant_walk() or changed
+        changed = self.choose_remnant_press() or changed
         changed = self.choose_communion_feed() or changed
         changed = self.choose_roll_pace() or changed
         self.weigh_life()
@@ -6469,6 +6472,67 @@ class Search:
                       "at the boss: collected')"),
             "confidence": "theory"}
         return chosen != before
+
+    def choose_remnant_press(self) -> bool:
+        """(MECHR61 row 2; assumptions.REMNANT_READS' note) How often to press a Snap, Frost Bomb or Living Bomb kept
+        outside Full DPS for its Infusions is a play strategy: each press takes the main skill's time, and the readers get
+        the Infusions of the presses made. Each source the last pass charged (REMNANT_PRESS_OFFERED), one at a time: from
+        its rate now, one step of assumptions.REMNANT_PARTS after another while the full score doesn't fall (the fewer
+        presses on a tie), else upwards while it rises, each at its own settled reading. The play note gives the DPS never
+        pressing it and at the kept rate. True if a choice changed."""
+        from builder.search import assumptions as assumptions_module
+
+        attr, parts = assumptions_module.REMNANT_PRESS, assumptions_module.REMNANT_PARTS
+        build, objective = self.build, self.build.objective
+        before = dict(getattr(objective, attr, None) or {})
+        self.play_notes.pop(attr, None)
+        offered = dict(getattr(build, assumptions_module.REMNANT_PRESS_OFFERED, None) or {})
+        choice = {n: p for n, p in before.items() if n in offered}
+
+        def settle_at(name: str, part: float) -> tuple[float, float]:
+            # (settled to rest: the conditions' readers take a choice a pass behind, and an ailment Snap consumes comes back)
+            choice[name] = part
+            setattr(objective, attr, dict(choice))
+            return self._guarded_rest(f"{name} pressed at {part:.0%} for its Infusions")
+
+        if choice != before:  # (no longer read, or in Full DPS now: its choice goes)
+            setattr(objective, attr, dict(choice))
+            self.settle()
+        said = []
+        for name in sorted(offered):
+            at = min(range(len(parts)), key=lambda i: abs(parts[i] - choice.get(name, parts[-1])))
+            start = parts[at]
+            tried = {at: settle_at(name, start)}
+            best = here = at
+            for step in (-1, 1):
+                while 0 <= here + step < len(parts):
+                    here += step
+                    tried[here] = settle_at(name, parts[here])
+                    if tried[here][0] < tried[best][0] - EPSILON or (step > 0 and tried[here][0] <= tried[best][0] + EPSILON):
+                        break
+                    best = here
+                if best != at:
+                    break
+                here = at
+            if 0 not in tried and parts[best] > 0:  # (the "without it" row)
+                tried[0] = settle_at(name, parts[0])
+                here = 0
+            if here != best or choice.get(name, parts[-1]) != parts[best]:
+                settle_at(name, parts[best])
+            if parts[best] >= 1.0:  # (the default: no choice to keep)
+                choice.pop(name, None)
+                setattr(objective, attr, dict(choice))
+            said.append((name, parts[best], tried[best][1], tried.get(0, tried[best])[1]))
+        if said:
+            self.play_notes[attr] = {
+                "label": "; ".join((f"Press {n} for its Infusions" + ("" if p >= 1.0 else f" at {p:.0%} of the most you can"))
+                                   if p > 0 else f"Don't press {n} for its Infusions" for n, p, _, _ in said),
+                "value": "; ".join(f"{with_it:,.0f} DPS" for _, _, with_it, _ in said),
+                "basis": "; ".join(f"{n}: never pressed {none:,.0f} DPS, as kept {with_it:,.0f} DPS" for n, _, with_it, none in said)
+                         + " (each press takes time from the main skill; the search's choice on the full score, defence "
+                           "floors included)",
+                "confidence": "theory"}
+        return choice != before
 
     def choose_communion_feed(self) -> bool:
         """(ITEMS11; flasks.COMMUNION_FEED's note) With Vile Communion and a Mana Flask (build.communion_offered), drinking

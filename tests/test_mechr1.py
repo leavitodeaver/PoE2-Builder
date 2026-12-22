@@ -1268,7 +1268,7 @@ def test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained()
     assert "fire_infusion_boost" in inspect.getsource(conditions.Conditions.evidence)
     assert "ashcaller_share" in inspect.getsource(r10_models10.boost_support_shares)
     # (MECHR6) Living Bomb, a Fire Infusion source (assumptions.INFUSION_SOURCES), is counted for the boost
-    assert "self._infusion_supply(lines, bomb=True)" in (src := inspect.getsource(conditions.Conditions.evidence))[src.index("ASHCALLER_BOOST"):][:1200]
+    assert "self._infusion_supply(lines, bomb=True, elements=" in (src := inspect.getsource(conditions.Conditions.evidence))[src.index("ASHCALLER_BOOST"):][:1200]
 
 
 def test_blade_plunge_disks_count_the_other_makers_blades():
@@ -1384,7 +1384,7 @@ def test_living_bombs_fire_infusions_count_in_every_conditions_infusion_reader()
 
     src = inspect.getsource(conditions.Conditions)
     assert "self._infusion_supply(lines)" not in src
-    assert src.count("self._infusion_supply(lines, bomb=True)") >= 6
+    assert src.count("self._infusion_supply(lines, bomb=True, elements=") >= 6
 
 
 def test_parried_magnitude_lines_scale_the_parried_more_without_a_pob_skill():

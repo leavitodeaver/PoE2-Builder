@@ -130,9 +130,10 @@ INHIBITOR_STATS_10 = {
 INHIBITOR_ENTRY_10 = "model-gem12-infusion-inhibitors"
 
 
-def held_infusions(a, ailments) -> dict[str, tuple[float, str]]:
+def held_infusions(a, ailments, elements=None) -> dict[str, tuple[float, str]]:
     """{Infusion type: (share of the fight one is held, basis)} from the build's own supply (pobaudit1.inhibitor_held's
-    reading, without its 0.5-only gate). `a`: the Assumptions."""
+    reading, without its 0.5-only gate). `a`: the Assumptions; `elements` (MECHR61): the ones the build's Inhibitors
+    count, None any (Infusion Inhibitor)."""
     from builder.search import assumptions as A, models, pobaudit1
     build = a.build
     raw = build.call("activeSkills", supportStats=[A.EXTRA_REMNANT_STAT], levelStats=["Snap"])["skills"]
@@ -142,6 +143,7 @@ def held_infusions(a, ailments) -> dict[str, tuple[float, str]]:
     siphon = A.siphon_rates(build) if A.SIPHON in present else (0.0, "")
     bomb = A.living_bomb_of(build, present[A.LIVING_BOMB]) if A.LIVING_BOMB in present else (0.0, "")
     orb = A.orb_remnants(build, present[A.ORB_OF_STORMS]) if A.ORB_OF_STORMS in present else (0.0, "")
+    A.remnants_read(build, A.infusion_makers(present, lines, elements))  # (MECHR61: the presses that make them)
     supply, used = A.infusion_supply(A.with_snap_press(build, present), lines, ailments, siphon, bomb, orb,
                                      far=A.still_far(build.call("getConfig")),
                                      verisium=A.verisium_infusions(build) if A.VERISIUM in present else (0.0, ""),

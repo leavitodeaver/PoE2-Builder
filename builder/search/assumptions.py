@@ -487,6 +487,36 @@ REMNANT_PART = "remnant_part"
 REMNANT_PARTS = (0.0, 0.1, 0.25, 0.5, 1.0)
 
 
+# (MECHR61 row 2, an OVERCOUNT; the manager: "the other Infusion readers don't charge a Snap, Frost Bomb or Living Bomb
+# outside Full DPS") Every reader of these sources' Remnants says so here (remnants_read), and the press time of the ones
+# read is charged once a pass (Assumptions.wanted, remnant_presses), whoever reads them: a main's or side skill's infused
+# casts, the Inhibitors, "collected an Infusion" / "when you collect a Remnant" lines, Ignited Ground, Ashcaller. Before,
+# only Explosive Transmutation, a chosen Infused set and infused_gate's mains paid. The conditions' readers run after the
+# models pass, so a pass charges what it reads and what was read since the last one ("last").
+# How often to press them is the player's: REMNANT_PRESS on the objective, {name: one of REMNANT_PARTS}, chosen by the full
+# score (inner.choose_remnant_press); not chosen yet: all of them. infused_gate still prices its own mains' sources.
+REMNANT_READS = "remnant_reads"
+REMNANT_PRESS = "remnant_press"
+REMNANT_PRESS_OFFERED = "remnant_press_offered"  # (the build's: the names the last pass charged that the search may choose)
+
+
+def remnants_read(build, names) -> None:
+    """A reader counts the Remnants (or their Infusions) of these pressed sources: REMNANT_READS' note."""
+    held = getattr(build, REMNANT_READS, None)
+    if isinstance(held, dict):
+        held["now"] |= PRESSED_SOURCES & set(names)
+
+
+def infusion_makers(names, texts: list[str], elements=None) -> set[str]:
+    """The pressed sources among `names` whose Infusions can be of `elements` (None: any): Snap's are its consumed
+    ailment's, Elemental Equilibrium shifts them, and "another, different Infusion" lines give the other two."""
+    held = PRESSED_SOURCES & set(names)
+    if elements is None or any(OTHER_INFUSION.search(t) for t in texts):
+        return held
+    shift = EQUILIBRIUM_SHIFT if any(EQUILIBRIUM.search(t) for t in texts) else {}
+    return {n for n in held if (e := INFUSION_SOURCES[n]) is None or shift.get(e, e) in elements}
+
+
 def source_fit(build, name: str) -> float:
     """The share of a pressed Remnant source's asked presses it makes: the ledger's grant for a pressed Full DPS skill, the
     player's choice (REMNANT_PART) for one outside it, else 1."""
@@ -14892,7 +14922,9 @@ class Assumptions:
                 gem12_inh_up, _ = models.ailment_up_of(build)
                 gem12_inh_held = r10_gem12.held_infusions(self, {var: gem12_inh_up.get(name, 0.0) for var, name in (
                     ("conditionEnemyIgnited", "Ignite"), ("conditionEnemyShocked", "Shock"),
-                    ("conditionEnemyFrozen", "Freeze"))}) if gem12_inh_values else {}
+                    ("conditionEnemyFrozen", "Freeze"))}, None if any(
+                        r10_gem12.INHIBITOR_STATS_10[n][1] is None for n in gem12_inh_values) else {
+                        r10_gem12.INHIBITOR_STATS_10[n][1] for n in gem12_inh_values}) if gem12_inh_values else {}
                 gem12_inh_mods, gem12_inh_notes = r10_gem12.inhibitors_10(main, gem12_inh_values, gem12_inh_held,
                                                                           gem12_inh_side, forbidden)
                 hand_mods, hand_notes = hand_mods + gem12_inh_mods, hand_notes + gem12_inh_notes
@@ -19633,6 +19665,8 @@ class Assumptions:
             elif name == BREACH:  # (MECHC60, U4: its own level's cadence and supports; scaled there)
                 rate, flames_how = breach_flame_rate(skills, chance or 0.0)
                 condition = f"{condition}; {flames_how}"
+            if name in PRESSED_SOURCES and collect:  # (MECHR61: a "when you collect a Remnant" reader's presses)
+                remnants_read(self.build, {name})
             if name in PRESSED_SOURCES and (granted := source_fit(self.build, name)) < 1.0:  # (MECHR59)
                 rate *= granted
                 condition = f"{condition}; {granted:.0%} of those presses fit the player's time"
@@ -20039,6 +20073,7 @@ class Assumptions:
                           models.GREATWOOD_REGEN_STAT, models.pob_audit2.ROAR_EMPOWERED_STAT])["skills"]  # (POBA2B: Ferocious Roar; MECH-B: A23-3; MECHB36 Spell Cascade; MECHC60: Harmonic Remnants II; MECHC64: remnant_walk.PICKUP_STAT; COV78: Cirel's totem regeneration)
         self.granted_pass = None  # (MECHB96: set below where a granted main is rated this pass)
         self.remnants_fed, self.build.remnant_part = False, {}  # (MECHR59: set by infused_gate, below in models)
+        self.remnants_start(skills)  # (MECHR61: who reads the pressed sources, and the presses the search chose)
         persist_press.reset(self.build)  # (MECHR56: each model records its pressed halves again this pass)
         press_charge.reset(self.build)  # (MECHR59: each model that charges its own presses says so again this pass)
         mods, notes, self.extra_groups = self.models(skills)
@@ -20213,10 +20248,12 @@ class Assumptions:
                 notes.append({"label": f"{main}: {label} cast not counted", "value": 0,
                               "basis": self.infused_skipped.get(label, INFUSED_NOTE), "confidence": "theory"})
         self.press_busy = 0.0
-        if explosion is not None or chosen is not None or getattr(self, "remnants_fed", False):  # (MECHR59: infused_gate)
-            press_mods, press_notes = self.remnant_presses(skills, main)
+        wanted = None if explosion is not None else self.remnants_wanted()  # (MECHR61: REMNANT_READS' note)
+        if explosion is not None or chosen is not None or getattr(self, "remnants_fed", False) or wanted:  # (MECHR59: infused_gate)
+            press_mods, press_notes = self.remnants_charge(skills, main, wanted)
             mods, notes = mods + press_mods, notes + press_notes
             self.press_busy = press_notes[0]["value"] if press_notes else 0.0
+        self.remnant_pass = False
         bomb_mods, bomb_notes = self.living_bomb_main(skills, main)
         mods, notes = mods + bomb_mods, notes + bomb_notes
         tether_mods, tether_notes = self.untether_main(skills, main)  # (MECH-B, MECHB32)
@@ -23880,11 +23917,31 @@ class Assumptions:
                           "confidence": "LOW (an undercount)"})
         return notes
 
-    def remnant_presses(self, skills: list[dict], main: str | None) -> tuple[list[dict], list[dict]]:
+    def remnants_wanted(self) -> set[str] | None:
+        """(MECHR61) The pressed Remnant sources something reads (REMNANT_READS), a chosen Infused set's among them; None:
+        every one of them (Explosive Transmutation takes any Remnant; a stand-in build with no register)."""
+        reads = getattr(self.build, REMNANT_READS, None)
+        if not press_charge.PRESS_CHARGE or not isinstance(reads, dict):
+            return None
+        return reads["last"] | reads["now"] | self.infused_sources()
+
+    def infused_sources(self) -> set[str]:
+        """(MECHR61) The pressed sources that can make the chosen Infused set's Infusion (self.infused: its share was read
+        at every press they can make, so they are charged and offered no fewer)."""
+        chosen = getattr(self, "infused", None)
+        element = INFUSED_ELEMENT.search(chosen["label"]) if chosen else None
+        if element is None:
+            return set()
+        texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]
+        return infusion_makers(PRESSED_SOURCES, texts, {element.group(1).capitalize()})
+
+    def remnant_presses(self, skills: list[dict], main: str | None,
+                        names: set[str] | None = None) -> tuple[list[dict], list[dict]]:
         """The time pressing Snap or Frost Bomb for its Remnants takes from the main skill (MECH46, FLAT_RATES A14: before,
         only when its group was in Full DPS, through rate_presses, which still charges those). Each pressed on its
         cooldown, Snap only when it finds an ailment to Consume, for its use time (press_seconds_of), at the share of those
-        presses the player makes (REMNANT_PART)."""
+        presses the player makes (REMNANT_PART). `names` (MECHR61): only these sources, the ones something reads
+        (remnants_wanted); None: every one. self.remnant_rates, when a dict: each one's presses a second."""
         if not any(s["name"] in PRESSED_SOURCES and not s["disabled"] for s in skills):
             return [], []
         build = self.build
@@ -23907,6 +23964,8 @@ class Assumptions:
                     or (skill.get("group") is not None and skill.get("group") in totem_groups)):
                 continue  # (MECHB100, on loan: a TRIGGERED source (a meta gem's Living Bomb) costs the player no press;
                 # MECHC91: nor a totem-used one)
+            if names is not None and name not in names:
+                continue  # (MECHR61: nothing reads its Remnants: not pressed for them)
             if by_hand is not None:
                 by_hand.add(name)
             rate = REMNANT_SOURCES[name][0] * (skill.get("cooldownRecovery") or 1.0)
@@ -23917,6 +23976,8 @@ class Assumptions:
             rate *= source_fit(build, name)  # (MECHR59: REMNANT_PART, the presses its Infusions are worth)
             seconds = press_seconds_of(build, skill)
             took = rate * seconds
+            if isinstance(getattr(self, "remnant_rates", None), dict):
+                self.remnant_rates[name] = max(self.remnant_rates.get(name, 0.0), rate)
             if took > 0:
                 busy += took
                 parts.append(f"{name} {rate:.2f}/s x {seconds:.3g} s")
@@ -23932,6 +23993,42 @@ class Assumptions:
                     "new Living Bomb seed as each one explodes.",
             "confidence": "MEDIUM"}]
 
+    def remnants_start(self, skills: list[dict]) -> None:
+        """(MECHR61, REMNANT_READS' note) The start of a models pass: the readers' register rolled over, and the share of
+        its presses the search chose (REMNANT_PRESS) put on each source the player still presses outside Full DPS."""
+        build = self.build
+        self.gate_names, self.remnant_pass = set(), True
+        held = getattr(build, REMNANT_READS, None)
+        setattr(build, REMNANT_READS, {"last": set(held["now"]) if isinstance(held, dict) else set(), "now": set()})
+        setattr(build, REMNANT_PRESS_OFFERED, {})
+        chosen = getattr(getattr(build, "objective", None), REMNANT_PRESS, None)
+        if chosen and press_charge.PRESS_CHARGE:
+            self.remnant_hand = set()
+            self.remnant_presses(skills, self.main_skill())
+            hand, self.remnant_hand = self.remnant_hand, None
+            build.remnant_part = {n: part for n, part in chosen.items() if n in hand}
+
+    def remnants_charge(self, skills: list[dict], main: str | None,
+                        wanted: set[str] | None) -> tuple[list[dict], list[dict]]:
+        """(MECHR61) remnant_presses for this pass, once, with who charges them said to press_charge (press_sync's chosen
+        rates and the presses' Mana: side_mana_spend read the same presses), and the sources the search may press less
+        often left on the build (REMNANT_PRESS_OFFERED: not infused_gate's own, nor a chosen Infused set's)."""
+        build = self.build
+        self.remnant_hand, self.remnant_rates = set(), {}
+        found = self.remnant_presses(skills, main, wanted)
+        hand, rates = self.remnant_hand, self.remnant_rates
+        self.remnant_hand = self.remnant_rates = None
+        if wanted is None:  # (Explosive Transmutation, as before; a stand-in build)
+            return found
+        in_full = {x.get("name") for g in build.groups() if g.get("fullDPS") and g.get("enabled") is not False
+                   for x in g.get("gems") or [] if x.get("enabled", True)}
+        for name in hand - in_full:  # (one also pressed in Full DPS: press_model charges that group's own presses)
+            if rates.get(name, 0.0) > 0:
+                press_charge.note(build, name, rates[name], "pressed for its Remnants")
+        fixed = getattr(self, "gate_names", set()) | self.infused_sources()
+        setattr(build, REMNANT_PRESS_OFFERED, {n: rates.get(n, 0.0) for n in sorted(hand - in_full - fixed)})
+        return found
+
     def infused_gate(self, main: models.Skill, sets: list[dict], gate, share: float, how: str) -> tuple[float, str]:
         """(MECHR59, A67-513's other half, an OVERCOUNT) a models.INFUSED_GATED main's gate share (`gate`: gated_set_share
         for it) at the presses worth making of the Remnant sources pressed outside Full DPS (REMNANT_PART): each of
@@ -23939,21 +24036,27 @@ class Assumptions:
         the best kept, the fewer presses on a tie. Their time is remnant_presses' line, made this pass (remnants_fed)."""
         build = self.build
         raw = build.call("activeSkills")["skills"]
+        mine = None  # (MECHR61: only the sources that can make this main's Infusion: another reader's are its own)
+        if self.remnants_wanted() is not None:
+            texts = [line["text"] for line in build.call("sourceLines")["lines"]]
+            mine = infusion_makers(PRESSED_SOURCES, texts, {models.INFUSED_GATED[main.name]})
         self.remnant_hand = set()
-        self.remnant_presses(raw, main.name)
+        self.remnant_presses(raw, main.name, mine)
         names, self.remnant_hand = self.remnant_hand, None
+        self.gate_names = set(names)
+        held = {k: v for k, v in (getattr(build, REMNANT_PART, None) or {}).items() if k not in names}
         if not names or not press_charge.PRESS_CHARGE:
             return share, how
         best = None
         for part in REMNANT_PARTS:
-            build.remnant_part = dict.fromkeys(names, part)
+            build.remnant_part = {**held, **dict.fromkeys(names, part)}
             got, words = gate()
-            busy = (self.remnant_presses(raw, main.name)[1] or [{"value": 0.0}])[0]["value"]
+            busy = (self.remnant_presses(raw, main.name, mine)[1] or [{"value": 0.0}])[0]["value"]
             worth = (1.0 - busy) * models.gated_total(main, main.stat_set, sets, got, self.mods)
             if best is None or worth > best[0] * (1 + 1e-9):
                 best = (worth, part, got, words, busy)
         _, part, share, how, busy = best
-        build.remnant_part = dict.fromkeys(names, part)
+        build.remnant_part = {**held, **dict.fromkeys(names, part)}
         self.remnants_fed = part > 0
         listed = " and ".join(sorted(names))
         return share, how + (f"; {listed} pressed for them at {part:.0%} of the most it can be, {busy:.1%} of your time (the "
@@ -24543,6 +24646,7 @@ class Assumptions:
         selfless = selfless_of(build)  # (MECHC50: Selfless Remnants' Remnants go to allies)
         present = {s["name"]: s for s in raw if not s["disabled"] and s["name"] not in selfless}
         lines = [line["text"] for line in build.call("sourceLines")["lines"]]
+        remnants_read(build, infusion_makers(present, lines, {m.group(3).capitalize() for m in found}))  # (MECHR61)
         siphon = siphon_rates(build) if SIPHON in present else (0.0, "")
         bomb = living_bomb_of(build, present[LIVING_BOMB]) if LIVING_BOMB in present else (0.0, "")
         orb = orb_remnants(build, present[ORB_OF_STORMS]) if ORB_OF_STORMS in present else (0.0, "")
@@ -24588,6 +24692,9 @@ class Assumptions:
         selfless = selfless_of(build)  # (MECHC50: Selfless Remnants' Remnants go to allies)
         present = {s["name"]: s for s in raw if not s["disabled"] and s["name"] not in selfless}
         lines = [line["text"] for line in build.call("sourceLines")["lines"]]
+        makers = infusion_makers(present, lines, {element})
+        if getattr(self, "remnant_pass", False):  # (MECHR61: not a trial's question, gems' Infused set choice)
+            remnants_read(build, makers)
         siphon = siphon_rates(build) if SIPHON in present else (0.0, "")
         bomb = living_bomb_of(build, present[LIVING_BOMB]) if LIVING_BOMB in present else (0.0, "")
         orb = orb_remnants(build, present[ORB_OF_STORMS]) if ORB_OF_STORMS in present else (0.0, "")
@@ -24606,7 +24713,9 @@ class Assumptions:
             uses = float(build.call("stats", fields=["Speed"]).get("Speed") or 0.0)
             # (MECH46: the main skill's casts net of the time pressing Snap / Frost Bomb takes, whether or not that press
             # line is on PoB's numbers now)
-            busy = (self.remnant_presses(raw, self.main_skill())[1] or [{"value": 0.0}])[0]["value"]
+            wanted = self.remnants_wanted()  # (MECHR61: the presses the pass charges, with this Infusion's own)
+            busy = (self.remnant_presses(raw, self.main_skill(), None if wanted is None else wanted | makers)[1]
+                    or [{"value": 0.0}])[0]["value"]
             uses *= (1.0 - busy) / (1.0 - self.press_busy)
         # (MECHD34; TESTFIX1's routed lead (a), an UNDERCOUNT of the Infused share on a Mana-short build) the casts the
         # build's Mana pays for: PoB's Speed x the Mana cap's share (build.mana_cap_scale, mana_cap's cut on the main
@@ -29077,6 +29186,7 @@ class Assumptions:
         build = self.build
         raw = build.call("activeSkills", levelStats=["Snap"])["skills"]  # (MECHC69: Snap's quality, SNAP_EXTRA_STAT)
         present = {s["name"]: s for s in raw if not s["disabled"]}
+        # (no read of the pressed sources: Skyfall takes only Verisium, which none of them makes; the shortfall reads them)
         supply, used = infusion_supply(with_snap_press(build, present), texts, set(),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
                                        delays=models.remnant_delays(build))  # (MECHD20: Remnant Potency's delay)
