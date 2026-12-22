@@ -12660,6 +12660,11 @@ function bridge.useRates(args)
 				if entry.itemTriggerRate then  -- (ROLES14, A67-472: the added cost at the model's rate)
 					entry.manaPerSecond, entry.lifePerSecond = jsonNumber(mana * rate), jsonNumber(life * rate)
 				end
+			elseif not ((entry.baseManaCost or 0) > 0) and skill.activeEffect and skill.activeEffect.grantedEffect
+				and bridge.NO_COST_NAMED[tostring(skill.activeEffect.grantedEffect.name or ""):lower()] then
+				-- (ROLES17, 1.0.0.md 874; real PoB POE2T37098: Valako's Charge took "+10 to Total Mana Cost of Skills") the same
+				-- where a gem, a passive or the item itself makes the named skill: its cost was 0, now it has none to add to
+				entry.manaCost, entry.lifeCost, entry.manaPerSecond, entry.lifePerSecond = 0, 0, 0, 0
 			end
 			if set and set.constantStats then
 				local okOrb, orbStats = pcall(calcLib.buildSkillInstanceStats, skill.activeEffect,

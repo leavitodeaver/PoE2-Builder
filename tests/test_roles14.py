@@ -111,3 +111,4 @@ def test_a_triggered_skill_1_0_names_has_no_cost_at_all():
     assert not {"Enfeeble", "Despair", "Tear Through Reality", "Spark"} & set(names)
     helper = text[text.index("function bridge.itemAddedCost(skill, resource)"):][:600]
     assert "bridge.NO_COST_NAMED[tostring(effect.name" in helper
+    assert "elseif not ((entry.baseManaCost or 0) > 0) and skill.activeEffect" in text  # (a named skill with a base cost keeps it)
