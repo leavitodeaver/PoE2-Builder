@@ -7847,58 +7847,6 @@ def play_settled(search: Any) -> bool:
     return abs(search.build.objective.dps(search.build.stats) - made[1]) <= FINISH_REST * abs(made[1])
 
 
-def without_home_on() -> bool:
-    """(PERF192 row 3) POE2_SEARCH_WITHOUT_HOME=1 (with POE2_STATE_MEMO; OFF until its A/B): a part-time effect's reading ends by
-    going BACK to the state it began from, not by settling the build again with the effect on. _without's second half
-    (switch it on, the models applied to rest) rebuilds the state its first half left: half of every weighing (THE USER's
-    build: 8-25 CPU s an effect, POE2T37060). `_home` keeps what the models hold there; `_go_home` puts it and PoB's
-    inputs back (two writes to a state the memo knows: no recalculation), only when PoB's state is then the same one."""
-    return os.environ.get("POE2_SEARCH_WITHOUT_HOME", "0") == "1"
-
-
-HOME_KEEPS = ("uptime_cache", "uptime_floor", "uptime_rows", "uptime_groups", "play_notes")  # (the weighing's own, under way)
-
-
-def _home(search: Any) -> dict | None:
-    """The state an effect is about to be switched off in, for _go_home; None: switched and settled back, as before."""
-    if not without_home_on():
-        return None
-    build = search.build
-    at = getattr(build.engine, "memo_state", lambda: None)()
-    if at is None or not callable(getattr(search, "_scoring_state", None)):
-        return None
-    return {"at": at, "mods": search.assumptions.mods, "search": search._scoring_state(), "carried": build.carried(),
-            "fields": {k: dict(getattr(build, k, None) or {}) for k in ("stats", "extra_stats", "recovery_sources",
-                                                                        "recovery_main_hits")}, "score": build.score}
-
-
-def _go_home(search: Any, home: dict | None, infos: dict[str, dict]) -> bool:
-    """Back to `home` with the effects in `infos` on again. False (the caller settles back) when anything but the
-    configuration and the assumption list moved in PoB since (a flask slot, a group's flag), or an input doesn't return."""
-    build = search.build
-    if home is None or (getattr(build.engine, "memo_state", lambda: None)() or (None,))[0] != home["at"][0]:
-        return False
-    if any(var.startswith(FLASK_VAR) for var in infos):
-        return False
-    build.call("setAssumptions", mods=home["mods"], fields=[])
-    config = {var: info["value"] for var, info in infos.items() if not var.startswith(LEDGER_VAR)}
-    if config:
-        build.call("setConfig", vars=config, fields=[])
-    if build.engine.memo_state() != home["at"]:
-        search.assumptions.mods = home["mods"]  # (what PoB holds now; the caller's settle goes on from it)
-        return False
-    kept = {k: getattr(search, k) for k in HOME_KEEPS if hasattr(search, k)}
-    build.put_carried(home["carried"])
-    search._put_scoring_state(home["search"])
-    for k, v in kept.items():
-        setattr(search, k, v)
-    for k, v in home["fields"].items():
-        setattr(build, k, dict(v))
-    build.score = home["score"]
-    search.homes = getattr(search, "homes", 0) + 1
-    return True
-
-
 def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tuple[float, dict, dict]:
     """One recalculation with a part-time effect off, then back on: (DPS without it / with it, the stats it changes
     (off - on), the stats without it). (Search.weigh_uptimes and follow_uptimes)"""
@@ -7906,13 +7854,11 @@ def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tu
     if made is not None:  # (PERF192 row 4: this reading, made on an idle engine from this state)
         return made
     objective = search.build.objective
-    home = _home(search)
     _switch(search, {var: info.get("off", False)})
     _apply_to_rest(search)
     off_stats = dict(search.build.stats)
-    if not _go_home(search, home, {var: info}):  # (PERF192 row 3)
-        _switch(search, {var: info["value"]})
-        _apply_to_rest(search)
+    _switch(search, {var: info["value"]})
+    _apply_to_rest(search)
     # (SEARCH54) the effect is on again: where the build was not at rest, that reading, not the one from before the
     # effect was switched, is the state its ratio multiplies, so the models' own drift isn't read as the effect's
     again = objective.dps(search.build.stats)
@@ -8288,12 +8234,9 @@ def _off_stats(search: Any, infos: dict[str, dict]) -> dict:
     if made is not None:  # (PERF192 row 4)
         return dict(made)
     settle = _apply_to_rest if OFF_REST else (lambda s: s.assumptions.apply())
-    home = _home(search)
     _switch(search, {var: info.get("off", False) for var, info in infos.items()})
     settle(search)
     off_stats = dict(search.build.stats)
-    if _go_home(search, home, infos):  # (PERF192 row 3)
-        return off_stats
     _switch(search, {var: info["value"] for var, info in infos.items()})
     settle(search)  # (SEARCH57, MECHB96: back on AT REST, so nothing after this reads a state one apply behind)
     return off_stats

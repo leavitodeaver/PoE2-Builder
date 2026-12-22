@@ -171,62 +171,6 @@ def test_a_finish_pass_repeats_its_play_choices_only_when_something_moved(monkey
     assert not inner.play_settled(search)
 
 
-class _Home:
-    """A search whose PoB state is (base, inputs, mods) and whose models hold one number."""
-
-    def __init__(self):
-        self.at, self.sent, self.model = [1, {"Shocked": True}, "on mods"], [], {"value": 1}
-        self.assumptions = SimpleNamespace(mods="on mods")
-        self.uptime_cache = {"kept": 1}
-        engine = SimpleNamespace(memo_state=lambda: (self.at[0], tuple(sorted(self.at[1].items())), self.at[2]))
-        self.build = SimpleNamespace(engine=engine, call=self.call, carried=lambda: dict(self.model), score=5.0,
-                                     put_carried=lambda c: self.model.update(c), stats={"dps": 10.0}, extra_stats={},
-                                     recovery_sources={}, recovery_main_hits={})
-
-    def _scoring_state(self):
-        return {"mods": self.assumptions.mods}
-
-    def _put_scoring_state(self, saved):
-        self.assumptions.mods, self.uptime_cache = saved["mods"], {"the snapshot's": 0}
-
-    def call(self, method, **args):
-        self.sent.append(method)
-        if method == "setConfig":
-            self.at[1].update(args["vars"])
-        else:
-            self.at[2] = args["mods"]
-
-    def off(self):
-        self.at[1]["Shocked"], self.at[2], self.assumptions.mods = False, "off mods", "off mods"
-        self.model["value"], self.build.stats, self.build.score = 2, {"dps": 4.0}, 3.0
-
-
-def test_a_reading_goes_back_to_the_state_it_began_from(monkeypatch):
-    search, infos = _Home(), {"Shocked": {"value": True}}
-    monkeypatch.delenv("POE2_SEARCH_WITHOUT_HOME", raising=False)
-    assert inner._home(search) is None and not inner._go_home(search, None, infos)
-    monkeypatch.setenv("POE2_SEARCH_WITHOUT_HOME", "1")
-    home = inner._home(search)
-    search.off()
-    assert inner._go_home(search, home, infos)
-    assert (search.at, search.assumptions.mods, search.model) == ([1, {"Shocked": True}, "on mods"], "on mods", {"value": 1})
-    assert search.build.stats == {"dps": 10.0} and search.build.score == 5.0 and search.uptime_cache == {"kept": 1}
-
-
-def test_a_reading_that_moved_anything_else_is_settled_back_as_before(monkeypatch):
-    monkeypatch.setenv("POE2_SEARCH_WITHOUT_HOME", "1")
-    search = _Home()
-    home = inner._home(search)
-    search.off()
-    search.at[0] = 2  # (an item or a group moved)
-    assert not inner._go_home(search, home, {"Shocked": {"value": True}}) and search.sent == []
-    search.at[0] = 1
-    assert not inner._go_home(search, home, {"flaskSlot:Flask 1:x": {"value": True}}) and search.sent == []
-    # an input that doesn't come back as it was: PoB and the models' list agree, and the caller settles
-    assert not inner._go_home(search, home, {"Shocked": {"value": 1.5}})
-    assert search.at[2] == search.assumptions.mods == "on mods" and search.model == {"value": 2}
-
-
 class _Neutral:
     """A search whose DPS and floors follow which effects are on; every reading with some off is counted."""
 

@@ -584,13 +584,6 @@ class PobEngine:
         self._reads = {}
         self._states: dict[tuple, dict] = {(self._inputs_key, self._mods_key): self._reads}
 
-    def memo_state(self) -> tuple | None:
-        """What PoB holds, as the memo names it: (the base's number, its configuration inputs, its assumption list): equal
-        tuples are the same PoB state. None with the memo off, or when Lua was run past it."""
-        if self._memo == "off" or self.lua.calls != self._reads_at or self._mods_key is None:
-            return None
-        return self._base, self._inputs_key, self._mods_key
-
     def _settle_owed(self) -> None:
         """Send the writes answered but not sent, as one recalculation."""
         owed, self._owed = self._owed, {}
