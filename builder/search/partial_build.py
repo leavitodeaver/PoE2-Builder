@@ -20,7 +20,7 @@ from collections.abc import Callable
 from typing import Any
 
 from builder.pob import codes
-from builder.pob.pool import WorkerError
+from builder.pob.pool import WorkerError, out_of_memory
 from builder.search import play_state, unfinished
 
 SETTLE_SECONDS = 60.0  # `partial_task` settles the build to rest for at most this long (a time budget, LOW)
@@ -277,6 +277,8 @@ def never_empty(execute: Callable) -> Callable:
             return execute(self)
         except Exception as error:
             if found_build(self) is None:
+                if out_of_memory(f"{type(error).__name__}: {error}"):  # (SEARCHB47 row 2: no engine starts, or this process)
+                    return self.result_no_memory([str(error).strip()[-300:]])
                 raise
             text = traceback.format_exc()
             print("the run failed:", text, sep="\n", file=sys.stderr, flush=True)

@@ -1658,10 +1658,12 @@ function notCompared(result) {
 function resultHeader(result) {
   const s = result.summary;
   const verdict = result.feasible
-    ? el("div", { class: "verdict ok" }, "Every requirement is met.")
+    ? el("div", { class: "verdict ok" }, "Every requirement is met."  // (SEARCHB47: a required skill kept but not pressed, said here)
+      + (result.required_idle?.length ? ` ${result.required_idle.join(", ")}: in the build as you asked, but not used in the boss fight.` : ""))
     : el("div", { class: "verdict bad" }, result.status === "invalid" ? "The request has errors:"
       : result.partial ? "This build isn't finished."  // (SEARCHB46: the search's own build, its finish failed)
       : result.status === "stopped" ? "Stopped before any build was found."  // (SEARCH73, F26: not judged)
+      : result.out_of_memory ? "Not enough memory: this PC ran out of memory before the search had a build."  // (SEARCHB47)
       : result.status === "unfinished" ? "Not finished: the search's time ran out before it had a build."  // (FINALIZE2, F39)
       : result.status === "handed over" ? "This build couldn't be finished."  // (UI10: Run.result_handed, _finish_left)
       : "Infeasible: no build met every requirement.",
