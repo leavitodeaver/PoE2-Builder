@@ -208,12 +208,11 @@ multi.input.fire('input');
 multi.input.fire('keydown', { key: 'Enter' });
 fix.multi = { picked: multiPicked, left: multi.input.value, flag: flagText(multi) };
 pickerOut.fix = fix;
-// (UI2) skill cards: the main skill and each required skill with support_slots slots; a pinned support fills one and
+// (UI2; MAINRULE2) skill cards: each required skill with support_slots slots; a pinned support fills one and
 // goes out as request.skill_supports; a removed skill takes its pins with it
 const cards = vm.runInContext(`(() => {
   options = { support_slots: 5, lists: { supports: ["Chain I", "Pierce I"], skills: ["Arc", "Spark"] }, unobtainable: {}, preview_lists: {} };
-  document.getElementById("main_skill").value = "Arc";
-  choices.require.skills = ["Spark", "Arc"];
+  choices.require.skills = ["Arc", "Spark"];
   skillPins = { Arc: ["Chain I"], Ghost: ["Pierce I"] };
   drawSkillCards();
   const holder = document.getElementById("chips-require-skills");
@@ -232,12 +231,11 @@ const ui3 = vm.runInContext(`(() => {
   options = { support_slots: 5, lists: { supports: ["Chain I", "Rakiata's Flow"], skills: ["Arc", "Spark"], uniques: ["Ring Of Tests"],
     passives: [], item_classes: ["Shield"], augments: ["Iron Rune"], mechanics: [] }, unobtainable: {}, preview_lists: {},
     priced_gems: ["Rakiata's Flow"], enums: { damage: [] }, classes: { Sorceress: ["Stormweaver"], Warrior: ["Titan"] } };
-  document.getElementById("main_skill").value = "Arc";
   choices = emptyChoices();
   choices.require.uniques = ["Ring Of Tests"];
   choices.require.item_classes = ["Shield"];
   choices.require.augments = ["Iron Rune"];
-  choices.require.skills = ["Spark"];
+  choices.require.skills = ["Arc", "Spark"];
   skillPins = { Arc: ["Rakiata's Flow", "Chain I"] };
   renderChoices();
   const chipOf = (mode, key, name) => document.getElementById("chips-" + mode + "-" + key).querySelectorAll(".chip")
@@ -266,7 +264,7 @@ const ui3 = vm.runInContext(`(() => {
   const spark = document.getElementById("chips-require-skills").querySelectorAll(".skill-pin-card")[1];
   spark.querySelector(".rb-toggle").fire("click");
   out.sparkBanned = { require: [...choices.require.skills], forbid: [...choices.forbid.skills] };
-  out.mainCardToggle = !!document.getElementById("chips-require-skills").querySelectorAll(".skill-pin-card")[0]
+  out.firstCardToggle = !!document.getElementById("chips-require-skills").querySelectorAll(".skill-pin-card")[0]
     .querySelector(".skill-pin-head").querySelector(".rb-toggle");
   const chain = document.getElementById("chips-require-skills").querySelectorAll(".slot").find((x) => x.textContent.includes("Chain I"));
   chain.querySelector(".rb-toggle").fire("click");
@@ -329,7 +327,7 @@ const ui3 = vm.runInContext(`(() => {
   writeOwnedBoxes({ owned_augments: ["Iron Rune", "Iron Rune"], owned_gems: ["Rakiata's Flow"], main_skill: "Arc",
     skill_supports: [{ skill: "Arc", supports: ["Rakiata's Flow"] }, { skill: "Spark", supports: ["Rakiata's Flow"] }] });
   skillPins = { Arc: ["Rakiata's Flow"], Spark: ["Rakiata's Flow"] };
-  choices.require.skills = ["Spark"];
+  choices.require.skills = ["Arc", "Spark"];
   out.loadedOwned = { entries: choices.require.augments.length, gems: readForm().owned_gems };
   // (UI5; THE USER: "That skill only") a skill's ban chip switched to Require pins it into that skill
   skillBans = { Arc: ["Chain I"] };
@@ -510,7 +508,7 @@ const pinLists = vm.runInContext(`(() => {
   options = { support_slots: 5, classes: {}, lists: { skills: ["Arc"], supports: ["Arcane Surge", "Ambush"] }, unobtainable: {},
     preview_lists: {}, enums: { damage: [] } };
   choices = emptyChoices(); owned = new Set();
-  document.getElementById("main_skill").value = "Arc";
+  choices.require.skills = ["Arc"];
   skillPins = { Arc: ["Arcane Surge"] }; skillBans = {};
   renderChoices();
   const row = document.getElementById("choices").querySelectorAll("th").find((th) => th.textContent === "Supports").parentNode;
@@ -539,21 +537,21 @@ const copiesFlip = vm.runInContext(`(() => {
   const fresh = { require: [...choices.require.uniques], owned: readForm().owned_uniques };
   return { banned, back, fresh };
 })()`, context);
-// (UI8; UIBREAK1 F18) the main skill changes and back: its pins, per-skill bans and owned ticks come back; while it is
+// (UI8; UIBREAK1 F18; MAINRULE2) a required skill leaves the list and comes back: its pins, per-skill bans and owned ticks come back; while it is
 // away they aren't sent; removing a skill by its x still clears them
 const mainSwitch = vm.runInContext(`(() => {
   options = { support_slots: 5, classes: { Witch: ["Infernalist"] }, lists: { skills: ["Arc", "Fireball", "Spark"], supports: [] },
     unobtainable: {}, preview_lists: {}, enums: { damage: [] } };
   choices = emptyChoices(); owned = new Set();
-  document.getElementById("main_skill").value = "Arc";
+  choices.require.skills = ["Arc"];
   skillPins = { Arc: ["Arcane Surge"] }; skillBans = { Arc: ["Ambush"] };
   owned.add(ownKey("pin", "Arc|Arcane Surge"));
   drawSkillCards();
   const sent = () => { const r = readForm(); return { pins: JSON.stringify(r.skill_supports), bans: JSON.stringify(r.skill_banned_supports), gems: r.owned_gems }; };
   const before = sent();
-  document.getElementById("main_skill").value = "Fireball"; drawSkillCards();
+  choices.require.skills = ["Fireball"]; drawSkillCards();
   const away = sent();
-  document.getElementById("main_skill").value = "Arc"; drawSkillCards();
+  choices.require.skills = ["Arc"]; drawSkillCards();
   const back = sent();
   choices.require.skills = ["Spark"]; skillPins.Spark = ["Chain I"]; drawSkillCards();
   document.getElementById("chips-require-skills").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Remove Spark").fire("click");
