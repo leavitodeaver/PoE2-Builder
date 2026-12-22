@@ -20,6 +20,8 @@ class _Build:
                  "gems": [{"name": "Granted" if i == 2 else "Main"}]} for i, (e, f) in self.flags.items()]
 
     def call(self, method, **kwargs):
+        if method == "groups":  # (SEARCHB46: the second copy of a granted skill is folded first; none here)
+            return {"groups": [], "mainSocketGroup": 1}
         return {"nodes": []} if method == "allocatedNodes" else {"SkillDPS": None}
 
     def set_group(self, index, enabled=None, fullDPS=None, **kwargs):
