@@ -7003,8 +7003,9 @@ end
 -- by MECHR47's count (TRAIN188A's failure showed BladeOfNightPlayer sets 1 / 2; the message was cut). (checked: every reader, git grep doubleHitsWhenDualWielding over vendor PoB Modules/, engine/
 -- and builder/ on mech-r1 81ca70b54: CalcOffence 1287 / 3208 / 4832 and bridge.lua's five reads are truth tests only;
 -- builder/ reads the bridge's boolean DualWieldDoubleHits.) A new reader doing arithmetic on it must leave this list.
-local STAT_SET_FLAG_SLOTS = { ["SkillData:doubleHitsWhenDualWielding"] = true }
 function bridge.statSetSlots()
+	-- (MECHR64: inside the function; a top-level local would count towards Lua's limit of 200)
+	local STAT_SET_FLAG_SLOTS = { ["SkillData:doubleHitsWhenDualWielding"] = true }
 	installStatSetSlots()
 	local function slotOf(mod)
 		if mod.name == "SkillData" and type(mod.value) == "table" then
