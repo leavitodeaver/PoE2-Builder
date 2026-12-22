@@ -819,7 +819,9 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
     low = False
     fight_k = 1.0
     # (MECHR55 row 3, models.FORM_WAITS' note) Demon Form: its cooldown waits out its stint in the form
-    form = number((getattr(choices, "waits", None) or {}).get(rate.get("name"))) if cooldown > 0 else 0.0
+    # (MECHR59: not where models.form_rows wrote the stint on the row: the cycle above holds it already)
+    form = (number((getattr(choices, "waits", None) or {}).get(rate.get("name")))
+            if cooldown > 0 and not rate.get(models.FORM_STINT) else 0.0)
     if form == math.inf:
         return 0.0, (f"once: its stint lasts the whole fight (its {cooldown:.2f} s cooldown doesn't recover in the "
                      "form)"), False

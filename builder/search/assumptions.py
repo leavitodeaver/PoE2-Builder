@@ -17924,6 +17924,8 @@ class Assumptions:
             group = by_index.get(index) or {}
             skills = group.get("skills") or []
             own = group.get("mainActiveSkill") or 1
+            if (at := persist_press.placing_active(group)) is not None:  # (MECHR59: a Banner's press is its placing)
+                return at
             if not 0 < own <= len(skills) or (skills[own - 1].get("statSet") or 1) not in (skills[own - 1].get("noDamageSets") or []):
                 return own
             return next((i for i, k in enumerate(skills, start=1) if not k.get("noDamageSets")), own)
@@ -17949,7 +17951,7 @@ class Assumptions:
                 if (r.get("name") in PRESS_TRIGGERED_NAMES or (r.get("index"), r.get("name")) in fired
                         or (r.get("itemTriggered") and PRESS_TRIGGERED_BY_DATA)):
                     r["triggered"] = True
-            return rows
+            return models.form_rows(build, rows)  # (MECHR59: Demon Form's cooldown waits out its stint: FORM_STINT)
         rates = mark(build.call("useRates", indices=indices,
                                 **({"actives": actives} if any(a != (by_index.get(i) or {}).get("mainActiveSkill", 1)
                                                               for a, i in zip(actives, indices)) else {}))["rates"])
@@ -25062,11 +25064,8 @@ class Assumptions:
                 # that one, as upkeep_candidates reads Convalescence's press (MECHR55 row 2)
                 place = {}
                 for g in listed:
-                    if g["index"] in found and persist_press.PERSIST_PRESS:
-                        at = next((i for i, k in enumerate(g.get("skills") or [], start=1)
-                                   if k.get("id") in persist_press.BANNER_PLACE_IDS), None)
-                        if at is not None and at != (g.get("mainActiveSkill") or 1):
-                            place[g["index"]] = at
+                    if g["index"] in found and (at := persist_press.placing_active(g)) is not None:
+                        place[g["index"]] = at
                 order = sorted(found)
                 actives = {"actives": [place.get(i, next((g.get("mainActiveSkill") or 1 for g in listed
                                                           if g["index"] == i), 1)) for i in order]} if place else {}

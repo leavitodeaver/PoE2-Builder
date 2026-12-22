@@ -39,6 +39,7 @@ from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_ge
 from builder.search import complements, import10
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import pasted_items  # (SEEDFIX1: the ledger's item corrections on a pasted code)
+from builder.search import persist_press  # (MECHR59: a Banner group's placing effect)
 from builder.search.gems import META_LABEL, PERSISTENT_LABEL, Gems
 from builder.search.jewels import Jewels
 from builder.search import jewels as jewels_module  # (JEWEL10: the last task's jewel round)
@@ -64,6 +65,7 @@ from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, buff_wait, entr
 WALK_PER_SKILL = os.environ.get("POE2_WALK_PER_SKILL", "1") != "0"
 from builder.search.models import PARRY_PLAY as PARRY_PLAY_KEY  # (MECHR26)
 from builder.search.models import press_group_key, press_group_split, press_label  # (MECHR47)
+from builder.search.models import form_rows  # (MECHR59: FORM_STINT's note)
 
 
 def press_choices(build) -> dict:
@@ -2970,7 +2972,13 @@ class Search:
         main_names = {n["name"] for g in result["groups"] if g["index"] == main for n in g.get("gems") or []
                       if n.get("enabled", True) and not n.get("support")}
         out: dict[str, dict] = {}
-        for row in build.call("useRates", indices=sorted(where))["rates"]:
+        # (MECHR59) a Banner group with its Persistent reservation half selected: its placing's row (persist_press)
+        place = {g["index"]: at for g in result["groups"] if g["index"] in where
+                 and (at := persist_press.placing_active(g)) is not None}
+        actives = ({"actives": [place.get(g["index"]) or g.get("mainActiveSkill") or 1
+                                for g in sorted((g for g in result["groups"] if g["index"] in where),
+                                                key=lambda g: g["index"])]} if place else {})
+        for row in build.call("useRates", indices=sorted(where), **actives)["rates"]:
             if (number(row.get("cooldown")) > 0 or number(row.get("speed")) <= 0 or row.get("index") not in where
                     or (number(row.get("duration")) > 0 and (not DURATION_PRESS or totem_row(row)))):
                 continue  # (SEARCH45: a duration skill with no cooldown is offered too, from its floor: press_round)
@@ -3059,24 +3067,40 @@ class Search:
         known = getattr(build.ctx, "any_gems", None) or {}
         granted = getattr(build.ctx, "all_gems", None)
         where: dict[int, list[str]] = {}
+        asked: list[dict] = []  # (MECHR59: pressed Full DPS groups holding a hit-gated press)
         main_names: set[str] = set()
         for group in result["groups"]:
             names = [n["name"] for n in group.get("gems") or [] if n.get("enabled", True) and not n.get("support")]
             if group["index"] == main:
                 main_names |= set(names)
                 continue
-            if group.get("enabled") is False or (group.get("fullDPS") and pressed_group(group, build.ctx.gems, granted)):
-                continue  # (off, or a pressed Full DPS group: press_model charges it)
+            if group.get("enabled") is False:
+                continue
+            if group.get("fullDPS") and pressed_group(group, build.ctx.gems, granted):
+                if not (UPKEEP_HIT_GATED and any(k.get("id") in HIT_GATED_PRESSES for k in group.get("skills") or [])):
+                    continue  # (a pressed Full DPS group: press_model charges it)
+                asked.append(group)  # (MECHR59: only where press_model has a rate for it, below)
             keep = [n for n in names if n in buttons and n not in choices and n not in own and n not in upkeep_charged_elsewhere()
                     and not set((known.get(n) or {}).get("skillTypes") or ()) & UPKEEP_TYPES_CHARGED]
             if keep:
                 where[group["index"]] = keep
+        # (MECHR59; TRAIN189A 21 Dec, an OVERCOUNT: MAINRULE2 puts every REQUIRED skill's group in Full DPS, so a required
+        # Convalescence was skipped here as press_model's, whose rated active is its Persistent half, speed 0: charged by
+        # neither) a pressed Full DPS group is press_model's only when the active press_model rates has a use speed (its
+        # own test: speed <= 0 is skipped there); with none, its hit-gated press is charged here, once
+        asked = [g for g in asked if g["index"] in where]
+        if asked:
+            rated = getattr(build, "press_actives", None) or {}
+            for row in build.call("useRates", indices=[g["index"] for g in asked],
+                                  actives=[rated.get(g["index"]) or g.get("mainActiveSkill") or 1 for g in asked])["rates"]:
+                if number(row.get("speed")) > 0:
+                    where.pop(row.get("index"), None)
         if not where:
             return {}
         out: dict[str, dict] = {}
 
         def take(rows: list[dict]) -> None:
-            for row in rows:
+            for row in form_rows(build, rows):  # (MECHR59: Demon Form's stint, models.FORM_STINT)
                 if row.get("index") not in where or number(row.get("speed")) <= 0:
                     continue
                 if totem_row(row):

@@ -253,3 +253,15 @@ _register()
 
 # (MECHR56 row 1) the Banners' placing effects (the gems' second effect; Assumptions.glory_uses_capped rates them)
 BANNER_PLACE_IDS = frozenset({"WarBannerPlayer", "DefianceBannerPlayer", "DreadBannerPlayer"})
+
+
+def placing_active(group: dict | None) -> int | None:
+    """(MECHR59) The position of a Banner group's placing effect where another active is selected (its Persistent
+    reservation half: a pasted code may select it), else None. The press is the placing's, whoever charges it:
+    Assumptions.glory_uses_capped, or press_model for a pressed Full DPS group (a REQUIRED Banner: MAINRULE2), which
+    read the reservation half's row: no cooldown or duration, so 0 presses at rest, and once Search.press_round chose a
+    rate for that half, its 1.49 s "cast" a press for the placing's 0.75 s (real PoB POE2T36703)."""
+    if not PERSIST_PRESS or not group:
+        return None
+    at = next((i for i, k in enumerate(group.get("skills") or [], start=1) if k.get("id") in BANNER_PLACE_IDS), None)
+    return at if at is not None and at != (group.get("mainActiveSkill") or 1) else None

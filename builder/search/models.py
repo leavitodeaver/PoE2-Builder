@@ -38137,6 +38137,30 @@ class PressChoices(dict):
 # POE2_FORM_WAIT=0: as before (each cooldown).
 FORM_WAIT = os.environ.get("POE2_FORM_WAIT", "1") != "0"
 FORM_WAITS = "form_waits"  # (the build attribute: {skill name: seconds its cooldown waits in the form})
+# (MECHR59, an UNDERCOUNT of the main: real PoB POE2T36702 / 36703, Spark + Demon Form) the stint reached the use-rate
+# readers alone: the two places that charge the entry's time (press_model for a pressed Full DPS group, a REQUIRED skill
+# since MAINRULE2; Search.upkeep_round else) read its row's bare cooldown, so a 5.2 s stint was charged one entry each
+# 16.27 s (7.5% of the fight, not 5.8%) and a form kept ALL fight as many entries as its cooldown allows, not the one it
+# takes. form_rows writes the stint on those rows (FORM_STINT) and buff_wait reads it as the cooldown's wait, so every
+# cycle there (press_use_rate, fight_ramp's real fight) is cooldown + stint. A stint of the whole fight: one entry over
+# the real fight's seconds.
+FORM_STINT = "formStint"  # (a useRates row's key: seconds its cooldown waits in the form)
+FORM_STINT_NO_FIGHT = 1e9  # (a whole-fight stint with no fight length read, no DPS: ~0 entries a second)
+
+
+def form_rows(build, rows: list[dict]) -> list[dict]:
+    """`rows` (useRates) with each form's stint written on its row (FORM_STINT's note); returns `rows`."""
+    waits = (getattr(build, FORM_WAITS, None) or {}) if FORM_WAIT else {}
+    for row in rows if waits else ():
+        stint, cooldown = waits.get(row.get("name")), number(row.get("cooldown"))
+        if not stint or stint <= 0 or cooldown <= 0:
+            continue
+        if stint == math.inf:
+            from builder.search import fight_ramp  # noqa: PLC0415
+            seconds = fight_ramp.real_fight(build)[0]
+            stint = max(seconds - cooldown, 0.0) if seconds > 0 else FORM_STINT_NO_FIGHT
+        row[FORM_STINT] = stint
+    return rows
 
 
 # (MECHR11 row 3; MECHR10's UNVERIFIED point, an OVERCOUNT where two or more pressed groups together ask more than the
@@ -38359,7 +38383,8 @@ def press_use_rate(rate: dict, chosen: float | None = None) -> tuple[float, str,
         real, how, confidence = repeats / cooldown, f"on its {cooldown:.2f} s cooldown", "MEDIUM"
         if (wait := buff_wait(rate)) > 0:  # (MECHR52: BUFF_WAIT)
             how = (f"once each {cooldown:.2f} s: its {cooldown - wait:.2f} s cooldown, which doesn't recover during its "
-                   f"{wait:.2f} s buff (without the wait: {repeats / (cooldown - wait):.3g} a second)")
+                   f"{wait:.2f} s {'in the form' if rate.get(FORM_STINT) else 'buff'} (without the wait: "
+                   f"{repeats / (cooldown - wait):.3g} a second)")
     elif duration > 0:
         presses, how = duration_press_rate(rate, chosen)
         real, confidence = repeats * presses, "MEDIUM"
@@ -53353,7 +53378,9 @@ BUFF_WAIT = os.environ.get("POE2_BUFF_WAIT", "1") != "0"
 
 def buff_wait(rate: dict | None) -> float:
     """Seconds a useRates `rate` row's cooldown waits for its own buff (BUFF_WAIT's note): its Duration where its
-    cooldown doesn't recover during the buff and it has both; else 0."""
+    cooldown doesn't recover during the buff and it has both; a form's stint where form_rows wrote one; else 0."""
+    if rate and number(rate.get(FORM_STINT)) > 0 and number(rate.get("cooldown")) > 0:  # (MECHR59: FORM_STINT's note)
+        return number(rate.get(FORM_STINT))
     if not BUFF_WAIT or not rate or not rate.get("cooldownWaitsBuff") or number(rate.get("cooldown")) <= 0:
         return 0.0
     if FORGE_OWN_RULE and own_wait_rule(rate.get("name"), rate.get("skillId")):  # (MECHR53, A67-508)
