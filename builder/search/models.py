@@ -39002,6 +39002,9 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         mine = rate.get(press_charge.ROW)
         real, charge, own_how = press_charge.split(rate, real, press_choice(rate, choices))
         how = own_how or how
+        pool = min(max(number(rate.get(press_charge.POOL_FIT, 1.0)), 0.0), 1.0)
+        if pool < 1.0:  # (ROLES17: press_charge.pay_order; before, its Full DPS entry was held, its time charged whole)
+            real, charge, how = real * pool, charge * pool, how + f", held to x{pool:.3f} of that by what its cost pool pays"
         action = press_action(rate)
         time_k = 1.0
         if fight and rate["index"] not in orb_rates and mine is None:  # (RAMP3, A45-40: ready cooldowns, buffs cast before the fight)
@@ -39040,12 +39043,12 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                       # reads its storm at the uses it grants, min(1, this x fit), not its capped ratio x fit
                       "storm": (max(real, 0.0) * linger_seconds(rate["name"], rate.get("duration"))  # (MECHBB7, A67-85)
                                 if linger is not None else None),
-                      "uses": max(real, 0.0) * paid})  # (TIME7: its asked uses a second Runic Ward pays for, TIME_USES)
+                      "pool": pool, "uses": max(real, 0.0) * paid})  # (TIME7: its asked uses a second Runic Ward pays for, TIME_USES)
         # (MECHB87; c4d2a585af's three Spark groups, x0.139 / x0.081 / x0.081, MULTIPLIED into one key: x0.0009 on every
         # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share
         # one scale: the mean of their ratios weighted by each one's damage (its useRates totalDPS: PoB's entry dps for
         # that group; equal weights where it's missing), so the sum over the entries is each group's own share
-        copy_held = (copy_hold(held, rate) if main_rate is not None and rate["name"] == main_rate["name"] else 1.0)
+        copy_held = (copy_hold(held, rate) if press_charge.POOL_FIT not in rate and main_rate is not None and rate["name"] == main_rate["name"] else 1.0)
         shared.setdefault(rate["name"], []).append((ratio * copy_held, max(number(rate.get("totalDPS")), 0.0)))
         parts = shared[rate["name"]]
         weight = sum(w for _, w in parts)
@@ -39862,8 +39865,13 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
                                for g in spent},
                    # (MECHD33: each pressed row's uses a second as granted, its asked uses x its fit, keyed
                    # press_uses_key(group, name), for Assumptions.press_mana's Mana: the presses made, not asked)
-                   "uses": {press_uses_key(g["rate"].get("index"), g["rate"]["name"]): number(g.get("uses")) * uses_fit(g)
-                            for g in spent}}})
+                   # (ROLES17) before the hold to what its cost pool pays (its spend is read whole: no compounding)
+                   "uses": {press_uses_key(g["rate"].get("index"), g["rate"]["name"]):
+                            number(g.get("uses")) * uses_fit(g) / (g.get("pool") or 1.0) for g in spent},
+                   # (ROLES17: press_charge.pay_order) the damage one use deals, hits + ailments + the models' adds
+                   press_charge.WORTH: {press_uses_key(g["rate"].get("index"), g["rate"]["name"]):
+                                        (g["ratio"] * g.get("full", g["weight"]) + g["add"]) / number(g.get("uses"))
+                                        for g in damage if number(g.get("uses")) > 0}}})
     if EFFECT_FLAG and effects and room_before_effects > 1e-9 and spent_effect >= room_before_effects - 1e-9:
         # (TIME8; the manager's ruling 4 Dec 16:36 on TIME7's proposal) presses for an effect are paid first at the time
         # they ask; where that is the whole room, every damage press and Command after them gets 0, with no comparison

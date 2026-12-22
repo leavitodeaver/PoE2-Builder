@@ -124,7 +124,7 @@ def test_presses_asking_more_mana_than_the_income_are_held_to_it(monkeypatch):
     fit, out, notes = _fit(monkeypatch, 31.5, [("Glacial Cascade", 31.5)])
     assert fit == {"Glacial Cascade": pytest.approx(19.4 / 31.5)}
     assert out and out[0]["value"] == pytest.approx(-100.0)  # (the main: no Mana left, as before)
-    assert "held to x0.616" in json.dumps(notes)
+    assert "held to Glacial Cascade x0.616" in json.dumps(notes)  # (ROLES17: no damage read for it: paid first)
 
 
 def test_presses_the_income_pays_are_not_held(monkeypatch):

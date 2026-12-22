@@ -28,8 +28,9 @@ pays for to the presses the build makes (A67-517: Archon of Chayula at 0 presses
 
 from __future__ import annotations
 
+import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 PRESS_CHARGE = os.environ.get("POE2_PRESS_CHARGE", "1") != "0"
 OWN = "own_presses"  # (the build attribute: {skill: OwnPress}, set by the models each pass)
@@ -162,3 +163,79 @@ def free_carriers(build, groups: list[dict], main_index: int | None, carriers: t
                     and (g["index"], name) not in disabled and own(build, name) is None):
                 out.add(g["index"])
     return out
+
+
+# WHO PAYS FIRST WHEN A POOL (Mana, Life) RUNS SHORT (ROLES17 for TRAIN191; from ROLES16's 7e649536c, THE USER 19 Dec: "a
+# support that adds 20% damage ... but increases the skill cost 120%" is no net loss unless the build truly can't pay).
+# THE RULE, the player-time ledger's own (models.player_time_ledger: "shared by what each deals per second, the best
+# first"), read per Mana instead of per second:
+# 1. what nothing slows here (the Commands) and a use made for an effect (a buff, a curse, a Warcry: PoB gives its effect
+#    whole, so its cost is paid whole: A67-488): paid first;
+# 2. a damage press that deals more per Mana than the main skill: next, the best first (you would rather cast it);
+# 3. the main skill, and beside it every REQUIRED press that deals less per Mana: they slow together, one pace. This is
+#    what a player does with a skill they asked for when Mana runs short: the same rotation, waiting for Mana between
+#    uses (THE USER, 12 Dec: "it's going to regen, you just might need to wait slightly longer"), never at 0;
+# 4. every other damage press: what is left. It slows itself before it starves the main skill.
+# Before, every press was paid whole before the main skill. ROLES16 paid the main first always, which would starve a press
+# worth more than the main (Null Trap beside Boneshatter: 5.9 DPS a Mana against 1.3). POE2_SIDE_YIELDS_MAIN=0: before.
+PAY_ORDER = os.environ.get("POE2_SIDE_YIELDS_MAIN", "1") != "0"
+POOL_FIT = "poolFit"  # (the useRates row's key: the share of its uses the pools pay, read by models.press_model)
+WORTH = "worth"  # (the ledger note's shares key: {models.press_uses_key: the damage one use deals})
+# (skill types whose effect PoB applies whole from the enabled skill, whatever its uses a second. Not Shapeshift: Maul,
+# Rend, Rolling Magma and 12 more damage skills carry it)
+EFFECT_TYPES = frozenset({"Buff", "Aura", "Herald", "Warcry", "Banner", "Mark", "AppliesCurse", "Hex", "Guard", "Blessing",
+                          "Link", "ModifiesNextSkill", "EmpowersOtherSkill", "Stance", "Offering"})
+
+
+@dataclass(frozen=True)
+class Claim:
+    """One press on a pool: `spend` a second at the uses it asks, `damage` a second those uses deal (0: made for an
+    effect), `required`: the request asks for its skill."""
+
+    spend: float
+    damage: float = 0.0
+    required: bool = False
+
+
+@dataclass
+class Paid:
+    """pay_order's answer: `fits` the share of each claim's uses the pool pays (a `beside` claim's is the main's pace, read
+    by the caller), `first` / `after` the spend taken before / after the main, `beside` the claims at its pace."""
+
+    fits: list[float]
+    first: float = 0.0
+    after: float = 0.0
+    beside: list[int] = field(default_factory=list)
+
+
+def pay_order(income: float, main_spend: float, main_damage: float, claims: list[Claim], main_hit: float = 0.0,
+              start: float = 0.0) -> Paid:
+    """THE RULE above over one pool. `income` a second (what nothing slows already off it), `main_spend` / `main_damage`
+    a second at the main's full pace, `main_hit` the part of the income the main's own hits make (gone once it gets 0:
+    not counted for what is paid before it), `start` the starting pool a second over the fight (what the main leaves of
+    it goes to step 4)."""
+    paid = Paid([1.0] * len(claims))
+    left = max(income - max(main_hit, 0.0), 0.0) if main_spend > 0 else max(income, 0.0)
+
+    def share(of: list[int], left: float) -> float:
+        asked = sum(claims[i].spend for i in of)
+        fit = min(left / asked, 1.0) if asked > 0 else 1.0
+        for i in of:
+            paid.fits[i] = fit
+        return asked * fit
+
+    worth = {i: c.damage / c.spend for i, c in enumerate(claims) if c.spend > 0 and c.damage > 0}
+    effects = [i for i, c in enumerate(claims) if c.spend > 0 and i not in worth]
+    paid.first = share(effects, left)
+    if main_spend <= 0:  # (the main pays nothing here: the presses share the pool alike)
+        paid.first += share(list(worth), left - paid.first)
+        return paid
+    bar = main_damage / main_spend if main_damage > 0 else math.inf
+    best = sorted(worth, key=lambda i: (-worth[i], i))
+    for i in (i for i in best if worth[i] > bar):
+        paid.first += share([i], max(left - paid.first, 0.0))
+    paid.beside = [i for i in best if worth[i] <= bar and claims[i].required]
+    after = max(income + max(start, 0.0) - paid.first - main_spend - sum(claims[i].spend for i in paid.beside), 0.0)
+    for i in (i for i in best if worth[i] <= bar and not claims[i].required):
+        paid.after += share([i], max(after - paid.after, 0.0))
+    return paid
