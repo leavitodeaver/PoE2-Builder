@@ -1,8 +1,10 @@
 """MECHR61 for TRAIN190 on real PoB (boots an engine): Pounce's wolves die with the fight (row 1), a reader of an Infusion pays
-for the presses that make it (row 2), and a required skill that a passive grants is held (row 5)."""
+for the presses that make it (row 2), and a required skill that a passive grants is held (row 5). The file plans on the 1.0
+passive tree, as the site does, whatever the runner's POE2_TREE says (row 5's skills have no build on the 0.5 tree)."""
 from __future__ import annotations
 
 import faulthandler
+import os
 
 import pytest
 
@@ -22,10 +24,14 @@ def engine():
         GameData()
     except FileNotFoundError:
         pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    from builder.pob import tree10
     from builder.pob.engine import PobEngine
 
-    enabled = faulthandler.is_enabled()
+    if tree10.ensure() is None:
+        pytest.skip("no 1.0 tree")
+    enabled, old = faulthandler.is_enabled(), os.environ.get("POE2_TREE")
     faulthandler.disable()  # LuaJIT's Lua errors are Windows exceptions PoB's pcall catches
+    os.environ["POE2_TREE"] = "1.0"  # (TRAIN190: the train's runner doesn't set it)
     try:
         engine = PobEngine()
         try:
@@ -33,6 +39,10 @@ def engine():
         finally:
             engine.close()
     finally:
+        if old is None:
+            os.environ.pop("POE2_TREE", None)
+        else:
+            os.environ["POE2_TREE"] = old
         if enabled:
             faulthandler.enable()
 
