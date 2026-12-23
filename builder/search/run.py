@@ -1151,9 +1151,15 @@ class Run:
             granted = [s for s in granted if screen_rank.minion_carrier(self.ctx, s)]
         if kinds:
             granted = [s for s in granted if all(screen_rank.carries(self.ctx, s, k) for k in kinds)]
+        elsewhere = []
         for skill in granted:
             found, _ = enumerate_skeletons(self.ctx, [skill])
-            screen += [s for s in found if s.ascendancy == ascendancy][:2]
+            mine = [s for s in found if s.ascendancy == ascendancy][:2]
+            screen += mine
+            # (SEARCHB50, FRESH1's D94) a skill that only another allowed ascendancy can have (66 of the 182 in a request that
+            # ticks none, Shaman's own in an "Acolyte of Chayula or Shaman" one) was never screened: one setup there, after the rest
+            elsewhere += [] if mine else found[:1]
+        screen += elsewhere
         if granted:
             self.emit("status", message=f"Also screening {len(granted)} skills an item base, a unique or a passive "
                                         "grants")
