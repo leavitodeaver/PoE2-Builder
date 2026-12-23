@@ -183,7 +183,9 @@ def free_carriers(build, groups: list[dict], main_index: int | None, carriers: t
 # bolt a main cast; Frost Bomb's exposure raises every hit), so a yes or no flipped each pass and no state was ever at
 # rest (POE2T37106: Fireball + an Orb, 227 / 248 an Orb about the main's worth; POE2T37108: with Frost Bomb a cycle of
 # three, 13 / 58 / 65 DPS). In part, the passes meet at the split whose worths give that split; near a tie either order
-# deals about the same, so little is lost: at most 1/16 of the damage the Mana buys. (AUDIT110's A67-550, an UNDERCOUNT)
+# deals about the same, so little is lost: for ONE press near the tie at most 1/16 of the damage the Mana buys. Several near it
+# lose more, each taking its own part (AUDIT111's A67-573, the worst of 60,000 random cases each: two 11%, three 15%, four
+# 17%; an UNDERCOUNT). (AUDIT110's A67-550, an UNDERCOUNT)
 # The part is of the POOL (the press goes first for that part of the time, the main skill for the rest), not of the press's
 # own uses: on a pool too small for either, a fifth of an Orb's uses was most of the Mana (Fireball + an Orb at 90% less
 # regeneration, the Orb worth 0.72 of the Fireball a Mana: 17% under the Fireball paid first).
