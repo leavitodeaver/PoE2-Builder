@@ -48,11 +48,12 @@ def stats(engine, *fields):
 
 @pytest.mark.parametrize("supports", ["Spell Echo", "Zarokh's Refrain"])
 def test_an_echo_makes_no_use_cheaper(engine, supports):
-    """Row 2 (D102): Mana a second = Mana cost x uses, whatever the Repeats (before: divided by them)."""
+    """Row 2 (D102): Mana a second = Mana cost x uses, whatever the Repeats (before: divided by them). Zarokh's Refrain has a
+    Cooldown: a use at most once in it."""
     build(engine, "Sorceress", "Stormweaver", f"Comet 20/0 1\n{supports} 1/0 1")
-    speed, cost, a_second, repeats = stats(engine, "Speed", "ManaCost", "ManaPerSecondCost", "Repeats")
+    speed, cost, a_second, repeats, cooldown = stats(engine, "Speed", "ManaCost", "ManaPerSecondCost", "Repeats", "Cooldown")
     assert repeats and repeats > 1
-    assert a_second == pytest.approx(cost * speed, rel=0.02)
+    assert a_second == pytest.approx(cost * (min(speed, 1 / cooldown) if cooldown else speed), rel=0.02)
 
 
 def test_a_cooldown_is_not_a_use(engine):
