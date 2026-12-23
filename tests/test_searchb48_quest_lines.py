@@ -18,6 +18,7 @@ LESSON = ("+15% of Armour also applies to Elemental Damage\n\tGain Deflection Ra
 MEDALLION = "questAct 2Valley of the TitansMedallion"
 CUSTOM = "10% increased Damage\n\n5% increased Attack Speed"  # (PoB's Custom Modifiers box: several lines in one string too)
 INPUT = re.compile(r"<Input\b[^>]*>")
+BLOCK = re.compile(r"<CustomModifierBlock\b[^>/]*>\s*(\S.*?)\s*</CustomModifierBlock>", re.S)
 
 
 def tag(name, text):
@@ -32,6 +33,9 @@ def boxes(xml):
         name, text = re.search(r'\bname="([^"]*)"', one), re.search(r'\bstring="([^"]*)"', one)
         if name and text:
             found[name.group(1).replace("&apos;", "'")] = text.group(1)
+    # (POE2T37378: PoB moves the old customMods box into its own block when it loads a code, ConfigTab.lua "Migration check")
+    if block := BLOCK.search(xml):
+        found["customMods"] = block.group(1)
     return found
 
 
@@ -55,6 +59,12 @@ def test_the_config_text_goes_through_every_writer_of_a_code_byte_for_byte():
     for name, made in out.items():
         assert config in made, name
     assert all(out[name] != xml for name in ("note", "play", "rewards", "user"))
+
+
+def test_custom_lines_are_read_from_the_block_pob_writes_them_to():
+    own = '<ConfigSet id="1">\n\t<Input name="a" string="b"/>\n\t<CustomModifierBlock title="Default" enabled="true">\n\t\t%s\n\t</CustomModifierBlock>\n</ConfigSet>'
+    assert boxes(own % CUSTOM) == {"a": "b", "customMods": CUSTOM}
+    assert boxes(own % "") == {"a": "b"}
 
 
 def test_no_builder_file_writes_xml_back_from_a_parser():
