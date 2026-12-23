@@ -51322,7 +51322,10 @@ def unarmed_area_model(texts: list[str], stats: dict, forbidden: set[str] = froz
 # Headline: Fervour's Attack Speed NOT counted (its increase adds to the build's own, which the row doesn't give: the
 # lower reading); a row with it as x (1 + 0.15 G) (G: the build's different Grenade skills, the upper reading). The
 # "explode on any impact" timing not read. Against PoB's rate (its cooldown-capped Speed all fight), as a DPS MORE.
-RHYTHM_EVERY = re.compile(r"^gain 1 explosive rhythm every (\d+) times you use a grenade skill", re.I)
+# (MECHR67, FRESHFIX1 D82 / D110; an UNDERCOUNT) The game writes "every 1 time" and "every 2 times" (stat_descriptions.csd,
+# gain_stack_of_disorderly_conduct_every_x_grenade_skills_used), PoB's Redemption "every (1-2) time": "times" alone read
+# 1.0's item (a roll of 1 or 2; 0.5's was 2-3) as nothing.
+RHYTHM_EVERY = re.compile(r"^gain 1 explosive rhythm every (\d+) times? you use a grenade skill", re.I)
 FERVOUR_LINE = re.compile(r"remove all explosive rhythm on reaching (\d+) to gain explosive fervour for (\d+) seconds", re.I)
 RHYTHM_CDR, FERVOUR_SPEED = 0.10, 0.15
 RHYTHM_ENTRY = "model-mechb47-explosive-rhythm"
@@ -56939,7 +56942,9 @@ KNOCKBACK_CHANCE_LINES = (  # (pattern, what it needs: "" always, "bleed" the bo
     # within 2 metres"; the 0.5 "at Close Range" form kept; missing it left a harm out: an OVERCOUNT)
     (re.compile(r"^(\d+(?:\.\d+)?)% chance to Knock Enemies Back with Hits (?:at Close Range|on (?:enemies|targets) "
                 r"within 2 metres)$", re.I), ""),
-    (re.compile(r"^(\d+(?:\.\d+)?)% chance to Knock Back Bleeding Enemies with Hits$", re.I), "bleed"),
+    # (MECHR67, D82's second half; an OVERCOUNT) Beetlebite's 1.0 line as builder/data/tool_uniques.json has it leaves
+    # "with Hits" out (the game's own text has it: knockback_chance_%_against_bleeding_enemies_with_hits); both read
+    (re.compile(r"^(\d+(?:\.\d+)?)% chance to Knock Back Bleeding Enemies(?: with Hits)?$", re.I), "bleed"),
     (re.compile(r"^Area Skills have (\d+(?:\.\d+)?)% chance to Knock Enemies Back on Hit$", re.I), "area"),
 )
 KNOCKBACK_ALWAYS_LINES = (  # (a melee hit always knocks back: ModParser's "adds knockback" / quarterstaff crit lines)
