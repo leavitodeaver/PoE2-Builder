@@ -49,6 +49,7 @@ from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
 from builder.search import partial_build, play_state, screen_first  # (SEARCHB46: a found build is always delivered)
 from builder.search import finish_search  # (SEARCHB47: the finish's idle engines search on, then finish)
+from builder.search import verdict  # (SEARCHB50: which of the search's problem lines are reasons)
 from builder.search import trial_pick  # (SEARCHB47: how trials rank, which are finished, required skills used)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
@@ -2471,7 +2472,10 @@ class Run:
         reasons = [trial_pick.reason(c) or f"{c['label']}: requested {c['requested']}, delivered {c['delivered']}" for c in failing]
         if note := sustain_only_note([c["label"] for c in failing]):
             reasons.append(note)
-        reasons += final.get("problems") or []
+        # (SEARCHB50, FRESH1's D96) the search's own lines: a reason only while the check of the delivered build fails too
+        unmet, worth = verdict.split(final.get("problems") or [], checks)
+        reasons += unmet
+        self.notes += [f"Worth knowing: {line}." for line in worth]
         if final["dps"] <= 0:
             # Nothing to maximize: PoB doesn't model this skill's damage (PLAN.md §10)
             reasons.append(f"PoB calculates no damage for {facts.get('mainSkill') or 'the main skill'} with any setup "
