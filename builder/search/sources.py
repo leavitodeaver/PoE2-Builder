@@ -29,9 +29,9 @@ from dataclasses import dataclass
 from builder import clock
 from builder.search.conditions import (CHARGE_OVERRIDES, CONDITIONS, EVIDENCE_FIELDS, STAT_SET_NEEDS, Condition, Conditions,
                                        charges_reaching)
-from builder.search.context import GEM_LEVEL, GEM_QUALITY, gem_group_limit
+from builder.search.context import GEM_QUALITY, gem_group_limit
 from builder.search.flasks import is_flask_slot
-from builder.search.gems import PERSISTENT_LABEL, Gems
+from builder.search.gems import PERSISTENT_LABEL, Gems, entry_levels
 from builder.search.jewels import JEWEL_BASES, Jewels
 from builder.search.objective import number
 from builder.search.rares import rare_text
@@ -145,7 +145,8 @@ class Sources:
         names = [n for n in self.ctx.persistent_candidates
                  if n not in present and gems.affordable(n, 0.0, left) and gems.usable(n)
                  and self.sources(condition, self.ctx.gems[n].get("description") or "")]
-        cases = [{"newGroup": [n], "level": GEM_LEVEL, "quality": GEM_QUALITY} for n in names]
+        levels = entry_levels(build, names)  # (SEARCHB50: as they would go in)
+        cases = [{"newGroup": [n], "level": levels[n], "quality": GEM_QUALITY} for n in names]
         if not cases:
             return []
         floor = max(0, self.ctx.request.floors.spare_spirit or 0)

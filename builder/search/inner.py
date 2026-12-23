@@ -1711,7 +1711,7 @@ class Search:
         build.call("setLevel", level=self.ctx.level)
         kind, source = sk.granted_by.split(":", 1) if sk.granted_by else (None, None)
         if kind is None:
-            build.set_group(gems=[{"name": sk.main_skill, "level": GEM_LEVEL, "quality": GEM_QUALITY}], main=True,
+            build.set_group(gems=[{"name": sk.main_skill, "level": self.gems.entry_level(sk.main_skill), "quality": GEM_QUALITY}], main=True,
                             fullDPS=True)
         elif kind == "passive":
             self.tree.require_source(source, next((a for k, s, a in self.ctx.granted_by.get(sk.main_skill, [])
@@ -1730,7 +1730,7 @@ class Search:
                 continue
             if name in self.ctx.gems:
                 names = [name] + (socketed if metas and name == metas[0] else [])
-                build.set_group(gems=[{"name": n, "level": GEM_LEVEL, "quality": GEM_QUALITY} for n in names],
+                build.set_group(gems=[{"name": n, "level": self.gems.entry_level(n), "quality": GEM_QUALITY} for n in names],
                                 label="required")
             elif grants := self.ctx.skill_source(name, sk.ascendancy):
                 # A skill only a passive or unique grants comes with its source. (SEARCHB49, POE2T37373: under the name
@@ -1965,7 +1965,7 @@ class Search:
             if fit:
                 build.set_group(index=main["index"], gems=gems.gem_list(names))
         for active in actives[:MECHANIC_TRIALS]:
-            group = build.set_group(gems=[{"name": active, "level": GEM_LEVEL, "quality": GEM_QUALITY}], label="required")
+            group = build.set_group(gems=[{"name": active, "level": gems.entry_level(active), "quality": GEM_QUALITY}], label="required")
             trials.append((build.score, "active", active))
             build.remove_group(group["index"])
         if not trials:
@@ -1981,7 +1981,7 @@ class Search:
             build.set_group(index=main["index"], gems=gems.gem_list(names))
             gems.required_supports.add(name)
         else:
-            build.set_group(gems=[{"name": name, "level": GEM_LEVEL, "quality": GEM_QUALITY}], label="required")
+            build.set_group(gems=[{"name": name, "level": self.gems.entry_level(name), "quality": GEM_QUALITY}], label="required")
         self.mechanic_notes[mechanic] = f"{name} ({kind}, the best-scoring of {len(trials)} tried)"
         return True
 
@@ -2125,7 +2125,7 @@ class Search:
         if main is None and sk.main_skill in ctx.gems:
             # (SEARCHD4: a free main-skill start on a skill the code lacks) its gem goes in as the main group; the
             # search's support rounds fill it
-            main = build.set_group(gems=[{"name": sk.main_skill, "level": GEM_LEVEL, "quality": GEM_QUALITY}], main=True,
+            main = build.set_group(gems=[{"name": sk.main_skill, "level": self.gems.entry_level(sk.main_skill), "quality": GEM_QUALITY}], main=True,
                                    fullDPS=True)["index"]
             notes.append(f"added {sk.main_skill} as the main skill (your code doesn't have it)")
         notes += fold_granted_twins(build)  # (GEM59, A51-20)
@@ -2218,7 +2218,7 @@ class Search:
         present = {g["name"] for group in build.groups() for g in group["gems"]}
         for name in ctx.request.require.skills:
             if name in ctx.gems and name not in present:
-                build.set_group(gems=[{"name": name, "level": GEM_LEVEL, "quality": GEM_QUALITY}], label="required")
+                build.set_group(gems=[{"name": name, "level": self.gems.entry_level(name), "quality": GEM_QUALITY}], label="required")
         for group in build.groups() if self.swap_locked else []:
             if group["gems"] and group["gems"][0]["name"] in self.swap_locked:
                 build.set_group(index=group["index"], set1=False, set2=True)
@@ -4443,7 +4443,8 @@ class Search:
 
     def _own_full_dps(self, names: list[str]) -> dict[str, float]:
         """{name: PoB's what-if Full DPS with it added as a Full DPS group of its own} (always on: a ranking only)."""
-        cases = [{"newGroup": [n], "level": GEM_LEVEL, "quality": GEM_QUALITY, "fullDPS": True} for n in names]
+        levels = gems_module.entry_levels(self.build, names)  # (SEARCHB50: as they would go in)
+        cases = [{"newGroup": [n], "level": levels[n], "quality": GEM_QUALITY, "fullDPS": True} for n in names]
         full = []
         for start in range(0, len(cases), 50):
             full += self.build.call("gemDeltas", cases=cases[start:start + 50], fields=["FullDPS"], fullDPS=True,

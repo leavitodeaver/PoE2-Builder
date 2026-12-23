@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from builder import clock
-from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS
+from builder.search.context import GEM_QUALITY, SUPPORT_SLOTS
 from builder.search.inner import Search, boss_config, boss_stats
 from builder.search.objective import Objective, main_dps
 
@@ -59,7 +59,7 @@ def greedy_supports(search: Search) -> None:
         best_score, best = max(zip((s for s, _ in scored), candidates), key=lambda x: x[0])
         if best_score <= build.score:
             return
-        build.set_group(index=group["index"], gems=[{"name": names[0], "level": GEM_LEVEL, "quality": GEM_QUALITY}]
+        build.set_group(index=group["index"], gems=[{"name": names[0], "level": search.gems.entry_level(names[0]), "quality": GEM_QUALITY}]
                         + [{"name": n} for n in names[1:] + [best]])
 
 
@@ -75,7 +75,7 @@ def baseline_task(engine: Any, report: Any, payload: dict, skeleton: dict) -> di
     build.boss_stats = boss_stats(search.ctx.request)
     build.call("setClass", className=sk.class_name, ascendancy=sk.ascendancy)
     build.call("setLevel", level=search.ctx.level)
-    build.set_group(gems=[{"name": sk.main_skill, "level": GEM_LEVEL, "quality": GEM_QUALITY}], main=True, fullDPS=True)
+    build.set_group(gems=[{"name": sk.main_skill, "level": search.gems.entry_level(sk.main_skill), "quality": GEM_QUALITY}], main=True, fullDPS=True)
     search.gems.add_required_supports()
     search.gear.setup()
     search.tree.choose_default_attribute(sk.main_skill)

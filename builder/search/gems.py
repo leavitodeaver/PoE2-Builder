@@ -707,6 +707,27 @@ def fill_stale_on() -> bool:
     return os.environ.get("POE2_SEARCH_FILL_STALE", "1") != "0"
 
 
+def entry_levels(build: Any, names: list[str]) -> dict[str, int]:
+    """(SEARCHB50) {skill gem: the level it goes in at} (Gems.entry_level), one engine call for the names not read yet."""
+    known = build.__dict__.setdefault("_entry_levels", {})
+    if missing := [n for n in dict.fromkeys(names) if n not in known]:
+        try:
+            found = build.call("gemRequirements", names=missing, maxLevel=GEM_LEVEL)["gems"]
+        except (KeyError, TypeError, AttributeError):  # (a stand-in build without the call)
+            found = {}
+        character = getattr(getattr(build, "ctx", None), "level", None)
+        for name in missing:
+            rows = found.get(name) or []
+            fits = [r["level"] for r in rows if character is None or r["levelRequirement"] <= character]
+            known[name] = max(fits, default=1) if rows else GEM_LEVEL
+    return {n: known[n] for n in names}
+
+
+def entry_level(build: Any, name: str) -> int:
+    """entry_levels for one gem."""
+    return entry_levels(build, [name])[name]
+
+
 def support_strict_on() -> bool:
     """(SEARCH70) Read at call time; "0" = the old rules (a tie kept in an empty socket, no dead-support pass)."""
     return os.environ.get(SUPPORT_STRICT_SWITCH, "1") != "0"
@@ -3172,6 +3193,14 @@ class Gems:
 
     # Persistent skills -------------------------------------------------------------------------
 
+    def entry_level(self, name: str) -> int:
+        """(SEARCHB50, FRESH1's D40, an OVERCOUNT below character level 90) The level a skill gem goes in at: the highest the
+        character's LEVEL allows, at most GEM_LEVEL. (The attributes come from the tree and the gear, which aren't there yet
+        when a build is set up: an attribute short is a requirement the search has to meet, as before.) Every skill went in at
+        level 20, which needs character level 90: at 30 a skill hit for x5 of what that character can use, and the search
+        ranked skills and supports on it."""
+        return entry_level(self.build, name)
+
     def usable_level(self, name: str) -> int | None:
         """The highest level of this gem the build's attributes and character level allow."""
         if name not in self._requirements:
@@ -4376,7 +4405,8 @@ class Gems:
         for meta in metas:
             if clock.now() > deadline:
                 break
-            cases = [{"newGroup": [meta, n], "level": GEM_LEVEL, "quality": GEM_QUALITY, "fullDPS": True} for n in spells]
+            levels = entry_levels(build, [meta, *spells])
+            cases = [{"newGroup": [meta, n], "level": min(levels[meta], levels[n]), "quality": GEM_QUALITY, "fullDPS": True} for n in spells]
             if not cases:
                 break
             full = []
@@ -4490,7 +4520,8 @@ class Gems:
         spells = self.meta_spells(present, left, usage)
         if not spells:
             return []
-        cases = [{"newGroup": [n], "level": GEM_LEVEL, "quality": GEM_QUALITY, "fullDPS": True} for n in spells]
+        levels = entry_levels(self.build, spells)
+        cases = [{"newGroup": [n], "level": levels[n], "quality": GEM_QUALITY, "fullDPS": True} for n in spells]
         full = []
         for start in range(0, len(cases), 50):
             full += self.build.call("gemDeltas", cases=cases[start:start + 50], fields=["FullDPS"], fullDPS=True,
@@ -5295,7 +5326,8 @@ class Gems:
         if not attacks:
             return False
         spare_floor = max(0, self.ctx.request.floors.spare_spirit or 0)
-        cases = [{"newGroup": [meta, n], "level": GEM_LEVEL, "quality": GEM_QUALITY, "fullDPS": True} for n in attacks]
+        levels = entry_levels(self.build, [meta, *attacks])
+        cases = [{"newGroup": [meta, n], "level": min(levels[meta], levels[n]), "quality": GEM_QUALITY, "fullDPS": True} for n in attacks]
         full = []
         for start in range(0, len(cases), 50):
             full += build.call("gemDeltas", cases=cases[start:start + 50], fields=["FullDPS", "SpiritUnreserved"],
