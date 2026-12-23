@@ -1585,6 +1585,7 @@ class Search:
         self.uptime_floor: dict[frozenset, list] = {}  # effects -> the floors' states' stats deltas (floor_without)
         self.gems.conditions = self.conditions
         self.assumptions = Assumptions(self.build)
+        self.build.objective.assumed = self.assumptions  # (SEARCHB49, djinn_main: each Command's own damage is in its notes)
         self.build.reassume = self.assumptions.apply  # item what-ifs a model reads get a real trial (Build.item_deltas)
         # (SEARCHB5, on the manager's loan of the gem_deltas path) support what-ifs a model values get a real trial
         # (Build.gem_deltas, POE2_SEARCH_GEM_RESCORE, off by default)

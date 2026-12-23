@@ -23,7 +23,7 @@ import re
 from collections.abc import Callable
 
 from builder.request.schema import DefenceStyle, Objective as Goal
-from builder.search import advice, boss_hits, flasks, involvement, recovery
+from builder.search import advice, boss_hits, djinn_main, flasks, involvement, recovery
 from builder.search import recovery as recovery_module  # (boss_recovery has a local named recovery)
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
@@ -1823,6 +1823,8 @@ class Objective:
                  {"computed outside PoB": total}) if total > 0 else {}
         owners = getattr(self, "added_owners", None) or {}
         per = inv.get("per") or {inv["main"]: inv}
+        if any(map(djinn_main.command, per)):  # (SEARCHB49: a required Command is credited with its own part)
+            owners = djinn_main.with_commands(owners, getattr(getattr(self, "assumed", None), "active", None))
         # (MAINRULE1: several named mains) the rows read once per main, joined: each row's weight per main
         primed = inv.get("primed") or []  # (MAINRULE4 row 1: involvement.primed_uptimes)
         return involvement.combine({m: involvement.entry_rows(self, stats, added, m, p.get("weights") or {},

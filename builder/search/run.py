@@ -40,6 +40,7 @@ from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT
 from builder.search import required_items  # (SEARCHD3)
 from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
+from builder.search import djinn_main  # (SEARCHB49: a djinn's Command a request names)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
 from builder.search.skeletons import (SCREEN_HELD, NoMainSkill, Skeleton, candidate_skills, central_hold, central_of, enumerate_skeletons, granted_candidates,
@@ -1163,7 +1164,7 @@ class Run:
         # its flag's variant line says so (required_skills_view) instead of a bare "No variant"
         tried = set(skills) | set(granted)
         for name in request_mains(self.request):
-            if name not in tried:
+            if djinn_main.centre(name) not in tried:
                 self.not_central[name] = central_hold(self.ctx, name) or (
                     "your request's other choices (minion damage, Spell / Attack, a required weapon) keep the screen to "
                     "other skills" if (minion_main or kinds or wielded) else "it isn't a skill the screen can set up")
@@ -1196,7 +1197,8 @@ class Run:
         # (MAINRULE3; POE2T35273, bt03: 9 of 683 setups screened in 480 s, and the required Skeletal Warrior never tried as
         # the central skill: 90 DPS delivered around Lunar Assault) the required skills' setups go first, in the draw's
         # order: a short run still tries every required skill as the central skill before the rest of the draw
-        mains_wanted = {n.lower() for n in request_mains(self.request)}
+        centres = djinn_main.centres(request_mains(self.request))  # (SEARCHB49: a djinn's Command is tried by its djinn)
+        mains_wanted = {n.lower() for n in centres}
         screen = ([s for s in screen if s.main_skill.lower() in mains_wanted]
                   + [s for s in screen if s.main_skill.lower() not in mains_wanted])
         named = sum(1 for s in screen if s.main_skill.lower() in mains_wanted)
@@ -1286,7 +1288,7 @@ class Run:
         ranked = rank_all(results)
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
         # (SEARCHB46 row 2) no damaging setup in time, and a skill the request names wasn't reached: the search goes on with it
-        unscreened = ([n for n in request_mains(self.request) if n in tried and n not in ranked][:SHORTLIST_SKILLS]
+        unscreened = ([n for n in centres if n in tried and n not in ranked][:SHORTLIST_SKILLS]
                       if live and SCREEN_TIMEOUT and not shortlist and not self.should_cancel()
                       and not self.payload["request"].get("seed_code") else [])
         if unscreened:
@@ -1301,7 +1303,7 @@ class Run:
             self.notes.append(f"{required_ranked[0]} (required) is also searched as the central skill (the one the build "
                               "is set up around), beside the screen's best, for its variant.")
         seen_mains = {n.lower() for n in ranked}
-        for name in request_mains(self.request):
+        for name in centres:
             if name in tried and name.lower() not in seen_mains and name not in self.not_central and name not in unscreened:
                 self.not_central[name] = (f"the skill screen's time ran out before it reached {name} ({screened} of "
                                           f"{len(screen)} setups screened); a longer search time tries it")
@@ -1874,7 +1876,9 @@ class Run:
         if found and gems:
             from builder.search.skeletons import is_button
 
-            found = trial_pick.required_use.must(found, gems, is_button)
+            # (SEARCHB49: a djinn whose Command the request names is the setup that uses it)
+            of = {djinn_main.centre(n) for n in request_mains(self.request) if djinn_main.command(n)}
+            found = trial_pick.required_use.must(found, gems, is_button) | {n for n in found if n in of}
         return {n.lower() for n in found}
 
     def with_required(self, kept: list[dict], ranked: list[dict]) -> list[dict]:

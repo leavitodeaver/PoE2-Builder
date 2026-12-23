@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from builder.data.rules import OFF_HAND_ITEMS, rules as game_rules
 from builder.request.constraints import main_skill as facts_main_skill, meta_socketed, presses
 from builder.request.schema import Offhand, WeaponSwap
-from builder.search import models, required_items
+from builder.search import djinn_main, models, required_items
 from builder.search.context import Context
 
 # Weapons a spell or minion caster might hold: (item type, sub-type; "" = plain caster staff)
@@ -985,8 +985,14 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
     if not ascendancies:
         problems.append(getattr(ctx, "ascendancy_conflict", None) or "no allowed ascendancy has passives to allocate")
     skeletons = []
-    for skill in skills:
+    for skill in dict.fromkeys(skills):
         found = skill_problems(ctx, skill)
+        if not found and (djinn := djinn_main.centre(skill)) != skill:
+            # (SEARCHB49 row 3) a djinn's Command: the build is set up around the djinn; the Command, a required skill,
+            # brings its own notable (Search.setup; skill_problems says when the request bans it)
+            if djinn in skills:
+                continue
+            skill, found = djinn, skill_problems(ctx, djinn)
         if found:
             problems += found
             continue
@@ -1124,7 +1130,7 @@ def granted_candidates(ctx: Context) -> list[str]:
     names = []
     for name in ctx.granted_by:
         gem = ctx.all_gems.get(name)
-        if name in ctx.gems or gem is None or gem.get("support") or "Meta" in (gem.get("skillTypes") or []):
+        if name in ctx.gems or gem is None or djinn_main.command(name) or gem.get("support") or "Meta" in (gem.get("skillTypes") or []):
             continue
         if name in ctx.compiled.filters.forbidden_gems or name in SCREEN_HELD or skill_problems(ctx, name):
             continue

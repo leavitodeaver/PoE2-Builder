@@ -29,6 +29,8 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+from builder.search import djinn_main
+
 DAMAGES = frozenset({"Attack", "Damage", "DamageOverTime", "SummonsTotem", "CreatesMinion"})
 TRAVEL = "Travel"
 MORE_THAN_A_MOVE = frozenset({"PerfectTiming", "ConsumesRage", "CanGainGlory", "CreatesGroundEffect"})
@@ -59,6 +61,9 @@ def must(required: Iterable[str], gems: dict[str, dict], pressed: Any) -> set[st
     is in the build, which the "Required skills" check reads."""
     found = set()
     for name in required:
+        if djinn_main.command(name):  # (SEARCHB49: PoB has no gem for a djinn's Command; all the modelled ones deal damage)
+            found.add(name)
+            continue
         gem = gems.get(name)
         types = _types(gem)
         if not gem or gem.get("support") or not types & DAMAGES or "Offering" in types or only_moves(types):
@@ -185,7 +190,8 @@ def unused(required: Iterable[str], gems: dict[str, dict], found: dict, idle: di
            central: str | None = None) -> dict[str, str]:
     """{required skill: why} for each that nothing uses. `idle`: the pressed ones the ledger gives no time
     (trial_pick.no_time); a triggered one isn't in it, so a trigger measured at 0 is added here."""
-    out = {}
+    required = list(required)
+    out = djinn_main.unused(required, found.get("own") or {})
     for skill in required:
         used, how = ways(skill, gems, found, shares, central)
         if used is False:
