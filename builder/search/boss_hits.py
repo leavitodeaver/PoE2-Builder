@@ -699,17 +699,19 @@ def type_taken(stats: dict) -> float:
 # light_stun_sizes, MECHD33); Sorcery Ward's barrier counts the hits carrying a covered part (kinds_share) and the
 # ailments on you the hits carrying their type (kind_hit; the type TAKEN, as PoB: type_parts' note, MEDIUM-LOW).
 SHIFT_FIELD = "DamageShift{}To{}"
+SHIFT_FIELDS = {s: {d: SHIFT_FIELD.format(s, d) for d in TYPES} for s in TYPES}
+_SHIFT_NAMES = tuple(name for row in SHIFT_FIELDS.values() for name in row.values())  # (the bridge's shiftFields: these 25)
 
 
 def shift_table(stats: dict) -> dict[str, dict[str, float]] | None:
     """{source: {destination: %}} from the bridge's DamageShift fields, None when the reading carries none (no shift)."""
-    if not any(k.startswith("DamageShift") for k in stats):
+    if stats.keys().isdisjoint(_SHIFT_NAMES):  # (PERF193: 25 look-ups; each of a reading's ~400 names was read before, 13 million)
         return None
     table = {}
     for s in TYPES:
         table[s] = {}
         for d in TYPES:
-            value = stats.get(SHIFT_FIELD.format(s, d))
+            value = stats.get(SHIFT_FIELDS[s][d])
             table[s][d] = number(value) if value is not None else (100.0 if s == d else 0.0)
     return table
 

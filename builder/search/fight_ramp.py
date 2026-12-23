@@ -22,9 +22,12 @@ fight, sustained row") Shared readers for states that BUILD UP during a fight, a
 """
 from __future__ import annotations
 
+import bisect
 import contextlib
 import contextvars
+import itertools
 import math
+import operator
 import os
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
@@ -1326,13 +1329,19 @@ def use_times(n: int, speed: float, cooldown: float = 0.0, stored: float = 0.0, 
     return [k / speed + fuse for k in range(1, n + 1)]
 
 
-def _landed(times: list[float], t: float) -> float:
+def _landed(times: list[float], t: float, rising: bool = False) -> float:
     """Uses landed by t on the line through (0, 0) and each (times[k], k + 1), less half a use (the expected point the
-    pool falls inside a use), at least 0."""
+    pool falls inside a use), at least 0. rising: the times are known to be in order, so the use t falls in is found by
+    halving, not by walking the list (PERF193: up to 4,002 uses, ~60 times per solve: 3 of 63 processor seconds)."""
     if t <= 0 or not times:
         return 0.0
+    if rising and t <= times[-1]:
+        k = bisect.bisect_left(times, t)  # (the first use at or after t: the walk's own stop)
+        before = times[k - 1] if k else 0.0
+        span = times[k] - before
+        return max(0.0, (float(k) + (t - before) / span if span > 0 else float(k + 1)) - 0.5)
     prev_t, prev_k = 0.0, 0.0
-    for k, when in enumerate(times, start=1):
+    for k, when in enumerate(() if rising else times, start=1):  # (rising: t is past the last use)
         if t <= when:
             span = when - prev_t
             line = prev_k + (t - prev_t) / span if span > 0 else float(k)
@@ -1352,6 +1361,7 @@ def uses_kill_time(pool: float, per_use: float, times: list[float], dot: float, 
     banked on the walk-in) + `opener` (RAMP10: side Invocations' banks; a function of t, or an amount from the fight's
     first moment) reaches `pool`."""
     first = times[0] if times else 0.0
+    rising = all(map(operator.le, times, itertools.islice(times, 1, None)))
 
     def done(t: float) -> float:
         on = max(0.0, t - first)
@@ -1361,7 +1371,7 @@ def uses_kill_time(pool: float, per_use: float, times: list[float], dot: float, 
         # of the first use before it landed, so a use worth twice the pool killed at half its landing time, and one
         # landing at t <= 0 (the arrival gap's lead) killed at t = 0+: the solve's floor, 8.9e-16 s, and the factor
         # pool / steady / T at 2 x 10^14)
-        main = per_use * _landed(times, t) if times and t >= first else 0.0
+        main = per_use * _landed(times, t, rising) if times and t >= first else 0.0
         return (main + dot * on + poisoned + other * t + (burst if times and t >= first else 0.0)
                 + (opener(t) if callable(opener) else opener if t > 0 else 0.0))
 
