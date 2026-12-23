@@ -221,3 +221,23 @@ def test_a_stand_in_assumptions_with_no_build_applies_plainly():
     stand_in = SimpleNamespace(apply=lambda: calls.append(1) or False)
     assert rest_skip.apply(stand_in) is False and calls == [1]
     assert rest_skip.repeat_is_noop(stand_in) is False
+
+
+@pytest.mark.parametrize("name", ["box_shares", "box_stats"])
+def test_a_changed_box_share_is_no_repeat(name):
+    """(MECHR66; TRAIN191A's find) build.box_shares / box_stats are functions: what they answer counts, not their name."""
+    told = {"conditionCritRecently": 0.4}
+
+    def moves(a):
+        told["conditionCritRecently"] = 0.6
+        return False
+    a = FakeAssumptions([quiet, moves, quiet])
+    setattr(a.build, name, lambda: types.MappingProxyType(told))
+    rest_skip.apply(a)
+    assert rest_skip.repeat_is_noop(a)  # (the same shares: still a repeat, so the skip keeps its speed)
+    told["conditionCritRecently"] = 0.5  # (moved between two passes)
+    assert not rest_skip.repeat_is_noop(a)
+    rest_skip.apply(a)  # (moved during the pass)
+    assert not rest_skip.repeat_is_noop(a)
+    rest_skip.apply(a)
+    assert rest_skip.repeat_is_noop(a)

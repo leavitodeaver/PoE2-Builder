@@ -47,6 +47,10 @@ SKIP_ATTRS = frozenset({"engine", "ctx", "report", "lua"})
 # raises commits, so the next apply refills it under a new key. assumptions.minion_cache: (a key of the groups, lines and
 # config, the useRates rows) (Assumptions' minion rows); a switched config box re-keys it.
 KEYED = frozenset({("build", "_model_texts"), ("assumptions", "minion_cache")})
+# (MECHR66; TRAIN191A's find) functions on the build whose ANSWER an apply reads (ROLES14: the boxes' found uptimes and the
+# conditions' share stats, for the cost cap's part-time regeneration). A function's own fingerprint is its name, so what
+# it answers is compared too: a share moved after the last apply (fight_ramp.ramp_boxes, floored_counts.split) shows.
+ANSWERS = ("box_shares", "box_stats")
 _PLAIN = (type(None), bool, int, float, complex, str)
 _IMMUTABLE = (bytes, range, re.Pattern, pathlib.PurePath, enum.Enum)
 
@@ -136,6 +140,9 @@ def state(assumptions: Any) -> dict[str, str] | None:
                     parts[f"{owner}.{k}.value"] = _digest(v[1])
                 else:
                     parts[f"{owner}.{k}"] = _digest(v)
+        for k in ANSWERS:
+            if callable(answer := getattr(build, k, None)):
+                parts[f"build.{k}()"] = _digest(answer())
     except Unknown:
         return None
     ctx = getattr(build, "ctx", None)
