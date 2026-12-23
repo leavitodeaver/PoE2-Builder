@@ -21006,7 +21006,7 @@ HERALD_CHAYULA_ENTRY = "model-pbexport8-herald-of-chayula-explosion"
 HERALD_CHAYULA_PER_DECAY = 1.0  # skill_deal_X_chaos_damage_per_decay_consumed (HeraldOfChayulaExplosionPlayer, 1.0)
 # (MECHR65 row 3, a large UNDERCOUNT: MECHR63's question to RESEARCH) The explosion takes the build's damage modifiers.
 # Its set is an ordinary Attack Hit with a base of its own: it holds global_always_hit, is_area_damage and the skill's own
-# critical chance (7% in the 1.0 file and on poe2db, 22 Dec 2026); the text rules out the WEAPON's damage only ("Explosion
+# critical chance (14%: see below); the text rules out the WEAPON's damage only ("Explosion
 # damage is not based on Weapon Damage"), and no line of the set, the skill or KeywordPopups Decay shields it from modifiers
 # (checked: herald_of_chayula.lua's every text, HeraldOfChayulaPlayer's both sets, 1.0.0 to 1.0.0C notes; poe2db's
 # card, whose support list holds the crit and "Skills that Hit" supports). Players see it critically hit and Ignite through
@@ -21027,6 +21027,11 @@ HERALD_CHAYULA_PER_DECAY = 1.0  # skill_deal_X_chaos_damage_per_decay_consumed (
 #   Decay banked for ~8 s by Blade Vortex (its counter shows at most 32 blades, 7 hits each at its level 14: a few hundred
 #   hits). At 1 damage a Decay the smaller hit needs 11,000 hits; even with the boss taking double and twice the Decay a hit,
 #   about 2,800. So the bare reading is out of reach (the hits aren't counted one by one: a bound, not a multiplier).
+# - Its critical chance is 14%, not the 7.00% every tooltip's header shows (poe2db, both videos): the game stores an additional
+#   part's value as a difference from the gem's first part (PoB's exporter, Export/Scripts/skills.lua 543-544, adds them: 7 + 7;
+#   Snap's Fire part is a negative one). ExileAtlas, youtube fk2KlFT-3mM (16 Dec 2026), 0-18 s, shows the creator's tooltip at
+#   87.34%, and 97.68% with one more jewel: 22% x 3.97 and x 4.44 to the last digit, 22% = 14% + Apocalypse's +8% for
+#   Herald Skills; 7%, 14% or 15% as the base gives no whole number of percent increased.
 # - The game's own text: BuffDefinitions herald_of_chayula "explode dealing [Chaos] [Attack] Damage"; the gem's tags Attack,
 #   AoE, Chaos, Herald. Which single lines apply is read from these, not measured one by one: MEDIUM-HIGH for each.
 HERALD_EXPLOSION_MODS = os.environ.get("POE2_HERALD_EXPLOSION_MODS", "1") != "0"
