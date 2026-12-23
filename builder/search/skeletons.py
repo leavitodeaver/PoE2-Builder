@@ -9,6 +9,7 @@ import os
 from dataclasses import asdict, dataclass, replace
 
 from builder.data.rules import OFF_HAND_ITEMS, rules as game_rules
+from builder.preview import weapon_rule
 from builder.request.constraints import main_skill as facts_main_skill, meta_socketed, presses
 from builder.request.schema import Offhand, WeaponSwap
 from builder.search import djinn_main, models, required_items
@@ -132,6 +133,13 @@ def weapon_archetypes(ctx: Context, skill: str, weapon_unique: str | None = None
         if not archetypes and not problems:
             what = "a Shield" if needed == {"Shield"} else f"a second weapon ({' or '.join(sorted(needed))})"
             problems.append(f"{skill} needs {what} in the off hand, and no weapon setup the request allows holds one")
+    # (SEARCHB49, AUDIT110 A67-570) a skill whose own row names the weapon sets it takes (Cyclone: a Two Hand Sword, or two One Hand
+    # Swords): 81 of its 135 setups held a pair it can't use (a One Hand Sword with a Shield, Focus or Sceptre), each scored for a 0
+    if rule := weapon_rule.rule_of(skill):
+        kept = [a for a in archetypes if weapon_rule.allowed(rule, [t for t in (a[0], a[2]) if t])]
+        if archetypes and not kept and not problems:
+            problems.append(f"{skill} needs {weapon_rule.said(rule)}, and no weapon setup the request allows holds that")
+        archetypes = kept
     off = None if swap else owned_in(ctx, "Weapon 2")
     if off is not None and archetypes:  # (SEARCHB3) the user's own off hand fixes it
         archetypes = [a for a in archetypes if a[2] == off.type]
@@ -475,6 +483,9 @@ def usable_with(gem: dict, weapon: str | None, offhands: tuple[str, ...] | None 
     needed = off_hand_needed(gem)
     if needed is not None and offhands is not None and not needed & set(offhands):
         return False
+    if offhands is not None and (rule := weapon_rule.rule_of(gem.get("name") or "")) \
+            and not weapon_rule.allowed(rule, [t for t in (weapon, *offhands) if t]):
+        return False  # (SEARCHB49, A67-570: Cyclone's pair of Swords)
     types = gem.get("weaponTypes") or []
     if not types:
         return True
