@@ -52,6 +52,10 @@ NEEDS_TEXT = (
     (re.compile(r"under the Culling Strike Threshold", re.I), "the boss under the Culling Strike threshold"),
 )
 CHARGES = ("Power", "Frenzy", "Endurance")
+# (SEARCHB49, POE2T37375: 211 screened setups) Types and words of a skill whose damage its own types don't name: Black Powder Blitz,
+# Ice-Tipped Arrows and Shadow Illusion ranked 1,146 / 788 / 664 there with none of DAMAGES. For an order or a trial, never a verdict.
+MAY_DEAL = DAMAGES | {"Triggers", "CommandsMinions"}
+MAY_DEAL_TEXT = re.compile(r"\b(?:damag|explo|trigger|deal|erupt|detonat|slam|combust|blades fall)", re.I)
 # The skills that read 0 there though nothing they name is missing, or whose damage stood under another name (POE2T37307, 22 Dec
 # 2026): their 0 is as likely the tool's as the build's, so it is said as "can't tell". Any other skill read above 0 alone in the
 # same bare setup or names what it needs, so its 0 is the build's own and fails. (Cyclone's 0 there was its weapons': AUDIT110, POE2T37355.)
@@ -73,6 +77,11 @@ def _number(value: Any) -> float:
     except (TypeError, ValueError):
         return 0.0
     return got if got == got else 0.0
+
+
+def may_deal_damage(gem: dict | None) -> bool:
+    """(MAY_DEAL's note) Its game types or its own text speak of damage; a skill the data doesn't know counts as one that may."""
+    return gem is None or bool(_types(gem) & MAY_DEAL or MAY_DEAL_TEXT.search(str(gem.get("description") or "")))
 
 
 def only_moves(types: set[str]) -> bool:

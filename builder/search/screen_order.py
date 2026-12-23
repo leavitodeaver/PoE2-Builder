@@ -287,6 +287,25 @@ def order(setups: list, skill_of, ctx: Any, ascendancy: str | None, seed: int = 
     return [setups[i] for i in led], rel
 
 
+# (SEARCHB49; POE2T37298, THE USER's Ice Shot request) 2 of the 7 setups that run had time to screen were built around a buff with no
+# damage of its own (Mana Remnants, Powered by Verisium). Such setups are drawn after all the others, never dropped. Over all 211
+# setups of that request (POE2T37375) the rule puts 54 last (1,128 of 5,380 s); the best of them ranked 226, the 14th best of all 625.
+# POE2_SEARCH_SCREEN_DAMAGE_FIRST=0: mixed in, as before
+DAMAGE_FIRST = os.environ.get("POE2_SEARCH_SCREEN_DAMAGE_FIRST", "1") != "0"
+
+
+def damage_first(setups: list, skill_of, gems: dict[str, dict]) -> list:
+    """(DAMAGE_FIRST's note) The setups whose main skill may deal damage (required_use.may_deal_damage), then the others, each in the
+    order they came."""
+    from builder.search.required_use import may_deal_damage
+
+    if not DAMAGE_FIRST:
+        return list(setups)
+    last = [s for s in setups if not may_deal_damage(gems.get(skill_of(s)))]
+    held = {id(s) for s in last}
+    return [s for s in setups if id(s) not in held] + last
+
+
 def _by_data(setups: list, skill_of, ctx: Any, ascendancy: str | None, seed: int, rel: dict[str, float] | None,
              code: str | None, weapon_of) -> tuple[list[int] | None, dict[str, float]]:
     """The setups' places in the data's order (None: the data says nothing of any of them), and each skill's relevance."""

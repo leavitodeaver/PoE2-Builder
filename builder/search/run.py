@@ -1200,7 +1200,8 @@ class Run:
         centres = djinn_main.centres(request_mains(self.request))  # (SEARCHB49: a djinn's Command is tried by its djinn)
         mains_wanted = {n.lower() for n in centres}
         screen = ([s for s in screen if s.main_skill.lower() in mains_wanted]
-                  + [s for s in screen if s.main_skill.lower() not in mains_wanted])
+                  + screen_order.damage_first([s for s in screen if s.main_skill.lower() not in mains_wanted],
+                                              lambda s: s.main_skill, getattr(self.ctx, "any_gems", None) or self.ctx.gems))
         named = sum(1 for s in screen if s.main_skill.lower() in mains_wanted)
         # (SEARCHB46 row 2) in real time each worker's first setups come back one by one, and their builds are kept
         # (screen_first); the gates' clock keeps its chunks

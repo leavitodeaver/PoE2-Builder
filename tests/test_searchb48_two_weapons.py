@@ -44,7 +44,7 @@ def test_a_required_prowess_gets_two_swords():
         assert s.offhand == SWORD or (s.swap and s.swap_weapon == SWORD and s.swap_offhand == SWORD), (s.label, s.offhand, s.swap)
     assert any(s.offhand == SWORD and not s.swap for s in found)
     _, plain, _ = skeletons_of(require={"skills": ["Cyclone"]})
-    assert {s.offhand for s in plain} == {SWORD, SCEPTRE} and not any(s.swap for s in plain)  # (nothing else changes)
+    assert {s.offhand for s in plain} == {SWORD} and not any(s.swap for s in plain)  # (AUDIT110 A67-570: a Sceptre can't hold Cyclone)
 
 
 def test_with_no_weapon_swap_only_the_two_swords_are_left():

@@ -8857,6 +8857,28 @@ def charge_blocked_only(blocked: list[str]) -> bool:
         str(b).rstrip().endswith("charges per use") for b in blocked)
 
 
+# (SEARCHB49; POE2T37298 / 37375, THE USER's Ice Shot request) The feeder trial's 60 s went to 25 of 211 screened setups, which took nearly
+# half of the screen's time (about 12 s a setup without it); in the real run two such setups took 199 of its 298 s, and 7 of 211 got a
+# reading. Most were buffs with no damage of their own (Mana Remnants, Grim Feast ...), which rose by the feeder's own damage, or
+# spells that read an Infusion as a bonus and dealt damage without one (Fireball, Arc, Comet ...). Those rank as they stand; the
+# trial stays for a skill that may deal damage and reads 0, and for every other starved state. The search's own feeder steps are unchanged.
+# POE2_SEARCH_SCREEN_FEED_NEEDED=0: every starved setup, as before
+SCREEN_FEED_NEEDED = os.environ.get("POE2_SEARCH_SCREEN_FEED_NEEDED", "1") != "0"
+
+
+def screen_feed_pays(search: "Search", states: Any) -> bool:
+    """(SCREEN_FEED_NEEDED's note) Whether a screened setup starved of `states` gets the feeder trial."""
+    from builder.search import required_use
+
+    stats = getattr(search.build, "stats", None)
+    if not SCREEN_FEED_NEEDED or stats is None:  # (a stand-in build: as before)
+        return True
+    if main_dps(stats) > 0:
+        return bool(set(states) - {"Infusion"})
+    gem = (getattr(search.ctx, "any_gems", None) or search.ctx.gems).get(search.skeleton.main_skill)
+    return required_use.may_deal_damage(gem)
+
+
 def screen_feeder(search: "Search", seconds: float = None) -> dict:
     """(GEMR24, FREE_MAIN_FEEDERS) A screened setup whose main reads a state nothing in it makes (starved_reads: the
     setup's own main when the request names none) tries its best feeder (starved_finish, kept only if the score rises,
@@ -8865,8 +8887,11 @@ def screen_feeder(search: "Search", seconds: float = None) -> dict:
     if not FREE_MAIN_FEEDERS or not STARVED_SOURCES:
         return {}
     try:
-        if not Search.starved_reads(search):
+        states = Search.starved_reads(search)
+        if not states:
             return {}
+        if not screen_feed_pays(search, states):
+            return {"not_fed": sorted(states)}
         search.starved_finish(clock.now() + (FREE_MAIN_FEEDER_SECONDS + (STARVED_CHAIN_SECONDS if STARVED_CHAINS else 0.0)
                                              if seconds is None else seconds))
     except Exception as error:  # (Cancelled goes up: the screen keeps its partial reading)
