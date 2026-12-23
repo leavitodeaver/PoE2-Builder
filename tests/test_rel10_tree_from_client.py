@@ -24,7 +24,10 @@ class Fake(T.Client):
                       for g, n in nodes.items()}
         self.rows = {g: {"Id": f"id{g}", "Name": n[4], **n[6]} for g, n in nodes.items()}
         self.texts = {g: n[5] for g, n in nodes.items()}
-        self.ascendancies, self.unrendered = {}, {}
+        self.ascendancies, self.unrendered, self.tables = {}, {}, {}
+
+    def table(self, name):
+        return self.tables.get(name, [])
 
     def values(self, gid):
         return {}
@@ -86,6 +89,47 @@ def test_a_patch_s_changes_are_carried_and_the_rest_stays_ggg_s():
     assert ggg == export(old)  # (the source is not written on)
 
 
+def _choices(line, name="Path", points=0):
+    """The build with a row that is no node: 9, a choice of the Hub (node 1)."""
+    c = Fake(copy.deepcopy(OLD))
+    c.rows[9] = {"Id": "id9", "Name": name, "SkillPointsGranted": points}
+    c.texts[9] = [line]
+    return c
+
+
+def test_a_changed_choice_or_class_version_is_carried_and_said():
+    # (AUDIT111 A67-579) one of these rows changed on purpose: the list of changes stayed empty
+    old = _choices("+1 to Level")
+    ggg = export(old)
+    ggg["skillOverrides"] = {"9": {"id": "id9", "skill": 9, "name": "Path", "stats": ["+1 to [Level|Level]"]}}
+    ggg["nodes"]["1"]["variantEffects"] = [{"effect": 9, "stats": ["+1 to [Level|Level]"]}]
+    assert T.patch(ggg, old, _choices("+1 to Level")) == (ggg, [])
+    tree, log = T.patch(ggg, old, _choices("+2 to Level", "Road", 4))
+    row = tree["skillOverrides"]["9"]
+    assert (row["stats"], row["name"], row["grantedPassivePoints"]) == (["+2 to Level"], "Road", 4)
+    assert tree["nodes"]["1"]["variantEffects"] == [{"effect": 9, "stats": ["+2 to Level"]}]
+    assert len(log) == 3 and all("choice / class version 9" in x for x in log)
+    ggg["nodes"]["1"]["variantEffects"][0]["stats"] = ["Level up"]  # (its own words for the choice: said, left alone)
+    tree, log = T.patch(ggg, old, _choices("+2 to Level"))
+    assert tree["nodes"]["1"]["variantEffects"][0]["stats"] == ["Level up"] and any("CHECK BY HAND 9" in x for x in log)
+
+
+def test_a_changed_class_version_table_is_said():
+    old, new = Fake(OLD), Fake(OLD)
+    old.tables = {"ClassPassiveSkillOverrides": [{"_index": 0, "From": 1, "To": 9}]}
+    new.tables = {"ClassPassiveSkillOverrides": [{"_index": 0, "From": 2, "To": 9}, {"_index": 1, "From": 1, "To": 9}]}
+    _, log = T.patch(export(old), old, new)
+    assert log == ['  CHECK BY HAND + ClassPassiveSkillOverrides {"From": 2, "To": 9}']
+
+
+def test_a_link_the_game_dropped_before_the_old_build_goes_too():
+    dropped = copy.deepcopy(OLD)
+    dropped[2] = (*OLD[2][:3], {}, *OLD[2][4:])  # both builds lack 2 -> 3; GGG's export still shows it
+    tree, log = T.patch(export(Fake(OLD)), Fake(dropped), Fake(copy.deepcopy(dropped)))
+    assert tree["nodes"]["2"]["out"] == [] and tree["nodes"]["3"]["in"] == [] and "connections" not in tree["nodes"]["2"]
+    assert len(log) == 1 and log[0].startswith("LINK - 2 Left -> 3 Right") and "since GGG's export" in log[0]
+
+
 def test_an_arc_s_centre_is_one_arc_radius_from_both_ends():
     c = Fake(OLD)
     arc = c.connection(2, 3)
@@ -107,6 +151,19 @@ def test_the_client_s_files_give_ggg_s_1_0_0_export():
     for field in ("missing", "name", "id", "icon", "orbit", "orbitIndex", "xy", "arc", *T.FLAGS, *T.GRANTS):
         assert not count[field], field
     assert count["link"] <= 1 and count["stats"] <= 90  # (65 "Grants Skill" / points lines, 20-odd reworded since)
+    assert count["choices / class versions"] > 250 and count["choice / class version"] <= 33  # (the same two reasons)
+
+
+@pytest.mark.skipif(not (EXPORT.is_file() and (GAME / "tables" / "PassiveSkills.json").is_file()),
+                    reason="no game export / GGG tree in data/")
+def test_the_real_export_loses_the_one_link_the_live_game_no_longer_has():
+    ggg = json.loads(EXPORT.read_text(encoding="utf-8"))
+    client = T.Client(GAME)
+    tree, log = T.patch(ggg, client, client)
+    assert [x[:24] for x in log] == ["LINK - 37084 Two Handed "] and "58815" in log[0]
+    assert "58815" not in tree["nodes"]["37084"]["out"] and "37084" not in tree["nodes"]["58815"]["in"]
+    changed = {k for k in ggg["nodes"] if tree["nodes"][k] != ggg["nodes"][k]}
+    assert changed == {"37084", "58815"} and tree["skillOverrides"] == ggg["skillOverrides"]
 
 
 def test_a_result_on_the_interim_tree_says_so(monkeypatch):

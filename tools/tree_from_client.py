@@ -8,8 +8,11 @@ for and the new build, so every node the patch didn't touch stays GGG's own:
     python -X utf8 tools/tree_from_client.py check 27491293              # how well the client's files give GGG's export
     python -X utf8 tools/tree_from_client.py make 27491293 <new build>   # data/ggg-tree/1.0.1-client-<build>/data.json
 
-`make` prints every changed node and what it couldn't carry (an option node's own lines). GGG's own export replaces this
-one as soon as it is out: builder/pob/tree10.py's SOURCE_10 names the folder used.
+`make` prints every changed node, every changed row that is no node of its own (the choices inside a choice node, the class
+versions of a node: GGG's skillOverrides; (REL11, AUDIT111 A67-579) before, a change there was carried nowhere and said
+nowhere), and what it couldn't carry. A link of GGG's export that the new build no longer has is dropped, whenever the game
+dropped it (37084 - 58815 went in the 16 December patch, before the build we compare with). GGG's own export replaces this
+one as soon as it is out: builder/pob/tree10.py names the folder used.
 """
 from __future__ import annotations
 
@@ -34,6 +37,7 @@ STRAIGHT = 2147483647  # a link drawn straight although both nodes share an orbi
 FLAGS = {"isNotable": "IsNotable", "isKeystone": "IsKeystone", "isJewelSocket": "IsJewelSocket",
          "isMastery": "IsJustIcon", "isGenericAttribute": "IsAttribute", "isAscendancyStart": "IsAscendancyStartingNode",
          "isFree": "IsFree", "isMultipleChoiceOption": "IsMultipleChoiceOption"}
+POINTS = {"grantedPassivePoints": "SkillPointsGranted", "weaponPassivePointsGranted": "WeaponPointsGranted"}
 FILES = ("passive_skill_stat_descriptions.csd", "stat_descriptions.csd")
 GRANTS = S, D, I = ("grantedStrength", "grantedDexterity", "grantedIntelligence")
 ATTRIBUTE_GRANTS = {"base_strength": (S,), "base_dexterity": (D,), "base_intelligence": (I,),
@@ -90,9 +94,9 @@ class Client:
         r = RADII[n["radius"]]
         return round(n["x"] + r * math.sin(angle), 2), round(n["y"] - r * math.cos(angle), 2)
 
-    def node(self, gid: int) -> dict:
-        row, place = self.rows.get(gid) or {}, self.graph[gid]
-        x, y = self.xy(gid)
+    def facts(self, gid: int) -> dict:
+        """The passive itself, wherever it sits (a choice or a class version sits nowhere of its own)."""
+        row = self.rows.get(gid) or {}
         out = {"id": row.get("Id", ""), "skill": gid, "name": row.get("Name", ""),
                "icon": (row.get("Icon_DDSFile") or "").replace(".dds", ".png")}
         out.update({ours: True for ours, theirs in FLAGS.items() if row.get(theirs)})
@@ -101,8 +105,17 @@ class Client:
         for stat, value in self.values(gid).items():
             for ours in ATTRIBUTE_GRANTS.get(stat, ()) if value else ():
                 out[ours] = out.get(ours, 0) + value
-        out.update({"stats": self.lines(gid), "orbit": place["radius"], "orbitIndex": place["position"], "x": x, "y": y})
-        return out
+        out.update({ours: row[theirs] for ours, theirs in POINTS.items() if row.get(theirs)})
+        return {**out, "stats": self.lines(gid)}
+
+    def node(self, gid: int) -> dict:
+        place, (x, y) = self.graph[gid], self.xy(gid)
+        return {**self.facts(gid), "orbit": place["radius"], "orbitIndex": place["position"], "x": x, "y": y}
+
+    def versions(self) -> dict[tuple[str, str], object]:
+        """{(table, row): the row without its number}: which class or ascendancy has its own version of which node."""
+        return {(t, json.dumps({k: v for k, v in r.items() if k != "_index"}, sort_keys=True)): r["_index"]
+                for t in ("ClassPassiveSkillOverrides", "AscendancyPassiveSkillOverrides") for r in self.table(t)}
 
     def connection(self, gid: int, other: int) -> dict | None:
         """GGG's `connections` entry of a curved link: the arc's orbit and its centre; None for a plain one."""
@@ -159,6 +172,12 @@ def compare(client: Client, ggg: dict) -> tuple[Counter, dict[str, list]]:
             if (a is None) != (b is None) or a and (a["orbit"] != b["orbit"] or any(
                     abs(a.get(k, 0) - b.get(k, 0)) > 2 for k in ("orbitX", "orbitY"))):
                 bad("arc", gid, other, client.graph[gid]["links"][int(other)], a, b)
+    for key, row in (ggg.get("skillOverrides") or {}).items():
+        count["choices / class versions"] += 1
+        mine = client.facts(int(key))
+        ours, theirs = ([plain(t) for s in r.get("stats") or [] for t in s.split("\n")] for r in (mine, row))
+        if (mine["id"], mine["name"]) != (row.get("id"), row.get("name")) or sorted(ours) != sorted(theirs):
+            bad("choice / class version", int(key), row.get("name"), mine["name"], ours, theirs)
     return count, examples
 
 
@@ -194,7 +213,7 @@ def patch(ggg: dict, old: Client, new: Client) -> tuple[dict, list[str]]:
             else:
                 node.pop(field, None)
             if field == "stats" and node.get("variantEffects"):
-                log.append(f"  CHECK BY HAND {name(gid)}: an option node; its options' own lines are GGG's old ones")
+                log.append(f"  CHECK BY HAND {name(gid)}: a choice node; its choices' own rows are compared below")
     # links: the pairs that differ between the builds, or whose nodes moved (GGG hides a few links the client has)
     fresh_ids = wanted - shown
     moved = {g for g in wanted & shown if old.xy(g) != new.xy(g)}
@@ -222,6 +241,15 @@ def patch(ggg: dict, old: Client, new: Client) -> tuple[dict, list[str]]:
                 node["connections"] = arcs
             if (other in was) != (other in now):
                 log.append(f"LINK {'+' if other in now else '-'} {name(gid)} -> {name(other)}")
+    for gid in sorted(wanted):  # GGG's links the game dropped before the old build
+        node, links = nodes[str(gid)], new.graph[gid]["links"]
+        for key in [o for o in node.get("out", []) if int(o) not in links and int(o) in new.graph]:
+            node["out"].remove(key)
+            nodes[key]["in"] = [o for o in nodes[key].get("in", []) if o != str(gid)]
+            if arcs := [c for c in node.pop("connections", []) if c["to"] != key]:
+                node["connections"] = arcs
+            log.append(f"LINK - {name(gid)} -> {name(int(key))} (dropped since GGG's export, before the old build)")
+    options(out, old, new, log, name)
     for node in nodes.values():  # links to a node that is gone
         for side in ("out", "in"):
             node[side] = [o for o in node.get(side, []) if o in nodes]
@@ -235,6 +263,36 @@ def patch(ggg: dict, old: Client, new: Client) -> tuple[dict, list[str]]:
         if gid in wanted and stats != old.unrendered.get(gid):
             log.append(f"  NO TEXT {name(gid)}: {stats}")
     return out, log
+
+
+def options(out: dict, old: Client, new: Client, log: list[str], name) -> None:
+    """GGG's skillOverrides (the choices of a choice node, the class versions of a node) and the lines a choice node shows
+    for each choice: what differs between the builds is carried and said; which class has which version is only said."""
+    rows, shown = out.get("skillOverrides") or {}, {}
+    for node in out["nodes"].values():
+        for choice in node.get("variantEffects") or []:
+            shown.setdefault(int(choice["effect"]), []).append(choice)
+    for gid in sorted({int(k) for k in rows} | set(shown)):
+        before, fresh = old.facts(gid), new.facts(gid)
+        if gid not in new.rows:
+            log.append(f"  CHECK BY HAND choice / class version {name(gid)}: its row is gone")
+            continue
+        for field in sorted(f for f in set(fresh) | set(before) if fresh.get(f) != before.get(f)):
+            log.append(f"CHANGED choice / class version {name(gid)} {field}: {before.get(field)!r} -> {fresh.get(field)!r}")
+            for row in [rows[str(gid)]] if str(gid) in rows else []:
+                if field in fresh:
+                    row[field] = fresh[field]
+                else:
+                    row.pop(field, None)
+            for choice in shown.get(gid, []) if field == "stats" else []:
+                if [plain(t) for t in choice.get("stats") or []] == [plain(t) for t in before["stats"]]:
+                    choice["stats"] = list(fresh["stats"])
+                elif choice.get("stats"):
+                    log.append(f"  CHECK BY HAND {name(gid)}: the choice node shows {choice['stats']}")
+    was, now = old.versions(), new.versions()
+    for sign, there, other in (("-", was, now), ("+", now, was)):
+        for table, row in sorted(set(there) - set(other)):
+            log.append(f"  CHECK BY HAND {sign} {table} {row}")
 
 
 def regroup(out: dict, ggg: dict, new: Client) -> None:
