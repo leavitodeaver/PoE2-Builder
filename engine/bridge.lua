@@ -13846,6 +13846,11 @@ end
 -- of its own at args.level, taken out again. The set is given PoB's nonWeaponAttack flag for the calculation (Attack and
 -- Area modifiers apply, no weapon damage) and the base after initEnv. Gives AverageDamage, CritChance (or reason). Every
 -- change is put back, as setRates' are.
+-- (MECHR66 row 1) and `ignite`, the Ignite ONE such hit leaves: its DPS on the boss (PoB's IgniteDPS with one Ignite standing,
+-- so neither the set's attack rate nor over-stacked crits are in it), its seconds, its chance at this amount, the Magnitude
+-- multiplier, what the boss takes of it, and how many Ignites count at once. No weapon condition is set on this hit, so an
+-- "Attacks with this Weapon" / "with this weapon" line isn't in it; `weapon` is what the Magnitude would be multiplied by if
+-- the hit counted as that weapon's own (the better hand; 1 without such a line): persist_press.explosion_ignite's second reading.
 function bridge.flatHitOf(args)
 	local calcs = require("Modules.CalcBase")
 	local list, saved = build.skillsTab.socketGroupList, build.mainSocketGroup
@@ -13905,6 +13910,8 @@ function bridge.flatHitOf(args)
 			main.skillModList:NewMod(args.kind .. bound, "BASE", tonumber(args.amount) or 0, "Bridge flat hit", 0,
 				KeywordFlag.Attack)
 		end
+		env.enemyDB:NewMod("Multiplier:IgniteStacks", "BASE",
+			1 - (env.enemyDB:Sum("BASE", nil, "Multiplier:IgniteStacks") or 0), "Bridge flat hit")
 		calcs.perform(env, true)
 		for _, field in ipairs({ "AverageDamage", "CritChance", "HitChance" }) do
 			if type(env.player.output[field]) == "number" then
@@ -13912,6 +13919,22 @@ function bridge.flatHitOf(args)
 			end
 		end
 		row.parts = bridge.flatHitParts(env, main, args.kind)
+		row.ignite = { }
+		for name, field in pairs({ dps = "IgniteDPS", duration = "IgniteDuration", chance = "IgniteChancePerHit",
+				magnitude = "IgniteMagnitudeEffect", taken = "IgniteEffMult", stacks = "IgniteStacksMax" }) do
+			if type(env.player.output[field]) == "number" then
+				row.ignite[name] = jsonNumber(env.player.output[field])
+			end
+		end
+		local cfg = copyTable(main.skillCfg, true)
+		cfg.flags = bit.bor(ModFlag.Dot, cfg.flags or 0)
+		cfg.keywordFlags = bit.bor(bit.band(cfg.keywordFlags or 0, bit.bnot(KeywordFlag.Hit)), KeywordFlag.Ailment, KeywordFlag.Ignite)
+		local plain, best = calcLib.mod(main.skillModList, cfg, "AilmentMagnitude"), 1
+		for _, hand in ipairs({ "MainHandAttack", "OffHandAttack" }) do
+			cfg.skillCond = setmetatable({ [hand] = true }, { __index = main.skillCfg.skillCond })
+			best = math.max(best, calcLib.mod(main.skillModList, cfg, "AilmentMagnitude") / math.max(plain, 0.01))
+		end
+		row.ignite.weapon = jsonNumber(best)
 	end)
 	set.baseFlags = oldFlags
 	instance.statSet[id], instance.statSetCalcs[id], group.mainActiveSkill = oldSet, oldCalcs, oldActive

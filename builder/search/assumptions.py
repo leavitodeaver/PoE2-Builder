@@ -7034,10 +7034,12 @@ HERALD_SIDE_HITS = os.environ.get("POE2_HERALD_SIDE_HITS", "1") != "0"
 HERALD_LIVE_ATTACK = os.environ.get("POE2_HERALD_LIVE_ATTACK", "1") != "0"  # (MECHR50 row 3: the live Attack flag)
 
 
-def herald_explosion_per_decay(build: Build, group: dict | None, level: int = 20) -> tuple[float | None, str]:
+def herald_explosion_per_decay(build: Build, group: dict | None, level: int = 20,
+                               keep: dict | None = None) -> tuple[float | None, str]:
     """(MECHR65 row 3; models.HERALD_EXPLOSION_MODS' note) (damage to the boss a Decay consumed, how): PoB's average hit
     of Herald of Chayula's Explosion on a flat Chaos base (bridge.flatHitOf), in its own group with its supports, or as a
-    granted skill of its own at `level` (the passive, its skill in no enabled group). (None, "") where PoB gives none."""
+    granted skill of its own at `level` (the passive, its skill in no enabled group). (None, "") where PoB gives none.
+    (MECHR66) `keep` gets the Ignite that hit leaves (persist_press.explosion_ignite's inputs: "ignite", "chance_at")."""
     if not models.HERALD_EXPLOSION_MODS:
         return None, ""
     where = {"index": group["index"]} if group is not None else {"level": level}
@@ -7050,15 +7052,35 @@ def herald_explosion_per_decay(build: Build, group: dict | None, level: int = 20
     if per <= 0:
         return None, ""
     factors = models.flat_hit_factors(row, models.HERALD_EXPLOSION_BASE)
+    if keep is not None and models.number((row.get("ignite") or {}).get("dps")) > 0:
+        at_base = models.number(row["ignite"].get("chance")) / 100
+
+        def chance_at(bank: float) -> float:  # (the Ignite chance goes with the hit's size: KeywordPopups Flammability)
+            if bank >= models.HERALD_EXPLOSION_BASE or at_base < 1:  # (under 100% it is linear in the hit, at any size)
+                return min(at_base * (bank / models.HERALD_EXPLOSION_BASE if at_base < 1 else 1.0), 1.0)
+            small = build.call("flatHitOf", id="HeraldOfChayulaPlayer", label="Explosion", kind="Chaos", amount=bank, **where)
+            return min(models.number(((small or {}).get("ignite") or {}).get("chance")) / 100, 1.0)
+
+        keep.update(ignite=row["ignite"], chance_at=chance_at)
     return per, (f"With the build's own damage modifiers a Decay does {per:.3g} to the boss (PoB's average hit of the "
                  f"Explosion on its own Chaos base: Chaos, Attack, Area and Herald modifiers, the Herald's supports, its "
                  f"{models.number(row.get('CritChance')):.3g}% critical chance, the boss's resistance and damage taken; it is "
                  "an ordinary Hit that rules out only the weapon's damage, HIGH from 1.0 recordings; its own Ignite "
-                 "isn't counted)" + (f": {factors}" if factors else ""))
+                 "is a row of its own)" + (f": {factors}" if factors else ""))
+
+
+def own_ignite_dps(build: Build, stats: dict, mods: list[dict] | None = None) -> float:
+    """(MECHR66) The Ignite DPS the build's score holds already: PoB's Best Ignite DPS entry as Full DPS counts it
+    (full_dps_entry), else the main's IgniteDPS, and what the no-Hit Ignite models add over it (`mods`, the last pass's)."""
+    try:
+        entry = full_dps_entry(build, "Best Ignite DPS")
+    except Exception:  # noqa: BLE001 (no Full DPS list: the main's own)
+        entry = 0.0
+    return (entry or models.number((stats or {}).get("IgniteDPS"))) + persist_press.added_ignites(mods or [])
 
 
 def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
-                          forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+                          forbidden: set[str] = frozenset(), mods: list[dict] | None = None) -> tuple[float, list[dict]]:
     """(PBEXPORT8; added DPS, notes) for a socketed Herald of Chayula beside another main
     (models.herald_of_chayula_gem_model): the gem's level, the main's attack hits on the boss (main_time_share), the
     build's other Decay sources (preview.soul.decay_sources), the boss's Chaos resistance.
@@ -7108,7 +7130,8 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
         drains = []
     extra = {**({"drains": drains} if drains else {}), **({"inflicted": inflicted} if inflicted else {}),
              **({"remover_main": True} if main.name in persist_press.DECAY_REMOVERS else {})}
-    per, per_how = herald_explosion_per_decay(build, group, level)  # (MECHR65: the build's own modifiers on it)
+    burns: dict = {}  # (MECHR66: the Ignite the explosion leaves)
+    per, per_how = herald_explosion_per_decay(build, group, level, burns)  # (MECHR65: the build's own modifiers on it)
     if per is not None:
         extra = {**extra, "per_decay": per, "per_how": per_how}
     dps, notes = models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, False, forbidden, herald_main,
@@ -7137,6 +7160,24 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
                 "(Dreamer's Wrath, 0.5 s presses, their time not charged)",
                 f"(Dreamer's Wrath: {how}; {press_how}; a button)") + f". Row: {row}",
                 "time_mods": persist_press.time_mods(main, share, "Dreamer's Wrath presses")}
+        try:
+            from builder.search import bosses
+            from builder.search import conditions as conditions_mod
+            pool = conditions_mod.boss_pool(bosses.of({"_boss": boss}).name)
+        except Exception:  # noqa: BLE001 (no pool: the press is named in seconds alone, no row of more presses)
+            pool = 0.0
+        cadence, burn = bool(removers) and persist_press.REMOVER_CADENCE, None
+        # (MECHR66 row 1, an UNDERCOUNT) the Ignite the explosion leaves: persist_press.explosion_ignite's note
+        if burns and rate > 0 and persist_press.EXPLOSION_IGNITE_ENTRY not in forbidden:
+            burn = persist_press.explosion_ignite(fed * kept, per, burns["ignite"], burns["chance_at"], fight_s, rate,
+                                                  cadence, own_ignite_dps(build, stats, mods))
+            if burn is not None:
+                notes.append(persist_press.explosion_ignite_note(burn, dps, pool, fight_s))
+                dps += burn["added"]
+        if rate > 0 and not cadence:  # (MECHR66 row 2: what rests on one press a fight)
+            more = persist_press.press_every_row(dps, fed, models.decay_worth(per, resist), burn, burns.get("chance_at"),
+                                                 fight_s, press_s, pool)
+            notes[0] = {**notes[0], "basis": notes[0]["basis"] + (f". {more}" if more else "")}
     return dps, notes
 
 
@@ -16389,7 +16430,7 @@ class Assumptions:
             self.cut_entries(note.pop("entry_cut", None) or {})
         thunder, thunder_notes = herald_of_thunder(build, main)  # (GEM23: its bolts after Shocked kills)
         build.trigger_rated = set(models.rates_by_name(self.mods or []))  # (MECHR63: decay_hits.child_rate, a round behind)
-        chayula, chayula_notes = herald_of_chayula_gem(build, main, stats, forbidden)  # (PBEXPORT8: the GEM's explosions)
+        chayula, chayula_notes = herald_of_chayula_gem(build, main, stats, forbidden, self.mods)  # (PBEXPORT8: the GEM's explosions)
         if rules10.on() and main is not None and main.name != models.HERALD_OF_CHAYULA:
             # (MECHR63, an OVERCOUNT of 2,695 DPS on THE USER's build) PoB scores the Herald's Explosion set as a hit of your
             # WEAPON at its attack rate (POE2T29507; models.herald_of_chayula_model's note), though its text says

@@ -21014,7 +21014,7 @@ HERALD_CHAYULA_PER_DECAY = 1.0  # skill_deal_X_chaos_damage_per_decay_consumed (
 # So a Decay is worth PoB's own average hit of that set on a base of HERALD_EXPLOSION_BASE Chaos, over that base
 # (bridge.flatHitOf): Chaos, Attack, Area, Herald and Hit modifiers, the Herald group's supports, crits, and the boss's Chaos
 # resistance and damage taken. The base is big (about the Decay one press consumes) so the build's added Attack damage,
-# once a press, stays under 1%. Not counted: the explosion's own Ignite (an UNDERCOUNT, see the second recording).
+# once a press, stays under 1%. The explosion's own Ignite: persist_press.explosion_ignite's note (MECHR66).
 # HIGH that modifiers apply (MECHR65, the manager's 22 Dec question, from two 1.0 recordings, read frame by frame):
 # - TheKabloona, youtube 6PuSKbmSANk (14 Dec 2026), 66-226 s: the game's own Skills panel gives the Herald's Explosion a
 #   damage number, and it follows the count of Purple Flames of Chayula ("[Gain] Damage as [Chaos] Damage per stack"):
