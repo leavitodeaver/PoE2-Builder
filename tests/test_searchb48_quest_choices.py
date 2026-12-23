@@ -143,11 +143,16 @@ def engine():
         GameData()
     except FileNotFoundError:
         pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    from builder.pob import tree10
     from builder.pob.engine import PobEngine
 
+    if tree10.ensure() is None:
+        pytest.skip("no 1.0 tree")
     enabled = faulthandler.is_enabled()
     faulthandler.disable()  # LuaJIT's Lua errors are Windows exceptions PoB's pcall catches
-    yield PobEngine()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("POE2_TREE", "1.0")  # (the reward nodes are on the 1.0 tree)
+        yield PobEngine()
     if enabled:
         faulthandler.enable()
 
@@ -172,6 +177,7 @@ def test_a_real_code_keeps_its_choices_through_the_seed_and_a_fresh_setup(engine
     assert quest_choices.notes(first.build)[0].startswith("Take the campaign rewards")
     first.build.set_config(own)
     xml = engine.call("exportXml")["xml"]
+    assert 'treeVersion="1_0"' in xml
     nodes_only = quest_rewards.for_user(first.build, xml)
     for var in own:  # (as PoB v0.27 saves it: no boxes)
         import re
