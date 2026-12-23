@@ -390,18 +390,7 @@ class Charges:
                 life_raw = equipped[life_slot].raw
                 infos = build.call("flaskData", raws=[life_raw, *raws])["results"]
                 gain = zerphi_transfer(gain, list(zip(infos[1:], raws)), (infos[0] or {}, life_raw), to_life, to_charm)
-        groups = [int(i) for i in data.get("perfectGroups") or [] if i]
-        if groups and gain.perfect_main_rate <= 0:
-            from dataclasses import replace
-
-            from builder.search.models import press_choice, press_choices, press_use_rate
-
-            choices, total, parts = press_choices(build), 0.0, []
-            for rate in build.call("useRates", indices=sorted(set(groups)))["rates"]:
-                uses, how, _ = press_use_rate(rate, press_choice(rate, choices))
-                total += uses
-                parts.append(f"{rate.get('name')} {how}")
-            gain = replace(gain, perfect_press_rate=total, perfect_press_how="; ".join(parts))
+        gain = perfect_timing_rates(build, gain, [int(i) for i in data.get("perfectGroups") or [] if i])
         if SPENT_LIFE and drunk and texts_now and (got := spent_life_charges(build, texts_now, data)) is not None:
             from dataclasses import replace  # (MECHC86: SPENT_LIFE_CHARGES' note)
 
@@ -843,6 +832,27 @@ def self_curse_events(reflected: list, deaths: float, immune: bool,
         parts.append(f"Soul Mantle: a random curse at each of {deaths:.3f} totem deaths a second, {each:.3f}/s new "
                      f"(one of {kinds}, {seconds:g} s each: a curse already on you isn't new)")
     return rate, "; ".join(parts)
+
+
+def perfect_timing_rates(build, gain: Charges, groups: list[int]) -> Charges:
+    """`gain` with the Perfect Timing releases a second: the main skill's, or else the other groups' presses (MECHC12). (ROLES18,
+    A67-567, an OVERCOUNT) Both at what the build pays for: a release its Mana or Life doesn't cover uses no charm. PoB's
+    Speed is the main skill's uses before its cost cap (models.main_paid_cut), and press_use_rate a side skill's asked
+    ones (models.granted_use_rate)."""
+    from dataclasses import replace
+
+    from builder.search import models
+
+    if gain.perfect_main_rate > 0:
+        gain = replace(gain, perfect_main_rate=gain.perfect_main_rate * models.main_paid_cut(build))
+    if not groups or gain.perfect_main_rate > 0:
+        return gain
+    choices, total, parts = models.press_choices(build), 0.0, []
+    for rate in build.call("useRates", indices=sorted(set(groups)))["rates"]:
+        uses, how, _ = models.granted_use_rate(rate, choices)
+        total += uses
+        parts.append(f"{rate.get('name')} {how}")
+    return replace(gain, perfect_press_rate=total, perfect_press_how="; ".join(parts))
 
 
 def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
