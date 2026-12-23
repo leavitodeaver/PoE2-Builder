@@ -264,6 +264,12 @@ def regroup(out: dict, ggg: dict, new: Client) -> None:
     out["groups"] = {k: g for k, g in groups.items() if g["nodes"] or not ggg["groups"].get(k, {}).get("nodes", [1])}
 
 
+def export(build: str) -> Path:
+    """The build's export: data/game-<build>, or data/staging-game-<build> before it is switched live."""
+    live = ROOT / "data" / f"game-{build}"
+    return live if live.is_dir() else ROOT / "data" / f"staging-game-{build}"
+
+
 def main() -> int:
     from builder.pob import tree10
 
@@ -276,7 +282,7 @@ def main() -> int:
     ap.add_argument("--examples", type=int, default=4)
     a = ap.parse_args()
     ggg = json.loads((tree10.GGG_TREE_DIR / a.source / "data.json").read_text(encoding="utf-8"))
-    old = Client(ROOT / "data" / f"game-{a.old}")
+    old = Client(export(a.old))
     if a.what == "check":
         count, examples = compare(old, ggg)
         print(dict(count))
@@ -285,7 +291,7 @@ def main() -> int:
             for r in rows[:a.examples]:
                 print("   ", str(r)[:400])
         return 0
-    tree, log = patch(ggg, old, Client(ROOT / "data" / f"game-{a.new}"))
+    tree, log = patch(ggg, old, Client(export(a.new)))
     out = tree10.GGG_TREE_DIR / (a.label or f"1.0.1-client-{a.new}")
     out.mkdir(parents=True, exist_ok=True)
     (out / "data.json").write_text(json.dumps(tree, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

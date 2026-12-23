@@ -7,6 +7,9 @@ SOURCE_05 the 0.5 one it is placed against (ascendancy offsets). builder/pob/ggg
 0_5 tree.json as the template, into data/pob-tree-1_0/tree.lua. engine/bridge.lua's GGG1 block registers it as PoB tree
 version "1_0" (art from 0_5), and PoB builds new builds on it when the 1.0 rules are on and POE2_TREE=1.0.
 
+(REL10) After a patch, until GGG pushes its export: `python tools/tree_from_client.py make <old build> <new build>` writes
+data/ggg-tree/<version>-client-<build>/ from the game's own files; point SOURCE_10 at it. GGG's own replaces it when it is out.
+
 When GGG pushes a newer export: put its data.json in data/ggg-tree/<new label>/, point SOURCE_10 at it, and the next
 engine start builds the tree (data/pob-tree-1_0/<key>: one folder per converter, sources and template).
 POE2_TREE10_DIR=<folder holding a tree.lua> uses that folder instead; POE2_TREE10_DIR=off loads no 1_0 tree.
@@ -22,6 +25,7 @@ from builder import POB_DIR, ROOT
 GGG_TREE_DIR = ROOT / "data" / "ggg-tree"
 SOURCE_10 = "1.0.0-preview-73854d1"  # GGG commit 73854d1d34 "1.0.0 preview", 2026-12-11 00:09 UTC (tag 1.0.0)
 SOURCE_05 = "0.5.5h-3817b72"  # GGG commit 3817b72f52 "0.5.5h", 2026-12-10
+CLIENT_LABEL = "-client-"  # (REL10) a label holding this is tools/tree_from_client.py's interim tree, not GGG's export
 OUT_DIR = ROOT / "data" / "pob-tree-1_0"
 DIR_VARIABLE = "POE2_TREE10_DIR"
 TREE_VARIABLE = "POE2_TREE"  # 1.0 ("1.0" / "1_0" / "1": builder.data.tree_switch): new PoB builds use tree 1_0 (with the 1.0 rules on); shared with TREE10UI's page switch
@@ -105,6 +109,9 @@ def preview_note() -> str | None:
     says preview (checked: FRESH_AUDIT B6, GGG's export repository and the live game's own passive table, 21 Dec 2026)."""
     if not active():
         return None
+    if CLIENT_LABEL in SOURCE_10:  # (REL10: tools/tree_from_client.py's interim tree)
+        return (f"Passive tree: GGG's 1.0 tree with the newest patch's changes read from the game's own files ({SOURCE_10}), "
+                "until GGG publishes that patch's tree; converted by this tool for the Path of Building version it runs.")
     return (f"Passive tree: GGG's 1.0 tree (their export {SOURCE_10}), converted by this tool for the Path of Building "
             "version it runs, which is older than the 1.0 tree.")
 

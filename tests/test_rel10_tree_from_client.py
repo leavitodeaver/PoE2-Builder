@@ -107,3 +107,11 @@ def test_the_client_s_files_give_ggg_s_1_0_0_export():
     for field in ("missing", "name", "id", "icon", "orbit", "orbitIndex", "xy", "arc", *T.FLAGS, *T.GRANTS):
         assert not count[field], field
     assert count["link"] <= 1 and count["stats"] <= 90  # (65 "Grants Skill" / points lines, 20-odd reworded since)
+
+
+def test_a_result_on_the_interim_tree_says_so(monkeypatch):
+    monkeypatch.setattr(tree10, "active", lambda: True)
+    assert "game's own files" not in tree10.preview_note()
+    monkeypatch.setattr(tree10, "SOURCE_10", "1.0.1-client-28000000")
+    note = tree10.preview_note()
+    assert "GGG's 1.0 tree" in note and "1.0.1-client-28000000" in note and "until GGG publishes" in note
