@@ -175,9 +175,10 @@ def guide_rows(search: Any) -> list[dict]:
         rows.append({
             "var": f"questChoice:{info(quest)}", "label": f"{name(quest)}: \"{said(best[1])}\" would score higher",
             "kind": "player", "counted": False, "dps_with": best[2], "dps_without": headline, "change": change,
-            "play": (f"Your character has \"{said(mine)}\", and this build keeps it. If the game lets you click the reward "
-                     "on the passive tree and choose again, take the other one."
-                     + ("" if change >= MIN_CHANGE else " It helps your other requirements more than the DPS.")),
+            # (no full stop at its end: the checklist adds it)
+            "play": (f"Your character has \"{said(mine)}\", and this build keeps it. "
+                     + ("" if change >= MIN_CHANGE else "The other one helps your other requirements more than the DPS. ")
+                     + "If the game lets you click the reward on the passive tree and choose again, take the other one"),
             "confidence": "the DPS: read as the headline is; that a taken reward can be changed: UNVERIFIED (the game's "
                           "tables open each option by its own item, and guides disagree)"})
     return rows
