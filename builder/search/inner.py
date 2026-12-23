@@ -1551,6 +1551,20 @@ def granted_skill_is(group: dict, active: dict, skill: str) -> bool:
                for gem in group.get("gems") or [])
 
 
+def main_group_of(groups: list[dict], skill: str) -> tuple[int, int] | None:
+    """(SEARCHB50, D89) (group index, the skill's place in it) of the code's group that holds `skill`: the code's main group
+    first, then the first that does; None when none does. PoB calls the Skeletal Arsonist gem's skill "Skeletal Arsonist
+    Minion": by its own name alone it was never found, and a second, bare copy of the minion became the main skill. The
+    skill's own name goes first in every group (a crossbow gem's own id is its ammunition's skill), then its gem's."""
+    ordered = sorted(groups, key=lambda g: not g.get("main"))
+    for same in (lambda g, s: s.get("name") == skill, lambda g, s: granted_skill_is(g, s, skill)):
+        for group in ordered:
+            for position, active in enumerate(group.get("skills") or (), start=1):
+                if same(group, active):
+                    return group["index"], position
+    return None
+
+
 ROLL_PACE_SETTLES = 3  # (R10 MAP4 pass 16: settles a roll pace gets to reach its own fixed point; choose_roll_pace)
 
 
@@ -2105,11 +2119,9 @@ class Search:
         main = None
         # (SEARCH39; COV56's calibration, example build 7: Comet in a Cast on Critical group 3 and hand-cast in group 9,
         # the code's own main) the code's main group comes first when it holds the main skill, else the first that does
-        for group in sorted(build.groups(), key=lambda g: not g.get("main")):
-            for position, active in enumerate(group["skills"], start=1):
-                if main is None and active["name"] == sk.main_skill:
-                    main = group["index"]
-                    build.set_group(index=main, main=True, fullDPS=True, mainActiveSkill=position, enabled=True)
+        if (found := main_group_of(build.groups(), sk.main_skill)) is not None:
+            main, position = found
+            build.set_group(index=main, main=True, fullDPS=True, mainActiveSkill=position, enabled=True)
         if main is None and sk.main_skill in ctx.gems:
             # (SEARCHD4: a free main-skill start on a skill the code lacks) its gem goes in as the main group; the
             # search's support rounds fill it
