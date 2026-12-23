@@ -5096,12 +5096,17 @@ end
 --   LedgerImpaleCount: Impales a hit inflicts (1 + number_of_additional_impaled_debuffs_to_apply, unmapped: His Vile
 --     Intrusion 2 at gem level 20, 3 at 25, patch 0.5.0);
 --   LedgerImpaleExtract: the share of the skill's hits that Extract: 0 unless an Attack (KeywordPopups Impale:
---     "Subsequent Attack Hits against Impaled targets will Extract"), 0 with a cannot_consume_impale gem on it (the
---     Impale and Crystalline Shards supports), the non-crit share with LedgerImpaleNoCritExtract ("Critical Hits cannot
---     Extract Impale", unparsed by PoB: models.raw_mod).
-local IMPALE_NO_EXTRACT = "cannot_consume_impale"
-local function effectCarries(granted, stat)
-	for _, set in ipairs(granted and granted.statSets or { }) do
+--     "Subsequent Attack Hits against Impaled targets will Extract"), 0 with a "cannot Extract Impale" gem on it, the
+--     non-crit share with LedgerImpaleNoCritExtract ("Critical Hits cannot Extract Impale", unparsed by PoB:
+--     models.raw_mod). The flag is cannot_consume_impale in 0.5 (the Impale and Crystalline Shards supports) and
+--     cannot_extract_impale in 1.0 (MECHR67 row 9, FRESHFIX1 D5; an OVERCOUNT: only the 0.5 name was read, so Graven
+--     Stakes and a skill under Crystalline Shards Extracted Impales). In game-27491293 it sits on Crystalline Shards and
+--     on ONE stat set of an active skill each: Graven Stakes' Projectile (not its Explosion), Blade Vortex' two Blades
+--     sets and Maligaro's Blades (not their Extraction: that set takes the Impales in), so an active gem is read on the
+--     stat set being scored only (checked: every Data/Skills file for both names, scratch/mechr67/impset.py).
+local IMPALE_NO_EXTRACT = { "cannot_extract_impale", "cannot_consume_impale" }
+local function effectCarries(granted, stat, only)
+	for _, set in ipairs(only and { only } or granted and granted.statSets or { }) do
 		for _, name in ipairs(set.stats or { }) do
 			if name == stat then
 				return true
@@ -5154,10 +5159,15 @@ local function setImpale(env)
 	output.LedgerImpaleChance, output.LedgerImpaleChanceCrit = chance, crit
 	local extract = attack and 1 or 0
 	output.LedgerImpaleNoExtractGem = nil
+	local scored = skill.activeEffect and skill.activeEffect.statSet
+	scored = type(scored) == "table" and type(scored.statSet) == "table" and scored.statSet or scored
+	scored = type(scored) == "table" and (scored.stats or scored.constantStats) and scored or nil
 	for _, effect in ipairs(skill.effectList or { }) do
-		if extract > 0 and effectCarries(effect.grantedEffect, IMPALE_NO_EXTRACT) then
-			extract = 0
-			output.LedgerImpaleNoExtractGem = effect.grantedEffect.name  -- (which gem stops it, for the note)
+		for _, stat in ipairs(IMPALE_NO_EXTRACT) do
+			if extract > 0 and effectCarries(effect.grantedEffect, stat, effect == skill.activeEffect and scored or nil) then
+				extract = 0
+				output.LedgerImpaleNoExtractGem = effect.grantedEffect.name  -- (which gem stops it, for the note)
+			end
 		end
 	end
 	local critShare = math.min(num(output.CritChance or (type(output.MainHand) == "table" and output.MainHand.CritChance)), 100) / 100

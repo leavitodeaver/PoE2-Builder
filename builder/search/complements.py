@@ -96,7 +96,7 @@ STATES: tuple[State, ...] = (
           build_stats=r"exposure_on_hit|inflict_exposure|exposure_magnitude|oil_exposure|exposure_compounding"),
     State("Withered", read_stats=r"withered_(?:enem|target)|per_wither", read_text=r"\bwithered\b",
           build_stats=r"wither_on_hit|withered_base_duration|withered_on_hit|withering_presence"),
-    State("Impale", read_stats=r"impaled|consume_impale", read_text=r"\bimpaled?\b",
+    State("Impale", read_stats=r"impaled|(?:consume|extract)_impale", read_text=r"\bimpaled?\b",
           build_stats=r"impale_on_hit|impale_chance|can_impale", not_stats=r"cannot_impale"),
     # (SYNERGY8, probe POE2T20404, bt7: Sacrifice, "your Undead Reviving Minions can be used in place of Corpses by your
     # skills" (its 1.0 description; its stats are base_deal_no_damage and a reservation line only, game 27335028), took

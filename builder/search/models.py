@@ -68696,8 +68696,11 @@ def minion_corrupted_blood_model(label: str, innate: dict, hit: dict, fight: flo
 # 50% a hit (crit or not), one Impale, magnitude x (1 + (50 + the minion's own ImpaleEffect INC) / 100) x its
 # ImpaleEffect MORE, of PoB's minion Physical hit / crit average (after the boss's mitigation: the lower reading, as the
 # player's own Impale model), Extract 0. Not counted (labelled): the minion's time off the boss (BEAST5's chase share).
-MINION_IMPALE_CHANCE, MINION_IMPALE_MAGNITUDE, MINION_NO_EXTRACT = ("impale_on_hit_%_chance", "impale_magnitude_+%",
-                                                                    "cannot_consume_impale")
+# (MECHR67 row 9, FRESHFIX1 D5) 1.0 renamed the flag cannot_extract_impale: either name is read. No monster of the 1.0
+# export carries an innate Impale stat (checked: "impale" over game-27491293's Spectres.lua and Minions.lua finds one
+# name and one unrelated skill id; a second source not looked for: UNVERIFIED), so this half moves nothing there today.
+MINION_IMPALE_CHANCE, MINION_IMPALE_MAGNITUDE = "impale_on_hit_%_chance", "impale_magnitude_+%"
+MINION_NO_EXTRACT = ("cannot_extract_impale", "cannot_consume_impale")
 MINION_IMPALE_ENTRY = "model-cov80-minion-impale"
 
 
@@ -68718,7 +68721,8 @@ def minion_impale_row(label: str, innate: dict, hit: dict, alive: float = 1.0) -
         "PhysicalHitAverage": number(hit.get("PhysicalHitAverage")),
         "PhysicalCritAverage": number(hit.get("PhysicalCritAverage")) or number(hit.get("PhysicalHitAverage")),
         "LedgerImpaleChance": chance, "LedgerImpaleChanceCrit": chance, "LedgerImpaleEffect": effect,
-        "LedgerImpaleCount": 1.0, "LedgerImpaleExtract": 0.0 if number(innate.get(MINION_NO_EXTRACT)) else 1.0})
+        "LedgerImpaleCount": 1.0,
+        "LedgerImpaleExtract": 0.0 if any(number(innate.get(s)) for s in MINION_NO_EXTRACT) else 1.0})
 
 
 # (R10 NEWS1, AUDIT68 A67-51; registered in r10/shared_functions.tsv) ONE reader of the build's Hazard skills and the

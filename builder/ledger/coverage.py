@@ -1722,6 +1722,7 @@ INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
     "corrupted_blood_on_hit_num_stacks": ("model", "damage", "model-cov80-minion-corrupted-blood", _CB_WHY),
     "impale_magnitude_+%": ("model", "damage", "model-cov80-minion-impale", _IMPALE_WHY),
     "cannot_consume_impale": ("model", "damage", "model-cov80-minion-impale", _IMPALE_WHY),
+    "cannot_extract_impale": ("model", "damage", "model-cov80-minion-impale", _IMPALE_WHY),  # (its 1.0 name)
     "monster_gets_item_stats": ("pob", "damage", None,
         "Manifest Weapon's companion fights with a copy of your main hand: PoB's ManifestWeaponPlayer carries "
         "minionHasItemSet / minionUses Weapon 1, so the minion takes the first item set's main hand and its mods "
