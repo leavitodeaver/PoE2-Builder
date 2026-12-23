@@ -836,6 +836,8 @@ class Build:
                 for key, value in self.stats.items():
                     if key in COST_WARNINGS:
                         continue  # (a what-if has its own: the bridge's setCostShort, objective.cost_short; SEARCH9)
+                    if key == "FullDPS" and not (value or 0) > 0:
+                        continue  # (SEARCHB48: a base with nothing in Full DPS; objective.nothing_counted's note)
                     if (key not in stats and key not in CLEAR_FIELDS) or key.startswith(EHP_FIELDS_PREFIXES):
                         stats[key] = value
             self.objective.prepare(stats)

@@ -70,8 +70,40 @@ def must(required: Iterable[str], gems: dict[str, dict], pressed: Any) -> set[st
     return found
 
 
+def by_source(build: Any) -> dict | None:
+    """(SEARCHB48; the manager, 22 Dec 20:18: the rule "must judge by sources, not by the headline") {required skill: the
+    boss DPS it is involved in, from the build's damage sources (involvement: its own, what it triggers, what it primes)};
+    None where they aren't read (a build scored on its main skill alone, or no required skill)."""
+    from builder.search import involvement
+
+    objective = getattr(build, "objective", None)
+    if not getattr(objective, "full", False) or not callable(getattr(objective, "involved_rows", None)):
+        return None
+    try:
+        rows = objective.involved_rows(build.stats)
+    except Exception:  # noqa: BLE001  (a reading: without it the rule judges by use alone)
+        return None
+    mains = involvement.mains_of(objective)
+    if rows is None or not mains:
+        return None
+    found = involvement.verdict(rows, mains)  # (None: no source deals any)
+    return {m["name"]: _number(m.get("involved")) for m in found["mains"]} if found else {m: 0.0 for m in mains}
+
+
+def no_damage(skills: Iterable[str], found: dict) -> dict[str, str]:
+    """{skill: how it stands} for each of `skills` that counts in the build's boss damage (its group is the main one or in
+    Full DPS) and that none of it comes from (`by_source`). One the search keeps out of the sum isn't judged here: its use is."""
+    damage = found.get("damage")
+    if damage is None:
+        return {}
+    counted = {g["name"] for group in found.get("groups") or () if group.get("fullDPS") or group.get("main") for g in _on(group)}
+    nothing = not any(v > SOME for v in damage.values())
+    return {s: "no required skill deals any" if nothing and len(damage) > 1 else "its sources add up to 0"
+            for s in skills if s in counted and s in damage and damage[s] <= SOME}
+
+
 def evidence(build: Any) -> dict:
-    """What the live build's models recorded of its skills' use, for `ways` (plain data)."""
+    """What the live build's models recorded of its skills' use, for `ways` (plain data), and their damage (`by_source`)."""
     from builder.search import press_charge
 
     objective = getattr(build, "objective", None)
@@ -82,7 +114,7 @@ def evidence(build: Any) -> dict:
             "own": {**{str(k): v[0] for k, v in (items.items() if isinstance(items, dict) else ()) if isinstance(v, (tuple, list)) and v},
                     **press_charge.rates(build)},
             "kept": dict(kept) if isinstance(kept, dict) else {},
-            "triggers": dict(fired) if isinstance(fired, dict) else {}}
+            "triggers": dict(fired) if isinstance(fired, dict) else {}, "damage": by_source(build)}
 
 
 def _on(group: dict) -> list[dict]:

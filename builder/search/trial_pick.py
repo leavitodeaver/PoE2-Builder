@@ -10,8 +10,10 @@ said every requirement was met.
 - `trial_key`: how trials rank. A trial within FAR of its requirements ranks as a finished build does. One further off
   has gear, tree and supports still to come, which close most of the gap whichever setup it is, so its gap is weighed
   against its damage (GAP a unit) instead of ranking before it. Finished builds keep rank_key (Run.floor_key).
-- `reading`: the required damage skills nothing uses (required_use). Such a build ranks behind every one that uses them, and
-  its result fails a check (`check_row`) in place of a green line.
+- `reading`: the required damage skills nothing uses (required_use), or that none of the boss damage comes from by its
+  sources. Such a build ranks behind every one that uses them, and its result fails a check (`check_row`) in place of a
+  green line. (SEARCHB48; POE2T37277) So does one the skill it is set up around isn't in (`main_deficit`), and one that
+  deals no damage at all ranks behind every one that does.
 - `finalists`: the builds to finish side by side, one per setup first."""
 from __future__ import annotations
 
@@ -29,10 +31,20 @@ REQUIRED_USED = os.environ.get("POE2_SEARCH_REQUIRED_USED", "1") != "0"
 FAR = 1.0  # a total gap of one whole requirement (LOW: a build with its gear on is short by a few hundredths to tenths)
 GAP = math.log(2.0)  # a unit of total gap weighs as much as half the damage (LOW: see the report's trial table)
 USED_LABEL = "Required skill used"
+MAIN_LABEL = "Main skill in the build"
+NO_DAMAGE = "none of the boss damage comes from it"
+NOTHING = 100  # (a build that deals no damage counts as this many unused skills: behind every one that deals some)
 
 
 def is_unused_row(deficit: dict) -> bool:
-    return str(deficit.get("label") or "").startswith(USED_LABEL)
+    """A row for a required damage skill nothing uses, or for a setup's own skill that isn't there."""
+    return str(deficit.get("label") or "").startswith((USED_LABEL, MAIN_LABEL))
+
+
+def idle_count(result: dict) -> int:
+    """How many skills a build should use and doesn't; NOTHING more when it deals no damage."""
+    dead = number(result.get("dps")) <= 0 and number(result.get("value", result.get("dps"))) <= 0
+    return sum(1 for d in result.get("deficits") or [] if is_unused_row(d)) + (NOTHING if dead else 0)
 
 
 def trial_key(result: dict) -> tuple:
@@ -40,9 +52,8 @@ def trial_key(result: dict) -> tuple:
     from them (damage weighed against the gap). With the graded floors on, rank_key already prices floors."""
     if not TRIAL_RANK or graded():
         return rank_key(result)
-    deficits = result.get("deficits") or []
-    idle = sum(1 for d in deficits if is_unused_row(d))
-    rest = [d for d in deficits if not is_unused_row(d)]
+    idle = idle_count(result)
+    rest = [d for d in result.get("deficits") or [] if not is_unused_row(d)]
     gap = shortfall(rest)
     if gap < FAR:
         return (idle, 0, *rank_key({**result, "deficits": rest}))
@@ -54,8 +65,7 @@ def floor_order(result: dict) -> tuple:
     """(SEARCHB48; AUDIT109's A67-561) A finished build beside the one its run started from: required damage skills nothing
     uses first, as trials and finished lines rank, then rank_key. By rank_key alone a starting build that never uses the
     required skill (1.0 short) was kept over a new one that uses it and is 1.2 short."""
-    deficits = result.get("deficits") or []
-    return sum(1 for d in deficits if is_unused_row(d)), *rank_key(result)
+    return idle_count(result), *rank_key(result)
 
 
 NO_TIME_MIN = 1e-6  # (a share of the fight, "none" within float noise: run.required_time_flags' note, MAINRULE5)
@@ -108,6 +118,7 @@ def reading(required: list[str], final: dict, gems: dict[str, dict], pressed: An
     buttons = {n for n in required if n in gems and pressed(gems[n]) and n not in socketed}
     central = (final.get("skeleton") or {}).get("main_skill") if isinstance(final.get("skeleton"), dict) else None
     why = required_use.unused(required, gems, found, no_time(required, final, buttons), ledger_shares(final), central)
+    why = {**{s: f"{NO_DAMAGE} ({how})" for s, how in required_use.no_damage(must, found).items()}, **why}
     return {"unused": {s: w for s, w in why.items() if s in must}, "idle": {s: w for s, w in why.items() if s not in must}}
 
 
@@ -127,8 +138,17 @@ def known_gems(ctx: Any) -> dict[str, dict]:
 
 
 def check_row(skill: str, why: str) -> dict:
-    return {"label": f"{USED_LABEL}: {skill}", "requested": "used in the boss fight", "delivered": "used 0 times",
-            "ok": False, "note": why}
+    return {"label": f"{USED_LABEL}: {skill}", "requested": "used in the boss fight",
+            "delivered": "0 damage" if why.startswith(NO_DAMAGE) else "used 0 times", "ok": False, "note": why}
+
+
+def main_deficit(skill: str, why: str | None) -> list[dict]:
+    """The deficit row of a setup its own main skill isn't in (Search.main_missing), a game limit: no such build exists."""
+    return [{"label": f"{MAIN_LABEL}: {skill}", "amount": 1.0, "hard": True}] if why else []
+
+
+def main_row(skill: str, why: str) -> dict:
+    return {"label": f"{MAIN_LABEL}: {skill}", "requested": "in the build", "delivered": "missing", "ok": False, "note": why}
 
 
 def reason(check: dict) -> str | None:
@@ -137,6 +157,10 @@ def reason(check: dict) -> str | None:
     if not is_unused_row(check):
         return None
     skill = str(check["label"]).split(": ", 1)[-1]
+    if str(check["label"]).startswith(MAIN_LABEL):
+        return f"The build is set up around {skill}, which isn't in it: {check.get('note')}."
+    if check.get("delivered") == "0 damage":
+        return f"{skill} is in the build as you asked, but {check.get('note')}."
     return f"{skill} is in the build as you asked, but never used in the boss fight: {check.get('note')}."
 
 

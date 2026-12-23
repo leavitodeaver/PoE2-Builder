@@ -34,6 +34,13 @@ MINION_MACES_SWITCH = "POE2_SEARCH_MINION_MACES"
 MINION_MACES = [("One Hand Mace", None), ("Two Hand Mace", None)]
 
 
+class NoMainSkill(RuntimeError):
+    """(SEARCHB48; the manager, 22 Dec 20:18: "a setup whose main skill doesn't exist must never be tried, finished or
+    delivered") The skill a setup is built around comes from an item or a passive, and isn't there once the setup is made
+    (Search.adopt_granted_skill). The screen leaves such a setup out, a trial of it ends there (Run._record says why).
+    Before, a side skill took the main's place: POE2T37277 delivered "Malice (from Font of Power)" with neither."""
+
+
 @dataclass(frozen=True)
 class Skeleton:
     class_name: str

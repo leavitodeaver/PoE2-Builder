@@ -417,11 +417,13 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
     read as a skill the search added). `primed` (primed_uptimes): an entry whose damage another skill's priming lifts takes, for `main`,
     the part main primes (primed_weight) where that is more than its own weight."""
     from builder.search.models import entry_count, number, press_key
-    from builder.search.objective import busy_back, main_dps
+    from builder.search.objective import busy_back, main_dps, nothing_counted
 
     main_gems = list(main_gems)
     rows: list[dict] = []
-    if getattr(objective, "full", False) and number(stats.get("FullDPS")) > 0:
+    # (SEARCHB48; the manager, 22 Dec 20:18) nothing in Full DPS is no row: POE2T37277's 2,126, a skill our model rates at 0,
+    # read "Ice Shot, the main skill's own damage, 100%"
+    if getattr(objective, "full", False) and (number(stats.get("FullDPS")) > 0 or nothing_counted(stats)):
         scales = getattr(objective, "entry_scales", None) or {}
         presses = getattr(objective, "press_scales", None) or {}
         on_death = getattr(objective, "on_death", None) or set()

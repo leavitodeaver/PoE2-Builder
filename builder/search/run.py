@@ -42,7 +42,7 @@ from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
-from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, central_hold, central_of, enumerate_skeletons, granted_candidates,
+from builder.search.skeletons import (SCREEN_HELD, NoMainSkill, Skeleton, candidate_skills, central_hold, central_of, enumerate_skeletons, granted_candidates,
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
@@ -835,9 +835,16 @@ class Run:
                           evals=self.evals_done + sum(p.get("evals", 0) for p in self.live.values()))
         return on_progress
 
+    refused: list[str] = []  # (SEARCHB48: the setups whose own main skill never appeared, skeletons.NoMainSkill)
+
     def _record(self, results: list[Any]) -> list[dict]:
         good = []
         for result in results:
+            if isinstance(result, WorkerError) and NoMainSkill.__name__ in (said := error_text(result, 300)):
+                note = f"A setup was left out: {said.split(f'{NoMainSkill.__name__}: ', 1)[-1]}."  # (SEARCHB48: no fault)
+                self.refused = list(dict.fromkeys([*self.refused, note]))
+                self.notes += [note] if note not in self.notes else []
+                continue
             if isinstance(result, WorkerError):
                 self.notes.append(f"a search task failed: {error_text(result, 300)}")
                 # (SEARCH46; the manager 28 Nov 15:40: gate4 tasks died with "ZeroDivisionError" and no one had the
@@ -1712,7 +1719,7 @@ class Run:
                 coarse.final_close(self, pool, tasks, raw,
                                    max(0.0, self.remaining() - finalize))
             if self.best is None:
-                return self.result_infeasible(problems + ["every search task failed"])
+                return self.result_infeasible(problems + (self.refused or ["every search task failed"]))
             if self.edited():
                 return self.result_handed()
             best = self.best
@@ -2367,6 +2374,8 @@ class Run:
         idle = use["idle"] if trial_pick.REQUIRED_USED else {**use["idle"], **use["unused"]}
         for skill, why in unused.items() if trial_pick.REQUIRED_USED else ():  # (SEARCHB47: never a green line)
             checks.append(trial_pick.check_row(skill, why))
+        if gone := final.get("main_missing"):  # (SEARCHB48)
+            checks.append(trial_pick.main_row((final.get("skeleton") or {}).get("main_skill"), gone))
         for line in required_time_flags(idle):  # (MAINRULE5: the manager's 06:46 decision 1)
             self.notes.append(line)
         alternative = None  # (ADVICE1's 25% advice is retired: the variants replace it)
@@ -3165,6 +3174,8 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
         elif label.startswith(trial_pick.USED_LABEL):  # (SEARCHB47)
             hints.append(f"search longer, or take {label.split(': ', 1)[-1]} off the required skills: this search found no "
                          "build that uses it and meets the rest as well")
+        elif label.startswith(trial_pick.MAIN_LABEL):  # (SEARCHB48)
+            hints.append(f"allow the item or passive that grants {label.split(': ', 1)[-1]}, or another skill")
         else:
             hints.append(f"relax '{label}' (delivered: {delivered})")
     return hints

@@ -84,7 +84,7 @@ from builder.search.objective import (
     with_boss_recovery,
     with_life_es,
 )
-from builder.search.skeletons import Skeleton, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
+from builder.search.skeletons import NoMainSkill, Skeleton, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
 from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, quiet_build
 from builder.search.tree import Tree
@@ -2596,7 +2596,7 @@ class Search:
         apply_passive_corrections(self.build, self.ctx)
 
     def adopt_granted_skill(self, source: str) -> None:
-        """Make the group of a skill a passive or unique grants the main group."""
+        """Make the group of a skill a passive or unique grants the main group; NoMainSkill when nothing grants it here."""
         build, skill = self.build, self.skeleton.main_skill
         if not any(granted_skill_is(g, s, skill) for g in build.groups() for s in g["skills"]):
             self.tree.ascendancy_round()  # an ascendancy passive arrives with the ascendancy allocation
@@ -2605,7 +2605,17 @@ class Search:
                 if granted_skill_is(group, active, skill):
                     build.set_group(index=group["index"], main=True, fullDPS=True, mainActiveSkill=position)
                     return
-        self.problems.append(f"{skill} didn't appear after taking {source}")
+        raise NoMainSkill("; ".join([f"{skill} didn't appear after taking {source}", *self.problems]))
+
+    def main_missing(self) -> str | None:
+        """(SEARCHB48) Why the skill the setup is built around isn't in the build (yet), None when it is or can't be told.
+        Only one an item or a passive grants can go missing: a gem's group is the search's own."""
+        sk = self.skeleton
+        groups = self.build.groups() if sk.granted_by else []
+        listed = [(g, s) for g in groups if g.get("enabled") is not False for s in g.get("skills") or ()]
+        if not listed or any(granted_skill_is(g, s, sk.main_skill) for g, s in listed):
+            return None
+        return f"{sk.granted_by.split(':', 1)[-1]}, which grants it, isn't in the build"
 
     def state(self) -> dict:
         snap = self.build.snapshot()
@@ -7795,15 +7805,18 @@ class Search:
         return trial_pick.deficits(unused or {})
 
     def summary(self) -> dict:
-        build, reading = self.build, self.required_reading()
+        from builder.search import trial_pick
+
+        build, reading, gone = self.build, self.required_reading(), self.main_missing()
         return {
             "skeleton": self.skeleton.as_dict(), "label": self.skeleton.label, "score": build.score,
             "dps": build.objective.dps(build.stats), "main_dps": main_dps(build.stats),
             "value": build.objective.value(build.stats), "clear": build.objective.clear(build.stats)["score"],
             "goal": build.objective.goal.value,
             "deficits": [{"label": label, "amount": amount, "hard": hard}
-                         for label, amount, hard in build.objective.deficits(build.stats)] + self.unused_required(reading),
-            "required_use": reading,  # (SEARCHB48)
+                         for label, amount, hard in build.objective.deficits(build.stats)] + self.unused_required(reading)
+                        + trial_pick.main_deficit(self.skeleton.main_skill, gone),
+            "required_use": reading, "main_missing": gone,  # (SEARCHB48)
             "evals": build.evals, "commits": build.commits, "seconds": clock.now() - build.started,
             "kicks": self.kicks, "kicks_kept": self.kicks_kept, "kick_kinds": dict(self.kick_kinds), "skipped": dict(self.skipped),
             "passes": self.passes, "passes_done": self.passes_done, "problems": self.problems, "reverts": build.reverts,
