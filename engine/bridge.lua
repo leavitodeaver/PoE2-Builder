@@ -1788,7 +1788,24 @@ end
 function bridge.cooldownUsesLeft(activeSkill)  -- (uses left, its own); nil for a skill with no counted uses
 	local own = activeSkill and activeSkill.skillData and activeSkill.skillData.storedUses
 	if type(own) == "number" and own >= 1 and activeSkill.skillModList then
-		return own + activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "AdditionalCooldownUses"), own
+		local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
+		local added = list:Sum("BASE", cfg, "AdditionalCooldownUses")
+		if own + added < 1 then
+			-- (AUDIT111 A67-581, POE2T37359 / 37360) PoB counts "+1 to Limit" as one more use and our own -1 (POBA2's correction) takes
+			-- it off again, by skill name. A trial that takes the +1 out keeps our -1 until the next settle, so every swap of
+			-- Overabundance on a one-use skill (Cluster Trap, Null Trap, Frost Bomb, Forge Hammer, Tempest Bell) read 0 damage and the
+			-- search could never drop it. Ours counts for at most the uses added that are there
+			local plus, ours = 0, 0
+			for _, entry in ipairs(list:Tabulate("BASE", cfg, "AdditionalCooldownUses")) do
+				if tostring(entry.mod.source or "") == "Assumption:POBA2LimitNotUses" then
+					ours = ours - entry.value
+				elseif entry.value > 0 then
+					plus = plus + entry.value
+				end
+			end
+			added = added + math.max(ours - plus, 0)
+		end
+		return own + added, own
 	end
 end
 do

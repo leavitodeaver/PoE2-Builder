@@ -9,7 +9,7 @@ import types
 import pytest
 from test_pbexport6_trap_rate_pob import engine10  # noqa: F401  (the engine over the 1.0 data)
 
-from builder.search import r10_gemr1
+from builder.search import models, pob_audit2, r10_gemr1
 
 STATS = ("trap_skill_added_cooldown_count", "support_multitrap_cooldown_count_+")
 
@@ -64,6 +64,50 @@ def test_a_one_use_trap_is_unusable_and_a_use_brings_it_back(engine10, stat):  #
     finally:
         _count(engine10, stat, None)
     assert _dps(engine10, "Null Trap")[0] == pytest.approx(before, rel=1e-6)
+
+
+@pytest.mark.parametrize("skill, base", [("Null Trap", "Spike Trap"), ("Cluster Trap", "Spike Trap"), ("Frost Bomb", None),
+                                         ("Forge Hammer", "Forge Maul"), ("Tempest Bell", "Gothic Quarterstaff")])
+@pytest.mark.parametrize("way", ["support", "amulet"])
+def test_a_swap_that_takes_the_plus_one_to_limit_out_keeps_the_damage(engine10, skill, base, way):  # noqa: F811
+    """(AUDIT111 A67-581) "+1 to Limit" is one more Cooldown use to PoB, and our own correction takes that use off by skill name:
+    in a trial that takes the line out, the correction stays until the next settle. The skill still has its own use."""
+    line = "Skills have +1 to Limit"
+    amulet = "Rarity: Rare\nTest\nGold Amulet\nImplicits: 0\n{}\n"
+    engine10.call("newBuild")
+    engine10.call("setLevel", level=90)
+    if base:
+        engine10.call("addItem", raw=f"Rarity: Normal\n{base}\n")
+    if way == "amulet":
+        engine10.call("addItem", raw=amulet.format(line))
+    engine10.call("addSkillGroup", text=f"{skill} 13/0 1" + ("\nOverabundance I 1/0 1" if way == "support" else ""), main=True)
+    group = next(g for g in engine10.call("groups")["groups"] if g.get("main"))["index"]
+    ours, _ = pob_audit2.limit_not_cooldown_uses(
+        [(skill, {"Limit"}, ["Overabundance I"] if way == "support" else [])], [line] if way == "amulet" else [])
+    assert [m["value"] for m in ours] == [-1]
+    fields = ["CombinedDPS", "LedgerNoUsesLeft"]
+
+    def swapped_out(mods):
+        engine10.call("setAssumptions", mods=mods, fields=[])
+        settled = engine10.call("stats", fields=fields)
+        if way == "amulet":
+            rows = engine10.call("itemDeltas", cases=[{"slot": "Amulet", "raw": amulet.format("+10 to maximum Life")}], fields=fields)
+        else:
+            rows = engine10.call("gemDeltas", cases=[{"group": group, "slot": 2, "gem": "Prolonged Duration I"},
+                                                     {"group": group, "slot": 2, "remove": True}], fields=fields)
+        rows = rows.get("results") or rows.get("rows")
+        return [float((r.get("stats", r)).get("CombinedDPS") or 0) for r in (settled, *rows)]
+
+    try:
+        plain = swapped_out([])
+        kept = swapped_out(ours)
+        print("SWAP", skill, way, plain, kept)
+        assert min(plain) > 0 and kept == pytest.approx(plain, rel=0.01)
+        # a true -1 (what 1.0.1's Multitrap brings) still leaves it none, settled and in the trials
+        less = models.raw_mod("AdditionalCooldownUses", "BASE", -1, skill=skill, tag="REL11Multitrap")
+        assert max(swapped_out([*ours, less])) == 0
+    finally:
+        engine10.call("setAssumptions", mods=[], fields=[])
 
 
 def test_the_note_says_why():
