@@ -74,6 +74,42 @@ def test_a_granted_skill_starts_pressed_only_where_the_button_cap_has_room():
     assert granted_search([GLORY], cap=3).start_presses() == []
 
 
+def test_a_banned_skill_never_starts_pressed():
+    """(AUDIT111 A67-575) a ban takes a granted skill's press, not the item or the passive that grants it"""
+    for search in (granted_search([GLORY]), search_for([GLORY])):
+        search.ctx.compiled = SimpleNamespace(filters=SimpleNamespace(forbidden_gems={GLORY}))
+        assert search.start_presses(meters=True) == [] and chosen(search) == {}
+
+
+@pytest.mark.parametrize("gain, kept", [(1.0, [GLORY]), (-1.0, []), (0.0, [])])
+def test_a_delivered_code_starts_as_delivered_and_then_tries_what_it_left_unpressed(monkeypatch, gain, kept):
+    """(AUDIT111 A67-576)"""
+    search = search_for()
+    search.seed_notes = []
+    build = search.build
+    before = build.score = 5.0
+    monkeypatch.setattr(search, "_rescore", lambda: setattr(build, "score", before + gain), raising=False)
+    monkeypatch.setattr(build, "snapshot", lambda: {"score": build.score, "press": chosen(search)}, raising=False)
+
+    def restore(snap):
+        build.score, build.objective.press_choices = snap["score"], dict(snap["press"])
+
+    monkeypatch.setattr(build, "restore", restore, raising=False)
+    assert search.press_unpressed() == [] and chosen(search) == {}, "a code from elsewhere: setup_seed pressed it already"
+    search.play_loaded = True
+    assert search.press_unpressed() == kept and chosen(search) == ({GLORY: 0.25} if kept else {})
+    assert build.score == (before + gain if kept else before) and len(search.seed_notes) == len(kept)
+
+
+def test_a_delivered_start_is_read_before_anything_is_pressed():
+    import inspect
+
+    text = inspect.getsource(inner.Search.setup_seed)
+    assert "self.play_loaded = True" in text and text.index("self.play_loaded = True") < text.index("elif pressed := self.start_presses(")
+    task = inspect.getsource(inner.optimize_task)
+    assert task.index("start = search.build.snapshot()") < task.index("press_unpressed") < task.index("search.run(")
+
+
 def test_a_rate_already_chosen_is_left_alone():
     search = search_for([MARK])
     search.build.objective.press_choices = {MARK: 1.0, GLORY: 2.0}

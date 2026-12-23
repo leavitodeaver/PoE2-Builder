@@ -2235,7 +2235,8 @@ class Search:
             dropped = play_state.put(self, play)
             notes.append("started from the play this code was delivered with (" + play_state.words(play).rstrip(".") + ")"
                          + (f"; not kept, no use of it here: {', '.join(dropped)}" if dropped else ""))
-        if pressed := self.start_presses(meters=True):
+            self.play_loaded = True  # (AUDIT111 A67-576: what it left unpressed starts so; press_unpressed tries it once that start is read)
+        elif pressed := self.start_presses(meters=True):
             notes.append(f"{', '.join(press_label(n) for n in pressed)}: your code doesn't say how often you press "
                          f"{'it' if len(pressed) == 1 else 'them'}, so the search starts with "
                          f"{'it' if len(pressed) == 1 else 'each'} pressed whenever it is ready")
@@ -3781,7 +3782,9 @@ class Search:
         choices, rate = press_choices(self.build), min(r for r in PRESS_RATES if r > 0)
         own_meter = {*GLORY_SKILLS, *GLORY_FROM_LIFE} - set(GLORY_MAIN_ONLY)
         rows = self.granted_press_rows(required, own_meter if meters else ())
-        found = {name: row for name, row in rows.items() if name not in choices and duration_press_floor(row) <= 0}
+        banned = self.banned_gems()
+        found = {name: row for name, row in rows.items() if name not in choices and duration_press_floor(row) <= 0
+                 and (press_group_split(name) or (name,))[0] not in banned}
         put, busy = [], 0.0
         for name, row in sorted(found.items(), key=lambda kv: (press_action(kv[1]), kv[0])):
             base = (press_group_split(name) or (name,))[0]
@@ -3798,6 +3801,31 @@ class Search:
             setattr(self.build.objective, PRESS_CHOICES, {**choices, **{n: rate for n in put}})
         return sorted(put)
 
+    def banned_gems(self) -> frozenset[str]:
+        """The skills the request bans. (AUDIT111 A67-575) One an item or the ascendancy grants stays in the build unpressed."""
+        filters = getattr(getattr(self.ctx, "compiled", None), "filters", None)
+        return frozenset(getattr(filters, "forbidden_gems", None) or ())
+
+    def press_unpressed(self) -> list[str]:
+        """(AUDIT111 A67-576) A code this tool delivered starts as it was delivered, a skill its play leaves unpressed too. Once that
+        start is read, its Glory and required skills with no press are tried pressed, all at once, and kept only if the whole
+        build scores higher: on a build too heavy for a press round nothing later would try them. Returns those kept."""
+        build = self.build
+        if not getattr(self, "play_loaded", False):
+            return []
+        start, rows = build.snapshot(), dict(self.press_rows)
+        put = self.start_presses(meters=True)
+        if not put:
+            return []
+        self._rescore()
+        if build.score > start["score"] + EPSILON:
+            self.seed_notes.append(f"{', '.join(press_label(n) for n in put)}: not pressed in the build as delivered; the search goes on "
+                                   f"with {'it' if len(put) == 1 else 'them'} pressed, which scores higher")
+            return put
+        build.restore(start)
+        self.press_rows = rows
+        return []
+
     def granted_press_rows(self, required: set[str], more: Any = ()) -> dict[str, dict]:
         """press_candidates with the skills of `required` and `more` an item or the ascendancy grants among them, as far as the button cap
         has room, the required ones first. Such a skill is no button until something presses it (constraints.item_skill_used), so a
@@ -3806,7 +3834,7 @@ class Search:
         buttons = self.gems.buttons()
         granted = {g["name"] for group in build.groups() if group.get("fromItem") and group.get("enabled") is not False and not group.get("main")
                    for g in group.get("gems") or [] if g.get("enabled", True) and not g.get("support")}
-        wanted = sorted((granted & {*required, *more}) - set(buttons), key=lambda n: (n not in required, n))
+        wanted = sorted((granted & {*required, *more}) - set(buttons) - self.banned_gems(), key=lambda n: (n not in required, n))
         cap = getattr(getattr(self.ctx, "request", None), "max_buttons", None)
         if cap is not None:
             wanted = wanted[:max(cap - len(buttons), 0)]
@@ -8550,6 +8578,7 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
                 seed_start["clear"] = clear(start["stats"])["score"]  # (SEARCHB49: Run.against_start ranks it on the run's goal)
             if reading := getattr(search, "required_reading", lambda: None)():  # (SEARCHB49: and the required skills it doesn't use)
                 seed_start["short"] += search.unused_required(reading)
+        getattr(search, "press_unpressed", list)()  # (AUDIT111 A67-576: `start` above is the build as delivered, and the floor of what follows)
     else:
         search.setup()
     if clock.now() > deadline:  # setup doesn't stop for the deadline: say so if it took the task's time
