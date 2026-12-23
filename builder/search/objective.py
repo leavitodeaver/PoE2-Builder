@@ -1245,6 +1245,19 @@ MAIN_DOT_TIME = os.environ.get("POE2_SEARCH_MAIN_DOT_TIME", "1") != "0"  # (MECH
 SOURCES_BUSY_OFF = os.environ.get("POE2_SOURCES_BUSY_OFF", "1") != "0"
 
 
+def pooled_dot_change(objective, stats: dict, entry: dict) -> float:
+    """(ROLES18, an OVERCOUNT in the shares, not in the headline) What the player-time ledger changes in PoB's pooled "Full DoT
+    DPS" `entry` (POOLED_DOT's note): the main's plain DoT and the pressed side groups', together never more than the entry
+    holds; 0 for any other entry. dps() took it off, but the by-source readers (inner.dps_sources, involvement.entry_rows)
+    showed the entry whole: Fireball beside a Flame Wall its Mana pays 1 of 1,000 presses for (POE2T37501), 32.8 DPS listed
+    of a 35.1 total that doesn't hold it, so the main skill's share read about half and the unpaid wall's the other half."""
+    if entry.get("name") != POOLED_DOT or not getattr(objective, "press_scales", None):
+        return 0.0
+    main = Objective.pooled_main_dot(objective, stats, entry) if POOLED_DOT_MAIN else 0.0
+    side = Objective.pooled_side_dot(objective) if POOLED_DOT_SIDE else 0.0
+    return max(main + side, -number(entry.get("dps")) * entry_count(entry.get("count"))) if side < 0 else main
+
+
 def busy_back(objective, entry: dict) -> float:
     """(MECHR50 row 1: SOURCES_BUSY_OFF's note) What dps() takes off a Full DPS `entry` for the objective's busy: its raw
     DPS x busy where it is the main skill's own entry (by name, or its ailments by source), else 0."""
@@ -1623,11 +1636,7 @@ class Objective:
             if name in self.entry_scales or press in self.press_scales or own != 1.0 or walk != 1.0:
                 total += number(e.get("dps")) * entry_count(e.get("count")) * (
                     self.entry_scales.get(name, 1.0) * self.press_scales.get(press, 1.0) * own * walk - 1)
-            if name == POOLED_DOT:
-                main = self.pooled_main_dot(stats, e) if POOLED_DOT_MAIN else 0.0
-                side = Objective.pooled_side_dot(self) if POOLED_DOT_SIDE else 0.0  # (test doubles too)
-                # (the main's and the side groups' cuts together never take more than the entry holds)
-                total += max(main + side, -number(e.get("dps")) * entry_count(e.get("count"))) if side < 0 else main
+            total += pooled_dot_change(self, stats, e)
         return total
 
     def pooled_side_dot(self) -> float:
