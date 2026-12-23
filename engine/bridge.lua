@@ -8129,10 +8129,12 @@ local function derivedCalc(run, fields)
 	return picked
 end
 
-local function calculator()
+-- `fast`: the caller passes PoB's fast options (gemDeltas), which reuse the base pass's stored results (PERF192:
+-- BRIDGE_MISC_PASS's note; the others' function needs no base pass).
+local function calculator(fast)
 	installRadiusModel()
 	installDerived()
-	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator(fast and true or "plain")
 	return calcFunc, calcBase
 end
 
@@ -11387,7 +11389,7 @@ end
 --   { newGroup = {names} }                add a temporary group with these gems
 -- Gem requirements are recomputed (not accelerated), so attribute shortfalls show up.
 function bridge.gemDeltas(args)
-	local calcFunc = calculator()
+	local calcFunc = calculator(true)
 	local useFullDPS = args.fullDPS == true
 	-- (SEARCHB4, 22 Nov) no requirementsItems: with it PoB's misc calculator skips CalcSetup's item block on a reused
 	-- environment, and an item's Spirit (CalcSetup 1692: a Sceptre's) and Charm limit (1689) are written into env.modDB,
@@ -11505,6 +11507,9 @@ function bridge.setConfig(args)
 		end
 	end
 	configTab:BuildModList()
+	if args.later then  -- (PERF192: as bridge.setAssumptions)
+		return { }
+	end
 	recalc()
 	return { stats = pickStats(build.calcsTab.mainOutput, args.fields) }
 end
@@ -11946,6 +11951,9 @@ function bridge.setAssumptions(args)
 	end
 	installDerived()
 	installAssumptions()
+	if args.later then  -- (PERF192, POE2_STATE_MEMO: engine.py sends another write that recalculates right after it)
+		return { }
+	end
 	recalc()
 	return { stats = pickStats(build.calcsTab.mainOutput, args.fields) }
 end
@@ -17428,8 +17436,13 @@ BRIDGE_CALCS_GUARD = true -- (false only in the probe that shows the check catch
 BRIDGE_CALCS_COUNT = { late = 0, guarded = 0, settled = 0, why = { } } -- (why: which choice made the guard run the pass)
 do
 	local owed = setmetatable({ }, { __mode = "k" })
-	local GEM_CHOICES = { { "skillPart", "skillPartCalcs" }, { "skillMinion", "skillMinionCalcs" },
-		{ "skillMinionItemSet", "skillMinionItemSetCalcs" }, { "skillMinionSkill", "skillMinionSkillCalcs" },
+	-- (PERF192: a third `true`: the pass reads it for the Calcs tab's own main skill alone, so it is compared in that skill's
+	-- group alone: CalcActiveSkill.lua 946-949 and 991-995, `env.mode == "CALCS" and activeSkill == env.player.mainSkill`; checked:
+	-- every skillMinionCalcs / skillMinionItemSetCalcs in vendor src Modules/Calc*.lua: those, and 1003 / 1045-1048, which clear both
+	-- twins in every mode. THE USER's build holds a minion skill beside its main one: its Calcs twin is never set, and the
+	-- guard ran the whole pass on 33 of 35 recalculations, POE2T37062)
+	local GEM_CHOICES = { { "skillPart", "skillPartCalcs" }, { "skillMinion", "skillMinionCalcs", true },
+		{ "skillMinionItemSet", "skillMinionItemSetCalcs", true }, { "skillMinionSkill", "skillMinionSkillCalcs" },
 		{ "statSet", "statSetCalcs" }, { "skillMineCount", "skillMineCountCalcs" },
 		{ "skillStageCount", "skillStageCountCalcs" },
 		{ "skillMinionSkillStatSetIndexLookup", "skillMinionSkillStatSetIndexLookupCalcs" } }
@@ -17471,7 +17484,7 @@ do
 		for _, group in ipairs(list) do
 			for _, gem in ipairs(group.gemList) do
 				for _, pair in ipairs(GEM_CHOICES) do
-					if not same(gem[pair[1]], gem[pair[2]]) then
+					if (group == own or not pair[3]) and not same(gem[pair[1]], gem[pair[2]]) then
 						return pair[1] .. (gem[pair[2]] == nil and " (Calcs unset)" or gem[pair[1]] == nil and " (main unset)" or "")
 					end
 				end
@@ -17533,6 +17546,188 @@ do
 		end
 	end
 end
+
+-- (PERF192) PoB's what-if calculator, made when a what-if first asks for it.
+-- CalcsTab:BuildOutput ends every recalculation with calcs.getMiscCalculator (Modules/Calcs.lua 92-105): a THIRD whole
+-- calculation (setup, the main skill's pass, Full DPS over every Full DPS skill) that only fills the what-if function's
+-- store and base output. Headless, its readers are this bridge's calculator() and ConfigTab's calcFunc / calcBase
+-- (Modules/Build.lua 1400), which only a drawn tooltip calls (checked: every GetMiscCalculator / miscCalculator /
+-- calcFunc in vendor src: CalcsTab's power coroutine, CompareTab, ConfigTab 65 / 797, GemSelectControl, ItemDBControl,
+-- ItemsTab, TreeTab and the tooltips, all drawing or clicks; and engine/*.lua: calculator() alone).
+-- BRIDGE_MISC_PASS = "late" (POE2_MISC_PASS, builder/pob/engine.py): BuildOutput leaves it owed; calculator(true) makes it,
+-- before the what-if changes anything, from the build as it stands. A what-if without PoB's fast options takes from that
+-- pass one thing: whether any skill is in Full DPS (Calcs.lua 100-131, `usedFullDPS`; its store is read under fastCalcOptions
+-- alone), which the MAIN pass's SkillDPS says: "plain" is PoB's own function made with that and no calculation.
+-- "now": PoB untouched. The equality check is POE2_CALCS_PASS=check, which puts both passes off in one of its two PoBs.
+BRIDGE_MISC_PASS = BRIDGE_MISC_PASS or "now"
+BRIDGE_MISC_COUNT = { late = 0, made = 0, plain = 0 }
+;(function()
+	local owed = setmetatable({ }, { __mode = "k" })
+	local class = common.classes.CalcsTab
+	local realBuildOutput, realGet = class.BuildOutput, class.GetMiscCalculator
+	local function make(tab)
+		owed[tab] = nil
+		local func, base = tab.calcs.getMiscCalculator(tab.build)
+		tab.miscCalculator = { func, base }
+		BRIDGE_MISC_COUNT.made = BRIDGE_MISC_COUNT.made + 1
+	end
+	class.BuildOutput = function(self, ...)
+		owed[self] = nil
+		if BRIDGE_MISC_PASS ~= "late" then
+			return realBuildOutput(self, ...)
+		end
+		local calcs = self.calcs
+		local real = calcs.getMiscCalculator
+		calcs.getMiscCalculator = function() end
+		local ok, err = xpcall(function(...) return realBuildOutput(self, ...) end, debug.traceback, ...)
+		calcs.getMiscCalculator = real
+		if not ok then
+			error(err, 0)
+		end
+		owed[self] = true
+		BRIDGE_MISC_COUNT.late = BRIDGE_MISC_COUNT.late + 1
+	end
+	local function plain(tab)
+		local calcs, skills = tab.calcs, tab.mainOutput and tab.mainOutput.SkillDPS or { }
+		local initEnv, perform, full = calcs.initEnv, calcs.perform, calcs.calcFullDPS
+		calcs.initEnv = function() return { player = { output = { } } } end
+		calcs.perform = function() end
+		calcs.calcFullDPS = function() return { skills = skills } end
+		local ok, func = pcall(calcs.getMiscCalculator, tab.build)
+		calcs.initEnv, calcs.perform, calcs.calcFullDPS = initEnv, perform, full
+		if not ok then
+			error(func, 0)
+		end
+		BRIDGE_MISC_COUNT.plain = BRIDGE_MISC_COUNT.plain + 1
+		return func
+	end
+	class.GetMiscCalculator = function(self, wanted)
+		if owed[self] then
+			if wanted == "plain" then
+				return plain(self), nil
+			end
+			if wanted ~= true then  -- (Build.lua 1400, after each recalculation: a function that makes it when called)
+				return function(...)
+					return (self:GetMiscCalculator(true))(...)
+				end, nil
+			end
+			make(self)
+		end
+		return realGet(self)
+	end
+end)()
+
+-- (PERF192) PoB's cost-warning loop on one shared environment.
+-- After the main pass and Full DPS, calcs.buildOutput "MAIN" (Modules/Calcs.lua 533-576) calculates EVERY active skill once more,
+-- each in an environment of its own set up from nothing (calcs.buildActiveSkill), for its "not enough Mana / Life / Rage to use"
+-- lists, which the search scores (objective.COST_WARNINGS), and for GlobalCache.cachedData.MAIN, which a what-if's cost check reads
+-- (setCostShort). PoB's own calcFullDPS does the same work on ONE environment, reset between skills with its `accelerate` table
+-- (Calcs.lua 420-432): BRIDGE_COST_LOOP = "shared" (POE2_COST_LOOP, builder/pob/engine.py) runs the loop that way. A skill keeps
+-- its own environment where calcFullDPS gives it one (another weapon set) and where the setup itself depends on the group asked
+-- for (CalcSetup.lua 2181 / 2250 / 2380: a disabled main group is set up only while it is the main one; checked: every
+-- "mainSocketGroup" in Modules/Calc*.lua). Each cache entry keeps its own output and skill (the shared environment moves on).
+-- One write of that setup lasts: made with the skill's own group as the main one, it holds the group's chosen skill to the group's
+-- skills (CalcSetup.lua 2397-2399), and the saved code carries the choice, so the shared loop writes it too (POE2T37077: "nil" for
+-- "1" in the code of a group never made main; a choice past a shrunken group's last skill would have stayed past it).
+-- "own": PoB untouched. The equality check: POE2_CALCS_PASS=check, which shares it in one of its two PoBs.
+BRIDGE_COST_LOOP = BRIDGE_COST_LOOP or "own"
+BRIDGE_COST_COUNT = { shared = 0, own = 0 }
+;(function()  -- (a function: the main chunk is at LuaJIT's 200-local limit)
+	local calcs = require("Modules.CalcBase")
+	local ALL = { nodeAlloc = true, requirementsItems = true, requirementsGems = true, skills = true, everything = true }
+	local inside = 0  -- (calcs.perform running: a trigger's or a mirage's own request, not the loop's)
+	local held  -- (the shared environment of the buildOutput under way)
+	local function guarded(real, before, after)
+		return function(...)
+			local kept = before()
+			local out = { pcall(real, ...) }
+			after(kept)
+			if not out[1] then
+				error(out[2], 0)
+			end
+			return unpack(out, 2, table.maxn(out))
+		end
+	end
+	local function shared(env, mode, skill, uuid)
+		local group, owner = skill.socketGroup, env.build
+		local main = owner.skillsTab.socketGroupList[env.mainSocketGroup]
+		if not (group and group.usingSkillSet == env.weaponSet and main and main.enabled) or env.weaponSetEnvs or (held and held.no) then
+			return false
+		end
+		if held then
+			held.env = calcs.initEnv(owner, mode, env.override, held.spec)
+		else
+			local own, player, enemy, minion = calcs.initEnv(owner, mode, env.override)
+			held = { env = own, spec = { cachedPlayerDB = player, cachedEnemyDB = enemy, cachedMinionDB = minion, accelerate = ALL } }
+		end
+		local own = held.env
+		held.spec.env = own
+		if own.weaponSetEnvs or own.weaponSet ~= env.weaponSet then
+			held.no = true
+			return false
+		end
+		own.buildBreakdown = false
+		own.limitedSkills = { }
+		for id in pairs(env.limitedSkills or { }) do
+			own.limitedSkills[id] = true
+		end
+		for _, active in ipairs(own.player.activeSkillList) do
+			if cacheSkillUUID(active, own) == uuid then
+				if group.displaySkillList and #group.displaySkillList > 0 then
+					group.mainActiveSkill = math.min(#group.displaySkillList, group.mainActiveSkill or 1)
+				end
+				own.player.mainSkill = active
+				calcs.perform(own, true)
+				local entry = GlobalCache.cachedData[mode][uuid]
+				if entry then
+					entry.Env = setmetatable({ player = setmetatable({ output = own.player.output, mainSkill = active },
+						{ __index = own.player }) }, { __index = own })
+				end
+				return true
+			end
+		end
+		return false
+	end
+	-- (a new build's CalcsTab loads Modules/Calcs.lua again, CalcsTab.lua 29, which writes its functions anew into the one CalcBase
+	-- table: buildOutput and buildActiveSkill are hooked again before a recalculation that finds them bare; perform is
+	-- CalcPerform.lua's, loaded once)
+	local output, one
+	local function install()
+		if calcs.buildOutput ~= output then
+			output = guarded(calcs.buildOutput, function()
+				local kept = { held, inside }
+				held, inside = nil, 0
+				return kept
+			end, function(kept) held, inside = kept[1], kept[2] end)
+			calcs.buildOutput = output
+		end
+		if calcs.buildActiveSkill ~= one then
+			local real = calcs.buildActiveSkill
+			one = function(env, mode, skill, uuid, limited)
+				if mode == "MAIN" and inside == 0 and not limited and uuid and shared(env, mode, skill, uuid) then
+					BRIDGE_COST_COUNT.shared = BRIDGE_COST_COUNT.shared + 1
+					return
+				end
+				BRIDGE_COST_COUNT.own = BRIDGE_COST_COUNT.own + 1
+				return real(env, mode, skill, uuid, limited)
+			end
+			calcs.buildActiveSkill = one
+		end
+	end
+	local hooked = false
+	local class = common.classes.CalcsTab
+	local buildOutput = class.BuildOutput
+	class.BuildOutput = function(self, ...)
+		if BRIDGE_COST_LOOP == "shared" then
+			if not hooked then
+				calcs.perform = guarded(calcs.perform, function() inside = inside + 1 end, function() inside = inside - 1 end)
+				hooked = true
+			end
+			install()
+		end
+		return buildOutput(self, ...)
+	end
+end)()
 
 -- (R10 TREE1; 1.0.0 line 1514, an OVERCOUNT fix) "The effect Radius of all Jewels that modify Passives in a radius has been
 -- lowered by 30%. This includes Unique items, and existing items will be affected by this change." PoB (0.5 code) keeps

@@ -16,13 +16,13 @@ def _one_finish_pass(monkeypatch):
 
 
 def test_a_step_that_started_past_the_hard_end_is_read_as_its_light_form():
-    # (rows: [label, score, work, wall, evals]; the hard end at work 50 s)
+    # (rows: [label, score, work, wall, evals]; the hard end at work 50 s; PERF192: the costs are the work column's too)
     trace = [["loaded", 0, 0.2, 0.2, 0], ["gem levels (raised; 30.0 s)", 0, 40.0, 40.0, 1],
              ["open sockets", 0, 60.0, 61.0, 1], ["press rates", 0, 63.0, 64.0, 1], ["uptimes", 0, 70.0, 71.0, 1],
              ["fillers", 0, 80.0, 81.0, 1], ["finish passes 2", 0, 90.0, 91.0, 1]]
     out = inner.tail_costs(trace, 1, hard_at=50.0)
     assert out["gem levels"] == 39.8 and "gem levels" + tail_costs.LIGHT not in out  # (started in time: its full form)
-    assert out["open sockets"] == 21.0 and "open sockets" + tail_costs.LIGHT not in out  # (started at 40 < 50)
+    assert out["open sockets"] == 20.0 and "open sockets" + tail_costs.LIGHT not in out  # (started at 40 < 50)
     for step, took in (("press rates", 3.0), ("fillers", 10.0)):  # (started past 50: light, and as run)
         assert out[step] == out[step + tail_costs.LIGHT] == took
     assert "uptimes" + tail_costs.LIGHT not in out and "finish pass" + tail_costs.LIGHT not in out  # (one form)

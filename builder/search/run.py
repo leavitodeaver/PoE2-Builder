@@ -46,6 +46,7 @@ from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, c
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
+from builder.search import side_engines  # (PERF192: finalize's idle engines)
 from builder.search import partial_build, play_state, screen_first  # (SEARCHB46: a found build is always delivered)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
@@ -133,6 +134,17 @@ FINALIZE_TAIL_MAX = 150.0
 # not game numbers. POE2_SEARCH_FINALIZE_HARD=0: no hard end (before); none under the gates' CPU clock.
 FINALIZE_GRACE_SHARE = 0.10
 FINALIZE_GRACE_MIN = 30.0
+
+
+def busy_note(final: Any) -> str | None:
+    """(PERF192) What the player reads when a busy PC made the finish longer (inner.finish_clock): BUSY_TOLD seconds or more."""
+    busy = number(final.get("busy_seconds")) if isinstance(final, dict) else 0.0
+    if busy < BUSY_TOLD:
+        return None
+    return f"Your PC was busy during the finish, so it took {busy:.0f} s longer than planned instead of skipping steps."
+
+
+BUSY_TOLD = 30.0  # (seconds; the finish's least grace, FINALIZE_GRACE_MIN)
 
 
 def finalize_costs_args(run: "Run", quick: bool) -> dict:
@@ -1710,6 +1722,9 @@ class Run:
                 # (SEARCH72; SEARCHT1's idea B, run_tree_pass_scatter.patch, the manager 9 Dec 21:23) the workers the
                 # finalists and the floor leave idle run finalize's tree-pass helpers (scatter_helpers)
                 spec, helpers = scatter_helpers(self, len(finalists) + len(with_floors), quick, tree_pass, best)
+                # (PERF192 row 4, POE2_SEARCH_SIDE_ENGINES, off by default) the workers all of them leave idle weigh the
+                # part-time effects beside the best finalist's finish
+                side = side_engines.spec(self.workers - len(finalists) - len(with_floors) - len(helpers))
                 final_tasks = []
                 hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
                 if self.hands_over and self.should_cancel() and hard_end is not None:
@@ -1726,9 +1741,12 @@ class Run:
                         **({"hard_end": hard_end} if hard_end is not None else {}),
                         **finalize_costs_args(self, quick),  # (FINALIZE5, A67-180: the measured costs)
                         **({"scatter": spec} if spec and chosen is best else {})})
+                    if chosen is best:
+                        final_task = side_engines.wrap(final_task, side)
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)
                     final_tasks.append(final_task)
+                helpers = [*helpers, *side_engines.tasks(self.payload, side)]
                 if coarse_on and helpers:  # (SEARCHT1: the helpers hold the floors the delivered line holds)
                     held = list((best["state"] or {}).get("coarse_held") or []) if isinstance(best["state"], dict) else []
                     helpers = [coarse.wrap(h, held) for h in helpers]
@@ -1755,6 +1773,8 @@ class Run:
                 self.notes.append(f"{pool.replaced} PoB worker(s) ran away and were replaced; their "
                                   "searches were lost, the rest continued.")
             self.finalize_wall = round(clock.now() - finalize_started, 1)  # (SEARCHD1: the floor's cost, measured)
+            if (note := busy_note(final)):
+                self.notes.append(note)
             if not self.cpu_clock and isinstance(final, dict):  # (FINALIZE5: this PC's required-tail costs, for the plan)
                 tail_costs.record(self.workers, final.get("tail_costs"), getattr(self, "warm_seconds", None))
             final = self.at_least_seed(final, seed_final)

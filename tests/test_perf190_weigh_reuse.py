@@ -75,7 +75,7 @@ def test_nothing_is_remembered_without_an_effect_to_weigh():
 
 def test_only_finalize_turns_it_on():
     assert "search.weigh_reuse_on = True" in inspect.getsource(inner.finalize_task)
-    src = inspect.getsource(Search.weigh_uptimes)
+    src = inspect.getsource(Search._weigh_uptimes)
     assert 'getattr(self, "weigh_reuse_on", False)' in src
     assert src.index("self.gear.sync_flasks()") < src.index("self._weigh_reuse()")  # (the charge state read first)
 
@@ -188,3 +188,23 @@ def test_weigh_rest_is_off_by_default():
 
     if os.environ.get("POE2_SEARCH_WEIGH_REST") is None:
         assert inner.WEIGH_REST is False
+
+
+def test_with_the_inputs_key_a_drift_in_pobs_calculated_rows_is_the_same_build(monkeypatch):
+    """(PERF192, weigh_inputs_on) exportXml's PlayerStat / Buffs rows are results, not the build."""
+    def xml(dps, gem="Despair"):
+        return (f'<PathOfBuilding2><Build level="95"><PlayerStat stat="TotalDPS" value="{dps}"/><Buffs buffList="a" '
+                f'curseList="{dps}"/></Build><Skills><Gem nameSpec="{gem}"/></Skills></PathOfBuilding2>')
+
+    for on in (False, True):
+        monkeypatch.setenv("POE2_SEARCH_WEIGH_INPUTS", "1" if on else "0")
+        w = W()
+        w.xml = xml("10098.050289637")
+        w.mark()
+        w.xml = xml("10098.04826421")
+        assert w._weigh_reuse() is on
+        w = W()
+        w.xml = xml("1")
+        w.mark()
+        w.xml = xml("1", gem="Enfeeble")
+        assert w._weigh_reuse() is False  # (an input moved)

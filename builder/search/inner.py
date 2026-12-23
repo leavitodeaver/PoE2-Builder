@@ -51,7 +51,7 @@ from builder.search.context import SUPPORT_SLOTS  # (SEARCHD3: required mechanic
 # search reach, not a game number (jewels.SOCKET_REACH, 4, is the score-driven socket trial's)
 REQUIRED_SOCKET_REACH = 40
 MECHANIC_TRIALS = 6  # (SEARCHD3) supports / active skills tried for a required mechanic (a search budget)
-from builder.search import flasks, play_guide
+from builder.search import flasks, play_guide, side_engines
 from builder.search import advice  # (ADVICE1: the named-main rule-breaker watch)
 from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
@@ -498,6 +498,18 @@ SETTLE_NOISE_CHANGED = os.environ.get("POE2_SEARCH_SETTLE_NOISE_CHANGED", "1") !
 # reweigh after every put, a new build each time, and the key's export would only add cost there. A weighing with no
 # part-time effect to weigh is not remembered (nothing to save). POE2_SEARCH_WEIGH_REUSE=0: every weighing afresh.
 WEIGH_REUSE = os.environ.get("POE2_SEARCH_WEIGH_REUSE", "1") != "0"
+# (PERF192 row 3) exportXml also holds what PoB CALCULATED (PlayerStat, MinionStat and FullDPSSkill rows, the Buffs line), so a
+# drift of 2e-7 in the DPS made "another build" of the same one: POE2T37063's saved states around the first two weighings hold
+# the same inputs to the letter. With this on, the key is the inputs alone; how far the results may move stays _weigh_reuse's
+# own test (the score, the DPS and each uptime within EPSILON; a looser one overcounted by 0.09%, WEIGH_REST's note).
+# POE2_SEARCH_WEIGH_INPUTS=0: as before.
+
+
+def weigh_inputs_on() -> bool:
+    return os.environ.get("POE2_SEARCH_WEIGH_INPUTS", "1") != "0"
+
+
+CALCULATED_ROWS = re.compile(r"<(?:PlayerStat|MinionStat|FullDPSSkill|Buffs)\b[^>]*?/>\s*")
 # (PERF190 round 3 row 1) THE USER's finish pass weighed one build twice (POE2T35466: conditions_round's weighing, then
 # the pass's "uptimes" step, 57 s, every effect's ratio the same to 6 decimals) and the reuse missed: the settles in
 # between (follow_uptimes) had put their own estimate in the factors, and the build's exportXml read in its other form.
@@ -1149,8 +1161,21 @@ LATE_SKIPS = os.environ.get("POE2_SEARCH_LATE_SKIPS", "1") != "0"
 LATE_READINGS = os.environ.get("POE2_SEARCH_LATE_READINGS", "0") == "1"
 
 
+def guide_dps_only_on() -> bool:
+    """(PERF192) POE2_GUIDE_DPS_ONLY, read at call time ("0": as before): the play guide's trials keep the
+    delivered build's defence floors (Search.floors_held). They read the DPS alone, but a trial that adds or drops a
+    part-time effect made its settle read the floors again with every effect off, up to three states settled off and on:
+    THE USER's build spent 132 of the guide's 222 s past the hard end on one row, "Skeletal Warrior: set to 3 minions"
+    (POE2T37063)."""
+    return os.environ.get("POE2_GUIDE_DPS_ONLY", "1") != "0"
+
+
 def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[dict], list]:
-    play = play_guide.guide(search, fresh_base)  # "How to play it": the DPS without each condition the player or fight decides
+    search.floors_held = guide_dps_only_on()
+    try:
+        play = play_guide.guide(search, fresh_base)  # "How to play it": the DPS without each condition the player or fight decides
+    finally:
+        search.floors_held = False
     play += search.press_guide_rows()  # (and each chosen press rate, without it / with it)
     play += search.upkeep_guide_rows()  # (SEARCH41: and each kept-up side skill's casts, without it / with it)
     play += search.gear.filler_rows()  # (and each filler: no item raised the score in its slot)
@@ -1190,14 +1215,17 @@ def guide_on_delivered(search: "Search", trace: list, hard: "FinalizeClock | Non
     """(FINALIZE6) The play guide's rows and the open sockets, the build left in the state the finishing check
     delivered (GUIDE_KEEPS). (PERF190 row 2, LATE_SKIPS) Past finalize's hard end (`hard`), a guide that moved the state
     is not run a second time: the delivered state goes back (the headline is the finishing check's, as always), the
-    first guide's rows are kept as read, and a "Not finished" row says they were read on the moved state."""
+    first guide's rows are kept as read, and a "Not finished" row says they were read on the moved state. (PERF192, from
+    SEARCHB36's 0676f65e6) The same when a second reading, as long as the first, would end past it."""
     build = search.build
     if not GUIDE_KEEPS or not hasattr(build, "snapshot"):
         return _guide_rows(search)
     checked = build.score
     dps_checked = _guide_dps(build)
     snap = build.snapshot()
+    began = clock.now()
     play, open_sockets = _guide_rows(search)
+    took = clock.now() - began
     if abs(build.score - checked) <= EPSILON:
         return play, open_sockets
     moved, dps_moved = build.score, _guide_dps(build)
@@ -1205,7 +1233,7 @@ def guide_on_delivered(search: "Search", trace: list, hard: "FinalizeClock | Non
     # (FINALIZE7; the manager 12 Dec 02:48 (2): POE2T20740 spent 12.0 s on a second guide for 5.9536 -> 5.9536) a move
     # of at most GUIDE_RERUN_SHARE (0.5%, SETTLE_NOTE_SHARE) of the DPS and of the score: the state is put back, the
     # guide's rows kept as read, no second guide; the trace says so. POE2_SEARCH_GUIDE_RERUN_ALWAYS=1: as FINALIZE6
-    if LATE_SKIPS and hard is not None and hard.past():
+    if LATE_SKIPS and hard is not None and hard.past(took):
         hard.cut(build, "play guide", (
             f"the run's time limit came before the play guide could be read again on the delivered build: its first "
             f"reading moved the build (DPS {dps_checked:,.0f} -> {dps_moved:,.0f}), so the delivered state was put back "
@@ -1253,16 +1281,25 @@ def finish_note_entry(note: str) -> dict:
 # delivered the unrested number: run1fixed 93,988 / 93,916 / 93,390 for 94,439 / 94,398 / 93,842 at rest (POE2T36731,
 # 36732, 36738; SEARCHB44's sweep: 9 of 88 saved results sat more than 0.5% below their own at-rest reading, none more
 # than 0.5% above). POE2_SEARCH_DELIVER_AT_REST=0: as before
-DELIVER_AT_REST = os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "1") != "0"
+DELIVER_AT_REST = os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "always") != "0"
 DELIVER_ROUNDS = 4  # settles at most (the four builds above rested in 1-2)
+# (PERF192 row 5) POE2_SEARCH_DELIVER_AT_REST=always, the default ("1": inside the hard end alone): past it too, with at most this
+# many plain settles (~3 CPU s each) and no weighing: past it nothing was settled, and THE USER's build went out at
+# 131,570 where one more settle reads 130,609 (POE2T37063), while the play guide after it ran 222 s. A time budget
+DELIVER_LATE_ROUNDS = 2
+
+
+def deliver_late_on() -> bool:
+    return os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "always") == "always"
 
 
 def deliver_at_rest(search: "Search", hard: "FinalizeClock | None" = None, ahead: float = 0.0, each: float = 0.0,
                     weigh: float = 0.0) -> dict | None:
     """(DELIVER_AT_REST) The finished state settled until its DPS moves by under FINISH_REST, at most DELIVER_ROUNDS
     rounds, before the play guide, the export and every reading of the result. Where that moved the DPS by more than
-    FINISH_REST, its Low Life factor and part-time uptimes are weighed again on the rested state. Never past the hard end:
-    `ahead` the seconds the steps after it need, `each` a settle's, `weigh` a weighing's. Not at rest when the rounds or
+    FINISH_REST, its Low Life factor and part-time uptimes are weighed again on the rested state. Never past the hard end
+    (but DELIVER_LATE_ROUNDS with deliver_late_on): `ahead` the seconds the steps after it need, `each` a settle's, `weigh`
+    a weighing's. Not at rest when the rounds or
     the time run out: the LOWEST state read is kept (the finish's own overcount guard). Returns {"from", "to", "readings",
     "rested", "weighed", "cut"}, or None when off."""
     build = search.build
@@ -1276,12 +1313,13 @@ def deliver_at_rest(search: "Search", hard: "FinalizeClock | None" = None, ahead
         return build.objective.dps(build.stats)
 
     start = reading()
-    if not fits(each):
+    least = DELIVER_LATE_ROUNDS if deliver_late_on() else 0
+    if not least and not fits(each):
         return {"from": start, "to": start, "readings": [start], "rested": False, "weighed": False, "cut": True}
     readings, states = [start], [build.snapshot()]
     rested = weighed = cut = False
-    for _ in range(DELIVER_ROUNDS):
-        if not fits(each):
+    for n in range(DELIVER_ROUNDS):
+        if n >= least and not fits(each):
             cut = True
             break
         mark = clock.now()
@@ -3643,11 +3681,12 @@ class Search:
             self.press_rows.setdefault(name, {}).setdefault("held_to_fight", now)  # (the rate it was chosen at)
         return steps
 
-    def press_round(self, deadline: float, only: set[str] | None = None) -> bool:
+    def press_round(self, deadline: float, only: set[str] | None = None, sure: bool = False) -> bool:
         """Choose how often the player presses each side skill with no cooldown or duration (PRESS_RATES), one skill at a
         time: each rate scored for real (settle: the models, conditions and Full DPS read the choice; the main skill
         loses the presses' time), the best kept, ties to the lower rate. The DPS with and without it go to the play guide
-        (press_guide_rows). True if the score rose."""
+        (press_guide_rows). True if the score rose. `sure` (PERF192, finalize's first round): the deadline ends the round only
+        once a skill has its rate, or each was tried."""
         self.fit_buttons()
         if not PRESS_ROUND:
             return False
@@ -3674,7 +3713,8 @@ class Search:
             self.press_passes_run += 1
             changed = False
             for name in sorted(found):
-                if clock.now() > deadline:
+                if clock.now() > deadline and not (sure and self.press_passes_run == 1
+                                                   and not any(press_choices(build).get(n) for n in found)):
                     break
                 if only is not None and name not in only:  # (SEARCH56: the side presses step rates its trial only)
                     continue
@@ -6069,8 +6109,19 @@ class Search:
             on_stats = dict(self.build.stats)
             if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise)
                 return
-            for var in missing:
-                cache[var] = _without(self, var, effects[var][1], on_stats, on)[:2]
+            made = {}
+            if side_engines.CURRENT is not None:  # (PERF192 row 4: a settle's own readings on finalize's idle engines too)
+                known = getattr(self, "floors_held", False) or frozenset(live) in self.uptime_floor
+                floors = None if known else tuple(sorted(live))
+                made = self.side_ahead = side_engines.missing(self, effects, missing, floors, on_stats, on)
+            try:
+                for var in missing:
+                    cache[var] = _without(self, var, effects[var][1], on_stats, on)[:2]
+                if made and floors:  # (the floors' all-off reading, made beside them: kept, uptime_floor)
+                    self.floor_without(live, on_stats=on_stats)
+            finally:
+                if made:
+                    self.side_ahead = {}
         factor = 1.0
         flask_part = 1.0  # (FINALIZE11: the flask / charm slots' share of the factor, as weigh_uptimes keeps it)
         ratios = []
@@ -6090,7 +6141,9 @@ class Search:
                     flask_part *= share
         objective.flask_uptime_factor = flask_part
         factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state measured)
-        floor_deltas = self.floor_without(live, on_stats=None)
+        # (PERF192: guide_dps_only_on: a trial read for its DPS alone keeps the floors' part-time changes as they stand)
+        held = getattr(self, "floors_held", False)
+        floor_deltas = objective.floor_deltas if held else self.floor_without(live, on_stats=None)
         if factor != objective.uptime_factor or floor_deltas != objective.floor_deltas:
             objective.uptime_factor, objective.floor_deltas = factor, floor_deltas
             self.build.score = objective.score(self.build.stats)
@@ -6158,17 +6211,10 @@ class Search:
         # "further than N m" distances that score the same keep the nearer one, every run; PERF12)
         candidates = [natural] + sorted(candidates[1:])
         scores, keys = {}, {}
+        # (PERF192 row 4: finalize's idle engines settle some of the distances beside this one, each from the state here)
+        ahead = side_engines.distances(self, candidates, natural) if side_engines.CURRENT is not None else {}
         for metres in candidates:
-            conditions.distance = None if metres == natural else (metres, "")
-            # (SEARCH41; MECH108's POE2T8811 / 8816: a Presence build's Withered / Presence numbers keep moving over further
-            # settles, so one settle could rank the distances on half-moved numbers) each candidate is settled to rest,
-            # up to self.distance_settles rounds (DISTANCE_SETTLES where the choice is final, 1 mid-search)
-            for _ in range(getattr(self, "distance_settles", 1)):
-                if not self.settle():
-                    break
-            scores[metres] = self.build.objective.value(self.build.stats)
-            # (SEARCH39: the choice compares damage, then the hard shortfall, then the rest: Objective.choice_key)
-            keys[metres] = self.build.objective.choice_key(self.build.stats)
+            scores[metres], keys[metres] = ahead[metres] if metres in ahead else Search.distance_arm(self, metres, natural)
         best = max(candidates, key=lambda m: (keys[m], m == natural))
         tried = ", ".join(f"{m:g} m {scores[m]:,.0f}" for m in candidates)
         if best <= MELEE_DISTANCE:
@@ -6181,8 +6227,23 @@ class Search:
             why = "beyond its \"further than\" lines"
         why += f" (DPS at {tried}; game limits first, then DPS against the defence floors)"
         conditions.distance = None if best == natural else (best, why)
-        self.settle()
+        # (PERF192 row 4: this engine never stood there, so the distance is settled to rest here as its arm was)
+        for _ in range(getattr(self, "distance_settles", 1) if best in ahead else 1):
+            if not self.settle():
+                break
         return conditions.distance != before
+
+    def distance_arm(self, metres: float, natural: float) -> tuple[float, tuple]:
+        """One distance of choose_distance settled: (its value, its choice key)."""
+        self.conditions.distance = None if metres == natural else (metres, "")
+        # (SEARCH41; MECH108's POE2T8811 / 8816: a Presence build's Withered / Presence numbers keep moving over further
+        # settles, so one settle could rank the distances on half-moved numbers) each candidate is settled to rest,
+        # up to self.distance_settles rounds (DISTANCE_SETTLES where the choice is final, 1 mid-search)
+        for _ in range(getattr(self, "distance_settles", 1)):
+            if not self.settle():
+                break
+        # (SEARCH39: the choice compares damage, then the hard shortfall, then the rest: Objective.choice_key)
+        return self.build.objective.value(self.build.stats), self.build.objective.choice_key(self.build.stats)
 
     def final_choices(self) -> bool:
         """(SEARCH39, the manager's 24 Nov item 1) The main skill's stat set / part and the boss distance chosen once more
@@ -6431,6 +6492,14 @@ class Search:
         return _part_time(self)
 
     def weigh_uptimes(self) -> None:
+        """One weighing (_weigh_uptimes); (PERF192 row 4) the readings finalize's idle engines made for it, side_ahead,
+        belong to the state it weighs and go with it however it ends."""
+        try:
+            Search._weigh_uptimes(self)
+        finally:
+            self.side_ahead = {}
+
+    def _weigh_uptimes(self) -> None:
         """Effects the build keeps up for only part of the fight (conditions.uptimes: ailments, Onslaught, Arcane Surge,
         Armour Broken, Exposure, the debuffs) count at their real share (the user, 9 Nov 2026). With all of them on the
         DPS is D; one recalculation with effect c off gives r_c = D(c off) / D; the headline is D x the product of
@@ -6455,6 +6524,7 @@ class Search:
             start_key = self._weigh_now if self._weigh_now is not None else self._weigh_key()  # (round 3: WEIGH_KEYS)
         objective.uptime_factor, objective.floor_deltas = 1.0, []
         objective.flask_uptime_factor = 1.0  # (FINALIZE11: flasks.FIGHT_FLASK_ONCE, the flask / charm slots' part)
+        before = dict(getattr(self, "uptime_cache", None) or {}) if neutral_together_on() else {}  # (PERF192 row 3)
         self.uptime_rows, self.uptime_cache, self.uptime_floor = [], {}, {}
         self.uptime_groups: dict[frozenset[str], float] = {}  # (SEARCH54: effects read together -> their correction)
         for key in [k for k in self.play_notes if k.startswith("uptime:")]:
@@ -6466,10 +6536,13 @@ class Search:
             factor = 1.0
             flask_part = 1.0  # (FINALIZE11: the flask / charm slots' share of the factor)
             ratios = []
+            together = _neutral_together(self, effects, before, on_stats, on) if before else {}
+            if side_engines.CURRENT is not None and on >= UPTIME_MIN_DPS:  # (PERF192 row 4: finalize's idle engines)
+                self.side_ahead = side_engines.ahead(self, effects, on_stats, on, skip=frozenset(together))
             for var, (up, info) in sorted(effects.items()):
                 if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise: no weighing)
                     continue
-                ratio, deltas, off_stats = _without(self, var, info, on_stats, on)
+                ratio, deltas, off_stats = together.get(var) or _without(self, var, info, on_stats, on)
                 self.uptime_cache[var] = (ratio, deltas)
                 share = 1.0 if info.get("in_stats") else up + (1.0 - up) * bounded_ratio(ratio)  # (LEDGER_VAR: in PoB's stats)
                 factor *= share
@@ -6513,6 +6586,8 @@ class Search:
         if not callable(getattr(self, "settle_shape", None)):
             return None
         xml = (self.build.call("exportXml") or {}).get("xml") or ""
+        if weigh_inputs_on():
+            xml = CALCULATED_ROWS.sub("", xml)
         return hashlib.blake2b(xml.encode("utf-8", "replace"), digest_size=16).hexdigest(), self.settle_shape()
 
     def _weigh_mark(self, effects: dict, start_key: tuple | None = None, on: float | None = None) -> None:
@@ -6616,6 +6691,8 @@ class Search:
 
     def choose_play(self) -> bool:
         """The play-style choices and fight weights (play_guide's spec): distance, standing still, Low Life."""
+        held = play_choices(self) if play_once_on() else None  # (PERF192 row 3: play_settled)
+        self.play_made = None
         moving = getattr(self.conditions, "moving", False)  # (choose_stationary's trial sets it off; choose_moving chooses)
         changed = self.choose_distance()
         changed = self.choose_stationary() or changed
@@ -6627,6 +6704,8 @@ class Search:
         changed = self.choose_roll_pace() or changed
         self.weigh_life()
         self.note_curse_reach()
+        if held is not None and play_choices(self) == held:
+            self.play_made = (held, self.build.objective.dps(self.build.stats))
         return changed
 
     def note_curse_reach(self) -> None:
@@ -7805,9 +7884,33 @@ def _note_cycle(search: Any, one: tuple[float, dict], two: tuple[float, dict], k
             "confidence": "LOW"}
 
 
+def play_once_on() -> bool:
+    """(PERF192 row 3) POE2_SEARCH_PLAY_ONCE ("0": as before): a finish pass makes its play choices once. Its conditions
+    round makes them (choose_play), then the pass made them all again right after: THE USER's build, 114.7 then 99.7 CPU s,
+    the same choices through the same states (POE2T37060)."""
+    return os.environ.get("POE2_SEARCH_PLAY_ONCE", "1") != "0"
+
+
+def play_choices(search: Any) -> dict:
+    """The play choices held (play_state.read), without the readings that go with walking."""
+    return {k: v for k, v in play_state.read(search).items() if k not in play_state.WALKING}
+
+
+def play_settled(search: Any) -> bool:
+    """(PERF192 row 3) The last choose_play tried every choice and kept each one it began with, the same choices are held now
+    and the DPS has moved by under FINISH_REST since it ended (the finish passes' own "at rest"): it would choose the same."""
+    made = getattr(search, "play_made", None)
+    if not play_once_on() or made is None or play_choices(search) != made[0]:
+        return False
+    return abs(search.build.objective.dps(search.build.stats) - made[1]) <= FINISH_REST * abs(made[1])
+
+
 def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tuple[float, dict, dict]:
     """One recalculation with a part-time effect off, then back on: (DPS without it / with it, the stats it changes
     (off - on), the stats without it). (Search.weigh_uptimes and follow_uptimes)"""
+    made = (getattr(search, "side_ahead", None) or {}).get(("one", (var,)))
+    if made is not None:  # (PERF192 row 4: this reading, made on an idle engine from this state)
+        return made
     objective = search.build.objective
     _switch(search, {var: info.get("off", False)})
     _apply_to_rest(search)
@@ -7822,6 +7925,43 @@ def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tu
     deltas = {k: number(v) - number(on_stats.get(k)) for k, v in off_stats.items()
               if isinstance(v, (int, float)) and number(v) != number(on_stats.get(k))}
     return max(objective.dps(off_stats), 0.0) / on, deltas, off_stats
+
+
+def neutral_together_on() -> bool:
+    """(PERF192 row 3) POE2_SEARCH_NEUTRAL_TOGETHER ("0": as before): the part-time effects whose last reading left the DPS
+    as it was (x1.0000) are read again TOGETHER, all off at once, and one by one only when that reading says something
+    moved. THE USER's build: five of its eight effects read x1.0000 in all five weighings, 9-15 CPU s each time."""
+    return os.environ.get("POE2_SEARCH_NEUTRAL_TOGETHER", "1") != "0"
+
+
+# (a ratio this near 1 is "no effect on the DPS": POE2T37060's five neutral effects read 1.0000002 to 0.9999941, one number for
+# all of them in a weighing, the models' own drift between two settles; the next effect up read 0.99987 and is read alone)
+NEUTRAL = 2e-5
+
+
+def _neutral_together(search: Any, effects: dict[str, tuple[float, dict]], before: dict[str, tuple[float, dict]],
+                      on_stats: dict, on: float) -> dict[str, tuple[float, dict, dict]]:
+    """{effect: _without's answer} for the effects that were neutral in the last weighing (`before`: its uptime_cache) and
+    still are on THIS build: with all of them off at once the DPS stays, and each defence floor's stat moves by the sum of
+    what they moved one by one. {}: something moved (or the set failed here before), so each is read alone. What one
+    reading can't tell apart: two effects that now move the DPS by the same amount in opposite directions."""
+    names = [var for var in sorted(effects) if var in before and abs(before[var][0] - 1.0) <= NEUTRAL]
+    failed = search.__dict__.setdefault("neutral_failed", set())
+    if len(names) < 2 or on < UPTIME_MIN_DPS or frozenset(names) in failed:
+        return {}
+    objective = search.build.objective
+    off = _off_stats(search, {var: effects[var][1] for var in names})
+    still = abs(max(objective.dps(off), 0.0) / on - 1.0) <= NEUTRAL
+    for stat in {p.stat for p in objective.penalties} if still else ():
+        moved = number(off.get(stat)) - number(on_stats.get(stat))
+        if abs(moved - sum(number(before[var][1].get(stat)) for var in names)) > 1e-3 * max(1.0, abs(number(on_stats.get(stat)))):
+            still = False
+    if not still:
+        failed.add(frozenset(names))
+        return {}
+    search.neutral_read = getattr(search, "neutral_read", 0) + len(names)
+    return {var: (*before[var], {**on_stats, **{k: number(on_stats.get(k)) + d for k, d in before[var][1].items()}})
+            for var in names}
 
 
 # Support gems whose stats scale with the distance from you to the enemy, by their game text (gem_stat_descriptions.csd,
@@ -8148,6 +8288,9 @@ def _off_stats(search: Any, infos: dict[str, dict]) -> dict:
     (PoB's per-skill rows, "Best Poison DPS" ...), which objective.dps reads: dfb6d407a3 with Bleeding off read 0.829
     that way against 0.940 from the real off stats (its Best Poison DPS falls 313,850 -> 261,632 through an "affected
     by Ailments" line; POE2T0148). The floors read numbers only and keep _all_off."""
+    made = (getattr(search, "side_ahead", None) or {}).get(("off", tuple(sorted(infos))))
+    if made is not None:  # (PERF192 row 4)
+        return dict(made)
     settle = _apply_to_rest if OFF_REST else (lambda s: s.assumptions.apply())
     _switch(search, {var: info.get("off", False) for var, info in infos.items()})
     settle(search)
@@ -8229,6 +8372,35 @@ def use_cpu_clock(payload: dict, engine: Any = None) -> None:
         return
     if clock.now is not time.process_time:
         clock.now = time.process_time
+
+
+# (PERF192; the manager 22 Dec 15:30: "on a loaded PC a player gets a worse build: a product fault") The finish's windows and its
+# hard end count the time its worker got the processor (clock.WorkedClock), not the time that passed. On a busy PC the same
+# steps then make the same choices and the finish takes longer, where before each step was cut at less work: run1fixed,
+# one code and one state, 192,152 DPS at 377 processor seconds in 694 s, 176,612 at 238 in 548 (POE2T37067 / 37163: "unspent
+# spirit" stopped at 8.7 processor seconds against 25.7). THE USER's rule: never a worse result for being on time.
+# FINISH_SLOWEST: at most this many times the planned time (a third of a processor or more is a busy PC, less is a stuck
+# one). A time budget (LOW), not a game number. POE2_FINALIZE_WORKED_CLOCK=0: the time that passed, as before.
+FINISH_SLOWEST = 3.0
+
+
+def finish_clock(payload: Any) -> contextlib.AbstractContextManager:
+    """Every deadline inside it on the worked clock (a gate's own clocks, use_cpu_clock, count work already)."""
+    if (os.environ.get("POE2_FINALIZE_WORKED_CLOCK", "1") == "0" or not isinstance(payload, dict) or payload.get(CPU_CLOCK)):
+        return contextlib.nullcontext()
+    return clock.worked(FINISH_SLOWEST)
+
+
+def on_finish_clock(task: Any) -> Any:
+    """A finish's task (engine, report, payload, ...) on finish_clock; its result says what the clock left out."""
+    @functools.wraps(task)
+    def run(engine: Any, report: Any, payload: dict, *args: Any, **kwargs: Any) -> Any:
+        with finish_clock(payload) as worked:
+            out = task(engine, report, payload, *args, **kwargs)
+            if worked is not None and isinstance(out, dict):
+                out["busy_seconds"] = round(worked.left_out(), 1)
+            return out
+    return run
 
 
 # (PARSE19, the manager 18 Dec 11:09) a seeded / restarted task weighs its seed (or floor) at its own part-time weighing
@@ -9854,6 +10026,36 @@ def press_end(hard: "FinalizeClock", owe: float = 0.0) -> float:
     return max(min(hard.clamp(float("inf")), hard.before(owe)), clock.now()) if owe > 0 else hard.clamp(float("inf"))
 
 
+def press_first_on() -> bool:
+    """(PERF192 row 2) POE2_FINALIZE_PRESS_FIRST, read at call time ("0": as before). ON since POE2T37063 / 37075 and 37066 / 37067: THE USER's build 131,570 -> 134,626 DPS, run1fixed 190,755 -> 192,152 (with the
+    other PERF192 finish switches, at rest)."""
+    return os.environ.get("POE2_FINALIZE_PRESS_FIRST", "1") != "0"
+
+
+def usable_first_on() -> bool:
+    """(PERF192 row 2) POE2_FINALIZE_USABLE_FIRST, read at call time ("0": as before): the handed build is
+    held to what the character can use (usable_gems.fit) BEFORE finalize's first press round, and again at the end as
+    before. THE USER's build came to finalize short of Dexterity (POE2T37063): every step for 956 s chose, distanced and
+    weighed it with four side gems one level above what it can use, at a score of -4.87 (a hard shortfall); then the end's
+    fit took those four from 18 to 17 (136,328 -> 131,840 DPS, score +4.88; the main skill's level never moved), one more
+    whole weighing, and choices that were made for another build."""
+    return os.environ.get("POE2_FINALIZE_USABLE_FIRST", "1") != "0"
+
+
+def press_first_end(scoring: "FinalizeClock", polish_end: float, owe: float) -> float:
+    """(PERF192 row 2) The end of finalize's FIRST press round, before anything measures the build. It was the polish's (50 s
+    in, 0 s for a start), which passes before the round's own guards are done on a heavy build (fit_buttons' settle reads
+    every part-time effect the line had no ratio for): THE USER's build got no rate there, nor in the next round
+    (past the hard end by then), so every step up to the granted presses measured, distanced and weighed a build that
+    presses nothing (POE2T37060: 0 rates at 190 s and 786 s, then in 10 CPU s with no end 69,883 -> 133,220 DPS;
+    POE2T32161 the same three times). With the switch on: the late rounds' own bound (press_end: the hard end less the
+    required steps still to come; none for a start's score), never before the polish's; and the round goes past it until a
+    skill has its rate (press_round's `sure`): on a busy PC it had passed at 145 s of a 300 s finish, before the first trial (no
+    rate, 47,609 DPS delivered, POE2T37076). With no end at all (POE2T37087) the first skill's rate took 59 CPU s and
+    47,603 -> 91,206 DPS, the other three 170 more and 92,226: they wait for the later rounds."""
+    return max(polish_end, press_end(scoring, owe)) if press_first_on() else polish_end
+
+
 def cpu_share(cpu_started: float, wall_started: float) -> float:
     """(FINALIZE11; the manager 13 Dec 14:56 (2): "stop recording readings from loaded-PC runs") The processor seconds
     this worker's process used over the wall seconds since finalize started (PoB's LuaJIT runs in this process, on one
@@ -9865,7 +10067,8 @@ def cpu_share(cpu_started: float, wall_started: float) -> float:
 
 
 def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[str, float]:
-    """(FINALIZE5, builder/search/tail_costs.py) The wall seconds finalize's required steps took, from its TimedTrace
+    """(FINALIZE5, builder/search/tail_costs.py) The seconds finalize's required steps took (PERF192: on finalize's own clock,
+    the rows' work column, as the windows they size count them), from its TimedTrace
     rows ([label, score, work, wall, evals], cumulative): the last "press rates" row, the "fillers" row and the "finish
     passes" row (per pass run there: `passes`), each less the row before it. (FINALIZE6) `hard_at`: the hard end on the
     rows' work column (FinalizeClock.end less TimedTrace's zero); a required step whose row STARTED at or past it ran
@@ -9876,7 +10079,7 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
     for i, row in enumerate(trace):
         if i == 0 or not isinstance(row, list) or len(row) < 4 or not isinstance(row[0], str):
             continue
-        took = max(0.0, float(row[3]) - float(trace[i - 1][3]))
+        took = max(0.0, float(row[2]) - float(trace[i - 1][2]))
         step = None
         if row[0] == "press rates":
             step = "press rates"
@@ -10230,6 +10433,14 @@ PROMISE = os.environ.get("POE2_FINALIZE_PROMISE", "0") == "1"
 # 11.818); THE USER's (POE2T36110) runs 607 s past, which no small grace covers. A time budget, not a game rate.
 PROMISE_GRACE = float(os.environ.get("POE2_FINALIZE_PROMISE_GRACE", "0") or 0.0)
 PROMISE_FINISHED = "finished"  # (the mark finish_to_rest's state takes: it outranks every pre-finish mark)
+# (PERF192 row 5) with the press rates chosen first (press_first_on), one more mark: the state after finalize's own play
+# choices, press rates and exact weighing, before the fills and the finish pass. Taken when it scores above the handed
+# build. PERF191 left it out because a pre-finish state can read above what the finish then reads; its number is
+# labelled as one the finishing pass did not run on, as the handed build's is.
+PROMISE_PRESSED = "press rates chosen and weighed"
+# (the same choices before that weighing: the part-time effects at the last weighing's ratios, follow_uptimes; it stands only
+# until an exact mark comes, whatever each reads)
+PROMISE_PLAYED = "play choices and press rates made, not weighed again yet"
 PROMISE_SEARCH_FIELDS = ("uptime_rows", "uptime_cache", "uptime_floor", "uptime_groups", "play_notes", "press_rows",
                          "_weigh_last")
 
@@ -10244,7 +10455,8 @@ class FinalizePromise:
         self.on = (PROMISE and hard.end is not None and callable(getattr(build, "snapshot", None))
                    and hasattr(build, "promise_end"))
         self.end = hard.before(owe) + max(0.0, PROMISE_GRACE) if self.on else float("inf")
-        self.best: dict | None = None  # {"label", "score", "dps", "state"}
+        self.best: dict | None = None  # {"label", "score", "dps", "state", "exact"}
+        self.weighed: dict | None = None  # (PERF192: the best exact mark, what a later exact one is compared with)
         self.fired: str | None = None  # (the step the promise stopped or first skipped)
         self.skipped: list[str] = []
 
@@ -10273,18 +10485,23 @@ class FinalizePromise:
         for name, value in state["fields"].items():
             setattr(search, name, copy.deepcopy(value))
 
-    def mark(self, label: str) -> None:
+    def mark(self, label: str, exact: bool = True) -> None:
         """Keep the state as it stands as a candidate: the finished passes' state always; a pre-finish weighed state when
-        it scores at least the best pre-finish one (ties to the later)."""
+        it scores at least the best pre-finish one (ties to the later). (PERF192) `exact` False: a state whose part-time
+        effects are at the last weighing's ratios; the next exact mark is never compared with its reading."""
         if not self.on or self.fired is not None:
             return
         build = self.search.build
         score = getattr(build, "score", 0.0)
-        best = self.best
+        best = self.weighed if exact and self.best is not None and not self.best["exact"] else self.best
         if label != PROMISE_FINISHED and best is not None and (best["label"] == PROMISE_FINISHED
                                                                or score < best["score"] - EPSILON):
+            self.best = best
             return
-        self.best = {"label": label, "score": score, "dps": build.objective.dps(build.stats), "state": self._save()}
+        self.best = {"label": label, "score": score, "dps": build.objective.dps(build.stats), "state": self._save(),
+                     "exact": exact}
+        if exact:
+            self.weighed = self.best
 
     def due(self) -> bool:
         return self.on and (self.fired is not None or clock.now() > self.end)
@@ -10356,11 +10573,13 @@ class FinalizePromise:
             search.finish_cycle_note = finish_cycle_note(probe)
         if best is None:
             return  # (no mark yet: the state stands, as with the promise off)
-        note = (f"the finish ran out of time at {name}: delivered the state weighed at '{best['label']}' (DPS "
+        note = (f"the finish ran out of time at {name}: delivered the state {'weighed' if best['exact'] else 'kept'} at "
+                f"'{best['label']}' (DPS "
                 f"{best['dps']:,.0f}" + (f", {number(build.objective.dps(build.stats)):,.0f} after the per-apply cycle "
                                          "probe" if probe and probe['found'] != 'rest' else "") + ")"
                 + ("" if finished else "; the finishing pass (its choices made again on this state) did not run, so "
-                   "the number is the search's reading of it, weighed, not a finished one"))
+                   "the number is the search's reading of it, " + ("weighed" if best["exact"] else "its part-time effects at "
+                   "the last weighing's ratios") + ", not a finished one"))
         unfinished.note(build, "finalize", "the finish ran out of time", detail=note)
         if self.trace is not None:
             self.trace.append([note, round(getattr(build, "score", 0.0), 4)])
@@ -10524,6 +10743,7 @@ def held_parts(search: "Search") -> Any:
     return HeldParts(search, focus.model_dump(mode="json"))
 
 
+@on_finish_clock
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
                   spend_fit: float | None = None, hard_end: float | None = None, tail: float = 0.0,
@@ -10614,9 +10834,14 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             quick_fill_round(search, hard.clamp(clock.now() + QUICK_FILL_CAP), trace)
         except Cancelled:
             pass
+    if usable_first_on() and usable_gems.fit(search):
+        search.include_in_full_dps()
+        trace.append(["usable gems, first", round(build.score, 4)])
     # The press rates on Full DPS (a pressed group's own damage counts now), then the groups again: one with no chosen
     # rate added nothing and stayed out
-    if search.step("press rates", search.press_round, deadline):
+    # (PERF192 row 2: press_first_end's note; its end is the polish's own only with the switch off)
+    if search.step("press rates", search.press_round, press_first_end(scoring, deadline, owed(light, "press rates")), None,
+                   press_first_on()):
         search.include_in_full_dps()
     trace.append(["full dps", round(build.score, 4)])
     # A loaded state has no uptime weighting yet (objective.uptime_factor 1.0): 2b75e (POE2T653) loaded at 14.43 against
@@ -10870,6 +11095,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                   round(build.score, 4)])
             elif own_clock(seen, "granted presses", search.include_granted):  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)
                 trace.append(["granted presses", round(build.score, 4)])
+    if press_first_on():  # (PERF192 row 5: a finish cut in the flask charges or the weighing keeps these choices)
+        promise.mark(PROMISE_PLAYED, exact=False)
     if promise.go("flask charges"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("flask charges"):
             if charge_rounds := final_charges(search):  # (FINALIZE11: the finished build's flask / charm charges read again)
@@ -10879,6 +11106,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             own_clock(seen, "uptimes", search.weigh_life)  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
             own_clock(seen, "uptimes", search.weigh_uptimes)  # exact for the finished build
             trace.append(["uptimes", round(build.score, 4)])
+    if press_first_on():  # (PERF192 row 5; inert with the promise off or once it has fired)
+        promise.mark(PROMISE_PRESSED)
     # (FINALIZE8; POE2T20742: unchanged choices wrote no row, so their ~10 s went into the "fillers" reading and
     # "choices" kept its DEFAULT: a row either way, so its cost is recorded)
     if promise.go("final choices"):  # (PERF191 row 3, PROMISE: OFF by default)
@@ -11002,7 +11231,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             timed("conditions", lambda: late_readings(search, hard, build, None))
         else:
             timed("conditions", search.conditions_round)
-            timed("play", search.choose_play)
+            if not play_settled(search):
+                timed("play", search.choose_play)
             timed("resolve", search.resolve)
         # (FINALIZE5: past the hard end, no rate tried again; the guards run. PERF187: less the steps after it)
         timed("press rates", lambda: search.press_round(press_end(scoring, pass_owe() if stops else 0.0)))
@@ -11077,7 +11307,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
     rest = None
-    if promise.fired is None:  # (SEARCHB45: the state delivered settled to rest, before anything reads it)
+    # (PERF192 row 5: with deliver_late_on, a state the time promise delivers is settled too, at most DELIVER_LATE_ROUNDS)
+    if promise.fired is None or deliver_late_on():  # (SEARCHB45: the state delivered settled to rest, before anything reads it)
         rest = deliver_at_rest(search, hard, owed(light, "finish pass"), rest_seconds / REAPPLY_ROUNDS,
                                parts.get("uptimes", 0.0) / max(1, finish_here))
         if rest is not None:
@@ -11088,6 +11319,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if promise.go("play guide"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("play guide"):
             play, open_sockets = guide_on_delivered(search, trace, hard)  # (FINALIZE6: the delivered state never changes here)
+    if promise.fired is not None and not play:  # (PERF192 row 5: how to play it, in the rows that re-score nothing)
+        search.guide_light = True
+        try:
+            play, open_sockets = _guide_rows(search)
+        finally:
+            search.guide_light = False
     facts = build.call("facts", fields=RESULT_FIELDS)
     facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]

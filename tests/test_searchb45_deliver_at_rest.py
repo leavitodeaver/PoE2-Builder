@@ -68,7 +68,8 @@ def test_a_state_that_never_rests_delivers_the_lowest_it_read():
     assert inner.rest_entry(rest, None)["label"] == "Not at rest at the end"
 
 
-def test_nothing_runs_past_the_hard_end():
+def test_nothing_runs_past_the_hard_end(monkeypatch):
+    monkeypatch.setenv("POE2_SEARCH_DELIVER_AT_REST", "1")  # (the default since PERF192, "always": at most two plain settles there)
     s = Search(100.0, 150.0)
     rest = inner.deliver_at_rest(s, Hard(5.0), ahead=4.0, each=2.0)
     assert s.n == 0 and rest["cut"] and rest["to"] == 100.0 and inner.rest_row(rest).startswith("settle to rest: not run, past the run's time limit")

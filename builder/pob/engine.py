@@ -7,6 +7,7 @@ gives each worker process its own.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -202,6 +203,63 @@ def read_cache_rates() -> bool:
     raise PobError(f"{READ_CACHE_RATES_VARIABLE}={text!r}: unset or 1 (on, the default), 0 (off)")
 
 
+# (PERF192 row 3) POE2_STATE_MEMO: PoB's answers kept per STATE, not only until the next write. The models' readings are full
+# of round trips: "what does PoB read without my own mods" (setAssumptions with some left out, then the same list put
+# back: ~20 places in assumptions.py, a whole recalculation each whose numbers nobody reads), and inner._without (a
+# configuration box off, then on again: every reading of the state before it asked once more). Between two writes of
+# another kind (an item, a gem, a passive, a load: a new "base") PoB's state is its base + the configuration inputs +
+# the installed assumption list, so a write that goes back to inputs already seen goes back to answers already given:
+# - setAssumptions / setConfig to a state seen since the base began: not sent (OWED) and answered from what it answered
+#   then; its reads answer from that state's own store. The first question the store can't answer sends the owed write
+#   first (one recalculation, as before); a newer write of the same kind replaces it unsent;
+# - every read (CACHED_READS_ACTIVE, PASSING_READS, useRates' rows, noFlaskDps) is kept per state.
+# It takes as given what the read cache and rest_skip already do: the same inputs give the same answers. "check": every
+# write is sent and every kept answer asked again, a difference raises PobError.
+STATE_MEMO_VARIABLE = "POE2_STATE_MEMO"
+MEMO_WRITES = {"setAssumptions": "mods", "setConfig": "vars"}
+MEMO_READS = CACHED_READS_ACTIVE | PASSING_READS | {"noFlaskDps"}
+MEMO_STATES = 64  # (states kept since the base began: a bound on memory; the oldest goes)
+# Writes after which PoB still holds the same assumption list (bridge.lua's assumedMods is assigned in setAssumptions, and in
+# setRates, which puts it back: checked, grep of assumedMods over engine/bridge.lua); after any other it is taken as unknown
+MEMO_KEEPS_MODS = frozenset({"equip", "setGroup", "allocate", "exportXml", "setAttributes", "removeGroup", "setExtraPoints"})
+
+
+def state_memo() -> str:
+    """POE2_STATE_MEMO: unset or "0" off (until its A/B is read), "1" on, "check" on with every answer asked again."""
+    text = os.environ.get(STATE_MEMO_VARIABLE, "").strip().lower()
+    if text in ("", "0", "off"):
+        return "off"
+    if text in ("1", "on"):
+        return "on"
+    if text == "check":
+        return "check"
+    raise PobError(f"{STATE_MEMO_VARIABLE}={text!r}: unset or 0 (off), 1 (on) or check")
+
+
+class _SettledLua:
+    """The Lua state as everyone outside PobEngine.call sees it under POE2_STATE_MEMO: an owed write is sent before anything
+    else runs in it."""
+
+    def __init__(self, engine: "PobEngine", lua: Any) -> None:
+        self.__dict__.update(_engine=engine, _lua=lua)
+
+    def run(self, code: str, chunk_name: str, *args: Any) -> list[bytes]:
+        if chunk_name != "log_tail":
+            self._engine._settle_owed()
+        return self._lua.run(code, chunk_name, *args)
+
+    def call(self, *args: Any) -> list[bytes]:
+        self._engine._settle_owed()
+        return self._lua.call(*args)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._lua, name)
+
+
+def _digest(text: str) -> str:
+    return hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
+
+
 def read_cache() -> str:
     """How this process's engines answer a repeated read (PERF13, 13 Nov 2026): "on" (the default), "off"
     (POE2_READ_CACHE=0: every call goes to PoB, as before) or "check" (POE2_READ_CACHE=check: a repeat is answered
@@ -256,6 +314,37 @@ def calcs_pass_mode() -> str:
     if text in ("late", "check"):
         return text
     raise PobError(f"{CALCS_PASS_VARIABLE}={text!r}: unset or now, late or check")
+
+
+MISC_PASS_VARIABLE = "POE2_MISC_PASS"
+
+
+def misc_pass_mode() -> str:
+    """When PoB's third calculation pass (the what-if calculator's base, CalcsTab.lua 525) runs (PERF192, 22 Dec 2026):
+    "now" (on every recalculation, PoB untouched) or "late" (made when a what-if first asks for it, before it changes
+    anything: engine/bridge.lua, BRIDGE_MISC_PASS). POE2_CALCS_PASS=check puts this pass off too in its "late" PoB."""
+    text = os.environ.get(MISC_PASS_VARIABLE, "").strip().lower()
+    if text in ("", "0", "now"):
+        return "now"
+    if text == "late":
+        return text
+    raise PobError(f"{MISC_PASS_VARIABLE}={text!r}: unset or now, or late")
+
+
+COST_LOOP_VARIABLE = "POE2_COST_LOOP"
+
+
+def cost_loop_mode() -> str:
+    """How PoB's cost-warning loop (every active skill calculated once more after the main pass, Calcs.lua 533-576) sets its
+    skills up (PERF192, 22 Dec 2026): "own" (an environment from nothing for each, PoB untouched) or "shared" (one, reset
+    between skills as PoB's own calcFullDPS does: engine/bridge.lua, BRIDGE_COST_LOOP). POE2_CALCS_PASS=check shares it too in its
+    "late" PoB."""
+    text = os.environ.get(COST_LOOP_VARIABLE, "").strip().lower()
+    if text in ("", "0", "own"):
+        return "own"
+    if text == "shared":
+        return text
+    raise PobError(f"{COST_LOOP_VARIABLE}={text!r}: unset or own, or shared")
 
 
 def _table_orders_out(value: Any) -> Any:
@@ -353,7 +442,9 @@ class PobEngine:
         started = time.perf_counter()
         os.chdir(src)
         calcs = calcs_pass_mode()
-        self.lua = self._boot(pob_dir, src, "now" if calcs == "now" else "late")
+        misc, costs = misc_pass_mode(), cost_loop_mode()
+        self.lua = self._boot(pob_dir, src, "now" if calcs == "now" else "late", "late" if calcs == "check" else misc,
+                              "shared" if calcs == "check" else costs)
         if calcs == "check":
             self.lua = _Checked(self.lua, self._boot(pob_dir, src, "now"))  # type: ignore[assignment]
         self.boot_seconds = time.perf_counter() - started
@@ -366,9 +457,18 @@ class PobEngine:
         self._cache_rates = read_cache_rates()  # (MODEL19: useRates per group)
         self.rate_asks = self.rate_hits = 0
         self._rules10: bool | None = None  # (R10 ITEMS1: the rules the bridge was last told, BRIDGE_RULES10)
+        self._memo = "off" if self._read_cache == "off" else state_memo()  # (PERF192 row 3)
+        if self._memo != "off":
+            self._read_cache = "check" if self._memo == "check" else self._read_cache  # (useRates' rows too)
+            self._mods_key: str | None = None  # (the assumption list PoB holds; None: not known)
+            self._owed: dict[str, Any] = {}  # (writes answered but not sent: {"mods": list, "vars": dict})
+            self.memo_hits = {"write": 0, "read": 0, "sent": 0, "settled": 0}
+            self._new_base()
+            self.lua = _SettledLua(self, self.lua)  # type: ignore[assignment]
 
-    def _boot(self, pob_dir: Path, src: Path, calcs: str) -> LuaState:
-        """A Lua state with PoB and the bridge loaded; calcs: "now" or "late" (calcs_pass_mode)."""
+    def _boot(self, pob_dir: Path, src: Path, calcs: str, misc: str = "now", costs: str = "own") -> LuaState:
+        """A Lua state with PoB and the bridge loaded; calcs, misc: "now" or "late" (calcs_pass_mode, misc_pass_mode); costs: "own" or
+        "shared" (cost_loop_mode)."""
         lua = LuaState(pob_dir / "runtime")
         tight = boot_gc()
         if tight:
@@ -395,6 +495,10 @@ class PobEngine:
             lua.run(f'BRIDGE_SETGROUP = "{mode}"', "setgroup_mode")
         if calcs != "now":
             lua.run(f'BRIDGE_CALCS_PASS = "{calcs}"', "calcs_pass_mode")
+        if misc != "now":
+            lua.run(f'BRIDGE_MISC_PASS = "{misc}"', "misc_pass_mode")
+        if costs != "own":
+            lua.run(f'BRIDGE_COST_LOOP = "{costs}"', "cost_loop_mode")
         return lua
 
     def sync_rules(self) -> None:
@@ -429,6 +533,8 @@ class PobEngine:
         but reads (CACHED_READS, PASSING_READS) called in between is answered from the last answer's bytes (read_cache)."""
         text = json.dumps(args)
         self.sync_rules()
+        if self._memo != "off":
+            return self._memo_call(method, args, text)
         if self._read_cache == "off":
             return json.loads(self._dispatch(method, text))
         cached = self._cached_reads
@@ -465,6 +571,139 @@ class PobEngine:
                                    f"cached: {payload[:2000]!r}; PoB's: {real[:2000]!r}")
         self._reads_at = self.lua.calls
         return json.loads(payload)
+
+    # (PERF192 row 3) POE2_STATE_MEMO -----------------------------------------------------------------------------------
+
+    def _new_base(self, method: str = "") -> None:
+        """PoB's state may have changed in a way the memo doesn't follow: nothing kept answers any longer."""
+        if method not in MEMO_KEEPS_MODS:
+            self._mods_key = None
+        self._base = getattr(self, "_base", 0) + 1
+        self._inputs: dict | None = None  # (the configuration's inputs, read at the base's first setConfig)
+        self._inputs_at_base: dict | None = None
+        self._inputs_key = ""
+        self._reads = {}
+        self._states: dict[tuple, dict] = {(self._inputs_key, self._mods_key): self._reads}
+
+    def _settle_owed(self) -> None:
+        """Send the writes answered but not sent, as one recalculation."""
+        owed, self._owed = self._owed, {}
+        if not owed:
+            return
+        self.memo_hits["settled"] += 1
+        if "vars" in owed:
+            later = {"later": True} if "mods" in owed else {}
+            self._dispatch("setConfig", json.dumps({"vars": owed["vars"], "fields": [], **later}))
+        if "mods" in owed:
+            self._dispatch("setAssumptions", json.dumps({"mods": owed["mods"], "fields": []}))
+        self._reads_at = self.lua.calls
+
+    def _memo_call(self, method: str, args: dict, text: str) -> Any:
+        if self.lua.calls != self._reads_at:  # (something else ran in Lua, or a call failed half way)
+            self._new_base()
+        if method in MEMO_WRITES and set(args) <= {MEMO_WRITES[method], "fields"}:
+            return self._memo_write(method, args, text)
+        if method == "useRates" and self._cache_rates:
+            got = self._use_rates(args)
+            if got is not None:
+                return got
+        if method in MEMO_READS:
+            payload = self._reads.get((method, text))
+            if payload is None:
+                payload = self._dispatch(method, text)
+                self._reads[(method, text)] = payload
+            else:
+                self.read_hits += 1
+                self.memo_hits["read"] += 1
+                if self._read_cache == "check":
+                    self._memo_same(method, payload, self._dispatch(method, text))
+            self._reads_at = self.lua.calls
+            return json.loads(payload)
+        self._settle_owed()
+        try:
+            answer = json.loads(self._dispatch(method, text))
+        except BaseException:
+            self._new_base()
+            raise
+        if not (method in QUIET_WRITES and QUIET_WRITES[method](answer)):
+            self.writes += 1
+            self._new_base(method)
+        self._reads_at = self.lua.calls
+        return answer
+
+    def _memo_write(self, method: str, args: dict, text: str) -> Any:
+        """setAssumptions / setConfig: PoB goes to the state (inputs, assumption list) this names."""
+        inputs, inputs_key, mods_key = self._inputs, self._inputs_key, self._mods_key
+        if method == "setAssumptions":
+            mods_key = _digest(json.dumps(args.get("mods") or []))
+        else:
+            if inputs is None:  # (the bridge's getConfig reads the inputs alone, whatever is owed: _dispatch, not call)
+                inputs = json.loads(self._dispatch_as_is("getConfig", "{}"))["input"]
+                self._inputs_at_base = inputs
+            # (False and "nil" both take an input away, or write False where PoB's default is on: kept as False, never
+            # read as "absent": at worst a state is not recognised)
+            inputs = {**inputs, **{k: (False if v == "nil" else v) for k, v in (args.get("vars") or {}).items()}}
+            inputs_key = "" if inputs == self._inputs_at_base else _digest(json.dumps(inputs, sort_keys=True, default=str))
+        self.writes += 1
+        state = (inputs_key, mods_key)
+        reads = self._states.get(state)
+        want = ("@stats", json.dumps(args.get("fields")))
+        kept = None if reads is None else reads.get(want)
+        if kept is None and reads is not None and args.get("fields") == []:
+            kept = b'{"stats": {}}'  # (a put-back: nothing asked of it)
+        kind = "mods" if method == "setAssumptions" else "vars"
+        value = (args.get("mods") or []) if kind == "mods" else {**self._owed.get("vars", {}), **(args.get("vars") or {})}
+        if kept is not None and self._memo != "check":
+            self._owed[kind] = value
+            self.memo_hits["write"] += 1
+        else:
+            owed, self._owed = self._owed, {}
+            other = "vars" if kind == "mods" else "mods"
+            try:
+                if other in owed:  # (sent with this one, one recalculation for both)
+                    self._dispatch("setConfig" if other == "vars" else "setAssumptions",
+                                   json.dumps({other: owed[other], "fields": [], "later": True}))
+                payload = self._dispatch(method, json.dumps({**args, kind: value}) if "vars" in owed and kind == "vars" else text)
+            except BaseException:
+                self._new_base()
+                raise
+            self.memo_hits["sent"] += 1
+            if reads is None:
+                reads = self._states[state] = {}
+                if len(self._states) > MEMO_STATES:
+                    self._states.pop(next(iter(self._states)))
+            elif want in reads:
+                self._memo_same(method, reads[want], payload)
+            kept = reads[want] = payload
+        self._inputs, self._inputs_key, self._mods_key, self._reads = inputs, inputs_key, mods_key, reads
+        self._reads_at = self.lua.calls
+        return json.loads(kept)
+
+    def _dispatch_as_is(self, method: str, text: str) -> bytes:
+        """A call that reads what no owed write's recalculation changes: sent with the write still owed."""
+        owed, self._owed = self._owed, {}
+        try:
+            return self._dispatch(method, text)
+        finally:
+            self._owed = owed
+
+    def _memo_same(self, method: str, kept: bytes, real: bytes) -> None:
+        """("check") PoB's answer now against the one kept for this state."""
+        if kept == real:
+            return
+        from builder.pob import replay  # (replay imports this module)
+
+        a, b = ({"ok": replay._strip_timings(json.loads(x))} for x in (kept, real))
+        if method in ("summary", "facts"):  # (facts answers with bridge.summary's own table and more)
+            # (POE2T37078 / 37082) build.outputRevision counts PoB's recalculations (Build.lua 1392), which the memo makes fewer of: it
+            # keys the drawn tooltips' and lists' caches and says nothing about the build (checked: every outputRevision in
+            # vendor src; bridge.summary is its one reader here, and nothing in builder, benchmarks, tools or the page reads the key)
+            for answer in (a, b):
+                answer["ok"].pop("outputRevision", None)
+        if replay.same_answer(f"call:{method}", a, b) or _table_orders_out(a) == _table_orders_out(b):
+            return
+        raise PobError(f"{method}: the answer kept for this state differs from PoB's ({STATE_MEMO_VARIABLE}=check; from kept to "
+                       f"PoB's): {replay.difference(a, b)}")
 
     def write_epoch(self) -> int | None:
         """(PERF186 row 2) A number that moves whenever PoB's state may have changed since it was last read: each call that
@@ -517,7 +756,7 @@ class PobEngine:
         return {"rates": [json.loads(self._reads[key]) for key in keys]}
 
     def _dispatch(self, method: str, text: str) -> bytes:
-        try:
+        try:  # (PERF192: under POE2_STATE_MEMO self.lua sends an owed write first)
             ok, payload = self.lua.call("bridge_dispatch", method, text)
         except LuaError as error:
             raise PobError(f"{method}: {error}") from error
