@@ -56,14 +56,7 @@ def test_the_switches_put_the_old_order_back(monkeypatch):
     a = trial(395, 12.10)
     assert trial_key(a) == rank_key(a)
     monkeypatch.setattr(trial_pick, "REQUIRED_USED", False)
-    assert trial_pick.unused(["Ice Shot"], final(0.0), {"Ice Shot"}, {"Ice Shot"}) == {}
-
-
-def test_only_pressed_damage_skills_must_be_used():
-    names = [*GEMS]
-    assert trial_pick.judged(names, GEMS, pressed) == {"Ice Shot", "Spark"}  # (not travel, a curse, a buff, a meta)
-    assert trial_pick.judged(names, GEMS, pressed, {"Spark"}) == {"Ice Shot"}  # (a required meta triggers it)
-    assert trial_pick.judged(["No such skill"], GEMS, pressed) == set()
+    assert worker(final()).unused_required({"unused": {"Ice Shot": "why"}}) == []
 
 
 def final(share=None, choices=None, central="Plague Bearer", cut=None, presses=None):
@@ -75,8 +68,9 @@ def final(share=None, choices=None, central="Plague Bearer", cut=None, presses=N
 
 
 def test_a_required_damage_skill_never_pressed_is_unused():
-    must = {"Ice Shot"}
-    read = lambda f: trial_pick.unused(["Ice Shot"], f, {"Ice Shot"}, must)  # noqa: E731
+    def read(f):
+        return {**trial_pick.unpaid(["Ice Shot"], f, GEMS, pressed),
+                **trial_pick.reading(["Ice Shot"], f, GEMS, pressed, set(), {})["unused"]}
     assert "0 times" in read(final(choices={"Ice Shot": 0.0}))["Ice Shot"]
     assert "isn't part of the boss rotation" in read(final())["Ice Shot"]
     assert read(final(presses={"Ice Shot (group 2)": 0.3})) == {}
@@ -86,7 +80,8 @@ def test_a_required_damage_skill_never_pressed_is_unused():
     assert "can't pay its costs" in read(final(0.6, central="Ice Shot", cut=0.0))["Ice Shot"]
     assert read(final(0.6, central="Ice Shot", cut=0.2)) == {}
     # a travel skill isn't judged here (run.required_time_flags flags it)
-    assert trial_pick.unused(["Leap Slam"], final(choices={"Leap Slam": 0.0}), {"Leap Slam"}, set()) == {}
+    got = trial_pick.reading(["Leap Slam"], final(choices={"Leap Slam": 0.0}), GEMS, pressed, set(), {})
+    assert got["unused"] == {} and "0 times" in got["idle"]["Leap Slam"]
 
 
 def test_an_unused_required_skill_fails_the_check_and_ranks_last():
@@ -99,15 +94,30 @@ def test_an_unused_required_skill_fails_the_check_and_ranks_last():
     assert source.index("trial_pick.check_row(skill, why)") < source.index('failing = [c for c in checks if c["ok"] is False]')
 
 
-def test_a_worker_judges_use_on_full_dps_only():
+def worker(read, item=False):
     search = inner.Search.__new__(inner.Search)
     search.ctx = SimpleNamespace(gems=GEMS, request=SimpleNamespace(require=SimpleNamespace(skills=["Ice Shot"])))
     search.skeleton = SimpleNamespace(as_dict=lambda: {"main_skill": "Plague Bearer"})
-    search.assumptions = SimpleNamespace(active=final()["assumptions"])
-    search.build = SimpleNamespace(objective=SimpleNamespace(full=False), press_rates={})
-    assert search.unused_required() == []
+    search.assumptions = SimpleNamespace(active=read["assumptions"])
+    group = {"index": 2, "enabled": True, "fullDPS": not item, "fromItem": item, "main": False, "gems": [{"name": "Ice Shot"}]}
+    search.build = SimpleNamespace(objective=SimpleNamespace(full=True), press_rates={}, groups=lambda: [group])
+    return search
+
+
+def test_a_worker_judges_use_on_full_dps_only():
+    search = worker(final())
+    search.build.objective.full = False
+    assert search.required_reading() is None and search.unused_required(None) == []
     search.build.objective.full = True
-    assert [d["label"] for d in search.unused_required()] == [f"{USED_LABEL}: Ice Shot"]
+    assert [d["label"] for d in search.unused_required(search.required_reading())] == [f"{USED_LABEL}: Ice Shot"]
+
+
+def test_a_granted_skill_is_held_against_the_finished_build_only():
+    """(It joins Full DPS on the finished build alone: Search.include_granted, which leaves `granted_failed`.)"""
+    search = worker(final(), item=True)
+    assert "Ice Shot" in search.required_reading()["unused"] and search.unused_required(search.required_reading()) == []
+    search.granted_failed = {}
+    assert len(search.unused_required(search.required_reading())) == 1
 
 
 def test_the_required_skills_own_setup_is_kept_and_finished():

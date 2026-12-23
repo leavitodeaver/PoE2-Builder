@@ -7674,36 +7674,47 @@ class Search:
 
     # Results -----------------------------------------------------------------------------------
 
-    def unused_required(self) -> list[dict]:
-        """(SEARCHB47 row 1) A deficit row for each required damage skill the build presses 0 times (trial_pick.unused), so
-        a build that never uses one ranks behind every one that does, as a trial and finished. The score the search climbs
-        doesn't hold it: pressing it stays the search's choice."""
+    def required_reading(self) -> dict | None:
+        """(SEARCHB47 row 1; SEARCHB48) How the build uses the skills the request requires (trial_pick.reading: {"unused",
+        "idle"}), None where it can't tell. The result page reads this answer (summary's "required_use"). The score the search
+        climbs doesn't hold it: using a skill stays the search's choice."""
         from builder.request.constraints import meta_socketed
-        from builder.search import trial_pick
+        from builder.search import required_use, trial_pick
         from builder.search.involvement import required_of
         from builder.search.skeletons import is_button
 
         required = required_of(getattr(getattr(self, "ctx", None), "request", None))
         # (a trial scored on its main skill alone counts no side skill's presses, so it can't tell: judged on Full DPS only)
-        if not required or not trial_pick.REQUIRED_USED or not getattr(self.build.objective, "full", False):
-            return []
-        gems = self.ctx.gems
-        socketed = meta_socketed(list(required), gems)
-        must = trial_pick.judged(required, gems, is_button, socketed)
-        buttons = {n for n in required if n in gems and is_button(gems[n]) and n not in socketed}
-        reading = {"skeleton": self.skeleton.as_dict(), "press_choices": press_choices(self.build),
-                   "assumptions": list(getattr(getattr(self, "assumptions", None), "active", None) or [])}
-        return trial_pick.deficits(trial_pick.unused(required, reading, buttons, must))
+        if not required or not getattr(self.build.objective, "full", False):
+            return None
+        gems = trial_pick.known_gems(self.ctx)
+        final = {"skeleton": self.skeleton.as_dict(), "press_choices": press_choices(self.build),
+                 "assumptions": list(getattr(getattr(self, "assumptions", None), "active", None) or [])}
+        return trial_pick.reading(required, final, gems, is_button, meta_socketed(list(required), gems),
+                                  required_use.evidence(self.build))
+
+    def unused_required(self, reading: dict | None) -> list[dict]:
+        """A deficit row for each required damage skill nothing uses, so a build that never uses one ranks behind every one
+        that does, as a trial and finished. A skill only an item or passive grants joins Full DPS on the finished build
+        alone (include_granted), so until that ran it isn't held against a trial."""
+        from builder.search import trial_pick
+
+        unused = (reading or {}).get("unused") if trial_pick.REQUIRED_USED else {}
+        if unused and "granted_failed" not in self.__dict__:
+            own = {g.get("name") for group in self.build.groups() if not group.get("fromItem") for g in group.get("gems") or ()}
+            unused = {skill: why for skill, why in unused.items() if skill in own}
+        return trial_pick.deficits(unused or {})
 
     def summary(self) -> dict:
-        build = self.build
+        build, reading = self.build, self.required_reading()
         return {
             "skeleton": self.skeleton.as_dict(), "label": self.skeleton.label, "score": build.score,
             "dps": build.objective.dps(build.stats), "main_dps": main_dps(build.stats),
             "value": build.objective.value(build.stats), "clear": build.objective.clear(build.stats)["score"],
             "goal": build.objective.goal.value,
             "deficits": [{"label": label, "amount": amount, "hard": hard}
-                         for label, amount, hard in build.objective.deficits(build.stats)] + self.unused_required(),
+                         for label, amount, hard in build.objective.deficits(build.stats)] + self.unused_required(reading),
+            "required_use": reading,  # (SEARCHB48)
             "evals": build.evals, "commits": build.commits, "seconds": clock.now() - build.started,
             "kicks": self.kicks, "kicks_kept": self.kicks_kept, "kick_kinds": dict(self.kick_kinds), "skipped": dict(self.skipped),
             "passes": self.passes, "passes_done": self.passes_done, "problems": self.problems, "reverts": build.reverts,

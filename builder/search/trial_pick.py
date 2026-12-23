@@ -10,8 +10,8 @@ said every requirement was met.
 - `trial_key`: how trials rank. A trial within FAR of its requirements ranks as a finished build does. One further off
   has gear, tree and supports still to come, which close most of the gap whichever setup it is, so its gap is weighed
   against its damage (GAP a unit) instead of ranking before it. Finished builds keep rank_key (Run.floor_key).
-- `unused`: the required skills that deal damage by being pressed and are pressed 0 times. Such a build ranks behind every
-  one that uses them, and its result fails a check (`check_row`) in place of a green line.
+- `reading`: the required damage skills nothing uses (required_use). Such a build ranks behind every one that uses them, and
+  its result fails a check (`check_row`) in place of a green line.
 - `finalists`: the builds to finish side by side, one per setup first."""
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ import math
 import os
 from typing import Any
 
+from builder.search import required_use
 from builder.search.objective import graded, number, rank_key, shortfall, soft_cost
 
 # POE2_SEARCH_TRIAL_RANK=0: trials rank as finished builds do (before SEARCHB47)
@@ -28,8 +29,6 @@ REQUIRED_USED = os.environ.get("POE2_SEARCH_REQUIRED_USED", "1") != "0"
 FAR = 1.0  # a total gap of one whole requirement (LOW: a build with its gear on is short by a few hundredths to tenths)
 GAP = math.log(2.0)  # a unit of total gap weighs as much as half the damage (LOW: see the report's trial table)
 USED_LABEL = "Required skill used"
-DAMAGE_TYPES = frozenset({"Attack", "Damage"})  # (skillTypes; a curse, mark, banner or summon has neither)
-TRAVEL = "Travel"
 
 
 def is_unused_row(deficit: dict) -> bool:
@@ -51,25 +50,15 @@ def trial_key(result: dict) -> tuple:
     return idle, 1, GAP * gap + soft_cost(rest) - math.log1p(value), round(gap, 6)
 
 
-def judged(required: list[str], gems: dict[str, dict], pressed: Any, socketed: Any = ()) -> set[str]:
-    """The required skills that must be pressed to do anything for the build: they deal damage (skillTypes Attack /
-    Damage), the player presses them (`pressed`, skeletons.is_button), no required meta triggers them (`socketed`), and
-    they aren't travel skills (the manager's 21 Dec decision: Leap Slam and its like may be there for moving, so an unused
-    one is flagged, not failed)."""
-    found = set()
-    for name in required:
-        gem = gems.get(name)
-        if not gem or name in socketed or not pressed(gem):
-            continue
-        types = set(gem.get("skillTypes") or ())
-        if types & DAMAGE_TYPES and TRAVEL not in types:
-            found.add(name)
-    return found
-
-
 NO_TIME_MIN = 1e-6  # (a share of the fight, "none" within float noise: run.required_time_flags' note, MAINRULE5)
 TIME_LEDGER_LABEL = "The player's time, shared out*"  # (models.player_time_ledger's note)
 CAST_CUT = 0.01  # (run.CAST_CUT, LOW: one use in a hundred)
+
+
+def ledger_shares(final: dict) -> dict | None:
+    """The player-time ledger's shares of the fight, from the build's notes; None with no ledger read."""
+    return next((n["shares"] for n in final.get("assumptions") or [] if isinstance(n, dict)
+                 and n.get("label") == TIME_LEDGER_LABEL and isinstance(n.get("shares"), dict)), None)
 
 
 def no_time(required: list[str], final: dict, buttons: Any = None) -> dict[str, str]:
@@ -79,9 +68,8 @@ def no_time(required: list[str], final: dict, buttons: Any = None) -> dict[str, 
     gets no time either."""
     if not required:
         return {}
-    note = next((n for n in final.get("assumptions") or [] if isinstance(n, dict) and n.get("label") == TIME_LEDGER_LABEL
-                 and isinstance(n.get("shares"), dict)), None)
-    shares = (note or {}).get("shares") or {}
+    note = ledger_shares(final)
+    shares = note or {}
     choices = final.get("press_choices") or {}
     central = (final.get("skeleton") or {}).get("main_skill") if isinstance(final.get("skeleton"), dict) else None
     found = {}
@@ -103,17 +91,31 @@ def no_time(required: list[str], final: dict, buttons: Any = None) -> dict[str, 
     return found
 
 
-def unused(required: list[str], final: dict, buttons: Any, must: set[str]) -> dict[str, str]:
-    """{required damage skill (`must`, from `judged`): why} for each the build never uses: no time in the fight, or the
-    central one held at or below CAST_CUT of its pace by its own costs (final["main_cost_cut"])."""
-    if not REQUIRED_USED or not must:
-        return {}
-    found = {skill: why for skill, why in no_time(required, final, buttons).items() if skill in must}
+def reading(required: list[str], final: dict, gems: dict[str, dict], pressed: Any, socketed: Any, found: dict) -> dict:
+    """(SEARCHB48; required_use) How the build uses its required skills, from its models' records (`found`,
+    required_use.evidence) and its time ledger (`no_time`): {"unused": {damage skill that must be used: why nothing uses
+    it}, "idle": {any other required skill nothing uses: why}}. `pressed`: skeletons.is_button; `socketed`: the spells a
+    required meta skill triggers (constraints.meta_socketed)."""
+    must = required_use.must(required, gems, pressed)
+    buttons = {n for n in required if n in gems and pressed(gems[n]) and n not in socketed}
+    central = (final.get("skeleton") or {}).get("main_skill") if isinstance(final.get("skeleton"), dict) else None
+    why = required_use.unused(required, gems, found, no_time(required, final, buttons), ledger_shares(final), central)
+    return {"unused": {s: w for s, w in why.items() if s in must}, "idle": {s: w for s, w in why.items() if s not in must}}
+
+
+def unpaid(required: list[str], final: dict, gems: dict[str, dict], pressed: Any) -> dict[str, str]:
+    """{the central skill: why} when it is a required damage skill the FINISHED build can't pay for: its own costs hold it
+    at or below CAST_CUT of its pace (final["main_cost_cut"]). A trial isn't held to it: its gear is still to come."""
     central = (final.get("skeleton") or {}).get("main_skill") if isinstance(final.get("skeleton"), dict) else None
     cut = final.get("main_cost_cut")
-    if central in must and central not in found and cut is not None and number(cut) <= CAST_CUT:
-        found[central] = f"the build can't pay its costs: it is used at x{number(cut):.3f} of its pace"
-    return found
+    if cut is None or number(cut) > CAST_CUT or central not in required_use.must(required, gems, pressed):
+        return {}
+    return {central: f"the build can't pay its costs: it is used at x{number(cut):.3f} of its pace"}
+
+
+def known_gems(ctx: Any) -> dict[str, dict]:
+    """Every skill's data, the ones only an item or a passive grants too (Context.gems leaves those out)."""
+    return {**(getattr(ctx, "all_gems", None) or {}), **(getattr(ctx, "gems", None) or {})}
 
 
 def check_row(skill: str, why: str) -> dict:

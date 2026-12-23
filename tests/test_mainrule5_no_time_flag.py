@@ -3,7 +3,12 @@ time isn't refused by default (FINALIZE4's guard is an A/B under POE2_SEARCH_MAI
 skill that gets no time in the boss fight, beside the out-damaged flag (run.required_time_flags). No PoB."""
 from __future__ import annotations
 
-from builder.search.run import TIME_LEDGER_LABEL, required_time_flags
+from builder.search.run import TIME_LEDGER_LABEL, required_time_flags as flags_of
+from builder.search.trial_pick import no_time
+
+
+def required_time_flags(required: list[str], final: dict, buttons: set[str] | None = None) -> list[str]:
+    return flags_of(no_time(required, final, buttons))
 
 
 def final_with(shares: dict, choices: dict | None = None, central: str = "Spark") -> dict:

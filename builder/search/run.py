@@ -1856,14 +1856,14 @@ class Run:
         return min(setups, -tasks % self.workers)
 
     def required_setups(self) -> set[str]:
-        """(SEARCHB47) The required skills the screen read dealing damage that must be used (trial_pick.judged), in lower
+        """(SEARCHB47) The required skills the screen read dealing damage that must be used (required_use.must), in lower
         case: a setup built around one uses it."""
         found = [str(n) for n in (getattr(self, "payload", None) or {}).get("screen_required") or ()]
-        gems = getattr(getattr(self, "ctx", None), "gems", None) or {}
+        gems = trial_pick.known_gems(getattr(self, "ctx", None))
         if found and gems:
             from builder.search.skeletons import is_button
 
-            found = trial_pick.judged(found, gems, is_button)
+            found = trial_pick.required_use.must(found, gems, is_button)
         return {n.lower() for n in found}
 
     def with_required(self, kept: list[dict], ranked: list[dict]) -> list[dict]:
@@ -2335,13 +2335,16 @@ class Run:
         from builder.request.constraints import meta_socketed
         from builder.search.skeletons import is_button
 
-        gems = getattr(getattr(self, "ctx", None), "gems", None) or {}  # (a stand-in Run may carry none)
-        socketed = meta_socketed(list(mains), gems) if gems else set()
-        buttons = {n for n in mains if n in gems and is_button(gems[n]) and n not in socketed}
-        unused = trial_pick.unused(mains, final, buttons, trial_pick.judged(mains, gems, is_button, socketed))
-        checks += [trial_pick.check_row(skill, why) for skill, why in unused.items()]  # (SEARCHB47: never a green line)
-        idle = [m for m in mains if m not in unused]
-        for line in required_time_flags(idle, final, buttons):  # (MAINRULE5: the manager's 06:46 decision 1)
+        # (SEARCHB48) read by the worker from its live build (Search.required_reading); a stand-in's or an older result: the
+        # same reading from the delivered groups and time ledger, with no trigger rates
+        gems = trial_pick.known_gems(getattr(self, "ctx", None)) if mains else {}
+        use = final.get("required_use") or trial_pick.reading(mains, final, gems, is_button, meta_socketed(list(mains), gems),
+                                                              {"groups": facts.get("skillGroups") or []})
+        unused = {**trial_pick.unpaid(mains, final, gems, is_button), **use["unused"]}
+        idle = use["idle"] if trial_pick.REQUIRED_USED else {**use["idle"], **use["unused"]}
+        for skill, why in unused.items() if trial_pick.REQUIRED_USED else ():  # (SEARCHB47: never a green line)
+            checks.append(trial_pick.check_row(skill, why))
+        for line in required_time_flags(idle):  # (MAINRULE5: the manager's 06:46 decision 1)
             self.notes.append(line)
         alternative = None  # (ADVICE1's 25% advice is retired: the variants replace it)
         unpaid_row, named_unpaid = named_main_unpaid(setup, final)  # (FINALIZE7: can't be cast)
@@ -2461,7 +2464,7 @@ class Run:
             # (MAINRULE2) {"table": the share table by skill, "flagged": [...], "variants": {skill: ...}}
             "required_skills": required_view.get("view"),
             # (SEARCHB47) required skills only flagged for no time in the fight (travel, curses): the green line names them
-            "required_idle": list(trial_pick.no_time(idle, final, buttons)),
+            "required_idle": list(idle),
             "alternative_watch": advice_mod.watch(getattr(self, "alt_pool", None), final),  # (ADVICE1: its cost; GEMR35: why a variant showed or not)
             "summary": {**{k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                   "ascendancyAllocated")},
@@ -2920,14 +2923,12 @@ NO_TIME_MIN = trial_pick.NO_TIME_MIN
 TIME_LEDGER_LABEL = trial_pick.TIME_LEDGER_LABEL
 
 
-def required_time_flags(required: list[str], final: dict, buttons: set[str] | None = None) -> list[str]:
-    """(MAINRULE5) One FLAG line for each required skill that gets no time in the boss fight (see NO_TIME_MIN's note).
-    `buttons`: the required skills the player presses (skeletons.is_button, a spell socketed in a required meta left
-    out): one the time ledger doesn't name at all (no pressed group, use, deducted or charged time, press choice) and
-    that isn't the central skill gets no time either (not in the boss rotation)."""
+def required_time_flags(idle: dict[str, str]) -> list[str]:
+    """(MAINRULE5) One FLAG line for each required skill nothing uses in the boss fight that isn't a failure (see
+    NO_TIME_MIN's note): {skill: why} (trial_pick.reading's "idle")."""
     return [f"FLAG: required {skill} gets no time in the boss fight: {why}. It is kept in the build as you asked (for use "
             "outside the boss rotation, such as movement); its boss DPS counts none of it."
-            for skill, why in trial_pick.no_time(required, final, buttons).items()]
+            for skill, why in idle.items()]
 
 
 def required_skills_view(required: list[str], inv: dict | None, pooled: dict | None, final: dict,
