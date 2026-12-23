@@ -22,6 +22,7 @@ def _engine(mode="on", fail=()):
     eng.lua = SimpleNamespace(calls=0)
     eng._read_cache, eng._cached_reads, eng._reads, eng._reads_at = mode, engine_mod.CACHED_READS, {}, -1
     eng.read_hits, eng._cache_rates, eng.rate_asks, eng.rate_hits = 0, True, 0, 0
+    eng._memo = "off"  # (PERF192 row 3: POE2_STATE_MEMO's default, which the skipped __init__ would set)
     eng.sync_rules = lambda: None
     eng.asked, eng.state = [], 1
 
