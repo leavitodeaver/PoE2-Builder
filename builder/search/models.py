@@ -483,6 +483,8 @@ class Skill:
     # NoCooldownRecoveryInDuration) and that buff's duration (bridge buffWait; 0 where it has none): BUFF_WAIT
     cooldown_waits_buff: bool = False
     buff_wait: float = 0.0
+    # (MECHR67, D95) a CHANNELLED Attack with the Repeatable tag (bridge repeatableChannel): attack_repeats
+    repeatable_channel: bool = False
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -503,7 +505,8 @@ class Skill:
                    None, number(raw.get("projectileMore")) or 1.0,
                    bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved")), bool(raw.get("repeatableAttack")),
                    bool(raw.get("itemTriggered")),
-                   bool(raw.get("cooldownWaitsBuff")), number(raw.get("buffWait"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
+                   bool(raw.get("cooldownWaitsBuff")), number(raw.get("buffWait")),
+                   repeatable_channel=bool(raw.get("repeatableChannel"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -45065,6 +45068,27 @@ def repeat_chance(texts: list[str]) -> float:
     return min(sum(float(m.group(1)) for t in texts if (m := REPEAT_CHANCE.search(t.strip()))) / 100, 1.0)
 
 
+# (MECHR67; the fresh audit's D95, an OVERCOUNT) Lioneye's Glare gave ANY bow Attack its Repeats; its line says "Repeatable
+# Attacks". The game's own Repeatable tag decides (patch 0.2.1: added "to clarify which Skills Barrage and similar effects can
+# and cannot affect"), and PoB's Barrageable type agrees with it on every bow Attack (checked: the live 1.0 gem tags of game
+# 27491293 against the skill types, 37 bow attacks: scratch/freshplan1/bowrep.py). Rain of Arrows, Magnetic Salvo, Spiral
+# Volley, Escape Shot and Toxic Domain don't carry it: no Repeats. Both readers (the bow's line and "chance to Repeat")
+# ask attack_repeats.
+# CHANNELLED skills that carry the tag (Snipe, Detonating Arrow, Perfect Squall): the game's files disagree with themselves
+# (KeywordPopups Repeat: "Channelling skills cannot Repeat"; the tag, and patch 0.4.0b "Fixed an issue where some channeled
+# skills could not barrage"). THE USER has the question. Until it is tried in game they count as Repeating, LOW, said in the
+# result with the number without it.
+REPEAT_CHANNEL_NOTE = (" Whether a CHANNELLED skill Repeats is UNVERIFIED: the game's keyword text says \"Channelling skills "
+                       "cannot Repeat\", and its own gem tag for this skill says Repeatable. Counted; if it can't, x1")
+
+
+def attack_repeats(main: Skill) -> tuple[bool, str]:
+    """(whether the main skill is an Attack that can Repeat, a note for a channelled one) (see above)."""
+    if not main.attack or main.triggered:
+        return False, ""
+    return bool(main.repeatable_attack or main.repeatable_channel), REPEAT_CHANNEL_NOTE if main.repeatable_channel else ""
+
+
 def lioneye_model(texts: list[str], stats: dict, main: Skill | None, metres: float, bow_skill: bool
                   ) -> tuple[list[dict], list[dict]]:
     """Lioneye's Glare's extra Repeats while the boss stands outside the Presence, and (PARSE2) the "chance to Repeat an
@@ -45079,12 +45103,13 @@ def lioneye_model(texts: list[str], stats: dict, main: Skill | None, metres: flo
     repeats = 0.0
     if found:
         repeats, notes = _lioneye_repeats(max(found), stats, main, metres, bow_skill)
+    repeating, channelled = attack_repeats(main)
     if chance > 0:
         clabel = f"{main.name}: {chance:.0%} chance to Repeat an additional time*"
-        if not (main.attack and main.repeatable_attack) or main.triggered or main.name in LIONEYE_SKIP:
+        if not repeating or main.name in LIONEYE_SKIP:
             why = (f"{main.name}'s own Repeat model isn't combined with it (an undercount)" if main.name in LIONEYE_SKIP
-                   else "the main skill isn't an Attack that can Repeat (Triggered, Instant and Channelling skills "
-                        "can't: KeywordPopups Repeat)")
+                   else "the main skill isn't an Attack that can Repeat (the game's Repeatable tag; Triggered and Instant "
+                        "skills can't: KeywordPopups Repeat)")
             notes.append({"label": clabel, "value": "+0", "basis": why, "confidence": "MEDIUM",
                           "play": "the chance to Repeat doesn't apply to the main skill"})
             chance = 0.0
@@ -45094,11 +45119,12 @@ def lioneye_model(texts: list[str], stats: dict, main: Skill | None, metres: flo
     factor = (1 + total) / (1 + REPEAT_TIME * total)
     if chance > 0:
         alone = (1 + repeats) / (1 + REPEAT_TIME * repeats)
-        notes.append({"label": clabel, "value": f"x{factor / alone:.3f}", "confidence": "MEDIUM",
+        notes.append({"label": clabel, "value": f"x{factor / alone:.3f}", "confidence": "LOW" if channelled else "MEDIUM",
                       "basis": (f"{chance:.0%} chance a use Repeats once more (lines summed, at most 100%): x{1 + total:g} "
                                 f"hits in x{1 + REPEAT_TIME * total:.3f} the time (KeywordPopups Repeat: 5% longer each)"
                                 + (f", with Lioneye's +{repeats:g} Repeats in one factor" if repeats else "")
-                                + "; each Repeat taken to hit the boss (MEDIUM); PoB doesn't read the line (0 before)"),
+                                + "; each Repeat taken to hit the boss (MEDIUM); PoB doesn't read the line (0 before)."
+                                + channelled),
                       "play": f"without it x{alone:.3f}; with it x{factor:.3f} (your {main.name} uses)"})
     mods = [raw_mod("RepeatCount", "BASE", repeats, main.name)] if repeats else []
     return mods + [with_hits_per_use(raw_mod("DPS", "MORE", 100 * total, main.name), 1 + total),
@@ -45117,9 +45143,12 @@ def _lioneye_repeats(repeats: float, stats: dict, main: Skill, metres: float, bo
     """Lioneye's Glare's applied Repeats (0 where they don't apply) and its note (lioneye_model)."""
     radius = number(stats.get("PresenceRadius")) / 10
     label = f"{main.name}: Lioneye's Glare's +{repeats:g} Repeats*"
-    if not (main.attack and bow_skill) or main.triggered or main.name in LIONEYE_SKIP:
+    repeating, channelled = attack_repeats(main)
+    if not (main.attack and bow_skill) or not repeating or main.name in LIONEYE_SKIP:
         why = (f"{main.name}'s own Repeat model isn't combined with it (an undercount)" if main.name in LIONEYE_SKIP else
-               "the main skill isn't a bow Attack you use yourself (triggered skills can't Repeat)")
+               "the main skill isn't a bow Attack you use yourself (triggered skills can't Repeat)"
+               if not (main.attack and bow_skill) or main.triggered else
+               f"{main.name} isn't Repeatable (the game's gem tag), and the bow's line is for Repeatable Attacks")
         return 0.0, [{"label": label, "value": "+0", "basis": why, "confidence": "MEDIUM",
                       "play": "Lioneye's Glare's Repeats don't apply to the main skill"}]
     if radius <= 0 or metres <= radius:
@@ -45129,12 +45158,12 @@ def _lioneye_repeats(repeats: float, stats: dict, main: Skill, metres: float, bo
                       "play": (f"Stand more than {radius:.1f} m from the boss for +{repeats:g} Repeats a use "
                                f"(x{(1 + repeats) / (1 + REPEAT_TIME * repeats):.2f})")}]
     factor = (1 + repeats) / (1 + REPEAT_TIME * repeats)
-    return repeats, [{"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM",
+    return repeats, [{"label": label, "value": f"x{factor:.3f}", "confidence": "LOW" if channelled else "MEDIUM",
                       "basis": (f"the boss at {metres:g} m, outside your {radius:.1f} m Presence: each use Repeats "
                                 f"{repeats:g} more times, each Repeat {REPEAT_TIME:.0%} longer (KeywordPopups Repeat): "
                                 f"x{1 + repeats:g} hits in x{1 + REPEAT_TIME * repeats:.2f} the time; each Repeat taken to "
                                 "hit the boss (MEDIUM); PoB doesn't read the line (0 before); adds in the Presence would "
-                                "switch it off (one boss taken)"),
+                                "switch it off (one boss taken)." + channelled),
                       "play": (f"Keep the boss more than {radius:.1f} m away (no enemy in your Presence): without it x1; "
                                f"with it x{factor:.3f}")}]
 

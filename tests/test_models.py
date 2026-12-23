@@ -6287,7 +6287,7 @@ def test_lioneyes_glare_repeats_only_with_the_boss_outside_the_presence():
     """MECHB37: +2 Repeats (PoB's RepeatCount) and 5% longer uses per Repeat for a bow attack, the boss beyond the
     Presence radius; inside it, or not a bow attack: nothing."""
     line = "Repeatable Attacks with this Bow Repeat +2 times if no enemies are in your Presence"
-    main = Skill("Lightning Arrow", group=1, attack=True)
+    main = Skill("Lightning Arrow", group=1, attack=True, repeatable_attack=True)
     mods, notes = models.lioneye_model([line], {"PresenceRadius": 40}, main, 5.0, True)
     assert mods[0]["name"] == "RepeatCount" and mods[0]["value"] == 2
     assert mods[1]["name"] == "DPS" and mods[1]["value"] == 200

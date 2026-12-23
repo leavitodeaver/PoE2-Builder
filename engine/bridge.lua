@@ -14548,6 +14548,11 @@ function bridge.activeSkills(args)
 			repeatableAttack = (types[SkillType.Attack] and (types[SkillType.Barrageable] or types[SkillType.Multicastable])
 				and not types[SkillType.NonRepeatable] and not types[SkillType.Instant] and not types[SkillType.Channel]
 				and not types[SkillType.Triggered]) and true or nil,
+			-- (MECHR67, D95) a CHANNELLED Attack that carries the tag all the same (Snipe, Detonating Arrow, Perfect Squall:
+			-- live 1.0 gem tags, game 27491293): models.attack_repeats says what is counted and why
+			repeatableChannel = (types[SkillType.Attack] and (types[SkillType.Barrageable] or types[SkillType.Multicastable])
+				and types[SkillType.Channel] and not types[SkillType.NonRepeatable] and not types[SkillType.Instant]
+				and not types[SkillType.Triggered]) and true or nil,
 			slam = types[SkillType.Slam] and true or nil,
 			shield = types[SkillType.RequiresShield] and true or nil,
 			instant = (effect.castTime or 0) == 0 or nil,
@@ -14567,6 +14572,7 @@ function bridge.activeSkills(args)
 			-- after Reservation Efficiency and the supports' Spirit; under Ancestral Bond a totem skill's once, x its count)
 			spiritReserved = activeSkill.skillData and activeSkill.skillData.SpiritReservedBase or nil,
 			-- (R10 ITEMS6) not where the Feral keystone lets the held martial melee weapon stand for its Talisman
+			offHandRefused = activeSkill.ledgerOffHand,  -- (MECHR67, D114: "Armoured Shield": the off hand it lacks)
 			wrongWeapon = effect.weaponTypes and not activeSkill.ledgerFeral and not (meetsWeapon(effect.weaponTypes, setWeapons[1])
 				or meetsWeapon(effect.weaponTypes, setWeapons[2])
 				or meetsWeapon(effect.weaponTypes, { activeSkill.actor and activeSkill.actor.weaponData1,
