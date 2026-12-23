@@ -122,6 +122,50 @@ def test_an_engine_out_of_memory_loses_its_own_line_only(monkeypatch):
     assert run_module.pick_final([build("plain"), WorkerError("not enough memory")], key) == 0
 
 
+MEMORY = WorkerError("LuaError: not enough memory")
+
+
+@pytest.mark.parametrize("error,later,tries,delivered", [
+    (MEMORY, 900.0, 2, 1300.0), (WorkerError("the worker process died"), 900.0, 2, 1300.0),
+    (MEMORY, 5000.0, 1, 5000.0),  # (the finished line already beats what the best read while searching: 1,234)
+    (WorkerError("a Lua error"), 900.0, 1, 900.0)])  # (not memory: it would fail the same way)
+def test_the_best_build_gets_its_second_finish_when_memory_ran_out(run, monkeypatch, error, later, tries, delivered):  # noqa: F811
+    """AUDIT109's A67-560: another line finished, so the best one, out of memory, was given up and the lesser delivered."""
+    monkeypatch.delenv("POE2_SEARCH_FINISH_SEARCH", raising=False)
+    run.seconds, run.workers = 600.0, 3
+    asked = []
+
+    def finish(args):
+        asked.append(args)
+        return error if len(asked) == 1 else finished(args["skeleton"], 1300.0)
+
+    Pool.answers = {"finalize_task": finish, "search_then_finish_task": lambda a: finished(a["skeleton"], later)}
+    result = run.execute()
+    assert len(asked) == tries and result["dps"]["full"] == delivered and Pool.made[0].renewed == tries - 1
+    assert any("finished again, more briefly" in n for n in result["notes"]) == (tries == 2)
+    if tries == 2:
+        assert asked[1]["seconds"] == 5.0 and asked[1]["state"] == asked[0]["state"] and "spend" not in asked[1]
+
+
+def test_a_second_finish_that_fails_too_delivers_the_line_that_finished(run, monkeypatch):  # noqa: F811
+    monkeypatch.delenv("POE2_SEARCH_FINISH_SEARCH", raising=False)
+    run.seconds, run.workers = 600.0, 3
+    Pool.answers = {"finalize_task": MEMORY, "search_then_finish_task": lambda a: finished(a["skeleton"], 900.0)}
+    result = run.execute()
+    assert result["dps"]["full"] == 900.0 and Pool.made[0].ran.count("finalize_task") == 2
+    assert any("which failed too" in n for n in result["notes"])
+
+
+def test_a_starting_build_that_never_uses_the_required_skill_is_no_floor(run):  # noqa: F811
+    """AUDIT109's A67-561."""
+    from builder.search import trial_pick
+
+    unused = {"label": f"{trial_pick.USED_LABEL}: Ice Shot", "amount": 1.0, "hard": True}
+    seed, new = build("seed", 9000.0, [unused]), build("new", 100.0, [{"label": "Life", "amount": 1.2, "hard": False}])
+    assert run.floor_key(new) < run.floor_key(seed)
+    assert run.floor_key(build("a", 100.0)) < run.floor_key(new) and run.floor_key(build("b", 200.0)) < run.floor_key(build("a", 100.0))
+
+
 @pytest.mark.parametrize("later,delivered", [(5000.0, 5000.0), (900.0, 1300.0)])
 def test_a_whole_run_delivers_the_best_finished_build(run, monkeypatch, later, delivered):  # noqa: F811
     monkeypatch.delenv("POE2_SEARCH_FINISH_SEARCH", raising=False)

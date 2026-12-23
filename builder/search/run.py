@@ -28,7 +28,7 @@ from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, the
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
 from builder.pob import codes
-from builder.pob.pool import EnginePool, GaveUp, WorkerError, default_workers
+from builder.pob.pool import DIED, EnginePool, GaveUp, WorkerError, default_workers, out_of_memory
 from builder.report.checklist import checklist
 from builder.report.shopping import shopping_list
 from builder.request.constraints import fmt, fmt_against
@@ -1790,6 +1790,7 @@ class Run:
                 finals = self.finish(pool, final_tasks, floor_runs, helpers, hard_end, last=bool(attempt))
                 if with_floors:
                     seed_final = self.floor_finals.get("seed")
+                finals = self.finish_again(pool, finalists, finals, coarse_on)
                 if self.edited() and all(f is None or isinstance(f, WorkerError) for f in finals):
                     return self.result_handed()
                 for f in finals:  # (ADVICE1: every finalist's readings, the delivered one's too)
@@ -1992,6 +1993,28 @@ class Run:
                 self.unscored = 0.0 if check.over else check.running_for
         return found[:len(tasks)]
 
+    def finish_again(self, pool: Any, finalists: list[dict], finals: list[Any], coarse_on: bool = False) -> list[Any]:
+        """(SEARCHB48; AUDIT109's A67-560) The search's best build gets its second finish when its engine ran out of memory (or
+        died) while another line finished: the quick one a lone failed finish gets, on one fresh engine with the others'
+        memory free. Left out when the finished line already ranks ahead of what the best read while searching, and after a
+        Stop or an edit. Without it the run delivered the lesser build."""
+        lost, others = finals[0], [f for f in finals[1:] if isinstance(f, dict)]
+        if not (isinstance(lost, WorkerError) and (out_of_memory(lost) or str(lost) == DIED)) or not others or self.should_cancel():
+            return finals
+        best = finalists[0]
+        if min(self.finished_key(f) for f in others) <= self.finished_key(best) or not partial_build.fresh_engine(pool):
+            return finals
+        self.emit("status", message=f"The engine finishing {best['label']} ran out of memory: finishing it again on its own")
+        hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)
+        task = ("builder.search.inner:finalize_task", {
+            "payload": self.payload, "skeleton": best["skeleton"], "state": best["state"], "seconds": 5.0, "regrow": 0.0,
+            **({"hard_end": hard_end} if hard_end is not None else {})})
+        again, = self.finish(pool, [coarse.wrap(task) if coarse_on else task], {}, (), hard_end)
+        self.notes.append(f"The engine finishing the best build of the search stopped ({error_text(lost, 120)}), so it was "
+                          + ("finished again, more briefly, on an engine of its own." if isinstance(again, dict) else
+                             f"tried once more, which failed too ({error_text(again, 120)})."))
+        return [again if isinstance(again, dict) else lost, *finals[1:]]
+
     unscored = 0.0  # (UI10: how long an early score had been under way when `finish` gave it up)
 
     def not_compared(self, what: str, why: str | None = None, kept: bool = False) -> dict:
@@ -2008,8 +2031,8 @@ class Run:
     floor_name = "your starting build"
     floor_finals: dict = {}  # `finish`'s answer for each floor
 
-    def floor_key(self, final: dict) -> tuple[float, float]:
-        return rank_key({"dps": final["dps"], "value": self.goal_of(final), "deficits": final["deficits"]})
+    def floor_key(self, final: dict) -> tuple:
+        return trial_pick.floor_order({"dps": final["dps"], "value": self.goal_of(final), "deficits": final["deficits"]})
 
     def at_least_seed(self, final: Any, seed_final: Any) -> Any:
         """(SEARCHD1: the seed is the floor) The seed build as delivered if it ranks above the search's (fewer requirements

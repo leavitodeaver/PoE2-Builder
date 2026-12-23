@@ -50,6 +50,14 @@ def trial_key(result: dict) -> tuple:
     return idle, 1, GAP * gap + soft_cost(rest) - math.log1p(value), round(gap, 6)
 
 
+def floor_order(result: dict) -> tuple:
+    """(SEARCHB48; AUDIT109's A67-561) A finished build beside the one its run started from: required damage skills nothing
+    uses first, as trials and finished lines rank, then rank_key. By rank_key alone a starting build that never uses the
+    required skill (1.0 short) was kept over a new one that uses it and is 1.2 short."""
+    deficits = result.get("deficits") or []
+    return sum(1 for d in deficits if is_unused_row(d)), *rank_key(result)
+
+
 NO_TIME_MIN = 1e-6  # (a share of the fight, "none" within float noise: run.required_time_flags' note, MAINRULE5)
 TIME_LEDGER_LABEL = "The player's time, shared out*"  # (models.player_time_ledger's note)
 CAST_CUT = 0.01  # (run.CAST_CUT, LOW: one use in a hundred)
