@@ -2,8 +2,6 @@
 setup whose own main skill isn't there is never tried, finished or delivered; the unused-skill rule judges by sources. Pure: no PoB."""
 from __future__ import annotations
 
-import copy
-import sys
 from types import SimpleNamespace
 
 import pytest
@@ -19,7 +17,7 @@ ELEMENTAL = {"FullDPS": 0.0, "CombinedDPS": 2126.1, "SkillDPS": [], "SkillName":
 
 def scorer(full=True, **more):
     o = objective.Objective.__new__(objective.Objective)
-    o.__dict__.update({"full": full, "added_dps": 0.0, "added_parts": {}, "entry_scales": {}, "press_scales": {}, "on_death": set(), "life_factor": 1.0,
+    o.__dict__.update({"base_full": full, "extra": False, "added_dps": 0.0, "added_parts": {}, "entry_scales": {}, "press_scales": {}, "on_death": set(), "life_factor": 1.0,
                        "uptime_factor": 1.0, "whole_scales": {}, "cull_scale": 1.0, "involvement": {"main": "Ice Shot", "mains": ["Ice Shot"]}, **more})
     return o
 
