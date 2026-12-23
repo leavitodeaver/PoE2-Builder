@@ -878,6 +878,30 @@ do
 	end
 end
 
+-- (MECHR67, D76, an OVERCOUNT) "Temporary Minion Skills have +N to Limit of Minions summoned": PoB gives it to every minion
+-- skill WITHOUT its duration flag (ModParser 4909), so a Wolf Pack (a Companion, which revives) got 2 more "minions", read as
+-- 2 more packs: 6 wolves -> 12 -> 18 (real PoB, POE2T37200). The game: "A Temporary Minion is a Minion that does not revive
+-- after it dies" and "Companions are a type of Reviving Minion" (KeywordPopups). So the line goes to the skills whose minions
+-- the game's own data doesn't mark as reviving (is_resummoning_minion; bridge.markRevivingMinions; the same test as
+-- inner.temporary_minions). Raise Zombie, Raging Spirits, Unearth keep it; Raise Husk, Azmerian Swarms, Wardbound Minions
+-- and the other non-reviving ones PoB flags with a duration get it now (an UNDERCOUNT before).
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if type(list) == "table" and type(line) == "string" and line:lower():match("^temporary minion skills have %+%d+ to limit") then
+			for _, mod in ipairs(list) do
+				for _, tag in ipairs(mod.name == "ActiveMinionLimit" and mod or { }) do
+					if type(tag) == "table" and tag.type == "BaseFlag" and tag.baseFlag == "duration" then
+						tag.baseFlag = "ledgerReviving"
+					end
+				end
+			end
+		end
+		return list, extra
+	end
+end
+
 -- (POBA3B, probes POE2T18208 / 18209; an OVERCOUNT) "Minions deal N% increased Damage if you've Hit Recently" (game stat
 -- minion_damage_+%_if_enemy_hit_recently: YOUR hits) is PoB's MinionModifier { Damage INC, Condition:HitRecently }: the
 -- condition is read on the minion, whose own hits set it (CalcPerform 418-419), so a summoner who never hits had it
@@ -5612,11 +5636,32 @@ end
 -- Fire / Lightning / Cold, Midnight Zenith's Crystal, Falling Thunder's Projectile, Tempest Flurry's Third / Fourth Strike.
 -- Every PoB stat set carrying the stat (in its stats or a non-zero constantStats entry) gets baseFlags.area: the game's own
 -- marking, nothing else changed (scratch/gem2/area_scan.py lists the 91 sets without the flag, 64 of them spectres').
+-- (MECHR67, D76) baseFlags.ledgerReviving on a skill's first stat set where any of its sets carries the game's
+-- is_resummoning_minion: what the "Temporary Minion Skills" line above asks (ModStore's BaseFlag tag reads that set)
+function bridge.markRevivingMinions()
+	for _, effect in pairs(data.skills) do
+		local sets = type(effect) == "table" and effect.statSets or { }
+		local reviving = false
+		for _, set in pairs(sets) do
+			for _, stat in ipairs(set.stats or { }) do
+				reviving = reviving or stat == "is_resummoning_minion"
+			end
+			for _, stat in ipairs(set.constantStats or { }) do
+				reviving = reviving or (stat[1] == "is_resummoning_minion" and (stat[2] or 0) ~= 0)
+			end
+		end
+		if reviving and sets[1] then
+			sets[1].baseFlags = sets[1].baseFlags or { }
+			sets[1].baseFlags.ledgerReviving = true
+		end
+	end
+end
 local function installAreaDamageFlag()
 	if not (data and data.skills) or data.ledgerAreaDamageFlag then
 		return
 	end
 	data.ledgerAreaDamageFlag = true
+	bridge.markRevivingMinions()  -- (MECHR67)
 	for _, effect in pairs(data.skills) do
 		for _, set in pairs(type(effect) == "table" and effect.statSets or { }) do
 			local area = false

@@ -52685,9 +52685,9 @@ def minion_alive_count(skill: Skill, pack: float = 0.0) -> tuple[float, str, str
                      "undercount where the supply is there)"), "UNVERIFIED"
     limit, desired = number(summon.get("limit")), number(summon.get("desired"))
     if skill.name == WOLF_PACK and pack > 0:
-        packs = max(limit, 1.0)
-        return packs * pack, (f"{packs:g} pack{'s' if packs != 1 else ''} of {pack:g} wolves (skill_wolf_pack_size at "
-                              "its level; one Companion each)"), "HIGH (all in reach: MEDIUM)"
+        # (MECHR67, D76) one pack a gem: its size is the skill's own stat, and PoB's minion limit is no number of packs
+        return pack, (f"1 pack of {pack:g} wolves (skill_wolf_pack_size at its level; one Companion each)"), \
+            "HIGH (all in reach: MEDIUM)"
     if limit >= 1 and summon.get("limitFrom") == "count":  # (MECHR61: a pasted gem's own count, set with Spirit)
         return limit, f"the gem's count {limit:g}", "HIGH (all in reach: MEDIUM)"
     if limit >= 1:
