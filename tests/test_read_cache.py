@@ -279,6 +279,37 @@ def test_perf186_write_epoch_moves_only_when_pob_may_have_changed(monkeypatch):
     assert start is not None
 
 
+@pytest.mark.parametrize("asks, applies", [("regenFlips", 1), ("setConfig", 2)])
+def test_the_regeneration_question_leaves_the_rest_loop_its_skip(monkeypatch, asks, applies):
+    """(TRAIN191, AUDIT110's A67-565) roles-17's cost cap asks bridge.regenFlips in every apply. It only reads, so a quiet
+    apply that asks it still proves the next one a repeat: the rest loop ends after one apply. Taken for a write, as
+    setConfig is, the skip never fired (POE2T37353: 17, 29, 13 passes where 13, 19, 11 do)."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, inner, rest_skip
+
+    monkeypatch.setattr(rest_skip, "ENABLED", True)
+    monkeypatch.setattr(inner, "WITHOUT_REST", True)
+    engine, ran = make(monkeypatch), []
+    build = SimpleNamespace(engine=engine, call=engine.call, stats={"FullDPS": 100.0},
+                            objective=SimpleNamespace(dps=lambda stats: stats["FullDPS"]))
+
+    class Models:
+        def __init__(self) -> None:
+            self.build = build
+
+        def apply(self) -> bool:
+            ran.append(1)
+            if asks == "regenFlips":
+                assumptions.regen_flip_read(build, ["CritRecently"])  # (the cost cap's own question)
+            else:
+                build.call(asks, vars={})
+            return False
+
+    inner._apply_to_rest(SimpleNamespace(assumptions=Models(), build=build))
+    assert [m for m, _ in engine.lua.asked] == [asks] * applies and len(ran) == applies
+
+
 def test_perf186_write_epoch_is_none_with_the_cache_off(monkeypatch):
     engine = make(monkeypatch, "0")
     assert engine.write_epoch() is None

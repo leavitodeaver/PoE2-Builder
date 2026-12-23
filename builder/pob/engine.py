@@ -127,7 +127,13 @@ PASSING_READS = frozenset({"activeSkills", "useRates", "attributeNodes", "equipp
                            *("facts", "summary", "flaskData", "poba1AttackSpeedMods", "rageFloor", "multiplierLines",
                              "shockMagnitude", "flammabilityMagnitude", "cursesInflicted", "enemyResists",
                              "radiusJewels", "setRates", "minionTypes", "grantedAttackHit",
-                             "flatHitOf")})  # (PERF186, below; MECHR65: flatHitOf puts all back, as setRates)
+                             "flatHitOf",  # (PERF186, below; MECHR65: flatHitOf puts all back, as setRates)
+                             # (TRAIN191, AUDIT110's A67-565) regenFlips (roles-17's cost cap, once an apply) queries the last
+                             # calculation's modDB with cfg.overrideCond: Flag / Sum / More / GetCondition and the bridge's own
+                             # versions of them build locals only. EvalMod's one write (tag.div of a mod with a divVar) is made
+                             # again before each use, and no regeneration mod has one (checked: ModStore.lua, ModDB.lua and
+                             # every "divVar" under PoB's src/: one support's Damage line)
+                             "regenFlips")})
 # (PERF186, 18 Dec 2026) Inside one Assumptions.apply the models asked PoB ~520 questions, ~175 of them reaching PoB, and
 # a third of those (run1: 59 of 174 at rest; 15,148 of 39,555 over a fresh score, 11.4 s of its 143.5 s) came back
 # byte-identical to an answer already given in the same apply: groups, stats, sourceLines, getConfig and activeSkills
