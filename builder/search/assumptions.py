@@ -23399,6 +23399,13 @@ class Assumptions:
         texts = [line["text"] for line in build.call("sourceLines")["lines"]]
         multiplier, multiplier_how = remnant_multiplier(texts)
         shares, colour = recovery.flame_shares(texts)
+        if BREACH in selfless_of(build):  # (MECHR67, D71: an OVERCOUNT; the flames go to your allies, none to you)
+            pob = self.purple_pob()
+            return ([models.raw_mod("Multiplier:PurpleFlamesCount", "BASE", -pob, tag=PURPLE_TAG)] if pob > 0 else []), [{
+                "label": "Into the Breach: Purple Flame stacks*", "value": f"0 of {PURPLE_MAX} (PoB's default {pob:g})",
+                "basis": "Selfless Remnants supports it: \"causing those Remnants to affect Allies in your Presence when "
+                         "collected instead of you\", so you get none (what they give your minions isn't counted, an "
+                         "undercount)", "confidence": "HIGH"}]
         flames, flames_how = breach_flame_rate(skills, additional_remnant_chance(texts))  # (MECHC60, U4)
         walk = self.breach_collection(skills)  # (MECHC64, R61-1: the share collected, from the build's own movement)
         share = walk["share"] if walk else 1.0
