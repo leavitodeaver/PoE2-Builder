@@ -1718,12 +1718,13 @@ class Search:
                 names = [name] + (socketed if metas and name == metas[0] else [])
                 build.set_group(gems=[{"name": n, "level": GEM_LEVEL, "quality": GEM_QUALITY} for n in names],
                                 label="required")
-            elif source := self.ctx.skill_source(name, sk.ascendancy):
-                # A skill only a passive or unique grants comes with its source
-                if source[0] == "passive":
-                    self.tree.require_source(source[1], source[2])
+            elif grants := self.ctx.skill_source(name, sk.ascendancy):
+                # A skill only a passive or unique grants comes with its source. (SEARCHB49, POE2T37373: under the name
+                # `source` it replaced the main skill's own, so every setup whose main a unique grants was refused)
+                if grants[0] == "passive":
+                    self.tree.require_source(grants[1], grants[2])
                 else:
-                    granted_uniques.append(source[1])
+                    granted_uniques.append(grants[1])
         for group in build.groups() if self.swap_locked else []:
             if group["gems"] and group["gems"][0]["name"] in self.swap_locked:
                 build.set_group(index=group["index"], set1=False, set2=True)
