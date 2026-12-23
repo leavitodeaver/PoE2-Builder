@@ -30,7 +30,7 @@ from builder.preview import ASTERISK
 
 PLUNGE = "Blade Plunge"
 FISSURES = 3
-LIMIT = 10
+LIMIT = 10  # (1.0.0's; blade_limit() reads the newest export's)
 MAX_CHANNEL_S = 4.0
 EXPLOSION_PCT, PLUNGE_PCT = 244.0, 155.0  # (poe2db 8 Dec, provisional; superseded by the 1.0 tables below)
 # (MECHR7, an OVERCOUNT of ~3% at gem level 20 and ~11% at 13: 244 / 155 = 1.57 and x2 primed were poe2db's provisional
@@ -70,6 +70,13 @@ def fissures_a_plunge(level_stats: dict | None, support_stats: dict | None, text
     extra = models.number(support_stats.get(models.FISSURE_EXTRA_STAT))
     chance = models.fissure_extra_chance(texts, models.number(level_stats.get(models.FISSURE_CHANCE_STAT)))
     return max(base + extra + chance, 1.0)
+
+
+def blade_limit() -> int:
+    """(REL10, patch 1.0.1: "The default Limit of Buried Blades is now 12 (from 10)") the newest export's base Limit."""
+    from builder.search import live_stats
+
+    return int(live_stats.blade_limit(LIMIT))
 
 
 def channel_units(n: int, limit: int = LIMIT, fissures: float = FISSURES) -> float:
@@ -116,7 +123,7 @@ def plunge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.search import r10_models10  # (R10 MODEL10: 1.0's '+N to Buried Blade Limit')
 
     bonus = r10_models10.blade_limit_bonus(r10_models10.build_lines(build))
-    limit = LIMIT + bonus
+    limit = blade_limit() + bonus
     level = getattr(main, "gem_level", None)
     ratio = explosion_ratio(level)
     try:
@@ -132,7 +139,7 @@ def plunge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     note = {"label": f"Blade Plunge's Buried Blade explosions{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
             "basis": (f"a channel of {k} plunge(s) (each attack time a plunge, PoB's hit, {fis:g} fissures: its own "
                       f"count with quality, + its supports' and chance lines' (MECHR40), Blades up to "
-                      f"{limit}" + (f", {LIMIT} + {bonus} from the build's Buried Blade Limit lines, "
+                      f"{limit}" + (f", {limit - bonus} + {bonus} from the build's Buried Blade Limit lines, "
                                     f"{r10_models10.PREVIEW}" if bonus else "")
                       + f"); Blades made before the last attack time are primed (150% more, 1.0): "
                       f"{primed_n:g} primed + {made_n - primed_n:g} "

@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 
 from builder import rules10
+from builder.search import live_stats  # (REL10: numbers read from the newest export, 1.0.1)
 from builder.search.models import entry_count, number
 
 # Quench (1.0 support; the overlay game-27404403 sup_dex.lua SupportQuenchPlayer, gemFamily Quench): "Supports both
@@ -3371,14 +3372,26 @@ def extraction_restarts(build, main_name: str, speed: float) -> tuple[float, str
 # Not here either, already read: Flame Breath's 400% wind-up (models.flame_breath_model, MECHB51, a Talisman skill: no
 # dual wielding) and Crushing Earth's 125% (crushing_hold, a Spell: no Attack Speed).
 CHANNEL_END_ROWS = {"Cyclone": 180.0, "Arctic Cyclone": 180.0, "Blade Plunge": 80.0}
+# (REL10, patch 1.0.1: "Significantly shortened the minimum Channel time and the time after the Skill ends ... for Cyclone")
+CHANNEL_END_SETS = {"Cyclone": "CyclonePlayer", "Arctic Cyclone": "ArcticCyclonePlayer", "Blade Plunge": "BladePlungePlayer"}
 CHANNEL_END_DUAL = {"Cyclone": -35.0}  # (its dual-wield speed line, which the end ignores)
 CHANNEL_END_RELEASE = {"Blade Plunge"}
+
+
+def channel_end_row_pct(name: str) -> float:
+    """(REL10) `name`'s end animation in % of its use time: the newest export's, CHANNEL_END_ROWS (1.0.0's) without it."""
+    from builder.search import live_stats
+
+    typed = CHANNEL_END_ROWS.get(name)
+    if typed is None:
+        return 0.0
+    return live_stats.value(CHANNEL_END_SETS[name], "channel_end_duration_as_%_of_use_time", typed)
 
 
 def channel_end_row_factor(name: str, speed: float, rolls: float, dual: bool, plunges: int = 0) -> float:
     """The row's factor for paying `name`'s end animation (see above): a held channel x(1 - rolls x the end), the end
     at the speed without its dual-wield line when `dual`; a release x n / (n + end) for `plunges` n a channel."""
-    pct = CHANNEL_END_ROWS.get(name)
+    pct = channel_end_row_pct(name)
     if not pct or speed <= 0:
         return 1.0
     end = pct / 100
@@ -3394,7 +3407,7 @@ def channel_end_note(build, main_name: str, speed: float) -> list[dict]:
     """The end-animation row's note for the main skill (see above); [] for another skill or no rate."""
     if not rules10.on() or main_name not in CHANNEL_END_ROWS or speed <= 0:
         return []
-    pct = CHANNEL_END_ROWS[main_name]
+    pct = channel_end_row_pct(main_name)
     if main_name in CHANNEL_END_RELEASE:
         from builder.preview import buried as _buried, plunge
         from builder.search import r10_models10 as _m10
@@ -3403,7 +3416,7 @@ def channel_end_note(build, main_name: str, speed: float) -> list[dict]:
             _bonus = _m10.blade_limit_bonus(_m10.build_lines(build))
         except Exception:  # (a stand-in build in a unit test)
             _bonus = 0
-        n = plunge.best_channel(speed, plunge.LIMIT + _bonus, _buried.plunge_fissures(build))[0]
+        n = plunge.best_channel(speed, plunge.blade_limit() + _bonus, _buried.plunge_fissures(build))[0]
         row = channel_end_row_factor(main_name, speed, 0.0, False, n)
         how = (f"each release (a channel of {n} plunge(s), one an attack time) is followed by its {pct:g}% end "
                f"animation: paid, x{row:.3f} on the plunges and their Blades' explosions. The headline x1: it alone "
@@ -3693,7 +3706,8 @@ CHAIN_REACTION = "Chain Reaction"
 CHAIN_REACTION_LESS = -25.0  # support_chain_reaction_damage_+%_final (applied by the ledger entry, not here)
 CHAIN_REACTION_PER_TRAP = 10.0  # support_chain_reaction_damage_+%_final_per_trap_in_stealth_trigger_sequence
 CHAIN_REACTION_ENTRY = "model-gemr20-chain-reaction"
-TRAP_LIMIT = 5.0  # (KeywordPopups Trap: "Your Trap Limit is 5"; PoB characterConstants base_number_of_traps_allowed)
+TRAP_LIMIT = 5.0  # (1.0.0's KeywordPopups Trap: "Your Trap Limit is 5"; PoB characterConstants base_number_of_traps_allowed;
+# REL10: the models ask live_stats.trap_limit(), the newest export's text: 7 from patch 1.0.1)
 TRAP_TYPES = frozenset({"ThrowsTrap", "TriggeredByTrap", "Trapped"})  # (Trapped: the type name PoB gives 1.0 Fire Trap, POE2T31335)
 
 
@@ -3754,9 +3768,9 @@ def calculated_traps_for(assumptions, main, group, stats: dict, forbidden=frozen
         return [], []
     detonations, _, parts = infiltrator._detonators(build, main)
     try:
-        limit = number(build.call("stats", fields=["ActiveTrapLimit"]).get("ActiveTrapLimit")) or TRAP_LIMIT
+        limit = number(build.call("stats", fields=["ActiveTrapLimit"]).get("ActiveTrapLimit")) or live_stats.trap_limit()
     except Exception:  # (a stand-in build without the read)
-        limit = TRAP_LIMIT
+        limit = live_stats.trap_limit()
     factor = calculated_traps_factor(uses, detonations, limit)
     mods = [models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), factor)] if factor < 1 else []
     detonators = [x for x in parts if x.endswith("(a Detonator)")]
@@ -4397,9 +4411,9 @@ def chain_reaction_for(assumptions, main, group, stats: dict, forbidden=frozense
     uses = number(models.at_main_share(stats).get("Speed"))
     entries, how = stealth_entries_all(build, stats)
     try:
-        limit = number(build.call("stats", fields=["ActiveTrapLimit"]).get("ActiveTrapLimit")) or TRAP_LIMIT
+        limit = number(build.call("stats", fields=["ActiveTrapLimit"]).get("ActiveTrapLimit")) or live_stats.trap_limit()
     except Exception:  # (a stand-in build without the read)
-        limit = TRAP_LIMIT
+        limit = live_stats.trap_limit()
     rates = build.call("useRates", indices=[group["index"]])["rates"] or []
     rate = next((r for r in rates if r.get("name") == main.name), None) or (rates[0] if rates else {})
     stored = number(rate.get("storedUses")) or 1.0
@@ -5489,6 +5503,7 @@ def vipers_bite(build, main, stats: dict, scored: str | None, sets: list[dict],
 COBRA_LASH = "Cobra Lash"
 CL_ENTRY = "model-gemr13-cobra-lash"
 CL_TAG = "GEMR13CobraLash"
+CL_STAT = "poisons_you_inflict_can_stack_infintely"  # (GGG's spelling)
 # (R10 GEMR20, MECHR17's stub row) number_of_additional_chains_when_ambushing (4 at every level, the 1.0 overlay
 # game-27434897 CobraLashPlayer; "Chains when used from Stealth") has no reader in PoB (checked: vendor src every .lua and
 # gem-10 / lane tips builder + engine + ledger, 17 Dec: no match), so PoB scores no chain. On the lone boss the tool
@@ -5538,9 +5553,23 @@ def cobra_lash(build, main, stats: dict, row: dict, others: list[tuple[str, floa
                chaos_resist: float = 0.0) -> tuple[list[dict], float, list[dict]]:
     """(mods, added DPS, notes) for a Cobra Lash main (see above). `row`: PoB's Cobra Lash set row without this model's
     flag (PoisonDPS, PoisonStackPotential, PoisonStacksMax, PoisonDuration, Speed, PhysicalHitAverage, ChaosHitAverage)."""
-    from builder.search import models
+    from builder.search import live_stats, models
     if not rules10.on() or main is None or main.name != COBRA_LASH:
         return [], 0.0, []
+    # (REL10, patch 1.0.1, an OVERCOUNT from that patch on: "Cobra Lash no longer removes regular poison on hit, or inflicts
+    # necrotic poison. Instead, it spreads regular poison from the first poisoned target hit to subsequent targets hit") the
+    # stat behind (a) and (b) is gone from the newest export: no Necrotic Poison, and its own Poisons are PoB's again (the
+    # "Cannot otherwise inflict Poison" was that stat's second line; RE-CHECK its 1.0.1 text). A lone boss has no
+    # subsequent target to spread to: 0.
+    if not live_stats.flag("CobraLashPlayer", CL_STAT, True):
+        return [], 0.0, [{
+            "label": f"{COBRA_LASH}: spreads Poison to other enemies only*", "value": 0, "confidence": "MEDIUM",
+            "entry": CL_ENTRY,
+            "basis": ("Patch 1.0.1: it no longer turns the target's Poisons into Necrotic ones; it spreads the first "
+                      "Poisoned target's regular Poison to the next targets it hits, and a lone boss has none: 0. Its own "
+                      "chance to Poison counts as any Attack's. Its extra chains after hitting a Poisoned target add no "
+                      "boss hit (an enemy can't be targeted twice in one Chain, KeywordPopups Chain)"),
+            "play": "Against a pack, Poison one enemy first, then Lash through it to spread that Poison."}]
     hit_chance = min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
     st = stats if stats.get("_main_share") is not None else main_time_stats(build, stats, main)
     pace = number(models.at_main_share(st).get("Speed"))

@@ -35648,7 +35648,12 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
     cap = (number(stats.get("PhysicalDamageReductionMax")) or 90.0) / 100
     reduced = min(armour / (armour + 10 * self_hit), cap) if armour > 0 else 0.0
     threshold = number(stats.get("StunThreshold"))
-    per = (recovery.HEAVY_STUN_SCALE_PLAYER * self_hit * (1 - reduced) * QP_PLAYER_PHYSICAL_STUN * QP_SELF_STUN_MORE
+    from builder.search import live_stats
+
+    # (REL10, patch 1.0.1: "self hits inflict 300% more Stun buildup on the player", 100% before: the bouts were too long)
+    self_stun = (1 + live_stats.value("QueensProcessionReservationPlayer", "locust_dash_self_hit_stun_multiplier_+%_final",
+                                      (QP_SELF_STUN_MORE - 1) * 100) / 100) if ten else QP_SELF_STUN_MORE
+    per = (recovery.HEAVY_STUN_SCALE_PLAYER * self_hit * (1 - reduced) * QP_PLAYER_PHYSICAL_STUN * self_stun
            / threshold) if threshold > 0 else 1.0
     stun_at = max(1, math.ceil(1 / per - 1e-9)) if per > 0 else None  # the tick that Heavy Stuns you
     if stun_at is not None and stun_at <= 1:
@@ -35658,7 +35663,7 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
     else:
         ticks = stun_at - 1
         how = (f"each self-hit fills {per:.1%} of your Heavy Stun bar (0.65 x {self_hit:.0f} x {1 - reduced:.0%} after "
-               f"{armour:,.0f} Armour x1.5 Physical x2 / Stun Threshold {threshold:,.0f}), so a bout stops after {ticks} ticks, "
+               f"{armour:,.0f} Armour x1.5 Physical x{self_stun:g} / Stun Threshold {threshold:,.0f}), so a bout stops after {ticks} ticks, "
                "one short of the stun")
     if ticks <= 0:
         mult, stacks = 1.0, 0
@@ -54605,7 +54610,23 @@ MOLTEN_FISSURE_SKILLS_1_0 = frozenset({"Volcanic Fissure", "Molten Crash", "Fury
                                        "Starborn Onslaught"})
 MOLTEN_SLAM_AFTERSHOCK_LESS_1_0 = frozenset({"Volcanic Fissure", "Fury of the Mountain", "Starborn Onslaught"})
 MOLTEN_AFTERSHOCK_GAP_1_0, MOLTEN_AFTERSHOCK_GAP_05 = 0.5, 0.2  # s (872; KeywordPopups MoltenFissure's 0.2 in 0.5)
-MOLTEN_AFTERSHOCK_LESS_1_0 = 0.30  # x (872: 70% less damage with Aftershocks)
+MOLTEN_AFTERSHOCK_LESS_1_0 = 0.30  # x (872: 70% less damage with Aftershocks): the answer without an export only
+# (REL10, patch 1.0.1: "Skills that create Molten Fissures now have Aftershocks deal 40% Less Damage (previously 70% Less)",
+# an UNDERCOUNT x2 from that patch on) read from the newest export: each maker's stat set that carries the stat (above).
+MOLTEN_AFTERSHOCK_STAT_1_0 = "active_skill_aftershock_damage_+%_final"
+MOLTEN_AFTERSHOCK_SETS_1_0 = {"Volcanic Fissure": "VolcanicFissurePlayer", "Molten Crash": "MoltenCrashFissurePlayer",
+                              "Fury of the Mountain": "BearFuryOfTheMountainPlayer",
+                              "Forge Hammer": "ForgeHammerFissurePlayer", "Starborn Onslaught": "StarbornOnslaughtPlayer"}
+
+
+def molten_aftershock_scale_1_0(name: str) -> float:
+    """(REL10) x on `name`'s Fissure Aftershocks: 0.3 on 1.0.0's data, 0.6 on 1.0.1's."""
+    from builder.search import live_stats
+
+    typed = (MOLTEN_AFTERSHOCK_LESS_1_0 - 1) * 100
+    return round(1 + live_stats.value(MOLTEN_AFTERSHOCK_SETS_1_0[name], MOLTEN_AFTERSHOCK_STAT_1_0, typed) / 100, 4)
+
+
 # (RECHECK3D 255331f8a read the same sets from the 1.0 export: one copy kept, RECHECK4's above (RECHECK2's
 # reconciliation, 11 Dec).)
 
@@ -54616,8 +54637,9 @@ def molten_aftershock_1_0(name: str) -> tuple[float, float, bool, str]:
     False); 0.5 (or a non-maker's) = (0.2, 1.0, True: as the gems model reads it today)."""
     if not rules10.on() or name not in MOLTEN_FISSURE_SKILLS_1_0:
         return MOLTEN_AFTERSHOCK_GAP_05, 1.0, True, ""
-    return (MOLTEN_AFTERSHOCK_GAP_1_0, MOLTEN_AFTERSHOCK_LESS_1_0, False,
-            f"1.0.0 lines 871 / 872: {name}'s Fissure Aftershocks deal 70% less damage (x{MOLTEN_AFTERSHOCK_LESS_1_0:g}; "
+    scale = molten_aftershock_scale_1_0(name)
+    return (MOLTEN_AFTERSHOCK_GAP_1_0, scale, False,
+            f"1.0.0 lines 871 / 872: {name}'s Fissure Aftershocks deal {100 * (1 - scale):.0f}% less damage (x{scale:g}; "
             + ("every Aftershock it deals: the stat is on its main set" if name in MOLTEN_SLAM_AFTERSHOCK_LESS_1_0 else
                "its slam's own Aftershocks at full damage: the stat is on its Fissure set only")
             + f", the 1.0 export), a Fissure Aftershocks at most once each {MOLTEN_AFTERSHOCK_GAP_1_0:g} s (0.2 s "
