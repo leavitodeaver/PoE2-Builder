@@ -58,10 +58,10 @@ def test_a_trials_price_is_the_whole_resolves(monkeypatch):
     state.note_settle(b, 12.0)
     for s in (0.4, 3.7, 0.3, 0.3):  # (the skill choice's own settles, which changed nothing: POE2T37390)
         state.note_settle(b, s, False)
-    assert b.settle_log == [1.0, 12.0] and state.trial_price(b) == 6.5
+    assert b.settle_log == [1.0, 12.0] and state.trial_price(b) == 12.0
     state.note_trial(b, 20.0)
-    assert state.trial_price(b) == 20.0 and state.settle_price(b) == 6.5
-    assert state.trials_that_fit(b, 45.0, gems=True) == 2 and state.trials_that_fit(b, 45.0) == 5
+    assert state.trial_price(b) == 20.0 and state.settle_price(b) == 12.0
+    assert state.trials_that_fit(b, 45.0, gems=True) == 2 and state.trials_that_fit(b, 45.0) == 2
     monkeypatch.setattr(state.clock, "now", lambda: 100.0)
     assert state.tries_end(b, 150.0) == 126.0 and state.tries_end(b, 110.0) == 100.0
     assert state.can_resolve(b) and state.can_resolve(SimpleNamespace(stop_at=101.0))

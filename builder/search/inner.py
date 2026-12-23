@@ -11679,7 +11679,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     trace.append(["reapply check", round(build.score, 4)])  # (SEARCH64)
     if (unpaid := getattr(build, "trials_unpaid", 0)) or getattr(build, "trials_cut", 0):  # (SEARCHB49, state.TRIAL_PRICED)
         trace.append([f"real trials: {unpaid} time(s) not started, too dear for the step's time; {getattr(build, 'trials_cut', 0)} cut at a step's end "
-                      f"(a settle costs {settle_price(build):.1f} s here)", round(build.score, 4)])
+                      f"(priced at up to {getattr(build, 'trials_refused_at', 0.0):.1f} s when refused; a settle costs {settle_price(build):.1f} s at the end)", round(build.score, 4)])
     result["finalize_trace"] = [list(entry) for entry in trace]  # (a plain list: TimedTrace holds the build)
     return result
 

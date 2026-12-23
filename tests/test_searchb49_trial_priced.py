@@ -43,7 +43,7 @@ def trials(b):
 
 
 def test_a_trial_that_cannot_end_in_the_steps_time_does_not_start(monkeypatch):
-    b, engine, now = timed(monkeypatch, 47.0, log=[20.0, 0.2, 0.2, 0.2])
+    b, engine, now = timed(monkeypatch, 47.0, log=[20.0, 0.2, 20.0, 20.0])
     assert [s for s, _ in trials(b)] == [0.5, 0.4]  # (the what-ifs stand)
     assert now[0] == 0.0 and b.settles == 0 and b.trials_unpaid == 2
 
@@ -94,7 +94,16 @@ def test_no_end_no_price_or_the_switch_off_is_as_before(monkeypatch):
     assert [s for s, _ in trials(b)] == pytest.approx([1.01, 0.99]) and b.settles == 3
 
 
-def test_the_price_is_the_last_settles_mean():
+def test_one_slow_settle_doesnt_set_the_price():
+    b = SimpleNamespace(settle_log=[], trials_refused_at=0.0)
+    for s in (14.3, 0.6, 0.6, 1.3):  # (POE2T37396's "choices" step; by their mean, 4.2 s, a 7.6 s step had room for none of three trials)
+        state.note_settle(b, s)
+    assert state.settle_price(b) == 1.3 and state.trials_that_fit(b, 7.6) == 4 and b.trials_refused_at == 0.0
+    b.settle_log = [12.0, 14.0, 0.5, 13.0]
+    assert state.settle_price(b) == 13.0 and state.trials_that_fit(b, 7.6) == 0 and b.trials_refused_at == 13.0
+
+
+def test_the_price_is_the_middle_of_the_last_settles():
     b = SimpleNamespace(settle_log=[])
     assert state.settle_price(b) == 0.0 and state.trials_that_fit(b, 10.0) is None
     for s in (90.0, 1.0, 2.0, 3.0, 2.0):
