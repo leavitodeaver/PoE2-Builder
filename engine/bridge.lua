@@ -678,6 +678,27 @@ do
 	end
 end
 
+-- (REL10, patch 1.0.1) Entwined Realities (Oracle) "now allows allocation of passives within a Very Large radius of allocated
+-- Keystones (previously Medium radius)". PoB's ModParser 5596 reads the line by the literal words "medium radius", so any
+-- other radius word was no mod at all (the node worth nothing: an UNDERCOUNT from that patch on). Any radius word PoB's
+-- jewel radius list names (data.jewelRadius labels) is read here as that radius; "medium" stays PoB's own.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local word = line:lower():match("^%s*non%-keystone passive skills in ([%a ]+) radius of allocated keystone passive skills can be allocated without being connected to your tree%s*$")
+			for index, info in ipairs(word and data.jewelRadius or { }) do
+				if info.label and info.label:lower() == word then
+					return { modLib.createMod("AllocateFromNodeRadius", "LIST",
+						{ from = "Keystone", radiusIndex = index, to = { "Notable", "Normal" } }) }, nil
+				end
+			end
+		end
+		return list, extra
+	end
+end
+
 -- (R10 MODEL23; PARSE1's design via the manager 12 Dec 12:35 / 22:18, an UNDERCOUNT) 1.0's Impale-count item lines,
 -- which PoB's ModParser / ModCache don't read (checked: vendor ModCache.lua, every form below). setImpale reads them:
 --   "Hits with this Weapon Impale N times" (Belmund's Bane, UniqueLocalHitsInflictXImpales1): the weapon's hits always
