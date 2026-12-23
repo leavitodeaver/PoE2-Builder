@@ -883,8 +883,8 @@ class Run:
                       gear=result.get("gear"))  # (SEARCH20: empty gear slots, where the gear round resumes, spent)
             if result.get("state") is not None:  # (SEARCH64: the finalists' pool; SEARCHB47: every run's)
                 self.seen.append(result)
-            if result.get("seed_start") and self.seed_start is None:
-                self.seed_start = result["seed_start"]
+            if (start := result.get("seed_start")) and (self.seed_start is None or number(start["dps"]) > number(self.seed_start["dps"])):
+                self.seed_start = start  # (SEARCHB49: the best of the code's starts, not the first one back)
             # Ranked on the request's goal, whichever the search had; its own goal picks the state
             # its line of searches continues from
             result["search_value"] = result.get("value", result["dps"])
@@ -2049,6 +2049,41 @@ class Run:
         self.notes.insert(0, f"NOT COMPARED with {what}: {why}." + ("" if kept else " So this result may be worse than that build."))
         return {"compared": False, "why": why, **({"kept": True} if kept else {})}
 
+    worse_note: str | None = None  # (SEARCHB49: `against_start`'s, the result's first line)
+
+    def against_start(self, final: Any) -> dict:
+        """(SEARCHB49; THE USER's own build, POE2T37322: 125,028 DPS delivered for a build of 243,108, said only as "not compared")
+        The starting build has no finished score, but every search from a code reads that build once before it changes anything
+        (`seed_start`). That reading stands against the result: where it ranks higher, the result's first line says so. What it says
+        goes in the result's `floor` too."""
+        start = self.seed_start
+        if not start or not isinstance(final, dict) or getattr(self.request, "focus", None) is not None:
+            return {}
+        short = start.get("short") or []
+        read = {"start_dps": start["dps"]}
+        if self.floor_key({**start, "deficits": short}) >= self.floor_key(final):
+            self.notes[0] += f" Read once when the search began, it did {start['dps']:,.0f} boss DPS; this result does {final['dps']:,.0f}."
+            return read
+        misses = lambda rows: ", ".join(str(d["label"]).removeprefix("Required skill used: ") + (" (unused)" if trial_pick.is_unused_row(d) else "")
+                                        for d in rows) or "nothing"
+        read["worse"] = (f"when this search began, your own build read {start['dps']:,.0f} boss DPS"
+                         f"{'' if start.get('full', True) else ' from its main skill alone'}, short on {misses(short)}. This result reads "
+                         f"{final['dps']:,.0f}, short on {misses(final['deficits'])}. Keep your own build, or search for longer")
+        self.worse_note = f"WORSE THAN YOUR OWN BUILD: {read['worse']}."
+        return read
+
+    def missed_before(self, failing: list[dict]) -> str | None:
+        """(SEARCHB49; the manager, 23 Dec 04:22) The floors the result misses that the starting build misses as well, with that build's
+        own figures: its gear never met them, so the search didn't lose them."""
+        has = (self.seed_start or {}).get("has") or {}
+        if not has:
+            return None
+        floors = {p.label: p.floor for p in [*self.ctx.compiled.penalties, *getattr(self.ctx.compiled, "soft_penalties", [])]}
+        same = [f"{c['label']}: yours has {has[c['label']]:,.0f}, {floors[c['label']]:,.0f} is asked" for c in failing
+                if c["label"] in has and c["label"] in floors]
+        return (f"Your own build misses {'this' if len(same) == 1 else 'these'} too, as it came: {'; '.join(same)}. A floor you never set is "
+                "the tool's default: lower it to your build's figure to keep that gear.") if same else None
+
     floor_name = "your starting build"
     floor_finals: dict = {}  # `finish`'s answer for each floor
 
@@ -2066,6 +2101,7 @@ class Run:
             # (AUDIT107's A67-533: a crashed score was a note at the end, and the result read as compared)
             why = None if isinstance(seed_final, GaveUp) else f"that build couldn't be scored ({error_text(seed_final, 200)})"
             self.floor_check = {**self.not_compared(self.floor_name, why), "finalize_wall": getattr(self, "finalize_wall", None)}
+            self.floor_check.update(self.against_start(final))
             return final
         self.seed_final = seed_final
         kept = isinstance(final, WorkerError) or self.floor_key(seed_final) < self.floor_key(final)
@@ -2077,6 +2113,7 @@ class Run:
                             "delivered_key": list(self.floor_key(chosen))}
         if not kept and seed_final.get("score_cut"):
             self.floor_check.update(self.not_compared(self.floor_name, known_build.cut_short(seed_final)))
+            self.floor_check.update(self.against_start(final))
             return final
         if kept:
             self.notes.append(f"The search found nothing better than the build it started from in this time "
@@ -2500,6 +2537,10 @@ class Run:
         if NAMED_MAIN_FIRST and (named_zero or named_short):  # (FINALIZE1: the named main's failure is the FIRST note)
             self.notes.insert(0, named_zero or named_short)
         partial_build.label(self, final)
+        if missed := self.missed_before(failing):
+            self.notes.append(missed)
+        if self.worse_note:  # (SEARCHB49: before everything else)
+            self.notes.insert(0, self.worse_note)
         unfinished_rows = self.unfinished_rows(final)  # (the "Not finished" rows; relaxations reads them too)
         result = self._base("ok" if not reasons else "infeasible")
         result.update({

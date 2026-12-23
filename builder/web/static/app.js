@@ -1648,6 +1648,8 @@ function classLine(s) {
 function notCompared(result) {
   const floor = result.floor?.start ?? result.floor;
   if (floor?.compared !== false) return null;
+  if (result.floor.worse) return el("div", { class: "verdict bad not-compared", role: "alert" },  // (SEARCHB49: Run.against_start)
+    el("strong", {}, "WORSE THAN YOUR OWN BUILD"), `: ${result.floor.worse}.`);
   const why = floor.why || "no reason given", was = result.request?.origin?.dps;
   return el("div", { class: "verdict bad not-compared", role: "alert" }, el("strong", {}, "NOT COMPARED"),
     ` with the build you started from: ${why}${/[.!?]$/.test(why) ? "" : "."}`

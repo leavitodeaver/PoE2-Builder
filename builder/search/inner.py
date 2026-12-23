@@ -55,7 +55,7 @@ from builder.search import flasks, play_guide
 from builder.search import advice  # (ADVICE1: the named-main rule-breaker watch)
 from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
-from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
+from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_FROM_LIFE, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, buff_wait, entry_count, press_action
 # (SEARCHB38, REFBUILD1's POE2T35207 on THE USER's build, an OVERCOUNT of ~29k: walking while using skills is one PoB box
@@ -587,6 +587,15 @@ PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
 # (build.ledger_first, names, read by models.TimeAsks.first where the ledger has it), and the play guide says what that
 # costs. A skill the round already presses, or that something else uses, is left alone. =0: off.
 REQUIRED_PRESS = os.environ.get("POE2_SEARCH_REQUIRED_PRESS", "1") != "0"
+# (SEARCHB49; THE USER's own build, POE2T37322) A pressed skill with no cooldown and no duration of its own was used 0 times until
+# a press round had the time to choose its rate. On a heavy build none had: their build read 80,628 DPS as the search's start and
+# 125,028 delivered, 243,108 with its Archon pressed whenever its Glory is full. So such a skill now STARTS pressed, at the lowest
+# rate the press round tries: one the request requires (it has to be used), and in a build read from a code one that builds its own
+# meter (Glory: its uses are held to what the build's Glory pays for, models.PressCap). A start, not a rule: the press round still
+# tries every rate, 0 among them. The required ones that hold no meter take at most START_PRESS_TIME of the fight between them, the
+# quickest first, so a request for many never starts with no time left for its main skill. =0: off, they start at 0.
+START_PRESS = os.environ.get("POE2_SEARCH_START_PRESS", "1") != "0"
+START_PRESS_TIME = 0.5
 # (MECHD31) Search.command_round: each read minion Command's press rate chosen for real; 0 = every one at its cooldown
 COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
 # (PARSE16) POE2_SEARCH_BARRIER_PARRY=0: no parry-for-Magic-Barriers round (Search.barrier_round)
@@ -1733,6 +1742,7 @@ class Search:
         self.problems += [f"required passive {n} isn't reachable" for n in self.tree.allocate_required(sk.class_name)]
         if kind is not None:
             self.adopt_granted_skill(source)
+        self.start_presses()
         self.resolve()
         self.gems.choose_active_skill()
         if quests:
@@ -2224,6 +2234,10 @@ class Search:
             dropped = play_state.put(self, play)
             notes.append("started from the play this code was delivered with (" + play_state.words(play).rstrip(".") + ")"
                          + (f"; not kept, no use of it here: {', '.join(dropped)}" if dropped else ""))
+        if pressed := self.start_presses(meters=True):
+            notes.append(f"{', '.join(press_label(n) for n in pressed)}: your code doesn't say how often you press "
+                         f"{'it' if len(pressed) == 1 else 'them'}, so the search starts with "
+                         f"{'it' if len(pressed) == 1 else 'each'} pressed whenever it is ready")
         self.resolve()
         self.gems.choose_active_skill()
         if quests:  # (UI10: a one-part run keeps the rewards the build took)
@@ -3754,6 +3768,33 @@ class Search:
         if only is None:
             self.required_press(found, deadline)
         return build.score > before + EPSILON
+
+    def start_presses(self, meters: bool = False) -> list[str]:
+        """(SEARCHB49: START_PRESS's note) The pressed skills no choice was made for yet, put at the lowest trial rate before the
+        build is first settled: the required ones, and with `meters` those held by a meter of their own. Returns their names."""
+        from builder.search.involvement import required_of
+
+        required = set(required_of(getattr(self.ctx, "request", None)))
+        if not START_PRESS or not PRESS_ROUND or not (required or meters):
+            return []
+        choices, rate = press_choices(self.build), min(r for r in PRESS_RATES if r > 0)
+        found = {name: row for name, row in self.press_candidates().items() if name not in choices and duration_press_floor(row) <= 0}
+        own_meter = {*GLORY_SKILLS, *GLORY_FROM_LIFE} - set(GLORY_MAIN_ONLY)
+        put, busy = [], 0.0
+        for name, row in sorted(found.items(), key=lambda kv: (press_action(kv[1]), kv[0])):
+            base = (press_group_split(name) or (name,))[0]
+            if base in own_meter:
+                if not (meters or base in required):
+                    continue
+            elif base not in required or busy + rate * press_action(row) > START_PRESS_TIME:
+                continue
+            else:
+                busy += rate * press_action(row)
+            put.append(name)
+        if put:
+            self.press_rows = {**self.press_rows, **{n: {**self.press_rows.get(n, {}), "row": found[n]} for n in put}}
+            setattr(self.build.objective, PRESS_CHOICES, {**choices, **{n: rate for n in put}})
+        return sorted(put)
 
     def required_press(self, found: dict[str, dict], deadline: float) -> list[str]:
         """(SEARCHB48: REQUIRED_PRESS's note) Each required damage skill the chosen rates leave unused, pressed at the best rate
@@ -8417,9 +8458,14 @@ SEED_WEIGHED = os.environ.get("POE2_SEARCH_SEED_WEIGHED", "1") != "0"
 
 
 def seed_numbers(objective: Any, stats: dict) -> dict:
-    """A seed's reported numbers under `objective` as it stands (its factors: call it at the seed's own weighing)."""
-    return {"dps": objective.dps(stats), "value": objective.value(stats), "score": objective.score(stats),
-            "deficits": [label for label, _, _ in objective.deficits(stats)]}
+    """A seed's reported numbers under `objective` as it stands (its factors: call it at the seed's own weighing). (SEARCHB49)
+    `short`: what it misses, as a result's own rows; `has`: its own figure for each floor among them; `full`: read on Full DPS."""
+    found = objective.deficits(stats)
+    labels = [label for label, _, _ in found]
+    return {"dps": objective.dps(stats), "value": objective.value(stats), "score": objective.score(stats), "deficits": labels,
+            "short": [{"label": label, "amount": amount, "hard": hard} for label, amount, hard in found],
+            "has": {p.label: number(stats.get(p.stat)) for p in getattr(objective, "penalties", None) or () if p.label in labels},
+            "full": bool(getattr(objective, "full", False))}
 
 
 def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, seed: int = 0,
@@ -8478,6 +8524,10 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         start = search.build.snapshot()
         if SEED_WEIGHED:
             seed_start = seed_numbers(search.build.objective, start["stats"])
+            if clear := getattr(search.build.objective, "clear", None):
+                seed_start["clear"] = clear(start["stats"])["score"]  # (SEARCHB49: Run.against_start ranks it on the run's goal)
+            if reading := getattr(search, "required_reading", lambda: None)():  # (SEARCHB49: and the required skills it doesn't use)
+                seed_start["short"] += search.unused_required(reading)
     else:
         search.setup()
     if clock.now() > deadline:  # setup doesn't stop for the deadline: say so if it took the task's time

@@ -90,7 +90,8 @@ def test_a_real_code_keeps_and_gets_back_its_rewards_lines(engine):
     engine.call("newBuild")
     lines = {q["var"]: [o for o in q["options"] if "\n" in o] for q in engine.call("questOptions")["quests"]}
     lines = {var: several for var, several in lines.items() if several}
-    assert lines[MEDALLION] == [CHARM, TIME] and [LESSON] in lines.values() and len(lines) == 2
+    # (the two this was written for, by name; how many more there are is PoB's data: three quests on 23 Dec 2026)
+    assert lines[MEDALLION] == [CHARM, TIME] and [LESSON] in lines.values()
     bare = INPUT.sub("", engine.call("exportXml")["xml"])
 
     def loaded(texts):
@@ -109,18 +110,20 @@ def test_a_real_code_keeps_and_gets_back_its_rewards_lines(engine):
     def slots():
         return engine.call("stats", fields=["CharmLimit"]).get("CharmLimit") or 0
 
-    own = {MEDALLION: CHARM, "customMods": CUSTOM}
-    own.update({var: several[-1] for var, several in lines.items() if var != MEDALLION})
-    kept, had = loaded(own)
-    assert {var: kept.get(var) for var in own} == own
-
-    for space in ("  ", " ", "", "&#10;&#9;", "&#xA;\t", "\n", "\r\n\t"):
-        now, again = loaded({var: text if var == "customMods" else text.replace("\n\t", space) for var, text in own.items()})
-        assert {var: now.get(var) for var in own} == own, repr(space)
-        assert again == had, repr(space)
+    # every several-line option goes through, one of each quest a round (the first round has the Medallion's charm slot)
+    for turn in range(max(len(several) for several in lines.values())):
+        own = {"customMods": CUSTOM, **{var: several[turn % len(several)] for var, several in lines.items()}}
+        kept, had = loaded(own)
+        assert {var: kept.get(var) for var in own} == own
+        for space in ("  ", " ", "", "&#10;&#9;", "&#xA;\t", "\n", "\r\n\t"):
+            now, again = loaded({var: text if var == "customMods" else text.replace("\n\t", space) for var, text in own.items()})
+            assert {var: now.get(var) for var in own} == own, repr(space)
+            assert again == had, repr(space)
+        if own[MEDALLION] == CHARM:
+            with_charm = had
     # what the joined line costs: PoB given it as it is counts no charm slot from it
     engine.call("setConfig", vars={MEDALLION: CHARM.replace("\n\t", "  ")}, fields=["CharmLimit"])
-    assert slots() == had - 1
+    assert slots() == with_charm - 1
     # a text that is none of PoB's rewards stays as it was
     odd = {MEDALLION: "30% increased Charm Charges Gained  +2 Charm Slots"}
     assert loaded(odd)[0].get(MEDALLION) == odd[MEDALLION]
