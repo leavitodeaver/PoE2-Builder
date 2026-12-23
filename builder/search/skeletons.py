@@ -662,10 +662,16 @@ def _seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple
         lacks = [f"{name} ({' or '.join(sorted(homes))})" for name, (_, homes) in ctx.needs_ascendancy.items()
                  if ascendancy not in homes]
         return None, [f"your PoB code's ascendancy ({ascendancy}) can't have {', '.join(lacks)}, which you require"]
-    chosen = skill
+    chosen, notes = skill, []
     skill = skill or ctx.request.main_skill or central_of(ctx.request) or facts_main_skill(facts)  # (MAINRULE2)
     present = {gem["name"] for group in facts["skillGroups"] if group["enabled"] for gem in group["gems"]
                if not gem["support"]}
+    if skill not in present and not chosen and not ctx.request.main_skill and (saved := facts_main_skill(facts)) in present:
+        # (SEARCHB50, D54) the earlier result was set up around a skill its build doesn't hold (D21): refused, a Continue run
+        # threw the delivered build away and began from nothing, and a one-part run gave no build at all
+        notes.append(f"the earlier search set it up around {skill}, which the build doesn't hold; this search goes on from "
+                     f"{saved}, the skill the code was saved on")
+        skill = saved
     if skill is None or (skill not in present and not (chosen and skill in ctx.gems)):
         return None, [f"your PoB code has no {skill or 'main skill'} to keep as the main skill"]
     items = {item["slot"]: item for item in facts["items"]}
@@ -683,7 +689,6 @@ def _seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple
     if skill not in ctx.gems:
         source = ctx.skill_source(skill, ascendancy)
         granted_by = f"{source[0]}:{source[1]}" if source else None
-    notes = []
     hands = seed_hands(ctx, items, "Weapon 1", "Weapon 2")
     if main_on_two:
         fits, passive_two = code_hands(ctx, skill, skill_hands, facts, items.get("Weapon 2 Swap"), swap=True)
