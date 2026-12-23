@@ -1719,7 +1719,8 @@ class Search:
 
         self.problems += pins.place(self.gems)
         self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques
-                                         + ([sk.requires_unique] if sk.requires_unique else []))
+                                         + ([sk.requires_unique] if sk.requires_unique else []),
+                                         *([self.item_grants()] if self.item_grants() else []))
         self.require_ring_passive()
         self.ensure_required_items()  # (SEARCHD3: a required Jewel into a socket; Gear.setup has no jewel slots)
         self.tree.choose_default_attribute(sk.main_skill)
@@ -1730,6 +1731,11 @@ class Search:
         self.gems.choose_active_skill()
         if quests:
             self.conditions.choose_quests()
+
+    def item_grants(self) -> tuple[str, ...]:
+        """(SEARCHB49) The setup's main skill when a unique grants it: that unique's version must be the one that does."""
+        sk = getattr(self, "skeleton", None)
+        return (sk.main_skill,) if str(getattr(sk, "granted_by", None) or "").startswith("unique:") else ()
 
     def ensure_required_items(self, after_search: bool = False) -> bool:
         """(SEARCHD3: a required item is LOCKED) Every required unique worn: a gear one back in its slot if a round took it
@@ -1759,7 +1765,7 @@ class Search:
             missing = max(copies.get(name, 1) - worn.get(name, 0), 0)
             todo += [(name, wrong)] * (missing or (1 if wrong is not None else 0))
         for name, wrong in todo:
-            option = ctx.unique_option(name)
+            option = ctx.unique_option(name, *self.item_grants())
             # (SEARCHD4) the route unique counts as worn only when the worn copy's own lines carry the effect
             if option is None or name in ctx.compiled.filters.forbidden_uniques:
                 continue
@@ -2153,7 +2159,7 @@ class Search:
                                   + ([ctx.request.weapon_unique] if ctx.request.weapon_unique else [])
                                   + ([sk.requires_unique] if sk.requires_unique else [])):
             held = next((s for s, o in build.equipped.items() if o.name == name), None)
-            option = ctx.unique_option(name)
+            option = ctx.unique_option(name, *self.item_grants())
             if option is not None and name in owned:
                 option = owned_option(option)  # (SEARCH36: the user owns it: price 0, as Gear.setup)
             if held is not None and name == sk.requires_unique \

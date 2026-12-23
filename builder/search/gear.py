@@ -1384,9 +1384,10 @@ class Gear:
         self.slots = dict(slots[:at] + [("Ring 3", SlotSpec("Ring"))] + slots[at:])
         self.apply_picks()  # (SLOTS1: a pick for Ring 3)
 
-    def setup(self, extra_uniques: list[str] = ()) -> list[str]:
+    def setup(self, extra_uniques: list[str] = (), grants: tuple[str, ...] = ()) -> list[str]:
         """Equip required uniques (locked) and a starting base in each weapon slot; the gear round
-        fills the rest by score. Returns problems (a required unique that fits no slot)."""
+        fills the rest by score. `grants`: the skill the setup's own unique is there for (Context.unique_option). Returns
+        problems (a required unique that fits no slot)."""
         build = self.build
         problems = self.setup_owned()
         problems += self.setup_unique_picks()
@@ -1405,7 +1406,7 @@ class Gear:
             if (picks.get("owned") or {}).get(slot) and worn is not None and worn.name == name and owned.get(name, 0) > 0:
                 owned[name] -= 1
         for name in dict.fromkeys(wanted):
-            option = self.ctx.unique_option(name)
+            option = self.ctx.unique_option(name, *grants)
             if option is not None and option.type == "Jewel":
                 continue  # (SEARCHD3: a passive-tree socket, Search.ensure_required_items)
             for _ in range(copies.get(name, 1) - pasted.get(name, 0)):  # (the user's own copies are in already)
