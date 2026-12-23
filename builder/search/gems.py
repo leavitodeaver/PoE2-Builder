@@ -373,6 +373,14 @@ SPIRIT_FILL_SETTLES = 4  # (LOW, a search-effort setting: about the skills a bui
 # 20 s, so the step ended with nothing. The winning trial's settled state is kept (Gems._hold) and put back from its snapshot, 0.5 s.
 # POE2_SEARCH_KEEP_WINNER=0: resolved a second time, as before
 KEEP_WINNER = os.environ.get("POE2_SEARCH_KEEP_WINNER", "1") != "0"
+# (SEARCHB49 row 2; POE2T37397, THE USER's Ice Shot request) That search delivered 4,241 DPS with Ice Shot held to 36% of its attacks by
+# its Mana cost, no requirement missed. One support swapped for one that moves the cost to Life: 11,409, still none missed. A full sweep
+# would rank that swap first (state.cap_factor), but the sweep never ended there. So a support step on a main its costs hold back
+# first ranks the supports whose game text speaks of a cost, in every socket, and really tries the best two. POE2_SEARCH_COST_SWAP=0: off
+COST_SWAP = os.environ.get("POE2_SEARCH_COST_SWAP", "1") != "0"
+COST_SWAP_BELOW = 0.9  # (LOW, a search-effort setting: the share of its uses the main pays for, below which the step starts)
+COST_SWAP_TRIALS = 2  # (LOW, a search-effort setting: each is a settle)
+COST_WORDS = re.compile(r"(?<!at the )\bcosts?\b", re.I)
 FIRST_FILL_PIECE = 48  # (what-ifs a batch: 1 s on that build, 5 s on a slow one)
 FIRST_FILL_RANKING = 0.4  # (LOW, a time budget: no further batch once the ranking has had this much of the step's time)
 FILL_SECONDS = 90.0
@@ -1699,6 +1707,7 @@ class Gems:
         meta group holding a spell, then (SEARCH33) each side group (side_groups), SIDE_SUPPORT_ROUNDS changes each."""
 
         improved = FIRST_FILL and Gems.first_fill(self, deadline)
+        improved = Gems.cost_swap(self, deadline) or improved
         granted = [g["index"] for g in self.filled_granted_groups()]
         side = self.side_fill_groups() if SIDE_SUPPORTS else self.free_groups()
         for meta, index in [(False, None), (True, None), *((True, i) for i in granted), *((True, g["index"]) for g in side)]:
@@ -1802,6 +1811,58 @@ class Gems:
                 break
             snap = build.snapshot()
             self.commit(index, names + picks[:size], group)
+            if build.score > before + EPSILON and not build.worse(before):
+                if self.checkpoint is not None:
+                    self.checkpoint()
+                return True
+            self.take_back(index, names, group, before, snap)
+        return False
+
+    def cost_swap(self, deadline: float) -> bool:
+        """(SEARCHB49, COST_SWAP's note) On a main its costs hold back: the supports that speak of a cost ranked by what-if in the open
+        socket, or in place of each support not required; the best ones really put in, best first, until one scores higher. Once for
+        a set of supports and a share paid. True if one stayed."""
+        from builder.search.models import mana_cap_scale
+
+        build = getattr(self, "build", None)
+        if not COST_SWAP or not callable(getattr(build, "groups", None)) or clock.now() > deadline:
+            return False
+        paid = mana_cap_scale(build)
+        if paid >= COST_SWAP_BELOW:
+            return False
+        groups = build.groups()
+        group = self.supports_group(groups, False, None)
+        if group is None or not group["enabled"]:
+            return False
+        index = group["index"]
+        names, first, open_ = self.socket_use(group, False)
+        key = (tuple(names), round(paid, 2))
+        if getattr(self, "cost_swapped", None) == key:
+            return False
+        self.cost_swapped = key
+        gems = self.ctx.gems
+        options = [c for c in self._fill_options(index, names, first, groups)
+                   if COST_WORDS.search((gems.get(c) or {}).get("description") or "")]
+        slots = [len(names) + 1] if open_ > 0 else [n for n, g in enumerate(group["gems"], start=1)
+                                                    if g["support"] and g["name"] not in self.required_supports]
+        cases = [{"group": index, "slot": s, "gem": c} for c in options for s in slots]
+        if not cases:
+            return False
+        held, build._gem_trial = getattr(build, "_gem_trial", False), True  # (what-ifs alone, as first_fill's)
+        try:
+            scored = build.gem_deltas(cases)
+        finally:
+            build._gem_trial = held
+        best: dict[str, tuple[float, int]] = {}
+        for (score, _), case in zip(scored, cases):
+            if score > build.score + EPSILON and score > best.get(case["gem"], (-math.inf, 0))[0]:
+                best[case["gem"]] = (score, case["slot"])
+        before = build.score
+        for name, (_, slot) in sorted(best.items(), key=lambda kv: -kv[1][0])[:COST_SWAP_TRIALS]:
+            if clock.now() > deadline:
+                break
+            snap = build.snapshot()
+            self.commit(index, [*names[:slot - 1], name, *names[slot:]], group)
             if build.score > before + EPSILON and not build.worse(before):
                 if self.checkpoint is not None:
                     self.checkpoint()
