@@ -1001,9 +1001,9 @@
   game: "Local penetration of one element by this weapon's hits (Kurgal / Amanamu / Ulaman desecrated prefixes: 15-25%)."
   game_source: "the overlay's mods (AbyssModGenWeapon*PrefixColdPenetration / Fire / Lightning)"
   pob: partial
-  pob_check: "PoB parses 'Attacks with this Weapon Penetrate' (status pob) but not the 1.0 'Hits with this Weapon Penetrate N% <Element> Resistance' (status none)."
-  handling: "ledger parse1-items10 covers the vs-Frozen / Chilled / Shocked variants (parse1-local-cold-pen-vs-frozen ...) by rewording them to 'Attacks with this Weapon'. The plain 'Hits with this Weapon Penetrate (15-25)% Cold / Fire / Lightning Resistance' has no entry: an UNDERCOUNT for any build rolling it (checked: grep 'Weapon Penetrate' over ledger/entries, 16 Dec: only those variants)."
-  plan: {approach: translation, how: "FOR PARSE (ledger parse1-items10's owner): the same reword for the plain line ('Attacks with this Weapon Penetrate N% <Element> Resistance'), with a real-PoB check as POE2T24300.", inputs: []}
+  pob_check: "PoB parses 'Attacks with this Weapon Penetrate' (status pob) but not the 1.0 'Hits with this Weapon Penetrate N% <Element> Resistance' (status none in the overlay coverage report): its parse gives <Element>Penetration BASE N with {Hand}Attack but leaves 'Hits' over, so it drops the line (parse-3 probe POE2T29708)."
+  handling: "READ (MECHR41 c1609d375, 18 Dec; the 'has no entry' here was out of date): ledger entries parse3-local-weapon-pen-cold / -fire / -lightning (ledger/entries/parse3-items10.yaml, parse-3 f57b188ed, on main since 16 Dec) rewrite 'Hits with this Weapon Penetrate N% <Element> Resistance' to PoB's 'Attacks with this Weapon Penetrate' wording, read whole with {Hand}Attack (real PoB POE2T29709, Rain of Arrows on a Fire bow: 118.5 without / raw, 154.7 with the stand-in). Carriers: the Abyss weapon prefixes, Storm Blade's enchant. The vs-Frozen / Chilled / Shocked variants: ledger parse1-items10 (parse1-local-cold-pen-vs-frozen ...), the same rewording. Also items-17 rares.py ITEMS27: the Aldur rune conversion of the line (legality)."
+  plan: {approach: translation, how: "Done: parse-3 f57b188ed (the three element entries), proved on real PoB.", inputs: []}
   what_if: visible
   impact: 3
   effort: S
