@@ -5040,6 +5040,14 @@ def mana_short(build: Build, name: str) -> tuple[float, float] | None:
     return (need.amount, have) if have < need.amount else None
 
 
+def use_charges_note(skill: str, kind: str, per: tuple[float, str]) -> dict:
+    """The note for a skill that consumes ALL its Charges a use: conditions.consume_all_per_use's `per`. (ROLES18, a CRASH
+    since MECHR27: it was bare text among the notes, so a Falling Thunder main with a source of Power Charges stopped
+    the models' pass at the first reader of a note's fields.)"""
+    return {"label": f"{skill}: the {kind} Charges a use finds*", "value": f"{per[0]:.2f}", "basis": per[1],
+            "confidence": "MEDIUM"}
+
+
 def mana_short_note(skill: str, buff: str, short: tuple[float, float]) -> dict:
     """The note for a meteor skill whose buff can't be cast for want of Mana (mana_short)."""
     return {"label": f"{skill}: {buff} can't be cast without {short[0]:,.0f} Mana*", "value": "x0",
@@ -15464,7 +15472,7 @@ class Assumptions:
                 number(build.call("stats", fields=["PowerChargesMax"]).get("PowerChargesMax")) or charges)
             if ft_per is not None:
                 charges = ft_per[0]
-                hand_notes = hand_notes + [f"{main.name}: {ft_per[1]}"]
+                hand_notes = hand_notes + [use_charges_note(main.name, "Power", ft_per)]
             if main.name in self.inhibited():  # (GEM31: the manager 09:10, MECHC49's INHIBITOR; a DPS OVERCOUNT before)
                 charges = 0.0
                 hand_notes = hand_notes + [self.inhibited_note(main.name, "its uses fire no Power-Charge projectiles",
