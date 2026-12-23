@@ -699,7 +699,9 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
     for name in dict.fromkeys(side):
         if name in barred_set:
             continue
-        if feed and feed[0] == name and number(feed[1]) > 0:
+        # (ROLES18, A67-566: a builder that needs Glory is read at its own presses, below; its feed holds a Sand Disk's hits)
+        if (feed and feed[0] == name and number(feed[1]) > 0
+                and name not in (getattr(build, "glory_pays", None) or {})):
             # (GEMR44) one of its Strikes at the anvil builds no Combo (KeywordPopups Combo: "when you Strike Enemies"):
             # the main's next use comes one Strike later, so it costs the main's damage in that time
             hitters.append(AnvilHitter(name, number(feed[1]), True, area(name), combo_strike_loss(

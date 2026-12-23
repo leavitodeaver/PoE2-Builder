@@ -310,6 +310,13 @@ def builder_speed(row: dict) -> float:
     return min(speed, 1 / PARRY_EVERY) if row.get("name") in BLOCK_RELEASED else speed
 
 
+def builder_uses(build, row: dict) -> float:
+    """(ROLES18, A67-566) The uses a second a Combo builder can make at most: builder_speed, and a skill that needs Glory no
+    more than its Glory pays for (build.glory_pays, the last Glory plan)."""
+    pays = (getattr(build, "glory_pays", None) or {}).get(row.get("name"))
+    return builder_speed(row) if pays is None else min(builder_speed(row), max(number(pays), 0.0))
+
+
 COMBO_DECAY = {"Tempest Bell": 8.0, "Mantra of Destruction": 8.0, "Combo Finisher I": 4.0, "Combo Finisher II": 4.0}
 
 
@@ -680,13 +687,10 @@ class Usage:
         falls off after 6. Its Sand Disk's hits aren't Strikes ("a Melee attack that directly hits with weapons or body
         parts", KeywordPopups Strike; that the game counts none of them: UNVERIFIED), but they are Attack Hits: with Martial
         Master they build Combo while the disk is up."""
-        speed = builder_speed(row)
-        pays = getattr(self.build, "glory_pays", None) or {}
-        if row.get("name") not in pays:
-            return speed
-        uses = min(speed, max(number(pays[row["name"]]), 0.0))
+        uses = builder_uses(self.build, row)
         life = getattr(self.build, "sandblast_life", None)
-        if row["name"] == "Sandblast" and life and self.has_passive(MARTIAL_MASTER):
+        if (row.get("name") == "Sandblast" and life and "Sandblast" in (getattr(self.build, "glory_pays", None) or {})
+                and self.has_passive(MARTIAL_MASTER)):
             from builder.search import mechr1
 
             return min(1.0, uses * number(life[0])) / mechr1.DISK_HIT_S

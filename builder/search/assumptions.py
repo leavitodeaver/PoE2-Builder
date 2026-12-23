@@ -922,6 +922,11 @@ SIDE_POOL_COSTS = os.environ.get("POE2_SIDE_POOL_COSTS", "1") != "0"
 # part of the rotation's: mana_cap takes it as a feeder of the main at its Strikes a second BEFORE the pools' cut
 # (COMBO_WHOLE, set beside build.combo_feed), so the main and its builder slow together and no pass reads its own cut back.
 # Presses the search chose for it on top stay press_mana's. POE2_COMBO_BUILDER_COST=0: before.
+# (ROLES18, AUDIT110's A67-566, an UNDERCOUNT) a builder that needs Glory (Sandblast) was charged, and fed the banners and
+# the Bell, at PoB's nonstop speed: about 1.26 uses a second where its Glory pays 0.04. Now its uses are what its Glory
+# pays (usage.builder_uses) and its gains Usage.strikes' (with Martial Master its Sand Disk's hits); and a builder whose
+# own presses press_mana charges already (once a cooldown, a duration or a Glory refill) owes the Combo only the uses it
+# can still make beside them (combo_builder_owed), not a second set.
 COMBO_BUILDER_COST = os.environ.get("POE2_COMBO_BUILDER_COST", "1") != "0"
 COMBO_WHOLE = "combo_feed_whole"  # (build attribute: (main's group, builder, its useRates row, Strikes a second uncut))
 # (ROLES18, REFBUILD1's ask, an OVERCOUNT) Immaculate Adherence's Divinity paid the MAIN skill's costs alone; every other
@@ -20059,9 +20064,10 @@ class Assumptions:
                 # 27491293, a guard that follows the data)
                 from builder.search import r10_gemr1 as gemr42_bell
                 barred = found[2] in gemr42_bell.cannot_hit_bell_or_anvil(build, [found[2]])
-                from builder.search.usage import builder_speed
-                builder = (found[2], builder_speed(row), 0.0 if barred else 100.0 * models.hit_fraction(row),
-                           "Area" in types)
+                # (ROLES18, A67-566) Usage.strikes, as combo_rate rates it: a Sandblast's uses at what its Glory pays, or
+                # with Martial Master its Sand Disk's hits (an Area Attack's: taken to reach the Bell as Area Strikes do)
+                builder = (found[2], Usage(build, None).strikes({**row, "name": found[2]}),
+                           0.0 if barred else 100.0 * models.hit_fraction(row), "Area" in types)
                 if gain is not None and threshold > 0:  # (MECHB67, R63-3: the builder's Ailments against the Bell's own)
                     rated = next(iter(build.call("useRates", indices=[where], ailmentThreshold=threshold)["rates"]),
                                  None) or {}
@@ -20103,18 +20109,24 @@ class Assumptions:
         where = [g["index"] for g in self.build.groups() if g.get("enabled", True)
                  and any(n["name"] == builder and n.get("enabled", True) for n in g.get("gems") or [])]
         row = next(iter(self.build.call("useRates", indices=where[:1])["rates"]), None) if where else None
-        from builder.search.usage import builder_speed
+        from builder.search.usage import Usage, builder_speed, builder_uses
 
-        speed = builder_speed({"name": builder, **(row or {})})  # (GEMR44: a Shield Bash only as often as you Block)
-        if speed <= 0:
+        rated = {"name": builder, **(row or {})}
+        speed, most = builder_speed(rated), builder_uses(self.build, rated)  # (GEMR44: a Shield Bash only as you Block)
+        if most <= 0:
             return None
-        cut = min(max(number(cut), 0.0), 1.0)
-        setattr(self.build, COMBO_WHOLE, (builder, row, speed * max(0.0, 1.0 - share)))  # (ROLES18: main_cap adds the group)
-        strikes = speed * max(0.0, 1.0 - share) * cut
-        return builder, strikes, (f"{builder} {strikes:.2f} Strikes/s building the main skill's Combo ({speed:.2f}/s for "
-                                  f"the {1 - share:.0%} of the time its uses leave"
-                                  + (f", x{cut:.3f} as the main skill's own uses: the time the pressed skills leave and "
-                                     "what the build's pools pay" if cut < 1.0 else "") + ")")
+        cut, left = min(max(number(cut), 0.0), 1.0), max(0.0, 1.0 - share)
+        uses, gains = min(speed * left, most), Usage(self.build, None).strikes(rated)
+        setattr(self.build, COMBO_WHOLE, (builder, row, uses))  # (ROLES18: main_cap adds the group)
+        pace = (f", x{cut:.3f} as the main skill's own uses: the time the pressed skills leave and what the build's pools "
+                "pay" if cut < 1.0 else "")
+        if gains > most:  # (A67-566: the Sand Disk stays on you while the main skill is used)
+            return builder, gains * cut, (f"{builder}'s Sand Disk {gains * cut:.2f} hits/s building the main skill's Combo "
+                                          f"(Martial Master; {most:.3g} uses/s, what its Glory pays{pace})")
+        strikes = uses * cut
+        return builder, strikes, (f"{builder} {strikes:.2f} Strikes/s building the main skill's Combo ("
+                                  + (f"{most:.3g}/s, what its Glory pays" if most < speed * left else
+                                     f"{speed:.2f}/s for the {1 - share:.0%} of the time its uses leave") + pace + ")")
 
     def remnant_supply(self, skills: list[dict], skip: tuple[str, ...] = (),
                        chance: float | None = None, collect: bool = True) -> tuple[float, list[str]]:
@@ -27999,10 +28011,12 @@ class Assumptions:
             press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
         whole = getattr(self.build, COMBO_WHOLE, None) if COMBO_BUILDER_COST else None
         if whole and whole[0] == main.group and number(whole[2].get("speed")) > 0:  # (ROLES18: COMBO_BUILDER_COST's note)
-            feeders = {**(feeders or {}), main.group: [
-                *((feeders or {}).get(main.group) or []),
-                {"name": f"{whole[1]} (its Combo builder)", "row": whole[2], "used": whole[3] * tshare,
-                 "speed": number(whole[2].get("speed")), COMBO_WHOLE: True}]}
+            owed = combo_builder_owed(self.build, whole, tshare)
+            if owed > 0:
+                feeders = {**(feeders or {}), main.group: [
+                    *((feeders or {}).get(main.group) or []),
+                    {"name": f"{whole[1]} (its Combo builder)", "row": whole[2], "used": owed,
+                     "speed": number(whole[2].get("speed")), COMBO_WHOLE: True}]}
         try:  # (MAINRULE5: the pace the main's cost is charged at, for models.mana_cap_paid_spend's readers)
             self.build.mana_cap_pace = press * placed_share
         except AttributeError:
@@ -31026,7 +31040,7 @@ class Assumptions:
         if whole and main is not None and whole[0] == main.group:
             again = next((r for r in build.call("useRates", indices=[whole[2].get("index")])["rates"]
                           if r.get("name") == whole[2].get("name")), {})
-            strikes = number(again.get("manaCost")) * number(whole[3])
+            strikes = number(again.get("manaCost")) * combo_builder_owed(build, whole)
         asked = mana + life
         if asked <= 0 and strikes <= 0:
             Assumptions.hold_presses(self, "Divinity", [])
@@ -34762,6 +34776,43 @@ def model_press_rates(build) -> dict[str, float]:
             if not str(k).startswith("Command: ") and isinstance(v, (tuple, list)) and v}
 
 
+def side_uses(rate: dict, choices: dict | None, granted: dict | None, owned: dict | None, mine: dict) -> tuple[float, str]:
+    """(uses a second, how) side_mana_spend charges a side skill's useRates row at (its docstring's `granted` and `owned`;
+    `mine`: press_charge.rates)."""
+    key = models.press_uses_key(rate.get("index"), rate.get("name"))
+    if granted is not None and key in granted:  # (MECHD33: the ledger's granted presses, press_mana)
+        each, why = number(granted[key]), "the presses the player-time ledger grants it"
+    elif owned is not None and (rate.get("name") in owned or rate.get("name") in models.MODEL_RATED_PRESSES):
+        # (MODEL12, BUILDTEST7 F7, an OVERCOUNT of the cost: Inevitable Agony was charged at its 2.67 s cooldown,
+        # ~4.5x the once-a-12-s-duration its own model presses it, Comet's Mana income -29.4/s, DPS x0, then
+        # Agony's model read 0 hits: a dead loop) the rate its own model presses it at
+        each, why = number(owned.get(rate.get("name"), 0.0)), "the presses its own model makes"
+    elif rate.get("name") in mine and rate.get("name") not in COMMAND_NAMES and not rate.get("triggered"):
+        # (MECHR59, press_charge's rule: a press's cost at the presses its time is charged at; a rate the search
+        # chose above them adds its own) before, at skill_use_rate's cooldown whatever its model presses
+        each, why = mine[rate["name"]], "the presses its own model makes"
+        if (picked := models.press_choice(rate, choices)) is not None and picked > 0:
+            asked = conditions_mod.skill_use_rate(rate, choices)
+            if asked[0] > each:
+                each, why = asked[0], asked[1]
+    else:
+        each, why, _low = conditions_mod.skill_use_rate(rate, choices)
+    return each, why
+
+
+def combo_builder_owed(build, whole: tuple, pace: float = 1.0) -> float:
+    """(ROLES18, A67-566: COMBO_BUILDER_COST's note) The uses a second of the main skill's Combo builder (`whole`:
+    COMBO_WHOLE) still to be paid for with the main skill's, at its `pace`: at most what the builder can use beside the
+    presses of its own that press_mana charges."""
+    from builder.search.usage import builder_uses
+
+    row, shares = {"name": whole[1], **(whole[2] or {})}, getattr(build, "player_time_shares", None) or {}
+    granted = shares.get("uses") if isinstance(shares, dict) else None
+    own, _how = side_uses(row, unheld_press_choices(build), granted if isinstance(granted, dict) else None,
+                          model_press_rates(build), press_charge.rates(build))
+    return min(number(whole[3]) * pace, max(builder_uses(build, row) - max(own, 0.0), 0.0))
+
+
 def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, ...] = (),
                     skip_groups: set | None = None, granted: dict | None = None,
                     skip_ids: frozenset | set = frozenset(), owned: dict | None = None,
@@ -34827,24 +34878,7 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
             continue
         if skip_ids and rate.get("skillId") in skip_ids:
             continue
-        key = models.press_uses_key(rate.get("index"), rate.get("name"))
-        if granted is not None and key in granted:  # (MECHD33: the ledger's granted presses, press_mana)
-            each, why = number(granted[key]), "the presses the player-time ledger grants it"
-        elif owned is not None and (rate.get("name") in owned or rate.get("name") in models.MODEL_RATED_PRESSES):
-            # (MODEL12, BUILDTEST7 F7, an OVERCOUNT of the cost: Inevitable Agony was charged at its 2.67 s cooldown,
-            # ~4.5x the once-a-12-s-duration its own model presses it, Comet's Mana income -29.4/s, DPS x0, then
-            # Agony's model read 0 hits: a dead loop) the rate its own model presses it at
-            each, why = number(owned.get(rate.get("name"), 0.0)), "the presses its own model makes"
-        elif rate.get("name") in mine and rate.get("name") not in COMMAND_NAMES and not rate.get("triggered"):
-            # (MECHR59, press_charge's rule: a press's cost at the presses its time is charged at; a rate the search
-            # chose above them adds its own) before, at skill_use_rate's cooldown whatever its model presses
-            each, why = mine[rate["name"]], "the presses its own model makes"
-            if (picked := models.press_choice(rate, choices)) is not None and picked > 0:
-                asked = conditions_mod.skill_use_rate(rate, choices)
-                if asked[0] > each:
-                    each, why = asked[0], asked[1]
-        else:
-            each, why, _low = conditions_mod.skill_use_rate(rate, choices)
+        each, why = side_uses(rate, choices, granted, owned, mine)
         if each <= 0:
             continue
         total += cost * each
