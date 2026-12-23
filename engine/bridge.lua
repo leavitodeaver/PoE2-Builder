@@ -12135,6 +12135,9 @@ function bridge.useRates(args)
 				-- (MECH57) its minion's counted skill's uses per second, PoB's minion Speed (cooldown-capped, CalcOffence 3008)
 				minionSpeed = env.minion and env.minion.output and type(env.minion.output.Speed) == "number"
 					and jsonNumber(env.minion.output.Speed) or nil,
+				-- (SEARCHB49, dot_split.read) its minion's plain damage over time, as Full DPS adds it (Calcs.lua's minion pass)
+				minionDot = env.minion and env.minion.output and type(env.minion.output.TotalDot) == "number"
+					and env.minion.output.TotalDot > 0 and jsonNumber(env.minion.output.TotalDot) or nil,
 				-- (MECHB83, A44-24: Sniper's Mark used up by minions' crits, Assumptions.side_crits) its minion's counted
 				-- skill's crit chance and hit chance (PoB's minion CritChance / HitChance, %)
 				minionCritChance = env.minion and env.minion.output and type(env.minion.output.CritChance) == "number"

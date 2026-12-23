@@ -416,6 +416,7 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
     name is no skill, takes one row per skill dealing it, under that skill, at its own weight: before, "Event Triggers"
     read as a skill the search added). `primed` (primed_uptimes): an entry whose damage another skill's priming lifts takes, for `main`,
     the part main primes (primed_weight) where that is more than its own weight."""
+    from builder.search import dot_split
     from builder.search.models import entry_count, number, press_key
     from builder.search.objective import busy_back, main_dps, nothing_counted
 
@@ -430,6 +431,12 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
         for e in stats.get("SkillDPS") or []:
             name, source = e.get("name"), e.get("source") or e.get("name")
             if name in on_death or source in on_death:
+                continue
+            if name == dot_split.POOL and (parts := dot_split.parts_for(objective, stats, e)):
+                for skill, dot in parts.items():  # (SEARCHB49, A67-563: each skill's own damage over time)
+                    w, why = weight_of(main, weights, skill, skill, main_gems) if skill else (1.0, "")
+                    rows.append({"name": f"{name} ({skill})" if skill else name, "dps": dot, "weight": w, "why": why,
+                                 "skill": skill or None, "pob": True})
                 continue
             dps = number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses.get(
                 press_key(name, e.get("source")), 1.0) - busy_back(objective, e)  # (MECHR50 row 1: dps()'s busy)

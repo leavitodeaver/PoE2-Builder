@@ -125,6 +125,8 @@ def weapon_archetypes(ctx: Context, skill: str, weapon_unique: str | None = None
     # disables it and bt3 was delivered "all requirements met" with its main at 0 DPS beside a Warstaff. The Shield rule
     # holds whether or not a weapon is named.)
     needed = off_hand_needed(ctx.all_gems[skill])  # (SEARCHB48: Gladiator's Prowess needs a second Sword the same way)
+    if beside := unique_off_hand(ctx, skill, weapon_unique, swap):
+        needed = frozenset({beside})
     if needed is not None:
         archetypes = [a for a in archetypes if a[2] in needed]
         if not archetypes and not problems:
@@ -144,12 +146,34 @@ def owned_in(ctx: Context, slot: str):
     return next((r for r in getattr(ctx.compiled, "owned", None) or [] if r.slot == slot), None)
 
 
+def unique_off_hand(ctx: Context, skill: str, weapon_unique: str | None, swap: bool = False) -> str | None:
+    """(SEARCHB49; AUDIT110 A67-562) The off-hand kind that holds the unique granting `skill`, when the request names another
+    weapon for the main hand that may have it beside it: a Spear with Sylvan's Effigy, a Sceptre, for Azmerian Wolf. None: the
+    unique takes the main hand as before (no weapon named, the same kind, no such pair in the game, or a skill bound to its
+    own weapon). The pairs are game_rules.yaml's, a passive's too (Giant's Blood: a Two Hand Mace beside a Sceptre;
+    RESEARCH64 R64-7), but not one that allows only a non-unique off hand (Lord of the Wilds)."""
+    named = ctx.request.weapon_type
+    if swap or not weapon_unique or not named or owned_in(ctx, "Weapon 1") is not None:
+        return None
+    gem, option = ctx.all_gems[skill], ctx.unique_option(weapon_unique)
+    if option is None or option.type == named or gem.get("weaponTypes") or gem.get("name") in WEAPON_BOUND_NO_TYPES \
+            or {"Attack", "RequiresShield"} & set(gem["skillTypes"]):
+        return None
+    rules = game_rules()
+    kinds = {*rules.off_hands(named), *(r["off_hand"] for r in rules.passive_exceptions
+                                        if r["main_hand"] == named and not r.get("non_unique"))}
+    return option.type if option.type in kinds else None
+
+
 def main_hands(ctx: Context, skill: str, weapon_unique: str | None = None, swap: bool = False
                ) -> tuple[list[tuple[str | None, str | None]], list[str]]:
     """(weapon, sub-type) main hands a main skill can use under the request (weapon_archetypes)."""
     gem = ctx.all_gems[skill]
     request = ctx.request
-    weapon_unique = weapon_unique or (None if swap else request.weapon_unique)
+    if unique_off_hand(ctx, skill, weapon_unique, swap):
+        weapon_unique = None  # (SEARCHB49: the off hand holds it, weapon_archetypes)
+    else:
+        weapon_unique = weapon_unique or (None if swap else request.weapon_unique)
     forbidden = ctx.compiled.filters.forbidden_item_classes
     problems: list[str] = []
     types = gem.get("weaponTypes") or []
@@ -379,6 +403,8 @@ def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon
         if rule.get("lazy") and not lazy_named(ctx, rule, named) \
                 and not (lazy and passive_in_reach(ctx, ctx.class_of[ascendancy], passive)):
             continue
+        if (beside := unique_off_hand(ctx, skill, weapon_unique)) and offhand != beside:
+            continue  # (SEARCHB49: that hand holds the unique granting the skill)
         if offhand in forbidden or choice not in _OFFHAND_CHOICES.get(offhand, (Offhand.ANY, Offhand.WEAPON)):
             continue
         routes = [passive]

@@ -94,8 +94,8 @@ def no_damage(skills: Iterable[str], found: dict) -> dict[str, str]:
     """{skill: how it stands} for each of `skills` that counts in the build's boss damage (its group is the main one or in
     Full DPS) and that none of it comes from (`by_source`). One the search keeps out of the sum isn't judged here: its use is."""
     damage = found.get("damage")
-    if damage is None:
-        return {}
+    if damage is None or not found.get("dots_judged", True):
+        return {}  # (SEARCHB49, A67-563: PoB's one row for all damage over time has a part no skill was found for)
     counted = {g["name"] for group in found.get("groups") or () if group.get("fullDPS") or group.get("main") for g in _on(group)}
     nothing = not any(v > SOME for v in damage.values())
     return {s: "no required skill deals any" if nothing and len(damage) > 1 else "its sources add up to 0"
@@ -104,17 +104,19 @@ def no_damage(skills: Iterable[str], found: dict) -> dict[str, str]:
 
 def evidence(build: Any) -> dict:
     """What the live build's models recorded of its skills' use, for `ways` (plain data), and their damage (`by_source`)."""
-    from builder.search import press_charge
+    from builder.search import dot_split, press_charge
 
     objective = getattr(build, "objective", None)
     kept, fired = getattr(objective, "upkeep_rates", None), getattr(build, "trigger_rates", None)
     items = getattr(build, "item_presses", None)  # (models.ITEM_PRESSES: {skill: (presses a second, how)})
     groups = build.groups() if callable(getattr(build, "groups", None)) else []
+    dots = dot_split.read(build) if getattr(objective, "full", False) and callable(getattr(build, "call", None)) else None
     return {"groups": [{k: g.get(k) for k in ("index", "enabled", "fullDPS", "fromItem", "main", "gems")} for g in groups],
             "own": {**{str(k): v[0] for k, v in (items.items() if isinstance(items, dict) else ()) if isinstance(v, (tuple, list)) and v},
                     **press_charge.rates(build)},
             "kept": dict(kept) if isinstance(kept, dict) else {},
-            "triggers": dict(fired) if isinstance(fired, dict) else {}, "damage": by_source(build)}
+            "triggers": dict(fired) if isinstance(fired, dict) else {}, "damage": by_source(build),
+            "dots_judged": dot_split.judged(dots)}
 
 
 def _on(group: dict) -> list[dict]:
@@ -168,6 +170,15 @@ def ways(skill: str, gems: dict[str, dict], found: dict, shares: dict | None = N
         if "Persistent" in types:
             return True, "on for the whole fight"
     return silent or (None, "")
+
+
+def unread(skills: Iterable[str], gems: dict[str, dict], found: dict, shares: dict | None = None,
+           central: str | None = None) -> dict[str, str]:
+    """(SEARCHB49, AUDIT110 A67-564) {skill: how} for each of `skills` whose use nothing here can read (a trigger with no rate)
+    and whose damage the build doesn't count either: neither passes nor fails, so the result says it."""
+    counted = {g["name"] for group in found.get("groups") or () if group.get("fullDPS") or group.get("main") for g in _on(group)}
+    out = {s: ways(s, gems, found, shares, central) for s in skills if s not in counted}
+    return {s: how for s, (used, how) in out.items() if used is None and how}
 
 
 def unused(required: Iterable[str], gems: dict[str, dict], found: dict, idle: dict[str, str], shares: dict | None = None,

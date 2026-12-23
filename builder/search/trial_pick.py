@@ -119,7 +119,9 @@ def reading(required: list[str], final: dict, gems: dict[str, dict], pressed: An
     central = (final.get("skeleton") or {}).get("main_skill") if isinstance(final.get("skeleton"), dict) else None
     why = required_use.unused(required, gems, found, no_time(required, final, buttons), ledger_shares(final), central)
     why = {**{s: f"{NO_DAMAGE} ({how})" for s, how in required_use.no_damage(must, found).items()}, **why}
-    return {"unused": {s: w for s, w in why.items() if s in must}, "idle": {s: w for s, w in why.items() if s not in must}}
+    unread = required_use.unread(must - set(why), gems, found, ledger_shares(final), central)
+    return {"unused": {s: w for s, w in why.items() if s in must}, "idle": {s: w for s, w in why.items() if s not in must},
+            **({"unread": unread} if unread else {})}
 
 
 def unpaid(required: list[str], final: dict, gems: dict[str, dict], pressed: Any) -> dict[str, str]:
