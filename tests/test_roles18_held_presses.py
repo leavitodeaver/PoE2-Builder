@@ -104,7 +104,23 @@ def test_a_press_near_a_tie_with_the_main_is_paid_first_in_part(worth, early):
 
 def test_the_better_press_is_paid_first_where_even_the_first_parts_outrun_the_pool():
     paid = press_charge.pay_order(10.0, 100.0, 100.0, [press_charge.Claim(10.0, 11.0), press_charge.Claim(10.0, 12.0)])
-    assert paid.fits == [pytest.approx(0.3), pytest.approx(0.7)] and paid.first == pytest.approx(10.0)
+    # (A67-550) the better one goes first for 0.7 of the pool, the other for 0.6 of what that leaves
+    assert paid.fits == [pytest.approx(0.6 * 0.3), pytest.approx(0.7)] and paid.first == pytest.approx(8.8)
+
+
+@pytest.mark.parametrize("income", [1.0, 5.2, 14.0, 60.0])
+@pytest.mark.parametrize("worth", [0.5, 0.6, 0.72, 0.75, 0.9, 1.0, 1.1, 1.25, 1.4])
+def test_paying_in_part_costs_at_most_a_sixteenth_of_the_damage(worth, income):
+    """A67-550 (an UNDERCOUNT): an Orb asking 14 Mana, worth 0.72 of a Fireball asking 43: paid 0.22 of its uses first it took
+    3.1 of 5.2 Mana, 17% less damage than the Fireball alone."""
+    asks, main = 14.0, 43.0
+    paid = press_charge.pay_order(income, main, main, [press_charge.Claim(asks, asks * worth)])
+    left = min(income - paid.first, main)
+    best = max(min(income, main) + worth * min(max(income - main, 0.0), asks),
+               worth * min(income, asks) + min(max(income - asks, 0.0), main))
+    assert left + worth * asks * paid.fits[0] >= best * (1 - 1 / 16) - 1e-9
+    if (worth, income) == (0.72, 5.2):
+        assert paid.first == pytest.approx(0.22 * 5.2)
 
 
 def test_who_pays_first_settles_where_paying_moves_the_worths_compared():
