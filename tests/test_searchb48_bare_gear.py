@@ -18,6 +18,8 @@ def _search(monkeypatch, bare, fills):
     build = _Build(score=1.0, equipped={s: "white" for s in bare}, stats={}, stop_at=None, stopped=False)
     s = SimpleNamespace(build=build, weighed=0, asked=[], step=lambda phase, fn, *a: fn(*a))
     s.weigh_uptimes = lambda: setattr(s, "weighed", s.weighed + 1)
+    s.settled = 0
+    s.settle = lambda: setattr(s, "settled", s.settled + 1)
     monkeypatch.setattr(coarse_fill, "open_gear", lambda search: [k for k, v in build.equipped.items() if v == "white"])
 
     def quick(search, end, slots):
@@ -38,6 +40,17 @@ def test_every_bare_slot_is_offered_a_real_item_and_the_trace_says_what_is_left(
     inner.bare_gear_round(s, 100.0, trace)
     assert s.asked == [(18, ["Weapon 1", "Helmet", "Ring 1"])]  # (BARE_GEAR_SECONDS a slot, not the whole room)
     assert trace[0][0].startswith("bare gear (3 slot(s) with no real item -> 1") and trace[0][1] == 3.0 and s.weighed == 1
+    assert s.settled == 1  # (SEARCHB49, POE2T37390: else the next step's first trial is credited with the settle)
+
+
+def test_gear_that_put_nothing_on_or_the_switch_off_does_not_settle(monkeypatch):
+    s = _search(monkeypatch, ["Helmet"], set())
+    inner.bare_gear_round(s, 100.0, [])
+    assert s.settled == 0
+    monkeypatch.setattr(inner, "BARE_GEAR_SETTLED", False)
+    s = _search(monkeypatch, ["Helmet"], {"Helmet"})
+    inner.bare_gear_round(s, 100.0, [])
+    assert s.settled == 0 and s.weighed == 1
 
 
 def test_it_stays_inside_the_room_the_required_last_steps_leave(monkeypatch):

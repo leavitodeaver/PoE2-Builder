@@ -180,6 +180,15 @@ CHOICE_MEMO_SIZE = 64  # remembered states (each a build snapshot), oldest dropp
 SETTLED_INCUMBENT = os.environ.get("POE2_SEARCH_SETTLED_INCUMBENT", "1") != "0"
 
 
+def _held_key(gems: list[dict], label: str | None, index: int | None = None) -> tuple:
+    """What a trial put in, for Gems._hold: the gems with their levels, the group's label, or the group they went into."""
+    return label, index, tuple((g.get("name"), g.get("level"), g.get("quality")) for g in gems)
+
+
+def _place_key(place: dict) -> tuple:
+    return _held_key(place["gems"], place.get("label"), place.get("index"))
+
+
 def canonical(value):
     """(CHOICE_MEMO) A value as plain JSON in a fixed order: dict keys of any type (the scoring state's uptime_floor has
     frozenset keys) and sets become sorted lists of their reprs; other objects their repr."""
@@ -359,6 +368,11 @@ PERSISTENT_TRIES = int(os.environ.get("POE2_SEARCH_PERSISTENT_TRIES", "3"))
 # (Gems.first_spirit). With time enough the rounds go on as before, one skill and its settle at a time. POE2_SEARCH_SPIRIT_FILL=0: off
 SPIRIT_FILL = os.environ.get("POE2_SEARCH_SPIRIT_FILL", "1") != "0"
 SPIRIT_FILL_SETTLES = 4  # (LOW, a search-effort setting: about the skills a build's spare Spirit holds)
+# (SEARCHB49; POE2T37390, THE USER's Ice Shot request) A round tries its offers for real (put in, resolved, read, taken back) and then put the
+# winner in and resolved it all over again. There Grim Feast's trial took 20.7 s and won; putting it in was cut 8 s into the second
+# 20 s, so the step ended with nothing. The winning trial's settled state is kept (Gems._hold) and put back from its snapshot, 0.5 s.
+# POE2_SEARCH_KEEP_WINNER=0: resolved a second time, as before
+KEEP_WINNER = os.environ.get("POE2_SEARCH_KEEP_WINNER", "1") != "0"
 FIRST_FILL_PIECE = 48  # (what-ifs a batch: 1 s on that build, 5 s on a slow one)
 FIRST_FILL_RANKING = 0.4  # (LOW, a time budget: no further batch once the ranking has had this much of the step's time)
 FILL_SECONDS = 90.0
@@ -3098,6 +3112,7 @@ class Gems:
         nothing added) `until`: no further full trial starts past it, the best what-ifs being tried first, and the round
         goes on with the best it has read by then."""
         build = self.build
+        self._held, self.spirit_unpaid = None, False
         late = lambda: until is not None and clock.now() > until
         groups = build.groups()
         own = [g for g in groups if g["label"] == PERSISTENT_LABEL]
@@ -3121,7 +3136,7 @@ class Gems:
                 if not (isinstance(spirit, (int, float)) and spirit >= spare_floor):
                     continue
                 if (self.assumptions is not None and self.assumptions.relevant(name) and not late()
-                        and (until is None or state.trials_that_fit(build, until - clock.now()) != 0)):  # (SEARCHB49)
+                        and (until is None or state.trials_that_fit(build, until - clock.now(), gems=True) != 0)):  # (SEARCHB49)
                     score = self.trial_new_group(name)  # its effect only shows once assumptions update
                 if score > build.score + EPSILON:
                     also.append((score, "add", name))
@@ -3164,14 +3179,19 @@ class Gems:
             gems, label = ((self.persistent_gem(best[2]), PERSISTENT_LABEL) if best[1] == "add"
                            else (self.soul_crystal_gem(), models.SOUL_CRYSTAL_LABEL)
                            if best[1] == "soul" else (self.blasphemy_gems(best[2]), BLASPHEMY_LABEL))
-            added = build.set_group(gems=gems, label=label)
-            if self.resolve is not None:
-                self.resolve()
+            added = None
+            if not self._put_held(_held_key(gems, label)):
+                if until is not None and not state.can_resolve(build):  # (SEARCHB49: it would be cut half-way, and nothing kept)
+                    self.spirit_unpaid = True
+                    return False
+                added = build.set_group(gems=gems, label=label)
+                if self.resolve is not None:
+                    self.resolve()
             # (SEARCH36; the manager's 08:45 22 Nov, MECH100's probe POE2T6419) kept only if the full rescore is HIGHER: a
             # Blasphemy curse's what-if gained (-65.016 vs -65.212) before its gem-level cap was read, the rescore gave
             # exactly nothing, and the group stayed and took spare Spirit
             if build.worse(before) or build.score <= before + EPSILON:
-                if snap is not None:
+                if snap is not None or added is None:
                     build.restore(snap)
                     return self.next_persistent(also, best, before, snap, until)
                 build.remove_group(added["index"])
@@ -3215,7 +3235,7 @@ class Gems:
         build = self.build
         if not SPIRIT_FILL or until is None:
             return False
-        room = state.trials_that_fit(build, until - clock.now())
+        room = state.trials_that_fit(build, until - clock.now(), gems=True)
         if room is None or room >= SPIRIT_FILL_SETTLES:
             return False
         before, snap = build.score, takeback_snapshot(build)
@@ -3248,6 +3268,10 @@ class Gems:
                 break
         if not added:
             return False
+        if not state.can_resolve(build):  # (what the set really gives can't be read before the step's end)
+            self.spirit_unpaid = True
+            build.restore(snap)
+            return False
         if self.resolve is not None:
             self.resolve()
         if build.score > before + EPSILON and not build.worse(before):
@@ -3262,12 +3286,14 @@ class Gems:
         PERSISTENT_TRIES a round, the failed one included; with `until`, only while a settle fits what is left."""
         build = self.build
         for score, kind, name in sorted((o for o in offers if o is not failed), key=lambda o: -o[0])[:max(0, PERSISTENT_TRIES - 1)]:
-            if until is not None and (clock.now() > until or state.trials_that_fit(build, until - clock.now()) == 0):
-                break
             gems, label = (self.persistent_gem(name), PERSISTENT_LABEL) if kind == "add" else (self.blasphemy_gems(name), BLASPHEMY_LABEL)
-            build.set_group(gems=gems, label=label)
-            if self.resolve is not None:
-                self.resolve()
+            if not self._put_held(_held_key(gems, label)):
+                if until is not None and not state.can_resolve(build):
+                    self.spirit_unpaid = True
+                    continue  # (one further down may be the trial already made)
+                build.set_group(gems=gems, label=label)
+                if self.resolve is not None:
+                    self.resolve()
             if not build.worse(before) and build.score > before + EPSILON:
                 return True
             build.restore(snap)
@@ -4135,11 +4161,13 @@ class Gems:
         build = self.build
         gems = self.soul_crystal_gem() if label == models.SOUL_CRYSTAL_LABEL else self.persistent_gem(name)
         snap = takeback_snapshot(build)  # (SEARCH66: the trial ends restored, not re-settled from its own state)
+        base = build.score
         added = build.set_group(gems=gems, label=label)
         if self.resolve is not None:
             self.resolve()
         score = build.score
         if snap is not None:
+            self._hold(_held_key(gems, label), base, score)
             build.restore(snap)
             return score
         build.remove_group(added["index"])
@@ -4147,15 +4175,33 @@ class Gems:
             self.resolve()
         return score
 
+    def _hold(self, key: tuple, base: float, score: float | None) -> None:
+        """(SEARCHB49, KEEP_WINNER) A trial is settled and about to be taken back: its whole state is kept when it is the round's best so
+        far. A round clears it at its start, and nothing else is put in between its trials and its pick, so the build it began
+        from is the one the pick goes into."""
+        held = getattr(self, "_held", None)
+        if KEEP_WINNER and score is not None and score > max(base, held["score"] if held else base) + EPSILON:
+            self._held = {"key": key, "score": score, "snap": self.build.snapshot()}
+
+    def _put_held(self, key: tuple) -> bool:
+        """The kept trial's state put back when it is this very pick; False: it has to be put in and resolved."""
+        held = getattr(self, "_held", None)
+        if held is None or held["key"] != key:
+            return False
+        self._held = None
+        self.build.restore(held["snap"])
+        self.held_puts = getattr(self, "held_puts", 0) + 1
+        return True
+
     def optimize_persistent(self, deadline: float, rounds: int = 6) -> bool:
 
         improved = self.item_spirit_off(deadline) if ITEM_SPIRIT_OFF else False
 
         def again() -> bool:
             gained = False
-            for _ in range(rounds):  # (SEARCHB49: half the time left to try, the rest to put in what it found)
+            for _ in range(rounds):  # (SEARCHB49: no further try that leaves no time to put in what it found)
                 now = clock.now()
-                if now > deadline or not self.persistent_round(now + 0.5 * (deadline - now)):
+                if now > deadline or not self.persistent_round(state.tries_end(self.build, deadline)):
                     break
                 gained = True
             return gained
@@ -4208,6 +4254,7 @@ class Gems:
 
         from builder.search import models
 
+        self._held = None  # (SEARCHB49, KEEP_WINNER)
         build = self.build
         groups = build.groups()
         if any(g["label"] == META_LABEL for g in groups) or len([g for g in groups if not g["fromItem"]]) >= gem_group_limit(self.build):
@@ -4284,12 +4331,14 @@ class Gems:
         if best is None:
             return False
         snap = takeback_snapshot(build)  # (SEARCH66: an exact take-back)
-        added = build.set_group(gems=best[1], label=META_LABEL, fullDPS=True)
+        added = None
+        if not self._put_held(_held_key(best[1], META_LABEL)):
+            added = build.set_group(gems=best[1], label=META_LABEL, fullDPS=True)
+            if self.resolve is not None:
+                self.resolve()
         self.meta_shortlist = None  # a new group: its supports get a full sweep
-        if self.resolve is not None:
-            self.resolve()
         if build.worse(before):
-            if snap is not None:
+            if snap is not None or added is None:
                 build.restore(snap)
                 return False
             build.remove_group(added["index"])
@@ -5062,6 +5111,7 @@ class Gems:
         Freeze; Bloodhound's adds nothing PoB counts. Any button must fit the cap."""
         from builder.search import models
 
+        self._held = None  # (SEARCHB49, KEEP_WINNER)
         build = self.build
         if clock.now() > deadline or self.build.main_group() is None:
             return False
@@ -5124,12 +5174,13 @@ class Gems:
         if best is None:
             return False
         place = best[1]
-        if "index" in place:
-            build.set_group(index=place["index"], gems=place["gems"])
-        else:
-            build.set_group(gems=place["gems"], label=MARK_LABEL)
-        if self.resolve is not None:
-            self.resolve()
+        if not self._put_held(_place_key(place)):
+            if "index" in place:
+                build.set_group(index=place["index"], gems=place["gems"])
+            else:
+                build.set_group(gems=place["gems"], label=MARK_LABEL)
+            if self.resolve is not None:
+                self.resolve()
         self.left_out.pop(place["gems"][-1]["name"], None)
         return build.score > before + EPSILON
 
@@ -5141,6 +5192,7 @@ class Gems:
         on, so only a ranking); the best MIRAGE_TRIALS get a real trial."""
         from builder.search import models
 
+        self._held = None  # (SEARCHB49, KEEP_WINNER)
         build = self.build
         if clock.now() > deadline or build.main_group() is None:
             return False
@@ -5196,12 +5248,13 @@ class Gems:
             self.left_out[meta] = "tried: no ranged Attack in a Mirage scored better (or none fits the Spirit left)"
             return False
         place = best[1]
-        if "index" in place:
-            build.set_group(index=place["index"], gems=place["gems"])
-        else:
-            build.set_group(gems=place["gems"], label=MIRAGE_LABEL)
-        if self.resolve is not None:
-            self.resolve()
+        if not self._put_held(_place_key(place)):
+            if "index" in place:
+                build.set_group(index=place["index"], gems=place["gems"])
+            else:
+                build.set_group(gems=place["gems"], label=MIRAGE_LABEL)
+            if self.resolve is not None:
+                self.resolve()
         self.left_out.pop(meta, None)
         return build.score > before + EPSILON
 
@@ -5268,6 +5321,7 @@ class Gems:
         the search doesn't use Warcries yet."""
         from builder.search import models
 
+        self._held = None  # (SEARCHB49, KEEP_WINNER)
         build = self.build
         name = models.FEROCIOUS_ROAR
         if (clock.now() > deadline or build.main_group() is None or self.conditions is None
@@ -5288,9 +5342,10 @@ class Gems:
             self.left_out[name] = ("tried: its button doesn't fit the cap" if score is None
                                    else "tried: no gain (no Talisman, or its Rage and Armour Break don't pay for the time it takes)")
             return False
-        build.set_group(gems=place["gems"], label=ROAR_LABEL)
-        if self.resolve is not None:
-            self.resolve()
+        if not self._put_held(_place_key(place)):
+            build.set_group(gems=place["gems"], label=ROAR_LABEL)
+            if self.resolve is not None:
+                self.resolve()
         self.left_out.pop(name, None)
         return build.score > before + EPSILON
 
@@ -5298,6 +5353,7 @@ class Gems:
         """Score a Mark placement for real (commit, resolve, read, undo); None if its buttons go over the cap."""
         build = self.build
         snap = takeback_snapshot(build)  # (SEARCH66: the trial ends restored, not re-settled from its own state)
+        base = build.score
         if "index" in place:
             old = next(g for g in build.groups() if g["index"] == place["index"])
             old_gems = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in old["gems"]]
@@ -5308,6 +5364,7 @@ class Gems:
             self.resolve()
         score = build.score if cap is None or len(self.buttons()) <= cap else None
         if snap is not None:
+            self._hold(_place_key(place), base, score)
             build.restore(snap)
             return score
         if "index" in place:
@@ -5357,6 +5414,7 @@ class Gems:
         (it would count the spell as cast by hand) or the Energy model gives it no triggers."""
         build = self.build
         snap = takeback_snapshot(build)  # (SEARCH66: the trial ends restored, not re-settled from its own state)
+        base = build.score
         added = build.set_group(gems=gems, label=META_LABEL, fullDPS=True)
         if self.resolve is not None:
             self.resolve()
@@ -5368,6 +5426,7 @@ class Gems:
         triggered = triggered and bool(rates) and max(rates) >= META_MIN_RATE
         score = build.score if triggered else None
         if snap is not None:
+            self._hold(_held_key(gems, META_LABEL), base, score)
             build.restore(snap)
             return score
         build.remove_group(added["index"])

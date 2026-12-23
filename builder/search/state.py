@@ -383,9 +383,18 @@ SETTLES_KEPT = 4  # (the last settles whose mean is the price: a settle's time d
 TRIAL_GRACE = 5.0  # (LOW, a time bound: how far past its step's end a trial already begun may run before it is cut)
 
 
-def note_settle(build: Any, seconds: float) -> None:
-    """One settle's seconds, for settle_price."""
+def note_settle(build: Any, seconds: float, changed: bool = True) -> None:
+    """One settle's seconds, for settle_price. One that changed nothing says nothing of a trial's (POE2T37390: four of 0.3-3.7 s, inside
+    the skill choice, hid the 12 s one before them), so it is kept only until one that did."""
     log = getattr(build, "settle_log", None)
+    if log is not None and (changed or not log):
+        log.append(max(0.0, seconds))
+        del log[:-SETTLES_KEPT]
+
+
+def note_trial(build: Any, seconds: float) -> None:
+    """One whole resolve's seconds (the settle, then the main group's skill chosen again: Search.resolve), for trial_price."""
+    log = getattr(build, "trial_log", None)
     if log is not None:
         log.append(max(0.0, seconds))
         del log[:-SETTLES_KEPT]
@@ -397,12 +406,33 @@ def settle_price(build: Any) -> float:
     return sum(log) / len(log) if TRIAL_PRICED and log else 0.0
 
 
-def trials_that_fit(build: Any, seconds: float) -> int | None:
-    """How many real trials end within `seconds`, the settle that puts the build back included (None: not known, or no end)."""
-    price = settle_price(build)
+def trial_price(build: Any) -> float:
+    """What a gem trial costs now: the mean of the last whole resolves (POE2T37390: 20 s where the settle in it took 12); a settle's price
+    until one was made (0.0: neither measured)."""
+    log = getattr(build, "trial_log", None)
+    return sum(log) / len(log) if TRIAL_PRICED and log else settle_price(build)
+
+
+def trials_that_fit(build: Any, seconds: float, gems: bool = False) -> int | None:
+    """How many real trials end within `seconds` (None: not known, or no end). An item trial is a settle, and one more puts the build back;
+    `gems`: a gem trial, a whole resolve, taken back from its snapshot (Gems.trial_new_group)."""
+    price = trial_price(build) if gems else settle_price(build)
     if price <= 0 or not math.isfinite(seconds):
         return None
-    return max(0, int(seconds / price) - 1)
+    return max(0, int(seconds / price) - (0 if gems else 1))
+
+
+def tries_end(build: Any, deadline: float) -> float:
+    """When a step ending at `deadline` stops trying, so what it found can still be put in: a trial's price before the end; the middle of the
+    time left where no price is known."""
+    now, price = clock.now(), trial_price(build)
+    return max(now, deadline - 1.2 * price) if price > 0 else now + 0.5 * max(0.0, deadline - now)
+
+
+def can_resolve(build: Any) -> bool:
+    """Whether one more whole resolve ends before the step's hard stop (Build.stop_at); True where either isn't known."""
+    price, stop = trial_price(build), getattr(build, "stop_at", None)
+    return price <= 0 or stop is None or clock.now() + price <= stop
 
 
 def first_trial_fits(build: Any, limit: float) -> bool:
@@ -621,6 +651,7 @@ class Build:
         self.stop_at: float | None = None
         self.item_trial_deadline: float | None = None  # (SEARCHB27, A67-142: _rescore_model_items' extra trials)
         self.settle_log: list[float] = []  # (SEARCHB49, TRIAL_PRICED: the last settles' seconds)
+        self.trial_log: list[float] = []  # (SEARCHB49: the last whole resolves' seconds)
         self.trials_unpaid = self.trials_cut = 0  # (SEARCHB49: real trials left out for their price / cut at their step's end)
         # (PERF191 row 3, inner.PROMISE) finalize's time promise: past it EVERY evaluation raises OutOfTime (not once, as
         # stop_at), so a step that catches one stop and goes on still ends; the promise clears it and delivers its mark
@@ -1754,7 +1785,7 @@ class Build:
         "reassume", "rescored", "close_rescored", "close_seconds", "model_gem", "gem_settle", "gem_rescored",
         "gem_rescore_restores", "gem_rescore_log", "gem_rescore_seconds", "judge_seconds", "judge_log", "judge_settle",
         "judge_keeps", "judge_fit", "_gem_trial", "uptime_whatif", "uptime_whatif_fields", "_uptime_reweigh", "stopped",
-        "_model_texts", "stop_at", "item_trial_deadline", "promise_end", "settle_log", "trials_unpaid", "trials_cut"})
+        "_model_texts", "stop_at", "item_trial_deadline", "promise_end", "settle_log", "trial_log", "trials_unpaid", "trials_cut"})
     # Set later but not model values: restore's own field, and flasks.fight_length's cache keyed on the PoB state (kept
     # across a restore: an entry for another state is never read for this one)
     CARRY_SKIP = frozenset({"recovery_main_hits", "_stock_fights"})

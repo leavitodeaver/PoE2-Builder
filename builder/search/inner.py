@@ -86,7 +86,7 @@ from builder.search.objective import (
 )
 from builder.search.skeletons import NoMainSkill, Skeleton, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
-from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, note_settle, quiet_build, settle_price
+from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, note_settle, note_trial, quiet_build, settle_price, trial_price, tries_end
 from builder.search.tree import Tree
 from builder.search import tree as tree_module  # (SEARCHB35: MANA_FIRST_REJUDGE)
 from builder.search.usage import ANCESTRAL_BOND, Usage
@@ -3172,7 +3172,7 @@ class Search:
             # (PERF190 row 2: SETTLE_NOISE_CHANGED) only numbers moved, within noise: no caller re-settles or re-chooses
             changed = False
             self.settle_noise = getattr(self, "settle_noise", 0) + 1
-        note_settle(self.build, clock.now() - began)  # (SEARCHB49: what a real trial costs, state.TRIAL_PRICED)
+        note_settle(self.build, clock.now() - began, changed)  # (SEARCHB49: what a real trial costs, state.TRIAL_PRICED)
         return changed
 
     def _noise_reading(self) -> tuple:
@@ -6196,7 +6196,7 @@ class Search:
     def resolve(self) -> bool:
         """Conditions and assumptions follow the build; if either changed (e.g. a Remnant or Frenzy
         Charge source arrived), the main group's calculated skill and stat set are chosen again."""
-        changed = self.settle()
+        began, changed = clock.now(), self.settle()
         if changed and not self.gems.scouting:  # (a scouting trial's flip: no new choice, Gems.scouting)
             # (SETTLE1: gems.SETTLED_INCUMBENT) the build was just settled for the skill / stat set calculated now
             self.gems.settled_choice = True
@@ -6204,6 +6204,7 @@ class Search:
                 self.gems.choose_active_skill()
             finally:
                 self.gems.settled_choice = False
+            note_trial(self.build, clock.now() - began)  # (SEARCHB49: what a gem trial costs, state.trial_price)
         return changed
 
     def choose_distance(self) -> bool:
@@ -10543,25 +10544,35 @@ def _bounded(search: "Search", deadline: float, phase: str, fn, *args) -> bool |
         build.stop_at, build.stopped = None, stopped
 
 
-def half_way(deadline: float) -> float:
-    """(SEARCHB49) The middle of the time from now to `deadline`."""
-    now = clock.now()
-    return now + 0.5 * max(0.0, deadline - now)
+# (SEARCHB49; POE2T37298 / 37390, THE USER's Ice Shot request: 110 Spirit unspent) Spare Spirit costs nothing but the time to try: the step
+# gets the time of SPIRIT_TRIALS real trials of this build (state.trial_price: 20 s there, in a window of 28) and SPIRIT_WHATIFS for
+# its what-ifs, from what the finish has over its required steps. Where not even one trial fits, it starts none and says so
+SPIRIT_TRIALS = 2.4  # (LOW, a search-effort setting: two trials, and the slack state.tries_end keeps)
+SPIRIT_WHATIFS = 3.0
 
 
-def spend_spirit_round(search: "Search", seconds: float, trace: list) -> None:
+def spend_spirit_round(search: "Search", seconds: float, trace: list, room: float = 0.0) -> float:
     """(FINALIZE1) Unreserved Spirit over the spare floor: the persistent step (Gems.persistent_round, as
     Gems.optimize_persistent runs it, each round kept as it ends) within `seconds`, under the hard stop (_bounded). Sets
-    search.spirit_stop: "time" (cut), "no gain" (it ran to its end) or "spent" (nothing to spend)."""
+    search.spirit_stop: "time" (cut), "no gain" (it ran to its end) or "spent" (nothing to spend). `room`: the seconds it may take in
+    all where `seconds` is too short for SPIRIT_TRIALS. Returns what it took past `seconds`."""
     from builder.pob.pool import Cancelled
 
     unreserved, floor = _spare_spirit(search)
     if unreserved <= floor:
         search.spirit_stop = "spent"
-        return
+        return 0.0
+    given, price = seconds, trial_price(search.build)
+    seconds = max(seconds, min(SPIRIT_TRIALS * price + SPIRIT_WHATIFS, room))
     if seconds <= 1.0:
-        return
-    deadline = clock.now() + seconds
+        return 0.0
+    if price > seconds:
+        search.spirit_stop = "time"
+        trace.append([f"unspent spirit ({unreserved:.0f} unreserved; one trial takes {price:.0f} s here, it had {seconds:.0f} s: none started)",
+                      round(search.build.score, 4)])
+        return 0.0
+    started = clock.now()
+    deadline = started + seconds
     search.spirit_stop = "no gain"
     try:
         search.weigh_uptimes()
@@ -10569,18 +10580,22 @@ def spend_spirit_round(search: "Search", seconds: float, trace: list) -> None:
             if deadline - clock.now() <= 1.0:
                 search.spirit_stop = "time"
                 break
-            # (SEARCHB49: half its time to try, the rest to put in what it found)
-            gained = _bounded(search, deadline, "unspent spirit", search.gems.persistent_round, half_way(deadline))
+            # (SEARCHB49: no further try that leaves no time to put in what it found)
+            gained = _bounded(search, deadline, "unspent spirit", search.gems.persistent_round, tries_end(search.build, deadline))
             if gained is None:
                 search.spirit_stop = "time"
                 break
             if not gained:
+                if getattr(search.gems, "spirit_unpaid", False):
+                    search.spirit_stop = "time"
                 break
             search.weigh_uptimes()
     except Cancelled:
         search.spirit_stop = "time"
-    trace.append([f"unspent spirit ({unreserved:.0f} -> {_spare_spirit(search)[0]:.0f} unreserved)",
+    trace.append([f"unspent spirit ({unreserved:.0f} -> {_spare_spirit(search)[0]:.0f} unreserved"
+                  + (f"; a trial takes {trial_price(search.build):.0f} s here, stopped by the time" if search.spirit_stop == "time" else "") + ")",
                   round(search.build.score, 4)])
+    return max(0.0, clock.now() - started - max(0.0, given))
 
 
 def spent_spirit_row(search: "Search", line_resume: str | None) -> dict | None:
@@ -10661,6 +10676,10 @@ def finalize_sweep_end(deadline: float, hard: "FinalizeClock", tail: float) -> f
 # time is the finish's own, never the tail's: at most BARE_GEAR_SECONDS a slot, inside what the hard end leaves once the
 # required last steps are paid. A build whose gear is all real: no call, no change. POE2_SEARCH_FINISH_BARE_GEAR=0: as before.
 FINISH_BARE_GEAR = os.environ.get("POE2_SEARCH_FINISH_BARE_GEAR", "1") != "0"
+# (SEARCHB49; POE2T37390) The rares go on by what-if alone, so the build was handed on unsettled, and the next step's first real trials were
+# all credited with the settle itself: three persistent skills, "+0.50 to +0.59" each on the Ice Shot build. It settles once here, and
+# what follows is compared with a settled build. POE2_SEARCH_BARE_GEAR_SETTLED=0: as before
+BARE_GEAR_SETTLED = os.environ.get("POE2_SEARCH_BARE_GEAR_SETTLED", "1") != "0"
 BARE_GEAR_SECONDS = 6.0  # (LOW, a search-effort setting: quick_gear's 4 s to build a rare, and its what-if)
 
 
@@ -10689,6 +10708,8 @@ def bare_gear_round(search: "Search", room: float, trace: list) -> float:
 
     try:
         kept_stop(search, end + LEFTOVER_GRACE, "bare gear", fill)
+        if filled and BARE_GEAR_SETTLED:
+            kept_stop(search, max(end, started + room) + LEFTOVER_GRACE, "bare gear", search.settle)
         search.weigh_uptimes()
     except Cancelled:
         pass
@@ -10878,7 +10899,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             if window == planned:
                 window += took
                 deadline += took
-            spend_spirit_round(search, window - clock.now(), trace)
+            planned = window
+            took = spend_spirit_round(search, window - clock.now(), trace, tree_spend_room(hard.end, tail, fill_cost) - polish_seconds)
+            if window == planned:  # (SEARCHB49: what it took past its window, as the bare gear)
+                window += took
+                deadline += took
             spend_jewels_round(search, window - clock.now(), trace)
         except Cancelled:
             pass
