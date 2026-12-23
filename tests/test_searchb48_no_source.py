@@ -111,6 +111,13 @@ def read(damage, main=True, full=True, skill="Ice Shot"):
     return trial_pick.reading([skill], final, GEMS, presses, set(), {"groups": [group], "damage": damage})
 
 
+def test_a_build_whose_every_source_is_excluded_scores_0_too():
+    """An explosion that needs enemies to die (Fiery Death) is all of its Full DPS: the main skill doesn't stand in for it."""
+    stats = {"FullDPS": 1000.0, "CombinedDPS": 60.0, "SkillDPS": [{"name": "Fiery Death", "dps": 1000.0, "count": 1}]}
+    assert scorer(on_death={"Fiery Death"}).dps(stats) == 0.0
+    assert scorer(on_death={"Fiery Death"}).dps({**stats, "FullDPS": None}) == pytest.approx(60.0)
+
+
 def test_a_required_damage_skill_none_of_the_damage_comes_from_fails():
     why = read({"Ice Shot": 0.0})["unused"]["Ice Shot"]
     assert why == "none of the boss damage comes from it (its sources add up to 0)"

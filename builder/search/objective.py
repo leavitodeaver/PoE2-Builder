@@ -1549,8 +1549,9 @@ class Objective:
             full = number(stats.get("FullDPS"))
             if full > 0:
                 full = no_residue(full + self.rescaled(stats) - self.excluded(stats)[0] - main_dps(stats) * self.busy(), full)
-            if full > 0 or nothing_counted(stats):  # (SEARCHB48: no source, no damage)
-                return (max(full, 0.0) + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
+            if stats.get("FullDPS") is not None:  # (SEARCHB48: a Full DPS of 0 stands, PoB's own or once what can't hit
+                # a lone boss is off: nothing_counted's note)
+                return (full + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
         main = main_dps(stats) * self.main_cull(stats) * self.main_entry_scale() * self.walk_main()
         # (TIME1) the player-time ledger's share for the main skill (models.MAIN_TIME: its time lines added, the pressed
         # side skills and the busy already in it), else the busy alone as before
