@@ -10939,12 +10939,12 @@ def last_look_step(search: "Search", half: str, hard: "FinalizeClock", owe: floa
     snap, cut = build.snapshot(), False
     try:
         if half == "supports":
-            _, cut = kept_stop(search, end + LIGHT_GRACE, "last look: supports", last_look.main_supports, end)
+            _, cut = kept_stop(search, end + LIGHT_GRACE, "last look: supports", last_look.main_supports, search, end)
             text = last_look.told_supports(getattr(search, "last_look_supports", None))
         else:
             gained: Any = True
             while gained and not cut:
-                gained, cut = kept_stop(search, end + LIGHT_GRACE, "last look: passives", last_look.dead_passives, end)
+                gained, cut = kept_stop(search, end + LIGHT_GRACE, "last look: passives", last_look.dead_passives, search, end)
             text = last_look.told(getattr(search, "last_look_rows", None) or [])
     except Cancelled:
         return

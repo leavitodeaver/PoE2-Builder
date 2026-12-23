@@ -191,11 +191,32 @@ def test_the_empty_slots_get_their_item_whatever_the_time(monkeypatch, always, r
     assert ("no time for them" in trace[0][0]) is not filled
 
 
+@pytest.mark.parametrize("half", ["supports", "passives"])
+def test_both_halves_run_through_the_finishs_own_step_and_stop(monkeypatch, half):
+    """(POE2T37631) The real Search.step and kept_stop: a stand-in for them hid that the step was handed too few arguments."""
+    monkeypatch.delenv("POE2_SEARCH_COARSE_FILL", raising=False)
+    search = a_search()
+    build = search.build
+    build.evals, build.stop_at, build.stopped, build.objective = 0, None, False, SimpleNamespace(deficits=lambda stats: [])
+    search.timing, search.overrun, search.deadline = {}, {}, None
+    search.step = lambda phase, fn, *args: inner.Search.step(search, phase, fn, *args)
+    looked = []
+    search.gems = SimpleNamespace(supports_group=lambda groups, meta: {"index": 1, "enabled": True},
+                                  _fill_dead=lambda index, meta, kind, entry, deadline: looked.append(index) or False)
+    build.groups = lambda: [{"index": 1, "gems": [{"name": "Ice Shot"}]}]
+    trace = []
+    inner.last_look_step(search, half, SimpleNamespace(before=lambda owe: clock.now() + 300), 0, trace)
+    if half == "supports":
+        assert looked == [1] and trace[0][0] == "last look, main supports: each one counts" and search.gems.dead_checked[0] == 1
+    else:
+        assert build.nodes >= {1, 4, 6, 7} and trace[0][0].startswith("last look, passives: 3 gave nothing, placed again +0.6000")
+
+
 def test_the_last_look_gets_its_least_when_no_time_is_left(monkeypatch):
     seen = []
 
     def stop(search, end, phase, fn, *args):
-        seen.append(round(args[0] - clock.now()))
+        seen.append(round(args[-1] - clock.now()))
         return False, False
 
     monkeypatch.setattr(inner, "kept_stop", stop)
