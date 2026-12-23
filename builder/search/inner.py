@@ -3778,8 +3778,9 @@ class Search:
         if not START_PRESS or not PRESS_ROUND or not (required or meters):
             return []
         choices, rate = press_choices(self.build), min(r for r in PRESS_RATES if r > 0)
-        found = {name: row for name, row in self.press_candidates().items() if name not in choices and duration_press_floor(row) <= 0}
         own_meter = {*GLORY_SKILLS, *GLORY_FROM_LIFE} - set(GLORY_MAIN_ONLY)
+        rows = self.granted_press_rows(required, own_meter if meters else ())
+        found = {name: row for name, row in rows.items() if name not in choices and duration_press_floor(row) <= 0}
         put, busy = [], 0.0
         for name, row in sorted(found.items(), key=lambda kv: (press_action(kv[1]), kv[0])):
             base = (press_group_split(name) or (name,))[0]
@@ -3795,6 +3796,26 @@ class Search:
             self.press_rows = {**self.press_rows, **{n: {**self.press_rows.get(n, {}), "row": found[n]} for n in put}}
             setattr(self.build.objective, PRESS_CHOICES, {**choices, **{n: rate for n in put}})
         return sorted(put)
+
+    def granted_press_rows(self, required: set[str], more: Any = ()) -> dict[str, dict]:
+        """press_candidates with the skills of `required` and `more` an item or the ascendancy grants among them, as far as the button cap
+        has room, the required ones first. Such a skill is no button until something presses it (constraints.item_skill_used), so a
+        build read from a code never had its Archon of Chayula among the skills to press (POE2T37395 / 37381)."""
+        build, used = self.build, set(getattr(self.build, gems_module.USED_ITEM_SKILLS, None) or ())
+        buttons = self.gems.buttons()
+        granted = {g["name"] for group in build.groups() if group.get("fromItem") and group.get("enabled") is not False and not group.get("main")
+                   for g in group.get("gems") or [] if g.get("enabled", True) and not g.get("support")}
+        wanted = sorted((granted & {*required, *more}) - set(buttons), key=lambda n: (n not in required, n))
+        cap = getattr(getattr(self.ctx, "request", None), "max_buttons", None)
+        if cap is not None:
+            wanted = wanted[:max(cap - len(buttons), 0)]
+        if not wanted:
+            return self.press_candidates()
+        setattr(build, gems_module.USED_ITEM_SKILLS, {*used, *wanted})
+        try:
+            return self.press_candidates()
+        finally:
+            setattr(build, gems_module.USED_ITEM_SKILLS, used)
 
     def required_press(self, found: dict[str, dict], deadline: float) -> list[str]:
         """(SEARCHB48: REQUIRED_PRESS's note) Each required damage skill the chosen rates leave unused, pressed at the best rate

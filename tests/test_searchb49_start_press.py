@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from builder.search import inner
+from builder.search import gems, inner
 
 from tests.test_press_round import BOLT, MAIN, MARK, FakeBuild, fake_search
 
@@ -45,6 +45,33 @@ def test_a_setup_starts_with_what_the_request_requires_pressed():
     assert chosen(search) == {MARK: 0.25}
     assert search_for([GLORY]).start_presses() == [GLORY]
     assert search_for().start_presses() == []
+
+
+def granted_search(required=(), cap=None):
+    """The Archon granted by the ascendancy, as in THE USER's own code: no button until something presses it (Gems.buttons)"""
+    search = search_for(required)
+    build = search.build
+    next(g for g in build.groups_list if g["index"] == 4)["fromItem"] = True
+    search.ctx.request.max_buttons = cap
+    search.gems.buttons = lambda: [n["name"] for g in build.groups_list for n in g["gems"]
+                                   if g["enabled"] and (not g.get("fromItem") or n["name"] in gems.pressed_item_skills(build))]
+    return search
+
+
+def test_a_skill_the_ascendancy_grants_starts_pressed_too():
+    """(POE2T37395: the Archon was left out, 57,880 DPS)"""
+    search = granted_search()
+    assert GLORY not in search.press_candidates()
+    assert search.start_presses(meters=True) == [GLORY] and chosen(search) == {GLORY: 0.25}
+    assert GLORY in search.gems.buttons() and not search.build.used_item_skills  # (its own press makes it a button now)
+    search.press_sync()
+    assert chosen(search) == {GLORY: 0.25}
+    assert granted_search([GLORY]).start_presses() == [GLORY] and granted_search().start_presses() == []
+
+
+def test_a_granted_skill_starts_pressed_only_where_the_button_cap_has_room():
+    assert granted_search([GLORY], cap=4).start_presses() == [GLORY]  # (the main skill, the Mark, the Bolt)
+    assert granted_search([GLORY], cap=3).start_presses() == []
 
 
 def test_a_rate_already_chosen_is_left_alone():
