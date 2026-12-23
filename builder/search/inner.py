@@ -499,6 +499,12 @@ SETTLE_NOISE_CHANGED = os.environ.get("POE2_SEARCH_SETTLE_NOISE_CHANGED", "1") !
 # reweigh after every put, a new build each time, and the key's export would only add cost there. A weighing with no
 # part-time effect to weigh is not remembered (nothing to save). POE2_SEARCH_WEIGH_REUSE=0: every weighing afresh.
 WEIGH_REUSE = os.environ.get("POE2_SEARCH_WEIGH_REUSE", "1") != "0"
+# (SEARCHB49; POE2T37322 / 37372, THE USER's own request from their code) A line started from a pasted build reads each part-time effect
+# (switched off, settled, on again, settled) in its first settle, then weighed the very same build and read them all again: eight
+# effects, 381 processor s a time, in a probe meant to last 24. A weighing right after such readings, or after another weighing,
+# with nothing committed, restored or chosen since and the same DPS, takes them as read; the floors and the shared corrections are
+# still made. POE2_SEARCH_RATIOS_ONCE=0: read again, as before
+RATIOS_ONCE = os.environ.get("POE2_SEARCH_RATIOS_ONCE", "1") != "0"
 # (PERF190 round 3 row 1) THE USER's finish pass weighed one build twice (POE2T35466: conditions_round's weighing, then
 # the pass's "uptimes" step, 57 s, every effect's ratio the same to 6 decimals) and the reuse missed: the settles in
 # between (follow_uptimes) had put their own estimate in the factors, and the build's exportXml read in its other form.
@@ -6162,6 +6168,7 @@ class Search:
         effects = _part_time(self)
         live = {var: up for var, (up, _) in effects.items()}
         missing = [var for var in sorted(live) if var not in cache]
+        self._ratios_at = getattr(self, "_ratios_at", None) if not missing else None  # (RATIOS_ONCE)
         if missing:
             on = _models_at_rest(self)
             on_stats = dict(self.build.stats)
@@ -6192,6 +6199,8 @@ class Search:
         if factor != objective.uptime_factor or floor_deltas != objective.floor_deltas:
             objective.uptime_factor, objective.floor_deltas = factor, floor_deltas
             self.build.score = objective.score(self.build.stats)
+        if missing and len(missing) == len(live):  # (RATIOS_ONCE: every one of them was read just now, on this build)
+            self._ratios_at = _ratio_state(self)
 
     def resolve(self) -> bool:
         """Conditions and assumptions follow the build; if either changed (e.g. a Remnant or Frenzy
@@ -6552,6 +6561,7 @@ class Search:
             if self._weigh_reuse():  # (PERF190 round 2 row 2: nothing moved past noise since the last one)
                 return
             start_key = self._weigh_now if self._weigh_now is not None else self._weigh_key()  # (round 3: WEIGH_KEYS)
+        known = _ratios_known(self)  # (SEARCHB49, RATIOS_ONCE)
         objective.uptime_factor, objective.floor_deltas = 1.0, []
         objective.flask_uptime_factor = 1.0  # (FINALIZE11: flasks.FIGHT_FLASK_ONCE, the flask / charm slots' part)
         self.uptime_rows, self.uptime_cache, self.uptime_floor = [], {}, {}
@@ -6568,7 +6578,12 @@ class Search:
             for var, (up, info) in sorted(effects.items()):
                 if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise: no weighing)
                     continue
-                ratio, deltas, off_stats = _without(self, var, info, on_stats, on)
+                if var in known:  # (RATIOS_ONCE)
+                    ratio, deltas = known[var]
+                    off_stats = {**on_stats, **{k: number(on_stats.get(k)) + d for k, d in deltas.items()}}
+                    self.ratios_reused = getattr(self, "ratios_reused", 0) + 1
+                else:
+                    ratio, deltas, off_stats = _without(self, var, info, on_stats, on)
                 self.uptime_cache[var] = (ratio, deltas)
                 share = 1.0 if info.get("in_stats") else up + (1.0 - up) * bounded_ratio(ratio)  # (LEDGER_VAR: in PoB's stats)
                 factor *= share
@@ -6600,6 +6615,7 @@ class Search:
         # (SEARCH52; RAMP2's ask, the manager 1 Dec 00:19) the last WEIGHED headline, for fight_ramp.real_fight: at its
         # evidence step objective.dps holds no part-time weighing yet (RAMP1's gap: 2b75e read 184,496 vs 140,630)
         self.build.weighed_dps = objective.dps(self.build.stats)
+        self._ratios_at = _ratio_state(self) if effects else None  # (SEARCHB49, RATIOS_ONCE)
         if reuse:
             self._weigh_mark(effects, start_key, on if effects else None)
 
@@ -7946,6 +7962,25 @@ def _note_cycle(search: Any, one: tuple[float, dict], two: tuple[float, dict], k
             "basis": (f"each recalculation flipped the build between {d1:,.0f} and {d2:,.0f} DPS, so it never settles; the "
                       f"lower is kept (no overcount; now {kept:,.0f}). What flips: {what}"),
             "confidence": "LOW"}
+
+
+def _ratio_state(search: Any) -> tuple | None:
+    """(SEARCHB49, RATIOS_ONCE) What the part-time effects' readings were made on: the build's commits and restores, the search's
+    choices (settle_shape) and the DPS with every effect on. None for a stand-in without them."""
+    build = search.build
+    if not RATIOS_ONCE or not callable(getattr(search, "settle_shape", None)) or getattr(build, "commits", None) is None:
+        return None
+    on = build.objective.dps(build.stats) / max(build.objective.uptime_factor, 1e-9)
+    return build.commits, getattr(build, "restores", 0), search.settle_shape(), on
+
+
+def _ratios_known(search: Any) -> dict[str, tuple[float, dict]]:
+    """(SEARCHB49, RATIOS_ONCE) The readings follow_uptimes or the last weighing made, when nothing has changed since; {} otherwise."""
+    at = getattr(search, "_ratios_at", None)
+    now = _ratio_state(search) if at is not None else None
+    if now is None or at[:3] != now[:3] or abs(at[3] - now[3]) > EPSILON * abs(at[3]):
+        return {}
+    return dict(search.uptime_cache)
 
 
 def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tuple[float, dict, dict]:
