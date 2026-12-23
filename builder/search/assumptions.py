@@ -15573,6 +15573,7 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr20_cr_mods, hand_notes + gemr20_cr_notes
         gemr21_ct_mods, gemr21_ct_notes = r10_gemr1.calculated_traps_for(self, main, group, stats, forbidden)  # (GEMR21)
         hand_mods, hand_notes = hand_mods + gemr21_ct_mods, hand_notes + gemr21_ct_notes
+        hand_notes = hand_notes + r10_gemr1.no_use_left_for(self, main)  # (REL11, patch 1.0.1: Multitrap's lost use)
         gemr22_pact_mods, gemr22_pact_notes = r10_gemr1.pact_for(self, main, group, stats, forbidden, found=found,
                                                                        rows=rows)  # (GEMR22; GEMR24 A67-416: supply)
         hand_mods, hand_notes = hand_mods + gemr22_pact_mods, hand_notes + gemr22_pact_notes

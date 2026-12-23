@@ -3750,6 +3750,26 @@ def calculated_traps_factor(uses: float, detonations: float, limit: float) -> fl
     return min(1.0, max(detonations, 0.0) * max(limit, 1.0) / uses)
 
 
+def no_use_left_for(assumptions, main) -> list[dict]:
+    """(REL11, patch 1.0.1: Multitrap's "-1 to cooldown count, which can cause supported skills to be unusable if they have no
+    cooldowns available") The note for a main skill the engine reads at 0 because no Cooldown use is left
+    (engine/bridge.lua's REL11 block: its own uses + the build's come to less than one)."""
+    if main is None or not rules10.on():
+        return []
+    try:
+        lost = number(assumptions.build.call("stats", fields=["LedgerNoUsesLeft"]).get("LedgerNoUsesLeft"))
+    except Exception:  # (a stand-in build without the read)
+        return []
+    if lost <= 0:
+        return []
+    return [{"label": f"{main.name}: no Cooldown use left, it can't be used*", "value": "x0", "confidence": "MEDIUM",
+             "basis": (f"the build takes {lost:g} Cooldown use{'s' if lost != 1 else ''} off {main.name} (Multitrap, from patch "
+                       "1.0.1: \"-1 to cooldown count, which can cause supported skills to be unusable if they have no "
+                       "cooldowns available\") and that leaves none: 0 damage"),
+             "play": (f"Take that support off {main.name}, or add a Cooldown use (a Trap base with \"+1 Cooldown Use\", the "
+                      "passive \"Skills which Throw Traps have +1 Cooldown Use\").")}]
+
+
 def calculated_traps_for(assumptions, main, group, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Calculated Traps on a Trap main skill: its traps go off only when a Detonator goes off (above)."""
     from builder.preview import infiltrator

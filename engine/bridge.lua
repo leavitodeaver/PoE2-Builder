@@ -1756,6 +1756,71 @@ do
 	end
 end
 
+-- (REL11, patch 1.0.1, an OVERCOUNT from that patch on) Multitrap "now also grants -1 to cooldown count, which can cause
+-- supported skills to be unusable if they have no cooldowns available" (its notes). PoB adds the uses up (CalcOffence
+-- 1838-1841: storedUses + AdditionalCooldownUses) and still scores a skill left with none in full: Null Trap and Cluster
+-- Trap (one use each, the count above). Two parts:
+-- 1. bridge.mapCooldownCounts: a SUPPORT's cooldown-count stat PoB maps nowhere is read as AdditionalCooldownUses, by meaning:
+--    the game's trap one (trap_skill_added_cooldown_count: trap bases and a passive have it today, no support) and any id
+--    holding "cooldown_count". On 1.0.0c's data no support has an unmapped one (checked: every GrantedEffectStatSets and
+--    per-level row of game-27491293), so nothing moves there.
+-- 2. a player's skill whose own uses + the build's (trap bases' "+1 Cooldown Use", passives, supports) come to less than
+--    one, because of a negative line, can't be used: PoB's own "disabled" (its damage 0), with the reason. A trap's damage half
+--    goes by its THROW, which alone takes the support. Counted when the skill is calculated, not earlier: a trap base's
+--    line waits for the UsingTrap condition, which PoB sets after it has built the skills' lists.
+function bridge.mapCooldownCounts()
+	local mapped = { }
+	for _, effect in pairs(data and data.skills or { }) do
+		for _, set in ipairs(effect.support and effect.statSets or { }) do
+			local ids = { }
+			for _, row in ipairs(set.constantStats or { }) do ids[#ids + 1] = row[1] end
+			for _, id in ipairs(set.stats or { }) do ids[#ids + 1] = id end
+			for _, id in ipairs(ids) do
+				if type(id) == "string" and id:find("cooldown_count", 1, true) and not (set.statMap and set.statMap[id]) then
+					data.skillStatMap[id] = { { name = "AdditionalCooldownUses", type = "BASE", flags = 0, keywordFlags = 0 } }
+					mapped[#mapped + 1] = id
+				end
+			end
+		end
+	end
+	return { mapped = mapped }
+end
+function bridge.cooldownUsesLeft(activeSkill)  -- (uses left, its own); nil for a skill with no counted uses
+	local own = activeSkill and activeSkill.skillData and activeSkill.skillData.storedUses
+	if type(own) == "number" and own >= 1 and activeSkill.skillModList then
+		return own + activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "AdditionalCooldownUses"), own
+	end
+end
+do
+	local calcs = require("Modules.CalcBase")
+	if BRIDGE_DATA10 and data and data.skillStatMap and calcs and calcs.offence and not calcs.ledgerNoUsesLeft then
+		calcs.ledgerNoUsesLeft = true
+		bridge.mapCooldownCounts()
+		local offence = calcs.offence
+		calcs.offence = function(env, actor, activeSkill, ...)
+			local effect = activeSkill and activeSkill.activeEffect
+			if actor and actor == env.player and effect and effect.grantedEffect then
+				local user = activeSkill
+				local throwId = BRIDGE_DATA10.trapThrowRate and BRIDGE_DATA10.trapThrowRate[effect.grantedEffect]
+				for _, other in ipairs(throwId and actor.activeSkillList or { }) do
+					if other.socketGroup == activeSkill.socketGroup and other.activeEffect.srcInstance == effect.srcInstance
+							and other.activeEffect.grantedEffect.id == throwId then
+						user = other
+					end
+				end
+				local left, own = bridge.cooldownUsesLeft(user)
+				if left and left < 1 then
+					local flags = env.mode == "CALCS" and effect.statSetCalcs.skillFlags or effect.statSet.skillFlags
+					flags.disable = true
+					activeSkill.disableReason = string.format("No Cooldown use left (%d of its own, %d from the build)", own, left - own)
+					actor.output.LedgerNoUsesLeft = own - left
+				end
+			end
+			return offence(env, actor, activeSkill, ...)
+		end
+	end
+end
+
 -- (R10 GEM77) 1.0's own numbers for GEM's supports A-K, patched into PoB 0.5's data at load under the 1.0 rules
 -- (POE2_RULES not "0.5" when the bridge loads; a provisional value from the 1.0 notes + poe2db's 1.0 rows, 8 Dec):
 -- - Derange (1.0.0 line 1228): "No longer has Supported Skills gain an Energy Shield cost equal to your Intelligence, or

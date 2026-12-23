@@ -18,7 +18,8 @@
     which PoB maps to nothing (checked: the overlay's and vendor PoB's SkillStatMap.lua / Modules; our builder, engine and
     ledger): an OVERCOUNT of x1.43 a trap before. Counted here as 30% less Damage on the skill (the stat's value x "1% more
     Damage", -30; from patch 1.0.1 the data's -20). REL10: 1.0.1's "+2 traps thrown" adds no hit on a lone boss (one Cooldown use a
-    throw, the Traps landing far apart) and its "-1 to cooldown count" is read once its stat id is known (RE-CHECK). Real PoB: scratch/gem12 (GEM12's report).
+    throw, the Traps landing far apart); its "-1 to cooldown count" is read from the gem's stat by engine/bridge.lua's REL11
+    block (a trap left with no use reads 0). Real PoB: scratch/gem12 (GEM12's report).
   sources: ["data/pob-data-1_0/game-27404403/Data/Skills/sup_dex.lua (SupportMultiTrapPlayer)",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1748-1755 (TrapThrowCount; 1 on a cooldown)"]
   test_in_game: "A trap with and without Multitrap on a dummy: each trap's hit about 30% lower with it."
