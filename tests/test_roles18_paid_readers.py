@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from builder.search import models
+from builder.preview import covenant
+from builder.search import conditions, models
 from builder.search.flasks import Charges, perfect_timing_rates, trigger_rate
 
 TEXT = "Used when you release a skill with Perfect Timing"
@@ -41,3 +42,15 @@ def test_a_perfect_timing_charm_reads_the_mains_paid_releases():
     rows = {2: {"index": 2, "name": "Snipe", "speed": 1.5, "cooldown": 4.0, "repeats": 1.0}}
     nothing = perfect_timing_rates(build_of(rows, main_cost_cut=0.0), gain, [2])  # (none paid: the side skill's are read)
     assert trigger_rate(TEXT, nothing)[0] == pytest.approx(0.25)
+
+
+def test_beidats_tribute_is_spent_by_the_spells_the_mana_pays_for(monkeypatch):
+    """An UNDERCOUNT: a side Spell the Mana pays a quarter of took Beidat's stacks from the main one as if cast in full."""
+    monkeypatch.setattr(conditions, "all_gems", lambda ctx: {"Spark": {"skillTypes": ["Spell"]},
+                                                             "Comet": {"skillTypes": ["Spell"]}})
+    rows = {2: {"index": 2, "name": "Comet", "speed": 1.0}}
+    groups = [{"index": i, "gems": [{"name": n}]} for i, n in enumerate(("Spark", "Comet"), 1)]
+    main = SimpleNamespace(name="Spark", group=1)
+    for fits, casts in (({}, 0.8), ({"Comet": 0.25}, 0.2)):
+        b = build_of(rows, {"Comet": 0.8}, fits=fits, ctx=None, groups=lambda: groups)
+        assert covenant.side_spell_casts(b, main)[0] == pytest.approx(casts)
