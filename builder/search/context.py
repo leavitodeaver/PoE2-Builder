@@ -31,6 +31,7 @@ from builder.request.schema import BuildRequest, DefenceStyle, GearTier
 from builder.search import alloys, anoints, base_variants, cultivated, desecrated, essences, granted_rolls, influence
 from builder.search import unique_line_variants  # (ITEMS17: one-of-N optional unique lines)
 from builder.search import pool_uniques  # (ITEMS19: uniques rolling a few lines from a pool)
+from builder.search import afford  # (ITEMS30: a unique the budget can't pay for)
 
 SUPPORT_SLOTS = 5  # support sockets on a fully socketed skill gem
 MAX_GEM_GROUPS = 9  # non-item gem groups the game allows before any "additional Skill Slot" source
@@ -1009,6 +1010,7 @@ class Context:
         if len(found) > 1 and SOURCE_THE_BUILD_HAS:
             named, worn = self.named_uniques, self.pasted_uniques
             found.sort(key=lambda s: 0 if s[0] == "unique" and s[1] in named else 1 if s[0] == "passive"
+                       else 4 if afford.too_dear(self, s[1])  # (ITEMS30, D45: one the budget can pay for comes first)
                        else 2 if s[1] in worn else 3)  # (a stable sort: the list's order within each)
         return found
 
@@ -1140,6 +1142,12 @@ class Context:
         return lines[:at + 1] + [f"Quality: {QUALITY}"] + lines[at + 1:]
 
     def unique_price(self, name: str) -> tuple[float | None, str] | None:
+        """market_price within the budget; None when it costs more (not offered)."""
+        priced = self.market_price(name)
+        return None if priced is not None and priced[0] is not None and priced[0] > self.price_cap else priced
+
+    def market_price(self, name: str) -> tuple[float | None, str] | None:
+        """A unique's (price, confidence) whatever the budget; None when no price is known."""
         if self.ssf:
             return None, "ssf"
         entry = self.unique_prices.get(name)
@@ -1152,8 +1160,6 @@ class Context:
         if not entry:
             return None
         divine, listings = entry
-        if divine > self.price_cap:
-            return None
         confidence = "unknown" if listings is None else "high" if listings >= 20 else "medium" if listings >= 5 else "low"
         return divine, confidence
 
@@ -1259,18 +1265,32 @@ class Context:
         return named
 
     def unique_option(self, name: str) -> ItemOption | None:
-        """A specific unique (required by the request), affordable or not."""
+        """A specific unique (required by the request, or the source of a setup's skill), affordable or not: at its real
+        price, or at None with afford.NO_PRICE. (ITEMS30, FRESH1 D45) One over the budget had no price here, which Build.spent
+        counts as 0, so it was free; afford.too_dear keeps the search from setting a build up around such a one by itself."""
         for unique in self.data.uniques:
             if unique["name"] == name:
                 base = self.bases_by_name.get(unique["base"])
                 if base is None:
                     return None
-                priced = self.unique_price(name) or (None, "over budget or unpriced")
+                priced = self.market_price(name) or (None, afford.NO_PRICE)
                 option = ItemOption(name, base["name"], base["type"], base.get("subType"),
                                     self.corrected_raw(name, unique["raw"]), True,
                                     priced[0], priced[1], (base.get("req") or {}).get("level") or 0)
                 # Required: the cheapest level the trade site sells (granted_versions), else an endgame copy
                 return min(self.granted_versions(option, capped=False), key=lambda o: (o.price or 0.0))
+        return None
+
+    def unique_cost(self, name: str) -> tuple[float | None] | None:
+        """(ITEMS30) (what unique_option's copy costs,), with None in it where no price is known; None for no such unique.
+        The price alone: the item's corrected text is 12 ms, and the open screen asks this of 130 uniques."""
+        for unique in self.data.uniques:
+            if unique["name"] == name:
+                if (base := self.bases_by_name.get(unique["base"])) is None:
+                    return None
+                option = ItemOption(name, base["name"], base["type"], base.get("subType"), unique["raw"], True,
+                                    (self.market_price(name) or (None,))[0], "", 0)
+                return (min(self.granted_versions(option, capped=False), key=lambda o: (o.price or 0.0)).price,)
         return None
 
     def granted_versions(self, option: ItemOption, capped: bool = True) -> list[ItemOption]:

@@ -1475,7 +1475,7 @@ class Gear:
         from builder.request.slot_picks import mods_by_id, paste_affixes
 
         if read.unique:
-            found = self.ctx.unique_price(read.name) or (None, "no market entry")
+            found = self.ctx.market_price(read.name) or (None, "no market entry")  # (ITEMS30: dearer than the budget isn't free)
             return (found[0], f"market ({found[1]})") if found[0] is not None else (0.0, f"unpriced: {found[1]}")
         rarity = str(read.rarity or "").upper()
         if rarity not in ("RARE", "MAGIC") or read.base not in self.ctx.bases_by_name:

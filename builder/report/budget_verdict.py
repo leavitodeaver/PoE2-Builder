@@ -11,6 +11,8 @@ holds whichever of this and rel-6's rare_flags.flag_extrapolated runs first.
 """
 from __future__ import annotations
 
+from builder.search.afford import NO_PRICE
+
 # A price the search could only guess, which may be far too low: the Budget verdict can't be a plain pass on it
 GUESSED = ("estimate (low", "extrapolated", "capped at", "unknown", "price unknown")
 
@@ -45,11 +47,28 @@ def guessed_names(result: dict) -> list[str]:
     return names
 
 
+def unpriced_names(result: dict) -> list[str]:
+    """(ITEMS30, FRESH1 D45) The result's items with no known price, which the spend counts as 0: a unique the user requires
+    that the price data doesn't list, or one their PoB code wears. Not self-found's (nothing there has a price)."""
+    return [g.get("name") or slot for slot, g in (result.get("gear") or {}).items()
+            if isinstance(g, dict) and not g.get("owned") and g.get("price") is None
+            and str(g.get("confidence") or "").startswith((NO_PRICE, "unpriced"))]
+
+
 def settle(result: dict) -> list[str]:
-    """The Budget check within budget only on guessed prices becomes a warning (ok None); the names. Idempotent."""
-    names = guessed_names(result)
+    """The Budget check within budget only on guessed prices becomes a warning (ok None); the names. Idempotent. An item with
+    no known price is said to be missing from the spend, and makes it a warning too."""
+    names, missing = guessed_names(result), unpriced_names(result)
     for check in result.get("checks") or []:
-        if check.get("label") != "Budget" or not names:
+        if check.get("label") != "Budget":
+            continue
+        if missing and "no price known for" not in (check.get("note") or ""):
+            if check.get("ok") is not False:
+                check["ok"], check["warning"] = None, True
+            check["note"] = "; ".join(x for x in (check.get("note"), f"no price known for {', '.join(missing)}: not counted "
+                                                  "here, so the build costs more than this") if x)
+            check["unpriced"] = missing
+        if not names:
             continue
         within = check.get("ok") is not False  # (True, or None from an earlier call; over budget stays a fail)
         if within:

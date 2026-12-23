@@ -121,6 +121,7 @@ def test_a_new_tool_unique_is_priced_as_the_previews(budget, ssf, offered):
     assert "Fidelio" in new_1_0_uniques() and "Elysium" in new_1_0_uniques()  # (was Benevolence: (ITEMS4, TRAIN178 merge: Benevolence is UNIQ10's builder/preview/uniques.json entry on this base, one entry per unique (the manager 18:31); ITEMS2's identical tool_uniques copy was dropped, and UNIQ10's ledger entry uniq10-chaos-incarnate models Chaos Incarnate))
     request = SimpleNamespace(budget=SimpleNamespace(divines=budget, ssf=ssf), preview_1_0=True)
     ctx = SimpleNamespace(ssf=False, unique_prices={}, request=request, price_cap=budget or 1e9)
+    ctx.market_price = lambda name: Context.market_price(ctx, name)  # (ITEMS30: unique_price reads it, within the budget)
     got = Context.unique_price(ctx, "Fidelio")
     assert (got is not None) is offered
     if got is not None:

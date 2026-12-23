@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from builder.data.rules import OFF_HAND_ITEMS, rules as game_rules
 from builder.request.constraints import main_skill as facts_main_skill, meta_socketed, presses
 from builder.request.schema import Offhand, WeaponSwap
-from builder.search import models, required_items
+from builder.search import afford, models, required_items
 from builder.search.context import Context
 
 # Weapons a spell or minion caster might hold: (item type, sub-type; "" = plain caster staff)
@@ -952,7 +952,11 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
             sources = ", ".join(sorted({s for _, s, _ in ctx.granted_by[skill]}))
             problems.append(f"{skill} is granted ({sources}) but PoB has no gem data for it, so the tool can't score it")
             continue
+        dear = afford.dear_sources(ctx, skill)  # (ITEMS30, D45: uniques over the budget, or with no price, not required)
         for kind, source, source_ascendancy in ctx.granted_by.get(skill, []):
+            if kind == "unique" and source in dear:
+                problems.append(f"{skill} comes from a unique the search won't pick by itself: {dear[source]}")
+                continue
             if kind == "passive" and source in ctx.compiled.filters.forbidden_passives:
                 problems.append(f"{skill} comes from {source}, which the request bans")
                 continue
@@ -1066,10 +1070,25 @@ def granted_candidates(ctx: Context) -> list[str]:
             continue
         if ctx.skill_source(name) is None and not base_grants(ctx, name):  # (every source banned or gone)
             continue
-        if triggered_held(ctx, name):
+        if triggered_held(ctx, name) or afford.out_of_reach(ctx, name):  # (ITEMS30, D45)
             continue
         names.append(name)
     return sorted(names)
+
+
+def dear_candidates(ctx: Context) -> dict[str, str]:
+    """(ITEMS30, D45) {skill: why} of what granted_candidates leaves out for the price of the unique that gives it."""
+    if ctx.ssf or ctx.budget == float("inf"):
+        return {}
+    out = {}
+    for name in ctx.granted_by:
+        gem = ctx.all_gems.get(name)
+        if name in ctx.gems or gem is None or gem.get("support") or "Meta" in (gem.get("skillTypes") or []) \
+                or name in ctx.compiled.filters.forbidden_gems or name in SCREEN_HELD or triggered_held(ctx, name):
+            continue
+        if (why := afford.out_of_reach(ctx, name)) and not skill_problems(ctx, name):
+            out[name] = why
+    return out
 
 
 # (SEARCHD7) Granted skills PoB types Triggered whose open-screen main rating would be a flat rate: something else
