@@ -7656,6 +7656,49 @@ function bridge.percentLifeCost(out)
 	end
 end
 
+-- (MECHR67, D102, an OVERCOUNT) A use that Repeats (Lioneye's Glare) or Echoes (Spell Echo, Zarokh's Refrain) pays its cost
+-- ONCE: "perform the part of the skill where it fires off projectiles ... multiple times in quick succession from a single
+-- use" (KeywordPopups Repeat). PoB's cost a second is Cost x Speed / Repeats (CalcOffence 6213), as if Speed counted every
+-- Repeat. It counts USES here: PoB lets Repeats into Speed only through a Cooldown's cap (3008: Repeats / Cooldown), and our
+-- models add the Repeats' hits on top of it (models.lioneye_model, spell_echo_model). So a Repeating skill paid 1/2 to 1/4
+-- of its Mana (real PoB: Comet with Spell Echo 63.7 a second where 0.49 casts x 259 Mana is 127.3). Now: Cost x uses, uses =
+-- Speed, and under a Cooldown that limits it min(its own rate, 1 / Cooldown). A trap, a mine and a crossbow's reload aren't
+-- divided by PoB (6197-6212): left alone; a totem's placements are (6204) and are put back. POE2_REPEAT_COSTS=0: as before.
+function bridge.repeatCost(activeSkill, out)
+	local repeats, speed, cooldown = out.Repeats, out.Speed, out.Cooldown
+	if type(repeats) ~= "number" or repeats <= 1 or type(speed) ~= "number" or out.EffectiveReloadTime
+			or bridge_env("POE2_REPEAT_COSTS") == "0" then
+		return
+	end
+	local set = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.statSet
+	local flags = activeSkill and activeSkill.skillFlags or (set and set.skillFlags) or { }
+	if flags.trap or flags.mine then
+		return
+	end
+	cooldown = type(cooldown) == "number" and cooldown > 0 and cooldown or nil
+	local list, was, uses = activeSkill and activeSkill.skillModList, nil, nil
+	if flags.totem then
+		local placing = type(out.TotemPlacementSpeed) == "number" and out.TotemPlacementSpeed or 0
+		uses = cooldown and placing <= 0 and 1 / cooldown or placing
+		was = uses / repeats
+	else
+		was = (cooldown and speed <= 0 and 1 / cooldown or speed) / repeats
+		uses = was * repeats
+		if cooldown and speed > 0 and not (list and list:Flag(activeSkill.skillCfg, "CooldownDoesNotLimitSkillSpeed")) then
+			local own = type(out.CastRate) == "number" and out.CastRate > 0 and out.CastRate or speed
+			uses = math.min(own, 1 / cooldown)
+		end
+	end
+	local es = list and list:Flag(nil, "EnergyShieldProtectsMana")
+	for _, res in ipairs({ "Mana", "Life", "ES", "Ward", "Soul", "Rage", "ManaPercent", "LifePercent", "WardPercent" }) do
+		local cost, key = out[res .. "Cost"], (res == "Mana" and es) and "ES" or res
+		if type(cost) == "number" and cost > 0 and out[key .. "PerSecondHasCost"] and type(out[key .. "PerSecondCost"]) == "number" then
+			out[key .. "PerSecondCost"] = out[key .. "PerSecondCost"] + cost * (uses - was)
+			out.LedgerRepeatCostUses = uses
+		end
+	end
+end
+
 function bridge.installRicochetTerrain()
 	local calcs = require("Modules.CalcBase")
 	if bridge.ricochetTerrainInstalled or not calcs or not calcs.offence then
@@ -7674,6 +7717,7 @@ function bridge.installRicochetTerrain()
 				end
 			end
 			if out then
+				bridge.repeatCost(activeSkill, out)  -- (MECHR67: before the percentage Life cost, which reads its figure)
 				bridge.percentLifeCost(out)
 			end
 			return ...
