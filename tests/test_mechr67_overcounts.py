@@ -1,11 +1,14 @@
 """MECHR67: damage that counted too high (the fresh audit's group 2), the rules without Path of Building."""
 import math
 import types
+from pathlib import Path
 
 import pytest
 
 from builder.search import models
 from builder.search.models import Skill
+
+ROOT = Path(__file__).resolve().parents[1]
 
 LIONEYE = "Repeatable Attacks with this Bow Repeat +2 times if no enemies are in your Presence"
 CHANCE = "Repeatable Attacks have 25% chance to Repeat an additional time"
@@ -206,3 +209,117 @@ def test_the_live_wordings_are_read():
             if isinstance(q, tuple) and len(q) == 2 and hasattr(q[0], "pattern") and q[1] == "bleed"]
     for text in ("20% chance to Knock Back Bleeding Enemies", "100% chance to Knock Back Bleeding Enemies with Hits"):
         assert any(q[0].search(text) for q in rows), text
+
+
+# Row 14 (the manager, 23 Dec): one stance entry serves one skill, at the presses the build gets ----------------------
+
+PROWESS = "Gladiator's Prowess"
+
+
+@pytest.fixture()
+def stance_build(monkeypatch):
+    """Prowess asked 0.5 times a second and granted 0.02 (one a Frenzy Charge), a main skill used 0.32 times a second."""
+    from builder.preview import buried
+    from builder.search import mechr1, r10_models10
+
+    row = {"name": PROWESS, "speed": 1.0}
+    monkeypatch.setattr(buried, "_uses", lambda build, main, stats, name: (0.5, "asked", row) if name == PROWESS else (0.0, "", {}))
+    monkeypatch.setattr(models, "at_main_share", lambda stats: stats)
+    monkeypatch.setattr(mechr1, "cleaving_supported", lambda build, enters: set())
+    build = types.SimpleNamespace(objective=types.SimpleNamespace(press_scales={PROWESS: 0.02}), ctx=None, lines=[])
+    monkeypatch.setattr(r10_models10, "build_lines", lambda b: b.lines)
+    return build
+
+
+def test_a_stance_is_entered_at_the_granted_presses_not_the_asked(stance_build):
+    from builder.search import assumptions
+
+    assert assumptions.stance_uses(stance_build, None, {}, PROWESS)[0] == pytest.approx(0.02)
+    stance_build.objective.press_scales = {}  # (a press charged outside the ledger keeps its own rate)
+    assert assumptions.stance_uses(stance_build, None, {}, PROWESS)[0] == pytest.approx(0.5)
+
+
+def test_a_main_that_gains_nothing_leaves_the_entry_to_the_side_channel(stance_build):
+    from builder.search import assumptions
+
+    main, stats = Skill("Tear Through Reality", group=1, attack=True), {"Speed": 0.32}
+    stance_build.side_stance_worth, stance_build.ttr_stance_worth = (0.02, 100000.0, "Cyclone"), -50000.0
+    enter, why = assumptions.stance_for_main(stance_build, main, stats)
+    assert enter == {} and "Cyclone" in why and "0.020/s" in why
+    assert assumptions.main_stance_spent(stance_build, main, stats, 0.02, 0.02, {}) == {}
+    # (worth more to the main than to the side channel: the main has it, and the side channel doesn't)
+    stance_build.ttr_stance_worth = 200000.0
+    enter, why = assumptions.stance_for_main(stance_build, main, stats)
+    assert enter[PROWESS][0] == pytest.approx(0.02) and why == ""
+    assert assumptions.main_stance_spent(stance_build, main, stats, 0.02, 0.02, {})["blood"] == pytest.approx(0.02)
+
+
+def test_a_readied_line_that_works_for_the_main_keeps_the_entry_there(stance_build):
+    from builder.search import assumptions
+
+    main, stats = Skill("Boneshatter", group=1, attack=True), {"Speed": 1.0}
+    assert assumptions.stance_for_main(stance_build, main, stats)[0] == {}
+    stance_build.lines = ["Sword Skills used from Ready Stance have 20% chance to be Echoed"]  # (not a Sword skill)
+    assert assumptions.stance_for_main(stance_build, main, stats)[0] == {}
+    stance_build.lines = ["Skills used while Readied have 40% increased Critical Damage Bonus"]
+    assert assumptions.stance_for_main(stance_build, main, stats)[0][PROWESS][0] == pytest.approx(0.02)
+    # (plain Ready Stance entries go to the main first: only what it takes beyond them leaves the Blood / Sand ones)
+    assert assumptions.main_stance_spent(stance_build, main, stats, 0.005, 0.005, {})["sand"] == pytest.approx(0.005)
+
+
+# Rows 14b and 14c (THE USER's Cyclone and Gladiator's Prowess): the disks' hits and a Frenzy use's own explosion ----------
+
+def test_a_side_cyclones_disk_lands_the_same_hits_as_a_main_ones():
+    from builder.search import mechr1
+
+    sets = [{"label": "Cyclone", "Speed": 2.0, "TotalDPS": 1000.0}, {"label": "Blood-Enhanced", "Speed": 2.0, "TotalDPS": 300.0},
+            {"label": "Sand-Enhanced", "Speed": 2.0, "TotalDPS": 150.0, "IgniteDPS": 20.0}]
+    path = mechr1.side_disk_path("Cyclone", [], 0.3)
+    assert path[0] == mechr1.disk_path_model("Cyclone", [], 0.3)[0] == {"Sand-Enhanced": 7}
+    one = mechr1.side_channel_stance("Cyclone", "Cyclone", sets, {"blood": 0.0, "sand": 0.05}, 0.0, 1.0)[2]
+    many = mechr1.side_channel_stance("Cyclone", "Cyclone", sets, {"blood": 0.0, "sand": 0.05}, 0.0, 1.0, path=path)
+    assert one == pytest.approx(0.05 * 6 * 75.0 / 0.333) and many[2] == pytest.approx(7 * one)
+    assert "7 hit(s) a disk" in many[1]["basis"]
+    mods = [mechr1.side_stance_more("Cyclone", "Sand-Enhanced", sets[:1] + [{**sets[2], "IgniteDPS": 0.0}], 1.0, 2.0, path=p)[0]
+            for p in (None, path)]
+    k = 0.5 / 0.333
+    assert (mods[1][0]["value"] - mods[0][0]["value"]) / 100 == pytest.approx(k * 6, rel=1e-3)
+
+
+def test_the_side_disk_switch_and_a_skill_without_disks(monkeypatch):
+    from builder.search import mechr1
+
+    assert mechr1.side_disk_path("Boneshatter", [], 0.3) == ({}, "")
+    monkeypatch.setenv("POE2_SIDE_DISK_PATH", "0")
+    assert mechr1.side_disk_path("Cyclone", [], 0.3) == ({}, "")
+
+
+def test_a_charge_fed_side_use_adds_its_explosion_and_disks_once():
+    from builder.search import mechr1
+
+    hits = {"Explosion": 9000.0, "Sand Disks": 2000.0}
+    each, how = mechr1.side_frenzy_use(PROWESS, "Strike", hits, {"Sand Disks": 4})
+    assert each == pytest.approx(9000 + 3 * 4 * 2000) and "3 Sand Disks x 4 hits" in how
+    # (half its uses already make a Parried explosion; a set PoB scores it on is in its own entry)
+    assert mechr1.side_frenzy_use(PROWESS, "Strike", hits, {"Sand Disks": 4}, 0.5)[0] == pytest.approx(4500 + 24000)
+    assert mechr1.side_frenzy_use(PROWESS, "Sand Disks", hits)[0] == pytest.approx(9000)
+    assert mechr1.side_frenzy_use("Cyclone", "Cyclone", hits) == (0.0, "")
+    total, note = mechr1.side_frenzy_note([(PROWESS, 0.02, each, how)])
+    assert total == pytest.approx(0.02 * each) and note["entry"] == mechr1.SIDE_FRENZY_ENTRY
+    assert mechr1.side_frenzy_note([(PROWESS, 0.0, each, how)]) == (0.0, None)  # (no Frenzy Charge: nothing)
+
+
+def test_the_live_files_give_each_frenzy_skill_the_sets_we_read():
+    from builder.search import mechr1
+
+    lua = ROOT / "data/pob-data-1_0/game-27491293/Data/Skills/act_str.lua"
+    if not lua.exists():
+        pytest.skip("no live game data here")
+    text = lua.read_text(encoding="utf-8", errors="replace")
+    for name, sets in mechr1.FRENZY_USE_SETS.items():
+        block = text.split(f'name = "{name}"', 1)[1].split('\nskills["', 1)[0]
+        assert "Frenzy Charge" in block.split("skillTypes", 1)[0], name
+        for label, count in sets.items():
+            assert f'label = "{label}"' in block, (name, label)
+            if label == "Sand Disks":
+                assert f'"sand_disk_base_number_of_disks_to_create", {count:g}' in block

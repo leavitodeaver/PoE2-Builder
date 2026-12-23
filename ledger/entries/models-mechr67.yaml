@@ -1,0 +1,19 @@
+# MECHR67 (23 Dec 2026): a record only (no match / replace / stats), in the form of models-train188.yaml.
+
+- id: model-mechr67-side-frenzy-sets
+  model: mechr1.SIDE_FRENZY_ENTRY
+  title: "A side Gladiator's Prowess / Bloodied Blade / Sand Scour use that spends a Frenzy Charge adds its explosion / Sand Disks (mechr1.side_frenzy_use, side_frenzy_note)"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/mechr1.py SIDE_FRENZY_ENTRY (FRENZY_USE_SETS, side_frenzy_use, side_frenzy_note)", "builder/search/assumptions.py (its caller, POE2_SIDE_FRENZY_SETS)", "game 27491293 Data/Skills/act_str.lua: the three skills' texts and stat sets"]
+  notes: >-
+    MECHR67 row 14c (an UNDERCOUNT before). The 1.0 texts: Gladiator's Prowess "Consumes a Frenzy Charge if possible to
+    cause Blood explosions on Hit, send out Sand Disks on use"; Bloodied Blade "expending a Frenzy Charge to use this
+    Skill causes the explosion from every target Hit"; Sand Scour "Consumes a Frenzy Charge if possible to additionally
+    fire Sand Disks". Each has them as stat sets beside its plain one; beside another main skill only the plain set was
+    scored. Now the uses that spend a charge (the Frenzy Charges reaching the skill, conditions.charges_reaching, at most
+    its granted uses) add one Explosion and three Sand Disks at mechr1.side_disk_path's hits each, from PoB's own damage
+    a hit for those sets. Not counted: their Bleeding and Ignite (an UNDERCOUNT), a second Explosion from the second
+    sword (the lower reading). An Explosion a Parried consume already makes on the same use counts once. No Frenzy Charge:
+    0. POE2_SIDE_FRENZY_SETS=0: as before.

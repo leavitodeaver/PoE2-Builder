@@ -6837,7 +6837,7 @@ def soaked_blood_chances(build: Build, main: models.Skill | None, stats: dict, f
         uses = soak_buried._uses(build, main, stats, name)[0]
         if uses <= 0:
             continue
-        enter = {n: soak_buried._uses(build, main, stats, n)[:2] for n in soak_r10.READY_ENTERS}
+        enter = {n: stance_uses(build, main, stats, n) for n in soak_r10.READY_ENTERS}  # (MECHR67 row 14)
         r = soak_r10.readied_share(name, uses, enter)[0]
         if kills is None:
             kills = coat_kills(build, main, stats, found, texts)
@@ -8702,20 +8702,103 @@ def ready_entries_granted(build: Build, main: models.Skill | None, stats: dict) 
     """(REFBUILD2) {Ready Stance entering skill: (uses a second, how)} at the uses the build GETS: a pressed skill at its
     PoB rate x the press scale the player-time ledger grants (REFBUILD1 58dc94743: a press asked but granted 0 enters
     nothing), else buried._uses's reading (the main's own share, or the group's rate)."""
-    from builder.preview import buried as rb2_buried
-
-    press = getattr(build.objective, "press_scales", None) or {}
     out = {}
     for name in r10_models10.READY_ENTERS:
         if main is not None and name == main.name:
             continue
-        uses, how, row = rb2_buried._uses(build, main, stats, name)
-        if name in press and row:
-            uses = number(row.get("speed")) * number(press.get(name))
-            how = f"pressed at x{number(press.get(name)):.2f} of its {number(row.get('speed')):.2f}/s"
+        uses, how = entering_uses(build, main, stats, name)
         if uses > 0:
             out[name] = (uses, how)
     return out
+
+
+# --- WHO GETS A STANCE ENTRY (MECHR67 row 14, the manager 23 Dec 10:42; two faults, on THE USER's build an UNDERCOUNT) ----
+# KeywordPopups ReadyStance (game 27491293, row 698): "Some Sword Skills can be HELD DOWN to enter a Channelled Ready Stance
+# after the Skill ends"; Blood and Sand Stance "function identically to, and count as, Ready Stance"; "Using a Skill normally
+# breaks you out of Ready Stance, but Warcries and Marks maintain" it. So an entry serves ONE following skill, the player picks
+# which, and needn't enter at all (letting go of the button enters nothing). Second source: SEARCHB48's 22 Dec 19:50 reading of
+# the same popup; poe2db's page not read.
+# (a) Most readers rated Gladiator's Prowess / Sand Scour / Bloodied Blade at the uses the search ASKS for (buried._uses), not
+#     the ones the time and charge ledger GRANTS (ready_entries_granted, the Tear's reader). THE USER's build asks 0.5 a second
+#     and gets 0.02 (one a Frenzy Charge), so Tear Through Reality read as 100% Readied and lost all of Momentum's 40% more:
+#     x0.714, the 28% that pressing Prowess cost (SEARCHB49). For a main that GAINS from being Readied the same fault is an
+#     OVERCOUNT. Now all of them read entering_uses.
+# (b) Each entry was spent twice: on the main skill (its Readied share) and on a side Cyclone (mechr1.side_channel_stance) or a
+#     side stance set. Now stance_for_main gives them to the main skill only where it gains by them, first, and main_stance_spent
+#     takes those off what the side skills get; otherwise the main is never Readied and the side skills get them all.
+#     Tear Through Reality (its Readied use slashes the Tear instead of dashing) gains when that is worth more DPS an entry than
+#     the side channel's (both measured by their own models, a resolve behind); any other main when a Readied line or Cleaving
+#     Stance does something for it. Main first even where the side skill would gain more (the lower reading, named).
+# POE2_STANCE_ONCE=0: as before.
+def stance_once() -> bool:
+    return os.environ.get("POE2_STANCE_ONCE", "1") != "0"
+
+
+def entering_uses(build: Build, main: models.Skill | None, stats: dict, name: str) -> tuple[float, str]:
+    """(uses a second, how) of a skill that enters a stance, at what the build GETS (the note above (a))."""
+    from builder.preview import buried as eu_buried
+
+    uses, how, row = eu_buried._uses(build, main, stats, name)
+    press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    if row and name in press:
+        uses = number(row.get("speed")) * number(press.get(name))
+        how = f"pressed at x{number(press.get(name)):.2f} of its {number(row.get('speed')):.2f}/s"
+    return uses, how
+
+
+def stance_uses(build: Build, main: models.Skill | None, stats: dict, name: str) -> tuple[float, str]:
+    """entering_uses, or with POE2_STANCE_ONCE=0 the asked uses, as every reader but the Tear's had them."""
+    if stance_once():
+        return entering_uses(build, main, stats, name)
+    from builder.preview import buried as su_buried
+
+    return su_buried._uses(build, main, stats, name)[:2]
+
+
+def stance_for_main(build: Build, main: models.Skill | None, stats: dict) -> tuple[dict[str, tuple[float, str]], str]:
+    """({entering skill: (entries a second, how)} the MAIN skill's uses are made from, "" or why none) (the note above (b)).
+    A main with its own stance sets (mechr1.STANCE_VARIANTS, Blade Plunge) or that enters the stance itself keeps them all."""
+    if not stance_once():
+        from builder.preview import buried as sm_buried
+
+        return {n: sm_buried._uses(build, main, stats, n)[:2] for n in r10_models10.READY_ENTERS
+                if main is None or n != main.name}, ""
+    enter = ready_entries_granted(build, main, stats)
+    total = sum(v for v, _ in enter.values())
+    if (main is None or total <= 0 or main.name in r10_models10.READY_ENTERS or main.name in mechr1.STANCE_VARIANTS
+            or main.name == mechr1.BLADE_PLUNGE):
+        return enter, ""
+    from builder.search import refbuild2 as sm_rb2
+
+    _took, side, side_name = getattr(build, "side_stance_worth", None) or (0.0, 0.0, "")
+    if main.name == sm_rb2.TTR:
+        own = number(getattr(build, "ttr_stance_worth", 0.0))
+        gains = own > max(number(side), 0.0)
+        why = f"a Readied use of it is worth {own:+,.0f} DPS per entry a second"
+    else:
+        tags = ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or []
+        gains = bool(mechr1.cleaving_supported(build, r10_models10.READY_ENTERS)) or bool(r10_models10.readied_mods(
+            r10_models10.build_lines(build), main.name, 1.0, 1.0, "", sword="sword" in {str(t).lower() for t in tags})[0])
+        why = "no Readied line does anything for it"
+    if gains:
+        return enter, ""
+    return {}, (f"{', '.join(f'{n} {v:.3f}/s ({h})' for n, (v, h) in enter.items())}, but none of these entries is used for "
+                f"{main.name}: {why}" + (f" against {side_name}'s {side:+,.0f}: follow the entry with {side_name}" if side_name
+                                         else ", so let go of the button instead of holding it before")
+                + " (one skill breaks the stance: KeywordPopups ReadyStance)")
+
+
+def main_stance_spent(build: Build, main: models.Skill | None, stats: dict, sand: float, blood: float,
+                      spent: dict[str, float]) -> dict[str, float]:
+    """The Blood / Sand Stance entries a second the main skill's uses take before the side skills' (the note above (b)):
+    `spent` for a main with stance sets of its own (its block fills it), else the Readied uses stance_for_main gives it, the
+    plain Ready Stance entries first (a Readied line needs no more)."""
+    if spent or main is None or not stance_once() or main.name in mechr1.STANCE_VARIANTS or main.name == mechr1.BLADE_PLUNGE:
+        return spent
+    enter = stance_for_main(build, main, stats)[0]
+    used = r10_models10.readied_share(main.name, number(models.at_main_share(stats).get("Speed")), enter)[1] if enter else 0.0
+    over = max(used - max(sum(v for v, _ in enter.values()) - max(sand, blood), 0.0), 0.0)
+    return {"blood": over, "sand": over} if over > 0 else spent
 
 
 def ttr_tear(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, list[dict]]:
@@ -8758,7 +8841,9 @@ def ttr_tear(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
         uses = number(models.at_main_share(stats).get("Speed"))
         p = min(1.0, uses / speed) if speed > 0 else 0.0
         lift = number((getattr(build, "flammability_scale", None) or (1.0, ""))[0]) or 1.0
-        r, _, how = r10_models10.readied_share(main.name, uses, enter)
+        got, none = stance_for_main(build, main, stats) if stance_once() else (enter, "")  # (MECHR67 row 14)
+        r, _, how = r10_models10.readied_share(main.name, uses, got)
+        how = none or how
     else:
         press = getattr(build.objective, "press_scales", None) or {}
         p = number(press.get(refbuild2.TTR)) if refbuild2.TTR in press else 1.0
@@ -8770,11 +8855,21 @@ def ttr_tear(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
             m_used = r10_models10.readied_share(main.name, number(models.at_main_share(stats).get("Speed")), enter)[1]
             spent += m_used
             main_how = f", {m_used:.3f}/s Readied {main.name} uses"
+        if stance_once():  # (MECHR67 row 14: and a side channel's)
+            took = number((getattr(build, "side_stance_worth", None) or (0.0,))[0])
+            spent, main_how = spent + took, main_how + (f", a side channel's {took:.3f}/s" if took > 0 else "")
         e = sum(v for v, _ in enter.values())
         left = max(e - spent, 0.0)
         r = min(1.0, left / uses) if uses > 0 else 0.0
         how = (", ".join(f"{n} {v:.2f}/s ({h})" for n, (v, h) in enter.items()) or "no Ready Stance entering skill used")
         how += f": {left:.3f} entries/s left (less the side stance sets' {taken:.3f}/s{main_how}) for its {uses:.2f} uses/s"
+    entries = sum(v for v, _ in enter.values())
+    if stance_once():  # (MECHR67 row 14: what one entry a second is worth to it, for stance_for_main)
+        r1 = min(1.0, entries / uses) if uses > 0 else 0.0
+        worth = refbuild2.tear_model(r1, p, dash, tear, lift)[0] / (r1 * uses) if r1 > 0 else 0.0
+        build.ttr_stance_worth = worth
+        if not is_main and worth <= 0 < r:  # (a side one that loses by it: the player doesn't hold the stance before it)
+            r, how = 0.0, how + f"; a Readied use of it is worth {worth:+,.0f} DPS per entry a second, so none is held for it"
     added, note = refbuild2.tear_model(r, p, dash, tear, lift, number(row.get("IgniteDuration")), how)
     return added, [note] if note else []
 
@@ -11079,15 +11174,15 @@ class Assumptions:
             stat_mods, stat_notes = stat_mods + r10b_mods, stat_notes + r10b_notes
         mr4cs_sup = mechr1.cleaving_supported(build, r10_models10.READY_ENTERS)  # (MECHR4: the Cleaving Stance support)
         if main is not None and (r10_models10.readied_lines(line_texts) or mr4cs_sup):  # (R10 MODEL13: Readied lines)
-            from builder.preview import buried as r10rd_buried
-
-            r10rd_enter = {n: r10rd_buried._uses(build, main, stats, n)[:2]
-                           for n in r10_models10.READY_ENTERS if n != main.name}
+            r10rd_enter, r10rd_none = stance_for_main(build, main, stats)  # (MECHR67 row 14: the entries it gets)
             r10rd_tags = {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
                 ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])}
             r10rd_u = number(models.at_main_share(stats).get("Speed"))
             r10rd_r, r10rd_used, r10rd_how = r10_models10.readied_share(
                 main.name, r10rd_u, r10rd_enter, ready_stance_breaks(build, main, found, line_texts))  # (MECHR39)
+            r10rd_how = r10rd_none or r10rd_how
+            if stance_once():  # ("if you have used a skill from Ready Stance Recently": the side skills' uses from it too)
+                r10rd_used += number((getattr(build, "side_stance_worth", None) or (0.0,))[0])
             # (MECHR4: Cleaving Stance on the uses from a supported skill's stance; Blood-/Sand-Ingrained uses aren't)
             mr4cs_mods, mr4cs_notes = mechr1.cleaving_stance_mods(main.name, r10rd_u, r10rd_r, r10rd_enter, mr4cs_sup)
             stat_mods, stat_notes = stat_mods + mr4cs_mods, stat_notes + mr4cs_notes
@@ -11144,12 +11239,11 @@ class Assumptions:
                 number(build.call("stats", fields=["FrenzyCharges"]).get("FrenzyCharges")), gemr16_fe_how)
             stat_mods, stat_notes = stat_mods + gemr16_fe_mods, stat_notes + gemr16_fe_notes
         if main is not None and r10_models10.stance_lines(line_texts):  # (R10 MODEL14: Sand / Blood Stance buffs)
-            from builder.preview import buried as r10st_buried
             from builder.search import r10_gemr1 as gemr12_st
 
             r10st_enter = {}
             for r10st_name in r10_models10.STANCE_ENTERS:
-                r10st_uses, r10st_how = r10st_buried._uses(build, main, stats, r10st_name)[:2]
+                r10st_uses, r10st_how = stance_uses(build, main, stats, r10st_name)
                 if r10st_uses > 0:
                     r10st_f, r10st_fhow = conditions_mod.charges_reaching(build, "Frenzy", r10st_name)
                     r10st_h, r10st_hhow = gemr12_st.stance_heavy_stuns(  # (GEMR12: the Heavy Stun route)
@@ -13750,14 +13844,11 @@ class Assumptions:
             mo_dash = None  # (MECHR50 row 2: models.MOMENTUM_DASH's note) a main that dashes to its target
             mo_range = number(mo_got.get(models.MOMENTUM_DASH_STAT)) / 10.0  # (units: 10 a metre, usage.UNITS_PER_METRE)
             if models.MOMENTUM_DASH and mo_range > 0:
-                from builder.preview import buried as mo_buried
-
-                mo_enter = {n: mo_buried._uses(build, main, stats, n)[:2]
-                            for n in r10_models10.READY_ENTERS if n != main.name}
+                mo_enter, mo_none = stance_for_main(build, main, stats)  # (MECHR67 row 14: the entries it gets)
                 mo_r, _mo_used, mo_how = r10_models10.readied_share(
                     main.name, number(models.at_main_share(stats).get("Speed")), mo_enter,
                     ready_stance_breaks(build, main, found, texts))
-                mo_dash = (mo_range, mo_r, mo_how)
+                mo_dash = (mo_range, mo_r, mo_none or mo_how)
             mo_mods, mo_notes = models.momentum_model(
                 main, mo_types, supports.get(main.group, []),
                 {**stats, **build.call("stats", fields=["Speed", "MovementSpeedMod"])},
@@ -14990,10 +15081,8 @@ class Assumptions:
         mr27ss_spent: dict[str, float] = {}  # (MECHR27: the main's own Blood / Sand Stance uses a second, below)
         if main is not None and group and main.name in mechr1.STANCE_VARIANTS and rules10.on():
             # (MECHR1: the Sword skills' Ready / Blood / Sand Stance stat sets at the main's uses by stance)
-            from builder.preview import buried as mr1sv_buried
-
             mr1sv_u = number(models.at_main_share(stats).get("Speed"))
-            mr1sv_enter = {n: mr1sv_buried._uses(build, main, stats, n)[:2] for n in r10_models10.READY_ENTERS}
+            mr1sv_enter = {n: stance_uses(build, main, stats, n) for n in r10_models10.READY_ENTERS}
             mr1sv_r, mr1sv_used, mr1sv_how = r10_models10.readied_share(
                 main.name, mr1sv_u, mr1sv_enter, ready_stance_breaks(build, main, found))  # (MECHR39)
             mr1sv_st = {}
@@ -15091,10 +15180,8 @@ class Assumptions:
         if main is not None and group and main.name == mechr1.BLADE_PLUNGE and rules10.on():
             # (MECHR4: Blade Plunge's Sand Disks from its Sand Stance uses, for Eroding Sands in conditions, a round
             # behind; the share from the stance model's own reads, as the STANCE_VARIANTS block above)
-            from builder.preview import buried as mr4bp_buried
-
             mr4bp_u = number(models.at_main_share(stats).get("Speed"))
-            mr4bp_enter = {n: mr4bp_buried._uses(build, main, stats, n)[:2] for n in r10_models10.READY_ENTERS}
+            mr4bp_enter = {n: stance_uses(build, main, stats, n) for n in r10_models10.READY_ENTERS}
             mr4bp_r = r10_models10.readied_share(main.name, mr4bp_u, mr4bp_enter,
                                                  ready_stance_breaks(build, main, found))[0]  # (MECHR39)
             mr4bp_st = {}
@@ -15116,6 +15203,8 @@ class Assumptions:
             hand_notes = hand_notes + mechr1.stance_set_never(main.name, mr25bp_coated, (
                 (group.get("skills") or [{}])[(group.get("mainActiveSkill") or 1) - 1].get("statSets")
                 if 0 < (group.get("mainActiveSkill") or 1) <= len(group.get("skills") or []) else None))
+            from builder.preview import buried as mr4bp_buried
+
             mr4bp_others = mr4bp_buried.blade_supply(build, main, stats, only={mr4bp_buried.EARTHREND, mr4bp_buried.RAIN},
                                                      reach=mr4bp_buried.EXPLODE_REACH).rate  # (MECHR4: others' Blades)
             mr7bp_limit = 10 + r10_models10.blade_limit_bonus(r10_models10.build_lines(build))  # (MECHR7: plunge.py's)
@@ -15156,11 +15245,9 @@ class Assumptions:
             build.sand_spent = None
             build.sand_left = None
             if mr5sl_groups:
-                from builder.preview import buried as mr5sl_buried
-
                 mr5sl_st = {}
                 for mr5sl_name in r10_models10.STANCE_ENTERS:
-                    mr5sl_uses, mr5sl_h = mr5sl_buried._uses(build, main, stats, mr5sl_name)[:2]
+                    mr5sl_uses, mr5sl_h = stance_uses(build, main, stats, mr5sl_name)
                     if mr5sl_uses > 0:
                         mr5sl_st[mr5sl_name] = (mr5sl_uses, conditions_mod.charges_reaching(build, "Frenzy", mr5sl_name)[0],
                                                 mr5sl_h)
@@ -15172,16 +15259,15 @@ class Assumptions:
             mr27ss_groups = mechr1.side_stance_groups(build.groups(), (group or {}).get("index"),
                                                       mechr1.name_copy_groups(build.groups()))
             if mr27ss_groups:
-                from builder.preview import buried as mr27ss_buried
-
                 mr27ss_st = {}
                 for mr27ss_name in r10_models10.STANCE_ENTERS:
-                    mr27ss_uses, mr27ss_h = mr27ss_buried._uses(build, main, stats, mr27ss_name)[:2]
+                    mr27ss_uses, mr27ss_h = stance_uses(build, main, stats, mr27ss_name)
                     if mr27ss_uses > 0:
                         mr27ss_st[mr27ss_name] = (mr27ss_uses, conditions_mod.charges_reaching(
                             build, "Frenzy", mr27ss_name)[0], mr27ss_h)
                 mr27ss_sand, mr27ss_blood, mr27ss_how = r10_models10.stance_entries(
                     mechr1.with_parried_consumes(build, mr27ss_st))
+                mr27ss_spent = main_stance_spent(build, main, stats, mr27ss_sand, mr27ss_blood, mr27ss_spent)  # (MECHR67)
                 mr27ss_left = {"blood": max(mr27ss_blood - number(mr27ss_spent.get("blood")), 0.0),
                                "sand": max(mr27ss_sand - number(mr27ss_spent.get("sand")), 0.0)}
                 mr27ss_choices = models.press_choices(build)
@@ -15201,7 +15287,8 @@ class Assumptions:
                         f"{mr27ss_had:.3f} {mr27ss_kind.capitalize()} Stance entries/s left by the main skill and the "
                         f"side skills before it over its {mr27ss_u:.2f} uses/s ({mr27ss_how or 'no entry source'})",
                         # (MECHR30: a side Worldcutter's storm at its own Skill Effect Duration, PoB's durationMod)
-                        number((mr27ss_rows[0] if mr27ss_rows else {}).get("durationMod")) or 1.0)
+                        number((mr27ss_rows[0] if mr27ss_rows else {}).get("durationMod")) or 1.0,
+                        mechr1.side_disk_path(mr27ss_skill, r10_models10.build_lines(build), self.spread_boss_radius()))
                     if mr27ss_note:
                         hand_mods = hand_mods + mr27ss_mods
                         hand_notes = hand_notes + [mr27ss_note]
@@ -15210,12 +15297,11 @@ class Assumptions:
             mr48sc_groups = (mechr1.side_channel_groups(build.groups(), (group or {}).get("index"),
                                                         mechr1.name_copy_groups(build.groups()))
                              if mechr1.side_channel_on() else [])
+            mr67sw = None  # (MECHR67 row 14: (entries a second the side channel takes, their worth in DPS each, its name))
             if mr48sc_groups:
-                from builder.preview import buried as mr48sc_buried
-
                 mr48sc_st = {}
                 for mr48sc_name in r10_models10.STANCE_ENTERS:
-                    mr48sc_uses, mr48sc_h = mr48sc_buried._uses(build, main, stats, mr48sc_name)[:2]
+                    mr48sc_uses, mr48sc_h = stance_uses(build, main, stats, mr48sc_name)
                     if mr48sc_uses > 0:
                         mr48sc_st[mr48sc_name] = (mr48sc_uses, conditions_mod.charges_reaching(
                             build, "Frenzy", mr48sc_name)[0], mr48sc_h)
@@ -15224,6 +15310,7 @@ class Assumptions:
                 if mr27ss_groups:  # (what the stance-set side groups above left)
                     mr48sc_left = dict(mr27ss_left)
                 else:
+                    mr27ss_spent = main_stance_spent(build, main, stats, mr48sc_sand, mr48sc_blood, mr27ss_spent)  # (MECHR67)
                     mr48sc_left = {"blood": max(mr48sc_blood - number(mr27ss_spent.get("blood")), 0.0),
                                    "sand": max(mr48sc_sand - number(mr27ss_spent.get("sand")), 0.0)}
                 # (a Blood-and-Sand entry the main spent comes off both totals; what's left of them is at most either)
@@ -15234,15 +15321,27 @@ class Assumptions:
                     mr48sc_u = (conditions_mod.skill_use_rate(mr48sc_rows[0], mr48sc_choices)[0]
                                 if mr48sc_rows else 0.0)
                     mr48sc_had = dict(mr48sc_left)
+                    mr48sc_sets = build.call("setRates", index=mr48sc_i, active=mr48sc_act,
+                                             without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"]
+                    mr67sw_path = mechr1.side_disk_path(mr48sc_skill, r10_models10.build_lines(build),
+                                                        self.spread_boss_radius())
+                    mr67sw_all = {"blood": mr48sc_blood, "sand": mr48sc_sand}  # (its worth with every entry its own)
+                    mr67sw_add = mechr1.side_channel_stance(mr48sc_skill, mr48sc_label, mr48sc_sets, mr67sw_all,
+                                                            mechr1.both_entries(mr48sc_entering), mr48sc_u,
+                                                            path=mr67sw_path)[2]
+                    mr67sw_n = max(mr48sc_blood - mr67sw_all["blood"], mr48sc_sand - mr67sw_all["sand"])
                     mr48sc_mods, mr48sc_note, _mr48sc_added = mechr1.side_channel_stance(
-                        mr48sc_skill, mr48sc_label,
-                        build.call("setRates", index=mr48sc_i, active=mr48sc_act,
-                                   without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"],
-                        mr48sc_left, mr48sc_both, mr48sc_u,
+                        mr48sc_skill, mr48sc_label, mr48sc_sets, mr48sc_left, mr48sc_both, mr48sc_u,
                         f"{mr48sc_had['blood']:.3f} Blood / {mr48sc_had['sand']:.3f} Sand Stance entries/s left "
                         f"({mr48sc_both:.3f} of them Blood-and-Sand) by the main skill and the side groups before it "
-                        f"({mr48sc_how or 'no entry source'})")
+                        f"({mr48sc_how or 'no entry source'})", mr67sw_path)
                     mr48sc_both = min(mr48sc_both, mr48sc_left["blood"], mr48sc_left["sand"])
+                    mr67sw_took = max(mr48sc_had["blood"] - mr48sc_left["blood"], mr48sc_had["sand"] - mr48sc_left["sand"])
+                    mr67sw_each = mr67sw_add / mr67sw_n if mr67sw_n > 0 else 0.0
+                    if mr67sw_each > (mr67sw[1] if mr67sw else 0.0):
+                        mr67sw = ((mr67sw[0] if mr67sw else 0.0) + mr67sw_took, mr67sw_each, mr48sc_skill)
+                    elif mr67sw:
+                        mr67sw = (mr67sw[0] + mr67sw_took, *mr67sw[1:])
                     if mr48sc_note:
                         hand_mods = hand_mods + mr48sc_mods
                         hand_notes = hand_notes + [mr48sc_note]
@@ -15290,11 +15389,11 @@ class Assumptions:
                         mr48sc_o_both = mechr1.both_entries(mr48sc_other)
 
                         def mr48sc_gain(b, s_, both, skill=mr48sc_skill, label=mr48sc_label, i=mr48sc_i,
-                                        act=mr48sc_act, u=mr48sc_u):
+                                        act=mr48sc_act, u=mr48sc_u, path=mr67sw_path):
                             got = mechr1.side_channel_stance(
                                 skill, label, build.call("setRates", index=i, active=act,
                                                          without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"],
-                                {"blood": b, "sand": s_}, both, u)
+                                {"blood": b, "sand": s_}, both, u, path=path)
                             return got[2]
 
                         mr48sc_value = max(mr48sc_gain(mr48sc_b0 + mr48sc_own, mr48sc_s0 + mr48sc_own,
@@ -15304,6 +15403,7 @@ class Assumptions:
                             press_add(build, mr48sc_g, mr48sc_src, {mr48sc_src: 1.0}, "SideChannelStance" + str(mr48sc_i),
                                       lambda f, v=mr48sc_value: v,
                                       uses=mr48sc_own)  # (MECHR49: only its charge-fed uses make it)
+            build.side_stance_worth = mr67sw  # (stance_for_main reads it, a resolve behind)
         if main is not None and group and main.name in mechr1.FRENZY_VARIANTS and rules10.on():
             # (MECHR4: Sand Scour's Sand Disks set only on its uses that Consume a Frenzy Charge, mechr1.FRENZY_VARIANTS)
             mr4fv_u = number(models.at_main_share(stats).get("Speed"))
@@ -16054,6 +16154,7 @@ class Assumptions:
                 else aa_plan.box * models.hits_per_second(aa_st), number(aa_st.get("Speed")),
                 aa_plan.how or "no Parry or Refutation in the build", forbidden, aa_already, aa_gate)
             hand_mods, hand_notes = hand_mods + aa_mods, hand_notes + aa_notes
+        mr67fz_boomed: dict[tuple[int, str], float] = {}  # (MECHR67: {(group, skill): Explosions a second Parried consumes make})
         if main is not None and group and models.parry_sourced(found, {"_parried_seconds": parried_s}):
             # (MECHR26, GEMR25's Eviscerate design step 2: mechr1.side_parried_consumes' note) a SIDE Engage / Disengage /
             # Frenzied Riposte-supported Attack's Frenzy Charge on a consumed Parried, from the parry plan's parries
@@ -16130,6 +16231,7 @@ class Assumptions:
                             spc_key2 = (spc_i, "SideParriedExplosion")
                             spc_adds[spc_key2] = spc_adds.get(spc_key2, 0.0) + spc_take * spc_hit
                         spc_take = min(spc_take, spc_granted)
+                    mr67fz_boomed[(spc_i, spc_name)] = spc_take
                     spc_boom.append((f"{spc_name} (group {spc_i})", spc_take, spc_hit))
                 spc_added, spc_note = mechr1.side_explosion_note(spc_boom)
                 if spc_added > 0:
@@ -16142,6 +16244,45 @@ class Assumptions:
                               f"skill eats {spc_eaten:.3f}/s first; each side consumer at most its own hits a second "
                               "(its use rate x hit chance); one consumer a Parried (mechr1.side_parried_consumes)"),
                     "confidence": "MEDIUM-LOW"}]
+        if main is not None and group and rules10.on() and mechr1.side_frenzy_on():
+            # (MECHR67 row 14c, mechr1.SIDE_FRENZY_ENTRY: a side use that spends a Frenzy Charge adds its explosion / disks)
+            mr67fz_parts, mr67fz_copies = [], mechr1.name_copy_groups(build.groups())
+            for mr67fz_g in build.groups():
+                mr67fz_at = int(mr67fz_g.get("mainActiveSkill") or 1)
+                mr67fz_skills = mr67fz_g.get("skills") or []
+                mr67fz_skill = (mr67fz_skills[mr67fz_at - 1] or {}) if 0 < mr67fz_at <= len(mr67fz_skills) else {}
+                mr67fz_n = mr67fz_skill.get("name")
+                if (mr67fz_g.get("enabled") is False or mr67fz_g.get("index") == group.get("index") or mr67fz_n == main.name
+                        or mr67fz_g.get("index") in mr67fz_copies or mr67fz_n not in mechr1.FRENZY_USE_SETS):
+                    continue
+                mr67fz_got = entering_uses(build, main, stats, mr67fz_n)[0]
+                mr67fz_fed, mr67fz_how = conditions_mod.charges_reaching(build, "Frenzy", mr67fz_n)
+                mr67fz_labels, mr67fz_set = mr67fz_skill.get("statSets") or [], mr67fz_skill.get("statSet")
+                mr67fz_hits, mr67fz_row = {}, {}
+                for mr67fz_x in mechr1.FRENZY_USE_SETS[mr67fz_n]:
+                    if mr67fz_x in mr67fz_labels:
+                        mr67fz_row = next(iter(build.call(
+                            "useRates", indices=[mr67fz_g["index"]], actives=[mr67fz_at],
+                            statSets=[mr67fz_labels.index(mr67fz_x) + 1])["rates"]), None) or {}
+                        mr67fz_v = number(mr67fz_row.get("speed"))
+                        mr67fz_hits[mr67fz_x] = number(mr67fz_row.get("totalDPS")) / mr67fz_v if mr67fz_v > 0 else 0.0
+                mr67fz_boom = mr67fz_boomed.get((mr67fz_g["index"], mr67fz_n), 0.0) / mr67fz_got if mr67fz_got > 0 else 0.0
+                mr67fz_each, mr67fz_text = mechr1.side_frenzy_use(
+                    mr67fz_n, mr67fz_labels[mr67fz_set - 1] if isinstance(mr67fz_set, int) and 0 < mr67fz_set <= len(mr67fz_labels)
+                    else None, mr67fz_hits, mechr1.side_disk_path(mr67fz_n, r10_models10.build_lines(build),
+                                                                  self.spread_boss_radius())[0], mr67fz_boom)
+                # (its press value at the ASKED uses, as mr48sc_own: a press granted 0 would else stay at 0 forever)
+                mr67fz_asked = min(number(models.press_choices(build).get(mr67fz_n)),
+                                   number((getattr(build, "charge_made", None) or {}).get("Frenzy")))
+                press_add(build, mr67fz_g, mr67fz_n, {mr67fz_n: 1.0}, "SideFrenzySets",
+                          lambda f, v=mr67fz_asked * mr67fz_each: v, uses=mr67fz_asked)
+                if mr67fz_each > 0:
+                    mr67fz_parts.append((f"{mr67fz_n} (group {mr67fz_g['index']})", min(mr67fz_got, mr67fz_fed), mr67fz_each,
+                                         f"{mr67fz_text}; {mr67fz_how}"))
+            mr67fz_added, mr67fz_note = mechr1.side_frenzy_note(mr67fz_parts)
+            if mr67fz_added > 0:
+                hand_mods = hand_mods + [models.added_input("SideFrenzySets", mr67fz_added)]
+                hand_notes = hand_notes + [mr67fz_note]
         if main is not None and group and main.name == models.GAS_ARROW:  # (GEM20: clouds explode on Ignite / Detonation)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             cloud = self.set_limit_and_duration(group, sets, models.LIMIT_SET[models.GAS_ARROW], models.GAS_CLOUD_LIMIT,
@@ -17866,7 +18007,7 @@ class Assumptions:
 
                 rb_enter = {}
                 for rb_name in rb_r10.STANCE_ENTERS:
-                    rb_u, rb_uhow = rb_buried._uses(build, main, stats, rb_name)[:2]
+                    rb_u, rb_uhow = stance_uses(build, main, stats, rb_name)
                     if rb_u > 0:
                         rb_f, rb_fhow = conditions_mod.charges_reaching(build, "Frenzy", rb_name)
                         rb_enter[rb_name] = (rb_u, rb_f, f"{rb_uhow}; {rb_fhow}")

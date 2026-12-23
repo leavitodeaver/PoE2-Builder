@@ -1290,7 +1290,7 @@
     their charges / Blood Stance only, and no reader scored the Explosion (checked: git grep PARRIED_SETS / Explosion /
     consume on builder / engine, 19 Dec). Now each side consumer's consumes a second (mechr1.side_parried_takes, the
     same split) x its Explosion set's damage a hit (PoB's TotalDPS / Speed for that set) is added, and recorded for
-    the player-time ledger's pay (press_add). Not counted: the Frenzy route's Blood explosions (an undercount, named).
+    the player-time ledger's pay (press_add). Not counted here: the Frenzy route (model-mechr67-side-frenzy-sets).
     Test: tests/test_refbuild1_side_explosions.py.
   sources: ["builder/search/mechr1.py (side_parried_takes, side_explosion_note)", "builder/search/assumptions.py (the MECHR26 side consumers block)"]
   status: proposed
