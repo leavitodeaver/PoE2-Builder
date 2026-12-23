@@ -16415,9 +16415,13 @@ class Assumptions:
                 [e["text"] for e in source_lines], level, salvo_makers, salvo_radii)
             hand_mods, hand_notes = hand_mods + salvo_mods, hand_notes + salvo_notes
             hit_cut(build, salvo_mods, main.name)  # (MECHB54: its hits a use, models.with_hits_per_use)
+        mirage_shots = None  # (MECHR67, D51: only Mirage Deadeye's Mirages are made by a shot)
+        if any(s.name == "Mirage Deadeye" for s in found):
+            mirage_shots = self.shots_fired(main, {s.group for s in found if s.name in models.MIRAGE_METAS})
         mirage_mods, mirage_notes, mirage_groups = models.mirage_model(
             found, main, {g["name"]: (g["level"], g.get("quality") or 0) for grp in build.groups() for g in grp["gems"]
-                          if g.get("level")}, rolling=any(s.name == "Cast on Dodge" for s in found))
+                          if g.get("level")}, rolling=any(s.name == "Cast on Dodge" for s in found),
+            shots=mirage_shots[:3] if mirage_shots else None, free_shot=mirage_shots[3] if mirage_shots else None)
         hand_mods, hand_notes = hand_mods + mirage_mods, hand_notes + mirage_notes
         hollow_mods, hollow_notes = models.hollow_model(found, stats, [e["text"] for e in source_lines], main,
                                                         conditions_mod.inhibited_skills(build.groups()))  # (MECHB51)
@@ -31620,6 +31624,42 @@ class Assumptions:
         if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in mods):
             self.extra_groups.setdefault(wave["group"], None)
         return mods, notes
+
+    def shots_fired(self, main: models.Skill | None, skip: set[int]) -> tuple[float, float, str, str | None]:
+        """(MECHR67, D51: models.mirage_period's note) (Projectile Attacks you fire a second, the main skill's full speed, how,
+        an unpressed attack of yours that costs no Mana) for a Mirage made by firing one: the main skill at its real pace
+        (PoB's Speed x main_time_share: its Mana, the pressed skills' time, the search's presses) and each other enabled
+        Projectile Attack at its group's use rate (conditions.skill_use_rate). `skip`: the Mirages' own groups, whose Attack
+        the Mirage uses, not you."""
+        build = self.build
+        rate, full, parts, free = 0.0, 0.0, [], None
+        if main is not None and main.group not in skip and main.attack and not main.melee and not main.triggered \
+                and not main.by_totem:
+            full = number(build.call("stats", fields=["Speed"]).get("Speed"))
+            share = main_time_share(build, main, hits=False)
+            rate += full * share
+            parts.append(f"{main.name} {full * share:.3g} uses a second" + (f" of {full:.3g}" if share < 1 - 1e-6 else ""))
+        where: dict[int, str] = {}
+        for g in build.call("groups")["groups"]:
+            if g.get("enabled") is False or g["index"] in skip or (main is not None and g["index"] == main.group):
+                continue
+            for n in g.get("gems") or []:
+                if n.get("enabled", True) and not n.get("support") and {"Projectile", "Attack"} <= set(
+                        gem_of(build.ctx, n["name"]).get("skillTypes") or []):
+                    where.setdefault(g["index"], n["name"])
+        if where:
+            choices = models.press_choices(build)
+            for row in build.call("useRates", indices=sorted(where))["rates"]:
+                name = where.get(row.get("index"))
+                if name is None or row.get("name") != name:
+                    continue
+                each, why, _ = conditions_mod.skill_use_rate(row, choices)
+                if each > 0:
+                    rate += each
+                    parts.append(f"{name} {each:.3g} ({why})")
+                elif number(row.get("manaCost")) <= 0 and free is None:
+                    free = name
+        return rate, full, " + ".join(parts) or "no Projectile Attack of yours is used", free
 
     def projectile_attack_rates(self, main: str | None, stats: dict) -> dict[str, tuple[float, str]]:
         """{Projectile Attack skill: (hits a second, how)} for models.projectile_hit_recently_model (COV35): the main

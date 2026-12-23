@@ -3982,15 +3982,36 @@ MIRAGE_MS_PER_QUALITY = 50.0
 MIRAGE_IN_GROUP = os.environ.get("POE2_MIRAGE_IN_GROUP", "1") != "0"  # (GLANCE1: each Mirage's share line on its own group)
 
 
+# (MECHR67; the fresh audit's D51, an OVERCOUNT) A Mirage Deadeye Mirage is made by FIRING a Projectile Attack ("While active,
+# firing a Projectile Attack will Trigger a Mirage", live 1.0 text), but it counted as up every 10 s whatever the build
+# shoots: with 95% of the Mana regeneration gone (one shot in 50 minutes) the Mirage kept its whole 1,310 DPS. Now the build's
+# own shots make it: the main skill at its real pace (after its Mana, the pressed skills' time and the search's presses) and
+# each other Projectile Attack at its chosen press rate (Assumptions.shots_fired); an attack socketed in the Mirage's own
+# group is the Mirage's, not yours. One Mirage every max(cooldown + half a use, 1 / shots a second): the shot in progress when
+# the cooldown ends (its average rest), or the wait for a shot the build can pay. A Mana-starved build holds the Mana of one
+# shot for that moment (the play note; MEDIUM). Row: shots spread evenly whatever the Mirage does, ceil(10 s x rate) / rate.
+# No shots: no Mirage. A bow's own Bow Shot is a Projectile Attack that costs no Mana (live MeleeBowPlayer: Mana 0): it counts
+# where the search presses it, and the row says what one every 10 s would give.
+def mirage_period(rate: float, speed: float) -> float:
+    """(seconds from one Mirage Deadeye Mirage to the next) at `rate` shots a second in all, the main skill's own full
+    speed `speed` (0: unknown, no use to finish); inf with no shot (see above)."""
+    if rate <= 0:
+        return math.inf
+    return max(MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0), 1.0 / rate)
+
+
 def mirage_duration(meta: str, level: int, quality: int) -> float:
     return (MIRAGE_BASE_MS[meta] + MIRAGE_MS_PER_LEVEL * level + MIRAGE_MS_PER_QUALITY * quality) / 1000
 
 
 def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[int, int]],
-                 rolling: bool = False) -> tuple[list[dict], list[dict], set[int]]:
+                 rolling: bool = False, shots: tuple[float, float, str] | None = None,
+                 free_shot: str | None = None) -> tuple[list[dict], list[dict], set[int]]:
     """Each Mirage's Attack scaled from PoB's always-on to the share of time its Mirage is up, and the dodge roll Mirage
     Archer needs. `gems` is {name: (level, quality)}; `rolling` when the build already counts on rolling every
-    DODGE_EVERY s (Cast on Dodge). Returns (mods, notes, groups whose damage counts)."""
+    DODGE_EVERY s (Cast on Dodge). (MECHR67) `shots`: (Projectile Attacks you fire a second, the main skill's full speed,
+    how) (Assumptions.shots_fired); None: a shot always ready (a unit test). `free_shot`: the bow's own attack that costs no
+    Mana, if the build has one unpressed. Returns (mods, notes, groups whose damage counts)."""
     mods: list[dict] = []
     notes: list[dict] = []
     groups: set[int] = set()
@@ -4003,11 +4024,32 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
     for i, (meta, source, attack) in enumerate(placed):
         level, quality = gems.get(meta, (20, 0))
         duration = mirage_duration(meta, level, quality)
+        play = ""
         if i > 0:
             up, basis = 0.0, (f"{placed[0][0]} takes every Mirage: the two share one cooldown (the game files' cooldown "
                               f"group, assumed shared), and {placed[0][0]}'s comes first")
-        elif meta == "Mirage Deadeye" and not (main is not None and main.attack and not main.melee):
-            up, basis = 0.0, "nothing fires a ranged Attack to create the Mirage (the main skill isn't one)"
+        elif meta == "Mirage Deadeye" and (shots[0] <= 0 if shots is not None else
+                                           not (main is not None and main.attack and not main.melee)):
+            up, basis = 0.0, ("nothing fires a ranged Attack to create the Mirage"
+                              + (f" ({shots[2]})" if shots is not None else " (the main skill isn't one)"))
+        elif meta == "Mirage Deadeye" and shots is not None:
+            rate, speed, shots_how = shots
+            period = mirage_period(rate, speed)
+            up = min(1.0, duration / period)
+            spread = min(1.0, duration * rate / math.ceil(MIRAGE_COOLDOWN * rate - 1e-9))
+            starved = 1.0 / rate > MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0)
+            best = min(1.0, duration / MIRAGE_COOLDOWN)
+            basis = (f"one Mirage every {period:.3g} s: "
+                     + (f"the build fires only one shot every {1 / rate:.3g} s" if starved else
+                        f"its {MIRAGE_COOLDOWN:g} s cooldown (game files) and the shot in progress when that ends")
+                     + f" ({shots_how}), lasting {duration:.2f} s at gem level {level}, quality {quality} (duration modifiers "
+                       f"not counted); row: shots spread evenly, not timed for it: {spread:.0%}; PoB counts {attack.name} "
+                       "as used all the time")
+            if starved or rate < 1.0:
+                play = (f"keep the Mana of one shot for when the Mirage is ready ({MIRAGE_COOLDOWN:g} s after the last one): "
+                        f"up {up:.0%}; with shots fired as they come {spread:.0%}"
+                        + (f"; {free_shot} costs no Mana: one every {MIRAGE_COOLDOWN:g} s would keep it up {best:.0%} (not "
+                           "counted: the search doesn't press it)" if free_shot and starved else ""))
         else:
             period = MIRAGE_COOLDOWN
             if meta in MIRAGE_ARCHER_NAMES and rolling:
@@ -4028,7 +4070,8 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
             groups.add(source.group)
         notes.append({"label": f"{meta}: share of time a Mirage uses {attack.name}", "value": round(up, 2),
                       "basis": basis + "; the Mirage's hits are counted as yours by conditions (assumed); its Attack "
-                               "can't consume charges (game files), which PoB doesn't read", "confidence": "theory"})
+                               "can't consume charges (game files), which PoB doesn't read", "confidence": "theory",
+                      **({"play": play} if play else {})})
         if meta in MIRAGE_ARCHER_NAMES and up > 0 and not rolling and main is not None:
             busy = DODGE_ROLL_SECONDS / MIRAGE_COOLDOWN
             mods.append({**line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
