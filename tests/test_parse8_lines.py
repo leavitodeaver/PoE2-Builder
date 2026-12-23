@@ -38,7 +38,10 @@ FREEZE = "Freezes targets with Opening Blows"
 DAZE = "Hits Daze enemies that are on full life"
 
 
-def test_opening_blow_freeze_holds_the_window_and_one_freeze_after():
+def test_opening_blow_freeze_holds_the_window_and_one_freeze_after(monkeypatch):
+    # (REL11: 1.0.0's dagger, whichever build is live; from 1.0.1 it Freezes a boss once: test_rel10_live_stats)
+    from builder.search import live_stats
+    monkeypatch.setattr(live_stats, "since_1_0_1", lambda: False)
     stats = {"_main_types": {"Attack", "Melee"}, "_enemy_full_life": (0.10, "x"), "_daze_fight_seconds": 40.0,
              "Speed": 2.0, "HitChance": 100}
     up, how, *_ = conditions.opening_blow_frozen([FREEZE], stats)
@@ -62,7 +65,10 @@ def test_daze_on_full_life_line_reads_as_opening_move():
     assert conditions._dazed(["x"], stats) == (0.0, "")
 
 
-def test_opening_blow_freeze_reaches_every_frozen_share_reader():
+def test_opening_blow_freeze_reaches_every_frozen_share_reader(monkeypatch):
+    # (REL11: 1.0.0's dagger, whichever build is live; from 1.0.1 it Freezes a boss once: test_rel10_live_stats)
+    from builder.search import live_stats
+    monkeypatch.setattr(live_stats, "since_1_0_1", lambda: False)
     # (the manager 08:27 item 1) the share rides on models.immobilised_share, so the direct readers see it once
     from builder.search import assumptions, models
 
@@ -115,7 +121,10 @@ def test_sorrowshroud_shades_unharmed_without_a_helmet():
     assert infiltrator.perfect_crime_share(1.0, 5.0, kill, 6.0, 3) > infiltrator.perfect_crime_share(1.0, 5.0, 1, 6.0, 3)
 
 
-def test_full_life_entries_per_boss():
+def test_full_life_entries_per_boss(monkeypatch):
+    # (REL11: 1.0.0's dagger, whichever build is live; from 1.0.1 it Freezes a boss once: test_rel10_live_stats)
+    from builder.search import live_stats
+    monkeypatch.setattr(live_stats, "since_1_0_1", lambda: False)
     # (RESEARCH116 C2) the Arbiter heals to full, the King's second form starts full; Olroth's ~70% revive doesn't
     assert conditions.full_life_entries("Arbiter of Ash")[:2] == (2, pytest.approx(1.45))
     assert conditions.full_life_entries("The King in the Mists")[:2] == (2, pytest.approx(1.75))

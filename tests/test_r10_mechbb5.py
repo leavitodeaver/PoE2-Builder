@@ -104,8 +104,12 @@ def test_a65_171_molten_aftershocks_read_1_0s_gap_damage_and_branches(monkeypatc
     monkeypatch.setenv("POE2_RULES", "1.0")
     mods, notes = models.molten_aftershock_model(makers, slams, branches=branches)
     # 0.5: 5 Aftershocks a Fissure a second (0.2 s) x 8 lying x 3 (Fissure + 2 branches) x 100
-    # 1.0: 2 a second (0.5 s) x 8 lying x 1 (branches part of the Fissure) x 100 x 0.3
-    assert number_of(mods[0]) / number_of(old) == pytest.approx((2 * 8 * 1 * 100 * 0.3) / (5 * 8 * 3 * 100))
+    # 1.0: 2 a second (0.5 s) x 8 lying x 1 (branches part of the Fissure) x 100 x 0.3 (REL11: the live build's: 0.6 from 1.0.1)
+    from builder.search import live_stats
+
+    less = 1 + live_stats.value("VolcanicFissurePlayer", "active_skill_aftershock_damage_+%_final", -70) / 100
+    assert less == pytest.approx(0.3) or live_stats.since_1_0_1()
+    assert number_of(mods[0]) / number_of(old) == pytest.approx((2 * 8 * 1 * 100 * less) / (5 * 8 * 3 * 100))
     assert "871 / 872" in notes[0]["basis"]
 
 

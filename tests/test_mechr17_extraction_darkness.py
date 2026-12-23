@@ -8,7 +8,7 @@ import pytest
 from builder.preview import duplicity as dup
 from builder.preview import skills as ps
 from builder.search import conditions, models
-from tests.test_mechr16_engulf_side import _Build, _g
+from tests.test_mechr16_engulf_side import _Build, _g, _live_ratios
 
 
 @pytest.fixture(autouse=True)
@@ -75,10 +75,15 @@ def test_a67_407_a_ratios_follow_the_gem_levels():
         return g
     b = _Build([grp(1, "Earthquake", 20), grp(2, "Shadow Extraction", 11), grp(3, "Null Trap", 20)], 1, {})
     back, boom, how = ps.extraction_ratios(b)
-    assert back == pytest.approx(1.81 / 1.21) and boom == pytest.approx(1.02 / 1.21) and "level 11" in how
+    # (REL11: against the live build's own multipliers; the numbers above are 1.0.0's, held by its typed tables)
+    want = _live_ratios(11)
+    assert back == pytest.approx(want[0]) and boom == pytest.approx(want[1]) and "level 11" in how
+    assert (ps.BACKSTAB_MULT[10], ps.EXTRACTION_MULT[10], ps.GRASP_MULT[19]) == (1.81, 1.21, 1.02)
     # no gem level read: level 20 for both
     back20, boom20, how20 = ps.extraction_ratios(_Build([_g(1, ["Earthquake"])], 1, {}))
-    assert back20 == pytest.approx(2.81 / 1.87) and boom20 == pytest.approx(1.02 / 1.87) and "none read" in how20
+    want = _live_ratios(20)
+    assert back20 == pytest.approx(want[0]) and boom20 == pytest.approx(want[1]) and "none read" in how20
+    assert (ps.BACKSTAB_MULT[19], ps.EXTRACTION_MULT[19]) == (2.81, 1.87)
     assert len(ps.EXTRACTION_MULT) == len(ps.BACKSTAB_MULT) == len(ps.GRASP_MULT) == 40
     assert ps._at(ps.GRASP_MULT, 99) == ps.GRASP_MULT[-1] and ps._at(ps.GRASP_MULT, 1) == ps.GRASP_MULT[0]
 

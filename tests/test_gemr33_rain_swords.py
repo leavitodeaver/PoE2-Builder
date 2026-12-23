@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder.preview import buried, rain
-from builder.search import bosses, models
+from builder.search import bosses, live_stats, models
 
 
 def test_sword_count_reads_pobs_projectile_count_else_the_1_0_base():
@@ -58,7 +58,8 @@ def test_rain_blades_raise_the_limit_by_5_not_10(monkeypatch):
     monkeypatch.setattr(buried, "_rain_uses", lambda build, main, stats: (0.1, "test"))
     monkeypatch.setattr(buried, "_boss_radius", lambda stats: 0.4)
     out = buried.blade_supply(None, SimpleNamespace(name="Boneshatter"), {})
-    assert out.limit == buried.BLADE_LIMIT + 5 == 15
+    base = live_stats.blade_limit()  # (REL11: the live build's: 10 in 1.0.0, 12 from 1.0.1)
+    assert out.limit == base + 5 and (base == buried.BLADE_LIMIT == 10 or live_stats.since_1_0_1())
     assert out.rate == pytest.approx(0.1 * rain.in_storm(0.4 + buried.NEAR_YOU, 15))
 
 

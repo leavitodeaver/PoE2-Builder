@@ -11,14 +11,14 @@ from builder.preview import supports_gem2
 from builder.search import support10_data as d
 
 
-def _uncached_newest(root: Path) -> Path:
-    found = [p for p in root.glob("game-*") if p.is_dir() and p.name[5:].isdigit() and (p / "tables").is_dir()]
-    return max(found, key=lambda p: int(p.name[5:]))
+def _uncached_live(root: Path) -> Path:
+    """(REL11) the live build's folder, read afresh: not simply the newest one (an export nobody approved yet isn't live)."""
+    return live_build._read(root)[0]
 
 
 def test_open_wound_taken_is_the_same_number_and_cheap():
     folder = d.newest_game_dir()
-    assert folder == _uncached_newest(d.ROOT)
+    assert folder == _uncached_live(d.ROOT)
     want = (d.game_value("Open Wound", r"physical_damage_taken", supports_gem2.OPEN_WOUND_TAKEN, folder)[0]
             if d._is_1_0_export.__wrapped__(str(folder)) else supports_gem2.OPEN_WOUND_TAKEN)
     assert supports_gem2.open_wound_taken() == want

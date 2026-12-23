@@ -1,5 +1,5 @@
 """MECHR23 row 1: a charged Buried Blade zaps every 0.8 s for its 4 s charge (RESEARCH122 X13), PoB scores one hit."""
-from builder.search import mechr1
+from builder.search import live_stats, mechr1
 
 
 FAST = [("Arc", 1e6, 10, "test")]  # (charged all the time: a Blade zaps its whole life)
@@ -33,9 +33,11 @@ def test_limit_shortens_a_blade_life():
     mods, notes = mechr1.blade_zap_model("Buried Blade", "Charged Blades", {"Speed": 5.0, "Duration": 8.0}, ["Arc"], beams=FAST)
     assert abs(_more(mods) - 150) < 1e-3
     assert "lives 2.00 s" in notes[0]["basis"]
+    limit = mechr1.blade_zap_limit(["Rain of Steel"])  # (REL11: the live build's: 15 in 1.0.0)
+    assert limit == 15 or live_stats.since_1_0_1()
     high, _ = mechr1.blade_zap_model("Buried Blade", "Charged Blades", {"Speed": 5.0, "Duration": 8.0}, ["Arc"],
-                                     mechr1.blade_zap_limit(["Rain of Steel"]), beams=FAST)
-    assert abs(_more(high) - 275) < 1e-3  # limit 15: 3 s, 3.75 zaps
+                                     limit, beams=FAST)
+    assert abs(_more(high) - 100 * (limit / 5 / 0.8 - 1)) < 1e-3  # limit 15: 3 s, 3.75 zaps (+275)
 
 
 def test_gates():
@@ -44,7 +46,8 @@ def test_gates():
     assert mechr1.blade_zap_model("Buried Blade", "Charged Blades", row, []) == ([], [])  # no beams: charged_set_note
     assert mechr1.blade_zap_model("Blade Plunge", "Lightning Bolts", row, ["Arc"], beams=FAST) == ([], [])  # an explosion, one
     assert mechr1.blade_zap_model("Buried Blade", "Charged Blades", {"Speed": 0}, ["Arc"], beams=FAST) == ([], [])
-    assert mechr1.blade_zap_limit(["Earthrend", "Buried Blade"]) == 10
+    limit = mechr1.blade_zap_limit(["Earthrend", "Buried Blade"])  # (REL11: 10 in 1.0.0, 12 from 1.0.1)
+    assert limit == live_stats.blade_limit() and (limit == 10 or live_stats.since_1_0_1())
 
 
 def test_earthrend_rate_replaces_pob_speed():

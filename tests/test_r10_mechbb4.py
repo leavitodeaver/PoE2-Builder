@@ -97,10 +97,19 @@ def test_mean_growth_edges():
 
 
 # ---- 1.0.0 lines 871 / 872: Molten Fissure Aftershocks (0.5 s gap, 70% less, a Fissure + its branches one Fissure) ----
+def _less(name: str) -> float:
+    """(REL11) x on a maker's Fissure Aftershocks in the live build's files: 0.3 in 1.0.0 (70% less), 0.6 from 1.0.1."""
+    from builder.search import live_stats
+
+    less = round(1 + live_stats.value(models.MOLTEN_AFTERSHOCK_SETS_1_0[name], "active_skill_aftershock_damage_+%_final", -70) / 100, 4)
+    assert less == 0.3 or live_stats.since_1_0_1()
+    return less
+
+
 def test_871_872_molten_aftershock_rules(rules10):
     for name in ("Volcanic Fissure", "Molten Crash", "Fury of the Mountain", "Forge Hammer", "Starborn Onslaught"):
         gap, less, branches, how = models.molten_aftershock_1_0(name)
-        assert (gap, less, branches) == (0.5, 0.3, False) and "871" in how and "the 1.0 export" in how  # (RECHECK3D)
+        assert (gap, less, branches) == (0.5, _less(name), False) and "871" in how and "the 1.0 export" in how  # (RECHECK3D)
     assert models.molten_aftershock_1_0("Sunder")[:3] == (0.2, 1.0, True)
 
 
@@ -115,7 +124,8 @@ def test_872_a_makers_slam_aftershocks_deal_70_less(rules10):
     fissure = models.Skill("Volcanic Fissure", group=1, attack=True)
     mods, notes = models.aftershock_model(hymn, {}, fissure, slam, [], {"Two Hand Mace"})
     # the ledger's x2 (Hymn) -> 1 + 0.3: the DPS correction 1.3 / 2; the hits a use stay 2 for the hit readers
-    assert mods == [models.with_per_use(models.raw_mod("DPS", "MORE", 100 * (1.3 / 2 - 1), "Volcanic Fissure"), 2.0)]
+    paid = 1 + _less("Volcanic Fissure")
+    assert mods == [models.with_per_use(models.raw_mod("DPS", "MORE", 100 * (paid / 2 - 1), "Volcanic Fissure"), 2.0)]
     assert "872" in notes[0]["basis"]
     # a non-maker slam: as before
     sunder = replace(fissure, name="Sunder")
@@ -128,7 +138,8 @@ def test_872_a_makers_slam_aftershocks_deal_70_less(rules10):
             models.with_per_use(models.raw_mod("DPS", "MORE", 0.0, name), 2.0)]
     starborn = replace(fissure, name="Starborn Onslaught")
     assert models.aftershock_model(hymn, {}, starborn, slam, [], {"Two Hand Mace"})[0] == [
-        models.with_per_use(models.raw_mod("DPS", "MORE", 100 * (1.3 / 2 - 1), "Starborn Onslaught"), 2.0)]
+        models.with_per_use(models.raw_mod("DPS", "MORE", 100 * ((1 + _less("Starborn Onslaught")) / 2 - 1),
+                                           "Starborn Onslaught"), 2.0)]
 
 
 def test_872_makers_slam_aftershocks_0_5_unchanged(rules05):
