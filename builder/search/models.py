@@ -35598,6 +35598,17 @@ QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000
     38: (97, 145, 8800), 39: (100, 151, 9700), 40: (104, 157, 10700)}
 
 
+def queens_procession_row_10(level: int) -> tuple[float, float, float]:
+    """(REL11, AUDIT111) QP_10's row as the live build's own files have it: (min, max) self damage, BaseMultiplier; QP_10 without
+    them (the same numbers on 1.0.0c's, checked at every level: test_rel10_live_stats)."""
+    from builder.search import live_stats
+
+    typed = QP_10[level]
+    return tuple(live_stats.value("QueensProcessionReservationPlayer", stat, was, level) for stat, was in zip(
+        ("active_skill_minimum_physical_self_damage_to_take", "active_skill_maximum_physical_self_damage_to_take",
+         "BaseMultiplier"), typed))
+
+
 def queens_procession_level(character_level: int) -> int:
     return max((i + 1 for i, req in enumerate(QP_LEVEL_REQUIREMENT) if req <= character_level), default=1)
 
@@ -35636,7 +35647,7 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
 
     ten = rules10.on()
     if ten:  # (GAP3: 1.0's weapon-based swarm, QP_10's note)
-        self_lo, self_hi, base_multiplier = QP_10[level]
+        self_lo, self_hi, base_multiplier = queens_procession_row_10(level)
         lo = hi = hit = 0.0
         tick = QP_TICK_10
     else:

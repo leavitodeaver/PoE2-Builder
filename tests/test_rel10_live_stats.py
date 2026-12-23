@@ -107,6 +107,11 @@ def test_on_1_0_0_data_nothing_moves(rules10, monkeypatch):
     assert live_stats.value("TriggeredBladePillarPlayerHighLimit", BLADES, 0) == 15
     assert live_stats.value("RainOfSteelPlayer", "dummy_+_maximum_number_of_blade_pillars_allowed", 0) == buried.RAIN_LIMIT_BONUS
     assert live_stats.value("QueensProcessionReservationPlayer", "locust_dash_self_hit_stun_multiplier_+%_final", 0) == 100
+    # (REL11) Queen's Procession's self damage and multiplier, every level read from the files, none typed
+    for stat in ("active_skill_minimum_physical_self_damage_to_take", "active_skill_maximum_physical_self_damage_to_take",
+                 "BaseMultiplier"):
+        assert len(live_stats._series(str(folder), "QueensProcessionReservationPlayer", stat)) == len(models.QP_10) == 40
+    assert all(models.queens_procession_row_10(level) == row for level, row in models.QP_10.items())
     assert live_stats.flag("CobraLashPlayer", r10_gemr1.CL_STAT, False)
     for name, stat_set in r10_gemr1.CHANNEL_END_SETS.items():
         assert live_stats.value(stat_set, "channel_end_duration_as_%_of_use_time", 0) == r10_gemr1.CHANNEL_END_ROWS[name]
