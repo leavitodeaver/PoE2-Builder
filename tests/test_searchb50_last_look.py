@@ -201,7 +201,8 @@ def test_both_halves_run_through_the_finishs_own_step_and_stop(monkeypatch, half
     search.timing, search.overrun, search.deadline = {}, {}, None
     search.step = lambda phase, fn, *args: inner.Search.step(search, phase, fn, *args)
     looked = []
-    search.gems = SimpleNamespace(supports_group=lambda groups, meta: {"index": 1, "enabled": True},
+    held = {"index": 1, "enabled": True, "gems": [{"name": "Ice Shot"}, {"name": "Scattershot", "support": True}]}
+    search.gems = SimpleNamespace(supports_group=lambda groups, meta: held,
                                   _fill_dead=lambda index, meta, kind, entry, deadline: looked.append(index) or False)
     build.groups = lambda: [{"index": 1, "gems": [{"name": "Ice Shot"}]}]
     trace = []
@@ -225,7 +226,38 @@ def test_the_last_look_gets_its_least_when_no_time_is_left(monkeypatch):
     trace = []
     for half, owe in (("supports", 500), ("passives", 500), ("supports", 0), ("passives", 0)):
         inner.last_look_step(search, half, hard, owe, trace)
-    assert seen == [12, 12, 30, 90] and len(trace) == 4
+    assert seen == [12, 30, 30, 90] and len(trace) == 4
     monkeypatch.setenv("POE2_SEARCH_LAST_LOOK", "0")
     inner.last_look_step(search, "passives", hard, 0, trace)
     assert len(seen) == 4
+
+
+def test_a_cut_look_does_not_say_that_everything_counts():
+    """(POE2T37639: "each one counts (cut at its window)" of a round that never ended; and of a main skill without a support)"""
+    assert last_look.told([], cut=True) == "last look, passives: not finished"
+    assert last_look.told_supports({"cut": False, "held": 0}) == "last look, main supports: the main skill has none"
+    assert last_look.told_supports({"cut": False, "held": 5}) == "last look, main supports: each one counts"
+
+
+def test_a_round_like_the_last_one_has_to_fit():
+    search = a_search()
+    search.last_look_rows = [{"seconds": 40.0}]
+    assert not last_look.dead_passives(search, clock.now() + 20) and search.build.nodes == {1, 2, 3, 4, 5}
+
+
+@pytest.mark.parametrize("open_, on, asked", [(3, True, 1), (0, True, 0), (3, False, 0)])
+def test_open_main_sockets_get_their_first_fill_whatever_the_time(monkeypatch, open_, on, asked):
+    calls, trace, left = [], [], [open_]
+    monkeypatch.setattr(inner, "BARE_SUPPORTS", on)
+    monkeypatch.setattr(inner, "kept_stop", lambda s, end, phase, fn, *args: (fn(*args), False))
+
+    def first_fill(end):
+        calls.append(end - clock.now())
+        left[0] = 0
+        return True
+
+    gems = SimpleNamespace(supports_group=lambda groups, meta: {"index": 1, "enabled": True, "gems": []},
+                           socket_use=lambda group, meta: ([], 0, left[0]), first_fill=first_fill)
+    search = SimpleNamespace(gems=gems, build=SimpleNamespace(groups=list, score=1.0))
+    assert inner.bare_supports_round(search, trace) is bool(asked)
+    assert len(calls) == asked == len(trace) and (not calls or math.isclose(calls[0], inner.BARE_SUPPORT_SECONDS, abs_tol=0.5))

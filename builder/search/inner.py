@@ -10935,7 +10935,8 @@ def last_look_step(search: "Search", half: str, hard: "FinalizeClock", owe: floa
         return
     build, started = search.build, clock.now()
     most = last_look.SUPPORT_SECONDS if half == "supports" else last_look.TREE_SECONDS
-    end = started + max(last_look.LEAST, min(most, hard.before(owe) - started))
+    least = last_look.LEAST if half == "supports" else last_look.TREE_LEAST
+    end = started + max(least, min(most, hard.before(owe) - started))
     snap, cut = build.snapshot(), False
     try:
         if half == "supports":
@@ -10945,13 +10946,41 @@ def last_look_step(search: "Search", half: str, hard: "FinalizeClock", owe: floa
             gained: Any = True
             while gained and not cut:
                 gained, cut = kept_stop(search, end + LIGHT_GRACE, "last look: passives", last_look.dead_passives, search, end)
-            text = last_look.told(getattr(search, "last_look_rows", None) or [])
+            text = last_look.told(getattr(search, "last_look_rows", None) or [], cut)
     except Cancelled:
         return
     except PobError as error:  # (one refused trial never costs the finish)
         build.restore(snap)
         text = f"last look, {half} (stopped: {type(error).__name__}; the build as it was)"
     trace.append([text + (" (cut at its window)" if cut else ""), round(build.score, 4)])
+
+
+# (SEARCHB50; POE2T37639, a Fireball request) The empty gear slots took the support sweep's time, the open sockets' step then refused 23
+# real trials as too dear, and the main skill went out with no support at all. So where that sweep didn't run or was cut and the main
+# group has open sockets, they get one ranking and its best set at once (Gems.first_fill). POE2_SEARCH_BARE_SUPPORTS=0: as before
+BARE_SUPPORTS = os.environ.get("POE2_SEARCH_BARE_SUPPORTS", "1") != "0"
+BARE_SUPPORT_SECONDS = 20.0  # (LOW, a time budget: a ranking of 48 supports takes 1 to 5 s, a set put in and settled 3 to 8 s)
+
+
+def bare_supports_round(search: "Search", trace: list) -> bool:
+    """(BARE_SUPPORTS' note) True if a set of supports stayed."""
+    gems = search.gems
+    if not BARE_SUPPORTS:
+        return False
+    try:
+        group = gems.supports_group(search.build.groups(), False)
+        if group is None or not group["enabled"] or gems.socket_use(group, False)[2] <= 0:
+            return False
+    except (AttributeError, KeyError, TypeError):  # (a stand-in search without groups)
+        return False
+    started = clock.now()
+    end = started + BARE_SUPPORT_SECONDS
+    gained, cut = kept_stop(search, end + LEFTOVER_GRACE, "bare supports", gems.first_fill, end)
+    group = gems.supports_group(search.build.groups(), False)
+    left = gems.socket_use(group, False)[2] if group is not None else 0
+    trace.append([f"bare supports (the main skill, {left} socket(s) still open, {clock.now() - started:.0f} s"
+                  + (", cut at its window)" if cut else ")"), round(search.build.score, 4)])
+    return bool(gained)
 
 
 def bare_gear_round(search: "Search", room: float, trace: list) -> float:
@@ -11201,12 +11230,14 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         if not whole:
             raise Cancelled  # (UI10: a one-part run: no polish)
         search.conditions.choose_quests()
+        swept = False
         if deadline - clock.now() >= FINALIZE_SWEEP_MIN:  # (a sweep isn't cut by the deadline: 12-25 s on gate 4)
-            before = build.snapshot()
+            swept, before = True, build.snapshot()
             sweep_end = finalize_sweep_end(deadline, hard, tail)
             if sweep_end is None:
                 search.step("supports", search.gems.optimize_supports, deadline, 12, True)
             elif kept_stop(search, sweep_end, "supports", search.gems.optimize_supports, deadline, 12, True)[1]:
+                swept = False
                 trace.append([f"supports: stopped at its {FINALIZE_SWEEP_MAX:.0f} s or its window (what it found kept)",
                               round(build.score, 4)])
             # Never below where it started: the Full DPS sweep's kept moves ended 2-3% under it in four gate runs
@@ -11216,6 +11247,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 build.restore(before)  # (the snapshot carries the search's scoring state: Build.snapshot_state)
                 trace.append(["supports restored", round(before["score"], 4)])
             trace.append(["supports", round(build.score, 4)])
+        if not swept:
+            bare_supports_round(search, trace)
         search.run(deadline, escalate=False, feasible_first=True)
         coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (SEARCHB34)
         trace.append(["polish", round(build.score, 4)])

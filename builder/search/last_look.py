@@ -26,7 +26,9 @@ DEAD_LOSS = 1e-4  # (ln score a point, SEARCHT1's: 0.01% of the damage; LOW, a s
 ROUND_SECONDS = 8.0  # (LOW, a time budget: a round isn't started with less; FRESH1's took 13 to 96 s to the last one)
 SUPPORT_SECONDS = 30.0  # (LOW, a time budget: five removals, each settled: 5 to 30 s; what is put in instead is tried in it too)
 TREE_SECONDS = 90.0  # (LOW, a time budget: FRESH1's builds took 13 to 96 s)
-LEAST = 12.0  # (LOW, a time budget: what each half gets of a finish that has none left)
+LEAST = 12.0  # (LOW, a time budget: what the supports' half gets of a finish that has none left)
+TREE_LEAST = 30.0  # (LOW, a time budget: the passives' half; a round took 19 to 47 s on four builds, POE2T37628, and 14 s ended none: 37639)
+GROW_SHARE = 0.7  # (LOW: the part of a round's time the points are grown in; the floors and the attributes get the rest)
 
 
 def on() -> bool:
@@ -41,7 +43,8 @@ def main_supports(search: Any, deadline: float) -> bool:
     if group is None or not group["enabled"]:
         return False
     index = group["index"]
-    entry: dict = {"kind": "main", "tried": {}, "spirit": [], "dropped": {}, "cut": False, "untried": []}
+    entry: dict = {"kind": "main", "tried": {}, "spirit": [], "dropped": {}, "cut": False, "untried": [],
+                   "held": sum(bool(g.get("support")) for g in group.get("gems") or [])}
     gained = gems._fill_dead(index, False, "main", entry, deadline)
     search.last_look_supports = entry
     if not entry["cut"]:
@@ -53,8 +56,9 @@ def main_supports(search: Any, deadline: float) -> bool:
 def dead_passives(search: Any, deadline: float) -> bool:
     """One round of the tree half (module note). True if it was kept; search.last_look_rows holds one row a round."""
     rows = search.__dict__.setdefault("last_look_rows", [])
-    if deadline - clock.now() < ROUND_SECONDS:
-        return False
+    left = deadline - clock.now()
+    if left < ROUND_SECONDS or rows and left < GROW_SHARE * rows[-1]["seconds"]:
+        return False  # (not enough for a round like the last one)
     freed = frozenset().union(*(branch for loss, branch in search.tree.weakest_branches() if loss <= DEAD_LOSS))
     return bool(freed) and place_again(search, freed, deadline, rows)
 
@@ -71,9 +75,10 @@ def place_again(search: Any, freed: frozenset, deadline: float, rows: list) -> b
         tree.candidates.clear()
         if tree.resolve is not None:
             tree.resolve()  # (a freed passive may have been a condition's source)
-        tree.grow(deadline)
-        tree.repair_floors(deadline, short)
-        tree.grow(deadline)
+        grown = clock.now() + GROW_SHARE * (deadline - clock.now())  # (else the stop at `deadline` undoes the whole round)
+        tree.grow(grown)
+        tree.repair_floors(max(grown, deadline - ROUND_SECONDS / 2), short)
+        tree.grow(grown)
         if tree.points_left() > 0:
             tree.quick_fill(clock.now() + ROUND_SECONDS / 4)  # (a point spent beats a point left: the user's rule)
         tree.attributes_round()
@@ -97,14 +102,16 @@ def place_again(search: Any, freed: frozenset, deadline: float, rows: list) -> b
 def told_supports(entry: dict | None) -> str:
     """The trace row's text for the supports' half."""
     dead = (entry or {}).get("dead") or {}
+    if entry and not entry.get("held", 1):
+        return "last look, main supports: the main skill has none"
     said = [f"{name} gave nothing, " + (f"now {', '.join(row['replaced'])}" if row["replaced"] else "nothing better found")
             for name, row in dead.items()]
     return "last look, main supports: " + ("; ".join(said) or ("not finished" if (entry or {"cut": True})["cut"] else "each one counts"))
 
 
-def told(rows: list[dict]) -> str:
+def told(rows: list[dict], cut: bool = False) -> str:
     """The trace row's text."""
     if not rows:
-        return "last look, passives: each one counts"
+        return "last look, passives: " + ("not finished" if cut else "each one counts")
     return "last look, passives: " + "; ".join(f"{r['freed']} gave nothing, placed again {r['gain']:+.4f} in {r['seconds']:.0f} s"
                                                + ("" if r["kept"] else " (put back)") for r in rows)
