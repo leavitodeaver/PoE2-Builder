@@ -33179,7 +33179,7 @@ def own_dot_uptime_mods(name: str, dot: float, duration: float, rate: float, via
     LedgerUseShare, the product of the search's own cuts on the main's USES alone (the cost cap, the Combo / walking
     share: their tagged "DPS" MORE lines), read as fewer uses (own_dot_use_share's note). The bridge works it out again from each what-if's output, so the source is kept for
     every DoT main (0 while the DoT is always up); a note only when it cuts. `unused`: PoB reads no use rate and the
-    bridge's MECH148 conditions hold (bridge.setNoUseAilments' LedgerNoUse: no Cooldown, not triggered on death): never
+    bridge's MECH148 conditions hold (bridge.setNoUseAilments' LedgerNoUse: not an instant skill on its Cooldown, not triggered on death): never
     used, the whole DoT goes (the manager's 9 Dec 07:30 order)."""
     if OWN_DOT_ENTRY in forbidden or number(dot) <= 0 or number(duration) <= 0:
         return [], []

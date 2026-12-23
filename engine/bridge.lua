@@ -3058,7 +3058,7 @@ function DERIVED.owndot(out, a)
 	end
 	if rate <= 0 then
 		-- (BUILDTEST5; the manager's 9 Dec 07:30 order) a main used 0 times a second under MECH148's conditions (no use
-		-- rate, no Cooldown, not triggered on death: bridge.setNoUseAilments' LedgerNoUse) never applies its DoT: all of
+		-- rate, not an instant skill on its Cooldown, not triggered on death: bridge.setNoUseAilments' LedgerNoUse) never applies its DoT: all of
 		-- it goes (SEARCHD12's POE2T17144: Profane Ritual / Detonate Dead at Speed 0 on a lone boss kept theirs);
 		-- otherwise no rate read: no cut, as before
 		return num(out.LedgerNoUse) > 0 and -math.floor(dot * 100 + 0.5) or 0
@@ -5511,7 +5511,7 @@ end
 -- use time)), so a one-stack ailment already sits at its uptime, min(1, chance x Duration x uses), and Poison at its
 -- stacks from the application rate, whenever the skill has a rate; but at Speed 0 with no cooldown it "assume[s] ... single
 -- cast": the stacks stay the chance a hit (1 at 100%) and the ailment scores in full though it is never applied. Here,
--- after the calculation, a main skill with no use rate (HitSpeed / Speed 0), no Cooldown, not triggered on death and no
+-- after the calculation, a main skill with no use rate (HitSpeed / Speed 0), not triggered on death and no
 -- configured stack count loses its Bleed / Ignite / Poison: their DPS fields, their share of TotalDotDPS, the With<ailment>
 -- / CombinedAvg / CombinedDPS sums (at PoB's cull and reservation multipliers). GEM22's strongest_ailment_model reads no
 -- uses as nothing to mix (it returns no line at 0 uses): no double cut. LedgerNoUseAilments: the DPS taken out.
@@ -5549,10 +5549,21 @@ function bridge.setUseShare(env)
 		output.LedgerCostShare = math.min(1, cost)
 	end
 end
+-- (MECHR67, D58, an OVERCOUNT: 2,152 DPS delivered from a Profane Ritual used 0 times a second) A Cooldown used to end this
+-- rule, so a support that adds one (Hourglass) kept the whole damage over time of a skill nothing lets you use. A Cooldown
+-- says how OFTEN a skill can be used, not that it is. The one case where PoB reads Speed 0 for a skill you do use on its
+-- Cooldown is an INSTANT one (CalcOffence 2848: cast time 0, not triggered): kept, unless a use cut of ours holds it at 0.
+function bridge.usedOnCooldown(skill, output)
+	local effect, data = skill.activeEffect and skill.activeEffect.grantedEffect, skill.skillData or { }
+	if not output.Cooldown or not effect or effect.castTime ~= 0 or data.castTimeOverride or data.triggered then
+		return false
+	end
+	return not skill.skillModList or skill.skillModList:More(skill.skillCfg, "Speed") > 0
+end
 function bridge.setNoUseAilments(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output
-	if not skill or not output or (output.HitSpeed or output.Speed or 0) > 0 or output.Cooldown
+	if not skill or not output or (output.HitSpeed or output.Speed or 0) > 0 or bridge.usedOnCooldown(skill, output)
 			or (skill.skillData and skill.skillData.triggeredOnDeath) then
 		return
 	end
