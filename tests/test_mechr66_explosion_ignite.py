@@ -159,3 +159,44 @@ def test_the_row_names_what_rests_on_one_press_a_fight():
     short = persist_press.press_every_row(15000.0, 3000.0, 5.0, None, None, 18.0, 0.5, 1_000_000.0)
     assert "every 10 s" not in short and "twice a fight, every 9 s" in short
     assert persist_press.press_every_row(15000.0, 3000.0, 5.0, None, None, 80.0, 0.5, 0.0) == ""
+
+
+FROST = {"times": 2.0, "boxed": 1.0, "rate": 0.25}  # (Frostfire on the Herald, the boss Frozen each 4 s)
+
+
+def test_frostfire_on_the_herald_doubles_the_ignite_and_charges_the_wait_for_a_freeze():
+    burn = persist_press.explosion_ignite(3000.0, 5.0, ONE, SURE, 80.0, 1 / 80, False, 60000.0, FROST)
+    assert burn["frost"] is FROST and burn["before"] == pytest.approx(5.0 + 2.0) and burn["seconds"] == pytest.approx(5.0)
+    by_hand = (total(7.0, each=2.0, own=60000.0) - total(0.0, own=60000.0)) / 80
+    assert burn["added"] == pytest.approx(by_hand, rel=2e-3)
+    note = persist_press.explosion_ignite_note(burn, 15000.0, 8e6, 80.0)
+    assert "while the boss is Frozen" in note["play"] and "Frostfire on the Herald" in note["basis"] and "x2" in note["basis"]
+
+
+def test_frostfire_gives_nothing_without_a_freeze_and_pobs_frozen_box_is_taken_back_out():
+    plain = persist_press.explosion_ignite(3000.0, 5.0, ONE, SURE, 80.0, 1 / 80, False, 60000.0)["added"]
+    for rate in (0.0, 0.5 / 80):  # (no Freeze in the fight)
+        got = persist_press.explosion_ignite(3000.0, 5.0, ONE, SURE, 80.0, 1 / 80, False, 60000.0, {**FROST, "rate": rate})
+        assert "frost" not in got and got["added"] == pytest.approx(plain)
+    boxed = {**ONE, "dps": ONE["dps"] * 1.25, "magnitude": 1.25}  # (PoB with its Frozen box ticked holds the 25% already)
+    for rate in (0.0, 0.25):
+        one, other = (persist_press.explosion_ignite(3000.0, 5.0, row, SURE, 80.0, 1 / 80, False, 60000.0, {**FROST, "rate": rate, "boxed": b})
+                      for row, b in ((ONE, 1.0), (boxed, 1.25)))
+        assert one["added"] == pytest.approx(other["added"]) and one["magnitude"] == pytest.approx(other["magnitude"])
+
+
+def test_frostfire_is_read_from_the_heralds_own_group_only():
+    class Rows:
+        freeze_rate = (0.25, "")
+
+        def __init__(self, group, stats):
+            self.rows = [{"name": models.HERALD_OF_CHAYULA, "group": group, "supportStats": stats}]
+
+        def call(self, method, **_kw):
+            return {"skills": self.rows} if method == "activeSkills" else {"input": {"conditionEnemyFrozen": True}}
+
+    stats = {models.FROSTFIRE_STAT: 25.0, models.FROSTFIRE_PER_STAT_10: 25.0}
+    assert assumptions.herald_frostfire(Rows(3, stats), {"index": 3}) == {"times": 2.0, "boxed": 1.25, "rate": 0.25}
+    assert assumptions.herald_frostfire(Rows(3, stats), {"index": 4}) is None
+    assert assumptions.herald_frostfire(Rows(3, {}), {"index": 3}) is None and assumptions.herald_frostfire(Rows(3, stats), None) is None
+    assert assumptions.herald_frostfire(Rows(3, stats), {"index": 3}, {models.FROSTFIRE_ENTRY}) is None

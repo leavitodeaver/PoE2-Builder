@@ -148,13 +148,15 @@ def time_mods(main, share: float, what: str) -> list[dict]:
 #   Full DPS). LOW (the assumption above; a fight with an immune phase or a kill the player can't foresee asks for more).
 # - (MECHR57 row 2) WITH a remover in the build, banked Decay is eaten between presses, so one press a fight loses it:
 #   Dreamer's Wrath is pressed each time the indicator shows (skill_show_decay_indicator_when_enemies_have_X_decay, 41
-#   at level 1 .. 1076 at 20): Decay a second / X presses a second, each charged. LOW-MEDIUM (the game draws the mark; the
+#   at level 1 .. 1076 at 20 .. 11281 at 40): Decay a second / X presses a second, each charged. LOW-MEDIUM (the game draws the mark; the
 #   remover's own drain against the inflicted rate decides how often the pool really reaches it).
 # - Row either way: the other reading (the indicator cadence without a remover; one a fight with one).
 # With no explosion DPS (no Attack hits on the boss, or the Acolyte's node counts it): no press, no button.
 DECAY_REMOVERS = ("Soul Extraction", "Soulrend")  # (the remover skills above; their gems / Rending Staff grant them)
+# (HeraldOfChayulaPlayer set 1, skill_show_decay_indicator_when_enemies_have_X_decay; MECHR66: levels 21-40 too)
 DREAMERS_WRATH_INDICATOR = (41, 55, 74, 96, 120, 148, 178, 212, 249, 291, 337, 388, 446, 509, 580, 659, 747, 845, 955,
-                            1076)  # (HeraldOfChayulaPlayer set 1, skill_show_decay_indicator_when_enemies_have_X_decay)
+                            1076, 1213, 1365, 1535, 1725, 1938, 2177, 2444, 2745, 3082, 3461, 3888, 4368, 4910, 5520,
+                            6210, 6989, 7870, 8868, 9998, 11281)
 
 
 REMOVER_CADENCE = os.environ.get("POE2_DECAY_REMOVER_CADENCE", "1") != "0"  # (MECHR57 row 2; 0: one a fight always)
@@ -241,6 +243,13 @@ def dreamers_wrath_press(dps: float, fed: float, level: int, press_s: float, fig
 # - Averaged over the whole fight, like the explosion itself. Not counted (UNDERCOUNTS, small): a second press at the kill for
 #   the Decay of those x seconds. Rests on A67-511 as the explosion does (one press eats the fight's Decay).
 # - With a Decay remover (the indicator's cadence): each press's own Ignite, for the share of the fight it is up.
+# - (Row 3, an UNDERCOUNT) FROSTFIRE on the Herald's own group: the explosion's Ignite on the Frozen boss consumes the Freeze for
+#   100% more Ignite (models.frostfire_more: 25% + 25% each of a Unique's 3 consumptions). KKYU's and Moxsy's Heralds hold it, and
+#   KKYU's burn above fits only with it. Counted where the build Freezes the boss at least once a fight (build.freeze_rate): the
+#   press waits for a Freeze, taken as the last one before the best moment, so half the time between Freezes earlier on average,
+#   that much more Decay left unexploded; the better of waiting and not waiting. PoB's own 25% on its Frozen box is taken back out.
+#   Labelled: all 3 consumptions taken as left (another consumer leaves fewer: an OVERCOUNT there); the build's raisers of the
+#   consumptions not read, and nothing counted at a Decay remover's cadence (UNDERCOUNTS).
 # POE2_EXPLOSION_IGNITE=0: not counted, as before.
 EXPLOSION_IGNITE = os.environ.get("POE2_EXPLOSION_IGNITE", "1") != "0"
 EXPLOSION_IGNITE_WEAPON = os.environ.get("POE2_EXPLOSION_IGNITE_WEAPON", "0") != "0"  # (the note's OPEN point: the headline)
@@ -256,25 +265,38 @@ def added_ignites(mods: list[dict]) -> float:
 
 
 def explosion_ignite(fed: float, per: float, ignite: dict, chance_at, fight_s: float, rate: float, cadence: bool,
-                     own: float) -> dict | None:
+                     own: float, frost: dict | None = None) -> dict | None:
     """explosion_ignite_read as the headline reads the weapon's Magnitude line (EXPLOSION_IGNITE_WEAPON), and "other" the other
-    reading's dict (or None: it adds nothing) where the build has such a line."""
+    reading's dict (or None: it adds nothing) where the build has such a line. `frost` (row 3's note) the Herald's own Frostfire:
+    {"times" its Ignite on a Freeze, "boxed" what PoB's `ignite` holds of it already, "rate" the build's Freezes a second}."""
     weapon = max(models.number(ignite.get("weapon")), 1.0)
-    reads = {on: explosion_ignite_read(fed, per, {**ignite, "dps": models.number(ignite.get("dps")) * by,
-                                                  "magnitude": (models.number(ignite.get("magnitude")) or 1.0) * by},
-                                       chance_at, fight_s, rate, cadence, own) for on, by in ((False, 1.0), (True, weapon))}
+
+    def read(by: float, wait: float = 0.0) -> dict | None:
+        row = {**ignite, "dps": models.number(ignite.get("dps")) * by, "magnitude": (models.number(ignite.get("magnitude")) or 1.0) * by}
+        return explosion_ignite_read(fed, per, row, chance_at, fight_s, rate, cadence, own, wait)
+
+    def best(by: float) -> dict | None:
+        if not frost:
+            return read(by)
+        plain, freezes = read(by / frost["boxed"]), max(models.number(frost["rate"]), 0.0)
+        if cadence or freezes * fight_s < 1:
+            return plain
+        cold = read(by / frost["boxed"] * frost["times"], 0.5 / freezes)
+        return {**cold, "frost": frost} if cold and cold["added"] > (plain or {"added": 0.0})["added"] else plain
+
+    reads = {False: best(1.0), True: best(weapon)}
     burn = reads[EXPLOSION_IGNITE_WEAPON]
     return burn if burn is None or weapon <= 1.0 else {**burn, "with_weapon": EXPLOSION_IGNITE_WEAPON,
                                                        "other": reads[not EXPLOSION_IGNITE_WEAPON]}
 
 
 def explosion_ignite_read(fed: float, per: float, ignite: dict, chance_at, fight_s: float, rate: float, cadence: bool,
-                          own: float) -> dict | None:
+                          own: float, wait: float = 0.0) -> dict | None:
     """(the note above) what the explosion's Ignite adds, or None: {"added" DPS over the fight, "before" the press's seconds
     before the kill, "bank" the Decay it consumes, "hit", "ignite" its DPS, "own", "chance", "lost" DPS not exploded, "seconds"
     it burns, ...}. `fed` Decay a second, `per` the hit a Decay, `ignite` bridge.flatHitOf's on HERALD_EXPLOSION_BASE Decay,
     `chance_at(bank)` its chance to Ignite, `rate` presses a second, `cadence` pressed at the indicator (a remover in the
-    build), `own` the Ignite DPS counted already."""
+    build), `own` the Ignite DPS counted already, `wait` how much earlier than the best moment the press comes on average."""
     fed, per, own, fight_s = (max(models.number(v), 0.0) for v in (fed, per, own, fight_s))
     each = models.number(ignite.get("dps")) / models.HERALD_EXPLOSION_BASE
     lasts, slots = models.number(ignite.get("duration")), max(models.number(ignite.get("stacks")), 1.0)
@@ -294,14 +316,15 @@ def explosion_ignite_read(fed: float, per: float, ignite: dict, chance_at, fight
     if chance <= 0:
         return None
     before = (chance * (each * fed * fight_s - taken) - fed * per) / (2 * chance * each * fed)
-    before = min(max(before, 0.0), lasts, fight_s)
+    before = min(min(max(before, 0.0), lasts) + max(wait, 0.0), fight_s)
+    burns = min(before, lasts)
     bank = fed * (fight_s - before)
     lost = fed * per * before / fight_s
-    added = chance * (each * bank - taken) * before / fight_s - lost
+    added = chance * (each * bank - taken) * burns / fight_s - lost
     if added <= 0:
         return None
     return {**facts, "added": added, "before": before, "bank": bank, "hit": bank * per, "ignite": each * bank,
-            "chance": chance, "lost": lost, "seconds": before}
+            "chance": chance, "lost": lost, "seconds": burns}
 
 
 # (MECHR66 row 2) WHAT RESTS ON A67-511 (one press eats the whole fight's Decay: no cap, no expiry, no loss at a phase change;
@@ -324,8 +347,9 @@ def press_every(n: float, fed: float, per: float, burn: dict | None, chance_at, 
     bank = fed * max(n - (models.CONSUME_IMMUNE if DECAY_IMMUNE and n < fight_s else 0.0), 0.0)
     dps = bank * per / n - rest * press_s * (1 / n - 1 / fight_s)
     if burn:
-        chance = max(models.number(chance_at(bank)), 0.0)
-        dps += max(burn["each"] * bank - burn["own"] / burn["slots"], 0.0) * min(burn["lasts"], n) / n * chance
+        chance, cold = max(models.number(chance_at(bank)), 0.0), burn.get("frost")
+        each = burn["each"] / (cold["times"] if cold and cold["rate"] * n < 1 else 1.0)  # (a Freeze for each press, or none)
+        dps += max(each * bank - burn["own"] / burn["slots"], 0.0) * min(burn["lasts"], n) / n * chance
     return dps
 
 
@@ -373,10 +397,16 @@ def explosion_ignite_note(burn: dict, explosions: float, pool: float, fight_s: f
         rest = max(pool / fight_s - explosions - f["added"], 0.0)  # (everything but the explosion and its Ignite)
         life = min(max(1 - rest * (fight_s - f["before"]) / pool, 0.0), 1.0)
     when = f"{f['before']:.1f} s before the kill" + (f", at about {life:.0%} of the boss's Life" if life else "")
+    cold = f.get("frost")
+    if cold:
+        when = f"while the boss is Frozen, about {when}"
+        how += (f"Frostfire on the Herald: the Ignite consumes the boss's Freeze for x{cold['times']:g} (in the Magnitude above); the "
+                f"build Freezes the boss each {1 / cold['rate']:.0f} s, so the press comes {0.5 / cold['rate']:.1f} s early on average "
+                "(charged as Decay not exploded); all 3 of the Freeze's consumptions taken as left. ")
     return {
         "label": "Dreamer's Wrath: the explosion's own Ignite*", "value": f"{f['added']:,.1f} DPS", "confidence": "LOW",
         "entry": EXPLOSION_IGNITE_ENTRY,
-        "basis": (how + f"Pressed {when}, so it burns to the end; the Decay inflicted after the press isn't exploded "
+        "basis": (how + f"Pressed {when}, so it burns " + ("to the end" if f["before"] <= f["lasts"] else "out just before it") + f"; the Decay inflicted after the press isn't exploded "
                   f"(-{f['lost']:,.1f} DPS). Averaged over the {fight_s:.0f} s fight: {f['added']:,.1f} DPS. The row: pressed "
                   f"right at the kill, no Ignite: {explosions:,.1f} DPS from the explosion alone, against "
                   f"{explosions + f['added']:,.1f}. Rests on one press eating the whole fight's Decay (A67-511, UNVERIFIED)"),

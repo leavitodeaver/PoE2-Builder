@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from builder.search import conditions, follow_ups, persist_press
+from builder.search import conditions, decay_hits, follow_ups, models, persist_press, usage
 
 
 @pytest.mark.parametrize("rate, chance, other, kept", [(0.1, 100.0, 0.0, 50.0), (0.1, 100.0, 40.0, 70.0), (0.1, 50.0, 0.0, 25.0),
@@ -67,3 +67,62 @@ def test_a_side_sandblasts_ailments_go_by_its_disks_cycle(chance, seconds, paid,
     assert "Sand Disk" in text and conditions.ignite_others(rows, groups, {"Sandblast"}, 1, {}, held_by)[0][0][2] == pytest.approx(share)
     assert conditions.shock_others(rows, groups, {"Sandblast"}, 1, {}, 100.0, sandblast=lambda u: (0.0, life, ""))[0] == []  # (no Glory)
     assert conditions.disk_source({**row, "name": "Fireball"}, chance, seconds, 0.2, held_by) is None
+
+
+def test_a_main_sandblasts_disk_inflicts_its_decay_once(monkeypatch):
+    """Row 3 (an OVERCOUNT, x2): MECHR65's spread hits count the disk's ticks already, and the disk's own row came on top."""
+    from builder.search import assumptions
+
+    monkeypatch.setattr(assumptions, "main_time_share", lambda b, m: 1.0)
+    monkeypatch.setattr(conditions, "dual_wield_hits_per_use", lambda *a: 1.0)
+    got = {"Speed": 0.04, "HitChance": 100.0, models.SPREAD_HITS: 130.0}
+    build = SimpleNamespace(call=lambda what, **kw: got if what == "stats" else {"skills": []}, groups=lambda: [],
+                            main_group=lambda: {"index": 1}, sand_disks=(5.2, 1.0, "stub", "Sandblast"), ctx=None)
+    main = SimpleNamespace(name="Sandblast", attack=True)
+    hits, _, side = decay_hits.attack_hits(build, main)
+    assert hits + sum(v for _, v in side) == pytest.approx(0.04 * 130)
+    got.pop(models.SPREAD_HITS)  # (another main whose disks PoB's hits don't hold: its own row stays)
+    build.sand_disks, main.name = (0.9, 1.0, "stub", "Vaulting Impact"), "Vaulting Impact"
+    hits, _, side = decay_hits.attack_hits(build, main)
+    assert hits == pytest.approx(0.04) and [v for _, v in side] == [pytest.approx(0.9)]
+
+
+def test_a_glory_skill_builds_combo_at_the_uses_its_glory_pays(monkeypatch):
+    """Row 3 (an OVERCOUNT): Sandblast was a Combo builder at PoB's nonstop speed."""
+    build = SimpleNamespace(glory_pays={"Sandblast": 1 / 24}, sandblast_life=(20.0, "stub"))
+    me = usage.Usage.__new__(usage.Usage)
+    me.build, master = build, []
+    monkeypatch.setattr(usage.Usage, "has_passive", lambda self, name: name in master)
+    row = {"name": "Sandblast", "speed": 1.26}
+    assert me.strikes(row) == pytest.approx(1 / 24)
+    assert usage.combo_decayed("Tempest Bell", 10, me.strikes(row)) and not usage.combo_decayed("Tempest Bell", 10, 1.26)
+    assert me.strikes({"name": "Tempest Flurry", "speed": 2.0}) == 2.0  # (no Glory: its own speed)
+    assert me.strikes({"name": "Raise Shield", "speed": 1.24}) == pytest.approx(usage.builder_speed({"name": "Raise Shield", "speed": 1.24}))
+    master.append(usage.MARTIAL_MASTER)  # (any Attack Hit builds Combo: the disk's, while it is up)
+    assert me.strikes(row) == pytest.approx(20 / 24 / 0.15)
+    build.glory_pays = {}  # (no Glory plan read: as before)
+    assert me.strikes(row) == 1.26
+
+
+def test_herald_of_chayula_above_gem_level_20_inflicts_its_own_levels_decay():
+    """An UNDERCOUNT: the table stopped at level 20 (108), so a level 24 Herald read 108 Decay a hit; the 1.0 data has 173."""
+    assert models.decay_from_hits(models.HERALD_OF_CHAYULA, 2.0, 24) == 2 * 173
+    assert models.decay_from_hits(models.HERALD_OF_CHAYULA, 2.0, 20) == 2 * 108
+    assert models.decay_from_hits(models.HERALD_OF_CHAYULA, 2.0) == 2 * 108  # (no level read: 20's)
+    assert models.decay_from_hits(models.HERALD_OF_CHAYULA, 1.0, 55) == models.HERALD_CHAYULA_DECAY_10[39]
+    assert models.granted_level_10(100) == 20  # (the node's Herald: PoB's tree-granted rule, 20 at most)
+    assert len(models.HERALD_CHAYULA_DECAY_10) == len(persist_press.DREAMERS_WRATH_INDICATOR) == 40
+
+
+def test_the_decay_gems_levels_hold_the_builds_plus_levels():
+    """An UNDERCOUNT: the bare gem's level, though "+N to Level of all ... Skills" lines raise the Decay a hit and a second."""
+    from builder.preview import soul
+
+    class Build:
+        def call(self, _method, **_kw):
+            return {"skills": [{"name": "Contagion", "group": 2, "gemLevel": 23}, {"name": "Contagion", "group": 5, "gemLevel": 27}]}
+
+    group = {"index": 2, "gems": [{"name": "Contagion", "level": 20}]}
+    assert soul._gem_level(group, "Contagion", build=Build()) == 23  # (its own group's copy)
+    assert soul._gem_level(group, "Contagion") == 20 and soul._gem_level({**group, "index": 9}, "Contagion", build=Build()) == 20
+    assert soul._gem_level(group, "Contagion", build=SimpleNamespace()) == 20  # (a stand-in build)

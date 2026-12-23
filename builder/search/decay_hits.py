@@ -114,7 +114,10 @@ def attack_hits(build: Any, main: Any, skip: tuple = ()) -> Hits:
     if not assumptions.HERALD_SIDE_HITS:
         return Hits(hits, herald_main, side)
     disks = tuple(getattr(build, "sand_disks", None) or ()) + (0.0, 0.0, "", None)
-    if ONE_READER and hits > 0 and not herald_main and models.number(disks[0]) > 0 and disks[3] == name:
+    # (MECHR66, an OVERCOUNT, x2 of a main Sandblast's Decay) its disk's hits are in `hits` already where the bridge spreads a
+    # use's hits over the disk's life (models.SPREAD_HITS, MECHR65): the disk's own row is for a main whose disks it doesn't
+    if (ONE_READER and hits > 0 and not herald_main and models.number(disks[0]) > 0 and disks[3] == name
+            and models.spread_hits(got) <= 1.0):
         side.append((f"{name}'s Sand Disks", models.number(disks[0]) * assumptions.main_time_share(build, main)))
     main_index = (build.main_group() or {}).get("index")
     press = getattr(getattr(build, "objective", None), "press_scales", None) or {}

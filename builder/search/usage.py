@@ -656,7 +656,7 @@ class Usage:
             return None
         rates = self.build.call("useRates", indices=sorted({mine[0]["index"]} | {i for i, _ in builders}))["rates"]
         own = next((number(r.get("speed")) for r in rates if r["index"] == mine[0]["index"]), 0.0)
-        rates = [{**r, "speed": builder_speed(r)} if r["index"] != mine[0]["index"] else r for r in rates]  # (GEMR44)
+        rates = [{**r, "speed": self.strikes(r)} if r["index"] != mine[0]["index"] else r for r in rates]  # (GEMR44)
         builder = max((r for r in rates if r["index"] != mine[0]["index"]), key=lambda r: number(r.get("speed")),
                       default=None)
         if builder is None or own <= 0 or number(builder.get("speed")) <= 0:
@@ -673,6 +673,25 @@ class Usage:
         cut = 1.0 - self.finality_share()[0] if finality else 1.0  # (MECHB76: no Combo gained while Finality lasts)
         return uses * cut, share * cut, builder["name"]
 
+    def strikes(self, row: dict) -> float:
+        """(MECHR66, an OVERCOUNT) A Combo builder's gains a second from its useRates row: builder_speed, and a skill that needs
+        Glory at most at the uses its Glory pays for (build.glory_pays, the last Glory plan): Sandblast (Melee, Attack, no
+        Slam) was a builder at PoB's nonstop 1.2 or so uses a second, though its Glory refills in tens of seconds and Combo
+        falls off after 6. Its Sand Disk's hits aren't Strikes ("a Melee attack that directly hits with weapons or body
+        parts", KeywordPopups Strike; that the game counts none of them: UNVERIFIED), but they are Attack Hits: with Martial
+        Master they build Combo while the disk is up."""
+        speed = builder_speed(row)
+        pays = getattr(self.build, "glory_pays", None) or {}
+        if row.get("name") not in pays:
+            return speed
+        uses = min(speed, max(number(pays[row["name"]]), 0.0))
+        life = getattr(self.build, "sandblast_life", None)
+        if row["name"] == "Sandblast" and life and self.has_passive(MARTIAL_MASTER):
+            from builder.search import mechr1
+
+            return min(1.0, uses * number(life[0])) / mechr1.DISK_HIT_S
+        return uses
+
     def finality_share(self) -> tuple[float, str]:
         """(MECHB76) (the share of the fight with Finality, how): assumptions.finality_share_of, once per Usage (it reads
         the raw rotations: combo_rate(..., finality=False))."""
@@ -688,7 +707,8 @@ class Usage:
         mine = self.combo_groups(name)
         if not builders or not mine or mine[0].get("index") is None or combo_base_delay(name) is None:
             return False
-        rates = self.build.call("useRates", indices=sorted({i for i, _ in builders}))["rates"]
+        rates = [{**r, "speed": self.strikes(r)}
+                 for r in self.build.call("useRates", indices=sorted({i for i, _ in builders}))["rates"]]
         adept = 1.0 if self.has_passive(MARTIAL_ADEPT) else 0.0
         chance = self.combo_chance()
         live = [r for r in rates if r["index"] != mine[0]["index"] and number(r.get("speed")) > 0]

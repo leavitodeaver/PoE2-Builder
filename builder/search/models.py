@@ -67920,10 +67920,14 @@ DECAY_ENTRY = "model-mech147-decay"
 # getGrantedSkillLevel: the highest level up to 20 whose levelRequirement the character meets; the requirements are PoB's
 # 1.0 export, data/pob-data-1_0/game-27312575/Data/Skills/other.lua HeraldOfChayulaPlayer): level 20 from character
 # level 90. Increased Decay inflicted: soul.decay_inflicted (TREAD4), not here.
-HERALD_CHAYULA_DECAY_10 = (4, 5, 7, 10, 12, 15, 18, 21, 25, 29, 34, 39, 45, 51, 58, 66, 75, 85, 95, 108)
+# (MECHR66, an UNDERCOUNT) Levels 21-40 too (the same stat, game-27491293 Data/Skills/other.lua): the table stopped at 20,
+# so a Herald gem raised by + levels (24 in a published 1.0 character: 173) read level 20's 108. The node's own Herald
+# stays at 20 at most (granted_level_10); level 20 is still what a source with no level read gets.
+HERALD_CHAYULA_DECAY_10 = (4, 5, 7, 10, 12, 15, 18, 21, 25, 29, 34, 39, 45, 51, 58, 66, 75, 85, 95, 108, 121, 136,
+                           153, 173, 194, 218, 244, 274, 308, 346, 389, 437, 491, 552, 621, 699, 787, 887, 1000, 1128)
 HERALD_CHAYULA_LEVEL_REQ = (0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90)
 DECAY_PER_HIT_LEVELS_10 = {"Herald of Chayula": HERALD_CHAYULA_DECAY_10}
-DECAY_PER_HIT_10 = {"Herald of Chayula": float(HERALD_CHAYULA_DECAY_10[-1])}  # (level 20's: the default)
+DECAY_PER_HIT_10 = {"Herald of Chayula": float(HERALD_CHAYULA_DECAY_10[19])}  # (level 20's: the default)
 
 
 def granted_level_10(char_level: float, requirements: tuple = HERALD_CHAYULA_LEVEL_REQ) -> int:
@@ -68089,6 +68093,13 @@ FROSTFIRE_ENTRY = "model-mech147-frostfire"
 FROSTFIRE_PER_STAT_10 = "support_frostfire_ignite_effect_+%_final_per_freeze_consumption"
 
 
+def frostfire_more(more_05: float, per_10: float = 0.0, extra: float = 0) -> tuple[float, float, float, float]:
+    """(% more Ignite, its base, its part a Freeze consumption, the consumptions) of a Frostfire Ignite on the Frozen boss."""
+    many = consumes_to_remove("Freeze", extra)
+    base, per = (more_05, per_10) if per_10 > 0 else (FROSTFIRE_BASE_10, FROSTFIRE_PER_10)
+    return base + per * many, base, per, many
+
+
 def frostfire_10(more_05: float, freeze_rate: float, ignite_seconds: float, skill: str,
                  forbidden: set[str] = frozenset(), extra: float = 0,
                  per_10: float = 0.0) -> tuple[list[dict], list[dict]]:
@@ -68100,9 +68111,7 @@ def frostfire_10(more_05: float, freeze_rate: float, ignite_seconds: float, skil
     item 2: both kept, recheck-2's raisers AND gap-3's data-follow.)"""
     if not rules10.on() or more_05 <= 0 or FROSTFIRE_ENTRY in forbidden:
         return [], []
-    many = consumes_to_remove("Freeze", extra)
-    base, per = (more_05, per_10) if per_10 > 0 else (FROSTFIRE_BASE_10, FROSTFIRE_PER_10)
-    more = base + per * many
+    more, base, per, many = frostfire_more(more_05, per_10, extra)
     share = min(1.0, max(freeze_rate, 0.0) * max(ignite_seconds, 0.0))
     mods = [raw_mod("AilmentMagnitude", "MORE", 100.0 / (1.0 + more_05 / 100.0) - 100.0, skill=skill,
                     keywords=["Ignite"], enemy_condition="Frozen")]

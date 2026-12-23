@@ -27,7 +27,8 @@ def test_dreamers_wrath_no_press_without_explosions_or_fight():
 
 
 def test_indicator_table_is_the_gem_data():
-    assert len(persist_press.DREAMERS_WRATH_INDICATOR) == 20
+    assert len(persist_press.DREAMERS_WRATH_INDICATOR) == 40  # (MECHR66: levels 21-40 too)
+    assert persist_press.DREAMERS_WRATH_INDICATOR[19] == 1076
     assert persist_press.DREAMERS_WRATH_INDICATOR[0] == 41 and persist_press.DREAMERS_WRATH_INDICATOR[14] == 580
 
 

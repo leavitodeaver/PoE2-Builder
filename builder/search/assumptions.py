@@ -5458,18 +5458,18 @@ def empowered_presses(build: Build, main: models.Skill | None) -> tuple[list[dic
                                                    number(level.get(models.MANTRA_COMBO)) or 8.0, per_hit, empowers,
                                                    number(mantra.get("castTime")) or 1.0)
         else:  # (MECHB35: the main attack builds no Combo; another of the build's Strikes feeds it, if that trade pays)
-            from builder.search.usage import MARTIAL_ADEPT, Usage, builder_speed
+            from builder.search.usage import MARTIAL_ADEPT, Usage
             usage = Usage(build, None)
             builders = [b for b in usage.combo_builders(models.MANTRA_OF_DESTRUCTION)
                         if b[0] is not None and b[0] != main.group]
             rates = build.call("useRates", indices=sorted({i for i, _ in builders}))["rates"] if builders else []
-            best = max(rates, key=builder_speed, default=None)  # (GEMR44: a Shield Bash only as often as you Block)
+            best = max(rates, key=usage.strikes, default=None)  # (GEMR44: a Shield Bash as you Block; MECHR66: Glory)
             per_hit = 1.0 + (1.0 if usage.has_passive(MARTIAL_ADEPT) else 0.0) + min(
                 usage.combo_chance() + (usage.group_combo_chance(best["index"]) if best else 0.0), 100.0) / 100
             time, share, how = models.mantra_fed_cycle(
                 speed, gain, empowers, number(level.get(models.MANTRA_COMBO)) or 8.0, per_hit,
                 models.hit_fraction(stats),  # (the builder's hit chance taken as the main's)
-                builder_speed(best) if best else 0.0, best["name"] if best else "",
+                usage.strikes(best) if best else 0.0, best["name"] if best else "",
                 number(mantra.get("castTime")) or 1.0)
             how = "the main attack isn't a Strike, so it builds no Combo; " + how
         pays = share > 0 and gain > 0  # (MECHR59: its cast is in the factor below, charged there, once)
@@ -7069,6 +7069,26 @@ def herald_explosion_per_decay(build: Build, group: dict | None, level: int = 20
                  "is a row of its own)" + (f": {factors}" if factors else ""))
 
 
+def herald_frostfire(build: Build, group: dict | None, forbidden: set[str] = frozenset()) -> dict | None:
+    """(MECHR66 row 3; persist_press.explosion_ignite's `frost`) Frostfire supporting the Herald's own group: what its Ignite on a
+    Freeze is multiplied by, what PoB's read holds of it already (its Frozen box ticked), the build's Freezes a second. None without."""
+    if group is None or models.FROSTFIRE_ENTRY in forbidden:
+        return None
+    try:
+        row = models.main_copy(build.call("activeSkills", supportStats=[models.FROSTFIRE_STAT, models.FROSTFIRE_PER_STAT_10])["skills"],
+                               models.HERALD_OF_CHAYULA, group["index"])
+        held = row.get("supportStats") or {} if row.get("group") == group["index"] else {}
+        boxed = bool((build.call("getConfig")["input"] or {}).get("conditionEnemyFrozen"))
+    except Exception:  # noqa: BLE001 (no rows read: none)
+        return None
+    own = models.number(held.get(models.FROSTFIRE_STAT))
+    if own <= 0:
+        return None
+    more = models.frostfire_more(own, models.number(held.get(models.FROSTFIRE_PER_STAT_10)))[0]
+    return {"times": 1 + more / 100, "boxed": 1 + own / 100 if boxed else 1.0,
+            "rate": models.number((getattr(build, "freeze_rate", None) or (0.0,))[0])}
+
+
 def own_ignite_dps(build: Build, stats: dict, mods: list[dict] | None = None) -> float:
     """(MECHR66) The Ignite DPS the build's score holds already: PoB's Best Ignite DPS entry as Full DPS counts it
     (full_dps_entry), else the main's IgniteDPS, and what the no-Hit Ignite models add over it (`mods`, the last pass's)."""
@@ -7104,8 +7124,9 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
     if group is None:  # (MECHR63: the passive alone, its skill in no enabled group: the level the character gives it)
         level = models.granted_level_10(int(models.number(getattr(ctx, "level", 0)) or 0))
     else:
-        level = int(next(models.number(x.get("level")) for x in group["gems"]
-                         if x["name"] == models.HERALD_OF_CHAYULA)) or 20
+        from builder.preview import soul
+        # (MECHR66, an UNDERCOUNT) with the build's "+N to Level of all ... Skills" lines (PoB's gemLevel), was the bare gem's
+        level = int(soul._gem_level(group, models.HERALD_OF_CHAYULA, build=build)) or 20
     own = group["index"] if group is not None else None
     # (MECHR63, an UNDERCOUNT with the 1.0 tree on) one reader of the hits for the passive and the gem: decay_hits' note
     from builder.search import decay_hits
@@ -7170,7 +7191,8 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
         # (MECHR66 row 1, an UNDERCOUNT) the Ignite the explosion leaves: persist_press.explosion_ignite's note
         if burns and rate > 0 and persist_press.EXPLOSION_IGNITE_ENTRY not in forbidden:
             burn = persist_press.explosion_ignite(fed * kept, per, burns["ignite"], burns["chance_at"], fight_s, rate,
-                                                  cadence, own_ignite_dps(build, stats, mods))
+                                                  cadence, own_ignite_dps(build, stats, mods),
+                                                  herald_frostfire(build, group, forbidden))
             if burn is not None:
                 notes.append(persist_press.explosion_ignite_note(burn, dps, pool, fight_s))
                 dps += burn["added"]
