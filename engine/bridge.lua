@@ -5993,6 +5993,17 @@ bridge.itemTriggerGrants = {
 	-- scratch/roles12/sweep.py). So any item's Decompose grant is triggered
 	{ line = "^grants skill: .*decompose$", skillId = "CorpseCloudPlayer" },
 }
+-- (ROLES13) { line = a lower-case Lua pattern of a Bloodforged trigger line, skillId = the game's own effect, which
+-- engine/data10_patch.lua (BLOODFORGED_10) adds to PoB's data } for the three live prefixes PoB built nothing for: its
+-- name lookup lands on the support gem of that name (ROLES12's sweep). The item gets the skill, triggered (no press, no
+-- cost, no button: ROLES11 / ROLES12), at level 20: ModGrantedSkills gives no level (a labelled stand-in, as
+-- builder/search/bloodforged.py's GRANT_LEVEL). r10_gemr1.bloodforged_triggers rates each from the build's own events
+bridge.bloodforgedGrants = {
+	{ line = "^trigger elemental discharge when you consume ignite", skillId = "TriggeredElementalDischargeOnConsumeIgnitePlayer" },
+	{ line = "^trigger accelerated growth when you drench an? ", skillId = "TriggeredAcceleratedGrowthOnDrenchPlayer" },
+	{ line = "^spend an endurance charge if able when you slam to trigger crater", skillId = "TriggeredCraterFromEnduranceChargePlayer" },
+}
+bridge.BLOODFORGED_GRANT_LEVEL = 20
 local function installLedgerSkill()
 	local class = not ledgerSkillInstalled and common and common.classes and common.classes.Item
 	if not class or not class.BuildModList then
@@ -6053,6 +6064,25 @@ local function installLedgerSkill()
 							granted.triggered = true
 						end
 					end
+				end
+			end
+		end
+		-- (ROLES13) the Bloodforged trigger lines PoB grants nothing for: the game's own skill (bloodforgedGrants)
+		if rawget(self, "grantedSkills") and data and data.skills then
+			for _, rule in ipairs(bridge.bloodforgedGrants) do
+				local carried = false
+				for _, kind in ipairs({ "explicitModLines", "implicitModLines", "enchantModLines" }) do
+					for _, modLine in ipairs(rawget(self, kind) or { }) do
+						carried = carried or (type(modLine.line) == "string" and modLine.line:lower():match(rule.line) ~= nil)
+					end
+				end
+				local have = false
+				for _, granted in ipairs(self.grantedSkills) do
+					have = have or granted.skillId == rule.skillId
+				end
+				if carried and not have and data.skills[rule.skillId] then
+					table.insert(self.grantedSkills, { skillId = rule.skillId, level = bridge.BLOODFORGED_GRANT_LEVEL,
+						source = self.modSource, triggered = true })
 				end
 			end
 		end
@@ -7606,6 +7636,26 @@ function bridge.ricochetTerrainCount(activeSkill)
 	return base * more
 end
 
+-- (ROLES18, ROLES17's percentage costs, an OVERCOUNT) an UPFRONT cost in % of Life (Exsanguinate's base_life_cost_% 5, "5%
+-- Life", at every level) is on PoB's LifePercentPerSecondCost alone, which no Life reader here read (checked: git grep of
+-- LifePercent over builder and this file, 22 Dec 2026: one-use warnings and a cost report), so it was cast for free. It joins
+-- LifePerSecondCost, the field the cost cap, the sustain floor and the "Life spent" readers take, and LedgerPercentLifeCost
+-- holds one use's Life. Read as % of MAXIMUM Life (MEDIUM: the text says "% Life"; at full Life the two agree). Not the
+-- per-minute percentages: the Covenants' drain is builder/preview/covenant.py's. POE2_PERCENT_COSTS=0: as before.
+function bridge.percentLifeCost(out)
+	if bridge_env("POE2_PERCENT_COSTS") == "0" or out.LedgerPercentLifeCost then
+		return
+	end
+	local pct, perSecond, life = out.LifePercentCost, out.LifePercentPerSecondCost, out.Life
+	if type(pct) == "number" and pct > 0 and type(life) == "number" and life > 0 then
+		out.LedgerPercentLifeCost = pct / 100 * life
+		if type(perSecond) == "number" and perSecond > 0 then
+			out.LifePerSecondCost = (out.LifePerSecondCost or 0) + perSecond / 100 * life
+			out.LifePerSecondHasCost = true
+		end
+	end
+end
+
 function bridge.installRicochetTerrain()
 	local calcs = require("Modules.CalcBase")
 	if bridge.ricochetTerrainInstalled or not calcs or not calcs.offence then
@@ -7622,6 +7672,9 @@ function bridge.installRicochetTerrain()
 					out.LedgerRicochetTerrainChains = out.ProjectileCount - own
 					out.ProjectileCount = own
 				end
+			end
+			if out then
+				bridge.percentLifeCost(out)
 			end
 			return ...
 		end
@@ -11965,6 +12018,47 @@ function bridge.cullSplit()
 	return cullSplitOf(env, env and env.player and env.player.mainSkill)
 end
 
+-- (ROLES14, A67-472: useRates' item-triggered note) a skill's per-use cost of `resource` ("Mana" / "Life") by PoB's own
+-- formula (CalcOffence's costs block) with its level cost at 0: what an item-triggered skill still pays.
+-- (ROLES17; THE USER, 22 Dec: "don't assume all item-granted skills are free") only a skill an item line TRIGGERS comes here,
+-- never one an item grants for you to press (Tear Through Reality, Spark: their own cost stays). Of the triggered ones, those
+-- 1.0.0.md line 874 names have no cost at all, so added costs don't reach them: bridge.NO_COST_NAMED, that line's list.
+bridge.NO_COST_NAMED = (function()  -- (a function: its locals stay out of the chunk's 200)
+	local named = {}
+	for name in ("Accelerated Growth, Armour Explosion, Battershout, Blood Explosion, Bone Shrapnel Explosion, Brambleslam, "
+	.."Burning Inscription, Bursting Fen Toads, Caltrops, Catalysing Discharge, Charged Mark, Corrupted Cry, Coursing Current, "
+	.."Crash Lightning, Crater, Creeping Chill, Dark Consequences, Deadly Resolve, Decompose, Electromagnetism, Elemental Discharge, "
+	.."Elemental Surge, Embrace The Fall, Empowered Sparks, Fan the Flames, Fiery Death, Fiery Reclamation, Flame Pillar, "
+	.."Fortifying Cry, Fragment Self, Gale Force, Grim Resurrection, Grisly Pyre, Haemocrystals, Hailstorm, Ice Fragments, "
+	.."Iron Ward, Living Lightning, Mana Flare, Meteor, Molten Shower, Plague Bearer, Plague Burst, Poison Spores, Profane Decay, "
+	.."Quill Burst, Righteous Descent, Shattering Spite, Skittering Stone, Soaring Midnight, Starborn Onslaught, Starfall, "
+	.."Static Shocks, Summon Wolf, Tawhoa's Vengeance, Twisted Pact, Valako's Charge, Volcanic Eruption, Volcanic Steps, "
+	):gmatch("%s*(.-),") do
+		named[name:lower()] = true
+	end
+	return named
+end)()
+
+function bridge.itemAddedCost(skill, resource)  -- (a field: the chunk is near Lua's 200-local limit)
+	local ml, cfg = skill.skillModList, skill.skillCfg
+	if not ml or ml:Flag(cfg, "HasNoCost") then
+		return 0
+	end
+	local effect = skill.activeEffect and skill.activeEffect.grantedEffect
+	if effect and bridge.NO_COST_NAMED[tostring(effect.name or ""):lower()] then
+		return 0
+	end
+	local base = (ml:Sum("BASE", cfg, resource.."CostNoMult") or 0) + (ml:Sum("BASE", cfg, resource.."CostBase") or 0)
+	local total = ml:Sum("BASE", cfg, resource.."Cost", "Cost") or 0
+	local inc = ml:Sum("INC", cfg, resource.."Cost", "Cost") or 0
+	local more = ml:More(cfg, resource.."Cost") * ml:More(cfg, "Cost")
+	local eff = calcLib.mod(ml, cfg, resource.."CostEfficiency", "CostEfficiency")
+	if not eff or eff <= 0 then
+		eff = 1
+	end
+	return math.max(0, math.max(0, (1 + inc / 100) * base * more / eff) + total)
+end
+
 function bridge.useRates(args)
 	local calcs = require("Modules.CalcBase")
 	local saved = build.mainSocketGroup
@@ -12152,7 +12246,9 @@ function bridge.useRates(args)
 				-- (bridge.weaverSumCosts): the other reading's cost is manaCost x this
 				weaverOwnShare = skill.weaverOwnShare and jsonNumber(skill.weaverOwnShare) or nil,
 				-- (ITEMS14, Cradle of Blood's charges per 1% of maximum Life in a skill's Upfront Cost) PoB's LifeCost
-				lifeCost = type(output.LifeCost) == "number" and jsonNumber(output.LifeCost) or nil,
+				-- (ROLES18) with a % of maximum Life cost's Life (bridge.percentLifeCost)
+				lifeCost = (type(output.LifeCost) == "number" or output.LedgerPercentLifeCost)
+					and jsonNumber((type(output.LifeCost) == "number" and output.LifeCost or 0) + (output.LedgerPercentLifeCost or 0)) or nil,
 				-- (MECH140, R93-16: Animus Splinters' press costs its % of the socketed skills' BASE costs, then the meta's
 				-- own cost modifiers) the level table's Mana cost x the supports' SupportManaMultiplier (CalcOffence 2217-2245's
 				-- finalBaseCost before INC / MORE / efficiency), and this skill's Mana cost modifiers as CalcOffence 2310-2316
@@ -12177,6 +12273,14 @@ function bridge.useRates(args)
 				-- per-second cost, GEM15's cast-speed override in it; else ManaCost x Speed)
 				manaPerSecond = type(output.ManaPerSecondCost) == "number" and jsonNumber(output.ManaPerSecondCost) or nil,
 				lifePerSecond = type(output.LifePerSecondCost) == "number" and jsonNumber(output.LifePerSecondCost) or nil,
+				-- (ROLES18, an OVERCOUNT: assumptions.side_mana_spend) the level's cost is by the MINUTE while channelled
+				-- (Cyclone, Flameblast, Snipe ...): PoB's per-second fields above are that channel's own rate, and its upfront
+				-- cost, if any (Volcano, Oil Barrage), is manaCost alone
+				channelCost = (function()
+					local level = skill.activeEffect and skill.activeEffect.grantedEffectLevel
+					local cost = level and level.cost
+					return cost and ((cost.ManaPerMinute or 0) > 0 or (cost.LifePerMinute or 0) > 0) and true or nil
+				end)(),
 				-- (MECHC63, conditions.RAGE_COST_LINE) one use's upfront Rage cost, PoB's RageCost
 				rageCost = type(output.RageCost) == "number" and jsonNumber(output.RageCost) or nil,
 				esPerSecond = type(output.ESPerSecondCost) == "number" and jsonNumber(output.ESPerSecondCost) or nil,  -- (MECHB66)
@@ -12664,13 +12768,35 @@ function bridge.useRates(args)
 			-- (0.5.0 lines 451 / 989: "item-inherent Skills, and any Triggered Skills from Support Gems and other sources"
 			-- had no cost; 1.0.0 line 874: inherently Triggered Skills with 0 Mana Cost "now have no Cost", so added costs
 			-- don't reach them either; MEDIUM: no line names an item's curse trigger by name). PoB's own costs for the row
-			-- are kept as itemTriggerCost (traces); every cost field the readers use is zeroed.
+			-- are kept as itemTriggerCost (traces).
+			-- (ROLES14, AUDIT106 A67-472, a small OVER: 0.5.0.md 451 / 989 say item-inherent and Triggered skills "now cost 0
+			-- Mana, meaning that they can now gain additional costs", and 1.0.0.md 874's "no Cost" covers only its listed
+			-- inherently Triggered skills, no item curse trigger among them) only the BASE cost is zeroed: the row keeps the
+			-- cost PoB's own formula gives with the skill's level cost at 0 (itemAddedCost: flat added costs, "+N to Cost",
+			-- CostNoMult / CostBase, through its INC / MORE / efficiency; a support's multiplier or a "% of Mana Cost as
+			-- Life Cost" of a 0 base stays 0). Its per-second fields stay 0 unless a model rated it (itemTriggerRate): an
+			-- unrated item trigger has no uses to pay for. LOW: a flat Mana cost converted to Life (Tangletongue on a 0
+			-- base) is left in Mana.
 			local src = skill.activeEffect and skill.activeEffect.srcInstance
 			if src and src.triggered then
 				entry.itemTriggered = true
 				entry.itemTriggerCost = setmetatable({ mana = entry.manaCost, life = entry.lifeCost }, { __jsontype = "object" })
-				entry.manaCost, entry.lifeCost, entry.manaPerSecond, entry.lifePerSecond = 0, 0, 0, 0
+				local mana, life = bridge.itemAddedCost(skill, "Mana"), bridge.itemAddedCost(skill, "Life")
+				entry.manaCost, entry.lifeCost, entry.manaPerSecond, entry.lifePerSecond = mana, life, 0, 0
 				entry.esPerSecond, entry.rageCost, entry.baseManaCost, entry.wardCost = nil, nil, nil, nil
+				-- (ROLES13; ROLES12's press audit, row 3) the rate a MODEL gave it (models.trigger_rate's SkillData
+				-- triggerRate, the item trigger models' own: PoB sets none for an item line), so the readers that take a
+				-- skill's uses from conditions.skill_use_rate read that rate, not 0; no model rate: nil (0 uses, as before)
+				local rate = skill.skillData and skill.skillData.triggerRate
+				entry.itemTriggerRate = type(rate) == "number" and rate > 0 and jsonNumber(rate) or nil
+				if entry.itemTriggerRate then  -- (ROLES14, A67-472: the added cost at the model's rate)
+					entry.manaPerSecond, entry.lifePerSecond = jsonNumber(mana * rate), jsonNumber(life * rate)
+				end
+			elseif not ((entry.baseManaCost or 0) > 0) and skill.activeEffect and skill.activeEffect.grantedEffect
+				and bridge.NO_COST_NAMED[tostring(skill.activeEffect.grantedEffect.name or ""):lower()] then
+				-- (ROLES17, 1.0.0.md 874; real PoB POE2T37098: Valako's Charge took "+10 to Total Mana Cost of Skills") the same
+				-- where a gem, a passive or the item itself makes the named skill: its cost was 0, now it has none to add to
+				entry.manaCost, entry.lifeCost, entry.manaPerSecond, entry.lifePerSecond = 0, 0, 0, 0
 			end
 			if set and set.constantStats then
 				local okOrb, orbStats = pcall(calcLib.buildSkillInstanceStats, skill.activeEffect,
@@ -16860,6 +16986,49 @@ function bridge.noFlaskDps(args)
 	end
 	if not ok then
 		error(out, 0)
+	end
+	return out
+end
+
+-- (ROLES14; MECHR44's find via the manager 19 Dec 12:36, an UNDERCOUNT: Nightscale's "Cannot Regenerate Mana if you
+-- haven't dealt a Critical Hit Recently" zeroed a low-crit main through the cost cap) Each pool's regeneration with one
+-- PoB condition flipped, for the cost cap (Assumptions.mana_cap) to count a part-time box's regeneration at its uptime
+-- in both of the box's states (the pool smooths it), instead of all of it in one state and none in the other. PoB's own
+-- regeneration formula (CalcDefence's Regeneration block: the No<pool>Regen / CannotGain / UnaffectedBy flags, BASE
+-- Regen + the pool x RegenPercent, INC and MORE of Regen and RecoveryRate, rounded to 0.1) read through
+-- cfg.overrideCond (ModStore:GetCondition), so no recalculation. Left out (LOW): the "legacy chain breaker" INC moves
+-- and the regeneration a flipped condition adds through mods CalcDefence itself creates mid-pass (Arcane Surge's MORE is
+-- already in the modDB by then). args.vars: PoB condition names. Returns { state = {var: on now}, flips = {pool: {var:
+-- regeneration with it flipped - now}} } (only nonzero deltas).
+function bridge.regenFlips(args)
+	local out = { state = { }, flips = { } }
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if not env or not env.player then
+		return out
+	end
+	local modDB, output = env.player.modDB, env.player.output or { }
+	local function regenAt(resource, over)
+		local cfg = over and { overrideCond = over } or nil
+		if modDB:Flag(cfg, "No"..resource.."Regen") or modDB:Flag(cfg, "CannotGain"..resource)
+				or modDB:Flag(cfg, "UnaffectedBy"..resource.."Regen") then
+			return 0
+		end
+		local pool = output[resource] or 0
+		local inc = modDB:Sum("INC", cfg, resource.."Regen", resource.."RecoveryRate")
+		local more = modDB:More(cfg, resource.."Regen", resource.."RecoveryRate")
+		local base = modDB:Sum("BASE", cfg, resource.."Regen") + pool * modDB:Sum("BASE", cfg, resource.."RegenPercent") / 100
+		return round(base * (1 + inc / 100) * more, 1)
+	end
+	for _, var in ipairs((args and args.vars) or { }) do
+		local now = modDB:GetCondition(var) and true or false
+		out.state[var] = now
+		for _, resource in ipairs({ "Mana", "Life", "EnergyShield" }) do
+			local delta = regenAt(resource, { [var] = not now }) - regenAt(resource, nil)
+			if math.abs(delta) > 1e-6 then
+				out.flips[resource] = out.flips[resource] or { }
+				out.flips[resource][var] = delta
+			end
+		end
 	end
 	return out
 end

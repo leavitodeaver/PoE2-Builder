@@ -39150,6 +39150,18 @@ def press_use_rate(rate: dict, chosen: float | None = None) -> tuple[float, str,
     return min(real, ceiling), how, confidence
 
 
+def granted_use_rate(rate: dict, choices: dict | None = None) -> tuple[float, str, str]:
+    """(ROLES18, A67-545's class, an OVERCOUNT) press_use_rate at the search's chosen rate, held to the share of those uses
+    the player's time and the cost pools grant (press_fit_of: the ledger's fit x the pools' hold), as
+    conditions.skill_use_rate holds them. For a reader of what a skill's uses GIVE (Arcane Surge's Mana spent, Heat, a
+    Bloodwell charge, an ailment's Consumes). Not for what feeds press_model or a pool's spend: those start from the
+    asked uses, and a held one would be held twice."""
+    uses, how, confidence = press_use_rate(rate, press_choice(rate, choices))
+    if uses > 0 and (fit := press_fit_of(rate, choices)) < 1.0:
+        return uses * fit, how + f", held to {fit:.0%} of those by the player's time and the costs paid", confidence
+    return uses, how, confidence
+
+
 def warcry_use_rate(rate: dict, speed: float) -> tuple[float, str]:
     """(uses a second, how) of a Warcry used nonstop (GEM28, the manager 18:20 from MECHB47): its castRate (the bridge's
     useRates: 1 / WarcryCastTime), not PoB's Speed, which counts the action speed twice for a warcry (probe POE2T4710:
@@ -39224,7 +39236,10 @@ def side_orbs(rates: list[dict], main_index: int | None, pressed: set[int],
               choices: dict[str, float] | None = None, near: bool = True,
               boss: dict | None = None) -> dict[int, tuple[float, float, dict]]:
     """{group: (presses/s, bolts/s, note)} for each pressed side Orb of Storms (orb_cycle), from the same inputs as
-    press_model: the main skill's casts near it are what it's left after the other presses (MECHB28)."""
+    press_model: the main skill's casts near it are what it's left after the other presses (MECHB28).
+    (ROLES18, A67-545, an OVERCOUNT) Every use here is one the cost pools pay (press_charge.pool_fit): the Orb's own casts,
+    so its bolts; the other presses', so their time and the bolts they fire; the main skill's, whose unpaid casts fired
+    bolts too. Before, an Orb held to 47% of its casts kept every bolt (28.4 DPS for 13.4 paid, POE2T32181)."""
     main_rate = next((r for r in rates if r["index"] == main_index), None)
     orbs = {r["index"]: r for r in rates if r["index"] in pressed and r["index"] != main_index
             and r.get("name") == ORB_OF_STORMS and number(r.get("orbMaxHits")) > 0 and number(r.get("speed")) > 0}
@@ -39234,7 +39249,9 @@ def side_orbs(rates: list[dict], main_index: int | None, pressed: set[int],
     def press_rates(rate: dict) -> tuple[float, float]:  # (its presses a second, as press_model counts them; those it charges)
         cap = (caps or {}).get(rate["index"])
         asked = press_group_rate(rate, (paced or {}).get(rate["index"]), cap, press_choice(rate, choices))[0]
-        return press_charge.split(rate, asked, press_choice(rate, choices))[:2]  # (MECHR59)
+        real, charge, _ = press_charge.split(rate, asked, press_choice(rate, choices))  # (MECHR59)
+        fit = press_charge.pool_fit(rate)
+        return real * fit, charge * fit
 
     def press_rate(rate: dict) -> float:
         return press_rates(rate)[0]
@@ -39248,8 +39265,20 @@ def side_orbs(rates: list[dict], main_index: int | None, pressed: set[int],
     # (MECHB29) the other pressed Spells the player casts fire bolts too ("when you cast a Spell near the Orb")
     spells = {str(r.get("name")): press_rate(r) for r in side if r.get("spell") and not r.get("triggered")
               and not r.get("channel")}
-    return {index: orb_cycle(orb, main_rate, others, (paced or {}).get(index), (caps or {}).get(index), spells, near,
-                             boss) for index, orb in orbs.items()}
+    return {index: held_orb(orb_cycle(orb, main_rate, others, (paced or {}).get(index), (caps or {}).get(index), spells,
+                                      near, boss), press_charge.pool_fit(orb)) for index, orb in orbs.items()}
+
+
+def held_orb(cycle: tuple[float, float, dict], fit: float) -> tuple[float, float, dict]:
+    """(ROLES18, A67-545) A side Orb's orb_cycle at the share `fit` of its casts its cost pools pay: each unpaid Orb is one
+    never cast, and its bolts with it."""
+    if fit >= 1.0:
+        return cycle
+    presses, bolts, note = cycle
+    return presses * fit, bolts * fit, {
+        **note, "value": f"{bolts * fit:.2f}/s ({presses * fit:.3f} Orbs/s), held to x{fit:.3f} by what its cost pool pays",
+        "basis": f"{note.get('basis', '')}. Its cost pool pays x{fit:.3f} of those Orbs ({bolts:.2f} bolts a second if paid "
+                 "whole): an Orb not cast fires no bolts (ROLES18, MEDIUM)"}
 
 
 def orbs_per_second(rates: list[dict], main_index: int | None, pressed: set[int],
@@ -39318,8 +39347,10 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         notes.append(orb_note)
     # (MECHB83) every group's uses a second, for a side Freezing Salvo's Ice Fragment makers (salvo_side_use): a pressed
     # group at its press rate, the main skill at PoB's Speed
-    reals = {rate["index"]: (number(rate.get("speed")) if rate["index"] == main_index else press_group_rate(
-        rate, (paced or {}).get(rate["index"]), (caps or {}).get(rate["index"]), press_choice(rate, choices))[0])
+    # (ROLES18, A67-545's class) each at the uses its cost pools pay
+    reals = {rate["index"]: press_charge.pool_fit(rate) * (
+        number(rate.get("speed")) if rate["index"] == main_index else press_group_rate(
+            rate, (paced or {}).get(rate["index"]), (caps or {}).get(rate["index"]), press_choice(rate, choices))[0])
         for rate in rates if rate["index"] in pressed or rate["index"] == main_index}
     for rate in rates:
         if rate["index"] not in pressed or rate["index"] == main_index:
@@ -39336,6 +39367,11 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         mine = rate.get(press_charge.ROW)
         real, charge, own_how = press_charge.split(rate, real, press_choice(rate, choices))
         how = own_how or how
+        pool = press_charge.pool_fit(rate)
+        if pool < 1.0:  # (ROLES17: press_charge.pay_order; before, its Full DPS entry was held, its time charged whole)
+            held_k = 1.0 if rate["index"] in orb_rates else pool  # (ROLES18, A67-545: side_orbs held its Orbs and bolts)
+            real, charge, how = (real * held_k, charge * held_k,
+                                 how + f", held to x{pool:.3f} of that by what its cost pool pays")
         action = press_action(rate)
         time_k = 1.0
         if fight and rate["index"] not in orb_rates and mine is None:  # (RAMP3, A45-40: ready cooldowns, buffs cast before the fight)
@@ -39369,18 +39405,19 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         paid = ward_paid(rate)  # (MECHB101: WARD_PRESS_TIME's note: only the uses Runic Ward pays for take time)
         spent.append({"rate": rate, "ratio": ratio, "time": (charge * action * time_k + walked) * paid,  # (RAMP3's real fight)
                       "own": 1.0 - charge / real if real > 0 else 0.0,  # (MECHR59: the presses already charged, never cut)
-                      "weight": max(number(rate.get("totalDPS")), 0.0), "full": full_dps(rate),
+                      "weight": max(number(rate.get(ENTRY_DPS, rate.get("totalDPS"))), 0.0), "full": full_dps(rate),
                       # (TIME6; the TRAIN 166 builder's note) a hit-timer storm's uses x Duration UNCAPPED: the ledger
                       # reads its storm at the uses it grants, min(1, this x fit), not its capped ratio x fit
                       "storm": (max(real, 0.0) * linger_seconds(rate["name"], rate.get("duration"))  # (MECHBB7, A67-85)
                                 if linger is not None else None),
-                      "uses": max(real, 0.0) * paid})  # (TIME7: its asked uses a second Runic Ward pays for, TIME_USES)
+                      "pool": pool, "uses": max(real, 0.0) * paid})  # (TIME7: its asked uses a second Runic Ward pays for, TIME_USES)
         # (MECHB87; c4d2a585af's three Spark groups, x0.139 / x0.081 / x0.081, MULTIPLIED into one key: x0.0009 on every
         # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share
         # one scale: the mean of their ratios weighted by each one's damage (its useRates totalDPS: PoB's entry dps for
         # that group; equal weights where it's missing), so the sum over the entries is each group's own share
-        copy_held = (copy_hold(held, rate) if main_rate is not None and rate["name"] == main_rate["name"] else 1.0)
-        shared.setdefault(rate["name"], []).append((ratio * copy_held, max(number(rate.get("totalDPS")), 0.0)))
+        copy_held = (copy_hold(held, rate) if press_charge.POOL_FIT not in rate and main_rate is not None and rate["name"] == main_rate["name"] else 1.0)
+        shared.setdefault(rate["name"], []).append((ratio * copy_held,
+                                                    max(number(rate.get(ENTRY_DPS, rate.get("totalDPS"))), 0.0)))
         parts = shared[rate["name"]]
         weight = sum(w for _, w in parts)
         mean = sum(r * w for r, w in parts) / weight if weight > 0 else sum(r for r, _ in parts) / len(parts)
@@ -39679,6 +39716,14 @@ class TimeAsks:
 MINION_DPS = "minionDPS"
 
 
+# (ROLES17, an UNDERCOUNT; real PoB POE2T37091) A thrown trap's press row is its THROW's (untriggered_presses, MECHB72 /
+# MECHR62: the trap itself is triggered), and the throw's own hit is small: Null Trap's reads 3.8 DPS where the trap, the
+# group's Full DPS entry, deals 62.3 (Cluster Trap 2.4 against 4.3). The player-time ledger and press_charge.pay_order
+# weighed the press by the throw's, so past the fight, or short of Mana, a trap worth its time gave way to a weaker main.
+# The row now carries the entry's DPS (its hits: PoB's TotalDPS, the entry's own number; its ailments aren't in it, LOW).
+ENTRY_DPS = "entryDPS"  # (the row's key: the DPS of the group's Full DPS entry where the row is another skill's)
+
+
 def full_dps(rate: dict | None) -> float:
     """(TIME2; MECHB92's review, the manager 2 Dec 08:07: "ORDER BY THE FULL DAMAGE (hits + Ignite / Poison / Bleed +
     the models' own adds)") A useRates row's damage for the ledger's pay: PoB's CombinedDPS (hits + damage over time +
@@ -39686,6 +39731,8 @@ def full_dps(rate: dict | None) -> float:
     group's uses come in apart, by group (TimeAsks.adds, Assumptions.press_add: PRESS_FIT's note)."""
     if not rate:
         return 0.0
+    if ENTRY_DPS in rate:
+        return max(number(rate[ENTRY_DPS]), 0.0)
     full = rate.get("combinedDPS")
     return max(number(full if full is not None else rate.get("totalDPS")), 0.0)
 
@@ -40210,8 +40257,13 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
                                for g in spent},
                    # (MECHD33: each pressed row's uses a second as granted, its asked uses x its fit, keyed
                    # press_uses_key(group, name), for Assumptions.press_mana's Mana: the presses made, not asked)
-                   "uses": {press_uses_key(g["rate"].get("index"), g["rate"]["name"]): number(g.get("uses")) * uses_fit(g)
-                            for g in spent}}})
+                   # (ROLES17) before the hold to what its cost pool pays (its spend is read whole: no compounding)
+                   "uses": {press_uses_key(g["rate"].get("index"), g["rate"]["name"]):
+                            number(g.get("uses")) * uses_fit(g) / (g.get("pool") or 1.0) for g in spent},
+                   # (ROLES17: press_charge.pay_order) the damage one use deals, hits + ailments + the models' adds
+                   press_charge.WORTH: {press_uses_key(g["rate"].get("index"), g["rate"]["name"]):
+                                        (g["ratio"] * g.get("full", g["weight"]) + g["add"]) / number(g.get("uses"))
+                                        for g in damage if number(g.get("uses")) > 0}}})
     if EFFECT_FLAG and effects and room_before_effects > 1e-9 and spent_effect >= room_before_effects - 1e-9:
         # (TIME8; the manager's ruling 4 Dec 16:36 on TIME7's proposal) presses for an effect are paid first at the time
         # they ask; where that is the whole room, every damage press and Command after them gets 0, with no comparison
@@ -46366,7 +46418,7 @@ def orb_cycle(orb: dict, main: dict | None, others: float, pace: float | None = 
     stand, stand_how = (near if isinstance(near, tuple) else (1.0 if near else 0.0, ""))
     near = stand > 0
     casting = near and bool(main) and main.get("spell") and not main.get("triggered") and not main.get("channel")
-    own = number(main.get("speed")) * max(0.0, 1.0 - others) * stand if casting else 0.0
+    own = number(main.get("speed")) * max(0.0, 1.0 - others) * press_charge.pool_fit(main) * stand if casting else 0.0
     beside = sum(number(v) for v in (spells or {}).values()) * stand if near else 0.0  # (MECHB30: ORB_NEAR off: none)
     casts = own + beside
     timer = math.floor(duration / every + 1e-9)
@@ -53451,6 +53503,37 @@ def volcano_side_ignite(potential: float, ratio: float, added: float, squared: f
     return at(squared), at(added), old
 
 
+def volcano_rate(k: int) -> float:
+    """An eruption channelled to `k` additional stages against PoB's one hit a cast time (VOLCANO's note)."""
+    return (1 + VOLCANO_MORE * k) / (2 + k)
+
+
+def volcano_best() -> int:
+    """The additional stages the play channels to: the best a second."""
+    return max(range(VOLCANO_STAGES), key=volcano_rate)
+
+
+# (ROLES18, an OVERCOUNT) Volcano costs Mana when used AND Mana a second while channelled (VolcanoPlayer's cost table: Mana 73,
+# ManaPerMinute 3680 at level 20; poe2db's card: "(7-73) Mana (6-61.33) Mana per second"). PoB's ManaPerSecondCost is the
+# channel alone where a skill has both (CalcOffence, "cost per second for skills that don't already have one"), so a MAIN
+# Volcano's upfront Mana was free. It is paid once an eruption (MEDIUM: neither source says how often), and the play above is
+# one eruption per 2 + k cast times, so it adds ManaCost x cast rate / (2 + k): 12.2 a second on 45. A SIDE Volcano's is
+# assumptions.side_mana_spend's. Oil Barrage is the other skill with both costs (checked: every cost table in the 1.0
+# overlay's Skills files; poe2db's card): 0.5.0's notes tie its per-second cost to the EMPOWERED barrage alone, so it isn't
+# added here (a gap: UNVERIFIED which of the two an uncharged main pays). Read by the cost cap only, not by the readers of
+# "Mana spent" (a small UNDERCOUNT of those). POE2_VOLCANO_UPFRONT=0: before.
+VOLCANO_UPFRONT = os.environ.get("POE2_VOLCANO_UPFRONT", "1") != "0"
+
+
+def volcano_upfront(main: Skill | None, row: dict | None) -> dict[str, float]:
+    """{pool: its upfront cost a second} of a main Volcano from its useRates `row` (the note above); {} otherwise."""
+    if not VOLCANO_UPFRONT or main is None or main.name != VOLCANO or main.triggered or not (row or {}).get("channelCost"):
+        return {}
+    eruptions = (number(row.get("castRate")) or number(row.get("speed"))) / (2 + volcano_best())
+    found = {pool: number(row.get(cost)) * eruptions for pool, cost in (("Mana", "manaCost"), ("Life", "lifeCost"))}
+    return {pool: spend for pool, spend in found.items() if spend > 0}
+
+
 def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dict],
                           forbidden: set[str] = frozenset(), dodges: float = 0.0, cast_rate: float = 0.0,
                           slams: tuple[float, str] = (0.0, ""), lifetime: float = 0.0, boss_radius: float = 0.5,
@@ -53467,9 +53550,7 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
     if scored == "Projectiles":  # (MECHB61: the same play scored from the Projectiles set: the eruptions' cast rate)
         cast_rate = speeds.get("Eruption", 0.0)
 
-    def rate(k: int) -> float:
-        return (1 + VOLCANO_MORE * k) / (2 + k)
-    best = max(range(VOLCANO_STAGES), key=rate)  # (0..3 additional stages)
+    rate, best = volcano_rate, volcano_best()  # (0..3 additional stages)
     factor = rate(best)
     avg = {x.get("label"): number(x.get("AverageDamage")) for x in sets}
     eruption, projectile = avg.get("Eruption", 0.0), avg.get("Projectiles", 0.0)

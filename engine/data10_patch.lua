@@ -142,7 +142,80 @@ function M.skills(file, skills)
 		end
 	end
 	M.weaponParry(file, skills)
+	M.bloodforged(file, skills)
 	return skills
+end
+
+-- 6. BLOODFORGED_10 (ROLES13; ROLES12's sweep, scratch/roles12/sweep.txt): three live Bloodforged prefixes grant a
+--    trigger-only skill PoB's 1.0 export lacks, and PoB's "Grants Skill: <name>" lookup lands on the SUPPORT gem of that
+--    name, so PoB built nothing (score 0). Each is the game's own effect (game 27491293 GrantedEffects /
+--    GrantedEffectStatSets / ...PerLevel, scratch/roles13/bf.py + consts.py), built on a copy of PoB's support-granted
+--    twin, which has the same per-level damage, constant stats and effectiveness:
+--    - TriggeredElementalDischargeOnConsumeIgnitePlayer (Mods ConquerorsGrantsTriggerElementalDischargeOnConsumeIgnite1,
+--      "Trigger Elemental Discharge when you Consume Ignite"): TriggeredElementalDischargePlayer's damage table at every
+--      level (BaseEffectiveness 2, the same FloatStats), but "to deal Fire Damage" only (ActiveSkills
+--      triggered_elemental_discharge_on_consume_ignite's description; the support's deals the types consumed), so it
+--      deals no Cold or Lightning (DealNoCold / DealNoLightning beside the set's own DealNoPhysical / DealNoChaos), and
+--      its Cooldown 1 s, 1 stored use at EVERY level (the support's twin has it at level 1 only)
+--    - TriggeredAcceleratedGrowthOnDrenchPlayer (ConquerorsGrantsTriggerAcceleratedGrowthOnDrench1, "Trigger Accelerated
+--      Growth when you Drench an enemy"): the tier-2 plant, TriggeredExplosiveGrowthPlayerTwo's numbers exactly
+--      (BaseEffectiveness 1.5, radius 25, secondary 20, 3000 ms delay; 225-338 Physical at level 20), no Cooldown
+--    - TriggeredCraterFromEnduranceChargePlayer (ConquerorsGrantsSpendEnduranceChargeToTriggerCraterOnSlamLanding1,
+--      "Spend an Endurance Charge if able when you Slam to Trigger Crater"): TriggeredCraterPlayer's numbers exactly (3
+--      Fissures, limit 9, 80% Physical to Fire, radius 15, 10 s; the same BaseMultiplier per level), no Cooldown
+--    Each copy loses SkillGrantedBySupport and the support-trigger stat, and is fromItem; the bridge grants it to an item
+--    carrying the line (bridge.bloodforgedGrants), marked triggered. Added only while PoB lacks the id (nothing twice).
+M.BLOODFORGED_10 = {
+	TriggeredElementalDischargeOnConsumeIgnitePlayer = { file = "sup_int", from = "TriggeredElementalDischargePlayer",
+		name = "Elemental Discharge", label = "Elemental Discharge", dropStat = "triggered_by_supported_spell_consuming_ignite_freeze_shock_on_hit",
+		noDamage = { "Cold", "Lightning" }, cooldown = 1, storedUses = 1 },
+	TriggeredAcceleratedGrowthOnDrenchPlayer = { file = "sup_int", from = "TriggeredExplosiveGrowthPlayerTwo",
+		name = "Accelerated Growth", label = "Accelerated Growth", dropStat = "skill_triggered_by_support_which_grants_it" },
+	TriggeredCraterFromEnduranceChargePlayer = { file = "sup_str", from = "TriggeredCraterPlayer",
+		name = "Crater", label = "Crater", dropStat = "skill_triggered_by_support_which_grants_it" },
+}
+M.applied.bloodforged = 0
+
+function M.bloodforged(file, skills)
+	for id, want in pairs(M.BLOODFORGED_10) do
+		local from = want.file == file and skills[want.from]
+		if from and skills[id] == nil and from.statSets and from.statSets[1] then
+			local g = copy(from)
+			g.name = want.name
+			g.hidden = nil
+			g.fromItem = true
+			g.bloodforged10 = { from = want.from }
+			if SkillType and g.skillTypes then
+				g.skillTypes[SkillType.SkillGrantedBySupport] = nil
+			end
+			for _, row in pairs(g.levels or { }) do
+				if want.cooldown then
+					row.cooldown = want.cooldown
+					row.storedUses = want.storedUses
+				end
+			end
+			for _, set in ipairs(g.statSets) do
+				set.label = want.label
+				local kept = { }
+				for _, name in ipairs(set.stats or { }) do
+					if name ~= want.dropStat then
+						table.insert(kept, name)  -- (the flag stats sit after the per-level values': positions stay)
+					end
+				end
+				set.stats = kept
+				local entry = want.noDamage and set.statMap and set.statMap["elemental_discharge_no_physical_chaos_damage"]
+				if entry and entry[1] then
+					for _, kind in ipairs(want.noDamage) do
+						local m = copy(entry[1])
+						m.name = "DealNo" .. kind
+						table.insert(entry, m)
+					end
+				end
+			end
+			skills[id] = g
+			M.applied.bloodforged = M.applied.bloodforged + 1
+		end
+	end
 end
 
 -- 4. engine/data10_parry.lua (tools/pbexport/weapon_parry10.py, from the game files; PBEXPORT9, ITEMS26's UNDERCOUNT):

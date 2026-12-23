@@ -544,13 +544,16 @@ def infusion_makers(names, texts: list[str], elements=None) -> set[str]:
 
 def source_fit(build, name: str) -> float:
     """The share of a pressed Remnant source's asked presses it makes: the ledger's grant for a pressed Full DPS skill, the
-    player's choice (REMNANT_PART) for one outside it, else 1."""
+    player's choice (REMNANT_PART) for one outside it, else 1; (ROLES18, A67-545's class) held to what its cost pools pay
+    (PRESS_MANA_HELD: the ledger's fit is in it already)."""
     part = getattr(build, REMNANT_PART, None)
+    held = getattr(build, PRESS_MANA_HELD_ATTR, None)
+    paid = models.press_fit_of({"name": name}, models.PressChoices({}, fits=held)) if isinstance(held, dict) else 1.0
     if isinstance(part, dict) and name in part:
-        return min(max(number(part[name]), 0.0), 1.0)
+        return min(max(number(part[name]), 0.0), 1.0, paid)
     scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
     key = models.PRESS_FIT + name
-    return min(max(number(scales[key]), 0.0), 1.0) if key in scales else 1.0
+    return min(max(number(scales[key]), 0.0), 1.0, paid) if key in scales else paid
 
 
 def with_snap_press(build, present: dict[str, dict]) -> dict[str, dict]:
@@ -901,6 +904,173 @@ TOTEM_TIME_NOW = os.environ.get("POE2_TOTEM_TIME_NOW", "1") != "0"  # (ROLES3, A
 # Life pays as the Mana's is (Assumptions.press_rate_fit, pool "Life"; the lower of the two fits where a skill pays
 # both). POE2_LIFE_PRESS_FIT=0: before.
 LIFE_PRESS_FIT = os.environ.get("POE2_LIFE_PRESS_FIT", "1") != "0"
+# (ROLES18, ROLES17's row 3 list, an OVERCOUNT) two costs side_mana_spend never charged a side skill. (1) A cost by the
+# MINUTE while channelled (Cyclone, Flameblast, Snipe, Volcano, ...: 24 skills with ManaPerMinute in the 1.0 tables, among
+# them item-granted ones; THE USER, 22 Dec 2026: "don't assume all item-granted skills are free"): PoB's ManaCost is only
+# the upfront part, so a side Cyclone channelled for free. Now a press costs that rate x the time a press takes
+# (models.press_action: the seconds the player-time ledger charges it), as PoB charges a main skill for its. (2) Energy
+# Shield (Derange's "cost Energy Shield equal to your Intelligence", Blessing of Lunaris): only the main's and its feeders'
+# was. Now the Energy Shield pool charges them as Life's does, paid by press_charge.pay_order, its income with the Recharge
+# those uses leave running (objective.es_recharge; MEDIUM: the boss's hits on Energy Shield not taken off, so it may read
+# high). POE2_SIDE_POOL_COSTS=0: before.
+SIDE_POOL_COSTS = os.environ.get("POE2_SIDE_POOL_COSTS", "1") != "0"
+# (ROLES18, GEMR44's find, an OVERCOUNT) a Combo-capped main's BUILDER (Tempest Bell's Tempest Flurry, a Slam's Armour
+# Breaker) struck for free: the player-time ledger grants it 0 presses (its time is inside the main's rotation: main_cap's
+# "the time between uses included"), so press_mana charged it 0, while the rotation runs on its Strikes. Now its cost is
+# part of the rotation's: mana_cap takes it as a feeder of the main at its Strikes a second BEFORE the pools' cut
+# (COMBO_WHOLE, set beside build.combo_feed), so the main and its builder slow together and no pass reads its own cut back.
+# Presses the search chose for it on top stay press_mana's. POE2_COMBO_BUILDER_COST=0: before.
+COMBO_BUILDER_COST = os.environ.get("POE2_COMBO_BUILDER_COST", "1") != "0"
+COMBO_WHOLE = "combo_feed_whole"  # (build attribute: (main's group, builder, its useRates row, Strikes a second uncut))
+# (ROLES18, REFBUILD1's ask, an OVERCOUNT) Immaculate Adherence's Divinity paid the MAIN skill's costs alone; every other
+# skill's were free (their PoB costs read 0 under the Divinity lines). Now Assumptions.divinity_presses reads them with
+# those lines out, as press_mana / press_life do, and press_charge.pay_order pays them from the same regeneration.
+DIVINITY_SIDES = os.environ.get("POE2_DIVINITY_SIDES", "1") != "0"
+SIDE_PER_SECOND = {"manaCost": "manaPerSecond", "lifeCost": "lifePerSecond", "esCost": "esPerSecond"}
+SIDE_COST_POOL = {"manaCost": "Mana", "lifeCost": "Life", "esCost": "Energy Shield"}
+# (ROLES14; MECHR44's find via the manager 19 Dec 12:36, a possible UNDERCOUNT; memory recovery-every-source: conditional
+# regeneration at its own uptime) A pool's regeneration gated by a PART-TIME box (Nightscale's "Cannot Regenerate Mana if
+# you haven't dealt a Critical Hit Recently" and its "150% increased Mana Regeneration Rate if you've dealt a Critical Hit
+# Recently"; any "Regenerate ... while / if <box>" line) was read in each of the box's states as if that state held all
+# fight: Search.weigh_uptimes blends the two states' DPS (u D_on + (1 - u) D_off), and the box-off state's cost cap read
+# no regeneration at all, so a low-crit Rake under Nightscale read x0 there and ~u overall (POE2T34742), though its 2,134
+# Mana pool carries the casts between crits. The pool smooths the regeneration, so the cap now reads it at its uptime in
+# BOTH states: PoB's regeneration now + (the share of the fight in the other state) x (the regeneration with the box
+# flipped - now), each flip from bridge.regenFlips (PoB's own formula, no recalculation), the share from the conditions'
+# found uptimes (conditions.found_uptimes: crit_recently_share for Crit Recently, the box's own uptime function for the
+# others; boxes at FULL_UPTIME or more are simply on, not flipped). Then both states' caps agree and the blend leaves the
+# cap whole. MEDIUM-LOW: an average, as if the pool always holds the gaps between the box's windows (a pool smaller than
+# a gap's spend reads high: said in the row); only "condition..." boxes (PoB Conditions), not multipliers or flask slots
+# (their recovery is flasks.py's). POE2_REGEN_UPTIME_CAP=0: before.
+REGEN_UPTIME_CAP = os.environ.get("POE2_REGEN_UPTIME_CAP", "1") != "0"
+# (ROLES14, the same row; POE2T34840, an UNDERCOUNT) The Life cost path (R10 MODEL24) charged the boss's Ignites on you
+# (boss_hits.boss_ailments_on_you, the cap's damage over time) in full ALL fight, while the Mana path (R10 MODEL21) burns
+# them only for the share of the fight you're Ignited, the casts getting the income between (recovery.mom_cost_drain's
+# `burst`). MECHR44's Rake probe: 2,373.3 Life/s of it, Ignited 80% of the fight: every Life income below it read x0 for
+# a 4-Life cost. Now the Life path passes the same burst (its Ignite part of the damage over time: the Mana path's split
+# by boss_ignite_taken / own_nonhit_loss). POE2_LIFE_IGNITE_BURST=0: before.
+LIFE_IGNITE_BURST = os.environ.get("POE2_LIFE_IGNITE_BURST", "1") != "0"
+REGEN_BOX_SHARES_ATTR = "box_shares"  # (inner.Search sets it: a callable giving conditions.found_uptimes)
+REGEN_BOX_STATS_ATTR = "box_stats"  # (inner.Search sets it: a callable giving the conditions' share stats)
+# (ROLES14, POE2T34841: the loop that held Nightscale's Rake at x0) The Crit Recently share is the main's crits at its
+# share of the fight, and that share carries the cost cap's cut (main_time_share), so a cap at x0 meant no crits, no
+# regeneration and the cap at x0 again: a fixed point at 0 (the conditions read crit_recently_share 0.0 there, the box
+# off). A fight starts on a FULL pool (THE USER's 27 Nov rule, R10 MODEL21), so the build reaches the LARGEST pace its
+# income pays, not 0: the cap solves the Crit Recently share with its own pace s (the main's uncut share x s), from s = 1
+# down to that fixed point (the share rises with s, so the pace falls monotonically to it).
+REGEN_CRIT_BOXES = ("conditionCritRecently",)
+REGEN_PACE_STEPS = 12
+
+
+def regen_flip_read(build, names: list[str]) -> tuple[dict, dict]:
+    """(ROLES14) bridge.regenFlips for PoB Condition `names`: ({condition: on now}, {pool: {condition: flipped - now}})."""
+    try:
+        got = build.call("regenFlips", vars=sorted(names)) or {}
+    except Exception:  # (a stand-in build with no PoB)
+        return {}, {}
+    state, flips = got.get("state") or {}, got.get("flips") or {}
+    if not isinstance(state, dict):  # (an empty Lua table comes back as a list)
+        state = {}
+    if not isinstance(flips, dict):
+        flips = {}
+    return state, {p: v for p, v in flips.items() if isinstance(v, dict)}
+
+
+def regen_shift_from(pools: dict, regens: dict, shares: dict[str, float], state: dict,
+                     flips: dict) -> tuple[dict[str, float], list[str]]:
+    """(ROLES14, REGEN_UPTIME_CAP's note) {pool: regeneration a second to add now}, the words: each flipped box's
+    regeneration at its uptime `shares[var]` in this state."""
+    out: dict[str, float] = {}
+    words = []
+    for pool in pools:
+        for cond, delta in sorted((flips.get(pool) or {}).items()):
+            var = f"condition{cond}"
+            if var not in shares or not number(delta):
+                continue
+            up = min(max(number(shares[var]), 0.0), 1.0)
+            on = bool(state.get(cond))
+            moved = (1.0 - up) * number(delta) if on else up * number(delta)
+            if abs(moved) < 1e-9:
+                continue
+            out[pool] = out.get(pool, 0.0) + moved
+            now = number(regens.get(pool))
+            words.append(f"{pool} regeneration {now:,.1f}/s with '{cond}' {'on' if on else 'off'}, "
+                         f"{now + number(delta):,.1f}/s with it {'off' if on else 'on'}: counted at its {up:.1%} uptime, "
+                         f"{now + moved:,.1f}/s")
+    return out, words
+
+
+def regen_box_shares(build) -> dict[str, float]:
+    """(ROLES14) the part-time PoB Condition boxes' found uptimes (build.box_shares), 0 < u < FULL_UPTIME."""
+    from builder.search import conditions as conditions_mod
+
+    getter = getattr(build, REGEN_BOX_SHARES_ATTR, None)
+    try:
+        shares = dict(getter() or {}) if callable(getter) else {}
+    except Exception:  # (a stand-in build)
+        shares = {}
+    return {v: number(u) for v, u in shares.items()
+            if isinstance(v, str) and v.startswith("condition") and 0 < number(u) < conditions_mod.FULL_UPTIME}
+
+
+def crit_share_at(build, main, pace: float) -> float | None:
+    """(ROLES14: REGEN_CRIT_BOXES' note) the Crit Recently share with the main at `pace` of its uncut share of the fight
+    (the conditions' share stats, build.box_stats); None where they can't be read."""
+    from builder.search import conditions as conditions_mod
+
+    getter = getattr(build, REGEN_BOX_STATS_ATTR, None)
+    try:
+        stats = getter() if callable(getter) else None
+    except Exception:  # (a stand-in build)
+        stats = None
+    if not stats:
+        return None
+    try:
+        uncut = main_time_share(build, main, cost=False) if main is not None else 1.0
+    except Exception:  # (a stand-in build with no objective)
+        uncut = 1.0
+    return conditions_mod.crit_recently_share({**stats, "_main_share": uncut * min(max(pace, 0.0), 1.0)})
+
+
+def regen_uptime_shift(build, pools: dict, regens: dict, pace_of=None, main=None) -> tuple[dict[str, float], str]:
+    """(ROLES14, REGEN_UPTIME_CAP's note) {pool: the regeneration a second to add to its income now} and a few words:
+    each part-time PoB Condition box's regeneration counted at its uptime in this state. `pace_of(shift)`: the cap's
+    pace with that shift (mana_cap_row's scale), for the Crit Recently share solved with the pace (REGEN_CRIT_BOXES);
+    None: the conditions' found uptime for it too."""
+    if not REGEN_UPTIME_CAP or not pools:  # (the main's or its feeders' spend: mana_cap_row adds the feeders')
+        return {}, ""
+    shares = regen_box_shares(build)
+    crit = [v for v in REGEN_CRIT_BOXES if pace_of is not None]
+    names = sorted({v[len("condition"):] for v in (*shares, *crit)})
+    if not names:
+        return {}, ""
+    state, flips = regen_flip_read(build, names)
+    if not flips:
+        return {}, ""
+    crit = [v for v in crit if any(v[len("condition"):] in by for by in flips.values())]
+    pace, how = 1.0, ""
+    for _ in range(REGEN_PACE_STEPS if crit else 1):
+        for v in crit:
+            got = crit_share_at(build, main, pace)
+            if got is None:
+                crit.remove(v)
+                break
+            shares[v] = got
+            how = f"; the Crit Recently share solved with the cap's pace (from x1 down: x{pace:.3f}, ROLES14)"
+        shift, words = regen_shift_from(pools, regens, shares, state, flips)
+        if not crit:
+            break
+        new = min(max(number(pace_of(shift)), 0.0), 1.0)
+        if abs(new - pace) < 1e-3:
+            break
+        pace = new
+    if not shift:
+        return {}, ""
+    return shift, ("; a part-time box's regeneration at its uptime in both its states (the pool carries the casts "
+                   "between its windows: ROLES14, MEDIUM-LOW; reads high where a gap's spend passes the pool): "
+                   + "; ".join(words) + how)
+
+
 PRESS_FIT_POOLS_ATTR = "press_rate_fit_pools"
 # (ROLES4, POE2T28934, an instability of 7fa2d739a's fit) the fit read each chosen row's full spend as its spend now / the
 # fit now; a row the player-time ledger GRANTS its uses (a round behind) spends at last pass's rate, so on real PoB the fit
@@ -2683,7 +2853,7 @@ def group_uses(build: Build, gem: str) -> tuple[float, str] | None:
     if index is None:
         return None
     rate = next((r for r in build.call("useRates", indices=[index])["rates"]), {})
-    uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, models.press_choices(build)))
+    uses, how, _ = models.granted_use_rate(rate, models.press_choices(build))
     return uses, how
 
 
@@ -2697,7 +2867,7 @@ def temporal_rift_uses(build: Build) -> tuple[float, str] | None:
         return None
     choices = models.press_choices(build)
     rate = next((r for r in build.call("useRates", indices=[index])["rates"]), {})
-    uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, choices))
+    uses, how, _ = models.granted_use_rate(rate, choices)
     return uses, how
 
 
@@ -2998,8 +3168,8 @@ def cradle_of_blood(build: Build, main, texts: list[str]) -> tuple[list[dict], l
         for rate in build.call("useRates", indices=indices)["rates"]:
             cost = number(rate.get("lifeCost"))
             if cost > 0:
-                per_second = number(rate.get("speed")) if rate.get("triggered") else models.press_use_rate(
-                    rate, models.press_choice(rate, choices))[0]
+                per_second = (number(rate.get("speed")) if rate.get("triggered") else
+                              models.granted_use_rate(rate, choices)[0])
                 uses.append((str(rate.get("name") or "another skill"), per_second, cost))
     pct, how = r10_models10.bloodwell_gain(float(gain_m.group(1)), uses, life, cap, float(well_m.group(1)))
     note = {"label": "Cradle of Blood: Bloodwell from your Life costs (1.0)*", "entry": BLOODWELL_ENTRY,
@@ -5701,7 +5871,7 @@ def perfect_timing_rate(build: Build, main: models.Skill | None, stats: dict) ->
         return 0.0, "no Perfect Timing skill in the build"
     choices, total, parts = models.press_choices(build), 0.0, []
     for rate in build.call("useRates", indices=indices)["rates"]:
-        uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, choices))
+        uses, how, _ = models.granted_use_rate(rate, choices)
         total += uses
         parts.append(f"{rate.get('name')} {how}")
     return total, "; ".join(parts) or "no press rate"
@@ -5965,7 +6135,7 @@ def spell_casts(build: Build, main: models.Skill | None, stats: dict) -> tuple[f
     if indices:
         choices = models.press_choices(build)
         for rate in build.call("useRates", indices=indices)["rates"]:
-            uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, choices))
+            uses, how, _ = models.granted_use_rate(rate, choices)
             total += uses
             parts.append(f"{rate.get('name')} {how}")
     return total, "; ".join(parts) or "no Spell in the build"
@@ -6990,8 +7160,11 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
     beside this model. Over the overlay (models.pob_data_05() False) this model owns the number: PoB's own Full DPS entry
     for it (its useRates TotalDPS with the boxes off, as the build has them) is cut (MECHB45's tally, entry_cut), the
     trigger-rate reading kept."""
+    from builder.search import r10_gemr1 as roles13_bf  # (ROLES13: the Bloodforged copy is that model's, not GEM5's)
+
     found = [(each, position) for each in build.groups() if each["enabled"]
-             for position, skill in enumerate(each["skills"], start=1) if skill["name"] == models.DISCHARGE_SKILL]
+             for position, skill in enumerate(each["skills"], start=1) if skill["name"] == models.DISCHARGE_SKILL
+             and (skill.get("id") or skill.get("skillId")) != roles13_bf.BF_DISCHARGE_ID]
     if not found:
         return 0.0, []
     up, up_how = models.ailment_up_of(build)
@@ -7686,7 +7859,7 @@ def caltrops_travel_uses(build: Build, main: models.Skill | None) -> tuple[float
                 choices = choices if choices is not None else models.press_choices(build)
                 rate = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
                              if r.get("name") == gem["name"]), None) or {}
-                uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, choices))
+                uses, how, _ = models.granted_use_rate(rate, choices)
             if uses > 0:
                 total += uses
                 parts.append(f"{gem['name']} {uses:.2f}/s ({how})")
@@ -8696,7 +8869,9 @@ def coursing_current_origin(build: Build, found: list, stat_notes: list[dict],
     elif any(s.name == models.DRENCH_SKILL for s in found):
         drenched, how = 1.0, "Thunderstorm with no use rate read: PoB's always-on"
     else:
-        drenched, how = 0.0, "no Thunderstorm, the one Drenched source"
+        # (ROLES13) not the one source: Tasalio's Charge's explosion Drenches too (and Hydrosphere, not in PoB's 1.0 data;
+        # checked: scratch/roles13/drench.py, r10_gemr1's ROLES13 note); only Thunderstorm is read here: an UNDERCOUNT
+        drenched, how = 0.0, "no Thunderstorm (Tasalio's Charge's Drench not read here)"
     return models.coursing_current_origin_row(parts, drenched, how)
 
 
@@ -11925,6 +12100,9 @@ class Assumptions:
         for fit_name, fit in sorted((getattr(build, "press_mana_fit", None) or {}).items()):  # (ROLES2: PRESS_MANA_FIT)
             if 0 <= fit < 1 and not models.press_group_split(fit_name):  # (MECHR47: a copy's, press_model's)
                 build.objective.entry_scales[fit_name] = build.objective.entry_scales.get(fit_name, 1.0) * fit
+        # (ROLES17) rate_presses holds the rows it rates itself (their time too) and takes the entry's hold back out
+        self.pool_held = {k: v for k, v in (getattr(build, "press_mana_fit", None) or {}).items() if 0 <= v < 1}
+        self.pool_entries = {k: v for k, v in self.pool_held.items() if not models.press_group_split(k)}
         build.press_mana_fit = {}  # (read once: a pass whose mana_cap returns early leaves no stale hold)
         # (SEARCH73: the calculated main skill's SkillDPS name, Objective.main_entry_scale reads its cut)
         build.objective.main_entry = str(build.call("summary").get("mainSkill") or "") or None
@@ -12863,22 +13041,32 @@ class Assumptions:
             # (MECHC39, R31-3: Immaculate Adherence's Divinity pays every Mana / Life cost; the main skill held to what it
             # regenerates). The costs it pays are read without its own mods (they zero PoB's costs): one recalculation
             # without them and one back, only for a build with the line.
-            cost_fields = list(recovery_mod.DIVINITY_COST_FIELDS)
+            cost_fields, sides = list(recovery_mod.DIVINITY_COST_FIELDS), None
             if any(m.get("tag") == recovery_mod.DIVINITY_TAG for m in self.mods or []):
                 costs = build.call("setAssumptions", mods=[m for m in self.mods if m.get("tag") != recovery_mod.DIVINITY_TAG],
                                    fields=cost_fields)["stats"]
-                build.call("setAssumptions", mods=self.mods, fields=[])
+                try:
+                    sides = self.divinity_presses(main, found)  # (ROLES18: read in the same state)
+                finally:
+                    build.call("setAssumptions", mods=self.mods, fields=[])
             else:
                 costs = build.call("stats", fields=cost_fields)
+                sides = self.divinity_presses(main, found)
             es_got = build.call("stats", fields=list(recovery_mod.DIVINITY_FIELDS + recovery_mod.DIVINITY_INC_FIELDS))
             pool_es = number(es_got.get("MaximumEnergyShield"))
             div_mods, div_rows, _ = recovery_mod.divinity(
                 texts, pool_es, recovery_mod.corrupted_items(build.call("equipped").get("slots") or {}),
                 number(costs.get("ManaPerSecondCost")), number(costs.get("LifePerSecondCost")), name,
-                es_inc=sum(number(es_got.get(f)) for f in recovery_mod.DIVINITY_INC_FIELDS))  # (MECHR17)
+                es_inc=sum(number(es_got.get(f)) for f in recovery_mod.DIVINITY_INC_FIELDS),  # (MECHR17)
+                sides=sides)
+            self.divinity_beside(div_mods, name)
             hand_mods, hand_notes = hand_mods + div_mods, hand_notes + div_rows
             # (MECHC51, the manager 18:15: a HIT-CUT: uses held to what Divinity pays)
             hit_cut(build, div_mods, name)
+        else:  # (ROLES18: no such amulet, or it came off: its holds go with it)
+            build.divinity_paid = None
+            if (getattr(build, PRESS_FIT_POOLS_ATTR, None) or {}).get("Divinity"):
+                self.hold_presses("Divinity", [])
         if valour_mod.has_valour(texts):
             # (MECHC103, R10, 1.0.0 line 482: Valour, The Knight-errant; valour.py's note) its own names only. (R10 NEWD2,
             # the manager's grant 10 Dec: every Valour source, Honourbound's too: its Strikes a second and the boss in
@@ -18270,7 +18458,8 @@ class Assumptions:
             if (r["index"] not in pressed or not r.get("spell") or r.get("triggered") or r.get("channel")
                     or is_fired(r, fired) or number(r.get("speed")) <= 0):
                 continue
-            each = models.press_group_rate(r, paced.get(r["index"]), None, models.press_choice(r, choices))[0]
+            each = (models.press_group_rate(r, paced.get(r["index"]), None, models.press_choice(r, choices))[0]
+                    * models.press_fit_of(r, choices))  # (ROLES18: the presses the time and the pools grant)
             if each > 0:
                 spells[str(r.get("name"))] = spells.get(str(r.get("name")), 0.0) + each
         near = self.orb_stand(rows, main.group) if spells else (1.0, "")
@@ -18416,8 +18605,15 @@ class Assumptions:
         # useRates finds NOT triggered (its triggered flag, by data; tried in the group's order, one useRates call a
         # round): the trigger's source (a curse: the curse exclusion below then takes it out) or another skill; with
         # none, nothing in it is pressed and it isn't charged (PoB's rate kept for its triggered damage).
+        entries = {r["index"]: r for a, i, r in ((actives[indices.index(r["index"])], r["index"], r) for r in rates
+                                                 if r["index"] in indices)
+                   if a == ((by_index.get(i) or {}).get("mainActiveSkill") or 1)}  # (ROLES17: models.ENTRY_DPS)
         rates, actives, swapped, dropped = untriggered_presses(build.call, rates, actives, indices, by_index, main, fired, off)
         rates = mark(rates)  # (a swapped group's new row: marked as the rest)
+        for r in rates:  # (ROLES17: models.ENTRY_DPS, a thrown trap's row is its throw's)
+            entry = entries.get(r["index"]) if r["index"] in swapped else None
+            if entry is not None and entry.get("name") == r.get("name") and number(entry.get("totalDPS")) > 0:
+                r[models.ENTRY_DPS] = number(entry.get("totalDPS"))
         build.press_actives = dict(zip(indices, actives))  # (MECHB87: rated_rows' note)
         pressed -= dropped
         self.triggered_selected = {"swapped": swapped, "dropped": sorted(dropped)}  # (MECHB72: the probe's / tests')
@@ -18456,6 +18652,7 @@ class Assumptions:
                  and any(x["enabled"] and x["name"] in models.CADENCE_SUPPORTS for x in g["gems"])}
         self.untether_side_feed = (0.0, "")
         caps = self.press_caps(groups["groups"], pressed)
+        self.hold_pressed_rows(rates, main, pressed)  # (ROLES17: press_charge.POOL_FIT)
         near = getattr(build, models.ORB_NEAR, True) is not False  # (MECHB30: MECHC26's "without it" row switch)
         walk = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}  # (MECHB72: the boss walking off an Orb)
         if near and any(r.get("name") == models.ORB_OF_STORMS for r in rates if r["index"] in pressed and r["index"] != main):
@@ -18506,6 +18703,31 @@ class Assumptions:
         self.keep_time_shares(notes)  # (MECHB100: the ledger's shares for feed_other_busy, a round behind)
         notes = notes + self.side_volcano_ignite(rates, main, pressed, walk)  # (MECHBB6: its sprays' Ignite)
         return notes + self.consume_ignite(groups, rates) + self.cull_window() + self.mist_raven_cull()  # (BEAST9: after the Culls it compares with)
+
+    def hold_pressed_rows(self, rates: list[dict], main, pressed: set[int]) -> None:
+        """(ROLES17: press_charge.pay_order; A67-488) A pressed row no chosen rate names, held to what its cost pools pay
+        (publish_press_held), is held as a press: its time, its uses and its damage alike (press_model). Before, only
+        its Full DPS entry was held, and the main skill still lost the time of uses never made.
+        (ROLES18, A67-545's class) The main's row carries the share of its uses its own pools pay (charged_use_cut), for
+        what its casts feed beside it: a side Orb's bolts kept PoB's full casting pace (POE2T32181, Fireball at 17.5%)."""
+        held = getattr(self, "pool_held", None) or {}
+        entries, scales = getattr(self, "pool_entries", None) or {}, getattr(self.build.objective, "entry_scales", None)
+        for r in rates:
+            r.pop(press_charge.POOL_FIT, None)
+            if press_charge.PAY_ORDER and main is not None and r.get("index") == main:
+                divinity = getattr(self.build, "divinity_paid", None)  # (its costs paid in Divinity: no Mana cap line)
+                if (cut := charged_use_cut(self.build) * (1.0 if divinity is None else divinity)) < 1.0 - 1e-9:
+                    r[press_charge.POOL_FIT] = cut
+                continue
+            if not press_charge.PAY_ORDER or not held or r.get("index") == main or r.get("index") not in pressed:
+                continue
+            name = models.press_group_key_of(r, held) or str(r.get("name"))
+            if name not in held:
+                continue
+            r[press_charge.POOL_FIT] = held[name]
+            fit = entries.pop(name, None)
+            if fit and isinstance(scales, dict) and name in scales:
+                scales[name] /= fit
 
     def bash_cap(self, name: str) -> models.PressCap:
         """(MECHR59) The most presses of a shield bash / Parry that hit: one a telegraphed boss hit blocked, every
@@ -19769,6 +19991,7 @@ class Assumptions:
         from builder.search.flasks import THROW_CHARGES
 
         self.build.combo_feed = None  # (MECHC55: COMBO_FEED's note; set below for a Combo-capped main skill)
+        setattr(self.build, COMBO_WHOLE, None)
         if group is None or main is None or main in THROW_CHARGES:
             return [], []
         cap = self.press_caps([group], {group["index"]}).get(group["index"])
@@ -19781,6 +20004,8 @@ class Assumptions:
         share = cap.uses / speed
         if (feeder := COMBO_FEED.match(cap.how)) and cap.uses > 0:
             self.build.combo_feed = self.combo_feed(feeder.group(1), share, self.rotation_cut(main, group["index"]))
+            if (whole := getattr(self.build, COMBO_WHOLE, None)) is not None:
+                setattr(self.build, COMBO_WHOLE, (group["index"], *whole))
         return models.in_group([models.raw_mod("DPS", "MORE", 100 * (share - 1), main, tag=PRESS_CAP_TAG)],  # (MECHR47)
                                group.get("index"), {main}), [{
             "label": f"{main}: used as often as {cap.how.split(':')[0].split(' (')[0]} allows*", "value": f"x{share:.3f}",
@@ -19880,6 +20105,7 @@ class Assumptions:
         if speed <= 0:
             return None
         cut = min(max(number(cut), 0.0), 1.0)
+        setattr(self.build, COMBO_WHOLE, (builder, row, speed * max(0.0, 1.0 - share)))  # (ROLES18: main_cap adds the group)
         strikes = speed * max(0.0, 1.0 - share) * cut
         return builder, strikes, (f"{builder} {strikes:.2f} Strikes/s building the main skill's Combo ({speed:.2f}/s for "
                                   f"the {1 - share:.0%} of the time its uses leave"
@@ -20157,7 +20383,7 @@ class Assumptions:
         for rate in rates:  # (the display name may carry its stat set's label after the skill's name)
             spender = next((n for n in models.HEAT_SPENDERS if str(rate.get("name") or "").startswith(n)), None)
             if spender is not None:
-                uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, models.press_choices(self.build)))
+                uses, how, _ = models.granted_use_rate(rate, models.press_choices(self.build))
                 if uses > 0:
                     out.append((spender, uses, how))
         return out
@@ -20185,7 +20411,7 @@ class Assumptions:
         total, parts = 0.0, []
         for rate in self.build.call("useRates", indices=sorted(groups))["rates"]:
             if str(rate.get("name") or "").startswith(models.RAPID_SHOT):
-                uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, models.press_choices(self.build)))
+                uses, how, _ = models.granted_use_rate(rate, models.press_choices(self.build))
                 total += uses * models.HEAT_PER_ATTACK
                 parts.append(f"Rapid Shot {uses:.2f} attacks/s ({how})")
         return total, "; ".join(parts)
@@ -20896,7 +21122,7 @@ class Assumptions:
             return None
         position = next((i for i, x in enumerate(group["skills"], start=1) if x["name"] == skill.name), 1)
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
-        uses, uses_how, _ = models.press_use_rate(row, models.press_choice(row, models.press_choices(build)))
+        uses, uses_how, _ = models.granted_use_rate(row, models.press_choices(build))
         cooldown = models.number(row.get("cooldown"))
         if uses <= 0 and models.number(row.get("speed")) <= 0 and cooldown > 0:
             # (probe POE2T4622: PoB gives this Instant, no-damage skill speed 0, which press_use_rate's cap at PoB's speed
@@ -27767,6 +27993,12 @@ class Assumptions:
                 # which no pass leaves stale
                 tshare = 1.0
             press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
+        whole = getattr(self.build, COMBO_WHOLE, None) if COMBO_BUILDER_COST else None
+        if whole and whole[0] == main.group and number(whole[2].get("speed")) > 0:  # (ROLES18: COMBO_BUILDER_COST's note)
+            feeders = {**(feeders or {}), main.group: [
+                *((feeders or {}).get(main.group) or []),
+                {"name": f"{whole[1]} (its Combo builder)", "row": whole[2], "used": whole[3] * tshare,
+                 "speed": number(whole[2].get("speed")), COMBO_WHOLE: True}]}
         try:  # (MAINRULE5: the pace the main's cost is charged at, for models.mana_cap_paid_spend's readers)
             self.build.mana_cap_pace = press * placed_share
         except AttributeError:
@@ -27782,7 +28014,11 @@ class Assumptions:
         # pool's full spend is read from it too)
         self.press_fit_now = dict(getattr(self.build, models.PRESS_RATE_FIT_ATTR, None) or {})
         life_fit_how = ""  # (ROLES4: the Life fit's words where the main pays no Life: its own note, below)
+        es_fit_how = ""  # (ROLES18: the Energy Shield's)
+        ordered = press_charge.PAY_ORDER and PRESS_MANA_FIT and models.PRESS_RATE_FIT and PRESS_FIT_AFTER_DRAIN
+        pressing: dict[str, tuple] = {}  # (ROLES17: press_charge.pay_order, each pool's presses, paid below)
         pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
+        upfront = Assumptions.main_upfront(self, main) if not totem_main else {}  # (ROLES18: models.VOLCANO_UPFRONT)
         mom_spent_start = False  # (BLOCK178: recovery.mom_cost_drain's note: the hits outrun the Mana income)
         life_start = None  # (R10 MODEL24: the Life the boss's damage shares with the Life costs, below)
         main_made = getattr(self.build, "recovery_main_hits", None) or {}  # (MECHB78: models.main_hit_income)
@@ -27800,7 +28036,7 @@ class Assumptions:
             # (MECHBB7: the presses no PoB cost field holds, a fixed spend off the income: press_mana's note)
             # (MECHD33: the groups feeding the main's meta gem are charged by mana_cap_row's feeders: not again)
             fed_groups = {(f.get("row") or {}).get("index") for group in (feeders or {}).values() for f in group
-                          if number(f.get("used")) > 0} - {None}
+                          if number(f.get("used")) > 0 and not f.get(COMBO_WHOLE)} - {None}
             pressed_mana, pressed_how = (Assumptions.press_mana(self, main, found, fed_groups) if pool == "Mana"
                                          else (0.0, ""))  # (stand-in selfs)
             if pressed_mana > 0:
@@ -27893,12 +28129,13 @@ class Assumptions:
             # below. Only for a main with a Life cost; the survival floors keep their own (defence) reading.
             life_spend = 0.0
             if pool == "Life" and stats:
-                life_spend = ((own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
+                life_spend = ((own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field)) + upfront.get(pool, 0.0)) * placed_share
                               * press + use_spend.get(pool, 0.0))
             life_fit = LIFE_PRESS_FIT and models.PRESS_RATE_FIT and pool == "Life"  # (ROLES4: LIFE_PRESS_FIT's note)
-            side_life, side_life_how, life_rows, life_each = 0.0, "", [], []
+            side_life, side_life_how, life_rows, life_each, life_infos = 0.0, "", [], [], []
             if life_fit and stats:
-                side_life, side_life_how = Assumptions.press_life(self, fed_groups, rows=life_rows, uses=life_each)
+                side_life, side_life_how = Assumptions.press_life(self, fed_groups, rows=life_rows, uses=life_each,
+                                                                  infos=life_infos)
             life_pending = life_fit and bool((getattr(self.build, PRESS_FIT_POOLS_ATTR, None) or {}).get("Life"))
             if life_spend > 0 or life_fit and (side_life > 0 or life_pending):
                 # (R10 MODEL25, A67-267's second half) the other groups' Life costs come off the same Life: a fixed
@@ -27931,8 +28168,16 @@ class Assumptions:
                         # (ROLES4) no Life cost of the main's: the presses' mean Life a use is the cost the pool
                         # refills to between hits (recovery.mom_cast_mana's bound)
                         life_cost = side_life / sum(life_each)
+                    # (ROLES14: LIFE_IGNITE_BURST) the boss's Ignites on you burn only while you're Ignited, as the
+                    # Mana path's burst (R10 MODEL21)
+                    life_burst = None
+                    ignite_life = objective.boss_ignite_taken(life_read)
+                    ignited_life = min(max(number(life_read.get(objective.BOSS_IGNITED_SHARE)), 0.0), 1.0)
+                    if LIFE_IGNITE_BURST and life_steady > 0 and ignite_life > 0 and 0 < ignited_life < 1:
+                        own_life = objective.own_nonhit_loss(life_read)
+                        life_burst = (life_steady * ignite_life / (ignite_life + own_life), ignited_life)
                     life_charged, _ = recovery_mod.mom_cost_drain(life_hit, life_income, life_cost, life_hits_n,
-                                                                  life_steady)
+                                                                  life_steady, burst=life_burst)
                     # (ROLES4: the boss's hits read on the income BEFORE the other skills' Life costs, as A67-376's
                     # Mana; the starting Life's share below keeps the income after them, its reading before)
                     life_start = (life_income - (side_life if life_fit else 0.0), life_hit, life_steady)
@@ -27941,7 +28186,12 @@ class Assumptions:
                     how += (f", less {life_charged:,.1f}/s the boss's damage takes from that Life (its hits "
                             f"{life_hit:,.1f}/s at {life_hits_n:.2f} landed a second, random in time, the Life refilling "
                             f"between them to one {life_cost:,.1f} cost: recovery.mom_cast_mana, LOW-MEDIUM; damage over "
-                            f"time {life_steady:,.1f}/s in full: the shared pool, THE USER's 12 Dec rule"
+                            f"time {life_steady:,.1f}/s"
+                            + (f" ({life_burst[0]:,.1f}/s of it the boss's Ignites on you, burning only the "
+                               f"{life_burst[1]:.0%} of the fight you're Ignited, at {life_burst[0] / life_burst[1]:,.1f}/s "
+                               f"then; the casts get the income between: ROLES14, as the Mana path's R10 MODEL21)"
+                               if life_burst else " in full")
+                            + ": the shared pool, THE USER's 12 Dec rule"
                             + (f"; the boss's hits: {life_hits_how}" if life_hits_how else "") + ")")
                 if life_fit and (side_life > 0 or life_pending):
                     # (ROLES4: LIFE_PRESS_FIT) each chosen press rate held to what the Life left pays, then their Life
@@ -27949,8 +28199,10 @@ class Assumptions:
                     # pays Life: a Mana-paid main keeps using and its Life hits keep coming)
                     life_main_hit = ((sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])
                                       + models.main_hit_income(got, main_made)) if life_spend > 0 else 0.0)
-                    fit_words = Assumptions.press_rate_fit(self, life_rows, sum(got.values()) + extra, side_life,
-                                                           life_main_hit, pool="Life", uses=life_each)
+                    fit_words = ("" if ordered else Assumptions.press_rate_fit(
+                        self, life_rows, sum(got.values()) + extra, side_life, life_main_hit, pool="Life", uses=life_each))
+                    if ordered:
+                        pressing[pool] = (life_rows, life_each, life_infos, side_life)
                     how += fit_words
                     if side_life > 0:
                         extra -= side_life
@@ -27968,10 +28220,17 @@ class Assumptions:
                 # without the main's own hit income (the main gets 0 once they outrun it: its hits are gone)
                 main_hit = (sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])
                             + models.main_hit_income(got, main_made))
-                how += Assumptions.press_fit(self, sum(got.values()) + extra + pressed_mana, pressed_mana, main_hit)
+                if ordered:
+                    pressing[pool] = (list(getattr(self.build, "press_mana_rows", None) or ()),
+                                      list(getattr(self.build, "press_mana_uses", None) or ()),
+                                      list(getattr(self.build, "press_mana_infos", None) or ()), pressed_mana)
+                else:
+                    how += Assumptions.press_fit(self, sum(got.values()) + extra + pressed_mana, pressed_mana, main_hit)
             how = how[2:] if how.startswith(", ") else how
+            if upfront.get(pool, 0.0) > 0 and pool not in own_cost:
+                how += f"; its cost has {upfront[pool]:,.1f} {pool} a second for what each eruption costs up front"
             pools[pool] = (sum(got.values()) + extra, how or "none",
-                           (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
+                           (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field)) + upfront.get(pool, 0.0)) * placed_share
                            * press + use_spend.get(pool, 0.0) + (placing_spend if pool == "Mana" else 0.0))
             hits[pool] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])  # (MECHB77)
             hits[pool] += models.main_hit_income(got, main_made)  # (MECHB78: event recovery the main's hits make)
@@ -28001,10 +28260,24 @@ class Assumptions:
             self.build.call("stats", fields=[models.ES_COST_FIELD]).get(models.ES_COST_FIELD)))  # (not in Build.stats)
         es_fed = any(number((f.get("row") or {}).get(models.COST_FEED_FIELDS["EnergyShield"])) > 0
                      for group in (feeders or {}).values() for f in group)
-        if es_cost > 0 or es_fed:
+        side_es, side_es_how, es_rows, es_each, es_infos = 0.0, "", [], [], []  # (ROLES18: SIDE_POOL_COSTS' note (2))
+        if SIDE_POOL_COSTS and ordered and stats:
+            fed_groups = {(f.get("row") or {}).get("index") for group in (feeders or {}).values() for f in group
+                          if number(f.get("used")) > 0 and not f.get(COMBO_WHOLE)} - {None}
+            side_es, side_es_how = Assumptions.press_es(self, fed_groups, rows=es_rows, uses=es_each, infos=es_infos)
+            if side_es <= 0 and (getattr(self.build, PRESS_FIT_POOLS_ATTR, None) or {}).get("EnergyShield"):
+                Assumptions.hold_presses(self, "EnergyShield", [])  # (no such cost now: the last pass's hold goes)
+        if es_cost > 0 or es_fed or side_es > 0:
             got = {f: number(stats.get(f)) for f in es_fields if number(stats.get(f)) != 0}  # (MECHB78: signed)
-            pools["EnergyShield"] = (sum(got.values()), ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) or "none",
-                                     es_cost)
+            es_how, es_back = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) or "none", 0.0
+            if side_es > 0:
+                resets = sum(es_each) + (number(stats.get("Speed")) if es_cost > 0 else 0.0)
+                es_back, es_open = objective.es_recharge(stats, objective.boss_taken(stats)[1], resets)
+                if es_back > 0:
+                    es_how += f", Recharge {es_back:,.1f} (running {es_open:.0%} of the fight between hits and these uses)"
+                es_how += f", less {side_es:,.1f}/s the other skills' Energy Shield costs ({side_es_how})"
+                pressing["EnergyShield"] = (es_rows, es_each, es_infos, side_es)
+            pools["EnergyShield"] = (sum(got.values()) + es_back - side_es, es_how, es_cost)
             hits["EnergyShield"] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS["EnergyShield"])
             hits["EnergyShield"] += models.main_hit_income(got, main_made)  # (MECHB78)
         fed = [f for group in (feeders or {}).values() for f in group if number(f.get("used")) > 0]
@@ -28169,6 +28442,46 @@ class Assumptions:
                 kept = main_share * tshare
                 main_share = kept / (kept + (1.0 - main_share)) if kept + (1.0 - main_share) > 0 else 1.0
                 main_share_how += f"; the main used {tshare:.0%} of the fight (its press-model time share, A67-358)"
+        # (ROLES17: press_charge.pay_order) who pays first where a pool runs short: the one rule, both pools
+        beside: dict[str, list] = {}
+        if ordered:
+            Assumptions.drop_stale_holds(self, pressing)
+        for pool, (side_rows, side_uses, side_infos, asked) in pressing.items():
+            income, how, spend = pools[pool]
+            main_spend = spend + sum(number((f.get("row") or {}).get(models.COST_FEED_FIELDS[pool]))
+                                     * min(number(f.get("used")) / number(f.get("speed")), 1.0)
+                                     for f in fed if number(f.get("speed")) > 0)
+            left, words, beside[pool] = Assumptions.pay_presses(
+                self, pool, side_rows, side_uses, side_infos, asked, income + asked, main_spend, number(hits.get(pool)),
+                number(starts.get(pool)) * (fight[0] if fight else 0.0),
+                lambda: Assumptions.main_full_dps(self, main, stats, cut_held,
+                                                  uncut if installed is not None or count_up is not None else None)
+                * (press * placed_share if number(spend) > 0 else 1.0))
+            pools[pool] = (income + asked - left, how + words, spend)
+            if pool == "Life" and spend <= 0 and words:
+                life_fit_how = (f"the other skills' Life costs, {asked:,.1f}/s, against the Life income "
+                                f"{income + asked:,.1f}/s" + words)
+            elif pool == "EnergyShield" and words:  # (ROLES18: a hold the main's own row may not show)
+                es_fit_how = (f"the other skills' Energy Shield costs, {asked:,.1f}/s, against its income {income + asked:,.1f}/s"
+                              f" and the starting pool ({how})" + words)
+            fed = fed + [{"name": n, "row": {models.COST_FEED_FIELDS[pool]: s}, "used": 1.0, "speed": 1.0}
+                         for n, _k, s, _first, _later in beside[pool]]
+
+        # (ROLES14: REGEN_UPTIME_CAP) a part-time box's regeneration at its uptime in both its states
+        def shifted(shift: dict) -> tuple[dict, dict]:
+            return ({p: ((v[0] + shift[p],) + tuple(v[1:]) if p in shift else v) for p, v in pools.items()},
+                    {p: number(regens.get(p)) + shift.get(p, 0.0) for p in regens})
+
+        def pace_of(shift: dict) -> float:
+            moved_pools, moved_regens = shifted(shift)
+            return models.mana_cap_row(moved_pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
+                                       moved_regens, hits, main_share, main_share_how)[0]
+
+        regen_shift, regen_shift_how = regen_uptime_shift(self.build, pools, regens, pace_of, main)
+        for pool, moved in regen_shift.items():
+            income, how, spend = pools[pool]
+            pools[pool] = (income + moved, how, spend)
+            regens[pool] = number(regens.get(pool)) + moved
         if main.name == "Shadow Extraction" and "Mana" in pools and number(stats.get("Speed")) > 0:  # (MECHR65)
             from builder.preview import duplicity
 
@@ -28177,10 +28490,20 @@ class Assumptions:
                 number(stats.get("ManaPerSecondCost")) / number(stats.get("Speed")))
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
                                          regens, hits, main_share, main_share_how)
+        if row is not None and regen_shift_how:
+            row["basis"] += regen_shift_how
+        for pool, rows_beside in beside.items():  # (ROLES17: the required presses beside the main run at its pace)
+            if rows_beside:
+                pace = models.mana_cap_row({pool: pools[pool]}, main.name, fed, bool(main.triggered), starts, fight,
+                                           breaks, phases, regens, hits, main_share, main_share_how)[0]
+                Assumptions.hold_presses(self, pool, [(n, k, first + later * pace) for n, k, _s, first, later in rows_beside],
+                                         more=True)
         self.press_fit_now = None  # (ROLES4: read only within this pass's pools)
         life_note = ({"label": "Other skills' Life costs held to what the Life pays", "confidence": "MEDIUM",
                       "value": "", "basis": f"(ROLES4) {life_fit_how.lstrip(', ')}" + " (the main pays no Life)"}
                      if life_fit_how else None)
+        es_notes = ([{"label": "Other skills' Energy Shield costs held to what the Energy Shield pays", "confidence": "MEDIUM",
+                      "value": "", "basis": f"(ROLES18) {es_fit_how}"}] if es_fit_how else [])
         if row is not None and life_fit_how:
             row["basis"] += f"; {life_fit_how}"
         if row is not None and mom_pool_how:  # (R10 MODEL21: the shared starting pool)
@@ -28205,7 +28528,7 @@ class Assumptions:
         elif upkeep is not None:  # (no count model reads it: its words go in the cap's row)
             self.build.totem_upkeep = None
         if row is None:
-            return [], ([life_note] if life_note else [])  # (ROLES4: the Life fit, no cap row)
+            return [], ([life_note] if life_note else []) + es_notes  # (ROLES4: the Life fit, no cap row)
         # (MECHBB4; the manager 06:56, MECHD24's ruling (a)) a totem main: its spend is its placements' Mana (re-placing
         # as totems expire: models.totems_kept, not placing nonstop), and the cut is its headline, ONCE: through the
         # totems kept up where a count model takes the paid share (totem_count_model, Ancestral Spirits: no DPS line
@@ -28216,22 +28539,22 @@ class Assumptions:
             row["value"] = f"x{scale:.3f} through the totems kept up (the headline; no second cut here)"
             row["basis"] += ("; a totem main: its spend its placements' (re-placed as they expire), the paid share "
                              "taken in the totems it keeps up (MECHBB4)")
-            return [], [row]
+            return [], [row, *es_notes]
         if self.totem_cut in ("cap", "both"):
             row["basis"] += ("; a totem main: its spend its placements' (re-placed as they expire, MECHBB4: "
                              + (upkeep[2] if upkeep is not None else "no placement read") + "), the cut the headline"
                              + ("; on the totem's own attacks here, its Ancestral Spirits through their count"
                                 if self.totem_cut == "both" else ""))
-            return models.main_group_only([cap_line(scale, main.name, tshare)], main), [row]  # (MECHR47: its group)
+            return models.main_group_only([cap_line(scale, main.name, tshare)], main), [row, *es_notes]  # (MECHR47: its group)
         if unclassified:  # (MECHD24's totem row, now only for a totem main no count / cap rule reads)
             row["value"] = f"x1 (a totem main: its spend read as placing nonstop, too high); row: x{scale:.3f}"
             row["basis"] += ("; a totem main no totem rule reads: a row, the headline unchanged (COV76 bt2 (c): a totem "
                              "is re-placed only as one expires)")
-            return [], [row]
+            return [], [row, *es_notes]
         if hand:
             row["basis"] += ("; a skill you use yourself, used only as fast as its pools pay: the headline (MECHD24; "
                              "the 10% sustain floor stays a feasibility check)")
-        return models.main_group_only([cap_line(scale, main.name, tshare)], main), [row]  # (MECHR47: its group)
+        return models.main_group_only([cap_line(scale, main.name, tshare)], main), [row, *es_notes]  # (MECHR47: its group)
 
     def press_fit(self, gross: float, pressed: float, main_hit: float = 0.0) -> str:
         """(ROLES2: PRESS_MANA_FIT; ROLES3, A67-359: PRESS_FIT_AFTER_DRAIN) When the side presses ask more Mana a second
@@ -28265,9 +28588,120 @@ class Assumptions:
         held = {name: fit for name, _ in rows}
         publish_press_held(self.build, held)  # (ROLES5: PRESS_MANA_HELD)
         return (f", the presses asking {pressed:,.1f}/s of {words}: each held to x{fit:.3f} of its uses "
-                f"({', '.join(sorted(held))}; their Full DPS entries only: their press time, curses, buffs, children, "
-                f"Energy and charges still read the full rate, a possible OVERCOUNT (UNVERIFIED size); a same-named "
+                f"({', '.join(sorted(held))}; their Full DPS entries and every reader of their uses (A67-488); a buff or curse PoB "
+                f"gives whole stays whole and their press time is charged whole; a same-named "
                 f"entry of an unpressed group is held too, A67-359's NIT)")
+
+    def main_upfront(self, main) -> dict[str, float]:
+        """(ROLES18: models.VOLCANO_UPFRONT) {pool: a second} a main Volcano pays up front, which PoB's per-second cost omits."""
+        if main is None or main.name != models.VOLCANO or main.group is None:
+            return {}
+        rows = self.build.call("useRates", indices=[main.group])["rates"]
+        return models.volcano_upfront(main, next((r for r in rows if r.get("name") == main.name), None))
+
+    def main_full_dps(self, main, stats: dict, cut_held: float, uncut=None) -> float:
+        """(ROLES17: press_charge.pay_order) the main skill's DPS a second at its full pace, its group's children with it,
+        the cost cut PoB holds taken out (at x0: read from PoB with that line out, `uncut`)."""
+        from builder.search import objective
+
+        cut = min(max(cut_held, 0.0), 1.0)
+        now = objective.per_second(stats) / cut if cut > 1e-6 and stats else 0.0
+        if now <= 0 and uncut is not None:
+            try:
+                now = objective.per_second((uncut() or {}).get("stats") or {})
+            except Exception:  # (a stand-in build with no PoB)
+                now = 0.0
+        try:
+            return now + (Assumptions.main_children_dps(self, main)[0] if now > 0 else 0.0)
+        except Exception:  # (a stand-in build with no PoB)
+            return now
+
+    def pay_presses(self, pool: str, rows: list, uses: list, infos: list, asked: float, income: float,
+                    main_spend: float, main_hit: float, start: float, main_damage) -> tuple[float, str, list]:
+        """(ROLES17: press_charge.pay_order's rule over `pool`) (what the presses take off the income as a fixed spend,
+        words, the required presses at the main's pace [(row, chosen skill or None, their spend a second at its full pace,
+        the share of their uses paid before it, the share at its pace)]). `rows` / `uses` / `infos`: side_mana_spend's, in step; `asked`: their spend, the Commands'
+        with it; `income`: before any of it; `main_damage`: a call giving the main's DPS at the pace of `main_spend`."""
+        build = self.build
+        raw = models.press_choices(build, raw=True)
+        required = {m.lower() for m in named_mains(getattr(getattr(build, "ctx", None), "request", None))}
+        worths = ((getattr(build, "player_time_shares", None) or {}).get(press_charge.WORTH)) or {}
+        old, items, claims = dict(getattr(self, "press_fit_now", None) or {}), [], []
+        for at, (name, spend) in enumerate(rows):
+            if number(spend) <= 0:
+                continue
+            row = infos[at] if at < len(infos) else {}
+            each = number(uses[at]) if at < len(uses) else 0.0
+            key = next((k for k in raw if name == k or name.startswith(f"{k} ") or name.startswith(f"{k}:")), None)
+            granted = 1.0
+            if key and each > 0:  # (ROLES4: PRESS_FIT_RAW, its cost a use x the raw chosen rate)
+                full, granted = spend / each * number(raw[key]), ledger_fit_of(build, name)
+            else:
+                full = spend / max(min(number(old.get(key, 1.0)), 1.0), PRESS_RATE_FLOOR) if key else spend
+            skill = str(row.get("name") or name)
+            effect = bool(press_charge.EFFECT_TYPES & set(skill_types_of(getattr(build, "ctx", None), skill) or ()))
+            damage = 0.0 if effect or each <= 0 else number(worths.get(models.press_uses_key(row.get("index"), skill)))
+            named = any(skill.lower() == m or skill.lower().startswith((f"{m} ", f"{m}:")) for m in required)
+            items.append((name, key, full, granted))
+            claims.append(press_charge.Claim(full, damage * full * each / spend if each > 0 else 0.0, named))
+        nothing = max(asked - sum(number(s) for _, s in rows if number(s) > 0), 0.0)  # (the Commands: no hold)
+        if main_spend + asked <= income and nothing + main_spend + sum(c.spend for c in claims) <= income:
+            Assumptions.hold_presses(self, pool, [])
+            return asked, "", []
+        paid = press_charge.pay_order(income - nothing, main_spend, number(main_damage()) if main_spend > 0 else 0.0,
+                                      claims, main_hit, start)
+        at_pace = set(paid.beside)
+        Assumptions.hold_presses(self, pool, [(n, k, fit) for i, ((n, k, _f, _g), fit) in enumerate(zip(items, paid.fits))
+                                              if i not in at_pace])
+        taken = nothing + sum(f * g * fit for (_n, _k, f, g), fit in zip(items, paid.fits))
+        held = [f"{n} x{fit:.3f}" for i, ((n, _k, _f, _g), fit) in enumerate(zip(items, paid.fits))
+                if fit < 1.0 - 1e-9 and i not in at_pace]
+        pace = [(items[i][0], items[i][1], items[i][2] * items[i][3] * paid.later[i], paid.fits[i], paid.later[i])
+                for i in paid.beside]
+        words = ((f"; {pool} runs short: paid in order (what nothing slows and uses made for an effect; then what deals "
+                  f"most per {pool}, in part near a tie with the main skill; a skill you require shares the main skill's "
+                  f"pace at worst: ROLES17, MEDIUM), the "
+                  f"presses take {taken:,.1f}/s")
+                 + (f", held to {', '.join(held)} of their uses" if held else "")
+                 + (f", {', '.join(p[0] for p in pace)} (required) at the main skill's pace" if pace else ""))
+        return taken, words if held or pace or taken < asked - 1e-6 else "", pace
+
+    def hold_presses(self, pool: str, fits: list[tuple], more: bool = False) -> None:
+        """(ROLES17) Publish `pool`'s fits [(row, chosen skill or None, fit)] for this pass: a chosen rate's in
+        build.press_rate_fit, a row with none in press_mana_fit / press_mana_held, each the lower of the pools'
+        (ROLES4). `more`: beside what this pool published already."""
+        build = self.build
+        by_pool = {k: v for k, v in dict(getattr(build, PRESS_FIT_POOLS_ATTR, None) or {}).items() if isinstance(v, dict)}
+        mine = by_pool.get(pool) or {} if more else {}
+        rates, held = dict(mine.get("rates") or {}), dict(mine.get("held") or {})
+        for name, key, fit in fits:
+            if fit < 1.0 - 1e-9:
+                into, at = (rates, key) if key else (held, name)
+                into[at] = min(into.get(at, 1.0), max(fit, PRESS_RATE_FLOOR))
+        by_pool[pool] = {"rates": rates, "held": held}
+        low: dict[str, dict] = {"rates": {}, "held": {}}
+        for got in by_pool.values():
+            for kind, into in low.items():
+                for k, v in (got.get(kind) or {}).items():
+                    into[k] = min(into.get(k, 1.0), v)
+        try:
+            setattr(build, PRESS_FIT_POOLS_ATTR, {k: v for k, v in by_pool.items() if v["rates"] or v["held"]})
+            setattr(build, models.PRESS_RATE_FIT_ATTR, low["rates"])
+        except AttributeError:
+            pass
+        publish_press_held(build, low["held"])
+
+    def drop_stale_holds(self, pressing) -> None:
+        """(ROLES18; real PoB POE2T37107, an UNDERCOUNT) A pool no press asks anything of now (its costs went to Divinity, the
+        skill came off) kept the hold its last pass published, and every other pool's reading merged it back in: Frost Bomb
+        and an Orb stayed at x0.083, their Mana hold from before the amulet, with 406 Divinity a second for 79. `pressing`:
+        the pools with a spend now. The Divinity's own hold (divinity_presses, earlier in the pass) is published again,
+        the pass's reset of build.press_mana_held having taken it."""
+        pools = dict(getattr(self.build, PRESS_FIT_POOLS_ATTR, None) or {})
+        for pool in [p for p in pools if p not in pressing and p != "Divinity"]:
+            Assumptions.hold_presses(self, pool, [])
+        if pools.get("Divinity"):
+            Assumptions.hold_presses(self, "Divinity", [], more=True)
 
     def press_rate_fit(self, rows: list, gross: float, pressed: float, main_hit: float = 0.0,
                        pool: str = "Mana", uses: list | None = None) -> str:
@@ -28342,7 +28776,7 @@ class Assumptions:
                 + (f"; {unheld:,.1f}/s of presses no choice reaches paid first" if unheld > 0 else "") + "): "
                 + (f"each chosen rate lowered to x{fit:.3f} ({', '.join(sorted(new))}: its press time, Full DPS "
                    f"entry, curses, buffs, children, Energy and charges all at that rate)" if new else "")
-                + (f"; held to x{fit:.3f} on their Full DPS entries only (no chosen rate to lower: "
+                + (f"; held to x{fit:.3f} of their uses (no chosen rate to lower: "
                    f"{', '.join(sorted(held))})" if held else ""))
 
     @staticmethod
@@ -30519,6 +30953,7 @@ class Assumptions:
         total, parts = 0.0, []
         side_rows: list = []
         side_uses: list = []  # (ROLES4: PRESS_FIT_RAW, each row's uses a second)
+        side_infos: list = []  # (ROLES17: press_claims)
         shares = getattr(build, "player_time_shares", None) or {}
         granted = shares.get("uses") if isinstance(shares, dict) else None
         # (MECHD33, POE2T18620: PoB lists a "Command" row in Kelari's Malediction's group; AUDIT73 A67-95: only the
@@ -30526,12 +30961,13 @@ class Assumptions:
         side, side_how = (side_mana_spend(build, unheld_press_choices(build), skip_groups=skip_groups,
                                           granted=granted if isinstance(granted, dict) else None,
                                           skip_ids=models.ITEM_CHARGED_COMMAND_IDS, rows=side_rows,
-                                          uses=side_uses)
+                                          uses=side_uses, infos=side_infos)
                           if callable(getattr(build, "groups", None)) and callable(getattr(build, "call", None))
                           else (0.0, ""))  # (a stand-in build with no groups: no side groups)
         try:
             build.press_mana_rows = side_rows  # (ROLES2: PRESS_MANA_FIT, mana_cap holds these rows' presses)
             build.press_mana_uses = side_uses  # (ROLES4: PRESS_FIT_RAW)
+            build.press_mana_infos = side_infos  # (ROLES17)
         except AttributeError:
             pass
         if side > 0:
@@ -30558,13 +30994,81 @@ class Assumptions:
                          f"build's cost modifiers not read) x {rate:.3g} presses/s")
         return total, "; ".join(parts)
 
+    def divinity_presses(self, main, found):
+        """(ROLES18: DIVINITY_SIDES' note) recovery.divinity's `sides`: the other groups' Mana and Life costs, read NOW (the
+        caller holds PoB with the Divinity lines out), as a call that pays them from the Divinity regeneration in
+        press_charge.pay_order's order; None where nothing else costs anything. The groups feeding the main's meta gem are
+        charged at their own uses here (mana_cap's feeders read the zeroed costs), a Combo builder at its uncut Strikes
+        (COMBO_WHOLE) at the main's pace. The required ones left to the main's pace wait for divinity_beside."""
+        build = self.build
+        self.divinity_pace: list = []
+        if not DIVINITY_SIDES:
+            return None
+        kept = {k: getattr(build, k, None) for k in ("press_mana_rows", "press_mana_uses", "press_mana_infos")}
+        mana, mana_how = Assumptions.press_mana(self, main, found)
+        rows, uses, infos = (list(getattr(build, k, None) or ()) for k in kept)
+        for k, v in kept.items():  # (press_mana leaves its rows for mana_cap, which reads its own)
+            setattr(build, k, v)
+        life_rows, life_uses, life_infos = [], [], []
+        life, life_how = Assumptions.press_life(self, None, life_rows, life_uses, life_infos)
+        at = {models.press_uses_key(r.get("index"), r.get("name")): i for i, r in enumerate(infos)}
+        for row, each, info in zip(life_rows, life_uses, life_infos):  # (one skill paying both: one claim)
+            if (i := at.get(models.press_uses_key(info.get("index"), info.get("name")))) is not None:
+                rows[i] = (rows[i][0], number(rows[i][1]) + number(row[1]))
+            else:
+                rows.append(row), uses.append(each), infos.append(info)
+        whole = getattr(build, COMBO_WHOLE, None) if COMBO_BUILDER_COST else None
+        strikes = 0.0
+        if whole and main is not None and whole[0] == main.group:
+            again = next((r for r in build.call("useRates", indices=[whole[2].get("index")])["rates"]
+                          if r.get("name") == whole[2].get("name")), {})
+            strikes = number(again.get("manaCost")) * number(whole[3])
+        asked = mana + life
+        if asked <= 0 and strikes <= 0:
+            Assumptions.hold_presses(self, "Divinity", [])
+            return None
+        stats = Assumptions.cap_stats(build)  # (with the Divinity lines out: the main's damage at its full pace)
+        self.press_fit_now = dict(getattr(build, models.PRESS_RATE_FIT_ATTR, None) or {})
+
+        def pay(regen: float, cost: float) -> tuple[float, float, str]:
+            taken, words, pace = Assumptions.pay_presses(self, "Divinity", rows, uses, infos, asked, regen, cost + strikes, 0.0,
+                                                         0.0, lambda: Assumptions.main_full_dps(self, main, stats, 1.0))
+            self.press_fit_now, self.divinity_pace = None, pace
+            how = "; ".join(h for h in (mana_how, life_how) if h)
+            return taken, strikes + sum(p[2] for p in pace), (
+                f"the other skills' costs, {asked:,.1f} a second, paid 1:1 from the same Divinity ({how or 'none'})" + words
+                + (f"; {whole[1]}'s Strikes for your Combo {strikes:,.1f} a second at the main skill's pace" if strikes > 0
+                   else ""))
+        return pay
+
+    def divinity_beside(self, mods: list[dict], main: str | None) -> None:
+        """(ROLES18) The share the Divinity pays the main skill, `mods`' own "DPS" line on `main`, for hold_pressed_rows
+        (build.divinity_paid) and for the required presses divinity_presses left at the main skill's pace."""
+        cut = next((number(m.get("value")) for m in mods if m.get("name") == "DPS" and m.get("skill") == main), 0.0)
+        self.build.divinity_paid = paid = max(1.0 + cut / 100.0, 0.0)
+        if pace := getattr(self, "divinity_pace", None):
+            Assumptions.hold_presses(self, "Divinity", [(n, k, first + later * paid) for n, k, _s, first, later in pace],
+                                     more=True)
+        self.divinity_pace = []
+
     def press_life(self, skip_groups: set | None = None, rows: list | None = None,
-                   uses: list | None = None) -> tuple[float, str]:
+                   uses: list | None = None, infos: list | None = None) -> tuple[float, str]:
         """(R10 MODEL25, AUDIT92 A67-267's second half, an OVERCOUNT) (Life a second, how) the other groups' Life costs,
         from the same Life a Life-cost main pays from: side_mana_spend on a use's Life (useRates lifePerSecond over its speed), at
         the uses press_mana charges their Mana at (the ledger's granted presses, the models' own rates, else
         skill_use_rate); a FIXED spend off the Life income, as press_mana's off the Mana. Their Mana was charged before
         (press_mana); their Life wasn't (PoB's LifePerSecondCost is the main's own)."""
+        return Assumptions.press_pool(self, "lifeCost", skip_groups, rows, uses, infos)
+
+    def press_es(self, skip_groups: set | None = None, rows: list | None = None,
+                 uses: list | None = None, infos: list | None = None) -> tuple[float, str]:
+        """(ROLES18: SIDE_POOL_COSTS' note (2)) (Energy Shield a second, how) the other groups' Energy Shield costs, as
+        press_life's Life."""
+        return Assumptions.press_pool(self, "esCost", skip_groups, rows, uses, infos)
+
+    def press_pool(self, field: str, skip_groups: set | None, rows: list | None, uses: list | None,
+                   infos: list | None) -> tuple[float, str]:
+        """press_life's / press_es' spend: side_mana_spend on `field`."""
         build = self.build
         if not (callable(getattr(build, "groups", None)) and callable(getattr(build, "call", None))):
             return 0.0, ""  # (a stand-in build with no groups)
@@ -30572,7 +31076,8 @@ class Assumptions:
         granted = shares.get("uses") if isinstance(shares, dict) else None
         return side_mana_spend(build, unheld_press_choices(build), skip_groups=skip_groups,
                                granted=granted if isinstance(granted, dict) else None,
-                               skip_ids=models.ITEM_CHARGED_COMMAND_IDS, field="lifeCost", rows=rows, uses=uses)
+                               skip_ids=models.ITEM_CHARGED_COMMAND_IDS, field=field, rows=rows, uses=uses,
+                               infos=infos)
 
     def main_children_dps(self, main) -> tuple[float, str]:
         """(R10 MODEL25, AUDIT92 A67-267's first half, an OVERCOUNT) (DPS, how) of the main group's other active skills in
@@ -34257,7 +34762,7 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
                     skip_groups: set | None = None, granted: dict | None = None,
                     skip_ids: frozenset | set = frozenset(), owned: dict | None = None,
                     field: str = "manaCost", rows: list | None = None,
-                    uses: list | None = None) -> tuple[float, str]:
+                    uses: list | None = None, infos: list | None = None) -> tuple[float, str]:
     """(Mana a second the build's enabled non-main groups spend, how): SIDE_MANA's note. `choices`: the search's chosen
     press rates (models.press_choices) for skill_use_rate; `skip`: groups holding an enabled gem of these names left out
     (MECHC81: a Sigil's own cast). (MECHD33, Assumptions.press_mana) `skip_groups`: group indices left out; `granted`:
@@ -34268,8 +34773,9 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
     that rate, not skill_use_rate's (one use rate per skill everywhere); a skill in models.MODEL_RATED_PRESSES its model
     didn't record is charged 0 (its model presses it 0 times this round). `field` (R10 MODEL25, A67-267): the row's
     cost a use to charge, "manaCost" (Mana) or "lifeCost" (Life: the row's lifePerSecond, PoB's LifePerSecondCost, over
-    its speed, as the Zerphi side reader reads a use's Life)."""
-    pool = "Life" if field == "lifeCost" else "Mana"
+    its speed, as the Zerphi side reader reads a use's Life). (ROLES18: SIDE_POOL_COSTS' note) "esCost" (Energy Shield, read
+    as the Life is), and each channelled skill's cost by the minute."""
+    pool = SIDE_COST_POOL.get(field, "Mana")
     main = build.main_group() if callable(getattr(build, "main_group", None)) else None
     main_index = (main or {}).get("index")
     main_names = {n.get("name") for n in (main or {}).get("gems") or []  # (MECHR47: models.PRESS_MANA_COPIES' note)
@@ -34296,9 +34802,21 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
     # (MECHR64: and one its own model or the kept-up round presses outside Full DPS, paid_rows' note)
     kept = getattr(getattr(build, "objective", None), "upkeep_rates", None)
     for rate in paid_rows(build, indices, {n for n, u in mine.items() if u > 0} | set(kept if isinstance(kept, dict) else ())):
-        if field == "lifeCost":  # (R10 MODEL25: a use's Life, PoB's per-second cost over its use speed)
+        channel, held = "", number(rate.get(SIDE_PER_SECOND.get(field, "")))
+        if SIDE_POOL_COSTS and field != "esCost" and rate.get("channelCost") and not rate.get("itemTriggered") and held > 0:
+            seconds = models.press_action(rate)  # (ROLES18: SIDE_POOL_COSTS' note (1))
+            cost = (number(rate.get("manaCost")) if field == "manaCost" else 0.0) + held * seconds
+            channel = f" ({held:,.1f} {pool} a second channelled, {seconds:.2f} s a press)"
+        elif field in ("lifeCost", "esCost"):  # (R10 MODEL25: a use's Life, PoB's per-second cost over its use speed)
             speed = number(rate.get("speed"))
-            cost = number(rate.get("lifePerSecond")) / speed if speed > 0 else 0.0
+            cost = held / speed if speed > 0 else 0.0
+            # (ROLES15, ROLES14's open item (c), an UNDERCOUNT) an item-triggered row a model rated: the bridge filled its
+            # lifePerSecond at that rate (useRates' itemTriggered block: the added Life a use x itemTriggerRate), not at
+            # PoB's skill speed, so a use's Life is lifePerSecond over the trigger rate. Its Mana a use (manaCost) was
+            # read right already, and skill_use_rate gives its uses at the same itemTriggerRate
+            item_rate = number(rate.get("itemTriggerRate")) if rate.get("itemTriggered") else 0.0
+            if item_rate > 0:
+                cost = held / item_rate
         else:
             cost = number(rate.get(field))
         if cost <= 0:
@@ -34335,7 +34853,9 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
             rows.append((label or str(rate.get("name")), cost * each))
         if uses is not None:  # (ROLES4: LIFE_PRESS_FIT, each row's uses a second)
             uses.append(each)
-        parts.append(f"{rate.get('name')} {cost:,.1f} {pool} x {each:.3g}/s on {why}")
+        if infos is not None:  # (ROLES17: press_claims, each row itself)
+            infos.append(rate)
+        parts.append(f"{rate.get('name')} {cost:,.1f} {pool}{channel} x {each:.3g}/s on {why}")
     return total, "; ".join(parts)
 
 

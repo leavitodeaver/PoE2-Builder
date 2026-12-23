@@ -604,21 +604,21 @@ def recharge_share(stats: dict, hits: float, delay: float, steady: float = 0.0, 
     return (hits * boss + rate * wait(delay)) / total
 
 
-def es_recharge(stats: dict, hits: float) -> tuple[float, float]:
+def es_recharge(stats: dict, hits: float, events: float = 0.0) -> tuple[float, float]:
     """(Energy Shield recharged per second against the boss, the share of the fight recharge runs). SEARCH13 (AUDIT3 #15,
     AUDIT26: an UNDERCOUNT for every high-avoidance Energy Shield build): recharge_share at PoB's
     EnergyShieldRechargeDelay, reset by the boss's landed hits (`hits` per second, boss_taken's: after evade and block,
     red-flash hits always land) and their damage over time, and by the build's own damage (SEARCH15, A28-2: own_loss /
     own_events). Times PoB's EnergyShieldRecharge (per second, after its recovery-rate modifiers). MEDIUM: the boss's
     misses by timing aren't counted, and recharge refills only what was lost (boss_recovery caps it at the incoming
-    damage)."""
+    damage). (ROLES18) `events`: the build's uses a second that cost Energy Shield, each resetting it as Life costs do."""
     recharge = number(stats.get("EnergyShieldRecharge"))
     if recharge <= 0:
         return 0.0, 0.0
     delay = max(number(stats.get("EnergyShieldRechargeDelay")) or 4.0, 0.0)
     starts = number(stats.get(flasks.ES_STARTS_FIELD))
     share = recharge_share(stats, hits, delay, own_loss(stats)["EnergyShield"] + regen_steady_loss(stats, "EnergyShield"),
-                           starts=starts,
+                           events=events, starts=starts,
                            period=number(stats.get(flasks.ES_PERIODIC_START_FIELD)),
                            random_rate=number(stats.get(flasks.ES_RANDOM_START_FIELD)))  # (COVU2: Jiquani's / Quipolatl's)
     if (window := number(stats.get(flasks.ES_UNBROKEN_FIELD))) > 0:  # (COVU2: Prayers for Rain, flasks.ES_UNBROKEN)

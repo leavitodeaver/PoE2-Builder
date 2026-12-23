@@ -12,6 +12,7 @@ not buttons, so they never touch the button cap.
 from __future__ import annotations
 
 import copy
+import contextlib
 import os
 import math
 import re
@@ -496,6 +497,66 @@ SUPPORT_REST = os.environ.get("POE2_SEARCH_SUPPORT_REST", "0") == "1"
 META_SUPPORT_SETTLE_SWITCH = "POE2_SEARCH_META_SUPPORT_SETTLE"
 
 
+# (ROLES15; PERF187's run1 proof POE2T33782, THE USER: "the search keeps the time asked") The supports step watches its
+# deadline INSIDE a round, not only between rounds: one supports_round (a full sweep's what-if, the hooked rescore,
+# discover's and the Energy scouts, up to MAIN_TRIALS / META_TRIALS real trials, PAIR_SEED's pairs) never looked at the
+# clock, and optimize_supports settled each next group before its check. A task whose FIRST step is the supports step (a
+# line resumed at "supports", Search.blocks) has no hard stop yet (Search.step arms Build.stop_at once a step has finished),
+# so nothing cut it: round 4's three tasks ran 86-128 s past their 75 s deadline. Now no new trial, scout, pair or rescore
+# starts past the window (Gems.support_deadline, set by optimize_supports / refill_main_supports / fill_granted_supports);
+# what a round kept before that stays (the best found so far). "0" = the old checks only between rounds.
+SUPPORT_DEADLINE_SWITCH = "POE2_SEARCH_SUPPORT_DEADLINE"
+
+
+def support_deadline_on() -> bool:
+    """(ROLES15) Read at call time, so a gate arm or a test sets it."""
+    return os.environ.get(SUPPORT_DEADLINE_SWITCH, "1") != "0"
+
+
+# (ROLES15) The what-if batch itself (Build.gem_deltas: one engine call, then the hooked rescore) can't be cut once begun:
+# on run1's own late state (real PoB POE2T34848) a full sweep's 219 cases took ~24 s, so a 20 s window still ended 3.9 s
+# late. So a batch starts only when it is expected to end inside the window: its cases x this process's seconds a case,
+# a running mean of the batches timed so far (halfway to each new reading; a PoB worker process runs many tasks, so the
+# reading carries across them). Before the first reading a batch runs.
+WHATIF_SECONDS: list = [None]
+# (ROLES15) The same for one real trial (commit + resolve, its keep or take-back) and one scout (discover's / the Energy
+# scouts': no skill choice, so cheaper): run1's late state (POE2T34850's profile) spent ~30 s of a 40 s round in three
+# real trials, a commit's resolve 4.3 s on average and the skill choice inside it 9.7 s, so a trial begun just inside the
+# window ended up to ~20 s past it. Each starts only when its kind's reading fits what is left. The reading is a
+# decaying HIGH-WATER mark (the larger of a new trial's seconds and TRIAL_DECAY x the reading), not a mean: the same
+# state's trials took 3.6-22 s (POE2T34853-34854; the long ones choose the skill again inside the resolve), and a mean let
+# a 20 s trial start with 13 s left. Stopping early costs no time: the pass's later steps (tree, jewels, ...) run to the
+# same deadline.
+TRIAL_SECONDS: dict = {"trial": None, "scout": None}
+TRIAL_DECAY = 0.95  # (per trial: the long ones come back every round, POE2T34853-34854)
+# (ROLES17, AUDIT106 A67-481, an UNDERCOUNT of support trials) the readings live as long as the worker process, which
+# runs many tasks, and only a trial that RUNS moved them: one 22 s trial shut every later support trial, pair and rebuild
+# out of any window with less than that left, on any build, for good. A window that turned a trial, a scout or a what-if
+# batch away on its reading alone (its own time not yet up) and timed none of that kind itself now halves that reading as
+# it closes, so a slow one costs a few short windows at most, then the next one is tried and timed again.
+SKIP_DECAY = 0.5
+TIMED: dict = {}  # ({kind: how many this process has timed}: support_window's "timed none of that kind itself")
+
+
+def note_trial_seconds(kind: str, seconds: float) -> None:
+    """(ROLES15) Fold one timed real trial ("trial") or scout ("scout") into TRIAL_SECONDS (a decaying high-water mark)."""
+    if seconds < 0:
+        return
+    TIMED[kind] = TIMED.get(kind, 0) + 1
+    held = TRIAL_SECONDS.get(kind)
+    TRIAL_SECONDS[kind] = seconds if held is None else max(seconds, TRIAL_DECAY * held)
+
+
+def note_whatif_seconds(cases: int, seconds: float) -> None:
+    """(ROLES15) Fold one timed what-if batch into WHATIF_SECONDS."""
+    if cases <= 0 or seconds < 0:
+        return
+    each = seconds / cases
+    TIMED["whatif"] = TIMED.get("whatif", 0) + 1
+    held = WHATIF_SECONDS[0]
+    WHATIF_SECONDS[0] = each if held is None else 0.5 * (held + each)
+
+
 def meta_support_settle_on() -> bool:
     """(SEARCH68) Read at call time, so a gate arm or a test sets it."""
     return os.environ.get(META_SUPPORT_SETTLE_SWITCH, "1") != "0"
@@ -618,6 +679,15 @@ LIGHT_SUPPORT_MAX_SECONDS = float(os.environ.get("POE2_SEARCH_LIGHT_SUPPORT_MAX_
 # (the supports whose text names the group's own keywords first). A batch covers at most ROLE_WHATIF_MAX options, the
 # most relevant first (~0.36 s an option in run1's fill; LOW, a search-effort cap). POE2_SEARCH_ROLES=0: FINALIZE12's order
 ROLE_WHATIF_MAX = 20  # (POE2T28909: 40 a socket took the light window; now 20 once a group)
+# (ROLES16, THE USER 19 Dec on SEARCHB37's "every legal support lowers the score: each adds Mana cost": an UNDERCOUNT of
+# side-group fills) role_ranked's damage batch (Build.gem_deltas) ends its real model trials with Search.settle, a
+# different settle route from the commit's resolve that a pick is then read with. On SEARCHB37's f9 state (POE2T34859)
+# the batch left the survive floors 0.55 of score lower than the commit's settle reads the SAME build: a no-change commit
+# of Sword Slash's group read -0.5499, the very figure every side pick was refused at ("the score fell"); no pick's Mana
+# moved the score (the main's Mana cut held x1.0 through every side pick). Now the ranking is a pure read: the build, its
+# conditions and assumptions are put back as they were before the batch (put_incumbent's state).
+# POE2_ROLE_RANK_RESTORE=0: before.
+ROLE_RANK_RESTORE = os.environ.get("POE2_ROLE_RANK_RESTORE", "1") != "0"
 # (ROLES1; Gems.seed_unfed_spell's note) a granted meta whose Energy reads 0 still gets the best-fitting spell, so a later
 # round can see what feeding it is worth. POE2_SEARCH_ROLE_SEED_SPELL=0: left empty (before)
 ROLE_SEED_SPELL = os.environ.get("POE2_SEARCH_ROLE_SEED_SPELL", "1") != "0"
@@ -905,6 +975,7 @@ class Gems:
         self.scouting = False
         self.settle = None  # the same without choosing the calculated skill again (choose_active_skill)
         self.settle_still = None  # (SEARCH68) resolves until nothing moves (Search.settle_still): META_SUPPORT_SETTLE
+        self.support_deadline: float | None = None  # (ROLES15) the supports window supports_round watches inside a round
         self.choice_settles = 1  # (SEARCH49) settles per stat-set / part option: inner.DISTANCE_SETTLES where final
         self._requirements: dict[str, list[dict]] = {}  # gem -> requirements per level (gemRequirements)
         self.relevel_notes: list[dict] = []  # (GEM64, RELEVEL_ALL) each skill gem relevel_added tried: levels, kept, why
@@ -1184,6 +1255,68 @@ class Gems:
         else:
             self.shortlist = value
 
+    def support_late(self, kind: str | None = None) -> bool:
+        """(ROLES15, SUPPORT_DEADLINE_SWITCH) Whether the supports window (support_deadline) has passed, or with `kind`
+        ("trial" / "scout") whether one more of that kind, at its reading (TRIAL_SECONDS), would end past it: no new
+        trial, scout, pair or what-if round starts then. No reading of the kind yet: only the window's end counts."""
+        end = getattr(self, "support_deadline", None)
+        if end is None or not support_deadline_on():
+            return False
+        need, now = (TRIAL_SECONDS.get(kind) or 0.0) if kind else 0.0, clock.now()
+        if need > 0 and now <= end < now + need:
+            self._turned_away().add(kind)
+        return now + need > end
+
+    def _turned_away(self) -> set:
+        """(ROLES17, A67-481: SKIP_DECAY's note) the kinds of work this window turned away on their reading alone."""
+        if getattr(self, "support_turned_away", None) is None:
+            self.support_turned_away = set()
+        return self.support_turned_away
+
+    @contextlib.contextmanager
+    def support_window(self, deadline: float):
+        """(ROLES15) support_deadline = `deadline` (the earlier of it and an outer window) while the block runs; the
+        build's gem_trial_deadline (the what-if's real rescore, Build._rescore_model_gems) follows it. Both back after."""
+        outer = getattr(self, "support_deadline", None)
+        build = getattr(self, "build", None)
+        end = deadline if outer is None else min(outer, deadline)
+        held, set_build = None, False
+        self.support_deadline, before = end, dict(TIMED)
+        if build is not None and support_deadline_on():
+            held = getattr(build, "gem_trial_deadline", None)
+            try:
+                build.gem_trial_deadline = end
+                set_build = True
+            except AttributeError:  # (a stand-in build that takes no new attribute)
+                pass
+        try:
+            yield end
+        finally:
+            self.support_deadline = outer
+            if set_build:
+                build.gem_trial_deadline = held
+            for kind in self._turned_away():  # (ROLES17, A67-481: SKIP_DECAY's note)
+                if TIMED.get(kind) != before.get(kind):
+                    continue
+                if kind == "whatif":
+                    WHATIF_SECONDS[0] = None if WHATIF_SECONDS[0] is None else WHATIF_SECONDS[0] * SKIP_DECAY
+                elif TRIAL_SECONDS.get(kind) is not None:
+                    TRIAL_SECONDS[kind] *= SKIP_DECAY
+            self.support_turned_away = set()
+
+    def whatif_wont_fit(self, cases: int) -> bool:
+        """(ROLES15) Whether a what-if batch of `cases` (one engine call, not cut once begun) is expected to end past the
+        supports window: its cases x the seconds a case took in this process's earlier batches (WHATIF_SECONDS). No
+        reading yet, or no window: it runs."""
+        end = getattr(self, "support_deadline", None)
+        each = WHATIF_SECONDS[0]
+        if end is None or each is None or not support_deadline_on():
+            return False
+        now = clock.now()
+        if now <= end < now + cases * each:
+            self._turned_away().add("whatif")
+        return now + cases * each > end
+
     def supports_round(self, full_sweep: bool = False, meta: bool = False, granted: int | None = None) -> bool:
         """Improve one group's supports by one change: the main skill's, with `meta` the meta group's, or with `granted`
         the meta group of that index an item or notable grants (the socketed spell's supports, as in the player's: the
@@ -1196,6 +1329,8 @@ class Gems:
         group = self.supports_group(groups, meta, granted)
         if group is None:
             return False  # none, or a skill a passive or item grants: its group isn't the player's to fill
+        if self.support_late():
+            return False  # (ROLES15: past the supports window no new round starts)
         index = group["index"]
         names = [g["name"] for g in group["gems"]]
         first = next((i for i, g in enumerate(group["gems"]) if g["support"]), len(names))  # the actives come first
@@ -1264,7 +1399,11 @@ class Gems:
                 self.census["rest"] = dict(self.rest_cost)
         if not cases:
             return False
+        if self.whatif_wont_fit(len(cases)):
+            return False  # (ROLES15: the batch can't be cut once begun; it wouldn't end inside the window)
+        whatif_start = clock.now()
         scored = build.gem_deltas(cases)
+        note_whatif_seconds(len(cases), clock.now() - whatif_start)
         if not meta:
             top = max(range(len(scored)), key=lambda i: scored[i][0])
             self.census.update(best=moves[top][1], best_gain=round(scored[top][0] - build.score, 4))
@@ -1293,6 +1432,8 @@ class Gems:
                 self.swept_ranking = [n for n in seen if n not in names]
         options = [(s, m) for (s, _), m in zip(scored, moves)]
         before = build.score
+        if self.support_late():
+            return False  # (ROLES15: the what-if's ranking is kept above; no scout or real trial starts past the window)
         # a move that failed with the group's gems as they are isn't tried again until the score has moved RETRY_MOVE
         key = tuple(names)
         failed = self.failed[index][1] if self.failed.get(index, (None,))[0] == key else {}
@@ -1330,6 +1471,9 @@ class Gems:
         strict = support_strict_on()
         base = None  # (SUPPORT_REST: the build before the trials, at rest, the keep / revert's baseline)
         for _ in range(min(trials, len(order))):
+            if self.support_late("trial"):
+                break  # (ROLES15: what the round kept so far stays; no new trial that would end past the window)
+            trial_start = clock.now()
             if repeat is not None:  # (SPEED9) the families that lost at this state go last, before each trial
                 deferred = defer_lost(order, repeat)
                 if tally is not None:
@@ -1360,6 +1504,7 @@ class Gems:
                 out, kept = (names[move[0] - 1] if move[0] <= len(names) else None), self._shortlist(meta, granted)
                 if out and kept is not None and out not in kept:
                     self._set_shortlist(meta, granted, [*kept, out])
+                note_trial_seconds("trial", clock.now() - trial_start)
                 return build.score > base + EPSILON
             failed[move] = before
             if repeat is not None:
@@ -1370,9 +1515,10 @@ class Gems:
                 build.restore(snap)  # (both groups back as they were)
             else:
                 self.take_back(index, names, group, before, snap)
+            note_trial_seconds("trial", clock.now() - trial_start)
         if tries:
             self._set_shortlist(meta, granted, None)
-        if PAIR_SEED and not meta and (full_sweep or shortlist is None):
+        if PAIR_SEED and not meta and (full_sweep or shortlist is None) and not self.support_late():
             best: dict[str, float] = {}
             for score, (_, name) in options:
                 best[name] = max(best.get(name, -math.inf), score)
@@ -1405,6 +1551,8 @@ class Gems:
         kept_others = [n for i, n in enumerate(names) if i + 1 not in out]
         before, snap, base = build.score, None, None
         for reader, setter, state in pairs[:PAIR_TRIALS]:
+            if self.support_late("trial"):
+                break  # (ROLES15)
             taken = set().union(*(self.families(n) for n in kept_others)) if kept_others else set()
             if (self.families(reader) | self.families(setter)) & taken or self.families(reader) & self.families(setter):
                 continue
@@ -1418,14 +1566,17 @@ class Gems:
             if base is None:
                 base = self.trial_score("support base") if self.resting() else before
             snap = snap or build.snapshot()
+            trial_start = clock.now()
             self.commit(index, new, group)
             if self.resting():
                 self.trial_score("support pair")
             tally["last"] = {"pair": [reader, setter], "state": state, "base": round(base, 4), "score": round(build.score, 4)}
             if build.score > base + EPSILON:
                 tally["kept"] += 1
+                note_trial_seconds("trial", clock.now() - trial_start)
                 return True
             self.take_back(index, names, group, before, snap)
+            note_trial_seconds("trial", clock.now() - trial_start)
         return False
 
     def _no_repeat_memory(self, index: int, key: tuple, score: float) -> dict:
@@ -1517,8 +1668,11 @@ class Gems:
         found = []
         before, snap = self.build.score, None
         for _, move in sources[:DISCOVERY_TRIALS]:
+            if self.support_late("scout"):
+                break  # (ROLES15: the scouts read so far still rank)
             snap = snap or self.build.snapshot()
             self.scouting = True
+            scout_start = clock.now()
             try:
                 self.commit(index, self.with_move(names, move), group)
                 main = group is None or group.get("main")  # (a meta group's discover stays one settle: 0 flips there)
@@ -1526,6 +1680,7 @@ class Gems:
                 self.take_back(index, names, group, before, snap)
             finally:
                 self.scouting = False
+            note_trial_seconds("scout", clock.now() - scout_start)
         return found
 
     def energy_trials(self, index: int, names: list[str], options: list[tuple[float, tuple[int, str]]],
@@ -1543,14 +1698,18 @@ class Gems:
                 best[move[1]] = (score, move)
         found, before, snap = [], self.build.score, None
         for _, move in best.values():
+            if self.support_late("scout"):
+                break  # (ROLES15)
             snap = snap or self.build.snapshot()
             self.scouting = True
+            scout_start = clock.now()
             try:
                 self.commit(index, self.with_move(names, move), group)
                 found.append((self.build.score, move))
                 self.take_back(index, names, group, before, snap)
             finally:
                 self.scouting = False
+            note_trial_seconds("scout", clock.now() - scout_start)
         return found
 
     def drop_unusable(self) -> bool:
@@ -1606,6 +1765,10 @@ class Gems:
         build = self.build
         if not SUPPORT_REBUILD or self.rebuilt or not self.swept_ranking or clock.now() > deadline:
             return False
+        if self.support_late("trial"):
+            # (ROLES15: each seed's fill commits with a full resolve; on run1's late state (POE2T34852's timeline) a rebuild
+            # begun 0.6 s inside the deadline ended 24 s past it. Not marked done: a later supports step can run it)
+            return False
         self.rebuilt = True
         from builder.search.models import TOTEM_METAS
 
@@ -1632,12 +1795,12 @@ class Gems:
             drawn = seeds[:REBUILD_DRAW]
             seeds = [n for n in drawn if n in set(self.rng.sample(drawn, REBUILD_SEEDS))]
         for seed in seeds[:REBUILD_SEEDS]:
-            if clock.now() > deadline:
+            if clock.now() > deadline or self.support_late("trial"):
                 break
             if not self.affordable(seed, 0.0, free - sum(self.gem_cost(n) for n in kept)):
                 continue
             current = actives + kept + [seed]
-            while len(current) - first < cap and clock.now() < deadline:
+            while len(current) - first < cap and clock.now() < deadline and not self.support_late("trial"):
                 taken = set().union(*(self.families(n) for n in current[first:]))
                 spend = sum(self.gem_cost(n) for n in current[first:])
                 options = [n for n in dict.fromkeys(pool) if n not in current and not (self.families(n) & taken)
@@ -1664,10 +1827,16 @@ class Gems:
         full sweep of every candidate in every slot. The main group first, then the meta group's, then each granted
         meta group holding a spell, then (SEARCH33) each side group (side_groups), SIDE_SUPPORT_ROUNDS changes each."""
 
+        with self.support_window(deadline):
+            return self._optimize_supports(deadline, rounds, allow_sweep)
+
+    def _optimize_supports(self, deadline: float, rounds: int, allow_sweep: bool) -> bool:
         improved = False
         granted = [g["index"] for g in self.filled_granted_groups()]
         side = self.side_fill_groups() if SIDE_SUPPORTS else self.free_groups()
         for meta, index in [(False, None), (True, None), *((True, i) for i in granted), *((True, g["index"]) for g in side)]:
+            if support_deadline_on() and clock.now() > deadline:
+                break  # (ROLES15: the next group's settle and snapshot don't start past the deadline)
             is_side = index is not None and index not in granted
             if is_side:
                 group = next(g for g in side if g["index"] == index)
@@ -2268,6 +2437,7 @@ class Gems:
         value = {c: 0.0 for c in options}
         batch = pre[:ROLE_WHATIF_MAX]
         index = group["index"]
+        saved = Gems.rank_state(self) if ROLE_RANK_RESTORE and batch and role in (roles_mod.DAMAGE, roles_mod.DEFENCE) else None
         try:
             if role == roles_mod.DAMAGE and batch:
                 scored = self.build.gem_deltas([{"group": index, "slot": slot, "gem": c} for c in batch])
@@ -2281,8 +2451,19 @@ class Gems:
                     value[c] = sum((float(r.get(k) or 0) - b) / max(abs(b), 1.0) for k, b in base.items() if k in r)
         except Exception:  # noqa: BLE001 (a stand-in build or an older bridge: the relevance order alone)
             pass
+        finally:
+            if saved is not None:  # (ROLES16: ROLE_RANK_RESTORE)
+                Gems.put_incumbent(self, saved)
         pos = {c: n for n, c in enumerate(pre)}
         return sorted(options, key=lambda c: (c in adds, -round(value[c], 9), pos[c]))
+
+    def rank_state(self) -> dict | None:
+        """(ROLES16: ROLE_RANK_RESTORE) The build's state before a ranking batch, as put_incumbent takes it back (the
+        build's snapshot, the conditions' and assumptions' own attributes); None for a stand-in build with no snapshot."""
+        if not callable(getattr(self.build, "snapshot", None)):
+            return None
+        return {"snap": self.build.snapshot(), "conditions": Gems.owner_state(getattr(self, "conditions", None)),
+                "assumptions": Gems.owner_state(getattr(self, "assumptions", None))}
 
     def role_candidates(self) -> list[dict]:
         """(ROLES1) The enabled non-main groups no role reads (roles.candidates): THE USER's question-card candidates,
@@ -4299,10 +4480,11 @@ class Gems:
         (gear.granted_meta_trials' reverse trial) is judged with the main group refilled: 2b75b's main group was left 2-3
         supports while a rare Absent Amulet's Cast on Dodge held 4 (MECH15)."""
         improved, sweep = False, True
-        for _ in range(rounds):
-            if clock.now() > deadline or not self.supports_round(full_sweep=sweep):
-                break
-            improved, sweep = True, False
+        with self.support_window(deadline):
+            for _ in range(rounds):
+                if clock.now() > deadline or not self.supports_round(full_sweep=sweep):
+                    break
+                improved, sweep = True, False
         return improved
 
     def fill_granted_supports(self, index: int, deadline: float, rounds: int = GRANTED_SUPPORT_ROUNDS) -> bool:
@@ -4310,10 +4492,11 @@ class Gems:
         granted meta (gear.granted_meta_trials) is judged with its spell supported."""
         self.granted_shortlists.pop(index, None)
         improved, sweep = False, True
-        for _ in range(rounds):
-            if clock.now() > deadline or not self.supports_round(full_sweep=sweep, granted=index):
-                break
-            improved, sweep = True, False
+        with self.support_window(deadline):
+            for _ in range(rounds):
+                if clock.now() > deadline or not self.supports_round(full_sweep=sweep, granted=index):
+                    break
+                improved, sweep = True, False
         return improved
 
     def granted_meta_round(self, deadline: float, fill: bool = True, only: set[int] | None = None) -> bool:

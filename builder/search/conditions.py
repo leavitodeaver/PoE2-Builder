@@ -852,6 +852,9 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
         # an item line triggers it (the bridge's useRates itemTriggered note): "Triggering a Skill does not count as using
         # it" (KeywordPopups 196, Trigger), so it has no presses of yours; what the trigger does is its own reader's
         each, why = 0.0, "0: an item line triggers it, and triggering a skill doesn't count as using it"
+        if number(rate.get("itemTriggerRate")) > 0:  # (ROLES13, row 3: a model rated its trigger, the bridge's note)
+            each = number(rate["itemTriggerRate"])
+            why = f"{each:.3g} a second, the rate its item trigger's model gives it (triggering isn't a use of yours)"
     elif rate.get("nameCopy"):  # (MECHR26, POE2T32001: a staff's own Spark read 0.497/s once per its duration, unpaid)
         # the bridge's same-name copy (models.press_choice's note): its press or its once-per-duration upkeep is chosen
         # and charged by NAME, once, for the other group, so this copy's uses are none (a cooldown skill keeps its own)
@@ -875,8 +878,8 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
     # (MECHR11 row 3: models.LEDGER_GRANTED_READS' note) a pressed group the player-time ledger held below its asked uses
     if each > 0 and (fit := models.press_fit_of(rate, choices)) < 1.0:
         each *= fit
-        why += (f"; held to {fit:.0%} of those uses: the presses ask more than the fight, and the player-time ledger "
-                "grants this one only that share")
+        why += (f"; held to {fit:.0%} of those uses: all the time the player-time ledger grants it and all its cost pools "
+                "(Mana, Life, ...) pay for")
     return each, why, low
 
 
@@ -7118,7 +7121,7 @@ def arcane_surge_sides(build, main: str | None) -> tuple:
         row = next((r for r in mine if str(r.get("name") or "").startswith(name)), mine[0] if mine else None)
         if row is None:
             continue
-        uses, how, _ = models.press_use_rate(row, models.press_choice(row, choices))
+        uses, how, _ = models.granted_use_rate(row, choices)
         cost = number(row.get("manaCost"))
         out.append((name, pct, seconds, uses * cost, f"{uses:.3g} uses/s {how}, {cost:.0f} Mana each"))
     return tuple(out)
@@ -10934,6 +10937,7 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
                               for x in (by_index.get(group) or {}).get("gems") or [])
                 uses, how, conf = models.press_group_rate(row, models.CADENCE_PACE if cadence else None,
                                                           caps.get(group), models.press_choice(row, choices))
+                uses *= models.press_fit_of(row, choices)  # (ROLES18: the presses the time and the pools grant)
             if uses <= 0:
                 continue
             total += uses
@@ -20119,6 +20123,10 @@ class Conditions:
         # Charge a Hit "if able", at most one a 2 s cooldown; r10_gemr1.bloodforged_triggers' note)
         if (gemr19_asks := gemr19_bf.bf_moonbeam_asks([line["text"] for line in lines], stats)) > 0:
             consumers.setdefault("Power", {})[gemr19_bf.BF_MOONBEAM_CONSUMER] = gemr19_asks
+        # (ROLES13) the Bloodforged Crater prefix spends an Endurance Charge "if able" on each Slam of the main
+        if (roles13_asks := gemr19_bf.bf_crater_asks([line["text"] for line in lines], self.main_skill,
+                                                     self.main_types, stats)) > 0:
+            consumers.setdefault("Endurance", {})[gemr19_bf.BF_CRATER_CONSUMER] = roles13_asks
         shade_flow = getattr(self.build, "shade_flow", None)  # (MECHR34: PROSPERO's note, a round behind)
         if (shade_flow and number(shade_flow[0]) > 0
                 and any(PROSPERO_CONSUME.match(str(line["text"]).strip()) for line in lines)):

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder.search import assumptions as a
-from builder.search import models as _m, objective as _obj, recovery as _rec
+from builder.search import models as _m, objective as _obj, press_charge, recovery as _rec
 
 LIFE_A_USE = 60.0  # (Glacial Cascade's Life a use in these stand-ins; chosen at 0.5/s: 30 Life/s)
 
@@ -15,7 +15,7 @@ def _stand_ins(monkeypatch, life_cost_main=0.0, on=True):
     monkeypatch.setattr(a, "LIFE_PRESS_FIT", on)
     monkeypatch.setattr(a.Assumptions, "press_mana", lambda self, main, found=None, skip=None: (0.0, ""))
 
-    def press_life(self, skip_groups=None, rows=None, uses=None):
+    def press_life(self, skip_groups=None, rows=None, uses=None, infos=None):
         each = _m.press_choices(self.build)["Glacial Cascade"]
         if rows is not None:
             rows.append(("Glacial Cascade", LIFE_A_USE * each))
@@ -53,7 +53,7 @@ def test_a_mana_main_side_press_costing_life_is_held_to_the_life_income(monkeypa
     assert me.build.press_rate_fit["Glacial Cascade"] == pytest.approx(12.0 / 30.0)
     assert _m.press_choices(me.build)["Glacial Cascade"] == pytest.approx(0.2)  # (12 Life/s / 60 a use)
     assert any("Life costs held" in n["label"] for n in notes)  # (no cap row: its own note)
-    assert seen["Life"][0] == pytest.approx(12.0 - 30.0)  # (pass 1: the presses' Life at the old rate came off)
+    assert seen["Life"][0] == pytest.approx(0.0)  # (ROLES17: pass 1 takes what the held presses pay, was 12 - 30)
     _cap(me)  # (the next pass: the spend read at the lowered rate, the fit already in)
     assert me.build.press_rate_fit["Glacial Cascade"] == pytest.approx(0.4)  # (no compounding)
     assert seen["Life"][0] == pytest.approx(0.0)
@@ -197,7 +197,7 @@ def _lagged_fits(monkeypatch, raw_on):
         self.build.press_mana_uses = [each]
         return 63.0 * each, "GC"
     monkeypatch.setattr(a.Assumptions, "press_mana", press_mana)
-    monkeypatch.setattr(a.Assumptions, "press_life", lambda self, skip=None, rows=None, uses=None: (0.0, ""))
+    monkeypatch.setattr(a.Assumptions, "press_life", lambda self, skip=None, rows=None, uses=None, infos=None: (0.0, ""))
     monkeypatch.setattr(_rec, "mom_mana_drain", lambda stats: (0.0, ""))
     monkeypatch.setattr(_m, "mana_cap_row", lambda pools, *x, **k: (1.0, None))
     objective = SimpleNamespace(press_scales={}, busy=lambda: 0.0, press_choices={"Glacial Cascade": 0.45})
@@ -215,5 +215,7 @@ def _lagged_fits(monkeypatch, raw_on):
 def test_the_fit_settles_when_the_uses_lag_a_pass(monkeypatch):
     fits = _lagged_fits(monkeypatch, True)
     assert fits == [pytest.approx(19.4 / 28.35, abs=1e-4)] * 6  # (exact from the first pass, every pass)
+    monkeypatch.setattr(press_charge, "PAY_ORDER", False)  # (ROLES17's order always reads the raw rate)
+    assert _lagged_fits(monkeypatch, True) == fits
     before = _lagged_fits(monkeypatch, False)
     assert len(set(before[2:])) > 1  # (before: it never settles)
