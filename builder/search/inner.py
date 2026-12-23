@@ -86,7 +86,7 @@ from builder.search.objective import (
 )
 from builder.search.skeletons import NoMainSkill, Skeleton, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
-from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, note_settle, quiet_build
+from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, note_settle, quiet_build, settle_price
 from builder.search.tree import Tree
 from builder.search import tree as tree_module  # (SEARCHB35: MANA_FIRST_REJUDGE)
 from builder.search.usage import ANCESTRAL_BOND, Usage
@@ -7831,6 +7831,8 @@ class Search:
             **({"press_rest": {"reads": getattr(self, "rest_reads", 0), "settles": getattr(self, "rest_settles", 0),
                                "cycles": getattr(self, "rest_cycles", 0), "unsettled": getattr(self, "rest_unsettled", 0)}}
                if PRESS_REST else {}),  # (SEARCH61: the guarded trial reads' cost and what they met)
+            "trials": {"unpaid": getattr(build, "trials_unpaid", 0), "cut": getattr(build, "trials_cut", 0),  # (SEARCHB49)
+                       "settle": round(settle_price(build), 2)},
             "condition_sources": list(self.sources.kept),
             "escalations": self.escalations, "multipliers": dict(build.objective.multipliers),
             "overrun": dict(self.overrun), "support_census": dict(self.gems.census),
@@ -11559,6 +11561,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if press_dropped_note(build, result["reapply_drift"]):  # (FINALIZE8: the fresh reading's play, said)
         result["unfinished"] = unfinished.rows(build)
     trace.append(["reapply check", round(build.score, 4)])  # (SEARCH64)
+    if (unpaid := getattr(build, "trials_unpaid", 0)) or getattr(build, "trials_cut", 0):  # (SEARCHB49, state.TRIAL_PRICED)
+        trace.append([f"real trials: {unpaid} time(s) not started, too dear for the step's time; {getattr(build, 'trials_cut', 0)} cut at a step's end "
+                      f"(a settle costs {settle_price(build):.1f} s here)", round(build.score, 4)])
     result["finalize_trace"] = [list(entry) for entry in trace]  # (a plain list: TimedTrace holds the build)
     return result
 

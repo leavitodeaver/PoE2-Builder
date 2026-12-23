@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder import clock
-from builder.search import coarse_fill, state
+from builder.search import coarse_fill, rest_skip, state
 from builder.search.gear import Gear
 from tests.test_search65_item_trial_settle import _build
 
@@ -165,3 +165,31 @@ def test_a_slot_that_got_nothing_is_tried_once_more_after_the_others(monkeypatch
     # nothing at all: no second round (nothing changed that could help)
     search, asked = _bare_step(monkeypatch, 0.5, give=lambda *a: False)
     assert coarse_fill.quick_gear(search, 120.0, SLOTS) == [] and len(asked) == len(SLOTS)
+
+
+def test_a_dear_trial_still_runs_where_the_step_has_the_time_for_it(monkeypatch):
+    """(AUDIT110 A67-569) support trials get 15 s a call: a build whose settle takes 12 s would never have had one again"""
+    monkeypatch.setattr(clock, "now", lambda: 100.0)
+    b = SimpleNamespace(settle_log=[12.0], stop_at=None)
+    assert state.trials_that_fit(b, 15.0) == 0 and state.first_trial_fits(b, 15.0)  # (no end known: as before)
+    b.stop_at = 100.0 + 200.0
+    assert state.first_trial_fits(b, 15.0)
+    b.stop_at = 100.0 + 20.0  # (the trial and the settle back take 24 s)
+    assert not state.first_trial_fits(b, 15.0)
+    b.stop_at, b.gem_trial_deadline = None, 100.0 + 20.0  # (ROLES15's support window, once both are joined)
+    assert not state.first_trial_fits(b, 15.0)
+    b.settle_log = [1.0]
+    assert state.first_trial_fits(b, 15.0)
+
+
+def test_the_commands_notes_on_the_objective_do_not_hide_a_repeated_pass():
+    """(AUDIT110 A67-568) Objective.assumed is the Assumptions itself: read through the objective it brought in the build, caches and all"""
+    build = SimpleNamespace(score=1.0, objective=SimpleNamespace(kind="dps"), _model_texts=(1, ["a"]))
+    assumptions = SimpleNamespace(build=build, active={"Command": 5.0})
+    build.objective.assumed = assumptions
+    first = rest_skip.state(assumptions)
+    build._model_texts = (2, ["a"])  # (a cache refilled under a new key: the same words)
+    second = rest_skip.state(assumptions)
+    assert {k for k in first if first[k] != second[k]} == {"build._model_texts.key"}
+    assumptions.active = {"Command": 6.0}  # (what the notes say still counts, as the assumptions' own)
+    assert rest_skip.state(assumptions)["assumptions.active"] != first["assumptions.active"]

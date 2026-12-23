@@ -405,6 +405,16 @@ def trials_that_fit(build: Any, seconds: float) -> int | None:
     return max(0, int(seconds / price) - 1)
 
 
+def first_trial_fits(build: Any, limit: float) -> bool:
+    """(AUDIT110 A67-569) May a call that gives its real trials `limit` seconds (15 s and a share of the task) start? Where one trial
+    costs more than that, the first still runs if it ends before the step does, as it did before trials were priced: a skill only our
+    models value would stand on its quick score on every build whose settle takes over 7.5 s (THE USER's own: about 12 s)."""
+    if trials_that_fit(build, limit) != 0:
+        return True
+    ends = [e for e in (getattr(build, "gem_trial_deadline", None), getattr(build, "stop_at", None)) if e is not None]
+    return not ends or trials_that_fit(build, min(ends) - clock.now()) != 0
+
+
 def _trial_settle(build: Any) -> None:
     """(SEARCH65, ITEM_TRIAL_SETTLE) An item trial's models and conditions read as the build's own settle reads them
     (gem_settle = Search.settle); the assumptions alone (reassume) without one or with the switch off."""
@@ -984,7 +994,7 @@ class Build:
         started = clock.now()
         left = advice.TRIAL_SHARE * (started - self.started) - (rec.batch_trial_seconds if rec is not None else 0.0)
         limit = min(advice.TRIAL_SECONDS, left)
-        if left <= 0 or trials_that_fit(self, limit) == 0:  # (SEARCHB49: or one costs more than all their time)
+        if left <= 0 or not first_trial_fits(self, limit):  # (SEARCHB49: or one can't end in this step)
             advice.batch_untried(self.objective, len(found), "time")
             return
         runs = []
@@ -1266,7 +1276,7 @@ class Build:
             if self.stopped or left <= 0:
                 return scored
             limit = min(GEM_RESCORE_SECONDS, left)
-            if trials_that_fit(self, limit) == 0:  # (SEARCHB49, TRIAL_PRICED: one trial costs more than all their time)
+            if not first_trial_fits(self, limit):  # (SEARCHB49, TRIAL_PRICED: one trial can't end in this step)
                 self.trials_unpaid += 1
                 return scored
             picks = by_whatif[:RESCORE_GEMS] if not hooked else list(support)
@@ -1380,7 +1390,7 @@ class Build:
         if self.stopped or left <= 0:
             return scored
         limit = min(CLOSE_CALLS_SECONDS, left)
-        if trials_that_fit(self, limit) == 0:  # (SEARCHB49, TRIAL_PRICED)
+        if not first_trial_fits(self, limit):  # (SEARCHB49, TRIAL_PRICED)
             self.trials_unpaid += 1
             return scored
         best = sorted(close, key=lambda i: -scored[i][0])[:CLOSE_CALLS_TOP]
