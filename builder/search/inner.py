@@ -2857,6 +2857,9 @@ class Search:
                 vars(self.build).pop(k, None)
 
     def load(self, state: dict) -> None:
+        # (SEARCHB50, D48: as setup and setup_seed do) the enemy the request names, for the models that read it from the build.
+        # Without it every later step (improving, finishing) scored against the default pinnacle boss
+        self.build.boss_stats = boss_stats(self.ctx.request)
         self.build.squire_gear = dict(state.get("squire_gear") or {})  # (ITEMS22: Build.call re-applies them after the load)
         self.build.coins = [dict(c) for c in state.get("coins") or []]  # (ITEMS24: so does it Prospero's Coins)
         self.build.call("loadXml", xml=state["xml"])
