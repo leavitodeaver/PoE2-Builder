@@ -820,11 +820,17 @@ def build_weaknesses(build, request) -> list[dict]:
     out = []
     gate = float(getattr(request, "dps_gate", None) or 0.0)
     if gate > 0:
-        got = build.call("stats", fields=["FullDPS", "CombinedDPS"]) or {}
-        dps = max(float(got.get("FullDPS") or 0.0), float(got.get("CombinedDPS") or 0.0))
+        # (SEARCHB48, the false-DPS class) the headline's own DPS: PoB's CombinedDPS is the selected skill part's, and a
+        # build with no damage source read that as its DPS (POE2T37277: 2,126 where nothing dealt damage)
+        score, whose = getattr(getattr(build, "objective", None), "dps", None), "the result's own number"
+        if score is not None:
+            dps = float(score(build.stats))
+        else:
+            got, whose = build.call("stats", fields=["FullDPS", "CombinedDPS"]) or {}, "PoB's number"
+            dps = float((got.get("FullDPS") if got.get("FullDPS") is not None else got.get("CombinedDPS")) or 0.0)
         if dps < gate:
             out.append({"weakness": "DPS", "weight": 1.0 + (1.0 - dps / gate),
-                        "how": f"your DPS {dps:,.0f} is under the DPS gate {gate:,.0f} (PoB's number)",
+                        "how": f"your DPS {dps:,.0f} is under the DPS gate {gate:,.0f} ({whose})",
                         "plain": f"your damage ({dps:,.0f} DPS) is below the {gate:,.0f} DPS you asked for"})
 
     def guard(name: str, avoid: float, threshold: float, what: str, base: float = 1.0) -> dict:

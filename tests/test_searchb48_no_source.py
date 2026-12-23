@@ -140,3 +140,13 @@ def test_a_build_that_deals_nothing_ranks_behind_every_one_that_does():
     unused = {**short, "deficits": [*short["deficits"], *trial_pick.deficits({"Ice Shot": "x"})]}
     for key in (trial_pick.trial_key, trial_pick.floor_order):
         assert key(short) < key(unused) < key(met)
+
+
+@pytest.mark.parametrize("stats,dps", [({"FullDPS": 0.0, "CombinedDPS": 2126.1}, 0.0), ({"FullDPS": 640.0, "CombinedDPS": 2126.1}, 640.0)])
+def test_the_charm_advice_reads_the_dps_gate_on_the_headline(stats, dps):
+    from builder.search import charm_feed
+
+    build = SimpleNamespace(stats=stats, objective=SimpleNamespace(dps=lambda got: got["FullDPS"]),
+                            call=lambda name, **_: dict(stats) if name == "stats" else {})
+    row = charm_feed.build_weaknesses(build, SimpleNamespace(dps_gate=1000.0))[0]
+    assert row["weakness"] == "DPS" and row["how"].startswith(f"your DPS {dps:,.0f} is under the DPS gate 1,000")
