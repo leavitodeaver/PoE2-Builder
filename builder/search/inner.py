@@ -353,6 +353,34 @@ def one_charge_fed_rate(build, name: str) -> tuple[float, str]:
     return 0.0, ""
 
 
+# (SEARCHB50, FRESH1's D55, an UNDERCOUNT) The lowest rate tried is 0.25 a second. A skill whose damage pays but whose COST the build
+# can't carry at that rate (a level 30 build asked for Lightning Arrow: Mana) read worse at every rate tried and stayed unpressed,
+# where one shot every 12 s gave +11.7% DPS. So where 0.25 a second brings damage and yet scores lower than not pressing, the rate is
+# halved, up to FINER_STEPS times, while that helps. A skill that brings no damage gets no further trial.
+# POE2_SEARCH_FINER_PRESS=0: before
+FINER_PRESS = os.environ.get("POE2_SEARCH_FINER_PRESS", "1") != "0"
+FINER_STEPS = 3  # (LOW, a search grid, as PRESS_RATES: down to one use every 32 s)
+
+
+def finer_rates(trials: dict[float, tuple[float, float]], none: float, lowest: float, trial: Any, fits: Any) -> list[float]:
+    """(FINER_PRESS' note) The halved rates tried for real, their readings put in `trials` ({rate: (score, DPS)}): `none` is the rate that
+    presses nothing, `lowest` the lowest one tried above it, `fits(rate)` whether the presses fit in the fight."""
+    tried: list[float] = []
+    if not FINER_PRESS or none not in trials or lowest not in trials or trials[lowest][0] >= trials[none][0] - EPSILON \
+            or number(trials[lowest][1]) <= number(trials[none][1]) * (1.0 + 1e-3):
+        return tried
+    last, rate = trials[lowest][0], lowest
+    for _ in range(FINER_STEPS):
+        rate = round(rate / 2, 4)
+        trials[rate] = trial(rate)
+        if fits(rate):
+            tried.append(rate)
+        if trials[rate][0] <= last + EPSILON:
+            break  # (halving no longer helps)
+        last = trials[rate][0]
+    return tried
+
+
 def press_trial_rates(row: dict, start: float = 0.0, fed: float = 0.0) -> tuple[float, ...]:
     """(SEARCH45, MECHB74's draft) the press round's trial rates for a candidate's useRates row: PRESS_RATES; for a
     duration skill its floor (duration_press_floor) first, then the PRESS_RATES above it and `start` (the rate it holds
@@ -3879,7 +3907,12 @@ class Search:
             now = press_choices(build).get(name, 0.0)
             fed, _ = charge_fed_rate(build, name) if row else (0.0, "")
             best = None
-            for rate in ([r for r in press_trial_rates(row, now, fed) if r > 0] if row else [now]):
+            rates = [r for r in press_trial_rates(row, now, fed) if r > 0] if row else [now]
+            finer = ([round(rates[0] / 2 ** k, 4) for k in range(1, FINER_STEPS + 1)]
+                     if row and FINER_PRESS and duration_press_floor(row) <= 0 else [])
+            for rate in [*rates, *finer]:
+                if rate in finer and best is not None:
+                    break  # (SEARCHB50: only where no ordinary rate works, the most often first: never down to a token press)
                 build.restore(start)
                 build.ledger_first = sorted({*ledger_first(build), name})
                 score, dps = self._press(name, rate)
@@ -4317,6 +4350,13 @@ class Search:
                     current = tried[-1]
                     self.press_rows[name]["named_line"] = {
                         "tried": {r: round(trials[r][1], 1) for r in tried}, "kept_rates": list(line)}
+        if floor <= 0 and len(rates) > 1:  # (SEARCHB50: FINER_PRESS' note)
+            known = set(trials)
+            finer = finer_rates(trials, rates[0], rates[1], trial, lambda r: not PRESS_FIT or overs.get(r, 0.0) <= 1e-6)
+            if extra := sorted(set(trials) - known):
+                current = extra[0]  # (each one halves the last)
+                line += finer
+                fits |= set(finer)
         best = rates[0] if rates[0] in fits or not fits else min(fits)
         for rate in sorted(set(rates[1:]) | set(line)):
             if rate in fits and trials[rate][0] > trials[best][0] + EPSILON:
