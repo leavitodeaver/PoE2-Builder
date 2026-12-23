@@ -623,6 +623,9 @@ FINAL_LINES = max(1, int(os.environ.get("POE2_SEARCH_FINAL_LINES", "1") or 1))
 FINAL_SETUPS = 1 if os.environ.get("POE2_SEARCH_FINAL_LINES") else 3
 
 
+FAR_MORE = 1.5  # (SEARCHB49, a display bound: how much more damage another finished build needs to be named beside the one delivered)
+
+
 def final_lines(cpu_clock: bool) -> int:
     """How many builds a run finishes side by side (at most: only on engines the finish leaves idle)."""
     return FINAL_LINES if cpu_clock else max(FINAL_LINES, FINAL_SETUPS)
@@ -1916,6 +1919,13 @@ class Run:
                     row["searched_on"] = final["searched_on"]
             rows.append(row)
         self.final_lines = rows
+        # (SEARCHB49; POE2T37298: 173 DPS two requirements short was delivered, 2,282 DPS eight short only sat in the record)
+        # the build delivered is the one nearest the request; a finished one with far more damage is named beside it
+        more = max((r for r in rows if "dps" in r), key=lambda r: number(r["dps"]), default=None)
+        if more is not None and "dps" in rows[chosen] and number(more["dps"]) > FAR_MORE * max(number(rows[chosen]["dps"]), 1.0):
+            self.notes.append(f"Another build this run finished deals {more['dps']:,.0f} DPS against this one's "
+                              f"{rows[chosen]['dps']:,.0f}, but is further from your request: short on {', '.join(more['short']) or 'nothing'}. "
+                              "Lowering what you ask for there would let the search take it.")
         if chosen != 0 and "dps" in rows[chosen]:
             top, row = rows[0], rows[chosen]
             top_text = (f"{top['dps']:,.0f} DPS" + (f", short on {', '.join(top['short'])}" if top["short"] else "")

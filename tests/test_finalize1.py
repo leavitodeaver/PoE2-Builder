@@ -216,7 +216,7 @@ def _spirit_search(unreserved, floor=0, gain=True):
     gems = SimpleNamespace(ctx=SimpleNamespace(request=SimpleNamespace(floors=SimpleNamespace(spare_spirit=floor))),
                            calls=0)
 
-    def persistent_round():
+    def persistent_round(until=None):
         gems.calls += 1
         if gain and build.stats["SpiritUnreserved"] > 0:
             build.stats["SpiritUnreserved"] = 0
@@ -268,7 +268,8 @@ def test_a_persistent_round_past_the_window_is_stopped_and_put_back():
     s = _spirit_search(200)
     seen = {}
 
-    def slow_round():
+    def slow_round(until=None):
+        assert until < s.build.stop_at  # (SEARCHB49: its trials end before the window does)
         seen["stop_at"] = s.build.stop_at
         s.build.score += 5.0  # (a half-made change the cut must undo)
         s.build.stopped = True

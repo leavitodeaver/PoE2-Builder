@@ -67,6 +67,14 @@ def test_the_result_says_which_finalist_was_delivered_and_why():
     assert run.notes == []  # (the #1 delivered: nothing to say)
 
 
+def test_a_finished_build_with_far_more_damage_is_named_beside_the_one_delivered():
+    """(SEARCHB49; POE2T37298: 173 DPS two requirements short delivered, 2,282 DPS eight short only in the record)"""
+    run = stub_run()
+    finals = [result(173, "A", short=["Life", "Chaos resistance"]), result(2_282, "B", short=["Life", "Fire resistance", "Cold resistance"])]
+    run.note_final_lines(finals, finals, 0)
+    assert len(run.notes) == 1 and "2,282 DPS against this one's 173" in run.notes[0] and "short on Life, Fire resistance" in run.notes[0]
+
+
 def test_off_by_default_on_the_gates_clock_and_wired_into_the_finalize():
     assert run_module.FINAL_LINES == 1 or __import__("os").environ.get("POE2_SEARCH_FINAL_LINES")
     source = inspect.getsource(run_module.Run.execute)

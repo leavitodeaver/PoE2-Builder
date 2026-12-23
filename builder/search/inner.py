@@ -10532,6 +10532,12 @@ def _bounded(search: "Search", deadline: float, phase: str, fn, *args) -> bool |
         build.stop_at, build.stopped = None, stopped
 
 
+def half_way(deadline: float) -> float:
+    """(SEARCHB49) The middle of the time from now to `deadline`."""
+    now = clock.now()
+    return now + 0.5 * max(0.0, deadline - now)
+
+
 def spend_spirit_round(search: "Search", seconds: float, trace: list) -> None:
     """(FINALIZE1) Unreserved Spirit over the spare floor: the persistent step (Gems.persistent_round, as
     Gems.optimize_persistent runs it, each round kept as it ends) within `seconds`, under the hard stop (_bounded). Sets
@@ -10552,7 +10558,8 @@ def spend_spirit_round(search: "Search", seconds: float, trace: list) -> None:
             if deadline - clock.now() <= 1.0:
                 search.spirit_stop = "time"
                 break
-            gained = _bounded(search, deadline, "unspent spirit", search.gems.persistent_round)
+            # (SEARCHB49: half its time to try, the rest to put in what it found)
+            gained = _bounded(search, deadline, "unspent spirit", search.gems.persistent_round, half_way(deadline))
             if gained is None:
                 search.spirit_stop = "time"
                 break
