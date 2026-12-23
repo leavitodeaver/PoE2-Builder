@@ -111,6 +111,23 @@ def changes(start: dict | None, end: dict | None, focus: dict, names: dict[int, 
     return out
 
 
+SAID = 6  # changes named in one sentence; the rest are counted
+
+
+def as_delivered(given: str | None, delivered: str | None, names: dict[int, str] | None = None) -> str:
+    """(SEARCHB50, FRESH1's D7) How the build a run started from is delivered, to end "so that build is delivered ...". It goes
+    through the whole finish first: "as it was" was said of 1,986 DPS and 26.76 divines come back as 5,892 and 49.89, with new
+    supports in seven groups, a new body armour, ring and focus."""
+    start, end = read(given), read(delivered)
+    if start is None or end is None:
+        return "after the finishing steps (what they changed in it couldn't be read)"
+    found = changes(start, end, {"kind": "whole"}, names)
+    if not found:
+        return "as it was"
+    more = f"; and {len(found) - SAID} more" if len(found) > SAID else ""
+    return (f"with {len(found)} change{'s' if len(found) > 1 else ''} the finishing steps made to it: " + "; ".join(found[:SAID]) + more)
+
+
 def part_of(build: dict, focus: dict) -> Any:
     """The part itself as a code has it, in the shape focus_report shows it (run._gear_view, _group_view); None for the
     tree and the jewels, whose rows are counts."""

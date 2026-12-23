@@ -2139,9 +2139,9 @@ class Run:
             return final
         if kept:
             self.notes.append(f"The search found nothing better than the build it started from in this time "
-                              f"({seed_final['dps']:,.0f} DPS, scored here under this request), so that build is delivered "
-                              "as it was (a run never returns a build worse than the one it was given). More time, or "
-                              "Optimize one part, may still improve it.")
+                              f"({shown_dps(seed_final):,.0f} DPS, scored here under this request; a run never returns a build "
+                              "worse than the one it was given). More time, or Optimize one part, may still improve it. That "
+                              f"build is delivered {self.start_as_delivered(seed_final)}.")
             if seed_final.get("score_cut"):
                 self.floor_check.update(self.not_compared(self.floor_name, known_build.cut_short(seed_final, True), True))
             seed_final["floor_kept"] = True
@@ -2156,6 +2156,15 @@ class Run:
             # a Gloves focus delivered 481,942 against the seed's 501,578, ranked higher by the requirements.)
             self.notes.append(replaced_seed_note(seed_final, final))
         return final
+
+    def start_as_delivered(self, final: dict) -> str:
+        """(SEARCHB50, D7) "as it was", or what the finish changed in the build this run (or, edited, its first one) started from."""
+        from builder.search import outside_part
+
+        begun = ((getattr(self, "start_build", None) or {}).get("request") or {}).get("seed_code")
+        nodes = (getattr(getattr(getattr(self, "ctx", None), "data", None), "tree", None) or {}).get("nodes", [])
+        return outside_part.as_delivered(begun or (getattr(self, "payload", None) or {}).get("request", {}).get("seed_code"),
+                                         final.get("code"), {n["id"]: n.get("name") for n in nodes})
 
     def part_floor(self, best: dict) -> dict[str, tuple[str, dict]]:
         """A one-part run's own floor: the build it holds, from the state its search began with ({} when it isn't needed)."""

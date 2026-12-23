@@ -294,8 +294,9 @@ def at_least_start(run, chosen, start):
 
             run.notes.insert(0, replaced_seed_note(start, chosen).replace("he build you gave", "he build you started from"))
         return chosen
-    run.notes.insert(0, f"Under {under} nothing beat the build you started from ({start['dps']:,.0f} DPS under "
-                        "it), so that build is delivered as it was." + (
+    said = getattr(run, "start_as_delivered", None)  # (SEARCHB50, D7: what the finish changed in it)
+    run.notes.insert(0, f"Under {under} nothing beat the build you started from ({shown_dps(start):,.0f} DPS under "
+                        f"it), so that build is delivered {said(start) if said else 'after the finishing steps'}." + (
                             " It doesn't meet the request either: " + "; ".join(
                                 f"{label}: {why}" for label, why in breaks.items()) + "." if breaks else ""))
     if start.get("score_cut"):
