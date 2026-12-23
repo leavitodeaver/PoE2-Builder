@@ -24,10 +24,12 @@ Making an overlay: tools/pbexport/regen_pob_data.py (PoB's exporter, headless), 
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import shutil
+import threading
 from pathlib import Path
 
 from builder import POB_DIR, ROOT
@@ -134,6 +136,19 @@ def approved(folder: Path | None = None) -> bool:
     return False
 
 
+def approved_dir() -> Path | None:
+    """(REL11, A67-577) The overlay folder the APPROVED marker names, whatever current.txt or the switches say (None: no
+    marker, or its folder is gone): the last build the manager switched to, for builder/live_build.py."""
+    try:
+        raw = (OUT_DIR / APPROVAL_FILE).read_bytes()
+    except OSError:
+        return None
+    text = raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig", errors="replace")
+    words = text.replace("\x00", "").split()
+    path = OUT_DIR / words[0] if words else None
+    return path if path is not None and (path / "manifest.json").is_file() else None
+
+
 def overlay_dir() -> Path | None:
     """The overlay folder in use (holding Data/ and manifest.json), or None."""
     override = os.environ.get(DIR_VARIABLE, "").strip()
@@ -147,6 +162,35 @@ def overlay_dir() -> Path | None:
             return None
         path = OUT_DIR / current.read_text(encoding="utf-8").strip()
     return path if (path / "manifest.json").is_file() and (path / "Data").is_dir() else None
+
+
+_HOLD_LOCK = threading.Lock()
+_HOLD: dict = {"searches": 0, "set": False}
+
+
+@contextlib.contextmanager
+def held():
+    """(REL11, A67-577) One overlay for a whole search: a search starts several engine pools, so an approval written while it
+    ran would have scored its last steps on the new patch and its first on the old. While any search of this process
+    runs, the overlay in use when the first one started stands: named in the two switches (POE2_POB_DATA,
+    POE2_POB_DATA_DIR), which every engine worker started meanwhile takes over, and builder/live_build.py's folder follows.
+    Nothing is set when a switch is already set by hand or no overlay is in use."""
+    with _HOLD_LOCK:
+        by_hand = os.environ.get(VARIABLE) or os.environ.get(DIR_VARIABLE)
+        folder = overlay_dir() if not _HOLD["searches"] and not by_hand and active() else None
+        if folder is not None:
+            os.environ[VARIABLE], os.environ[DIR_VARIABLE] = "1.0", str(folder)
+            _HOLD["set"] = True
+        _HOLD["searches"] += 1
+    try:
+        yield
+    finally:
+        with _HOLD_LOCK:
+            _HOLD["searches"] -= 1
+            if not _HOLD["searches"] and _HOLD["set"]:
+                _HOLD["set"] = False
+                os.environ.pop(VARIABLE, None)
+                os.environ.pop(DIR_VARIABLE, None)
 
 
 def active() -> bool:

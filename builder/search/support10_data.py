@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from functools import cache
 from pathlib import Path
+
+from builder import live_build
 
 ROOT = Path(__file__).resolve().parents[2] / "data"
 
@@ -29,30 +30,13 @@ class MissingSupports(LookupError):
 
 
 def newest_game_dir(root: Path = ROOT) -> Path:
-    """The newest data/game-<build> folder (the highest build number; legality.py's rule, by number not string).
-    (GEMR37, SEARCHB37's profile POE2T35002) The glob is cached per root and the root folder's modification stamp
-    (adding or removing a game-* folder changes it): the search called this ~11,000 times a task at ~3.8 ms each.
-    The stamp itself is re-read at most every STAMP_SECONDS (a stat costs ~0.2 ms on Windows)."""
-    key = str(root)
-    now = time.monotonic()
-    held = _STAMPS.get(key)
-    if held is None or now - held[0] > STAMP_SECONDS:
-        root = Path(root)
-        held = (now, root.stat().st_mtime_ns if root.exists() else -1)
-        _STAMPS[key] = held
-    return _newest_game_dir(key, held[1])
-
-
-STAMP_SECONDS = 5.0  # (GEMR37: how stale newest_game_dir may be after a new export lands; a search-effort setting)
-_STAMPS: dict[str, tuple[float, int]] = {}
-
-
-@cache
-def _newest_game_dir(root: str, stamp: int) -> Path:
-    found = [p for p in Path(root).glob("game-*") if p.is_dir() and p.name[5:].isdigit() and (p / "tables").is_dir()]
+    """The data/game-<build> folder our models read: the live build's (REL11, A67-577: builder/live_build.py, the build of
+    the PoB data in use, so an exported build not approved yet changes nothing), else the newest (by number).
+    (GEMR37, SEARCHB37's profile POE2T35002: ~11,000 calls a search task) live_build holds the answer a few seconds."""
+    found = live_build.game_dirs(root)
     if not found:
         raise FileNotFoundError(f"no data/game-<build> export under {root}")
-    return max(found, key=lambda p: int(p.name[5:]))
+    return found[0]
 
 
 @cache

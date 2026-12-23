@@ -27,7 +27,7 @@ from builder.search import known_build  # (UI10: the starting build's score, bou
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
-from builder.pob import codes
+from builder.pob import codes, data10
 from builder.pob.pool import EnginePool, GaveUp, WorkerError, default_workers
 from builder.report.checklist import checklist
 from builder.report.shopping import shopping_list
@@ -1516,6 +1516,7 @@ class Run:
         self.notes.append(f"Probe round: {fit} of {len(skeletons)} skeletons probed for {probe:.0f} s each.")
         return kept, probe, finalize
 
+    @data10.held()  # (REL11: one patch's data from its first engine to its last)
     @partial_build.never_empty
     def execute(self) -> dict:
         if self.ctx.compiled.errors:
