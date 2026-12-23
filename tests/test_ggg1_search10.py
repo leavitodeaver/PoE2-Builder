@@ -163,5 +163,5 @@ def test_a_1_0_result_says_which_tree(monkeypatch):
     monkeypatch.setattr(tree10, "active", lambda: False)
     assert preview_tree_note() is None
     monkeypatch.setattr(tree10, "active", lambda: True)
-    assert "GGG's 1.0 tree" in preview_tree_note() and tree10.SOURCE_10 in preview_tree_note()
+    assert "GGG's 1.0 tree" in preview_tree_note() and tree10.source_10() in preview_tree_note()
     assert "PREVIEW" not in preview_tree_note() and "subject to change" not in preview_tree_note()

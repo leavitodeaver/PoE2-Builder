@@ -5,6 +5,10 @@ items10.unique_implicits_10 read it under the 1.0 rules, so a base's 1.0 implici
 overlay is switched on (with it on, GameData.bases already carry them; without it they are 0.5's).
 
     uv run python tools/gen_base_implicits10.py [label]      (default label: game-27335028)
+    uv run python tools/gen_base_implicits10.py --live <old build> <new build>
+        (REL11) only what differs between the two builds' overlays, new bases included, written beside the new export
+        (data/game-<new build>/made/): it counts from the moment that build is live (builder/live_build.with_changes), with no
+        code push. The committed table stays as it is.
 """
 from __future__ import annotations
 
@@ -36,7 +40,24 @@ def read_bases(folder: Path) -> dict[str, str | None]:
     return out
 
 
+def live(old: str, new: str) -> int:
+    was, now = (read_bases(ROOT / "data" / "pob-data-1_0" / f"game-{b}" / "Data" / "Bases") for b in (old, new))
+    if not was or not now:
+        raise SystemExit(f"no Bases in the overlay of game-{old if not was else new}")
+    changed = {name: text for name, text in now.items() if name not in was or was[name] != text}
+    out = ROOT / "data" / f"game-{new}" / "made"
+    out.mkdir(exist_ok=True)
+    (out / OUT.name).write_text(json.dumps({"build": int(new), "made_by": "tools/gen_base_implicits10.py",
+                                            "maps": {"1.0": changed}}, indent=1, ensure_ascii=False), encoding="utf-8")
+    for name, text in changed.items():
+        print(f"{'NEW ' if name not in was else ''}{name}: {was.get(name)!r} -> {text!r}")
+    print(f"{len(changed)} bases differ, {len(set(was) - set(now))} gone: {sorted(set(was) - set(now))}")
+    return 0
+
+
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["--live"]:
+        return live(*argv[1:3])
     label = argv[0] if argv else "game-27335028"
     export = ROOT / "data" / "pob-data-1_0" / label
     old = read_bases(ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Bases")

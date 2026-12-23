@@ -168,7 +168,8 @@ def test_the_real_export_loses_the_one_link_the_live_game_no_longer_has():
 
 def test_a_result_on_the_interim_tree_says_so(monkeypatch):
     monkeypatch.setattr(tree10, "active", lambda: True)
+    monkeypatch.setattr(tree10, "source_10", lambda: tree10.SOURCE_10)
     assert "game's own files" not in tree10.preview_note()
-    monkeypatch.setattr(tree10, "SOURCE_10", "1.0.1-client-28000000")
+    monkeypatch.setattr(tree10, "source_10", lambda: "1.0.1-client-28000000")
     note = tree10.preview_note()
     assert "GGG's 1.0 tree" in note and "1.0.1-client-28000000" in note and "until GGG publishes" in note

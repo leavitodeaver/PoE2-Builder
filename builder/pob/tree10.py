@@ -7,17 +7,20 @@ SOURCE_05 the 0.5 one it is placed against (ascendancy offsets). builder/pob/ggg
 0_5 tree.json as the template, into data/pob-tree-1_0/tree.lua. engine/bridge.lua's GGG1 block registers it as PoB tree
 version "1_0" (art from 0_5), and PoB builds new builds on it when the 1.0 rules are on and POE2_TREE=1.0.
 
-(REL10) After a patch, until GGG pushes its export: `python tools/tree_from_client.py make <old build> <new build>` writes
-data/ggg-tree/<version>-client-<build>/ from the game's own files; point SOURCE_10 at it. GGG's own replaces it when it is out.
-
-When GGG pushes a newer export: put its data.json in data/ggg-tree/<new label>/, point SOURCE_10 at it, and the next
-engine start builds the tree (data/pob-tree-1_0/<key>: one folder per converter, sources and template).
+(REL10, REL11) A folder of data/ggg-tree whose from_build.txt names the first game build it is right for is found by the live
+build (source_10(); builder/live_build.py), with no code change. After a patch, until GGG pushes its export:
+`python tools/tree_from_client.py make <old build> <new build>` writes <version>-client-<build>/ from the game's own files,
+from_build.txt included; it counts from the moment that build is switched live. When GGG pushes a newer export: put its
+data.json in data/ggg-tree/<new label>/ with a from_build.txt naming the patch's build (GGG's own then goes before the
+interim one of the same build), and the next engine start builds the tree (data/pob-tree-1_0/<key>: one folder per
+converter, sources and template). SOURCE_10 is the tree without any of that.
 POE2_TREE10_DIR=<folder holding a tree.lua> uses that folder instead; POE2_TREE10_DIR=off loads no 1_0 tree.
 """
 from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 from builder import POB_DIR, ROOT
@@ -29,6 +32,26 @@ CLIENT_LABEL = "-client-"  # (REL10) a label holding this is tools/tree_from_cli
 OUT_DIR = ROOT / "data" / "pob-tree-1_0"
 DIR_VARIABLE = "POE2_TREE10_DIR"
 TREE_VARIABLE = "POE2_TREE"  # 1.0 ("1.0" / "1_0" / "1": builder.data.tree_switch): new PoB builds use tree 1_0 (with the 1.0 rules on); shared with TREE10UI's page switch
+
+
+def source_10() -> str:
+    """(REL11) The folder of data/ggg-tree the 1_0 tree is made from: of those with a from_build.txt not after the live game
+    build the newest (GGG's own before an interim one of the same build), else SOURCE_10."""
+    from builder import live_build
+
+    key = (live_build.current(), str(GGG_TREE_DIR), SOURCE_10)
+    now, held = time.monotonic(), _SOURCES.get(key)
+    if held is None or now - held[0] > live_build.RECHECK_SECONDS:
+        best = (0, True, SOURCE_10)
+        for path in GGG_TREE_DIR.glob("*/from_build.txt"):
+            label, first = path.parent.name, path.read_text(encoding="utf-8").strip()
+            if first.isdigit() and int(first) <= key[0] and (path.parent / "data.json").is_file():
+                best = max(best, (int(first), CLIENT_LABEL not in label, label))
+        held = _SOURCES[key] = (now, best[2])
+    return held[1]
+
+
+_SOURCES: dict[tuple, tuple[float, str]] = {}
 
 
 def wanted() -> bool:
@@ -44,7 +67,7 @@ def ensure(pob_dir: Path = POB_DIR) -> Path | None:
     override = os.environ.get(DIR_VARIABLE, "").strip()
     if override.lower() == "off":
         return None
-    key = f"{override}|{pob_dir}"
+    key = f"{override}|{pob_dir}|{source_10()}"
     if (found := _FOUND.get(key)) is not None:  # (once found, kept for the process: a search step asks often)
         return found
     found = _ensure(override, pob_dir)
@@ -60,7 +83,7 @@ def _ensure(override: str, pob_dir: Path) -> Path | None:
     if override:
         path = Path(override)
         return path if (path / "tree.lua").is_file() else None
-    src10 = GGG_TREE_DIR / SOURCE_10 / "data.json"
+    src10 = GGG_TREE_DIR / source_10() / "data.json"
     src05 = GGG_TREE_DIR / SOURCE_05 / "data.json"
     template = Path(pob_dir) / "src" / "TreeData" / "0_5" / "tree.json"
     if not (src10.is_file() and src05.is_file() and template.is_file()):
@@ -85,14 +108,15 @@ def out_dir(pob_dir: Path = POB_DIR) -> Path:
     older ggg_tree.py rebuilt the shared folder mid-run)."""
     import hashlib
 
-    if (known := _OUT_DIRS.get(str(pob_dir))) is not None:
+    source = source_10()
+    if (known := _OUT_DIRS.get(f"{pob_dir}|{source}")) is not None:
         return known
     digest = hashlib.sha256()
     digest.update(Path(__file__).with_name("ggg_tree.py").read_bytes())
     template = Path(pob_dir) / "src" / "TreeData" / "0_5" / "tree.json"
     stat = template.stat() if template.is_file() else None
-    digest.update(f"{SOURCE_10}|{SOURCE_05}|{stat and stat.st_size}".encode())
-    return _OUT_DIRS.setdefault(str(pob_dir), OUT_DIR / digest.hexdigest()[:12])
+    digest.update(f"{source}|{SOURCE_05}|{stat and stat.st_size}".encode())
+    return _OUT_DIRS.setdefault(f"{pob_dir}|{source}", OUT_DIR / digest.hexdigest()[:12])
 
 
 def active() -> bool:
@@ -109,10 +133,11 @@ def preview_note() -> str | None:
     says preview (checked: FRESH_AUDIT B6, GGG's export repository and the live game's own passive table, 21 Dec 2026)."""
     if not active():
         return None
-    if CLIENT_LABEL in SOURCE_10:  # (REL10: tools/tree_from_client.py's interim tree)
-        return (f"Passive tree: GGG's 1.0 tree with the newest patch's changes read from the game's own files ({SOURCE_10}), "
+    source = source_10()
+    if CLIENT_LABEL in source:  # (REL10: tools/tree_from_client.py's interim tree)
+        return (f"Passive tree: GGG's 1.0 tree with the newest patch's changes read from the game's own files ({source}), "
                 "until GGG publishes that patch's tree; converted by this tool for the Path of Building version it runs.")
-    return (f"Passive tree: GGG's 1.0 tree (their export {SOURCE_10}), converted by this tool for the Path of Building "
+    return (f"Passive tree: GGG's 1.0 tree (their export {source}), converted by this tool for the Path of Building "
             "version it runs, which is older than the 1.0 tree.")
 
 

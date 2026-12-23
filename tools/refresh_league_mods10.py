@@ -2,12 +2,13 @@
 builder/data/prospero_coins_10.json; ITEMS24) and the Bloodvial of Eldra's Bloodforged suffixes (Domain 30 suffixes,
 builder/data/bloodforged_10.json; ITEMS22).
 
-    python -X utf8 tools/refresh_league_mods10.py 27491293 <new build> [--write]
+    python -X utf8 tools/refresh_league_mods10.py 27491293 <new build> [--live | --write]
 
 Only what differs between the two exports is carried over (a row's text, spawn tags, level, group; new rows; rows gone or no
 longer rolling), so the hand-written fixes the tables hold (three lines render_desc writes wrong, the PoB gem behind a
 "Grants Skill" line) stay. A new or changed row that grants a skill, or whose old text was hand-written, is printed as
-CHECK. Without --write it only prints.
+CHECK. --live writes the changes beside the new export (its made/ folder): they count from the moment that build is switched
+live (builder/live_build.with_changes), with no code push. --write puts them into the committed tables. Neither: it only prints.
 """
 from __future__ import annotations
 
@@ -107,6 +108,13 @@ def refresh(doc: dict, old: dict[str, dict], new: dict[str, dict], fields: tuple
     return out, log
 
 
+def changes(doc: dict, out: dict, build: str) -> dict:
+    """What `out` holds that `doc` doesn't, in builder/live_build.with_changes' form."""
+    was, now = ({r["id"]: r for r in d["mods"]} for d in (doc, out))
+    return {"build": int(build), "made_by": "tools/refresh_league_mods10.py", "rows": {"mods": {
+        "key": "id", "set": [r for k, r in now.items() if was.get(k) != r], "gone": sorted(set(was) - set(now))}}}
+
+
 TABLES = {"prospero_coins_10.json": (40, (1, 2, 3), ("kind", "name", "group", "lines")),
           "bloodforged_10.json": (30, (2,), ("level", "group", "tags", "lines"))}
 
@@ -115,7 +123,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("old", help="the export the tables stand for now")
     ap.add_argument("new")
-    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--write", action="store_true", help="into builder/data (a commit)")
+    ap.add_argument("--live", action="store_true", help="beside the new export (counts once that build is live)")
     a = ap.parse_args()
     for name, (domain, kinds, fields) in TABLES.items():
         doc = json.loads((DATA / name).read_text(encoding="utf-8"))
@@ -125,7 +134,13 @@ def main() -> int:
         print(f"== {name}: {len(doc['mods'])} rows ({own} exactly as export {a.old} reads) -> {len(out['mods'])}; "
               f"{len(log)} changes")
         print("\n".join(log))
+        if a.live:
+            made = export(a.new) / "made"
+            made.mkdir(exist_ok=True)
+            (made / name).write_text(json.dumps(changes(doc, out, a.new), indent=1, ensure_ascii=False), encoding="utf-8",
+                                     newline="\n")
         if a.write and log:
+            out["_build"] = int(a.new)
             out["_source"] = f"{doc['_source']} REFRESHED from game-{a.new} by tools/refresh_league_mods10.py (REL10)."
             (DATA / name).write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8", newline="\n")
     return 0

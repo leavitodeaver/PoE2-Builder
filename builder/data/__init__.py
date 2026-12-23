@@ -49,8 +49,12 @@ def tree_file_override() -> Path | None:
         return Path(os.environ["POE2_TREE_FILE"])
     if tree_switch():
         from builder.data.tree10 import SOURCE_COMMIT
+        from builder.pob import tree10
 
-        path = DATA_ROOT / f"tree-1_0-{SOURCE_COMMIT[:7]}" / "tree.json"
+        # (REL11) the live build's own tree (an interim one after a patch) where it was converted for the page too
+        path = DATA_ROOT / f"tree-1_0-{tree10.source_10()}" / "tree.json"
+        if not path.exists():
+            path = DATA_ROOT / f"tree-1_0-{SOURCE_COMMIT[:7]}" / "tree.json"
         if not path.exists():
             raise FileNotFoundError(f"no 1.0 tree at {path}; run `python -m builder.data.tree10 <GGG data.json>`")
         return path
@@ -84,7 +88,10 @@ def search_tree_refusal() -> str | None:
 
 def tool_uniques() -> list[dict]:
     """The uniques the tool adds where PoB's list has none (builder/data/tool_uniques.json, with their sources)"""
-    return json.loads(Path(__file__).with_name("tool_uniques.json").read_text(encoding="utf-8"))["uniques"]
+    from builder import live_build
+
+    table = json.loads(Path(__file__).with_name("tool_uniques.json").read_text(encoding="utf-8"))
+    return live_build.with_changes("tool_uniques.json", table)["uniques"]
 
 
 def tool_uniques_for_rules() -> list[dict]:

@@ -11,8 +11,8 @@ for and the new build, so every node the patch didn't touch stays GGG's own:
 `make` prints every changed node, every changed row that is no node of its own (the choices inside a choice node, the class
 versions of a node: GGG's skillOverrides; (REL11, AUDIT111 A67-579) before, a change there was carried nowhere and said
 nowhere), and what it couldn't carry. A link of GGG's export that the new build no longer has is dropped, whenever the game
-dropped it (37084 - 58815 went in the 16 December patch, before the build we compare with). GGG's own export replaces this
-one as soon as it is out: builder/pob/tree10.py names the folder used.
+dropped it (37084 - 58815 went in the 16 December patch, before the build we compare with). The search takes the folder from
+the moment the new build is live (its from_build.txt; builder/pob/tree10.source_10); GGG's own export goes before it.
 """
 from __future__ import annotations
 
@@ -353,6 +353,7 @@ def main() -> int:
     out = tree10.GGG_TREE_DIR / (a.label or f"1.0.1-client-{a.new}")
     out.mkdir(parents=True, exist_ok=True)
     (out / "data.json").write_text(json.dumps(tree, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (out / "from_build.txt").write_text(f"{a.new}\n", encoding="utf-8")  # (builder/pob/tree10.source_10 finds it by this)
     (out / "changes.txt").write_text("\n".join(log) + "\n", encoding="utf-8")
     print("\n".join(log))
     print(f"{len(log)} lines; {out}")
