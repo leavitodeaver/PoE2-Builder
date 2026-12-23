@@ -506,16 +506,25 @@ def anvil_beside(hitters: list[AnvilHitter], life: float, limit: float,
     return anvil_shockwaves(rate if any_hit else strike, up, limit)[0], strike * up
 
 
+def slams_on_anvil(hitters: list[AnvilHitter]) -> float:
+    """(MECHR64, AUDIT108 A67-543, a small OVERCOUNT) the Hits a second the Area Attacks that aren't Strikes land on an anvil
+    beside the boss they are aimed at: they make no shockwave and use up its hit limit. (Whether an Area STRIKE aimed at
+    the boss reaches it is the open question above; a Slam's area is around where it lands.)"""
+    return sum(h.rate for h in hitters if h.area and not h.strike and h.rate > 0)
+
+
 def aimed_at_anvil(hitters: list[AnvilHitter], anvils: float, life: float, limit: float, wave: float,
                    flame: float, spend: float) -> tuple[AnvilHitter | None, float]:
     """(GEMR44) (the Strike worth aiming at the anvil, how many a life): the best of the build's Strikes, each giving a
     shockwave (`wave`) and, while the Slams still `spend` them, a Forged in Flame (worth `flame`), for its own hit on the
     boss (`loss`). One every MOLTEN_GATE s at most (each makes a shockwave). (None, 0) where none pays."""
     best, most, count = None, 0.0, 0.0
+    slams = slams_on_anvil(hitters)
     for h in hitters:
         if not h.strike or h.rate <= 0 or life <= 0 or anvils <= 0:
             continue
-        top = min(limit, life * min(h.rate, 1 / MOLTEN_GATE))
+        pace = min(h.rate, 1 / MOLTEN_GATE)
+        top = pace * min(life, limit / (pace + slams))  # (MECHR64: broken sooner where the Slams hit it too)
         used = min(top, spend / anvils)  # (the Forged in Flame a life the Slams use up)
         for n in (top, used):
             worth = n * (wave - h.loss) + min(n, used) * flame
@@ -545,6 +554,7 @@ def molten_forge_model(anvils: float, life: float, limit: float, hitters: list[A
     aimed, n = aimed_at_anvil(hitters, anvils, life, limit, wave, flame, spend * room)
     added = anvils * n * (wave - aimed.loss) if aimed is not None else 0.0
     share = charged(n)
+    slams = slams_on_anvil(hitters)
     near = [h for h in hitters if h.area]
     beside, beside_hits = anvil_beside(near, life, limit)
     every, every_hits = anvil_beside(hitters, life, limit, any_hit=True)
@@ -581,6 +591,8 @@ def molten_forge_model(anvils: float, life: float, limit: float, hitters: list[A
                   f"Strike alone (the game's text; a Slam only uses up its Hits), at most every {MOLTEN_GATE:g} s. The "
                   f"build's Attacks: {who}. Headline, a Strike hits only what it is aimed at (LOW, the lower reading): "
                   f"{play_how}"
+                  + (f" (your Slams at the boss use up its Hits too, {slams:.2f} a second)" if slams > 0 and aimed is not None
+                     else "")
                   + ("" if counted else "; Molten Forge's group isn't in Full DPS, so its shockwaves aren't counted")
                   + f". Row, an Area Strike aimed at the boss hits the anvil beside it too (the Tempest Bell's reading, "
                     f"R55-2, LOW-MEDIUM): {beside:.2f} shockwaves a life, +{near_dps:.1f} DPS. Row, every Attack Hit "
@@ -5658,6 +5670,9 @@ def lunar_bombardment(build, main, stats: dict, lines: list[dict]) -> tuple[floa
     cap = min(cap, 1.0 / LB_COOLDOWN) if cap > 0 else 1.0 / LB_COOLDOWN
     attack = bool(getattr(main, "attack", None))
     dps = lunar_bombardment_model(total, cap, beam) if attack else 0.0
+    from builder.search import decay_hits  # (MECHR63: its beams a second, for the readers of the build's Attack hits)
+
+    decay_hits.publish(build, "Moonbeam", min(total, cap) if attack else 0.0)
     label = f"{LUNAR_BOMBARDMENT}: Moonbeams on Frenzy Charge gain*"
     basis = (f"each Frenzy Charge the supported skill gains makes your next Attack call a Moonbeam: {total:.3f} gains a "
              f"second ({'; '.join(how) or 'no Frenzy Charge line of the supported skill rated'}), at most its cooldown "
@@ -7146,7 +7161,7 @@ def lunaris_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
                                + (f"; PoB's own {pob:,.1f} DPS entry for the beam taken out" if pob > 0 else "")})
         return mods, notes
     got = {**stats, **build.call("stats", fields=["Speed", "HitChance"])}
-    hits = number(got.get("Speed")) * models.hit_fraction(got) * main_time_share(build, main)
+    hits = number(got.get("Speed")) * models.spread_hits(got) * models.hit_fraction(got) * main_time_share(build, main)
     boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}
     radius = number(row.get("AreaOfEffectRadius")) / 10 or LUNARIS_RADIUS
@@ -7267,7 +7282,7 @@ def rending_dash_for(build, main, texts: list[str]) -> tuple[list[dict], list[di
                 if e.get("name") == "Best Bleed DPS"), default=0.0)
     bleed = best or (0.0 if is_main else number(stats.get("BleedDPS")))
     share = sum(float(m.group(1)) / 100 for t in texts if (m := models.HIT_BLOOD_LOSS.match(t.strip())))
-    hits = 0.0 if is_main else number(stats.get("Speed")) * models.hit_fraction(stats)
+    hits = 0.0 if is_main else number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
     physical = number(stats.get("PhysicalHitAverage")) or number(stats.get("MainHand.PhysicalHitAverage"))
     blood_loss = bleed + share * physical * hits
     dps = rending_dash_loss(pct, consume, blood_loss, uses)

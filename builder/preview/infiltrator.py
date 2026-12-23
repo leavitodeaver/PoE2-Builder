@@ -43,7 +43,12 @@ LORDS_LABYRINTH = "The Lord's Labyrinth"
 # 111%, L20 116%. Taken at level 20 (LOW: the level the node grants it at isn't read here): 120% was an OVERCOUNT of 3%;
 # the 0.30 s cooldown raises the cap (an UNDERCOUNT before). Its ActiveSkillTypes hold no Hazard (it is Triggered by
 # Hazards, not one: the comment below).
-DART_PCT = 116.0
+DART_PCT = 116.0  # (level 20's)
+# (MECHR64, an OVERCOUNT below character level 90) at the level the node grants it (granted_level's shared rule), its
+# baseMultiplier at levels 1-40 (game-27491293 overlay other.lua ReleaseDartsPlayer): 0.75 at 10, 1.02 at 17.
+DART_MULT = (0.4, 0.44, 0.48, 0.53, 0.57, 0.61, 0.65, 0.69, 0.72, 0.75, 0.79, 0.82, 0.86, 0.9, 0.94, 0.98, 1.02, 1.07,
+             1.11, 1.16, 1.21, 1.26, 1.31, 1.37, 1.43, 1.49, 1.55, 1.61, 1.68, 1.75, 1.82, 1.9, 1.98, 2.06, 2.15,
+             2.24, 2.34, 2.43, 2.54, 2.64)
 DART_COOLDOWN = 0.30
 DART_STORED_USES = 6
 DART_PROJECTILES = 4
@@ -761,6 +766,14 @@ def spectral_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
                         f"no boss exception; RE-CHECK at 1.0){ASTERISK}")}])
 
 
+def dart_pct(build: Any) -> tuple[float, int]:
+    """(Dart Traps' Attack Damage %, the level) at the level The Lord's Labyrinth grants them."""
+    from builder.search.granted_level import granted_skill_level
+
+    level = granted_skill_level(int(getattr(getattr(build, "ctx", None), "level", 0) or 0))
+    return round(DART_MULT[min(max(level, 1), len(DART_MULT)) - 1] * 100, 2), level
+
+
 def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """(mods on the main skill, notes) for The Lord's Labyrinth's Dart Traps (see above)."""
     from builder.search import models
@@ -777,7 +790,8 @@ def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
     total, parts, groups = detonations(build, main, stats)
     recovery, rec_how = recovery_ratio(build, groups)
     darts = darts_per_use(uses, total, recovery=recovery)
-    k = darts * DART_PCT / own if own > 0 else 0.0
+    pct, dart_level = dart_pct(build)
+    k = darts * pct / own if own > 0 else 0.0
     if k <= 0:
         return [], [{"label": label, "value": 0, "confidence": "LOW",
                      "basis": (f"Dart Traps fire when one of the build's Hazards detonates, and {main.name}'s build "
@@ -785,13 +799,13 @@ def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                f"Brambles ...): 0. Row: a Hazard skill beside it fires them{ASTERISK}"),
                      "play": (f"Add a Hazard skill (a trap, Caltrops, Spearfield ...) beside {main.name}: each "
                               f"detonation fires Dart Traps{ASTERISK}")}]
-    every = darts_per_use(uses, total, DART_PROJECTILES, recovery) * DART_PCT / own
+    every = darts_per_use(uses, total, DART_PROJECTILES, recovery) * pct / own
     return ([models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * k, main.name), 1 + darts)],
             [{"label": label, "value": f"x{1 + k:.2f}", "confidence": "LOW",
               "basis": (f"each detonation of the build's Hazards ({'; '.join(parts)}: {total:.3f}/s) Triggers Dart "
                         f"Traps, at most {recovery / DART_COOLDOWN:.2f} a second (its {DART_COOLDOWN:g} s cooldown x {recovery:.2f} "
                         f"recovery: {rec_how}): {darts:.2f} dart(s) on the boss a {main.name} use, one of its 4 (the "
-                        f"Projectile group rule), each {DART_PCT:g}% against {main.name}'s {own:g}% (the same weapon and "
+                        f"Projectile group rule), each {pct:g}% (granted at level {dart_level}) against {main.name}'s {own:g}% (the same weapon and "
                         f"modifiers taken to apply, LOW): x{1 + k:.2f}. Rows: all 4 darts x{1 + every:.2f}; a side "
                         f"Hazard skill's use taken to set off one Hazard on the boss (a lower bound); its Poison and "
                         f"Maim not counted (an UNDERCOUNT). Official node text (RESEARCH103); RE-CHECK at "

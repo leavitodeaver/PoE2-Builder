@@ -822,11 +822,17 @@ def _tags(build: Any, name: str) -> set[str]:
 
 
 def chariot_rate(hits: float, glory_flat: float, glory_inc: float, use_time: float,
-                 power: float) -> tuple[float, float]:
+                 power: float, side: float = 0.0, uses: float | None = None) -> tuple[float, float]:
     """(Chariot uses a second, Glory a second): 100% of the boss's Monster Power a hit, 50% less from a Unique, scaled
     by 'increased Glory generation'; plus the build's flat Glory lines (a second, for each Glory skill); 100 Glory a
-    use. Its time is taken from the fight: uses = glory / (100 + glory x use_time)."""
-    glory = max(0.0, hits) * CHARIOT_POWER_SHARE * power * max(0.0, 1 + glory_inc / 100) + max(0.0, glory_flat)
+    use. Its time is taken from the fight: uses = glory / (100 + glory x use_time).
+    (MECHR64, an OVERCOUNT above 2 hits a second) KeywordPopups Glory: "each Skill can only generate Glory once every 0.5
+    seconds per monster", which every other Glory reader keeps (models.merged_gains): the main's `hits` a second in its
+    `uses` a second (default: one a hit), and `side`, the build's other Attacks' hits a second (an UNDERCOUNT before)."""
+    from builder.search import models
+
+    gains = models.merged_gains(max(0.0, hits), max(0.0, hits if uses is None else uses), side)
+    glory = gains * CHARIOT_POWER_SHARE * power * max(0.0, 1 + glory_inc / 100) + max(0.0, glory_flat)
     if glory <= 0:
         return 0.0, 0.0
     return glory / (CHARIOT_GLORY + glory * max(0.0, use_time)), glory
@@ -874,8 +880,22 @@ def chariot_spend(build: Any, main_name: str | None, stats: dict, texts: list[st
     uses = models.number(models.at_main_share(stats).get("Speed"))
     hits = uses * chance if "attack" in _tags(build, main_name) else 0.0
     use_time = CHARIOT_TIME  # (RECHECK2: the 1.0 data's fixed 500 ms; was one attack time + CHARIOT_ADDED_TIME)
-    charges, per_s = chariot_rate(hits, glory["flat"], glory["inc"], use_time, models.UNIQUE_MONSTER_POWER)
-    return {"uses": charges, "per_s": per_s, "use_time": use_time, "hits": hits, "glory": glory}
+    side = chariot_side_hits(build, main_name)
+    charges, per_s = chariot_rate(hits, glory["flat"], glory["inc"], use_time, models.UNIQUE_MONSTER_POWER,
+                                  sum(h for _n, h in side), uses)
+    return {"uses": charges, "per_s": per_s, "use_time": use_time, "hits": hits, "glory": glory, "side": side}
+
+
+def chariot_side_hits(build: Any, main_name: str) -> list[tuple[str, float]]:
+    """(MECHR64) [(what, hits a second)] of the build's other Attacks on the boss ("Build Glory by Attacking enemies"): the
+    rows every other Glory skill reads (conditions.glory_rows, a round behind), without the Chariot itself (no Glory for a
+    skill while it is active); none for a stand-in build."""
+    from types import SimpleNamespace
+
+    from builder.search import conditions
+
+    return [(r["name"], float(r["hits"])) for r in conditions.glory_rows(build, SimpleNamespace(name=main_name))
+            if r.get("attack") and r["name"] != CHARIOT_NAME]
 
 
 def glory_consumed(build: Any, main_name: str | None = None, stats: dict | None = None) -> float:
@@ -1011,7 +1031,11 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         added += dps
         notes.append({"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"100 Glory a charge: {per_s:.2f} Glory a second ({hits:.2f} Attack hits a second on the "
-                                f"boss x 100% of its {models.UNIQUE_MONSTER_POWER:g} Power x 50% less from a Unique"
+                                f"boss"
+                                + ("; the build's other Attacks: " + ", ".join(f"{n} {h:.2f}" for n, h in spend["side"])
+                                   if spend.get("side") else "")
+                                + f"; at most one gain every {models.GLORY_GAIN_EVERY:g} s (KeywordPopups Glory); each "
+                                f"x 100% of its {models.UNIQUE_MONSTER_POWER:g} Power x 50% less from a Unique"
                                 f"{inc_said}"
                                 f" + {glory['flat']:.2f} a second from the build's Glory lines), {chariot_uses:.3f} "
                                 f"charges a second, each one hit: {charge_how}; and "
@@ -1028,13 +1052,17 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     # Honourbound, Oathsworn (valour.honourbound_cycle: the one reading, A67-68 (a))
     consumed = chariot_uses * CHARIOT_GLORY  # (= glory_consumed(build, main.name, stats): one reading, A67-74)
     if "Honourbound" in have:
-        strikes = uses if "strike" in tags else 0.0
+        from builder.search import follow_ups
+
+        side, side_how = follow_ups.side_strikes(build)  # (MECHR65: a side Strike spends Valour and makes a Wave too)
+        strikes = (uses if "strike" in tags else 0.0) + side
         gain, most, fill, held = valour.honourbound_cycle(texts, strikes, consumed, inside)
         waves = strikes if math.isfinite(held) else 0.0
         cycle = fill + held
         how = ("no Valour source (the boss outside your Presence, no Glory consumed): never" if gain <= 0 else
                f"{gain:.2f} Valour a second fills {most:g} in {fill:.1f} s; " + (
-                   f"then {most / VALOUR_PER_STRIKE:g} Strikes at {strikes:.2f}/s spend it in {held:.1f} s"
+                   f"then {most / VALOUR_PER_STRIKE:g} Strikes at {strikes:.2f}/s "
+                   f"{f'({side_how} beside the main skill) ' if side else ''}spend it in {held:.1f} s"
                    if math.isfinite(held) else "no Strike spends it: Honourbound the rest of the fight"))
         # (R10 NEWD4: the damage from GGG's tree export, 80% at L1, was a GAP) a Wave a Strike while Honourbound, at
         # most one every 0.25 s (its cooldown), the weapon's own hit (the Chariot's route)

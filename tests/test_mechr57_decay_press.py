@@ -14,21 +14,35 @@ def test_without_a_remover_one_press_a_fight_labelled_unverified():
 
 def test_with_a_remover_the_indicator_cadence_is_pressed_and_charged():
     rate, share, how, row = persist_press.dreamers_wrath_press(1000.0, 538.0, 20, 0.4, 80.0, removers=("Soulrend",))
-    assert rate == pytest.approx(0.5)  # 538 Decay a second / the 1076 mark at level 20
-    assert share == pytest.approx(0.2)
-    assert "Soulrend" in how and "not a cap" in how
+    # 538 Decay a second fill the 1076 mark at level 20 in 2 s, after the 1 s of immunity the last press left (MECHR65)
+    assert rate == pytest.approx(1 / 3)
+    assert share == pytest.approx(0.4 / 3)
+    assert "Soulrend" in how and "not a cap" in how and "1 s of immunity" in how
     assert "one 0.40 s press a fight" in row and "losing the Decay the remover eats" in row
 
 
 def test_the_switch_and_a_level_1_mark():
     rate = persist_press.dreamers_wrath_press(1000.0, 41.0, 1, 0.4, 80.0, removers=("Soul Extraction",))[0]
-    assert rate == pytest.approx(1.0)  # (41 at level 1)
+    assert rate == pytest.approx(0.5)  # (41 at level 1: a second to fill, a second immune)
     persist_press.REMOVER_CADENCE = False
     try:
         assert persist_press.dreamers_wrath_press(1000.0, 41.0, 1, 0.4, 80.0, removers=("Soul Extraction",))[0] == (
             pytest.approx(1 / 80))
     finally:
         persist_press.REMOVER_CADENCE = True
+
+
+def test_each_press_loses_the_decay_of_its_second_of_immunity(monkeypatch):
+    """MECHR65, an OVERCOUNT: "Consuming a Debuff on an enemy causes the enemy to be immune to that Debuff for 1 second"."""
+    kept, how = persist_press.decay_kept(1 / 3, ("Soulrend",))
+    assert kept == pytest.approx(2 / 3) and "33% of the Decay inflicted is lost" in how
+    # what the presses explode is one mark a press: 1076 / 3 s
+    assert 538.0 * kept == pytest.approx(1076 / 3)
+    # one press a fight, before the kill: nothing after it to lose
+    assert persist_press.decay_kept(1 / 80, ()) == (1.0, "") and persist_press.decay_kept(0.0, ("Soulrend",)) == (1.0, "")
+    monkeypatch.setattr(persist_press, "DECAY_IMMUNE", False)
+    assert persist_press.decay_kept(1 / 3, ("Soulrend",)) == (1.0, "")
+    assert persist_press.dreamers_wrath_press(1000.0, 538.0, 20, 0.4, 80.0, removers=("Soulrend",))[0] == pytest.approx(0.5)
 
 
 class _B:

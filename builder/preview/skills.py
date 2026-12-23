@@ -70,6 +70,12 @@ HELPER_SKILLS = {"Shade Dash": "Shadow Assault",  # (a hidden helper skill: the 
                  # (MECHR25, RESEARCH124 U4: Viper Strike's InbuiltTrigger burst, only on a dash or an Ambush-Empowered
                  # attack; mechr1.virulent_burst_note counts it for the main, a side group's entry 0: an UNDERCOUNT where
                  # a side Viper Strike dashes or Ambushes, named)
+                 # (MECHR64, an OVERCOUNT: POE2T37151, Intimidate ticked, 50.98 -> 82.33 DPS) PoB scores the triggered
+                 # Shockwave nonstop; intimidate.py counts the Empowered attacks' (2 a Warcry at the boss's 20 Power)
+                 "Shockwave": "Intimidate",
+                 # (MECHR64, an OVERCOUNT: POE2T37152, 98.36 -> 141.74 DPS) the support's hidden blast, nonstop in PoB;
+                 # supports.py counts one a Shade that dies
+                 "Shade Explosion": "Volatile Shades",
                  "Virulent Burst": "Viper Strike"}  # (its Engulf note, POE2T31233; Duplicity / Null Trap: see GRASP_MAKERS)
 SEETHING_HELPER = "Floating Sword Projectile"  # (seething_model handles it in any group)
 GRASP = "Grasp of Darkness"  # (1.0 EngulfedInDarknessPlayer, hidden; granted by these gems)
@@ -156,6 +162,25 @@ def extraction_more(share: float, backstab: float | None = None) -> float:
     L11 181 / 121) on `share` of uses."""
     ratio = EXTRACTION_BACKSTAB_PCT / EXTRACTION_PCT if backstab is None else backstab
     return EXTRACTION_HITS + share * ratio
+
+
+def null_trap_worth(engulfs: float, throws: float, seconds: float, uses: float, back_r: float, boom_r: float,
+                    paid=lambda uses, thrown: 1.0) -> tuple[bool, float, str]:
+    """(MECHR64, A67-544) (are Null Trap's `throws` a second worth their time to a Shadow Extraction main, the share of the
+    fight they take, how): its damage a second over PoB's one hit, two hits, the Backstabs and the explosions their Consumes
+    set off, at `uses` a second and the build's `engulfs` (the throws' among them), against the same without the throws.
+    (MECHR65, A67-551) `paid`(uses, thrown): the share of those uses the Mana pays (duplicity.extraction_paid)."""
+    busy = min(max(throws * seconds, 0.0), 1.0)
+
+    def worth(engulfs: float, left: float, thrown: bool) -> float:
+        left *= paid(uses * left, thrown)
+        share = backstab_share(engulfs, uses * left)
+        return left * (extraction_more(share, back_r) + share * boom_r)
+    with_it, without = worth(engulfs, 1.0 - busy, True), worth(engulfs - throws, 1.0, False)
+    return with_it > without, busy, (f"x{with_it:.2f} of its one hit with {throws:.3f} throws a second at {seconds:.2f} s each "
+                                     f"({busy:.1%} of the fight), x{without:.2f} without them")
+
+
 IMMOBILISE = {"freeze", "electrocute", "pin", "stun"}
 
 
@@ -205,8 +230,14 @@ def helper_side_notes(build: Any, done: dict) -> list[dict]:
                                      if helper == GRASP else "")
                                   + (". It fires only on a dash or an Ambush-Empowered attack (1.0 text): counted for "
                                      "a Viper Strike main by its own note; beside the main, 0 (LOW)"
-                                     if helper == "Virulent Burst" else "") + ASTERISK),
-                        "play": f"Make {parent} the main skill to have its {helper} counted{ASTERISK}"})
+                                     if helper == "Virulent Burst" else "")
+                                  + (". It fires once for each Shade that dies: supports.py's note counts them"
+                                     if helper == "Shade Explosion" else "")
+                                  + (". It fires only on the Melee Attacks Intimidate Empowers: intimidate.py's note counts "
+                                     "the main skill's" if helper == "Shockwave" else "") + ASTERISK),
+                        "play": (f"Warcry Intimidate next to the boss and attack{ASTERISK}" if helper == "Shockwave" else
+                                 f"Make Shades beside the boss: each explodes as it dies{ASTERISK}" if helper == "Shade Explosion" else
+                                 f"Make {parent} the main skill to have its {helper} counted{ASTERISK}")})
     # (GEMR39, RESEARCH130 Q4, an OVERCOUNT; real PoB POE2T35077) PoB scores Duplicity ITSELF as an attack in Full DPS
     # (29.1 DPS at gem 20 beside a Viper Strike, 1.21 uses a second; 14.7 as a main, GEMR38's POE2T35069), and the press
     # scale kept that at the chosen press rate. The game deals no hit on the press (a held bait stance: Channel; its one
@@ -433,7 +464,8 @@ def side_engulf_darkness(build: Any, name: str | None, stats: dict) -> tuple[flo
     if core is None:
         return x_booms, x_gain, x_part
     hits = models.number(models.at_main_share(stats).get("Speed")) * models.hit_fraction(stats)
-    impales = hits * min(models.number(stats.get("LedgerImpaleChance")), 100.0) / 100 * core["extra"]
+    impales = (hits * min(models.number(stats.get("LedgerImpaleChance")), 100.0) / 100 + dup.side_impales(build)
+               ) * core["extra"]
     gain = core["booms"] * dup.REMNANT_DARKNESS + impales * dup.IMPALE_DARKNESS
     makers = ", ".join(dict.fromkeys(m for m, *_ in core["makers"]))
     how = (f"{makers}: {core['booms']:.3f} Engulf explosions/s x {dup.REMNANT_DARKNESS:g} (Remnants, collected: LOW)"
@@ -469,6 +501,9 @@ def main_extraction_booms(build: Any, main: Any, stats: dict) -> tuple[float, st
     if main is None or main.name != SHADOW_EXTRACTION:
         return 0.0, ""
     uses = models.number(models.at_main_share(stats).get("Speed"))
+    trap, _throws, seconds = _dup().null_trap_unpaid(build)  # (MECHR64: the throws' time, skill_model's own line)
+    if trap is not None:
+        uses *= 1.0 - min(_dup().null_trap_rate(build, trap)[0] * seconds, 1.0)
     engulfs, _parts = engulf_rate_all(build, main, stats)
     booms = uses * backstab_share(engulfs, uses)
     return booms, (f"Shadow Extraction (the main skill) {uses:.3f} uses/s, {engulfs:.3f} Engulfs/s x "
@@ -489,7 +524,7 @@ def duplicity_darkness(build: Any, name: str | None, read: dict, baited: float) 
     if f_how:
         explosions = min(explosions, f * engulfs if name == dup.BLADE_OF_NIGHT else baited * f)
         boom = f"{boom or 'none'}; {f_how}"
-    gain, gained = dup.darkness_gain(read, name, baited * f, explosions)
+    gain, gained = dup.darkness_gain(read, name, baited * f, explosions, dup.side_impales(build))
     return explosions, boom, gain, gained
 
 
@@ -562,10 +597,11 @@ def side_shade_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], fl
 
 def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods on the main skill, notes, added DPS beside it) for the main skill's 1.0 parts above."""
-    from builder.search import models
+    from builder.search import models, press_charge
 
     if main is None:
         return [], [], 0.0
+    _dup().set_throws(build, None)  # (MECHR64: duplicity.THROWS)
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
     uses = models.number(models.at_main_share(stats).get("Speed"))
     mods: list[dict] = []
@@ -642,9 +678,31 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     elif main.name == SHADOW_EXTRACTION:  # (NEWS1, AUDIT67 A67-7: two hits of 122% a use, never one of 244%)
         from builder.preview import duplicity as dup
 
+        back_r, boom_r, lvl_how = extraction_ratios(build)  # (MECHR17, A67-407 a: the build's gem levels)
+        trap, throws, seconds = dup.null_trap_unpaid(build)  # (MECHR64, A67-544: duplicity.null_trap_unpaid's note)
+        if trap is not None and throws > 0 and seconds > 0:
+            spend = throws * dup.throw_cost(build, trap)  # (MECHR65, A67-551: duplicity.MANA_PAY's note)
+            asked = dup.extraction_asked(build, stats, uses)
+            thrown, busy, worth_how = null_trap_worth(
+                engulf_rate_all(build, main, stats)[0], throws, seconds, asked, back_r, boom_r,
+                lambda n, on: dup.extraction_paid(build, n, spend if on else 0.0))
+            paid = dup.extraction_paid(build, asked * (1.0 - busy if thrown else 1.0), spend if thrown else 0.0)
+            dup.set_throws(build, throws if thrown else 0.0)
+            if thrown:
+                press_charge.note(build, dup.NULL_TRAP, throws, "Shadow Extraction's model, for its Engulfs")
+                mods.append({**models.raw_mod("DPS", "MORE", -100.0 * busy, main.name),
+                             models.PLAYER_TIME_KEY: "Null Trap's throws"})
+                uses *= 1.0 - busy
+            notes.append({"label": f"Null Trap thrown for Shadow Extraction's Engulfs{ASTERISK}",
+                          "value": f"{busy:.1%} of your time" if thrown else "not thrown", "confidence": "MEDIUM",
+                          "basis": (f"Shadow Extraction does {worth_how}. The trap's group is outside Full DPS, so its own "
+                                    f"damage isn't counted; its throws' time and Mana are (A67-544: before, neither), and "
+                                    f"both are weighed in the choice (Mana for {paid:.0%} of the uses it has time for)"
+                                    f"{ASTERISK}"),
+                          "play": (f"Throw Null Trap each time it's ready: {throws:.3f} a second{ASTERISK}" if thrown else
+                                   f"Don't throw Null Trap here: Shadow Extraction alone does more{ASTERISK}")})
         engulfs, sources = engulf_rate_all(build, main, stats)  # (MECHR16: plus the dagger mod's Engulfs)
         share = backstab_share(engulfs, uses)
-        back_r, boom_r, lvl_how = extraction_ratios(build)  # (MECHR17, A67-407 a: the build's gem levels)
         k = extraction_more(share, back_r)
         mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name),
                                              EXTRACTION_HITS + share))

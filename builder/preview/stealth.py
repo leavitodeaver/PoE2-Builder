@@ -746,7 +746,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         if extra and used <= 0 and speed > 0 and bait.get("hits", 0) > 0:  # (PREVIEW6: why it sits at 0 presses)
             rate = bait["hits"]
             boom, _ = dup.engulf_explosions(read, name, rate)
-            gain, _ = dup.darkness_gain(read, name, rate, boom)
+            gain, _ = dup.darkness_gain(read, name, rate, boom, dup.side_impales(build))
             cycle = 1 / rate + 1 / speed
             dark = min(DARKNESS_MAX, DARKNESS_ON_STEALTH * _concealed(baiter) + gain * cycle)
             more, _, _ = ambush_more(1 / cycle, uses, dark, 0)

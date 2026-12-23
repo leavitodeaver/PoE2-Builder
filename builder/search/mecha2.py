@@ -427,7 +427,7 @@ def ignites_a_second(stats: dict) -> tuple[float, str]:
     from builder.search import conditions
 
     main = models.at_main_share(stats)
-    hits = number(main.get("Speed")) * min(number(main.get("HitChance")) or 100.0, 100.0) / 100.0
+    hits = number(main.get("Speed")) * models.spread_hits(main) * min(number(main.get("HitChance")) or 100.0, 100.0) / 100.0
     chance = min(number(stats.get("IgniteChancePerHit")) / 100.0, 1.0)
     others = [o for o in (stats.get("_ailment_others") or {}).get("Ignite") or () if o[1] > 0 and o[2] > 0]
     extra = sum(h * c for _, h, c, _ in others)

@@ -70,10 +70,11 @@ def test_starborn_onslaught_counts_chills_and_shows_the_freezes_only_reading():
 
 def test_a_glory_skills_own_hits_never_feed_it():
     """(MECHC56; KeywordPopups Glory: "You cannot gain Glory for a Skill while any instance of that Skill is active")
-    Apocalypse's disasters and Chayula's Will come while their buff is up, and rows in the skill's own group too."""
+    Apocalypse's disasters come while their buff is up, and rows in the skill's own group too. (MECHR63, RESEARCH88 R88-7:
+    Chayula's Will outlives its buff, so its tornadoes do refill Archon of Chayula's Glory once it ends.)"""
     disasters = [row("Hailstorm", 2.0, 7, types=["Cold"]), row("Meteor", 0.2, 7, types=["Fire"])]
     assert uses("Apocalypse", {**PHYS, models.GLORY_ROWS: disasters}) == 0.0
-    assert uses("Archon of Chayula", {**PHYS, models.GLORY_ROWS: [row("Chayula's Will", 1.0, 8, types=["Chaos"])]}) == 0.0
+    assert uses("Archon of Chayula", {**PHYS, models.GLORY_ROWS: [row("Chayula's Will", 1.0, 8, types=["Chaos"])]}) > 0
     granted = [row("Volcanic Eruption", 1.0, 9, types=["Fire"], ignite=1.0)]
     cry = [models.Skill(name="Ancestral Cry", group=9)]
     assert uses("Ancestral Cry", {**PHYS, models.GLORY_ROWS: granted}, cry) == 0.0

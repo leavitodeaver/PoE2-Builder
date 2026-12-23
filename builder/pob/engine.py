@@ -125,7 +125,8 @@ PASSING_READS = frozenset({"activeSkills", "useRates", "attributeNodes", "equipp
                            "wildwoodSlots",  # (R10 UNIQ10: a read)
                            *("facts", "summary", "flaskData", "poba1AttackSpeedMods", "rageFloor", "multiplierLines",
                              "shockMagnitude", "flammabilityMagnitude", "cursesInflicted", "enemyResists",
-                             "radiusJewels", "setRates", "minionTypes", "grantedAttackHit")})  # (PERF186, below)
+                             "radiusJewels", "setRates", "minionTypes", "grantedAttackHit",
+                             "flatHitOf")})  # (PERF186, below; MECHR65: flatHitOf puts all back, as setRates)
 # (PERF186, 18 Dec 2026) Inside one Assumptions.apply the models asked PoB ~520 questions, ~175 of them reaching PoB, and
 # a third of those (run1: 59 of 174 at rest; 15,148 of 39,555 over a fresh score, 11.4 s of its 143.5 s) came back
 # byte-identical to an answer already given in the same apply: groups, stats, sourceLines, getConfig and activeSkills

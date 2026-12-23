@@ -71,7 +71,20 @@ def level_ratio(level: float) -> float:
     return CONTAGION_CURVE[at - 1] / CONTAGION_CURVE[SHOWN_LEVEL - 1]
 
 
-def _gem_level(group: dict | None, name: str, default: float = 20.0) -> float:
+def _gem_level(group: dict | None, name: str, default: float = 20.0, build: Any = None) -> float:
+    """The level of `name`'s gem in `group`. (MECHR66, an UNDERCOUNT) With `build`, PoB's own for that group's copy (the
+    bridge's activeSkills gemLevel: the build's "+N to Level of all ... Skills" lines applied), as GEMR39's readers take it: the
+    Decay sources, the removers and Herald of Chayula read the bare gem's."""
+    if build is not None and group is not None:
+        from builder.search import models
+
+        try:
+            level = max((models.number(r.get("gemLevel")) for r in build.call("activeSkills")["skills"]
+                         if r.get("name") == name and r.get("group") == group.get("index")), default=0.0)
+        except Exception:  # noqa: BLE001 (a stand-in build: the gem's own)
+            level = 0.0
+        if level > 0:
+            return level
     for gem in (group or {}).get("gems") or []:
         if gem.get("name") == name:
             return float(gem.get("level") or default)
@@ -112,7 +125,7 @@ def decay_sources(build: Any) -> tuple[list[tuple[str, float, float]], list[str]
             # notes' ends, which hold no Essence Drain. Profane Decay stays out: its rate is MECH's support_dots', said.)
             if name not in models.DECAY_PER_MINUTE_LEVELS_10 or name == models.PROFANE_DECAY:
                 continue
-            level = _gem_level(group, name)
+            level = _gem_level(group, name, build=build)
             per = models.decay_per_second_10(name, level)
             support_more = decay_support_more(group)  # (GEMR30: the Decay support's 100% more Decay inflicted)
             per *= support_more
@@ -166,7 +179,7 @@ def decay_remover_drains(build: Any, skip: tuple = ()) -> tuple[list[tuple[str, 
             table = REMOVED_PER_MINUTE_10.get(name)
             if not table:
                 continue
-            level = _gem_level(group, name)
+            level = _gem_level(group, name, build=build)
             per = table[min(max(int(round(level)), 1), len(table)) - 1] / 60.0
             uses, row = assumptions._skill_hits(build, group, at, press, per_hit=False)
             if name == SOULREND:
@@ -238,13 +251,20 @@ def soul_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
 
     if main is None or getattr(main, "name", None) != SOUL_EXTRACTION or not rules10.on():
         return [], [], 0.0
-    level = _gem_level(build.main_group(), SOUL_EXTRACTION)
+    level = _gem_level(build.main_group(), SOUL_EXTRACTION, build=build)
     ratio = level_ratio(level)
     base, bonus, removed = soul_per_second_10(level)  # (RECHECK4: the 1.0 data; poe2db's card is the row below)
     try:
         sources, how = decay_sources(build)
     except Exception as error:  # (said in the row, not silent)
         sources, how = [], [f"the build's Decay sources not read ({type(error).__name__})"]
+    # (MECHR66, a small OVERCOUNT; MECHR65's named gap) Dreamer's Wrath pressed beside the channel leaves the boss immune to
+    # Decay for a second a press (persist_press.decay_kept's note): that second's Decay never lands, for this skill either.
+    from builder.search import persist_press
+
+    kept, kept_how = persist_press.decay_kept(persist_press.rate_of(build, persist_press.DREAMERS_WRATH), (SOUL_EXTRACTION,))
+    if kept < 1.0:
+        sources, how = [(n, r * kept, u) for n, r, u in sources], [*how, f"Dreamer's Wrath beside it: {kept_how}"]
     share, share_how = models.decay_on_target(sources, removed)
     more = bonus * share / base if base > 0 else 0.0
     mods = [models.raw_mod("Damage", "MORE", round(100 * more, 3), main.name, tag="SoulExtraction")] if more > 0 else []

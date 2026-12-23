@@ -5,6 +5,12 @@ import pytest
 from builder.search import bosses, models
 
 
+@pytest.fixture(autouse=True)
+def _rules_0_5(monkeypatch):
+    """JEWEL19's numbers are 0.5's 5 Pustules; 1.0's 4 are test_mechd23's (MECHR65)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
 def test_impacts_a_use_rise_with_boss_radius_and_never_pass_one():
     radii = [0.0, 0.3, 0.4, 0.5, 0.6, 1.0, 1.1, 2.0, 5.0]
     hits = [models.pustule_impacts(5, r) for r in radii]

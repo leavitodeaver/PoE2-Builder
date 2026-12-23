@@ -267,6 +267,15 @@ FIRE_INFUSION_MAX = re.compile(r"^\+?(\d+) to maximum (?:number of Elemental Inf
 INFUSION_BASE_MAX, NGAMAHU_SPIRIT_SECONDS, NGAMAHU_SPIRITS = 3, 12.0, "Spirits of Ngamahu"
 
 
+def spirits_held(lines, boosted_hits: float) -> tuple[float, str]:
+    """(Spirits of Ngamahu up on average, how) from the build's Ancestrally Boosted Fire Spell Hits a second."""
+    limit = INFUSION_BASE_MAX + sum(int(m.group(1)) for t in lines if (m := FIRE_INFUSION_MAX.match((t or "").strip())))
+    rate = max(number(boosted_hits), 0.0)
+    held = min(float(limit), rate * NGAMAHU_SPIRIT_SECONDS)
+    return held, (f"{rate:.2f} Ancestrally Boosted Fire Spell Hits a second x {NGAMAHU_SPIRIT_SECONDS:g} s, at most your "
+                  f"{limit} maximum Fire Infusions: {held:.2f} Spirits of Ngamahu")
+
+
 def ngamahu_spirits(lines, skill_names, boosted_hits: float) -> tuple[float, float, str]:
     """(Ancestral Boost's increased effect in %, Spirits held, how) for Ashcaller's per-Spirit line (the note above)."""
     per = sum(float(m.group(1)) for t in lines if (m := NGAMAHU_EFFECT.match((t or "").strip())))
@@ -274,12 +283,9 @@ def ngamahu_spirits(lines, skill_names, boosted_hits: float) -> tuple[float, flo
         return 0.0, 0.0, ""
     if NGAMAHU_SPIRITS not in set(skill_names or ()):
         return 0.0, 0.0, f"{NGAMAHU_SPIRITS} isn't an enabled skill of the build, so no Spirit is summoned: 0"
-    limit = INFUSION_BASE_MAX + sum(int(m.group(1)) for t in lines if (m := FIRE_INFUSION_MAX.match((t or "").strip())))
-    rate = max(number(boosted_hits), 0.0)
-    held = min(float(limit), rate * NGAMAHU_SPIRIT_SECONDS)
-    how = (f"{rate:.2f} Ancestrally Boosted Fire Spell Hits a second x {NGAMAHU_SPIRIT_SECONDS:g} s, at most your "
-           f"{limit} maximum Fire Infusions: {held:.2f} Spirits of Ngamahu x {per:g}% = +{per * held:.0f}% Ancestral "
-           "Boost effect" + ("" if rate > 0 else " (no Boosted cast: 0, no flat rate)"))
+    held, how = spirits_held(lines, boosted_hits)
+    how += (f" x {per:g}% = +{per * held:.0f}% Ancestral "
+            "Boost effect" + ("" if number(boosted_hits) > 0 else " (no Boosted cast: 0, no flat rate)"))
     return per * held, held, how
 
 

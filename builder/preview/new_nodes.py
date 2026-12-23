@@ -593,87 +593,46 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
             notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                           "basis": f"it sacrifices your Keeper of the Flame (Order of the Keepers), not taken: 0{ASTERISK}"})
     if "Herald of the Dreamer" in have:
-        attack = bool(getattr(main, "attack", False)) and "herald" not in str(getattr(main, "name", "")).lower()
-        hits = models.hits_per_second(models.at_main_share(stats)) if attack else 0.0
+        # (MECHR63, an UNDERCOUNT of THE USER's build as the site runs it: the MAIN skill's hits alone were counted here,
+        # and assumptions.herald_of_chayula_gem, which reads the build's other Attacks too, stood down for this passive)
+        # ONE reader of the hits (search/decay_hits.attack_hits) for both; the explosions are that function's alone.
+        # Here: the Decay as a source for Soul Extraction's reader (models.decay_on_target).
+        from builder.search import decay_hits
+
+        try:
+            # (MECHR64, an OVERCOUNT of the Decay for Soul Extraction: 1.22 hits a second on THE USER's build) without the
+            # Herald's own group, as the gem's reader: its Dreamer's Wrath is pressed about once a fight and priced there
+            own = tuple(g["index"] for g in build.groups() if g.get("enabled", True)
+                        and any(x.get("name") == models.HERALD_OF_CHAYULA for x in g.get("gems") or []))
+            hits, herald_main, side = decay_hits.attack_hits(build, main, own)
+        except Exception:  # noqa: BLE001 (a stand-in build with no skill rows: the main skill's hits alone)
+            attack = bool(getattr(main, "attack", False))
+            herald_main = "herald" in str(getattr(main, "name", "")).lower()
+            hits, side = (models.hits_per_second(models.at_main_share(stats)) if attack else 0.0), []
+        hits = 0.0 if herald_main else hits
+        landed = hits + sum(h for _n, h in side)
         # (RECHECK2B A80-14) the granted Herald's level by the character's (PoB's tree-granted rule; unknown: 20)
         char_level = int(models.number(getattr(getattr(build, "ctx", None), "level", 0)) or 0)
         herald_level = models.granted_level_10(char_level)
         per_hit = models.decay_from_hits("Herald of Chayula", 1.0, herald_level)
-        decay = models.decay_from_hits("Herald of Chayula", hits, herald_level)
+        decay = models.decay_from_hits("Herald of Chayula", landed, herald_level)
         if decay > 0:
             build.decay_sources.append(("Herald of Chayula", decay, 1.0))
+        others = ", ".join(f"{n} {h:.2f}" for n, h in side)
         notes.append({"label": f"Herald of Chayula: Decay on the boss{ASTERISK}", "value": f"{decay:,.1f} Decay a second",
                       "confidence": "MEDIUM",
                       "basis": (f"{per_hit:g} Decay per non-Herald Attack Hit (the granted Herald of Chayula at level "
                                 f"{herald_level} (character level {char_level or 'unknown: 20 taken'}, PoB's granted-skill "
                                 f"rule); the 1.0 files' resolved amount, 4 at L1 to 108 at L20; poe2db's '10' is a "
                                 f"display stat: AUDIT80 A80-14): {main.name} "
-                                + (f"lands {hits:.2f} Attack hits a second on the boss" if attack else
-                                   "isn't a non-Herald Attack: 0")
-                                + ". Only the main skill's hits are counted: the build's other attacks' hits on the "
-                                  "boss also inflict it (line 786: any non-Herald Attack Hit), not added (an "
-                                  "UNDERCOUNT, AUDIT70). A Decay source for models.decay_on_target "
-                                  "(models.DECAY_PER_HIT_10): Soul Extraction and Dreamer's Wrath (below) read it"
-                                  f"{ASTERISK}"),
+                                + (f"lands {hits:.2f} Attack hits a second on the boss" if hits > 0 else
+                                   "lands no non-Herald Attack hits")
+                                + (f"; the build's other Attacks: {others}" if side else "")
+                                + ". Before the build's increased Decay inflicted. A Decay source for "
+                                  "models.decay_on_target (Soul Extraction); Dreamer's Wrath's explosions read the same "
+                                  f"hits in their own row{ASTERISK}"),
                       "play": (f"Hit the boss with your attacks while Herald of Chayula is up: {decay:,.0f} Decay a "
                                f"second for your Decay skills{ASTERISK}" if decay > 0 else "")})
-        # (R10 NEWD4; was a GAP, "numbers MISSING") Dreamer's Wrath, a tab of the granted Herald of Chayula on GGG's 1.0.0
-        # preview tree export (73854d1, node 34817; 1.0 PREVIEW: subject to change): "Causes Herald of Chayula to Explode
-        # on Decayed target" (no Killing Blow needed), the Explosion "Deals 1 Chaos damage per Decay Consumed" at the
-        # card's level 4, "not based on Weapon Damage"; "Explosions cause further explosions when Hitting Decayed targets,
-        # up to 20 times". Best judgment (LOW, RE-CHECK at 1.0): every Decay the boss gets from the build's own sources
-        # (soul.decay_sources: the Herald's hits, Contagion, Profane Ritual) is consumed once by an explosion, at
-        # poe2db's level-20 13 Chaos per Decay (R103-4, the module's level), through the boss's Chaos resistance; the
-        # further explosions consume Decay already consumed: none on a lone boss.
-        # (R10 NEWD5, AUDIT75 A67-120, an OVERCOUNT fixed) The Herald explodes off the build's non-Herald ATTACK hits
-        # (Monk3 card, node 34817: "when your Attacks land Killing Blows ... These explosions can also be caused before
-        # a target is killed by using Dreamer's Wrath"): with no attack hits on the boss (a spell main: Contagion's or
-        # Profane Ritual's Decay sits there unexploded) 0. The build's other attacks' hits would set it off too: not
-        # read (the main's hits only, an UNDERCOUNT, the Decay row's). One Decay pool with Soul Extraction: soul_model
-        # scores only a Soul Extraction MAIN, a Spell (soul.py's gate), so with it the main lands no attack hits and
-        # the explosions are 0 here: the two never both read the same supply in one score.
-        from builder.preview.soul import decay_sources
-
-        if hits > 0:
-            try:
-                sources, _ = decay_sources(build)
-            except Exception:
-                sources = [("Herald of Chayula", decay, 1.0)]
-        else:
-            sources = []
-        split_how = ""
-        if sources:  # (MECHR58 row 1, an OVERCOUNT: a Decay remover pressed beside the explosions eats part first)
-            from builder.preview.soul import decay_after_removers
-
-            sources, split_how = decay_after_removers(build, sources)
-        fed = sum(rate * up for _n, rate, up in sources)
-        resist = _config(build, "enemyChaosResist")
-        wrath = WRATH_PER_DECAY * fed * (1 - resist / 100)
-        added += wrath
-        notes.append({"label": f"Herald of Chayula: Dreamer's Wrath explosions{ASTERISK}", "value": f"{wrath:,.0f} DPS",
-                      "confidence": "LOW",
-                      "basis": ((f"the Herald explodes on the Decayed boss (GGG's tree 73854d1, node 34817's card), "
-                                 f"off your non-Herald Attack hits ({main.name}: {hits:.2f} a second), consuming its "
-                                 f"Decay: {fed:,.1f} Decay a second from the build's sources ("
-                                 + (", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources) or "none")
-                                 + (f"; {split_how}" if split_how else "")
-                                 + f") x {WRATH_PER_DECAY:g} Chaos per Decay (the 1.0 data's constant; poe2db's L20 says "
-                                 f"{WRATH_PER_DECAY_POE2DB:g}) through "
-                                 f"the boss's {resist:g}% Chaos resistance; each Decay consumed once (the up-to-20 "
-                                 f"further explosions find no Decay left on a lone boss: LOW). Rows: at poe2db's "
-                                 f"L20 {WRATH_PER_DECAY_POE2DB:g} a Decay {wrath * WRATH_PER_DECAY_POE2DB:,.0f}. In 1.0 "
-                                 f"the passive explosion needs an Attack Killing Blow (none on a lone boss): the boss's "
-                                 f"explosions come from Dreamer's Wrath presses (0.5 s each; few needed, each consuming "
-                                 f"the whole pool: their time not charged, LOW). Not counted: attack / Chaos damage "
-                                 f"modifiers on the explosion (base only, an UNDERCOUNT). One Decay pool: Soul "
-                                 f"Extraction is scored only as a Spell main, when no attack hit sets the Herald off "
-                                 f"(AUDIT75 A67-120){ASTERISK}") if hits > 0 else
-                                (f"the Herald explodes off your non-Herald Attack hits (node 34817's card): {main.name} "
-                                 f"lands none on the boss, so no explosion consumes the build's Decay (Contagion's, "
-                                 f"Profane Ritual's): 0. The build's other attacks would set it off: not read (an "
-                                 f"UNDERCOUNT for a spell main with side attacks). AUDIT75 A67-120{ASTERISK}")),
-                      "play": (f"Keep hitting the boss with Herald of Chayula up: its Decay explodes "
-                               f"(without Herald 0; with it {wrath:,.0f} DPS){ASTERISK}" if wrath > 0 else "")})
     gaps = {
         "Order of the Keepers": ("a Reviving Companion using socketed Quarterstaff skills (no Mana cost, 20% more Damage "
                                  "per different socketed skill): its skills are a second build the search doesn't make"),
@@ -684,7 +643,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                              "Skill, its Spells cost 50% less and you pay them: GGG's tree 73854d1; poe2db's 30% less "
                              "cast speed / 100 Spirit not on the card): its spells are a second build"),
         "Herald of the Dreamer": ("Herald of Chayula's Killing-Blow explosion (adds only: the boss dies once); its Decay "
-                                  "is a source and Dreamer's Wrath's explosions are counted (the rows above)"),
+                                  "is a source and Dreamer's Wrath's explosions are counted (their own row)"),
         # (R10 NEWD4's "never the boss" came from the card's level-1 cap of 20; RECHECK5B: from gem level 18 the cap is 0,
         # DOMINATE_CHAOS' note: its Curse on the boss is modelled below; the Dominated minions stay a GAP)
         "Dominion of Blood": ("Dominate's Dominated minions: slain monsters fight for you 15 s (limit 12), from the "

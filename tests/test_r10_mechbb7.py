@@ -44,9 +44,10 @@ def test_impact_part_scored_by_its_uses_is_left_alone():
 
 def test_other_mains_are_unchanged():
     storm = models.Skill("Thunderstorm", group=3)
-    mods, notes = models.lingering_main_model(storm, {"Speed": 0.1, "HitTime": 0.35, "Duration": 4.0, **BOSS},
+    mods, notes = models.lingering_main_model(storm, {"Speed": 0.1, "HitTime": 0.5, "Duration": 4.0, **BOSS},
                                               set(), SETS)
-    assert mods[0]["value"] == pytest.approx(100 * (0.4 - 1)) and len(notes) == 1  # (placed_skills' stay, not here)
+    # (placed_skills' stay, not here; MECHR65: its bolts' one hit each 0.7 s on one boss, the second note)
+    assert mods[0]["value"] == pytest.approx(100 * (0.4 * 0.5 / 0.7 - 1), abs=1e-3) and len(notes) == 2
     lance = models.Skill("Storm Lance", group=3)
     assert models.lingering_main_model(lance, {"Speed": 0.1, "HitTime": 0.3, **BOSS}, set(), SETS) == ([], [])
 

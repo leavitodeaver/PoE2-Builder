@@ -17,7 +17,7 @@ def test_dreamers_wrath_is_one_press_a_fight():
     assert share == pytest.approx(0.4 / 80)
     assert "one 0.40 s press a fight" in how and "pool / DPS" in how
     # the indicator row: 1000 Decay a second / 1076 at level 20
-    assert "1076 Decay at gem level 20" in row and "0.929 presses a second" in row
+    assert "1076 Decay at gem level 20" in row and "0.482 presses a second" in row
 
 
 def test_dreamers_wrath_no_press_without_explosions_or_fight():
@@ -27,7 +27,8 @@ def test_dreamers_wrath_no_press_without_explosions_or_fight():
 
 
 def test_indicator_table_is_the_gem_data():
-    assert len(persist_press.DREAMERS_WRATH_INDICATOR) == 20
+    assert len(persist_press.DREAMERS_WRATH_INDICATOR) == 40  # (MECHR66: levels 21-40 too)
+    assert persist_press.DREAMERS_WRATH_INDICATOR[19] == 1076
     assert persist_press.DREAMERS_WRATH_INDICATOR[0] == 41 and persist_press.DREAMERS_WRATH_INDICATOR[14] == 580
 
 

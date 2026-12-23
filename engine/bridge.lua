@@ -2699,6 +2699,10 @@ local function pickStats(output, fields)
 	if fields and output.LedgerNoHit == 1 then
 		picked.LedgerNoHit = 1  -- (R10 MECH148: every reading of a main skill that doesn't Hit carries it, bridge.setNoHitDamage)
 	end
+	if fields and output.LedgerSpreadHits then
+		picked.LedgerSpreadHits = output.LedgerSpreadHits  -- (MECHR65: models.SPREAD_KEY's note, bridge.setSpreadHits)
+		picked.LedgerSpreadLife = output.LedgerSpreadLife
+	end
 	return picked
 end
 
@@ -2946,6 +2950,7 @@ local HEAVY_STUN_TYPES = { "Physical", "Fire", "Cold", "Lightning", "Chaos" }
 function DERIVED.guidedHand(out, a)
 	local speed = num(out.Speed)
 	local hits = num(out.LedgerNoHit) == 1 and 0 or speed * num(out.HitChance) / 100  -- (R10 MECH148: no hits)
+		* math.max(num(out.LedgerSpreadHits), 1)  -- (MECHR65: a use's hits over time)
 	local perHit = num(out.HeavyStunBuildupAvg) / 100
 	if speed <= 0 or hits <= 0 or perHit <= 0 then
 		return 0
@@ -3374,6 +3379,86 @@ function bridge.installWeaponParryOffHand()
 			error(result[2], 0)
 		end
 		return unpack(result, 2, result.n)
+	end
+end
+
+-- (MECHR65, AUDIT109 A67-553: an OVERCOUNT with Attack Speed or a fast weapon) "This Skill's Attack Speed cannot be modified"
+-- (attack_speed_cannot_be_modified): the skill has its own attack time (its level's attackTime: Perfect Draw 1.5 s, Supercharged
+-- Slam 0.85 s), and PoB maps nothing for the stat (checked: the 27491293 overlay's SkillStatMap and Data/Skills, vendor PoB's
+-- Modules; second source: the stat's own text in skill_stat_descriptions.lua). PoB timed the main hand by the weapon x Attack
+-- Speed (it reads attackTime on its off-hand pass alone): a main Perfect Draw read 1,955 / 2,905 / 3,883 DPS at +0 / 50 / 100%
+-- increased Attack Speed (real PoB POE2T37180). Here, while calcs.offence runs such a skill, its weapon's AttackRate is
+-- 1000 / attackTime and its Speed modifiers count nothing, so its rate, its costs a second and a side copy's presses all follow.
+-- (calcs.perform makes a new skillModList each time, so the skill's own list is changed here, not where it is built.)
+-- Action Speed (MEDIUM, UNVERIFIED): a bonus isn't counted ("cannot be modified", as GEMR21 reads Supercharged Slam), a Slow on
+-- you still slows it: the lower reading of each. Stampede carries the stat with no attackTime: its use is timed by movement
+-- speed (models.stampede_use_time). POE2_FIXED_ATTACK_TIME=0: PoB's, as before.
+function bridge.fixedAttackTime(activeSkill)
+	local known = bridge.fixedAttackTimeKnown or { }
+	bridge.fixedAttackTimeKnown = known
+	local effect = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+	if not effect then
+		return nil
+	end
+	if known[effect] == nil then
+		known[effect] = false
+		for _, set in ipairs(effect.statSets or { }) do
+			for _, stat in ipairs(set.stats or { }) do
+				known[effect] = known[effect] or stat == "attack_speed_cannot_be_modified"
+			end
+		end
+	end
+	local own = known[effect] and activeSkill.skillData and tonumber(activeSkill.skillData.attackTime)
+	return own and own > 0 and own or nil
+end
+
+function bridge.installFixedAttackTime()
+	local calcs = require("Modules.CalcBase")
+	if bridge.fixedAttackTimeInstalled or not calcs or not calcs.offence
+			or bridge_env("POE2_FIXED_ATTACK_TIME") == "0" then
+		return
+	end
+	bridge.fixedAttackTimeInstalled = true
+	local offence = calcs.offence
+	calcs.offence = function(env, actor, activeSkill, ...)
+		local own = bridge.fixedAttackTime(activeSkill)
+		local list = own and activeSkill.skillModList
+		if not list or not actor then
+			return offence(env, actor, activeSkill, ...)
+		end
+		local sum, more, weapon, before = list.Sum, list.More, actor.weaponData1, activeSkill.skillData.attackTime
+		local rawSum, rawMore = rawget(list, "Sum"), rawget(list, "More")
+		list.Sum = function(self, modType, cfg, ...)
+			if select("#", ...) == 1 and (...) == "Speed" then
+				return 0
+			end
+			return sum(self, modType, cfg, ...)
+		end
+		list.More = function(self, cfg, ...)
+			if select("#", ...) == 1 and (...) == "Speed" then
+				return 1
+			end
+			return more(self, cfg, ...)
+		end
+		-- (calcs.offence multiplies a used skill's rate by Action Speed: a bonus is taken back out)
+		local action = actor.output and tonumber(actor.output.ActionSpeedMod) or 1
+		local time = own * math.max(action, 1)
+		if type(weapon) == "table" then
+			local mine = { }
+			for key, value in pairs(weapon) do
+				mine[key] = value
+			end
+			mine.AttackRate = 1000 / time
+			actor.weaponData1 = setmetatable(mine, getmetatable(weapon))
+		end
+		activeSkill.skillData.attackTime = time  -- (the off-hand pass)
+		local results = { n = 0 }
+		local function keep(...)
+			results = { n = select("#", ...), ... }
+		end
+		keep(offence(env, actor, activeSkill, ...))
+		list.Sum, list.More, actor.weaponData1, activeSkill.skillData.attackTime = rawSum, rawMore, weapon, before
+		return unpack(results, 1, results.n)
 	end
 end
 
@@ -5319,6 +5404,17 @@ function bridge.noHitTypes(set)
 	end
 	return bridge.noHitCache[scope]
 end
+-- (MECHR65; models.SPREAD_KEY's note) The hits a use the search's SkillData ledgerSpreadHits gives the main skill (a main
+-- Sandblast's Sand Disk), put on its output for the on-hit readers; PoB's Speed stays its uses. Above 1 only.
+function bridge.setSpreadHits(env)
+	local skill = env and env.player and env.player.mainSkill
+	local output = env and env.player and env.player.output
+	local hits = skill and skill.skillData and skill.skillData.ledgerSpreadHits
+	if output and type(hits) == "number" and hits > 1 then
+		output.LedgerSpreadHits = hits
+		output.LedgerSpreadLife = type(skill.skillData.ledgerSpreadLife) == "number" and skill.skillData.ledgerSpreadLife or nil
+	end
+end
 function bridge.setNoHitDamage(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output
@@ -7003,8 +7099,9 @@ end
 -- by MECHR47's count (TRAIN188A's failure showed BladeOfNightPlayer sets 1 / 2; the message was cut). (checked: every reader, git grep doubleHitsWhenDualWielding over vendor PoB Modules/, engine/
 -- and builder/ on mech-r1 81ca70b54: CalcOffence 1287 / 3208 / 4832 and bridge.lua's five reads are truth tests only;
 -- builder/ reads the bridge's boolean DualWieldDoubleHits.) A new reader doing arithmetic on it must leave this list.
-local STAT_SET_FLAG_SLOTS = { ["SkillData:doubleHitsWhenDualWielding"] = true }
 function bridge.statSetSlots()
+	-- (MECHR64: inside the function; a top-level local would count towards Lua's limit of 200)
+	local STAT_SET_FLAG_SLOTS = { ["SkillData:doubleHitsWhenDualWielding"] = true }
 	installStatSetSlots()
 	local function slotOf(mod)
 		if mod.name == "SkillData" and type(mod.value) == "table" then
@@ -7737,6 +7834,7 @@ local function installDerived()
 	bridge.installLedgerWeaponBase()  -- (ITEMS24: a unique's anvil weapon row, base_variants.weapon_row_copies)
 	installLedgerSkill()
 	bridge.installWeaponParryOffHand()  -- (PBEXPORT9: the off-hand dagger's own Parry past PoB's shield check)
+	bridge.installFixedAttackTime()  -- (MECHR65, A67-553: Perfect Draw, Supercharged Slam: their own attack time)
 	bridge.installWeaponRows05()  -- (PBEXPORT9: PoB 0.5's own Runeforged Sturdy Crossbow row, overlay off)
 	installSpiritVessel()
 	bridge.installSocketCompanions()  -- (META1, R10: Demon Magus / Keeper of the Flame use their socketed skills)
@@ -7882,6 +7980,7 @@ local function installDerived()
 			setLifeRecharge(env)
 			setManaRegenOnly(env)
 			bridge.setNoHitDamage(env)  -- (R10 MECH148: as-though damage isn't a hit)
+			bridge.setSpreadHits(env)  -- (MECHR65: the hits a use of a main Sandblast's disk)
 			bridge.setLeechWindow(env)  -- (R10 ITEMS15: Feasting Blade, Leech restores Life only in Blood Harvest)
 			bridge.setNoUseAilments(env)  -- (R10 MECH148: a main used 0 times a second inflicts no ailment)
 			bridge.setUseShare(env)  -- (BUILDTEST5 bt29 / A67-141: the search's use cuts, for DERIVED.owndot)
@@ -13357,9 +13456,15 @@ function bridge.grantedAttackHit(args)
 		local range = args.damage and args.damage[kind]
 		if range then
 			local low = kind:lower()
-			local prefix = args.spell and "spell_" or "main_hand_weapon_"
-			stats[#stats + 1] = prefix .. "minimum_" .. (args.spell and "base_" or "") .. low .. "_damage"
-			stats[#stats + 1] = prefix .. "maximum_" .. (args.spell and "base_" or "") .. low .. "_damage"
+			local prefix, base = args.spell and "spell_" or "main_hand_weapon_", args.spell and "base_" or ""
+			-- (MECHR65, an UNDERCOUNT) PoB's SkillStatMap has no main_hand_weapon_minimum / maximum_chaos_damage (checked: 0.23.1
+			-- and this vendor's), so a weapon's own Chaos damage scored nothing; the added-damage stat makes the same mod
+			-- (ChaosMin / ChaosMax BASE, Attack) as the other types' weapon stats do
+			if kind == "Chaos" and not args.spell then
+				prefix, base = "attack_", "added_"
+			end
+			stats[#stats + 1] = prefix .. "minimum_" .. base .. low .. "_damage"
+			stats[#stats + 1] = prefix .. "maximum_" .. base .. low .. "_damage"
 			values[#values + 1], values[#values + 2] = tonumber(range[1]) or 0, tonumber(range[2]) or 0
 			interpolation[#interpolation + 1], interpolation[#interpolation + 2] = 1, 1
 		end
@@ -13683,6 +13788,166 @@ function bridge.setRates(args)
 	-- (MECHB16) the label of the set the group scores (a Full DPS group's own choice), for models.multi_set_model
 	local chosen = (granted.statSets or { })[oldSet or 1]
 	return { sets = sets, chosen = chosen and chosen.label or "" }
+end
+
+-- (the manager, 22 Dec 17:43) what bridge.flatHitOf's hit is made of, for the play guide and for checking each modifier by its source: the
+-- increases and the "more" multipliers PoB sums for a hit of `kind` (CalcOffence calcDamage's own names), the critical strike,
+-- the boss's side (damage taken, resistance, penetration), and the damage gained as other types.
+function bridge.flatHitParts(env, main, kind)
+	local cfg, list, enemy, out = main.skillCfg, main.skillModList, main.actor.enemy.modDB, env.player.output
+	local function named(source)
+		local node = tostring(source or ""):match("^Tree:(%d+)")
+		local found = node and build.spec and build.spec.nodes and build.spec.nodes[tonumber(node)]
+		return found and ("Tree:" .. node .. ":" .. tostring(found.dn)) or tostring(source or "")
+	end
+	local function tab(from, modType, ...)
+		local got = { }
+		for _, entry in ipairs(from:Tabulate(modType, cfg, ...)) do
+			got[#got + 1] = { value = jsonNumber(entry.value), name = entry.mod.name, source = named(entry.mod.source),
+				flags = entry.mod.flags or 0, keywords = entry.mod.keywordFlags or 0 }
+		end
+		return got
+	end
+	local parts = { flags = cfg.flags, keywords = cfg.keywordFlags,
+		increased = tab(list, "INC", "Damage", kind .. "Damage"), more = tab(list, "MORE", "Damage", kind .. "Damage"),
+		moreMin = tab(list, "MORE", "Min" .. kind .. "Damage"), moreMax = tab(list, "MORE", "Max" .. kind .. "Damage"),
+		critBonus = tab(list, "INC", "CritMultiplier"), critBonusBase = tab(list, "BASE", "CritMultiplier"),
+		critChance = tab(list, "INC", "CritChance"), penetration = tab(list, "BASE", kind .. "Penetration"),
+		critOwn = jsonNumber(main.skillData.CritChance), critBase = tab(list, "BASE", "CritChance"),
+		critMore = tab(list, "MORE", "CritChance"), critEnemyBase = tab(enemy, "BASE", "SelfCritChance"),
+		critEnemy = tab(enemy, "INC", "SelfCritChance"),
+		taken = tab(enemy, "INC", "DamageTaken", kind .. "DamageTaken"),
+		takenMore = tab(enemy, "MORE", "DamageTaken", kind .. "DamageTaken"),
+		resist = tab(enemy, "BASE", kind .. "Resist"),
+		incTotal = jsonNumber(list:Sum("INC", cfg, "Damage", kind .. "Damage")),
+		moreTotal = jsonNumber(list:More(cfg, "Damage", kind .. "Damage")), gained = { }, output = { } }
+	for _, other in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+		for _, entry in ipairs(tab(list, "BASE", "DamageGainAs" .. other, kind .. "DamageGainAs" .. other,
+				"NonPhysicalDamageGainAs" .. other)) do
+			parts.gained[#parts.gained + 1] = entry
+		end
+		if type(out[other .. "HitAverage"]) == "number" then
+			parts.output[other .. "HitAverage"] = jsonNumber(out[other .. "HitAverage"])
+		end
+	end
+	for _, field in ipairs({ "CritMultiplier", "CritEffect", "PreEffectiveCritChance", "AverageHit", "ActionSpeedMod",
+			"DoubleDamageEffect", "ScaledDamageEffect" }) do
+		if type(out[field]) == "number" then
+			parts.output[field] = jsonNumber(out[field])
+		end
+	end
+	return parts
+end
+
+-- (MECHR65 row 3; assumptions.herald_explosion_per_decay) one stat set of a skill hit on a base damage of its OWN instead of
+-- the weapon's: Herald of Chayula's Explosion ("Deals 1 Chaos damage per Decay Consumed", "not based on Weapon Damage"),
+-- which PoB scores as a hit of the weapon because its set carries the attack flag. args.id the skill, args.label the set,
+-- args.kind the damage type, args.amount the base; args.index its socket group (its own supports and level), or none: a group
+-- of its own at args.level, taken out again. The set is given PoB's nonWeaponAttack flag for the calculation (Attack and
+-- Area modifiers apply, no weapon damage) and the base after initEnv. Gives AverageDamage, CritChance (or reason). Every
+-- change is put back, as setRates' are.
+-- (MECHR66 row 1) and `ignite`, the Ignite ONE such hit leaves: its DPS on the boss (PoB's IgniteDPS with one Ignite standing,
+-- so neither the set's attack rate nor over-stacked crits are in it), its seconds, its chance at this amount, the Magnitude
+-- multiplier, what the boss takes of it, and how many Ignites count at once. No weapon condition is set on this hit, so an
+-- "Attacks with this Weapon" / "with this weapon" line isn't in it; `weapon` is what the Magnitude would be multiplied by if
+-- the hit counted as that weapon's own (the better hand; 1 without such a line): persist_press.explosion_ignite's second reading.
+function bridge.flatHitOf(args)
+	local calcs = require("Modules.CalcBase")
+	local list, saved = build.skillsTab.socketGroupList, build.mainSocketGroup
+	local id, row, index = args.id, { }, tonumber(args.index)
+	local granted = data.skills[id]
+	local spot, set
+	for k, statSet in ipairs(granted and granted.statSets or { }) do
+		if statSet.label == args.label then
+			spot, set = k, statSet
+		end
+	end
+	if not set then
+		return { reason = "PoB has no such stat set" }
+	end
+	local own
+	if not index then
+		own = { label = args.id, enabled = true, mainActiveSkill = 1, gemList = { { skillId = id, quality = 0,
+			level = tonumber(args.level) or 20, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1,
+			nameSpec = "", statSet = { }, statSetCalcs = { } } } }
+		list[#list + 1] = own
+		index = #list
+	end
+	local group, instance, position = list[index], nil, 1
+	if own then
+		instance = own.gemList[1]
+	else
+		for at, activeSkill in ipairs(group and group.displaySkillList or { }) do
+			if activeSkill.activeEffect.grantedEffect.id == id then
+				instance, position = activeSkill.activeEffect.srcInstance, at
+				break
+			end
+		end
+	end
+	if not instance then
+		return { reason = "the group holds no such skill" }
+	end
+	instance.statSet, instance.statSetCalcs = instance.statSet or { }, instance.statSetCalcs or { }
+	local oldSet, oldCalcs, oldActive = instance.statSet[id], instance.statSetCalcs[id], group.mainActiveSkill
+	local oldFlags, flags = set.baseFlags, { }
+	for flag, on in pairs(oldFlags or { }) do
+		flags[flag] = on
+	end
+	flags.attack, flags.nonWeaponAttack = nil, true
+	local ok, problem = pcall(function()
+		if own then
+			build.skillsTab:ProcessSocketGroup(own)
+		end
+		instance.statSet[id], instance.statSetCalcs[id], group.mainActiveSkill = spot, spot, position
+		build.mainSocketGroup, set.baseFlags = index, flags
+		local env = calcs.initEnv(build, "CALCULATOR", { mainSocketGroup = index })
+		local main = env and env.player.mainSkill
+		if not (main and main.activeEffect.grantedEffect.id == id) then
+			row.reason = "PoB calculated no such skill"
+			return
+		end
+		for _, bound in ipairs({ "Min", "Max" }) do
+			main.skillModList:NewMod(args.kind .. bound, "BASE", tonumber(args.amount) or 0, "Bridge flat hit", 0,
+				KeywordFlag.Attack)
+		end
+		env.enemyDB:NewMod("Multiplier:IgniteStacks", "BASE",
+			1 - (env.enemyDB:Sum("BASE", nil, "Multiplier:IgniteStacks") or 0), "Bridge flat hit")
+		calcs.perform(env, true)
+		for _, field in ipairs({ "AverageDamage", "CritChance", "HitChance" }) do
+			if type(env.player.output[field]) == "number" then
+				row[field] = jsonNumber(env.player.output[field])
+			end
+		end
+		row.parts = bridge.flatHitParts(env, main, args.kind)
+		row.ignite = { }
+		for name, field in pairs({ dps = "IgniteDPS", duration = "IgniteDuration", chance = "IgniteChancePerHit",
+				magnitude = "IgniteMagnitudeEffect", taken = "IgniteEffMult", stacks = "IgniteStacksMax" }) do
+			if type(env.player.output[field]) == "number" then
+				row.ignite[name] = jsonNumber(env.player.output[field])
+			end
+		end
+		local cfg = copyTable(main.skillCfg, true)
+		cfg.flags = bit.bor(ModFlag.Dot, cfg.flags or 0)
+		cfg.keywordFlags = bit.bor(bit.band(cfg.keywordFlags or 0, bit.bnot(KeywordFlag.Hit)), KeywordFlag.Ailment, KeywordFlag.Ignite)
+		local plain, best = calcLib.mod(main.skillModList, cfg, "AilmentMagnitude"), 1
+		for _, hand in ipairs({ "MainHandAttack", "OffHandAttack" }) do
+			cfg.skillCond = setmetatable({ [hand] = true }, { __index = main.skillCfg.skillCond })
+			best = math.max(best, calcLib.mod(main.skillModList, cfg, "AilmentMagnitude") / math.max(plain, 0.01))
+		end
+		row.ignite.weapon = jsonNumber(best)
+	end)
+	set.baseFlags = oldFlags
+	instance.statSet[id], instance.statSetCalcs[id], group.mainActiveSkill = oldSet, oldCalcs, oldActive
+	build.mainSocketGroup = saved
+	for at = #list, 1, -1 do
+		if own and list[at] == own then
+			table.remove(list, at)
+		end
+	end
+	if not ok then
+		row.reason = tostring(problem)
+	end
+	return row
 end
 
 -- MECH-B (models.hazard_early_model): "N% less damage if destroyed within 0.5 seconds by something other than you", a
@@ -16492,7 +16757,8 @@ function bridge.chargeGain()
 		-- "while at maximum Frenzy Charges" threshold tag evaluated here), the main skill's crits; "reduced / increased Flask
 		-- Charges used" (and "from Mana Flasks"), which change a Concoction throw's cost; Crown of Thorns' Life loss
 		flaskOnCrit = base("FlaskChargeOnCritChance"),
-		critRate = output.LedgerNoHit == 1 and 0 or (output.Speed or 0) * (output.HitChance or 100) / 100 * (output.CritChance or 0) / 100,
+		critRate = output.LedgerNoHit == 1 and 0 or (output.Speed or 0) * (output.HitChance or 100) / 100 * (output.CritChance or 0) / 100
+			* math.max(output.LedgerSpreadHits or 1, 1),  -- (MECHR65: a use's hits over time)
 		manaChargesUsedInc = inc("FlaskChargesUsed") + inc("ManaFlaskChargesUsed"),
 		manaChargesUsedMore = modDB:More(nil, "FlaskChargesUsed", "ManaFlaskChargesUsed"),
 		-- (POBAFIX3; POBA2D ranks 103 / 385 / 421, POBA3E's #966) the same for a Life flask's own uses, and "increased Life /

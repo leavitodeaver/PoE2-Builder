@@ -36,6 +36,9 @@ SWORDS["Impaling Blade III"] = (256.0, True)
 SWORD_COOLDOWNS = {"Impaling Blade III": 10.0}  # (the others: SWORD_COOLDOWN)
 SWORD_IMPALES = {"Impaling Blade III": 5}  # (Impales a sword; the others 1)
 VOLATILE = "Volatile Shades"
+# (MECHR64, an OVERCOUNT: POE2T37152, Shroud with it ticked, 98.36 -> 141.74 DPS) PoB scores the hidden skill the support
+# grants nonstop; the blasts counted here are the Shades', so its entry is 0 (preview.skills.HELPER_SKILLS).
+SHADE_EXPLOSION = "Shade Explosion"
 GALVANISING, GALVANISING_MORE, GALVANISING_MAX = "Galvanising Blades", 3.0, 5.0
 # (R10 GEMR3) 1.0's two gems (game-27404403 sup_dex.lua SupportGalvanisingBladesPlayer / ...PlayerTwo, constant stats
 # support_buried_blade_fountain_melee_weapon_damage_+%_final 3 / 4, buried_blade_damage_font_radius 20 = 2 m; "You and
@@ -44,7 +47,17 @@ GALVANISING, GALVANISING_MORE, GALVANISING_MAX = "Galvanising Blades", 3.0, 5.0
 # no change): {name: % more a Blade}.
 GALVANISING_10 = {GALVANISING: GALVANISING_MORE, "Galvanising Blades I": 3.0, "Galvanising Blades II": 4.0}
 BLADE_SECONDS, BLADE_LIMIT = 8.0, 10.0  # (Earthrend's Buried Blades)
-VOLATILE_PCT = 125.0
+VOLATILE_PCT = 125.0  # (the card's: used only when no gem level is read)
+# (MECHR64, an UNDERCOUNT x1.96 at gem level 20) the blast grows with the supported skill's gem level: the 1.0 overlay's
+# TriggeredVolatileShadesExplosionPlayer and ShroudPlayer baseMultipliers, levels 1-40 (game-27491293 act_int.lua /
+# act_dex.lua): 245% against Shroud's 94% at 20. 125 / 94 set a level-10 blast against a level-20 Shroud.
+VOLATILE_MULT = (0.6, 0.66, 0.73, 0.8, 0.87, 0.94, 1.02, 1.09, 1.16, 1.23, 1.31, 1.4, 1.49, 1.6, 1.71, 1.83, 1.97,
+                 2.11, 2.27, 2.45, 2.64, 2.84, 3.06, 3.3, 3.55, 3.83, 4.13, 4.44, 4.79, 5.16, 5.56, 5.99, 6.45, 6.95,
+                 7.48, 8.06, 8.69, 9.36, 10.08, 10.86)
+SHROUD_MULT = (0.3, 0.33, 0.36, 0.4, 0.43, 0.46, 0.49, 0.52, 0.55, 0.57, 0.6, 0.63, 0.66, 0.7, 0.73, 0.77, 0.81, 0.85,
+               0.89, 0.94, 0.98, 1.03, 1.08, 1.14, 1.19, 1.25, 1.32, 1.38, 1.45, 1.52, 1.6, 1.68, 1.76, 1.85, 1.95,
+               2.04, 2.14, 2.25, 2.36, 2.48)
+SHADOW_ASSAULT = "Shadow Assault"
 SHADE_MAKERS = {"Shroud": 94.0}  # (the Shade makers whose Shades are modelled, by their own Attack Damage %)
 NOTE_ONLY = {
     "Sandstorm": "it boosts only Sand Disks, which count 0 until 1.0 publishes when a Stance part fires (readings.py's "
@@ -56,6 +69,25 @@ NOTE_ONLY = {
 }
 FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "PhysicalHitAverage",
           "MainHand.PhysicalHitAverage", "LedgerImpaleChance", "LedgerImpaleEffect", "LedgerBaseMultiplier"]
+
+
+def shade_blast(build: Any, group: dict) -> float:
+    """(MECHR64) One Shade Explosion's damage by PoB's own row of the group's hidden skill (its gem level, its modifiers, the
+    boss's mitigation, hit chance); 0 when PoB lists none (then the yardstick, volatile_pct)."""
+    from builder.preview import skills as preview_skills
+
+    try:
+        return preview_skills._per_use(preview_skills._rows(build, group, SHADE_EXPLOSION))
+    except Exception:  # noqa: BLE001  (a stand-in build)
+        return 0.0
+
+
+def volatile_pct(level: float) -> tuple[float, float, str]:
+    """(the Shade blast's Attack Damage %, Shroud's own %, how) at the supported skill's gem level; none read: the cards'."""
+    if not level or level <= 0:
+        return VOLATILE_PCT, SHADE_MAKERS["Shroud"], "no gem level read"
+    lvl = min(max(int(round(level)), 1), len(VOLATILE_MULT))
+    return round(VOLATILE_MULT[lvl - 1] * 100, 2), round(SHROUD_MULT[lvl - 1] * 100, 2), f"gem level {lvl}, 1.0 baseMultipliers"
 
 
 def _row(name: str) -> dict | None:
@@ -199,24 +231,47 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
             baited, bait = dup.duplicity_rate(build, read)
             own = _number(stats.get("LedgerBaseMultiplier")) * 100
             attack = "Attack" in main_types and own > 0
-            hit = (_number(stats.get("AverageHit") or stats.get("MainHand.AverageHit")) * VOLATILE_PCT / own
+            blast, _shroud, at = volatile_pct(dup.gem_level(build))
+            hit = (_number(stats.get("AverageHit") or stats.get("MainHand.AverageHit")) * blast / own
                    if attack else 0.0)
+            by = f"{blast:g}% ({at}) against {main.name}'s {own:g}% (the Shade taken to carry the main skill's modifiers, LOW)"
+            pobs = shade_blast(build, group)
+            if pobs > 0:
+                hit, attack, by = pobs, True, "PoB's own Shade Explosion"
             dps = baited * hit
             added += dps
             notes.append({"label": f"Volatile Shades on Duplicity{ASTERISK}", "value": f"{dps:,.0f} DPS",
                           "confidence": "LOW",
                           "basis": (f"one Shade a Duplicity trigger ({baited:.3f}/s), taken to die to the Hit it takes "
-                                    f"(327 Life) and explode, {VOLATILE_PCT:g}% against {main.name}'s {own:g}% (the Shade "
-                                    f"taken to carry the main skill's modifiers, LOW), {hit:,.0f} a blast"
+                                    f"(327 Life) and explode, {by}, {hit:,.0f} a blast"
                                     + ("" if attack else f"; {main.name} isn't an Attack, so no yardstick: 0")
                                     + f". Row: 0 if the Shade survives the Hit{ASTERISK}"),
                           "play": f"Bait the boss's attacks with Duplicity: each Shade that dies explodes{ASTERISK}"})
             continue
         makers = [s for s in supports(group) if s in SHADE_MAKERS]
+        if not makers and SHADOW_ASSAULT in supports(group):
+            # (MECHR64; was 0) "the Final Strike creating a Shade" (its 1.0 description): one a third use, main or side
+            from builder.preview import skills as preview_skills
+
+            pobs = shade_blast(build, group)
+            if group is main_group:
+                made, how = uses / 3, f"{uses:.2f} uses a second"
+            else:
+                made, how = preview_skills._side_rate(build, preview_skills._rows(build, group, SHADOW_ASSAULT))
+                made /= 3
+            dps = made * pobs
+            added += dps
+            notes.append({"label": f"Volatile Shades on {SHADOW_ASSAULT}{ASTERISK}", "value": f"{dps:,.0f} DPS",
+                          "confidence": "LOW",
+                          "basis": (f"one Shade a Final Strike, every third use ({how}): {made:.3f}/s, exploding when it dies at "
+                                    f"the end of its 6 s or when a newer one passes the limit (LOW: an expiring Shade taken to "
+                                    f"die), PoB's own Shade Explosion {pobs:,.0f} a blast, within its 1.6 m of the boss (LOW). "
+                                    f"Row: 0 if an expiring Shade doesn't explode{ASTERISK}"),
+                          "play": f"Keep striking the boss with {SHADOW_ASSAULT}: its Shades explode beside it{ASTERISK}"})
+            continue
         if not makers:
             notes.append({"label": f"Volatile Shades{ASTERISK}", "value": 0, "confidence": "LOW",
-                          "basis": "its skill's Shades aren't modelled (Shadow Assault's Shade: an UNDERCOUNT): 0"
-                                   + ASTERISK})
+                          "basis": "how often its skill makes a Shade that dies isn't modelled: 0 (an UNDERCOUNT)" + ASTERISK})
             continue
         rate_row = next(iter(build.call("useRates", indices=[group["index"]])["rates"]), None)
         used, how, _ = (conditions.skill_use_rate(rate_row, models.press_choices(build)) if rate_row
@@ -226,13 +281,19 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
         # its uses a second, hit chance included)
         speed = _number(row.get("speed"))
         shroud_hit = _number(row.get("AverageHit")) or (_number(row.get("TotalDPS")) / speed if speed > 0 else 0.0)
-        hit = shroud_hit * VOLATILE_PCT / SHADE_MAKERS[makers[0]]
+        from builder.preview.duplicity import gem_level
+
+        blast, own_pct, at = volatile_pct(gem_level(build, makers[0]))
+        hit, by = shroud_hit * blast / own_pct, f"{blast:g}% against {makers[0]}'s {own_pct:g}% ({at})"
+        pobs = shade_blast(build, group)
+        if pobs > 0:
+            hit, by = pobs, "PoB's own Shade Explosion"
         dps = used * hit
         added += dps
         notes.append({"label": f"Volatile Shades on {makers[0]}{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"one Shade a {makers[0]} use ({how}), exploding when it dies at the end of its 6 s or "
-                                f"when a newer one passes the limit (LOW: an expiring Shade taken to die), {VOLATILE_PCT:g}% "
-                                f"against {makers[0]}'s {SHADE_MAKERS[makers[0]]:g}%: {hit:,.0f} a blast, within its 1.6 m of "
+                                f"when a newer one passes the limit (LOW: an expiring Shade taken to die), {by}: "
+                                f"{hit:,.0f} a blast, within its 1.6 m of "
                                 f"the boss (LOW). Row: 0 if an expiring Shade doesn't explode{ASTERISK}"),
                       "play": f"Use {makers[0]} next to the boss so its Shade's blast reaches it{ASTERISK}"})
     # Galvanising Blades: the Buried Blades its own group's skills make (R10 NEWD1: builder/preview/buried.py, every

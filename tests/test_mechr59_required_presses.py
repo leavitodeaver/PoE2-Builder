@@ -28,6 +28,8 @@ def _search(monkeypatch, full: bool, selected: int = 1, rated: dict | None = Non
     def call(name, **kw):
         if name == "groups":
             return {"mainSocketGroup": 1, "groups": groups}
+        if name == "activeSkills":  # (MECHR64: press_places asks which of two skills of one name is triggered: neither)
+            return {"skills": []}
         calls.append(kw)
         actives = kw.get("actives") or [selected] * len(kw["indices"])
         return {"rates": [dict(PRESS if a == 2 else SELECTED) for a in actives]}

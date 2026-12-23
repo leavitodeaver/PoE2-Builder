@@ -7,8 +7,8 @@ cooldown can be bypassed by expending an Endurance Charge" (poe2db's 1.0 page, r
 What this module counts: the Shockwaves. Uses a second = the Intimidate group's own use rate
 (conditions.skill_use_rate: on its cooldown, PoB's cooldown recovery included); Empowered attacks a use = the boss's
 Power (models.power_of: 20 for a Unique, more with the build's Power lines) // 10, at most 5; at most the main skill's own
-uses (each Empowered attack is one of them); each Shockwave = the main skill's hit x 86 / the main skill's own damage
-effectiveness at its gem level (PoB's LedgerBaseMultiplier, the yardstick supports.py's giant sword uses; LOW: the
+uses (each Empowered attack is one of them); each Shockwave = the main skill's hit x its Attack Damage
+(SHOCKWAVE_MULT at Intimidate's gem level) / the main skill's own damage effectiveness at its gem level (PoB's LedgerBaseMultiplier, the yardstick supports.py's giant sword uses; LOW: the
 Shockwave taken to carry the main skill's modifiers). The main must be a Melee Attack, else 0, said.
 NOT here, routed: the Intimidated debuff on the boss (10% increased damage taken; 8 s from each use) is MECH-A's
 conditionEnemyIntimidated, whose uptime combines every Intimidate source (conditions.DEBUFFS): a second source here
@@ -24,7 +24,12 @@ from typing import Any
 from builder.preview import ASTERISK
 
 INTIMIDATE = "Intimidate"
-SHOCKWAVE_PCT = 86.0
+SHOCKWAVE_PCT = 86.0  # (poe2db's card: used only when no gem level is read)
+# (MECHR64, an UNDERCOUNT x1.69 at gem level 20) the 1.0 game files scale the Shockwave with Intimidate's gem level:
+# TriggeredIntimidateShockwavePlayer's baseMultiplier, levels 1-40 (game-27491293 overlay act_str.lua; 145% at 20).
+SHOCKWAVE_MULT = (0.4, 0.44, 0.48, 0.53, 0.57, 0.62, 0.66, 0.71, 0.75, 0.79, 0.84, 0.89, 0.94, 1, 1.06, 1.13, 1.2,
+                  1.27, 1.36, 1.45, 1.55, 1.65, 1.76, 1.88, 2, 2.13, 2.28, 2.43, 2.59, 2.76, 2.95, 3.14, 3.35, 3.57,
+                  3.81, 4.07, 4.34, 4.63, 4.93, 5.26)
 POWER_PER_EMPOWER = 10.0
 POWER_CAP = 50.0
 USE_TIME_S = 0.8  # (poe2db "Use Time: 0.80s"; PoB's castTime where it gives one)
@@ -35,15 +40,25 @@ def empowered(power: float) -> int:
     return int(min(max(0.0, power), POWER_CAP) // POWER_PER_EMPOWER)
 
 
-def shockwave_dps(uses: float, attacks: int, main_uses: float, hit: float, own_pct: float) -> float:
+def shockwave_pct(level: float) -> tuple[float, str]:
+    """(the Shockwave's Attack Damage %, how) at Intimidate's gem level; none read: the card's 86%."""
+    if not level or level <= 0:
+        return SHOCKWAVE_PCT, f"{SHOCKWAVE_PCT:g}% (no gem level read)"
+    lvl = min(max(int(round(level)), 1), len(SHOCKWAVE_MULT))
+    pct = round(SHOCKWAVE_MULT[lvl - 1] * 100, 2)
+    return pct, f"{pct:g}% at gem level {lvl} (its 1.0 baseMultiplier)"
+
+
+def shockwave_dps(uses: float, attacks: int, main_uses: float, hit: float, own_pct: float,
+                  pct: float = SHOCKWAVE_PCT) -> float:
     if own_pct <= 0:
         return 0.0
-    return min(max(0.0, uses) * attacks, max(0.0, main_uses)) * max(0.0, hit) * SHOCKWAVE_PCT / own_pct
+    return min(max(0.0, uses) * attacks, max(0.0, main_uses)) * max(0.0, hit) * pct / own_pct
 
 
 def intimidate_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods, notes, added DPS) for an Intimidate group beside a main Melee Attack."""
-    from builder.preview.duplicity import _group
+    from builder.preview.duplicity import _group, gem_level
     from builder.search import conditions, models
 
     if main is None or main.name == INTIMIDATE:
@@ -70,7 +85,8 @@ def intimidate_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], li
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
     hit *= min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
     own = models.number(stats.get("LedgerBaseMultiplier")) * 100
-    dps = shockwave_dps(used, attacks, main_uses, hit, own)
+    pct, pct_how = shockwave_pct(gem_level(build, INTIMIDATE))
+    dps = shockwave_dps(used, attacks, main_uses, hit, own, pct)
     # (AUDIT67 A67-13: its use time costs the main skill: the upkeep round leaves Warcries to their own models, and PoB
     # gives this one speed 0, so it is charged here: uses x its use time (PoB's castTime; Warcry speed not read, LOW),
     # a DPS MORE on the main skill, the time ledger's PLAYER_TIME_KEY)
@@ -80,7 +96,7 @@ def intimidate_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], li
     note = {"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
             "basis": (f"{used:.3f} Warcries a second ({how}), each Empowering {attacks} of {main.name}'s attacks (the "
                       f"boss's {power:g} Power, one per 10, up to 50 Power; at most its own {main_uses:.2f} uses a "
-                      f"second), each Triggering a Shockwave {SHOCKWAVE_PCT:g}% against {main.name}'s {own:g}% (its "
+                      f"second), each Triggering a Shockwave {pct_how} against {main.name}'s {own:g}% (its "
                       f"damage effectiveness at its gem level; no yardstick: 0), from its hit {hit:,.0f}. NOT here: "
                       f"the Intimidated debuff (MECH-A's), Endurance Charges skipping the cooldown, the 70% more Stun "
                       f"buildup (UNDERCOUNTs). Its {seconds:g} s Warcry costs {main.name} {share:.1%} of the fight "

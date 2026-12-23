@@ -22,7 +22,8 @@ from collections import Counter
 from dataclasses import replace
 
 from builder.data.rules import OFF_HAND_ITEMS, rules as game_rules
-from builder.request.schema import WeaponSwap
+from builder.request.constraints import OFFHAND_TYPES
+from builder.request.schema import Offhand, WeaponSwap
 
 RING_SLOTS = 2  # Ring 1 and Ring 2; a third from a "+1 Ring Slot" passive (checked: stat enable_ring_slot_3 in game 26650308 Stats; its users in Mods.json and PassiveSkills.json: Unfurled Finger (Ritualist) alone; PoB ModCache "+1 Ring Slot" -> AdditionalRingSlot)
 
@@ -31,17 +32,18 @@ def _hand_types(ctx) -> set[str]:
     return set(ctx.data.weapon_types) | set(OFF_HAND_ITEMS)
 
 
-def required_hand_items(ctx) -> list[tuple[str, str, str | None]]:
+def required_hand_items(ctx, sources: bool = True) -> list[tuple[str, str, str | None]]:
     """(what, item type, sub-type) for each required thing that sits in a hand: required uniques (and the request's weapon
     unique, and a unique a required skill comes from) that are weapons, Shields, Foci or Quivers, and required item classes
-    of those kinds. A unique of a class also required counts once for both."""
+    of those kinds. A unique of a class also required counts once for both. (MECHR64) `sources` False: without the uniques
+    required skills come from (sources_fit, which chooses them)."""
     from builder.search.skeletons import required_holders
 
     hands = _hand_types(ctx)
     names = list(ctx.compiled.request.require.uniques)
     if ctx.request.weapon_unique:
         names.insert(0, ctx.request.weapon_unique)
-    names += [unique for _, unique in required_holders(ctx)]
+    names += [unique for _, unique in required_holders(ctx)] if sources else []
     found: list[tuple[str, str, str | None]] = []
     for name in dict.fromkeys(names):
         option = ctx.unique_option(name)
@@ -76,6 +78,99 @@ def swap_ok(ctx, name: str, kind: str) -> bool:
     ticked |= {n for n, _, _, slot in picked_hand_items(ctx) if slot.endswith(" Swap")}  # (a swap-slot pick: chosen)
     return (name in ticked or kind in ticked or name.removeprefix("a ") in ticked
             or name in {unique for _, unique in required_holders(ctx)})
+
+
+def _body_slots_left(ctx) -> list[str]:
+    """(MECHR64) The slots outside the hands that the request itself leaves free on every build of it: the inventory
+    screen's sure ones (slot_picks.slot_layout "yes": a third ring or a second charm isn't sure), without its picks, the
+    user's own items and its required uniques."""
+    if (found := ctx.__dict__.get("_body_slots_left")) is not None:
+        return found
+    from builder.request import slot_picks
+
+    request, picks = ctx.compiled.request, getattr(ctx.compiled, "picks", None) or {}
+    layout = slot_picks.slot_layout(request, ctx.data)["slots"]
+    taken = {*(picks.get("uniques") or {}), *(picks.get("rares") or {})}
+    taken |= {read.slot for read in getattr(ctx.compiled, "owned", None) or []}
+    normal = {n["name"] for n in ctx.data.tree["nodes"] if slot_picks.NORMAL_BODY_LINE in (n.get("stats") or [])}
+    if normal & set(request.require.passives):  # (Smith's Masterwork: no unique Body Armour)
+        taken.add("Body Armour")
+    free = [s["slot"] for s in layout if s["state"] == "yes" and s["slot"] not in slot_picks.WEAPON_SLOTS
+            and s["slot"] not in taken]
+    picked = list((picks.get("uniques") or {}).values())
+    for name in request.require.uniques:
+        if name in picked:
+            picked.remove(name)
+        elif (option := ctx.unique_option(name)) is not None:
+            _wear(ctx, free, option)
+    ctx.__dict__["_body_slots_left"] = free
+    return free
+
+
+def _wear(ctx, free: list[str], option) -> bool:
+    from builder.request.slot_picks import fits
+
+    slot = next((s for s in free if fits(ctx.data, s, option.type, option.sub_type)), None)
+    if slot is not None:
+        free.remove(slot)
+    return slot is not None
+
+
+def sources_fit(ctx, sources: list[tuple[str, bool]]) -> bool:
+    """(MECHR64, A67-546) Whether these uniques, each the source of a required skill, can all be worn beside what the
+    request itself puts on the build (its required uniques and item classes, the weapon unique, slot picks, the user's own
+    items) and beside each other. `sources`: (unique, whether its skill is Persistent: weapon set 2 can't carry it,
+    skeletons.set_one_skills). A source the request already names has its place."""
+    hands, named = _hand_types(ctx), ctx.named_uniques
+    free, held = list(_body_slots_left(ctx)), []
+    for name, persistent in dict(sorted(sources)).items():  # (one unique for two skills: once, Persistent if either is)
+        if name in named:
+            continue
+        option = ctx.unique_option(name)
+        if option is None:
+            return False
+        if option.type in hands:
+            held.append((name, option.type, option.sub_type if option.type == "Staff" else None, not persistent))
+        elif option.type != "Jewel" and not _wear(ctx, free, option):
+            return False
+    return not held or _hands_fit(ctx, held)
+
+
+def _hands_fit(ctx, held: list[tuple[str, str, str | None, bool]]) -> bool:
+    """(MECHR64) Whether one legal weapon setup of the request holds its own hand items and `held`: (name, type, sub-type,
+    may go in weapon set 2). Without the pairs only a passive allows: a source that needs one gives way to one that doesn't."""
+    from types import SimpleNamespace
+
+    from builder.request.slot_picks import WEAPON_SLOTS, picked_hand_items
+
+    request = ctx.request
+    ticked = set(getattr(request, "weapon_swap_items", None) or [])
+    picked = {slot: (name, kind) for name, kind, _, slot in picked_hand_items(ctx)}
+    two = {name for slot, (name, _) in picked.items() if slot.endswith(" Swap")}  # (picked for weapon set 2 itself)
+    ticked |= two
+    items = [(n, k, s, bool({n, k, n.removeprefix("a ")} & ticked)) for n, k, s in required_hand_items(ctx, sources=False)]
+    items += [(f"your {r.name}", r.type, r.sub_type if r.type == "Staff" else None, False)
+              for r in getattr(ctx.compiled, "owned", None) or [] if r.slot in WEAPON_SLOTS and not getattr(r, "picked", False)]
+    items = sorted(items + held, key=lambda i: i[3])  # (set-1-only items first)
+    swap = WeaponSwap(request.weapon_swap) != WeaponSwap.NEVER
+    # (no swap: the main hand is one every required skill that lists weapon types can use)
+    lists = [] if swap else [set(gem["weaponTypes"]) for name in request.require.skills
+                             if (gem := ctx.gems.get(name)) and gem.get("weaponTypes")]
+    choice = Offhand(request.offhand)
+    for main, off in _pairs(ctx):
+        if (request.weapon_type and main != request.weapon_type) or any(main not in kinds for kinds in lists):
+            continue
+        if (choice == Offhand.NONE and off is not None) or (choice == Offhand.WEAPON and (off is None or off in OFF_HAND_ITEMS)) \
+                or (choice in OFFHAND_TYPES and off not in OFFHAND_TYPES[choice]):
+            continue
+        if any(slot in picked and picked[slot][1] != hand for slot, hand in (("Weapon 1", main), ("Weapon 2", off))):
+            continue
+        one = [h for h in _set_hands(main, None, off) if h[0] is not None]
+        left = [i for i in items if i[0] in two or not _take(one, i[:3])]
+        if not left or (swap and all(i[3] for i in left) and swap_set(
+                ctx, SimpleNamespace(weapon=main, weapon_sub=None, offhand=off), [i[:3] for i in left]) is not None):
+            return True
+    return False
 
 
 def _take(free: list, item) -> bool:

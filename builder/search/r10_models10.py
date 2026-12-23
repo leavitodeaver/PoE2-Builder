@@ -33,11 +33,12 @@ def _num(value: Any) -> float:
 # enters it at the main skill's Critical Hit share (PoB's CritChance, the share of its hits that crit: MEDIUM, an average
 # over hits). Its Freeze / Electrocute Breaks (conditions._armour_break_source's buildup form) aren't Critical Hits but
 # share that one scale: an OVERCOUNT on those, labelled (small: a build breaking by Freeze rarely also crits for it).
-# The other hitting groups' Breaks (break_amount_scale(lines, {})) get none: their crit share isn't read, an UNDERCOUNT.
+# The other hitting groups' Breaks (break_amount_scale(lines, {}) gives none) take it at each one's own crit share in
+# conditions.break_others (MECHR65, an UNDERCOUNT before).
 CRIT_BREAK = re.compile(r"^Critical Hits Break (\d+(?:\.\d+)?)% (increased|reduced) Armour$", re.I)
 
 
-def crit_break_increase(lines: Iterable[str], stats: dict) -> tuple[float, str]:
+def crit_break_increase(lines: Iterable[str], stats: dict, whose: str = "the main skill's") -> tuple[float, str]:
     """(the increase, in %, to add to the Break lines' increase; how) for CRIT_BREAK lines at the main skill's crit share
     (stats["CritChance"], PoB's); 0 without the line or without crits."""
     total = sum(_num(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
@@ -46,10 +47,10 @@ def crit_break_increase(lines: Iterable[str], stats: dict) -> tuple[float, str]:
         return 0.0, ""
     share = min(max(_num(stats.get("CritChance")) / 100, 0.0), 1.0)
     if share <= 0:
-        return 0.0, (f"Critical Hits Break {total:+g}% Armour: the main skill doesn't crit (or isn't read here), so 0 "
+        return 0.0, (f"Critical Hits Break {total:+g}% Armour: {whose} hits don't crit (or aren't read here), so 0 "
                      f"({PREVIEW})")
-    return total * share, (f"{total * share:+.1f}% increased from 'Critical Hits Break {total:+g}% Armour' x the main "
-                           f"skill's {share:.0%} crit chance (an average over its hits; its Freeze / Electrocute Breaks "
+    return total * share, (f"{total * share:+.1f}% increased from 'Critical Hits Break {total:+g}% Armour' x "
+                           f"{whose} {share:.0%} crit chance (an average over its hits; its Freeze / Electrocute Breaks "
                            f"share it, an OVERCOUNT there; {PREVIEW})")
 
 
@@ -755,8 +756,8 @@ def rage_on_totem_summon(text: str, stats: dict) -> tuple[float, float, str] | N
 # "5% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to 50%" (1 node, TREAD2 CLAIMS 213;
 # no PoB parse, no reader before: 0, an UNDERCOUNT): the main skill's hits in the past 4 s (KeywordPopups Recently) at
 # its share of the fight (models.at_main_share; models.hits_per_second: a no-hit skill 0) x N%, up to the cap, as
-# AilmentMagnitude INC (Bleeding; PoB's "Magnitude of Bleeding" form). The build's other skills' hits aren't counted (an
-# UNDERCOUNT, small: the cap is reached at a few hits a second).
+# AilmentMagnitude INC (Bleeding; PoB's "Magnitude of Bleeding" form). (MECHR64, an UNDERCOUNT) "you have Hit" is every
+# skill's: the build's other skills' hits too, by the Glory readers' rows (conditions.glory_rows, a round behind).
 BLEED_PER_HIT = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Bleeding for each time you have Hit an Enemy "
                            r"Recently, up to (\d+(?:\.\d+)?)%$", re.I)
 RECENT_S = 4.0
@@ -771,12 +772,15 @@ def bleed_per_hit_model(build: Any, main: Any, stats: dict, lines: list[str] | N
     found = [m for t in lines if (m := BLEED_PER_HIT.match(t))]
     if not found:
         return [], [], 0.0
-    hits = models.hits_per_second(models.at_main_share(stats)) * RECENT_S
+    from builder.search import conditions
+
+    side = [(r["name"], _num(r.get("hits"))) for r in conditions.glory_rows(build, main)] if build is not None else []
+    hits = (models.hits_per_second(models.at_main_share(stats)) + sum(h for _n, h in side)) * RECENT_S
     total = sum(min(_num(m.group(2)), _num(m.group(1)) * hits) for m in found)
     mods = [models.raw_mod("AilmentMagnitude", "INC", total, keywords=["Bleed"])] if total > 0 else []
     return mods, [{"label": "Magnitude of Bleeding per Hit Recently*", "value": f"{total:.1f}%", "confidence": "MEDIUM",
                    "basis": (f"{hits:.1f} hits in the past 4 s from {getattr(main, 'name', 'the main skill')} (its share "
-                             f"of the fight; other skills' hits not counted) x "
+                             "of the fight)" + "".join(f", {n} {h:.2f}/s" for n, h in side) + " x "
                              + ", ".join(f"{m.group(1)}% up to {m.group(2)}%" for m in found) + f"; {PREVIEW}*"),
                    "play": "Keep hitting: the bonus counts your Hits in the past 4 seconds*"}], 0.0
 

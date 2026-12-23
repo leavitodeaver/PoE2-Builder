@@ -2567,13 +2567,15 @@ class Gems:
         labels = set(skills[index - 1].get("statSets") or [])
         never: set[tuple[int, str]] = set()
         from builder.preview.skills import HELPER_SKILLS  # (MECHR15: Shadow Assault's hidden Shade Dash, POE2T31225)
+        from builder.search.follow_ups import FOLLOWS  # (MECHR64: Embrace The Fall, only after its throw)
 
         from builder.search.models import TOTEM_BUILT_IN
 
         names = {s.get("name") for s in skills}
+        held = names | {g.get("name") for g in group.get("gems") or []}  # (MECHR64: a support's hidden skill: Shade Explosion)
         for i, skill in enumerate(skills, start=1):
-            parent = HELPER_SKILLS.get(skill.get("name") or "")
-            if parent and parent in names:
+            parent = HELPER_SKILLS.get(skill.get("name") or "") or FOLLOWS.get(skill.get("name") or "")
+            if parent and parent in held:
                 never |= {(i, label) for label in skill.get("statSets") or [None]}
             # (MECHR16 row 3; real PoB POE2T31244, an OVERCOUNT x1/up) a totem placer (PoB's TotalDPS 0) whose built-in
             # skill is in the group: its uses ARE the built-in's, whose Full DPS entry holds the damage. As the
