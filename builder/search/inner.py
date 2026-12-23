@@ -10595,6 +10595,52 @@ def spend_jewels_round(search: "Search", seconds: float, trace: list) -> None:
     trace.append([f"empty jewel sockets ({filled} of {len(empty)} filled)", round(search.build.score, 4)])
 
 
+# (SEARCHB48 row 4) THE FINISH BUILDS THE BARE GEAR FIRST. A short run's best build can reach the finish with no real item on:
+# THE USER's Ice Shot request on 3 engines (POE2T37275) handed over 10 slots of plain white bases, the finish spent 225 s of
+# its 449 on one support sweep (+0.25 score), its gear came last, past the time limit, and the delivered build wore 10 items
+# without one modifier, 6 requirements missed. THE USER, 14 Dec: "it's still using white items as legitimate options". So the
+# slots that are empty or white when the finish starts get one quick rare each (coarse_fill.quick_gear: put on only when it
+# reads no worse and breaks no game limit) before Spirit, jewels and the support sweep; the later steps improve on them. The
+# time is the finish's own, never the tail's: at most BARE_GEAR_SECONDS a slot, inside what the hard end leaves once the
+# required last steps are paid. A build whose gear is all real: no call, no change. POE2_SEARCH_FINISH_BARE_GEAR=0: as before.
+FINISH_BARE_GEAR = os.environ.get("POE2_SEARCH_FINISH_BARE_GEAR", "1") != "0"
+BARE_GEAR_SECONDS = 6.0  # (LOW, a search-effort setting: quick_gear's 4 s to build a rare, and its what-if)
+
+
+def bare_gear_round(search: "Search", room: float, trace: list) -> float:
+    """(SEARCHB48) One quick rare for each gear slot that is empty or holds a white item, within `room` seconds. Returns the
+    seconds it took (0.0: nothing bare, the switch off, or no room)."""
+    from builder.pob.pool import Cancelled
+
+    if not FINISH_BARE_GEAR:
+        return 0.0
+    try:
+        bare = coarse_fill.open_gear(search)
+    except Exception:  # (a stand-in search without gear)
+        return 0.0
+    if not bare:
+        return 0.0
+    if room < BARE_GEAR_SECONDS:
+        trace.append([f"bare gear ({len(bare)} slot(s) with no real item: no time for them here)", round(search.build.score, 4)])
+        return 0.0
+    started, filled = clock.now(), []
+    end = started + min(room, BARE_GEAR_SECONDS * len(bare))
+
+    def fill() -> bool:
+        filled.extend(coarse_fill.quick_gear(search, end, bare))
+        return bool(filled)
+
+    try:
+        kept_stop(search, end + LEFTOVER_GRACE, "bare gear", fill)
+        search.weigh_uptimes()
+    except Cancelled:
+        pass
+    left = len(coarse_fill.open_gear(search))
+    took = clock.now() - started
+    trace.append([f"bare gear ({len(bare)} slot(s) with no real item -> {left}, {took:.0f} s)", round(search.build.score, 4)])
+    return took
+
+
 def spent_jewels_row(search: "Search") -> dict | None:
     """(FINALIZE1) The "Not finished" row for allocated jewel sockets still empty at delivery (None: none, or the switch
     off), with why: the fill's time ran out, finalize had no time to try them, or no jewel within the budget raised the
@@ -10768,6 +10814,13 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             spend_points_round(search, spend, trace, borrow=SPEND_POINTS_POLISH_SHARE * polish_seconds,
                                room=tree_spend_room(hard.end, tail, fill_cost),  # (FINALIZE5, A67-180)
                                closer_end=hard.end)
+            # (SEARCHB48 row 4: the slots still bare get a real item first; the windows after it move by what it took, unless
+            # Stop ended them meanwhile: `hurry`)
+            planned = window
+            took = bare_gear_round(search, tree_spend_room(hard.end, tail, fill_cost) - polish_seconds, trace)
+            if window == planned:
+                window += took
+                deadline += took
             spend_spirit_round(search, window - clock.now(), trace)
             spend_jewels_round(search, window - clock.now(), trace)
         except Cancelled:
@@ -10775,6 +10828,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         # (the polish gets only the part of the window that fit in the run's time, run.py's `spend_fit`: past it, an
         # overrun run's polish isn't lengthened; the points used it all the same)
         deadline += spend if spend_fit is None else min(spend, spend_fit)
+    elif whole:  # (no window reserved: the bare slots all the same)
+        planned = deadline
+        took = bare_gear_round(search, tree_spend_room(hard.end, tail, fill_cost) - polish_seconds, trace)
+        if deadline == planned:
+            deadline += took
     # The search's support shortlists were ranked on the main skill's DPS, which never counts a skill a support grants
     # (Deadly Resolve's slash): with them, finalize spent its polish on shortlist moves and its sweep came too late or
     # not at all. 2b75d, 8 Nov: the same build went 264,520 -> 575,512 on Close Combat II + Deadly Resolve when the
