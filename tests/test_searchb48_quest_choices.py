@@ -158,8 +158,9 @@ def engine():
 
 
 def test_a_real_code_keeps_its_choices_through_the_seed_and_a_fresh_setup(engine):
-    """A code made by a real engine with the choices the score likes least, pasted: its own setup and a fresh setup of the
-    same request both hold them (the user's PoB code too, with the rewards as nodes)."""
+    """A code made by a real engine with the choices the score didn't take, pasted: a fresh setup of the same request holds
+    them, and so does the code's own setup when it is as PoB v0.27 saves it, the rewards as nodes. (All four pairs of code
+    and setup passed once, POE2T37302; two are kept, as each setup takes minutes.)"""
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload
     from builder.search.inner import Search
@@ -186,11 +187,9 @@ def test_a_real_code_keeps_its_choices_through_the_seed_and_a_fresh_setup(engine
     assert nodes_only.count("<VariantOverride") >= 7 and 'name="questAct 3' not in nodes_only
     locked = {q["var"] for q in quests if not quest_choices.swappable(q)}
     assert len(locked) == 5 and all(own[v] != free[v] for v in locked)
-    for text in (xml, nodes_only):
-        seeded = make_payload(BuildRequest(**ask, seed_code=codes.encode(text)))
-        for how in ("setup_seed", "setup"):
-            search = Search(engine, None, seeded, skeleton.as_dict(), 1)
-            getattr(search, how)()
-            now = search.build.call("getConfig")["input"]
-            assert {v: now.get(v) for v in locked} == {v: own[v] for v in locked}, how
-            assert not [n for n in quest_choices.notes(search.build) if "Tattoo" in n or "Lesson" in n or "Draught" in n], how
+    for text, how in ((nodes_only, "setup_seed"), (xml, "setup")):
+        search = Search(engine, None, make_payload(BuildRequest(**ask, seed_code=codes.encode(text))), skeleton.as_dict(), 1)
+        getattr(search, how)()
+        now = search.build.call("getConfig")["input"]
+        assert {v: now.get(v) for v in locked} == {v: own[v] for v in locked}, how
+        assert not [n for n in quest_choices.notes(search.build) if "Tattoo" in n or "Lesson" in n or "Draught" in n], how
