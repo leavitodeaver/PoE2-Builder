@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from functools import cache
+from pathlib import Path
 
 from builder.search import support10_data
 
@@ -122,6 +123,43 @@ def keyword_number(keyword: str, pattern: str, typed: float) -> float:
     except (FileNotFoundError, OSError):
         return typed
     return float(m.group(1)) if m else typed
+
+
+@cache
+def _skill_texts(folder: str) -> dict[str, tuple[str, str]]:
+    return {row["Id"]: (str(row.get("Description") or ""), str(row.get("StatDescription") or ""))
+            for row in support10_data._table(folder, "ActiveSkills")}
+
+
+def skill_text(skill: str) -> str:
+    """The skill's own description in the export (ActiveSkills Description, by its Id); "" when it isn't there."""
+    folder = _folder()
+    try:
+        return _skill_texts(folder).get(skill, ("", ""))[0] if folder else ""
+    except (FileNotFoundError, OSError):
+        return ""
+
+
+@cache
+def _own_lines(folder: str, skill: str) -> dict[str, str]:
+    path = Path(folder) / "files" / _skill_texts(folder).get(skill, ("", ""))[1].lower()
+    if path.suffix != ".csd" or not path.is_file():
+        return {}
+    raw, out = path.read_bytes(), {}
+    text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="replace")
+    for m in re.finditer(r'(?m)^\s*description\s+\d+ (\S+)[^"]*"([^"]*)"', text):
+        out.setdefault(m.group(1), m.group(2))
+    return out
+
+
+def skill_line(skill: str, stat_set: str, stat: str) -> str:
+    """The English line the skill's own text file (ActiveSkills StatDescription) gives `stat`, while `stat_set` carries that
+    stat; else ""."""
+    folder = _folder()
+    try:
+        return _own_lines(folder, skill).get(stat, "") if folder and flag(stat_set, stat, False) else ""
+    except (FileNotFoundError, OSError):
+        return ""
 
 
 def trap_limit() -> float:

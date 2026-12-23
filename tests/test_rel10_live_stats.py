@@ -134,6 +134,62 @@ def test_cobra_lash_makes_no_necrotic_poison_from_1_0_1(rules10, patch_101):
     assert mods == [] and added == 0 and notes[0]["value"] == 0 and "1.0.1" in notes[0]["basis"]
 
 
+def _leave_the_old_stat(folder, description, line=None):
+    """The made-up 1.0.1 export with Cobra Lash's old stat still there, its description, and its own text file's line."""
+    import pathlib
+
+    tables = pathlib.Path(folder) / "tables"
+    stats = json.loads((tables / "Stats.json").read_text(encoding="utf-8"))
+    stats += [{"Id": r10_gemr1.CL_STAT}, {"Id": "skill_specific_stat_description_mode"}]
+    sets = json.loads((tables / "GrantedEffectStatSets.json").read_text(encoding="utf-8"))
+    row = next(r for r in sets if r["Id"] == "CobraLashPlayer")
+    row["ImplicitStats"] = [len(stats) - 2, len(stats) - 1]
+    for name, table in (("Stats", stats), ("GrantedEffectStatSets", sets), ("ActiveSkills", [
+            {"Id": "cobra_lash", "Description": description, "StatDescription": "Data/StatDescriptions/x/cobra_lash.csd"}])):
+        (tables / f"{name}.json").write_text(json.dumps(table), encoding="utf-8")
+    if line:
+        path = pathlib.Path(folder) / "files" / "data" / "statdescriptions" / "x" / "cobra_lash.csd"
+        path.parent.mkdir(parents=True)
+        path.write_text(f'description\n\t1 skill_specific_stat_description_mode\n\t1\n\t\t1 "{line}"\n', encoding="utf-16")
+    for cached in (live_stats._sets, live_stats._stat_ids, live_stats._constants, live_stats._series, live_stats._skill_texts,
+                   live_stats._own_lines, live_stats.support10_data._table):
+        cached.cache_clear()
+
+
+def _lash(row):
+    lash = types.SimpleNamespace(name="Cobra Lash")
+    return r10_gemr1.cobra_lash(None, lash, {}, row, [("Poison Trap", 100.0, 5.0)])
+
+
+def test_cobra_lash_old_stat_left_behind_still_makes_none(rules10, patch_101):
+    # (AUDIT111 A67-578) GGG may leave the stat in the files: the notes and the skill's own text decide
+    _leave_the_old_stat(live_stats._folder(), "Spreads [Poison] from the first [Poison|Poisoned] target Hit.")
+    assert live_stats.flag("CobraLashPlayer", r10_gemr1.CL_STAT, False) and not r10_gemr1.cobra_lash_necrotic()
+    mods, added, notes = _lash({"PoisonDPS": 50.0})
+    assert mods == [] and added == 0 and "Its own chance to Poison counts" in notes[0]["basis"]
+
+
+def test_cobra_lash_the_games_own_words_outrank_the_notes(rules10, patch_101):
+    _leave_the_old_stat(live_stats._folder(), "it replaces their regular [Poison] with [NecroticPoison|Necrotic Poison]")
+    assert r10_gemr1.cobra_lash_necrotic()
+
+
+def test_cobra_lash_that_cannot_poison_by_its_text_gets_none_of_its_own(rules10, patch_101):
+    _leave_the_old_stat(live_stats._folder(), "Spreads [Poison].", "Cannot otherwise inflict [Poison]")
+    assert not r10_gemr1.cobra_lash_own_poison()
+    mods, added, notes = _lash({"PoisonDPS": 50.0})
+    assert [m["name"] for m in mods] == ["CannotPoison"] and added == 0 and "taken out" in notes[0]["basis"]
+
+
+def test_cobra_lash_reads_its_real_text_file(rules10, monkeypatch):
+    folder = live_stats.support10_data.ROOT / f"game-{live_stats.LAST_1_0_0_BUILD}"
+    if not (folder / "files").is_dir():
+        pytest.skip("the 1.0.0c export isn't here")
+    monkeypatch.setattr(live_stats, "_folder", lambda: str(folder))
+    assert "Necrotic" in live_stats.skill_text("cobra_lash") and r10_gemr1.cobra_lash_necrotic()
+    assert not r10_gemr1.cobra_lash_own_poison()  # ("Cannot otherwise inflict [Poison]", in 1.0.0c's own file)
+
+
 def test_winters_bite_freezes_a_boss_once_from_1_0_1(rules10, monkeypatch):
     stats = {"_main_types": {"Attack"}, "_enemy_full_life": (0.2,), "_daze_fight_seconds": 100.0, "Speed": 2.0}
     line = ["Freezes targets with Opening Blows"]

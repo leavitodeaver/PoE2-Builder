@@ -5569,25 +5569,47 @@ def other_poison_rows(build, main) -> list[tuple[str, float, float]]:
     return out
 
 
+def cobra_lash_necrotic() -> bool:
+    """(REL10, REL11 / AUDIT111 A67-578; patch 1.0.1) Whether Cobra Lash still turns Poisons into Necrotic ones. 1.0.1: "Cobra Lash
+    no longer removes regular poison on hit, or inflicts necrotic poison. Instead, it spreads regular poison from the first
+    poisoned target hit to subsequent targets hit". Gone when the stat is gone from the export, and on any build after
+    1.0.0c even if GGG left the stat behind, unless the skill's own description there still speaks of Necrotic Poison (the
+    game's word against the notes': the stat is a bare flag, so its text is what tells whether the game uses it)."""
+    from builder.search import live_stats
+    if not live_stats.flag("CobraLashPlayer", CL_STAT, True):
+        return False
+    return not live_stats.since_1_0_1() or "Necrotic" in live_stats.skill_text("cobra_lash")
+
+
+def cobra_lash_own_poison() -> bool:
+    """(REL11, AUDIT111) Whether Cobra Lash without the Necrotic Poison inflicts Poison of its own: yes, unless its text still
+    says "Cannot otherwise inflict Poison" (skill_specific_stat_description_mode's line in its own text file)."""
+    from builder.search import live_stats
+    line = live_stats.skill_line("cobra_lash", "CobraLashPlayer", "skill_specific_stat_description_mode")
+    return not re.search(r"(?i)cannot\b.*\binflict\b.*poison", line)
+
+
 def cobra_lash(build, main, stats: dict, row: dict, others: list[tuple[str, float, float]],
                chaos_resist: float = 0.0) -> tuple[list[dict], float, list[dict]]:
     """(mods, added DPS, notes) for a Cobra Lash main (see above). `row`: PoB's Cobra Lash set row without this model's
     flag (PoisonDPS, PoisonStackPotential, PoisonStacksMax, PoisonDuration, Speed, PhysicalHitAverage, ChaosHitAverage)."""
-    from builder.search import live_stats, models
+    from builder.search import models
     if not rules10.on() or main is None or main.name != COBRA_LASH:
         return [], 0.0, []
-    # (REL10, patch 1.0.1, an OVERCOUNT from that patch on: "Cobra Lash no longer removes regular poison on hit, or inflicts
-    # necrotic poison. Instead, it spreads regular poison from the first poisoned target hit to subsequent targets hit") the
-    # stat behind (a) and (b) is gone from the newest export: no Necrotic Poison, and its own Poisons are PoB's again (the
-    # "Cannot otherwise inflict Poison" was that stat's second line; RE-CHECK its 1.0.1 text). A lone boss has no
-    # subsequent target to spread to: 0.
-    if not live_stats.flag("CobraLashPlayer", CL_STAT, True):
-        return [], 0.0, [{
+    # (REL10, patch 1.0.1, an OVERCOUNT from that patch on: cobra_lash_necrotic) No Necrotic Poison: neither (a) nor (b), and its
+    # own Poisons are PoB's again unless its text still forbids them. A lone boss has no next target to spread to: 0.
+    if not cobra_lash_necrotic():
+        own = cobra_lash_own_poison()
+        no_poison = [] if own or number(row.get("PoisonDPS")) <= 0 else [
+            models.raw_mod("CannotPoison", "FLAG", 1, main.name, tag=CL_TAG)]
+        return no_poison, 0.0, [{
             "label": f"{COBRA_LASH}: spreads Poison to other enemies only*", "value": 0, "confidence": "MEDIUM",
             "entry": CL_ENTRY,
             "basis": ("Patch 1.0.1: it no longer turns the target's Poisons into Necrotic ones; it spreads the first "
-                      "Poisoned target's regular Poison to the next targets it hits, and a lone boss has none: 0. Its own "
-                      "chance to Poison counts as any Attack's. Its extra chains after hitting a Poisoned target add no "
+                      "Poisoned target's regular Poison to the next targets it hits, and a lone boss has none: 0. "
+                      + ("Its own chance to Poison counts as any Attack's. " if own else
+                         "Its text still says it can't otherwise inflict Poison, so its own Poisons are taken out. ")
+                      + "Its extra chains after hitting a Poisoned target add no "
                       "boss hit (an enemy can't be targeted twice in one Chain, KeywordPopups Chain)"),
             "play": "Against a pack, Poison one enemy first, then Lash through it to spread that Poison."}]
     hit_chance = min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
