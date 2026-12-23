@@ -21,7 +21,7 @@ from typing import Any
 
 from builder.pob import codes
 from builder.pob.pool import WorkerError, out_of_memory
-from builder.search import play_state, unfinished
+from builder.search import play_state, quest_choices, unfinished
 
 SETTLE_SECONDS = 60.0  # `partial_task` settles the build to rest for at most this long (a time budget, LOW)
 SEARCH, SCREEN = "search", "screen"
@@ -104,6 +104,7 @@ def partial_task(engine: Any, report: Any, payload: dict, skeleton: dict, state:
     code = codes.encode(xml)
     groups, equipped, spent = build.groups(), dict(build.equipped), build.spent()
     summary, conditions, quests = search.summary(), search.conditions.describe(), search.conditions.quests()
+    quest_notes = reading("the campaign rewards' notes", lambda: quest_choices.notes(build), [])
     flasks = reading("flasks", search.gear.flask_report, [])
     assumptions = list(search.assumptions.active)
     config = dict(build.call("getConfig")["input"])
@@ -147,7 +148,7 @@ def partial_task(engine: Any, report: Any, payload: dict, skeleton: dict, state:
         facts["warnings"] = checked[0]["warnings"]
     return {**summary, "facts": facts, "code": code, "pob_code": pob_code,
             "pob_code_removed": [f"{where}: {line} ({what})" for where, line, what in removed],
-            "groups": groups, "conditions": conditions, "quests": quests, "spent": spent,
+            "groups": groups, "conditions": conditions, "quests": quests, "quest_notes": quest_notes, "spent": spent,
             "gear": {slot: option.describe() for slot, option in equipped.items()},
             "squire_gear": {slot: option.describe() for slot, option in (getattr(build, "squire_gear", None) or {}).items()},
             "ascendancy_nodes": nodes, "flasks": flasks, "assumptions": assumptions, "empty_slots": empty,

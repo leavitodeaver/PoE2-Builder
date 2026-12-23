@@ -93,6 +93,7 @@ from builder.search.usage import ANCESTRAL_BOND, Usage
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import usable_gems  # (SEARCHB46 row 6: a skill the build can't use never counts)
 from builder.search import play_state  # (SEARCHB44: the delivered play, carried in the code)
+from builder.search import quest_choices  # (SEARCHB48: a pasted code's campaign rewards stay as they are)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
 
 KICK_TREE_POINTS = (6, 16)
@@ -1173,6 +1174,7 @@ def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[
     play += search.gems.open_socket_rows(open_sockets)
     play += search.gems.dead_support_rows()  # (SEARCH70: a support worth nothing that stayed, a warning)
     play += _quest_rows(search)  # (QUEST1: each quest-locked passive the build holds, labelled)
+    play += quest_choices.guide_rows(search)  # (SEARCHB48: a campaign reward your code has whose other option scores higher)
     return play, open_sockets
 
 
@@ -11331,7 +11333,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                                  ledger_lines.added_beside)
     groups = build.groups()
     conditions = search.conditions.describe()
-    quests = search.conditions.quests()
+    quests, quest_notes = search.conditions.quests(), quest_choices.notes(build)
     equipped = dict(build.equipped)
     spent = build.spent()
     if held:  # (the last steps: the guards; `usable_notes`: SEARCHB46's, what the build's attributes don't allow)
@@ -11456,7 +11458,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     result = {
         **summary, "facts": facts, "code": code, "pob_code": pob_code,
         "pob_code_removed": [f"{where}: {line} ({what})" for where, line, what in pob_code_removed],
-        "groups": groups, "conditions": conditions, "quests": quests,
+        "groups": groups, "conditions": conditions, "quests": quests, "quest_notes": quest_notes,
         # (UI7; BUILDTEST4) the ascendancy passives taken, for the result view (the 1.0 virtual ones from their modules)
         "ascendancy_nodes": ascendancy_node_names(build, facts),
         "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),

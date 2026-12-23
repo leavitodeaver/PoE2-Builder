@@ -21975,8 +21975,13 @@ class Conditions:
         under the 1.0 rules the Seven Pillars (Interlude 2, Qimah) reward is gone (1.0.0.md line 597: the Interludes'
         removal took the Seven Pillar bonus off every character; line 24: the rest of the Interludes' content moved
         elsewhere, so their other rewards stay). `keep` (UI10, a one-part run): only what the character's level or the
-        rules don't allow is changed."""
+        rules don't allow is changed.
+
+        (SEARCHB48; THE MANAGER 22 Dec 20:14) A choice the request's pasted code has taken stays as the code has it, in a
+        fresh setup of that request too, unless the game lets a character swap it (quest_choices' note: the Clan Relics
+        and the Goddess of Justice). The rest is advice in the play guide."""
         from builder import rules10
+        from builder.search import quest_choices
 
         build = self.build
         improved = False
@@ -21988,6 +21993,7 @@ class Conditions:
             if bool(reward.get("ticked")) != bool(reward.get("reached", True)):
                 build.set_config({reward["var"]: bool(reward.get("reached", True))})
                 improved = True
+        own = quest_choices.held(build, got["quests"]) or {}
         for quest in got["quests"]:
             current = quest.get("current") or "None"
             if not quest.get("reached", True):
@@ -22000,7 +22006,12 @@ class Conditions:
                     build.set_config({quest["var"]: "None"})
                     improved = True
                 continue
-            if keep:
+            mine = own.get(quest["var"])
+            fixed = bool(mine) and not quest_choices.swappable(quest)
+            if mine and current != mine and (fixed or keep or current == "None"):  # (a fresh setup; a code from PoB v0.27)
+                build.set_config({quest["var"]: mine})
+                current, improved = mine, True
+            if keep or fixed:
                 continue
             if current != "None":
                 best = (build.score, current)

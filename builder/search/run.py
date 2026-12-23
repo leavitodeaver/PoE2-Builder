@@ -2472,6 +2472,7 @@ class Run:
 
         if (quest_note := quest_nodes.note(final.get("ascendancy_nodes") or [])) and quest_note not in self.notes:
             self.notes.append(quest_note)
+        self.notes += final.get("quest_notes") or []  # (SEARCHB48: quest_choices.notes, the campaign rewards' choices)
         if reasons:
             # Said plainly, before anything else: no build met every requirement
             self.notes.insert(0, f"No build that meets every requirement was found in this search; this is the closest "

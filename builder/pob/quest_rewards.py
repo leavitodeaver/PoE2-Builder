@@ -46,6 +46,7 @@ CHOICES = {  # name: (node, ((a phrase of the option's text, its effect id), ...
     "Ngamahu's Test": (7855, (("Strength", 28411), ("Fire Resistance", 47471))),
     "Goddess of Justice": (64768, (("Life Recovery", 37114), ("Mana Recovery", 57480))),
 }
+NODES = frozenset({*FIXED.values(), *BOONS.values(), *(node for node, _ in CHOICES.values())})
 TREE = "1_0"  # the tree version that has these nodes
 _SPEC = re.compile(r"(<Spec\s[^>]*>)(.*?)(</Spec>)", re.S)
 _NODES = re.compile(r'(\snodes=")([^"]*)(")')
