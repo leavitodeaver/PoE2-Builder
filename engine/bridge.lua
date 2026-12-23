@@ -11821,8 +11821,30 @@ local BOSS_HITS_DEFAULT = { enemyPhysicalDamage = 1074, enemyFireDamage = 1282, 
 -- to what a new build has (PoB's own new-set defaults, the boss preset included), with no custom
 -- modifiers, and the boss's resistances (args.boss, else BOSS_DEFAULT). Only the campaign quest
 -- choices stay; they're free picks, not conditions. So does the broken-face count (campaign progress, BOSS_FACES_BROKEN).
+-- (MECHR67, FRESHFIX1 D23, an OVERCOUNT) The map enemy's Magic / Rare share takes less from Curses, Exposure and Slows
+-- (builder/search/packs.py map_debuff_less, the config input ledgerMapDebuffLess: % less), as PoB's boss preset puts its own.
+-- Installed with the settings, not with the first setAssumptions: a build reset before any was sent kept them in full.
+function bridge.installMapDebuffs()
+	local configTab = build.configTab
+	if rawget(configTab, "mapDebuffsWrapped") then
+		return
+	end
+	local original = configTab.BuildModList
+	configTab.BuildModList = function(self, ...)
+		local results = { original(self, ...) }
+		local less = tonumber(self.input and self.input.ledgerMapDebuffLess) or 0
+		if less > 0 and self.enemyModList then
+			for _, name in ipairs({ "CurseEffectOnSelf", "ExposureEffectOnSelf", "SlowEffectOnSelf" }) do
+				self.enemyModList:NewMod(name, "MORE", -less, "Map monsters", { type = "Condition", var = "Effective" })
+			end
+		end
+		return unpack(results)
+	end
+	configTab.mapDebuffsWrapped = true
+end
 function bridge.resetConfig(args)
 	local configTab = build.configTab
+	bridge.installMapDebuffs()
 	local id = configTab.activeConfigSetId
 	local old = configTab.configSets[id]
 	local fresh = configTab:CreateConfigSet(id, old.title)
@@ -12025,20 +12047,12 @@ end
 
 local function installAssumptions()
 	installGroupAssumptions()
+	bridge.installMapDebuffs()  -- (MECHR67: a loaded build's own settings may carry it)
 	local configTab = build.configTab
 	if not rawget(configTab, "bridgeWrapped") then
 		local original = configTab.BuildModList
 		configTab.BuildModList = function(self, ...)
 			local results = { original(self, ...) }
-			-- (MECHR67, FRESHFIX1 D23) the map enemy's Magic / Rare share takes less from Curses, Exposure and Slows
-			-- (builder/search/packs.py map_debuff_less, resetConfig's ledgerMapDebuffLess), as PoB's boss preset puts it
-			local set = self.configSets and self.configSets[self.activeConfigSetId]
-			local less = set and set.input and tonumber(set.input.ledgerMapDebuffLess) or 0
-			if less > 0 and self.enemyModList then
-				for _, name in ipairs({ "CurseEffectOnSelf", "ExposureEffectOnSelf", "SlowEffectOnSelf" }) do
-					self.enemyModList:NewMod(name, "MORE", -less, "Map monsters", { type = "Condition", var = "Effective" })
-				end
-			end
 			for _, mod in ipairs(assumedMods) do
 				local tags = mod.skill and { { type = "SkillName", skillName = mod.skill } } or { }
 				if mod.condition then  -- (MECH75: models.raw_mod's condition, e.g. "Shocked": only while you are)
