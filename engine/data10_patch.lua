@@ -53,6 +53,14 @@ local function statMap10(mod, flag, skill)
 		["display_skill_hits_with_both_weapons_when_dual_wielding"] = {
 			skill("doubleHitsWhenDualWielding", true),
 		},
+		-- (MECHR67 row 10, FRESHFIX1 D29; an OVERCOUNT) Innervate's 1.0 cost, "Supported Skills have 50% less chance to
+		-- Shock" (support_innervate_chance_to_shock_+%_final -50, sup_dex.lua's constantStats in game-27491293; poe2db's
+		-- Innervate page the same words, FRESHPLAN1's read). The export maps the same stat of Lasting Shock and
+		-- Conduction to EnemyShockChance MORE in their own statMaps, and this one nowhere, so both the Shocks and
+		-- innervate_10's up-time (which reads ShockChancePerHit) came from the whole chance.
+		["support_innervate_chance_to_shock_+%_final"] = {
+			mod("EnemyShockChance", "MORE", nil),
+		},
 	}
 end
 
