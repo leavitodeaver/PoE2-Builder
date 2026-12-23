@@ -118,8 +118,10 @@ def reading(required: list[str], final: dict, gems: dict[str, dict], pressed: An
     buttons = {n for n in required if n in gems and pressed(gems[n]) and n not in socketed}
     central = (final.get("skeleton") or {}).get("main_skill") if isinstance(final.get("skeleton"), dict) else None
     why = required_use.unused(required, gems, found, no_time(required, final, buttons), ledger_shares(final), central)
-    why = {**{s: f"{NO_DAMAGE} ({how})" for s, how in required_use.no_damage(must, found).items()}, **why}
-    unread = required_use.unread(must - set(why), gems, found, ledger_shares(final), central)
+    none, unknown = required_use.judge_none(required_use.no_damage(must, found), gems, found)  # (SEARCHB49, AUDIT110)
+    why = {**{s: f"{NO_DAMAGE} ({how})" for s, how in none.items()}, **why}
+    unread = {**required_use.unread(must - set(why), gems, found, ledger_shares(final), central),
+              **{s: how for s, how in unknown.items() if s not in why}}
     return {"unused": {s: w for s, w in why.items() if s in must}, "idle": {s: w for s, w in why.items() if s not in must},
             **({"unread": unread} if unread else {})}
 

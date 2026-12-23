@@ -27,6 +27,7 @@ minions they create, and aren't there for something else:
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Iterable
 
 from builder.search import djinn_main
@@ -35,6 +36,28 @@ DAMAGES = frozenset({"Attack", "Damage", "DamageOverTime", "SummonsTotem", "Crea
 TRAVEL = "Travel"
 MORE_THAN_A_MOVE = frozenset({"PerfectTiming", "ConsumesRage", "CanGainGlory", "CreatesGroundEffect"})
 FIRED = frozenset({"Triggered", "InbuiltTrigger"})
+# (SEARCHB49; AUDIT110 on POE2T37307: 67 of 285 required skills read 0 boss damage alone in a bare setup) What a skill says it needs
+# before it deals any, in its own game text or its skill types: with nothing feeding it the 0 is honest, and the result says what
+# is missing.
+NEEDS_TEXT = (
+    (re.compile(r"Build (?:up )?(Glory|Combo) by ([^.]+)", re.I), "{0} (built by {1})"),
+    (re.compile(r"Consume charges from your (\w+) Flask", re.I), "charges on your {0} Flask"),
+    (re.compile(r"(?:Spend|spending) Runic Ward", re.I), "Runic Ward to spend"),
+    (re.compile(r"Detonate a Curse on", re.I), "a Curse on the boss"),
+    (re.compile(r"(?:Extract|rip the) Impales", re.I), "Impales on the boss"),
+    (re.compile(r"Gain fuel by spending Mana", re.I), "fuel, from Mana your other skills spend"),
+    (re.compile(r"bombards? (Ignited|Frozen|Chilled|Shocked|Electrocuted|Poisoned|Bleeding) enemies", re.I), "the boss {0}"),
+    (re.compile(r"afflicted by (\w+) damage over time Debuffs", re.I), "a {0} damage over time Debuff on the boss"),
+    (re.compile(r"your (\w+ Attacks?) Trigger ", re.I), "your {0} to set it off"),
+    (re.compile(r"under the Culling Strike Threshold", re.I), "the boss under the Culling Strike threshold"),
+)
+CHARGES = ("Power", "Frenzy", "Endurance")
+# The skills that read 0 there though nothing they name is missing, or whose damage stood under another name (POE2T37307, 22 Dec
+# 2026): their 0 is as likely the tool's as the build's, so it is said as "can't tell". Any other skill read above 0 alone in the
+# same bare setup or names what it needs, so its 0 is the build's own and fails. (Cyclone's 0 there was its weapons': AUDIT110, POE2T37355.)
+READS_NONE = frozenset({"Duplicity", "Fortifying Cry", "Galvanic Field", "Graven Stakes", "Load Graven Stakes", "Perfect Draw",
+                        "Poison Trap", "Release Toxins", "Toxic Pustules", "Untether"})
+UNNAMED = 0.02  # (dot_split.UNOWNED's 2%: below it a source nobody is named for changes no verdict)
 SOME = 1e-6  # (a rate or a share of the fight above float noise: trial_pick.NO_TIME_MIN)
 
 
@@ -75,24 +98,52 @@ def must(required: Iterable[str], gems: dict[str, dict], pressed: Any) -> set[st
     return found
 
 
+def needs(gem: dict | None) -> list[str]:
+    """What the skill's own game text and types say it needs before it deals damage, in plain words; [] when they name nothing."""
+    text, types = str((gem or {}).get("description") or ""), _types(gem)
+    found = [words.format(*(g.strip() for g in m.groups())) for pattern, words in NEEDS_TEXT if (m := pattern.search(text))]
+    if "RequiresCharges" in types:
+        kinds = [k for k in CHARGES if f"SkillConsumes{k}ChargesOnUse" in types]
+        found.append(f"{' or '.join(kinds)} Charges to spend" if kinds else "Charges to spend")
+    if "TargetsDestructibleCorpses" in types:
+        found.append("a Corpse")
+    if "Meta" in types:
+        found.append("a skill socketed in it that it can use")
+    if types & FIRED:
+        found.append("something to trigger it")
+    return list(dict.fromkeys(found))
+
+
 def by_source(build: Any) -> dict | None:
     """(SEARCHB48; the manager, 22 Dec 20:18: the rule "must judge by sources, not by the headline") {required skill: the
     boss DPS it is involved in, from the build's damage sources (involvement: its own, what it triggers, what it primes)};
     None where they aren't read (a build scored on its main skill alone, or no required skill)."""
+    return _sources(build)[0]
+
+
+def _sources(build: Any) -> tuple[dict | None, dict[str, float]]:
+    """(by_source's answer, {name: boss DPS} for the damage no skill of the build goes by the name of: PoB calls Skyfall's minion
+    "Verisium Comet-Spawn", a Poison Trap's cloud is a model's own row)."""
     from builder.search import involvement
 
     objective = getattr(build, "objective", None)
     if not getattr(objective, "full", False) or not callable(getattr(objective, "involved_rows", None)):
-        return None
+        return None, {}
     try:
         rows = objective.involved_rows(build.stats)
     except Exception:  # noqa: BLE001  (a reading: without it the rule judges by use alone)
-        return None
+        return None, {}
     mains = involvement.mains_of(objective)
     if rows is None or not mains:
-        return None
+        return None, {}
     found = involvement.verdict(rows, mains)  # (None: no source deals any)
-    return {m["name"]: _number(m.get("involved")) for m in found["mains"]} if found else {m: 0.0 for m in mains}
+    if not found:
+        return {m: 0.0 for m in mains}, {}
+    groups = build.groups() if callable(getattr(build, "groups", None)) else []
+    known = {involvement._skill_key(str(g.get("name"))) for group in groups for g in group.get("gems") or ()}
+    loose = {k: _number(v) for k, v in (found.get("others") or {}).items() if involvement._skill_key(k) not in known}
+    return ({m["name"]: _number(m.get("involved")) for m in found["mains"]},
+            loose if sum(loose.values()) > UNNAMED * _number(found.get("total")) else {})
 
 
 def no_damage(skills: Iterable[str], found: dict) -> dict[str, str]:
@@ -107,6 +158,21 @@ def no_damage(skills: Iterable[str], found: dict) -> dict[str, str]:
             for s in skills if s in counted and s in damage and damage[s] <= SOME}
 
 
+def judge_none(none: dict[str, str], gems: dict[str, dict], found: dict) -> tuple[dict[str, str], dict[str, str]]:
+    """(SEARCHB49, AUDIT110) no_damage's skills parted: ({skill: why it fails, with what it needs}, {skill: why nobody can tell})."""
+    fails, unknown = {}, {}
+    loose = found.get("unnamed") or {}
+    for skill, how in none.items():
+        lacks = needs(gems.get(skill))
+        if loose and (lacks or skill in READS_NONE):
+            unknown[skill] = (f"{sum(loose.values()):,.0f} DPS in this build goes by a name no skill here has: " + ", ".join(list(loose)[:3]))
+        elif skill in READS_NONE:
+            unknown[skill] = "the tool reads no boss damage from it, and its game text names nothing it lacks"
+        else:
+            fails[skill] = f"{how}; it needs {', and '.join(lacks)}" if lacks else how
+    return fails, unknown
+
+
 def evidence(build: Any) -> dict:
     """What the live build's models recorded of its skills' use, for `ways` (plain data), and their damage (`by_source`)."""
     from builder.search import dot_split, press_charge
@@ -116,11 +182,12 @@ def evidence(build: Any) -> dict:
     items = getattr(build, "item_presses", None)  # (models.ITEM_PRESSES: {skill: (presses a second, how)})
     groups = build.groups() if callable(getattr(build, "groups", None)) else []
     dots = dot_split.read(build) if getattr(objective, "full", False) and callable(getattr(build, "call", None)) else None
+    damage, unnamed = _sources(build)  # (after the split: the unnamed row's damage counts for the skills that deal it)
     return {"groups": [{k: g.get(k) for k in ("index", "enabled", "fullDPS", "fromItem", "main", "gems")} for g in groups],
             "own": {**{str(k): v[0] for k, v in (items.items() if isinstance(items, dict) else ()) if isinstance(v, (tuple, list)) and v},
                     **press_charge.rates(build)},
             "kept": dict(kept) if isinstance(kept, dict) else {},
-            "triggers": dict(fired) if isinstance(fired, dict) else {}, "damage": by_source(build),
+            "triggers": dict(fired) if isinstance(fired, dict) else {}, "damage": damage, "unnamed": unnamed,
             "dots_judged": dot_split.judged(dots)}
 
 
