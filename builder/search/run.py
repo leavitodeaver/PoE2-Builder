@@ -851,10 +851,7 @@ class Run:
                 continue
             if isinstance(result, WorkerError):
                 self.notes.append(f"a search task failed: {error_text(result, 300)}")
-                # (SEARCH46; the manager 28 Nov 15:40: gate4 tasks died with "ZeroDivisionError" and no one had the
-                # traceback) the whole worker traceback goes to the run log (stderr) and the event stream
-                print("a search task failed:", str(result).strip(), sep="\n", file=sys.stderr, flush=True)
-                self.emit("task_failed", traceback=str(result).strip())
+                self.log_failure("a search task failed", result)
                 continue
             if result is None:
                 continue
@@ -1968,6 +1965,12 @@ class Run:
         """(UI10, 22 Dec) An edit ended this search: the run goes on from its best build with the new settings."""
         return self.hands_over and self.should_cancel() == EDIT
 
+    def log_failure(self, what: str, error: Any) -> None:
+        """(SEARCH46; the manager 28 Nov 15:40: gate4 tasks died with "ZeroDivisionError" and no one had the traceback) A
+        worker's whole traceback in the run log (stderr) and the event stream; the result's note keeps its last line."""
+        print(f"{what}:", str(error).strip(), sep="\n", file=sys.stderr, flush=True)
+        self.emit("task_failed", traceback=str(error).strip())
+
     def finish(self, pool: Any, tasks: list[tuple[str, dict]], floors: dict[str, tuple[str, dict]],
                helpers: list[tuple[str, dict]] = (), hard_end: float | None = None, last: bool = True) -> list[Any]:
         """(UI10; the manager, 21 Dec 23:09) Finalize's tasks with the floors beside them: the finals of `tasks`; each floor's
@@ -2006,6 +2009,11 @@ class Run:
                                **({"should_cancel": self.edited, "hurry": lambda: not stopped and bool(self.should_cancel())}
                                   if self.hands_over else {}))
         self.floor_finals = {**self.floor_finals, **{name: found[i] for i, name in zip(spares, floors)}}  # (a retry has none)
+        for (name, _), got in zip([*tasks, *floors.values(), *helpers], found):
+            if isinstance(got, WorkerError) and not isinstance(got, GaveUp):
+                # (SEARCHB50, FRESH1's D2: a finish died of "ZeroDivisionError: division by zero" 291 s in, and that line was all
+                # anybody had: every crash of the finish's engines is written down whole, as a search task's is)
+                self.log_failure(f"finishing failed ({name.split(':')[-1]})", got)
         if last or not all(r is None or isinstance(r, WorkerError) for r in found[:len(tasks)]):
             ready = clock.now()
             for name, check in self.waiting.items():
