@@ -43,11 +43,14 @@ def test_a_loaded_runs_readings_are_not_recorded(tmp_path, monkeypatch):
 
 
 def test_finalize_reads_its_workers_processor_share():
-    cpu, wall = time.process_time(), time.perf_counter()
-    end = time.perf_counter() + 0.05
-    while time.perf_counter() < end:  # (busy: near 1)
-        pass
-    assert inner.cpu_share(cpu, wall) > 0.5
+    shares = []  # (TRAIN190: busy reads near 1 only while the PC gives this process a core; a full one gave 0.31: the best of 40 tries)
+    while len(shares) < 40 and max(shares, default=0.0) <= 0.5:
+        cpu, wall = time.process_time(), time.perf_counter()
+        end = time.perf_counter() + 0.05
+        while time.perf_counter() < end:
+            pass
+        shares.append(inner.cpu_share(cpu, wall))
+    assert max(shares) > 0.5, shares
     cpu, wall = time.process_time(), time.perf_counter()
     time.sleep(0.1)  # (idle, as a worker waiting for the processor: near 0)
     assert inner.cpu_share(cpu, wall) < tail_costs.LOADED_SHARE
