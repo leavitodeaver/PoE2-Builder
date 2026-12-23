@@ -3231,8 +3231,10 @@ class Gems:
         best = None
         also: list[tuple] = []  # (SEARCHB49, PERSISTENT_TRIES: every add that read a gain, for when the best one's gain isn't real)
         # No Spirit at all (Embrace the Darkness: "You have no Spirit"): nothing new can fit
+        more = None if late() else minion_counts.offer(self, spare_floor, takeback_snapshot)  # (SEARCHB50 row 14)
+        costs: dict[str, float] = {}
         if len(player_groups) < gem_group_limit(self.build) and build.stats.get("Spirit"):
-            if self.first_spirit(until, spare_floor):  # (SEARCHB49, SPIRIT_FILL)
+            if more is None and self.first_spirit(until, spare_floor):  # (SEARCHB49, SPIRIT_FILL)
                 return True
             names = self.persistent_names(present, left)
             scored = build.gem_deltas([{"newGroup": [n], "level": self.usable_level(n), "quality": GEM_QUALITY}
@@ -3246,6 +3248,7 @@ class Gems:
                         and (until is None or state.trials_that_fit(build, until - clock.now(), gems=True) != 0)):  # (SEARCHB49)
                     score = self.trial_new_group(name)  # its effect only shows once assumptions update
                 if score > build.score + EPSILON:
+                    costs[name] = max(0.0, float(build.stats.get("SpiritUnreserved") or 0.0) - spirit)
                     also.append((score, "add", name))
                     if best is None or score > best[0]:
                         best = also[-1]
@@ -3271,6 +3274,11 @@ class Gems:
             for (score, _), group in zip(scored, own + cursed):
                 if score > build.score + EPSILON and (best is None or score > best[0]):
                     best = (score, "remove", group["index"])
+        if more is not None:  # (SEARCHB50 row 14: against what the best other skill brings for each point of its Spirit)
+            spent = costs.get(best[2], 0.0) if best is not None and best[1] == "add" else None
+            rival = 0.0 if best is None else (best[0] - build.score) / (more["each"] if spent is None else max(spent, 1e-9))
+            if more["worth"] >= rival and minion_counts.take(self, more, rival, spare_floor, takeback_snapshot):
+                return True
         if best is None:  # (SEARCHB46 row 4: then more of the persistent minions the build has, with the Spirit left)
             return minion_counts.fill(self, spare_floor, takeback_snapshot) or self.relevel_added()
         before = build.score

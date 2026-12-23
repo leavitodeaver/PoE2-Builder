@@ -36,7 +36,7 @@ from builder.search.conditions import (
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
-from builder.search import complements, import10
+from builder.search import complements, import10, minion_counts
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import pasted_items  # (SEEDFIX1: the ledger's item corrections on a pasted code)
 from builder.search import persist_press  # (MECHR59: a Banner group's placing effect)
@@ -9057,6 +9057,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             if not supported:
                 search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
                 fed = screen_feeder(search)
+            minion_counts.screened(search, main)  # (SEARCHB50 row 14: a minion skill at the number its Spirit holds)
             build = search.build
             # (SEARCHD12) "rank": what the shortlist ranks by: the value without the added sources that don't follow the
             # main skill (screen_rank.MAIN_FREE: Guiding Palm's shrines ...), so a weapon's fixed damage can't out-rank
