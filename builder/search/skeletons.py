@@ -11,8 +11,9 @@ from dataclasses import asdict, dataclass, replace
 from builder.data.rules import OFF_HAND_ITEMS, rules as game_rules
 from builder.request.constraints import main_skill as facts_main_skill, meta_socketed, presses
 from builder.request.schema import Offhand, WeaponSwap
-from builder.search import afford, models, required_items
+from builder.search import models, required_items
 from builder.search.context import Context
+from builder.search import afford  # (ITEMS30)
 
 # Weapons a spell or minion caster might hold: (item type, sub-type; "" = plain caster staff)
 CASTER_WEAPONS = [("Wand", None), ("Sceptre", None), ("Staff", "")]
@@ -952,10 +953,10 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
             sources = ", ".join(sorted({s for _, s, _ in ctx.granted_by[skill]}))
             problems.append(f"{skill} is granted ({sources}) but PoB has no gem data for it, so the tool can't score it")
             continue
-        dear = afford.dear_sources(ctx, skill)  # (ITEMS30, D45: uniques over the budget, or with no price, not required)
         for kind, source, source_ascendancy in ctx.granted_by.get(skill, []):
-            if kind == "unique" and source in dear:
-                problems.append(f"{skill} comes from a unique the search won't pick by itself: {dear[source]}")
+            # (ITEMS30, D45) a unique over the budget, or with no known price, that the user didn't require
+            if kind == "unique" and (why := afford.dear_sources(ctx, skill).get(source)):
+                problems.append(f"{skill} comes from a unique the search won't pick by itself: {why}")
                 continue
             if kind == "passive" and source in ctx.compiled.filters.forbidden_passives:
                 problems.append(f"{skill} comes from {source}, which the request bans")

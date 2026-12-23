@@ -1265,14 +1265,14 @@ class Context:
         return named
 
     def unique_option(self, name: str) -> ItemOption | None:
-        """A specific unique (required by the request, or the source of a setup's skill), affordable or not: at its real
-        price, or at None with afford.NO_PRICE. (ITEMS30, FRESH1 D45) One over the budget had no price here, which Build.spent
-        counts as 0, so it was free; afford.too_dear keeps the search from setting a build up around such a one by itself."""
+        """A specific unique (required by the request), affordable or not."""
         for unique in self.data.uniques:
             if unique["name"] == name:
                 base = self.bases_by_name.get(unique["base"])
                 if base is None:
                     return None
+                # (ITEMS30, FRESH1 D45) its real price, over the budget or not: no price counts as 0 (Build.spent), so a dear
+                # one was free. afford.too_dear keeps the search from setting a build up around such a one by itself
                 priced = self.market_price(name) or (None, afford.NO_PRICE)
                 option = ItemOption(name, base["name"], base["type"], base.get("subType"),
                                     self.corrected_raw(name, unique["raw"]), True,
