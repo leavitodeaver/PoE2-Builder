@@ -964,7 +964,11 @@ def quick_gear(search: Any, end: float, slots: list[str]) -> list[str]:
             if option is None:
                 continue
             hard = hard_count(objective.deficits(build.stats))
-            score, stats = gear.deltas(slot, [option.raw])[0]
+            ends, build.item_trial_deadline = getattr(build, "item_trial_deadline", None), min(end, clock.now() + QUICK_RARE_SECONDS)
+            try:  # (SEARCHB49, state.TRIAL_PRICED: a real trial of it, where one fits the slot's time)
+                score, stats = gear.deltas(slot, [option.raw])[0]
+            finally:
+                build.item_trial_deadline = ends
             if gear.adjusted(score, option) < build.score - EPSILON_WHATIF or hard_count(objective.deficits(stats)) > hard:
                 continue
             gear.put(slot, option)

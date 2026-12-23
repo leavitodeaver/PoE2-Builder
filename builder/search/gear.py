@@ -46,7 +46,7 @@ from builder.search.rares import (
     INHERENT_SKILL,
 )
 from builder.search.objective import NO_DAMAGE_OFFSET, POINTS_OVER, Goal, deficit_shortfall, goal_value
-from builder.search.state import EPSILON, Build
+from builder.search.state import EPSILON, TRIAL_PRICED, Build, trials_that_fit
 from builder.search.conditions import FULL_UPTIME, SWITCH_ON
 
 # A flask or charm slot is switched on from SWITCH_ON (7%) of a boss fight, the conditions' number (the user, 9 Nov:
@@ -1943,7 +1943,16 @@ class Gear:
                    required: Callable[[Affix], bool] | list[Callable[[Affix], bool]] | None = None,
                    base_name: str | None = None, variant: int | None = None) -> ItemOption | None:
         """_build_rare's item, with Perfect Flux on its granted skill when that pays (SEARCHC4, OFF by default)."""
-        option = self._build_rare(slot, deadline, required, base_name, variant)
+        # (SEARCHB49, state.TRIAL_PRICED) the slot's end holds for the real trials its what-ifs ask for too
+        build = getattr(self, "build", None)
+        ends = getattr(build, "item_trial_deadline", None)
+        if TRIAL_PRICED and build is not None:
+            build.item_trial_deadline = deadline if ends is None else min(ends, deadline)
+        try:
+            option = self._build_rare(slot, deadline, required, base_name, variant)
+        finally:
+            if TRIAL_PRICED and build is not None:
+                build.item_trial_deadline = ends
         if option is not None and self.pick_mins.get(slot):  # (SLOTS2) a trial that dropped a picked mod or its minimum
             from builder.request.slot_picks import meets_pick  # (a flux, an element transform) isn't the user's item
 
@@ -5495,6 +5504,9 @@ class Gear:
                     continue
                 if current is not None and current.raw and any(name in current.raw for name in granted):
                     continue  # (the slot already holds an item granting it)
+                if trials_that_fit(build, deadline - clock.now()) == 0:  # (SEARCHB49, state.TRIAL_PRICED: it can't end in its share)
+                    build.trials_unpaid = getattr(build, "trials_unpaid", 0) + 1
+                    continue
                 snap, before = build.snapshot(), build.score
                 self.put(slot, option)
                 self.settle()

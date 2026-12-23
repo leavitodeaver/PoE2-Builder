@@ -86,7 +86,7 @@ from builder.search.objective import (
 )
 from builder.search.skeletons import NoMainSkill, Skeleton, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
-from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, quiet_build
+from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, note_settle, quiet_build
 from builder.search.tree import Tree
 from builder.search import tree as tree_module  # (SEARCHB35: MANA_FIRST_REJUDGE)
 from builder.search.usage import ANCESTRAL_BOND, Usage
@@ -3147,6 +3147,7 @@ class Search:
 
     def settle(self) -> bool:
         """Conditions and assumptions follow the build, and the part-time effects' weights follow them (follow_uptimes)."""
+        began = clock.now()
         noise = (SETTLE_NOISE_CHANGED and callable(getattr(self, "settle_shape", None))
                  and callable(getattr(self.build, "main_group", None)))  # (a stand-in build without it: as before)
         before = self._noise_reading() if noise else None
@@ -3165,6 +3166,7 @@ class Search:
             # (PERF190 row 2: SETTLE_NOISE_CHANGED) only numbers moved, within noise: no caller re-settles or re-chooses
             changed = False
             self.settle_noise = getattr(self, "settle_noise", 0) + 1
+        note_settle(self.build, clock.now() - began)  # (SEARCHB49: what a real trial costs, state.TRIAL_PRICED)
         return changed
 
     def _noise_reading(self) -> tuple:
