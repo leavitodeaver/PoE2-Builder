@@ -9258,6 +9258,20 @@ def squire_gear_rows(build) -> list[dict]:
     return rows
 
 
+def lost_inputs(before: dict, now: dict, defaults: dict) -> list[str]:
+    """The Config inputs an exported code really lost: `before` (the search's), `now` (after the code was loaded), `defaults`
+    (PoB's placeholders). Not lost: one the code left out because it stands at PoB's default. (SEARCHB50, FRESH1's D60) That is
+    also an input at 0, "" or off with no placeholder: PoB saves an input only where it differs from its default, and that
+    default is 0 / "" / off (ConfigTab.lua GetDefaultState, Save), so a missing one says the same. Rage at 0 made a build "not
+    met"; an input whose placeholder isn't 0 (an enemy's resistance) is saved at 0, and counts when it is gone."""
+    def same(key: str, value: Any) -> bool:
+        got = now.get(key)
+        if got is None:
+            return defaults[key] == value if key in defaults else not value
+        return got == value
+    return sorted(k for k, v in before.items() if not same(k, v))
+
+
 def reload_code(search: "Search", code: str, facts: dict,
                 config_before: dict | None = None) -> tuple[dict, dict, list[str]]:
     """(finalize_task's reload check) The exported code loaded again in this engine, the search's assumptions put back,
@@ -9283,8 +9297,7 @@ def reload_code(search: "Search", code: str, facts: dict,
         except Exception:  # (an older bridge without the call: every lost input named, the cautious reading)
             defaults = {}
         now = build.call("getConfig")["input"]
-        lost_real = sorted(k for k, v in config_before.items()
-                           if now.get(k) != v and not (now.get(k) is None and k in defaults and defaults[k] == v))
+        lost_real = lost_inputs(config_before, now, defaults)
         restored = restore_config(build, config_before)
         if restored:
             reloaded = build.call("facts", fields=RESULT_FIELDS)
