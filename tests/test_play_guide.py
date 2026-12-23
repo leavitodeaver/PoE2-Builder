@@ -528,7 +528,7 @@ def test_the_orb_row_scores_the_main_spell_cast_away_from_a_side_orb():
     search = SimpleNamespace(build=Build(), assumptions=SimpleNamespace(active=[note]),
                              settle=lambda: settled.append(models.orb_cycle is original))
     row = play_guide.orb_near_row(search, 1000.0)
-    assert models.orb_cycle is original and settled == [False, True]  # (the trial, then put back)
+    assert models.orb_cycle is original and settled == [False, False, True]  # (the trial, seen at rest, then put back)
     assert row["var"] == "orb:near" and row["counted"] and row["dps_without"] == 800.0
     assert row["change"] == approx(0.25) and "Cast Spark where your Orb of Storms is" in row["play"]
     # the trial's orb_cycle sees the main skill at 0 casts a second: timer bolts only

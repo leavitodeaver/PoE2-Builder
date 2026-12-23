@@ -598,6 +598,21 @@ ORB_NOTE_LABEL = "Orb of Storms: bolts per second beside the main skill*"
 ORB_NEAR_WORDS = " near the Orb (a play strategy"
 
 
+def settle_to_rest(search: Any, target: float | None = None, most: int = 8) -> float:
+    """(ROLES18) The DPS once settling moves it no more (or, putting a build back, once it reads `target` again): where Mana is
+    short the pay order shares it a step a settle (press_charge.first_share; 1 to 8 settles, POE2T37502), so one settle read
+    a trial, and left the build, part of the way. At rest already: two settles for a trial, one to put a build back."""
+    dps = search.build.objective.dps
+    last = None
+    for _ in range(most):
+        search.settle()
+        now = dps(search.build.stats)
+        if any(x is not None and abs(now - x) <= 1e-6 * abs(x) for x in (last, target)):
+            break
+        last = now
+    return now
+
+
 def orb_near_row(search: Any, headline: float) -> dict | None:
     """A side Orb of Storms fed by the main Spell's casts (MECHC26; MECHC25's Handover 2): the headline takes every
     main-Spell cast as near the Orb (models.orb_cycle: each fires a bolt, so the Orb ends at its maximum bolts sooner and
@@ -622,11 +637,10 @@ def orb_near_row(search: Any, headline: float) -> dict | None:
 
     models.orb_cycle = away
     try:
-        search.settle()
-        without = build.objective.dps(build.stats)
+        without = settle_to_rest(search)
     finally:
         models.orb_cycle = cycle
-        search.settle()
+        settle_to_rest(search, headline)
     return {"var": "orb:near", "label": f"Orb of Storms: cast {main} near the Orb*", "kind": PLAYER, "counted": True,
             "play": (f"Cast {main} where your Orb of Storms is: each cast fires a bolt from it, so an Orb ends at its "
                      f"most bolts sooner and you recast it. {headline:,.0f} DPS casting near it (the headline), "
