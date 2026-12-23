@@ -20,7 +20,7 @@ from typing import Callable
 
 from builder import clock, preview, rules10
 from builder.pob.engine import PobError
-from builder.search import minion_counts  # (SEARCHB46 row 4)
+from builder.search import minion_counts, state  # (SEARCHB46 row 4)
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, gem_group_limit, gem_of
 from builder.search.objective import main_dps
@@ -350,6 +350,15 @@ FILL_SIDE_TRIALS = 2
 # there. (coarse_fill.quick_supports is the same idea in the coarse pass, a round of its own that is off by default; its order
 # from the game data and its Spirit / attribute reading are used here.) POE2_SEARCH_FIRST_FILL=0: as before.
 FIRST_FILL = os.environ.get("POE2_SEARCH_FIRST_FILL", "1") != "0"
+# (SEARCHB49 row 2: Gems.next_persistent) how many of a round's persistent offers are really put in before it ends with nothing
+# (LOW, a search-effort setting: each is a settle). POE2_SEARCH_PERSISTENT_TRIES=1: the best one alone, as before
+PERSISTENT_TRIES = int(os.environ.get("POE2_SEARCH_PERSISTENT_TRIES", "3"))
+# (SEARCHB49 row 2; POE2T37387) One persistent skill really put in took that build 38-51 s to settle, in a Spirit step of 33 s: 110 Spirit
+# stayed unspent. Where fewer than SPIRIT_FILL_SETTLES real trials fit the step (state.trials_that_fit: what a settle of THIS build
+# costs), the spare Spirit is first filled by what-ifs alone, skill by skill, and the whole set settled once: kept if it scores higher
+# (Gems.first_spirit). With time enough the rounds go on as before, one skill and its settle at a time. POE2_SEARCH_SPIRIT_FILL=0: off
+SPIRIT_FILL = os.environ.get("POE2_SEARCH_SPIRIT_FILL", "1") != "0"
+SPIRIT_FILL_SETTLES = 4  # (LOW, a search-effort setting: about the skills a build's spare Spirit holds)
 FIRST_FILL_PIECE = 48  # (what-ifs a batch: 1 s on that build, 5 s on a slow one)
 FIRST_FILL_RANKING = 0.4  # (LOW, a time budget: no further batch once the ranking has had this much of the step's time)
 FILL_SECONDS = 90.0
@@ -3098,19 +3107,12 @@ class Gems:
         left = self.budget_left()
 
         best = None
+        also: list[tuple] = []  # (SEARCHB49, PERSISTENT_TRIES: every add that read a gain, for when the best one's gain isn't real)
         # No Spirit at all (Embrace the Darkness: "You have no Spirit"): nothing new can fit
         if len(player_groups) < gem_group_limit(self.build) and build.stats.get("Spirit"):
-            names = [n for n in self.ctx.persistent_candidates
-                     if (n not in present or self.another_beast(n)) and self.affordable(n, 0.0, left) and self.usable(n)
-                     and self.allowed(n)]  # (SEARCHB25: a worn skill-type ban)
-            # (BEAST5: a Companion past the build's limit can't be summoned; the room is read only when a Companion-
-            # creating gem is on offer: a round with none never reaches the companion code, AUDIT53 A53-22)
-            if any(self.creates_companion(n) for n in names) and not self.companion_room():
-                names = [n for n in names if not self.creates_companion(n)]
-            missing = [n for n in names if n not in self._requirements]
-            if missing:
-                self._requirements.update(build.call("gemRequirements", names=missing, maxLevel=GEM_LEVEL)["gems"])
-            names = [n for n in names if self.usable_level(n)]
+            if self.first_spirit(until, spare_floor):  # (SEARCHB49, SPIRIT_FILL)
+                return True
+            names = self.persistent_names(present, left)
             scored = build.gem_deltas([{"newGroup": [n], "level": self.usable_level(n), "quality": GEM_QUALITY}
                                        for n in names], skip_ehp=False)
             offers = list(zip(scored, names))
@@ -3118,13 +3120,16 @@ class Gems:
                 spirit = stats.get("SpiritUnreserved")
                 if not (isinstance(spirit, (int, float)) and spirit >= spare_floor):
                     continue
-                if self.assumptions is not None and self.assumptions.relevant(name) and not late():
+                if (self.assumptions is not None and self.assumptions.relevant(name) and not late()
+                        and (until is None or state.trials_that_fit(build, until - clock.now()) != 0)):  # (SEARCHB49)
                     score = self.trial_new_group(name)  # its effect only shows once assumptions update
-                if score > build.score + EPSILON and (best is None or score > best[0]):
-                    best = (score, "add", name)
+                if score > build.score + EPSILON:
+                    also.append((score, "add", name))
+                    if best is None or score > best[0]:
+                        best = also[-1]
             curse = None if late() else self.blasphemy_option(present, left, spare_floor)
             if curse is not None and curse[0] > build.score + EPSILON and (best is None or curse[0] > best[0]):
-                best = (curse[0], "curse", curse[1])
+                also.append(best := (curse[0], "curse", curse[1]))
             option = None if late() else getattr(self, "corpse_pair_option", None)  # (a stand-in gems object without it: none)
             pair = option(groups, present, left, spare_floor) if option is not None else None  # (SEARCH72)
             if pair is not None and pair[0] > build.score + EPSILON and (best is None or pair[0] > best[0]):
@@ -3168,7 +3173,7 @@ class Gems:
             if build.worse(before) or build.score <= before + EPSILON:
                 if snap is not None:
                     build.restore(snap)
-                    return False
+                    return self.next_persistent(also, best, before, snap, until)
                 build.remove_group(added["index"])
                 if self.resolve is not None:
                     self.resolve()
@@ -3188,6 +3193,85 @@ class Gems:
                     self.resolve()
                 return False
         return build.score > before + EPSILON
+
+    def persistent_names(self, present: set[str], left: float) -> list[str]:
+        """The persistent skills the build may still take: affordable, usable, allowed, at a level its attributes reach."""
+        names = [n for n in self.ctx.persistent_candidates
+                 if (n not in present or self.another_beast(n)) and self.affordable(n, 0.0, left) and self.usable(n)
+                 and self.allowed(n)]  # (SEARCHB25: a worn skill-type ban)
+        # (BEAST5: a Companion past the build's limit can't be summoned; the room is read only when a Companion-
+        # creating gem is on offer: a round with none never reaches the companion code, AUDIT53 A53-22)
+        if any(self.creates_companion(n) for n in names) and not self.companion_room():
+            names = [n for n in names if not self.creates_companion(n)]
+        missing = [n for n in names if n not in self._requirements]
+        if missing:
+            self._requirements.update(self.build.call("gemRequirements", names=missing, maxLevel=GEM_LEVEL)["gems"])
+        return [n for n in names if self.usable_level(n)]
+
+    def first_spirit(self, until: float | None, spare_floor: float) -> bool:
+        """(SEARCHB49, SPIRIT_FILL's note) The spare Spirit filled from what-ifs, the most gain for its Spirit first, each skill read
+        again on the build with the ones before it; then one settle, and the set stays only if the build scores higher. Companions and
+        skills a model values (their effect shows only once settled) are the rounds' to try. True if the set stayed."""
+        build = self.build
+        if not SPIRIT_FILL or until is None:
+            return False
+        room = state.trials_that_fit(build, until - clock.now())
+        if room is None or room >= SPIRIT_FILL_SETTLES:
+            return False
+        before, snap = build.score, takeback_snapshot(build)
+        if snap is None:
+            return False
+        offers, added = None, []
+        while clock.now() < until:
+            groups = build.groups()
+            if len([g for g in groups if not g["fromItem"]]) >= gem_group_limit(build):
+                break
+            here = {g["name"] for group in groups for g in group["gems"]}
+            names = [n for n in self.persistent_names(here, self.budget_left()) if (offers is None or n in offers)
+                     and not self.creates_companion(n) and not (self.assumptions is not None and self.assumptions.relevant(n))]
+            if not names:
+                break
+            now, spare = build.score, build.stats.get("SpiritUnreserved") or 0.0
+            scored = build.gem_deltas([{"newGroup": [n], "level": self.usable_level(n), "quality": GEM_QUALITY} for n in names], skip_ehp=False)
+            offers = {}  # name -> (gain per Spirit, gain)
+            for (score, stats), name in zip(scored, names):
+                spirit = stats.get("SpiritUnreserved")
+                if isinstance(spirit, (int, float)) and spirit >= spare_floor and score > now + EPSILON:
+                    offers[name] = ((score - now) / max(1.0, spare - spirit), score - now)
+            if not offers:
+                break
+            name = max(offers, key=lambda n: offers[n])
+            build.set_group(gems=self.persistent_gem(name), label=PERSISTENT_LABEL)
+            added.append(name)
+            del offers[name]
+            if build.score <= now + EPSILON:  # (its gain wasn't there once it was in: what is in so far is settled below)
+                break
+        if not added:
+            return False
+        if self.resolve is not None:
+            self.resolve()
+        if build.score > before + EPSILON and not build.worse(before):
+            return True
+        build.restore(snap)
+        return False
+
+    def next_persistent(self, offers: list[tuple], failed: tuple, before: float, snap: Any, until: float | None) -> bool:
+        """(SEARCHB49; THE USER's Ice Shot request, POE2T37298: 110 Spirit unspent) The best persistent skill's what-if promised a gain
+        its full rescore didn't have: the next best ones, put in and rescored the same way, until one's gain is real. Before, the
+        round ended with nothing, and so did every later round: the same false offer came first each time. At most
+        PERSISTENT_TRIES a round, the failed one included; with `until`, only while a settle fits what is left."""
+        build = self.build
+        for score, kind, name in sorted((o for o in offers if o is not failed), key=lambda o: -o[0])[:max(0, PERSISTENT_TRIES - 1)]:
+            if until is not None and (clock.now() > until or state.trials_that_fit(build, until - clock.now()) == 0):
+                break
+            gems, label = (self.persistent_gem(name), PERSISTENT_LABEL) if kind == "add" else (self.blasphemy_gems(name), BLASPHEMY_LABEL)
+            build.set_group(gems=gems, label=label)
+            if self.resolve is not None:
+                self.resolve()
+            if not build.worse(before) and build.score > before + EPSILON:
+                return True
+            build.restore(snap)
+        return False
 
     def curse_candidates(self, present: set[str], left: float) -> list[str]:
         """Curses (AppliesCurse spells) Blasphemy can turn into auras."""

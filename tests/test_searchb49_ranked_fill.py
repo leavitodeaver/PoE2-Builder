@@ -99,9 +99,10 @@ def test_it_goes_on_from_the_lines_already_chosen(shop):
     assert fill(shop, chosen=[POOL[1], POOL[4]])[0] is None
 
 
-def test_build_rare_never_ends_empty_handed_when_the_clock_runs_out(monkeypatch, shop):
-    """(before: None, so the bow stayed white)"""
-    now = [0.0]
+@pytest.fixture
+def bench(monkeypatch, shop):
+    """The shop with everything build_rare asks around it; `bench.now[0]` is its clock."""
+    shop.now = now = [0.0]
     monkeypatch.setattr(gear_mod.clock, "now", lambda: now[0])
     monkeypatch.setattr(gear_mod, "rare_text", text)
     monkeypatch.setattr(gear_mod, "rare_price", price_of)
@@ -126,6 +127,13 @@ def test_build_rare_never_ends_empty_handed_when_the_clock_runs_out(monkeypatch,
         return scored(slot, raws)
 
     shop.deltas = slow
+    shop.build = SimpleNamespace(equipped={"Weapon 1": plain}, item_trial_deadline=None)
+    return shop
+
+
+def test_build_rare_never_ends_empty_handed_when_the_clock_runs_out(monkeypatch, bench):
+    """(before: None, so the bow stayed white)"""
+    shop, now = bench, bench.now
     got = shop.build_rare("Weapon 1", 0.5)
     assert got is not None and got.rare and len(got.affixes) == 6
     monkeypatch.setattr(gear_mod, "RANKED_FILL_ON", False)
@@ -137,3 +145,15 @@ def test_build_rare_never_ends_empty_handed_when_the_clock_runs_out(monkeypatch,
     monkeypatch.setattr(gear_mod, "RANKED_FILL_ON", True)
     now[0] = 0.0
     assert shop.build_rare("Weapon 1", 100.0).raw == old.raw
+
+
+def test_a_white_slot_where_nothing_scores_still_gets_a_rare_of_useful_lines(monkeypatch, bench):
+    """(POE2T37377: no affix raised the score on the belt, so the build went out with a white one)"""
+    shop, scored = bench, bench.deltas
+    shop.deltas = lambda slot, raws: [(10.0 - abs(s - 10.0), stats) for s, stats in scored(slot, raws)]  # (no line raises the score)
+    got = shop.build_rare("Weapon 1", 100.0)
+    assert got.rare and "to maximum Mana" in got.raw and "Life Regeneration" in got.raw and "worth" not in got.raw and got.price > 0
+    # a slot that already holds a rare or a unique keeps it, and so does a rare asked for a rule or a base
+    monkeypatch.setattr(gear_mod, "is_normal", lambda option: False)
+    shop.now[0] = 0.0
+    assert shop.build_rare("Weapon 1", 100.0) is None

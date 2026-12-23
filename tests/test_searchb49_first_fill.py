@@ -170,3 +170,101 @@ def test_the_spirit_step_takes_the_best_it_has_read_when_its_time_is_up(monkeypa
     tried = []
     kept, build = persistent({"Low", "High", "Mid"}, tried, None, monkeypatch)  # (no limit: every trial, as before)
     assert kept and tried == ["Low", "High", "Mid", "blasphemy", "corpses"] and build.score == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("tries, kept, name", [(3, True, "Good"), (2, False, None), (1, False, None)])
+def test_a_false_best_offer_does_not_end_the_spirit_step(monkeypatch, tries, kept, name):
+    """(POE2T37298: 110 Spirit unspent) the best what-if's gain isn't there once it is really in: the next best is put in"""
+    monkeypatch.setattr(gems_module, "PERSISTENT_TRIES", tries)
+    whatif, real = {"Good": 0.1, "False": 0.3, "Worse": 0.2, "None": -0.1}, {"Good": 0.1, "False": 0.0, "Worse": -0.5}
+    build = SimpleNamespace(score=1.0, stats={"Spirit": 100}, held=[], groups=lambda: [])
+    build.worse = lambda before: build.score < before - 1e-9
+    build.gem_deltas = lambda cases, skip_ehp=True: [(1.0 + whatif[c["newGroup"][0]], {"SpiritUnreserved": 10}) for c in cases]
+    tried = []
+
+    def put(gems, label):
+        tried.append(gems[0]["name"])
+        build.held.append(gems[0]["name"])
+        build.score += real[gems[0]["name"]]
+        return {"index": 1}
+
+    def restore(snap):
+        build.score, build.held = snap[0], list(snap[1])
+
+    build.set_group, build.restore = put, restore
+    g = Gems.__new__(Gems)
+    g.build, g.resolve, g._requirements, g.assumptions = build, None, dict.fromkeys(whatif, []), None
+    g.ctx = SimpleNamespace(persistent_candidates=list(whatif), request=SimpleNamespace(floors=SimpleNamespace(spare_spirit=0)))
+    for key, value in {"budget_left": 0.0, "another_beast": False, "affordable": True, "usable": True, "allowed": True,
+                       "creates_companion": False, "usable_level": 20, "soul_crystal_option": None, "blasphemy_option": None,
+                       "corpse_pair_option": None}.items():
+        setattr(g, key, lambda *a, value=value, **k: value)
+    g.persistent_gem = lambda n: [{"name": n}]
+    monkeypatch.setattr(gems_module, "gem_group_limit", lambda build: 9)
+    monkeypatch.setattr(gems_module, "takeback_snapshot", lambda build: (build.score, tuple(build.held)))
+    assert g.persistent_round() is kept and build.held == ([name] if name else [])
+    assert tried == ["False", "Worse", "Good"][:tries] and build.score == pytest.approx(1.1 if kept else 1.0)
+
+
+def spirit_shop(monkeypatch, settles, settled=lambda held: 0.0):
+    """Spare Spirit 100; what each skill adds to the score and costs. `settled`: what the settle changes. The clock stands still."""
+    monkeypatch.setattr(gems_module.clock, "now", lambda: 0.0)
+    worth = {"Big": (0.5, 100), "Red": (0.3, 30), "Red Too": (0.3, 30), "Green": (0.2, 30), "Dear": (0.9, 130), "Nothing": (0.0, 30), "Modelled": (0.4, 30), "Beast": (0.4, 30)}
+    build = SimpleNamespace(held=[], stats={"Spirit": 100, "SpiritUnreserved": 100}, score=1.0, settle_log=settles, reads=0, settled=0)
+
+    def read(held):
+        # (the two red skills give the same bonus: the second adds nothing)
+        return 1.0 + sum(worth[n][0] for n in held if n != "Red Too" or "Red" not in held), {"Spirit": 100, "SpiritUnreserved": 100 - sum(worth[n][1] for n in held)}
+
+    def deltas(cases, skip_ehp=True):
+        build.reads += 1
+        return [read(build.held + c["newGroup"]) for c in cases]
+
+    def put(gems, label):
+        build.held.append(gems[0]["name"])
+        build.score, build.stats = read(build.held)
+        return {"index": len(build.held)}
+
+    def restore(snap):
+        build.held, build.score, build.stats = list(snap[0]), snap[1], snap[2]
+
+    build.groups = lambda: [{"label": gems_module.PERSISTENT_LABEL, "fromItem": False, "gems": [{"name": n}], "index": i, "enabled": True} for i, n in enumerate(build.held, 1)]
+    build.gem_deltas, build.set_group, build.restore = deltas, put, restore
+    build.worse = lambda before: build.score < before - 1e-9
+    g = Gems.__new__(Gems)
+
+    def resolve():
+        build.settled += 1
+        build.score += settled(build.held)
+
+    g.build, g.resolve, g._requirements = build, resolve, dict.fromkeys(worth, [])
+    g.assumptions = SimpleNamespace(relevant=lambda n: n == "Modelled")
+    g.ctx = SimpleNamespace(persistent_candidates=list(worth))
+    g.creates_companion, g.companion_room = (lambda n: n == "Beast"), (lambda: True)
+    for key, value in {"budget_left": 0.0, "another_beast": False, "affordable": True, "usable": True, "allowed": True, "usable_level": 20}.items():
+        setattr(g, key, lambda *a, value=value, **k: value)
+    g.persistent_gem = lambda n: [{"name": n}]
+    monkeypatch.setattr(gems_module, "gem_group_limit", lambda build: 9)
+    monkeypatch.setattr(gems_module, "takeback_snapshot", lambda build: (tuple(build.held), build.score, build.stats))
+    return g, build
+
+
+def test_spare_spirit_is_filled_by_what_ifs_and_settled_once_on_a_slow_build(monkeypatch):
+    """(POE2T37387: one Spirit skill took 38-51 s to settle, the step had 33 s: 110 Spirit unspent)"""
+    g, build = spirit_shop(monkeypatch, [20.0, 20.0])
+    assert g.first_spirit(16.0, 0) is True and build.held == ["Red", "Green"] and build.settled == 1  # (the most gain for its Spirit first)
+    assert build.score == pytest.approx(1.5) and build.reads <= 4
+    g, build = spirit_shop(monkeypatch, [20.0])
+    assert g.first_spirit(16.0, 45) is True and build.held == ["Red"]  # (the spare Spirit the player asked to keep)
+
+
+def test_the_spirit_fill_is_taken_back_when_the_settled_build_is_no_better(monkeypatch):
+    g, build = spirit_shop(monkeypatch, [20.0], settled=lambda held: -1.0)
+    assert g.first_spirit(16.0, 0) is False and build.held == [] and build.score == 1.0
+
+
+@pytest.mark.parametrize("settles, until, on", [([20.0], 200.0, True), ([], 16.0, True), ([20.0], None, True), ([20.0], 16.0, False)])
+def test_with_time_enough_or_no_limit_the_rounds_go_on_as_before(monkeypatch, settles, until, on):
+    monkeypatch.setattr(gems_module, "SPIRIT_FILL", on)
+    g, build = spirit_shop(monkeypatch, settles)
+    assert g.first_spirit(until, 0) is False and build.reads == 0 and build.held == []

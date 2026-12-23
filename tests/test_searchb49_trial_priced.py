@@ -124,3 +124,44 @@ def test_build_rare_and_the_quick_check_hand_their_end_to_the_trials(monkeypatch
     coarse_fill.quick_gear(SimpleNamespace(gear=gear, build=build), 102.0, ["Belt"])
     coarse_fill.quick_gear(SimpleNamespace(gear=gear, build=build), 900.0, ["Belt"])
     assert ends == [102.0, 100.0 + coarse_fill.QUICK_RARE_SECONDS] and build.item_trial_deadline is None
+
+
+def _bare_step(monkeypatch, cost, give=lambda slot, seconds, worn: seconds > 0):
+    """quick_gear over stand-ins: `cost` seconds a rare (never past its end); `give` says whether the slot gets one."""
+    now, asked = [100.0], []
+    monkeypatch.setattr(clock, "now", lambda: now[0])
+    monkeypatch.setattr(coarse_fill, "_budget", lambda s: (None, 0.0))
+    build = SimpleNamespace(item_trial_deadline=None, equipped={}, stats={}, score=1.0, objective=SimpleNamespace(deficits=lambda s: []))
+
+    def build_rare(slot, end):
+        asked.append((slot, round(end - now[0], 2)))
+        now[0] = min(now[0] + cost, max(end, now[0]))
+        return SimpleNamespace(raw="x", price=0.0) if give(slot, asked[-1][1], build.equipped) else None
+
+    gear = SimpleNamespace(left_caps=None, build_rare=build_rare, adjusted=lambda s, o: s, put=lambda s, o: build.equipped.__setitem__(s, "rare"),
+                           deltas=lambda slot, raws: [(2.0, {})])
+    return SimpleNamespace(gear=gear, build=build), asked
+
+
+SLOTS = ["Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt", "Weapon 1", "Weapon 2"]
+
+
+def test_a_short_gear_step_reaches_every_bare_slot_the_weapons_first(monkeypatch):
+    """(POE2T37384: 20 s for ten slots went on seven pieces of armour and jewellery; the bow and quiver stayed white)"""
+    search, asked = _bare_step(monkeypatch, 4.0)
+    assert sorted(coarse_fill.quick_gear(search, 120.0, SLOTS)) == sorted(SLOTS)
+    assert [s for s, _ in asked] == ["Weapon 1", "Weapon 2", *SLOTS[:8]] and {t for _, t in asked} == {2.0}
+    monkeypatch.setattr(coarse_fill, "QUICK_GEAR_SHARED", False)
+    search, asked = _bare_step(monkeypatch, 4.0)
+    assert len(coarse_fill.quick_gear(search, 120.0, SLOTS)) == 5 and "Weapon 1" not in search.build.equipped  # (as before)
+
+
+def test_a_slot_that_got_nothing_is_tried_once_more_after_the_others(monkeypatch):
+    # the bow needs Dexterity the gloves bring
+    search, asked = _bare_step(monkeypatch, 0.5, give=lambda slot, seconds, worn: slot != "Weapon 1" or "Gloves" in worn)
+    assert sorted(coarse_fill.quick_gear(search, 120.0, SLOTS)) == sorted(SLOTS)
+    assert [s for s, _ in asked] == ["Weapon 1", "Weapon 2", *SLOTS[:8], "Weapon 1"]
+    assert max(t for _, t in asked) <= coarse_fill.QUICK_RARE_SECONDS
+    # nothing at all: no second round (nothing changed that could help)
+    search, asked = _bare_step(monkeypatch, 0.5, give=lambda *a: False)
+    assert coarse_fill.quick_gear(search, 120.0, SLOTS) == [] and len(asked) == len(SLOTS)

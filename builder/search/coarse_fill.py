@@ -615,6 +615,13 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
 #             fit, the unfit pick barred; a settle each). POE2T35038: Atziri's Impatience on the main.
 # POE2_COARSE_QUICK=0: the full-trial coarse pass as before (SEARCHB34-38).
 QUICK_WHATIF = 24  # (LOW, a search-effort setting: one what-if case costs ~0.1 s on run1fixed: 227 cases, 22.6 s)
+# (SEARCHB49 row 2; THE USER's Ice Shot request replayed, POE2T37384) The finish's gear step had 20 s for ten bare slots, gave each up to
+# 4 s in the skeleton's order, armour first, and ended before the bow, the quiver and the belt: a bow build on a white bow. Now the
+# weapon slots go first (the main skill's damage stands on them), the step's time is shared over the slots still to do, and the slots
+# that got nothing (an item needing an attribute another slot brings) are tried once more after the others.
+# POE2_SEARCH_QUICK_GEAR_SHARED=0: as before
+QUICK_GEAR_SHARED = os.environ.get("POE2_SEARCH_QUICK_GEAR_SHARED", "1") != "0"
+QUICK_RARE_LEAST = 1.5  # (LOW, a time bound: about a slot's two rankings, bases and affixes; Gear.ranked_fill does the rest in one call)
 QUICK_RARE_SECONDS = 4.0  # (LOW: half of finalize's LIGHT_RARE_SECONDS; build_rare keeps the affixes it has when cut)
 QUICK_SLACK = 0.01  # (the score may fall this much (ln units, ~1%) and the fill stays: a fill, judged by the fine pass)
 QUICK_STEPS = ("supports", "gear")
@@ -939,13 +946,49 @@ def quick_supports(search: Any, end: float) -> dict[int, list[str]]:
     return done
 
 
-def quick_gear(search: Any, end: float, slots: list[str]) -> list[str]:
-    """Each open gear slot: one cheap rare (QUICK_RARE_SECONDS, at most an even share of the money left), put on when its
-    what-if scores no lower and adds no game-limit shortfall. The slots changed."""
+def _quick_visit(search: Any, end: float, todo: list[str]) -> list[str]:
+    """One quick rare for each of `todo` in turn until `end` (quick_gear); the slots reached that got nothing."""
+    nothing = []
+    for n, slot in enumerate(todo):
+        now = clock.now()
+        if now > end:
+            break
+        share = max(QUICK_RARE_LEAST, (end - now) / (len(todo) - n)) if QUICK_GEAR_SHARED else QUICK_RARE_SECONDS
+        if not _quick_rare(search, slot, min(end, now + min(QUICK_RARE_SECONDS, share))):
+            nothing.append(slot)
+    return nothing
+
+
+def _quick_rare(search: Any, slot: str, end: float) -> bool:
+    """The slot's best rare by `end`, put on when its what-if scores no lower and adds no game-limit shortfall. Was it?"""
     from builder.search.gear import hard_count
 
     gear, build = search.gear, search.build
     objective = build.objective
+    option = gear.build_rare(slot, end)
+    if option is None:
+        return False
+    hard = hard_count(objective.deficits(build.stats))
+    ends, build.item_trial_deadline = getattr(build, "item_trial_deadline", None), end
+    try:  # (SEARCHB49, state.TRIAL_PRICED: a real trial of it, where one fits the slot's time)
+        score, stats = gear.deltas(slot, [option.raw])[0]
+    finally:
+        build.item_trial_deadline = ends
+    if gear.adjusted(score, option) < build.score - EPSILON_WHATIF or hard_count(objective.deficits(stats)) > hard:
+        return False
+    gear.put(slot, option)
+    if hasattr(gear, "rares"):
+        try:
+            gear.rares[slot] = option
+        except Exception:  # noqa: BLE001
+            pass
+    return True
+
+
+def quick_gear(search: Any, end: float, slots: list[str]) -> list[str]:
+    """Each open gear slot: one cheap rare (QUICK_RARE_SECONDS, at most an even share of the money left), put on when its
+    what-if scores no lower and adds no game-limit shortfall. The slots changed."""
+    gear, build = search.gear, search.build
     before_items = {s: _item_key(build.equipped.get(s)) for s in slots}
     budget, spent = _budget(search)
     caps_before = getattr(gear, "left_caps", None)
@@ -956,27 +999,11 @@ def quick_gear(search: Any, end: float, slots: list[str]) -> list[str]:
             held = build.equipped.get(s)
             caps[s] = share + float(getattr(held, "price", 0.0) or 0.0)
     gear.left_caps = caps
+    todo = sorted(slots, key=lambda s: not s.startswith("Weapon")) if QUICK_GEAR_SHARED else list(slots)
     try:
-        for slot in slots:
-            if clock.now() > end:
-                break
-            option = gear.build_rare(slot, min(end, clock.now() + QUICK_RARE_SECONDS))
-            if option is None:
-                continue
-            hard = hard_count(objective.deficits(build.stats))
-            ends, build.item_trial_deadline = getattr(build, "item_trial_deadline", None), min(end, clock.now() + QUICK_RARE_SECONDS)
-            try:  # (SEARCHB49, state.TRIAL_PRICED: a real trial of it, where one fits the slot's time)
-                score, stats = gear.deltas(slot, [option.raw])[0]
-            finally:
-                build.item_trial_deadline = ends
-            if gear.adjusted(score, option) < build.score - EPSILON_WHATIF or hard_count(objective.deficits(stats)) > hard:
-                continue
-            gear.put(slot, option)
-            if hasattr(gear, "rares"):
-                try:
-                    gear.rares[slot] = option
-                except Exception:  # noqa: BLE001
-                    pass
+        nothing = _quick_visit(search, end, todo)
+        if QUICK_GEAR_SHARED and 0 < len(nothing) < len(todo):
+            _quick_visit(search, end, nothing)
     finally:
         gear.left_caps = caps_before
     # (SEARCHB39, POE2T35038 on run1fixed: Gear.bare_fill took 31 s of the 61 s gear step and puts a WHITE base in, which
