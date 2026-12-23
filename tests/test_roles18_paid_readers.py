@@ -44,6 +44,15 @@ def test_a_perfect_timing_charm_reads_the_mains_paid_releases():
     assert trigger_rate(TEXT, nothing)[0] == pytest.approx(0.25)
 
 
+def test_a_perfect_timing_charm_adds_the_mains_releases_and_the_side_skills():
+    """AUDIT111's A67-574 (an UNDERCOUNT): a main skill paid for 5% of 2 releases a second hid a side Snipe's one in 4 s."""
+    gain = Charges(charm=5, perfect_skills=2, perfect_main_rate=2.0)
+    rows = {2: {"index": 2, "name": "Snipe", "speed": 1.5, "cooldown": 4.0, "repeats": 1.0}}
+    rate, how = trigger_rate(TEXT, perfect_timing_rates(build_of(rows, main_cost_cut=0.05), gain, [2]))
+    assert rate == pytest.approx(0.1 + 0.25)
+    assert "the main skill's Perfect Timing releases, 0.10/s" in how and "other Perfect Timing skills pressed 0.25/s" in how
+
+
 def test_beidats_tribute_is_spent_by_the_spells_the_mana_pays_for(monkeypatch):
     """An UNDERCOUNT: a side Spell the Mana pays a quarter of took Beidat's stacks from the main one as if cast in full."""
     monkeypatch.setattr(conditions, "all_gems", lambda ctx: {"Spark": {"skillTypes": ["Spell"]},

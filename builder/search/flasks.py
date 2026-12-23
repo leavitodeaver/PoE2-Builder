@@ -835,17 +835,19 @@ def self_curse_events(reflected: list, deaths: float, immune: bool,
 
 
 def perfect_timing_rates(build, gain: Charges, groups: list[int]) -> Charges:
-    """`gain` with the Perfect Timing releases a second: the main skill's, or else the other groups' presses (MECHC12). (ROLES18,
+    """`gain` with the Perfect Timing releases a second: the main skill's, and the other groups' presses (MECHC12). (ROLES18,
     A67-567, an OVERCOUNT) Both at what the build pays for: a release its Mana or Life doesn't cover uses no charm. PoB's
     Speed is the main skill's uses before its cost cap (models.main_paid_cut), and press_use_rate a side skill's asked
-    ones (models.granted_use_rate)."""
+    ones (models.granted_use_rate). (AUDIT111's A67-574, an UNDERCOUNT) Both are read, trigger_rate adds them: the charm's
+    text names no skill ("Used when you release a skill with Perfect Timing"), and the bridge's groups leave the main out.
+    Before, a main skill with any paid release hid every side skill's."""
     from dataclasses import replace
 
     from builder.search import models
 
     if gain.perfect_main_rate > 0:
         gain = replace(gain, perfect_main_rate=gain.perfect_main_rate * models.main_paid_cut(build))
-    if not groups or gain.perfect_main_rate > 0:
+    if not groups:
         return gain
     choices, total, parts = models.press_choices(build), 0.0, []
     for rate in build.call("useRates", indices=sorted(set(groups)))["rates"]:
@@ -888,12 +890,13 @@ def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
                      "your own reflected Curses (Shackles of the Wretched) not counted: an "
                      "UNDERCOUNT named; map / Trial curse mods left out (UNVERIFIED for pinnacle arenas)")
     if "perfect timing" in text and "used when" in text:
-        if gain.perfect_main_rate > 0:
-            return gain.perfect_main_rate, (f"the main skill's Perfect Timing releases, {gain.perfect_main_rate:.2f}/s"
-                                            + PERFECT_EVERY)
-        if gain.perfect_press_rate > 0:
-            return gain.perfect_press_rate, (f"the build's Perfect Timing skills pressed {gain.perfect_press_rate:.2f}/s "
-                                             f"({gain.perfect_press_how})" + PERFECT_EVERY)
+        own, side = max(gain.perfect_main_rate, 0.0), max(gain.perfect_press_rate, 0.0)
+        if own + side > 0:  # (A67-574: the main skill's releases and the side skills', added)
+            said = [f"the main skill's Perfect Timing releases, {own:.2f}/s"] if own > 0 else []
+            if side > 0:
+                said.append(f"the build's {'other ' if own > 0 else ''}Perfect Timing skills pressed {side:.2f}/s "
+                            f"({gain.perfect_press_how})")
+            return own + side, " and ".join(said) + PERFECT_EVERY
         if gain.perfect_skills > 0:
             return 0.0, ("a Perfect Timing skill with no cooldown or duration and no press rate chosen by the search: no "
                          "source, 0" + (f" ({gain.perfect_press_how})" if gain.perfect_press_how else ""))
