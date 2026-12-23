@@ -13790,14 +13790,7 @@ function bridge.setRates(args)
 	return { sets = sets, chosen = chosen and chosen.label or "" }
 end
 
--- (MECHR65 row 3; assumptions.herald_explosion_per_decay) one stat set of a skill hit on a base damage of its OWN instead of
--- the weapon's: Herald of Chayula's Explosion ("Deals 1 Chaos damage per Decay Consumed", "not based on Weapon Damage"),
--- which PoB scores as a hit of the weapon because its set carries the attack flag. args.id the skill, args.label the set,
--- args.kind the damage type, args.amount the base; args.index its socket group (its own supports and level), or none: a group
--- of its own at args.level, taken out again. The set is given PoB's nonWeaponAttack flag for the calculation (Attack and
--- Area modifiers apply, no weapon damage) and the base after initEnv. Gives AverageDamage, CritChance (or reason). Every
--- change is put back, as setRates' are.
--- (the manager, 22 Dec 17:43) what that hit is made of, for the play guide and for checking each modifier by its source: the
+-- (the manager, 22 Dec 17:43) what bridge.flatHitOf's hit is made of, for the play guide and for checking each modifier by its source: the
 -- increases and the "more" multipliers PoB sums for a hit of `kind` (CalcOffence calcDamage's own names), the critical strike,
 -- the boss's side (damage taken, resistance, penetration), and the damage gained as other types.
 function bridge.flatHitParts(env, main, kind)
@@ -13846,6 +13839,13 @@ function bridge.flatHitParts(env, main, kind)
 	return parts
 end
 
+-- (MECHR65 row 3; assumptions.herald_explosion_per_decay) one stat set of a skill hit on a base damage of its OWN instead of
+-- the weapon's: Herald of Chayula's Explosion ("Deals 1 Chaos damage per Decay Consumed", "not based on Weapon Damage"),
+-- which PoB scores as a hit of the weapon because its set carries the attack flag. args.id the skill, args.label the set,
+-- args.kind the damage type, args.amount the base; args.index its socket group (its own supports and level), or none: a group
+-- of its own at args.level, taken out again. The set is given PoB's nonWeaponAttack flag for the calculation (Attack and
+-- Area modifiers apply, no weapon damage) and the base after initEnv. Gives AverageDamage, CritChance (or reason). Every
+-- change is put back, as setRates' are.
 function bridge.flatHitOf(args)
 	local calcs = require("Modules.CalcBase")
 	local list, saved = build.skillsTab.socketGroupList, build.mainSocketGroup
