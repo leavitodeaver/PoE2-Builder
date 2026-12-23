@@ -135,6 +135,12 @@ MODEL_ADDED_SUPPORTS: dict[str, tuple[str, ...]] = {
 ANY_ACTIVE = ("*",)
 HOOKED_SWITCH = "POE2_SEARCH_HOOKED_RESCORE"  # "0" off; ON by default (it does nothing for a build no hooked support fits)
 HOOKED_GEMS = 3  # LOW, a search-effort setting: hooked support cases per call that get a real trial
+# (SEARCHB50, FRESH1's D90) The other way round: a support that makes its skill WAIT (usage.requirements: Hit and Run's walk before
+# each use, the Combo Finishers' Combo, Zerphi's Infamy's Glory ...). OUR models hold the skill to the uses the build can pay
+# for; the what-if keeps those models' last word, so it sees the bonus and not the wait: Hit and Run read +18% on a bow it cut
+# in half, and taking it out read -29% where the bow really gained +228%. The gem data says which they are (Build.capped_supports),
+# no list of names. Each one the group holds is taken out for real, and the best put-ins the what-if likes are put in for real
+CAPPED_GEMS = 2  # LOW, a search-effort setting: such put-ins per call that get a real trial
 
 
 # (SEARCH42; the adaptive search's Phase 1 piece 1.1, THE USER's approval 27 Nov ~02:55: OUR models judge, never the
@@ -1168,8 +1174,18 @@ class Build:
 
         adds: dict[tuple[str, int], int] = {}
         removes: list[int] = []
+        capped = Build.capped_supports(self)
+        waits: dict[tuple[str, int], int] = {}
+        out: list[int] = []
         for i, name in support.items():
             group = groups[cases[i]["group"]]
+            if name in capped:
+                key = (name, group["index"])
+                if cases[i].get("remove"):
+                    out.append(i)
+                elif scored[i][0] > getattr(self, "score", -math.inf) and (key not in waits or scored[i][0] > scored[waits[key]][0]):
+                    waits[key] = i
+                continue
             if not fits(name, group):
                 continue
             if cases[i].get("remove"):
@@ -1178,7 +1194,24 @@ class Build:
                 key = (name, group["index"])
                 if key not in adds or scored[i][0] > scored[adds[key]][0]:
                     adds[key] = i
-        return [*adds.values(), *removes][:HOOKED_GEMS]
+        best = sorted(waits.values(), key=lambda i: -scored[i][0])[:CAPPED_GEMS]
+        return [*out, *best, *[*adds.values(), *removes][:HOOKED_GEMS]]
+
+    def capped_supports(self) -> set[str]:
+        """The supports that make the skills they support wait for something (CAPPED_GEMS' note), by the gem data's own usage rules."""
+        found = self.__dict__.get("_capped_supports")
+        if found is None:
+            from builder.search import usage
+
+            gems = self.ctx.gems
+            try:
+                rules = usage.usage_rules(self)
+            except Exception:  # (a stand-in build without the bridge: none)
+                return set()
+            found = self.__dict__["_capped_supports"] = {
+                name for name, rule in rules.items() if (gems.get(name) or {}).get("support")
+                and any(need.kind not in ("placed banner", "fury") for need in usage.requirements(name, rule))}
+        return found
 
     def _support_cases(self, cases: list[dict], groups: dict[int, dict]) -> dict[int, str]:
         """{case index: the support it puts in or takes out} for the cases that change one support slot of a group."""
@@ -1273,7 +1306,7 @@ class Build:
         and the snapshot restored if the score moved. `hooked` (SEARCHB6): only the MODEL_HOOKED_SUPPORTS cases
         (_hooked_picks), with the same time guards."""
         groups = {g["index"]: g for g in self.groups()}
-        support = self._support_cases(cases, groups)
+        support = every = self._support_cases(cases, groups)
         if hooked:
             support = {i: support[i] for i in self._hooked_picks(cases, groups, support, scored)}
         if not support:
@@ -1357,6 +1390,10 @@ class Build:
                     scored[i] = (self.objective.score(stats), stats)
                     self._advice_whatif("gemDeltas", case, stats)  # (GEMR35: the trial group is set right now)
                     self.gem_rescored += 1
+                    if hooked and scored[i][0] < whatif and not case.get("remove") and support[i] in Build.capped_supports(self):
+                        for j, name in every.items():  # (the wait is the support's, whatever socket it goes in)
+                            if j != i and name == support[i] and cases[j]["group"] == case["group"] and not cases[j].get("remove"):
+                                scored[j] = (scored[j][0] - (whatif - scored[i][0]), scored[j][1])
                     if judge:
                         judged["tried"] += 1
                     row["real"] = round(scored[i][0] - before, 4)

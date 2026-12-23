@@ -54,6 +54,7 @@ def test_gear_that_put_nothing_on_or_the_switch_off_does_not_settle(monkeypatch)
 
 
 def test_it_stays_inside_the_room_the_required_last_steps_leave(monkeypatch):
+    monkeypatch.setattr(inner, "BARE_GEAR_ALWAYS", False)  # (SEARCHB50: on, an empty slot always gets its seconds)
     s = _search(monkeypatch, ["Weapon 1", "Helmet", "Ring 1"], set())
     inner.bare_gear_round(s, 10.0, [])
     assert s.asked[0][0] == 10

@@ -10874,7 +10874,42 @@ FINISH_BARE_GEAR = os.environ.get("POE2_SEARCH_FINISH_BARE_GEAR", "1") != "0"
 # all credited with the settle itself: three persistent skills, "+0.50 to +0.59" each on the Ice Shot build. It settles once here, and
 # what follows is compared with a settled build. POE2_SEARCH_BARE_GEAR_SETTLED=0: as before
 BARE_GEAR_SETTLED = os.environ.get("POE2_SEARCH_BARE_GEAR_SETTLED", "1") != "0"
+# (SEARCHB50; POE2T37623, a Fireball request on a busy PC) 9 slots had no real item and the reserve for the last steps was longer than
+# the whole finish, so this step got "no time for them here". Points, Spirit, supports and ascendancy were then chosen for 200 s on
+# a build without gear, the fillers did the same slots past the time limit in 122 s, and the build missed every resistance. A slot
+# without an item is the first thing to put right: it always gets its BARE_GEAR_SECONDS. POE2_SEARCH_BARE_GEAR_ALWAYS=0: as before
+BARE_GEAR_ALWAYS = os.environ.get("POE2_SEARCH_BARE_GEAR_ALWAYS", "1") != "0"
 BARE_GEAR_SECONDS = 6.0  # (LOW, a search-effort setting: quick_gear's 4 s to build a rare, and its what-if)
+
+
+def last_look_step(search: "Search", half: str, hard: "FinalizeClock", owe: float, trace: list) -> None:
+    """(SEARCHB50 rows 12 and 13: last_look's note) One half of the last look, "supports" or "passives", in its window: its own
+    seconds inside what the hard end leaves once `owe` (the required steps after it) is paid, and never under last_look.LEAST."""
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+    from builder.search import last_look
+
+    if not last_look.on():
+        return
+    build, started = search.build, clock.now()
+    most = last_look.SUPPORT_SECONDS if half == "supports" else last_look.TREE_SECONDS
+    end = started + max(last_look.LEAST, min(most, hard.before(owe) - started))
+    snap, cut = build.snapshot(), False
+    try:
+        if half == "supports":
+            _, cut = kept_stop(search, end + LIGHT_GRACE, "last look: supports", last_look.main_supports, end)
+            text = last_look.told_supports(getattr(search, "last_look_supports", None))
+        else:
+            gained: Any = True
+            while gained and not cut:
+                gained, cut = kept_stop(search, end + LIGHT_GRACE, "last look: passives", last_look.dead_passives, end)
+            text = last_look.told(getattr(search, "last_look_rows", None) or [])
+    except Cancelled:
+        return
+    except PobError as error:  # (one refused trial never costs the finish)
+        build.restore(snap)
+        text = f"last look, {half} (stopped: {type(error).__name__}; the build as it was)"
+    trace.append([text + (" (cut at its window)" if cut else ""), round(build.score, 4)])
 
 
 def bare_gear_round(search: "Search", room: float, trace: list) -> float:
@@ -10890,9 +10925,14 @@ def bare_gear_round(search: "Search", room: float, trace: list) -> float:
         return 0.0
     if not bare:
         return 0.0
-    if room < BARE_GEAR_SECONDS:
-        trace.append([f"bare gear ({len(bare)} slot(s) with no real item: no time for them here)", round(search.build.score, 4)])
-        return 0.0
+    least = BARE_GEAR_SECONDS * len(bare) if BARE_GEAR_ALWAYS else 0.0
+    if room < max(least, BARE_GEAR_SECONDS):
+        if not least:
+            trace.append([f"bare gear ({len(bare)} slot(s) with no real item: no time for them here)", round(search.build.score, 4)])
+            return 0.0
+        given, room = max(0.0, room), least
+    else:
+        given = math.inf
     started, filled = clock.now(), []
     end = started + min(room, BARE_GEAR_SECONDS * len(bare))
 
@@ -10910,7 +10950,7 @@ def bare_gear_round(search: "Search", room: float, trace: list) -> float:
     left = len(coarse_fill.open_gear(search))
     took = clock.now() - started
     trace.append([f"bare gear ({len(bare)} slot(s) with no real item -> {left}, {took:.0f} s)", round(search.build.score, 4)])
-    return took
+    return min(took, given)  # (the windows after it move by the time there was for it; the rest comes out of theirs)
 
 
 def spent_jewels_row(search: "Search") -> dict | None:
@@ -11205,6 +11245,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # FINALIZE4, A67-167: never cut by the hard end, RELEVEL_ALWAYS)
     if whole:
         finish_relevel(search, hard, trace, owed(light, "gem levels"))
+    if whole:  # (SEARCHB50 row 12: the main skill's supports first, in a window of their own)
+        last_look_step(search, "supports", hard, owed(light, "gem levels"), trace)
     # (SEARCH34; the user, 20 Nov: an empty support socket is a red flag to justify by score) every open socket of the
     # MAIN group gets real trials of its legal supports, and a support needing an exact count (Uhtred's Augury) the group
     # without it filled; empty stays only when it scores higher (Gems.fill_open). Its own FILL_SECONDS past whatever is
@@ -11234,6 +11276,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
         if held:
             held.look("; ".join(search.set_rule_changes))
+    if whole:  # (SEARCHB50 row 13: the tree again, on the gear and the supports the build ends with)
+        last_look_step(search, "passives", hard, owed(light, "light supports"), trace)
     if promise.go("play"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("play"):
             if LATE_SKIPS and LATE_READINGS and scoring.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)

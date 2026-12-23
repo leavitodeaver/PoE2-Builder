@@ -1278,6 +1278,8 @@ class Gems:
                 slots += replaceable
             elif replaceable:
                 slots.append(self.weakest_slot(index, replaceable))
+                if getattr(self, "hurting", None) == slots[-1] and self.take_out(index, slots[-1], group):
+                    return True  # (its open socket is the next round's to fill)
 
         cases, moves = [], []
         for slot in slots:
@@ -1636,7 +1638,20 @@ class Gems:
     def weakest_slot(self, index: int, slots: list[int]) -> int:
         """The support slot whose gem adds least (by disabling each one)."""
         scored = self.build.gem_deltas([{"group": index, "slot": s, "remove": True} for s in slots])
-        return max(zip(scored, slots), key=lambda x: x[0][0])[1]
+        (score, _), slot = max(zip(scored, slots), key=lambda x: x[0][0])
+        self.hurting = slot if score > self.build.score + EPSILON else None  # (SEARCHB50: supports_round takes it out)
+        return slot
+
+    def take_out(self, index: int, slot: int, group: dict) -> bool:
+        """(SEARCHB50, FRESH1's D90) The support in `slot` out for good when the build scores higher without it. The what-ifs for a
+        gem in its place keep our models as they stand with it (Hit and Run's walk still charged), so a swap never showed it."""
+        build, names = self.build, [g["name"] for g in group["gems"]]
+        before, snap = build.score, build.snapshot()
+        self.commit(index, names[:slot - 1] + names[slot:], group)
+        if build.score > before + EPSILON and not build.worse(before):
+            return True
+        self.take_back(index, names, group, before, snap)
+        return False
 
     def rebuild_main(self, deadline: float) -> bool:
         """Once per task, after the main group's first full sweep: rebuild its supports around each of the sweep's top
@@ -1959,7 +1974,9 @@ class Gems:
             # group's fill only: the build goes back to how it stood before the group, the entry says why
             snap = build.snapshot()
             try:
-                gained = self._fill_dead(index, meta, kind, entry, deadline)  # (SEARCH70: dead supports out first)
+                held = (index, tuple(g["name"] for g in group["gems"]), round(build.score, 6))
+                gained = (getattr(self, "dead_checked", None) != held  # (SEARCHB50, last_look: just checked on this very build)
+                          and self._fill_dead(index, meta, kind, entry, deadline))  # (SEARCH70: dead supports out first)
                 gained |= self._fill_without_each(index, meta, entry, deadline)
                 gained |= self._fill_sockets(index, meta, kind, entry, deadline)
                 improved |= gained
