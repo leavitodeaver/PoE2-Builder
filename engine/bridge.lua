@@ -12020,6 +12020,15 @@ local function installAssumptions()
 		local original = configTab.BuildModList
 		configTab.BuildModList = function(self, ...)
 			local results = { original(self, ...) }
+			-- (MECHR67, FRESHFIX1 D23) the map enemy's Magic / Rare share takes less from Curses, Exposure and Slows
+			-- (builder/search/packs.py map_debuff_less, resetConfig's ledgerMapDebuffLess), as PoB's boss preset puts it
+			local set = self.configSets and self.configSets[self.activeConfigSetId]
+			local less = set and set.input and tonumber(set.input.ledgerMapDebuffLess) or 0
+			if less > 0 and self.enemyModList then
+				for _, name in ipairs({ "CurseEffectOnSelf", "ExposureEffectOnSelf", "SlowEffectOnSelf" }) do
+					self.enemyModList:NewMod(name, "MORE", -less, "Map monsters", { type = "Condition", var = "Effective" })
+				end
+			end
 			for _, mod in ipairs(assumedMods) do
 				local tags = mod.skill and { { type = "SkillName", skillName = mod.skill } } or { }
 				if mod.condition then  -- (MECH75: models.raw_mod's condition, e.g. "Shocked": only while you are)

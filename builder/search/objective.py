@@ -1261,6 +1261,7 @@ def main_dps(stats: dict) -> float:
     return max(per_second(stats), per_second(stats, "Minion."))
 
 
+CLEAR_PRESS_TIME = os.environ.get("POE2_CLEAR_PRESS_TIME", "1") != "0"  # (MECHR67, D42: Objective.clear_damage)
 USE_SHARE = "LedgerUseShare"  # (the bridge's share of the main's uses its cost cap / Combo cuts leave: [0, 1], nil 1)
 
 
@@ -1300,12 +1301,31 @@ def clear_estimate(stats: dict, damage: float) -> dict:
     targets = 1.0 + span * -math.expm1(-(min(reach, 1e6) - 1.0) / span)
     speed = (part("Speed") or 1.0) * use_share(stats, prefix)  # skills PoB gives no use rate count as one use per second
     movement = number(stats.get("EffectiveMovementSpeedMod")) or 1.0
-    score = 0.0
-    if damage > 0:
-        seconds = PACK_SIZE / targets * (MONSTER_LIFE / damage + 1.0 / speed) + TRAVEL_SECONDS / max(movement, 0.1)
-        score = MONSTER_LIFE * PACK_SIZE / seconds
-    return {"score": score, "targets": targets, "uses_per_second": speed, "movement_speed": movement,
-            "damage": damage}
+    return {"score": clear_score(damage, targets, speed, movement), "targets": targets, "uses_per_second": speed,
+            "movement_speed": movement, "damage": damage}
+
+
+def clear_score(damage: float, targets: float, speed: float, movement: float) -> float:
+    """clear_estimate's score from its own parts: monster life cleared a second (0 without damage)."""
+    if damage <= 0:
+        return 0.0
+    seconds = PACK_SIZE / targets * (MONSTER_LIFE / damage + 1.0 / speed) + TRAVEL_SECONDS / max(movement, 0.1)
+    return MONSTER_LIFE * PACK_SIZE / seconds
+
+
+def settled_clear(estimate: dict | None, headline: float, delivered: float | None) -> dict:
+    """(MECHR67, FRESHFIX1 D46; an OVERCOUNT) The clear estimate at the SAME reading the headline DPS shows. When the
+    delivered number isn't steady the result shows the lower DPS (run.unsettled_headline: `headline` the lower one,
+    `delivered` the other, None when it is steady), while its clear score stayed at the higher: its damage is taken down
+    by the same ratio and the score worked out again from its own parts, marked "unsettled" with the "delivered_score".
+    Unchanged when the number is steady."""
+    out = dict(estimate or {})
+    if not out or delivered is None or not (0 <= number(headline) < number(delivered)):
+        return out
+    damage = number(out.get("damage")) * number(headline) / number(delivered)
+    score = clear_score(damage, max(number(out.get("targets")), 1.0), number(out.get("uses_per_second")) or 1.0,
+                        number(out.get("movement_speed")) or 1.0)
+    return {**out, "damage": damage, "score": score, "delivered_score": out.get("score"), "unsettled": True}
 
 
 def goal_value(goal: str, dps: float, clear: float) -> float:
@@ -1540,13 +1560,16 @@ class Objective:
                 full = no_residue(full + self.rescaled(stats) - self.excluded(stats)[0] - main_dps(stats) * self.busy(), full)
                 return (full + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
         main = main_dps(stats) * self.main_cull(stats) * self.main_entry_scale() * self.walk_main()
-        # (TIME1) the player-time ledger's share for the main skill (models.MAIN_TIME: its time lines added, the pressed
-        # side skills and the busy already in it), else the busy alone as before
-        time = (self.press_scales or {}).get(MAIN_TIME)
-        share = number(time) if time is not None else 1.0 - self.busy()
+        share = Objective.main_time(self)
         if MAIN_DOT_TIME:  # (MECHR11 row 2: a main DoT with a duration stays up on fewer uses)
             added += self.main_dot_time(stats, share) * self.main_cull(stats) * self.main_entry_scale()
         return (main * share + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
+
+    def main_time(self) -> float:
+        """The main skill's share of the fight outside Full DPS. (TIME1) The player-time ledger's (models.MAIN_TIME: its
+        time lines added, the pressed side skills and the busy already in it), else the busy alone as before."""
+        time = (getattr(self, "press_scales", None) or {}).get(MAIN_TIME)
+        return number(time) if time is not None else 1.0 - Objective.busy(self)
 
     def main_dot_time(self, stats: dict, share: float) -> float:
         """(MECHR11 row 2; MECHR10's named gap (b), an UNDERCOUNT outside Full DPS) dps() cuts the main's whole per_second
@@ -1663,7 +1686,12 @@ class Objective:
         """Damage per target while clearing: like boss DPS, but on-death effects count (clearing
         kills enemies, which is what sets them off). (R10 MAP4; the manager 13 Dec 08:13, AUDIT92 A67-261's older gap)
         With dps()'s added sources (models' damage computed outside PoB, LedgerAddedDPS), its part-time effects' uptime_factor and its Low Life weight (life_factor: on a mapping request
-        each map monster's own Low Life, inner.low_life_share), and the map Rares' credit."""
+        each map monster's own Low Life, inner.low_life_share), and the map Rares' credit.
+        (MECHR67, FRESHFIX1 D42; an OVERCOUNT) And with the time the side skills' presses take off the main skill, as
+        dps() takes it: before, a mapping search saw every curse, totem and banner press as free (the same build at 0% and
+        80% of its time on presses had one clear score). While clearing you press them pack after pack, so the same share
+        of the time is read (MEDIUM: no data on how often a player re-presses them between packs). CLEAR_PRESS_TIME off:
+        as before."""
         added = number(stats[ADDED_FIELD]) if ADDED_FIELD in stats else number(getattr(self, "added_dps", 0.0))
         added += Objective.clear_added_dps(self)  # (SEARCHB33: the clear-only sources, CLEAR_ADDED_NOTE; never in dps())
         scale = (number(getattr(self, "life_factor", 1.0)) * number(getattr(self, "uptime_factor", 1.0))
@@ -1671,8 +1699,12 @@ class Objective:
         if self.full:
             full = number(stats.get("FullDPS"))
             if full > 0:
-                return (no_residue(full + self.rescaled(stats), full) + added) * scale
-        return (main_dps(stats) * self.main_entry_scale() * Objective.walk_main(self) + added) * scale
+                busy = main_dps(stats) * Objective.busy(self) if CLEAR_PRESS_TIME else 0.0
+                return (no_residue(full + self.rescaled(stats) - busy, full) + added) * scale
+        share = Objective.main_time(self) if CLEAR_PRESS_TIME else 1.0
+        if CLEAR_PRESS_TIME and MAIN_DOT_TIME and getattr(self, "main_dot_reach", None) is not None:  # (as dps())
+            added += Objective.main_dot_time(self, stats, share) * self.main_entry_scale()
+        return (main_dps(stats) * self.main_entry_scale() * Objective.walk_main(self) * share + added) * scale
 
     def map_rares(self) -> float:
         """(R10 MAP4; AUDIT92 A67-261) The map Rares' "against Rare or Unique" credit (packs.rare_credit's whole_scales
