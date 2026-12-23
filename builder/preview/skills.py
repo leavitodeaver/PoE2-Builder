@@ -417,6 +417,37 @@ def side_engulf(build: Any, main: Any, stats: dict) -> dict | None:
             "u_dup": u_dup}
 
 
+def engulf_share(build: Any, main: Any, stats: dict) -> tuple[float, str, bool]:
+    """(MECHR67, FRESHFIX1 D67's other half; an UNDERCOUNT) (the share of the fight the boss is Engulfed in Darkness by
+    every maker of the build, how, whether the main skill makes it): "Engulfed targets are Blinded for as long as they
+    are Engulfed" (KeywordPopups EngulfedInDarkness, game 27491293; poe2db's page not read), read by conditions' Blinded
+    box. (0, "", False) without a maker. Blade of Night as the main: 6 s a landed hit. A Shadow Extraction main Consumes
+    Duplicity's first (duplicity.engulf_uptime)."""
+    from builder.search import models
+
+    dup = _dup()
+    if main is None:
+        return 0.0, "", False
+    if main.name == dup.BLADE_OF_NIGHT:
+        up = min(1.0, models.hits_per_second(models.at_main_share(stats)) * dup.ENGULF_SECONDS)
+        return up, f"Blade of Night's hits Engulf it 6 s each: {up:.0%}", up > 0
+    held = {g for group in _groups(build)[0] for g in _gems(group)}
+    if not held & {dup.DUPLICITY, dup.NULL_TRAP, dup.BLADE_OF_NIGHT, DAGGER_ENGULF}:
+        return 0.0, "", False
+    up, how = 0.0, []
+    if dup.DUPLICITY in held and main.name != dup.DUPLICITY:
+        read = {**build.call("stats", fields=dup.FIELDS), **stats}
+        baited, _ = dup.duplicity_rate(build, read)
+        left = engulfs_left(build, main, stats)[0]
+        up, said = dup.engulf_uptime(main.name, baited * left, models.number(models.at_main_share(stats).get("Speed")))
+        how += [said] if up > 0 else []
+    core = side_engulf(build, main, stats)
+    if core is not None and core["extra"] > 0:
+        up = min(1.0, max(up, core["u_dup"]) + core["extra"])
+        how.append(", ".join(f"{m} {r:.3f}/s" for m, r, _h, _w in core["makers"]) + " x 6 s")
+    return up, "; ".join(how), False
+
+
 def engulf_side_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], float]:
     """(notes, added DPS): the Engulf explosions of engulf_makers' makers on the build's own Immobilises, beyond
     Duplicity's (side_engulf). Not with a Blade of Night main (it Engulfs on every hit: its own note), nor a Shadow
@@ -807,6 +838,10 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"0{ASTERISK}"),
                       "play": f"Immobilise the boss (Freeze, Electrocute, Pin, Heavy Stun) while Duplicity's Engulf is on it{ASTERISK}"})
     # (MECHR16) Engulf explosions from Null Trap / a side Blade of Night / the dagger mod, and side groups' Shade hits
+    try:  # (MECHR67, D67: the boss is Blinded while Engulfed: conditions' Blinded box reads it, a resolve behind)
+        build.engulf_up = engulf_share(build, main, stats)
+    except AttributeError:  # (a test double without attributes)
+        pass
     for part_notes, part_added in (engulf_side_model(build, main, stats), side_shade_model(build, main, stats)):
         notes += part_notes
         added += part_added

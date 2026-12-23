@@ -8705,6 +8705,28 @@ def boosted_intimidate_up(lines: list[str], stats: dict) -> tuple[float, str]:
     return 1 - down, "; ".join(how) or "no Boosted Skills Intimidate line"
 
 
+def blind_open(stats: dict) -> tuple[float, str]:
+    """(MECHR67, FRESHFIX1 D67; an OVERCOUNT for a Stealth build) (the share of the fight the boss CAN be Blinded, how):
+    "Unique monsters cannot be Blinded while on High Alert" (KeywordPopups HighAlert, game 27491293; poe2db's High Alert
+    page the same words, read 22 Dec), and each Stealth entry and break puts it on High Alert for 8 s. The share comes
+    from the build's own Stealth entries (preview/stealth.high_alert_share, a resolve behind: stats["_high_alert"]).
+    1.0 without Stealth, and on a mapping request (its monsters aren't Unique)."""
+    alert = min(max(number(stats.get("_high_alert")), 0.0), 1.0)
+    return 1.0 - alert, (f"; the boss is on High Alert {alert:.0%} of the fight from your Stealth, and a Unique can't be "
+                         f"Blinded then: x{1 - alert:.2f}" if alert > 0 else "")
+
+
+def engulf_blind(stats: dict) -> tuple[float, str] | None:
+    """(MECHR67, D67) (the share of the fight the boss is Blinded by being Engulfed in Darkness, how) from
+    stats["_engulf_up"] (preview/skills.engulf_share, a resolve behind); None without one. A main skill that "cannot
+    inflict Blind" (Blindside) and makes the Engulf itself: None (UNVERIFIED that Engulf's Blind passes it: the lower
+    reading)."""
+    share, how, by_main = (stats.get("_engulf_up") or (0.0, "", False))
+    if number(share) <= 0 or by_main and stats.get("_main_no_blind"):
+        return None
+    return min(number(share), 1.0), f"Engulfed in Darkness ({how}): Blinded while Engulfed"
+
+
 def debuff_uptime(var: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def uptime(lines: list[str], stats: dict) -> tuple[object, str]:
         main_types = stats.get("_main_types") or set()
@@ -8724,11 +8746,15 @@ def debuff_uptime(var: str) -> Callable[[list[str], dict], tuple[object, str]]:
         if var == "conditionEnemyBlinded" and (smoke := smoke_cloud_blind(lines, stats)):  # (COVU2: SMOKE_STATIONARY)
             down *= 1 - min(max(smoke[0], 0.0), 1.0)
             how.append(smoke[1])
+        if var == "conditionEnemyBlinded" and (engulf := engulf_blind(stats)):  # (MECHR67, D67)
+            down *= 1 - engulf[0]
+            how.insert(0, engulf[1])
         if not how:
             return 0.0, ""
-        up = 1 - down
+        opened, alert_how = blind_open(stats) if var == "conditionEnemyBlinded" else (1.0, "")
+        up = (1 - down) * opened
         name = DEBUFFS[var][1].capitalize()
-        basis = f"{name} up {up:.0%} of the fight ({shared(up)}): " + "; ".join(how[:3])
+        basis = f"{name} up {up:.0%} of the fight ({shared(up)}): " + "; ".join(how[:3]) + alert_how
         return _box(up, basis)
     return uptime
 
@@ -14690,9 +14716,10 @@ def blinded_by_hits(lines: list[str], stats: dict) -> tuple[float, str] | None:
         read = True
         down *= 1 - min(max(number(extra[0]), 0.0), 1.0)
         how.append(str(extra[1]))
-    if smoke_cloud_blind(lines, stats):
+    if smoke_cloud_blind(lines, stats) or engulf_blind(stats):  # (neither is a Blind a Hit of yours inflicts)
         read = True
-    return (1 - down, "; ".join(how) or "no Blind of yours comes from a Hit") if read else None
+    opened, alert_how = blind_open(stats)
+    return ((1 - down) * opened, ("; ".join(how) or "no Blind of yours comes from a Hit") + alert_how) if read else None
 
 
 def self_blinded(lines: list[str], stats: dict) -> tuple[object, str]:
@@ -21098,6 +21125,12 @@ class Conditions:
         if spectre_maim := self._spectre_maim(minion_rows):  # (MECH139: a monster skill's own Maim, models.SPECTRE_STATS)
             got = stats["_debuff_extra"].get("conditionEnemyMaimed")
             stats["_debuff_extra"]["conditionEnemyMaimed"] = combine_maim(got, spectre_maim)
+        # (MECHR67, D67: blind_open / engulf_blind; both published by the preview models, a resolve behind)
+        from builder.search import packs as _packs67
+
+        stats["_high_alert"] = (0.0 if _packs67.is_mapping_build(self.build)
+                                else number((getattr(self.build, "stealth_entries", None) or {}).get("alert")))
+        stats["_engulf_up"] = getattr(self.build, "engulf_up", None)
         if blinded := self._skill_blind(stats, main_types, texts, stats["_side_rows"]):  # (MECH109: BLIND_HIT_STATS)
             stats["_debuff_extra"]["conditionEnemyBlinded"] = blinded
         for hindered in (self._herald_hinder(stats, texts),  # (MECHC102: HERALD_HINDER_HOOK's note)
