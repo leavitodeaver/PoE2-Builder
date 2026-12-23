@@ -2028,7 +2028,16 @@ def test_a_side_orb_of_storms_rate_is_published_on_the_build_for_its_remnants(en
     pressed = {g["index"] for g in groups["groups"] if g["index"] != main and pressed_group(g, build.ctx.gems)}
     rates = build.call("useRates", indices=sorted(pressed | {main}))["rates"]
     rate, how = build.orb_presses[models.ORB_OF_STORMS]
-    assert rate > 1 / 12.8 and "orbs_per_second" in how  # (Spark's casts end each Orb before its 12 s)
+    # (TRAIN191, for roles-17's 595a4baad; AUDIT110, real PoB POE2T37347 / 37348) This bare build pays for 19% of its
+    # Sparks, and a cast nobody paid for fires no bolt, so the Orb lives out its whole duration and is then cast again:
+    # 1 / (12.0 s + a 1.24 s cast) = 0.0755 a second
+    orb_rate = next(r for r in rates if r["name"] == models.ORB_OF_STORMS)
+    assert "orbs_per_second" in how and rate == pytest.approx(1 / (orb_rate["duration"] + models.press_action(orb_rate)), rel=1e-3)
+    pay_mana(search)  # (what this test is about: a build that pays, so Spark's casts end each Orb before its 12 s)
+    search.assumptions.rate_presses()
+    rates = build.call("useRates", indices=sorted(pressed | {main}))["rates"]
+    rate, how = build.orb_presses[models.ORB_OF_STORMS]
+    assert rate > 1 / 12.8 and "orbs_per_second" in how
     # (MECHB44: the near casts at the share the build stands in the Orb's radius, the user's in-game test)
     stand = search.assumptions.orb_stand(rates, main)
     assert 0 < stand[0] <= 1 and "radius" in stand[1]
@@ -3281,7 +3290,18 @@ def test_a_side_orb_of_storms_gets_its_cast_near_it_row_on_a_real_build(engine):
     headline = build.objective.dps(build.stats)
     row = play_guide.orb_near_row(search, headline)
     print("PROBE orb row", row)
-    assert row is not None and 0 < row["dps_without"] < 0.9 * headline  # (probe POE2T1731: 111 vs 193)
+    # (TRAIN191, for roles-17's 595a4baad: a Spark nobody paid for fires no bolt) This bare build pays for a fifth of its
+    # Sparks, so casting them near the Orb adds little (POE2T37270: 30.9 near, 29.7 away; POE2T1731's 193 / 111 counted
+    # every unpaid cast). A build that pays for them all gets more out of standing near it
+    assert row is not None and 0 < row["dps_without"] < headline
+    assert build.objective.dps(build.stats) == pytest.approx(headline)  # (put back)
+    starved = headline - row["dps_without"]
+    pay_mana(search)
+    search.settle()
+    headline = build.objective.dps(build.stats)
+    row = play_guide.orb_near_row(search, headline)
+    print("PROBE orb row, every cast paid", row)
+    assert row is not None and 0 < row["dps_without"] < headline and headline - row["dps_without"] > starved
     assert build.objective.dps(build.stats) == pytest.approx(headline)  # (put back)
 
 

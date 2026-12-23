@@ -76,7 +76,23 @@ def test_a_side_volcanos_presses_pay_their_mana_in_the_cost_cap(engine):
     note = next(n for n in search.assumptions.active if "Mana paid a second" in str(n.get("label")))
     print("PROBE side volcano mana", spend, how, presses, note["value"])
     # (POE2T14461: 73 Mana x 0.125 presses/s = 9.1 off the 17.6 regenerated; the cap reads x0.162 with it)
-    assert presses > 0 and spend > 0 and spend / presses == pytest.approx(73.0, rel=0.05)
+    # (TRAIN191, for roles-17: d39d3631f, 595a4baad; AUDIT110, real PoB POE2T37347 / 37348) Two things changed. A press
+    # costs its 73 Mana up front AND 43 a second while it's channelled (1.24 s), 126.3 in all: 73 alone was an undercharge.
+    # And where the Mana runs short the presses MADE are fewer than those ASKED (0.056 against 0.125), so the Mana asked is
+    # held against the uses asked, and the presses made are the uses asked x the share the Mana pays
+    from builder.search import assumptions as assumptions_mod
+
+    group = next(g for g in build.groups() if any(x.get("name") == side for x in g.get("skills") or []))
+    rate = next(r for r in build.call("useRates", indices=[group["index"]])["rates"] if r["name"] == side)
+    upfront, a_second = models.number(rate["manaCost"]), models.number(rate[assumptions_mod.SIDE_PER_SECOND["manaCost"]])
+    assert upfront == pytest.approx(73.0, rel=0.05) and a_second == pytest.approx(43.0, rel=0.05)
+    at = [n for n, _ in build.press_mana_rows].index(side)
+    asked_mana, asked_uses = build.press_mana_rows[at][1], build.press_mana_uses[at]
+    print("PROBE side volcano asked", asked_mana, asked_uses, build.press_mana_held)
+    assert asked_uses > 0 and asked_mana / asked_uses == pytest.approx(upfront + a_second * models.press_action(rate), rel=0.01)
+    assert spend == pytest.approx(asked_mana)
+    held = models.number(build.press_mana_held.get(side, 1.0))
+    assert 0 < held < 1 and presses == pytest.approx(asked_uses * held, rel=0.01)
     assert "presses PoB doesn't charge" in note["basis"]
     # (R104-13: the sprays' reach is PoB's Eruption-set secondary radius, 3 m base, the build's area modifiers in)
     group = next(g for g in build.groups() if any(x.get("name") == side for x in g.get("skills") or []))
