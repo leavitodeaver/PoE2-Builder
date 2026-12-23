@@ -7049,10 +7049,12 @@ def herald_explosion_per_decay(build: Build, group: dict | None, level: int = 20
     per = models.number((row or {}).get("AverageDamage")) / models.HERALD_EXPLOSION_BASE
     if per <= 0:
         return None, ""
+    factors = models.flat_hit_factors(row, models.HERALD_EXPLOSION_BASE)
     return per, (f"With the build's own damage modifiers a Decay does {per:.3g} to the boss (PoB's average hit of the "
                  f"Explosion on its own Chaos base: Chaos, Attack, Area and Herald modifiers, the Herald's supports, its "
                  f"{models.number(row.get('CritChance')):.3g}% critical chance, the boss's resistance and damage taken; it is "
-                 "an ordinary Hit that rules out only the weapon's damage, MEDIUM-HIGH; its own Ignite isn't counted)")
+                 "an ordinary Hit that rules out only the weapon's damage, HIGH from 1.0 recordings; its own Ignite "
+                 "isn't counted)" + (f": {factors}" if factors else ""))
 
 
 def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,

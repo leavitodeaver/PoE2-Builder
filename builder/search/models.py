@@ -21014,10 +21014,65 @@ HERALD_CHAYULA_PER_DECAY = 1.0  # skill_deal_X_chaos_damage_per_decay_consumed (
 # So a Decay is worth PoB's own average hit of that set on a base of HERALD_EXPLOSION_BASE Chaos, over that base
 # (bridge.flatHitOf): Chaos, Attack, Area, Herald and Hit modifiers, the Herald group's supports, crits, and the boss's Chaos
 # resistance and damage taken. The base is big (about the Decay one press consumes) so the build's added Attack damage,
-# once a press, stays under 1%. MEDIUM-HIGH that they apply; no in-game number seen (UNVERIFIED). Not counted: the
-# explosion's own Ignite (one Ignite counts, the strongest, and one press a fight holds it one duration: an UNDERCOUNT).
+# once a press, stays under 1%. Not counted: the explosion's own Ignite (an UNDERCOUNT, see the second recording).
+# HIGH that modifiers apply (MECHR65, the manager's 22 Dec question, from two 1.0 recordings, read frame by frame):
+# - TheKabloona, youtube 6PuSKbmSANk (14 Dec 2026), 66-226 s: the game's own Skills panel gives the Herald's Explosion a
+#   damage number, and it follows the count of Purple Flames of Chayula ("[Gain] Damage as [Chaos] Damage per stack"):
+#   595 / 662 / 731 / 799 / 867 / 935 / 1,003 at 4 to 10 flames. That is B x (1.2 + 0.2526 a flame) to under 0.2%, the 0.2
+#   being the group's Chaos Attunement (Gain 20%), a flame's 25% its 7% x the build's Remnant effect. So "gained as extra
+#   Chaos" multiplies this Chaos-only hit and adds up, as PoB has it.
+# - KKYU TUBE, youtube mlCVegY33dM (13 Dec 2026), 11-15 s and 30-33 s, the Arbiter of Divinity: the life bar's damage counter
+#   in the first frame (0.1 s) of two presses reads 1,874,793 and 1,573,604, then climbs 424,000 and 356,000 a frame (the
+#   Ignite it left), so the hits were 1.45-1.87 and 1.22-1.57 million. The Herald was level 20 (108 Decay a hit) and the
+#   Decay banked for ~8 s by Blade Vortex (its counter shows at most 32 blades, 7 hits each at its level 14: a few hundred
+#   hits). At 1 damage a Decay the smaller hit needs 11,000 hits; even with the boss taking double and twice the Decay a hit,
+#   about 2,800. So the bare reading is out of reach (the hits aren't counted one by one: a bound, not a multiplier).
+# - The game's own text: BuffDefinitions herald_of_chayula "explode dealing [Chaos] [Attack] Damage"; the gem's tags Attack,
+#   AoE, Chaos, Herald. Which single lines apply is read from these, not measured one by one: MEDIUM-HIGH for each.
 HERALD_EXPLOSION_MODS = os.environ.get("POE2_HERALD_EXPLOSION_MODS", "1") != "0"
 HERALD_EXPLOSION_BASE = 100000.0
+
+
+def flat_hit_factors(row: dict, base: float, kind: str = "Chaos", most: int = 6) -> str:
+    """(MECHR65) bridge.flatHitOf's `parts` in words: each factor between the flat base and the hit on the boss, with its
+    largest sources, and what the named factors leave over (so nothing hides). "" without parts."""
+    parts = (row or {}).get("parts") or {}
+    out = parts.get("output") or {}
+    if not parts or base <= 0:
+        return ""
+
+    def total(key):
+        return sum(number(x.get("value")) for x in parts.get(key) or [])
+
+    def names(key):
+        rows = sorted(parts.get(key) or [], key=lambda x: -abs(number(x.get("value"))))
+        said = [f"{str(x.get('source') or '?').split(':')[-1]} {number(x.get('value')):+.3g}%" for x in rows[:most]]
+        return ", ".join(said) + (f" and {len(rows) - most} more" if len(rows) > most else "")
+
+    steps = []
+    inc, more, gain = 1 + number(parts.get("incTotal")) / 100, number(parts.get("moreTotal")) or 1.0, 1 + total("gained") / 100
+    if inc != 1:
+        steps.append((inc, f"{number(parts.get('incTotal')):g}% increased: {names('increased')}"))
+    if more != 1:
+        steps.append((more, f"more: {names('more')}"))
+    if gain != 1:
+        steps.append((gain, f"gained as extra: {names('gained')}"))
+    crit = number(out.get("CritEffect")) or 1.0
+    if crit != 1:
+        steps.append((crit, f"critical hits, {number(row.get('CritChance')):.3g}% of them"))
+    resist = min(total("resist"), 100.0)
+    resist = resist - max(total("penetration"), 0.0) if resist > 0 else resist
+    taken = (1 - resist / 100) * (1 + total("taken") / 100)
+    for x in parts.get("takenMore") or []:
+        taken *= 1 + number(x.get("value")) / 100
+    steps.append((taken, f"the boss: {resist:g}% {kind} resistance, {total('taken'):+g}% damage taken"))
+    product = 1.0
+    for factor, _text in steps:
+        product *= factor
+    left = number(row.get("AverageDamage")) / base / product if product > 0 else 1.0
+    if abs(left - 1) > 0.01:
+        steps.append((left, "modifiers this list doesn't name"))
+    return "; ".join(f"x{factor:.3g} {text}" for factor, text in steps)
 
 
 def decay_worth(per_decay: float | None, chaos_resist: float) -> float:
@@ -21181,7 +21236,9 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
                   (per_how or "Not counted: Attack / Chaos modifiers on the explosion (an UNDERCOUNT)") +
                   ". PoB's own Full DPS entry for the Herald (a weapon hit, nonstop) is taken out"),
         "play": (f"Keep Herald of Chayula up, hit the boss with {main_name} and press Dreamer's Wrath now and then to "
-                 f"explode its Decay: with it {dps:,.0f} DPS; without the Herald 0.")}]
+                 f"explode its Decay: with it {dps:,.0f} DPS; without the Herald 0." +
+                 (f" (The explosion takes your damage modifiers, as 1.0 recordings show; without them it would be "
+                  f"{bare:,.0f} DPS.)" if per_decay is not None and number(per_decay) > 0 else ""))}]
 
 
 # (PBEXPORT8, the manager 16 Dec 05:26 (b); an UNDERCOUNT against bosses with Energy Shield) Soulbreaker (1.0): the

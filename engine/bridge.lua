@@ -13797,6 +13797,55 @@ end
 -- of its own at args.level, taken out again. The set is given PoB's nonWeaponAttack flag for the calculation (Attack and
 -- Area modifiers apply, no weapon damage) and the base after initEnv. Gives AverageDamage, CritChance (or reason). Every
 -- change is put back, as setRates' are.
+-- (the manager, 22 Dec 17:43) what that hit is made of, for the play guide and for checking each modifier by its source: the
+-- increases and the "more" multipliers PoB sums for a hit of `kind` (CalcOffence calcDamage's own names), the critical strike,
+-- the boss's side (damage taken, resistance, penetration), and the damage gained as other types.
+function bridge.flatHitParts(env, main, kind)
+	local cfg, list, enemy, out = main.skillCfg, main.skillModList, main.actor.enemy.modDB, env.player.output
+	local function named(source)
+		local node = tostring(source or ""):match("^Tree:(%d+)")
+		local found = node and build.spec and build.spec.nodes and build.spec.nodes[tonumber(node)]
+		return found and ("Tree:" .. node .. ":" .. tostring(found.dn)) or tostring(source or "")
+	end
+	local function tab(from, modType, ...)
+		local got = { }
+		for _, entry in ipairs(from:Tabulate(modType, cfg, ...)) do
+			got[#got + 1] = { value = jsonNumber(entry.value), name = entry.mod.name, source = named(entry.mod.source),
+				flags = entry.mod.flags or 0, keywords = entry.mod.keywordFlags or 0 }
+		end
+		return got
+	end
+	local parts = { flags = cfg.flags, keywords = cfg.keywordFlags,
+		increased = tab(list, "INC", "Damage", kind .. "Damage"), more = tab(list, "MORE", "Damage", kind .. "Damage"),
+		moreMin = tab(list, "MORE", "Min" .. kind .. "Damage"), moreMax = tab(list, "MORE", "Max" .. kind .. "Damage"),
+		critBonus = tab(list, "INC", "CritMultiplier"), critBonusBase = tab(list, "BASE", "CritMultiplier"),
+		critChance = tab(list, "INC", "CritChance"), penetration = tab(list, "BASE", kind .. "Penetration"),
+		critOwn = jsonNumber(main.skillData.CritChance), critBase = tab(list, "BASE", "CritChance"),
+		critMore = tab(list, "MORE", "CritChance"), critEnemyBase = tab(enemy, "BASE", "SelfCritChance"),
+		critEnemy = tab(enemy, "INC", "SelfCritChance"),
+		taken = tab(enemy, "INC", "DamageTaken", kind .. "DamageTaken"),
+		takenMore = tab(enemy, "MORE", "DamageTaken", kind .. "DamageTaken"),
+		resist = tab(enemy, "BASE", kind .. "Resist"),
+		incTotal = jsonNumber(list:Sum("INC", cfg, "Damage", kind .. "Damage")),
+		moreTotal = jsonNumber(list:More(cfg, "Damage", kind .. "Damage")), gained = { }, output = { } }
+	for _, other in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+		for _, entry in ipairs(tab(list, "BASE", "DamageGainAs" .. other, kind .. "DamageGainAs" .. other,
+				"NonPhysicalDamageGainAs" .. other)) do
+			parts.gained[#parts.gained + 1] = entry
+		end
+		if type(out[other .. "HitAverage"]) == "number" then
+			parts.output[other .. "HitAverage"] = jsonNumber(out[other .. "HitAverage"])
+		end
+	end
+	for _, field in ipairs({ "CritMultiplier", "CritEffect", "PreEffectiveCritChance", "AverageHit", "ActionSpeedMod",
+			"DoubleDamageEffect", "ScaledDamageEffect" }) do
+		if type(out[field]) == "number" then
+			parts.output[field] = jsonNumber(out[field])
+		end
+	end
+	return parts
+end
+
 function bridge.flatHitOf(args)
 	local calcs = require("Modules.CalcBase")
 	local list, saved = build.skillsTab.socketGroupList, build.mainSocketGroup
@@ -13862,6 +13911,7 @@ function bridge.flatHitOf(args)
 				row[field] = jsonNumber(env.player.output[field])
 			end
 		end
+		row.parts = bridge.flatHitParts(env, main, args.kind)
 	end)
 	set.baseFlags = oldFlags
 	instance.statSet[id], instance.statSetCalcs[id], group.mainActiveSkill = oldSet, oldCalcs, oldActive

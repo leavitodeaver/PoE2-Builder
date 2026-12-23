@@ -78,3 +78,45 @@ def test_a_decays_worth_is_pobs_hit_over_its_base(monkeypatch):
         assert assumptions.herald_explosion_per_decay(_Bridge(row), None) == (None, "")
     monkeypatch.setattr(models, "HERALD_EXPLOSION_MODS", False)
     assert assumptions.herald_explosion_per_decay(b, None) == (None, "")
+
+
+def _parts(**kw):
+    got = {"incTotal": 320.0, "moreTotal": 1.057, "output": {"CritEffect": 1.14},
+           "increased": [{"value": 290.0, "source": "Tree:1:A Notable"}, {"value": 30.0, "source": "Tree:2:A Node"}],
+           "more": [{"value": 5.7, "source": "Assumption"}], "gained": [{"value": 13.0, "source": "Item:9:A Sword"}],
+           "resist": [{"value": 25.0}, {"value": -5.0}], "taken": [{"value": 20.0}, {"value": -45.0}, {"value": 45.0}]}
+    return {**got, **kw}
+
+
+def test_the_factors_multiply_to_the_hit_and_name_their_sources():
+    want = 4.2 * 1.057 * 1.13 * 1.14 * 0.8 * 1.2
+    row = {"AverageDamage": want * 1e5, "CritChance": 14.0, "parts": _parts()}
+    said = models.flat_hit_factors(row, 1e5)
+    for piece in ("x4.2 320% increased: A Notable +290%, A Node +30%", "x1.13 gained as extra: A Sword +13%",
+                  "x1.14 critical hits, 14% of them", "x0.96 the boss: 20% Chaos resistance, +20% damage taken"):
+        assert piece in said
+    assert "doesn't name" not in said  # (they multiply to the hit)
+    said = models.flat_hit_factors({**row, "AverageDamage": 2 * want * 1e5}, 1e5)
+    assert "x2 modifiers this list doesn't name" in said  # (a factor the list misses is shown, not hidden)
+    assert models.flat_hit_factors({"AverageDamage": 1.0}, 1e5) == "" == models.flat_hit_factors(None, 1e5)
+    # penetration takes a positive resistance down, never a negative one further; "taken more" multiplies
+    row = {"AverageDamage": 1e5, "parts": {"output": {}, "resist": [{"value": 30.0}], "penetration": [{"value": 10.0}],
+                                           "takenMore": [{"value": 25.0}]}}
+    assert models.flat_hit_factors(row, 1e5) == "x1 the boss: 20% Chaos resistance, +0% damage taken"
+    row["parts"].update(resist=[{"value": -20.0}], takenMore=[])
+    assert "x1.2 the boss: -20% Chaos resistance" in models.flat_hit_factors(row, 1e5)
+
+
+def test_the_play_line_shows_both_readings():
+    base, notes = models.herald_of_chayula_gem_model(20, 3.0, [], 20.0, "Lightning Arrow")
+    assert "damage modifiers" not in notes[0]["play"]
+    more, notes = models.herald_of_chayula_gem_model(20, 3.0, [], 20.0, "Lightning Arrow", per_decay=6.4, per_how="With them")
+    assert f"with it {more:,.0f} DPS" in notes[0]["play"] and f"without them it would be {base:,.0f} DPS" in notes[0]["play"]
+
+
+def test_the_row_carries_the_factors():
+    from builder.search import assumptions
+
+    per, how = assumptions.herald_explosion_per_decay(
+        _Bridge({"AverageDamage": 5.49e5, "CritChance": 14.0, "parts": _parts()}), None)
+    assert per == pytest.approx(5.49) and "x4.2 320% increased: A Notable +290%" in how
