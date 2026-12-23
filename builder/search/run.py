@@ -27,7 +27,7 @@ from builder.search import known_build  # (UI10: the starting build's score, bou
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
-from builder.pob import codes, data10
+from builder.pob import codes
 from builder.pob.pool import EnginePool, GaveUp, WorkerError, default_workers
 from builder.report.checklist import checklist
 from builder.report.shopping import shopping_list
@@ -50,6 +50,7 @@ from builder.search import side_engines  # (PERF192: finalize's idle engines)
 from builder.search import partial_build, play_state, screen_first  # (SEARCHB46: a found build is always delivered)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
+from builder.pob import data10  # (REL11: one overlay for the whole search, data10.held())
 
 FINALIZE_SHARE = 0.12
 def error_text(error: object, limit: int | None = None) -> str:
