@@ -1,0 +1,52 @@
+# TRAIN191 (23 Dec 2026): ledger entries for three model ban ids that had none (written by TRAIN191A, as models-train188.yaml
+# was for TRAIN188; test_cov66 test_every_code_ban_id_has_a_ledger_entry): mech-r66's follow_ups.FLAME_ENTRY,
+# follow_ups.BLITZ_ENTRY and persist_press.EXPLOSION_IGNITE_ENTRY. Each is a record only (no match / replace / stats); the
+# notes restate each model's own comment and note in builder/search, nothing more. OPEN, for MECH's owner: the two files
+# don't read a request's forbidden entries (checked: no "forbid" in follow_ups.py or persist_press.py, 23 Dec), so forbidding
+# one of these ids changes nothing yet.
+
+- id: model-mechr64-ngamahu-flame
+  model: follow_ups.FLAME_ENTRY
+  title: "Spirits of Ngamahu (Ashcaller): Ancestral Flame at the Spirits your Ancestrally Boosted Fire Spell Hits keep up, not one always up (follow_ups.ngamahu_flame)"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/follow_ups.py FLAME_ENTRY (ngamahu_flame)", "builder/search/parse8_lines.py (spirits_held)"]
+  notes: >-
+    MECHR64 row 6 (an OVERCOUNT before). The game's text: "You cannot cast this Spell yourself"; one Spirit when you Hit
+    with an Ancestrally Boosted Fire Spell, for 12 s. PoB counts one caster always up (114.5 DPS beside a main skill with
+    no Fire Spell, POE2T37153). Now PoB's entry is cut to the share of the fight a Spirit is up, at most its one caster
+    (how often a Spirit casts isn't published: UNVERIFIED), and a row shows every Spirit casting throughout, not counted.
+    Kaom's Blessing's one Boosted cast a Warcry counts (MECHR65, A67-548). Meta Minions' Boosted Hits aren't read (an
+    UNDERCOUNT). POE2_FOLLOW_UPS=0: PoB's reading. A record only (no match / replace / stats).
+
+- id: model-mechr64-black-powder-blitz
+  model: follow_ups.BLITZ_ENTRY
+  title: "Black Powder Blitz (Shankgonne): its blast at your dodge rolls, at most one a cooldown, only where the boss stands in it (follow_ups.black_powder_blitz)"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/follow_ups.py BLITZ_ENTRY (black_powder_blitz, blitz_rate, blitz_ignite)", "builder/search/assumptions.py (roll_rate)"]
+  notes: >-
+    MECHR64 row 6 (an OVERCOUNT where the group is in Full DPS, 542.3 DPS on POE2T37154; an UNDERCOUNT where it isn't: 0).
+    It "Replaces your dodge roll with an explosive-assisted leap", so it blasts when you dodge: the build's own dodge rolls
+    (roll_rate), the first one once the skill's own cooldown is over (4.5 s at level 1, 3.5 s at 20; A67-549), and only
+    where the boss is within the 2.4 m blast you leave behind. Its Ignite burns only from a blast to its end, else the
+    build's next best Ignite (MECHR66). POE2_FOLLOW_UPS=0: PoB's reading. A record only (no match / replace / stats).
+
+- id: model-mechr66-explosion-ignite
+  model: persist_press.EXPLOSION_IGNITE_ENTRY
+  title: "Dreamer's Wrath: the Ignite its explosion leaves on the boss where Chaos damage from Attacks Ignites (persist_press.explosion_ignite)"
+  kind: model
+  confidence: LOW
+  status: proposed
+  sources: ["builder/search/persist_press.py EXPLOSION_IGNITE_ENTRY (explosion_ignite, explosion_ignite_note)"]
+  notes: >-
+    MECHR66 row 1 (an UNDERCOUNT before: not counted). The explosion is an Attack Hit of Chaos damage; with "Chaos Damage
+    from Attacks Contributes to Flammability and Ignite Magnitudes" (KeywordPopups KeystoneChaosIncarnate, Benevolence) it
+    leaves one Ignite: 20% of the hit a second before the boss's own reductions, for 5 s (KeywordPopups Ignite). It stands
+    in place of the build's own Ignite, one Ignite counting on the boss. Pressed at the moment before the kill that gives
+    the most; the Decay inflicted after the press isn't exploded and is taken off; averaged over the fight. The weapon's
+    "Magnitude of Ignite inflicted with this weapon" is left out of the headline (OPEN, both numbers in the row). Rests on
+    one press eating the whole fight's Decay (A67-511, UNVERIFIED). POE2_EXPLOSION_IGNITE=0: not counted. A record only (no
+    match / replace / stats).
