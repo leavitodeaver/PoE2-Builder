@@ -22,6 +22,8 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import math
+from functools import lru_cache
+from operator import mul
 from types import SimpleNamespace
 import os
 import re
@@ -1327,39 +1329,41 @@ VIRTUOUS_LEVEL_MS = (2000.0, 25.0)  # (level 1's interval, less a level)
 VIRTUOUS_LEVEL_LINE = re.compile(r"^\+(\d+) to Level of all Skills$", re.I)  # (R88-9: the untyped line only)
 
 
+@lru_cache(maxsize=4096)
 def mote_fight_average(gain: float, hits: float, most: int, seconds: float, start: int = 0) -> float:
     """The Motes held on average over a fight of `seconds` from `start` Motes: mote_steady_state's chain (gain `gain` a
-    second below `most`, one lost per hit at `hits` a second while any is held) followed in time."""
+    second below `most`, one lost per hit at `hits` a second while any is held) followed in time.
+    (SEARCHB48, MECHR66; speed only) The small steps are taken as powers of one step's matrix, not in a loop over the
+    fight: a weak build's long fight took 36,000 steps, 144 times a support sweep, half its time (POE2T37304)."""
     if most <= 0:
         return 0.0
     if seconds <= 0:
         return mote_steady_state(gain, hits, most)
     rate = max(gain, 0.0) + max(hits, 0.0)
+    first = min(max(start, 0), most)
     if rate <= 0:
-        return float(min(max(start, 0), most))
-    dt = min(0.05, 0.25 / rate)
-    steps = max(1, int(math.ceil(seconds / dt)))
-    dt = seconds / steps
-    p = [0.0] * (most + 1)
-    p[min(max(start, 0), most)] = 1.0
-    total = 0.0
-    for _ in range(steps):
-        mean = sum(n * x for n, x in enumerate(p))
-        q = p[:]
-        for n, x in enumerate(p):
-            if x <= 0:
-                continue
-            if n < most and gain > 0:
-                moved = x * gain * dt
-                q[n] -= moved
-                q[n + 1] += moved
-            if n > 0 and hits > 0:
-                moved = x * hits * dt
-                q[n] -= moved
-                q[n - 1] += moved
-        p = q
-        total += (mean + sum(n * x for n, x in enumerate(p))) / 2 * dt
-    return total / seconds
+        return float(first)
+    steps = max(1, int(math.ceil(seconds / min(0.05, 0.25 / rate))))
+    up, down = max(gain, 0.0) * seconds / steps, max(hits, 0.0) * seconds / steps
+    size = range(most + 1)
+    # one step: the share of the chance at n Motes (the column) that stands at m Motes after it (the row)
+    step = [[up if m == n + 1 else down if m == n - 1 else 1.0 - (up if n < most else 0.0) - (down if n else 0.0) if m == n
+             else 0.0 for n in size] for m in size]
+    chance = [float(n == first) for n in size]  # the chance of each count, at the steps taken so far
+    held = [float(n) for n in size]  # from each count: the mean Motes summed over the next 2**k steps, `step` being 2**k steps
+    total, left = 0.0, steps
+    while True:
+        if left & 1:
+            total += sum(map(mul, held, chance))
+            chance = [sum(map(mul, row, chance)) for row in step]
+        left >>= 1
+        if not left:
+            break
+        columns = list(zip(*step))
+        held = [h + sum(map(mul, held, column)) for h, column in zip(held, columns)]
+        step = [[sum(map(mul, row, column)) for column in columns] for row in step]
+    # (each step counts the mean of its two ends: every state once, the first and the last by half)
+    return (total + (sum(map(mul, size, chance)) - first) / 2) / steps
 
 
 CHARGED_STAFF = "Charged Staff"
