@@ -343,14 +343,23 @@ def press_every(n: float, fed: float, per: float, burn: dict | None, chance_at, 
     the build's other damage (`rest` DPS) beyond the one press charged already. `burn` explosion_ignite's dict, or None."""
     if min(n, fight_s) <= 0:
         return 0.0
-    n = min(n, fight_s)
-    bank = fed * max(n - (models.CONSUME_IMMUNE if DECAY_IMMUNE and n < fight_s else 0.0), 0.0)
-    dps = bank * per / n - rest * press_s * (1 / n - 1 / fight_s)
-    if burn:
-        chance, cold = max(models.number(chance_at(bank)), 0.0), burn.get("frost")
-        each = burn["each"] / (cold["times"] if cold and cold["rate"] * n < 1 else 1.0)  # (a Freeze for each press, or none)
-        dps += max(each * bank - burn["own"] / burn["slots"], 0.0) * min(burn["lasts"], n) / n * chance
-    return dps
+    immune, lasts = models.CONSUME_IMMUNE if DECAY_IMMUNE else 0.0, burn["lasts"] if burn else 0.0
+    cold = burn.get("frost") if burn else None
+    each = burn["each"] / (cold["times"] if cold and cold["rate"] * n < 1 else 1.0) if burn else 0.0  # (a Freeze a press, or none)
+
+    def whole(before: float) -> float:  # (the last press `before` the kill, the others each `n` seconds before it)
+        done, at, burns, presses = 0.0, fight_s - before, before, 0
+        while at > 1e-9:
+            bank = fed * (at if at <= n + 1e-9 else max(n - immune, 0.0))  # (the first press: the Decay since the fight began)
+            gives = bank * per
+            if burn and burns > 0:  # (until the next press or the kill: a dead boss doesn't burn)
+                gives += max(each * bank - burn["own"] / burn["slots"], 0.0) * min(burns, lasts) * max(models.number(chance_at(bank)), 0.0)
+            if at > n or gives > rest * press_s or not presses:  # (a first press worth less than its time: left out)
+                done, presses = done + gives, presses + 1
+            at, burns = at - n, n
+        return (done - rest * press_s * max(presses - 1, 0)) / fight_s
+
+    return max(whole(before) for before in {0.0, min(lasts, n, fight_s)})
 
 
 def press_every_row(once: float, fed: float, per: float, burn: dict | None, chance_at, fight_s: float, press_s: float,

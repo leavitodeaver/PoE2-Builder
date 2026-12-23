@@ -135,21 +135,32 @@ def test_pressing_more_often_loses_the_immune_second_the_press_time_and_most_of_
     fed, per, own, fight, press, rest = 3000.0, 5.0, 60000.0, 80.0, 0.5, 100000.0
     burn = persist_press.explosion_ignite(fed, per, ONE, SURE, fight, 1 / fight, False, own)
 
-    def cycle(n):  # (the second of two cycles, stepped: a second's immunity, the last press's Ignite in the own one's place)
-        step, bank, lit, done = 0.01, 0.0, 0.0, 0.0
-        for _ in range(2):
-            done = 0.0
-            for i in range(int(round(n / step))):
-                done += (max(lit - own, 0.0) if i * step < 5.0 else 0.0) * step
-                bank += fed * step if i * step >= 1.0 else 0.0
-            done, lit, bank = done + bank * per, bank, 0.0
-        return done / n
+    def stepped(n, before):  # (the whole fight: the presses, a second's immunity after each, the last Ignite in the own one's place)
+        step, bank, lit, since, done, presses = 0.01, 0.0, 0.0, 99.0, 0.0, 0
+        at = {round((fight - before - k * n) / step) for k in range(int((fight - before) / n) + 1)} - {0}
+        for i in range(1, int(round(fight / step)) + 1):
+            if i in at:
+                done, lit, bank, since, presses = done + bank * per, bank, 0.0, 0.0, presses + 1
+            done += (max(lit - own, 0.0) if since < 5.0 and i * step < fight else 0.0) * step
+            bank += fed * step if since >= 1.0 else 0.0
+            since += step
+        return done / fight - rest * press * (presses - 1) / fight
 
     for n in (10.0, 20.0, 40.0):
         got = persist_press.press_every(n, fed, per, burn, SURE, fight, press, rest)
-        assert got == pytest.approx(cycle(n) - rest * press * (1 / n - 1 / fight), rel=0.005)
-    assert persist_press.press_every(40.0, fed, per, None, None, fight, 0.0, 0.0) == pytest.approx(fed * per * 39 / 40)
+        assert got == pytest.approx(max(stepped(n, 0.0), stepped(n, 5.0)), rel=0.01)
+    assert persist_press.press_every(40.0, fed, per, None, None, fight, 0.0, 0.0) == pytest.approx(fed * per * 79 / 80)
     assert persist_press.press_every(fight, fed, per, None, None, fight, press, rest) == pytest.approx(fed * per)  # (once)
+
+
+def test_no_number_of_presses_beats_one_whose_decay_lasts():
+    """An OVERCOUNT of the row: with a 10 s Ignite two presses read more than one, the last one's burning on after the kill."""
+    for lasts, fight, own in ((10.0, 57.7, 120000.0), (10.0, 57.7, 0.0), (5.0, 80.0, 60000.0)):
+        burn = persist_press.explosion_ignite(3000.0, 5.0, {**ONE, "duration": lasts, "dps": 200000.0}, SURE, fight, 1 / fight, False, own)
+        once = 3000.0 * 5.0 + burn["added"]
+        assert persist_press.press_every(fight, 3000.0, 5.0, burn, SURE, fight, 0.5, 1e5) == pytest.approx(once, rel=1e-6)
+        for n in (5.0, 10.0, 20.0, fight / 2):
+            assert persist_press.press_every(n, 3000.0, 5.0, burn, SURE, fight, 0.5, 1e5) < once
 
 
 def test_the_row_names_what_rests_on_one_press_a_fight():
