@@ -1485,7 +1485,7 @@ class Run:
         self.fill_extra_seconds = main_fill_extra_seconds(self.seconds)  # (FINALIZE9: bt14's main fill, scaled)
         finalize += self.fill_extra_seconds
         # (FINALIZE5; the manager 11 Dec 23:58 (2)) finalize's required tail (one finish pass, the filler fill, the press
-        # rates), as this PC measured it at this worker count (tail_costs; the gates' CPU clock: its defaults), kept out
+        # rates), as tail_costs' shipped seconds (SEARCHB50: never an earlier search's, THE USER 22 Dec), kept out
         # of the search's time for EVERY run, and out of the polish's window below (like the tail's)
         # (FINALIZE6; the manager 12 Dec 00:51: each step's LIGHT form, and never more than half the asked time; a run
         # asked for less than the shortest workable time says so under "Not finished": its required steps beyond the

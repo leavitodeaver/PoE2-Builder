@@ -10201,6 +10201,9 @@ def cpu_share(cpu_started: float, wall_started: float) -> float:
     return round(max(0.0, time.process_time() - cpu_started) / took, 3)
 
 
+CUT_ROW = ": cut by the run's time limit"  # (FinalizeClock.cut's trace row: its step's name before it)
+
+
 def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[str, float]:
     """(FINALIZE5, builder/search/tail_costs.py) The wall seconds finalize's required steps took, from its TimedTrace
     rows ([label, score, work, wall, evals], cumulative): the last "press rates" row, the "fillers" row and the "finish
@@ -10212,6 +10215,8 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
     out: dict[str, float] = {}
     for i, row in enumerate(trace):
         if i == 0 or not isinstance(row, list) or len(row) < 4 or not isinstance(row[0], str):
+            continue
+        if row[0].endswith(CUT_ROW):  # (SEARCHB50, D65: a step the run's time limit cut read as a step that takes 0.1 s)
             continue
         took = max(0.0, float(row[3]) - float(trace[i - 1][3]))
         step = None
@@ -10543,7 +10548,7 @@ class FinalizeClock:
         self.cuts.append(part)
         unfinished.note(build, self.STEP, part, detail=detail)
         if trace is not None:
-            trace.append([f"{part}: cut by the run's time limit", round(getattr(build, "score", 0.0), 4)])
+            trace.append([f"{part}{CUT_ROW}", round(getattr(build, "score", 0.0), 4)])
 
 
 # (PERF191 row 3; THE USER: "a run delivers what it promised, on time, and a partial result beats an empty one") THE
