@@ -573,6 +573,13 @@ def upkeep_charged_elsewhere() -> frozenset[str]:
                       m.BARRAGE, m.INEVITABLE_AGONY, m.REPULSION, *m.PACTS, c.INCINERATE,
                       *m.PARRY_SKILLS, *m.MARK_CARRIERS, *GLORY_SKILLS, *a.PRESSED_SOURCES, *commands})
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
+# (SEARCHB48 row 2; the manager, 22 Dec 17:17: a required damage skill used 0 times fails the result) The press round picks
+# the rate that scores best, 0 among them, and the time ledger gives a contested second to whatever pays most: a required
+# skill that pays less than the others ended at 0 uses, so the request could never be met (THE USER's Ice Shot beside
+# Plague Bearer). Now such a skill is pressed at the best of the round's rates above 0, its presses' time paid first
+# (build.ledger_first, names, read by models.TimeAsks.first where the ledger has it), and the play guide says what that
+# costs. A skill the round already presses, or that something else uses, is left alone. =0: off.
+REQUIRED_PRESS = os.environ.get("POE2_SEARCH_REQUIRED_PRESS", "1") != "0"
 # (MECHD31) Search.command_round: each read minion Command's press rate chosen for real; 0 = every one at its cooldown
 COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
 # (PARSE16) POE2_SEARCH_BARRIER_PARRY=0: no parry-for-Magic-Barriers round (Search.barrier_round)
@@ -685,6 +692,14 @@ PRESS_REST = os.environ.get("POE2_SEARCH_PRESS_REST", "0") == "1"
 # (8: a slide can run past 4 settles, c050647a8a POE2T11259: a Shockwave Totem trial read 18,596 after 4 and fell to
 # 1,495 four settles later ('not enough Rage'); a build at rest stops at 2, a cycle at 3-4, so only slides use them all)
 PRESS_REST_PASSES = max(2, int(os.environ.get("POE2_SEARCH_PRESS_REST_PASSES", "8") or "8"))
+# (SEARCHB48 row 2; POE2T37281, THE USER's own build, PRIVATE) a press trial is one settle, so its reading holds part of the
+# trial before it: Gladiator's Prowess read 123,813 -> 160,585 DPS in its trials and was kept, while the same build at rest
+# reads 149,504 without it and 146,083 with it. PRESS_REST would settle every trial; this settles only a CHANGE: the pick and
+# the rate it replaces are each read at rest (_rest_rescore), and the change is kept only if it still scores higher. The play
+# guide's "with it / without it" are then those readings. A pick that fails gives way to the next best trial, PRESS_CONFIRM_PICKS
+# of them at most (a time budget, LOW). POE2_SEARCH_PRESS_CONFIRM=0: off (as before).
+PRESS_CONFIRM = os.environ.get("POE2_SEARCH_PRESS_CONFIRM", "1") != "0"
+PRESS_CONFIRM_PICKS = 2
 # (SEARCH57; TIME5's POE2T11046) a part-time effect never lifts the weighed DPS above its always-on reading
 # (bounded_ratio / capped_uptime_factor): ON; 0 = the SEARCH48 cap at the largest ratio
 UPTIME_BOUND = os.environ.get("POE2_SEARCH_UPTIME_BOUND", "1") != "0"
@@ -2661,6 +2676,7 @@ class Search:
     # settle read the trial's beasts)
     BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills", "beast_grounds", "beast_breaks", "companion_dropped",
                     "main_totem_place", "ledger_pin",  # (TIME5: main_totem_place; SEARCH73: ledger_pin)
+                    "ledger_first",  # (SEARCHB48: REQUIRED_PRESS)
                     # (R10 MODEL16, the manager 17:58) the cost shares Assumptions.mana_cap leaves on the Build and
                     # added_stats publishes (objective.COST_CAP_PAID, MAIN_COST_SHARE, TOTEM_PLACING_MANA: cost_paid's
                     # inputs): carried with the state, so a restore after a rejected trial never scores with the trial's
@@ -3619,7 +3635,9 @@ class Search:
         steps: list[tuple[str, float, float]] = []
         while PRESS_FIT and self.time_over() > 1e-6:
             choices = press_choices(build)
-            names = [n for n, r in choices.items() if n not in (BYPASS_CUT, CONSUME_FIRST, PARRY_PLAY_KEY) and number(r) > 0]
+            lowest = min((r for r in PRESS_RATES if r > 0), default=0.0)
+            names = [n for n, r in choices.items() if n not in (BYPASS_CUT, CONSUME_FIRST, PARRY_PLAY_KEY) and number(r) > 0
+                     and not (n in ledger_first(build) and number(r) <= lowest + 1e-9)]  # (REQUIRED_PRESS: never to 0)
             if not names:
                 break
             over, best = self.time_over(), None
@@ -3700,7 +3718,43 @@ class Search:
             # (SEARCH70) the round lost: its start comes back (the press / upkeep / bypass rows with it: snapshot_state)
             build.restore(round_snap)
             self.press_restored = getattr(self, "press_restored", 0) + 1
+        if only is None:
+            self.required_press(found, deadline)
         return build.score > before + EPSILON
+
+    def required_press(self, found: dict[str, dict], deadline: float) -> list[str]:
+        """(SEARCHB48: REQUIRED_PRESS's note) Each required damage skill the chosen rates leave unused, pressed at the best rate
+        above 0 that uses it, its time paid first. `found`: press_candidates' rows; a skill whose cooldown or duration sets its
+        rate needs no choice, only its time. One no rate gets used (nothing can press it here) is left as it was. Returns the
+        skills now pressed."""
+        from builder.search import trial_pick
+
+        build, pressed = self.build, []
+        if not REQUIRED_PRESS or not trial_pick.REQUIRED_USED or getattr(build, "snapshot_state", None) is None:
+            return pressed
+        for name in sorted((self.required_reading() or {}).get("unused") or ()):
+            if clock.now() > deadline:
+                break
+            without = self._rest_rescore(f"without {name}")[1]
+            row, start = found.get(name), build.snapshot()
+            now = press_choices(build).get(name, 0.0)
+            fed, _ = charge_fed_rate(build, name) if row else (0.0, "")
+            best = None
+            for rate in ([r for r in press_trial_rates(row, now, fed) if r > 0] if row else [now]):
+                build.restore(start)
+                build.ledger_first = sorted({*ledger_first(build), name})
+                score, dps = self._press(name, rate)
+                if ((not PRESS_FIT or self.last_press_over <= 1e-6) and (best is None or score > best[0] + EPSILON)
+                        and name not in ((self.required_reading() or {}).get("unused") or ())):
+                    best = (score, dps, rate, build.snapshot())
+                if best is not None and clock.now() > deadline:
+                    break
+            build.restore(best[3] if best else start)
+            if best:
+                pressed.append(name)
+                self.press_rows.setdefault(name, {"row": row or {}}).update(
+                    {"without": without, "with": self._rest_rescore(f"with {name}")[1], "required": True})
+        return pressed
 
     def totem_main_round(self, deadline: float) -> bool:
         """(MECHR45; TOTEM_MAIN_ROUND's note) A totem main's re-placing rate, chosen for real where a "summoned a Totem"
@@ -4086,6 +4140,8 @@ class Search:
         # make those presses, yet their effects would count at that rate (an OVERCOUNT; Objective.busy() holds the
         # charge to 1, so past it more presses cost the score nothing). The lowest rate is always allowed
         fits = {r for r in rates if not PRESS_FIT or overs.get(r, 0.0) <= 1e-6} | {rates[0]}
+        if name in ledger_first(build) and rates[0] <= 0 and len(fits) > 1:
+            fits.discard(rates[0])  # (REQUIRED_PRESS: pressed because the request asks for it)
         if named:  # (FINALIZE4, NAMED_MAIN_TIME) no rate that starves a named main the lowest rate didn't starve
             low = starved.get(rates[0], (False, False))
             out = {r for r in rates if r != rates[0] and ((starved[r][0] and not low[0]) or (starved[r][1] and not low[1]))}
@@ -4122,12 +4178,29 @@ class Search:
                     current = tried[-1]
                     self.press_rows[name]["named_line"] = {
                         "tried": {r: round(trials[r][1], 1) for r in tried}, "kept_rates": list(line)}
-        best = rates[0]
+        best = rates[0] if rates[0] in fits or not fits else min(fits)
         for rate in sorted(set(rates[1:]) | set(line)):
             if rate in fits and trials[rate][0] > trials[best][0] + EPSILON:
                 best = rate
         if start in trials and start in fits and trials[start][0] >= trials[best][0] - EPSILON:
             best = start  # (no change for a gain under EPSILON)
+        rested: dict[float, tuple[float, float]] = {}
+        before = start if start in trials and start in fits else min(fits)
+        if PRESS_CONFIRM and not PRESS_REST and best != before and hasattr(self, "_rest_rescore"):  # (a test's stand-in has none)
+            better = [best, *sorted((r for r in fits if r != best and trials[r][0] > trials[before][0] + EPSILON),
+                                    key=lambda r: (-trials[r][0], r))][:PRESS_CONFIRM_PICKS]
+            for rate in (before, *better):
+                self._press(name, rate)
+                rested[rate] = self._rest_rescore(f"press {name} {rate:g}/s")
+                current = rate
+                if PRESS_KEEP_TRIAL:
+                    saved[rate] = build.snapshot()
+                if rate != before and rested[rate][0] > rested[before][0] + EPSILON:
+                    best = rate
+                    break
+                if rate != before:
+                    best = before
+                    self.press_rows[name]["unconfirmed"] = {r: round(d, 1) for r, (_, d) in rested.items()}
         if any(r not in fits for r in rates):
             self.press_rows[name]["past_fight"] = {r: round(overs[r], 4) for r in rates if r not in fits}
         if floor > 0 and best > floor:
@@ -4149,7 +4222,7 @@ class Search:
                 build.restore(saved[best])  # (SEARCH60, PRESS_KEEP_TRIAL: the pick's own state, not re-pressed)
             else:
                 self._press(name, best)
-        self.press_rows[name].update({"without": trials[rates[0]][1], "with": trials[kept][1]})
+        self.press_rows[name].update({"without": rested.get(rates[0], trials[rates[0]])[1], "with": rested.get(kept, trials[kept])[1]})
 
     def named_main_starved(self) -> tuple[bool, bool]:
         """(FINALIZE4, NAMED_MAIN_TIME) For the build as it stands: (the named main has no time of its own: the ledger's
@@ -6013,7 +6086,9 @@ class Search:
             without, with_it = number(info.get("without")), number(info.get("with"))
             floor = duration_press_floor(info.get("row") or {})
             totem = TOTEM_PRESS and totem_row(info.get("row") or {}) and floor > 0  # (SEARCHB33: TOTEM_PRESS's note)
-            why = ("no cooldown or duration sets its use, so the search chose this rate as a way to play the build"
+            why = ("your request asks for this skill and nothing else in the build uses it, so its time comes first; of the "
+                   "rates tried this one keeps the most DPS" if info.get("required") else
+                   "no cooldown or duration sets its use, so the search chose this rate as a way to play the build"
                    if floor <= 0 else
                    f"re-placing it more often than once per its {1.0 / floor:.2f} s Totem Duration, which would keep it "
                    f"up: each placement feeds your 'summoned a Totem' lines, so the search chose this rate as a way to play "
@@ -9364,6 +9439,11 @@ def finish_relevel(search: "Search", hard: "FinalizeClock", trace: list, owe: fl
                       round(build.score, 4)])
     except Cancelled:  # (a trial cut mid-way puts its group back first: Gems._relevel_paid / Gems._quiet)
         pass
+
+
+def ledger_first(build: Any) -> tuple[str, ...]:
+    """(SEARCHB48: REQUIRED_PRESS's note) The required skills whose presses the time ledger pays before every other's."""
+    return tuple(getattr(build, "ledger_first", None) or ())
 
 
 def ledger_granted_uses(objective: Any, name: str) -> float | None:

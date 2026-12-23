@@ -113,6 +113,8 @@ def read(search: Any) -> dict:
             out[name] = there(value)
     if getattr(build, "ledger_pin", None):
         out["ledger_pin"] = build.ledger_pin
+    if getattr(build, "ledger_first", None):  # (SEARCHB48: inner.REQUIRED_PRESS)
+        out["ledger_first"] = list(build.ledger_first)
     return out
 
 
@@ -123,6 +125,7 @@ def put_stance(search: Any, play: dict) -> None:
     conditions.stationary_off = play.get("stationary_off") or None
     conditions.moving = bool(play.get("moving"))
     search.build.ledger_pin = play.get("ledger_pin")
+    search.build.ledger_first = play.get("ledger_first") or None
 
 
 def put(search: Any, play: dict | None) -> list[str]:

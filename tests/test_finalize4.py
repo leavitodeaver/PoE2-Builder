@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from builder.search import gems as gems_module
 from builder.search import inner
 
@@ -220,7 +222,13 @@ def _press_search(monkeypatch, named):
     return search, build
 
 
-def test_a_press_rate_that_leaves_a_named_main_no_time_is_not_kept(monkeypatch):
+@pytest.fixture
+def no_confirm(monkeypatch):
+    """(SEARCHB48's PRESS_CONFIRM settles the pick once more; `_press_search`'s stand-in has nothing to settle)"""
+    monkeypatch.setattr(inner, "PRESS_CONFIRM", False)
+
+
+def test_a_press_rate_that_leaves_a_named_main_no_time_is_not_kept(monkeypatch, no_confirm):
     """(MAINRULE5, FIX FOR TRAIN188 (f)) THE USER's 19 Dec ruling (no share requirement of any kind): MAINRULE2 keeps the
     named-main press rules only under the A/B floor (POE2_SEARCH_MAIN_RULE=half|outdamage, involvement.floor_on). By
     default the best rate is kept; with the floor on, the FINALIZE4 guard holds as before (the required skill first)."""
@@ -236,7 +244,7 @@ def test_a_press_rate_that_leaves_a_named_main_no_time_is_not_kept(monkeypatch):
     assert search.press_rows["Poisonburst Arrow"]["starves_main"] == [2.0]
 
 
-def test_with_no_main_named_or_the_switch_off_the_best_rate_is_kept(monkeypatch):
+def test_with_no_main_named_or_the_switch_off_the_best_rate_is_kept(monkeypatch, no_confirm):
     monkeypatch.setattr(inner, "NAMED_MAIN_TIME", True)
     search, build = _press_search(monkeypatch, named=False)
     search._press_one("Poisonburst Arrow", {"index": 2}, 0.0)
