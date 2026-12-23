@@ -7317,6 +7317,93 @@ local function installConcoctionsNotUnarmed()
 	end
 end
 
+-- (MECHR67, FRESHFIX1 D114; an OVERCOUNT) What a skill needs in the OFF hand, by its gem's own Requires line (Gems.lua
+-- weaponRequirements). PoB only asks "is Weapon 2 a Shield" (CalcActiveSkill 500) and whether the main hand is on the
+-- weapon list, so Shield Charge / Shield Wall / Resonating Shield / Fortifying Cry hit in full with a Buckler, and
+-- Duplicity with a focus or an empty off hand. The game (KeywordPopups, game 27491293; poe2db's five pages the same):
+-- Armoured Shield = "any type of Shield other than Bucklers"; Parrying Shield = "Bucklers or Targes". The other texts
+-- that name a shield or a pair need nothing here (builder/search/offhand.py's list, its test reads the live file).
+-- A refused skill is switched off through PoB's own DisableSkill flag, so it ends as one without its shield does. A
+-- weapon that counts as all one-handed weapons passes for a dagger (PoB's own countsAsAll1H rule). If the OTHER weapon
+-- set meets the line the skill stays as PoB has it: the game swaps to that set to use it (patch notes 0.4.0b / 0.5.5).
+-- bridge fields (the main chunk is at LuaJIT's 200 locals).
+bridge.OFF_HAND_KINDS = {
+	["Armoured Shield"] = function(_, off)
+		return off.type == "Shield" and not off.tags.buckler
+	end,
+	["Dagger & Parrying Shield, Dual Daggers"] = function(main, off)
+		return (main.type == "Dagger" or main.all1H)
+			and (off.type == "Dagger" or off.all1H or off.type == "Shield" and (off.tags.buckler or off.tags.targe))
+	end,
+}
+function bridge.offHandRefused(env, activeSkill)
+	local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+	if not effect or activeSkill.actor ~= env.player then
+		return nil
+	end
+	if not bridge.offHandNeeds then  -- (every granted effect of the gem: Fortifying Cry's Shield Wave goes with the cry)
+		bridge.offHandNeeds = { }
+		for _, gem in pairs(data.gems) do
+			if bridge.OFF_HAND_KINDS[gem.weaponRequirements or ""] then
+				bridge.offHandNeeds[gem.grantedEffectId or ""] = gem.weaponRequirements
+				for _, extra in ipairs(gem.additionalGrantedEffects or { }) do
+					bridge.offHandNeeds[extra.id or ""] = gem.weaponRequirements
+				end
+			end
+		end
+	end
+	local need = bridge.offHandNeeds[effect.id or ""]
+	if not need then
+		return nil
+	end
+	local function hand(item, slot)
+		local base = item and item.base
+		local held = item and item.weaponData and item.weaponData[slot]
+		return { type = base and base.type, tags = base and base.tags or { }, all1H = held and held.countsAsAll1H }
+	end
+	local kinds = bridge.OFF_HAND_KINDS[need]
+	local worn = env.player.itemList or { }
+	if kinds(hand(worn["Weapon 1"], 1), hand(worn["Weapon 2"], 2)) then
+		return nil
+	end
+	local tab = env.build and env.build.itemsTab or build and build.itemsTab
+	local swap = (env.weaponSet or 1) == 1 and " Swap" or ""
+	local function other(slot)
+		local place = tab and tab.slots and tab.slots[slot .. swap]
+		return place and place.selItemId and place.selItemId ~= 0 and tab.items[place.selItemId] or nil
+	end
+	if kinds(hand(other("Weapon 1"), 1), hand(other("Weapon 2"), 2)) then
+		return nil
+	end
+	return need
+end
+function bridge.installOffHandKinds()
+	local calcs = require("Modules.CalcBase")
+	if calcs.ledgerOffHandKinds or not calcs.buildActiveSkillModList then
+		return
+	end
+	calcs.ledgerOffHandKinds = true
+	local buildModList = calcs.buildActiveSkillModList
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local need = env and env.player and bridge.offHandRefused(env, activeSkill)
+		activeSkill.ledgerOffHand = need or nil
+		if need then
+			env.ledgerOffHand = env.ledgerOffHand or { }
+			local id = activeSkill.activeEffect.grantedEffect.id
+			if not env.ledgerOffHand[id] then
+				env.ledgerOffHand[id] = true
+				activeSkill.actor.modDB:NewMod("DisableSkill", "FLAG", true, "LedgerOffHand: needs " .. need,
+					{ type = "SkillId", skillId = id })
+			end
+		end
+		local result = buildModList(env, activeSkill, ...)
+		if need then
+			activeSkill.disableReason = "This skill requires: " .. need
+		end
+		return result
+	end
+end
+
 -- (R10 ITEMS6; an UNDERCOUNT) The Feral keystone (Dreadroar, Fellflight, Nighthowl; KeywordPopups Feral, game-27335028):
 -- "Shapeshifting Skills may be used with any Martial Melee Weapon / Cannot Dual Wield". PoB parses nothing for it; the
 -- ledger's items-feral-keystone gives the item the raw flag Feral. PoB's Shapeshift skills carry weaponTypes { Talisman },
@@ -8018,6 +8105,7 @@ local function installDerived()
 	BRIDGE_R10.installBrutality10()  -- (PBEXPORT5: Brutality I / II's 1.0 lines over PoB's 0.5 data)
 	installConcoctionsNotUnarmed()
 	bridge.installFeral()  -- (R10 ITEMS6: the Feral keystone's martial melee weapons for Shapeshift skills)
+	bridge.installOffHandKinds()  -- (MECHR67: shield skills on a Buckler, Duplicity without its off hand)
 	bridge.installBeastDamage10()  -- (BEAST13, R10: 1.0.0 lines 875 / 1593-1595)
 	-- (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot" (stat
 	-- life_and_mana_flasks_can_be_equipped_in_either_slot; PoB's ModCache leaves it unparsed): PoB's
@@ -11218,6 +11306,8 @@ local function describeGroup(index, group)
 			-- (MECHB51, Spectre step 3: Assumptions.choose_monsters) the granted effect's id and a Spectre / Tamed
 			-- Companion gem's chosen monster
 			id = effect.grantedEffect.id, minion = effect.srcInstance and effect.srcInstance.skillMinion or nil,
+			-- (MECHR67, D114) the off hand it needs and doesn't have ("Armoured Shield"): it can't be used at all
+			offHandRefused = activeSkill.ledgerOffHand,
 			-- (MECH139: models.spectre_groups) the monster's chosen skill, an index into its skillList (nil: the first)
 			minionSkill = effect.srcInstance and effect.srcInstance.skillMinionSkill or nil }
 	end
