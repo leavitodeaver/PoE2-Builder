@@ -1440,6 +1440,13 @@ IDLE_STEPS = ("persistent", "condition sources", "meta gems")
 IDLE_AFTER = 1
 IDLE_RETRY = 3
 FINALIZE_SWEEP_MIN = 20.0  # finalize's polish sweeps supports on Full DPS first when it has this long (finalize_task)
+# (SEARCHB48 row 4) THE SWEEP ENDS TOO. It watches its deadline only between rounds, so one round could take the whole finish:
+# on THE USER's Ice Shot request it ran 225 s, 149 s and 565 s of a ~95 s window (POE2T37275 / 37277: 203, 203 and 666
+# what-ifs; the same 203 took 7 s in the trial before it), and the 600 s run took about 1,300 s. A run with a hard end
+# now gives it its window, or FINALIZE_SWEEP_MAX when that is longer, never the time the required last steps need; what it
+# reached by then is kept when it scores no worse (kept_stop). A run on the processor clock has no hard end: no stop, as before.
+# POE2_SEARCH_FINALIZE_SWEEP_MAX=0: no stop anywhere
+FINALIZE_SWEEP_MAX = float(os.environ.get("POE2_SEARCH_FINALIZE_SWEEP_MAX", "60"))  # (s, LOW, a time budget: 12-25 s on gate 4)
 # (SEARCH65; the manager 5 Dec 20:26, SEARCH64's wall-time evidence: finalize took 552-1,285 s of wall against a ~60 s
 # plan, 25-38% of each gate) POE2_SEARCH_FINALIZE_CLOCK=1 (OFF until a gate set) puts finalize's unbudgeted tail on its
 # own clock: (1) the open-socket fill (Gems.fill_open) gets FINALIZE_FILL_SHARE of finalize's own seconds, carved out of
@@ -7623,6 +7630,13 @@ class Search:
         """Damaging non-main groups join Full DPS where they raise the goal (PoB counts only groups flagged for it)."""
         build = self.build
         self.play_notes.pop("pounce_hit", None)
+        # (SEARCHB48 row 4) the MAIN group is always in Full DPS. A line whose main skill came from an item the build no longer
+        # wears goes on with a side skill as its main group, and that group had no Full DPS flag: Full DPS read 0, dps() fell
+        # back to the group's selected skill (a triggered Elemental Discharge, used nonstop), and the run delivered 2,126 DPS
+        # that settles at 503 (POE2T37277, 37296: an OVERCOUNT)
+        main = next((g for g in build.groups() if g["main"]), None)
+        if main is not None and main["enabled"] and not main["fullDPS"]:
+            build.set_group(index=main["index"], fullDPS=True)
         self.assumptions.rate_presses()  # (a seed's pressed groups may already be in Full DPS)
         for group in build.groups():
             if group["main"] or group["fromItem"] or not group["enabled"]:
@@ -8769,11 +8783,14 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             # (SEARCHB47 row 3; POE2T37276) on the real clock the screen's one gear step reads its what-ifs only: the real
             # trials of the best few took 13 of a setup's ~50 s, whatever `seconds_each` said, and moved no reading
             # (four of four skills). The search's own gear rounds make them
-            reassume, search.build.reassume = search.build.reassume, None if keep_build and SCREEN_LIGHT else search.build.reassume
+            light, reassume = keep_build and SCREEN_LIGHT, getattr(search.build, "reassume", None)
+            if light:
+                search.build.reassume = None
             try:
                 search.gear.gear_round(clock.now() + seconds_each)
             finally:
-                search.build.reassume = reassume
+                if light:
+                    search.build.reassume = reassume
             blocked = [] if main in named_of(search.ctx.request) else search.usage.blockers(main)
             if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
                 blocked = [b for b in blocked if "glory" not in b.lower()]
@@ -10595,6 +10612,14 @@ def spend_jewels_round(search: "Search", seconds: float, trace: list) -> None:
     trace.append([f"empty jewel sockets ({filled} of {len(empty)} filled)", round(search.build.score, 4)])
 
 
+def finalize_sweep_end(deadline: float, hard: "FinalizeClock", tail: float) -> float | None:
+    """(SEARCHB48, FINALIZE_SWEEP_MAX's note) When finalize's support sweep is stopped; None: never (no hard end, or off)."""
+    if FINALIZE_SWEEP_MAX <= 0 or hard.end is None:
+        return None
+    now = clock.now()
+    return max(now + FINALIZE_SWEEP_MIN, min(max(deadline, now + FINALIZE_SWEEP_MAX), hard.before(tail)))
+
+
 # (SEARCHB48 row 4) THE FINISH BUILDS THE BARE GEAR FIRST. A short run's best build can reach the finish with no real item on:
 # THE USER's Ice Shot request on 3 engines (POE2T37275) handed over 10 slots of plain white bases, the finish spent 225 s of
 # its 449 on one support sweep (+0.25 score), its gear came last, past the time limit, and the delivered build wore 10 items
@@ -10845,7 +10870,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         search.conditions.choose_quests()
         if deadline - clock.now() >= FINALIZE_SWEEP_MIN:  # (a sweep isn't cut by the deadline: 12-25 s on gate 4)
             before = build.snapshot()
-            search.step("supports", search.gems.optimize_supports, deadline, 12, True)
+            sweep_end = finalize_sweep_end(deadline, hard, tail)
+            if sweep_end is None:
+                search.step("supports", search.gems.optimize_supports, deadline, 12, True)
+            elif kept_stop(search, sweep_end, "supports", search.gems.optimize_supports, deadline, 12, True)[1]:
+                trace.append([f"supports: stopped at its {FINALIZE_SWEEP_MAX:.0f} s or its window (what it found kept)",
+                              round(build.score, 4)])
             # Never below where it started: the Full DPS sweep's kept moves ended 2-3% under it in four gate runs
             # (2b75b POE2T654/656/658/659: 13.2314 -> 13.2085, 13.0386 -> 13.0177, 13.2299 -> 13.2008, 13.3295 ->
             # 13.3112), and the polish didn't win it back in three

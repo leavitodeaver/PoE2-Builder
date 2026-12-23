@@ -61,3 +61,16 @@ def test_the_finish_does_it_after_the_points_and_before_the_support_sweep():
     at = src.index("bare_gear_round(search")
     assert src.index("spend_points_round(search, spend") < at < src.index("spend_spirit_round(search, window") < src.index(
         'search.step("supports"')
+
+
+def test_the_support_sweep_ends_in_a_run_with_a_hard_end(monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr(inner.clock, "now", lambda: now)
+    hard = inner.FinalizeClock(400.0)
+    assert inner.finalize_sweep_end(1040.0, hard, 300.0) == 1060.0  # (FINALIZE_SWEEP_MAX, longer than its window)
+    assert inner.finalize_sweep_end(1090.0, hard, 300.0) == 1090.0  # (its window)
+    assert inner.finalize_sweep_end(1090.0, hard, 330.0) == 1070.0  # (never the required last steps' time)
+    assert inner.finalize_sweep_end(1040.0, hard, 399.0) == 1020.0  # (but always the least a sweep needs)
+    assert inner.finalize_sweep_end(1040.0, inner.FinalizeClock(None), 300.0) is None  # (the processor clock: as before)
+    monkeypatch.setattr(inner, "FINALIZE_SWEEP_MAX", 0.0)
+    assert inner.finalize_sweep_end(1040.0, hard, 300.0) is None

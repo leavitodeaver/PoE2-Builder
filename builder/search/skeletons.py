@@ -194,8 +194,12 @@ def main_hands(ctx: Context, skill: str, weapon_unique: str | None = None, swap:
         if not rules.weapon_in_game(request.weapon_type):
             problems.append(f"{request.weapon_type}s aren't in the game in patch {rules.patch}")
         # (no weapon requirement in the game, or a shield skill: its weapon is the off hand's Shield, weapon_archetypes)
-        free = not types and ("RequiresShield" in gem["skillTypes"]
-                              or (not attack and gem.get("name") not in WEAPON_BOUND_NO_TYPES))
+        # (SEARCHB48 row 4) a weapon the skill's own source fixes (a unique that grants it, the user's own weapon) is never
+        # swapped for the named type: "Malice (from Font of Power)", a Sceptre, was set up on a Bow, where the build can't
+        # wear the item, so it had no Malice at all. 50 of the 94 item-granted setups of THE USER's Bow request were such
+        # setups, and they took 3 of its 6 trials (POE2T37277)
+        free = weapon_unique is None and owned is None and not types and (
+            "RequiresShield" in gem["skillTypes"] or (not attack and gem.get("name") not in WEAPON_BOUND_NO_TYPES))
         mains = [m for m in mains if m[0] == request.weapon_type] or ([(request.weapon_type, None)] if free else [])
         if not mains:
             problems.append(f"{skill} can't be used with a {request.weapon_type}")
@@ -972,6 +976,9 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
             sources = ", ".join(sorted({s for _, s, _ in ctx.granted_by[skill]}))
             problems.append(f"{skill} is granted ({sources}) but PoB has no gem data for it, so the tool can't score it")
             continue
+        # (SEARCHB48) what no allowed weapon setup holds is only said when no other source of the skill gives a setup (a Shield
+        # gives Parry: "Parry comes from a Dagger, which no allowed weapon setup holds" was no problem of the request)
+        made, unheld = len(skeletons), []
         for kind, source, source_ascendancy in ctx.granted_by.get(skill, []):
             if kind == "passive" and source in ctx.compiled.filters.forbidden_passives:
                 problems.append(f"{skill} comes from {source}, which the request bans")
@@ -984,7 +991,7 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
                 # (a Shield's Parry / Raise Shield: the off hand; a Sceptre's grant: either hand, slot_bases)
                 archetypes = [a for a in archetypes if a[0 if grant_hand(kind, source, a[0]) == 0 else 2] == source]
                 if not archetypes:
-                    problems.append(f"{skill} comes from a {source}, which no allowed weapon setup holds")
+                    unheld.append(f"{skill} comes from a {source}, which no allowed weapon setup holds")
             usable = [a for a in ascendancies if source_ascendancy in (None, a)
                       or kind == "passive" and a in (ctx.passive_homes(source, source_ascendancy) or ())]
             if not usable:
@@ -1002,8 +1009,10 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
                     skeletons.append(Skeleton(ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand,
                                               f"{kind}:{source}", **route_fields(passive)))
                     named.add(weapon)
-            problems += [p for p in found if not (named and p == no_setup(skill))
-                         and not any(p.startswith(f"a {w} takes no off-hand weapon") for w in named)]
+            unheld += [p for p in found if not (named and p == no_setup(skill))
+                       and not any(p.startswith(f"a {w} takes no off-hand weapon") for w in named)]
+        if len(skeletons) == made:
+            problems += unheld
     kept = [s for s in skeletons if fits_holders(ctx, s.weapon, s.offhand) and slot_bases(ctx, s) is not None]
     if skeletons and not kept:
         held = [f"{skill} (from {unique})" for skill, unique in required_holders(ctx)]
