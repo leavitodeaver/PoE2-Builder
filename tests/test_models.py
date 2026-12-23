@@ -472,7 +472,8 @@ def test_elemental_expression_rate():
     slow = {"Speed": 2, "HitChance": 90, "CritChance": 50}
     assert models.expression_rate(melee, slow, expression)[0] == pytest.approx(0.9)
     fast = {"Speed": 10, "HitChance": 100, "CritChance": 80}
-    assert models.expression_rate(melee, fast, expression)[0] == pytest.approx(4.0)  # 0.25 s cooldown
+    assert models.expression_rate(melee, fast, expression)[0] == pytest.approx(10 / (3 + 1 / 0.8 - 1))
+    # (0.25 s cooldown, one stored use: MECHR67 D74; before 4.0, as if a crit during the cooldown waited for it)
     assert models.expression_rate(SPARK, fast, expression)[0] == 0.0
     mods, notes, groups = models.expression_model([melee, expression], {**slow, "Str": 50, "Dex": 150, "Int": 100}, melee)
     assert groups == {3: 4} and mods[0]["value"] == pytest.approx(0.9)  # Arcing Bolt, from the most Dexterity

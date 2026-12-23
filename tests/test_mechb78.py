@@ -103,8 +103,8 @@ def test_hollow_resonance_rings_at_the_main_skills_crit_rate():
     mods, notes, groups = models.hollow_resonance_model(texts, stats, [main, bell], main, 0.5)
     assert groups == {4}
     rate = next(m["value"] for m in mods if m["key"] == "triggerRate")
-    assert rate == pytest.approx(models.cooldown_trigger_rate(4.0, 0.25, 0.5))  # (0.8 a second, not min(1.0, 2.0))
-    assert rate == pytest.approx(0.8)
+    assert rate == pytest.approx(models.cooldown_trigger_rate(4.0, 0.25, 0.5, 3), abs=1e-4)
+    assert 0.95 < rate < 1.0  # (MECHR67 D74: 3 stored uses, HollowResonancePlayer; 0.8 with one, 1.0 with no limit)
     faster, _, _ = models.hollow_resonance_model(texts, stats, [main, bell], main, 0.25)  # (Cooldown Recovery)
     assert next(m["value"] for m in faster if m["key"] == "triggerRate") > rate
     base, _, _ = models.hollow_resonance_model(texts, stats, [main, bell], main, None)  # (no PoB Cooldown: 0.5 s)
@@ -123,11 +123,11 @@ def test_a_main_bell_rings_on_the_other_skills_crits():
     rate, note = models.hollow_main_rate([("Whirling Assault", 2.0, 0.0)], 0.47)
     assert rate == 0.0 and "no other pressed skill crits" in note["basis"]
     rate, _ = models.hollow_main_rate([("A", 2.0, 50.0), ("B", 2.0, 0.0)], 0.5)  # (4 uses at a mean 25%)
-    assert rate == pytest.approx(models.cooldown_trigger_rate(4.0, 0.25, 0.5))
+    assert rate == pytest.approx(models.cooldown_trigger_rate(4.0, 0.25, 0.5, 3))  # (3 stored uses: MECHR67 D74)
     fast, _ = models.hollow_main_rate([("A", 10.0, 100.0)], 0.5)
     assert fast == pytest.approx(2.0)  # (the Cooldown caps it: 1 / 0.5 s)
     assert models.hollow_main_rate([("A", 2.0, 50.0)], None)[0] == pytest.approx(
-        models.cooldown_trigger_rate(2.0, 0.5, models.HOLLOW_COOLDOWN))
+        models.cooldown_trigger_rate(2.0, 0.5, models.HOLLOW_COOLDOWN, 3))  # (3 stored uses: MECHR67 D74)
 
 
 def test_press_model_charges_a_main_bell_no_time():

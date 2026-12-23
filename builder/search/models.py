@@ -8709,8 +8709,11 @@ def expression_rate(main: Skill | None, stats: dict, expression: Skill) -> tuple
     crits = crits_per_second(stats)
     cooldown = expression.cooldown or 0.25
     cap = expression.cooldown_recovery / cooldown
-    return min(crits, cap), (f"{main.name} crits {crits:.2f} times per second; the {cooldown:g}s cooldown allows "
-                             f"{cap:.2f} per second")
+    # (MECHR67, D74) it stores ONE use: a crit that lands while the Cooldown runs is lost (before: min(crits, cap))
+    uses = max(number(stats.get("Speed")), 0.0)
+    rate = cooldown_trigger_rate(uses, crits / uses, 1 / cap) if uses > 0 and crits > 0 else min(crits, cap)
+    return rate, (f"{main.name} crits {crits:.2f} times per second; the {cooldown:g}s cooldown allows "
+                  f"{cap:.2f} per second and stores one use (a crit during it is lost): {rate:.2f} per second")
 
 
 def expression_effect(stats: dict) -> tuple[int, str, float]:
@@ -23166,12 +23169,16 @@ def voltaic_wall_model(uses: float, duration: float, interval: float, stay: floa
 
 
 def event_trigger_model(name: str, events: float, cap: float, blast: float, how: str, source: str,
-                        pob: float = 0.0) -> tuple[float, list[dict]]:
+                        pob: float = 0.0, hits: float = 0.0) -> tuple[float, list[dict]]:
     """(added DPS, notes) for a support's triggered skill fired on an event of `source`'s hits (see above): `events` the
     events a second, `cap` the most a second (its cooldown, or the source's hits), `blast` one use (PoB's), `how` the
-    events' basis, `pob` PoB's Full DPS entry for it (taken out)."""
+    events' basis, `pob` PoB's Full DPS entry for it (taken out). (MECHR67, D74) `hits`: the source's hits a second, for a
+    skill that stores ONE use (Volcanic Eruption): while the boss is Ignited every hit is an event, and one that lands
+    during the Cooldown is lost, so hits / ceil(hits x Cooldown) a second, not min(hits, 1 / Cooldown) (+92% at 2.6 hits)."""
     events, blast = max(number(events), 0.0), max(number(blast), 0.0)
     rate = min(events, cap) if cap > 0 else events
+    if cap > 0 and hits > 0:
+        rate = min(events / hits, 1.0) * cooldown_trigger_rate(hits, 1.0, 1 / cap)
     dps = rate * blast
     what = {VOLCANIC_ERUPTION: "on hits against an Ignited boss", ARMOUR_EXPLOSION: "when the boss's Armour is Fully Broken"}
     took = (f"PoB rates {name} at one a use of {source} ({pob:,.1f} DPS in Full DPS), taken out. " if pob > 0
@@ -43501,11 +43508,68 @@ def command_recent_regen_model(texts: list[str], skills: list[Skill]) -> tuple[l
     return ([line("Regenerate 1% of maximum Life per second", pct * share)] if share > 0 else []), [note]
 
 
-def cooldown_trigger_rate(uses: float, chance: float, cooldown: float) -> float:
+# (MECHR67, FRESHFIX1 D74) How many uses a triggered skill STORES (GrantedEffectsPerLevel StoredUses, game-27491293,
+# scratch/mechr67/stored.py), for cooldown_trigger_rate. One stored use loses every event that lands while its Cooldown
+# runs; several buffer a run of crits. Before, the three skills that store several were counted as storing one (a third to
+# a half too FEW: UNDERCOUNTS), and Volcanic Eruption and Elemental Expression, which store one, as storing any number (up
+# to twice too MANY: OVERCOUNTS). Not re-read here: Fan the Flames, Brambleslam and Living Lightning store 5-8 and keep
+# min(events, 1 / Cooldown), at most about 1 / (2 x stored) too high where the two are equal.
+TRIGGER_STORED = {"UniqueBreachLightningBoltPlayer": 5, "HollowResonancePlayer": 3, "TriggeredBloodMoonCrystalPlayer": 3,
+                  "ElementalStormPlayer": 1, "TriggeredVolcanicEruptionPlayer": 1, "ElementalExpressionTriggeredPlayer": 1}
+MOLTEN_SHOWER_STORED = ((19, 6), (13, 5), (8, 4), (1, 3))  # (from level, stored)
+
+
+def trigger_stored(skill_id: str | None, level: float | None = None) -> int:
+    """The uses the triggered skill `skill_id` stores at gem `level` (TRIGGER_STORED's note); 1 when not listed."""
+    if skill_id == "TriggeredMoltenShowerPlayer":
+        return next(n for start, n in MOLTEN_SHOWER_STORED if number(level) >= start or start == 1)
+    return TRIGGER_STORED.get(skill_id or "", 1)
+
+
+@functools.lru_cache(maxsize=4096)
+def _stored_trigger_rate(slots: float, p: float, stored: int) -> float:
+    """The share of the uses that trigger: `slots` uses fall in one Cooldown, each an event at chance `p`, `stored` >= 2
+    uses kept, one coming back a Cooldown (the next recharge starts when the last ends). A small queue over how many are
+    missing when a recharge ends. Within 1.7% of a 60,000-use simulation over 224 cases (scratch/mechr67/queue_try.py)."""
+    first = max(1, math.ceil(slots - 1e-9))
+    low = math.floor(slots + 1e-9)
+    part = min(max(slots - low, 0.0), 1.0)
+
+    def left(missing: int, spans: list[tuple[int, float]]) -> list[float]:
+        out = [0.0] * stored
+        for n, weight in spans:
+            if weight <= 0:
+                continue
+            free, seen = stored - missing, 0.0
+            for k in range(min(n, free)):
+                q = math.comb(n, k) * p ** k * (1 - p) ** (n - k)
+                out[missing + k - 1] += weight * q
+                seen += q
+            if n < free:
+                out[missing + n - 1] += weight * p ** n
+            else:
+                out[stored - 1] += weight * max(0.0, 1 - seen)
+        return out
+
+    rows = [left(1, [(first - 1, 1.0)])] + [left(m, [(low, 1 - part), (low + 1, part)]) for m in range(1, stored)]
+    share = [1.0] + [0.0] * (stored - 1)
+    for _ in range(2000):
+        new = [(sum(share[i] * rows[i][j] for i in range(stored)) + share[j]) / 2 for j in range(stored)]
+        done = max(abs(a - b) for a, b in zip(new, share)) < 1e-12
+        share = new
+        if done:
+            break
+    return 1 / (slots + share[0] * max(first - slots + 1 / p - 1, 0.0))
+
+
+def cooldown_trigger_rate(uses: float, chance: float, cooldown: float, stored: float = 1) -> float:
     """Triggers a second from `uses` a second each triggering with `chance` (0-1), at most one per `cooldown` s (MECHB37):
     after a trigger the next use past the Cooldown, then the uses until one triggers: uses / (ceil(cooldown x uses) +
     1 / chance - 1). Exact for evenly spaced uses; min(uses x chance, 1 / cooldown), what item_trigger_model used before,
-    overstates it whenever the two are close (4 uses a second at 25%, 0.5 s: 0.8 a second, not 1.0)."""
+    overstates it whenever the two are close (4 uses a second at 25%, 0.5 s: 0.8 a second, not 1.0).
+    `stored` (MECHR67, D74): the uses the skill stores (trigger_stored): several buffer a run of events, one coming back a
+    Cooldown. That a stored use returns one a Cooldown is the usual rule, not in the game files (UNVERIFIED for PoE2; the
+    PoE1 wiki says so)."""
     if uses <= 0 or chance <= 0:
         return 0.0
     chance = min(chance, 1.0)
@@ -43515,6 +43579,8 @@ def cooldown_trigger_rate(uses: float, chance: float, cooldown: float) -> float:
     # Sprinkler trigger in follow_uptimes' _without, where a Glory press cap collapsed the Speed to ~4e-31) The uses past
     # the Cooldown are at least 1 (the next use): the `- 1e-9` (for exact multiples) took ceil to 0 when cooldown x uses
     # <= 1e-9, and at a 100% chance the divisor was 0. max(1, ...) is the formula's own limit there, uses x chance.
+    if stored >= 2 and cooldown * uses > 1e-9:
+        return uses * _stored_trigger_rate(round(cooldown * uses, 9), chance, int(stored))
     return uses / (max(1, math.ceil(cooldown * uses - 1e-9)) + 1 / chance - 1)
 
 
@@ -43606,15 +43672,16 @@ def item_trigger_model(texts: list[str], stats: dict, skills: list[Skill], main:
                    "the main skill isn't an Attack with this weapon: 0 (no flat rate)")
         uses = number(stats.get("Speed"))  # (MECHB37: the cooldown's dead time, not min(rate, 1 / Cooldown))
         capped = (rate if event == "kill" and cooldown <= 0 else  # (ROLES12: kills aren't the main's uses)
-                  cooldown_trigger_rate(uses, rate / uses, cooldown) if uses > 0 and rate > 0 else 0.0)
+                  cooldown_trigger_rate(uses, rate / uses, cooldown, trigger_stored(sid, granted.gem_level))
+                  if uses > 0 and rate > 0 else 0.0)
         # (MECHB86) the rate on the granted copies' groups only (a gem of the same name keeps its own)
         mods += ([m for c in copies for m in in_group(trigger_rate(name, capped), c.group, {name})] if sid
                  else trigger_rate(name, capped))
         if capped > 0:
             groups.update(c.group for c in copies)
         notes.append({"label": f"{name} triggered by your item, per second*", "value": round(capped, 3),
-                      "basis": (f"{how}" + (f", with its {cooldown:g} s Cooldown (after each trigger, the next use past the "
-                                                "Cooldown, then the uses until one triggers)" if rate > capped else "")
+                      "basis": (f"{how}" + (f", with its {cooldown:g} s Cooldown and {trigger_stored(sid, granted.gem_level)} stored "
+                                          "uses (a trigger with none left is lost)" if rate > capped else "")
                                 + "; PoB makes the skill but never triggers it, and its group wasn't in Full DPS (0 "
                                 "before); side skills' events not counted (an undercount)"),
                       "play": (f"{name} triggers on its own from your item: without it +0; with it {capped:.2f} a second"
@@ -44464,12 +44531,12 @@ def hollow_resonance_model(texts: list[str], stats: dict, skills: list[Skill], m
                 [{"label": label, "value": 0, "confidence": "HIGH",
                   "basis": "the main skill doesn't crit, so the bell never rings (side skills' crits not read: an "
                            "undercount)", "play": "Nothing in the build rings Hollow Resonance"}], set())
-    rate = cooldown_trigger_rate(uses, crits / uses, wait)
+    rate = cooldown_trigger_rate(uses, crits / uses, wait, trigger_stored("HollowResonancePlayer"))
     return (trigger_rate(HOLLOW_RESONANCE, rate),
             [{"label": label, "value": round(rate, 3), "confidence": "MEDIUM",
               "basis": (f"{main.name}'s {crits:.2f} crits a second ({uses:.2f} uses x hit chance x crit chance) and the "
-                        f"bell's {wait:.2f} s Cooldown (PoB's, after its Cooldown Recovery; the next use past it, then the "
-                        "uses until one crits; its 3 stored uses only buffer bursts): \"Critical Hits with other Skills "
+                        f"bell's {wait:.2f} s Cooldown (PoB's, after its Cooldown Recovery) and 3 stored uses (a crit with "
+                        "none left is lost): \"Critical Hits with other Skills "
                         "will cause the bell to ring out\"; PoB makes the skill but never triggers it, and the search "
                         "left its group out of Full DPS (0 before). The boss taken to stand within the ring's 2 m "
                         "(the bell is on your back: MEDIUM); side skills' crits not counted (an undercount)"),
@@ -44501,7 +44568,7 @@ def hollow_main_rate(sides: list[tuple[str, float, float]], cooldown: float | No
                      "basis": (f"{why}, so the bell never rings: it rings on Critical Hits with OTHER skills, and PoB's "
                                "own rate (its Cooldown cap, as though pressed) isn't used (0, a note: no flat rate)"),
                      "play": "Press skills that crit: the bell rings on their Critical Hits"}
-    rate = cooldown_trigger_rate(uses, crits / uses, wait)
+    rate = cooldown_trigger_rate(uses, crits / uses, wait, trigger_stored("HollowResonancePlayer"))
     parts = ", ".join(f"{n} {u:.2f}/s at {c:.1f}%" for n, u, c in used)
     return rate, {"label": label, "value": round(rate, 3), "confidence": "MEDIUM",
                   "basis": (f"the other skills' crits, {crits:.2f} a second ({parts}: their pressed uses x their crit "
@@ -60421,7 +60488,8 @@ def granted_main_model(main: Skill | None, texts: list[str], feeders: list[dict]
 
     def rate_of(parts: list[tuple[float, float]]) -> float:  # [(uses, events)] -> triggers a second, the Cooldown in
         uses, events = sum(u for u, _ in parts), sum(e for _, e in parts)
-        return cooldown_trigger_rate(uses, events / uses, wait) if uses > 0 and events > 0 else 0.0
+        return (cooldown_trigger_rate(uses, events / uses, wait, trigger_stored(main.skill_id, main.gem_level))
+                if uses > 0 and events > 0 else 0.0)
     base_parts = [(number(f["uses"]), f["events"]) for f in counted]
     without = rate_of(base_parts)
     rate = rate_of(base_parts + ([(number(best["uses"]) * free, best["events"] * free)] if best else []))

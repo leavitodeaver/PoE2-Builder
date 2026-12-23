@@ -8447,7 +8447,8 @@ def event_triggers(build: Build, texts: list[str], cut=None) -> tuple[float, lis
                 cooldown = models.number(row.get("cooldown"))
                 events, cap = hits * ignited, (1 / cooldown if cooldown > 0 else 0.0)
                 how = (f"{source}'s {hits:.2f} hits a second x the boss Ignited {ignited:.0%} ({up[1]})"
-                       + (f", at most one per {cooldown:.3g} s (its cooldown)" if cooldown > 0 else ""))
+                       + (f", at most one per {cooldown:.3g} s (its cooldown, one stored use: a hit during it triggers "
+                          "nothing)" if cooldown > 0 else ""))
             else:
                 share, broken_how = getattr(build, "full_break_up", None) or (0.0, "")
                 share = min(max(models.number(share), 0.0), 1.0)
@@ -8456,12 +8457,13 @@ def event_triggers(build: Build, texts: list[str], cut=None) -> tuple[float, lis
                 how = (f"the boss Fully Broken {share:.0%} of the fight ({broken_how or 'no Armour Break source'}; "
                        f"MECH-A's cycle), {held:.3g} s a Full Break: {events:.3f} Full Breaks a second (the build's other "
                        f"break sources counted as {source}'s), at most {source}'s {hits:.2f} hits a second")
+            one = hits if name == models.VOLCANIC_ERUPTION else 0.0  # (MECHR67, D74: it stores one use)
             dps, these = models.event_trigger_model(name, events, cap, blast, how, source,
-                                                    models.number(row.get("TotalDPS")) if in_full else 0.0)
+                                                    models.number(row.get("TotalDPS")) if in_full else 0.0, one)
             # (Volcanic Eruption's events are the source's hits x the Ignite share; an Armour Explosion's cap is its hits)
             press_add(build, group, source, press, "EventTriggers" + re.sub(r"\W", "", name),
                       lambda f, a=(name, events, cap, blast, how, source,
-                                   models.number(row.get("TotalDPS")) if in_full else 0.0):
+                                   models.number(row.get("TotalDPS")) if in_full else 0.0, one):
                       models.event_trigger_model(a[0], a[1] * f if a[0] == models.VOLCANIC_ERUPTION else a[1],
                                                  a[2] if a[0] == models.VOLCANIC_ERUPTION else a[2] * f, *a[3:])[0],
                       main_index)

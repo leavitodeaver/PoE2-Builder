@@ -375,7 +375,7 @@ def blood_moon_model(hits: float, bleeding: float, frozen: float, bleed_dps: flo
     """(added DPS, notes): `hits` the main skill's hits a second at its share of the fight, `bleeding` / `frozen` the
     boss's shares, `bleed_dps` the main skill's Bleed DPS (PoB), `duration` the Bleed's (s); `side` your other skills'
     (name, hits a second), which Trigger it too."""
-    from builder.search.models import cooldown_trigger_rate
+    from builder.search.models import cooldown_trigger_rate, trigger_stored
 
     label = "Shattered Moon: Bloodmoon Crystals on the Bleeding and Frozen boss*"
     both = min(max(bleeding, 0.0), 1.0) * min(max(frozen, 0.0), 1.0)
@@ -385,8 +385,9 @@ def blood_moon_model(hits: float, bleeding: float, frozen: float, bleed_dps: flo
         return 0.0, [{"label": label, "value": "+0", "confidence": "MEDIUM", "basis": f"{why}: no Crystals, 0",
                       "play": "Bleed and Freeze the boss, then hit it, to fire Bloodmoon Crystals"}]
     others = sum(h for _, h in side)
-    uses = cooldown_trigger_rate(hits + others, both, BLOOD_MOON_COOLDOWN)
-    upper = cooldown_trigger_rate(hits + others, min(bleeding, frozen), BLOOD_MOON_COOLDOWN)
+    stored = trigger_stored("TriggeredBloodMoonCrystalPlayer")  # (MECHR67, D74: 3 uses, not 1)
+    uses = cooldown_trigger_rate(hits + others, both, BLOOD_MOON_COOLDOWN, stored)
+    upper = cooldown_trigger_rate(hits + others, min(bleeding, frozen), BLOOD_MOON_COOLDOWN, stored)
     reach = blood_moon_reach(boss_radius, area_inc)
     remaining = max(duration - min(duration, 1.0 / hits), 0.0)
     raw = BLOOD_MOON_PERMILLE / 1000 * bleed_dps * remaining * max(scale, 0.0)
