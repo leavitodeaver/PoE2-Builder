@@ -9,18 +9,30 @@ def test_every_user_benchmark_request_compiles():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     found = dict(module.load_requests([]))  # raises SystemExit on any request the compiler rejects
-    # Little Minions waits for the djinn Command model (its main skill, Kelari's Deception, is a minion skill in PoB)
-    assert set(found) == {"et_acolyte_shaman", "ice_shot_gemling", "lowlife_infernalist_fireball"}  # (TRAIN 175: LOWLIFE1 927512a0b)
+    # (SEARCHB49, POE2T37373: Little Minions no longer waits: its search gave 33,683 DPS, 26,087 of it from Kelari's Deception, nothing missed)
+    assert set(found) == {"et_acolyte_shaman", "ice_shot_gemling", "little_minions_varashta", "lowlife_infernalist_fireball"}
     assert all(r.seed_code is None and r.max_buttons for r in found.values())  # requests as the user writes them
     assert all(r.budget.divines == 150 for r in found.values())  # the user, 12 Nov: "around 100-200div"
     assert found["et_acolyte_shaman"].floors.life_es == 5000 and found["et_acolyte_shaman"].max_buttons == 3
 
 
-def test_a_waiting_request_still_validates():
+def test_a_waiting_request_is_left_out_unless_asked_for(tmp_path, monkeypatch):
+    import json
+
+    spec = importlib.util.spec_from_file_location("gate_user", ROOT / "benchmarks" / "gate_user.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    body = json.loads((ROOT / "benchmarks" / "user_requests" / "ice_shot_gemling.json").read_text(encoding="utf-8"))
+    (tmp_path / "waiting.json").write_text(json.dumps(body | {"waits_for": "a model"}), encoding="utf-8")
+    monkeypatch.setattr(module, "REQUEST_DIR", tmp_path)
+    assert module.load_requests([]) == []
+    assert [name for name, _ in module.load_requests([], include_waiting=True)] == ["waiting"]
+
+
+def test_little_minions_asks_for_its_command_first():
     import json
 
     body = json.loads((ROOT / "benchmarks" / "user_requests" / "little_minions_varashta.json").read_text(encoding="utf-8"))
-    assert body.pop("waits_for")
     from builder.request.schema import BuildRequest
 
     request = BuildRequest.model_validate(body)
