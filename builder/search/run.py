@@ -558,6 +558,13 @@ def unsettled_headline(final: dict) -> tuple[float, float | None]:
     return delivered, None
 
 
+def shown_dps(final: dict) -> float:
+    """(SEARCHB50, FRESH1's D27) The DPS the page shows for a finished build. Every comparison of two finished builds reads it:
+    "a run never returns a build worse than the one it was given" weighed the higher reading of an unsettled build, so
+    10,000 that settles at 4,000 beat a start of 6,000 and the page showed 4,000."""
+    return unsettled_headline(final)[0]
+
+
 def dps_gate_on_headline(checks: list[dict], gate: float | None, headline: float, pob_full: float | None = None) -> None:
     """(SEEDFIX1; AUDIT97 A67-318, an OVERCOUNT in the verdict) The request's DPS gate is met by the Full DPS headline the
     result shows (unsettled_headline's: Objective.dps with the press rates, uptimes and the tool's models), not PoB's
@@ -1050,8 +1057,8 @@ class Run:
         return states.get((label, goal or self.request.objective)) or states.get((label, self.request.objective))
 
     def goal_of(self, result: dict) -> float:
-        """A result's (or progress report's) value on the request's goal."""
-        return goal_value(self.request.objective, result["dps"], result.get("clear") or 0.0)
+        """A result's (or progress report's) value on the request's goal (a finished one's at the DPS the page shows)."""
+        return goal_value(self.request.objective, shown_dps(result), result.get("clear") or 0.0)
 
     def _tasks(self, pool: EnginePool, tasks: list[tuple[str, dict]]) -> list[Any]:
         raw = pool.run_tasks(tasks, on_progress=self._progress(), should_cancel=self.should_cancel, **self.memory_retry(
@@ -1862,7 +1869,7 @@ class Run:
     def finished_key(self, final: dict) -> tuple:
         """(SEARCHB47) The finished builds' order: as floor_key, but one that never uses a required damage skill comes
         last, and two still a whole requirement short (their finish was cut) are weighed as trials are."""
-        return trial_pick.trial_key({"dps": final["dps"], "value": self.goal_of(final), "deficits": final["deficits"]})
+        return trial_pick.trial_key({"dps": shown_dps(final), "value": self.goal_of(final), "deficits": final["deficits"]})
 
     def idle_places(self, setups: int, replicas: int) -> int:
         """(SEARCHB47) How many setups get one more search in a round, on engines its last wave would leave idle (5 setups
@@ -1921,7 +1928,7 @@ class Run:
             if final is None or isinstance(final, WorkerError):
                 row["error"] = error_text(final, 200) if final is not None else "no result"
             else:
-                row.update({"dps": final["dps"], "score": final["score"],
+                row.update({"dps": shown_dps(final), "score": final["score"],
                             "short": [d["label"] for d in final["deficits"]], "key": list(self.floor_key(final))})
                 if final.get("searched_on"):  # (SEARCHB47: finish_search)
                     row["searched_on"] = final["searched_on"]
@@ -2077,13 +2084,13 @@ class Run:
         short = start.get("short") or []
         read = {"start_dps": start["dps"]}
         if self.floor_key({**start, "deficits": short}) >= self.floor_key(final):
-            self.notes[0] += f" Read once when the search began, it did {start['dps']:,.0f} boss DPS; this result does {final['dps']:,.0f}."
+            self.notes[0] += f" Read once when the search began, it did {start['dps']:,.0f} boss DPS; this result does {shown_dps(final):,.0f}."
             return read
         misses = lambda rows: ", ".join(str(d["label"]).removeprefix("Required skill used: ") + (" (unused)" if trial_pick.is_unused_row(d) else "")
                                         for d in rows) or "nothing"
         read["worse"] = (f"when this search began, your own build read {start['dps']:,.0f} boss DPS"
                          f"{'' if start.get('full', True) else ' from its main skill alone'}, short on {misses(short)}. This result reads "
-                         f"{final['dps']:,.0f}, short on {misses(final['deficits'])}. Keep your own build, or search for longer")
+                         f"{shown_dps(final):,.0f}, short on {misses(final['deficits'])}. Keep your own build, or search for longer")
         self.worse_note = f"WORSE THAN YOUR OWN BUILD: {read['worse']}."
         return read
 
@@ -2103,7 +2110,7 @@ class Run:
     floor_finals: dict = {}  # `finish`'s answer for each floor
 
     def floor_key(self, final: dict) -> tuple:
-        return trial_pick.floor_order({"dps": final["dps"], "value": self.goal_of(final), "deficits": final["deficits"]})
+        return trial_pick.floor_order({"dps": shown_dps(final), "value": self.goal_of(final), "deficits": final["deficits"]})
 
     def at_least_seed(self, final: Any, seed_final: Any) -> Any:
         """(SEARCHD1: the seed is the floor) The seed build as delivered if it ranks above the search's (fewer requirements
@@ -2123,8 +2130,8 @@ class Run:
         chosen = seed_final if kept else final
         self.floor_check = {"finalize_wall": getattr(self, "finalize_wall", None),
                             "seed_finalize_seconds": round(number(seed_final.get("seconds")), 1),
-                            "seed_dps": seed_final["dps"], "searched_dps": None if isinstance(final, WorkerError)
-                            else final["dps"], "kept_seed": kept, "seed_key": list(self.floor_key(seed_final)),
+                            "seed_dps": shown_dps(seed_final), "searched_dps": None if isinstance(final, WorkerError)
+                            else shown_dps(final), "kept_seed": kept, "seed_key": list(self.floor_key(seed_final)),
                             "delivered_key": list(self.floor_key(chosen))}
         if not kept and seed_final.get("score_cut"):
             self.floor_check.update(self.not_compared(self.floor_name, known_build.cut_short(seed_final)))
@@ -2142,7 +2149,7 @@ class Run:
         focus = getattr(self.request, "focus", None) is not None
         if not isinstance(final, WorkerError) and (note := main_change_note(self.request, seed_final, final)):
             self.notes.append(note)  # (SEARCHD4: a free main-skill choice says when the main changed)
-        if not isinstance(final, WorkerError) and (not focus or number(final["dps"]) < number(seed_final["dps"])):
+        if not isinstance(final, WorkerError) and (not focus or number(shown_dps(final)) < number(shown_dps(seed_final))):
             # (SEARCHD2; the manager, 24 Nov 20:06, after POE2T8212 delivered a 15,086-DPS build over a 501,578-DPS seed
             # that missed more requirements: the result says plainly why another build than the one given comes back. A
             # focus run shows its own before / after, so it gets the note only when its DPS fell: TRAIN 143's POE2T5753,
@@ -2788,7 +2795,7 @@ def main_change_note(request: Any, seed: dict, final: dict) -> str | None:
     chosen = (final.get("skeleton") or {}).get("main_skill")
     if not saved or not chosen or saved == chosen:
         return None
-    before, after = number(seed["dps"]), number(final["dps"])
+    before, after = number(shown_dps(seed)), number(shown_dps(final))
     change = f", {(after / before - 1) * 100:+,.0f}%" if before > 0 else ""
     what = "the continued build's" if continued else "the saved"
     on = "the continued build" if continued else "your code"
@@ -2815,7 +2822,7 @@ def replaced_seed_note(seed: dict, final: dict) -> str:
     the request's requirements first (game limits count ten times a floor; the soft survive floor not at all), then the
     request's goal (objective.rank_key), so a build that misses less wins even at lower DPS."""
     seed_short, final_short = shortfall(seed["deficits"]), shortfall(final["deficits"])
-    seed_dps, final_dps = number(seed["dps"]), number(final["dps"])
+    seed_dps, final_dps = number(shown_dps(seed)), number(shown_dps(final))
     head = (f"The build you gave was {seed_short:.3g} short of the requirements; this one is {final_short:.3g} short, "
             f"at {final_dps:,.0f} DPS instead of {seed_dps:,.0f}.")
     if round(final_short, 6) < round(seed_short, 6):
