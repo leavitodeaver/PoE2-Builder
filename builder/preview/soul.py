@@ -245,6 +245,13 @@ def soul_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
         sources, how = decay_sources(build)
     except Exception as error:  # (said in the row, not silent)
         sources, how = [], [f"the build's Decay sources not read ({type(error).__name__})"]
+    # (MECHR66, a small OVERCOUNT; MECHR65's named gap) Dreamer's Wrath pressed beside the channel leaves the boss immune to
+    # Decay for a second a press (persist_press.decay_kept's note): that second's Decay never lands, for this skill either.
+    from builder.search import persist_press
+
+    kept, kept_how = persist_press.decay_kept(persist_press.rate_of(build, persist_press.DREAMERS_WRATH), (SOUL_EXTRACTION,))
+    if kept < 1.0:
+        sources, how = [(n, r * kept, u) for n, r, u in sources], [*how, f"Dreamer's Wrath beside it: {kept_how}"]
     share, share_how = models.decay_on_target(sources, removed)
     more = bonus * share / base if base > 0 else 0.0
     mods = [models.raw_mod("Damage", "MORE", round(100 * more, 3), main.name, tag="SoulExtraction")] if more > 0 else []

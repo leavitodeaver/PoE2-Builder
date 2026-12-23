@@ -24,6 +24,8 @@ its own attack or cast rate. Found by ticking every 1.0 gem that brings a hidden
   (assumptions.roll_rate), at most one a cooldown, and only where the boss stands in the blast you leave behind. A build
   that holds it unticked gets the same number (an UNDERCOUNT before: 0). (A67-549, an OVERCOUNT) The cooldown is the skill's own,
   4.5 s at level 1 and 3.5 s at 20 (blitz_rate): PoB's rate here is its 0.7 s cast, 1.43 a second, which capped nothing.
+  (MECHR66, an OVERCOUNT where it is ticked: 62.3 DPS, MECHR65's named gap) Its Ignite is PoB's Best Ignite at that nonstop rate;
+  now it burns only from a blast to its end (blitz_ignite), else the build's next best Ignite.
 
 POE2_FOLLOW_UPS=0: none of it.
 """
@@ -290,6 +292,32 @@ def blitz_rate(rolls: dict, cooldown: float) -> float:
     return 1 / (cooldown + 1 / rate)
 
 
+def blitz_ignite(build, rate: float) -> str:
+    """(MECHR66, an OVERCOUNT) PoB's Best Ignite DPS where the blast is its source, held to the share of the fight a blast's
+    Ignite burns at `rate` blasts a second (its chance a blast x its seconds; the rest of the time the build's next best
+    Ignite, the Full DPS groups' own). Sets the entry's press scale; gives the note's words, or "" where it isn't the source."""
+    objective = getattr(build, "objective", None)
+    if objective is None or not getattr(objective, "full", False):
+        return ""
+    entries = [e for e in build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+               if e.get("name") == "Best Ignite DPS" and models.named(e.get("source"), {BLITZ})]
+    if not entries or number(entries[0].get("dps")) <= 0:
+        return ""
+    held = [g["index"] for g in build.groups() if g.get("fullDPS") and g.get("enabled", True)]
+    rows = build.call("useRates", indices=held)["rates"] or []
+    own = next((r for r in rows if models.named(r.get("name"), {BLITZ})), {})
+    burns, chance = number(own.get("IgniteDuration")), number(own.get("IgniteChancePerHit")) / 100
+    if burns <= 0 or chance <= 0:
+        return ""  # (no reading: PoB's stays)
+    up = min(rate * min(chance, 1.0) * burns, 1.0)
+    now = number(entries[0].get("dps"))
+    other = min(max((number(r.get("IgniteDPS")) for r in rows if not models.named(r.get("name"), {BLITZ})), default=0.0), now)
+    kept = up * now + (1 - up) * other
+    objective.press_scales[models.press_key("Best Ignite DPS", entries[0].get("source"))] = kept / now
+    return (f". Its Ignite burns {up:.0%} of the fight ({burns:.3g} s a blast, {min(chance, 1.0):.0%} chance)"
+            + (f", the next best ({other:,.1f}) the rest" if other > 0 else "") + f": {kept:,.1f} DPS of PoB's {now:,.1f}")
+
+
 def black_powder_blitz(assumptions, texts: list[str]) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Black Powder Blitz's blast at the build's dodge rolls: PoB's nonstop entry cut to it where the group
     is in Full DPS, else added beside PoB."""
@@ -313,7 +341,9 @@ def black_powder_blitz(assumptions, texts: list[str]) -> tuple[list[dict], list[
     want = hit * rate if near else 0.0
     ticked = bool(group.get("fullDPS"))
     mods: list[dict] = []
+    burn = ""
     if ticked:
+        burn = blitz_ignite(build, rate if near else 0.0)
         assumptions.cut_entries({BLITZ: max(min(number(row.get("TotalDPS")), _entry(build, BLITZ)) - want, 0.0)}, side=True)
     elif packs.is_mapping_build(build):
         want = 0.0  # (its map rolls leave a cleared pack for the next one: fight_rolls)
@@ -327,5 +357,6 @@ def black_powder_blitz(assumptions, texts: list[str]) -> tuple[list[dict], list[
                   + (f"the boss is in the {BLITZ_RADIUS:g} m blast you leave ({where}, its {edge:g} m)" if near else
                      f"the boss isn't in the {BLITZ_RADIUS:g} m blast you leave behind ({where}, its {edge:g} m): 0")
                   + (f". PoB counted {hit * speed:,.1f} DPS, {speed:.2f} blasts a second nonstop" if ticked else
-                     ". PoB counts none of it: the group isn't in Full DPS") + ". Its Blind and Ignite not counted"),
+                     ". PoB counts none of it: the group isn't in Full DPS")
+                  + (burn + ". Its Blind not counted" if burn else ". Its Blind and Ignite not counted")),
         "play": f"Dodge away from beside the boss: without a dodge there 0, as built {want:,.1f} DPS"}]

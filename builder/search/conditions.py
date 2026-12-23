@@ -11024,10 +11024,49 @@ def ignite_source_magnitudes(rows: dict, others: list[tuple[str, float, float, f
 IGNITED_ONLY_HITTERS = ("Molten Effusion",)
 
 
+# (MECHR66; MECHR65's named gap, wrong either way) A side Sandblast's Shocks and Ignites came as one hit a press, spread evenly
+# over the fight, at a press rate its Glory may not pay for (an OVERCOUNT there), though its Sand Disk hits each 0.15 s while it
+# is up (an UNDERCOUNT there). Now by its cycle: the disk's life, then the wait for its next Glory (mechr1.sandblast_held: the
+# uses its Glory pays, the seconds a disk lasts). While it is up the boss holds the ailment as its ticks give it; after its last
+# tick, only what the last ticks left runs out. Given as one source of that share: 1 a second, at that chance, for 1 s
+# (ailment_uptime's 1 - (1 - chance)^(hits x seconds) gives the share back).
+def disk_source(row: dict, chance: float, seconds: float, uses: float, sandblast) -> tuple[float, str] | None:
+    """(the share of the fight a side Sandblast's Sand Disk keeps an ailment on the boss, how) at `chance` a tick, each lasting
+    `seconds`, from `uses` a second; `sandblast(uses)` gives (the uses its Glory pays, the seconds a disk lasts). None for any
+    other skill, or where neither was read."""
+    from builder.search import mechr1
+
+    if sandblast is None or row.get("name") != mechr1.SANDBLAST or min(uses, chance, seconds) <= 0:
+        return None
+    paid, life = sandblast(uses)[:2]
+    if life <= 0:
+        return None
+    if paid <= 0:
+        return 0.0, "its Glory pays for no use"
+    ticks = mechr1.disk_hands(row) / mechr1.DISK_HIT_S * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+    off = (1.0 - min(chance, 1.0)) ** ticks  # (the chance that a second's ticks give none)
+    cycle = max(1.0 / paid, life)
+    gap = cycle - life
+
+    def held(start: float, end: float) -> float:  # (the seconds held while the ticks in reach grow from `start` s of them to `end`)
+        if off <= 0:
+            return end - start
+        return end - start - (off ** start - off ** end) / -math.log(off) if off < 1 else 0.0
+
+    # after the last tick: the ticks still in reach run down; at a disk's start: the last disk's few, then this one's growing
+    tail, from_last = min(gap, seconds), min(max(seconds - gap, 0.0), life)
+    grown = max(min(seconds, life), from_last)
+    share = min(1.0, (held(seconds - tail, seconds) + from_last * (1.0 - off ** max(seconds - gap, 0.0)) + held(from_last, grown)
+                      + (life - grown) * (1.0 - off ** seconds)) / cycle)
+    return share, (f"its Sand Disk up {min(1.0, paid * life):.0%} of the fight ({life:.3g} s each {max(1 / paid, life):.3g} s, what "
+                   f"its Glory pays), {ticks:.3g} hits/s while up at {chance:.2%}, {seconds:.1f} s each")
+
+
 def ignite_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
-                  choices: dict[str, float] | None = None) -> tuple[list[tuple[str, float, float, float]], str]:
+                  choices: dict[str, float] | None = None, sandblast=None) -> tuple[list[tuple[str, float, float, float]], str]:
     """([(name, hits per second, chance per hit, Ignite duration in s)], how) for the build's other groups that Ignite
-    the boss (see the note above). `rows`: {group index: the bridge's useRates row} for the hitters' groups."""
+    the boss (see the note above). `rows`: {group index: the bridge's useRates row} for the hitters' groups; `sandblast`
+    (MECHR66) disk_source's."""
     names = {g["index"]: [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] in hitters]
              for g in groups if g.get("enabled") is not False}
     out, parts = [], []
@@ -11046,9 +11085,14 @@ def ignite_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
         hits = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
         if hits <= 0:
             continue
-        chance = _use_chance(chance, number(row.get("hitsPerUse")))  # (MECH124, A48-17: a use's hits together)
         duration = number(row.get("IgniteDuration")) or AILMENT_DURATION["Ignite"]
         name = row.get("name") or names[index][0]
+        if (disk := disk_source(row, chance, duration, uses, sandblast)) is not None:  # (MECHR66: the note above)
+            if disk[0] > 0:
+                out.append((name, 1.0, disk[0], 1.0))
+            parts.append(f"{name}'s Ignites {disk[0]:.0%} of the fight ({disk[1]})")
+            continue
+        chance = _use_chance(chance, number(row.get("hitsPerUse")))  # (MECH124, A48-17: a use's hits together)
         out.append((name, hits, chance, duration))
         parts.append(f"{name}'s Ignites ({hits:.2f} hits/s at {why}, {chance:.0%} a hit, {duration:.1f} s each)")
     how = ("; ".join(parts) + " (MECH75: each as PoB scores it as the main skill, the sources taken as independent; "
@@ -11305,13 +11349,13 @@ def lodged_zap_source(row: dict, zap_row: dict, stay: float, stay_how: str, uses
 
 def shock_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
                  choices: dict[str, float] | None = None, top: float = 100.0, texts: list[str] | None = None,
-                 lodged: dict | None = None, vivid: dict | None = None
+                 lodged: dict | None = None, vivid: dict | None = None, sandblast=None
                  ) -> tuple[list[tuple[str, float, float, float]], dict[str, float], str]:
     """([(name, hits per second, chance per hit, Shock duration in s)], {name: its Shock's magnitude %}, how) for the
     build's other groups that Shock the boss (see the note above). `rows` as ignite_others; `top` the Shock maximum;
     `texts` the build's lines (stag_shock_scale); `lodged` (MECH119) {group index: (its Lodged Spear set's row, stay
     share, how)} for a side Storm Lance's bolts (lodged_zap_source); `vivid` (MECH139) the round's Vivid Stampede note
-    (vivid_reach)."""
+    (vivid_reach); `sandblast` (MECHR66) disk_source's."""
     names ={g["index"]: [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] in hitters]
              for g in groups if g.get("enabled") is not False}
     out, mags, parts = [], {}, []
@@ -11330,10 +11374,17 @@ def shock_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
         if hits <= 0:
             parts.append(f"{name} not counted (no uses: no cooldown, duration or press chosen)")
             continue
-        if name != models.VIVID_STAMPEDE:
-            chance = _use_chance(chance, number(row.get("hitsPerUse")))  # (MECH124, A48-17: a use's hits together)
         duration = number(row.get("ShockDuration")) or AILMENT_DURATION["Shock"]
         effect = row.get("ShockEffectMod")
+        if (disk := disk_source(row, chance, duration, uses, sandblast)) is not None:  # (MECHR66: its note)
+            mag = max(0.0, min(top, SHOCK_BASE_MAGNITUDE * (number(effect) if effect is not None else 1.0)))
+            if disk[0] > 0:
+                out.append((name, 1.0, disk[0], 1.0))
+                mags[name] = mag
+            parts.append(f"{name}'s Shocks {disk[0]:.0%} of the fight ({disk[1]}, {mag:.0f}% Shock)")
+            continue
+        if name != models.VIVID_STAMPEDE:
+            chance = _use_chance(chance, number(row.get("hitsPerUse")))  # (MECH124, A48-17: a use's hits together)
         leap, stag_how = 1.0, ""
         if name == models.VIVID_STAMPEDE:  # (MECH103: one application a Stag, its landings together; see the note)
             landing = chance * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
@@ -20982,8 +21033,12 @@ class Conditions:
         hit_names = hitters | {g["gems"][0]["name"] for g in minion_groups}
         stats["_side_minions_how"] = minion_how
         # (MECH75) the other groups' Ignites on the boss, from the same rows: ailment_uptime adds them to the main skill's
+        from builder.search import mechr1 as disk_mechr1
+
         others, others_how = ignite_others(hit_rows, hit_groups, hit_names, groups_all.get("mainSocketGroup"),
-                                           models.press_choices(self.build))
+                                           models.press_choices(self.build),
+                                           sandblast=lambda u: disk_mechr1.sandblast_held(  # (MECHR66: disk_source's note)
+                                               self.build, u, disk_mechr1.SANDBLAST_SECONDS))
         self.build.ignite_sources = ignite_source_magnitudes(hit_rows, others)  # (RECHECK3E: Explosive Shot, 1.0)
         # (MECHC46) the other groups' hits and crits for the generic on-Hit charge lines (GENERIC_HIT's note)
         flagged = {e["name"] for e in raw["skills"] if not e.get("disabled") and (
@@ -21138,7 +21193,9 @@ class Conditions:
                                                           groups_all.get("mainSocketGroup"),
                                                           models.press_choices(self.build), top, texts,
                                                           self._lodged_zaps(group_rows, groups_all.get(
-                                                              "mainSocketGroup"), stats), vivid=stats.get("_vivid"))
+                                                              "mainSocketGroup"), stats), vivid=stats.get("_vivid"),
+                                                          sandblast=lambda u: glory_mechr1.sandblast_held(
+                                                              self.build, u, glory_mechr1.SANDBLAST_SECONDS))
         # (MECH122) Repulsion Wave's own Shocks at the curse's detonations (repulsion_wave_shock; PoB rates it nowhere)
         if self.main_skill != REPULSION_WAVE and (wave := self._repulsion_wave_shock(stats, shocks)):
             shocks = [*shocks, wave[:4]]
