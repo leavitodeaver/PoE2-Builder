@@ -53518,10 +53518,9 @@ def volcano_best() -> int:
 # channel alone where a skill has both (CalcOffence, "cost per second for skills that don't already have one"), so a MAIN
 # Volcano's upfront Mana was free. It is paid once an eruption (MEDIUM: neither source says how often), and the play above is
 # one eruption per 2 + k cast times, so it adds ManaCost x cast rate / (2 + k): 12.2 a second on 45. A SIDE Volcano's is
-# assumptions.side_mana_spend's. Oil Barrage is the other skill with both costs (checked: every cost table in the 1.0
-# overlay's Skills files; poe2db's card): 0.5.0's notes tie its per-second cost to the EMPOWERED barrage alone, so it isn't
-# added here (a gap: UNVERIFIED which of the two an uncharged main pays). Read by the cost cap only, not by the readers of
-# "Mana spent" (a small UNDERCOUNT of those). POE2_VOLCANO_UPFRONT=0: before.
+# assumptions.side_mana_spend's. Oil Barrage is the other skill with both costs above 0 (checked: every cost table in the 1.0
+# overlay's Skills files; poe2db's card): OIL_UPFRONT. Read by the cost cap only, not by the readers of "Mana spent" (a
+# small UNDERCOUNT of those). POE2_VOLCANO_UPFRONT=0: before.
 VOLCANO_UPFRONT = os.environ.get("POE2_VOLCANO_UPFRONT", "1") != "0"
 
 
@@ -53531,6 +53530,37 @@ def volcano_upfront(main: Skill | None, row: dict | None) -> dict[str, float]:
         return {}
     eruptions = (number(row.get("castRate")) or number(row.get("speed"))) / (2 + volcano_best())
     found = {pool: number(row.get(cost)) * eruptions for pool, cost in (("Mana", "manaCost"), ("Life", "lifeCost"))}
+    return {pool: spend for pool, spend in found.items() if spend > 0}
+
+
+# (ROLES18, the manager's row 4 of 23 Dec, an OVERCOUNT) A main Oil Barrage's upfront Mana was free too. The game's data puts
+# both costs on the skill, none of them on one of its three stat sets (GrantedEffects OilBarragePlayer CostTypes Mana and
+# ManaPerMinute, 41 and 2430 at level 20, game 27491293; poe2db's and wikily's cards list both the same way), and its plain use
+# is a channel as well ("Channelling ends after one group of Projectiles", oil_barrage statset_0.csd). So a plain use pays
+# its 41 for certain, and its Mana a second while it channels as PoB and side_mana_spend charge it: MEDIUM-LOW, for 0.5.0's
+# notes name that one for the other use ("Empowered Oil Barrage now has a Mana cost per second equivalent to the initial Mana
+# cost of Oil Barrage"), and no source found says whether a plain use is free of it (UNVERIFIED: the cap's words give
+# the figure without it). A plain use takes OIL_WINDUP + 1 attack times; an Empowered barrage pays its 41 once a channel, however
+# long it is held (not counted: a small OVERCOUNT). POE2_OIL_UPFRONT=0: before.
+OIL_UPFRONT = os.environ.get("POE2_OIL_UPFRONT", "1") != "0"
+OIL_EMPOWERED = "oil_empowered_share"  # (build attribute: GEM17's share of the time the Empowered barrage runs)
+
+
+def oil_plain_uses(row: dict, share: float, mods=()) -> float:
+    """The plain Oil Barrages a second of a main one, from its useRates `row`: PoB's attack rate over a use's wind-up and
+    group, for the time the Empowered barrage (`share`) leaves. `mods`: the lines PoB holds: under oil_barrage_volley_model's
+    own its Speed reads hits a second, taken back here."""
+    held = next((m for m in mods or () if m.get("tag") == OIL_VOLLEY_ENTRY and m.get("name") == "SkillAttackTime"), None)
+    attacks = number(row.get("speed")) * (1 + number(held["value"]) / 100 if held is not None else 1.0)
+    return max(attacks, 0.0) * (1 - min(max(number(share), 0.0), 1.0)) / (OIL_WINDUP + 1)
+
+
+def oil_upfront(main: Skill | None, row: dict | None, share: float, mods=()) -> dict[str, float]:
+    """{pool: its upfront cost a second} of a main Oil Barrage (the note above); {} otherwise."""
+    if not OIL_UPFRONT or main is None or main.name != OIL_BARRAGE or main.triggered or not (row or {}).get("channelCost"):
+        return {}
+    uses = oil_plain_uses(row, share, mods)
+    found = {pool: number(row.get(cost)) * uses for pool, cost in (("Mana", "manaCost"), ("Life", "lifeCost"))}
     return {pool: spend for pool, spend in found.items() if spend > 0}
 
 

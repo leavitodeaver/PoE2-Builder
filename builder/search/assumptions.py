@@ -15707,6 +15707,7 @@ class Assumptions:
                 hand_notes = hand_notes + models.frostbolt_wall_row(main, sets, fw_uses, fw_speed, fw_how,
                                                                     previous=self.mods, life=fw_life, segment_hit=fw_hit)
             if main.name == models.OIL_BARRAGE:  # (MECHB46: a plain use's wind-up and group, weighed by the gated share)
+                setattr(build, models.OIL_EMPOWERED, gate_share)  # (ROLES18: models.OIL_UPFRONT, the cost cap's)
                 oil_mods, oil_notes = models.oil_barrage_volley_model(
                     main, build.call("stats", fields=["ProjectileCount"]), sets, gate_share, forbidden,
                     previous=self.mods)
@@ -28254,7 +28255,10 @@ class Assumptions:
                     how += Assumptions.press_fit(self, sum(got.values()) + extra + pressed_mana, pressed_mana, main_hit)
             how = how[2:] if how.startswith(", ") else how
             if upfront.get(pool, 0.0) > 0 and pool not in own_cost:
-                how += f"; its cost has {upfront[pool]:,.1f} {pool} a second for what each eruption costs up front"
+                how += f"; its cost has {upfront[pool]:,.1f} {pool} a second for what each use costs up front"
+                if main.name == models.OIL_BARRAGE:  # (models.OIL_UPFRONT's note)
+                    how += (f", beside {number(stats.get(cost_field)):,.1f} for channelling (MEDIUM-LOW: 0.5.0's notes name that "
+                            "one for the Empowered barrage; UNVERIFIED whether a plain use pays it)")
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field)) + upfront.get(pool, 0.0)) * placed_share
                            * press + use_spend.get(pool, 0.0) + (placing_spend if pool == "Mana" else 0.0))
@@ -28619,11 +28623,15 @@ class Assumptions:
                 f"entry of an unpressed group is held too, A67-359's NIT)")
 
     def main_upfront(self, main) -> dict[str, float]:
-        """(ROLES18: models.VOLCANO_UPFRONT) {pool: a second} a main Volcano pays up front, which PoB's per-second cost omits."""
-        if main is None or main.name != models.VOLCANO or main.group is None:
+        """(ROLES18: models.VOLCANO_UPFRONT, models.OIL_UPFRONT) {pool: a second} a main Volcano or Oil Barrage pays up front,
+        which PoB's per-second cost omits."""
+        if main is None or main.name not in (models.VOLCANO, models.OIL_BARRAGE) or main.group is None:
             return {}
         rows = self.build.call("useRates", indices=[main.group])["rates"]
-        return models.volcano_upfront(main, next((r for r in rows if r.get("name") == main.name), None))
+        row = next((r for r in rows if r.get("name") == main.name), None)
+        if main.name == models.VOLCANO:
+            return models.volcano_upfront(main, row)
+        return models.oil_upfront(main, row, getattr(self.build, models.OIL_EMPOWERED, 0.0), getattr(self, "mods", None))
 
     def main_full_dps(self, main, stats: dict, cut_held: float, uncut=None) -> float:
         """(ROLES17: press_charge.pay_order) the main skill's DPS a second at its full pace, its group's children with it,
