@@ -57,6 +57,8 @@ CHARGES = ("Power", "Frenzy", "Endurance")
 # same bare setup or names what it needs, so its 0 is the build's own and fails. (Cyclone's 0 there was its weapons': AUDIT110, POE2T37355.)
 READS_NONE = frozenset({"Duplicity", "Fortifying Cry", "Galvanic Field", "Graven Stakes", "Load Graven Stakes", "Perfect Draw",
                         "Poison Trap", "Release Toxins", "Toxic Pustules", "Untether"})
+# (AUDIT110 A67-572, POE2T37307) damage that stands under another name than the skill that deals it: {that name: the skill}
+OWNERS = {"Verisium Comet-Spawn": "Skyfall", "Molten Effusion": "Burning Effigy", "Voltaic Beam": "Voltaic Barrier", "Moonbeam": "Moonbeams"}
 UNNAMED = 0.02  # (dot_split.UNOWNED's 2%: below it a source nobody is named for changes no verdict)
 SOME = 1e-6  # (a rate or a share of the fight above float noise: trial_pick.NO_TIME_MIN)
 
@@ -142,7 +144,13 @@ def _sources(build: Any) -> tuple[dict | None, dict[str, float]]:
     groups = build.groups() if callable(getattr(build, "groups", None)) else []
     known = {involvement._skill_key(str(g.get("name"))) for group in groups for g in group.get("gems") or ()}
     loose = {k: _number(v) for k, v in (found.get("others") or {}).items() if involvement._skill_key(k) not in known}
-    return ({m["name"]: _number(m.get("involved")) for m in found["mains"]},
+    damage = {m["name"]: _number(m.get("involved")) for m in found["mains"]}
+    key = involvement._skill_key
+    owners = {key(other): key(skill) for other, skill in OWNERS.items() if key(skill) in known}
+    for other in [k for k in loose if key(k) in owners]:  # (A67-572: a known name is its skill's, never "nobody can tell")
+        dealt = loose.pop(other)
+        damage.update({name: had + dealt for name, had in damage.items() if key(name) == owners[key(other)]})
+    return (damage,
             loose if sum(loose.values()) > UNNAMED * _number(found.get("total")) else {})
 
 

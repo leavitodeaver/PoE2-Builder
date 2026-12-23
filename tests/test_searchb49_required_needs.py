@@ -75,7 +75,7 @@ def build(rows):
     return SimpleNamespace(objective=objective, stats={}, groups=lambda: [group("Skyfall"), group("Fireball", 2)])
 
 
-@pytest.mark.parametrize("other, unnamed", [("Verisium Comet-Spawn", True), ("Fireball", False), ("fireball Gem", False)])
+@pytest.mark.parametrize("other, unnamed", [("Fiery Death", True), ("Fireball", False), ("fireball Gem", False)])
 def test_the_sources_nobody_goes_by_the_name_of(monkeypatch, other, unnamed):
     from builder.search import involvement
 
@@ -87,6 +87,16 @@ def test_the_sources_nobody_goes_by_the_name_of(monkeypatch, other, unnamed):
     # under 2% of the damage it changes no verdict
     rows += [{"name": "Fireball", "skill": "Fireball", "dps": 60.0 * 60, "weights": {"Skyfall": 0.0}}]
     assert ru._sources(build(rows))[1] == {}
+
+
+def test_damage_under_a_known_other_name_is_its_skills(monkeypatch):
+    """(AUDIT110 A67-572) Skyfall's 66 DPS stands as Verisium Comet-Spawn: in the total, and Skyfall's, not nobody's."""
+    from builder.search import involvement
+
+    monkeypatch.setattr(involvement, "mains_of", lambda objective: ["Skyfall"])
+    rows = [{"name": n, "skill": n, "dps": d, "weights": {"Skyfall": 0.0}} for n, d in (("Verisium Comet-Spawn", 66.0), ("Moonbeam", 40.0))]
+    damage, loose = ru._sources(build(rows))
+    assert damage == {"Skyfall": 66.0} and loose == {"Moonbeam": 40.0}, "no Moonbeams in this build to deal the other"
 
 
 def test_only_a_skill_measured_at_nothing_is_said_not_failed():

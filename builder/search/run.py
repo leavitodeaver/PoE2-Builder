@@ -2430,8 +2430,8 @@ class Run:
         for line in required_time_flags(idle):  # (MAINRULE5: the manager's 06:46 decision 1)
             self.notes.append(line)
         for skill, how in (use.get("unread") or {}).items():  # (SEARCHB49, A67-564)
-            self.notes.append(f"Whether the boss fight uses {skill}, which you required, isn't known ({how}). None of the DPS "
-                              "above is counted from it.")
+            self.notes.append(f"Whether the boss fight uses {skill}, which you required, isn't known ({how}). "
+                              + ("Part of that may be its own." if "goes by a name" in how else "None of the DPS above is counted from it."))
         alternative = None  # (ADVICE1's 25% advice is retired: the variants replace it)
         unpaid_row, named_unpaid = named_main_unpaid(setup, final)  # (FINALIZE7: can't be cast)
         if unpaid_row is not None:

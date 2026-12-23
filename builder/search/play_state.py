@@ -72,6 +72,8 @@ NOT_PLAY = {
     "multipliers": "the requirement weights a line has raised (Search.state carries them; a restore must not undo them)",
     "points_slack": "set and put back inside Jewels.unlock_round",
     "penalty": "set and taken off inside Tree.offence_only",
+    "dot_split": "a reading: dot_split.read works it out again whenever the required uses are judged",
+    "assumed": "the Search's own Assumptions, put on once for djinn_main's reading of its notes",
     **dict.fromkeys(("_found_for", "alt_batch", "alt_case", "alt_recorder"), "advice.py's watch on the last score"),
 }
 
