@@ -1,5 +1,6 @@
-"""SEARCHB48 (THE MANAGER, 22 Dec 2026 20:14): a pasted code's campaign rewards stay as its character has them, unless the
-game lets a character swap them (the Clan Relics, the Goddess of Justice); a better option is advice; a change is named.
+"""SEARCHB48 (THE MANAGER, 22 Dec 2026 20:14 and 23:10): a pasted code's campaign rewards stay as its character has them,
+unless the game lets a character swap them (the Clan Relics, the Goddess of Justice); a change is named; a reward still to
+be taken is said to be permanent where it is.
 Pure: a fake build with PoB's quest list. The last test runs one PoB engine."""
 from types import SimpleNamespace
 
@@ -103,7 +104,9 @@ def test_a_node_without_its_pick_and_a_text_no_option_has_name_nothing():
 def test_a_new_character_gets_the_best_ones_and_is_told_to_take_them(build):
     assert chosen(build) == {RELICS: TIME, DRAUGHT: CLEAR, TAWHOA: DEX}
     (note,) = quest_choices.notes(build)
-    assert note.startswith("Take the campaign rewards listed") and "Venom Draught and Tattoo of Tawhoa with care" in note
+    assert note == ('Take the campaign rewards listed under "Campaign reward choices": this build counts them. Permanent once '
+                    "taken, so pick the option listed: Venom Draught and Tattoo of Tawhoa. You can change these later: Clan "
+                    "Relics (at the altar in the Valley of the Titans).")
 
 
 def test_every_change_is_named():
@@ -114,6 +117,7 @@ def test_every_change_is_named():
                      '-> "30% increased Charm Effect Duration; +1 Charm Slot" (you can swap it at the altar in the Valley of '
                      "the Titans).")
     assert "doesn't say" in opened and 'Venom Draught, "25% increased Mana Regeneration Rate"' in opened and "Tawhoa" not in opened
+    assert "Permanent once taken, so pick the option listed: Venom Draught. If your character has the other" in opened
     build.config[TAWHOA] = DEX  # (whatever a later step did: named)
     assert 'Tattoo of Tawhoa, "+5% to Lightning Resistance" -> "+5 to Dexterity"' in quest_choices.notes(build)[0]
     same = FakeBuild(code(OWN), OWN, worth={})
@@ -121,16 +125,16 @@ def test_every_change_is_named():
     assert quest_choices.notes(same) == []
 
 
-def test_a_better_option_is_advice_and_the_build_keeps_its_own():
+def test_a_permanent_reward_already_taken_is_kept_and_no_advice_is_given():
+    """The other option would score higher, and the character can't take it any more: nothing in the result asks for it."""
+    from builder.search import inner
+
     build = FakeBuild(code(OWN), OWN)
     chosen(build)
-    before = dict(build.config)
-    rows = {r["var"]: r for r in quest_choices.guide_rows(SimpleNamespace(build=build))}
-    assert build.config == before and set(rows) == {"questChoice:Venom Draught", "questChoice:Tawhoa's Test"}
-    row = rows["questChoice:Tawhoa's Test"]
-    assert (row["dps_without"], row["dps_with"]) == (pytest.approx(1020.0), pytest.approx(1070.0)) and not row["counted"]
-    assert "this build keeps it" in row["play"] and "UNVERIFIED" in row["confidence"]
-    assert quest_choices.guide_rows(SimpleNamespace(build=FakeBuild(config=OWN))) == []  # (a new character: chosen already)
+    assert build.config[TAWHOA] == LIGHT and build.config[DRAUGHT] == STONE
+    (moved,) = quest_choices.notes(build)
+    assert "Clan Relics" in moved and "Tawhoa" not in moved and "Venom Draught" not in moved and "ermanent" not in moved
+    assert "quest_choices" not in inner._guide_rows.__code__.co_names  # (no play guide row of these)
 
 
 @pytest.fixture(scope="module")

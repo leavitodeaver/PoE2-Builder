@@ -2,20 +2,22 @@
 
 THE MANAGER, 22 Dec 2026 20:14, after a finish on THE USER's own build changed two rewards their character already had
 (Tattoo of Tawhoa: Lightning Resistance -> Dexterity; Karui Lesson: Armour, Evasion and Energy Shield -> the other one):
-until two sources say a character can change a reward it took, a pasted code's own choices are KEPT, a fresh build is told
-which to pick, a swap that would help is advice with its worth, and any change is named in the result.
+a pasted code's PERMANENT choices are kept, a fresh build is told which to pick and which of them are permanent, and any
+change is named in the result. (23:10: a permanent reward a character has already taken gets no advice either: the player
+can't act on it.)
 
-What the sources say (22 Dec 2026, game build 27491293):
-- CLAN RELICS and the GODDESS OF JUSTICE: free to swap, two sources. The game's PassiveSkills give both options of each the
-  same QuestFlag (MedallionsUsedMaster; GoddessOfJusticePoweredReceivedBefore), so a character that has one option open has
-  both; Maxroll's campaign page ("Updated for 1.0", 12 Dec 2026): "These stats can be swapped at any point by returning to
-  the altar" and "Come back here at any moment to swap between them".
-- VENOM DRAUGHT, the three TATTOOS and the KARUI LESSON: not settled, so held. In the same table each option waits for a
-  flag of its own, the one that using that option's item sets (SnakeLadyPotionUsed1 / 2 / 3, TattooNUsed / TattooN_2Used,
-  Act4KaomTotemUsed / Act4RakiataTotemUsed), which reads as "the option you didn't take stays closed". PoE Vault (no date)
-  says both "(cannot be changed)" of the Venom Draught and "Rewards that are multi choice can be clicked here and
-  reassigned" of all; the 0.3.0 to 1.0.0c patch notes say nothing (searched: quest, campaign, draught, tattoo, reallocat).
-  Path of Building lets anyone click them, which proves nothing.
+Which can be changed (22 Dec 2026, game build 27491293). THE USER, from the game: "some of them you can. the medallion one
+that gives you a charm slot you can, the tattoos you can't. anything that gives you a consumable obviously can't be
+changed." The game's PassiveSkills table says the same of every one of them:
+- CHANGEABLE, the CLAN RELICS (PoB's "Medallion") and the GODDESS OF JUSTICE: both options of each wait for the same
+  QuestFlag (MedallionsUsedMaster; GoddessOfJusticePoweredReceivedBefore), so a character that has one open has both.
+  Maxroll's campaign page ("Updated for 1.0", 12 Dec 2026): "These stats can be swapped at any point by returning to the
+  altar" and "Come back here at any moment to swap between them".
+- PERMANENT, the VENOM DRAUGHT, the three TATTOOS and the KARUI LESSON: each option waits for a flag of its own, the one
+  that using that option's item sets (SnakeLadyPotionUsed1 / 2 / 3, TattooNUsed / TattooN_2Used, Act4KaomTotemUsed /
+  Act4RakiataTotemUsed). PoE Vault (no date) says "(cannot be changed)" of the Venom Draught, and against that "Rewards
+  that are multi choice can be clicked here and reassigned" of all; the 0.3.0 to 1.0.0c patch notes say nothing (searched:
+  quest, campaign, draught, tattoo, reallocat). Path of Building lets anyone click them, which proves nothing.
 """
 
 from __future__ import annotations
@@ -28,7 +30,6 @@ from xml.etree import ElementTree
 from builder.pob import codes, quest_rewards
 
 SWAPPABLE = {"Medallion": "at the altar in the Valley of the Titans", "Goddess of Justice": "in the Abandoned Prison"}
-MIN_CHANGE = 0.0005  # (advice under 0.05% of the DPS isn't worth a row)
 
 
 def info(quest: dict) -> str:
@@ -117,15 +118,14 @@ def _counted(build: Any) -> tuple[list[dict], dict]:
 
 def notes(build: Any) -> list[str]:
     """What the result says of these rewards: each one it counts other than the pasted code has it, by name; each one the
-    code leaves open; for a new character, that they are to be picked with care."""
+    code leaves open; and, for each one still to be taken, whether it is permanent."""
     quests, config = _counted(build)
     own = held(build, quests)
     now = {q["var"]: config.get(q["var"]) for q in quests}
     taken = [q for q in quests if (now[q["var"]] or "None") != "None"]
     if own is None:
-        care = [name(q) for q in taken if not swappable(q)]
-        return [f"Take the campaign rewards listed under \"Campaign reward choices\": this build counts them. Choose "
-                f"{_and(care)} with care: we couldn't confirm that they can be changed once taken."] if care else []
+        return [("Take the campaign rewards listed under \"Campaign reward choices\": this build counts them. " + _lasting(taken)
+                 + " " + _changeable(taken)).strip()] if taken else []
     out = []
     if moved := [q for q in quests if q["var"] in own and own[q["var"]] != (now[q["var"]] or "None")]:
         out.append("Campaign rewards changed from your code: " + "; ".join(
@@ -134,7 +134,8 @@ def notes(build: Any) -> list[str]:
     if opened := [q for q in taken if q["var"] not in own]:
         out.append("Your code doesn't say which of these campaign rewards you took, so this build counts the best one: "
                    + "; ".join(f"{name(q)}, \"{said(now[q['var']])}\"" for q in opened)
-                   + ". If your character has the other one, set it in Path of Building and run this again.")
+                   + ". " + (_lasting(opened) + " " if _lasting(opened) else "")
+                   + "If your character has the other one, set it in Path of Building and run this again.")
     return out
 
 
@@ -142,46 +143,15 @@ def _and(words: list[str]) -> str:
     return ", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else "".join(words)
 
 
-def guide_rows(search: Any) -> list[dict]:
-    """The play guide's advice: each reward the search held because the pasted code has it, whose other option would score
-    higher, with the DPS it would read. Every try is put back."""
-    from builder.search import play_guide
-
-    build = search.build
-    quests, config = _counted(build)
-    own = held(build, quests) or {}
-    rows = []
-    if not own or not play_guide.whatifs_on():
-        return rows
-    headline, score = float(build.objective.dps(build.stats)), build.score
-    for quest in quests:
-        var = quest["var"]
-        mine = own.get(var)
-        if not mine or swappable(quest) or config.get(var) != mine:
-            continue
-        best = None
-        for option in quest.get("options") or []:
-            if option == mine:
-                continue
-            build.set_config({var: option})
-            if build.score > (best[0] if best else score):
-                best = (build.score, option, float(build.objective.dps(build.stats)))
-        build.set_config({var: mine})
-        if best is None:
-            continue
-        change = (best[2] - headline) / headline if headline else 0.0
-        if abs(change) < MIN_CHANGE and best[0] - score < MIN_CHANGE:
-            continue
-        rows.append({
-            "var": f"questChoice:{info(quest)}", "label": f"{name(quest)}: \"{said(best[1])}\" would score higher",
-            "kind": "player", "counted": False, "dps_with": best[2], "dps_without": headline, "change": change,
-            # (no full stop at its end: the checklist adds it)
-            "play": (f"Your character has \"{said(mine)}\", and this build keeps it. "
-                     + ("" if change >= MIN_CHANGE else "The other one helps your other requirements more than the DPS. ")
-                     + "If the game lets you click the reward on the passive tree and choose again, take the other one"),
-            "confidence": "the DPS: read as the headline is; that a taken reward can be changed: UNVERIFIED (the game's "
-                          "tables open each option by its own item, and guides disagree)"})
-    return rows
+def _lasting(quests: list[dict]) -> str:
+    """The permanent ones among rewards still to be taken, said before the player takes them ("" for none)."""
+    kept = [name(q) for q in quests if not swappable(q)]
+    return f"Permanent once taken, so pick the option listed: {_and(kept)}." if kept else ""
 
 
-__all__ = ["SWAPPABLE", "guide_rows", "held", "info", "notes", "of_code", "swappable"]
+def _changeable(quests: list[dict]) -> str:
+    free = [f"{name(q)} ({SWAPPABLE[info(q)]})" for q in quests if swappable(q)]
+    return f"You can change these later: {_and(free)}." if free else ""
+
+
+__all__ = ["SWAPPABLE", "held", "info", "notes", "of_code", "swappable"]

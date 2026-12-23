@@ -1174,7 +1174,6 @@ def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[
     play += search.gems.open_socket_rows(open_sockets)
     play += search.gems.dead_support_rows()  # (SEARCH70: a support worth nothing that stayed, a warning)
     play += _quest_rows(search)  # (QUEST1: each quest-locked passive the build holds, labelled)
-    play += quest_choices.guide_rows(search)  # (SEARCHB48: a campaign reward your code has whose other option scores higher)
     return play, open_sockets
 
 

@@ -21979,7 +21979,7 @@ class Conditions:
 
         (SEARCHB48; THE MANAGER 22 Dec 20:14) A choice the request's pasted code has taken stays as the code has it, in a
         fresh setup of that request too, unless the game lets a character swap it (quest_choices' note: the Clan Relics
-        and the Goddess of Justice). The rest is advice in the play guide."""
+        and the Goddess of Justice)."""
         from builder import rules10
         from builder.search import quest_choices
 
