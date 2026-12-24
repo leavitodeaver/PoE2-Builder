@@ -64,17 +64,26 @@ BASE_DATA = {"base:AttackRate": "Item.lua:2507", "base:Speed": "Item.lua:2507", 
 
 
 GENERIC = {"SEARCH", "PRESETS", "UNVERIFIED", "PREVIEW", "THROW_CHARGES", "ENTRIES", "PATTERNS", "RETIRED", "SOURCES", "ACTIVE"}  # names ledger notes use as plain words
+DULL = {"support", "supported", "skill", "skills", "active", "damage", "final", "chance", "display", "maximum", "minimum", "constant", "number", "with", "while", "secondary", "additional", "effect", "weapon", "triggered", "trigger"}
+INNER = re.compile(r"^(?:quality_display|dummy_display|is_|skill_is|should_|play_)|animation|_visual|art_variation|aiming|placement|_angle|acceleration|_height|turn_rate|targeting|_is_gem|collision|pathing|_statset|_epk|tooltip|ballistic", re.I)
 HELPERS = {"All", "StrDex", "StrInt", "DexInt"}  # sent beside Str / Dex / Int for the tree's attribute choice; the single names carry the number
 COMMON = {"increased", "reduced", "with", "your", "have", "the", "you", "and", "for", "chance", "damage", "maximum", "skills", "skill"}
 
 
-def dropped_numbers(tmpl) -> dict[str, str]:
-    """Wordings PoB reads whole, yet with a number of the text nowhere in its modifiers: {wording: what is left out}."""
+def dropped_numbers(tmpl) -> tuple[dict[str, str], dict[str, list]]:
+    """(wordings PoB reads whole, yet with a number of the text nowhere in its modifiers: {wording: what is left out},
+    every wording PoB's cache holds a whole reading of: {wording: the modifiers' names})."""
+    known: dict[str, list] = {}
     pat = re.compile(r'^c\["((?:[^"\\]|\\.)*)"\]=\{(nil|\{.*\}),(nil|"(?:[^"\\]|\\.)*")\}\s*$')
     got: dict[str, str] = {}
     for ln in (ROOT / "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua").open(encoding="utf-8", errors="replace"):
         m = pat.match(ln.rstrip())
-        if not m or m.group(2) == "nil" or m.group(3) != "nil" or re.search(r"Jewel(?:Func|Data)|ExtraSkill|ExtraSupport", m.group(2)):
+        if not m or m.group(2) in ("nil", "{}") or m.group(3) != "nil":
+            if m and m.group(2) == "{}":
+                got.setdefault(tmpl(m.group(1)), "PoB recognises the line and does nothing with it")
+            continue
+        known.setdefault(tmpl(m.group(1)), list(dict.fromkeys(re.findall(r'name="([^"]+)"', m.group(2)))))
+        if re.search(r"Jewel(?:Func|Data)|ExtraSkill|ExtraSupport", m.group(2)):
             continue
         line, body = m.group(1), re.sub(r"(?:flags|keywordFlags)=\d+|\[\d+\]=", "", m.group(2))
         vals = {abs(float(v)) for v in re.findall(r"-?\d+(?:\.\d+)?", body)}
@@ -87,7 +96,7 @@ def dropped_numbers(tmpl) -> dict[str, str]:
                 miss.append(n.group())
         if miss:
             got.setdefault(tmpl(line), f"PoB leaves out the number {' and '.join(miss)} of \"{line[:90]}\"" + (": it only notes that this can happen" if "value=true" in body else ": it recognises the line and does nothing" if body == "{}" else ""))
-    return got
+    return got, known
 
 
 def main(dump: Path, poba: Path, out: Path) -> None:
@@ -148,7 +157,13 @@ def main(dump: Path, poba: Path, out: Path) -> None:
     # --- what PoB makes of each line and each gem stat (the 1.0.1 dump) -------------------------------------------
     parsed: dict[str, dict] = {}
     half: dict[str, list] = {}
-    dropped = dropped_numbers(tmpl)
+    dropped, cached = dropped_numbers(tmpl)
+    tree10, gaps10 = {}, {}  # the 1.0 tree the search uses: its lines, and those PoB's parser could not read when the tree was dumped
+    for f in sorted(dump.glob("tree-1_0-*.json"), key=lambda f: f.stat().st_mtime):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        nodes = d["nodes"].values() if isinstance(d["nodes"], dict) else d["nodes"]
+        tree10 = {tmpl(x): f.name for n in nodes for y in n.get("stats") or [] for x in y.split("\n")}
+        gaps10 = {tmpl(g["line"]): f.name for g in d.get("passiveGaps") or []}
     for key in ("affixes", "passives", "uniques", "base_implicits", "legion"):
         for x in raw[key]:
             t = tmpl(x["line"])
@@ -311,6 +326,8 @@ def main(dump: Path, poba: Path, out: Path) -> None:
     def by_one_line(line: str, rid: str = "") -> tuple:
         t = tmpl(line)
         p, old, au = parsed.get(t), old_id.get((rid, t)) or old_t.get(t), audit.get(t)
+        if not (p or {}).get("names") and t not in half and t not in gaps10 and cached.get(t):
+            p = {"names": cached[t], "mods": []}
         entry = next((e for e in line_book if e.pattern.search(line) and ("bonded" not in e.kind or "bonded" in rid)), None)
         entry = entry or (by_id.get(old["entry"]) if old and old.get("entry") else None)
         first = None
@@ -381,6 +398,10 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             return N, "", "none", "searched: PoB's calculation, the ledger, builder/, bridge.lua", why
         if old and old["status"] == "model":
             return P, "a model", "none", "the old check: " + old["reason"][:110], "the old check says a model of ours covers it, but no text of ours that reads this line was found: not proven"
+        if t in tree10 and t not in gaps10 and not p:
+            return P, "PoB's parser", "none", f"{tree10[t]}: on the 1.0 tree and not among its passiveGaps", "PoB's parser read this line on the 1.0 tree; what it makes of it is in no file here, so not proven"
+        if t in gaps10:
+            return N, "", "none", f"{gaps10[t]} passiveGaps; the ledger, builder/, bridge.lua searched", "PoB can't read the line (the 1.0 tree's own list)"
         old_why = f" (old check: {old['status']}, {old['reason'][:90]})" if old else ""
         return N, "", "none", "searched: PoB's 1.0.1 parse, the ledger, builder/, bridge.lua", (f"PoB understands only a part of the line, so it leaves it out (it would have read it as {', '.join(half[t])[:60]})" if t in half else "PoB can't read the line" if p or old else "the line is in no list PoB reads") + old_why
 
@@ -514,6 +535,33 @@ def main(dump: Path, poba: Path, out: Path) -> None:
                 return f"{file}:{i + 1}", fn
         return None
 
+    @lru_cache(None)
+    def models_of(name: str) -> tuple:
+        """Every (place, function) of ours that names this gem outside a comment and can move the score."""
+        low = re.sub(r" (?:i|ii|iii|iv|v)$", "", name.lower().strip())
+        words = re.findall(r"[a-z']{4,}", low)
+        if not words:
+            return ()
+        got = {}
+        for file, i in sorted(set.intersection(*(where_word.get(w, set()) for w in words)))[:600]:
+            if re.search(rf"(?<![a-z]){re.escape(low)}(?![a-z])", text_of[file][i]):
+                fn = next((f for ln, f in reversed(owners[file]) if ln <= i + 1), "")
+                if fn and scores(fn) == "score":
+                    got.setdefault(fn, f"{file}:{i + 1}")
+        return tuple(got.items())
+
+    @lru_cache(None)
+    def by_gem_name(name: str, stat: str) -> tuple | None:
+        """A model of ours for this gem whose text speaks of this stat's own words."""
+        own = set(re.findall(r"[a-z]{4,}", name.lower()))
+        words = [w for w in re.findall(r"[a-z]{5,}", stat.lower()) if w not in own and w not in DULL]
+        for fn, place in models_of(name):
+            text = body(fn, 0)
+            hit = next((w for w in words if w[:7] in text), None)
+            if hit or not words:
+                return P, fn, "none", f"{place} {fn}", "a model of ours is written for this gem by its name" + (f" and speaks of '{hit}'" if hit else "") + "; that it counts this stat is not proven"
+        return None
+
     # --- the walk ----------------------------------------------------------------------------------------------------
     unique_lines = {tmpl(u["line"]) for u in raw["uniques"]}
     rows_in = []
@@ -568,6 +616,8 @@ def main(dump: Path, poba: Path, out: Path) -> None:
                 got = (N, "", "none", "boss_skill_hits.json, boss_skill_areas.json, builder/", "this boss skill is in no table of ours" if not hit else "the skill's hit is counted, this stat isn't")
         elif kind in GEMS and stat:
             got = by_stat(skill, stat, r["value"])
+            if got[0] == N and not INNER.search(stat) and "adds nothing" not in got[4]:
+                got = by_gem_name(r["name"], stat) or got
         elif kind in WORLD:
             got = stat_reader(stat, r["value"]) if stat else None
             if got is None or got[0] == N:
