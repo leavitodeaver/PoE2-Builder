@@ -21511,7 +21511,8 @@ class Assumptions:
         weak_mods, weak_notes = missing3.open_weakness_damage(*conditions_mod.open_weakness_up(self.build))  # (U31)
         mods, notes = mods + weak_mods, notes + weak_notes
         if any(missing3.LIFE_PER_CHARM.match(t.strip()) for t in texts):  # (U40: Elevore)
-            charm_mods, charm_notes = missing3.life_per_charm(self.build.call("sourceLines")["lines"])
+            charm_mods, charm_notes = missing3.life_per_charm(self.build.call("sourceLines")["lines"],
+                                                              missing3.charms_worn(self.build))
             mods, notes = mods + charm_mods, notes + charm_notes
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
