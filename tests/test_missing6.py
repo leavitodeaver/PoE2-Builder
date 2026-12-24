@@ -1216,3 +1216,153 @@ def test_haemorrhage_cannot_bleed_in_the_exports(export, game):
 
     export(game)
     assert live_stats.value("HaemorrhagePlayer", rupture.RUPTURE_STAT, -1) in (200, 400)
+
+
+# --- U105: monsters on Full Life, on a map ----------------------------------------------------------------------------------------
+def test_one_hit_a_monster_finds_it_on_full_life():
+    assert m6.full_life_hits(100.0, {"Normal": 1.0}, {"Normal": 100.0}) == 1.0  # (every Hit kills: every Hit is a first Hit)
+    assert m6.full_life_hits(25.0, {"Normal": 1.0}, {"Normal": 100.0}) == pytest.approx(0.25)
+    mixed = m6.full_life_hits(100.0, {"Normal": 0.5, "Rare": 0.5}, {"Normal": 100.0, "Rare": 900.0})
+    assert mixed == pytest.approx((0.5 + 0.5) / 5)  # (2 first Hits of 10)
+    assert m6.full_life_hits(0.0, {"Normal": 1.0}, {"Normal": 100.0}) == 0.0
+
+
+def test_opening_blows_go_on_to_each_raritys_threshold():
+    one = m6.full_life_hits(10.0, {"Normal": 1.0}, {"Normal": 100.0}, wider=1.0)
+    assert one == pytest.approx(0.4)  # (Hits at 100, 90, 80 and 70 of 100: 65 or higher)
+    assert m6.full_life_hits(10.0, {"Rare": 1.0}, {"Rare": 100.0}, wider=1.0) == pytest.approx(0.2)  # (100 and 90)
+    assert m6.full_life_hits(10.0, {"Normal": 1.0}, {"Normal": 100.0}, wider=2.0) == pytest.approx(0.8)
+    assert m6.full_life_hits(10.0, {"Normal": 1.0}, {"Normal": 100.0}) < one
+
+
+def test_a_map_reads_the_packs_and_a_boss_reads_nothing_here(on_a_map, monkeypatch):
+    build = FakeBuild(boss_stats=on_a_map, stats={"CombinedDPS": 35e3, "Speed": 1.0, "HitChance": 100.0})
+    build.stats = {"CombinedDPS": 35e3, "Speed": 1.0, "HitChance": 100.0}
+    share, how, fight = m6.full_life_on_a_map(build)
+    assert 0 < share < 1 and fight == 5.0 and how.startswith("on a map")
+    assert m6.full_life_on_a_map(build, opening=True)[0] >= share
+    assert m6.full_life_on_a_map(build, only_over_time=True)[0] == 0.0
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    assert m6.full_life_on_a_map(build) is None
+
+
+def test_the_conditions_round_takes_a_maps_share_without_probing(on_a_map):
+    from builder.search import conditions
+
+    me = conditions.Conditions.__new__(conditions.Conditions)
+    me.build = FakeBuild(boss_stats=on_a_map, stats={"CombinedDPS": 35e3, "Speed": 1.0, "HitChance": 100.0},
+                         ctx=SimpleNamespace(gems={"Intense Agony": {"grantedEffectId": "SupportIntenseAgonyPlayer"}}))
+    share, how = me._enemy_full_life(["30% increased Damage with Hits against Enemies that are on Full Life"], {})
+    assert 0 < share < 1 and me.full_life_fight == 5.0
+    value, said, *_ = conditions._enemy_full_life([], {"_enemy_full_life": (share, how)})
+    assert "monsters on Full Life" in said
+    assert me._enemy_full_life([], {"Intense Agony": set()})[0] == 0.0  # (over time only: its first tick ends Full Life)
+
+
+def test_what_a_first_hit_leaves_helps_the_rest_of_the_hits():
+    from builder.search import conditions
+
+    assert m6.after_the_first_hit(0.25, 100.0, 5.0) == pytest.approx(0.75)
+    assert m6.after_the_first_hit(0.25, 1.0, 5.0) == pytest.approx(0.2)
+    assert m6.after_the_first_hit(0.25, 0.0, 5.0) == 0.0 == m6.after_the_first_hit(1.0, 9.0, 5.0)
+    stats = {"_main_types": {"Attack"}, "_enemy_full_life": (0.25, "on a map"), "_daze_fight_seconds": 100.0, "Speed": 1.0,
+             "HitChance": 100.0, m6.FULL_LIFE_FIGHT: 4.0}
+    line = ["Freezes targets with Opening Blows, no more than once per enemy"]
+    on_map = conditions.opening_blow_frozen(line, stats)
+    assert on_map[0] == pytest.approx(min(0.75, on_map[2] / 4.0)) and on_map[0] > 0.5
+    boss = conditions.opening_blow_frozen(line, {**stats, m6.FULL_LIFE_FIGHT: 0.0})
+    assert boss[0] < on_map[0]
+
+
+# --- U96: alternate qualities nothing read --------------------------------------------------------------------------------------------
+def alternate(name, stat, value, **kw):
+    return FakeBuild(answers={"activeSkills": {"skills": [{"name": name, "levelStats": {stat: value}}]}}, **kw)
+
+
+@BOTH
+def test_the_alternate_qualities_are_the_exports(game):
+    import json
+
+    folder = next((q for q in sorted((ROOT / "data").glob(f"*{game}")) if (q / "tables" / "GrantedEffectQualityStats.json").is_file()),
+                  None)
+    if folder is None:
+        pytest.skip(f"no export of game {game} here")
+    read = lambda n: json.loads((folder / "tables" / f"{n}.json").read_text(encoding="utf-8"))  # noqa: E731
+    ids = {r["_index"]: r["Id"] for r in read("Stats")}
+    held = {ids[s]: v * 20 / 1000 for r in read("GrantedEffectQualityStats")
+            for s, v in zip(r.get("AltStats") or [], r.get("AltStatValuesPermille") or [])}
+    wanted = {m6.FLICKER_ALT: 30, m6.FIRE_TRAP_ALT: 30, m6.AWT_ALT: 6, m6.ANVIL_ALT: 25, m6.GRIM_ALT: 20, m6.VIPER_ALT: 30,
+              m6.VOLLEY_POISONED: 6, m6.DETONATE_DAMAGE: 10}
+    assert {s: held.get(s) for s in wanted} == wanted
+
+
+def test_flicker_strikes_alternate_quality_is_mapped_on_the_full_life_box():
+    text = (ROOT / "engine" / "data10_patch.lua").read_text(encoding="utf-8")
+    at = text.index(f'["{m6.FLICKER_ALT}"]')
+    assert 'mod("Damage", "MORE", nil, ModFlag.Hit' in text[at:at + 250] and 'var = "FullLife"' in text[at:at + 250]
+
+
+def test_fire_traps_chaos_counts_while_the_target_is_engulfed():
+    main = models.Skill("Fire Trap", group=1)
+    build = alternate("Fire Trap", m6.FIRE_TRAP_ALT, 30.0)
+    mods, notes = m6.alternates(build, main, {}, (0.5, "Baited", False), [])
+    assert [m["value"] for m in mods] == [15.0] and notes
+    assert m6.alternates(build, main, {}, None, [])[0] == []  # (nothing Engulfs it: 0, said)
+    assert m6.alternates(alternate("Fire Trap", "x", 1.0), main, {}, (0.5, "", False), []) == ([], [])
+
+
+def test_pestilent_volleys_wider_blast_needs_poison_and_a_pack(on_a_map, monkeypatch):
+    main = models.Skill("Pestilent Volley", group=1)
+    stats = {"AreaOfEffectRadius": 14.0, "ProjectileCount": 3.0}
+    build = alternate("Pestilent Volley", m6.VOLLEY_POISONED, 10.0, boss_stats=on_a_map, ailment_uptimes={"Poisoned": 0.5})
+    (note,) = m6.alternates(build, main, stats, None, [])[1]
+    assert note[m6.PACK_TARGETS] == pytest.approx(3 * 7 * ((2.4 / 4) ** 2 - (1.4 / 4) ** 2) * 0.5)
+    build.ailment_uptimes = {"Poisoned": 0.0}
+    assert m6.alternates(build, main, stats, None, [])[1][0][m6.PACK_TARGETS] == 0.0
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    assert m6.alternates(build, main, stats, None, []) == ([], [])
+
+
+def test_detonates_bonuses_need_calculated_traps():
+    main = models.Skill("Explosive Trap", group=1)
+    build = FakeBuild(answers={"activeSkills": {"skills": [
+        {"name": "Detonate", "levelStats": {m6.DETONATE_DAMAGE: 10.0, m6.DETONATE_AREA: 30.0}}]}})
+    trap = {"index": 1, "enabled": True, "gems": [{"name": "Explosive Trap"}, {"name": "Calculated Traps"}]}
+    detonate = {"index": 2, "enabled": True, "gems": [{"name": "Detonate"}]}
+    mods, notes = m6.alternates(build, main, {}, None, [trap, detonate])
+    assert sorted((m["name"], m["value"]) for m in mods) == [("AreaOfEffect", 30.0), ("Damage", 10.0)] and len(notes) == 1
+    assert m6.alternates(build, main, {}, None, [{**trap, "gems": trap["gems"][:1]}, detonate]) == ([], [])
+    assert m6.alternates(build, main, {}, None, [trap]) == ([], [])
+
+
+def test_grim_bargains_critical_hits_below_maximum_darkness():
+    assert m6.below_maximum(20.0, 30.0) == 1.0 and m6.below_maximum(60.0, 30.0) == pytest.approx(0.5)
+    build = alternate("Grim Bargain", m6.GRIM_ALT, 20.0)
+    assert [m["value"] for m in m6.grim_crit(build, "Snap", 60.0, 30.0)] == [10.0]
+    assert m6.grim_crit(alternate("Grim Bargain", "x", 1.0), "Snap", 60.0, 30.0) == []
+
+
+def test_the_anvil_and_the_warrior_totem_read_their_own_stats():
+    assert m6.anvil_alternate({"levelStats": {m6.ANVIL_ALT: 75.0}}) == 25.0
+    assert m6.anvil_alternate({"levelStats": {m6.ANVIL_ALT: 50.0}}) == 0.0 == m6.anvil_alternate({})
+    used = models.Skill("Boneshatter", group=3, attack=True)
+    plain, _ = models.ancestral_warrior_idle_model([models.Skill(models.ANCESTRAL_WARRIOR_TOTEM, group=3), used])
+    totem = models.Skill(models.ANCESTRAL_WARRIOR_TOTEM, group=3, level_stats={m6.AWT_ALT: 6.0})
+    more, _ = models.ancestral_warrior_idle_model([totem, used])
+    assert len(more) == len(plain) + 1 and more[-1]["scale"] == 6.0 and more[-1]["group"] == 3
+
+
+def test_a_second_serpent_counts_on_map_packs(on_a_map, monkeypatch):
+    from builder.search import r10_gemr1 as g
+
+    main = SimpleNamespace(name=g.VIPERS_BITE, group=1, stat_set="Strike")
+    stats = {"HitChance": 100.0, "Speed": 2.0, "EnemyAilmentThreshold": 10.0, "CombinedDPS": 1000.0, "_main_share": 1.0}
+    sets = [{"label": "Strike", "Speed": 2.0, "PoisonDuration": 2.0, "PoisonStackPotential": 5.0, "PoisonStacksMax": 1.0,
+             "PoisonDPS": 500.0, "TotalDPS": 500.0},
+            {"label": "Serpent", "AverageDamage": 100.0, "PoisonStackPotential": 1.0, "PoisonStacksMax": 1.0, "PoisonDPS": 50.0,
+             "PoisonDuration": 2.0, "TotalDPS": 200.0}]
+    build = alternate(g.VIPERS_BITE, m6.VIPER_ALT, 30.0, boss_stats=on_a_map)
+    _, added, (note,) = g.vipers_bite(build, main, stats, "Strike", sets)
+    assert added > 0 and note[m6.PACK_TARGETS] == pytest.approx(0.3 * added / (1000.0 + added))
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    assert m6.PACK_TARGETS not in g.vipers_bite(build, main, stats, "Strike", sets)[2][0]

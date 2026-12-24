@@ -318,3 +318,36 @@
     strongest one's size; which skill's Bleed a Hit finds.
   sources: ["builder/preview/rupture.py (side_rupture, explosions_a_second)", "HaemorrhagePlayer, games 27491293 and 27643583", "KeywordPopups Rupture"]
   status: proposed
+- id: model-missing6-full-life-on-a-map
+  title: "Lines against enemies on Full Life, and Opening Blows, on a map: each monster's first Hits"
+  kind: model
+  model: full_life_on_a_map
+  match: '^$'
+  stats: []
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U105, an UNDERCOUNT to about 0). These lines were read at the boss's Full Life window in map mode too, though each monster
+    of a pack is on Full Life for its first Hit. Share of a pack's Hits = one Hit a monster of the Life / (damage a Hit) it takes, by
+    the packs' rarities; Opening Blows count the Hits down to 65% (Normal), 80% (Magic) or 90% (Rare) of its Life (KeywordPopups
+    OpeningBlow). An Opening Blow's Freeze or Daze helps the Hits after the first. LOW: what else you have that hurts them first is
+    not taken off. More damage over time against a target on Full Life (Intense Agony alone): 0, its first tick ends it.
+  sources: ["builder/search/missing6.py (full_life_hits, full_life_on_a_map)", "builder/search/conditions.py (_enemy_full_life)", "KeywordPopups OpeningBlow, game 27643583"]
+  status: proposed
+- id: model-missing6-alternate-qualities
+  title: "Alternate gem qualities (Gemling's Advanced Thaumaturgy) that nothing read"
+  kind: model
+  model: alternates
+  match: '^$'
+  stats: ["active_skill_base_all_damage_%_to_gain_as_chaos_vs_engulfed_enemies", "totems_attack_speed_+%_per_active_totem", "skill_buff_grants_critical_strike_chance_+%_while_not_at_maximum_darkness", "viper_bite_%_chance_to_summon_additional_snake", "pestilent_volley_explosion_radius_+_if_target_poisoned", "machinations_damage_+%_final", "machinations_area_of_effect_+%_final"]
+  skill: ["Fire Trap", "Ancestral Warrior Totem", "Grim Bargain", "Viper's Bite", "Pestilent Volley", "Detonate"]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U96, UNDERCOUNTS to 0). At quality 20: Fire Trap 30% of damage as Chaos while the target is Engulfed; Ancestral Warrior
+    Totem 6% Attack Speed a Summoned Totem; Grim Bargain 20% increased Critical Hit Chance below maximum Darkness; Viper's Bite 30%
+    chance of a second serpent on another target (maps); Pestilent Volley +0.6 m on a Poisoned target (its own +1 m was unread too);
+    Detonate 10% more damage for the traps it triggers (its own area too, with Calculated Traps). Molten Forge's (the Anvil's),
+    Haemorrhage's and Flicker Strike's sit in their own models. Concussive Trap's 1 more stored use counts 0: a stored use does not
+    recover faster. Not here: Eclipse's two (its model is on branch missing-2), Blood Reservoir's stored Leech.
+  sources: ["builder/search/missing6.py (alternates, grim_crit, own_stat)", "GrantedEffectQualityStats AltStats, games 27491293 and 27643583"]
+  status: proposed

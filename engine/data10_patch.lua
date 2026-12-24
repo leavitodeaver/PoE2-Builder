@@ -36,6 +36,11 @@ local function statMap10(mod, flag, skill)
 			mod("PoisonChance", "BASE", nil, ModFlag.Attack),
 			value = 100,
 		},
+		-- (MISSING6, U96: Flicker Strike's alternate quality, mapped by nothing) "30% more Damage with Hits against Enemies that
+		-- are on Full Life"
+		["active_skill_damage_+%_final_against_enemies_on_full_life"] = {
+			mod("Damage", "MORE", nil, ModFlag.Hit, 0, { type = "ActorCondition", actor = "enemy", var = "FullLife" }),
+		},
 		-- (MECHR47, REFBUILD1 row (n), the manager 19 Dec 20:41; an UNDERCOUNT x2 where it applies) 1.0's skills that hit
 		-- with BOTH weapons carry display_skill_hits_with_both_weapons_when_dual_wielding ("Both weapons [Hit] separately
 		-- while Dual Wielding", skill_stat_descriptions.csd 40862; 58 sets in game-27491293). PoB doubles a skill's hits

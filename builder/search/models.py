@@ -14266,6 +14266,13 @@ def ancestral_warrior_idle_model(skills: list[Skill], forbidden: set[str] = froz
             mod = raw_mod("Speed", "MORE", 100.0 * (factor - 1.0), used.name, tag=AWT_ENTRY)
             mod["group"] = used.group
             mods.append(mod)
+            haste = number(totem.level_stats.get("totems_attack_speed_+%_per_active_totem"))
+            if haste > 0:  # (MISSING6, U96: its alternate quality; PoB's own summoned Totems)
+                mods.append({**line("Attacks used by Totems have 1% increased Attack Speed per Summoned Totem", haste,
+                                    skill=used.name), "group": used.group})
+                notes.append({"label": f"{ANCESTRAL_WARRIOR_TOTEM}: Attack Speed a Summoned Totem (alternate quality)*",
+                              "value": f"{haste:g}% each", "confidence": "MEDIUM", "entry": "model-missing6-alternate-qualities",
+                              "basis": f"{haste:g}% increased Attack Speed for {used.name} for each Totem PoB counts as summoned"})
             notes.append({"label": f"{ANCESTRAL_WARRIOR_TOTEM}: a spirit warrior every {100 + idle:g}% of {used.name}'s "
                                    f"attack time*", "value": f"x{factor:.3f}", "confidence": "HIGH", "entry": AWT_ENTRY,
                           "basis": (f"each warrior uses {used.name} once, one every {1 + idle / 100:g} x its attack time "

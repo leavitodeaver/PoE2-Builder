@@ -797,6 +797,10 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     grim = grim_group is not None and name != GRIM_BARGAIN
     grim_more = grim_consume_more(next((float(g.get("level") or 0) for g in (grim_group or {}).get("gems") or []
                                         if g.get("name") == GRIM_BARGAIN), None)) if grim else 0.0
+    if grim:  # (MISSING6, U96: with its quality, 0.25% more a point: the build's own value)
+        from builder.search import missing6
+
+        grim_more = max(grim_more, missing6.own_stat(build, GRIM_BARGAIN, missing6.GRIM_CONSUME) / 100)
     crits = models.crits_per_second(models.at_main_share(read)) if grim else 0.0
     grim_gain = grim_bargain_darkness(crits, cycle) if grim else 0.0
     # (R10 NEWS4) the 1.0 tree's lines (ambush_inputs): maximum Darkness, "count as consuming N% increased amount of
@@ -811,6 +815,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     consume *= dark_torture
     fortune = asn.dark_fortune_regen(build) * cycle  # (Dark Fortune: 3 Darkness a second between Ambushes)
     darkness = min(cap, conceal + tree.get("enter", 0) + gain * cycle + grim_gain + fortune)  # (MECHR1: "enter")
+    if grim:  # (MISSING6, U96: Grim Bargain's alternate quality, Critical Hit Chance below maximum Darkness)
+        side_mods = side_mods + missing6.grim_crit(
+            build, name, conceal + tree.get("enter", 0) + gain * cycle + grim_gain + fortune, cap)
     skill_inc, inc_how = skill_damage_inc(build, stats) if tree["damage"] else (0.0, "")
     amb_f = ambush_damage_factor(tree["damage"], skill_inc)
     melee = "Melee" in types

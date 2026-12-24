@@ -720,6 +720,8 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
     ignite = None
     main_hits = next((h.rate for h in hitters if h.name == main.name), 0.0)
     if main_hits > 0 and counted:
+        from builder.search import missing6  # (U96: its alternate quality)
+
         gem_level = int(number(anvil.get("gemLevel")) or number(anvil.get("level")) or 20)
         anvil_t = anvil_threshold(gem_level)
         # (GEMR32, A67-440) PoB's own chance against the Anvil's threshold (MECHB67's useRates ailmentThreshold; the
@@ -733,7 +735,7 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
             c_boss = number(ig.get("IgniteChanceOnHit")) or number(ig.get("MainHand.IgniteChanceOnHit"))
             dur = number(got.get("IgniteDuration")) or number(ig.get("IgniteDuration")) or 4.0
             gained = build.call("setRates", index=group["index"], active=position,
-                                gainAs={"label": MOLTEN_SHOCKWAVE_SET, "percent": 100 * ANVIL_IGNITED_GAIN,
+                                gainAs={"label": MOLTEN_SHOCKWAVE_SET, "percent": 100 * ANVIL_IGNITED_GAIN + missing6.anvil_alternate(anvil),
                                         "types": ["Fire"]}).get("sets") or []
             wave_g = next((x for x in gained if x.get("label") == MOLTEN_SHOCKWAVE_SET), {})
             extra = number((wave_g.get("gainAs") or {}).get("Fire")) - number(wave_g.get("AverageDamage"))
@@ -5549,8 +5551,16 @@ def vipers_bite(build, main, stats: dict, scored: str | None, sets: list[dict],
             mods = [models.raw_mod("AilmentMagnitude", "MORE", 100 * (factor - 1), main.name, tag="GEMR12VipersBite",
                                    keywords=["Poison"])]
         value = f"Poison x{factor:.2f}, serpents +{added:,.1f} DPS (row: +{uses * share_row * each:,.1f})"
+    from builder.search import missing6, objective, packs  # (U96: its alternate quality, a second serpent on another target)
+
+    second = missing6.own_stat(build, VIPERS_BITE, missing6.VIPER_ALT) / 100 if build is not None and packs.is_mapping_build(
+        build) else 0.0
+    whole = objective.main_dps(stats) + uses * share * each
+    more = {missing6.PACK_TARGETS: second * uses * share * each / whole} if second > 0 and whole > 0 else {}
+    if more:
+        how += f"; {second:.0%} chance of a second serpent on another monster 2 m or more away (its alternate quality, map packs)"
     return mods, added, [{
-        "label": f"{VIPERS_BITE}: Necrotic Poison and the serpent*", "value": value, "confidence": "MEDIUM-LOW",
+        **more, "label": f"{VIPERS_BITE}: Necrotic Poison and the serpent*", "value": value, "confidence": "MEDIUM-LOW",
         "entry": VB_ENTRY, "basis": how + (f"; PoB scored the {scored} set" if scored else "")
         + ". 'Heavily Poisoned' is open (RESEARCH, 16 Dec): the cautious reading is the headline",
         "play": ("Stab the boss repeatedly: each stab keeps your Poisons as Necrotic (no limit); once the Poison on it is "

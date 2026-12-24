@@ -8909,6 +8909,12 @@ def opening_blow_frozen(lines: list[str], stats: dict) -> tuple[float, str]:
     hits = models.hits_per_second(models.at_main_share(stats))
     if "Freeze" in (stats.get("_consumes") or {}) and hits > 0:
         after = min(after, models.consumes_to_remove("Freeze", stats) / hits)
+    from builder.search import missing6
+
+    if (pack := number(stats.get(missing6.FULL_LIFE_FIGHT))) > 0:  # (MISSING6, U105: a map monster, by its first Hit)
+        up = missing6.after_the_first_hit(window, after, pack)
+        return up, (f"Opening Blows Freeze each map monster on its first Hit: {after:.2f} s, the rest of its Hits: {up:.0%}"
+                    ), max(after, 0.0), pack, 1
     # (REL10, patch 1.0.1: "The Winter's Bite unique dagger can now only cause a guaranteed freeze on each enemy once", an
     # OVERCOUNT from that patch on) one Freeze a boss: not each Hit of the window, nor again at a later Full-Life entry
     from builder.search import live_stats
@@ -9123,9 +9129,16 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
     if (not openers and models.hits_per_second(stats) > 0 and not own.get("cannot")
             and any(DAZE_FULL_LIFE_LINE.match(t.strip()) for t in lines)):  # (PARSE8: the item line, every Hit)
         openers = [f"{stats.get('_main_skill') or 'the main skill'} (Hits Daze enemies on full life)"]
-    opening = (opening_move_dazed(number((stats.get("_enemy_full_life") or (0.0,))[0]),
-                                  number(stats.get("_daze_fight_seconds")), duration, entries_of(stats))
-               if openers else (0.0, ""))
+    from builder.search import missing6
+
+    pack = number(stats.get(missing6.FULL_LIFE_FIGHT))
+    if openers and pack > 0:  # (MISSING6, U105: a map monster is Dazed by its first Hit, for the rest of them)
+        opening = (missing6.after_the_first_hit(number((stats.get("_enemy_full_life") or (0.0,))[0]), duration, pack),
+                   f"each map monster Dazed by its first Hit for {duration:g} s, a pack taking {pack:.1f} s")
+    else:
+        opening = (opening_move_dazed(number((stats.get("_enemy_full_life") or (0.0,))[0]),
+                                      number(stats.get("_daze_fight_seconds")), duration, entries_of(stats))
+                   if openers else (0.0, ""))
     if not found and not others and opening[0] <= 0:
         return 0.0, ""
     if own.get("cannot"):
@@ -13426,6 +13439,8 @@ def _enemy_full_life(lines: list[str], stats: dict) -> tuple[object, str]:
     if not found:
         return 0.0, ""
     share, how = found
+    if how.startswith("on a map"):  # (MISSING6, U105)
+        return _box(share, f"monsters on Full Life for {share:.0%} of your Hits ({how})")
     return _box(share, f"the boss on Full Life {share:.0%} of the fight ({how})")
 
 
@@ -18919,10 +18934,15 @@ class Conditions:
             return True
         if rules10.on() and any(OPENING_BLOW_TEXT.search(t) for t in texts):  # (R10 MECH146, 1.0.0 line 546)
             return True
+        from builder.search import flasks, missing6
+
+        if (missing6.FLICKER in gems or getattr(self, "main_skill", None) == missing6.FLICKER) and any(
+                flasks.ALT_QUALITY_LINE.match(t.strip()) for t in texts):  # (MISSING6, U96: its alternate quality)
+            return True
         known = self.build.ctx.gems
         return any((known.get(name) or {}).get("grantedEffectId") in ENEMY_FULL_LIFE_SUPPORTS for name in gems)
 
-    def _enemy_full_life(self, texts: list[str] | None = None) -> tuple[float, str]:
+    def _enemy_full_life(self, texts: list[str] | None = None, gems=()) -> tuple[float, str]:
         """(MECH97) (share of the fight's time the boss is on Full Life, how): enemy_full_life_share of the request
         boss's Energy Shield share and PoB's Full DPS with the box off over on (probed, the box put back after)."""
         from builder.search import bosses
@@ -18932,6 +18952,17 @@ class Conditions:
         texts = list(texts or []) if rules10.on() else []  # (the build's lines, from evidence)
         opening = (any(OPENING_BLOW_TEXT.search(t) for t in texts)
                    and not any(ENEMY_FULL_LIFE_TEXT.search(t) for t in texts))  # (OPENING_BLOW_TEXT's note)
+        from builder.search import missing6, packs
+
+        self.full_life_fight = 0.0
+        if packs.is_mapping_build(self.build):  # (MISSING6, U105: each monster of a pack is on Full Life for its first Hit)
+            known = getattr(self.build.ctx, "gems", None) or {}
+            readers = {(known.get(name) or {}).get("grantedEffectId") for name in gems or ()} & ENEMY_FULL_LIFE_SUPPORTS
+            share, how, self.full_life_fight = missing6.full_life_on_a_map(
+                self.build, opening, opening_blow_top(texts)[0] / OPENING_BLOW_UNIQUE_10,
+                only_over_time=readers == {"SupportIntenseAgonyPlayer"} and not opening and missing6.FLICKER not in (gems or ())
+                and not any(ENEMY_FULL_LIFE_TEXT.search(t) for t in texts))
+            return share, how
         if shield <= 0 and not opening:
             return 0.0, f"{boss} has no Energy Shield, so it's on Full Life only before your first hit: 0"
         saved = self.build.call("getConfig")["input"].get(ENEMY_FULL_LIFE_VAR)
@@ -20945,9 +20976,12 @@ class Conditions:
         if any(REVEAL_WEAKNESS.match(t.strip()) for t in texts):  # (MECH78, MC-1: its share of the fight's time)
             stats["_open_weakness"] = self._open_weakness(texts)
         if self._full_life_readers(texts, gem_types):  # (MECH97: the boss on Full Life while its shield goes)
+            from builder.search import missing6 as missing6_life
+
             stats[FULL_LIFE_ENTRIES_KEY] = full_life_entries(bosses.of({"_boss": getattr(getattr(getattr(
                 self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}).name)  # (PARSE8, R116 C2)
-            stats["_enemy_full_life"] = self._enemy_full_life(texts)
+            stats["_enemy_full_life"] = self._enemy_full_life(texts, gem_types)
+            stats[missing6_life.FULL_LIFE_FIGHT] = self.full_life_fight  # (MISSING6, U105: s a map pack takes; 0 on a boss)
             if any(OPENING_FREEZE_LINE.match(t.strip()) or models.OPENING_STUN_LINE.match(t.strip())
                    for t in texts):  # (PARSE8: every Frozen reader below sees it; PARSE15: the Opening Blow stun)
                 stats.setdefault("_daze_fight_seconds", self._daze_fight_seconds())

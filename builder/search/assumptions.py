@@ -17949,6 +17949,10 @@ class Assumptions:
             rupture_mods, rupture_notes = rupture_model(build, main)
             hand_mods, hand_notes = hand_mods + rupture_mods, hand_notes + rupture_notes + (
                 [] if parse8_lines.has_flame_lines(texts) else flame_note(build))  # (PARSE8: the Flames are counted)
+            alt_mods, alt_notes = missing6.alternates(  # (MISSING6, U96: Fire Trap, Pestilent Volley, Detonate)
+                build, main, build.call("stats", fields=["AreaOfEffectRadius", "ProjectileCount"]),
+                getattr(build, "engulf_up", None), build.groups(), forbidden)
+            hand_mods, hand_notes = hand_mods + alt_mods, hand_notes + alt_notes
             from builder.preview import knives  # (PREVIEW4, the same loan: several knives of a use on the boss)
 
             knife_stats = {**build.call("stats", fields=knives.FIELDS),
