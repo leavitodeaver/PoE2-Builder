@@ -36561,7 +36561,7 @@ STORM_TICKS = {"Thunderstorm": (0.35, 0.5), "Stormshroud": (0.35, 0.5)} if os.en
 # (MECHR65, an OVERCOUNT) {a storm another skill of its group makes: (the maker, its radius, its Limit)}: PoB scores
 # Stormshroud as a triggered child of Stormhunt on its hit timer all fight. It stands where you landed for its Duration (8 s, at
 # most 2 at once), so it counts for min(1, the maker's uses x its Duration) of the fight x the boss's stay in it, as
-# LINGER_STAY's storms. Its buff (30% more Electrocute buildup, 30% of Physical damage taken as Lightning) isn't read.
+# LINGER_STAY's storms. Its buff (30% more Electrocute buildup, 30% of Physical damage taken as Lightning): missing3.storm_buff.
 LINGER_CHILDREN = ({"Stormshroud": ("Stormhunt", "AreaOfEffectRadius", 2)}
                    if os.environ.get("POE2_LINGER_CHILDREN", "1") != "0" else {})
 

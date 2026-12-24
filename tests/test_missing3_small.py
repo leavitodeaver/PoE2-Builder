@@ -182,3 +182,73 @@ def test_cloak_of_darknesss_guard_joins_the_builds_other_guards(monkeypatch):
     assert guard == 440 and up == pytest.approx(0.5) and "22 Guard a Darkness" in row["basis"]
     assert rows([], present, monkeypatch) == {}  # (no Ambush in this build)
     assert rows([], {}, monkeypatch, cloak=(440.0, 1 / 8, 4.0, "x")) == {}  # (the buff gone since)
+
+
+# --- Stone Ward ----------------------------------------------------------------------------------------------------------
+def test_stone_ward_is_used_each_time_it_is_full(export, monkeypatch):
+    guard, rate, seconds, how = m3.stone_ward(772.0)
+    assert (guard, seconds) == (1158, 6) and rate == pytest.approx(1 / (1158 / (0.3 * 772) + 6)) and "full after 5.0 s" in how
+    assert m3.stone_ward(0.0)[1] == 0.0 and m3.stone_ward(1000.0, pct=35, cap=2000)[0] == 2000
+    # through event_guards: the boss's Physical Hits x the reduction PoB gives the build
+    from builder.search import boss_hits
+    monkeypatch.setattr(boss_hits, "land_share", lambda stats: 0.5)
+    monkeypatch.setattr(boss_hits, "type_shares", lambda name: {"Physical": 0.4})
+    hook = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    read = {"PhysicalEnemyDamage": 5000, "PhysicalDamageReduction": 60}
+    hook.build = SimpleNamespace(call=lambda name, **kw: read if name == "stats" else {"skills": []}, groups=lambda: [],
+                                 equipped={})
+    ((guard, up, row),) = hook.event_guards([], {"Life": 3000.0, "enemySkillTime": 1.0}, "Boneshatter", {"Stone Ward": {}}, None)
+    fill = 1158 / (0.3 * 5000 * 0.6 * 0.4 * 0.5)
+    assert guard == 1158 and up == pytest.approx(6 / (fill + 6))
+
+
+# --- Inner Rage ----------------------------------------------------------------------------------------------------------
+def test_inner_rage_turns_an_ambushs_darkness_into_rage(export):
+    build = SimpleNamespace(darkness_spent=(22.0, 0.2))
+    ((name, uses, amount, said),) = m3.inner_rage(build, "Boneshatter", ["Boneshatter", m3.INNER_RAGE])
+    assert (name, uses, amount) == ("Boneshatter", 0.2, 22.0) and "100% of the 22 Darkness" in said
+    assert len(m3.inner_rage_mods(build, "Boneshatter", [m3.INNER_RAGE])) == 1
+    for spent, gems in ((None, [m3.INNER_RAGE]), ((0.0, 0.2), [m3.INNER_RAGE]), ((22.0, 0.2), ["Brutality"])):
+        build.darkness_spent = spent
+        assert m3.inner_rage(build, "Boneshatter", gems) == [] and m3.inner_rage_mods(build, "Boneshatter", gems) == []
+    stats = {"Speed": 2.0, "HitChance": 100, "MaximumRage": 30, "_main_types": set()}
+    assert conditions.rage_held([], dict(stats))[0] == 0.0
+    held, basis = conditions.rage_held([], dict(stats, _inner_rage=[(name, uses, amount, said)]))
+    assert 0 < held <= 30 and "Inner Rage" in basis
+
+
+# --- Punch Through -------------------------------------------------------------------------------------------------------
+BOW = ["Projectile", "Attack"]
+
+
+def test_punch_through_makes_the_next_projectile_hit_stronger(export):
+    side = [("Armour Breaker", ["Punch Through"], 0.5)]  # (its Hits Knock Back)
+    (mod,), (note,) = m3.punch_through("Lightning Arrow", BOW, 2.0, side, [])
+    assert (mod["name"], mod["type"], mod["value"]) == ("Damage", "INC", pytest.approx(15 * 0.25))
+    assert mod["skill"] == "Lightning Arrow" and "25% of them" in note["basis"]
+    # more Knockbacks than hits: every hit, no more
+    assert m3.punch_through("Lightning Arrow", BOW, 0.2, side, [])[0][0]["value"] == pytest.approx(15)
+    # no Knockback, no uses, a Spell main, no such side skill: nothing
+    mods, (note,) = m3.punch_through("Lightning Arrow", BOW, 2.0, [("Boneshatter", ["Punch Through"], 0.5)], [])
+    assert mods == [] and "no source of Knockback" in note["basis"]
+    assert m3.punch_through("Lightning Arrow", BOW, 2.0, [("Armour Breaker", [], 0.0)], [])[0] == []
+    assert m3.punch_through("Spark", ["Projectile", "Spell"], 2.0, side, []) == ([], [])
+    assert m3.punch_through("Lightning Arrow", BOW, 2.0, [], []) == ([], [])
+    assert m3.knocks("Boneshatter", ["Punch Through", "Knockback"], [])[0] == 1.0
+
+
+def test_a_side_group_with_punch_through_counts_and_the_main_one_does_not(monkeypatch):
+    monkeypatch.setattr(assumptions, "group_uses", lambda build, name: (0.5, "chosen"))
+    groups = [group(1, "Lightning Arrow", "Punch Through"), group(2, "Armour Breaker", "Punch Through"), group(3, "Engage")]
+    build = SimpleNamespace(call=lambda name, **kw: {"groups": groups},
+                            ctx=SimpleNamespace(gems={"Punch Through": {"support": True}}))
+    assert assumptions.missing3_sides(build, SimpleNamespace(group=1)) == [("Armour Breaker", ["Punch Through"], 0.5)]
+
+
+# --- Stormshroud ---------------------------------------------------------------------------------------------------------
+def test_standing_in_the_storm_turns_physical_hits_to_lightning(export):
+    mods, (note,) = m3.storm_buff(0.5, "test")
+    assert {(m["name"], m["type"], m["value"]) for m in mods} == {
+        ("PhysicalDamageFromHitsTakenAsLightning", "BASE", 15.0), ("EnemyElectrocuteBuildup", "MORE", 15.0)}
+    assert "50% of the fight" in note["basis"]
+    assert m3.storm_buff(0.0, "") == ([], [])

@@ -1,0 +1,57 @@
+- id: model-missing3-punch-through
+  title: "Punch Through: Easy Target of 15% on Knockback, on the next Projectile Attack Hit"
+  kind: model
+  model: punch_through
+  match: '^$'
+  stats: ["apply_attack_projectile_weakness_%_on_knockback"]
+  skill: [Punch Through]
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U45, an UNDERCOUNT: only the pre-1.0 stat, 3% a metre, was known, and it counted as nothing). A
+    Melee side skill it supports, at its own uses a second and its own chance to Knock Back, against a Projectile Attack main's
+    hits a second: 15% increased Hit Damage on min(1, Knockbacks / hits) of them. A boss is taken as Knocked Back like any
+    target (MEDIUM). The main skill Melee and a side skill's Projectile Hits: not read.
+  sources: ["builder/search/missing3.py (punch_through, knocks)", "KeywordPopups EasyTargetDebuff, 27643583"]
+  status: proposed
+- id: model-missing3-stormshroud
+  title: "Stormshroud: 30% of Physical Hits taken as Lightning and 30% more Electrocute buildup while you stand in it"
+  kind: model
+  model: storm_buff
+  match: '^$'
+  stats: ["hit_damage_electrocute_multiplier_+%_final_granted_while_within_stormshroud"]
+  skill: [Stormshroud]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U44, an UNDERCOUNT). Both parts at the share of the fight you stand in the storm: Stormhunt's real
+    uses x its 8 s, x the share the boss (and you with it) stays there (Assumptions.linger_child, MECHR65).
+  sources: ["builder/search/missing3.py (storm_buff)", "GrantedEffectStatSets StormshroudPlayer, 27643583"]
+  status: proposed
+- id: model-missing3-inner-rage
+  title: "Inner Rage: Rage equal to 100% of the Darkness the supported skill consumes"
+  kind: model
+  model: inner_rage
+  match: '^$'
+  stats: ["support_deaths_fury_gain_x%_of_darkness_consumed_as_rage"]
+  skill: [Inner Rage]
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U24, an UNDERCOUNT). The main skill's Ambushes (stealth.ambush_model: the Darkness each consumes and
+    how often) each grant that much Rage, at most the maximum; no Ambush: 0. PoB's CanGainRage is set with it.
+  sources: ["builder/search/missing3.py (inner_rage)", "GrantedEffectStatSets SupportDeathsFuryPlayer, 27643583"]
+  status: proposed
+- id: model-missing3-guard-rows
+  title: "Defensive Stance, Cloak of Darkness and Stone Ward: their Guard among the build's Guard sources"
+  kind: model
+  model: stance_and_cloak_guards
+  match: '^$'
+  stats: ["gain_X_guard_on_entering_readied_stance", "gain_%_of_maximum_life_as_guard_on_entering_readied_stance",
+          "skill_buff_grants_gain_X_guard_per_darkness_consumed", "stone_ward_maximum_stored_mitigated_physical_damage"]
+  skill: [Defensive Stance, Cloak of Darkness, Stone Ward]
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U21, U29, U30). Defensive Stance: 5% of maximum Life + 100 (level 20) for 4 s at each real entry to
+    Ready Stance. Cloak of Darkness: 22 a Darkness (level 20) each Ambush consumes, for 4 s. Stone Ward: 30% of the Physical
+    damage your reduction prevents, up to 1,158 (level 20), used each time it is full, for 6 s. Up all fight: in the defences;
+    part-time: a row (the manager's Guard rulings, recovery.event_guard).
+  sources: ["builder/search/missing3.py", "builder/search/assumptions.py (stance_and_cloak_guards)"]
+  status: proposed

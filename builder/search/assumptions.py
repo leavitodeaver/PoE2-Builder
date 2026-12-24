@@ -2867,6 +2867,22 @@ def group_uses(build: Build, gem: str) -> tuple[float, str] | None:
     return uses, how
 
 
+def missing3_sides(build: Build, main: models.Skill) -> list[tuple[str, list[str], float]]:
+    """(MISSING3 U45) [(skill, its supports, uses a second)] of the enabled groups beside the main one that Punch Through
+    supports (missing3.punch_through)."""
+    from builder.search import missing3
+
+    out = []
+    gems = getattr(build.ctx, "all_gems", None) or getattr(build.ctx, "gems", None) or {}
+    for g in build.call("groups")["groups"]:
+        held = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+        if g.get("enabled") is False or g.get("index") == main.group or missing3.PUNCH_THROUGH not in held:
+            continue
+        supports = [n for n in held if (gems.get(n) or {}).get("support")]
+        out += [(n, supports, (group_uses(build, n) or (0.0, ""))[0]) for n in held if n not in supports][:1]
+    return out
+
+
 def temporal_rift_uses(build: Build) -> tuple[float, str] | None:
     """(Temporal Rift's uses a second, how), None without it: its group's rate (on its cooldown, else the search's chosen
     press rate, else 0). Phased Form's clearing (phased_form_kept) and the pools' reset (recovery.rift_income, MECHC29)."""
@@ -14314,6 +14330,15 @@ class Assumptions:
                 [e["text"] for e in source_lines], kb_stats, kb_level, push_rate=kb_rate)
             hand_mods, hand_notes = hand_mods + kb_mods, hand_notes + kb_notes
             hit_cut(build, kb_mods, main.name)
+        punch_sides = missing3_sides(build, main) if main is not None else []  # (MISSING3 U45: Punch Through)
+        if punch_sides:
+            from builder.search import missing3
+
+            punch_stats = {**build.call("stats", fields=["Speed", "HitChance"]), "_main_share": main_time_share(build, main)}
+            punch_mods, punch_notes = missing3.punch_through(
+                main.name, skill_types_of(build.ctx, main.name), models.hits_per_second(models.at_main_share(punch_stats)),
+                punch_sides, [e["text"] for e in source_lines], forbidden)
+            hand_mods, hand_notes = hand_mods + punch_mods, hand_notes + punch_notes
         if main is not None and main.name == models.MOLTEN_BLAST:  # (COV78, R101-81: its dual-wield rows; PoB's headline)
             dual = bool(build.call("stats", fields=["Flag:Condition:DualWielding"]).get("Flag:Condition:DualWielding"))
             hand_notes = hand_notes + models.molten_blast_dual_note(main, dual)
@@ -17723,6 +17748,7 @@ class Assumptions:
 
             build.ambush_share = (0.0, "")  # (MECHR1: ambush_model sets the main skill's Ambush share)
             build.cloak_guard = None  # (MISSING3 U30: ambush_model sets Cloak of Darkness's Guard an Ambush)
+            build.darkness_spent = None  # (MISSING3 U24: and the Darkness its Ambushes consume, for Inner Rage)
             build.ambush_hit = None  # (MECHR2, AUDIT98 404u NIT: not last pass's on ambush_model's early returns)
             ambush_stats = {**stats, **build.call("stats", fields=["Speed", "HitChance"])}
             if getattr(build, "objective", None) is not None:
@@ -21136,6 +21162,10 @@ class Assumptions:
         mods = mods + gemr5_sr.bloodthirst_mods(self.build)  # (R10 GEMR5: Bloodthirst's Rage reaches PoB's damage)
         from builder.search import missing3  # (U23: "Warcries grant N Rage" on an item: that Rage reaches it too)
         mods = mods + missing3.warcry_rage_mods(texts, [s.name for s in skills], getattr(self.build.ctx, "gems", None) or {})
+        mods = mods + missing3.inner_rage_mods(self.build, main, [g["name"] for g in (self.build.main_group() or {}).get("gems") or []
+                                                                  if g.get("enabled", True)])  # (U24: Inner Rage)
+        shroud_mods, shroud_notes = missing3.storm_buff(*(getattr(self.build, "storm_inside", None) or (0.0, "")))  # (U44)
+        mods, notes = mods + shroud_mods, notes + shroud_notes
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         from builder.search import r10_mechc2  # (R10 MECHCB2 block: Blood Reservoir, 1.0.0 line 749; after the income)
@@ -22694,12 +22724,14 @@ class Assumptions:
                 f"{pct / 100 * es:,.0f} Guard; on full: "
                 "none); the cap 200% of " + ("maximum Energy Shield (its own line)" if on_es else "maximum Life"),
                 True, expiry, share=below))
-        return out + self.stance_and_cloak_guards(groups, main, stats, present, texts, guard_pool, life, expiry)
+        return out + self.stance_and_cloak_guards(groups, main, stats, present, texts, guard_pool, life, expiry, boss)
 
     def stance_and_cloak_guards(self, groups: list[dict], main: str | None, stats: dict, present: dict, texts: list[str],
-                                guard_pool: float, life: float, expiry: float) -> list[tuple[float, float, dict]]:
-        """(MISSING3 U29, U30) event_guards' rows for Defensive Stance (each entry to Ready Stance with a supported skill, at
-        what the build gets of it: entering_uses) and Cloak of Darkness (each Ambush's Darkness: stealth.ambush_model)."""
+                                guard_pool: float, life: float, expiry: float, boss: str | None = None
+                                ) -> list[tuple[float, float, dict]]:
+        """(MISSING3 U21, U29, U30) event_guards' rows for Defensive Stance (each entry to Ready Stance with a supported skill,
+        at what the build gets of it: entering_uses), Stone Ward (the Physical damage the build's reduction prevents) and
+        Cloak of Darkness (each Ambush's Darkness: stealth.ambush_model)."""
         from types import SimpleNamespace
 
         from builder.search import missing3, recovery
@@ -22712,6 +22744,19 @@ class Assumptions:
                 f"{missing3.DEFENSIVE_STANCE} ({name})", amount, uses, seconds, texts, guard_pool,
                 f"{said} each time {name} enters Ready Stance ({how or 'not used'}; an entry while the stance is already up "
                 "taken as one, UNVERIFIED)", True, expiry))
+        if missing3.STONE_WARD in present:  # (U21: Titanrot Cataphract)
+            from builder.search import boss_hits
+
+            hit = {**stats, **self.build.call("stats", fields=["PhysicalEnemyDamage", "PhysicalDamageReduction"]), "_boss": boss}
+            landed = boss_hits.land_share(hit) / (number(hit.get("enemySkillTime")) or 0.7)
+            prevented = (number(hit.get("PhysicalEnemyDamage")) * min(max(number(hit.get("PhysicalDamageReduction")), 0.0), 100)
+                         / 100 * boss_hits.type_shares(boss_hits.boss_name(hit)).get("Physical", 0.0) * landed)
+            own = next((s.get("levelStats") or {} for s in self.build.call(
+                "activeSkills", levelStats=[missing3.STONE_WARD])["skills"]
+                if s.get("name") == missing3.STONE_WARD and not s.get("disabled")), {})
+            amount, rate, seconds, how = missing3.stone_ward(prevented, number(own.get(missing3.STONE_PCT)),
+                                                             number(own.get(missing3.STONE_CAP)))
+            out.append(recovery.event_guard(missing3.STONE_WARD, amount, rate, seconds, texts, guard_pool, how, True, expiry))
         cloak = getattr(self.build, "cloak_guard", None)
         if cloak and "Cloak of Darkness" in present:
             amount, rate, seconds, how = cloak
@@ -31176,6 +31221,7 @@ class Assumptions:
         too: up for its maker's uses x its Duration; and each storm's bolts at their own tick (models.STORM_TICKS)."""
         from builder.search import bosses  # (as Assumptions' boss readers import it)
         build = self.build
+        build.storm_inside = None  # (MISSING3 U44: linger_child sets the share of the fight you stand in a Stormshroud)
         objective = getattr(build, "objective", None)
         presses = getattr(build, "linger_presses", None) or {}
         if objective is None or not getattr(objective, "full", False):
@@ -31265,13 +31311,15 @@ class Assumptions:
         stay, fixed, how = models.linger_stay(stats, radius, duration, uses, limit)
         tick, tick_how = models.storm_tick_share(name, number(child.get("time")))
         scale = up * stay * tick
+        if name == "Stormshroud":  # (MISSING3 U44: missing3.storm_buff, a round behind; you walk off with the boss)
+            build.storm_inside = (up * stay, f"up {up:.0%} of it, the boss and you still there {stay:.0%} of that")
         objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * scale
         return [{"label": f"{name}: the storm {maker} makes*", "value": f"x{scale:.3f}", "confidence": "LOW-MEDIUM",
                  "basis": (f"PoB scores {name} on its hit timer all fight. {maker} makes one a use, {uses:.3f} a second "
                            f"(every release Perfect), each lasting {duration:.2f} s where you landed: up {up:.0%} of the "
                            f"fight; the boss inside its {radius:.2f} m {how or 'all of it (no radius read)'}: x{stay:.3f} "
                            f"(every move its mean length x{fixed:.3f})" + (f"; {tick_how}" if tick_how else "")
-                           + ". Not counted: its more Electrocute buildup and Physical damage taken as Lightning"),
+                           + ". Its buff on you: the row 'Stormshroud: standing in the storm'"),
                  "play": f"Release {maker} with Perfect Timing on the boss each {duration:.0f} s, again when it walks off."}]
 
     def press_mana(self, main: models.Skill | None, found: list | None = None,

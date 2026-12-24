@@ -228,3 +228,126 @@ SHARDS = {"Shard of Winter": 1.3, "Arohongui's Bloodmoon": 1.3}  # {skill: its h
 def shard_impacts(speed: float, share: float, hover: float) -> float:
     """Impacts a second of a shard cast at `speed` for `share` of the player's time: a cast, its hover, one impact."""
     return max(share, 0.0) / (1 / speed + max(hover, 0.0)) if speed > 0 else 0.0
+
+
+# --- Inner Rage: "Supported Skills grant Rage equal to 100% of Darkness Consumed" (U24; an UNDERCOUNT) --------------------
+# support_deaths_fury_gain_x%_of_darkness_consumed_as_rage 100 (SupportDeathsFuryPlayer; "Supports Attacks"). The Darkness is
+# the main skill's own Ambushes' (stealth.ambush_model publishes build.darkness_spent, read a round behind); none: 0.
+INNER_RAGE, INNER_RAGE_SET = "Inner Rage", "SupportDeathsFuryPlayer"
+INNER_RAGE_TAG = "MISSING3InnerRage"
+
+
+def inner_rage(build: Any, main: str | None, main_gems: Iterable[str]) -> list[tuple[str, float, float, str]]:
+    """[(the main skill, its Ambushes a second, the Rage each grants, how)], as conditions' roar rows; [] without both."""
+    spent = getattr(build, "darkness_spent", None)
+    if not main or INNER_RAGE not in set(main_gems) or not spent or spent[0] <= 0 or spent[1] <= 0:
+        return []
+    pct = live_stats.value(INNER_RAGE_SET, "support_deaths_fury_gain_x%_of_darkness_consumed_as_rage", 100.0)
+    return [(main, spent[1], spent[0] * pct / 100,
+             f"{INNER_RAGE}: {pct:g}% of the {spent[0]:.3g} Darkness each Ambush consumes, {spent[1]:.3f} Ambushes/s")]
+
+
+def inner_rage_mods(build: Any, main: str | None, main_gems: Iterable[str]) -> list[dict]:
+    """[PoB's Condition:CanGainRage] while inner_rage grants any (PoB needs it before Rage held reaches the damage)."""
+    from builder.search import models
+
+    return [models.raw_mod("Condition:CanGainRage", "FLAG", 1, tag=INNER_RAGE_TAG)] if inner_rage(build, main, main_gems) else []
+
+
+# --- Punch Through: "Supported Skills apply Easy Target on Knockback", 15% (U45; an UNDERCOUNT) ---------------------------
+# apply_attack_projectile_weakness_%_on_knockback 15 (SupportPunchThroughPlayer; before 1.0 it was 3% a metre of Knockback,
+# counted as nothing: ledger gem71-punch-through-easy-target). KeywordPopups EasyTargetDebuff: the next Projectile Attack Hit
+# against the target deals increased Damage, and the debuff is consumed. So: a Melee side skill it supports, used K times a
+# second, each Hit knocking back at that skill's chance, against a Projectile Attack main's H hits a second: 15% increased Hit
+# Damage on min(1, K / H) of them. A boss is taken as Knocked Back like any target (MEDIUM: knockback_model reads it so; a
+# shorter push is still a Knockback). The other way round (the main Melee, a side skill's Projectile Hits) isn't read, said.
+PUNCH_THROUGH, PUNCH_SET, PUNCH_ENTRY = "Punch Through", "SupportPunchThroughPlayer", "model-missing3-punch-through"
+KNOCKS_BACK = {  # {Melee Attack whose own Hits Knock Back (global_knockback): its stat set}
+    "Armour Breaker": "ArmourBreakerPlayer", "Engage": "EngagePlayer", "Wind Blast": "GaleStrikePlayer",
+    "Siphoning Strike": "SiphoningStrikePlayer", "Whirling Slash": "WhirlingSlashPlayer", "Wing Blast": "WingBlastPlayer"}
+
+
+def knocks(skill: str, supports: Iterable[str], texts: Iterable[str]) -> tuple[float, str]:
+    """(the chance a Hit of a side skill Knocks Back, why): its own flag, a Knockback support, else your items' lines."""
+    from builder.search import models
+
+    if skill in KNOCKS_BACK and live_stats.flag(KNOCKS_BACK[skill], "global_knockback", True):
+        return 1.0, f"{skill}'s Hits Knock Back"
+    if "Knockback" in set(supports):
+        return 1.0, "its Knockback support"
+    chance, said = models.knockback_chance(0.0, texts)
+    return chance, "; ".join(said) or "no source of Knockback"
+
+
+def punch_through(main: str, types: Iterable[str], hits: float, sides: Iterable[tuple[str, list[str], float]],
+                  texts: list[str], forbidden: Iterable[str] = ()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a Projectile Attack `main` landing `hits` a second; `sides`: [(skill, its supports, uses a second)]
+    of the other groups Punch Through supports."""
+    from builder.search import models
+
+    sides = list(sides)
+    if not sides or PUNCH_ENTRY in set(forbidden) or not {"Projectile", "Attack"} <= set(types):
+        return [], []
+    size = live_stats.value(PUNCH_SET, "apply_attack_projectile_weakness_%_on_knockback", 15.0)
+    pushes, parts = 0.0, []
+    for skill, supports, uses in sides:
+        chance, why = knocks(skill, supports, texts)
+        pushes += max(uses, 0.0) * chance
+        parts.append(f"{skill} {uses:.3f} uses/s x {chance:.0%} ({why})")
+    share = min(1.0, pushes / hits) if hits > 0 else 0.0
+    mods = [models.raw_mod("Damage", "INC", size * share, skill=main, mod_flags=["Hit"])] if share > 0 else []
+    return mods, [{
+        "label": f"{PUNCH_THROUGH}: Easy Target on the boss*", "value": f"{size * share:.1f}% increased Hit Damage",
+        "confidence": "MEDIUM", "entry": PUNCH_ENTRY,
+        "basis": (f"each Knockback makes the next Projectile Attack Hit deal {size:g}% increased Damage: " + "; ".join(parts)
+                  + f" = {pushes:.3f} a second against {main}'s {hits:.2f} hits/s: {share:.0%} of them (a boss is Knocked Back "
+                  "like any target, MEDIUM)"),
+        "play": f"Hit the boss with {', '.join(s for s, *_ in sides)} between shots: without it 0%, with it "
+                f"{size * share:.1f}% increased Hit Damage on average" if share > 0 else ""}]
+
+
+# --- Stone Ward (Titanrot Cataphract; U21; an UNDERCOUNT, a row) ---------------------------------------------------------
+# "While active, stores a portion of Physical Damage you prevent from Hits you take. Using this skill ... grant[s] Guard":
+# stone_ward_gains_%_of_mitigated_physical_damage_as_guard 30, stone_ward_maximum_stored_mitigated_physical_damage 1158 at
+# level 20; Guard for 6 s (stone_ward_guard_duration_ms), and none is stored while that Guard is up. The most Guard over a
+# fight comes from using it once full: a cycle is the time to fill it + 6 s.
+STONE_WARD, STONE_SET, STONE_ACTIVE = "Stone Ward", "StoneWardPlayer", "StoneWardActivePlayer"
+STONE_PCT, STONE_CAP = "stone_ward_gains_%_of_mitigated_physical_damage_as_guard", "stone_ward_maximum_stored_mitigated_physical_damage"
+
+
+def stone_ward(prevented: float, pct: float = 0.0, cap: float = 0.0) -> tuple[float, float, float, str]:
+    """(Guard a use, uses a second, its seconds, how) from `prevented` Physical damage a second; `pct` / `cap`: the build's
+    own copy's (quality, level), else the level 20 ones."""
+    pct = pct or live_stats.value(STONE_SET, STONE_PCT, 30.0)
+    cap = cap or live_stats.value(STONE_SET, STONE_CAP, 1158.0, 20)
+    seconds = live_stats.value(STONE_ACTIVE, "stone_ward_guard_duration_ms", 6000.0) / 1000
+    if prevented <= 0:
+        return cap, 0.0, seconds, "no Physical damage prevented from the boss's Hits: nothing stored"
+    fill = cap / (pct / 100 * prevented)
+    return cap, 1 / (fill + seconds), seconds, (f"{pct:g}% of the {prevented:,.0f} Physical damage a second you prevent, up to "
+                                                f"{cap:,.0f}: full after {fill:.1f} s, none stored while the Guard is up; "
+                                                "used each time it is full")
+
+
+# --- Stormshroud's buff while you stand in the storm (Zalatl's Ire's Stormhunt; U44; an UNDERCOUNT) -----------------------
+# StormshroudPlayer: physical_damage_taken_%_as_lightning 30 ("of Physical damage from Hits taken as Lightning damage"),
+# hit_damage_electrocute_multiplier_+%_final_granted_while_within_stormshroud 30. The storm stands where you landed: you are in
+# it while it is up and the boss hasn't walked off with you after it (Assumptions.linger_child's own two shares).
+SHROUD_SET, SHROUD_TAG = "StormshroudPlayer", "model-missing3-stormshroud"
+
+
+def storm_buff(share: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): both parts at the `share` of the fight you stand in the storm."""
+    from builder.search import models
+
+    share = min(max(share, 0.0), 1.0)
+    if share <= 0:
+        return [], []
+    taken = live_stats.value(SHROUD_SET, "physical_damage_taken_%_as_lightning", 30.0) * share
+    build_up = live_stats.value(SHROUD_SET, "hit_damage_electrocute_multiplier_+%_final_granted_while_within_stormshroud", 30.0) * share
+    return [models.raw_mod("PhysicalDamageFromHitsTakenAsLightning", "BASE", taken, tag=SHROUD_TAG),
+            models.raw_mod("EnemyElectrocuteBuildup", "MORE", build_up, tag=SHROUD_TAG)], [{
+                "label": "Stormshroud: standing in the storm*", "entry": SHROUD_TAG, "confidence": "LOW-MEDIUM",
+                "value": f"{taken:.0f}% of Physical Hits taken as Lightning, {build_up:.0f}% more Electrocute buildup",
+                "basis": f"30% each while you stand in it, {share:.0%} of the fight: {how}",
+                "play": "Fight from inside the storm: without it 0%, with it 30% while you stand there"}]

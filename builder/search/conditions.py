@@ -5844,7 +5844,8 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     for name, uses, amount, said in stats.get("_raging_cry") or ():  # (MECHC43: Raging Cry, RAGING_CRY_STAT's note)
         gain, events = gain + uses * amount, events + uses
         how.append(f"{name}{missing3.cry_with(said)} ({amount:g} Rage a use, {said}; {uses:.3f} uses/s)")
-    for name, uses, amount, said in stats.get("_roar_rage") or ():  # (MECHC87: ROAR_RAGE's note)
+    for name, uses, amount, said in (*(stats.get("_roar_rage") or ()),  # (MECHC87: ROAR_RAGE's note)
+                                     *(stats.get("_inner_rage") or ())):  # (MISSING3 U24: Inner Rage's Ambushes)
         top = number(stats.get("MaximumRage"))
         kept = min(amount, top) if top > 0 else amount  # (a roar past the maximum wastes the rest)
         gain, events = gain + uses * kept, events + uses
@@ -20842,6 +20843,11 @@ class Conditions:
             self.build.boosted_intimidate = boosted_intimidate_up(texts, stats)
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
+            if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
+                stats["MaximumRage"] = models.RAGE_MAXIMUM
+        from builder.search import missing3 as missing3_rage  # (MISSING3 U24: Inner Rage's Rage from consumed Darkness)
+        if inner := missing3_rage.inner_rage(self.build, self.main_skill, main_gems):
+            stats["_inner_rage"] = inner
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
                 stats["MaximumRage"] = models.RAGE_MAXIMUM
         from builder.search import r10_gemr1 as gemr5_bt  # (R10 GEMR5: Bloodthirst's Rage on hits vs the Bleeding boss)
