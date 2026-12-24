@@ -1348,6 +1348,9 @@ def coursing(build: Any, parts: list[dict], drenched: float, how: str, near: Any
 # the line, nothing read it). The buffs: KeywordPopups SpiritOfThe<beast>PossessedPlayer, the same on 27491293 and 27643583 (the
 # Fox's row is marked DNT-UNUSED there and no charm line names it); "Players can only be possessed by one Spirit at a time".
 # NOT read, an UNDERCOUNT: the beasts each Spirit sends now and then, and the Wolf's Armour Break.
+# PoB reads nothing of the Ox's Slowing Potency and the bridge stops on such a line (TRAIN193A, real PoB, 24 Dec: a CRASH of every build
+# with Pragmatism and Rite of Passage), so it is no mod: ox_slow_texts hands it to our own readers, through assumptions.charm_slow_texts.
+OX_SLOW = "1% reduced Slowing Potency of Debuffs on You"
 _FAST = (("1% increased Skill Speed", 10.0), ("1% increased Movement Speed", 5.0))
 SPIRITS: dict[str, tuple[tuple[str, float], ...]] = {
     "Owl": (("1% increased Energy Shield Recharge Rate", 25.0), ("1% increased Damage", 30.0),
@@ -1360,7 +1363,7 @@ SPIRITS: dict[str, tuple[tuple[str, float], ...]] = {
              ("1% increased Stun Buildup", 60.0), ("1% reduced Damage taken", 8.0)),
     "Boar": (("Gain 1% of Damage as Extra Physical Damage", 20.0), ("1% increased Magnitude of Bleeding you inflict", 50.0),
              ("1% reduced Damage taken", 8.0)),
-    "Ox": (("1% reduced Slowing Potency of Debuffs on You", 50.0), ("1% increased Elemental Ailment Threshold", 60.0),
+    "Ox": ((OX_SLOW, 50.0), ("1% increased Elemental Ailment Threshold", 60.0),
            ("1% increased Armour", 60.0), ("1% reduced Damage taken", 8.0)),
     "Wolf": _FAST,
     "Stag": (("+1% to all Maximum Elemental Resistances", 3.0), *_FAST, ("Gain 1% of Damage as Extra Lightning Damage", 20.0)),
@@ -1381,12 +1384,12 @@ def spirit_shares(timed: list[tuple[str | None, float]], always: bool) -> dict[s
     return {k: v / max(total, 1.0) for k, v in out.items() if v > 0}
 
 
-def possessed(build: Any, texts: list[str], forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) of the Spirits your charms put in you, each at its share of the time."""
+def possessed_by(build: Any, texts: list[str], forbidden=frozenset()) -> tuple[dict[str, float], bool, list[str]] | None:
+    """({Spirit: its share of the time}, whether a random one is always in you, how); None with no such line."""
     from builder.search import flasks, models
 
     if not rules10.on() or POSSESSED_ENTRY in forbidden or any(models.BOAR_LINE.match(str(t).strip()) for t in texts):
-        return [], []  # (Edyrn's Tusks holds the Boar all the time: parse15-spirit-of-the-boar-possessed)
+        return None  # (Edyrn's Tusks holds the Boar all the time: parse15-spirit-of-the-boar-possessed)
     always = any(POSSESSED_ALWAYS.match(str(t).strip()) for t in texts)
     worn = [o for slot in flasks.CHARM_SLOTS if (o := (getattr(build, "equipped", None) or {}).get(slot)) is not None]
     lines = [(o, m) for o in worn for t in (o.raw or "").splitlines() if (m := POSSESSED.match(t.strip()))]
@@ -1401,10 +1404,25 @@ def possessed(build: Any, texts: list[str], forbidden=frozenset()) -> tuple[list
                 continue
             timed.append((name, min(uses * float(m.group(2)), 1.0)))
             how.append(f"{option.name}: {uses:.3f} uses a second ({why}) x {float(m.group(2)):g} s")
-    if not always and not timed:
+    return (spirit_shares(timed, always), always, how) if always or timed else None
+
+
+def ox_slow_texts(build: Any, texts: list[str], forbidden=frozenset()) -> list[str]:
+    """The build's lines, with the Ox's Slowing Potency as a plain line at the Ox's share of the time (OX_SLOW)."""
+    found = possessed_by(build, texts, forbidden)
+    pct = dict(SPIRITS["Ox"])[OX_SLOW] * (found[0].get("Ox", 0.0) if found else 0.0)
+    return [*texts, OX_SLOW.replace("1%", f"{pct:.2f}%", 1)] if pct >= 0.01 else texts
+
+
+def possessed(build: Any, texts: list[str], forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the Spirits your charms put in you, each at its share of the time."""
+    from builder.search import models
+
+    found = possessed_by(build, texts, forbidden)
+    if found is None:
         return [], []
-    shares = spirit_shares(timed, always)
-    mods = [models.line(text, value * share) for name, share in shares.items() for text, value in SPIRITS[name]]
+    shares, always, how = found
+    mods = [models.line(text, value * share) for name, share in shares.items() for text, value in SPIRITS[name] if text != OX_SLOW]
     said = ", ".join(f"{k} {v:.0%}" for k, v in sorted(shares.items(), key=lambda kv: -kv[1])) or "never"
     beasts = "; ".join(f"the {k}: " + ", ".join(t.replace("1%", f"{v:g}%", 1) for t, v in SPIRITS[k]) for k in shares)
     return mods, [{

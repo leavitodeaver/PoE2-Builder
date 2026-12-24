@@ -1023,6 +1023,41 @@ def test_rite_of_passage_gives_its_spirit_on_a_map_and_pragmatism_a_random_one_a
     assert m6.possessed(FakeBuild(equipped={}), [wild], {m6.POSSESSED_ENTRY}) == ([], [])
 
 
+def test_the_oxs_slowing_potency_goes_to_our_own_readers_not_to_pob():
+    """(TRAIN193A, real PoB: the bridge stopped every build with Pragmatism and Rite of Passage on this line.)"""
+    from builder.search import assumptions, recovery
+
+    wild, build = "You are Possessed by random Azmeri Spirits, changing every 20 seconds", FakeBuild(equipped={})
+    mods, notes = m6.possessed(build, [wild])
+    assert not [m for m in mods if "Slowing Potency" in m.get("line", "")]
+    assert "50% reduced Slowing Potency" in notes[0]["basis"]
+    texts, how = assumptions.charm_slow_texts(build, [wild])
+    (hit,) = [m for t in texts if (m := recovery.SLOW_POTENCY.match(t))]
+    assert float(hit.group(1)) == pytest.approx(50 / 9, abs=0.01) and hit.group(2) == "reduced" and how == ""
+    assert assumptions.charm_slow_texts(build, [wild], {m6.POSSESSED_ENTRY})[0] == [wild]
+    assert assumptions.charm_slow_texts(build, ["12% increased Damage"]) == (["12% increased Damage"], "")
+
+
+def test_pob_reads_every_spirit_line_we_hand_it():
+    """Each buff's wording in PoB's own cache, at any number: read whole (nothing left over). The Ox's Slowing Potency isn't. Two have
+    no row there: PoB's parser takes them as they come (TRAIN193A gave each line to the real engine, 24 Dec: both read)."""
+    import re
+
+    from builder.ledger.coverage import POB_SRC
+
+    cache = (POB_SRC / "Data" / "ModCache.lua").read_text(encoding="utf-8")
+    unread, no_row = set(), set()
+    for text in {t for buffs in m6.SPIRITS.values() for t, _ in buffs}:
+        shape = re.escape(text).replace("1%", r"\d+(?:\.\d+)?%", 1)
+        rows = re.findall(r'^c\["' + shape + r'"\]=(.*)$', cache, re.M)
+        if not rows:
+            no_row.add(text)
+        elif not any(row.startswith("{{[1]=") and row.endswith(",nil}") for row in rows):
+            unread.add(text)
+    assert unread == {m6.OX_SLOW}
+    assert no_row == {"1% increased Life Regeneration Rate", "1% reduced Damage taken"}
+
+
 # --- U92: projectiles that miss a lone boss ---------------------------------------------------------------------------------------
 CLEAR = {"Speed": 1.0, "ProjectileCount": 2.0, "PierceCount": 1.0, "ChainMax": 0.0, "ForkCountMax": 0.0, "AreaOfEffectRadius": 10.0}
 

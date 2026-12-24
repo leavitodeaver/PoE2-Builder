@@ -818,6 +818,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     skill_inc, inc_how = skill_damage_inc(build, stats) if tree["damage"] else (0.0, "")
     amb_f = ambush_damage_factor(tree["damage"], skill_inc)
     melee = "Melee" in types
+    if grim:  # (MISSING6, U96: Grim Bargain's alternate quality, Critical Hit Chance below maximum Darkness)
+        brk_mods = brk_mods + missing6.grim_crit(
+            build, name, conceal + tree.get("enter", 0) + gain * cycle + grim_gain + fortune, cap)
     # (R10 NEWD5, AUDIT75 A67-119: NEWD4's note here was wrong) Dissimulation / Deceptive Coin are MAIN-TREE notables in
     # GGG's tree export 73854d1 (5207 / 19206), not Infiltrator nodes: the limit is read by meaning (shade_limit)
     limit, limit_how = shade_limit(build)
@@ -871,9 +874,6 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     side_mods, side_notes = brk_mods + side_mods, brk_notes + side_notes  # (R10 NEWS4: stealth_side's rows too)
     spent_mods, spent_notes = darkness_spent_lines(side_texts, darkness, cycle)  # (MECHR20: Commandments of Silence)
     side_mods, side_notes = side_mods + spent_mods, side_notes + spent_notes
-    if grim:  # (MISSING6, U96: Grim Bargain's alternate quality, Critical Hit Chance below maximum Darkness)
-        side_mods = side_mods + missing6.grim_crit(
-            build, name, conceal + tree.get("enter", 0) + gain * cycle + grim_gain + fortune, cap)
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
         share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0

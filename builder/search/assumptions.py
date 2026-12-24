@@ -2364,12 +2364,13 @@ def charm_stats(build: Build) -> dict:
     return {"_charm_charges": spent, "_charm_basis": basis}
 
 
-def charm_slow_texts(build: Build, texts: list[str]) -> tuple[list[str], str]:
+def charm_slow_texts(build: Build, texts: list[str], forbidden=frozenset()) -> tuple[list[str], str]:
     """(MECHC95: recovery.CHARM_SLOW_POTENCY's note) (the build's lines with "... Slowing Potency of Debuffs on You if you've
     used a Charm Recently" scaled by the share of the fight with a charm used in the past 4 s, how); unchanged without
-    such a line."""
+    such a line. (MISSING6) The Spirit of the Ox's own Slowing Potency joins them at its share of the time."""
     from builder.search import flasks
 
+    texts = missing6.ox_slow_texts(build, texts, forbidden)
     if any(r10_models10.TOTEM_SLOW_POTENCY.match(t.strip()) for t in texts):  # (R10 MODEL10: "... while you have a Totem")
         have, have_how = r10_models10.have_totem_share(build)
         texts = r10_models10.totem_slow_texts(texts, have)
@@ -12044,7 +12045,7 @@ class Assumptions:
         if any(recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts):  # (MECHC35: Ab Aeterno's own Slow)
             reliant = any(s.name == "Cast on Dodge" for s in found) or (not no_rolls_chosen(build) and any(  # (MECHR43)
                 ROLL_RELIANT.search(t) and not recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts))
-            slow, slow_how = recovery_mod.overencumbrance_slow(charm_slow_texts(build, texts)[0], reliant)  # (MECHC95)
+            slow, slow_how = recovery_mod.overencumbrance_slow(charm_slow_texts(build, texts, forbidden)[0], reliant)  # (MECHC95)
             if slow > 0:
                 hand_mods = hand_mods + [models.raw_mod("ActionSpeed", "INC", -slow, tag="Overencumbrance")]
             hand_notes = hand_notes + [{
@@ -13052,7 +13053,7 @@ class Assumptions:
                          if m.get("tag") == "BossShock" and m.get("name") == "DamageTaken")
         own = sum(number(m.get("value")) for m in self.mods or []
                   if m.get("tag") == "BossChill" and m.get("name") == "ActionSpeed")
-        chill_texts, charm_slow_how = charm_slow_texts(build, texts)  # (MECHC95: recovery.CHARM_SLOW_POTENCY)
+        chill_texts, charm_slow_how = charm_slow_texts(build, texts, forbidden)  # (MECHC95: recovery.CHARM_SLOW_POTENCY)
         if any(boss_hits.REMOVE_CHILL_ON_MANA_FLASK.match(t.strip()) for t in texts):  # (MECHD34: Deep Chalice)
             chill_seen = {**chill_seen, boss_hits.CHILL_REMOVAL_KEY: mana_flask_uses(build)}
         inc, frozen, chill_rows = boss_hits.chill_and_freeze_on_you(
