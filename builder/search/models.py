@@ -19967,15 +19967,16 @@ SHOCK_CONDUCTION_II = "Shock Conduction II"
 
 
 def death_spread_notes(found: list[Skill], gems: set[str], stats: dict,
-                       forbidden: set[str] = frozenset()) -> list[dict]:
+                       forbidden: set[str] = frozenset(), told: set[str] = frozenset()) -> list[dict]:
     """Rows for Contagion / Bursting Plague (no enemy dies near a lone boss) and Shock Conduction II (no Drenched without
-    Thunderstorm): see above. `gems` the enabled gem names (supports included)."""
+    Thunderstorm): see above. `gems` the enabled gem names (supports included). `told` (MISSING6, U85): those whose own
+    reader counts them in this fight (missing6 with adds and on a map; plague_burst_model on a map): no row here."""
     if DEATH_SPREAD_ENTRY in forbidden:
         return []
     kills = max(number(stats.get("AddKillsPerSecond")), 0.0)
     rows = []
     for name, what in DEATH_SPREAD_SKILLS.items():
-        if name not in gems and not any(s.name == name for s in found):
+        if name in told or (name not in gems and not any(s.name == name for s in found)):
             continue
         rows.append({
             "label": f"{name}: {what}*", "value": "0 on a lone boss", "confidence": "HIGH (lone boss)",

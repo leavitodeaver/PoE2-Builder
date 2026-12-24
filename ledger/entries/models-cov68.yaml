@@ -179,11 +179,10 @@
   status: proposed
 
 - id: model-read-cov68-death-spreads
-  title: "Contagion's spread magnitude and Plague Burst's stored burst: 0 on a lone boss (models.death_spread_notes; MECH112)"
+  title: "Plague Burst's stored burst: 0 on a lone boss (models.death_spread_notes; MECH112)"
   kind: model
   model: death_spread
-  stats: ["contagion_spread_magnitude_+%_final", "contagion_maximum_spread_magnitude_+%_final",
-          "plague_burst_%_stored_value_to_deal_as_physical_damage", "plague_burst_area_+%_final_maximum",
+  stats: ["plague_burst_%_stored_value_to_deal_as_physical_damage", "plague_burst_area_+%_final_maximum",
           "support_bursting_plague_store_%_poison_applied_magnitude_towards_burst"]
   skill: [Contagion, Plague Burst, Bursting Plague]
   confidence: MEDIUM (the model's note)
@@ -193,6 +192,8 @@
     the stored Poison when the Poisoned enemy dies). Against a lone boss none does (0, HIGH); on a preset with adds
     the row says they die at AddKillsPerSecond but where isn't in the presets: not added (an UNDERCOUNT there, said in
     death_spread_notes' row). PoB scores Contagion's own DoT unspread and Plague Burst at 0, so neither is an overcount.
+    MISSING6: Contagion's spread is counted now, with adds and on a map, and its two stats moved to
+    model-missing6-contagion-spread.
   sources: ["builder/search/models.py (DEATH_SPREAD_ENTRY, death_spread_notes)", "builder/search/assumptions.py (~7523)"]
   status: proposed
 
@@ -209,7 +210,7 @@
     (objective.ON_DEATH takes Blood Boil out of Full DPS: "a single boss never triggers it"; on_death_rows' row: 0 on a
     lone boss, with a preset's adds not added, an UNDERCOUNT said there). The ledger's no-effect-blood-boils entry
     (RESEARCH13 #18ak; poe2db Blood_Boil agrees) reads the same text for the "more Damage against Enemies affected by
-    Blood Boils" line. A link only.
+    Blood Boils" line. MISSING6: with adds and on a map the interval is read now (model-missing6-blood-boil).
   sources: ["builder/search/models.py (ON_DEATH_ROWS, on_death_rows)", "ledger/entries/pob-gaps-boss.yaml (no-effect-blood-boils)"]
   status: proposed
 

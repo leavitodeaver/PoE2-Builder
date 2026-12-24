@@ -39,6 +39,7 @@ from builder.search import conditions as conditions_mod, fight_ramp, flasks as f
 from builder.search import r10_mechb3
 from builder.search import live_stats  # (REL10: numbers read from the newest export, 1.0.1)
 from builder.search import missing4  # (MISSING4: what the last 113 audit rows hid)
+from builder.search import missing6  # (MISSING6: what pays when something else dies, on adds and maps)
 from builder.search import mechr1  # (MECHR1: 1.0 lines nothing read, UI14's sweep)
 from builder.search import persist_press  # (MECHR56: the pressable halves of Persistent gems)
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
@@ -6459,6 +6460,8 @@ def fiery_death(build: Build) -> tuple[float, list[dict]]:
     if not picks:
         return 0.0, []
     kills = getattr(build, "kills", None) or (0.0, 0.0, "")
+    if (m6_near := packs_mod.map_near(build)) is not None:  # (MISSING6: a blast needs a pack member left beside the slain)
+        kills = (m6_near[0][0], 0.0, m6_near[0][2])
     best = (0.0, None)
     for index, src, fiery, source in picks:
         rows = build.call("useRates", indices=[index, index], actives=[src, fiery])["rates"]
@@ -16346,7 +16349,18 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + gas_mods, hand_notes + gas_notes
         spread_gems = {g["name"] for grp in build.groups() if grp["enabled"] for g in grp.get("gems") or []
                        if g.get("enabled", True)}  # (MECH112: Contagion / Bursting Plague / Shock Conduction II rows)
-        hand_notes += models.death_spread_notes(found, spread_gems, stats, forbidden)
+        m6_names = spread_gems | {x.name for x in found}  # (MISSING6, U85: Contagion / Blood Boil with adds; a map's below)
+        m6_told, m6_kills = set(), models.number(stats.get(bosses.KILLS_STAT))
+        if rules10.on() and m6_kills > 0 and m6_names & {missing6.CONTAGION, missing6.BOIL}:
+            m6_boss = stats.get("_boss") or bosses.DEFAULT
+            m6_mods, m6_notes = missing6.beside_a_boss(
+                build, main, stats, m6_names, lambda metres: bosses.adds_near(m6_boss, metres),
+                bosses.hit_radius({"_boss": m6_boss})[0], bosses.add_life(m6_boss)[0], forbidden)
+            hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
+            m6_told = {missing6.CONTAGION, missing6.BOIL}
+        if rules10.on() and packs_mod.is_mapping_build(build):  # (its own reader has the packs: plague_burst_model)
+            m6_told = m6_told | {models.PLAGUE_BURST, "Infernal Cry"}
+        hand_notes += models.death_spread_notes(found, spread_gems, stats, forbidden, m6_told)
         if models.PLAGUE_BURST in spread_gems:  # (MECHB108: Plague Burst from the preset's Poisoned adds beside the boss)
             plague_boss = stats.get("_boss") or bosses.DEFAULT
             plague_near = bosses.adds_near(plague_boss, models.PLAGUE_BURST_REACH)
@@ -16359,7 +16373,7 @@ class Assumptions:
                 stats if plague_main else None, f"{plague_near[2]}; {plague_life[1]}", forbidden)
             hand_mods, hand_notes = hand_mods + plague_mods, hand_notes + plague_notes
         hand_notes += lifelong_notes  # (MECHB84)
-        hand_notes += models.on_death_rows(spread_gems | {x.name for x in found},  # (MECHB84, A49-10)
+        hand_notes += models.on_death_rows(m6_names - m6_told,  # (MECHB84, A49-10)
                                            set(getattr(build.objective, "on_death", None) or ()), stats)
         if any(s.name == models.HERALD_OF_PLAGUE for s in found):  # (MECH110: its Poison spread from killed adds)
             hp_mods, hp_notes = models.herald_of_plague_model(found, stats, forbidden)
@@ -18257,6 +18271,17 @@ class Assumptions:
                 # row 2: its conditional chains too)
             build.bleed_chains = bc_extra
             notes = notes + bc_notes
+        if missing6.clears(build):  # (MISSING6, U85: Contagion's spread and Blood Boil through a map's packs)
+            from builder.search import objective as m6_objective
+
+            m6_chains, m6_map_notes = missing6.on_packs(
+                build, main, [e["text"] for e in source_lines], {s.name for s in found},
+                models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden)
+            build.cond_chains = models.number(build.cond_chains) + m6_chains
+            m6_clear = m6_objective.pop_clear_added(m6_map_notes)
+            if m6_clear and hasattr(build.objective, "set_clear_added"):
+                build.objective.set_clear_added({**(getattr(build.objective, "clear_added", None) or {}), **m6_clear})
+            notes = notes + m6_map_notes
         if any(models.BOAR_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE17: Spirit of the Boar's boars)
             sb_config = build.call("getConfig")["input"]
             sb_armour = (sb_config.get("enemyArmour") if packs_mod.is_mapping_build(build)
