@@ -526,7 +526,7 @@ def test_probe_wind_serpents_fury_ailments_are_the_thrusts_whichever_set_pob_sco
     """MECHC53 (GEM33's mixed-model split; WIND_SERPENT's note): PoB builds Bleed from the scored set's hit and holds one
     Bleed, the strongest. Wind Serpent's note hands its set shares to GEM22's strongest_ailment_model. Probe with a 100%
     Bleed chance stand-in and a charge a use: scored on the Serpent set (POE2T4999: PoB's default here), PoB's Bleed is a
-    Serpent's, far below the Thrust-scored one; with both models the two scorings read the same Bleed and the same hits."""
+    Serpent's, below the Thrust-scored one; with both models the two scorings read the same Bleed and the same hits."""
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload
     from builder.search.inner import Search
@@ -569,7 +569,13 @@ def test_probe_wind_serpents_fury_ailments_are_the_thrusts_whichever_set_pob_sco
     shares = thrust["shares"]
     assert shares and shares["Thrust"] == pytest.approx(shares["Serpent"]) and 0 < shares["Thrust"] <= 1  # (one each)
     assert serpent["shares"] == pytest.approx(shares)  # (MECHC55: handed on both scorings since GEM34's own stacks)
-    assert models.number(serpent["before"]["BleedDPS"]) < 0.5 * models.number(thrust["before"]["BleedDPS"])
+    # (TRAIN193A: the two sets' own multipliers say how far below: 199% / 598% on 0.5, 398% / 598% on 1.0.0 and 1.0.1. "Under half"
+    #  was the 0.5 gem's.)
+    own = {x["label"]: models.number(x["BaseMultiplier"]) for x in
+           build.call("setRates", index=group["index"], active=active)["sets"]}
+    assert 0 < own["Serpent"] < own["Thrust"]
+    assert models.number(serpent["before"]["BleedDPS"]) == pytest.approx(
+        models.number(thrust["before"]["BleedDPS"]) * own["Serpent"] / own["Thrust"], rel=0.01)
     # (both scorings now read the same hits and the same Bleed: re-probe POE2T7056, 82.5 vs 82.8)
     assert models.number(serpent["after"]["TotalDPS"]) == pytest.approx(models.number(thrust["after"]["TotalDPS"]),
                                                                           rel=0.02)
