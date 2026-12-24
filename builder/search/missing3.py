@@ -247,6 +247,43 @@ def inner_rage(build: Any, main: str | None, main_gems: Iterable[str]) -> list[t
              f"{INNER_RAGE}: {pct:g}% of the {spent[0]:.3g} Darkness each Ambush consumes, {spent[1]:.3f} Ambushes/s")]
 
 
+def rage_beside_darkness(amount: float, entry: float, cycle: float, most: float) -> tuple[float, float]:
+    """(A67-601, AUDIT112; an OVERCOUNT) Rage and Darkness share one space (KeywordPopups: "Gaining Rage while you have Darkness
+    will cause you to lose Darkness if there isn't space for both, and vice versa"). The Rage arrives at the Ambush, when the
+    Darkness is spent; the Darkness that refills pushes it out again. (the average of Inner Rage's Rage alone, the average
+    space left for any Rage), stepped over a settled cycle of `cycle` s: `amount` Darkness, `entry` of it at the Stealth entry
+    just before the Ambush, the rest evenly; Rage lost at 5 a second after 4 s without a gain (the audit's stepped model)."""
+    steps, rage, level, space = 400, 0.0, 0.0, 0.0
+    dt, steady = cycle / steps, max(amount - entry, 0.0)
+    for _ in range(12):  # (to settle)
+        level = space = 0.0
+        for i in range(1, steps + 1):
+            room = max(most - steady * i / steps, 0.0)
+            rage = min(rage, room)
+            if i * dt > 4.0:
+                rage = max(0.0, rage - 5.0 * dt)
+            level, space = level + rage / steps, space + room / steps
+        rage = min(most, min(rage, max(most - amount, 0.0)) + amount)
+    return level, space
+
+
+def inner_rage_held(lines: list[str], stats: dict, found: tuple, held_once: Any) -> tuple:
+    """`found` (conditions' (Rage held, how, ...)) with Inner Rage's Rage held under the space its Darkness leaves; `held_once`:
+    the same reading, for the build's other Rage alone."""
+    rows = stats.get("_inner_rage") or ()
+    most = float(stats.get("MaximumRage") or 0.0)
+    if not rows or most <= 0 or found[0] <= 0:
+        return found
+    _, uses, amount, _ = rows[0]
+    level, space = rage_beside_darkness(min(amount, most), float(stats.get("_inner_rage_entry") or 0.0), 1 / uses, most)
+    others = held_once(lines, {**stats, "_inner_rage": None})[0]
+    held = min(found[0], space, level + others)
+    if held >= found[0] - 1e-9:
+        return found
+    return held, (f"{found[1]}; but the Darkness that refills takes the same space and pushes Rage out: {held:.1f} on average, "
+                  f"not {found[0]:.1f}")
+
+
 def inner_rage_mods(build: Any, main: str | None, main_gems: Iterable[str]) -> list[dict]:
     """[PoB's Condition:CanGainRage] while inner_rage grants any (PoB needs it before Rage held reaches the damage)."""
     from builder.search import models
@@ -260,9 +297,13 @@ def inner_rage_mods(build: Any, main: str | None, main_gems: Iterable[str]) -> l
 # against the target deals increased Damage, and the debuff is consumed. So: a Melee side skill it supports, used K times a
 # second, each Hit knocking back at that skill's chance, against a Projectile Attack main's H hits a second: 15% increased Hit
 # Damage on min(1, K / H) of them. A boss is taken as Knocked Back like any target (MEDIUM: knockback_model reads it so; a
-# shorter push is still a Knockback). The other way round (the main Melee, a side skill's Projectile Hits) isn't read, said.
+# shorter push is still a Knockback). The other way round (the main skill Melee, a side skill's Projectile Hits):
+# punch_through_main (A67-603).
 PUNCH_THROUGH, PUNCH_SET, PUNCH_ENTRY = "Punch Through", "SupportPunchThroughPlayer", "model-missing3-punch-through"
-KNOCKS_BACK = {  # {Melee Attack whose own Hits Knock Back (global_knockback): its stat set}
+LAND_KNOCKBACK = "leap_slam_always_knockback_within_range"
+KNOCKS_BACK = {  # {Melee Attack whose own Hits Knock Back (global_knockback, or LAND_KNOCKBACK): its stat set}
+    # (A67-603, AUDIT112: Rapid Assault's last stab, Leap Slam and Pounce where they land)
+    "Rapid Assault": "RapidAssaultFinalHitPlayer", "Leap Slam": "LeapSlamPlayer", "Pounce": "WolfPouncePlayer",
     "Armour Breaker": "ArmourBreakerPlayer", "Engage": "EngagePlayer", "Wind Blast": "GaleStrikePlayer",
     "Siphoning Strike": "SiphoningStrikePlayer", "Whirling Slash": "WhirlingSlashPlayer", "Wing Blast": "WingBlastPlayer"}
 
@@ -271,7 +312,7 @@ def knocks(skill: str, supports: Iterable[str], texts: Iterable[str]) -> tuple[f
     """(the chance a Hit of a side skill Knocks Back, why): its own flag, a Knockback support, else your items' lines."""
     from builder.search import models
 
-    if skill in KNOCKS_BACK and live_stats.flag(KNOCKS_BACK[skill], "global_knockback", True):
+    if skill in KNOCKS_BACK and any(live_stats.flag(KNOCKS_BACK[skill], s, True) for s in ("global_knockback", LAND_KNOCKBACK)):
         return 1.0, f"{skill}'s Hits Knock Back"
     if "Knockback" in set(supports):
         return 1.0, "its Knockback support"
@@ -304,6 +345,35 @@ def punch_through(main: str, types: Iterable[str], hits: float, sides: Iterable[
                   "like any target, MEDIUM)"),
         "play": f"Hit the boss with {', '.join(s for s, *_ in sides)} between shots: without it 0%, with it "
                 f"{size * share:.1f}% increased Hit Damage on average" if share > 0 else ""}]
+
+
+def punch_through_main(main: str, main_types: Iterable[str], supports: Iterable[str], hits: float,
+                       sides: Iterable[tuple[str, float]], texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(A67-603, U45's other half; an UNDERCOUNT) (mods, notes) for a Melee `main` that Punch Through supports, landing `hits`
+    a second: its Knockbacks help the Projectile Attacks among `sides` [(skill, uses a second)]. One Hit a use takes the
+    debuff, so a skill whose projectiles all hit one target is left out (how many land isn't read for a side skill: 0)."""
+    from builder.search import models
+
+    supports = set(supports)
+    if PUNCH_THROUGH not in supports or not {"Melee", "Attack"} <= set(main_types) or hits <= 0:
+        return [], []
+    chance, why = knocks(main, supports, texts)
+    size = live_stats.value(PUNCH_SET, "apply_attack_projectile_weakness_%_on_knockback", 15.0)
+    mods, notes, pushes = [], [], hits * chance
+    for skill, uses in sides:
+        if uses <= 0 or skill in models.SHOTGUN_SKILLS | models.SEQUENCE_SKILLS:
+            continue
+        share = min(1.0, pushes / uses)
+        pushes = max(0.0, pushes - uses * share)  # (each Knockback helps one Hit)
+        if share <= 0:
+            continue
+        mods.append(models.raw_mod("Damage", "INC", size * share, skill=skill, mod_flags=["Hit"]))
+        notes.append({"label": f"{PUNCH_THROUGH}: Easy Target for {skill}*", "entry": PUNCH_ENTRY, "confidence": "MEDIUM",
+                      "value": f"{size * share:.1f}% increased Hit Damage",
+                      "basis": f"{main}'s {hits:.2f} hits/s x {chance:.0%} ({why}) Knock the boss Back; {skill} is used "
+                               f"{uses:.3f} times a second: {share:.0%} of its uses find the boss an Easy Target",
+                      "play": f"Hit the boss with {main} before each {skill}: without it 0%, with it {size * share:.1f}%"})
+    return mods, notes
 
 
 # --- Stone Ward (Titanrot Cataphract; U21; an UNDERCOUNT, a row) ---------------------------------------------------------
@@ -489,3 +559,97 @@ def perfect_draw(name: str, stat_set: str | None, increased: float) -> tuple[lis
         "confidence": "MEDIUM", "value": f"{increased:.0f}% increased Critical Damage Bonus",
         "basis": f"its {increased:.0f}% increased Attack Speed, one for one, on the slash (the sword's own Attack Speed line is "
                  "in the sword's speed, so not here)"}]
+
+
+# --- Open Weakness: its own 20% more damage, and Skewer's Inflicted Weaknesses (U31; UNDERCOUNTS) -------------------------
+# 1.0's KeywordPopups (27491293 and 27643583 alike). Weakness: "While the enemy's current Life is within a highlighted segment of
+# any Weakness, they are considered to have an Open Weakness. Enemies with an Open Weakness you can see take 20% more damage
+# from you. Overlapping Weaknesses do not confer additional benefits." (the same 20 in the game's constants:
+# OpenWeaknessInherentDamageBonus, the 1.0 overlay's Data/Misc.lua; nothing read it: git grep of builder, engine and ledger for
+# the constant, "more damage from you" and InflictWeakness). So every build that Reveals Weaknesses (Predatory Instinct, The
+# Master's Reach) was short of it. "From you": given to the player's damage, not to minions' (the text's words).
+# InflictWeakness: "up to 6 Inflicted Weaknesses at a time. While enemies are Bleeding, all their Inflicted Weaknesses grow at a
+# rate of 2% of the enemy's maximum Life per second." Skewer inflicts one of 8% of the boss's maximum Life, 16% if it is Heavy
+# Stunned, one more while dual wielding; the boss then takes no more until it is Heavy Stunned (its ActiveSkills text). So: one
+# at the first use and one at each Heavy Stun, as far as its uses a second reach.
+# Readings, LOW-MEDIUM: the segments taken as lying anywhere (so two may overlap: the lower reading; the text says "you
+# can see", not where); half of the growth taken as going down, the way the boss's Life moves (nothing says which way).
+WEAKNESS_TAG, SKEWER, SKEWER_SET = "model-missing3-open-weakness", "Skewer", "SkewerPlayer"
+OPEN_WEAKNESS_DAMAGE = 20.0  # (OpenWeaknessInherentDamageBonus)
+WEAKNESS_STUNNED = 8.0  # (AppliedOpenWeaknessExtraPercentageOfMaxLifeWhenHeavyStunned)
+WEAKNESS_GROWTH = 0.02  # (AppliedOpenWeaknessExpandWhenBleedingPercentagePerSecond)
+
+
+def open_weakness_bonus() -> float:
+    """The % more damage an Open Weakness itself gives (0 under the 0.5 rules, whose popup hasn't it)."""
+    from builder import rules10
+
+    return OPEN_WEAKNESS_DAMAGE if rules10.on() else 0.0
+
+
+def inflicted_life(uses: float, stuns: float, bleeding: float, seconds: float, dual: bool) -> tuple[float, str]:
+    """(the share of the boss's Life inside Skewer's Weaknesses over the fight, how), from its uses and the boss's Heavy Stuns
+    a second, the share of the fight it Bleeds and the fight's `seconds`."""
+    total = uses * seconds
+    if total <= 0:
+        return 0.0, ""
+    size = live_stats.value(SKEWER_SET, "apply_weakness_for_%_of_max_health_on_hit", 8.0) / 100
+    first, later = min(1.0, total), min(stuns * seconds, max(total - 1, 0.0))
+    left = 1 - WEAKNESS_GROWTH / 2 * min(max(bleeding, 0.0), 1.0) * seconds  # (each stretches while Life runs through it)
+    plain, stunned = (min(1.0, s / left) if left > 0 else 1.0 for s in (size, size + WEAKNESS_STUNNED / 100))
+    each = 2 if dual else 1
+    share = 1 - (1 - plain) ** (each * first) * (1 - stunned) ** (each * later)
+    return share, (f"{SKEWER} inflicts {'two Weaknesses' if dual else 'a Weakness'} of {plain:.0%} of its Life at the start and "
+                   f"of {stunned:.0%} at each of {later:.1f} Heavy Stuns in a {seconds:.0f} s fight"
+                   + (f" (grown while it Bleeds, {bleeding:.0%} of the fight)" if bleeding > 0 else "")
+                   + f": {share:.0%} of its Life")
+
+
+def skewer_weakness(build: Any, main: str | None, stats: dict, seconds: float) -> tuple[float, str]:
+    """inflicted_life for the build's own Skewer, the main skill or a pressed side skill; (0.0, "") without one."""
+    from builder.search import assumptions, conditions, models
+
+    if main == SKEWER:
+        uses = models.number(stats.get("Speed"))
+    else:
+        uses = (assumptions.group_uses(build, SKEWER) or (0.0, ""))[0]
+    if uses <= 0 or seconds <= 0:
+        return 0.0, ""
+    bleeds = conditions.ailment_uptime(stats, "Bleed")
+    dual = bool(build.call("stats", fields=["Flag:Condition:DualWielding"]).get("Flag:Condition:DualWielding"))
+    return inflicted_life(uses, models.heavy_stun_rate(stats)[0],
+                          models.number(bleeds[0] if isinstance(bleeds, tuple) else bleeds), seconds, dual)
+
+
+def open_weakness_damage(share: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the 20% more damage at the `share` of the fight's time the boss has an Open Weakness."""
+    from builder.search import models
+
+    more = open_weakness_bonus() * min(max(share, 0.0), 1.0)
+    if more <= 0:
+        return [], []
+    return [models.raw_mod("Damage", "MORE", more, tag=WEAKNESS_TAG)], [{
+        "label": "The boss's Open Weakness: 20% more damage from you*", "entry": WEAKNESS_TAG, "confidence": "MEDIUM",
+        "value": f"{more:.1f}% more damage",
+        "basis": f"20% more while its Life is inside a Weakness, {share:.0%} of the fight: {how}. Minions' damage isn't raised"}]
+
+
+# --- "+N to maximum Life per Charm" (Elevore; part of U40; an UNDERCOUNT) -------------------------------------------------
+# maximum_life_+_per_charm, on Elevore's 1.0 text (unique_lines10). PoB has no "per Charm" (ModParser has no such text), so it
+# gave 0. Counted per Charm equipped (MEDIUM: the line says only "per Charm").
+LIFE_PER_CHARM = re.compile(r"^\+?(\d+(?:\.\d+)?) to maximum Life per Charm$", re.I)
+LIFE_PER_CHARM_TAG = "model-missing3-life-per-charm"
+
+
+def life_per_charm(lines: Iterable[dict]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) from the build's own lines ({"text", "source"}: sourceLines)."""
+    from builder.search import models
+
+    lines = list(lines)
+    each = sum(float(m.group(1)) for e in lines if (m := LIFE_PER_CHARM.match(e["text"].strip())))
+    charms = len({e["source"] for e in lines if e["source"].startswith("item:Charm")})
+    if each <= 0:
+        return [], []
+    return ([models.raw_mod("Life", "BASE", each * charms, tag=LIFE_PER_CHARM_TAG)] if charms else []), [{
+        "label": "Elevore: maximum Life per Charm*", "entry": LIFE_PER_CHARM_TAG, "confidence": "MEDIUM",
+        "value": f"+{each * charms:g} maximum Life", "basis": f"+{each:g} for each of your {charms} equipped Charms"}]

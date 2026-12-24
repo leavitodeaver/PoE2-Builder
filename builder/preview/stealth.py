@@ -688,7 +688,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     name = main.name
     build.ambush_side = None  # (PARSE4: the Ambush share for conditions' Ambush Break line, set below)
     build.cloak_guard = None  # (MISSING3 U30: set below)
-    build.darkness_spent = None  # (MISSING3 U24, Inner Rage: (Darkness an Ambush consumes, Ambushes a second), set below)
+    build.darkness_spent = None  # (MISSING3 U24, Inner Rage: (Darkness an Ambush consumes, Ambushes a second, its part gained at the Stealth entry), set below)
     gems = build.ctx.gems
     types = set((gems.get(name) or {}).get("skillTypes") or [])
     if "Channel" in types and name in channel_keeps_stealth():  # (GEMR33: its release is Ambushing, see above)
@@ -977,7 +977,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
             "play": play[:1].upper() + play[1:] + f". Stay close so your Shades can reach the boss. Without a Stealth source: no "
                                        f"Ambush{ASTERISK}"}
     if cycle > 0:
-        build.darkness_spent = (max(0.0, darkness) * max(0.0, consume), 1 / cycle)
+        build.darkness_spent = (max(0.0, darkness) * max(0.0, consume), 1 / cycle,
+                                min(max(0.0, darkness), conceal + tree.get("enter", 0)))  # (A67-601: gained at the entry)
     cloaked = _stealth_group(groups, CLOAK_OF_DARKNESS)
     if cloaked is not None and name != CLOAK_OF_DARKNESS and cycle > 0:
         # (MISSING3 U30, an UNDERCOUNT: shown only before) Assumptions.event_guards lists it with the build's other Guards

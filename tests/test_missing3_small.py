@@ -350,3 +350,108 @@ def test_perfect_draws_attack_speed_raises_its_critical_damage_bonus():
 def test_the_bridge_answers_for_the_main_skills_own_total():
     bridge = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf8")
     assert m3.MAIN_SPEED_INC.startswith("MainSkillSum:") and 'field:match("^MainSkillSum:(%u+):(.+)$")' in bridge
+
+
+# --- Open Weakness and Skewer --------------------------------------------------------------------------------------------
+def test_an_open_weakness_is_20_percent_more_damage(on_1_0):
+    (mod,), (note,) = m3.open_weakness_damage(0.35, "test")
+    assert (mod["name"], mod["type"], mod["value"]) == ("Damage", "MORE", pytest.approx(7.0))
+    assert "35% of the fight" in note["basis"]
+    assert m3.open_weakness_damage(0.0, "") == ([], [])
+
+
+def test_the_old_rules_give_no_open_weakness_bonus(monkeypatch):
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert m3.open_weakness_damage(0.35, "test") == ([], [])
+
+
+def test_skewer_inflicts_one_weakness_and_one_more_each_heavy_stun(export):
+    # no Heavy Stun: the boss is immune after the first, however often you use it
+    assert m3.inflicted_life(1.0, 0.0, 0.0, 30.0, False)[0] == pytest.approx(0.08)
+    assert m3.inflicted_life(5.0, 0.0, 0.0, 30.0, False)[0] == pytest.approx(0.08)
+    assert m3.inflicted_life(1.0, 0.0, 0.0, 30.0, True)[0] == pytest.approx(1 - 0.92 ** 2)
+    # three Heavy Stuns in 30 s: 16% each, as far as your uses reach
+    assert m3.inflicted_life(1.0, 0.1, 0.0, 30.0, False)[0] == pytest.approx(1 - 0.92 * 0.84 ** 3)
+    assert m3.inflicted_life(2 / 30, 0.1, 0.0, 30.0, False)[0] == pytest.approx(1 - 0.92 * 0.84)
+    # Bleeding all fight: each grows 1% a second the way its Life goes, so in 100 s one holds to the end
+    assert m3.inflicted_life(1.0, 0.0, 1.0, 50.0, False)[0] == pytest.approx(0.16)
+    assert m3.inflicted_life(1.0, 0.0, 1.0, 100.0, False)[0] == 1.0
+    assert m3.inflicted_life(0.0, 0.1, 1.0, 30.0, False) == (0.0, "")
+
+
+def test_a_builds_skewer_is_read_as_the_main_or_a_side_skill(export, monkeypatch):
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (0.1, "test"))
+    monkeypatch.setattr(conditions, "ailment_uptime", lambda stats, ailment: 0.0)
+    monkeypatch.setattr(assumptions, "group_uses", lambda build, gem: (0.5, "chosen"))
+    build = SimpleNamespace(call=lambda name, **kw: {"Flag:Condition:DualWielding": False})
+    want = pytest.approx(1 - 0.92 * 0.84 ** 3)
+    assert m3.skewer_weakness(build, "Skewer", {"Speed": 1.0}, 30.0)[0] == want
+    assert m3.skewer_weakness(build, "Boneshatter", {"Speed": 1.0}, 30.0)[0] == want
+    monkeypatch.setattr(assumptions, "group_uses", lambda build, gem: (0.0, "not pressed"))
+    assert m3.skewer_weakness(build, "Boneshatter", {"Speed": 1.0}, 30.0) == (0.0, "")
+
+
+def test_the_share_of_the_time_counts_the_bonus_itself(monkeypatch):
+    """45% of its Life gone through 1.2 times as fast: 0.375 / 0.925 of the time (0.405, not 0.45)."""
+    monkeypatch.setattr(conditions, "probe_dps", lambda stats: 100.0)
+    me = SimpleNamespace(build=SimpleNamespace(call=lambda name, **kw: {"input": {}, "stats": {}}))
+    share, how = conditions.Conditions._open_weakness(me, [], inherent=0.2)
+    assert share == pytest.approx(0.375 / 0.925) and "45% of its Life;" in how
+    share, how = conditions.Conditions._open_weakness(me, [], 0.08, " (Skewer)", 0.2)
+    assert share == pytest.approx((0.08 / 1.2) / (0.08 / 1.2 + 0.92)) and "8% of its Life (Skewer);" in how
+    assert conditions.Conditions._open_weakness(me, [])[0] == pytest.approx(0.45)
+
+
+# --- Elevore -------------------------------------------------------------------------------------------------------------
+def test_elevores_life_counts_each_equipped_charm():
+    lines = [{"text": "+40 to maximum Life per Charm", "source": "item:Helmet"}]
+    charms = [{"text": "Used when you become Frozen", "source": "item:Charm 1"},
+              {"text": "15% increased Duration", "source": "item:Charm 1"},
+              {"text": "Used when you start Bleeding", "source": "item:Charm 2"}]
+    (mod,), (note,) = m3.life_per_charm(lines + charms)
+    assert (mod["name"], mod["type"], mod["value"]) == ("Life", "BASE", 80.0) and "2 equipped" in note["basis"]
+    assert m3.life_per_charm(lines)[0] == [] and m3.life_per_charm(charms) == ([], [])
+
+
+# --- AUDIT112's two findings ---------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("steady, entry, cycle, want", [(3, 10, 3, 25.5), (3, 10, 5, 22.3), (3, 10, 8, 16.0)])
+def test_the_darkness_that_refills_pushes_inner_rages_rage_out(steady, entry, cycle, want):
+    """(A67-601) The audit's stepped numbers: a space of 30, 3 Darkness a second and 10 at the Stealth entry."""
+    amount = min(30.0, steady * cycle + entry)
+    level, space = m3.rage_beside_darkness(amount, entry, cycle, 30.0)
+    assert level == pytest.approx(want, abs=2.0) and level <= space + 1e-9
+    stats = {"Speed": 2.0, "HitChance": 100, "MaximumRage": 30, "_main_types": set(), "_inner_rage_entry": float(entry),
+             "_inner_rage": [("Main", 1 / cycle, amount, "test")]}
+    held, how = conditions.rage_held([], stats)[:2]
+    assert held == pytest.approx(level, abs=0.01) and "pushes Rage out" in how
+
+
+def test_darkness_gained_only_at_the_entry_leaves_the_rage_alone():
+    level, space = m3.rage_beside_darkness(10.0, 10.0, 3.0, 30.0)
+    assert space == pytest.approx(30.0) and level > 20
+
+
+def test_rapid_assault_leap_slam_and_pounce_knock_back_by_themselves(export):
+    for skill in ("Rapid Assault", "Leap Slam", "Pounce"):
+        assert m3.knocks(skill, [m3.PUNCH_THROUGH], []) == (1.0, f"{skill}'s Hits Knock Back")
+
+
+def test_a_melee_mains_knockbacks_help_a_side_skills_projectiles(export):
+    """(A67-603, the other half) Each Knockback helps one Projectile Hit; a side skill used more often gets a part."""
+    melee = ["Melee", "Attack"]
+    (mod,), (note,) = m3.punch_through_main("Rapid Assault", melee, [m3.PUNCH_THROUGH], 2.0, [("Lightning Spear", 0.5)], [])
+    assert (mod["value"], mod["skill"]) == (15.0, "Lightning Spear") and "100% of its uses" in note["basis"]
+    mods, _ = m3.punch_through_main("Rapid Assault", melee, [m3.PUNCH_THROUGH], 0.5, [("Lightning Spear", 0.4), ("Barrage", 0.4)], [])
+    assert [m["value"] for m in mods] == [15.0, pytest.approx(15 * 0.1 / 0.4)]
+    assert m3.punch_through_main("Boneshatter", melee, [m3.PUNCH_THROUGH], 2.0, [("Lightning Spear", 0.5)], []) == ([], [])
+    assert m3.punch_through_main("Rapid Assault", melee, [], 2.0, [("Lightning Spear", 0.5)], []) == ([], [])
+    assert m3.punch_through_main("Rapid Assault", melee, [m3.PUNCH_THROUGH], 2.0, [("Lightning Spear", 0.0)], []) == ([], [])
+
+
+def test_only_pressed_projectile_attacks_beside_the_main_skill_are_helped(monkeypatch):
+    monkeypatch.setattr(assumptions, "group_uses", lambda build, name: (0.5, "chosen"))
+    monkeypatch.setattr(assumptions, "skill_types_of",
+                        lambda ctx, name: {"Projectile", "Attack"} if name in ("Lightning Spear", "Barrage") else {"Melee", "Attack"})
+    groups = [group(1, "Barrage", "Punch Through"), group(2, "Lightning Spear"), group(3, "Engage")]
+    build = SimpleNamespace(call=lambda name, **kw: {"groups": groups}, ctx=None)
+    assert assumptions.projectile_sides(build, SimpleNamespace(group=1)) == [("Lightning Spear", 0.5)]

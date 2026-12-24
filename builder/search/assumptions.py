@@ -2867,6 +2867,18 @@ def group_uses(build: Build, gem: str) -> tuple[float, str] | None:
     return uses, how
 
 
+def projectile_sides(build: Build, main: models.Skill) -> list[tuple[str, float]]:
+    """(A67-603) [(skill, uses a second)] of the Projectile Attacks in the enabled groups beside the main one."""
+    out = []
+    for g in build.call("groups")["groups"]:
+        if g.get("enabled") is False or g.get("index") == main.group:
+            continue
+        for n in g.get("gems") or []:
+            if n.get("enabled", True) and {"Projectile", "Attack"} <= set(skill_types_of(build.ctx, n["name"])):
+                out.append((n["name"], (group_uses(build, n["name"]) or (0.0, ""))[0]))
+    return out
+
+
 def missing3_sides(build: Build, main: models.Skill) -> list[tuple[str, list[str], float]]:
     """(MISSING3 U45) [(skill, its supports, uses a second)] of the enabled groups beside the main one that Punch Through
     supports (missing3.punch_through)."""
@@ -14339,6 +14351,16 @@ class Assumptions:
                 main.name, skill_types_of(build.ctx, main.name), models.hits_per_second(models.at_main_share(punch_stats)),
                 punch_sides, [e["text"] for e in source_lines], forbidden)
             hand_mods, hand_notes = hand_mods + punch_mods, hand_notes + punch_notes
+        if main is not None and (group or {}).get("gems") and "model-missing3-punch-through" not in forbidden and any(
+                g["name"] == "Punch Through" and g.get("enabled", True) for g in group["gems"]):  # (A67-603)
+            from builder.search import missing3 as punch_rules
+
+            push_stats = {**build.call("stats", fields=["Speed", "HitChance"]), "_main_share": main_time_share(build, main)}
+            push_mods, push_notes = punch_rules.punch_through_main(
+                main.name, skill_types_of(build.ctx, main.name), [g["name"] for g in group["gems"] if g.get("enabled", True)],
+                models.hits_per_second(models.at_main_share(push_stats)), projectile_sides(build, main),
+                [e["text"] for e in source_lines])
+            hand_mods, hand_notes = hand_mods + push_mods, hand_notes + push_notes
         if main is not None and main.name == "Perfect Draw" and "model-missing3-perfect-draw" not in forbidden:  # (MISSING3 U19)
             from builder.search import missing3 as draw_rules
 
@@ -21177,6 +21199,11 @@ class Assumptions:
                                                                   if g.get("enabled", True)])  # (U24: Inner Rage)
         shroud_mods, shroud_notes = missing3.storm_buff(*(getattr(self.build, "storm_inside", None) or (0.0, "")))  # (U44)
         mods, notes = mods + shroud_mods, notes + shroud_notes
+        weak_mods, weak_notes = missing3.open_weakness_damage(*conditions_mod.open_weakness_up(self.build))  # (U31)
+        mods, notes = mods + weak_mods, notes + weak_notes
+        if any(missing3.LIFE_PER_CHARM.match(t.strip()) for t in texts):  # (U40: Elevore)
+            charm_mods, charm_notes = missing3.life_per_charm(self.build.call("sourceLines")["lines"])
+            mods, notes = mods + charm_mods, notes + charm_notes
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         from builder.search import r10_mechc2  # (R10 MECHCB2 block: Blood Reservoir, 1.0.0 line 749; after the income)

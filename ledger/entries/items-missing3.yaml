@@ -41,3 +41,13 @@
     boss's hits taking you there aren't counted (named).
   sources: ["builder/search/missing3.py (low_life_lingers)", "builder/search/poba4.py (low_life_count_as)"]
   status: proposed
+- id: model-missing3-life-per-charm
+  title: "Elevore: +N to maximum Life per Charm"
+  kind: model
+  model: life_per_charm
+  match: '^\+?(\(\d+-\d+\)|\d+(?:\.\d+)?) to maximum Life per Charm$'
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (part of MISSING_LIST U40, an UNDERCOUNT). PoB has no "per Charm": 0 before. After: N for each Charm equipped.
+  sources: ["builder/search/missing3.py (life_per_charm)", "Stats maximum_life_+_per_charm, 27643583"]
+  status: proposed

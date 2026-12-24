@@ -5470,7 +5470,12 @@ def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
                      "keyword, provisional): no Rage held (valour.py counts the Valour)")
     outcomes = [m for t in lines if (m := TIMELESS_OUTCOME.match(t))]
     if not outcomes:
-        return _rage_held(lines, stats)
+        found = _rage_held(lines, stats)
+        if not stats.get("_inner_rage"):
+            return found
+        from builder.search import missing3
+
+        return missing3.inner_rage_held(lines, stats, found, _rage_held)  # (A67-601)
     rest = [t for t in lines if not TIMELESS_OUTCOME.match(t)]
     by_gain: dict[str, list[float]] = {}
     names: dict[str, str] = {}
@@ -13211,11 +13216,12 @@ OPEN_WEAKNESS_LIFE = 0.45  # (KeywordPopups RevealWeakness)
 OPEN_WEAKNESS_VARS = ("conditionEnemyHasOpenWeakness", "conditionOpenWeaknessEnemyPresence")
 
 
-def open_weakness_share(ratio: float) -> float:
-    """Share of the fight's time the boss has an Open Weakness, `ratio` = DPS without it / with it."""
+def open_weakness_share(ratio: float, life: float = OPEN_WEAKNESS_LIFE) -> float:
+    """Share of the fight's time the boss has an Open Weakness, `ratio` = DPS without it / with it; `life` (MISSING3): the
+    share of its Life inside the Weaknesses."""
     ratio = min(max(ratio, 0.0), 1.0)
-    inside = OPEN_WEAKNESS_LIFE * ratio
-    return inside / (inside + 1.0 - OPEN_WEAKNESS_LIFE) if inside > 0 else 0.0
+    inside = life * ratio
+    return inside / (inside + 1.0 - life) if inside > 0 else 0.0
 
 
 OPEN_WEAKNESS_MORE = re.compile(r"^(\d+(?:\.\d+)?)% more damage against (?:enemies|targets) with an Open Weakness$", re.I)
@@ -18867,12 +18873,15 @@ class Conditions:
                                flask=r10_models10.mana_flask_infusions(  # (R10 MODEL11: 1.0's Mana Flask Infusions)
                                    self.build, [line["text"] for line in lines]))
 
-    def _open_weakness(self, texts: list[str]) -> tuple[float, str]:
+    def _open_weakness(self, texts: list[str], life: float = OPEN_WEAKNESS_LIFE, life_how: str = "",
+                       inherent: float = 0.0) -> tuple[float, str]:
         """(share of the fight's time the boss has an Open Weakness, how): open_weakness_share of PoB's Full DPS with
         both Open Weakness boxes off over on (probed, the boxes put back after). Where a ledger stand-in counts the
         "N% more damage against enemies with an Open Weakness" line instead of PoB's parse (COV33's pob_wrong entry drops
         the parse and adds the MORE at this share), the box doesn't move it, so its N% is put back into the DPS inside:
-        PoB counting it is told by a third probe, the damage box alone off (the line is the box's only reader)."""
+        PoB counting it is told by a third probe, the damage box alone off (the line is the box's only reader).
+        (MISSING3) `life`, `life_how`: the share of its Life inside the Weaknesses where Skewer inflicts some; `inherent`: 1.0's
+        own 20% more against an Open Weakness, which PoB's boxes don't move, put back into the DPS inside too."""
         before = self.build.call("getConfig")["input"]
         saved = {var: before.get(var) for var in OPEN_WEAKNESS_VARS}
         more = sum(float(m.group(1)) for t in texts if (m := OPEN_WEAKNESS_MORE.match(t.strip()))) / 100.0
@@ -18892,8 +18901,9 @@ class Conditions:
         stand_in = more > 0 and bare > 0 and on / bare < 1.0 + more / 2.0
         if stand_in:
             ratio /= 1.0 + more
-        share = open_weakness_share(ratio)
-        return share, (f"its Open Weakness segments are {OPEN_WEAKNESS_LIFE:.0%} of its Life; Full DPS {on:,.0f} in them"
+        ratio /= 1.0 + inherent
+        share = open_weakness_share(ratio, life)
+        return share, (f"its Open Weakness segments are {life:.0%} of its Life{life_how}; Full DPS {on:,.0f} in them"
                        + (f" x {1 + more:g} (the {more:.0%} more a ledger stand-in counts)" if stand_in else "")
                        + f", {off:,.0f} outside, so {share:.0%} of the fight's time")
 
@@ -20848,6 +20858,7 @@ class Conditions:
         from builder.search import missing3 as missing3_rage  # (MISSING3 U24: Inner Rage's Rage from consumed Darkness)
         if inner := missing3_rage.inner_rage(self.build, self.main_skill, main_gems):
             stats["_inner_rage"] = inner
+            stats["_inner_rage_entry"] = (*self.build.darkness_spent, 0.0)[2]  # (A67-601)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
                 stats["MaximumRage"] = models.RAGE_MAXIMUM
         from builder.search import r10_gemr1 as gemr5_bt  # (R10 GEMR5: Bloodthirst's Rage on hits vs the Bleeding boss)
@@ -20931,8 +20942,16 @@ class Conditions:
         if parse8_lines.has_flame_lines(texts):
             stats[parse8_lines.FLAME_KEY] = self._sacrificial_flames(stats)
             self.build.sacrificial_flame = stats[parse8_lines.FLAME_KEY]  # (for Assumptions: the Extra Fire line)
-        if any(REVEAL_WEAKNESS.match(t.strip()) for t in texts):  # (MECH78, MC-1: its share of the fight's time)
-            stats["_open_weakness"] = self._open_weakness(texts)
+        from builder.search import missing3  # (U31: Skewer inflicts Weaknesses; each Open one is 20% more damage)
+
+        revealed = any(REVEAL_WEAKNESS.match(t.strip()) for t in texts)  # (MECH78, MC-1: its share of the fight's time)
+        inflicted, inflicted_how = 0.0, ""
+        if rules10.on() and missing3.SKEWER in gem_types:
+            inflicted, inflicted_how = missing3.skewer_weakness(self.build, self.main_skill, stats, self._daze_fight_seconds())
+        if revealed or inflicted > 0:
+            stats["_open_weakness"] = self._open_weakness(
+                texts, 1 - (1 - (OPEN_WEAKNESS_LIFE if revealed else 0.0)) * (1 - inflicted),
+                f" ({inflicted_how})" if inflicted_how else "", missing3.open_weakness_bonus() / 100)
         if self._full_life_readers(texts, gem_types):  # (MECH97: the boss on Full Life while its shield goes)
             stats[FULL_LIFE_ENTRIES_KEY] = full_life_entries(bosses.of({"_boss": getattr(getattr(getattr(
                 self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}).name)  # (PARSE8, R116 C2)
