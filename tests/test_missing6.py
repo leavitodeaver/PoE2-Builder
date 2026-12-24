@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder import ROOT, rules10
-from builder.search import live_stats, missing6 as m6, models, objective, packs
+from builder.search import live_stats, missing4, missing6 as m6, models, objective, packs
 
 BOTH = pytest.mark.parametrize("game", ["27491293", "27643583"])
 WEAK = 40_000.0  # (objective.MONSTER_LIFE / the pack's mean of 1.75)
@@ -383,3 +383,164 @@ def test_a_main_grenade_is_tried_in_the_cannon_then_a_second_one(monkeypatch):
     assert g.totem_round(float("inf")) is True
     assert [x["name"] for x in g.build.gems] == ["Mortar Cannon", "Cluster Grenade", "Explosive Grenade"]
     assert g.totem_round(float("inf")) is False
+
+
+# --- U91: a Marked monster that dies -------------------------------------------------------------------------------------
+ADDS = {"per_hit": 5000.0, "waves": [(30.0, 3, 1.0, 20e3, "Spawned adds")], "dps": 10_000.0, "deaths": True,
+        "entries": {"Blood Explosion": 60_000.0, "Summon Wolf": 800.0}, "blast": (0.05, "half die beside it")}
+MAP = {"per_hit": 5000.0, "map": True, "cycle": 5.0, "size": 8.0, "kills": 1.6, "shares": {"Normal": 0.7, "Rare": 0.1},
+       "lives": {"Normal": 20e3, "Rare": 100e3}, "poise": {"Normal": 100, "Rare": 300}, "dps": 10_000.0, "deaths": True,
+       "entries": {"Blood Explosion": 60_000.0, "Summon Wolf": 800.0}, "blast": (0.0, "")}
+
+
+@BOTH
+def test_the_marks_numbers_are_the_exports(export, game):
+    export(game)
+    assert live_stats.value("BloodhoundsMarkPlayer", "hunters_mark_%_of_max_threshold_to_trigger_explosion_on_death", 0) == 5
+    assert live_stats.value(m6.EXPLOSION_SET, "active_skill_base_area_of_effect_radius", 0) == 10 * m6.EXPLOSION_RADIUS
+    assert live_stats.value("WolfPounceSummonWolfPlayer", "skill_cross_slash_triggered_summon_+_wolves_if_unique", 0) == 1
+
+
+def test_a_marked_add_costs_two_casts_unless_the_mark_can_stay():
+    both = m6.marked_deaths(ADDS)
+    assert both["rate"] == pytest.approx(1 / 30) and both["casts"] == pytest.approx(2 / 30)
+    assert m6.marked_deaths(ADDS, 1)["casts"] == m6.marked_deaths(ADDS, 0, False)["casts"] == pytest.approx(1 / 30)
+    assert m6.marked_deaths(MAP)["rate"] == pytest.approx(0.2)
+    assert m6.marked_deaths({**ADDS, "waves": []}) is None and m6.marked_deaths({**ADDS, "deaths": False}) is None
+
+
+def test_the_explosion_counts_only_where_it_pays_and_the_build_bleeds():
+    got = m6.blood_on_deaths(ADDS, 0, True, True, 1.0, 0.5)
+    assert got["acts"] == pytest.approx(1 / 30) and got["casts"] == pytest.approx(2 / 30)
+    assert m6.blood_on_deaths(ADDS, 0, True, False, 1.0, 0.5)["acts"] == 0
+    weak = {**ADDS, "entries": {"Blood Explosion": 3000.0}}  # (two casts of 0.5 s at 10,000 DPS cost 10,000)
+    assert m6.blood_on_deaths(weak, 0, True, True, 1.0, 0.5)["acts"] == 0
+    far = {**ADDS, "blast": (0.0, "none beside it")}
+    assert m6.blood_on_deaths(far, 0, True, True, 1.0, 0.5)["acts"] == 0
+    assert m6.blood_on_deaths(MAP, 0, True, True, 1.0, 0.5)["acts"] == pytest.approx(0.2)
+
+
+def bloodhound(field, *names, **stats):
+    skills = [models.Skill("Spear Stab", group=1, attack=True, melee=True)]
+    skills += [models.Skill(n, group=2 + i, cast_time=0.5, cooldown=0.5) for i, n in enumerate(names)]
+    held = {"Speed": 2.0, "HitChance": 100.0, "BleedDPS": 1000.0, "HeavyStunPerDamage": 0.001, "FreezeBuildupAvg": 1.0,
+            missing4.MARK_ADDS_KEY: field, **stats}
+    return models.mark_model(skills, held, skills[0])
+
+
+def explosion(notes):
+    return next(n["full_dps"][models.BLOOD_EXPLOSION] for n in notes if models.BLOOD_EXPLOSION in (n.get("full_dps") or {}))
+
+
+def test_bloodhounds_mark_explodes_once_a_pack_and_beside_the_boss():
+    alone, adds, maps = (explosion(bloodhound(f, "Bloodhound's Mark")[1]) for f in ({**ADDS, "waves": []}, ADDS, MAP))
+    share = models.blood_loss_share({"Speed": 2.0, "HitChance": 100.0, "BleedDPS": 1000.0, "HeavyStunPerDamage": 0.001})[0]
+    assert adds == pytest.approx(alone + (1 + share) / 30, rel=0.02)
+    assert maps == pytest.approx((1 + share) / 5, rel=0.02)
+
+
+def test_a_second_bloodhounds_mark_isnt_one_explosion_a_second():
+    """PoB keeps its entry at one a second; the boss carries the first Mark."""
+    assert explosion(bloodhound({**ADDS, "waves": []}, "Freezing Mark", "Bloodhound's Mark")[1]) == 0
+    mods, notes = bloodhound(ADDS, "Freezing Mark", "Bloodhound's Mark")
+    assert 0 < explosion(notes) < 0.08
+    assert not any(n["label"] == "Marks beyond the first" for n in notes)
+    # without the field (an old caller) it is said, not counted
+    assert any(n["label"] == "Marks beyond the first" for n in bloodhound(None, "Freezing Mark", "Bloodhound's Mark")[1])
+
+
+def wolves(field, slashes=0.0):
+    pounce = models.Skill("Pounce", group=2, attack=True, melee=True, cast_time=1.0, cooldown=6.0)
+    skills = [models.Skill("Shred", group=1, attack=True, melee=True), pounce,
+              models.Skill(models.PREDATORS_MARK, group=2),
+              models.Skill(models.SUMMON_WOLF, group=2, level_stats={"number_of_wolves_allowed": 6})]
+    wolf = {"start": 1.0, "deaths": 0.05, "deaths_how": "its hits", "seconds": 300.0, "slashes": slashes, "slashes_how": "x",
+            "pounce_fit": 1.0}
+    notes = models.mark_model(skills, {"Speed": 2.0, "HitChance": 100.0, missing4.MARK_ADDS_KEY: field,
+                                       models.WOLF_FIELD: wolf}, skills[0], metres=2.0)[1]
+    return next(n["full_dps"][models.SUMMON_WOLF] for n in notes if models.SUMMON_WOLF in (n.get("full_dps") or {}))
+
+
+def test_wolves_come_back_from_marked_deaths():
+    alone, adds, maps = wolves({**ADDS, "waves": []}), wolves(ADDS), wolves(MAP)
+    assert alone < adds < maps <= 6
+    assert maps == pytest.approx(models.wolves_alive(6, 6, 0.05, 5.0, 300.0, each=1), abs=1e-6)
+    assert wolves(ADDS, 0.3) >= wolves({**ADDS, "waves": []}, 0.3)
+    poor = {**ADDS, "dps": 10_000.0, "entries": {}, "waves": [(2.0, 1, 1.0, 20e3, "adds")]}
+    assert m6.wolves_on_deaths(poor, 0, True, 1.0, 50.0) is None
+
+
+def test_snipers_mark_beside_another_mark_gives_a_charge_an_add():
+    from builder.search.conditions import _charge_rate
+
+    text = ("Mark a target. The next Critical Hit the target receives Activates the Mark, Consuming it to deal extra "
+            "damage and grant you a Frenzy Charge.")
+    stats = {"Speed": 2.0, "HitChance": 100, "CritChance": 50, "enemySkillTime": 1.0, "_mark_uses": 0.1}
+    on_boss = _charge_rate(text, "Frenzy", stats)[0]
+    on_adds = _charge_rate(text, "Frenzy", {**stats, "_mark_adds_rate": 1 / 30})[0]
+    assert on_boss == pytest.approx(0.3) and on_adds == pytest.approx(1 / 30)  # (3 a consume on a Unique; 1 on an add)
+    assert _charge_rate(text, "Frenzy", {**stats, "_mark_adds_rate": 0.0})[0] == 0
+
+
+def test_the_field_reads_pobs_entries_and_the_adds_near_the_boss(monkeypatch):
+    from builder.search import bosses
+
+    boss = next(n for n, b in bosses.PRESETS.items() if b.kills)
+    build = FakeBuild(stats={"TotalDPS": 100.0, "Speed": 1.0, "SkillDPS": [{"name": "Blood Explosion", "dps": 50.0, "count": 2}]},
+                      objective=None)
+    got = m6.mark_field(build, {"_boss": boss}, boss, 1.0)
+    assert got["entries"] == {"Blood Explosion": 100.0} and got["deaths"] is True and len(got["blast"]) == 2
+    assert m6.mark_field(build, {"_boss": boss}, boss, 1.0, {m6.DEATH_MARK_ENTRY})["deaths"] is False
+
+
+def test_the_search_tries_a_second_kind_of_mark_where_something_else_can_carry_it(monkeypatch):
+    from builder.search import gems as gems_mod
+    from builder.search.gems import Gems
+
+    held = [{"index": 1, "enabled": True, "fromItem": False, "gems": [{"name": "Spark", "support": False}]},
+            {"index": 2, "enabled": True, "fromItem": False, "gems": [{"name": "Freezing Mark", "support": False}]}]
+
+    class Build(FakeBuild):
+        score = 1.0
+
+        def main_group(self):
+            return held[0]
+
+        def set_group(self, gems, label=None, index=None):
+            self.placed = [x["name"] for x in gems]
+            self.score = 1.2
+
+    build = Build(groups=held, answers={"stats": {"CritChance": 5.0, "ElectrocuteBuildupAvg": 1.0, "FreezeBuildupAvg": 1.0}})
+    g = object.__new__(Gems)
+    g.build, g.resolve, g.left_out = build, None, {}
+    g.ctx = SimpleNamespace(request=SimpleNamespace(max_buttons=None))
+    tried = []
+
+    def trial(place, cap):
+        tried.append([x["name"] for x in place["gems"]])
+        return 1.2 if tried[-1] == ["Voltaic Mark"] else 1.0
+
+    for name, fn in {"budget_left": lambda: 0.0, "usage_stats": lambda: None, "usable_level": lambda n: 20,
+                     "_offered": lambda n, left, usage: True, "trial_mark": trial}.items():
+        monkeypatch.setattr(g, name, fn, raising=False)
+    monkeypatch.setattr(gems_mod, "gem_group_limit", lambda b: 9)
+    monkeypatch.setattr(m6, "others_to_mark", lambda b: False)
+    assert g.mark_round(float("inf")) is False and tried == []
+    monkeypatch.setattr(m6, "others_to_mark", lambda b: True)
+    assert g.mark_round(float("inf")) is True and build.placed == ["Voltaic Mark"]
+    assert ["Freezing Mark"] not in tried and all(len(t) == 1 for t in tried)  # (cast by you, no second meta)
+    held.append({"index": 3, "enabled": True, "fromItem": False, "gems": [{"name": "Voltaic Mark", "support": False}]})
+    assert g.mark_round(float("inf")) is False
+
+
+def test_adds_or_a_map_give_something_else_to_mark(monkeypatch):
+    from builder.search import bosses
+
+    adds = next(n for n, b in bosses.PRESETS.items() if b.kills)
+    alone = next((n for n, b in bosses.PRESETS.items() if not b.kills), None)
+    ask = lambda boss: FakeBuild(ctx=SimpleNamespace(request=SimpleNamespace(boss=boss)))  # noqa: E731
+    assert m6.others_to_mark(ask(adds)) is True
+    if alone:
+        assert m6.others_to_mark(ask(alone)) is False
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)
+    assert m6.others_to_mark(ask(alone or adds)) is True

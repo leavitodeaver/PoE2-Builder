@@ -62,3 +62,21 @@
     the press model's), a totem destroyed by a pack.
   sources: ["builder/search/missing6.py (totem_packs)", "builder/search/objective.py (PACK_PLACE, pack_wait)", "builder/search/packs.py (clear_cycle)"]
   status: proposed
+- id: model-missing6-marked-deaths
+  title: "A Marked add or map monster that dies: Bloodhound's Mark's Blood Explosion, Predator's Mark's wolf"
+  kind: model
+  model: marked_deaths
+  match: '^$'
+  stats: ["hunters_mark_%_of_max_threshold_to_trigger_explosion_on_death"]
+  skill: ["Bloodhound's Mark", "Predator's Mark", "Sniper's Mark"]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U91). On a lone boss nothing changes. With adds: one add of each wave Marked and killed, at the casts that takes (two
+    where the boss's own Mark must be put back), only where it pays more than those casts cost. On a map: one monster of each
+    pack. Bloodhound's explosion counts at those deaths (2.6 m, with adds only those dying that near the boss) if the build causes
+    Blood Loss; Predator's Mark brings one wolf back a death. OVERCOUNTS fixed: a second Bloodhound's Mark stood in Full DPS at
+    PoB's one explosion a second; a Sniper's Mark beside another Mark gave 3 Frenzy Charges a consume, as on the boss (now 1 on
+    one add a wave). The search now tries a second kind of Mark where adds come or on a map. LOW: one Mark a wave or pack; any
+    Blood Loss taken as the 5% the death needs. Not counted: Assassin's Mark on an add, Sniper's extra damage on an add.
+  sources: ["builder/search/missing6.py (mark_field, marked_deaths, blood_on_deaths, wolves_on_deaths, others_to_mark)", "builder/search/models.py (mark_model)", "BloodhoundsMarkPlayer, WolfPounceMarkPlayer, WolfPounceSummonWolfPlayer, games 27491293 and 27643583", "1.0.0 patch notes line 898"]
+  status: proposed

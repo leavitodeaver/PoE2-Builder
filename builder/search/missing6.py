@@ -539,3 +539,107 @@ def cannon(main: Any, skills: list, summoner: Any, row: dict, fires: dict[str, d
         "play": (f"Raise it again as soon as it is ready ({cooldown:.1f} s)" if share < 1 - 1e-9 else
                  f"Raise it again as it expires (each {lasts:.1f} s)")
                 + ". A grenade with a short cooldown in it brings it back sooner."}]
+
+
+# --- U91: a Marked monster that dies ---------------------------------------------------------------------------------------
+# Two Marks Activate on the death of what carries them: Bloodhound's Mark ("or when they are killed if they suffered enough
+# Blood Loss", hunters_mark_%_of_max_threshold_to_trigger_explosion_on_death 5) sets off its Blood Explosion (2.6 m), and
+# Predator's Mark summons one wolf (the second is a Unique's: skill_cross_slash_triggered_summon_+_wolves_if_unique 1). On a
+# lone boss that never helps (its death ends the fight). With adds you Mark one of each wave, on a map one monster of each
+# pack: the lower reading, one cast each (LOW). An enemy carries one Mark, and each kind of Mark sits on one enemy
+# (number_of_marks_allowed_per_type 1), so putting the boss's own Mark on an add costs a second cast to put it back, unless
+# "Mark Skills have +N to Limit"; a second KIND of Mark can stay on the adds.
+BLOODHOUND, PREDATOR, SNIPER = "Bloodhound's Mark", "Predator's Mark", "Sniper's Mark"
+DEATH_MARK_ENTRY = "model-missing6-marked-deaths"
+EXPLOSION_SET, EXPLOSION_RADIUS = "BloodhoundsMarkExplosionPlayer", 2.6
+
+
+def mark_field(build: Any, stats: dict, boss: str, boss_reach: float = 0.0, forbidden=frozenset()) -> dict:
+    """missing4.mark_adds' answer (the adds' waves, or the map's packs) with what a Marked death needs: {"dps": the main
+    skill's, "entries": {PoB's Full DPS entry: its DPS}, "blast": (adds killed a second where a Blood Explosion reaches the
+    boss, how), "deaths": whether they count}."""
+    from builder.search import bosses, missing4, objective
+
+    out = missing4.mark_adds(build, stats)
+    seen = {**(getattr(build, "stats", None) or {}), **(getattr(build, "boss_stats", None) or {})}
+    radius = live_stats.value(EXPLOSION_SET, "active_skill_base_area_of_effect_radius", 10 * EXPLOSION_RADIUS) / 10
+    near = (0.0, "") if out.get("map") else bosses.adds_near(boss, radius + boss_reach)
+    entries: dict[str, float] = {}
+    for e in seen.get("SkillDPS") or []:
+        entries[e.get("name")] = entries.get(e.get("name"), 0.0) + float(e.get("dps") or 0) * float(e.get("count") or 1)
+    return {**out, "dps": objective.main_dps(seen), "entries": entries, "blast": (near[0], near[-1]),
+            "deaths": rules10.on() and DEATH_MARK_ENTRY not in forbidden}
+
+
+def marked_deaths(field: dict | None, extra: int = 0, on_boss: bool = True) -> dict | None:
+    """{"rate": Marked monsters dying a second, "casts": the Mark casts a second that takes beside the boss's own, "map",
+    "every": s between two, "how"}; None with nothing to Mark but the boss. `extra`: "+N to Limit"; `on_boss`: whether this
+    Mark also sits on the boss."""
+    if not field or not field.get("deaths"):
+        return None
+    if field.get("map"):
+        cycle = field.get("cycle") or 0.0
+        if cycle <= 0:
+            return None
+        return {"rate": 1 / cycle, "casts": 1 / cycle, "map": True, "every": cycle,
+                "how": f"one monster of each pack Marked and killed, a pack each {cycle:.1f} s"}
+    rate, parts = 0.0, []
+    for gap, _wave, share, _life, what in field.get("waves") or []:
+        if gap > 0 and share > 0:
+            rate += share / gap
+            parts.append(f"{what} each {gap:g} s")
+    if rate <= 0:
+        return None
+    casts = rate * (1 if extra > 0 or not on_boss else 2)
+    return {"rate": rate, "casts": casts, "map": False, "every": 1 / rate,
+            "how": f"one add of each wave Marked and killed ({'; '.join(parts)})"}
+
+
+def blood_on_deaths(field: dict | None, extra: int, on_boss: bool, bleeds: bool, more: float, cast: float) -> dict | None:
+    """What Bloodhound's Mark's Blood Explosion gives where a Marked monster dies: {"acts": explosions a second that hit
+    something worth it, "casts", "map", "every", "basis", "play"}; "acts" 0 where the casts cost more. `more`: the
+    explosion's own multiplier, `cast`: s a cast takes, `bleeds`: whether the build causes Blood Loss at all."""
+    got = marked_deaths(field, extra, on_boss)
+    if got is None:
+        return None
+    if not bleeds:
+        return {**got, "acts": 0.0, "casts": 0.0, "basis": "no Blood Loss from the build, so a Marked death sets nothing off",
+                "play": ""}
+    if got["map"]:
+        size, damage = field.get("size") or 0.0, field.get("per_hit") or 0.0
+        if size <= 1 or damage <= 0:
+            return None
+        return {**got, "acts": got["rate"], "basis": f"on a map: {got['how']}, its Blood Explosion on the rest of the pack* (LOW)",
+                "play": f"While clearing, put {BLOODHOUND} on a monster in the middle of the pack and kill it first."}
+    rate = min(got["rate"], field["blast"][0])
+    each = field["entries"].get("Blood Explosion", 0.0) * more
+    gain, cost = rate * each, got["casts"] * rate / got["rate"] * cast * field["dps"]
+    if rate <= 0 or gain <= cost:
+        why = (f"no add dies close enough to the boss ({field['blast'][1]})" if rate <= 0 else
+               f"an explosion's {each:,.0f} is less than its casts cost ({cost / rate:,.0f})")
+        return {**got, "acts": 0.0, "casts": 0.0, "basis": f"with adds: not worth Marking one, {why}", "play": ""}
+    return {**got, "acts": rate, "casts": got["casts"] * rate / got["rate"],
+            "basis": f"with adds: {got['how']}, those within reach of the boss ({field['blast'][1]}): {rate:.3f} explosions a second",
+            "play": f"When adds come, put {BLOODHOUND} on one next to the boss and kill it: +{gain - cost:,.0f} DPS; without it 0."}
+
+
+def wolves_on_deaths(field: dict | None, extra: int, on_boss: bool, cast: float, wolf: float) -> dict | None:
+    """marked_deaths for Predator's Mark: {"rate": wolves summoned a second, "casts", "map", "how"}, None where Marking the
+    adds costs more than the wolves give. `wolf`: the DPS one more wolf adds (its own hits + 3% damage taken)."""
+    got = marked_deaths(field, extra, on_boss)
+    if got is None or got["map"]:
+        return got
+    # (a wolf stays until it is killed: worth at least the wait for the next one)
+    if wolf * got["every"] <= got["casts"] * got["every"] * cast * field["dps"]:
+        return None
+    return got
+
+
+def others_to_mark(build: Any) -> bool:
+    """Whether the fight brings anything to Mark beside the boss: adds that die, or a map's packs."""
+    from builder.search import bosses, packs
+
+    if not rules10.on():
+        return False
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    return packs.is_mapping_build(build) or bool(getattr(bosses.PRESETS.get(boss), "kills", ()))

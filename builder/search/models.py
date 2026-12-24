@@ -5619,14 +5619,15 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
     take ..." and "against Marked Enemies" lines scaled to the share of the fight the boss carries the Mark (MARKED_LINES),
     and the time the skill you press for it (the Mark, Pounce, Hand of Chayula) takes from the main skill. `metres` is the
     boss's distance (Predator's Mark counts you within 6 m); `disabled` the skills PoB disables (mark_use)."""
-    from builder.search import missing4
+    from builder.search import missing4, missing6
 
     mods: list[dict] = []
     notes: list[dict] = []
+    m6_field, m6_extra = stats.get(missing4.MARK_ADDS_KEY), missing4.mark_extra(lines)  # (MISSING6 U91: Marked deaths)
     marks = [s for s in skills if s.name in MARKS and s is not main]
     marked_groups = {s.group for s in marks}  # (a Mark gem in Pounce replaces Predator's Mark)
     marks += [s for s in skills if s.name == PREDATORS_MARK and s.group not in marked_groups]
-    if any(m.name == "Bloodhound's Mark" for m in marks[:1]):  # (MECHR9: Blood Loss from hits, HIT_BLOOD_KEY's note)
+    if any(m.name == "Bloodhound's Mark" for m in marks):  # (MECHR9: Blood Loss from hits, HIT_BLOOD_KEY's note)
         stats = {**stats, HIT_BLOOD_KEY: hit_blood_loss_share([str(x.get("text") or "") for x in lines or []], skills)}
     for mark in marks[:1]:  # one Mark on an enemy at a time (number_of_marks_allowed_per_type 1, EnemyMarkLimit 1)
         play = ""
@@ -5687,6 +5688,16 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 again = min(slashes, 1.0 / paid) if slashes > 0 and paid and paid != math.inf else 0.0
                 wolves = wolves_alive(most, most * start, deaths, 1.0 / again if again > 0 else 0.0, seconds)
                 lone = wolves_alive(most, most * start, deaths, 0.0 if again > 0 else paid, seconds)
+                m6_dps = (m6_field or {}).get("dps", 0.0)
+                m6_wolf = missing6.wolves_on_deaths(
+                    m6_field, m6_extra, True, (pounce.cast_time or 0.5) if pounce is not main else 0.0,
+                    (m6_field or {}).get("entries", {}).get(SUMMON_WOLF, 0.0) + PREDATOR_PER_ENEMY / 100 * m6_dps)
+                if m6_wolf:  # (MISSING6 U91: a Marked monster that dies summons one; on a map a slash's Activation is one too)
+                    m6_rate = m6_wolf["rate"] + (0.0 if m6_wolf["map"] else WOLVES_PER_ACTIVATION * again)
+                    m6_before, wolves = wolves, max(wolves_alive(most, most * start, deaths, 1 / m6_rate, seconds, each=1),
+                                                    0.0 if m6_wolf["map"] else wolves)
+                    adds_casts = (max(m6_wolf["casts"] - (1 / paid if paid and paid != math.inf else 0.0), 0.0)
+                                  if m6_wolf["map"] else m6_wolf["casts"])
             pob = min(PREDATOR_CAP, PREDATOR_PER_ENEMY * minions)
             game = min(PREDATOR_CAP, PREDATOR_PER_ENEMY * (minions + wolves + near)) * marked
             # PoB's own value (minions only, always on) taken out; the game's added as an enemy damage-taken line
@@ -5724,6 +5735,11 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                         f"Your Pounce wolves are the ones you carry in: {wolves:.1f} alive on average before the boss kills "
                         f"them. Cross Slash after each Pounce (both gouges on the Marked boss) would summon 2 at a time: "
                         f"{lone:.1f} on average.")
+                if m6_wolf:
+                    basis += (f"; {m6_wolf['how']}: each death summons one wolf (MISSING6 U91), so {wolves:.2f} alive, "
+                              f"{m6_before:.2f} without that")
+                    play = (f"Pounce on {'one monster of each pack' if m6_wolf['map'] else 'one add of each wave'} and kill it "
+                            f"while it is Marked: {wolves:.1f} wolves on average, {m6_before:.1f} without. " + play)
             elif wolves:
                 carried = wolves + number((wolf.minion or {}).get("limit"))
                 # Their own hits (the user, 11 Nov: "Yes, count it labelled"): PoB's Full DPS counts the Wolf Companion
@@ -5813,6 +5829,16 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 # percentage of target's Heavy Stun buildup caused by Blood Loss": x(1 + Blood Loss's share of the bar)
                 blood_share, share_how = blood_loss_share(stats)
                 more = 1 + (BLOOD_EXPLOSION_FULL_BAR - 1) * blood_share
+                m6_blood = missing6.blood_on_deaths(m6_field, m6_extra, True, bloodhound_fill(stats)[0] > 0, more,
+                                                    (use.pressed.cast_time if use.pressed else 0.0) or 0.5)
+                if m6_blood:  # (MISSING6 U91: it also Activates when what carries it dies)
+                    acts_how += f"; {m6_blood['basis']}"
+                    play = m6_blood["play"] or play
+                    if m6_blood["map"] and m6_blood["acts"] > 0:  # (each pack is new: one Mark, one explosion a pack)
+                        acts, period = m6_blood["acts"], m6_blood["every"]
+                        held = min(held, period)
+                    else:
+                        acts, adds_casts = acts + m6_blood["acts"], m6_blood["casts"]
                 scales[BLOOD_EXPLOSION] = round(acts * more / BLOOD_EXPLOSION_POB_RATE, 6)
                 label = f"{mark.name}: Blood Explosion at its Activations*"
                 basis = (f"PoB's Full DPS counts {BLOOD_EXPLOSION} at a flat {BLOOD_EXPLOSION_POB_RATE:g} a second (its "
@@ -5899,7 +5925,27 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                                + "; PoB counts the buff always up",
                       **({"play": m4_got["play"]} if m4_got["play"] else {}),
                       **({MARK_PRESSES_KEY: {m4_use.pressed.name: m4_got["casts"]}} if m4_got["casts"] > 0 else {})})
-    if m4_rest := [m.name for m in marks[1:] if m.name not in MARK_BUFFS]:
+    m6_second = (next((m for m in marks[1:] if m.name == "Bloodhound's Mark" and m.name != marks[0].name), None)
+                 if m6_field and m6_field.get("deaths") else None)
+    if m6_second is not None:
+        # (MISSING6 U91; an OVERCOUNT: PoB's Full DPS held its Blood Explosion at one a second here, on a boss that carries
+        # the first Mark) at the deaths of the adds or map monsters that carry it
+        m6_use = mark_use(m6_second, skills, disabled, rates)
+        m6_cast = (m6_use.pressed.cast_time if m6_use.pressed else 0.0) or 0.5
+        m6_more = 1 + (BLOOD_EXPLOSION_FULL_BAR - 1) * blood_loss_share(stats)[0]
+        m6_got = missing6.blood_on_deaths(m6_field, m6_extra, False, bloodhound_fill(stats)[0] > 0, m6_more, m6_cast) or {
+            "acts": 0.0, "casts": 0.0, "basis": "this fight brings nothing else to Mark", "play": ""}
+        if m6_got["casts"] > 0 and main is not None and m6_use.pressed is not main:
+            mods.append({**line("1% more Attack and Cast Speed", -100 * min(1.0, m6_cast * m6_got["casts"]), skill=main.name),
+                         PLAYER_TIME_KEY: "Marks"})
+        notes.append({"label": f"{m6_second.name}: Blood Explosion, on adds or a map (your second Mark)",
+                      "value": round(m6_got["acts"], 3), "confidence": "LOW", "entry": missing6.DEATH_MARK_ENTRY,
+                      "basis": f"an enemy carries one Mark at a time, and {marks[0].name} is on the first; {m6_got['basis']}",
+                      "full_dps": {BLOOD_EXPLOSION: round(m6_got["acts"] * m6_more / BLOOD_EXPLOSION_POB_RATE, 6)},
+                      **({"play": m6_got["play"]} if m6_got["play"] else {}),
+                      **({MARK_PRESSES_KEY: {m6_use.pressed.name: m6_got["casts"]}}
+                         if m6_got["casts"] > 0 and m6_use.pressed is not None else {})})
+    if m4_rest := [m.name for m in marks[1:] if m.name not in MARK_BUFFS and m is not m6_second]:
         notes.append({"label": "Marks beyond the first", "value": len(m4_rest),
                       "basis": "an enemy carries one Mark at a time, so these go on adds or on a map's other monsters: "
                                + ", ".join(m4_rest) + "; what they give there isn't counted yet (an undercount)",
@@ -6054,6 +6100,11 @@ def mark_activations(mark: Skill, skills: list[Skill], stats: dict, disabled: li
             stats = {**stats, HIT_BLOOD_KEY: hit_blood_loss_share((), skills)}
         fill, fill_how = bloodhound_fill(stats)  # (MECH94: the Mark's own Heavy Stun buildup from Blood Loss)
         rate = heavy_stun_rate({**stats, "_blood_loss_fill": fill} if fill > 0 else stats)[0]
+        from builder.search import missing4, missing6  # (MISSING6 U91: on a map it Activates as what carries it dies)
+
+        m6_got = missing6.marked_deaths(stats.get(missing4.MARK_ADDS_KEY)) if fill > 0 else None
+        if m6_got and m6_got["map"]:
+            return m6_got["rate"], f"{mark.name} Activates when the Marked monster dies: {m6_got['how']}"
         event = (f"the boss's next Heavy Stun ({fill_how}; a kill: none on a lone boss)" if fill > 0
                  else f"the boss's next Heavy Stun ({fill_how}; a kill: none on a lone boss)")
         if fill > 0:
