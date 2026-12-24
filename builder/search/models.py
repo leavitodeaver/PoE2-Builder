@@ -3991,7 +3991,9 @@ MIRAGE_IN_GROUP = os.environ.get("POE2_MIRAGE_IN_GROUP", "1") != "0"  # (GLANCE1
 # the cooldown ends (its average rest), or the wait for a shot the build can pay. A Mana-starved build holds the Mana of one
 # shot for that moment (the play note; MEDIUM). Row: shots spread evenly whatever the Mirage does, ceil(10 s x rate) / rate.
 # No shots: no Mirage. A bow's own Bow Shot is a Projectile Attack that costs no Mana (live MeleeBowPlayer: Mana 0): it counts
-# where the search presses it, and the row says what one every 10 s would give.
+# where the search presses it. (MISSING3, AUDIT112's A67-584, an UNDERCOUNT) Where the build's own shots come slower than the
+# Mirage could, the player fires one such free shot as each Mirage comes ready: one a cooldown + the shot in progress + its own
+# use time, which comes off the main skill's time; its own hit isn't counted. Not under a button cap (it is one more button).
 def mirage_period(rate: float, speed: float) -> float:
     """(seconds from one Mirage Deadeye Mirage to the next) at `rate` shots a second in all, the main skill's own full
     speed `speed` (0: unknown, no use to finish); inf with no shot (see above)."""
@@ -4006,12 +4008,13 @@ def mirage_duration(meta: str, level: int, quality: int) -> float:
 
 def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[int, int]],
                  rolling: bool = False, shots: tuple[float, float, str] | None = None,
-                 free_shot: str | None = None) -> tuple[list[dict], list[dict], set[int]]:
+                 free_shot: str | None = None, free_time: float | None = None) -> tuple[list[dict], list[dict], set[int]]:
     """Each Mirage's Attack scaled from PoB's always-on to the share of time its Mirage is up, and the dodge roll Mirage
     Archer needs. `gems` is {name: (level, quality)}; `rolling` when the build already counts on rolling every
     DODGE_EVERY s (Cast on Dodge). (MECHR67) `shots`: (Projectile Attacks you fire a second, the main skill's full speed,
     how) (Assumptions.shots_fired); None: a shot always ready (a unit test). `free_shot`: the bow's own attack that costs no
-    Mana, if the build has one unpressed. Returns (mods, notes, groups whose damage counts)."""
+    Mana, if the build has one unpressed. (MISSING3) `free_time`: that attack's use time in seconds where the player may fire
+    it for the Mirage (None: not, a button cap). Returns (mods, notes, groups whose damage counts)."""
     mods: list[dict] = []
     notes: list[dict] = []
     groups: set[int] = set()
@@ -4039,17 +4042,30 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
             spread = min(1.0, duration * rate / math.ceil(MIRAGE_COOLDOWN * rate - 1e-9))
             starved = 1.0 / rate > MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0)
             best = min(1.0, duration / MIRAGE_COOLDOWN)
+            fed = MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0) + (free_time or 0.0)  # (MISSING3: by a free shot)
+            pressed = bool(free_shot and free_time and starved and main is not None and fed < period)
+            if pressed:
+                alone, period = up, fed
+                up = min(1.0, duration / period)
+                mods.append({**line("1% more Attack and Cast Speed", -100 * free_time / period, skill=main.name),
+                             PLAYER_TIME_KEY: f"{free_shot} for {meta}"})
             basis = (f"one Mirage every {period:.3g} s: "
-                     + (f"the build fires only one shot every {1 / rate:.3g} s" if starved else
+                     + (f"you fire {free_shot}, which costs no Mana, as each one comes ready (its {free_time:.2f} s taken off "
+                        f"{main.name}'s time, its own hit not counted), since the build fires only one shot every "
+                        f"{1 / rate:.3g} s" if pressed else
+                        f"the build fires only one shot every {1 / rate:.3g} s" if starved else
                         f"its {MIRAGE_COOLDOWN:g} s cooldown (game files) and the shot in progress when that ends")
                      + f" ({shots_how}), lasting {duration:.2f} s at gem level {level}, quality {quality} (duration modifiers "
                        f"not counted); row: shots spread evenly, not timed for it: {spread:.0%}; PoB counts {attack.name} "
                        "as used all the time")
-            if starved or rate < 1.0:
+            if pressed:
+                play = (f"fire {free_shot} (no Mana) once every {period:.3g} s, when {meta} is ready: up {up:.0%}; without it "
+                        f"{alone:.0%}")
+            elif starved or rate < 1.0:
                 play = (f"keep the Mana of one shot for when the Mirage is ready ({MIRAGE_COOLDOWN:g} s after the last one): "
                         f"up {up:.0%}; with shots fired as they come {spread:.0%}"
                         + (f"; {free_shot} costs no Mana: one every {MIRAGE_COOLDOWN:g} s would keep it up {best:.0%} (not "
-                           "counted: the search doesn't press it)" if free_shot and starved else ""))
+                           "counted: one more button under your button cap)" if free_shot and starved else ""))
         else:
             period = MIRAGE_COOLDOWN
             if meta in MIRAGE_ARCHER_NAMES and rolling:
@@ -31184,6 +31200,11 @@ IMPALE_FIELDS = ["LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEf
 # the PRE-mitigation Physical x that Lightning multiplier x (1 + 40%) (the explosion on the lone boss; its own Lightning
 # taken at the same multiplier, MEDIUM: penetration may not reach the explosion). The Electrocute buildup from the
 # explosion is not counted (named).
+# (MISSING3) 1.0.1's popup adds "and fire a [Lightning] beam at an enemy within 8 metres dealing the same damage". Whether that
+# enemy can be the one the Impale was Extracted from, as a boss alone needs, is UNVERIFIED: the explosion's words name "the
+# target and all other targets", the beam's only "an enemy" (checked: KeywordPopups ElectrifiedImpale 27643583, no stat or skill
+# of the beam in GrantedEffects / GrantedEffectStatSets / Stats; poe2db's Electrified_Impale, 24 Dec, has the same words and no
+# more; the 1.0.1 notes don't name it, PATCH101). So the boss takes x1.4 as before, and impale_model's row says x1.8.
 ELECTRIFIED_IMPALE_EXPLOSION = 0.40
 IMPALE_FIELDS += ["LedgerImpaleElectrified", "LedgerImpaleLightningMult", "PhysicalStoredHitAvg", "PhysicalStoredCritAvg",
                   "MainHand.PhysicalStoredHitAvg", "MainHand.PhysicalStoredCritAvg"]
@@ -31226,16 +31247,19 @@ def impale_parts(row: dict) -> dict:
     stored = ((pn * (1 - c) * _impale_field(row, "PhysicalHitAverage") + pc * c * _impale_field(row, "PhysicalCritAverage"))
               / p if p > 0 else 0.0)
     electrified = min(max(number(row.get("LedgerImpaleElectrified")), 0.0), 1.0) if rules10.on() else 0.0
+    beam = 0.0  # (MISSING3: what 1.0.1's beam would add, for its row)
     if electrified > 0 and p > 0 and row.get("LedgerImpaleLightningMult") is not None:  # (MECHR1, above)
         pre = (pn * (1 - c) * _impale_field(row, "PhysicalStoredHitAvg")
                + pc * c * _impale_field(row, "PhysicalStoredCritAvg")) / p
         stored = ((1 - electrified) * stored + electrified * pre * number(row.get("LedgerImpaleLightningMult"))
                   * (1 + ELECTRIFIED_IMPALE_EXPLOSION))
+        beam = electrified * pre * number(row.get("LedgerImpaleLightningMult")) * ELECTRIFIED_IMPALE_EXPLOSION
     count = number(row.get("LedgerImpaleCount"))
     return {"hits": hits, "inflict": p * count, "chance": p, "count": count,
             "extract": impale_extract_share(number(row.get("LedgerImpaleExtract")), pn, pc, c)
             * (number(row.get("LedgerImpaleExtractEach")) or 1.0),  # (R10 MODEL10: after the 1.0 cap, as the bridge)
-            "magnitude": IMPALE_STORED * number(row.get("LedgerImpaleEffect")) * stored}
+            "magnitude": IMPALE_STORED * number(row.get("LedgerImpaleEffect")) * stored,
+            "beam": IMPALE_STORED * number(row.get("LedgerImpaleEffect")) * beam}
 
 
 def impale_extract_share(extract: float, chance: float, crit_chance: float, crit: float) -> float:
@@ -31296,6 +31320,17 @@ def festering_wounds(extractions: float, poisoned: float) -> tuple[float, float]
     return wounds, FESTERING_MORE_EACH * wounds
 
 
+def electrified_beam_row(beam: float, dps: float) -> str:
+    """(MISSING3, ELECTRIFIED_IMPALE_EXPLOSION's note) The words for 1.0.1's beam, `beam` the DPS it would add to `dps`; "" without
+    an Electrified Impale or before 1.0.1."""
+    from builder.search import live_stats
+
+    if beam <= 0 or not live_stats.since_1_0_1():
+        return ""
+    return (f"; Electrified: patch 1.0.1 also fires a Lightning beam \"at an enemy within 8 metres\" for the explosion's damage, not "
+            f"counted: UNVERIFIED whether it can hit the same boss (row: if it does, {dps + beam:,.0f} DPS)")
+
+
 def impale_model(row: dict) -> tuple[float, str]:
     """(DPS, how) of the main skill's own Impales Extracted by its own hits: the same sum as bridge DERIVED.impale."""
     part = impale_parts(row)
@@ -31314,7 +31349,8 @@ def impale_model(row: dict) -> tuple[float, str]:
                  f"Extract: {taken:.2f} Impales Extracted a hit, each {part['magnitude']:,.0f} Physical after mitigation "
                  f"(30% x{number(row.get('LedgerImpaleEffect')):.2f} magnitude), at {part['hits']:.2f} hits/s: "
                  f"{dps:,.0f} DPS (never expiring on the boss; the strongest-first pick taken as the average where the "
-                 "stack builds; Armour taken at the hit's own ratio: MEDIUM)" + impale_notes_row(row, part))
+                 "stack builds; Armour taken at the hit's own ratio: MEDIUM)" + impale_notes_row(row, part)
+                 + electrified_beam_row(part["hits"] * taken * part["beam"], dps))
 
 
 # (PARSE10, the manager's OK 16 Dec 16:57; an UNDERCOUNT before: 0) "Hits [with this Weapon] Impale Frozen Enemies N
@@ -31605,7 +31641,7 @@ def impale_others(main_row: dict | None, others: list[tuple[str, float, dict]]) 
         m = impale_parts(main_row)
         if m["inflict"] > 0:
             rate = m["hits"] * m["inflict"]
-            sources.append(("the main skill", rate, m["magnitude"], notes_rate(rate, m, main_row)))
+            sources.append(("the main skill", rate, m["magnitude"], notes_rate(rate, m, main_row), m["beam"]))
         capacity += m["hits"] * m["extract"]
         own = m["hits"] * min(m["inflict"], m["extract"]) * m["magnitude"] if m["extract"] > 0 else 0.0
     for name, uses, row in others:
@@ -31616,7 +31652,7 @@ def impale_others(main_row: dict | None, others: list[tuple[str, float, dict]]) 
         if hits <= 0:
             continue
         if o["inflict"] > 0:
-            sources.append((name, hits * o["inflict"], o["magnitude"], notes_rate(hits * o["inflict"], o, row)))
+            sources.append((name, hits * o["inflict"], o["magnitude"], notes_rate(hits * o["inflict"], o, row), o["beam"]))
             parts.append(f"{name} Impales {hits * o['inflict']:.2f}/s, each {o['magnitude']:,.0f}")
         if o["extract"] > 0:
             capacity += hits * o["extract"]
@@ -31624,18 +31660,19 @@ def impale_others(main_row: dict | None, others: list[tuple[str, float, dict]]) 
     if not parts:
         return 0.0, ""
 
-    def taken(at: int) -> float:  # (strongest Impales first, up to the Extractions a second)
+    def taken(at: int, worth: int = 2) -> float:  # (strongest Impales first, up to the Extractions a second)
         total, left = 0.0, capacity
         for source in sorted(sources, key=lambda s: -s[2]):
             took = min(source[at], left)
-            total, left = total + took * source[2], left - took
-        return max(total - own, 0.0)
+            total, left = total + took * source[worth], left - took
+        return total
 
-    extra = taken(1)
+    extra = max(taken(1) - own, 0.0)
     row = ""
     if any(abs(s[3] - s[1]) > 1e-12 for s in sources):
         row = (f"; row, the 1.0.0 patch notes' Impale count where the game files give more (His Vile Intrusion's "
-               f"per-level count alone): {taken(3):,.0f} DPS")
+               f"per-level count alone): {max(taken(3) - own, 0.0):,.0f} DPS")
+    row += electrified_beam_row(taken(1, 4), extra)
     return extra, ("; ".join(parts) + f"; Extractions {capacity:.2f}/s, strongest Impales first: {extra:,.0f} DPS beyond "
                    "the main skill's own (each group as PoB scores it as the main skill, at its use rate; each "
                    "Impale taken by the boss at its Impaling skill's own mitigation: MEDIUM)" + row)

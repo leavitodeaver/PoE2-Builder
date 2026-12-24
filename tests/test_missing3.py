@@ -155,3 +155,62 @@ def test_each_hit_of_a_sand_disk_can_trigger_not_each_use():
     plain = {k: v for k, v in stats.items() if k != models.SPREAD_HITS}
     assert models.main_trigger_rate(plain, 0.25, 0.25) == pytest.approx(models.cooldown_trigger_rate(0.5, 0.5, 0.25))
     assert models.main_trigger_rate({"Speed": 0.0}, 1.0, 0.25) == 0.0
+
+
+def test_a_starved_archer_fires_a_free_shot_for_each_mirage():
+    """(A67-584) one paid shot every 24 s: Bow Shot (0.8 s, no Mana) as each Mirage comes ready."""
+    main = models.Skill("Lightning Arrow", group=1, attack=True)
+    eye, rain = models.Skill("Mirage Deadeye", group=3), models.Skill("Rain of Arrows", group=3, attack=True)
+
+    def deadeye(rate, **kw):
+        return models.mirage_model([main, eye, rain], main, {"Mirage Deadeye": (20, 0)}, shots=(rate, 1.25, "test"),
+                                   free_shot="Bow Shot", **kw)
+    mods, notes, groups = deadeye(1 / 24, free_time=0.8)
+    period = 10 + 0.4 + 0.8
+    assert groups == {3} and notes[0]["value"] == round(5 / period, 2) and "fire Bow Shot" in notes[0]["play"]
+    time_, cut = mods
+    assert time_["skill"] == "Lightning Arrow" and time_[models.PLAYER_TIME_KEY] == "Bow Shot for Mirage Deadeye"
+    assert time_["scale"] == pytest.approx(-100 * 0.8 / period, abs=1e-3)
+    assert cut["scale"] == pytest.approx(100 * (5 / period - 1), abs=1e-3)
+    # under a button cap (no free_time), or with shots enough of its own: as before
+    assert deadeye(1 / 24)[1][0]["value"] == round(5 / 24, 2) and len(deadeye(1 / 24)[0]) == 1
+    assert len(deadeye(1.25, free_time=0.8)[0]) == 1
+
+
+def test_a_stance_entry_goes_to_a_side_cyclone_that_gains_more(monkeypatch):
+    """(A67-584) 40% Critical Damage Bonus is worth at most 40% of one use's damage to the main skill."""
+    from builder.preview import buried
+    from builder.search import assumptions, mechr1, r10_models10
+
+    lines = ["Skills used while Readied have 40% increased Critical Damage Bonus"]
+    assert m3.readied_worth(lines, False, 1000.0, 2.0) == pytest.approx(200.0)
+    echo = ["Sword Skills used from Ready Stance have 20% chance to be Echoed"]
+    assert m3.readied_worth(echo, True, 1000.0, 1.0) == pytest.approx(100.0) and m3.readied_worth(echo, False, 1000.0, 1.0) == 0.0
+    name = "Gladiator's Prowess"
+    row = {"name": name, "speed": 1.0}
+    monkeypatch.setattr(buried, "_uses", lambda build, main, stats, n: (0.5, "asked", row) if n == name else (0.0, "", {}))
+    monkeypatch.setattr(mechr1, "cleaving_supported", lambda build, enters: set())
+    monkeypatch.setattr(r10_models10, "build_lines", lambda b: lines)
+    build = SimpleNamespace(objective=SimpleNamespace(press_scales={name: 0.02}), ctx=None,
+                            call=lambda method, **kw: {"CombinedDPS": 1000.0})
+    main, stats = models.Skill("Boneshatter", group=1, attack=True), {"Speed": 2.0}
+    build.side_stance_worth = (0.02, 5000.0, "Cyclone")
+    enter, why = assumptions.stance_for_main(build, main, stats)
+    assert enter == {} and "Cyclone" in why and "at most +200" in why
+    build.side_stance_worth = (0.02, 150.0, "Cyclone")  # (less than the main's most: the main keeps it)
+    assert assumptions.stance_for_main(build, main, stats)[0][name][0] == pytest.approx(0.02)
+
+
+def test_the_electrified_beam_is_a_row_not_damage(monkeypatch):
+    row = {"LedgerImpaleChance": 100, "LedgerImpaleChanceCrit": 100, "LedgerImpaleEffect": 1.0, "LedgerImpaleCount": 1,
+           "LedgerImpaleExtract": 0.0, "AverageHit": 1000.0, "TotalDPS": 2000.0, "CritChance": 0, "speed": 2.0,
+           "PhysicalHitAverage": 600.0, "PhysicalCritAverage": 600.0, "PhysicalStoredHitAvg": 800.0,
+           "PhysicalStoredCritAvg": 800.0, "LedgerImpaleElectrified": 1, "LedgerImpaleLightningMult": 0.5}
+    taker = {"LedgerImpaleExtract": 1.0, "AverageHit": 10.0, "TotalDPS": 20.0, "speed": 2.0, "HitChance": 100}
+    monkeypatch.setattr(live_stats, "since_1_0_1", lambda: False)
+    before, how = models.impale_others(row, [("Whirling Slash", 2.0, taker)])
+    assert before == pytest.approx(2 * 0.3 * 800 * 0.5 * 1.4) and "beam" not in how
+    monkeypatch.setattr(live_stats, "since_1_0_1", lambda: True)
+    after, how = models.impale_others(row, [("Whirling Slash", 2.0, taker)])
+    assert after == before and "UNVERIFIED whether it can hit the same boss" in how
+    assert f"{2 * 0.3 * 800 * 0.5 * 1.8:,.0f} DPS" in how

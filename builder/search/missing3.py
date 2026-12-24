@@ -16,6 +16,7 @@ From the Grave is left out: it isn't in the game (checked: its GemEffects text s
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from builder.search import live_stats, r10_patch101
@@ -55,6 +56,28 @@ def spite_spread(build: Any) -> tuple[float, str]:
     held = [r10_patch101.made_at_the_boss(build, g, None, SPITE_FRAGMENTS, throw("Frozen Spite"), SPITE_BLAST)
             for g in build.groups() if r10_patch101.holds(g, "Frozen Spite")]
     return max(held, default=(1.0, ""))
+
+
+# A STANCE ENTRY'S MOST FOR THE MAIN SKILL (AUDIT112's A67-584; see assumptions.stance_for_main). An entry spent by a side Cyclone
+# isn't spent by the main skill, so the player gives it to the one that gains more. What one Readied use can add to the main
+# skill is at most one use's damage x every Readied line in full: increased Damage, Critical Damage Bonus, Bleeding, Area and
+# "Gain as Extra Physical" as if each were "more", and an Echo at 50% less. An upper reading on purpose: the side channel takes
+# the entries only where it is sure to gain more. The "used a skill from Ready Stance Recently" line is left out: the side skill's
+# use from the stance starts it as well.
+def readied_worth(lines: Iterable[str], sword: bool, dps: float, uses: float) -> float:
+    """The most DPS one Ready Stance entry a second is worth to a main skill of `dps` at `uses` a second."""
+    from builder.search import r10_models10 as r10
+
+    lines = [t.strip() for t in lines if t]
+    if uses <= 0 or dps <= 0:
+        return 0.0
+    most = 1.0
+    for pattern, _ in r10.READIED_PLAIN.values():
+        most *= 1 + max(r10._signed(pattern, lines), 0.0) / 100
+    most *= 1 + r10._sum(r10.READIED_PHYS, lines) / 100
+    if sword:
+        most *= 1 + r10.ECHO_LESS * min(100.0, r10._sum(r10.READIED_ECHO, lines)) / 100
+    return dps / uses * (most - 1)
 
 
 # QUEEN'S PROCESSION AND THE MAIN SKILL'S EXTRACTIONS (AUDIT112's leftover on 1.0.1; an OVERCOUNT). The swarm runs only while you

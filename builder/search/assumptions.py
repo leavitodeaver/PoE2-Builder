@@ -8753,7 +8753,8 @@ def ready_entries_granted(build: Build, main: models.Skill | None, stats: dict) 
 #     takes those off what the side skills get; otherwise the main is never Readied and the side skills get them all.
 #     Tear Through Reality (its Readied use slashes the Tear instead of dashing) gains when that is worth more DPS an entry than
 #     the side channel's (both measured by their own models, a resolve behind); any other main when a Readied line or Cleaving
-#     Stance does something for it. Main first even where the side skill would gain more (the lower reading, named).
+#     Stance does something for it. (MISSING3) A side channel that gains more an entry than the main's Readied lines can be
+#     worth at most (missing3.readied_worth) gets them; a Cleaving Stance main keeps them (its worth isn't read: named).
 # POE2_STANCE_ONCE=0: as before.
 def stance_once() -> bool:
     return os.environ.get("POE2_STANCE_ONCE", "1") != "0"
@@ -8805,6 +8806,16 @@ def stance_for_main(build: Build, main: models.Skill | None, stats: dict) -> tup
         gains = bool(mechr1.cleaving_supported(build, r10_models10.READY_ENTERS)) or bool(r10_models10.readied_mods(
             r10_models10.build_lines(build), main.name, 1.0, 1.0, "", sword="sword" in {str(t).lower() for t in tags})[0])
         why = "no Readied line does anything for it"
+        if gains and number(side) > 0 and not mechr1.cleaving_supported(build, r10_models10.READY_ENTERS):
+            # (MISSING3, AUDIT112's A67-584, an UNDERCOUNT) the side channel's entries, where even the most its Readied lines
+            # can be worth to the main skill is less
+            from builder.search import missing3
+
+            most = missing3.readied_worth(
+                r10_models10.build_lines(build), "sword" in {str(t).lower() for t in tags},
+                per_second({**stats, **build.call("stats", fields=list(LIVING_BOMB_FIELDS))}), number(stats.get("Speed")))
+            if most < number(side):
+                gains, why = False, f"its Readied lines are worth at most {most:+,.0f} DPS per entry a second"
     if gains:
         return enter, ""
     return {}, (f"{', '.join(f'{n} {v:.3f}/s ({h})' for n, (v, h) in enter.items())}, but none of these entries is used for "
@@ -16613,7 +16624,9 @@ class Assumptions:
         mirage_mods, mirage_notes, mirage_groups = models.mirage_model(
             found, main, {g["name"]: (g["level"], g.get("quality") or 0) for grp in build.groups() for g in grp["gems"]
                           if g.get("level")}, rolling=any(s.name == "Cast on Dodge" for s in found),
-            shots=mirage_shots[:3] if mirage_shots else None, free_shot=mirage_shots[3] if mirage_shots else None)
+            shots=mirage_shots[:3] if mirage_shots else None, free_shot=mirage_shots[3] if mirage_shots else None,
+            free_time=mirage_shots[4] if mirage_shots and getattr(getattr(build.ctx, "request", None), "max_buttons", None)
+            is None else None)  # (MISSING3: one more button)
         hand_mods, hand_notes = hand_mods + mirage_mods, hand_notes + mirage_notes
         hollow_mods, hollow_notes = models.hollow_model(found, stats, [e["text"] for e in source_lines], main,
                                                         conditions_mod.inhibited_skills(build.groups()))  # (MECHB51)
@@ -31855,14 +31868,15 @@ class Assumptions:
             self.extra_groups.setdefault(wave["group"], None)
         return mods, notes
 
-    def shots_fired(self, main: models.Skill | None, skip: set[int]) -> tuple[float, float, str, str | None]:
+    def shots_fired(self, main: models.Skill | None, skip: set[int]
+                    ) -> tuple[float, float, str, str | None, float | None]:
         """(MECHR67, D51: models.mirage_period's note) (Projectile Attacks you fire a second, the main skill's full speed, how,
-        an unpressed attack of yours that costs no Mana) for a Mirage made by firing one: the main skill at its real pace
+        an unpressed attack of yours that costs no Mana, its use time in s) for a Mirage made by firing one: the main skill at its real pace
         (PoB's Speed x main_time_share: its Mana, the pressed skills' time, the search's presses) and each other enabled
         Projectile Attack at its group's use rate (conditions.skill_use_rate). `skip`: the Mirages' own groups, whose Attack
         the Mirage uses, not you."""
         build = self.build
-        rate, full, parts, free = 0.0, 0.0, [], None
+        rate, full, parts, free, free_time = 0.0, 0.0, [], None, None
         if main is not None and main.group not in skip and main.attack and not main.melee and not main.triggered \
                 and not main.by_totem:
             full = number(build.call("stats", fields=["Speed"]).get("Speed"))
@@ -31889,7 +31903,8 @@ class Assumptions:
                     parts.append(f"{name} {each:.3g} ({why})")
                 elif number(row.get("manaCost")) <= 0 and free is None:
                     free = name
-        return rate, full, " + ".join(parts) or "no Projectile Attack of yours is used", free
+                    free_time = 1 / number(row.get("speed")) if number(row.get("speed")) > 0 else None
+        return rate, full, " + ".join(parts) or "no Projectile Attack of yours is used", free, free_time
 
     def projectile_attack_rates(self, main: str | None, stats: dict) -> dict[str, tuple[float, str]]:
         """{Projectile Attack skill: (hits a second, how)} for models.projectile_hit_recently_model (COV35): the main

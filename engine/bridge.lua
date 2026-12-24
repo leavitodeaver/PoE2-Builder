@@ -5717,6 +5717,13 @@ function bridge.setNoUseAilments(env)
 	-- (BUILDTEST5; the manager's 9 Dec 07:30 / 12:41 order, SEARCHD12's POE2T17144) the same main is never used: its own
 	-- skill DoT goes too (DERIVED.owndot reads this mark at no use rate)
 	output.LedgerNoUse = 1
+	-- (MISSING3, AUDIT112's A67-584) nor does it cost anything a second: at Speed 0 PoB charges a skill with a Cooldown one
+	-- use a Cooldown (CalcOffence's PerSecondCost: Profane Ritual 12.56 Mana a second at 0 uses)
+	for _, pool in ipairs({ "Mana", "Life", "ES", "Rage" }) do
+		if num(output[pool .. "PerSecondCost"]) > 0 then
+			output[pool .. "PerSecondCost"] = 0
+		end
+	end
 	local enemyDB = env.enemyDB or (env.enemy and env.enemy.modDB)
 	local cut, damage = 0, 0
 	for _, ailment in ipairs(bridge.NO_USE_AILMENTS) do
