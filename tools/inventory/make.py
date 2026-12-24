@@ -39,9 +39,10 @@ def main(staging: Path, snapshot: Path, dump: Path, out: Path, finished: Path | 
     side_by_side(["readers.py", out], ["things.py", staging, snapshot, dump, out])
     side_by_side(["classify.py", dump, audits, out])
     side_by_side(["pob_sample.py", dump, out], ["summary.py", dump, out])
+    side_by_side(["gaps.py", out, audits.parent / "MISSING_LIST.md"])
     if finished:
         finished.mkdir(parents=True, exist_ok=True)
-        for name in ("everything.tsv", "numbers.md", "overcounts.tsv", "open.tsv", "pob_sample.tsv"):
+        for name in ("everything.tsv", "numbers.md", "overcounts.tsv", "open.tsv", "pob_sample.tsv", "real_gaps.tsv"):
             shutil.copyfile(out / name, finished / name)
     print(f"done in {time.time() - began:.0f} s")
 

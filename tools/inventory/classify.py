@@ -20,6 +20,7 @@ import json
 import re
 import subprocess
 import sys
+import warnings
 from collections import Counter, defaultdict
 from functools import lru_cache
 from pathlib import Path
@@ -70,6 +71,54 @@ INNER = re.compile(r"^(?:quality_display|dummy_display|is_|skill_is|should_|play
 HELPERS = {"All", "StrDex", "StrInt", "DexInt"}  # sent beside Str / Dex / Int for the tree's attribute choice; the single names carry the number
 SORTS = re.compile(r"NOT_|_NOT|WORSE|ECONOMY|CATEGORY|EVENT_WORDS|STATES")  # patterns that sort lines, not readers of one
 COMMON = {"increased", "reduced", "with", "your", "have", "the", "you", "and", "for", "chance", "damage", "maximum", "skills", "skill"}
+
+
+def sure_part(pat: str) -> str:
+    """A pattern's text without its optional groups: the words every match holds."""
+    pat = re.sub(r"\\[^\s]", " ", re.sub(r"\(\?P<\w+>", "(", pat))
+    while (m := re.search(r"\((?:\?:)?([^()]*)\)([?*])?", pat)):
+        pat = pat[:m.start()] + (" " if m.group(2) or "|" in m.group(1) else f" {m.group(1)} ") + pat[m.end():]
+    return pat
+
+
+def parser_pieces(source: str):
+    """A test of a line against PoB's phrase tables: can the line be cut into phrases they hold?"""
+    warnings.simplefilter("ignore", FutureWarning)  # (Lua's "[[...]" sets)
+    lua = {"%d": r"\d", "%D": r"\D", "%a": "[a-z]", "%s": r"\s", "%w": r"\w", "%%": "%", "%+": r"\+", "%-": "-", "%.": r"\.",
+           "%(": r"\(", "%)": r"\)"}
+    found = []
+    for key in {k.lower() for k in re.findall(r'\["((?:[^"\\]|\\.)+)"\]\s*=', source)}:
+        key, text, i = key.lstrip("^").rstrip("$"), "", 0
+        while i < len(key):
+            if key[i:i + 2] in lua:
+                text, i = text + lua[key[i:i + 2]], i + 2
+                continue
+            c = key[i]
+            text += "*?" if c == "-" and text[-1:] in ("]", "d", ".", "a") else c if c in "()[]+*?.^" else re.escape(c)
+            i += 1
+        try:
+            found.append(re.compile(text))
+        except re.error:
+            continue
+
+    @lru_cache(None)
+    def test(line: str) -> bool:
+        t = re.sub(r"\((-?[\d.]+)-(-?[\d.]+)\)", r"\2", line.lower().replace(" | ", " ").strip())
+        t = re.sub(r"^[+-]?\d+(?:\.\d+)?%? (?:to |(?:increased|reduced|more|less) )?", "", t)
+        seen, todo = set(), [0]
+        while todo:
+            i = todo.pop()
+            if i >= len(t):
+                return True
+            if i in seen:
+                continue
+            seen.add(i)
+            if t[i] == " ":
+                todo.append(i + 1)
+                continue
+            todo += [m.end() for x in found if (m := x.match(t, i)) and m.end() > i and (m.end() == len(t) or t[m.end()] == " ")]
+        return False
+    return test
 
 
 def closed_findings(poba: Path) -> dict:
@@ -216,6 +265,7 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             old_id.setdefault((r["source"], t), r)
     old_t = {t: old_t[(t, *c.most_common(1)[0][0])] for t, c in seen_t.items()}  # a wording's usual record, not its oddest
     audit, closed = {}, closed_findings(poba)
+    pieces = parser_pieces((ROOT / "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua").read_text(encoding="utf-8", errors="replace"))
     for f in sorted(poba.glob("POBA[1-4]_results.tsv")):
         for r in csv.DictReader(open(f, encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE):
             audit[r.get("template", "")] = (r.get("verdict") or "", re.sub(r"^.*?(?:CHANGED from RIGHT \(bulk\); |checked by meaning[^:]*: |DEPTH SAMPLE \([^)]*\): |read \w+\.lua:\d+; )", "", r.get("evidence") or "")[:200], closed.get((f.name[:5], (r.get("rank") or "").strip())) or next((r[k] for k in r if k and k.lower().startswith("fix")), "") or "", f.name)
@@ -228,7 +278,7 @@ def main(dump: Path, poba: Path, out: Path) -> None:
         words = plain.findall(re.sub(r"\\[a-zA-Z]", " ", re.sub(r"\(\?P<\w+>", "(", pat)))
         if len(words) >= 2 and not SORTS.search(fn or ""):
             keys = {max(words, key=len).lower()}
-            sure = plain.findall(re.sub(r"\\[a-zA-Z]", " ", re.sub(r"\((?:\?:)?[^()]*(?:\([^()]*\)[^()]*)*\)\?", " ", re.sub(r"\(\?P<\w+>", "(", pat))))  # (its longest word may sit in an optional part)
+            sure = plain.findall(sure_part(pat))  # (its longest word may sit in an optional part)
             keys |= {max(sure, key=len).lower()} if sure else set()
             if pat.startswith("^"):  # a pattern for the whole line: any of its words finds it
                 keys |= {w.lower() for w in words} - COMMON
@@ -444,6 +494,9 @@ def main(dump: Path, poba: Path, out: Path) -> None:
         if t in gaps10:
             return N, "", "none", f"{gaps10[t]} passiveGaps; the ledger, builder/, bridge.lua searched", "PoB can't read the line (the 1.0 tree's own list)"
         old_why = f" (old check: {old['status']}, {old['reason'][:90]})" if old else ""
+        if not p and not old and t not in half and len(line) < 160 and pieces(line):
+            return P, "PoB's parser", "none", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (its phrase tables)", \
+                "PoB's parser knows every piece of this wording, but no list here shows it reading the whole line: not proven"
         return N, "", "none", "searched: PoB's 1.0.1 parse, the ledger, builder/, bridge.lua", (f"PoB understands only a part of the line, so it leaves it out (it would have read it as {', '.join(half[t])[:60]})" if t in half else "PoB can't read the line" if p or old else "the line is in no list PoB reads") + old_why
 
     @lru_cache(None)
@@ -668,6 +721,8 @@ def main(dump: Path, poba: Path, out: Path) -> None:
                 got = (N, "", "none", "boss_skill_hits.json, boss_skill_areas.json, builder/", "this boss skill is in no table of ours" if not hit else "the skill's hit is counted, this stat isn't")
         elif kind in GEMS and stat:
             got = by_stat(skill, stat, r["value"])
+            if got[0] == P and line and "only notes that this can happen" in got[4] and (who := our_reader(line)) and scores(who[0][2]) == "score":
+                got = (C, who[0][2], proof(who[0][2])[0], f"{got[3]}; {who[0][0]}:{who[0][1]} {who[0][2]} (the gem's own text is among the lines it reads)", "")
             if got[0] == N and not INNER.search(stat) and "adds nothing" not in got[4]:
                 got = by_gem_name(r["name"], stat) or got
         elif kind in WORLD:
