@@ -3,6 +3,7 @@ engine (tests/test_items30_affinity_pob.py has the real-PoB checks)."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections import Counter
 from types import SimpleNamespace
@@ -102,6 +103,9 @@ def test_a_chosen_version_is_never_priced_as_any_copy():
                         variants=("Lesser Vitae Affinity", "Moderate Order Affinity", affinity.NO_GREATER))
     guess = affinity.chosen_price(option, option)
     assert guess.price == affinity.CHOSEN_VERSION and guess.confidence == "estimate (LOW)" and "Lesser Vitae" in guess.price_note
+    assert affinity.NO_GREATER not in guess.price_note and "may not be on sale" not in guess.price_note
+    three = dataclasses.replace(option, variants=("Lesser Vitae Affinity", "Moderate Order Affinity", "Greater Vitae Affinity"))
+    assert "may not be on sale" in affinity.chosen_price(three, three).price_note
     found = SimpleNamespace(price=3.0, confidence="trade, this version (4 listed, 2026-12-24)")
     assert affinity.chosen_price(option, found) is found
 

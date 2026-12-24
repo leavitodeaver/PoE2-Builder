@@ -35,10 +35,10 @@ BASE = "Diamond"
 GRADES = ("Lesser", "Moderate", "Greater")
 NO_GREATER = "No Greater Affinity"
 KEPT = 3  # of each grade, the best alone that are then tried together
-# A chosen pair costs far more than the cheapest copy: the 41st to 50th cheapest of over 10,000 listings all asked 10 divine, the
-# cheapest 10 exalted (trade, Conquerors of Wraeclast, 24 Dec 01:35; one search, two fetches). So a chosen version is priced at
-# least here until its own price is looked up (the Trade button searches the exact Affinities)
-CHOSEN_VERSION = 10.0
+# What a chosen pair costs, divines (LOW: one pair, the one the search picked for a bow build). Trade, Conquerors of Wraeclast,
+# 24 Dec 02:37: 46 copies with Lesser Assault and Moderate Enhancement, from 62. The cheapest copy of all asks 10 exalted and the 41st
+# to 50th cheapest 10 divine (01:35), whatever Affinities those rolled. A version's own price takes over once it is looked up
+CHOSEN_VERSION = 62.0
 
 
 @lru_cache(maxsize=1)
@@ -113,16 +113,20 @@ def chosen_price(option, priced):
     """`priced` (jewels.rolled_price's reading) unless it is any copy's floor: a chosen version costs at least CHOSEN_VERSION."""
     if priced.confidence.startswith("trade, this version"):
         return priced
-    feed = option.price or 0.0
-    return dataclasses.replace(priced, price=max(feed, CHOSEN_VERSION), confidence="estimate (LOW)", price_note=(
-        f"estimate: at least {CHOSEN_VERSION:g} div for a copy with {', '.join(option.variants) or 'these Affinities'} (the cheapest "
-        "copies, whatever they grant, start at 10 exalted; of over 10,000 listed only about 40 asked less than 10 div, 24 "
-        "Dec); the Trade button searches these Affinities"))
+    chosen = [v for v in option.variants if v != NO_GREATER]
+    note = (f"estimate (LOW): at least {CHOSEN_VERSION:g} div for a copy with {', '.join(chosen) or 'these Affinities'} (what the one pair "
+            "looked up starts at, 24 Dec; the cheapest copies, whatever they grant, ask 10 exalted); the Trade button searches these "
+            "Affinities")
+    if any(v.startswith("Greater ") for v in chosen):
+        note += (". With a Greater Affinity it costs more, and a copy with exactly these three may not be on sale: 8,673 copies with a "
+                 "Greater one were listed for 21,299 possible threes")
+    return dataclasses.replace(priced, price=max(option.price or 0.0, CHOSEN_VERSION), confidence="estimate (LOW)", price_note=note)
 
 
 def greater_on_offer(budget: float) -> bool:
-    """Whether the search may pick a copy with a Greater Affinity: only where price doesn't decide. The game rolls "(0-1)"
-    of them; none of 19 listings read on 24 Dec had one, so what such a copy costs isn't known."""
+    """Whether the search may pick a copy with a Greater Affinity: only where price doesn't decide. They are on sale (24 Dec 02:37:
+    8,673 copies, from 30 divines), but what a chosen three costs isn't known, and most of the 21,299
+    threes have no copy listed. An UNDERCOUNT for a budget that could pay for one."""
     return math.isinf(budget)
 
 
