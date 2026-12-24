@@ -1351,7 +1351,9 @@ def coursing(build: Any, parts: list[dict], drenched: float, how: str, near: Any
         notes.append({
             "label": "Coursing Current: from monster to monster in a map pack*", "value": f"+{added:,.1f} damage a target",
             "confidence": "LOW", "entry": COURSING_ENTRY, objective.CLEAR_ADDED_NOTE: added,
-            models.AILMENT_USES: {models.COURSING_CURRENT: min(sum(rates) * reached / max(targets, 1.0) * COURSING_COOLDOWN, 1.0)},
+            # (a mapping request's own: a balanced one's Full DPS is the boss's, the note above)
+            **({models.AILMENT_USES: {models.COURSING_CURRENT: min(sum(rates) * reached / max(targets, 1.0) * COURSING_COOLDOWN, 1.0)}}
+               if packs.is_mapping_build(build) else {}),
             "basis": (f"{' + '.join(f'{r:.2f}' for r in rates)} Shocks a second (5 at most, its cooldown) x {reached:.2f} Drenched "
                       f"monsters each (it can reach {1 + chains:g}): a Thunderstorm {metres:.1f} m round covers {wet:.0%} of a pack "
                       f"{radius:g} m round ({how}), {others:g} others alive on average (LOW: monsters that bunch up are more)" + dry),
