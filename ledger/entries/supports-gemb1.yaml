@@ -41,7 +41,26 @@
     poe2db From_the_Icy_Brink: "Supported Minions Convert 100% of Physical Damage to Cold Damage if they have Revived
     Recently": a time share s of conversion taken as s x 100% converted on average (LOW: conversion isn't linear in
     damage when resistances differ; the boss's Cold vs Physical mitigation decides the direction). Its "200% more
-    Freeze Buildup" is not written (an UNDERCOUNT for Freeze builds; the boss's Freeze buildup is MECH-A's).
+    Freeze Buildup" is the entry below (MISSING3).
   sources: ["https://poe2db.tw/us/From_the_Icy_Brink (read 8 Dec 2026)", "1.0.0 patch notes line 1116"]
   test_in_game: "As above."
+  status: proposed
+
+- id: support-missing3-from-the-icy-brink-freeze
+  title: From the Icy Brink, minions cause 200% more Freeze Buildup if they've Revived Recently (1.0; the same share)
+  kind: gem_stat
+  support: true
+  share: revived_recently
+  skill: [From the Icy Brink]
+  support_stats: ['support_crazed_minions_minion_hit_damage_freeze_multiplier_+%_final_if_revived_recently']
+  match: '^support_crazed_minions_minion_hit_damage_freeze_multiplier_\+%_final_if_revived_recently$'
+  replace: ['Minions have 1% more Freeze Buildup']
+  confidence: theory
+  notes: >-
+    MISSING3 (MISSING_LIST U27, an UNDERCOUNT). SupportCrazedMinionsTwoPlayer 200 (27491293 and 27643583): "Supported Minions
+    cause 200% more Freeze Buildup if they have Revived Recently". Given to PoB on the supported minions (EnemyFreezeBuildup
+    MORE through "Minions have", as BEAST9's Arctic Howl line), whose Freeze buildup conditions.buildup_others and the main
+    skill's own bar read. At the same share as its two sister lines: 0 when nothing in the build kills its minions.
+  sources: ["https://poe2db.tw/us/From_the_Icy_Brink (read 8 Dec 2026)", "GrantedEffectStatSets, 27643583"]
+  test_in_game: "Sacrifice supported minions; the boss's Freeze bar fills faster in the 4 s after they revive."
   status: proposed
