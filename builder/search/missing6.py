@@ -701,7 +701,12 @@ def marked_deaths(field: dict | None, extra: int = 0, on_boss: bool = True) -> d
 def blood_on_deaths(field: dict | None, extra: int, on_boss: bool, bleeds: bool, more: float, cast: float) -> dict | None:
     """What Bloodhound's Mark's Blood Explosion gives where a Marked monster dies: {"acts": explosions a second that hit
     something worth it, "casts", "map", "every", "basis", "play"}; "acts" 0 where the casts cost more. `more`: the
-    explosion's own multiplier, `cast`: s a cast takes, `bleeds`: whether the build causes Blood Loss at all."""
+    explosion's own multiplier, `cast`: s a cast takes, `bleeds`: whether the build causes Blood Loss at all.
+    On a map the explosion hits the pack beside the Marked monster, not your target: each of those within its radius loses at most
+    its own Life. That part of the pack's Life is work your main skill no longer has, so "acts" is what adds the DPS that would
+    shorten the pack's fight as much (TRAIN193A, 24 Dec: one whole explosion a pack was counted as damage on the target)."""
+    from builder.search import objective
+
     got = marked_deaths(field, extra, on_boss)
     if got is None:
         return None
@@ -709,11 +714,22 @@ def blood_on_deaths(field: dict | None, extra: int, on_boss: bool, bleeds: bool,
         return {**got, "acts": 0.0, "casts": 0.0, "basis": "no Blood Loss from the build, so a Marked death sets nothing off",
                 "play": ""}
     if got["map"]:
-        size, damage = field.get("size") or 0.0, field.get("per_hit") or 0.0
-        if size <= 1 or damage <= 0:
+        size, dps, shares, lives = field.get("size") or 0.0, field.get("dps") or 0.0, field.get("shares") or {}, field.get("lives") or {}
+        whole = sum(shares[r] * lives[r] for r in shares if r in lives)
+        if size <= 1 or dps <= 0 or whole <= 0:
             return None
-        return {**got, "acts": got["rate"], "basis": f"on a map: {got['how']}, its Blood Explosion on the rest of the pack* (LOW)",
-                "play": f"While clearing, put {BLOODHOUND} on a monster in the middle of the pack and kill it first."}
+        each = field["entries"].get("Blood Explosion", 0.0) * more
+        near = (size - 1) * min(EXPLOSION_RADIUS / (objective.PACK_RADIUS / 10), 1.0) ** 2
+        part = min(near / size * sum(shares[r] * min(each, lives[r]) for r in shares if r in lives) / whole, 1 - 1 / size)
+        gain, cost = dps * part / (1 - part), got["casts"] * cast * dps
+        if gain <= cost:
+            return {**got, "acts": 0.0, "casts": 0.0, "play": "", "basis": (
+                f"on a map: not worth a cast on each pack, its Blood Explosion takes {part:.1%} of a pack's Life* (LOW)")}
+        return {**got, "acts": gain / each, "basis": (
+            f"on a map: {got['how']}; its Blood Explosion ({each:,.0f}) takes the {near:.1f} monsters within {EXPLOSION_RADIUS:g} m down "
+            f"by at most their Life, {part:.0%} of the pack's: as much as {gain:,.0f} more DPS* (LOW)"),
+                "play": (f"While clearing, put {BLOODHOUND} on a monster in the middle of the pack and kill it first: with it "
+                         f"+{gain - cost:,.0f} DPS' worth of clearing, without it 0.")}
     rate = min(got["rate"], field["blast"][0])
     each = field["entries"].get("Blood Explosion", 0.0) * more
     gain, cost = rate * each, got["casts"] * rate / got["rate"] * cast * field["dps"]
@@ -1563,7 +1579,9 @@ def snared(build: Any, main: Any, texts: list[str], stats: dict, press: dict, fo
             if hits > 0:
                 rate, names = rate + hits, [*names, f"{skill['name']} {hits:.2f} hits a second"]
     up = 1 - math.exp(-rate * SNARE_SECONDS)
-    more = SNARE_TAKEN * up / (1 + max(number(stats.get("CurrentShock")), 0.0) / 100)
+    # (asked for here: the stats a model is handed hold no CurrentShock, so a Shocked boss read as unshocked: an OVERCOUNT)
+    shock = stats.get("CurrentShock") if "CurrentShock" in stats else build.call("stats", fields=["CurrentShock"]).get("CurrentShock")
+    more = SNARE_TAKEN * up / (1 + max(number(shock), 0.0) / 100)
     mods = [models.raw_mod("Damage", "MORE", more, main.name, tag=SNARE_ENTRY, hit_only=True)] if more > 0 else []
     return mods, [{
         "label": f"Snared by your traps: {main.name}'s Melee hits*", "value": f"{more:.1f}% more", "confidence": "LOW",
@@ -1661,7 +1679,7 @@ def full_life_on_a_map(build: Any, opening: bool = False, wider: float = 1.0, on
 
     if not packs.is_mapping_build(build):
         return None
-    field = missing4.mark_adds(build, {})
+    field = missing4.mark_adds(build, {})  # (its "per_hit" is read from PoB: missing4.damage_a_hit)
     fight = number(packs.kill_stats(build).get("_map_fight"))
     if only_over_time:
         return 0.0, "on a map: more damage over time against a target on Full Life ends with its first tick: 0", fight

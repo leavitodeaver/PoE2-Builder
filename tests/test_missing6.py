@@ -417,7 +417,19 @@ def test_the_explosion_counts_only_where_it_pays_and_the_build_bleeds():
     assert m6.blood_on_deaths(weak, 0, True, True, 1.0, 0.5)["acts"] == 0
     far = {**ADDS, "blast": (0.0, "none beside it")}
     assert m6.blood_on_deaths(far, 0, True, True, 1.0, 0.5)["acts"] == 0
-    assert m6.blood_on_deaths(MAP, 0, True, True, 1.0, 0.5)["acts"] == pytest.approx(0.2)
+
+
+def test_on_a_map_an_explosion_takes_at_most_the_life_of_those_beside_it():
+    """7 others in a 4 m pack, 2.96 of them within 2.6 m; Lives 20,000 (0.7) and 100,000 (0.1): 24,000 a share-weighted monster."""
+    near = 7 * (2.6 / 4) ** 2
+    got = m6.blood_on_deaths(MAP, 0, True, True, 1.0, 0.5)  # (60,000 an explosion: whole Normal ones, 60% of a Rare)
+    part = near / 8 * (0.7 * 20e3 + 0.1 * 60e3) / 24e3
+    assert got["acts"] * 60_000 == pytest.approx(10_000 * part / (1 - part)) and got["casts"] == pytest.approx(0.2)
+    huge = m6.blood_on_deaths({**MAP, "entries": {"Blood Explosion": 6e9}}, 0, True, True, 1.0, 0.5)
+    assert huge["acts"] * 6e9 == pytest.approx(10_000 * (near / 8) / (1 - near / 8))  # (never more than their Life)
+    small = m6.blood_on_deaths({**MAP, "entries": {"Blood Explosion": 500.0}}, 0, True, True, 1.0, 0.5)
+    assert small["acts"] == small["casts"] == 0 and "not worth" in small["basis"]
+    assert m6.blood_on_deaths({**MAP, "entries": {}}, 0, True, True, 1.0, 0.5)["casts"] == 0  # (not in the Full DPS)
 
 
 def bloodhound(field, *names, **stats):
@@ -436,7 +448,9 @@ def test_bloodhounds_mark_explodes_once_a_pack_and_beside_the_boss():
     alone, adds, maps = (explosion(bloodhound(f, "Bloodhound's Mark")[1]) for f in ({**ADDS, "waves": []}, ADDS, MAP))
     share = models.blood_loss_share({"Speed": 2.0, "HitChance": 100.0, "BleedDPS": 1000.0, "HeavyStunPerDamage": 0.001})[0]
     assert adds == pytest.approx(alone + (1 + share) / 30, rel=0.02)
-    assert maps == pytest.approx((1 + share) / 5, rel=0.02)
+    assert maps * 60_000 == pytest.approx(
+        m6.blood_on_deaths(MAP, 0, True, True, 1 + share, 0.5)["acts"] * (1 + share) * 60_000, rel=0.02)
+    assert 0 < maps < (1 + share) / 5  # (less than one whole explosion a pack on the target)
 
 
 def test_a_second_bloodhounds_mark_isnt_one_explosion_a_second():
@@ -1159,7 +1173,9 @@ def test_a_snare_trap_beside_a_melee_main(monkeypatch):
     main = models.Skill("Boneshatter", group=1, attack=True, melee=True)
     mods, notes = m6.snared(build, main, [], {"CurrentShock": 25}, {})
     assert mods[0]["value"] == pytest.approx(20 * (1 - math.exp(-1)) / 1.25, abs=1e-3)
-    assert m6.snared(build, models.Skill("Spark", group=1), [], {}, {}) == ([], [])
+    real = PoBLike({"CurrentShock": 25.0}, groups=build.groups(), equipped=build.equipped, ctx=build.ctx)
+    assert m6.snared(real, main, [], {"Speed": 1.0}, {})[0] == mods  # (a caller whose stats hold no Shock: it is asked for)
+    assert m6.snared(build, models.Skill("Spark", group=1), [], {"CurrentShock": 0}, {}) == ([], [])
     build.equipped = {}
     assert m6.snared(build, main, [], {}, {}) == ([], [])
 
@@ -1270,9 +1286,37 @@ def test_opening_blows_go_on_to_each_raritys_threshold():
     assert m6.full_life_hits(10.0, {"Normal": 1.0}, {"Normal": 100.0}) < one
 
 
+class PoBLike(FakeBuild):
+    """A build as the real one hands its numbers over: `stats` holds the score's own fields alone, the rest has to be asked for."""
+    def __init__(self, pob, **kw):
+        from builder.search import objective
+
+        super().__init__(**kw)
+        self.pob = pob
+        self.stats = {k: v for k, v in pob.items() if k in (*objective.BASE_FIELDS, "SkillDPS", "TotalDot")}
+
+    def call(self, name, **kw):
+        return {f: self.pob[f] for f in kw["fields"] if f in self.pob} if name == "stats" else super().call(name, **kw)
+
+
+ONE_HIT = {"CombinedDPS": 35e3, "Speed": 2.0, "HitChance": 50.0}
+
+
+def test_the_damage_a_hit_is_read_on_a_build_whose_own_stats_have_no_hit_rate(on_a_map):
+    """(TRAIN193A, real PoB, 24 Dec: 0 in every build, so no Mark's buff and no full-Life line ever counted on a map.)"""
+    build = PoBLike(ONE_HIT, boss_stats=on_a_map)
+    assert "Speed" not in build.stats and "HitChance" not in build.stats
+    assert missing4.damage_a_hit(build) == missing4.mark_adds(build, {})["per_hit"] == pytest.approx(35e3)
+    assert missing4.damage_a_hit(PoBLike({**ONE_HIT, packs.USE_SHARE: 0.5})) == pytest.approx(70e3)  # (half its uses paid for)
+    build.main_hits_per_use = 5.0
+    assert missing4.damage_a_hit(build) == pytest.approx(7e3)
+    minion = PoBLike({**ONE_HIT, "Minion.CombinedDPS": 90e3, "Minion.Speed": 3.0})
+    assert missing4.damage_a_hit(minion) == pytest.approx(30e3)
+    assert missing4.damage_a_hit(PoBLike({**ONE_HIT, "LedgerNoHit": 1})) == 0.0 == missing4.damage_a_hit(FakeBuild())
+
+
 def test_a_map_reads_the_packs_and_a_boss_reads_nothing_here(on_a_map, monkeypatch):
-    build = FakeBuild(boss_stats=on_a_map, stats={"CombinedDPS": 35e3, "Speed": 1.0, "HitChance": 100.0})
-    build.stats = {"CombinedDPS": 35e3, "Speed": 1.0, "HitChance": 100.0}
+    build = PoBLike(ONE_HIT, boss_stats=on_a_map)
     share, how, fight = m6.full_life_on_a_map(build)
     assert 0 < share < 1 and fight == 5.0 and how.startswith("on a map")
     assert m6.full_life_on_a_map(build, opening=True)[0] >= share
@@ -1285,8 +1329,8 @@ def test_the_conditions_round_takes_a_maps_share_without_probing(on_a_map):
     from builder.search import conditions
 
     me = conditions.Conditions.__new__(conditions.Conditions)
-    me.build = FakeBuild(boss_stats=on_a_map, stats={"CombinedDPS": 35e3, "Speed": 1.0, "HitChance": 100.0},
-                         ctx=SimpleNamespace(gems={"Intense Agony": {"grantedEffectId": "SupportIntenseAgonyPlayer"}}))
+    me.build = PoBLike(ONE_HIT, boss_stats=on_a_map,
+                       ctx=SimpleNamespace(gems={"Intense Agony": {"grantedEffectId": "SupportIntenseAgonyPlayer"}}))
     share, how = me._enemy_full_life(["30% increased Damage with Hits against Enemies that are on Full Life"], {})
     assert 0 < share < 1 and me.full_life_fight == 5.0
     value, said, *_ = conditions._enemy_full_life([], {"_enemy_full_life": (share, how)})

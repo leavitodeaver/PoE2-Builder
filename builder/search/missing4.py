@@ -272,15 +272,36 @@ def frozen_first(per_hit: float, fill: float, life: float, poise: float) -> bool
     return math.ceil(1 / each - 1e-9) < math.ceil(life / per_hit - 1e-9)
 
 
+def damage_a_hit(build: Any) -> float:
+    """The main skill's damage a hit (the minion's, for a minion main), its damage and its hits read from PoB in one call; 0 where
+    it never Hits. (MISSING6; TRAIN193A on real PoB, 24 Dec: an UNDERCOUNT to 0 in every build) `build.stats` holds the score's own
+    fields, no Speed and no HitChance, so the hits read from there were 0. LOW: a skill that lands several hits a use counts them
+    where a model says so (build.main_hits_per_use)."""
+    from builder.search import models, objective, packs
+
+    try:
+        read = build.call("stats", fields=[*(p + f for p in ("", "Minion.") for f in (*packs.KILL_FIELDS, "Speed", "HitChance")),
+                                           models.SPREAD_HITS, packs.USE_SHARE])
+    except Exception:  # noqa: BLE001 (a stand-in build without the read)
+        return 0.0
+    own, minion = objective.per_second(read), objective.per_second(read, "Minion.")
+    if minion > own:
+        chance = read.get("Minion.HitChance")
+        hits = models.number(read.get("Minion.Speed")) * (1.0 if chance is None else models.number(chance) / 100)
+    else:
+        hits = (models.hits_per_second(read) * objective.use_share(read)
+                * max(models.number(getattr(build, "main_hits_per_use", None)), 1.0))
+    return max(own, minion) / hits if hits > 0 else 0.0
+
+
 def mark_adds(build: Any, stats: dict) -> dict:
     """What the Marks can sit on beside the boss: {"per_hit": the main skill's damage a hit, "waves": the preset's [(s
     between waves, adds a wave, share of the fight, one's Life, what)]} or, on a map, {"map": True, "cycle": s from pack to
     pack, "size", "kills": kills a second, "shares" / "lives" / "poise": by rarity}."""
-    from builder.search import bosses, models, objective, packs
+    from builder.search import bosses, models, packs
 
     read = {**(getattr(build, "stats", None) or {}), **(getattr(build, "boss_stats", None) or {})}
-    damage, hits = objective.main_dps(read), models.hits_per_second(read)
-    out: dict = {"per_hit": damage / hits if damage > 0 and hits > 0 else 0.0}
+    out: dict = {"per_hit": damage_a_hit(build)}
     if packs.is_mapping_build(build):
         kills = packs.kill_stats(build)
         shares, size, _ = packs.mix(read)
