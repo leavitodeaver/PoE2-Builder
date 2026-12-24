@@ -6859,7 +6859,7 @@ def ambush_set_for(build, main, ambush_notes: list[dict], forbidden=frozenset())
 #   build's own buildup; a STUN_SETS main through the build's Primes, as Greatwolf's Bane); its Impale goes through
 #   impale() at THIS rate (build.bf_rates, a round behind), not PoB's;
 # - Skittering Stone: the stones alive from the build's Slam uses (the main's uses when it is a Slam: min(12, uses x 20 s)),
-#   NOT scored: gem-10 has no Skittering Stone damage model (the supports' is a note too): an UNDERCOUNT, said.
+#   each at the stone's own damage since MISSING2 U13 (missing2.one_stone: the bridge's monster; 0 before, an UNDERCOUNT).
 # Each hit: PoB's own row of the granted skill (AverageHit, else TotalDPS / speed, x hit chance). PoB's own Full DPS entry
 # for these groups is cut where the group is in Full DPS (bf_entry_cuts in assumptions).
 BF_PUSTULE_ID = "TriggeredToxicPustuleOnPoisonPlayer"
@@ -7163,14 +7163,17 @@ def bloodforged_triggers(build, main, stats: dict, primers=None) -> tuple[float,
             slam = main is not None and "Slam" in set((gems.get(main.name) or {}).get("skillTypes") or ())
             slams = number(stats.get("Speed")) * number(stats.get("_main_share") or 1.0) if slam else 0.0
             alive = min(BF_SKITTER_LIMIT, slams * BF_SKITTER_SECONDS)
-            notes.append({"label": f"{name} (Bloodforged suffix): {alive:.1f} stones alive, not scored*", "value": "0",
+            from builder.search import missing2  # (MISSING2 U13: one stone's own damage, the bridge's monster)
+            one = missing2.one_stone(build, group["index"], spot)
+            total += alive * one
+            notes.append({"label": f"{name} (Bloodforged suffix): {alive:.1f} stones fighting*",
+                          "value": f"+{alive * one:,.1f} DPS",
                           "confidence": "LOW",
                           "basis": (f"one stone a Slam ({slams:.2f} Slams/s from the main skill"
                                     + ("" if slams else ": not a Slam, or its types not read") + f"), "
-                                    f"{BF_SKITTER_SECONDS:g} s each, at most {BF_SKITTER_LIMIT:g}: {alive:.1f} alive; no "
-                                    "Skittering Stone damage model exists (the supports' is a note too): 0, an "
-                                    "UNDERCOUNT"),
-                          "play": "Slam to make Skittering Stones (their damage isn't scored here)"})
+                                    f"{BF_SKITTER_SECONDS:g} s each, at most {BF_SKITTER_LIMIT:g}: {alive:.1f} alive x "
+                                    f"{one:,.1f} DPS each (the game's own monster row, which PoB lacks)"),
+                          "play": f"Slam to make Skittering Stones: with them +{alive * one:,.0f} DPS, without 0"})
             continue
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
         # (POE2T31332: a granted group outside Full DPS has no speed / TotalDPS; its row carries the cooldown and

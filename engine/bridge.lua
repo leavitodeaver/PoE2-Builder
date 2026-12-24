@@ -3704,6 +3704,70 @@ local function installSkyfallMinion()
 	data.skills.SkyfallPlayer.minionList = { "VerisiumCometSpawn" }
 end
 
+-- (MISSING2 U5, 24 Dec 2026; an UNDERCOUNT to 0) Werewolf Pack (Alpha's Howl), "Activate to summon a Pack of Werewolf
+-- Companions. Werewolves explode dealing Cold Damage on death": PoB lists the skill (WerewolfPackPlayer) with no minionList,
+-- so it scored 0. The monster: MonsterVarieties Metadata/Monsters/Werewolves/WerewolfCompanionPlayerSummoned "Werewolf
+-- Companion", matched by its name and its death skill GSBaronWolfSummonDeathExplodeMinion (Cold), MEDIUM-HIGH: the
+-- export has no MinionType table to follow the skill's MinionType 116 by. Its row, the same in game 27491293 and 27643583:
+-- damage and life x1.05, attack time 1.17 s (PoB's attackTime is the game's AttackSpeed / 1000 on all 604 monsters both
+-- hold), 5% crit, +-20% spread, evasion +45%, range 9; the resistances of PoB's Court Werewolf (the same resistance rows).
+-- Skills: the plain attack and MAASBaronEndgameBasic (the same hit, 30% Maim and 50% Bleed); which it uses how often is in
+-- its AI file, not read. The death explosion is NOT in the list: PoB would score it as an attack used nonstop
+-- (missing2.werewolf_note says so). How many: skill_werewolf_pack_size (2 at level 1, 3 at 6, 4 at 15, 5 at 25; quality
+-- +0.05 a point) as this minion's limit, PoB's own way for the hyenas (skill_hyena_cackle_size: HyenaLimit), which
+-- models.minion_alive_count reads.
+function bridge.installWerewolfPack()  -- (not a local: the main chunk is at Lua's 200-local limit)
+	local skill = data and data.skills and data.minions and data.skillStatMap and data.skills.WerewolfPackPlayer
+	if not skill or skill.minionList then  -- (PoB's own, once it has one, is kept)
+		return
+	end
+	data.minions.WerewolfCompanion = {
+		name = "Werewolf Companion", monsterTags = { "beast", "Beast_onhit_audio", "fast_movement", "humanoid",
+			"mammal_beast", "not_int", "not_str", "red_blood" },
+		life = 1.05, damage = 1.05, damageSpread = 0.2, attackTime = 1.17, attackRange = 9, accuracy = 1, critChance = 5,
+		baseDamageIgnoresAttackSpeed = true, evasion = 0.45,
+		fireResist = -30, coldResist = 0, lightningResist = 0, chaosResist = 0,
+		companionFireResist = -30, companionColdResist = 0, companionLightningResist = 0, companionChaosResist = 0,
+		baseMovementSpeed = 42, monsterCategory = "Beast", spawnLocation = { }, limit = "WerewolfLimit",
+		skillList = { "MeleeAtAnimationSpeed", "MAASBaronEndgameBasic" },
+		modList = { },
+	}
+	if not data.skillStatMap.skill_werewolf_pack_size then
+		data.skillStatMap.skill_werewolf_pack_size = { { name = "WerewolfLimit", type = "BASE", flags = 0, keywordFlags = 0 } }
+	end
+	skill.minionList = { "WerewolfCompanion" }
+end
+
+-- (MISSING2 U13, 24 Dec 2026; an UNDERCOUNT to 0) Skittering Stone I / II's and the Bloodforged suffix's minion: PoB lists
+-- the three triggered skills with their limit (maximum_hatching_elementals_allowed: ActiveSkitteringStoneLimit) and the
+-- "1% increased Damage per 1 Strength" of yours mapped, but no minionList. The monster: MonsterVarieties
+-- Metadata/Monsters/Bugbot/BugbotRockyNoEmergePlayerSummoned "Skittering Stone", the same in game 27491293 and 27643583:
+-- damage x1, life x1.5, attack time 0.67 s, 5% crit, +-20% spread, armour +60%, range 10, the plain attack; resistances of
+-- PoB's Skitter Golem (they don't move its damage). How many fight, and that PoB's own one never counts beside them:
+-- missing2.skittering_stones.
+function bridge.installSkitteringStone()
+	if not (data and data.skills and data.minions) then
+		return
+	end
+	for _, id in ipairs({ "TriggeredSkitteringStonePlayer", "TriggeredSkitteringStonePlayerTwo",
+			"TriggeredSkitteringStoneOnSlamPlayer" }) do
+		local skill = data.skills[id]
+		if skill and not skill.minionList then  -- (PoB's own, once it has one, is kept)
+			data.minions.SkitteringStone = data.minions.SkitteringStone or {
+				name = "Skittering Stone", monsterTags = { "construct", "medium_movement", "melee", "not_dex", "not_int",
+					"physical_affinity", "StaffWood_onhit_audio" },
+				life = 1.5, damage = 1, damageSpread = 0.2, attackTime = 0.67, attackRange = 10, accuracy = 1, critChance = 5,
+				baseDamageIgnoresAttackSpeed = true, armour = 0.6,
+				fireResist = 30, coldResist = 0, lightningResist = 0, chaosResist = 0,
+				companionFireResist = 30, companionColdResist = 0, companionLightningResist = 0, companionChaosResist = 0,
+				baseMovementSpeed = 41, monsterCategory = "Construct", spawnLocation = { },
+				limit = "ActiveSkitteringStoneLimit", skillList = { "MeleeAtAnimationSpeed" }, modList = { },
+			}
+			skill.minionList = { "SkitteringStone" }
+		end
+	end
+end
+
 -- (META1, R10 1.0; MODEL14's named UNDERCOUNTS) 1.0's companion Meta gems that use their SOCKETED skills, which PoB
 -- prices at 0 (probe POE2T24400 on the 1.0 overlay 27335028: Demon Magus + Fireball, Keeper of the Flame + Falling
 -- Thunder both TotalDPS 0; PoB has no minion for either and no code reads their stats: checked vendor src for
@@ -5479,6 +5543,14 @@ local function installArcticArmourBurst()
 		data.skillStatMap.arctic_armour_minimum_added_cold_damage_per_stack = data.skillStatMap.spell_minimum_base_cold_damage
 		data.skillStatMap.arctic_armour_maximum_added_cold_damage_per_stack = data.skillStatMap.spell_maximum_base_cold_damage
 	end
+	-- (MISSING2 U11, 24 Dec 2026; an UNDERCOUNT to 0) Icetomb's Arctic Force, the same case: "arctic_tomb_minimum /
+	-- maximum_added_cold_damage_per_stage" (TriggeredArcticTombPlayer; 68-102 at gem level 20 in game 27491293 and
+	-- 27643583) has no entry in PoB's SkillStatMap, 0.5's or 1.0's. One stage's damage as the skill's base Cold damage; how
+	-- many stages and how often: missing2.arctic_tomb
+	if data and data.skillStatMap and not data.skillStatMap.arctic_tomb_minimum_added_cold_damage_per_stage then
+		data.skillStatMap.arctic_tomb_minimum_added_cold_damage_per_stage = data.skillStatMap.spell_minimum_base_cold_damage
+		data.skillStatMap.arctic_tomb_maximum_added_cold_damage_per_stage = data.skillStatMap.spell_maximum_base_cold_damage
+	end
 end
 
 -- (MECH140; MECH139's claimed GAP, an UNDERCOUNT) base_lightning_damage_to_deal_per_minute: PoB's SkillStatMap maps the
@@ -6538,6 +6610,13 @@ bridge.uniqueGrantNoReservation = {
 	["The Coming Calamity|HeraldOfThunderPlayer"] = true,
 	["Cospri's Will|WitheringPresencePlayer"] = true,
 }
+-- (MISSING2 U15, 24 Dec 2026; an UNDERCOUNT of the build's free Spirit) the Infiltrator's "Target: Cadigan's Forge":
+-- "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation" (PassiveSkills
+-- infilitrator_stolen_kalguuran_skill_no_reservation 1 on the four options, the same in game 27491293 and 27643583). PoB
+-- reads neither half, so Leylines and Remnants of Kalguur chosen there reserved 30 Spirit. The option passive grants the
+-- skill (group.sourceNode, CalcSetup 1942), so the wrapper below zeroes the skill granted by a passive of this name. 1.0.1
+-- (its line 197): only the skill's BASE reservation; supports in its group keep theirs, as the wrapper leaves ExtraSpirit.
+bridge.nodeGrantNoReservation = { ["Target: Cadigan's Forge"] = true }
 local noReservationInstalled = false
 local function installNoReservation()
 	if noReservationInstalled then
@@ -6553,7 +6632,10 @@ local function installNoReservation()
 		local results = { original(env, activeSkill, ...) }
 		local effect = activeSkill and activeSkill.activeEffect
 		local fromItem = activeSkill and activeSkill.socketGroup and activeSkill.socketGroup.sourceItem
-		if effect and effect.srcInstance and (effect.srcInstance.noReservation or (effect.srcInstance.fromItem and fromItem
+		local fromNode = activeSkill and activeSkill.socketGroup and activeSkill.socketGroup.sourceNode
+		if effect and effect.srcInstance and (effect.srcInstance.noReservation or (effect.srcInstance.fromTree and fromNode
+				and bridge.nodeGrantNoReservation[tostring(fromNode.dn or fromNode.name)])
+				or (effect.srcInstance.fromItem and fromItem
 				and effect.grantedEffect and bridge.uniqueGrantNoReservation[tostring(fromItem.title) .. "|"
 				.. tostring(effect.grantedEffect.id)])) then
 			for _, resource in ipairs({ "mana", "life", "spirit" }) do
@@ -8194,6 +8276,8 @@ local function installDerived()
 	bridge.installWeaverTrapCost()  -- (META1, R10: Weaver's Trap's 70% of the socketed costs)
 	bridge.installNotCompanions()  -- (MECHB118, 1.0.0 line 754: the Infernal Hound is no Companion)
 	installSkyfallMinion()
+	bridge.installWerewolfPack()  -- (MISSING2 U5: Alpha's Howl)
+	bridge.installSkitteringStone()  -- (MISSING2 U13)
 	installCannotChill()
 	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
 	installArcticArmourBurst()

@@ -8,8 +8,9 @@ Rules from poe2db's Stealth, Ambushing, Darkness, Shade, Shroud and Conceal page
 - an Ambushing Melee Attack is repeated by each Shade in range, a Shade's part at 50% less (default limit 3, 6 s).
 
 No flat rate (CLAUDE.md): the Ambush rate is the build's own Stealth source. Counted: Shroud, at its use rate;
-Duplicity (PREVIEW5), at its triggers: pressed and then Hit by the boss (builder/preview/duplicity.py). Not counted (each
-an UNDERCOUNT, with no published rate): Eclipse. Not a 1.0 source: the 25-Spirit Stealth buff ("Gain Stealth after not using Skills or being
+Duplicity (PREVIEW5), at its triggers: pressed and then Hit by the boss (builder/preview/duplicity.py). Eclipse (MISSING2
+U14) enters no Stealth: it makes every Attack count as one from Stealth for as long as the Darkness these sources give
+lasts (missing2.eclipse). Not a 1.0 source: the 25-Spirit Stealth buff ("Gain Stealth after not using Skills or being
 Hit for a short time") on poe2db's Shroud page, a second card: 1.0's Shroud does NOT grant it (RESEARCH101 R101-16,
 MEDIUM: 1.0's Shroud is the dagger dash attack; the second card is the 0.5 client's prototype, BaseItemTypes
 Metadata/Items/Gems/SkillGemShroud -> GrantedEffects ShroudPlayer -> ActiveSkills "shroud", DisplayedName
@@ -713,8 +714,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
             return [], []
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
                      "basis": f"{name} can Ambush, but the build has no skill counted as entering Stealth (Shroud, Shadowstep, "
-                              "Duplicity): 0. Eclipse has no published rate and isn't counted (an UNDERCOUNT if the build "
-                              "uses it); the 25-Spirit Stealth buff on poe2db's Shroud page isn't 1.0's (RESEARCH101 "
+                              "Duplicity): 0. Eclipse alone gives none: its 100 Glory comes from Darkness gained, and with no "
+                              "Ambush to spend it your Darkness fills once and stops (gained at the maximum it gives no "
+                              "Glory: RESEARCH117 A26, MEDIUM-LOW); the 25-Spirit Stealth buff on poe2db's Shroud page isn't 1.0's (RESEARCH101 "
                               "R101-16: the 0.5 prototype)"}]
     request = getattr(build.ctx, "request", None)
     read = {**build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *dup.FIELDS]))), **stats,
@@ -861,22 +863,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     except Exception:  # noqa: BLE001
         side_hands = {}
     side_weights = parse4_lines.hand_weights(side_entries, side_hands)
-    side_shares = stealth_side_shares(1 / cycle, speed, uses)
-    build.ambush_side = {"share": side_shares["ambush"], "weights": side_weights}
-    side_mods, side_notes = stealth_side_lines(side_texts, side_shares, name, side_weights)
-    side_mods, side_notes = brk_mods + side_mods, brk_notes + side_notes  # (R10 NEWS4: stealth_side's rows too)
-    spent_mods, spent_notes = darkness_spent_lines(side_texts, darkness, cycle)  # (MECHR20: Commandments of Silence)
-    side_mods, side_notes = side_mods + spent_mods, side_notes + spent_notes
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
-    if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
-        share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
-        basis = (f"{sources} put {share:.0%} of {name}'s uses in Stealth (every {cycle:.2f} s), and {name} used from "
-                 f"Stealth doesn't hit (poe2db: its Stealth version 'Does not Hit'): those uses deal no damage, "
-                 f"{-share:+.1%} DPS. {knife['row']}{ASTERISK}")
-        return ([models.line("1% more Damage", -100 * share, skill=name)] + side_mods,
-                [{"label": LABEL, "value": round(-share, 3), "confidence": "LOW", "basis": basis,
-                  "play": f"Don't use {name} from Stealth for damage: its Stealth throw deals none{ASTERISK}"}] + extra
-                + side_notes)
     ratio = knife["ratio"] if knife else 1.0
     # (MECHR3, RESEARCH115 A5, MEDIUM-HIGH: an UNDERCOUNT before) a Shade's Echo IS an Ambushing Hit: KeywordPopups 1147
     # Echo "is part of the same Skill use. Any damage dealt is dealt by you", 1099 "Any Hit from an Ambushing Attack is an
@@ -887,6 +874,36 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     ratio *= dual_amb
     kw = {"shade_damage": shade_part, "cap": cap, "ambush": amb_f, "shade_ambush": amb_f}
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **kw)
+    # (MISSING2 U14: an UNDERCOUNT before) Eclipse: every Attack an Ambush at maximum Darkness while it lasts, from this
+    # build's own Darkness a second (missing2.eclipse; the note above its constants)
+    from builder.search import missing2 as ecl_model
+
+    ecl_group, ecl = _stealth_group(groups, ecl_model.ECLIPSE), None
+    if ecl_group is not None and not (knife is not None and knife["no_hit"]):
+        ecl_knife = knife_ambush(build, main, stats, cap, uses)
+        ecl_ratio = (ecl_knife["ratio"] if ecl_knife else 1.0) * dual_amb
+        ecl = ecl_model.eclipse(
+            build, main, ecl_group, side_texts, darkness, darkness / cycle, cap, 1 + max(more, 0.0),
+            lambda standing: ambush_more(uses, uses, cap, standing, ecl_ratio, consume, **kw)[1],
+            shades, build.shade_flow[1] if build.shade_flow and melee else 0.0, limit, stats.get("_forbidden") or ())
+        extra = extra + (ecl["notes"] if ecl else [])
+    ecl_share = ecl["share"] if ecl else 0.0
+    side_shares = stealth_side_shares(1 / cycle, speed, uses)
+    side_shares["ambush"] += ecl_share * (1 - side_shares["ambush"])  # (MISSING2 U14)
+    build.ambush_side = {"share": side_shares["ambush"], "weights": side_weights}
+    side_mods, side_notes = stealth_side_lines(side_texts, side_shares, name, side_weights)
+    side_mods, side_notes = brk_mods + side_mods, brk_notes + side_notes  # (R10 NEWS4: stealth_side's rows too)
+    spent_mods, spent_notes = darkness_spent_lines(side_texts, darkness, cycle)  # (MECHR20: Commandments of Silence)
+    side_mods, side_notes = side_mods + spent_mods, side_notes + spent_notes
+    if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
+        share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
+        basis = (f"{sources} put {share:.0%} of {name}'s uses in Stealth (every {cycle:.2f} s), and {name} used from "
+                 f"Stealth doesn't hit (poe2db: its Stealth version 'Does not Hit'): those uses deal no damage, "
+                 f"{-share:+.1%} DPS. {knife['row']}{ASTERISK}")
+        return ([models.line("1% more Damage", -100 * share, skill=name)] + side_mods,
+                [{"label": LABEL, "value": round(-share, 3), "confidence": "LOW", "basis": basis,
+                  "play": f"Don't use {name} from Stealth for damage: its Stealth throw deals none{ASTERISK}"}] + extra
+                + side_notes)
     try:  # (MECHR1: the main skill's Ambush share, for mechr1.lunaris_ambush ("Ambushing Strikes are Lunaris Boosted"))
         build.ambush_share = (share, f"{sources}: an Ambush every {cycle:.2f} s, {share:.0%} of {name}'s uses")
         # (MECHR1: the player's own Ambushing use (no Shades) over a plain use, the Ambushes and Stealth entries a
@@ -897,9 +914,20 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         # (MECHR3, RESEARCH115 A5) "shade_each": the Shades' Echoes of one Ambush over a plain use (each Shade in
         # range 50% less x its Darkness / Ambushing damage), each an Ambushing Hit by you: mechr1's Corrupted Blood
         build.ambush_hit = {"rate": 1 / cycle, "each": own_each, "more": max(more, 0.0), "entries": unbroken_total,
+                            "darkness": darkness,  # (MISSING2 U14: missing2.eclipse_round's)
                             "shade_each": max(each - own_each, 0.0), "shades": shades,
                             "tailwind": tree.get("tailwind", 0), "how": f"{sources}: an Ambush every {cycle:.2f} s",
                             "shade_up": shade_presence(makers, speed, shade_seconds, survive, shades)}
+        if ecl_share > 0:  # (MISSING2 U14: the Ambushes of both parts of the fight, for the same readers)
+            slow, fast = (1 - ecl["up"] - ecl["lost"]) / cycle, ecl_share * uses
+            own_ecl = ambush_more(uses, uses, cap, 0, ecl_ratio, consume, **kw)[1]
+            hit = build.ambush_hit
+            hit.update({"rate": slow + fast, "each": (slow * own_each + fast * own_ecl) / (slow + fast),
+                        "shade_each": (slow * hit["shade_each"] + fast * max(ecl["each"] - own_ecl, 0.0)) / (slow + fast),
+                        "more": (1 - ecl_share) * (1 + max(more, 0.0)) + ecl_share * ecl["each"] - 1,
+                        "how": hit["how"] + f", and every use while Eclipse is up ({ecl['up']:.0%} of the fight)"})
+            build.ambush_share = (share + ecl_share * (1 - share), build.ambush_share[1]
+                                  + f", and all of them while Eclipse is up ({ecl['up']:.0%} of the fight)")
     except AttributeError:  # (a stand-in build without attributes)
         pass
     plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)
@@ -980,4 +1008,6 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                     f"given to PoB's Guard pool, not in the score (an UNDERCOUNT of survival; RE-CHECK at "
                                     f"1.0){ASTERISK}"),
                           "play": f"Ambush with {name}: each one's Darkness becomes Guard for 4 s{ASTERISK}"}]
-    return [models.line("1% more Damage", 100 * more, skill=name)] + side_mods, [note] + extra + side_notes
+    whole_more = more if ecl_share <= 0 else (1 - ecl_share) * (1 + more) + ecl_share * ecl["each"] - 1  # (MISSING2 U14)
+    return ([models.line("1% more Damage", 100 * whole_more, skill=name)] + (ecl["mods"] if ecl else []) + side_mods,
+            [note] + extra + side_notes)

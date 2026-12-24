@@ -52908,7 +52908,8 @@ def eye_shards_model(main: Skill | None, stats: dict, radius: float, distance: f
 # stacks, is an undercount there, labelled). The entry is scaled through Objective.entry_scales.
 MINION_COUNT_ENTRY = "model-mechb50-minion-count"
 WOLF_PACK, WOLF_PACK_STAT = "Wolf Pack", "skill_wolf_pack_size"
-MINION_OWN_COUNT = frozenset({"Unearth", "Skyfall"})  # (MECHB62: skyfall_minion_model)
+MINION_OWN_COUNT = frozenset({"Unearth", "Skyfall",  # (MECHB62: skyfall_minion_model)
+                             missing2.STONE})  # (MISSING2 U13: missing2.skittering_stones)
 # (MECHB63; RESEARCH59 R59-11, research/skyfall-manifest-limit-lines-r59.md) "+N to Limit" lines on Skyfall's "[Limit] 12
 # [Temporary Minions]" and Manifest Rune's "[Limit] 10 Summoned Verisium Manifestations" (neither skill has the Limit
 # type; "Temporary Minion" is no skill type, so "Temporary Minion Skills" means skills summoning Temporary Minions by

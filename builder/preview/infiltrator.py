@@ -347,11 +347,35 @@ def forge_ward(armour: float, evasion: float, energy_shield: float, lower: bool 
     return FORGE_WARD_PER_5_AE * math.floor(max(0.0, ae) / 5) + FORGE_WARD_PER_5_ES * math.floor(max(0.0, energy_shield) / 5)
 
 
+# (MISSING2 U15, 24 Dec 2026) "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation"
+# (infilitrator_stolen_kalguuran_skill_ward_cost_efficiency_+% 100 / _no_reservation 1, the same in game 27491293 and
+# 27643583). The chosen skill is the allocated option's "Grants Skill: ..." line; PoB builds its group (at the level your
+# character level gives) and the tool rates it as any granted skill: a candidate main skill, a pressed skill beside another
+# main at the finish (Search.include_granted), Leylines / Remnants of Kalguur by their own models.
+FORGE_EFFICIENCY = 100.0
+FORGE_GRANT = re.compile(r"^Grants Skill: (?:Level \S+ )?(.+?)\s*$", re.I)
+
+
+def forge_chosen(build: Any) -> str | None:
+    """The skill chosen at Cadigan's Forge, by PoB's name for it, or None where no option (or no such group) is read."""
+    try:
+        lines = build.call("sourceLines")["lines"]
+        chosen = next((m.group(1) for e in lines if CADIGANS_FORGE in str(e.get("source"))
+                       and (m := FORGE_GRANT.match(str(e.get("text"))))), None)
+        if chosen is None:
+            return None
+        return next((s["name"] for g in build.groups() for s in g.get("skills") or []
+                     if str(s.get("name")).casefold() == chosen.casefold()), None)
+    except Exception:  # noqa: BLE001 (a stand-in build without the reads)
+        return None
+
+
 def cadigans_forge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
-    """(R10 NEWS4) Cadigan's Forge's maximum Runic Ward from the equipped body armour, given to PoB; its Chosen Skill's
-    Runic Ward Cost Efficiency and no Reservation: a GAP (the chosen granted skill isn't read), said."""
+    """(R10 NEWS4) Cadigan's Forge's maximum Runic Ward from the equipped body armour, given to PoB; (MISSING2 U15) its
+    Chosen Skill's Runic Ward Cost Efficiency too (its Reservation: bridge.nodeGrantNoReservation)."""
     from builder.search import models
 
+    chosen = forge_chosen(build)
     fields = ["ArmourOnBody Armour", "EvasionOnBody Armour", "EnergyShieldOnBody Armour"]
     try:
         got = {**build.call("stats", fields=fields), **stats}
@@ -360,12 +384,18 @@ def cadigans_forge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict]
     a, e, es = (models.number(got.get(f)) for f in fields)
     ward, low = forge_ward(a, e, es), forge_ward(a, e, es, lower=True)
     mods = [models.line("+1 to maximum Runic Ward", ward, tag=INFILTRATOR)] if ward > 0 else []
+    if chosen is not None:
+        mods.append(models.line("1% increased Runic Ward Cost Efficiency", FORGE_EFFICIENCY, skill=chosen, tag=INFILTRATOR))
+    chosen_how = (f"Its Chosen Skill, {chosen}: 100% increased Runic Ward Cost Efficiency given to PoB (a Ward cost of 100 "
+                  "is 50; a second copy of that skill you socket yourself reads it too), and no Reservation of its own"
+                  if chosen is not None else
+                  "Its Chosen Skill's 100% increased Runic Ward Cost Efficiency: not scored (no chosen option read: a GAP, an "
+                  "UNDERCOUNT for a build using that skill)")
     return mods, [{"label": f"Cadigan's Forge's Runic Ward{ASTERISK}", "value": round(ward), "confidence": "LOW",
                    "basis": (f"the body armour's {a:,.0f} Armour + {e:,.0f} Evasion (+1 a 5) and {es:,.0f} Energy Shield "
                              f"(+2 a 5): +{ward:,.0f} maximum Runic Ward, given to PoB. Row: per 5 of the lower of "
-                             f"Armour and Evasion +{low:,.0f} (UNVERIFIED which). Its Chosen Skill's 100% increased "
-                             f"Runic Ward Cost Efficiency and no Reservation: not scored (a GAP, an UNDERCOUNT for a "
-                             f"build using that skill). 1.0 PREVIEW (GGG's tree export 73854d1, node 15622){ASTERISK}"),
+                             f"Armour and Evasion +{low:,.0f} (UNVERIFIED which). {chosen_how}. "
+                             f"1.0 PREVIEW (GGG's tree export 73854d1, node 15622){ASTERISK}"),
                    "play": f"Wear a body armour with high Armour, Evasion or Energy Shield for Cadigan's Forge's Runic "
                            f"Ward{ASTERISK}"}]
 

@@ -131,6 +131,9 @@ MODEL_ADDED_SUPPORTS: dict[str, tuple[str, ...]] = {
     "SupportStaticShocksPlayer": ("*",),  # (Damage OR Attack OR CrossbowSkill: any its rule lets in)
     "SupportDeadlyCurrentPlayer": ("*",),  # (Coursing Current: skills which Hit)
     "SupportBattershoutPlayer": ("Warcry",),
+    # (MISSING2 U12) its worth is Assumptions.mana_cap's cut, which a what-if doesn't run again: _hooked_picks asks for it
+    # only while that cut binds (models.mana_cap_scale < 1): with every use paid it can add nothing
+    "SupportAtmosphericManaPlayer": ("Persistent", "Buff"),
 }
 ANY_ACTIVE = ("*",)
 HOOKED_SWITCH = "POE2_SEARCH_HOOKED_RESCORE"  # "0" off; ON by default (it does nothing for a build no hooked support fits)
@@ -1029,6 +1032,12 @@ class Build:
             need = MODEL_HOOKED_SUPPORTS.get(effect) or MODEL_ADDED_SUPPORTS.get(effect)
             if not need:
                 return False
+            if effect == "SupportAtmosphericManaPlayer":  # (MISSING2 U12)
+                from builder.search.models import mana_cap_scale
+
+                if mana_cap_scale(self) >= 1.0 - 1e-9 and not any(
+                        g["enabled"] and g["name"] == name for g in group["gems"]):
+                    return False
             actives = [self.ctx.gems.get(g["name"]) or {} for g in group["gems"] if g["enabled"] and not g["support"]]
             if need == ANY_ACTIVE:
                 return bool(actives)

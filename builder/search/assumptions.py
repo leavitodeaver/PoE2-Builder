@@ -11118,6 +11118,13 @@ class Assumptions:
         gemr6_vb_mods, gemr6_vb_notes = gemr5_shm.vampiric_extra_mods(  # (R10 GEMR6: the other Vampiric sources' own
             build, main, stats, line_texts, forbidden)  # 30% / 30%, after Feasting's and Silas')
         stat_mods, stat_notes = stat_mods + gemr6_vb_mods, stat_notes + gemr6_vb_notes
+        from builder.search import missing2 as missing2_em  # (MISSING2 U7: Rondel of Fragility's Empower Medallion)
+        medallion_mods, medallion_notes, medallion_presses = missing2_em.empower_medallion(
+            build, main, self.mods or [], forbidden)
+        stat_mods, stat_notes = stat_mods + medallion_mods, stat_notes + medallion_notes
+        sacrifice_mods, sacrifice_notes, sacrifice_presses = missing2_em.self_sacrifice(  # (MISSING2 U10: Ligurium
+            build, main, self.mods or [], forbidden)  # Talisman's button)
+        stat_mods, stat_notes = stat_mods + sacrifice_mods, stat_notes + sacrifice_notes
         stat_mods = stat_mods + models.cry_stage_floor(stat_mods, forbidden)  # (GEM17: PoB's stages box reads 10)
         stat_notes = stat_notes + sacrifice_life(build, found, main, stats)[1]  # (GEM30: Life Sacrificed on use)
         rep_mods, rep_notes = models.repeat_interval_model(found, main, stats, build.call("getConfig")["input"], forbidden)
@@ -13632,6 +13639,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + mr23ce_mods, hand_notes + mr23ce_notes
         presses: dict[str, tuple[float, str]] = {}  # (item-granted skills the build presses: models.ITEM_PRESSES)
         presses.update(navira_presses)  # (COV80: Navira's Well / Oasis pressed on cooldown, models.navira_model)
+        presses.update({**medallion_presses, **sacrifice_presses})  # (MISSING2 U7, U10: their time is the model's own)
         # (MECHR9; POE2T30175, an UNDERCOUNT: models.MARK_PRESSES_KEY's note) a side Mark's Mana at the uses mark_model
         # casts it at, not its cooldown
         presses.update({name: (rate, "cast as mark_model applies it") for n in mark_notes
@@ -14179,8 +14187,10 @@ class Assumptions:
                 main, set(skill_types_of(build.ctx, main.name)), supports.get(main.group) or (),
                 number(stats.get("DetonationTime")))
             hand_mods, hand_notes = hand_mods + adhesive_mods, hand_notes + adhesive_notes
+        self.formation_shatters = None  # (MISSING2 U13: the main skill's formations shattered a second, set below)
         hand_notes = hand_notes + models.skittering_stone_note(  # (MECHB52: GEM32's, add kills only; 0 on a lone boss)
-            supports, number(stats.get(bosses.KILLS_STAT)), str(stats.get("_boss") or ""),
+            {g: n for g, n in supports.items()  # (MISSING2 U13: 1.0's main group is missing2.skittering_stones')
+             if not rules10.on() or main is None or g != main.group}, number(stats.get(bosses.KILLS_STAT)), str(stats.get("_boss") or ""),
             {main.group: number(stats.get("Speed"))} if main is not None and main.group is not None else None)  # (MECHB118)
         if main is not None and main.name in models.CHANNEL_RELEASE:  # (MECHB52: R44-1, the channel plus the end)
             cr_level = (main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name, main.group)
@@ -14964,6 +14974,17 @@ class Assumptions:
                 aa_seen = {**build.call("stats", fields=models.THORNS_FIELDS), **({"_boss": aa_boss} if aa_boss else {})}
                 aa_mods, aa_notes = models.arctic_armour_stage_armour(aa_seen, number(aa_rate.get("cooldown")), aa_level)
                 hand_mods, hand_notes = hand_mods + aa_mods, hand_notes + aa_notes
+        if any(s.name == "Arctic Tomb" for s in found):  # (MISSING2 U11: Icetomb's Armour stages and its burst)
+            from builder.search import missing2 as missing2_tomb
+            tomb_boss = getattr(getattr(build.ctx, "request", None), "boss", None)
+            tomb_mods, tomb_dps, tomb_notes = missing2_tomb.arctic_tomb(
+                build, {**build.call("stats", fields=models.THORNS_FIELDS), **({"_boss": tomb_boss} if tomb_boss else {})},
+                models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(main_types, name or ""),
+                forbidden)
+            hand_mods = hand_mods + tomb_mods + ([models.added_input("ArcticForce", tomb_dps)] if tomb_dps > 0 else [])
+            hand_notes = hand_notes + tomb_notes
+            if getattr(build, "objective", None) is not None:  # (PoB's own nonstop entry never counts beside it)
+                build.objective.entry_scales[missing2_tomb.ARCTIC_FORCE] = 0.0
         if main is not None and main.name in models.CONE_SET_SKILLS:  # (COVU5, R93-13: the bolts' shattering cones)
             cone_r, cone_how = bosses.hit_radius(stats)
             cone_texts = [e["text"] for e in source_lines]  # (COVU6: a Hazard cone takes the build's Hazard lines)
@@ -15975,6 +15996,8 @@ class Assumptions:
                                                 det_per_use)
                          if det_share is None
                          else det_share)
+            if main.name == "Earthshatter":  # (MISSING2 U13: its pillars shattered a second, for the Skittering Stones)
+                self.formation_shatters = (number(models.at_main_share(stats).get("Speed")) * det_split, det_how)
             if main.name == models.FORGE_HAMMER:  # (MECHB49, R38-6: the throw-recall loop; MECHBB5: lodged cycle)
                 row = fh_row if fh_row is not None else next(iter(build.call(
                     "useRates", indices=[group["index"]], actives=[group.get("mainActiveSkill") or 1])["rates"]), {})
@@ -16443,6 +16466,9 @@ class Assumptions:
                 sw_limit, sw_seconds)
             hand_mods, hand_notes = hand_mods + sw_mods, hand_notes + sw_notes
             hit_cut(build, sw_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
+            from builder.search import missing2 as missing2_wall  # (MISSING2 U13: the walls your own skills shatter)
+            self.formation_shatters = missing2_wall.wall_shatters(
+                number(models.at_main_share(stats).get("Speed")), own, boss, sw_limit, sw_seconds, own_how)
         if main is not None and group and main.name == models.EARTHQUAKE:  # (GEM38: Aftershocks capped by its patches)
             eq_limit, eq_seconds, eq_short = self.earthquake_patches(group, texts)
             eq_there = None  # (GEM47: MECHD9's reader rule, the boss walks off before the Aftershock erupts)
@@ -16800,6 +16826,13 @@ class Assumptions:
         hand_notes += gemr6_ib_notes
         for gemr6_ib_name in gemr6_ib_held:
             self.cut_entries(owned_entry_cuts(build, gemr6_ib_name, gemr5_cv.IMPALING_BLADE_SKILL))
+        if rules10.on():  # (MISSING2 U13: the stones the build's own shatters keep fighting)
+            from builder.search import missing2 as missing2_st
+            stone_dps, stone_notes = missing2_st.skittering_stones(build, main, self.formation_shatters, texts)
+            hand_mods += [models.added_input("SkitteringStones", stone_dps)] if stone_dps > 0 else []
+            hand_notes += stone_notes
+            if getattr(build, "objective", None) is not None:  # (PoB's one ever-standing stone never counts beside them)
+                build.objective.entry_scales[missing2_st.STONE] = 0.0
         gemr6_sd, gemr6_sd_notes = gemr5_cv.seviras_devotion(build, stats)  # (R10 GEMR6: Blood Nova, PoB rates it 0)
         hand_mods += [models.added_input("SevirasDevotion", gemr6_sd)] if gemr6_sd > 0 else []
         hand_notes += gemr6_sd_notes
@@ -17705,6 +17738,7 @@ class Assumptions:
                     [models.mark_activations(m, found, mark_stats, cc_disabled, build.trigger_rates,
                                              models.number(m.support_stats.get(models.ETERNAL_MARK_STAT)) > 0, main)
                      for m in cc_marks], models.number(ambush_stats.get("Speed")))
+            ambush_stats["_forbidden"] = forbidden  # (MISSING2 U14: Eclipse's entry switched off)
             ambush_mods, ambush_notes = ambush_model(build, main, ambush_stats)
             # (MECHR14: an Ambush-only set, e.g. Blade of Night's "Ambushing", no choice without an Ambush)
             ambush_notes = ambush_notes + mechr1.ambush_set_note(main.name, number((build.ambush_share or (0.0,))[0]))
@@ -20665,6 +20699,8 @@ class Assumptions:
         """(MECH-B, MECHB33) The Companion limit (models.companion_limit / companion_plan): the build's Companion groups
         past its limit deal nothing, and the per-different-Companion line reads the kept count. Each group's Full DPS
         share is PoB's Full DPS with and without the group in it (put back after)."""
+        from builder.search import missing2
+
         groups = {}
         self.companion_dropped = self.build.companion_dropped = set()  # (BEAST5: set below when the limit drops any)
         for s in skills:
@@ -20720,6 +20756,7 @@ class Assumptions:
         # (models.live_beast_entries) from the next settle on
         self.companion_dropped = self.build.companion_dropped = set(dropped)
         mods, notes = models.companion_per_type_model(texts, len(kept))
+        notes = notes + missing2.werewolf_notes([n for i in kept for n in groups[i][1]])  # (MISSING2 U5)
         if pl_on:  # (PARSE16: Packleader's damage on the kept Companions)
             pl_rate, pl_how = self.packleader_melee_rate(main)
             pl_mods, pl_notes = models.packleader_model(texts, [(i, groups[i][1]) for i in kept],
@@ -22981,6 +23018,8 @@ class Assumptions:
         income.parts += [f"not counted: {why}" for why in
                          recovery.extra_income(income, getattr(build, "extra_income", None) or ())]
         # (MECHC94: Fluke / Ixchel's Torment's cost back on the skills a meta triggers, recovery.FLUKES' note)
+        from builder.search import missing2 as missing2_ss  # (MISSING2 U10: Self Sacrifice's Life and Energy Shield)
+        missing2_ss.self_sacrifice_income(build, income)
         recovery.extra_income(income, fluke_refunds(build, main, number(stats.get("Speed")) * main_share))
         # (MECHC95: Charged Shots I's Mana cost back every third shot, recovery.CHARGED_SHOTS' note)
         recovery.extra_income(income, charged_shots_refunds(build, main, number(stats.get("Speed")) * main_share))
@@ -28720,8 +28759,19 @@ class Assumptions:
             self.build.null_trap_mana_pay = (
                 number(pools["Mana"][0]) + duplicity.throw_mana(self.build, duplicity.null_trap_unpaid(self.build)[0]),
                 number(stats.get("ManaPerSecondCost")) / number(stats.get("Speed")))
+        from builder.search import missing2 as missing2_at  # (MISSING2 U12: Atmospheric Mana's free casts at Low Mana)
+        from builder.search import poba4 as poba4_at
+
+        atmos_worth, atmos_paid, atmos_notes = missing2_at.atmospheric_mana(
+            self.build, main, pools, hits, fed, stats or {}, poba4_at._threshold(lines, poba4_at.MANA_AT))
+        if atmos_worth > 0:
+            pools["Mana"] = (atmos_worth, f"{pools['Mana'][1]}; {atmos_notes[0]['label']}, worth that much a second",
+                             pools["Mana"][2])
+            hits["Mana"] = 0.0  # (its waits already leave the main's own hit income out)
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
                                          regens, hits, main_share, main_share_how)
+        if atmos_paid < 1.0:  # (the Mana those uses really take: models.mana_cap_paid_spend's readers)
+            self.build.mana_cap_pace *= atmos_paid
         if row is not None and regen_shift_how:
             row["basis"] += regen_shift_how
         for pool, rows_beside in beside.items():  # (ROLES17: the required presses beside the main run at its pace)
@@ -28748,7 +28798,7 @@ class Assumptions:
         self.cost_scale = 1.0 if unclassified else scale
         # (R10 MODEL16, A67-163) the share of the main's costs the build really pays, published for boss_recovery's
         # Mana / Life parts (objective.cost_paid: Mind over Matter's drain was taken off first, above)
-        self.build.cost_cap_paid = self.cost_scale
+        self.build.cost_cap_paid = self.cost_scale * atmos_paid  # (MISSING2 U12: a free cast pays nothing)
         # (SEARCHB29: objective.COST_CAP_GAP's note) a NAMED main held at x0: how far its pools are from paying it
         named_main = main.name in named_mains(request)  # (MAINRULE1: any named main the setup is built on)
         self.build.cost_cap_gap = (payable_gap(pools) if named_main
@@ -28760,7 +28810,8 @@ class Assumptions:
         elif upkeep is not None:  # (no count model reads it: its words go in the cap's row)
             self.build.totem_upkeep = None
         if row is None:
-            return [], ([life_note] if life_note else []) + es_notes  # (ROLES4: the Life fit, no cap row)
+            return [], ([life_note] if life_note else []) + es_notes + atmos_notes  # (ROLES4: the Life fit, no cap row)
+        es_notes = es_notes + atmos_notes  # (MISSING2 U12)
         # (MECHBB4; the manager 06:56, MECHD24's ruling (a)) a totem main: its spend is its placements' Mana (re-placing
         # as totems expire: models.totems_kept, not placing nonstop), and the cut is its headline, ONCE: through the
         # totems kept up where a count model takes the paid share (totem_count_model, Ancestral Spirits: no DPS line
