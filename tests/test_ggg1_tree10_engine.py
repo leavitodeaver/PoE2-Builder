@@ -53,6 +53,38 @@ def test_a_new_build_is_on_1_0_with_the_new_classes(engine10):
     assert sorted(classes["Shadow"]) == ["Assassin", "Infiltrator"]
 
 
+def test_every_class_and_ascendancy_calculates_on_1_0(engine10):
+    """(PATCH101) The tree in use, GGG's or a patch's interim one, loads and calculates for each of them."""
+    classes, seen = engine10.call("classes"), 0
+    for name, ascendancies in sorted(classes.items()):
+        for ascendancy in sorted(ascendancies):
+            engine10.call("newBuild")
+            summary = engine10.call("setClass", className=name, ascendancy=ascendancy)
+            assert (summary["className"], summary["treeVersion"]) == (name, "1_0"), (name, ascendancy)
+            assert engine10.call("allocate", add=[], fields=FIELDS)["stats"]["Life"] > 0, (name, ascendancy)
+            assert engine10.call("treeVersion10").get("prompt") is None, (name, ascendancy)
+            seen += 1
+    assert len(classes) >= 10 and seen >= 26  # (1.0's: Marauder and Templar aren't out; GGG names 26)
+
+
+def test_the_nodes_a_patch_added_can_be_taken(engine10):
+    """(PATCH101) Every named passive of the main tree that GGG's export lacks (the interim tree's own) is allocated."""
+    import json
+
+    ours = tree10.GGG_TREE_DIR / tree10.source_10() / "data.json"
+    theirs, now = (json.loads(p.read_text(encoding="utf-8"))["nodes"] for p in (SOURCES[0], ours))
+    fresh = [int(k) for k, n in now.items() if k not in theirs and n.get("stats") and not n.get("ascendancyId")]
+    if not fresh:
+        pytest.skip("the tree in use is GGG's own export")
+    engine10.call("newBuild")
+    engine10.call("setClass", className="Shadow", ascendancy="Infiltrator")
+    for node in fresh:
+        engine10.call("allocate", add=[node], fields=FIELDS)
+        assert engine10.call("treeVersion10").get("prompt") is None, node
+    taken = {int(n["id"]) for n in engine10.call("allocatedNodes")["nodes"]}
+    assert set(fresh) <= taken, sorted(set(fresh) - taken)
+
+
 def test_a_master_at_arms_calculates_on_1_0(engine10):
     """Duelist (class 3: PoB had no unarmed row for it, the bridge adds the game's 2-6) / Master at Arms: the
     ascendancy's start path and a choice option, then a main-tree keystone path. PoB calculates every step."""

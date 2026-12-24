@@ -105,7 +105,8 @@ _OUT_DIRS: dict[str, Path] = {}  # (out_dir per PoB folder, once a process: acti
 def out_dir(pob_dir: Path = POB_DIR) -> Path:
     """data/pob-tree-1_0/<key>: one folder per converter text, source pair and template (data/ is shared by every
     worktree, and a worktree with another converter must not rebuild this one's tree: seen 10 Dec, a branch with an
-    older ggg_tree.py rebuilt the shared folder mid-run)."""
+    older ggg_tree.py rebuilt the shared folder mid-run). (PATCH101) An interim tree also by its content: it can be made
+    again under the same name (24 Dec: PoB kept reading the copy made before the fix)."""
     import hashlib
 
     source = source_10()
@@ -116,6 +117,8 @@ def out_dir(pob_dir: Path = POB_DIR) -> Path:
     template = Path(pob_dir) / "src" / "TreeData" / "0_5" / "tree.json"
     stat = template.stat() if template.is_file() else None
     digest.update(f"{source}|{SOURCE_05}|{stat and stat.st_size}".encode())
+    if CLIENT_LABEL in source:
+        digest.update((GGG_TREE_DIR / source / "data.json").read_bytes())
     return _OUT_DIRS.setdefault(f"{pob_dir}|{source}", OUT_DIR / digest.hexdigest()[:12])
 
 
