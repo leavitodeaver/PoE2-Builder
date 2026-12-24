@@ -3615,6 +3615,17 @@ NOT_MODELED_YET = {
     # yet (UNDERCOUNTS for builds that take them; said, not dropped). Summon Squire is the Knight's (NEWD5's lane): tell it.
     # (META2) Summon Squire moved to OTHER_METAS (installSocketCompanions)
     # (META1) Keeper of the Flame moved to OTHER_METAS (installSocketCompanions)
+    # (MISSING4, 24 Dec 2026) Meta gems the 1.0.1 files hold and no player source was found for, so nothing prices them. Not
+    # called removed: a later patch can switch one on, and then it needs a real reading, not a 0.
+    **{name: f"no player source found on 1.0.1{why} (checked: no uncut-gem tier, and every table of game 27643583 that can "
+             "point at a gem, a skill or an item that grants one, 97 tables without a schema not readable; poe2db's page and "
+             "the trade site's gem list of 17 Dec 2026 show none)"
+       for name, why in {
+           "Cast on Death": ", and it would fire only when you die",
+           "Cast when Damage Taken": "", "Cast when Stunned": "", "Cast while Channelling": "", "Hydra Familiar": "",
+           "Summon Companion": " (the Knight's Squire is Summon Squire, which is live)",
+           "Dead Ringer": ": the unique wand Graveturn Bell probably grants it (INFERRED) and is still switched off",
+       }.items()},
 }
 # Meta skills that gain no Energy: what each does, and what the search needs to use it (PLAN.md "Meta gems, all of them").
 # Every Meta gem the game files mark live (data/game-*/live.json) is in exactly one of META_GEMS, NO_ENERGY_ON_A_BOSS,
@@ -3657,6 +3668,11 @@ OTHER_METAS = {
                      "PoB (installSocketCompanions: 45% damage, 10% life, 1 s), wielding a copy of your weapon where it "
                      "may (a stand-in for the Squire's own weapon, which the search doesn't choose); the search buys its own gloves "
                      "(gear.squire_gear_round, ITEMS22), not its shield or armour; the companion round fills its group",
+    # (MISSING4) live on 1.0.1, and modelled before this table named them
+    "Enduring Legacy": "The Fallen Formation's: its socketed Banner is never placed and always up, at less Aura Magnitudes "
+                       "(r10_gemr1.enduring_legacy_for)",
+    "Ezomyte Standard": "Knight notable Bannerlord of the Ezomyte: your Banners' Auras also apply its socketed Curse "
+                        "(builder/preview/knight.py standard_model says what it adds)",
     "Animus Splinters": "a pressed meta, no Energy: spends Runic Ward equal to its socketed skills' total cost to make a short-lived "
                         "copy of you that uses one socketed skill once (not Channelled, Remote, Cooldown, Conditional or Minion "
                         "skills; game files ActiveSkills animus_splinters); crafted from Expedition Remnants (Runeshape recipes "

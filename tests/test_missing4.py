@@ -192,3 +192,23 @@ def test_the_engine_maps_viper_strikes_poison_and_sandstorms_lightning():
     assert '"Condition:SandDiskSet", "FLAG"' in entry("is_sand_disk_stat_set")
     gain = entry("sand_disk_non_skill_physical_damage_%_to_gain_as_lightning")
     assert '"DamageGainAsLightning", "BASE"' in gain and 'var = "SandDiskSet"' in gain  # (that part only)
+
+
+# --- every Meta gem of the 1.0.1 files has a model or a reason ---------------------------------------------------------
+@BOTH
+def test_every_meta_gem_of_both_exports_is_handled_or_says_why(game):
+    """test_models' rule on each export by itself: that test reads the newest data/game-* folder, so it can't see 1.0.1's
+    gems before the switch."""
+    import json
+
+    file = next((q / "live.json" for q in sorted((ROOT / "data").glob(f"*{game}")) if (q / "live.json").is_file()), None)
+    if file is None:
+        pytest.skip(f"no live.json of game {game} here")
+    gems = json.loads(file.read_text(encoding="utf-8"))["gems"]
+    tables = (models.META_GEMS, models.NO_ENERGY_ON_A_BOSS, models.NOT_MODELED_YET, models.TOTEM_METAS, models.MIRAGE_METAS,
+              models.OTHER_METAS, models.DEPRECATED)
+    metas = [n for n, e in gems.items() if e["meta"] and (e["status"] in ("live", "live (inferred)", "unresolved")
+                                                          or n in models.DEPRECATED)]
+    assert len(metas) >= 25
+    assert [n for n in metas if sum(n in table for table in tables) != 1] == []
+    assert [n for n in metas if not any(models.meta_handling(n))] == []
