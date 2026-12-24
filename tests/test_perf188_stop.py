@@ -57,6 +57,7 @@ def _search(build):
     search = inner.Search.__new__(inner.Search)
     search.build, search.timing, search.overrun = build, {}, {}
     search.deadline, search.stop_at, search.boundary = 40.0, 50.0, "boundary"
+    search.task_steps = 0  # (PERF192, ARM_FIRST_STEP: __init__ sets it, and every step counts itself there)
     return search
 
 

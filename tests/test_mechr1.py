@@ -1433,7 +1433,10 @@ def test_blade_plunge_explosions_read_the_1_0_tables_at_its_gem_level():
     stats = {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0}
     at13 = plunge.plunge_model(None, SimpleNamespace(name="Blade Plunge", gem_level=13), stats)
     at20 = plunge.plunge_model(None, SimpleNamespace(name="Blade Plunge", gem_level=20), stats)
-    assert at13[2] == pytest.approx(2.0 * 6.0 / 3 * 1000 * 0.78 / 0.66)
+    # (6 unprimed explosions an attack time under 1.0.0's Limit of 10, test_newd1; REL11: under the live build's Limit)
+    units = plunge.best_channel(2.0, plunge.blade_limit())[1]
+    assert units == 6.0 or plunge.blade_limit() > 10
+    assert at13[2] == pytest.approx(2.0 * units / 3 * 1000 * 0.78 / 0.66)
     assert at20[2] / at13[2] == pytest.approx((1.20 / 0.94) / (0.78 / 0.66))
     assert "gem level 13" in at13[1][0]["basis"] and "150% more" in at13[1][0]["basis"]
 
@@ -1618,10 +1621,18 @@ def test_queens_procession_built_is_priced_from_pobs_row_at_the_sprint_share(mon
     TotalDPS / speed, one hit per repeat interval (PoB's cooldown), x the bout's average stack more, over the bout's share
     of a bout + 6 s cycle, against the main skill; labelled "needs the quest"."""
     monkeypatch.delenv("POE2_RULES", raising=False)
-    # level 20 (character 90): self-hit 49; 0.65 x 49 x 1.5 x 2 / T = 1 / 10.5 -> stun at tick 11, 10 ticks a bout
-    stats = {"StunThreshold": 0.65 * 49 * 3 * 10.5}
-    row = {"name": "Queen's Procession", "TotalDPS": 1000.0, "speed": 2.0, "cooldown": 0.33}
+    # level 20 (character 90): self-hit 49; 0.65 x 49 x 1.5 x 2 / T = 1 / 10.5 -> stun at tick 11, 10 ticks a bout. (REL11: the
+    # x2 is the live build's own, so the bout stays 10 ticks on 1.0.1, whose self-hits stun more)
+    from builder.search import live_stats
+
+    more = 1 + live_stats.value("QueensProcessionReservationPlayer", "locust_dash_self_hit_stun_multiplier_+%_final", 100) / 100
+    assert more == 2 or live_stats.since_1_0_1()
     from builder.search import models
+
+    hit = sum(models.queens_procession_row_10(20)[:2]) / 2
+    assert hit == 49 or live_stats.since_1_0_1()
+    stats = {"StunThreshold": 0.65 * hit * 1.5 * more * 10.5}
+    row = {"name": "Queen's Procession", "TotalDPS": 1000.0, "speed": 2.0, "cooldown": 0.33}
 
     rows = models.queens_procession_model(90, stats, 1000.0, pob_row=row)
     rate = 1 / 0.33

@@ -342,9 +342,14 @@ def assassins_mark_model(build: Any, main: Any, stats: dict) -> tuple[list[dict]
 
 
 def soul_collector_note() -> dict:
+    from builder.search import live_stats
+
+    # (REL10, patch 1.0.1) two new milestones (150: 30% increased Damage; 450: 10% increased Movement Speed), Haunting moved
+    # to 200 and Intimidate to 350, and "Your Killstreak milestones are now saved per-instance"
+    new = "30% increased Damage (150), " if live_stats.since_1_0_1() else ""
     return {"label": f"Soul Collector's Killstreak (Assassin){ASTERISK}", "value": 0, "confidence": "MEDIUM",
             "basis": ("milestones last the area and come from the area's kills (Power): a pinnacle arena entered fresh "
-                      "has none: 0 (no source). Rows: a map boss after a full clear: every milestone: +8% increased "
+                      f"has none: 0 (no source). Rows: a map boss after a full clear: every milestone: {new}+8% increased "
                       "Skill Speed (250), 5% increased Critical Hit chance a second up to 40% reset on each Critical Hit "
                       "(600), Culling Strike against the Unique with 100% increased threshold (1000); an arena with "
                       f"adds: what their Power reaches. Haunted / Opening Blow undefined (UNVERIFIED){ASTERISK}"),

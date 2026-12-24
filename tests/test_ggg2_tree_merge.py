@@ -151,7 +151,7 @@ def test_preview_note_only_on_1_0(clean):
     assert tree10.preview_note() is None
     clean.setattr(tree10, "active", lambda: True)
     assert "GGG's 1.0 tree" in tree10.preview_note() and "PREVIEW" not in tree10.preview_note()  # (UI10; B6: launched)
-    clean.setattr(tree10, "SOURCE_10", "1.0.0-abcdef0")
+    clean.setattr(tree10, "source_10", lambda: "1.0.0-abcdef0")
     assert "PREVIEW" not in tree10.preview_note() and "1.0.0-abcdef0" in tree10.preview_note()
 
 

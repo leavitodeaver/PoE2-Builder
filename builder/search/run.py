@@ -50,6 +50,7 @@ from builder.search import side_engines  # (PERF192: finalize's idle engines)
 from builder.search import partial_build, play_state, screen_first  # (SEARCHB46: a found build is always delivered)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
+from builder.pob import data10  # (REL11: one overlay for the whole search, data10.held())
 
 FINALIZE_SHARE = 0.12
 def error_text(error: object, limit: int | None = None) -> str:
@@ -1516,6 +1517,7 @@ class Run:
         self.notes.append(f"Probe round: {fit} of {len(skeletons)} skeletons probed for {probe:.0f} s each.")
         return kept, probe, finalize
 
+    @data10.held()  # (REL11: one patch's data from its first engine to its last)
     @partial_build.never_empty
     def execute(self) -> dict:
         if self.ctx.compiled.errors:

@@ -151,13 +151,14 @@ def template(line: str) -> str:
 
 @lru_cache(maxsize=1)
 def game_families() -> dict:
-    """Mod id -> its game Families, from the newest extracted game tables ({} when none are in this checkout)."""
-    root = Path(__file__).resolve().parents[2] / "data"
-    for folder in sorted(root.glob("game-*"), reverse=True):
-        path = folder / "tables" / "Mods.json"
-        if path.exists():
-            return {m["Id"]: tuple(m.get("Families") or ()) for m in json.loads(path.read_text(encoding="utf8"))}
-    return {}
+    """Mod id -> its game Families, from the live game build's tables (builder/live_build.py; {} when none are here)."""
+    from builder import live_build
+
+    folder = live_build.game_dir(Path(__file__).resolve().parents[2] / "data", "Mods")
+    if folder is None:
+        return {}
+    rows = json.loads((folder / "tables" / "Mods.json").read_text(encoding="utf8"))
+    return {m["Id"]: tuple(m.get("Families") or ()) for m in rows}
 
 
 class Checker:

@@ -39,9 +39,26 @@ TRAP_CDR_BY_LEVEL = tuple(-36 + 4 * (n - 1) for n in range(1, 21))
 
 
 def trap_cdr(level: float) -> float:
-    """Increased Trap Cooldown Recovery % during the Buff at gem `level` (the 1.0 files' per-level stat)."""
+    """Increased Trap Cooldown Recovery % during the Buff at gem `level` (the newest export's per-level stat)."""
+    from builder.search import live_stats
+
     n = int(round(level or 20))
-    return float(TRAP_CDR_BY_LEVEL[max(n, 1) - 1] if n <= 20 else 40 + 2 * (n - 20))
+    typed = float(TRAP_CDR_BY_LEVEL[max(n, 1) - 1] if n <= 20 else 40 + 2 * (n - 20))
+    return live_stats.value("ContingencyPlanPlayer", "contingency_plan_trap_cooldown_speed_granted_+%", typed, max(n, 1))
+
+
+def extra_traps() -> tuple[int, str]:
+    """(REL10) (Traps a throw adds during the Buff, what they do for a lone boss). 1.0.0: 1, each spending a Cooldown use.
+    Patch 1.0.1: 2, and "Throwing multiple traps at once now only uses a single cooldown ... with a large minimum distance
+    between where they land ... without making multiple traps an overwhelming single target damage boost": one Trap of a
+    throw is counted on the boss (the lower reading, MEDIUM-LOW; RE-CHECK in game), so no throw is worth more."""
+    from builder.search import live_stats
+
+    n = int(live_stats.value("ContingencyPlanPlayer", "contingency_plan_additional_traps_to_attempt_to_throw", 1))
+    if live_stats.since_1_0_1():
+        return n, (f"the {n} extra Traps of a throw cost no more uses but land far apart (patch 1.0.1), so one Trap a throw "
+                   f"is counted on the boss (row: all {n + 1} reaching it, x{n + 1} hits)")
+    return n, "each extra Trap spends a Cooldown use). Rows: the extra Trap a throw spends the same uses sooner (a burst, x1.000 sustained"
 
 
 def uptime(casts: float, waited: bool = False) -> float:
@@ -110,14 +127,14 @@ def contingency_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
                      "basis": (f"Contingency Plan is in the build but isn't cast ({why}), or {main.name} has no "
                                f"cooldown for its Buff to speed: 0{ASTERISK}")}]
     more = up * cdr / 100
+    extra, extra_how = extra_traps()
     basis = (f"{casts:.4f} casts a second ({why}), each a {BUFF_SECONDS:g} s Buff (its own cooldown waits for the Buff): "
              f"{up:.1%} of the fight; during it {main.name}'s cooldown ({cooldown:g} s) recovers {cdr:+g}% (level "
              f"{level:g}): x{1 + more:.3f} throws over the fight (the 1.0 game files: cast with the Trap, no refresh, "
-             f"no Empower; each extra Trap spends a Cooldown use). Rows: the extra Trap a throw spends the same uses "
-             f"sooner (a burst, x1.000 sustained); the +4 Trap Limit not counted{ASTERISK}")
+             f"no Empower; {extra_how}); the +4 Trap Limit not counted{ASTERISK}")
     return ([models.raw_mod("DPS", "MORE", 100 * more, main.name)],
             [{"label": LABEL, "value": f"x{1 + more:.3f} throws", "confidence": "MEDIUM" if cdr else "LOW",
               "basis": basis,
               "play": (f"Cast Contingency Plan on its cooldown and keep throwing {main.name} through its {BUFF_SECONDS:g} s "
-                       f"Buff: two Traps a throw and {cdr:+g}% Trap Cooldown Recovery. Without it: {main.name} at one "
+                       f"Buff: {extra + 1} Traps a throw and {cdr:+g}% Trap Cooldown Recovery. Without it: {main.name} at one "
                        f"throw a cooldown{ASTERISK}")}])

@@ -1,6 +1,8 @@
 """GAP3 (11 Dec 2026): fixes from GAP2's 1.0 code sweep (scratch/manager/r10/gaps10/gap2-27312575)."""
 from __future__ import annotations
 
+import math
+
 from builder.search import models
 
 
@@ -32,11 +34,18 @@ def test_sniper_cooldown_not_scaled_twice_over_1_0_data(monkeypatch):
 def test_queens_procession_1_0_rows_use_the_weapon_swarm(monkeypatch):
     """1.0 (27312575): self damage 39-59 at level 20, a 0.3 s tick, the main-hand weapon's damage x0.78; still 0."""
     monkeypatch.delenv("POE2_RULES", raising=False)
-    # level 20: self-hit 49; 0.65 x 49 x 1.5 x 2 / 1105 = 8.65% a tick -> stun at tick 12, 11 ticks a bout
+    # level 20: self-hit 49; 0.65 x 49 x 1.5 x 2 / 1105 = 8.65% a tick -> stun at tick 12, 11 ticks a bout. (REL11: the x2 is
+    # the live build's own: 1.0.1's self-hits stun more, so its bouts are shorter)
+    from builder.search import live_stats
+
+    more = 1 + live_stats.value("QueensProcessionReservationPlayer", "locust_dash_self_hit_stun_multiplier_+%_final", 100) / 100
+    low, high, multiplier = models.queens_procession_row_10(20)  # (39-59 and -22% in 1.0.0)
+    ticks = math.ceil(1105 / (0.65 * (low + high) / 2 * 1.5 * more)) - 1
+    assert ticks == 11 or live_stats.since_1_0_1()
     row = models.queens_procession_model(92, {"StunThreshold": 1105.0}, 50_000.0)[0]
     assert row["value"] == 0
-    assert "x0.78" in row["basis"] and "every 0.30 s" in row["basis"] and "11 ticks" in row["basis"]
-    assert "UNDERCOUNT" in row["basis"] and "3.3 s" in row["play"]
+    assert f"x{1 + multiplier / 10000:.2f}" in row["basis"] and "every 0.30 s" in row["basis"] and f"{ticks} ticks" in row["basis"]
+    assert "UNDERCOUNT" in row["basis"] and f"{ticks * 0.3:.1f} s" in row["play"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     old = models.queens_procession_model(92, {"StunThreshold": 1105.0}, 50_000.0)[0]
     assert "171-256 Physical" in old["basis"] and "every 0.50 s" in old["basis"]

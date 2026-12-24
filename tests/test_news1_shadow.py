@@ -124,7 +124,7 @@ def test_shadow_extractions_backstab_comes_per_engulf_consume_from_the_builds_ow
 
     from builder.preview import duplicity as dup
     from builder.preview import skills
-    from builder.search import models
+    from builder.search import live_stats, models
 
     assert skills.backstab_share(0.0, 1.0) == 0 and skills.backstab_share(0.25, 0.5, consumes=1) == 0.5
     assert skills.backstab_share(0.1, 1.0) == pytest.approx(0.3)  # (3 Consumes an Engulf on a Unique)
@@ -134,12 +134,17 @@ def test_shadow_extractions_backstab_comes_per_engulf_consume_from_the_builds_ow
     monkeypatch.setattr(models, "immobilise_rate", lambda stats, events: (0.05, "x"))
     build = SimpleNamespace(call=lambda name, **_: {"groups": []})
     mods, notes, added = skills.skill_model(build, SimpleNamespace(name="Shadow Extraction"), {"AverageHit": 100.0, "Speed": 1.0})
-    r20 = 2.81 / 1.87  # (MECHR17, A67-407 a: no gem level read -> level 20's Backstab / hit, 1.0 baseMultipliers)
+    # (MECHR17, A67-407 a: no gem level read -> level 20's Backstab / hit, 1.0 baseMultipliers; REL11: the live build's)
+    hit20, back20, boom20 = (live_stats.multipliers(name, typed)[19] for name, typed in (
+        ("ShadowExtractionPlayer", skills.EXTRACTION_MULT), ("ShadowExtractionBackstabPlayer", skills.BACKSTAB_MULT),
+        ("EngulfedInDarknessPlayer", skills.GRASP_MULT)))
+    r20 = back20 / hit20
+    assert r20 == pytest.approx(2.81 / 1.87) or live_stats.since_1_0_1()
     assert mods[0]["value"] == pytest.approx(100 * (skills.extraction_more(0.3, r20) - 1), abs=0.01)
     assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx(2.3)
     assert "30% of uses" in notes[0]["basis"] and "without the Backstab x2.00" in notes[0]["basis"]
     assert f"took an Engulf first x{2 + 0.15 * r20:.2f}" in notes[0]["basis"]
-    assert added == pytest.approx(0.3 * 100 * 102 / 187)
+    assert added == pytest.approx(0.3 * 100 * boom20 / hit20)
     assert notes[1]["label"].startswith("Engulf explosions from Shadow Extraction's Consumes")
 
 
@@ -322,7 +327,7 @@ def test_blade_vortex_scores_blades_only_from_the_builds_own_impales(monkeypatch
     from types import SimpleNamespace
 
     from builder.preview import vortex
-    from builder.search import models
+    from builder.search import live_stats, models
 
     row = _row("Blade Vortex")
     # (RECHECK2B A80-17) the 1.0 files' damage by level (was the card's 25%): 8 / 16 / 21 / 41 at L1 / 13 / 20 / 40
@@ -335,11 +340,15 @@ def test_blade_vortex_scores_blades_only_from_the_builds_own_impales(monkeypatch
     assert row["model"]["cost_per_second"] is True and row["weaponTypes"] == ["Dagger"]
     assert vortex.blade_hits_per_use(0.5, 1.0) == pytest.approx(2.5) and vortex.blade_hits_per_use(0.0, 1.0) == 0
     assert vortex.blade_hits_per_use(3.0, 1.0) == pytest.approx(5)  # (one Extraction a use: no more than one blade)
-    assert [vortex.blade_hits(n) for n in (1, 6, 7, 13, 19, 20, 37)] == [5, 5, 6, 7, 8, 8, 11]
+    # (REL11: 1.0.0's hits a blade, plus what the live build adds at every level: 1.0.1 gives each blade one more)
+    more = vortex.blade_hits(1) - 5
+    assert more == 0 or live_stats.since_1_0_1()
+    assert [vortex.blade_hits(n) - more for n in (1, 6, 7, 13, 19, 20, 37)] == [5, 5, 6, 7, 8, 8, 11]
     build = SimpleNamespace(call=lambda name, **_: {"groups": []})
     monkeypatch.setattr(vortex, "impale_inflow", lambda build: (0.8, ["Spear Throw 0.80/s"]))
     mods, notes = vortex.vortex_model(build, SimpleNamespace(name="Blade Vortex"), {"Speed": 2.0})
-    assert mods[0]["value"] == pytest.approx(100 * (7 * 0.8 / 2.0 - 1)) and mods[0][models.HIT_CUT_PER_USE] == pytest.approx(2.8)
+    assert mods[0]["value"] == pytest.approx(100 * ((7 + more) * 0.8 / 2.0 - 1))
+    assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx((7 + more) * 0.4)
     assert "Spear Throw 0.80/s" in notes[0]["basis"] and "gem level 13" in notes[0]["basis"]  # (no level read: the card's 13)
     monkeypatch.setattr(vortex, "impale_inflow", lambda build: (0.0, []))
     mods, notes = vortex.vortex_model(build, SimpleNamespace(name="Blade Vortex"), {"Speed": 2.0})

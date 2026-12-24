@@ -678,6 +678,27 @@ do
 	end
 end
 
+-- (REL10, patch 1.0.1) Entwined Realities (Oracle) "now allows allocation of passives within a Very Large radius of allocated
+-- Keystones (previously Medium radius)". PoB's ModParser 5596 reads the line by the literal words "medium radius", so any
+-- other radius word was no mod at all (the node worth nothing: an UNDERCOUNT from that patch on). Any radius word PoB's
+-- jewel radius list names (data.jewelRadius labels) is read here as that radius; "medium" stays PoB's own.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local word = line:lower():match("^%s*non%-keystone passive skills in ([%a ]+) radius of allocated keystone passive skills can be allocated without being connected to your tree%s*$")
+			for index, info in ipairs(word and data.jewelRadius or { }) do
+				if info.label and info.label:lower() == word then
+					return { modLib.createMod("AllocateFromNodeRadius", "LIST",
+						{ from = "Keystone", radiusIndex = index, to = { "Notable", "Normal" } }) }, nil
+				end
+			end
+		end
+		return list, extra
+	end
+end
+
 -- (R10 MODEL23; PARSE1's design via the manager 12 Dec 12:35 / 22:18, an UNDERCOUNT) 1.0's Impale-count item lines,
 -- which PoB's ModParser / ModCache don't read (checked: vendor ModCache.lua, every form below). setImpale reads them:
 --   "Hits with this Weapon Impale N times" (Belmund's Bane, UniqueLocalHitsInflictXImpales1): the weapon's hits always
@@ -1731,6 +1752,88 @@ do
 				end
 				return unpack(results)
 			end
+		end
+	end
+end
+
+-- (REL11, patch 1.0.1, an OVERCOUNT from that patch on) Multitrap "now also grants -1 to cooldown count, which can cause
+-- supported skills to be unusable if they have no cooldowns available" (its notes). PoB adds the uses up (CalcOffence
+-- 1838-1841: storedUses + AdditionalCooldownUses) and still scores a skill left with none in full: Null Trap and Cluster
+-- Trap (one use each, the count above). Two parts:
+-- 1. bridge.mapCooldownCounts: a SUPPORT's cooldown-count stat PoB maps nowhere is read as AdditionalCooldownUses, by meaning:
+--    the game's trap one (trap_skill_added_cooldown_count: trap bases and a passive have it today, no support) and any id
+--    holding "cooldown_count". On 1.0.0c's data no support has an unmapped one (checked: every GrantedEffectStatSets and
+--    per-level row of game-27491293), so nothing moves there.
+-- 2. a player's skill whose own uses + the build's (trap bases' "+1 Cooldown Use", passives, supports) come to less than
+--    one, because of a negative line, can't be used: PoB's own "disabled" (its damage 0), with the reason. A trap's damage half
+--    goes by its THROW, which alone takes the support. Counted when the skill is calculated, not earlier: a trap base's
+--    line waits for the UsingTrap condition, which PoB sets after it has built the skills' lists.
+function bridge.mapCooldownCounts()
+	local mapped = { }
+	for _, effect in pairs(data and data.skills or { }) do
+		for _, set in ipairs(effect.support and effect.statSets or { }) do
+			local ids = { }
+			for _, row in ipairs(set.constantStats or { }) do ids[#ids + 1] = row[1] end
+			for _, id in ipairs(set.stats or { }) do ids[#ids + 1] = id end
+			for _, id in ipairs(ids) do
+				if type(id) == "string" and id:find("cooldown_count", 1, true) and not (set.statMap and set.statMap[id]) then
+					data.skillStatMap[id] = { { name = "AdditionalCooldownUses", type = "BASE", flags = 0, keywordFlags = 0 } }
+					mapped[#mapped + 1] = id
+				end
+			end
+		end
+	end
+	return { mapped = mapped }
+end
+function bridge.cooldownUsesLeft(activeSkill)  -- (uses left, its own); nil for a skill with no counted uses
+	local own = activeSkill and activeSkill.skillData and activeSkill.skillData.storedUses
+	if type(own) == "number" and own >= 1 and activeSkill.skillModList then
+		local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
+		local added = list:Sum("BASE", cfg, "AdditionalCooldownUses")
+		if own + added < 1 then
+			-- (AUDIT111 A67-581, POE2T37359 / 37360) PoB counts "+1 to Limit" as one more use and our own -1 (POBA2's correction) takes
+			-- it off again, by skill name. A trial that takes the +1 out keeps our -1 until the next settle, so every swap of
+			-- Overabundance on a one-use skill (Cluster Trap, Null Trap, Frost Bomb, Forge Hammer, Tempest Bell) read 0 damage and the
+			-- search could never drop it. Ours counts for at most the uses added that are there
+			local plus, ours = 0, 0
+			for _, entry in ipairs(list:Tabulate("BASE", cfg, "AdditionalCooldownUses")) do
+				if tostring(entry.mod.source or "") == "Assumption:POBA2LimitNotUses" then
+					ours = ours - entry.value
+				elseif entry.value > 0 then
+					plus = plus + entry.value
+				end
+			end
+			added = added + math.max(ours - plus, 0)
+		end
+		return own + added, own
+	end
+end
+do
+	local calcs = require("Modules.CalcBase")
+	if BRIDGE_DATA10 and data and data.skillStatMap and calcs and calcs.offence and not calcs.ledgerNoUsesLeft then
+		calcs.ledgerNoUsesLeft = true
+		bridge.mapCooldownCounts()
+		local offence = calcs.offence
+		calcs.offence = function(env, actor, activeSkill, ...)
+			local effect = activeSkill and activeSkill.activeEffect
+			if actor and actor == env.player and effect and effect.grantedEffect then
+				local user = activeSkill
+				local throwId = BRIDGE_DATA10.trapThrowRate and BRIDGE_DATA10.trapThrowRate[effect.grantedEffect]
+				for _, other in ipairs(throwId and actor.activeSkillList or { }) do
+					if other.socketGroup == activeSkill.socketGroup and other.activeEffect.srcInstance == effect.srcInstance
+							and other.activeEffect.grantedEffect.id == throwId then
+						user = other
+					end
+				end
+				local left, own = bridge.cooldownUsesLeft(user)
+				if left and left < 1 then
+					local flags = env.mode == "CALCS" and effect.statSetCalcs.skillFlags or effect.statSet.skillFlags
+					flags.disable = true
+					activeSkill.disableReason = string.format("No Cooldown use left (%d of its own, %d from the build)", own, left - own)
+					actor.output.LedgerNoUsesLeft = own - left
+				end
+			end
+			return offence(env, actor, activeSkill, ...)
 		end
 	end
 end

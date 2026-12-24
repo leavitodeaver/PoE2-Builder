@@ -86,9 +86,13 @@ LABEL = f"Blade Vortex's blades from Extracted Impales{ASTERISK}"
 
 
 def blade_hits(level: float | None) -> int:
-    """Hits a blade at gem `level` (the 1.0 files: 5 + (level - 1) // 6)."""
+    """Hits a blade at gem `level` (the newest export's; 1.0.0's files: 5 + (level - 1) // 6)."""
+    from builder.search import live_stats
+
     n = int(round(level or VORTEX_CARD_LEVEL))
-    return VORTEX_BLADE_HITS + (max(n, 1) - 1) // 6
+    typed = VORTEX_BLADE_HITS + (max(n, 1) - 1) // 6
+    # (REL10, patch 1.0.1: "Blades now last an additional hit before disintegrating at all levels") the newest export's
+    return int(live_stats.value("BladeVortexStormPlayer", "blade_vortex_maximum_number_of_hits_per_blade", typed, max(n, 1)))
 
 
 def damage_pct(level: float | None) -> float:

@@ -328,14 +328,15 @@ DESCRIPTIONS = {
 
 
 def game_dir(data) -> str | None:
-    """The newest exported game files beside the PoB data (data/game-<build>/tables/KeywordPopups.json), or None (a
-    hosted copy without them: the entries carry no tooltip)."""
+    """The live game build's files beside the PoB data (data/game-<build>/tables/KeywordPopups.json, builder/live_build.py),
+    or None (a hosted copy without them: the entries carry no tooltip)."""
+    from builder import live_build
+
     root = getattr(data, "dir", None)
     if root is None:
         return None
-    found = sorted((p for p in root.parent.glob("game-*") if (p / "tables" / "KeywordPopups.json").exists()),
-                   key=lambda p: p.name)
-    return str(found[-1]).replace("\\", "/") if found else None
+    folder = live_build.game_dir(root.parent, "KeywordPopups")
+    return str(folder).replace("\\", "/") if folder is not None else None
 
 
 def catalog(data, game_dir: str | None = None) -> dict:

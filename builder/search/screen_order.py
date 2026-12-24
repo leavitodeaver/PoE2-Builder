@@ -52,14 +52,14 @@ def enabled() -> bool:
 
 @lru_cache(maxsize=1)
 def _tables() -> dict[str, list[dict]]:
-    """KeywordPopups, GrantedEffects and ActiveSkillType from the newest extracted game tables ({} when none)."""
-    root = Path(__file__).resolve().parents[2] / "data"
-    for folder in sorted(root.glob("game-*"), reverse=True):
-        tables = folder / "tables"
-        if (tables / "KeywordPopups.json").exists():
-            return {name: json.loads((tables / f"{name}.json").read_text(encoding="utf-8"))
-                    for name in ("KeywordPopups", "GrantedEffects", "ActiveSkillType")}
-    return {}
+    """KeywordPopups, GrantedEffects and ActiveSkillType from the live game build's tables (live_build; {} when none)."""
+    from builder import live_build
+
+    folder = live_build.game_dir(Path(__file__).resolve().parents[2] / "data", "KeywordPopups")
+    if folder is None:
+        return {}
+    return {name: json.loads((folder / "tables" / f"{name}.json").read_text(encoding="utf-8"))
+            for name in ("KeywordPopups", "GrantedEffects", "ActiveSkillType")}
 
 
 def plain(text: str) -> str:

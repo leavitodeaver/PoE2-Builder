@@ -1552,6 +1552,8 @@ def test_gemr13_cobra_lash(monkeypatch):
     from builder import rules10
     from builder.search import models, r10_gemr1 as g
     monkeypatch.setattr(rules10, "on", lambda: True)
+    # (REL11: 1.0.0's skill, whichever build is live; patch 1.0.1's, without Necrotic Poison: test_rel10_live_stats)
+    monkeypatch.setattr(g, "cobra_lash_necrotic", lambda: True)
     # 2 other Poisons held (2 s), a Lash a second: each finds 1 (applied 1 a second), makes 1 Necrotic for 2 s: 2 on the
     # boss; the regular ones live ~0.5 s of their 2 s: a quarter kept
     assert g.cl_necrotic(2.0, 1.0, 2.0, 2.0, 5) == pytest.approx((2.0, 0.25))

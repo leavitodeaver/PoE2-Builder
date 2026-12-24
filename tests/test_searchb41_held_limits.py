@@ -36,6 +36,7 @@ class Build:
 def search(held=("Dex requirement", "Spirit")):
     s = inner.Search.__new__(inner.Search)
     s.build, s.timing, s.deadline, s.overrun, s.boundary = Build(), {}, None, {}, None
+    s.task_steps = 0  # (PERF192, ARM_FIRST_STEP: __init__ sets it, and every step counts itself there)
     if held is not None:
         s.held_limits = set(held)
     return s
