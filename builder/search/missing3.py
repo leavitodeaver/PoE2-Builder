@@ -159,13 +159,12 @@ def cry_with(said: str) -> str:
     return "" if WARCRY_RAGE_SAID in said else " with Raging Cry"
 
 
-def warcry_rage_mods(texts: Iterable[str], skills: Iterable[dict], gems: dict) -> list[dict]:
-    """[PoB's Condition:CanGainRage] for a build with the line and a Warcry among its `skills` (the bridge's activeSkills rows,
-    each a dict with "name": TRAIN193, read as objects before, every build stopped here on real PoB), else []. PoB needs it before Rage held reaches the
+def warcry_rage_mods(texts: Iterable[str], names: Iterable[str], gems: dict) -> list[dict]:
+    """[PoB's Condition:CanGainRage] for a build with the line and a Warcry, else []. PoB needs it before Rage held reaches the
     damage, and its ModParser reads only this line's older wordings (checked: vendor ModParser "warcries grant ...")."""
     from builder.search import models
 
-    if warcry_rage(texts) <= 0 or not any(is_warcry(gems, str(s.get("name") or "")) for s in skills):
+    if warcry_rage(texts) <= 0 or not any(is_warcry(gems, n) for n in names):
         return []
     return [models.raw_mod("Condition:CanGainRage", "FLAG", 1, tag=WARCRY_RAGE_TAG)]
 

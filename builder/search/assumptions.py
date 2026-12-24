@@ -21373,7 +21373,7 @@ class Assumptions:
         mods, notes = mods + gemr5_sr_mods, notes + gemr5_sr_notes
         mods = mods + gemr5_sr.bloodthirst_mods(self.build)  # (R10 GEMR5: Bloodthirst's Rage reaches PoB's damage)
         from builder.search import missing3  # (U23: "Warcries grant N Rage" on an item: that Rage reaches it too)
-        mods = mods + missing3.warcry_rage_mods(texts, skills,
+        mods = mods + missing3.warcry_rage_mods(texts, [s["name"] for s in skills],
                                                 getattr(getattr(self.build, "ctx", None), "gems", None) or {})
         mods = mods + missing3.inner_rage_mods(self.build, main, [g["name"] for g in (self.build.main_group() or {}).get("gems") or []
                                                                   if g.get("enabled", True)])  # (U24: Inner Rage)
