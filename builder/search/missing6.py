@@ -1327,7 +1327,8 @@ def coursing(build: Any, parts: list[dict], drenched: float, how: str, near: Any
             mods.append(models.added_input("CoursingCurrent", gain))
         notes.append({
             "label": "Coursing Current: from a Shocked add to the boss*", "value": f"{gain:,.1f} DPS", "confidence": "LOW",
-            "entry": COURSING_ENTRY,
+            # (TRAIN193A: PoB counts its Ignite as if it hit on its cooldown; these are its hits on the boss, as a share of that)
+            "entry": COURSING_ENTRY, models.AILMENT_USES: {models.COURSING_CURRENT: min(made * drenched * COURSING_COOLDOWN, 1.0)},
             "basis": (f"its projectile leaves the Shocked enemy for another Drenched one near it, never back. {rate:.3f} adds a "
                       f"second die within {boss_reach + COURSING_NEAR:.1f} m of the boss ({where}), each living {lives:.2f} s under "
                       f"your damage: {made:.3f} Shocks a second on them, each a hit on the boss while it is Drenched ({drenched:.0%}: "
@@ -1350,6 +1351,7 @@ def coursing(build: Any, parts: list[dict], drenched: float, how: str, near: Any
         notes.append({
             "label": "Coursing Current: from monster to monster in a map pack*", "value": f"+{added:,.1f} damage a target",
             "confidence": "LOW", "entry": COURSING_ENTRY, objective.CLEAR_ADDED_NOTE: added,
+            models.AILMENT_USES: {models.COURSING_CURRENT: min(sum(rates) * reached / max(targets, 1.0) * COURSING_COOLDOWN, 1.0)},
             "basis": (f"{' + '.join(f'{r:.2f}' for r in rates)} Shocks a second (5 at most, its cooldown) x {reached:.2f} Drenched "
                       f"monsters each (it can reach {1 + chains:g}): a Thunderstorm {metres:.1f} m round covers {wet:.0%} of a pack "
                       f"{radius:g} m round ({how}), {others:g} others alive on average (LOW: monsters that bunch up are more)" + dry),

@@ -948,6 +948,7 @@ def test_coursing_current_goes_from_a_shocked_add_to_the_drenched_boss(monkeypat
     mods, notes = m6.coursing(build, PART, 0.8, "a storm", near, 1.0, 8000.0)
     # (4 s of life at 2 hits a second, half of them Shock: 4 Shocks an add, one add each 4 s)
     assert mods == [models.added_input("CoursingCurrent", 1.0 * 0.8 * 300)]
+    assert notes[0][models.AILMENT_USES] == {"Coursing Current": pytest.approx(0.8 * 0.2)}  # (0.8 hits a second of PoB's 5)
     many = m6.coursing(build, PART, 0.8, "a storm", lambda metres: (9.0, 1.0, "adds"), 1.0, 8000.0)[0]
     assert many == [models.added_input("CoursingCurrent", 5.0 * 0.8 * 300)]  # (its cooldown)
     assert m6.coursing(build, PART, 0.8, "a storm", lambda metres: (0.0, 0.0, "none"), 1.0, 0.0)[0] == []
@@ -964,6 +965,7 @@ def test_coursing_current_jumps_through_the_drenched_part_of_a_pack(on_a_map):
     assert mods == [] and len(notes) == 1
     wet = (2.3 / 4) ** 2
     assert notes[0][objective.CLEAR_ADDED_NOTE] == pytest.approx(1.0 * 3.5 * wet * 300)
+    assert notes[0][models.AILMENT_USES] == {"Coursing Current": pytest.approx(1.0 * 3.5 * wet * 0.2)}
     assert m6.coursing(build, PART, 0.0, "none", None, 1.0, 0.0, main)[1][0][objective.CLEAR_ADDED_NOTE] == 0.0
     assert m6.coursing(build, PART, 1.0, "x", None, 1.0, 0.0, main, {m6.COURSING_ENTRY}) == ([], [])
 
