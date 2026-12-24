@@ -48,3 +48,24 @@
             "builder/search/assumptions.py (Assumptions.animus_splinters)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-missing1-hexblast-curse-gap
+  title: "Hexblast: your other damage loses the curse's bonus while Hexblast has the curse off the boss (kept all fight before)"
+  kind: model
+  model: hexblast_curse_gap
+  stats: []
+  skill: [Hexblast]
+  confidence: MEDIUM-LOW
+  notes: >-
+    Hexblast detonates a curse and removes it. The boss carries it only from its landing to the detonation: half its
+    duration a cycle where Hexblast waits (1.0's 200% more), about none where it detonates the curse as it lands. PoB counts
+    the curse on the boss all fight, for everything: right for Hexblast's own explosions, too much for the build's other Full
+    DPS skills (labelled "not modelled" since MECHB31). Now what each curse adds to each other Full DPS entry (PoB's what-if
+    without the curse gem) x the entry's scales in the score x the share of the fight the curse is off comes off as one
+    negative added source. A score of the main skill alone moves nothing. A build changes it with Curse Duration, a shorter
+    curse delay, a faster curse cast, or a source of the curse Hexblast doesn't make you recast (an aura, a meta gem).
+    Not read, said: Hexblast's own damage over time ticking on after a detonation, and sources computed outside PoB.
+  sources: ["builder/search/models.py (HEXBLAST_GAP's note, hexblast_on_shares, hexblast_curse_gap)",
+            "builder/search/assumptions.py (hexblast_other, hexblast_gap)"]
+  test_in_game: "Hexblast with Vulnerability and a Herald in Full DPS: the Herald's hits between detonation and the next landing lose the curse."
+  status: proposed

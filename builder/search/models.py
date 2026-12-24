@@ -6288,14 +6288,14 @@ CURSE_ZONE_WALK_NOTE = ("; as a cursed area on the ground ({0}), each laid where
 # next landing: (cast + delay) / cycle of the fight. Hexblast's own explosions land while the curse is on (MEDIUM: taken as
 # the hit counting the curse it removes; UNVERIFIED for PoE2), so `share` stays 1 for the main skill and the Cursed box;
 # what else deals damage in the gap (minions, damage over time ticking past a detonation, added sources) keeps the curse
-# PoB gives it: an OVERCOUNT of that much, labelled in the note, not modelled. Not changed: curses an Aura, a meta, a
+# PoB gives it: an OVERCOUNT of that much, taken off since MISSING1 O4 (HEXBLAST_GAP's note). Not changed: curses an Aura, a meta, a
 # cursed area or a Curse on Hit line puts back (no recast to charge); infinite ones (never detonated, 0.2.0) and those
 # the search lets run out (CURSE_LAPSE).
 HEXBLAST_MAIN = "Hexblast"
 HEXBLAST_CURSE_NOTE = ("; Hexblast is the main skill: it detonates the curse once half has run out and removes it, so it's "
                        "recast every {0:.3g} s ({1:.2g} s cast + {2:g} s delay + half of {3:.3g} s) and the boss is "
-                       "uncursed {4:.0%} of the fight (Hexblast's own explosions land while it's on, MEDIUM; other damage "
-                       "in the gap keeps PoB's curse: an OVERCOUNT of that share, not modelled)")
+                       "uncursed {4:.0%} of the fight (Hexblast's own explosions land while it's on, MEDIUM; what the "
+                       "curse adds to your other damage is taken off for that share where Full DPS is scored: its own row)")
 
 
 # 1.0 (R10 MECHBB2; 1.0.0 line 980, a MISSING OPTION before): "Hexblast: No longer requires half of the curse's
@@ -6305,8 +6305,7 @@ HEXBLAST_CURSE_NOTE = ("; Hexblast is the main skill: it detonates the curse onc
 # each curse (a play strategy from the build's own cast, delay and duration): the damage a second it gives, x the main
 # skill's time a hand recast leaves (curse_model's charge, took / cycle). The pick doesn't weigh Hexblast's quality
 # bonus (more duration left on an early detonation: it favours EARLY, an UNDERCOUNT where only it would tip the pick);
-# the bonus is then read for the play picked. The curse's own effect on the boss between detonations is as before (not
-# modelled: an OVERCOUNT for other damage, larger under EARLY, named in the note).
+# the bonus is then read for the play picked. The curse's own effect on your other damage between detonations: HEXBLAST_GAP.
 HEXBLAST_EARLY_LESS_1_0 = 65.0  # (the notes' wording; RECHECK6: the game files give it as below, kept for the text)
 # (RECHECK6, 11 Dec; GGG's 11 Dec note edit "Quality: 50% more damage if over half the duration has expired, at 20%
 # quality") The 1.0 game files (27312575, HexblastPlayer; PoB's 1.0 overlay act_int.lua the same) build it the other way
@@ -6370,6 +6369,69 @@ def hexblast_cycle(use, cast_time: float) -> float:
     """Seconds between one detonation of a hand-cast curse and the next (its cast + CURSE_DELAY + half its duration,
     GEM10's cycle; 1.0: the play hexblast_play picks); 0 when Hexblast doesn't detonate it."""
     return hexblast_play(use, cast_time or 0.7)[0] if use.hexblast else 0.0
+
+
+# (MISSING1 O4; MECHB31's and MECHBB2's labelled OVERCOUNT) Hexblast removes the curse it detonates, so the boss carries it
+# only from its landing to the detonation: half its duration a cycle when Hexblast waits, about none when it's detonated
+# as it lands. PoB counts the curse on the boss all fight, for everything. Hexblast's own explosions land while it's on
+# (both plays), but the build's OTHER damage (a minion, a Herald, a second spell) had its bonus all fight too. Now what
+# the curse adds to each other Full DPS entry (PoB's what-if without the curse gem, entry by entry:
+# Assumptions.hexblast_other) x that entry's own scales in the score x the share of the fight the curse is off comes off
+# as one negative added source, as profane_decay_model's. A score that reads the main skill alone holds no other damage: no row.
+# What changes it: a longer curse (Curse Duration, waiting), a shorter curse delay, a faster curse cast, or a curse put on
+# by an aura, a meta gem or a Curse on Hit line, which Hexblast doesn't make you recast (CurseUse.hexblast is off for those).
+# Not read, said in the note: Hexblast's OWN Ignite, Bleed or Poison ticking on after the detonation (PoB gives one number for
+# the hit's part and the tick's), and sources the tool computes outside PoB.
+HEXBLAST_GAP = os.environ.get("POE2_HEXBLAST_GAP", "1") != "0"  # (0: before, the curse on the boss all fight for them)
+HEXBLAST_GAP_ENTRY = "model-missing1-hexblast-curse-gap"
+HEXBLAST_GAP_INPUT = "HexblastCurseGap"
+
+
+def hexblast_on_shares(skills: list, uses: list, level_stats: dict | None = None) -> dict[str, tuple[float, bool]]:
+    """{curse: (the share of the fight it's on the boss, detonated as it lands)} for each curse Hexblast detonates, in the
+    play hexblast_model scores (its own damage shares)."""
+    shares = hexblast_shares_10(level_stats if level_stats else None) if rules10.on() else None
+    casts = {s.name: s.cast_time for s in skills}
+    found = {}
+    for use in uses:
+        if not use.hexblast:
+            continue
+        cast = (casts[use.name] or 0.7) if use.by_hand and use.name in casts else 0.0
+        cycle, _, early = hexblast_play(use, cast, shares)
+        found[use.name] = (0.0 if early or cycle <= 0 else min(1.0, use.duration / 2 / cycle), early)
+    return found
+
+
+def hexblast_curse_gap(on: dict[str, tuple[float, bool]], gains: dict[str, dict], scale) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the damage your other skills lose while Hexblast has the curse off the boss. `on`:
+    hexblast_on_shares; `gains`: {curse: {(entry, source): the DPS the curse adds to it}}; `scale(entry, source)`: what the
+    score keeps of that entry."""
+    lost, parts = 0.0, []
+    for curse, by_entry in gains.items():
+        share, early = on.get(curse, (1.0, False))
+        kept = {key: number(gain) * scale(*key) for key, gain in by_entry.items()}
+        total = sum(kept.values())
+        if total <= 0 or share >= 1.0:
+            continue
+        lost += total * (1 - share)
+        most = sorted((k for k in kept if kept[k] > 0), key=lambda k: -kept[k])[:3]
+        parts.append(f"{curse}: on the boss {share:.0%} of the fight "
+                     f"({'detonated as it lands' if early else 'from its landing to the detonation'}), adding "
+                     f"{total:,.0f} DPS to your other damage while on ("
+                     + ", ".join(f"{name}{f' from {source}' if source else ''} {kept[(name, source)]:,.0f}"
+                                 for name, source in most) + ")")
+    if lost <= 0:
+        return [], []
+    return [added_input(HEXBLAST_GAP_INPUT, -lost)], [{
+        "label": "Hexblast: what its curse adds to your other damage, for the time the curse is off the boss",
+        "value": f"-{lost:,.0f} DPS",
+        "basis": ("Hexblast removes the curse it detonates; PoB counts it on the boss all fight. " + "; ".join(parts)
+                  + ". Hexblast's own explosions keep the curse. Not taken off: Hexblast's own damage over time ticking on "
+                  "after a detonation, and sources computed outside PoB"),
+        "confidence": "MEDIUM-LOW", "entry": HEXBLAST_GAP_ENTRY,
+        "rows": [["the curse on the boss all fight, as PoB counts it (before)", 0.0], ["taken off", -lost]],
+        "play": ("Your other damage gets the curse's bonus only between its landing and Hexblast's detonation. A second "
+                 "source of the same curse that you don't cast (an aura, a trigger) would keep it on.")}]
 
 
 def hexblast_main(groups: list[dict]) -> bool:
@@ -6767,8 +6829,8 @@ def curse_model(uses: list[CurseUse], skills: list[Skill], main: Skill | None,
             elif use.hexblast:  # (R10 MECHBB2, 1.0.0 line 980: detonated as it lands, hexblast_play)
                 basis += (f"; Hexblast is the main skill and detonates it as soon as it lands (1.0: about a third of a waited detonation, RECHECK6, "
                           f"the better play here): recast every {every:.3g} s ({took:.2g} s cast + {use.delay:g} s "
-                          "delay), so the boss carries it almost none of the fight (other damage keeps PoB's curse: an "
-                          "OVERCOUNT of that share, not modelled)")
+                          "delay), so the boss carries it almost none of the fight (what the curse adds to your other damage "
+                          "is taken off where Full DPS is scored: its own row)")
             lost = min(1.0, took / every)
             if 0 < use.fight < every:  # (RAMP2: one cast in a fight shorter than its cycle: its time out of the fight)
                 lost = min(1.0, took / use.fight)
@@ -7194,10 +7256,10 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
                          + (basis if basis else "none equipped, or none makes the charges it needs") + ")")
         return spent * per, (f"charms spend {spent:.2f} charges per second, each used as soon as its generated charges allow "
                              f"and not again while its effect lasts (the flask model: {stats.get('_charm_basis', '')}), for "
-                             f"{per:g} Energy per charge (game files); a charm use spends many charges at once, so one "
-                             "use may give more than the gem's maximum, the rest lost (\"loses all Energy on reaching "
-                             "maximum Energy\"): charm uses a second aren't read, so that limit isn't applied (a GAP, "
-                             "MECHB107: an OVERCOUNT where a use gives more than one fill)")
+                             f"{per:g} Energy per charge (game files); a use spends all its charges at once, so its "
+                             "Energy past the gem's maximum is lost"
+                             + ("" if stats.get("_charm_uses") else " (each charm's uses weren't read here, so that "
+                                "limit isn't applied: an OVERCOUNT where a use gives more than one fill)"))
     power = power_of(stats)  # (the boss's Power: 20, or more with the build's Power lines; boss_power, MECH67)
     if kind == "melee hit":
         if skill is not None and not skill.melee:
@@ -7594,13 +7656,26 @@ def feed_events(kind: str, f: dict, summed: bool = False) -> float:
 # an event gives more than the gem's maximum. Each kind's events a second (event_hits) come from energy_gain's own
 # readings (its Energy a second over its Energy an event: block 25, minion death 50, melee kill 30 x ADD_POWER; a roll
 # every DODGE_EVERY s, or one a feeder use for the at-will rolls (feed_events); the preset boss's landed hits a second for
-# Energy Shield lost: gain_floor's worst-case boss may differ, LOW). GAP: Cast on Charm Use (2 Energy a charge; a use
-# spends many charges, so an event is a use): only charges a second are read, not uses: its Energy stays whole (named in
-# its note). POE2_META_ENERGY_EVENT_LIMIT=0: the old reading (no limit on these kinds).
+# Energy Shield lost: gain_floor's worst-case boss may differ, LOW). (MISSING1 O5, an OVERCOUNT before) Cast on Charm Use
+# too: 2 Energy a charge, a use spends all its charges at once (20 to 80: 40 to 160 Energy before the gem's own increase)
+# and a cheap Spell's round costs 80, so one use often gives more than one fill. Each charm is a source of its own, its
+# uses a second x its charges a use (flasks.charm_uses), held to one fill a use (event_sources). What changes it: charms
+# that spend fewer charges a use, used more often; a Spell with a longer cast time (a bigger maximum); two charms.
+# POE2_META_ENERGY_EVENT_LIMIT=0: the old reading (no limit on these kinds).
 META_ENERGY_EVENT_LIMIT = os.environ.get("POE2_META_ENERGY_EVENT_LIMIT", "1") != "0"
-EVENT_LIMIT_KINDS = ("block", "minion death", "melee kill", "dodge", "energy shield lost")
+EVENT_LIMIT_KINDS = ("block", "minion death", "melee kill", "dodge", "energy shield lost", "charm")
 EVENT_WORDS = {"block": "block", "minion death": "minion death", "melee kill": "kill", "dodge": "dodge roll",
-               "energy shield lost": "hit taking Energy Shield"}
+               "energy shield lost": "hit taking Energy Shield", "charm": "charm use"}
+
+
+def event_sources(kind: str, stats: dict, gain: float) -> list[tuple[float, float]]:
+    """(MECHB107; MISSING1 O5) an event `kind` meta gem's sources for energy_hit_limit, [(Energy a second, events a
+    second)], summing to `gain`: one, or for charms one a charm (their uses differ in size)."""
+    uses = [(number(rate), number(used)) for rate, used in stats.get("_charm_uses") or ()] if kind == "charm" else []
+    spent = sum(rate * used for rate, used in uses)
+    if META_ENERGY_EVENT_LIMIT and gain > 0 and spent > 0:
+        return [(gain * rate * used / spent, rate) for rate, used in uses if rate * used > 0]
+    return [(gain, event_hits(kind, stats, gain))]
 
 
 def event_hits(kind: str, stats: dict, gain: float) -> float:
@@ -7616,6 +7691,8 @@ def event_hits(kind: str, stats: dict, gain: float) -> float:
         return gain / (META_GEMS["Reaper's Invocation"]["per"] * ADD_POWER)
     if kind == "dodge":
         return 1.0 / DODGE_EVERY
+    if kind == "charm":  # (MISSING1 O5: event_sources gives them charm by charm; 0, no limit, where none was read)
+        return sum(number(rate) for rate, _ in stats.get("_charm_uses") or ())
     every = bosses.benefit_skill_time(stats)  # (energy shield lost: the preset boss's landed hits a second, LOW)
     return boss_hits.land_share(stats) / every if every > 0 else 0.0
 
@@ -8341,9 +8418,9 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
                             number(f.get("used")) * feed_events(side_kind, f)) for f in feeders[meta.group]]
             summed_events = [number(f.get("used")) * feed_events(side_kind, f, True) for f in feeders[meta.group]]
         elif own_source is not None:
-            hit_sources = [(gain, event_hits(side_kind, stats, gain))]  # (MECHB107: events, META_ENERGY_EVENT_LIMIT)
+            hit_sources = event_sources(side_kind, stats, gain)  # (MECHB107: events, META_ENERGY_EVENT_LIMIT)
         elif side_kind in EVENT_LIMIT_KINDS:
-            hit_sources = [(gain, event_hits(side_kind, stats, gain))]  # (MECHB107)
+            hit_sources = event_sources(side_kind, stats, gain)  # (MECHB107; MISSING1 O5: charm by charm)
         else:
             hit_sources = [(gain, hit_events(side_kind, stats) if gain > 0 else 0.0)]
         if feeding is None:  # (MECHB111: R92-7's row, the ailment kind's hits with their gains summed; others as is)

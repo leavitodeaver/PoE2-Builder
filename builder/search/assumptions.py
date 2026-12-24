@@ -2353,13 +2353,13 @@ RESCORE_MODELS = os.environ.get("BUILDER_RESCORE_MODELS") == "1"
 def charm_stats(build: Build) -> dict:
     """The charm charges the build's equipped charms spend per second against a boss (flasks.charm_charges_used), for
     Cast on Charm Use (Bijouborne)."""
-    from builder.search.flasks import CHARM_SLOTS, Charges, charm_charges_used
+    from builder.search.flasks import CHARM_SLOTS, Charges, charm_uses
 
     gain = Charges.of(build)
     raws = [build.equipped[slot].raw for slot in CHARM_SLOTS[:gain.charm_limit] if build.equipped.get(slot) is not None]
     infos = build.call("flaskData", raws=raws)["results"] if raws else []
-    spent, basis = charm_charges_used(list(zip(infos, raws)), gain)
-    return {"_charm_charges": spent, "_charm_basis": basis}
+    uses, basis = charm_uses(list(zip(infos, raws)), gain)  # (MISSING1 O5: use by use, models.event_sources)
+    return {"_charm_charges": sum(rate * used for rate, used in uses), "_charm_uses": uses, "_charm_basis": basis}
 
 
 def charm_slow_texts(build: Build, texts: list[str]) -> tuple[list[str], str]:
@@ -12259,6 +12259,7 @@ class Assumptions:
         self.entry_bases = {}  # (ROLES2: a model's own scale kept under child_entry_cuts' cut, cut_entries)
         self.entry_side_cuts = set()  # (R10 GEM10: the names cut from a side group, held off the main's entry)
         curses = curse_uses(build, stats, [e["text"] for e in source_lines])
+        self.hex_gains, self.hex_on = {}, {}  # (MISSING1 O4: models.HEXBLAST_GAP, read by hexblast_gap below)
         if rules10.on() and main is not None and main.name == models.HEXBLAST and any(c.hexblast for c in curses):
             curses = self.hexblast_other(curses)  # (MECHBB4, A65-121: the curse's effect in Hexblast's 1.0 pick)
         # (MECHC101: flasks.self_curse_events' note) the curses you lay on yourself, for "Used when you become Cursed"
@@ -12330,6 +12331,8 @@ class Assumptions:
                     if x.get("name") == models.HEXBLAST and x.get("levelStats")]
             hex_stats = next((x["levelStats"] for x in rows if x.get("group") == main.group), rows[0]["levelStats"] if rows else {})
         hex_mods, hex_notes = models.hexblast_model(found, curses, stats, main, hex_stats)  # (GEM10: L2-2, the curse cycle)
+        if self.hex_gains:  # (MISSING1 O4: the curses' shares of the fight in the play just scored)
+            self.hex_on = models.hexblast_on_shares(found, curses, hex_stats)
         hand_mods, hand_notes = hand_mods + hex_mods, hand_notes + hex_notes
         if main is not None and models.number(main.support_stats.get(models.DAUNTLESS_WAIT_STAT)) > 0:  # (RAMP13)
             d_moves, d_roll, _, d_how = fight_moves(build, *roll_shares(self))
@@ -13004,7 +13007,7 @@ class Assumptions:
             bool(config_in.get("conditionChilled") or config_in.get("conditionOnChilledGround")),
             bool(config_in.get("conditionFrozen")), (1 + shock_taken / 100) / (1 + last_shock / 100), own)
         if inc:
-            hand_mods = hand_mods + [models.raw_mod("ActionSpeed", "INC", inc, tag="BossChill")]
+            hand_mods = hand_mods + [models.raw_mod(*boss_hits.frozen_speed_mod(inc, chill_texts), tag="BossChill")]
         # (POBAFIX3, POBA4C ranks 841 / 842: models.crit_on_you_mods' note) Morior Invictus' per-socket and Berek's Grip's
         # while-Chilled reductions of the boss's crits; Berek's is a part-time benefit, off in the floors' recalculation
         self.berek_part_time = 0.0
@@ -17686,10 +17689,11 @@ class Assumptions:
         agony, agony_rate, agony_mods, agony_notes = inevitable_agony(build, main)  # (MECHB30: PoB scores it 0)
         hand_mods, hand_notes = hand_mods + agony_mods, hand_notes + agony_notes
         preview_added = 0.0  # (PREVIEW4: the 1.0 preview supports' added hits, set below only with the switch on)
+        build.darkness_flow = None  # (MISSING1 O6: conditions.RAGE_DARKNESS's note, set after the Ambush model below)
         from builder import preview as preview_layer  # (R10 NEWD1: on under the 1.0 rules too, preview.on)
 
         if main is not None and preview_layer.on(getattr(getattr(build, "ctx", None), "request", None)):
-            from builder.preview.stealth import ambush_model  # (PREVIEW2, on loan: only with the 1.0 switch on)
+            from builder.preview.stealth import ambush_model, darkness_flow  # (PREVIEW2: only with the 1.0 switch on)
 
             build.ambush_share = (0.0, "")  # (MECHR1: ambush_model sets the main skill's Ambush share)
             build.ambush_hit = None  # (MECHR2, AUDIT98 404u NIT: not last pass's on ambush_model's early returns)
@@ -17706,6 +17710,7 @@ class Assumptions:
                                              models.number(m.support_stats.get(models.ETERNAL_MARK_STAT)) > 0, main)
                      for m in cc_marks], models.number(ambush_stats.get("Speed")))
             ambush_mods, ambush_notes = ambush_model(build, main, ambush_stats)
+            build.darkness_flow = darkness_flow(build, ambush_stats)  # (MISSING1 O6: the Rage it pushes out, a round behind)
             # (MECHR14: an Ambush-only set, e.g. Blade of Night's "Ambushing", no choice without an Ambush)
             ambush_notes = ambush_notes + mechr1.ambush_set_note(main.name, number((build.ambush_share or (0.0,))[0]))
             # (MECHR1: "Ambushing Strikes are Lunaris Boosted" at that share, on a Strike main)
@@ -21081,6 +21086,8 @@ class Assumptions:
         notes += self.child_entry_cuts({m.get("skill") for m in mods if m.get("kind") == "SkillData"
                                         and m.get("key") == "triggerRate"})  # (MECHB45, GEM26; ROLES1 A67-319)
         notes += self.side_trigger_cuts()  # (MECHB46, GEM26's sweep: Warcries' flat-rate triggered skills)
+        gap_mods, gap_notes = self.hexblast_gap()  # (MISSING1 O4: after the entries' cuts, whose scales it reads)
+        mods, notes = mods + gap_mods, notes + gap_notes
         texts = [e["text"] for e in self.build.call("sourceLines")["lines"]]
         if any(models.BODYGUARDS.search(t.strip()) for t in texts):  # (MECHB31: Warding Rune of Bodyguards, at the Low Ward share)
             low, _, how = ward_shares(self.build)
@@ -28004,11 +28011,46 @@ class Assumptions:
         names = [n for n in spots]
         if not names:
             return curses
-        got = build.call("gemDeltas", cases=[spots[n] for n in names], fields=["FullDPS", "CombinedDPS"], fullDPS=True,
-                         skipEHP=True)["results"]
+        got = build.call("gemDeltas", cases=[spots[n] for n in names], fields=["FullDPS", "CombinedDPS", "SkillDPS"],
+                         fullDPS=True, skipEHP=True)["results"]
+        # (MISSING1 O4) what each curse adds to each other Full DPS entry, for hexblast_gap
+        entries = self.hex_entries(build.call("stats", fields=["SkillDPS"]).get("SkillDPS"))
+        self.hex_gains = {n: {key: dps - self.hex_entries(r.get("SkillDPS")).get(key, 0.0) for key, dps in entries.items()}
+                          for n, r in zip(names, got) if r.get("SkillDPS")}
         gain = {n: max(0.0, (full - number(r.get("FullDPS"))) - (own - number(r.get("CombinedDPS")))) / each
                 for n, r in zip(names, got)}
         return [dataclasses.replace(c, hex_other=gain.get(c.name, 0.0)) if c.hexblast else c for c in curses]
+
+    @staticmethod
+    def hex_entries(rows: list | None) -> dict[tuple[str, str], float]:
+        """(MISSING1 O4) {(entry, source): DPS} of PoB's Full DPS entries `rows` that aren't Hexblast's own."""
+        found: dict[tuple[str, str], float] = {}
+        for e in rows or []:
+            name, source = str(e.get("name") or ""), str(e.get("source") or "")
+            if models.HEXBLAST not in (name, source):
+                found[(name, source)] = (found.get((name, source), 0.0)
+                                         + number(e.get("dps")) * models.entry_count(e.get("count")))
+        return found
+
+    def hexblast_gap(self) -> tuple[list[dict], list[dict]]:
+        """(MISSING1 O4, models.HEXBLAST_GAP's note) (mods, notes): the curse's bonus to the build's other Full DPS entries
+        off the score for the time Hexblast has the curse off the boss, each entry at the scales the score gives it."""
+        from builder.search.objective import press_key
+
+        target, gains = getattr(self.build, "objective", None), getattr(self, "hex_gains", None)
+        request = getattr(getattr(self.build, "ctx", None), "request", None)
+        if (not models.HEXBLAST_GAP or not gains or not getattr(target, "full", False)
+                or models.HEXBLAST_GAP_ENTRY in (getattr(request, "forbid_ledger_entries", None) or ())):
+            return [], []
+        entry_scales, press_scales = getattr(target, "entry_scales", None) or {}, getattr(target, "press_scales", None) or {}
+        dead = getattr(target, "on_death", None) or ()
+
+        def scale(name: str, source: str) -> float:
+            if name in dead or (source or name) in dead:  # (Objective.excluded: not in the score at all)
+                return 0.0
+            return number(entry_scales.get(name, 1.0)) * number(press_scales.get(press_key(name, source or None), 1.0))
+
+        return models.hexblast_curse_gap(getattr(self, "hex_on", None) or {}, gains, scale)
 
     def weaver_cost_notes(self, main, found: list | None) -> list[dict]:
         """(META2, AUDIT93 A67-293) models.weaver_cost_notes for a main trap socketed with an enabled Weaver's Trap."""

@@ -5463,6 +5463,82 @@ def rage_edge_note(raw: float, lo: float, hi: float, basis: str) -> str:
             f"overcount (this settle read {raw:.2f}; the other reading {hi:.2f}, the edge's upper side, UNVERIFIED share)")
 
 
+# (MISSING1 O6; AUDIT68 A67-57's labelled OVERCOUNT) Rage and Darkness share one space. The game (KeywordPopups Darkness and
+# Rage, 27491293 and 27643583): "Darkness and Rage fight for control of your emotions. Gaining Darkness while you have Rage
+# will cause you to lose Rage if there isn't space for both, and vice versa." A build that holds Rage and makes Darkness (the
+# Assassin's Dark Fortune, 3 a second; Grim Bargain, 3 a second after a Critical Hit; Conceal and Engulf on its Stealths)
+# kept its whole Rage AND spent its whole Darkness on each Ambush. Now both are read in one space: each grows freely while
+# there is room; once full, each point gained of one takes a point of the other; an Ambush spends all the Darkness and makes
+# room again. So a build that gains Rage faster than Darkness keeps its Rage and Ambushes with little Darkness; one that gains
+# it slower loses Rage between Ambushes, or all of it where nothing spends the Darkness.
+# The space's size is in no text: the larger of the two maxima (30 each at base; LOW, the generous reading). Gains are read as
+# steady flows (LOW-MEDIUM). What changes it: more Rage a second, Ambushing more often (a shorter Stealth cycle empties the
+# Darkness), a higher maximum of either, or leaving Dark Fortune / Grim Bargain out.
+RAGE_DARKNESS = os.environ.get("POE2_RAGE_DARKNESS", "1") != "0"  # (0: before, each held as if alone)
+RAGE_DARKNESS_KEY, RAGE_NET_KEY = "_darkness_flow", "_rage_net"
+
+
+def shared_space(net: float, most: float, dark: float, dark_most: float, cycle: float | None) -> tuple[float, float]:
+    """(average Rage held, Darkness held as an Ambush spends it) for `net` Rage a second up to `most` and `dark` Darkness a
+    second up to `dark_most` in one space of max(most, dark_most); `cycle`: seconds between Ambushes (None: none spends
+    it, the state it settles in)."""
+    if net <= 0 or most <= 0:
+        return 0.0, dark_most if cycle is None else min(dark_most, dark * cycle)
+    if dark <= 0 or dark_most <= 0:
+        return most, 0.0
+    room = max(most, dark_most)
+    if cycle is None or cycle <= 0:
+        rage = most if net >= dark else max(room - dark_most, 0.0)
+        return rage, max(min(room - rage, dark_most), 0.0)
+
+    def one(rage: float) -> tuple[float, float, float]:  # (one cycle from `rage` Rage, no Darkness: its area, the ends)
+        dark_held, left, area = 0.0, cycle, 0.0
+        for _ in range(12):  # (a cycle holds at most a few turns: full, a maximum reached, one of them empty)
+            if left <= 1e-9:
+                break
+            up, fill = (net if rage < most - 1e-9 else 0.0), (dark if dark_held < dark_most - 1e-9 else 0.0)
+            if rage + dark_held >= room - 1e-9 and (up or fill):  # (no space for both: each gain takes the other's)
+                up = net - dark
+                if (up > 0 and (rage >= most - 1e-9 or dark_held <= 1e-9)) or (
+                        up < 0 and (dark_held >= dark_most - 1e-9 or rage <= 1e-9)):
+                    up = 0.0
+                fill = -up
+            ends = [left]
+            ends += [(most - rage) / up] if up > 0 else [rage / -up] if up < 0 else []
+            ends += [(dark_most - dark_held) / fill] if fill > 0 else [dark_held / -fill] if fill < 0 else []
+            ends += [(room - rage - dark_held) / (up + fill)] if up + fill > 1e-9 else []
+            step = min(max(t, 0.0) for t in ends)
+            area += step * (rage + up * step / 2)
+            rage, dark_held, left = rage + up * step, dark_held + fill * step, left - step
+        return area + rage * left, rage, dark_held
+
+    start = most
+    for _ in range(200):  # (to the cycle that ends where it starts)
+        area, end, held = one(start)
+        if abs(end - start) < 1e-6:
+            break
+        start = end
+    return area / cycle, held
+
+
+def rage_beside_darkness(held: float, basis: str, net: float, most: float, flow: tuple) -> tuple[float, str]:
+    """(Rage held beside the build's Darkness, its basis): RAGE_DARKNESS's note; `flow`: preview.stealth.darkness_flow's
+    (Darkness a second, seconds between Ambushes or None, maximum Darkness, how)."""
+    dark, cycle, dark_most, how = flow
+    if held <= 0 or number(dark) <= 0:
+        return held, basis
+    beside, _ = shared_space(net, most, number(dark), number(dark_most), cycle)
+    kept = held * min(1.0, beside / most)
+    if kept >= held - 1e-6:
+        return held, basis + (f"; your Darkness ({number(dark):.2f}/s) shares Rage's space and loses it: Rage comes faster")
+    return kept, basis + (
+        f"; Rage and Darkness share one space (\"Gaining Darkness while you have Rage will cause you to lose Rage if there "
+        f"isn't space for both\", KeywordPopups): {number(dark):.2f} Darkness/s ({how}) against {net:.2f} Rage/s, "
+        + (f"spent by an Ambush every {cycle:.2f} s" if cycle else "with no Ambush to spend it")
+        + f": {kept:.1f} Rage held (LOW: the space read as the larger maximum, {max(most, number(dark_most)):g}; row, "
+          f"the Rage alone: {held:.1f})")
+
+
 def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
     from builder.search import valour  # (R10 MECHCB1, AUDIT66 A66-8: 1.0.0 line 482, Valour takes the place of Rage)
     if valour.blocks_rage(lines):
@@ -5823,6 +5899,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     stats["_rage_bank"] = None  # (BANK1: the build's sources that need no target, RAGE_BANK's note)
     stats[RAGE_PATH_KEY] = None  # (MECHC92: RAGE_PATH_KEY's note)
     stats[RAGE_REGEN_SHARE_KEY] = 0.0  # (MECHC92: RAGE_REGEN_SHARE_KEY's note)
+    stats[RAGE_NET_KEY] = None  # (MISSING1 O6: (net Rage a second, maximum), for the Ambushes' Darkness)
     main_types = stats.get("_main_types") or set()
     spend = stats.get("_rage_spend") or {}
     own_hits = not (stats.get("_main_channel_rage") or False)
@@ -6059,6 +6136,13 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         else:
             basis += f"; below it between spends: {saw[1]} (row, the maximum all fight: {held:g})"
             held = saw[0]
+    if held > 0:  # (MISSING1 O6: RAGE_DARKNESS's note)
+        stats[RAGE_NET_KEY] = (net, most, held)
+        if RAGE_DARKNESS and net > 0 and (flow := stats.get(RAGE_DARKNESS_KEY)):
+            alone = held
+            held, basis = rage_beside_darkness(held, basis, net, most, flow)
+            if held < alone:  # (no longer at the maximum: no share of the fight there, no climb to it to charge)
+                weigh, stats["_rage_steady"] = None, None
     stats["_rage_at_max"] = rage_at_max(held, most, net, events, lines)  # (MECHC59: models.GLORY_FROM_RAGE)
     if (warcries := (stats.get("_bypass") or {}).get("Rage")) and held > 0:  # (MECHC61: ENRAGED_WARCRY_RAGE's note)
         held, basis = rage_bypass(stats, warcries, held, gain, basis)
@@ -20825,6 +20909,7 @@ class Conditions:
         if any(BOOSTED_SUBJECT.search(t.strip()) and "intimidat" in t.lower() and "effect of" not in t.lower()
                for t in texts) and any("inflicted by boosted skills" in t.lower() for t in texts):
             self.build.boosted_intimidate = boosted_intimidate_up(texts, stats)
+        stats[RAGE_DARKNESS_KEY] = getattr(self.build, "darkness_flow", None)  # (MISSING1 O6: a round behind)
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
@@ -21657,6 +21742,8 @@ class Conditions:
         self.build.charges_kept = charges_kept_chance(texts)
         # (MECHC47) the Rage the build really spends a second, for Druidic Prowess (DRUIDIC_PROWESS's note)
         self.build.rage_spent = stats.get("_rage_spent_real")
+        # (MISSING1 O6, for preview.stealth: (net Rage a second, maximum Rage, Rage held alone), None with none held)
+        self.build.rage_net = stats.get(RAGE_NET_KEY)
         # (MECHC48, for MECH-B: {"share": the share of the spenders' asked Rage really paid (1 while Rage keeps up),
         # "asked": Rage/s they ask, "paid": Rage/s paid}, or None when nothing spends Rage; a round behind, as rage_spent)
         self.build.rage_paid = stats.get("_rage_paid")
