@@ -2758,11 +2758,26 @@ def briarpatch(build: Build, main: models.Skill | None, found: list[models.Skill
     return added, [note]
 
 
+def azmerian_swarms_alive(build: Build) -> tuple[float, str]:
+    """(MISSING5 A67-597) (Azmerian Swarms alive on average, how): models.swarms_alive at faerie_fire's own inputs."""
+    hits, share, _, named, kills, kills_how = swarm_supply(build)
+    return models.swarms_alive(hits, share, kills)[0], (
+        f"swarms from {hits:.2f} hits/s on the boss at {models.SWARM_CHANCE:.0%} while an Elemental Ailment is on it "
+        f"({share:.0%} of the fight: {named or 'none'}) and from killed adds ({kills:.3g}/s: {kills_how or 'none'}), "
+        f"{models.SWARM_LIFE:g} s each, at most {models.SWARM_LIMIT:g}")
+
+
 def faerie_fire(build: Build, found: list[models.Skill]) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Periphery's Azmerian Swarms (models.faerie_fire_model, MECHB31): the main skill's hits, the boss's
     Elemental Ailment share and your Dexterity."""
     if not any(s.name == models.AZMERIAN_SWARMS for s in found):
         return [], []
+    return models.faerie_fire_model(*swarm_supply(build))
+
+
+def swarm_supply(build: Build) -> tuple[float, float, float, str, float, str]:
+    """faerie_fire_model's inputs: (the main skill's hits a second on the boss, its Elemental Ailment share, your Dexterity,
+    the ailments' names, the preset's add kills a second, how)."""
     stats = build.call("stats", fields=[*HIT_REMNANT_FIELDS, "Dex"])
     share, named = elemental_ailment_share(stats)
     hits = number(models.at_paid(build, stats).get("Speed")) * models.hit_fraction(stats)  # (R10 MODEL18: COST_CUT_READERS)
@@ -2770,7 +2785,7 @@ def faerie_fire(build: Build, found: list[models.Skill]) -> tuple[list[dict], li
 
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
     kills, kills_how = bosses.kills_per_second(boss)
-    return models.faerie_fire_model(hits, share, number(stats.get("Dex")), named, kills, kills_how)
+    return hits, share, number(stats.get("Dex")), named, kills, kills_how
 
 
 def ward_low_shares(sustain: dict, pool: float, overflow: float = 1.0) -> tuple[float, float, str]:
@@ -4766,6 +4781,23 @@ def action_support_stats(build: Build, main) -> dict:
             if x.get("group") == main.group and x["name"] == main.name), {})
     except Exception:  # (a stand-in build in a unit test)
         return {}
+
+
+def rhoa_ridden(build: Build, found: list[models.Skill]) -> bool:
+    """(MISSING5 A67-597) Whether the build is scored riding its Rhoa: the main hand holds a Bow or Spear
+    (models.rhoa_rideable), the main skill is one a rider can use (models.rhoa_mounted) and slows your walk, and Volt or
+    Momentum reads that walk with the slow taken off (volt_walk, momentum_model through models.rhoa_action_move). Where
+    neither does, riding adds nothing to the score and the Rhoa fights beside you."""
+    group = build.main_group() if models.rhoa_rideable(build) else None
+    main = next((s for s in found if group is not None and s.group == group["index"] and not s.triggered), None)
+    if main is None or not models.rhoa_mounted(set(skill_types_of(build.ctx, main.name))):
+        return False
+    if not (any(number(s.support_stats.get(models.VOLT_PER_METRE_STAT)) > 0 for s in found)
+            or any(g.get("name") == models.MOMENTUM and g.get("enabled", True) for g in group.get("gems") or [])):
+        return False
+    level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[main.name])["skills"]
+                  if x.get("name") == main.name), {})
+    return number(level.get(models.MOMENTUM_MOVE_STAT)) < 0
 
 
 def volt_walk(build: Build, found: list, main, texts: list[str] = ()) -> tuple[bool, float, bool]:
@@ -21104,6 +21136,16 @@ class Assumptions:
         self.build.vivid_note = conditions_mod.vivid_note(notes)  # (MECH139: Vivid Stampede's landings, conditions' reader)
         for index in named_main_groups(self.build, skills):  # (MAINRULE2: every required skill counts, in Full DPS)
             self.extra_groups.setdefault(index, None)
+        # (MISSING5 A67-597, an UNDERCOUNT to 0: missing2.GRANTED_MINION_ENTRY's note) the permanent minions an item or a
+        # passive grants, wherever the build is scored on Full DPS: by the objective's own flag or this pass's groups,
+        # never by `full` itself, which the last pass's groups hold up
+        if self.extra_groups or getattr(getattr(self.build, "objective", None), "base_full", False):
+            from builder.search import missing2
+
+            granted_now = missing2.granted_minion_groups(self.build.groups(), skills, getattr(self.build, "ctx", None))
+            for index in granted_now:
+                self.extra_groups.setdefault(index, None)
+            notes = notes + missing2.granted_minion_note(granted_now)
         if models.companions_on():  # (BEAST4: a Tamed Companion group the search added counts in Full DPS)
             groups_now = self.build.groups()
             for index in models.added_companion_groups(groups_now):
@@ -21376,7 +21418,8 @@ class Assumptions:
         mods, notes = mods + gemr5_sr_mods, notes + gemr5_sr_notes
         mods = mods + gemr5_sr.bloodthirst_mods(self.build)  # (R10 GEMR5: Bloodthirst's Rage reaches PoB's damage)
         from builder.search import missing3  # (U23: "Warcries grant N Rage" on an item: that Rage reaches it too)
-        mods = mods + missing3.warcry_rage_mods(texts, skills, getattr(self.build.ctx, "gems", None) or {})
+        mods = mods + missing3.warcry_rage_mods(texts, [s["name"] for s in skills],
+                                                getattr(getattr(self.build, "ctx", None), "gems", None) or {})
         mods = mods + missing3.inner_rage_mods(self.build, main, [g["name"] for g in (self.build.main_group() or {}).get("gems") or []
                                                                   if g.get("enabled", True)])  # (U24: Inner Rage)
         shroud_mods, shroud_notes = missing3.storm_buff(*(getattr(self.build, "storm_inside", None) or (0.0, "")))  # (U44)
@@ -30838,7 +30881,7 @@ class Assumptions:
                       if x["name"] == skill.name and x.get("group") == skill.group), {})
         speed = number(build.call("stats", fields=["Speed"]).get("Speed"))
         choices = models.press_choices(build)
-        made, parts = 0.0, []
+        made, parts, fire = 0.0, [], []
         for group in build.groups():
             if not group.get("enabled"):
                 continue
@@ -30848,6 +30891,7 @@ class Assumptions:
                 types = skill_types_of(build.ctx, active["name"])
                 if not {"Fire", "Spell"} <= set(types or ()):
                     continue
+                fire.append(active["name"])
                 row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
                 per, per_how = models.raging_spirits_per_cast(types, number(row.get("AreaOfEffectRadius")) / 10, level)
                 if group["index"] == main.get("index") and n == 1:
@@ -30860,7 +30904,8 @@ class Assumptions:
         summon = skill.summon or {}
         return models.raging_spirits_count(made, 1.0, number(summon.get("limit")) or 10.0,
                                            number(summon.get("duration")) or 5.0,
-                                           "; ".join(parts) or "no Fire Spell used")
+                                           "; ".join(parts) or (f"{', '.join(fire)}: no use rate read" if fire
+                                                                else "no Fire Spell used"), bool(fire))
 
     def minion_counts(self, found: list[models.Skill], stats: dict | None = None) -> list[dict]:
         """(MECHB50, models.minion_alive_count) Each minion skill's Full DPS entry x the minions it keeps alive (PoB
@@ -30903,6 +30948,12 @@ class Assumptions:
             if s.name == models.RAGING_SPIRITS:  # (MECHB109: spirits from the main Fire spell's casts)
                 count, how = self.raging_spirits_alive(s)
                 confidence = "MEDIUM-LOW"
+            if s.name == models.AZMERIAN_SWARMS:  # (MISSING5 A67-597, an OVERCOUNT: PoB's one swarm stood with no source)
+                count, how = azmerian_swarms_alive(build)
+                confidence = "MEDIUM"
+            if s.name == models.RHOA_SKILL and rhoa_ridden(build, found):  # (MISSING5 A67-597, an OVERCOUNT)
+                count, how, confidence = 0.0, ("the Rhoa under you: it attacks only \"while you aren't mounted\", and this "
+                                               "build's Volt or Momentum is read riding it"), "MEDIUM"
             if confidence == "-":
                 continue
             # (MECHR30 turn 2: the counts, by copy, for covenant.beidat_rows' temporary Undead minions; a round behind)

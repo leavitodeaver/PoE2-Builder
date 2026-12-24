@@ -271,3 +271,173 @@ def test_their_first_part_has_no_damage_and_no_mark(monkeypatch, game, skill):
     first = live_stats._constants(live_stats._folder(), skill)
     assert first is not None and "base_deal_no_damage" not in first
     assert not [s for s in first if "_base_" in s and s.endswith("_damage")]
+
+
+# --- A67-597: the permanent minions an item or a passive grants ----------------------------------------------------------
+MINION = ["Persistent", "CreatesMinion", "Minion"]
+TYPES = {"Skeletal Warrior": MINION, "Wolf Pack": MINION, "Raging Spirits": [*MINION, "Duration"],
+         "Ravenous Swarm": [*MINION, "Duration"], "Summon Infernal Hound": MINION, "Rhoa Mount": MINION,
+         "Kelari, the Tainted Sands": MINION, "Spirit Vessel": [*MINION, "Meta"], "Raise Husk": ["CreatesMinion", "Triggered"],
+         "Lightning Bolt": ["Spell"], "Herald of Ash": ["Persistent"]}
+
+
+def minion_ctx(*socketable):
+    gems = {name: {"skillTypes": types} for name, types in TYPES.items()}
+    return SimpleNamespace(gems={n: gems[n] for n in socketable}, any_gems=gems, request=None)
+
+
+def granted(index, name, item=True, **more):
+    return {"index": index, "main": False, "fromItem": item, "enabled": True, "fullDPS": False,
+            "gems": [{"name": name, "enabled": True, "support": False}], **more}
+
+
+def test_the_rule_reads_the_skills_own_types():
+    ctx = minion_ctx()
+    taken = {name for name in TYPES if missing2.granted_minions(granted(2, name), ctx)}
+    assert taken == {"Skeletal Warrior", "Wolf Pack", "Raging Spirits", "Ravenous Swarm", "Summon Infernal Hound",
+                     "Rhoa Mount"}  # (the djinns' Commands have a model of their own; a meta and a triggered skill wait)
+    assert not missing2.granted_minions(granted(2, "Skeletal Warrior"))  # (no types to read: the named packs alone)
+    assert missing2.granted_minions(granted(2, "Werewolf Pack"))
+
+
+def test_the_games_own_types_take_the_same_skills():
+    from builder.data import GameData
+
+    gems = {}
+    for gem in GameData().gems:
+        gems.setdefault(gem["name"], gem)
+    ctx = SimpleNamespace(gems={}, any_gems=gems)
+    if "Skeletal Warrior" not in gems:
+        pytest.skip("no gem data here")
+    for name in ("Skeletal Warrior", "Wolf Pack", "Raging Spirits", "Ravenous Swarm", "Cackling Companions",
+                 "Azmerian Swarms", "Azmerian Wolf", "Manifest Weapon", "Summon Infernal Hound", "Supporting Fire",
+                 "Wild Protector", "Kelari's Malediction"):
+        assert missing2.granted_minions(granted(2, name), ctx), name
+    for name in ("Spirit Vessel", "Raise Husk", "Ancestral Spirits", *models.DJINNS.values()):
+        assert not missing2.granted_minions(granted(2, name), ctx), name
+
+
+def test_a_group_joins_only_with_a_monster_and_not_beside_its_own_copy():
+    ctx = minion_ctx("Wolf Pack")
+    rows = [{"name": "Skeletal Warrior Minion", "group": 2, "summon": {"limit": 2}}, {"name": "Beetle Swarm", "group": 3},
+            {"name": "Wolf Pack", "group": 4, "summon": {"limit": 1}}, {"name": "Wolf Pack", "group": 5, "summon": {"limit": 1}}]
+    groups = [granted(1, "Boneshatter", item=False, main=True), granted(2, "Skeletal Warrior"), granted(3, "Ravenous Swarm"),
+              granted(4, "Wolf Pack"), granted(5, "Wolf Pack", item=False)]
+    assert missing2.granted_minion_groups(groups, rows, ctx) == {2: "Skeletal Warrior Minion", 4: "Wolf Pack"}
+    # an imported code's hand-written copy of a skill nobody can socket is the item's own
+    assert 2 not in missing2.granted_minion_groups([*groups, granted(6, "Skeletal Warrior", item=False)], rows, ctx)
+    # a group switched off (its Spirit given back) or already the main one stays out
+    assert missing2.granted_minion_groups([granted(2, "Skeletal Warrior", enabled=False)], rows, ctx) == {}
+    assert missing2.granted_minion_groups([granted(2, "Skeletal Warrior", main=True)], rows, ctx) == {}
+    note = missing2.granted_minion_note({2: "Skeletal Warrior Minion", 4: "Wolf Pack"})[0]
+    assert note["value"] == "Skeletal Warrior Minion, Wolf Pack" and "Nothing to press" in note["play"]
+    assert missing2.granted_minion_note({}) == []
+
+
+def settled(monkeypatch, base_full, model_groups=None):
+    """The groups Assumptions.wanted hands apply() for a Sceptre's Skeletal Warriors beside another main skill."""
+    rows = [{"name": "Skeletal Warrior Minion", "group": 2, "summon": {"limit": 2}}]
+    groups = [granted(1, "Boneshatter", item=False, main=True), granted(2, "Skeletal Warrior")]
+
+    class Stop(Exception):
+        pass
+
+    def noted(joined):  # (the stand-in ends here: extra_groups is set)
+        a.joined = joined
+        raise Stop
+
+    a = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    a.build = SimpleNamespace(call=lambda name, **_: {"skills": rows}, groups=lambda: groups, ctx=minion_ctx(),
+                              main_group=lambda: groups[0], equipped={},
+                              objective=SimpleNamespace(base_full=base_full, extra=False))
+    a.models = lambda skills: ([], [], dict(model_groups or {}))
+    a.remnants_start = lambda skills: None
+    a.main_skill = lambda: "Boneshatter"
+    a.joined = {}
+
+    def companions_on():  # (the next reader after it: the stand-in ends here where nothing joins)
+        raise Stop
+
+    monkeypatch.setattr(missing2, "granted_minion_note", noted)
+    monkeypatch.setattr(models, "companions_on", companions_on)
+    with pytest.raises(Stop):
+        a.wanted()
+    return a.extra_groups
+
+
+def test_every_settle_puts_them_in_wherever_the_build_is_scored_on_full_dps(monkeypatch):
+    assert settled(monkeypatch, True) == {2: None}  # (so a Sceptre tried on shows its warriors at once)
+    assert settled(monkeypatch, False) == {}  # (the first stage ranks the main skill alone, as beside any side skill)
+    assert settled(monkeypatch, False, {7: None}) == {7: None, 2: None}
+
+
+class CountBuild:
+    """One minion group in Full DPS beside a main skill, for Assumptions.minion_counts."""
+
+    def __init__(self, name, main="Boneshatter", supports=(), weapon="Mace", move=-70.0):
+        self.objective = SimpleNamespace(entry_scales={}, main_entry=None)
+        self.name, self.main, self.move, self.supports = name, main, move, supports
+        self.equipped = {"Weapon 1": SimpleNamespace(type=weapon)}
+        self.ctx = minion_ctx()
+        self.ctx.any_gems = {**self.ctx.any_gems, "Fireball": {"skillTypes": ["Fire", "Spell", "Projectile"]},
+                             "Lightning Arrow": {"skillTypes": ["Attack", "Bow", "Projectile"]}}
+
+    def groups(self):
+        return [granted(1, self.main, item=False, main=True, fullDPS=True, skills=[{"name": self.main}]),
+                granted(2, self.name, fullDPS=True, skills=[{"name": self.name}])]
+
+    def main_group(self):
+        main = self.groups()[0]
+        return {**main, "gems": main["gems"] + [{"name": s, "enabled": True, "support": True} for s in self.supports]}
+
+    def call(self, name, **kw):
+        if name == "stats":
+            return {"SkillDPS": [{"name": self.name, "dps": 100.0, "count": 1}], "Speed": 2.0}
+        if name == "useRates":
+            return {"rates": [{"name": self.main, "AreaOfEffectRadius": 0}]}
+        if name == "minionTypes":
+            return {"types": [{"TotalDPS": 100.0, "CombinedDPS": 100.0}]}
+        assert name == "activeSkills"
+        return {"skills": [{"name": self.main, "group": 1, "levelStats": {models.MOMENTUM_MOVE_STAT: self.move}},
+                           {"name": self.name, "group": 2, "levelStats": {}}]}
+
+
+def counted(build, summon, support_stats=None):
+    a = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    a.build, a.minion_cache = build, None
+    main = models.Skill(build.main, group=1, support_stats=support_stats or {})
+    notes = a.minion_counts([main, models.Skill(build.name, group=2, summon=summon)], {})
+    return build.objective.entry_scales.get(build.name, 1.0), notes[0]
+
+
+def test_raging_spirits_need_a_fire_spell():
+    ten = {"limit": 10, "duration": 5.0, "persistent": True}
+    assert counted(CountBuild("Raging Spirits"), ten)[0] == 0.0  # (one spirit stood before, with nothing to summon it)
+    assert counted(CountBuild("Raging Spirits", main="Fireball"), ten)[0] == pytest.approx(10.0)  # (2 casts/s x 1 x 5 s)
+    assert models.raging_spirits_count(0.0, 1.0, 10.0, 5.0, "Fireball: no use rate read", True)[0] == 1.0
+
+
+def test_the_rhoa_fights_unless_you_ride_it():
+    one = {"limit": 1, "duration": 0, "persistent": True}
+    bow = {"main": "Lightning Arrow", "weapon": "Bow"}
+    assert counted(CountBuild("Rhoa Mount"), one)[0] == 1.0  # (a mace: nobody can mount it)
+    assert counted(CountBuild("Rhoa Mount", **bow), one)[0] == 1.0  # (riding would add nothing to this build)
+    ridden, note = counted(CountBuild("Rhoa Mount", supports=["Momentum"], **bow), one)
+    assert ridden == 0.0 and "under you" in note["basis"]
+    assert counted(CountBuild("Rhoa Mount", **bow), one, {models.VOLT_PER_METRE_STAT: 1.0})[0] == 0.0
+    assert counted(CountBuild("Rhoa Mount", supports=["Momentum"], move=0.0, **bow), one)[0] == 1.0
+
+
+def test_azmerian_swarms_come_from_hits_on_an_ailing_boss(monkeypatch):
+    swarm = {"limit": 8, "duration": 10.0, "persistent": True}
+
+    def supply(share):
+        monkeypatch.setattr(assumptions, "swarm_supply", lambda build: (3.0, share, 0.0, "Ignite", 0.0, "a lone boss"))
+        return counted(CountBuild("Azmerian Swarms"), swarm)[0]
+
+    assert supply(0.0) == 0.0  # (PoB's one stood before)
+    assert supply(0.5) == pytest.approx(3.0 * 0.10 * 0.5 * 10.0)
+    assert supply(1.0) == pytest.approx(3.0)
+    assert models.swarms_alive(20.0, 1.0)[0] == 8.0
+    notes = models.faerie_fire_model(3.0, 0.5, 0.0, "Ignite")[1]
+    assert notes[0]["value"] == pytest.approx(min(10.0, 1.5 * 8.0))

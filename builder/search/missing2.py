@@ -1,6 +1,6 @@
 """(MISSING2, 24 Dec 2026) Mechanics from scratch/manager/MISSING_LIST.md that nothing read: rows U4 to U7 and U10 to U15.
 
-Every number is the game's own (data/staging-game-27643583, patch 1.0.1; the same in data/game-27491293 unless a line says
+Every number is the game's own (data/game-27643583, patch 1.0.1; the same in data/game-27491293 unless a line says
 otherwise), named by its stat id so the next export can replace it in one place.
 
 U4, CHAYULA'S GRASP (Dreamer's Benediction's granted Spell; an UNDERCOUNT to 0 beside another main skill). The skill has
@@ -89,11 +89,95 @@ WEREWOLF_PACK = "Werewolf Pack"
 GRANTED_MINIONS = frozenset({WEREWOLF_PACK})
 WEREWOLF_ENTRY = "model-missing2-werewolf-pack"
 
+# --- A67-597: every permanent minion an item or a passive grants (MISSING5) ------------------------------------------
+# An UNDERCOUNT to 0: PoB's Full DPS counts only ticked groups, PoB makes a granted group unticked, and the search ticked
+# the Werewolf Pack alone, so a Sceptre's Skeletal Warriors, Portent Amulet's Wolf Pack, granted Raging Spirits and
+# Ravenous Swarms, the Infernal Hound, the Manifest Weapon ... dealt nothing beside another main skill. In the game they
+# are simply there: nobody presses them. The rule is the game's own skill types, not a list of names: Persistent and
+# CreatesMinion, neither Triggered nor Meta (granted_minions). Assumptions.wanted puts each such group with a PoB monster
+# into Full DPS at every settle (extra_groups, as an added companion's), so an item tried on shows its minions too;
+# Search.include_in_full_dps offers them by the same rule.
+# What the rule takes (checked: every skill with CreatesMinion / Minion in game 27491293's overlay skill files against every
+# "Grants Skill" line of PoB's item lists and the tool's own item files, and every fromTree skill; no second source for
+# the full list: UNVERIFIED there): Skeletal Warrior, Raging Spirits, Ravenous Swarm, Wolf Pack, Cackling Companions,
+# Spiralling Conspiracy, Azmerian Swarms, Azmerian Wolf, Werewolf Pack, Rhoa Mount; from the tree Kelari's Malediction,
+# Manifest Weapon, Summon Infernal Hound, Supporting Fire, Wild Protector. Mist Raven, Beetle Swarm and Lightless Stalker
+# have no monster in PoB, so there is nothing to tick: each has its own model (Mirror Breaker; r10_gemr1's Beetle Swarm
+# blasts and Foul Eye, whose note names the Stalker's own hits as rows, not in the headline).
+# Left out by the rule, each counted elsewhere or named:
+# - the three djinns, though Persistent: Kelari and Navira "will only act when you Command" them and Ruzhan strikes as you use
+#   damaging Skills (their descriptions), which models.djinn_commands_model already adds at the Commands' own rates; PoB's
+#   entry is the first Command used nonstop, so ticking it would count them twice;
+# - Spirit Vessel, Cast on Minion Death (Meta): a socketed skill decides what they do (gems.spirit_vessel_round ticks it);
+# - Raise Husk, Ancestral Spirits (Triggered): what triggers them decides the rate (Ancestral Spirits: its own model; Raise
+#   Husk's own hits: a GAP, no PoB monster);
+# - Dark / Abyssal Pact, His Grave Command: pressed, not Persistent (Search.include_granted, the soul crystal rule);
+# Caveats checked (what a build can bring that changes it):
+# - Rhoa Mount, granted or socketed: "While you aren't mounted, the Rhoa will attack your enemies" (its description), so its
+#   beak counts 0 where Volt or Momentum is read mounted (Assumptions.minion_counts, rhoa_ridden: both counted before, an
+#   OVERCOUNT); where riding feeds neither, the play is to fight beside it and the beak counts;
+# - how many stand: models.minion_alive_count (the limit with the build's lines), Raging Spirits from the build's own Fire
+#   Spells (none: 0), Azmerian Swarms from its hits on an ailing boss (none: 0), Ravenous Swarm, the flock and the beetles
+#   by their own models, which scale the same entry;
+# - deaths and revival, minion damage and speed lines, the Companion limit (Assumptions.companions drops what it
+#   doesn't allow): as every socketed minion's, all read from the group in Full DPS;
+# - Commands: charged to the player's time whether the group is ticked or not (models.command_press_time);
+# - Spirit: a granted skill that reserves some is still switched off where the build scores higher without it
+#   (gems.item_spirit_off), now against its real damage;
+# - a hand-written copy of the same granted skill (an imported code) is the same minions: the item's copy stays unticked.
+GRANTED_MINION_ENTRY = "model-missing5-granted-minions"
+GRANTED_MINION_TYPES = frozenset({"Persistent", "CreatesMinion"})
+GRANTED_MINION_NOT = frozenset({"Triggered", "Meta"})
 
-def granted_minions(group: dict[str, Any]) -> bool:
-    """Whether an item-granted `group` holds a minion skill that fights beside the main skill with no press."""
-    return any(g.get("name") in GRANTED_MINIONS and g.get("enabled", True) and not g.get("support")
-               for g in group.get("gems") or [])
+
+def granted_minions(group: dict[str, Any], ctx: Any = None) -> bool:
+    """Whether an item- or tree-granted `group` holds a minion skill that fights beside the main skill with no press (the
+    note above). `ctx`: the build's context, for the skills' types (none: the named packs only)."""
+    from builder.search import models
+    from builder.search.context import skill_types_of
+
+    active = [g.get("name") for g in group.get("gems") or [] if g.get("enabled", True) and not g.get("support")]
+    types = {name: set(skill_types_of(ctx, name)) for name in active}
+    if any("Meta" in t for t in types.values()) or set(active) & set(models.DJINNS.values()):
+        return False
+    return any(name in GRANTED_MINIONS or (GRANTED_MINION_TYPES <= types[name] and not GRANTED_MINION_NOT & types[name])
+               for name in active)
+
+
+def granted_minion_groups(groups: list[dict[str, Any]], skills: list[dict[str, Any]], ctx: Any) -> dict[int, str]:
+    """{group index: its minion skills' names} of the enabled granted groups granted_minions takes, less the main group,
+    those with no PoB monster (`skills`: the bridge's activeSkills rows, `summon` where PoB built one) and those a
+    hand-written group already holds (the same granted skill, not one a player can socket)."""
+    summons: dict[int, list[str]] = {}
+    for row in skills or []:
+        if row.get("summon") and not row.get("disabled") and row.get("group") is not None:
+            summons.setdefault(row["group"], []).append(str(row.get("name")))
+    socketable = set(getattr(ctx, "gems", None) or {})
+    live = [g for g in groups if g.get("enabled") is not False]
+    written = {x.get("name") for g in live if not g.get("fromItem") for x in g.get("gems") or []
+               if x.get("enabled", True) and not x.get("support")} - socketable
+    out = {}
+    for g in live:
+        if g.get("main") or not g.get("fromItem") or g["index"] not in summons or not granted_minions(g, ctx):
+            continue
+        if any(x.get("name") in written for x in g.get("gems") or [] if not x.get("support")):
+            continue
+        out[g["index"]] = ", ".join(dict.fromkeys(summons[g["index"]]))
+    return out
+
+
+def granted_minion_note(joined: dict[int, str]) -> list[dict[str, Any]]:
+    """The note naming the granted minions counted beside the main skill; none without one."""
+    names = list(dict.fromkeys(joined.values()))
+    if not names:
+        return []
+    return [{
+        "label": "Minions your items or passives keep out: counted*", "value": ", ".join(names),
+        "entry": GRANTED_MINION_ENTRY, "confidence": "HIGH that they fight, MEDIUM that all of them reach the boss",
+        "basis": ("a permanent minion skill (Persistent, CreatesMinion) an item or passive grants fights beside the main "
+                  "skill with no press, so its damage is in the build's total; PoB leaves such a group out of its Full DPS "
+                  "until its box is ticked (0 before). How many stand is in each one's own row"),
+        "play": f"Nothing to press: {', '.join(names)} fight(s) on its own as long as you wear or hold what grants it"}]
 
 
 def werewolf_notes(names: list[str]) -> list[dict[str, Any]]:

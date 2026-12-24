@@ -97,10 +97,9 @@ def test_every_warcry_grants_the_talismans_rage():
 
 
 def test_the_talismans_rage_reaches_pobs_damage_only_with_a_warcry():
-    rows = [{"index": 1, "name": "Boneshatter"}, {"index": 2, "name": "Infernal Cry"}]  # (as the bridge's activeSkills gives them)
-    assert m3.warcry_rage_mods([RAGE], rows[:1], GEMS) == []
-    assert m3.warcry_rage_mods(["+5 to Strength"], rows[1:], GEMS) == []
-    (mod,) = m3.warcry_rage_mods([RAGE], rows, GEMS)
+    assert m3.warcry_rage_mods([RAGE], ["Boneshatter"], GEMS) == []
+    assert m3.warcry_rage_mods(["+5 to Strength"], ["Infernal Cry"], GEMS) == []
+    (mod,) = m3.warcry_rage_mods([RAGE], ["Boneshatter", "Infernal Cry"], GEMS)
     assert (mod["name"], mod["type"]) == ("Condition:CanGainRage", "FLAG")
 
 
