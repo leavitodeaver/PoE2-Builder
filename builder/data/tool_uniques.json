@@ -2449,6 +2449,49 @@
     "Drops from Sevira, Sovereign of Silas (poe2db). Trade, Conquerors of Wraeclast, 24 Dec 01:35: over 10,000 listed, from 10 exalted; 19 of the 20 read had one Lesser and one Moderate Affinity, none a Greater one (the site showed no modifiers on the other). 02:37: 8,673 copies with a Greater one, from 30 divines; 46 with Lesser Assault and Moderate Enhancement, from 62 divines.",
     "Price: poe.ninja's price for the name when the feed has one (any copy's floor); a chosen version at least affinity.CHOSEN_VERSION until its own price is looked up."
    ]
+  },
+  {
+   "name": "Goldshaper",
+   "base": "Construct Hammer",
+   "type": "One Hand Mace",
+   "key": "Goldshaper, Construct Hammer",
+   "only_1_0": true,
+   "raw": "Goldshaper\nConstruct Hammer\nLevelReq: 36\nImplicits: 1\n25% chance for Slam Skills to create Jagged Ground\n(125-150)% increased Physical Damage\nAttacks Gain (10-20)% of Damage as Extra Physical Damage\nAttacks Gain (10-20)% of Damage as Extra Fire Damage\n+300 to Armour\n+(30-40)% to Fire Resistance\nCauses (40-50)% increased Stun Buildup\nInflicts Molten Gold on Hit if you have Heavy Stunned a target in the past 10 seconds\nYou are Unaffected by Ignite\n",
+   "sources": [
+    "ITEMS30 (24 Dec 2026): enabled to drop by patch 1.0.1 (research/patchnotes/1.0.1.md lines 19-21). Text: poe2db https://poe2db.tw/us/Goldshaper (24 Dec).",
+    "Second source, the game's own Mods rows (builds 27491293 and 27643583, the same numbers): UniqueLocalIncreasedPhysicalDamagePercent28, UniqueAttackGainAsPhysical1, UniqueAttackGainAsFire1, UniqueGlobalFlatPhysicalDamageReductionRating1, UniqueFireResist8 / 31 / 36, UniqueLocalStunDamageIncrease4, UniqueGoldBuffOnStun1, UniqueUnaffectedByIgnite1. The files hold no link from a unique to its rows: matched by their lines.",
+    "Molten Gold (KeywordPopups MoltenGold, 27643583): 8 seconds; 20% slower Movement; 50% of Physical, Cold and Lightning Damage from hits taken as Fire Damage.",
+    "Price: none written here; as every new 1.0 unique without a price, offered only where the search needs none (data.only_1_0_names)."
+   ]
+  },
+  {
+   "name": "Gatecrasher",
+   "base": "Sturdy Crossbow",
+   "type": "Crossbow",
+   "key": "Gatecrasher, Sturdy Crossbow",
+   "only_1_0": true,
+   "raw": "Gatecrasher\nSturdy Crossbow\nLevelReq: 10\nImplicits: 0\nGrants Skill: Level (1-20) Kinetic Overload\nAdds 1 to (41-52) Physical Damage\n(7-14)% increased Reload speed\nLoads an additional bolt\n+25% to Block chance\nPhysical Damage from Hits also Contributes to Shock Chance\n",
+   "sources": [
+    "ITEMS30 (24 Dec 2026): enabled to drop by patch 1.0.1 (research/patchnotes/1.0.1.md lines 19-21). Text: poe2db https://poe2db.tw/us/Gatecrasher (24 Dec).",
+    "Second source, the game's own Mods rows (builds 27491293 and 27643583, the same numbers): UniqueLocalAddedPhysicalDamage32, UniqueLocalReloadSpeed2, UniqueAdditionalBlockChance1, UniquePhysicalDamageCanShock1, UniqueKineticOverloadSkill1 (it also holds a display-only stat, left out). The files hold no link from a unique to its rows: matched by their lines.",
+    "Granted skill level: poe2db's card shows Level 4; written (1-20) by THE USER's rule (8 Dec: item-granted skill levels roll up to 20).",
+    "Price: none written here; as every new 1.0 unique without a price, offered only where the search needs none (data.only_1_0_names)."
+   ]
+  },
+  {
+   "name": "Zalatl's Ire",
+   "base": "Condemned Talisman",
+   "type": "Talisman",
+   "key": "Zalatl's Ire, Condemned Talisman",
+   "only_1_0": true,
+   "raw": "Zalatl's Ire\nCondemned Talisman\nLevelReq: 61\nImplicits: 1\n(10-20)% increased Effect of your Mark Skills\nGrants Skill: Level (1-20) Stormhunt\nAdds (1-7) to (931-1117) Lightning Damage\n(11-18)% increased Attack Speed\nLightning damage from Hits Contributes to Electrocution Buildup\nYour Skills treat Electrocuted targets as though also Frozen\nCan Consume Electrocution from targets as though it was Freeze\n100% of Damage with Werewolf and Ice Fragment Skills Converted to Lightning Damage\n",
+   "sources": [
+    "ITEMS30 (24 Dec 2026): enabled to drop by patch 1.0.1 (research/patchnotes/1.0.1.md lines 19-21). Text: poe2db https://poe2db.tw/us/Zalatls_Ire (24 Dec).",
+    "Second source, the game's own Mods rows (builds 27491293 and 27643583, the same numbers): UniqueLocalAddedLightningDamage14, UniqueLocalIncreasedAttackSpeed46, UniqueLightningDamageCanElectrocute1 / 2, UniqueTreatElectrocutedEnemiesAsFrozen1, UniqueStormhuntSkill1. The files hold no link from a unique to its rows: matched by their lines.",
+    "Granted skill level: poe2db's card shows Level 14; written (1-20) by THE USER's rule (8 Dec: item-granted skill levels roll up to 20).",
+    "The Werewolf conversion's own row isn't identified (poe2db only).",
+    "Price: none written here; as every new 1.0 unique without a price, offered only where the search needs none (data.only_1_0_names)."
+   ]
   }
  ]
 }

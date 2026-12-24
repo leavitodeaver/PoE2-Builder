@@ -1,5 +1,5 @@
 {
- "_about": "Gloves uniques as Way of the Stonefist (Martial Artist) transforms them: base Fists of Stone, explicit mods transformed (COV34). Source: poe2db https://poe2db.tw/us/Fists_of_Stone 'Fists of Stone Uniques /37', fetched 15 Nov 2026 (saved scratch/cov34/dl/fists_of_stone.html, parsed by scratch/cov34/parse_fists.py; hidden stats dropped). Implicit lists hold the item's own implicits as poe2db shows them (a granted skill; per-level lines where they differ from the base's).",
+ "_about": "Gloves uniques as Way of the Stonefist (Martial Artist) transforms them: base Fists of Stone, explicit mods transformed (COV34). Source: poe2db https://poe2db.tw/us/Fists_of_Stone 'Fists of Stone Uniques /37', fetched 15 Nov 2026 (saved scratch/cov34/dl/fists_of_stone.html, parsed by scratch/cov34/parse_fists.py; hidden stats dropped). Implicit lists hold the item's own implicits as poe2db shows them (a granted skill; per-level lines where they differ from the base's). (ITEMS30, 24 Dec 2026) `explicit_10`: the 1.0 list where 1.0 gave the unique another modifier (Empire's Grasp: 1.0.0 notes lines 408-411; game row HandWrapsUniqueSunderOnKnockback1), used under the 1.0 rules. Three 1.0 uniques added from the same page of 24 Dec (now /39: Dreamer's Benediction, Pledge of Absolution, The Celestial Brace). Caged Mammoth (patch 1.0.1, line 219; not on that page yet): the six HandWrapsUnique* rows new in game 27643583, each the twin by name of one of its own six rows, in the game's wording.",
  "uniques": [
   {
    "name": "Aerisvane's Wings",
@@ -125,6 +125,13 @@
     "Knockback direction is reversed",
     "(18-24)% increased Area of Effect for Attacks",
     "Attack Damage with Hits is Lucky while you are Surrounded"
+   ],
+   "explicit_10": [
+    "(15-20)% more Global Evasion Rating and Energy Shield",
+    "Recover 3% of maximum Life on Kill",
+    "Break 40% of Armour on Heavy Stunning an Enemy",
+    "Knockback direction is reversed",
+    "(15-22)% increased Area of Effect for Attacks"
    ]
   },
   {
@@ -435,6 +442,57 @@
     "100% of Lightning Damage Converted to Cold Damage",
     "(10-14)% increased Area of Effect for Attacks",
     "+(25-50)% Surpassing chance to fire an additional Projectile"
+   ]
+  },
+  {
+   "name": "Dreamer's Benediction",
+   "implicit": [
+    "Grants Skill: Level 1 Withering Presence"
+   ],
+   "explicit": [
+    "Has +3 to maximum Energy Shield per 2 player levels",
+    "(11-17)% more Global Evasion Rating and Energy Shield",
+    "(13-23)% increased Attack Speed",
+    "(13-23)% increased Damage per Curse on you",
+    "(61-97)% increased effect of Curses on you",
+    "Hand of Chayula Echoes 1 additional times for each Curse on you",
+    "A random Curse is inflicted on you when you use a Skill, ignoring Curse Limit"
+   ]
+  },
+  {
+   "name": "Pledge of Absolution",
+   "implicit": [],
+   "explicit": [
+    "(10-15)% more Global Evasion Rating and Energy Shield",
+    "10% chance to gain Onslaught for 4 seconds on Hit",
+    "+150 to Deflection Rating per 50 missing Energy Shield",
+    "Damage Penetrates (20-30)% Lightning Resistance",
+    "Sacrifice 10% of maximum Energy Shield when you Attack",
+    "You have Divine Strikes while on Low Energy Shield",
+    "Sacrificing Energy Shield does not interrupt Recharge"
+   ]
+  },
+  {
+   "name": "The Celestial Brace",
+   "implicit": [],
+   "explicit": [
+    "(15-20)% more Global Evasion Rating and Energy Shield",
+    "Adds (12-16) to (24-30) Physical Damage to Attacks",
+    "+(10-20)% to Block chance",
+    "Gain Fortified when you Block a Hit while your Shield is Raised",
+    "Your Armour cannot be Broken"
+   ]
+  },
+  {
+   "name": "Caged Mammoth",
+   "implicit": [],
+   "explicit": [
+    "(15-20)% more Global Evasion Rating and Energy Shield",
+    "Attacks Gain (10-20)% of Damage as Extra Physical Damage",
+    "Lose all Rage on reaching Maximum Rage",
+    "Gain (3-5) Rage on Melee Hit",
+    "Gain a (15-25) Glory on reaching Maximum Rage",
+    "50% less Rage effect"
    ]
   }
  ]

@@ -49,14 +49,14 @@ def test_a_line_with_no_pair_stays_and_is_named(data):
 
 
 def test_a_unique_takes_poe2dbs_transformed_text(data):
-    """poe2db's Fists of Stone page (37 uniques; builder/data/stonefist_uniques.json): The Master's Reach."""
+    """The transformed uniques (41; builder/data/stonefist_uniques.json): The Master's Reach."""
     raw = next(u["raw"] for u in data.uniques if u["name"] == "The Master's Reach")
     text, kept = stonefist.transform(raw, data.mods)
     lines = text.split("\n")
     assert lines[:2] == ["The Master's Reach", "Fists of Stone"] and not kept
     assert "(55-65)% of damage taken from enemies with an Open Weakness Recouped as Life and Energy Shield" in lines
     assert "(200-300)% increased Armour and Energy Shield" not in lines
-    assert len(stonefist.unique_texts()) == 37
+    assert len(stonefist.unique_texts()) == 41
 
 
 class _Engine:

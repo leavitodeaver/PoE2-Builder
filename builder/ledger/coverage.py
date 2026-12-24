@@ -254,7 +254,8 @@ R32_3_OBTAINABLE.update({
         ("HandWrapsUniqueIncreasedAttackSpeed8", "Deathblow", "MECH-A"),
         ("HandWrapsUniqueRecoupLifeEnergyShieldOpenWeakness1", "The Master's Reach", "MECH-C"),
         ("HandWrapsUniqueLightningDamageCanElectrocute1", "Kitoko's Current", "MECH-A"),
-        ("HandWrapsUniqueIncreasedPhysicalDamagePercent1", "Empire's Grasp", "MECH-A"),
+        ("HandWrapsUniqueIncreasedPhysicalDamagePercent1", "Empire's Grasp (before 1.0)", "MECH-A"),
+        ("HandWrapsUniqueSunderOnKnockback1", "Empire's Grasp", "MECH-A"),
         ("HandWrapsUniqueDecimatingStrike1", "Aerisvane's Wings", "MECH-A"),
         ("HandWrapsUniqueStrengthSatisfiesAllWeaponRequirements1", "Jarngreipr", "SEARCH (attribute requirements)"),
         ("HandWrapsUniqueElementalPenetrationBelowZero1", "Leopold's Applause", "MECH-A"),
@@ -1237,7 +1238,8 @@ def stonefist_templates() -> frozenset[str]:
     """Templates of the explicit lines of the uniques Way of the Stonefist transforms (poe2db's Fists of Stone text)."""
     from builder.search import stonefist
 
-    return frozenset(template(line) for unique in stonefist.unique_texts().values() for line in unique["explicit"])
+    return frozenset(template(line) for unique in stonefist.unique_texts().values()
+                     for line in [*unique["explicit"], *unique.get("explicit_10", [])])
 
 
 @lru_cache(maxsize=1)
