@@ -8750,7 +8750,7 @@ def expression_rate(main: Skill | None, stats: dict, expression: Skill) -> tuple
     cap = expression.cooldown_recovery / cooldown
     # (MECHR67, D74) it stores ONE use: a crit that lands while the Cooldown runs is lost (before: min(crits, cap))
     uses = max(number(stats.get("Speed")), 0.0)
-    rate = cooldown_trigger_rate(uses, crits / uses, 1 / cap) if uses > 0 and crits > 0 else min(crits, cap)
+    rate = main_trigger_rate(stats, crits, 1 / cap) if uses > 0 and crits > 0 else min(crits, cap)
     return rate, (f"{main.name} crits {crits:.2f} times per second; the {cooldown:g}s cooldown allows "
                   f"{cap:.2f} per second and stores one use (a crit during it is lost): {rate:.2f} per second")
 
@@ -43775,6 +43775,24 @@ def cooldown_trigger_rate(uses: float, chance: float, cooldown: float, stored: f
     return uses / (max(1, math.ceil(cooldown * uses - 1e-9)) + 1 / chance - 1)
 
 
+def main_trigger_rate(stats: dict, events: float, cooldown: float, stored: float = 1) -> float:
+    """(MISSING3, AUDIT112's A67-591, an UNDERCOUNT) Triggers a second from `events` a second among the main skill's HITS (its
+    crits, or a chance a hit): cooldown_trigger_rate over its hits. A use of most skills is one hit in time, so those keep
+    their uses. A main Sandblast's one use leaves a Sand Disk that hits every 0.15 s (spread_hits), and each of those hits can
+    trigger: "Trigger Elemental Expression on Melee Critical Hit", "Trigger Lightning Bolt Skill on Critical Hit", "Hits with
+    this Weapon have 5% chance ...", "Critical Hits with other Skills will cause the bell to ring out" all name the hit, not
+    the use, and Sandblast is an Attack and Melee (checked: ActiveSkills `sandblast`, game 27643583). One trigger a use, as
+    before, gave 0.5 a second where 12 hits a use at 50% crits give 2.0. The hits come only while a disk is up
+    (spread_window), so the rate is that share of the fight's; uses stored while none is up aren't added (LOW, lower)."""
+    uses, each = max(number(stats.get("Speed")), 0.0), spread_hits(stats)
+    if uses <= 0 or events <= 0:
+        return 0.0
+    if each <= 1:
+        return cooldown_trigger_rate(uses, events / uses, cooldown, stored)
+    up = spread_window(stats, 0.0)
+    return up * cooldown_trigger_rate(uses * each / up, events / (uses * each), cooldown, stored)
+
+
 # Skills an item triggers (MECHB36; the catalog's "Skills triggered by items and passives", the coverage ranking's #106
 # and #141). PoB parses the unique's "Grants Skill: Level N X" line (ModCache ExtraSkill: Choir of the Storm's
 # UniqueBreachLightningBoltPlayer, Brutus' Lead Sprinkler's TriggeredMoltenShowerPlayer), so the granted skill has its own
@@ -43863,7 +43881,7 @@ def item_trigger_model(texts: list[str], stats: dict, skills: list[Skill], main:
                    "the main skill isn't an Attack with this weapon: 0 (no flat rate)")
         uses = number(stats.get("Speed"))  # (MECHB37: the cooldown's dead time, not min(rate, 1 / Cooldown))
         capped = (rate if event == "kill" and cooldown <= 0 else  # (ROLES12: kills aren't the main's uses)
-                  cooldown_trigger_rate(uses, rate / uses, cooldown, trigger_stored(sid, granted.gem_level))
+                  main_trigger_rate(stats, rate, cooldown, trigger_stored(sid, granted.gem_level))
                   if uses > 0 and rate > 0 else 0.0)
         # (MECHB86) the rate on the granted copies' groups only (a gem of the same name keeps its own)
         mods += ([m for c in copies for m in in_group(trigger_rate(name, capped), c.group, {name})] if sid
@@ -44722,10 +44740,12 @@ def hollow_resonance_model(texts: list[str], stats: dict, skills: list[Skill], m
                 [{"label": label, "value": 0, "confidence": "HIGH",
                   "basis": "the main skill doesn't crit, so the bell never rings (side skills' crits not read: an "
                            "undercount)", "play": "Nothing in the build rings Hollow Resonance"}], set())
-    rate = cooldown_trigger_rate(uses, crits / uses, wait, trigger_stored("HollowResonancePlayer"))
+    rate = main_trigger_rate(stats, crits, wait, trigger_stored("HollowResonancePlayer"))
     return (trigger_rate(HOLLOW_RESONANCE, rate),
             [{"label": label, "value": round(rate, 3), "confidence": "MEDIUM",
-              "basis": (f"{main.name}'s {crits:.2f} crits a second ({uses:.2f} uses x hit chance x crit chance) and the "
+              "basis": (f"{main.name}'s {crits:.2f} crits a second ({uses:.2f} uses"
+                        + (f" x {spread_hits(stats):.1f} hits" if spread_hits(stats) > 1 else "")
+                        + " x hit chance x crit chance) and the "
                         f"bell's {wait:.2f} s Cooldown (PoB's, after its Cooldown Recovery) and 3 stored uses (a crit with "
                         "none left is lost): \"Critical Hits with other Skills "
                         "will cause the bell to ring out\"; PoB makes the skill but never triggers it, and the search "

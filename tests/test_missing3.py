@@ -132,3 +132,26 @@ def test_lost_extractions_weigh_against_the_sprint():
     assert good["bout"][1] and 0 < good["sprint"] < 1
     bad = models.queens_procession_model(90, stats, 100.0, pob_row=row, impales=-1e6)[0]
     assert not bad["bout"][1] and bad["added"] == 0 and bad["value"] == 0 and "outweigh" in bad["basis"]
+
+
+# --- MECHR67's leftovers ------------------------------------------------------------------------------------------------
+def test_each_hit_of_a_sand_disk_can_trigger_not_each_use():
+    """(A67-591) 0.5 uses a second, 12 hits a use, 50% crits, a 0.25 s Cooldown: 2 a second, where one a use gave 0.5."""
+    blast = models.Skill("Sandblast", group=1, attack=True, melee=True)
+    stats = {"Speed": 0.5, "HitChance": 100, "CritChance": 50, models.SPREAD_HITS: 12.0}
+    expression = models.Skill("Elemental Expression", group=3, spell=True, triggered=True, cooldown=0.25)
+    assert models.expression_rate(blast, stats, expression)[0] == pytest.approx(2.0)
+    # while a disk is up only: 0.1 uses a second, 1.8 s each = 18% of the fight, at 6.67 hits a second in it
+    rare = {**stats, "Speed": 0.1, models.SPREAD_LIFE: 1.8}
+    assert models.expression_rate(blast, rare, expression)[0] == pytest.approx(0.18 * (12 / 1.8) / (2 + 1))
+    bell = models.Skill("Hollow Resonance", group=4, attack=True, triggered=True)
+    texts = ["Grants Skill: Hollow Resonance"]
+    mods, notes, groups = models.hollow_resonance_model(texts, stats, [blast, bell], blast, 0.5)
+    assert groups == {4} and mods[0]["value"] > 1.4 and "x 12.0 hits" in notes[0]["basis"]
+    bolt = models.Skill("Lightning Bolt", group=5, spell=True, triggered=True)
+    choir = ["Trigger Lightning Bolt Skill on Critical Hit"]
+    assert models.item_trigger_model(choir, stats, [blast, bolt], blast)[0][0]["value"] > 1.4
+    # one hit a use, as every other skill: unchanged
+    plain = {k: v for k, v in stats.items() if k != models.SPREAD_HITS}
+    assert models.main_trigger_rate(plain, 0.25, 0.25) == pytest.approx(models.cooldown_trigger_rate(0.5, 0.5, 0.25))
+    assert models.main_trigger_rate({"Speed": 0.0}, 1.0, 0.25) == 0.0
