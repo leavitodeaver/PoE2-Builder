@@ -11175,7 +11175,7 @@ def disk_source(row: dict, chance: float, seconds: float, uses: float, sandblast
         return None
     if paid <= 0:
         return 0.0, "its Glory pays for no use"
-    ticks = mechr1.disk_hands(row) / mechr1.DISK_HIT_S * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+    ticks = mechr1.disk_hits(row) / mechr1.DISK_HIT_S * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
     off = (1.0 - min(chance, 1.0)) ** ticks  # (the chance that a second's ticks give none)
     cycle = max(1.0 / paid, life)
     gap = cycle - life

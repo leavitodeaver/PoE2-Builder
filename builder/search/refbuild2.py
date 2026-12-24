@@ -156,12 +156,14 @@ def _shared_cap_add(inst: float, active: float, cap: float, mine: float, mine_n:
 
 def disk_ailment_model(row: dict, hits: float, own: dict[str, float],
                        own_stacks: dict[str, float | None] | None = None,
-                       windows: dict[str, float] | None = None) -> tuple[float, dict | None]:
+                       windows: dict[str, float] | None = None, both: float = 1.0) -> tuple[float, dict | None]:
     """(added DPS, note or None): the Sand Disk's Ignite / Bleed at `hits` disk hits a second on the boss; `row` PoB's
     Sand Disk set row (setRates: Speed and the DISK_AILMENTS fields); `own` {ailment: the build's own counted DPS};
     `own_stacks` {ailment: the stacks that own DPS holds (None / missing: not known, taken as filling the cap)};
     `windows` (MECHR65, an OVERCOUNT where the disk isn't up all fight) {ailment: the most of the fight it can be on the
-    boss, uses x (the disk's life + its duration)}: `hits` are the fight's mean, but they come only while the disk is up."""
+    boss, uses x (the disk's life + its duration)}: `hits` are the fight's mean, but they come only while the disk is up.
+    `both` (MECHR67): 2 where PoB doubles the disk's hit itself (both weapons, 1.0.1): `row`'s stack potential holds that
+    already (CalcOffence 5254: x DpsMultiplier), so `hits` are its ticks and the note names `both` hits each."""
     speed = _num(row.get("Speed"))
     h = max(_num(hits), 0.0)
     if speed <= 0 or h <= 0:
@@ -192,8 +194,9 @@ def disk_ailment_model(row: dict, hits: float, own: dict[str, float],
     return total, {
         "label": "Sandblast: its Sand Disk's Ignite / Bleed*", "value": f"{total:+,.1f} DPS", "confidence": "LOW-MEDIUM",
         "entry": DISK_AILMENT_ENTRY,
-        "basis": (f"the disk hits {h:.2f} times a second on the boss ({k:.1f}x PoB's {speed:.3f} uses/s, each scored as one "
-                  f"hit), so its ailments' stack potential is {k:.1f}x PoB's: " + "; ".join(parts)
+        "basis": (f"the disk hits {h * both:.2f} times a second on the boss ({k:.1f}x PoB's {speed:.3f} uses/s, each scored as "
+                  + (f"the {both:g} hits of both weapons" if both > 1 else "one hit")
+                  + f"), so its ailments' stack potential is {k:.1f}x PoB's: " + "; ".join(parts)
                   + ". LOW-MEDIUM: the boss within the disk all the time it is up; a non-stacking ailment never fills "
                   "the build's own gaps here (the lower reading)"),
         "play": "Keep the Sand Disk up at the boss: its hits Ignite / Bleed too"}

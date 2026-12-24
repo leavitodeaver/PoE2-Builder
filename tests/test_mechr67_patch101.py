@@ -1,5 +1,7 @@
 """(R10 MECHR67) Patch 1.0.1's changes to skills we model by hand, read from its export (game 27643583) or its notes. No PoB."""
 
+import dataclasses
+import json
 import math
 from types import SimpleNamespace
 
@@ -182,3 +184,45 @@ def test_on_1_0_0s_row_nothing_is_added_and_its_hits_dont_extract(swarm):
         {"SkillDPS": []} if what == "stats" and "SkillDPS" in kw["fields"] else real(what, **kw))
     rows = swarm.Assumptions.queens_procession_built(me, [{"group": 4, "name": QP}], [])
     assert build.queens_procession_bout[2] is False and "bout" not in rows[0] and "Impales" not in rows[0]["basis"]
+
+
+# --- a stat a patch renames (A67-593) ---
+MULTITRAP_ENTRY = "support-gem12-multitrap-less-damage"
+
+
+def supported_trap(**support_stats):
+    fields = {f.name: f for f in dataclasses.fields(models.Skill)}
+    needed = {k: 0 for k, f in fields.items() if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING}
+    return models.Skill(**{**needed, "name": "Fire Trap", "support_stats": support_stats, "level_stats": {}})
+
+
+def multitraps_line(**support_stats):
+    mods, notes = models.gem_stat_model([supported_trap(**support_stats)], stats={})
+    return [m for m in mods if "Damage" in str(m)], [x for x in notes if x.get("entry") == MULTITRAP_ENTRY]
+
+
+@pytest.mark.parametrize("stat, value", [("support_clustertrap_damage_+%_final", -30.0),  # (1.0.0c, game 27491293)
+                                         ("support_multithrow_damage_+%_final", -20.0)])  # (1.0.1, game 27643583)
+def test_multitraps_less_damage_is_counted_under_both_its_names(stat, value):
+    mods, notes = multitraps_line(**{stat: value})
+    assert len(mods) == 1 and len(notes) == 1, (mods, notes)
+    assert f"{value:g}" in str(mods[0]) or f"{-value:g}% less" in str(mods[0]), mods
+    assert multitraps_line(**{"support_other_damage_+%_final": value}) == ([], [])
+
+
+@pytest.mark.parametrize("build, value", [("27491293", -30), ("27643583", -20)])
+def test_each_exports_own_multitrap_stat_is_read(build, value):
+    """The gem's real stats in the two exports, where this copy holds them: the entry must read one of them."""
+    from builder import ROOT
+
+    folder = next((p for p in sorted((ROOT / "data").glob(f"*{build}")) if (p / "tables" / "GrantedEffectStatSets.json").is_file()
+                   and (p / "tables" / "Stats.json").is_file()), None)
+    if folder is None:
+        pytest.skip(f"no export of game {build} here")
+    names = {r["_index"]: r["Id"] for r in json.loads((folder / "tables" / "Stats.json").read_bytes())}
+    gem = next(r for r in json.loads((folder / "tables" / "GrantedEffectStatSets.json").read_bytes())
+               if r["Id"] == "SupportMultiTrapPlayer")
+    stats = {names[i]: v for i, v in zip(gem["ConstantStats"], gem["ConstantStatsValues"])}
+    less = {k: v for k, v in stats.items() if k.endswith("_damage_+%_final")}
+    assert list(less.values()) == [value]
+    assert len(multitraps_line(**stats)[0]) == 1
