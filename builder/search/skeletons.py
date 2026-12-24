@@ -338,13 +338,15 @@ def lazy_twins(ctx: Context, skeletons: list[Skeleton], have: set[str] = frozens
 
 
 def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon_unique: str | None = None,
-                               named_only: bool = False, lazy: bool = False) -> list[tuple[str | None, str | None, str, str]]:
+                               named_only: bool = False, lazy: bool = False,
+                               dear: list[str] | None = None) -> list[tuple[str | None, str | None, str, str]]:
     """(weapon, sub-type, offhand, passive): off hands a passive lets a main hand hold (game_rules.yaml
     off_hand.passive_exceptions: Instruments of Power, a Disciple of Varashta notable, lets a caster Staff hold a
     Focus), for this ascendancy and request (its offhand choice, banned passives and item classes). A `named_only` rule
     (Giant's Blood) counts only when the request names both its main-hand type and that off hand's kind, so the open
     search's setups don't multiply (unless POE2_SEARCH_GIANTS_BLOOD opens it: open_pair); with `named_only=True`, only
-    those rules (for a skill a passive or unique grants)."""
+    those rules (for a skill a passive or unique grants). `dear` collects why a pair the request names has no route left
+    for the budget (A67-592)."""
     rules = game_rules()
     choice = Offhand(ctx.request.offhand)
     forbidden = ctx.compiled.filters.forbidden_item_classes
@@ -377,8 +379,14 @@ def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon
         if passive in ctx.compiled.filters.forbidden_passives:
             # (SEARCHD3 / SEARCHD4, A42-7) a banned passive: each unique carrying its effect holds the pair instead, one
             # skeleton per unique (The Bringer of Rain's Helmet and Treefingers' Gloves), the search's score choosing
-            routes = [f"unique:{u}" for u in required_items.line_uniques(ctx, passive) if required_items.can_wear(ctx, u)]
+            givers = [u for u in required_items.line_uniques(ctx, passive) if required_items.can_wear(ctx, u)]
+            # (ITEMS30, A67-592) never one the search would pick by itself over the budget, or with no known price
+            why = {u: reason for u in givers if (reason := afford.too_dear(ctx, u))}
+            routes = [f"unique:{u}" for u in givers if u not in why]
             if not routes:
+                if why and named and dear is not None:
+                    dear.append(f"a {rule['main_hand']} with a {offhand} needs {passive}, which the request bans, or a unique "
+                                f"that gives it: {'; '.join(why.values())}")
                 continue
         elif passive_ascendancy(ctx, passive) not in (None, ascendancy):
             continue
@@ -937,14 +945,16 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
         if skill in ctx.gems:
             archetypes, found = weapon_archetypes(ctx, skill)
             extra: set[str | None] = set()  # main hands a passive gives an off hand
+            dear: list[str] = []
             for ascendancy in ascendancies:
                 for weapon, sub, offhand in archetypes:
                     skeletons.append(Skeleton(ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand))
                 # off hands a passive allows (Instruments of Power: a Staff with a Focus), the passive required
-                for weapon, sub, offhand, passive in passive_offhand_archetypes(ctx, skill, ascendancy, lazy=lazy):
+                for weapon, sub, offhand, passive in passive_offhand_archetypes(ctx, skill, ascendancy, lazy=lazy, dear=dear):
                     skeletons.append(Skeleton(ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand,
                                               **route_fields(passive)))
                     extra.add(weapon)
+            problems += [] if archetypes or extra else dear
             problems += [p for p in found if not (extra and p == no_setup(skill))
                          and not any(p.startswith(f"a {w} takes no off-hand weapon") for w in extra)]
             continue

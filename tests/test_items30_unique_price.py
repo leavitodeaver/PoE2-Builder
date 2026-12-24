@@ -5,7 +5,9 @@ Budget row: a price over the budget was thrown away, and none counts as 0. Price
 
 from __future__ import annotations
 
+import dataclasses
 from functools import lru_cache
+from types import SimpleNamespace
 
 import pytest
 from items30_help import context
@@ -13,6 +15,8 @@ from items30_help import context
 from builder.report import budget_verdict
 from builder.search import afford
 from builder.search.context import Context
+from builder.search.gear import Gear
+from builder.search.gems import Gems
 from builder.search.skeletons import dear_candidates, enumerate_skeletons, granted_candidates
 
 BOW, SKILL = "The Flame of Hope", "Flame of Hope"
@@ -144,3 +148,82 @@ def test_the_budget_row_is_unchanged_with_a_price():
     assert verdict("ssf", None)["ok"] is True  # (self-found: nothing has a price)
     assert verdict(afford.NO_PRICE, None, ok=False)["ok"] is False  # (over the budget stays over)
     assert "unpriced" not in verdict(afford.NO_PRICE, None, owned=True)
+
+
+# (A67-590) What still fits once a required item costs more than the whole budget
+
+
+def wearing(ctx: Context, squire: bool = False) -> SimpleNamespace:
+    """Gear and Gems of a build that wears the required bow and nothing else, with their real money rules."""
+    bow = ctx.unique_option(BOW)
+    build = SimpleNamespace(spent=lambda: bow.price, equipped={"Weapon 1": bow}, squire_gear={}, stats={}, locked_slots={"Weapon 1"})
+    gear = SimpleNamespace(ctx=ctx, build=build, pick_groups=(), left_caps=None, _squire_slot="Gloves" if squire else None,
+                           gear_slot=lambda slot: True, floors_first_cap=lambda slot, left: left,
+                           options=lambda slot: ctx.item_options[slot])
+    gear.left_for = lambda slot: Gear.left_for(gear, slot)
+    return SimpleNamespace(bow=bow, gear=gear, gems=SimpleNamespace(ctx=ctx, build=build))
+
+
+@pytest.mark.parametrize("budget", [5, 10], ids=["over the budget", "within it"])
+def test_what_costs_nothing_always_fits(budget):
+    ctx = context(budget, {BOW: 9.16}, require={"uniques": [BOW]})
+    on = wearing(ctx)
+    left = Gems.budget_left(on.gems)
+    assert left == pytest.approx(max(0.0, budget - 9.16)) and on.gear.left_for("Boots") == left
+    priced = {name: ctx.gem_price(name) for name in ctx.gems}
+    free = [name for name, price in priced.items() if price is not None and not price[0]]
+    assert len(free) > 500 and all(Gems.affordable(on.gems, name, 0.0, left) for name in free)
+    white = [o for o in ctx.item_options["Boots"] if not o.price]
+    offered = Gear.candidates(on.gear, "Boots")
+    assert len(white) > 50 and all(o in offered for o in white)
+    assert all((o.price or 0.0) <= left + 1e-9 for o in offered)
+
+
+def test_what_costs_money_does_not_fit_over_the_budget():
+    on = wearing(context(5, {BOW: 9.16}, require={"uniques": [BOW]}))
+    gems = SimpleNamespace(ctx=SimpleNamespace(gem_price=lambda name: {"paid": (0.5, "high"), "free": (0.0, "high")}.get(name)))
+    left = Gems.budget_left(on.gems)
+    assert not Gems.affordable(gems, "paid", 0.0, left) and Gems.affordable(gems, "free", 0.0, left)
+    assert Gems.affordable(gems, "paid", 0.5, left)  # in place of one that cost the same: nothing more is spent
+    assert not Gems.affordable(gems, "unpriced", 0.0, left)
+    assert Gems.affordable(gems, "free", 0.0, -1e-12)  # (a sum of prices that should be 0)
+    assert wearing(context(5, {BOW: 9.16}, require={"uniques": [BOW]}), squire=True).gear.left_for("Gloves") == 0.0
+
+
+def test_the_dear_item_itself_takes_free_runes():
+    on = wearing(context(5, {BOW: 9.16}, require={"uniques": [BOW]}))
+    tried = []
+
+    class Tried(Exception):
+        pass
+
+    def item_deltas(cases):
+        tried.extend(cases)
+        raise Tried
+
+    on.gear.build.item_deltas = item_deltas
+    on.gear.kept_runes = frozenset()
+    on.gear.runes = SimpleNamespace(candidates=lambda *_: ["Free Rune", "Paid Rune"], price=lambda name, slot: {"Paid Rune": 0.5}.get(name, 0.0))
+    with pytest.raises(Tried):
+        Gear.socketed(on.gear, "Weapon 1", dataclasses.replace(on.bow, sockets=2), float("inf"))
+    assert len(tried) == 1 and "Free Rune" in tried[0]["raw"]
+
+
+# (A67-592) A weapon pair whose passive the request bans, held by a unique with the passive's line
+
+
+def test_a_dear_unique_does_not_hold_the_pair_a_banned_passive_would():
+    prices = {"The Bringer of Rain": 60.0, "Treefingers": 40.0}
+    pair = dict(weapon_type="Two Hand Mace", offhand="shield", forbid={"passives": ["Giant's Blood"]})
+
+    def routes(budget, **request):
+        skeletons, problems = enumerate_skeletons(context(budget, prices, **pair, **request), ["Boneshatter"])
+        return {s.requires_unique for s in skeletons}, " ".join(problems)
+
+    assert routes(100) == (set(prices), "") and routes(None) == (set(prices), "")
+    assert routes(50) == ({"Treefingers"}, "")
+    found, why = routes(5)
+    assert not found and "needs Giant's Blood, which the request bans" in why
+    assert "The Bringer of Rain costs about 60 divines, more than the budget of 5" in why and "Treefingers costs about 40" in why
+    # one the user requires stays, whatever it costs
+    assert routes(5, require={"uniques": ["Treefingers"]})[0] == {"Treefingers"}

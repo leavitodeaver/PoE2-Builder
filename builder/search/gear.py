@@ -1535,12 +1535,13 @@ class Gear:
         return None
 
     def left_for(self, slot: str) -> float:
-        """Divines this slot may spend: the budget minus everything else already bought."""
+        """Divines this slot may spend: the budget minus everything else already bought, never below 0 (A67-590: with a
+        required item dearer than the whole budget it was negative, and nothing fitted, not even what costs nothing)."""
         if getattr(self, "_squire_slot", None) == slot:  # (ITEMS22: the Squire's own item in place of its own)
             held = self.build.squire_gear.get(slot)
-            return self.ctx.budget - self.build.spent() + ((held.price or 0.0) if held else 0.0)
+            return max(0.0, self.ctx.budget - self.build.spent() + ((held.price or 0.0) if held else 0.0))
         current = self.build.equipped.get(slot)
-        left = self.ctx.budget - self.build.spent() + ((current.price or 0.0) if current else 0.0)
+        left = max(0.0, self.ctx.budget - self.build.spent() + ((current.price or 0.0) if current else 0.0))
         caps = getattr(self, "left_caps", None)  # (FINALIZE12, trade_down: a slot held to a share of the money)
         if caps and slot in caps:
             left = min(left, caps[slot])
@@ -3393,7 +3394,7 @@ class Gear:
         if count <= len(bound) or clock.now() > deadline:
             return given
         raw = with_runes(option.raw, bound)
-        left = self.left_for(slot) - (option.price or 0.0)
+        left = max(0.0, self.left_for(slot) - (option.price or 0.0))  # (A67-590: the dear item itself takes free runes)
         names = [n for n in self.runes.candidates(base, option.unique, option.raw)
                  if (self.runes.price(n, slot) or 0.0) <= left]
         if not names:
@@ -3870,7 +3871,7 @@ class Gear:
             return option
         raw = anoints.strip(option.raw)
         bare = option.price if option.price is None else option.price - sum(self.anoint_cost(n) for n in option.anoints)
-        left = self.left_for(slot) - (bare or 0.0)
+        left = max(0.0, self.left_for(slot) - (bare or 0.0))  # (A67-590)
         chosen: list[str] = []
         current = build.item_deltas([{"slot": slot, "raw": raw}])[0][0]
         confirm = anoint_confirm_on()
@@ -4434,7 +4435,7 @@ class Gear:
                 break
             slot, current = entry["slot"], entry.get("rune") or "None"
             current_price = build.character_runes.get(slot, (None, 0.0))[1]
-            left = self.ctx.budget - build.spent() + current_price
+            left = max(0.0, self.ctx.budget - build.spent() + current_price)  # (A67-590)
             used: dict[str, int] = {}  # per-character augment limits, across items and the other rune slots
             for other in build.equipped.values():
                 for name in other.runes:
