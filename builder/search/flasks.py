@@ -61,6 +61,14 @@ class _CharmSlots(Sequence):
 CHARM_SLOTS = _CharmSlots()
 RECOVERY_FIELDS = {"Life": "FlaskLifeRecoveryRate", "Mana": "FlaskManaRecoveryRate"}  # pseudo-stats
 KILL_TRIGGER = "used when you kill"  # charm triggers that need enemies to die (Golden Charm: a Rare or Unique)
+
+
+def waits_for_a_kill(raw: str | None, gain) -> bool:
+    """(MISSING6, U89) A charm used on killing a Rare or Unique, in a fight where none dies: never used. On a map the packs'
+    Rares die (Charges.rare_kills; before, 0 there too: an UNDERCOUNT)."""
+    return KILL_TRIGGER in (raw or "").lower() and float(getattr(gain, "rare_kills", 0.0) or 0.0) <= 0
+
+
 # (R10 UNIQ10, AUDIT82 A67-158) A line that stops every charm's use: PoB's "cannot use charms" (ModParser 5664, CharmLimit
 # OVERRIDE 0: the only pattern that sets it; ModCache 6879, Oasis) and the 1.0 game's wording of Pragmatism's line, "Charms
 # cannot be Used" (Mods 18088; items10 writes it in PoB's wording). With it a charm gives no on-use effect and spends no
@@ -273,6 +281,7 @@ class Charges:
     # (R10 UNIQ10, A67-158: CHARMS_UNUSABLE's note) set by Charges.of from the build's lines; read by charms_usable().
     # Last, with a default: from_bridge fills the earlier fields by position
     charms_unusable: bool = False
+    rare_kills: float = 0.0  # (MISSING6, U89: packs.rare_kills, read by waits_for_a_kill and trigger_rate)
 
     @classmethod
     def of(cls, build) -> Charges:
@@ -300,6 +309,10 @@ class Charges:
         gain = cls.from_bridge(data, kills, boss, deflect_stops=stops, light_immune=immune,
                                empowered=(emp_inc, emp_share),
                                blind_kept=getattr(build, "blind_kept", None))  # (PARSE13: Solerai, a resolve behind)
+        if (rares := packs.rare_kills(build, kills)) > 0:  # (MISSING6, U89)
+            from dataclasses import replace
+
+            gain = replace(gain, rare_kills=rares)
         worn = getattr(build, "equipped", None) or {}
         charm_texts = texts if texts is not None else (_texts(build) if any(worn.get(s) is not None for s in CHARM_SLOTS)
                                                        else [])
@@ -862,6 +875,9 @@ def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
     trigger this reads (its charges alone decide, as before)."""
     import re
 
+    if KILL_TRIGGER in trigger.lower():  # (MISSING6, U89)
+        rares = float(getattr(gain, "rare_kills", 0.0) or 0.0)
+        return rares, f"{rares:.3f} Rare monsters killed a second"
     if gain.own_off and (off := next((g for raw, g in gain.own_off if raw == trigger), None)) is not None:
         got = trigger_rate(trigger, off)  # (MECHC88: OWN_OFF's note; `off` carries no own_off of its own)
         return got if got is None else (got[0], got[1] + OWN_OFF_MARK)
@@ -2020,7 +2036,7 @@ def recovery_length(info: dict, gain: Charges) -> float:
 def uptime(info: dict, gain: Charges, pool: str | None = None, trigger: str = "") -> float:
     """Share of a boss fight the item's effect is up: generated charges pay for one use per
     `chargesUsed`, and each use lasts its duration."""
-    if not info.get("kind") or KILL_TRIGGER in trigger.lower():
+    if not info.get("kind") or waits_for_a_kill(trigger, gain):
         return 0.0
     if info.get("constant") or reverie_constant(info, gain, pool):  # (Lavianga's Spirits; Reverie's non-unique Life Flasks)
         return 1.0
@@ -2115,7 +2131,7 @@ def charm_uses(charms: list[tuple[dict, str]], gain: Charges) -> tuple[list[tupl
     found, how = [], []
     for info, raw in charms:
         used = charges_per_use(info, gain)  # (MECHC19, COV22: after "increased / reduced Charm Charges used")
-        if info.get("kind") != "Charm" or used <= 0 or info.get("constant") or KILL_TRIGGER in raw.lower():
+        if info.get("kind") != "Charm" or used <= 0 or info.get("constant") or waits_for_a_kill(raw, gain):
             continue
         if gain.charms_free:  # (MECHC25) "Charms use no Charges": its uses spend none
             how.append("Charms use no Charges: none spent")
@@ -2177,7 +2193,7 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
     if info.get("kind") == "Charm" and not charms_usable(gain):  # (R10 UNIQ10, A67-158: the one shared check)
         return 0.0, "charms can't be used (Cannot use Charms: Pragmatism, Oasis); only Wildwood bonuses, if any"
     used = charges_per_use(info, gain)
-    if not info.get("kind") or info.get("constant") or KILL_TRIGGER in raw.lower():
+    if not info.get("kind") or info.get("constant") or waits_for_a_kill(raw, gain):
         return 0.0, "can't be used against a lone boss (waits for a kill, or can't be used)"
     if (free := free_charm_uses(info, gain, raw)) is not None:
         return free

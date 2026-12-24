@@ -396,8 +396,17 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
             {**models.raw_mod("DPS", "MORE", -100 * recasts * CAST, main.name),
              models.PLAYER_TIME_KEY: f"{covenant.name} presses"},
             models.raw_mod(f"{covenant.drain}DegenPercent", "BASE", drain)]
-    kill_mods, kill_how = missing4.covenant_kill(covenant.name, level, up * stand,
-                                                 models.number((getattr(build, "kills", None) or (0.0,))[0]))
+    kills = models.number((getattr(build, "kills", None) or (0.0,))[0])
+    if covenant.name == "Covenant of K'Tash":  # (MISSING6, U94: Energy Shield, and Souls for your minions)
+        from builder.search import missing6
+
+        try:
+            shield = models.number(build.call("stats", fields=["EnergyShield"]).get("EnergyShield"))
+        except Exception:  # noqa: BLE001 (a stand-in build: the Souls alone)
+            shield = 0.0
+        kill_mods, kill_how = missing6.ktash_on_kill(level, up, stand, 1 / recasts, DURATION, kills, shield)
+    else:
+        kill_mods, kill_how = missing4.covenant_kill(covenant.name, level, up * stand, kills)
     mods += kill_mods
     tribute_how = ""
     if covenant.name == "Covenant of Beidat":  # (MECHR30: the sacrifice and its Tribute, beidat_rows)
@@ -408,7 +417,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
              "Covenant of Ghorr": "the Withering Bloatfly Swarms (every 2 s; damage and Wither not on the card: a GAP, "
                                   "an UNDERCOUNT)",
              "Covenant of K'Tash": "Energy Shield Recharge is interrupted while it is active (not taken: an OVERCOUNT "
-                                   "of recovery for a recharge build); the minions' Souls on kill"}[covenant.name]
+                                   "of recovery for a recharge build)"}[covenant.name]
     notes = [{"label": label, "value": f"x{1 + more / 100:.3f}", "confidence": "MEDIUM-LOW",
               "basis": (f"{buff:g}% more at level {level} while within the Covenant ({why}), up {up:.0%} of the fight: "
                         f"{DURATION:g} s of every {1 / recasts:.1f} s (cooldown {covenant.cooldown:g} s, {recovery_how}; "

@@ -807,6 +807,15 @@ def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
     return {**base, **out}
 
 
+def rare_kills(build, kills: float) -> float:
+    """(MISSING6, U89) The map Rares among `kills` a second (0 off a mapping request: a preset's adds are Normal, charm_feed's
+    RESEARCH129 note): what fires a Golden Charm's "Used when you kill a Rare or Unique enemy"."""
+    if kills <= 0 or not is_mapping_build(build):
+        return 0.0
+    seen = {**(getattr(build, "stats", None) or {}), **(getattr(build, "boss_stats", None) or {})}
+    return kills * mix(seen)[0]["Rare"]
+
+
 def near_kills(build) -> tuple[float, float, str] | None:
     """(R10 MAP3; the manager 17:20 (1): Frozen Spite, and any "% of the slain enemy's Life" source that hits the
     monsters next to the one slain) (kills a second whose dying monster still has a living pack member next to it, an

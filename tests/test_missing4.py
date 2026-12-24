@@ -388,7 +388,7 @@ def test_a_covenant_recovers_on_kill_only_where_something_dies():
     mods, how = m4.covenant_kill("Covenant of Ghorr", 20, 0.5, 2.0)
     assert mods[0]["line"] == "Recover 1% of maximum Life on Kill" and mods[0]["scale"] == pytest.approx(0.5)
     assert m4.covenant_kill("Covenant of Ghorr", 20, 0.5, 0.0)[0] == [] and "2.00 kills" in how
-    assert "UNDERCOUNT" in m4.covenant_kill("Covenant of K'Tash", 20, 0.5, 2.0)[1]
+    assert m4.covenant_kill("Covenant of K'Tash", 20, 0.5, 2.0) == ([], "Recovery on Kill (Energy Shield): missing6.ktash_on_kill reads it")
 
 
 @pytest.mark.parametrize("line, on_rares", [("Eat a Soul when you Hit a Unique Enemy, no more than once every 0.5 seconds", False),

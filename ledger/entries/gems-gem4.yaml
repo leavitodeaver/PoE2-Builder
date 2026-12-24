@@ -26,7 +26,7 @@
     has no entry for Electromagnetism or Shocking Rift (no hit is not proof of no change).) Scoped to the triggered rift's
     own stats: the support's two consume stats stay open (conditions.CONSUME_STATS counts them as consuming the boss's
     Shock on the main skill's hits, which by the same text doesn't happen against a lone boss: routed to MECH-A). A fight
-    with packs (mapping) would trigger it: not what the search scores.
+    with packs (mapping) triggers it: model-missing6-shocking-rift (MISSING6, 24 Dec), for the clear score.
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/gem_stat_descriptions.lua (consume_shock_of_X_enemies_to_trigger_shocking_rift)",
             "data/game-26476662/tables/GemEffects.json (Electromagnetism)", "builder/search/bosses.py (Kills)",
             "https://poe2db.tw/us/Electromagnetism"]

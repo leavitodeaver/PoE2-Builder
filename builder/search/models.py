@@ -5684,14 +5684,15 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
     take ..." and "against Marked Enemies" lines scaled to the share of the fight the boss carries the Mark (MARKED_LINES),
     and the time the skill you press for it (the Mark, Pounce, Hand of Chayula) takes from the main skill. `metres` is the
     boss's distance (Predator's Mark counts you within 6 m); `disabled` the skills PoB disables (mark_use)."""
-    from builder.search import missing4
+    from builder.search import missing4, missing6
 
     mods: list[dict] = []
     notes: list[dict] = []
+    m6_field, m6_extra = stats.get(missing4.MARK_ADDS_KEY), missing4.mark_extra(lines)  # (MISSING6 U91: Marked deaths)
     marks = [s for s in skills if s.name in MARKS and s is not main]
     marked_groups = {s.group for s in marks}  # (a Mark gem in Pounce replaces Predator's Mark)
     marks += [s for s in skills if s.name == PREDATORS_MARK and s.group not in marked_groups]
-    if any(m.name == "Bloodhound's Mark" for m in marks[:1]):  # (MECHR9: Blood Loss from hits, HIT_BLOOD_KEY's note)
+    if any(m.name == "Bloodhound's Mark" for m in marks):  # (MECHR9: Blood Loss from hits, HIT_BLOOD_KEY's note)
         stats = {**stats, HIT_BLOOD_KEY: hit_blood_loss_share([str(x.get("text") or "") for x in lines or []], skills)}
     for mark in marks[:1]:  # one Mark on an enemy at a time (number_of_marks_allowed_per_type 1, EnemyMarkLimit 1)
         play = ""
@@ -5752,6 +5753,16 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 again = min(slashes, 1.0 / paid) if slashes > 0 and paid and paid != math.inf else 0.0
                 wolves = wolves_alive(most, most * start, deaths, 1.0 / again if again > 0 else 0.0, seconds)
                 lone = wolves_alive(most, most * start, deaths, 0.0 if again > 0 else paid, seconds)
+                m6_dps = (m6_field or {}).get("dps", 0.0)
+                m6_wolf = missing6.wolves_on_deaths(
+                    m6_field, m6_extra, True, (pounce.cast_time or 0.5) if pounce is not main else 0.0,
+                    (m6_field or {}).get("entries", {}).get(SUMMON_WOLF, 0.0) + PREDATOR_PER_ENEMY / 100 * m6_dps)
+                if m6_wolf:  # (MISSING6 U91: a Marked monster that dies summons one; on a map a slash's Activation is one too)
+                    m6_rate = m6_wolf["rate"] + (0.0 if m6_wolf["map"] else WOLVES_PER_ACTIVATION * again)
+                    m6_before, wolves = wolves, max(wolves_alive(most, most * start, deaths, 1 / m6_rate, seconds, each=1),
+                                                    0.0 if m6_wolf["map"] else wolves)
+                    adds_casts = (max(m6_wolf["casts"] - (1 / paid if paid and paid != math.inf else 0.0), 0.0)
+                                  if m6_wolf["map"] else m6_wolf["casts"])
             pob = min(PREDATOR_CAP, PREDATOR_PER_ENEMY * minions)
             game = min(PREDATOR_CAP, PREDATOR_PER_ENEMY * (minions + wolves + near)) * marked
             # PoB's own value (minions only, always on) taken out; the game's added as an enemy damage-taken line
@@ -5789,6 +5800,11 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                         f"Your Pounce wolves are the ones you carry in: {wolves:.1f} alive on average before the boss kills "
                         f"them. Cross Slash after each Pounce (both gouges on the Marked boss) would summon 2 at a time: "
                         f"{lone:.1f} on average.")
+                if m6_wolf:
+                    basis += (f"; {m6_wolf['how']}: each death summons one wolf (MISSING6 U91), so {wolves:.2f} alive, "
+                              f"{m6_before:.2f} without that")
+                    play = (f"Pounce on {'one monster of each pack' if m6_wolf['map'] else 'one add of each wave'} and kill it "
+                            f"while it is Marked: {wolves:.1f} wolves on average, {m6_before:.1f} without. " + play)
             elif wolves:
                 carried = wolves + number((wolf.minion or {}).get("limit"))
                 # Their own hits (the user, 11 Nov: "Yes, count it labelled"): PoB's Full DPS counts the Wolf Companion
@@ -5878,6 +5894,16 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 # percentage of target's Heavy Stun buildup caused by Blood Loss": x(1 + Blood Loss's share of the bar)
                 blood_share, share_how = blood_loss_share(stats)
                 more = 1 + (BLOOD_EXPLOSION_FULL_BAR - 1) * blood_share
+                m6_blood = missing6.blood_on_deaths(m6_field, m6_extra, True, bloodhound_fill(stats)[0] > 0, more,
+                                                    (use.pressed.cast_time if use.pressed else 0.0) or 0.5)
+                if m6_blood:  # (MISSING6 U91: it also Activates when what carries it dies)
+                    acts_how += f"; {m6_blood['basis']}"
+                    play = m6_blood["play"] or play
+                    if m6_blood["map"] and m6_blood["acts"] > 0:  # (each pack is new: one Mark, one explosion a pack)
+                        acts, period = m6_blood["acts"], m6_blood["every"]
+                        held = min(held, period)
+                    else:
+                        acts, adds_casts = acts + m6_blood["acts"], m6_blood["casts"]
                 scales[BLOOD_EXPLOSION] = round(acts * more / BLOOD_EXPLOSION_POB_RATE, 6)
                 label = f"{mark.name}: Blood Explosion at its Activations*"
                 basis = (f"PoB's Full DPS counts {BLOOD_EXPLOSION} at a flat {BLOOD_EXPLOSION_POB_RATE:g} a second (its "
@@ -5964,7 +5990,27 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                                + "; PoB counts the buff always up",
                       **({"play": m4_got["play"]} if m4_got["play"] else {}),
                       **({MARK_PRESSES_KEY: {m4_use.pressed.name: m4_got["casts"]}} if m4_got["casts"] > 0 else {})})
-    if m4_rest := [m.name for m in marks[1:] if m.name not in MARK_BUFFS]:
+    m6_second = (next((m for m in marks[1:] if m.name == "Bloodhound's Mark" and m.name != marks[0].name), None)
+                 if m6_field and m6_field.get("deaths") else None)
+    if m6_second is not None:
+        # (MISSING6 U91; an OVERCOUNT: PoB's Full DPS held its Blood Explosion at one a second here, on a boss that carries
+        # the first Mark) at the deaths of the adds or map monsters that carry it
+        m6_use = mark_use(m6_second, skills, disabled, rates)
+        m6_cast = (m6_use.pressed.cast_time if m6_use.pressed else 0.0) or 0.5
+        m6_more = 1 + (BLOOD_EXPLOSION_FULL_BAR - 1) * blood_loss_share(stats)[0]
+        m6_got = missing6.blood_on_deaths(m6_field, m6_extra, False, bloodhound_fill(stats)[0] > 0, m6_more, m6_cast) or {
+            "acts": 0.0, "casts": 0.0, "basis": "this fight brings nothing else to Mark", "play": ""}
+        if m6_got["casts"] > 0 and main is not None and m6_use.pressed is not main:
+            mods.append({**line("1% more Attack and Cast Speed", -100 * min(1.0, m6_cast * m6_got["casts"]), skill=main.name),
+                         PLAYER_TIME_KEY: "Marks"})
+        notes.append({"label": f"{m6_second.name}: Blood Explosion, on adds or a map (your second Mark)",
+                      "value": round(m6_got["acts"], 3), "confidence": "LOW", "entry": missing6.DEATH_MARK_ENTRY,
+                      "basis": f"an enemy carries one Mark at a time, and {marks[0].name} is on the first; {m6_got['basis']}",
+                      "full_dps": {BLOOD_EXPLOSION: round(m6_got["acts"] * m6_more / BLOOD_EXPLOSION_POB_RATE, 6)},
+                      **({"play": m6_got["play"]} if m6_got["play"] else {}),
+                      **({MARK_PRESSES_KEY: {m6_use.pressed.name: m6_got["casts"]}}
+                         if m6_got["casts"] > 0 and m6_use.pressed is not None else {})})
+    if m4_rest := [m.name for m in marks[1:] if m.name not in MARK_BUFFS and m is not m6_second]:
         notes.append({"label": "Marks beyond the first", "value": len(m4_rest),
                       "basis": "an enemy carries one Mark at a time, so these go on adds or on a map's other monsters: "
                                + ", ".join(m4_rest) + "; what they give there isn't counted yet (an undercount)",
@@ -6119,6 +6165,11 @@ def mark_activations(mark: Skill, skills: list[Skill], stats: dict, disabled: li
             stats = {**stats, HIT_BLOOD_KEY: hit_blood_loss_share((), skills)}
         fill, fill_how = bloodhound_fill(stats)  # (MECH94: the Mark's own Heavy Stun buildup from Blood Loss)
         rate = heavy_stun_rate({**stats, "_blood_loss_fill": fill} if fill > 0 else stats)[0]
+        from builder.search import missing4, missing6  # (MISSING6 U91: on a map it Activates as what carries it dies)
+
+        m6_got = missing6.marked_deaths(stats.get(missing4.MARK_ADDS_KEY)) if fill > 0 else None
+        if m6_got and m6_got["map"]:
+            return m6_got["rate"], f"{mark.name} Activates when the Marked monster dies: {m6_got['how']}"
         event = (f"the boss's next Heavy Stun ({fill_how}; a kill: none on a lone boss)" if fill > 0
                  else f"the boss's next Heavy Stun ({fill_how}; a kill: none on a lone boss)")
         if fill > 0:
@@ -41894,11 +41945,13 @@ SHIELD_THROW = "Shield Throw"
 
 
 def return_model(texts: list[str], stats: dict, main: Skill | None, main_types: set[str], group_gems: list[dict],
-                 weapon_types: set[str], mirror: bool = False) -> tuple[list[dict], list[dict]]:
+                 weapon_types: set[str], mirror: bool = False, pack: bool = False) -> tuple[list[dict], list[dict]]:
     """Returning projectiles' second boss hit (the rule above): `1% more Damage` on the main skill for the share of its
     projectiles that pierce the boss and return, times the returned hit's own factor; Ironbound's part only against
     Fully Broken Armour. A note for each source, counted or not. `mirror`: Mirror of Refraction in the build (R60-9's
-    LOW row on its copies' returns)."""
+    LOW row on its copies' returns). `pack` (MISSING6, U92): a mapping request, where Drillneck's 3 or 4 pierces can happen."""
+    from builder.search import missing6
+
     if main is None or "Projectile" not in main_types:
         return [], []
     if main.name in CANNOT_RETURN:  # (GEM66: an OVERCOUNT before, Breachlord's Amalgam's return on these)
@@ -41922,6 +41975,16 @@ def return_model(texts: list[str], stats: dict, main: Skill | None, main_types: 
                                                "targets (the six kinds assumed equally likely, UNVERIFIED)")
         pierce = 1.0
     ironbound = arrows and always < 1.0 and any(IRONBOUND_RETURN.search(t.strip()) for t in texts)
+    drilled = [int(m.group(1)) for t in texts if (m := PIERCE_TIMES_RETURN.search(t.strip()))] if pack and main.attack else []
+    if drilled and number(stats.get("PierceCount")) >= min(drilled) and always < 1.0:  # (MISSING6, U92)
+        need, factor = min(drilled), returned_hit_factor(main, group_gems)[0]
+        lined = missing6.behind_in_line(need - 1)
+        more = 100.0 * lined * (1 - always) * factor
+        return [line("1% more Damage", more, skill=main.name)], [{
+            "label": f"Projectiles return after {need} pierces (Drillneck), on a map*", "value": round(more, 1), "confidence": "LOW",
+            "basis": (f"{lined:.0%} of its projectiles find {need} monsters of a pack in one line (LOW: the clear score's pack "
+                      f"spread evenly, a line {missing6.LINE_METRES:g} m wide), Pierce them and hit each again on the way back: "
+                      f"{more:.1f}% more damage. A lone boss: none")}]
     for t in texts:
         if m := PIERCE_TIMES_RETURN.search(t.strip()):
             notes.append({"label": f"Projectiles return after {m.group(1)} pierces (Drillneck)", "value": 0,
@@ -44226,11 +44289,14 @@ GEMINI_ENTRY = "model-mechb53-gemini-surge"
 
 
 def double_vision_model(texts: list[str], stats: dict, skills: list[Skill], main: Skill | None, main_types: set[str],
-                        surge_rate: Callable, forbidden: set[str] = frozenset()
+                        surge_rate: Callable, forbidden: set[str] = frozenset(), pack: bool = False
                         ) -> tuple[list[dict], list[dict], set[int]]:
     """Double Vision's Gemini Surge blasts a second (see above): (lines, notes, groups to count in Full DPS). `stats` the
     main skill's PoB output (FiringRate, BoltCount, ChanceToNotConsumeAmmo, Speed, ForkCountMax, SplitCount,
-    PierceCount); `surge_rate` conditions.surge_rate (MECH-C's)."""
+    PierceCount); `surge_rate` conditions.surge_rate (MECH-C's). `pack` (MISSING6, U92): a mapping request, where a bolt that
+    Pierces stops on a later monster of the pack."""
+    from builder.search import missing6
+
     texts = [t.strip() for t in texts]
     joined = texts + [f"{x} {y}" for x, y in zip(texts, texts[1:])]
     match = next((m for t in joined if (m := GEMINI_LINE.search(t))), None)
@@ -44252,7 +44318,8 @@ def double_vision_model(texts: list[str], stats: dict, skills: list[Skill], main
     supply = (reloads / 2) * (min(cold, GEMINI_CAP) + min(fire, GEMINI_CAP))
     pierce = number(stats.get("PierceCount")) > 0
     stopped = min(uses, supply)  # (a bolt that stops on hit: the blast at the boss)
-    blasts = 0.0 if pierce else stopped  # (MECHB54, R46-8: a piercing bolt's flight ends past a lone boss)
+    in_pack = missing6.behind_in_line(number(stats.get("PierceCount"))) if pack else 0.0  # (U92)
+    blasts = stopped * in_pack if pierce else stopped  # (MECHB54, R46-8: a piercing bolt's flight ends past a lone boss)
     upper = c_rate + f_rate
     six = min(uses, (reloads / 2) * (min(cold, 6) + min(fire, 6)))
     if reloads <= 0:
@@ -44268,7 +44335,9 @@ def double_vision_model(texts: list[str], stats: dict, skills: list[Skill], main
                f"{uses:.2f} uses a second, one a use: {blasts:.3f} blasts a second. Rows: a use taking one of each type "
                f"present, {upper:.3f} (R46-7: unlikely; Cold: {c_how}; Fire: {f_how}); the default cap 6, {six:.3f}")
         if pierce:
-            why += (f". Its bolts Pierce (PierceCount {number(stats.get('PierceCount')):g}): the blast goes off where the "
+            why += ((f". On a map {in_pack:.0%} of its bolts, piercing {number(stats.get('PierceCount')):g}, still stop on a "
+                     "monster of the pack (LOW: the clear score's pack spread evenly) and blast there" if pack else "")
+                    + f". Its bolts Pierce (PierceCount {number(stats.get('PierceCount')):g}): the blast goes off where the "
                     f"flight ends, past a lone boss (R46-8, MEDIUM; unconfirmed in game): 0 counted; row, a piercing bolt "
                     f"stopping within the blast's 1.6 m of the boss: {stopped:.3f} (LOW)")
     mods = trigger_rate(GEMINI_SURGE, blasts)
@@ -44278,7 +44347,7 @@ def double_vision_model(texts: list[str], stats: dict, skills: list[Skill], main
         "confidence": ("MEDIUM" if blasts > 0 or pierce else "HIGH"), "entry": GEMINI_ENTRY,
         "basis": (why + ". PoB grants Gemini Surge but never rates it (0 before); each blast scored as its Cold set "
                   "(the Fire set's Fire-only scaling not read, LOW); the blast goes off at the projectile's end of flight, "
-                  + ("which a piercing bolt carries past the boss (R46-8: 0 counted)" if pierce
+                  + ("which a piercing bolt carries past the boss (R46-8: 0 counted)" if pierce and not pack
                      else "at the boss for a bolt that stops on hit (R46-8, MEDIUM)")),
         "play": (f"Reload Double Vision as you go: each reload gives Surges, and your next {main.name if main else ''} "
                  f"shots blast at the end of their flight ({blasts:.2f} a second)" if blasts > 0 else "")}], groups
@@ -47709,7 +47778,7 @@ def coursing_current_note(skills: list[Skill]) -> list[dict]:
     return [{"label": "Coursing Current: hits on a lone boss", "value": 0,
              "basis": "its projectile starts from the Shocked enemy and can't chain to previous targets (its stat set, game "
                       "files): with no second Drenched enemy it has no target. PoB scores it 0 as well (its player trigger "
-                      "calculation is off). It would hit adds (not counted). In-game test held for the user",
+                      "calculation is off). With adds and on maps: missing6.coursing's own row. In-game test held for the user",
              "confidence": "MEDIUM"}]
 
 
@@ -54257,6 +54326,8 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
     dodge rolls a second the build makes anyway, `cast_rate` its casts a second (R42-25's row); `slams` (the build's
     Slams a second, which), `lifetime` the Volcano's duration (s; 0: its base 8 s) for the sprays (MECHB60; in the
     headline since MECHB61, R57-5), `boss_radius` (m) and `speed_mod` (its projectile speed modifier) for their hits."""
+    from builder.search import missing6
+
     if main is None or main.name != VOLCANO or scored not in ("Eruption", "Projectiles") or VOLCANO_ENTRY in forbidden:
         return [], []
     speeds = {x.get("label"): number(x.get("Speed")) for x in sets}
@@ -54268,7 +54339,7 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
     avg = {x.get("label"): number(x.get("AverageDamage")) for x in sets}
     eruption, projectile = avg.get("Eruption", 0.0), avg.get("Projectiles", 0.0)
     rows = f"; a tap (no stage) x{rate(0):.3f}; the 4 stages beyond the first (UNVERIFIED) x{rate(VOLCANO_STAGES):.3f}"
-    spray_gain, spray_how = 0.0, ""
+    spray_gain, spray_how, spray_packs = 0.0, "", 0.0
     if eruption > 0 and projectile > 0:
         all_hit = (eruption * (1 + VOLCANO_MORE * best) + VOLCANO_PROJECTILES * best * projectile) / (eruption * (2 + best))
         rows += f"; its {VOLCANO_PROJECTILES * best} extra projectiles all hitting the boss x{all_hit:.3f} (LOW)"
@@ -54285,6 +54356,11 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
             per = projectile / (eruption * cast_rate)
             hits, n, hits_how = volcano_spray_hits(sets, boss_radius, speed_mod)
             spray_gain = (timed + slammed) * hits * per
+            # (MISSING6, U92: on a map the projectiles land among the other monsters of the pack too)
+            burst = (number(next((x for x in sets if x.get("label") == "Projectiles"), {}).get("AreaOfEffectRadius")) / 10
+                     or VOLCANO_SPRAY_RADIUS)
+            others = (1 - 1 / 8) * missing6.in_the_blast(burst)
+            spray_packs = (timed + slammed) * n * others * per
             if boss is not None:  # (MECHB116: the boss stays within the spray's disc for stay_share of its life)
                 v_reach = volcano_spray_reach(sets, speed_mod)[0]  # (MECHBB7, R104-13)
                 v_stay, v_how = bosses.stay_share(boss, v_reach, up)
@@ -54342,11 +54418,13 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
         "label": f"{main.name}: each eruption channelled to {best + 1} stages, and its sprays*",
         "value": f"x{factor + spray_gain:.3f}",
         "confidence": "MEDIUM-LOW", "entry": VOLCANO_ENTRY,
+        missing6.PACK_TARGETS: spray_packs / (factor + spray_gain) if factor + spray_gain > 0 else 0.0,  # (U92)
         "basis": (f"PoB scores one Eruption hit a cast time and reads none of the channel stats. The game: a 50% wind-up, "
                   f"a stage each cast time, a 50% end, 150% more Eruption damage per additional stage (game files): "
                   f"{best} additional stage{'s' if best != 1 else ''} take {2 + best} cast times for x{1 + VOLCANO_MORE * best:g} "
                   f"damage: x{factor:.3f}{spray_how}{rows}; the eruption's extra projectiles sprayed around the "
-                  "volcano not counted on a lone boss (LOW)"),
+                  "volcano not counted on a lone boss (LOW); on a map its sprays also land on the pack's other monsters "
+                  f"(+{spray_packs / (factor + spray_gain):.2f} monsters' worth in the clear score, LOW)"),
         "play": (f"Channel {main.name} to its last stage before releasing: x{factor:.3f}; a quick tap is "
                  f"x{rate(0):.3f}.")}]
 
@@ -57033,6 +57111,8 @@ WILDSHARDS_ENTRY = "model-mechb51-wildshards"
 
 def wildshards_note(main: Skill | None, supports: list[str], projectiles: float = 1.0) -> list[dict]:
     """A labelled note for a Wildshards support on the main Spell (see above): 0 in the headline, the rows."""
+    from builder.search import missing6
+
     found = next((s for s in supports if s in WILDSHARDS_NOVAS), None)
     if main is None or found is None:
         return []
@@ -57043,12 +57123,13 @@ def wildshards_note(main: Skill | None, supports: list[str], projectiles: float 
         rows += (f"; with the Wildshard gained before the roll ({upper:g} novas a cast, R42-9's other reading): "
                  f"+{upper * one:.3f}")
     return [{"label": f"{main.name}: {found}'s circle novas (0 on the boss)*", "value": "x1.000", "confidence": "LOW",
-             "entry": WILDSHARDS_ENTRY,
+             "entry": WILDSHARDS_ENTRY, missing6.PACK_PROJECTILES: 8 * head * missing6.NOVA_FACING,  # (U92: on packs)
              "basis": (f"{found} fires 8 more projectiles in a circle on {head:g} of the casts"
                        + (" (the roll before the Wildshard is gained: the lower of R42-9's two readings, UNVERIFIED "
                           "order)" if upper is not None else "")
                        + "; PoB reads none of it. They fire radially and miss a lone boss (R32-2 (3), MEDIUM-LOW): 0 "
-                       f"counted. Row: {rows}"),
+                       f"counted (on a map's packs {8 * missing6.NOVA_FACING:g} of the 8 go into the pack: "
+                       f"+{8 * head * missing6.NOVA_FACING:.2f} projectiles a cast in the clear score, LOW). Row: {rows}"),
              "play": f"{found}'s novas hit the adds around the boss, not the boss."}]
 
 
@@ -58037,6 +58118,8 @@ def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[st
                         forbidden: set[str] = frozenset(), olroth: float = 0.0) -> tuple[list[dict], list[dict]]:
     """Primal Bounty's extra Projectiles on the main skill's Empowered uses (see above). `uses` its uses a second,
     `projectiles` PoB's ProjectileCount; `olroth` Olroth's Conviction's extra uses on Primal Bounty (R10 MECHBC1)."""
+    from builder.search import missing6
+
     lines = [t.strip() for t in texts]
     every = next((float(m.group(1)) for t in lines if (m := PRIMAL_FEATHER.match(t))), None)
     if every is None or main is None or PRIMAL_ENTRY in forbidden:
@@ -58064,6 +58147,7 @@ def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[st
     return mods, [{
         "label": f"{PRIMAL_BOUNTY}: {share:.0%} of {main.name}'s uses Empowered (+{extra:g} Projectiles)*",
         "value": f"x{head:.3f}", "confidence": "LOW" if shotgun else "MEDIUM", "entry": PRIMAL_ENTRY,
+        missing6.PACK_PROJECTILES: share * extra,  # (U92: on packs)
         "basis": (f"an Owl Feather every {every / (1 + faster / 100):.2f} s"
                   + (f" ({faster:g}% faster: The Mhacha's Gift)" if faster else "")
                   + f", spent on a dodge as they come ({emp_how}): {empowered:.3f} Empowered uses a second of "
@@ -58073,8 +58157,8 @@ def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[st
                   + (f"; Olroth's Conviction's 500 Runic Ward a use (1.0) not charged (UNVERIFIED how a triggered skill "
                      "pays it)" if olroth > 0 and rules10.on() else "") + ". "
                   + (f"Its fragments Merge at point-blank (as its shotgun count): x{head:.3f}" if shotgun else
-                     f"On a lone boss only one projectile a use hits: 0 counted. Row: every projectile hitting, "
-                     f"x{1 + gain:.3f}")
+                     f"On a lone boss only one projectile a use hits: 0 counted (on a map's packs +{share * extra:.2f} "
+                     f"projectiles a use in the clear score). Row: every projectile hitting, x{1 + gain:.3f}")
                   + f". The Empowerment waits up to {PRIMAL_TIMER:g} s for its use (owl_feather_buff_timer_ms, its "
                   "meaning UNVERIFIED): spent on a dodge just before a use, none lapses" + cold),
         "play": f"Dodge as each Owl Feather comes so {main.name}'s next use is Empowered."}]

@@ -14380,6 +14380,19 @@ function bridge.setRates(args)
 				end
 			end
 		end
+		-- (MISSING6, U86: missing6.after_rows) args.flat = { kind, low, high }: each set's AverageDamage once more with that much
+		-- flat damage added to its hits, for damage the skill gains after a pierce or a fork only
+		local flat = args and args.flat
+		if flat and entry.AverageDamage then
+			local okFlat, envFlat = pcall(calcs.initEnv, build, "CALCULATOR")
+			if okFlat and envFlat and envFlat.player.mainSkill then
+				envFlat.modDB:NewMod(tostring(flat.kind) .. "Min", "BASE", tonumber(flat.low) or 0, "Bridge flat")
+				envFlat.modDB:NewMod(tostring(flat.kind) .. "Max", "BASE", tonumber(flat.high) or 0, "Bridge flat")
+				if pcall(calcs.perform, envFlat, true) and type(envFlat.player.output.AverageDamage) == "number" then
+					entry.flatAverage = jsonNumber(envFlat.player.output.AverageDamage)
+				end
+			end
+		end
 		-- (MECHC72: models.finality_model) args.critInc = { label, percent }: the named set's TotalDPS once more with
 		-- percent% increased Critical Hit Chance (Finality's 100% with Final Strikes, KeywordPopups Finality; PoB parses
 		-- no Finality line)

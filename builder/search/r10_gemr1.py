@@ -3105,6 +3105,9 @@ def eviscerate_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tup
     most = number(stats.get("FrenzyChargesMax")) or number(build.call("stats", fields=["FrenzyChargesMax"]).get(
         "FrenzyChargesMax"))
     frenzy, how = conditions.charges_reaching(build, "Frenzy", main.name)
+    from builder.search import missing6
+    longer, on_kills = missing6.eviscerate_on_packs(build, main, per_charge * max(most, 1.0), ramp, EVISCERATE_ENTRY)
+    per_charge *= longer  # (MISSING6, U90: "Killing Blows grant Additional Strikes", on a map's packs)
     factor, rate, strikes = eviscerate_factor(speed, frenzy, most, per_charge, flicker, ramp)
     pace = (1 + flicker / 100) * speed
     build.frenzy_busy_k = per_charge / pace if pace > 0 else 0.0  # (GEMR32: its use time a Frenzy Charge, FRENZY_BUSY)
@@ -3121,7 +3124,8 @@ def eviscerate_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tup
                              f"Frenzy Charges (waiting for the maximum): {strikes:g} Strikes ({per_charge:g} a charge), "
                              f"{ramp:g}% more per previous Strike, x{average:.3f} on average; {rate:.2f} Strikes/s "
                              f"(the charges reaching it, {how}, or the flicker pace {1 + flicker / 100:g} x "
-                             f"{speed:.2f}, the lower): x{factor:.3f}. Kills' extra Strikes (adds) not counted; the Mana cost still read at PoB's use pace (fewer real uses: a cost OVERCOUNT, labelled)"),
+                             f"{speed:.2f}, the lower): x{factor:.3f}. "
+                             + (on_kills or "An add's death gives back the Strike it took: 0 beside a boss") + "; the Mana cost still read at PoB's use pace (fewer real uses: a cost OVERCOUNT, labelled)"),
                    "play": (f"Build Frenzy Charges to the maximum, then {main.name}: each spends them all for "
                             f"{strikes:g} ramping Strikes")}]
 
@@ -7926,15 +7930,25 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
         return h * (1 - (armour / (armour + 10 * h) if armour > 0 and h > 0 else 0.0)) * (1 - phys / 100)
     taken = through(hit)
     own = models.hits_per_second(models.at_main_share(stats)) if main is not None and stats else 0.0
-    others = own + FOUL_EYE_STALKER_HITS
+    from builder.search import missing6, packs
     gaze = foul_eye_gaze_share(FOUL_EYE_STALKER_HITS)
+    on_map = packs.is_mapping_build(build)  # (MISSING6, U90: its kills' eyes; on a map the 20% a Hit is for Rares alone)
+    slain, rares, slain_how = missing6.eyes_on_kills(build, stats or {})
+    others = (own + FOUL_EYE_STALKER_HITS) * rares + slain / (FOUL_EYE_CHANCE * gaze)
+    if on_map:
+        seen = {**(stats or {}), **(getattr(build, "boss_stats", None) or {})}
+        from builder.search import recovery
+        armour = number(packs.map_enemy_config(number(seen.get(recovery.MAPPING_KEY)), seen.get(packs.JUICE_KEY)
+                                               ).get("enemyArmour"))
     from builder.search import fight_ramp
     seconds, fight_how = fight_ramp.real_fight(build) if fight_ramp.ON else (0.0, "the fight's ramp is off")
-    beams, eyes = foul_eye_fight(others, seconds, gaze, self_feed=True)
+    if on_map:
+        seconds, fight_how = 0.0, "pack after pack: eyes last 10 s, longer than the walk"
+    beams, eyes = foul_eye_fight(others, seconds, gaze, self_feed=not on_map)
     dps = beams * taken
     if dps <= 0:
         return [], []
-    steady, steady_eyes = foul_eye_fight(others, 0.0, gaze, self_feed=True)
+    steady, steady_eyes = foul_eye_fight(others, 0.0, gaze, self_feed=not on_map)
     fed = own + FOUL_EYE_STALKER_HITS + steady  # (the direct impetus at the steady state: the row)
     seeds = own + FOUL_EYE_STALKER_HITS  # (GEMR35: the lineage headline, FOUL_EYE_OWNERS' note)
     owners = {k: dps * v / seeds for k, v in ((main.name if main is not None else "", own),
@@ -7965,7 +7979,8 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
         "basis": (f"PoB has no Foul Eye minion (0 before). Eyes come at 20% a Hit on the boss under the Watcher's Gaze "
                   f"(the Stalker's Hits keep it up: {gaze:.0%}) from your {own:.2f} Hits a second and the Stalker's "
                   f"{FOUL_EYE_STALKER_HITS:.2f} (the Gaze, 6 s a Stalker Hit, only from its Hits), and from the "
-                  "eyes' own beams under the Gaze (they are your Minions: MEDIUM-HIGH). Limit 12, the oldest eye going "
+                  "eyes' own beams under the Gaze (they are your Minions: MEDIUM-HIGH). From kills under it: "
+                  f"{slain:.2f} a second ({slain_how}). Limit 12, the oldest eye going "
                   f"at the Limit (HIGH), 10 s each ({FOUL_EYE_EMERGE:g} s emerging), a beam each {FOUL_EYE_BEAM_TIME:g} s "
                   f"(the animation's mean): {ramp}. A beam: {base:,.0f} Physical at minion level {level:g} (gem level "
                   f"{gem_level}; x{FOUL_EYE_DAMAGE_MULT:.2f} the Foul Eye's damage multiplier) x{more:.2f} your minion "

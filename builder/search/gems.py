@@ -5093,13 +5093,18 @@ class Gems:
         Shots group the build has (automatic; the Deadeye notable is tried by the ascendancy round, tree.granted_trial). Only Marks the
         model gives something on this build: Sniper's with crits, Voltaic / Freezing when the main skill can Electrocute /
         Freeze; Bloodhound's adds nothing PoB counts. Any button must fit the cap."""
-        from builder.search import models
+        from builder.search import missing6, models
 
         build = self.build
         if clock.now() > deadline or self.build.main_group() is None:
             return False
         groups = [g for g in build.groups() if g["enabled"]]
-        if any(g["name"] in models.MARKS or g["name"] == "Pounce" for grp in groups for g in grp["gems"]):
+        held = {g["name"] for grp in groups for g in grp["gems"] if g["name"] in models.MARKS or g["name"] == "Pounce"}
+        # (MISSING6 U91; an UNDERCOUNT) an enemy carries one Mark, but each KIND of Mark has its own (KeywordPopups Mark;
+        # number_of_marks_allowed_per_type 1): where the fight brings adds, or on a map, a second kind goes on those
+        # (missing4.buff_on_adds, missing6.blood_on_deaths), cast by you. At most two kinds
+        second = bool(held)
+        if second and (len(held & set(models.MARKS)) > 1 or not missing6.others_to_mark(build)):
             return False
         player_groups = [g for g in build.groups() if not g["fromItem"]]
         stats = build.call("stats", fields=["CritChance", "FreezeBuildupAvg", "ElectrocuteBuildupAvg"])
@@ -5113,6 +5118,8 @@ class Gems:
         best: tuple[float, dict] | None = None
         tried: list[str] = []
         for mark in models.MARKS:
+            if mark in held:
+                continue
             level = self.usable_level(mark)
             if not gives.get(mark):
                 self.left_out[mark] = ("Bloodhound's Mark adds nothing PoB counts to the main skill" if mark not in gives
@@ -5124,13 +5131,13 @@ class Gems:
                 continue
             gem = {"name": mark, "level": level, "quality": GEM_QUALITY}
             placements: list[dict] = []
-            if called is not None:
+            if called is not None and not second:
                 placements.append({"index": called["index"],
                                    "gems": [{"name": g["name"], "level": g["level"], "quality": g["quality"]}
                                             for g in called["gems"]] + [gem]})
             if len(player_groups) < gem_group_limit(self.build):
                 placements.append({"gems": [gem]})
-                for meta in ("Pounce", "Hand of Chayula"):
+                for meta in () if second else ("Pounce", "Hand of Chayula"):
                     meta_level = self.usable_level(meta)
                     if meta_level is not None and self._offered(meta, left, usage):
                         placements.append({"gems": [{"name": meta, "level": meta_level, "quality": GEM_QUALITY}, gem]})
@@ -5142,7 +5149,7 @@ class Gems:
                     best = (score, place)
             tried.append(mark)
         # Pounce with no Mark gem in it triggers its own Predator's Mark (MECH34: models.PREDATORS_MARK prices it)
-        pounce_level = self.usable_level("Pounce")
+        pounce_level = None if second else self.usable_level("Pounce")
         if (len(player_groups) < gem_group_limit(self.build) and clock.now() <= deadline and pounce_level is not None
                 and self._offered("Pounce", left, usage)):
             place = {"gems": [{"name": "Pounce", "level": pounce_level, "quality": GEM_QUALITY}]}

@@ -2058,6 +2058,10 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
                                           f"({marks:.3f} Mark uses/s), at most one a monster you kill, x {each:.2f} Frenzy "
                                           "Charges a consume on a map (1 on a Normal or Magic monster, 2 on a Rare: 1.0.0 "
                                           "line 898)")
+        if (m6_adds := stats.get("_mark_adds_rate")) is not None:  # (MISSING6 U91)
+            rate = min(rate, m6_adds)
+            return chance * rate, (f"{chance:.0%} x {rate:.3f}/s: another Mark sits on the boss, so Sniper's Mark goes on one "
+                                   "add of each wave, 1 Frenzy Charge a consume (1.0.0 line 898; the lower reading)")
         return chance * rate * each, (f"{chance:.0%} x {rate:.3f}/s: each Mark Activated by a crit (the main skill's "
                                       f"{crits:.2f} crits/s + the other groups' {side_crits:.2f}) and re-applied "
                                       f"({marks:.3f} Mark uses/s: its group's rate, else the chosen press rate, else 0)"
@@ -20539,6 +20543,11 @@ class Conditions:
             stats["_mark_uses"] = sum(uses.get(n, self._chosen_use(n)) for n in marks)
             if (m4_field := missing4.mark_adds(self.build, stats)).get("map"):  # (U18: a map's monsters aren't Uniques)
                 stats["_mark_map"] = missing4.map_mark_charges(m4_field)
+            elif rules10.on() and next((n for g in self.build.groups() if g.get("enabled", True) for x in g.get("gems") or []
+                                        if (n := x["name"]) in models.MARKS), models.SNIPERS_MARK) != models.SNIPERS_MARK:
+                # (MISSING6 U91; an OVERCOUNT: 3 Frenzy Charges a consume, as on the boss) another Mark sits on the boss, so
+                # Sniper's goes on one add of each wave: 1 Charge each, 0 where no adds come
+                stats["_mark_adds_rate"] = sum(share / gap for gap, _, share, *_ in m4_field.get("waves") or [] if gap > 0)
         if self.main_skill in RAGE_PER_SECOND:  # (MECHC58: the channel's free start, CHANNEL_FREE_STAT's note)
             own = main_entry(self.build, self.main_skill, self.build.call(  # (MECHR46: the main's own copy)
                 "activeSkills", levelStats=[self.main_skill])["skills"]).get("levelStats") or {}

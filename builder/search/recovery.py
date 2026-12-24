@@ -696,6 +696,9 @@ def on_kill(income: Income, stats: dict, texts: list[str], enemies: float,
     of PoB's sum here (real PoB POE2T34658: Life Drain, LifeOnKill 158 = 12% of 1,309 Life, read on Kill AND on Cull)."""
     if enemies <= 0:
         return
+    shield = max(_num(stats.get("EnergyShieldOnKill")), 0.0)  # (MISSING6, U94, an UNDERCOUNT: PoB's third pool on Kill)
+    income.add("EnergyShieldOnEventRecovery", shield * enemies,
+               f"Energy Shield on Kill {shield:,.0f} (PoB's EnergyShieldOnKill) x {enemies:.3f} enemy kills/s")
     for pool in ("Life", "Mana"):
         name = f"{pool}OnKillRecovery"
         back = kill_loss_each(texts, pool, _num(stats.get(pool))) if pool == "Life" else 0.0

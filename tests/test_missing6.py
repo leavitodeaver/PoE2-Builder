@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder import ROOT, rules10
-from builder.search import live_stats, missing6 as m6, models, objective, packs
+from builder.search import live_stats, missing4, missing6 as m6, models, objective, packs
 
 BOTH = pytest.mark.parametrize("game", ["27491293", "27643583"])
 WEAK = 40_000.0  # (objective.MONSTER_LIFE / the pack's mean of 1.75)
@@ -383,3 +383,836 @@ def test_a_main_grenade_is_tried_in_the_cannon_then_a_second_one(monkeypatch):
     assert g.totem_round(float("inf")) is True
     assert [x["name"] for x in g.build.gems] == ["Mortar Cannon", "Cluster Grenade", "Explosive Grenade"]
     assert g.totem_round(float("inf")) is False
+
+
+# --- U91: a Marked monster that dies -------------------------------------------------------------------------------------
+ADDS = {"per_hit": 5000.0, "waves": [(30.0, 3, 1.0, 20e3, "Spawned adds")], "dps": 10_000.0, "deaths": True,
+        "entries": {"Blood Explosion": 60_000.0, "Summon Wolf": 800.0}, "blast": (0.05, "half die beside it")}
+MAP = {"per_hit": 5000.0, "map": True, "cycle": 5.0, "size": 8.0, "kills": 1.6, "shares": {"Normal": 0.7, "Rare": 0.1},
+       "lives": {"Normal": 20e3, "Rare": 100e3}, "poise": {"Normal": 100, "Rare": 300}, "dps": 10_000.0, "deaths": True,
+       "entries": {"Blood Explosion": 60_000.0, "Summon Wolf": 800.0}, "blast": (0.0, "")}
+
+
+@BOTH
+def test_the_marks_numbers_are_the_exports(export, game):
+    export(game)
+    assert live_stats.value("BloodhoundsMarkPlayer", "hunters_mark_%_of_max_threshold_to_trigger_explosion_on_death", 0) == 5
+    assert live_stats.value(m6.EXPLOSION_SET, "active_skill_base_area_of_effect_radius", 0) == 10 * m6.EXPLOSION_RADIUS
+    assert live_stats.value("WolfPounceSummonWolfPlayer", "skill_cross_slash_triggered_summon_+_wolves_if_unique", 0) == 1
+
+
+def test_a_marked_add_costs_two_casts_unless_the_mark_can_stay():
+    both = m6.marked_deaths(ADDS)
+    assert both["rate"] == pytest.approx(1 / 30) and both["casts"] == pytest.approx(2 / 30)
+    assert m6.marked_deaths(ADDS, 1)["casts"] == m6.marked_deaths(ADDS, 0, False)["casts"] == pytest.approx(1 / 30)
+    assert m6.marked_deaths(MAP)["rate"] == pytest.approx(0.2)
+    assert m6.marked_deaths({**ADDS, "waves": []}) is None and m6.marked_deaths({**ADDS, "deaths": False}) is None
+
+
+def test_the_explosion_counts_only_where_it_pays_and_the_build_bleeds():
+    got = m6.blood_on_deaths(ADDS, 0, True, True, 1.0, 0.5)
+    assert got["acts"] == pytest.approx(1 / 30) and got["casts"] == pytest.approx(2 / 30)
+    assert m6.blood_on_deaths(ADDS, 0, True, False, 1.0, 0.5)["acts"] == 0
+    weak = {**ADDS, "entries": {"Blood Explosion": 3000.0}}  # (two casts of 0.5 s at 10,000 DPS cost 10,000)
+    assert m6.blood_on_deaths(weak, 0, True, True, 1.0, 0.5)["acts"] == 0
+    far = {**ADDS, "blast": (0.0, "none beside it")}
+    assert m6.blood_on_deaths(far, 0, True, True, 1.0, 0.5)["acts"] == 0
+    assert m6.blood_on_deaths(MAP, 0, True, True, 1.0, 0.5)["acts"] == pytest.approx(0.2)
+
+
+def bloodhound(field, *names, **stats):
+    skills = [models.Skill("Spear Stab", group=1, attack=True, melee=True)]
+    skills += [models.Skill(n, group=2 + i, cast_time=0.5, cooldown=0.5) for i, n in enumerate(names)]
+    held = {"Speed": 2.0, "HitChance": 100.0, "BleedDPS": 1000.0, "HeavyStunPerDamage": 0.001, "FreezeBuildupAvg": 1.0,
+            missing4.MARK_ADDS_KEY: field, **stats}
+    return models.mark_model(skills, held, skills[0])
+
+
+def explosion(notes):
+    return next(n["full_dps"][models.BLOOD_EXPLOSION] for n in notes if models.BLOOD_EXPLOSION in (n.get("full_dps") or {}))
+
+
+def test_bloodhounds_mark_explodes_once_a_pack_and_beside_the_boss():
+    alone, adds, maps = (explosion(bloodhound(f, "Bloodhound's Mark")[1]) for f in ({**ADDS, "waves": []}, ADDS, MAP))
+    share = models.blood_loss_share({"Speed": 2.0, "HitChance": 100.0, "BleedDPS": 1000.0, "HeavyStunPerDamage": 0.001})[0]
+    assert adds == pytest.approx(alone + (1 + share) / 30, rel=0.02)
+    assert maps == pytest.approx((1 + share) / 5, rel=0.02)
+
+
+def test_a_second_bloodhounds_mark_isnt_one_explosion_a_second():
+    """PoB keeps its entry at one a second; the boss carries the first Mark."""
+    assert explosion(bloodhound({**ADDS, "waves": []}, "Freezing Mark", "Bloodhound's Mark")[1]) == 0
+    mods, notes = bloodhound(ADDS, "Freezing Mark", "Bloodhound's Mark")
+    assert 0 < explosion(notes) < 0.08
+    assert not any(n["label"] == "Marks beyond the first" for n in notes)
+    # without the field (an old caller) it is said, not counted
+    assert any(n["label"] == "Marks beyond the first" for n in bloodhound(None, "Freezing Mark", "Bloodhound's Mark")[1])
+
+
+def wolves(field, slashes=0.0):
+    pounce = models.Skill("Pounce", group=2, attack=True, melee=True, cast_time=1.0, cooldown=6.0)
+    skills = [models.Skill("Shred", group=1, attack=True, melee=True), pounce,
+              models.Skill(models.PREDATORS_MARK, group=2),
+              models.Skill(models.SUMMON_WOLF, group=2, level_stats={"number_of_wolves_allowed": 6})]
+    wolf = {"start": 1.0, "deaths": 0.05, "deaths_how": "its hits", "seconds": 300.0, "slashes": slashes, "slashes_how": "x",
+            "pounce_fit": 1.0}
+    notes = models.mark_model(skills, {"Speed": 2.0, "HitChance": 100.0, missing4.MARK_ADDS_KEY: field,
+                                       models.WOLF_FIELD: wolf}, skills[0], metres=2.0)[1]
+    return next(n["full_dps"][models.SUMMON_WOLF] for n in notes if models.SUMMON_WOLF in (n.get("full_dps") or {}))
+
+
+def test_wolves_come_back_from_marked_deaths():
+    alone, adds, maps = wolves({**ADDS, "waves": []}), wolves(ADDS), wolves(MAP)
+    assert alone < adds < maps <= 6
+    assert maps == pytest.approx(models.wolves_alive(6, 6, 0.05, 5.0, 300.0, each=1), abs=1e-6)
+    assert wolves(ADDS, 0.3) >= wolves({**ADDS, "waves": []}, 0.3)
+    poor = {**ADDS, "dps": 10_000.0, "entries": {}, "waves": [(2.0, 1, 1.0, 20e3, "adds")]}
+    assert m6.wolves_on_deaths(poor, 0, True, 1.0, 50.0) is None
+
+
+def test_snipers_mark_beside_another_mark_gives_a_charge_an_add():
+    from builder.search.conditions import _charge_rate
+
+    text = ("Mark a target. The next Critical Hit the target receives Activates the Mark, Consuming it to deal extra "
+            "damage and grant you a Frenzy Charge.")
+    stats = {"Speed": 2.0, "HitChance": 100, "CritChance": 50, "enemySkillTime": 1.0, "_mark_uses": 0.1}
+    on_boss = _charge_rate(text, "Frenzy", stats)[0]
+    on_adds = _charge_rate(text, "Frenzy", {**stats, "_mark_adds_rate": 1 / 30})[0]
+    assert on_boss == pytest.approx(0.3) and on_adds == pytest.approx(1 / 30)  # (3 a consume on a Unique; 1 on an add)
+    assert _charge_rate(text, "Frenzy", {**stats, "_mark_adds_rate": 0.0})[0] == 0
+
+
+def test_the_field_reads_pobs_entries_and_the_adds_near_the_boss(monkeypatch):
+    from builder.search import bosses
+
+    boss = next(n for n, b in bosses.PRESETS.items() if b.kills)
+    build = FakeBuild(stats={"TotalDPS": 100.0, "Speed": 1.0, "SkillDPS": [{"name": "Blood Explosion", "dps": 50.0, "count": 2}]},
+                      objective=None)
+    got = m6.mark_field(build, {"_boss": boss}, boss, 1.0)
+    assert got["entries"] == {"Blood Explosion": 100.0} and got["deaths"] is True and len(got["blast"]) == 2
+    assert m6.mark_field(build, {"_boss": boss}, boss, 1.0, {m6.DEATH_MARK_ENTRY})["deaths"] is False
+
+
+def test_the_search_tries_a_second_kind_of_mark_where_something_else_can_carry_it(monkeypatch):
+    from builder.search import gems as gems_mod
+    from builder.search.gems import Gems
+
+    held = [{"index": 1, "enabled": True, "fromItem": False, "gems": [{"name": "Spark", "support": False}]},
+            {"index": 2, "enabled": True, "fromItem": False, "gems": [{"name": "Freezing Mark", "support": False}]}]
+
+    class Build(FakeBuild):
+        score = 1.0
+
+        def main_group(self):
+            return held[0]
+
+        def set_group(self, gems, label=None, index=None):
+            self.placed = [x["name"] for x in gems]
+            self.score = 1.2
+
+    build = Build(groups=held, answers={"stats": {"CritChance": 5.0, "ElectrocuteBuildupAvg": 1.0, "FreezeBuildupAvg": 1.0}})
+    g = object.__new__(Gems)
+    g.build, g.resolve, g.left_out = build, None, {}
+    g.ctx = SimpleNamespace(request=SimpleNamespace(max_buttons=None))
+    tried = []
+
+    def trial(place, cap):
+        tried.append([x["name"] for x in place["gems"]])
+        return 1.2 if tried[-1] == ["Voltaic Mark"] else 1.0
+
+    for name, fn in {"budget_left": lambda: 0.0, "usage_stats": lambda: None, "usable_level": lambda n: 20,
+                     "_offered": lambda n, left, usage: True, "trial_mark": trial}.items():
+        monkeypatch.setattr(g, name, fn, raising=False)
+    monkeypatch.setattr(gems_mod, "gem_group_limit", lambda b: 9)
+    monkeypatch.setattr(m6, "others_to_mark", lambda b: False)
+    assert g.mark_round(float("inf")) is False and tried == []
+    monkeypatch.setattr(m6, "others_to_mark", lambda b: True)
+    assert g.mark_round(float("inf")) is True and build.placed == ["Voltaic Mark"]
+    assert ["Freezing Mark"] not in tried and all(len(t) == 1 for t in tried)  # (cast by you, no second meta)
+    held.append({"index": 3, "enabled": True, "fromItem": False, "gems": [{"name": "Voltaic Mark", "support": False}]})
+    assert g.mark_round(float("inf")) is False
+
+
+def test_adds_or_a_map_give_something_else_to_mark(monkeypatch):
+    from builder.search import bosses
+
+    adds = next(n for n, b in bosses.PRESETS.items() if b.kills)
+    alone = next((n for n, b in bosses.PRESETS.items() if not b.kills), None)
+    ask = lambda boss: FakeBuild(ctx=SimpleNamespace(request=SimpleNamespace(boss=boss)))  # noqa: E731
+    assert m6.others_to_mark(ask(adds)) is True
+    if alone:
+        assert m6.others_to_mark(ask(alone)) is False
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)
+    assert m6.others_to_mark(ask(alone or adds)) is True
+
+
+# --- U55 + U38: the monsters Dominate raises -----------------------------------------------------------------------------
+@BOTH
+def test_dominates_numbers_are_the_exports(export, game):
+    export(game)
+    assert live_stats.value(m6.DOMINATE_SET, "base_dominate_minion_damage_%_to_apply", 0) == m6.DOMINATED_SHARE
+    assert live_stats.value(m6.DOMINATE_SET, "base_secondary_skill_effect_duration", 0) == 1000 * m6.DOMINATED_SECONDS
+    assert live_stats.value(m6.DOMINATED_SET, "base_number_of_dominated_spectres_allowed", 0) == m6.DOMINATED_MOST
+    assert live_stats.value(m6.DOMINATED_SET, "active_skill_hidden_minion_damage_+%_final", 0) == m6.DOMINATED_HIDDEN
+    assert live_stats.value(m6.DOMINATE_SET, "active_skill_base_area_of_effect_radius", 0, 20) == 10 * m6.DOMINATE_RADIUS
+
+
+def test_a_raised_monster_deals_half_an_allys_hit_and_a_quarter_more(monkeypatch):
+    monkeypatch.setattr(packs, "_table", lambda path, name: (1000.0,) * 100)
+    assert m6.dominated_dps(82, 0) == pytest.approx(625 / packs.MONSTER_HIT_EVERY)
+    assert m6.dominated_dps(82, 6250) == pytest.approx(312.5 / packs.MONSTER_HIT_EVERY)
+
+
+def test_at_most_twelve_fight_for_you_and_only_where_the_casts_pay():
+    assert m6.dominated(0.1, 800.0, 0.0, 0.7, 50_000.0) == (pytest.approx(1.5), pytest.approx(1200.0), 0.0)
+    assert m6.dominated(5.0, 800.0, 0.2, 0.7, 50_000.0) == (12.0, 9600.0, pytest.approx(0.14))
+    assert m6.dominated(0.1, 800.0, 0.2, 0.7, 50_000.0) == (0.0, 0.0, 0.0)
+
+
+def test_dominate_on_a_map_on_adds_and_on_a_lone_boss(monkeypatch):
+    from builder.search import bosses, recovery
+
+    monkeypatch.setattr(m6, "dominated_dps", lambda level, armour: 800.0)
+    main = models.Skill("Soulrend", group=1, spell=True)
+    adds = next(n for n, b in bosses.PRESETS.items() if b.kills)
+    build = FakeBuild(ctx=SimpleNamespace(request=SimpleNamespace(boss=adds)), stats={"TotalDPS": 20_000.0, "Speed": 1.0})
+    monkeypatch.setattr(bosses, "adds_near", lambda name, metres: (0.1, 0.5, "half of them"))
+    mods, note, dps = m6.dominated_for(build, main, {}, True, 0.7)
+    assert mods == [] and dps == pytest.approx(1200.0) and "Cursed by the casts you make for the boss" in note["basis"]
+    monkeypatch.setattr(bosses, "adds_near", lambda name, metres: (0.0, 0.0, "no adds"))
+    assert m6.dominated_for(build, main, {}, True, 0.7)[1]["value"] == 0
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)
+    monkeypatch.setattr(packs, "kill_stats", lambda b: {"_map_fight": 3.0, "_map_travel": 2.0, bosses.KILLS_STAT: 1.6})
+    build.boss_stats = {recovery.MAPPING_KEY: 80.0}
+    mods, note, dps = m6.dominated_for(build, main, {}, False, 0.7)
+    caught = (3.1 / 4) ** 2 * 0.5
+    assert dps == pytest.approx(1.6 * caught * 15 * 800) and mods[0]["value"] == pytest.approx(-14.0)
+    assert m6.dominated_for(build, main, {}, False, 0.7, {m6.DOMINATE_ENTRY}) == ([], None, 0.0)
+
+
+# --- U53: Idle Hands' Puppets ---------------------------------------------------------------------------------------------
+@BOTH
+def test_idle_hands_numbers_are_the_exports(export, game):
+    export(game)
+    assert live_stats.value(m6.IDLE_SET, models.ALIGN_INTERVAL_STAT, 0, 20) == m6.IDLE_INTERVAL
+    assert live_stats.value(m6.IDLE_SET, models.ALIGN_INTERVAL_STAT, 0, 1) == 16000
+    assert live_stats.value(m6.IDLE_SET, models.ALIGN_PER_SPELL_STAT, 0) == m6.IDLE_PER_SPELL
+    assert live_stats.value(m6.IDLE_SET, m6.IDLE_SPEED_STAT, 0) == m6.IDLE_SPEED
+    assert live_stats.value(m6.IDLE_SET, m6.IDLE_WINDOW_STAT, 0) == m6.IDLE_WINDOW
+
+
+def test_the_spells_a_puppet_picks_repeat():
+    assert m6.different_spells(1, 1.7) == pytest.approx(1.0)
+    assert m6.different_spells(2, 2.0) == pytest.approx(1.5)
+    assert m6.different_spells(4, 0.5) == pytest.approx(0.5, abs=0.04) and m6.different_spells(4, 0.5) <= 0.5
+    assert m6.different_spells(0, 3) == 0.0
+
+
+def test_puppets_cast_your_spells_and_speed_you_up():
+    main = models.Skill("Spark", group=1, spell=True)
+    level = {models.ALIGN_INTERVAL_STAT: 14_000.0}
+    mods, notes = m6.idle_hands(main, ["Arc", "Spark"], level, 2.0, {"Arc": 10_000.0}, 1.5)
+    each = 1.4 * 1.5 / 14 / 2  # (20% more often for each of the two Spells, at 50% more Cooldown Recovery)
+    assert mods[0]["value"] == pytest.approx(100 * each / 2) and mods[0][models.USES_RAISE] == pytest.approx(1 + each / 2)
+    kinds = 2 * (1 - 0.5 ** (20 * 2 * each))
+    assert mods[-1]["line"] == "1% increased Skill Speed" and mods[-1]["scale"] == pytest.approx(3 * kinds, rel=1e-3)
+    assert len(mods) == 3 and f"{each * 10_000:,.0f} DPS" in notes[0]["value"]
+
+
+def test_puppets_beside_an_attack_and_with_nothing_to_cast():
+    bow = models.Skill("Lightning Arrow", group=1, attack=True)
+    mods, _ = m6.idle_hands(bow, ["Arc"], {}, 2.0, {"Arc": 10_000.0})
+    assert len(mods) == 2 and "Skill Speed" in mods[1]["line"]  # (the Spell's casts and the speed; no uses of the attack)
+    assert m6.idle_hands(bow, [], {}, 2.0, {})[0] == [] and m6.idle_hands(bow, [], {}, 2.0, {})[1][0]["value"] == "0"
+    assert m6.idle_hands(bow, ["Arc"], {}, 2.0, {"Arc": 1.0}, 1.0, {m6.IDLE_ENTRY}) == ([], [])
+
+
+def test_the_copies_cast_only_what_the_text_allows():
+    S = models.Skill
+    kinds = {"Comet": ["Spell", "Cooldown"], "Arc": ["Spell"], "Incinerate": ["Spell", "Channel"], "Spark": ["Spell"]}
+    ctx = SimpleNamespace(skill_types=lambda name: kinds.get(name, []), gems={k: {"skillTypes": v} for k, v in kinds.items()})
+    found = [S("Spark", group=1, spell=True), S("Arc", group=2, spell=True), S("Comet", group=3, spell=True, cooldown=4.0),
+             S("Incinerate", group=4, spell=True), S("Idle Hands", group=5, spell=True, cooldown_recovery=1.3)]
+
+    def call(what, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Idle Hands", "levelStats": {models.ALIGN_INTERVAL_STAT: 15_000}}]}
+        return {"sets": [{"label": None, "AverageDamage": 700.0}]}
+    build = SimpleNamespace(ctx=ctx, call=call)
+    search = SimpleNamespace(skill_spot=lambda group, name: (1, 1))
+    valid, level, hits, recovery = m6.copies_cast(search, build, found[0], found, "Idle Hands")
+    assert valid == ["Arc", "Spark"] and hits == {"Arc": 700.0} and recovery == 1.3
+    assert level[models.ALIGN_INTERVAL_STAT] == 15_000
+
+
+# --- U87: Electromagnetism's Shocking Rift -------------------------------------------------------------------------------
+RIFT = (1.0, 0.5, (30e3, 36e3, 42e3, 48e3, 60e3), 2.0, 1.0, 1.0)
+
+
+@BOTH
+def test_the_rifts_numbers_are_the_exports(export, game):
+    export(game)
+
+    def read(stat):
+        return live_stats.value(m6.RIFT_SET, stat, -1.0)
+    assert read("shocking_rift_number_of_pulses") == m6.RIFT_PULSES
+    assert read("shocking_rift_pulse_interval_ms") == m6.RIFT_GAP
+    assert read("shocking_rift_damage_+%_final_per_pulse_performed") == m6.RIFT_MORE
+    assert read("shocking_rift_speed_+%_per_shock_consumed") == m6.RIFT_FASTER
+    assert read("active_skill_base_secondary_area_of_effect_radius") == m6.RIFT_PULL
+    support = "SupportShockingRiftPlayer"
+    assert live_stats.value(support, "consume_shock_or_electrocute_of_X_enemies_to_trigger_shocking_rift", -1.0) == m6.RIFT_NEEDS
+    assert live_stats.value(support, "try_consuming_shock_or_electrocute_to_trigger_shocking_rift_in_radius_on_hit", -1.0
+                            ) == 10 * m6.RIFT_NEAR
+
+
+def test_three_shocked_enemies_take_as_many_uses_as_the_chance_says():
+    assert m6.uses_to_shock(2, 1.0) == math.inf and m6.uses_to_shock(5, 0.0) == math.inf
+    assert m6.uses_to_shock(3, 1.0) == 1 and m6.uses_to_shock(4, 0.5) == 2  # (4 x 0.75 = 3)
+    assert m6.uses_to_shock(3, 0.5) > 4  # (all three needed)
+
+
+def test_a_rift_shortens_a_pack_only_when_one_use_reaches_three():
+    slow, wide = 20e3, 4.0
+    plain = m6.pack_seconds(WEAK, 4.0, slow, wide, 2.0)
+    with_it = m6.pack_seconds(WEAK, 4.0, slow, wide, 2.0, rift=RIFT)
+    assert with_it < plain
+    assert m6.pack_seconds(WEAK, 4.0, slow, 2.0, 2.0, rift=RIFT) == pytest.approx(m6.pack_seconds(WEAK, 4.0, slow, 2.0, 2.0))
+    # a wider rift does more, a pack that dies before the first pulse gets nothing, and the eaten Shock costs
+    assert m6.pack_seconds(WEAK, 4.0, slow, wide, 2.0, rift=(*RIFT[:3], 6.0, 1.0, 1.0)) < with_it
+    quick = m6.pack_seconds(WEAK, 4.0, 5e6, 8.0, 4.0)
+    assert m6.pack_seconds(WEAK, 4.0, 5e6, 8.0, 4.0, rift=RIFT) == pytest.approx(quick)
+    assert m6.pack_seconds(WEAK, 4.0, slow, wide, 2.0, rift=(1.0, 0.5, (0.0,), 2.0, 0.8, 1.0)) > plain
+
+
+def rift_build(**kw):
+    sets = {"sets": [{"AverageDamage": 100.0, "AreaOfEffectRadiusSecondary": 30.0}, {"AverageDamage": 226.0}]}
+    groups = [{"index": 1, "enabled": True, "skills": [{"name": "Lightning Arrow"}, {"name": "Shocking Rift"}]}]
+    return FakeBuild(answers={"setRates": sets, **kw.pop("answers", {})}, groups=groups, **kw)
+
+
+def test_the_rift_is_read_from_the_main_skills_group():
+    got = m6.rift_facts(rift_build(), models.Skill("Lightning Arrow", group=1, attack=True))
+    assert got["pulses"] == pytest.approx([100, 120, 140, 160, 1.8 * 226]) and got["radius"] == pytest.approx(3.0)
+    assert got["gap"] == pytest.approx(0.85 / 1.75)
+    assert m6.rift_facts(rift_build(), models.Skill("Spark", group=2, spell=True)) is None
+
+
+def test_a_packs_rift_reaches_the_clear_score_and_a_lone_boss_gets_none(monkeypatch):
+    from builder.search import bosses
+
+    main = models.Skill("Lightning Arrow", group=1, attack=True)
+    facts = {"pulses": [30e3, 36e3, 42e3, 48e3, 60e3], "gap": 0.5, "radius": 2.0}
+    monkeypatch.setattr(m6, "rift_facts", lambda b, m: facts)
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)
+    stats = {"CombinedDPS": 40e3, "TotalDPS": 40e3, "AverageDamage": 20e3, "Speed": 2.0, "AreaOfEffectRadius": 25.0,
+             "ShockChancePerHit": 100.0}
+    build = rift_build(answers={"stats": stats})
+    _, notes = m6.on_packs(build, main, [], {"Shocking Rift"})
+    assert notes[0]["entry"] == m6.RIFT_ENTRY and notes[0]["value"].startswith("a pack in")
+    assert notes[0][objective.CLEAR_ADDED_NOTE] > 0
+    stats["ShockChancePerHit"] = 0.0
+    assert m6.on_packs(build, main, [], {"Shocking Rift"})[1][0]["value"] == "no faster"
+    assert m6.on_packs(build, main, [], {"Shocking Rift"}, forbidden={m6.RIFT_ENTRY}) == (0.0, [])
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    for boss in (bosses.DEFAULT, "The King in the Mists"):
+        rate = models.shocking_rift_trigger_bound(boss)[0]
+        mods, told = m6.beside_a_boss(build, main, {}, {"Shocking Rift"}, None, 1.0, 1e5, boss=boss)
+        assert len(mods) == (rate > 0) and told[-1]["value"] == f"{rate * 216e3:,.1f} DPS"
+
+
+# --- U90: four skills that give something for a kill ------------------------------------------------------------------------
+@BOTH
+def test_the_four_on_kill_skills_numbers_are_the_exports(export, game):
+    export(game)
+    read = live_stats.value
+    blade, eye, arena = m6.GUILLOTINE_SET, "LightlessStalkerPlayer", m6.ARENA_SET
+    assert read(blade, "gain_executioner_buff_chance_%_per_monster_power_on_killing_blow", -1) == m6.GUILLOTINE_CHANCE
+    assert read(blade, "skill_unscalable_fall_time_ms", -1) == m6.GUILLOTINE_FALL
+    assert read(blade, "active_skill_base_area_of_effect_radius", -1, 20) == m6.GUILLOTINE_RADIUS
+    assert read(eye, "phantasmal_eye_spawn_surpassing_chance_on_kill_%_per_monster_power", -1) == 100 * m6.EYE_KILL
+    assert read(eye, "phantasmal_eye_spawn_chance_on_hit_%_against_rare_unique", -1) == 100 * m6.EYE_HIT
+    assert tuple(read(m6.EVISCERATE_SET, s, -1) for s in m6.EVISCERATE_KILL_STATS) == m6.EVISCERATE_KILLS
+    assert read(arena, "skill_grants_leech_%_blood_loss_of_target_on_kill", -1, 20) == m6.ARENA_KILL
+    assert read(arena, "skill_grants_leech_life_equal_to_%_blood_loss_consumed", -1, 20) == m6.ARENA_CONSUMED
+
+
+@pytest.fixture
+def on_a_map(monkeypatch):
+    from builder.search import bosses, recovery
+
+    kills = {"_map_fight": 5.0, "_map_travel": 3.0, "_map_size": 8.0, "_map_targets": 2.0, bosses.KILLS_STAT: 1.0,
+             bosses.ADD_LIFE_STAT: 70e3}
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)
+    monkeypatch.setattr(packs, "kill_stats", lambda b, boss=None: kills)
+    monkeypatch.setattr(packs, "mix", lambda s=None: ({"Normal": 0.625, "Magic": 0.25, "Rare": 0.125}, 8.0, 1.0))
+    return {recovery.MAPPING_KEY: 80.0}
+
+
+def test_executioner_is_up_by_the_kills_a_second():
+    assert m6.executioner_up(0.0, 5.0, 0.05) == 0.0
+    assert m6.executioner_up(0.1, 5.0, 0.05) == pytest.approx(1 - math.exp(-0.5))
+    assert m6.executioner_up(1.0, 50.0, 0.05) == pytest.approx(1 - math.exp(-20))  # (not a Surpassing chance: at most 100%)
+
+
+def test_a_guillotine_on_a_pack_gives_executioner_and_low_life_is_weighed(on_a_map):
+    main = models.Skill("Sword Slash", group=1, attack=True)
+    build = FakeBuild(boss_stats=on_a_map)
+    mods, notes = m6.guillotine_executioner(build, main, {}, [], 0.1, "on cooldown", 35e3)
+    under = 8 * (2.2 / 4) ** 2 * 0.5  # (half of the fight is over when it lands)
+    up = m6.executioner_up(0.1 * under, 1.75, 0.05)
+    assert 0 < build.kill_executioner == pytest.approx(up) and [m["value"] for m in mods] == pytest.approx([100 * up] * 2, abs=1e-3)
+    assert notes[0]["entry"] == m6.GUILLOTINE_ENTRY
+    assert m6.guillotine_executioner(build, main, {}, ["You have Executioner"], 0.1, "", 35e3) == ([], [])  # (held already)
+    assert build.kill_executioner == 0.0
+    assert m6.guillotine_executioner(build, main, {}, [], 0.0, "", 35e3) == ([], [])
+
+
+def test_a_lone_bosss_guillotine_gives_nothing():
+    from builder.search import bosses
+
+    alone = next((n for n, b in bosses.PRESETS.items() if not b.kills), None)
+    if alone is None:
+        pytest.skip("every preset has adds")
+    build = FakeBuild()
+    mods, notes = m6.guillotine_executioner(build, models.Skill("Sword Slash", group=1), {"_boss": alone}, [], 0.1, "", 1e5)
+    assert mods == [] and notes[0]["value"] == "up 0%" and build.kill_executioner == 0.0
+
+
+def test_foul_eyes_come_from_a_maps_kills_and_hits_count_on_rares_only(on_a_map):
+    rate, rares, how = m6.eyes_on_kills(FakeBuild(boss_stats=on_a_map), {})
+    assert rate == pytest.approx(1.0 * 1.0 * 1.75 * 0.75)  # (all gazed in a 5 s fight, mean Power 1.75)
+    assert rares == pytest.approx(0.125 * packs.RARITY_LIFE["Rare"] / (0.625 + 0.25 * packs.RARITY_LIFE["Magic"]
+                                                                        + 0.125 * packs.RARITY_LIFE["Rare"]))
+
+
+def test_foul_eyes_beside_a_boss_come_from_its_adds_that_die(monkeypatch):
+    from builder.search import bosses
+
+    monkeypatch.setattr(packs, "kill_stats", lambda b, boss=None: {bosses.KILLS_STAT: 0.1, bosses.ADD_LIFE_STAT: 40e3})
+    rate, whole, _ = m6.eyes_on_kills(FakeBuild(stats={"CombinedDPS": 100e3}), {})
+    assert whole == 1.0 and rate == pytest.approx(0.1 * 0.75)  # (gazed after 0.4 s)
+    monkeypatch.setattr(packs, "kill_stats", lambda b, boss=None: {bosses.KILLS_STAT: 0.0})
+    assert m6.eyes_on_kills(FakeBuild(stats={"CombinedDPS": 100e3}), {})[:2] == (0.0, 1.0)
+
+
+def test_eviscerates_kills_give_more_strikes():
+    # one Strike a monster: the first kills a Normal, which gives one back: the five Normals cost nothing
+    made, dead = m6.strikes_through_a_pack(9.0, 1e9, 5.0, 40e3)
+    assert dead == 8 and made == 9 + 5 * 1 + 2 * 2 + 3
+    weak, none = m6.strikes_through_a_pack(9.0, 1.0, 5.0, 40e3)
+    assert (weak, none) == (9.0, 0)
+    some = m6.strikes_through_a_pack(9.0, 15e3, 5.0, 40e3)
+    assert some[0] > 9.0 and some[1] >= 2
+
+
+def test_eviscerate_on_a_pack_reads_its_own_hit_and_off_a_map_nothing(on_a_map, monkeypatch):
+    main = models.Skill("Eviscerate", group=1, attack=True)
+    build = FakeBuild(answers={"setRates": {"sets": [{"AverageDamage": 1e9}]}},
+                      groups=[{"index": 1, "skills": [{"name": "Eviscerate"}]}])
+    times, how = m6.eviscerate_on_packs(build, main, 9.0, 5.0, "x")
+    assert times == pytest.approx(21 / 9) and "8 of 8" in how
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    assert m6.eviscerate_on_packs(build, main, 9.0, 5.0, "x") == (1.0, "")
+
+
+def test_blood_loss_leech_is_a_share_of_the_slains_life_one_at_a_time():
+    assert m6.blood_loss_leech(35, 0.2, 70e3, 0.5, 0.5) == pytest.approx(0.35 * 0.2 * 70e3 * 0.5)
+    assert m6.blood_loss_leech(35, 0.2, 70e3, 4.0, 0.5) == pytest.approx(0.35 * 0.2 * 70e3 * 0.5)  # (a batch: one recovers)
+    assert m6.blood_loss_leech(35, 3.0, 70e3, 9.0, 9.0) == pytest.approx(0.35 * 70e3)
+
+
+def test_blood_of_the_arena_and_the_spears_line_give_life_on_kills():
+    from builder.search import bosses, recovery
+
+    stats = {"TotalDPS": 100e3, "AverageDamage": 50e3, "Speed": 2.0, bosses.KILLS_STAT: 0.5, bosses.ADD_LIFE_STAT: 60e3}
+    lone = recovery.Income()
+    m6.blood_leech_income(FakeBuild(), lone, {**stats, bosses.KILLS_STAT: 0.0}, [], True, 0.2, 100e3, 1.0)
+    assert lone.pool("Life") == 0.0
+    got = recovery.Income()
+    m6.blood_leech_income(FakeBuild(), got, stats, [], True, 0.2, 100e3, 1.0)
+    assert got.pool("Life") == pytest.approx(0.35 * 0.2 * 60e3 * 0.5)
+    spear = recovery.Income()
+    line = "18% of Blood Loss on enemies Leeched as Life on Killing Blow"
+    m6.blood_leech_income(FakeBuild(), spear, {**stats, "BleedDPS": 25e3, "TotalDPS": 75e3}, [line], False, 0.0, 75e3, 1.0)
+    assert spear.pool("Life") == pytest.approx(0.18 * 0.25 * 60e3 * 0.5)
+    eats = recovery.Income()
+    m6.blood_leech_income(FakeBuild(blood_consumed={"Blood Hunt": (40e3, 2.0)}), eats, {**stats, bosses.KILLS_STAT: 0.0}, [],
+                          True, 0.2, 100e3, 1.0)
+    assert eats.pool("Life") == pytest.approx(0.20 * 40e3 / 2)  # (two uses a second: one Leech at a time)
+    none = recovery.Income()
+    m6.blood_leech_income(FakeBuild(), none, stats, [], True, 0.2, 100e3, 1.0, {m6.ARENA_ENTRY})
+    assert none.pool("Life") == 0.0
+
+
+# --- U86: damage after a pierce or a fork -----------------------------------------------------------------------------------
+@BOTH
+def test_the_two_supports_numbers_are_the_exports(export, game):
+    export(game)
+    fire, cold = m6.AFTER["Innocence's Ambition"], m6.AFTER["Sin's Lament"]
+    assert live_stats.value("SupportFlamepiercePlayer", fire["stats"][0], -1.0) == fire["low"]
+    assert live_stats.value("SupportFlamepiercePlayer", fire["stats"][0].replace("minimum", "maximum"), -1.0) == fire["high"]
+    assert live_stats.value("SupportFreezeforkPlayer", cold["stats"][0], -1.0) == cold["low"]
+    assert live_stats.value("SupportFreezeforkPlayer", cold["stats"][0].replace("minimum", "maximum"), -1.0) == cold["high"]
+    assert live_stats.value(m6.COURSING_SET, "number_of_chains", -1.0) == m6.COURSING_CHAINS
+    assert live_stats.value(m6.STORM_SET, "active_skill_base_area_of_effect_radius", -1.0) == m6.STORM_RADIUS
+
+
+def test_the_share_of_a_projectiles_hits_after_the_pierce():
+    """No pierce of its own, an enemy always Ignited: 1 hit, then half a monster behind it."""
+    assert m6.after_share(1.0, 0, 0, 0, False) == pytest.approx((0.5 / 1.5, 0.5))
+    assert m6.after_share(0.0, 3, 1, 2, False) == (0.0, 0.0)
+    assert m6.after_share(1.0, 0, 0, 0, True) == pytest.approx((0.5, 1.0))
+    share, more = m6.after_share(1.0, 0, 1, 0, True)  # (it forks anyway: no further monster, its forked half pays)
+    assert share == pytest.approx(0.5) and more == 0.0
+    assert m6.after_share(0.5, 0, 0, 0, False)[0] < 0.5 / 1.5
+
+
+def test_an_add_stands_in_the_way_more_the_more_there_are():
+    assert m6.in_the_way(0, 3.0) == 0.0
+    assert 0 < m6.in_the_way(1, 4.0) < m6.in_the_way(1, 2.0) < m6.in_the_way(4, 2.0) <= 1.0
+
+
+def _piercing(support, **kw):
+    """A main skill of 1,000 a hit, 2 uses a second, 100 more with the added flat damage."""
+    stat = m6.AFTER[support]["stats"][0]
+    return FakeBuild(answers={
+        "activeSkills": {"skills": [{"name": "Lightning Arrow", "group": 1, "supportStats": {stat: 20}}]},
+        "groups": {"mainSocketGroup": 1},
+        "setRates": {"chosen": "Arrow", "sets": [{"label": "Arrow", "AverageDamage": 1000.0, "flatAverage": 1100.0,
+                                                  "PierceCount": 0, "ForkCountMax": 0, "ChainMax": 0}]}},
+        groups=[{"index": 1, "enabled": True, "mainActiveSkill": 1, "skills": [{"name": "Lightning Arrow"}]}],
+        objective=SimpleNamespace(press_scales={}), ailment_uptimes={"Ignited": 0.5, "Frozen": 0.5},
+        **{"stats": {"TotalDPS": 2000.0, "CombinedDPS": 2000.0}, **kw})
+
+
+@pytest.fixture
+def two_uses(monkeypatch):
+    from builder.search import assumptions
+
+    monkeypatch.setattr(models, "pob_data_05", lambda: False)
+    monkeypatch.setattr(assumptions, "_skill_hits", lambda *a, **k: (2.0, {"HitChance": 100}))
+
+
+@pytest.mark.parametrize("support, reached", [("Innocence's Ambition", 0.25), ("Sin's Lament", 0.5)])
+def test_on_a_map_the_hits_after_the_pierce_or_the_fork_pay(on_a_map, two_uses, support, reached):
+    build = _piercing(support)
+    chains, notes = m6.after_on_packs(build)
+    share = m6.after_share(0.5, 0, 0, 0, support == "Sin's Lament")[0]
+    assert chains == pytest.approx(reached)
+    assert notes[0][objective.CLEAR_ADDED_NOTE] == pytest.approx(200 * share) and share > 0
+    build.ailment_uptimes = {}
+    assert m6.after_on_packs(build)[1][0][objective.CLEAR_ADDED_NOTE] == 0.0
+    assert m6.after_on_packs(build, {m6.AFTER_ENTRY}) == (0.0, [])
+
+
+def test_on_a_boss_only_a_projectile_that_comes_back_or_goes_through_an_add(monkeypatch, two_uses):
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    build, nobody = _piercing("Innocence's Ambition"), lambda metres: (0.0, 0.0, "no adds")
+    mods, notes = m6.after_on_a_boss(build, nobody, 1.0, 0.0)
+    assert mods == [] and notes[0]["value"] == "0.0 DPS"
+    mods, _ = m6.after_on_a_boss(build, nobody, 1.0, 0.0, returns=1.0)
+    # (the boss Ignited half the time: a second hit then, 2,000 a second, and 200 more on it)
+    assert mods == [models.added_input("AfterAPierce", 0.5 * 2200)]
+    adds, _ = m6.after_on_a_boss(build, lambda metres: (0.5, 1.0, "adds"), 1.0, 8000.0)
+    line = m6.in_the_way(0.5 * 8000 / 2000, 1.0 + m6.LINE_ROOM)
+    assert adds == [models.added_input("AfterAPierce", 200 * 0.5 * line)]
+    cold, said = m6.after_on_a_boss(_piercing("Sin's Lament"), nobody, 1.0, 0.0, returns=1.0)
+    assert cold == [] and "UNVERIFIED" in said[0]["basis"]
+
+
+# --- U88: Coursing Current --------------------------------------------------------------------------------------------------
+PART = [{"group": "x", "sources": [("Lightning Arrow", 2.0, 0.5)], "hit": 300.0}]
+
+
+def test_coursing_current_goes_from_a_shocked_add_to_the_drenched_boss(monkeypatch):
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    monkeypatch.setattr(m6, "clears", lambda b: False)
+    build = FakeBuild()
+    build.stats = {"TotalDPS": 2000.0, "CombinedDPS": 2000.0}
+    near = lambda metres: (0.25, 1.0, "adds")  # noqa: E731
+    mods, notes = m6.coursing(build, PART, 0.8, "a storm", near, 1.0, 8000.0)
+    # (4 s of life at 2 hits a second, half of them Shock: 4 Shocks an add, one add each 4 s)
+    assert mods == [models.added_input("CoursingCurrent", 1.0 * 0.8 * 300)]
+    many = m6.coursing(build, PART, 0.8, "a storm", lambda metres: (9.0, 1.0, "adds"), 1.0, 8000.0)[0]
+    assert many == [models.added_input("CoursingCurrent", 5.0 * 0.8 * 300)]  # (its cooldown)
+    assert m6.coursing(build, PART, 0.8, "a storm", lambda metres: (0.0, 0.0, "none"), 1.0, 0.0)[0] == []
+    dry, said = m6.coursing(build, PART, 0.0, "none", near, 1.0, 8000.0)
+    assert dry == [] and "Thunderstorm" in said[0]["basis"]
+
+
+def test_coursing_current_jumps_through_the_drenched_part_of_a_pack(on_a_map):
+    assert m6.coursing_hits(3.5, 0.5, 6) == 1.75 and m6.coursing_hits(100, 1, 6) == 7
+    build = FakeBuild()
+    build.stats = {"TotalDPS": 2000.0, "CombinedDPS": 2000.0, "Speed": 2.0}
+    main = models.Skill("Lightning Arrow", group=1, attack=True)
+    mods, notes = m6.coursing(build, PART, 1.0, "a storm", None, 1.0, 0.0, main)
+    assert mods == [] and len(notes) == 1
+    wet = (2.3 / 4) ** 2
+    assert notes[0][objective.CLEAR_ADDED_NOTE] == pytest.approx(1.0 * 3.5 * wet * 300)
+    assert m6.coursing(build, PART, 0.0, "none", None, 1.0, 0.0, main)[1][0][objective.CLEAR_ADDED_NOTE] == 0.0
+    assert m6.coursing(build, PART, 1.0, "x", None, 1.0, 0.0, main, {m6.COURSING_ENTRY}) == ([], [])
+
+
+# --- U89: a charm used on killing a Rare, and Rite of Passage's Spirit ------------------------------------------------------------
+GOLDEN = "Rarity: Unique\nRite of Passage\nGolden Charm\nUsed when you kill a Rare or Unique enemy\nPossessed by Spirit Of The Owl for 20 seconds on use"
+
+
+@pytest.mark.parametrize("game", ["27491293", "27643583"])
+def test_the_spirits_buffs_are_the_games_own(game):
+    import json
+    import re
+
+    folder = next((q for q in sorted((ROOT / "data").glob(f"*{game}")) if (q / "tables" / "KeywordPopups.json").is_file()), None)
+    if folder is None:
+        pytest.skip(f"no export of game {game} here")
+    rows = {r["Id"]: r["Definition"] for r in json.loads((folder / "tables" / "KeywordPopups.json").read_text(encoding="utf-8"))}
+    for name, buffs in m6.SPIRITS.items():
+        said = re.sub(r"\[(?:[^\]|]*\|)?([^\]]*)\]", r"\1", rows[f"SpiritOfThe{name}PossessedPlayer"]).split("\r\n")[0]
+        numbers = sorted(float(n) for n in re.findall(r"\d+", said))
+        ours = [v for _, v in buffs]
+        # (one number can stand for two buffs: the Ox's "60% increased Elemental Ailment Threshold and Armour"; the Wolf's
+        # Armour Break is the one number not read)
+        assert set(numbers) - {3.0 if name == "Wolf" else None} == set(ours), (name, said)
+
+
+def test_a_golden_charm_is_used_at_the_rares_killed_and_never_beside_a_boss():
+    from builder.search import flasks
+
+    info = {"kind": "Charm", "duration": 1.0, "chargesUsed": 20, "chargesMax": 80}
+    lone, on_map = flasks.Charges(charm=100.0), flasks.Charges(charm=100.0, rare_kills=0.25)
+    assert flasks.uptime(info, lone, None, GOLDEN) == 0.0 and flasks.uses_per_second(info, lone, GOLDEN, None)[0] == 0.0
+    uses, how = flasks.uses_per_second(info, on_map, GOLDEN, None)
+    assert uses == pytest.approx(0.25 / 1.25) and "Rare monsters killed" in how
+    assert flasks.uptime(info, on_map, None, GOLDEN) == pytest.approx(0.2)
+    assert flasks.charm_charges_used([(info, GOLDEN)], lone)[0] == 0.0 < flasks.charm_charges_used([(info, GOLDEN)], on_map)[0]
+
+
+def test_the_rares_of_a_maps_kills(on_a_map, monkeypatch):
+    assert packs.rare_kills(FakeBuild(), 2.0) == pytest.approx(0.25)
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    assert packs.rare_kills(FakeBuild(), 2.0) == 0.0
+
+
+def test_one_spirit_at_a_time():
+    assert m6.spirit_shares([("Owl", 0.4)], False) == {"Owl": 0.4}
+    both = m6.spirit_shares([("Owl", 1.0), ("Stag", 1.0)], False)
+    assert both == {"Owl": 0.5, "Stag": 0.5}
+    always = m6.spirit_shares([], True)
+    assert set(always) == set(m6.SPIRITS) and sum(always.values()) == pytest.approx(1.0)
+    assert m6.spirit_shares([("Owl", 0.0)], False) == {}
+
+
+def test_rite_of_passage_gives_its_spirit_on_a_map_and_pragmatism_a_random_one_all_the_time(monkeypatch):
+    from builder.search import flasks
+
+    build = FakeBuild(answers={"flaskData": {"results": [{"kind": "Charm"}]}},
+                      equipped={"Charm 1": SimpleNamespace(name="Rite of Passage", raw=GOLDEN)})
+    monkeypatch.setattr(flasks.Charges, "of", classmethod(lambda cls, b: flasks.Charges()))
+    monkeypatch.setattr(flasks, "uses_per_second", lambda info, gain, raw, pool: (0.025, "said"))
+    mods, notes = m6.possessed(build, [])
+    assert models.line("Gain 1% of Damage as Extra Cold Damage", 10.0) in mods and "Owl 50%" in notes[0]["value"]
+    monkeypatch.setattr(flasks, "uses_per_second", lambda info, gain, raw, pool: (0.0, "a lone boss"))
+    mods, notes = m6.possessed(build, [])
+    assert mods == [] and "never" in notes[0]["value"]
+    wild = "You are Possessed by random Azmeri Spirits, changing every 20 seconds"
+    mods, notes = m6.possessed(FakeBuild(equipped={}), [wild])
+    assert sum(m["scale"] for m in mods if m["line"] == "1% increased Skill Speed") == pytest.approx(3 * 10 / 9, abs=1e-3)
+    assert m6.possessed(FakeBuild(equipped={}), []) == ([], [])
+    assert m6.possessed(build, ["Possessed by Spirit Of The Boar"]) == ([], [])  # (Edyrn's Tusks' own entry)
+    assert m6.possessed(FakeBuild(equipped={}), [wild], {m6.POSSESSED_ENTRY}) == ([], [])
+
+
+# --- U92: projectiles that miss a lone boss ---------------------------------------------------------------------------------------
+CLEAR = {"Speed": 1.0, "ProjectileCount": 2.0, "PierceCount": 1.0, "ChainMax": 0.0, "ForkCountMax": 0.0, "AreaOfEffectRadius": 10.0}
+
+
+def test_more_projectiles_reach_what_the_clear_score_gives_as_many():
+    """Two projectiles and one more a use read as three; three more monsters' worth as that much reach."""
+    three = objective.clear_estimate({**CLEAR, "ProjectileCount": 3.0}, 1e4)["targets"]
+    chains = m6.extra_chains(CLEAR, 1.0, 0.0)
+    assert objective.clear_estimate({**CLEAR, "LedgerCondChains": chains}, 1e4)["targets"] == pytest.approx(three)
+    assert m6.extra_chains(CLEAR, 0.0, 0.0) == 0.0
+    area = 1 + 7 * (10 / 40) ** 2
+    assert m6.extra_chains(CLEAR, 0.0, 3.0) == pytest.approx(3 / (2 * area))
+
+
+def test_the_notes_extras_come_off_once():
+    notes = [{"label": "a", m6.PACK_PROJECTILES: 0.8}, {"label": "b", m6.PACK_TARGETS: 2.0}, {"label": "c"}, "text"]
+    assert m6.pop_pack_extras(notes) == (0.8, 2.0) and m6.pop_pack_extras(notes) == (0.0, 0.0)
+    assert notes[0] == {"label": "a"}
+
+
+def test_monsters_in_one_line():
+    assert m6.behind_in_line(0) == 1.0
+    assert 1 > m6.behind_in_line(1) > m6.behind_in_line(2) > m6.behind_in_line(3) > 0
+    assert m6.behind_in_line(1) == pytest.approx(1 - math.exp(-7 * 2 * math.pi / (16 * math.pi)))
+    assert m6.in_the_blast(4.0) == 8.0 and m6.in_the_blast(1.0) == 0.5
+
+
+def test_wildshards_and_primal_bounty_say_what_a_pack_gets():
+    spark = models.Skill("Spark", group=1, spell=True)
+    note = models.wildshards_note(spark, ["Wildshards I"])[0]
+    assert note["value"] == "x1.000" and note[m6.PACK_PROJECTILES] == pytest.approx(0.2 * 8 * m6.NOVA_FACING)
+    lines = ["Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3"]
+    arrow = models.Skill("Lightning Arrow", group=1, attack=True)
+    mods, notes = models.primal_bounty_model(arrow, {"Projectile"}, lines, 1.0, 1)
+    assert notes[0][m6.PACK_PROJECTILES] == pytest.approx(0.25 * 2)
+
+
+def test_drillneck_returns_only_through_a_pack():
+    arrow = models.Skill("Lightning Arrow", group=1, attack=True)
+    drill = ["Attack Projectiles Return if they Pierced at least 3 times"]
+    if not models.PIERCE_TIMES_RETURN.search(drill[0]):
+        pytest.skip("Drillneck's line reads otherwise")
+    bow = {"Attack", "Projectile"}
+    assert models.return_model(drill, {"PierceCount": 3}, arrow, bow, [], {"Bow"})[0] == []
+    mods, notes = models.return_model(drill, {"PierceCount": 3}, arrow, bow, [], {"Bow"}, pack=True)
+    assert mods[0]["scale"] == pytest.approx(100 * m6.behind_in_line(2), abs=1e-3) and "map" in notes[0]["label"]
+    assert models.return_model(drill, {"PierceCount": 2}, arrow, bow, [], {"Bow"}, pack=True)[0] == []
+
+
+def test_double_visions_blast_behind_a_piercing_bolt_lands_in_the_pack():
+    from builder.search import conditions
+
+    texts = ["When you reload, triggers Gemini Surge to alternately", "gain 6 Cold Surges or 6 Fire Surges"]
+    gemini, main = models.Skill("Gemini Surge", 3), models.Skill("Galvanic Shards", 1, attack=True)
+    stats = {"FiringRate": 2.0, "BoltCount": 4, "ChanceToNotConsumeAmmo": 0, "Speed": 2.0, "PierceCount": 1}
+
+    def rate(**kw):
+        mods, _, groups = models.double_vision_model(texts, stats, [gemini, main], main, {"Projectile", "Attack"},
+                                                     conditions.surge_rate, **kw)
+        return {m["key"]: m["value"] for m in mods}["triggerRate"], groups
+
+    assert rate() == (0, set())
+    assert rate(pack=True) == (pytest.approx(2.0 * m6.behind_in_line(1), abs=1e-3), {3})
+
+
+# --- U93: trap weapons ----------------------------------------------------------------------------------------------------------------
+LEAD = ["Trap Rearm time is 4 seconds", "Traps have 100% Surpassing Chance to Rearm"]
+
+
+def test_a_rearmed_trap_needs_its_target_still_there():
+    assert m6.rearm_wait("Fire Trap", LEAD, 0.0, None, 1.0) == (1.0, 1.0, 4.0)
+    assert m6.rearm_wait("Fire Trap", LEAD, 0.0, None, 0.0)[0] == 0.5
+    assert m6.rearm_wait("Fire Trap", LEAD, 0.35, 135.0, 0.5)[0] == pytest.approx((1 + 1.35 / 2) / 2.35)
+    assert m6.rearm_wait("Fire Trap", LEAD[1:], 0.0, None, 0.0) == (1.0, 1.0, 0.0)  # (no rearm time given: as before)
+
+
+def test_the_rearm_time_in_a_map_pack_and_on_a_boss(on_a_map, monkeypatch):
+    from builder.search import bosses
+
+    trap, build = models.Skill("Fire Trap", group=1), FakeBuild(answers={"stats": {"AreaOfEffectRadius": 20}})
+    mods, notes = m6.trap_rearm(build, trap, {"ThrowsTrap"}, LEAD, {}, 0.0, None)
+    assert mods[0]["value"] == pytest.approx(100 * ((1 + 0.2) / 2 - 1), abs=1e-3)  # (a fight of 5 s: a fifth in time)
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    monkeypatch.setattr(bosses, "still_there", lambda stats, radius, delay: (0.6, f"{radius:g} m, {delay:g} s"))
+    mods, notes = m6.trap_rearm(build, trap, {"TriggeredByTrap"}, LEAD, {}, 0.0, None)
+    assert mods[0]["value"] == pytest.approx(-20.0) and "2 m, 4 s" in notes[0]["basis"]
+    assert m6.trap_rearm(build, models.Skill("Spark", group=1), {"Spell"}, LEAD, {}, 0.0, None) == ([], [])
+    assert m6.trap_rearm(build, trap, {"ThrowsTrap"}, [], {}, 0.0, None) == ([], [])
+
+
+def test_a_snare_trap_beside_a_melee_main(monkeypatch):
+    from builder.search import assumptions
+
+    monkeypatch.setattr(assumptions, "_skill_hits", lambda *a, **k: (0.25, {}))
+    build = FakeBuild(groups=[{"index": 1, "enabled": True, "skills": [{"name": "Boneshatter"}]},
+                              {"index": 2, "enabled": True, "skills": [{"name": "Fire Trap"}]}],
+                      equipped={"Weapon 2": SimpleNamespace(raw="Hook Trap\nSnares targets Hit")},
+                      ctx=SimpleNamespace(gems={"Fire Trap": {"skillTypes": ["ThrowsTrap"]}}))
+    main = models.Skill("Boneshatter", group=1, attack=True, melee=True)
+    mods, notes = m6.snared(build, main, [], {"CurrentShock": 25}, {})
+    assert mods[0]["value"] == pytest.approx(20 * (1 - math.exp(-1)) / 1.25, abs=1e-3)
+    assert m6.snared(build, models.Skill("Spark", group=1), [], {}, {}) == ([], [])
+    build.equipped = {}
+    assert m6.snared(build, main, [], {}, {}) == ([], [])
+
+
+def test_a_trap_weapons_spreading_ignites_are_read_on_maps():
+    from builder.preview import traps
+
+    (line,) = traps.TRAP_IMPLICITS_10["Brazier Trap"]
+    assert models.IGNITE_SPREAD.match(line).group(1) == "you inflict"
+
+
+# --- U94: Covenant of K'Tash on Kill ----------------------------------------------------------------------------------------------
+@BOTH
+def test_ktash_feeds_souls_only_where_something_dies(export, game):
+    export(game)
+    assert m6.ktash_on_kill(20, 0.67, 1.0, 15.0, 10.0, 0.0, 3000.0)[0] == []  # (a lone boss)
+    mods, how = m6.ktash_on_kill(20, 10 / 15, 1.0, 15.0, 10.0, 2.0, 3000.0)
+    shield = next(m for m in mods if m.get("name") == "EnergyShieldRecovery")
+    assert shield["value"] == pytest.approx(0.01 * 3000 * 2.0 * 10 / 15)
+    speed = next(m for m in mods if m.get("line") == "Minions have 1% increased Skill Speed")
+    assert 30 < speed["scale"] <= 50 and "kills a second" in how
+
+
+def test_ktash_souls_grow_with_kills_and_with_standing_in_it():
+    few, many = m6.ktash_souls(0.5, 1.0, 15.0, 10.0), m6.ktash_souls(4.0, 1.0, 15.0, 10.0)
+    assert 0 < few < many <= 50
+    assert m6.ktash_souls(4.0, 0.3, 15.0, 10.0) < many
+    assert m6.ktash_souls(4.0, 0.0, 15.0, 10.0) == 0.0 == m6.ktash_souls(0.0, 1.0, 15.0, 10.0)
+    assert m6.ktash_souls(100.0, 1.0, 10.0, 10.0) == pytest.approx(50, abs=1.0)  # (always on, a horde: the cap)
+
+
+def test_ktash_reads_no_shield_as_none():
+    mods, _ = m6.ktash_on_kill(20, 0.5, 1.0, 20.0, 10.0, 1.0, 0.0)
+    assert not [m for m in mods if m.get("name") == "EnergyShieldRecovery"] and mods
+
+
+def test_energy_shield_on_kill_is_income_where_something_dies():
+    from builder.search import recovery
+
+    income = recovery.Income()
+    recovery.on_kill(income, {"EnergyShieldOnKill": 20.0}, [], 1.5)
+    assert income.rates["EnergyShieldOnEventRecovery"] == pytest.approx(30.0)
+    lone = recovery.Income()
+    recovery.on_kill(lone, {"EnergyShieldOnKill": 20.0}, [], 0.0)
+    assert lone.rates["EnergyShieldOnEventRecovery"] == 0.0
+
+
+# --- U106: Haemorrhage ruptures other skills' Bleeding ------------------------------------------------------------------------------
+def gore_build(row, best=100.0, stats=None):
+    groups = [{"index": 1, "gems": [{"name": "Haemorrhage"}]}, {"index": 2, "gems": [{"name": "Rake"}]}]
+    seen = {"Speed": 2.0, "HitChance": 100.0, "BleedChancePerHit": 0.0, "MainHand.PhysicalHitAverage": 1000.0, **(stats or {})}
+    return FakeBuild(stats={"SkillDPS": [{"name": "Best Bleed DPS", "dps": best, "count": 1}]}, groups=groups, answers={
+        "stats": seen, "groups": {"groups": groups}, "useRates": {"rates": [row] if row else []},
+        "activeSkills": {"skills": [{"name": "Haemorrhage", "levelStats": {
+            "apply_ruptured_bleeding_as_%_of_physical_damage_dealt": 200.0}}]},
+        "setRates": {"sets": [{"label": "Normal Strikes", "AverageDamage": 1000.0}, {"label": "Explosion", "AverageDamage": 500.0}]}})
+
+
+RAKE = {"index": 2, "name": "Rake", "triggered": True, "speed": 0.5, "HitChance": 100.0, "BleedChancePerHit": 100.0, "BleedDPS": 100.0,
+        "BleedDuration": 5.0}
+
+
+def test_haemorrhage_ruptures_another_skills_bleeding():
+    from builder.preview import rupture
+
+    main = models.Skill("Haemorrhage", group=1, attack=True)
+    mods, notes = rupture.rupture_model(gore_build(RAKE), main)
+    # 0.5 Bleeds a second of 5 s and 100 DPS: 1.5 of each 2.5 were lost; each is drained by one Hit (500 of up to 2,667 damage)
+    assert notes[0]["entry"] == rupture.RUPTURE_ENTRY and notes[0]["value"] == f"{150 + 0.5 * 500:,.1f} DPS"
+    assert len(mods) == 2
+    mods, notes = rupture.rupture_model(gore_build(None), main)
+    assert mods == [] and notes[0]["value"] == 0 and "can't cause Bleeding" in notes[0]["basis"]
+    assert rupture.rupture_model(gore_build(RAKE), models.Skill("Rake", group=2, attack=True)) == ([], [])
+
+
+def test_the_rupture_limit_and_the_gore_explosions_hold():
+    from builder.preview import rupture
+
+    assert rupture.rupture_limit(200.0) == rupture.rupture_limit(400.0) == rupture.rupture_limit(0.0) == rupture.LIMIT
+    assert rupture.rupture_limit(220.0) == rupture.rupture_limit(420.0) == pytest.approx(rupture.LIMIT + 0.2)
+    many = rupture.explosions_a_second(2.0, 0.5, 5.0, 10_000.0, 100.0)  # (a big Bleed: every Hit finds it)
+    assert many == 2.0 and rupture.explosions_a_second(2.0, 0.5, 5.0, 100.0, 100.0) == pytest.approx(0.5)
+    assert rupture.explosions_a_second(2.0, 0.0, 5.0, 100.0, 100.0) == 0.0
+
+
+@BOTH
+def test_haemorrhage_cannot_bleed_in_the_exports(export, game):
+    from builder.preview import rupture
+
+    export(game)
+    assert live_stats.value("HaemorrhagePlayer", rupture.RUPTURE_STAT, -1) in (200, 400)

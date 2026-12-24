@@ -44,13 +44,22 @@ def _layouts(radius: float) -> tuple:
     return tuple(out)
 
 
+def uses_to_shock(monsters: int, chance: float) -> float:
+    """Uses until RIFT_NEEDS of the `monsters` one use hits are Shocked on average, `chance` each hit; inf when never."""
+    if monsters < RIFT_NEEDS or chance <= 0:
+        return math.inf
+    return float(next((k for k in range(1, 200) if monsters * (1 - (1 - min(chance, 1.0)) ** k) >= RIFT_NEEDS - 0.05), math.inf))
+
+
 def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: float, spread: tuple, boil: tuple,
-               again: bool = True) -> float:
+               again: bool = True, rift: tuple = ()) -> float:
     """Seconds one pack takes. `spread` (Contagion): (its DPS, s it lasts, radius m, more a spread, the most, s its cast
     takes, the main's own Chaos debuff's DPS and s, the main's Poison DPS and s, enemies a Poison spreads to); () without.
     `boil` (Blood Boil): (s between boils, more damage on a carrier, corrupted blood a boil as a share of the slain's Life,
     radius m, more area a boil, share of the Corrupted Blood dealt a boil); () without. `damage` 0: Contagion is the main. `again`: Contagion is cast
-    anew each time no monster carries one, not only on the pack's first."""
+    anew each time no monster carries one, not only on the pack's first. `rift` (Shocking Rift, once a pack): (the main's chance
+    to Shock a hit, s between pulses, each pulse's damage, radius m, the main's damage while the Shock it ate is gone, s of
+    that); () without."""
     full = [life * x for x in PACK_LIVES]
     left, n = list(full), len(full)
     alive = set(range(n))
@@ -58,6 +67,8 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
     boils, blood = [0] * n, [0.0] * n
     dps, lasts, reach, each, most, cast, own, own_s, poison, poison_s, copies = spread or (0.0,) * 11
     gap, carrier, share, burst, wider, seep = boil or (0.0,) * 6
+    chance, beat, pulses, room, calmer, calm_s = rift or (0.0, 0.0, (), 0.0, 1.0, 0.0)
+    opens, calm, beats, inside = math.inf, -1.0, [], set()
     t, start, batch = 0.0, math.inf, set()
     throw = (1.0 / uses if damage <= 0 else math.inf) if dps > 0 else math.inf
     pulse, first, thrown = (gap / 2 if gap > 0 else math.inf), -1, False
@@ -73,6 +84,8 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
             first = min(alive, key=weak)
             batch = {first, *[j for _, j in near[first] if j in alive][: targets - 1]}
             start = t + 1.0 / uses
+            if pulses and not inside:
+                opens = start + uses_to_shock(len(batch), chance) / uses
             if dps > 0 and (again or not thrown) and not any(times[i] for i in alive):  # Contagion on it first
                 throw, start, thrown = t + cast, start + cast, True
         rate = []
@@ -80,7 +93,7 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
             if i not in alive:
                 rate.append(0.0)
                 continue
-            r = damage if i in batch and t >= start - 1e-9 else 0.0
+            r = damage * (calmer if t < calm - 1e-9 else 1.0) if i in batch and t >= start - 1e-9 else 0.0
             if own > 0 and r <= 0 and debuff[i] > t + 1e-9:
                 r += own
             if venom_end[i] > t + 1e-9:
@@ -90,7 +103,8 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
             if boils[i]:
                 r = r * (1 + carrier) + (blood[i] * seep / gap if gap > 0 else 0.0)
             rate.append(r)
-        step = min(throw, pulse, start if start > t + 1e-9 else math.inf) - t
+        step = min(throw, pulse, start if start > t + 1e-9 else math.inf, opens, calm if calm > t + 1e-9 else math.inf,
+                   beats[0][0] if beats else math.inf) - t
         for i in alive:
             if rate[i] > 0:
                 step = min(step, blood[i] / rate[i] if blood[i] > 1e-6 else left[i] / rate[i],
@@ -102,9 +116,12 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
             return math.inf
         step = max(step, 0.0)
         t += step
+        struck = 0.0
+        while beats and beats[0][0] <= t + 1e-9:
+            struck += beats.pop(0)[1]
         dead = []
         for i in sorted(alive):
-            lost = rate[i] * step
+            lost = rate[i] * step + (struck if i in inside else 0.0)
             if blood[i] > 1e-6:
                 left[i] -= 2 * lost
                 blood[i] = max(blood[i] - lost, 0.0)
@@ -113,6 +130,10 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
             if left[i] <= 1e-6 * full[i]:
                 dead.append(i)
         alive.difference_update(dead)
+        if opens <= t + 1e-9:  # (the next hit finds three Shocked: the rift opens round the one it lands on)
+            opens, calm = math.inf, t + calm_s
+            inside = {first, *[j for metres, j in near[first] if metres <= room]}
+            beats = [(t + beat * (k + 1), d) for k, d in enumerate(pulses)]
         for i in dead:
             for metres, j in near[i]:
                 if j not in alive:
@@ -150,16 +171,17 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
 
 
 @functools.lru_cache(maxsize=512)
-def _pack_seconds(life: float, radius: float, damage: float, targets: float, uses: float, spread: tuple, boil: tuple) -> float:
+def _pack_seconds(life: float, radius: float, damage: float, targets: float, uses: float, spread: tuple, boil: tuple,
+                  rift: tuple = ()) -> float:
     low = int(math.floor(targets))
     part = targets - low
 
     def mean(with_it: tuple, again: bool) -> float:
         total = 0.0
         for near in _layouts(radius):
-            total += (1 - part) * _one_fight(near, life, damage, max(low, 1), uses, with_it, boil, again)
+            total += (1 - part) * _one_fight(near, life, damage, max(low, 1), uses, with_it, boil, again, rift)
             if part > 1e-6:
-                total += part * _one_fight(near, life, damage, low + 1, uses, with_it, boil, again)
+                total += part * _one_fight(near, life, damage, low + 1, uses, with_it, boil, again, rift)
         return total / LAYOUTS
 
     if not spread or damage <= 0:
@@ -168,13 +190,13 @@ def _pack_seconds(life: float, radius: float, damage: float, targets: float, use
 
 
 def pack_seconds(life: float, radius: float, damage: float, targets: float, uses: float, spread: tuple = (),
-                 boil: tuple = ()) -> float:
+                 boil: tuple = (), rift: tuple = ()) -> float:
     """Seconds a pack takes on average (see above): `life` a Normal monster's, `radius` the pack's in metres, `damage` the
     main's to each of the `targets` one use reaches, `uses` a second. Inputs held to 3 figures, so near builds share it."""
     def short(x):
         return tuple(map(short, x)) if isinstance(x, tuple) else float(f"{x:.3g}") if math.isfinite(x) else x
     return _pack_seconds(short(life), short(radius), short(max(damage, 0.0)), round(min(max(targets, 1.0), 8.0), 1),
-                         short(max(uses, 1e-3)), short(spread), short(boil))
+                         short(max(uses, 1e-3)), short(spread), short(boil), short(rift))
 
 
 def pack_credit(seconds: float, damage: float, targets: float, uses: float, reach: bool, room: float = 1.0
@@ -281,6 +303,45 @@ def boil_facts(build: Any, texts: list[str], names: set[str]) -> dict | None:
             "seep": read(BOIL_SET, "blood_boil_phys_damage_per_minute_%_corrupted_blood", BOIL_SEEP, level) / 6000}
 
 
+# --- U87: Electromagnetism's Shocking Rift (an UNDERCOUNT on a map) ---------------------------------------------------------
+# SupportShockingRiftPlayer, 27491293 and 27643583 alike: "On Hitting an enemy where there are at least 3 Shocked or
+# Electrocuted enemies within 4 metres that are not already in a Shocking Rift, Supported Skills Consume Shock of all enemies
+# within 4 metres to Trigger the Matching Shocking Rift skill". The rift: 5 pulses 0.85 s apart, 25% faster for each Shock eaten,
+# 20% more damage each pulse, the last with its own stat set (twice the base as a spell, 131% against 58% of weapon damage as an
+# attack; the 20% a pulse on it too), 2 m, pulling in what stands within 2.5 m, Limit 3 (poe2db's Electromagnetism, read 24 Dec:
+# the same numbers, both radii named). PoB gives it castTime 0, so no uses: 0 DPS. A pack is the three enemies; the boss with
+# adds almost never is (JEWEL16's models.shocking_rift_trigger_bound). RIFT_CALM: an enemy whose Shock was Consumed can't be
+# Shocked for 1 s (R93-30).
+RIFT, RIFT_SET, RIFT_ENTRY = "Shocking Rift", "TriggeredShockingRiftPlayer", "model-missing6-shocking-rift"
+RIFT_NEAR, RIFT_NEEDS, RIFT_CALM = 4.0, 3, 1.0
+RIFT_PULSES, RIFT_GAP, RIFT_MORE, RIFT_FASTER, RIFT_PULL = 5.0, 850.0, 20.0, 25.0, 25.0
+
+
+def rift_facts(build: Any, main: Any) -> dict | None:
+    """The rift the main skill opens: {"pulses": each one's damage, "gap" s, "radius" m it pulls in}; None when Electromagnetism doesn't
+    support the main skill (a side skill's rift isn't counted: an undercount) or its hit isn't read."""
+    from builder.search import models
+    from builder.search.models import number
+
+    group = next((g for g in build.groups() if main is not None and g.get("index") == main.group and g.get("enabled", True)), {})
+    skills = group.get("skills") or []
+    if not any(s.get("name") == RIFT for s in skills):
+        return None
+    at = models.split_variant(skills, RIFT, bool(main.attack))
+    sets = build.call("setRates", index=main.group, active=at)["sets"] or []
+    hits = sorted(h for s in sets if (h := number(s.get("AverageDamage"))) > 0)
+    if not hits:
+        return None
+    read = live_stats.value
+    n = int(read(RIFT_SET, "shocking_rift_number_of_pulses", RIFT_PULSES))
+    more = read(RIFT_SET, "shocking_rift_damage_+%_final_per_pulse_performed", RIFT_MORE) / 100
+    quick = 1 + RIFT_NEEDS * read(RIFT_SET, "shocking_rift_speed_+%_per_shock_consumed", RIFT_FASTER) / 100
+    pulses = [(hits[-1] if k == n - 1 else hits[0]) * (1 + more * k) for k in range(n)]
+    metres = max((number(s.get("AreaOfEffectRadiusSecondary")) for s in sets), default=0.0)
+    return {"pulses": pulses, "gap": read(RIFT_SET, "shocking_rift_pulse_interval_ms", RIFT_GAP) / 1000 / quick,
+            "radius": (metres or read(RIFT_SET, "active_skill_base_secondary_area_of_effect_radius", RIFT_PULL)) / 10}
+
+
 def clears(build: Any) -> bool:
     """Whether the build is scored on map packs at all: a mapping request, or one that weighs a boss and clearing."""
     from builder.request.schema import Objective as Goal
@@ -301,11 +362,13 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
         return 0.0, []
     plague = None if CONTAGION_ENTRY in forbidden or CONTAGION not in names else contagion_facts(build, main)
     boil = None if BOIL_ENTRY in forbidden else boil_facts(build, texts, names)
-    if plague is None and boil is None:
+    rift = None if RIFT_ENTRY in forbidden or RIFT not in names else rift_facts(build, main)
+    if plague is None and boil is None and rift is None:
         return 0.0, []
     fields = [p + f for p in ("", "Minion.") for f in (*packs.KILL_FIELDS, *objective.CLEAR_PARTS)]
     stats = {**build.call("stats", fields=[*dict.fromkeys(fields), "EffectiveMovementSpeedMod", packs.USE_SHARE, "TotalDot",
-                                           "Duration", "PoisonDPS", "PoisonDuration"]), "LedgerCondChains": chains}
+                                           "Duration", "PoisonDPS", "PoisonDuration", "ShockChancePerHit", "CurrentShock"]),
+             "LedgerCondChains": chains}
     damage = objective.main_dps(stats)
     got = objective.clear_estimate(stats, damage)
     minion = objective.per_second(stats, "Minion.") > objective.per_second(stats)
@@ -328,17 +391,19 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
                   0.0 if plague["triggered"] else plague["cast"], carried, carried_s, poison,
                   number(stats.get("PoisonDuration")) or 4.0, plague["poisons"])
     boiled = (boil["every"], boil["more"], boil["life"], boil["radius"], boil["area"], boil["seep"]) if boil else ()
+    opened = ((min(number(stats.get("ShockChancePerHit")), 100.0) / 100, rift["gap"], tuple(rift["pulses"]), rift["radius"],
+               1 / (1 + max(number(stats.get("CurrentShock")), 0.0) / 100), RIFT_CALM) if rift and not minion else ())
     hit = 0.0 if own_main else damage
     score = size / targets * (objective.MONSTER_LIFE / damage + 1 / uses)  # the clear score's own fight now
 
-    def fight(a, b) -> float:
+    def fight(a, b, c=()) -> float:
         """The score's fight with these: its own x how much shorter the played pack gets."""
         if own_main:  # (one cast one monster: the score's area reach means nothing for it, so the played pack stands)
-            return pack_seconds(life, radius, 0.0, 1.0, uses, a, b)
+            return pack_seconds(life, radius, 0.0, 1.0, uses, a, b, c)
         plain = pack_seconds(life, radius, hit, targets, uses)
-        return score * min(pack_seconds(life, radius, hit, targets, uses, a, b) / plain, 1.0) if plain > 0 else score
+        return score * min(pack_seconds(life, radius, hit, targets, uses, a, b, c) / plain, 1.0) if plain > 0 else score
 
-    seconds = fight(spread, boiled)
+    seconds = fight(spread, boiled, opened)
     in_score = damage + (plague["dps"] if plague and plague["full"] and not own_main and getattr(
         getattr(build, "objective", None), "full", False) else 0.0)
     area = 1 + (size - 1) * (max(number(stats.get("AreaOfEffectRadius")), 0.0) / objective.PACK_RADIUS) ** 2
@@ -346,8 +411,8 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
     extra, more, reached = pack_credit(seconds, in_score, targets, uses, bool(plague) and not minion, room)
     notes = []
     if plague:
-        bare = pack_seconds(life, radius, 0.0, 1.0, uses, (*spread[:2], 0.0, *spread[3:])) if own_main else fight((), boiled)
-        with_it = fight(spread, ())
+        bare = pack_seconds(life, radius, 0.0, 1.0, uses, (*spread[:2], 0.0, *spread[3:])) if own_main else fight((), boiled, opened)
+        with_it = fight(spread, (), opened)
         bits = [f"{carried:,.0f} DPS of {main.name}'s own debuff" if carried > 0 else "",
                 f"your Poisons ({poison:,.0f} DPS, to {plague['poisons']:g} monsters)" if poison > 0 else ""]
         notes.append({
@@ -363,7 +428,7 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
             "play": (f"Put Contagion on a weak monster in the middle of the pack and kill it: a pack takes {with_it:.2f} s. "
                      f"Without the spread: {bare:.2f} s.")})
     if boil:
-        without = fight(spread, ())
+        without = fight(spread, (), opened)
         notes.append({
             "label": "Blood Boil: map monsters carry boils and burst*",
             "value": f"a pack in {seconds:.2f} s, not {without:.2f}", "confidence": "LOW-MEDIUM", "entry": BOIL_ENTRY,
@@ -372,13 +437,28 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
                       f"worth {boil['life']:.0%} of its Life. Played death by death on the clear score's pack (LOW: every monster "
                       "taken as inside your Presence). A Unique boss never gets one (the game's own text), so 0 there"),
             "play": f"Stand so the whole pack is in your Presence: a pack takes {seconds:.2f} s, {without:.2f} s without the boils"})
+    if rift:
+        without, needs = fight(spread, boiled), uses_to_shock(int(math.ceil(targets)), opened[0] if opened else 0.0)
+        gives = seconds < without * (1 - 1e-6)
+        notes.append({
+            "label": "Shocking Rift: a map pack is three Shocked enemies*",
+            "value": f"a pack in {seconds:.2f} s, not {without:.2f}" if gives else "no faster", "confidence": "LOW", "entry": RIFT_ENTRY,
+            "basis": ((f"{main.name} reaches {targets:.1f} monsters a use, {opened[0] if opened else 0:.0%} to Shock each: "
+                       + (f"three are Shocked after {needs:.0f} use{'s' if needs != 1 else ''} and the next hit opens the rift"
+                          if needs < math.inf else "never three Shocked at once by its own hits, so no rift"))
+                      + f". {len(rift['pulses'])} pulses {rift['gap']:.2f} s apart ({RIFT_NEEDS:g} Shocks eaten) of "
+                      f"{', '.join(f'{d:,.0f}' for d in rift['pulses'])} on what stood within {rift['radius']:.1f} m (pulled in); {main.name}'s "
+                      f"own bonus from the eaten Shock is gone for {RIFT_CALM:g} s. LOW: one rift a pack, Electrocuted "
+                      "monsters not counted (undercounts)"),
+            "play": (f"Hit the middle of the pack with {main.name}: {seconds:.2f} s a pack, {without:.2f} s without Electromagnetism."
+                     if gives else "Electromagnetism does nothing for clearing here.")})
     if more > 0 and notes:
         notes[0][objective.CLEAR_ADDED_NOTE] = more
     return extra, notes
 
 
 def beside_a_boss(build: Any, main: Any, stats: dict, names: set[str], near: Any, boss_reach: float, add_life: float,
-                  forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+                  forbidden=frozenset(), boss: str = "") -> tuple[list[dict], list[dict]]:
     """(mods, notes) with a boss's adds: Contagion put on an add that dies beside the boss comes back at double damage; a
     boiled add bursts on the boss. `near(metres)`: (adds killed a second within that of the boss's centre, _, how);
     `boss_reach`: the boss's own radius in metres."""
@@ -425,6 +505,20 @@ def beside_a_boss(build: Any, main: Any, stats: dict, names: set[str], near: Any
                       f"Corrupted Blood on what stands within {metres:.1f} m; {rate:.3f} such adds a second ({how}): each point "
                       f"doubles a point of your damage, +{gain:,.1f} DPS"),
             "play": f"Kill the adds next to the boss: +{gain:,.1f} DPS; away from it 0. The longer an add lives, the more boils"})
+    rift = rift_facts(build, main) if RIFT in names and RIFT_ENTRY not in forbidden else None
+    if rift:
+        rate, how = models.shocking_rift_trigger_bound(boss, RIFT_NEAR, RIFT_NEEDS)
+        gain = rate * sum(rift["pulses"])
+        if gain > 0:
+            mods.append(models.added_input("ShockingRift", gain))
+        notes.append({
+            "label": "Shocking Rift: three Shocked enemies with the boss*", "value": f"{gain:,.1f} DPS", "confidence": "LOW",
+            "entry": RIFT_ENTRY,
+            "basis": (f"it opens on a hit with {RIFT_NEEDS:g} Shocked or Electrocuted enemies within {RIFT_NEAR:g} m: {how} (every "
+                      f"add taken as Shocked: the most it can be). {sum(rift['pulses']):,.0f} damage a rift. It also eats the boss's "
+                      "Shock (not charged, at this rate it moves nothing)"),
+            "play": (f"Shock the adds beside the boss too: +{gain:,.1f} DPS, without them 0." if gain > 0 else
+                     "Electromagnetism does nothing in this fight: it needs three Shocked enemies close together.")})
     return mods, notes
 
 
@@ -539,3 +633,963 @@ def cannon(main: Any, skills: list, summoner: Any, row: dict, fires: dict[str, d
         "play": (f"Raise it again as soon as it is ready ({cooldown:.1f} s)" if share < 1 - 1e-9 else
                  f"Raise it again as it expires (each {lasts:.1f} s)")
                 + ". A grenade with a short cooldown in it brings it back sooner."}]
+
+
+# --- U91: a Marked monster that dies ---------------------------------------------------------------------------------------
+# Two Marks Activate on the death of what carries them: Bloodhound's Mark ("or when they are killed if they suffered enough
+# Blood Loss", hunters_mark_%_of_max_threshold_to_trigger_explosion_on_death 5) sets off its Blood Explosion (2.6 m), and
+# Predator's Mark summons one wolf (the second is a Unique's: skill_cross_slash_triggered_summon_+_wolves_if_unique 1). On a
+# lone boss that never helps (its death ends the fight). With adds you Mark one of each wave, on a map one monster of each
+# pack: the lower reading, one cast each (LOW). An enemy carries one Mark, and each kind of Mark sits on one enemy
+# (number_of_marks_allowed_per_type 1), so putting the boss's own Mark on an add costs a second cast to put it back, unless
+# "Mark Skills have +N to Limit"; a second KIND of Mark can stay on the adds.
+BLOODHOUND, PREDATOR, SNIPER = "Bloodhound's Mark", "Predator's Mark", "Sniper's Mark"
+DEATH_MARK_ENTRY = "model-missing6-marked-deaths"
+EXPLOSION_SET, EXPLOSION_RADIUS = "BloodhoundsMarkExplosionPlayer", 2.6
+
+
+def mark_field(build: Any, stats: dict, boss: str, boss_reach: float = 0.0, forbidden=frozenset()) -> dict:
+    """missing4.mark_adds' answer (the adds' waves, or the map's packs) with what a Marked death needs: {"dps": the main
+    skill's, "entries": {PoB's Full DPS entry: its DPS}, "blast": (adds killed a second where a Blood Explosion reaches the
+    boss, how), "deaths": whether they count}."""
+    from builder.search import bosses, missing4, objective
+
+    out = missing4.mark_adds(build, stats)
+    seen = {**(getattr(build, "stats", None) or {}), **(getattr(build, "boss_stats", None) or {})}
+    radius = live_stats.value(EXPLOSION_SET, "active_skill_base_area_of_effect_radius", 10 * EXPLOSION_RADIUS) / 10
+    near = (0.0, "") if out.get("map") else bosses.adds_near(boss, radius + boss_reach)
+    entries: dict[str, float] = {}
+    for e in seen.get("SkillDPS") or []:
+        entries[e.get("name")] = entries.get(e.get("name"), 0.0) + float(e.get("dps") or 0) * float(e.get("count") or 1)
+    return {**out, "dps": objective.main_dps(seen), "entries": entries, "blast": (near[0], near[-1]),
+            "deaths": rules10.on() and DEATH_MARK_ENTRY not in forbidden}
+
+
+def marked_deaths(field: dict | None, extra: int = 0, on_boss: bool = True) -> dict | None:
+    """{"rate": Marked monsters dying a second, "casts": the Mark casts a second that takes beside the boss's own, "map",
+    "every": s between two, "how"}; None with nothing to Mark but the boss. `extra`: "+N to Limit"; `on_boss`: whether this
+    Mark also sits on the boss."""
+    if not field or not field.get("deaths"):
+        return None
+    if field.get("map"):
+        cycle = field.get("cycle") or 0.0
+        if cycle <= 0:
+            return None
+        return {"rate": 1 / cycle, "casts": 1 / cycle, "map": True, "every": cycle,
+                "how": f"one monster of each pack Marked and killed, a pack each {cycle:.1f} s"}
+    rate, parts = 0.0, []
+    for gap, _wave, share, _life, what in field.get("waves") or []:
+        if gap > 0 and share > 0:
+            rate += share / gap
+            parts.append(f"{what} each {gap:g} s")
+    if rate <= 0:
+        return None
+    casts = rate * (1 if extra > 0 or not on_boss else 2)
+    return {"rate": rate, "casts": casts, "map": False, "every": 1 / rate,
+            "how": f"one add of each wave Marked and killed ({'; '.join(parts)})"}
+
+
+def blood_on_deaths(field: dict | None, extra: int, on_boss: bool, bleeds: bool, more: float, cast: float) -> dict | None:
+    """What Bloodhound's Mark's Blood Explosion gives where a Marked monster dies: {"acts": explosions a second that hit
+    something worth it, "casts", "map", "every", "basis", "play"}; "acts" 0 where the casts cost more. `more`: the
+    explosion's own multiplier, `cast`: s a cast takes, `bleeds`: whether the build causes Blood Loss at all."""
+    got = marked_deaths(field, extra, on_boss)
+    if got is None:
+        return None
+    if not bleeds:
+        return {**got, "acts": 0.0, "casts": 0.0, "basis": "no Blood Loss from the build, so a Marked death sets nothing off",
+                "play": ""}
+    if got["map"]:
+        size, damage = field.get("size") or 0.0, field.get("per_hit") or 0.0
+        if size <= 1 or damage <= 0:
+            return None
+        return {**got, "acts": got["rate"], "basis": f"on a map: {got['how']}, its Blood Explosion on the rest of the pack* (LOW)",
+                "play": f"While clearing, put {BLOODHOUND} on a monster in the middle of the pack and kill it first."}
+    rate = min(got["rate"], field["blast"][0])
+    each = field["entries"].get("Blood Explosion", 0.0) * more
+    gain, cost = rate * each, got["casts"] * rate / got["rate"] * cast * field["dps"]
+    if rate <= 0 or gain <= cost:
+        why = (f"no add dies close enough to the boss ({field['blast'][1]})" if rate <= 0 else
+               f"an explosion's {each:,.0f} is less than its casts cost ({cost / rate:,.0f})")
+        return {**got, "acts": 0.0, "casts": 0.0, "basis": f"with adds: not worth Marking one, {why}", "play": ""}
+    return {**got, "acts": rate, "casts": got["casts"] * rate / got["rate"],
+            "basis": f"with adds: {got['how']}, those within reach of the boss ({field['blast'][1]}): {rate:.3f} explosions a second",
+            "play": f"When adds come, put {BLOODHOUND} on one next to the boss and kill it: +{gain - cost:,.0f} DPS; without it 0."}
+
+
+def wolves_on_deaths(field: dict | None, extra: int, on_boss: bool, cast: float, wolf: float) -> dict | None:
+    """marked_deaths for Predator's Mark: {"rate": wolves summoned a second, "casts", "map", "how"}, None where Marking the
+    adds costs more than the wolves give. `wolf`: the DPS one more wolf adds (its own hits + 3% damage taken)."""
+    got = marked_deaths(field, extra, on_boss)
+    if got is None or got["map"]:
+        return got
+    # (a wolf stays until it is killed: worth at least the wait for the next one)
+    if wolf * got["every"] <= got["casts"] * got["every"] * cast * field["dps"]:
+        return None
+    return got
+
+
+def others_to_mark(build: Any) -> bool:
+    """Whether the fight brings anything to Mark beside the boss: adds that die, or a map's packs."""
+    from builder.search import bosses, packs
+
+    if not rules10.on():
+        return False
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    return packs.is_mapping_build(build) or bool(getattr(bosses.PRESETS.get(boss), "kills", ()))
+
+
+# --- U55 + U38: the monsters Dominate raises --------------------------------------------------------------------------------
+# DominatePlayer (Dominion of Blood, Blood Mage): "Curse all targets in an area after a short delay, summoning any slain
+# monsters under your control for a short duration": 1.5 s delay, 3.1 m at gem level 20, 15 s (base_secondary_skill_effect_
+# duration), at 50% of their damage (base_dominate_minion_damage_%_to_apply), at most 12
+# (base_number_of_dominated_spectres_allowed), and the hidden active_skill_hidden_minion_damage_+%_final 25 on top
+# (SummonDominatedSpectrePlayer; the fix the bridge gives Spectres and tamed beasts names those two). The same on games
+# 27491293 and 27643583. PoB lists the skill with no monster in it, so it deals nothing there. One raised monster is read as a
+# Normal one of the area's level: PoB's ally damage table a hit, a hit each packs.MONSTER_HIT_EVERY s, against the enemy's
+# Armour. Not read: your Minion damage lines, Magic and Rare monsters' extra damage (both undercounts), monsters that can't be
+# Dominated, their walk to the next target (LOW).
+DOMINATE_SET, DOMINATED_SET = "DominatePlayer", "SummonDominatedSpectrePlayer"
+DOMINATE_ENTRY = "model-missing6-dominated-monsters"
+DOMINATED_MOST, DOMINATED_SECONDS, DOMINATED_SHARE, DOMINATED_HIDDEN = 12.0, 15.0, 50.0, 25.0
+DOMINATE_WAIT, DOMINATE_RADIUS = 1.5, 3.1
+
+
+def dominated_dps(level: float, armour: float) -> float:
+    """One raised monster's DPS against `armour`: half a Normal ally's of `level`, x1.25."""
+    from builder.pob import data10
+    from builder.search import packs
+
+    table = packs._table(str(data10.pob_data_file("Misc.lua")), "monsterAllyDamageTable")
+    if not table:
+        return 0.0
+    hit = (table[int(min(max(round(level), 1), len(table))) - 1]
+           * live_stats.value(DOMINATE_SET, "base_dominate_minion_damage_%_to_apply", DOMINATED_SHARE) / 100
+           * (1 + live_stats.value(DOMINATED_SET, "active_skill_hidden_minion_damage_+%_final", DOMINATED_HIDDEN) / 100))
+    return hit * hit * 10 / (hit * 10 + max(armour, 0.0)) / packs.MONSTER_HIT_EVERY if hit > 0 else 0.0
+
+
+def dominated(raised: float, each: float, casts: float, cast: float, dps: float) -> tuple[float, float, float]:
+    """(monsters fighting for you on average, their DPS, the share of your time the casts take) for `raised` Cursed monsters
+    slain a second and `casts` a second made for them alone; all 0 where the casts cost more than they give."""
+    up = min(raised * live_stats.value(DOMINATE_SET, "base_secondary_skill_effect_duration", 1000 * DOMINATED_SECONDS) / 1000,
+             live_stats.value(DOMINATED_SET, "base_number_of_dominated_spectres_allowed", DOMINATED_MOST))
+    cost = min(casts * cast, 1.0)
+    return (up, up * each, cost) if up * each > cost * dps else (0.0, 0.0, 0.0)
+
+
+def dominated_for(build: Any, main: Any, stats: dict, on_boss: bool, cast: float, forbidden=frozenset()
+                  ) -> tuple[list[dict], dict | None, float]:
+    """(mods, note, DPS to add) of Dominate's raised monsters. `on_boss`: whether the build already keeps its Curse on the
+    boss (then the adds that die beside the boss die Cursed for no more casts)."""
+    from builder.search import bosses, models, objective, packs
+    from builder.search.models import number
+
+    if not rules10.on() or DOMINATE_ENTRY in forbidden or main is None:
+        return [], None, 0.0
+    seen = {**stats, **(getattr(build, "boss_stats", None) or {})}
+    dps = objective.main_dps({**seen, **(getattr(build, "stats", None) or {})})
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    metres = live_stats.value(DOMINATE_SET, "active_skill_base_area_of_effect_radius", 10 * DOMINATE_RADIUS, 20) / 10
+    if packs.is_mapping_build(build):
+        from builder.search import recovery
+
+        level = number(seen.get(recovery.MAPPING_KEY))
+        kills = packs.kill_stats(build)
+        fight, cycle = number(kills.get("_map_fight")), number(kills.get("_map_fight")) + number(kills.get("_map_travel"))
+        if fight <= 0:
+            return [], None, 0.0
+        caught = min((metres / (objective.PACK_RADIUS / 10)) ** 2, 1.0) * max(1 - DOMINATE_WAIT / fight, 0.0)
+        raised, casts = number(kills.get(bosses.KILLS_STAT)) * caught, 1 / cycle
+        armour = number((packs.map_enemy_config(level, seen.get(packs.JUICE_KEY)) or {}).get("enemyArmour"))
+        how = (f"one cast a pack (each {cycle:.1f} s): {caught:.0%} of the pack is in its {metres:.1f} m and still alive after "
+               f"the {DOMINATE_WAIT:g} s delay")
+    else:
+        level = 82.0
+        raised, _, near = bosses.adds_near(boss, metres + bosses.hit_radius({"_boss": boss})[0])
+        casts = 0.0 if on_boss else sum(k.share / k.every for k in bosses.PRESETS[boss].kills if k.every > 0)
+        armour = number(bosses.defence_vars(boss).get("enemyArmour"))
+        how = (f"the adds that die within its {metres:.1f} m of the boss ({near})"
+               + (", Cursed by the casts you make for the boss" if on_boss else ", at one cast a wave"))
+    each = dominated_dps(level, armour)
+    up, gain, cost = dominated(raised, each, casts, cast, dps)
+    if raised <= 0:
+        return [], {"label": "Dominate: the monsters it raises*", "value": 0, "confidence": "MEDIUM", "entry": DOMINATE_ENTRY,
+                    "basis": f"none: {how} (a boss that dies ends the fight)"}, 0.0
+    note = {
+        "label": "Dominate: the monsters it raises*", "value": f"{gain:,.0f} DPS", "confidence": "LOW", "entry": DOMINATE_ENTRY,
+        "basis": (f"{how}: {raised:.3f} Cursed monsters slain a second, each yours for {DOMINATED_SECONDS:g} s (at most "
+                  f"{DOMINATED_MOST:g}): {up:.1f} on average, {each:,.0f} DPS each (a Normal monster of level {level:.0f} at half "
+                  f"damage x1.25, against {armour:,.0f} Armour)"
+                  + (f"; the casts take {cost:.1%} of your time" if cost > 0 else "")
+                  + ("" if gain > 0 else "; the casts would cost more than they give, so not done")
+                  + ". Your Minion damage isn't read (an undercount)"),
+        "play": (f"Cast Dominate on {'each pack' if packs.is_mapping_build(build) else 'the boss as its adds come close'} and kill "
+                 f"what it Curses: +{gain:,.0f} DPS, without it 0." if gain > 0 else "")}
+    mods = [{**models.raw_mod("DPS", "MORE", -100 * cost, main.name), models.PLAYER_TIME_KEY: "Dominate casts"}] if cost > 0 else []
+    return mods, note, gain
+
+
+# --- U53: Idle Hands' Puppets ------------------------------------------------------------------------------------------------
+# IdleHandsPlayer (the unique gloves' granted skill): "periodically creating Puppets of yourself to cast one of your Spells from
+# your first valid Weapon Set. For each different Spell your Puppets cast, you gain increased Skill Speed. Puppets can only cast
+# damaging, non-Channelling, non-Buff Spells you could cast that have no cooldown". It is Align Fate's machine (the same stats:
+# base_cooldown_modifiable_repeat_interval_ms, spellflux_frequency_+%_final_per_socketed_valid_spell) with its own numbers: a
+# Puppet each 16 s at gem level 1, 14.1 s at 20, 20% more often a Spell, no Empower; and 3% increased Skill Speed for each
+# different Spell cast in the past 20 s (poe2db's Idle_Hands, read 24 Dec: 3% in both texts, 4% in its buff template row; the
+# files' 3 is used; the gloves grant level 8: 15.3 s). Which Spell a Puppet picks (at random) and whose damage it uses (yours) are Align
+# Fate's readings (models.align_fate_model, R49-8: LOW). It pays on a lone boss, with adds and on a map alike.
+IDLE_HANDS, IDLE_SET, IDLE_ENTRY = "Idle Hands", "IdleHandsPlayer", "model-missing6-idle-hands"
+IDLE_INTERVAL, IDLE_PER_SPELL, IDLE_SPEED, IDLE_WINDOW = 14100.0, 20.0, 3.0, 20.0
+IDLE_SPEED_STAT = "skill_speed_+%_from_idle_hands_per_number_of_different_spells_used_in_last_x_seconds_by_clone"
+IDLE_WINDOW_STAT = "gain_idle_hands_per_number_of_different_spells_used_in_last_x_seconds_by_clone"
+
+
+def copies_cast(search: Any, build: Any, main: Any, found: list, owner: str) -> tuple[list[str], dict, dict[str, float], float]:
+    """(the Spells `owner`'s copies of you may cast, `owner`'s level stats, each other Spell's hit, its cooldown recovery): a
+    Spell that isn't triggered, Channelling, a Buff or on a cooldown. Shared by Align Fate and Idle Hands (their texts agree)."""
+    from builder.search.context import skill_types_of
+    from builder.search.models import number
+
+    def can(s: Any) -> bool:
+        return (s.spell and not s.triggered and not s.cooldown and s.group is not None and s.name != owner
+                and not set(skill_types_of(build.ctx, s.name)) & {"Channel", "Buff", "Cooldown"})
+    valid = sorted({s.name for s in found if can(s)})
+    level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[owner])["skills"]
+                  if x["name"] == owner), {})
+    hits: dict[str, float] = {}
+    for spell in found:
+        if spell.name in valid and spell.name != main.name and spell.name not in hits:
+            spot = (search.skill_spot(spell.group, spell.name) or (None, 1))[1]
+            sets = build.call("setRates", index=spell.group, active=spot)["sets"]
+            got = next((x for x in sets if x.get("label") == spell.stat_set), sets[0] if sets else {})
+            hits[spell.name] = number(got.get("AverageDamage"))
+    return valid, level, hits, next(s for s in found if s.name == owner).cooldown_recovery or 1.0
+
+
+def different_spells(spells: int, casts: float) -> float:
+    """How many different Spells `casts` random picks among `spells` hold on average."""
+    return min(spells * (1 - (1 - 1 / spells) ** casts), casts) if spells > 0 and casts > 0 else 0.0
+
+
+def idle_hands(main: Any, valid: list[str], level: dict, speed: float, hits: dict[str, float], recovery: float = 1.0,
+               forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of Idle Hands' Puppets: [the main Spell's free casts, a MORE that is also uses], each other Spell's free
+    casts, then the Skill Speed."""
+    from builder.search import models
+    from builder.search.models import number
+
+    if not rules10.on() or IDLE_ENTRY in forbidden or main is None:
+        return [], []
+    label, n = "Idle Hands: your Puppets*", len(valid)
+    if n == 0:
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": IDLE_ENTRY,
+                     "basis": "Puppets cast only damaging, non-Channelling, non-Buff Spells with no cooldown; the build has none",
+                     "play": "Idle Hands needs a damaging Spell with no cooldown in the build to do anything."}]
+    level = {models.ALIGN_INTERVAL_STAT: live_stats.value(IDLE_SET, models.ALIGN_INTERVAL_STAT, IDLE_INTERVAL, 20),
+             models.ALIGN_PER_SPELL_STAT: live_stats.value(IDLE_SET, models.ALIGN_PER_SPELL_STAT, IDLE_PER_SPELL),
+             **{k: v for k, v in level.items() if number(v)}}
+    rate, interval = models.align_fate_rate(level, n, recovery)
+    each = rate / n
+    window = live_stats.value(IDLE_SET, IDLE_WINDOW_STAT, IDLE_WINDOW)
+    kinds = different_spells(n, window * rate)
+    quick = kinds * live_stats.value(IDLE_SET, IDLE_SPEED_STAT, IDLE_SPEED)
+    mods, parts, added = [], [], 0.0
+    own = bool(main.spell and main.name in valid and speed > 0)
+    if own:
+        mods.append({**models.raw_mod("DPS", "MORE", 100 * each / speed, main.name, tag=IDLE_ENTRY),
+                     models.USES_RAISE: 1 + each / speed})
+        parts.append(f"{main.name}: {each:.3f} free casts a second beside your {speed:.2f} (x{1 + each / speed:.3f})")
+    for name in valid:
+        if own and name == main.name:
+            continue
+        dps = each * number(hits.get(name))
+        parts.append(f"{name}: {each:.3f} a second x its {number(hits.get(name)):,.0f} hit = {dps:,.0f} DPS" if dps > 0 else
+                     f"{name}: its hit not read, 0")
+        if dps > 0:
+            added += dps
+            mods.append(models.added_input(f"IdleHands{re.sub(r'[^A-Za-z]', '', name)}", dps))
+    mods.append(models.line("1% increased Skill Speed", quick))
+    return mods, [{
+        "label": label, "confidence": "LOW", "entry": IDLE_ENTRY,
+        "value": ((f"x{1 + each / speed:.3f} + " if own else "") + (f"{added:,.0f} DPS + " if added else "")
+                  + f"{quick:.1f}% Skill Speed"),
+        "basis": (f"a Puppet every {interval:.1f} s ({n} Spell{'s' if n != 1 else ''} it may cast: {', '.join(valid)}; Cooldown "
+                  f"Recovery Rate x{recovery:.2f}), casting one of them at random at your damage (both LOW). " + "; ".join(parts)
+                  + f". {kinds:.2f} different Spells in the past {window:g} s: {quick:.1f}% increased Skill Speed. PoB counts "
+                  "none of it"),
+        "play": ("Nothing to press: keep your damaging Spells without a cooldown socketed in your first weapon set. Each different "
+                 "one the Puppets cast speeds you up.")}]
+
+
+# --- U90: four skills that give something for a kill -------------------------------------------------------------------------
+# All four numbers are the same on 27491293 and 27643583, and on poe2db's pages (read 24 Dec). Monster Power (KeywordPopups 84):
+# a Normal 1, a Magic 2, a Rare 5.
+POWER = {"Normal": 1.0, "Magic": 2.0, "Rare": 5.0}
+
+
+def mean_power(stats: dict | None) -> float:
+    """An average map monster's Power at the request's juice."""
+    from builder.search import packs
+
+    shares = packs.mix(stats)[0]
+    return sum(shares[k] * POWER[k] for k in POWER)
+
+
+# Guillotine (Apron of Emiran): "5% chance per enemy Power to gain Executioner for 20 seconds on Killing Blow". Executioner:
+# 100% increased Culling Strike Threshold and 100% increased Damage with Hits against Enemies on Low Life (KeywordPopups 1071).
+# The blade falls 2.5 s after the use, 2.2 m round, each 10 s; the chance isn't a Surpassing one. mecha2.executioner_mods has the
+# buff held by Myris Uxor; nothing read this skill's. A boss that dies ends the fight, so there only its adds count.
+GUILLOTINE, GUILLOTINE_SET, GUILLOTINE_ENTRY = "Guillotine", "GuillotineDropPlayer", "model-missing6-guillotine-executioner"
+GUILLOTINE_CHANCE, GUILLOTINE_FALL, GUILLOTINE_RADIUS, EXECUTIONER_SECONDS = 5.0, 2500.0, 22.0, 20.0
+
+
+def executioner_up(kills: float, power: float, chance: float) -> float:
+    """The share of the time Executioner is up at `kills` Killing Blows a second on enemies of mean `power`."""
+    return 1 - math.exp(-max(kills, 0.0) * min(chance * power, 1.0) * EXECUTIONER_SECONDS)
+
+
+def guillotine_executioner(build: Any, main: Any, stats: dict, texts: list[str], uses: float, how: str, blow: float,
+                           forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the Executioner a Guillotine's kills give; `uses` a second, `blow` its hit."""
+    from builder.search import bosses, mecha2, models, objective, packs
+    from builder.search.models import number
+
+    build.kill_executioner = 0.0  # (Search.weigh_life: Low Life is weighed while this is above 0)
+    if not rules10.on() or GUILLOTINE_ENTRY in forbidden or any(mecha2.EXECUTIONER_LINE.search(t) for t in texts):
+        return [], []
+    level = _level(build, GUILLOTINE)
+    metres = live_stats.value(GUILLOTINE_SET, "active_skill_base_area_of_effect_radius", GUILLOTINE_RADIUS, level) / 10
+    fall = live_stats.value(GUILLOTINE_SET, "skill_unscalable_fall_time_ms", GUILLOTINE_FALL) / 1000
+    chance = live_stats.value(GUILLOTINE_SET, "gain_executioner_buff_chance_%_per_monster_power_on_killing_blow",
+                              GUILLOTINE_CHANCE) / 100
+    if packs.is_mapping_build(build):
+        seen = {**stats, **(getattr(build, "boss_stats", None) or {})}
+        kills = packs.kill_stats(build)
+        fight, size, life = (number(kills.get(k)) for k in ("_map_fight", "_map_size", bosses.ADD_LIFE_STAT))
+        if fight <= 0 or uses <= 0:
+            return [], []
+        uses, power = min(uses, 1 / (fight + number(kills.get("_map_travel")))), mean_power(seen)
+        under = size * min((metres / (objective.PACK_RADIUS / 10)) ** 2, 1.0) * max(1 - fall / fight, 0.0)
+        dead = min(blow / (life / 2), 1.0) if life > 0 else 0.0
+        rate = uses * under * dead
+        told = (f"{uses:.3f} uses a second ({how}, one a pack at most), {under:.1f} monsters still under the blade after its "
+                f"{fall:g} s fall in a fight of {fight:.1f} s, {dead:.0%} of them killed by it")
+    else:
+        boss = stats.get("_boss") or bosses.DEFAULT
+        near, _, where = bosses.adds_near(boss, metres + bosses.hit_radius({"_boss": boss})[0])
+        rate, power = min(near, uses), 1.0
+        told = f"adds that die beside the boss ({where}), at most one a use ({uses:.3f} a second, {how}); a Normal one's Power"
+    up = executioner_up(rate, power, chance)
+    note = {"label": "Guillotine: Executioner from its Killing Blows*", "value": f"up {up:.0%}", "confidence": "LOW",
+            "entry": GUILLOTINE_ENTRY,
+            "basis": (f"{chance:.0%} a Power on a Killing Blow, 20 s: {told}: {rate:.3f} kills a second at Power {power:.1f}. "
+                      "Executioner: 100% increased Culling Strike Threshold and 100% increased Damage with Hits against "
+                      "enemies on Low Life, counted at that share of the time"),
+            "play": (f"Drop Guillotine on the pack as you reach it, so it lands on living monsters: Executioner is up {up:.0%} of "
+                     "the time, without it 0%." if up > 0 else "")}
+    if up <= 0:
+        return [], [note]
+    build.kill_executioner = up
+    return [models.raw_mod("CullPercent", "INC", mecha2.EXECUTIONER_CULL_INC * up, tag=GUILLOTINE_ENTRY),
+            models.raw_mod("Damage", "INC", mecha2.EXECUTIONER_LOW_LIFE_INC * up, enemy_condition="LowLife", mod_flags=["Hit"],
+                           tag=GUILLOTINE_ENTRY)], [note]
+
+
+# Lightless Stalker (The Watcher in the Dark): "75% Surpassing chance per enemy Power to Trigger Foul Eye Minion when you or your
+# Minions Kill an enemy under the Watcher's Gaze"; the 20% a Hit is against Rare and Unique enemies only. r10_gemr1.foul_eye_for
+# read the 20% alone, on every Hit, on a map too (there an OVERCOUNT on what isn't Rare, and an UNDERCOUNT of the kills).
+EYE_KILL, EYE_HIT = 0.75, 0.20
+GAZED_A_SECOND = 5 / 2.0  # (its slowest attack, Haunting Bolt: 2 s, Chains 4 times: 5 enemies)
+
+
+def eyes_on_kills(build: Any, stats: dict) -> tuple[float, float, str]:
+    """(Foul Eyes a second from kills, the share of the Hits that land on Rares or a boss, how)."""
+    from builder.search import bosses, objective, packs
+    from builder.search.models import number
+
+    kills = packs.kill_stats(build, stats.get("_boss") or bosses.DEFAULT)
+    each = live_stats.value("LightlessStalkerPlayer", "phantasmal_eye_spawn_surpassing_chance_on_kill_%_per_monster_power",
+                            100 * EYE_KILL) / 100
+    rate = number(kills.get(bosses.KILLS_STAT))
+    if packs.is_mapping_build(build):
+        seen = {**stats, **(getattr(build, "boss_stats", None) or {})}
+        fight, size = number(kills.get("_map_fight")), max(number(kills.get("_map_size")), 1.0)
+        shares = packs.mix(seen)[0]
+        life = sum(shares[r] * packs.RARITY_LIFE[r] for r in shares)
+        on_rares = shares["Rare"] * packs.RARITY_LIFE["Rare"] / life
+        gazed, power = min(GAZED_A_SECOND * fight / size, 1.0), mean_power(seen)
+        return rate * gazed * power * each, on_rares, (
+            f"{rate:.2f} kills a second, {gazed:.0%} of them under its Gaze, Power {power:.1f} on average, {each:.0%} a Power; the "
+            f"20% a Hit only on Rares ({on_rares:.0%} of a pack's Life)")
+    dps = objective.main_dps({**stats, **(getattr(build, "stats", None) or {})})
+    lives = number(kills.get(bosses.ADD_LIFE_STAT)) / dps if dps > 0 else 0.0
+    gazed = min(GAZED_A_SECOND * lives, 1.0)
+    return rate * gazed * each, 1.0, (f"{rate:.3f} adds die a second, {gazed:.0%} of them under its Gaze: {each:.0%} each"
+                                      if rate > 0 else "no adds die in this fight")
+
+
+# Eviscerate (Sword): "Killing Blows grant Additional Strikes": eviscerate_additional_flickers_from_normal / magic / rare_and_
+# unique_kills 1 / 2 / 3. r10_gemr1.eviscerate_for said "not counted". On a pack a use goes on as long as it kills. An add beside
+# a boss takes at least the one Strike its death gives back, so there it stays 0.
+EVISCERATE_SET, EVISCERATE_KILLS = "EvisceratePlayer", (1.0, 2.0, 3.0)
+EVISCERATE_KILL_STATS = tuple(f"eviscerate_additional_flickers_from_{k}_kills" for k in ("normal", "magic", "rare_and_unique"))
+
+
+def strikes_through_a_pack(base: float, hit: float, ramp: float, life: float, extra: tuple = EVISCERATE_KILLS) -> tuple[float, int]:
+    """(Strikes one use can make with its `base` Strikes and what its kills add, monsters it kills) on a pack whose Normal
+    monsters have `life`; each Strike `hit`, `ramp`% more for each one before it; the weakest monster first."""
+    left = sorted((life * x, extra[0 if x == 1.0 else 1 if x == 2.0 else 2]) for x in PACK_LIVES)
+    have, made, dead = base, 0, 0
+    while have >= 1 - 1e-9 and left:
+        need, gives = left[0]
+        need -= hit * (1 + ramp / 100 * made)
+        made, have = made + 1, have - 1
+        left[0] = (need, gives)
+        if need <= 0:
+            left.pop(0)
+            have, dead = have + gives, dead + 1
+        if made > 5000:
+            break
+    return made + have, dead
+
+
+def eviscerate_on_packs(build: Any, main: Any, base: float, ramp: float, tag: str) -> tuple[float, str]:
+    """(how many times its `base` Strikes a use makes on a map pack, how); (1, "") off a map."""
+    from builder.search import bosses, packs
+    from builder.search.models import number
+
+    if not packs.is_mapping_build(build):
+        return 1.0, ""
+    life = number(packs.kill_stats(build).get(bosses.ADD_LIFE_STAT)) / (sum(PACK_LIVES) / len(PACK_LIVES))
+    group = next((g for g in build.groups() if g.get("index") == main.group), {})
+    at = next((i for i, s in enumerate(group.get("skills") or [], 1) if s.get("name") == main.name), 1)
+    sets = build.call("setRates", index=main.group, active=at, without=[tag])["sets"] or [{}]
+    hit = number(sets[0].get("AverageDamage"))
+    if life <= 0 or hit <= 0 or base <= 0:
+        return 1.0, ""
+    extra = tuple(live_stats.value(EVISCERATE_SET, s, v) for s, v in zip(EVISCERATE_KILL_STATS, EVISCERATE_KILLS))
+    made, dead = strikes_through_a_pack(base, hit, ramp, life, extra)
+    return max(made / base, 1.0), (f"on a map pack its kills add Strikes ({extra[0]:g} a Normal, {extra[1]:g} a Magic, {extra[2]:g} "
+                                   f"a Rare): {base:g} become {made:.0f}, {dead} of {len(PACK_LIVES)} monsters dead in one use")
+
+
+# Blood of the Arena: "35% of Blood Loss on enemies Leeched as Life on Killing Blow" (skill_grants_leech_%_blood_loss_of_target_
+# on_kill, 25 to 35 by level) and "20% of Blood Loss Consumed is Leeched as Life" (11 to 20). The same Killing Blow line sits on two
+# spears' implicit (15-20)% and on Master at Arms' Conviction (20%): nothing read any of them (checked: git grep "Blood Loss" x
+# "Leech" over builder, engine and ledger). Blood Loss (KeywordPopups 445): all Physical damage over time a target takes, Bleeding
+# included, plus the "causes Blood Loss" lines on Hits, never more than the Life it is missing: so of a monster that dies, that
+# share of its Life. Leech recovers over 1 s, one instance at a time (recovery.R78_LEECH's note). It is Life, no damage.
+ARENA_SET, ARENA_ENTRY = "WeaponmasterBloodLossReservationPlayer", "model-missing6-blood-loss-leech"
+ARENA_KILL, ARENA_CONSUMED = 35.0, 20.0
+BLOOD_LOSS_LEECH = re.compile(r"^(\d+(?:\.\d+)?)% of Blood Loss on enemies Leeched as Life on Killing Blow$", re.I)
+
+
+def blood_loss_leech(percent: float, share: float, life: float, kills: float, batches: float) -> float:
+    """Life a second from Killing Blows: `percent` of the Blood Loss a dying monster of `life` holds (`share` of it), at
+    `kills` a second that come in `batches` a second (one instance recovers at a time)."""
+    return max(percent, 0.0) / 100 * min(max(share, 0.0), 1.0) * max(life, 0.0) * min(kills, batches or kills, 1.0)
+
+
+def blood_leech_income(build: Any, income: Any, stats: dict, texts: list[str], arena: bool, arena_hit: float, hit_dps: float,
+                       phys: float, forbidden=frozenset()) -> None:
+    """Adds the Life those lines give to `income`. `arena`: Blood of the Arena runs, `arena_hit` its share of Physical hit
+    damage as Blood Loss; `hit_dps` your Hits' damage a second, `phys` the Physical part of a hit."""
+    from builder.search import bosses, models, objective
+    from builder.search.models import number
+
+    if not rules10.on() or ARENA_ENTRY in forbidden:
+        return
+    level = _level(build, "Blood of the Arena")
+    percent = sum(float(m.group(1)) for t in texts if (m := BLOOD_LOSS_LEECH.match(str(t).strip())))
+    if arena:
+        percent += live_stats.value(ARENA_SET, "skill_grants_leech_%_blood_loss_of_target_on_kill", ARENA_KILL, level)
+    kills, life = number(stats.get(bosses.KILLS_STAT)), number(stats.get(bosses.ADD_LIFE_STAT))
+    total = max(objective.main_dps(stats), hit_dps + number(stats.get("BleedDPS")))
+    if percent > 0 and kills > 0 and total > 0:
+        lines = sum(float(m.group(1)) / 100 for t in texts if (m := models.HIT_BLOOD_LOSS.match(str(t).strip()))) + arena_hit
+        share = min((number(stats.get("BleedDPS")) + hit_dps * phys * lines) / total, 1.0)
+        fight, targets = number(stats.get("_map_fight")), max(number(stats.get("_map_targets")), 1.0)
+        batches = (number(stats.get("_map_size")) / targets / (fight + number(stats.get("_map_travel")))) if fight > 0 else kills
+        income.add("LifeOnKillRecovery", blood_loss_leech(percent, share, life, kills, batches),
+                   f"{percent:g}% of a slain enemy's Blood Loss Leeched as Life ({share:.0%} of its {life:,.0f} Life is Blood "
+                   f"Loss) x {min(kills, batches, 1.0):.3f} Killing Blows a second that recover (one Leech at a time)")
+    if arena:
+        eaten = live_stats.value(ARENA_SET, "skill_grants_leech_life_equal_to_%_blood_loss_consumed", ARENA_CONSUMED, level)
+        for name, (blood, uses) in (getattr(build, "blood_consumed", None) or {}).items():
+            if blood > 0 and uses > 0:
+                income.add("LifeOnConsumeRecovery", eaten / 100 * blood / uses * min(uses, 1.0),
+                           f"Blood of the Arena: {eaten:g}% of the Blood Loss {name} Consumes ({blood:,.0f}/s) Leeched as Life, one "
+                           "Leech at a time")
+
+
+# --- U86: damage a projectile gains after a pierce or a fork ----------------------------------------------------------------
+# Innocence's Ambition: "Projectiles from Supported Skills Pierce Ignited enemies an additional time" and "deal 20 to 30 added
+# Fire Damage if they Pierce an Ignited enemy"; the skill itself can't Ignite. Sin's Lament: "Fork after hitting a Frozen enemy"
+# and "deal 40 to 60 added Cold Damage after Forking"; the skill itself can't Freeze. Both the same on 27491293 and 27643583.
+# assumptions.innocences_ambition_10 and r10_gem11.sins_lament_10 wrote 0: right for a boss alone and a projectile that never
+# comes back, wrong in the other cases. bridge.setRates(flat) prices the added damage with the build's own modifiers.
+AFTER = {
+    "Innocence's Ambition": {"stats": ("flamepierce_minimum_added_fire_damage_if_pierced_ignited_enemy",
+                                       "chance_to_pierce_ignited_enemy_%"),
+                             "kind": "Fire", "low": 20.0, "high": 30.0, "ailment": "Ignite", "word": "Ignited", "forks": False},
+    "Sin's Lament": {"stats": ("freezefork_minimum_added_cold_damage_if_forked_from_frozen_enemy",
+                               "chance_to_fork_from_frozen_enemy_%"),
+                     "kind": "Cold", "low": 40.0, "high": 60.0, "ailment": "Freeze", "word": "Frozen", "forks": True}}
+AFTER_ENTRY = "model-missing6-after-a-pierce"
+LINE_WIDTH, LINE_ROOM = 0.6, 2.0  # m (LOW): how far off your line an add still stops a projectile; how near the boss it stands
+
+
+def after_share(up: float, pierce: float, fork: float, chain: float, forks: bool) -> tuple[float, float]:
+    """(the share of a projectile's hits in a pack that come after the pierce, or the fork, off an enemy with the ailment; the
+    further monsters that pierce or fork finds), at what the clear score says a pierce, a fork and a chain are worth. `up`: the
+    chance the enemy has the ailment."""
+    from builder.search import objective
+
+    up, pierces = min(max(up, 0.0), 1.0), objective.PIERCE_VALUE * min(pierce, objective.PACK_SIZE)
+    base = 1 + chain + pierces + objective.FORK_VALUE * fork
+    if forks:  # (a projectile forks once: none more where the skill forks anyway)
+        extra = 0.0 if fork >= 1 else objective.FORK_VALUE
+        later = objective.FORK_VALUE * max(fork, 1.0) + chain
+    else:
+        extra = objective.PIERCE_VALUE if pierce < objective.PACK_SIZE else 0.0
+        later = extra + pierces + objective.FORK_VALUE * fork + chain
+    return up * later / (base + up * extra), up * extra
+
+
+def in_the_way(alive: float, metres: float) -> float:
+    """The chance that one of `alive` adds, spread around the boss at `metres` from its centre, stands on your line to it."""
+    return min(max(alive, 0.0) * math.asin(min(LINE_WIDTH / max(metres, LINE_WIDTH), 1.0)) / math.pi, 1.0)
+
+
+def after_rows(build: Any) -> list[dict]:
+    """Each skill one of the two supports, with what the added damage is worth to it: `full` DPS if every hit had it, `hits` its
+    own hit DPS, its flight, whether it is the main skill."""
+    from builder.search import assumptions, models
+    from builder.search.models import number
+
+    asked = {stat: name for name, one in AFTER.items() for stat in one["stats"]}
+    rows = build.call("activeSkills", supportStats=list(asked))["skills"]
+    if not any(number((r.get("supportStats") or {}).get(s)) > 0 for r in rows for s in asked):
+        return []
+    main, press = build.call("groups")["mainSocketGroup"], getattr(build.objective, "press_scales", None) or {}
+    groups, out, done = {g["index"]: g for g in build.groups() if g.get("enabled")}, [], set()
+    for row in rows:
+        group = groups.get(row.get("group"))
+        names = [x["name"] for x in (group or {}).get("skills") or []]
+        if row.get("disabled") or row.get("name") not in names:
+            continue
+        for stat, name in asked.items():
+            key = (name, row["group"], row["name"])
+            if number((row.get("supportStats") or {}).get(stat)) <= 0 or key in done:
+                continue
+            done.add(key)
+            one, at = AFTER[name], names.index(row["name"]) + 1
+            got = build.call("setRates", index=row["group"], active=at, flat={k: one[k] for k in ("kind", "low", "high")})
+            sets = [s for s in got.get("sets") or [] if number(s.get("AverageDamage")) > 0]
+            if not sets:
+                continue
+            best = next((s for s in sets if s.get("label") == got.get("chosen")), None) or max(
+                sets, key=lambda s: number(s.get("AverageDamage")))
+            hits, rate = assumptions._skill_hits(build, group, at, press, per_hit=False)
+            uses, average = hits / max(models.hit_fraction(rate), 1e-6), number(best["AverageDamage"])
+            out.append({"support": name, "skill": row["name"],
+                        "main": row["group"] == main and at == (group.get("mainActiveSkill") or 1),
+                        "full": uses * max(number(best.get("flatAverage")) - average, 0.0), "hits": uses * average,
+                        "flight": tuple(number(best.get(k)) for k in ("PierceCount", "ForkCountMax", "ChainMax"))})
+    return out
+
+
+def after_on_packs(build: Any, forbidden=frozenset()) -> tuple[float, list[dict]]:
+    """(chains to add to build.cond_chains, notes) of the two supports on a map's packs."""
+    from builder.search import models, objective
+
+    if not rules10.on() or models.pob_data_05() or not clears(build) or AFTER_ENTRY in forbidden:
+        return 0.0, []
+    extra, notes, ups = 0.0, [], models.ailment_up_of(build)[0]
+    for r in after_rows(build):
+        one = AFTER[r["support"]]
+        up = ups.get(one["ailment"], 0.0)
+        share, more = after_share(up, *r["flight"], one["forks"])
+        gain, more = r["full"] * share, more if r["main"] else 0.0
+        extra += more
+        verb = "fork" if one["forks"] else "pierce"
+        notes.append({
+            "label": f"{r['support']}: {r['skill']} {verb}s through a map pack*", "value": f"+{gain:,.1f} damage a target",
+            "confidence": "LOW", "entry": AFTER_ENTRY, objective.CLEAR_ADDED_NOTE: gain,
+            "basis": (f"its projectiles {verb} off {one['word']} enemies and then deal {one['low']:g} to {one['high']:g} added "
+                      f"{one['kind']} Damage: {share:.0%} of {r['skill']}'s hits in a pack come after that, with an enemy "
+                      f"{one['word']} {up:.0%} of the time (your other skills'; read as on one long-lived enemy, LOW)"
+                      + (f"; +{more:.2f} monsters a projectile" if more > 0 else "")),
+            "play": (f"{one['ailment']} the pack with another skill first ({r['skill']} can't): +{gain:,.1f} damage a target, "
+                     "without it 0")})
+    return extra, notes
+
+
+def after_on_a_boss(build: Any, near: Any, boss_reach: float, add_life: float, returns: float = 0.0, factor: float = 1.0,
+                    forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the two supports on the boss: a projectile that comes back through it (`returns` of the main skill's, the
+    returned hit at `factor`), or that went through an add on its way. `near(metres)`: as beside_a_boss."""
+    from builder.search import models, objective, packs
+
+    if not rules10.on() or models.pob_data_05() or AFTER_ENTRY in forbidden or packs.is_mapping_build(build):
+        return [], []
+    mods, notes, ups = [], [], models.ailment_up_of(build)[0]
+    rows = after_rows(build)
+    if not rows:
+        return [], []
+    dps = objective.main_dps({**(getattr(build, "stats", None) or {})})
+    rate, _, how = near(boss_reach + LINE_ROOM)
+    alive = rate * add_life / dps if dps > 0 else 0.0
+    line = in_the_way(alive, boss_reach + LINE_ROOM)
+    for r in rows:
+        one = AFTER[r["support"]]
+        up = ups.get(one["ailment"], 0.0)
+        back = returns if r["main"] and not one["forks"] else 0.0
+        again = r["hits"] * up * back * max(1 - r["flight"][0], 0.0) * factor  # (the pierce that lets it come back at all)
+        gain = r["full"] * up * min(back * factor + line, 1.0) + again
+        if gain > 0:
+            mods.append(models.added_input("AfterAFork" if one["forks"] else "AfterAPierce", gain))
+        verb = "fork" if one["forks"] else "pierce"
+        notes.append({
+            "label": f"{r['support']}: {r['skill']}'s hits on the boss after a {verb}*", "value": f"{gain:,.1f} DPS",
+            "confidence": "LOW", "entry": AFTER_ENTRY,
+            "basis": (f"added {one['kind']} Damage only on hits after a {verb} off an enemy that is {one['word']} ({up:.0%} of the "
+                      f"time, your other skills'). An add stands in the way {line:.1%} of the time ({alive:.2f} alive near the boss: "
+                      f"{how})" + (f"; {back:.0%} of the projectiles come back through the boss, {again:,.1f} DPS of it from hits "
+                                   "that only its pierce allows" if back > 0 else "; none comes back through the boss")
+                      + (". Whether a forked projectile that Returns hits the boss again is UNVERIFIED (0)" if one["forks"] else "")),
+            "play": (f"{one['ailment']} the boss with another skill ({r['skill']} can't)" if gain > 0 else
+                     f"{r['support']} does nothing here") + f": +{gain:,.1f} DPS, without it 0."})
+    return mods, notes
+
+
+# --- U88: Coursing Current with a second Drenched enemy ---------------------------------------------------------------------
+# "Trigger ... when a Hit from Supported Skills Shocks": a projectile "from the Shocked enemy towards a nearby Drenched enemy",
+# "Projectiles can only collide with Drenched targets", 6 chains, not back to a previous target; 0.2 s of cooldown, 6 stored uses
+# (TriggeredDeadlyCurrentPlayer / ...AttackPlayer, 27643583; poe2db's page, read 24 Dec, says the same). models.coursing_current_
+# note's 0 is a boss alone. "Nearby" has no number: a map pack is one, and beside a boss COURSING_NEAR (LOW).
+COURSING_SET, COURSING_ENTRY = "TriggeredDeadlyCurrentPlayer", "model-missing6-coursing-current"
+COURSING_COOLDOWN, COURSING_CHAINS, COURSING_NEAR = 0.2, 6.0, 4.0
+STORM_SET, STORM_RADIUS = "ThunderstormPlayer", 23.0
+
+
+def coursing_hits(others: float, wet: float, chains: float) -> float:
+    """The enemies one projectile reaches among `others` alive, a share `wet` of them Drenched."""
+    return min(max(others, 0.0) * min(max(wet, 0.0), 1.0), 1 + chains)
+
+
+def coursing(build: Any, parts: list[dict], drenched: float, how: str, near: Any, boss_reach: float, add_life: float,
+             main: Any = None, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of Coursing Current with adds beside the boss and, where the request clears, on packs. `parts`:
+    assumptions.coursing_current_parts' ({"sources": [(skill, hits a second, Shock chance 0-1)], "hit"}); `drenched` the share
+    of the time an enemy in your Thunderstorm is Drenched."""
+    from builder.search import models, objective, packs
+
+    if not parts or not rules10.on() or COURSING_ENTRY in forbidden:
+        return [], []
+    mods, notes = [], []
+    chains = live_stats.value(COURSING_SET, "number_of_chains", COURSING_CHAINS)
+    dry = "" if drenched > 0 else ". Nothing read here Drenches: Thunderstorm does (Tasalio's Charge too, not read here)"
+    dps = objective.main_dps({**(getattr(build, "stats", None) or {})})
+    if not packs.is_mapping_build(build):
+        rate, _, where = near(boss_reach + COURSING_NEAR)
+        lives, gain, made = (add_life / dps if dps > 0 else 0.0), 0.0, 0.0
+        for part in parts:
+            shocks = min(sum(rate * max(lives * h, 1.0) * c for _, h, c in part["sources"] if h > 0), 1 / COURSING_COOLDOWN)
+            made, gain = made + shocks, gain + shocks * drenched * part["hit"]
+        if gain > 0:
+            mods.append(models.added_input("CoursingCurrent", gain))
+        notes.append({
+            "label": "Coursing Current: from a Shocked add to the boss*", "value": f"{gain:,.1f} DPS", "confidence": "LOW",
+            "entry": COURSING_ENTRY,
+            "basis": (f"its projectile leaves the Shocked enemy for another Drenched one near it, never back. {rate:.3f} adds a "
+                      f"second die within {boss_reach + COURSING_NEAR:.1f} m of the boss ({where}), each living {lives:.2f} s under "
+                      f"your damage: {made:.3f} Shocks a second on them, each a hit on the boss while it is Drenched ({drenched:.0%}: "
+                      f"{how}). The boss's own Shocks send it to the adds: nothing on the boss" + dry),
+            "play": (f"Shock the adds beside the boss with it standing in your Thunderstorm: +{gain:,.1f} DPS, a boss alone 0"
+                     if gain > 0 else "Coursing Current does nothing for the boss's damage in this fight")})
+    if clears(build):
+        stats = {**(getattr(build, "stats", None) or {})}
+        targets = objective.clear_estimate(stats, dps)["targets"] if dps > 0 else 1.0
+        size, radius = objective.PACK_SIZE, objective.PACK_RADIUS / 10
+        metres = live_stats.value(STORM_SET, "active_skill_base_area_of_effect_radius", STORM_RADIUS) / 10
+        wet, others = drenched * min((metres / radius) ** 2, 1.0), (size - 1) / 2  # (half of the others alive, on average)
+        reached, total, rates = coursing_hits(others, wet, chains), 0.0, []
+        for part in parts:
+            shocks = min(sum(h * c * (targets if main is not None and n == main.name else 1.0) for n, h, c in part["sources"]),
+                         1 / COURSING_COOLDOWN)
+            total += shocks * reached * part["hit"]
+            rates.append(shocks)
+        added = total / max(targets, 1.0)
+        notes.append({
+            "label": "Coursing Current: from monster to monster in a map pack*", "value": f"+{added:,.1f} damage a target",
+            "confidence": "LOW", "entry": COURSING_ENTRY, objective.CLEAR_ADDED_NOTE: added,
+            "basis": (f"{' + '.join(f'{r:.2f}' for r in rates)} Shocks a second (5 at most, its cooldown) x {reached:.2f} Drenched "
+                      f"monsters each (it can reach {1 + chains:g}): a Thunderstorm {metres:.1f} m round covers {wet:.0%} of a pack "
+                      f"{radius:g} m round ({how}), {others:g} others alive on average (LOW: monsters that bunch up are more)" + dry),
+            "play": f"Cast Thunderstorm on the pack, then Shock it: +{added:,.1f} damage a target, without the storm 0"})
+    return mods, notes
+
+
+# --- U89: a charm used "when you kill a Rare or Unique enemy", and the Spirit it puts in you ------------------------------------
+# The Golden Charm's trigger read as "never" on a map too: flasks.Charges.rare_kills (packs.rare_kills) now feeds it. Rite of
+# Passage is that charm with "Possessed by Spirit Of The <beast> for (10-20) seconds on use", which no reader had; and with
+# Pragmatism it gives "You are Possessed by random Azmeri Spirits, changing every 20 seconds", on a boss as well (wildwood10 lists
+# the line, nothing read it). The buffs: KeywordPopups SpiritOfThe<beast>PossessedPlayer, the same on 27491293 and 27643583 (the
+# Fox's row is marked DNT-UNUSED there and no charm line names it); "Players can only be possessed by one Spirit at a time".
+# NOT read, an UNDERCOUNT: the beasts each Spirit sends now and then, and the Wolf's Armour Break.
+_FAST = (("1% increased Skill Speed", 10.0), ("1% increased Movement Speed", 5.0))
+SPIRITS: dict[str, tuple[tuple[str, float], ...]] = {
+    "Owl": (("1% increased Energy Shield Recharge Rate", 25.0), ("1% increased Damage", 30.0),
+            ("Gain 1% of Damage as Extra Cold Damage", 20.0)),
+    "Serpent": (("Gain 1% of Damage as Extra Chaos Damage", 20.0), ("1% increased Magnitude of Poison you inflict", 50.0),
+                ("1% increased Damage", 30.0)),
+    "Primate": (("+1% to Chaos Resistance", 23.0), ("+1% to Maximum Chaos Resistance", 3.0),
+                ("Minions deal 1% increased Damage", 30.0)),
+    "Bear": (("1% increased Life Regeneration Rate", 30.0), ("1% increased Stun Threshold", 60.0),
+             ("1% increased Stun Buildup", 60.0), ("1% reduced Damage taken", 8.0)),
+    "Boar": (("Gain 1% of Damage as Extra Physical Damage", 20.0), ("1% increased Magnitude of Bleeding you inflict", 50.0),
+             ("1% reduced Damage taken", 8.0)),
+    "Ox": (("1% reduced Slowing Potency of Debuffs on You", 50.0), ("1% increased Elemental Ailment Threshold", 60.0),
+           ("1% increased Armour", 60.0), ("1% reduced Damage taken", 8.0)),
+    "Wolf": _FAST,
+    "Stag": (("+1% to all Maximum Elemental Resistances", 3.0), *_FAST, ("Gain 1% of Damage as Extra Lightning Damage", 20.0)),
+    "Cat": (("1% increased Evasion Rating", 60.0), ("1% increased Critical Hit Chance", 30.0), *_FAST)}
+POSSESSED = re.compile(r"^Possessed by (?:Spirit Of The (\w+)|a random Spirit) for (\d+(?:\.\d+)?) seconds on use$", re.I)
+POSSESSED_ALWAYS = re.compile(r"^You are Possessed by random Azmeri Spirits, changing every \d+ seconds$", re.I)
+POSSESSED_ENTRY = "model-missing6-possessed"
+
+
+def spirit_shares(timed: list[tuple[str | None, float]], always: bool) -> dict[str, float]:
+    """The share of the time each Spirit is in you: `timed` (its name, None for a random one, and that share), `always` a random
+    one all the time. One Spirit at a time, so together at most 1."""
+    out: dict[str, float] = {}
+    for name, share in [(None, 1.0)] if always else timed:
+        for one in [name] if name else SPIRITS:
+            out[one] = out.get(one, 0.0) + max(share, 0.0) / (1 if name else len(SPIRITS))
+    total = sum(out.values())
+    return {k: v / max(total, 1.0) for k, v in out.items() if v > 0}
+
+
+def possessed(build: Any, texts: list[str], forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the Spirits your charms put in you, each at its share of the time."""
+    from builder.search import flasks, models
+
+    if not rules10.on() or POSSESSED_ENTRY in forbidden or any(models.BOAR_LINE.match(str(t).strip()) for t in texts):
+        return [], []  # (Edyrn's Tusks holds the Boar all the time: parse15-spirit-of-the-boar-possessed)
+    always = any(POSSESSED_ALWAYS.match(str(t).strip()) for t in texts)
+    worn = [o for slot in flasks.CHARM_SLOTS if (o := (getattr(build, "equipped", None) or {}).get(slot)) is not None]
+    lines = [(o, m) for o in worn for t in (o.raw or "").splitlines() if (m := POSSESSED.match(t.strip()))]
+    timed, how = [], []
+    if lines and not always:
+        gain = flasks.Charges.of(build)
+        infos = build.call("flaskData", raws=[o.raw for o, _ in lines])["results"]
+        for (option, m), info in zip(lines, infos):
+            uses, why = flasks.uses_per_second(info or {}, gain, option.raw, None)
+            name = (m.group(1) or "").capitalize() or None
+            if name is not None and name not in SPIRITS:
+                continue
+            timed.append((name, min(uses * float(m.group(2)), 1.0)))
+            how.append(f"{option.name}: {uses:.3f} uses a second ({why}) x {float(m.group(2)):g} s")
+    if not always and not timed:
+        return [], []
+    shares = spirit_shares(timed, always)
+    mods = [models.line(text, value * share) for name, share in shares.items() for text, value in SPIRITS[name]]
+    said = ", ".join(f"{k} {v:.0%}" for k, v in sorted(shares.items(), key=lambda kv: -kv[1])) or "never"
+    beasts = "; ".join(f"the {k}: " + ", ".join(t.replace("1%", f"{v:g}%", 1) for t, v in SPIRITS[k]) for k in shares)
+    return mods, [{
+        "label": "Possessed by an Azmeri Spirit*", "value": said, "confidence": "LOW", "entry": POSSESSED_ENTRY,
+        "basis": (("Pragmatism with Rite of Passage: a random Spirit each 20 s, all the time, each of the nine as likely (LOW)"
+                   if always else "; ".join(how)) + (f". {beasts}" if beasts else "")
+                  + ". Not counted: the beasts a Spirit sends, the Wolf's Armour Break"),
+        "play": ("Always on" if always else "Kill Rare monsters: each kill puts the Spirit in you" if shares else
+                 "Nothing Rare dies in this fight, so the Spirit never comes") + "; without it none of these."}]
+
+
+# --- U92: projectiles that miss a lone boss and hit the rest of a pack -------------------------------------------------------------
+# Five readers write 0 for them, on a map too: Wildshards' novas (models.wildshards_note), Primal Bounty's extra Projectiles
+# (primal_bounty_model), Volcano's sprays that land beside the target (volcano_channel_model), Double Vision's blast behind a
+# bolt that Pierces (double_vision_model) and Drillneck's return after 3 or 4 pierces (return_model). The first three say on
+# their note what a use does beyond its target, and the clear score reaches that many more monsters (build.cond_chains); the last
+# two ask how many monsters of the clear score's pack stand in one line. All LOW: the pack is the clear score's, spread evenly.
+PACK_PROJECTILES, PACK_TARGETS = "pack_projectiles", "pack_targets"  # note keys: more projectiles a use; more monsters' worth of it
+LINE_METRES = 1.0  # (LOW) how wide a line of monsters one projectile sweeps: a monster's body and its own
+NOVA_FACING = 0.5  # (LOW) of a circle of projectiles, those that go into the pack: you stand at its edge
+
+
+def pop_pack_extras(notes: Any) -> tuple[float, float]:
+    """(more projectiles a use, more monsters' worth of a use) the notes carry; the keys come off."""
+    dicts = [n for n in notes or () if isinstance(n, dict)]
+    return (sum(float(n.pop(PACK_PROJECTILES, 0.0) or 0.0) for n in dicts), sum(float(n.pop(PACK_TARGETS, 0.0) or 0.0) for n in dicts))
+
+
+def extra_chains(stats: dict, projectiles: float, targets: float, chains: float = 0.0) -> float:
+    """What `projectiles` more a use, or `targets` more monsters' worth, are to the clear score in chains a projectile (its reach:
+    projectiles x what one reaches x its area). `chains`: those the build's other models gave."""
+    from builder.search import objective
+    from builder.search.models import number
+
+    count = max(number(stats.get("ProjectileCount")), 1.0)
+    one = (1 + number(stats.get("ChainMax")) + chains + objective.FORK_VALUE * number(stats.get("ForkCountMax"))
+           + objective.PIERCE_VALUE * min(number(stats.get("PierceCount")), objective.PACK_SIZE))
+    area = 1 + (objective.PACK_SIZE - 1) * (number(stats.get("AreaOfEffectRadius")) / objective.PACK_RADIUS) ** 2
+    return max(projectiles, 0.0) * one / count + max(targets, 0.0) / (count * area)
+
+
+def behind_in_line(more: float) -> float:
+    """The chance that at least `more` other monsters of a pack stand in the line of a projectile that hit one: the clear score's
+    pack spread evenly, a line LINE_METRES wide across it (its mean chord)."""
+    from builder.search import objective
+
+    radius = objective.PACK_RADIUS / 10
+    mean = (objective.PACK_SIZE - 1) * LINE_METRES * (math.pi * radius / 2) / (math.pi * radius ** 2)
+    need = max(math.ceil(more - 1e-9), 0)
+    return max(1 - sum(math.exp(-mean) * mean ** k / math.factorial(k) for k in range(need)), 0.0)
+
+
+def in_the_blast(metres: float) -> float:
+    """The monsters of a pack one blast `metres` round reaches, on average, landing anywhere in it."""
+    from builder.search import objective
+
+    return objective.PACK_SIZE * min(max(metres, 0.0) / (objective.PACK_RADIUS / 10), 1.0) ** 2
+
+
+# --- U93: three lines of trap weapons -----------------------------------------------------------------------------------------------
+# "Trap Rearm time is 4 seconds" (Lead / Heavy Trap, beside their 100% Surpassing Chance to Rearm; an OVERCOUNT): PoB's x2 took the
+# second detonation as landing on whatever took the first. It comes 4 s later: on a boss only if it still stands there
+# (bosses.still_there), in a map pack only if the pack is still being fought (the fight's length less 4 s). A Hazard whose rearm
+# time no line gives: as before (UNVERIFIED how long it is).
+# "Snares targets Hit" (Snare / Hook Trap; an UNDERCOUNT to 0): KeywordPopups Snare, the same on 27491293 and 27643583: "causes
+# targets to take 20% increased Melee Damage", for as long as its Maim, 4 s. Nothing for the trap itself, which isn't Melee.
+# "Ignites you inflict spread to other Enemies ..." (Brazier / Arsonist's Trap) is read on maps already (models.ignite_spread_model
+# and mechr1's; the trap's line matches models.IGNITE_SPREAD).
+TRAP_TYPES = frozenset({"ThrowsTrap", "TriggeredByTrap", "Hazard"})
+REARM_TIME = re.compile(r"^Trap Rearm time is (\d+(?:\.\d+)?) seconds$", re.I)
+TRAPS_REARM = re.compile(r"^Traps have (\d+(?:\.\d+)?)% Surpassing Chance to Rearm$", re.I)
+SNARES = re.compile(r"^Snares targets Hit$", re.I | re.M)
+REARM_WAIT_ENTRY, SNARE_ENTRY = "model-missing6-trap-rearm-time", "model-missing6-snare"
+SNARE_TAKEN, SNARE_SECONDS = 20.0, 4.0
+
+
+def rearm_wait(name: str, texts: list[str], extra: float, raw: float | None, there: float) -> tuple[float, float, float]:
+    """(the factor on a trap skill's DPS, its rearm chance (1 = one detonation more), the rearm time) with `there` the chance
+    that the target is still there for the detonation after a rearm. `extra`: the chance (0-1) Hazard lines and supports add, `raw`
+    the bridge's uncapped sum in %, given past 100 only. (1, ..) without a rearm time or a chance."""
+    times = [float(m.group(1)) for t in texts if (m := REARM_TIME.match(str(t).strip()))]
+    own = sum(float(m.group(1)) for t in texts if (m := TRAPS_REARM.match(str(t).strip()))) / 100
+    chance = raw / 100 if raw and raw > 100 else min(own + max(extra, 0.0), 1.0)
+    if not times or chance <= 0:
+        return 1.0, chance, 0.0
+    return (1 + chance * min(max(there, 0.0), 1.0)) / (1 + chance), chance, min(times)
+
+
+def trap_rearm(build: Any, main: Any, types: set[str], texts: list[str], stats: dict, extra: float, raw: float | None,
+               forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the rearm time on a trap skill as the main one."""
+    from builder.search import bosses, models, packs
+    from builder.search.models import number
+
+    if (not rules10.on() or main is None or not TRAP_TYPES & types or REARM_WAIT_ENTRY in forbidden
+            or not any(REARM_TIME.match(str(t).strip()) for t in texts)):
+        return [], []
+    wait = rearm_wait(main.name, texts, extra, raw, 1.0)[2]
+    if packs.is_mapping_build(build):
+        fight = number(packs.kill_stats(build).get("_map_fight"))
+        there = max(1 - wait / fight, 0.0) if fight > 0 else 0.0
+        how = f"a map pack is fought for {fight:.1f} s, so {there:.0%} of the traps go off again in time"
+    else:
+        radius = number(build.call("stats", fields=["AreaOfEffectRadius"]).get("AreaOfEffectRadius")) / 10
+        there, how = bosses.still_there(stats, radius, wait)
+    factor, chance, _ = rearm_wait(main.name, texts, extra, raw, there)
+    if factor >= 1 - 1e-9:
+        return [], []
+    return [models.raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=REARM_WAIT_ENTRY)], [{
+        "label": f"{main.name}: its traps go off again {wait:g} s later*", "value": f"x{factor:.3f}", "confidence": "LOW",
+        "entry": REARM_WAIT_ENTRY,
+        "basis": (f"{chance:.0%} Chance to Rearm, but the trap needs {wait:g} s before it goes off again ({how}). PoB counted every "
+                  "one of those detonations on the target"),
+        "play": (f"Throw the traps where the target will still stand {wait:g} s later: all of them landing x1, none "
+                 f"x{1 / (1 + chance):.3f}")}]
+
+
+def snared(build: Any, main: Any, texts: list[str], stats: dict, press: dict, forbidden=frozenset()
+           ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of a trap weapon's Snare under a Melee main skill: the trap skills beside it Snare what they hit."""
+    from builder.search import assumptions, models
+    from builder.search.models import number
+
+    if not rules10.on() or main is None or not main.melee or SNARE_ENTRY in forbidden:
+        return [], []
+    worn = [getattr(o, "raw", "") or "" for o in (getattr(build, "equipped", None) or {}).values() if o is not None]
+    if not any(SNARES.search(t) for t in worn) and not any(SNARES.match(str(t).strip()) for t in texts):
+        return [], []
+    rate, names = 0.0, []
+    for group in build.groups():
+        if not group.get("enabled") or group["index"] == main.group:
+            continue
+        for at, skill in enumerate(group.get("skills") or [], 1):
+            types = set((build.ctx.gems.get(skill["name"]) or {}).get("skillTypes") or [])
+            if skill.get("disabled") or not TRAP_TYPES & types:
+                continue
+            hits = assumptions._skill_hits(build, group, at, press)[0]
+            if hits > 0:
+                rate, names = rate + hits, [*names, f"{skill['name']} {hits:.2f} hits a second"]
+    up = 1 - math.exp(-rate * SNARE_SECONDS)
+    more = SNARE_TAKEN * up / (1 + max(number(stats.get("CurrentShock")), 0.0) / 100)
+    mods = [models.raw_mod("Damage", "MORE", more, main.name, tag=SNARE_ENTRY, hit_only=True)] if more > 0 else []
+    return mods, [{
+        "label": f"Snared by your traps: {main.name}'s Melee hits*", "value": f"{more:.1f}% more", "confidence": "LOW",
+        "entry": SNARE_ENTRY,
+        "basis": (f"your trap weapon Snares what it hits: {SNARE_TAKEN:g}% increased Melee Damage taken for {SNARE_SECONDS:g} s "
+                  f"({', '.join(names) or 'no trap skill of yours hits'}: up {up:.0%} of the time), beside the Shock's increase"),
+        "play": (f"Keep a trap under the target: +{more:.1f}% Melee damage, without it 0" if more > 0 else
+                 "Add a trap skill to use the Snare")}]
+
+
+# --- Covenant of K'Tash: Energy Shield and your minions' Souls on Kill (U94) --------------------------------------------------------
+# CovenantOfKtashPlayer (game 27643583; 27491293's rows compared too), read through live_stats: skill_buff_grants_recover_energy_
+# shield_%_on_kill 1 ("Covenant Buff grants Recover 1% of maximum Energy Shield on Kill") and skill_buff_grants_covenant_of_ktash_
+# grants_soul_eater_to_minions_on_kill ("Covenant Buff grants a Soul to all Minions within the Covenant on Kill"); its Soul is the
+# monsters' (KeywordPopups SoulEaterMonster: 1% increased Skill Speed and 2% less damage taken each, up to 50, one lost every 0.5 s
+# after 4 s without one). missing4.covenant_kill left both out by name (an UNDERCOUNT): it reads Beidat's Mana and Ghorr's Life.
+# - The Energy Shield goes in as PoB's flat EnergyShieldRecovery (CalcDefence 1749: resource.."Recovery"), as Bloodstalker's Life does.
+# - The Souls: eaten at the build's kills a second while you stand within the Covenant, over its on and off cycle (assumptions.
+#   soul_eater_average: the same decay), and written as "Minions have 1% increased Skill Speed" x the average. LOW: the kills taken
+#   as even over the fight, and every minion that deals the damage as standing within the Covenant (covenant.reaches tests the boss's
+#   distance).
+# - Three cases: a lone boss gives none (nothing dies); a boss with adds at the preset's kills; a map at its packs' (build.kills).
+# - Not counted: the 2% less damage taken a Soul (how long the minions live: an UNDERCOUNT for minions that die).
+KTASH, KTASH_SET, KTASH_ENTRY = "Covenant of K'Tash", "CovenantOfKtashPlayer", "model-missing6-ktash-on-kill"
+KTASH_CYCLES = 12  # (casts simulated: the Souls start at 0 in the first)
+
+
+def ktash_souls(kills: float, stand: float, interval: float, seconds: float) -> float:
+    """Average Souls on your minions: `kills` a second eaten at the share `stand` you're inside, `seconds` of every `interval`."""
+    from builder.search import assumptions
+
+    if kills <= 0 or stand <= 0 or interval <= 0:
+        return 0.0
+    inside = kills * min(stand, 1.0)
+    on = [(k * interval, k * interval + min(seconds, interval)) for k in range(KTASH_CYCLES)]
+    return assumptions.soul_eater_average(KTASH_CYCLES * interval, on, inside, 0.0)
+
+
+def ktash_on_kill(level: int | None, up: float, stand: float, interval: float, seconds: float, kills: float,
+                  shield: float) -> tuple[list[dict], str]:
+    """(mods, how) of the Covenant's two on-Kill lines at `kills` a second; `shield` the build's maximum Energy Shield."""
+    from builder.search import models
+
+    if kills <= 0:
+        return [], "Energy Shield and Souls on Kill: 0, no enemy dies before the boss in this fight"
+    at = min(max(int(level or 20), 1), 20)
+    each = live_stats.value(KTASH_SET, "skill_buff_grants_recover_energy_shield_%_on_kill", 1.0, at)
+    gain = each / 100 * max(shield, 0.0) * kills * up * stand
+    souls = ktash_souls(kills, stand, interval, seconds)
+    mods = [models.raw_mod("EnergyShieldRecovery", "BASE", gain, tag=KTASH_ENTRY)] if gain > 0 else []
+    if souls > 0:
+        mods.append(models.line("Minions have 1% increased Skill Speed", souls))
+    return mods, (f"on Kill, at your {kills:.2f} kills a second: {each:g}% of your {shield:,.0f} maximum Energy Shield on the "
+                  f"{up * stand:.0%} of them inside the Covenant's time ({gain:,.1f} a second), and a Soul to each minion within it: "
+                  f"{souls:.1f} held on average, {souls:.1f}% increased Skill Speed (up to 50, one lost every 0.5 s after 4 s "
+                  "without a kill; LOW: kills taken as even; the 2% less damage a Soul takes off hits on your minions not counted)")

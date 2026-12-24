@@ -62,3 +62,259 @@
     the press model's), a totem destroyed by a pack.
   sources: ["builder/search/missing6.py (totem_packs)", "builder/search/objective.py (PACK_PLACE, pack_wait)", "builder/search/packs.py (clear_cycle)"]
   status: proposed
+- id: model-missing6-marked-deaths
+  title: "A Marked add or map monster that dies: Bloodhound's Mark's Blood Explosion, Predator's Mark's wolf"
+  kind: model
+  model: marked_deaths
+  match: '^$'
+  stats: ["hunters_mark_%_of_max_threshold_to_trigger_explosion_on_death"]
+  skill: ["Bloodhound's Mark", "Predator's Mark", "Sniper's Mark"]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U91). On a lone boss nothing changes. With adds: one add of each wave Marked and killed, at the casts that takes (two
+    where the boss's own Mark must be put back), only where it pays more than those casts cost. On a map: one monster of each
+    pack. Bloodhound's explosion counts at those deaths (2.6 m, with adds only those dying that near the boss) if the build causes
+    Blood Loss; Predator's Mark brings one wolf back a death. OVERCOUNTS fixed: a second Bloodhound's Mark stood in Full DPS at
+    PoB's one explosion a second; a Sniper's Mark beside another Mark gave 3 Frenzy Charges a consume, as on the boss (now 1 on
+    one add a wave). The search now tries a second kind of Mark where adds come or on a map. LOW: one Mark a wave or pack; any
+    Blood Loss taken as the 5% the death needs. Not counted: Assassin's Mark on an add, Sniper's extra damage on an add.
+  sources: ["builder/search/missing6.py (mark_field, marked_deaths, blood_on_deaths, wolves_on_deaths, others_to_mark)", "builder/search/models.py (mark_model)", "BloodhoundsMarkPlayer, WolfPounceMarkPlayer, WolfPounceSummonWolfPlayer, games 27491293 and 27643583", "1.0.0 patch notes line 898"]
+  status: proposed
+- id: model-missing6-dominated-monsters
+  title: "Dominate: the Cursed monsters you slay fight for you, 12 at most, 15 s each, at half their damage x1.25"
+  kind: model
+  model: dominated_for
+  match: '^$'
+  stats: ["base_dominate_minion_damage_%_to_apply", "base_number_of_dominated_spectres_allowed"]
+  skill: [Dominate, Dominated Minion]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U55 + U38, an UNDERCOUNT: PoB lists the skill with no monster in it, so 0). On a lone boss still 0. With adds: those
+    that die within the Curse's radius of the boss; no more casts where the build already keeps the Curse on the boss. On a map:
+    one cast a pack, those in its radius still alive after the 1.5 s delay. Counted only where they give more than the casts cost.
+    Each is read as a Normal monster of the area's level (PoB's ally damage table, a hit each 1.44 s, against the enemy's Armour),
+    x0.5 for Dominate and x1.25 for the hidden active_skill_hidden_minion_damage_+%_final 25. Not read: your Minion damage lines,
+    Magic and Rare monsters' extra damage, monsters that can't be Dominated.
+  sources: ["builder/search/missing6.py (dominated_for)", "DominatePlayer and SummonDominatedSpectrePlayer, games 27491293 and 27643583", "PoB Data/Misc.lua monsterAllyDamageTable"]
+  status: proposed
+- id: model-missing6-idle-hands
+  title: "Idle Hands' Puppets cast your Spells for free, and each different Spell they cast gives 3% Skill Speed"
+  kind: model
+  model: idle_hands
+  match: '^$'
+  stats: ["base_cooldown_modifiable_repeat_interval_ms", "spellflux_frequency_+%_final_per_socketed_valid_spell", "cooldown_recovery_modifiers_also_apply_to_repeat_interval", "gain_idle_hands_per_number_of_different_spells_used_in_last_x_seconds_by_clone", "skill_speed_+%_from_idle_hands_per_number_of_different_spells_used_in_last_x_seconds_by_clone"]
+  skill: [Idle Hands]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U53, an UNDERCOUNT: PoB counts none of it). Align Fate's machine with its own numbers: a Puppet every 14.1 s at gem
+    level 20, 20% more often for each Spell it may cast, x the skill's Cooldown Recovery Rate. The picked Spell is random and at
+    your damage (both LOW, as Align Fate's). Different Spells among the picks of the last 20 s, x 3% increased Skill Speed (your
+    attacks too). The Spells are all your damaging ones that aren't triggered, Channelling, Buffs or on a cooldown; which weapon
+    set they sit in isn't read.
+  sources: ["builder/search/missing6.py (idle_hands, copies_cast)", "IdleHandsPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Idle_Hands"]
+  status: proposed
+- id: model-missing6-shocking-rift
+  title: "Electromagnetism's Shocking Rift opens in a map pack (three Shocked enemies within 4 m)"
+  kind: model
+  model: rift_facts
+  match: '^$'
+  stats: ["try_consuming_shock_or_electrocute_to_trigger_shocking_rift_in_radius_on_hit", "consume_shock_or_electrocute_of_X_enemies_to_trigger_shocking_rift"]
+  skill: [Electromagnetism]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U87, an UNDERCOUNT on a map: PoB gives the rift no uses, 0 DPS). Since 1.0 it opens on a HIT where at least 3
+    Shocked or Electrocuted enemies stand within 4 m (it was on Shocking one). Played on the clear score's pack: once the main
+    skill's uses have Shocked three of the monsters they reach (its own Shock chance a hit), the next one opens it; 5 pulses
+    0.85 / 1.75 s apart (three Shocks eaten), 20% more each, the last at its own stat set, on what stood within the 2.5 m it pulls in; the main's
+    bonus from the eaten Shock is off for 1 s. Beside a boss: JEWEL16's bound on the preset's adds (about one rift in 15 minutes on
+    the King), so next to nothing; a lone boss 0. Not counted (undercounts): a side skill's rift, Electrocuted monsters,
+    a second rift in the pack.
+  sources: ["builder/search/missing6.py (rift_facts, uses_to_shock, on_packs, beside_a_boss)", "SupportShockingRiftPlayer, TriggeredShockingRiftPlayer and ...AttackPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Electromagnetism"]
+  status: proposed
+- id: model-missing6-guillotine-executioner
+  title: "Guillotine's Killing Blows give Executioner (5% a Power, 20 s)"
+  kind: model
+  model: guillotine_executioner
+  match: '^$'
+  stats: ["gain_executioner_buff_chance_%_per_monster_power_on_killing_blow", "skill_unscalable_fall_time_ms"]
+  skill: [Guillotine]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U90, an UNDERCOUNT on maps). At most one use a pack; the blade falls for 2.5 s, so only the monsters still alive then
+    and within 2.2 m count, killed where its hit covers half their Life. Executioner (KeywordPopups 1071: 100% increased Culling
+    Strike Threshold, 100% increased Damage with Hits against enemies on Low Life) at that share of the time; Low Life weighed as
+    for Myris Uxor. Beside a boss: its adds, next to nothing; a lone boss 0. With Myris Uxor's held buff: nothing more.
+  sources: ["builder/search/missing6.py (guillotine_executioner, executioner_up)", "builder/search/inner.py (weigh_life)", "GuillotineDropPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Guillotine"]
+  status: proposed
+- id: model-missing6-foul-eyes-on-kills
+  title: "Lightless Stalker: a kill under its Gaze summons Foul Eyes (75% a Power, Surpassing)"
+  kind: model
+  model: eyes_on_kills
+  match: '^$'
+  stats: ["phantasmal_eye_spawn_surpassing_chance_on_kill_%_per_monster_power"]
+  skill: [Lightless Stalker]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U90). r10_gemr1.foul_eye_for read the 20% a Hit alone, on every Hit, on a map too: an OVERCOUNT there (that chance is
+    against Rare and Unique enemies: now the Rares' share of a pack's Life) and an UNDERCOUNT of the kills. Kills under the Gaze:
+    the Stalker's slowest attack (Haunting Bolt, 5 enemies each 2 s, LOW) over the time a pack or an add lives. On a map also the
+    map monsters' Armour, the eyes settled (10 s outlast the walk) and none from the eyes' own beams (the lower reading).
+  sources: ["builder/search/missing6.py (eyes_on_kills)", "builder/search/r10_gemr1.py (foul_eye_for)", "LightlessStalkerPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Lightless_Stalker"]
+  status: proposed
+- id: model-missing6-eviscerate-kills
+  title: "Eviscerate's Killing Blows add Strikes on a map pack (1 a Normal, 2 a Magic, 3 a Rare)"
+  kind: model
+  model: eviscerate_on_packs
+  match: '^$'
+  stats: ["eviscerate_additional_flickers_from_normal_kills", "eviscerate_additional_flickers_from_magic_kills", "eviscerate_additional_flickers_from_rare_and_unique_kills"]
+  skill: [Eviscerate]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U90, an UNDERCOUNT on maps). One use played Strike by Strike on the clear score's pack, the weakest monster first, at
+    PoB's own hit (without the Strikes' own multiplier) and 5% more a Strike: its Strikes a Frenzy Charge grow by what the kills
+    add, still held to its flicker pace. Beside a boss an add's death gives back the Strike it took: 0. The wider zone a kill gives
+    isn't read (6 m already holds a pack).
+  sources: ["builder/search/missing6.py (strikes_through_a_pack, eviscerate_on_packs)", "builder/search/r10_gemr1.py (eviscerate_for)", "EvisceratePlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Eviscerate"]
+  status: proposed
+- id: model-missing6-blood-loss-leech
+  title: "Blood Loss Leeched as Life: on a Killing Blow (Blood of the Arena 35%, two spears, Conviction) and when Consumed (20%)"
+  kind: model
+  model: blood_leech_income
+  match: '^$'
+  stats: ["skill_grants_leech_%_blood_loss_of_target_on_kill", "skill_grants_leech_life_equal_to_%_blood_loss_consumed", "leech_%_blood_loss_of_target_on_kill"]
+  skill: [Blood of the Arena]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U90, an UNDERCOUNT: nothing read either line). Life recovery, no damage. Blood Loss = Physical damage over time taken
+    (Bleeding) plus the "causes Blood Loss" lines' share of Physical Hits, at most the Life missing (KeywordPopups 445): that share
+    of a slain enemy's Life, at the add or map kills a second, one Leech recovering at a time (over 1 s). The Consumed part counts
+    on a lone boss too, with Blood Hunt or Rending Dash: 20% of what they Consume. Physical damage over time other than Bleeding
+    isn't read (an undercount).
+  sources: ["builder/search/missing6.py (blood_leech_income)", "builder/search/assumptions.py (life_mana_income)", "WeaponmasterBloodLossReservationPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Blood_of_the_Arena"]
+  status: proposed
+- id: model-missing6-after-a-pierce
+  title: "Innocence's Ambition / Sin's Lament: added damage on hits after a pierce or a fork, off a lone boss's 0"
+  kind: model
+  model: after_on_packs
+  match: '^$'
+  stats: ["flamepierce_pierce_one_ignited_enemy", "freezefork_fork_once_on_hitting_frozen_enemy"]
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U86, an UNDERCOUNT to 0 in all but one case). On packs: the share of a projectile's hits that come after the pierce /
+    fork, at the clear score's own worth of a pierce, a fork and a chain, times the time an enemy is Ignited / Frozen by your OTHER
+    skills; the extra pierce / fork as more monsters reached (the main skill's). On the boss: an Ignited boss is always pierced, so
+    a projectile that Returns hits it again, with the added Fire; and an add standing on your line to the boss (LOW: 0.6 m wide,
+    adds within 2 m of it). The added damage is priced by PoB (bridge.setRates flat), with the build's own modifiers. A forked
+    projectile that Returns: UNVERIFIED, 0.
+  sources: ["builder/search/missing6.py (after_rows, after_on_packs, after_on_a_boss)", "engine/bridge.lua (setRates flat)", "SupportFlamepiercePlayer and SupportFreezeforkPlayer, games 27491293 and 27643583"]
+  status: proposed
+- id: model-missing6-coursing-current
+  title: "Coursing Current with a second Drenched enemy: from a Shocked add to the boss, and through a map pack"
+  kind: model
+  model: coursing
+  match: '^$'
+  stats: ["support_%_chance_to_trigger_deadly_current_on_shock_or_electrocute"]
+  skill: [Coursing Current]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U88, an UNDERCOUNT to 0). A Shock by the supported skill sends a projectile to a nearby Drenched enemy, never back.
+    Beside a boss: the Shocks on adds that die within 4 m (LOW: the game gives "nearby" no number), each a hit on the boss while
+    your Thunderstorm covers it. On packs: 5 Shocks a second at most (0.2 s cooldown), each reaching the Drenched part of the
+    monsters still alive, 7 at most. Without a Thunderstorm: 0 and it says so. A lone boss stays 0 (models.coursing_current_note).
+  sources: ["builder/search/missing6.py (coursing)", "TriggeredDeadlyCurrentPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Coursing_Current"]
+  status: proposed
+- id: model-missing6-possessed
+  title: "Rite of Passage's Spirit: the player's Possession buffs at their share of the time"
+  kind: model
+  model: possessed
+  match: '^You are Possessed by random Azmeri Spirits, changing every (\d+) seconds$'
+  stats: []
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U89, an UNDERCOUNT to 0). A Golden Charm is used on killing a Rare or Unique: on a map at the Rares killed a second
+    (packs.rare_kills), beside a boss never (the presets' adds are Normal). Rite of Passage then puts its Spirit in you for 10 to
+    20 s; Pragmatism with it a random one of nine all the time, on a boss too. The buffs are KeywordPopups
+    SpiritOfThe...PossessedPlayer's. One Spirit at a time. Not counted (an UNDERCOUNT): the beasts each Spirit sends, the Wolf's
+    Armour Break of 3% of Hit damage. Which of the nine a random Spirit is, and how often: taken as even (LOW).
+  sources: ["builder/search/missing6.py (possessed, spirit_shares)", "builder/search/flasks.py (waits_for_a_kill)", "KeywordPopups, games 27491293 and 27643583", "https://poe2db.tw/us/Rite_of_Passage"]
+  status: proposed
+- id: model-missing6-past-the-target
+  title: "Projectiles that miss a lone boss, on a map's packs: Wildshards, Primal Bounty, Volcano, Double Vision, Drillneck"
+  kind: model
+  model: extra_chains
+  match: '^$'
+  stats: []
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U92, an UNDERCOUNT to 0 on maps). Wildshards' novas (half of the 8 go into the pack), Primal Bounty's extra
+    Projectiles and Volcano's sprays (each lands anywhere in the pack, its burst's share of the pack's circle) are more monsters
+    reached in the clear score, as chains a projectile. A bolt that Pierces still stops, and Double Vision's Surge blasts, on a
+    later monster; Drillneck's projectiles return where 3 (4) monsters stand in one line: chances from the clear score's pack of 8
+    in 4 m, spread evenly, a line 1 m wide. All LOW: packs bunch up, so more in the game. A lone boss: as before. A preset's adds:
+    not read (a handful of Normal adds: small).
+  sources: ["builder/search/missing6.py (extra_chains, behind_in_line, in_the_blast, pop_pack_extras)", "builder/search/models.py (wildshards_note, primal_bounty_model, volcano_channel_model, double_vision_model, return_model)", "builder/search/objective.py (clear_estimate)"]
+  status: proposed
+- id: model-missing6-trap-rearm-time
+  title: "Lead / Heavy Trap: the trap goes off again 4 s later, if its target is still there"
+  kind: model
+  model: trap_rearm
+  match: '^Trap Rearm time is (\d+) seconds$'
+  stats: ["trap_implicit_trap_rearm_time_override_ms"]
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U93, an OVERCOUNT). PoB doubles a trap skill's DPS for the 100% Surpassing Chance to Rearm; the second detonation
+    waits 4 s. On a boss: the chance it still stands in the trap's area (bosses.still_there); in a map pack: the part of the fight
+    longer than 4 s. Main trap skill only. A Hazard with no rearm time in its text: as before (its time UNVERIFIED).
+  sources: ["builder/search/missing6.py (rearm_wait, trap_rearm)", "builder/preview/traps.py (TRAP_IMPLICITS_10)", "builder/search/bosses.py (still_there)"]
+  status: proposed
+- id: model-missing6-snare
+  title: "Snare / Hook Trap: enemies your traps hit take 20% increased Melee damage"
+  kind: model
+  model: snared
+  match: '^Snares targets Hit$'
+  stats: []
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U93, an UNDERCOUNT to 0). KeywordPopups Snare (27491293 and 27643583): 20% increased Melee Damage taken for as long as
+    its Maim, 4 s. Counted on a Melee main skill's hits at the share of the time the build's trap skills keep it up, beside the
+    Shock's own increase; nothing for the trap itself (not Melee). Magnitude of Maim modifiers: not read (a small UNDERCOUNT).
+  sources: ["builder/search/missing6.py (snared)", "builder/preview/traps.py (TRAP_IMPLICITS_10)"]
+  status: proposed
+- id: model-missing6-ktash-on-kill
+  title: "Covenant of K'Tash: Energy Shield and a Soul for your minions on each kill"
+  kind: model
+  model: ktash_on_kill
+  match: '^$'
+  stats: ["skill_buff_grants_recover_energy_shield_%_on_kill", "skill_buff_grants_covenant_of_ktash_grants_soul_eater_to_minions_on_kill"]
+  skill: ["Covenant of K'Tash"]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U94, an UNDERCOUNT to 0). 1% of maximum Energy Shield a kill and a Soul to each minion within the Covenant (KeywordPopups
+    SoulEaterMonster: 1% increased Skill Speed each, up to 50, one lost every 0.5 s after 4 s without one), at the build's kills a
+    second while you stand in the Covenant, over its on and off cycle. A lone boss: nothing dies, 0. LOW: kills taken as even over the
+    fight. Not counted: the 2% less damage taken a Soul on the minions. The same change reads PoB's Energy Shield on Kill for every
+    build (recovery.on_kill): no other reader found (checked: git grep EnergyShieldOnKill over builder/search, builder/preview,
+    engine, tests and ledger here and on missing-1, -2, -3, items-30 and patch-101).
+  sources: ["builder/search/missing6.py (ktash_souls, ktash_on_kill)", "CovenantOfKtashPlayer, game 27643583", "KeywordPopups SoulEaterMonster"]
+  status: proposed
+- id: model-missing6-haemorrhage
+  title: "Haemorrhage: other skills' Bleeding Ruptured, and a gore explosion on each Hit against a Bleeding target"
+  kind: model
+  model: side_rupture
+  match: '^$'
+  stats: ["apply_ruptured_bleeding_as_%_of_physical_damage_dealt"]
+  skill: [Haemorrhage]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U106, an UNDERCOUNT to 0). Every Haemorrhage set carries cannot_cause_bleeding, so the older Rupture model (its own
+    Bleed) always read 0. Now: PoB's Best Bleed DPS x the Bleeds a second that would be lost to a stronger or newer one, up to the
+    Rupture limit (200% / 400% of the Hit's Physical damage, plus its alternate quality), and the Explosion set's damage on each Hit
+    that finds the target Bleeding. KeywordPopups Rupture: the total does not change, it is dealt over 0.1 s. LOW: every Bleed at the
+    strongest one's size; which skill's Bleed a Hit finds.
+  sources: ["builder/preview/rupture.py (side_rupture, explosions_a_second)", "HaemorrhagePlayer, games 27491293 and 27643583", "KeywordPopups Rupture"]
+  status: proposed
