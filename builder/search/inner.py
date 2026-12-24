@@ -578,11 +578,11 @@ def upkeep_use(row: dict) -> tuple[float, str, float]:
 
 def upkeep_charged_elsewhere() -> frozenset[str]:
     """The skills whose cast time a model of their own charges (UPKEEP_PRESS's note)."""
-    from builder.search import assumptions as a, conditions as c, models as m
+    from builder.search import assumptions as a, conditions as c, missing1, models as m
 
     commands = {command for rows in m.COMMANDS.values() for command, *_ in rows} | {d.name for d in m.DJINN_COMMANDS}
     return frozenset({m.FEROCIOUS_ROAR, m.TRAIL_OF_CALTROPS, m.VOID_ILLUSION, m.VARASHTA, m.RAISE_SHIELD, m.ANNIHILATION,
-                      m.BARRAGE, m.INEVITABLE_AGONY, m.REPULSION, *m.PACTS, c.INCINERATE,
+                      m.BARRAGE, m.INEVITABLE_AGONY, missing1.BLOOD_SACRIFICE, m.REPULSION, *m.PACTS, c.INCINERATE,
                       *m.PARRY_SKILLS, *m.MARK_CARRIERS, *GLORY_SKILLS, *a.PRESSED_SOURCES, *commands})
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
 # (MECHD31) Search.command_round: each read minion Command's press rate chosen for real; 0 = every one at its cooldown

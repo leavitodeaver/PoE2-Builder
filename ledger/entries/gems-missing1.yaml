@@ -69,3 +69,107 @@
             "builder/search/assumptions.py (hexblast_other, hexblast_gap)"]
   test_in_game: "Hexblast with Vulnerability and a Herald in Full DPS: the Herald's hits between detonation and the next landing lose the curse."
   status: proposed
+
+- id: model-missing1-hit-corrupted-blood
+  title: "Hits that inflict Corrupted Blood equal to N% of their damage (Critical Hits with this weapon, Empowered Spells, all Hits, Physical Hit Damage): the boss's one Corrupted Blood pool"
+  kind: model
+  model: hit_corrupted_blood
+  match: '^(?:(?:Critical Hits with this weapon|Empowered Spells) (?:inflicts? Corrupted Blood on Hit equal to (\d+(?:\.\d+)?)% of Damage Dealt|are Corrupting)|Hits Inflict Corrupted Blood equal to (\d+(?:\.\d+)?)% of Damage|Inflicts Corrupted Blood equal to (\d+(?:\.\d+)?)% of Physical Hit Damage)$'
+  stats: ["local_apply_%_damage_as_corrupted_blood_on_crit", "empowered_spells_inflict_%_of_damage_as_corrupted_blood_on_hit",
+          "inflict_%_of_damage_as_corrupted_blood_on_hit", "local_inflict_%_of_physical_damage_as_corrupted_blood_on_hit"]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    Texts: 27643583 stat_descriptions. Carriers in its Mods table: 1.0.1's Vampire essences (a weapon's
+    EssenceVampireCorruptedBloodWithCriticalHits1 21-27, a caster weapon's ...WithEmpoweredSpells1 20-30: not in our
+    27491293 data, so not offered before the 1.0.1 switch), UniqueDomhanTheBeast3 (25), UniqueDomhanSevira4 (10-20) and
+    the Bloodforged spear suffix ConquerorsSpearCorruptedBlood1 (25-35). Nothing read any of the four before (checked:
+    the stat ids and the texts over builder, engine, ledger and tests at 52a48073c): an UNDERCOUNT.
+    KeywordPopups CorruptedBlood: a pool of up to half the boss's Life, removed by Life lost and doubling it; "Hits that
+    inflict Corrupted Blood cannot also remove Corrupted Blood with their damage". So the model counts N% of the hits'
+    damage as Corrupted Blood a second, and only the build's OTHER damage drains it: plain hits beside the Critical ones,
+    damage over time, minions, a second skill. A build whose every hit inflicts it and that deals nothing else gets 0, and
+    takes those hits off what drains its other sources (so it can be negative). The gain is the pool's marginal beside the
+    build's other Corrupted Blood (models.corrupted_blood_extra). What changes it: crit chance (more inflicted, less that
+    drains), the Physical share, Empowering skills (Mana Tempest, Unleash), Anaemia, Blood Fever (hits only).
+    Not read, said: another skill of the build hitting with the same weapon.
+  sources: ["builder/search/missing1.py (hit_corrupted_blood)", "builder/search/assumptions.py (models)"]
+  test_in_game: "A weapon with the Critical Hits line at about 50% crit chance: the boss's Corrupted Blood rises on a Critical Hit and falls on a plain one."
+  status: proposed
+
+- id: model-missing1-oaksworn-flame
+  title: "Oaksworn Flame (Ashrend): 31-50% of damage as extra Fire on its paths, a third of the fight (0 before)"
+  kind: model
+  model: oaksworn_flame
+  stats: ["skill_leylines_all_damage_%_to_gain_as_fire"]
+  skill: [Oaksworn Flame]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game (27491293 and 27643583, oaksworn_flame.csd): "Gain {0}% of Damage as Extra Fire Damage while on an Oaksworn
+    Path" (31 at level 1, 50 at 20, + 0.5 a quality), "Oaksworn Paths dissipate after standing over them for 4 seconds",
+    "Oaksworn Paths reappear 8 seconds after dissipating". PoB maps none of the stats, so the skill gave 0 (an UNDERCOUNT).
+    Now DamageGainAsFire BASE at 4 s in 12 = a third: the item's own numbers with you on a path whenever one is there (the
+    manager, 24 Dec 2026 06:35: not the 75% THE USER set for Leylines). Assumed: all paths go together when one is used
+    up (not in the text; if only the used one goes, stepping to the next gives more). What changes it: gem level and
+    quality; a boss that moves you off the paths gives less. You only, not minions (the text's "you").
+  sources: ["builder/search/missing1.py (oaksworn_flame)", "builder/search/assumptions.py (models)"]
+  test_in_game: "Wear Ashrend, stand still on a glowing root path: it goes after 4 s; watch whether the other paths go too."
+  status: proposed
+
+- id: model-missing1-blood-sacrifice
+  title: "Blood Sacrifice (Viper's Pledge): 40-130% of your maximum Life a second as Corrupted Blood on the boss (0 before)"
+  kind: model
+  model: blood_sacrifice_model
+  stats: ["blood_sacrament_enemies_in_presence_gain_%_of_your_maximum_life_as_corrupted_blood_per_second",
+          "blood_sacrament_duration_ms_+_per_100_life_sacrificed", "blood_sacrament_life_%_to_sacrifice"]
+  skill: [Blood Sacrifice]
+  confidence: MEDIUM
+  notes: >-
+    The game (27491293 and 27643583, BloodSacrificePlayer, blood_sacrifice.csd): "Enemies in your Presence gain {0}% of your
+    maximum Life as Corrupted Blood per second" (40 to level 11, 130 at 20), "Sacrifices 25% of maximum Life", 8 s + 1 s per
+    100 Life sacrificed, 1 s cast, "causing your Attack Hits to always inflict Bleeding". PoB maps none of it: 0 before (an
+    UNDERCOUNT). Now: pressed each time it ends while the boss is in your Presence and the gain beats its cast's time; the
+    Corrupted Blood joins the boss's one pool (so at most your own damage to Life again: large at low damage, small at
+    high); the Bleed chance goes to PoB on your Attacks; the Life sacrificed to the sustain floors; the press is a button.
+    What changes it: maximum Life, skill duration, Presence size, Anaemia, other Corrupted Blood in the same pool.
+    Not counted, said: one press just before the fight; the added duration taken before your increases (MEDIUM-LOW).
+  sources: ["builder/search/missing1.py (blood_sacrifice_model)", "builder/search/assumptions.py (blood_sacrifice)"]
+  test_in_game: "Wear Viper's Pledge, press Blood Sacrifice beside a boss: read the buff's seconds at a known maximum Life."
+  status: proposed
+
+- id: model-missing1-holyflame-boost
+  title: "\"Your Strikes are Holyflame Boosted once every 8 seconds\" (Lumen Mace): the boost's own effects (0 before)"
+  kind: model
+  model: holyflame_boost
+  match: '^Your Strikes are Holyflame Boosted once every (\d+(?:\.\d+)?) seconds$'
+  stats: []
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    KeywordPopups HolyflameBoost (27491293, 27643583): boosted Strikes "Convert 100% of their Physical damage to Fire
+    damage", "Create Consecrated Ground in a radius of 2.5 metres around targets, lasting 4 seconds", "Cause targets Ignited
+    by them to take 20% increased damage". Only how often the boost is on was read (r10_models10.boosted_share), for the
+    "Boosted Skills ..." lines: an UNDERCOUNT. Now, on a Strike main skill: the conversion at the boosted share; the boss's
+    20% increased damage taken while a boosted Strike's Ignite is on it (its chance to Ignite with all its damage as Fire,
+    PoB's Ignite duration); the ground as a Consecrated Ground source. Assumed: the debuff lasts as long as the Ignite (not
+    in the text). What changes it: chance to Ignite, Ignite duration, hit chance, how much of the fight you strike.
+  sources: ["builder/search/missing1.py (holyflame_boost)", "builder/search/assumptions.py (models, consecrated_ground)"]
+  test_in_game: "Lumen Mace, Ignite a boss with the boosted Strike: compare the next hits' damage while the Ignite burns and after."
+  status: proposed
+
+- id: model-missing1-rime-freeze
+  title: "Rime: hits on its skill's Chilled Ground build up Freeze as though dealing 20% more damage (only its cost was read)"
+  kind: model
+  model: rime
+  stats: ["chilled_ground_applies_%_freeze_multiplier_taken"]
+  skill: [Rime]
+  confidence: MEDIUM
+  notes: >-
+    gem_stat_descriptions.csd (27491293): the stat is -20 on the support, and its negative branch reads "Hits against Enemies
+    in Chilled Ground created by Supported Skills build up Freeze as though dealing {0}% more Damage". PoB maps only the
+    other line (30% less effect of Chill), so Rime was read as a pure loss: an UNDERCOUNT. Now EnemyFreezeBuildup MORE 20 x
+    the share of the fight the boss stands on that ground (conditions.chilled_ground: Frost Nexus, Creeping Chill, Quench).
+    What changes it: more Freezes or casts that lay the ground, a boss that stays in it.
+  sources: ["builder/search/missing1.py (rime)", "builder/search/assumptions.py (models)"]
+  test_in_game: "Not needed for boss damage: the tooltip text is exact."
+  status: proposed

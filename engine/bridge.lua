@@ -5486,6 +5486,68 @@ function bridge.installOverwhelmingFinal()  -- (a bridge field: the main chunk i
 	end
 end
 
+-- (MISSING1, 24 Dec 2026, U2 / U9; UNDERCOUNTs) Two 1.0 item-granted auras whose stats PoB maps nowhere, so the skill is on
+-- the build and does nothing (checked: every stat ending _to_apply on the overlay's player skills against its
+-- SkillStatMap and the skill's own statMap, scratch/missing1/out/toapply.py; no reader of the ids in builder, engine or
+-- ledger):
+-- * Transience (Chronal Sceptre; act_int.lua TransiencePlayer): "Emit an Aura that boosts the Skill Speed and Cooldown
+--   Recovery Rate of you and Allies in your Presence", 8% / 17% at level 20, quality on the Cooldown part;
+-- * Warmth (Igniferis; other.lua WarmthPlayer): "Emit an Aura that grants Damage Recouped as Life and Mana to you and Allies
+--   in your Presence": 30% to Life, 15% to Mana, 40 Life a second at level 20. Its 50% Recoup Speed has no field in PoB
+--   and moves no steady rate (assumptions.recoup_speed_rows' note): missing1.item_aura_notes says it.
+-- Mapped as PoB maps Discipline's and the Purities' (a GlobalEffect Aura, so aura magnitude, allies and minions follow
+-- PoB's own rule) and skill speed as its own "skill_speed_+%". On the skill's own set, not the shared map: Bastion of
+-- Light carries Warmth's regeneration stat behind its charge-up.
+function bridge.installItemAuras10()
+	local function aura() return { type = "GlobalEffect", effectType = "Aura" } end
+	local want = {
+		TransiencePlayer = {
+			["base_skill_aura_buff_skill_speed_+%_to_apply"] = {
+				{ name = "Speed", type = "INC", flags = 0, keywordFlags = 0, aura() },
+				{ name = "WarcrySpeed", type = "INC", flags = 0, keywordFlags = KeywordFlag.Warcry, aura() },
+				{ name = "TotemPlacementSpeed", type = "INC", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_aura_buff_cooldown_recovery_speed_+%_to_apply"] = {
+				{ name = "CooldownRecovery", type = "INC", flags = 0, keywordFlags = 0, aura() },
+			},
+		},
+		WarmthPlayer = {
+			["base_skill_buff_damage_taken_goes_to_life_%_to_apply"] = {
+				{ name = "LifeRecoup", type = "BASE", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_buff_damage_taken_goes_to_mana_%_to_apply"] = {
+				{ name = "ManaRecoup", type = "BASE", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_buff_life_regeneration_rate_per_minute_to_apply"] = {
+				{ name = "LifeRegen", type = "BASE", flags = 0, keywordFlags = 0, aura() }, div = 60,
+			},
+		},
+	}
+	local mapped = { }
+	for id, stats in pairs(want) do
+		local skill = data and data.skills and data.skills[id]
+		for _, set in ipairs(skill and skill.statSets or { }) do
+			for stat, map in pairs(stats) do
+				if set.statMap and not set.statMap[stat] then
+					for _, m in ipairs(map) do
+						m.source = skill.modSource
+					end
+					rawset(set.statMap, stat, map)
+					skill.hasGlobalEffect = true
+					mapped[#mapped + 1] = id .. ":" .. stat
+				end
+			end
+		end
+	end
+	table.sort(mapped)
+	bridge.itemAuras10 = mapped
+end
+
+-- (MISSING1) what installItemAuras10 mapped (its test)
+function bridge.itemAurasMapped()
+	return { mapped = bridge.itemAuras10 or { } }
+end
+
 -- (RECHECK3E) the mods SkillStatMap maps a stat to, as {name, type} pairs (the test of installOverwhelmingFinal)
 function bridge.statMapTypes(params)
 	local out = { }
@@ -8225,6 +8287,7 @@ local function installDerived()
 	installArcticArmourBurst()
 	bridge.installLightningDotPerMinute()
 	bridge.installOverwhelmingFinal()  -- (RECHECK3E: 1.0's _final ids, MECHBB3 line 77)
+	bridge.installItemAuras10()  -- (MISSING1: Transience's and Warmth's aura stats)
 	installAreaDamageFlag()
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()

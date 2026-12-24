@@ -39,6 +39,7 @@ from builder.search import conditions as conditions_mod, fight_ramp, flasks as f
 from builder.search import r10_mechb3
 from builder.search import live_stats  # (REL10: numbers read from the newest export, 1.0.1)
 from builder.search import mechr1  # (MECHR1: 1.0 lines nothing read, UI14's sweep)
+from builder.search import missing1  # (MISSING1: the mechanics nothing read, MISSING_LIST.md's U rows)
 from builder.search import persist_press  # (MECHR56: the pressable halves of Persistent gems)
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
 from builder.search import follow_ups  # (MECHR64: a skill's second part PoB counts nonstop)
@@ -5549,6 +5550,44 @@ def inevitable_agony(build: Build, main: models.Skill | None) -> tuple[float, fl
             dps, mods, notes = models.fit_added(dps, mods, notes, time_scales(build))
             return dps, rate * fit, mods, notes
     return 0.0, 0.0, [], []
+
+
+def blood_sacrifice(build: Build, main: models.Skill | None, level: dict, before: list[dict], texts: list[str]
+                    ) -> tuple[list[dict], list[dict]]:
+    """(MISSING1 U8) (mods, notes) for Viper's Pledge's Blood Sacrifice (missing1.blood_sacrifice_model): its duration and
+    cast from its useRates row, the boss in your Presence or not, the other Corrupted Blood of `before` (the notes so
+    far). Puts its presses on build.item_presses and the Life it sacrifices on build.sacrifice_life."""
+    for group in build.groups():
+        if group.get("enabled") is False:
+            continue
+        for n, skill in enumerate(group.get("skills") or [], 1):
+            if skill["name"] != missing1.BLOOD_SACRIFICE or (group["index"], skill["name"]) in pob_disabled(build):
+                continue
+            row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
+            minion = main is not None and bool(main.summon)
+            stats = build.call("stats", fields=[*HUNT_FIELDS, "FullDPS", "Life", "SkillDPS"])
+            place = conditions_mod.boss_in_presence(build, None)
+            mods, notes, rate, spent = missing1.blood_sacrifice_model(
+                level, stats, number(row.get("duration")), number(row.get("castTime")),
+                0.0 if main is None or minion else per_second(stats),
+                bool(place.get("_boss_in_presence")), str(place.get("_boss_presence_how") or ""),
+                sum(number(x.get("cb_inflict")) for x in before), sum(number(x.get("cb_hit_dps")) for x in before),
+                1 + models.anaemia_10(texts, stats)[0] / 100, mechr1.blood_fever_pct(texts) > 0,
+                bool(main is not None and main.attack))
+            fit = models.time_fit(mods, time_scales(build))  # (TIME2: held to the player-time ledger's share)
+            _, mods, notes = models.fit_added(0.0, mods, notes, time_scales(build))
+            mods = [{**m, "value": m["value"] * fit} if m.get("name") == "BleedChance" else m for m in mods]
+            notes = [{**x, "cb_inflict": x["cb_inflict"] * fit} if "cb_inflict" in x else x for x in notes]
+            press_charge.note(build, missing1.BLOOD_SACRIFICE, rate * fit, "missing1.blood_sacrifice_model's", counted=True)
+            presses = getattr(build, models.ITEM_PRESSES, None)
+            if rate * fit > 0 and isinstance(presses, dict):
+                presses[missing1.BLOOD_SACRIFICE] = (rate * fit, notes[0]["play"])
+            if spent * fit > 0:
+                held, how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
+                build.sacrifice_life = (number(held) + spent * fit,
+                                        "; ".join(x for x in (how, "Blood Sacrifice's 25% of Life a press") if x))
+            return mods, notes
+    return [], []
 
 
 def barrage(build: Build, main: models.Skill | None, found: list[models.Skill], added: float = 0.0
@@ -11118,6 +11157,15 @@ class Assumptions:
         gemr6_vb_mods, gemr6_vb_notes = gemr5_shm.vampiric_extra_mods(  # (R10 GEMR6: the other Vampiric sources' own
             build, main, stats, line_texts, forbidden)  # 30% / 30%, after Feasting's and Silas')
         stat_mods, stat_notes = stat_mods + gemr6_vb_mods, stat_notes + gemr6_vb_notes
+        build.holyflame_strikes = (0.0, "")  # (MISSING1 U39: Holyflame Boosted Strikes a second, for consecrated_ground)
+        if main is not None and rules10.on() and missing1.HOLYFLAME_ENTRY not in forbidden and any(
+                missing1.HOLYFLAME_LINE.match(str(t or "").strip()) for t in line_texts):
+            ms1_hm, ms1_hn, ms1_hr = missing1.holyflame_boost(
+                line_texts, main.name, gemr5_shm.is_strike(build, main.name),
+                models.number(stats.get("Speed")) * main_time_share(build, main, hits=False),
+                build.call("stats", fields=["HitChance", "IgniteChancePerHit", "IgniteDuration", *models.TYPED_FIELDS]))
+            stat_mods, stat_notes = stat_mods + ms1_hm, stat_notes + ms1_hn
+            build.holyflame_strikes = (ms1_hr, f"{main.name}'s Holyflame Boosted Strikes")
         stat_mods = stat_mods + models.cry_stage_floor(stat_mods, forbidden)  # (GEM17: PoB's stages box reads 10)
         stat_notes = stat_notes + sacrifice_life(build, found, main, stats)[1]  # (GEM30: Life Sacrificed on use)
         rep_mods, rep_notes = models.repeat_interval_model(found, main, stats, build.call("getConfig")["input"], forbidden)
@@ -17261,6 +17309,42 @@ class Assumptions:
         hand_notes += gemr11_gb_notes
         if gemr11_gb_held:  # (the model owns the beams' number while the support is held, 0 included)
             self.cut_entries(owned_entry_cuts(build, gemr5_sm.GREATWOLFS_BANE, gemr5_sm.BLOODMOON_BEAM))
+        if rules10.on() and missing1.RIME_ENTRY not in forbidden:  # (MISSING1 U28: Rime's Freeze buildup on its ground)
+            ms1_rm, ms1_rn = missing1.rime(
+                [[g.get("name") for g in grp.get("gems") or [] if g.get("enabled", True)] for grp in build.groups() or []
+                 if grp.get("enabled") is not False], getattr(build, "chilled_ground_up", None) or (0.0, ""))
+            hand_mods, hand_notes = hand_mods + ms1_rm, hand_notes + ms1_rn
+        ms1_names = {g.get("name") for grp in build.groups() or [] if grp.get("enabled") is not False
+                     for g in grp.get("gems") or [] if g.get("enabled", True)} & set(missing1.ITEM_SKILLS)
+        if ms1_names and rules10.on():  # (MISSING1 U2, U3, U9: Transience, Oaksworn Flame, Warmth at their own levels)
+            ms1_levels = {s.get("name"): s["levelStats"] for s in build.call(
+                "activeSkills", levelStats=sorted(ms1_names))["skills"] if s.get("levelStats") and not s.get("disabled")}
+            ms1_om, ms1_on = missing1.item_skill_models(ms1_levels, forbidden)
+            hand_mods, hand_notes = hand_mods + ms1_om, hand_notes + ms1_on
+            if missing1.BLOOD_SACRIFICE in ms1_levels and missing1.BLOOD_SACRIFICE_ENTRY not in forbidden:  # (U8)
+                ms1_bm, ms1_bn = blood_sacrifice(build, main, ms1_levels[missing1.BLOOD_SACRIFICE],
+                                                 stat_notes + dot_notes + hand_notes, [e["text"] for e in source_lines])
+                hand_mods, hand_notes = hand_mods + ms1_bm, hand_notes + ms1_bn
+        if main is not None and rules10.on() and missing1.HIT_BLOOD_ENTRY not in forbidden and any(
+                "orrupt" in e["text"] for e in source_lines):  # (MISSING1 U1: hits that inflict Corrupted Blood)
+            ms1_parts = missing1.hit_blood_parts(source_lines, ms1_hands := build.call("stats", fields=mechr1.HAND_FIELDS))
+            if ms1_parts:
+                ms1_paid = models.at_paid(build, stats)
+                ms1_speed = models.number(ms1_paid.get("Speed"))
+                ms1_uses, ms1_how = (self.empowered_uses(ms1_paid, None) if main.spell and any(
+                    p[0] == "empowered" for p in ms1_parts) else (0.0, "the main skill isn't a Spell"))
+                ms1_cb = stat_notes + dot_notes + hand_notes
+                ms1_mods, ms1_notes = missing1.hit_corrupted_blood(
+                    ms1_parts, main.name, bool(main.spell) and not main.attack,
+                    {**stats, **build.call("stats", fields=["TotalDPS", "CombinedDPS", "SkillDPS", "CritChance",
+                                                            "CritMultiplier", *models.TYPED_FIELDS]), **ms1_hands},
+                    main_time_share(build, main),
+                    (min(1.0, ms1_uses / ms1_speed) if ms1_speed > 0 else 0.0, ms1_how),
+                    sum(models.number(n.get("cb_inflict")) for n in ms1_cb),
+                    sum(models.number(n.get("cb_hit_dps")) for n in ms1_cb),
+                    1 + models.anaemia_10([e["text"] for e in source_lines], stats)[0] / 100,
+                    mechr1.blood_fever_pct([e["text"] for e in source_lines]) > 0)
+                hand_mods, hand_notes = hand_mods + ms1_mods, hand_notes + ms1_notes
         gemr11_sw_mods, gemr11_sw, gemr11_sw_notes = gemr5_sm.slicing_winds(build, main, stats)  # (R10 GEMR11)
         hand_mods += gemr11_sw_mods + ([models.added_input("SlicingWindsWaves", gemr11_sw)] if gemr11_sw > 0 else [])
         hand_notes += gemr11_sw_notes
@@ -23279,6 +23363,11 @@ class Assumptions:
                 share = min(1.0, uses * CONSECRATED_SECONDS["charm"])
                 sources.append(share)
                 parts.append(f"{option.name}: {uses:.3f} uses/s ({how}) x {CONSECRATED_SECONDS['charm']:g} s = {share:.0%}")
+        holyflame, holyflame_how = getattr(build, "holyflame_strikes", None) or (0.0, "")  # (MISSING1 U39)
+        if holyflame > 0:
+            share = min(1.0, holyflame * missing1.HOLYFLAME_GROUND_SECONDS)
+            sources.append(share)
+            parts.append(f"{holyflame_how}: {holyflame:.3f} hits/s x {missing1.HOLYFLAME_GROUND_SECONDS:g} s = {share:.0%}")
         build.consecrated_ground = None
         if not sources:
             return [], []

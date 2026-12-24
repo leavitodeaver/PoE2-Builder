@@ -40,7 +40,7 @@ from builder.search.flasks import (
 )
 from builder.search.rares import (
     MAGIC_LIMIT, RUNE_KEEP, SCREEN_KEEP, Affix, AffixPools, RuneCatalog, magic_price, magic_text, rare_price, rare_text,
-    NOT_IN_SEALED, exclusion_group, held_keys, is_elemental_resistance, socket_count, unique_text, with_runes, FLUX_NAMES, fluxed,
+    NOT_IN_SEALED, exclusion_group, held_keys, is_elemental_resistance, socket_count, socket_limit, unique_text, with_runes, FLUX_NAMES, fluxed,
     ALDUR_RUNES, AldurConverter, aldur_weapon, CATALYSTS, CATALYST_TYPES, catalysable, CATALYSTS_PER_20, CATALYST_QUALITY,
     catalyst_matches, catalysed_text, catalyst_quality, implicit_tags, aldur_implicit_row, mod_lines, roll,
     INHERENT_SKILL,
@@ -2767,7 +2767,7 @@ class Gear:
         serle_limit = self.runes.limit(SERLE)
         pair_sockets = max(usual, 2)
         if serle_enabled() and len(suffixes) >= room and serle_price is not None \
-                and pair_sockets <= (base.get("socketLimit") or 0) - 1 \
+                and pair_sockets <= socket_limit(base) - 1 \
                 and SERLE not in self.ctx.compiled.filters.forbidden_augments \
                 and SERLE in self.runes.candidates(base, False) \
                 and not (serle_limit and self.runes_used(slot).get(serle_limit[0], 0) >= serle_limit[1]):
@@ -3497,21 +3497,21 @@ class Gear:
         (nothing is priced) nor for an unpriced item. Each route's sockets are filled from scratch (socketed with the
         route's count) and the route is kept when its score, less lam x its extra price, beats the item as filled."""
         if (base is None or filled.unique or self.ctx.ssf or filled.price is None or clock.now() > deadline
-                or not base.get("socketLimit") or count != max(base["socketLimit"] - 2, 0) or count < 1):
-            return filled
+                or not (limit := socket_limit(base)) or count != max(limit - 2, 0) or count < 1):
+            return filled  # (MISSING1 U17: `limit` with the base's "+N to maximum Sockets")
         build = self.build
         rune_cost = self.runes.total(filled.runes[len(filled.bound):], slot, filled.runes[:len(filled.bound)])
         item_price = filled.price - rune_cost  # (the item alone, its bound runes in it)
         vaal = (self.ctx.payload.get("cultivation_prices") or {}).get("vaal")
         natural = max(item_price * NATURAL_SOCKET_PREMIUM, item_price + NATURAL_SOCKET_FLAT)
-        routes = [("natural", base["socketLimit"] - 1, natural,
-                   f"buy a copy that dropped with {base['socketLimit'] - 1} sockets (one more than an Artificer's Orb "
+        routes = [("natural", limit - 1, natural,
+                   f"buy a copy that dropped with {limit - 1} sockets (one more than an Artificer's Orb "
                    f"gives; priced at the item x{NATURAL_SOCKET_PREMIUM:g} or + {NATURAL_SOCKET_FLAT:g} div, the higher: "
                    f"R51-5's trade pairs, LOW-MEDIUM)")]
         if vaal is not None:
             sealed = [n for n in filled.bound if n in NOT_IN_SEALED]
-            routes.append(("corrupted", base["socketLimit"], (natural + vaal) / CORRUPT_SOCKET_CHANCE,
-                           f"that {base['socketLimit'] - 1}-socket copy corrupted with a Vaal Orb for one more socket "
+            routes.append(("corrupted", limit, (natural + vaal) / CORRUPT_SOCKET_CHANCE,
+                           f"that {limit - 1}-socket copy corrupted with a Vaal Orb for one more socket "
                            f"(about {CORRUPT_SOCKET_CHANCE:.0%} a try, MEDIUM-LOW; a miss costs the copy: "
                            f"(copy + Vaal Orb) / {CORRUPT_SOCKET_CHANCE:g})"
                            + (f". Socket {', '.join(sealed)} BEFORE the Vaal Orb: it can't go into a Corrupted item "
