@@ -21654,10 +21654,15 @@ class Assumptions:
                     spots.setdefault(x["name"], []).append((g["index"], at))
         own = {}
         for name, at in spots.items():
-            got = build.call("useRates", indices=[at[0][0]], actives=[at[0][1]])["rates"] if len(at) == 1 else []
-            if got and models.named(got[0].get("name"), {name}):
-                own[name] = got[0]
-                if name in silent and models.number(got[0].get("speed")) > 0:  # (PoB does rate it: not this case)
+            if len({index for index, _ in at}) > 1:
+                continue
+            # (one group can list a skill twice: a support's Spell and Attack forms, Coursing Current; PoB's row is the stronger's)
+            fields = [models.BEST_AILMENT_FIELDS[e["name"]] for e in best if models.named(e.get("source"), {name})]
+            got = [r for index, i in at for r in build.call("useRates", indices=[index], actives=[i])["rates"][:1]
+                   if models.named(r.get("name"), {name})]
+            if got:
+                own[name] = max(got, key=lambda r: sum(models.number(r.get(f)) for f in fields))
+                if name in silent and models.number(own[name].get("speed")) > 0:  # (PoB does rate it: not this case)
                     uses.pop(name)
         rates = build.call("useRates", indices=indices)["rates"] if indices else []
         scales, out = models.part_use_ailment_scales(best, uses, own, rates, objective.press_scales, silent)

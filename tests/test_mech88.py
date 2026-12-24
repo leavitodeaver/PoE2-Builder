@@ -176,8 +176,10 @@ def test_part_use_ailments_reads_the_scales_and_a_notes_own_share(monkeypatch):
             if what == "activeSkills":
                 return {"skills": [{"name": "Blood Explosion", "triggered": hit[1]}]}
             asked.append(kw)
-            if "actives" in kw:
-                return {"rates": [{"name": "Blood Explosion", "speed": hit[2], "stackPotential": {"Ignite": 5.0}}]}
+            if "actives" in kw:  # (a third active: the other form of the skill, which PoB didn't keep)
+                weak = kw["actives"] == [3]
+                return {"rates": [{"name": "Blood Explosion", "speed": hit[2], "IgniteDPS": 0.0 if weak else 26_000.0,
+                                   "stackPotential": {"Ignite": 0.0 if weak else 5.0}}]}
             return {"rates": [{"name": "Rake", "IgniteDPS": 10_000.0, "stackPotential": {"Ignite": 2.0}}]}
 
         def groups(self):
@@ -206,6 +208,11 @@ def test_part_use_ailments_reads_the_scales_and_a_notes_own_share(monkeypatch):
     hit[:] = [0.0, True, 2.0]  # (PoB rates it, its hit is no damage: left)
     assert run({}) == (None, [])
     hit[:] = [500.0, True, 1.0]
+    # (one group lists it twice, a support's Spell and Attack forms: the one PoB kept)
+    monkeypatch.setattr(Build, "groups", lambda self: [{"index": 2, "fullDPS": True, "skills": [
+        {"name": "Rake"}, {"name": "Blood Explosion"}, {"name": "Blood Explosion"}]}])
+    assert run({"Blood Explosion": 0.004})[0] == pytest.approx((520 + 9_800) / 26_000)
+    monkeypatch.undo()
     # (two groups hold it: whose Ignite PoB kept isn't read)
     monkeypatch.setattr(Build, "groups", lambda self: [
         {"index": i, "fullDPS": True, "skills": [{"name": "Rake"}, {"name": "Blood Explosion"}]} for i in (1, 2)])
