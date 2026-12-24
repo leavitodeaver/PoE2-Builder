@@ -5463,6 +5463,82 @@ def rage_edge_note(raw: float, lo: float, hi: float, basis: str) -> str:
             f"overcount (this settle read {raw:.2f}; the other reading {hi:.2f}, the edge's upper side, UNVERIFIED share)")
 
 
+# (MISSING1 O6; AUDIT68 A67-57's labelled OVERCOUNT) Rage and Darkness share one space. The game (KeywordPopups Darkness and
+# Rage, 27491293 and 27643583): "Darkness and Rage fight for control of your emotions. Gaining Darkness while you have Rage
+# will cause you to lose Rage if there isn't space for both, and vice versa." A build that holds Rage and makes Darkness (the
+# Assassin's Dark Fortune, 3 a second; Grim Bargain, 3 a second after a Critical Hit; Conceal and Engulf on its Stealths)
+# kept its whole Rage AND spent its whole Darkness on each Ambush. Now both are read in one space: each grows freely while
+# there is room; once full, each point gained of one takes a point of the other; an Ambush spends all the Darkness and makes
+# room again. So a build that gains Rage faster than Darkness keeps its Rage and Ambushes with little Darkness; one that gains
+# it slower loses Rage between Ambushes, or all of it where nothing spends the Darkness.
+# The space's size is in no text: the larger of the two maxima (30 each at base; LOW, the generous reading). Gains are read as
+# steady flows (LOW-MEDIUM). What changes it: more Rage a second, Ambushing more often (a shorter Stealth cycle empties the
+# Darkness), a higher maximum of either, or leaving Dark Fortune / Grim Bargain out.
+RAGE_DARKNESS = os.environ.get("POE2_RAGE_DARKNESS", "1") != "0"  # (0: before, each held as if alone)
+RAGE_DARKNESS_KEY, RAGE_NET_KEY = "_darkness_flow", "_rage_net"
+
+
+def shared_space(net: float, most: float, dark: float, dark_most: float, cycle: float | None) -> tuple[float, float]:
+    """(average Rage held, Darkness held as an Ambush spends it) for `net` Rage a second up to `most` and `dark` Darkness a
+    second up to `dark_most` in one space of max(most, dark_most); `cycle`: seconds between Ambushes (None: none spends
+    it, the state it settles in)."""
+    if net <= 0 or most <= 0:
+        return 0.0, dark_most if cycle is None else min(dark_most, dark * cycle)
+    if dark <= 0 or dark_most <= 0:
+        return most, 0.0
+    room = max(most, dark_most)
+    if cycle is None or cycle <= 0:
+        rage = most if net >= dark else max(room - dark_most, 0.0)
+        return rage, max(min(room - rage, dark_most), 0.0)
+
+    def one(rage: float) -> tuple[float, float, float]:  # (one cycle from `rage` Rage, no Darkness: its area, the ends)
+        dark_held, left, area = 0.0, cycle, 0.0
+        for _ in range(12):  # (a cycle holds at most a few turns: full, a maximum reached, one of them empty)
+            if left <= 1e-9:
+                break
+            up, fill = (net if rage < most - 1e-9 else 0.0), (dark if dark_held < dark_most - 1e-9 else 0.0)
+            if rage + dark_held >= room - 1e-9 and (up or fill):  # (no space for both: each gain takes the other's)
+                up = net - dark
+                if (up > 0 and (rage >= most - 1e-9 or dark_held <= 1e-9)) or (
+                        up < 0 and (dark_held >= dark_most - 1e-9 or rage <= 1e-9)):
+                    up = 0.0
+                fill = -up
+            ends = [left]
+            ends += [(most - rage) / up] if up > 0 else [rage / -up] if up < 0 else []
+            ends += [(dark_most - dark_held) / fill] if fill > 0 else [dark_held / -fill] if fill < 0 else []
+            ends += [(room - rage - dark_held) / (up + fill)] if up + fill > 1e-9 else []
+            step = min(max(t, 0.0) for t in ends)
+            area += step * (rage + up * step / 2)
+            rage, dark_held, left = rage + up * step, dark_held + fill * step, left - step
+        return area + rage * left, rage, dark_held
+
+    start = most
+    for _ in range(200):  # (to the cycle that ends where it starts)
+        area, end, held = one(start)
+        if abs(end - start) < 1e-6:
+            break
+        start = end
+    return area / cycle, held
+
+
+def rage_beside_darkness(held: float, basis: str, net: float, most: float, flow: tuple) -> tuple[float, str]:
+    """(Rage held beside the build's Darkness, its basis): RAGE_DARKNESS's note; `flow`: preview.stealth.darkness_flow's
+    (Darkness a second, seconds between Ambushes or None, maximum Darkness, how)."""
+    dark, cycle, dark_most, how = flow
+    if held <= 0 or number(dark) <= 0:
+        return held, basis
+    beside, _ = shared_space(net, most, number(dark), number(dark_most), cycle)
+    kept = held * min(1.0, beside / most)
+    if kept >= held - 1e-6:
+        return held, basis + (f"; your Darkness ({number(dark):.2f}/s) shares Rage's space and loses it: Rage comes faster")
+    return kept, basis + (
+        f"; Rage and Darkness share one space (\"Gaining Darkness while you have Rage will cause you to lose Rage if there "
+        f"isn't space for both\", KeywordPopups): {number(dark):.2f} Darkness/s ({how}) against {net:.2f} Rage/s, "
+        + (f"spent by an Ambush every {cycle:.2f} s" if cycle else "with no Ambush to spend it")
+        + f": {kept:.1f} Rage held (LOW: the space read as the larger maximum, {max(most, number(dark_most)):g}; row, "
+          f"the Rage alone: {held:.1f})")
+
+
 def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
     from builder.search import valour  # (R10 MECHCB1, AUDIT66 A66-8: 1.0.0 line 482, Valour takes the place of Rage)
     if valour.blocks_rage(lines):
@@ -5636,8 +5712,10 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
     without-fill figure in the basis; `found` unchanged when off or not a steady build."""
     steady = stats.get("_rage_steady")
     most = number(stats.get("MaximumRage"))
-    if not (RAGE_RAMP if on is None else on) or not steady or most <= 0 or found[0] < most:
+    pile = stats.get(RAGE_PILE_KEY)  # (MISSING5: slow gains that pile up sit a little below the maximum once full)
+    if not (RAGE_RAMP if on is None else on) or not steady or most <= 0 or found[0] < (pile[0] if pile else most) - 1e-9:
         return found
+    full, least = (found[0], pile[1]) if pile else (most, 0.0)
     climb, decay, pause, keeps = steady
     fight = number(stats.get("_fight_on"))
     if climb <= 0 or fight <= 0:
@@ -5675,15 +5753,15 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
 
     lost = sum(n * deficit(i, gap, lam, length) for i, (gap, length, n, _) in enumerate(climbs))
     plain = sum(n * deficit(i, gap, 0.0, length) for i, (gap, length, n, _) in enumerate(climbs))
-    held = max(0.0, most - lost / fight)
+    held = max(least, full - lost / fight)
     how = (f"; the climbs to it ({', '.join(w for *_, w in climbs)}) at {climb:.2f} Rage/s: {held:.1f} held over the "
            f"{fight:.1f} s on the field (RAGE_RAMP, MEDIUM; the maximum all fight is the row)")
     if boost_how:
-        without = max(0.0, most - sum(n * ramp_deficit(g, climb, lam, ln) for g, ln, n, _ in climbs) / fight)
+        without = max(least, full - sum(n * ramp_deficit(g, climb, lam, ln) for g, ln, n, _ in climbs) / fight)
         how += f"; {boost_how}" + (f": without it {without:.1f} held" if boost_s > 0 else "")
     if lam > 0:
         how += (f"; Sudden Infuriation's fills ({chance:.0%} of {own:.2f} own-hit gains a second) end each climb early: "
-                f"without them {max(0.0, most - plain / fight):.1f} held")
+                f"without them {max(least, full - plain / fight):.1f} held")
     return (held, found[1] + how, *found[2:])
 
 
@@ -5776,6 +5854,8 @@ RAGE_SPRINT = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage per second while Sprinting
 def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict:
     """RAGE_BANK's note: {"timed": (bank.Timed, ...), "keeps": no inherent loss, "press": Rage pressed at the boss's first
     targetable moment, "press_how": str}."""
+    from builder.search import missing3
+
     timed = []
     if regen_total > 0:
         timed.append(bank.Timed(regen_total, None, f"{regen_total:.2f} Rage/s regenerated (PoB's total)"))
@@ -5789,11 +5869,12 @@ def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict
             timed.append(bank.Timed(float(m.group(1)), None, f"'{text.strip()}' sprinting in the walk-in "
                                                               f"({float(m.group(1)):g} Rage/s)", play=True))
     press, press_how = 0.0, []
-    cries = [(name, amount) for name, _uses, amount, _said in stats.get("_raging_cry") or () if number(amount) > 0]
+    cries = [(f"{name} use{missing3.cry_with(said)}", amount) for name, _uses, amount, said in
+             stats.get("_raging_cry") or () if number(amount) > 0]
     if cries:
         name, amount = max(cries, key=lambda c: c[1])
         press += amount
-        press_how.append(f"one {name} use with Raging Cry ({amount:g} Rage at the boss's Power)")
+        press_how.append(f"one {name} ({amount:g} Rage at the boss's Power)")
     for text in lines:
         if m := RAGE_FLASK_USE.match(text.strip()):
             press += float(m.group(1))
@@ -5814,7 +5895,42 @@ def rage_start(stats: dict, pause: float, decay: float, held: float | None = Non
                             keeps=found["keeps"], full=most if held is None else min(most, held), stats=stats)
 
 
+# (MISSING5, AUDIT112 A67-602: an UNDERCOUNT since 9969a57a6, 9 Nov 2026) SLOW GAINS PILE UP. The game's own text (KeywordPopups
+# Rage, 27491293 and 27643583): "By default, you have 30 maximum Rage and lose 1 Rage every 0.2 seconds. Rage loss is paused
+# for 4 seconds upon gaining Rage, or after taking damage." So a gain that comes after the pause loses only what runs off
+# between the pause's end and the next gain. Before, gains more than the pause apart were read as ONE gain held, whatever
+# was left of the last: 10 Rage every 5 s read 10 held, though each 5 s loses 5 and the rest stays, so it fills to 30.
+# Now, where a gain is more than the gap loses, Rage climbs by the difference each time, up to the maximum, and then sits
+# between the maximum and the maximum less one gap's loss; where the gap loses the whole gain, it is one gain, as before.
+# The climb takes time (the difference a gap), so _rage_ramp charges it over the fight as it does a build held at the
+# maximum, never below what one gain's own cycle holds (RAGE_PILE_KEY). What else reads the gain a second as a climb (all
+# Rage lost at the maximum, on a shift or a Warcry, on a Critical Hit; the surplus at the maximum) takes the climb, not the
+# whole gain, and no less than one gain at a time gives.
+# Caveats checked: the gains are taken as evenly spaced (presses are; random ones lose a little more: LOW, the higher side);
+# "pause longer / loss faster / slower" lines (models.rage_loss), the boss's landed hits and the damage over time they leave
+# (the loss's rate), a raised maximum, spenders (net of them) are read as before.
+RAGE_PILE_KEY = "_rage_pile"  # ((Rage held once full, what one gain's cycle holds) where slow gains pile up; else None)
+
+
+def slow_gains(gain: float, gap: float, pause: float, rate: float, most: float, spent: float = 0.0
+               ) -> tuple[float, float, float, float]:
+    """(Rage held on average, the Rage right after a gain, its net climb a second, what one gain alone holds on average) for
+    `gain` Rage every `gap` s (longer than the `pause` before Rage loss starts), then `rate` lost a second. `spent`: what
+    spenders take a second (`gain` is net of it): where gains pile up, it runs down from the top until the next gain."""
+    def cycle(top: float) -> float:
+        down = gap - pause if rate <= 0 else min(top / rate, gap - pause)
+        return (top * pause + top * down - max(rate, 0.0) * down * down / 2) / gap
+
+    lost = max(rate, 0.0) * (gap - pause)
+    single = min(most, gain)
+    if gain <= lost:
+        return cycle(single), single, 0.0, cycle(single)
+    return max(cycle(most) - max(spent, 0.0) * gap / 2, cycle(single)), most, (gain - lost) / gap, cycle(single)
+
+
 def _rage_held_once(lines: list[str], stats: dict) -> tuple:
+    from builder.search import missing3
+
     stats["_rage_max_reaches"] = None  # (MECHC47: (reaches of the maximum a second, how), RAGE_MAX_CHARGE's note)
     stats["_rage_spent_real"] = None  # (MECHC47: (Rage spent a second, how), DRUIDIC_PROWESS's note)
     stats["_rage_paid"] = None  # (MECHC48, for MECHB49: {"share", "asked", "paid"}, the spenders' Rage really paid)
@@ -5823,6 +5939,8 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     stats["_rage_bank"] = None  # (BANK1: the build's sources that need no target, RAGE_BANK's note)
     stats[RAGE_PATH_KEY] = None  # (MECHC92: RAGE_PATH_KEY's note)
     stats[RAGE_REGEN_SHARE_KEY] = 0.0  # (MECHC92: RAGE_REGEN_SHARE_KEY's note)
+    stats[RAGE_NET_KEY] = None  # (MISSING1 O6: (net Rage a second, maximum), for the Ambushes' Darkness)
+    stats[RAGE_PILE_KEY] = None  # (MISSING5: RAGE_PILE_KEY's note)
     main_types = stats.get("_main_types") or set()
     spend = stats.get("_rage_spend") or {}
     own_hits = not (stats.get("_main_channel_rage") or False)
@@ -5838,8 +5956,9 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         how.append(f"{regen_total:.2f} Rage/s regenerated (PoB's total, with its increases)")
     for name, uses, amount, said in stats.get("_raging_cry") or ():  # (MECHC43: Raging Cry, RAGING_CRY_STAT's note)
         gain, events = gain + uses * amount, events + uses
-        how.append(f"{name} with Raging Cry ({amount:g} Rage a use, {said}; {uses:.3f} uses/s)")
-    for name, uses, amount, said in stats.get("_roar_rage") or ():  # (MECHC87: ROAR_RAGE's note)
+        how.append(f"{name}{missing3.cry_with(said)} ({amount:g} Rage a use, {said}; {uses:.3f} uses/s)")
+    for name, uses, amount, said in (*(stats.get("_roar_rage") or ()),  # (MECHC87: ROAR_RAGE's note)
+                                     *(stats.get("_inner_rage") or ())):  # (MISSING3 U24: Inner Rage's Ambushes)
         top = number(stats.get("MaximumRage"))
         kept = min(amount, top) if top > 0 else amount  # (a roar past the maximum wastes the rest)
         gain, events = gain + uses * kept, events + uses
@@ -6028,20 +6147,31 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         # runs e^(-land x (pause + sum p d)) of the time. Bleeding / Poison on you aren't in es_dot (they bypass ES) but
         # pause Rage loss too: the boss presets' Bleeding (Olroth) isn't counted here, a small overcount of the loss.
         # Grounds: 0, you step out of them, as for ES (not all can be: boss_hits.GROUNDS_NOTE, RESEARCH26 R26-59).)
-        level = min(most, net / events)  # (each gain, held `pause` s, then lost `decay` per s while no hit pauses it)
-        gap = 1 / events
+        gap = 1 / events  # (each gain is held `pause` s, then lost `decay` per s while no hit pauses it)
         dots = boss_hits.es_dot(stats, land=land)
         burn = sum(p * d for p, d, _ in dots)
         rate = decay * math.exp(-land * (pause + burn))
-        if rate <= 0:
-            held = level
-        else:
-            down = min(level / rate, gap - pause)
-            held = (level * pause + level * down - rate * down * down / 2) / gap
+        held, level, climb, single = slow_gains(net / events, gap, pause, rate, most, spent)  # (MISSING5: RAGE_PILE_KEY)
         burning = (f" or its damage over time on you ({', '.join(f'{w} on {p:.0%} of landed hits for {d:g} s' for p, d, w in dots)})"
                    if burn > 0 else "")
-        basis += (f", one gain every {gap:.1f} s of {level:.0f} Rage held {pause:.2g} s, then lost {decay:.2g}/s while no "
-                  f"boss hit ({land:.2f}/s landing){burning} paused it ({rate:.2g}/s on average): {held:.1f} on average")
+        basis += (f", one gain every {gap:.1f} s of {min(most, net / events):.0f} Rage held {pause:.2g} s, then lost {decay:.2g}/s "
+                  f"while no boss hit ({land:.2f}/s landing){burning} paused it ({rate:.2g}/s on average): ")
+        if climb > 0:
+            basis += (f"more than a gap loses ({rate * (gap - pause):.1f}), so it piles up to {most:g} (+{climb:.2f}/s): "
+                      f"{held:.1f} on average once full (row, one gain at a time: {single:.1f})")
+            stats[RAGE_PILE_KEY] = (held, single)
+            topped = pause / gap if spent <= 0 else 0.0  # (a spender takes it below the maximum at once)
+            if topped >= SWITCH_ON and any(RAGE_AT_MAX_LINE.search(t) for t in lines):
+                # (RAGE_AT_MAX_LINE's note: at the maximum from each gain to the pause's end, below it on average after that)
+                below = float(max(0, min(int(most - rate * (gap - pause) / 2), int(most) - 1)))
+                if topped < FULL_UPTIME and rate > 0:
+                    weigh = (topped, below)
+                held = most
+                basis += (f"; at the maximum {topped:.0%} of the time, {below:.0f} on average below it: the build's \"at "
+                          "maximum Rage\" lines weighed at that share (MEDIUM)")
+            stats["_rage_steady"] = (climb, decay, pause, False) if not spent else None
+        else:
+            basis += f"{held:.1f} on average"
     if net > 0 and most > 0 and keeps and saw is not None and saw[0] < held:  # (MECHC60: an OVERCOUNT before)
         topped = number(saw_out.get("at_max"))
         if held >= most and topped >= SWITCH_ON and any(RAGE_AT_MAX_LINE.search(t) for t in lines):  # (MECHC63)
@@ -6059,7 +6189,24 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         else:
             basis += f"; below it between spends: {saw[1]} (row, the maximum all fight: {held:g})"
             held = saw[0]
-    stats["_rage_at_max"] = rage_at_max(held, most, net, events, lines)  # (MECHC59: models.GLORY_FROM_RAGE)
+    whole_net, pile = net, stats[RAGE_PILE_KEY]
+    if pile is not None:  # (MISSING5, RAGE_PILE_KEY's note: from here on a climb takes what the gaps leave of the gain)
+        net = climb
+    if held > 0:  # (MISSING1 O6: RAGE_DARKNESS's note)
+        stats[RAGE_NET_KEY] = (net, most, held)
+        alone, flow = held, stats.get(RAGE_DARKNESS_KEY)
+        if RAGE_DARKNESS and stats.get("_inner_rage"):  # (A67-601: its Rage comes AT the Ambush, the Darkness spent)
+            other = {**stats, "_inner_rage": None, RAGE_DARKNESS_KEY: None}
+            _rage_held_once(lines, other)
+            stats[RAGE_NET_KEY] = other[RAGE_NET_KEY]  # (the Rage that can push Darkness out before the Ambush)
+            held, basis = missing3.inner_rage_held(stats, held, basis, most, other[RAGE_NET_KEY], pause, decay)
+        elif RAGE_DARKNESS and net > 0 and flow:
+            held, basis = rage_beside_darkness(held, basis, net, most, flow)
+        if RAGE_DARKNESS:
+            if held < alone:  # (no longer at the maximum: no share of the fight there, no climb to it to charge)
+                weigh, stats["_rage_steady"], pile = None, None, None
+    # (MISSING5: a gain that finds Rage at the maximum less a gap's loss wastes the rest of itself, the climb)
+    stats["_rage_at_max"] = rage_at_max(held if pile is None else most, most, net, events, lines)  # (MECHC59: models.GLORY_FROM_RAGE)
     if (warcries := (stats.get("_bypass") or {}).get("Rage")) and held > 0:  # (MECHC61: ENRAGED_WARCRY_RAGE's note)
         held, basis = rage_bypass(stats, warcries, held, gain, basis)
     if held > 0 and (lost := number(stats.get("_main_rage_lost_on_crit"))) > 0:
@@ -6072,13 +6219,19 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
                 basis += (f"; the main skill loses {lost:g}% of maximum Rage on each Critical Hit ({crits:.2f}/s, "
                           f"Prototype Seventeen): {between:.1f} held between crits on average")
     if held > 0 and most > 0 and any(RAGE_RESET_AT_MAX.search(t) for t in lines) and (
-            held >= most or (net > 0 and events > 0 and net / events >= most)):
+            held >= most or pile is not None or (net > 0 and events > 0 and net / events >= most)):
         held = most / 2
         basis += (f"; all Rage is lost on reaching the maximum (a line of the build): it climbs to {most:g} and drops "
                   f"back, {held:g} on average (gains taken as steady, LOW)")
         if net > 0:
             stats["_rage_max_reaches"] = (net / most, f"the maximum {most:g} reached every {most / net:.1f} s "
                                                       f"({net:.2f} Rage/s net, then all lost)")
+
+    def on_shift(level: float, times: float, *more: float) -> tuple[float, float]:
+        """rage_on_shift at the climb; where slow gains pile up, no less than one gain at a time gives (MISSING5)."""
+        piled = rage_on_shift(level, net, times, *more)
+        return piled if pile is None else max(piled, rage_on_shift(min(level, pile[1]), whole_net, times, *more))
+
     if any(INVIGORATING_HATE.search(t) for t in lines):  # (MECHC21: each shift back to Human form consumes all Rage)
         shifts, shift_how = stats.get("_human_shifts") or (0.0, "the build's shifts weren't read, 0")
         before = held
@@ -6091,8 +6244,8 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         bonus = sum(float(m.group(1)) for t in lines for m in SHIFTED_RAGE.finditer(t)) if not any(
             f in main_types for f in ANIMAL_FORMS) else 0.0
         speed = number(stats.get("Speed")) * _main_share(stats)  # (MECHC45: its next use at its share of the fight)
-        held, consumed = rage_on_shift(held, net, shifts, bonus, 1 / speed if speed > 0 else 0.0)
-        plain = rage_on_shift(before, net, shifts)[1] if bonus > 0 else consumed
+        held, consumed = on_shift(held, shifts, bonus, 1 / speed if speed > 0 else 0.0)
+        plain = on_shift(before, shifts)[1] if bonus > 0 else consumed
         stats.setdefault("_charge_flow", {})["Rage"] = (consumed, shift_how + (
             f": {consumed / shifts:.0f} Rage consumed a shift" if consumed > 0 else "") + (
             f" ({(consumed - plain) / shifts:.1f} of it above the Human cap, from +{bonus:g} maximum Rage while "
@@ -6105,7 +6258,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     if dread is not None:
         cries, cries_how = stats.get("_warcry_uses") or (0.0, "the build's Warcries weren't read, 0")
         before = held
-        held, lost = rage_on_shift(held, net, number(cries))
+        held, lost = on_shift(held, number(cries))
         each = lost / number(cries) if number(cries) > 0 else 0.0
         stats["_dreadroar"] = (each, number(cries), float(dread.group(1)), float(dread.group(2)), cries_how)
         if lost > 0:
@@ -6114,14 +6267,14 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     blood = stats.get("_blood_rage_uses")  # (R10 GEMR15: r10_gemr1.BLOOD_RAGE's note: each use consumes all Rage)
     if blood is not None and number(blood[0]) > 0:
         before = held
-        held, consumed = rage_on_shift(held, net, number(blood[0]))
+        held, consumed = on_shift(held, number(blood[0]))
         stats["_blood_rage"] = (consumed / number(blood[0]), number(blood[0]), blood[1])
         if consumed > 0:
             basis += (f"; all Rage consumed at each Blood Rage use ({blood[1]}): it builds from 0 again, "
                       f"{consumed / number(blood[0]):.1f} consumed a use, {held:.1f} held on average (was {before:.1f})")
     if number(calamity[0]) > 0 and most > 0:  # (MECHC57: CALAMITY_REGEN's note)
         before = held
-        held = calamity_rage(held, most, net, number(calamity[0]),  # (MECHC83: the build's buff duration)
+        held = calamity_rage(held, most, whole_net, number(calamity[0]),  # (MECHC83: the build's buff duration)
                              models.glory_instance("Walking Calamity", stats))
         basis += (f"; Walking Calamity's buff regenerates {CALAMITY_REGEN:g} Rage/s while up ({number(calamity[0]):.0%} of "
                   f"the fight: {calamity[1]}): {before:.1f} -> {held:.1f} on average (LOW)")
@@ -7349,7 +7502,13 @@ def companion_curse_casts(build: Build) -> dict[str, float]:
                   if "AppliesCurse" in set((gems.get(g["name"]) or {}).get("skillTypes") or [])]
         if curses:
             row = next(iter(build.call("useRates", indices=[group["index"]])["rates"]), {})
-            out.update({name: number(row.get("minionSpeed")) for name in curses})
+            # (MISSING1 O1: models.COMPANION_MANA's note) the casts your Mana pays (the Mana cap's, a pass behind)
+            paid = 1.0
+            if models.companion_paid(row) is not None:
+                paid = (getattr(build, "press_mana_held", None) or {}).get(str(row.get("name")), 1.0)
+                if group.get("main"):
+                    paid = getattr(build, "cost_cap_paid", 1.0)
+            out.update({name: number(row.get("minionSpeed")) * min(max(number(paid), 0.0), 1.0) for name in curses})
     return out
 
 def curse_caps_now(build: Build) -> tuple[dict[str, float], int]:
@@ -13205,11 +13364,12 @@ OPEN_WEAKNESS_LIFE = 0.45  # (KeywordPopups RevealWeakness)
 OPEN_WEAKNESS_VARS = ("conditionEnemyHasOpenWeakness", "conditionOpenWeaknessEnemyPresence")
 
 
-def open_weakness_share(ratio: float) -> float:
-    """Share of the fight's time the boss has an Open Weakness, `ratio` = DPS without it / with it."""
+def open_weakness_share(ratio: float, life: float = OPEN_WEAKNESS_LIFE) -> float:
+    """Share of the fight's time the boss has an Open Weakness, `ratio` = DPS without it / with it; `life` (MISSING3): the
+    share of its Life inside the Weaknesses."""
     ratio = min(max(ratio, 0.0), 1.0)
-    inside = OPEN_WEAKNESS_LIFE * ratio
-    return inside / (inside + 1.0 - OPEN_WEAKNESS_LIFE) if inside > 0 else 0.0
+    inside = life * ratio
+    return inside / (inside + 1.0 - life) if inside > 0 else 0.0
 
 
 OPEN_WEAKNESS_MORE = re.compile(r"^(\d+(?:\.\d+)?)% more damage against (?:enemies|targets) with an Open Weakness$", re.I)
@@ -17839,15 +17999,19 @@ class Conditions:
                                         "Supported Skills'; its 0.5 stats carry none; MEDIUM, RE-CHECK)")
         return 0.0, ""
 
-    def _raging_cry(self, power: float) -> list[tuple[str, float, float, str]]:
+    def _raging_cry(self, power: float, line: float = 0.0, warcries=frozenset()) -> list[tuple[str, float, float, str]]:
         """[(Warcry, uses a second, Rage a use, how)] for each enabled skill a Raging Cry supports (RAGING_CRY_STAT's
-        note)."""
+        note). (MISSING3 U23) `line`: the Rage per 5 Power your items' "Warcries grant N Rage" gives each of `warcries`."""
+        from builder.search import missing3
+
         raw = self.build.call("activeSkills", supportStats=[RAGING_CRY_STAT, models.ECHO_POWER_STAT,
                                                             ECHO_TIMES_STAT])["skills"]
-        found = [(s["name"], number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)),
+        found = [(s["name"], (number((s.get("supportStats") or {}).get(RAGING_CRY_STAT))
+                              + (line if s["name"] in warcries else 0.0)),
                   number((s.get("supportStats") or {}).get(models.ECHO_POWER_STAT)),
                   number((s.get("supportStats") or {}).get(ECHO_TIMES_STAT))) for s in raw
-                 if not s.get("disabled") and number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)) > 0]
+                 if not s.get("disabled") and (number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)) > 0
+                                               or line > 0 and s["name"] in warcries)]
         if not found:
             return []
         uses = self._group_uses(self.build.call("groups")["groups"], {n for n, *_ in found})
@@ -17856,7 +18020,9 @@ class Conditions:
             counted = power * max(0.0, 1 + less / 100) if less < 0 else power
             amount = per * math.floor(counted / RAGING_CRY_STEP + 1e-9)
             unrounded = per * counted / RAGING_CRY_STEP
-            said = (f"{per:g} per 5 of {counted:g} Power" + (f" (Echoing Cry's {-less:g}% less Power: {power:g} -> "
+            said = (f"{per:g} per 5 of {counted:g} Power"
+                    + (f" ({line:g} {missing3.WARCRY_RAGE_SAID})" if line > 0 and name in warcries else "")
+                    + (f" (Echoing Cry's {-less:g}% less Power: {power:g} -> "
                                                               f"{counted:g})" if less < 0 else "")
                     + ", whole steps (RESEARCH34 R34-2, MEDIUM)"
                     + (f"; row, unrounded: {unrounded:g} a use" if abs(unrounded - amount) > 1e-9 else "")
@@ -18744,9 +18910,12 @@ class Conditions:
         rates = {r.get("index"): r for r in self.build.call("useRates", indices=sorted(set(where.values())))["rates"]} \
             if where else {}
         shares = []
+        from builder.search import missing3
+
         texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]  # (the Glory lines, MECHC13)
         stats = {**stats, "_main_share": self._main_share(),  # (MECHC45: the main skill's hits at its share of the fight)
-                 **boss_in_presence(self.build, texts)}  # (MECHC50: the Presence Glory line)
+                 **boss_in_presence(self.build, texts),  # (MECHC50: the Presence Glory line)
+                 **missing3.glory_warcries(self.build, texts)}  # (MISSING3 U22: Glory when you Warcry)
         # (MECHC55 / MECHC56: models.GLORY_ROWS' note) the build's other skills' hits, by PoB's attack flag (a
         # weapon-granted Quarterstaff Strike has no gem entry) and the Combo builder's Strikes: the one reader every
         # Glory skill's readers share (glory_feed)
@@ -18852,12 +19021,15 @@ class Conditions:
                                flask=r10_models10.mana_flask_infusions(  # (R10 MODEL11: 1.0's Mana Flask Infusions)
                                    self.build, [line["text"] for line in lines]))
 
-    def _open_weakness(self, texts: list[str]) -> tuple[float, str]:
+    def _open_weakness(self, texts: list[str], life: float = OPEN_WEAKNESS_LIFE, life_how: str = "",
+                       inherent: float = 0.0) -> tuple[float, str]:
         """(share of the fight's time the boss has an Open Weakness, how): open_weakness_share of PoB's Full DPS with
         both Open Weakness boxes off over on (probed, the boxes put back after). Where a ledger stand-in counts the
         "N% more damage against enemies with an Open Weakness" line instead of PoB's parse (COV33's pob_wrong entry drops
         the parse and adds the MORE at this share), the box doesn't move it, so its N% is put back into the DPS inside:
-        PoB counting it is told by a third probe, the damage box alone off (the line is the box's only reader)."""
+        PoB counting it is told by a third probe, the damage box alone off (the line is the box's only reader).
+        (MISSING3) `life`, `life_how`: the share of its Life inside the Weaknesses where Skewer inflicts some; `inherent`: 1.0's
+        own 20% more against an Open Weakness, which PoB's boxes don't move, put back into the DPS inside too."""
         before = self.build.call("getConfig")["input"]
         saved = {var: before.get(var) for var in OPEN_WEAKNESS_VARS}
         more = sum(float(m.group(1)) for t in texts if (m := OPEN_WEAKNESS_MORE.match(t.strip()))) / 100.0
@@ -18877,8 +19049,9 @@ class Conditions:
         stand_in = more > 0 and bare > 0 and on / bare < 1.0 + more / 2.0
         if stand_in:
             ratio /= 1.0 + more
-        share = open_weakness_share(ratio)
-        return share, (f"its Open Weakness segments are {OPEN_WEAKNESS_LIFE:.0%} of its Life; Full DPS {on:,.0f} in them"
+        ratio /= 1.0 + inherent
+        share = open_weakness_share(ratio, life)
+        return share, (f"its Open Weakness segments are {life:.0%} of its Life{life_how}; Full DPS {on:,.0f} in them"
                        + (f" x {1 + more:g} (the {more:.0%} more a ledger stand-in counts)" if stand_in else "")
                        + f", {off:,.0f} outside, so {share:.0%} of the fight's time")
 
@@ -19040,10 +19213,13 @@ class Conditions:
                        f"until the next cast (MEDIUM-LOW: players mostly recast it after a move, R47-5; if forced moves "
                        f"don't break the line: {plain:.0%})" + falling)
 
-    def _skill_infused(self, lines: list[dict], stats: dict, skill: str, element: str) -> tuple[float, str]:
+    def _skill_infused(self, lines: list[dict], stats: dict, skill: str, element: str,
+                       own: float | None = None) -> tuple[float, str]:
         """(MECHB55) (share of `skill`'s casts that consume an `element` Infusion, how): _arc_infused's reading for any
         skill: the build's Infusions of it (and Verisium's), shared among its consumers by their uses, over the skill's
-        casts less those that keep the Infusion, capped and with their expiry (assumptions.infusion_found)."""
+        casts less those that keep the Infusion, capped and with their expiry (assumptions.infusion_found). `own`
+        (A67-600): the uses a second of `skill` that take an Infusion, where the caller knows them."""
+        from builder.search import missing3
         from builder.search.assumptions import infusion_cap, infusion_found, infusion_keep, infusion_pool_seconds
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
@@ -19058,6 +19234,9 @@ class Conditions:
         if CANDLEMAKER in uses:  # (GEMR33: one Infusion an 8 s of channelling)
             uses[CANDLEMAKER] = candlemaker_infusion_uses(
                 uses[CANDLEMAKER], number(stats.get("Speed")) if CANDLEMAKER == self.main_skill else 0.0)
+        missing3.shard_uses(uses, self.main_skill, lambda s: self._skill_duration(s))  # (A67-600: one Infusion an impact, not a cast)
+        if own is not None and skill in uses:
+            uses[skill] = own
         mine = uses.get(skill, 0.0)
         if mine <= 0:
             return 0.0, f"{skill} isn't cast (no use rate): 0"
@@ -19090,6 +19269,9 @@ class Conditions:
         volley_how = ""
         if EMBER_FUSILLADE in uses and uses[EMBER_FUSILLADE] > 0:  # (MECHC29, K2-11: one Infusion per Fusillade)
             uses[EMBER_FUSILLADE], volley_how = self._fusillades(uses[EMBER_FUSILLADE])
+        from builder.search import missing3
+
+        missing3.shard_uses(uses, self.main_skill, lambda s: self._skill_duration(s))  # (MISSING3: one Infusion an impact, not a cast)
         if INCINERATE in uses and uses[INCINERATE] > 0:  # (COV76, R101-78: one consume check a sustain step)
             uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
         if CANDLEMAKER in uses and uses[CANDLEMAKER] > 0:  # (GEMR33: one Infusion an 8 s of channelling)
@@ -19124,6 +19306,7 @@ class Conditions:
         their element, then the multi-element ones (Firestorm) on what is left of theirs. Mean rates: random pickups
         leaving a consumer short while its supply covers it on average are not counted (a small OVERCOUNT of Skyfall's
         share left, LOW)."""
+        from builder.search import missing3
         from builder.search.assumptions import infusion_keep
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
@@ -19136,6 +19319,7 @@ class Conditions:
                 else others.get(n, self._chosen_use(n)) for n in consumers}
         if uses.get(EMBER_FUSILLADE, 0.0) > 0:
             uses[EMBER_FUSILLADE] = self._fusillades(uses[EMBER_FUSILLADE])[0]
+        missing3.shard_uses(uses, self.main_skill, lambda s: self._skill_duration(s))  # (A67-600)
         keep = infusion_keep([line["text"] for line in lines], getattr(self.build, "archon_losses", None))[0]
         supply, _ = self._infusion_supply(lines, bomb=True, elements={e for n in consumers for e in consumers[n]})  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         left = {e: number(supply.get(e)) for e in ("Fire", "Cold", "Lightning")}
@@ -20793,7 +20977,10 @@ class Conditions:
             stats["_combo_on_use"] = self._combo_on_use(main_gems)
         if any("Warcry" in (types or ()) for types in gem_types.values()):  # (MECHC43: RAGING_CRY_STAT's note; any
             # Warcry, so a carrier other than Raging Cry counts too: its exclusivity is UNVERIFIED beyond the game files)
-            stats["_raging_cry"] = self._raging_cry(models.power_of(stats))
+            from builder.search import missing3  # (U23: "Warcries grant N Rage per 5 Power" on an item)
+
+            stats["_raging_cry"] = self._raging_cry(models.power_of(stats), missing3.warcry_rage(texts),
+                                                    {n for n, types in gem_types.items() if "Warcry" in (types or ())})
         from builder.search import r10_models10  # (R10 MODEL11: the Rage line's Blades, RAGE_WHILE_BLADE's note)
 
         if any(r10_models10.RAGE_WHILE_BLADE.match(t.strip()) for t in texts):
@@ -20819,8 +21006,15 @@ class Conditions:
         if any(BOOSTED_SUBJECT.search(t.strip()) and "intimidat" in t.lower() and "effect of" not in t.lower()
                for t in texts) and any("inflicted by boosted skills" in t.lower() for t in texts):
             self.build.boosted_intimidate = boosted_intimidate_up(texts, stats)
+        stats[RAGE_DARKNESS_KEY] = getattr(self.build, "darkness_flow", None)  # (MISSING1 O6: a round behind)
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
+            if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
+                stats["MaximumRage"] = models.RAGE_MAXIMUM
+        from builder.search import missing3 as missing3_rage  # (MISSING3 U24: Inner Rage's Rage from consumed Darkness)
+        if inner := missing3_rage.inner_rage(self.build, self.main_skill, main_gems):
+            stats["_inner_rage"] = inner
+            stats["_inner_rage_space"] = missing3_rage.inner_rage_flow(self.build)  # (A67-601)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
                 stats["MaximumRage"] = models.RAGE_MAXIMUM
         from builder.search import r10_gemr1 as gemr5_bt  # (R10 GEMR5: Bloodthirst's Rage on hits vs the Bleeding boss)
@@ -20904,8 +21098,16 @@ class Conditions:
         if parse8_lines.has_flame_lines(texts):
             stats[parse8_lines.FLAME_KEY] = self._sacrificial_flames(stats)
             self.build.sacrificial_flame = stats[parse8_lines.FLAME_KEY]  # (for Assumptions: the Extra Fire line)
-        if any(REVEAL_WEAKNESS.match(t.strip()) for t in texts):  # (MECH78, MC-1: its share of the fight's time)
-            stats["_open_weakness"] = self._open_weakness(texts)
+        from builder.search import missing3  # (U31: Skewer inflicts Weaknesses; each Open one is 20% more damage)
+
+        revealed = any(REVEAL_WEAKNESS.match(t.strip()) for t in texts)  # (MECH78, MC-1: its share of the fight's time)
+        inflicted, inflicted_how = 0.0, ""
+        if rules10.on() and missing3.SKEWER in gem_types:
+            inflicted, inflicted_how = missing3.skewer_weakness(self.build, self.main_skill, stats, self._daze_fight_seconds())
+        if revealed or inflicted > 0:
+            stats["_open_weakness"] = self._open_weakness(
+                texts, 1 - (1 - (OPEN_WEAKNESS_LIFE if revealed else 0.0)) * (1 - inflicted),
+                f" ({inflicted_how})" if inflicted_how else "", missing3.open_weakness_bonus() / 100)
         if self._full_life_readers(texts, gem_types):  # (MECH97: the boss on Full Life while its shield goes)
             stats[FULL_LIFE_ENTRIES_KEY] = full_life_entries(bosses.of({"_boss": getattr(getattr(getattr(
                 self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}).name)  # (PARSE8, R116 C2)
@@ -21651,6 +21853,8 @@ class Conditions:
         self.build.charges_kept = charges_kept_chance(texts)
         # (MECHC47) the Rage the build really spends a second, for Druidic Prowess (DRUIDIC_PROWESS's note)
         self.build.rage_spent = stats.get("_rage_spent_real")
+        # (MISSING1 O6, for preview.stealth: (net Rage a second, maximum Rage, Rage held alone), None with none held)
+        self.build.rage_net = stats.get(RAGE_NET_KEY)
         # (MECHC48, for MECH-B: {"share": the share of the spenders' asked Rage really paid (1 while Rage keeps up),
         # "asked": Rage/s they ask, "paid": Rage/s paid}, or None when nothing spends Rage; a round behind, as rage_spent)
         self.build.rage_paid = stats.get("_rage_paid")

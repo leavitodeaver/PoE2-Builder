@@ -205,6 +205,13 @@ def test_from_the_icy_brink_counts_at_the_revived_recently_share():
     assert got == {"Minions Gain 1% of Damage as Extra Cold Damage": pytest.approx(40 * share, rel=1e-3),
                    "Minions Convert 1% of Physical Damage to Cold Damage": pytest.approx(100 * share, rel=1e-3)}
     assert "gemb1_icy_brink_minion_gain_cold_%_if_revived_recently" in models.gem_stat_support_stats()
+    # (MISSING3, U27) the real gem's third line: 200% more Freeze Buildup, at the same share
+    real = "support_crazed_minions_minion_hit_damage_freeze_multiplier_+%_final_if_revived_recently"
+    freezing = Skill("Raise Zombie", group=1, support_stats={real: 200}, summon={"persistent": True, "duration": 0, "limit": 4})
+    mods, _ = models.gem_stat_model([freezing, arsonist], main=freezing, stats={})
+    assert {m["line"]: round(m["scale"], 6) for m in mods if m.get("skill") == "Raise Zombie"} == {
+        "Minions have 1% more Freeze Buildup": pytest.approx(200 * share, rel=1e-3)}
+    assert models.gem_stat_model([freezing], main=freezing, stats={})[0] == [] and real in models.gem_stat_support_stats()
 
 
 # --- the 11 Dec fill (builder/search/support10_data.py) -------------------------------------------------------------

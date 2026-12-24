@@ -92,6 +92,7 @@ def siege_side(build, group: dict, main_dps: float) -> dict | None:
     end = (number(own.get(g1.SIEGE_END_STAT)) or d_end) / 100
     cooldown = number(rows[0].get("cooldown")) or d_cooldown
     attack, hit, mirage = 1 / number(rows[1].get("speed")), _hit(rows[0]), _hit(rows[1])
+    top = g1.siege_top(name, top, attack, start)[0]  # (MISSING3: 1.0.1's 3.5 s channel limit)
 
     def worth(n: int) -> float:  # (the DPS a use of n Stages adds, the main skill's lost time off)
         use = g1.siege_use_time(n, attack, start, end)

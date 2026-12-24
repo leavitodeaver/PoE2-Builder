@@ -2105,7 +2105,14 @@ def charm_charges_used(charms: list[tuple[dict, str]], gain: Charges) -> tuple[f
     """Charm charges spent per second against a boss (Cast on Charm Use's Energy): each charm is used as its generated
     charges allow, never again while its effect lasts (as uptime), and not at all when it waits for a kill. `charms` is
     [(flaskData info, item text)]."""
-    total, how = 0.0, []
+    uses, how = charm_uses(charms, gain)
+    return sum(rate * used for rate, used in uses), how
+
+
+def charm_uses(charms: list[tuple[dict, str]], gain: Charges) -> tuple[list[tuple[float, float]], str]:
+    """(MISSING1 O5) ([(uses a second, charges a use)] of each charm that spends any, how): charm_charges_used's reading,
+    charm by charm, so Cast on Charm Use's Energy can be held to one fill a use (models.event_sources)."""
+    found, how = [], []
     for info, raw in charms:
         used = charges_per_use(info, gain)  # (MECHC19, COV22: after "increased / reduced Charm Charges used")
         if info.get("kind") != "Charm" or used <= 0 or info.get("constant") or KILL_TRIGGER in raw.lower():
@@ -2120,10 +2127,10 @@ def charm_charges_used(charms: list[tuple[dict, str]], gain: Charges) -> tuple[f
         event = trigger_uses(info, raw, gain)  # (MECHC89: WASTED's note)
         if event is not None:
             uses = min(uses, event[0])
-        total += uses * used
+        found.append((uses, used))
         name = next((line for line in raw.splitlines()[1:3] if line and ":" not in line), "a charm")
         how.append(f"{name}: {uses:.3f} uses/s x {used:g} charges" + (f" (its trigger: {event[1]})" if event else ""))
-    return total, "; ".join(how)
+    return found, "; ".join(how)
 
 
 # A Life flask can't be drunk at full Life, nor a Mana flask at full Mana (MECHC31; RESEARCH26 R26-25 (a), SETTLED

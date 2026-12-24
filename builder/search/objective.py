@@ -743,6 +743,40 @@ def regen_steady_loss(stats: dict, pool: str) -> float:
     return max(negative_regen(stats).get(pool, 0.0), number((kept or {}).get(pool)) if isinstance(kept, dict) else 0.0)
 
 
+# (MISSING5, AUDIT112 A67-596: an OVERCOUNT) Energy Shield a button hands out in one amount, whatever the build can hold (Self
+# Sacrifice, missing2.self_sacrifice): 5,000 Life and 40 maximum Energy Shield read 494 Energy Shield a second as recovery.
+# A pool that is full takes nothing in, so the amount counts up to what leaves Energy Shield a second: each landed hit of the
+# boss takes the smaller of the hit's part on Energy Shield (after its bypass) and maximum Energy Shield, plus the damage
+# over time that lands on it, less what the build's other Energy Shield recovery already refills. No Energy Shield, no hit
+# and no loss: 0. The field is no recovery.FIELDS row, so no reader takes the full amount for recovery.
+# Caveats checked: a second hit sooner than the refill isn't followed (the pool is taken as full again at each hit: the
+# generous side, LOW); a mapping request's pack hits are the same stats (packs.with_map_packs), a boss preset's hits its own.
+ES_OFFERED = "EnergyShieldOffered"
+
+
+def es_offered(stats: dict, taken: dict[str, float], hits: float, others: float) -> float:
+    """What of ES_OFFERED counts a second, `others` the Energy Shield a second that comes back without it."""
+    offered, most = number(stats.get(ES_OFFERED)), number(stats.get("EnergyShield"))
+    if offered <= 0 or most <= 0:
+        return 0.0
+    weights = boss_hits.taken_weights(stats)
+    leaves = sum(min(value * (1 - min(max(number(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100),
+                     max(hits, 0.0) * weights[t] * most) for t, value in taken.items() if value > 0)
+    leaves += nonhit_split(stats, own_nonhit_loss(stats))[0]
+    return max(min(offered, leaves - others), 0.0)
+
+
+def es_offered_counted(stats: dict) -> float:
+    """(ES_OFFERED's note) what of a button's Energy Shield counts a second, beside the build's other recovery."""
+    if number(stats.get(ES_OFFERED)) <= 0:
+        return 0.0
+    stats = without_negative_regen(stats)
+    taken, hits, _ = boss_taken(stats)
+    others = (sum(number(stats.get(f)) for f in RECOVERY_POOLS["EnergyShield"][0]) + recoup(stats, taken, "EnergyShield")
+              + on_block(stats, "EnergyShield") + es_recharge(stats, hits)[0])
+    return es_offered(stats, taken, hits, others)
+
+
 def boss_recovery(stats: dict, rows: bool = True) -> dict:
     """Recovery per second against a boss, the boss's damage per second after mitigation, and the share recovered.
     `rows` False: without the report's two extra readings (no_deflect_share stays the share, no biggest_share), which
@@ -781,8 +815,14 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
         back = recoup(stats, taken, pool) + on_block(stats, pool)
         # (R10 MODEL17: MAIN_HIT_INCOME's note) the main's own hits' part at the share of its uses the cap lets it pay
         unmade = unpaid * sum(number(stats.get(f"{MAIN_HIT_INCOME}:{f}")) for f in fields) if unpaid > 0 else 0.0
-        net = max(sum(number(stats.get(f)) for f in fields) + back - unmade - (cost_paid(stats, pool) if cost else 0.0),
-                  0.0)
+        net = sum(number(stats.get(f)) for f in fields) + back - unmade - (cost_paid(stats, pool) if cost else 0.0)
+        if pool == "Life" and net < 0:
+            # (MISSING5, A67-596's second half: an OVERCOUNT) Life Sacrificed past what the pool gets back is Life lost: before,
+            # the sum stopped at 0 and the rest (250 a second Sacrificed against 200 regenerated: 50) was charged nowhere
+            incoming += min(-net, max(-number(stats.get("LifeSacrificed")), 0.0))
+        if pool == "EnergyShield" and ES_OFFERED in stats:
+            net += es_offered(stats, taken, hits, net + es_recharge(stats, hits)[0])
+        net = max(net, 0.0)
         if pool == "Mana":
             net = min(net, mom_drain)
         parts[pool] = net

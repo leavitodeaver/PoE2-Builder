@@ -1283,6 +1283,21 @@ def aldur_weapon(base: dict) -> bool:
 # level 47, and Keeper_of_the_Arc's Runeforging "/3" rows). The crown's row is no row of PoB's (it keeps another of the
 # three under one key), so it reaches socket_count as a copy's implicit line (base_variants.ROWS "Keeper of the Arc").
 BASE_SOCKETS = re.compile(r"^Has (\d+) Sockets?$", re.M)
+# (MISSING1 U17, 24 Dec 2026; an UNDERCOUNT) A base whose implicit raises the maximum: "+1 to maximum Sockets" (1.0 stat
+# local_item_max_sockets_+, one Mods row, SwordImplicitMaximumSockets1: checked, scratch/missing1/out/cb.py over 27491293
+# Mods; its bases: Runic Shortsword and Kalguuran Shortsword, base_implicits_10.json and the overlay's Bases/sword.lua).
+# PoB keeps their socketLimit at the other one-handers' 3 and reads the line nowhere, so they got one rune, not two. Read:
+# every step of the rule is one higher (an Artificer's Orb to 2, a drop with the extra socket 3, corrupted 4): MEDIUM,
+# the text says no more than "maximum Sockets".
+MORE_SOCKETS = re.compile(r"^\+(\d+) to maximum Sockets$", re.M)
+
+
+def socket_limit(base: dict) -> int:
+    """The most sockets a copy of `base` can have, corrupted: PoB's socketLimit + its implicit's "+N to maximum Sockets"
+    (0 for a base that takes none)."""
+    limit = int(base.get("socketLimit") or 0)
+    more = MORE_SOCKETS.search(base.get("implicit") or "") if limit else None
+    return limit + (int(more.group(1)) if more else 0)
 
 
 def socket_count(base: dict, unique: bool, raw: str | None = None) -> int:
@@ -1306,10 +1321,7 @@ def socket_count(base: dict, unique: bool, raw: str | None = None) -> int:
         return 1
     if bejewelled_sockets(base):
         return 0  # (ITEMS21) "cannot gain Augment Sockets": its sockets hold jewels (bejewelled_sockets)
-    limit = base.get("socketLimit")
-    if not limit:
-        return 0
-    return max(limit - 2, 0)
+    return max(socket_limit(base) - 2, 0)  # (MISSING1 U17: with "+N to maximum Sockets")
 
 
 # (ITEMS21, 1.0) "Bejewelled" (KeywordPopups: "Bejewelled items have one or more Jewel Sockets and cannot gain Augment

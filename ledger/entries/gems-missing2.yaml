@@ -1,0 +1,130 @@
+# MISSING2 (24 Dec 2026): MISSING_LIST rows U4-U15, builder/search/missing2.py
+- id: model-read-missing2-bonespear-field-spears
+  title: "Bonespear Field's spears per metre and 60-spear cap are the hazard layout model's"
+  kind: model
+  model: skill_models
+  stats: ["spear_wall_cm_per_spear", "bonespear_field_maximum_active_spears"]
+  skill: [Bonespear Field]
+  confidence: LOW
+  notes: >-
+    models.HAZARD_LAYOUTS["Bonespear Field"] = missing2.bonespear_layout (1 / 0.19 a metre of radius, max 60 active): the
+    spears under the boss's footprint set off per use (hazards_on_boss), as Spearfield's. BonespearFieldPlayer:
+    spear_wall_cm_per_spear 19, bonespear_field_maximum_active_spears 60 (game 27491293 and 27643583, the same). The
+    cone's angle is in no data: Spearfield's 90 degrees, LOW.
+  sources: ["builder/search/missing2.py (BONESPEAR)", "builder/search/models.py (HAZARD_LAYOUTS, hazards_on_boss)"]
+  status: proposed
+
+- id: model-missing2-werewolf-pack
+  title: "Werewolf Pack's wolves: the monster PoB lacks, as many as the gem's pack size (bridge.installWerewolfPack; Assumptions.companions)"
+  kind: model
+  model: minion_counts
+  match: '^Grants Skill: Level (\d+) Werewolf Pack$'
+  stats: ["skill_werewolf_pack_size"]
+  skill: [Werewolf Pack]
+  confidence: MEDIUM-HIGH (the monster matched by its name and its Cold death explosion)
+  notes: >-
+    MISSING_LIST U5, an UNDERCOUNT to 0: PoB lists WerewolfPackPlayer with no minion. engine/bridge.lua installWerewolfPack
+    gives it the game's "Werewolf Companion" row (MonsterVarieties WerewolfCompanionPlayerSummoned, the same in game
+    27491293 and 27643583) with its pack size (2 / 3 / 4 / 5 at gem levels 1 / 6 / 15 / 25, +0.05 a quality point) as the
+    minion's limit, which models.minion_alive_count reads. missing2.granted_minions lets this granted pack join Full DPS
+    beside another main skill. Not counted, said in its note: the death explosion, Lunar Blessing's buff.
+  sources: ["builder/search/missing2.py (WEREWOLF_PACK)", "engine/bridge.lua (installWerewolfPack)", "tests/test_missing2.py"]
+  status: proposed
+
+- id: model-missing2-empower-medallion
+  title: "Rondel of Fragility's Empower Medallion: 0 to 4 stages kept up, whichever the objective scores best (missing2.empower_medallion)"
+  kind: model
+  model: empower_medallion
+  match: '^Grants Skill: Level (\d+) Empower Medallion$'
+  stats: ["empowered_medallion_amulet_effect_of_bonuses_+%"]
+  skill: [Empower Medallion]
+  confidence: MEDIUM
+  notes: >-
+    MISSING_LIST U7, an UNDERCOUNT to 0. 50% increased bonuses from the Equipped Amulet a Stage, 8 s; at most 4 Stages
+    (BuffDefinitions empowered_medallion BuffLimit 4 in game 27491293 and 27643583; poe2db says no maximum), through PoB's
+    own EffectOfBonusesFromAmulet, so the amulet's drawbacks grow too. Channel time off the main skill, one press for the
+    button cap. The stages by Objective.choice_key on the last pass's mods.
+  sources: ["builder/search/missing2.py (MEDALLION)", "builder/search/assumptions.py (empower_medallion's call)", "tests/test_missing2.py"]
+  status: proposed
+
+- id: model-missing2-atmospheric-mana
+  title: "Atmospheric Mana: 4 s of Spells at the full pace after reaching Low Mana, then the wait (missing2.atmospheric_mana in Assumptions.mana_cap)"
+  kind: model
+  model: mana_cap
+  stats: ["support_atmospheric_mana_spells_usable_without_mana_cost_for_X_ms_on_reaching_low_mana"]
+  confidence: MEDIUM
+  notes: >-
+    MISSING_LIST U12, an UNDERCOUNT. poe2db: "Insufficient Mana doesn't prevent casting or Triggering Spells if you reached
+    Low Mana Recently while a Supported Skill is active". The Mana cut's pace is the better of what the income pays and
+    4 s / (4 s + the climb back above Low Mana). A cast still takes the Mana there is (UNVERIFIED); the row: no cost in the
+    4 s. Spells only. The search gives it a real trial while the Mana cut binds (state.MODEL_ADDED_SUPPORTS).
+  sources: ["builder/search/missing2.py (ATMOSPHERIC)", "builder/search/assumptions.py (mana_cap)", "tests/test_missing2.py"]
+  status: proposed
+
+- id: model-missing2-self-sacrifice
+  title: "Ligurium Talisman's Self Sacrifice: pressed every 8 s, every 4 s or not, whichever the objective scores best (missing2.self_sacrifice)"
+  kind: model
+  model: self_sacrifice
+  match: '^Grants Skill: Level (\d+) Self Sacrifice$'
+  stats: ["self_sacrifice_%_of_maximum_life_to_sacrifice", "self_sacrifice_energy_shield_recovery_duration_ms",
+          "self_sacrifice_recover_%_of_sacrificed_life_as_energy_shield"]
+  skill: [Self Sacrifice]
+  confidence: MEDIUM (a use inside another's 4 s restarting it, not adding, LOW)
+  notes: >-
+    MISSING_LIST U10, an UNDERCOUNT to 0. 20% of maximum Life a use, 300 / 345 / 395% of it back as Energy Shield over 4 s
+    (gem level 1 / 10 / 20, +1.5 a quality point; the same in game 27491293 and 27643583), cast 1 s off the main skill, no
+    cooldown listed. The Life goes through recovery's LifeSacrificed (past your Life recovery it is a loss); the Energy
+    Shield counts only up to what the enemy's hits and your own losses take off it (objective.es_offered; MISSING5,
+    A67-596: before, 494 a second for a build that can hold 40). One press for the button cap.
+  sources: ["builder/search/missing2.py (SELF_SACRIFICE)", "builder/search/objective.py (es_offered)", "builder/search/assumptions.py (self_sacrifice's call; life_mana_income)", "tests/test_missing2.py", "tests/test_missing5.py"]
+  status: proposed
+
+- id: model-missing2-arctic-tomb
+  title: "Icetomb's Arctic Tomb: more Armour a stage at the stages the boss's hits find, and Arctic Force's bursts (missing2.arctic_tomb)"
+  kind: model
+  model: arctic_tomb
+  match: '^Grants Skill: Level (\d+) Arctic Tomb$'
+  stats: ["arctic_tomb_armour_+%_final_per_stage", "arctic_tomb_maximum_number_of_stages",
+          "arctic_tomb_stages_gained_every_x_ms", "arctic_tomb_minimum_added_cold_damage_per_stage",
+          "arctic_tomb_maximum_added_cold_damage_per_stage", "arctic_tomb_area_of_effect_+%_final_per_stage",
+          "chance_to_trigger_arctic_tomb_on_taken_hit_%"]
+  confidence: MEDIUM
+  notes: >-
+    MISSING_LIST U11, an UNDERCOUNT to 0. 10% more Armour a stage (+0.1 a quality point), 10 stages, one each 1250 / 1070 /
+    870 ms at gem level 1 / 10 / 20; a Hit (landed or Blocked: R48-2) uses them all and triggers Arctic Force, 68-102 Cold
+    a stage at level 20 (the same in game 27491293 and 27643583; mapped in engine/bridge.lua installArcticArmourBurst). The
+    stages at a hit from the boss's own hit pace, hits at random times; the burst only where its area reaches the boss.
+  sources: ["builder/search/missing2.py (ARCTIC_TOMB)", "engine/bridge.lua (installArcticArmourBurst)", "tests/test_missing2.py"]
+  status: proposed
+
+- id: model-missing2-eclipse
+  title: "Eclipse: every Attack an Ambush at maximum Darkness for as long as the build's own Darkness lasts (missing2.eclipse)"
+  kind: model
+  model: eclipse
+  stats: ["active_skill_generates_%_of_darkness_gained_as_glory", "active_skill_requires_X_glory",
+          "eclipse_base_darkness_drain_per_minute", "eclipse_darkness_drain_+%", "eclipse_darkness_drain_update_delay_ms",
+          "eclipse_duration_until_darkness_drain_starts_ms", "darkness_gained_+%_final_from_eclipse_to_grant"]
+  skill: [Eclipse]
+  confidence: MEDIUM (that Darkness gained at the maximum gives no Glory, RESEARCH117 A26, MEDIUM-LOW)
+  notes: >-
+    MISSING_LIST U14, an UNDERCOUNT to 0 (usage.py barred it as "never"). 100 Glory, 1 a Darkness gained (the Ambush model's
+    own Darkness a second); cast 0.75 s; 3 s free, then 9.2 / 8.3 / 7.3 Darkness a second at gem level 1 / 10 / 20, doubling
+    each second, until none is left (the same in game 27491293 and 27643583; poe2db's Eclipse page agrees); 80% less Darkness
+    and no Glory while it is up. In that share every Attack is an Ambush at maximum Darkness and no Shade expires. Pressed
+    only where it beats its cast. The search tries the gem on a build that Ambushes with Darkness (missing2.eclipse_round).
+  sources: ["builder/search/missing2.py (ECLIPSE)", "builder/preview/stealth.py (ambush_model)", "builder/search/usage.py (GLORY_FROM_DARKNESS)", "tests/test_missing2.py"]
+  status: proposed
+
+- id: model-missing2-cadigans-forge-chosen-skill
+  title: "Cadigan's Forge's chosen skill: no Reservation, or 100% increased Runic Ward cost efficiency (infiltrator.cadigans_forge_model)"
+  kind: model
+  model: cadigans_forge_chosen
+  stats: ["infilitrator_stolen_kalguuran_skill_no_reservation", "infilitrator_stolen_kalguuran_skill_ward_cost_efficiency_+%"]
+  confidence: MEDIUM
+  notes: >-
+    MISSING_LIST U15. PoB already makes the chosen skill's group and the search rates it; what nothing gave was the node's
+    own line: Leylines and Remnants of Kalguur reserve nothing (engine/bridge.lua installNoReservation: the base reservation,
+    as every "no Reservation" skill), Conductive Runes and Fragments of the Past cost half the Ward. The same options in game
+    27491293 and 27643583.
+  sources: ["builder/preview/infiltrator.py (forge_chosen, cadigans_forge_model)", "engine/bridge.lua (nodeGrantNoReservation)", "tests/test_missing2.py"]
+  status: proposed

@@ -40,6 +40,7 @@ from builder.search import complements, import10
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import pasted_items  # (SEEDFIX1: the ledger's item corrections on a pasted code)
 from builder.search import persist_press  # (MECHR59: a Banner group's placing effect)
+from builder.search.missing2 import eclipse_round, granted_minions  # (MISSING2 U14, U5)
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
 from builder.search.gems import META_LABEL, PERSISTENT_LABEL, Gems
 from builder.search.jewels import Jewels
@@ -578,11 +579,11 @@ def upkeep_use(row: dict) -> tuple[float, str, float]:
 
 def upkeep_charged_elsewhere() -> frozenset[str]:
     """The skills whose cast time a model of their own charges (UPKEEP_PRESS's note)."""
-    from builder.search import assumptions as a, conditions as c, models as m
+    from builder.search import assumptions as a, conditions as c, missing1, models as m
 
     commands = {command for rows in m.COMMANDS.values() for command, *_ in rows} | {d.name for d in m.DJINN_COMMANDS}
     return frozenset({m.FEROCIOUS_ROAR, m.TRAIL_OF_CALTROPS, m.VOID_ILLUSION, m.VARASHTA, m.RAISE_SHIELD, m.ANNIHILATION,
-                      m.BARRAGE, m.INEVITABLE_AGONY, m.REPULSION, *m.PACTS, c.INCINERATE,
+                      m.BARRAGE, m.INEVITABLE_AGONY, missing1.BLOOD_SACRIFICE, m.REPULSION, *m.PACTS, c.INCINERATE,
                       *m.PARRY_SKILLS, *m.MARK_CARRIERS, *GLORY_SKILLS, *a.PRESSED_SOURCES, *commands})
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
 # (MECHD31) Search.command_round: each read minion Command's press rate chosen for real; 0 = every one at its cooldown
@@ -1452,7 +1453,7 @@ def mana_first_end(hard: "FinalizeClock", light: dict, seconds: float) -> float:
     rest = float(light.get("gem levels", 0.0) or 0.0) + owed(light, "gem levels")
     return max(clock.now(), min(own, hard.before(rest)))
 SWEEP_ONLY = ("ascendancy", "condition sources", "meta gems", "meta spells", "totems", "weaver", "marks",
-              "mirages", "roar")  # (META1: "weaver", Gems.weaver_round)
+              "mirages", "roar", "eclipse")  # (META1: "weaver", Gems.weaver_round; MISSING2 U14: eclipse_round)
 # (SEARCH40; SEARCH38's next try, its 13:55 report: on 2b75b `last`'s kept-back time went to the cut round from Body
 # Armour and all 6 empty slots stayed empty, POE2T7449) POE2_SEARCH_GEAR_FIRST=last_empty: `last`, its kept-back time on
 # the EMPTY slots only (the narrow form's `only`); the cut round keeps its place for the line's next gear step. OFF
@@ -7155,6 +7156,7 @@ class Search:
             ("marks", self.gems.mark_round, (deadline,)),
             ("mirages", self.gems.mirage_round, (deadline,)),
             ("roar", self.gems.roar_round, (deadline,)),
+            ("eclipse", eclipse_round, (self.gems, deadline)),  # (MISSING2 U14: only for a build that Ambushes)
             # (SEARCH56: OFF unless SIDE_PRESS; SYNERGY6: called through the class, so a stand-in search without the
             # method (test_search35) runs it switched off, as every other step)
             ("side presses", functools.partial(Search.side_press_round, self), (deadline,)),
@@ -7233,7 +7235,7 @@ class Search:
             self.current_step = phase
             if phase in ("meta gems", "meta spells") and "meta" in self.kicked:
                 pass  # a meta kick took the group out: the meta round re-chooses it now, not at the next sweep
-            elif phase in ("ascendancy", "condition sources", "low life bundle", "meta gems", "meta spells", "totems", "marks", "mirages", "roar", "side presses") and not sweep:
+            elif phase in ("ascendancy", "condition sources", "low life bundle", "meta gems", "meta spells", "totems", "marks", "mirages", "roar", "eclipse", "side presses") and not sweep:
                 continue
             if IDLE_SKIP and self.idle_skip(phase):
                 continue
@@ -7303,7 +7305,8 @@ class Search:
                  "meta gems": (self.gems.meta_round, (deadline,)), "meta spells": (self.gems.meta_spell_round, (deadline,)),
                  "totems": (self.gems.totem_round, (deadline,)), "weaver": (self.gems.weaver_round, (deadline,)),
                  "marks": (self.gems.mark_round, (deadline,)),
-                 "mirages": (self.gems.mirage_round, (deadline,)), "roar": (self.gems.roar_round, (deadline,))}
+                 "mirages": (self.gems.mirage_round, (deadline,)), "roar": (self.gems.roar_round, (deadline,)),
+                 "eclipse": (eclipse_round, (self.gems, deadline))}  # (MISSING2 U14)
         gained = []
         for phase in SWEEP_ONLY:
             if clock.now() > deadline:
@@ -7676,8 +7679,8 @@ class Search:
         self.play_notes.pop("pounce_hit", None)
         self.assumptions.rate_presses()  # (a seed's pressed groups may already be in Full DPS)
         for group in build.groups():
-            if group["main"] or group["fromItem"] or not group["enabled"]:
-                continue
+            if group["main"] or (group["fromItem"] and not granted_minions(group)) or not group["enabled"]:
+                continue  # (MISSING2 U5: a granted minion pack fights beside the main skill, no press)
             # Pounce is pressed once per Mark (about every 8 s), never nonstop, which is how Full DPS would count its slam:
             # it joins only once the Mark model has scaled its entry to that rate (Objective.entry_scales, MECH36), which
             # also brings in its carried wolves' hits; otherwise it's left out, labelled
