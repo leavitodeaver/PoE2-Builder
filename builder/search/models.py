@@ -35773,7 +35773,8 @@ QP_LOSS_DELAY, QP_BAR_EMPTY = 4.0, 2.0
 # Impales at its use rate, which would count the swarm's nonstop, though it runs only while you sprint (an OVERCOUNT the day
 # the data switches; on 1.0.0's data its hits, an Attack's, counted as nonstop Extractions already). They count for the hits
 # of the bouts the play sprints, 0 when it doesn't (build.queens_procession_bout, a resolve behind), and their worth joins the choice: assumptions.impale works out what those hits' Impales would add to the
-# main skill's and the other groups' Extractions (build.queens_procession_impales), and the play sprints when the swarm's
+# main skill's and the other groups' Extractions (build.queens_procession_impales; MISSING3: with the main skill's own hits and
+# Extractions held to the time you don't sprint, missing3.main_beside_sprint), and the play sprints when the swarm's
 # damage over the main skill's plus that is above 0.
 QP_TICK_10 = 0.3
 QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000) on the main-hand weapon's damage)
@@ -35945,11 +35946,11 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     bout = ticks / rate if ticks > 0 else 0.0
     cycle = bout + QP_LOSS_DELAY + QP_BAR_EMPTY
     share = bout / cycle if cycle > 0 else 0.0
-    impales = max(number(impales), 0.0) if ticks > 0 else 0.0
+    impales = number(impales) if ticks > 0 else 0.0  # (MISSING3: below 0 where the main's own lost Extractions cost more)
     gain = share * (swarm - main_dps)
     played = ticks > 0 and gain + impales > 0
     added = gain if played else 0.0
-    row["bout"] = (share * rate, played)
+    row["bout"], row["sprint"] = (share * rate, played), share
     row["label"] = f"{QUEENS_PROCESSION}: the locust swarm while sprinting ({QP_QUEST})*"
     row["value"] = round(added + (impales if played else 0.0), 1)
     row["added"] = added
@@ -35963,7 +35964,9 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
                     + (f": {added:+,.0f} DPS ({share:.0%} x ({swarm:,.0f} - {main_dps:,.0f}))" if played else
                        ": it doesn't beat the main skill, so the play doesn't sprint into the boss: 0")
                     + (f"; its hits' Impales, Extracted by your Attacks, {'add' if played else 'would add'} {impales:,.0f} "
-                       "DPS (in the Impale row)" if impales > 0 else ""))
+                       "DPS (in the Impale row), the main skill's own Extractions off for the time you sprint" if impales > 0
+                       else f"; the main skill's Extractions lost while you sprint outweigh its Impales: {impales:,.0f} DPS"
+                       if impales < 0 else ""))
     row.pop("_how", None)
     row["confidence"] = "MEDIUM (stacks, R31-9; the bout's wait) / HIGH (PoB's scaled hit, the hit rate)"
     row["play"] = (f"Without it: the main skill all fight. With it ({QP_QUEST}): sprint through the boss in bouts of {ticks} "

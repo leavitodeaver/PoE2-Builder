@@ -103,3 +103,32 @@ def test_the_siege_channel_ends_after_3_5_seconds_on_1_0_1(export, name):
     assert r10_gemr1.siege_top(name, 9, 0.85, start) == (8, 3.5)  # (a slow sword: 3.52 s for the ninth)
     assert r10_gemr1.siege_top(name, 9, 5.0, start) == (0, 3.5)
     assert r10_gemr1.siege_top("Whirling Slash", 9, 0.85, 0.8) == (9, 0.0)
+
+
+# --- Queen's Procession: the main skill's Extractions while you sprint --------------------------------------------------
+def test_the_main_skill_extracts_nothing_while_you_sprint(monkeypatch):
+    from test_mechr67_patch101 import swarm_build
+    from builder.search import assumptions, conditions
+
+    monkeypatch.setattr(models, "press_choices", lambda build: None)
+    for name, to in (("minion_impale_sources", lambda build: []), ("crystal_impale_sources", lambda *a, **k: []),
+                     ("pob_disabled", lambda build: set()), ("impale_poisoned_share", lambda build: (0.0, ""))):
+        monkeypatch.setattr(assumptions, name, to)
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda rate, choices, *a, **k: (2.0, "nonstop"))
+    main = models.Skill("Whirling Slash", 1)
+    # 5 swarm hits a second x 2 Impales of 90 each; the main's 2 hits a second Extract them, but only for the 60% of the fight
+    # you don't sprint: 1.2 a second (180 before, at the full 2)
+    for bout, worth in (((5.0, False, True, 0.4), 108.0), ((5.0, False, True, 0.0), 180.0), ((5.0, False, True), 180.0)):
+        build = swarm_build(bout=bout)
+        assert assumptions.impale(build, main, [])[1] == 0
+        assert build.queens_procession_impales == pytest.approx(worth)
+    assert assumptions.impale(swarm_build(bout=(5.0, True, True, 0.4)), main, [])[1] == pytest.approx(108.0)
+
+
+def test_lost_extractions_weigh_against_the_sprint():
+    row = {"name": models.QUEENS_PROCESSION, "TotalDPS": 1000.0, "speed": 2.0, "cooldown": 0.33}  # (500 a hit: beats the main)
+    stats = {"StunThreshold": 1e5}
+    good = models.queens_procession_model(90, stats, 100.0, pob_row=row)[0]
+    assert good["bout"][1] and 0 < good["sprint"] < 1
+    bad = models.queens_procession_model(90, stats, 100.0, pob_row=row, impales=-1e6)[0]
+    assert not bad["bout"][1] and bad["added"] == 0 and bad["value"] == 0 and "outweigh" in bad["basis"]

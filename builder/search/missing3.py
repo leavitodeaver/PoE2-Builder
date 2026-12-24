@@ -55,3 +55,17 @@ def spite_spread(build: Any) -> tuple[float, str]:
     held = [r10_patch101.made_at_the_boss(build, g, None, SPITE_FRAGMENTS, throw("Frozen Spite"), SPITE_BLAST)
             for g in build.groups() if r10_patch101.holds(g, "Frozen Spite")]
     return max(held, default=(1.0, ""))
+
+
+# QUEEN'S PROCESSION AND THE MAIN SKILL'S EXTRACTIONS (AUDIT112's leftover on 1.0.1; an OVERCOUNT). The swarm runs only while you
+# sprint, and nothing else of yours is used then. MECHR67 took the main skill's damage off for that time, but counted its hits
+# at their full rate as what Extracts the swarm's (and the other skills') Impales. Now they are held to the rest of the fight,
+# in what the sprint is worth and, when the play sprints, in every reader of the Impale flow. The other side skills' presses
+# are not (they are planned inside the main skill's time already: LOW, a small OVERCOUNT where one Extracts).
+def main_beside_sprint(row: dict, share: float) -> dict:
+    """The main skill's stats row with its hits a second held to the 1 - `share` of the fight you don't sprint."""
+    keep = 1.0 - min(max(float(share or 0.0), 0.0), 1.0)
+    if keep >= 1.0:
+        return row
+    return {k: v * keep if k in ("TotalDPS", "MainHand.TotalDPS", "OffHand.TotalDPS") and isinstance(v, (int, float)) else v
+            for k, v in row.items()}

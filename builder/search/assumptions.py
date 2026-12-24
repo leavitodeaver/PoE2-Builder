@@ -9854,7 +9854,9 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     choices = models.press_choices(build)
     others = minion_impale_sources(build)  # (COV80: a minion's innate Impales, Extracted by your Attack hits)
     groups = [g for g in build.groups() if g["enabled"] and g["index"] != main_index]
-    # (MECHR67; models.QP_TICK_10's note) Queen's Procession: its bouts' hits a second, whether it sprints, whether it Impales
+    from builder.search import missing3
+    # (MECHR67; models.QP_TICK_10's note) Queen's Procession: its bouts' hits a second, whether it sprints, whether it Impales,
+    # the share of the fight they take
     swarm_bout, swarm_row, swarm_gain = getattr(build, "queens_procession_bout", None), None, 0.0
     # (another group's rows only where something Impales: the main skill, a line naming Impale, or an Impaling gem)
     wanted = bool(swarm_bout and swarm_bout[2]) or (models.impale_parts(row)["inflict"] > 0 or any("impale" in t.lower() for t in texts) or bool(others)
@@ -9912,8 +9914,11 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
                 others.append(screams)
     if swarm_row is not None and swarm_bout:
         with_swarm = [*others, (models.QUEENS_PROCESSION, swarm_bout[0], swarm_row)]
-        swarm_gain = max(models.impale_others(row, with_swarm)[0] - models.impale_others(row, others)[0], 0.0)
-        others = with_swarm if swarm_bout[1] else others
+        # (MISSING3, an OVERCOUNT: AUDIT112's leftover) the main skill neither hits nor Extracts while you sprint
+        running = missing3.main_beside_sprint(row, swarm_bout[3] if len(swarm_bout) > 3 else 0.0)
+        swarm_gain = models.impale_others(running, with_swarm)[0] - models.impale_others(row, others)[0]
+        if swarm_bout[1]:
+            others, row = with_swarm, running
     build.queens_procession_impales = swarm_gain  # (queens_procession_built's choice reads it a pass later)
     other, other_how = models.impale_others(row, others) if others else (0.0, "")
     if number(row.get(models.IMPALE_FROZEN_FIELD)) > 0:  # (PARSE10: "Impale Frozen Enemies N times", models.impale_frozen)
@@ -24523,9 +24528,9 @@ class Assumptions:
                                               impales=number(getattr(self.build, "queens_procession_impales", 0.0))
                                               if inflicts else 0.0)
         added = number(rows[0].pop("added", 0.0)) if rows else 0.0
-        bout = rows[0].pop("bout", None) if rows else None
+        bout, sprint = (rows[0].pop("bout", None), rows[0].pop("sprint", 0.0)) if rows else (None, 0.0)
         if bout:
-            self.build.queens_procession_bout = (*bout, inflicts)  # (assumptions.impale's next pass)
+            self.build.queens_procession_bout = (*bout, inflicts, sprint)  # (assumptions.impale's next pass)
         if added != 0:  # (below 0: the swarm hits for less than the main skill, its Impales more than pay it back)
             self.grant_mods = list(getattr(self, "grant_mods", []) or []) + [models.added_input("QueensProcession", added)]
         return rows
