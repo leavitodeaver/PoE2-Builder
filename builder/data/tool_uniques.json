@@ -2460,6 +2460,7 @@
    "sources": [
     "ITEMS30 (24 Dec 2026): enabled to drop by patch 1.0.1 (research/patchnotes/1.0.1.md lines 19-21). Text: poe2db https://poe2db.tw/us/Goldshaper (24 Dec).",
     "Second source, the game's own Mods rows (builds 27491293 and 27643583, the same numbers): UniqueLocalIncreasedPhysicalDamagePercent28, UniqueAttackGainAsPhysical1, UniqueAttackGainAsFire1, UniqueGlobalFlatPhysicalDamageReductionRating1, UniqueFireResist8 / 31 / 36, UniqueLocalStunDamageIncrease4, UniqueGoldBuffOnStun1, UniqueUnaffectedByIgnite1. The files hold no link from a unique to its rows: matched by their lines.",
+    "Third source, trade, 24 Dec 03:38 (Conquerors of Wraeclast): 2,120 listed, from 1 exalted; the ten cheapest show all nine lines.",
     "Molten Gold (KeywordPopups MoltenGold, 27643583): 8 seconds; 20% slower Movement; 50% of Physical, Cold and Lightning Damage from hits taken as Fire Damage.",
     "Price: none written here; as every new 1.0 unique without a price, offered only where the search needs none (data.only_1_0_names)."
    ]
@@ -2470,11 +2471,12 @@
    "type": "Crossbow",
    "key": "Gatecrasher, Sturdy Crossbow",
    "only_1_0": true,
-   "raw": "Gatecrasher\nSturdy Crossbow\nLevelReq: 10\nImplicits: 0\nGrants Skill: Level (1-20) Kinetic Overload\nAdds 1 to (41-52) Physical Damage\n(7-14)% increased Reload speed\nLoads an additional bolt\n+25% to Block chance\nPhysical Damage from Hits also Contributes to Shock Chance\n",
+   "raw": "Gatecrasher\nSturdy Crossbow\nLevelReq: 10\nImplicits: 0\nGrants Skill: Level (1-20) Kinetic Overload\nAdds 1 to (41-52) Physical Damage\n(7-14)% increased Reload speed\nLoads (1-3) additional bolts\n+25% to Block chance\nPhysical Damage from Hits also Contributes to Shock Chance\n",
    "sources": [
     "ITEMS30 (24 Dec 2026): enabled to drop by patch 1.0.1 (research/patchnotes/1.0.1.md lines 19-21). Text: poe2db https://poe2db.tw/us/Gatecrasher (24 Dec).",
-    "Second source, the game's own Mods rows (builds 27491293 and 27643583, the same numbers): UniqueLocalAddedPhysicalDamage32, UniqueLocalReloadSpeed2, UniqueAdditionalBlockChance1, UniquePhysicalDamageCanShock1, UniqueKineticOverloadSkill1 (it also holds a display-only stat, left out). The files hold no link from a unique to its rows: matched by their lines.",
+    "Second source, the game's own Mods rows (builds 27491293 and 27643583, the same numbers): UniqueLocalAddedPhysicalDamage32, UniqueLocalReloadSpeed2, UniqueAdditionalAmmo1 (1 to 3 bolts; poe2db's card shows one roll, 'an additional bolt'), UniqueAdditionalBlockChance1, UniquePhysicalDamageCanShock1, UniqueKineticOverloadSkill1 (it also holds a display-only stat, left out). The files hold no link from a unique to its rows: matched by their lines.",
     "Granted skill level: poe2db's card shows Level 4; written (1-20) by THE USER's rule (8 Dec: item-granted skill levels roll up to 20).",
+    "Third source, trade, 24 Dec 03:38 (Conquerors of Wraeclast): 7,109 listed, from 2 transmute; nine of the ten cheapest show their modifiers: all these lines, 2 or 3 additional bolts, Kinetic Overload at Level 15 to 18.",
     "Price: none written here; as every new 1.0 unique without a price, offered only where the search needs none (data.only_1_0_names)."
    ]
   },
@@ -2489,7 +2491,7 @@
     "ITEMS30 (24 Dec 2026): enabled to drop by patch 1.0.1 (research/patchnotes/1.0.1.md lines 19-21). Text: poe2db https://poe2db.tw/us/Zalatls_Ire (24 Dec).",
     "Second source, the game's own Mods rows (builds 27491293 and 27643583, the same numbers): UniqueLocalAddedLightningDamage14, UniqueLocalIncreasedAttackSpeed46, UniqueLightningDamageCanElectrocute1 / 2, UniqueTreatElectrocutedEnemiesAsFrozen1, UniqueStormhuntSkill1. The files hold no link from a unique to its rows: matched by their lines.",
     "Granted skill level: poe2db's card shows Level 14; written (1-20) by THE USER's rule (8 Dec: item-granted skill levels roll up to 20).",
-    "The Werewolf conversion's own row isn't identified (poe2db only).",
+    "The Werewolf conversion's own row isn't identified. Third source, trade, 24 Dec 03:38 (Conquerors of Wraeclast): 1,198 listed, from 1 exalted; the ten cheapest show all these lines, that one too, and Stormhunt at Level 18.",
     "Price: none written here; as every new 1.0 unique without a price, offered only where the search needs none (data.only_1_0_names)."
    ]
   }

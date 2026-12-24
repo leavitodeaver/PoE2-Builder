@@ -18,6 +18,7 @@ def test_the_uniques_patch_1_0_1_lets_drop_are_offered(name, base, kind, level, 
     lines = row["raw"].split("\n")
     assert (row["base"], row["type"], row["only_1_0"]) == (base, kind, True)
     assert lines[:3] == [name, base, f"LevelReq: {level}"] and line in lines
+    assert name != "Gatecrasher" or "Loads (1-3) additional bolts" in lines  # (UniqueAdditionalAmmo1; live copies have 2 and 3)
     assert "[1]" not in row["raw"]  # (poe2db also shows display-only stats: none of them is a line of the item)
 
 
