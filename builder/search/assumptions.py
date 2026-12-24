@@ -12872,7 +12872,8 @@ class Assumptions:
             m7_mods, m7_up, m7_notes = missing7.defiler_model(
                 texts, build.corpse_flow, main.name if main is not None else None,
                 set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
-                number(models.at_main_share(stats).get("Speed")), m7_hits.gain_hits(m7_seen)[0],
+                # (MISSING7 17, AUDIT112: at its share of the fight; without with_main_share the full pace was read)
+                number(models.at_main_share(with_main_share(build, stats, main)).get("Speed")), m7_hits.gain_hits(m7_seen)[0],
                 number(flasks_mod.fight_length(build)[0]),
                 getattr(self, "ledger_switch", {}).get(missing7.DEFILER_FLOOR_KEY, True) is False, forbidden)
             hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
@@ -13469,7 +13470,8 @@ class Assumptions:
                 int(build.ctx.level or 0))  # (the manager 10:57: the granted level from the character's)
             hand_mods, hand_notes = hand_mods + pyro10_mods, hand_notes + pyro10_rows
         m7_mods, m7_notes = missing7.mana_coin_for(  # (MISSING7 16: the coin of Pyromantic Pact)
-            build, texts, name, skill_types_of(build.ctx, name) if name else (), self.mods, forbidden)
+            build, texts, name, skill_types_of(build.ctx, name) if name else (), self.mods,
+            lambda: main_time_share(build, main, hits=False, cost=False), forbidden)
         hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         if any(recovery_mod.RAGE_LIFE_REGEN.match(t.strip()) for t in texts):
             # (MECHC103, R10, 1.0.0 line 384: Bristleboar's Life Regeneration per Rage held) its own names only

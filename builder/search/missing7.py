@@ -1282,8 +1282,9 @@ def mana_coin_mods(texts: Iterable[str], main_name: str | None, spell: bool, poo
 
 
 def mana_coin_for(build, texts: Iterable[str], main_name: str | None, types: Iterable[str], last_mods: Iterable[dict] | None,
-                  forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """mana_coin_mods on the build's own Mana; nothing is read without the line."""
+                  share_of, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """mana_coin_mods on the build's own Mana; nothing is read without the line. `share_of()`: the main skill's share of the
+    fight, whose casts alone spend Mana (its cut for a short Mana pool left out: mana_held works that out itself)."""
     if not any(MANA_COIN.match(str(t).strip()) for t in texts or ()):
         return [], []
     from builder.search import flasks, objective, recovery
@@ -1291,10 +1292,10 @@ def mana_coin_for(build, texts: Iterable[str], main_name: str | None, types: Ite
     added = getattr(build, "added_stats", None)
     seen = {**build.call("stats", fields=sorted(set(objective.RECOVERY_INPUTS) | {
         "Mana", "ManaUnreserved", "ManaRegenRecovery", "ManaPerSecondCost", "Speed"})), **(added() if callable(added) else {})}
-    types = set(types or ())
+    types, share = set(types or ()), number(share_of())
     return mana_coin_mods(texts, main_name, "Spell" in types and "Channel" not in types,
                           number(seen.get("ManaUnreserved")) or number(seen.get("Mana")), recovery.refill_rate(seen, "Mana")[0],
-                          number(seen.get("ManaPerSecondCost")), number(seen.get("Speed")),
+                          number(seen.get("ManaPerSecondCost")) * share, number(seen.get("Speed")) * share,
                           number(flasks.fight_length(build)[0]),
                           any(m.get("tag") == MANA_COIN_TAG for m in last_mods or ()), forbidden)
 

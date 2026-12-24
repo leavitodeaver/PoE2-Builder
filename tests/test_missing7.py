@@ -717,7 +717,23 @@ def test_the_pyromantic_pact_coin_gives_fire_for_the_mana_held_and_always_costs(
 def test_the_pyromantic_pact_coin_needs_a_spell_that_is_not_channelled():
     assert m7.mana_coin_mods([MANA_FIRE, MANA_COST], "Boneshatter", False, 5000, 2000, 100, 2.0, 60, False)[0] == []
     assert m7.mana_coin_mods([MANA_FIRE], "Fireball", True, 5000, 2000, 100, 2.0, 60, False, {m7.MANA_COIN_ENTRY}) == ([], [])
-    assert m7.mana_coin_for(None, ["10% increased Damage"], "Fireball", {"Spell"}, []) == ([], [])  # (reads nothing)
+    assert m7.mana_coin_for(None, ["10% increased Damage"], "Fireball", {"Spell"}, [], None) == ([], [])  # (reads nothing)
+
+
+def test_the_pyromantic_pact_coin_reads_the_builds_own_mana_at_the_mains_share(monkeypatch):
+    from types import SimpleNamespace as Row
+
+    from builder.search import flasks, recovery
+
+    monkeypatch.setattr(flasks, "fight_length", lambda build: (60.0, ""))
+    monkeypatch.setattr(recovery, "refill_rate", lambda stats, pool: (500.0, ""))
+    build = Row(call=lambda *a, **k: {"Mana": 5000.0, "ManaPerSecondCost": 600.0, "Speed": 2.0})
+    own = [{"tag": m7.MANA_COIN_TAG}]
+    whole, _ = m7.mana_coin_for(build, [MANA_FIRE, MANA_COST], "Fireball", {"Spell"}, own, lambda: 1.0)
+    half, _ = m7.mana_coin_for(build, [MANA_FIRE, MANA_COST], "Fireball", {"Spell"}, own, lambda: 0.5)
+    assert whole[1]["value"] == pytest.approx(5000 * 50 / 60 / 2 / 100, abs=1e-2)  # (100 a second short: dry after 50 s of 60)
+    assert half[1]["value"] == pytest.approx((5000 - 300 * 0.6 / 2) / 100, abs=1e-2)  # (300 a second spent: covered)
+    assert m7.mana_coin_for(build, [MANA_FIRE], "Fireball", {"Spell", "Channel"}, own, lambda: 1.0)[0] == []
 
 
 def test_a_cost_is_read_without_the_models_own_last_pass():
