@@ -1243,7 +1243,7 @@ def side_disk_blade_sources(sides: list[tuple[str, float, list[dict]]], sand_lef
     out: list[tuple[float, float, str]] = []
     for name, uses, sets in sides or ():
         if name in FRENZY_DISKS:
-            got = frenzy_disks(name, uses, *(tuple(frenzy.get(name) or ()) + (0.0, ""))[:2])
+            got = frenzy_disks(name, uses, *(tuple(frenzy.get(name) or (0.0, "")) + (0.0,))[:3])
         elif name in SIDE_STANCE_DISKS:
             got = side_stance_disks(name, uses, left, str(how))
             left = max(left - min(max(number(uses), 0.0), left), 0.0)
@@ -1957,6 +1957,14 @@ FRENZY_VARIANTS: dict[str, dict[str, tuple[str | None, tuple[str, ...]]]] = {
 ADD_COUNT = {"Sand Scour": {"Sand Disks": 3.0}}  # (sets a use adds more than once: the disks a Frenzy use fires)
 
 
+def add_count(main: str, added: str, more: float = 0.0) -> float:
+    """How often one use adds the set `added` (ADD_COUNT; `more`: missing6.more_disks)."""
+    count = ADD_COUNT.get(main, {}).get(added)
+    return 1.0 if count is None else count + max(more, 0.0)
+
+
+
+
 def frenzy_shares(uses: float, frenzy: float) -> dict[str, float]:
     """{'plain', 'frenzy'}: the share of a FRENZY_VARIANTS main's uses that Consume a Frenzy Charge."""
     u = max(float(uses or 0.0), 0.0)
@@ -2184,8 +2192,8 @@ def _kind_sets(variants: dict, kind: str, plain: str, rows: dict) -> tuple[str, 
 
 
 def stance_variant_model(main: str | None, scored: str | None, sets: list[dict], shares: dict[str, float],
-                         how: str = "", by_time: bool = False, path: tuple[dict[str, int], str] | None = None
-                         ) -> tuple[list[dict], list[dict]]:
+                         how: str = "", by_time: bool = False, path: tuple[dict[str, int], str] | None = None,
+                         more_disks: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(MECHR1) The main skill's average over its uses (or, `by_time`, its channel time) by stance (see above): DPS
     MORE for the hits, an added input for a rise in its ailments, against the scored set. `path` (MECHR7,
     disk_path_model): each moving disk's hits on the boss for the headline; None: one hit a disk."""
@@ -2216,8 +2224,7 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
             continue
         use, adds, delta = _kind_sets(variants, kind, plain, rows)
         every = ADD_EVERY.get(main or "", {})  # (A67-345: an added set at its own spawn rate, per use of `use`)
-        k = {a: (rows[use][2] / every[a] if a in every else 1.0) * ADD_COUNT.get(main or "", {}).get(a, 1.0)
-             for a in adds}
+        k = {a: (rows[use][2] / every[a] if a in every else 1.0) * add_count(main or "", a, more_disks) for a in adds}
         h = rows[use][0] + sum(k[a] * rows[a][0] for a in adds) + sum(rows[d][0] - rows[plain][0] for d in delta)
         a_ = rows[use][1] + sum(k[a] * rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
         t = rows[use][2]
@@ -2665,9 +2672,11 @@ def disk_max_hits(seconds: float) -> float:
     return float(math.ceil(max(float(seconds or 0.0), 0.0) / DISK_HIT_S - 1e-9))
 
 
-def frenzy_disks(name: str, uses: float, frenzy: float, how: str = "") -> tuple[float, float, str]:
-    """(disks a second, a disk's max hits, how) of Sand Scour / Gladiator's Prowess: 3 a use with a Frenzy Charge."""
+def frenzy_disks(name: str, uses: float, frenzy: float, how: str = "", more: float = 0.0) -> tuple[float, float, str]:
+    """(disks a second, a disk's max hits, how) of Sand Scour / Gladiator's Prowess: 3 a use with a Frenzy Charge, and `more`
+    (missing6.more_disks: their alternate quality)."""
     per, secs = FRENZY_DISKS.get(name, (0.0, 0.0))
+    per += max(more, 0.0) if per > 0 else 0.0
     used = min(max(float(uses or 0.0), 0.0), max(float(frenzy or 0.0), 0.0))
     if per <= 0:
         return 0.0, 0.0, ""
@@ -4536,7 +4545,7 @@ def take_stance_share(left: dict[str, float], kind: str, uses: float) -> float:
 
 
 def side_stance_more(name: str, scored: str, sets: list[dict], share: float, uses: float = 0.0, how: str = "",
-                     duration_mod: float = 1.0, path: tuple[dict[str, int], str] | None = None
+                     duration_mod: float = 1.0, path: tuple[dict[str, int], str] | None = None, more_disks: float = 0.0
                      ) -> tuple[list[dict], dict | None]:
     """(mods for the side skill's PoB entry, its note) for a side `name` scored on the stance-only set `scored`, `share`
     of its `uses` a second in that set's stance (see above). `sets`: its setRates read WITHOUT these mods
@@ -4591,8 +4600,7 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
             use_set = use_set if use_set in rows else plain
             u_hit = rows[use_set][0] if use_set in rows else 0.0
             every = ADD_EVERY.get(name, {}).get(scored)
-            k = ((1 / speeds[use_set]) / every if every and use_set in speeds else 1.0) * ADD_COUNT.get(name, {}).get(
-                scored, 1.0)
+            k = ((1 / speeds[use_set]) / every if every and use_set in speeds else 1.0) * add_count(name, scored, more_disks)
             life = (STATIONARY_STORM.get(name) or {}).get(scored)
             n = stationary_hits(life, duration_mod) if life else 1
             in_hit = u_hit + k * n * s_hit

@@ -384,6 +384,9 @@ def scrap_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                f"0{ASTERISK}")}]
     chance = scrap_part_chance(next((float(gem.get("level") or 0) for g in groups for gem in g.get("gems") or []
                                      if gem.get("name") == SCRAP_COLLECTOR), None))
+    from builder.search import missing6  # (U96: 15% more on its alternate quality)
+
+    chance = max(chance, missing6.own_stat(build, SCRAP_COLLECTOR, missing6.SCRAP_ALT) / 100)
     k = scrap_more(chance)
     return ([models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name)],
             [{"label": label, "value": f"x{k:.3f} throws", "confidence": "LOW",

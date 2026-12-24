@@ -36,6 +36,14 @@ local function statMap10(mod, flag, skill)
 			mod("PoisonChance", "BASE", nil, ModFlag.Attack),
 			value = 100,
 		},
+		-- (MISSING6, U96: Electrocution Trap's and Weaver Trap's alternate quality) as the trap weapons' "Traps have N%
+		-- Surpassing Chance to Rearm" (builder/preview/traps.py); and a hired companion's Life
+		["trap_rearm_surpassing_%_chance"] = {
+			mod("HazardRearmChance", "BASE", nil),
+		},
+		["companion_maximum_life_+%"] = {
+			mod("MinionModifier", "LIST", { mod = mod("Life", "INC", nil) }),
+		},
 		-- (MISSING6, U96: Flicker Strike's alternate quality, mapped by nothing) "30% more Damage with Hits against Enemies that
 		-- are on Full Life"
 		["active_skill_damage_+%_final_against_enemies_on_full_life"] = {

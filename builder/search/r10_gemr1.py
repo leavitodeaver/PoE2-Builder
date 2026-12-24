@@ -6102,7 +6102,9 @@ def jagged_edge(build, extractions: float) -> tuple[list[dict], str]:
         row = next(iter(build.call("useRates", indices=[group["index"]])["rates"] or []), None) or {}
     except Exception:
         row = {}
-    seconds = JE_SECONDS * (number(row.get("durationMod")) or 1.0)
+    from builder.search import missing6  # (U96: 4 s more on its alternate quality)
+
+    seconds = max(missing6.own_stat(build, JAGGED_EDGE, missing6.SHARD_MS) / 1000, JE_SECONDS) * (number(row.get("durationMod")) or 1.0)
     shards = jagged_edge_shards(extractions, seconds, most)
     if shards <= 0:
         return [], (f"{JAGGED_EDGE}: no Impale Extracted (the build's Impale flow), no shard: 0")

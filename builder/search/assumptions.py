@@ -8218,7 +8218,8 @@ def placed_skills(build: Build, main: models.Skill | None, stats: dict) -> tuple
                 radius = (radius or models.PLACED_SKILLS[name][0]) * gs_scale
                 placed_notes.append(gemr3_gs.growing_storm_note(name, *gs, gs_life, gs_scale, "mean"))
             factor, notes = models.placed_skill_model(name, uses, models.number(prow.get("duration")), radius,
-                                                      placed_boss, how, main=own_main)
+                                                      placed_boss, how, main=own_main,
+                                                      limit=models.number(prow.get("instanceLimit")) or 1.0)
             placed_notes += notes
             if abs(factor - 1.0) <= 1e-9:
                 continue
@@ -10789,6 +10790,7 @@ class Assumptions:
         stats = {**stats, "_minion_lives": build.minion_lives, "_minion_regens": build.minion_regens,
                  "_curse_durations": build.curse_durations,
                  "_bloom_overgrow": build.bloom_overgrow,  # (R10 MECHBB1: line 901)
+                 "_overgrown_more": missing6.wet_more(build),  # (MISSING6, U96: Thrashing Vines' alternate quality)
                  "_curse_delays": build.curse_delays, "_curse_radii": build.curse_radii,
                  "_curse_level_caps": build.curse_level_caps, "_boss_level": build.curse_boss_level,
                  models.MINION_DEATHLESS_STAT: build.minion_deathless,
@@ -10934,7 +10936,8 @@ class Assumptions:
         mods, notes = mods + dex_mods, notes + dex_notes
         sunder_share, sunder_how = self.sunder_share(  # (MECH97: Sundered Armour, R39-16; MECH133: its stint)
             main, models.number(stats.get("Speed")))
-        sunder_mods_, sunder_notes = models.sundered_mods(sunder_share, sunder_how)
+        sunder_mods_, sunder_notes = models.sundered_mods(
+            sunder_share, sunder_how, missing6.own_stat(build, models.SUNDER, missing6.SUNDER_ALT) if sunder_share > 0 else 0.0)
         mods, notes = mods + sunder_mods_, notes + sunder_notes
         over_mods, over_notes = models.overbreak_mods(getattr(build, "overbreak", None))  # (MECH134: below 0)
         mods, notes = mods + over_mods, notes + over_notes
@@ -11405,7 +11408,8 @@ class Assumptions:
                     except Exception:  # (a stand-in build without the reads: none)
                         continue
                     if mr35sd_name in mechr1.FRENZY_DISKS:
-                        mr35sd_frenzy[mr35sd_name] = conditions_mod.charges_reaching(build, "Frenzy", mr35sd_name)[:2]
+                        mr35sd_frenzy[mr35sd_name] = (*conditions_mod.charges_reaching(build, "Frenzy", mr35sd_name)[:2],
+                                                      missing6.more_disks(build, mr35sd_name))
                     mr35sd_sides.append((mr35sd_name, mr35sd_u, mr35sd_sets))
                 if mr35sd_sides:
                     mr1w_disks = mr1w_disks + mechr1.side_disk_blade_sources(
@@ -15367,7 +15371,8 @@ class Assumptions:
                         f"side skills before it over its {mr27ss_u:.2f} uses/s ({mr27ss_how or 'no entry source'})",
                         # (MECHR30: a side Worldcutter's storm at its own Skill Effect Duration, PoB's durationMod)
                         number((mr27ss_rows[0] if mr27ss_rows else {}).get("durationMod")) or 1.0,
-                        mechr1.side_disk_path(mr27ss_skill, r10_models10.build_lines(build), self.spread_boss_radius()))
+                        mechr1.side_disk_path(mr27ss_skill, r10_models10.build_lines(build), self.spread_boss_radius()),
+                        more_disks=missing6.more_disks(build, mr27ss_skill))  # (MISSING6, U96: Sand Scour's 4th disk)
                     if mr27ss_note:
                         hand_mods = hand_mods + mr27ss_mods
                         hand_notes = hand_notes + [mr27ss_note]
@@ -15491,10 +15496,12 @@ class Assumptions:
             mr4fv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             mr7fv_lines = r10_models10.build_lines(build)
             mr7fv_path = mechr1.disk_path_model(main.name, mr7fv_lines, self.spread_boss_radius())
+            mr4fv_disks = missing6.more_disks(build, main.name)  # (MISSING6, U96: its alternate quality)
             mr4fv_mods, mr4fv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr4fv_sets, mr4fv_shares,
                 f"Frenzy Charges reaching it {mr4fv_f:.3f}/s ({mr4fv_fh or 'none'}) for its {mr4fv_u:.2f} uses/s: "
-                f"{mr4fv_shares['frenzy']:.0%} of its uses fire 3 Sand Disks", path=mr7fv_path)
+                f"{mr4fv_shares['frenzy']:.0%} of its uses fire {3 + mr4fv_disks:g} Sand Disks", path=mr7fv_path,
+                more_disks=mr4fv_disks)
             hand_mods, hand_notes = hand_mods + mr4fv_mods, hand_notes + mr4fv_notes
         if main is not None and group and main.name in (models.SHATTERING_PALM, models.SHATTERING_PALM_EXPLOSION):
             # (GEM49: Shattering Palm's explosion only from a shattered coat, models.shattering_palm_model)
@@ -20954,6 +20961,7 @@ class Assumptions:
             models.IRON_WARD, models.FEROCIOUS_ROAR, models.SUMMON_WOLF, models.RAPID_SHOT, models.APOCALYPSE,
             KALGUUR, models.TAWHOA, models.ARCTIC_HOWL, models.ETERNAL_MARCH, BREACH, *models.gem_stat_skills(),
             "Spear of Solaris",  # (MECHC65: its quality's Glory retain, models.GLORY_RETAIN_STAT)
+            "Shock and Awe",  # (MISSING6, U96: its own Glory a Shock)
             "Hammer of the Gods", "Walking Calamity",  # (COV76: their alternate quality's Glory keep, models.ALT_KEEP_GLORY)
             *models.curse_gem_names(getattr(getattr(self.build, "ctx", None), "gems", None))],  # (MECH100: each curse's level cap)
             supportStats=[*models.gem_stat_support_stats(), models.TOTEM_ONE_STAT, models.FLAME_PILLAR_STAT,

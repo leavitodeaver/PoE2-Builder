@@ -1366,3 +1366,84 @@ def test_a_second_serpent_counts_on_map_packs(on_a_map, monkeypatch):
     assert added > 0 and note[m6.PACK_TARGETS] == pytest.approx(0.3 * added / (1000.0 + added))
     monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
     assert m6.PACK_TARGETS not in g.vipers_bite(build, main, stats, "Strike", sets)[2][0]
+
+
+# --- U96, the second half: alternate qualities our code named but typed at the plain number --------------------------------------
+@BOTH
+def test_the_named_alternate_qualities_are_the_exports(game):
+    import json
+
+    folder = next((q for q in sorted((ROOT / "data").glob(f"*{game}")) if (q / "tables" / "GrantedEffectQualityStats.json").is_file()),
+                  None)
+    if folder is None:
+        pytest.skip(f"no export of game {game} here")
+    read = lambda n: json.loads((folder / "tables" / f"{n}.json").read_text(encoding="utf-8"))  # noqa: E731
+    ids = {r["_index"]: r["Id"] for r in read("Stats")}
+    held = {ids[s]: v * 20 / 1000 for r in read("GrantedEffectQualityStats")
+            for s, v in zip(r.get("AltStats") or [], r.get("AltStatValuesPermille") or [])}
+    wanted = {m6.NOVA_ALT: 10, m6.FLURRY_ALT: 2, m6.WET_ALT: 20, m6.DISK_ALT: 1, m6.SUNDER_ALT: 10, m6.SHARD_MS: 4000,
+              m6.SCRAP_ALT: 15, m6.AWE_GLORY: 10, "ghost_dance_max_stacks": 1, "number_of_tornados_allowed": 1,
+              "companion_maximum_life_+%": 20}
+    assert {s: held.get(s) for s in wanted} == wanted
+
+
+def test_a_circle_of_eight_reaches_a_pack_not_a_lone_boss(on_a_map, monkeypatch):
+    main = models.Skill("Fireball", group=1)
+    build = alternate("Fireball", m6.NOVA_ALT, 10.0, boss_stats=on_a_map)
+    (note,) = m6.alternates(build, main, {}, None, [])[1]
+    assert note[m6.PACK_PROJECTILES] == pytest.approx(0.8 * m6.NOVA_FACING)
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    assert m6.alternates(build, main, {}, None, []) == ([], [])
+
+
+def test_tempest_flurrys_final_strike_hits_more_of_a_pack(on_a_map):
+    sets = [{"label": "Normal Strikes", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Third Strike", "TotalDPS": 100.0, "Speed": 1.0},
+            {"label": "Fourth Strike", "TotalDPS": 300.0, "Speed": 1.0}]
+    assert m6.final_strike_share(sets) == pytest.approx(300 / 800)  # (1 + 1 + 3 x 1 + 3)
+    assert m6.final_strike_share([]) == 0.0
+    build = alternate("Tempest Flurry", m6.FLURRY_ALT, 2.0, boss_stats=on_a_map)
+    build.answers["setRates"] = {"sets": sets}
+    (note,) = m6.alternates(build, models.Skill("Tempest Flurry", group=1), {}, None, [{"index": 1, "enabled": True}])[1]
+    assert note[m6.PACK_TARGETS] == pytest.approx(0.75)
+
+
+def test_sunder_and_wet_vines_read_their_own_value():
+    plain, own = models.sundered_mods(0.5, "x")[0][0]["value"], models.sundered_mods(0.5, "x", 35.0)[0][0]["value"]
+    assert own == pytest.approx(plain * 35 / 25) and models.sundered_mods(0.5, "x", 25.0)[0][0]["value"] == plain
+    build = alternate("Thrashing Vines", m6.WET_ALT, 70.0, groups=[{"index": 1, "gems": [{"name": "Thrashing Vines"}]}])
+    assert m6.wet_more(build) == {"Thrashing Vines": 70.0}
+    assert m6.wet_more(FakeBuild(groups=[{"index": 1, "gems": [{"name": "Spark"}]}])) == {}
+
+
+def test_a_fourth_sand_disk():
+    from builder.search import mechr1
+
+    build = alternate("Sand Scour", m6.DISK_ALT, 4.0)
+    assert m6.more_disks(build, "Sand Scour") == 1.0 and m6.more_disks(build, "Cyclone") == 0.0
+    assert m6.more_disks(alternate("Sand Scour", m6.DISK_ALT, 3.0), "Sand Scour") == 0.0
+    three, four = mechr1.frenzy_disks("Sand Scour", 2.0, 1.0)[0], mechr1.frenzy_disks("Sand Scour", 2.0, 1.0, "", 1.0)[0]
+    assert (three, four) == (3.0, 4.0)
+    assert mechr1.add_count("Sand Scour", "Sand Disks", 1.0) == 4.0 and mechr1.add_count("Cyclone", "Sand Disks", 1.0) == 1.0
+
+
+def test_a_second_tornado_hits_by_itself(monkeypatch):
+    from builder.search import bosses
+
+    monkeypatch.setattr(bosses, "stay_share", lambda boss, radius, life, moves=None: (1.0, "all of it"))
+    one, _ = models.placed_skill_model("Tornado", 1.0, 8.0, 3.0, None, "x")
+    two, notes = models.placed_skill_model("Tornado", 1.0, 8.0, 3.0, None, "x", limit=2.0)
+    assert one == 1.0 and two == 2.0 and "Limit of 2" in notes[0]["basis"]
+    assert models.placed_skill_model("Tornado", 0.15, 8.0, 3.0, None, "x", limit=2.0)[0] == pytest.approx(1.2)
+    assert models.placed_skill_model("Solar Orb", 1.0, 10.0, 2.5, None, "x", limit=2.0)[0] == 1.0  # (as before)
+
+
+def test_a_fourth_ghost_shroud_covers_more():
+    from builder.search import recovery
+
+    three, four = recovery.ghost_dance_share(4.0, 0.3), recovery.ghost_dance_share(4.0, 0.3, most=4)
+    assert 0 < three <= four <= 1
+
+
+def test_the_trap_and_companion_stats_are_mapped():
+    text = (ROOT / "engine" / "data10_patch.lua").read_text(encoding="utf-8")
+    assert '["trap_rearm_surpassing_%_chance"]' in text and '["companion_maximum_life_+%"]' in text

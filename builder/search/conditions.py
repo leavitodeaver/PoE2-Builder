@@ -21286,7 +21286,7 @@ class Conditions:
 
             if (pin_break := gemr5_bp.breaking_pin(stats, pin_amount, self.build.main_group()))[0] > 0:
                 stats["_pin_break"] = pin_break
-        from builder.search import mechr1 as glory_mechr1
+        from builder.search import mechr1 as glory_mechr1, missing6 as m6_disks
 
         # (MECH89) the other groups' Armour Break, for _armour_broken (break_others): the same rows and hitters
         stats["_break_others"] = break_others(raw["skills"], own_rows, own_groups, hitters,
@@ -21294,7 +21294,8 @@ class Conditions:
                                               [line["text"] for line in lines if not line["source"].startswith("gem:")],
                                               every, models.press_choices(self.build),
                                               stats.get("_mark_break"), stats.get("_brittle_break"),
-                                              frenzy={n: charges_reaching(self.build, "Frenzy", n)
+                                              frenzy={n: (*charges_reaching(self.build, "Frenzy", n)[:2],
+                                                          m6_disks.more_disks(self.build, n))  # (MISSING6, U96)
                                                       for n in ("Sand Scour", "Gladiator's Prowess") if n in hitters},
                                               sand_left=getattr(self.build, "sand_left", None),  # (MECHR5 row 2)
                                               sandblast=lambda u: glory_mechr1.sandblast_held(  # (MECHR64: its Glory's uses)
@@ -21504,7 +21505,8 @@ class Conditions:
                     eroding_uses = models.at_main_share(models.at_paid_share(self.build, stats), per_use=False)
                     armour_stats["_sand_disks"] = eroding_mechr1.path_disk_hits(eroding_mechr1.frenzy_disks(
                         self.main_skill, number(eroding_uses.get("Speed")),
-                        *charges_reaching(self.build, "Frenzy", self.main_skill)), self.main_skill,
+                        *charges_reaching(self.build, "Frenzy", self.main_skill)[:2],
+                        m6_disks.more_disks(self.build, self.main_skill)), self.main_skill,
                         r10_eroding.build_lines(self.build), eroding_mechr1.boss_hit_radius(self.build))
                 elif self.main_skill == eroding_mechr1.SANDBLAST:  # (MECHR4: its disk on you, at its uses)
                     eroding_uses = models.at_main_share(models.at_paid_share(self.build, stats), per_use=False)

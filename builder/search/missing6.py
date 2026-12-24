@@ -1755,6 +1755,8 @@ def alternates(build: Any, main: Any, stats: dict, engulfed: tuple | None, group
                       "basis": (f"a knife in a Poisoned target explodes {wider:g} m wider (its knives can't Poison: your other skills "
                                 f"do, {poisoned:.0%} of the time); 0 on a lone boss, which one explosion hits anyway"),
                       "play": "Poison the pack with another skill first, then fire the volley into it: wider blasts; without Poison: 0"})
+    if packs.is_mapping_build(build):
+        notes += pack_alternates(build, main, groups)
     held = {x.get("name") for g in groups if g.get("enabled") is not False for x in g.get("gems") or [] if x.get("enabled", True)}
     own = next(({x.get("name") for x in g.get("gems") or [] if x.get("enabled", True)} for g in groups
                 if g.get("index") == getattr(main, "group", None)), set())
@@ -1772,3 +1774,66 @@ def alternates(build: Any, main: Any, stats: dict, engulfed: tuple | None, group
                                     "by Detonate, not another Detonator"),
                           "play": "Place the traps, then Detonate them. Set off by another Detonator: neither bonus"})
     return mods, notes
+
+
+# (U96, the second half) The 82 alternate qualities our code NAMES, each checked for a reader of the skill's own value: 54 read it
+# (COVU4, COVU5 and COV76's sweep and later models), Conductivity's and the other Curses' through curse_alt_delays. Typed at the plain
+# number before, read now: Ball Lightning's, Fireball's and Frostbolt's 10% chance of 8 more projectiles in a circle (packs; 0 on a
+# lone boss, R32-2), Tempest Flurry's 2 more targets for its Final Strike (packs), Thrashing Vines' 20% more while Overgrown, Sunder's
+# 10% stronger Sundered Armour, Sand Scour's and Gladiator's Prowess' 4th Sand Disk, Electrocution Trap's and Weaver Trap's Rearm
+# chance, Ghost Dance's 4th Shroud, Jagged Edge's 4 s, Scrap Collector's 15%, Shock and Awe's Glory, a second Tornado, a hired
+# companion's Life. Left, each with its reason: Blink's and Shield Charge's distance (no damage read from it), Entangle's 4 Fissures
+# (its ledger entry: a boss holds 3 vines whatever the Fissures), Contingency Plan's 2 Trap Limit (no reader of a Trap Limit there),
+# Tornado Shot's 2 (tornado_copy_model prices each vortex by itself), Spearfield's 20 spears (a use makes fewer than its 70: read only
+# as the low side of Delayed Reaction), Frozen Locus' second crystal (read for a side one), Blade Vortex's 30% (only past one Impale an
+# Extraction, which its model doesn't count: the older gap), the Demon Magus' 10% cheaper spells (its costs are an older gap).
+NOVA_ALT, NOVA_ALT_SKILLS = "spell_skill_%_chance_to_fire_8_additional_projectiles_in_nova", ("Ball Lightning", "Fireball", "Frostbolt")
+FLURRY, FLURRY_ALT = "Tempest Flurry", "final_strike_number_of_spirit_strikes"
+WET_ALT, DISK_ALT = "plant_skill_damage_+%_final_when_wet", "sand_disk_base_number_of_disks_to_create"
+SUNDER_ALT, SHARD_MS = "sunder_armor_break_extra_magnitude", "skill_buff_grants_jagged_edge_base_buff_duration_ms"
+SCRAP_ALT = "surpassing_chance_%_to_gain_x_scrap_part_remnants_on_grenade_or_trap_detonation"
+AWE_GLORY = "active_skill_hundred_times_generates_glory_per_shock"
+
+
+def wet_more(build: Any) -> dict[str, float]:
+    """{plant skill: its own % more damage while Overgrown} of the build's plant skills."""
+    from builder.search import models
+
+    held = {x.get("name") for g in build.groups() or [] for x in g.get("gems") or []} & set(models.OVERGROWN_MORE)
+    return {name: own_stat(build, name, WET_ALT) for name in sorted(held)}
+
+
+def more_disks(build: Any, name: str) -> float:
+    """Sand Disks a Frenzy use of `name` makes past mechr1.FRENZY_DISKS' count."""
+    from builder.search import mechr1
+
+    base = mechr1.FRENZY_DISKS.get(name, (0.0,))[0]
+    return max(own_stat(build, name, DISK_ALT) - base, 0.0) if base else 0.0
+
+
+def final_strike_share(sets: list[dict], name: str = FLURRY) -> float:
+    """The Final Strike's share of one combo's damage, from the bridge's setRates."""
+    from builder.search import models
+    from builder.search.models import number
+
+    steps = models.COMBO_SEQUENCES.get(name) or ()
+    use = {s.get("label"): number(s.get("TotalDPS")) / number(s.get("Speed")) for s in sets or () if number(s.get("Speed")) > 0}
+    whole = sum(use.get(label, 0.0) * models.COMBO_STRIKES.get((name, label), 1) for label in steps)
+    return use.get(steps[-1], 0.0) / whole if steps and whole > 0 else 0.0
+
+
+def pack_alternates(build: Any, main: Any, groups: list[dict]) -> list[dict]:
+    """Notes of the alternate qualities that reach more of a map pack: the circle of 8 projectiles, the Final Strike's targets."""
+    if main.name in NOVA_ALT_SKILLS and (chance := own_stat(build, main.name, NOVA_ALT) / 100) > 0:
+        extra = 8 * chance * NOVA_FACING
+        return [{"label": f"{main.name}: 8 more projectiles in a circle (alternate quality)*", "value": f"+{extra:.2f} projectiles a cast",
+                 "confidence": "LOW", "entry": ALT_ENTRY, PACK_PROJECTILES: extra,
+                 "basis": (f"{chance:.0%} of the casts fire 8 more in a circle; {NOVA_FACING:.0%} of them go into the pack; 0 on a lone "
+                           "boss, which a circle misses")}]
+    if main.name == FLURRY and (targets := own_stat(build, FLURRY, FLURRY_ALT)) > 0:
+        group = next((g for g in groups if g.get("index") == getattr(main, "group", None)), None) or {}
+        share = final_strike_share(build.call("setRates", index=group.get("index"), active=group.get("mainActiveSkill") or 1).get("sets"))
+        return [{"label": f"{FLURRY}: its Final Strike's {targets:g} more targets (alternate quality)*",
+                 "value": f"+{targets * share:.2f} monsters a use", "confidence": "LOW", "entry": ALT_ENTRY, PACK_TARGETS: targets * share,
+                 "basis": f"the Final Strike is {share:.0%} of a combo's damage; {targets:g} more nearby monsters take it; 0 on a lone boss"}]
+    return []
