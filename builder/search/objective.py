@@ -1738,6 +1738,10 @@ class Objective:
             total += FLOOR_OFFSET
         return total
 
+    def floors_cost(self, stats: dict) -> float:
+        """(ITEMS30) The request floors' part of `penalty`: what the floors `stats` miss cost the score."""
+        return self._weight([d for d in self.deficits(stats) if d[2] is not True])
+
     def _deficits(self, stats: dict) -> list[tuple[str, float, bool]]:
         found = penalty_deficits(self.penalties, stats)
         for attribute in ("Str", "Dex", "Int"):

@@ -26,6 +26,7 @@ from pathlib import Path
 from builder import rules10
 from builder.data import rare_prices
 from builder.search import desecrated
+from builder.search import tier_ladder  # (ITEMS30)
 from builder.ledger.items import corrected_item  # ledger translations on affix, implicit and rune lines (COV2)
 from builder.request.schema import GearTier
 from builder.search.context import Context, ItemOption, implicit_variant
@@ -334,6 +335,8 @@ class AffixPools:
         tier = rare_rules_tier(ctx.request.budget)  # (THE USER 22 Nov: no gear tier but SSF's; rare_rules_tier)
         self.item_level, self.best_tier, self.roll = TIER_RULES[tier]
         self.top_cap = BUY_RULES[tier]
+        # (ITEMS30, D98) with a budget each modifier's tiers go down to tier 4, not only to the next one
+        self.last_tier = tier_ladder.LAST if source == "Item" and tier_ladder.on(ctx.request.budget) else 0
         self._pools: dict[str, list[Affix]] = {}
 
     @cached_property
@@ -384,16 +387,16 @@ class AffixPools:
                     continue
                 # The best tier allowed (lower tiers of a group never score higher), and the next one
                 # down: cheaper, and the fallback when a rare can't take another tier-1 affix
-                (tier, mod), lower = allowed[0], None
-                if len(allowed) > 1:
-                    lower = self.affix(allowed[1][1], group, kind, allowed[1][0], len(ranked), odds(allowed[1][1]))
-                affix = self.affix(mod, group, kind, tier, len(ranked), odds(mod), lower)
-                if self.source == "Desecrated":
-                    lower = None if lower is None else dataclasses.replace(lower, desecrated=desecrated.label(allowed[1][1]))
-                    affix = dataclasses.replace(affix, desecrated=desecrated.label(mod), lower=lower)
-                if mod["id"] in spawned:
-                    lower = None if lower is None else dataclasses.replace(lower, influence=spawned.get(lower.id, ""))
-                    affix = dataclasses.replace(affix, influence=spawned[mod["id"]], lower=lower)
+                # (ITEMS30: with a budget, the ones below that down to tier 4 as well: tier_ladder.py)
+                affix = None
+                for at, (tier, mod) in reversed(list(enumerate(allowed))):
+                    if at > 1 and tier > self.last_tier:
+                        continue
+                    affix = self.affix(mod, group, kind, tier, len(ranked), odds(mod), affix)
+                    if self.source == "Desecrated":
+                        affix = dataclasses.replace(affix, desecrated=desecrated.label(mod))
+                    if allowed[0][1]["id"] in spawned:
+                        affix = dataclasses.replace(affix, influence=spawned.get(mod["id"], ""))
                 affixes.append(affix)
             self._pools[key] = affixes
         return self._pools[key]
@@ -422,6 +425,14 @@ class AffixPools:
         if self.top_cap is not None and sum(1 for a in chosen if a.top) >= self.top_cap:
             return [affix.lower]
         return [affix, affix.lower]
+
+    def tiers_of(self, base_name: str, affix: Affix) -> list[Affix]:
+        """(ITEMS30) Every tier offered of the group `affix` belongs to, best first (none for a crafted or a lifted one)."""
+        by_id = self.__dict__.setdefault("_tiers_by_id", {})
+        if base_name not in by_id:
+            by_id[base_name] = {a.id: row for row in map(tier_ladder.rungs, self.pool(base_name)) for a in row}
+        row = by_id[base_name].get(affix.id, [])
+        return row if affix in row else []
 
     def _side_rows(self, base_name: str, kind: str) -> list[tuple[dict, int]]:
         """(mod, spawn weight) of every row of this side the base rolls at this item level."""
