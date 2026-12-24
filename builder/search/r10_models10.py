@@ -103,8 +103,8 @@ def drinker_amount(match: re.Match, total: float, length: float) -> tuple[float,
 # Speed cannot be modified to below base value"; TREAD4 CLAIMS 552). Read as PoB reads every "while you have a Totem"
 # line (Condition:HaveTotem, set when the main skill is a totem; the TREAD lanes' Shock / Chill / Ignite duration lines
 # use the same): the plain "Slowing Potency of Debuffs on You" line (recovery.SLOW_POTENCY: the boss's Chill on you,
-# Overencumbrance) when the main skill is a totem (PoB's TotemLife > 0, as conditions.totem_life_before_you), else 0
-# (a totem pressed beside a non-totem main isn't read: an UNDERCOUNT, said). The first line (the totems' own action speed
+# Overencumbrance) when the main skill is a totem (PoB's TotemLife > 0, as conditions.totem_life_before_you), else the
+# share a totem beside it is up (MISSING7 15: build.m7_side_totems). The first line (the totems' own action speed
 # floor) is not read here (the totem's Slow at the boss: model-needed, MODELS.tsv).
 TOTEM_SLOW_POTENCY = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Slowing Potency of Debuffs on You while you have "
                                 r"a Totem$", re.I)
@@ -131,8 +131,9 @@ def have_totem_share(build: Any) -> tuple[float, str]:
         life = 0.0
     if life > 0:
         return 1.0, "the main skill is a totem (kept placed: PoB's 'while you have a Totem')"
-    return 0.0, ("the main skill isn't a totem: 'while you have a Totem' 0 (a totem pressed beside it isn't read, an "
-                 "UNDERCOUNT)")
+    if side := getattr(build, "m7_side_totems", None):  # (MISSING7 15: a totem beside the main skill)
+        return _num(side[0]), side[3]
+    return 0.0, "the main skill isn't a totem and none beside it was read: 'while you have a Totem' 0"
 
 
 # --- Impale 1.0 --------------------------------------------------------------------------------------------------------

@@ -1071,3 +1071,151 @@ def rune_resistance_mods(texts: Iterable[str], runes: int, forbidden: set[str] =
     return ([line("+1% to all Elemental Resistances", each * runes)] if runes > 0 else []), [{
         "label": "Elemental Resistances per Rune*", "entry": SWORD_FREE_ENTRY, "value": f"+{each * runes:g}%",
         "basis": f"{runes} Runes in your equipment, {each:g}% each", "confidence": "MEDIUM"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 14. The coin "of Perfect Crime" (new in 1.0.1, AssassinCoinPerfectCrime1; an UNDERCOUNT to 0): "(10-12)% of Damage from Hits
+# is taken from your nearest Shade's Life before you". The tree node of that name (20%) has a model of its own, which asks for
+# the node and counts Scapegoat's Shades (preview.infiltrator.perfect_crime_model); a coin was read by nothing.
+# Share of the boss's Hits a Shade is there to take: the Shades you keep up (build.shades_alive), each living its duration or
+# until the soak has used up its Life, whichever is sooner; 1 - e^-(Shades up on average) (Shades made at random times: the
+# lower reading beside evenly spaced ones). Given to PoB as less Damage taken from Hits, as the node's is; part-time below 1,
+# so the defence floors leave it off. With the node too, both soak: the coin's own part only is given here, and the node's
+# faster wear isn't taken off the Shades (LOW, a small OVERCOUNT with both).
+SHADE_COIN_ENTRY = "model-missing7-shade-soak-coin"
+SHADE_COIN_FLOOR_KEY = "_m7_shade_coin"
+# (the node's own line says 20%: preview.infiltrator reads that one, so this pattern takes only 10% to 19%)
+SHADE_COIN = re.compile(r"^(1\d(?:\.\d+)?)% of Damage from Hits is taken from your nearest Shade's Life before you$", re.I)
+
+
+def shade_coin_mods(texts: Iterable[str], shades: tuple[float, str] | None, life: float, seconds: float, taken: float,
+                    rate: float, in_floors: bool = False, forbidden: set[str] = frozenset()
+                    ) -> tuple[list[dict], float, list[dict]]:
+    """(mods, the share of the boss's Hits soaked when below 1, notes). `shades`: build.shades_alive; `life` / `seconds`: a
+    Shade's Life and duration; `taken`: an average landed Hit after your mitigation; `rate`: landed Hits a second."""
+    pct = sum(float(m.group(1)) for t in texts or () if (m := SHADE_COIN.match(str(t).strip())))
+    if pct <= 0 or SHADE_COIN_ENTRY in forbidden:
+        return [], 0.0, []
+    held = number((shades or (0.0,))[0])
+    soak = pct / 100 * max(taken, 0.0)
+    lives = seconds
+    if held > 0 and soak > 0 and rate > 0 and life > 0:
+        lives = min(seconds, math.ceil(life / soak - 1e-9) / rate)
+        if math.isfinite(seconds):  # (Shades that last until killed: held stays as published, at most the limit; LOW)
+            held *= lives / seconds if seconds > 0 else 0.0
+    up = 1 - math.exp(-held) if held > 0 else 0.0
+    mods = [line("1% less Damage taken from Hits", pct * up, tag="ShadeCoin")] if up > 0 and not in_floors else []
+    return mods, up, [{"label": f"{pct:g}% of Hits to your nearest Shade*", "entry": SHADE_COIN_ENTRY,
+                       "value": f"{pct * up:.1f}% less on average", "confidence": "LOW",
+                       "basis": (f"a Shade up for {up:.0%} of the boss's Hits ({held:.2f} on average, each living {lives:.1f} s)"
+                                 if up > 0 else "the build makes no Shade: 0"),
+                       "play": "Keep a Shade near you" if up > 0 else ""}]
+
+
+def shade_coin_for(build, texts: Iterable[str], stats: dict, in_floors: bool, forbidden: set[str]
+                   ) -> tuple[list[dict], float, list[dict]]:
+    """shade_coin_mods on the build's own Shades and the boss's Hits; nothing is read without the line."""
+    if not any(SHADE_COIN.match(str(t).strip()) for t in texts or ()):
+        return [], 0.0, []
+    from builder.preview import duplicity, infiltrator, stealth
+    from builder.search import boss_hits, r10_gemr1
+
+    read = {**stats, **build.call("stats", fields=[f"{t}TakenHit" for t in boss_hits.TYPES] + ["enemySkillTime"])}
+    life = (infiltrator.SHADE_LIFE * (1 + number(stealth.ambush_inputs(build)["shade_life"]) / 100)
+            * number(r10_gemr1.resilient_shades_life(build)[0]))
+    return shade_coin_mods(texts, getattr(build, "shades_alive", None), life, number(stealth.shade_inputs(build)[0]),
+                           number(boss_hits.type_taken(read)), number(duplicity.boss_hit_rate(read)[0]), in_floors, forbidden)
+
+
+PART_TIME_KEYS = (*PART_TIME_KEYS, SHADE_COIN_FLOOR_KEY)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 15. "... while you have a Totem" with the totem beside the main skill (UNDERCOUNTS to 0). PoB turns its condition HaveTotem
+# on only while the MAIN skill is a totem, else by a box (ConfigOptions conditionHaveTotem) that nothing here ticked. So a
+# Slam build with a Shockwave Totem beside it got nothing from any such line (the wording's stats in game 27643583, from
+# everything.tsv, all stats named *_while_totem_active: Area of Effect, Attack Speed, Damage, Damage as Extra Fire / Cold /
+# Lightning, Life Regeneration, Chaos and Elemental Resistances and their maximum, Armour from Boots and against Elemental
+# Damage, the Critical Damage Bonus of Hits against you, Shock / Chill / Ignite duration and Slowing Potency on you).
+# - The share: each totem skill beside the main keeps one totem up (models.totem_deaths' convention). It lives its Totem
+#   Duration or until the boss's Hits destroy it (assumptions.totem_deaths), and comes back at the rate the build places it
+#   (conditions.totem_placement_rate: its cooldown, the search's chosen presses, else once per Totem Duration). Up =
+#   placements x how long one lives, at most 1; several skills as independent. A totem the boss kills early is NOT taken as
+#   re-placed at once, since no press is charged for that: the lower reading.
+# - Part-time below 1: the box is weighed at its share and off in the defence floors, as every other box.
+# - Wooden Wall ("20% of Damage from Hits is taken from your nearest Totem's Life before you"): PoB's Total Totem Life is the
+#   weakest such totem's Life ("nearest" isn't known: the lower reading).
+# - "Gain 3 Rage when you summon a Totem": the same totems' placements (conditions.event_rates), 0 before.
+# - Fortified Location ("per Summoned Totem in your Presence"): PoB counts the main totem's limit, so 0 with another main
+#   skill. Here the average number up, held near you, on the main skill (a totem's own Attacks have PoB's count).
+HAVE_TOTEM_ENTRY = "model-missing7-side-totem"
+HAVE_TOTEM_KEY = "_m7_side_totems"
+PER_TOTEM_FLOOR_KEY = "_m7_per_totem"
+HAVE_TOTEM = re.compile(r"\bwhile you have a Totem\b|\bnearest Totem's Life before you\b|"
+                        r"\bper Summoned Totem in your Presence\b", re.I)
+_PER_TOTEM = re.compile(r"^(\d+(?:\.\d+)?)% increased (Attack Damage|Armour and Evasion Rating) per Summoned Totem in your "
+                        r"Presence$", re.I)
+
+
+def side_totems(rows: dict | None, deaths: dict | None, away: dict | None, limit: float, choices: dict | None = None
+                ) -> tuple[float, float, float, str]:
+    """(share of the fight a totem beside the main skill is up, how many are up on average, the weakest one's Life, how).
+    `rows`: {totem skill: its useRates row}; `deaths` / `away`: {totem skill: its deaths a second while always re-placed, and
+    those that are only the boss walking off}; `limit`: the shared Totem Limit; `choices`: the search's presses."""
+    from builder.search import conditions
+
+    none_up, held, lives, parts = 1.0, 0.0, [], []
+    for name, row in (rows or {}).items():
+        dies = number((deaths or {}).get(name)) - number((away or {}).get(name))
+        placed, how, _low = conditions.totem_placement_rate(row, choices)
+        up = min(placed / dies, 1.0) if dies > 0 and placed > 0 else 0.0
+        parts.append(f"{name} up {up:.0%} (placed {how}" + (f"; one lives {1 / dies:.1f} s)" if dies > 0 else ")"))
+        if up > 0:
+            none_up, held = none_up * (1 - up), held + up
+            if number(row.get("totemLife")) > 0:
+                lives.append(number(row["totemLife"]))
+    if not parts:
+        return 0.0, 0.0, 0.0, "the build has no totem beside its main skill: 0"
+    return 1 - none_up, min(held, max(number(limit), 1.0)), min(lives, default=0.0), "; ".join(parts)
+
+
+def side_totems_for(build, texts: Iterable[str], found: Iterable, main, deaths_of, forbidden: set[str] = frozenset()
+                    ) -> tuple[float, float, float, str] | None:
+    """side_totems of the build, or None without such a line, or where the main skill is itself a totem (PoB counts it).
+    `deaths_of(out)` fills assumptions.totem_deaths' readings."""
+    if main is None or HAVE_TOTEM_ENTRY in forbidden or not any(HAVE_TOTEM.search(str(t)) for t in texts or ()):
+        return None
+    summoners = [s for s in found if s.totem_limit > 0]
+    if any(s.group == main.group for s in summoners):
+        return None
+    from builder.search import models
+
+    out: dict = {}
+    deaths_of(out)
+    return side_totems(out.get("rows"), out.get("each"), out.get("away"), max((s.totem_limit for s in summoners), default=0.0),
+                       models.press_choices(build))
+
+
+def per_totem_mods(texts: Iterable[str], totems: tuple[float, float, float, str] | None, main_name: str | None,
+                   in_floors: bool = False, forbidden: set[str] = frozenset()) -> tuple[list[dict], float, list[dict]]:
+    """(mods, the share up when the defence part is part-time, notes) of Fortified Location with a totem beside the main."""
+    found = [m for t in texts or () if (m := _PER_TOTEM.match(str(t).strip()))]
+    if not found or not totems or HAVE_TOTEM_ENTRY in forbidden:
+        return [], 0.0, []
+    share, held, _life, how = totems
+    attack = sum(float(m.group(1)) for m in found if m.group(2).lower() == "attack damage")
+    armour = sum(float(m.group(1)) for m in found if m.group(2).lower() != "attack damage")
+    part = 0 < share < 1 and armour > 0
+    mods = []
+    if held > 0 and attack > 0:
+        mods.append(line("1% increased Attack Damage", attack * held, skill=main_name))
+    if held > 0 and armour > 0 and not (part and in_floors):
+        mods.append(line("1% increased Armour and Evasion Rating", armour * held))
+    return mods, share if part else 0.0, [{
+        "label": "Per Summoned Totem in your Presence*", "entry": HAVE_TOTEM_ENTRY, "confidence": "MEDIUM-LOW",
+        "value": f"+{attack * held:.0f}% Attack Damage, +{armour * held:.0f}% Armour and Evasion Rating",
+        "basis": f"{held:.2f} totems up on average: {how}",
+        "play": "Place your totems near you: they count only in your Presence" if held > 0 else ""}]
+
+
+PART_TIME_KEYS = (*PART_TIME_KEYS, PER_TOTEM_FLOOR_KEY)

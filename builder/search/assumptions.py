@@ -12879,8 +12879,19 @@ class Assumptions:
             self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.DEFILER_FLOOR_KEY: m7_up}
         else:
             self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.DEFILER_FLOOR_KEY: 0.0}
+        m7_mods, m7_up, m7_notes = missing7.shade_coin_for(  # (MISSING7 14: the coin of Perfect Crime)
+            build, texts, stats, getattr(self, "ledger_switch", {}).get(missing7.SHADE_COIN_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.SHADE_COIN_FLOOR_KEY: m7_up}
         m7_mods, m7_notes = missing7.rune_resistance_mods(texts, missing7.worn_runes(build), forbidden)  # (MISSING7 13)
         hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        build.m7_side_totems = missing7.side_totems_for(  # (MISSING7 15: "while you have a Totem", one beside the main)
+            build, texts, found, main, lambda out: totem_deaths(build, found, main, stats, texts, out), forbidden)
+        m7_mods, m7_up, m7_notes = missing7.per_totem_mods(
+            texts, build.m7_side_totems, main.name if main is not None else None,
+            getattr(self, "ledger_switch", {}).get(missing7.PER_TOTEM_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.PER_TOTEM_FLOOR_KEY: m7_up}
         m7_mods, m7_notes = missing7.ravenous_mods(  # (MISSING7 12: Kitava's Voracity)
             texts, number(getattr(build, "m7_totem_hits", 0.0)), forbidden)
         hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes

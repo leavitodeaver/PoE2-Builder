@@ -567,3 +567,125 @@ def test_runeforged_fists_give_runic_ward_per_two_levels():
 def test_the_ledger_names_the_item_lines():
     for text in (BLUETONGUE, MERIDIANS):
         assert ledger.model_entry(text).id == m7.SWORD_FREE_ENTRY, text
+
+
+# --- 14. the coin of Perfect Crime ---------------------------------------------------------------------------------------
+
+SOAK = "12% of Damage from Hits is taken from your nearest Shade's Life before you"
+
+
+def test_the_perfect_crime_coin_soaks_while_a_shade_is_up():
+    mods, up, _ = m7.shade_coin_mods([SOAK], (2.0, ""), 1000.0, 6.0, 1000.0, 0.5)  # (120 a Hit: it outlives its 6 s)
+    assert up == pytest.approx(1 - 2.718281828 ** -2) and mods[0]["scale"] == pytest.approx(12 * up, abs=1e-3)
+    worn, sooner, _ = m7.shade_coin_mods([SOAK], (2.0, ""), 240.0, 6.0, 1000.0, 1.0)  # (dead after 2 Hits, 2 s)
+    assert sooner == pytest.approx(1 - 2.718281828 ** -(2.0 / 3)) and worn[0]["scale"] < mods[0]["scale"]
+
+
+def test_the_perfect_crime_coin_with_shades_that_last_until_killed():
+    for taken in (1000.0, 0.0):  # (soaked to death, or never hurt)
+        mods, up, _ = m7.shade_coin_mods([SOAK], (2.0, ""), 240.0, float("inf"), taken, 1.0)
+        assert up == pytest.approx(1 - 2.718281828 ** -2) and mods[0]["scale"] == pytest.approx(12 * up, abs=1e-3)
+
+
+def test_the_perfect_crime_coin_needs_a_shade_and_stays_out_of_the_floors():
+    assert m7.shade_coin_mods([SOAK], None, 1000.0, 6.0, 1000.0, 0.5)[:2] == ([], 0.0)
+    floors, up, _ = m7.shade_coin_mods([SOAK], (2.0, ""), 1000.0, 6.0, 1000.0, 0.5, in_floors=True)
+    assert floors == [] and up > 0.8
+    assert m7.shade_coin_mods([SOAK], (2.0, ""), 1000.0, 6.0, 1000.0, 0.5, forbidden={m7.SHADE_COIN_ENTRY}) == ([], 0.0, [])
+    assert m7.shade_coin_for(None, ["10% increased Damage"], {}, False, set()) == ([], 0.0, [])  # (reads nothing)
+    assert ledger.model_entry(SOAK).id == m7.SHADE_COIN_ENTRY
+    node = "20% of Damage from Hits is taken from your nearest Shade's Life before you"  # (infiltrator's model has it)
+    assert m7.shade_coin_mods([node], (2.0, ""), 1000.0, 6.0, 1000.0, 0.5) == ([], 0.0, [])
+
+
+# --- 15. a totem beside the main skill -----------------------------------------------------------------------------------
+
+WALL = "20% of Damage from Hits is taken from your nearest Totem's Life before you"
+WITH_TOTEM = "8% increased Attack Speed while you have a Totem"
+FORTIFIED = ["10% increased Attack Damage per Summoned Totem in your Presence",
+             "10% increased Armour and Evasion Rating per Summoned Totem in your Presence"]
+
+
+def _totem(duration=10.0, life=2000.0, **more):
+    return {"name": "Shockwave Totem", "totemLife": life, "totemDuration": duration, "speed": 1.0, **more}
+
+
+def test_a_side_totem_kept_up_counts_all_fight():
+    share, held, life, _ = m7.side_totems({"Shockwave Totem": _totem()}, {"Shockwave Totem": 0.1}, {}, 1)
+    assert (share, held, life) == (pytest.approx(1.0), pytest.approx(1.0), 2000.0)
+
+
+def test_a_side_totem_the_boss_kills_or_a_cooldown_holds_is_part_time():
+    killed = m7.side_totems({"Shockwave Totem": _totem()}, {"Shockwave Totem": 0.25}, {}, 1)  # (one lives 4 s of 10)
+    assert killed[0] == pytest.approx(0.4)
+    walked = m7.side_totems({"Shockwave Totem": _totem()}, {"Shockwave Totem": 0.25}, {"Shockwave Totem": 0.15}, 1)
+    assert walked[0] == pytest.approx(1.0)  # (the boss walking off doesn't take the totem down)
+    slow = m7.side_totems({"Shockwave Totem": _totem(cooldown=40.0)}, {"Shockwave Totem": 0.1}, {}, 1)
+    assert 0 < slow[0] < 0.5
+
+
+def test_no_side_totem_or_no_placement_read_is_zero():
+    assert m7.side_totems({}, {}, {}, 0)[:3] == (0.0, 0.0, 0.0)
+    assert m7.side_totems({"X": _totem(duration=0.0)}, {"X": 0.0}, {}, 1)[:3] == (0.0, 0.0, 0.0)
+
+
+def test_side_totems_share_the_limit():
+    rows = {"A": _totem(), "B": _totem(life=900.0)}
+    share, held, life, _ = m7.side_totems(rows, {"A": 0.2, "B": 0.2}, {}, 1)
+    assert share == pytest.approx(0.75) and held == pytest.approx(1.0) and life == 900.0
+
+
+def test_side_totems_are_read_only_for_such_a_line_and_not_for_a_totem_main():
+    from types import SimpleNamespace as Row
+
+    main, totem = Row(group=1, totem_limit=0, name="Boneshatter"), Row(group=2, totem_limit=1, name="Shockwave Totem")
+
+    def fill(out):
+        out.update(rows={"Shockwave Totem": _totem()}, each={"Shockwave Totem": 0.1}, away={})
+
+    assert m7.side_totems_for(Row(), [WITH_TOTEM], [main, totem], main, fill)[0] == pytest.approx(1.0)
+    for texts, who, bans in ((["8% increased Attack Speed"], main, set()), ([WITH_TOTEM], totem, set()),
+                             ([WITH_TOTEM], main, {m7.HAVE_TOTEM_ENTRY})):
+        assert m7.side_totems_for(Row(), texts, [main, totem], who, fill, bans) is None
+
+
+def test_the_have_a_totem_box_takes_the_side_totems_share():
+    from builder.search import conditions as c
+
+    on, how, up = c.have_side_totem([], {m7.HAVE_TOTEM_KEY: (0.6, 0.6, 2000.0, "x")})
+    assert on is True and up == pytest.approx(0.6) and "60%" in how
+    assert c.have_side_totem([], {}) == (0.0, "")
+    assert c.have_side_totem([], {m7.HAVE_TOTEM_KEY: (0.6, 0.6, 2000.0, "x"), "TotemLife": 5000}) == (0.0, "")
+    assert any(x.var == "conditionHaveTotem" for x in c.CONDITIONS)
+
+
+def test_wooden_wall_takes_the_side_totems_life():
+    from builder.search import conditions as c
+
+    assert c.totem_life_before_you([WALL], {m7.HAVE_TOTEM_KEY: (1.0, 1.0, 2000.0, "x")})[0] == 2000
+    assert c.totem_life_before_you([WALL], {"TotemLife": 5000.0})[0] == 5000
+    assert c.totem_life_before_you([WALL], {})[0] == 0
+
+
+def test_slowing_potency_takes_the_side_totems_share():
+    from types import SimpleNamespace as Row
+
+    from builder.search import r10_models10
+
+    build = Row(call=lambda *a, **k: {}, m7_side_totems=(0.5, 0.5, 2000.0, "x"))
+    assert r10_models10.have_totem_share(build)[0] == pytest.approx(0.5)
+    assert r10_models10.have_totem_share(Row(call=lambda *a, **k: {}))[0] == 0.0
+
+
+def test_fortified_location_counts_side_totems():
+    mods, up, _ = m7.per_totem_mods(FORTIFIED, (0.75, 1.2, 900.0, "x"), "Boneshatter")
+    assert [x["scale"] for x in mods] == [pytest.approx(12.0), pytest.approx(12.0)] and up == pytest.approx(0.75)
+    assert mods[0]["skill"] == "Boneshatter"
+    floors, _, _ = m7.per_totem_mods(FORTIFIED, (0.75, 1.2, 900.0, "x"), "Boneshatter", in_floors=True)
+    assert len(floors) == 1  # (the defence part is off in the floors)
+    assert m7.per_totem_mods(FORTIFIED, None, "Boneshatter") == ([], 0.0, [])
+
+
+def test_the_ledger_names_the_side_totem_lines():
+    for text in (WITH_TOTEM, *FORTIFIED, "15% increased Area of Effect while you have a Totem"):
+        assert ledger.model_entry(text).id == m7.HAVE_TOTEM_ENTRY, text

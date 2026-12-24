@@ -929,6 +929,17 @@ def totem_placed_recently(lines: list[str], stats: dict) -> tuple[object, str]:
                        f"{number(rate):.3f} placements/s, evenly spaced ({how}; MECHR36)")
 
 
+def have_side_totem(lines: list[str], stats: dict) -> tuple[object, str]:
+    """The "Do you have a Totem summoned?" box at the share of the fight a totem beside the main skill is up (missing7
+    section 15; PoB sets the condition itself for a totem main skill)."""
+    got = stats.get("_m7_side_totems")
+    if not got or _totem_main(stats):
+        return 0.0, ""
+    if got[0] <= 0:
+        return 0.0, got[3]
+    return _box(got[0], f"a Totem up {got[0]:.0%} of the fight ({shared(got[0])}): {got[3]}")
+
+
 # (MECHR36 turn 2, the manager 05:03 row 1: the OVERCOUNT named in turn 1) With a totem MAIN, PoB turns
 # SummonedTotemRecently on for the whole fight (CalcPerform 425-426: skillFlags.totem), whatever the placements, and a
 # config box can't turn PoB's own condList off. So the "summoned a Totem Recently" Speed lines get a counter-mod for the
@@ -6617,9 +6628,10 @@ def totem_life_before_you(lines: list[str], stats: dict) -> tuple[float, str]:
     if not any(TOTEM_BEFORE_YOU.search(t) for t in lines):
         return 0.0, ""
     life = number(stats.get("TotemLife"))
+    if life <= 0 and (side := stats.get("_m7_side_totems")) and side[2] > 0:  # (MISSING7 15: a totem beside the main)
+        return round(side[2]), f"the weakest totem's Life beside the main skill, {side[2]:,.0f}, while it is up: {side[3]}"
     if life <= 0:
-        return 0.0, ("the main skill isn't a totem, so PoB gives no totem Life (a pressed totem's isn't read: an "
-                     "undercount, UNVERIFIED how much); 0")
+        return 0.0, "the main skill isn't a totem and no totem beside it is kept up with a Life read; 0"
     return round(life), (f"the nearest totem's Life, {life:,.0f} (PoB's TotemLife for the main skill: one totem, its "
                          "Life once, a re-placed totem not counted; MEDIUM)")
 
@@ -17323,6 +17335,7 @@ CONDITIONS: list[Condition] = [
     Condition("multiplierCurseExpiredOnEnemy", "A curse of yours past its threshold of Curse Duration",
               value_fn=_curse_expired, fields=()),  # (MECH78, MD-8)
     Condition(TOTEM_PLACED, "You summoned a Totem Recently", value_fn=totem_placed_recently, fields=()),  # (MECHR36)
+    Condition("conditionHaveTotem", "You have a Totem", value_fn=have_side_totem, fields=()),  # (MISSING7 15)
     *(Condition(var, f"You {PAST_TENSE[APPLIED_RECENTLY[var]].lower()} an enemy Recently",
                 value_fn=_applied_recently(var), fields=APPLIED_RECENTLY_FIELDS) for var in APPLIED_RECENTLY),  # (MECH76)
     Condition("conditionEnemyFrozen", "Frozen", value_fn=_immobilised("Freeze", "Frozen"),
@@ -20661,7 +20674,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_m7_side_totems": getattr(self.build, "m7_side_totems", None), "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
@@ -21001,6 +21014,9 @@ class Conditions:
                 self.build, SimpleNamespace(name=self.main_skill), stats)
         if any(r10_models10.TOTEM_SUMMON_RAGE.match(t.strip()) for t in texts):  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
             stats[r10_models10.TOTEM_SUMMONS_KEY] = r10_models10.totem_summons(self.build)
+            placed = (stats.get("_events") or {}).get("SummonsTotem") or (0.0, "")  # (MISSING7 15: one beside the main)
+            if stats[r10_models10.TOTEM_SUMMONS_KEY][0] <= 0 and number(placed[0]) > 0:
+                stats[r10_models10.TOTEM_SUMMONS_KEY] = placed
         ash_n = max((float(m.group(1)) for t in texts if (m := r10_models10.ASHCALLER_BOOST.match(t.strip()))),
                     default=0.0)  # (MECHR5: Ashcaller's Fire Infusion boost; r10_models10.ASHCALLER_BOOST's note)
         if ash_n > 0:
