@@ -643,3 +643,94 @@ def others_to_mark(build: Any) -> bool:
         return False
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
     return packs.is_mapping_build(build) or bool(getattr(bosses.PRESETS.get(boss), "kills", ()))
+
+
+# --- U55 + U38: the monsters Dominate raises --------------------------------------------------------------------------------
+# DominatePlayer (Dominion of Blood, Blood Mage): "Curse all targets in an area after a short delay, summoning any slain
+# monsters under your control for a short duration": 1.5 s delay, 3.1 m at gem level 20, 15 s (base_secondary_skill_effect_
+# duration), at 50% of their damage (base_dominate_minion_damage_%_to_apply), at most 12
+# (base_number_of_dominated_spectres_allowed), and the hidden active_skill_hidden_minion_damage_+%_final 25 on top
+# (SummonDominatedSpectrePlayer; the fix the bridge gives Spectres and tamed beasts names those two). The same on games
+# 27491293 and 27643583. PoB lists the skill with no monster in it, so it deals nothing there. One raised monster is read as a
+# Normal one of the area's level: PoB's ally damage table a hit, a hit each packs.MONSTER_HIT_EVERY s, against the enemy's
+# Armour. Not read: your Minion damage lines, Magic and Rare monsters' extra damage (both undercounts), monsters that can't be
+# Dominated, their walk to the next target (LOW).
+DOMINATE_SET, DOMINATED_SET = "DominatePlayer", "SummonDominatedSpectrePlayer"
+DOMINATE_ENTRY = "model-missing6-dominated-monsters"
+DOMINATED_MOST, DOMINATED_SECONDS, DOMINATED_SHARE, DOMINATED_HIDDEN = 12.0, 15.0, 50.0, 25.0
+DOMINATE_WAIT, DOMINATE_RADIUS = 1.5, 3.1
+
+
+def dominated_dps(level: float, armour: float) -> float:
+    """One raised monster's DPS against `armour`: half a Normal ally's of `level`, x1.25."""
+    from builder.pob import data10
+    from builder.search import packs
+
+    table = packs._table(str(data10.pob_data_file("Misc.lua")), "monsterAllyDamageTable")
+    if not table:
+        return 0.0
+    hit = (table[int(min(max(round(level), 1), len(table))) - 1]
+           * live_stats.value(DOMINATE_SET, "base_dominate_minion_damage_%_to_apply", DOMINATED_SHARE) / 100
+           * (1 + live_stats.value(DOMINATED_SET, "active_skill_hidden_minion_damage_+%_final", DOMINATED_HIDDEN) / 100))
+    return hit * hit * 10 / (hit * 10 + max(armour, 0.0)) / packs.MONSTER_HIT_EVERY if hit > 0 else 0.0
+
+
+def dominated(raised: float, each: float, casts: float, cast: float, dps: float) -> tuple[float, float, float]:
+    """(monsters fighting for you on average, their DPS, the share of your time the casts take) for `raised` Cursed monsters
+    slain a second and `casts` a second made for them alone; all 0 where the casts cost more than they give."""
+    up = min(raised * live_stats.value(DOMINATE_SET, "base_secondary_skill_effect_duration", 1000 * DOMINATED_SECONDS) / 1000,
+             live_stats.value(DOMINATED_SET, "base_number_of_dominated_spectres_allowed", DOMINATED_MOST))
+    cost = min(casts * cast, 1.0)
+    return (up, up * each, cost) if up * each > cost * dps else (0.0, 0.0, 0.0)
+
+
+def dominated_for(build: Any, main: Any, stats: dict, on_boss: bool, cast: float, forbidden=frozenset()
+                  ) -> tuple[list[dict], dict | None, float]:
+    """(mods, note, DPS to add) of Dominate's raised monsters. `on_boss`: whether the build already keeps its Curse on the
+    boss (then the adds that die beside the boss die Cursed for no more casts)."""
+    from builder.search import bosses, models, objective, packs
+    from builder.search.models import number
+
+    if not rules10.on() or DOMINATE_ENTRY in forbidden or main is None:
+        return [], None, 0.0
+    seen = {**stats, **(getattr(build, "boss_stats", None) or {})}
+    dps = objective.main_dps({**seen, **(getattr(build, "stats", None) or {})})
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    metres = live_stats.value(DOMINATE_SET, "active_skill_base_area_of_effect_radius", 10 * DOMINATE_RADIUS, 20) / 10
+    if packs.is_mapping_build(build):
+        from builder.search import recovery
+
+        level = number(seen.get(recovery.MAPPING_KEY))
+        kills = packs.kill_stats(build)
+        fight, cycle = number(kills.get("_map_fight")), number(kills.get("_map_fight")) + number(kills.get("_map_travel"))
+        if fight <= 0:
+            return [], None, 0.0
+        caught = min((metres / (objective.PACK_RADIUS / 10)) ** 2, 1.0) * max(1 - DOMINATE_WAIT / fight, 0.0)
+        raised, casts = number(kills.get(bosses.KILLS_STAT)) * caught, 1 / cycle
+        armour = number((packs.map_enemy_config(level, seen.get(packs.JUICE_KEY)) or {}).get("enemyArmour"))
+        how = (f"one cast a pack (each {cycle:.1f} s): {caught:.0%} of the pack is in its {metres:.1f} m and still alive after "
+               f"the {DOMINATE_WAIT:g} s delay")
+    else:
+        level = 82.0
+        raised, _, near = bosses.adds_near(boss, metres + bosses.hit_radius({"_boss": boss})[0])
+        casts = 0.0 if on_boss else sum(k.share / k.every for k in bosses.PRESETS[boss].kills if k.every > 0)
+        armour = number(bosses.defence_vars(boss).get("enemyArmour"))
+        how = (f"the adds that die within its {metres:.1f} m of the boss ({near})"
+               + (", Cursed by the casts you make for the boss" if on_boss else ", at one cast a wave"))
+    each = dominated_dps(level, armour)
+    up, gain, cost = dominated(raised, each, casts, cast, dps)
+    if raised <= 0:
+        return [], {"label": "Dominate: the monsters it raises*", "value": 0, "confidence": "MEDIUM", "entry": DOMINATE_ENTRY,
+                    "basis": f"none: {how} (a boss that dies ends the fight)"}, 0.0
+    note = {
+        "label": "Dominate: the monsters it raises*", "value": f"{gain:,.0f} DPS", "confidence": "LOW", "entry": DOMINATE_ENTRY,
+        "basis": (f"{how}: {raised:.3f} Cursed monsters slain a second, each yours for {DOMINATED_SECONDS:g} s (at most "
+                  f"{DOMINATED_MOST:g}): {up:.1f} on average, {each:,.0f} DPS each (a Normal monster of level {level:.0f} at half "
+                  f"damage x1.25, against {armour:,.0f} Armour)"
+                  + (f"; the casts take {cost:.1%} of your time" if cost > 0 else "")
+                  + ("" if gain > 0 else "; the casts would cost more than they give, so not done")
+                  + ". Your Minion damage isn't read (an undercount)"),
+        "play": (f"Cast Dominate on {'each pack' if packs.is_mapping_build(build) else 'the boss as its adds come close'} and kill "
+                 f"what it Curses: +{gain:,.0f} DPS, without it 0." if gain > 0 else "")}
+    mods = [{**models.raw_mod("DPS", "MORE", -100 * cost, main.name), models.PLAYER_TIME_KEY: "Dominate casts"}] if cost > 0 else []
+    return mods, note, gain

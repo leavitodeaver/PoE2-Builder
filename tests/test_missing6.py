@@ -544,3 +544,47 @@ def test_adds_or_a_map_give_something_else_to_mark(monkeypatch):
         assert m6.others_to_mark(ask(alone)) is False
     monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)
     assert m6.others_to_mark(ask(alone or adds)) is True
+
+
+# --- U55 + U38: the monsters Dominate raises -----------------------------------------------------------------------------
+@BOTH
+def test_dominates_numbers_are_the_exports(export, game):
+    export(game)
+    assert live_stats.value(m6.DOMINATE_SET, "base_dominate_minion_damage_%_to_apply", 0) == m6.DOMINATED_SHARE
+    assert live_stats.value(m6.DOMINATE_SET, "base_secondary_skill_effect_duration", 0) == 1000 * m6.DOMINATED_SECONDS
+    assert live_stats.value(m6.DOMINATED_SET, "base_number_of_dominated_spectres_allowed", 0) == m6.DOMINATED_MOST
+    assert live_stats.value(m6.DOMINATED_SET, "active_skill_hidden_minion_damage_+%_final", 0) == m6.DOMINATED_HIDDEN
+    assert live_stats.value(m6.DOMINATE_SET, "active_skill_base_area_of_effect_radius", 0, 20) == 10 * m6.DOMINATE_RADIUS
+
+
+def test_a_raised_monster_deals_half_an_allys_hit_and_a_quarter_more(monkeypatch):
+    monkeypatch.setattr(packs, "_table", lambda path, name: (1000.0,) * 100)
+    assert m6.dominated_dps(82, 0) == pytest.approx(625 / packs.MONSTER_HIT_EVERY)
+    assert m6.dominated_dps(82, 6250) == pytest.approx(312.5 / packs.MONSTER_HIT_EVERY)
+
+
+def test_at_most_twelve_fight_for_you_and_only_where_the_casts_pay():
+    assert m6.dominated(0.1, 800.0, 0.0, 0.7, 50_000.0) == (pytest.approx(1.5), pytest.approx(1200.0), 0.0)
+    assert m6.dominated(5.0, 800.0, 0.2, 0.7, 50_000.0) == (12.0, 9600.0, pytest.approx(0.14))
+    assert m6.dominated(0.1, 800.0, 0.2, 0.7, 50_000.0) == (0.0, 0.0, 0.0)
+
+
+def test_dominate_on_a_map_on_adds_and_on_a_lone_boss(monkeypatch):
+    from builder.search import bosses, recovery
+
+    monkeypatch.setattr(m6, "dominated_dps", lambda level, armour: 800.0)
+    main = models.Skill("Soulrend", group=1, spell=True)
+    adds = next(n for n, b in bosses.PRESETS.items() if b.kills)
+    build = FakeBuild(ctx=SimpleNamespace(request=SimpleNamespace(boss=adds)), stats={"TotalDPS": 20_000.0, "Speed": 1.0})
+    monkeypatch.setattr(bosses, "adds_near", lambda name, metres: (0.1, 0.5, "half of them"))
+    mods, note, dps = m6.dominated_for(build, main, {}, True, 0.7)
+    assert mods == [] and dps == pytest.approx(1200.0) and "Cursed by the casts you make for the boss" in note["basis"]
+    monkeypatch.setattr(bosses, "adds_near", lambda name, metres: (0.0, 0.0, "no adds"))
+    assert m6.dominated_for(build, main, {}, True, 0.7)[1]["value"] == 0
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)
+    monkeypatch.setattr(packs, "kill_stats", lambda b: {"_map_fight": 3.0, "_map_travel": 2.0, bosses.KILLS_STAT: 1.6})
+    build.boss_stats = {recovery.MAPPING_KEY: 80.0}
+    mods, note, dps = m6.dominated_for(build, main, {}, False, 0.7)
+    caught = (3.1 / 4) ** 2 * 0.5
+    assert dps == pytest.approx(1.6 * caught * 15 * 800) and mods[0]["value"] == pytest.approx(-14.0)
+    assert m6.dominated_for(build, main, {}, False, 0.7, {m6.DOMINATE_ENTRY}) == ([], None, 0.0)

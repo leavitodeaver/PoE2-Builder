@@ -80,3 +80,20 @@
     Blood Loss taken as the 5% the death needs. Not counted: Assassin's Mark on an add, Sniper's extra damage on an add.
   sources: ["builder/search/missing6.py (mark_field, marked_deaths, blood_on_deaths, wolves_on_deaths, others_to_mark)", "builder/search/models.py (mark_model)", "BloodhoundsMarkPlayer, WolfPounceMarkPlayer, WolfPounceSummonWolfPlayer, games 27491293 and 27643583", "1.0.0 patch notes line 898"]
   status: proposed
+- id: model-missing6-dominated-monsters
+  title: "Dominate: the Cursed monsters you slay fight for you, 12 at most, 15 s each, at half their damage x1.25"
+  kind: model
+  model: dominated_for
+  match: '^$'
+  stats: ["base_dominate_minion_damage_%_to_apply", "base_number_of_dominated_spectres_allowed"]
+  skill: [Dominate, Dominated Minion]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U55 + U38, an UNDERCOUNT: PoB lists the skill with no monster in it, so 0). On a lone boss still 0. With adds: those
+    that die within the Curse's radius of the boss; no more casts where the build already keeps the Curse on the boss. On a map:
+    one cast a pack, those in its radius still alive after the 1.5 s delay. Counted only where they give more than the casts cost.
+    Each is read as a Normal monster of the area's level (PoB's ally damage table, a hit each 1.44 s, against the enemy's Armour),
+    x0.5 for Dominate and x1.25 for the hidden active_skill_hidden_minion_damage_+%_final 25. Not read: your Minion damage lines,
+    Magic and Rare monsters' extra damage, monsters that can't be Dominated.
+  sources: ["builder/search/missing6.py (dominated_for)", "DominatePlayer and SummonDominatedSpectrePlayer, games 27491293 and 27643583", "PoB Data/Misc.lua monsterAllyDamageTable"]
+  status: proposed

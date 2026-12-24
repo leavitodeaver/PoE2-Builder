@@ -684,6 +684,17 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                       "play": (f"Curse the boss with Dominate each time the Curse ends (without it: +0%; with it: "
                                f"{(1 + gain) * (1 - cost) - 1:+.1%} on {main.name}'s hits, more on its Chaos damage over "
                                f"time){ASTERISK}" if pressed else "")})
+        from builder.search import missing6  # (MISSING6 U55 + U38: the monsters it raises, from adds and map packs)
+
+        m6_mods, m6_note, m6_dps = missing6.dominated_for(
+            build, main, stats, pressed or "Dominate" in held, DOMINATE_CAST,
+            getattr(getattr(getattr(build, "ctx", None), "request", None), "forbid_ledger_entries", None) or ())
+        if m6_note:
+            mods, added = mods + m6_mods, added + m6_dps
+            notes.append(m6_note)
+            gaps.pop("Dominion of Blood", None)
+            if m6_dps > 0 and "Dominate" not in buttons:
+                buttons.append("Dominate")
     for name, what in gaps.items():
         if name in have:
             notes.append({"label": f"{name}{ASTERISK}", "value": 0, "confidence": "LOW",
