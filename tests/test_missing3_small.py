@@ -91,7 +91,9 @@ def test_every_warcry_grants_the_talismans_rage():
     assert [c[:3] for c in both] == [("Infernal Cry", 0.125, 24.0), ("Seismic Cry", 0.1, 8.0)]
     stats = {"Speed": 2.0, "HitChance": 100, "MaximumRage": 30, "_main_types": set()}
     held, basis = conditions.rage_held([RAGE], dict(stats, _raging_cry=both[1:]))
-    assert 0 < held <= 8 and "Seismic Cry (8 Rage a use" in basis and "with Raging Cry" not in basis
+    # (MISSING5, A67-602: the boss's hits hold the loss back between cries, so they pile up; one alone held at most its 8)
+    assert 8 < held <= 30 and "one gain at a time: " in basis
+    assert "Seismic Cry (8 Rage a use" in basis and "with Raging Cry" not in basis
 
 
 def test_the_talismans_rage_reaches_pobs_damage_only_with_a_warcry():
@@ -418,17 +420,17 @@ def test_elevores_life_counts_each_equipped_charm():
 def test_the_darkness_that_refills_pushes_inner_rages_rage_out(steady, entry, cycle, want):
     """(A67-601) The audit's stepped numbers: a space of 30, 3 Darkness a second and 10 at the Stealth entry."""
     amount = min(30.0, steady * cycle + entry)
-    level, space = m3.rage_beside_darkness(amount, entry, cycle, 30.0)
-    assert level == pytest.approx(want, abs=2.0) and level <= space + 1e-9
-    stats = {"Speed": 2.0, "HitChance": 100, "MaximumRage": 30, "_main_types": set(), "_inner_rage_entry": float(entry),
-             "_inner_rage": [("Main", 1 / cycle, amount, "test")]}
+    level, found = m3.ambush_space(steady, entry, cycle)
+    assert level == pytest.approx(want, abs=0.3) and found == pytest.approx(amount, abs=0.01)
+    stats = {"Speed": 2.0, "HitChance": 100, "MaximumRage": 30, "_main_types": set(),
+             "_inner_rage_space": (float(steady), float(entry), 30.0, 1.0), "_inner_rage": [("Main", 1 / cycle, amount, "test")]}
     held, how = conditions.rage_held([], stats)[:2]
     assert held == pytest.approx(level, abs=0.01) and "pushes Rage out" in how
 
 
 def test_darkness_gained_only_at_the_entry_leaves_the_rage_alone():
-    level, space = m3.rage_beside_darkness(10.0, 10.0, 3.0, 30.0)
-    assert space == pytest.approx(30.0) and level > 20
+    level, found = m3.ambush_space(0.0, 10.0, 3.0)
+    assert found == pytest.approx(10.0) and level > 20
 
 
 def test_rapid_assault_leap_slam_and_pounce_knock_back_by_themselves(export):

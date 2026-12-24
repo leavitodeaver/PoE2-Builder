@@ -16,6 +16,7 @@ From the Grave is left out: it isn't in the game (checked: its GemEffects text s
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Iterable
 from typing import Any
@@ -242,46 +243,74 @@ def inner_rage(build: Any, main: str | None, main_gems: Iterable[str]) -> list[t
     spent = getattr(build, "darkness_spent", None)
     if not main or INNER_RAGE not in set(main_gems) or not spent or spent[0] <= 0 or spent[1] <= 0:
         return []
-    pct = live_stats.value(INNER_RAGE_SET, "support_deaths_fury_gain_x%_of_darkness_consumed_as_rage", 100.0)
+    pct = 100 * inner_rage_pct(main_gems)
     return [(main, spent[1], spent[0] * pct / 100,
              f"{INNER_RAGE}: {pct:g}% of the {spent[0]:.3g} Darkness each Ambush consumes, {spent[1]:.3f} Ambushes/s")]
 
 
-def rage_beside_darkness(amount: float, entry: float, cycle: float, most: float) -> tuple[float, float]:
-    """(A67-601, AUDIT112; an OVERCOUNT) Rage and Darkness share one space (KeywordPopups: "Gaining Rage while you have Darkness
-    will cause you to lose Darkness if there isn't space for both, and vice versa"). The Rage arrives at the Ambush, when the
-    Darkness is spent; the Darkness that refills pushes it out again. (the average of Inner Rage's Rage alone, the average
-    space left for any Rage), stepped over a settled cycle of `cycle` s: `amount` Darkness, `entry` of it at the Stealth entry
-    just before the Ambush, the rest evenly; Rage lost at 5 a second after 4 s without a gain (the audit's stepped model)."""
-    steps, rage, level, space = 400, 0.0, 0.0, 0.0
-    dt, steady = cycle / steps, max(amount - entry, 0.0)
-    for _ in range(12):  # (to settle)
-        level = space = 0.0
+@functools.lru_cache(maxsize=512)
+def ambush_space(dark: float, entry: float, cycle: float, most: float = 30.0, dark_most: float = 30.0, share: float = 1.0,
+                 net: float = 0.0, net_to: float = 0.0, pause: float = 4.0, loss: float = 5.0) -> tuple[float, float]:
+    """(A67-601, AUDIT112) (Rage held on average, the Darkness each Ambush finds) where Inner Rage's Rage, the build's other
+    Rage and its Darkness share one space, the larger maximum (KeywordPopups: "Gaining Rage while you have Darkness will
+    cause you to lose Darkness if there isn't space for both, and vice versa"), stepped to the cycle that ends where it
+    starts. Over `cycle` s come `dark` Darkness a second and `net` other Rage a second (up to `net_to`, what it holds alone),
+    each taking the other's place once the space is full; at the end `entry` Darkness at the Stealth entry, then the Ambush
+    spends it all and `share` Rage a point arrives, WITH the Darkness gone. Without other Rage the loss, `loss` a second,
+    runs from `pause` s after the Ambush. (Read as a steady flow, that Rage pushed out the very Darkness it is made from.)"""
+    if cycle <= 0:
+        return 0.0, 0.0
+    room, steps = max(most, dark_most), 200
+    dt, rage, level, found = cycle / steps, most, 0.0, 0.0
+    for _ in range(150):  # (to settle)
+        start, held, level = rage, 0.0, 0.0
         for i in range(1, steps + 1):
-            room = max(most - steady * i / steps, 0.0)
-            rage = min(rage, room)
-            if i * dt > 4.0:
-                rage = max(0.0, rage - 5.0 * dt)
-            level, space = level + rage / steps, space + room / steps
-        rage = min(most, min(rage, max(most - amount, 0.0)) + amount)
-    return level, space
+            up = net * dt if rage < net_to else 0.0
+            fill = dark * dt if held < dark_most else 0.0
+            over = max(rage + held + up + fill - room, 0.0)
+            pushed = over * fill / (up + fill) if up + fill > 0 else 0.0
+            rage = min(max(rage + up - pushed, 0.0), most)
+            held = min(max(held + fill - (over - pushed), 0.0), dark_most, room - rage)
+            if net <= 0 and i * dt > pause:
+                rage = max(0.0, rage - loss * dt)
+            level += rage / steps
+        found = min(dark_most, held + entry)
+        rage = min(most, min(rage, room - found) + share * found)
+        if abs(rage - start) < 1e-4:
+            break
+    return level, found
 
 
-def inner_rage_held(lines: list[str], stats: dict, found: tuple, held_once: Any) -> tuple:
-    """`found` (conditions' (Rage held, how, ...)) with Inner Rage's Rage held under the space its Darkness leaves; `held_once`:
-    the same reading, for the build's other Rage alone."""
-    rows = stats.get("_inner_rage") or ()
-    most = float(stats.get("MaximumRage") or 0.0)
-    if not rows or most <= 0 or found[0] <= 0:
-        return found
-    _, uses, amount, _ = rows[0]
-    level, space = rage_beside_darkness(min(amount, most), float(stats.get("_inner_rage_entry") or 0.0), 1 / uses, most)
-    others = held_once(lines, {**stats, "_inner_rage": None})[0]
-    held = min(found[0], space, level + others)
-    if held >= found[0] - 1e-9:
-        return found
-    return held, (f"{found[1]}; but the Darkness that refills takes the same space and pushes Rage out: {held:.1f} on average, "
-                  f"not {found[0]:.1f}")
+def inner_rage_pct(main_gems: Iterable[str]) -> float:
+    """Rage a point of Darkness consumed (1.0) where Inner Rage supports the main skill, else 0."""
+    if INNER_RAGE not in set(main_gems):
+        return 0.0
+    return live_stats.value(INNER_RAGE_SET, "support_deaths_fury_gain_x%_of_darkness_consumed_as_rage", 100.0) / 100
+
+
+def inner_rage_flow(build: Any) -> tuple[float, float, float, float] | None:
+    """(steady Darkness a second, its part at the Stealth entry, maximum Darkness, Darkness consumed a point held) from
+    stealth.ambush_model's build.darkness_spent, a round behind; None where it isn't there."""
+    spent = getattr(build, "darkness_spent", None)
+    return spent[2] if spent and len(spent) > 2 else None
+
+
+def inner_rage_held(stats: dict, held: float, basis: str, most: float, other: tuple | None, pause: float = 4.0,
+                    loss: float = 5.0) -> tuple[float, str]:
+    """(Rage held, basis) of a build whose Rage counts Inner Rage's, beside the Darkness it comes from: ambush_space. `other`:
+    (net Rage a second, maximum, held) of the build's other Rage alone (conditions.RAGE_NET_KEY), None without any."""
+    _, uses, amount, _ = (stats.get("_inner_rage") or ((None, 0.0, 0.0, ""),))[0]
+    if uses <= 0 or amount <= 0 or most <= 0 or held <= 0:
+        return held, basis
+    # (a row without the Ambush model's flow, a test's: its Darkness taken to come evenly)
+    dark, entry, dark_most, share = stats.get("_inner_rage_space") or (amount * uses, 0.0, 30.0, 1.0)
+    net, _, alone = other or (0.0, most, 0.0)
+    level, _ = ambush_space(round(dark, 4), round(entry, 3), round(1 / uses, 3), most, dark_most, round(share, 4),
+                            round(max(net, 0.0), 4), round(alone, 3), pause, loss)
+    if level >= held - 1e-9:
+        return held, basis
+    return level, (f"{basis}; but the Darkness that refills takes the same space and pushes Rage out (Inner Rage's comes as "
+                   f"the Ambush spends the Darkness): {level:.1f} on average, not {held:.1f}")
 
 
 def inner_rage_mods(build: Any, main: str | None, main_gems: Iterable[str]) -> list[dict]:

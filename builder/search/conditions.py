@@ -5546,12 +5546,7 @@ def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
                      "keyword, provisional): no Rage held (valour.py counts the Valour)")
     outcomes = [m for t in lines if (m := TIMELESS_OUTCOME.match(t))]
     if not outcomes:
-        found = _rage_held(lines, stats)
-        if not stats.get("_inner_rage"):
-            return found
-        from builder.search import missing3
-
-        return missing3.inner_rage_held(lines, stats, found, _rage_held)  # (A67-601)
+        return _rage_held(lines, stats)
     rest = [t for t in lines if not TIMELESS_OUTCOME.match(t)]
     by_gain: dict[str, list[float]] = {}
     names: dict[str, str] = {}
@@ -6199,9 +6194,15 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         net = climb
     if held > 0:  # (MISSING1 O6: RAGE_DARKNESS's note)
         stats[RAGE_NET_KEY] = (net, most, held)
-        if RAGE_DARKNESS and net > 0 and (flow := stats.get(RAGE_DARKNESS_KEY)):
-            alone = held
+        alone, flow = held, stats.get(RAGE_DARKNESS_KEY)
+        if RAGE_DARKNESS and stats.get("_inner_rage"):  # (A67-601: its Rage comes AT the Ambush, the Darkness spent)
+            other = {**stats, "_inner_rage": None, RAGE_DARKNESS_KEY: None}
+            _rage_held_once(lines, other)
+            stats[RAGE_NET_KEY] = other[RAGE_NET_KEY]  # (the Rage that can push Darkness out before the Ambush)
+            held, basis = missing3.inner_rage_held(stats, held, basis, most, other[RAGE_NET_KEY], pause, decay)
+        elif RAGE_DARKNESS and net > 0 and flow:
             held, basis = rage_beside_darkness(held, basis, net, most, flow)
+        if RAGE_DARKNESS:
             if held < alone:  # (no longer at the maximum: no share of the fight there, no climb to it to charge)
                 weigh, stats["_rage_steady"], pile = None, None, None
     # (MISSING5: a gain that finds Rage at the maximum less a gap's loss wastes the rest of itself, the climb)
@@ -21006,7 +21007,7 @@ class Conditions:
         from builder.search import missing3 as missing3_rage  # (MISSING3 U24: Inner Rage's Rage from consumed Darkness)
         if inner := missing3_rage.inner_rage(self.build, self.main_skill, main_gems):
             stats["_inner_rage"] = inner
-            stats["_inner_rage_entry"] = (*self.build.darkness_spent, 0.0)[2]  # (A67-601)
+            stats["_inner_rage_space"] = missing3_rage.inner_rage_flow(self.build)  # (A67-601)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
                 stats["MaximumRage"] = models.RAGE_MAXIMUM
         from builder.search import r10_gemr1 as gemr5_bt  # (R10 GEMR5: Bloodthirst's Rage on hits vs the Bleeding boss)

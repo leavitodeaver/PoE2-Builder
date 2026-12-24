@@ -480,11 +480,13 @@ def darkness_flow(build: Any, stats: dict) -> tuple[float, float | None, float, 
 
 
 def darkness_beside_rage(build: Any, darkness: float, steady: float, burst: float, cycle: float,
-                         most: float) -> tuple[float, str]:
+                         most: float, share: float = 0.0) -> tuple[float, str]:
     """(MISSING1 O6) (the Darkness an Ambush finds beside the build's Rage, how): conditions.shared_space on the Rage the
     conditions read (build.rage_net: net Rage a second, its maximum, the Rage held alone). `steady`: the Darkness that
     comes over the cycle; `burst`: what the Stealth entry itself gives (Conceal's 10, "when you enter Stealth"): it pushes
-    Rage out one attack before the Ambush spends it, so it is there whole."""
+    Rage out one attack before the Ambush spends it, so it is there whole. `share` (A67-601): the Rage Inner Rage grants a
+    point of Darkness spent: it comes AT the Ambush, so alone it pushes no Darkness out; it only fills the space sooner for
+    the build's other Rage (missing3.ambush_space)."""
     from builder.search import conditions
 
     rage = getattr(build, "rage_net", None)
@@ -492,7 +494,13 @@ def darkness_beside_rage(build: Any, darkness: float, steady: float, burst: floa
         return darkness, ""
     net, rage_most, alone = rage
     # (a Rage that sits below its maximum on average leaves that much more room: its level stands for the maximum)
-    found = min(most, conditions.shared_space(net, min(rage_most, alone), steady / cycle, most, cycle)[1] + burst)
+    if share > 0:
+        from builder.search import missing3
+
+        found = missing3.ambush_space(round(steady / cycle, 4), round(burst, 3), round(cycle, 3), rage_most, most,
+                                      round(share, 4), round(max(net, 0.0), 4), round(alone, 3))[1]
+    else:
+        found = min(most, conditions.shared_space(net, min(rage_most, alone), steady / cycle, most, cycle)[1] + burst)
     if found >= darkness - 1e-6:
         return darkness, ""
     return found, (f"; Rage takes the rest of the space ({net:.2f} Rage/s, {alone:.1f} held: \"Gaining Rage while you have "
@@ -739,7 +747,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     name = main.name
     build.ambush_side = None  # (PARSE4: the Ambush share for conditions' Ambush Break line, set below)
     build.cloak_guard = None  # (MISSING3 U30: set below)
-    build.darkness_spent = None  # (MISSING3 U24, Inner Rage: (Darkness an Ambush consumes, Ambushes a second, its part gained at the Stealth entry), set below)
+    build.darkness_spent = None  # (MISSING3 U24, Inner Rage: (Darkness an Ambush consumes, Ambushes a second, missing3.inner_rage_flow's), set below)
     gems = build.ctx.gems
     types = set((gems.get(name) or {}).get("skillTypes") or [])
     if "Channel" in types and name in channel_keeps_stealth():  # (GEMR33: its release is Ambushing, see above)
@@ -870,7 +878,13 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     darkness = min(cap, dark_gained)
     build.ambush_darkness = (dark_gained, cycle, "Dark Fortune, Grim Bargain, Conceal, Engulf: the Ambush row's sources")
     burst = conceal + tree.get("enter", 0)
-    darkness, rage_how = darkness_beside_rage(build, darkness, dark_gained - burst, burst, cycle, cap)  # (MISSING1 O6)
+    from builder.search import missing3
+
+    own_group = next((g for g in groups if g.get("index") == getattr(main, "group", None)), None) or {}
+    rage_share = consume * missing3.inner_rage_pct(  # (A67-601)
+        g.get("name") for g in own_group.get("gems") or [] if g.get("enabled", True))
+    darkness, rage_how = darkness_beside_rage(build, darkness, dark_gained - burst, burst, cycle, cap,
+                                              rage_share)  # (MISSING1 O6)
     skill_inc, inc_how = skill_damage_inc(build, stats) if tree["damage"] else (0.0, "")
     amb_f = ambush_damage_factor(tree["damage"], skill_inc)
     melee = "Melee" in types
@@ -1060,17 +1074,17 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                        f"Ambush{ASTERISK}"}
     if cycle > 0:
         build.darkness_spent = (max(0.0, darkness) * max(0.0, consume), 1 / cycle,
-                                min(max(0.0, darkness), conceal + tree.get("enter", 0)))  # (A67-601: gained at the entry)
+                                ((dark_gained - burst) / cycle, burst, cap, consume))  # (A67-601: inner_rage_flow)
     cloaked = _stealth_group(groups, CLOAK_OF_DARKNESS)
     if cloaked is not None and name != CLOAK_OF_DARKNESS and cycle > 0:
         # (MISSING3 U30, an UNDERCOUNT: shown only before) Assumptions.event_guards lists it with the build's other Guards
-        from builder.search import missing3
-
         level = next((g.get("level") for g in cloaked.get("gems") or [] if g.get("name") == CLOAK_OF_DARKNESS), None)
         each, seconds = missing3.cloak_per_darkness(level)
         build.cloak_guard = (cloak_guard(darkness, consume, cycle, each, seconds)[0], 1 / cycle, seconds,
                              f"{each:g} Guard a Darkness consumed (level {level or 13:g}): {darkness:.3g} an Ambush "
-                             f"(x{consume:.1f}), an Ambush with {name} each {cycle:.2f} s")
+                             f"(x{consume:.1f}), an Ambush with {name} each {cycle:.2f} s"
+                             + (" (that cycle counted through Eclipse's time too; Guard from Eclipse's own Ambushes isn't: "
+                                "LOW)" if ecl_share > 0 else ""))
     whole_more = more if ecl_share <= 0 else (1 - ecl_share) * (1 + more) + ecl_share * ecl["each"] - 1  # (MISSING2 U14)
     return ([models.line("1% more Damage", 100 * whole_more, skill=name)] + (ecl["mods"] if ecl else []) + side_mods,
             [note] + extra + side_notes)

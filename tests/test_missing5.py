@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
-from builder.search import conditions, missing2, models, objective, recovery
+from builder import ROOT, rules10
+from builder.preview import stealth
+from builder.search import assumptions, conditions, live_stats, missing2, missing3, models, objective, recovery
 
 
 # --- A67-596: Self Sacrifice's Energy Shield, never more than the build can hold ---------------------------------------
@@ -153,3 +157,31 @@ def test_at_maximum_rage_lines_get_the_pauses_share_of_the_fight():
     found = conditions.rage_held(["10% increased Attack Speed while at Maximum Rage"],
                                  warcry(gap=8.0, gain=25.0, enemySkillTime=4.0))
     assert found[0] == 30 and found[2] == pytest.approx(4.0 / 8.0) and 20 <= found[3] < 30  # (was: under it all fight)
+
+
+# --- A67-601: Inner Rage's Rage and the Darkness it is made from share one space ----------------------------------------
+@pytest.mark.parametrize("steady, entry, cycle, rage, dark", [(3, 10, 3, 25.5, 19), (3, 10, 5, 22.3, 25), (3, 10, 8, 16.0, 30),
+                                                             (0, 10, 5, 29.5, 10)])
+def test_inner_rages_rage_arrives_with_the_darkness_spent(steady, entry, cycle, rage, dark):
+    """The audit's stepped numbers. Read as a steady flow, it left the Ambush every 8 s 10 Darkness of its 30."""
+    held, found = missing3.ambush_space(steady, entry, cycle)
+    assert held == pytest.approx(rage, abs=0.3) and found == pytest.approx(dark, abs=0.05)
+    # (its Rage alone never takes the Darkness of the Ambush that makes it; other Rage does, sooner beside it)
+    build = SimpleNamespace(rage_net=None)
+    assert stealth.darkness_beside_rage(build, dark, steady * cycle, entry, cycle, 30, 1.0) == (dark, "")
+    build.rage_net = (2.0, 30.0, 30.0)
+    beside = stealth.darkness_beside_rage(build, dark, steady * cycle, entry, cycle, 30, 1.0)[0]
+    assert entry - 0.05 <= beside <= stealth.darkness_beside_rage(build, dark, steady * cycle, entry, cycle, 30)[0] + 0.05
+
+
+def test_the_rage_reading_uses_that_space_once_and_hands_on_the_other_rage_alone():
+    stats = {"Speed": 2.0, "HitChance": 100, "MaximumRage": 30, "_main_types": set(), "enemySkillTime": 4.0,
+             "_inner_rage": [("Main", 1 / 8, 30.0, "test")], "_inner_rage_space": (3.0, 10.0, 30.0, 1.0),
+             conditions.RAGE_DARKNESS_KEY: (34 / 8, 8.0, 30, "the row")}
+    held, basis = conditions.rage_held([], stats)[:2]
+    assert held == pytest.approx(16.0, abs=0.3) and "pushes Rage out" in basis and "share one space" not in basis
+    assert stats[conditions.RAGE_NET_KEY] is None  # (no other Rage: nothing for the Ambush model to take off)
+    both = {**stats, conditions.RAGE_REGEN_FIELD: 2.0}
+    more = conditions.rage_held([], both)[0]
+    assert held < more <= 30 and both[conditions.RAGE_NET_KEY] == (2.0, 30.0, 30.0)  # (the regeneration's own)
+    assert missing3.inner_rage_pct(["Boneshatter"]) == 0.0

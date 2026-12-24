@@ -714,7 +714,9 @@ def eclipse(build: Any, main: Any, group: dict[str, Any], texts: list[str], held
                f"{1 / uses - seconds - cast:.0f} s; from {held:.3g} Darkness it lasts {seconds:.1f} s (3 s free, then "
                f"{drain:.1f} a second, doubling each second): up {up:.0%} of the fight. There every use of {main.name} is an "
                f"Ambush at {most:g} Darkness with {standing:.2g} Shade(s): x{each:.2f}, against x{average:.2f} on average "
-               f"without it")
+               f"without it (each counts as consuming your maximum Darkness whatever you hold, so beside Rage too, which "
+               f"takes the same space; the Rage Inner Rage and the Guard Cloak of Darkness would make of these Ambushes "
+               f"isn't counted)")
     if total * (1 - lost) <= average + 1e-9:
         press_charge.note(build, ECLIPSE, 0.0, "it gives less than its cast takes", late=True)
         out["notes"] = [{"label": name, "value": 0, "entry": ECLIPSE_ENTRY, "confidence": "MEDIUM",
