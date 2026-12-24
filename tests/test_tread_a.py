@@ -160,7 +160,7 @@ def test_covenant_model_mods():
     stand, _ = covenant.circle_share(models.dodge_roll(["Grants Skill: Covenant of Beidat"], {}),
                                      bosses.moving_ceiling({}))
     assert 0 < stand < 1  # (AUDIT77 A67-131: only while within the 4 m, never the whole fight)
-    assert line["line"] == "1% more Spell Damage" and abs(line["scale"] - 10 / 3 * stand) < 0.01
+    assert line["line"] == "1% more Spell Damage" and abs(line["scale"] - 15 / 3 * stand) < 0.01  # (MISSING4: 15% at level 20)
     assert "4 m" in notes[0]["basis"] and "A67-131" in notes[0]["basis"]
     assert abs(press["value"] + 100 * 0.6 / 30) < 1e-6
     assert drain["name"] == "ManaDegenPercent" and abs(drain["value"] - (5 / 3 + 25 / 30)) < 1e-6

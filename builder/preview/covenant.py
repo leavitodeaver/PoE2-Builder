@@ -396,6 +396,9 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
             {**models.raw_mod("DPS", "MORE", -100 * recasts * CAST, main.name),
              models.PLAYER_TIME_KEY: f"{covenant.name} presses"},
             models.raw_mod(f"{covenant.drain}DegenPercent", "BASE", drain)]
+    kill_mods, kill_how = missing4.covenant_kill(covenant.name, level, up * stand,
+                                                 models.number((getattr(build, "kills", None) or (0.0,))[0]))
+    mods += kill_mods
     tribute_how = ""
     if covenant.name == "Covenant of Beidat":  # (MECHR30: the sacrifice and its Tribute, beidat_rows)
         tribute_mods, tribute_how = beidat_rows(build, main, stats, recasts)
@@ -413,7 +416,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
                         f"({100 * recasts * CAST:.1f}% of the main skill's time); drains {drain:.2f}% of maximum "
                         f"{covenant.drain} a second on average ({covenant.drain_per_second:g}% a second while active"
                         + (f", {covenant.drain_on_cast:g}% on cast" if covenant.drain_on_cast else "")
-                        + f").{tribute_how} Recovery on Kill: 0 against a lone boss (no kill source). Not counted: {extra}. "
+                        + f").{tribute_how} {kill_how}. Not counted: {extra}. "
                           f"{LABEL}, the level-1 card{ASTERISK}"),
               "play": (f"Cast {covenant.name} where you stand to fight the boss and stay inside its 4 m; recast it "
                        f"as soon as it's ready{ASTERISK}")}]

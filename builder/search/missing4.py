@@ -308,3 +308,169 @@ def buff_mods(name: str, share: float, marked: float) -> list[dict]:
 
     out = [models.raw_mod("BuffEffect", "MORE", 100 * (share - 1), name)] if share < 1.0 else []
     return out + ([models.line("1% more Effect of your Curses", 100 * (marked - 1), skill=name)] if marked < 1.0 else [])
+
+
+# --- What a map gives that a reader wrote off as "a lone boss" (THE USER, 24 Dec 2026; the sweep of our own code) ----------
+# "+1 mark limit isn't something that should be flat out ignored- some bosses spawn adds ... and having more marks would help
+# with mapping if someone is using the optimizer on mapping mode": 0 only where the boss's adds, the player and the map all
+# give 0 for THIS request. packs.map_near already gives the on-kill explosions the packs; these readers still asked the boss
+# preset, whose default has no adds at all:
+# - Vorana's Siege's "Isolated" stood at 100% of a map (an OVERCOUNT, x1.2 of the hits: a pack's members stand beside each
+#   other): alone_share, the last monster left when a use reaches one or two;
+# - Doom Blast on a Cursed kill, Soul Eater's deaths in your Presence, Unwilling Offering's enemies in Culling range, "on
+#   killing a Rare or Unique" lines, the Covenants' Recovery on Kill and Rupture's explosions stood at 0 (UNDERCOUNTS);
+# - Soul Eater's "when you Hit a Unique" lines ate one all map long (an OVERCOUNT: a pack holds no Unique; a Rare counts at
+#   the time spent on Rares, packs.rare_life_share).
+# (checked: git grep over builder at join-192 for "lone boss" / "one boss" / "single boss", 480 mentions, and for adds_near,
+# PRESETS[..].kills and bosses.kill_stats; those still open are in scratch/manager/MISSING_LIST.md.)
+MAP_KEY = "_m4_map"  # Conditions' stats key: map_facts' answer on a mapping request, absent otherwise
+
+
+def map_facts(build: Any) -> dict | None:
+    """On a mapping build {"size", "targets": monsters a use reaches, "rare": the Rares' share of the monsters, "rare_time":
+    of the pack's Life, "kills": a second, "how"}; None on a boss."""
+    from builder.search import bosses, models, packs
+
+    if not packs.is_mapping_build(build):
+        return None
+    kills = packs.kill_stats(build)
+    shares, size, _ = packs.mix(build.boss_stats)
+    return {"size": models.number(kills.get("_map_size")) or size, "targets": models.number(kills.get("_map_targets")),
+            "rare": shares["Rare"], "rare_time": packs.rare_life_share(build.boss_stats.get(packs.JUICE_KEY)),
+            "kills": models.number(kills.get(bosses.KILLS_STAT)), "how": str(kills.get("_map_kills_how") or "")}
+
+
+def alone_share(size: float, targets: float) -> float:
+    """The share of a pack's fight with one monster left (no ally within 6 m): 1 / size when a use hits one at a time,
+    0 when it reaches two or more (the last ones die together)."""
+    return min(max(2.0 - max(targets, 1.0), 0.0) / size, 1.0) if size > 0 and targets > 0 else 0.0
+
+
+def beside_share(stats: dict) -> tuple[float, str] | None:
+    """(share of a map's kills with a living pack member beside the slain, how) from stats packs.kill_stats filled
+    (packs.near_kills' reading); None on a boss."""
+    from builder.search import models
+
+    size, targets = models.number(stats.get("_map_size")), models.number(stats.get("_map_targets"))
+    if size <= 0:
+        return None
+    share = max(0.0, 1.0 - targets / size)
+    return share, (f"on a map, packs of {size:.1f} dying {targets:.1f} at a time: {share:.0%} of the kills have a living "
+                   "pack member beside them (LOW-MEDIUM, the pack's spacing taken as within the blast)")
+
+
+# Rupture the Soul / the Flesh: "Cursed Enemies killed by you, or by Allies in your Presence, have a 33% chance to explode,
+# dealing a quarter of their maximum Life as Chaos (Physical) damage" (models.RUPTURE_EXPLODE, whose bound reads presets only).
+RUPTURE_ENTRY = "model-missing4-rupture-on-maps"
+
+
+def rupture_on_maps(texts: list[str], near: tuple | None, curses: list, resist: Any,
+                    forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Rupture's explosions on a map's packs. `near`: packs.map_near (None on a boss: the bound's 0 stands);
+    `resist(type)`: the map monsters' resistance in % (Physical: 0, their Armour not read, LOW)."""
+    from builder.search import models
+
+    found = [m for t in texts if (m := models.RUPTURE_EXPLODE.match(str(t).strip()))]
+    if not found or near is None or not rules10.on() or RUPTURE_ENTRY in forbidden:
+        return [], []
+    (beside, _, how), life = near
+    cursed = max((min(max(c.share, 0.0), 1.0) for c in curses or []), default=0.0)
+    dps, parts = 0.0, []
+    for m in found:
+        chance, kind = float(m.group(1)) / 100, m.group(2).lower()
+        hit = life / 4 * (1 - min(resist(kind), 100.0) / 100)
+        dps += beside * cursed * chance * hit
+        parts.append(f"{chance:.0%} x {hit:,.0f} {kind.capitalize()}")
+    label = "Rupture: Cursed map monsters explode when killed*"
+    if dps <= 0:
+        return [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": RUPTURE_ENTRY,
+                     "basis": ("no Curse of yours is up, so nothing you kill is Cursed" if cursed <= 0 else
+                               f"no kill leaves a pack member beside it ({how})"),
+                     "play": "Curse the pack before you kill it: each Cursed kill can explode on the monsters beside it"}]
+    return [models.added_input("RuptureExplode", dps)], [{
+        "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": RUPTURE_ENTRY,
+        "basis": (f"PoB scores none of it. {beside:.2f} kills/s beside a living monster ({how}) x {cursed:.0%} of them Cursed "
+                  f"(your best Curse's uptime, LOW) x {' + '.join(parts)} (a quarter of an average monster's {life:,.0f} "
+                  "Life). One neighbour a blast, your damage modifiers on it not read (UNDERCOUNTS)"),
+        "play": f"Curse the pack before you kill it. Without a Curse: 0; with it: {dps:,.1f} DPS of explosions"}]
+
+
+# --- What a kill gives YOU: Bloodstalker's Life, Deatheater's Life and Mana, the Covenants' Recovery on Kill -----------------
+# Bloodstalker (First Blood): bloodstalker_%_maximum_life_recovered_on_marked_kill 15 ("recover 15% of maximum Life when the
+# Prey is slain"), one Prey a use: assassin.deaths_dagger_rate's min(uses, kills). Deatheater (a support): "Supported Skills
+# consume 15 Corpses within 5 metres when entering Stealth", 1% of maximum Life and 1% of maximum Mana a Corpse: at the
+# supported skill's own Stealth entries (build.stealth_entries' parts), Corpses from models.corpse_supply. Nothing read either
+# (checked: git grep on both stat ids and names over builder, engine, ledger at join-192, missing-1 to -3 and items-30; PoB's
+# SkillStatMap; poe2db not read). "Recover" is PoB's {pool}Recovery BASE: Recovery Rate scales it, increased Regeneration not.
+PREY_SET, PREY_STAT, PREY_LIFE = "BloodstalkerPlayer", "bloodstalker_%_maximum_life_recovered_on_marked_kill", 15.0
+PREY_ENTRY = "model-missing4-bloodstalker-life"
+DEATHEATER, DEATHEATER_SET, DEATHEATER_ENTRY = "Deatheater", "SupportDeatheaterPlayer", "model-missing4-deatheater"
+DEATHEATER_CORPSES, DEATHEATER_EACH = 15.0, 1.0
+STEALTH_PART = {"Shroud": "Shroud", "Duplicity": "Duplicity", "Shadowstep": "Shadowstep", "Bloodstalker": "Assassin"}
+
+
+def prey_life(life: float, rate: float, how: str, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Bloodstalker's Life at `rate` slain Prey a second (assassin.deaths_dagger_rate's answer)."""
+    from builder.search import models
+
+    if not rules10.on() or PREY_ENTRY in forbidden:
+        return [], []
+    each = live_stats.value(PREY_SET, PREY_STAT, PREY_LIFE)
+    gain = each / 100 * max(life, 0.0) * max(rate, 0.0)
+    return ([models.raw_mod("LifeRecovery", "BASE", gain, tag=PREY_ENTRY)] if gain > 0 else []), [{
+        "label": "Bloodstalker: Life recovered when your Prey is slain*", "value": f"{gain:,.0f} Life/s", "confidence": "LOW",
+        "entry": PREY_ENTRY, "basis": f"{each:g}% of your {life:,.0f} maximum Life a slain Prey: {how}",
+        "play": ("Use Bloodstalker on a monster you are about to kill, not on the boss"
+                 + (f": without a slain Prey 0, with it {gain:,.0f} Life a second" if gain > 0 else ""))}]
+
+
+def deatheater(groups: list[dict], parts: dict, supply: float, users: int, life: float, mana: float,
+               forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Deatheater's Life and Mana. `parts`: build.stealth_entries' entries a second by source; `supply`:
+    Corpses a second, shared evenly with the build's `users` other Corpse skills (as models.corpse_model does)."""
+    from builder.search import models
+
+    held = [g for g in groups if g.get("enabled") is not False and any(
+        x.get("name") == DEATHEATER and x.get("enabled", True) for x in g.get("gems") or [])]
+    if not held or not rules10.on() or DEATHEATER_ENTRY in forbidden:
+        return [], []
+    names = {x.get("name") for g in held for x in g.get("gems") or [] if x.get("enabled", True)}
+    entries = sum(models.number(parts.get(part)) for name, part in STEALTH_PART.items() if name in names)
+    most = live_stats.value(DEATHEATER_SET, "support_deatheater_consume_up_to_X_corpses_on_entering_stealth",
+                            DEATHEATER_CORPSES)
+    corpses = min(entries * most, max(supply, 0.0) / (users + 1))
+    mods, gains = [], []
+    for pool, amount in (("Life", life), ("Mana", mana)):
+        each = live_stats.value(DEATHEATER_SET, f"support_deatheater_recover_%_maximum_{pool.lower()}_per_corpse",
+                                DEATHEATER_EACH)
+        gain = corpses * each / 100 * max(amount, 0.0)
+        gains.append(f"{gain:,.0f} {pool}/s")
+        if gain > 0:
+            mods.append(models.raw_mod(f"{pool}Recovery", "BASE", gain, tag=DEATHEATER_ENTRY))
+    return mods, [{
+        "label": "Deatheater: Life and Mana from Corpses on entering Stealth*", "value": ", ".join(gains), "confidence": "LOW",
+        "entry": DEATHEATER_ENTRY,
+        "basis": (f"{entries:.3f} Stealth entries a second by its supported skill, up to {most:g} Corpses each; {supply:.3g} "
+                  f"Corpses a second lie there" + (f", shared with {users} other Corpse skill{'s' if users > 1 else ''}"
+                                                   if users else "") + f": {corpses:.3g} consumed a second"),
+        "play": ("Enter Stealth on top of the dead: each Corpse within 5 m gives 1% of your Life and Mana. "
+                 f"Without Corpses: 0; with them: {', '.join(gains)}")}]
+
+
+COVENANT_KILL = {"Covenant of Beidat": ("Mana", "skill_buff_grants_recover_%_maximum_mana_on_kill"),
+                 "Covenant of Ghorr": ("Life", "skill_buff_grants_recover_%_maximum_life_on_kill")}
+
+
+def covenant_kill(name: str, level: int, up: float, kills: float) -> tuple[list[dict], str]:
+    """(mods, how): the Covenant's "Recover N% of maximum Life / Mana on Kill" at its uptime, for a build whose enemies die
+    (recovery.py takes PoB's LifeOnKill / ManaOnKill x the kills a second)."""
+    from builder.search import models
+
+    if kills <= 0:
+        return [], "Recovery on Kill: 0, no enemy dies before the boss in this fight"
+    if name not in COVENANT_KILL:
+        return [], "Recovery on Kill (Energy Shield): not counted yet (an UNDERCOUNT)"
+    pool, stat = COVENANT_KILL[name]
+    each = live_stats.value(COVENANT_BUFF[name][0], stat, 1.0, level)
+    return ([models.line(f"Recover 1% of maximum {pool} on Kill", each * up)],
+            f"Recovery on Kill: {each:g}% of maximum {pool} on {up:.0%} of your {kills:.2f} kills a second")

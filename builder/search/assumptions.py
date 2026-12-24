@@ -14650,6 +14650,10 @@ class Assumptions:
                 bx_fire = packs_mod.enemy_resist(build, "fire", bx_fire)
             bx_mods, bx_notes = models.burning_explode_model(texts, stats, bx_near, bx_life, bx_fire)
             hand_mods, hand_notes = hand_mods + bx_mods, hand_notes + bx_notes
+        if any(models.RUPTURE_EXPLODE.match(t.strip()) for t in texts):  # (MISSING4: Rupture on a map's Cursed packs)
+            m4_mods, m4_notes = missing4.rupture_on_maps(
+                texts, packs_mod.map_near(build), curses, lambda kind: packs_mod.enemy_resist(build, kind, 0.0), forbidden)
+            hand_mods, hand_notes = hand_mods + m4_mods, hand_notes + m4_notes
         if any(models.AILMENT_EXPLODE.match(t.strip()) for t in texts):  # (SEARCHB21: Bleeding / Shocked adds explode)
             from builder.search import bosses as ax_bosses
 
@@ -17997,6 +18001,13 @@ class Assumptions:
         if bell_targets:
             stats = {**stats, models.CORPSE_EXTRA_TARGETS_STAT: bell_targets}
         mods, corpse_notes = models.corpse_model(found, mods, stats, main)  # last: it overrides the trigger rates above (MECHB11: the adds' corpses)
+        if any("Deatheater" in names for names in supports.values()):  # (MISSING4: Life and Mana a Corpse on entering Stealth)
+            m4_pools = build.call("stats", fields=["Life", "Mana"])
+            m4_mods, m4_notes = missing4.deatheater(
+                build.groups(), (getattr(build, "stealth_entries", None) or {}).get("parts") or {},
+                models.corpse_supply({s.name for s in found}, stats), len({s.name for s in found if s.corpses}),
+                number(m4_pools.get("Life")), number(m4_pools.get("Mana")), forbidden)
+            mods, corpse_notes = mods + m4_mods, corpse_notes + m4_notes
         mods = mods + models.whatif_corpse_rates(found, stats)  # (MECHBB4: Fiery Death's rate for a support what-if)
         corpse_notes = corpse_notes + models.needs_a_target_note(main, mods)  # (MECHC55: a 0-use corpse main skill)
         cw_mods, cw_notes = models.corpsewade_crit(build.groups())  # (MECHBB6, POBA2B rank 569: its 0% base crit)
@@ -23189,7 +23200,14 @@ class Assumptions:
         every = min(unique) if unique else 0.0
         always = min(hits, 1 / every) if every > 0 else 0.0
         parts = []
-        if unique:
+        m4_map = missing4.map_facts(build)  # (MISSING4: on a map no Unique stands there all fight, an OVERCOUNT before)
+        if m4_map is not None:
+            m4_rare = m4_map["rare_time"] if any(SOUL_UNIQUE.match(t) and "Rare" in t for t in texts) else 0.0
+            always, fight = always * m4_rare, 1800.0  # (a clear goes on: the souls' long-run average)
+        if unique and m4_map is not None:
+            parts.append(f"a hit on a Rare eats one at most every {every:g} s, {m4_rare:.0%} of a map's fighting: {always:.2f}/s"
+                         if m4_rare else "a map's packs hold no Unique to hit: 0 from that line")
+        elif unique:
             parts.append(f"a Unique hit eats one at most every {every:g} s: {always:.2f}/s all fight")
         if plain:  # (POBAFIX3, rank 930) deaths in your Presence: the build's add kills near the boss
             seen = build.call("stats", fields=["PresenceRadius"])
@@ -23198,6 +23216,8 @@ class Assumptions:
             reach = max(presence - metres, 0.0)
             _, near, near_how = bosses.adds_near(boss, reach) if reach > 0 else (0.0, 0.0, "the boss stands at your "
                                                                                       "Presence's edge: 0")
+            if m4_map is not None and reach > 0:  # (MISSING4: every pack comes to where you stand, none at the boss's spot)
+                near, near_how = 1.0, "a map's monsters die where you fight them (LOW)"
             deaths = number((getattr(build, "kills", None) or (0.0,))[0]) * near
             always += deaths
             parts.append(f"Soul Eater eats the souls of enemies dying in your Presence: your {number((getattr(build, 'kills', None) or (0.0,))[0]):.3f} "
@@ -23234,7 +23254,8 @@ class Assumptions:
         note = {"label": "Soul Eater: souls eaten from your hits*", "value": f"{souls:.1f} souls (+{souls:.1f}% Skill Speed)",
                 "confidence": "MEDIUM",
                 "basis": ("; ".join(parts) + f"; at most {cap}, one lost every 0.5 s after 4 s without one; over a "
-                          f"{fight:,.0f} s fight ({life:,} Life / {dps:,.0f} DPS) from 0: {souls:.1f} on average; 1% "
+                          + ("long clear " if m4_map is not None else f"{fight:,.0f} s fight ({life:,} Life / {dps:,.0f} DPS) ")
+                          + f"from 0: {souls:.1f} on average; 1% "
                           "increased Skill Speed each (the game's rule, not PoB's stale 5% / 45). The main skill's hits "
                           "only" + (f"; row, {carried} carried in from the map ({soul_bank.ZONE_WHY}): "
                                     f"{row_souls:.1f} on average" if not soul_bank.CARRY_IN else

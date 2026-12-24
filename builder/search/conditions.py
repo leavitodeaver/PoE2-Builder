@@ -1186,7 +1186,12 @@ def kill_events(when: str, stats: dict, twice: bool = True) -> tuple[float, str]
     if not kills:
         return 0.0, "on kill: the build's kills weren't read (0)"
     enemies, total, how = kills
-    if re.search(r"\brare\b|\bunique\b", when):
+    if re.search(r"\brare\b", when) and (m4_map := stats.get("_m4_map")):  # (MISSING4: missing4.MAP_KEY, a map's Rares)
+        enemies = total = enemies * m4_map["rare"]
+        how = f"the Rares of your map packs ({m4_map['rare']:.0%} of the monsters, LOW), of {how}"
+    elif re.search(r"\brare\b|\bunique\b", when):
+        if stats.get("_m4_map"):
+            return 0.0, "on killing a Unique enemy: 0 (a map's packs hold none; the map's own boss isn't modelled)"
         return 0.0, ("on killing a Rare or Unique enemy: 0 (the boss's death ends the fight; its adds taken as Normal, "
                      "ASSUMED MEDIUM: no rarity stat on their summon skills, RESEARCH26 R26-55; your minions aren't "
                      "enemies)")
@@ -14515,6 +14520,11 @@ def _enemy_isolated(lines: list[str], stats: dict) -> tuple[object, str]:
     """The Isolated box: the share of the fight the boss has no add near it (MECH81, MD-2)."""
     if VORANAS_SIEGE not in (stats.get("_gem_names") or ()):
         return 0.0, ""
+    if m4_map := stats.get("_m4_map"):  # (MISSING4, an OVERCOUNT before: the boss's 100% stood on a map)
+        share = missing4.alone_share(m4_map["size"], m4_map["targets"])
+        return _box(share, f"Isolated {share:.0%} of a map's fighting (KeywordPopups: no ally within {ISOLATED_RADIUS:g} m; "
+                           f"Vorana's Siege's more Hit damage): a pack of {m4_map['size']:.1f} stands together, your uses reach "
+                           f"{m4_map['targets']:.1f} of it, so only its last monster is alone (LOW)")
     boss = bosses.of(stats)
     adds = min(1.0, sum(k.share for k in boss.kills))
     share = 1.0 - adds
@@ -20425,6 +20435,8 @@ class Conditions:
                                                 mysticism=any(m in gem_types for m in MYSTICISM))
         if any(HAVE_ES_LINE.search(t) for t in texts):  # (POBAFIX3, rank 791: recovery.have_es_share)
             stats["_have_es"] = self._full_life(es=True, have=True)
+        if m4_map := missing4.map_facts(self.build):  # (MISSING4: the packs, for the readers written for a boss alone)
+            stats[missing4.MAP_KEY] = m4_map
         if any(KILL_LINE.search(t) for t in texts):  # (MECHC9, A23-4: on-kill lines at the build's kills)
             stats["_kills"] = self._kills()
             stats[KILL_TWICE_KEY] = self._kill_twice(texts)  # (MECHC97: Tear / Killjoy, KILL_TWICE_KEY's note)

@@ -293,3 +293,120 @@ def test_on_a_map_the_buff_needs_a_monster_that_lives_to_freeze():
 def test_a_maps_monsters_give_fewer_frenzy_charges_than_a_boss():
     each, most = m4.map_mark_charges(PACK)
     assert each == pytest.approx(1 + 1 - 0.8 ** 5) and most == 1.0  # (3 on a Unique)
+
+
+# --- What a map gives that a reader wrote off as "a lone boss" (the sweep) -----------------------------------------------
+def _map_build(size=9.0, targets=3.0, kills=2.0, life=1000.0, **kw):
+    from builder.search import bosses, packs, recovery
+
+    build = FakeBuild(boss_stats={recovery.MAPPING_KEY: 80.0, packs.JUICE_KEY: "t15_3_tablets"}, **kw)
+    build._map_kills = {bosses.KILLS_STAT: kills, bosses.CULLS_STAT: kills, bosses.ADD_LIFE_STAT: life, "_map_size": size,
+                        "_map_targets": targets, "_map_kills_how": "your clear"}
+    return build
+
+
+def test_map_facts_only_on_a_map():
+    facts = m4.map_facts(_map_build())
+    assert (facts["size"], facts["targets"], facts["kills"]) == (9.0, 3.0, 2.0) and 0 < facts["rare"] < facts["rare_time"] < 1
+    assert m4.map_facts(FakeBuild(boss_stats={})) is None
+
+
+def test_a_packs_monsters_arent_isolated():
+    assert m4.alone_share(9, 1) == pytest.approx(1 / 9) and m4.alone_share(9, 3) == 0.0 == m4.alone_share(9, 0)
+    siege = {"_gem_names": {conditions.VORANAS_SIEGE}}
+    assert conditions._enemy_isolated([], siege)[2] == 1.0  # (the default boss, alone)
+    assert conditions._enemy_isolated([], {**siege, m4.MAP_KEY: m4.map_facts(_map_build(targets=1.0))})[2] == pytest.approx(1 / 9)
+    assert conditions._enemy_isolated([], {**siege, m4.MAP_KEY: m4.map_facts(_map_build())})[2] == 0.0
+
+
+def test_a_maps_rares_die():
+    kills, facts = {"_kills": (2.0, 2.5, "x")}, m4.map_facts(_map_build())
+    line = "when you kill a rare or unique enemy"
+    assert conditions.kill_events(line, kills)[0] == 0.0
+    rate, how = conditions.kill_events(line, {**kills, m4.MAP_KEY: facts})
+    assert rate == pytest.approx(2.0 * facts["rare"]) and "Rares of your map packs" in how
+    assert conditions.kill_events("when you kill a unique enemy", {**kills, m4.MAP_KEY: facts})[0] == 0.0
+    assert conditions.kill_events("on killing an enemy", {**kills, m4.MAP_KEY: facts})[0] == 2.0
+
+
+def test_doom_blast_reaches_the_pack_beside_a_cursed_kill():
+    from builder.search import bosses
+
+    blast = models.Skill(models.DOOM_BLAST, group=2, triggered=True)
+    despair, use = models.Skill("Despair", group=2, spell=True), models.CurseUse("Despair", 0.5, "cast by hand", by_hand=True)
+    rate = lambda stats: models.doom_blast_model([despair, blast], [use], None, stats)[1][0]
+    assert rate({})["value"] == 0
+    on_map = {bosses.KILLS_STAT: 2.0, "_map_size": 9.0, "_map_targets": 3.0}
+    assert rate(on_map)["value"] == pytest.approx(2.0 * 0.5 * (1 - 3 / 9), abs=1e-3) and "on a map" in rate(on_map)["basis"]
+    assert rate({**on_map, "_map_targets": 9.0})["value"] == 0  # (one use kills the whole pack: no one left beside it)
+
+
+def test_unwilling_offering_takes_a_maps_monsters():
+    from builder.search import bosses
+
+    assert models.unwilling_add_share(bosses.DEFAULT, 6.0)[0] == 0.0
+    share, how = models.unwilling_add_share(bosses.DEFAULT, 6.0, {bosses.KILLS_STAT: 0.25, "_map_size": 9.0})
+    assert share == pytest.approx(1 - 2.718281828 ** -1.5) and "map monsters" in how
+
+
+RUPTURE = ["Cursed Enemies killed by you, or by Allies in your Presence, have a 33% chance to explode, dealing a quarter of their "
+           "maximum Life as Chaos damage"]
+
+
+def test_rupture_explodes_cursed_packs():
+    near, curse = ((1.5, 1.0, "how"), 1000.0), [models.CurseUse("Despair", 0.8, "x")]
+    resist = {"chaos": 20.0}.get
+    mods, notes = m4.rupture_on_maps(RUPTURE, near, curse, resist)
+    assert models.added_total(mods) == pytest.approx(1.5 * 0.8 * 0.33 * 250 * 0.8) and "Without a Curse" in notes[0]["play"]
+    assert m4.rupture_on_maps(RUPTURE, None, curse, resist) == ([], [])  # (a boss: the old bound stands)
+    mods, notes = m4.rupture_on_maps(RUPTURE, near, [], resist)
+    assert mods == [] and "nothing you kill is Cursed" in notes[0]["basis"]
+
+
+def test_a_slain_prey_gives_life():
+    from builder.preview import assassin
+
+    rate, how = assassin.deaths_dagger_rate(0.1, 2.0)
+    mods, _ = m4.prey_life(2000.0, rate, how)
+    assert [(m["name"], m["value"]) for m in mods] == [("LifeRecovery", pytest.approx(0.15 * 2000 * 0.1))]
+    mods, notes = m4.prey_life(2000.0, *assassin.deaths_dagger_rate(0.1, 0.0))
+    assert mods == [] and "no enemy dies before the boss" in notes[0]["basis"]
+
+
+def test_deatheater_eats_the_dead_at_its_skills_own_stealth_entries():
+    group = {"enabled": True, "gems": [{"name": "Shroud"}, {"name": "Deatheater", "support": True}]}
+    parts = {"Shroud": 0.1, "Duplicity": 5.0}  # (Duplicity isn't the supported skill)
+    mods, _ = m4.deatheater([group], parts, 10.0, 0, 2000.0, 500.0)  # (0.1 x 15 = 1.5 corpses a second)
+    assert {m["name"]: m["value"] for m in mods} == {"LifeRecovery": pytest.approx(30.0), "ManaRecovery": pytest.approx(7.5)}
+    mods, _ = m4.deatheater([group], parts, 1.0, 1, 2000.0, 500.0)  # (half of 1 corpse a second: another skill eats too)
+    assert mods[0]["value"] == pytest.approx(10.0)
+    assert m4.deatheater([group], parts, 0.0, 0, 2000.0, 500.0)[0] == []
+    assert m4.deatheater([{**group, "gems": group["gems"][:1]}], parts, 10.0, 0, 2000.0, 500.0) == ([], [])
+
+
+def test_a_covenant_recovers_on_kill_only_where_something_dies():
+    mods, how = m4.covenant_kill("Covenant of Ghorr", 20, 0.5, 2.0)
+    assert mods[0]["line"] == "Recover 1% of maximum Life on Kill" and mods[0]["scale"] == pytest.approx(0.5)
+    assert m4.covenant_kill("Covenant of Ghorr", 20, 0.5, 0.0)[0] == [] and "2.00 kills" in how
+    assert "UNDERCOUNT" in m4.covenant_kill("Covenant of K'Tash", 20, 0.5, 2.0)[1]
+
+
+@pytest.mark.parametrize("line, on_rares", [("Eat a Soul when you Hit a Unique Enemy, no more than once every 0.5 seconds", False),
+                                            ("Eat a Soul when you Hit a Rare or Unique Enemy, no more than once every 0.5 seconds", True)])
+def test_soul_eater_on_a_map(monkeypatch, line, on_rares):
+    """A Unique-only line ate one all map long before; "Soul Eater" itself eats the pack you kill in your Presence."""
+    from builder.search import assumptions
+
+    def value(build, lines):
+        build.answers = {"sourceLines": {"lines": [{"text": x} for x in lines]}, "getConfig": {"input": {"enemyDistance": 30}},
+                         "stats": {"Speed": 2.0, "HitChance": 100, "FullDPS": 1e6, "PresenceRadius": 60}}
+        a = assumptions.Assumptions(build)
+        monkeypatch.setattr(a, "main_skill", lambda: None)
+        return a.soul_eater()[1][0]
+
+    boss, on_map = FakeBuild(boss_stats={}), _map_build(kills=2.0)
+    on_map.kills = (2.0, 2.0, "x")
+    assert "Unique hit eats" in value(boss, [line])["basis"]
+    note = value(on_map, [line])
+    assert ("a hit on a Rare" in note["basis"]) if on_rares else (note["value"].startswith("0.0 souls"))
+    assert float(value(on_map, ["Soul Eater"])["value"].split()[0]) > 40  # (2 a second, 50 at most)

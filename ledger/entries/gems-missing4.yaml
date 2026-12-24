@@ -58,3 +58,42 @@
   sources: ["builder/search/missing4.py (mark_adds, buff_on_adds, buff_mods, map_mark_charges)", "KeywordPopups Mark",
             "vendor v0.23.1 CalcPerform 2071-2083, 2411-2426", "patch 1.0.0 line 898"]
   status: proposed
+- id: model-missing4-rupture-on-maps
+  title: "Rupture the Soul / the Flesh on a map: Cursed monsters explode on the pack beside them"
+  kind: model
+  model: rupture_on_maps
+  match: '^$'
+  stats: []
+  confidence: LOW
+  notes: >-
+    MISSING4 (an UNDERCOUNT on maps; on a boss no-effect-jewel17-rupture-cursed-kill-explosions' bound stands). packs.map_near's
+    kills beside a living pack member x your best Curse's uptime x 33% x a quarter of an average map monster's Life, less its
+    resistance. One neighbour a blast; your damage modifiers on it aren't read (both UNDERCOUNTS).
+  sources: ["builder/search/missing4.py (rupture_on_maps)", "models.RUPTURE_EXPLODE"]
+  status: proposed
+- id: model-missing4-bloodstalker-life
+  title: "Bloodstalker (First Blood): 15% of maximum Life when your Prey is slain"
+  kind: model
+  model: prey_life
+  match: '^$'
+  stats: ["bloodstalker_%_maximum_life_recovered_on_marked_kill"]
+  skill: [Bloodstalker]
+  confidence: LOW
+  notes: >-
+    MISSING4 (an UNDERCOUNT). At min(Bloodstalker's uses, the enemies killed) a second (assassin.deaths_dagger_rate): a boss's adds
+    or a map's packs; no kill, 0. Added as Life recovered a second (PoB LifeRecovery). Its cooldown reset on a kill isn't read.
+  sources: ["builder/search/missing4.py (prey_life)", "BloodstalkerPlayer, games 27491293 and 27643583"]
+  status: proposed
+- id: model-missing4-deatheater
+  title: "Deatheater: 1% of maximum Life and Mana for each Corpse eaten on entering Stealth, up to 15"
+  kind: model
+  model: deatheater
+  match: '^$'
+  stats: ["support_deatheater_consume_up_to_X_corpses_on_entering_stealth", "support_deatheater_recover_%_maximum_life_per_corpse", "support_deatheater_recover_%_maximum_mana_per_corpse"]
+  skill: [Deatheater]
+  confidence: LOW
+  notes: >-
+    MISSING4 (an UNDERCOUNT). At the supported skill's own Stealth entries (build.stealth_entries), Corpses from the build's one
+    supply (models.corpse_supply), shared evenly with its other Corpse skills. Every Corpse taken as within 5 m (LOW).
+  sources: ["builder/search/missing4.py (deatheater)", "SupportDeatheaterPlayer, games 27491293 and 27643583"]
+  status: proposed

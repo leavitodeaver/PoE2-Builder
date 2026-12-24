@@ -47831,6 +47831,8 @@ def doom_blast_model(skills: list[Skill], curses: list[CurseUse],
 def doom_blast_kills_10(skills: list[Skill], blasts: list[Skill], curses: list[CurseUse],
                         stats: dict) -> tuple[list[dict], list[dict], set[int]]:
     """(R10 MECHBC1, 1.0.0 line 1273) Doom Blast per cursed enemy killed (see DOOM_BLAST_REACH's comment)."""
+    from builder.search import missing4
+
     mods: list[dict] = []
     notes: list[dict] = []
     groups: set[int] = set()
@@ -47853,6 +47855,9 @@ def doom_blast_kills_10(skills: list[Skill], blasts: list[Skill], curses: list[C
             boss_r, _ = bosses.hit_radius(stats)
             reach = DOOM_BLAST_REACH + boss_r
             _, near, near_how = bosses.adds_near(bosses.of(stats).name, reach)
+            m4_beside = missing4.beside_share(stats)  # (MISSING4: a map's packs, not the boss preset's placement)
+            if m4_beside is not None:
+                near, near_how = m4_beside
             rate = min(killed * near, cap)
             how = (f"1.0: one Doom Blast per cursed enemy killed: the boss's adds killed {adds:.3f} a second (the boss "
                    f"preset's rate, every add taken as killed, LOW) x {curse.share:.0%} of them standing in {curse.name} "
@@ -47860,6 +47865,11 @@ def doom_blast_kills_10(skills: list[Skill], blasts: list[Skill], curses: list[C
                    f"boss only when the add dies within {DOOM_BLAST_REACH:g} m of its {boss_r:g} m edge ({reach:g} m of its "
                    f"centre): {near:.0%} of the kills (the preset's placement data: {near_how})")
             _, wide, _ = bosses.adds_near(bosses.of(stats).name, reach * (1 + DOOM_NEAR_SCALE_ERROR))
+            if m4_beside is not None:
+                wide = near
+                how = (f"1.0: one Doom Blast per cursed enemy killed: {adds:.3f} map monsters killed a second x "
+                       f"{curse.share:.0%} of them standing in {curse.name} (its uptime, LOW) = {killed:.3f} a second; its "
+                       f"2 m blast is around the dead monster: {near_how}")
             rows = (f"; rows: every add killed at the boss {killed:.3f}/s, the distances read {DOOM_NEAR_SCALE_ERROR:.0%} "
                     f"short ({reach * (1 + DOOM_NEAR_SCALE_ERROR):.3g} m) {min(killed * wide, cap):.3f}/s, none {0:.3f}/s")
         mods += trigger_rate(DOOM_BLAST, rate)
@@ -66862,8 +66872,14 @@ UNWILLING_OFFERING = re.compile(r"^your offerings can target enemies in culling 
 UMBRAL_WELL = re.compile(r"^skeletal minions you would create instead grant you umbral souls", re.I)
 
 
-def unwilling_add_share(boss: str | None, every: float) -> tuple[float, str]:
-    """(JEWEL17) (share of the fight an Offering kept up from the boss preset's adds in Culling range, how)."""
+def unwilling_add_share(boss: str | None, every: float, stats: dict | None = None) -> tuple[float, str]:
+    """(JEWEL17) (share of the fight an Offering kept up from the boss preset's adds in Culling range, how); on a map
+    (MISSING4: `stats` hold packs.kill_stats) from its packs' monsters, each in Culling range before it dies."""
+    if every > 0 and number((stats or {}).get("_map_size")) > 0:
+        rate = max(number(stats.get(ADD_KILLS_STAT)), 0.0)
+        share = 1 - math.exp(-rate * every)
+        return share, (f"{rate:.2f} map monsters a second enter Culling range, each an Offering of {every:.3g} s: up "
+                       f"{share:.0%} (1 - e^-rate x duration; LOW)")
     b = bosses.PRESETS.get(boss or "")
     if b is None or every <= 0:
         return 0.0, f"no boss preset with killable adds ({boss})"
@@ -66923,7 +66939,7 @@ def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | 
             why = ("Umbral Well: your Skeletal minions are never created (they grant Umbral Souls instead), so no Skeleton "
                    "to skewer" if umbral and skeletal else "the build has no Skeleton minion to skewer")
         if unwilling:
-            add, add_how = unwilling_add_share(boss, every)
+            add, add_how = unwilling_add_share(boss, every, stats)
             share = 1 - (1 - share) * (1 - add)
             why += f"; Unwilling Offering: enemies in Culling range too: {add_how}"
         if share >= 1 - 1e-9:
