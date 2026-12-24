@@ -95,7 +95,7 @@ def main(dump: Path, poba: Path, out: Path) -> None:
     raw = json.loads((dump / "coverage.json").read_text(encoding="utf-8"))
     reads = coverage.calc_reads()
     tmpl = lru_cache(None)(coverage.template)
-    read = lru_cache(None)(lambda n: n in HELPERS or coverage.name_read(n, reads))
+    read = lru_cache(None)(lambda n: n in HELPERS or n == "SkillData" or coverage.name_read(n, reads))
 
     # --- our own functions: which reach the score, which only a note ---------------------------------------------
     funcs, users = R["funcs"], defaultdict(set)
@@ -411,6 +411,12 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             if ours[0] == C and len(shared[stat]) > 1 and not (old and old["status"] in ("model", "ledger", "pob")):
                 return P, ours[1], ours[2], ours[3], f"our code reads this stat, but {len(shared[stat])} skills carry it and no record says it is read for this one"
             return ours
+        if x is None and skill in known_skills and stat in every_skill:  # (an alternate quality or a level-only stat: PoB's map for all skills holds it)
+            names = every_skill[stat]
+            if names and all(read(n) for n in names):
+                return C, ", ".join(names)[:110], "static", "PoB SkillStatMap.lua, the map for every skill" + ("; its value is 0" if (value.split() or [""])[0] in ("0", "0.0") else ""), ""
+            if not names:
+                return N, "", "none", "PoB's SkillStatMap.lua lists it with no modifier", "PoB marks it as known and does nothing with it"
         if x and x["mapped"] and not x["names"]:
             if old and old["status"] == "pob" and old["reason"]:
                 return C, "a skill setting", "static", "SkillStatMap: " + old["reason"][:120], ""
@@ -424,6 +430,9 @@ def main(dump: Path, poba: Path, out: Path) -> None:
         why = "PoB never reads this stat" if skill in known_skills else "the skill is not in PoB's data"
         return N, "", "none", "searched: PoB's stat maps, the ledger, builder/, bridge.lua", why
 
+    every_skill, smap = {}, (ROOT / "vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua").read_text(encoding="utf-8", errors="replace")
+    for m in re.finditer(r'^\["([^"\]]+)"\] = \{(.*?)^\},', smap, re.S | re.M):
+        every_skill[m.group(1)] = list(dict.fromkeys(re.findall(r'(?:mod|flag)\("([\w:]+)"', m.group(2)) + (["SkillData"] if "skill(" in m.group(2) else [])))
     shared = defaultdict(set)
     for part in ("gems", "monsters"):
         with open(out / f"things_{part}.tsv", encoding="utf-8") as f:
@@ -462,7 +471,7 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             return st, st, N
         if kind == "boss skill":
             return st, st, N
-        if kind in WORLD:
+        if kind in WORLD and kind != "buff or debuff":
             return N if kind != "ground effect" else st, N if kind != "ground effect" else st, st
         if number == "MovementSpeed":
             return P, P, st
@@ -524,7 +533,17 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             grams[line] = {g for n in range(1, 5) for i in range(len(w) - n + 1) if (g := " ".join(w[i:i + n])) in keyword}
         return grams[line]
 
+    base_ok = defaultdict(set)
     for r in rows_in:
+        if r["kind"] in ("base item", "flask or charm base", "map item"):
+            base_ok[r["name"]].add(r["obtain"] != "no")
+    for r in rows_in:
+        if r["id"].startswith("ExpeditionRelic") and r["kind"] == "unique or implicit modifier":
+            r["kind"] = "expedition modifier"
+        if r["kind"] == "base implicit modifier" and r["why"].startswith("implicit of ") and r["obtain"] != "no":
+            base = r["why"][12:]
+            if base_ok.get(base) == {False} or r["id"].startswith("Heist"):
+                r["obtain"], r["why"] = "no", f"implicit of {base}, which a player can't get now" + (" (Heist, a Path of Exile 1 league)" if r["id"].startswith("Heist") else "")
         kind, stat, line = r["kind"], r["stat"], r["line"]
         if kind == "keyword":
             continue

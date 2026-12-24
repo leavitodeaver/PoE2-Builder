@@ -378,6 +378,10 @@ def part_items(t: Tables, game: Path, dump: Path, out: Out) -> None:
     for u in json.loads((ROOT / "builder/data/tool_uniques.json").read_text(encoding="utf-8"))["uniques"]:
         body = u["raw"].splitlines()[2:]
         lines[u["name"]] += [(x, "our own list (tool_uniques.json)") for x in body if x and not re.match(r"(?:Implicits|LevelReq|Variant|Selected|Quality|Source|League)\b", x)]
+    new = json.loads((ROOT / "builder/preview/uniques.json").read_text(encoding="utf-8"))
+    for u in new["uniques"]:
+        body = u["raw"].splitlines()[2:]
+        lines[u["name"]] += [(x, "our own list (preview/uniques.json)") for x in body if x and not re.match(r"(?:Implicits|LevelReq|Variant|Selected|Quality|Source|League)\b", x)]
     for n in sorted(set(names) | set(lines)):
         ok = "yes" if n in names else "unknown"
         why = "live.json: in the unique collection layout" if n in names else "not in the collection layout (PoB or our list has it)"
