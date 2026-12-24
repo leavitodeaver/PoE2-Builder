@@ -285,3 +285,131 @@ def test_poisoned_hits_chill_you_only_while_poisoned():
     assert boss_hits.chilling_share(["10% increased Damage"], {"_poisoned": 0.3, "_bleeding": (0.5, "x")})[0] == 0.0
     both = [text, text.replace("Poisoned", "Bleeding")]
     assert boss_hits.chilling_share(both, {"_poisoned": 0.5, "_bleeding": (0.5, "x")})[0] == pytest.approx(0.75)
+
+
+# --- 9. Rage your own skills and weapons give on Hit ------------------------------------------------------------------
+
+STRIKE = {"Attack", "Melee", "Area"}
+
+
+def _rows(main="Boneshatter", entry=None, sides=(), types=None, texts=(), weapons=("Two Hand Mace",), top=30.0):
+    kinds = {"Boneshatter": STRIKE, "Maul": STRIKE | {"Shapeshift", "Bear"}, "Spark": {"Spell", "Projectile"},
+             "Skeletal Warrior": {"Minion", "CreatesMinion"}, **(types or {})}
+    return m7.own_rage_rows(main, entry or {}, sides, kinds.get, texts, weapons, top)
+
+
+def test_a_rage_support_and_mauls_own_rage_are_rows_of_their_own_skill():
+    rows = _rows(entry={"supportStats": {"gain_x_rage_on_melee_hit": 5}},
+                 sides=[{"name": "Maul", "group": 3, "levelStats": {"gain_x_rage_on_attack_hit": 7.0}},
+                        {"name": "Skeletal Warrior", "group": 4, "supportStats": {"gain_x_rage_on_melee_hit": 5}}])
+    assert [(r["skill"], r["index"], r["text"]) for r in rows] == [
+        ("Boneshatter", None, "Gain 5 Rage on Melee Hit"), ("Maul", 3, "Gain 7 Rage on Hit")]  # (not the minions')
+    felling = {"supportStats": {"support_medveds_felling_gain_x%_of_maximum_rage_on_melee_hit": 20}}
+    assert _rows(entry=felling, top=39.0)[0]["text"] == "Gain 7 Rage on Melee Hit"  # (7.8: whole Rage)
+
+
+def test_a_weapons_rage_counts_for_attacks_with_it():
+    line = "Grants 3 Rage on Hit"
+    assert [(r["text"], r["weight"]) for r in _rows(texts=[line], weapons=["One Hand Sword", "Shield"])] == [
+        ("Gain 3 Rage on Hit", 1.0)]
+    assert _rows(texts=[line], weapons=["One Hand Sword", "One Hand Axe"])[0]["weight"] == 0.5
+    assert _rows(main="Spark", texts=[line]) == []
+    assert _rows(types={"Boneshatter": STRIKE | {"NonWeaponAttack"}}, texts=[line]) == []
+
+
+def test_the_rows_gain_on_their_own_hits_and_share_two_gains_a_second():
+    from builder.search import conditions as c
+
+    side = {"name": "Maul", "index": 3, "hits": 0.5, "crits": 0.0, "melee": True, "flagged": False, "how": "Maul 0.50 hits/s"}
+    stats = {"Speed": 1.0, "HitChance": 100.0, "CritChance": 0.0, "MaximumRage": 30, "_main_types": {"Melee", "Attack"},
+             "_side_rows": [side, {**side, "name": "Slam", "index": 4}]}
+    rows = _rows(entry={"supportStats": {"gain_x_rage_on_melee_hit": 5}},
+                 sides=[{"name": "Maul", "group": 3, "levelStats": {"gain_x_rage_on_attack_hit": 5}}])
+    gain, events, how = m7.own_rage_gain({**stats, m7.OWN_RAGE_KEY: rows}, True, c._rage_gain)
+    assert (gain, events, len(how)) == (pytest.approx(7.5), pytest.approx(1.5), 2)  # (the Slam holds no Rage of its own)
+    # the main skill can't gain Rage while used: Maul's own hits only
+    assert m7.own_rage_gain({**stats, m7.OWN_RAGE_KEY: rows}, False, c._rage_gain)[0] == pytest.approx(2.5)
+    # one Rage-gaining Hit every 0.5 s across them all
+    assert m7.own_rage_gain({**stats, "Speed": 5.0, m7.OWN_RAGE_KEY: rows}, True, c._rage_gain)[1] == pytest.approx(2.0)
+    assert m7.own_rage_gain(stats, True, c._rage_gain) == (0.0, 0.0, [])
+
+
+def test_a_melee_build_with_rage_iii_holds_rage():
+    from builder.search import conditions as c
+
+    stats = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 0.0, "MaximumRage": 30, "_main_types": {"Melee", "Attack"}}
+    rows = _rows(entry={"supportStats": {"gain_x_rage_on_melee_hit": 5}})
+    texts = ["Supports Melee Attacks, causing them to grant Rage on Hit."]
+    assert c.rage_held(texts, dict(stats))[0] == 0.0  # (before: nothing read)
+    held, how = c.rage_held(texts, {**stats, m7.OWN_RAGE_KEY: rows})
+    assert held > 25.0 and "Boneshatter" in how
+
+
+def test_pob_is_told_you_can_gain_rage():
+    from types import SimpleNamespace
+
+    assert m7.own_rage_mods(SimpleNamespace(m7_own_rage=[1]))[0]["name"] == "Condition:CanGainRage"
+    assert m7.own_rage_mods(SimpleNamespace()) == []
+    assert ledger.model_entry("Grants 3 Rage on Hit").id == m7.OWN_RAGE_ENTRY
+
+
+# --- 10. damage and crit lines of the tree and the coins --------------------------------------------------------------
+
+WEAK = "16% increased Damage if you've inflicted a Damaging Ailment in the past 8 seconds"
+WEAK_IMPALE = "16% increased Damage if your Hits have Extracted Impale in the past 8 seconds"
+ASSASSINATE = "10% increased Critical Hit Chance against targets that are on Low Life"
+WINTER = "Enemies take 5% increased Cold Damage for each time you have Consumed Freeze from them in the past 8 seconds"
+MERCY = "10% increased Magnitude of Poison you inflict per Shade you have"
+FORCED = ("Gain 10% increased Critical Hit Chance each second, up to 40%. This Critical Hit Chance is lost whenever you "
+          "Critically Hit")
+DARK = "Inflict 1 Critical Weakness on Enemies within 3 metres of Shades you create"
+DELAY = "-0.3 seconds to base Energy Shield Recharge delay"
+
+
+def test_weak_points_reads_ailments_applied_in_the_past_eight_seconds():
+    stats = {"Speed": 0.1, "HitChance": 100.0, "BleedChancePerHit": 100.0}
+    up, how = m7.past8_events([WEAK], stats)["ailment"]
+    assert up == pytest.approx(0.8) and "Bleed" in how  # (a hit every 10 s, each remembered for 8)
+    assert m7.damage_lines_model([WEAK], {"ailment": (0.8, "")}, None)[0][0]["scale"] == pytest.approx(12.8)
+    assert m7.past8_events([WEAK], {"Speed": 1.0, "HitChance": 100.0})["ailment"][0] == 0.0
+    assert m7.past8_events(["10% increased Damage"], stats) == {}
+    mods, how = m7.extracted_impale_mods([WEAK_IMPALE], 0.05)
+    assert mods[0]["scale"] == pytest.approx(6.4) and "40%" in how
+    assert m7.extracted_impale_mods([WEAK_IMPALE], 0.0)[0] == [] and m7.extracted_impale_mods([], 1.0) == ([], "")
+
+
+def test_freezes_consumed_raise_cold_damage_taken(monkeypatch):
+    from builder.search import models
+
+    monkeypatch.setattr(models, "buildup_rate", lambda stats, ailment: 0.1)
+    eaten = m7.past8_events([WINTER], {"_consumes": {"Freeze": "x"}})
+    assert eaten["freeze"][0] == pytest.approx(0.1)
+    mod = m7.damage_lines_model([WINTER], eaten, None)[0][0]
+    assert (mod["name"], mod["value"], mod["enemy"]) == ("ColdDamageTaken", pytest.approx(4.0), True)
+    assert m7.damage_lines_model([WINTER], m7.past8_events([WINTER], {}), None)[0] == []  # (nothing consumes Freeze)
+
+
+def test_the_other_lines():
+    assert m7.damage_lines_model([MERCY], None, (1.5, "x"))[0][0]["value"] == pytest.approx(15.0)
+    assert m7.damage_lines_model([MERCY], None, None)[0] == []
+    low = m7.damage_lines_model([ASSASSINATE], None, None)[0][0]
+    assert (low["name"], low["value"]) == ("CritChance", 10.0) and "LowLife" in str(low)
+    never = m7.damage_lines_model([FORCED], {"crits": (0.0, "")}, None)[0][0]["scale"]
+    often = m7.damage_lines_model([FORCED], {"crits": (2.0, "")}, None)[0][0]["scale"]
+    assert never == pytest.approx(40.0) and 0 < often < 2.0
+    assert m7.damage_lines_model([DELAY], None, None)[0][0]["scale"] == pytest.approx(0.3)
+    assert m7.shade_weakness_hits([DARK], (0.2, 0.2, ""), 2.0)[0][1] == pytest.approx(0.2)
+    assert m7.shade_weakness_hits([DARK], (0.2, 0.2, ""), 6.0) == [] and m7.shade_weakness_hits([DARK], None, 2.0) == []
+    assert m7.damage_lines_model([WEAK, ASSASSINATE], {}, None, {m7.DAMAGE_LINES_ENTRY}) == ([], [])
+
+
+def test_a_coins_limit_line_reaches_skills_of_its_element():
+    from builder.search import assumptions
+
+    assert assumptions.limit_line_adds(["+1 to Limit for Fire Skills"], {"Spell", "Fire"}) == 1
+    assert assumptions.limit_line_adds(["+1 to Limit for Fire Skills"], {"Spell", "Cold"}) == 0
+
+
+def test_the_ledger_names_the_damage_lines():
+    for text in (WEAK, WEAK_IMPALE, ASSASSINATE, WINTER, MERCY, FORCED, DARK, DELAY):
+        assert ledger.model_entry(text).id == m7.DAMAGE_LINES_ENTRY, text

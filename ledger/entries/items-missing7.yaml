@@ -116,3 +116,46 @@
     Vigour, a boot augment.
   sources: ["builder/search/missing7.py section 8", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 4558", "game 27643583 Stats self_take_no_extra_damage_from_critical_strikes_while_on_consecrated_ground"]
   status: proposed
+
+- id: model-missing7-own-rage
+  title: 'Rage your own skills and weapons give on Hit: "Grants N Rage on Hit" on a weapon, Rage I-III, Maul, Fury of the Mountain, Medved''s Felling (missing7.own_rage_rows)'
+  kind: pob_gap
+  model: rage_held
+  match: '^Grants \d+ Rage on Hit$'
+  replace: []
+  confidence: MEDIUM (each skill's own hits; the shares of the two gains a second)
+  notes: >-
+    An UNDERCOUNT to 0 before: PoB only opens its Rage box for these, and the Rage model read only lines worded "Gain", none
+    of the skills' and supports' own stats. Now each row gains on its own skill's landing hits, together at most one
+    Rage-gaining Hit every 0.5 s (KeywordPopups Rage). The stats: local_gain_X_rage_on_hit (Dark Blade, Hook Axe, a
+    corruption), gain_x_rage_on_melee_hit (Rage I-III), gain_x_rage_on_attack_hit (Maul, Fury of the Mountain) and
+    support_medveds_felling_gain_x%_of_maximum_rage_on_melee_hit.
+  sources: ["builder/search/missing7.py section 9", "vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua 2945-2955", "game 27643583 Stats local_gain_X_rage_on_hit, gain_x_rage_on_melee_hit, gain_x_rage_on_attack_hit"]
+  status: proposed
+
+# (MISSING7, for missing-2's own model: test_cov66 found its ban id without an entry)
+- id: model-missing2-skittering-stones
+  title: 'Skittering Stone I / II: the stones your broken formations leave, at the rate your own skills shatter them (missing2.STONE_SUPPORTS)'
+  kind: model
+  model: models
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    PoB's own entry (one stone standing all fight, whatever the build does) is scaled to 0; the stones alive are added at
+    the formations the build's own skills shatter a second x their 20 s, up to the limit (8 or 12). No breaker: 0, said.
+  sources: ["builder/search/missing2.py STONE_ENTRY's note"]
+  status: proposed
+
+- id: model-missing7-damage-lines
+  title: 'Weak Points, Assassinate and six Prospero''s Coin lines on damage and Critical Hits (missing7.damage_lines_model)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:\d+(?:\.\d+)?% increased Damage if (?:you''ve inflicted a Damaging Ailment|your Hits have Extracted (?:an )?Impale) in the past 8 seconds|\d+(?:\.\d+)?% increased Critical Hit Chance against targets that are on Low Life|Enemies take \d+(?:\.\d+)?% increased Cold Damage for each time you have Consumed Freeze from them in the past 8 seconds|\d+(?:\.\d+)?% increased Magnitude of Poison you inflict per Shade you have|Gain \d+(?:\.\d+)?% increased Critical Hit Chance each second, up to \d+(?:\.\d+)?%\. This Critical Hit Chance is lost whenever you Critically Hit|Inflict \d+ Critical Weakness on Enemies within \d+(?:\.\d+)? metres of Shades you create|-\d+(?:\.\d+)? seconds to base Energy Shield Recharge delay)$'
+  replace: []
+  confidence: MEDIUM (each at the build's own events)
+  notes: >-
+    UNDERCOUNTS to 0 before: PoB has no wording for them and nothing of ours read them. Each now counts at the build's own
+    rate: ailments applied and Impales Extracted in the past 8 s, Freezes consumed, Shades standing and made, crits a
+    second; the Low Life line under the boss's Low Life box.
+  sources: ["builder/search/missing7.py section 10", "builder/data/prospero_coins_10.json", "game 27643583 PassiveSkills Weak Points, Assassinate"]
+  status: proposed

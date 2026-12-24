@@ -524,3 +524,246 @@ def consecrated_crit(texts: Iterable[str], up: float, boxed: bool = False, floor
                   "nothing in this build makes Consecrated Ground: 0") + "; the defence floors read it off",
         "confidence": "LOW (the time you stand in it)",
         "play": "Stand in your own Consecrated Ground when the boss hits you" if up > 0 else ""}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 9. Rage your own skills and weapons give on Hit (UNDERCOUNTS to 0: the Rage model read the texts of items, passives and
+# gem DESCRIPTIONS only, and only the word "Gain"; PoB gives none by itself, it only opens its Rage box). Nothing read:
+# - Rage I / II / III on your own melee skill: "Supported Skills grant 3 / 5 / 5 Rage on Melee Hit" (gain_x_rage_on_melee_hit;
+#   models.RAGE_SUPPORT_STAT reads the same supports for minions);
+# - Maul "Gain 5 Rage on Hit" and Fury of the Mountain's 3 (gain_x_rage_on_attack_hit; Maul's quality adds to it);
+# - Medved's Felling "Supported Skills grant 20% of Maximum Rage on Melee hit" (support_medveds_felling_gain_x%_of_maximum_
+#   rage_on_melee_hit; its 0.5 id has no prefix);
+# - "Grants N Rage on Hit" on a weapon (local_gain_X_rage_on_hit: Dark Blade 2-3, Hook Axe 1, a corruption 1).
+# (checked: git grep of missing-2 e2629f911's builder / engine for the stat ids and names; the bridge's sourceLines gives a
+# gem's description, "causing them to grant Rage on Hit", which has no number and no "Gain".)
+# Model: each row's own hits, by the Rage model's own reader (conditions._rage_gain: the skill's landing hits at its share
+# of the fight, a totem's hits out, Sudden Infuriation's top-ups): the main skill's for its own stats and supports, a side
+# skill's own hits for a side group. "Only one Hit every 0.5 seconds can cause you to gain Rage" (KeywordPopups Rage): the
+# rows share those two gains a second (shares by their hits: MEDIUM). A weapon's line counts for the Attacks made with
+# weapons (local, as strikes_with_weapon), half of them with a weapon in each hand (they alternate, and of a use that hits
+# with both only one Hit gains: MEDIUM). Medved's share is cut to whole Rage (MEDIUM). A hit that also gains from a tree or
+# item line pauses the loss once (the model's union rule).
+# Caveats checked: a skill that "cannot gain Rage while using this Skill" (Rampage, Flame Breath: own_hits False), minion
+# skills (their supports give the minion Rage, not you: left out), Rage's cooldown stats (support_rage_gain_rage_on_melee_
+# hit_cooldown_ms: on none of the supports today, checked: their stat sets in game 27643583's Skills/sup_str.lua).
+OWN_RAGE_ENTRY = "model-missing7-own-rage"
+OWN_RAGE_KEY = "_m7_own_rage"
+OWN_RAGE_TAG = "MISSING7OwnRage"
+SKILL_RAGE_STATS = {"gain_x_rage_on_melee_hit": "Melee Hit", "gain_x_rage_on_attack_hit": "Hit"}
+PERCENT_RAGE_STATS = ("support_medveds_felling_gain_x%_of_maximum_rage_on_melee_hit", "gain_x%_of_maximum_rage_on_melee_hit")
+RAGE_STATS = (*SKILL_RAGE_STATS, *PERCENT_RAGE_STATS)  # (what the evidence asks the bridge for)
+_WEAPON_RAGE = re.compile(r"^Grants (\d+) Rage on Hit$", re.I)
+_MARTIAL = re.compile(r"\b(axe|mace|sword|spear|flail|dagger|claw|quarterstaff|staff|bow|crossbow|talisman)s?\b", re.I)
+
+
+def own_rage_rows(main: str | None, main_entry: dict, sides: Iterable[dict], types_of, texts: Iterable[str],
+                  weapon_types: Iterable[str], maximum: float) -> list[dict]:
+    """[{"skill", "index" (None: the main skill), "text" (a "Gain N Rage on ..." line), "weight", "from"}]: the Rage rows of
+    the note above. `main_entry` / `sides`: the bridge's activeSkills rows (levelStats, supportStats, group); `types_of`:
+    skill name -> its types; `texts`: the build's lines; `maximum`: the maximum Rage."""
+    out = []
+    held = [t for t in weapon_types or () if _MARTIAL.search(str(t or ""))]
+    blades = [int(m.group(1)) for t in texts or () if (m := _WEAPON_RAGE.match(str(t).strip()))]
+    for name, entry, index in [(main, main_entry or {}, None), *((e.get("name"), e, e.get("group")) for e in sides or ())]:
+        types = set(types_of(name) or ()) if name else set()
+        if "Attack" not in types or types & {"CreatesMinion", "Minion"} or entry.get("disabled") or entry.get("byTotem"):
+            continue
+        got: dict[str, float] = {}
+        for part in ("levelStats", "supportStats"):
+            for stat, value in (entry.get(part) or {}).items():
+                got[stat] = got.get(stat, 0.0) + number(value)
+        for stat, on in SKILL_RAGE_STATS.items():
+            if (n := int(got.get(stat, 0.0) + 1e-6)) > 0:
+                out.append({"skill": name, "index": index, "text": f"Gain {n} Rage on {on}", "weight": 1.0,
+                            "from": "its own and its supports' Rage on Hit"})
+        share = max((got.get(stat, 0.0) for stat in PERCENT_RAGE_STATS), default=0.0)
+        if (n := int(share / 100 * (maximum or 30.0) + 1e-6)) > 0:
+            out.append({"skill": name, "index": index, "text": f"Gain {n} Rage on Melee Hit", "weight": 1.0,
+                        "from": f"{share:g}% of maximum Rage on Melee Hit"})
+        if "NonWeaponAttack" not in types:
+            for n in blades:
+                out.append({"skill": name, "index": index, "text": f"Gain {n} Rage on Hit", "weight": 1 / max(len(held), 1),
+                            "from": "the weapon's \"Grants Rage on Hit\"" + (", half its hits (two weapons)"
+                                                                             if len(held) > 1 else "")})
+    return out
+
+
+def own_rage_gain(stats: dict, own_hits: bool, rage_gain, every: float = 0.5) -> tuple[float, float, list[str]]:
+    """(Rage a second, gain events a second, how) of stats[OWN_RAGE_KEY]'s rows, each on its own skill's hits, together at
+    most one Rage-gaining Hit every `every` seconds. `rage_gain`: conditions._rage_gain."""
+    parts = []
+    for row in stats.get(OWN_RAGE_KEY) or ():
+        seen = dict(stats)
+        if row["index"] is None:
+            seen["_gem_line_texts"] = {row["text"]}  # (the reader's rule for a gem's line: the main skill's own hits)
+        else:
+            sides = [r for r in stats.get("_side_rows") or () if r.get("index") == row["index"] and r["name"] == row["skill"]]
+            if not sides:
+                continue
+            seen.update({"Speed": 0.0, "_side_rows": sides, "_gem_line_texts": ()})
+        if (got := rage_gain(row["text"], seen, own_hits)) is None or got[1] <= 0:
+            continue
+        if seen.get("_rage_fill_used"):
+            stats["_rage_fill_used"] = True
+        parts.append((row, got[0] * row["weight"], got[1] * row["weight"]))
+    # (one skill's rows share its hits: its largest; different skills' hits are different hits)
+    hits: dict[object, float] = {}
+    for row, _, events in parts:
+        hits[row["index"]] = max(hits.get(row["index"], 0.0), events)
+    total = sum(hits.values())
+    if total <= 0:
+        return 0.0, 0.0, []
+    kept = min(1.0, 1 / every / total)
+    return (sum(g for _, g, _ in parts) * kept, total * kept,
+            [f"{row['skill']}: {row['text'][5:]} ({row['from']}; {events * kept:.2f} gains/s)" for row, _, events in parts])
+
+
+def own_rage_mods(build) -> list[dict]:
+    """[PoB's Condition:CanGainRage] where such a row was found (the evidence, a round behind): its Rage then reaches PoB's
+    damage also where PoB doesn't map the stat."""
+    return [raw_mod("Condition:CanGainRage", "FLAG", 1, tag=OWN_RAGE_TAG)] if getattr(build, "m7_own_rage", None) else []
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 10. Damage and Critical Hit lines of the 1.0 tree and of Prospero's Coins that nothing read (UNDERCOUNTS to 0; checked:
+# INVENTORY1's search and mine, by the words and the stat ids, over builder, engine/bridge.lua and the ledger; PoB's
+# ModParser has none of these wordings):
+# - Weak Points (tree): "16% increased Damage if you've inflicted a Damaging Ailment in the past 8 seconds": the share of the
+#   fight one of your Bleeds, Poisons or Ignites was applied in the past 8 s (conditions.applied_recently, the reading of the
+#   "in the past 4 seconds" boxes, at 8 s; the three taken as independent). "16% increased Damage if your Hits have
+#   Extracted Impale in the past 8 seconds": min(1, 8 s x the build's Extractions a second) (r10_models10.impale_flow).
+# - Assassinate (tree): "10% increased Critical Hit Chance against targets that are on Low Life": under PoB's boss-on-Low-Life
+#   box, which Search.weigh_life weighs at the damage dealt there.
+# - coin "of One with Winter": "Enemies take (4-5)% increased Cold Damage for each time you have Consumed Freeze from them in
+#   the past 8 seconds": x 8 s x the Freezes a second the build makes AND consumes (one consumption each: a Freeze that can
+#   be Consumed again isn't counted twice, an undercount, LOW). No cap in the text.
+# - coin "of No Mercy": "(8-10)% increased Magnitude of Poison you inflict per Shade you have": x the Shades standing on
+#   average, published by preview.stealth (build.shades_alive).
+# - coin "of Forced Outcome": "Gain 10% increased Critical Hit Chance each second, up to 40%. This Critical Hit Chance is lost
+#   whenever you Critically Hit": with your crits random in time at c a second, on average 10% x (e^-c + e^-2c + e^-3c +
+#   e^-4c). c counts one crit per hitting use at least: the last pass's crits (MEDIUM).
+# - coin "of Enter the Dark": "Inflict 1 Critical Weakness on Enemies within 3 metres of Shades you create": a stack for each
+#   Shade made while you fight within 3 m of the boss (you leave the Shade where you stand).
+# - coin "of The Fourth Teaching": "-0.3 seconds to base Energy Shield Recharge delay": PoB knows only "second to base ...".
+# Caveats checked: PoB doesn't parse these texts, so nothing counts twice; a build with no source of an event gets 0, said.
+PAST_8 = 8.0
+DAMAGE_LINES_ENTRY = "model-missing7-damage-lines"
+_WEAK_AILMENT = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage if you've inflicted a Damaging Ailment in the past 8 "
+                           r"seconds$", re.I)
+_WEAK_IMPALE = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage if your Hits have Extracted (?:an )?Impale in the past 8 "
+                          r"seconds$", re.I)
+_LOW_LIFE_CRIT = re.compile(r"^(\d+(?:\.\d+)?)% increased Critical Hit Chance against targets that are on Low Life$", re.I)
+_COLD_PER_FREEZE = re.compile(r"^Enemies take (\d+(?:\.\d+)?)% increased Cold Damage for each time you have Consumed Freeze "
+                              r"from them in the past 8 seconds$", re.I)
+_POISON_PER_SHADE = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Poison you inflict per Shade you have$", re.I)
+_CRIT_EACH_SECOND = re.compile(r"^Gain (\d+(?:\.\d+)?)% increased Critical Hit Chance each second, up to (\d+(?:\.\d+)?)%\. "
+                               r"This Critical Hit Chance is lost whenever you Critically Hit$", re.I)
+SHADE_WEAKNESS = re.compile(r"^Inflict (\d+) Critical Weakness on Enemies within (\d+(?:\.\d+)?) metres of Shades you "
+                            r"create$", re.I)
+_ES_DELAY = re.compile(r"^-(\d+(?:\.\d+)?) seconds to base Energy Shield Recharge delay$", re.I)
+
+
+def _asked(texts: Iterable[str], *patterns: re.Pattern) -> bool:
+    return any(p.match(str(t).strip()) for t in texts or () for p in patterns)
+
+
+def past8_events(texts: Iterable[str], stats: dict) -> dict[str, tuple[float, str]]:
+    """{"ailment": (share of the fight, how), "freeze": (Freezes consumed a second, how), "crits": (a second, how)} for the
+    lines above that the build has, from the conditions' own stats (published on the build, a round behind)."""
+    from builder.search import conditions, models
+
+    texts, out = list(texts or ()), {}
+    if _asked(texts, _WEAK_AILMENT):
+        away, parts = 1.0, []
+        for ailment in ("Bleed", "Poison", "Ignite"):
+            share, how = conditions.applied_recently(stats, ailment, PAST_8)
+            if share > 0:
+                away *= 1 - share
+                parts.append(f"{ailment} {share:.0%} ({how})")
+        out["ailment"] = (1 - away, "; ".join(parts) or "the build inflicts no Bleeding, Poison or Ignite on the boss: 0")
+    if _asked(texts, _COLD_PER_FREEZE):
+        eats = [k for k in ("_consumes", "_side_consumes") if "Freeze" in (stats.get(k) or {})]
+        rate = models.buildup_rate(models.at_main_share(stats), "Freeze") if eats else 0.0
+        out["freeze"] = (rate, f"the build Freezes the boss {rate:.3f} times a second and consumes each" if eats else
+                         "no skill of the build consumes Freeze: 0")
+    if _asked(texts, _CRIT_EACH_SECOND):
+        out["crits"] = (models.crits_per_second(models.at_main_share(stats)), "the main skill's crits")
+    return out
+
+
+def damage_lines_model(texts: Iterable[str], events: dict | None, shades: tuple[float, str] | None,
+                       forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the lines above except the Extracted Impale one. `events`: past8_events' reading; `shades`:
+    (Shades standing on average, how)."""
+    mods, notes = [], []
+    if DAMAGE_LINES_ENTRY in forbidden:
+        return mods, notes
+
+    def note(text, value, basis, confidence="MEDIUM", play=""):
+        notes.append({"label": f"\"{text}\"*", "entry": DAMAGE_LINES_ENTRY, "value": value, "basis": basis,
+                      "confidence": confidence, "play": play})
+
+    events = events or {}
+    for raw in texts or ():
+        t = str(raw).strip()
+        if m := _WEAK_AILMENT.match(t):
+            up, how = events.get("ailment") or (0.0, "not worked out yet")
+            if up > 0:
+                mods.append(line("1% increased Damage", float(m.group(1)) * up))
+            note(t, f"{up:.0%} of the fight", how, play="Keep Bleeding, Poison or Ignite on the boss")
+        elif m := _LOW_LIFE_CRIT.match(t):
+            mods.append(raw_mod("CritChance", "INC", float(m.group(1)), tag="LowLifeCrit", enemy_condition="LowLife"))
+            note(t, "while the boss is on Low Life", "weighed at the damage dealt while it is there", "HIGH")
+        elif m := _COLD_PER_FREEZE.match(t):
+            rate, how = events.get("freeze") or (0.0, "not worked out yet")
+            if rate > 0:
+                mods.append(raw_mod("ColdDamageTaken", "INC", float(m.group(1)) * rate * PAST_8, tag="ColdPerFreeze",
+                                    enemy=True))
+            note(t, f"{float(m.group(1)) * rate * PAST_8:.1f}% on average", f"{how}, x 8 s",
+                 play="Consume each Freeze" if rate > 0 else "")
+        elif m := _POISON_PER_SHADE.match(t):
+            held, how = shades or (0.0, "the build makes no Shade: 0")
+            if held > 0:
+                mods.append(raw_mod("AilmentMagnitude", "INC", float(m.group(1)) * held, tag="PoisonPerShade",
+                                    keywords=["Poison"]))
+            note(t, f"{held:.2f} Shades on average", how, "MEDIUM-LOW")
+        elif m := _CRIT_EACH_SECOND.match(t):
+            each, most = float(m.group(1)), float(m.group(2))
+            rate, how = events.get("crits") or (0.0, "not worked out yet")
+            steps = int(most / each + 1e-6) if each > 0 else 0
+            value = each * sum(math.exp(-max(rate, 0.0) * k) for k in range(1, steps + 1))
+            mods.append(line("1% increased Critical Hit Chance", value))
+            note(t, f"{value:.1f}% on average", f"{rate:.2f} crits a second ({how}), each losing all of it")
+        elif m := _ES_DELAY.match(t):
+            mods.append(line("-1 second to base Energy Shield Recharge delay", float(m.group(1))))
+    return mods, notes
+
+
+def request_bans(build) -> set[str]:
+    """The ledger entries the request forbids, for functions that aren't given them."""
+    request = getattr(getattr(build, "ctx", None), "request", None)
+    return set(getattr(request, "forbid_ledger_entries", None) or ())
+
+
+def extracted_impale_mods(texts: Iterable[str], extractions: float, forbidden: set[str] = frozenset()
+                          ) -> tuple[list[dict], str]:
+    """(mods, how) for "increased Damage if your Hits have Extracted Impale in the past 8 seconds"."""
+    value = sum(float(m.group(1)) for t in texts or () if (m := _WEAK_IMPALE.match(str(t).strip())))
+    up = min(1.0, max(extractions, 0.0) * PAST_8)
+    if value <= 0 or DAMAGE_LINES_ENTRY in forbidden:
+        return [], ""
+    return ([line("1% increased Damage", value * up)] if up > 0 else []), (
+        f"{value:g}% increased Damage {up:.0%} of the fight (Extracted Impale in the past 8 s: {extractions:.2f} a second)")
+
+
+def shade_weakness_hits(texts: Iterable[str], flow, metres: float, forbidden: set[str] = frozenset()
+                        ) -> list[tuple[str, float]]:
+    """[(how, Critical Weakness stacks a second)] from "Inflict N Critical Weakness on Enemies within M metres of Shades you
+    create". `flow`: build.shade_flow (Shades made a second, ...); `metres`: your distance to the boss."""
+    made = number(flow[0]) if flow and DAMAGE_LINES_ENTRY not in forbidden else 0.0
+    out = []
+    for t in texts or ():
+        if (m := SHADE_WEAKNESS.match(str(t).strip())) and made > 0 and metres <= float(m.group(2)):
+            out.append((f"{m.group(1)} on each Shade you create ({made:.3f} a second)", int(m.group(1)) * made))
+    return out

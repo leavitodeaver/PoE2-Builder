@@ -10045,6 +10045,9 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         other_how = "; ".join(p for p in (other_how, frozen_how) if p)
     # (R10 MODEL10: 1.0's per-Impale and per-Extraction tree lines at the build's own Impale flow)
     stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *r10_models10.impale_flow(row, others))
+    m7_impale, m7_impale_how = missing7.extracted_impale_mods(  # (MISSING7 10: Weak Points' second line)
+        texts, min(*r10_models10.impale_flow(row, others)), missing7.request_bans(build))
+    stack_mods, stack_how = stack_mods + m7_impale, "; ".join(p for p in (stack_how, m7_impale_how) if p)
     pinned_mods, pinned_how = r10_models10.impale_pinned_mods(texts, build)  # (R10 MODEL11: on Pinned targets)
     necrotic_mods, necrotic_how = r10_models10.impale_necrotic_mods(texts, build)  # (R10 MODEL12: per Necrotic Poison)
     if main is not None and main.name == r10_models10.GRAVEN_STAKES:  # (ITEMS12: r10_models10.GRAVEN_STAKES' note)
@@ -10607,6 +10610,9 @@ LIMIT_LINES = ((re.compile(r"^Skills have \+(\d+) to Limit$", re.I), ()),
                # (R10 MECHBC1, 1.0.0 line 231: Byrnabas "grants +1 to Limit of Storm Skills", the 1.0 text UNVERIFIED:
                # the note's wording read too)
                (re.compile(r"^\+(\d+) to (?:the )?Limit (?:of|for) Storm Skills$", re.I), ("Storm",)),
+               # (MISSING7 10: the coin "of Multiplying Squalls", one line an element; PoB reads none of the three)
+               *((re.compile(rf"^\+(\d+) to Limit for {element} Skills$", re.I), (element,))
+                 for element in ("Fire", "Cold", "Lightning")),
                (re.compile(r"^\+(\d+) to Limit for Elemental Skills$", re.I), ("Fire", "Cold", "Lightning")))
 LIMIT_SUPPORT_STATS = {"base_limit_+": (), "support_storm_skill_limit_+": ("Storm",)}
 LIMIT_DOUBLE_STAT = "skill_has_double_limit"
@@ -13653,6 +13659,10 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + jiquani_mods, hand_notes + jiquani_notes
         m7_mods, m7_notes = missing7.valued_exposure_model(  # (MISSING7 7: from the conditions, a round behind)
             [e["text"] for e in source_lines], getattr(build, "valued_exposure_up", None), forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        m7_mods, m7_notes = missing7.damage_lines_model(  # (MISSING7 10: Weak Points, Assassinate, six coin lines)
+            [e["text"] for e in source_lines], getattr(build, "m7_past8", None), getattr(build, "shades_alive", None),
+            forbidden)
         hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         if missing7.moves_only(e["text"] for e in source_lines):  # (MISSING7 3: missing7._MOVE_OTHERS_OFF)
             m7_mods, m7_notes = missing7.movement_only_model(
@@ -17809,6 +17819,10 @@ class Assumptions:
         from builder.preview import assassin as assassin_mark  # (R10 NEWS2, AUDIT69 A67-64: the Mark shares the cap)
 
         cw_hits += assassin_mark.mark_cw_hits(build, main, stats)
+        cw_hits += missing7.shade_weakness_hits(  # (MISSING7 10: the coin "of Enter the Dark")
+            texts, getattr(build, "shade_flow", None), models.number(build.call("getConfig")["input"].get("enemyDistance"))
+            / 10 or natural_distance(main_types, name or ""), forbidden) if any(
+                missing7.SHADE_WEAKNESS.match(t.strip()) for t in texts) else []
         if rules10.on() and main is not None:  # (R10 MECH147, 1.0.0 line 1171: Ambush -> Find Weakness)
             fw_row = models.main_copy(build.call("activeSkills", supportStats=[
                 models.FIND_WEAKNESS_STAT, models.FIND_WEAKNESS_STACKS_STAT])["skills"], main.name, main.group)  # (MECHR46)
@@ -21409,6 +21423,7 @@ class Assumptions:
         gemr5_sr_mods, gemr5_sr_notes = gemr5_sr.see_red(self.build, main)
         mods, notes = mods + gemr5_sr_mods, notes + gemr5_sr_notes
         mods = mods + gemr5_sr.bloodthirst_mods(self.build)  # (R10 GEMR5: Bloodthirst's Rage reaches PoB's damage)
+        mods = mods + missing7.own_rage_mods(self.build)  # (MISSING7 9: the skills' and weapons' own Rage on Hit)
         from builder.search import missing3  # (U23: "Warcries grant N Rage" on an item: that Rage reaches it too)
         mods = mods + missing3.warcry_rage_mods(texts, [s["name"] for s in skills],
                                                 getattr(getattr(self.build, "ctx", None), "gems", None) or {})

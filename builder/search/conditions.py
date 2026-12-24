@@ -5978,6 +5978,14 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
             own_lines, own_sum = own_lines + 1, own_sum + uses
             stats["_rage_own_events"] = min(1 / RAGE_HIT_EVERY, max(number(stats.get("_rage_own_events")), uses))
             how.append(f"{name} ({said}; {uses:.3f} gains/s)")
+    from builder.search import missing7  # (MISSING7 9: Rage I-III, Maul, Medved's Felling, "Grants N Rage on Hit")
+
+    own_rage, own_rage_events, own_rage_how = missing7.own_rage_gain(stats, own_hits, _rage_gain, RAGE_HIT_EVERY)
+    if own_rage_events > 0:  # (on the build's own hits: one gain a hit with the other own-hit lines, below)
+        gain, events = gain + own_rage, events + own_rage_events
+        own_lines, own_sum = own_lines + 1, own_sum + own_rage_events
+        stats["_rage_own_events"] = min(1 / RAGE_HIT_EVERY, max(number(stats.get("_rage_own_events")), own_rage_events))
+        how.extend(own_rage_how)
     for name, kept, amount, said in stats.get("_helbrym_rage") or ():  # (MECHC44: recovery.HELBRYMS_HIDE's note)
         if kept > 0 and amount > 0:
             gain, events = gain + kept * amount, events + kept
@@ -12982,24 +12990,25 @@ APPLIED_RECENTLY_FIELDS = tuple(dict.fromkeys(("IgniteChancePerHit", "ShockChanc
                                                *models.IMMOBILISE_FIELDS)))
 
 
-def applied_recently(stats: dict, ailment: str) -> tuple[float, str]:
-    """(share of the fight you applied `ailment` to the boss in the past 4 s, how); see the note above."""
+def applied_recently(stats: dict, ailment: str, window: float | None = None) -> tuple[float, str]:
+    """(share of the fight you applied `ailment` to the boss in the past 4 s, or `window` s, how); see the note above."""
+    window = RECENTLY if window is None else window  # (MISSING7 10: Weak Points' 8 s)
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
     if ailment == "Freeze":
         # (RAMP1, A45-32: a Freeze comes each time the buildup bar fills: evenly spaced, min(1, rate x 4 s); was random)
         rate = models.buildup_rate(stats, "Freeze")
-        share = fight_ramp.window_share([fight_ramp.Events(rate, True)], RECENTLY) if rate > 0 else 0.0
+        share = fight_ramp.window_share([fight_ramp.Events(rate, True)], window) if rate > 0 else 0.0
         return share, f"the boss Frozen {rate:.3f}/s by the main skill's buildup (each bar's fill: evenly spaced)"
     chance = _chill_per_hit(stats) if ailment == "Chill" else min(number(stats.get(f"{ailment}ChancePerHit")) / 100, 1.0)
     # (RAMP1, A45-32: evenly spaced hits, each applying with its chance: periodic_absent (MECH99), as the ailment boxes;
     # the count reading (1 - c)^(hits x 4) read a hitter under one hit a window as always covered at 100% (an
     # OVERCOUNT: one hit every 10 s read 100%, the game 40%); with several hits a window the two agree within a hair)
-    absent = main_absent(stats, chance, hits, RECENTLY) if chance > 0 and hits > 0 else 1.0
+    absent = main_absent(stats, chance, hits, window) if chance > 0 and hits > 0 else 1.0
     parts = [f"the main skill's {hits:.2f} hits/s x {chance:.0%}"] if chance > 0 and hits > 0 else []
     for name, h, c, _ in (stats.get("_ailment_others") or {}).get(ailment) or ():
         if h > 0 and c > 0:
-            absent *= periodic_absent(min(c, 1.0), h * RECENTLY)
+            absent *= periodic_absent(min(c, 1.0), h * window)
             parts.append(f"{name}'s {h:.2f} hits/s x {c:.0%}")
     ground = min(1.0, max(0.0, number(((stats.get("_ailment_ground") or {}).get(ailment) or (0.0,))[0])))
     if ground > 0:
@@ -21212,12 +21221,15 @@ class Conditions:
         beside = {n["name"] for g in groups_now if g.get("enabled") is not False for n in g.get("gems") or []
                   if n.get("enabled", True) and n["name"] != self.main_skill
                   and not (every.get(n["name"]) or {"support": True}).get("support")}
+        from builder.search import missing7 as missing7_rage  # (MISSING7 9: the skills' and weapons' own Rage on Hit)
+
         raw = self.build.call("activeSkills", levelStats=[self.main_skill, *sorted(beside)],
                               setStats=[CANNOT_BREAK],  # (PBEXPORT7: main_cannot_break, per stat set)
                               supportStats=[*DAZE_SKILL_STATS, *BREAK_STATS, BREAK_MORE_STAT, CANNOT_BREAK,
                                             MARK_BREAK_STAT, BRITTLE_BREAK_STAT, FINAL_BREAK_STAT,
                                             FINAL_BREAK_FLAT_10, PARRY_BREAK_10,  # (FIXUP4)
                                             PIN_BREAK_STAT,  # (R10 GEMR5: Breaking Pin, r10_gemr1.breaking_pin)
+                                            *missing7_rage.RAGE_STATS,  # (MISSING7 9: Rage I-III, Medved's Felling)
                                             MULTI_CHARGE_STAT,  # (MECHC46: the side skills' flag, GENERIC_HIT's note)
                                             models.CASCADES_PER_SIDE])  # (MECH124, A48-17: side_hits_a_use)
         gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174: the Armour Break supports Break no Armour)
@@ -21307,6 +21319,13 @@ class Conditions:
         for r in stats["_side_rows"]:  # (MECH127: its socket group, which its readers match by)
             if isinstance(r.get("index"), tuple):
                 r["index"], r["active"] = r["index"]
+        stats[missing7_rage.OWN_RAGE_KEY] = self.build.m7_own_rage = missing7_rage.own_rage_rows(
+            self.main_skill, main_entry(self.build, self.main_skill, raw["skills"]),
+            [e for e in raw["skills"] if e.get("name") in beside],
+            lambda name: (every.get(name) or {}).get("skillTypes"), texts, stats.get("_weapon_types") or (),
+            number(stats.get("MaximumRage")) or models.RAGE_MAXIMUM)
+        if stats[missing7_rage.OWN_RAGE_KEY] and number(stats.get("MaximumRage")) <= 0:
+            stats["MaximumRage"] = models.RAGE_MAXIMUM  # (PoB reports its 30 only with a "can gain Rage" line)
         # (MECH124, A48-11) the side minions' rows in the same shape, for side_chill_share only (side_minion_rows' note)
         stats["_side_minion_rows"] = side_hit_rows(minion_rows, minion_groups, hit_names, groups_all.get("mainSocketGroup"),
                                                    models.press_choices(self.build), threshold=number(
@@ -21961,6 +21980,7 @@ class Conditions:
         from builder.search import missing7 as m7_exposure  # (MISSING7 7: "Exposure on Hit, lowering ... by N%")
 
         self.build.valued_exposure_up = m7_exposure.valued_exposure_shares(texts, stats)
+        self.build.m7_past8 = m7_exposure.past8_events(texts, stats)  # (MISSING7 10: Weak Points, the coins' events)
         # (MECH90, for models.saitha_ignite_mods: the share of the fight the boss is Cursed / Pinned, from the boxes' own
         # models: a box found with no share is up all fight, one not found 0)
         self.build.enemy_shares = {
