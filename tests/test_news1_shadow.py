@@ -286,7 +286,7 @@ def test_grim_bargain_cloak_of_darkness_and_scrap_collector_are_spirit_buffs_wit
     assert stealth.cloak_guard(20, 1.0, 8.0) == (200, 0.5) and stealth.cloak_guard(0, 1.0, 8.0) == (0, 0)
     assert stealth.cloak_guard(20, 1.1, 2.0) == (pytest.approx(220), 1.0)
     assert traps.scrap_more() == pytest.approx(1 / (1 - 0.58 / 4))
-    assert "NOT given to PoB" in json.dumps(_row("Cloak of Darkness"))
+    assert "Assumptions.event_guards" in json.dumps(_row("Cloak of Darkness"))  # (MISSING3 U30: counted with the others)
 
 
 def test_scrap_collector_adds_ordnance_throws_past_a_trap_main_skills_cooldown_only():

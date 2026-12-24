@@ -148,6 +148,7 @@ def test_open_weakness_holds_45_percent_of_the_life_and_less_of_the_time():
     on, off = 1.5, 1.0
     assert on * (share + (1 - share) * ratio) == pytest.approx(1 / (0.45 / on + 0.55 / off))
     assert conditions.open_weakness_share(1.0) == pytest.approx(0.45)
+    assert conditions.open_weakness_share(1.0, 0.2) == pytest.approx(0.2)  # (MISSING3: Skewer's own Weaknesses alone)
     assert conditions._open_weakness(False)([], {}) == (0.0, "")
     far = {"_open_weakness": (0.35, "x"), "PresenceRadius": 40, "_distance_choice": (8.0, "standing back")}
     assert conditions._open_weakness(False)([], far)[0]

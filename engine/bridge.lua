@@ -2732,6 +2732,15 @@ local function pickStats(output, fields)
 			local env = build.calcsTab and build.calcsTab.mainEnv
 			value = modType and env and env.player and env.player.modDB and env.player.modDB:Sum(modType, kwCfg, name) or 0
 		end
+		if value == nil and field:match("^MainSkillSum:") then
+			-- (MISSING3, U19: Makoto's Perfect Draw) "MainSkillSum:<TYPE>:<Name>": the committed build's main skill's own total of
+			-- that mod, with its weapon's settings, so "increased Attack Speed" (flagged Attack) counts, unlike ModSum's
+			local modType, name = field:match("^MainSkillSum:(%u+):(.+)$")
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local skill = env and env.player and env.player.mainSkill
+			value = modType and skill and skill.skillModList
+				and skill.skillModList:Sum(modType, skill.weapon1Cfg or skill.skillCfg, name) or 0
+		end
 		if value == nil and (field == "EnemySelfBleedChance:Incision" or field == "EnemySelfBleedChance:Other") then
 			-- (POBA2B) the committed build's enemy "chance to be inflicted with Bleeding when Hit" (BASE SelfBleedChance),
 			-- split into Incision's stacks (CalcPerform 721, source "Incision", x Multiplier:IncisionStack) and the rest
@@ -5877,6 +5886,13 @@ function bridge.setNoUseAilments(env)
 	-- (BUILDTEST5; the manager's 9 Dec 07:30 / 12:41 order, SEARCHD12's POE2T17144) the same main is never used: its own
 	-- skill DoT goes too (DERIVED.owndot reads this mark at no use rate)
 	output.LedgerNoUse = 1
+	-- (MISSING3, AUDIT112's A67-584) nor does it cost anything a second: at Speed 0 PoB charges a skill with a Cooldown one
+	-- use a Cooldown (CalcOffence's PerSecondCost: Profane Ritual 12.56 Mana a second at 0 uses)
+	for _, pool in ipairs({ "Mana", "Life", "ES", "Rage" }) do
+		if num(output[pool .. "PerSecondCost"]) > 0 then
+			output[pool .. "PerSecondCost"] = 0
+		end
+	end
 	local enemyDB = env.enemyDB or (env.enemy and env.enemy.modDB)
 	local cut, damage = 0, 0
 	for _, ailment in ipairs(bridge.NO_USE_AILMENTS) do

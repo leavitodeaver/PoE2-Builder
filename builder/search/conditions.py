@@ -5546,7 +5546,12 @@ def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
                      "keyword, provisional): no Rage held (valour.py counts the Valour)")
     outcomes = [m for t in lines if (m := TIMELESS_OUTCOME.match(t))]
     if not outcomes:
-        return _rage_held(lines, stats)
+        found = _rage_held(lines, stats)
+        if not stats.get("_inner_rage"):
+            return found
+        from builder.search import missing3
+
+        return missing3.inner_rage_held(lines, stats, found, _rage_held)  # (A67-601)
     rest = [t for t in lines if not TIMELESS_OUTCOME.match(t)]
     by_gain: dict[str, list[float]] = {}
     names: dict[str, str] = {}
@@ -5854,6 +5859,8 @@ RAGE_SPRINT = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage per second while Sprinting
 def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict:
     """RAGE_BANK's note: {"timed": (bank.Timed, ...), "keeps": no inherent loss, "press": Rage pressed at the boss's first
     targetable moment, "press_how": str}."""
+    from builder.search import missing3
+
     timed = []
     if regen_total > 0:
         timed.append(bank.Timed(regen_total, None, f"{regen_total:.2f} Rage/s regenerated (PoB's total)"))
@@ -5867,11 +5874,12 @@ def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict
             timed.append(bank.Timed(float(m.group(1)), None, f"'{text.strip()}' sprinting in the walk-in "
                                                               f"({float(m.group(1)):g} Rage/s)", play=True))
     press, press_how = 0.0, []
-    cries = [(name, amount) for name, _uses, amount, _said in stats.get("_raging_cry") or () if number(amount) > 0]
+    cries = [(f"{name} use{missing3.cry_with(said)}", amount) for name, _uses, amount, said in
+             stats.get("_raging_cry") or () if number(amount) > 0]
     if cries:
         name, amount = max(cries, key=lambda c: c[1])
         press += amount
-        press_how.append(f"one {name} use with Raging Cry ({amount:g} Rage at the boss's Power)")
+        press_how.append(f"one {name} ({amount:g} Rage at the boss's Power)")
     for text in lines:
         if m := RAGE_FLASK_USE.match(text.strip()):
             press += float(m.group(1))
@@ -5926,6 +5934,8 @@ def slow_gains(gain: float, gap: float, pause: float, rate: float, most: float, 
 
 
 def _rage_held_once(lines: list[str], stats: dict) -> tuple:
+    from builder.search import missing3
+
     stats["_rage_max_reaches"] = None  # (MECHC47: (reaches of the maximum a second, how), RAGE_MAX_CHARGE's note)
     stats["_rage_spent_real"] = None  # (MECHC47: (Rage spent a second, how), DRUIDIC_PROWESS's note)
     stats["_rage_paid"] = None  # (MECHC48, for MECHB49: {"share", "asked", "paid"}, the spenders' Rage really paid)
@@ -5951,8 +5961,9 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         how.append(f"{regen_total:.2f} Rage/s regenerated (PoB's total, with its increases)")
     for name, uses, amount, said in stats.get("_raging_cry") or ():  # (MECHC43: Raging Cry, RAGING_CRY_STAT's note)
         gain, events = gain + uses * amount, events + uses
-        how.append(f"{name} with Raging Cry ({amount:g} Rage a use, {said}; {uses:.3f} uses/s)")
-    for name, uses, amount, said in stats.get("_roar_rage") or ():  # (MECHC87: ROAR_RAGE's note)
+        how.append(f"{name}{missing3.cry_with(said)} ({amount:g} Rage a use, {said}; {uses:.3f} uses/s)")
+    for name, uses, amount, said in (*(stats.get("_roar_rage") or ()),  # (MECHC87: ROAR_RAGE's note)
+                                     *(stats.get("_inner_rage") or ())):  # (MISSING3 U24: Inner Rage's Ambushes)
         top = number(stats.get("MaximumRage"))
         kept = min(amount, top) if top > 0 else amount  # (a roar past the maximum wastes the rest)
         gain, events = gain + uses * kept, events + uses
@@ -13352,11 +13363,12 @@ OPEN_WEAKNESS_LIFE = 0.45  # (KeywordPopups RevealWeakness)
 OPEN_WEAKNESS_VARS = ("conditionEnemyHasOpenWeakness", "conditionOpenWeaknessEnemyPresence")
 
 
-def open_weakness_share(ratio: float) -> float:
-    """Share of the fight's time the boss has an Open Weakness, `ratio` = DPS without it / with it."""
+def open_weakness_share(ratio: float, life: float = OPEN_WEAKNESS_LIFE) -> float:
+    """Share of the fight's time the boss has an Open Weakness, `ratio` = DPS without it / with it; `life` (MISSING3): the
+    share of its Life inside the Weaknesses."""
     ratio = min(max(ratio, 0.0), 1.0)
-    inside = OPEN_WEAKNESS_LIFE * ratio
-    return inside / (inside + 1.0 - OPEN_WEAKNESS_LIFE) if inside > 0 else 0.0
+    inside = life * ratio
+    return inside / (inside + 1.0 - life) if inside > 0 else 0.0
 
 
 OPEN_WEAKNESS_MORE = re.compile(r"^(\d+(?:\.\d+)?)% more damage against (?:enemies|targets) with an Open Weakness$", re.I)
@@ -17986,15 +17998,19 @@ class Conditions:
                                         "Supported Skills'; its 0.5 stats carry none; MEDIUM, RE-CHECK)")
         return 0.0, ""
 
-    def _raging_cry(self, power: float) -> list[tuple[str, float, float, str]]:
+    def _raging_cry(self, power: float, line: float = 0.0, warcries=frozenset()) -> list[tuple[str, float, float, str]]:
         """[(Warcry, uses a second, Rage a use, how)] for each enabled skill a Raging Cry supports (RAGING_CRY_STAT's
-        note)."""
+        note). (MISSING3 U23) `line`: the Rage per 5 Power your items' "Warcries grant N Rage" gives each of `warcries`."""
+        from builder.search import missing3
+
         raw = self.build.call("activeSkills", supportStats=[RAGING_CRY_STAT, models.ECHO_POWER_STAT,
                                                             ECHO_TIMES_STAT])["skills"]
-        found = [(s["name"], number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)),
+        found = [(s["name"], (number((s.get("supportStats") or {}).get(RAGING_CRY_STAT))
+                              + (line if s["name"] in warcries else 0.0)),
                   number((s.get("supportStats") or {}).get(models.ECHO_POWER_STAT)),
                   number((s.get("supportStats") or {}).get(ECHO_TIMES_STAT))) for s in raw
-                 if not s.get("disabled") and number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)) > 0]
+                 if not s.get("disabled") and (number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)) > 0
+                                               or line > 0 and s["name"] in warcries)]
         if not found:
             return []
         uses = self._group_uses(self.build.call("groups")["groups"], {n for n, *_ in found})
@@ -18003,7 +18019,9 @@ class Conditions:
             counted = power * max(0.0, 1 + less / 100) if less < 0 else power
             amount = per * math.floor(counted / RAGING_CRY_STEP + 1e-9)
             unrounded = per * counted / RAGING_CRY_STEP
-            said = (f"{per:g} per 5 of {counted:g} Power" + (f" (Echoing Cry's {-less:g}% less Power: {power:g} -> "
+            said = (f"{per:g} per 5 of {counted:g} Power"
+                    + (f" ({line:g} {missing3.WARCRY_RAGE_SAID})" if line > 0 and name in warcries else "")
+                    + (f" (Echoing Cry's {-less:g}% less Power: {power:g} -> "
                                                               f"{counted:g})" if less < 0 else "")
                     + ", whole steps (RESEARCH34 R34-2, MEDIUM)"
                     + (f"; row, unrounded: {unrounded:g} a use" if abs(unrounded - amount) > 1e-9 else "")
@@ -18891,9 +18909,12 @@ class Conditions:
         rates = {r.get("index"): r for r in self.build.call("useRates", indices=sorted(set(where.values())))["rates"]} \
             if where else {}
         shares = []
+        from builder.search import missing3
+
         texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]  # (the Glory lines, MECHC13)
         stats = {**stats, "_main_share": self._main_share(),  # (MECHC45: the main skill's hits at its share of the fight)
-                 **boss_in_presence(self.build, texts)}  # (MECHC50: the Presence Glory line)
+                 **boss_in_presence(self.build, texts),  # (MECHC50: the Presence Glory line)
+                 **missing3.glory_warcries(self.build, texts)}  # (MISSING3 U22: Glory when you Warcry)
         # (MECHC55 / MECHC56: models.GLORY_ROWS' note) the build's other skills' hits, by PoB's attack flag (a
         # weapon-granted Quarterstaff Strike has no gem entry) and the Combo builder's Strikes: the one reader every
         # Glory skill's readers share (glory_feed)
@@ -18999,12 +19020,15 @@ class Conditions:
                                flask=r10_models10.mana_flask_infusions(  # (R10 MODEL11: 1.0's Mana Flask Infusions)
                                    self.build, [line["text"] for line in lines]))
 
-    def _open_weakness(self, texts: list[str]) -> tuple[float, str]:
+    def _open_weakness(self, texts: list[str], life: float = OPEN_WEAKNESS_LIFE, life_how: str = "",
+                       inherent: float = 0.0) -> tuple[float, str]:
         """(share of the fight's time the boss has an Open Weakness, how): open_weakness_share of PoB's Full DPS with
         both Open Weakness boxes off over on (probed, the boxes put back after). Where a ledger stand-in counts the
         "N% more damage against enemies with an Open Weakness" line instead of PoB's parse (COV33's pob_wrong entry drops
         the parse and adds the MORE at this share), the box doesn't move it, so its N% is put back into the DPS inside:
-        PoB counting it is told by a third probe, the damage box alone off (the line is the box's only reader)."""
+        PoB counting it is told by a third probe, the damage box alone off (the line is the box's only reader).
+        (MISSING3) `life`, `life_how`: the share of its Life inside the Weaknesses where Skewer inflicts some; `inherent`: 1.0's
+        own 20% more against an Open Weakness, which PoB's boxes don't move, put back into the DPS inside too."""
         before = self.build.call("getConfig")["input"]
         saved = {var: before.get(var) for var in OPEN_WEAKNESS_VARS}
         more = sum(float(m.group(1)) for t in texts if (m := OPEN_WEAKNESS_MORE.match(t.strip()))) / 100.0
@@ -19024,8 +19048,9 @@ class Conditions:
         stand_in = more > 0 and bare > 0 and on / bare < 1.0 + more / 2.0
         if stand_in:
             ratio /= 1.0 + more
-        share = open_weakness_share(ratio)
-        return share, (f"its Open Weakness segments are {OPEN_WEAKNESS_LIFE:.0%} of its Life; Full DPS {on:,.0f} in them"
+        ratio /= 1.0 + inherent
+        share = open_weakness_share(ratio, life)
+        return share, (f"its Open Weakness segments are {life:.0%} of its Life{life_how}; Full DPS {on:,.0f} in them"
                        + (f" x {1 + more:g} (the {more:.0%} more a ledger stand-in counts)" if stand_in else "")
                        + f", {off:,.0f} outside, so {share:.0%} of the fight's time")
 
@@ -19237,6 +19262,10 @@ class Conditions:
         volley_how = ""
         if EMBER_FUSILLADE in uses and uses[EMBER_FUSILLADE] > 0:  # (MECHC29, K2-11: one Infusion per Fusillade)
             uses[EMBER_FUSILLADE], volley_how = self._fusillades(uses[EMBER_FUSILLADE])
+        from builder.search import missing3
+
+        for shard in set(uses) & set(missing3.SHARDS):  # (MISSING3: one Infusion an impact, not a cast)
+            uses[shard] = missing3.shard_impacts(uses[shard], 1.0, self._skill_duration(shard) or missing3.SHARDS[shard])
         if INCINERATE in uses and uses[INCINERATE] > 0:  # (COV76, R101-78: one consume check a sustain step)
             uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
         if CANDLEMAKER in uses and uses[CANDLEMAKER] > 0:  # (GEMR33: one Infusion an 8 s of channelling)
@@ -20940,7 +20969,10 @@ class Conditions:
             stats["_combo_on_use"] = self._combo_on_use(main_gems)
         if any("Warcry" in (types or ()) for types in gem_types.values()):  # (MECHC43: RAGING_CRY_STAT's note; any
             # Warcry, so a carrier other than Raging Cry counts too: its exclusivity is UNVERIFIED beyond the game files)
-            stats["_raging_cry"] = self._raging_cry(models.power_of(stats))
+            from builder.search import missing3  # (U23: "Warcries grant N Rage per 5 Power" on an item)
+
+            stats["_raging_cry"] = self._raging_cry(models.power_of(stats), missing3.warcry_rage(texts),
+                                                    {n for n, types in gem_types.items() if "Warcry" in (types or ())})
         from builder.search import r10_models10  # (R10 MODEL11: the Rage line's Blades, RAGE_WHILE_BLADE's note)
 
         if any(r10_models10.RAGE_WHILE_BLADE.match(t.strip()) for t in texts):
@@ -20969,6 +21001,12 @@ class Conditions:
         stats[RAGE_DARKNESS_KEY] = getattr(self.build, "darkness_flow", None)  # (MISSING1 O6: a round behind)
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
+            if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
+                stats["MaximumRage"] = models.RAGE_MAXIMUM
+        from builder.search import missing3 as missing3_rage  # (MISSING3 U24: Inner Rage's Rage from consumed Darkness)
+        if inner := missing3_rage.inner_rage(self.build, self.main_skill, main_gems):
+            stats["_inner_rage"] = inner
+            stats["_inner_rage_entry"] = (*self.build.darkness_spent, 0.0)[2]  # (A67-601)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
                 stats["MaximumRage"] = models.RAGE_MAXIMUM
         from builder.search import r10_gemr1 as gemr5_bt  # (R10 GEMR5: Bloodthirst's Rage on hits vs the Bleeding boss)
@@ -21052,8 +21090,16 @@ class Conditions:
         if parse8_lines.has_flame_lines(texts):
             stats[parse8_lines.FLAME_KEY] = self._sacrificial_flames(stats)
             self.build.sacrificial_flame = stats[parse8_lines.FLAME_KEY]  # (for Assumptions: the Extra Fire line)
-        if any(REVEAL_WEAKNESS.match(t.strip()) for t in texts):  # (MECH78, MC-1: its share of the fight's time)
-            stats["_open_weakness"] = self._open_weakness(texts)
+        from builder.search import missing3  # (U31: Skewer inflicts Weaknesses; each Open one is 20% more damage)
+
+        revealed = any(REVEAL_WEAKNESS.match(t.strip()) for t in texts)  # (MECH78, MC-1: its share of the fight's time)
+        inflicted, inflicted_how = 0.0, ""
+        if rules10.on() and missing3.SKEWER in gem_types:
+            inflicted, inflicted_how = missing3.skewer_weakness(self.build, self.main_skill, stats, self._daze_fight_seconds())
+        if revealed or inflicted > 0:
+            stats["_open_weakness"] = self._open_weakness(
+                texts, 1 - (1 - (OPEN_WEAKNESS_LIFE if revealed else 0.0)) * (1 - inflicted),
+                f" ({inflicted_how})" if inflicted_how else "", missing3.open_weakness_bonus() / 100)
         if self._full_life_readers(texts, gem_types):  # (MECH97: the boss on Full Life while its shield goes)
             stats[FULL_LIFE_ENTRIES_KEY] = full_life_entries(bosses.of({"_boss": getattr(getattr(getattr(
                 self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}).name)  # (PARSE8, R116 C2)

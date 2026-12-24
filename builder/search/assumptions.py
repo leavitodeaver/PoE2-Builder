@@ -2868,6 +2868,34 @@ def group_uses(build: Build, gem: str) -> tuple[float, str] | None:
     return uses, how
 
 
+def projectile_sides(build: Build, main: models.Skill) -> list[tuple[str, float]]:
+    """(A67-603) [(skill, uses a second)] of the Projectile Attacks in the enabled groups beside the main one."""
+    out = []
+    for g in build.call("groups")["groups"]:
+        if g.get("enabled") is False or g.get("index") == main.group:
+            continue
+        for n in g.get("gems") or []:
+            if n.get("enabled", True) and {"Projectile", "Attack"} <= set(skill_types_of(build.ctx, n["name"])):
+                out.append((n["name"], (group_uses(build, n["name"]) or (0.0, ""))[0]))
+    return out
+
+
+def missing3_sides(build: Build, main: models.Skill) -> list[tuple[str, list[str], float]]:
+    """(MISSING3 U45) [(skill, its supports, uses a second)] of the enabled groups beside the main one that Punch Through
+    supports (missing3.punch_through)."""
+    from builder.search import missing3
+
+    out = []
+    gems = getattr(build.ctx, "all_gems", None) or getattr(build.ctx, "gems", None) or {}
+    for g in build.call("groups")["groups"]:
+        held = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+        if g.get("enabled") is False or g.get("index") == main.group or missing3.PUNCH_THROUGH not in held:
+            continue
+        supports = [n for n in held if (gems.get(n) or {}).get("support")]
+        out += [(n, supports, (group_uses(build, n) or (0.0, ""))[0]) for n in held if n not in supports][:1]
+    return out
+
+
 def temporal_rift_uses(build: Build) -> tuple[float, str] | None:
     """(Temporal Rift's uses a second, how), None without it: its group's rate (on its cooldown, else the search's chosen
     press rate, else 0). Phased Form's clearing (phased_form_kept) and the pools' reset (recovery.rift_income, MECHC29)."""
@@ -5795,7 +5823,9 @@ def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dic
     fragment = (number(rows[0].get("TotalDPS")) / number(rows[0].get("speed"))
                 if rows and number(rows[0].get("speed")) > 0 else 0.0)
     from builder.search import r10_patch101  # (MECHR67: 1.0.1's Scattered Fragments, its 5 thrown out to 9 m)
-    ita_wide, ita_wide_how = r10_patch101.made_at_the_boss(build, group, rows[0] if rows else None, 5.0, (0.1, 2.5), 1.8)
+    from builder.search import missing3  # (MISSING3: the throw from the export: 3.5 m on 1.0.0, 2.5 from 1.0.1)
+    ita_wide, ita_wide_how = r10_patch101.made_at_the_boss(build, group, rows[0] if rows else None, 5.0,
+                                                           missing3.throw(models.ICE_TIPPED), 1.8)
     fragment *= ita_wide
     bursts, bursts_how = models.ice_tipped_bursts(empowered, empowers)  # (R10 MECHBB1: line 892)
     bursts_how += ita_wide_how
@@ -7728,8 +7758,12 @@ def shred_fragments(build: Build, main: models.Skill | None, cut=None) -> tuple[
         hits, _ = _skill_hits(build, group, src, press)
         speed = models.number(row.get("speed"))
         fragment = models.number(row.get("TotalDPS")) / speed if speed > 0 else 0.0
+        from builder.search import missing3  # (MISSING3: Scattered Fragments throws them out to 9 m)
+        shred_wide, shred_wide_how = missing3.shred_spread(build, group, row)
+        fragment *= shred_wide
         pob = own if in_full else 0.0
-        dps, these = models.shred_fragments_model(hits, up.get("Freeze", 0.0), fragment, pob, up_how, in_full)
+        dps, these = models.shred_fragments_model(hits, up.get("Freeze", 0.0), fragment, pob, up_how + shred_wide_how,
+                                                  in_full)
         press_add(build, group, models.SHRED, press, "ShredFragments",
                   lambda f, h=hits, fr=fragment, p=pob, i=in_full: models.shred_fragments_model(
                       h * f, up.get("Freeze", 0.0), fr, p, up_how, i)[0], main_index)
@@ -8786,7 +8820,8 @@ def ready_entries_granted(build: Build, main: models.Skill | None, stats: dict) 
 #     takes those off what the side skills get; otherwise the main is never Readied and the side skills get them all.
 #     Tear Through Reality (its Readied use slashes the Tear instead of dashing) gains when that is worth more DPS an entry than
 #     the side channel's (both measured by their own models, a resolve behind); any other main when a Readied line or Cleaving
-#     Stance does something for it. Main first even where the side skill would gain more (the lower reading, named).
+#     Stance does something for it. (MISSING3) A side channel that gains more an entry than the main's Readied lines can be
+#     worth at most (missing3.readied_worth) gets them; a Cleaving Stance main keeps them (its worth isn't read: named).
 # POE2_STANCE_ONCE=0: as before.
 def stance_once() -> bool:
     return os.environ.get("POE2_STANCE_ONCE", "1") != "0"
@@ -8838,6 +8873,16 @@ def stance_for_main(build: Build, main: models.Skill | None, stats: dict) -> tup
         gains = bool(mechr1.cleaving_supported(build, r10_models10.READY_ENTERS)) or bool(r10_models10.readied_mods(
             r10_models10.build_lines(build), main.name, 1.0, 1.0, "", sword="sword" in {str(t).lower() for t in tags})[0])
         why = "no Readied line does anything for it"
+        if gains and number(side) > 0 and not mechr1.cleaving_supported(build, r10_models10.READY_ENTERS):
+            # (MISSING3, AUDIT112's A67-584, an UNDERCOUNT) the side channel's entries, where even the most its Readied lines
+            # can be worth to the main skill is less
+            from builder.search import missing3
+
+            most = missing3.readied_worth(
+                r10_models10.build_lines(build), "sword" in {str(t).lower() for t in tags},
+                per_second({**stats, **build.call("stats", fields=list(LIVING_BOMB_FIELDS))}), number(stats.get("Speed")))
+            if most < number(side):
+                gains, why = False, f"its Readied lines are worth at most {most:+,.0f} DPS per entry a second"
     if gains:
         return enter, ""
     return {}, (f"{', '.join(f'{n} {v:.3f}/s ({h})' for n, (v, h) in enter.items())}, but none of these entries is used for "
@@ -9887,7 +9932,9 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     choices = models.press_choices(build)
     others = minion_impale_sources(build)  # (COV80: a minion's innate Impales, Extracted by your Attack hits)
     groups = [g for g in build.groups() if g["enabled"] and g["index"] != main_index]
-    # (MECHR67; models.QP_TICK_10's note) Queen's Procession: its bouts' hits a second, whether it sprints, whether it Impales
+    from builder.search import missing3
+    # (MECHR67; models.QP_TICK_10's note) Queen's Procession: its bouts' hits a second, whether it sprints, whether it Impales,
+    # the share of the fight they take
     swarm_bout, swarm_row, swarm_gain = getattr(build, "queens_procession_bout", None), None, 0.0
     # (another group's rows only where something Impales: the main skill, a line naming Impale, or an Impaling gem)
     wanted = bool(swarm_bout and swarm_bout[2]) or (models.impale_parts(row)["inflict"] > 0 or any("impale" in t.lower() for t in texts) or bool(others)
@@ -9945,8 +9992,11 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
                 others.append(screams)
     if swarm_row is not None and swarm_bout:
         with_swarm = [*others, (models.QUEENS_PROCESSION, swarm_bout[0], swarm_row)]
-        swarm_gain = max(models.impale_others(row, with_swarm)[0] - models.impale_others(row, others)[0], 0.0)
-        others = with_swarm if swarm_bout[1] else others
+        # (MISSING3, an OVERCOUNT: AUDIT112's leftover) the main skill neither hits nor Extracts while you sprint
+        running = missing3.main_beside_sprint(row, swarm_bout[3] if len(swarm_bout) > 3 else 0.0)
+        swarm_gain = models.impale_others(running, with_swarm)[0] - models.impale_others(row, others)[0]
+        if swarm_bout[1]:
+            others, row = with_swarm, running
     build.queens_procession_impales = swarm_gain  # (queens_procession_built's choice reads it a pass later)
     other, other_how = models.impale_others(row, others) if others else (0.0, "")
     if number(row.get(models.IMPALE_FROZEN_FIELD)) > 0:  # (PARSE10: "Impale Frozen Enemies N times", models.impale_frozen)
@@ -14153,6 +14203,7 @@ class Assumptions:
             for g in (build.main_group() or {}).get("gems") or [])
         count_mods, count_notes = models.hazard_count_model(main, stats, delayed)  # (MECHB33: a use's hazards on the boss)
         hand_mods, hand_notes = hand_mods + count_mods, hand_notes + count_notes
+        hit_cut(build, [m for m in count_mods if models.HIT_CUT_PER_USE in m], main.name if main else None)  # (MISSING3)
         priming_mods, priming_notes = models.priming_model(  # (MECHR20: Pefected Priming, the build's armed time)
             main, stats, [e["text"] for e in source_lines], delayed)
         hand_mods, hand_notes = hand_mods + priming_mods, hand_notes + priming_notes
@@ -14352,6 +14403,31 @@ class Assumptions:
                 [e["text"] for e in source_lines], kb_stats, kb_level, push_rate=kb_rate)
             hand_mods, hand_notes = hand_mods + kb_mods, hand_notes + kb_notes
             hit_cut(build, kb_mods, main.name)
+        punch_sides = missing3_sides(build, main) if main is not None else []  # (MISSING3 U45: Punch Through)
+        if punch_sides:
+            from builder.search import missing3
+
+            punch_stats = {**build.call("stats", fields=["Speed", "HitChance"]), "_main_share": main_time_share(build, main)}
+            punch_mods, punch_notes = missing3.punch_through(
+                main.name, skill_types_of(build.ctx, main.name), models.hits_per_second(models.at_main_share(punch_stats)),
+                punch_sides, [e["text"] for e in source_lines], forbidden)
+            hand_mods, hand_notes = hand_mods + punch_mods, hand_notes + punch_notes
+        if main is not None and (group or {}).get("gems") and "model-missing3-punch-through" not in forbidden and any(
+                g["name"] == "Punch Through" and g.get("enabled", True) for g in group["gems"]):  # (A67-603)
+            from builder.search import missing3 as punch_rules
+
+            push_stats = {**build.call("stats", fields=["Speed", "HitChance"]), "_main_share": main_time_share(build, main)}
+            push_mods, push_notes = punch_rules.punch_through_main(
+                main.name, skill_types_of(build.ctx, main.name), [g["name"] for g in group["gems"] if g.get("enabled", True)],
+                models.hits_per_second(models.at_main_share(push_stats)), projectile_sides(build, main),
+                [e["text"] for e in source_lines])
+            hand_mods, hand_notes = hand_mods + push_mods, hand_notes + push_notes
+        if main is not None and main.name == "Perfect Draw" and "model-missing3-perfect-draw" not in forbidden:  # (MISSING3 U19)
+            from builder.search import missing3 as draw_rules
+
+            speed_inc = models.number(build.call("stats", fields=[draw_rules.MAIN_SPEED_INC]).get(draw_rules.MAIN_SPEED_INC))
+            draw_mods, draw_notes = draw_rules.perfect_draw(main.name, main.stat_set, speed_inc)
+            hand_mods, hand_notes = hand_mods + draw_mods, hand_notes + draw_notes
         if main is not None and main.name == models.MOLTEN_BLAST:  # (COV78, R101-81: its dual-wield rows; PoB's headline)
             dual = bool(build.call("stats", fields=["Flag:Condition:DualWielding"]).get("Flag:Condition:DualWielding"))
             hand_notes = hand_notes + models.molten_blast_dual_note(main, dual)
@@ -14686,6 +14762,9 @@ class Assumptions:
                 spite_adds = (spite_map[0], 1.0, spite_map[2])
                 spite_life = (spite_map[1], "an average map monster")
                 spite_cold = packs_mod.enemy_resist(build, "cold", spite_cold)
+            from builder.search import missing3  # (MISSING3: Scattered Fragments throws them out to 9 m)
+            spite_wide, spite_wide_how = missing3.spite_spread(build)
+            spite_adds = (spite_adds[0] * spite_wide, spite_adds[1], f"{spite_adds[2]}{spite_wide_how}")
             hand_notes = hand_notes + models.frozen_spite_model(spite_adds[0], spite_life[0], spite_frozen,
                                                                 f"{spite_adds[2]}; {spite_life[1]}", spite_cold)
             # (COV76 A67-45: the headline is scored, a damage source of its own beside PoB's)
@@ -16660,6 +16739,11 @@ class Assumptions:
             for t_back in back_mods:
                 t_back["scale"] = t_back["scale"] * tornado_keep
         hand_mods, hand_notes = hand_mods + tornado_mods, hand_notes + tornado_notes
+        from builder.search import missing3 as vortex_rules  # (MISSING3, U32)
+
+        if not tornado_mods and vortex_rules.VORTEX_TAG not in forbidden:  # (an arrow goes into one or the other)
+            vortex_mods, vortex_notes = vortex_rules.vortex_copies(self, found, main, stats, *tornado_back)
+            hand_mods, hand_notes = hand_mods + vortex_mods, hand_notes + vortex_notes
         if main is not None and main.name == models.FREEZING_SALVO:  # (MECH-B, MECHB18: its Seals and extra projectiles)
             raw = build.call("activeSkills", levelStats=[models.FREEZING_SALVO])["skills"]
             level = next((s.get("levelStats") or {} for s in raw if s["name"] == models.FREEZING_SALVO and s.get("levelStats")), {})
@@ -16675,7 +16759,9 @@ class Assumptions:
         mirage_mods, mirage_notes, mirage_groups = models.mirage_model(
             found, main, {g["name"]: (g["level"], g.get("quality") or 0) for grp in build.groups() for g in grp["gems"]
                           if g.get("level")}, rolling=any(s.name == "Cast on Dodge" for s in found),
-            shots=mirage_shots[:3] if mirage_shots else None, free_shot=mirage_shots[3] if mirage_shots else None)
+            shots=mirage_shots[:3] if mirage_shots else None, free_shot=mirage_shots[3] if mirage_shots else None,
+            free_time=mirage_shots[4] if mirage_shots and getattr(getattr(build.ctx, "request", None), "max_buttons", None)
+            is None else None)  # (MISSING3: one more button)
         hand_mods, hand_notes = hand_mods + mirage_mods, hand_notes + mirage_notes
         hollow_mods, hollow_notes = models.hollow_model(found, stats, [e["text"] for e in source_lines], main,
                                                         conditions_mod.inhibited_skills(build.groups()))  # (MECHB51)
@@ -17815,6 +17901,8 @@ class Assumptions:
             from builder.preview.stealth import ambush_model, darkness_flow  # (PREVIEW2: only with the 1.0 switch on)
 
             build.ambush_share = (0.0, "")  # (MECHR1: ambush_model sets the main skill's Ambush share)
+            build.cloak_guard = None  # (MISSING3 U30: ambush_model sets Cloak of Darkness's Guard an Ambush)
+            build.darkness_spent = None  # (MISSING3 U24: and the Darkness its Ambushes consume, for Inner Rage)
             build.ambush_hit = None  # (MECHR2, AUDIT98 404u NIT: not last pass's on ambush_model's early returns)
             ambush_stats = {**stats, **build.call("stats", fields=["Speed", "HitChance"])}
             if getattr(build, "objective", None) is not None:
@@ -21242,6 +21330,17 @@ class Assumptions:
         gemr5_sr_mods, gemr5_sr_notes = gemr5_sr.see_red(self.build, main)
         mods, notes = mods + gemr5_sr_mods, notes + gemr5_sr_notes
         mods = mods + gemr5_sr.bloodthirst_mods(self.build)  # (R10 GEMR5: Bloodthirst's Rage reaches PoB's damage)
+        from builder.search import missing3  # (U23: "Warcries grant N Rage" on an item: that Rage reaches it too)
+        mods = mods + missing3.warcry_rage_mods(texts, [s.name for s in skills], getattr(self.build.ctx, "gems", None) or {})
+        mods = mods + missing3.inner_rage_mods(self.build, main, [g["name"] for g in (self.build.main_group() or {}).get("gems") or []
+                                                                  if g.get("enabled", True)])  # (U24: Inner Rage)
+        shroud_mods, shroud_notes = missing3.storm_buff(*(getattr(self.build, "storm_inside", None) or (0.0, "")))  # (U44)
+        mods, notes = mods + shroud_mods, notes + shroud_notes
+        weak_mods, weak_notes = missing3.open_weakness_damage(*conditions_mod.open_weakness_up(self.build))  # (U31)
+        mods, notes = mods + weak_mods, notes + weak_notes
+        if any(missing3.LIFE_PER_CHARM.match(t.strip()) for t in texts):  # (U40: Elevore)
+            charm_mods, charm_notes = missing3.life_per_charm(self.build.call("sourceLines")["lines"])
+            mods, notes = mods + charm_mods, notes + charm_notes
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         from builder.search import r10_mechc2  # (R10 MECHCB2 block: Blood Reservoir, 1.0.0 line 749; after the income)
@@ -22800,6 +22899,43 @@ class Assumptions:
                 f"{pct / 100 * es:,.0f} Guard; on full: "
                 "none); the cap 200% of " + ("maximum Energy Shield (its own line)" if on_es else "maximum Life"),
                 True, expiry, share=below))
+        return out + self.stance_and_cloak_guards(groups, main, stats, present, texts, guard_pool, life, expiry, boss)
+
+    def stance_and_cloak_guards(self, groups: list[dict], main: str | None, stats: dict, present: dict, texts: list[str],
+                                guard_pool: float, life: float, expiry: float, boss: str | None = None
+                                ) -> list[tuple[float, float, dict]]:
+        """(MISSING3 U21, U29, U30) event_guards' rows for Defensive Stance (each entry to Ready Stance with a supported skill,
+        at what the build gets of it: entering_uses), Stone Ward (the Physical damage the build's reduction prevents) and
+        Cloak of Darkness (each Ambush's Darkness: stealth.ambush_model)."""
+        from types import SimpleNamespace
+
+        from builder.search import missing3, recovery
+
+        out = []
+        for name, level in missing3.defensive_stances(groups, r10_models10.READY_ENTERS):
+            uses, how = entering_uses(self.build, SimpleNamespace(name=main) if main else None, stats, name)
+            amount, seconds, said = missing3.defensive_guard(level, life)
+            out.append(recovery.event_guard(
+                f"{missing3.DEFENSIVE_STANCE} ({name})", amount, uses, seconds, texts, guard_pool,
+                f"{said} each time {name} enters Ready Stance ({how or 'not used'}; an entry while the stance is already up "
+                "taken as one, UNVERIFIED)", True, expiry))
+        if missing3.STONE_WARD in present:  # (U21: Titanrot Cataphract)
+            from builder.search import boss_hits
+
+            hit = {**stats, **self.build.call("stats", fields=["PhysicalEnemyDamage", "PhysicalDamageReduction"]), "_boss": boss}
+            landed = boss_hits.land_share(hit) / (number(hit.get("enemySkillTime")) or 0.7)
+            prevented = (number(hit.get("PhysicalEnemyDamage")) * min(max(number(hit.get("PhysicalDamageReduction")), 0.0), 100)
+                         / 100 * boss_hits.type_shares(boss_hits.boss_name(hit)).get("Physical", 0.0) * landed)
+            own = next((s.get("levelStats") or {} for s in self.build.call(
+                "activeSkills", levelStats=[missing3.STONE_WARD])["skills"]
+                if s.get("name") == missing3.STONE_WARD and not s.get("disabled")), {})
+            amount, rate, seconds, how = missing3.stone_ward(prevented, number(own.get(missing3.STONE_PCT)),
+                                                             number(own.get(missing3.STONE_CAP)))
+            out.append(recovery.event_guard(missing3.STONE_WARD, amount, rate, seconds, texts, guard_pool, how, True, expiry))
+        cloak = getattr(self.build, "cloak_guard", None)
+        if cloak and "Cloak of Darkness" in present:
+            amount, rate, seconds, how = cloak
+            out.append(recovery.event_guard("Cloak of Darkness", amount, rate, seconds, texts, guard_pool, how, True, expiry))
         return out
 
     def cull_income(self, income, stats: dict, present: dict) -> list[dict]:
@@ -24658,9 +24794,9 @@ class Assumptions:
                                               impales=number(getattr(self.build, "queens_procession_impales", 0.0))
                                               if inflicts else 0.0)
         added = number(rows[0].pop("added", 0.0)) if rows else 0.0
-        bout = rows[0].pop("bout", None) if rows else None
+        bout, sprint = (rows[0].pop("bout", None), rows[0].pop("sprint", 0.0)) if rows else (None, 0.0)
         if bout:
-            self.build.queens_procession_bout = (*bout, inflicts)  # (assumptions.impale's next pass)
+            self.build.queens_procession_bout = (*bout, inflicts, sprint)  # (assumptions.impale's next pass)
         if added != 0:  # (below 0: the swarm hits for less than the main skill, its Impales more than pay it back)
             self.grant_mods = list(getattr(self, "grant_mods", []) or []) + [models.added_input("QueensProcession", added)]
         return rows
@@ -26435,9 +26571,12 @@ class Assumptions:
         return out
 
     def glory_presence(self, texts: list[str]) -> dict:
-        """(MECHC50) conditions.boss_in_presence for models.glory_plan's "in your Presence" Glory line ({} without one)."""
+        """(MECHC50) conditions.boss_in_presence for models.glory_plan's "in your Presence" Glory line ({} without one), and
+        the Warcries' uses for its "when you Warcry" line (MISSING3 U22)."""
+        from builder.search import missing3
+
         try:
-            return conditions_mod.boss_in_presence(self.build, texts)
+            return {**conditions_mod.boss_in_presence(self.build, texts), **missing3.glory_warcries(self.build, texts)}
         except (AttributeError, KeyError, TypeError):  # (a stand-in build in a unit test)
             return {}
 
@@ -30939,6 +31078,38 @@ class Assumptions:
                      + "; on their 2.5 s timer x Short / Long Fuse (an early detonation by Freezing Salvo, Cross Slash, "
                        "Vruun's Aftermath or possibly any Detonator, R75-3 UNVERIFIED, moves the hit earlier, adds none)")
 
+    def shard_fragment_cut(self, group: dict, parent: str, scales: dict, cuts: dict, parts: list[str]) -> None:
+        """(MISSING3; missing3.SHARDS' note, an OVERCOUNT) A Shard of Winter's (Arohongui's Bloodmoon's) "Ice Fragments" in
+        Full DPS held to its impacts that consume a Cold Infusion, one Fragment hit each; into `cuts` / `parts`."""
+        from builder.search import bosses, missing3, r10_patch101
+
+        build = self.build
+        position = next((n for n, x in enumerate(group["skills"], 1) if x["name"] == models.ICE_TIPPED_FRAGMENT
+                         and not x.get("disabled")), 0)
+        child = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), {}) if position else {}
+        dps, speed = number(child.get("TotalDPS")), number(child.get("speed"))
+        if dps <= 0 or speed <= 0:
+            return
+        maker = next(iter(build.call("useRates", indices=[group["index"]], actives=[1])["rates"]), {})
+        used = min(number(scales.get(parent, 1.0)), main_use_cut(build, parent, group["index"]))
+        impacts = missing3.shard_impacts(number(maker.get("speed")), used, number(maker.get("duration")) or missing3.SHARDS[parent])
+        up, _ = models.ailment_up_of(build)
+        infused, how = self.infusion_share("Cold", {f"conditionEnemy{models.DISCHARGE_UPTIMES[k]}": v for k, v in up.items()
+                                                    if k in models.DISCHARGE_UPTIMES}, impacts)
+        sets = build.call("setRates", index=group["index"], active=position).get("sets") or []
+        got = next((s for s in sets if s.get("label") == models.ICE_TIPPED_FRAGMENT), sets[0] if sets else {})
+        fragments, blast = number(got.get("ProjectileCount")) or 5.0, number(got.get("AreaOfEffectRadius")) / 10
+        edge = bosses.hit_radius({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT})[0]
+        land = r10_patch101.scattered_land(group) or missing3.throw(parent)
+        reach = models.fragment_reach(fragments, blast + edge + models.FRAGMENT_AUTO_AIM, 0.0, land=land)
+        keep, hits = models.fragment_child_keep(impacts, infused, reach, speed)
+        if keep < 1:
+            cuts[models.ICE_TIPPED_FRAGMENT] = cuts.get(models.ICE_TIPPED_FRAGMENT, 0.0) + dps * (1 - keep)
+        parts.append(f"{models.ICE_TIPPED_FRAGMENT} from {parent}: PoB's {dps:,.1f} DPS at {speed:.3g} uses/s x {keep:.0%}: "
+                     f"{impacts:.3g} impacts/s x {infused:.0%} consuming a Cold Infusion ({how}) x {reach:.0%} reaching the boss "
+                     f"({fragments:g} fragments thrown {land[0]:g}-{land[1]:g} m from the impact) = {hits:.3g} fragment hits a "
+                     "second, one a group (KeywordPopups IceFragment)")
+
     def child_entry_cuts(self, rated: set | None = None) -> list[dict]:
         """(MECHB45; GEM26's routing, an OVERCOUNT) A Full DPS group's other active skills (the ones its gem grants and
         triggers: Fragments of the Past's and Escape Shot's Ice Fragments) score at PoB's own rate whatever the press
@@ -30961,6 +31132,8 @@ class Assumptions:
         this resolve was lost (POE2T28912: Brambles' own 1.2103 overwritten to 0.453). Now: a PRESS_RATED_CHILDREN child
         whose model already read the part-pressed maker's real uses isn't cut again; any other child a model scaled keeps
         that scale under the cut (entry_bases: model x cut, once each). POE2_COMPOSE_CHILD_CUT=0: before."""
+        from builder.search import missing3
+
         build = self.build
         if getattr(build, "objective", None) is None:
             return []
@@ -30987,6 +31160,9 @@ class Assumptions:
                 keep, why = 0.0, f"{parent} can't be used (PoB marks it disabled: the build's weapon)"
             elif parent in scales and number(scales[parent]) <= 0:
                 keep, why = 0.0, f"{parent} isn't used (press scale 0)"
+            elif parent in missing3.SHARDS:  # (MISSING3: its Ice Fragments need an impact that consumed a Cold Infusion)
+                self.shard_fragment_cut(group, parent, scales, cuts, parts)
+                continue
             elif MAIN_CAP_CHILD_CUT and (searchb33_cap := main_use_cut(build, parent, group["index"])) < 1:
                 # (SEARCHB33, A67-270: MAIN_CAP_CHILD_CUT's note) the capped main's children at the uses its pools pay
                 keep = searchb33_cap
@@ -31191,6 +31367,7 @@ class Assumptions:
         # (Escape Shot's arrow lands where the player leapt from: the build's fight distance from the boss, PoB's
         # enemyDistance in tenths of a metre; none set: the main skill's natural distance, MECHB84 / R76-4)
         apart = self.fight_metres()[0] if here else 0.0
+        from builder.search import missing3  # (MISSING3: each maker's own throw)
         makers = []
         for group in here:
             names = {x["name"] for x in group.get("skills") or []} | {x["name"] for x in group.get("gems") or []}
@@ -31202,7 +31379,8 @@ class Assumptions:
             if name == models.ESCAPE_SHOT:
                 count = each(group, models.SALVO_MAKER_EACH[name])
                 makers.append({"name": name, "index": group["index"], "uses": uses, "each": count, "fuse": fuse_s,
-                               "offset": apart, "how": "its uses a second; its arrow lands where you leapt from"})
+                               "offset": apart, "land": missing3.maker_throw(name, group),
+                               "how": "its uses a second; its arrow lands where you leapt from"})
             else:
                 row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]), {})
                 duration = number(row.get("duration")) or models.VOLCANO_DURATION
@@ -31210,6 +31388,7 @@ class Assumptions:
                 from builder.search import bosses
 
                 makers.append({"name": name, "index": group["index"], "uses": uses,
+                               "land": missing3.maker_throw(name, group),
                                "volcano": (count, duration, *bosses.relocations(bosses.held_boss(build), gain=False)[:2]),
                                "each": count * duration / models.VOLCANO_EVERY + models.VOLCANO_ERUPTION, "fuse": fuse_s,
                                "how": f"volcanoes a second; {count:g} every {models.VOLCANO_EVERY:g} s for its "
@@ -31221,6 +31400,7 @@ class Assumptions:
             makers.append({"name": models.ICE_TIPPED, "index": ita[1], "uses": number(ita[0]),
                            "each": each(group, models.SALVO_MAKER_EACH[models.ICE_TIPPED]) if group else
                            models.SALVO_MAKER_EACH[models.ICE_TIPPED], "fuse": fuse(ita[1]),
+                           "land": missing3.maker_throw(models.ICE_TIPPED, group),
                            "how": "Empowered hits a second (Ice-Tipped Arrows' cycle)"})
         return makers
 
@@ -31322,6 +31502,7 @@ class Assumptions:
         too: up for its maker's uses x its Duration; and each storm's bolts at their own tick (models.STORM_TICKS)."""
         from builder.search import bosses  # (as Assumptions' boss readers import it)
         build = self.build
+        build.storm_inside = None  # (MISSING3 U44: linger_child sets the share of the fight you stand in a Stormshroud)
         objective = getattr(build, "objective", None)
         presses = getattr(build, "linger_presses", None) or {}
         if objective is None or not getattr(objective, "full", False):
@@ -31411,13 +31592,15 @@ class Assumptions:
         stay, fixed, how = models.linger_stay(stats, radius, duration, uses, limit)
         tick, tick_how = models.storm_tick_share(name, number(child.get("time")))
         scale = up * stay * tick
+        if name == "Stormshroud":  # (MISSING3 U44: missing3.storm_buff, a round behind; you walk off with the boss)
+            build.storm_inside = (up * stay, f"up {up:.0%} of it, the boss and you still there {stay:.0%} of that")
         objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * scale
         return [{"label": f"{name}: the storm {maker} makes*", "value": f"x{scale:.3f}", "confidence": "LOW-MEDIUM",
                  "basis": (f"PoB scores {name} on its hit timer all fight. {maker} makes one a use, {uses:.3f} a second "
                            f"(every release Perfect), each lasting {duration:.2f} s where you landed: up {up:.0%} of the "
                            f"fight; the boss inside its {radius:.2f} m {how or 'all of it (no radius read)'}: x{stay:.3f} "
                            f"(every move its mean length x{fixed:.3f})" + (f"; {tick_how}" if tick_how else "")
-                           + ". Not counted: its more Electrocute buildup and Physical damage taken as Lightning"),
+                           + ". Its buff on you: the row 'Stormshroud: standing in the storm'"),
                  "play": f"Release {maker} with Perfect Timing on the boss each {duration:.0f} s, again when it walks off."}]
 
     def press_mana(self, main: models.Skill | None, found: list | None = None,
@@ -32079,14 +32262,15 @@ class Assumptions:
             self.extra_groups.setdefault(wave["group"], None)
         return mods, notes
 
-    def shots_fired(self, main: models.Skill | None, skip: set[int]) -> tuple[float, float, str, str | None]:
+    def shots_fired(self, main: models.Skill | None, skip: set[int]
+                    ) -> tuple[float, float, str, str | None, float | None]:
         """(MECHR67, D51: models.mirage_period's note) (Projectile Attacks you fire a second, the main skill's full speed, how,
-        an unpressed attack of yours that costs no Mana) for a Mirage made by firing one: the main skill at its real pace
+        an unpressed attack of yours that costs no Mana, its use time in s) for a Mirage made by firing one: the main skill at its real pace
         (PoB's Speed x main_time_share: its Mana, the pressed skills' time, the search's presses) and each other enabled
         Projectile Attack at its group's use rate (conditions.skill_use_rate). `skip`: the Mirages' own groups, whose Attack
         the Mirage uses, not you."""
         build = self.build
-        rate, full, parts, free = 0.0, 0.0, [], None
+        rate, full, parts, free, free_time = 0.0, 0.0, [], None, None
         if main is not None and main.group not in skip and main.attack and not main.melee and not main.triggered \
                 and not main.by_totem:
             full = number(build.call("stats", fields=["Speed"]).get("Speed"))
@@ -32113,7 +32297,8 @@ class Assumptions:
                     parts.append(f"{name} {each:.3g} ({why})")
                 elif number(row.get("manaCost")) <= 0 and free is None:
                     free = name
-        return rate, full, " + ".join(parts) or "no Projectile Attack of yours is used", free
+                    free_time = 1 / number(row.get("speed")) if number(row.get("speed")) > 0 else None
+        return rate, full, " + ".join(parts) or "no Projectile Attack of yours is used", free, free_time
 
     def projectile_attack_rates(self, main: str | None, stats: dict) -> dict[str, tuple[float, str]]:
         """{Projectile Attack skill: (hits a second, how)} for models.projectile_hit_recently_model (COV35): the main

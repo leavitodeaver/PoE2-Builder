@@ -34,7 +34,7 @@ def test_land_hits_geometry():
     # an add dying at the boss's centre with a reach past the whole disc: every chunk lands within reach
     assert r10_gemr1.dismember_land_hits(0.0, 4.0) == pytest.approx(1.0)
     # at the centre, a 2.5 m reach: the 0.1-2.5 m ring of the 0.1-3.5 m disc
-    assert r10_gemr1.dismember_land_hits(0.0, 2.5) == pytest.approx((2.5 ** 2 - 0.1 ** 2) / (3.5 ** 2 - 0.1 ** 2))
+    assert r10_gemr1.dismember_land_hits(0.0, 2.5) == pytest.approx((2.5 ** 2 - 0.1 ** 2) / (r10_gemr1.dismember_land_max() ** 2 - 0.1 ** 2))
     # too far: none; farther is never more
     assert r10_gemr1.dismember_land_hits(6.1, 2.5) == 0.0
     vals = [r10_gemr1.dismember_land_hits(d / 4, 2.5) for d in range(0, 25)]
