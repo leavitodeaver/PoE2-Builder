@@ -5756,7 +5756,9 @@ def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dic
     fragment = (number(rows[0].get("TotalDPS")) / number(rows[0].get("speed"))
                 if rows and number(rows[0].get("speed")) > 0 else 0.0)
     from builder.search import r10_patch101  # (MECHR67: 1.0.1's Scattered Fragments, its 5 thrown out to 9 m)
-    ita_wide, ita_wide_how = r10_patch101.made_at_the_boss(build, group, rows[0] if rows else None, 5.0, (0.1, 2.5), 1.8)
+    from builder.search import missing3  # (MISSING3: the throw from the export: 3.5 m on 1.0.0, 2.5 from 1.0.1)
+    ita_wide, ita_wide_how = r10_patch101.made_at_the_boss(build, group, rows[0] if rows else None, 5.0,
+                                                           missing3.throw(models.ICE_TIPPED), 1.8)
     fragment *= ita_wide
     bursts, bursts_how = models.ice_tipped_bursts(empowered, empowers)  # (R10 MECHBB1: line 892)
     bursts_how += ita_wide_how
@@ -7689,8 +7691,12 @@ def shred_fragments(build: Build, main: models.Skill | None, cut=None) -> tuple[
         hits, _ = _skill_hits(build, group, src, press)
         speed = models.number(row.get("speed"))
         fragment = models.number(row.get("TotalDPS")) / speed if speed > 0 else 0.0
+        from builder.search import missing3  # (MISSING3: Scattered Fragments throws them out to 9 m)
+        shred_wide, shred_wide_how = missing3.shred_spread(build, group, row)
+        fragment *= shred_wide
         pob = own if in_full else 0.0
-        dps, these = models.shred_fragments_model(hits, up.get("Freeze", 0.0), fragment, pob, up_how, in_full)
+        dps, these = models.shred_fragments_model(hits, up.get("Freeze", 0.0), fragment, pob, up_how + shred_wide_how,
+                                                  in_full)
         press_add(build, group, models.SHRED, press, "ShredFragments",
                   lambda f, h=hits, fr=fragment, p=pob, i=in_full: models.shred_fragments_model(
                       h * f, up.get("Freeze", 0.0), fr, p, up_how, i)[0], main_index)
@@ -14625,6 +14631,9 @@ class Assumptions:
                 spite_adds = (spite_map[0], 1.0, spite_map[2])
                 spite_life = (spite_map[1], "an average map monster")
                 spite_cold = packs_mod.enemy_resist(build, "cold", spite_cold)
+            from builder.search import missing3  # (MISSING3: Scattered Fragments throws them out to 9 m)
+            spite_wide, spite_wide_how = missing3.spite_spread(build)
+            spite_adds = (spite_adds[0] * spite_wide, spite_adds[1], f"{spite_adds[2]}{spite_wide_how}")
             hand_notes = hand_notes + models.frozen_spite_model(spite_adds[0], spite_life[0], spite_frozen,
                                                                 f"{spite_adds[2]}; {spite_life[1]}", spite_cold)
             # (COV76 A67-45: the headline is scored, a damage source of its own beside PoB's)
@@ -30948,6 +30957,7 @@ class Assumptions:
         # (Escape Shot's arrow lands where the player leapt from: the build's fight distance from the boss, PoB's
         # enemyDistance in tenths of a metre; none set: the main skill's natural distance, MECHB84 / R76-4)
         apart = self.fight_metres()[0] if here else 0.0
+        from builder.search import missing3  # (MISSING3: each maker's own throw)
         makers = []
         for group in here:
             names = {x["name"] for x in group.get("skills") or []} | {x["name"] for x in group.get("gems") or []}
@@ -30959,7 +30969,8 @@ class Assumptions:
             if name == models.ESCAPE_SHOT:
                 count = each(group, models.SALVO_MAKER_EACH[name])
                 makers.append({"name": name, "index": group["index"], "uses": uses, "each": count, "fuse": fuse_s,
-                               "offset": apart, "how": "its uses a second; its arrow lands where you leapt from"})
+                               "offset": apart, "land": missing3.maker_throw(name, group),
+                               "how": "its uses a second; its arrow lands where you leapt from"})
             else:
                 row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]), {})
                 duration = number(row.get("duration")) or models.VOLCANO_DURATION
@@ -30967,6 +30978,7 @@ class Assumptions:
                 from builder.search import bosses
 
                 makers.append({"name": name, "index": group["index"], "uses": uses,
+                               "land": missing3.maker_throw(name, group),
                                "volcano": (count, duration, *bosses.relocations(bosses.held_boss(build), gain=False)[:2]),
                                "each": count * duration / models.VOLCANO_EVERY + models.VOLCANO_ERUPTION, "fuse": fuse_s,
                                "how": f"volcanoes a second; {count:g} every {models.VOLCANO_EVERY:g} s for its "
@@ -30978,6 +30990,7 @@ class Assumptions:
             makers.append({"name": models.ICE_TIPPED, "index": ita[1], "uses": number(ita[0]),
                            "each": each(group, models.SALVO_MAKER_EACH[models.ICE_TIPPED]) if group else
                            models.SALVO_MAKER_EACH[models.ICE_TIPPED], "fuse": fuse(ita[1]),
+                           "land": missing3.maker_throw(models.ICE_TIPPED, group),
                            "how": "Empowered hits a second (Ice-Tipped Arrows' cycle)"})
         return makers
 

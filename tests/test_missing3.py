@@ -1,0 +1,92 @@
+"""(MISSING3) What could still read too high on patch 1.0.1, and small mechanics nothing read (builder/search/missing3.py). Each
+number read from the game's files is checked on both exports, 27491293 (1.0.0) and 27643583 (1.0.1). No PoB."""
+from types import SimpleNamespace
+
+import pytest
+
+from builder import ROOT, rules10
+from builder.search import bosses, live_stats, missing3 as m3, models, r10_gemr1, r10_patch101 as p101
+
+OLD, NEW = "27491293", "27643583"
+
+
+@pytest.fixture(autouse=True)
+def on_1_0(monkeypatch):
+    monkeypatch.setattr(rules10, "on", lambda: True)
+
+
+@pytest.fixture
+def export(monkeypatch):
+    """Reads one export's own tables (skips where this copy lacks it)."""
+    def use(game):
+        folder = next((q for q in sorted((ROOT / "data").glob(f"*{game}"))
+                       if (q / "tables" / "GrantedEffectStatSets.json").is_file()), None)
+        if folder is None:
+            pytest.skip(f"no export of game {game} here")
+        monkeypatch.setattr(live_stats, "_folder", lambda: str(folder))
+    return use
+
+
+def gem(name):
+    return {"name": name, "enabled": True}
+
+
+def group(*names, index=1):
+    return {"index": index, "enabled": True, "gems": [gem(n) for n in names], "skills": [{"name": names[0]}]}
+
+
+# --- how far a Fragment is thrown -------------------------------------------------------------------------------------
+@pytest.mark.parametrize("game, dismember, ice_tipped, shred", [(OLD, 3.5, 3.5, 4.0), (NEW, 2.5, 2.5, 1.2)])
+def test_each_export_gives_its_own_throw(export, game, dismember, ice_tipped, shred):
+    export(game)
+    assert r10_gemr1.dismember_land_max() == dismember
+    assert m3.throw("Ice-Tipped Arrows") == (0.1, ice_tipped) and m3.throw("Shred") == (0.1, shred)
+    assert m3.throw("Escape Shot") == m3.throw("Fragments of the Past") == m3.throw("Frozen Spite") == (0.1, 3.5)
+    # a chunk of an add killed beside the boss (2 m of reach): a shorter throw keeps more of them on it ...
+    assert r10_gemr1.dismember_reach(0.5, 1.5) == pytest.approx((4 - 0.01) / (dismember ** 2 - 0.01))
+    # ... and none comes from an add farther away than the throw and the reach together
+    assert r10_gemr1.dismember_land_hits(dismember + 2.01, 2.0) == 0.0
+    assert r10_gemr1.dismember_land_hits(dismember + 1.5, 2.0) > 0.0
+
+
+def test_an_add_killed_farther_off_throws_fewer_chunks_at_the_boss_on_1_0_1(export):
+    def share():
+        return r10_gemr1.dismember_kill_share("x", 2.0, near=lambda name, m: (0.0, 1.0 if m >= 4.0 else 0.0, "4 m off"))[0]
+    export(OLD)
+    before = share()
+    export(NEW)
+    assert 0 < share() < before
+
+
+def test_a_salvo_maker_throws_its_own_distance():
+    salvo = {"gain": 0.5, "most": 12.0, "per_seal": 1.0, "extra": 0.0, "t0": 1.0, "radius": 1.2, "radius2": 3.0}
+    maker = {"name": models.ICE_TIPPED, "index": 2, "uses": 1.0, "each": 5.0, "fuse": 2.5}
+
+    def there(**kw):
+        return models.salvo_repeats({**salvo, "makers": [{**maker, **kw}]}, 0.5)["fragments"]
+    usual = there()
+    assert there(land=models.FRAGMENT_LAND) == usual
+    assert there(land=(0.1, 2.5)) == pytest.approx(usual * 3.4 / 2.4)  # (1.0.1's Ice-Tipped Arrows: closer together)
+    assert there(land=(0.1, 9.0)) == pytest.approx(usual * 3.4 / 8.9)  # (with Scattered Fragments)
+    volcano = {"name": models.FRAGMENTS_OF_THE_PAST, "index": 3, "uses": 0.1, "each": 34.0, "fuse": 2.5,
+               "volcano": (2.0, 8.0, 0.1, 5.0)}
+    a, b = (models.salvo_repeats({**salvo, "makers": [{**volcano, "land": land}]}, 0.5)["fragments"]
+            for land in (None, (0.1, 9.0)))
+    assert b == pytest.approx(a * 3.4 / 8.9)
+
+
+def test_scattered_fragments_reaches_shred_frozen_spite_and_the_salvos_makers(export, monkeypatch):
+    export(NEW)
+    monkeypatch.setattr(bosses, "hit_radius", lambda stats: (0.5, "r"))
+    build = SimpleNamespace(ctx=None, groups=lambda: [group("Pounce", "Frozen Spite", p101.SCATTERED)])
+    bare, wide = group("Shred"), group("Shred", p101.SCATTERED)
+    assert m3.shred_spread(build, bare, {"areaRadius": 18}) == (1.0, "")
+    scale, how = m3.shred_spread(build, wide, {"areaRadius": 18})
+    # its own 1.2 m throw always reaches (1.8 + 0.5 m); out to 9 m one of three does 1 - (1 - 2.2 / 8.9)^3 of the time
+    assert scale == pytest.approx(1 - (1 - 2.2 / 8.9) ** 3) and p101.SCATTERED in how
+    spite, how = m3.spite_spread(build)
+    assert spite == pytest.approx((1 - (1 - 1.9 / 8.9) ** 3) / (1 - (1 - 1.9 / 3.4) ** 3)) and p101.SCATTERED in how
+    build.groups = lambda: [group("Pounce", "Frozen Spite"), group("Comet", p101.SCATTERED)]
+    assert m3.spite_spread(build) == (1.0, "")
+    assert m3.maker_throw("Escape Shot", group("Escape Shot", p101.SCATTERED)) == (0.1, 9.0)
+    assert m3.maker_throw("Escape Shot", group("Escape Shot")) == (0.1, 3.5)

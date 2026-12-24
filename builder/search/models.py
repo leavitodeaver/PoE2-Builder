@@ -37010,7 +37010,8 @@ def freezing_salvo_model(main: Skill | None, stats: dict, texts: list[str],
 # - Not counted (named in the note): Shred's fragments (they need a Frozen boss), Frozen Spite's (kills), the fragments
 #   other detonators (Cross Slash, Vruun's Aftermath, generic Detonators: R75-3, UNVERIFIED) take first.
 FRAGMENT_FUSE = 2.5  # s: base_skill_detonation_time 2500 on every Ice Fragments set (R74-7)
-FRAGMENT_LAND = (0.1, 3.5)  # m: ice_fragment_min_chunk_distance 1 / max 35 (R74-7; unit UNVERIFIED)
+FRAGMENT_LAND = (0.1, 3.5)  # m: ice_fragment_min_chunk_distance 1 / max 35 (R74-7; unit UNVERIFIED). Escape Shot's and
+# Fragments of the Past's on both exports; Ice-Tipped Arrows' is 0.1-2.5 m from 1.0.1 on (missing3.throw reads each maker's)
 FRAGMENT_CONE = 66.0  # degrees: ballistic_ice_chunk_cone_angle 660 (R74-7; unit UNVERIFIED)
 FRAGMENT_STEPS = (68, 22)  # the cone's grid for fragment_area_share (distance, angle)
 FRAGMENT_FUSE_FINAL = "support_fast_forward_detonation_time_+%_final"  # Short Fuse I -40, II -80 (PoB sup_str.lua)
@@ -37232,6 +37233,15 @@ def fragment_area_share(radius: float, by_area: bool = False, offset: float = 0.
     return inside / total if total > 0 else 0.0
 
 
+def spread_scale(land: tuple[float, float] | None, radius: float, by_area: bool = False) -> float:
+    """(MISSING3) What a fragment's own throw `land` makes of a share read at FRAGMENT_LAND, for fragments made at the boss
+    (volcano_near_share's walk is kept at the usual throw); at most 1. None: 1."""
+    if not land or land == FRAGMENT_LAND:
+        return 1.0
+    usual = fragment_area_share(radius, by_area)
+    return min(1.0, fragment_area_share(radius, by_area, land=land) / usual) if usual > 0 else 1.0
+
+
 def salvo_seals(gain: float, most: float, per_seal: float, extra: float, t0: float, period: float | None) -> float:
     """Seals one Salvo use breaks: at will (period None) freezing_salvo_model's closed form; pressed every `period`
     seconds, the Seals gained since the last use, never fewer than at will; at most `most`."""
@@ -37266,17 +37276,20 @@ def salvo_repeats(salvo: dict, real: float | None, rates: dict | None = None) ->
         each, fuse = number(maker.get("each")), number(maker.get("fuse")) or FRAGMENT_FUSE
         window = min(fuse, between)
         volcano = maker.get("volcano")  # (MECHR65: (fragments a trigger, its duration, the boss's moves a second, metres each))
+        land = maker.get("land")  # (MISSING3: this maker's own throw, or Scattered Fragments' in its group; None: FRAGMENT_LAND)
         if volcano and FRAGMENT_STAY:  # (one volcano at a time, and the boss walks out of it: A67-552's class)
             triggers = round(volcano_groups(uses, volcano[1])[0], 2)
             each = volcano[0] * (triggers + 1) + VOLCANO_ERUPTION
         for k, (radius, by_area) in readings.items():
             share = (volcano_near_share(triggers, round(radius, 2), round(window, 2), round(volcano[2], 4), volcano[3], by_area)
-                     if volcano and FRAGMENT_STAY else fragment_area_share(radius, by_area, number(maker.get("offset"))))
+                     * spread_scale(land, radius, by_area)
+                     if volcano and FRAGMENT_STAY else fragment_area_share(radius, by_area, number(maker.get("offset")), land))
             there[k] += uses * each * share * window
-        beside += uses * each * fragment_area_share(readings["primary"][0]) * window
+        beside += uses * each * fragment_area_share(readings["primary"][0], land=land) * window
         offset = number(maker.get("offset"))
         parts.append(f"{maker.get('name')}: {each:g} a use x {uses:.3g}/s ({maker.get('how') or 'its rate'}), each "
-                     f"lives {fuse:.2f} s, made " + (f"{offset:.2f} m from the boss" if offset > 0 else "at the boss"))
+                     f"lives {fuse:.2f} s, made " + (f"{offset:.2f} m from the boss" if offset > 0 else "at the boss")
+                     + (f", thrown {land[0]:g}-{land[1]:g} m" if land and land != FRAGMENT_LAND else ""))
     fragments = there["primary"]
     fragment_repeats = min(normal, fragments)
     repeats = normal + fragment_repeats
@@ -37309,7 +37322,7 @@ def salvo_side_use(real: float, salvo: dict, rates: dict) -> tuple[float, float,
                   f"gained during a use, UNVERIFIED) and {number(salvo.get('extra')):g} extra projectiles a use as "
                   f"Repeats; + {got['extra']:.2f} Repeats at Ice Fragments in its area (at most one per normal Repeat): "
                   f"{got['fragments']:.2f} there a use within its {radius:.2f} m area (fragments land 0.1-3.5 m from "
-                  f"the boss, uniform over the distance: MEDIUM-LOW; {makers})"
+                  f"the boss unless said otherwise, uniform over the distance: MEDIUM-LOW; {makers})"
                   + (f"; not counted: {', '.join(skipped)} (an undercount)" if skipped else "")
                   + ". Each Repeat's arrow taken to hit the boss (MEDIUM); 5% longer use each (KeywordPopups Repeat). "
                   f"PoB scores one arrow a use. Rows (arrows on the boss a use): its {radius2:.2f} m secondary area "

@@ -2682,7 +2682,7 @@ DISMEMBER_ID = "TriggeredSupportDismemberPlayer"
 DISMEMBER_WIND_STAT = "support_%_chance_trigger_flesh_chunks_on_windblade_stack_hit"
 DISMEMBER_WIND_10 = {"Dismember I": 0.0, "Dismember II": 10.0}
 DISMEMBER_UNIQUE_EXTRA = 3  # (unique_monster_additional_flesh_chunk_projectiles)
-DISMEMBER_LAND_MAX = 3.5  # m (skill_fragment_max_firing_distance 35)
+DISMEMBER_LAND_MAX = 3.5  # m (skill_fragment_max_firing_distance 35 on 1.0.0; dismember_land_max reads the export's)
 # (GEMR31, RESEARCH125 B6(d); an OVERCOUNT before: every kill was taken as Dismembered) Only killing blows of skills
 # carrying killing_blows_will_slice_enemies ("Killing Blows Dismember targets") Dismember; Wind Blade kills always do
 # (KeywordPopups 1071). The player skills carrying it (checked: the stat over every GrantedEffectStatSets row, Mods and
@@ -2695,14 +2695,24 @@ DISMEMBER_SLICERS = frozenset({
     "TearThroughRealityFakeIgnitePlayer"})
 
 
+def dismember_land_max() -> float:
+    """(MISSING3, AUDIT112's A67-594) How far a Dismember chunk is thrown, in metres, from the newest export: 3.5 on 1.0.0, 2.5
+    from 1.0.1 on (an OVERCOUNT of a killed add's chunks and an UNDERCOUNT of the Wind Blades', typed 3.5 before)."""
+    from builder.search import live_stats
+
+    return live_stats.value(DISMEMBER_ID, "skill_fragment_max_firing_distance", DISMEMBER_LAND_MAX * 10) / 10
+
+
 def dismember_reach(boss_radius: float, blast_radius: float) -> float:
-    """The share of Dismember's chunk landings (evenly over the 0.1-3.5 m disc) whose blast reaches the boss."""
+    """The share of Dismember's chunk landings (evenly over the disc from 0.1 m to dismember_land_max) whose blast reaches
+    the boss."""
+    far = dismember_land_max()
     r = max(number(boss_radius), 0.0) + max(number(blast_radius), 0.0)
-    if r >= DISMEMBER_LAND_MAX:
+    if r >= far:
         return 1.0
     if r <= CHUNK_LAND_MIN:
         return 0.0
-    return (r * r - CHUNK_LAND_MIN ** 2) / (DISMEMBER_LAND_MAX ** 2 - CHUNK_LAND_MIN ** 2)
+    return (r * r - CHUNK_LAND_MIN ** 2) / (far ** 2 - CHUNK_LAND_MIN ** 2)
 
 
 def _disc_overlap(r1: float, r2: float, d: float) -> float:
@@ -2717,10 +2727,11 @@ def _disc_overlap(r1: float, r2: float, d: float) -> float:
 
 
 def dismember_land_hits(dist: float, reach: float) -> float:
-    """The chance a chunk landing evenly over the 0.1-3.5 m disc around a dead add `dist` m from the boss's centre lands
-    within `reach` (the boss's hit radius + the blast) of it."""
-    ring = math.pi * (DISMEMBER_LAND_MAX ** 2 - CHUNK_LAND_MIN ** 2)
-    inside = _disc_overlap(DISMEMBER_LAND_MAX, reach, max(dist, 0.0)) - _disc_overlap(CHUNK_LAND_MIN, reach, max(dist, 0.0))
+    """The chance a chunk landing evenly over the disc (0.1 m to dismember_land_max) around a dead add `dist` m from the boss's
+    centre lands within `reach` (the boss's hit radius + the blast) of it."""
+    far = dismember_land_max()
+    ring = math.pi * (far ** 2 - CHUNK_LAND_MIN ** 2)
+    inside = _disc_overlap(far, reach, max(dist, 0.0)) - _disc_overlap(CHUNK_LAND_MIN, reach, max(dist, 0.0))
     return min(max(inside / ring, 0.0), 1.0)
 
 
@@ -2729,12 +2740,12 @@ DISMEMBER_NEAR_STEP = 0.25  # m: the grid adds_near is read on (each step's adds
 
 def dismember_kill_share(boss_name: str, reach: float, near=None) -> tuple[float, str]:
     """(the share of all the preset's add kills whose Dismember chunk lands within `reach` of the boss, how), from
-    bosses.adds_near read on a DISMEMBER_NEAR_STEP grid out to reach + 3.5 m; `near` stands in for adds_near in tests."""
+    bosses.adds_near read on a DISMEMBER_NEAR_STEP grid out to reach + dismember_land_max; `near` stands in for adds_near in tests."""
     if near is None:
         from builder.search import bosses
         near = bosses.adds_near
     reach = max(number(reach), 0.0)
-    top = reach + DISMEMBER_LAND_MAX
+    top = reach + dismember_land_max()
     share, before, how, m = 0.0, 0.0, "", 0.0
     while m < top - 1e-9:
         m = min(m + DISMEMBER_NEAR_STEP, top)
@@ -2777,7 +2788,7 @@ def dismember(build, stats: dict) -> tuple[float, list[dict], list[str]]:
     reach = dismember_reach(boss_r, blast)
     from builder.search import r10_patch101  # (MECHR67: 1.0.1's Scattered Fragments, thrown out to 9 m)
 
-    wide = r10_patch101.scattered_scale(group, 1.0, boss_r + blast, (CHUNK_LAND_MIN, DISMEMBER_LAND_MAX), True)
+    wide = r10_patch101.scattered_scale(group, 1.0, boss_r + blast, (CHUNK_LAND_MIN, dismember_land_max()), True)
     reach *= wide
     acts = number(getattr(build, "wind_blades_activated", 0.0))
     dps, chunks = dismember_model(acts, DISMEMBER_WIND_10.get(name, 0.0), hit, reach)
@@ -2810,7 +2821,7 @@ def dismember(build, stats: dict) -> tuple[float, list[dict], list[str]]:
     return dps, [{
         "label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW",
         "basis": (f"{wind}; each {hit:,.1f} (PoB's Flesh Chunks: TotalDPS / speed) x {reach:.0%} landing within reach "
-                  f"({boss_how}; a {blast:g} m blast, landings over 0.1-{DISMEMBER_LAND_MAX:g} m, LOW"
+                  f"({boss_how}; a {blast:g} m blast, landings over 0.1-{dismember_land_max():g} m, LOW"
                   f"{r10_patch101.scattered_note(group, wide)}). {killed}. "
                   f"PoB's own entry ({number(row.get('TotalDPS')):,.1f} DPS at its cast rate, no kill needed) taken out "
                   f"of Full DPS. Row: every kill's chunk dropped at the boss instead: +{row_dps:,.1f} DPS"),
