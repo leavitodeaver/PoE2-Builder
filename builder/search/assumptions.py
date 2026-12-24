@@ -23346,15 +23346,18 @@ class Assumptions:
             presence = number(seen.get("PresenceRadius")) / 10
             metres = number(build.call("getConfig")["input"].get("enemyDistance")) / 10
             reach = max(presence - metres, 0.0)
-            _, near, near_how = bosses.adds_near(boss, reach) if reach > 0 else (0.0, 0.0, "the boss stands at your "
-                                                                                      "Presence's edge: 0")
-            if m4_map is not None and reach > 0:  # (MISSING4: every pack comes to where you stand, none at the boss's spot)
-                near, near_how = 1.0, "a map's monsters die where you fight them (LOW)"
-            deaths = number((getattr(build, "kills", None) or (0.0,))[0]) * near
+            killed = number((getattr(build, "kills", None) or (0.0,))[0])
+            if m4_map is not None:  # (MISSING4, MISSING6: your Presence alone, never the boss's distance: missing6.pack_in_presence)
+                near, near_how = missing6.pack_in_presence(presence)
+                where = f"kills/s x {near:.0%} of them in it ({near_how})"
+            else:
+                _, near, near_how = bosses.adds_near(boss, reach) if reach > 0 else (0.0, 0.0, "the boss stands at your "
+                                                                                          "Presence's edge: 0")
+                where = (f"add kills/s x {near:.0%} of them within {reach:.1f} m of the boss (your {presence:.1f} m "
+                         f"Presence less your {metres:.1f} m to it; {near_how})")
+            deaths = killed * near
             always += deaths
-            parts.append(f"Soul Eater eats the souls of enemies dying in your Presence: your {number((getattr(build, 'kills', None) or (0.0,))[0]):.3f} "
-                         f"add kills/s x {near:.0%} of them within {reach:.1f} m of the boss (your {presence:.1f} m "
-                         f"Presence less your {metres:.1f} m to it; {near_how}) = {deaths:.3f}/s")
+            parts.append(f"Soul Eater eats the souls of enemies dying in your Presence: your {killed:.3f} {where} = {deaths:.3f}/s")
         share, how = 0.0, ""
         if weak:
             reader = getattr(conditions_mod, "open_weakness_up", None)

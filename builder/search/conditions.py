@@ -18310,6 +18310,10 @@ class Conditions:
 
         name = parse8_lines.FLAME_SOURCE
         if self.main_skill == name:
+            from builder.search import missing4
+
+            if (slow := missing4.step_flames(self.build, stats)) is not None:  # (TRAIN193A: a slow build's own round of uses)
+                return slow
             uses = number(models.at_main_share(stats).get("Speed"))
         else:
             groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]

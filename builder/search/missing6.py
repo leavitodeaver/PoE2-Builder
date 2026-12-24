@@ -378,6 +378,12 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
     own_main = bool(plague and plague["main"])
     if damage <= 0:
         return 0.0, []
+    timed = own_time(build, main) if own_main else 1.0  # (TRAIN193A, 24 Dec: it spread in full with 0% of your time)
+    if timed < LEAST_TIME:
+        return 0.0, [{"label": "Contagion: it spreads when a map monster dies*", "value": "0", "confidence": "LOW-MEDIUM",
+                      "entry": CONTAGION_ENTRY, "basis": f"your other skills leave it {timed:.1%} of your time: it isn't cast, so "
+                                                         "nothing spreads",
+                      "play": f"Leave yourself time to cast {main.name}: with no cast on a pack nothing spreads"}]
     spread, carried, poison = (), 0.0, 0.0
     if plague:
         if not own_main and not minion and main is not None and main.name in CARRIED:
@@ -388,7 +394,7 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
             carried_s = 0.0
         poison = number(stats.get("PoisonDPS")) if not minion and not own_main else 0.0
         spread = (plague["dps"], plague["seconds"], plague["radius"], plague["each"], plague["most"],
-                  0.0 if plague["triggered"] else plague["cast"], carried, carried_s, poison,
+                  0.0 if plague["triggered"] else plague["cast"] / timed, carried, carried_s, poison,
                   number(stats.get("PoisonDuration")) or 4.0, plague["poisons"])
     boiled = (boil["every"], boil["more"], boil["life"], boil["radius"], boil["area"], boil["seep"]) if boil else ()
     opened = ((min(number(stats.get("ShockChancePerHit")), 100.0) / 100, rift["gap"], tuple(rift["pulses"]), rift["radius"],
@@ -399,7 +405,7 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
     def fight(a, b, c=()) -> float:
         """The score's fight with these: its own x how much shorter the played pack gets."""
         if own_main:  # (one cast one monster: the score's area reach means nothing for it, so the played pack stands)
-            return pack_seconds(life, radius, 0.0, 1.0, uses, a, b, c)
+            return pack_seconds(life, radius, 0.0, 1.0, uses * timed, a, b, c)
         plain = pack_seconds(life, radius, hit, targets, uses)
         return score * min(pack_seconds(life, radius, hit, targets, uses, a, b, c) / plain, 1.0) if plain > 0 else score
 
@@ -411,7 +417,8 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
     extra, more, reached = pack_credit(seconds, in_score, targets, uses, bool(plague) and not minion, room)
     notes = []
     if plague:
-        bare = pack_seconds(life, radius, 0.0, 1.0, uses, (*spread[:2], 0.0, *spread[3:])) if own_main else fight((), boiled, opened)
+        bare = (pack_seconds(life, radius, 0.0, 1.0, uses * timed, (*spread[:2], 0.0, *spread[3:])) if own_main
+                else fight((), boiled, opened))
         with_it = fight(spread, (), opened)
         bits = [f"{carried:,.0f} DPS of {main.name}'s own debuff" if carried > 0 else "",
                 f"your Poisons ({poison:,.0f} DPS, to {plague['poisons']:g} monsters)" if poison > 0 else ""]
@@ -471,6 +478,8 @@ def beside_a_boss(build: Any, main: Any, stats: dict, names: set[str], near: Any
     plague = contagion_facts(build, main) if CONTAGION in names and CONTAGION_ENTRY not in forbidden else None
     if plague:
         rate, _, how = near(plague["radius"] + boss_reach)
+        if plague["main"]:  # (no more adds than the casts it really gets)
+            rate = min(rate, own_time(build, main) / max(plague["cast"], 1e-3))
         up = min(rate * plague["seconds"], 1.0)
         gain = plague["dps"] * min(plague["each"], plague["most"]) * up
         cost = 0.0 if plague["main"] or plague["triggered"] else min(rate * plague["cast"], 1.0) * dps
@@ -1837,3 +1846,28 @@ def pack_alternates(build: Any, main: Any, groups: list[dict]) -> list[dict]:
                  "value": f"+{targets * share:.2f} monsters a use", "confidence": "LOW", "entry": ALT_ENTRY, PACK_TARGETS: targets * share,
                  "basis": f"the Final Strike is {share:.0%} of a combo's damage; {targets:g} more nearby monsters take it; 0 on a lone boss"}]
     return []
+
+
+# --- What the real run found on this branch (TRAIN193A, 24 Dec) --------------------------------------------------------------------------
+LEAST_TIME = 0.005  # (a main skill with less of your time than this isn't cast)
+
+
+def own_time(build: Any, main: Any) -> float:
+    """The share of your time the main skill gets beside the pressed ones (assumptions.main_time_share); 1 where nothing reads it."""
+    from builder.search import assumptions
+
+    try:
+        return min(max(assumptions.main_time_share(build, main), 0.0), 1.0)
+    except (AttributeError, TypeError, KeyError):  # (a stand-in build)
+        return 1.0
+
+
+def pack_in_presence(presence: float) -> tuple[float, str]:
+    """(the share of a map pack inside your Presence of `presence` metres, how): you stand in the pack, as every one comes to you.
+    No distance to a pack is modelled (checked: packs.py, missing4.py, this file), so a build that shoots packs from afar reads too
+    high (LOW)."""
+    from builder.search import objective
+
+    room = objective.PACK_RADIUS / 10
+    share = min(max(presence, 0.0) / room, 1.0) ** 2
+    return share, f"your {presence:.1f} m Presence over a pack {room:g} m round that you stand in: LOW"

@@ -39,6 +39,54 @@ def infernal_step(flames: float, base: float = STEP_BASE, per: float = STEP_PER_
     return 1.0 / (1.0 + (strikes - 1.0) / (1.0 + repeat / 100)), strikes
 
 
+# (MISSING6, TRAIN193A's finding on real PoB, 24 Dec) A slow build never came to rest: its Flames were read from the use rate, its use
+# rate from the Flames. Below about 0.47 uses a second a use at 3 Flames takes longer than the 12 s they last, so they run out, the next
+# use has 1, is quicker, keeps them ... The uses are played one after another instead, from the Speed WITHOUT this model's own mod: 1, 2,
+# 3 Flames, each use as long as its own Strikes; a use of 12 s or more loses them. Strikes, Damage, Life and the Flames are that round's
+# averages. A quicker build holds 3 and reads as before.
+def step_uses(plain: float, base: float = STEP_BASE, per: float = STEP_PER_FLAME, repeat: float = STEP_REPEAT_MORE
+              ) -> list[tuple[int, float]] | None:
+    """[(Flames, seconds) of each use] of one round at `plain` uses a second before its own Strikes; None where 3 Flames last from
+    one use to the next."""
+    from builder.search import parse8_lines
+
+    if plain <= 0:
+        return None
+    takes = [1.0 / (plain * infernal_step(n, base, per, repeat)[0]) for n in range(1, int(FLAMES_MAX) + 1)]
+    if takes[-1] < parse8_lines.SAC_FLAME_EXPIRE:
+        return None
+    last = next(n for n, t in enumerate(takes) if t >= parse8_lines.SAC_FLAME_EXPIRE)
+    return [(n + 1, takes[n]) for n in range(last + 1)]
+
+
+def step_plain(build: Any, stats: dict) -> float:
+    """Infernal Step's uses a second, as the main skill at its share of the fight, without this model's own Speed mod; 0 not read."""
+    from builder.search import models
+
+    try:
+        group = build.main_group()
+        sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1, without=[INFERNAL_ENTRY])["sets"]
+    except Exception:  # noqa: BLE001 (a stand-in build without the read)
+        return 0.0
+    speed = models.number(stats.get("Speed"))
+    share = models.number(models.at_main_share(stats, per_use=False).get("Speed")) / speed if speed > 0 else 1.0
+    return max((models.number(s.get("Speed")) for s in sets or []), default=0.0) * share
+
+
+def step_flames(build: Any, stats: dict) -> tuple[float, float, str] | None:
+    """parse8_lines.flames_held's answer for a slow Infernal Step main (step_uses); None where 3 Flames last."""
+    from builder.search import parse8_lines
+
+    build.step_round = step_uses(step_plain(build, stats))
+    if not build.step_round:
+        return None
+    whole = sum(t for _, t in build.step_round)
+    held = [(n, min(t, parse8_lines.SAC_FLAME_EXPIRE)) for n, t in build.step_round]
+    return (sum(n * t for n, t in held) / whole, sum(t for n, t in held if n >= FLAMES_MAX) / whole,
+            f"{INFERNAL_STEP} at " + ", ".join(f"{n} Flame{'s' if n > 1 else ''} for {t:.1f} s" for n, t in build.step_round)
+            + f", then its {parse8_lines.SAC_FLAME_EXPIRE:g} s are over and it starts again at 1")
+
+
 def infernal_step_for(assumptions: Any, main: Any, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Infernal Step as the main skill at the Flames it holds (see above)."""
     from builder.search import conditions, models, parse8_lines
@@ -56,19 +104,28 @@ def infernal_step_for(assumptions: Any, main: Any, forbidden=frozenset()) -> tup
     rows = build.call("activeSkills", levelStats=[main.name])["skills"]
     each = models.number((conditions.main_entry(build, main.name, rows).get("levelStats") or {}).get(STEP_DAMAGE_STAT))
     each = each or read(STEP_DAMAGE_STAT, STEP_DAMAGE)  # (PoB's level stats hold the quality's part too)
+    uses = getattr(build, "step_round", None)
+    damage = each * flames
+    if uses:  # (a slow build's round: step_uses)
+        flames = sum(n for n, _ in uses) / len(uses)
+        hits = [infernal_step(n, base, per, repeat)[1] for n, _ in uses]
+        strikes = sum(hits) / len(hits)
+        damage = each * sum(h * n for h, (n, _) in zip(hits, uses)) / sum(hits)
+        rate = len(uses) / sum(1 / infernal_step(n, base, per, repeat)[0] for n, _ in uses)
     burn = read("take_x_fire_damage_per_sacrificial_flame_stack_on_skill_use", STEP_BURN)
     got = build.call("stats", fields=["Speed", "FireResist"])
     resist = min(max(models.number(got.get("FireResist")), 0.0), 90.0)
-    lost = models.number(got.get("Speed")) * burn * flames * (1 - resist / 100)
+    a_second = len(uses) / sum(t for _, t in uses) if uses else models.number(got.get("Speed"))
+    lost = a_second * burn * flames * (1 - resist / 100)
     mods = [models.raw_mod("Speed", "MORE", 100 * (rate - 1), main.name, tag=INFERNAL_ENTRY, mod_flags=["Attack"]),
             models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (strikes - 1), main.name, tag=INFERNAL_ENTRY),
                                      strikes),
-            models.raw_mod("Damage", "MORE", each * flames, main.name, tag=INFERNAL_ENTRY)]
+            models.raw_mod("Damage", "MORE", damage, main.name, tag=INFERNAL_ENTRY)]
     if lost > 0:
         mods.append(models.raw_mod("LifeDegen", "BASE", lost, tag=INFERNAL_ENTRY))
     return mods, [{
         "label": "Infernal Step: its Strikes and Damage a Sacrificial Flame*",
-        "value": f"{strikes:.1f} Strikes a use, +{each * flames:.0f}% Damage", "confidence": "MEDIUM", "entry": INFERNAL_ENTRY,
+        "value": f"{strikes:.1f} Strikes a use, +{damage:.0f}% Damage", "confidence": "MEDIUM", "entry": INFERNAL_ENTRY,
         "basis": (f"{flames:.2f} Sacrificial Flames ({how or 'not read yet: the one a use gains'}): {base:g} Strikes + {per:g} a "
                   f"Flame, the repeats at {repeat:g}% more Attack Speed (x{rate:.3f} PoB's use rate), {each:g}% more Damage a "
                   f"Flame. Each use costs {burn:g} Fire Damage a Flame: {lost:,.0f} Life a second at your {resist:g}% Fire "

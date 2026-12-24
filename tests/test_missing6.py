@@ -1447,3 +1447,68 @@ def test_a_fourth_ghost_shroud_covers_more():
 def test_the_trap_and_companion_stats_are_mapped():
     text = (ROOT / "engine" / "data10_patch.lua").read_text(encoding="utf-8")
     assert '["trap_rearm_surpassing_%_chance"]' in text and '["companion_maximum_life_+%"]' in text
+
+
+# --- What the real run found (TRAIN193A, 24 Dec) --------------------------------------------------------------------------------------
+def test_the_plain_presence_holds_the_pack_you_stand_in():
+    assert m6.pack_in_presence(4.0)[0] == 1.0 == m6.pack_in_presence(9.0)[0]
+    assert m6.pack_in_presence(2.0)[0] == pytest.approx(0.25) and m6.pack_in_presence(0.0)[0] == 0.0
+
+
+def test_a_contagion_main_that_gets_no_time_spreads_nothing(monkeypatch):
+    sets = [{"TotalDot": 50e3, "Duration": 5.0, "Speed": 1.0, "AreaOfEffectRadius": 30.0}]
+    build = mapping(monkeypatch, {"CombinedDPS": 50e3, "Speed": 1.0, "TotalDPS": 50e3}, sets=sets, groups=[PLAGUE_GROUP])
+    main = SimpleNamespace(name="Contagion", group=1)
+    read = {}
+    for share in (1.0, 0.3, 0.0):
+        monkeypatch.setattr(m6, "own_time", lambda b, m, s=share: s)
+        read[share] = m6.on_packs(build, main, [], {"Contagion"})
+    assert read[1.0][0] >= read[0.3][0] > 0
+    assert float(read[0.3][1][0]["value"].split()[3]) > float(read[1.0][1][0]["value"].split()[3])  # (a pack takes longer)
+    assert read[0.0][0] == 0.0 and read[0.0][1][0]["value"] == "0"
+
+
+def test_a_slow_infernal_step_plays_its_uses_one_after_another():
+    """TRAIN193A's build: 0.44 uses a second before its own Strikes."""
+    assert missing4.step_uses(1.0) is None and missing4.step_uses(0.0) is None  # (a quick one holds 3 Flames)
+    uses = missing4.step_uses(0.44)
+    assert [n for n, _ in uses] == [1, 2, 3] and [t for _, t in uses] == pytest.approx([6.54, 9.74, 12.94], abs=0.01)
+    assert [n for n, _ in missing4.step_uses(0.3)] == [1, 2] and [n for n, _ in missing4.step_uses(0.1)] == [1]
+
+
+def test_a_slow_infernal_steps_numbers_do_not_move_with_its_own_mod(monkeypatch):
+    from builder.search import conditions
+
+    monkeypatch.setattr(conditions, "main_entry", lambda _build, _name, rows: rows[0])
+    main = models.Skill(missing4.INFERNAL_STEP, group=1)
+    seen = []
+    for speed in (0.44, 0.08):  # (PoB's Speed before the model's own mod and with it: the same answer)
+        build = FakeBuild(main_group=lambda: {"index": 1}, answers={
+            "activeSkills": {"skills": [{"name": missing4.INFERNAL_STEP, "group": 1, "levelStats": {missing4.STEP_DAMAGE_STAT: 15}}]},
+            "stats": {"Speed": speed, "FireResist": 75}, "setRates": {"sets": [{"Speed": 0.44}]}})
+        build.sacrificial_flame = missing4.step_flames(build, {"Speed": speed})
+        mods, _ = missing4.infernal_step_for(SimpleNamespace(build=build), main)
+        seen.append({m["name"]: round(m["value"], 4) for m in mods if m.get("name")})
+        assert 1 < build.sacrificial_flame[0] < 3 and 0 < build.sacrificial_flame[1] < 1
+    assert seen[0] == seen[1]
+    assert seen[0]["DPS"] == pytest.approx(700)  # (5, 8 and 11 Strikes: 8 a use)
+    assert seen[0]["Damage"] == pytest.approx(15 * (5 * 1 + 8 * 2 + 11 * 3) / 24, abs=1e-3)
+    assert seen[0]["LifeDegen"] == pytest.approx(3 / 29.22 * 400 * 2 * 0.25, rel=1e-3)
+
+
+def test_an_ambush_build_with_grim_bargain_reads_through(monkeypatch):
+    """The whole Ambush model with Grim Bargain held (its first version named a list before it was set: a crash no test saw)."""
+    from builder.preview import duplicity, stealth
+    from tests.test_news1_shadow import _assassin_build
+
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.0, 0.0, "none"))
+    own = {m6.GRIM_ALT: 20.0, m6.GRIM_CONSUME: 27.0}
+    monkeypatch.setattr(m6, "own_stat", lambda build, name, stat: own.get(stat, 0.0))
+    stats = {"Speed": 1.0, "CritChance": 50.0, "HitChance": 100.0}
+    held = [{"index": 1, "gems": [{"name": "Bloodstalker"}]}, {"index": 2, "gems": [{"name": "Grim Bargain", "level": 20}]}]
+    build = _assassin_build(["First Blood"], held, stats=stats, gems={"Test Strike": {"skillTypes": ["Attack", "Melee"]}})
+    mods, _ = stealth.ambush_model(build, SimpleNamespace(name="Test Strike"), stats)
+    (crit,) = [m for m in mods if m.get("name") == "CritChance"]
+    assert 0 < crit["value"] <= 20
+    own.clear()
+    assert not [m for m in stealth.ambush_model(build, SimpleNamespace(name="Test Strike"), stats)[0] if m.get("name") == "CritChance"]
