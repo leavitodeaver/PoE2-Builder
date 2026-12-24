@@ -239,3 +239,35 @@ def test_a_side_shards_hover_passes_while_you_do_other_things():
     uses = {SHARD: 2.5}
     missing3.shard_uses(uses, SHARD, lambda skill: 2.0)
     assert uses[SHARD] == pytest.approx(1 / 2.4)
+
+
+# --- A67-598: three skills scored on a part that deals nothing ----------------------------------------------------------
+@pytest.mark.parametrize("name, labels", [("Fungal Terrain", ["Mushroom", "Explosion"]),
+                                          ("Volatile Dead", ["Volatile Dead", "Explosion", "Core"]),
+                                          ("Bitter Dead", ["Bitter Dead", "Explosion", "Core", "Rune"])])
+def test_a_first_part_without_damage_is_not_the_scored_one(monkeypatch, name, labels):
+    monkeypatch.setattr(models, "SIDE_DAMAGE_SET", True)
+    skill = {"name": name, "statSets": labels, "noDamageSets": [], "statSet": 1}
+    assert missing2.zero_sets(skill) == {1}
+    # (the cores' "as though dealing" damage is no hit: PoB gives that part 0, bridge.setNoHitDamage)
+    rates = [{"label": x, "TotalDPS": 700.0 if x == "Explosion" else 0.0} for x in labels]
+    put = []
+    a = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    a.extra_groups = {}
+    a.build = SimpleNamespace(
+        groups=lambda: [{"index": 2, "main": False, "enabled": True, "mainActiveSkill": 1, "skills": [skill]}],
+        call=lambda *_a, **_k: {"sets": rates}, set_group=lambda **kw: put.append(kw))
+    assert a.damage_sets() and put == [{"index": 2, "statSet": 2}] and a.damage_set_notes[0]["value"] == "Explosion"
+
+
+@pytest.mark.parametrize("game", ["27491293", "27643583"])
+@pytest.mark.parametrize("skill", ["FungalTerrainPlayer", "VolatileDeadPlayer", "BitterDeadPlayer"])
+def test_their_first_part_has_no_damage_and_no_mark(monkeypatch, game, skill):
+    folder = next((q for q in sorted((ROOT / "data").glob(f"*{game}"))
+                   if (q / "tables" / "GrantedEffectStatSets.json").is_file()), None)
+    if folder is None:
+        pytest.skip(f"no export of game {game} here")
+    monkeypatch.setattr(live_stats, "_folder", lambda: str(folder))
+    first = live_stats._constants(live_stats._folder(), skill)
+    assert first is not None and "base_deal_no_damage" not in first
+    assert not [s for s in first if "_base_" in s and s.endswith("_damage")]

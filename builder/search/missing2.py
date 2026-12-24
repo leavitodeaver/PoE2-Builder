@@ -30,7 +30,17 @@ from typing import Any
 
 # --- U4: Chayula's Grasp ---------------------------------------------------------------------------------------------
 # {skill: labels of its stat sets that hold no damage stat and no base_deal_no_damage either}
-ZERO_SETS: dict[str, tuple[str, ...]] = {"Chayula's Grasp": ("Hands",)}
+# (MISSING5 A67-598, AUDIT112 and MISSING4's search; three UNDERCOUNTS to 0) Fungal Terrain, Volatile Dead and Bitter Dead are
+# built the same way. (checked by MISSING4: every granted effect of 27643583 whose id says Player: 13 have such a first part
+# before a damaging one; the other nine besides Chayula's Grasp have a model of their own or are marked [DNT-UNUSED]; no second
+# source.) What each then counts:
+# - Fungal Terrain (Ervig's Cane): one mushroom's Explosion a use, though a use makes several: how close together they stand is
+#   in no data found, so one reaches the boss (the lower reading); laid under it, it goes off in its first 0.5 s for 80% less
+#   (models.hazard_early_model). Its spore cloud's damage over time is on the same set.
+# - Volatile Dead, Bitter Dead: one Explosion a Corpse, at the Corpses the build has (models.corpse_model: its own, the boss's
+#   adds, a map's packs); none, none. The core's Ignite / Chill on the way isn't added to it (the lower reading).
+ZERO_SETS: dict[str, tuple[str, ...]] = {"Chayula's Grasp": ("Hands",), "Fungal Terrain": ("Mushroom",),
+                                         "Volatile Dead": ("Volatile Dead",), "Bitter Dead": ("Bitter Dead",)}
 
 
 def zero_sets(skill: dict[str, Any]) -> set[int]:
