@@ -1219,3 +1219,94 @@ def per_totem_mods(texts: Iterable[str], totems: tuple[float, float, float, str]
 
 
 PART_TIME_KEYS = (*PART_TIME_KEYS, PER_TOTEM_FLOOR_KEY)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 16. The coin "of Pyromantic Pact" (new in 1.0.1, AssassinCoinPyromanticPact1; an UNDERCOUNT to 0): "Non-Channelling Spells
+# Gain 1% of Damage as extra Fire damage for each 100 current Mana you have" and "Non-Channelling Spells cost an additional 2%
+# of your maximum Mana" (non_skill_base_all_damage_%_to_gain_as_fire_with_non_channelling_spells_per_100_current_mana 1,
+# base_mana_cost_+_with_non_channelling_spells_%_maximum_mana 2). The ascendancy's own skill, 4% and dearer, is pact10.py's.
+# - The cost can't be switched off (the coin is on the weapon), so it always goes to PoB on the main skill, whatever Mana is
+#   left: nothing here flips from one pass to the next.
+# - Current Mana, from the build's whole Mana income (recovery.refill_rate) against what the main skill spends:
+#   the income covers it: full, less half of what one cast takes until it is refilled;
+#   it doesn't: Mana falls in a straight line from full to empty, then stays there; averaged over the fight's length.
+# - Caveats: side Spells pay the extra cost too, not charged here (LOW, an OVERCOUNT of the Mana left); Mana that Hits take
+#   (Mind over Matter) isn't read (LOW, the same way); a Channelling or Attack main skill gets nothing from it.
+MANA_COIN_ENTRY = "model-missing7-mana-fire-coin"
+MANA_COIN_TAG = "M7ManaFireCoin"
+MANA_COIN = re.compile(r"^Non-Channelling Spells Gain (\d+(?:\.\d+)?)% of Damage as extra Fire damage for each 100 current "
+                       r"Mana you have$", re.I)
+MANA_COIN_COST = re.compile(r"^Non-Channelling Spells cost an additional (\d+(?:\.\d+)?)% of your maximum Mana$", re.I)
+
+
+def mana_held(pool: float, income: float, spent: float, casts: float, fight: float) -> tuple[float, str]:
+    """(the average Mana you hold over the fight, how): `spent` Mana a second by `casts` uses a second, `income` a second."""
+    if pool <= 0:
+        return 0.0, "no Mana"
+    if spent <= 0 or casts <= 0:
+        return pool, "nothing spends it: full"
+    if income >= spent:
+        return max(pool - spent / casts * (spent / income) / 2, 0.0), (
+            f"{income:,.0f} Mana a second covers the {spent:,.0f} spent: full but for the cast being refilled")
+    dry = pool / (spent - income)
+    if fight <= 0 or fight >= dry:
+        share = dry / fight / 2 if fight > 0 else 0.0
+        return pool * share, (f"{income:,.0f} Mana a second against {spent:,.0f} spent: empty after {dry:.0f} s of the "
+                              f"{fight:.0f} s fight")
+    return pool - (spent - income) * fight / 2, (f"{income:,.0f} Mana a second against {spent:,.0f} spent: falling all "
+                                                 f"through the {fight:.0f} s fight")
+
+
+def mana_coin_mods(texts: Iterable[str], main_name: str | None, spell: bool, pool: float, income: float, spent: float,
+                   casts: float, fight: float, counted: bool, forbidden: set[str] = frozenset()
+                   ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the coin. `spent`: PoB's Mana a second of the main skill, with the coin's own cost in it when
+    `counted` (its last pass gave it to PoB)."""
+    texts = [str(t).strip() for t in texts or ()]
+    each = sum(float(m.group(1)) for t in texts if (m := MANA_COIN.match(t)))
+    more = sum(float(m.group(1)) for t in texts if (m := MANA_COIN_COST.match(t))) / 100
+    if each <= 0 or MANA_COIN_ENTRY in forbidden:
+        return [], []
+    note = {"label": "Fire damage from your current Mana (coin of Pyromantic Pact)*", "entry": MANA_COIN_ENTRY}
+    if not (main_name and spell and pool > 0 and casts > 0):
+        return [], [{**note, "value": 0, "confidence": "HIGH", "basis": "the main skill isn't a non-Channelling Spell: 0"}]
+    held, how = mana_held(pool, income, spent + (0.0 if counted else casts * more * pool), casts, fight)
+    fire = each * held / 100
+    mods = [raw_mod("ManaCost", "BASE", more * pool, main_name, tag=MANA_COIN_TAG)] if more > 0 else []
+    if fire > 0:
+        mods.append(raw_mod("DamageGainAsFire", "BASE", fire, main_name, tag=MANA_COIN_TAG))
+    return mods, [{**note, "value": f"{fire:.1f}% of Damage as extra Fire", "confidence": "MEDIUM-LOW",
+                   "basis": f"{held:,.0f} Mana held on average of {pool:,.0f}: {how}; {main_name} costs {more * pool:,.0f} more a cast",
+                   "play": "Keep your Mana high: the Fire damage follows the Mana you hold"}]
+
+
+def mana_coin_for(build, texts: Iterable[str], main_name: str | None, types: Iterable[str], last_mods: Iterable[dict] | None,
+                  forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """mana_coin_mods on the build's own Mana; nothing is read without the line."""
+    if not any(MANA_COIN.match(str(t).strip()) for t in texts or ()):
+        return [], []
+    from builder.search import flasks, objective, recovery
+
+    added = getattr(build, "added_stats", None)
+    seen = {**build.call("stats", fields=sorted(set(objective.RECOVERY_INPUTS) | {
+        "Mana", "ManaUnreserved", "ManaRegenRecovery", "ManaPerSecondCost", "Speed"})), **(added() if callable(added) else {})}
+    types = set(types or ())
+    return mana_coin_mods(texts, main_name, "Spell" in types and "Channel" not in types,
+                          number(seen.get("ManaUnreserved")) or number(seen.get("Mana")), recovery.refill_rate(seen, "Mana")[0],
+                          number(seen.get("ManaPerSecondCost")), number(seen.get("Speed")),
+                          number(flasks.fight_length(build)[0]),
+                          any(m.get("tag") == MANA_COIN_TAG for m in last_mods or ()), forbidden)
+
+
+def cost_without(build, last_mods: list[dict] | None, tag: str, cost: float) -> float:
+    """PoB's Mana a second of the main skill without what a model of `tag` gave it in the last pass (`cost`: with it). The
+    Pyromantic Pact skill's model read its own extra cost back as the build's and added it again (an UNDERCOUNT)."""
+    mods = list(last_mods or ())
+    own = [m for m in mods if m.get("tag") != tag]
+    if len(own) == len(mods):
+        return cost
+    try:
+        return number(build.call("setAssumptions", mods=own, fields=["ManaPerSecondCost"])["stats"].get("ManaPerSecondCost"))
+    finally:
+        build.call("setAssumptions", mods=mods, fields=[])

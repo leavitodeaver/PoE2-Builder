@@ -233,3 +233,15 @@
     Boots and extra damage lines too), Wooden Wall's totem Life, and "Gain 3 Rage when you summon a Totem".
   sources: ["builder/search/missing7.py section 15", "builder/search/conditions.py have_side_totem", "PoB ConfigOptions conditionHaveTotem; CalcPerform (skillFlags.totem)"]
   status: proposed
+
+- id: model-missing7-mana-fire-coin
+  title: 'The coin of Pyromantic Pact: Spells gain Fire damage for the Mana you hold, and cost more Mana (missing7 section 16)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^Non-Channelling Spells (?:Gain \d+(?:\.\d+)?% of Damage as extra Fire damage for each 100 current Mana you have|cost an additional \d+(?:\.\d+)?% of your maximum Mana)$'
+  replace: []
+  confidence: MEDIUM-LOW (the Mana held is averaged over the fight; side Spells' extra cost isn't charged)
+  notes: >-
+    An UNDERCOUNT to 0 before: new in patch 1.0.1, and only the ascendancy's own Pyromantic Pact skill had a model (pact10.py).
+  sources: ["builder/search/missing7.py section 16", "game 27643583 Mods AssassinCoinPyromanticPact1 (1% per 100 current Mana, 2% of maximum Mana)"]
+  status: proposed

@@ -13463,10 +13463,14 @@ class Assumptions:
             pyro10_types = set(skill_types_of(build.ctx, name)) if name else set()
             pyro10_mods, pyro10_rows = pact10_mod.pact_10(
                 texts, number(pyro10_seen.get("Mana")), pyro10_income,
-                number(pyro10_seen.get("ManaPerSecondCost")), number(pyro10_seen.get("Speed")),
+                missing7.cost_without(build, self.mods, pact10_mod.PACT_TAG,  # (MISSING7 16: not its own extra cost)
+                                      number(pyro10_seen.get("ManaPerSecondCost"))), number(pyro10_seen.get("Speed")),
                 "Spell" in pyro10_types and "Channel" not in pyro10_types, name,
                 int(build.ctx.level or 0))  # (the manager 10:57: the granted level from the character's)
             hand_mods, hand_notes = hand_mods + pyro10_mods, hand_notes + pyro10_rows
+        m7_mods, m7_notes = missing7.mana_coin_for(  # (MISSING7 16: the coin of Pyromantic Pact)
+            build, texts, name, skill_types_of(build.ctx, name) if name else (), self.mods, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         if any(recovery_mod.RAGE_LIFE_REGEN.match(t.strip()) for t in texts):
             # (MECHC103, R10, 1.0.0 line 384: Bristleboar's Life Regeneration per Rage held) its own names only
             boar_regen, boar_how = recovery_mod.rage_life_regen(

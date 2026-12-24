@@ -689,3 +689,51 @@ def test_fortified_location_counts_side_totems():
 def test_the_ledger_names_the_side_totem_lines():
     for text in (WITH_TOTEM, *FORTIFIED, "15% increased Area of Effect while you have a Totem"):
         assert ledger.model_entry(text).id == m7.HAVE_TOTEM_ENTRY, text
+
+
+# --- 16. the coin of Pyromantic Pact -------------------------------------------------------------------------------------
+
+MANA_FIRE = "Non-Channelling Spells Gain 1% of Damage as extra Fire damage for each 100 current Mana you have"
+MANA_COST = "Non-Channelling Spells cost an additional 2% of your maximum Mana"
+
+
+def test_the_mana_held_over_a_fight():
+    assert m7.mana_held(5000, 1000, 500, 2.0, 60)[0] == pytest.approx(5000 - 250 * 0.5 / 2)  # (refilled in half the time)
+    assert m7.mana_held(5000, 100, 600, 2.0, 40)[0] == pytest.approx(5000 * 10 / 40 / 2)  # (dry after 10 s of 40)
+    assert m7.mana_held(5000, 100, 200, 2.0, 20)[0] == pytest.approx(5000 - 100 * 20 / 2)  # (never dry)
+    assert m7.mana_held(5000, 0, 0, 2.0, 40)[0] == 5000 and m7.mana_held(0, 10, 5, 1.0, 40)[0] == 0
+
+
+def test_the_pyromantic_pact_coin_gives_fire_for_the_mana_held_and_always_costs():
+    mods, notes = m7.mana_coin_mods([MANA_FIRE, MANA_COST], "Fireball", True, 5000, 2000, 100, 2.0, 60, False)
+    assert [(x["name"], x["skill"]) for x in mods] == [("ManaCost", "Fireball"), ("DamageGainAsFire", "Fireball")]
+    assert mods[0]["value"] == pytest.approx(100) and 45 < mods[1]["value"] < 50
+    again, _ = m7.mana_coin_mods([MANA_FIRE, MANA_COST], "Fireball", True, 5000, 2000, 300, 2.0, 60, True)
+    assert again == mods  # (PoB's cost now holds the coin's own: the same answer, no flip)
+    poor, _ = m7.mana_coin_mods([MANA_FIRE, MANA_COST], "Fireball", True, 5000, 50, 100, 2.0, 60, False)
+    assert poor[0] == mods[0] and poor[1]["value"] < mods[1]["value"]
+
+
+def test_the_pyromantic_pact_coin_needs_a_spell_that_is_not_channelled():
+    assert m7.mana_coin_mods([MANA_FIRE, MANA_COST], "Boneshatter", False, 5000, 2000, 100, 2.0, 60, False)[0] == []
+    assert m7.mana_coin_mods([MANA_FIRE], "Fireball", True, 5000, 2000, 100, 2.0, 60, False, {m7.MANA_COIN_ENTRY}) == ([], [])
+    assert m7.mana_coin_for(None, ["10% increased Damage"], "Fireball", {"Spell"}, []) == ([], [])  # (reads nothing)
+
+
+def test_a_cost_is_read_without_the_models_own_last_pass():
+    calls = []
+
+    class Fake:
+        def call(self, what, mods, fields):
+            calls.append([m["tag"] for m in mods])
+            return {"stats": {"ManaPerSecondCost": 40.0}}
+
+    mods = [{"tag": "Mine"}, {"tag": "Other"}]
+    assert m7.cost_without(Fake(), mods, "Mine", 90.0) == 40.0
+    assert calls == [["Other"], ["Mine", "Other"]]  # (and the build's mods put back)
+    assert m7.cost_without(Fake(), [{"tag": "Other"}], "Mine", 90.0) == 90.0 and len(calls) == 2
+
+
+def test_the_ledger_names_the_mana_coin():
+    for text in (MANA_FIRE, MANA_COST):
+        assert ledger.model_entry(text).id == m7.MANA_COIN_ENTRY, text
