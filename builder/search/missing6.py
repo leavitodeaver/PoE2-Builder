@@ -1121,3 +1121,287 @@ def blood_leech_income(build: Any, income: Any, stats: dict, texts: list[str], a
                 income.add("LifeOnConsumeRecovery", eaten / 100 * blood / uses * min(uses, 1.0),
                            f"Blood of the Arena: {eaten:g}% of the Blood Loss {name} Consumes ({blood:,.0f}/s) Leeched as Life, one "
                            "Leech at a time")
+
+
+# --- U86: damage a projectile gains after a pierce or a fork ----------------------------------------------------------------
+# Innocence's Ambition: "Projectiles from Supported Skills Pierce Ignited enemies an additional time" and "deal 20 to 30 added
+# Fire Damage if they Pierce an Ignited enemy"; the skill itself can't Ignite. Sin's Lament: "Fork after hitting a Frozen enemy"
+# and "deal 40 to 60 added Cold Damage after Forking"; the skill itself can't Freeze. Both the same on 27491293 and 27643583.
+# assumptions.innocences_ambition_10 and r10_gem11.sins_lament_10 wrote 0: right for a boss alone and a projectile that never
+# comes back, wrong in the other cases. bridge.setRates(flat) prices the added damage with the build's own modifiers.
+AFTER = {
+    "Innocence's Ambition": {"stats": ("flamepierce_minimum_added_fire_damage_if_pierced_ignited_enemy",
+                                       "chance_to_pierce_ignited_enemy_%"),
+                             "kind": "Fire", "low": 20.0, "high": 30.0, "ailment": "Ignite", "word": "Ignited", "forks": False},
+    "Sin's Lament": {"stats": ("freezefork_minimum_added_cold_damage_if_forked_from_frozen_enemy",
+                               "chance_to_fork_from_frozen_enemy_%"),
+                     "kind": "Cold", "low": 40.0, "high": 60.0, "ailment": "Freeze", "word": "Frozen", "forks": True}}
+AFTER_ENTRY = "model-missing6-after-a-pierce"
+LINE_WIDTH, LINE_ROOM = 0.6, 2.0  # m (LOW): how far off your line an add still stops a projectile; how near the boss it stands
+
+
+def after_share(up: float, pierce: float, fork: float, chain: float, forks: bool) -> tuple[float, float]:
+    """(the share of a projectile's hits in a pack that come after the pierce, or the fork, off an enemy with the ailment; the
+    further monsters that pierce or fork finds), at what the clear score says a pierce, a fork and a chain are worth. `up`: the
+    chance the enemy has the ailment."""
+    from builder.search import objective
+
+    up, pierces = min(max(up, 0.0), 1.0), objective.PIERCE_VALUE * min(pierce, objective.PACK_SIZE)
+    base = 1 + chain + pierces + objective.FORK_VALUE * fork
+    if forks:  # (a projectile forks once: none more where the skill forks anyway)
+        extra = 0.0 if fork >= 1 else objective.FORK_VALUE
+        later = objective.FORK_VALUE * max(fork, 1.0) + chain
+    else:
+        extra = objective.PIERCE_VALUE if pierce < objective.PACK_SIZE else 0.0
+        later = extra + pierces + objective.FORK_VALUE * fork + chain
+    return up * later / (base + up * extra), up * extra
+
+
+def in_the_way(alive: float, metres: float) -> float:
+    """The chance that one of `alive` adds, spread around the boss at `metres` from its centre, stands on your line to it."""
+    return min(max(alive, 0.0) * math.asin(min(LINE_WIDTH / max(metres, LINE_WIDTH), 1.0)) / math.pi, 1.0)
+
+
+def after_rows(build: Any) -> list[dict]:
+    """Each skill one of the two supports, with what the added damage is worth to it: `full` DPS if every hit had it, `hits` its
+    own hit DPS, its flight, whether it is the main skill."""
+    from builder.search import assumptions, models
+    from builder.search.models import number
+
+    asked = {stat: name for name, one in AFTER.items() for stat in one["stats"]}
+    rows = build.call("activeSkills", supportStats=list(asked))["skills"]
+    if not any(number((r.get("supportStats") or {}).get(s)) > 0 for r in rows for s in asked):
+        return []
+    main, press = build.call("groups")["mainSocketGroup"], getattr(build.objective, "press_scales", None) or {}
+    groups, out, done = {g["index"]: g for g in build.groups() if g.get("enabled")}, [], set()
+    for row in rows:
+        group = groups.get(row.get("group"))
+        names = [x["name"] for x in (group or {}).get("skills") or []]
+        if row.get("disabled") or row.get("name") not in names:
+            continue
+        for stat, name in asked.items():
+            key = (name, row["group"], row["name"])
+            if number((row.get("supportStats") or {}).get(stat)) <= 0 or key in done:
+                continue
+            done.add(key)
+            one, at = AFTER[name], names.index(row["name"]) + 1
+            got = build.call("setRates", index=row["group"], active=at, flat={k: one[k] for k in ("kind", "low", "high")})
+            sets = [s for s in got.get("sets") or [] if number(s.get("AverageDamage")) > 0]
+            if not sets:
+                continue
+            best = next((s for s in sets if s.get("label") == got.get("chosen")), None) or max(
+                sets, key=lambda s: number(s.get("AverageDamage")))
+            hits, rate = assumptions._skill_hits(build, group, at, press, per_hit=False)
+            uses, average = hits / max(models.hit_fraction(rate), 1e-6), number(best["AverageDamage"])
+            out.append({"support": name, "skill": row["name"],
+                        "main": row["group"] == main and at == (group.get("mainActiveSkill") or 1),
+                        "full": uses * max(number(best.get("flatAverage")) - average, 0.0), "hits": uses * average,
+                        "flight": tuple(number(best.get(k)) for k in ("PierceCount", "ForkCountMax", "ChainMax"))})
+    return out
+
+
+def after_on_packs(build: Any, forbidden=frozenset()) -> tuple[float, list[dict]]:
+    """(chains to add to build.cond_chains, notes) of the two supports on a map's packs."""
+    from builder.search import models, objective
+
+    if not rules10.on() or models.pob_data_05() or not clears(build) or AFTER_ENTRY in forbidden:
+        return 0.0, []
+    extra, notes, ups = 0.0, [], models.ailment_up_of(build)[0]
+    for r in after_rows(build):
+        one = AFTER[r["support"]]
+        up = ups.get(one["ailment"], 0.0)
+        share, more = after_share(up, *r["flight"], one["forks"])
+        gain, more = r["full"] * share, more if r["main"] else 0.0
+        extra += more
+        verb = "fork" if one["forks"] else "pierce"
+        notes.append({
+            "label": f"{r['support']}: {r['skill']} {verb}s through a map pack*", "value": f"+{gain:,.1f} damage a target",
+            "confidence": "LOW", "entry": AFTER_ENTRY, objective.CLEAR_ADDED_NOTE: gain,
+            "basis": (f"its projectiles {verb} off {one['word']} enemies and then deal {one['low']:g} to {one['high']:g} added "
+                      f"{one['kind']} Damage: {share:.0%} of {r['skill']}'s hits in a pack come after that, with an enemy "
+                      f"{one['word']} {up:.0%} of the time (your other skills'; read as on one long-lived enemy, LOW)"
+                      + (f"; +{more:.2f} monsters a projectile" if more > 0 else "")),
+            "play": (f"{one['ailment']} the pack with another skill first ({r['skill']} can't): +{gain:,.1f} damage a target, "
+                     "without it 0")})
+    return extra, notes
+
+
+def after_on_a_boss(build: Any, near: Any, boss_reach: float, add_life: float, returns: float = 0.0, factor: float = 1.0,
+                    forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the two supports on the boss: a projectile that comes back through it (`returns` of the main skill's, the
+    returned hit at `factor`), or that went through an add on its way. `near(metres)`: as beside_a_boss."""
+    from builder.search import models, objective, packs
+
+    if not rules10.on() or models.pob_data_05() or AFTER_ENTRY in forbidden or packs.is_mapping_build(build):
+        return [], []
+    mods, notes, ups = [], [], models.ailment_up_of(build)[0]
+    rows = after_rows(build)
+    if not rows:
+        return [], []
+    dps = objective.main_dps({**(getattr(build, "stats", None) or {})})
+    rate, _, how = near(boss_reach + LINE_ROOM)
+    alive = rate * add_life / dps if dps > 0 else 0.0
+    line = in_the_way(alive, boss_reach + LINE_ROOM)
+    for r in rows:
+        one = AFTER[r["support"]]
+        up = ups.get(one["ailment"], 0.0)
+        back = returns if r["main"] and not one["forks"] else 0.0
+        again = r["hits"] * up * back * max(1 - r["flight"][0], 0.0) * factor  # (the pierce that lets it come back at all)
+        gain = r["full"] * up * min(back * factor + line, 1.0) + again
+        if gain > 0:
+            mods.append(models.added_input("AfterAFork" if one["forks"] else "AfterAPierce", gain))
+        verb = "fork" if one["forks"] else "pierce"
+        notes.append({
+            "label": f"{r['support']}: {r['skill']}'s hits on the boss after a {verb}*", "value": f"{gain:,.1f} DPS",
+            "confidence": "LOW", "entry": AFTER_ENTRY,
+            "basis": (f"added {one['kind']} Damage only on hits after a {verb} off an enemy that is {one['word']} ({up:.0%} of the "
+                      f"time, your other skills'). An add stands in the way {line:.1%} of the time ({alive:.2f} alive near the boss: "
+                      f"{how})" + (f"; {back:.0%} of the projectiles come back through the boss, {again:,.1f} DPS of it from hits "
+                                   "that only its pierce allows" if back > 0 else "; none comes back through the boss")
+                      + (". Whether a forked projectile that Returns hits the boss again is UNVERIFIED (0)" if one["forks"] else "")),
+            "play": (f"{one['ailment']} the boss with another skill ({r['skill']} can't)" if gain > 0 else
+                     f"{r['support']} does nothing here") + f": +{gain:,.1f} DPS, without it 0."})
+    return mods, notes
+
+
+# --- U88: Coursing Current with a second Drenched enemy ---------------------------------------------------------------------
+# "Trigger ... when a Hit from Supported Skills Shocks": a projectile "from the Shocked enemy towards a nearby Drenched enemy",
+# "Projectiles can only collide with Drenched targets", 6 chains, not back to a previous target; 0.2 s of cooldown, 6 stored uses
+# (TriggeredDeadlyCurrentPlayer / ...AttackPlayer, 27643583; poe2db's page, read 24 Dec, says the same). models.coursing_current_
+# note's 0 is a boss alone. "Nearby" has no number: a map pack is one, and beside a boss COURSING_NEAR (LOW).
+COURSING_SET, COURSING_ENTRY = "TriggeredDeadlyCurrentPlayer", "model-missing6-coursing-current"
+COURSING_COOLDOWN, COURSING_CHAINS, COURSING_NEAR = 0.2, 6.0, 4.0
+STORM_SET, STORM_RADIUS = "ThunderstormPlayer", 23.0
+
+
+def coursing_hits(others: float, wet: float, chains: float) -> float:
+    """The enemies one projectile reaches among `others` alive, a share `wet` of them Drenched."""
+    return min(max(others, 0.0) * min(max(wet, 0.0), 1.0), 1 + chains)
+
+
+def coursing(build: Any, parts: list[dict], drenched: float, how: str, near: Any, boss_reach: float, add_life: float,
+             main: Any = None, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of Coursing Current with adds beside the boss and, where the request clears, on packs. `parts`:
+    assumptions.coursing_current_parts' ({"sources": [(skill, hits a second, Shock chance 0-1)], "hit"}); `drenched` the share
+    of the time an enemy in your Thunderstorm is Drenched."""
+    from builder.search import models, objective, packs
+
+    if not parts or not rules10.on() or COURSING_ENTRY in forbidden:
+        return [], []
+    mods, notes = [], []
+    chains = live_stats.value(COURSING_SET, "number_of_chains", COURSING_CHAINS)
+    dry = "" if drenched > 0 else ". Nothing read here Drenches: Thunderstorm does (Tasalio's Charge too, not read here)"
+    dps = objective.main_dps({**(getattr(build, "stats", None) or {})})
+    if not packs.is_mapping_build(build):
+        rate, _, where = near(boss_reach + COURSING_NEAR)
+        lives, gain, made = (add_life / dps if dps > 0 else 0.0), 0.0, 0.0
+        for part in parts:
+            shocks = min(sum(rate * max(lives * h, 1.0) * c for _, h, c in part["sources"] if h > 0), 1 / COURSING_COOLDOWN)
+            made, gain = made + shocks, gain + shocks * drenched * part["hit"]
+        if gain > 0:
+            mods.append(models.added_input("CoursingCurrent", gain))
+        notes.append({
+            "label": "Coursing Current: from a Shocked add to the boss*", "value": f"{gain:,.1f} DPS", "confidence": "LOW",
+            "entry": COURSING_ENTRY,
+            "basis": (f"its projectile leaves the Shocked enemy for another Drenched one near it, never back. {rate:.3f} adds a "
+                      f"second die within {boss_reach + COURSING_NEAR:.1f} m of the boss ({where}), each living {lives:.2f} s under "
+                      f"your damage: {made:.3f} Shocks a second on them, each a hit on the boss while it is Drenched ({drenched:.0%}: "
+                      f"{how}). The boss's own Shocks send it to the adds: nothing on the boss" + dry),
+            "play": (f"Shock the adds beside the boss with it standing in your Thunderstorm: +{gain:,.1f} DPS, a boss alone 0"
+                     if gain > 0 else "Coursing Current does nothing for the boss's damage in this fight")})
+    if clears(build):
+        stats = {**(getattr(build, "stats", None) or {})}
+        targets = objective.clear_estimate(stats, dps)["targets"] if dps > 0 else 1.0
+        size, radius = objective.PACK_SIZE, objective.PACK_RADIUS / 10
+        metres = live_stats.value(STORM_SET, "active_skill_base_area_of_effect_radius", STORM_RADIUS) / 10
+        wet, others = drenched * min((metres / radius) ** 2, 1.0), (size - 1) / 2  # (half of the others alive, on average)
+        reached, total, rates = coursing_hits(others, wet, chains), 0.0, []
+        for part in parts:
+            shocks = min(sum(h * c * (targets if main is not None and n == main.name else 1.0) for n, h, c in part["sources"]),
+                         1 / COURSING_COOLDOWN)
+            total += shocks * reached * part["hit"]
+            rates.append(shocks)
+        added = total / max(targets, 1.0)
+        notes.append({
+            "label": "Coursing Current: from monster to monster in a map pack*", "value": f"+{added:,.1f} damage a target",
+            "confidence": "LOW", "entry": COURSING_ENTRY, objective.CLEAR_ADDED_NOTE: added,
+            "basis": (f"{' + '.join(f'{r:.2f}' for r in rates)} Shocks a second (5 at most, its cooldown) x {reached:.2f} Drenched "
+                      f"monsters each (it can reach {1 + chains:g}): a Thunderstorm {metres:.1f} m round covers {wet:.0%} of a pack "
+                      f"{radius:g} m round ({how}), {others:g} others alive on average (LOW: monsters that bunch up are more)" + dry),
+            "play": f"Cast Thunderstorm on the pack, then Shock it: +{added:,.1f} damage a target, without the storm 0"})
+    return mods, notes
+
+
+# --- U89: a charm used "when you kill a Rare or Unique enemy", and the Spirit it puts in you ------------------------------------
+# The Golden Charm's trigger read as "never" on a map too: flasks.Charges.rare_kills (packs.rare_kills) now feeds it. Rite of
+# Passage is that charm with "Possessed by Spirit Of The <beast> for (10-20) seconds on use", which no reader had; and with
+# Pragmatism it gives "You are Possessed by random Azmeri Spirits, changing every 20 seconds", on a boss as well (wildwood10 lists
+# the line, nothing read it). The buffs: KeywordPopups SpiritOfThe<beast>PossessedPlayer, the same on 27491293 and 27643583 (the
+# Fox's row is marked DNT-UNUSED there and no charm line names it); "Players can only be possessed by one Spirit at a time".
+# NOT read, an UNDERCOUNT: the beasts each Spirit sends now and then, and the Wolf's Armour Break.
+_FAST = (("1% increased Skill Speed", 10.0), ("1% increased Movement Speed", 5.0))
+SPIRITS: dict[str, tuple[tuple[str, float], ...]] = {
+    "Owl": (("1% increased Energy Shield Recharge Rate", 25.0), ("1% increased Damage", 30.0),
+            ("Gain 1% of Damage as Extra Cold Damage", 20.0)),
+    "Serpent": (("Gain 1% of Damage as Extra Chaos Damage", 20.0), ("1% increased Magnitude of Poison you inflict", 50.0),
+                ("1% increased Damage", 30.0)),
+    "Primate": (("+1% to Chaos Resistance", 23.0), ("+1% to Maximum Chaos Resistance", 3.0),
+                ("Minions deal 1% increased Damage", 30.0)),
+    "Bear": (("1% increased Life Regeneration Rate", 30.0), ("1% increased Stun Threshold", 60.0),
+             ("1% increased Stun Buildup", 60.0), ("1% reduced Damage taken", 8.0)),
+    "Boar": (("Gain 1% of Damage as Extra Physical Damage", 20.0), ("1% increased Magnitude of Bleeding you inflict", 50.0),
+             ("1% reduced Damage taken", 8.0)),
+    "Ox": (("1% reduced Slowing Potency of Debuffs on You", 50.0), ("1% increased Elemental Ailment Threshold", 60.0),
+           ("1% increased Armour", 60.0), ("1% reduced Damage taken", 8.0)),
+    "Wolf": _FAST,
+    "Stag": (("+1% to all Maximum Elemental Resistances", 3.0), *_FAST, ("Gain 1% of Damage as Extra Lightning Damage", 20.0)),
+    "Cat": (("1% increased Evasion Rating", 60.0), ("1% increased Critical Hit Chance", 30.0), *_FAST)}
+POSSESSED = re.compile(r"^Possessed by (?:Spirit Of The (\w+)|a random Spirit) for (\d+(?:\.\d+)?) seconds on use$", re.I)
+POSSESSED_ALWAYS = re.compile(r"^You are Possessed by random Azmeri Spirits, changing every \d+ seconds$", re.I)
+POSSESSED_ENTRY = "model-missing6-possessed"
+
+
+def spirit_shares(timed: list[tuple[str | None, float]], always: bool) -> dict[str, float]:
+    """The share of the time each Spirit is in you: `timed` (its name, None for a random one, and that share), `always` a random
+    one all the time. One Spirit at a time, so together at most 1."""
+    out: dict[str, float] = {}
+    for name, share in [(None, 1.0)] if always else timed:
+        for one in [name] if name else SPIRITS:
+            out[one] = out.get(one, 0.0) + max(share, 0.0) / (1 if name else len(SPIRITS))
+    total = sum(out.values())
+    return {k: v / max(total, 1.0) for k, v in out.items() if v > 0}
+
+
+def possessed(build: Any, texts: list[str], forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the Spirits your charms put in you, each at its share of the time."""
+    from builder.search import flasks, models
+
+    if not rules10.on() or POSSESSED_ENTRY in forbidden or any(models.BOAR_LINE.match(str(t).strip()) for t in texts):
+        return [], []  # (Edyrn's Tusks holds the Boar all the time: parse15-spirit-of-the-boar-possessed)
+    always = any(POSSESSED_ALWAYS.match(str(t).strip()) for t in texts)
+    worn = [o for slot in flasks.CHARM_SLOTS if (o := (getattr(build, "equipped", None) or {}).get(slot)) is not None]
+    lines = [(o, m) for o in worn for t in (o.raw or "").splitlines() if (m := POSSESSED.match(t.strip()))]
+    timed, how = [], []
+    if lines and not always:
+        gain = flasks.Charges.of(build)
+        infos = build.call("flaskData", raws=[o.raw for o, _ in lines])["results"]
+        for (option, m), info in zip(lines, infos):
+            uses, why = flasks.uses_per_second(info or {}, gain, option.raw, None)
+            name = (m.group(1) or "").capitalize() or None
+            if name is not None and name not in SPIRITS:
+                continue
+            timed.append((name, min(uses * float(m.group(2)), 1.0)))
+            how.append(f"{option.name}: {uses:.3f} uses a second ({why}) x {float(m.group(2)):g} s")
+    if not always and not timed:
+        return [], []
+    shares = spirit_shares(timed, always)
+    mods = [models.line(text, value * share) for name, share in shares.items() for text, value in SPIRITS[name]]
+    said = ", ".join(f"{k} {v:.0%}" for k, v in sorted(shares.items(), key=lambda kv: -kv[1])) or "never"
+    beasts = "; ".join(f"the {k}: " + ", ".join(t.replace("1%", f"{v:g}%", 1) for t, v in SPIRITS[k]) for k in shares)
+    return mods, [{
+        "label": "Possessed by an Azmeri Spirit*", "value": said, "confidence": "LOW", "entry": POSSESSED_ENTRY,
+        "basis": (("Pragmatism with Rite of Passage: a random Spirit each 20 s, all the time, each of the nine as likely (LOW)"
+                   if always else "; ".join(how)) + (f". {beasts}" if beasts else "")
+                  + ". Not counted: the beasts a Spirit sends, the Wolf's Armour Break"),
+        "play": ("Always on" if always else "Kill Rare monsters: each kill puts the Spirit in you" if shares else
+                 "Nothing Rare dies in this fight, so the Spirit never comes") + "; without it none of these."}]

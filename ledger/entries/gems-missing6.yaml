@@ -192,3 +192,51 @@
     isn't read (an undercount).
   sources: ["builder/search/missing6.py (blood_leech_income)", "builder/search/assumptions.py (life_mana_income)", "WeaponmasterBloodLossReservationPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Blood_of_the_Arena"]
   status: proposed
+- id: model-missing6-after-a-pierce
+  title: "Innocence's Ambition / Sin's Lament: added damage on hits after a pierce or a fork, off a lone boss's 0"
+  kind: model
+  model: after_on_packs
+  match: '^$'
+  stats: ["flamepierce_pierce_one_ignited_enemy", "freezefork_fork_once_on_hitting_frozen_enemy"]
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U86, an UNDERCOUNT to 0 in all but one case). On packs: the share of a projectile's hits that come after the pierce /
+    fork, at the clear score's own worth of a pierce, a fork and a chain, times the time an enemy is Ignited / Frozen by your OTHER
+    skills; the extra pierce / fork as more monsters reached (the main skill's). On the boss: an Ignited boss is always pierced, so
+    a projectile that Returns hits it again, with the added Fire; and an add standing on your line to the boss (LOW: 0.6 m wide,
+    adds within 2 m of it). The added damage is priced by PoB (bridge.setRates flat), with the build's own modifiers. A forked
+    projectile that Returns: UNVERIFIED, 0.
+  sources: ["builder/search/missing6.py (after_rows, after_on_packs, after_on_a_boss)", "engine/bridge.lua (setRates flat)", "SupportFlamepiercePlayer and SupportFreezeforkPlayer, games 27491293 and 27643583"]
+  status: proposed
+- id: model-missing6-coursing-current
+  title: "Coursing Current with a second Drenched enemy: from a Shocked add to the boss, and through a map pack"
+  kind: model
+  model: coursing
+  match: '^$'
+  stats: ["support_%_chance_to_trigger_deadly_current_on_shock_or_electrocute"]
+  skill: [Coursing Current]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U88, an UNDERCOUNT to 0). A Shock by the supported skill sends a projectile to a nearby Drenched enemy, never back.
+    Beside a boss: the Shocks on adds that die within 4 m (LOW: the game gives "nearby" no number), each a hit on the boss while
+    your Thunderstorm covers it. On packs: 5 Shocks a second at most (0.2 s cooldown), each reaching the Drenched part of the
+    monsters still alive, 7 at most. Without a Thunderstorm: 0 and it says so. A lone boss stays 0 (models.coursing_current_note).
+  sources: ["builder/search/missing6.py (coursing)", "TriggeredDeadlyCurrentPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Coursing_Current"]
+  status: proposed
+- id: model-missing6-possessed
+  title: "Rite of Passage's Spirit: the player's Possession buffs at their share of the time"
+  kind: model
+  model: possessed
+  match: '^You are Possessed by random Azmeri Spirits, changing every (\d+) seconds$'
+  stats: []
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U89, an UNDERCOUNT to 0). A Golden Charm is used on killing a Rare or Unique: on a map at the Rares killed a second
+    (packs.rare_kills), beside a boss never (the presets' adds are Normal). Rite of Passage then puts its Spirit in you for 10 to
+    20 s; Pragmatism with it a random one of nine all the time, on a boss too. The buffs are KeywordPopups
+    SpiritOfThe...PossessedPlayer's. One Spirit at a time. Not counted (an UNDERCOUNT): the beasts each Spirit sends, the Wolf's
+    Armour Break of 3% of Hit damage. Which of the nine a random Spirit is, and how often: taken as even (LOW).
+  sources: ["builder/search/missing6.py (possessed, spirit_shares)", "builder/search/flasks.py (waits_for_a_kill)", "KeywordPopups, games 27491293 and 27643583", "https://poe2db.tw/us/Rite_of_Passage"]
+  status: proposed

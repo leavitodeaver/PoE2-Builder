@@ -8992,12 +8992,12 @@ def static_shocks(build: Build, main: models.Skill | None) -> tuple[float, list[
     return models.static_shocks_model(parts)
 
 
-def coursing_current_origin(build: Build, found: list, stat_notes: list[dict],
-                            main: models.Skill | None = None) -> list[dict]:
-    """(MECHB108, R60-8) models.coursing_current_origin_row's inputs: in each enabled group holding Coursing Current,
-    every other active skill's hits a second on the boss (_skill_hits, as static_shocks) and its Shock chance a hit, the
-    triggered skill's AverageHit (its useRates row); the boss's Drenched share from drenched_model's note in
-    `stat_notes` (its "N% uptime" / "none"), PoB's always-on with Thunderstorm but no note, 0 without Thunderstorm."""
+def coursing_current_parts(build: Build, found: list, stat_notes: list[dict],
+                           main: models.Skill | None = None) -> tuple[list[dict], float, str]:
+    """(MECHB108, R60-8) (parts, Drenched share, how), models.coursing_current_origin_row's inputs: in each enabled group
+    holding Coursing Current, every other active skill's hits a second on the boss (_skill_hits, as static_shocks) and its
+    Shock chance a hit, the triggered skill's AverageHit (its useRates row); the boss's Drenched share from drenched_model's
+    note in `stat_notes` (its "N% uptime" / "none"), PoB's always-on with Thunderstorm but no note, 0 without Thunderstorm."""
     press = getattr(build.objective, "press_scales", None) or {}
     parts = []
     for group in build.groups():
@@ -9023,7 +9023,7 @@ def coursing_current_origin(build: Build, found: list, stat_notes: list[dict],
         parts.append({"group": skills[0]["name"] if skills else "", "sources": sources,
                       "hit": models.number(row.get("AverageHit"))})
     if not parts:
-        return []
+        return [], 0.0, ""
     note = next((x for x in stat_notes if x.get("entry") == models.DRENCH_ENTRY), None)
     if note is not None:
         value = str(note.get("value"))
@@ -9036,7 +9036,7 @@ def coursing_current_origin(build: Build, found: list, stat_notes: list[dict],
         # (ROLES13) not the one source: Tasalio's Charge's explosion Drenches too (and Hydrosphere, not in PoB's 1.0 data;
         # checked: scratch/roles13/drench.py, r10_gemr1's ROLES13 note); only Thunderstorm is read here: an UNDERCOUNT
         drenched, how = 0.0, "no Thunderstorm (Tasalio's Charge's Drench not read here)"
-    return models.coursing_current_origin_row(parts, drenched, how)
+    return parts, drenched, how
 
 
 def support_dots(build: Build, found: list[models.Skill], curses: list[models.CurseUse], stats: dict,
@@ -16384,6 +16384,18 @@ class Assumptions:
                 bosses.hit_radius({"_boss": m6_boss})[0], bosses.add_life(m6_boss)[0], forbidden, m6_boss)
             hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
             m6_told = {missing6.CONTAGION, missing6.BOIL}
+        m6_mods, m6_notes = missing6.possessed(build, texts, forbidden)  # (MISSING6, U89: Rite of Passage)
+        hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
+        if rework1_ia_notes or gem11_sl_notes:  # (MISSING6, U86: a projectile back through the boss, or through an add)
+            m6_boss, m6_gem = stats.get("_boss") or bosses.DEFAULT, build.ctx.gems.get(name) or {}
+            m6_gems = group["gems"] if group else []
+            m6_mods, m6_notes = missing6.after_on_a_boss(
+                build, lambda metres: bosses.adds_near(m6_boss, metres), bosses.hit_radius({"_boss": m6_boss})[0],
+                bosses.add_life(m6_boss)[0],
+                models.return_share(texts, main, set(m6_gem.get("skillTypes") or []), m6_gems,
+                                    set(m6_gem.get("weaponTypes") or []))[0],
+                models.returned_hit_factor(main, m6_gems)[0] if main is not None else 1.0, forbidden)
+            hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
         if rules10.on() and packs_mod.is_mapping_build(build):  # (its own reader has the packs: plague_burst_model)
             m6_told = m6_told | {models.PLAGUE_BURST, "Infernal Cry"}
         hand_notes += models.death_spread_notes(found, spread_gems, stats, forbidden, m6_told)
@@ -17003,7 +17015,14 @@ class Assumptions:
         static, static_notes = static_shocks(build, main)  # (MECH112: pulses from the Static Shock on the boss)
         hand_mods += [models.added_input("StaticShocks", static)] if static > 0 else []
         hand_notes += static_notes
-        hand_notes += coursing_current_origin(build, found, stat_notes, main)  # (MECHB108, R60-8: its LOW origin row, 0 in the headline)
+        cc_parts = coursing_current_parts(build, found, stat_notes, main)
+        hand_notes += models.coursing_current_origin_row(*cc_parts)  # (MECHB108, R60-8: its LOW origin row, 0 in the headline)
+        if cc_parts[0] and rules10.on():  # (MISSING6, U88: with a boss's adds, and on packs)
+            m6_boss = stats.get("_boss") or bosses.DEFAULT
+            m6_mods, m6_notes = missing6.coursing(
+                build, *cc_parts, lambda metres: bosses.adds_near(m6_boss, metres),
+                bosses.hit_radius({"_boss": m6_boss})[0], bosses.add_life(m6_boss)[0], main, forbidden)
+            hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
         for note in static_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
         growth, growth_notes = accelerated_growth(build, found, [e["text"] for e in source_lines], stats,
@@ -18315,9 +18334,15 @@ class Assumptions:
         if missing6.clears(build):  # (MISSING6, U85: Contagion's spread and Blood Boil through a map's packs)
             from builder.search import objective as m6_objective
 
+            if rework1_ia_notes or gem11_sl_notes:  # (U86: hits after a pierce or a fork in the pack)
+                m6_chains, m6_after = missing6.after_on_packs(build, forbidden)
+                build.cond_chains = models.number(build.cond_chains) + m6_chains
+            else:
+                m6_after = []
             m6_chains, m6_map_notes = missing6.on_packs(
                 build, main, [e["text"] for e in source_lines], {s.name for s in found},
                 models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden)
+            m6_map_notes = m6_after + m6_map_notes
             build.cond_chains = models.number(build.cond_chains) + m6_chains
             m6_clear = m6_objective.pop_clear_added(m6_map_notes)
             if m6_clear and hasattr(build.objective, "set_clear_added"):
@@ -35611,8 +35636,8 @@ def innocences_ambition_10(build: object) -> tuple[list[dict], list[dict]]:
         "value": ", ".join(sorted(done)) + ": 0 against a lone boss (the added Fire is on hits after the pierce)",
         "basis": ("The 1.0 Lineage Support: 'Projectiles from Supported Skills deal 20 to 30 added Fire Damage if they "
                   "Pierce an Ignited enemy'; the supported skill can't Ignite, so another skill must. Headline: read as "
-                  "the projectile's hits after it has pierced (another target behind the boss, or a returning / "
-                  "chaining projectile hitting again: not modelled), so 0 against a lone boss. Row (not counted): if the "
+                  "the projectile's hits after it has pierced (another target behind the boss), so 0 against a lone boss; "
+                  "one that returns, a boss's adds and maps: missing6's own row. Row (not counted): if the "
                   f"piercing hit itself got it, +{low:g} to {high:g} added Fire Damage on its projectiles while the boss "
                   "is Ignited. Which is right: UNVERIFIED (to re-check in game). POE2_RULES=0.5 keeps 0.5's none"),
         "confidence": "MEDIUM-LOW (the reading is UNVERIFIED)",

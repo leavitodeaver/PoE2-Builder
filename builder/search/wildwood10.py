@@ -20,7 +20,7 @@ How the tool counts them (engine/bridge.lua BRIDGE_R10.wildwoodFound / applyWild
 - every line is listed among the build's own lines ("wildwood:<charm>"), so the text models read it too (the timed
   Power / Frenzy Charges: conditions' charge rates);
 - the rest PoB does not apply (notes() names each one; whether some other text model reads one is UNVERIFIED):
-  ES recharge on kill, Ignited Ground, the two Unlucky lines, Rage, Chaos recoup, Possession, the Slow line, and Onslaught on Kill (PoB reads it as "killed recently", a condition
+  ES recharge on kill, Ignited Ground, the two Unlucky lines, Rage, Chaos recoup, the Slow line, and Onslaught on Kill (PoB reads it as "killed recently", a condition
   the tool never sets).
 
 UNVERIFIED (no game text says): whether "increased Charm Effect" (or charm magnitude) scales a Wildwood bonus: not
@@ -67,7 +67,8 @@ BONUSES: dict[str, tuple[str, ...]] = {
 
 # Lines a text model reads (sourceLines): counted though PoB doesn't apply them
 TEXT_READ = {"Gain a Power Charge every 10 seconds": "the timed Power Charges (conditions' charge rates)",
-             "Gain a Frenzy Charge every 10 seconds": "the timed Frenzy Charges (conditions' charge rates)"}
+             "Gain a Frenzy Charge every 10 seconds": "the timed Frenzy Charges (conditions' charge rates)",
+             "You are Possessed by random Azmeri Spirits, changing every 20 seconds": "missing6.possessed"}
 
 
 def lua_call(on: bool) -> str:

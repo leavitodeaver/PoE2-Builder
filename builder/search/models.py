@@ -47482,7 +47482,7 @@ def coursing_current_note(skills: list[Skill]) -> list[dict]:
     return [{"label": "Coursing Current: hits on a lone boss", "value": 0,
              "basis": "its projectile starts from the Shocked enemy and can't chain to previous targets (its stat set, game "
                       "files): with no second Drenched enemy it has no target. PoB scores it 0 as well (its player trigger "
-                      "calculation is off). It would hit adds (not counted). In-game test held for the user",
+                      "calculation is off). With adds and on maps: missing6.coursing's own row. In-game test held for the user",
              "confidence": "MEDIUM"}]
 
 

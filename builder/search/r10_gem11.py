@@ -43,8 +43,8 @@ def sins_lament_10(build: object) -> tuple[list[dict], list[dict]]:
         "basis": ("The 1.0 Lineage Support: projectiles Fork once when the initial projectile hits a Frozen target and "
                   f"the forked ones deal {low:g} to {high:g} added Cold Damage; the supported skill can't Freeze, so "
                   "another skill must. A Forked projectile leaves the enemy it forked from (KeywordPopups Fork), so "
-                  "headline 0 against a lone boss (another enemy behind it, or a returning / chaining projectile: not "
-                  f"modelled). Row (not counted): if the forking hit itself got it, +{low:g} to {high:g} added Cold "
+                  "headline 0 against a lone boss (with a boss's adds and on maps: missing6's own row"
+                  f"). Row (not counted): if the forking hit itself got it, +{low:g} to {high:g} added Cold "
                   "Damage on its projectiles while the boss is Frozen. Which is right: UNVERIFIED (to re-check in "
                   "game). PoB maps neither 1.0 stat. POE2_RULES=0.5 keeps 0.5's Fork"),
         "confidence": "MEDIUM-LOW (the reading is UNVERIFIED)",
