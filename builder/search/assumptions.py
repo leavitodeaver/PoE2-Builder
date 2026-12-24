@@ -11852,6 +11852,9 @@ class Assumptions:
             k_mods, k_notes = models.khatal_mods(khatal_rate, "; ".join(khatal_used) or (
                 f"{', '.join(sorted(khatal_names))}: not a Remnant source the tool reads"))
             hand_mods, hand_notes = hand_mods + k_mods, hand_notes + k_notes
+        # (MECHR67) the withdrawn 1.0.1 fix: a Feral build may lose its form after each use (models.FERAL_WORDS' note)
+        hand_notes = hand_notes + models.feral_form_warning(texts, list(dict.fromkeys(
+            s.name for s in found if not s.triggered and "Shapeshift" in (skill_types_of(getattr(build, "ctx", None), s.name) or ()))))
         # (MECHD16) Maul / Furious Slam's extra use time when a use has to Shapeshift you (models.shapeshift_use_mods)
         if main is not None and main.name in models.SHIFT_USE_SKILLS:
             shift_level = models.main_copy(build.call("activeSkills", levelStats=[main.name])["skills"], main.name,
@@ -12135,7 +12138,8 @@ class Assumptions:
             lucky_rate, lucky_how = 0.0, "no 'Trigger Curtain Call when your Marks Activate' line"
             if any(p7_lucky.CURTAIN_CALL.match(t.strip()) for t in lucky_texts):
                 lucky_parts = [models.mark_activations(m, found, mark_stats, [models.Skill.of(s) for s in skills
-                                                                              if s["disabled"]], build.trigger_rates)
+                                                                              if s["disabled"]], build.trigger_rates,
+                                                       main=main)
                                for m in found if m.name in models.MARKS]
                 lucky_rate = sum(r for r, _ in lucky_parts)
                 lucky_how = ("Curtain Call at the Mark Activations: " + "; ".join(h for _, h in lucky_parts)
@@ -17668,7 +17672,7 @@ class Assumptions:
                 ambush_stats["_curtain_call"] = mechr1.curtain_call_entries(
                     [e["text"] for e in source_lines],
                     [models.mark_activations(m, found, mark_stats, cc_disabled, build.trigger_rates,
-                                             models.number(m.support_stats.get(models.ETERNAL_MARK_STAT)) > 0)
+                                             models.number(m.support_stats.get(models.ETERNAL_MARK_STAT)) > 0, main)
                      for m in cc_marks], models.number(ambush_stats.get("Speed")))
             ambush_mods, ambush_notes = ambush_model(build, main, ambush_stats)
             # (MECHR14: an Ambush-only set, e.g. Blade of Night's "Ambushing", no choice without an Ambush)
@@ -25100,8 +25104,12 @@ class Assumptions:
         if bank_wolves.RECORD is not None:  # (the play guide's "carried into the boss's area" row names them)
             bank_wolves.RECORD.append(("Pounce wolves", limit, 0.0, 0.0, ""))
         slashes, slashes_how = self.side_cross_slash(main)
+        carrier = next((s for s in found if s.name == "Pounce"), None)  # (MECHR67: models.MAIN_MARK_PACE's note)
+        fit = (models.press_fit_of({"name": carrier.name, "index": carrier.group}, models.press_choices(build))
+               if carrier is not None and carrier is not main else 1.0)
         return {"start": 1.0 if bank_wolves.CARRY_IN else 0.0, "deaths": got[0] * (1.0 - deathless), "deaths_how": got[1],
-                "seconds": flasks_mod.fight_length(build, boss)[0], "slashes": slashes, "slashes_how": slashes_how}
+                "seconds": flasks_mod.fight_length(build, boss)[0], "slashes": slashes, "slashes_how": slashes_how,
+                "pounce_fit": fit}
 
     def side_cross_slash(self, main: models.Skill | None) -> tuple[float, str]:
         """(MECHR61) (a side Cross Slash's presses a second that the player's time pays for, how): press_model's share of

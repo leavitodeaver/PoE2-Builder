@@ -17,3 +17,29 @@
     a hit for those sets. Not counted: their Bleeding and Ignite (an UNDERCOUNT), a second Explosion from the second
     sword (the lower reading). An Explosion a Parried consume already makes on the same use counts once. No Frenzy Charge:
     0. POE2_SIDE_FRENZY_SETS=0: as before.
+
+- id: model-mechr67-main-mark-pace
+  model: models.MAIN_MARK_PACE
+  title: "A Mark (and Pounce's wolves) that the main skill itself applies comes at the uses its costs and your time pay for (models.main_mark_use)"
+  kind: model
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/models.py MAIN_MARK_PACE (main_mark_use, mark_model, mark_activations)", "builder/search/assumptions.py wolf_field (pounce_fit)", "game 27491293 ActiveSkills wolf_pounce (its hit triggers the Mark)", "ROLES18's run POE2T37500"]
+  notes: >-
+    MECHR67 (an OVERCOUNT before): with Pounce as the main skill, Predator's Mark was taken as applied once per its 8 s
+    whatever Pounce's Mana paid, so its wolves came back as often with 90% less Mana Regeneration as with plenty. Now one
+    Mark a paid use. A side Pounce its costs hold back marks and summons at the paid uses too; what it asks for stays the
+    same. Where Pounce is used more often than every 8 s the Mark is up more (an UNDERCOUNT before).
+    POE2_MAIN_MARK_PACE=0: as before.
+
+- id: model-mechr67-feral-warning
+  model: models.feral_form_warning
+  title: "Feral with Shapeshift skills: a warning that the form may drop after each use (GGG withdrew the fix from the 1.0.1 notes)"
+  kind: model
+  confidence: LOW
+  status: proposed
+  sources: ["builder/search/models.py FERAL_WORDS, feral_form_warning", "GGG's 1.0.1 patch notes, 23 Dec 2026: the line was there at 15:00 and gone by 00:43 (PATCH101)", "KeywordPopups Feral"]
+  notes: >-
+    MECHR67: a warning only, nothing is taken off. How much a Feral build loses when its form drops isn't known, so what it
+    gets "while Shapeshifted" may read too high.
+  test_in_game: "Use a Shapeshift skill with a sword, axe or mace through Feral: do you stay in the form after it?"

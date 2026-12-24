@@ -19825,9 +19825,12 @@ class Conditions:
                 return 0.0, f"its {mark['name']} isn't an active skill PoB lists", radius
             # (R10 MODEL19, A67-182: an UNDERCOUNT) every Mark reads the main's hits through at_main_share (Sniper's
             # too: models.mark_crits), whose _main_share already holds the cut: at_paid_share, never cut twice
+            first = getattr(self.build, "main_group", None)  # (MECHR67: a main skill that carries the Mark itself)
+            head = (first() or {}).get("index") if callable(first) else None
             rate, how = models.mark_activations(skill, skills, models.at_paid_share(self.build, stats),  # (R10 MODEL18)
                                                 disabled, getattr(self.build, "trigger_rates", None),
-                                                eternal)
+                                                eternal, next((s for s in skills if head is not None and s.group == head
+                                                               and s.name == getattr(self, "main_skill", None)), None))
             rows = (self.build.call("useRates", indices=[group.get("index")]) or {}).get("rates") or []
             scale = number((rows[0] if rows else {}).get("durationMod")) or 1.0  # (MECHD29, R102-19)
             return (rate, how + f"; radius {radius:g} m at the {mark['name']}'s level {level}, with +level lines (the triggered skill "                 "copies its parent's level, HIGH)", radius, CHARGED_MARK_SECONDS * scale)

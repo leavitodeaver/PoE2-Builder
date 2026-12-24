@@ -4243,6 +4243,7 @@ WOLVES_ALLOWED_AT_LEVEL_1 = 4
 # Unique) an Activation: one a Pounce, and only as often as the build presses Cross Slash (a side Cross Slash with no
 # press rate gives none; before, having the gem was enough). WOLF_FIELD: the stats key Assumptions.wolf_field sets;
 # without it (a caller with no build) the limit, as before. Not read: heals and Guards on the wolves (LOW, an undercount).
+# "pounce_fit" (MECHR67): the share of a side Pounce's asked uses the ledger and its costs grant (1 without a hold).
 WOLF_FIELD = "_wolf_field"
 WOLVES_ALIVE = os.environ.get("POE2_WOLVES_ALIVE", "1") != "0"
 WOLVES_PER_ACTIVATION = 2  # (every boss preset is a Unique)
@@ -5571,6 +5572,29 @@ MARKED_LINES = (
 )
 
 
+# (MECHR67; ROLES18's find, POE2T37500, an OVERCOUNT) A Mark whose carrier (Pounce, Hand of Chayula) IS the main skill was
+# applied as if the carrier were a side skill recast for the Mark (Predator's Mark once per its 8 s, a socketed Mark once
+# per the carrier's cooldown), whatever the main's costs pay: Pounce + Cross Slash with 90% less Mana Regeneration used
+# Pounce 3.7% as often, and its Wolves came back as often as with plenty of Mana. Now every use of the main applies it,
+# at the uses its pools and your time pay (at_main_share, a uses reader): fewer with little Mana, more than one per 8 s
+# where Pounce is used more often (its hit triggers the Mark each time: ActiveSkills wolf_pounce). A SIDE Pounce the
+# ledger or the Mana holds below its asked uses: the Mark and the Wolves' return at the paid ones (WOLF_FIELD's
+# "pounce_fit"), while what it asks for (its cost, its time) stays at the asked pace. POE2_MAIN_MARK_PACE=0: before.
+MAIN_MARK_PACE = os.environ.get("POE2_MAIN_MARK_PACE", "1") != "0"
+
+
+def main_mark_use(mark: Skill, main: Skill, stats: dict, asked: MarkUse) -> MarkUse:
+    """(MAIN_MARK_PACE's note) The MarkUse of a Mark the main skill itself carries: one a use, at its paid uses a second."""
+    if asked.period == math.inf:
+        return asked
+    uses = max(number(at_main_share(stats, per_use=False).get("Speed")), 0.0)
+    own = 0.0 if mark.name == PREDATORS_MARK else (mark.cooldown or 0.0) / (mark.cooldown_recovery or 1.0)
+    if uses <= 0:
+        return MarkUse(math.inf, f"applied by {main.name}, your main skill, whose uses nothing pays for", main, on_demand=False)
+    return MarkUse(max(own, 1.0 / uses), f"applied by each use of {main.name}, your main skill: {uses:.3g} a second at what "
+                                         "its costs and your time pay for", main, on_demand=False)
+
+
 def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                lines: list[dict] | None = None, metres: float | None = None,
                disabled: list[Skill] | None = None, rates: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
@@ -5602,6 +5626,10 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 use = MarkUse(max(every, dur), "triggered by Pounce, used as the Mark runs out (assumed)", pounce)
         else:
             use = mark_use(mark, skills, disabled, rates)
+        by_main = (MAIN_MARK_PACE and main is not None and use.pressed is not None
+                   and (use.pressed.name, use.pressed.group) == (main.name, main.group))
+        if by_main:  # (MECHR67: MAIN_MARK_PACE's note)
+            use = main_mark_use(mark, main, stats, use)
         period, how = use.period, use.how
         # the time a Mark stays on the boss after each application: until consumed, at most its duration
         held, consumed_by = dur, "Bloodhound's Mark's consumption on a Heavy Stun isn't rated (held its full duration)"
@@ -5619,7 +5647,13 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 held = min(1 / slashes, dur)
                 consumed_by = (f"each Cross Slash that lands both gouges consumes it ({slashes:.3g} a second, "
                                f"{field.get('slashes_how')}; assumed: every hit)")
-            marked = min(1.0, held / period) if period and period != math.inf else 0.0
+            fit = min(max(number(field.get("pounce_fit", 1.0)), 0.0), 1.0) if MAIN_MARK_PACE and not by_main else 1.0
+            if fit < 1.0 - 1e-9 and period and period != math.inf:  # (MECHR67: a side Pounce its costs hold back)
+                paid = period / fit if fit > 0 else math.inf
+                how += f"; your pools and time pay {fit:.1%} of those uses: one every {paid:.1f} s"
+            else:
+                paid = period
+            marked = min(1.0, held / paid) if paid and paid != math.inf else 0.0
             minions = sum(number((s.minion or {}).get("limit")) for s in skills)
             wolf = next((s for s in skills if s.name == SUMMON_WOLF and s.group == mark.group), None)
             wolves = 0.0
@@ -5630,9 +5664,9 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
             most, again, lone = wolves, 0.0, 0.0
             if wolves and field:  # (MECHR61: the wolves alive on average, not their limit)
                 start, deaths, seconds = (number(field.get(k)) for k in ("start", "deaths", "seconds"))
-                again = min(slashes, 1.0 / period) if slashes > 0 and period and period != math.inf else 0.0
+                again = min(slashes, 1.0 / paid) if slashes > 0 and paid and paid != math.inf else 0.0
                 wolves = wolves_alive(most, most * start, deaths, 1.0 / again if again > 0 else 0.0, seconds)
-                lone = wolves_alive(most, most * start, deaths, 0.0 if again > 0 else period, seconds)
+                lone = wolves_alive(most, most * start, deaths, 0.0 if again > 0 else paid, seconds)
             pob = min(PREDATOR_CAP, PREDATOR_PER_ENEMY * minions)
             game = min(PREDATOR_CAP, PREDATOR_PER_ENEMY * (minions + wolves + near)) * marked
             # PoB's own value (minions only, always on) taken out; the game's added as an enemy damage-taken line
@@ -5737,7 +5771,7 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
             label, basis = f"{mark.name}", ("PoB adds nothing to the main skill's damage from it; Blood Explosion's "
                                             "damage on a Heavy Stun isn't counted") + (f"; {how}" if share == 0 else "")
             if mark.name == "Bloodhound's Mark":  # (MECH94: PoB scores Blood Explosion at a flat 1 a second)
-                acts, acts_how = mark_activations(mark, skills, stats, disabled, rates, uses == 2)
+                acts, acts_how = mark_activations(mark, skills, stats, disabled, rates, uses == 2, main)
                 if use.on_demand and period and period != math.inf:
                     # (MECH94, an UNDERCOUNT of the main skill before: it was charged a recast every cooldown, 0.5 s,
                     # 100% of its time) recast once consumed (each Activation) or run out (its duration; not while
@@ -5797,7 +5831,8 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
         notes.append({"label": label, "value": value, "basis": basis, "confidence": "theory",
                       **({"play": play} if play else {}), **({"full_dps": scales} if scales else {}),
                       **({MARK_PRESSES_KEY: cast} if cast else {})})
-        marked = min(1.0, held / period) if period else 1.0
+        apart = paid if mark.name == PREDATORS_MARK else period
+        marked = min(1.0, held / apart) if apart else 1.0
         found = []
         for pattern, text in MARKED_LINES:
             total = sum(float(m.group(1)) for entry in lines or [] if (m := pattern.search(entry["text"])))
@@ -5806,7 +5841,7 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 found.append(f"{text.replace('1%', f'{total:g}%')}")
         if found:
             notes.append({"label": "Lines while the boss is Marked: share of the fight", "value": round(marked, 2),
-                          "basis": f"{mark.name} applied every {period:.1f} s ({how}), held {held:.1f} s ({consumed_by}): "
+                          "basis": f"{mark.name} applied every {apart:.1f} s ({how}), held {held:.1f} s ({consumed_by}): "
                                    f"marked {marked:.0%} of the fight, so {'; '.join(found)} count at that share (PoB "
                                    "counts the enemy always Marked; crit chance and ailment magnitude scaled linearly, "
                                    "an approximation)", "confidence": "theory"})
@@ -5930,7 +5965,8 @@ def blood_loss_share(stats: dict) -> tuple[float, str]:
 
 
 def mark_activations(mark: Skill, skills: list[Skill], stats: dict, disabled: list[Skill] | None = None,
-                     rates: dict[str, float] | None = None, eternal: bool = False) -> tuple[float, str]:
+                     rates: dict[str, float] | None = None, eternal: bool = False,
+                     main: Skill | None = None) -> tuple[float, str]:
     """(MECH61) Activations of `mark` per second on the boss, and how. A Mark that Activates is Consumed (KeywordPopups
     MarkActivate: "When a Mark Activates, it will cause an extra effect and then be Consumed"), so each application
     Activates once: on its event (Sniper's: a crit; Voltaic: Electrocute; Freezing: Freeze; Bloodhound's: a Heavy Stun),
@@ -5942,6 +5978,9 @@ def mark_activations(mark: Skill, skills: list[Skill], stats: dict, disabled: li
     dur = mark_duration(mark)
     uses = 2 if eternal else 1
     use = mark_use(mark, skills, disabled, rates)
+    if MAIN_MARK_PACE and main is not None and use.pressed is not None and (
+            (use.pressed.name, use.pressed.group) == (main.name, main.group)):
+        use = main_mark_use(mark, main, stats, use)  # (MECHR67: `main` carries it, MAIN_MARK_PACE's note)
     period, how = use.period, use.how
     if not period or period == math.inf:
         return 0.0, f"{mark.name} is never applied ({how})"
@@ -32373,6 +32412,34 @@ def shapeshift_use_mods(name: str, extra: float, shifts: float, speed: float, ho
         "play": f"{name}: every press of a skill you can't use in Bear form costs {extra:g} s on {name}'s next use"}]
 
 
+# Feral (MECHR67; PATCH101, 24 Dec 2026). The keystone (KeywordPopups Feral: "Shapeshifting Skills may be used with any
+# Martial Melee Weapon / Cannot Dual Wield"; a line on uniques, gear.FERAL_LINE). GGG's 1.0.1 page first listed "Fixed a bug
+# that caused players who were Feral to lose their Shapeshift form immediately after using a Shapeshift Skill" and took the
+# line off again the same day (there at 15:00 on 23 Dec, gone by 00:43), so the bug is taken as still in the game: a Feral
+# build may leave its form after each use, and what counts "while Shapeshifted" may read too high. How much is lost is
+# UNVERIFIED (nobody here has seen it in game; the page names no number), so nothing is taken off: a warning.
+FERAL_WORDS = re.compile(r"^(?:Feral|Shapeshifting Skills may be used with any Martial Melee Weapon\b.*)$", re.I)
+WHILE_SHAPESHIFTED = re.compile(r"\b(?:while|when) Shapeshifted\b|\bwhile in (?:Bear|Wolf|Werewolf|Wyvern) form\b", re.I)
+
+
+def feral_form_warning(texts: list[str], shifting: list[str]) -> list[dict]:
+    """(FERAL_WORDS' note) [a warning note] for a Feral build that presses the Shapeshift skills `shifting`, else []."""
+    lines = [re.sub(r"\{[^}]*\}", "", str(t or "")).strip() for t in texts]
+    if not shifting or not any(FERAL_WORDS.match(part.strip()) for t in lines for part in t.split("\n")):
+        return []
+    held = list(dict.fromkeys(t for t in lines if WHILE_SHAPESHIFTED.search(t)))
+    shown = "; ".join(f'"{t}"' for t in held[:4]) + (f" and {len(held) - 4} more lines" if len(held) > 4 else "")
+    return [{"label": "WARNING: Feral may drop your Shapeshift form after each use*", "value": "nothing taken off",
+             "confidence": "UNVERIFIED",
+             "basis": (f"{', '.join(shifting)} used through Feral. GGG listed a fix for \"players who were Feral to lose "
+                       "their Shapeshift form immediately after using a Shapeshift Skill\" in the 1.0.1 notes and withdrew "
+                       "the line the same day, so the bug is taken as still there. Too high if so: "
+                       + (shown or "whatever this build gets from staying in the form (no \"while Shapeshifted\" line found "
+                                   "on its items or tree)")
+                       + ". How much is lost isn't known, so the numbers are as if you keep the form"),
+             "play": "Check in game that you stay Shapeshifted after a skill. If you don't, use a Talisman instead of Feral."}]
+
+
 # Apocalypse's Meteor lands 2 s after its trigger (MECHD16; the coverage template unleash_meteor_time_till_impact_ms,
 # 4.5; an OVERCOUNT on a moving boss). ApocalypseFirePlayer (PoB other.lua "Meteor", an Apocalypse sub-skill):
 # unleash_meteor_time_till_impact_ms 2000, apocalypse_fire.csd "Meteor lands after {0} seconds"; "Targets an area or an
@@ -45184,19 +45251,33 @@ def repeat_chance(texts: list[str]) -> float:
 # 27491293 against the skill types, 37 bow attacks: scratch/freshplan1/bowrep.py). Rain of Arrows, Magnetic Salvo, Spiral
 # Volley, Escape Shot and Toxic Domain don't carry it: no Repeats. Both readers (the bow's line and "chance to Repeat")
 # ask attack_repeats.
-# CHANNELLED skills that carry the tag (Snipe, Detonating Arrow, Perfect Squall): the game's files disagree with themselves
-# (KeywordPopups Repeat: "Channelling skills cannot Repeat"; the tag, and patch 0.4.0b "Fixed an issue where some channeled
-# skills could not barrage"). THE USER has the question. Until it is tried in game they count as Repeating, LOW, said in the
-# result with the number without it.
-REPEAT_CHANNEL_NOTE = (" Whether a CHANNELLED skill Repeats is UNVERIFIED: the game's keyword text says \"Channelling skills "
-                       "cannot Repeat\", and its own gem tag for this skill says Repeatable. Counted; if it can't, x1")
+# CHANNELLED skills that carry the tag DO Repeat (PATCH101, 24 Dec: HIGH for Snipe, MEDIUM for Detonating Arrow and Perfect
+# Squall; the three gems with both the Channelling and the Repeatable tag, checked: every gem of game 27491293, and
+# poe2db's Snipe page). For: the tag itself; patch 0.2.1, which added it "to clarify which Skills Barrage and similar
+# effects can and cannot affect"; patch 0.4.0b "Fixed an issue where some channeled skills could not barrage"; and, for
+# Snipe, a player's test on GGG's forum (thread 3693788, early access, with Barrage): "Snipe is a channeled attack with a
+# variable attack time, but it repeats fine." Against: KeywordPopups Repeat, "Channelling skills cannot Repeat". Still
+# UNVERIFIED: whether EVERY Repeat of a perfectly timed release is itself a perfect release; each is counted as the use
+# itself is (as every other skill's), an OVERCOUNT if it isn't.
+REPEAT_CHANNEL_SURE = {"Snipe": "HIGH"}  # (that it Repeats; the others with both tags: MEDIUM)
+
+
+def repeat_channel_note(name: str) -> str:
+    """What a channelled main skill's Repeat rows say (the note above)."""
+    sure = REPEAT_CHANNEL_SURE.get(name, "MEDIUM")
+    return (f" That {name} Repeats though it is CHANNELLED is {sure}: its own gem tag says Repeatable, and patch 0.4.0b "
+            "fixed \"some channeled skills could not barrage\""
+            + (", and a player saw it (\"it repeats fine\", early access)" if sure == "HIGH" else "")
+            + "; the keyword text still says \"Channelling skills cannot Repeat\". UNVERIFIED: that a perfectly timed "
+              "release makes EVERY Repeat a perfect one; counted so, too high if it doesn't")
 
 
 def attack_repeats(main: Skill) -> tuple[bool, str]:
     """(whether the main skill is an Attack that can Repeat, a note for a channelled one) (see above)."""
     if not main.attack or main.triggered:
         return False, ""
-    return bool(main.repeatable_attack or main.repeatable_channel), REPEAT_CHANNEL_NOTE if main.repeatable_channel else ""
+    return (bool(main.repeatable_attack or main.repeatable_channel),
+            repeat_channel_note(main.name) if main.repeatable_channel else "")
 
 
 def lioneye_model(texts: list[str], stats: dict, main: Skill | None, metres: float, bow_skill: bool
@@ -45229,7 +45310,7 @@ def lioneye_model(texts: list[str], stats: dict, main: Skill | None, metres: flo
     factor = (1 + total) / (1 + REPEAT_TIME * total)
     if chance > 0:
         alone = (1 + repeats) / (1 + REPEAT_TIME * repeats)
-        notes.append({"label": clabel, "value": f"x{factor / alone:.3f}", "confidence": "LOW" if channelled else "MEDIUM",
+        notes.append({"label": clabel, "value": f"x{factor / alone:.3f}", "confidence": "MEDIUM",
                       "basis": (f"{chance:.0%} chance a use Repeats once more (lines summed, at most 100%): x{1 + total:g} "
                                 f"hits in x{1 + REPEAT_TIME * total:.3f} the time (KeywordPopups Repeat: 5% longer each)"
                                 + (f", with Lioneye's +{repeats:g} Repeats in one factor" if repeats else "")
@@ -45268,7 +45349,7 @@ def _lioneye_repeats(repeats: float, stats: dict, main: Skill, metres: float, bo
                       "play": (f"Stand more than {radius:.1f} m from the boss for +{repeats:g} Repeats a use "
                                f"(x{(1 + repeats) / (1 + REPEAT_TIME * repeats):.2f})")}]
     factor = (1 + repeats) / (1 + REPEAT_TIME * repeats)
-    return repeats, [{"label": label, "value": f"x{factor:.3f}", "confidence": "LOW" if channelled else "MEDIUM",
+    return repeats, [{"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM",
                       "basis": (f"the boss at {metres:g} m, outside your {radius:.1f} m Presence: each use Repeats "
                                 f"{repeats:g} more times, each Repeat {REPEAT_TIME:.0%} longer (KeywordPopups Repeat): "
                                 f"x{1 + repeats:g} hits in x{1 + REPEAT_TIME * repeats:.2f} the time; each Repeat taken to "

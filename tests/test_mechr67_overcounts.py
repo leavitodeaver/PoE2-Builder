@@ -29,9 +29,27 @@ def test_a_channelled_skill_with_the_tag_follows_one_rule_for_both_lines_and_say
     snipe = Skill("Snipe", group=1, attack=True, repeatable_channel=True)
     for line, value in ((LIONEYE, "x2.727"), (CHANCE, f"x{1.25 / 1.0125:.3f}")):
         mods, notes = models.lioneye_model([line], FAR, snipe, 5.0, True)
-        assert mods and notes[0]["value"] == value and notes[0]["confidence"] == "LOW"
-        assert "Channelling skills cannot Repeat" in notes[0]["basis"] and "if it can't, x1" in notes[0]["basis"]
+        assert mods and notes[0]["value"] == value and notes[0]["confidence"] == "MEDIUM"  # (each Repeat hits the boss)
+        assert "CHANNELLED is HIGH" in notes[0]["basis"] and "EVERY Repeat a perfect one" in notes[0]["basis"]
+    squall = Skill("Perfect Squall", group=1, attack=True, repeatable_channel=True)
+    assert "CHANNELLED is MEDIUM" in models.lioneye_model([LIONEYE], FAR, squall, 5.0, True)[1][0]["basis"]
     assert models.attack_repeats(Skill("Snipe", attack=True, repeatable_channel=True, triggered=True))[0] is False
+
+
+# PATCH101: GGG withdrew the Feral fix -----------------------------------------------------------------------------------
+
+def test_a_feral_build_that_shapeshifts_is_warned_and_nothing_is_taken_off():
+    lines = ["{variant:2}Feral", "15% increased Damage while Shapeshifted", "+10 to Strength"]
+    note, = models.feral_form_warning(lines, ["Maul", "Pounce"])
+    assert note["value"] == "nothing taken off" and note["confidence"] == "UNVERIFIED"
+    assert "Maul, Pounce" in note["basis"] and '"15% increased Damage while Shapeshifted"' in note["basis"]
+    keystone = ["Shapeshifting Skills may be used with any Martial Melee Weapon", "Cannot Dual Wield"]
+    assert "no \"while Shapeshifted\" line" in models.feral_form_warning(keystone, ["Maul"])[0]["basis"]
+
+
+def test_no_feral_warning_without_the_keystone_or_a_shapeshift_skill():
+    assert models.feral_form_warning(["Feral Invocation has 10% more Damage"], ["Maul"]) == []
+    assert models.feral_form_warning(["Feral"], []) == []
 
 
 # D51: a Mirage needs a shot ------------------------------------------------------------------------------------------

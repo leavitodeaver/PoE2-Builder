@@ -28,7 +28,8 @@ def test_repeats_are_hits_a_use_and_a_longer_use():
     cut, hits = per_use(mods, "Freezing Salvo")
     assert hits == pytest.approx(11) and cut == pytest.approx(1 / 1.5)
     line = "Repeatable Attacks with this Bow Repeat +2 times if no enemies are in your Presence"
-    mods, _ = models.lioneye_model([line], {"PresenceRadius": 40}, Skill("Lightning Arrow", group=1, attack=True), 5.0, True)
+    mods, _ = models.lioneye_model([line], {"PresenceRadius": 40},
+                                   Skill("Lightning Arrow", group=1, attack=True, repeatable_attack=True), 5.0, True)
     assert per_use(mods, "Lightning Arrow") == (None, pytest.approx(3.0))
     stats = {"SealCooldown": 0.35, "SealMax": 5, "Cooldown": 10.032, "CastRate": 1.4285714}
     mods, _ = models.zarokh_model(Skill("Spark", group=1, spell=True), ["Zarokh's Revolt"], stats)

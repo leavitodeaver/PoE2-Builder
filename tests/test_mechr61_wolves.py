@@ -95,6 +95,59 @@ def test_no_pounce_no_wolves_and_none_carried_in():
     assert note["full_dps"]["Summon Wolf"] == 0
 
 
+def main_pounce(share, monkeypatch=None, **kw):
+    """Pounce as the main skill, used `share` of its once per 5 s, with a side Cross Slash pressed 0.5 times a second."""
+    stats = {"Speed": 0.2, "HitChance": 100, "_main_share": share, **field(**{"slashes": 0.5, "slashes_how": "pressed", **kw})}
+    return models.mark_model([POUNCE, PREDATOR, WOLF, SLASH], stats, POUNCE, [], 2.0)
+
+
+def test_a_main_pounce_brings_wolves_back_at_the_uses_its_mana_pays():
+    """MECHR67 (ROLES18, POE2T37500: an OVERCOUNT): Pounce the main skill marks the boss once a paid use, not once per 8 s."""
+    full, poor = main_pounce(1.0)[1][0], main_pounce(0.037)[1][0]
+    assert full["full_dps"]["Summon Wolf"] == pytest.approx(wolves_alive(6, 6, 0.2, 5.0, 40.0))  # (each use marks it)
+    assert poor["full_dps"]["Summon Wolf"] == pytest.approx(wolves_alive(6, 6, 0.2, 5.0 / 0.037, 40.0))
+    assert poor["full_dps"]["Summon Wolf"] < full["full_dps"]["Summon Wolf"] / 2
+    assert "Pounce" not in full["full_dps"] and "your main skill" in poor["basis"]
+    assert taken(main_pounce(0.037)[0]) < taken(main_pounce(1.0)[0]) / 5  # (consumed 2 s after each of the fewer uses)
+
+
+def test_a_main_pounce_nothing_pays_for_never_marks_the_boss():
+    mods, notes = main_pounce(0.0, start=0.0)
+    assert notes[0]["full_dps"]["Summon Wolf"] == 0 and taken(mods) == 0 and notes[0]["value"] == 0
+
+
+def test_a_main_pounce_applies_the_mark_socketed_in_it_at_its_paid_uses():
+    freezing = Skill("Freezing Mark", group=2, cast_time=0.5, cooldown=0.5, triggered=True)
+
+    def buff(share):
+        stats = {"Speed": 0.2, "HitChance": 100, "FreezeBuildupAvg": 50, "_main_share": share}
+        return models.mark_model([POUNCE, freezing], stats, POUNCE, [], 2.0)[1][0]["basis"]
+    assert "one a use" not in buff(1.0) and "marked 100% of the time" in buff(1.0)  # (8 s, applied every 5 s)
+    assert "marked 16% of the time" in buff(0.1)  # (8 s of every 50)
+    paid = [models.mark_activations(freezing, [POUNCE, freezing], {"Speed": 0.2, "HitChance": 100, "FreezeBuildupAvg": 400,
+                                                                   "_main_share": share}, main=POUNCE)[0] for share in (1.0, 0.1)]
+    assert 0 < paid[1] < paid[0]
+
+
+def test_a_side_pounce_held_by_its_costs_marks_and_summons_less_but_still_asks_the_same():
+    skills = [MAIN, POUNCE, PREDATOR, WOLF, SLASH]
+    pressed = {"slashes": 0.25, "slashes_how": "pressed"}
+    whole = models.mark_model(skills, {**STATS, **field(**pressed)}, MAIN, [], 2.0)
+    held = models.mark_model(skills, {**STATS, **field(**pressed, pounce_fit=0.1)}, MAIN, [], 2.0)
+    assert held[1][0]["full_dps"]["Summon Wolf"] == pytest.approx(wolves_alive(6, 6, 0.2, 80.0, 40.0))
+    assert taken(held[0]) < taken(whole[0]) / 5 and "10.0% of those uses" in held[1][0]["basis"]
+    # what it asks for doesn't move with what it gets, so the next pass finds the same share
+    assert held[1][0][models.MARK_PRESSES_KEY] == whole[1][0][models.MARK_PRESSES_KEY] == {"Pounce": pytest.approx(1 / 8)}
+    lines = [{"text": "Enemies you Mark take 10% increased Damage"}]
+    note = models.mark_model(skills, {**STATS, **field(pounce_fit=0.1)}, MAIN, lines, 2.0)[1][1]
+    assert note["value"] == pytest.approx(0.1)  # (8 s of every 80)
+
+
+def test_the_marks_old_pace_stays_behind_its_switch(monkeypatch):
+    monkeypatch.setattr(models, "MAIN_MARK_PACE", False)
+    assert main_pounce(0.037)[1][0]["full_dps"]["Summon Wolf"] == pytest.approx(wolves_alive(6, 6, 0.2, 8.0, 40.0))
+
+
 def test_the_old_reading_stays_behind_its_switch(monkeypatch):
     monkeypatch.setattr(models, "WOLVES_ALIVE", False)
     note = models.mark_model([MAIN, POUNCE, PREDATOR, WOLF], {**STATS, **field()}, MAIN, [], 2.0)[1][0]
