@@ -145,6 +145,7 @@ def impale_inflow_rows(build: Any) -> list[tuple[str, float, float]]:
         if o["inflict"] <= 0:
             continue
         uses = models.number(rate.get("speed")) if rate.get("triggered") else conditions.skill_use_rate(rate, choices)[0]
+        uses = models.queens_procession_uses(build, rate.get("name"), uses)  # (MECHR67: only while you sprint)
         speed = models.number(rate.get("speed"))
         hits = uses * (o["hits"] / speed if speed > 0 and o["hits"] > 0
                        else min(models.number(rate.get("HitChance")) or 100.0, 100.0) / 100)

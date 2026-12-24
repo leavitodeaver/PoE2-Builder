@@ -9830,8 +9830,10 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     choices = models.press_choices(build)
     others = minion_impale_sources(build)  # (COV80: a minion's innate Impales, Extracted by your Attack hits)
     groups = [g for g in build.groups() if g["enabled"] and g["index"] != main_index]
+    # (MECHR67; models.QP_TICK_10's note) Queen's Procession: its bouts' hits a second, whether it sprints, whether it Impales
+    swarm_bout, swarm_row, swarm_gain = getattr(build, "queens_procession_bout", None), None, 0.0
     # (another group's rows only where something Impales: the main skill, a line naming Impale, or an Impaling gem)
-    wanted = (models.impale_parts(row)["inflict"] > 0 or any("impale" in t.lower() for t in texts) or bool(others)
+    wanted = bool(swarm_bout and swarm_bout[2]) or (models.impale_parts(row)["inflict"] > 0 or any("impale" in t.lower() for t in texts) or bool(others)
               or any(n.get("name") in models.IMPALE_GEMS for g in build.groups() if g["enabled"] for n in g.get("gems") or []))
     indices = [g["index"] for g in groups] if wanted else []
     graven_uses = 0.0  # (ITEMS12: a side Graven Stakes' uses a second, r10_models10.GRAVEN_STAKES' note)
@@ -9855,6 +9857,9 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         if str(rate.get("name") or "").split(":")[0].strip() == "Eternal Screams":
             screams_row = rate
             continue  # (its hits come at the Pinned rate below, not its use rate)
+        if str(rate.get("name") or "").split(":")[0].strip() == models.QUEENS_PROCESSION:
+            swarm_row = parse4_lines.impale_cold_row(rate, rate) if impale_cold else rate
+            continue  # (it hits only while you sprint: below, never at its use rate)
         if str(rate.get("name") or "").split(":")[0].strip() == r10_models10.GRAVEN_STAKES:
             side = (number(rate.get("speed")) if rate.get("triggered")
                     else conditions_mod.skill_use_rate(rate, choices)[0])
@@ -9881,6 +9886,11 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
                 number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), screams_row)
             if screams:
                 others.append(screams)
+    if swarm_row is not None and swarm_bout:
+        with_swarm = [*others, (models.QUEENS_PROCESSION, swarm_bout[0], swarm_row)]
+        swarm_gain = max(models.impale_others(row, with_swarm)[0] - models.impale_others(row, others)[0], 0.0)
+        others = with_swarm if swarm_bout[1] else others
+    build.queens_procession_impales = swarm_gain  # (queens_procession_built's choice reads it a pass later)
     other, other_how = models.impale_others(row, others) if others else (0.0, "")
     if number(row.get(models.IMPALE_FROZEN_FIELD)) > 0:  # (PARSE10: "Impale Frozen Enemies N times", models.impale_frozen)
         up, _ = models.ailment_up_of(build)
@@ -24477,10 +24487,16 @@ class Assumptions:
             return []
         self.cut_entries(owned_entry_cuts(self.build, models.QUEENS_PROCESSION, models.QUEENS_PROCESSION))
         stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax"])
+        inflicts = models.impale_parts(row)["inflict"] > 0  # (MECHR67: 1.0.1's 2 Impales a hit)
         rows = models.queens_procession_model(getattr(getattr(self.build, "ctx", None), "level", 1) or 1, stats,
-                                              main_dps(getattr(self.build, "stats", None) or {}), texts, pob_row=row)
+                                              main_dps(getattr(self.build, "stats", None) or {}), texts, pob_row=row,
+                                              impales=number(getattr(self.build, "queens_procession_impales", 0.0))
+                                              if inflicts else 0.0)
         added = number(rows[0].pop("added", 0.0)) if rows else 0.0
-        if added > 0:
+        bout = rows[0].pop("bout", None) if rows else None
+        if bout:
+            self.build.queens_procession_bout = (*bout, inflicts)  # (assumptions.impale's next pass)
+        if added != 0:  # (below 0: the swarm hits for less than the main skill, its Impales more than pay it back)
             self.grant_mods = list(getattr(self, "grant_mods", []) or []) + [models.added_input("QueensProcession", added)]
         return rows
 
@@ -24493,6 +24509,7 @@ class Assumptions:
         far. A djinn Command is a minion's skill, so PoB builds no player skill of its name, but djinn_commands_model
         scores it through the djinn: with its row present, that row says what it counts (0 included, with the reason)
         and this note would contradict it. A Command with no row (no live djinn) keeps this note."""
+        self.build.queens_procession_bout = None  # (MECHR67: queens_procession_built sets it below)
         built = {s["name"] for s in skills}
         # (MODEL15; BUILDTEST6 bt2 (b), the manager 11:13: a false "not counted / PoB has no data" note) a granted skill
         # in a group the search switched off: activeSkills lists nothing for a disabled group, so it read as one PoB has

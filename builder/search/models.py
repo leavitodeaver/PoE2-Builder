@@ -35765,6 +35765,16 @@ QP_LOSS_DELAY, QP_BAR_EMPTY = 4.0, 2.0
 # (MECHR9) +N to Level lines DO reach the built skill in PoB: POE2T30171, a Ritualist Twister skeleton with node 38813,
 # its gemLevel 20 -> 23 under "+3 to Level of all Skills" and under "+3 to Level of all Attack Skills", the row's TotalDPS
 # 10.73 -> 12.36 (x1.153 = 0.90 / 0.78, the BaseMultiplier at 23 / 20). So the priced row needs no +level of its own.
+# (MECHR67, patch 1.0.1) SETTLED: "The Queen's Procession skill ... now deals damage based on your Weapon (previously unarmed
+# damage), inflicts 2 Impales on hit with 200% more magnitude, self hits inflict 300% more Stun buildup on the player and has
+# a 3.5 metre radius". The multipliers, self damage and Stun come live from the export (REL10 / REL11). The 2 Impales (the
+# 1.0.1 export's inflict_impale_X_times_on_hit 2 and active_skill_impale_magnitude_+%_final 200, game 27643583; PoB maps the
+# first and bridge.setImpale reads the second, so PoB's 1.0.1 row carries both): assumptions.impale read every side group's
+# Impales at its use rate, which would count the swarm's nonstop, though it runs only while you sprint (an OVERCOUNT the day
+# the data switches; on 1.0.0's data its hits, an Attack's, counted as nonstop Extractions already). They count for the hits
+# of the bouts the play sprints, 0 when it doesn't (build.queens_procession_bout, a resolve behind), and their worth joins the choice: assumptions.impale works out what those hits' Impales would add to the
+# main skill's and the other groups' Extractions (build.queens_procession_impales), and the play sprints when the swarm's
+# damage over the main skill's plus that is above 0.
 QP_TICK_10 = 0.3
 QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000) on the main-hand weapon's damage)
     1: (6, 9, -7500), 2: (7, 11, -7300), 3: (8, 12, -7000), 4: (9, 14, -6700), 5: (11, 16, -6400), 6: (12, 18, -6200),
@@ -35788,12 +35798,21 @@ def queens_procession_row_10(level: int) -> tuple[float, float, float]:
          "BaseMultiplier"), typed))
 
 
+def queens_procession_uses(build, name, uses: float) -> float:
+    """(MECHR67) `uses` for every skill but Queen's Procession, whose hits come only in the bouts the play sprints
+    (build.queens_procession_bout: its hits a second over the fight, whether it sprints, whether it Impales): 0 without."""
+    if str(name or "").split(":")[0].strip() != QUEENS_PROCESSION:
+        return uses
+    bout = getattr(build, "queens_procession_bout", None)
+    return bout[0] if bout and bout[1] else 0.0
+
+
 def queens_procession_level(character_level: int) -> int:
     return max((i + 1 for i, req in enumerate(QP_LEVEL_REQUIREMENT) if req <= character_level), default=1)
 
 
 def queens_procession_model(character_level: int, stats: dict, main_dps: float, texts: list[str] = (),
-                            pob_row: dict | None = None) -> list[dict]:
+                            pob_row: dict | None = None, impales: float = 0.0) -> list[dict]:
     """The rows for a build granted Queen's Procession (see above): its swarm's unscaled DPS while sprinting at the build's
     own stack reach, against the main skill's DPS; it counts 0 unless sprinting beats the main skill. `texts`: the build's
     lines (its +levels and Cooldown Recovery Rate). `pob_row` (MECHR8): PoB's useRates row for the swarm, when the bridge
@@ -35805,7 +35824,7 @@ def queens_procession_model(character_level: int, stats: dict, main_dps: float, 
     cdr = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for x in texts if (m := QP_CDR_LINE.match(x))) / 100
     if pob_row is not None and rules10.on():
-        return queens_procession_priced(own, character_level, stats, main_dps, pob_row)
+        return queens_procession_priced(own, character_level, stats, main_dps, pob_row, impales)
     rows = _queens_procession_rows(min(40, own + bonus), character_level, stats, main_dps, max(1 + cdr, 0.1),
                                    f"level {min(40, own + bonus)} (character level {character_level}: {own}"
                                    + (f", +{bonus} from your +level lines" if bonus else "") + ")")
@@ -35900,7 +35919,7 @@ QP_QUEST = "needs the quest"  # (memory quest-locked-ascendancy-nodes: Devotion 
 
 
 def queens_procession_priced(level: int, character_level: int, stats: dict, main_dps: float,
-                             pob_row: dict) -> list[dict]:
+                             pob_row: dict, impales: float = 0.0) -> list[dict]:
     """(MECHR8, the manager 16 Dec 18:40) The 1.0 swarm priced from PoB's own row, now that the bridge makes the node grant
     QueensProcessionReservationPlayer (the overlay's skill; the line was {nil} before: an UNDERCOUNT for every Ritualist
     with Devotion to the King). PoB's row is a nonstop use at the attack speed and outside Full DPS (checked: POE2T30168, a
@@ -35910,7 +35929,9 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     NoAttackOrCastTime), x the average Swarm's Advance more over a bout (the stun-bounded bout of _queens_procession_rows).
     Sprinting stops the main skill, so a bout adds (swarm - main) DPS over its own time only, and the cycle also waits
     QP_LOSS_DELAY + QP_BAR_EMPTY for the stacks and the bar to clear (the main skill then): the added DPS is
-    bout / cycle x (swarm - main), 0 unless the swarm beats the main skill. Returns the rows; the first carries "added"."""
+    bout / cycle x (swarm - main), 0 unless the swarm beats the main skill. Returns the rows; the first carries "added".
+    (MECHR67) `impales`: the DPS over the fight its bouts' Impales give (QP_TICK_10's note; counted by assumptions.impale, not
+    in "added"): the play sprints when both together gain. "bout": (its hits a second over the fight, whether it sprints)."""
     rows = _queens_procession_rows(level, character_level, stats, main_dps, 1.0, f"level {level} (PoB's, from the character "
                                    f"level {character_level})")
     row = rows[0]
@@ -35924,9 +35945,13 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     bout = ticks / rate if ticks > 0 else 0.0
     cycle = bout + QP_LOSS_DELAY + QP_BAR_EMPTY
     share = bout / cycle if cycle > 0 else 0.0
-    added = share * (swarm - main_dps) if swarm > main_dps else 0.0
+    impales = max(number(impales), 0.0) if ticks > 0 else 0.0
+    gain = share * (swarm - main_dps)
+    played = ticks > 0 and gain + impales > 0
+    added = gain if played else 0.0
+    row["bout"] = (share * rate, played)
     row["label"] = f"{QUEENS_PROCESSION}: the locust swarm while sprinting ({QP_QUEST})*"
-    row["value"] = round(added, 1)
+    row["value"] = round(added + (impales if played else 0.0), 1)
     row["added"] = added
     row["basis"] = (f"granted by Devotion to the King (Ritualist, {QP_QUEST}: quest-locked). PoB's row for the swarm (the 1.0 "
                     f"overlay's skill): {per_use:,.1f} a hit (TotalDPS {number(pob_row.get('TotalDPS')):,.1f} / its "
@@ -35935,14 +35960,17 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
                     f"stun-bounded: {row.get('_how', '')}): {swarm:,.0f} DPS while sprinting against the main skill's "
                     f"{main_dps:,.0f}; a cycle is the bout + {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks and the bar "
                     f"to clear ({share:.0%} sprinting)"
-                    + (f": +{added:,.0f} DPS ({share:.0%} x ({swarm:,.0f} - {main_dps:,.0f}))" if added > 0 else
-                       ": it doesn't beat the main skill, so the play doesn't sprint into the boss: 0"))
+                    + (f": {added:+,.0f} DPS ({share:.0%} x ({swarm:,.0f} - {main_dps:,.0f}))" if played else
+                       ": it doesn't beat the main skill, so the play doesn't sprint into the boss: 0")
+                    + (f"; its hits' Impales, Extracted by your Attacks, {'add' if played else 'would add'} {impales:,.0f} "
+                       "DPS (in the Impale row)" if impales > 0 else ""))
     row.pop("_how", None)
     row["confidence"] = "MEDIUM (stacks, R31-9; the bout's wait) / HIGH (PoB's scaled hit, the hit rate)"
     row["play"] = (f"Without it: the main skill all fight. With it ({QP_QUEST}): sprint through the boss in bouts of {ticks} "
                    f"ticks ({bout:.1f} s), stop one short of the self-stun, then the main skill for "
                    f"{QP_LOSS_DELAY + QP_BAR_EMPTY:g} s while the stacks and the bar clear: {swarm:,.0f} DPS while sprinting"
-                   if added > 0 else f"Without it / with it: the main skill all fight ({swarm:,.0f} DPS while sprinting "
+                   + (f", and your Attacks then Extract its Impales for {impales:,.0f} DPS" if impales > 0 else "")
+                   if played else f"Without it / with it: the main skill all fight ({swarm:,.0f} DPS while sprinting "
                    f"doesn't beat its {main_dps:,.0f})")
     return rows
 

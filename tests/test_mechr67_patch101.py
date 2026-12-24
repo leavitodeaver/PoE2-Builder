@@ -99,3 +99,86 @@ def test_concussive_traps_ignited_part_by_either_name(label, words):
     mods, _ = models.ailment_set_model(trap, label, sets, {}, "test")
     more = next(m["value"] for m in mods if m["name"] == "DPS")
     assert 1 + more / 100 == pytest.approx(4.80 / 11.95 * models.FIRESTORM_BOLTS_MARGIN, rel=1e-4)
+
+
+# --- Queen's Procession's 2 Impales ---
+QP = models.QUEENS_PROCESSION
+MAIN_ROW = {"TotalDPS": 400.0, "AverageHit": 200.0, "HitChance": 100.0, "LedgerImpaleExtract": 1.0, "LedgerImpaleCount": 1.0,
+            "LedgerImpaleEffect": 1.0}  # 2 hits a second, each Extracting one Impale; it Impales nothing itself
+SWARM = {"name": QP, "TotalDPS": 100.0, "AverageHit": 50.0, "speed": 2.0, "cooldown": 0.33, "HitChance": 100.0,
+         "CritChance": 0.0, "PhysicalHitAverage": 100.0, "LedgerImpaleChance": 100.0, "LedgerImpaleChanceCrit": 100.0,
+         "LedgerImpaleCount": 2.0, "LedgerImpaleEffect": 3.0, "LedgerImpaleExtract": 0.0}  # each Impale: 30% x 3 x 100 = 90
+
+
+def swarm_build(row=SWARM, bout=None):
+    groups = [{"index": 1, "enabled": True, "skills": [{"name": "Whirling Slash"}], "gems": []},
+              {"index": 4, "enabled": True, "skills": [{"name": QP}], "gems": []}]
+
+    def call(what, **kw):
+        if what == "useRates":
+            return {"rates": [dict(row)] if 4 in kw["indices"] else []}
+        return dict(MAIN_ROW) if what == "stats" else {"groups": groups, "disabled": []}
+
+    return SimpleNamespace(call=call, groups=lambda: groups, main_group=lambda: groups[0], stats={"TotalDPS": 400.0},
+                           ctx=SimpleNamespace(level=90), objective=None, queens_procession_bout=bout)
+
+
+@pytest.fixture
+def swarm(rules10, monkeypatch):
+    from builder.search import assumptions, conditions
+
+    monkeypatch.setattr(models, "press_choices", lambda build: None)
+    monkeypatch.setattr(models, "minion_impale_sources", lambda build: [], raising=False)
+    monkeypatch.setattr(assumptions, "minion_impale_sources", lambda build: [])
+    monkeypatch.setattr(assumptions, "crystal_impale_sources", lambda *a, **k: [])
+    monkeypatch.setattr(assumptions, "pob_disabled", lambda build: set())
+    monkeypatch.setattr(assumptions, "impale_poisoned_share", lambda build: (0.0, ""))
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda rate, choices, *a, **k: (2.0, "nonstop"))
+    return assumptions
+
+
+def test_the_swarms_impales_count_only_while_it_sprints(swarm):
+    main = models.Skill("Whirling Slash", 1)
+    # not sprinting (the default): none of its Impales, though PoB lists the skill at a use rate
+    build = swarm_build(bout=(1.0, False, True))
+    assert swarm.impale(build, main, [])[1] == 0
+    # what sprinting would be worth: 1 hit a second x 2 Impales, all Extracted by the main's 2 hits a second: 2 x 90
+    assert build.queens_procession_impales == pytest.approx(180.0)
+    assert swarm.impale(swarm_build(bout=(1.0, True, True)), main, [])[1] == pytest.approx(180.0)
+    # more Impales than the main can Extract: held to its 2 a second
+    build = swarm_build(bout=(5.0, False, True))
+    assert swarm.impale(build, main, [])[1] == 0 and build.queens_procession_impales == pytest.approx(180.0)
+
+
+def test_the_other_side_impale_readers_hold_it_too(swarm):
+    from builder.preview import vortex
+
+    assert vortex.impale_inflow_rows(swarm_build(bout=(1.0, False, True))) == []
+    assert vortex.impale_inflow_rows(swarm_build(bout=(1.0, True, True))) == [(QP, 1.0, pytest.approx(2.0))]
+    assert models.queens_procession_uses(SimpleNamespace(), QP, 3.0) == 0.0  # (never priced: it doesn't sprint)
+    assert models.queens_procession_uses(SimpleNamespace(), "Spearfield", 3.0) == 3.0
+
+
+def test_the_swarm_sprints_when_its_impales_pay_for_the_main_skills_time(rules10):
+    stats = {"StunThreshold": 1e5}
+    row = {"name": QP, "TotalDPS": 100.0, "speed": 2.0, "cooldown": 0.33}  # 50 a hit
+    alone = models.queens_procession_model(90, stats, 1000.0, pob_row=row)[0]
+    share_rate, played = alone["bout"]
+    assert alone["added"] == 0 and alone["value"] == 0 and not played and share_rate > 0
+    paid = models.queens_procession_model(90, stats, 1000.0, pob_row=row, impales=5000.0)[0]
+    assert paid["bout"] == (share_rate, True) and paid["added"] < 0  # (the main skill's lost seconds)
+    assert paid["value"] == pytest.approx(5000.0 + paid["added"], abs=0.1) and "Extract its Impales" in paid["play"]
+    poor = models.queens_procession_model(90, stats, 1000.0, pob_row=row, impales=1.0)[0]
+    assert poor["added"] == 0 and not poor["bout"][1] and "would add 1 DPS" in poor["basis"]
+
+
+def test_on_1_0_0s_row_nothing_is_added_and_its_hits_dont_extract(swarm):
+    old = {**SWARM, "LedgerImpaleChance": 0.0, "LedgerImpaleChanceCrit": 0.0, "LedgerImpaleCount": 1.0, "LedgerImpaleExtract": 1.0}
+    build = swarm_build(old)
+    me = SimpleNamespace(build=build, grant_mods=[], cut_entries=lambda cuts: None)
+    build.queens_procession_impales = 5000.0  # (left from another row: a swarm that doesn't Impale takes none of it)
+    real = build.call
+    build.call = lambda what, **kw: {"StunThreshold": 1000.0} if what == "stats" and "Armour" in kw["fields"] else (
+        {"SkillDPS": []} if what == "stats" and "SkillDPS" in kw["fields"] else real(what, **kw))
+    rows = swarm.Assumptions.queens_procession_built(me, [{"group": 4, "name": QP}], [])
+    assert build.queens_procession_bout[2] is False and "bout" not in rows[0] and "Impales" not in rows[0]["basis"]

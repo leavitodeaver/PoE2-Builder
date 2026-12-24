@@ -3481,6 +3481,7 @@ def maligaro_sources(build, breakers_of=None) -> list:
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
         from builder.preview import knives  # (GEMR25: a side knife skill's knives a throw, as assumptions.impale)
         uses *= knives.side_knives(build, rate)[0]
+        uses = models.queens_procession_uses(build, rate.get("name"), uses)  # (MECHR67: only while you sprint)
         others.append((str(rate.get("name") or "another skill"), uses, rate))
     return others + assumptions_mod.crystal_impale_sources(build, choices, breakers_of)
 
