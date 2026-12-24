@@ -20305,13 +20305,10 @@ class Conditions:
                 DAZING_BLOCKS.match(t.strip()) for t in texts) or any(  # (COVP1: Dazing Blocks reads it too)
                 BLOCKING_SKILL_RECENTLY.search(t) for t in texts):  # (MECHR1: active_blocked_recently_share)
             # (MECHC36, K2-6: Magma Barrier's charge needs a Block with the shield raised: the share it's up)
-            from builder.search import recovery
+            from builder.search import missing7
 
             presses = getattr(self.build, models.ITEM_PRESSES, None) or {}
-            stats["_raised_share"] = (
-                1.0 if self.main_skill in recovery.ACTIVE_BLOCK_CHANNELS else
-                min(1.0, presses[models.RAISE_SHIELD][0] * recovery.RAISED_TAP_SECONDS)
-                if models.RAISE_SHIELD in presses else 0.0)
+            stats["_raised_share"] = missing7.raised_block_share(self.main_skill, presses, texts)  # (MISSING7 2)
         if (flow := getattr(self.build, "corpse_flow", None)) is not None:  # (MECHR12: models.CORPSE_FLOW's note)
             stats["_corpse_flow"] = flow
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: from the assumptions' corpse model)

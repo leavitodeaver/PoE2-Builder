@@ -7773,16 +7773,15 @@ def magma_spray(build: Build, main: models.Skill | None, stats: dict) -> tuple[f
                   and any(s["name"] == models.MAGMA_SPRAY for s in g.get("skills") or [])), None)
     if group is None:
         return 0.0, []
-    from builder.search import bosses, recovery
+    from builder.search import bosses
     from builder.search import conditions as conditions_mod
     n = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == models.MAGMA_SPRAY)
     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
     speed = models.number(row.get("speed"))
     blast = models.number(row.get("TotalDPS")) / speed if speed > 0 else models.number(row.get("AverageHit"))
     presses = getattr(build, models.ITEM_PRESSES, None) or {}
-    raised = (1.0 if main is not None and main.name in recovery.ACTIVE_BLOCK_CHANNELS else
-              min(1.0, models.number(presses[models.RAISE_SHIELD][0]) * recovery.RAISED_TAP_SECONDS)
-              if models.RAISE_SHIELD in presses else 0.0)
+    raised = missing7.raised_block_share(  # (MISSING7 2: 0 under "Cannot Block")
+        main, presses, [e["text"] for e in build.call("sourceLines")["lines"]])
     boss = 1 / bosses.benefit_skill_time(stats)
     rate, how = conditions_mod.magma_barrier_rate({**stats, "_raised_share": raised}, boss)
     # (GEM27, the manager 11:00: this group's own entry through MECHB45's tally, the share child_entry_cuts leaves)
@@ -10986,10 +10985,7 @@ class Assumptions:
         build.feed_other_busy = stats["_other_busy"]
         if any(s.energy and s.name == "Cast on Block" for s in found):  # (MECHB85: blocks with the shield raised)
             raised_presses = getattr(build, models.ITEM_PRESSES, None) or {}  # (the press model's, a round behind)
-            stats["_raised_share"] = (
-                1.0 if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS else
-                min(1.0, number(raised_presses[models.RAISE_SHIELD][0]) * recovery_mod.RAISED_TAP_SECONDS)
-                if models.RAISE_SHIELD in raised_presses else 0.0)
+            stats["_raised_share"] = missing7.raised_block_share(main, raised_presses, texts)  # (MISSING7 2)
         if any(s.name == models.WARDBOUND and s.minion is not None for s in found):  # (MECHB109: a round behind)
             stats[models.WARDBOUND_EXTRA] = self.wardbound_extra()
         # (R10 MODEL17, COST_CUT_READERS: the Energy metas' trigger rates from the main's hits at what its pools pay;
@@ -11474,9 +11470,7 @@ class Assumptions:
             from builder.search import bosses as covp1_bosses
 
             covp1_presses = getattr(build, models.ITEM_PRESSES, None) or {}
-            covp1_raised = (1.0 if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS else
-                            min(1.0, number(covp1_presses[models.RAISE_SHIELD][0]) * recovery_mod.RAISED_TAP_SECONDS)
-                            if models.RAISE_SHIELD in covp1_presses else 0.0)
+            covp1_raised = missing7.raised_block_share(main, covp1_presses, texts)  # (MISSING7 2)
             covp1_mods, covp1_notes = models.towering_shield_model(
                 texts, covp1_raised, covp1_bosses.benefit_skill_time(packs_mod.when_hit_view(  # (R10 MAP3)
                     build, {**build.call("stats", fields=["enemySkillTime"]), "_boss": boss})),
@@ -13106,7 +13100,7 @@ class Assumptions:
         refute_plan = (stun_bar_plan(build, found, main) if any(s.name == "Refutation" for s in found) else None)
         light_read = {**build.call("stats", fields=list(recovery_mod.LIGHT_STUN_FIELDS)), **seen_map, "_texts": texts,
                       "_raised_share": min(1.0, models.number(shield_taps[0]) * recovery_mod.RAISED_TAP_SECONDS)
-                      if shield_taps else 0.0,
+                      if shield_taps and not missing7.cannot_block(texts) else 0.0,  # (MISSING7 2: no Active Block)
                       "_refute_share": refute_plan.guarded if refute_plan is not None else 0.0,
                       "_reprieve_share": (models.number(getattr(build, "reprieve_share", 0.0))
                                           if any(s.name == RUNIC_REPRIEVE for s in found) else 0.0)}
@@ -13150,7 +13144,7 @@ class Assumptions:
             fo_u, fo_e = fo_hits.shares(light_read)
             fo_raised = min(max(models.number(light_read.get("_raised_share")), 0.0), 1.0)
             if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS:  # (a held block channel)
-                fo_raised = 1.0
+                fo_raised = 0.0 if missing7.cannot_block(texts) else 1.0  # (MISSING7 2)
             # (PARSE21 r4, the manager 07:31 (1): a small OVER before) no Block while Heavily Stunned, so the raised
             # share is weighed by the not-stunned share (heavy_stunned_self's channel share, last pass's: a round behind)
             fo_heavy = getattr(build, "heavy_stunned_self", None)
@@ -13736,9 +13730,7 @@ class Assumptions:
                                         "confidence": "MEDIUM-LOW (the boss's cadence and hit sizes LOW)"}]
         if any(recovery_mod.RAISED_BLOCK_TAKEN.match(e["text"].strip()) for e in source_lines):
             # (MECHC35, COV38's sweep: the Ulaman suffix's damage taken from Blocks made with the shield raised)
-            raised = (1.0 if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS else
-                      min(1.0, presses[models.RAISE_SHIELD][0] * recovery_mod.RAISED_TAP_SECONDS)
-                      if models.RAISE_SHIELD in presses else 0.0)
+            raised = missing7.raised_block_share(main, presses, [e["text"] for e in source_lines])  # (MISSING7 2)
             block = models.number(build.call("stats", fields=["EffectiveBlockChance"]).get("EffectiveBlockChance")) / 100
             effect, effect_how = recovery_mod.raised_block_taken([e["text"] for e in source_lines], raised, block)
             if effect > 0:
@@ -13747,9 +13739,7 @@ class Assumptions:
                                         "value": f"{effect:.1f}% of each Blocked hit", "basis": effect_how,
                                         "confidence": "MEDIUM (the raised share from the build's own shield use)"}]
         if any(recovery_mod.RAISED_MAX_BLOCK.match(e["text"].strip()) for e in source_lines):  # (MECHC42: a row)
-            raised = (1.0 if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS else
-                      min(1.0, presses[models.RAISE_SHIELD][0] * recovery_mod.RAISED_TAP_SECONDS)
-                      if models.RAISE_SHIELD in presses else 0.0)
+            raised = missing7.raised_block_share(main, presses, [e["text"] for e in source_lines])  # (MISSING7 2)
             seen_block = build.call("stats", fields=["BlockChance", "BlockChanceMax", "enemySkillTime"])
             if rune_row := recovery_mod.raised_max_block_row(
                     [e["text"] for e in source_lines], raised, models.number(seen_block.get("enemySkillTime")),

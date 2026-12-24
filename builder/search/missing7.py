@@ -131,3 +131,38 @@ def charge_window_model(texts: Iterable[str], flows: dict, removable: dict, want
             "play": (f"Consume a {kind} Charge at least every {window:g} s: without it 0, with it the whole {abs(value):g}%"
                      if share > 0 else f"Nothing in the build consumes {kind} Charges: this line is off")})
     return mods, notes
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 2. "Cannot Block" (stat cannot_block; Saffell's Frame, a shield that also grants Raise Shield) and the Blocks made with the
+# shield raised (POBA4 rank 536, an OVERCOUNT: PoB zeroes its own Block chance, but our raised-shield readers still Blocked
+# every Blockable hit). Does it stop them? Yes, MEDIUM: Active Block IS Blocking (KeywordPopups Active Block: "you will
+# Block all incoming Blockable hits"), and the community wiki's page on the unique says a player can't Block "even while
+# using the Raise Shield skill granted by the shield" (as a web search quotes it; the page itself not read; archive R104-38
+# LOW-MEDIUM the same way). So under the line: no charge from Magma Barrier, no Cast on Block Energy, no Dazing Blocks, no
+# "Blocked with a Blocking Skill Recently", no Guard of The Celestial Brace, no Shield Bash after a Block, and also no Heavy
+# Stun buildup from Blocked hits (a gain). Lines that ask only that the shield is RAISED (Bastion of Light, Window to
+# Paradise, the lightning of COV77's line) stay.
+# Caveats checked: cannot_block in game 27643583's Mods: UniqueCannotBlock1 (Saffell's Frame), CannotBlockAttacks (an old
+# unique row PoB's list doesn't use) and a monster row (checked: everything.tsv, all 3 rows). Passive Block is PoB's (0
+# already, CalcDefence 1072).
+_CANNOT_BLOCK = re.compile(r"^Cannot Block$", re.I)
+CANNOT_BLOCK_HOW = "your gear says you Cannot Block, raised shield included (MEDIUM), so no Blocked hit"
+
+
+def cannot_block(texts: Iterable[str]) -> bool:
+    return any(_CANNOT_BLOCK.match(str(t).strip()) for t in texts or ())
+
+
+def raised_block_share(main, presses: dict | None, texts: Iterable[str] = ()) -> float:
+    """The share of the fight your shield is raised AND Blocks: 1 for a main skill that holds it raised (recovery.
+    ACTIVE_BLOCK_CHANNELS), else Raise Shield's taps a second x their length, else 0; 0 under "Cannot Block".
+    `main`: the main skill or its name; `presses`: models.ITEM_PRESSES as the build carries it."""
+    from builder.search import models, recovery
+
+    if cannot_block(texts):
+        return 0.0
+    if getattr(main, "name", main) in recovery.ACTIVE_BLOCK_CHANNELS:
+        return 1.0
+    tap = (presses or {}).get(models.RAISE_SHIELD)
+    return min(1.0, number(tap[0]) * recovery.RAISED_TAP_SECONDS) if tap else 0.0

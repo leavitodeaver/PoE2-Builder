@@ -17,3 +17,17 @@
     The tree's "in the past 8 seconds" Fire lines for Endurance (tree10-d-endurance-consumed-*) go the same way at 8 s.
   sources: ["builder/search/missing7.py section 1", "game 27643583 Stats *_if_consumed_<kind>_charge_recently", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1462"]
   status: proposed
+
+- id: model-read-missing7-cannot-block-raised
+  title: '"Cannot Block" (Saffell''s Frame) also stops the Blocks a raised shield would make (missing7.cannot_block)'
+  kind: pob_gap
+  model: defence
+  match: '^Cannot Block$'
+  replace: []
+  confidence: MEDIUM (the wiki's page as a search quotes it; Active Block is Blocking by KeywordPopups)
+  notes: >-
+    An OVERCOUNT before (POBA4 rank 536): PoB zeroes its own Block chance, but our raised-shield readers (Magma Barrier's
+    charge, Cast on Block, Dazing Blocks, Blocked Recently, The Celestial Brace's Guard, the Shield Bash after a Block)
+    still Blocked every Blockable hit. Now 0 under the line, and no Heavy Stun buildup from Blocked hits either.
+  sources: ["builder/search/missing7.py section 2", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 1072", "game 27643583 Mods UniqueCannotBlock1"]
+  status: proposed

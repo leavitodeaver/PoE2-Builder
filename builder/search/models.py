@@ -40628,7 +40628,10 @@ def challenge_share(texts: list[str], stats: dict, distance: float | None, main:
     if off_hand:
         hits = hits_per_second(stats) if main in SHIELD_HITTERS else 0.0
         reach = shield_bash_reach(texts)
-        bash = (1 / PARRY_EVERY if any(RAISE_SHIELD_GRANT.search(t) for t in texts) and far <= reach else 0.0)
+        from builder.search import missing7
+
+        bash = (1 / PARRY_EVERY if any(RAISE_SHIELD_GRANT.search(t) for t in texts) and far <= reach
+                and not missing7.cannot_block(texts) else 0.0)  # (MISSING7 2: no Block, no bash after it)
         if hits + bash > 0:
             share = min(1.0, (hits + bash) * CHALLENGE_DURATION)
             how = [f"{main} hits with the shield, {hits:.2f} hits/s"] if hits else []
@@ -41365,6 +41368,10 @@ def _retaliate_taps(stats: dict, more: float, texts: list[str] = (), planned: fl
     if main is not None and getattr(main, "name", "") in recovery.ACTIVE_BLOCK_CHANNELS:
         return RetaliateTaps(0.0, 0.0, 0.0, 0.0, f"Raise Shield taps: none ({main.name} holds the shield raised; its "
                                                  "channel reading counts the buildup)")
+    from builder.search import missing7
+
+    if missing7.cannot_block(texts):  # (MISSING7 2: Saffell's Frame; no Blocked hit, no buildup from it)
+        return RetaliateTaps(0.0, 0.0, 0.0, 0.0, f"Raise Shield taps: {missing7.CANNOT_BLOCK_HOW}")
     if not taps_on:
         return RetaliateTaps(0.0, 0.0, 0.0, 0.0, "Raise Shield taps: the build doesn't tap Raise Shield (a button the "
                                                  "search left out), so 0")

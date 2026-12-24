@@ -69,3 +69,38 @@ def test_the_ledger_names_the_reader():
     entry, lines = ledger.translate(FLARE)
     assert entry.id == "tree10-d-endurance-consumed-extra-fire" and lines == [
         "Gain 15% of Damage as Extra Fire Damage if you've consumed an Endurance Charge Recently"]
+
+
+# --- 2. "Cannot Block" and a raised shield ----------------------------------------------------------------------------
+
+SAFFELL = ["Grants Skill: Raise Shield", "Cannot Block", "Modifiers to Maximum Block Chance instead apply to Maximum Resistances"]
+
+
+def test_a_raised_shield_blocks_nothing_under_cannot_block():
+    from builder.search import conditions, models
+
+    taps = {models.RAISE_SHIELD: (0.5, "x")}
+    assert m7.raised_block_share(None, taps, ["Grants Skill: Raise Shield"]) == pytest.approx(0.275)  # (0.5 x 0.55 s)
+    assert m7.raised_block_share("Resonating Shield", {}, []) == 1.0
+    assert m7.raised_block_share("Ice Nova", {}, []) == 0.0
+    for main in (None, "Resonating Shield"):
+        assert m7.raised_block_share(main, taps, SAFFELL) == 0.0
+    # (another line that only mentions it isn't the line)
+    assert not m7.cannot_block(["You cannot Block while Heavily Stunned"])
+    # Magma Barrier's charge: none without a raised Block
+    assert conditions.magma_barrier_rate({"_raised_share": m7.raised_block_share(None, taps, SAFFELL)}, 1.0)[0] == 0.0
+
+
+def test_no_shield_bash_after_a_block_that_cannot_happen():
+    from builder.search import models
+
+    lines = ["Off-hand Hits inflict Runefather's Challenge", "Grants Skill: Raise Shield"]
+    assert models.challenge_share(lines, {}, 20.0, "Ice Nova")[0] > 0
+    assert models.challenge_share([*lines, "Cannot Block"], {}, 20.0, "Ice Nova")[0] == 0.0
+
+
+def test_no_stun_bar_from_blocks_that_cannot_happen():
+    from builder.search import support10
+
+    share, how, _ = support10.stun_buildup_share(None, {"_texts": SAFFELL, "_skills": []})
+    assert share == 0.0 and "Cannot Block" in how
