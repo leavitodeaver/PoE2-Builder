@@ -51,7 +51,7 @@
   title: "Trarthan Cannon's Explosive Rhythm / Explosive Fervour as a cycle on the main Grenade skill (models.explosive_rhythm_model)"
   kind: pob_gap
   model: explosive_rhythm
-  match: '^(Gain 1 Explosive Rhythm every (\(\d+-\d+\)|\d+) times you use a Grenade Skill|Remove all Explosive Rhythm on reaching (\d+) to gain Explosive Fervour for (\d+) Seconds)'
+  match: '^(Gain 1 Explosive Rhythm every (\(\d+-\d+\)|\d+) times? you use a Grenade Skill|Remove all Explosive Rhythm on reaching (\d+) to gain Explosive Fervour for (\d+) Seconds)'
   replace: []
   confidence: theory
   notes: >-

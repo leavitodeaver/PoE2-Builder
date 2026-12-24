@@ -773,6 +773,7 @@ def test_duplicity_triggers_from_the_bosss_hits(engine):
     engine.call("newBuild")
     engine.call("setLevel", level=90)
     engine.call("equip", slot="Weapon 1", fields=[], raw=DAGGER)
+    engine.call("equip", slot="Weapon 2", fields=[], raw=DAGGER)  # (A67-583: it needs two Daggers, a Buckler or a Targe)
     engine.call("addSkillGroup", text="Viper Strike 13/0 1", main=True)
     engine.call("addSkillGroup", text="Duplicity 9/0 1\nConceal 1/0 1\nVolatile Shades 1/0 1", main=False)
     groups = {s["name"]: g["index"] for g in engine.call("groups")["groups"] for s in g["skills"]}

@@ -472,7 +472,8 @@ def test_elemental_expression_rate():
     slow = {"Speed": 2, "HitChance": 90, "CritChance": 50}
     assert models.expression_rate(melee, slow, expression)[0] == pytest.approx(0.9)
     fast = {"Speed": 10, "HitChance": 100, "CritChance": 80}
-    assert models.expression_rate(melee, fast, expression)[0] == pytest.approx(4.0)  # 0.25 s cooldown
+    assert models.expression_rate(melee, fast, expression)[0] == pytest.approx(10 / (3 + 1 / 0.8 - 1))
+    # (0.25 s cooldown, one stored use: MECHR67 D74; before 4.0, as if a crit during the cooldown waited for it)
     assert models.expression_rate(SPARK, fast, expression)[0] == 0.0
     mods, notes, groups = models.expression_model([melee, expression], {**slow, "Str": 50, "Dex": 150, "Int": 100}, melee)
     assert groups == {3: 4} and mods[0]["value"] == pytest.approx(0.9)  # Arcing Bolt, from the most Dexterity
@@ -6193,11 +6194,12 @@ def test_an_items_triggered_skill_gets_its_rate_from_the_build():
     stats = {"Speed": 4.0, "HitChance": 100, "CritChance": 25, "Str": 110}
     mods, notes, groups = models.item_trigger_model(["Trigger Lightning Bolt Skill on Critical Hit"], stats, [main, bolt], main)
     rate = next(m for m in mods if m["key"] == "triggerRate")["value"]
-    # (MECHB37) 4 uses a second at 25%, 0.5 s Cooldown: the use 2 past a trigger, then 3 more on average: 4 / 5
-    assert rate == pytest.approx(0.8) and groups == {5}
-    stats["CritChance"] = 75  # 3 crits a second: 4 / (2 + 1 / 0.75 - 1)
+    # (MECHR67 D74: this Lightning Bolt stores 5 uses, act_int.lua UniqueBreachLightningBoltPlayer; before, one: 4 / 5)
+    # 1 crit a second against 2 recharges a second: nearly every one triggers
+    assert rate == pytest.approx(1.0, rel=1e-3) and groups == {5}
+    stats["CritChance"] = 75  # 3 crits a second: the 0.5 s Cooldown's 2 a second (one stored use gave 1.71)
     mods, notes, _ = models.item_trigger_model(["Trigger Lightning Bolt Skill on Critical Hit"], stats, [main, bolt], main)
-    assert next(m for m in mods if m["key"] == "triggerRate")["value"] == pytest.approx(4 / (2 + 1 / 0.75 - 1), rel=1e-4)
+    assert next(m for m in mods if m["key"] == "triggerRate")["value"] == pytest.approx(2.0, rel=0.01)
     assert "Cooldown" in notes[0]["basis"]
     shower = Skill("Molten Shower", group=6, attack=True, triggered=True)
     line = "Hits with this Weapon have 5% chance to Trigger Molten Shower per 25 Strength"
@@ -6287,7 +6289,7 @@ def test_lioneyes_glare_repeats_only_with_the_boss_outside_the_presence():
     """MECHB37: +2 Repeats (PoB's RepeatCount) and 5% longer uses per Repeat for a bow attack, the boss beyond the
     Presence radius; inside it, or not a bow attack: nothing."""
     line = "Repeatable Attacks with this Bow Repeat +2 times if no enemies are in your Presence"
-    main = Skill("Lightning Arrow", group=1, attack=True)
+    main = Skill("Lightning Arrow", group=1, attack=True, repeatable_attack=True)
     mods, notes = models.lioneye_model([line], {"PresenceRadius": 40}, main, 5.0, True)
     assert mods[0]["name"] == "RepeatCount" and mods[0]["value"] == 2
     assert mods[1]["name"] == "DPS" and mods[1]["value"] == 200

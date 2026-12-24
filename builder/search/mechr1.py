@@ -4367,8 +4367,8 @@ def side_parried_consumes(parries: float, main_eaten: float, side: list[tuple[st
 # the main-only GEM19 block and parried_payoff (main only)). Now each side consumer's consumes a second
 # (side_parried_takes: the same one-consumer split, in the same order) x its Explosion set's damage a hit on the boss
 # (PoB's TotalDPS / Speed for that set, hit chance in) is added. The Frenzy route ("Consumes a Frenzy Charge if possible
-# to cause Blood explosions on Hit": Gladiator's Prowess; Bloodied Blade's explosion from a Frenzy use) isn't added here
-# (the side Frenzy is mech-r1's row b): an UNDERCOUNT, named. Its Bleeding is in PoB's set damage only if PoB scores it.
+# to cause Blood explosions on Hit": Gladiator's Prowess; Bloodied Blade's explosion from a Frenzy use) isn't added here:
+# SIDE_FRENZY_ENTRY's row has it (MECHR67). Its Bleeding is in PoB's set damage only if PoB scores it.
 SIDE_EXPLOSION_ENTRY = "model-refbuild1-side-parried-explosions"
 
 
@@ -4397,9 +4397,62 @@ def side_explosion_note(parts: list[tuple[str, float, float]]) -> tuple[float, d
         "entry": SIDE_EXPLOSION_ENTRY,
         "basis": (f"each Parried a side consumer takes makes its Explosion (its 1.0 text; one consumer a Parried, "
                   f"side_parried_consumes' split): {rows}. PoB's Explosion set damage a hit (hit chance in). Not "
-                  "counted: the Frenzy route's Blood explosions (Gladiator's Prowess spending a Frenzy Charge; an "
-                  "undercount)"),
+                  "counted here: the Frenzy route's Blood explosions (their own row, SIDE_FRENZY_ENTRY)"),
         "play": "Parry the boss's telegraphed hits and hit it with the consumer while it is Parried: each makes an Explosion"}
+
+
+# --- WHAT A SIDE USE ADDS WHEN IT SPENDS A FRENZY CHARGE (MECHR67 row 14c; THE USER's build; an UNDERCOUNT) --------------------
+# Their 1.0 texts (game 27491293, act_str.lua): Gladiator's Prowess "Consumes a Frenzy Charge if possible to cause Blood
+# explosions on Hit, send out Sand Disks on use"; Bloodied Blade "expending a Frenzy Charge to use this Skill causes the
+# explosion from every target Hit"; Sand Scour "Consumes a Frenzy Charge if possible to additionally fire Sand Disks". Each has
+# those as stat sets of its own beside its plain one. As the main skill they're read (FRENZY_VARIANTS; the consumer
+# explosions); beside another main only the plain set was (side_explosion_note names the gap). Now a side use that spends a
+# charge adds them: one Explosion a use (two swords or two Strikes might make two: the lower reading), 3 Sand Disks a use
+# (sand_disk_base_number_of_disks_to_create 3) at side_disk_path's hits each. The charge-fed uses: the Frenzy Charges reaching
+# the skill (conditions.charges_reaching), at most its granted uses; an Explosion a Parried consume already made on the same
+# use isn't counted twice. MEDIUM-LOW. Not counted: their Bleeding and Ignite (an UNDERCOUNT, named). The spears that spend
+# Frenzy Charges on their own hits (Explosive Spear, Storm Lance, Glacial Lance, Lightning Spear, Spear Throw, Whirlwind
+# Lance) aren't read here: whether their side uses are read elsewhere is UNVERIFIED. POE2_SIDE_FRENZY_SETS=0: as before.
+SIDE_FRENZY_ENTRY = "model-mechr67-side-frenzy-sets"
+FRENZY_USE_SETS: dict[str, dict[str, float]] = {  # {skill: {the set a charge-fed use adds: how many a use}}
+    "Gladiator's Prowess": {"Explosion": 1.0, "Sand Disks": 3.0}, "Bloodied Blade": {"Explosion": 1.0},
+    "Sand Scour": {"Sand Disks": 3.0}}
+
+
+def side_frenzy_on() -> bool:
+    return os.environ.get("POE2_SIDE_FRENZY_SETS", "1") != "0"
+
+
+def side_frenzy_use(name: str, scored: str | None, hits: dict[str, float], path: dict[str, int] | None = None,
+                    boomed: float = 0.0) -> tuple[float, str]:
+    """(the damage one charge-fed use of a side `name` adds, how): `hits` {set: PoB's damage a hit, hit chance in}; `path`
+    side_disk_path's hits a disk; `boomed` the share of its uses whose Explosion a Parried consume already counts. The set
+    PoB scores it on (`scored`) is in its own entry already: not added."""
+    total, parts = 0.0, []
+    for label, count in FRENZY_USE_SETS.get(name, {}).items():
+        hit = max(float(hits.get(label) or 0.0), 0.0)
+        if label == scored or hit <= 0:
+            continue
+        n = max((path or {}).get(label, 1), 1)
+        n_uses = 1.0 - min(max(boomed, 0.0), 1.0) if label == "Explosion" else 1.0
+        total += count * n * n_uses * hit
+        parts.append(f"{count:g} {label}" + (f" x {n} hits" if n > 1 else "") + (f" x {n_uses:.2f}" if n_uses < 1 else "")
+                     + f" x {hit:,.0f}")
+    return total, " + ".join(parts)
+
+
+def side_frenzy_note(parts: list[tuple[str, float, float, str]]) -> tuple[float, dict | None]:
+    """(added DPS, note or None): `parts` [(label, charge-fed uses a second, damage a use, how)]."""
+    total = sum(max(u, 0.0) * max(d, 0.0) for _, u, d, _ in parts)
+    if total <= 0:
+        return 0.0, None
+    return total, {
+        "label": "Side skills' Frenzy Charge uses: their explosions and Sand Disks*", "value": f"{total:,.1f} DPS",
+        "confidence": "MEDIUM-LOW", "entry": SIDE_FRENZY_ENTRY,
+        "basis": ("; ".join(f"{label}: {u:.3f} uses a second spend a Frenzy Charge x {d:,.0f} ({how})" for label, u, d, how in parts)
+                  + ". Each skill's own text and stat sets; one Explosion a use (the lower reading); their Bleeding and Ignite "
+                    "not counted. Without a Frenzy Charge: 0"),
+        "play": "Use it once you hold a Frenzy Charge: that use adds its explosion and Sand Disks"}
 
 
 # --- A SIDE skill scored on a stance-only set (MECHR27, the manager 17 Dec 11:31 item 1; MECHR25's row; an OVERCOUNT) --
@@ -4463,7 +4516,8 @@ def take_stance_share(left: dict[str, float], kind: str, uses: float) -> float:
 
 
 def side_stance_more(name: str, scored: str, sets: list[dict], share: float, uses: float = 0.0, how: str = "",
-                     duration_mod: float = 1.0) -> tuple[list[dict], dict | None]:
+                     duration_mod: float = 1.0, path: tuple[dict[str, int], str] | None = None
+                     ) -> tuple[list[dict], dict | None]:
     """(mods for the side skill's PoB entry, its note) for a side `name` scored on the stance-only set `scored`, `share`
     of its `uses` a second in that set's stance (see above). `sets`: its setRates read WITHOUT these mods
     (SIDE_STANCE_ENTRY; probe POE2T32019: read with them, the plain set came back scaled to ~0 and the cut fed on itself).
@@ -4477,7 +4531,7 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
     the same): a guard for a later PoB.
     (MECHR30, the manager 17 Dec 13:58 item 5; an UNDERCOUNT before) a side Worldcutter's sandstorm (STATIONARY_STORM)
     lands every hit over its life x `duration_mod` (the side group's useRates durationMod), as the main's
-    disk_path_model; the one-hit reading stays in the note.
+    disk_path_model; the one-hit reading stays in the note. `path` (MECHR67, side_disk_path's note): a flying disk's hits.
     ([], None) where PoB gives the sets no speed or damage."""
     rows: dict[str, tuple[float, float, float, float]] = {}  # label: (hit a use, DoT, duration, ailments a use)
     speeds: dict[str, float] = {}
@@ -4523,6 +4577,10 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
             n = stationary_hits(life, duration_mod) if life else 1
             in_hit = u_hit + k * n * s_hit
             add_note = f"; a stance use = {use_set or 'no use set'} ({u_hit:,.0f}) + {k:g} x {scored} ({s_hit:,.0f})"
+            flies = max((path or ({}, ""))[0].get(scored, 1), 1)
+            if flies > 1:  # (MECHR67: the disk's further hits, without its ailments)
+                in_hit += k * (flies - 1) * max(s_hit - s_ail, 0.0)
+                add_note += f", {(path or ({}, ''))[1]}"
             if n != 1:
                 add_note += (f" x {n} hits a sandstorm (it stays where it forms, {life:g} s x"
                              f"{float(duration_mod or 1.0):.3g} Skill Effect Duration, a hit every {DISK_TICK_S:g} s; "
@@ -4611,12 +4669,28 @@ def side_channel_groups(groups: list[dict], main_index, copies=()) -> list[tuple
     return out
 
 
+# (MECHR67 row 14b, an UNDERCOUNT, up to x7 on the disks) the manager's ruling of 16 Dec 15:35 (DISK_PATH's note) made a flying
+# disk's hits on its path THE HEADLINE for the main skill; a side group's disk stayed at one hit ("as the main's headline",
+# written before the ruling). The same disk now lands the same hits either way: disk_path_model for the side skill (Cyclone's
+# 1.2 s disk: 7 hits on a boss of 0.3 m, LOW-MEDIUM as the main's). Its hits only: the disks' ailments stay at one hit a disk
+# (more hits don't make a stronger Ignite; stacks from the extra hits not read, an UNDERCOUNT, named). POE2_SIDE_DISK_PATH=0:
+# as before.
+def side_disk_path(name: str, lines: list[str], boss_r: float) -> tuple[dict[str, int], str]:
+    """disk_path_model for a side skill's flying disks: ({set: hits a disk}, how); ({}, "") for one with none."""
+    if os.environ.get("POE2_SIDE_DISK_PATH", "1") == "0" or name not in DISK_PATH:
+        return {}, ""
+    return disk_path_model(name, lines, boss_r)
+
+
 def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str, float], both: float, uses: float,
-                        how: str = "") -> tuple[list[dict], dict | None, float]:
+                        how: str = "", path: tuple[dict[str, int], str] | None = None
+                        ) -> tuple[list[dict], dict | None, float]:
     """(mods for the side channel's PoB entry, its note, the DPS they add over the fight) for side `name` scored on its
     plain set `scored` (see above). `sets`: its setRates read without these mods; `left`: {"blood", "sand"} entries a
     second left for it (each Blood-and-Sand entry counted in both), changed in place by what it takes; `both`: the
-    Blood-and-Sand entries a second among them; `uses`: its uses a second. ([], None, 0.0) when nothing changes."""
+    Blood-and-Sand entries a second among them; `uses`: its uses a second; `path` (MECHR67): side_disk_path, each
+    disk's hits on the boss (none: one). ([], None, 0.0) when nothing changes."""
+    path_hits, path_how = path or ({}, "")
     window = CHANNEL_WINDOW.get(name, 0.0)
     rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, ailments a use, Speed)
     for s in sets or ():
@@ -4642,7 +4716,7 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
     adds = {}  # kind: (hit, ailments) added a second of channel time
     for kind, sets_k in (("blood", ("Blood-Enhanced",)), ("sand", ("Sand-Enhanced",)),
                          ("both", ("Blood-Enhanced", "Sand-Enhanced"))):
-        adds[kind] = (sum(rows[a][0] / every[a] for a in sets_k if a in rows and every.get(a)),
+        adds[kind] = (sum(rows[a][0] * max(path_hits.get(a, 1), 1) / every[a] for a in sets_k if a in rows and every.get(a)),
                       sum(rows[a][1] / every[a] for a in sets_k if a in rows and every.get(a)))
     shares = {"both": t_both * window / c, "blood": t_blood * window / c, "sand": t_sand * window / c}
     plain_hit, plain_ail = hit_u * speed, ail_u * speed  # (a second of channel time, PoB's own)
@@ -4672,7 +4746,9 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
                   f"channel, {cap:.3f}/s; {how or 'no entry source'}): " + "; ".join(parts)
                   + f" of its channel time, the rest its {scored} set ({plain_hit:,.0f} hit + {plain_ail:,.0f} "
                   f"ailment DPS); a blood wave every {every.get('Blood-Enhanced', 0):g} s, a sand disk every "
-                  f"{every.get('Sand-Enhanced', 0):g} s, one hit each (LOW, as the main's); coats not read for a side "
+                  f"{every.get('Sand-Enhanced', 0):g} s, one hit each (LOW, as the main's)"
+                  + (f" but the disks: {path_how}, their ailments at one hit a disk" if path_how else "")
+                  + "; coats not read for a side "
                   f"channel (the lower reading){ail_note}. Without a stance entry: x1.000"),
         "play": (f"Enter Blood / Sand Stance (Gladiator's Prowess with a Frenzy Charge enters both), then start "
                  f"{name}: its first {window:g} s fly blood waves / sand disks; restart it after the next entry")}, added

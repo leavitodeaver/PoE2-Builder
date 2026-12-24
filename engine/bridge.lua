@@ -899,6 +899,30 @@ do
 	end
 end
 
+-- (MECHR67, D76, an OVERCOUNT) "Temporary Minion Skills have +N to Limit of Minions summoned": PoB gives it to every minion
+-- skill WITHOUT its duration flag (ModParser 4909), so a Wolf Pack (a Companion, which revives) got 2 more "minions", read as
+-- 2 more packs: 6 wolves -> 12 -> 18 (real PoB, POE2T37200). The game: "A Temporary Minion is a Minion that does not revive
+-- after it dies" and "Companions are a type of Reviving Minion" (KeywordPopups). So the line goes to the skills whose minions
+-- the game's own data doesn't mark as reviving (is_resummoning_minion; bridge.markRevivingMinions; the same test as
+-- inner.temporary_minions). Raise Zombie, Raging Spirits, Unearth keep it; Raise Husk, Azmerian Swarms, Wardbound Minions
+-- and the other non-reviving ones PoB flags with a duration get it now (an UNDERCOUNT before).
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if type(list) == "table" and type(line) == "string" and line:lower():match("^temporary minion skills have %+%d+ to limit") then
+			for _, mod in ipairs(list) do
+				for _, tag in ipairs(mod.name == "ActiveMinionLimit" and mod or { }) do
+					if type(tag) == "table" and tag.type == "BaseFlag" and tag.baseFlag == "duration" then
+						tag.baseFlag = "ledgerReviving"
+					end
+				end
+			end
+		end
+		return list, extra
+	end
+end
+
 -- (POBA3B, probes POE2T18208 / 18209; an OVERCOUNT) "Minions deal N% increased Damage if you've Hit Recently" (game stat
 -- minion_damage_+%_if_enemy_hit_recently: YOUR hits) is PoB's MinionModifier { Damage INC, Condition:HitRecently }: the
 -- condition is read on the minion, whose own hits set it (CalcPerform 418-419), so a summoner who never hits had it
@@ -3161,7 +3185,7 @@ function DERIVED.owndot(out, a)
 	end
 	if rate <= 0 then
 		-- (BUILDTEST5; the manager's 9 Dec 07:30 order) a main used 0 times a second under MECH148's conditions (no use
-		-- rate, no Cooldown, not triggered on death: bridge.setNoUseAilments' LedgerNoUse) never applies its DoT: all of
+		-- rate, not an instant skill on its Cooldown, not triggered on death: bridge.setNoUseAilments' LedgerNoUse) never applies its DoT: all of
 		-- it goes (SEARCHD12's POE2T17144: Profane Ritual / Detonate Dead at Speed 0 on a lone boss kept theirs);
 		-- otherwise no rate read: no cut, as before
 		return num(out.LedgerNoUse) > 0 and -math.floor(dot * 100 + 0.5) or 0
@@ -5175,12 +5199,17 @@ end
 --   LedgerImpaleCount: Impales a hit inflicts (1 + number_of_additional_impaled_debuffs_to_apply, unmapped: His Vile
 --     Intrusion 2 at gem level 20, 3 at 25, patch 0.5.0);
 --   LedgerImpaleExtract: the share of the skill's hits that Extract: 0 unless an Attack (KeywordPopups Impale:
---     "Subsequent Attack Hits against Impaled targets will Extract"), 0 with a cannot_consume_impale gem on it (the
---     Impale and Crystalline Shards supports), the non-crit share with LedgerImpaleNoCritExtract ("Critical Hits cannot
---     Extract Impale", unparsed by PoB: models.raw_mod).
-local IMPALE_NO_EXTRACT = "cannot_consume_impale"
-local function effectCarries(granted, stat)
-	for _, set in ipairs(granted and granted.statSets or { }) do
+--     "Subsequent Attack Hits against Impaled targets will Extract"), 0 with a "cannot Extract Impale" gem on it, the
+--     non-crit share with LedgerImpaleNoCritExtract ("Critical Hits cannot Extract Impale", unparsed by PoB:
+--     models.raw_mod). The flag is cannot_consume_impale in 0.5 (the Impale and Crystalline Shards supports) and
+--     cannot_extract_impale in 1.0 (MECHR67 row 9, FRESHFIX1 D5; an OVERCOUNT: only the 0.5 name was read, so Graven
+--     Stakes and a skill under Crystalline Shards Extracted Impales). In game-27491293 it sits on Crystalline Shards and
+--     on ONE stat set of an active skill each: Graven Stakes' Projectile (not its Explosion), Blade Vortex' two Blades
+--     sets and Maligaro's Blades (not their Extraction: that set takes the Impales in), so an active gem is read on the
+--     stat set being scored only (checked: every Data/Skills file for both names, scratch/mechr67/impset.py).
+local IMPALE_NO_EXTRACT = { "cannot_extract_impale", "cannot_consume_impale" }
+local function effectCarries(granted, stat, only)
+	for _, set in ipairs(only and { only } or granted and granted.statSets or { }) do
 		for _, name in ipairs(set.stats or { }) do
 			if name == stat then
 				return true
@@ -5233,10 +5262,15 @@ local function setImpale(env)
 	output.LedgerImpaleChance, output.LedgerImpaleChanceCrit = chance, crit
 	local extract = attack and 1 or 0
 	output.LedgerImpaleNoExtractGem = nil
+	local scored = skill.activeEffect and skill.activeEffect.statSet
+	scored = type(scored) == "table" and type(scored.statSet) == "table" and scored.statSet or scored
+	scored = type(scored) == "table" and (scored.stats or scored.constantStats) and scored or nil
 	for _, effect in ipairs(skill.effectList or { }) do
-		if extract > 0 and effectCarries(effect.grantedEffect, IMPALE_NO_EXTRACT) then
-			extract = 0
-			output.LedgerImpaleNoExtractGem = effect.grantedEffect.name  -- (which gem stops it, for the note)
+		for _, stat in ipairs(IMPALE_NO_EXTRACT) do
+			if extract > 0 and effectCarries(effect.grantedEffect, stat, effect == skill.activeEffect and scored or nil) then
+				extract = 0
+				output.LedgerImpaleNoExtractGem = effect.grantedEffect.name  -- (which gem stops it, for the note)
+			end
 		end
 	end
 	local critShare = math.min(num(output.CritChance or (type(output.MainHand) == "table" and output.MainHand.CritChance)), 100) / 100
@@ -5614,7 +5648,7 @@ end
 -- use time)), so a one-stack ailment already sits at its uptime, min(1, chance x Duration x uses), and Poison at its
 -- stacks from the application rate, whenever the skill has a rate; but at Speed 0 with no cooldown it "assume[s] ... single
 -- cast": the stacks stay the chance a hit (1 at 100%) and the ailment scores in full though it is never applied. Here,
--- after the calculation, a main skill with no use rate (HitSpeed / Speed 0), no Cooldown, not triggered on death and no
+-- after the calculation, a main skill with no use rate (HitSpeed / Speed 0), not triggered on death and no
 -- configured stack count loses its Bleed / Ignite / Poison: their DPS fields, their share of TotalDotDPS, the With<ailment>
 -- / CombinedAvg / CombinedDPS sums (at PoB's cull and reservation multipliers). GEM22's strongest_ailment_model reads no
 -- uses as nothing to mix (it returns no line at 0 uses): no double cut. LedgerNoUseAilments: the DPS taken out.
@@ -5652,10 +5686,21 @@ function bridge.setUseShare(env)
 		output.LedgerCostShare = math.min(1, cost)
 	end
 end
+-- (MECHR67, D58, an OVERCOUNT: 2,152 DPS delivered from a Profane Ritual used 0 times a second) A Cooldown used to end this
+-- rule, so a support that adds one (Hourglass) kept the whole damage over time of a skill nothing lets you use. A Cooldown
+-- says how OFTEN a skill can be used, not that it is. The one case where PoB reads Speed 0 for a skill you do use on its
+-- Cooldown is an INSTANT one (CalcOffence 2848: cast time 0, not triggered): kept, unless a use cut of ours holds it at 0.
+function bridge.usedOnCooldown(skill, output)
+	local effect, data = skill.activeEffect and skill.activeEffect.grantedEffect, skill.skillData or { }
+	if not output.Cooldown or not effect or effect.castTime ~= 0 or data.castTimeOverride or data.triggered then
+		return false
+	end
+	return not skill.skillModList or skill.skillModList:More(skill.skillCfg, "Speed") > 0
+end
 function bridge.setNoUseAilments(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output
-	if not skill or not output or (output.HitSpeed or output.Speed or 0) > 0 or output.Cooldown
+	if not skill or not output or (output.HitSpeed or output.Speed or 0) > 0 or bridge.usedOnCooldown(skill, output)
 			or (skill.skillData and skill.skillData.triggeredOnDeath) then
 		return
 	end
@@ -5704,11 +5749,32 @@ end
 -- Fire / Lightning / Cold, Midnight Zenith's Crystal, Falling Thunder's Projectile, Tempest Flurry's Third / Fourth Strike.
 -- Every PoB stat set carrying the stat (in its stats or a non-zero constantStats entry) gets baseFlags.area: the game's own
 -- marking, nothing else changed (scratch/gem2/area_scan.py lists the 91 sets without the flag, 64 of them spectres').
+-- (MECHR67, D76) baseFlags.ledgerReviving on a skill's first stat set where any of its sets carries the game's
+-- is_resummoning_minion: what the "Temporary Minion Skills" line above asks (ModStore's BaseFlag tag reads that set)
+function bridge.markRevivingMinions()
+	for _, effect in pairs(data.skills) do
+		local sets = type(effect) == "table" and effect.statSets or { }
+		local reviving = false
+		for _, set in pairs(sets) do
+			for _, stat in ipairs(set.stats or { }) do
+				reviving = reviving or stat == "is_resummoning_minion"
+			end
+			for _, stat in ipairs(set.constantStats or { }) do
+				reviving = reviving or (stat[1] == "is_resummoning_minion" and (stat[2] or 0) ~= 0)
+			end
+		end
+		if reviving and sets[1] then
+			sets[1].baseFlags = sets[1].baseFlags or { }
+			sets[1].baseFlags.ledgerReviving = true
+		end
+	end
+end
 local function installAreaDamageFlag()
 	if not (data and data.skills) or data.ledgerAreaDamageFlag then
 		return
 	end
 	data.ledgerAreaDamageFlag = true
+	bridge.markRevivingMinions()  -- (MECHR67)
 	for _, effect in pairs(data.skills) do
 		for _, set in pairs(type(effect) == "table" and effect.statSets or { }) do
 			local area = false
@@ -7364,6 +7430,93 @@ local function installConcoctionsNotUnarmed()
 	end
 end
 
+-- (MECHR67, FRESHFIX1 D114; an OVERCOUNT) What a skill needs in the OFF hand, by its gem's own Requires line (Gems.lua
+-- weaponRequirements). PoB only asks "is Weapon 2 a Shield" (CalcActiveSkill 500) and whether the main hand is on the
+-- weapon list, so Shield Charge / Shield Wall / Resonating Shield / Fortifying Cry hit in full with a Buckler, and
+-- Duplicity with a focus or an empty off hand. The game (KeywordPopups, game 27491293; poe2db's five pages the same):
+-- Armoured Shield = "any type of Shield other than Bucklers"; Parrying Shield = "Bucklers or Targes". The other texts
+-- that name a shield or a pair need nothing here (builder/search/offhand.py's list, its test reads the live file).
+-- A refused skill is switched off through PoB's own DisableSkill flag, so it ends as one without its shield does. A
+-- weapon that counts as all one-handed weapons passes for a dagger (PoB's own countsAsAll1H rule). If the OTHER weapon
+-- set meets the line the skill stays as PoB has it: the game swaps to that set to use it (patch notes 0.4.0b / 0.5.5).
+-- bridge fields (the main chunk is at LuaJIT's 200 locals).
+bridge.OFF_HAND_KINDS = {
+	["Armoured Shield"] = function(_, off)
+		return off.type == "Shield" and not off.tags.buckler
+	end,
+	["Dagger & Parrying Shield, Dual Daggers"] = function(main, off)
+		return (main.type == "Dagger" or main.all1H)
+			and (off.type == "Dagger" or off.all1H or off.type == "Shield" and (off.tags.buckler or off.tags.targe))
+	end,
+}
+function bridge.offHandRefused(env, activeSkill)
+	local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+	if not effect or activeSkill.actor ~= env.player then
+		return nil
+	end
+	if not bridge.offHandNeeds then  -- (every granted effect of the gem: Fortifying Cry's Shield Wave goes with the cry)
+		bridge.offHandNeeds = { }
+		for _, gem in pairs(data.gems) do
+			if bridge.OFF_HAND_KINDS[gem.weaponRequirements or ""] then
+				bridge.offHandNeeds[gem.grantedEffectId or ""] = gem.weaponRequirements
+				for _, extra in ipairs(gem.additionalGrantedEffects or { }) do
+					bridge.offHandNeeds[extra.id or ""] = gem.weaponRequirements
+				end
+			end
+		end
+	end
+	local need = bridge.offHandNeeds[effect.id or ""]
+	if not need then
+		return nil
+	end
+	local function hand(item, slot)
+		local base = item and item.base
+		local held = item and item.weaponData and item.weaponData[slot]
+		return { type = base and base.type, tags = base and base.tags or { }, all1H = held and held.countsAsAll1H }
+	end
+	local kinds = bridge.OFF_HAND_KINDS[need]
+	local worn = env.player.itemList or { }
+	if kinds(hand(worn["Weapon 1"], 1), hand(worn["Weapon 2"], 2)) then
+		return nil
+	end
+	local tab = env.build and env.build.itemsTab or build and build.itemsTab
+	local swap = (env.weaponSet or 1) == 1 and " Swap" or ""
+	local function other(slot)
+		local place = tab and tab.slots and tab.slots[slot .. swap]
+		return place and place.selItemId and place.selItemId ~= 0 and tab.items[place.selItemId] or nil
+	end
+	if kinds(hand(other("Weapon 1"), 1), hand(other("Weapon 2"), 2)) then
+		return nil
+	end
+	return need
+end
+function bridge.installOffHandKinds()
+	local calcs = require("Modules.CalcBase")
+	if calcs.ledgerOffHandKinds or not calcs.buildActiveSkillModList then
+		return
+	end
+	calcs.ledgerOffHandKinds = true
+	local buildModList = calcs.buildActiveSkillModList
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local need = env and env.player and bridge.offHandRefused(env, activeSkill)
+		activeSkill.ledgerOffHand = need or nil
+		if need then
+			env.ledgerOffHand = env.ledgerOffHand or { }
+			local id = activeSkill.activeEffect.grantedEffect.id
+			if not env.ledgerOffHand[id] then
+				env.ledgerOffHand[id] = true
+				activeSkill.actor.modDB:NewMod("DisableSkill", "FLAG", true, "LedgerOffHand: needs " .. need,
+					{ type = "SkillId", skillId = id })
+			end
+		end
+		local result = buildModList(env, activeSkill, ...)
+		if need then
+			activeSkill.disableReason = "This skill requires: " .. need
+		end
+		return result
+	end
+end
+
 -- (R10 ITEMS6; an UNDERCOUNT) The Feral keystone (Dreadroar, Fellflight, Nighthowl; KeywordPopups Feral, game-27335028):
 -- "Shapeshifting Skills may be used with any Martial Melee Weapon / Cannot Dual Wield". PoB parses nothing for it; the
 -- ledger's items-feral-keystone gives the item the raw flag Feral. PoB's Shapeshift skills carry weaponTypes { Talisman },
@@ -7759,6 +7912,49 @@ function bridge.percentLifeCost(out)
 	end
 end
 
+-- (MECHR67, D102, an OVERCOUNT) A use that Repeats (Lioneye's Glare) or Echoes (Spell Echo, Zarokh's Refrain) pays its cost
+-- ONCE: "perform the part of the skill where it fires off projectiles ... multiple times in quick succession from a single
+-- use" (KeywordPopups Repeat). PoB's cost a second is Cost x Speed / Repeats (CalcOffence 6213), as if Speed counted every
+-- Repeat. It counts USES here: PoB lets Repeats into Speed only through a Cooldown's cap (3008: Repeats / Cooldown), and our
+-- models add the Repeats' hits on top of it (models.lioneye_model, spell_echo_model). So a Repeating skill paid 1/2 to 1/4
+-- of its Mana (real PoB: Comet with Spell Echo 63.7 a second where 0.49 casts x 259 Mana is 127.3). Now: Cost x uses, uses =
+-- Speed, and under a Cooldown that limits it min(its own rate, 1 / Cooldown). A trap, a mine and a crossbow's reload aren't
+-- divided by PoB (6197-6212): left alone; a totem's placements are (6204) and are put back. POE2_REPEAT_COSTS=0: as before.
+function bridge.repeatCost(activeSkill, out)
+	local repeats, speed, cooldown = out.Repeats, out.Speed, out.Cooldown
+	if type(repeats) ~= "number" or repeats <= 1 or type(speed) ~= "number" or out.EffectiveReloadTime
+			or bridge_env("POE2_REPEAT_COSTS") == "0" then
+		return
+	end
+	local set = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.statSet
+	local flags = activeSkill and activeSkill.skillFlags or (set and set.skillFlags) or { }
+	if flags.trap or flags.mine then
+		return
+	end
+	cooldown = type(cooldown) == "number" and cooldown > 0 and cooldown or nil
+	local list, was, uses = activeSkill and activeSkill.skillModList, nil, nil
+	if flags.totem then
+		local placing = type(out.TotemPlacementSpeed) == "number" and out.TotemPlacementSpeed or 0
+		uses = cooldown and placing <= 0 and 1 / cooldown or placing
+		was = uses / repeats
+	else
+		was = (cooldown and speed <= 0 and 1 / cooldown or speed) / repeats
+		uses = was * repeats
+		if cooldown and speed > 0 and not (list and list:Flag(activeSkill.skillCfg, "CooldownDoesNotLimitSkillSpeed")) then
+			local own = type(out.CastRate) == "number" and out.CastRate > 0 and out.CastRate or speed
+			uses = math.min(own, 1 / cooldown)
+		end
+	end
+	local es = list and list:Flag(nil, "EnergyShieldProtectsMana")
+	for _, res in ipairs({ "Mana", "Life", "ES", "Ward", "Soul", "Rage", "ManaPercent", "LifePercent", "WardPercent" }) do
+		local cost, key = out[res .. "Cost"], (res == "Mana" and es) and "ES" or res
+		if type(cost) == "number" and cost > 0 and out[key .. "PerSecondHasCost"] and type(out[key .. "PerSecondCost"]) == "number" then
+			out[key .. "PerSecondCost"] = out[key .. "PerSecondCost"] + cost * (uses - was)
+			out.LedgerRepeatCostUses = uses
+		end
+	end
+end
+
 function bridge.installRicochetTerrain()
 	local calcs = require("Modules.CalcBase")
 	if bridge.ricochetTerrainInstalled or not calcs or not calcs.offence then
@@ -7777,6 +7973,7 @@ function bridge.installRicochetTerrain()
 				end
 			end
 			if out then
+				bridge.repeatCost(activeSkill, out)  -- (MECHR67: before the percentage Life cost, which reads its figure)
 				bridge.percentLifeCost(out)
 			end
 			return ...
@@ -8021,6 +8218,7 @@ local function installDerived()
 	BRIDGE_R10.installBrutality10()  -- (PBEXPORT5: Brutality I / II's 1.0 lines over PoB's 0.5 data)
 	installConcoctionsNotUnarmed()
 	bridge.installFeral()  -- (R10 ITEMS6: the Feral keystone's martial melee weapons for Shapeshift skills)
+	bridge.installOffHandKinds()  -- (MECHR67: shield skills on a Buckler, Duplicity without its off hand)
 	bridge.installBeastDamage10()  -- (BEAST13, R10: 1.0.0 lines 875 / 1593-1595)
 	-- (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot" (stat
 	-- life_and_mana_flasks_can_be_equipped_in_either_slot; PoB's ModCache leaves it unparsed): PoB's
@@ -11221,6 +11419,8 @@ local function describeGroup(index, group)
 			-- (MECHB51, Spectre step 3: Assumptions.choose_monsters) the granted effect's id and a Spectre / Tamed
 			-- Companion gem's chosen monster
 			id = effect.grantedEffect.id, minion = effect.srcInstance and effect.srcInstance.skillMinion or nil,
+			-- (MECHR67, D114) the off hand it needs and doesn't have ("Armoured Shield"): it can't be used at all
+			offHandRefused = activeSkill.ledgerOffHand,
 			-- (MECH139: models.spectre_groups) the monster's chosen skill, an index into its skillList (nil: the first)
 			minionSkill = effect.srcInstance and effect.srcInstance.skillMinionSkill or nil }
 	end
@@ -11724,8 +11924,30 @@ local BOSS_HITS_DEFAULT = { enemyPhysicalDamage = 1074, enemyFireDamage = 1282, 
 -- to what a new build has (PoB's own new-set defaults, the boss preset included), with no custom
 -- modifiers, and the boss's resistances (args.boss, else BOSS_DEFAULT). Only the campaign quest
 -- choices stay; they're free picks, not conditions. So does the broken-face count (campaign progress, BOSS_FACES_BROKEN).
+-- (MECHR67, FRESHFIX1 D23, an OVERCOUNT) The map enemy's Magic / Rare share takes less from Curses, Exposure and Slows
+-- (builder/search/packs.py map_debuff_less, the config input ledgerMapDebuffLess: % less), as PoB's boss preset puts its own.
+-- Installed with the settings, not with the first setAssumptions: a build reset before any was sent kept them in full.
+function bridge.installMapDebuffs()
+	local configTab = build.configTab
+	if rawget(configTab, "mapDebuffsWrapped") then
+		return
+	end
+	local original = configTab.BuildModList
+	configTab.BuildModList = function(self, ...)
+		local results = { original(self, ...) }
+		local less = tonumber(self.input and self.input.ledgerMapDebuffLess) or 0
+		if less > 0 and self.enemyModList then
+			for _, name in ipairs({ "CurseEffectOnSelf", "ExposureEffectOnSelf", "SlowEffectOnSelf" }) do
+				self.enemyModList:NewMod(name, "MORE", -less, "Map monsters", { type = "Condition", var = "Effective" })
+			end
+		end
+		return unpack(results)
+	end
+	configTab.mapDebuffsWrapped = true
+end
 function bridge.resetConfig(args)
 	local configTab = build.configTab
+	bridge.installMapDebuffs()
 	local id = configTab.activeConfigSetId
 	local old = configTab.configSets[id]
 	local fresh = configTab:CreateConfigSet(id, old.title)
@@ -11928,6 +12150,7 @@ end
 
 local function installAssumptions()
 	installGroupAssumptions()
+	bridge.installMapDebuffs()  -- (MECHR67: a loaded build's own settings may carry it)
 	local configTab = build.configTab
 	if not rawget(configTab, "bridgeWrapped") then
 		local original = configTab.BuildModList
@@ -14651,6 +14874,11 @@ function bridge.activeSkills(args)
 			repeatableAttack = (types[SkillType.Attack] and (types[SkillType.Barrageable] or types[SkillType.Multicastable])
 				and not types[SkillType.NonRepeatable] and not types[SkillType.Instant] and not types[SkillType.Channel]
 				and not types[SkillType.Triggered]) and true or nil,
+			-- (MECHR67, D95) a CHANNELLED Attack that carries the tag all the same (Snipe, Detonating Arrow, Perfect Squall:
+			-- live 1.0 gem tags, game 27491293): models.attack_repeats says what is counted and why
+			repeatableChannel = (types[SkillType.Attack] and (types[SkillType.Barrageable] or types[SkillType.Multicastable])
+				and types[SkillType.Channel] and not types[SkillType.NonRepeatable] and not types[SkillType.Instant]
+				and not types[SkillType.Triggered]) and true or nil,
 			slam = types[SkillType.Slam] and true or nil,
 			shield = types[SkillType.RequiresShield] and true or nil,
 			instant = (effect.castTime or 0) == 0 or nil,
@@ -14670,6 +14898,7 @@ function bridge.activeSkills(args)
 			-- after Reservation Efficiency and the supports' Spirit; under Ancestral Bond a totem skill's once, x its count)
 			spiritReserved = activeSkill.skillData and activeSkill.skillData.SpiritReservedBase or nil,
 			-- (R10 ITEMS6) not where the Feral keystone lets the held martial melee weapon stand for its Talisman
+			offHandRefused = activeSkill.ledgerOffHand,  -- (MECHR67, D114: "Armoured Shield": the off hand it lacks)
 			wrongWeapon = effect.weaponTypes and not activeSkill.ledgerFeral and not (meetsWeapon(effect.weaponTypes, setWeapons[1])
 				or meetsWeapon(effect.weaponTypes, setWeapons[2])
 				or meetsWeapon(effect.weaponTypes, { activeSkill.actor and activeSkill.actor.weaponData1,
@@ -17283,7 +17512,7 @@ function bridge.poisonChanceLeftOut(args)
 		end
 		return total
 	end
-	local best = 0
+	local best, scale = 0, 1  -- (MECHR67) scale: what the formula multiplies a BASE chance by (r10_patch101.toxic_residue)
 	for _, base in ipairs({ skill.weapon1Cfg or skill.skillCfg, skill.weapon2Cfg }) do
 		if base then
 			local per = { }
@@ -17293,15 +17522,16 @@ function bridge.poisonChanceLeftOut(args)
 				if mods:Flag(cfg, "CannotPoison") then
 					per[onCrit] = 0
 				else
-					local chance = (sum("BASE", cfg) + env.enemyDB:Sum("BASE", nil, "SelfPoisonChance"))
-						* (1 + sum("INC", cfg) / 100) * sum("MORE", cfg)
+					local times = (1 + sum("INC", cfg) / 100) * sum("MORE", cfg)
+					scale = math.max(scale, times)
+					local chance = (sum("BASE", cfg) + env.enemyDB:Sum("BASE", nil, "SelfPoisonChance")) * times
 					per[onCrit] = math.min(100, math.max(chance, 0))
 				end
 			end
 			best = math.max(best, per[false] * (1 - crit) + per[true] * crit)
 		end
 	end
-	return { chance = jsonNumber(best), found = true }
+	return { chance = jsonNumber(best), scale = jsonNumber(scale), found = true }
 end
 
 -- (MECH123; RESEARCH73 R73-7) A curse skill's effect on the boss, for a curse PoB gives no Curse buff (Repulsion: other.lua

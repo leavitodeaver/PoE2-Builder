@@ -1108,6 +1108,8 @@ def test_gemr8_cluster_trap(monkeypatch):
     def call(what, **kw):
         if what == "setRates":
             return {"sets": sets}
+        if what == "groups":  # (MECHR67: no Detonator beside it)
+            return {"groups": []}
         return {"rates": [{"detonationTimeMod": 1.0}]}
     asm = SimpleNamespace(build=SimpleNamespace(call=call))
     monkeypatch.setattr(bosses, "hit_radius", lambda s: (0.3, "r"))

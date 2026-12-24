@@ -561,13 +561,21 @@ STEALTH_SIDE_LINES = (  # (pattern, PoB's line at a magnitude of 1, which share,
 )
 
 
+def high_alert_share(entries: float, speed: float) -> float:
+    """The boss's share of the fight on High Alert: 8 s from each of the `entries` Stealth entries a second and from each
+    break, one use (1 / `speed`) later. (MECHR67, D67) Published on build.stealth_entries["alert"] for the Blinded box."""
+    if entries <= 0:
+        return 0.0
+    return min(1.0, entries * (HIGH_ALERT_SECONDS + (1 / speed if speed > 0 else 0.0)))
+
+
 def stealth_side_shares(entries: float, speed: float, uses: float) -> dict[str, float]:
     """{'alert', 'ambush', 'stealth'}: the boss's share of the fight on High Alert, the main skill's uses that Ambush,
     your share of the fight in Stealth, from `entries` Stealth entries a second and the main skill's `speed` (uses/s;
     `uses`: at its share of the fight)."""
     if entries <= 0 or speed <= 0:
         return {"alert": 0.0, "ambush": 0.0, "stealth": 0.0}
-    return {"alert": min(1.0, entries * (HIGH_ALERT_SECONDS + 1 / speed)),
+    return {"alert": high_alert_share(entries, speed),
             "ambush": min(1.0, entries / uses) if uses > 0 else 0.0,
             "stealth": min(1.0, entries / speed)}
 
@@ -733,7 +741,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                           ("; ".join(entered_how), entered),
                                           (f"Curtain Call ({curtain_how})", curtain)) if r > 0)
     try:  # (MECHR3: every Stealth source's entries a second, for any reader: Fidelio's Lucky Deflect, Tailwind, ...)
-        build.stealth_entries = {"rate": total, "how": sources,
+        build.stealth_entries = {"rate": total, "how": sources, "alert": high_alert_share(total, speed),
                                  "parts": {"Shroud": used, "Duplicity": baited, "Assassin": entered,
                                            "Curtain Call": curtain, "Shadowstep": stepped}}
     except AttributeError:

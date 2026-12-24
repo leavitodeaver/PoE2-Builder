@@ -124,7 +124,7 @@ def test_impale_rows_are_modelled_with_one_ledger_entry():
     from builder.ledger import entries
     from builder.ledger.coverage import INNATE_RULINGS
     from builder.search import models
-    for stat in (models.MINION_IMPALE_MAGNITUDE, models.MINION_NO_EXTRACT):
+    for stat in (models.MINION_IMPALE_MAGNITUDE, *models.MINION_NO_EXTRACT):
         assert INNATE_RULINGS[stat][:3] == ("model", "damage", models.MINION_IMPALE_ENTRY)
     found = [e for e in entries() if e.id == models.MINION_IMPALE_ENTRY]
     assert len(found) == 1

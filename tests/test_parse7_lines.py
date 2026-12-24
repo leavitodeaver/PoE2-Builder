@@ -202,7 +202,7 @@ def test_blood_moon_reach_one_of_four_fragments():
 
 def test_blood_moon_model_rate_damage_and_zero_cases():
     dps, notes = parse7_lines.blood_moon_model(1.0, 1.0, 0.5, 100.0, 8.0, 1.5)
-    uses = models.cooldown_trigger_rate(1.0, 0.5, 0.33)
+    uses = models.cooldown_trigger_rate(1.0, 0.5, 0.33, 3)  # (3 stored uses: MECHR67 D74)
     assert dps == pytest.approx(uses * 1.0 * 0.09 * 100 * 7.0)  # remaining 8 - 1/1 s
     assert "Row" in notes[0]["basis"]
     armoured = parse7_lines.blood_moon_model(1.0, 1.0, 0.5, 100.0, 8.0, 1.5, armour=1e9)[0]

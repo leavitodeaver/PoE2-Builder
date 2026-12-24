@@ -123,7 +123,7 @@ def test_side_slams_erupt_blades_and_share_the_trigger(monkeypatch):
 def test_blood_moon_reads_your_other_hits():
     alone, _ = parse7_lines.blood_moon_model(1.0, 1.0, 0.5, 100.0, 8.0, 1.5)
     more, notes = parse7_lines.blood_moon_model(1.0, 1.0, 0.5, 100.0, 8.0, 1.5, side=[("Boneshatter", 1.0)])
-    assert more == pytest.approx(alone * models.cooldown_trigger_rate(2.0, 0.5, 0.33) / models.cooldown_trigger_rate(1.0, 0.5, 0.33))
+    assert more == pytest.approx(alone * models.cooldown_trigger_rate(2.0, 0.5, 0.33, 3) / models.cooldown_trigger_rate(1.0, 0.5, 0.33, 3))
     assert more > alone and "Boneshatter 1.00" in notes[0]["basis"]
     assert parse7_lines.blood_moon_model(1.0, 1.0, 0.0, 100.0, 8.0, 1.5, side=[("Boneshatter", 9.0)])[0] == 0  # (never Frozen)
 

@@ -1,0 +1,109 @@
+# MECHR67 (23 Dec 2026): a record only (no match / replace / stats), in the form of models-train188.yaml.
+
+- id: model-mechr67-side-frenzy-sets
+  model: mechr1.SIDE_FRENZY_ENTRY
+  title: "A side Gladiator's Prowess / Bloodied Blade / Sand Scour use that spends a Frenzy Charge adds its explosion / Sand Disks (mechr1.side_frenzy_use, side_frenzy_note)"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/mechr1.py SIDE_FRENZY_ENTRY (FRENZY_USE_SETS, side_frenzy_use, side_frenzy_note)", "builder/search/assumptions.py (its caller, POE2_SIDE_FRENZY_SETS)", "game 27491293 Data/Skills/act_str.lua: the three skills' texts and stat sets"]
+  notes: >-
+    MECHR67 row 14c (an UNDERCOUNT before). The 1.0 texts: Gladiator's Prowess "Consumes a Frenzy Charge if possible to
+    cause Blood explosions on Hit, send out Sand Disks on use"; Bloodied Blade "expending a Frenzy Charge to use this
+    Skill causes the explosion from every target Hit"; Sand Scour "Consumes a Frenzy Charge if possible to additionally
+    fire Sand Disks". Each has them as stat sets beside its plain one; beside another main skill only the plain set was
+    scored. Now the uses that spend a charge (the Frenzy Charges reaching the skill, conditions.charges_reaching, at most
+    its granted uses) add one Explosion and three Sand Disks at mechr1.side_disk_path's hits each, from PoB's own damage
+    a hit for those sets. Not counted: their Bleeding and Ignite (an UNDERCOUNT), a second Explosion from the second
+    sword (the lower reading). An Explosion a Parried consume already makes on the same use counts once. No Frenzy Charge:
+    0. POE2_SIDE_FRENZY_SETS=0: as before.
+
+- id: model-mechr67-main-mark-pace
+  model: models.MAIN_MARK_PACE
+  title: "A Mark (and Pounce's wolves) that the main skill itself applies comes at the uses its costs and your time pay for (models.main_mark_use)"
+  kind: model
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/models.py MAIN_MARK_PACE (main_mark_use, mark_model, mark_activations)", "builder/search/assumptions.py wolf_field (pounce_fit)", "game 27491293 ActiveSkills wolf_pounce (its hit triggers the Mark)", "ROLES18's run POE2T37500"]
+  notes: >-
+    MECHR67 (an OVERCOUNT before): with Pounce as the main skill, Predator's Mark was taken as applied once per its 8 s
+    whatever Pounce's Mana paid, so its wolves came back as often with 90% less Mana Regeneration as with plenty. Now one
+    Mark a paid use. A side Pounce its costs hold back marks and summons at the paid uses too; what it asks for stays the
+    same. Where Pounce is used more often than every 8 s the Mark is up more (an UNDERCOUNT before).
+    POE2_MAIN_MARK_PACE=0: as before.
+
+- id: model-mechr67-feral-warning
+  model: models.feral_form_warning
+  title: "Feral with Shapeshift skills: a warning that the form may drop after each use (GGG withdrew the fix from the 1.0.1 notes)"
+  kind: model
+  confidence: LOW
+  status: proposed
+  sources: ["builder/search/models.py FERAL_WORDS, feral_form_warning", "GGG's 1.0.1 patch notes, 23 Dec 2026: the line was there at 15:00 and gone by 00:43 (PATCH101)", "KeywordPopups Feral"]
+  notes: >-
+    MECHR67: a warning only, nothing is taken off. How much a Feral build loses when its form drops isn't known, so what it
+    gets "while Shapeshifted" may read too high.
+  test_in_game: "Use a Shapeshift skill with a sword, axe or mace through Feral: do you stay in the form after it?"
+
+- id: model-mechr67-cataclysm
+  title: 'Cataclysm: "Your Molten Fissures Aftershock every 4 seconds"'
+  kind: model
+  model: molten_aftershock
+  match: '^Your Molten Fissures Aftershock every \d+(?:\.\d+)? seconds$'
+  stats: [molten_fissures_aftershock_every_4_seconds]
+  skill: []
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/models.py CATACLYSM (cataclysm_every, cataclysm_ages, molten_aftershock_model)", "builder/search/assumptions.py (molten_aftershock)", "game 27491293 PassiveSkills fissure20_ (node 54603)", "GGG's 1.0.1 notes: no more than once every 4 seconds"]
+  notes: >-
+    MECHR67 (REL10's row, an UNDERCOUNT: 0 before; PoB parses nothing). Each Molten Fissure the build lays Aftershocks by
+    itself at 4, 8 ... s of its life, with no Slam: its own Fissures a second x those Aftershocks x the chance the boss is
+    still on it at that age. One that would fall as the Fissure expires isn't counted (a row). Beside Slams, only what
+    their own least gap leaves.
+  test_in_game: "One Volcanic Fissure under a dummy with Cataclysm and no other Slam: how many times does it Aftershock in its 12 s?"
+
+- id: model-mechr67-toxic-residue
+  model: r10_patch101.TOXIC_RESIDUE_ENTRY
+  title: "Toxic Residue (1.0.1): the main skill's projectiles Poison for certain while the supported gas cloud covers the boss"
+  kind: model
+  confidence: LOW
+  status: proposed
+  sources: ["builder/search/r10_patch101.py toxic_residue", "game 27643583 GemEffects ToxicResidueSupport, SupportToxicResiduePlayer", "poe2db Toxic_Residue, 24 Dec", "GGG's 1.0.1 notes: New Support"]
+  notes: >-
+    MECHR67 (an UNDERCOUNT: 0 before). The covered share is the cloud maker's own paid uses x how long its clouds lie x the
+    boss staying inside; on it the main skill's Poison chance becomes 100% and those Poisons are 15% stronger. No cloud: 0.
+    Your other skills' and your Allies' projectiles aren't counted.
+  test_in_game: "Fire Lightning Arrow through a supported Gas Arrow cloud at a dummy with no other Poison chance: does every hit Poison, and do its bolts too?"
+
+- id: model-mechr67-scattered-fragments
+  model: r10_patch101.SCATTERED
+  title: "Scattered Fragments (1.0.1): Fragments thrown 0.1-9 m reach a lone boss less often"
+  kind: model
+  confidence: LOW
+  status: proposed
+  sources: ["builder/search/r10_patch101.py scattered_scale, scattered_land", "game 27643583 SupportScatteredFragmentsPlayer", "poe2db Scattered_Fragments, 24 Dec", "KeywordPopups Fragment: only one of several fired together can damage a single enemy"]
+  notes: >-
+    MECHR67 (an OVERCOUNT on a build with the gem: the normal throw counted). The chance that one Fragment of a throw lands
+    near the boss, at the support's throw over the Fragments' own. From far off (Escape Shot) it can be a gain.
+  test_in_game: "Freezing Trap or Ice-Tipped Arrows with it on a dummy: how far out do the Fragments land, and evenly or bunched?"
+
+- id: model-mechr67-queens-procession-impales
+  model: models.queens_procession_uses
+  title: "Queen's Procession's 2 Impales (1.0.1) count only for the hits of the bouts you sprint"
+  kind: model
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/models.py QP_TICK_10's note, queens_procession_priced, queens_procession_uses", "builder/search/assumptions.py impale", "game 27643583 QueensProcessionReservationPlayer", "GGG's 1.0.1 notes"]
+  notes: >-
+    MECHR67. The Impale model took every side skill at its use rate; the swarm hits only while you sprint. Its Impales now
+    join the choice whether to sprint, and count 0 when the play doesn't.
+
+- id: model-mechr67-cluster-trap-fuse
+  model: r10_gemr1.CLUSTER_TRAP_FUSE
+  title: "Cluster Trap's bombs lie their whole 3 s fuse unless one of the build's Detonators sets them off"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py cluster_trap_delay", "game 27643583 ClusterTrapBombletPlayer", "GGG's 1.0.1 notes: can now be detonated immediately, rather than waiting"]
+  notes: >-
+    MECHR67 (a small OVERCOUNT before: a mean fuse of 2.25 s). Before 1.0.1 a Detonator can set a bomb off from 1.5 s on,
+    from 1.0.1 at once. A bomb still explodes once: sooner means the boss is likelier to be there.

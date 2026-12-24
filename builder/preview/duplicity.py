@@ -65,7 +65,10 @@ FIELDS = ["enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectivePro
 
 
 def _group(build: Any, name: str) -> dict | None:
-    groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    """The first enabled group holding the gem `name`; not one whose off hand refuses it (MECHR67, D114: Duplicity with a
+    focus, a tower shield or an empty off hand can't be used at all: bridge offHandRefused)."""
+    groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False
+              and not any(s.get("name") == name and s.get("offHandRefused") for s in g.get("skills") or [])]
     return next((g for g in groups for gem in g.get("gems") or []
                  if gem.get("name") == name and gem.get("enabled", True)), None)
 

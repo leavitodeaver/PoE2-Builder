@@ -103,8 +103,8 @@ RARE_HIT_MULT = 1.25 * 1.40
 # (R10 MAP2; the manager's 16:33 RULING: "mapping requests' clear damage is measured against MAP MONSTERS' resistances
 # at the area level (not the pinnacle's), labelled") THE MAP ENEMY PoB scores a mapping request's damage against
 # (map_enemy_config, through inner.boss_config -> bridge.resetConfig), in place of the worst-case pinnacle:
-# - "not a boss" (PoB's enemyIsBoss "None": no Unique / Pinnacle conditions, curses / exposure / Slows at full effect, no
-#   boss Warcry Power), at the map's area level. PoB reads ONE enemy as Normal, so "against Rare or Unique enemies" lines
+# - "not a boss" (PoB's enemyIsBoss "None": no Unique / Pinnacle conditions, no boss Warcry Power; curses / exposure /
+#   Slows weaker by the Magic / Rare monsters' share, DEBUFF_LESS, MECHR67), at the map's area level. PoB reads ONE enemy as Normal, so "against Rare or Unique enemies" lines
 #   aren't counted for the Rares (about half a juiced pack's Life: an UNDERCOUNT of those lines, LOW, named in the note).
 # - RESISTANCES (base HIGH, the mods LOW): the 1.0 export's MonsterVarieties -> MonsterTypes.MonsterResistances rows
 #   (their by-level column and its area-level starts, bosses.py's note), over the members of every ordinary MonsterPacks
@@ -335,6 +335,24 @@ def low_life_damage_share(hit: float, low: float = 0.35, cull: float = 0.0) -> f
     return on_low / total if total > 0 else 0.0
 
 
+# (MECHR67, FRESHFIX1 D23; an OVERCOUNT) Magic and Rare monsters take less from Curses, Exposure and Slows, as a boss does:
+# 1.0 Mods MonsterMagic12-14 (slow_potency / curse_effect_on_self / exposure_effect_on_self _+%_final_from_rarity) -15 and
+# MonsterRare13 / 15 / 16 -30 (MonsterUnique11 / 13 / 14 -50, PoB's boss preset) (checked: game-27491293 tables/Mods.json,
+# scratch/mechr67/mm.py; 0.5's rows the same by FRESHPLAN1's read; poe2db not read: HIGH for the numbers). The map enemy
+# is one Normal monster, so all of them counted in full. The Life-weighted mean over the juice's rarity mix is put on it
+# as PoB's boss preset puts its own (engine/bridge.lua's config hook: CurseEffectOnSelf / ExposureEffectOnSelf /
+# SlowEffectOnSelf MORE). MEDIUM: one average monster, the Rares' Life share LOW as RARITY_SHARES.
+DEBUFF_LESS = {"Normal": 0.0, "Magic": 15.0, "Rare": 30.0}
+DEBUFF_KEY = "ledgerMapDebuffLess"  # (resetConfig's input the config hook reads: % less)
+
+
+def map_debuff_less(juice_value: object = None) -> float:
+    """% less Curse / Exposure / Slow effect on the map's monsters, Life-weighted over the juice's rarity mix."""
+    shares = mix({JUICE_KEY: juice_value})[0]
+    life = {r: s * RARITY_LIFE[r] for r, s in shares.items()}
+    return round(sum(w * DEBUFF_LESS[r] for r, w in life.items()) / sum(life.values()), 2)
+
+
 def map_enemy_config(level: float, juice_value: object = None) -> dict:
     """bridge.resetConfig's `boss` for a mapping request (the note above): the worst-case pinnacle's hits and pace, the
     map monsters' resistances / Armour / Evasion / Culling threshold, not a boss, at the area level."""
@@ -351,7 +369,7 @@ def map_enemy_config(level: float, juice_value: object = None) -> dict:
                 "enemyColdResist": res["Cold"], "enemyLightningResist": res["Lightning"],
                 "enemyChaosResist": res["Chaos"], "cullingStrikeNormalThreshold": map_cull(juice_value),
                 # (rare_credit's box read: the same threshold, so ticking "Is the enemy Rare?" moves only Rare lines)
-                "cullingStrikeRareThreshold": map_cull(juice_value)})
+                "cullingStrikeRareThreshold": map_cull(juice_value), DEBUFF_KEY: map_debuff_less(juice_value)})
     if len(armour) >= lv and len(evasion) >= lv:
         out["enemyArmour"] = round(armour[lv - 1] * (1 + MAP_ARMOUR_PCT / 100))
         out["enemyEvasion"] = round(evasion[lv - 1] * (1 + MAP_EVASION_PCT / 100))
@@ -438,9 +456,10 @@ def enemy_note(build) -> dict | None:
                       f"the one that takes the same time to kill them all. Armour {cfg.get('enemyArmour', 0):,} / Evasion "
                       f"{cfg.get('enemyEvasion', 0):,} (PoB's monster tables + the members' Armour / Evasion %, MEDIUM). "
                       f"Culling Strike at {cfg['cullingStrikeNormalThreshold']:.1f}% (Normal 35% / Magic 20% / Rare 10% "
-                      f"over the pack's Life). PoB reads one Normal enemy: no boss penalties to curses / exposure / "
-                      f"Slows, and 'against Rare or Unique enemies' lines aren't counted for the Rares (an UNDERCOUNT of "
-                      f"those lines, LOW). Not read: the Waystone's monster Armour / Evasion / Energy Shield and "
+                      f"over the pack's Life). Curses, Exposure and Slows {cfg[DEBUFF_KEY]:.1f}% weaker (Magic "
+                      f"monsters take 15% less of them, Rares 30%, by their share of the pack's Life). PoB reads one "
+                      f"Normal enemy: 'against Rare or Unique enemies' lines aren't counted for the Rares here (their "
+                      f"own row, LOW). Not read: the Waystone's monster Armour / Evasion / Energy Shield and "
                       f"less-curse-effect lines. Without it (the pinnacle): Fire {worst['enemyFireResist']}% / Cold "
                       f"{worst['enemyColdResist']}% / Lightning {worst['enemyLightningResist']}% / Chaos "
                       f"{worst['enemyChaosResist']}%, Armour {worst['enemyArmour']:,}, Culling "

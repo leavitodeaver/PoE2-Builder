@@ -59,6 +59,8 @@ def patch_101(tmp_path, monkeypatch):
         "ContingencyPlanPlayer": ({"contingency_plan_additional_traps_to_attempt_to_throw": 2}, {}, {}),
         "QueensProcessionReservationPlayer": ({"locust_dash_self_hit_stun_multiplier_+%_final": 300}, {}, {}),
         "CyclonePlayer": ({"channel_end_duration_as_%_of_use_time": 60}, {}, {}),
+        "ArcticCyclonePlayer": ({"unused": 1}, {}, {}),  # (MECHR67: the real 1.0.1 export drops the stat from both)
+        "ClusterTrapBombletPlayer": ({"base_skill_detonation_time": 3000}, {}, {}),
         "CobraLashPlayer": ({"unused": 1}, {}, {}),
     }, {"Trap": "By default:\r\n• Your Trap [Limit] is 7\r\n"})
     monkeypatch.setattr(live_stats, "_folder", lambda: folder)
@@ -129,6 +131,9 @@ def test_on_1_0_1_data_the_notes_numbers(rules10, patch_101):
     assert intimidate.empowered(100.0, 20) == 7 and intimidate.empowered(100.0, 1) == 5 and intimidate.empowered(20.0, 20) == 2
     assert contingency.extra_traps()[0] == 2 and "one Trap a throw is counted" in contingency.extra_traps()[1]
     assert r10_gemr1.channel_end_row_pct("Cyclone") == 60
+    assert r10_gemr1.channel_end_row_pct("Arctic Cyclone") == 0  # (gone from a set the export holds: not the old 180)
+    assert r10_gemr1.channel_end_row_pct("Blade Plunge") == 80  # (a set this made-up export lacks: the typed number)
+    assert live_stats.value("ArcticCyclonePlayer", "channel_end_duration_as_%_of_use_time", 180.0) == 180.0  # (no `gone`)
     assert "30% increased Damage (150)" in assassin.soul_collector_note()["basis"]
     back = live_stats.multipliers("ShadowExtractionBackstabPlayer", skills.BACKSTAB_MULT)
     assert back[6] == 1.97 and back[19] == 3.74

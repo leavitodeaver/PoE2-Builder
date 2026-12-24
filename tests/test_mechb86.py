@@ -24,7 +24,7 @@ def test_a_choir_main_is_fed_by_the_other_skills_crits_pressed_triggered_and_fre
     mods, notes = models.granted_main_model(bolt(), [CHOIR], feeders, 0.6, 0.5)
     uses = 2.0 + 0.2 + 3.0 * 0.6
     events = 2.0 * 0.25 + 0.2 * 0.5 + 3.0 * 0.4 * 0.6
-    want = models.cooldown_trigger_rate(uses, events / uses, 0.5)
+    want = models.cooldown_trigger_rate(uses, events / uses, 0.5, 5)  # (5 stored uses: MECHR67 D74)
     rate = next(m["value"] for m in mods if m.get("key") == "triggerRate")
     assert rate == pytest.approx(want, abs=1e-3) and all(m.get("group") == 11 for m in mods)
     assert "Press Lightning Bolt" in notes[0]["play"] and "Without it" in notes[0]["play"]
@@ -87,7 +87,7 @@ def test_two_brutus_copies_share_an_alternating_attack_s_hits():
     mods, notes, groups = models.item_trigger_model([BRUTUS, BRUTUS], stats, [attack, *copies], attack)
     assert groups == {8, 9} and "x 0.50 with this weapon" in notes[0]["basis"]
     rate = next(m["value"] for m in mods if m.get("key") == "triggerRate")
-    assert rate == pytest.approx(models.cooldown_trigger_rate(3.0, 0.40 * 0.5, 0.25), abs=1e-3)
+    assert rate == pytest.approx(models.cooldown_trigger_rate(3.0, 0.40 * 0.5, 0.25, 3), abs=1e-3)  # (3 stored)
 
 
 def test_the_side_storm_model_leaves_a_storm_main_alone():

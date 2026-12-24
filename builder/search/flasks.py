@@ -1064,6 +1064,8 @@ def bloom_remnants(build, gain: "Charges", texts: list[str]) -> "Charges":
 
     from builder.search import assumptions
 
+    if WILDWOOD in assumptions.selfless_of(build):  # (MECHR67, D71: as Life Remnants ask; an OVERCOUNT before)
+        return replace(gain, bloom_rate=0.0, bloom_how="Selfless Remnants: its Blooms refill your allies' flasks, not yours")
     multiplier, how = assumptions.remnant_multiplier(texts)
     chance = assumptions.additional_remnant_chance(texts)
     skills = build.call("activeSkills", supportStats=[assumptions.EXTRA_REMNANT_STAT, "remnant_pickup_range_+%"])["skills"]
@@ -1098,7 +1100,7 @@ def bloom_charges(gain: Charges, kind: str | None, effect: bool = False) -> floa
 
 def bloom_note(gain: Charges) -> str:
     if gain.bloom_rate <= 0:
-        return ""
+        return f"Wildwood's Gifts: {gain.bloom_how}" if gain.bloom_how.startswith("Selfless") else ""
     return (f"Wildwood's Gifts: {gain.bloom_rate:.2f} Ancient Blooms/s"
             + (f" ({gain.bloom_how})" if gain.bloom_how else "") + ", a third of them each kind (LOW-MEDIUM), "
             f"{gain.bloom_mana:g} charges each: {bloom_charges(gain, 'Mana'):.2f} charges/s to each Mana Flask, "
@@ -2637,7 +2639,7 @@ def charge_use_rate(info: dict | None, gain: Charges, pool: str, per_use: float)
     if generated <= 0:
         return 0.0, (f"the {pool} Flask gains no charges in a boss fight (no adds killed; no 'charges per second' line): "
                      f"none for the {per_use:g} a use takes")
-    blooms = f" ({bloom_note(gain)})" if gain.bloom_rate > 0 else ""
+    blooms = f" ({said})" if (said := bloom_note(gain)) else ""
     if gain.add_kills > 0:
         blooms += f" (with {kill_charges(gain):.3f}/s from the boss's adds killed, LOW)"
     return generated / per_use, f"the {pool} Flask gains {generated:.2f} charges/s{blooms}, {per_use:g} per use"
