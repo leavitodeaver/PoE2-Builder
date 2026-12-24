@@ -43,3 +43,20 @@
     MECHR67: a warning only, nothing is taken off. How much a Feral build loses when its form drops isn't known, so what it
     gets "while Shapeshifted" may read too high.
   test_in_game: "Use a Shapeshift skill with a sword, axe or mace through Feral: do you stay in the form after it?"
+
+- id: model-mechr67-cataclysm
+  title: 'Cataclysm: "Your Molten Fissures Aftershock every 4 seconds"'
+  kind: model
+  model: molten_aftershock
+  match: '^Your Molten Fissures Aftershock every \d+(?:\.\d+)? seconds$'
+  stats: [molten_fissures_aftershock_every_4_seconds]
+  skill: []
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/models.py CATACLYSM (cataclysm_every, cataclysm_ages, molten_aftershock_model)", "builder/search/assumptions.py (molten_aftershock)", "game 27491293 PassiveSkills fissure20_ (node 54603)", "GGG's 1.0.1 notes: no more than once every 4 seconds"]
+  notes: >-
+    MECHR67 (REL10's row, an UNDERCOUNT: 0 before; PoB parses nothing). Each Molten Fissure the build lays Aftershocks by
+    itself at 4, 8 ... s of its life, with no Slam: its own Fissures a second x those Aftershocks x the chance the boss is
+    still on it at that age. One that would fall as the Fissure expires isn't counted (a row). Beside Slams, only what
+    their own least gap leaves.
+  test_in_game: "One Volcanic Fissure under a dummy with Cataclysm and no other Slam: how many times does it Aftershock in its 12 s?"

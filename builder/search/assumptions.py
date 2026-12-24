@@ -21680,8 +21680,10 @@ class Assumptions:
             # fissure"), so the molten branches and the fissure branches agree
             reach = {maker: branch_reach(models.FISSURE_SETS.get(maker, ((), "line"))[1], boss_radius, metres,
                                          branch_area.get(maker, 0.0), seen=True) for maker in branches}
-        return models.molten_aftershock_model(makers, slams, set(build.ctx.request.forbid_ledger_entries),
-                                              maker_slams=maker_slams, branches=branches, ranged=ranged, reach=reach)
+        return models.molten_aftershock_model(
+            makers, slams, set(build.ctx.request.forbid_ledger_entries), maker_slams=maker_slams, branches=branches,
+            ranged=ranged, reach=reach, every=models.cataclysm_every(texts),  # (MECHR67: models.CATACLYSM's note)
+            there=lambda age: bosses_mod.still_there(boss_stats, models.FISSURE_HALF_WIDTH, age)[0])
 
     def harbinger(self, found: list[models.Skill], main: models.Skill | None, main_types, stats: dict,
                   forbidden: set[str]) -> tuple[list[dict], list[dict]]:

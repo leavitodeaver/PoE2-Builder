@@ -24304,13 +24304,42 @@ def molten_live(rate: float, count: float, seconds: float, limit: float) -> tupl
 # full damage (R94-3 (b), MEDIUM: no stat lowers it); with a Branching Fissures support its branching_fissure_damage_+%_
 # final (-40%) covers every branch, the native two included (R94-3, MEDIUM-LOW; named row: only the support's extra
 # branches take it, not computed).
+# (MECHR67; REL10's and PATCH101's row, an UNDERCOUNT: 0 before) Cataclysm, a 1.0 tree notable (PassiveSkills fissure20_, node
+# 54603): "Your Molten Fissures Aftershock every 4 seconds" (stat molten_fissures_aftershock_every_4_seconds, held by that
+# one passive; checked: every PassiveSkills, Mods and GrantedEffectStatSets row of game 27491293, and the 1.0
+# tree export). PoB reads nothing of it, and neither did we (REL10, PATCH101). So each lying Fissure Aftershocks by
+# itself, with no Slam. Patch 1.0.1 says the same: "Fixed a bug where the Cataclysm Notable Passive Skill could cause Molten
+# Fissures to aftershock more frequently than once every 4 seconds". The count comes from the build: its own Fissures a
+# second x the Aftershocks each lives to make. READ (MEDIUM-LOW): the 4 s run from when the Fissure was laid, and one that
+# would fall as it expires isn't made (8 s: one, 12 s: two; the row counts it). A Fissure the Limit replaces before 4 s
+# makes none. The boss must still stand on it at that age (bosses.still_there: later ones miss more often). An Aftershock
+# within the least gap after a Slam's own is lost: x (1 - the Slams' Aftershocks a second x the gap). Not counted: its
+# spread to crossing Fissures (the 1.0.1 fix reads as at most one each 4 s).
+CATACLYSM = re.compile(r"^Your Molten Fissures Aftershock every (\d+(?:\.\d+)?) seconds$", re.I)
+
+
+def cataclysm_every(texts) -> float:
+    """The seconds between a Molten Fissure's own Aftershocks from the build's lines (CATACLYSM's note), 0 without one."""
+    return min((float(m.group(1)) for t in texts or () if (m := CATACLYSM.match(str(t or "").strip()))), default=0.0)
+
+
+def cataclysm_ages(every: float, lies: float, at_end: bool = False) -> list[float]:
+    """The ages at which a Fissure lying `lies` s Aftershocks by itself each `every` s; `at_end`: with one as it expires."""
+    if every <= 0 or lies <= 0:
+        return []
+    count = math.floor(lies / every + 1e-6) if at_end else math.ceil(lies / every - 1e-6) - 1
+    return [every * k for k in range(1, count + 1)]
+
+
 def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, float, float]],
                             slams: list[tuple[str, float]], forbidden: set[str] = frozenset(),
                             maker_slams: set[str] | frozenset = frozenset(),
                             branches: dict[str, tuple[float, float]] | None = None,
                             ranged: bool = False,
-                            reach: dict[str, tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
-    """Molten Fissure Aftershocks (see above). `makers` [(skill, uses a second, Fissures a use at the boss, duration s,
+                            reach: dict[str, tuple[float, str]] | None = None, every: float = 0.0,
+                            there=None) -> tuple[list[dict], list[dict]]:
+    """Molten Fissure Aftershocks (see above). `every` (MECHR67, CATACLYSM's note): the s between a Fissure's own
+    Aftershocks, 0 without Cataclysm, and `there` (age in s -> the chance the boss is still on it). `makers` [(skill, uses a second, Fissures a use at the boss, duration s,
     Limit, the Fissure's hit, the share of a lying Fissure the boss stands on)]; `slams` [(skill, Slam uses a second)]
     for the build's Slams that make no Molten Fissure (triggered and totem ones included, GEM69). (GEM69, R93-9)
     `maker_slams`: the makers whose uses are Slams: each sets off the OTHER makers' Fissures. (GEM69, R93-8) `branches`
@@ -24323,6 +24352,7 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
     branches = branches or {}
     slam_rate = sum(max(r, 0.0) for _, r in slams)
     total, still, plain, each_branch, parts = 0.0, 0.0, 0.0, 0.0, []
+    own, own_end, own_parts = 0.0, 0.0, []  # (MECHR67: Cataclysm's, in the total; the row with one as it expires)
     rules_how = []
     for name, rate, count, seconds, limit, hit, stay in makers:
         # (R10 MECHBB5; AUDIT65 A65-171, the train binding: 1.0.0 lines 871 / 872 through molten_aftershock_1_0: a 0.5 s
@@ -24349,6 +24379,16 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
         each_branch += each * live_b * min(max(stay, 0.0), 1.0) * max(hit, 0.0) * per
         live0, _ = molten_live(rate, count, seconds, limit)  # (the row: no branch under the boss)
         plain += each * live0 * min(max(stay, 0.0), 1.0) * max(hit, 0.0)
+        if every > 0 and live > 0 and lies > 0:  # (MECHR67: CATACLYSM's note)
+            made = live / lies * max(0.0, 1.0 - each * gap)  # (Fissures a second, those a Slam's gap leaves)
+            ages = cataclysm_ages(every, lies)
+            gain, gain_end, gain_still = (made * max(hit, 0.0) * per * sum(map(chance, when)) for chance, when in (
+                (there or (lambda _: 1.0), ages), (there or (lambda _: 1.0), cataclysm_ages(every, lies, True)),
+                (lambda _: 1.0, ages)))
+            own, own_end = own + gain, own_end + gain_end
+            total, plain, each_branch, still = total + gain, plain + gain, each_branch + gain, still + gain_still
+            own_parts.append(f"{name}'s lie {lies:.1f} s, {len(ages)} each" + (
+                f" at {', '.join(f'{a:g}' for a in ages)} s" if ages else " (gone before the first)"))
         parts.append(f"{name}: {rate:.3g} uses/s x {count:.2f} Fissures" + (f" (+{b:.3g} branches each at x{b_hit:.2f} "
                      f"their hit" + (f"; {got_reach[1]}" if got_reach is not None else "") + ")" if b > 0 else
                      f" (no branch reaches the boss: {got_reach[1]})" if got_reach is not None and branches.get(name, (0.0,))[0] > 0
@@ -24360,7 +24400,8 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
             "a triggered Slam counts; a maker's own doesn't set its own Fissures off): every Fissure under it "
             "Aftershocks for the Fissure's damage again.")
     if total <= 0:
-        why = ("no other Slam skill used (a maker's own Slam doesn't set its Fissures off): no Aftershock"
+        why = (("Cataclysm's own Aftershocks: " + "; ".join(own_parts) + "; " if own_parts else "")
+               + "no other Slam skill used (a maker's own Slam doesn't set its Fissures off): no Aftershock"
                if slam_rate <= 0 and not (maker_slams & {m[0] for m in makers} and len(makers) > 1)
                else "no Molten Fissure lies at the boss (no uses chosen)")
         return [], [{"label": label, "value": "0", "confidence": "MEDIUM-LOW", "entry": MOLTEN_ENTRY,
@@ -24373,12 +24414,19 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
     if each_branch != total:
         branch_row += (f"; each branch a Limit entry (R94-3's row, UNVERIFIED; the headline counts a cast's Fissure and "
                        f"its branches as one) +{each_branch:,.0f}")
+    if own_parts:
+        play = (f"Cataclysm: your Molten Fissures Aftershock by themselves every {every:g} s, so lay them where the boss "
+                "stays. " + play)
     return [added_input("MoltenAftershock", total)], [{
         "label": label, "value": f"+{total:,.0f} DPS", "confidence": "MEDIUM-LOW", "entry": MOLTEN_ENTRY,
         "basis": (f"PoB prices no Aftershock. A Slam other than a Molten Fissure hitting one makes it Aftershock, the "
                   f"Fissure's damage again, spreading to intersecting ones, each at most every 0.2 s (KeywordPopups "
                   f"MoltenFissure); any Slam but the maker's own sets them off, totem and triggered Slams too (R93-9): "
-                  f"Slams {slam_how}. " + "; ".join(parts) + "".join(f". {h}" for h in dict.fromkeys(rules_how))
+                  f"Slams {slam_how or 'none'}. " + "; ".join(parts)
+                  + (f". Cataclysm: each Fissure Aftershocks by itself every {every:g} s, +{own:,.0f} of it ("
+                     + "; ".join(own_parts) + f"; the timer taken from when it was laid; with one more as it expires "
+                     f"+{own_end:,.0f}; without Cataclysm +{total - own:,.0f} in all)" if own_parts else "")
+                  + "".join(f". {h}" for h in dict.fromkeys(rules_how))
                   + f". Rows: the boss standing still +{still:,.0f}{branch_row}; none (PoB's) +0. Not counted: the "
                   "Aftershocks' ailments, generic Aftershock chances on these hits (UNVERIFIED), a totem's other totems"
                   + ("; branches (a ranged fight: they leave the slam point under you, R93-8)" if ranged else "")),

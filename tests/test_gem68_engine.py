@@ -83,3 +83,34 @@ def test_gelid_palms_ice_bursts_count_at_the_unarmed_hits_rate(engine):
     rate = min(stats["Speed"] * stats["HitChance"] / 100, 10.0)
     print("GELID", dps, rate, notes)
     assert dps > 0 and "bursts/s" in notes[0]["basis"]
+
+
+def test_cataclysm_allocated_on_the_tree_makes_the_fissures_aftershock_by_themselves(engine):
+    """MECHR67: the 1.0 notable Cataclysm (node 54603), with no other Slam in the build."""
+    from builder.search import models
+    from builder.search.assumptions import Assumptions
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Volcanic Fissure", level=90, budget={"gear_tier": "endgame"},
+                                        objective="boss"))
+    skeleton = enumerate_skeletons(Context(payload), ["Volcanic Fissure"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 1)
+    search.setup()
+    build = search.build
+
+    def read():
+        texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+        mods, notes = Assumptions(build).molten_aftershock("Volcanic Fissure", texts)
+        return texts, (models.added_total(mods) if mods else 0.0), notes[0]
+    texts, before, _ = read()
+    assert before == 0 and not models.cataclysm_every(texts)
+    build.call("allocate", add=[54603])
+    texts, after, note = read()
+    print("Cataclysm:", note)
+    if not models.cataclysm_every(texts):
+        pytest.skip("the tree in force has no Cataclysm notable (the 0.5 tree)")
+    hit = build.call("stats", fields=["AverageDamage"])["AverageDamage"]
+    speed = build.call("stats", fields=["Speed"])["Speed"]
+    assert 0 < after <= speed * 3 * 3 * hit * 1.0001  # (12 s: at most 3 each; a use lays at most 3 with its extras)
