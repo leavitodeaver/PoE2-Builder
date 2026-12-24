@@ -11428,6 +11428,13 @@ class Assumptions:
                 (r.get("hazardRearmRaw") for r in skills if r.get("name") == main.name
                  and r.get("group") == main.group and not r.get("disabled")), None))
             stat_mods, stat_notes = stat_mods + mr1r_mods, stat_notes + mr1r_notes
+            if any(missing6.REARM_TIME.match(str(t).strip()) for t in line_texts):  # (MISSING6, U93: an OVERCOUNT)
+                m6_mods, m6_notes = missing6.trap_rearm(
+                    build, main, set(skill_types_of(build.ctx, main.name)), line_texts, stats,
+                    models.hazard_rearm(line_texts, next((g for g in build.groups() if g["index"] == main.group), None), main.name),
+                    next((r.get("hazardRearmRaw") for r in skills if r.get("name") == main.name
+                          and r.get("group") == main.group and not r.get("disabled")), None), forbidden)
+                stat_mods, stat_notes = stat_mods + m6_mods, stat_notes + m6_notes
         # (R10 MECHBC1, 1.0.0 line 220: Blood Price's added Physical from the Attack's Life Cost; r10_mechb3)
         if (r10l_percent := r10_mechb3.life_cost_percent(line_texts)) > 0 and main is not None and main.attack:
             r10l_mods, r10l_notes = r10_mechb3.life_cost_physical(
@@ -12427,7 +12434,8 @@ class Assumptions:
                                                    "ForkCountMax", "SplitCount", "PierceCount"])
             dv_types = set(skill_types_of(build.ctx, main.name)) if main is not None else set()  # (SEARCH40: skill_types)
             dv_mods, dv_notes, dv_groups = models.double_vision_model(
-                texts, dv_stats, found, main, dv_types, conditions_mod.surge_rate, forbidden)
+                texts, dv_stats, found, main, dv_types, conditions_mod.surge_rate, forbidden,
+                pack=packs_mod.is_mapping_build(build))  # (MISSING6, U92)
             item_mods, item_notes, item_groups = item_mods + dv_mods, item_notes + dv_notes, item_groups | dv_groups
         doom_mods, doom_notes, doom_groups = doom_mods + item_mods, doom_notes + item_notes, doom_groups | item_groups
         from builder.search import parse7_lines  # (PARSE7: Eternal Screams on Pin, Mountain's Wake while moving)
@@ -15038,7 +15046,8 @@ class Assumptions:
             back_mods, back_notes = models.return_model(
                 texts, stats, main, set(gem.get("skillTypes") or []), group["gems"] if group else [],
                 set(gem.get("weaponTypes") or []),
-                mirror=any(s_.name == models.MIRROR_OF_REFRACTION for s_ in found))  # (MECHB65: R60-9's LOW row)
+                mirror=any(s_.name == models.MIRROR_OF_REFRACTION for s_ in found),  # (MECHB65: R60-9's LOW row)
+                pack=packs_mod.is_mapping_build(build))  # (MISSING6, U92)
             hand_mods, hand_notes = hand_mods + back_mods, hand_notes + back_notes
             if mirror_more > 0 and back_mods:  # (MECHB69, R64-3 / R64-10: the copies' returns from the geometry)
                 hand_mods, hand_notes = self.mirror_returns(found, main, back_mods, mirror_more, hand_mods, hand_notes)
@@ -16384,6 +16393,10 @@ class Assumptions:
                 bosses.hit_radius({"_boss": m6_boss})[0], bosses.add_life(m6_boss)[0], forbidden, m6_boss)
             hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
             m6_told = {missing6.CONTAGION, missing6.BOIL}
+        if main is not None and main.melee:  # (MISSING6, U93: a trap weapon's Snare)
+            m6_mods, m6_notes = missing6.snared(build, main, texts, stats,
+                                                getattr(build.objective, "press_scales", None) or {}, forbidden)
+            hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
         m6_mods, m6_notes = missing6.possessed(build, texts, forbidden)  # (MISSING6, U89: Rite of Passage)
         hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
         if rework1_ia_notes or gem11_sl_notes:  # (MISSING6, U86: a projectile back through the boss, or through an add)
@@ -18034,6 +18047,7 @@ class Assumptions:
 
         if hasattr(build.objective, "set_clear_added"):
             build.objective.set_clear_added(searchb33_pop(hand_notes))
+        m6_pack = missing6.pop_pack_extras(hand_notes)  # (MISSING6, U92: what a use does beyond its target, read below)
         build.objective.set_added({"Melting Maelstrom": pulse, "Eternal Hunt": hunt, "Mirror Breaker": raven,
                                    "Runic Tempering": tempering, "Thorns": thorn, "Riven Armour": riven,
                                    "Elemental Discharge": discharge, "Broken Stance": stance, "Grisly Pyre": pyre,
@@ -18334,6 +18348,10 @@ class Assumptions:
         if missing6.clears(build):  # (MISSING6, U85: Contagion's spread and Blood Boil through a map's packs)
             from builder.search import objective as m6_objective
 
+            if any(m6_pack):  # (U92)
+                build.cond_chains = models.number(build.cond_chains) + missing6.extra_chains(
+                    build.call("stats", fields=m6_objective.CLEAR_PARTS), *m6_pack,
+                    models.number(build.cond_chains) + models.number(build.bleed_chains))
             if rework1_ia_notes or gem11_sl_notes:  # (U86: hits after a pierce or a fork in the pack)
                 m6_chains, m6_after = missing6.after_on_packs(build, forbidden)
                 build.cond_chains = models.number(build.cond_chains) + m6_chains
@@ -22845,7 +22863,8 @@ class Assumptions:
         remnant_names = [n for n in recovery.REMNANT_SKILLS if n in present and n not in selfless]
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         stats = {**build.call("stats", fields=list(dict.fromkeys([
-            "Life", "Mana", "EnergyShield", "LifeOnKill", "ManaOnKill", "IgniteChancePerHit", "ShockChancePerHit", "Tribute",
+            "Life", "Mana", "EnergyShield", "LifeOnKill", "ManaOnKill", "EnergyShieldOnKill", "IgniteChancePerHit",
+            "ShockChancePerHit", "Tribute",
             "LifeRegen",  # (MECHC47: recovery.regen_burst_income, Igniferis)
             *models.MODEL_FIELDS,
             *conditions_mod.EVIDENCE_FIELDS, *CHILL_FIELDS]))), **packs_mod.kill_stats(self.build, boss),

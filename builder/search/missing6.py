@@ -1405,3 +1405,191 @@ def possessed(build: Any, texts: list[str], forbidden=frozenset()) -> tuple[list
                   + ". Not counted: the beasts a Spirit sends, the Wolf's Armour Break"),
         "play": ("Always on" if always else "Kill Rare monsters: each kill puts the Spirit in you" if shares else
                  "Nothing Rare dies in this fight, so the Spirit never comes") + "; without it none of these."}]
+
+
+# --- U92: projectiles that miss a lone boss and hit the rest of a pack -------------------------------------------------------------
+# Five readers write 0 for them, on a map too: Wildshards' novas (models.wildshards_note), Primal Bounty's extra Projectiles
+# (primal_bounty_model), Volcano's sprays that land beside the target (volcano_channel_model), Double Vision's blast behind a
+# bolt that Pierces (double_vision_model) and Drillneck's return after 3 or 4 pierces (return_model). The first three say on
+# their note what a use does beyond its target, and the clear score reaches that many more monsters (build.cond_chains); the last
+# two ask how many monsters of the clear score's pack stand in one line. All LOW: the pack is the clear score's, spread evenly.
+PACK_PROJECTILES, PACK_TARGETS = "pack_projectiles", "pack_targets"  # note keys: more projectiles a use; more monsters' worth of it
+LINE_METRES = 1.0  # (LOW) how wide a line of monsters one projectile sweeps: a monster's body and its own
+NOVA_FACING = 0.5  # (LOW) of a circle of projectiles, those that go into the pack: you stand at its edge
+
+
+def pop_pack_extras(notes: Any) -> tuple[float, float]:
+    """(more projectiles a use, more monsters' worth of a use) the notes carry; the keys come off."""
+    dicts = [n for n in notes or () if isinstance(n, dict)]
+    return (sum(float(n.pop(PACK_PROJECTILES, 0.0) or 0.0) for n in dicts), sum(float(n.pop(PACK_TARGETS, 0.0) or 0.0) for n in dicts))
+
+
+def extra_chains(stats: dict, projectiles: float, targets: float, chains: float = 0.0) -> float:
+    """What `projectiles` more a use, or `targets` more monsters' worth, are to the clear score in chains a projectile (its reach:
+    projectiles x what one reaches x its area). `chains`: those the build's other models gave."""
+    from builder.search import objective
+    from builder.search.models import number
+
+    count = max(number(stats.get("ProjectileCount")), 1.0)
+    one = (1 + number(stats.get("ChainMax")) + chains + objective.FORK_VALUE * number(stats.get("ForkCountMax"))
+           + objective.PIERCE_VALUE * min(number(stats.get("PierceCount")), objective.PACK_SIZE))
+    area = 1 + (objective.PACK_SIZE - 1) * (number(stats.get("AreaOfEffectRadius")) / objective.PACK_RADIUS) ** 2
+    return max(projectiles, 0.0) * one / count + max(targets, 0.0) / (count * area)
+
+
+def behind_in_line(more: float) -> float:
+    """The chance that at least `more` other monsters of a pack stand in the line of a projectile that hit one: the clear score's
+    pack spread evenly, a line LINE_METRES wide across it (its mean chord)."""
+    from builder.search import objective
+
+    radius = objective.PACK_RADIUS / 10
+    mean = (objective.PACK_SIZE - 1) * LINE_METRES * (math.pi * radius / 2) / (math.pi * radius ** 2)
+    need = max(math.ceil(more - 1e-9), 0)
+    return max(1 - sum(math.exp(-mean) * mean ** k / math.factorial(k) for k in range(need)), 0.0)
+
+
+def in_the_blast(metres: float) -> float:
+    """The monsters of a pack one blast `metres` round reaches, on average, landing anywhere in it."""
+    from builder.search import objective
+
+    return objective.PACK_SIZE * min(max(metres, 0.0) / (objective.PACK_RADIUS / 10), 1.0) ** 2
+
+
+# --- U93: three lines of trap weapons -----------------------------------------------------------------------------------------------
+# "Trap Rearm time is 4 seconds" (Lead / Heavy Trap, beside their 100% Surpassing Chance to Rearm; an OVERCOUNT): PoB's x2 took the
+# second detonation as landing on whatever took the first. It comes 4 s later: on a boss only if it still stands there
+# (bosses.still_there), in a map pack only if the pack is still being fought (the fight's length less 4 s). A Hazard whose rearm
+# time no line gives: as before (UNVERIFIED how long it is).
+# "Snares targets Hit" (Snare / Hook Trap; an UNDERCOUNT to 0): KeywordPopups Snare, the same on 27491293 and 27643583: "causes
+# targets to take 20% increased Melee Damage", for as long as its Maim, 4 s. Nothing for the trap itself, which isn't Melee.
+# "Ignites you inflict spread to other Enemies ..." (Brazier / Arsonist's Trap) is read on maps already (models.ignite_spread_model
+# and mechr1's; the trap's line matches models.IGNITE_SPREAD).
+TRAP_TYPES = frozenset({"ThrowsTrap", "TriggeredByTrap", "Hazard"})
+REARM_TIME = re.compile(r"^Trap Rearm time is (\d+(?:\.\d+)?) seconds$", re.I)
+TRAPS_REARM = re.compile(r"^Traps have (\d+(?:\.\d+)?)% Surpassing Chance to Rearm$", re.I)
+SNARES = re.compile(r"^Snares targets Hit$", re.I | re.M)
+REARM_WAIT_ENTRY, SNARE_ENTRY = "model-missing6-trap-rearm-time", "model-missing6-snare"
+SNARE_TAKEN, SNARE_SECONDS = 20.0, 4.0
+
+
+def rearm_wait(name: str, texts: list[str], extra: float, raw: float | None, there: float) -> tuple[float, float, float]:
+    """(the factor on a trap skill's DPS, its rearm chance (1 = one detonation more), the rearm time) with `there` the chance
+    that the target is still there for the detonation after a rearm. `extra`: the chance (0-1) Hazard lines and supports add, `raw`
+    the bridge's uncapped sum in %, given past 100 only. (1, ..) without a rearm time or a chance."""
+    times = [float(m.group(1)) for t in texts if (m := REARM_TIME.match(str(t).strip()))]
+    own = sum(float(m.group(1)) for t in texts if (m := TRAPS_REARM.match(str(t).strip()))) / 100
+    chance = raw / 100 if raw and raw > 100 else min(own + max(extra, 0.0), 1.0)
+    if not times or chance <= 0:
+        return 1.0, chance, 0.0
+    return (1 + chance * min(max(there, 0.0), 1.0)) / (1 + chance), chance, min(times)
+
+
+def trap_rearm(build: Any, main: Any, types: set[str], texts: list[str], stats: dict, extra: float, raw: float | None,
+               forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the rearm time on a trap skill as the main one."""
+    from builder.search import bosses, models, packs
+    from builder.search.models import number
+
+    if (not rules10.on() or main is None or not TRAP_TYPES & types or REARM_WAIT_ENTRY in forbidden
+            or not any(REARM_TIME.match(str(t).strip()) for t in texts)):
+        return [], []
+    wait = rearm_wait(main.name, texts, extra, raw, 1.0)[2]
+    if packs.is_mapping_build(build):
+        fight = number(packs.kill_stats(build).get("_map_fight"))
+        there = max(1 - wait / fight, 0.0) if fight > 0 else 0.0
+        how = f"a map pack is fought for {fight:.1f} s, so {there:.0%} of the traps go off again in time"
+    else:
+        radius = number(build.call("stats", fields=["AreaOfEffectRadius"]).get("AreaOfEffectRadius")) / 10
+        there, how = bosses.still_there(stats, radius, wait)
+    factor, chance, _ = rearm_wait(main.name, texts, extra, raw, there)
+    if factor >= 1 - 1e-9:
+        return [], []
+    return [models.raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=REARM_WAIT_ENTRY)], [{
+        "label": f"{main.name}: its traps go off again {wait:g} s later*", "value": f"x{factor:.3f}", "confidence": "LOW",
+        "entry": REARM_WAIT_ENTRY,
+        "basis": (f"{chance:.0%} Chance to Rearm, but the trap needs {wait:g} s before it goes off again ({how}). PoB counted every "
+                  "one of those detonations on the target"),
+        "play": (f"Throw the traps where the target will still stand {wait:g} s later: all of them landing x1, none "
+                 f"x{1 / (1 + chance):.3f}")}]
+
+
+def snared(build: Any, main: Any, texts: list[str], stats: dict, press: dict, forbidden=frozenset()
+           ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of a trap weapon's Snare under a Melee main skill: the trap skills beside it Snare what they hit."""
+    from builder.search import assumptions, models
+    from builder.search.models import number
+
+    if not rules10.on() or main is None or not main.melee or SNARE_ENTRY in forbidden:
+        return [], []
+    worn = [getattr(o, "raw", "") or "" for o in (getattr(build, "equipped", None) or {}).values() if o is not None]
+    if not any(SNARES.search(t) for t in worn) and not any(SNARES.match(str(t).strip()) for t in texts):
+        return [], []
+    rate, names = 0.0, []
+    for group in build.groups():
+        if not group.get("enabled") or group["index"] == main.group:
+            continue
+        for at, skill in enumerate(group.get("skills") or [], 1):
+            types = set((build.ctx.gems.get(skill["name"]) or {}).get("skillTypes") or [])
+            if skill.get("disabled") or not TRAP_TYPES & types:
+                continue
+            hits = assumptions._skill_hits(build, group, at, press)[0]
+            if hits > 0:
+                rate, names = rate + hits, [*names, f"{skill['name']} {hits:.2f} hits a second"]
+    up = 1 - math.exp(-rate * SNARE_SECONDS)
+    more = SNARE_TAKEN * up / (1 + max(number(stats.get("CurrentShock")), 0.0) / 100)
+    mods = [models.raw_mod("Damage", "MORE", more, main.name, tag=SNARE_ENTRY, hit_only=True)] if more > 0 else []
+    return mods, [{
+        "label": f"Snared by your traps: {main.name}'s Melee hits*", "value": f"{more:.1f}% more", "confidence": "LOW",
+        "entry": SNARE_ENTRY,
+        "basis": (f"your trap weapon Snares what it hits: {SNARE_TAKEN:g}% increased Melee Damage taken for {SNARE_SECONDS:g} s "
+                  f"({', '.join(names) or 'no trap skill of yours hits'}: up {up:.0%} of the time), beside the Shock's increase"),
+        "play": (f"Keep a trap under the target: +{more:.1f}% Melee damage, without it 0" if more > 0 else
+                 "Add a trap skill to use the Snare")}]
+
+
+# --- Covenant of K'Tash: Energy Shield and your minions' Souls on Kill (U94) --------------------------------------------------------
+# CovenantOfKtashPlayer (game 27643583; 27491293's rows compared too), read through live_stats: skill_buff_grants_recover_energy_
+# shield_%_on_kill 1 ("Covenant Buff grants Recover 1% of maximum Energy Shield on Kill") and skill_buff_grants_covenant_of_ktash_
+# grants_soul_eater_to_minions_on_kill ("Covenant Buff grants a Soul to all Minions within the Covenant on Kill"); its Soul is the
+# monsters' (KeywordPopups SoulEaterMonster: 1% increased Skill Speed and 2% less damage taken each, up to 50, one lost every 0.5 s
+# after 4 s without one). missing4.covenant_kill left both out by name (an UNDERCOUNT): it reads Beidat's Mana and Ghorr's Life.
+# - The Energy Shield goes in as PoB's flat EnergyShieldRecovery (CalcDefence 1749: resource.."Recovery"), as Bloodstalker's Life does.
+# - The Souls: eaten at the build's kills a second while you stand within the Covenant, over its on and off cycle (assumptions.
+#   soul_eater_average: the same decay), and written as "Minions have 1% increased Skill Speed" x the average. LOW: the kills taken
+#   as even over the fight, and every minion that deals the damage as standing within the Covenant (covenant.reaches tests the boss's
+#   distance).
+# - Three cases: a lone boss gives none (nothing dies); a boss with adds at the preset's kills; a map at its packs' (build.kills).
+# - Not counted: the 2% less damage taken a Soul (how long the minions live: an UNDERCOUNT for minions that die).
+KTASH, KTASH_SET, KTASH_ENTRY = "Covenant of K'Tash", "CovenantOfKtashPlayer", "model-missing6-ktash-on-kill"
+KTASH_CYCLES = 12  # (casts simulated: the Souls start at 0 in the first)
+
+
+def ktash_souls(kills: float, stand: float, interval: float, seconds: float) -> float:
+    """Average Souls on your minions: `kills` a second eaten at the share `stand` you're inside, `seconds` of every `interval`."""
+    from builder.search import assumptions
+
+    if kills <= 0 or stand <= 0 or interval <= 0:
+        return 0.0
+    inside = kills * min(stand, 1.0)
+    on = [(k * interval, k * interval + min(seconds, interval)) for k in range(KTASH_CYCLES)]
+    return assumptions.soul_eater_average(KTASH_CYCLES * interval, on, inside, 0.0)
+
+
+def ktash_on_kill(level: int | None, up: float, stand: float, interval: float, seconds: float, kills: float,
+                  shield: float) -> tuple[list[dict], str]:
+    """(mods, how) of the Covenant's two on-Kill lines at `kills` a second; `shield` the build's maximum Energy Shield."""
+    from builder.search import models
+
+    if kills <= 0:
+        return [], "Energy Shield and Souls on Kill: 0, no enemy dies before the boss in this fight"
+    at = min(max(int(level or 20), 1), 20)
+    each = live_stats.value(KTASH_SET, "skill_buff_grants_recover_energy_shield_%_on_kill", 1.0, at)
+    gain = each / 100 * max(shield, 0.0) * kills * up * stand
+    souls = ktash_souls(kills, stand, interval, seconds)
+    mods = [models.raw_mod("EnergyShieldRecovery", "BASE", gain, tag=KTASH_ENTRY)] if gain > 0 else []
+    if souls > 0:
+        mods.append(models.line("Minions have 1% increased Skill Speed", souls))
+    return mods, (f"on Kill, at your {kills:.2f} kills a second: {each:g}% of your {shield:,.0f} maximum Energy Shield on the "
+                  f"{up * stand:.0%} of them inside the Covenant's time ({gain:,.1f} a second), and a Soul to each minion within it: "
+                  f"{souls:.1f} held on average, {souls:.1f}% increased Skill Speed (up to 50, one lost every 0.5 s after 4 s "
+                  "without a kill; LOW: kills taken as even; the 2% less damage a Soul takes off hits on your minions not counted)")

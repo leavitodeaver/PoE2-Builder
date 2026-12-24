@@ -469,7 +469,7 @@ def covenant_kill(name: str, level: int, up: float, kills: float) -> tuple[list[
     if kills <= 0:
         return [], "Recovery on Kill: 0, no enemy dies before the boss in this fight"
     if name not in COVENANT_KILL:
-        return [], "Recovery on Kill (Energy Shield): not counted yet (an UNDERCOUNT)"
+        return [], "Recovery on Kill (Energy Shield): missing6.ktash_on_kill reads it"
     pool, stat = COVENANT_KILL[name]
     each = live_stats.value(COVENANT_BUFF[name][0], stat, 1.0, level)
     return ([models.line(f"Recover 1% of maximum {pool} on Kill", each * up)],

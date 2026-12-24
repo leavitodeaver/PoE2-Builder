@@ -240,3 +240,65 @@
     Armour Break of 3% of Hit damage. Which of the nine a random Spirit is, and how often: taken as even (LOW).
   sources: ["builder/search/missing6.py (possessed, spirit_shares)", "builder/search/flasks.py (waits_for_a_kill)", "KeywordPopups, games 27491293 and 27643583", "https://poe2db.tw/us/Rite_of_Passage"]
   status: proposed
+- id: model-missing6-past-the-target
+  title: "Projectiles that miss a lone boss, on a map's packs: Wildshards, Primal Bounty, Volcano, Double Vision, Drillneck"
+  kind: model
+  model: extra_chains
+  match: '^$'
+  stats: []
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U92, an UNDERCOUNT to 0 on maps). Wildshards' novas (half of the 8 go into the pack), Primal Bounty's extra
+    Projectiles and Volcano's sprays (each lands anywhere in the pack, its burst's share of the pack's circle) are more monsters
+    reached in the clear score, as chains a projectile. A bolt that Pierces still stops, and Double Vision's Surge blasts, on a
+    later monster; Drillneck's projectiles return where 3 (4) monsters stand in one line: chances from the clear score's pack of 8
+    in 4 m, spread evenly, a line 1 m wide. All LOW: packs bunch up, so more in the game. A lone boss: as before. A preset's adds:
+    not read (a handful of Normal adds: small).
+  sources: ["builder/search/missing6.py (extra_chains, behind_in_line, in_the_blast, pop_pack_extras)", "builder/search/models.py (wildshards_note, primal_bounty_model, volcano_channel_model, double_vision_model, return_model)", "builder/search/objective.py (clear_estimate)"]
+  status: proposed
+- id: model-missing6-trap-rearm-time
+  title: "Lead / Heavy Trap: the trap goes off again 4 s later, if its target is still there"
+  kind: model
+  model: trap_rearm
+  match: '^Trap Rearm time is (\d+) seconds$'
+  stats: ["trap_implicit_trap_rearm_time_override_ms"]
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U93, an OVERCOUNT). PoB doubles a trap skill's DPS for the 100% Surpassing Chance to Rearm; the second detonation
+    waits 4 s. On a boss: the chance it still stands in the trap's area (bosses.still_there); in a map pack: the part of the fight
+    longer than 4 s. Main trap skill only. A Hazard with no rearm time in its text: as before (its time UNVERIFIED).
+  sources: ["builder/search/missing6.py (rearm_wait, trap_rearm)", "builder/preview/traps.py (TRAP_IMPLICITS_10)", "builder/search/bosses.py (still_there)"]
+  status: proposed
+- id: model-missing6-snare
+  title: "Snare / Hook Trap: enemies your traps hit take 20% increased Melee damage"
+  kind: model
+  model: snared
+  match: '^Snares targets Hit$'
+  stats: []
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U93, an UNDERCOUNT to 0). KeywordPopups Snare (27491293 and 27643583): 20% increased Melee Damage taken for as long as
+    its Maim, 4 s. Counted on a Melee main skill's hits at the share of the time the build's trap skills keep it up, beside the
+    Shock's own increase; nothing for the trap itself (not Melee). Magnitude of Maim modifiers: not read (a small UNDERCOUNT).
+  sources: ["builder/search/missing6.py (snared)", "builder/preview/traps.py (TRAP_IMPLICITS_10)"]
+  status: proposed
+- id: model-missing6-ktash-on-kill
+  title: "Covenant of K'Tash: Energy Shield and a Soul for your minions on each kill"
+  kind: model
+  model: ktash_on_kill
+  match: '^$'
+  stats: ["skill_buff_grants_recover_energy_shield_%_on_kill", "skill_buff_grants_covenant_of_ktash_grants_soul_eater_to_minions_on_kill"]
+  skill: ["Covenant of K'Tash"]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U94, an UNDERCOUNT to 0). 1% of maximum Energy Shield a kill and a Soul to each minion within the Covenant (KeywordPopups
+    SoulEaterMonster: 1% increased Skill Speed each, up to 50, one lost every 0.5 s after 4 s without one), at the build's kills a
+    second while you stand in the Covenant, over its on and off cycle. A lone boss: nothing dies, 0. LOW: kills taken as even over the
+    fight. Not counted: the 2% less damage taken a Soul on the minions. The same change reads PoB's Energy Shield on Kill for every
+    build (recovery.on_kill): no other reader found (checked: git grep EnergyShieldOnKill over builder/search, builder/preview,
+    engine, tests and ledger here and on missing-1, -2, -3, items-30 and patch-101).
+  sources: ["builder/search/missing6.py (ktash_souls, ktash_on_kill)", "CovenantOfKtashPlayer, game 27643583", "KeywordPopups SoulEaterMonster"]
+  status: proposed

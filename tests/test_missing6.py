@@ -1021,3 +1021,152 @@ def test_rite_of_passage_gives_its_spirit_on_a_map_and_pragmatism_a_random_one_a
     assert m6.possessed(FakeBuild(equipped={}), []) == ([], [])
     assert m6.possessed(build, ["Possessed by Spirit Of The Boar"]) == ([], [])  # (Edyrn's Tusks' own entry)
     assert m6.possessed(FakeBuild(equipped={}), [wild], {m6.POSSESSED_ENTRY}) == ([], [])
+
+
+# --- U92: projectiles that miss a lone boss ---------------------------------------------------------------------------------------
+CLEAR = {"Speed": 1.0, "ProjectileCount": 2.0, "PierceCount": 1.0, "ChainMax": 0.0, "ForkCountMax": 0.0, "AreaOfEffectRadius": 10.0}
+
+
+def test_more_projectiles_reach_what_the_clear_score_gives_as_many():
+    """Two projectiles and one more a use read as three; three more monsters' worth as that much reach."""
+    three = objective.clear_estimate({**CLEAR, "ProjectileCount": 3.0}, 1e4)["targets"]
+    chains = m6.extra_chains(CLEAR, 1.0, 0.0)
+    assert objective.clear_estimate({**CLEAR, "LedgerCondChains": chains}, 1e4)["targets"] == pytest.approx(three)
+    assert m6.extra_chains(CLEAR, 0.0, 0.0) == 0.0
+    area = 1 + 7 * (10 / 40) ** 2
+    assert m6.extra_chains(CLEAR, 0.0, 3.0) == pytest.approx(3 / (2 * area))
+
+
+def test_the_notes_extras_come_off_once():
+    notes = [{"label": "a", m6.PACK_PROJECTILES: 0.8}, {"label": "b", m6.PACK_TARGETS: 2.0}, {"label": "c"}, "text"]
+    assert m6.pop_pack_extras(notes) == (0.8, 2.0) and m6.pop_pack_extras(notes) == (0.0, 0.0)
+    assert notes[0] == {"label": "a"}
+
+
+def test_monsters_in_one_line():
+    assert m6.behind_in_line(0) == 1.0
+    assert 1 > m6.behind_in_line(1) > m6.behind_in_line(2) > m6.behind_in_line(3) > 0
+    assert m6.behind_in_line(1) == pytest.approx(1 - math.exp(-7 * 2 * math.pi / (16 * math.pi)))
+    assert m6.in_the_blast(4.0) == 8.0 and m6.in_the_blast(1.0) == 0.5
+
+
+def test_wildshards_and_primal_bounty_say_what_a_pack_gets():
+    spark = models.Skill("Spark", group=1, spell=True)
+    note = models.wildshards_note(spark, ["Wildshards I"])[0]
+    assert note["value"] == "x1.000" and note[m6.PACK_PROJECTILES] == pytest.approx(0.2 * 8 * m6.NOVA_FACING)
+    lines = ["Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3"]
+    arrow = models.Skill("Lightning Arrow", group=1, attack=True)
+    mods, notes = models.primal_bounty_model(arrow, {"Projectile"}, lines, 1.0, 1)
+    assert notes[0][m6.PACK_PROJECTILES] == pytest.approx(0.25 * 2)
+
+
+def test_drillneck_returns_only_through_a_pack():
+    arrow = models.Skill("Lightning Arrow", group=1, attack=True)
+    drill = ["Attack Projectiles Return if they Pierced at least 3 times"]
+    if not models.PIERCE_TIMES_RETURN.search(drill[0]):
+        pytest.skip("Drillneck's line reads otherwise")
+    bow = {"Attack", "Projectile"}
+    assert models.return_model(drill, {"PierceCount": 3}, arrow, bow, [], {"Bow"})[0] == []
+    mods, notes = models.return_model(drill, {"PierceCount": 3}, arrow, bow, [], {"Bow"}, pack=True)
+    assert mods[0]["scale"] == pytest.approx(100 * m6.behind_in_line(2), abs=1e-3) and "map" in notes[0]["label"]
+    assert models.return_model(drill, {"PierceCount": 2}, arrow, bow, [], {"Bow"}, pack=True)[0] == []
+
+
+def test_double_visions_blast_behind_a_piercing_bolt_lands_in_the_pack():
+    from builder.search import conditions
+
+    texts = ["When you reload, triggers Gemini Surge to alternately", "gain 6 Cold Surges or 6 Fire Surges"]
+    gemini, main = models.Skill("Gemini Surge", 3), models.Skill("Galvanic Shards", 1, attack=True)
+    stats = {"FiringRate": 2.0, "BoltCount": 4, "ChanceToNotConsumeAmmo": 0, "Speed": 2.0, "PierceCount": 1}
+
+    def rate(**kw):
+        mods, _, groups = models.double_vision_model(texts, stats, [gemini, main], main, {"Projectile", "Attack"},
+                                                     conditions.surge_rate, **kw)
+        return {m["key"]: m["value"] for m in mods}["triggerRate"], groups
+
+    assert rate() == (0, set())
+    assert rate(pack=True) == (pytest.approx(2.0 * m6.behind_in_line(1), abs=1e-3), {3})
+
+
+# --- U93: trap weapons ----------------------------------------------------------------------------------------------------------------
+LEAD = ["Trap Rearm time is 4 seconds", "Traps have 100% Surpassing Chance to Rearm"]
+
+
+def test_a_rearmed_trap_needs_its_target_still_there():
+    assert m6.rearm_wait("Fire Trap", LEAD, 0.0, None, 1.0) == (1.0, 1.0, 4.0)
+    assert m6.rearm_wait("Fire Trap", LEAD, 0.0, None, 0.0)[0] == 0.5
+    assert m6.rearm_wait("Fire Trap", LEAD, 0.35, 135.0, 0.5)[0] == pytest.approx((1 + 1.35 / 2) / 2.35)
+    assert m6.rearm_wait("Fire Trap", LEAD[1:], 0.0, None, 0.0) == (1.0, 1.0, 0.0)  # (no rearm time given: as before)
+
+
+def test_the_rearm_time_in_a_map_pack_and_on_a_boss(on_a_map, monkeypatch):
+    from builder.search import bosses
+
+    trap, build = models.Skill("Fire Trap", group=1), FakeBuild(answers={"stats": {"AreaOfEffectRadius": 20}})
+    mods, notes = m6.trap_rearm(build, trap, {"ThrowsTrap"}, LEAD, {}, 0.0, None)
+    assert mods[0]["value"] == pytest.approx(100 * ((1 + 0.2) / 2 - 1), abs=1e-3)  # (a fight of 5 s: a fifth in time)
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    monkeypatch.setattr(bosses, "still_there", lambda stats, radius, delay: (0.6, f"{radius:g} m, {delay:g} s"))
+    mods, notes = m6.trap_rearm(build, trap, {"TriggeredByTrap"}, LEAD, {}, 0.0, None)
+    assert mods[0]["value"] == pytest.approx(-20.0) and "2 m, 4 s" in notes[0]["basis"]
+    assert m6.trap_rearm(build, models.Skill("Spark", group=1), {"Spell"}, LEAD, {}, 0.0, None) == ([], [])
+    assert m6.trap_rearm(build, trap, {"ThrowsTrap"}, [], {}, 0.0, None) == ([], [])
+
+
+def test_a_snare_trap_beside_a_melee_main(monkeypatch):
+    from builder.search import assumptions
+
+    monkeypatch.setattr(assumptions, "_skill_hits", lambda *a, **k: (0.25, {}))
+    build = FakeBuild(groups=[{"index": 1, "enabled": True, "skills": [{"name": "Boneshatter"}]},
+                              {"index": 2, "enabled": True, "skills": [{"name": "Fire Trap"}]}],
+                      equipped={"Weapon 2": SimpleNamespace(raw="Hook Trap\nSnares targets Hit")},
+                      ctx=SimpleNamespace(gems={"Fire Trap": {"skillTypes": ["ThrowsTrap"]}}))
+    main = models.Skill("Boneshatter", group=1, attack=True, melee=True)
+    mods, notes = m6.snared(build, main, [], {"CurrentShock": 25}, {})
+    assert mods[0]["value"] == pytest.approx(20 * (1 - math.exp(-1)) / 1.25, abs=1e-3)
+    assert m6.snared(build, models.Skill("Spark", group=1), [], {}, {}) == ([], [])
+    build.equipped = {}
+    assert m6.snared(build, main, [], {}, {}) == ([], [])
+
+
+def test_a_trap_weapons_spreading_ignites_are_read_on_maps():
+    from builder.preview import traps
+
+    (line,) = traps.TRAP_IMPLICITS_10["Brazier Trap"]
+    assert models.IGNITE_SPREAD.match(line).group(1) == "you inflict"
+
+
+# --- U94: Covenant of K'Tash on Kill ----------------------------------------------------------------------------------------------
+@BOTH
+def test_ktash_feeds_souls_only_where_something_dies(export, game):
+    export(game)
+    assert m6.ktash_on_kill(20, 0.67, 1.0, 15.0, 10.0, 0.0, 3000.0)[0] == []  # (a lone boss)
+    mods, how = m6.ktash_on_kill(20, 10 / 15, 1.0, 15.0, 10.0, 2.0, 3000.0)
+    shield = next(m for m in mods if m.get("name") == "EnergyShieldRecovery")
+    assert shield["value"] == pytest.approx(0.01 * 3000 * 2.0 * 10 / 15)
+    speed = next(m for m in mods if m.get("line") == "Minions have 1% increased Skill Speed")
+    assert 30 < speed["scale"] <= 50 and "kills a second" in how
+
+
+def test_ktash_souls_grow_with_kills_and_with_standing_in_it():
+    few, many = m6.ktash_souls(0.5, 1.0, 15.0, 10.0), m6.ktash_souls(4.0, 1.0, 15.0, 10.0)
+    assert 0 < few < many <= 50
+    assert m6.ktash_souls(4.0, 0.3, 15.0, 10.0) < many
+    assert m6.ktash_souls(4.0, 0.0, 15.0, 10.0) == 0.0 == m6.ktash_souls(0.0, 1.0, 15.0, 10.0)
+    assert m6.ktash_souls(100.0, 1.0, 10.0, 10.0) == pytest.approx(50, abs=1.0)  # (always on, a horde: the cap)
+
+
+def test_ktash_reads_no_shield_as_none():
+    mods, _ = m6.ktash_on_kill(20, 0.5, 1.0, 20.0, 10.0, 1.0, 0.0)
+    assert not [m for m in mods if m.get("name") == "EnergyShieldRecovery"] and mods
+
+
+def test_energy_shield_on_kill_is_income_where_something_dies():
+    from builder.search import recovery
+
+    income = recovery.Income()
+    recovery.on_kill(income, {"EnergyShieldOnKill": 20.0}, [], 1.5)
+    assert income.rates["EnergyShieldOnEventRecovery"] == pytest.approx(30.0)
+    lone = recovery.Income()
+    recovery.on_kill(lone, {"EnergyShieldOnKill": 20.0}, [], 0.0)
+    assert lone.rates["EnergyShieldOnEventRecovery"] == 0.0

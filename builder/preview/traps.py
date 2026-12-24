@@ -99,8 +99,7 @@ TRAP_BASES_10 = {
 # - "Traps have 100% Surpassing Chance to Rearm" (Lead, Heavy; trap_rearm_surpassing_%_chance 100) -> PoB's
 #   HazardRearmChance 100 (CalcOffence 1648-1649: DPS MORE by the chance, capped at 100): each trap detonates once
 #   more (KeywordPopups Surpassing: 100% = exactly once more). Its 4 s re-arm time (trap_implicit_trap_rearm_time_
-#   override_ms 4000) is taken as the boss staying on the trap that long (LOW; a boss that walks off: the x2 is an
-#   OVERCOUNT, the row "without it" in the note).
+#   override_ms 4000): missing6.trap_rearm (MISSING6, U93), the second detonation only on a target still there.
 # - "Skills which Throw Traps have +1 Cooldown Uses" (Clockwork, Mechanised; trap_skill_added_cooldown_count 1) -> PoB's
 #   AdditionalCooldownUses 1: one more stored use; PoB recharges uses one at a time, so the sustained throw rate is
 #   unchanged (how 1.0 recharges stored uses isn't in the files: UNVERIFIED, R101-31's open question).
@@ -109,9 +108,9 @@ TRAP_BASES_10 = {
 # - "Impaling Hits with this Weapon Impale +1 times" (Spike) -> LedgerImpaleExtraCount 1: bridge setImpale's Impales a
 #   hit (Rune Gear's same line, a unique on this base, too).
 # - "Snares targets Hit" (Snare, Hook): Snare = Maim + 20% increased MELEE damage taken (KeywordPopups Snare); a trap
-#   isn't a Melee weapon (weaponTypeInfo melee = false), so 0 for the trap skill; a Melee skill of the same build would
-#   gain: not counted (an UNDERCOUNT, a row).
-# - "Ignites you inflict spread ..." (Brazier, Arsonist's): spreads to OTHER enemies: 0 on a lone boss.
+#   isn't a Melee weapon (weaponTypeInfo melee = false), so 0 for the trap skill; a Melee main skill of the same build
+#   gains it: missing6.snared (MISSING6, U93).
+# - "Ignites you inflict spread ..." (Brazier, Arsonist's): spreads to OTHER enemies: 0 on a lone boss, read on maps.
 # - The granted skills: the 1.0 files' ItemInherentSkills (not a Mod: no trap implicit is in ModGrantedSkills; checked
 #   ItemInherentSkills, ModGrantedSkills, PassiveSkills.GrantedSkill, 11 Dec 2026) give Urn / Amphora Trap Release
 #   Toxins (SkillGemReleaseToxins, ReleaseToxinsPlayer: a gas cloud when a trap triggers, 4 s cooldown) and Conduit /
@@ -322,12 +321,12 @@ def note() -> str:
             f"Arsonist's Trap 59-98 with 35% as Fire, Voltaic Trap 34-102 with 25% as Lightning: the splits LOW); a "
             f"trap skill throws at the base's {TRAP_THROW_TIME:.2f} s Throw Time (R101-31), not the card's Attacks per "
             f"Second, and its cooldown binds first. Their implicits (RECHECK2B): Lead / Heavy Trap's 100% Surpassing "
-            f"Rearm = each trap detonates twice (PoB's Rearm: x2 DPS; the 4 s re-arm taken as the boss staying on the "
-            f"trap, LOW: without it x1); Clockwork / Mechanised +1 Cooldown Use (one more stored throw; the sustained "
+            f"Rearm = each trap detonates twice (PoB's Rearm: x2 DPS), the second time 4 s later if its target is still "
+            f"there (missing6.trap_rearm); Clockwork / Mechanised +1 Cooldown Use (one more stored throw; the sustained "
             f"rate unchanged, UNVERIFIED how 1.0 recharges uses); Refined / Masterwork +1 Trap Limit; Spike Trap +1 "
             f"Impale a hit; Pin (Clamping, Jaw) through PoB; Snare (Snare, Hook): 20% more Melee damage taken, 0 for a "
-            f"trap (not Melee), a Melee side skill's gain not counted; Ignite spread: other enemies only, 0 on a lone "
-            f"boss. Urn / Amphora Trap grant Release Toxins and Conduit / Voltaic Trap grant Conduit (the 1.0 files' "
+            f"trap (not Melee), counted for a Melee main skill (missing6.snared); Ignite spread: other enemies only, 0 on a "
+            f"lone boss, read on maps. Urn / Amphora Trap grant Release Toxins and Conduit / Voltaic Trap grant Conduit (the 1.0 files' "
             f"ItemInherentSkills), at PoB's middle roll of Level (1-20) (LOW: the files give no level); with PoB's 1.0 "
             f"data off they are absent (an UNDERCOUNT)")
 
