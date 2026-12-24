@@ -18,7 +18,8 @@ to PoB as assumption lines (shadow.shadow_model); these models cover what PoB ca
 - The Lord's Labyrinth: Dart Traps each time the build's Hazards detonate (labyrinth_model below);
 - The Grand Heist's Izaro's Prototype: pulses detonating and rearming the Hazards (izaro_factor), on the main Hazard
   skill's hits and in Dart Traps' count;
-- the rest (Cadigan's Forge's Runic Ward, Cadigan's Masterwork's random Runic Modifiers, Maligaro's Extraction, Perfect
+- The Grand Heist's Cadigan's Masterwork: its random Runic Modifiers' average, in rows no score counts (masterwork_rows);
+- the rest (Cadigan's Forge's Runic Ward, Maligaro's Extraction, Perfect
   Crime's Scapegoat Shades, Stolen Sight's more Accuracy / Evasion) unscored, each named in a note.
 """
 
@@ -140,6 +141,70 @@ def allocated(build: Any) -> frozenset[str]:
 
 
 TARGET_PREFIX = re.compile(r"^Target: ")
+
+
+# (MISSING1 U43, 24 Dec 2026) Cadigan's Masterwork: "Accompanies you with a Masterwork Verisium Sentry that grants you random
+# Runic Modifiers. The Modifiers granted change randomly between areas." How many: the skill's own stats by its level
+# (ascendancy_cadigans_masterwork_chance_%_for_1_mod / 2_mods / 3_mods: 60 / 30 / 10 at level 1, 52 / 35 / 13 at 18).
+# WHICH: no file read ties the Sentry to a list. Taken as (LOW, an inference) the PLAYER versions of the Expedition's Runic
+# Modifiers, one chance each, no two the same: 25 Mods rows PlayerExpedition(Monster)ModRune*, the same numbers in 27491293
+# and in patch 1.0.1's 27643583 (scratch/missing1/out/arch2.py). Second source: the web's gem pages (mobalytics, 24 Dec)
+# give the chances and no list. So nothing is scored: an average, in its own rows, outside the headline.
+MASTERWORK_ODDS = ("ascendancy_cadigans_masterwork_chance_%_for_1_mod", "ascendancy_cadigans_masterwork_chance_%_for_2_mods",
+                   "ascendancy_cadigans_masterwork_chance_%_for_3_mods")
+MASTERWORK_ODDS_18 = (52.0, 35.0, 13.0)  # (GGG's screenshot of the skill at level 18; the overlay's row agrees)
+RUNIC_POOL = {  # the row's rune: what it gives, in amounts a plain average can add up
+    "Fire": {"gain": 15}, "Cold": {"gain": 15}, "Lightning": {"gain": 15}, "Tempest": {}, "Momentum": {"move": 15},
+    "Bloodletting": {}, "Stone": {"defences": 60}, "Adaptive": {"max_res": 5}, "Arcane": {"life_as_es": 30}, "Toxic": {},
+    "Electrocuting": {"gain": 10}, "Protective": {}, "Cyclonic": {}, "Vision": {}, "Prismatic": {"res": 15},
+    "Gasp": {"gain": 15}, "Opulent": {}, "Wisdom": {}, "Life": {"life": 15}, "Bond": {}, "Ward": {"life_as_ward": 35},
+    "Soul": {"mana": 20}, "Death": {}, "Time": {"cooldown": 50},
+    "Power": {"gain": 20, "speed": 20, "move": 20, "life_as_ward": 20}}
+RUNIC_BESIDE = ("not in that figure, each in the same 1 area of {one:.0f}: Soul (100% increased Damage on full Mana), Death (Unholy "
+                "Might; Culling Strike at twice the Life), Time (50% increased Cooldown Recovery), Toxic (35% chance to Poison, "
+                "with any damage), Cyclonic (10% chance of Exposure and of Withered, and 100 Armour Break, a Hit)")
+
+
+def masterwork_rows(build: Any, stats: dict) -> list[dict]:
+    """Cadigan's Masterwork's rows: the average of its random Runic Modifiers for this build; no part of any score."""
+    odds, level_how = MASTERWORK_ODDS_18, "at level 18"
+    try:
+        for row in build.call("activeSkills", levelStats=[CADIGANS_MASTERWORK])["skills"]:
+            got = row.get("levelStats") or {}
+            if row.get("name") == CADIGANS_MASTERWORK and float(got.get(MASTERWORK_ODDS[0]) or 0) > 0:
+                odds = tuple(float(got.get(s) or 0) for s in MASTERWORK_ODDS)
+                level_how = f"at your level {row['gemLevel']}" if row.get("gemLevel") else "at your skill's level"
+                break
+    except Exception:  # (a stand-in build without the reads)
+        pass
+    count = sum(n * p for n, p in enumerate(odds, 1)) / 100
+    share = count / len(RUNIC_POOL)
+    mean = {k: share * sum(v.get(k, 0) for v in RUNIC_POOL.values())
+            for k in ("gain", "speed", "life_as_ward", "life_as_es", "life", "defences")}
+    dps = float((stats or {}).get("TotalDPS") or 0)
+    more = (1 + mean["gain"] / 100) * (1 + mean["speed"] / 100) - 1
+    label = "Cadigan's Masterwork (The Grand Heist)"
+    pool = (f"1 to 3 random Runic Modifiers an area ({odds[0]:g} / {odds[1]:g} / {odds[2]:g}% {level_how}), {count:.2f} on "
+            f"average; taken as drawn evenly from the game's {len(RUNIC_POOL)} player versions of the Expedition's Runic "
+            f"Modifiers (LOW: no file or page read says which the Sentry draws from, UNVERIFIED), so each is on in "
+            f"about 1 area of {1 / share:.0f}")
+    return [
+        {"label": f"{label}: average damage, outside the headline{ASTERISK}",
+         "value": f"about +{more:.1%}" + (f" of your main skill's hits (+{dps * more:,.0f} DPS)" if dps > 0 else ""),
+         "confidence": "LOW",
+         "basis": (f"{pool}. The figure: damage gained as extra Elemental damage (10 to 20% from Fire, Cold, Lightning, "
+                   f"Electrocuting, Gasp and Power: {mean['gain']:.1f}% on average) and Power's 20% increased Skill Speed "
+                   f"({mean['speed']:.1f}%). At most: other \"gain as extra\", increased speed and the boss's "
+                   f"resistances make it smaller; {RUNIC_BESIDE.format(one=1 / share)}. An area without one of these "
+                   f"gives nothing, so your DPS never counts it{ASTERISK}")},
+        {"label": f"{label}: average defences, outside the headline{ASTERISK}",
+         "value": (f"about {mean['life_as_ward']:.1f}% of your Life as Ward, {mean['life_as_es']:.1f}% of it as Energy Shield, "
+                   f"+{mean['life']:.1f}% increased Life, +{mean['defences']:.1f}% increased defences"),
+         "confidence": "LOW",
+         "basis": (f"{pool}. From Ward and Power (35 and 20% of maximum Life as Ward), Arcane (30% of it as Energy Shield), "
+                   f"Life (15% increased) and Stone (60% increased Armour, Evasion and Energy Shield). Beside them, not "
+                   f"averaged: Adaptive (+5% to maximum Elemental Resistances), Prismatic (+15% to them), Protective (100 "
+                   f"Ward), Momentum and Power (15 and 20% movement speed){ASTERISK}")}]
 
 
 def heist_option(build: Any) -> str | None:
@@ -845,10 +910,7 @@ def infiltrator_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
                                 f"only (an UNDERCOUNT without it); Maligaro's Extraction: scored where it is a skill of "
                                 f"the build, its level rising with the arm's item level (the level rows){ASTERISK}")})
     elif option == CADIGANS_MASTERWORK:
-        notes.append({"label": f"Cadigan's Masterwork (The Grand Heist): a GAP{ASTERISK}", "value": "?",
-                      "confidence": "LOW",
-                      "basis": (f"1-3 random Runic Modifiers an area (52 / 35 / 13%); the Runic Modifier pool is "
-                                f"unpublished: not scored, a GAP, not a zero (RE-CHECK at 1.0){ASTERISK}")})
+        notes += masterwork_rows(build, stats)  # (MISSING1 U43: an average, no part of the score)
     # (ITEMS27; AUDIT106 A67-443: after the chain, so it never cuts the Cadigan's branch off)
     if option == MALIGAROS_PERFECTION or getattr(main, "name", None) == MALIGAROS_EXTRACTION:
         notes += maligaro_level_rows(build, main)
