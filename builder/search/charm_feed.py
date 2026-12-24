@@ -773,7 +773,7 @@ def charm_weakness_on(env=os.environ) -> bool:
 # and "Your speed is unaffected by Slows" removes them. PoB leaves the potency lines unparsed (statmap base_slow_potency_
 # +%: "PoB's parseMod leaves the line unsupported"; it parses only the unaffected line, as UnaffectedBySlows); read with recovery's own readers (SLOW_POTENCY / NO_SLOW_POTENCY, as Overencumbrance),
 # the "if you've used a Charm Recently" and "while you have a Totem" lines at their share of the fight
-# (assumptions.charm_slow_texts). Conditional others ("... while Sprinting", Spirit of the Ox possession) not read: LOW.
+# (assumptions.charm_slow_texts), the Spirit of the Ox's too (missing6.ox_slow_texts). "... while Sprinting" not read: LOW.
 def slow_potency(build) -> tuple[float, str]:
     """(the multiplier on Slows on you, 0 .. , how)."""
     from builder.search import flasks, recovery

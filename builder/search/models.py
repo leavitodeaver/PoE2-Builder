@@ -14408,6 +14408,13 @@ def ancestral_warrior_idle_model(skills: list[Skill], forbidden: set[str] = froz
             mod = raw_mod("Speed", "MORE", 100.0 * (factor - 1.0), used.name, tag=AWT_ENTRY)
             mod["group"] = used.group
             mods.append(mod)
+            haste = number(totem.level_stats.get("totems_attack_speed_+%_per_active_totem"))
+            if haste > 0:  # (MISSING6, U96: its alternate quality; PoB's own summoned Totems)
+                mods.append({**line("Attacks used by Totems have 1% increased Attack Speed per Summoned Totem", haste,
+                                    skill=used.name), "group": used.group})
+                notes.append({"label": f"{ANCESTRAL_WARRIOR_TOTEM}: Attack Speed a Summoned Totem (alternate quality)*",
+                              "value": f"{haste:g}% each", "confidence": "MEDIUM", "entry": "model-missing6-alternate-qualities",
+                              "basis": f"{haste:g}% increased Attack Speed for {used.name} for each Totem PoB counts as summoned"})
             notes.append({"label": f"{ANCESTRAL_WARRIOR_TOTEM}: a spirit warrior every {100 + idle:g}% of {used.name}'s "
                                    f"attack time*", "value": f"x{factor:.3f}", "confidence": "HIGH", "entry": AWT_ENTRY,
                           "basis": (f"each warrior uses {used.name} once, one every {1 + idle / 100:g} x its attack time "
@@ -15805,7 +15812,8 @@ def overgrown_model(skills: list[Skill], main: Skill | None, groups: dict,
     (overgrown_share: the build's Thunderstorm, Boundless Growth, Idol of Yeena)."""
     if main is None or main.name not in OVERGROWN_MORE or OVERGROWN_ENTRY in forbidden:
         return [], []
-    more = OVERGROWN_MORE[main.name]
+    more = max(OVERGROWN_MORE[main.name],  # (MISSING6, U96: the skill's own value, its alternate quality in it)
+               number(((stats or {}).get("_overgrown_more") or {}).get(main.name)))
     label = f"{main.name}: Overgrown Plants deal more damage*"
     stats = stats or {}
     share_main = number(stats.get("_main_share")) if stats.get("_main_share") is not None else 1.0
@@ -32063,17 +32071,19 @@ SUNDER = "Sunder"
 SUNDER_SECONDS = 6.0  # SunderPlayer base_skill_effect_duration 6000 (duration modifiers not read: LOW, the lower reading)
 
 
-def sundered_mods(share: float, how: str) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for Sundered Armour at `share` of the Fully Broken time (the note above)."""
+def sundered_mods(share: float, how: str, own: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Sundered Armour at `share` of the Fully Broken time (the note above). `own`: Sunder's own % (its
+    alternate quality in it; MISSING6, U96), 0 where not read."""
     share = min(max(share, 0.0), 1.0)
     if share <= 0:
         return [], []
-    each = 25 if rules10.on() else 20  # (R10 MECH146, 1.0.0 lines 561 / 562: 25% each under 1.0)
-    return ([raw_mod("FullyBrokenArmourEffect", "INC", (SUNDER_INC_10 if rules10.on() else 100) * share)],
+    base = 25 if rules10.on() else 20  # (R10 MECH146, 1.0.0 lines 561 / 562: 25% each under 1.0)
+    each = max(own, base) if rules10.on() else base
+    return ([raw_mod("FullyBrokenArmourEffect", "INC", (SUNDER_INC_10 if rules10.on() else 100) * each / base * share)],
             [{"label": "Sundered Armour (Sunder)*", "value": f"+{each * share:.3g}% increased Physical damage taken from Hits",
-              "confidence": f"MEDIUM (R39-16: increased, stacking with Fully Broken's {each}%)",
+              "confidence": f"MEDIUM (R39-16: increased, stacking with Fully Broken's {base}%)",
               "basis": (f"while the boss is Fully Broken, Sunder's hits Sunder it {share:.0%} of that time ({how}): "
-                        f"a further {each}% increased Physical damage taken from Hits on top of Fully Broken's {each}% "
+                        f"a further {each:g}% increased Physical damage taken from Hits on top of Fully Broken's {base}% "
                         "(PoB's Fully Broken effect raised, its elemental variants with it); counted only while Fully "
                         "Broken")}])
 
@@ -38950,6 +38960,10 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
         if glory_row(name, main) is not None:  # (R10 GEMR18: GLORY_MAIN_ONLY's Chariot as the main)
             from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050, banners 100 Glory, 5 a hit on a boss)
             cost, gains = r10_mechc2.glory_skill(name, glory_row(name, main))
+            if name == "Shock and Awe" and "shock" in gains:  # (MISSING6, U96: its own Glory a Shock, alternate quality in it)
+                gains = {**gains, "shock": max([gains["shock"], *(
+                    number((getattr(sk, "level_stats", None) or {}).get("active_skill_hundred_times_generates_glory_per_shock")) / 100
+                    for sk in skills or [] if sk.name == name)])}
             if power != BOSS_POWER:
                 gains = {e: g if (name, e) in GLORY_FLAT_EVENTS else g * power / BOSS_POWER for e, g in gains.items()}
             # (MECHC74; MECH120's Boyfist via the manager 29 Nov 13:20: Hammer of the Gods as the main skill paid its uses
@@ -44981,8 +44995,14 @@ PLACED_MAIN_ONLY = {"Thunderstorm", "Solar Orb"}
 PLACED_STAY = os.environ.get("POE2_PLACED_STAY", "1") != "0"  # (POE2_PLACED_STAY=0: PoB's reading, for probes)
 
 
+# (MISSING6, U96) Tornado's Limit (1; +2 at quality 20 on Gemling's alternate quality; "+N to Limit" lines and supports), the
+# bridge's instanceLimit: at a use rate that keeps more than one up, each hits by itself (as Tempest Caller's Elemental Storms are
+# counted; LOW: no file says two Tornadoes share a hit timer, and no source seen says they don't). Each then lives up to Limit / uses.
+PLACED_OVERLAP = frozenset({"Tornado"})
+
+
 def placed_skill_model(name: str, uses: float, duration: float, radius: float, boss: dict | None, how: str,
-                       main: bool = False) -> tuple[float, list[dict]]:
+                       main: bool = False, limit: float = 1.0) -> tuple[float, list[dict]]:
     """(MECHB116, above) (the factor on `name`'s damage, notes): `uses` a second (the build's), `duration` / `radius`
     PoB's (0: the base), `boss` the request's boss for bosses.stay_share, `how` where the uses come from."""
     if name not in PLACED_SKILLS or not PLACED_STAY:
@@ -44990,10 +45010,15 @@ def placed_skill_model(name: str, uses: float, duration: float, radius: float, b
     base_r, base_d, what, conf = PLACED_SKILLS[name]
     radius = radius if radius > 0 else base_r
     duration = duration if duration > 0 else base_d
-    window = min(duration, 1.0 / uses) if uses > 0 else duration
+    limit = max(limit, 1.0) if name in PLACED_OVERLAP else 1.0
+    window = min(duration, limit / uses) if uses > 0 else duration
     stay, stay_how = bosses.stay_share(boss, radius, window)
     fixed = bosses.stay_share(boss, radius, window, moves="fixed")[0]
     stay = min(max(stay, 0.0), 1.0)
+    up = max(min(limit, uses * duration), 1.0)
+    if up > 1:
+        how += f"; {up:.2f} of its Limit of {limit:g} up at once, each hitting by itself (LOW)"
+        stay, fixed = stay * up, fixed * up
     rows = f"Rows: the boss standing still x1 (PoB's); every move its mean length x{fixed:.3f}"
     if name in PLACED_FOLLOWS:
         rows += f"; the {name} follows the boss x1 (UNVERIFIED)"

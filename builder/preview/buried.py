@@ -301,7 +301,9 @@ def disk_supply(build: Any, main: Any, stats: dict, only: set[str] | None = None
             continue
         frenzy, frenzy_how = (disk_conditions.charges_reaching(build, "Frenzy", name) if build is not None
                               else (0.0, ""))
-        rate, _, how = disk_mechr1.frenzy_disks(name, uses, frenzy, frenzy_how or "none")
+        from builder.search import missing6  # (U96: a 4th disk, their alternate quality)
+
+        rate, _, how = disk_mechr1.frenzy_disks(name, uses, frenzy, frenzy_how or "none", missing6.more_disks(build, name))
         if rate > 0:
             out.makers.append((name, rate, how))
     payoffs = []

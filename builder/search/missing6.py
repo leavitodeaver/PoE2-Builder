@@ -378,6 +378,12 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
     own_main = bool(plague and plague["main"])
     if damage <= 0:
         return 0.0, []
+    timed = own_time(build, main) if own_main else 1.0  # (TRAIN193A, 24 Dec: it spread in full with 0% of your time)
+    if timed < LEAST_TIME:
+        return 0.0, [{"label": "Contagion: it spreads when a map monster dies*", "value": "0", "confidence": "LOW-MEDIUM",
+                      "entry": CONTAGION_ENTRY, "basis": f"your other skills leave it {timed:.1%} of your time: it isn't cast, so "
+                                                         "nothing spreads",
+                      "play": f"Leave yourself time to cast {main.name}: with no cast on a pack nothing spreads"}]
     spread, carried, poison = (), 0.0, 0.0
     if plague:
         if not own_main and not minion and main is not None and main.name in CARRIED:
@@ -388,7 +394,7 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
             carried_s = 0.0
         poison = number(stats.get("PoisonDPS")) if not minion and not own_main else 0.0
         spread = (plague["dps"], plague["seconds"], plague["radius"], plague["each"], plague["most"],
-                  0.0 if plague["triggered"] else plague["cast"], carried, carried_s, poison,
+                  0.0 if plague["triggered"] else plague["cast"] / timed, carried, carried_s, poison,
                   number(stats.get("PoisonDuration")) or 4.0, plague["poisons"])
     boiled = (boil["every"], boil["more"], boil["life"], boil["radius"], boil["area"], boil["seep"]) if boil else ()
     opened = ((min(number(stats.get("ShockChancePerHit")), 100.0) / 100, rift["gap"], tuple(rift["pulses"]), rift["radius"],
@@ -399,7 +405,7 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
     def fight(a, b, c=()) -> float:
         """The score's fight with these: its own x how much shorter the played pack gets."""
         if own_main:  # (one cast one monster: the score's area reach means nothing for it, so the played pack stands)
-            return pack_seconds(life, radius, 0.0, 1.0, uses, a, b, c)
+            return pack_seconds(life, radius, 0.0, 1.0, uses * timed, a, b, c)
         plain = pack_seconds(life, radius, hit, targets, uses)
         return score * min(pack_seconds(life, radius, hit, targets, uses, a, b, c) / plain, 1.0) if plain > 0 else score
 
@@ -411,7 +417,8 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
     extra, more, reached = pack_credit(seconds, in_score, targets, uses, bool(plague) and not minion, room)
     notes = []
     if plague:
-        bare = pack_seconds(life, radius, 0.0, 1.0, uses, (*spread[:2], 0.0, *spread[3:])) if own_main else fight((), boiled, opened)
+        bare = (pack_seconds(life, radius, 0.0, 1.0, uses * timed, (*spread[:2], 0.0, *spread[3:])) if own_main
+                else fight((), boiled, opened))
         with_it = fight(spread, (), opened)
         bits = [f"{carried:,.0f} DPS of {main.name}'s own debuff" if carried > 0 else "",
                 f"your Poisons ({poison:,.0f} DPS, to {plague['poisons']:g} monsters)" if poison > 0 else ""]
@@ -471,6 +478,8 @@ def beside_a_boss(build: Any, main: Any, stats: dict, names: set[str], near: Any
     plague = contagion_facts(build, main) if CONTAGION in names and CONTAGION_ENTRY not in forbidden else None
     if plague:
         rate, _, how = near(plague["radius"] + boss_reach)
+        if plague["main"]:  # (no more adds than the casts it really gets)
+            rate = min(rate, own_time(build, main) / max(plague["cast"], 1e-3))
         up = min(rate * plague["seconds"], 1.0)
         gain = plague["dps"] * min(plague["each"], plague["most"]) * up
         cost = 0.0 if plague["main"] or plague["triggered"] else min(rate * plague["cast"], 1.0) * dps
@@ -692,7 +701,12 @@ def marked_deaths(field: dict | None, extra: int = 0, on_boss: bool = True) -> d
 def blood_on_deaths(field: dict | None, extra: int, on_boss: bool, bleeds: bool, more: float, cast: float) -> dict | None:
     """What Bloodhound's Mark's Blood Explosion gives where a Marked monster dies: {"acts": explosions a second that hit
     something worth it, "casts", "map", "every", "basis", "play"}; "acts" 0 where the casts cost more. `more`: the
-    explosion's own multiplier, `cast`: s a cast takes, `bleeds`: whether the build causes Blood Loss at all."""
+    explosion's own multiplier, `cast`: s a cast takes, `bleeds`: whether the build causes Blood Loss at all.
+    On a map the explosion hits the pack beside the Marked monster, not your target: each of those within its radius loses at most
+    its own Life. That part of the pack's Life is work your main skill no longer has, so "acts" is what adds the DPS that would
+    shorten the pack's fight as much (TRAIN193A, 24 Dec: one whole explosion a pack was counted as damage on the target)."""
+    from builder.search import objective
+
     got = marked_deaths(field, extra, on_boss)
     if got is None:
         return None
@@ -700,11 +714,22 @@ def blood_on_deaths(field: dict | None, extra: int, on_boss: bool, bleeds: bool,
         return {**got, "acts": 0.0, "casts": 0.0, "basis": "no Blood Loss from the build, so a Marked death sets nothing off",
                 "play": ""}
     if got["map"]:
-        size, damage = field.get("size") or 0.0, field.get("per_hit") or 0.0
-        if size <= 1 or damage <= 0:
+        size, dps, shares, lives = field.get("size") or 0.0, field.get("dps") or 0.0, field.get("shares") or {}, field.get("lives") or {}
+        whole = sum(shares[r] * lives[r] for r in shares if r in lives)
+        if size <= 1 or dps <= 0 or whole <= 0:
             return None
-        return {**got, "acts": got["rate"], "basis": f"on a map: {got['how']}, its Blood Explosion on the rest of the pack* (LOW)",
-                "play": f"While clearing, put {BLOODHOUND} on a monster in the middle of the pack and kill it first."}
+        each = field["entries"].get("Blood Explosion", 0.0) * more
+        near = (size - 1) * min(EXPLOSION_RADIUS / (objective.PACK_RADIUS / 10), 1.0) ** 2
+        part = min(near / size * sum(shares[r] * min(each, lives[r]) for r in shares if r in lives) / whole, 1 - 1 / size)
+        gain, cost = dps * part / (1 - part), got["casts"] * cast * dps
+        if gain <= cost:
+            return {**got, "acts": 0.0, "casts": 0.0, "play": "", "basis": (
+                f"on a map: not worth a cast on each pack, its Blood Explosion takes {part:.1%} of a pack's Life* (LOW)")}
+        return {**got, "acts": gain / each, "basis": (
+            f"on a map: {got['how']}; its Blood Explosion ({each:,.0f}) takes the {near:.1f} monsters within {EXPLOSION_RADIUS:g} m down "
+            f"by at most their Life, {part:.0%} of the pack's: as much as {gain:,.0f} more DPS* (LOW)"),
+                "play": (f"While clearing, put {BLOODHOUND} on a monster in the middle of the pack and kill it first: with it "
+                         f"+{gain - cost:,.0f} DPS' worth of clearing, without it 0.")}
     rate = min(got["rate"], field["blast"][0])
     each = field["entries"].get("Blood Explosion", 0.0) * more
     gain, cost = rate * each, got["casts"] * rate / got["rate"] * cast * field["dps"]
@@ -1339,6 +1364,9 @@ def coursing(build: Any, parts: list[dict], drenched: float, how: str, near: Any
 # the line, nothing read it). The buffs: KeywordPopups SpiritOfThe<beast>PossessedPlayer, the same on 27491293 and 27643583 (the
 # Fox's row is marked DNT-UNUSED there and no charm line names it); "Players can only be possessed by one Spirit at a time".
 # NOT read, an UNDERCOUNT: the beasts each Spirit sends now and then, and the Wolf's Armour Break.
+# PoB reads nothing of the Ox's Slowing Potency and the bridge stops on such a line (TRAIN193A, real PoB, 24 Dec: a CRASH of every build
+# with Pragmatism and Rite of Passage), so it is no mod: ox_slow_texts hands it to our own readers, through assumptions.charm_slow_texts.
+OX_SLOW = "1% reduced Slowing Potency of Debuffs on You"
 _FAST = (("1% increased Skill Speed", 10.0), ("1% increased Movement Speed", 5.0))
 SPIRITS: dict[str, tuple[tuple[str, float], ...]] = {
     "Owl": (("1% increased Energy Shield Recharge Rate", 25.0), ("1% increased Damage", 30.0),
@@ -1351,7 +1379,7 @@ SPIRITS: dict[str, tuple[tuple[str, float], ...]] = {
              ("1% increased Stun Buildup", 60.0), ("1% reduced Damage taken", 8.0)),
     "Boar": (("Gain 1% of Damage as Extra Physical Damage", 20.0), ("1% increased Magnitude of Bleeding you inflict", 50.0),
              ("1% reduced Damage taken", 8.0)),
-    "Ox": (("1% reduced Slowing Potency of Debuffs on You", 50.0), ("1% increased Elemental Ailment Threshold", 60.0),
+    "Ox": ((OX_SLOW, 50.0), ("1% increased Elemental Ailment Threshold", 60.0),
            ("1% increased Armour", 60.0), ("1% reduced Damage taken", 8.0)),
     "Wolf": _FAST,
     "Stag": (("+1% to all Maximum Elemental Resistances", 3.0), *_FAST, ("Gain 1% of Damage as Extra Lightning Damage", 20.0)),
@@ -1372,12 +1400,12 @@ def spirit_shares(timed: list[tuple[str | None, float]], always: bool) -> dict[s
     return {k: v / max(total, 1.0) for k, v in out.items() if v > 0}
 
 
-def possessed(build: Any, texts: list[str], forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) of the Spirits your charms put in you, each at its share of the time."""
+def possessed_by(build: Any, texts: list[str], forbidden=frozenset()) -> tuple[dict[str, float], bool, list[str]] | None:
+    """({Spirit: its share of the time}, whether a random one is always in you, how); None with no such line."""
     from builder.search import flasks, models
 
     if not rules10.on() or POSSESSED_ENTRY in forbidden or any(models.BOAR_LINE.match(str(t).strip()) for t in texts):
-        return [], []  # (Edyrn's Tusks holds the Boar all the time: parse15-spirit-of-the-boar-possessed)
+        return None  # (Edyrn's Tusks holds the Boar all the time: parse15-spirit-of-the-boar-possessed)
     always = any(POSSESSED_ALWAYS.match(str(t).strip()) for t in texts)
     worn = [o for slot in flasks.CHARM_SLOTS if (o := (getattr(build, "equipped", None) or {}).get(slot)) is not None]
     lines = [(o, m) for o in worn for t in (o.raw or "").splitlines() if (m := POSSESSED.match(t.strip()))]
@@ -1392,10 +1420,25 @@ def possessed(build: Any, texts: list[str], forbidden=frozenset()) -> tuple[list
                 continue
             timed.append((name, min(uses * float(m.group(2)), 1.0)))
             how.append(f"{option.name}: {uses:.3f} uses a second ({why}) x {float(m.group(2)):g} s")
-    if not always and not timed:
+    return (spirit_shares(timed, always), always, how) if always or timed else None
+
+
+def ox_slow_texts(build: Any, texts: list[str], forbidden=frozenset()) -> list[str]:
+    """The build's lines, with the Ox's Slowing Potency as a plain line at the Ox's share of the time (OX_SLOW)."""
+    found = possessed_by(build, texts, forbidden)
+    pct = dict(SPIRITS["Ox"])[OX_SLOW] * (found[0].get("Ox", 0.0) if found else 0.0)
+    return [*texts, OX_SLOW.replace("1%", f"{pct:.2f}%", 1)] if pct >= 0.01 else texts
+
+
+def possessed(build: Any, texts: list[str], forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the Spirits your charms put in you, each at its share of the time."""
+    from builder.search import models
+
+    found = possessed_by(build, texts, forbidden)
+    if found is None:
         return [], []
-    shares = spirit_shares(timed, always)
-    mods = [models.line(text, value * share) for name, share in shares.items() for text, value in SPIRITS[name]]
+    shares, always, how = found
+    mods = [models.line(text, value * share) for name, share in shares.items() for text, value in SPIRITS[name] if text != OX_SLOW]
     said = ", ".join(f"{k} {v:.0%}" for k, v in sorted(shares.items(), key=lambda kv: -kv[1])) or "never"
     beasts = "; ".join(f"the {k}: " + ", ".join(t.replace("1%", f"{v:g}%", 1) for t, v in SPIRITS[k]) for k in shares)
     return mods, [{
@@ -1536,7 +1579,9 @@ def snared(build: Any, main: Any, texts: list[str], stats: dict, press: dict, fo
             if hits > 0:
                 rate, names = rate + hits, [*names, f"{skill['name']} {hits:.2f} hits a second"]
     up = 1 - math.exp(-rate * SNARE_SECONDS)
-    more = SNARE_TAKEN * up / (1 + max(number(stats.get("CurrentShock")), 0.0) / 100)
+    # (asked for here: the stats a model is handed hold no CurrentShock, so a Shocked boss read as unshocked: an OVERCOUNT)
+    shock = stats.get("CurrentShock") if "CurrentShock" in stats else build.call("stats", fields=["CurrentShock"]).get("CurrentShock")
+    more = SNARE_TAKEN * up / (1 + max(number(shock), 0.0) / 100)
     mods = [models.raw_mod("Damage", "MORE", more, main.name, tag=SNARE_ENTRY, hit_only=True)] if more > 0 else []
     return mods, [{
         "label": f"Snared by your traps: {main.name}'s Melee hits*", "value": f"{more:.1f}% more", "confidence": "LOW",
@@ -1593,3 +1638,272 @@ def ktash_on_kill(level: int | None, up: float, stand: float, interval: float, s
                   f"{up * stand:.0%} of them inside the Covenant's time ({gain:,.1f} a second), and a Soul to each minion within it: "
                   f"{souls:.1f} held on average, {souls:.1f}% increased Skill Speed (up to 50, one lost every 0.5 s after 4 s "
                   "without a kill; LOW: kills taken as even; the 2% less damage a Soul takes off hits on your minions not counted)")
+
+
+# --- Monsters on Full Life, on a map (U105, found on Flicker Strike's alternate quality, U96) -----------------------------------------
+# "against enemies on Full Life" lines (the supports Ambush, First Blood, Heightened Accuracy II and Opening Move, the passives and
+# uniques conditions.ENEMY_FULL_LIFE_TEXT lists) and Opening Blow lines were read at the BOSS's window in map mode too: about 0, though
+# every monster of a pack is on Full Life for the first Hit it takes (an UNDERCOUNT). KeywordPopups OpeningBlow (27643583): a Hit on a
+# Normal monster at 65% of its Life or higher, a Magic one at 80%, a Rare at 90%, a Unique at 95%, before that Hit's damage.
+# - share = the part of the Hits a pack takes that find their monster on Full Life: one Hit a monster of the Life / (damage a Hit)
+#   it needs, by the pack's own mix (packs.mix) and Lives (missing4.mark_adds); an Opening Blow line counts the Hits down to its
+#   threshold. The box is then weighed as on a boss (weigh_uptimes).
+# - What the first Hit leaves on a monster (Opening Move's Daze, an Opening Blow's Freeze) helps the Hits after it: at most the rest
+#   of its Hits, and at most its own seconds of a pack's fight.
+# - LOW: your minions, side skills and ailments also take a monster off Full Life before your main skill reaches it.
+# - Intense Agony alone (more damage OVER TIME against a target on Full Life): its first tick ends Full Life, so 0 stays on a map.
+OPENING_LIFE = {"Normal": 0.65, "Magic": 0.80, "Rare": 0.90}
+FULL_LIFE_FIGHT = "_full_life_fight"  # stats key: s a map pack takes, set with a map's share (conditions)
+
+
+def full_life_hits(hit: float, shares: dict, lives: dict, wider: float | None = None) -> float:
+    """Share of a pack's Hits that find their monster on Full Life; with `wider` (the build's Opening Blow Threshold factor), that
+    find it above its Opening Blow threshold."""
+    taken = sum(shares[r] * lives[r] for r in shares)
+    if hit <= 0 or taken <= 0:
+        return 0.0
+    got = 0.0
+    for r, share in shares.items():
+        count = 1.0
+        if wider is not None:
+            count = math.floor(min((1 - OPENING_LIFE.get(r, 0.95)) * max(wider, 0.0), 1.0) * lives[r] / hit + 1e-9) + 1.0
+        got += share * min(count * hit, lives[r])
+    return min(got / taken, 1.0)
+
+
+def full_life_on_a_map(build: Any, opening: bool = False, wider: float = 1.0, only_over_time: bool = False
+                       ) -> tuple[float, str, float] | None:
+    """(share of the Hits on monsters on Full Life, how, s a pack takes) for a mapping build; None for a boss."""
+    from builder.search import missing4, packs
+    from builder.search.models import number
+
+    if not packs.is_mapping_build(build):
+        return None
+    field = missing4.mark_adds(build, {})  # (its "per_hit" is read from PoB: missing4.damage_a_hit)
+    fight = number(packs.kill_stats(build).get("_map_fight"))
+    if only_over_time:
+        return 0.0, "on a map: more damage over time against a target on Full Life ends with its first tick: 0", fight
+    hit = number(field.get("per_hit"))
+    if hit <= 0:
+        return 0.0, "on a map: no damage a Hit read yet: 0", fight
+    share = full_life_hits(hit, field["shares"], field["lives"], wider if opening else None)
+    lives = ", ".join(f"{r} {field['lives'][r]:,.0f}" for r in field["shares"] if field["shares"][r] > 0)
+    return share, (f"on a map each monster is {'above its Opening Blow threshold' if opening else 'on Full Life'} for its first "
+                   f"Hit{'s' if opening else ''}: {hit:,.0f} damage a Hit against their Life ({lives}): {share:.0%} of a pack's Hits "
+                   "(LOW: what else you have that hurts them first isn't taken off)"), fight
+
+
+def after_the_first_hit(share: float, seconds: float, fight: float) -> float:
+    """Share of a pack's Hits helped by what the first Hit on each monster leaves for `seconds`."""
+    if seconds <= 0:
+        return 0.0
+    return min(1.0 - min(max(share, 0.0), 1.0), seconds / fight if fight > 0 else 1.0)
+
+
+# --- Alternate qualities nothing read (U96) ----------------------------------------------------------------------------------------------
+# Gemling Legionnaire's Advanced Thaumaturgy ("Gem Quality grants Socketed Skills an additional effect"): 13 of 1.0.1's 338 alternate
+# quality stats went through no PoB map and no reader of ours (scratch/missing4/out/altq.py). The bridge's levelStats hold a gem's
+# alternate stat exactly while that node is on, so each is read from there (values at quality 20):
+# - Flicker Strike, 30% more Damage with Hits against enemies on Full Life: engine/data10_patch.lua maps it on PoB's own condition;
+#   its share is full_life_on_a_map's on a map, the boss's Full Life window (its Energy Shield) on a boss.
+# - Fire Trap, 30% of damage gained as Chaos against targets Engulfed in Darkness: at the share the target is Engulfed.
+# - Ancestral Warrior Totem, 6% increased Attack Speed a Summoned Totem for its Attacks (models.ancestral_warrior_idle_model).
+# - Molten Forge, 25% more of its Physical as extra Fire while the Anvil is Ignited (r10_gemr1's Anvil).
+# - Haemorrhage, 20% more Ruptured a Hit (preview/rupture.rupture_limit).
+# - Grim Bargain, 20% increased Critical Hit Chance while not at maximum Darkness: the share of an Ambush cycle below it
+#   (preview/stealth); without Ambushes the Darkness its own Critical Hits bring fills up and stays, so 0 there.
+# - Viper's Bite, 30% chance of a second serpent on a DIFFERENT target at least 2 m away: map packs; 0 on a lone boss.
+# - Pestilent Volley, +0.6 m to an explosion on a Poisoned target. Its own +1 m there (every gem level) was read by nothing either
+#   (an UNDERCOUNT on packs): both now, at the share of the pack that is Poisoned.
+# - Detonate, 10% more damage for the Traps it triggers; its own up to 30% more area for them (by level) was unread too: counted with
+#   Calculated Traps, whose traps wait for a Detonator (other traps go off when an enemy comes near: not counted, said).
+# Read as 0, with the reason: Concussive Trap's 1 more stored use (its throws a second are its cooldown's; one more use is stored, not
+# recovered faster). Not here: Eclipse's two (its model is missing-2's, U14: its grace and drain are to read levelStats at the merge),
+# Blood Reservoir's 20% more stored from Leech (a Blood Mage's own skill; that a build can hold both nodes is UNVERIFIED).
+ALT_ENTRY = "model-missing6-alternate-qualities"
+FLICKER, FLICKER_ALT = "Flicker Strike", "active_skill_damage_+%_final_against_enemies_on_full_life"
+FIRE_TRAP, FIRE_TRAP_ALT = "Fire Trap", "active_skill_base_all_damage_%_to_gain_as_chaos_vs_engulfed_enemies"
+AWT_ALT = "totems_attack_speed_+%_per_active_totem"
+ANVIL_ALT, ANVIL_BASE = "anvil_physical_damage_%_as_fire_if_ignited", 50.0
+GRIM_ALT = "skill_buff_grants_critical_strike_chance_+%_while_not_at_maximum_darkness"
+GRIM_CONSUME = "skill_buff_grants_skills_count_as_consuming_darkness_amount_+%"
+VIPER_ALT = "viper_bite_%_chance_to_summon_additional_snake"
+VOLLEY, VOLLEY_POISONED = "Pestilent Volley", "pestilent_volley_explosion_radius_+_if_target_poisoned"
+DETONATE, CALCULATED = "Detonate", "Calculated Traps"
+DETONATE_DAMAGE, DETONATE_AREA = "machinations_damage_+%_final", "machinations_area_of_effect_+%_final"
+
+
+def own_stat(build: Any, name: str, stat: str) -> float:
+    """The build's own value of one skill's `stat` (its alternate quality in it only while the node is on); 0 without the skill."""
+    from builder.search.models import number
+
+    try:
+        rows = build.call("activeSkills", levelStats=[name])["skills"]
+    except Exception:  # noqa: BLE001 (a stand-in build)
+        return 0.0
+    return max((number((r.get("levelStats") or {}).get(stat)) for r in rows if r.get("name") == name and not r.get("disabled")),
+               default=0.0)
+
+
+def anvil_alternate(anvil: dict) -> float:
+    """More % of the Shockwave's Physical as extra Fire on an Ignited Anvil than the skill's own 50."""
+    from builder.search.models import number
+
+    return max(number((anvil.get("levelStats") or {}).get(ANVIL_ALT)) - ANVIL_BASE, 0.0)
+
+
+def below_maximum(gained: float, most: float) -> float:
+    """Share of an Ambush cycle spent below maximum Darkness when it brings `gained` evenly and the Ambush spends it all."""
+    return 1.0 if gained <= most or gained <= 0 else max(most, 0.0) / gained
+
+
+def grim_crit(build: Any, main_name: str, gained: float, most: float) -> list[dict]:
+    """Grim Bargain's alternate quality on an Ambushing build's main skill."""
+    from builder.search import models
+
+    each = own_stat(build, "Grim Bargain", GRIM_ALT)
+    return [models.raw_mod("CritChance", "INC", each * below_maximum(gained, most), main_name, tag=ALT_ENTRY)] if each > 0 else []
+
+
+def volley_targets(radius: float, wider: float, poisoned: float, projectiles: float) -> float:
+    """More monsters of a pack a use reaches when the explosions on Poisoned ones are `wider` m larger (metres)."""
+    from builder.search import objective
+
+    room = objective.PACK_RADIUS / 10
+    more = min((radius + wider) / room, 1.0) ** 2 - min(radius / room, 1.0) ** 2
+    return max(projectiles, 1.0) * (objective.PACK_SIZE - 1) * max(more, 0.0) * min(max(poisoned, 0.0), 1.0)
+
+
+def alternates(build: Any, main: Any, stats: dict, engulfed: tuple | None, groups: list[dict], forbidden=frozenset()
+               ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Fire Trap's, Pestilent Volley's and Detonate's rows of the list above, for the main skill."""
+    from builder.search import models, packs
+    from builder.search.models import number
+
+    if main is None or not rules10.on() or ALT_ENTRY in forbidden:
+        return [], []
+    mods, notes = [], []
+    if main.name == FIRE_TRAP and (gain := own_stat(build, FIRE_TRAP, FIRE_TRAP_ALT)) > 0:
+        share = min(max(number((engulfed or (0.0,))[0]), 0.0), 1.0)
+        if share > 0:
+            mods.append(models.raw_mod("DamageGainAsChaos", "BASE", gain * share, main.name, tag=ALT_ENTRY))
+        notes.append({"label": "Fire Trap: extra Chaos damage on Engulfed targets (alternate quality)*",
+                      "value": f"{gain * share:.1f}%", "confidence": "LOW-MEDIUM", "entry": ALT_ENTRY,
+                      "basis": (f"{gain:g}% of its damage gained as Chaos while the target is Engulfed in Darkness: {share:.0%} of the "
+                                f"fight ({(engulfed or (0, 'nothing of the build Engulfs it'))[1] or 'nothing of the build Engulfs it'})"),
+                      "play": f"Engulf the target in Darkness before its Fire Traps go off: {gain:g}% more as Chaos then, 0 otherwise"})
+    if main.name == VOLLEY and packs.is_mapping_build(build) and (wider := own_stat(build, VOLLEY, VOLLEY_POISONED) / 10) > 0:
+        poisoned = number((getattr(build, "ailment_uptimes", None) or {}).get("Poisoned"))
+        extra = volley_targets(number(stats.get("AreaOfEffectRadius")) / 10, wider, poisoned, number(stats.get("ProjectileCount")))
+        notes.append({"label": "Pestilent Volley: wider explosions on Poisoned monsters*", "value": f"+{extra:.1f} monsters a use",
+                      "confidence": "LOW", "entry": ALT_ENTRY, PACK_TARGETS: extra,
+                      "basis": (f"a knife in a Poisoned target explodes {wider:g} m wider (its knives can't Poison: your other skills "
+                                f"do, {poisoned:.0%} of the time); 0 on a lone boss, which one explosion hits anyway"),
+                      "play": "Poison the pack with another skill first, then fire the volley into it: wider blasts; without Poison: 0"})
+    if packs.is_mapping_build(build):
+        notes += pack_alternates(build, main, groups)
+    held = {x.get("name") for g in groups if g.get("enabled") is not False for x in g.get("gems") or [] if x.get("enabled", True)}
+    own = next(({x.get("name") for x in g.get("gems") or [] if x.get("enabled", True)} for g in groups
+                if g.get("index") == getattr(main, "group", None)), set())
+    if DETONATE in held and CALCULATED in own:
+        damage, area = own_stat(build, DETONATE, DETONATE_DAMAGE), own_stat(build, DETONATE, DETONATE_AREA)
+        if damage > 0:
+            mods.append(models.raw_mod("Damage", "MORE", damage, main.name, tag=ALT_ENTRY))
+        if area > 0:
+            mods.append(models.raw_mod("AreaOfEffect", "MORE", area, main.name, tag=ALT_ENTRY))
+        if damage > 0 or area > 0:
+            notes.append({"label": "Detonate: the Traps it triggers*", "value": f"{area:g}% more area, {damage:g}% more damage",
+                          "confidence": "LOW", "entry": ALT_ENTRY,
+                          "basis": (f"{main.name}'s traps wait for a Detonator ({CALCULATED}); the ones Detonate triggers get its {area:g}% "
+                                    f"more area (its level) and {damage:g}% more damage (alternate quality). LOW: every trap as triggered "
+                                    "by Detonate, not another Detonator"),
+                          "play": "Place the traps, then Detonate them. Set off by another Detonator: neither bonus"})
+    return mods, notes
+
+
+# (U96, the second half) The 82 alternate qualities our code NAMES, each checked for a reader of the skill's own value: 54 read it
+# (COVU4, COVU5 and COV76's sweep and later models), Conductivity's and the other Curses' through curse_alt_delays. Typed at the plain
+# number before, read now: Ball Lightning's, Fireball's and Frostbolt's 10% chance of 8 more projectiles in a circle (packs; 0 on a
+# lone boss, R32-2), Tempest Flurry's 2 more targets for its Final Strike (packs), Thrashing Vines' 20% more while Overgrown, Sunder's
+# 10% stronger Sundered Armour, Sand Scour's and Gladiator's Prowess' 4th Sand Disk, Electrocution Trap's and Weaver Trap's Rearm
+# chance, Ghost Dance's 4th Shroud, Jagged Edge's 4 s, Scrap Collector's 15%, Shock and Awe's Glory, a second Tornado, a hired
+# companion's Life. Left, each with its reason: Blink's and Shield Charge's distance (no damage read from it), Entangle's 4 Fissures
+# (its ledger entry: a boss holds 3 vines whatever the Fissures), Contingency Plan's 2 Trap Limit (no reader of a Trap Limit there),
+# Tornado Shot's 2 (tornado_copy_model prices each vortex by itself), Spearfield's 20 spears (a use makes fewer than its 70: read only
+# as the low side of Delayed Reaction), Frozen Locus' second crystal (read for a side one), Blade Vortex's 30% (only past one Impale an
+# Extraction, which its model doesn't count: the older gap), the Demon Magus' 10% cheaper spells (its costs are an older gap).
+NOVA_ALT, NOVA_ALT_SKILLS = "spell_skill_%_chance_to_fire_8_additional_projectiles_in_nova", ("Ball Lightning", "Fireball", "Frostbolt")
+FLURRY, FLURRY_ALT = "Tempest Flurry", "final_strike_number_of_spirit_strikes"
+WET_ALT, DISK_ALT = "plant_skill_damage_+%_final_when_wet", "sand_disk_base_number_of_disks_to_create"
+SUNDER_ALT, SHARD_MS = "sunder_armor_break_extra_magnitude", "skill_buff_grants_jagged_edge_base_buff_duration_ms"
+SCRAP_ALT = "surpassing_chance_%_to_gain_x_scrap_part_remnants_on_grenade_or_trap_detonation"
+AWE_GLORY = "active_skill_hundred_times_generates_glory_per_shock"
+
+
+def wet_more(build: Any) -> dict[str, float]:
+    """{plant skill: its own % more damage while Overgrown} of the build's plant skills."""
+    from builder.search import models
+
+    held = {x.get("name") for g in build.groups() or [] for x in g.get("gems") or []} & set(models.OVERGROWN_MORE)
+    return {name: own_stat(build, name, WET_ALT) for name in sorted(held)}
+
+
+def more_disks(build: Any, name: str) -> float:
+    """Sand Disks a Frenzy use of `name` makes past mechr1.FRENZY_DISKS' count."""
+    from builder.search import mechr1
+
+    base = mechr1.FRENZY_DISKS.get(name, (0.0,))[0]
+    return max(own_stat(build, name, DISK_ALT) - base, 0.0) if base else 0.0
+
+
+def final_strike_share(sets: list[dict], name: str = FLURRY) -> float:
+    """The Final Strike's share of one combo's damage, from the bridge's setRates."""
+    from builder.search import models
+    from builder.search.models import number
+
+    steps = models.COMBO_SEQUENCES.get(name) or ()
+    use = {s.get("label"): number(s.get("TotalDPS")) / number(s.get("Speed")) for s in sets or () if number(s.get("Speed")) > 0}
+    whole = sum(use.get(label, 0.0) * models.COMBO_STRIKES.get((name, label), 1) for label in steps)
+    return use.get(steps[-1], 0.0) / whole if steps and whole > 0 else 0.0
+
+
+def pack_alternates(build: Any, main: Any, groups: list[dict]) -> list[dict]:
+    """Notes of the alternate qualities that reach more of a map pack: the circle of 8 projectiles, the Final Strike's targets."""
+    if main.name in NOVA_ALT_SKILLS and (chance := own_stat(build, main.name, NOVA_ALT) / 100) > 0:
+        extra = 8 * chance * NOVA_FACING
+        return [{"label": f"{main.name}: 8 more projectiles in a circle (alternate quality)*", "value": f"+{extra:.2f} projectiles a cast",
+                 "confidence": "LOW", "entry": ALT_ENTRY, PACK_PROJECTILES: extra,
+                 "basis": (f"{chance:.0%} of the casts fire 8 more in a circle; {NOVA_FACING:.0%} of them go into the pack; 0 on a lone "
+                           "boss, which a circle misses")}]
+    if main.name == FLURRY and (targets := own_stat(build, FLURRY, FLURRY_ALT)) > 0:
+        group = next((g for g in groups if g.get("index") == getattr(main, "group", None)), None) or {}
+        share = final_strike_share(build.call("setRates", index=group.get("index"), active=group.get("mainActiveSkill") or 1).get("sets"))
+        return [{"label": f"{FLURRY}: its Final Strike's {targets:g} more targets (alternate quality)*",
+                 "value": f"+{targets * share:.2f} monsters a use", "confidence": "LOW", "entry": ALT_ENTRY, PACK_TARGETS: targets * share,
+                 "basis": f"the Final Strike is {share:.0%} of a combo's damage; {targets:g} more nearby monsters take it; 0 on a lone boss"}]
+    return []
+
+
+# --- What the real run found on this branch (TRAIN193A, 24 Dec) --------------------------------------------------------------------------
+LEAST_TIME = 0.005  # (a main skill with less of your time than this isn't cast)
+
+
+def own_time(build: Any, main: Any) -> float:
+    """The share of your time the main skill gets beside the pressed ones (assumptions.main_time_share); 1 where nothing reads it."""
+    from builder.search import assumptions
+
+    try:
+        return min(max(assumptions.main_time_share(build, main), 0.0), 1.0)
+    except (AttributeError, TypeError, KeyError):  # (a stand-in build)
+        return 1.0
+
+
+def pack_in_presence(presence: float) -> tuple[float, str]:
+    """(the share of a map pack inside your Presence of `presence` metres, how): you stand in the pack, as every one comes to you.
+    No distance to a pack is modelled (checked: packs.py, missing4.py, this file), so a build that shoots packs from afar reads too
+    high (LOW)."""
+    from builder.search import objective
+
+    room = objective.PACK_RADIUS / 10
+    share = min(max(presence, 0.0) / room, 1.0) ** 2
+    return share, f"your {presence:.1f} m Presence over a pack {room:g} m round that you stand in: LOW"

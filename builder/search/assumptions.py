@@ -2365,12 +2365,13 @@ def charm_stats(build: Build) -> dict:
     return {"_charm_charges": sum(rate * used for rate, used in uses), "_charm_uses": uses, "_charm_basis": basis}
 
 
-def charm_slow_texts(build: Build, texts: list[str]) -> tuple[list[str], str]:
+def charm_slow_texts(build: Build, texts: list[str], forbidden=frozenset()) -> tuple[list[str], str]:
     """(MECHC95: recovery.CHARM_SLOW_POTENCY's note) (the build's lines with "... Slowing Potency of Debuffs on You if you've
     used a Charm Recently" scaled by the share of the fight with a charm used in the past 4 s, how); unchanged without
-    such a line."""
+    such a line. (MISSING6) The Spirit of the Ox's own Slowing Potency joins them at its share of the time."""
     from builder.search import flasks
 
+    texts = missing6.ox_slow_texts(build, texts, forbidden)
     if any(r10_models10.TOTEM_SLOW_POTENCY.match(t.strip()) for t in texts):  # (R10 MODEL10: "... while you have a Totem")
         have, have_how = r10_models10.have_totem_share(build)
         texts = r10_models10.totem_slow_texts(texts, have)
@@ -8323,7 +8324,8 @@ def placed_skills(build: Build, main: models.Skill | None, stats: dict) -> tuple
                 radius = (radius or models.PLACED_SKILLS[name][0]) * gs_scale
                 placed_notes.append(gemr3_gs.growing_storm_note(name, *gs, gs_life, gs_scale, "mean"))
             factor, notes = models.placed_skill_model(name, uses, models.number(prow.get("duration")), radius,
-                                                      placed_boss, how, main=own_main)
+                                                      placed_boss, how, main=own_main,
+                                                      limit=models.number(prow.get("instanceLimit")) or 1.0)
             placed_notes += notes
             if abs(factor - 1.0) <= 1e-9:
                 continue
@@ -10910,6 +10912,7 @@ class Assumptions:
         stats = {**stats, "_minion_lives": build.minion_lives, "_minion_regens": build.minion_regens,
                  "_curse_durations": build.curse_durations,
                  "_bloom_overgrow": build.bloom_overgrow,  # (R10 MECHBB1: line 901)
+                 "_overgrown_more": missing6.wet_more(build),  # (MISSING6, U96: Thrashing Vines' alternate quality)
                  "_curse_delays": build.curse_delays, "_curse_radii": build.curse_radii,
                  "_curse_level_caps": build.curse_level_caps, "_boss_level": build.curse_boss_level,
                  models.MINION_DEATHLESS_STAT: build.minion_deathless,
@@ -11055,7 +11058,8 @@ class Assumptions:
         mods, notes = mods + dex_mods, notes + dex_notes
         sunder_share, sunder_how = self.sunder_share(  # (MECH97: Sundered Armour, R39-16; MECH133: its stint)
             main, models.number(stats.get("Speed")))
-        sunder_mods_, sunder_notes = models.sundered_mods(sunder_share, sunder_how)
+        sunder_mods_, sunder_notes = models.sundered_mods(
+            sunder_share, sunder_how, missing6.own_stat(build, models.SUNDER, missing6.SUNDER_ALT) if sunder_share > 0 else 0.0)
         mods, notes = mods + sunder_mods_, notes + sunder_notes
         over_mods, over_notes = models.overbreak_mods(getattr(build, "overbreak", None))  # (MECH134: below 0)
         mods, notes = mods + over_mods, notes + over_notes
@@ -11542,7 +11546,8 @@ class Assumptions:
                     except Exception:  # (a stand-in build without the reads: none)
                         continue
                     if mr35sd_name in mechr1.FRENZY_DISKS:
-                        mr35sd_frenzy[mr35sd_name] = conditions_mod.charges_reaching(build, "Frenzy", mr35sd_name)[:2]
+                        mr35sd_frenzy[mr35sd_name] = (*conditions_mod.charges_reaching(build, "Frenzy", mr35sd_name)[:2],
+                                                      missing6.more_disks(build, mr35sd_name))
                     mr35sd_sides.append((mr35sd_name, mr35sd_u, mr35sd_sets))
                 if mr35sd_sides:
                     mr1w_disks = mr1w_disks + mechr1.side_disk_blade_sources(
@@ -12177,7 +12182,7 @@ class Assumptions:
         if any(recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts):  # (MECHC35: Ab Aeterno's own Slow)
             reliant = any(s.name == "Cast on Dodge" for s in found) or (not no_rolls_chosen(build) and any(  # (MECHR43)
                 ROLL_RELIANT.search(t) and not recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts))
-            slow, slow_how = recovery_mod.overencumbrance_slow(charm_slow_texts(build, texts)[0], reliant)  # (MECHC95)
+            slow, slow_how = recovery_mod.overencumbrance_slow(charm_slow_texts(build, texts, forbidden)[0], reliant)  # (MECHC95)
             if slow > 0:
                 hand_mods = hand_mods + [models.raw_mod("ActionSpeed", "INC", -slow, tag="Overencumbrance")]
             hand_notes = hand_notes + [{
@@ -13188,7 +13193,7 @@ class Assumptions:
                          if m.get("tag") == "BossShock" and m.get("name") == "DamageTaken")
         own = sum(number(m.get("value")) for m in self.mods or []
                   if m.get("tag") == "BossChill" and m.get("name") == "ActionSpeed")
-        chill_texts, charm_slow_how = charm_slow_texts(build, texts)  # (MECHC95: recovery.CHARM_SLOW_POTENCY)
+        chill_texts, charm_slow_how = charm_slow_texts(build, texts, forbidden)  # (MECHC95: recovery.CHARM_SLOW_POTENCY)
         if any(boss_hits.REMOVE_CHILL_ON_MANA_FLASK.match(t.strip()) for t in texts):  # (MECHD34: Deep Chalice)
             chill_seen = {**chill_seen, boss_hits.CHILL_REMOVAL_KEY: mana_flask_uses(build)}
         inc, frozen, chill_rows = boss_hits.chill_and_freeze_on_you(
@@ -15550,7 +15555,8 @@ class Assumptions:
                         f"side skills before it over its {mr27ss_u:.2f} uses/s ({mr27ss_how or 'no entry source'})",
                         # (MECHR30: a side Worldcutter's storm at its own Skill Effect Duration, PoB's durationMod)
                         number((mr27ss_rows[0] if mr27ss_rows else {}).get("durationMod")) or 1.0,
-                        mechr1.side_disk_path(mr27ss_skill, r10_models10.build_lines(build), self.spread_boss_radius()))
+                        mechr1.side_disk_path(mr27ss_skill, r10_models10.build_lines(build), self.spread_boss_radius()),
+                        more_disks=missing6.more_disks(build, mr27ss_skill))  # (MISSING6, U96: Sand Scour's 4th disk)
                     if mr27ss_note:
                         hand_mods = hand_mods + mr27ss_mods
                         hand_notes = hand_notes + [mr27ss_note]
@@ -15674,10 +15680,12 @@ class Assumptions:
             mr4fv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             mr7fv_lines = r10_models10.build_lines(build)
             mr7fv_path = mechr1.disk_path_model(main.name, mr7fv_lines, self.spread_boss_radius())
+            mr4fv_disks = missing6.more_disks(build, main.name)  # (MISSING6, U96: its alternate quality)
             mr4fv_mods, mr4fv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr4fv_sets, mr4fv_shares,
                 f"Frenzy Charges reaching it {mr4fv_f:.3f}/s ({mr4fv_fh or 'none'}) for its {mr4fv_u:.2f} uses/s: "
-                f"{mr4fv_shares['frenzy']:.0%} of its uses fire 3 Sand Disks", path=mr7fv_path)
+                f"{mr4fv_shares['frenzy']:.0%} of its uses fire {3 + mr4fv_disks:g} Sand Disks", path=mr7fv_path,
+                more_disks=mr4fv_disks)
             hand_mods, hand_notes = hand_mods + mr4fv_mods, hand_notes + mr4fv_notes
         if main is not None and group and main.name in (models.SHATTERING_PALM, models.SHATTERING_PALM_EXPLOSION):
             # (GEM49: Shattering Palm's explosion only from a shattered coat, models.shattering_palm_model)
@@ -18192,6 +18200,10 @@ class Assumptions:
             rupture_mods, rupture_notes = rupture_model(build, main)
             hand_mods, hand_notes = hand_mods + rupture_mods, hand_notes + rupture_notes + (
                 [] if parse8_lines.has_flame_lines(texts) else flame_note(build))  # (PARSE8: the Flames are counted)
+            alt_mods, alt_notes = missing6.alternates(  # (MISSING6, U96: Fire Trap, Pestilent Volley, Detonate)
+                build, main, build.call("stats", fields=["AreaOfEffectRadius", "ProjectileCount"]),
+                getattr(build, "engulf_up", None), build.groups(), forbidden)
+            hand_mods, hand_notes = hand_mods + alt_mods, hand_notes + alt_notes
             from builder.preview import knives  # (PREVIEW4, the same loan: several knives of a use on the boss)
 
             knife_stats = {**build.call("stats", fields=knives.FIELDS),
@@ -21205,6 +21217,7 @@ class Assumptions:
             models.IRON_WARD, models.FEROCIOUS_ROAR, models.SUMMON_WOLF, models.RAPID_SHOT, models.APOCALYPSE,
             KALGUUR, models.TAWHOA, models.ARCTIC_HOWL, models.ETERNAL_MARCH, BREACH, *models.gem_stat_skills(),
             "Spear of Solaris",  # (MECHC65: its quality's Glory retain, models.GLORY_RETAIN_STAT)
+            "Shock and Awe",  # (MISSING6, U96: its own Glory a Shock)
             "Hammer of the Gods", "Walking Calamity",  # (COV76: their alternate quality's Glory keep, models.ALT_KEEP_GLORY)
             *models.curse_gem_names(getattr(getattr(self.build, "ctx", None), "gems", None))],  # (MECH100: each curse's level cap)
             supportStats=[*models.gem_stat_support_stats(), models.TOTEM_ONE_STAT, models.FLAME_PILLAR_STAT,
@@ -23653,15 +23666,18 @@ class Assumptions:
             presence = number(seen.get("PresenceRadius")) / 10
             metres = number(build.call("getConfig")["input"].get("enemyDistance")) / 10
             reach = max(presence - metres, 0.0)
-            _, near, near_how = bosses.adds_near(boss, reach) if reach > 0 else (0.0, 0.0, "the boss stands at your "
-                                                                                      "Presence's edge: 0")
-            if m4_map is not None and reach > 0:  # (MISSING4: every pack comes to where you stand, none at the boss's spot)
-                near, near_how = 1.0, "a map's monsters die where you fight them (LOW)"
-            deaths = number((getattr(build, "kills", None) or (0.0,))[0]) * near
+            killed = number((getattr(build, "kills", None) or (0.0,))[0])
+            if m4_map is not None:  # (MISSING4, MISSING6: your Presence alone, never the boss's distance: missing6.pack_in_presence)
+                near, near_how = missing6.pack_in_presence(presence)
+                where = f"kills/s x {near:.0%} of them in it ({near_how})"
+            else:
+                _, near, near_how = bosses.adds_near(boss, reach) if reach > 0 else (0.0, 0.0, "the boss stands at your "
+                                                                                          "Presence's edge: 0")
+                where = (f"add kills/s x {near:.0%} of them within {reach:.1f} m of the boss (your {presence:.1f} m "
+                         f"Presence less your {metres:.1f} m to it; {near_how})")
+            deaths = killed * near
             always += deaths
-            parts.append(f"Soul Eater eats the souls of enemies dying in your Presence: your {number((getattr(build, 'kills', None) or (0.0,))[0]):.3f} "
-                         f"add kills/s x {near:.0%} of them within {reach:.1f} m of the boss (your {presence:.1f} m "
-                         f"Presence less your {metres:.1f} m to it; {near_how}) = {deaths:.3f}/s")
+            parts.append(f"Soul Eater eats the souls of enemies dying in your Presence: your {killed:.3f} {where} = {deaths:.3f}/s")
         share, how = 0.0, ""
         if weak:
             reader = getattr(conditions_mod, "open_weakness_up", None)

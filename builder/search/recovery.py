@@ -2533,36 +2533,38 @@ GHOST_REGEN_STAT = "skill_base_ghost_dance_grants_%_evasion_as_es_regeneration_p
 GHOST_STOCK = 3
 
 
-def ghost_dance_share(interval: float, hits: float, recently: float = 4.0, runs_on: bool = False) -> float:
+def ghost_dance_share(interval: float, hits: float, recently: float = 4.0, runs_on: bool = False,
+                      most: int = GHOST_STOCK) -> float:
     """Share of the fight you've lost a Ghost Shroud in the past `recently` s: a Shroud every `interval` s (at most
     GHOST_STOCK held), landed hits `hits` a second (GHOST_STOCK's note: the timer paused at the maximum; `runs_on`, the
     row: it keeps running)."""
     if interval <= 0 or hits <= 0:
         return 0.0
-    return _ghost_cover(round(interval, 3), round(hits, 4), recently, runs_on=runs_on)
+    return _ghost_cover(round(interval, 3), round(hits, 4), recently, runs_on=runs_on, most=most)
 
 
 @functools.lru_cache(maxsize=512)
-def _ghost_cover(interval: float, hits: float, recently: float, shrouds: int = 3000, runs_on: bool = False) -> float:
+def _ghost_cover(interval: float, hits: float, recently: float, shrouds: int = 3000, runs_on: bool = False,
+                 most: int = GHOST_STOCK) -> float:
     import random
 
     rng = random.Random(61)
     warm = 20 * interval
     end = warm + shrouds * interval
-    stock, due, t, covered, last_end = GHOST_STOCK, (interval if runs_on else math.inf), 0.0, 0.0, warm
+    stock, due, t, covered, last_end = most, (interval if runs_on else math.inf), 0.0, 0.0, warm
     while True:
         t += rng.expovariate(hits)
         if t >= end:
             break
         while due <= t:  # (the Shrouds made by now)
-            stock = min(GHOST_STOCK, stock + 1)
-            if stock >= GHOST_STOCK and not runs_on:
+            stock = min(most, stock + 1)
+            if stock >= most and not runs_on:
                 due = math.inf  # (paused at the maximum)
             else:
                 due += interval
         if stock <= 0:
             continue
-        if stock >= GHOST_STOCK and not runs_on:
+        if stock >= most and not runs_on:
             due = t + interval  # (the timer starts again on the first loss from full)
         stock -= 1
         if t + recently > warm:
@@ -2580,12 +2582,13 @@ def ghost_dance_income(income: Income, level_stats: dict, evasion: float, hits: 
     Cooldown Recovery Rate multiplier (1 = none)."""
     interval = _num(level_stats.get(GHOST_INTERVAL_STAT)) / 1000 / (recovery_rate if recovery_rate > 0 else 1.0)
     pct = _num(level_stats.get(GHOST_REGEN_STAT)) / 60 or 2.0
-    share = ghost_dance_share(interval, hits)
-    on = ghost_dance_share(interval, hits, runs_on=True)  # (MECHC62, R60-3: the row)
+    most = int(_num(level_stats.get("ghost_dance_max_stacks"))) or GHOST_STOCK  # (MISSING6, U96: its alternate quality, 4)
+    share = ghost_dance_share(interval, hits, most=most)
+    on = ghost_dance_share(interval, hits, runs_on=True, most=most)  # (MECHC62, R60-3: the row)
     income.add("EnergyShieldGhostDanceRegen", pct / 100 * max(evasion, 0.0) * share,
                f"Ghost Dance: {pct:g}% of {evasion:,.0f} Evasion as Energy Shield a second while a Shroud was lost in the "
                f"past 4 s, {share:.0%} of the fight (a Shroud every {interval:.1f} s, the timer taken to pause at "
-               f"{GHOST_STOCK} Shrouds, UNVERIFIED; {hits_how}; MEDIUM; row, the timer running on at {GHOST_STOCK}: "
+               f"{most} Shrouds, UNVERIFIED; {hits_how}; MEDIUM; row, the timer running on at {most}: "
                f"{on:.1%} of the fight, {pct / 100 * max(evasion, 0.0) * on:,.1f}/s)")
 
 
