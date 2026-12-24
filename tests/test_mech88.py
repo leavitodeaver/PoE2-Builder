@@ -125,6 +125,99 @@ def test_a_zero_use_skills_ailment_leaves_pobs_best_ailment_row():
     assert models.zero_use_ailment_scales(rows, set(), rates) == ({}, [])
 
 
+def test_a_seldom_used_skills_ailment_is_up_only_while_its_uses_keep_it_up():
+    """(TRAIN193A, real PoB 27643583, an OVERCOUNT) Bloodhound's Mark's Blood Explosion: PoB counts one a second, the build sets one
+    off each 239.5 s, and its 5 s Ignite still burned all fight."""
+    best = [{"name": "Best Ignite DPS", "dps": 26_000.0, "source": "Blood Explosion"}]
+    own = {"Blood Explosion": {"name": "Blood Explosion", "stackPotential": {"Ignite": 5.0}}}
+    rows = [{"name": "Rake", "IgniteDPS": 10_000.0, "stackPotential": {"Ignite": 2.0}}, {"name": "Bloodhound's Mark"}]
+    key = "Best Ignite DPS from Blood Explosion"
+
+    def total(uses, others=rows, taken=None):
+        return 26_000 * models.part_use_ailment_scales(best, {"Blood Explosion": uses}, own, others, taken)[0].get(key, 1.0)
+
+    assert total(0.004) == pytest.approx(0.02 * 26_000 + 0.98 * 10_000)  # (up 2% of the fight, Rake's Ignite the rest)
+    assert total(0.004, []) == pytest.approx(520)  # (nothing else Ignites)
+    assert total(0.0) == pytest.approx(10_000)
+    assert total(0.3) == 26_000  # (5 s each 3.3 s: up all fight, as PoB has it)
+    # the next best at its own share: Rake pressed so seldom that its Ignite is up half the time
+    assert total(0.004, taken={"Rake": 0.25}) == pytest.approx(520 + 0.98 * 5_000)
+    # a pressed skill's row, already scaled by press_model, takes the model's part on top; a row its own model set stays
+    assert total(0.1, [], {"Blood Explosion": 0.5, key: 1.0}) == pytest.approx(0.25 * 26_000)
+    assert models.part_use_ailment_scales(best, {"Blood Explosion": 0.1}, own, [], {key: 0.123}) == ({}, [])
+    # one whose stacks PoB doesn't give stays whole, and says so; an unnamed source isn't touched
+    scales, notes = models.part_use_ailment_scales(best, {"Blood Explosion": 0.1}, {}, rows)
+    assert scales == {} and "OVERCOUNT kept" in notes[0]["basis"]
+    assert models.part_use_ailment_scales(best, {"Spark": 0.1}, own, rows) == ({}, [])
+
+
+def test_the_next_best_never_lifts_a_seldom_used_skills_row():
+    best = [{"name": "Best Poison DPS", "dps": 1_000.0, "source": "Gas"}]
+    own = {"Gas": {"name": "Gas", "stackPotential": {"Poison": 0.5}}}
+    rows = [{"name": "Rake", "PoisonDPS": 990.0, "stackPotential": {"Poison": 1.0}}]
+    assert models.part_use_ailment_scales(best, {"Gas": 0.9}, own, rows) == ({}, [])
+
+
+def test_part_use_ailments_reads_the_scales_and_a_notes_own_share(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    asked, hit = [], [500.0, True, 1.0]  # (its own DPS row, triggered, PoB's rate)
+
+    class Build:
+        def __init__(self, entry):
+            self.objective = SimpleNamespace(full=True, entry_scales=entry, press_scales={}, main_entry="Rake")
+
+        def call(self, what, **kw):
+            if what == "stats":
+                return {"SkillDPS": [{"name": "Best Ignite DPS", "dps": 26_000.0, "source": "Blood Explosion"},
+                                     {"name": "Blood Explosion", "dps": hit[0]}]}
+            if what == "activeSkills":
+                return {"skills": [{"name": "Blood Explosion", "triggered": hit[1]}]}
+            asked.append(kw)
+            if "actives" in kw:
+                return {"rates": [{"name": "Blood Explosion", "speed": hit[2], "stackPotential": {"Ignite": 5.0}}]}
+            return {"rates": [{"name": "Rake", "IgniteDPS": 10_000.0, "stackPotential": {"Ignite": 2.0}}]}
+
+        def groups(self):
+            return [{"index": 1, "fullDPS": True, "skills": [{"name": "Rake"}]},
+                    {"index": 2, "fullDPS": True, "skills": [{"name": "Bloodhound's Mark"}, {"name": "Blood Explosion"}]}]
+
+    def run(entry, notes=()):
+        guard = Assumptions.__new__(Assumptions)
+        guard.build = Build(entry)
+        out = guard.part_use_ailments(list(notes))
+        return guard.build.objective.press_scales.get("Best Ignite DPS from Blood Explosion"), out
+
+    scale, notes = run({"Blood Explosion": 0.004})
+    assert scale == pytest.approx((520 + 9_800) / 26_000) and "up 2.0% of the fight" in notes[0]["basis"]
+    assert asked[0] == {"indices": [2], "actives": [2]}
+    asked.clear()
+    assert run({}) == (None, []) and run({"Blood Explosion": 1.24}) == (None, []) and run({"Rake": 0.5}) == (None, [])
+    assert asked == []  # (nothing asked of PoB without such a row)
+    # PoB counts a triggered skill's hits 0 times a second (Coursing Current): 0 uses, or what its model says
+    hit[:] = [0.0, True, 0.0]
+    scale, notes = run({})
+    assert scale == pytest.approx(10 / 26) and "PoB counts its hits 0 times a second" in notes[0]["basis"]
+    assert run({}, [{"label": "x", models.AILMENT_USES: {"Blood Explosion": 0.1}}])[0] == pytest.approx((13_000 + 5_000) / 26_000)
+    hit[:] = [0.0, False, 0.0]  # (an instant press PoB rates 0: left)
+    assert run({}) == (None, [])
+    hit[:] = [0.0, True, 2.0]  # (PoB rates it, its hit is no damage: left)
+    assert run({}) == (None, [])
+    hit[:] = [500.0, True, 1.0]
+    # (two groups hold it: whose Ignite PoB kept isn't read)
+    monkeypatch.setattr(Build, "groups", lambda self: [
+        {"index": i, "fullDPS": True, "skills": [{"name": "Rake"}, {"name": "Blood Explosion"}]} for i in (1, 2)])
+    scale, notes = run({"Blood Explosion": 0.004})
+    assert scale is None and "OVERCOUNT kept" in notes[0]["basis"]
+    monkeypatch.undo()
+    # (Decompose: its entry's scale is its Explosion's share, its cloud's Poison comes with every use)
+    assert run({"Blood Explosion": 0.004}, [{"label": "x", models.AILMENT_USES: {"Blood Explosion": 1.0}}]) == (None, [])
+    # (a scale that is a DPS equivalent, not a rate: the note names the uses)
+    assert run({"Blood Explosion": 0.21}, [{"label": "x", models.AILMENT_USES: {"Blood Explosion": 0.0}}])[0] == pytest.approx(10 / 26)
+
+
 def test_queens_procession_takes_your_plus_levels_and_cooldown_recovery(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")  # (GAP3: 0.5's swarm tables; 1.0's: test_gap3)
     texts = ["+3 to Level of all Attack Skills", "+1 to Level of all Skills", "+2 to Level of all Spell Skills",

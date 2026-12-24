@@ -21607,6 +21607,7 @@ class Assumptions:
 
         notes = notes + wildwood10.notes(self.build, texts)
         notes += self.zero_use_ailments(mods)  # (MECH88: a 0-use skill's ailment out of PoB's "Best <ailment> DPS"; last)
+        notes += self.part_use_ailments(notes)  # (TRAIN193A: and one used less often than PoB counts it, up for less)
         # the boss the numbers are scored against (MECH50: bridge resetConfig sets its resistances; bosses.py)
         from builder.search import bosses
 
@@ -21738,6 +21739,61 @@ class Assumptions:
         scales, notes = models.zero_use_ailment_scales(best, zero, rates, objective.press_scales)
         objective.press_scales.update(scales)
         return notes
+
+    def part_use_ailments(self, notes: list[dict]) -> list[dict]:
+        """(TRAIN193A; models.part_use_ailment_scales' note, an OVERCOUNT) a "Best <ailment> DPS" row whose source the models use
+        less often than PoB counts it (an entry_scales between 0 and 1, or a note's own "ailment_uses"), at the share of the fight
+        those uses keep it up, on objective.press_scales. A name two Full DPS groups hold stays whole, and is said: PoB's row
+        names no group, and the cut may be the other copy's. And a source PoB itself counts 0 times a second (a triggered skill
+        its triggers don't rate: no row of its own, Speed 0; Coursing Current): 0 uses, or the model's "ailment_uses". Asks PoB
+        for the use rates only when such a row is there. Returns its notes."""
+        build = self.build
+        objective = getattr(build, "objective", None)
+        if objective is None or not getattr(objective, "full", False):
+            return []
+        uses = {name: models.number(v) for name, v in (getattr(objective, "entry_scales", None) or {}).items()
+                if 0 < models.number(v) < 1 - 1e-9 and " from " not in name}
+        for note in notes:
+            uses.update({name: min(max(models.number(v), 0.0), 1.0) for name, v in (note.get(models.AILMENT_USES) or {}).items()})
+
+        def ailments(rows: list[dict]) -> tuple[list[dict], set[str]]:
+            """(the ailments' rows, their sources PoB lists with no DPS of their own)."""
+            best = [e for e in rows if e.get("name") in models.PRESS_AILMENTS and models.number(e.get("dps")) > 0]
+            return best, {e["source"] for e in best if e.get("source") and not any(
+                e["source"] == r.get("name") and models.number(r.get("dps")) > 0 for r in rows)}
+
+        at_hand = (getattr(build, "stats", None) or {}).get("SkillDPS")
+        if at_hand:  # (the last resolve's rows say whether there is anything to ask PoB for)
+            best, silent = ailments(at_hand)
+            if not silent and not any(models.named(e.get("source"), set(uses)) for e in best):
+                return []
+        best, silent = ailments(build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or [])
+        if silent:  # (PoB lists a skill only with DPS of its own; an instant press PoB rates 0 isn't one: triggered ones alone)
+            silent = {x["name"] for x in build.call("activeSkills")["skills"] if x.get("triggered") and x.get("name") in silent}
+            uses.update({name: uses.get(name, 0.0) for name in silent})
+        uses = {name: v for name, v in uses.items() if v < 1 - 1e-9}
+        best = [e for e in best if models.named(e.get("source"), set(uses))]
+        if not best:
+            return []
+        spots, indices = {}, []
+        for g in build.groups():
+            if not (g.get("fullDPS") and g.get("enabled", True)):
+                continue
+            indices.append(g["index"])
+            for at, x in enumerate(g.get("skills") or [], start=1):
+                if x.get("name") in uses and any(models.named(e.get("source"), {x["name"]}) for e in best):
+                    spots.setdefault(x["name"], []).append((g["index"], at))
+        own = {}
+        for name, at in spots.items():
+            got = build.call("useRates", indices=[at[0][0]], actives=[at[0][1]])["rates"] if len(at) == 1 else []
+            if got and models.named(got[0].get("name"), {name}):
+                own[name] = got[0]
+                if name in silent and models.number(got[0].get("speed")) > 0:  # (PoB does rate it: not this case)
+                    uses.pop(name)
+        rates = build.call("useRates", indices=indices)["rates"] if indices else []
+        scales, out = models.part_use_ailment_scales(best, uses, own, rates, objective.press_scales, silent)
+        objective.press_scales.update(scales)
+        return out
 
     def eternal_march(self, found: list[models.Skill], stats: dict,
                       main: models.Skill | None = None) -> tuple[float, str] | None:
