@@ -4867,6 +4867,8 @@ def add_corpses_note(stats: dict | None) -> str:
         return (f"the boss's adds ({adds:.3f} kills/s) leave {adds * (1 - cut):.3f} corpses/s: 'Enemies killed by your Hits "
                 f"are destroyed' takes the {cut:.0%} killed by your Hits (your hit share of the damage, LOW-MEDIUM); kills "
                 "by damage over time or minions leave theirs (RESEARCH102 R102-27, MEDIUM-HIGH; row: every kill by Hits, 0)")
+    if on_map := str((stats or {}).get("_map_kills_how") or ""):  # (MISSING6, U107: a map's kills, not a boss's adds)
+        return f"{adds:.3f} corpses/s from the map's monsters you kill, one each (LOW): {on_map}"
     if adds <= 0:
         return "nothing dies on a single boss (no killable adds in this boss preset)"
     return (f"{adds:.3f} corpses/s from the boss's adds the build kills ({(stats or {}).get('_boss') or 'the preset'}), "
@@ -5318,6 +5320,10 @@ def corpse_model(skills: list[Skill], mods: list[dict], stats: dict | None = Non
                                     and m.get("key") in ("triggerRate", "triggered"))]
     each = supply / sharers
     speed = number((stats or {}).get("Speed"))
+    if speed > 0 and main is not None and main.corpses and main.cast_time > 0:
+        # (MISSING6, U107: that Speed is the rate THIS model set the round before, so one that began at 0 Corpses could never rise;
+        # its base cast time's rate is always there: own_uses' reading)
+        speed = max(speed, 1 / main.cast_time)
     for name in users:  # (a main skill is never used faster than PoB's own Speed for it: MECHB19)
         main_user = main is not None and main.name == name and speed > 0
         extra, _ = ((stats or {}).get(CORPSE_EXTRA_TARGETS_STAT) or {}).get(name, (0.0, ""))  # (MECHC54)

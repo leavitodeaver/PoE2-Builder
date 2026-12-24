@@ -1591,3 +1591,84 @@ def test_an_ambush_build_with_grim_bargain_reads_through(monkeypatch):
     assert 0 < crit["value"] <= 20
     own.clear()
     assert not [m for m in stealth.ambush_model(build, SimpleNamespace(name="Test Strike"), stats)[0] if m.get("name") == "CritChance"]
+
+
+# --- U107: a Corpse skill as the main skill on a map -----------------------------------------------------------------------------------
+def dead(**kw):
+    return models.Skill("Detonate Dead", group=1, corpses=True, cast_time=0.8, **kw)
+
+
+def corpses(*entries, each=200e3, **pob):
+    """A map build with Detonate Dead as main, at the rate the last round left it (0), and these Full DPS entries beside it."""
+    from builder.search import recovery
+
+    got = {"CombinedDPS": 1e-30, "Speed": 1e-35, "AverageDamage": each, "AreaOfEffectRadius": 26.0, "EffectiveMovementSpeedMod": 1.0,
+           "SkillDPS": [{"name": "Detonate Dead", "dps": 1e-30, "count": 1}, *entries], **pob}
+    build = PoBLike(got, boss_stats={recovery.MAPPING_KEY: 80.0}, objective=SimpleNamespace(added_dps=0.0))
+    build.corpse_main = m6.corpse_user(dead(), [dead()])
+    return build
+
+
+SPARK = {"name": "Spark", "dps": 25_948.0, "count": 1}
+
+
+def kills_of(build):
+    from builder.search import bosses
+
+    got = packs.kill_stats(build, None, fresh=True)
+    return got[bosses.KILLS_STAT], got["_map_kills_how"]
+
+
+def test_a_corpse_skill_as_main_needs_a_first_kill():
+    """(TRAIN193A, real PoB, 24 Dec: 0 on a map even beside a Spark that kills by itself.)"""
+    none, why = kills_of(corpses())
+    assert none == 0 and "nothing else in the build kills the first monster" in why
+    weak, _ = kills_of(corpses(SPARK, each=0.0))  # (the Spark's own pace)
+    both, how = kills_of(corpses(SPARK))
+    assert 0 < weak < both and "25,948 DPS of your other damage" in how
+    assert kills_of(corpses({**SPARK, "dps": 60e3}))[0] > both
+    own = corpses()
+    own.corpses_of_its_own = 0.3  # (Sacrifice's: no kill needed)
+    assert kills_of(own)[0] > 0
+
+
+def test_the_corpse_pace_holds_itself_up_and_stays_under_the_cast_rate():
+    from builder.search import recovery
+
+    build = corpses(SPARK)
+    stats = {**build.pob, recovery.MAPPING_KEY: 80.0}
+    seen, _ = m6.first_kills(build, stats, dead(), 1.0)
+    uses = (seen["CombinedDPS"] - 25_948.0 / objective_targets(stats)) / 200e3
+    assert uses == pytest.approx(min(packs.clear_cycle(seen)["kills"], 1 / 0.8), rel=1e-3)
+    half = m6.first_kills(build, stats, dead(), 0.5)[0]["CombinedDPS"]  # (another Corpse skill takes half of them)
+    assert half < seen["CombinedDPS"]
+    huge = m6.first_kills(corpses(SPARK, each=9e9), {**stats, "AverageDamage": 9e9}, dead(), 1.0)[0]
+    assert huge["CombinedDPS"] <= 9e9 / 0.8 * 1.001
+
+
+def objective_targets(stats):
+    from builder.search import objective
+
+    return objective.clear_estimate(stats, 1.0)["targets"]
+
+
+def test_who_needs_a_corpse():
+    spark = models.Skill("Spark", group=1, cast_time=0.7)
+    assert m6.corpse_user(spark, [spark, dead()]) is None and m6.corpse_user(None, []) is None
+    other = models.Skill("Volatile Dead", group=2, corpses=True, cast_time=0.8)
+    assert m6.corpse_user(dead(), [dead(), other, spark])[1] == 0.5
+    assert m6.corpse_user(models.Skill("Unearth", group=1, corpses=True), []) is None  # (it hits without one)
+
+
+def test_a_corpse_main_that_began_at_nothing_can_rise():
+    """PoB's Speed for it is the rate this model gave it the round before."""
+    from builder.search import bosses
+
+    def rate(speed, kills):
+        mods, notes = models.corpse_model([dead()], [], {"Speed": speed, bosses.KILLS_STAT: kills, models.ADD_KILLS_STAT: kills,
+                                                         "_map_kills_how": "said"}, dead())
+        return next(m["value"] for m in mods if m.get("key") == "triggerRate"), notes[-1]["basis"]
+
+    assert rate(1e-35, 0.6)[0] == pytest.approx(0.6)
+    assert rate(1e-35, 9.0)[0] == pytest.approx(1 / 0.8) and rate(2.0, 9.0)[0] == pytest.approx(2.0)
+    assert "from the map's monsters you kill" in rate(1.0, 0.6)[1] and "boss" not in rate(1.0, 0.6)[1]
