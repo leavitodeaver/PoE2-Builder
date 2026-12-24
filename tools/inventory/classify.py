@@ -18,6 +18,7 @@ from __future__ import annotations
 import csv
 import json
 import re
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from functools import lru_cache
@@ -67,7 +68,28 @@ GENERIC = {"SEARCH", "PRESETS", "UNVERIFIED", "PREVIEW", "THROW_CHARGES", "ENTRI
 DULL = {"support", "supported", "skill", "skills", "active", "damage", "final", "chance", "display", "maximum", "minimum", "constant", "number", "with", "while", "secondary", "additional", "effect", "weapon", "triggered", "trigger"}
 INNER = re.compile(r"^(?:quality_display|dummy_display|is_|skill_is|should_|play_)|animation|_visual|art_variation|aiming|placement|_angle|acceleration|_height|turn_rate|targeting|_is_gem|collision|pathing|_statset|_epk|tooltip|ballistic", re.I)
 HELPERS = {"All", "StrDex", "StrInt", "DexInt"}  # sent beside Str / Dex / Int for the tree's attribute choice; the single names carry the number
+SORTS = re.compile(r"NOT_|_NOT|WORSE|ECONOMY|CATEGORY|EVENT_WORDS|STATES")  # patterns that sort lines, not readers of one
 COMMON = {"increased", "reduced", "with", "your", "have", "the", "you", "and", "for", "chance", "damage", "maximum", "skills", "skill"}
+
+
+def closed_findings(poba: Path) -> dict:
+    """{(audit, rank): "FIXED ..."} for the audit's wrong readings put right since: its own later list (OPEN_10DEC.tsv), and the
+    commits that name the finding's rank ("POBA4 ranks 227 / 228")."""
+    got = {}
+    old = poba / "OPEN_10DEC.tsv"
+    if old.exists():
+        for r in csv.DictReader(open(old, encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE):
+            st = r["status"] or ""
+            if st.startswith("fixed") or st.startswith("no-fix-needed") and re.search(r"cover|our layer", st):
+                got[r["audit"], r["rank"].strip()] = "FIXED " + st[:60]
+    log = subprocess.run(["git", "log", "--format=%x01%h %cs %s%n%b", "--grep=POBA[1-4]", "-E", "--since=2026-12-10"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+    for c in log.split("\x01")[1:]:
+        for m in re.finditer(r"(POBA[1-4])[A-F]?(?:'s)?(?: redo)? ranks? ((?:\d+(?:\s*[/,]\s*(?:and )?|\s+and\s+|-)?)+)", c):
+            for a in re.findall(r"\d+(?:-\d+)?", m[2]):
+                lo, _, hi = a.partition("-")
+                for n in range(int(lo), min(int(hi or lo), int(lo) + 30) + 1):
+                    got.setdefault((m[1], str(n)), "FIXED commit " + c.split(" ", 1)[0])
+    return got
 
 
 def dropped_numbers(tmpl) -> tuple[dict[str, str], dict[str, list]]:
@@ -193,10 +215,10 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             old_id.setdefault((r["source"].split(" ")[-1], t), r)
             old_id.setdefault((r["source"], t), r)
     old_t = {t: old_t[(t, *c.most_common(1)[0][0])] for t, c in seen_t.items()}  # a wording's usual record, not its oddest
-    audit = {}
+    audit, closed = {}, closed_findings(poba)
     for f in sorted(poba.glob("POBA[1-4]_results.tsv")):
         for r in csv.DictReader(open(f, encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE):
-            audit[r.get("template", "")] = (r.get("verdict") or "", re.sub(r"^.*?(?:CHANGED from RIGHT \(bulk\); |checked by meaning[^:]*: |DEPTH SAMPLE \([^)]*\): |read \w+\.lua:\d+; )", "", r.get("evidence") or "")[:200], r.get("fix_sha_or_routed") or "", f.name)
+            audit[r.get("template", "")] = (r.get("verdict") or "", re.sub(r"^.*?(?:CHANGED from RIGHT \(bulk\); |checked by meaning[^:]*: |DEPTH SAMPLE \([^)]*\): |read \w+\.lua:\d+; )", "", r.get("evidence") or "")[:200], closed.get((f.name[:5], (r.get("rank") or "").strip())) or next((r[k] for k in r if k and k.lower().startswith("fix")), "") or "", f.name)
 
     # --- our own line patterns, looked up by their longest word ----------------------------------------------------
     by_word, plain = defaultdict(list), re.compile(r"[A-Za-z]{4,}")
@@ -204,8 +226,14 @@ def main(dump: Path, poba: Path, out: Path) -> None:
         if LISTS.search(file) or "\n" in pat:
             continue
         words = plain.findall(re.sub(r"\\[a-zA-Z]", " ", re.sub(r"\(\?P<\w+>", "(", pat)))
-        if len(words) >= 2:
-            by_word[max(words, key=len).lower()].append((pat, file, line, fn))
+        if len(words) >= 2 and not SORTS.search(fn or ""):
+            keys = {max(words, key=len).lower()}
+            sure = plain.findall(re.sub(r"\\[a-zA-Z]", " ", re.sub(r"\((?:\?:)?[^()]*(?:\([^()]*\)[^()]*)*\)\?", " ", re.sub(r"\(\?P<\w+>", "(", pat))))  # (its longest word may sit in an optional part)
+            keys |= {max(sure, key=len).lower()} if sure else set()
+            if pat.startswith("^"):  # a pattern for the whole line: any of its words finds it
+                keys |= {w.lower() for w in words} - COMMON
+            for w in keys:
+                by_word[w].append((pat, file, line, fn))
 
     @lru_cache(None)
     def comp(pat: str):
@@ -215,6 +243,7 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             return None
 
     def our_reader(line: str) -> list:
+        line = re.sub(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)", r"\2", line).replace(" | ", " ")  # (a roll as one number; our readers take a broken line whole)
         found = []
         for w in {w.lower() for w in plain.findall(line)}:
             for pat, file, ln, fn in by_word.get(w, ()):
@@ -223,6 +252,16 @@ def main(dump: Path, poba: Path, out: Path) -> None:
                 if m and m.end() - m.start() >= 0.55 * len(line):
                     found.append((file, ln, fn))
         return sorted(set(found), key=lambda x: ({"score": 0, "note": 1, "unused": 2}[scores(x[2])], "models" not in x[0], x))
+
+    def comp_covers(who: tuple, some: list, text: str) -> bool:
+        """Does one of the reader's patterns run over the break between the lines (and not just sit in one of them)?"""
+        text = re.sub(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)", r"\2", text)
+        first = len(re.sub(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)", r"\2", some[0]["line"]))
+        last = len(text) - len(re.sub(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)", r"\2", some[-1]["line"]))
+        for pat, file, ln, fn in R["regexes"]:
+            if (file, ln, fn) == who and not re.search(r"\.[*+]|\]\+", pat) and (rx := comp(pat)) and (m := rx.search(text)) and m.start() < first and m.end() > last + 1:
+                return True
+        return False
 
     lines_of = lru_cache(None)(lambda f: (ROOT / f).read_text(encoding="utf-8", errors="replace").splitlines())
 
@@ -309,6 +348,8 @@ def main(dump: Path, poba: Path, out: Path) -> None:
     @lru_cache(None)
     def by_line(line: str, rid: str = "") -> tuple:
         whole = by_one_line(line, rid)
+        if whole[0] == N and " | " in line and (who := our_reader(line)) and scores(who[0][2]) == "score":
+            return C, who[0][2] or "our model", proof(who[0][2])[0], f"{who[0][0]}:{who[0][1]} {who[0][2]}", ""
         parts = [x.strip() for x in line.split(" | ") if x.strip()]
         if whole[0] != N or len(parts) < 2:
             return whole
@@ -551,15 +592,15 @@ def main(dump: Path, poba: Path, out: Path) -> None:
         return tuple(got.items())
 
     @lru_cache(None)
-    def by_gem_name(name: str, stat: str) -> tuple | None:
+    def by_gem_name(name: str, stat: str, what: str = "gem") -> tuple | None:
         """A model of ours for this gem whose text speaks of this stat's own words."""
         own = set(re.findall(r"[a-z]{4,}", name.lower()))
         words = [w for w in re.findall(r"[a-z]{5,}", stat.lower()) if w not in own and w not in DULL]
         for fn, place in models_of(name):
             text = body(fn, 0)
             hit = next((w for w in words if w[:7] in text), None)
-            if hit or not words:
-                return P, fn, "none", f"{place} {fn}", "a model of ours is written for this gem by its name" + (f" and speaks of '{hit}'" if hit else "") + "; that it counts this stat is not proven"
+            if hit or not words and what == "gem":
+                return P, fn, "none", f"{place} {fn}", f"a model of ours is written for this {what} by its name" + (f" and speaks of '{hit}'" if hit else "") + "; that it counts this stat is not proven"
         return None
 
     # --- the walk ----------------------------------------------------------------------------------------------------
@@ -571,6 +612,17 @@ def main(dump: Path, poba: Path, out: Path) -> None:
     base_names = {r["name"] for r in rows_in if r["kind"] in ("base item", "flask or charm base")}
     base_names |= {f"{x} {n}" for n in base_names for x in ("Runeforged", "Runemastered")}
     unique_lines |= {tmpl(r["line"]) for r in rows_in if r["kind"] == "unique" and r["obtain"] == "yes"}
+    joined: dict[str, tuple] = {}  # a sentence the game breaks over two or three lines, read by our code as one
+    for i, r in enumerate(rows_in):
+        if r["kind"] != "unique" or not r["line"]:
+            continue
+        for n in (2, 3):
+            some = rows_in[i:i + n]
+            if len(some) == n and all(x["name"] == r["name"] and x["part"].split(",")[0] == r["part"].split(",")[0] and x["line"] for x in some):
+                text = " ".join(x["line"] for x in some)
+                who = [w for w in our_reader(text) if scores(w[2]) == "score" and comp_covers(w, some, text)]
+                for x in some if who else ():
+                    joined.setdefault(x["line"], who[0])
     done, terms = [], defaultdict(Counter)
     grams: dict[str, set] = {}
     keyword = {r["name"].lower() for r in rows_in if r["kind"] == "keyword" and r["name"]}
@@ -633,6 +685,11 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             got = by_line(line, r["id"] + (" bonded" if r["part"].endswith(" bonded") else ""))
             if got[0] == N and stat:
                 got = (lambda s: s if s and s[0] != N else got)(stat_reader(stat, r["value"]))
+            if got[0] == N and kind == "unique" and line in joined:
+                f, ln, fn = joined[line]
+                got = (C, fn or "our model", proof(fn)[0], f"{f}:{ln} {fn} (the sentence runs over several lines)", "")
+            if got[0] == N and kind in ("unique", "notable", "ascendancy passive") and len(r["name"]) > 7 and r["name"].lower() not in keyword:
+                got = by_gem_name(r["name"], line, "item" if kind == "unique" else "passive") or got
         elif stat:
             got = stat_reader(stat, r["value"]) or (N, "", "none", "searched: builder/, bridge.lua, the ledger", "a stat the game shows no text for; nothing of ours names it")
         else:
