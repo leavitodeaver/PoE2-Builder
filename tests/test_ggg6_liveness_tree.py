@@ -30,3 +30,13 @@ def test_the_tree_that_fits_the_graph_is_chosen_and_its_outside_options_count(tm
 def test_no_tree_file_gives_no_tree(monkeypatch):
     monkeypatch.setattr(liveness, "tree_files", lambda pob: [])
     assert liveness.matching_tree(None, {1}, {1}) == (None, set(), set())
+
+
+def test_the_interim_tree_of_a_patch_is_one_of_the_trees(tmp_path, monkeypatch):
+    """(PATCH101) PoB's dump folder holds the dump of the 1.0 tree in use: after a patch, the interim one."""
+    from builder.data import liveness
+
+    (tmp_path / "tree.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "tree-1_0-0123abcd.json").write_text("{}", encoding="utf-8")
+    names = [p.name for p in liveness.tree_files(tmp_path)]
+    assert names[0] == "tree.json" and names[-1] == "tree-1_0-0123abcd.json"

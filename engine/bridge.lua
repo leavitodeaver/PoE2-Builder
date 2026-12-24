@@ -9121,7 +9121,8 @@ do
 				-- AdditionalCooldownUses (ModParser 676, CalcOffence 1840), a Non-Instant skill its SkillType Instant
 				-- negated; "against Parried enemies" is its Condition:ParryActive (ConfigOptions parryActive, set at
 				-- the parry plan's share, as models.parry_line_mods' Ulaman's Gaze)
-				if (not list or extra) and bare == "Non-Instant skills with Cooldowns have +1 Cooldown Use" then
+				-- (PATCH101: any case, 1.0.1 writes "+1 Cooldown use")
+				if (not list or extra) and bare:lower() == "non-instant skills with cooldowns have +1 cooldown use" then
 					list, extra = { modLib.createMod("AdditionalCooldownUses", "BASE", 1, "Tree", 0, 0,
 						{ type = "SkillType", skillType = SkillType.Instant, neg = true }) }, nil
 				elseif (not list or extra) and bare:match("^Attacks have %+[%d%.]+%% to Critical Hit Chance against Parried enemies$") then

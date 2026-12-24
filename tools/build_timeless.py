@@ -1,5 +1,8 @@
 """Builds builder/data/timeless.json from the game's exported timeless tables (TIMELESS1).
 
+python tools/build_timeless.py --made <export folder>   (PATCH101: only the Historic rows a patch changed against
+                                                    timeless10.json, into <export folder>/made/timeless10.json: they count
+                                                    from the moment that build is live, builder/live_build.with_changes)
 python tools/build_timeless.py [tables folder]    (default: the newest data/timeless-*/tables or data/game-*/tables
                                                     holding AlternatePassiveSkills.json)
 
@@ -189,9 +192,32 @@ def build(folder: Path) -> dict:
     return out
 
 
+def changed(data: dict, saved: dict, build_id: int) -> dict:
+    """(PATCH101) The made/timeless10.json of an export: the Historic rows that differ from the committed table. A change
+    in the jewels' own tables isn't a list of rows: it stops here (refresh the committed file instead)."""
+    if json.loads(json.dumps(data["jewels"])) != saved["jewels"]:
+        raise SystemExit("the jewels' own tables changed: refresh builder/data/timeless10.json with this tool")
+    rows = {}
+    for field, key in (("historic_additions", "jewel_stat"), ("historic_overrides", "id")):
+        was, now = ({r[key]: r for r in d[field]} for d in (saved, json.loads(json.dumps(data))))
+        rows[field] = {"key": key, "set": [r for i, r in now.items() if was.get(i) != r], "gone": sorted(set(was) - set(now))}
+    return {"build": build_id, "made_by": "tools/build_timeless.py --made", "rows": rows}
+
+
+def made(folder: Path) -> None:
+    told = changed(build(folder / "tables"), json.loads((OUT.parent / "timeless10.json").read_text(encoding="utf-8")),
+                   int(folder.name.rsplit("-", 1)[-1]))
+    (folder / "made").mkdir(exist_ok=True)
+    (folder / "made" / "timeless10.json").write_text(json.dumps(told, indent=1) + "\n", encoding="utf-8")
+    for field, part in told["rows"].items():
+        print(field, "set", [r[part["key"]] for r in part["set"]], "gone", part["gone"])
+
+
 def main(argv: list[str]) -> None:
     """argv: [tables folder] [output file] (MECHR24: the 1.0 file is builder/data/timeless10.json from the 1.0 export's
     tables; the 0.5 file stays timeless.json; builder.search.timeless.data_file() picks by rules10.on())."""
+    if argv[:1] == ["--made"]:
+        return made(Path(argv[1]))
     out_file = Path(argv[1]) if len(argv) > 1 else OUT
     data = build(tables_folder(argv[0] if argv else None))
     # Real outcomes read from the game (a character's skill_overrides) are kept across rebuilds: the tables can't give them

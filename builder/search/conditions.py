@@ -8832,7 +8832,8 @@ DAZE_FULL_LIFE_LINE = re.compile(r"^Hits Daze (?:enemies|targets) that are on fu
 # the manager 08:27). Weapon-local: an Attack main skill only (a Spell main: 0, said). MEDIUM-LOW (the
 # window's own reading is MECH97 / MECH146's). Assumptions' readers get it through models.dazed_stats (build.opening_freeze);
 # a reader whose stats lack both the key and dazed_stats reads it as 0 (said).
-OPENING_FREEZE_LINE = re.compile(r"^Freezes (?:targets|enemies) with Opening Blows$", re.I)
+# (PATCH101) 1.0.1 writes it "Freezes targets with Opening Blows, no more than once per enemy" (the same stat): either form
+OPENING_FREEZE_LINE = re.compile(r"^Freezes (?:targets|enemies) with Opening Blows(?:, no more than once per enemy)?$", re.I)
 
 
 def opening_blow_stun(lines: list[str], stats: dict) -> tuple | None:
