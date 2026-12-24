@@ -25892,12 +25892,26 @@ class Assumptions:
             return 0.0, "Skyfall makes no casts against the boss" + (f" ({glory[1]})" if glory else "")
         return self.skyfall_infused(uses, [line["text"] for line in self.build.call("sourceLines")["lines"]])
 
+    def side_infused(self, skill: str, element: str, ailments: dict[str, float], uses: float) -> tuple[float, str]:
+        """(A67-600) The share of a side `skill`'s `uses` a second that find an Infusion of `element`, how: the build's
+        Infusions shared among the main skill and every other consumer (conditions._skill_infused)."""
+        build = self.build
+        main = self.main_skill()
+        stats = dict(build.call("stats", fields=["Speed"]))
+        if callable(getattr(getattr(build, "objective", None), "busy", None)):
+            stats["_main_share"] = main_time_share(build, None) if main else 1.0
+        reader = conditions_mod.Conditions(build, main)
+        reader.found_uptimes = ailments
+        return reader._skill_infused(build.call("sourceLines")["lines"], stats, skill, element, own=uses)
+
     def other_infusion_users(self, element: str) -> tuple[float, str]:
         """Uses per second of the build's other pressed skills that consume an Infusion of `element` (MECHC4; COVC4: a
         skill with an `element`-Infused stat set, e.g. Fireball, Arc, Firestorm, Flame Wall, Incinerate, Frost Darts, Ember
         Fusillade), each at its press rate (models.press_model: its cooldown, its duration, else the rate the
         search chose, else 0). Skills a meta gem triggers aren't counted (their rate comes from the meta models: a small
         overcount of the main skill's share left, labelled); nor is the share they'd keep (KEEP_INFUSION)."""
+        from builder.search import missing3
+
         build = self.build
         groups = build.call("groups")
         main = groups["mainSocketGroup"]
@@ -25934,6 +25948,8 @@ class Assumptions:
         for rate in rates:
             if rate["index"] in users and rate["name"] in scales:
                 uses = scales[rate["name"]] * number(rate.get("speed"))
+                if rate["name"] in missing3.SHARDS:  # (A67-600: one Infusion an impact, not a cast)
+                    uses = missing3.side_impacts(uses, number(rate.get("duration")) or missing3.SHARDS[rate["name"]])
                 total += uses
                 how.append(f"{rate['name']} {uses:.2f}/s")
         return total, ", ".join(how)
@@ -31092,10 +31108,15 @@ class Assumptions:
             return
         maker = next(iter(build.call("useRates", indices=[group["index"]], actives=[1])["rates"]), {})
         used = min(number(scales.get(parent, 1.0)), main_use_cut(build, parent, group["index"]))
-        impacts = missing3.shard_impacts(number(maker.get("speed")), used, number(maker.get("duration")) or missing3.SHARDS[parent])
+        rate, hover = number(maker.get("speed")), number(maker.get("duration")) or missing3.SHARDS[parent]
         up, _ = models.ailment_up_of(build)
-        infused, how = self.infusion_share("Cold", {f"conditionEnemy{models.DISCHARGE_UPTIMES[k]}": v for k, v in up.items()
-                                                    if k in models.DISCHARGE_UPTIMES}, impacts)
+        ailments = {f"conditionEnemy{models.DISCHARGE_UPTIMES[k]}": v for k, v in up.items() if k in models.DISCHARGE_UPTIMES}
+        if group.get("main"):
+            impacts = missing3.shard_impacts(rate, used, hover)
+            infused, how = self.infusion_share("Cold", ailments, impacts)
+        else:  # (A67-600: shared with the main skill and every other consumer, missing3.SHARDS' note)
+            impacts = missing3.side_impacts(rate * used, hover, 1 / rate if rate > 0 else missing3.SHARD_CAST)
+            infused, how = self.side_infused(parent, "Cold", ailments, impacts)
         sets = build.call("setRates", index=group["index"], active=position).get("sets") or []
         got = next((s for s in sets if s.get("label") == models.ICE_TIPPED_FRAGMENT), sets[0] if sets else {})
         fragments, blast = number(got.get("ProjectileCount")) or 5.0, number(got.get("AreaOfEffectRadius")) / 10

@@ -19213,10 +19213,13 @@ class Conditions:
                        f"until the next cast (MEDIUM-LOW: players mostly recast it after a move, R47-5; if forced moves "
                        f"don't break the line: {plain:.0%})" + falling)
 
-    def _skill_infused(self, lines: list[dict], stats: dict, skill: str, element: str) -> tuple[float, str]:
+    def _skill_infused(self, lines: list[dict], stats: dict, skill: str, element: str,
+                       own: float | None = None) -> tuple[float, str]:
         """(MECHB55) (share of `skill`'s casts that consume an `element` Infusion, how): _arc_infused's reading for any
         skill: the build's Infusions of it (and Verisium's), shared among its consumers by their uses, over the skill's
-        casts less those that keep the Infusion, capped and with their expiry (assumptions.infusion_found)."""
+        casts less those that keep the Infusion, capped and with their expiry (assumptions.infusion_found). `own`
+        (A67-600): the uses a second of `skill` that take an Infusion, where the caller knows them."""
+        from builder.search import missing3
         from builder.search.assumptions import infusion_cap, infusion_found, infusion_keep, infusion_pool_seconds
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
@@ -19231,6 +19234,9 @@ class Conditions:
         if CANDLEMAKER in uses:  # (GEMR33: one Infusion an 8 s of channelling)
             uses[CANDLEMAKER] = candlemaker_infusion_uses(
                 uses[CANDLEMAKER], number(stats.get("Speed")) if CANDLEMAKER == self.main_skill else 0.0)
+        missing3.shard_uses(uses, self.main_skill, lambda s: self._skill_duration(s))  # (A67-600: one Infusion an impact, not a cast)
+        if own is not None and skill in uses:
+            uses[skill] = own
         mine = uses.get(skill, 0.0)
         if mine <= 0:
             return 0.0, f"{skill} isn't cast (no use rate): 0"
@@ -19265,8 +19271,7 @@ class Conditions:
             uses[EMBER_FUSILLADE], volley_how = self._fusillades(uses[EMBER_FUSILLADE])
         from builder.search import missing3
 
-        for shard in set(uses) & set(missing3.SHARDS):  # (MISSING3: one Infusion an impact, not a cast)
-            uses[shard] = missing3.shard_impacts(uses[shard], 1.0, self._skill_duration(shard) or missing3.SHARDS[shard])
+        missing3.shard_uses(uses, self.main_skill, lambda s: self._skill_duration(s))  # (MISSING3: one Infusion an impact, not a cast)
         if INCINERATE in uses and uses[INCINERATE] > 0:  # (COV76, R101-78: one consume check a sustain step)
             uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
         if CANDLEMAKER in uses and uses[CANDLEMAKER] > 0:  # (GEMR33: one Infusion an 8 s of channelling)
@@ -19301,6 +19306,7 @@ class Conditions:
         their element, then the multi-element ones (Firestorm) on what is left of theirs. Mean rates: random pickups
         leaving a consumer short while its supply covers it on average are not counted (a small OVERCOUNT of Skyfall's
         share left, LOW)."""
+        from builder.search import missing3
         from builder.search.assumptions import infusion_keep
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
@@ -19313,6 +19319,7 @@ class Conditions:
                 else others.get(n, self._chosen_use(n)) for n in consumers}
         if uses.get(EMBER_FUSILLADE, 0.0) > 0:
             uses[EMBER_FUSILLADE] = self._fusillades(uses[EMBER_FUSILLADE])[0]
+        missing3.shard_uses(uses, self.main_skill, lambda s: self._skill_duration(s))  # (A67-600)
         keep = infusion_keep([line["text"] for line in lines], getattr(self.build, "archon_losses", None))[0]
         supply, _ = self._infusion_supply(lines, bomb=True, elements={e for n in consumers for e in consumers[n]})  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         left = {e: number(supply.get(e)) for e in ("Fire", "Cold", "Lightning")}

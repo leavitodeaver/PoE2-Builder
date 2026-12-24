@@ -223,12 +223,32 @@ def cloak_per_darkness(level: float | None) -> tuple[float, float]:
 # scores that skill as if cast nonstop (castTime 1), Infusion or not. Now: the impacts a second (a cast, then the 1.3 s hover:
 # models.ember_fusillade_model's rhythm) x the share of them the build's Cold Infusions pay for x the share of groups with a
 # Fragment on the boss, one hit a group (KeywordPopups IceFragment). No Infusion source: none.
+# (A67-600, AUDIT112; wrong both ways) As a SIDE skill its Infusions were read as if it were the main skill: the main skill's
+# own Cold Infusions weren't taken off the supply, the shard's casts were counted a second time among the others, and the
+# Inhibitor was looked for on the main skill's group. Now conditions._skill_infused shares them among every skill that
+# consumes them, each shard at its impacts. And a side shard's hover passes while you use other skills, so presses further
+# apart than a cast and the hover each make an impact (side_impacts); the main skill's rhythm (shard_impacts) waits it out.
 SHARDS = {"Shard of Winter": 1.3, "Arohongui's Bloodmoon": 1.3}  # {skill: its hover, s, where PoB gives no Duration}
+SHARD_CAST = 0.4  # s: its cast time (act_int.lua ShardOfWinterPlayer / ArohonguiBloodMoonPlayer, 1.0), before cast speed
 
 
 def shard_impacts(speed: float, share: float, hover: float) -> float:
     """Impacts a second of a shard cast at `speed` for `share` of the player's time: a cast, its hover, one impact."""
     return max(share, 0.0) / (1 / speed + max(hover, 0.0)) if speed > 0 else 0.0
+
+
+def side_impacts(casts: float, hover: float, cast: float = SHARD_CAST) -> float:
+    """Impacts a second of a shard pressed `casts` a second between other skills: one a press, at most one a cast and its
+    hover (a press during the hover grows the same shard)."""
+    return min(max(casts, 0.0), 1 / (max(cast, 0.0) + max(hover, 0.0)))
+
+
+def shard_uses(uses: dict[str, float], main: str | None, duration: Any) -> None:
+    """`uses` ({skill: casts a second}) with each shard at its impacts, the uses that take an Infusion; `duration(skill)`: its
+    hover, 0 where none is read."""
+    for shard in set(uses) & set(SHARDS):
+        hover = duration(shard) or SHARDS[shard]
+        uses[shard] = shard_impacts(uses[shard], 1.0, hover) if shard == main else side_impacts(uses[shard], hover)
 
 
 # --- Inner Rage: "Supported Skills grant Rage equal to 100% of Darkness Consumed" (U24; an UNDERCOUNT) --------------------

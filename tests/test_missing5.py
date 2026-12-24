@@ -185,3 +185,57 @@ def test_the_rage_reading_uses_that_space_once_and_hands_on_the_other_rage_alone
     more = conditions.rage_held([], both)[0]
     assert held < more <= 30 and both[conditions.RAGE_NET_KEY] == (2.0, 30.0, 30.0)  # (the regeneration's own)
     assert missing3.inner_rage_pct(["Boneshatter"]) == 0.0
+
+
+# --- A67-600: a side Shard of Winter shares the build's Cold Infusions with the main skill -------------------------------
+SHARD = "Shard of Winter"
+
+
+def shard_build(monkeypatch, main="Lightning Arrow", supply=0.2, press=0.1):
+    """(Ice Fragments' DPS left of PoB's 600, how) for a side Shard pressed 2.5 x `press` a second."""
+    rows = {1: {"index": 2, "name": SHARD, "speed": 2.5, "duration": 1.3, "TotalDPS": 1000.0},
+            2: {"index": 2, "name": "Ice Fragments", "speed": 1.2, "TotalDPS": 600.0}}
+    side = {"index": 2, "enabled": True, "main": False, "fullDPS": True, "gems": [{"name": SHARD, "enabled": True}],
+            "skills": [{"name": SHARD}, {"name": "Ice Fragments"}]}
+    own = {"index": 1, "enabled": True, "main": True, "fullDPS": True, "gems": [{"name": main, "enabled": True}],
+           "skills": [{"name": main}]}
+
+    def call(name, **kw):
+        return {"useRates": lambda: {"rates": [rows[(kw.get("actives") or [1])[0]]]},
+                "setRates": lambda: {"sets": [{"label": "Ice Fragments", "ProjectileCount": 5, "AreaOfEffectRadius": 18}]},
+                "groups": lambda: {"groups": [own, side]}, "stats": lambda: {"Speed": 1.0},
+                "sourceLines": lambda: {"lines": []}, "activeSkills": lambda: {"skills": []}}[name]()
+    hook = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    hook.build = SimpleNamespace(call=call, groups=lambda: [own, side], ctx=SimpleNamespace(request=None, gems={}, any_gems={}))
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(assumptions.Assumptions, "main_skill", lambda self: main)
+    monkeypatch.setattr(assumptions, "main_use_cut", lambda *a, **k: 1.0)
+    monkeypatch.setattr(models, "ailment_up_of", lambda build: ({}, ""))
+    monkeypatch.setattr(models, "own_infusion_keep", lambda build, skill: 0.0)
+    monkeypatch.setattr(assumptions, "infusion_keep", lambda *a, **k: (0.0, ""))
+    monkeypatch.setattr(conditions.Conditions, "_group_uses", lambda self, groups, names, rows=None: {SHARD: 0.25})
+    monkeypatch.setattr(conditions.Conditions, "_infusion_supply", lambda self, lines, bomb=False, elements=None: (
+        {"Fire": 0.0, "Cold": supply, "Lightning": 0.0, "Any": 0.0}, ["a Remnant"]))
+    cuts, parts = {}, []
+    hook.shard_fragment_cut(side, SHARD, {SHARD: press}, cuts, parts)
+    return 600 - cuts.get("Ice Fragments", 0.0), parts[0]
+
+
+def test_a_side_shard_gets_what_the_main_skill_leaves(monkeypatch):
+    alone, how = shard_build(monkeypatch)  # (0.25 presses a second, 0.2 Cold Infusions)
+    assert 0 < alone <= 500 * 0.2 + 1e-6 and "0.25 impacts/s" in how
+    # Ice Nova eats a Cold Infusion each second: a fifth of them reach the Shard
+    shared, how = shard_build(monkeypatch, main="Ice Nova")
+    assert 0 < shared < 0.5 * alone and "shared with Ice Nova" in how
+    assert shard_build(monkeypatch, supply=0.0)[0] == pytest.approx(0.0)
+
+
+def test_a_side_shards_hover_passes_while_you_do_other_things():
+    assert missing3.side_impacts(0.25, 1.3) == 0.25
+    assert missing3.side_impacts(5.0, 1.3) == pytest.approx(1 / 1.7)  # (pressed nonstop: a cast, its hover, one impact)
+    uses = {SHARD: 0.25, "Comet": 0.5}
+    missing3.shard_uses(uses, "Comet", lambda skill: 0.0)
+    assert uses == {SHARD: 0.25, "Comet": 0.5}
+    uses = {SHARD: 2.5}
+    missing3.shard_uses(uses, SHARD, lambda skill: 2.0)
+    assert uses[SHARD] == pytest.approx(1 / 2.4)
