@@ -2858,8 +2858,12 @@ def ci_stun_threshold(without_ci: float, with_ci: float) -> tuple[list[dict], di
 # protection" row. Hits taken while Frozen add nothing (the lower reading). Hits arrive at the boss's landed rate x
 # its Cold share x (1 - Freeze avoidance), evenly (MEDIUM). Frozen = no action: the share of the fight Frozen cuts your
 # action speed (added with the Chill's, PoB's form; minions and totems act on). PoB's "Are you Frozen?" box
-# ticked: nothing added. "Your speed is unaffected by Slows" doesn't stop a Freeze, but PoB drops every negative
-# action speed under it, so the Freeze isn't counted there (an OVERCOUNT kept, named in the row).
+# ticked: nothing added. (MISSING1 O7, an OVERCOUNT before) "Your speed is unaffected by Slows" (a pair of boots, a rune)
+# doesn't stop a Freeze, but PoB drops every negative action speed under it (CalcPerform's UnaffectedBySlows), so the
+# Frozen time was lost there. Now a build with that line takes the same share as less Speed (every skill's use rate), as
+# the red-flash moves do (Assumptions: frozen_speed_mod): time you don't act, not a Slow. The game's own words
+# (KeywordPopups, 27491293): Freeze "causes targets to be unable to move or act"; Slows "cause actions to take longer";
+# Chill alone of the two "Slows the afflicted target" (MEDIUM: read from the texts, not tried in game).
 FREEZE_SECONDS_PLAYER = 2.0  # GameConstants FreezeDurationPlayer 2000 ms (HIGH)
 FREEZE_PROTECTION = 6.0  # x the threshold after a Freeze: FreezeThresholdModifier 500 read as +500% (MEDIUM-LOW)
 FREEZE_PROTECTION_SECONDS = 14.0  # FreezeModifierDuration (MEDIUM-LOW that it applies to players)
@@ -2962,12 +2966,28 @@ def boss_freeze_on_you(stats: dict, texts: list[str], frozen_box: bool = False,
                 "Frozen')" if immune > 0 else "") + f". Frozen, you don't act: your skills' use rate x{1 - up:.3f} (minions "
              "and totems act on)")
     if unaffected:
-        basis += ("; NOT counted here: \"your speed is unaffected by Slows\" makes PoB drop every negative action speed, "
-                  "though a Freeze isn't a Slow (an OVERCOUNT kept)")
+        basis += ("; \"your speed is unaffected by Slows\" doesn't stop it (a Freeze isn't a Slow: MEDIUM): PoB drops every "
+                  "negative action speed under that line, so the Frozen time is taken as less Speed instead"
+                  if FROZEN_UNSLOWED else
+                  "; NOT counted here: \"your speed is unaffected by Slows\" makes PoB drop every negative action speed")
     row = {"label": label, "value": (f"Frozen {up:.1%} of the fight ({60 * up / length:.1f} Freezes a minute); "
                                      f"without the Freeze protection: {up_bare:.1%}"),
            "basis": basis, "confidence": "MEDIUM-LOW (the protection, the buildup carrying over)", "play": ""}
-    return (0.0 if unaffected else up), (0.0 if unaffected else up_bare), row
+    return (up, up_bare, row) if FROZEN_UNSLOWED or not unaffected else (0.0, 0.0, row)
+
+
+FROZEN_UNSLOWED = os.environ.get("POE2_FROZEN_UNSLOWED", "1") != "0"  # (MISSING1 O7; 0: before, no Frozen time there)
+
+
+def frozen_speed_mod(inc: float, texts: list[str]) -> tuple[str, str, float]:
+    """(MISSING1 O7) (name, kind, value) of the PoB line that takes chill_and_freeze_on_you's `inc`: ActionSpeed INC, or
+    Speed MORE for a build whose "Your speed is unaffected by Slows" would make PoB drop it (no Chill in it then: only
+    the Frozen time)."""
+    from builder.search import recovery
+
+    if any(recovery.NO_SLOW_POTENCY.match(t.strip()) for t in texts):
+        return "Speed", "MORE", max(inc, -100.0)
+    return "ActionSpeed", "INC", inc
 
 
 def speed_from_chill_and_freeze(chill: float, frozen: float, action_mod: float, own: float,

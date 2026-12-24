@@ -944,7 +944,7 @@
   game_source: "data/game-27404403 KeywordPopups (1.0); poe2db 1.0"
   pob: none
   pob_check: "The overlay's coverage audit: the Vampirically / Lunaris Boosted lines status none."
-  handling: "r10_models10's boost readers: 'Your Strikes are Vampirically / Holyflame Boosted once every T seconds' (the sword / mace implicits) and 'Your next Strike Skill is Vampirically Boosted after using a Life Flask' at the build's Strike and flask rates. Its BOOST_UNREAD lists, unread: 'Ambushing Strikes are Lunaris Boosted' (the dagger implicit), the Heavy-Stun and Warcry Ancestral Boosts, 'Your next N Fire Spells are Ancestrally Boosted'; 'The next (2-3) Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted' matches neither list."
+  handling: "r10_models10's boost readers: 'Your Strikes are Vampirically / Holyflame Boosted once every T seconds' (the sword / mace implicits) and 'Your next Strike Skill is Vampirically Boosted after using a Life Flask' at the build's Strike and flask rates; what a Holyflame Boost itself does (Physical damage to Fire, 20% increased Damage taken by a target it Ignited, Consecrated Ground) is missing1.holyflame_boost's. Its BOOST_UNREAD lists, unread: 'Ambushing Strikes are Lunaris Boosted' (the dagger implicit), the Heavy-Stun and Warcry Ancestral Boosts, 'Your next N Fire Spells are Ancestrally Boosted'; 'The next (2-3) Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted' matches neither list."
   plan: {approach: custom model, how: "FOR MODEL (r10_models10's owner): Lunaris Boost on Ambushing Strikes at stealth.ambush_model's Ambush share; the other unread boosts from their events' rates (Fire Infusions gained a second for the Fire Spell one).", inputs: [Strikes a second, Ambush rate, flask uses, Infusions a second]}
   what_if: invisible
   guide_note: "Boosted Strikes counted at their share of your Strikes."
@@ -1116,8 +1116,8 @@
   game_source: "the overlay's gem Cadigan's Masterwork"
   pob: none
   pob_check: "Only the gem's description links."
-  handling: "Not counted: the modifiers are random per area, so the tool has no fixed value for them; the gem's Spirit reservation is PoB's."
-  plan: {approach: labelled assumption, how: "The Runic Modifier pool's average as a labelled row once RESEARCH lists the pool the Sentry draws from.", inputs: [the modifier pool]}
+  handling: "Not in any score: the modifiers are random per area. Their average is shown in rows of its own, outside the headline (preview/infiltrator.py masterwork_rows, MISSING1 U43): 1 to 3 an area by the skill's level, taken as drawn evenly from the game's 25 player versions of the Expedition's Runic Modifiers (Mods PlayerExpedition(Monster)ModRune*; LOW, UNVERIFIED that the Sentry draws from exactly these). The gem's Spirit reservation is PoB's."
+  plan: {approach: labelled assumption, how: "Done as a labelled average; RE-CHECK the pool if a page or a patch lists it.", inputs: [the modifier pool]}
   what_if: n/a
   impact: 1
   effort: S

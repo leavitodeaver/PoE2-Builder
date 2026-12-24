@@ -1270,7 +1270,10 @@
     for the set, added = disk DPS - the entry x press scale. Before, only mechr1.sandblast_disks read the disk's hits,
     for Eroding Sands (checked: git grep sand_disk_hit_frequency / DISK_HIT_S / sandblast on builder / engine, 19 Dec).
     LOW-MEDIUM: the boss within the disk's radius while it is up; its Ignite / Bleed and how both hands combine not
-    read. Test: tests/test_refbuild1_sandblast_disk.py.
+    read. (MECHR67) Dual wielding, a tick is two hits, one a weapon: its damage is each weapon's once (disk_hands: 2 where
+    PoB alternates the hands, 1 where PoB doubles the set itself, as from game 27643583's "both weapons Hit separately"
+    stat on), and what counts its hits (Herald of Chayula's Decay, a Shock's / Ignite's chance, a main's on-hit readers)
+    takes both on either data (disk_hits). Tests: tests/test_refbuild1_sandblast_disk.py, tests/test_mechr67_disk_hits.py.
   sources: ["builder/search/mechr1.py (sandblast_disk_model)", "builder/search/assumptions.py (sandblast_disk)"]
   status: proposed
 

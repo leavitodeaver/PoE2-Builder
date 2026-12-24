@@ -62,7 +62,7 @@ def test_a_magus_group_counts_in_full_dps_and_says_what_it_rests_on():
     assert models.spirit_vessel_groups(skills) == {3}
     notes = models.spirit_vessel_notes(skills)
     assert [n["label"] for n in notes] == ["Summon Demon Magus's companion uses Fireball*"]
-    assert "NOT yet charged" in notes[0]["basis"] and "first" in notes[0]["basis"].lower()
+    assert "cost YOU their Mana" in notes[0]["basis"] and "first" in notes[0]["basis"].lower()
 
 
 def test_under_0_5_a_magus_group_is_not_read(rules05):

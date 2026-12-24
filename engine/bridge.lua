@@ -2705,7 +2705,7 @@ local function pickStats(output, fields)
 				end
 				local main, off = source(output.MainHand), source(output.OffHand)
 				if off > 0 then
-					local both = skill.skillData and skill.skillData.doubleHitsWhenDualWielding
+					local both = bridge.bothHandsAUse(skill)
 					value = value * (main + off) / (both and off or 2 * off)
 				end
 			end
@@ -2718,8 +2718,7 @@ local function pickStats(output, fields)
 			local skill = env and env.player and env.player.mainSkill
 			-- (current PoB keeps the flags on the stat set, as activeSkills' 7458; activeSkill.skillFlags is v0.23's)
 			local flags = skill and (skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags) or { }
-			value = (flags.bothWeaponAttack and skill.skillData and skill.skillData.doubleHitsWhenDualWielding) and true
-				or false
+			value = (flags.bothWeaponAttack and bridge.bothHandsAUse(skill)) and true or false
 		end
 		if value == nil and field:match("^ModSum:") then
 			-- (COV49) "ModSum:<TYPE>:<Name>": the COMMITTED build's player modDB total of that mod with no skill config
@@ -3795,9 +3794,10 @@ end
 -- description text) says a too-low companion cuts the copies' levels; its exact rule UNVERIFIED: PoB's rule, MEDIUM.
 -- Which socketed skill it uses: PoB's minion main skill (the first socketed one, as Spirit Vessel); the companion AI's
 -- rotation over several is in no data (RE-CHECK at 1.0, scratch/manager/r10/recheck/META1.md).
--- GAPS, said: the Demon Magus' spell costs are YOURS (parent_pays_for_me, active_skill_minion_mana_cost_+%_final -50:
--- "Cost of Spells cast by Minion are paid by you", 50% less) and NOTHING charges them yet (AUDIT90 A67-221: an
--- OVERCOUNT where Mana is short; a GAP said in the companion's note); Summon Squire (its own equipment) is not here.
+-- (MISSING1 O1, AUDIT90 A67-221: an OVERCOUNT where Mana is short) the Demon Magus' spell costs are YOURS
+-- (parent_pays_for_me, active_skill_minion_mana_cost_+%_final -50: "Cost of Spells cast by Minion are paid by you", "Spells
+-- cast by Minion cost 50% less"): bridge.companionPaid gives its Mana a second to useRates, and the Mana cost cap
+-- (assumptions.mana_cap) takes it from your Mana. A GAP, said: Summon Squire (its own equipment) is not here.
 -- fits() excludes what the supports exclude (SupportDemonMagusPlayer: Triggered / Persistent / Meta / CreatesMinion /
 -- HasUsageCondition / InbuiltTrigger) and holds the Keeper to Quarterstaff skills (ChayulaCloneSupport's
 -- SupportWeaponRestrictions), as models.companion_uses does for the search (A67-222: imported groups too).
@@ -3938,6 +3938,26 @@ end
 -- and armour aren't read (the low side). The 20% more per different skill: each different socketed skill that fits
 -- taken as used within 8 s (MEDIUM: the companion's rotation is in no data); its Command skills' own uses (Rapid
 -- Reposition, Bolstered Bulwark, Fervent Cry: commanded innate skills) aren't counted (UNVERIFIED, the low side).
+-- (MISSING1 O1, AUDIT90 A67-221) What a companion whose Spells YOU pay for (kind.paid, the game's parent_pays_for_me)
+-- spends and deals: its copy's Mana a second as PoB costs it (the socketed gem's cost at the copy's level x its supports'
+-- cost multipliers, at its own cast rate; a channel's Mana a second) x the gem's "Spells cast by Minion cost N% less", and
+-- its DPS. The cost modifiers on it are the minion's: whether yours apply to a cost you pay is in no data (MEDIUM). nil
+-- for every other minion.
+function bridge.companionPaid(env)
+	local minion = env and env.minion
+	local kind = minion and bridge.socketCompanions and bridge.socketCompanions[minion.type]
+	local out = kind and kind.paid and type(minion.output) == "table" and minion.output or nil
+	if not out then
+		return nil
+	end
+	local function num(value) return type(value) == "number" and value or 0 end
+	local mana = num(out.ManaPerSecondCost)
+	if mana <= 0 then  -- (Energy Shield protecting your Mana moves PoB's per-second field: the cost x its casts)
+		mana = num(out.ManaCost) * num(out.Speed)
+	end
+	return mana * math.max(1 + (kind.costMore or 0) / 100, 0), math.max(num(out.CombinedDPS), num(out.TotalDPS))
+end
+
 function bridge.installSocketCompanions()
 	if bridge.socketCompanions or not (data and data.skills and data.minions) then
 		return
@@ -3972,7 +3992,12 @@ function bridge.installSocketCompanions()
 				for _, row in ipairs(set.constantStats or { }) do
 					if row[1] == (kind.moreStat or "damage_+%_final_per_skill_socketed_into_minion_gem") then
 						kind.more = row[2]
+					elseif row[1] == "active_skill_minion_mana_cost_+%_final" then  -- (MISSING1 O1: companionPaid)
+						kind.costMore = row[2]
 					end
+				end
+				for _, name in ipairs(set.stats or { }) do
+					kind.paid = kind.paid or name == "parent_pays_for_me"
 				end
 			end
 			local entry = kind.data
@@ -5524,6 +5549,68 @@ function bridge.installOverwhelmingFinal()  -- (a bridge field: the main chunk i
 	end
 end
 
+-- (MISSING1, 24 Dec 2026, U2 / U9; UNDERCOUNTs) Two 1.0 item-granted auras whose stats PoB maps nowhere, so the skill is on
+-- the build and does nothing (checked: every stat ending _to_apply on the overlay's player skills against its
+-- SkillStatMap and the skill's own statMap, scratch/missing1/out/toapply.py; no reader of the ids in builder, engine or
+-- ledger):
+-- * Transience (Chronal Sceptre; act_int.lua TransiencePlayer): "Emit an Aura that boosts the Skill Speed and Cooldown
+--   Recovery Rate of you and Allies in your Presence", 8% / 17% at level 20, quality on the Cooldown part;
+-- * Warmth (Igniferis; other.lua WarmthPlayer): "Emit an Aura that grants Damage Recouped as Life and Mana to you and Allies
+--   in your Presence": 30% to Life, 15% to Mana, 40 Life a second at level 20. Its 50% Recoup Speed has no field in PoB
+--   and moves no steady rate (assumptions.recoup_speed_rows' note): missing1.item_aura_notes says it.
+-- Mapped as PoB maps Discipline's and the Purities' (a GlobalEffect Aura, so aura magnitude, allies and minions follow
+-- PoB's own rule) and skill speed as its own "skill_speed_+%". On the skill's own set, not the shared map: Bastion of
+-- Light carries Warmth's regeneration stat behind its charge-up.
+function bridge.installItemAuras10()
+	local function aura() return { type = "GlobalEffect", effectType = "Aura" } end
+	local want = {
+		TransiencePlayer = {
+			["base_skill_aura_buff_skill_speed_+%_to_apply"] = {
+				{ name = "Speed", type = "INC", flags = 0, keywordFlags = 0, aura() },
+				{ name = "WarcrySpeed", type = "INC", flags = 0, keywordFlags = KeywordFlag.Warcry, aura() },
+				{ name = "TotemPlacementSpeed", type = "INC", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_aura_buff_cooldown_recovery_speed_+%_to_apply"] = {
+				{ name = "CooldownRecovery", type = "INC", flags = 0, keywordFlags = 0, aura() },
+			},
+		},
+		WarmthPlayer = {
+			["base_skill_buff_damage_taken_goes_to_life_%_to_apply"] = {
+				{ name = "LifeRecoup", type = "BASE", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_buff_damage_taken_goes_to_mana_%_to_apply"] = {
+				{ name = "ManaRecoup", type = "BASE", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_buff_life_regeneration_rate_per_minute_to_apply"] = {
+				{ name = "LifeRegen", type = "BASE", flags = 0, keywordFlags = 0, aura() }, div = 60,
+			},
+		},
+	}
+	local mapped = { }
+	for id, stats in pairs(want) do
+		local skill = data and data.skills and data.skills[id]
+		for _, set in ipairs(skill and skill.statSets or { }) do
+			for stat, map in pairs(stats) do
+				if set.statMap and not set.statMap[stat] then
+					for _, m in ipairs(map) do
+						m.source = skill.modSource
+					end
+					rawset(set.statMap, stat, map)
+					skill.hasGlobalEffect = true
+					mapped[#mapped + 1] = id .. ":" .. stat
+				end
+			end
+		end
+	end
+	table.sort(mapped)
+	bridge.itemAuras10 = mapped
+end
+
+-- (MISSING1) what installItemAuras10 mapped (its test)
+function bridge.itemAurasMapped()
+	return { mapped = bridge.itemAuras10 or { } }
+end
+
 -- (RECHECK3E) the mods SkillStatMap maps a stat to, as {name, type} pairs (the test of installOverwhelmingFinal)
 function bridge.statMapTypes(params)
 	local out = { }
@@ -5613,6 +5700,17 @@ function bridge.noHitTypes(set)
 	end
 	return bridge.noHitCache[scope]
 end
+-- (MECHR67) Whether each counted hit of a skill is really both weapons' (PoB's doubleHitsWhenDualWielding: its Speed counts
+-- uses, two hits each). Not where the search gives the skill's hits a use itself (ledgerSpreadHits: a main Sandblast's disk,
+-- its hits counted by weapon): there each is one weapon's hit, so doubling it again would count four a tick (1.0.1's flag).
+function bridge.bothHandsAUse(skill)
+	local data = skill and skill.skillData
+	if not data or not data.doubleHitsWhenDualWielding then
+		return false
+	end
+	return not (type(data.ledgerSpreadHits) == "number" and data.ledgerSpreadHits > 1)
+end
+
 -- (MECHR65; models.SPREAD_KEY's note) The hits a use the search's SkillData ledgerSpreadHits gives the main skill (a main
 -- Sandblast's Sand Disk), put on its output for the on-hit readers; PoB's Speed stays its uses. Above 1 only.
 function bridge.setSpreadHits(env)
@@ -5691,7 +5789,7 @@ function bridge.handBuildup(output, skill, field, value)
 	if off <= 0 then
 		return value
 	end
-	local both = skill.skillData and skill.skillData.doubleHitsWhenDualWielding
+	local both = bridge.bothHandsAUse(skill)
 	return value * (main + off) / (both and off or 2 * off)
 end
 
@@ -8283,6 +8381,7 @@ local function installDerived()
 	installArcticArmourBurst()
 	bridge.installLightningDotPerMinute()
 	bridge.installOverwhelmingFinal()  -- (RECHECK3E: 1.0's _final ids, MECHBB3 line 77)
+	bridge.installItemAuras10()  -- (MISSING1: Transience's and Warmth's aura stats)
 	installAreaDamageFlag()
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
@@ -12593,6 +12692,7 @@ function bridge.useRates(args)
 					end
 				end
 			end
+			local companionMana, companionDPS = bridge.companionPaid(env)
 			rates[#rates + 1] = {
 				index = index, name = calcs.getActiveSkillDisplayName(skill), active = active,
 				-- (MECHR25; GEMR25 b52758093) PoB's own weapon "Default Attack" group (CalcSetup 1853: dual daggers' Dagger
@@ -12725,6 +12825,9 @@ function bridge.useRates(args)
 				-- (MECH57) its minion's counted skill's uses per second, PoB's minion Speed (cooldown-capped, CalcOffence 3008)
 				minionSpeed = env.minion and env.minion.output and type(env.minion.output.Speed) == "number"
 					and jsonNumber(env.minion.output.Speed) or nil,
+				-- (MISSING1 O1, models.companion_paid) the Mana a second your Demon Magus' Spells cost YOU, and its DPS
+				companionMana = companionMana and jsonNumber(companionMana) or nil,
+				companionDPS = companionDPS and jsonNumber(companionDPS) or nil,
 				-- (MECHB83, A44-24: Sniper's Mark used up by minions' crits, Assumptions.side_crits) its minion's counted
 				-- skill's crit chance and hit chance (PoB's minion CritChance / HitChance, %)
 				minionCritChance = env.minion and env.minion.output and type(env.minion.output.CritChance) == "number"

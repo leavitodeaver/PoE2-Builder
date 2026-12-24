@@ -449,6 +449,55 @@ def ambush_more(ambush_rate: float, uses: float, darkness: float, shades: int,
     return share * (each - 1), each, share
 
 
+def darkness_flow(build: Any, stats: dict) -> tuple[float, float | None, float, str] | None:
+    """(MISSING1 O6, conditions.RAGE_DARKNESS's note) (Darkness gained a second, seconds between Ambushes or None where none
+    spends it, maximum Darkness, how), None where the build makes none: the Ambush model's own cycle
+    (build.ambush_darkness), else what comes without a Stealth (Dark Fortune, Grim Bargain)."""
+    from builder.preview import assassin as asn
+    from builder.search import models, valour
+
+    try:
+        texts = [str(e.get("text") or "") for e in build.call("sourceLines")["lines"]]
+        groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    except Exception:  # (a stand-in build in a unit test)
+        return None
+    if valour.blocks_rage(texts):  # ("While you have Valour, you may not gain Rage or Darkness")
+        return None
+    most = ambush_inputs(build)["max"]
+    cycled = getattr(build, "ambush_darkness", None)
+    if cycled:
+        gained, cycle, how = cycled
+        return (gained / cycle, cycle, most, how) if gained > 0 and cycle > 0 else None
+    fortune = asn.dark_fortune_regen(build)
+    grim = _stealth_group(groups, GRIM_BARGAIN) is not None
+    bargain = grim_bargain_darkness(models.crits_per_second(models.at_main_share(stats)), 1.0) if grim else 0.0
+    if fortune + bargain <= 0:
+        return None
+    return fortune + bargain, None, most, ", ".join(x for x in (
+        f"Dark Fortune {fortune:g}/s" if fortune else "", f"Grim Bargain {bargain:.2f}/s" if bargain else "") if x)
+
+
+def darkness_beside_rage(build: Any, darkness: float, steady: float, burst: float, cycle: float,
+                         most: float) -> tuple[float, str]:
+    """(MISSING1 O6) (the Darkness an Ambush finds beside the build's Rage, how): conditions.shared_space on the Rage the
+    conditions read (build.rage_net: net Rage a second, its maximum, the Rage held alone). `steady`: the Darkness that
+    comes over the cycle; `burst`: what the Stealth entry itself gives (Conceal's 10, "when you enter Stealth"): it pushes
+    Rage out one attack before the Ambush spends it, so it is there whole."""
+    from builder.search import conditions
+
+    rage = getattr(build, "rage_net", None)
+    if not conditions.RAGE_DARKNESS or not rage or darkness <= 0 or cycle <= 0:
+        return darkness, ""
+    net, rage_most, alone = rage
+    # (a Rage that sits below its maximum on average leaves that much more room: its level stands for the maximum)
+    found = min(most, conditions.shared_space(net, min(rage_most, alone), steady / cycle, most, cycle)[1] + burst)
+    if found >= darkness - 1e-6:
+        return darkness, ""
+    return found, (f"; Rage takes the rest of the space ({net:.2f} Rage/s, {alone:.1f} held: \"Gaining Rage while you have "
+                   f"Darkness will cause you to lose Darkness if there isn't space for both\"): {found:.1f} Darkness an "
+                   f"Ambush, not {darkness:.1f} (LOW)")
+
+
 def knife_ambush(build: Any, main: Any, stats: dict, darkness: float, ambush_rate: float) -> dict | None:
     """(PREVIEW4) A knife skill's Ambush (builder/preview/knives.py), else None: {'no_hit': its Stealth use deals no
     damage (Ethereal Knives), 'row': that use's Spectral Impale row, 'ratio': an Ambush's knives on the boss over a plain
@@ -684,6 +733,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.search import conditions, models
 
     build.shade_flow = None  # (MECHR34: set below once the build's Shade makers are read; none: no Shade)
+    build.ambush_darkness = None  # (MISSING1 O6: (Darkness gained a cycle, the cycle's seconds, how), darkness_flow)
     name = main.name
     build.ambush_side = None  # (PARSE4: the Ambush share for conditions' Ambush Break line, set below)
     gems = build.ctx.gems
@@ -812,7 +862,11 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     dark_torture = _dark_torture_less(groups, main)
     consume *= dark_torture
     fortune = asn.dark_fortune_regen(build) * cycle  # (Dark Fortune: 3 Darkness a second between Ambushes)
-    darkness = min(cap, conceal + tree.get("enter", 0) + gain * cycle + grim_gain + fortune)  # (MECHR1: "enter")
+    dark_gained = conceal + tree.get("enter", 0) + gain * cycle + grim_gain + fortune  # (MECHR1: "enter")
+    darkness = min(cap, dark_gained)
+    build.ambush_darkness = (dark_gained, cycle, "Dark Fortune, Grim Bargain, Conceal, Engulf: the Ambush row's sources")
+    burst = conceal + tree.get("enter", 0)
+    darkness, rage_how = darkness_beside_rage(build, darkness, dark_gained - burst, burst, cycle, cap)  # (MISSING1 O6)
     skill_inc, inc_how = skill_damage_inc(build, stats) if tree["damage"] else (0.0, "")
     amb_f = ambush_damage_factor(tree["damage"], skill_inc)
     melee = "Melee" in types
@@ -936,7 +990,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     bare, _, _ = ambush_more(1 / cycle, uses, conceal, shades, ratio, consume, **kw)
     lived = shades_alive(cycle, limit=limit, seconds=shade_seconds) if melee and baited > 0 else shades
     living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume, **kw)
-    without_grim, _, _ = ambush_more(1 / cycle, uses, min(cap, conceal + gain * cycle + fortune), shades, ratio,
+    without_grim, _, _ = ambush_more(1 / cycle, uses, min(darkness, conceal + gain * cycle + fortune), shades, ratio,
                                       (1 + tree["consume"] / 100) * dark_torture, **kw)
     survived, _, _ = ambush_more(1 / cycle, uses, darkness, survive, ratio, consume, **kw)
     one_hit_more, _, _ = ambush_more(1 / cycle, uses, darkness, one_hit, ratio, consume, **kw)
@@ -951,7 +1005,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         return side_mods, [{"label": LABEL, "value": 0, "confidence": "LOW", AMBUSH_SHARE: share,
                      "basis": f"{sources}: an Ambush every {cycle:.2f} s, but no Darkness (no Conceal, no Engulf, no "
                               f"Grim Bargain crits) and no "
-                              "Shade repeats this skill: 0"}] + extra + side_notes
+                              f"Shade repeats this skill: 0{rage_how}"}] + extra + side_notes
     basis = (f"{sources} give an Ambush every {cycle:.2f} s, {share:.0%} of {name}'s uses. Each Ambush: "
              f"{darkness:.3g} Darkness x{1 + DARKNESS_MORE * darkness * consume:.2f} (Conceal {conceal:.3g}"
              + (f"; Engulf in Darkness +{gain * cycle:.1f} a cycle: {gained}; explosions from {boom}" if gain > 0 else "")
@@ -960,7 +1014,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                 f"counted as {consume:.1f}" if grim else "")
              + (f"; the tree's Darkness Effect: each Darkness counted as {consume:.2f}" if tree["consume"] else "")
              + (f"; Dark Torture: 30% less effect of Darkness, x{dark_torture:.2f}" if dark_torture != 1 else "")
-             + f"; at most {cap:g}), {shades:.3g} Shade(s) repeating it at 50% less ({limit_how})"
+             + f"; at most {cap:g}{rage_how}), {shades:.3g} Shade(s) repeating it at 50% less ({limit_how})"
              + (f" ({goat_how})" if goat > 0 else "")
              + (f" ({soak_how})" if soak_how else "")
              + (f", +{darkness:.0f} knives for the Darkness spent (x{ratio:.2f} the knives on the boss)"
