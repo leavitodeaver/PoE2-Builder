@@ -793,7 +793,13 @@ def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
                 stats[key] = _num(getattr(build, name))
     except Exception:  # (a test double without a bridge: the boss preset's, said)
         return {**base, "_map_kills_how": "map packs: the build's stats couldn't be read (the boss preset's kills)"}
+    first = ""
+    if (needs := getattr(build, "corpse_main", None)) is not None:  # (MISSING6, U107: its own damage waits for the first kills)
+        from builder.search import missing6
+
+        stats, first = missing6.first_kills(build, stats, *needs)
     rate, how = kill_rate(stats)
+    how += first
     cycle = clear_cycle(stats)
     out = {bosses.KILLS_STAT: rate, bosses.CULLS_STAT: rate, bosses.ADD_LIFE_STAT: cycle["life"] if cycle else 0.0,
            "_map_kills_how": how, "_map_targets": cycle["targets"] if cycle else 0.0,

@@ -10839,6 +10839,7 @@ class Assumptions:
         stats[models.MAIN_PAID_KEY] = main_use_cut(build)
         from builder.search import bosses  # (MECH-D: the request's boss, its add kills / Culls per second, for the models)
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+        build.corpse_main = missing6.corpse_user(main, found)  # (MISSING6, U107: read by packs.kill_stats)
         stats = {**stats, **packs_mod.kill_stats(self.build, boss, fresh=True)}  # (R10 MAP1: read fresh each resolve)
         stats[models.BARRIER_PARRY_KEY] = models.barrier_parry(build)  # (PARSE16: the search's parry-for-Barriers play)
         build.on_kill_twice = on_kill_twice(build, main)  # (MECHB110: Tear / Killjoy, models.ON_KILL_TWICE_STAT)
@@ -18343,6 +18344,7 @@ class Assumptions:
                         if n in BELL_EATER_NO_WAVE and number(v[0]) > 0}  # (MECHC54: models.CORPSE_EXTRA_TARGETS_STAT)
         if bell_targets:
             stats = {**stats, models.CORPSE_EXTRA_TARGETS_STAT: bell_targets}
+        build.corpses_of_its_own = (models.sacrifice_rate(stats) if any(s.name == models.SACRIFICE for s in found) else 0.0)
         mods, corpse_notes = models.corpse_model(found, mods, stats, main)  # last: it overrides the trigger rates above (MECHB11: the adds' corpses)
         if any("Deatheater" in names for names in supports.values()):  # (MISSING4: Life and Mana a Corpse on entering Stealth)
             m4_pools = build.call("stats", fields=["Life", "Mana"])

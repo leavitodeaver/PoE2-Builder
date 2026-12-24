@@ -1884,6 +1884,63 @@ def pack_alternates(build: Any, main: Any, groups: list[dict]) -> list[dict]:
     return []
 
 
+# --- U107: a skill that needs a Corpse each use, as the main skill on a map ----------------------------------------------------------------
+# (TRAIN193A on real PoB, 24 Dec; an UNDERCOUNT to 0, on main too) Detonate Dead, Volatile Dead and Bitter Dead scored 0 on a map: the
+# kills came from the main skill's own damage, that damage needs Corpses, and Corpses need kills. The first kills are the build's other
+# damage's (Full DPS less the main's own entries, and what is worked out outside PoB). Every kill leaves a Corpse, each Corpse is one use
+# at PoB's damage a use, and that kills more. first_kills plays that round after round from the other damage alone, so it stops at the
+# LEAST pace that keeps itself up; with no other damage and no Corpse source of its own it is 0, and the note says so. LOW: one Corpse a
+# monster; the other damage hits one monster at a time; "Enemies killed by your Hits are destroyed" isn't taken off here (it is where the
+# Corpses are shared out: models.corpse_supply).
+FIRST_KILL_ROUNDS = 200
+
+
+def corpse_user(main: Any, found: Any) -> tuple[Any, float] | None:
+    """(the main skill, its share of the Corpses) where it needs one each use; None otherwise."""
+    from builder.search import models
+
+    if not rules10.on() or main is None or not main.corpses or main.name in models.CORPSE_OPTIONAL:
+        return None
+    users = {s.name for s in found if s.corpses and not s.wrong_weapon} - set(models.CORPSE_OPTIONAL)
+    return main, 1 / max(len(users), 1)
+
+
+def first_kills(build: Any, stats: dict, main: Any, share: float) -> tuple[dict, str]:
+    """(`stats` with the damage the kills are worked out from, how) for a main skill that needs a Corpse each use."""
+    from builder.search import models, objective, packs
+    from builder.search.models import number
+
+    goal = getattr(build, "objective", None)
+    scales, press = getattr(goal, "entry_scales", None) or {}, getattr(goal, "press_scales", None) or {}
+    rest = max(number(getattr(goal, "added_dps", 0.0)), 0.0)
+    for e in build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []:
+        name, source = e.get("name"), e.get("source")
+        if main.name in (name, source):
+            continue
+        dps = number(e.get("dps")) * models.entry_count(e.get("count"))
+        if not source and name == objective.POOLED_DOT:  # (pooled: every skill's, the main's own taken out)
+            dps -= number(stats.get("TotalDotDPS"))
+        rest += max(dps, 0.0) * number(scales.get(name, 1.0)) * number(press.get(models.press_key(name, source), 1.0))
+    each, most = number(stats.get("AverageDamage")), 1 / (main.cast_time or 1.0)
+    own = max(number(getattr(build, "corpses_of_its_own", 0.0)), 0.0)  # (Sacrifice's: a round behind)
+    seen = {**stats, "ShowAverage": 0, "Minion.CombinedDPS": 0.0, "Minion.ShowAverage": 0, packs.USE_SHARE: None}
+    targets = objective.clear_estimate(seen, 1.0)["targets"]
+    uses = min(own * share, most)
+    for _ in range(FIRST_KILL_ROUNDS):
+        seen = {**seen, "CombinedDPS": rest / targets + uses * each, "Speed": max(uses, 1.0)}
+        cycle = packs.clear_cycle(seen)
+        now = min(((cycle["kills"] if cycle else 0.0) + own) * share, most)
+        if now - uses <= 1e-6 * most:
+            break
+        uses = now
+    if seen["CombinedDPS"] <= 0:
+        return seen, (f"; {main.name} needs a Corpse each use, and nothing else in the build kills the first monster: 0. Add a skill that "
+                      "kills without a Corpse")
+    return seen, (f"; {main.name} needs a Corpse each use: the first ones come from {rest:,.0f} DPS of your other damage"
+                  + (f" and {own:.2f} a second of your own" if own > 0 else "")
+                  + f", then each kill's Corpse is another use: {uses:.2f} a second (LOW)")
+
+
 # --- What the real run found on this branch (TRAIN193A, 24 Dec) --------------------------------------------------------------------------
 LEAST_TIME = 0.005  # (a main skill with less of your time than this isn't cast)
 
