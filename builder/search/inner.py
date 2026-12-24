@@ -7678,9 +7678,10 @@ class Search:
         build = self.build
         self.play_notes.pop("pounce_hit", None)
         self.assumptions.rate_presses()  # (a seed's pressed groups may already be in Full DPS)
+        ctx = getattr(build, "ctx", None)
         for group in build.groups():
-            if group["main"] or (group["fromItem"] and not granted_minions(group)) or not group["enabled"]:
-                continue  # (MISSING2 U5: a granted minion pack fights beside the main skill, no press)
+            if group["main"] or (group["fromItem"] and not granted_minions(group, ctx)) or not group["enabled"]:
+                continue  # (MISSING2 U5, MISSING5 A67-597: a granted permanent minion fights beside the main skill, no press)
             # Pounce is pressed once per Mark (about every 8 s), never nonstop, which is how Full DPS would count its slam:
             # it joins only once the Mark model has scaled its entry to that rate (Objective.entry_scales, MECH36), which
             # also brings in its carried wolves' hits; otherwise it's left out, labelled

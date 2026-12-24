@@ -26621,14 +26621,21 @@ SWARM_KILL_CHANCE = 1.0
 FAERIE_PER, FAERIE_SECONDS, FAERIE_MAX = 2.0, 8.0, 10
 
 
+def swarms_alive(hits: float, ailment_share: float, kills: float = 0.0) -> tuple[float, float, float]:
+    """(Azmerian Swarms alive on average, swarms summoned a second, those from kills) (see above): 0 with no Elemental
+    Ailment on the boss, their one source (its description: "when you kill enemies affected by Elemental Ailments or hit
+    Rare or Unique enemies affected by Elemental Ailments")."""
+    share = max(0.0, min(1.0, ailment_share))
+    on_kill = max(0.0, kills) * SWARM_KILL_CHANCE * share
+    summons = hits * SWARM_CHANCE * share + on_kill
+    return min(float(SWARM_LIMIT), summons * SWARM_LIFE), summons, on_kill
+
+
 def faerie_fire_model(hits: float, ailment_share: float, dex: float, ailments: str = "", kills: float = 0.0,
                       kills_how: str = "") -> tuple[list[dict], list[dict]]:
     """(mods, notes): Azmerian Swarms' mean Faerie Fire stacks on the boss (see above). `kills`: the boss preset's
     killable adds a second (BEAST8: the on-kill swarms)."""
-    share = max(0.0, min(1.0, ailment_share))
-    on_kill = max(0.0, kills) * SWARM_KILL_CHANCE * share
-    summons = hits * SWARM_CHANCE * share + on_kill
-    alive = min(float(SWARM_LIMIT), summons * SWARM_LIFE)
+    alive, summons, on_kill = swarms_alive(hits, ailment_share, kills)
     swarm_hits = alive * SWARM_ATTACK * (1 + dex / 5 / 100)
     stacks = min(float(FAERIE_MAX), swarm_hits * FAERIE_SECONDS)
     value = FAERIE_PER * stacks
@@ -53212,7 +53219,10 @@ def temporary_minion_limit(texts: list[str], base: float) -> tuple[float, float,
 # 1.5 m)) spirits a cast (PoB's AreaOfEffectRadius), a Projectile one 1 more (one projectile hits a lone boss), at most
 # the max a cast; alive = min(limit, casts x spirits a cast x duration) (the summon's limit / duration with the build's lines).
 # Every enabled group's Fire Spells count: the main at PoB's Speed, others at their use rates (Assumptions.raging_
-# spirits_alive). No Fire Spell used: PoB's one kept (UNVERIFIED). Spirits from a totem's / minion's Fire spells: not read.
+# spirits_alive). A Fire Spell whose rate isn't read (a triggered one): PoB's one kept (UNVERIFIED). No Fire Spell in any
+# enabled group: 0 (MISSING5 A67-597, an OVERCOUNT before: PoB's one stood; "While active, Fire Spells you or your Meta
+# Minions use will also summon Raging Spirits", the skill's own description in game 26650308 and 27491293, names no other
+# source; poe2db not consulted: UNVERIFIED there). Spirits from a totem's / minion's Fire spells: at that group's rate, else not read.
 RAGING_SPIRITS = "Raging Spirits"
 RAGING_PER_RADIUS = "skill_raging_spirit_per_x_radius"
 RAGING_MAX_PER_CAST = "skill_raging_spirits_max_per_action"
@@ -53234,9 +53244,13 @@ def raging_spirits_per_cast(types: Iterable[str], radius_m: float, level_stats: 
                                + (["its projectile's hit on the boss: 1"] if shot else [])) + f", at most {most:g} a cast"
 
 
-def raging_spirits_count(casts: float, per_cast: float, limit: float, duration: float, how: str) -> tuple[float, str]:
-    """(spirits alive, how): min(limit, casts x per_cast x duration); at least PoB's one where nothing summons."""
+def raging_spirits_count(casts: float, per_cast: float, limit: float, duration: float, how: str,
+                         fire: bool = True) -> tuple[float, str]:
+    """(spirits alive, how): min(limit, casts x per_cast x duration); PoB's one where a Fire Spell is there (`fire`) but no
+    rate was read; 0 where the build uses none."""
     made = max(number(casts), 0.0) * max(number(per_cast), 0.0)
+    if made <= 0 and not fire:
+        return 0.0, f"no spirits: only Fire Spells summon them ({how})"
     if made <= 0:
         return 1.0, f"no spirits summoned by the main skill ({how}): PoB's one kept (UNVERIFIED)"
     alive = min(max(number(limit), 1.0), made * max(number(duration), 0.0))
@@ -55443,7 +55457,8 @@ MOMENTUM_DASH_STAT = "base_melee_dash_range"
 # Skills": types Bow, Mark, or Spear with Projectile). PoB has no mounted state and never reads the stat. A build that
 # takes Rhoa Mount rides (the play that feeds it: it reserves 100 Spirit for this), so the headline is mounted; the row
 # is unmounted (PoB's reading). A bonus is left alone (only the penalty is reduced). Read by Volt (assumptions.volt_walk)
-# and Momentum, the two readers of the action-move stat.
+# and Momentum, the two readers of the action-move stat. (MISSING5 A67-597, an OVERCOUNT before) Where they read it mounted,
+# the Rhoa's own beak attacks count 0 (assumptions.rhoa_ridden, Assumptions.minion_counts): it can't do both.
 RHOA_SKILL = "Rhoa Mount"
 RHOA_PENALTY_STAT = "rhoa_movement_speed_penalty_+%_final_while_performing_action"
 

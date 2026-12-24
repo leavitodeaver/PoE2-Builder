@@ -31,6 +31,22 @@
   sources: ["builder/search/missing2.py (WEREWOLF_PACK)", "engine/bridge.lua (installWerewolfPack)", "tests/test_missing2.py"]
   status: proposed
 
+- id: model-missing5-granted-minions
+  title: "Permanent minions an item or passive grants count beside another main skill (missing2.granted_minion_groups; Assumptions.wanted)"
+  kind: model
+  model: minion_counts
+  match: '^Grants Skill: (?:Level \(?[\d-]+\)? )?(?:Skeletal Warrior|Wolf Pack|Raging Spirits|Ravenous Swarm|Cackling Companions|Spirall?ing Conspiracy|Azmerian Swarms|Azmerian Wolf|Rhoa Mount)(?: Minion)?$'
+  confidence: HIGH that they fight, MEDIUM that all of them reach the boss
+  notes: >-
+    AUDIT112 A67-597, an UNDERCOUNT to 0: PoB leaves a granted group out of Full DPS and the search ticked the Werewolf Pack
+    alone. The rule is the game's skill types (Persistent and CreatesMinion, neither Triggered nor Meta), so the tree's
+    Infernal Hound, Manifest Weapon, Supporting Fire, Wild Protector and Kelari's Malediction count too; at every settle, so
+    an item tried on shows its minions. The three djinns stay with models.djinn_commands_model (they act on Command only).
+    With it, three OVERCOUNTS: Raging Spirits read 0 with no Fire Spell in the build and Azmerian Swarms 0 with no Elemental
+    Ailment on the boss (PoB's one stood before), and a Rhoa read as ridden (Volt, Momentum) no longer attacks as well.
+  sources: ["builder/search/missing2.py (GRANTED_MINION_ENTRY)", "builder/search/assumptions.py (wanted, minion_counts, rhoa_ridden)", "tests/test_missing5.py"]
+  status: proposed
+
 - id: model-missing2-empower-medallion
   title: "Rondel of Fragility's Empower Medallion: 0 to 4 stages kept up, whichever the objective scores best (missing2.empower_medallion)"
   kind: model
