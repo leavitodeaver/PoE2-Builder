@@ -9806,6 +9806,7 @@ def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tup
     level stats' explosion %, the other skills' Bleed PoB counts (Best Bleed DPS among the Full DPS skills: Blood Hunt
     never Bleeds itself) kept to the share Blood Hunt's Consume leaves (consumed_ignite_scale for another skill's
     Bleed, as consume_ignite scales that entry), and the build's "causes Blood Loss" lines on its Physical hits."""
+    build.blood_consumed = {}  # (MISSING6, U90: {skill: (Blood Loss it Consumes a second, uses a second)})
     if main is None or main.name != models.BLOOD_HUNT:
         return 0.0, []
     # (R10 MODEL18: COST_CUT_READERS, an OVERCOUNT: the main's hits at what its pools pay)
@@ -9826,6 +9827,8 @@ def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tup
     share += arena
     physical = models.number(stats.get("PhysicalHitAverage")) or models.number(stats.get("MainHand.PhysicalHitAverage"))
     dps, how = models.blood_hunt_model(pct, bleed, scale, physical * hits, share)
+    if pct > 0:
+        build.blood_consumed = {models.BLOOD_HUNT: (dps / (pct / 100), hits)}
     how += f"; {arena_how}" if arena_how else ""
     return dps, [{"label": "Blood Hunt's explosions (Blood Loss as Life Loss)*", "value": f"{dps:,.0f} DPS",
                   "basis": how, "confidence": "MEDIUM"}]
@@ -14342,25 +14345,16 @@ class Assumptions:
                 number(own.get("TotalDPS")), number(own.get("FullDPS")),
                 gem_name if main.name not in build.ctx.gems else None)
         # (MECHB51: R41-9; MECHB57, R49-8: any main skill, the visages' free casts of every valid Spell)
+        if main is not None and any(s.name == missing6.IDLE_HANDS for s in found):  # (MISSING6, U53: Align Fate's machine)
+            ih_spells, ih_level, ih_hits, ih_recovery = missing6.copies_cast(self, build, main, found, missing6.IDLE_HANDS)
+            ih_mods, ih_notes = missing6.idle_hands(main, ih_spells, ih_level, number(stats.get("Speed")), ih_hits, ih_recovery,
+                                                    forbidden)
+            hand_mods, hand_notes = hand_mods + ih_mods, hand_notes + ih_notes
+            hit_cut(build, ih_mods, main.name)
         if main is not None and any(s.name == models.ALIGN_FATE for s in found):
-            def visage_can(s: models.Skill) -> bool:
-                kinds = set(skill_types_of(build.ctx, s.name))  # (SEARCH40: skill_types)
-                return (s.spell and not s.triggered and not s.cooldown and s.group is not None
-                        and not kinds & {"Channel", "Buff", "Cooldown"} and s.name != models.ALIGN_FATE)
-            valid = sorted({s.name for s in found if visage_can(s)})
-            align_level = next((x.get("levelStats") or {} for x in build.call(
-                "activeSkills", levelStats=[models.ALIGN_FATE])["skills"]
-                if x["name"] == models.ALIGN_FATE), {})
-            al_skill = next(s for s in found if s.name == models.ALIGN_FATE)
-            al_hits = {}
-            for spell in found:
-                if spell.name in valid and spell.name != main.name and spell.name not in al_hits:
-                    spot = (self.skill_spot(spell.group, spell.name) or (None, 1))[1]
-                    sets = build.call("setRates", index=spell.group, active=spot)["sets"]
-                    got = next((x for x in sets if x.get("label") == spell.stat_set), sets[0] if sets else {})
-                    al_hits[spell.name] = number(got.get("AverageDamage"))
+            valid, align_level, al_hits, al_recovery = missing6.copies_cast(self, build, main, found, models.ALIGN_FATE)
             al_mods, al_notes = models.align_fate_model(main, valid, align_level, number(stats.get("Speed")), forbidden,
-                                                        al_skill.cooldown_recovery or 1.0, al_hits)
+                                                        al_recovery, al_hits)
             hand_mods, hand_notes = hand_mods + al_mods, hand_notes + al_notes
             hit_cut(build, al_mods, main.name)  # (MECHB57: the main Spell's free visage casts, models.USES_RAISE)
             # (GEM36: the Empowered casts carry the strongest Ignite / Bleed; the share from the mod. MECHB57: only when
@@ -16383,11 +16377,11 @@ class Assumptions:
                        if g.get("enabled", True)}  # (MECH112: Contagion / Bursting Plague / Shock Conduction II rows)
         m6_names = spread_gems | {x.name for x in found}  # (MISSING6, U85: Contagion / Blood Boil with adds; a map's below)
         m6_told, m6_kills = set(), models.number(stats.get(bosses.KILLS_STAT))
-        if rules10.on() and m6_kills > 0 and m6_names & {missing6.CONTAGION, missing6.BOIL}:
+        if rules10.on() and m6_kills > 0 and m6_names & {missing6.CONTAGION, missing6.BOIL, missing6.RIFT}:
             m6_boss = stats.get("_boss") or bosses.DEFAULT
             m6_mods, m6_notes = missing6.beside_a_boss(
                 build, main, stats, m6_names, lambda metres: bosses.adds_near(m6_boss, metres),
-                bosses.hit_radius({"_boss": m6_boss})[0], bosses.add_life(m6_boss)[0], forbidden)
+                bosses.hit_radius({"_boss": m6_boss})[0], bosses.add_life(m6_boss)[0], forbidden, m6_boss)
             hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
             m6_told = {missing6.CONTAGION, missing6.BOIL}
         if rules10.on() and packs_mod.is_mapping_build(build):  # (its own reader has the packs: plague_burst_model)
@@ -17085,6 +17079,10 @@ class Assumptions:
                         if (m := models.HIT_BLOOD_LOSS.match(str(e["text"]).strip())))
                     + arena_share(build, [str(e["text"]) for e in source_lines])[0])  # (MECHR9: Blood of the Arena)
             hand_mods += [models.added_input("RendingDashBloodLoss", mr8d_dps)] if mr8d_dps > 0 else []
+            if mr8d_dps > 0:  # (MISSING6, U90: what it Consumed; as much of it as mechr1.dash_blood_loss read)
+                mr8d_loss = number((mr8d[0][2] or {}).get(mechr1.DASH_LOSS_STAT)) or mechr1.DASH_LOSS
+                build.blood_consumed = {**(getattr(build, "blood_consumed", None) or {}), mechr1.RENDING_DASH: (
+                    mr8d_dps / (mr8d_loss / 100), sum(number(u) for _n, u, _l in mr8d))}
             hand_notes += mr8d_notes
         # (GEMR24's r10_gemr1.rending_dash_for, Rending Dash's Blood Loss as Life Loss, is no longer called: mech-r1's
         # MECHR8 mechr1.dash_blood_loss reads the same and is the one kept on main (TRAIN186A's DOUBLE MODEL note, GEMR33))
@@ -17659,6 +17657,17 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + light_area_mods, hand_notes + light_area_notes
         executioner_mods, executioner_notes = mecha2.executioner_mods(texts)  # (R10 MECHAB1, 1.0.0 line 462)
         hand_mods, hand_notes = hand_mods + executioner_mods, hand_notes + executioner_notes
+        build.kill_executioner = 0.0
+        if any(s.name == missing6.GUILLOTINE for s in found) and rules10.on():  # (MISSING6, U90: its Killing Blows' buff)
+            from builder.preview import buried as m6_buried
+
+            m6_uses, m6_how = entering_uses(build, main, stats, missing6.GUILLOTINE)
+            m6_row = m6_buried._uses(build, main, stats, missing6.GUILLOTINE)[2] or {}
+            m6_rate = number(m6_row.get("speed"))
+            m6_blow = number(m6_row.get("TotalDPS")) / m6_rate if m6_rate > 0 else number(
+                m6_row.get("AverageHit") or build.call("stats", fields=["AverageDamage"]).get("AverageDamage"))
+            m6_mods, m6_notes = missing6.guillotine_executioner(build, main, stats, texts, m6_uses, m6_how, m6_blow, forbidden)
+            hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
         sentry_mods, sentry_notes = mecha2.sentry_mods(  # (R10 MECHAB1, 1.0.0 line 517: The Sentry)
             texts, *(getattr(build, "sentry_ignites", None) or (0.0, "")))
         hand_mods, hand_notes = hand_mods + sentry_mods, hand_notes + sentry_notes
@@ -22843,6 +22852,16 @@ class Assumptions:
             cull_life_pct = (number((own.get("levelStats") or {}).get(cull_stat))
                              + number((own.get("supportStats") or {}).get(cull_stat)))
         recovery.on_kill(income, stats, texts, enemies, crit_kill, cull_life_pct)
+        m6_arena = mechr1.ARENA in present
+        if m6_arena or any(missing6.BLOOD_LOSS_LEECH.match(t.strip()) for t in texts):  # (MISSING6, U90)
+            m6_seen = {**stats, **build.call("stats", fields=[*PHYSICAL_TAKEN_FIELDS, "TotalDPS", "BleedDPS", "AverageDamage",
+                                                              "AverageHit", "MainHand.AverageHit"])}
+            m6_each = number(m6_seen.get("AverageHit")) or number(m6_seen.get("MainHand.AverageHit"))
+            m6_phys = main_physical_hit(m6_seen)[0]
+            missing6.blood_leech_income(
+                build, income, m6_seen, texts, m6_arena, arena_share(build, texts)[0] if m6_arena else 0.0,
+                number(m6_seen.get("TotalDPS")) * main_share, min(m6_phys / m6_each, 1.0) if m6_each > 0 else 0.0,
+                frozenset(getattr(getattr(getattr(build, "ctx", None), "request", None), "forbid_ledger_entries", None) or ()))
         pickup = has(recovery.REMNANT_PICKUP) or has(recovery.REMNANT_RECENT_REGEN)  # (GAP4: 1.0 Remnants)
         if remnant_names or pickup:
             raw = build.call("activeSkills", levelStats=remnant_names)["skills"] if remnant_names else []

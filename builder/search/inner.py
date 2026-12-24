@@ -6505,7 +6505,8 @@ class Search:
         lines = [line["text"] for line in self.build.call("sourceLines")["lines"]]
         objective.life_factor = 1.0
         from builder.search import mecha2  # (RECHECK3D: "You have Executioner", mecha2.EXECUTIONER_LINE's note)
-        if any(LOW_LIFE_LINE.search(t) or mecha2.EXECUTIONER_LINE.search(t) for t in lines):
+        if (any(LOW_LIFE_LINE.search(t) or mecha2.EXECUTIONER_LINE.search(t) for t in lines)
+                or getattr(self.build, "kill_executioner", 0.0) > 0):  # (MISSING6, U90: Guillotine's)
             above = objective.dps(self.build.stats)
             self.build.set_config({"conditionEnemyLowLife": True})
             self.assumptions.apply()

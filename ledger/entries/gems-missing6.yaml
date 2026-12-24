@@ -97,3 +97,98 @@
     Magic and Rare monsters' extra damage, monsters that can't be Dominated.
   sources: ["builder/search/missing6.py (dominated_for)", "DominatePlayer and SummonDominatedSpectrePlayer, games 27491293 and 27643583", "PoB Data/Misc.lua monsterAllyDamageTable"]
   status: proposed
+- id: model-missing6-idle-hands
+  title: "Idle Hands' Puppets cast your Spells for free, and each different Spell they cast gives 3% Skill Speed"
+  kind: model
+  model: idle_hands
+  match: '^$'
+  stats: ["base_cooldown_modifiable_repeat_interval_ms", "spellflux_frequency_+%_final_per_socketed_valid_spell", "cooldown_recovery_modifiers_also_apply_to_repeat_interval", "gain_idle_hands_per_number_of_different_spells_used_in_last_x_seconds_by_clone", "skill_speed_+%_from_idle_hands_per_number_of_different_spells_used_in_last_x_seconds_by_clone"]
+  skill: [Idle Hands]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U53, an UNDERCOUNT: PoB counts none of it). Align Fate's machine with its own numbers: a Puppet every 14.1 s at gem
+    level 20, 20% more often for each Spell it may cast, x the skill's Cooldown Recovery Rate. The picked Spell is random and at
+    your damage (both LOW, as Align Fate's). Different Spells among the picks of the last 20 s, x 3% increased Skill Speed (your
+    attacks too). The Spells are all your damaging ones that aren't triggered, Channelling, Buffs or on a cooldown; which weapon
+    set they sit in isn't read.
+  sources: ["builder/search/missing6.py (idle_hands, copies_cast)", "IdleHandsPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Idle_Hands"]
+  status: proposed
+- id: model-missing6-shocking-rift
+  title: "Electromagnetism's Shocking Rift opens in a map pack (three Shocked enemies within 4 m)"
+  kind: model
+  model: rift_facts
+  match: '^$'
+  stats: ["try_consuming_shock_or_electrocute_to_trigger_shocking_rift_in_radius_on_hit", "consume_shock_or_electrocute_of_X_enemies_to_trigger_shocking_rift"]
+  skill: [Electromagnetism]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U87, an UNDERCOUNT on a map: PoB gives the rift no uses, 0 DPS). Since 1.0 it opens on a HIT where at least 3
+    Shocked or Electrocuted enemies stand within 4 m (it was on Shocking one). Played on the clear score's pack: once the main
+    skill's uses have Shocked three of the monsters they reach (its own Shock chance a hit), the next one opens it; 5 pulses
+    0.85 / 1.75 s apart (three Shocks eaten), 20% more each, the last at its own stat set, on what stood within the 2.5 m it pulls in; the main's
+    bonus from the eaten Shock is off for 1 s. Beside a boss: JEWEL16's bound on the preset's adds (about one rift in 15 minutes on
+    the King), so next to nothing; a lone boss 0. Not counted (undercounts): a side skill's rift, Electrocuted monsters,
+    a second rift in the pack.
+  sources: ["builder/search/missing6.py (rift_facts, uses_to_shock, on_packs, beside_a_boss)", "SupportShockingRiftPlayer, TriggeredShockingRiftPlayer and ...AttackPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Electromagnetism"]
+  status: proposed
+- id: model-missing6-guillotine-executioner
+  title: "Guillotine's Killing Blows give Executioner (5% a Power, 20 s)"
+  kind: model
+  model: guillotine_executioner
+  match: '^$'
+  stats: ["gain_executioner_buff_chance_%_per_monster_power_on_killing_blow", "skill_unscalable_fall_time_ms"]
+  skill: [Guillotine]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U90, an UNDERCOUNT on maps). At most one use a pack; the blade falls for 2.5 s, so only the monsters still alive then
+    and within 2.2 m count, killed where its hit covers half their Life. Executioner (KeywordPopups 1071: 100% increased Culling
+    Strike Threshold, 100% increased Damage with Hits against enemies on Low Life) at that share of the time; Low Life weighed as
+    for Myris Uxor. Beside a boss: its adds, next to nothing; a lone boss 0. With Myris Uxor's held buff: nothing more.
+  sources: ["builder/search/missing6.py (guillotine_executioner, executioner_up)", "builder/search/inner.py (weigh_life)", "GuillotineDropPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Guillotine"]
+  status: proposed
+- id: model-missing6-foul-eyes-on-kills
+  title: "Lightless Stalker: a kill under its Gaze summons Foul Eyes (75% a Power, Surpassing)"
+  kind: model
+  model: eyes_on_kills
+  match: '^$'
+  stats: ["phantasmal_eye_spawn_surpassing_chance_on_kill_%_per_monster_power"]
+  skill: [Lightless Stalker]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U90). r10_gemr1.foul_eye_for read the 20% a Hit alone, on every Hit, on a map too: an OVERCOUNT there (that chance is
+    against Rare and Unique enemies: now the Rares' share of a pack's Life) and an UNDERCOUNT of the kills. Kills under the Gaze:
+    the Stalker's slowest attack (Haunting Bolt, 5 enemies each 2 s, LOW) over the time a pack or an add lives. On a map also the
+    map monsters' Armour, the eyes settled (10 s outlast the walk) and none from the eyes' own beams (the lower reading).
+  sources: ["builder/search/missing6.py (eyes_on_kills)", "builder/search/r10_gemr1.py (foul_eye_for)", "LightlessStalkerPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Lightless_Stalker"]
+  status: proposed
+- id: model-missing6-eviscerate-kills
+  title: "Eviscerate's Killing Blows add Strikes on a map pack (1 a Normal, 2 a Magic, 3 a Rare)"
+  kind: model
+  model: eviscerate_on_packs
+  match: '^$'
+  stats: ["eviscerate_additional_flickers_from_normal_kills", "eviscerate_additional_flickers_from_magic_kills", "eviscerate_additional_flickers_from_rare_and_unique_kills"]
+  skill: [Eviscerate]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U90, an UNDERCOUNT on maps). One use played Strike by Strike on the clear score's pack, the weakest monster first, at
+    PoB's own hit (without the Strikes' own multiplier) and 5% more a Strike: its Strikes a Frenzy Charge grow by what the kills
+    add, still held to its flicker pace. Beside a boss an add's death gives back the Strike it took: 0. The wider zone a kill gives
+    isn't read (6 m already holds a pack).
+  sources: ["builder/search/missing6.py (strikes_through_a_pack, eviscerate_on_packs)", "builder/search/r10_gemr1.py (eviscerate_for)", "EvisceratePlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Eviscerate"]
+  status: proposed
+- id: model-missing6-blood-loss-leech
+  title: "Blood Loss Leeched as Life: on a Killing Blow (Blood of the Arena 35%, two spears, Conviction) and when Consumed (20%)"
+  kind: model
+  model: blood_leech_income
+  match: '^$'
+  stats: ["skill_grants_leech_%_blood_loss_of_target_on_kill", "skill_grants_leech_life_equal_to_%_blood_loss_consumed", "leech_%_blood_loss_of_target_on_kill"]
+  skill: [Blood of the Arena]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U90, an UNDERCOUNT: nothing read either line). Life recovery, no damage. Blood Loss = Physical damage over time taken
+    (Bleeding) plus the "causes Blood Loss" lines' share of Physical Hits, at most the Life missing (KeywordPopups 445): that share
+    of a slain enemy's Life, at the add or map kills a second, one Leech recovering at a time (over 1 s). The Consumed part counts
+    on a lone boss too, with Blood Hunt or Rending Dash: 20% of what they Consume. Physical damage over time other than Bleeding
+    isn't read (an undercount).
+  sources: ["builder/search/missing6.py (blood_leech_income)", "builder/search/assumptions.py (life_mana_income)", "WeaponmasterBloodLossReservationPlayer, games 27491293 and 27643583", "https://poe2db.tw/us/Blood_of_the_Arena"]
+  status: proposed
