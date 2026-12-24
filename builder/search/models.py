@@ -25479,6 +25479,8 @@ def decompose_model(cloud: dict, blast: dict, entry_dps: float, explode: float, 
     return [{
         "label": "Decompose: its cloud Poisons without a hit and explodes only when set off*", "value": f"x{scale:.3f}",
         "confidence": "MEDIUM-LOW", "full_dps": {DECOMPOSE: round(scale, 6)},
+        # (TRAIN193A: the scale is the Explosion's share; the cloud Poisons on every use, so PoB's Poison row stays whole)
+        **({AILMENT_USES: {DECOMPOSE: 1.0}} if scored == "Poison Cloud" else {}),
         "basis": (f"PoB scores the {scored} set: its entry {hit:,.1f} DPS "
                   + ("counts the cloud as a hit (10% of the corpse's Life each use), its Poison "
                      f"{pob_poison:,.1f} in the Full DoT DPS entry" if scored == "Poison Cloud" else
@@ -39306,6 +39308,80 @@ def zero_use_ailment_scales(skill_dps: list[dict], zero: set[str], rows: list[di
                                 + (f"the next best, {who}'s {best:,.0f}, does instead" if best > 0 else
                                    "no other Full DPS skill deals it: 0")),
                       "confidence": "theory"})
+    return scales, notes
+
+
+# A skill a model uses LESS often than PoB counts it (TRAIN193A, 24 Dec 2026, real PoB on 27643583; an OVERCOUNT). MECH88 above mends
+# only 0 uses. In between, a model scales the skill's own Full DPS entry (objective.entry_scales) and its ailments' "Best ..." rows
+# stayed whole, since those carry the ailment's name: Bloodhound's Mark on a lone boss sets off a Blood Explosion each 239.5 s, and its
+# 5 s Ignite burned all fight (26,183 DPS where the main skill's own is 10,156). Now the ailment is up as long as its uses keep it up,
+# as press_model has it for a pressed skill (PoB's stacks = chance x duration x rate, over the most that count, x the scale), and for the
+# rest of the fight the next strongest Full DPS group's burns, at its own share. An enemy's weaker Ignite waits under a stronger one
+# (KeywordPopups Ignite, 27643583: only the strongest deals damage), so the two shares are joined as independent (LOW-MEDIUM).
+# Never above what the row read before: where the next best would fill more, that part stays an undercount. A scale over 1 (a harder hit,
+# more minions) isn't a use rate: left. Rows whose source PoB gives no stacks for (minions) are left as they were, and said. A model
+# whose entry scale isn't its use rate (a DPS equivalent) names the real share of PoB's uses in its note: "ailment_uses" {skill: share}.
+# The same fault without a model: PoB gives a triggered skill none of its triggers rate Speed 0 (CalcOffence 2708), so no hit counts,
+# but its ailment stacks then take the cooldown or one cast for the rate (5098-5103): Coursing Current's Ignite, 9,357 DPS all fight
+# beside Arc on a lone boss, where it hits nothing (models.coursing_current_note). `silent` names those: 0 uses unless a note says more.
+AILMENT_USES = "ailment_uses"
+
+
+def ailment_share(row: dict, ailment: str, uses: float) -> tuple[float, float]:
+    """(the share of the fight `ailment` is up at `uses` x the row's rate, the share PoB counts at its own rate)."""
+    potential = max(number((row.get("stackPotential") or {}).get(ailment)), 0.0)
+    return min(potential * max(uses, 0.0), 1.0), min(potential, 1.0)
+
+
+def part_use_ailment_scales(best: list[dict], uses: dict[str, float], own: dict[str, dict], rows: list[dict],
+                            taken: dict | None = None, silent=frozenset()) -> tuple[dict[str, float], list[dict]]:
+    """({press_key: scale}, notes) for the "Best <ailment> DPS" rows whose source is used a part of PoB's uses (see above): `uses`
+    {skill: that part, 0 to 1}, `own` {skill: its own useRates row}, `rows` the Full DPS groups' rows, `taken` press_scales,
+    `silent` the skills PoB itself counts 0 times a second."""
+    scales, notes, taken = {}, [], taken or {}
+
+    def scaled(name: str) -> float:  # (what the models and the presses leave of a row's own uses)
+        part = next((v for n, v in uses.items() if named(name, {n})), 1.0)
+        return min(max(number(part), 0.0), 1.0) * max(number(taken.get(name, 1.0)), 0.0)
+
+    for entry in best:
+        name, source, current = entry.get("name"), entry.get("source"), number(entry.get("dps"))
+        field, ailment = BEST_AILMENT_FIELDS.get(name), PRESS_AILMENTS.get(name)
+        skill = next((n for n in uses if named(source, {n})), None)
+        if field is None or ailment is None or skill is None or current <= 0:
+            continue
+        key, row = press_key(name, source), own.get(skill) or {}
+        up, counted = ailment_share(row, ailment, scaled(skill))
+        if counted <= 0:
+            notes.append({"label": f"{name}: {source} is used less often than PoB counts", "value": round(current, 1),
+                          "basis": f"used {uses[skill]:.1%} as often; its own {ailment} stacks aren't read (a minion's, or two groups "
+                                   "hold the skill), so the row stays whole (an OVERCOUNT kept)", "confidence": "theory"})
+            continue
+        before = number(taken.get(key, 1.0))
+        pressed = ailment_share(row, ailment, max(number(taken.get(skill, 1.0)), 0.0))[0] / counted
+        if key in taken and abs(before - pressed) > 1e-6:
+            continue  # (its own model set this row: follow_ups' blast, a side Volcano's sprays)
+        rest, who = 0.0, None
+        for other in rows:
+            if named(other.get("name"), {skill}):
+                continue
+            share, whole = ailment_share(other, ailment, scaled(str(other.get("name") or "")))
+            dps = number(other.get(field)) * (share / whole if whole > 0 else 1.0)
+            if dps > rest:
+                rest, who = dps, other.get("name")
+        total = min(up * current / counted + (1.0 - up) * rest, current * before)
+        if total >= current * before - 1e-9:
+            continue
+        scales[key] = total / current
+        notes.append({"label": f"{name}: {source}'s {ailment} only while its uses keep it up*", "value": round(total, 1),
+                      "basis": (f"PoB's best {ailment} is {source}'s, {current:,.0f} "
+                                + (f"(PoB counts its hits 0 times a second, its {ailment} as on its cooldown); its model has it "
+                                   f"hit {uses[skill]:.2%} as often as that" if skill in silent else
+                                   f"at the uses PoB counts; the build uses it {uses[skill]:.2%} as often")
+                                + f", so it is up {up:.1%} of the fight; "
+                                + (f"the rest of it the next best burns, {who}'s {rest:,.0f}" if who else
+                                   "no other Full DPS skill deals it: 0 for the rest")),
+                      "confidence": "LOW-MEDIUM"})
     return scales, notes
 
 
