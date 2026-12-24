@@ -426,3 +426,116 @@ def beside_a_boss(build: Any, main: Any, stats: dict, names: set[str], near: Any
                       f"doubles a point of your damage, +{gain:,.1f} DPS"),
             "play": f"Kill the adds next to the boss: +{gain:,.1f} DPS; away from it 0. The longer an add lives, the more boils"})
     return mods, notes
+
+
+# --- O8: Mortar Cannon's cooldown, and one cannon firing several grenades --------------------------------------------------
+# The game: "Socketed Skills' base Cooldown times are added to Mortar Cannon's Cooldown" (SupportMortarCannonPlayer
+# skill_base_cooldown_is_added_to_mortar_cannon, games 27491293 and 27643583; poe2db's Mortar_Cannon says the same; 1.0.0 line
+# 925: "Now has a Cooldown equal to the Cooldown of the socketed Grenade Skill"). MetaMortarCannonPlayer: its own 1 s, one
+# stored use, 12 s, Limit 1. So a cannon with a 5 s grenade can be raised each 6 s, one with Cluster and Explosive Grenade
+# each 16 s, 4 s after the last one expired. PoB lists the stat and reads it nowhere (checked: git grep over vendor, engine and
+# builder), so the cannon read as raised each second. The grenades keep their own cooldowns, at 200% increased recovery.
+# One cannon fires one grenade at a time: PoB scores each as if the cannon had nothing else to fire.
+CANNON_SET = "SupportMortarCannonPlayer"
+CANNON_ADDS = "skill_base_cooldown_is_added_to_mortar_cannon"
+CANNON_ENTRY = "model-missing6-mortar-cannon"
+
+
+def cannon_adds(skills: list, cannon: Any) -> float:
+    """The seconds the socketed skills add to the cannon's cooldown: the BASE cooldown of each skill it uses."""
+    if not rules10.on() or not live_stats.flag(CANNON_SET, CANNON_ADDS, True):
+        return 0.0
+    held = {s.name: float(s.cooldown or 0) for s in skills if s.by_totem and s.group == cannon.group}
+    return sum(held.values())
+
+
+def cannon_up(cooldown: float, duration: float, gone: float = 0.0) -> float:
+    """The share of the fight one cannon stands where it reaches the boss: raised each time its `cooldown` (s from one
+    raising to the next, at the soonest) lets you, lasting `duration` or until it is lost (`gone` times a second: destroyed,
+    or the boss out of its reach)."""
+    if duration <= 0 or cooldown <= 0:
+        return 1.0
+    if gone <= 1e-9:
+        return duration / max(duration, cooldown)
+    stands = (1 - math.exp(-gone * duration)) / gone
+    cycle = cooldown + max(math.exp(-gone * cooldown) - math.exp(-gone * duration), 0.0) / gone
+    return min(stands / cycle, 1.0)
+
+
+def cannon_time(rows: list[dict]) -> float:
+    """What is left of each grenade's rate when one cannon fires them all: 1 / the share of its time they ask together."""
+    asked = 0.0
+    for row in rows:
+        speed, pace = float(row.get("speed") or 0), float(row.get("castRate") or 0)
+        asked += min(speed / pace, 1.0) if pace > 0 else 0.0
+    return 1.0 / max(asked, 1.0)
+
+
+# --- O9: a totem main places its totems pack by pack ----------------------------------------------------------------------
+# A totem can't move (KeywordPopups Totem names a construct; RESEARCH89 R89-3, HIGH), so while you clear, each pack out of its
+# reach needs it raised again: PoB's TotemPlacementTime for each totem the build counts as up. The packs stand
+# objective.TRAVEL_SECONDS at the base run speed apart (7.4 m, the clear score's own walk: LOW), so a totem that reaches r m
+# serves r / 7.4 packs, and at least the one it stands in. Mortar Cannon must also wait for its cooldown.
+PACKS_ENTRY = "model-missing6-totems-on-packs"
+
+
+def totem_packs(name: str, up: float, reach: float, place: float, cooldown: float = 0.0, forbidden=frozenset()
+                ) -> tuple[float, float, list[dict]]:
+    """(seconds of placing a pack, the least seconds from pack to pack, notes) of a main skill `up` totems use."""
+    from builder.search import objective, usage
+
+    if not rules10.on() or place <= 0 or PACKS_ENTRY in forbidden:
+        return 0.0, 0.0, []
+    apart = objective.TRAVEL_SECONDS * usage.BASE_RUN
+    n, serves = max(float(up or 1), 1.0), max(reach / apart, 1.0)
+    each, every = n * place / serves, n * (cooldown + place) / serves if cooldown > 0 else 0.0
+    return each, every, [{
+        "label": f"{name}: raised again for each pack*", "value": f"+{each:.2f} s a pack", "confidence": "LOW",
+        "entry": PACKS_ENTRY,
+        "basis": (f"a totem can't move: {n:g} totem(s) x {place:.2f} s to place, each reaching {reach:.1f} m, so {serves:.1f} "
+                  f"packs {apart:.1f} m apart (the clear score's own walk, LOW)"
+                  + (f"; its {cooldown:.1f} s cooldown lets a pack start each {every:.1f} s at the soonest" if every else "")
+                  + ". In the clear score only: a boss's DPS doesn't move"),
+        "play": f"While clearing, raise {name} at each pack (or between two, where it reaches both)."}]
+
+
+def cannon(main: Any, skills: list, summoner: Any, row: dict, fires: dict[str, dict], up: float, leaves: float,
+           destroyed: float, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a main skill its Mortar Cannon fires. `skills`: the main group's; `row`: the cannon's useRates row;
+    `fires`: {grenade: its useRates row}; `up`: cannons up; `leaves` / `destroyed`: times a second one cannon loses the boss
+    or its Life (`leaves` None: a map, where totem_packs counts the wait for the cooldown pack by pack)."""
+    from builder.search import models
+
+    if summoner.name != models.MORTAR_CANNON or CANNON_ENTRY in forbidden or not main.by_totem:
+        return [], []
+    adds = cannon_adds(skills, summoner)
+    if adds <= 0:
+        return [], []
+    own, recovery = float(summoner.cooldown or 0), float(row.get("cooldownRecoveryMod") or 1) or 1.0
+    place, lasts = float(row.get("totemPlacementTime") or 0), float(row.get("totemDuration") or 0)
+    cooldown = (own + adds) / recovery
+    n = max(float(up or 1), 1.0)
+    # (several cannons share the one cooldown: each gets every n-th raising)
+    share = 1.0 if leaves is None else cannon_up(n * (cooldown + place), lasts, leaves + destroyed)
+    leaves = leaves or 0.0
+    split = cannon_time(list(fires.values()))
+    factor = share * split
+    names = [s.name for s in skills if s.by_totem and s.group == main.group]
+    mods = [models.raw_mod("CooldownRecovery", "BASE", adds, summoner.name, tag="MortarCannonCooldown")]
+    if factor < 1 - 1e-9:
+        mods += [models.raw_mod("DPS", "MORE", 100 * (factor - 1), name) for name in dict.fromkeys(names)]
+    lost = [f"{leaves * 60:.1f} times a minute the boss walks off"] if leaves > 0 else []
+    lost += [f"{destroyed * 60:.1f} times a minute the boss destroys it"] if destroyed > 0 else []
+    return mods, [{
+        "label": f"{summoner.name}: how often you can raise it*",
+        "value": f"each {cooldown:.1f} s: up {share:.0%} of the fight",
+        "confidence": "MEDIUM", "entry": CANNON_ENTRY,
+        "basis": (f"the socketed grenades' base cooldowns are added to its own: ({own:g} + {adds:g}) s / {recovery:.2f} recovery "
+                  f"= {cooldown:.1f} s, + {place:.2f} s to raise it; it lasts {lasts:.1f} s"
+                  + (f"; {n:g} cannons share that cooldown" if n > 1 else "")
+                  + (f"; lost early {' and '.join(lost)}, and gone until the cooldown is back" if lost else "")
+                  + (f". One cannon fires one grenade at a time: its {len(fires)} grenades ask more time than it has, so each "
+                     f"fires {split:.0%} as often (LOW: shared evenly)" if split < 1 - 1e-9 else "")),
+        "play": (f"Raise it again as soon as it is ready ({cooldown:.1f} s)" if share < 1 - 1e-9 else
+                 f"Raise it again as it expires (each {lasts:.1f} s)")
+                + ". A grenade with a short cooldown in it brings it back sooner."}]

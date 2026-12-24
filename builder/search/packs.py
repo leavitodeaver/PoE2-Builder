@@ -681,6 +681,8 @@ def clear_cycle(stats: dict, full_pace: bool = False) -> dict | None:
     travel = objective.TRAVEL_SECONDS / movement / density  # (more packs on the same ground: less walking, LOW)
     # (R10 MAP4) metres walked to the next pack: the travel time at the base run speed x the build's movement speed
     walk = travel * usage.BASE_RUN * movement
+    # (MISSING6, O9: a totem main's placing, pack by pack; in "travel", as no monster of the next pack is on you yet)
+    travel += objective.pack_wait(fight + travel, _num(parts.get("pack_place")), _num(parts.get("pack_every")))
     seconds = RANGED_SHARE * exposure(size, targets, fight, 0.0) + (1 - RANGED_SHARE) * exposure(size, targets, fight,
                                                                                                  APPROACH_S)
     return {"fight": fight, "travel": travel, "walk": walk, "targets": targets, "size": size, "on_you": seconds / fight,
@@ -786,6 +788,9 @@ def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
     fields = [p + f for p in ("", "Minion.") for f in (*KILL_FIELDS, *objective.CLEAR_PARTS)]
     try:
         stats = {**build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod", USE_SHARE]), **build.boss_stats}
+        for key, name in ((objective.PACK_PLACE, "pack_place"), (objective.PACK_EVERY, "pack_every")):
+            if _num(getattr(build, name, 0.0)) > 0:  # (MISSING6, O9)
+                stats[key] = _num(getattr(build, name))
     except Exception:  # (a test double without a bridge: the boss preset's, said)
         return {**base, "_map_kills_how": "map packs: the build's stats couldn't be read (the boss preset's kills)"}
     rate, how = kill_rate(stats)

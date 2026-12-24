@@ -3641,7 +3641,8 @@ OTHER_METAS = {
     "Ferocious Roar": "a Bear Warcry: Rage per enemy Power and Armour Break (the roar round, gems.roar_round; roar_model), or a "
                       "socketed human-form Warcry it triggers (PoB prices that as a support; the search doesn't propose Warcries yet)",
     "Ancestral Warrior Totem": "a totem whose spirit warriors use socketed Attacks, consuming 3 Endurance Charges",
-    "Mortar Cannon": "a Ballista Totem that uses socketed Grenade skills",
+    "Mortar Cannon": "a Ballista Totem that uses socketed Grenade skills (the totem round tries a main Grenade in it: "
+                     "gems.attack_totem_proposal, missing6.cannon)",
     "Hand of Chayula": "a Strike that triggers socketed Marks with increased effect (the marks round; the increased effect isn't read)",
     "Called Shots": "Deadeye notable: applies a socketed Mark to an enemy every five seconds (the ascendancy round tries the notable with a Mark from the marks round in it)",
     "Hollow Form": "Martial Artist (Monk) notable: a channelled meta whose images use the socketed melee Attack, 2 more per Power Charge "
@@ -49095,6 +49096,10 @@ def totem_deaths(skills: list[Skill], main: Skill | None, rates: dict[str, dict]
                                    f"(totem_reach_model): {expiry:.3f}/s")  # (MECHB115: keeps the boss-kill reading)
             if away is not None:
                 away[name] = gone
+        wait = number(row.get("cooldown"))  # (MISSING6, O8: Mortar Cannon's, its grenades' base cooldowns in it)
+        if wait > 0 and expiry > 1.0 / wait:
+            expiry = 1.0 / wait
+            deaths, how = expiry, f"{how}; at most once each {wait:.2f} s, its cooldown: {expiry:.3f}/s"
         chosen = press_choice(row, choices)
         if chosen is not None and chosen > expiry and kept > 0:
             presses = min(chosen, number(row.get("speed")) or chosen)

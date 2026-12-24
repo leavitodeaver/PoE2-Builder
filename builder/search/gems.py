@@ -581,7 +581,11 @@ def is_trap_gem(gem: dict) -> bool:
 # (SEARCH69) Totems whose spirits use a socketed Attack (Gems.attack_totem_round), with the weapon types the Attack must
 # list (the gem's text: "Each warrior uses a socketed Mace Skill"); the excluded skill types are PoB's
 # SupportAncestralWarriorTotemPlayer excludeSkillTypes (act_str.lua ~536)
-ATTACK_TOTEMS = {"Ancestral Warrior Totem": {"One Hand Mace", "Two Hand Mace"}}
+# (MISSING6, O8) Mortar Cannon holds Grenade Skills (SupportMortarCannonPlayer's requireSkillTypes; a Cooldown is no bar
+# there, GRENADE_TOTEM): before, no search tried it, and one named as the main got no Grenade. A second Grenade is tried in
+# it too, up to GRENADES_MOST; missing6.cannon prices the cooldown it adds and the cannon's shared firing time
+ATTACK_TOTEMS = {"Ancestral Warrior Totem": {"One Hand Mace", "Two Hand Mace"}, "Mortar Cannon": {"Crossbow"}}
+GRENADE_TOTEM, GRENADES_MOST = "Mortar Cannon", 3
 ATTACK_TOTEM_EXCLUDED = {"Meta", "HasUsageCondition", "Cooldown", "Channel", "Triggered", "Persistent", "UsedByProxy"}
 ATTACK_TOTEM_TRIALS = 3  # Attacks tried for real, the what-if's best first
 # (SEARCH70) totem_round also tries a main Mace Attack socketed in Ancestral Warrior Totem (Gems.attack_totem_proposal);
@@ -4995,15 +4999,15 @@ class Gems:
             return False
         totem = next(g["name"] for g in group["gems"] if not g["support"])
         held = [g["name"] for g in group["gems"][1:] if not g["support"]]
-        if held:
+        if held and (totem != GRENADE_TOTEM or len(held) >= GRENADES_MOST):
             return False  # (it holds an Attack: kept; the supports step and finalize work on it from here)
         left, usage = self.budget_left(), self.usage_stats()
-        candidates = [n for n in self.attack_totem_attacks(totem) if self._offered(n, left, usage)]
+        candidates = [n for n in self.attack_totem_attacks(totem) if n not in held and self._offered(n, left, usage)]
         if not candidates:
             self.left_out[totem] = f"no Attack {totem} can use is affordable and usable here"
             return False
         index = group["index"]
-        base = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in group["gems"] if g["name"] not in held]
+        base = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in group["gems"]]
         supports = [i for i, g in enumerate(base) if i > 0 and g["name"] not in self.required_supports
                     and (self.ctx.gems.get(g["name"]) or {}).get("support")]
         if len(base) - 1 >= SUPPORT_SLOTS and supports:
@@ -5071,10 +5075,12 @@ class Gems:
     def attack_totem_attacks(self, totem: str) -> list[str]:
         """The Attack gems ATTACK_TOTEMS[totem] can hold (attack_totem_round's rule)."""
         weapons = ATTACK_TOTEMS[totem]
+        needs, bars = (({"Grenade"}, ATTACK_TOTEM_EXCLUDED - {"Cooldown"}) if totem == GRENADE_TOTEM else
+                       ({"Attack", "Totemable"}, ATTACK_TOTEM_EXCLUDED))
         out = []
         for name, gem in self.ctx.gems.items():
             types = set(gem.get("skillTypes") or [])
-            if gem.get("support") or not {"Attack", "Totemable"} <= types or types & ATTACK_TOTEM_EXCLUDED:
+            if gem.get("support") or not needs <= types or types & bars:
                 continue
             if weapons and not set(gem.get("weaponTypes") or []) & weapons:
                 continue

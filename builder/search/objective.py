@@ -1355,16 +1355,31 @@ def clear_estimate(stats: dict, damage: float) -> dict:
     targets = 1.0 + span * -math.expm1(-(min(reach, 1e6) - 1.0) / span)
     speed = (part("Speed") or 1.0) * use_share(stats, prefix)  # skills PoB gives no use rate count as one use per second
     movement = number(stats.get("EffectiveMovementSpeedMod")) or 1.0
-    return {"score": clear_score(damage, targets, speed, movement), "targets": targets, "uses_per_second": speed,
-            "movement_speed": movement, "damage": damage}
+    # (MISSING6, O9: totems placed pack by pack, missing6.totem_packs; no key where nothing is placed)
+    place, every = (0.0 if prefix else max(number(stats.get(k)), 0.0) for k in (PACK_PLACE, PACK_EVERY))
+    placed = {"pack_place": place, "pack_every": every} if place > 0 or every > 0 else {}
+    return {"score": clear_score(damage, targets, speed, movement, place, every), "targets": targets,
+            "uses_per_second": speed, "movement_speed": movement, "damage": damage, **placed}
 
 
-def clear_score(damage: float, targets: float, speed: float, movement: float) -> float:
+# (MISSING6, O9; an OVERCOUNT) A totem can't move, so a totem main raises it again as it clears: the player's seconds that
+# takes a pack, and the least seconds from one pack to the next where the totem has a cooldown (Mortar Cannon). Before, a
+# totem main cleared as if its totems walked with it.
+PACK_PLACE, PACK_EVERY = "LedgerPackPlaceSeconds", "LedgerPackEverySeconds"
+
+
+def pack_wait(seconds: float, place: float, every: float) -> float:
+    """The seconds a pack's fight + walk (`seconds`) grows by for `place` s of placing and at least `every` s a pack."""
+    return max(place, every - seconds, 0.0)
+
+
+def clear_score(damage: float, targets: float, speed: float, movement: float, place: float = 0.0,
+                every: float = 0.0) -> float:
     """clear_estimate's score from its own parts: monster life cleared a second (0 without damage)."""
     if damage <= 0:
         return 0.0
     seconds = PACK_SIZE / targets * (MONSTER_LIFE / damage + 1.0 / speed) + TRAVEL_SECONDS / max(movement, 0.1)
-    return MONSTER_LIFE * PACK_SIZE / seconds
+    return MONSTER_LIFE * PACK_SIZE / (seconds + pack_wait(seconds, place, every))
 
 
 def settled_clear(estimate: dict | None, headline: float, delivered: float | None) -> dict:
@@ -1378,7 +1393,8 @@ def settled_clear(estimate: dict | None, headline: float, delivered: float | Non
         return out
     damage = number(out.get("damage")) * number(headline) / number(delivered)
     score = clear_score(damage, max(number(out.get("targets")), 1.0), number(out.get("uses_per_second")) or 1.0,
-                        number(out.get("movement_speed")) or 1.0)
+                        number(out.get("movement_speed")) or 1.0, number(out.get("pack_place")),
+                        number(out.get("pack_every")))
     return {**out, "damage": damage, "score": score, "delivered_score": out.get("score"), "unsettled": True}
 
 

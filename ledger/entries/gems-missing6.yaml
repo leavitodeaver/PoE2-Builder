@@ -31,3 +31,34 @@
     The interval's stat stays with model-read-cov68-blood-boil-interval, the area a boil with model-ramp13-on-death-stats.
   sources: ["builder/search/missing6.py (boil_facts, on_packs, beside_a_boss)", "BloodBoilPlayer and AscendancyHuntress3Notable6, games 27491293 and 27643583", "1.0.0 patch notes line 748", "KeywordPopups CorruptedBlood"]
   status: proposed
+- id: model-missing6-mortar-cannon
+  title: "Mortar Cannon: its socketed grenades' base cooldowns are added to its own, and one cannon fires them one at a time"
+  kind: model
+  model: cannon
+  match: '^$'
+  stats: ["skill_base_cooldown_is_added_to_mortar_cannon"]
+  skill: [Mortar Cannon]
+  confidence: MEDIUM
+  notes: >-
+    MISSING6 (O8, an OVERCOUNT). PoB lists the stat and doesn't read it (git grep over vendor, engine and builder), so the cannon
+    read as raised once a second. Now its cooldown holds the grenades' base cooldowns (a BASE CooldownRecovery on the cannon):
+    6 s with one 5 s grenade, 16 s with Cluster and Explosive Grenade, 4 s longer than it lasts. Its grenades lose the share of
+    the fight with no cannon up, also when the boss walks off or destroys it, and share its firing time where together they ask
+    more than it has (LOW: evenly). The search now tries a main Grenade in the cannon, then a second and a third.
+  sources: ["builder/search/missing6.py (cannon, cannon_up, cannon_time)", "SupportMortarCannonPlayer and MetaMortarCannonPlayer, games 27491293 and 27643583", "poe2db Mortar_Cannon, 24 Dec 2026", "1.0.0 patch notes line 925"]
+  test_in_game: "Socket Cluster Grenade and Explosive Grenade in Mortar Cannon and read its cooldown in the tooltip: 16 s at no cooldown recovery."
+  status: proposed
+- id: model-missing6-totems-on-packs
+  title: "While clearing, a totem main raises its totems again for each pack they don't reach"
+  kind: model
+  model: totem_packs
+  match: '^$'
+  confidence: LOW
+  notes: >-
+    MISSING6 (O9, an OVERCOUNT of the clear score and the map's kill rate; a boss's DPS doesn't move). A totem can't move
+    (RESEARCH89 R89-3), but the clear score read a totem main as if its totems walked with it. Now a pack takes PoB's own
+    TotemPlacementTime longer for each totem counted as up, over the packs one totem reaches (its reach over 7.4 m, the clear
+    score's own walk from pack to pack), and with Mortar Cannon at least its cooldown. Not counted: side totems (their presses are
+    the press model's), a totem destroyed by a pack.
+  sources: ["builder/search/missing6.py (totem_packs)", "builder/search/objective.py (PACK_PLACE, pack_wait)", "builder/search/packs.py (clear_cycle)"]
+  status: proposed
