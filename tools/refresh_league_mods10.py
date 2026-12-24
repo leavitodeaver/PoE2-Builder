@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from builder.data.tree10 import plain  # noqa: E402
 from builder.engine2 import statdesc  # noqa: E402
 
 DATA = ROOT / "builder" / "data"
@@ -40,6 +41,17 @@ def ranged(low: str, high: str) -> str:
     return "".join(x if x == y else f"({x}-{y})" for x, y in zip(a, b)) if len(a) == len(b) else low
 
 
+def granted(line: str, popups: list[dict]) -> list[str]:
+    """(PATCH101) A line that is only a keyword's name ("Hulking Form", the 1.0.1 coin) -> what that keyword's own text says it
+    grants ("Hulking Form Grants: * 7% increased Maximum Life ..."), else the line itself. "Maximum 1 Hulking Form": the
+    search never wears one modifier group on two coins (builder/search/coins.choose)."""
+    for row in popups:
+        head, _, body = (row.get("Definition") or "").replace("\r", "").partition("\n")
+        if line == row.get("Term") and head.strip() == f"{line} Grants:":
+            return [plain(x.strip("\u2022 ")) for x in body.split("\n") if x.startswith("\u2022")] or [line]
+    return [line]
+
+
 def rows(folder: Path, domain: int, kinds: tuple[int, ...]) -> dict[str, dict]:
     """{mod id: {kind, name, level, group, tags, lines, rolls, grants}} of one Mods domain."""
     def table(name: str) -> list[dict]:
@@ -47,6 +59,7 @@ def rows(folder: Path, domain: int, kinds: tuple[int, ...]) -> dict[str, dict]:
 
     mods, stats, tags, families = table("Mods"), table("Stats"), table("Tags"), table("ModFamily")
     granting = {r["Mod"] for r in table("ModGrantedSkills")}
+    popups = table("KeywordPopups")
     index = statdesc.load(str(folder / "files/data/statdescriptions"))
     out = {}
     for m in mods:
@@ -64,7 +77,7 @@ def rows(folder: Path, domain: int, kinds: tuple[int, ...]) -> dict[str, dict]:
                 done.add(desc.stats)
                 a, b = statdesc.render_desc(desc, low), statdesc.render_desc(desc, high)
                 if a is not None:
-                    lines.append(a if a == b or b is None else ranged(a, b))
+                    lines += granted(a if a == b or b is None else ranged(a, b), popups)
         spawn = [(tags[t]["Id"], w) for t, w in zip(m["SpawnWeight_Tags"], m["SpawnWeight_Values"])]
         out[m["Id"]] = {"kind": KINDS.get(m["GenerationType"]), "name": (m.get("Name") or "").lstrip("- ").strip(),
                         "level": m["Level"], "group": families[m["Families"][0]]["Id"] if m["Families"] else m["Id"],
