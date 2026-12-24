@@ -19100,6 +19100,18 @@ class Assumptions:
         return out
 
     def rate_presses(self, keep_fight: bool = True) -> list[dict]:
+        """press_pass, and through a lone call (the search's press rounds, after the models) the ailment scales the last pass set
+        (zero_use_ailments, part_use_ailments): each call sets press_scales anew, so a skill used 0 times, or seldom, had its
+        whole Ignite back until the next settle (TRAIN193A, an OVERCOUNT). A round behind, the lower of the two."""
+        if not keep_fight:
+            self.ailment_held = {}  # (the pass sets it again)
+        notes = self.press_pass(keep_fight)
+        scales = getattr(getattr(self.build, "objective", None), "press_scales", None)
+        for key, scale in (getattr(self, "ailment_held", None) or {}).items() if scales is not None else ():
+            scales[key] = min(models.number(scales.get(key, 1.0)), scale)
+        return notes
+
+    def press_pass(self, keep_fight: bool = True) -> list[dict]:
         """Pressed non-main skills in Full DPS count at their real use, the main skill at the time they leave it
         (models.press_model; objective.Objective.press_scales). Returns the notes. `keep_fight` (MECHB105, below): keep
         the real-fight whole-build scales RAMP sets after this in Assumptions.wanted (False there, which sets them)."""
@@ -21738,6 +21750,7 @@ class Assumptions:
         rates = build.call("useRates", indices=indices)["rates"] if indices else []
         scales, notes = models.zero_use_ailment_scales(best, zero, rates, objective.press_scales)
         objective.press_scales.update(scales)
+        self.ailment_held = {**(getattr(self, "ailment_held", None) or {}), **scales}  # (rate_presses: kept through a lone call)
         return notes
 
     def part_use_ailments(self, notes: list[dict]) -> list[dict]:
@@ -21793,6 +21806,7 @@ class Assumptions:
         rates = build.call("useRates", indices=indices)["rates"] if indices else []
         scales, out = models.part_use_ailment_scales(best, uses, own, rates, objective.press_scales, silent)
         objective.press_scales.update(scales)
+        self.ailment_held = {**(getattr(self, "ailment_held", None) or {}), **scales}  # (rate_presses: kept through a lone call)
         return out
 
     def eternal_march(self, found: list[models.Skill], stats: dict,
