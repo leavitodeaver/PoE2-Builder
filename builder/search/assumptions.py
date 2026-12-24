@@ -34393,6 +34393,8 @@ class Assumptions:
         set), minion skills (the bridge never marks theirs), a skill PoB reserves Spirit for (the Heralds: their damage set
         is set off by kills / hits, not by a use, so it is not the use's damage), a group a model
         already chose a set for (extra_groups), and a skill every set of which deals no damage."""
+        from builder.search import missing2
+
         self.damage_set_notes = []
         if not models.SIDE_DAMAGE_SET:
             return False
@@ -34407,7 +34409,7 @@ class Assumptions:
                 continue
             sd_skill = sd_skills[sd_own - 1]
             sd_labels = sd_skill.get("statSets") or []
-            sd_none = set(sd_skill.get("noDamageSets") or [])
+            sd_none = missing2.zero_sets(sd_skill)  # (MISSING2 U4: a set with no damage stat and no flag too)
             sd_now = sd_skill.get("statSet") or 1
             sd_damaging = [n for n in range(1, len(sd_labels) + 1) if n not in sd_none]
             if sd_now not in sd_none or not sd_damaging or models.number(sd_skill.get("spiritReserved")) > 0:
@@ -34421,8 +34423,9 @@ class Assumptions:
             self.damage_set_notes.append({
                 "label": f"{sd_name}: scored on its damaging set ({sd_label})*", "value": sd_label,
                 "kind": "side_damage_set", "confidence": "HIGH (game files)",
-                "basis": (f"{sd_name}'s group was calculated on its '{sd_labels[sd_now - 1]}' set, whose own stats carry "
-                          "base_deal_no_damage (game GrantedEffectStatSets): that set deals no damage in the game, so the "
+                "basis": (f"{sd_name}'s group was calculated on its '{sd_labels[sd_now - 1]}' set, "
+                          f"{missing2.zero_set_why(sd_skill, sd_now)} "
+                          "(game GrantedEffectStatSets): that set deals no damage in the game, so the "
                           "group counted 0 damage and the time ledger read it as an effect-only press, paid first. A use "
                           f"of it performs its damaging set(s) ({', '.join(sd_labels[n - 1] for n in sd_damaging)}): "
                           f"scored on {sd_label} ({sd_dps.get(sd_label, 0.0):,.0f} DPS used nonstop, PoB's), the set "

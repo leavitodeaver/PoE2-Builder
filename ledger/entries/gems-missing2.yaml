@@ -1,0 +1,15 @@
+# MISSING2 (24 Dec 2026): MISSING_LIST rows U4-U15, builder/search/missing2.py
+- id: model-read-missing2-bonespear-field-spears
+  title: "Bonespear Field's spears per metre and 60-spear cap are the hazard layout model's"
+  kind: model
+  model: skill_models
+  stats: ["spear_wall_cm_per_spear", "bonespear_field_maximum_active_spears"]
+  skill: [Bonespear Field]
+  confidence: LOW
+  notes: >-
+    models.HAZARD_LAYOUTS["Bonespear Field"] = missing2.bonespear_layout (1 / 0.19 a metre of radius, max 60 active): the
+    spears under the boss's footprint set off per use (hazards_on_boss), as Spearfield's. BonespearFieldPlayer:
+    spear_wall_cm_per_spear 19, bonespear_field_maximum_active_spears 60 (game 27491293 and 27643583, the same). The
+    cone's angle is in no data: Spearfield's 90 degrees, LOW.
+  sources: ["builder/search/missing2.py (BONESPEAR)", "builder/search/models.py (HAZARD_LAYOUTS, hazards_on_boss)"]
+  status: proposed

@@ -39,6 +39,7 @@ from builder.ledger import model_entry
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
 from builder.search import support10  # (R10 GEMB1: 1.0 changes to existing supports)
 from builder.search import boss_hits, bosses
+from builder.search import missing2  # (MISSING2: MISSING_LIST rows U4-U15)
 
 def hand_chance(stats: dict, name: str) -> float:
     """(FIXUP2, an UNDERCOUNT on every Attack) an ailment chance field (IgniteChanceOnHit, ShockChanceOnCrit, ...): PoB's
@@ -25896,10 +25897,12 @@ def escalating_mayhem_model(texts: list[str], stats: dict, main: Skill | None,
 # counted (a lower bound): spears the boss walks into later as it moves.
 # Hazards set off at once take MECH-A's / MECHB2's 80% less (hazard_early_model), which multiplies on top.
 SPEARFIELD_CONE_DEGREES = 90.0  # LOW: in no data (poe2db gives only the cone's length)
-HAZARD_REACH_ROWS = {"Spearfield": 0.6}  # metres: the note's row reach (see above), MEDIUM-LOW
+HAZARD_REACH_ROWS = {"Spearfield": 0.6,  # metres: the note's row reach (see above), MEDIUM-LOW
+                     missing2.BONESPEAR: missing2.BONESPEAR_REACH}  # (MISSING2 U6)
 HAZARD_LAYOUTS = {  # name: (per metre of radius, fixed count, max active, cone degrees, base radius m or None, reach m)
     "Spearfield": (1 / 0.2, 0.0, 70.0, SPEARFIELD_CONE_DEGREES, None, 0.0),
     "Conductive Runes": (0.0, 10.0, 20.0, 80.0, 8.5, 0.5),
+    missing2.BONESPEAR: missing2.bonespear_layout(SPEARFIELD_CONE_DEGREES),  # (MISSING2 U6: Spearfield's twin)
 }
 MODEL_FIELDS.extend(f for f in ("AreaOfEffectRadius", "AreaOfEffectMod", "AreaOfEffectRadiusSecondary")
                     if f not in MODEL_FIELDS)  # (MECHB65: a Nova's ring, spell_cascade_model)
@@ -25986,8 +25989,8 @@ DELAYED_PACE_TAG = "DelayedPace"
 
 def delayed_reaction_blast(main: Skill, stats: dict) -> float | None:
     """(META1) metres from the boss's edge within which a field's hazard going off at its end hits it, or None."""
-    if main.name == "Spearfield":
-        return HAZARD_REACH_ROWS["Spearfield"]
+    if main.name in HAZARD_REACH_ROWS:  # (Spearfield; MISSING2 U6: Bonespear Field)
+        return HAZARD_REACH_ROWS[main.name]
     if main.name == "Conductive Runes":
         return number(stats.get("AreaOfEffectRadius")) / 10 or None
     return None
