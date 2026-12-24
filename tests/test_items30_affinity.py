@@ -64,8 +64,8 @@ def test_the_rules_decide_whether_the_bridge_gets_the_lists():
     assert '["greater energy' not in call and 'tag = "energy_shield"' in call
 
 
-def picks(worth, greater=True, together=None):
-    """best() on made-up scores: `worth` per Affinity, `together` an extra for a pair."""
+def picks(worth, greater=True, together=None, batches=99):
+    """best() on made-up scores: `worth` per Affinity, `together` an extra for a pair; time is up after `batches`."""
     variants = variants_of(affinity.unique_text())
     calls = []
 
@@ -77,22 +77,32 @@ def picks(worth, greater=True, together=None):
             extra = (together or {}).get(frozenset(names - {n for n in names if n.startswith("Greater")}), 0.0)
             out.append(sum(worth.get(n, 0.0) for n in names) + extra)
         return out
-    return variants.label(affinity.best(variants, score, greater)), calls
+    choice = affinity.best(variants, score, greater, lambda: len(calls) >= batches)
+    return choice and variants.label(choice), calls
 
 
 def test_the_best_of_each_grade_is_chosen_and_tried_together():
     worth = {"Lesser Assault": 0.2, "Lesser Menace": 0.19, "Moderate Enhancement": 0.4, "Moderate Order": 0.35, "Greater Assault": 0.5}
     chosen, calls = picks(worth)
     assert chosen == ("Lesser Assault Affinity", "Moderate Enhancement Affinity", "Greater Assault Affinity")
-    assert calls == [97, 27]
+    assert sum(calls) == 97 + 27 and max(calls) <= 27
     # two that work better together than the two best alone
     chosen, _ = picks(worth, together={frozenset({"Lesser Menace", "Moderate Order"}): 0.3})
     assert chosen[:2] == ("Lesser Menace Affinity", "Moderate Order Affinity")
 
 
+def test_the_choice_stops_when_the_searchs_time_is_up():
+    worth = {"Lesser Assault": 0.2, "Moderate Enhancement": 0.4, "Greater Assault": 0.5}
+    assert picks(worth, batches=0) == (None, [])
+    assert picks(worth, batches=1) == (None, [affinity.BATCH])  # no Moderate one scored yet
+    # every one scored alone, no time for the mixes: the best alone of each grade
+    chosen, calls = picks(worth, batches=5)
+    assert chosen == ("Lesser Assault Affinity", "Moderate Enhancement Affinity", "Greater Assault Affinity") and sum(calls) == 97
+
+
 def test_a_greater_affinity_only_where_price_does_not_decide():
     chosen, calls = picks({"Greater Assault": 9.0, "Lesser Assault": 0.2}, greater=False)
-    assert chosen[0] == "Lesser Assault Affinity" and chosen[2] == affinity.NO_GREATER and calls == [78, 9]
+    assert chosen[0] == "Lesser Assault Affinity" and chosen[2] == affinity.NO_GREATER and sum(calls) == 78 + 9
     assert affinity.greater_on_offer(float("inf")) and not affinity.greater_on_offer(1600.0)
 
 

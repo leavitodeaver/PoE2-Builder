@@ -782,7 +782,7 @@ class Jewels:
         if variants is not None and option.name in pool_uniques.SIDED_10:  # (ITEMS20: Heart of the Well's 2 + 2 lines)
             return self.rolled_price(self._sided_version(slot, option, variants), variants)
         if variants is not None and option.name == affinity.NAME:  # (ITEMS30: Pale Sovereign's Demand's Affinities)
-            return self.affinity_version(slot, option, variants)
+            return self.affinity_version(slot, option, variants, deadline)
         if variants is None or not tree_changing(traits) or unlocks(traits):
             return option
         key = (option.name, slot if traits.get("radius") else None)
@@ -813,13 +813,14 @@ class Jewels:
             f"Nov; this version {searched}; the price feed's {feed:g} div is any copy's floor); the Trade button "
             "searches this exact roll"))
 
-    def affinity_version(self, slot: str, option: ItemOption, variants: Variants) -> ItemOption:
+    def affinity_version(self, slot: str, option: ItemOption, variants: Variants, deadline: float) -> ItemOption:
         """(ITEMS30) Pale Sovereign's Demand with the Affinities worth most to the items worn (affinity.best), chosen once a
         full round (what they give doesn't depend on the socket), at a chosen version's price."""
         key = (option.name, "affinity")
         if key not in self.versions or self.versions[key][0] != self.full_rounds:
             choice = affinity.best(variants, lambda choices: [score for score, _ in self.build.item_deltas(
-                [{"slot": slot, "raw": compact(option.raw, c)} for c in choices])], affinity.greater_on_offer(self.ctx.budget))
+                [{"slot": slot, "raw": compact(option.raw, c)} for c in choices])], affinity.greater_on_offer(self.ctx.budget),
+                lambda: clock.now() > deadline)
             self.versions[key] = (self.full_rounds, option if choice is None else dataclasses.replace(
                 option, raw=with_variants(option.raw, variants, choice), variants=variants.label(choice), confidence="low"))
         chosen = self.versions[key][1]

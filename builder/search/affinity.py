@@ -35,6 +35,7 @@ BASE = "Diamond"
 GRADES = ("Lesser", "Moderate", "Greater")
 NO_GREATER = "No Greater Affinity"
 KEPT = 3  # of each grade, the best alone that are then tried together
+BATCH = 20  # what-ifs between two looks at the clock
 # What a chosen pair costs, divines (LOW: one pair, the one the search picked for a bow build). Trade, Conquerors of Wraeclast,
 # 24 Dec 02:37: 46 copies with Lesser Assault and Moderate Enhancement, from 62. The cheapest copy of all asks 10 exalted and the 41st
 # to 50th cheapest 10 divine (01:35), whatever Affinities those rolled. A version's own price takes over once it is looked up
@@ -89,10 +90,12 @@ def lua_call(on: bool) -> str:
     return f"BRIDGE_R10.setAffinities({_lua_lists() if on else '{ }'})"
 
 
-def best(variants, score: Callable[[list[tuple[int, ...]]], list[float]], greater: bool) -> tuple[int, ...] | None:
-    """The selections (Lesser, Moderate, Greater or none) that score best: every Affinity alone in one batch, then the KEPT best
-    of each grade together. `score`: selections -> scores. `greater`: whether a copy with a Greater Affinity is on offer. None
-    when the text isn't as expected."""
+def best(variants, score: Callable[[list[tuple[int, ...]]], list[float]], greater: bool,
+         over: Callable[[], bool] = lambda: False) -> tuple[int, ...] | None:
+    """The selections (Lesser, Moderate, Greater or none) that score best: every Affinity alone, then the KEPT best
+    of each grade together. `score`: selections -> scores. `greater`: whether a copy with a Greater Affinity is on offer. `over`:
+    whether the search's time is up; then it stops with the best of those scored so far. None when the text isn't as expected, or
+    time ran out before each grade had one scored."""
     names = variants.names
     if NO_GREATER not in names or len(variants.slots) != len(GRADES):
         return None
@@ -101,10 +104,19 @@ def best(variants, score: Callable[[list[tuple[int, ...]]], list[float]], greate
     if not all(sides):
         return None
     singles = [i for side in sides for i in side]
-    alone = dict(zip(singles, score([(i,) for i in singles])))
-    kept = [sorted(side, key=lambda i: (-alone[i], i))[:KEPT] for side in sides]
+    alone: dict[int, float] = {}
+    for at in range(0, len(singles), BATCH):
+        if over():
+            break
+        batch = singles[at:at + BATCH]
+        alone.update(zip(batch, score([(i,) for i in batch])))
+    kept = [sorted((i for i in side if i in alone), key=lambda i: (-alone[i], i))[:KEPT] for side in sides]
+    if not all(kept):
+        return None
     kept = kept if greater else [*kept, [none]]
     mixes = list(itertools.product(*kept))
+    if over():
+        return mixes[0]
     scored = score([tuple(i for i in mix if i != none) for mix in mixes])
     return max(zip(scored, [tuple(-i for i in mix) for mix in mixes], mixes))[2]
 
