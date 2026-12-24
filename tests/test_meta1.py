@@ -177,7 +177,7 @@ def test_delayed_reaction_conductive_runes_arm_first_so_none_go_off_at_once():
     # are none, so full speed gives 0)
     assert count < 1 and "pace your uses to 0.2 a second" in how
     mods, notes = models.hazard_count_model(runes, stats, delayed=True)
-    assert mods and mods[0]["scale"] == pytest.approx(100 * (count - 1), abs=0.01)
+    assert mods and mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * (count - 1), abs=0.01)
     assert "use it only 0.2 times a second" in notes[0]["play"]
     # (AUDIT93 A67-292) the pace is a use-rate cut (0.2 / 0.5 = 40% of the uses), its own tagged line, which
     # Assumptions.held_cost_cut reads with the Mana cap's: every rate reader (at_paid, main_time_share) sees it

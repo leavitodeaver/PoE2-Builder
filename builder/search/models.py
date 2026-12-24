@@ -26061,7 +26061,7 @@ def delayed_reaction_plan(main: Skill, stats: dict, replaced_blast: bool = False
 
 
 def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -> tuple[list[dict], list[dict]]:
-    """A main hazard skill's hazards on the boss per use (hazards_on_boss) as "1% more Damage" over PoB's one.
+    """A main hazard skill's hazards on the boss per use (hazards_on_boss) as hits a use over PoB's one.
     `delayed`: Delayed Reaction supports it (META1: delayed_reaction_shares)."""
     if main is None or main.name not in HAZARD_LAYOUTS:
         return [], []
@@ -26103,7 +26103,10 @@ def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -
                  else [])  # (A67-292: the paced uses, read as a use-rate cut by every rate reader)
     if count <= 1.0 and (shares is None or abs(count - 1.0) < 1e-9):
         return pace_mods, [note]
-    return [line("1% more Damage", 100 * (count - 1), skill=main.name), *pace_mods], [note]
+    # (MISSING3, AUDIT112's A67-595, an OVERCOUNT) more HITS a use, not a bigger one: as "more Damage" one Ignite or Bleed grew with
+    # the number of hazards, though each leaves its own and the boss takes only the strongest. A "DPS" MORE keeps the hit's size,
+    # and the ailment and on-hit readers count the hits (with_hits_per_use; the caller hands them on through hit_cut)
+    return [with_hits_per_use(raw_mod("DPS", "MORE", 100 * (count - 1), main.name), count), *pace_mods], [note]
 
 
 # (MECHR20; the half-parse sweep, scratch/mechr19/halfparse_triage.tsv) 1.0 tree notable "Pefected Priming" (the game's
