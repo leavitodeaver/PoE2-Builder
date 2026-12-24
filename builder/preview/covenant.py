@@ -44,13 +44,13 @@ LABEL = "1.0 PREVIEW (GGG 73854d1)"
 CAST = 0.60  # (each card: Cast Time 0.60 s)
 DURATION = 10.0  # ("Covenant duration is 10 seconds")
 RADIUS = 4.0  # ("Covenant radius is 4 metres")
-BUFF_MORE = 10.0  # ("Covenant Buff grants 10% more ...")
+# ("Covenant Buff grants 10% more ..." is the level-1 card's: missing4.covenant_more reads it at the granted level, to 15%)
 
 
 class Covenant(NamedTuple):
     name: str
     cooldown: float
-    line: str  # the buff as a PoB line, magnitude 1, scaled by BUFF_MORE x uptime
+    line: str  # the buff as a PoB line, magnitude 1, scaled by missing4.covenant_more x uptime
     drain: str  # the pool the Covenant drains while active: Life / Mana / EnergyShield
     drain_per_second: float  # % of that pool a second while active
     drain_on_cast: float  # % of that pool on cast
@@ -386,7 +386,11 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     if not ok:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": f"not pressed: {why} ({LABEL}){ASTERISK}"}]
-    more = BUFF_MORE * up * stand
+    from builder.search import missing4
+
+    level = models.granted_level_10(models.number(getattr(getattr(build, "ctx", None), "level", 0)))
+    buff = missing4.covenant_more(covenant.name, level)
+    more = buff * up * stand
     drain = covenant.drain_per_second * up + covenant.drain_on_cast * recasts
     mods = [models.line(covenant.line, more),
             {**models.raw_mod("DPS", "MORE", -100 * recasts * CAST, main.name),
@@ -403,7 +407,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
              "Covenant of K'Tash": "Energy Shield Recharge is interrupted while it is active (not taken: an OVERCOUNT "
                                    "of recovery for a recharge build); the minions' Souls on kill"}[covenant.name]
     notes = [{"label": label, "value": f"x{1 + more / 100:.3f}", "confidence": "MEDIUM-LOW",
-              "basis": (f"{BUFF_MORE:g}% more while within the Covenant ({why}), up {up:.0%} of the fight: "
+              "basis": (f"{buff:g}% more at level {level} while within the Covenant ({why}), up {up:.0%} of the fight: "
                         f"{DURATION:g} s of every {1 / recasts:.1f} s (cooldown {covenant.cooldown:g} s, {recovery_how}; "
                         f"Skill Effect Duration not read: an UNDERCOUNT), {stand_how} (AUDIT77 A67-131); a press costs its {CAST:g} s cast "
                         f"({100 * recasts * CAST:.1f}% of the main skill's time); drains {drain:.2f}% of maximum "

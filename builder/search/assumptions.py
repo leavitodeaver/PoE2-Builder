@@ -38,6 +38,7 @@ from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
 from builder.search import live_stats  # (REL10: numbers read from the newest export, 1.0.1)
+from builder.search import missing4  # (MISSING4: what the last 113 audit rows hid)
 from builder.search import mechr1  # (MECHR1: 1.0 lines nothing read, UI14's sweep)
 from builder.search import persist_press  # (MECHR56: the pressable halves of Persistent gems)
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
@@ -3485,7 +3486,8 @@ def minion_lives(build: Build, found: list[models.Skill], rows: dict | None = No
     socket group) for each copy: models.copy_get reads it."""
     if not any(models.number(s.support_stats.get(models.MINION_PACT_STAT)) > 0 for s in found) and not any(
             s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found) and not granted_pact(build) and not any(
-            s.name in models.PACTS for s in found):  # (GEMR24 A67-416: a Dark / Abyssal Pact gem, r10_gemr1.pact_for)
+            s.name in models.PACTS for s in found) and not any(  # (GEMR24 A67-416: a Dark / Abyssal Pact gem, pact_for)
+            s.name == missing4.BUNKER for s in found):  # (MISSING4: 14% of the consumed minion's Life)
         # (MECHB41: Eternal March's revives read the Life too; MECHB68: Explosive Demise's 8% of the detonated
         # minion's Life; MECHB82: a granted Dark / Abyssal Pact's casts, models.pact_press_model / pact_model: before,
         # with a Pact alone the minions' Life was never read, so the Pact was never pressed, an UNDERCOUNT)
@@ -15730,6 +15732,9 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr25_hp_mods, hand_notes + gemr25_hp_notes
         gemr26_fl_mods, gemr26_fl_notes = r10_gemr1.flicker_for(self, main, forbidden)  # (GEMR26)
         hand_mods, hand_notes = hand_mods + gemr26_fl_mods, hand_notes + gemr26_fl_notes
+        missing4_mods, missing4_notes = missing4.infernal_step_for(self, main, forbidden)  # (its Flames' Strikes)
+        missing4_more = missing4.bunker_life(build, found, build.minion_lives, forbidden)  # (the consumed minion's Life)
+        hand_mods, hand_notes = hand_mods + missing4_mods + missing4_more[0], hand_notes + missing4_notes + missing4_more[1]
         gemr27_sg_mods, gemr27_sg_notes = r10_gemr1.siege_for(self, main, forbidden)  # (GEMR27: Sand Mirages)
         hand_mods, hand_notes = hand_mods + gemr27_sg_mods, hand_notes + gemr27_sg_notes
         for gemr27_sg_note in gemr27_sg_notes:  # (PoB's own Sand Dash entry, as if you used it: out of Full DPS)
@@ -17636,6 +17641,8 @@ class Assumptions:
         # TRAIN185 merge: kept for MECHR1's Stealth re-run below, which must count the same gains)
         tail_gains = (parse3_lines.tailwind_combo_gains([e["text"] for e in source_lines], lambda: combo_spends(build))
                       if any(parse3_lines.TAILWIND_COMBO.match(e["text"].strip()) for e in source_lines) else None)
+        tail_gains, missing4_time = missing4.with_mirages(build, tail_gains, main, forbidden)  # (Vow of Naoma's 10 a use)
+        hand_mods = hand_mods + missing4_time
         tail_mods, tail_notes = models.tailwind_model(  # (MECHB30, MB-3; MECHB45: at the main's share, side uses added)
             [e["text"] for e in source_lines], stats, main, main_time_share(build, main),
             self.tailwind_use_rates(main.name if main is not None else None)

@@ -1,0 +1,42 @@
+- id: model-missing4-infernal-step
+  title: "Infernal Step: 2 Strikes a use and 3 more, and 15% more Damage, a Sacrificial Flame"
+  kind: model
+  model: infernal_step_for
+  match: '^$'
+  stats: ["passions_rebuke_base_flicker_count", "passions_rebuke_extra_flickers_per_sacrificial_flame_stack", "damage_+%_final_per_sacrificial_flame_stack", "flicker_strike_repeat_attack_speed_+%_final", "take_x_fire_damage_per_sacrificial_flame_stack_on_skill_use"]
+  skill: [Infernal Step]
+  confidence: MEDIUM
+  notes: >-
+    MISSING4 (audit row 40, an UNDERCOUNT, about x2.8 at 3 Flames). PoB scores one Strike a use. As Flicker Strike's: the first
+    Strike at the skill's own speed, each repeat at 113% more. The Flames are the build's own (parse8_lines.flames_held). Each
+    use's 400 Fire Damage a Flame is taken off as Life a second at the build's Fire Resistance. Not read: other damage-taken
+    modifiers on that burn; Infernal Step beside another main skill.
+  sources: ["builder/search/missing4.py (infernal_step, infernal_step_for)", "infernal_step.csd, games 27491293 and 27643583"]
+  status: proposed
+- id: model-missing4-dancing-mirages
+  title: "Dancing Mirages (Vow of Naoma): 10 Tailwind a use"
+  kind: model
+  model: with_mirages
+  match: '^$'
+  stats: ["gain_x_tailwind_stacks_on_skill_use"]
+  skill: [Dancing Mirages]
+  confidence: MEDIUM
+  notes: >-
+    MISSING4 (AUDIT112's A67-599, an UNDERCOUNT). Added to the one Tailwind count (models.tailwind_model) at the skill's own use
+    rate; every stack is lost at the boss's next hit. Its 0.1 s a use is charged to the main skill. Not read: the teleport back.
+  sources: ["builder/search/missing4.py (mirage_uses, with_mirages)", "DancingMiragesPlayer, games 27491293 and 27643583"]
+  status: proposed
+- id: model-missing4-bunkerbuster-life
+  title: "Bunkerbuster: 14% of the consumed minion's maximum Life as Fire damage"
+  kind: model
+  model: bunker_life
+  match: '^$'
+  stats: ["bunkerbuster_minion_permillage_max_life_as_fire_damage"]
+  skill: [Bunkerbuster]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING4 (audit row 68, an UNDERCOUNT). Base damage of the Spell, scaled by Spell modifiers as PoB scales a corpse's Life for
+    Detonate Dead (CalcOffence 2411-2414). Which minion is closest isn't known: the average of the build's Reviving minions'
+    Life (LOW), the smallest and largest in the note. No Reviving minion: 0, said.
+  sources: ["builder/search/missing4.py (bunker_life)", "bunkerbuster.csd, games 27491293 and 27643583"]
+  status: proposed

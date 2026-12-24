@@ -60,8 +60,8 @@ SHROUD_MULT = (0.3, 0.33, 0.36, 0.4, 0.43, 0.46, 0.49, 0.52, 0.55, 0.57, 0.6, 0.
 SHADOW_ASSAULT = "Shadow Assault"
 SHADE_MAKERS = {"Shroud": 94.0}  # (the Shade makers whose Shades are modelled, by their own Attack Damage %)
 NOTE_ONLY = {
-    "Sandstorm": "it boosts only Sand Disks, which count 0 until 1.0 publishes when a Stance part fires (readings.py's "
-                 "stance rows); its 'less Physical' number isn't shown: 0",
+    "Sandstorm": "30% of a Sand Disk's damage as extra Lightning: counted by PoB on every Sand Disk part of the skill it "
+                 "supports (engine/data10_patch.lua), 0 on its other parts",
     "Abundant Remnants I": "its 25% chance of an additional Remnant is counted by the build's Remnant models from its "
                            "text (the bridge's sourceLines gives each enabled gem's description; assumptions."
                            "remnant_multiplier reads 'N% chance to create an additional Remnant'), on every Remnant the "

@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
+from builder.search import missing4  # (MISSING4: Pinned, Armour Breaker's 1.0 quality)
 from builder.search import r10_gem13  # (R10 GEM13: Meginord's Pride's Sundered Armour on Hit)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
@@ -20732,6 +20733,13 @@ class Conditions:
             raw = self.build.call("activeSkills", supportStats=[PIN_MORE_STAT])
             main = main_entry(self.build, self.main_skill, raw["skills"])
             stats["_pin_more"] = number((main.get("supportStats") or {}).get(PIN_MORE_STAT))
+        if rules10.on() and (self.main_skill == missing4.BREAKER or missing4.PINNED_SUPPORT in main_gems):  # (MISSING4)
+            raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[missing4.PINNED_STAT])
+            main = main_entry(self.build, self.main_skill, raw["skills"])
+            stats["_pin_more"] = missing4.both_more(number(stats.get("_pin_more")), number(
+                (main.get("supportStats") or {}).get(missing4.PINNED_STAT)))
+            stats["_break_more"] = missing4.both_more(number(stats.get("_break_more")), number(
+                (main.get("levelStats") or {}).get(missing4.BREAKER_STAT)))
         # Shocked Ground (shocked_ground): the main skill's own, the Shocking Leap support on it, and the lines
         if self.main_skill in SHOCKED_GROUND_SKILLS or SHOCKED_GROUND_SUPPORT in main_gems:
             raw = self.build.call("activeSkills", levelStats=[self.main_skill],
