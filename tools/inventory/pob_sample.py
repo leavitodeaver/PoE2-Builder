@@ -42,13 +42,14 @@ def main(dump: Path, out: Path, n: int = 30, seed: int = 27643583) -> None:
     parsed = {}
     for key in ("affixes", "passives", "uniques", "base_implicits"):
         for x in raw[key]:
-            if x.get("names"):
+            if x.get("names") and x.get("supported") is not False:
                 parsed.setdefault(coverage.template(x["line"]), x)
     groups = defaultdict(dict)
     with open(out / "everything.tsv", encoding="utf-8") as f:
         for r in csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
             if r["kind"] in KINDS and r["counts"] == "COUNTED" and r["obtain"] != "no" and r["evidence"].startswith("PoB at"):
                 key = r["stat"] if "gem" in KINDS[r["kind"]] or "skill" in KINDS[r["kind"]] or "quality" in KINDS[r["kind"]] else coverage.template(r["line"])
+                key = re.sub(r"(?:Level|Quality) of (?:all )?.* (?:Skills?|Gems?)$", "of a skill", key)  # one draw for "+# to Level of all <any> Skills"
                 groups[KINDS[r["kind"]]].setdefault(key, r)
     rng, no = random.Random(seed), 0
     with open(out / "pob_sample.tsv", "w", encoding="utf-8", newline="\n") as f:

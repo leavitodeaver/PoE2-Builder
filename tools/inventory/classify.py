@@ -63,6 +63,28 @@ BASE_DATA = {"base:AttackRate": "Item.lua:2507", "base:Speed": "Item.lua:2507", 
              "base:IncreasedMovementSpeed": "Item.lua:2601"}
 
 
+def dropped_numbers(tmpl) -> dict[str, str]:
+    """Wordings PoB reads whole, yet with a number of the text nowhere in its modifiers: {wording: what is left out}."""
+    pat = re.compile(r'^c\["((?:[^"\\]|\\.)*)"\]=\{(nil|\{.*\}),(nil|"(?:[^"\\]|\\.)*")\}\s*$')
+    got: dict[str, str] = {}
+    for ln in (ROOT / "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua").open(encoding="utf-8", errors="replace"):
+        m = pat.match(ln.rstrip())
+        if not m or m.group(2) == "nil" or m.group(3) != "nil" or re.search(r"Jewel(?:Func|Data)|ExtraSkill|ExtraSupport", m.group(2)):
+            continue
+        line, body = m.group(1), re.sub(r"(?:flags|keywordFlags)=\d+|\[\d+\]=", "", m.group(2))
+        vals = {abs(float(v)) for v in re.findall(r"-?\d+(?:\.\d+)?", body)}
+        miss = []
+        for n in re.finditer(r"\d+(?:\.\d+)?", line):
+            v = float(n.group())
+            if v == 1 and "value=true" in body or re.search(r"(?:past|last) $", line[:n.start()]) or re.search(r"to fire $", line[:n.start()]):
+                continue
+            if not any(abs(v * k - w) < 0.02 or (v * k > 50 and abs(v * k - w) < 0.51) for w in vals for k in (1, 60, 100, 1000, 10, 0.1, 0.01)) and abs(v - 100) not in vals:
+                miss.append(n.group())
+        if miss:
+            got.setdefault(tmpl(line), f"PoB leaves out the number {' and '.join(miss)} of \"{line[:90]}\"" + (": it only notes that this can happen" if "value=true" in body else ": it recognises the line and does nothing" if body == "{}" else ""))
+    return got
+
+
 def main(dump: Path, poba: Path, out: Path) -> None:
     R = json.loads((out / "readers.json").read_text(encoding="utf-8"))
     raw = json.loads((dump / "coverage.json").read_text(encoding="utf-8"))
@@ -120,9 +142,14 @@ def main(dump: Path, poba: Path, out: Path) -> None:
 
     # --- what PoB makes of each line and each gem stat (the 1.0.1 dump) -------------------------------------------
     parsed: dict[str, dict] = {}
+    half: dict[str, list] = {}
+    dropped = dropped_numbers(tmpl)
     for key in ("affixes", "passives", "uniques", "base_implicits", "legion"):
         for x in raw[key]:
             t = tmpl(x["line"])
+            if x.get("names") and x.get("supported") is False:  # half understood = not applied (Item.lua:2761, PassiveTree.lua:534)
+                half.setdefault(t, x["names"])
+                x = {**x, "names": [], "mods": []}
             if t not in parsed or (x.get("names") and not parsed[t].get("names")):
                 parsed[t] = x
     skills: dict[tuple[str, str], dict] = {}
@@ -252,6 +279,11 @@ def main(dump: Path, poba: Path, out: Path) -> None:
                     if who and scores(who[0][2]) == "score":
                         return H, ", ".join(names), "static", ev + f"; {who[0][0]}:{who[0][1]} {who[0][2]}", "shown, and read by our own code for what converts it; it moves no number by itself"
                     return H, ", ".join(names), "static", ev, "shown; it moves no number by itself"
+                if t in dropped or all(m.get("t") == "FLAG" for m in p.get("mods") or [{}]) and re.search(r"\d(?!\d* seconds)[\d.)]*% chance|Gain \(?[\d.]+", line):
+                    who = our_reader(line)
+                    if who and scores(who[0][2]) == "score":
+                        return C, who[0][2] or "our model", *proof(who[0][2])[:1], f"PoB at {where}; {who[0][0]}:{who[0][1]} {who[0][2]}", ""
+                    return P, ", ".join(names)[:110], "static", f"PoB at {where}", dropped.get(t) or "PoB only notes that this can happen; the number isn't used"
                 if au and not re.match(r"RIGHT", au[0]):
                     fixed = re.search(r"FIXED|[0-9a-f]{8}", au[2])
                     return (C if fixed else P), ", ".join(names)[:110], "audited", f"PoB at {where}; {au[3]}: {au[0]}; {au[2][:60]}", "" if fixed else f"{au[0]}: {au[1]}"
@@ -277,10 +309,10 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             unread = [n for n in names if not read(n)]
             if unread and len(unread) < len(names):
                 return P, ", ".join(names)[:110], "static", "PoB's parse", "nothing asks for " + ", ".join(unread)[:120]
-            why = f"nothing in PoB's calculation asks for {', '.join(unread)[:100]}" if unread else "PoB parses it behind a condition nothing switches on: " + (old or {}).get("reason", "")[:120]
+            why = "PoB's empty reading" if not names else f"nothing in PoB's calculation asks for {', '.join(unread)[:100]}" if unread else "PoB parses it behind a condition nothing switches on: " + (old or {}).get("reason", "")[:120]
             return N, "", "none", "searched: PoB's calculation, the ledger, builder/, bridge.lua", why
         old_why = f" (old check: {old['status']}, {old['reason'][:90]})" if old else ""
-        return N, "", "none", "searched: PoB's 1.0.1 parse, the ledger, builder/, bridge.lua", ("PoB can't read the line" if p or old else "the line is in no list PoB reads") + old_why
+        return N, "", "none", "searched: PoB's 1.0.1 parse, the ledger, builder/, bridge.lua", (f"PoB understands only a part of the line, so it leaves it out (it would have read it as {', '.join(half[t])[:60]})" if t in half else "PoB can't read the line" if p or old else "the line is in no list PoB reads") + old_why
 
     @lru_cache(None)
     def by_stat(skill: str, stat: str, value: str) -> tuple:
@@ -296,6 +328,11 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             if au and not au[0].startswith("RIGHT") and not re.search(r"FIXED|[0-9a-f]{8}", au[2]):
                 return P, ", ".join(names)[:110], "audited", f"PoB at {where}; {au[3]}", f"{au[0]}: {au[1]}"
             if not unread:
+                if all(n.startswith("Condition:") for n in names) and re.match(r"-?\d", value or "") and not re.match(r"1(?:\.0)?(?:$| )", value):
+                    ours = stat_reader(stat, value)
+                    if ours and ours[0] == C:
+                        return ours
+                    return P, ", ".join(names)[:110], "static", f"PoB at {where}", f"PoB only notes that this can happen; the amount ({value}) isn't used"
                 return C, ", ".join(names)[:110], "audited" if au else "static", f"PoB at {where}" + (f"; {au[3]}" if au else ""), ""
             if len(unread) < len(names):
                 return P, ", ".join(names)[:110], "static", f"PoB at {where}", "nothing asks for " + ", ".join(unread)[:120]
