@@ -4290,7 +4290,7 @@ def ally_remnant_heal(build: Build, texts: list[str]) -> tuple[float, str]:
 
 
 def totem_reach(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict,
-                notes: list[dict]) -> tuple[list[dict], list[dict], dict[str, float]]:
+                notes: list[dict], texts: list[str] = ()) -> tuple[list[dict], list[dict], dict[str, float]]:
     """(MECHB99, AUDIT55 A55-4) models.totem_reach_model for the main group's totem: the summoner's Totem range (its
     level stats), the main skill's melee reach (PoB's WeaponRangeMetre, AreaOfEffectRadius), a stat casting it at the
     target (models.TRISKELION_AT_TARGET on its supports or itself), its totems up (totem_count_model's / totem_model's
@@ -4324,6 +4324,32 @@ def totem_reach(build: Build, found: list[models.Skill], main: models.Skill | No
                    bosses.HELD_INPUT: getattr(build, "boss_held", None)}
     mods, out, k = models.totem_reach_model(main, summoner, up, reach_stats, row, at_target,
                                             models.shared_names(found, main.group, {main.name}))
+    forbidden = getattr(getattr(build.ctx, "request", None), "forbid_ledger_entries", None) or ()
+    reach, mapping = models.totem_reach(main, summoner, reach_stats, at_target)[0], packs_mod.is_mapping_build(build)
+    wait = 0.0  # (the cannon's cooldown: s from one raising to the next)
+    if summoner.name == models.MORTAR_CANNON and position:  # (MISSING6, O8: its cooldown, and its grenades sharing it)
+        spots = {x["name"]: i for i, x in enumerate(group.get("skills") or [], start=1) if i != position}
+        fires = [n for n in dict.fromkeys(s.name for s in own if s.by_totem) if n in spots]
+        shots = (build.call("useRates", indices=[main.group] * len(fires), actives=[spots[n] for n in fires])["rates"]
+                 if fires else [])
+        raised = next((r for r in rows if r.get("active") == position), rows[-1] if rows else {})
+        leaves = None if mapping else models.totem_leave_rate(reach, reach_stats)[0] if k > 0 else 0.0
+        killed = (totem_boss_kills(build, found, main, {summoner.name: raised}, stats, list(texts))
+                  if models.TOTEM_BOSS_KILLS and not mapping else {})
+        if missing6.CANNON_ENTRY not in forbidden:
+            wait = ((number(summoner.cooldown) + missing6.cannon_adds(own, summoner))
+                    / (number(raised.get("cooldownRecoveryMod")) or 1.0))
+        more, said = missing6.cannon(main, own, summoner, {**raised, **row}, dict(zip(fires, shots)), up, leaves,
+                                     number((killed.get(summoner.name) or (0.0, ""))[0]), forbidden)
+        mods = mods + models.in_group(more, main.group,
+                                      models.shared_names(found, main.group, {m["skill"] for m in more}))
+        out = out + said
+    if main.by_totem and missing6.clears(build):  # (MISSING6, O9: placed pack by pack in the clear score)
+        lasts = row["totemDuration"]  # (a balanced build's DPS already carries the cannon's gap past its duration)
+        build.pack_place, build.pack_every, told = missing6.totem_packs(
+            summoner.name, up, reach, row["totemPlacementTime"],
+            wait if mapping or lasts <= 0 else min(wait, lasts / max(up, 1.0)), forbidden)
+        out = out + told
     return mods, out, ({summoner.name: k} if k > 0 else {})
 
 
@@ -11064,7 +11090,9 @@ class Assumptions:
         energy_mods, energy_notes = energy_mods + count_mods, energy_notes + count_notes
         # (MECHB99, AUDIT55 A55-4) a totem main vs the boss walking out of its reach: models.totem_reach_model; its
         # leaving rate re-places the totems in totem_deaths (and so main_totem_placing's time charge)
-        reach_mods, reach_notes, build.totem_leave = totem_reach(build, found, main, stats, count_notes + totem_notes)
+        build.pack_place = build.pack_every = 0.0  # (MISSING6, O9: totem_reach sets them for a totem main)
+        reach_mods, reach_notes, build.totem_leave = totem_reach(build, found, main, stats, count_notes + totem_notes,
+                                                                 [e["text"] for e in source_lines])
         totem_up_notes = count_notes + totem_notes  # (ITEMS8: Torchoak Step's totems up, totem_reach's reading)
         energy_mods, energy_notes = energy_mods + reach_mods, energy_notes + reach_notes
         bond_mods, bond_notes = models.bond_limit_mods(found, [e["text"] for e in source_lines])  # (MECHB45, COV47)

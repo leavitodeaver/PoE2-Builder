@@ -17,7 +17,7 @@ from builder.pob.engine import PobError
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
 from builder.search.objective import (CLEAR_FIELDS, COST_CAP_DRAIN, COST_CAP_GAP, COST_CAP_PAID, MAIN_HIT_INCOME, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
-                                      REQ_OVERRIDES_FIELD, TOTEM_PLACING_MANA,
+                                      REQ_OVERRIDES_FIELD, TOTEM_PLACING_MANA, PACK_EVERY, PACK_PLACE,
                                       Objective)
 
 EPSILON = 1e-6  # smallest score gain worth committing
@@ -1597,6 +1597,9 @@ class Build:
             own["LedgerBleedChains"] = float(chains)
         if (chains := getattr(self, "cond_chains", 0.0) or 0.0) > 0:  # (PARSE18 row 2: models.COND_CHAIN_FIELD)
             own["LedgerCondChains"] = float(chains)
+        for key, name in ((PACK_PLACE, "pack_place"), (PACK_EVERY, "pack_every")):  # (MISSING6, O9: a totem main's placing)
+            if (seconds := getattr(self, name, 0.0) or 0.0) > 0:
+                own[key] = float(seconds)
         # (SEARCH48: a pool that pays no Skill cost, MECHC51's build.cost_pools_replaced: objective.COST_REPLACED)
         for pool in getattr(self, "cost_pools_replaced", None) or {}:
             own[COST_REPLACED + pool] = 1

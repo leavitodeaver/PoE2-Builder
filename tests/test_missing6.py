@@ -189,3 +189,197 @@ def test_a_minion_skill_isnt_an_on_death_effect():
                                               "skillTypes": ["CreatesMinion", "Companion"]}}
     names = objective.Objective(ctx, full=True).on_death
     assert "Werewolf Pack" not in names and "Fiery Death" in names
+
+
+# --- O8: Mortar Cannon --------------------------------------------------------------------------------------------------
+def grenade(name, cooldown):
+    return models.Skill(name, group=1, attack=True, by_totem=True, cooldown=cooldown)
+
+
+MORTAR = models.Skill("Mortar Cannon", group=1, totem_limit=1.0, cooldown=1.0)
+ROW = {"totemPlacementTime": 0.5, "totemDuration": 12.0, "cooldownRecoveryMod": 1.0}
+IDLE = {"speed": 0.2, "castRate": 0.5}  # (a grenade held back by its cooldown: 40% of the cannon's time)
+
+
+@BOTH
+def test_the_cannons_own_numbers_are_the_exports(export, game):
+    export(game)
+    assert live_stats.flag(m6.CANNON_SET, m6.CANNON_ADDS, False) is True
+    assert live_stats.value("MetaMortarCannonPlayer", "base_totem_duration", 0) == 12000
+    assert live_stats.value("MetaMortarCannonPlayer", "base_number_of_totems_allowed", 0) == 1
+
+
+def test_a_cannon_stands_as_long_as_its_cooldown_allows():
+    assert m6.cannon_up(6, 12) == 1 and m6.cannon_up(16, 12) == pytest.approx(0.75)
+    # lost once in 10 s on average: it stands until then, and waits for what is left of its cooldown
+    k = 0.1
+    stands = (1 - math.exp(-1.2)) / k
+    assert m6.cannon_up(16, 12, k) == pytest.approx(stands / 16)
+    assert m6.cannon_up(6, 12, k) == pytest.approx(stands / (6 + (math.exp(-0.6) - math.exp(-1.2)) / k))
+    assert m6.cannon_up(6, 12, 1e-7) == pytest.approx(1, abs=1e-5)
+
+
+def test_one_grenade_adds_its_cooldown_and_loses_nothing():
+    main = grenade("Explosive Grenade", 5.0)
+    mods, notes = m6.cannon(main, [main, MORTAR], MORTAR, ROW, {main.name: IDLE}, 1, 0.0, 0.0)
+    assert [(m["name"], m["type"], m["value"], m["skill"]) for m in mods] == [("CooldownRecovery", "BASE", 5.0, "Mortar Cannon")]
+    assert notes[0]["value"] == "each 6.0 s: up 100% of the fight"
+
+
+def test_long_cooldowns_leave_a_gap_and_one_cannon_shares_its_time():
+    main, side = grenade("Cluster Grenade", 10.0), grenade("Explosive Grenade", 5.0)
+    group = [main, side, MORTAR]
+    mods, notes = m6.cannon(main, group, MORTAR, ROW, {main.name: IDLE, side.name: IDLE}, 1, 0.0, 0.0)
+    assert mods[0]["value"] == 15.0
+    assert {m["skill"]: m["value"] for m in mods[1:]} == {n: pytest.approx(100 * (12 / 16.5 - 1), abs=1e-3)
+                                                          for n in (main.name, side.name)}
+    busy = {"speed": 0.45, "castRate": 0.5}  # (each alone would take 90% of the cannon's time)
+    assert m6.cannon_time([busy, busy]) == pytest.approx(1 / 1.8) and m6.cannon_time([IDLE, IDLE]) == 1
+    more = m6.cannon(main, group, MORTAR, ROW, {main.name: busy, side.name: busy}, 1, 0.0, 0.0)
+    assert more[0][1]["value"] == pytest.approx(100 * (12 / 16.5 / 1.8 - 1), abs=1e-3)
+    assert "shared evenly" in more[1][0]["basis"]
+
+
+def test_a_cannon_the_boss_leaves_waits_for_its_cooldown():
+    main = grenade("Explosive Grenade", 5.0)
+    still = m6.cannon(main, [main, MORTAR], MORTAR, ROW, {}, 1, 0.0, 0.0)[0]
+    moving = m6.cannon(main, [main, MORTAR], MORTAR, ROW, {}, 1, 0.05, 0.02)
+    assert len(still) == 1 and moving[0][1]["value"] == pytest.approx(100 * (m6.cannon_up(6.5, 12, 0.07) - 1), abs=1e-3)
+    assert "walks off" in moving[1][0]["basis"] and "destroys it" in moving[1][0]["basis"]
+
+
+def test_the_cannon_model_leaves_other_totems_and_forbidden_entries():
+    main = grenade("Explosive Grenade", 5.0)
+    other = models.Skill("Spell Totem", group=1, totem_limit=1.0)
+    assert m6.cannon(main, [main, other], other, ROW, {}, 1, 0.0, 0.0) == ([], [])
+    assert m6.cannon(main, [main, MORTAR], MORTAR, ROW, {}, 1, 0.0, 0.0, {m6.CANNON_ENTRY}) == ([], [])
+
+
+def test_a_cannon_isnt_replaced_faster_than_its_cooldown():
+    main = grenade("Cluster Grenade", 10.0)
+    slow, how = models.totem_deaths([MORTAR], main, {"Mortar Cannon": {"totemDuration": 12.0, "cooldown": 16.0}})
+    assert slow == pytest.approx(1 / 16) and "its cooldown" in how
+    assert models.totem_deaths([MORTAR], main, {"Mortar Cannon": {"totemDuration": 12.0, "cooldown": 6.0}})[0] == \
+        pytest.approx(1 / 12)
+
+
+def test_the_build_step_reads_the_cannon_and_its_grenades(monkeypatch):
+    from builder.search import assumptions, bosses
+
+    monkeypatch.setattr(models, "TOTEM_BOSS_KILLS", False)
+    raw = [{"name": n, "group": 1, "cooldown": c, "byTotem": t, "totemLimit": lim, "attack": t}
+           for n, c, t, lim in (("Mortar Cannon", 1.0, False, 1), ("Cluster Grenade", 10.0, True, 0),
+                                ("Explosive Grenade", 5.0, True, 0))]
+
+    class Build:
+        ctx = SimpleNamespace(request=SimpleNamespace(forbid_ledger_entries=[]))
+        boss_held = None
+
+        def groups(self):
+            return [{"index": 1, "skills": [{"name": r["name"]} for r in raw]}]
+
+        def call(self, name, indices=(), actives=None, **_kw):
+            if name == "activeSkills":
+                return {"skills": raw}
+            if name == "stats":
+                return {}
+            rates = {1: {**ROW, "name": "Mortar Cannon", "cooldown": 1.0}, 2: IDLE, 3: IDLE}
+            return {"rates": [{"index": 1, "active": a, **rates[a]} for a in (actives or [2])]}
+
+    found = [models.Skill.of(r) for r in raw]
+    mods, notes, _ = assumptions.totem_reach(Build(), found, found[1], {"_boss": bosses.DEFAULT}, [])
+    ours = [m for m in mods if m["name"] == "CooldownRecovery" or m.get("skill") == "Explosive Grenade"]
+    assert ours[0]["value"] == 15.0 and ours[1]["value"] < 100 * (12 / 16.5 - 1) + 1e-3
+    assert any(n.get("entry") == m6.CANNON_ENTRY for n in notes)
+
+
+# --- O9: a totem main places its totems pack by pack ---------------------------------------------------------------------
+def test_placing_makes_a_pack_take_longer():
+    base = objective.clear_score(50_000, 4.0, 1.5, 1.0)
+    seconds = objective.MONSTER_LIFE * objective.PACK_SIZE / base
+    slower = objective.clear_score(50_000, 4.0, 1.5, 1.0, 0.8)
+    assert objective.MONSTER_LIFE * objective.PACK_SIZE / slower == pytest.approx(seconds + 0.8)
+    # a cooldown longer than the pack: the next pack waits for it; a shorter one costs the placing alone
+    waits = objective.clear_score(50_000, 4.0, 1.5, 1.0, 0.8, seconds + 3)
+    assert objective.MONSTER_LIFE * objective.PACK_SIZE / waits == pytest.approx(seconds + 3)
+    assert objective.clear_score(50_000, 4.0, 1.5, 1.0, 0.8, 1.0) == pytest.approx(slower)
+
+
+def test_the_estimate_carries_the_placing_for_a_player_main_only():
+    stats = {"Speed": 1.5, "TotalDPS": 100.0, objective.PACK_PLACE: 0.8}
+    got = objective.clear_estimate(stats, 50_000)
+    assert got["pack_place"] == 0.8 and got["score"] < objective.clear_estimate({"Speed": 1.5}, 50_000)["score"]
+    assert "pack_place" not in objective.clear_estimate({"Speed": 1.5}, 50_000)
+    half = objective.settled_clear(got, 50.0, 100.0)
+    assert half["score"] == pytest.approx(objective.clear_score(25_000, got["targets"], 1.5, 1.0, 0.8))
+
+
+def test_a_totem_that_reaches_two_packs_is_placed_half_as_often():
+    apart = 7.4
+    near = m6.totem_packs("Ancestral Warrior Totem", 1, 2.0, 0.6)
+    assert near[:2] == (pytest.approx(0.6), 0.0)
+    assert m6.totem_packs("Shockwave Totem", 3, 2.0, 0.6)[0] == pytest.approx(1.8)
+    assert m6.totem_packs("Mortar Cannon", 1, 2 * apart, 0.6, 6.0)[:2] == (pytest.approx(0.3), pytest.approx(3.3))
+    assert m6.totem_packs("Mortar Cannon", 1, 2.0, 0.6, 6.0, {m6.PACKS_ENTRY}) == (0.0, 0.0, [])
+
+
+def test_on_a_map_the_cannon_waits_pack_by_pack_instead_of_losing_dps():
+    main, side = grenade("Cluster Grenade", 10.0), grenade("Explosive Grenade", 5.0)
+    mods, _ = m6.cannon(main, [main, side, MORTAR], MORTAR, ROW, {}, 1, None, 0.0)
+    assert [m["name"] for m in mods] == ["CooldownRecovery"]
+
+
+# --- O8: the search tries a Grenade in the cannon --------------------------------------------------------------------------
+GEMS = {
+    "Mortar Cannon": {"skillTypes": ["Meta", "SummonsTotem"], "weaponTypes": ["Crossbow"]},
+    "Explosive Grenade": {"skillTypes": ["Attack", "Grenade", "Cooldown"], "weaponTypes": ["Crossbow"]},
+    "Cluster Grenade": {"skillTypes": ["Attack", "Grenade", "Cooldown"], "weaponTypes": ["Crossbow"]},
+    "Gas Trap": {"skillTypes": ["Attack", "Grenade", "Triggered"], "weaponTypes": ["Crossbow"]},
+    "Galvanic Shards": {"skillTypes": ["Attack", "Totemable"], "weaponTypes": ["Crossbow"]},
+}
+
+
+def test_the_cannon_holds_grenades_only():
+    from builder.search.gems import Gems
+
+    g = object.__new__(Gems)
+    g.ctx = SimpleNamespace(gems=GEMS)
+    assert g.attack_totem_attacks("Mortar Cannon") == ["Cluster Grenade", "Explosive Grenade"]
+    assert g.attack_totem_attacks("Ancestral Warrior Totem") == []
+
+
+def test_a_main_grenade_is_tried_in_the_cannon_then_a_second_one(monkeypatch):
+    from builder.search.gems import Gems
+
+    class Build:
+        def __init__(self):
+            self.gems, self.score = [{"name": "Explosive Grenade", "level": 20, "quality": 0, "support": False}], 1.0
+
+        def main_group(self):
+            return {"index": 1, "main": True, "fromItem": False, "gems": self.gems}
+
+        def set_group(self, index, gems):
+            self.gems = [{**x, "support": False} for x in gems]
+            names = [x["name"] for x in gems]
+            self.score = 1.0 + 0.3 * ("Mortar Cannon" in names) + 0.1 * ("Cluster Grenade" in names)
+
+        def gem_deltas(self, cases):
+            return [(1.0, None) for _ in cases]
+
+        def snapshot(self):
+            return [dict(x) for x in self.gems], self.score
+
+        def restore(self, snap):
+            self.gems, self.score = [dict(x) for x in snap[0]], snap[1]
+
+    g = object.__new__(Gems)
+    g.build, g.resolve, g.left_out, g.required_supports, g.shortlist = Build(), None, {}, set(), []
+    g.ctx = SimpleNamespace(gems=GEMS, allowed_gem=lambda n: True)
+    for name, fn in {"budget_left": lambda: 0.0, "usage_stats": lambda: None, "usable_level": lambda n: 20,
+                     "_offered": lambda n, left, usage: True, "choose_active_skill": lambda: None}.items():
+        monkeypatch.setattr(g, name, fn, raising=False)
+    assert g.totem_round(float("inf")) is True
+    assert [x["name"] for x in g.build.gems] == ["Mortar Cannon", "Explosive Grenade"]
+    assert g.totem_round(float("inf")) is True
+    assert [x["name"] for x in g.build.gems] == ["Mortar Cannon", "Cluster Grenade", "Explosive Grenade"]
+    assert g.totem_round(float("inf")) is False
