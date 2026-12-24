@@ -2918,13 +2918,27 @@ def disk_hands(row: dict | None) -> float:
     return 2.0 if DISK_BOTH_HANDS and (row or {}).get("weapons") == "alternate" else 1.0
 
 
+# (MECHR67, the manager 24 Dec 05:50; an UNDERCOUNT x2 from 1.0.1's data on) Game 27643583 gives SandblastSandDiskPlayer
+# display_skill_hits_with_both_weapons_when_dual_wielding (27491293 doesn't; checked: every non-monster GrantedEffectStatSets
+# row of both exports: it and ArcticCyclonePlayer gained it, none lost it; its text, "both weapons Hit separately", is MECHR52's
+# two-hits reading above; second source UNVERIFIED), so PoB doubles the disk itself (row weapons "both":
+# its "DPS" MORE 100, its ailments' stacks with it; its Speed stays the uses). disk_hands is then 1: the DAMAGE is counted
+# once a weapon, as before. The HITS are two a tick on either data, so what counts hits (Decay, a Shock's / Ignite's chance
+# a hit, a main's on-hit readers, Glory) reads disk_hits.
+def disk_hits(row: dict | None) -> float:
+    """(MECHR67) the hits a Sand Disk tick lands: 2 while dual wielding (each weapon its own), whether PoB alternates the
+    hands on the set ("alternate") or doubles them itself ("both"), else 1. For its damage: disk_hands."""
+    return 2.0 if DISK_BOTH_HANDS and (row or {}).get("weapons") in ("alternate", "both") else 1.0
+
+
 def sandblast_disk_model(uses: float, duration: float, hit: float, counted: float, hands: float = 1.0,
-                         life_how: str = "") -> tuple[float, dict | None]:
+                         life_how: str = "", both: float = 1.0) -> tuple[float, dict | None]:
     """(added DPS, note or None) for Sandblast's own disk (see above): `uses` its uses a second (the press rate the
     ledger grants), `duration` its Sand Disk's Duration (s, PoB's), `hit` the disk's damage a hit on the boss (PoB's
     TotalDPS / Speed for the Sand Disk set), `counted` what Full DPS already counts for it (its entry x press scale),
     `hands` (MECHR52: disk_hands) PoB's hits a tick deals: 2 while dual wielding, both weapons a tick. `life_how`
-    (MECHR64, sandblast_held): `duration` is the disk's whole life, worked out so."""
+    (MECHR64, sandblast_held): `duration` is the disk's whole life, worked out so. `both` (MECHR67: disk_hits / hands): the
+    hits already summed in `hit`, 2 where PoB doubles the disk itself; for the note."""
     u, d = max(float(uses or 0.0), 0.0), max(float(duration or 0.0), 0.0)
     one, c = max(float(hit or 0.0), 0.0), max(float(counted or 0.0), 0.0)
     k = max(float(hands or 1.0), 1.0)
@@ -2954,7 +2968,9 @@ def sandblast_disk_model(uses: float, duration: float, hit: float, counted: floa
                      f"{h / DISK_HIT_S:,.1f} DPS" if life_how else "")
                   + (f"; dual wielding, each tick uses both weapons (sand_disks_use_both_hands_while_dual_wielding, "
                      f"MEDIUM; combined or two hits: LOW-MEDIUM, the same sum): {k:g} x PoB's alternating hit "
-                     f"{one:,.0f}; row, one hand a tick (PoB's alternation): {hits * one:,.1f} DPS" if k > 1 else "")),
+                     f"{one:,.0f}; row, one hand a tick (PoB's alternation): {hits * one:,.1f} DPS" if k > 1 else "")
+                  + (f"; dual wielding, both weapons hit separately each tick (the disk's own stat), {both:g} hits summed in "
+                     f"that number: {hits * both:.2f} hits a second" if both > 1 else "")),
         "play": (f"Keep a Sand Disk up: use Sandblast when its Glory is full and stay at the boss; with it up "
                  f"{up:.0%} of the fight {disk:,.0f} DPS, without it 0")}
 
@@ -2987,16 +3003,19 @@ def disk_window(uses: float, life: float, ailment: str, row: dict | None = None)
     return min(1.0, max(float(uses or 0.0), 0.0) * (max(float(life or 0.0), 0.0) + lasts))
 
 
-def sandblast_main_model(uses: float, life: float, life_how: str, hands: float, hit: float) -> tuple[float, dict | None]:
-    """(hits a use, note or None) for a main Sandblast (the note above): `uses` its Glory's uses a second, `life` one disk's
-    seconds (sandblast_life), `hands` disk_hands, `hit` PoB's average damage a hit for the set (one alternating hit)."""
+def sandblast_main_model(uses: float, life: float, life_how: str, hands: float, hit: float,
+                         both: float = 1.0) -> tuple[float, dict | None]:
+    """(PoB-hits a use, note or None) for a main Sandblast (the note above): `uses` its Glory's uses a second, `life` one disk's
+    seconds (sandblast_life), `hands` disk_hands, `hit` PoB's average damage a hit for the set (one alternating hit; the sum
+    of both weapons' where PoB doubles it: `both` 2, MECHR67, disk_hits / hands). Its hits a use: that x `both`."""
     up, k = sandblast_main_hits(uses, life, hands)
     if k <= 0:
         return 0.0, None
-    one = max(float(hit or 0.0), 0.0)
-    a_second = k * uses
+    one = max(float(hit or 0.0), 0.0) / both
+    a_second = k * both * uses
     return k, {
-        "label": "Sandblast: its Sand Disk's hits (the main skill)*", "value": f"{k:.1f} hits a use ({a_second:.2f} a second)",
+        "label": "Sandblast: its Sand Disk's hits (the main skill)*",
+        "value": f"{k * both:.1f} hits a use ({a_second:.2f} a second)",
         "confidence": "LOW-MEDIUM", "entry": SANDBLAST_DISK_ENTRY,
         "basis": (f"one disk a use stays on you {life:.2f} s ({life_how}) and hits every 0.15 s (the 1.0 Sand Disk set: "
                   f"sand_disk_hit_frequency_ms 150; PoB scores one hit a use): {uses:.3f} uses a second (its Glory; none comes "
@@ -3006,7 +3025,8 @@ def sandblast_main_model(uses: float, life: float, life_how: str, hands: float, 
                   f"use (as before) x{1 / k:.4f}; the disk up all fight x{1 / up:.2f}"
                   + (f"; dual wielding, each tick uses both weapons (sand_disks_use_both_hands_while_dual_wielding, MEDIUM; "
                      f"combined or two hits: LOW-MEDIUM, the same sum), {hands:g} x PoB's alternating hit; one hand a tick "
-                     f"(PoB's alternation) x{1 / hands:g}" if hands > 1 else "")),
+                     f"(PoB's alternation) x{1 / hands:g}" if hands > 1 else "")
+                  + ("; dual wielding, both weapons hit separately each tick (the disk's own stat)" if both > 1 else "")),
         "play": (f"Use Sandblast as soon as its Glory is full and stay at the boss: its disk is up {up:.0%} of the fight. "
                  "Keep hitting with your other skills once it ends: they make the Glory for the next one.")}
 

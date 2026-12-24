@@ -2705,7 +2705,7 @@ local function pickStats(output, fields)
 				end
 				local main, off = source(output.MainHand), source(output.OffHand)
 				if off > 0 then
-					local both = skill.skillData and skill.skillData.doubleHitsWhenDualWielding
+					local both = bridge.bothHandsAUse(skill)
 					value = value * (main + off) / (both and off or 2 * off)
 				end
 			end
@@ -2718,8 +2718,7 @@ local function pickStats(output, fields)
 			local skill = env and env.player and env.player.mainSkill
 			-- (current PoB keeps the flags on the stat set, as activeSkills' 7458; activeSkill.skillFlags is v0.23's)
 			local flags = skill and (skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags) or { }
-			value = (flags.bothWeaponAttack and skill.skillData and skill.skillData.doubleHitsWhenDualWielding) and true
-				or false
+			value = (flags.bothWeaponAttack and bridge.bothHandsAUse(skill)) and true or false
 		end
 		if value == nil and field:match("^ModSum:") then
 			-- (COV49) "ModSum:<TYPE>:<Name>": the COMMITTED build's player modDB total of that mod with no skill config
@@ -5541,6 +5540,17 @@ function bridge.noHitTypes(set)
 	end
 	return bridge.noHitCache[scope]
 end
+-- (MECHR67) Whether each counted hit of a skill is really both weapons' (PoB's doubleHitsWhenDualWielding: its Speed counts
+-- uses, two hits each). Not where the search gives the skill's hits a use itself (ledgerSpreadHits: a main Sandblast's disk,
+-- its hits counted by weapon): there each is one weapon's hit, so doubling it again would count four a tick (1.0.1's flag).
+function bridge.bothHandsAUse(skill)
+	local data = skill and skill.skillData
+	if not data or not data.doubleHitsWhenDualWielding then
+		return false
+	end
+	return not (type(data.ledgerSpreadHits) == "number" and data.ledgerSpreadHits > 1)
+end
+
 -- (MECHR65; models.SPREAD_KEY's note) The hits a use the search's SkillData ledgerSpreadHits gives the main skill (a main
 -- Sandblast's Sand Disk), put on its output for the on-hit readers; PoB's Speed stays its uses. Above 1 only.
 function bridge.setSpreadHits(env)
@@ -5619,7 +5629,7 @@ function bridge.handBuildup(output, skill, field, value)
 	if off <= 0 then
 		return value
 	end
-	local both = skill.skillData and skill.skillData.doubleHitsWhenDualWielding
+	local both = bridge.bothHandsAUse(skill)
 	return value * (main + off) / (both and off or 2 * off)
 end
 

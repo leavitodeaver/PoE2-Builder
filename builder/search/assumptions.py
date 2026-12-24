@@ -8657,8 +8657,9 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
         pob = sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                   if e.get("name") == mechr1.SANDBLAST)
         hands = mechr1.disk_hands(row)  # (MECHR52 row 3: both weapons a tick while dual wielding)
+        both = mechr1.disk_hits(row) / hands  # (MECHR67: 2 where PoB's own numbers hold both weapons' hits already)
         used, lasts, life_how = mechr1.sandblast_held(build, speed * scale, duration)  # (MECHR64: up only what its Glory pays)
-        added, note = mechr1.sandblast_disk_model(used, lasts, hit, pob * scale, hands, life_how)
+        added, note = mechr1.sandblast_disk_model(used, lasts, hit, pob * scale, hands, life_how, both)
         total += added
         notes += [note] if note else []
         # (REFBUILD2 row 2: the disk's Ignite / Bleed at its hits a second; PoB's Sand Disk set row, one hit a use)
@@ -8683,7 +8684,8 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
         def disk_ailments(uses):
             return refbuild2.disk_ailment_model(set_row, hands * min(1.0, uses * lasts) / mechr1.DISK_HIT_S
                                                 if uses > 0 else 0.0, own, own_stacks,  # (MECHR52: both hands)
-                                                {a: mechr1.disk_window(uses, lasts, a, row) for a in ("Ignite", "Bleed")})
+                                                {a: mechr1.disk_window(uses, lasts, a, row) for a in ("Ignite", "Bleed")},
+                                                both)
 
         ail_added, ail_note = disk_ailments(used)
         total += ail_added
@@ -24912,9 +24914,12 @@ class Assumptions:
                                    statSets=[labels.index("Sand Disk") + 1])["rates"]), None) or {}
         lasts, how = life if life else (number(row.get("duration")) or mechr1.SANDBLAST_SECONDS, "its Duration")
         hands = mechr1.disk_hands(row)
+        # (MECHR67) `both`: 2 where PoB doubles the disk itself (1.0.1): the DPS line is `k`, once a weapon already; the hits a use
+        # for the on-hit readers are k x both, on either data the same (the bridge then reads each as one weapon's hit)
+        both = mechr1.disk_hits(row) / hands
         hit = number(row.get("totalDPS")) / number(row.get("speed")) if number(row.get("speed")) > 0 else 0.0
-        already = number(build.call("stats", fields=["Speed"]).get(models.SPREAD_HITS))
-        k, note = mechr1.sandblast_main_model(uses, lasts, how, hands, hit / already if already > 0 else hit)
+        already = number(build.call("stats", fields=["Speed"]).get(models.SPREAD_HITS)) / both  # (the last pass's DPS line)
+        k, note = mechr1.sandblast_main_model(uses, lasts, how, hands, hit / already if already > 0 else hit, both)
         if note is None:
             return [], []
         build.sand_disks = (*mechr1.sandblast_disks(uses, lasts), main)
@@ -24923,7 +24928,7 @@ class Assumptions:
         line = models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (k - 1), main), 1.0)
         return (models.in_group([line], group.get("index"), shared)
                 + [{"kind": "SkillData", "skill": main, "key": key, "value": models._round(value)}
-                   for key, value in ((models.SPREAD_KEY, k), (models.SPREAD_LIFE_KEY, lasts))]
+                   for key, value in ((models.SPREAD_KEY, k * both), (models.SPREAD_LIFE_KEY, lasts))]
                 + self.sandblast_main_dots(main, group.get("index"), shared, uses, lasts, row, k / max(already, 1.0)), [note])
 
     def sandblast_main_dots(self, main: str, group: int | None, shared: set, uses: float, lasts: float, row: dict,
