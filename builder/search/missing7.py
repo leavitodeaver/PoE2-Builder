@@ -1024,3 +1024,50 @@ def totem_explode_model(texts: Iterable[str], melee_totem: bool, near: tuple[flo
            "the main skill isn't a Melee totem's, so none of the kills are read as a totem's: 0")
     return dps, [{"label": "Adds killed by your Melee Totems explode*", "entry": RAVENOUS_ENTRY, "value": f"{dps:,.0f} DPS",
                   "confidence": "LOW", "basis": why, "play": "Kill the boss's adds beside it" if dps > 0 else ""}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 13. Three item lines nothing read (UNDERCOUNTS)
+# - Bluetongue: "Insufficient Mana doesn't prevent your Sword Skills": the Mana cost cap held a Sword main skill to what the
+#   Mana pays for, as any other. A use still takes the Mana there is (the text's "insufficient Mana"), so the full pace runs
+#   and the share of its Mana really paid is income / cost (published as Atmospheric Mana's is). A triggered main skill keeps
+#   the cap: whether a trigger is "your Sword Skill" is UNVERIFIED (an UNDERCOUNT if it is).
+# - coin "of Runic Meridians": "+2% to all Elemental Resistances per Rune in your Equipment": the augments named Runes in the
+#   worn items' sockets (KeywordPopups Rune: "Augments of Kalguuran origin"; Soul Cores and Idols aren't). A Legacy whose
+#   name holds no "Rune" isn't counted (LOW: its class isn't read here).
+# - Runeforged Fists of Stone's "Has +1 to maximum Runic Ward per 2 player levels": stonefist.PER_LEVEL now takes it.
+SWORD_FREE_ENTRY = "model-missing7-item-lines"
+_SWORD_FREE = re.compile(r"^Insufficient Mana doesn't prevent your Sword Skills$", re.I)
+_RES_PER_RUNE = re.compile(r"^\+(\d+(?:\.\d+)?)% to all Elemental Resistances per Rune in your Equipment$", re.I)
+
+
+def sword_mana(texts: Iterable[str], tags: Iterable[str], triggered: bool, income: float, spend: float,
+               forbidden: set[str] = frozenset()) -> tuple[float, float, str]:
+    """(the Mana income a second to give the cost cap, the share of the main skill's Mana really paid, how) with Bluetongue;
+    (0, 1, "") where it changes nothing. `income` / `spend`: Mana a second at the full pace."""
+    if (SWORD_FREE_ENTRY in forbidden or triggered or spend <= income or "sword" not in {str(t).lower() for t in tags or ()}
+            or not any(_SWORD_FREE.match(str(t).strip()) for t in texts or ())):
+        return 0.0, 1.0, ""
+    paid = max(income, 0.0) / spend
+    return spend, paid, (f"insufficient Mana doesn't prevent your Sword Skills (Bluetongue): the full pace runs, its Mana "
+                         f"{paid:.0%} paid")
+
+
+def worn_runes(build) -> int:
+    """The Runes socketed in the worn items (their "Rune:" lines naming a Rune)."""
+    total = 0
+    for option in (getattr(build, "equipped", None) or {}).values():
+        for row in str(getattr(option, "raw", "") or "").splitlines():
+            if row.strip().startswith("Rune:") and "rune" in row.split(":", 1)[1].lower():
+                total += 1
+    return total
+
+
+def rune_resistance_mods(texts: Iterable[str], runes: int, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the coin "of Runic Meridians" at the build's `runes`."""
+    each = sum(float(m.group(1)) for t in texts or () if (m := _RES_PER_RUNE.match(str(t).strip())))
+    if each <= 0 or SWORD_FREE_ENTRY in forbidden:
+        return [], []
+    return ([line("+1% to all Elemental Resistances", each * runes)] if runes > 0 else []), [{
+        "label": "Elemental Resistances per Rune*", "entry": SWORD_FREE_ENTRY, "value": f"+{each * runes:g}%",
+        "basis": f"{runes} Runes in your equipment, {each:g}% each", "confidence": "MEDIUM"}]

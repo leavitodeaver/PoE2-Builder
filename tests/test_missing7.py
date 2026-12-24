@@ -532,3 +532,38 @@ def test_adds_a_melee_totem_kills_explode():
 def test_the_ledger_names_the_totem_lines():
     for text in (VORACITY, PROTECTION, FURY):
         assert ledger.model_entry(text).id == m7.RAVENOUS_ENTRY, text
+
+
+# --- 13. three item lines ------------------------------------------------------------------------------------------------
+
+BLUETONGUE = "Insufficient Mana doesn't prevent your Sword Skills"
+MERIDIANS = "+2% to all Elemental Resistances per Rune in your Equipment"
+
+
+def test_bluetongue_lifts_the_mana_cap_off_sword_skills():
+    assert m7.sword_mana([BLUETONGUE], ["Sword"], False, 20.0, 50.0)[:2] == (50.0, pytest.approx(0.4))
+    for texts, tags, triggered, income in (([], ["sword"], False, 20.0), ([BLUETONGUE], ["spell"], False, 20.0),
+                                           ([BLUETONGUE], ["sword"], True, 20.0), ([BLUETONGUE], ["sword"], False, 60.0)):
+        assert m7.sword_mana(texts, tags, triggered, income, 50.0) == (0.0, 1.0, "")
+
+
+def test_resistances_per_rune_count_the_runes_worn():
+    from types import SimpleNamespace as Row
+
+    worn = Row(equipped={"Helmet": Row(raw="Helm\nSockets: S S\nRune: Greater Iron Rune\nRune: None"),
+                         "Boots": Row(raw="Boots\nRune: Desert Rune\nRune: Soul Core of Azcapa"), "Belt": None})
+    assert m7.worn_runes(worn) == 2
+    assert m7.rune_resistance_mods([MERIDIANS], 2)[0][0]["scale"] == pytest.approx(4.0)
+    assert m7.rune_resistance_mods([MERIDIANS], 0)[0] == [] and m7.rune_resistance_mods([], 2) == ([], [])
+
+
+def test_runeforged_fists_give_runic_ward_per_two_levels():
+    from builder.search import stonefist
+
+    assert stonefist.per_level_10("Has +1 to maximum Runic Ward per 2 player levels") == (
+        "+1 to maximum Runic Ward per 2 player levels")
+
+
+def test_the_ledger_names_the_item_lines():
+    for text in (BLUETONGUE, MERIDIANS):
+        assert ledger.model_entry(text).id == m7.SWORD_FREE_ENTRY, text

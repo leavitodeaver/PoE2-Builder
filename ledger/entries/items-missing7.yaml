@@ -196,3 +196,15 @@
     UNDERCOUNTS to 0 before. Ravenous (KeywordPopups): Hits against the target have 100% more amount of Life Leeched.
   sources: ["builder/search/missing7.py section 12", "game 27643583 KeywordPopups Ravenous; PassiveSkills totems9, totems57, totems64"]
   status: proposed
+
+- id: model-missing7-item-lines
+  title: 'Bluetongue''s "Insufficient Mana doesn''t prevent your Sword Skills" and the coin of Runic Meridians (missing7 section 13)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:Insufficient Mana doesn''t prevent your Sword Skills|\+\d+(?:\.\d+)?% to all Elemental Resistances per Rune in your Equipment)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    UNDERCOUNTS before: the Mana cost cap slowed a Sword main skill Bluetongue lets run, and the coin gave 0.
+  sources: ["builder/search/missing7.py section 13", "builder/data/tool_uniques.json Bluetongue; builder/data/prospero_coins_10.json AssassinCoinRunicMeridians1"]
+  status: proposed

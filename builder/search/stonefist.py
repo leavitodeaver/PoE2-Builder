@@ -168,7 +168,9 @@ def unique_lines_10(explicit: list[str]) -> list[str]:
 # "more Global"), an UNDERCOUNT of up to the quality share of these points (LOW).
 # (RECHECK1B) the 1.0 rows themselves read "Has +N to ... per 2 player levels" (the 1.0 dump; lines_10): they get the
 # same "+N to ... per 2 player levels" line
-PER_LEVEL = re.compile(r"^Has ([+-]\d+) to (Evasion Rating|maximum Energy Shield) per (?:2 )?player levels?$")
+# (MISSING7 13, an UNDERCOUNT) Runeforged Fists of Stone's 1.0 "Has +1 to maximum Runic Ward per 2 player levels" too
+PER_LEVEL = re.compile(r"^Has ([+-]\d+) to (Evasion Rating|maximum Energy Shield|maximum Runic Ward) per (?:2 )?player "
+                       r"levels?$")
 
 
 def per_level_10(line: str) -> str:

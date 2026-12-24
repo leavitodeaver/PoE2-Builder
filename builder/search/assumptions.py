@@ -12879,6 +12879,8 @@ class Assumptions:
             self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.DEFILER_FLOOR_KEY: m7_up}
         else:
             self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.DEFILER_FLOOR_KEY: 0.0}
+        m7_mods, m7_notes = missing7.rune_resistance_mods(texts, missing7.worn_runes(build), forbidden)  # (MISSING7 13)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         m7_mods, m7_notes = missing7.ravenous_mods(  # (MISSING7 12: Kitava's Voracity)
             texts, number(getattr(build, "m7_totem_hits", 0.0)), forbidden)
         hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
@@ -29213,6 +29215,13 @@ class Assumptions:
             pools["Mana"] = (atmos_worth, f"{pools['Mana'][1]}; {atmos_notes[0]['label']}, worth that much a second",
                              pools["Mana"][2])
             hits["Mana"] = 0.0  # (its waits already leave the main's own hit income out)
+        if "Mana" in pools:  # (MISSING7 13: Bluetongue)
+            m7_worth, m7_paid, m7_how = missing7.sword_mana(
+                lines, ((getattr(getattr(self.build, "ctx", None), "gems", None) or {}).get(main.name) or {}).get("tags") or (),
+                bool(main.triggered), number(pools["Mana"][0]), number(pools["Mana"][2]), missing7.request_bans(self.build))
+            if m7_worth > 0:
+                pools["Mana"] = (m7_worth, f"{pools['Mana'][1]}; {m7_how}", pools["Mana"][2])
+                hits["Mana"], atmos_paid = 0.0, min(atmos_paid, m7_paid)
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
                                          regens, hits, main_share, main_share_how)
         if atmos_paid < 1.0:  # (the Mana those uses really take: models.mana_cap_paid_spend's readers)
