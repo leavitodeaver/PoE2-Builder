@@ -421,3 +421,106 @@ def valued_exposure_model(texts: Iterable[str], shares: dict | None,
                   f"{cut - back:.1f}% on average"),
         "confidence": "MEDIUM (the main skill's own hits; side skills' not added)",
         "play": "Hit the boss yourself at least every 4 s: without it no Exposure"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 8. What you gain while YOU are Shocked, Chilled, Poisoned or "affected by an Ailment" (UNDERCOUNTS: 0 before). PoB reads each
+# line under a box of its Configuration tab ("Are you Shocked?" ...). Ours ticks the Shocked box only for Shocks a build
+# reflects to itself (conditions._self_shocked), and the Chilled and Poisoned boxes for nothing (checked: grep of
+# conditions.CONDITIONS), so the boss's own Shocks and Chills on you gave these lines nothing:
+# - Berek's Respite "(15-25)% increased Critical Damage Bonus while Shocked" (critical_bonus_+%_final_while_shocked: the
+#   game's text says "increased", its id "_final"; read as PoB reads it, increased: the lower reading, LOW);
+# - Flesh Withstands "30% increased Mana Regeneration Rate while Shocked"; Flurry "10% increased Cast Speed while Chilled";
+# - The Infinite Pursuit "(20-25)% increased Movement Speed while affected by an Ailment";
+# - Stand Ground "Regenerate 1% of maximum Life per second while affected by any Damaging Ailment";
+# - a Vaal outcome "(30-40)% increased Magnitude of Poison you inflict while Poisoned".
+# Each counts at the share of the fight you have that ailment: the boss's Shocks (boss_hits.boss_ailments_on_you), its
+# Chills (boss_hits.chill_and_freeze_on_you's headline share), Bleeding, Ignites and Poison on you from the boss and from
+# your own items (boss_hits.pop_dot_uptimes, bleeding_on_you). Several ailments: at least one up, 1 - the product of each
+# one's absence (independent: MEDIUM). A part-time benefit, so the defence floors read it off (AILING_FLOOR_KEY, the
+# switch Berek's Grip uses). PoB's box on: PoB applies the line itself and this adds nothing.
+# Caveats checked: immunity, avoidance, duration and effect of each ailment on you (read by the shares' own models); Frozen
+# and Electrocuted aren't added to "an Ailment" (you can't act then: a small undercount, LOW); which preset bosses Poison
+# you isn't known (UNVERIFIED), so Poison comes from your own items' lines there.
+WHILE_AILING_ENTRY = "model-missing7-while-ailing"
+AILING_FLOOR_KEY = "WhileYouHaveAnAilmentGainsForTheFloors"
+CONSECRATED_CRIT_FLOOR_KEY = "EmergentVigourOnConsecratedGroundForTheFloors"
+PART_TIME_KEYS = (*PART_TIME_HARMS, AILING_FLOOR_KEY)
+_WHILE_AILING = re.compile(r"^(?P<n>\d+(?:\.\d+)?)% (?P<way>increased|reduced) (?P<what>.+?) while (?:you are )?"
+                           r"(?P<state>Shocked|Chilled|Poisoned|affected by an Ailment)$", re.I)
+_REGEN_AILING = re.compile(r"^Regenerate (?P<n>\d+(?:\.\d+)?)% of maximum Life per second while affected by any "
+                           r"Damaging Ailment$", re.I)
+_AILING_STATES = {"shocked": ("Shocked",), "chilled": ("Chilled",), "poisoned": ("Poisoned",),
+                  "affected by an ailment": ("Shocked", "Chilled", "Poisoned", "Ignited", "Bleeding"),
+                  "a damaging ailment": ("Poisoned", "Ignited", "Bleeding")}
+
+
+def reads_ailing(text: str) -> bool:
+    """Whether `text` gives you something while you have an ailment (the shares are worked out only for such a build)."""
+    t = str(text or "").strip()
+    return bool(_WHILE_AILING.match(t) or _REGEN_AILING.match(t))
+
+
+def while_ailing_model(texts: Iterable[str], shares: dict[str, float], boxes: dict | None = None, floors: bool = False,
+                       forbidden: set[str] = frozenset()) -> tuple[list[dict], float, list[dict]]:
+    """(mods, the largest part-time share for the floors' switch, notes). `shares`: {ailment: share of the fight you have
+    it}; `boxes`: PoB's Configuration inputs (a box that is on: PoB applies the line); `floors`: the floors' state."""
+    mods, notes, part = [], [], 0.0
+    if WHILE_AILING_ENTRY in forbidden:
+        return mods, part, notes
+    for raw in texts or ():
+        t = str(raw).strip()
+        if m := _WHILE_AILING.match(t):
+            states = _AILING_STATES[m.group("state").lower()]
+            plain, value = f"1% {m.group('way').lower()} {m.group('what')}", float(m.group("n"))
+        elif m := _REGEN_AILING.match(t):
+            states = _AILING_STATES["a damaging ailment"]
+            plain, value = "Regenerate 1% of maximum Life per second", float(m.group("n"))
+        else:
+            continue
+        if any((boxes or {}).get(f"condition{s}") for s in states):
+            continue
+        away = 1.0
+        for s in states:
+            away *= 1 - min(max(number(shares.get(s)), 0.0), 1.0)
+        up = 1 - away
+        if 0 < up < 0.995:
+            part = max(part, up)
+        if up > 0 and not (floors and up < 0.995):
+            mods.append(line(plain, value * up))
+        which = ", ".join(f"{s} {min(max(number(shares.get(s)), 0.0), 1.0):.0%}" for s in states)
+        notes.append({
+            "label": f"\"{t}\"*", "entry": WHILE_AILING_ENTRY, "value": f"{up:.0%} of the fight",
+            "basis": (f"your own time with it: {which}" + (" (at least one up)" if len(states) > 1 else "")
+                      + "; from the boss's hits on you and your own items; the defence floors read it off; PoB's box for "
+                        "it is off, so PoB alone gives 0"),
+            "confidence": "MEDIUM-LOW (how often the boss's hits put it on you)",
+            "play": ("Your own items make you want this ailment on you: don't use a charm that removes it" if up > 0
+                     else "Nothing puts this ailment on you in this fight: 0")})
+    return mods, part, notes
+
+
+# Emergent Vigour (a boot augment): "Hits against you have no Critical Damage Bonus while on Consecrated Ground". 0 before: PoB
+# reads it under its Consecrated Ground box, ticked for nobody (checked: grep of the search's boxes). Now at the share of
+# the fight you stand in your own Consecrated Ground (Assumptions.consecrated_ground), off in the floors. Without a source
+# of that ground: 0, said.
+CONSECRATED_CRIT_ENTRY = "model-missing7-consecrated-crit"
+_CONSECRATED_CRIT = re.compile(r"^Hits against you have no Critical Damage Bonus while on Consecrated Ground$", re.I)
+
+
+def consecrated_crit(texts: Iterable[str], up: float, boxed: bool = False, floors: bool = False,
+                     forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) at `up`, your share of the fight in your own Consecrated Ground; `boxed`: PoB has you on it already."""
+    if (not any(_CONSECRATED_CRIT.match(str(t).strip()) for t in texts or ()) or boxed
+            or CONSECRATED_CRIT_ENTRY in forbidden):
+        return [], []
+    up = min(max(up, 0.0), 1.0)
+    mods = [raw_mod("ReduceCritExtraDamage", "BASE", 100 * up, tag="ConsecratedCrit")] if (
+        up > 0 and not (floors and up < 0.995)) else []
+    return mods, [{
+        "label": "No Critical Damage Bonus against you on Consecrated Ground*", "entry": CONSECRATED_CRIT_ENTRY,
+        "value": f"{up:.0%} of the fight",
+        "basis": ("the share of the fight you stand in your own Consecrated Ground" if up > 0 else
+                  "nothing in this build makes Consecrated Ground: 0") + "; the defence floors read it off",
+        "confidence": "LOW (the time you stand in it)",
+        "play": "Stand in your own Consecrated Ground when the boss hits you" if up > 0 else ""}]

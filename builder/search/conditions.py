@@ -9274,6 +9274,11 @@ def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, s
         rate = models.buildup_rate(stats, "Freeze") + models.buildup_rate(stats, "Electrocute")
         share = float(m.group(1)) / 100
         return 0.0, share * rate, 0.0, f"{share:.0%} of the Armour per Freeze or Electrocute, {rate:.3f}/s"
+    # (MISSING7 8, an UNDERCOUNT: 0 before) armour_break_%_of_armour_on_heavy_stunning: Bloodforged's 10-25% influence line, a
+    # hand wrap's 40%; per Heavy Stun of the build's own (the same rate as the Full Break above)
+    if m := re.search(r"break ([\d.]+)% of armour on heavy stunning", low):
+        rate, share = models.heavy_stun_rate(stats)[0], float(m.group(1)) / 100
+        return 0.0, share * rate, 0.0, f"{share:.0%} of the Armour per Heavy Stun, {rate:.3f}/s (heavy_stun_rate)"
     crit_only = "critical hit" in low
     events = models.crits_per_second(stats) if crit_only else models.hits_per_second(stats)
     if m := re.search(r"([\d.]+)% of maximum runic ward", low):

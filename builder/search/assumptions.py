@@ -12998,8 +12998,10 @@ class Assumptions:
         chill_seen = {**build.call("stats", fields=list(boss_hits.CHILL_FIELDS)), **seen_map}
         bleeding = (0.0, "")  # (MECHC42: the share of the fight you're Bleeding, for the "while Bleeding" lines)
         if any(boss_hits.BLEEDING_CHILLS.match(t.strip()) or recovery_mod.BLEEDING_ARMOUR.match(t.strip())
-               or conditions_mod.CHARGE_WHILE_BLEEDING.search(t) for t in texts):  # (MECHC46: the charge line too)
+               or conditions_mod.CHARGE_WHILE_BLEEDING.search(t) or missing7.reads_ailing(t)
+               for t in texts):  # (MECHC46: the charge line too; MISSING7 8: "while affected by an Ailment")
             bleeding = chill_seen["_bleeding"] = boss_hits.bleeding_on_you(texts, seen)
+        chill_seen["_poisoned"] = dots.get("Poison", (0.0, 0.0))[0]  # (MISSING7 8: boss_hits.POISONED_CHILLS)
         build.you_bleeding = bleeding  # (MECHC46: Conditions.evidence's "_you_bleeding", a round behind)
         # (MECHC39, R31-8: the boss's Freeze on you, the share of the fight Frozen, with the Chill as one action-speed
         # INC in PoB's additive form; R31-13 (c)'s separate multiplier is the row: boss_hits.speed_from_chill_and_freeze)
@@ -13031,6 +13033,15 @@ class Assumptions:
                 build.call("sourceLines")["lines"], getattr(build, "equipped", {}) or {}, 0.0 if in_floors else chilled,
                 "the boss's Chills on you at its own per-use cadence" + (" (PoB's Chilled box on)" if chilled >= 1 else ""))
             hand_mods, hand_notes = hand_mods + crit_mods, hand_notes + crit_notes
+        # (MISSING7 8) what you gain while Shocked / Chilled / Poisoned / "affected by an Ailment", at the boss's own
+        # ailments' share of the fight on you; off in the floors
+        m7_gain, m7_ailing, m7_ail_notes = missing7.while_ailing_model(
+            texts, {"Shocked": number(on_you.get("shocked")), "Chilled": number(chill_seen.get("_chill_share_headline")),
+                    "Poisoned": dots.get("Poison", (0.0, 0.0))[0], "Ignited": dots.get("Ignite", (0.0, 0.0))[0],
+                    "Bleeding": max(dots.get("Bleed", (0.0, 0.0))[0], number(bleeding[0]))}, config_in,
+            getattr(self, "ledger_switch", {}).get(missing7.AILING_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_gain, hand_notes + m7_ail_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.AILING_FLOOR_KEY: m7_ailing}
         # (POBAFIX3, POBA4C ranks 788-791: models.MUTABLE_STAR_ARMOUR's note) the Mutable Star's more Armour multiplies
         # the largest "Defend with N% of Armour" line (PoB keeps the larger of the two)
         if any(models.MUTABLE_STAR_ARMOUR.match(t.strip()) for t in texts):
@@ -21050,7 +21061,7 @@ class Assumptions:
                 self.ledger_shares[name] = round(100 * share)
         if getattr(self, "soul_mantle_part_time", 0.0) > 0:  # (MECHC38: Soul Mantle's curses, as the Shock below)
             self.ledger_part_time[recovery_mod.SOUL_MANTLE_FLOOR_KEY] = self.soul_mantle_part_time
-        for m7_key in missing7.PART_TIME_HARMS:  # (MISSING7 5: penalties up part of the fight, whole in the floors)
+        for m7_key in missing7.PART_TIME_KEYS:  # (MISSING7 5, 8: penalties whole in the floors, gains off in them)
             if (m7_up := (getattr(self, "m7_part_time", None) or {}).get(m7_key, 0.0)) > 0:
                 self.ledger_part_time[m7_key] = m7_up
         if getattr(self, "boss_shock_part_time", 0.0) > 0:  # (MECHC38: after the loop above, which isn't for it)
@@ -23282,8 +23293,11 @@ class Assumptions:
                 sources.append(share)
                 parts.append(f"{option.name}: {uses:.3f} uses/s ({how}) x {CONSECRATED_SECONDS['charm']:g} s = {share:.0%}")
         build.consecrated_ground = None
+        # (MISSING7 8: Emergent Vigour's "no Critical Damage Bonus while on Consecrated Ground" at the share below)
+        m7_floors = getattr(self, "ledger_switch", {}).get(missing7.CONSECRATED_CRIT_FLOOR_KEY, True) is False
+        (getattr(self, "ledger_part_time", None) or {}).pop(missing7.CONSECRATED_CRIT_FLOOR_KEY, None)
         if not sources:
-            return [], []
+            return missing7.consecrated_crit(texts, 0.0)
         stationary = any(CONSECRATED_STATIONARY.match(t) for t in texts)
         if stationary and build.call("getConfig")["input"].get("conditionStationary"):
             return [], [{"label": "Consecrated Ground (yours)*", "value": "all fight (PoB: while stationary)",
@@ -23303,10 +23317,15 @@ class Assumptions:
                           f"{CONSECRATED_REGEN * effect * up:.2f}% of maximum Life regenerated a second and "
                           f"{CONSECRATED_CURSE * effect * up:.0f}% reduced Curse effect on you (effect x{effect:.2f}); "
                           "duration modifiers not read (LOW)")}
+        crit_mods, crit_notes = missing7.consecrated_crit(texts, up, floors=m7_floors)
+        if crit_notes and 0 < up < 0.995:
+            self.ledger_part_time = {**(getattr(self, "ledger_part_time", None) or {}),
+                                     missing7.CONSECRATED_CRIT_FLOOR_KEY: up}
         if up <= 0:
-            return [], [note]
+            return [], [note] + crit_notes
         return [models.line("Regenerate 1% of maximum Life per second", CONSECRATED_REGEN * effect * up),
-                models.line("1% reduced Effect of Curses on you", CONSECRATED_CURSE * effect * up)], [note]
+                models.line("1% reduced Effect of Curses on you", CONSECRATED_CURSE * effect * up),
+                *crit_mods], [note] + crit_notes
 
     def heavy_stunned_self(self, main: str | None) -> tuple[list[dict], list[dict]]:
         """Heavy Stuns on you from channelling Resonating Shield as the main skill (recovery.channel_stun_of: the bar never

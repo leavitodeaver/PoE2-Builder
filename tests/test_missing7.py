@@ -225,3 +225,63 @@ def test_the_items_exposure_lasts_four_seconds_after_a_hit(monkeypatch):
 
 def test_the_ledger_names_the_exposure_reader():
     assert ledger.model_entry(ICE).id == m7.VALUED_EXPOSURE_ENTRY
+
+
+# --- 8. gains while you have an ailment -------------------------------------------------------------------------------
+
+BEREK = "25% increased Critical Damage Bonus while Shocked"
+PURSUIT = "20% increased Movement Speed while affected by an Ailment"
+STAND = "Regenerate 1% of maximum Life per second while affected by any Damaging Ailment"
+
+
+def test_gains_while_shocked_count_at_your_own_shocked_share():
+    mods, part, notes = m7.while_ailing_model([BEREK, "10% increased Damage"], {"Shocked": 0.4})
+    assert part == pytest.approx(0.4) and len(notes) == 1
+    assert (mods[0]["line"], mods[0]["scale"]) == ("1% increased Critical Damage Bonus", pytest.approx(10.0))
+    # off in the floors; never Shocked: 0; PoB's own box on: PoB applies it
+    assert m7.while_ailing_model([BEREK], {"Shocked": 0.4}, floors=True)[0] == []
+    assert m7.while_ailing_model([BEREK], {})[:2] == ([], 0.0)
+    assert m7.while_ailing_model([BEREK], {"Shocked": 0.4}, {"conditionShocked": True}) == ([], 0.0, [])
+    assert m7.while_ailing_model([BEREK], {"Shocked": 0.4}, forbidden={m7.WHILE_AILING_ENTRY}) == ([], 0.0, [])
+
+
+def test_an_ailment_is_any_of_them_and_a_damaging_one_three_of_them():
+    shares = {"Shocked": 0.5, "Ignited": 0.5, "Chilled": 0.0}
+    assert m7.while_ailing_model([PURSUIT], shares)[0][0]["scale"] == pytest.approx(15.0)
+    mods = m7.while_ailing_model([STAND], shares)[0]
+    assert (mods[0]["line"], mods[0]["scale"]) == ("Regenerate 1% of maximum Life per second", pytest.approx(0.5))
+    assert m7.reads_ailing(STAND) and m7.reads_ailing("10% increased Cast Speed while Chilled")
+    # Berek's Grip's own line is another model's
+    assert not m7.reads_ailing("Hits against you have 50% reduced Critical Hit Chance while you are Chilled")
+
+
+def test_no_critical_damage_bonus_at_the_consecrated_ground_share():
+    vigour = "Hits against you have no Critical Damage Bonus while on Consecrated Ground"
+    mods, notes = m7.consecrated_crit([vigour], 0.3)
+    assert (mods[0]["name"], mods[0]["type"], mods[0]["value"]) == ("ReduceCritExtraDamage", "BASE", pytest.approx(30.0))
+    assert m7.consecrated_crit([vigour], 0.3, floors=True)[0] == []
+    assert m7.consecrated_crit([vigour], 0.0)[0] == [] and m7.consecrated_crit([vigour], 0.3, boxed=True) == ([], [])
+    assert m7.consecrated_crit(["10% increased Damage"], 0.3) == ([], [])
+    assert ledger.model_entry(vigour).id == m7.CONSECRATED_CRIT_ENTRY
+    for text in (BEREK, PURSUIT, STAND):
+        assert ledger.model_entry(text).id == m7.WHILE_AILING_ENTRY
+
+
+def test_a_share_of_armour_broken_on_heavy_stunning(monkeypatch):
+    from builder.search import conditions, models
+
+    monkeypatch.setattr(models, "at_main_share", lambda stats, **k: stats)
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (0.1, "test"))
+    flat, share, full, how = conditions._armour_break_source("Break 40% of Armour on Heavy Stunning an Enemy", {})
+    assert (flat, share, full) == (0.0, pytest.approx(0.04), 0.0) and "Heavy Stun" in how
+
+
+def test_poisoned_hits_chill_you_only_while_poisoned():
+    from builder.search import boss_hits
+
+    text = "All Damage taken from Hits while Poisoned Contributes to Magnitude of Chill on you"
+    assert boss_hits.chilling_share([text], {"_poisoned": 0.3}) == (pytest.approx(0.3), "while you're Poisoned 30% of the fight")
+    assert boss_hits.chilling_share([text], {})[0] == 0.0
+    assert boss_hits.chilling_share(["10% increased Damage"], {"_poisoned": 0.3, "_bleeding": (0.5, "x")})[0] == 0.0
+    both = [text, text.replace("Poisoned", "Bleeding")]
+    assert boss_hits.chilling_share(both, {"_poisoned": 0.5, "_bleeding": (0.5, "x")})[0] == pytest.approx(0.75)

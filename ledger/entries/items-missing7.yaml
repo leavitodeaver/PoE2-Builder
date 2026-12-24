@@ -87,3 +87,32 @@
     Whispering Ice and a Vaal outcome; Primal Strikes' own copy is read apart.
   sources: ["builder/search/missing7.py section 7", "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 3479", "game 27643583 Stats all_exposure_on_hit_magnitude"]
   status: proposed
+
+- id: model-missing7-while-ailing
+  title: 'What you gain while Shocked, Chilled, Poisoned or "affected by an Ailment", at your own share of the fight (missing7.while_ailing_model)'
+  kind: pob_gap
+  model: boss_hits
+  match: '^(?:\d+(?:\.\d+)?% (?:increased|reduced) (?!Armour|Physical Damage).+? while (?:you are )?(?:Shocked|Chilled|Poisoned|affected by an Ailment)|Regenerate \d+(?:\.\d+)?% of maximum Life per second while affected by any Damaging Ailment)$'
+  replace: []
+  confidence: MEDIUM-LOW (how often the boss's hits put the ailment on you)
+  notes: >-
+    An UNDERCOUNT before: PoB reads these under a Configuration box that only a build's own reflected Shocks ticked, so the
+    boss's own Shocks, Chills, Ignites and Bleeding on you gave nothing (Berek's Respite, The Infinite Pursuit, Flurry,
+    Flesh Withstands, Stand Ground, a Vaal outcome's Poison Magnitude). Now each at the share of the fight you have it;
+    off in the defence floors.
+  sources: ["builder/search/missing7.py section 8", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1902-1917", "game 27643583 Stats critical_bonus_+%_final_while_shocked, movement_speed_+%_while_affected_by_ailment, life_regeneration_rate_per_minute_%_while_affected_by_damaging_ailment"]
+  status: proposed
+
+- id: model-missing7-consecrated-crit
+  title: '"Hits against you have no Critical Damage Bonus while on Consecrated Ground" at your share of the fight in it (missing7.consecrated_crit)'
+  kind: pob_gap
+  model: boss_hits
+  match: '^Hits against you have no Critical Damage Bonus while on Consecrated Ground$'
+  replace: []
+  confidence: LOW (the time you stand in it)
+  notes: >-
+    An UNDERCOUNT before: PoB reads it under its Consecrated Ground box, which nothing ticked. Now 100% x the share of the
+    fight you stand in your own Consecrated Ground (Assumptions.consecrated_ground); off in the defence floors. Emergent
+    Vigour, a boot augment.
+  sources: ["builder/search/missing7.py section 8", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 4558", "game 27643583 Stats self_take_no_extra_damage_from_critical_strikes_while_on_consecrated_ground"]
+  status: proposed

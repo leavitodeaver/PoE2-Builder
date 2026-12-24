@@ -2276,6 +2276,26 @@ CHILL_REVERSED = re.compile(r"^The Effect of Chill on you is reversed$", re.I)
 # (MECHC42; an OVERCOUNT before: PoB leaves it unparsed, ModCache 5599-5601) Venopuncture's downside: the boss's hits of
 # every type Chill you while you're Bleeding (stats["_bleeding"]: bleeding_on_you's share), Cold hits as always
 BLEEDING_CHILLS = re.compile(r"^All Damage taken from Hits while Bleeding Contributes to Magnitude of Chill on you$", re.I)
+# (MISSING7 8, an OVERCOUNT of the defences: 0 before, PoB ignores the line) Icefang Orbit's and Loreweave's twin while Poisoned
+# (all_damage_taken_chills_you_while_poisoned), at the Poisoned share of the fight: your own items' Poison on you and what
+# the boss's Poison model reads (stats["_poisoned"], Assumptions' `dots`)
+POISONED_CHILLS = re.compile(r"^All Damage taken from Hits while Poisoned Contributes to Magnitude of Chill on you$", re.I)
+
+
+def chilling_share(lines: list[str], stats: dict) -> tuple[float, str]:
+    """(share of the fight every damage type of the boss's hits Chills you, how) from the two lines above."""
+    texts, away, how = [str(t).strip() for t in lines or ()], 1.0, []
+    if any(BLEEDING_CHILLS.match(t) for t in texts):
+        share, why = stats.get("_bleeding") or (0.0, "")
+        away *= 1 - share
+        how.append(f"while you're Bleeding {share:.0%} of the fight: {why}")
+    if any(POISONED_CHILLS.match(t) for t in texts):
+        share = min(max(number(stats.get("_poisoned")), 0.0), 1.0)
+        away *= 1 - share
+        how.append(f"while you're Poisoned {share:.0%} of the fight")
+    return 1 - away, "; ".join(how)
+
+
 CHILL_FIELDS = ("ChillAvoidChance", "SelfChillDuration", "SelfChillEffect", "AilmentThreshold", "Life", "enemySkillTime",
                 "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "ManaPerSecondCost", "Speed",
                 *(f"{t}TakenHit" for t in ("Physical", "Fire", "Cold", "Lightning", "Chaos")))
@@ -2429,7 +2449,7 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
         return min(m, CHILL_MAX_ON_PLAYER) if m >= 100 * CHILL_FLOOR else 0.0
 
     sources = []  # (rate a second, magnitude, what)
-    bleeding = (stats.get("_bleeding") or (0.0, ""))[0] if any(BLEEDING_CHILLS.match(t) for t in lines) else 0.0
+    bleeding, bleeding_how = chilling_share(lines, stats)  # (MISSING7 8: while Poisoned too)
     for kind in TYPES:
         share, hit = kind_hit(stats, kind, name)
         part = 1.0 if kind == "Cold" or all_types else bleeding  # (MECHC42: Venopuncture's, while you're Bleeding)
@@ -2439,8 +2459,7 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
         rate = ailment_hits(stats, kind)[0] * (1 - avoid) * part
         if m > 0 and rate > 0:
             sources.append((rate, m, f"the boss's {kind} hits ({hit:,.0f} after your mitigation, {rate * 60:.1f} a minute"
-                                     + (f", while you're Bleeding {part:.0%} of the fight: "
-                                        f"{(stats.get('_bleeding') or (0, ''))[1]}" if part < 1 else "") + ")"))
+                                     + (f", {bleeding_how}" if part < 1 else "") + ")"))
     if all_types:
         taken, uses, _ = recovery.cost_damage(lines, stats)
         if taken > 0 and uses > 0:
