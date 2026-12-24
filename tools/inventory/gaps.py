@@ -33,7 +33,7 @@ def main(out: Path, known: Path | None = None) -> None:
             line = r["line"]
             if r["state"] != "NOT COUNTED" or r["kind"] not in KINDS or not line or LABEL.match(line):
                 continue
-            if re.match(r"\((?![-+]?\d)", line) or "DNT" in line + r["name"] or "Ranger2Not" in r["name"]:
+            if re.match(r"\((?![-+]?\d)", line) or "DNT" in line + r["name"] or "Ranger2Not" in r["name"] or r["stat"].startswith("quality_display"):
                 continue
             rows.setdefault((KINDS[r["kind"]], re.sub(r"[\d.]+", "#", line)), [r, []])[1].append(r["name"])
     text = {}

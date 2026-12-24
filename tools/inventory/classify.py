@@ -757,6 +757,8 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             got = (P, seen[1], "none", f"{seen[0]} {seen[1]}", "our code works with this buff by name; whether it counts this stat of it is not proven")
         if kind == "buff or debuff" and got[0] == C:
             got = (P, *got[1:4], "the stat is read somewhere; whether it is read for this buff was not checked")
+        if got[0] == N and stat.startswith("quality_display"):
+            got = (*got[:4], "the game's switch for showing a text: the number it shows is worked out from this skill's other stats, which have their own rows")
         b, a, m = contexts(kind, r, got)
         if r["kind"] == "unique or implicit modifier" and line and tmpl(line) in unique_lines:
             r["obtain"], r["why"] = "yes", "a live unique carries this line (PoB's or our own list)"
