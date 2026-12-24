@@ -26,7 +26,7 @@ def test_event_hits_reads_each_kind_from_its_gain():
     assert models.event_hits("minion death", {}, 100.0) == pytest.approx(2.0)  # (50 a death)
     assert models.event_hits("melee kill", {}, 30.0 * models.ADD_POWER) == pytest.approx(1.0)
     assert models.event_hits("dodge", {}, 5.0) == pytest.approx(1.0 / models.DODGE_EVERY)
-    assert models.event_hits("charm", {}, 10.0) == 0.0  # (the GAP: uses a second aren't read)
+    assert models.event_hits("charm", {}, 10.0) == 0.0  # (no uses read: no limit; MISSING1 O5 reads them)
     assert models.event_hits("block", {}, 0.0) == 0.0
 
 

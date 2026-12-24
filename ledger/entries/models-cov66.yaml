@@ -525,7 +525,7 @@
   status: proposed
 
 - id: model-read-cov66-skittering-stone
-  title: "Skittering Stone I / II: stones from the preset's add kills only (models.skittering_stone_note; MECHB52)"
+  title: "Skittering Stone I / II: stones from the preset's add kills (models.skittering_stone_note; MECHB52); under 1.0's rules from the build's own shatters (missing2.skittering_stones)"
   kind: model
   model: skittering_stone
   stats: ["triggered_by_support_hatching_elementals_%", "support_chance_to_trigger_hatching_elementals_%",
@@ -533,6 +533,9 @@
           "support_hatching_elementals_number_of_elementals_per_hatch", "maximum_hatching_elementals_allowed"]
   confidence: LOW (the model's note; the kills taken to die by an object)
   notes: >-
+    MISSING2 U13 (24 Dec 2026): 1.0's supports make stones when their skill's formations shatter, so under the 1.0 rules
+    the main group's stones and their damage are missing2.skittering_stones'; what follows is the 0.5 supports' and the side
+    groups'.
     MECHB52: models.py ~35197-35230: 5 deaths around an object hatch 1 / 2 stones (10 / 20 s, at most 8 / 12); only
     killed adds feed it, so a note with the stones the preset's add kills keep; PoB makes no minion (probe POE2T4796),
     so 0 is scored (an UNDERCOUNT only where a fight has many adds, said). No skill filter: the records name the

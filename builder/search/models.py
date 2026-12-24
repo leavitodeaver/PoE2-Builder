@@ -39,6 +39,7 @@ from builder.ledger import model_entry
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
 from builder.search import support10  # (R10 GEMB1: 1.0 changes to existing supports)
 from builder.search import boss_hits, bosses
+from builder.search import missing2  # (MISSING2: MISSING_LIST rows U4-U15)
 
 def hand_chance(stats: dict, name: str) -> float:
     """(FIXUP2, an UNDERCOUNT on every Attack) an ailment chance field (IgniteChanceOnHit, ShockChanceOnCrit, ...): PoB's
@@ -3645,7 +3646,7 @@ OTHER_METAS = {
                    "more damage per different socketed skill, its Spells' costs paid by you at 50% less (game files "
                    "27340507). The bridge adds its monster to PoB (installSocketCompanions: 300% life, 1 s, 5% crit; a "
                    "Spell's damage is its own base), the copies at the socketed gems' levels, no higher than its minion level allows; the companion round "
-                   "fills its group (gems.spirit_vessel_round); its Spells' Mana costs are NOT yet charged to your Mana (a GAP, said in its note)",
+                   "fills its group (gems.spirit_vessel_round); its Spells' Mana costs come off your Mana (companion_paid: the Mana cost cap)",
     "Keeper of the Flame": "Acolyte of Chayula notable Order of the Keepers: a Reviving companion that uses the socketed "
                            "Quarterstaff skills, 20% more damage per different socketed skill, its Attacks cost no Mana "
                            "(game files 27340507). The bridge adds its monster to PoB (installSocketCompanions: 150% "
@@ -3991,7 +3992,9 @@ MIRAGE_IN_GROUP = os.environ.get("POE2_MIRAGE_IN_GROUP", "1") != "0"  # (GLANCE1
 # the cooldown ends (its average rest), or the wait for a shot the build can pay. A Mana-starved build holds the Mana of one
 # shot for that moment (the play note; MEDIUM). Row: shots spread evenly whatever the Mirage does, ceil(10 s x rate) / rate.
 # No shots: no Mirage. A bow's own Bow Shot is a Projectile Attack that costs no Mana (live MeleeBowPlayer: Mana 0): it counts
-# where the search presses it, and the row says what one every 10 s would give.
+# where the search presses it. (MISSING3, AUDIT112's A67-584, an UNDERCOUNT) Where the build's own shots come slower than the
+# Mirage could, the player fires one such free shot as each Mirage comes ready: one a cooldown + the shot in progress + its own
+# use time, which comes off the main skill's time; its own hit isn't counted. Not under a button cap (it is one more button).
 def mirage_period(rate: float, speed: float) -> float:
     """(seconds from one Mirage Deadeye Mirage to the next) at `rate` shots a second in all, the main skill's own full
     speed `speed` (0: unknown, no use to finish); inf with no shot (see above)."""
@@ -4006,12 +4009,13 @@ def mirage_duration(meta: str, level: int, quality: int) -> float:
 
 def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[int, int]],
                  rolling: bool = False, shots: tuple[float, float, str] | None = None,
-                 free_shot: str | None = None) -> tuple[list[dict], list[dict], set[int]]:
+                 free_shot: str | None = None, free_time: float | None = None) -> tuple[list[dict], list[dict], set[int]]:
     """Each Mirage's Attack scaled from PoB's always-on to the share of time its Mirage is up, and the dodge roll Mirage
     Archer needs. `gems` is {name: (level, quality)}; `rolling` when the build already counts on rolling every
     DODGE_EVERY s (Cast on Dodge). (MECHR67) `shots`: (Projectile Attacks you fire a second, the main skill's full speed,
     how) (Assumptions.shots_fired); None: a shot always ready (a unit test). `free_shot`: the bow's own attack that costs no
-    Mana, if the build has one unpressed. Returns (mods, notes, groups whose damage counts)."""
+    Mana, if the build has one unpressed. (MISSING3) `free_time`: that attack's use time in seconds where the player may fire
+    it for the Mirage (None: not, a button cap). Returns (mods, notes, groups whose damage counts)."""
     mods: list[dict] = []
     notes: list[dict] = []
     groups: set[int] = set()
@@ -4039,17 +4043,30 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
             spread = min(1.0, duration * rate / math.ceil(MIRAGE_COOLDOWN * rate - 1e-9))
             starved = 1.0 / rate > MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0)
             best = min(1.0, duration / MIRAGE_COOLDOWN)
+            fed = MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0) + (free_time or 0.0)  # (MISSING3: by a free shot)
+            pressed = bool(free_shot and free_time and starved and main is not None and fed < period)
+            if pressed:
+                alone, period = up, fed
+                up = min(1.0, duration / period)
+                mods.append({**line("1% more Attack and Cast Speed", -100 * free_time / period, skill=main.name),
+                             PLAYER_TIME_KEY: f"{free_shot} for {meta}"})
             basis = (f"one Mirage every {period:.3g} s: "
-                     + (f"the build fires only one shot every {1 / rate:.3g} s" if starved else
+                     + (f"you fire {free_shot}, which costs no Mana, as each one comes ready (its {free_time:.2f} s taken off "
+                        f"{main.name}'s time, its own hit not counted), since the build fires only one shot every "
+                        f"{1 / rate:.3g} s" if pressed else
+                        f"the build fires only one shot every {1 / rate:.3g} s" if starved else
                         f"its {MIRAGE_COOLDOWN:g} s cooldown (game files) and the shot in progress when that ends")
                      + f" ({shots_how}), lasting {duration:.2f} s at gem level {level}, quality {quality} (duration modifiers "
                        f"not counted); row: shots spread evenly, not timed for it: {spread:.0%}; PoB counts {attack.name} "
                        "as used all the time")
-            if starved or rate < 1.0:
+            if pressed:
+                play = (f"fire {free_shot} (no Mana) once every {period:.3g} s, when {meta} is ready: up {up:.0%}; without it "
+                        f"{alone:.0%}")
+            elif starved or rate < 1.0:
                 play = (f"keep the Mana of one shot for when the Mirage is ready ({MIRAGE_COOLDOWN:g} s after the last one): "
                         f"up {up:.0%}; with shots fired as they come {spread:.0%}"
                         + (f"; {free_shot} costs no Mana: one every {MIRAGE_COOLDOWN:g} s would keep it up {best:.0%} (not "
-                           "counted: the search doesn't press it)" if free_shot and starved else ""))
+                           "counted: one more button under your button cap)" if free_shot and starved else ""))
         else:
             period = MIRAGE_COOLDOWN
             if meta in MIRAGE_ARCHER_NAMES and rolling:
@@ -4455,10 +4472,13 @@ def rage_loss(texts: list[str]) -> tuple[float, float, str]:
 
 
 def rage_average(gain: float, maximum: float, period: float, hold: float = RAGE_HOLD, loss: float = RAGE_LOSS) -> float:
-    """Average Rage over one roar to the next: full (capped) for `hold` s, then `loss` per second down to 0."""
+    """Average Rage over one roar to the next: full (capped) for `hold` s, then `loss` per second down to 0. (MISSING5,
+    A67-602: where a roar gives more than the gap loses, the rest piles up to the maximum; conditions.RAGE_PILE_KEY's note)"""
     top = min(gain, maximum)
     if period <= 0 or top <= 0:
         return 0.0
+    if gain > max(loss, 0.0) * max(period - hold, 0.0):
+        top = maximum
     decay = min(max(period - hold, 0.0), top / loss) if loss > 0 else max(period - hold, 0.0)
     held = min(period, hold)
     return (top * held + top * decay - loss * decay * decay / 2) / period
@@ -4884,6 +4904,51 @@ def socket_companions() -> dict[str, tuple[str, frozenset, frozenset | None]]:
     return SOCKET_COMPANIONS_10 if rules10.on() else SOCKET_COMPANIONS_05
 
 
+# (MISSING1 O1, AUDIT90 A67-221, an OVERCOUNT where Mana is short) The Demon Magus' Spells are paid by YOU: "Cost of Spells
+# cast by Minion are paid by you" (parent_pays_for_me) at "Spells cast by Minion cost 50% less"
+# (active_skill_minion_mana_cost_+%_final -50, DemonMagusPlayer, game 27491293; summon_demon_magus.csd holds both lines). It
+# cast for free here. Its spend (the bridge's companionPaid: PoB's cost of its copy x its casts, at 50% less) is now one more
+# claim on your Mana: assumptions.side_mana_spend lists it, press_charge.pay_order decides who is paid, and what isn't paid
+# comes off its casts (its damage and its curses). You can't tell a minion to wait, so it never waits for what your main
+# skill leaves: at worst both slow together, as a skill you require does; it is paid first where it deals more per Mana
+# (you hold your own casts for it). As the MAIN skill it has the Mana cost cap your own skill has.
+# Dead Ringer has the same two stats (checked: a search of every file of 27491293's Data/Skills for parent_pays_for_me:
+# those two): the bridge doesn't add its copy yet, and no source of it was found (MISSING_LIST's "no source" row,
+# UNVERIFIED). The bridge reads the stats, not a name, so its copy is charged the day it is added there (its gem's name
+# goes in COMPANION_PAID_GEMS too).
+# NOT read, said: a Gemling's Advanced Thaumaturgy quality (another -0.5% a point); whether YOUR cost modifiers apply to a
+# cost you pay for it (UNVERIFIED: PoB's copy carries the minion's). POE2_COMPANION_MANA=0: free, as before.
+COMPANION_MANA = os.environ.get("POE2_COMPANION_MANA", "1") != "0"
+COMPANION_MANA_ENTRY = "model-missing1-demon-magus-mana"
+COMPANION_PAID_GEMS = ("Demon Magus",)
+COMPANION_PAID_WHY = "its own casts, paid by you (Spells cast by the Minion cost 50% less)"
+
+
+def companion_paid(row: dict | None) -> tuple[float, float, float] | None:
+    """(COMPANION_MANA's note) (your Mana a cast, casts a second, its DPS) of a useRates row whose companion you pay for, or
+    None (no such companion, or its Spells cost no Mana)."""
+    mana, casts = number((row or {}).get("companionMana")), number((row or {}).get("minionSpeed"))
+    if not COMPANION_MANA or mana <= 0 or casts <= 0:
+        return None
+    return mana / casts, casts, max(number((row or {}).get("companionDPS")), 0.0)
+
+
+def companion_mana_note(name: str, cost: float, casts: float, share: float) -> dict:
+    """(COMPANION_MANA's note) The result row: the Mana a second `name`'s Spells take from you, and the `share` of its casts
+    your Mana pays."""
+    asks = cost * casts
+    return {"label": f"{name}: the Mana its Spells cost you", "value": f"{asks * share:,.1f} a second (x{share:.2f} of its casts)",
+            "basis": (f"\"Cost of Spells cast by Minion are paid by you\", at 50% less: {cost:,.1f} Mana x {casts:.3g} casts a second "
+                      f"= {asks:,.1f} a second, from the same Mana as your own skills (Assumptions.mana_cap). With all of it paid "
+                      f"x1; now x{share:.3f}, its damage and its curses with it. The cost is PoB's for its copy of the first "
+                      "socketed Spell with the group's supports; whether your own cost modifiers apply is in no data (UNVERIFIED)"),
+            "confidence": "MEDIUM", "entry": COMPANION_MANA_ENTRY,
+            "play": (f"{name} casts with your Mana: {asks:,.0f} a second on top of your own skills. Feed it with Mana "
+                     "regeneration, Mana Leech or a Mana Flask, or socket a cheaper Spell and supports that don't raise its cost"
+                     + (f"; as built your Mana pays {share:.0%} of its casts." if share < 0.995 else "; as built your Mana pays "
+                        "all of it."))}
+
+
 def companion_uses(companion: str, gem: dict) -> bool:
     """`gem` (a Context gem row) is a skill `companion`'s companion would use: the bridge's rule, read from the row."""
     row = socket_companions().get(companion)
@@ -5026,8 +5091,8 @@ COMPANION_ASSUMED = {
         "socketed Spell (PoB's minion main skill; how its AI picks among several is in no data: RE-CHECK at 1.0), at that "
         "gem's level and quality but no higher than its minion level allows (PoB's minion rule; a level-20 Magus casts Fireball at 10 at most: MEDIUM, the game's level squish stat has no stated rule), scaled by minion modifiers, not yours, "
         "with the group's supports as PoB gives any minion's skills; 15% more damage per different socketed skill; its "
-        "Spells cost YOU their Mana at 50% less in the game, which is NOT yet charged to your Mana here (a GAP: an "
-        "OVERCOUNT where your Mana can't pay them; routed to the Mana cap's owner)"),
+        "Spells cost YOU their Mana at 50% less, taken from the same Mana as your own skills (the Mana cost cap: it casts "
+        "less where your Mana can't pay)"),
     "Keeper of the Flame": (
         "the Keeper is PoB's minion for the game files' monster (150% life, 0.72 s attacks, 5% crit) hitting with a "
         "monster's base damage as a Quarterstaff (its weapon is in no game table: ASSUMED, as Spirit Vessel's); it uses "
@@ -6243,14 +6308,14 @@ CURSE_ZONE_WALK_NOTE = ("; as a cursed area on the ground ({0}), each laid where
 # next landing: (cast + delay) / cycle of the fight. Hexblast's own explosions land while the curse is on (MEDIUM: taken as
 # the hit counting the curse it removes; UNVERIFIED for PoE2), so `share` stays 1 for the main skill and the Cursed box;
 # what else deals damage in the gap (minions, damage over time ticking past a detonation, added sources) keeps the curse
-# PoB gives it: an OVERCOUNT of that much, labelled in the note, not modelled. Not changed: curses an Aura, a meta, a
+# PoB gives it: an OVERCOUNT of that much, taken off since MISSING1 O4 (HEXBLAST_GAP's note). Not changed: curses an Aura, a meta, a
 # cursed area or a Curse on Hit line puts back (no recast to charge); infinite ones (never detonated, 0.2.0) and those
 # the search lets run out (CURSE_LAPSE).
 HEXBLAST_MAIN = "Hexblast"
 HEXBLAST_CURSE_NOTE = ("; Hexblast is the main skill: it detonates the curse once half has run out and removes it, so it's "
                        "recast every {0:.3g} s ({1:.2g} s cast + {2:g} s delay + half of {3:.3g} s) and the boss is "
-                       "uncursed {4:.0%} of the fight (Hexblast's own explosions land while it's on, MEDIUM; other damage "
-                       "in the gap keeps PoB's curse: an OVERCOUNT of that share, not modelled)")
+                       "uncursed {4:.0%} of the fight (Hexblast's own explosions land while it's on, MEDIUM; what the "
+                       "curse adds to your other damage is taken off for that share where Full DPS is scored: its own row)")
 
 
 # 1.0 (R10 MECHBB2; 1.0.0 line 980, a MISSING OPTION before): "Hexblast: No longer requires half of the curse's
@@ -6260,8 +6325,7 @@ HEXBLAST_CURSE_NOTE = ("; Hexblast is the main skill: it detonates the curse onc
 # each curse (a play strategy from the build's own cast, delay and duration): the damage a second it gives, x the main
 # skill's time a hand recast leaves (curse_model's charge, took / cycle). The pick doesn't weigh Hexblast's quality
 # bonus (more duration left on an early detonation: it favours EARLY, an UNDERCOUNT where only it would tip the pick);
-# the bonus is then read for the play picked. The curse's own effect on the boss between detonations is as before (not
-# modelled: an OVERCOUNT for other damage, larger under EARLY, named in the note).
+# the bonus is then read for the play picked. The curse's own effect on your other damage between detonations: HEXBLAST_GAP.
 HEXBLAST_EARLY_LESS_1_0 = 65.0  # (the notes' wording; RECHECK6: the game files give it as below, kept for the text)
 # (RECHECK6, 11 Dec; GGG's 11 Dec note edit "Quality: 50% more damage if over half the duration has expired, at 20%
 # quality") The 1.0 game files (27312575, HexblastPlayer; PoB's 1.0 overlay act_int.lua the same) build it the other way
@@ -6325,6 +6389,69 @@ def hexblast_cycle(use, cast_time: float) -> float:
     """Seconds between one detonation of a hand-cast curse and the next (its cast + CURSE_DELAY + half its duration,
     GEM10's cycle; 1.0: the play hexblast_play picks); 0 when Hexblast doesn't detonate it."""
     return hexblast_play(use, cast_time or 0.7)[0] if use.hexblast else 0.0
+
+
+# (MISSING1 O4; MECHB31's and MECHBB2's labelled OVERCOUNT) Hexblast removes the curse it detonates, so the boss carries it
+# only from its landing to the detonation: half its duration a cycle when Hexblast waits, about none when it's detonated
+# as it lands. PoB counts the curse on the boss all fight, for everything. Hexblast's own explosions land while it's on
+# (both plays), but the build's OTHER damage (a minion, a Herald, a second spell) had its bonus all fight too. Now what
+# the curse adds to each other Full DPS entry (PoB's what-if without the curse gem, entry by entry:
+# Assumptions.hexblast_other) x that entry's own scales in the score x the share of the fight the curse is off comes off
+# as one negative added source, as profane_decay_model's. A score that reads the main skill alone holds no other damage: no row.
+# What changes it: a longer curse (Curse Duration, waiting), a shorter curse delay, a faster curse cast, or a curse put on
+# by an aura, a meta gem or a Curse on Hit line, which Hexblast doesn't make you recast (CurseUse.hexblast is off for those).
+# Not read, said in the note: Hexblast's OWN Ignite, Bleed or Poison ticking on after the detonation (PoB gives one number for
+# the hit's part and the tick's), and sources the tool computes outside PoB.
+HEXBLAST_GAP = os.environ.get("POE2_HEXBLAST_GAP", "1") != "0"  # (0: before, the curse on the boss all fight for them)
+HEXBLAST_GAP_ENTRY = "model-missing1-hexblast-curse-gap"
+HEXBLAST_GAP_INPUT = "HexblastCurseGap"
+
+
+def hexblast_on_shares(skills: list, uses: list, level_stats: dict | None = None) -> dict[str, tuple[float, bool]]:
+    """{curse: (the share of the fight it's on the boss, detonated as it lands)} for each curse Hexblast detonates, in the
+    play hexblast_model scores (its own damage shares)."""
+    shares = hexblast_shares_10(level_stats if level_stats else None) if rules10.on() else None
+    casts = {s.name: s.cast_time for s in skills}
+    found = {}
+    for use in uses:
+        if not use.hexblast:
+            continue
+        cast = (casts[use.name] or 0.7) if use.by_hand and use.name in casts else 0.0
+        cycle, _, early = hexblast_play(use, cast, shares)
+        found[use.name] = (0.0 if early or cycle <= 0 else min(1.0, use.duration / 2 / cycle), early)
+    return found
+
+
+def hexblast_curse_gap(on: dict[str, tuple[float, bool]], gains: dict[str, dict], scale) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the damage your other skills lose while Hexblast has the curse off the boss. `on`:
+    hexblast_on_shares; `gains`: {curse: {(entry, source): the DPS the curse adds to it}}; `scale(entry, source)`: what the
+    score keeps of that entry."""
+    lost, parts = 0.0, []
+    for curse, by_entry in gains.items():
+        share, early = on.get(curse, (1.0, False))
+        kept = {key: number(gain) * scale(*key) for key, gain in by_entry.items()}
+        total = sum(kept.values())
+        if total <= 0 or share >= 1.0:
+            continue
+        lost += total * (1 - share)
+        most = sorted((k for k in kept if kept[k] > 0), key=lambda k: -kept[k])[:3]
+        parts.append(f"{curse}: on the boss {share:.0%} of the fight "
+                     f"({'detonated as it lands' if early else 'from its landing to the detonation'}), adding "
+                     f"{total:,.0f} DPS to your other damage while on ("
+                     + ", ".join(f"{name}{f' from {source}' if source else ''} {kept[(name, source)]:,.0f}"
+                                 for name, source in most) + ")")
+    if lost <= 0:
+        return [], []
+    return [added_input(HEXBLAST_GAP_INPUT, -lost)], [{
+        "label": "Hexblast: what its curse adds to your other damage, for the time the curse is off the boss",
+        "value": f"-{lost:,.0f} DPS",
+        "basis": ("Hexblast removes the curse it detonates; PoB counts it on the boss all fight. " + "; ".join(parts)
+                  + ". Hexblast's own explosions keep the curse. Not taken off: Hexblast's own damage over time ticking on "
+                  "after a detonation, and sources computed outside PoB"),
+        "confidence": "MEDIUM-LOW", "entry": HEXBLAST_GAP_ENTRY,
+        "rows": [["the curse on the boss all fight, as PoB counts it (before)", 0.0], ["taken off", -lost]],
+        "play": ("Your other damage gets the curse's bonus only between its landing and Hexblast's detonation. A second "
+                 "source of the same curse that you don't cast (an aura, a trigger) would keep it on.")}]
 
 
 def hexblast_main(groups: list[dict]) -> bool:
@@ -6722,8 +6849,8 @@ def curse_model(uses: list[CurseUse], skills: list[Skill], main: Skill | None,
             elif use.hexblast:  # (R10 MECHBB2, 1.0.0 line 980: detonated as it lands, hexblast_play)
                 basis += (f"; Hexblast is the main skill and detonates it as soon as it lands (1.0: about a third of a waited detonation, RECHECK6, "
                           f"the better play here): recast every {every:.3g} s ({took:.2g} s cast + {use.delay:g} s "
-                          "delay), so the boss carries it almost none of the fight (other damage keeps PoB's curse: an "
-                          "OVERCOUNT of that share, not modelled)")
+                          "delay), so the boss carries it almost none of the fight (what the curse adds to your other damage "
+                          "is taken off where Full DPS is scored: its own row)")
             lost = min(1.0, took / every)
             if 0 < use.fight < every:  # (RAMP2: one cast in a fight shorter than its cycle: its time out of the fight)
                 lost = min(1.0, took / use.fight)
@@ -7149,10 +7276,10 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
                          + (basis if basis else "none equipped, or none makes the charges it needs") + ")")
         return spent * per, (f"charms spend {spent:.2f} charges per second, each used as soon as its generated charges allow "
                              f"and not again while its effect lasts (the flask model: {stats.get('_charm_basis', '')}), for "
-                             f"{per:g} Energy per charge (game files); a charm use spends many charges at once, so one "
-                             "use may give more than the gem's maximum, the rest lost (\"loses all Energy on reaching "
-                             "maximum Energy\"): charm uses a second aren't read, so that limit isn't applied (a GAP, "
-                             "MECHB107: an OVERCOUNT where a use gives more than one fill)")
+                             f"{per:g} Energy per charge (game files); a use spends all its charges at once, so its "
+                             "Energy past the gem's maximum is lost"
+                             + ("" if stats.get("_charm_uses") else " (each charm's uses weren't read here, so that "
+                                "limit isn't applied: an OVERCOUNT where a use gives more than one fill)"))
     power = power_of(stats)  # (the boss's Power: 20, or more with the build's Power lines; boss_power, MECH67)
     if kind == "melee hit":
         if skill is not None and not skill.melee:
@@ -7549,13 +7676,26 @@ def feed_events(kind: str, f: dict, summed: bool = False) -> float:
 # an event gives more than the gem's maximum. Each kind's events a second (event_hits) come from energy_gain's own
 # readings (its Energy a second over its Energy an event: block 25, minion death 50, melee kill 30 x ADD_POWER; a roll
 # every DODGE_EVERY s, or one a feeder use for the at-will rolls (feed_events); the preset boss's landed hits a second for
-# Energy Shield lost: gain_floor's worst-case boss may differ, LOW). GAP: Cast on Charm Use (2 Energy a charge; a use
-# spends many charges, so an event is a use): only charges a second are read, not uses: its Energy stays whole (named in
-# its note). POE2_META_ENERGY_EVENT_LIMIT=0: the old reading (no limit on these kinds).
+# Energy Shield lost: gain_floor's worst-case boss may differ, LOW). (MISSING1 O5, an OVERCOUNT before) Cast on Charm Use
+# too: 2 Energy a charge, a use spends all its charges at once (20 to 80: 40 to 160 Energy before the gem's own increase)
+# and a cheap Spell's round costs 80, so one use often gives more than one fill. Each charm is a source of its own, its
+# uses a second x its charges a use (flasks.charm_uses), held to one fill a use (event_sources). What changes it: charms
+# that spend fewer charges a use, used more often; a Spell with a longer cast time (a bigger maximum); two charms.
+# POE2_META_ENERGY_EVENT_LIMIT=0: the old reading (no limit on these kinds).
 META_ENERGY_EVENT_LIMIT = os.environ.get("POE2_META_ENERGY_EVENT_LIMIT", "1") != "0"
-EVENT_LIMIT_KINDS = ("block", "minion death", "melee kill", "dodge", "energy shield lost")
+EVENT_LIMIT_KINDS = ("block", "minion death", "melee kill", "dodge", "energy shield lost", "charm")
 EVENT_WORDS = {"block": "block", "minion death": "minion death", "melee kill": "kill", "dodge": "dodge roll",
-               "energy shield lost": "hit taking Energy Shield"}
+               "energy shield lost": "hit taking Energy Shield", "charm": "charm use"}
+
+
+def event_sources(kind: str, stats: dict, gain: float) -> list[tuple[float, float]]:
+    """(MECHB107; MISSING1 O5) an event `kind` meta gem's sources for energy_hit_limit, [(Energy a second, events a
+    second)], summing to `gain`: one, or for charms one a charm (their uses differ in size)."""
+    uses = [(number(rate), number(used)) for rate, used in stats.get("_charm_uses") or ()] if kind == "charm" else []
+    spent = sum(rate * used for rate, used in uses)
+    if META_ENERGY_EVENT_LIMIT and gain > 0 and spent > 0:
+        return [(gain * rate * used / spent, rate) for rate, used in uses if rate * used > 0]
+    return [(gain, event_hits(kind, stats, gain))]
 
 
 def event_hits(kind: str, stats: dict, gain: float) -> float:
@@ -7571,6 +7711,8 @@ def event_hits(kind: str, stats: dict, gain: float) -> float:
         return gain / (META_GEMS["Reaper's Invocation"]["per"] * ADD_POWER)
     if kind == "dodge":
         return 1.0 / DODGE_EVERY
+    if kind == "charm":  # (MISSING1 O5: event_sources gives them charm by charm; 0, no limit, where none was read)
+        return sum(number(rate) for rate, _ in stats.get("_charm_uses") or ())
     every = bosses.benefit_skill_time(stats)  # (energy shield lost: the preset boss's landed hits a second, LOW)
     return boss_hits.land_share(stats) / every if every > 0 else 0.0
 
@@ -8296,9 +8438,9 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
                             number(f.get("used")) * feed_events(side_kind, f)) for f in feeders[meta.group]]
             summed_events = [number(f.get("used")) * feed_events(side_kind, f, True) for f in feeders[meta.group]]
         elif own_source is not None:
-            hit_sources = [(gain, event_hits(side_kind, stats, gain))]  # (MECHB107: events, META_ENERGY_EVENT_LIMIT)
+            hit_sources = event_sources(side_kind, stats, gain)  # (MECHB107: events, META_ENERGY_EVENT_LIMIT)
         elif side_kind in EVENT_LIMIT_KINDS:
-            hit_sources = [(gain, event_hits(side_kind, stats, gain))]  # (MECHB107)
+            hit_sources = event_sources(side_kind, stats, gain)  # (MECHB107; MISSING1 O5: charm by charm)
         else:
             hit_sources = [(gain, hit_events(side_kind, stats) if gain > 0 else 0.0)]
         if feeding is None:  # (MECHB111: R92-7's row, the ailment kind's hits with their gains summed; others as is)
@@ -8750,7 +8892,7 @@ def expression_rate(main: Skill | None, stats: dict, expression: Skill) -> tuple
     cap = expression.cooldown_recovery / cooldown
     # (MECHR67, D74) it stores ONE use: a crit that lands while the Cooldown runs is lost (before: min(crits, cap))
     uses = max(number(stats.get("Speed")), 0.0)
-    rate = cooldown_trigger_rate(uses, crits / uses, 1 / cap) if uses > 0 and crits > 0 else min(crits, cap)
+    rate = main_trigger_rate(stats, crits, 1 / cap) if uses > 0 and crits > 0 else min(crits, cap)
     return rate, (f"{main.name} crits {crits:.2f} times per second; the {cooldown:g}s cooldown allows "
                   f"{cap:.2f} per second and stores one use (a crit during it is lost): {rate:.2f} per second")
 
@@ -25377,7 +25519,7 @@ def decompose_model(cloud: dict, blast: dict, entry_dps: float, explode: float, 
 INEVITABLE_AGONY = "Inevitable Agony"
 # (MODEL12, BUILDTEST7 F7) skills whose press rate only their own model sets (assumptions.side_mana_spend's
 # `owned`): with no record this round they are charged 0 Mana, never at their cooldown
-MODEL_RATED_PRESSES = frozenset({INEVITABLE_AGONY})
+MODEL_RATED_PRESSES = frozenset({INEVITABLE_AGONY, "Blood Sacrifice"})  # (MISSING1: missing1.BLOOD_SACRIFICE)
 AGONY_SHARE = 0.25  # curse_pain_synchronisation_base_recorded_damage_%_to_apply 25
 AGONY_SECONDS = 12.0  # base_skill_effect_duration 12000
 AGONY_COOLDOWN = 2.0  # s (GrantedEffectsPerLevel Cooldown 2000)
@@ -25896,10 +26038,12 @@ def escalating_mayhem_model(texts: list[str], stats: dict, main: Skill | None,
 # counted (a lower bound): spears the boss walks into later as it moves.
 # Hazards set off at once take MECH-A's / MECHB2's 80% less (hazard_early_model), which multiplies on top.
 SPEARFIELD_CONE_DEGREES = 90.0  # LOW: in no data (poe2db gives only the cone's length)
-HAZARD_REACH_ROWS = {"Spearfield": 0.6}  # metres: the note's row reach (see above), MEDIUM-LOW
+HAZARD_REACH_ROWS = {"Spearfield": 0.6,  # metres: the note's row reach (see above), MEDIUM-LOW
+                     missing2.BONESPEAR: missing2.BONESPEAR_REACH}  # (MISSING2 U6)
 HAZARD_LAYOUTS = {  # name: (per metre of radius, fixed count, max active, cone degrees, base radius m or None, reach m)
     "Spearfield": (1 / 0.2, 0.0, 70.0, SPEARFIELD_CONE_DEGREES, None, 0.0),
     "Conductive Runes": (0.0, 10.0, 20.0, 80.0, 8.5, 0.5),
+    missing2.BONESPEAR: missing2.bonespear_layout(SPEARFIELD_CONE_DEGREES),  # (MISSING2 U6: Spearfield's twin)
 }
 MODEL_FIELDS.extend(f for f in ("AreaOfEffectRadius", "AreaOfEffectMod", "AreaOfEffectRadiusSecondary")
                     if f not in MODEL_FIELDS)  # (MECHB65: a Nova's ring, spell_cascade_model)
@@ -25986,8 +26130,8 @@ DELAYED_PACE_TAG = "DelayedPace"
 
 def delayed_reaction_blast(main: Skill, stats: dict) -> float | None:
     """(META1) metres from the boss's edge within which a field's hazard going off at its end hits it, or None."""
-    if main.name == "Spearfield":
-        return HAZARD_REACH_ROWS["Spearfield"]
+    if main.name in HAZARD_REACH_ROWS:  # (Spearfield; MISSING2 U6: Bonespear Field)
+        return HAZARD_REACH_ROWS[main.name]
     if main.name == "Conductive Runes":
         return number(stats.get("AreaOfEffectRadius")) / 10 or None
     return None
@@ -26061,7 +26205,7 @@ def delayed_reaction_plan(main: Skill, stats: dict, replaced_blast: bool = False
 
 
 def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -> tuple[list[dict], list[dict]]:
-    """A main hazard skill's hazards on the boss per use (hazards_on_boss) as "1% more Damage" over PoB's one.
+    """A main hazard skill's hazards on the boss per use (hazards_on_boss) as hits a use over PoB's one.
     `delayed`: Delayed Reaction supports it (META1: delayed_reaction_shares)."""
     if main is None or main.name not in HAZARD_LAYOUTS:
         return [], []
@@ -26103,7 +26247,10 @@ def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -
                  else [])  # (A67-292: the paced uses, read as a use-rate cut by every rate reader)
     if count <= 1.0 and (shares is None or abs(count - 1.0) < 1e-9):
         return pace_mods, [note]
-    return [line("1% more Damage", 100 * (count - 1), skill=main.name), *pace_mods], [note]
+    # (MISSING3, AUDIT112's A67-595, an OVERCOUNT) more HITS a use, not a bigger one: as "more Damage" one Ignite or Bleed grew with
+    # the number of hazards, though each leaves its own and the boss takes only the strongest. A "DPS" MORE keeps the hit's size,
+    # and the ailment and on-hit readers count the hits (with_hits_per_use; the caller hands them on through hit_cut)
+    return [with_hits_per_use(raw_mod("DPS", "MORE", 100 * (count - 1), main.name), count), *pace_mods], [note]
 
 
 # (MECHR20; the half-parse sweep, scratch/mechr19/halfparse_triage.tsv) 1.0 tree notable "Pefected Priming" (the game's
@@ -26474,14 +26621,21 @@ SWARM_KILL_CHANCE = 1.0
 FAERIE_PER, FAERIE_SECONDS, FAERIE_MAX = 2.0, 8.0, 10
 
 
+def swarms_alive(hits: float, ailment_share: float, kills: float = 0.0) -> tuple[float, float, float]:
+    """(Azmerian Swarms alive on average, swarms summoned a second, those from kills) (see above): 0 with no Elemental
+    Ailment on the boss, their one source (its description: "when you kill enemies affected by Elemental Ailments or hit
+    Rare or Unique enemies affected by Elemental Ailments")."""
+    share = max(0.0, min(1.0, ailment_share))
+    on_kill = max(0.0, kills) * SWARM_KILL_CHANCE * share
+    summons = hits * SWARM_CHANCE * share + on_kill
+    return min(float(SWARM_LIMIT), summons * SWARM_LIFE), summons, on_kill
+
+
 def faerie_fire_model(hits: float, ailment_share: float, dex: float, ailments: str = "", kills: float = 0.0,
                       kills_how: str = "") -> tuple[list[dict], list[dict]]:
     """(mods, notes): Azmerian Swarms' mean Faerie Fire stacks on the boss (see above). `kills`: the boss preset's
     killable adds a second (BEAST8: the on-kill swarms)."""
-    share = max(0.0, min(1.0, ailment_share))
-    on_kill = max(0.0, kills) * SWARM_KILL_CHANCE * share
-    summons = hits * SWARM_CHANCE * share + on_kill
-    alive = min(float(SWARM_LIMIT), summons * SWARM_LIFE)
+    alive, summons, on_kill = swarms_alive(hits, ailment_share, kills)
     swarm_hits = alive * SWARM_ATTACK * (1 + dex / 5 / 100)
     stacks = min(float(FAERIE_MAX), swarm_hits * FAERIE_SECONDS)
     value = FAERIE_PER * stacks
@@ -26714,10 +26868,15 @@ def companion_rage(per_hit: float, rate: float, fight: float | None) -> tuple[fl
     if step >= RAGE_HELD + per_hit / RAGE_LOST_PER_SECOND:  # (each gain is lost before the next)
         held = (per_hit * RAGE_HELD + per_hit ** 2 / (2 * RAGE_LOST_PER_SECOND)) / step
         return min(held, RAGE_MAXIMUM), f"a gain every {step:.2f} s is lost before the next: {held:.2f} Rage on average"
-    fill = RAGE_MAXIMUM * step / per_hit
+    # (MISSING5, A67-602: a small OVERCOUNT) gains more than 4 s apart lose what runs off before the next: the climb is slower
+    # by it, and at the top the average sits half of it lower for that part of the gap
+    late = max(step - RAGE_HELD, 0.0)
+    fill = RAGE_MAXIMUM * step / (per_hit - RAGE_LOST_PER_SECOND * late)
+    top = RAGE_MAXIMUM - RAGE_LOST_PER_SECOND * late * late / (2 * step)
     if not fight or fight <= 0:
-        return RAGE_MAXIMUM, f"{RAGE_MAXIMUM:g} Rage after {fill:.1f} s (no fight length: the climb not taken off)"
-    held = RAGE_MAXIMUM * (1 - fill / (2 * fight)) if fight >= fill else per_hit / step * fight / 2
+        return top, f"{RAGE_MAXIMUM:g} Rage after {fill:.1f} s (no fight length: the climb not taken off)"
+    held = max(top - RAGE_MAXIMUM * fill / (2 * fight) if fight >= fill else RAGE_MAXIMUM / fill * fight / 2,
+               min(per_hit, RAGE_MAXIMUM) * RAGE_HELD / step if late else 0.0)  # (no less than one gain held 4 s)
     return held, f"climbs to {RAGE_MAXIMUM:g} in {fill:.1f} s of a {fight:.0f} s fight: {held:.1f} on average"
 
 
@@ -29014,7 +29173,18 @@ def hazard_slow_mods(texts: list[str], main: str | None, gems: set[str]) -> tupl
 # ailments' share not counted: an undercount, said); the copy taken to deal your damage ("a copy of yourself", MEDIUM).
 # With several eligible socketed skills the copy is taken to use the best one each press (UNVERIFIED which skill the game
 # picks; the mean is a row). No Ward income: 0 a second (the opening Ward pool's presses are a row, not the headline).
-ANIMUS_SPLINTERS, ANIMUS_COOLDOWN = "Animus Splinters", 8.0
+# (MISSING1 O2, an OVERCOUNT) A group IN Full DPS, or the MAIN group, was left at PoB's reading: the socketed skill used
+# nonstop, where the copy uses it once a press (a 1-a-second Spell at 8 s a press: x8). Now each socketed skill of such a
+# group is held to the copy's uses (animus_copy_held: a DPS MORE line on that group's copy of the skill, PoB's own uses
+# multiplier, as the press cap's), and costs you nothing itself (the meta's Runic Ward pays: a Cost MORE -100%). A main
+# skill socketed there is the copy's pick; else the one that deals most a use, as outside Full DPS. The press is Instant and
+# the press model never charged this group time (assumptions.pressed_group: a Meta gem's), so the damage alone moves.
+ANIMUS_SPLINTERS = "Animus Splinters"
+ANIMUS_SPLINTERS_COOLDOWN = 8.0  # (MISSING1 O2: it was named ANIMUS_COOLDOWN, which Animus Exchange's 4 s below replaced:
+# twice the presses wherever PoB gave no cooldown)
+ANIMUS_COPY_TAG = "AnimusCopy"
+ANIMUS_COPY_ENTRY = "model-missing1-animus-copy-held"
+ANIMUS_HELD_FLOOR = 1e-4  # (a skill the copy doesn't use: a share the next pass can still read its damage through)
 # The skill types the copy can't use (the text's Channelled / Remote / Cooldown / Conditional / Minion; PoB's
 # SupportAnimusSplintersPlayer excludeSkillTypes HasUsageCondition / Cooldown / Meta / Triggered / Persistent; "Remote" is
 # PoB's RemoteMined, the only Remote type in Global.lua's SkillType list). Supercharged Slam (a sample build's pick) is
@@ -29056,6 +29226,50 @@ def animus_press_cost(cost_pct: float, quality: float, socketed: list[dict],
         f"{1 + efficiency / 100:.2f} (cost efficiency, quality)")
 
 
+def animus_presses(level: int, quality: float, cooldown: float | None, socketed: list[dict], income: float,
+                   spent: float, meta_cost: dict | None = None) -> tuple[float, str, float, str]:
+    """(presses a second, what bounds them, one press's Runic Ward, how that cost is made) of one Animus Splinters group
+    (animus_splinters_model's inputs): its cooldown or the build's free Runic Ward, whichever allows fewer."""
+    ward, _total, cost_how = animus_press_cost(animus_cost_percent(level), quality, socketed, meta_cost)
+    every = number(cooldown) if number(cooldown) > 0 else ANIMUS_SPLINTERS_COOLDOWN
+    free = max(number(income) - max(number(spent), 0.0), 0.0)
+    by_ward = free / ward if ward > 0 else math.inf
+    bound = f"its {every:g} s cooldown" if 1 / every <= by_ward else f"Runic Ward ({free:,.1f} free a second / {ward:,.0f} a press)"
+    return min(1 / every, by_ward), bound, ward, cost_how
+
+
+def animus_copy_held(group: int, socketed: list[dict], presses: float, bound: str, main: str | None = None,
+                     main_tag: str = ANIMUS_COPY_TAG) -> tuple[list[dict], list[dict]]:
+    """(MISSING1 O2, the note above) (mods, notes) holding a Full DPS or main Animus Splinters group's socketed skills to the
+    copy's `presses` a second. `main`: the main skill where this is its group (its line carries `main_tag`, the press cap's,
+    so whatever reads the main skill's uses reads the copy's)."""
+    usable = {s["name"]: number(s.get("totalDPS")) / number(s.get("speed")) for s in socketed
+              if s.get("eligible") and number(s.get("speed")) > 0 and number(s.get("totalDPS")) > 0}
+    pick = main if main in usable else max(usable, key=usable.get) if usable else None
+    mods, words = [], []
+    for s in socketed:
+        name, speed = s["name"], number(s.get("speed"))
+        share = min(presses / speed, 1.0) if name == pick else 0.0
+        mods += [{**raw_mod("DPS", "MORE", 100.0 * (max(share, ANIMUS_HELD_FLOOR) - 1.0), name,
+                            tag=main_tag if name == main else ANIMUS_COPY_TAG), "animus": True},
+                 raw_mod("Cost", "MORE", -100.0, name, tag=ANIMUS_COPY_TAG)]
+        words.append(f"{name} x{share:.3f}" + ("" if name == pick else
+                                               f" ({s.get('why') or 'not the one the copy uses'})"))
+    if not socketed:
+        return [], []
+    where = "the main skill" if main else "in Full DPS"
+    return in_group(mods, group, {s["name"] for s in socketed}), [{
+        "label": "Animus Splinters: its copy uses a socketed skill once a press*", "value": "; ".join(words),
+        "confidence": "MEDIUM-LOW", "entry": ANIMUS_COPY_ENTRY, "basis": (
+            f"its group is {where}, where PoB counts the socketed skill as used nonstop by you"
+            + (f" ({number(next(s.get('speed') for s in socketed if s['name'] == pick)):.2f} a second)" if pick else "")
+            + f". Only the copy uses it, once a press: {presses:.3f} presses a second (bound by {bound}). The copy's use costs "
+            "you Runic Ward (the gem's), not the skill's own cost" + (
+                "" if pick else ". No socketed skill the copy can use deals damage")),
+        "play": ("Press Animus Splinters each time it is ready. More presses need more Runic Ward a second or Cooldown "
+                 "Recovery Rate; to use the skill yourself, socket it outside Animus Splinters.")}]
+
+
 def animus_splinters_model(level: int, quality: float, cooldown: float | None, socketed: list[dict], income: float,
                            spent: float, pool: float, how: str = "",
                            meta_cost: dict | None = None) -> tuple[float, list[dict]]:
@@ -29065,11 +29279,7 @@ def animus_splinters_model(level: int, quality: float, cooldown: float | None, s
     from; `meta_cost` the meta's own cost modifiers (animus_press_cost, MECH140)."""
     label = "Animus Splinters: its copy uses a socketed skill once a press*"
     cost_pct = animus_cost_percent(level)
-    ward, total_cost, cost_how = animus_press_cost(cost_pct, quality, socketed, meta_cost)
-    every = number(cooldown) if number(cooldown) > 0 else ANIMUS_COOLDOWN
-    free = max(number(income) - max(number(spent), 0.0), 0.0)
-    by_ward = free / ward if ward > 0 else math.inf
-    presses = min(1 / every, by_ward)
+    presses, bound, ward, cost_how = animus_presses(level, quality, cooldown, socketed, income, spent, meta_cost)
     uses = [(number(s.get("totalDPS")) / number(s.get("speed")), s["name"]) for s in socketed
             if s.get("eligible") and number(s.get("speed")) > 0 and number(s.get("totalDPS")) > 0]
     shut = "; ".join(f"{s['name']} ({s.get('why') or 'not usable by the copy'})" for s in socketed if not s.get("eligible"))
@@ -29079,7 +29289,6 @@ def animus_splinters_model(level: int, quality: float, cooldown: float | None, s
     best, name = max(uses)
     mean = sum(u for u, _ in uses) / len(uses)
     added = presses * best
-    bound = f"its {every:g} s cooldown" if 1 / every <= by_ward else f"Runic Ward ({free:,.1f} free a second / {ward:,.0f} a press)"
     rows = [f"several socketed skills, the copy's pick averaged: {presses * mean:,.0f} DPS" if len(uses) > 1 else "",
             (f"the opening Ward pool ({pool:,.0f}) pays {int(pool // ward)} press(es) at the start of the fight on top"
              if ward > 0 and pool >= ward else ""),
@@ -31195,6 +31404,11 @@ IMPALE_FIELDS = ["LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEf
 # the PRE-mitigation Physical x that Lightning multiplier x (1 + 40%) (the explosion on the lone boss; its own Lightning
 # taken at the same multiplier, MEDIUM: penetration may not reach the explosion). The Electrocute buildup from the
 # explosion is not counted (named).
+# (MISSING3) 1.0.1's popup adds "and fire a [Lightning] beam at an enemy within 8 metres dealing the same damage". Whether that
+# enemy can be the one the Impale was Extracted from, as a boss alone needs, is UNVERIFIED: the explosion's words name "the
+# target and all other targets", the beam's only "an enemy" (checked: KeywordPopups ElectrifiedImpale 27643583, no stat or skill
+# of the beam in GrantedEffects / GrantedEffectStatSets / Stats; poe2db's Electrified_Impale, 24 Dec, has the same words and no
+# more; the 1.0.1 notes don't name it, PATCH101). So the boss takes x1.4 as before, and impale_model's row says x1.8.
 ELECTRIFIED_IMPALE_EXPLOSION = 0.40
 IMPALE_FIELDS += ["LedgerImpaleElectrified", "LedgerImpaleLightningMult", "PhysicalStoredHitAvg", "PhysicalStoredCritAvg",
                   "MainHand.PhysicalStoredHitAvg", "MainHand.PhysicalStoredCritAvg"]
@@ -31237,16 +31451,19 @@ def impale_parts(row: dict) -> dict:
     stored = ((pn * (1 - c) * _impale_field(row, "PhysicalHitAverage") + pc * c * _impale_field(row, "PhysicalCritAverage"))
               / p if p > 0 else 0.0)
     electrified = min(max(number(row.get("LedgerImpaleElectrified")), 0.0), 1.0) if rules10.on() else 0.0
+    beam = 0.0  # (MISSING3: what 1.0.1's beam would add, for its row)
     if electrified > 0 and p > 0 and row.get("LedgerImpaleLightningMult") is not None:  # (MECHR1, above)
         pre = (pn * (1 - c) * _impale_field(row, "PhysicalStoredHitAvg")
                + pc * c * _impale_field(row, "PhysicalStoredCritAvg")) / p
         stored = ((1 - electrified) * stored + electrified * pre * number(row.get("LedgerImpaleLightningMult"))
                   * (1 + ELECTRIFIED_IMPALE_EXPLOSION))
+        beam = electrified * pre * number(row.get("LedgerImpaleLightningMult")) * ELECTRIFIED_IMPALE_EXPLOSION
     count = number(row.get("LedgerImpaleCount"))
     return {"hits": hits, "inflict": p * count, "chance": p, "count": count,
             "extract": impale_extract_share(number(row.get("LedgerImpaleExtract")), pn, pc, c)
             * (number(row.get("LedgerImpaleExtractEach")) or 1.0),  # (R10 MODEL10: after the 1.0 cap, as the bridge)
-            "magnitude": IMPALE_STORED * number(row.get("LedgerImpaleEffect")) * stored}
+            "magnitude": IMPALE_STORED * number(row.get("LedgerImpaleEffect")) * stored,
+            "beam": IMPALE_STORED * number(row.get("LedgerImpaleEffect")) * beam}
 
 
 def impale_extract_share(extract: float, chance: float, crit_chance: float, crit: float) -> float:
@@ -31307,6 +31524,17 @@ def festering_wounds(extractions: float, poisoned: float) -> tuple[float, float]
     return wounds, FESTERING_MORE_EACH * wounds
 
 
+def electrified_beam_row(beam: float, dps: float) -> str:
+    """(MISSING3, ELECTRIFIED_IMPALE_EXPLOSION's note) The words for 1.0.1's beam, `beam` the DPS it would add to `dps`; "" without
+    an Electrified Impale or before 1.0.1."""
+    from builder.search import live_stats
+
+    if beam <= 0 or not live_stats.since_1_0_1():
+        return ""
+    return (f"; Electrified: patch 1.0.1 also fires a Lightning beam \"at an enemy within 8 metres\" for the explosion's damage, not "
+            f"counted: UNVERIFIED whether it can hit the same boss (row: if it does, {dps + beam:,.0f} DPS)")
+
+
 def impale_model(row: dict) -> tuple[float, str]:
     """(DPS, how) of the main skill's own Impales Extracted by its own hits: the same sum as bridge DERIVED.impale."""
     part = impale_parts(row)
@@ -31325,7 +31553,8 @@ def impale_model(row: dict) -> tuple[float, str]:
                  f"Extract: {taken:.2f} Impales Extracted a hit, each {part['magnitude']:,.0f} Physical after mitigation "
                  f"(30% x{number(row.get('LedgerImpaleEffect')):.2f} magnitude), at {part['hits']:.2f} hits/s: "
                  f"{dps:,.0f} DPS (never expiring on the boss; the strongest-first pick taken as the average where the "
-                 "stack builds; Armour taken at the hit's own ratio: MEDIUM)" + impale_notes_row(row, part))
+                 "stack builds; Armour taken at the hit's own ratio: MEDIUM)" + impale_notes_row(row, part)
+                 + electrified_beam_row(part["hits"] * taken * part["beam"], dps))
 
 
 # (PARSE10, the manager's OK 16 Dec 16:57; an UNDERCOUNT before: 0) "Hits [with this Weapon] Impale Frozen Enemies N
@@ -31616,7 +31845,7 @@ def impale_others(main_row: dict | None, others: list[tuple[str, float, dict]]) 
         m = impale_parts(main_row)
         if m["inflict"] > 0:
             rate = m["hits"] * m["inflict"]
-            sources.append(("the main skill", rate, m["magnitude"], notes_rate(rate, m, main_row)))
+            sources.append(("the main skill", rate, m["magnitude"], notes_rate(rate, m, main_row), m["beam"]))
         capacity += m["hits"] * m["extract"]
         own = m["hits"] * min(m["inflict"], m["extract"]) * m["magnitude"] if m["extract"] > 0 else 0.0
     for name, uses, row in others:
@@ -31627,7 +31856,7 @@ def impale_others(main_row: dict | None, others: list[tuple[str, float, dict]]) 
         if hits <= 0:
             continue
         if o["inflict"] > 0:
-            sources.append((name, hits * o["inflict"], o["magnitude"], notes_rate(hits * o["inflict"], o, row)))
+            sources.append((name, hits * o["inflict"], o["magnitude"], notes_rate(hits * o["inflict"], o, row), o["beam"]))
             parts.append(f"{name} Impales {hits * o['inflict']:.2f}/s, each {o['magnitude']:,.0f}")
         if o["extract"] > 0:
             capacity += hits * o["extract"]
@@ -31635,18 +31864,19 @@ def impale_others(main_row: dict | None, others: list[tuple[str, float, dict]]) 
     if not parts:
         return 0.0, ""
 
-    def taken(at: int) -> float:  # (strongest Impales first, up to the Extractions a second)
+    def taken(at: int, worth: int = 2) -> float:  # (strongest Impales first, up to the Extractions a second)
         total, left = 0.0, capacity
         for source in sorted(sources, key=lambda s: -s[2]):
             took = min(source[at], left)
-            total, left = total + took * source[2], left - took
-        return max(total - own, 0.0)
+            total, left = total + took * source[worth], left - took
+        return total
 
-    extra = taken(1)
+    extra = max(taken(1) - own, 0.0)
     row = ""
     if any(abs(s[3] - s[1]) > 1e-12 for s in sources):
         row = (f"; row, the 1.0.0 patch notes' Impale count where the game files give more (His Vile Intrusion's "
-               f"per-level count alone): {taken(3):,.0f} DPS")
+               f"per-level count alone): {max(taken(3) - own, 0.0):,.0f} DPS")
+    row += electrified_beam_row(taken(1, 4), extra)
     return extra, ("; ".join(parts) + f"; Extractions {capacity:.2f}/s, strongest Impales first: {extra:,.0f} DPS beyond "
                    "the main skill's own (each group as PoB scores it as the main skill, at its use rate; each "
                    "Impale taken by the boss at its Impaling skill's own mitigation: MEDIUM)" + row)
@@ -35787,7 +36017,8 @@ QP_LOSS_DELAY, QP_BAR_EMPTY = 4.0, 2.0
 # Impales at its use rate, which would count the swarm's nonstop, though it runs only while you sprint (an OVERCOUNT the day
 # the data switches; on 1.0.0's data its hits, an Attack's, counted as nonstop Extractions already). They count for the hits
 # of the bouts the play sprints, 0 when it doesn't (build.queens_procession_bout, a resolve behind), and their worth joins the choice: assumptions.impale works out what those hits' Impales would add to the
-# main skill's and the other groups' Extractions (build.queens_procession_impales), and the play sprints when the swarm's
+# main skill's and the other groups' Extractions (build.queens_procession_impales; MISSING3: with the main skill's own hits and
+# Extractions held to the time you don't sprint, missing3.main_beside_sprint), and the play sprints when the swarm's
 # damage over the main skill's plus that is above 0.
 QP_TICK_10 = 0.3
 QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000) on the main-hand weapon's damage)
@@ -35959,11 +36190,11 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     bout = ticks / rate if ticks > 0 else 0.0
     cycle = bout + QP_LOSS_DELAY + QP_BAR_EMPTY
     share = bout / cycle if cycle > 0 else 0.0
-    impales = max(number(impales), 0.0) if ticks > 0 else 0.0
+    impales = number(impales) if ticks > 0 else 0.0  # (MISSING3: below 0 where the main's own lost Extractions cost more)
     gain = share * (swarm - main_dps)
     played = ticks > 0 and gain + impales > 0
     added = gain if played else 0.0
-    row["bout"] = (share * rate, played)
+    row["bout"], row["sprint"] = (share * rate, played), share
     row["label"] = f"{QUEENS_PROCESSION}: the locust swarm while sprinting ({QP_QUEST})*"
     row["value"] = round(added + (impales if played else 0.0), 1)
     row["added"] = added
@@ -35977,7 +36208,9 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
                     + (f": {added:+,.0f} DPS ({share:.0%} x ({swarm:,.0f} - {main_dps:,.0f}))" if played else
                        ": it doesn't beat the main skill, so the play doesn't sprint into the boss: 0")
                     + (f"; its hits' Impales, Extracted by your Attacks, {'add' if played else 'would add'} {impales:,.0f} "
-                       "DPS (in the Impale row)" if impales > 0 else ""))
+                       "DPS (in the Impale row), the main skill's own Extractions off for the time you sprint" if impales > 0
+                       else f"; the main skill's Extractions lost while you sprint outweigh its Impales: {impales:,.0f} DPS"
+                       if impales < 0 else ""))
     row.pop("_how", None)
     row["confidence"] = "MEDIUM (stacks, R31-9; the bout's wait) / HIGH (PoB's scaled hit, the hit rate)"
     row["play"] = (f"Without it: the main skill all fight. With it ({QP_QUEST}): sprint through the boss in bouts of {ticks} "
@@ -36532,7 +36765,7 @@ STORM_TICKS = {"Thunderstorm": (0.35, 0.5), "Stormshroud": (0.35, 0.5)} if os.en
 # (MECHR65, an OVERCOUNT) {a storm another skill of its group makes: (the maker, its radius, its Limit)}: PoB scores
 # Stormshroud as a triggered child of Stormhunt on its hit timer all fight. It stands where you landed for its Duration (8 s, at
 # most 2 at once), so it counts for min(1, the maker's uses x its Duration) of the fight x the boss's stay in it, as
-# LINGER_STAY's storms. Its buff (30% more Electrocute buildup, 30% of Physical damage taken as Lightning) isn't read.
+# LINGER_STAY's storms. Its buff (30% more Electrocute buildup, 30% of Physical damage taken as Lightning): missing3.storm_buff.
 LINGER_CHILDREN = ({"Stormshroud": ("Stormhunt", "AreaOfEffectRadius", 2)}
                    if os.environ.get("POE2_LINGER_CHILDREN", "1") != "0" else {})
 
@@ -37024,7 +37257,8 @@ def freezing_salvo_model(main: Skill | None, stats: dict, texts: list[str],
 # - Not counted (named in the note): Shred's fragments (they need a Frozen boss), Frozen Spite's (kills), the fragments
 #   other detonators (Cross Slash, Vruun's Aftermath, generic Detonators: R75-3, UNVERIFIED) take first.
 FRAGMENT_FUSE = 2.5  # s: base_skill_detonation_time 2500 on every Ice Fragments set (R74-7)
-FRAGMENT_LAND = (0.1, 3.5)  # m: ice_fragment_min_chunk_distance 1 / max 35 (R74-7; unit UNVERIFIED)
+FRAGMENT_LAND = (0.1, 3.5)  # m: ice_fragment_min_chunk_distance 1 / max 35 (R74-7; unit UNVERIFIED). Escape Shot's and
+# Fragments of the Past's on both exports; Ice-Tipped Arrows' is 0.1-2.5 m from 1.0.1 on (missing3.throw reads each maker's)
 FRAGMENT_CONE = 66.0  # degrees: ballistic_ice_chunk_cone_angle 660 (R74-7; unit UNVERIFIED)
 FRAGMENT_STEPS = (68, 22)  # the cone's grid for fragment_area_share (distance, angle)
 FRAGMENT_FUSE_FINAL = "support_fast_forward_detonation_time_+%_final"  # Short Fuse I -40, II -80 (PoB sup_str.lua)
@@ -37246,6 +37480,15 @@ def fragment_area_share(radius: float, by_area: bool = False, offset: float = 0.
     return inside / total if total > 0 else 0.0
 
 
+def spread_scale(land: tuple[float, float] | None, radius: float, by_area: bool = False) -> float:
+    """(MISSING3) What a fragment's own throw `land` makes of a share read at FRAGMENT_LAND, for fragments made at the boss
+    (volcano_near_share's walk is kept at the usual throw); at most 1. None: 1."""
+    if not land or land == FRAGMENT_LAND:
+        return 1.0
+    usual = fragment_area_share(radius, by_area)
+    return min(1.0, fragment_area_share(radius, by_area, land=land) / usual) if usual > 0 else 1.0
+
+
 def salvo_seals(gain: float, most: float, per_seal: float, extra: float, t0: float, period: float | None) -> float:
     """Seals one Salvo use breaks: at will (period None) freezing_salvo_model's closed form; pressed every `period`
     seconds, the Seals gained since the last use, never fewer than at will; at most `most`."""
@@ -37280,17 +37523,20 @@ def salvo_repeats(salvo: dict, real: float | None, rates: dict | None = None) ->
         each, fuse = number(maker.get("each")), number(maker.get("fuse")) or FRAGMENT_FUSE
         window = min(fuse, between)
         volcano = maker.get("volcano")  # (MECHR65: (fragments a trigger, its duration, the boss's moves a second, metres each))
+        land = maker.get("land")  # (MISSING3: this maker's own throw, or Scattered Fragments' in its group; None: FRAGMENT_LAND)
         if volcano and FRAGMENT_STAY:  # (one volcano at a time, and the boss walks out of it: A67-552's class)
             triggers = round(volcano_groups(uses, volcano[1])[0], 2)
             each = volcano[0] * (triggers + 1) + VOLCANO_ERUPTION
         for k, (radius, by_area) in readings.items():
             share = (volcano_near_share(triggers, round(radius, 2), round(window, 2), round(volcano[2], 4), volcano[3], by_area)
-                     if volcano and FRAGMENT_STAY else fragment_area_share(radius, by_area, number(maker.get("offset"))))
+                     * spread_scale(land, radius, by_area)
+                     if volcano and FRAGMENT_STAY else fragment_area_share(radius, by_area, number(maker.get("offset")), land))
             there[k] += uses * each * share * window
-        beside += uses * each * fragment_area_share(readings["primary"][0]) * window
+        beside += uses * each * fragment_area_share(readings["primary"][0], land=land) * window
         offset = number(maker.get("offset"))
         parts.append(f"{maker.get('name')}: {each:g} a use x {uses:.3g}/s ({maker.get('how') or 'its rate'}), each "
-                     f"lives {fuse:.2f} s, made " + (f"{offset:.2f} m from the boss" if offset > 0 else "at the boss"))
+                     f"lives {fuse:.2f} s, made " + (f"{offset:.2f} m from the boss" if offset > 0 else "at the boss")
+                     + (f", thrown {land[0]:g}-{land[1]:g} m" if land and land != FRAGMENT_LAND else ""))
     fragments = there["primary"]
     fragment_repeats = min(normal, fragments)
     repeats = normal + fragment_repeats
@@ -37323,7 +37569,7 @@ def salvo_side_use(real: float, salvo: dict, rates: dict) -> tuple[float, float,
                   f"gained during a use, UNVERIFIED) and {number(salvo.get('extra')):g} extra projectiles a use as "
                   f"Repeats; + {got['extra']:.2f} Repeats at Ice Fragments in its area (at most one per normal Repeat): "
                   f"{got['fragments']:.2f} there a use within its {radius:.2f} m area (fragments land 0.1-3.5 m from "
-                  f"the boss, uniform over the distance: MEDIUM-LOW; {makers})"
+                  f"the boss unless said otherwise, uniform over the distance: MEDIUM-LOW; {makers})"
                   + (f"; not counted: {', '.join(skipped)} (an undercount)" if skipped else "")
                   + ". Each Repeat's arrow taken to hit the boss (MEDIUM); 5% longer use each (KeywordPopups Repeat). "
                   f"PoB scores one arrow a use. Rows (arrows on the boss a use): its {radius2:.2f} m secondary area "
@@ -38364,9 +38610,10 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
     `stats`: for "Glory per second during Life Flasks" (R10 MECHCB1, r10_mechc2.glory_during_life_flask).
     (COV77) `tribute`: PoB's output Tribute, for Vainglorious' "... if you have at least 100 Tribute" (None: not read);
     `overrides`: an expected-mode Timeless jewel's Historic override lines, each at its share (weighted_texts)."""
-    from builder.search import r10_mechc2
+    from builder.search import missing3, r10_mechc2
     out = {"inc": 0.0, "banner_inc": 0.0, "flat": 0.0, "banner_flat": 0.0, "presence": 0.0, "not_consume": 0.0, "retain": 0.0, "refund": 0.0,
-           "mark": 0.0, "hit": 0.0, "hit_each": 0.0, "hit_rate": 0.0, "boosted": 0.0, "kill": 0.0, "unread": []}
+           "mark": 0.0, "hit": 0.0, "hit_each": 0.0, "hit_rate": 0.0, "boosted": 0.0, "kill": 0.0, "warcry": 0.0,
+           "unread": []}
     for raw, weight in weighted_texts(texts, [o for o in overrides or () if GLORY_INC.match(str(o.get("text") or "").strip())]):
         t = raw.strip()
         if m := GLORY_INC.match(t):
@@ -38411,6 +38658,8 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
             out["boosted"] += float(m.group(1))
         elif m := GLORY_KILL.match(t):  # (MECHR34: GLORY_KILL's note)
             out["kill"] += float(m.group(1))
+        elif m := missing3.GLORY_WARCRY.match(t):  # (MISSING3 U22)
+            out["warcry"] += float(m.group(1))
     out["store"], out["store_how"] = r10_mechc2.glory_store([t.strip() for t in texts])  # (R10 MECHCB1: line 625)
     return out
 
@@ -38745,6 +38994,15 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             else:
                 how += (f"; 'Skills gain {lines['boosted']:g} Glory when you use a Boosted Skill': 0 (no Boosted use "
                         f"of the main skill: {b_how})")
+        if lines.get("warcry"):  # (MISSING3 U22: "Skills generate N Glory when you Warcry")
+            from builder.search import missing3
+
+            cry_glory, cry_gains, cry_how = missing3.glory_from_warcries(name, lines["warcry"], stats)
+            glory, gain_events = glory + cry_glory, gain_events + cry_gains
+            if cry_glory > 0:
+                extra.append(cry_how)
+            else:
+                how += f"; {cry_how}"
         sup_kill = number((stats.get(GLORY_KILL_SUPPORTED) or {}).get(name))  # (GEMR34: GLORY_KILL_SUPPORTED's note)
         per_kill = number(lines.get("kill")) + sup_kill
         if per_kill > 0:  # (MECHR34: GLORY_KILL's note)
@@ -43777,6 +44035,24 @@ def cooldown_trigger_rate(uses: float, chance: float, cooldown: float, stored: f
     return uses / (max(1, math.ceil(cooldown * uses - 1e-9)) + 1 / chance - 1)
 
 
+def main_trigger_rate(stats: dict, events: float, cooldown: float, stored: float = 1) -> float:
+    """(MISSING3, AUDIT112's A67-591, an UNDERCOUNT) Triggers a second from `events` a second among the main skill's HITS (its
+    crits, or a chance a hit): cooldown_trigger_rate over its hits. A use of most skills is one hit in time, so those keep
+    their uses. A main Sandblast's one use leaves a Sand Disk that hits every 0.15 s (spread_hits), and each of those hits can
+    trigger: "Trigger Elemental Expression on Melee Critical Hit", "Trigger Lightning Bolt Skill on Critical Hit", "Hits with
+    this Weapon have 5% chance ...", "Critical Hits with other Skills will cause the bell to ring out" all name the hit, not
+    the use, and Sandblast is an Attack and Melee (checked: ActiveSkills `sandblast`, game 27643583). One trigger a use, as
+    before, gave 0.5 a second where 12 hits a use at 50% crits give 2.0. The hits come only while a disk is up
+    (spread_window), so the rate is that share of the fight's; uses stored while none is up aren't added (LOW, lower)."""
+    uses, each = max(number(stats.get("Speed")), 0.0), spread_hits(stats)
+    if uses <= 0 or events <= 0:
+        return 0.0
+    if each <= 1:
+        return cooldown_trigger_rate(uses, events / uses, cooldown, stored)
+    up = spread_window(stats, 0.0)
+    return up * cooldown_trigger_rate(uses * each / up, events / (uses * each), cooldown, stored)
+
+
 # Skills an item triggers (MECHB36; the catalog's "Skills triggered by items and passives", the coverage ranking's #106
 # and #141). PoB parses the unique's "Grants Skill: Level N X" line (ModCache ExtraSkill: Choir of the Storm's
 # UniqueBreachLightningBoltPlayer, Brutus' Lead Sprinkler's TriggeredMoltenShowerPlayer), so the granted skill has its own
@@ -43865,7 +44141,7 @@ def item_trigger_model(texts: list[str], stats: dict, skills: list[Skill], main:
                    "the main skill isn't an Attack with this weapon: 0 (no flat rate)")
         uses = number(stats.get("Speed"))  # (MECHB37: the cooldown's dead time, not min(rate, 1 / Cooldown))
         capped = (rate if event == "kill" and cooldown <= 0 else  # (ROLES12: kills aren't the main's uses)
-                  cooldown_trigger_rate(uses, rate / uses, cooldown, trigger_stored(sid, granted.gem_level))
+                  main_trigger_rate(stats, rate, cooldown, trigger_stored(sid, granted.gem_level))
                   if uses > 0 and rate > 0 else 0.0)
         # (MECHB86) the rate on the granted copies' groups only (a gem of the same name keeps its own)
         mods += ([m for c in copies for m in in_group(trigger_rate(name, capped), c.group, {name})] if sid
@@ -44724,10 +45000,12 @@ def hollow_resonance_model(texts: list[str], stats: dict, skills: list[Skill], m
                 [{"label": label, "value": 0, "confidence": "HIGH",
                   "basis": "the main skill doesn't crit, so the bell never rings (side skills' crits not read: an "
                            "undercount)", "play": "Nothing in the build rings Hollow Resonance"}], set())
-    rate = cooldown_trigger_rate(uses, crits / uses, wait, trigger_stored("HollowResonancePlayer"))
+    rate = main_trigger_rate(stats, crits, wait, trigger_stored("HollowResonancePlayer"))
     return (trigger_rate(HOLLOW_RESONANCE, rate),
             [{"label": label, "value": round(rate, 3), "confidence": "MEDIUM",
-              "basis": (f"{main.name}'s {crits:.2f} crits a second ({uses:.2f} uses x hit chance x crit chance) and the "
+              "basis": (f"{main.name}'s {crits:.2f} crits a second ({uses:.2f} uses"
+                        + (f" x {spread_hits(stats):.1f} hits" if spread_hits(stats) > 1 else "")
+                        + " x hit chance x crit chance) and the "
                         f"bell's {wait:.2f} s Cooldown (PoB's, after its Cooldown Recovery) and 3 stored uses (a crit with "
                         "none left is lost): \"Critical Hits with other Skills "
                         "will cause the bell to ring out\"; PoB makes the skill but never triggers it, and the search "
@@ -50817,8 +51095,7 @@ def tornado_ring_share(boss_radius: float, distance: float, ring: int = TORNADO_
 # Row: only the copies' RETURN hit is lost (their out hit counts). GGG's fix is code-side (no data row changed: REL5's
 # hotfix-27404403 diff) and "a further change" is announced: RE-CHECK (r10/recheck/HOTMECH1.md). PoB counts neither the
 # copies nor Return (its "Projectiles Return" lines are unparsed: ModCache 6614-6616, nil), so this is ours only.
-# Blazing Vortex's copies are modelled nowhere (checked: git grep -i "blazing.vortex" over builder / engine / tools:
-# tool_uniques.json's raw text only), so nothing of it to cut.
+# Blazing Vortex's copies: missing3.vortex_copy_model (MISSING3), with the same cut.
 TORNADO_RETURN_KEEP = "tornado_return_keep"
 
 
@@ -52926,7 +53203,8 @@ def eye_shards_model(main: Skill | None, stats: dict, radius: float, distance: f
 # stacks, is an undercount there, labelled). The entry is scaled through Objective.entry_scales.
 MINION_COUNT_ENTRY = "model-mechb50-minion-count"
 WOLF_PACK, WOLF_PACK_STAT = "Wolf Pack", "skill_wolf_pack_size"
-MINION_OWN_COUNT = frozenset({"Unearth", "Skyfall"})  # (MECHB62: skyfall_minion_model)
+MINION_OWN_COUNT = frozenset({"Unearth", "Skyfall",  # (MECHB62: skyfall_minion_model)
+                             missing2.STONE})  # (MISSING2 U13: missing2.skittering_stones)
 # (MECHB63; RESEARCH59 R59-11, research/skyfall-manifest-limit-lines-r59.md) "+N to Limit" lines on Skyfall's "[Limit] 12
 # [Temporary Minions]" and Manifest Rune's "[Limit] 10 Summoned Verisium Manifestations" (neither skill has the Limit
 # type; "Temporary Minion" is no skill type, so "Temporary Minion Skills" means skills summoning Temporary Minions by
@@ -52962,7 +53240,10 @@ def temporary_minion_limit(texts: list[str], base: float) -> tuple[float, float,
 # 1.5 m)) spirits a cast (PoB's AreaOfEffectRadius), a Projectile one 1 more (one projectile hits a lone boss), at most
 # the max a cast; alive = min(limit, casts x spirits a cast x duration) (the summon's limit / duration with the build's lines).
 # Every enabled group's Fire Spells count: the main at PoB's Speed, others at their use rates (Assumptions.raging_
-# spirits_alive). No Fire Spell used: PoB's one kept (UNVERIFIED). Spirits from a totem's / minion's Fire spells: not read.
+# spirits_alive). A Fire Spell whose rate isn't read (a triggered one): PoB's one kept (UNVERIFIED). No Fire Spell in any
+# enabled group: 0 (MISSING5 A67-597, an OVERCOUNT before: PoB's one stood; "While active, Fire Spells you or your Meta
+# Minions use will also summon Raging Spirits", the skill's own description in game 26650308 and 27491293, names no other
+# source; poe2db not consulted: UNVERIFIED there). Spirits from a totem's / minion's Fire spells: at that group's rate, else not read.
 RAGING_SPIRITS = "Raging Spirits"
 RAGING_PER_RADIUS = "skill_raging_spirit_per_x_radius"
 RAGING_MAX_PER_CAST = "skill_raging_spirits_max_per_action"
@@ -52984,9 +53265,13 @@ def raging_spirits_per_cast(types: Iterable[str], radius_m: float, level_stats: 
                                + (["its projectile's hit on the boss: 1"] if shot else [])) + f", at most {most:g} a cast"
 
 
-def raging_spirits_count(casts: float, per_cast: float, limit: float, duration: float, how: str) -> tuple[float, str]:
-    """(spirits alive, how): min(limit, casts x per_cast x duration); at least PoB's one where nothing summons."""
+def raging_spirits_count(casts: float, per_cast: float, limit: float, duration: float, how: str,
+                         fire: bool = True) -> tuple[float, str]:
+    """(spirits alive, how): min(limit, casts x per_cast x duration); PoB's one where a Fire Spell is there (`fire`) but no
+    rate was read; 0 where the build uses none."""
     made = max(number(casts), 0.0) * max(number(per_cast), 0.0)
+    if made <= 0 and not fire:
+        return 0.0, f"no spirits: only Fire Spells summon them ({how})"
     if made <= 0:
         return 1.0, f"no spirits summoned by the main skill ({how}): PoB's one kept (UNVERIFIED)"
     alive = min(max(number(limit), 1.0), made * max(number(duration), 0.0))
@@ -55193,7 +55478,8 @@ MOMENTUM_DASH_STAT = "base_melee_dash_range"
 # Skills": types Bow, Mark, or Spear with Projectile). PoB has no mounted state and never reads the stat. A build that
 # takes Rhoa Mount rides (the play that feeds it: it reserves 100 Spirit for this), so the headline is mounted; the row
 # is unmounted (PoB's reading). A bonus is left alone (only the penalty is reduced). Read by Volt (assumptions.volt_walk)
-# and Momentum, the two readers of the action-move stat.
+# and Momentum, the two readers of the action-move stat. (MISSING5 A67-597, an OVERCOUNT before) Where they read it mounted,
+# the Rhoa's own beak attacks count 0 (assumptions.rhoa_ridden, Assumptions.minion_counts): it can't do both.
 RHOA_SKILL = "Rhoa Mount"
 RHOA_PENALTY_STAT = "rhoa_movement_speed_penalty_+%_final_while_performing_action"
 

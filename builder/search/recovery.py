@@ -1936,6 +1936,8 @@ def past_energy_shield(stats: dict, nonhit: tuple[float, float] = (0.0, 0.0)) ->
     es_fields, _ = objective.RECOVERY_POOLS["EnergyShield"]
     es_back = (sum(_num(stats.get(f)) for f in es_fields) + objective.recoup(stats, taken, "EnergyShield")
                + objective.es_recharge(stats, hits)[0]) if to_es > 0 else 0.0
+    if to_es > 0 and objective.ES_OFFERED in stats:  # (MISSING5, A67-596: Self Sacrifice's, up to what the pool can hold)
+        es_back += objective.es_offered(stats, taken, hits, es_back)
     return to_life, max(to_es - es_back, 0.0)
 
 
@@ -2386,7 +2388,8 @@ def _es_flows(stats: dict) -> tuple[float, float, float, float]:
     dips = sum(v * (1 - min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100) for t, v in taken.items())
     fields, _ = objective.RECOVERY_POOLS["EnergyShield"]
     recharged = objective.es_recharge(stats, hits)[0]
-    back = sum(_num(stats.get(f)) for f in fields) + objective.recoup(stats, taken, "EnergyShield") + recharged
+    back = (sum(_num(stats.get(f)) for f in fields) + objective.recoup(stats, taken, "EnergyShield") + recharged
+            + _num(stats.get(objective.ES_OFFERED)))  # (MISSING5: Self Sacrifice's, whole: how fast a dip fills again)
     return dips, back, recharged, objective.own_loss(stats)["EnergyShield"]
 
 

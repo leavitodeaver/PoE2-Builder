@@ -2732,6 +2732,15 @@ local function pickStats(output, fields)
 			local env = build.calcsTab and build.calcsTab.mainEnv
 			value = modType and env and env.player and env.player.modDB and env.player.modDB:Sum(modType, kwCfg, name) or 0
 		end
+		if value == nil and field:match("^MainSkillSum:") then
+			-- (MISSING3, U19: Makoto's Perfect Draw) "MainSkillSum:<TYPE>:<Name>": the committed build's main skill's own total of
+			-- that mod, with its weapon's settings, so "increased Attack Speed" (flagged Attack) counts, unlike ModSum's
+			local modType, name = field:match("^MainSkillSum:(%u+):(.+)$")
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local skill = env and env.player and env.player.mainSkill
+			value = modType and skill and skill.skillModList
+				and skill.skillModList:Sum(modType, skill.weapon1Cfg or skill.skillCfg, name) or 0
+		end
 		if value == nil and (field == "EnemySelfBleedChance:Incision" or field == "EnemySelfBleedChance:Other") then
 			-- (POBA2B) the committed build's enemy "chance to be inflicted with Bleeding when Hit" (BASE SelfBleedChance),
 			-- split into Incision's stacks (CalcPerform 721, source "Incision", x Multiplier:IncisionStack) and the rest
@@ -3703,6 +3712,70 @@ local function installSkyfallMinion()
 	data.skills.SkyfallPlayer.minionList = { "VerisiumCometSpawn" }
 end
 
+-- (MISSING2 U5, 24 Dec 2026; an UNDERCOUNT to 0) Werewolf Pack (Alpha's Howl), "Activate to summon a Pack of Werewolf
+-- Companions. Werewolves explode dealing Cold Damage on death": PoB lists the skill (WerewolfPackPlayer) with no minionList,
+-- so it scored 0. The monster: MonsterVarieties Metadata/Monsters/Werewolves/WerewolfCompanionPlayerSummoned "Werewolf
+-- Companion", matched by its name and its death skill GSBaronWolfSummonDeathExplodeMinion (Cold), MEDIUM-HIGH: the
+-- export has no MinionType table to follow the skill's MinionType 116 by. Its row, the same in game 27491293 and 27643583:
+-- damage and life x1.05, attack time 1.17 s (PoB's attackTime is the game's AttackSpeed / 1000 on all 604 monsters both
+-- hold), 5% crit, +-20% spread, evasion +45%, range 9; the resistances of PoB's Court Werewolf (the same resistance rows).
+-- Skills: the plain attack and MAASBaronEndgameBasic (the same hit, 30% Maim and 50% Bleed); which it uses how often is in
+-- its AI file, not read. The death explosion is NOT in the list: PoB would score it as an attack used nonstop
+-- (missing2.werewolf_note says so). How many: skill_werewolf_pack_size (2 at level 1, 3 at 6, 4 at 15, 5 at 25; quality
+-- +0.05 a point) as this minion's limit, PoB's own way for the hyenas (skill_hyena_cackle_size: HyenaLimit), which
+-- models.minion_alive_count reads.
+function bridge.installWerewolfPack()  -- (not a local: the main chunk is at Lua's 200-local limit)
+	local skill = data and data.skills and data.minions and data.skillStatMap and data.skills.WerewolfPackPlayer
+	if not skill or skill.minionList then  -- (PoB's own, once it has one, is kept)
+		return
+	end
+	data.minions.WerewolfCompanion = {
+		name = "Werewolf Companion", monsterTags = { "beast", "Beast_onhit_audio", "fast_movement", "humanoid",
+			"mammal_beast", "not_int", "not_str", "red_blood" },
+		life = 1.05, damage = 1.05, damageSpread = 0.2, attackTime = 1.17, attackRange = 9, accuracy = 1, critChance = 5,
+		baseDamageIgnoresAttackSpeed = true, evasion = 0.45,
+		fireResist = -30, coldResist = 0, lightningResist = 0, chaosResist = 0,
+		companionFireResist = -30, companionColdResist = 0, companionLightningResist = 0, companionChaosResist = 0,
+		baseMovementSpeed = 42, monsterCategory = "Beast", spawnLocation = { }, limit = "WerewolfLimit",
+		skillList = { "MeleeAtAnimationSpeed", "MAASBaronEndgameBasic" },
+		modList = { },
+	}
+	if not data.skillStatMap.skill_werewolf_pack_size then
+		data.skillStatMap.skill_werewolf_pack_size = { { name = "WerewolfLimit", type = "BASE", flags = 0, keywordFlags = 0 } }
+	end
+	skill.minionList = { "WerewolfCompanion" }
+end
+
+-- (MISSING2 U13, 24 Dec 2026; an UNDERCOUNT to 0) Skittering Stone I / II's and the Bloodforged suffix's minion: PoB lists
+-- the three triggered skills with their limit (maximum_hatching_elementals_allowed: ActiveSkitteringStoneLimit) and the
+-- "1% increased Damage per 1 Strength" of yours mapped, but no minionList. The monster: MonsterVarieties
+-- Metadata/Monsters/Bugbot/BugbotRockyNoEmergePlayerSummoned "Skittering Stone", the same in game 27491293 and 27643583:
+-- damage x1, life x1.5, attack time 0.67 s, 5% crit, +-20% spread, armour +60%, range 10, the plain attack; resistances of
+-- PoB's Skitter Golem (they don't move its damage). How many fight, and that PoB's own one never counts beside them:
+-- missing2.skittering_stones.
+function bridge.installSkitteringStone()
+	if not (data and data.skills and data.minions) then
+		return
+	end
+	for _, id in ipairs({ "TriggeredSkitteringStonePlayer", "TriggeredSkitteringStonePlayerTwo",
+			"TriggeredSkitteringStoneOnSlamPlayer" }) do
+		local skill = data.skills[id]
+		if skill and not skill.minionList then  -- (PoB's own, once it has one, is kept)
+			data.minions.SkitteringStone = data.minions.SkitteringStone or {
+				name = "Skittering Stone", monsterTags = { "construct", "medium_movement", "melee", "not_dex", "not_int",
+					"physical_affinity", "StaffWood_onhit_audio" },
+				life = 1.5, damage = 1, damageSpread = 0.2, attackTime = 0.67, attackRange = 10, accuracy = 1, critChance = 5,
+				baseDamageIgnoresAttackSpeed = true, armour = 0.6,
+				fireResist = 30, coldResist = 0, lightningResist = 0, chaosResist = 0,
+				companionFireResist = 30, companionColdResist = 0, companionLightningResist = 0, companionChaosResist = 0,
+				baseMovementSpeed = 41, monsterCategory = "Construct", spawnLocation = { },
+				limit = "ActiveSkitteringStoneLimit", skillList = { "MeleeAtAnimationSpeed" }, modList = { },
+			}
+			skill.minionList = { "SkitteringStone" }
+		end
+	end
+end
+
 -- (META1, R10 1.0; MODEL14's named UNDERCOUNTS) 1.0's companion Meta gems that use their SOCKETED skills, which PoB
 -- prices at 0 (probe POE2T24400 on the 1.0 overlay 27335028: Demon Magus + Fireball, Keeper of the Flame + Falling
 -- Thunder both TotalDPS 0; PoB has no minion for either and no code reads their stats: checked vendor src for
@@ -3730,9 +3803,10 @@ end
 -- description text) says a too-low companion cuts the copies' levels; its exact rule UNVERIFIED: PoB's rule, MEDIUM.
 -- Which socketed skill it uses: PoB's minion main skill (the first socketed one, as Spirit Vessel); the companion AI's
 -- rotation over several is in no data (RE-CHECK at 1.0, scratch/manager/r10/recheck/META1.md).
--- GAPS, said: the Demon Magus' spell costs are YOURS (parent_pays_for_me, active_skill_minion_mana_cost_+%_final -50:
--- "Cost of Spells cast by Minion are paid by you", 50% less) and NOTHING charges them yet (AUDIT90 A67-221: an
--- OVERCOUNT where Mana is short; a GAP said in the companion's note); Summon Squire (its own equipment) is not here.
+-- (MISSING1 O1, AUDIT90 A67-221: an OVERCOUNT where Mana is short) the Demon Magus' spell costs are YOURS
+-- (parent_pays_for_me, active_skill_minion_mana_cost_+%_final -50: "Cost of Spells cast by Minion are paid by you", "Spells
+-- cast by Minion cost 50% less"): bridge.companionPaid gives its Mana a second to useRates, and the Mana cost cap
+-- (assumptions.mana_cap) takes it from your Mana. A GAP, said: Summon Squire (its own equipment) is not here.
 -- fits() excludes what the supports exclude (SupportDemonMagusPlayer: Triggered / Persistent / Meta / CreatesMinion /
 -- HasUsageCondition / InbuiltTrigger) and holds the Keeper to Quarterstaff skills (ChayulaCloneSupport's
 -- SupportWeaponRestrictions), as models.companion_uses does for the search (A67-222: imported groups too).
@@ -3873,6 +3947,26 @@ end
 -- and armour aren't read (the low side). The 20% more per different skill: each different socketed skill that fits
 -- taken as used within 8 s (MEDIUM: the companion's rotation is in no data); its Command skills' own uses (Rapid
 -- Reposition, Bolstered Bulwark, Fervent Cry: commanded innate skills) aren't counted (UNVERIFIED, the low side).
+-- (MISSING1 O1, AUDIT90 A67-221) What a companion whose Spells YOU pay for (kind.paid, the game's parent_pays_for_me)
+-- spends and deals: its copy's Mana a second as PoB costs it (the socketed gem's cost at the copy's level x its supports'
+-- cost multipliers, at its own cast rate; a channel's Mana a second) x the gem's "Spells cast by Minion cost N% less", and
+-- its DPS. The cost modifiers on it are the minion's: whether yours apply to a cost you pay is in no data (MEDIUM). nil
+-- for every other minion.
+function bridge.companionPaid(env)
+	local minion = env and env.minion
+	local kind = minion and bridge.socketCompanions and bridge.socketCompanions[minion.type]
+	local out = kind and kind.paid and type(minion.output) == "table" and minion.output or nil
+	if not out then
+		return nil
+	end
+	local function num(value) return type(value) == "number" and value or 0 end
+	local mana = num(out.ManaPerSecondCost)
+	if mana <= 0 then  -- (Energy Shield protecting your Mana moves PoB's per-second field: the cost x its casts)
+		mana = num(out.ManaCost) * num(out.Speed)
+	end
+	return mana * math.max(1 + (kind.costMore or 0) / 100, 0), math.max(num(out.CombinedDPS), num(out.TotalDPS))
+end
+
 function bridge.installSocketCompanions()
 	if bridge.socketCompanions or not (data and data.skills and data.minions) then
 		return
@@ -3907,7 +4001,12 @@ function bridge.installSocketCompanions()
 				for _, row in ipairs(set.constantStats or { }) do
 					if row[1] == (kind.moreStat or "damage_+%_final_per_skill_socketed_into_minion_gem") then
 						kind.more = row[2]
+					elseif row[1] == "active_skill_minion_mana_cost_+%_final" then  -- (MISSING1 O1: companionPaid)
+						kind.costMore = row[2]
 					end
+				end
+				for _, name in ipairs(set.stats or { }) do
+					kind.paid = kind.paid or name == "parent_pays_for_me"
 				end
 			end
 			local entry = kind.data
@@ -5459,6 +5558,68 @@ function bridge.installOverwhelmingFinal()  -- (a bridge field: the main chunk i
 	end
 end
 
+-- (MISSING1, 24 Dec 2026, U2 / U9; UNDERCOUNTs) Two 1.0 item-granted auras whose stats PoB maps nowhere, so the skill is on
+-- the build and does nothing (checked: every stat ending _to_apply on the overlay's player skills against its
+-- SkillStatMap and the skill's own statMap, scratch/missing1/out/toapply.py; no reader of the ids in builder, engine or
+-- ledger):
+-- * Transience (Chronal Sceptre; act_int.lua TransiencePlayer): "Emit an Aura that boosts the Skill Speed and Cooldown
+--   Recovery Rate of you and Allies in your Presence", 8% / 17% at level 20, quality on the Cooldown part;
+-- * Warmth (Igniferis; other.lua WarmthPlayer): "Emit an Aura that grants Damage Recouped as Life and Mana to you and Allies
+--   in your Presence": 30% to Life, 15% to Mana, 40 Life a second at level 20. Its 50% Recoup Speed has no field in PoB
+--   and moves no steady rate (assumptions.recoup_speed_rows' note): missing1.item_aura_notes says it.
+-- Mapped as PoB maps Discipline's and the Purities' (a GlobalEffect Aura, so aura magnitude, allies and minions follow
+-- PoB's own rule) and skill speed as its own "skill_speed_+%". On the skill's own set, not the shared map: Bastion of
+-- Light carries Warmth's regeneration stat behind its charge-up.
+function bridge.installItemAuras10()
+	local function aura() return { type = "GlobalEffect", effectType = "Aura" } end
+	local want = {
+		TransiencePlayer = {
+			["base_skill_aura_buff_skill_speed_+%_to_apply"] = {
+				{ name = "Speed", type = "INC", flags = 0, keywordFlags = 0, aura() },
+				{ name = "WarcrySpeed", type = "INC", flags = 0, keywordFlags = KeywordFlag.Warcry, aura() },
+				{ name = "TotemPlacementSpeed", type = "INC", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_aura_buff_cooldown_recovery_speed_+%_to_apply"] = {
+				{ name = "CooldownRecovery", type = "INC", flags = 0, keywordFlags = 0, aura() },
+			},
+		},
+		WarmthPlayer = {
+			["base_skill_buff_damage_taken_goes_to_life_%_to_apply"] = {
+				{ name = "LifeRecoup", type = "BASE", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_buff_damage_taken_goes_to_mana_%_to_apply"] = {
+				{ name = "ManaRecoup", type = "BASE", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_buff_life_regeneration_rate_per_minute_to_apply"] = {
+				{ name = "LifeRegen", type = "BASE", flags = 0, keywordFlags = 0, aura() }, div = 60,
+			},
+		},
+	}
+	local mapped = { }
+	for id, stats in pairs(want) do
+		local skill = data and data.skills and data.skills[id]
+		for _, set in ipairs(skill and skill.statSets or { }) do
+			for stat, map in pairs(stats) do
+				if set.statMap and not set.statMap[stat] then
+					for _, m in ipairs(map) do
+						m.source = skill.modSource
+					end
+					rawset(set.statMap, stat, map)
+					skill.hasGlobalEffect = true
+					mapped[#mapped + 1] = id .. ":" .. stat
+				end
+			end
+		end
+	end
+	table.sort(mapped)
+	bridge.itemAuras10 = mapped
+end
+
+-- (MISSING1) what installItemAuras10 mapped (its test)
+function bridge.itemAurasMapped()
+	return { mapped = bridge.itemAuras10 or { } }
+end
+
 -- (RECHECK3E) the mods SkillStatMap maps a stat to, as {name, type} pairs (the test of installOverwhelmingFinal)
 function bridge.statMapTypes(params)
 	local out = { }
@@ -5477,6 +5638,14 @@ local function installArcticArmourBurst()
 	if data and data.skillStatMap and not data.skillStatMap.arctic_armour_minimum_added_cold_damage_per_stack then
 		data.skillStatMap.arctic_armour_minimum_added_cold_damage_per_stack = data.skillStatMap.spell_minimum_base_cold_damage
 		data.skillStatMap.arctic_armour_maximum_added_cold_damage_per_stack = data.skillStatMap.spell_maximum_base_cold_damage
+	end
+	-- (MISSING2 U11, 24 Dec 2026; an UNDERCOUNT to 0) Icetomb's Arctic Force, the same case: "arctic_tomb_minimum /
+	-- maximum_added_cold_damage_per_stage" (TriggeredArcticTombPlayer; 68-102 at gem level 20 in game 27491293 and
+	-- 27643583) has no entry in PoB's SkillStatMap, 0.5's or 1.0's. One stage's damage as the skill's base Cold damage; how
+	-- many stages and how often: missing2.arctic_tomb
+	if data and data.skillStatMap and not data.skillStatMap.arctic_tomb_minimum_added_cold_damage_per_stage then
+		data.skillStatMap.arctic_tomb_minimum_added_cold_damage_per_stage = data.skillStatMap.spell_minimum_base_cold_damage
+		data.skillStatMap.arctic_tomb_maximum_added_cold_damage_per_stage = data.skillStatMap.spell_maximum_base_cold_damage
 	end
 end
 
@@ -5717,6 +5886,13 @@ function bridge.setNoUseAilments(env)
 	-- (BUILDTEST5; the manager's 9 Dec 07:30 / 12:41 order, SEARCHD12's POE2T17144) the same main is never used: its own
 	-- skill DoT goes too (DERIVED.owndot reads this mark at no use rate)
 	output.LedgerNoUse = 1
+	-- (MISSING3, AUDIT112's A67-584) nor does it cost anything a second: at Speed 0 PoB charges a skill with a Cooldown one
+	-- use a Cooldown (CalcOffence's PerSecondCost: Profane Ritual 12.56 Mana a second at 0 uses)
+	for _, pool in ipairs({ "Mana", "Life", "ES", "Rage" }) do
+		if num(output[pool .. "PerSecondCost"]) > 0 then
+			output[pool .. "PerSecondCost"] = 0
+		end
+	end
 	local enemyDB = env.enemyDB or (env.enemy and env.enemy.modDB)
 	local cut, damage = 0, 0
 	for _, ailment in ipairs(bridge.NO_USE_AILMENTS) do
@@ -6548,6 +6724,13 @@ bridge.uniqueGrantNoReservation = {
 	["The Coming Calamity|HeraldOfThunderPlayer"] = true,
 	["Cospri's Will|WitheringPresencePlayer"] = true,
 }
+-- (MISSING2 U15, 24 Dec 2026; an UNDERCOUNT of the build's free Spirit) the Infiltrator's "Target: Cadigan's Forge":
+-- "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation" (PassiveSkills
+-- infilitrator_stolen_kalguuran_skill_no_reservation 1 on the four options, the same in game 27491293 and 27643583). PoB
+-- reads neither half, so Leylines and Remnants of Kalguur chosen there reserved 30 Spirit. The option passive grants the
+-- skill (group.sourceNode, CalcSetup 1942), so the wrapper below zeroes the skill granted by a passive of this name. 1.0.1
+-- (its line 197): only the skill's BASE reservation; supports in its group keep theirs, as the wrapper leaves ExtraSpirit.
+bridge.nodeGrantNoReservation = { ["Target: Cadigan's Forge"] = true }
 local noReservationInstalled = false
 local function installNoReservation()
 	if noReservationInstalled then
@@ -6563,7 +6746,10 @@ local function installNoReservation()
 		local results = { original(env, activeSkill, ...) }
 		local effect = activeSkill and activeSkill.activeEffect
 		local fromItem = activeSkill and activeSkill.socketGroup and activeSkill.socketGroup.sourceItem
-		if effect and effect.srcInstance and (effect.srcInstance.noReservation or (effect.srcInstance.fromItem and fromItem
+		local fromNode = activeSkill and activeSkill.socketGroup and activeSkill.socketGroup.sourceNode
+		if effect and effect.srcInstance and (effect.srcInstance.noReservation or (effect.srcInstance.fromTree and fromNode
+				and bridge.nodeGrantNoReservation[tostring(fromNode.dn or fromNode.name)])
+				or (effect.srcInstance.fromItem and fromItem
 				and effect.grantedEffect and bridge.uniqueGrantNoReservation[tostring(fromItem.title) .. "|"
 				.. tostring(effect.grantedEffect.id)])) then
 			for _, resource in ipairs({ "mana", "life", "spirit" }) do
@@ -8204,11 +8390,14 @@ local function installDerived()
 	bridge.installWeaverTrapCost()  -- (META1, R10: Weaver's Trap's 70% of the socketed costs)
 	bridge.installNotCompanions()  -- (MECHB118, 1.0.0 line 754: the Infernal Hound is no Companion)
 	installSkyfallMinion()
+	bridge.installWerewolfPack()  -- (MISSING2 U5: Alpha's Howl)
+	bridge.installSkitteringStone()  -- (MISSING2 U13)
 	installCannotChill()
 	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
 	installArcticArmourBurst()
 	bridge.installLightningDotPerMinute()
 	bridge.installOverwhelmingFinal()  -- (RECHECK3E: 1.0's _final ids, MECHBB3 line 77)
+	bridge.installItemAuras10()  -- (MISSING1: Transience's and Warmth's aura stats)
 	installAreaDamageFlag()
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
@@ -12519,6 +12708,7 @@ function bridge.useRates(args)
 					end
 				end
 			end
+			local companionMana, companionDPS = bridge.companionPaid(env)
 			rates[#rates + 1] = {
 				index = index, name = calcs.getActiveSkillDisplayName(skill), active = active,
 				-- (MECHR25; GEMR25 b52758093) PoB's own weapon "Default Attack" group (CalcSetup 1853: dual daggers' Dagger
@@ -12651,6 +12841,9 @@ function bridge.useRates(args)
 				-- (MECH57) its minion's counted skill's uses per second, PoB's minion Speed (cooldown-capped, CalcOffence 3008)
 				minionSpeed = env.minion and env.minion.output and type(env.minion.output.Speed) == "number"
 					and jsonNumber(env.minion.output.Speed) or nil,
+				-- (MISSING1 O1, models.companion_paid) the Mana a second your Demon Magus' Spells cost YOU, and its DPS
+				companionMana = companionMana and jsonNumber(companionMana) or nil,
+				companionDPS = companionDPS and jsonNumber(companionDPS) or nil,
 				-- (MECHB83, A44-24: Sniper's Mark used up by minions' crits, Assumptions.side_crits) its minion's counted
 				-- skill's crit chance and hit chance (PoB's minion CritChance / HitChance, %)
 				minionCritChance = env.minion and env.minion.output and type(env.minion.output.CritChance) == "number"

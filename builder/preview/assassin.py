@@ -407,9 +407,10 @@ def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
         if rage > 0:
             notes.append({"label": f"Dark Fortune vs Rage (Assassin){ASTERISK}", "value": 0, "confidence": "LOW",
                           "basis": (f"'Gaining Darkness while you have Rage will cause you to lose Rage if there isn't "
-                                    f"space for both' (R103-1): Dark Fortune's 3 Darkness a second pushes out some of the "
-                                    f"{rage:.0f} Rage PoB holds; the lost Rage isn't modelled (an OVERCOUNT for a Rage "
-                                    f"build with Dark Fortune; RE-CHECK at 1.0: the space rule's numbers){ASTERISK}")})
+                                    f"space for both' (KeywordPopups Darkness): the {rage:.0f} Rage PoB holds is what is "
+                                    f"left beside Dark Fortune's 3 Darkness a second (the Rage held row; the Ambush row "
+                                    f"for the Darkness Rage takes){ASTERISK}"),
+                          "play": f"Rage and Dark Fortune fight for one space: use one of them, or Ambush often{ASTERISK}"})
     if DARK_FORTUNE in have and not stealth_entries(build, stats)[0] and not _has_stealth(build):
         notes.append({"label": f"Dark Fortune (Assassin){ASTERISK}", "value": 0, "confidence": "MEDIUM",
                       "basis": ("3 Darkness a second, spent only by an Ambush (an Attack from Stealth), and the build "

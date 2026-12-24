@@ -73,7 +73,7 @@ def test_a_starved_build_holds_a_shot_for_the_mirage_and_the_row_says_what_unhel
     assert notes[0]["value"] == round(5 / (10 + 0.5 / 1.2), 2)
     assert f"{5 / 18:.0%}" in notes[0]["basis"] and "keep the Mana of one shot" in notes[0]["play"]
     _, notes, _ = deadeye((1 / 24, 1.2, "test"), free_shot="Bow Shot")
-    assert "Bow Shot costs no Mana" in notes[0]["play"] and "50%" in notes[0]["play"]
+    assert "Bow Shot costs no Mana" in notes[0]["play"] and "50%" in notes[0]["play"]  # (MISSING3: under a button cap)
     assert models.mirage_period(0.0, 1.0) == math.inf and models.mirage_period(2.0, 0.0) == 10.0
 
 

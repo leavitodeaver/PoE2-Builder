@@ -16,8 +16,8 @@ scratch/mechr56/persist_desc.py), with each one's reader in the tool today (chec
   - Blood Reservoir (LeechBearerActivePlayer: "Using this Skill violently expels the stored blood"; 1 s cast):
     r10_mechc2.blood_reservoir_model's presses.
 - Pressed, still not charged (named, an OVERCOUNT of the main's time, small): Grim Feast's Grim Resurrection (models'
-  grim_feast_revives says "its presses not charged"); Stone Ward (Titanrot Cataphract's granted skill: no model reads
-  its Guard, so nothing presses it: neither its effect nor its press counted; checked: git grep "Stone Ward|StoneWard"
+  grim_feast_revives says "its presses not charged"); Stone Ward (Titanrot Cataphract's granted skill: MISSING3's
+  missing3.stone_ward shows its part-time Guard as a row, in no defence floor, so its 0.3 s press isn't charged; checked: git grep "Stone Ward|StoneWard"
   over builder / engine/bridge.lua on mech-r1 4298f45f7: only the ledger's coverage line and unique_lines10's text).
   (Type / description checks below: scratch/mechr56/persist_desc.txt, every pair from the 1.0 overlay.)
 - Not buttons (checked by their types / descriptions): Blink and Black Powder Blitz (they REPLACE the dodge roll: the
