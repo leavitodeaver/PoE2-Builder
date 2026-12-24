@@ -17,7 +17,7 @@ from builder.search.assumptions import Assumptions
 from builder.search.state import Build as State
 
 DATA = Path(__file__).resolve().parents[1] / "data"
-BUILDS = [DATA / "game-27491293", DATA / "staging-game-27643583"]
+BUILDS = [DATA / "game-27491293", DATA / "game-27643583"]
 both = pytest.mark.parametrize("folder", BUILDS, ids=lambda p: p.name)
 
 

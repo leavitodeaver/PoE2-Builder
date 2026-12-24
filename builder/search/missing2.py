@@ -1,6 +1,6 @@
 """(MISSING2, 24 Dec 2026) Mechanics from scratch/manager/MISSING_LIST.md that nothing read: rows U4 to U7 and U10 to U15.
 
-Every number is the game's own (data/staging-game-27643583, patch 1.0.1; the same in data/game-27491293 unless a line says
+Every number is the game's own (data/game-27643583, patch 1.0.1; the same in data/game-27491293 unless a line says
 otherwise), named by its stat id so the next export can replace it in one place.
 
 U4, CHAYULA'S GRASP (Dreamer's Benediction's granted Spell; an UNDERCOUNT to 0 beside another main skill). The skill has
