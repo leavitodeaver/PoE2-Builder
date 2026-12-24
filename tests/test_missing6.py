@@ -1170,3 +1170,49 @@ def test_energy_shield_on_kill_is_income_where_something_dies():
     lone = recovery.Income()
     recovery.on_kill(lone, {"EnergyShieldOnKill": 20.0}, [], 0.0)
     assert lone.rates["EnergyShieldOnEventRecovery"] == 0.0
+
+
+# --- U106: Haemorrhage ruptures other skills' Bleeding ------------------------------------------------------------------------------
+def gore_build(row, best=100.0, stats=None):
+    groups = [{"index": 1, "gems": [{"name": "Haemorrhage"}]}, {"index": 2, "gems": [{"name": "Rake"}]}]
+    seen = {"Speed": 2.0, "HitChance": 100.0, "BleedChancePerHit": 0.0, "MainHand.PhysicalHitAverage": 1000.0, **(stats or {})}
+    return FakeBuild(stats={"SkillDPS": [{"name": "Best Bleed DPS", "dps": best, "count": 1}]}, groups=groups, answers={
+        "stats": seen, "groups": {"groups": groups}, "useRates": {"rates": [row] if row else []},
+        "activeSkills": {"skills": [{"name": "Haemorrhage", "levelStats": {
+            "apply_ruptured_bleeding_as_%_of_physical_damage_dealt": 200.0}}]},
+        "setRates": {"sets": [{"label": "Normal Strikes", "AverageDamage": 1000.0}, {"label": "Explosion", "AverageDamage": 500.0}]}})
+
+
+RAKE = {"index": 2, "name": "Rake", "triggered": True, "speed": 0.5, "HitChance": 100.0, "BleedChancePerHit": 100.0, "BleedDPS": 100.0,
+        "BleedDuration": 5.0}
+
+
+def test_haemorrhage_ruptures_another_skills_bleeding():
+    from builder.preview import rupture
+
+    main = models.Skill("Haemorrhage", group=1, attack=True)
+    mods, notes = rupture.rupture_model(gore_build(RAKE), main)
+    # 0.5 Bleeds a second of 5 s and 100 DPS: 1.5 of each 2.5 were lost; each is drained by one Hit (500 of up to 2,667 damage)
+    assert notes[0]["entry"] == rupture.RUPTURE_ENTRY and notes[0]["value"] == f"{150 + 0.5 * 500:,.1f} DPS"
+    assert len(mods) == 2
+    mods, notes = rupture.rupture_model(gore_build(None), main)
+    assert mods == [] and notes[0]["value"] == 0 and "can't cause Bleeding" in notes[0]["basis"]
+    assert rupture.rupture_model(gore_build(RAKE), models.Skill("Rake", group=2, attack=True)) == ([], [])
+
+
+def test_the_rupture_limit_and_the_gore_explosions_hold():
+    from builder.preview import rupture
+
+    assert rupture.rupture_limit(200.0) == rupture.rupture_limit(400.0) == rupture.rupture_limit(0.0) == rupture.LIMIT
+    assert rupture.rupture_limit(220.0) == rupture.rupture_limit(420.0) == pytest.approx(rupture.LIMIT + 0.2)
+    many = rupture.explosions_a_second(2.0, 0.5, 5.0, 10_000.0, 100.0)  # (a big Bleed: every Hit finds it)
+    assert many == 2.0 and rupture.explosions_a_second(2.0, 0.5, 5.0, 100.0, 100.0) == pytest.approx(0.5)
+    assert rupture.explosions_a_second(2.0, 0.0, 5.0, 100.0, 100.0) == 0.0
+
+
+@BOTH
+def test_haemorrhage_cannot_bleed_in_the_exports(export, game):
+    from builder.preview import rupture
+
+    export(game)
+    assert live_stats.value("HaemorrhagePlayer", rupture.RUPTURE_STAT, -1) in (200, 400)

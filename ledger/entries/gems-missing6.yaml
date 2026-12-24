@@ -302,3 +302,19 @@
     engine, tests and ledger here and on missing-1, -2, -3, items-30 and patch-101).
   sources: ["builder/search/missing6.py (ktash_souls, ktash_on_kill)", "CovenantOfKtashPlayer, game 27643583", "KeywordPopups SoulEaterMonster"]
   status: proposed
+- id: model-missing6-haemorrhage
+  title: "Haemorrhage: other skills' Bleeding Ruptured, and a gore explosion on each Hit against a Bleeding target"
+  kind: model
+  model: side_rupture
+  match: '^$'
+  stats: ["apply_ruptured_bleeding_as_%_of_physical_damage_dealt"]
+  skill: [Haemorrhage]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U106, an UNDERCOUNT to 0). Every Haemorrhage set carries cannot_cause_bleeding, so the older Rupture model (its own
+    Bleed) always read 0. Now: PoB's Best Bleed DPS x the Bleeds a second that would be lost to a stronger or newer one, up to the
+    Rupture limit (200% / 400% of the Hit's Physical damage, plus its alternate quality), and the Explosion set's damage on each Hit
+    that finds the target Bleeding. KeywordPopups Rupture: the total does not change, it is dealt over 0.1 s. LOW: every Bleed at the
+    strongest one's size; which skill's Bleed a Hit finds.
+  sources: ["builder/preview/rupture.py (side_rupture, explosions_a_second)", "HaemorrhagePlayer, games 27491293 and 27643583", "KeywordPopups Rupture"]
+  status: proposed
