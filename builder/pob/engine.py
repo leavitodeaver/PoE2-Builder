@@ -532,6 +532,9 @@ class PobEngine:
             from builder.search import wildwood10  # (R10 UNIQ10: Pragmatism's Wildwood Empowerment bonuses)
 
             self.lua.run(wildwood10.lua_call(rules), "rules10 wildwood")
+            from builder.search import affinity  # (ITEMS30: Pale Sovereign's Demand's Affinities)
+
+            self.lua.run(affinity.lua_call(rules), "rules10 affinities")
             self._rules10 = rules
 
     def call(self, method: str, **args: Any) -> Any:

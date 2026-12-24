@@ -20987,6 +20987,9 @@ class Assumptions:
         from builder.search import wildwood10  # (R10 UNIQ10: Pragmatism's Wildwood Empowerment, a row per charm bonus)
 
         notes = notes + wildwood10.notes(self.build, texts)
+        from builder.search import affinity  # (ITEMS30: Pale Sovereign's Demand, a row per Affinity)
+
+        notes = notes + affinity.notes(self.build, texts)
         notes += self.zero_use_ailments(mods)  # (MECH88: a 0-use skill's ailment out of PoB's "Best <ailment> DPS"; last)
         # the boss the numbers are scored against (MECH50: bridge resetConfig sets its resistances; bosses.py)
         from builder.search import bosses
