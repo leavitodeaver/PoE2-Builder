@@ -183,7 +183,12 @@ def free_carriers(build, groups: list[dict], main_index: int | None, carriers: t
 # bolt a main cast; Frost Bomb's exposure raises every hit), so a yes or no flipped each pass and no state was ever at
 # rest (POE2T37106: Fireball + an Orb, 227 / 248 an Orb about the main's worth; POE2T37108: with Frost Bomb a cycle of
 # three, 13 / 58 / 65 DPS). In part, the passes meet at the split whose worths give that split; near a tie either order
-# deals about the same, so little is lost.
+# deals about the same, so little is lost: for ONE press near the tie at most 1/16 of the damage the Mana buys. Several near it
+# lose more, each taking its own part (AUDIT111's A67-573, the worst of 60,000 random cases each: two 11%, three 15%, four
+# 17%; an UNDERCOUNT). (AUDIT110's A67-550, an UNDERCOUNT)
+# The part is of the POOL (the press goes first for that part of the time, the main skill for the rest), not of the press's
+# own uses: on a pool too small for either, a fifth of an Orb's uses was most of the Mana (Fireball + an Orb at 90% less
+# regeneration, the Orb worth 0.72 of the Fireball a Mana: 17% under the Fireball paid first).
 PAY_ORDER = os.environ.get("POE2_SIDE_YIELDS_MAIN", "1") != "0"
 POOL_FIT = "poolFit"  # (the useRates row's key: the share of its uses the pools pay, read by models.press_model)
 # (ROLES18, A67-545's class) the main row's POOL_FIT: the share of its uses its own pools pay (assumptions.charged_use_cut),
@@ -224,8 +229,8 @@ class Paid:
 
 
 def first_share(worth: float, bar: float) -> float:
-    """The share of a press's uses paid before the main skill (NEAR A TIE's note): `worth` its damage per Mana, `bar` the
-    main's."""
+    """The share of the pool a press is paid from before the main skill (NEAR A TIE's note): `worth` its damage per Mana,
+    `bar` the main's."""
     return min(max(worth / bar - 0.5, 0.0), 1.0) if 0 < bar < math.inf else 0.0
 
 
@@ -260,10 +265,10 @@ def pay_order(income: float, main_spend: float, main_damage: float, claims: list
         paid.fits[i] += got
         return got * claims[i].spend
 
-    for i in best:
+    for i in best:  # (A67-550: `early` of what the pool pays it when it goes first)
         paid.fits[i], early = 0.0, first_share(worth[i], bar)
         paid.later[i] = 1.0 - early
-        paid.first += take(i, early, left - paid.first)
+        paid.first += take(i, early * min(max(left - paid.first, 0.0) / claims[i].spend, 1.0), left - paid.first)
     paid.beside = [i for i in best if claims[i].required and paid.later[i] > 0]
     after = income + max(start, 0.0) - paid.first - main_spend - sum(claims[i].spend * paid.later[i] for i in paid.beside)
     for i in (i for i in best if not claims[i].required):

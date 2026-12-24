@@ -260,7 +260,7 @@ def side_spell_casts(build: Any, main: Any) -> tuple[float, str]:
                     spells.setdefault(group["index"], gem["name"])
         rows = build.call("useRates", indices=sorted(spells))["rates"] if spells else []
         choices = models.press_choices(build)
-        found = [(spells.get(r.get("index")) or r.get("name"), models.press_use_rate(r, models.press_choice(r, choices))[0])
+        found = [(spells.get(r.get("index")) or r.get("name"), models.granted_use_rate(r, choices)[0])
                  for r in rows if not r.get("triggered")]
     except Exception:  # noqa: BLE001 (a stand-in build: the main skill's casts alone)
         return 0.0, ""

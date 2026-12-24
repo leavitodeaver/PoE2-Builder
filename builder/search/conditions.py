@@ -1761,8 +1761,11 @@ def glory_rows(build, main) -> list[dict]:
     out = _glory_lingering(build, found, out)  # (MECHR63: the Archon tornadoes' and the Sandblast disk's hits)
     if feed and feed[0] in attacks:  # (MECHC55: the Combo builder's Strikes replace its own row)
         base = next((r for r in out if r.get("name") == feed[0]), {})
-        out = [r for r in out if r.get("name") != feed[0]] + [{**base, "name": feed[0], "hits": number(feed[1]),
-                                                                "how": feed[2], "attack": True}]
+        # (ROLES18, A67-566, an UNDERCOUNT) but a Glory skill's own row holds its presses' hits already (Sandblast's Sand
+        # Disk's), at the uses the player's time grants it
+        if not (feed[0] in (getattr(build, "glory_pays", None) or {}) and number(base.get("hits")) >= number(feed[1])):
+            out = [r for r in out if r.get("name") != feed[0]] + [{**base, "name": feed[0], "hits": number(feed[1]),
+                                                                   "how": feed[2], "attack": True}]
     return out
 
 

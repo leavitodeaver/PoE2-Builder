@@ -93,7 +93,7 @@ def test_a_skill_paying_mana_and_life_is_one_claim(monkeypatch):
 
 
 def test_a_combo_builders_strikes_share_the_mains_pace(monkeypatch):
-    rig = build_of([], monkeypatch, main_dps=800.0, whole=(1, "Armour Breaker", {"index": 9, "name": "Armour Breaker"}, 0.5))
+    rig = build_of([], monkeypatch, main_dps=800.0, whole=(1, "Armour Breaker", {"index": 9, "name": "Armour Breaker", "speed": 1.0}, 0.5))
     taken, beside, how = Assumptions.divinity_presses(rig, MAIN, [])(100.0, 80.0)
     assert taken == 0.0 and beside == pytest.approx(19.0) and "Strikes for your Combo" in how
 

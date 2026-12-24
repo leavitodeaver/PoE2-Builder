@@ -3283,7 +3283,8 @@ def test_a_side_orb_of_storms_gets_its_cast_near_it_row_on_a_real_build(engine):
     assert build.objective.full or main_only is None  # (a main-skill score holds no Orb: no row)
     build.objective.base_full = True  # (scored on Full DPS, as a request with a side skill is)
     build.refresh()  # (its stats now carry SkillDPS, which press_scales rescale)
-    search.settle()
+    # (ROLES18: at rest first; where Mana is short the pay order takes a few settles, POE2T37503 read 30.95 on the way to 30.75)
+    play_guide.settle_to_rest(search)
     note = next((n for n in search.assumptions.active if n.get("label") == play_guide.ORB_NOTE_LABEL), None)
     print("PROBE orb note", note)
     assert note is not None and play_guide.ORB_NEAR_WORDS in note["basis"]
@@ -3297,8 +3298,7 @@ def test_a_side_orb_of_storms_gets_its_cast_near_it_row_on_a_real_build(engine):
     assert build.objective.dps(build.stats) == pytest.approx(headline)  # (put back)
     starved = headline - row["dps_without"]
     pay_mana(search)
-    search.settle()
-    headline = build.objective.dps(build.stats)
+    headline = play_guide.settle_to_rest(search)
     row = play_guide.orb_near_row(search, headline)
     print("PROBE orb row, every cast paid", row)
     assert row is not None and 0 < row["dps_without"] < headline and headline - row["dps_without"] > starved

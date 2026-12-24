@@ -417,7 +417,7 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
     read as a skill the search added). `primed` (primed_uptimes): an entry whose damage another skill's priming lifts takes, for `main`,
     the part main primes (primed_weight) where that is more than its own weight."""
     from builder.search.models import entry_count, number, press_key
-    from builder.search.objective import busy_back, main_dps
+    from builder.search.objective import busy_back, main_dps, pooled_dot_change
 
     main_gems = list(main_gems)
     rows: list[dict] = []
@@ -431,6 +431,7 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
                 continue
             dps = number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses.get(
                 press_key(name, e.get("source")), 1.0) - busy_back(objective, e)  # (MECHR50 row 1: dps()'s busy)
+            dps += pooled_dot_change(objective, stats, e)  # (ROLES18: a held skill's plain DoT, as dps() takes it off)
             w, why = weight_of(main, weights, name, source, main_gems)
             for p in primed or ():  # (MAINRULE4 row 1: a primed ailment uptime / stance on this entry)
                 if name == p.get("entry") and (not p.get("source") or source == p.get("source")):

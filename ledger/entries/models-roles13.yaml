@@ -30,9 +30,11 @@
   notes: >-
     Bloodforged wand / staff prefix (ConquerorsGrantsTriggerAcceleratedGrowthOnDrench1). The game's
     TriggeredAcceleratedGrowthOnDrenchPlayer is the tier-2 plant (TriggeredExplosiveGrowthPlayerTwo's numbers exactly:
-    x1.5 effectiveness, 2.5 m, 3 s delay), no Cooldown. Added by data10_patch, granted by the bridge. One flower a
+    x1.5 effectiveness, 2.5 m, 3 s delay), no Cooldown; from patch 1.0.1 the tier-1 plant
+    (TriggeredExplosiveGrowthPlayer's: x1, 1.8 m, 1.2 s; the 1.0.1 notes and game 27643583's stat set agree), chosen by the
+    build of the data in use. Added by data10_patch, granted by the bridge. One flower a
     Drench the build makes on the boss: each Thunderstorm use, each Tasalio's Charge use that finds the boss Frozen (its
-    explosion Drenches on consuming a Freeze); x the boss still inside 2.5 m 3 s later. Drench sources searched by meaning
+    explosion Drenches on consuming a Freeze); x the boss still inside it when it explodes. Drench sources searched by meaning
     (KeywordPopups Drenched; every drench / wet stat id over stat sets, Mods, PassiveSkills, ActiveSkills, SoulCores:
     scratch/roles13/drench.py): Thunderstorm, Tasalio's Charge, Hydrosphere (not in PoB's 1.0 data); no item, passive
     or soul core mod Drenches (poe2db not checked). Whether a refresh of a Drenched boss triggers again is UNVERIFIED: one

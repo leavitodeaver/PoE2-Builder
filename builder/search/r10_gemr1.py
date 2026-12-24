@@ -700,7 +700,9 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
     for name in dict.fromkeys(side):
         if name in barred_set:
             continue
-        if feed and feed[0] == name and number(feed[1]) > 0:
+        # (ROLES18, A67-566: a builder that needs Glory is read at its own presses, below; its feed holds a Sand Disk's hits)
+        if (feed and feed[0] == name and number(feed[1]) > 0
+                and name not in (getattr(build, "glory_pays", None) or {})):
             # (GEMR44) one of its Strikes at the anvil builds no Combo (KeywordPopups Combo: "when you Strike Enemies"):
             # the main's next use comes one Strike later, so it costs the main's damage in that time
             hitters.append(AnvilHitter(name, number(feed[1]), True, area(name), combo_strike_loss(
@@ -6835,7 +6837,8 @@ BF_BURIED_ID = "TriggeredBuriedBladeFromFrenzyChargePlayer"
 #   a drenched debuff": not in PoB's 1.0 data, so no build here holds it); no item / passive / soul core mod Drenches
 #   (poe2db not checked). Whether a re-Drench of a Drenched boss triggers it again is UNVERIFIED (no Cooldown in the
 #   data): one a use is the headline (LOW); a storm's every refresh would be far more. Each flower explodes 3 s later
-#   in 2.5 m: the boss still there (bosses.still_there, as Malignant Growth's).
+#   in 2.5 m, from patch 1.0.1 1.2 s later in 1.8 m (bf_growth_plant: the game's own numbers for it on the live build):
+#   the boss still there (bosses.still_there, as Malignant Growth's).
 # - Crater ("Spend an Endurance Charge if able when you Slam to Trigger Crater"): the main's Slams a second (its uses
 #   at its share of the fight when it is a Slam; side Slams not read, an UNDERCOUNT), each spending an Endurance Charge
 #   if one is held: the Endurance Charges that reach it (conditions.charges_reaching; it joins the charge model's
@@ -6850,8 +6853,19 @@ BF_DISCHARGE_COOLDOWN = 1.0  # (GrantedEffectsPerLevel: Cooldown 1000, StoredUse
 BF_CRATER_CONSUMER = "Crater (Bloodforged)"
 BF_CRATER_LINE = re.compile(r"^Spend an Endurance Charge if able when you Slam to Trigger Crater$", re.I)
 BF_CRATER_FISSURES, BF_CRATER_FISSURES_ROW = 3.0, 2.0  # (support_fissure_on_landing_create_X_fissures_on_impact 3)
-BF_GROWTH_RADIUS, BF_GROWTH_DELAY = 2.5, 3.0  # (radius 25, support_explosive_growth_explosion_delay_X_ms 3000)
+BF_GROWTH_RADIUS, BF_GROWTH_DELAY = 2.5, 3.0  # (1.0.0's; bf_growth_plant reads the live build's)
 BF_DRENCH_SKILLS = ("Thunderstorm", "Tasalio's Charge")
+
+
+def bf_growth_plant() -> tuple[float, float]:
+    """(ROLES18, PATCH101's find; an OVERCOUNT from patch 1.0.1's data on) (metres, seconds) of the item-granted Accelerated
+    Growth's explosion, from its own stat set in the live build's files: 2.5 m and 3 s on 1.0.0's (Malignant Growth's, the
+    bug), 1.8 m and 1.2 s from 1.0.1 (the notes: "Fixed a bug where the Accelerated Growth skill granted by modifiers was
+    using the stats granted by the Malignant Growth skill instead"). Its damage: engine/data10_patch.lua, by the same build."""
+    from builder.search import live_stats
+
+    return (live_stats.value(BF_GROWTH_ID, "active_skill_base_area_of_effect_radius", BF_GROWTH_RADIUS * 10) / 10,
+            live_stats.value(BF_GROWTH_ID, "support_explosive_growth_explosion_delay_X_ms", BF_GROWTH_DELAY * 1000) / 1000)
 
 
 def bf_slams(name: str | None, types, stats: dict) -> tuple[float, str]:
@@ -7172,15 +7186,16 @@ def bloodforged_triggers(build, main, stats: dict, primers=None) -> tuple[float,
             drenches, drench_how, every_use = bf_drenches(build, main, stats)
             boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
                     or bosses.DEFAULT, bosses.HELD_INPUT: getattr(build, "boss_held", None)}
-            there, there_how = bosses.still_there(boss, BF_GROWTH_RADIUS, BF_GROWTH_DELAY) if drenches > 0 else (0.0, "")
+            radius, delay = bf_growth_plant()
+            there, there_how = bosses.still_there(boss, radius, delay) if drenches > 0 else (0.0, "")
             rate = drenches * there
             dps = rate * hit
             basis = (f"one flower a Drench: {drenches:.3f}/s ({drench_how}) x {there:.0%} with the boss still inside "
-                     f"its {BF_GROWTH_RADIUS:g} m when it explodes {BF_GROWTH_DELAY:g} s later ({there_how or 'none'}) x "
+                     f"its {radius:g} m when it explodes {delay:g} s later ({there_how or 'none'}) x "
                      f"{hit:,.1f} an explosion (PoB's). Whether re-Drenching a Drenched boss triggers it again is "
                      f"UNVERIFIED (LOW): row, every use's Drench: +{every_use * there * hit:,.1f} DPS")
             play = ("Drench the boss (Thunderstorm on it, or Tasalio's Charge into a Frozen boss): each Drench grows a "
-                    "flower that explodes 3 s later (without a Drench: none)")
+                    f"flower that explodes {delay:g} s later (without a Drench: none)")
         elif sid == BF_CRATER_ID:  # (ROLES13)
             slams, slam_how = bf_slams(main.name if main is not None else None, bf_main_types(build, main), stats)
             spent, crater_how = conditions.charges_reaching(build, "Endurance", BF_CRATER_CONSUMER)
