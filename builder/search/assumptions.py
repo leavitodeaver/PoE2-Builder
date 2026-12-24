@@ -4053,28 +4053,32 @@ def companion_routed(build: Build, wanted: list[tuple], boss: str | None = None)
     land on you, the damage each such use moves from you to its Life)}: PoB's CompanionAllyDamageMitigation of your
     landed hit after your mitigation (each type's {Type}TakenHit at the boss's type shares, x Deflection's expected
     share: objective.boss_taken's), split evenly over the Companion copies. {} with the switch off, no such share, or no
-    Companion among `wanted`."""
+    Companion among `wanted`. (MISSING7 6) The Spectres' share (SpectreAllyDamageMitigation: "N% of Damage from Hits is
+    taken from your Spectres' Life before you") the same way over the Spectre copies."""
     from builder.search import boss_hits, objective
     if not models.COMPANION_ROUTED or not wanted:
         return {}
     hit = build.call("stats", fields=list(dict.fromkeys([*objective.RECOVERY_INPUTS, "CompanionAllyDamageMitigation",
-                                                         "DeflectChance", "DeflectEffect", "enemySkillTime"])))
+                                                         "SpectreAllyDamageMitigation", "DeflectChance", "DeflectEffect",
+                                                         "enemySkillTime"])))
     if boss:
         hit = {**hit, "_boss": boss}  # (the request's boss: its type shares and unavoidable hits)
-    share = models.number(hit.get("CompanionAllyDamageMitigation")) / 100
-    if share <= 0:
+    companion, spectre = (models.number(hit.get(f"{who}AllyDamageMitigation")) / 100 for who in ("Companion", "Spectre"))
+    if companion <= 0 and spectre <= 0:
         return {}
     names = {str(r.get("name")) for r in build.call("activeSkills")["skills"] if r.get("companion")}
-    mine = [k for k in wanted if k[0] in names]
-    if not mine:
+    pools = [(share, mine) for share, mine in (
+        (companion, [k for k in wanted if k[0] in names]),
+        (spectre, [k for k in wanted if str(k[0]).startswith(models.SPECTRE_NAME)])) if share > 0 and mine]
+    if not pools:
         return {}
     _, _, deflect = objective.boss_taken(hit)
     weights = boss_hits.taken_weights(hit)  # (MECHD33: "taken as" by its source type)
     landed_hit = sum(max(models.number(hit.get(f"{t}TakenHit")), 0.0) * weights[t]
                      for t in objective.RECOVERY_DAMAGE_TYPES) * deflect
     land = boss_hits.land_share(hit)
-    each = share * landed_hit / len(mine)
-    return {k: (land, each) for k in mine} if land > 0 and each > 0 else {}
+    return ({k: (land, share * landed_hit / len(mine)) for share, mine in pools for k in mine}
+            if land > 0 and landed_hit > 0 else {})
 
 
 def life_leech_running(build: Build, texts: list[str]) -> tuple[float, str]:
@@ -12925,6 +12929,10 @@ class Assumptions:
                                    banner_rates=lambda: banner_place_rate(build, name))  # (GAP4: Reinforced Rallying)
         # (R10 MAP2: on a mapping build the map packs at the build's clear, packs.on_you_view; the MoM readers keep seen)
         seen_map = packs_mod.on_you_view(build, seen)
+        m7_mods, m7_savage, m7_notes = missing7.savage_taken_model(  # (MISSING7 5: the Savage Hit penalty)
+            texts, seen_map, getattr(self, "ledger_switch", {}).get(missing7.SAVAGE_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.SAVAGE_FLOOR_KEY: m7_savage}
         on_you = boss_hits.boss_ailments_on_you(seen_map, bool(config_in.get("conditionShocked")
                                                                or config_in.get("conditionOnShockedGround")), texts,
                                                 removals)
@@ -13492,6 +13500,14 @@ class Assumptions:
             hand_notes = hand_notes + [target["note"]]
         jiquani_mods, jiquani_notes = models.jiquani_model([e["text"] for e in source_lines])  # (MECHC9, A12-2)
         hand_mods, hand_notes = hand_mods + jiquani_mods, hand_notes + jiquani_notes
+        m7_mods, m7_notes = missing7.valued_exposure_model(  # (MISSING7 7: from the conditions, a round behind)
+            [e["text"] for e in source_lines], getattr(build, "valued_exposure_up", None), forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        if missing7.moves_only(e["text"] for e in source_lines):  # (MISSING7 3: missing7._MOVE_OTHERS_OFF)
+            m7_mods, m7_notes = missing7.movement_only_model(
+                [e["text"] for e in source_lines], build.call("stats", fields=["Evasion", "Spirit", "MovementSpeedMod"]),
+                forbidden)
+            hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         unbound_mods, unbound_notes = models.unbound_model([e["text"] for e in source_lines])  # (MECHC10)
         hand_mods, hand_notes = hand_mods + unbound_mods, hand_notes + unbound_notes
         main_types = set(skill_types_of(build.ctx, name)) if name else set()  # (SEARCH40: skill_types)
@@ -16410,7 +16426,7 @@ class Assumptions:
         build.consume_gains = consume_gains
         build.power_remnants, power_notes = self.power_remnants(texts)  # (ITEMS13: Powertread, the charge model's reader)
         hand_notes = hand_notes + power_notes
-        self.soul_mantle_part_time = 0.0
+        self.soul_mantle_part_time, m7_curse_texts, m7_deaths = 0.0, texts, 0.0
         if any(recovery_mod.SOUL_MANTLE.match(t.strip()) for t in texts):
             # (MECHC38, R31-2: Soul Mantle's curses at your totems' deaths; the floors read them in full. MECHC41: the
             # shared rate, totem_deaths (MECHB39): every totem skill's totems over their own durations, re-placed as
@@ -16426,6 +16442,12 @@ class Assumptions:
                 texts + r17_lines, deaths, deaths_how,
                 full=getattr(self, "ledger_switch", {}).get(recovery_mod.SOUL_MANTLE_FLOOR_KEY, True) is False)
             hand_mods, hand_notes = hand_mods + soul_mods, hand_notes + soul_rows
+            m7_curse_texts, m7_deaths = texts + r17_lines, deaths
+        m7_mods, m7_cursed, m7_notes = missing7.while_cursed_model(  # (MISSING7 5: "while Cursed" penalties)
+            m7_curse_texts, m7_deaths, bool(reflected_how),
+            getattr(self, "ledger_switch", {}).get(missing7.CURSED_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.CURSED_FLOOR_KEY: m7_cursed}
         if main is not None and group and main.name == models.SHIELD_WALL:  # (GEM20: shattered by Slams, more damage)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             own, own_how = self.wall_shatters(group["index"])
@@ -21028,6 +21050,9 @@ class Assumptions:
                 self.ledger_shares[name] = round(100 * share)
         if getattr(self, "soul_mantle_part_time", 0.0) > 0:  # (MECHC38: Soul Mantle's curses, as the Shock below)
             self.ledger_part_time[recovery_mod.SOUL_MANTLE_FLOOR_KEY] = self.soul_mantle_part_time
+        for m7_key in missing7.PART_TIME_HARMS:  # (MISSING7 5: penalties up part of the fight, whole in the floors)
+            if (m7_up := (getattr(self, "m7_part_time", None) or {}).get(m7_key, 0.0)) > 0:
+                self.ledger_part_time[m7_key] = m7_up
         if getattr(self, "boss_shock_part_time", 0.0) > 0:  # (MECHC38: after the loop above, which isn't for it)
             from builder.search import boss_hits
 
@@ -22503,20 +22528,10 @@ class Assumptions:
                 f"grant's mean {amount:,.0f} (MEDIUM); ROW, Heavy Stuns alone: {alone[0]:,.0f} Guard up {alone[1]:.0%}",
                 False, expiry))
         if m := next((m for t in stripped if (m := recovery.SAVAGE_GUARD.match(t))), None):
-            seen = {**stats, "_boss": boss}
-            name = boss_hits.boss_name(seen)
-            every = number(seen.get("enemySkillTime")) or 0.7
-            land = boss_hits.land_share(seen) / every
-            shares = boss_hits.type_shares(name)
-            savage = {t: share for t, share in shares.items()
-                      if share > 0 and number(stats.get(f"{t}TakenHit")) >= recovery.SAVAGE_SHARE * life}
-            rate = land * sum(savage.values())
+            chance, every, savage_how = missing7.savage_hit_chance({**stats, "_boss": boss}, life)  # (MISSING7 5: shared)
             out.append(recovery.event_guard(
-                "Savage Hits taken", float(m.group(1)) / 100 * life, rate, float(m.group(2)), texts, guard_pool,
-                f"{name}'s {land:.2f} landed hits/s, those of a type whose hit after your mitigation removes 15%+ of "
-                f"your {life:,.0f} maximum Life (KeywordPopups SavageHit): "
-                + (", ".join(f"{t} {v:.0%}" for t, v in savage.items()) or "none") + f"; {m.group(1)}% of maximum Life",
-                False, expiry))
+                "Savage Hits taken", float(m.group(1)) / 100 * life, chance / every, float(m.group(2)), texts, guard_pool,
+                savage_how + f"; {m.group(1)}% of maximum Life", False, expiry))
         if m := next((m for t in stripped if (m := recovery.DRINKER_GUARD.match(t) or
                                               r10_models10.DRINKER_GUARD_10.match(t))), None):  # (R10 MODEL10: 1.0 form)
             option = (getattr(build, "equipped", {}) or {}).get("Flask 1")

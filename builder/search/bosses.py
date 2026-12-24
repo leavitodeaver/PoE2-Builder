@@ -841,8 +841,8 @@ def pin_stops_actions(stats: dict) -> bool:
 # base_stun_duration_+%: "Stun" links the generic keyword, which KeywordPopups Stun says covers both kinds) and "N% chance
 # to double Stun Duration" lengthen the monster's 0.5 s Light Stun (Monster.ot): 0.5 x (1 + inc) x (1 + chance). No
 # player stat names a Light-only or Heavy-only duration (checked by R77: Stats ids with stun_duration / light_stun).
-# PoB's own enemy stun duration starts from PoE1's 0.35 s (CalcOffence 5825): not used. A weapon's local line is taken
-# as the build's (LOW).
+# PoB's own enemy stun duration starts from PoE1's 0.35 s (CalcOffence 5825): not used. A weapon's local line ("N%
+# increased Stun Duration", no "on Enemies") counts for the skill that strikes with it (MISSING7 4, an OVERCOUNT before).
 # (MECHD11; the manager's ruling (a), 1 Dec ~13:13, R77's lean MEDIUM-LOW, the same rule as the Light Stuns) the same
 # lines lengthen the boss's HEAVY Stun too: heavy_stun_seconds = the boss's own Heavy Stun (BossBase.ot 4 s; Olroth
 # 6.07 s) x the same scale. models.heavy_stun_rate's cycle (the stun + the refill) and heavy_stunned_share /
@@ -853,9 +853,13 @@ STUN_DOUBLE_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance to double Stun Duration
 
 def stun_duration_scale(stats: dict) -> tuple[float, float, float]:
     """(x the boss's stun lengths, increased %, chance % to double) from the build's Stun Duration lines (above)."""
+    from builder.search import missing7
+
     inc, double = 0.0, 0.0
     for text in stats.get("_texts") or ():
         text = str(text).strip()
+        if missing7.weapon_stun_line_off(text, stats):  # (MISSING7 4: a weapon's own line, another skill's hits)
+            continue
         if m := STUN_DURATION_LINE.match(text):
             inc += float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
         elif m := STUN_DOUBLE_LINE.match(text):

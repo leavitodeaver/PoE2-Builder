@@ -104,3 +104,124 @@ def test_no_stun_bar_from_blocks_that_cannot_happen():
 
     share, how, _ = support10.stun_buildup_share(None, {"_texts": SAFFELL, "_skills": []})
     assert share == 0.0 and "Cannot Block" in how
+
+
+# --- 3. Movement Speed set by one item alone --------------------------------------------------------------------------
+
+ALONE = "Other Modifiers to Movement Speed except for Sprinting do not apply"
+QUEEN = "Increases Movement Speed by 25%, plus 1% per 600 Evasion Rating, up to a maximum of 75%"
+GAZE = "1% increased Movement Speed per 15 Spirit, up to a maximum of 40%"
+
+
+def test_movement_speed_is_the_items_own_number():
+    stats = {"Evasion": 6100.0, "Spirit": 137.0, "MovementSpeedMod": 1.65}
+    mods, notes = m7.movement_only_model([QUEEN, ALONE], stats)
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("MovementSpeed", "OVERRIDE", 1.35)]
+    assert notes[0]["value"] == "+35%" and "x1.65" in notes[0]["basis"]  # (25 + floor(6100 / 600))
+    assert m7.movement_only_model([QUEEN, ALONE], {"Evasion": 90000})[1][0]["value"] == "+75%"
+    assert m7.movement_only_model([GAZE, ALONE], stats)[1][0]["value"] == "+9%"  # (floor(137 / 15))
+    assert m7.movement_only_model([GAZE, QUEEN, ALONE], stats)[1][0]["value"] == "+35%"  # (both: the higher)
+    # the bonus without the "do not apply" half is PoB's own business
+    assert m7.movement_only_model([GAZE], stats) == ([], [])
+    # the half alone, its bonus unknown: PoB's number stands, and the note says so
+    mods, notes = m7.movement_only_model([ALONE], stats)
+    assert mods == [] and notes[0]["value"] == "not read"
+    assert m7.movement_only_model([QUEEN, ALONE], stats, {m7.MOVE_ONLY_ENTRY}) == ([], [])
+
+
+def test_the_ledger_names_the_movement_reader():
+    for text in (ALONE, QUEEN, GAZE):
+        assert ledger.model_entry(text).id == m7.MOVE_ONLY_ENTRY, text
+
+
+# --- 4. a weapon's own Stun Duration ----------------------------------------------------------------------------------
+
+
+def test_a_weapons_stun_duration_is_for_its_own_attacks():
+    from builder.search import bosses
+
+    lines = ["30% increased Stun Duration", "20% increased Stun Duration on Enemies", "50% chance to double Stun Duration"]
+    own = {"_texts": lines, "_main_types": {"Attack", "Melee"}}
+    assert bosses.stun_duration_scale(own) == (pytest.approx(1.5 * 1.5), 50.0, 50.0)
+    for types in ({"Spell"}, {"Attack", "NonWeaponAttack"}):  # (a Spell, a shield's own strike)
+        assert bosses.stun_duration_scale({**own, "_main_types": types}) == (pytest.approx(1.2 * 1.5), 20.0, 50.0)
+    # no types given: PoB's fields tell a weapon's hits from a Spell's; neither: counted as before
+    assert bosses.stun_duration_scale({"_texts": lines, "FireCritAverage": 900.0})[1] == 20.0
+    assert bosses.stun_duration_scale({"_texts": lines, "FireCritAverage": 900.0, "MainHand.FireCritAverage": 900.0})[1] == 50.0
+    assert bosses.stun_duration_scale({"_texts": lines})[1] == 50.0
+
+
+# --- 5. penalties whose condition PoB can't fill ----------------------------------------------------------------------
+
+WRAP = "20% more damage taken while Cursed"
+MANTLE = "Inflicts a random Curse on you when your Totems die, ignoring Curse limit"
+
+
+def test_while_cursed_lines_follow_soul_mantles_curses():
+    mods, part, notes = m7.while_cursed_model([WRAP, MANTLE], 0.1, reflected=False)
+    share = 1 - math.exp(-0.1 * 6)  # (a curse every 10 s, 6 s each)
+    assert part == pytest.approx(share)
+    assert [(m["name"], m["type"]) for m in mods] == [("DamageTaken", "MORE")]
+    assert mods[0]["value"] == pytest.approx(20 * share, rel=1e-3)
+    assert m7.while_cursed_model([WRAP, MANTLE], 0.1, False, full=True)[0][0]["value"] == 20.0  # (the floors: whole)
+    # the build's own curses reflected: PoB counts the line itself; nothing that curses you: 0, said
+    assert m7.while_cursed_model([WRAP, MANTLE], 0.1, reflected=True) == ([], 0.0, [])
+    mods, part, notes = m7.while_cursed_model([WRAP], 0.0, reflected=False)
+    assert mods == [] and part == 0.0 and "nothing in the build Curses you" in notes[0]["basis"]
+    assert m7.while_cursed_model([WRAP, MANTLE, "You are Immune to Curses"], 0.1, False)[0] == []
+    # a movement line: a gain is left out of the floors, a loss whole in them
+    gain, loss = "30% increased Movement Speed while Cursed", "4% reduced Movement Speed while Cursed"
+    assert m7.while_cursed_model([gain, MANTLE], 0.1, False, full=True)[0] == []
+    assert m7.while_cursed_model([loss, MANTLE], 0.1, False, full=True)[0][0]["value"] == -4.0
+
+
+SAVAGE = "10% increased Damage taken if you've taken a Savage Hit Recently"
+
+
+def test_the_savage_hit_penalty_follows_the_bosss_big_hits(monkeypatch):
+    from builder.search import boss_hits
+
+    monkeypatch.setattr(boss_hits, "boss_name", lambda stats: "a boss")
+    monkeypatch.setattr(boss_hits, "land_share", lambda stats: 0.5)
+    monkeypatch.setattr(boss_hits, "type_shares", lambda name=None: {"Fire": 0.4, "Physical": 0.6})
+    stats = {"Life": 1000.0, "FireTakenHit": 150.0, "PhysicalTakenHit": 149.0, "enemySkillTime": 2.0}
+    assert m7.savage_hit_chance(stats, 1000.0)[:2] == (pytest.approx(0.2), 2.0)  # (half land, 4 in 10 are Fire)
+    mods, part, _ = m7.savage_taken_model([SAVAGE], stats)
+    assert part == pytest.approx(1 - 0.8 ** 2) and mods[0]["value"] == pytest.approx(3.6)
+    assert m7.savage_taken_model([SAVAGE], stats, full=True)[0][0]["value"] == 10.0
+    # tanky enough that no hit is Savage: 0
+    assert m7.savage_taken_model([SAVAGE], {**stats, "Life": 5000.0})[:2] == ([], 0.0)
+    assert m7.savage_taken_model(["10% increased Damage"], stats) == ([], 0.0, [])
+
+
+def test_the_ledger_names_the_penalty_readers():
+    assert ledger.model_entry(WRAP).id == m7.SELF_CURSED_ENTRY
+    assert ledger.model_entry(SAVAGE).id == m7.SAVAGE_TAKEN_ENTRY
+
+
+# --- 7. an item's own Exposure on Hit ---------------------------------------------------------------------------------
+
+ICE = "Inflict Elemental Exposure on Hit, lowering Total Elemental Resistances by 30%"
+
+
+def test_the_items_exposure_lasts_four_seconds_after_a_hit(monkeypatch):
+    from builder.search import conditions, models
+
+    monkeypatch.setattr(models, "at_main_share", lambda stats: stats)
+    monkeypatch.setattr(models, "hits_per_second", lambda stats: stats["hits"])
+    monkeypatch.setattr(conditions, "spread_up", lambda up, *a, **k: up)
+    slow = m7.valued_exposure_shares([ICE, "10% increased Damage"], {"hits": 0.1})
+    assert set(slow) == {ICE} and slow[ICE][0] == pytest.approx(0.4)
+    mods, notes = m7.valued_exposure_model([ICE], slow)
+    # PoB: floor(30 x half on a Unique) = 15 all fight; up 40%: 9 comes back on each element
+    assert [(m["name"], m["value"], m["enemy"]) for m in mods] == [
+        (f"{e}Resist", pytest.approx(9.0), True) for e in ("Fire", "Cold", "Lightning")]
+    assert notes[0]["value"] == "40% of the fight"
+    # a player who never hits: all of it; one who hits often enough: PoB's reading stands
+    assert m7.valued_exposure_model([ICE], m7.valued_exposure_shares([ICE], {"hits": 0.0}))[0][0]["value"] == 15.0
+    assert m7.valued_exposure_model([ICE], m7.valued_exposure_shares([ICE], {"hits": 2.0})) == ([], [])
+    assert m7.valued_exposure_model([ICE], None) == ([], [])  # (not read yet)
+
+
+def test_the_ledger_names_the_exposure_reader():
+    assert ledger.model_entry(ICE).id == m7.VALUED_EXPOSURE_ENTRY

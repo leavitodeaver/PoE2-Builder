@@ -166,3 +166,258 @@ def raised_block_share(main, presses: dict | None, texts: Iterable[str] = ()) ->
         return 1.0
     tap = (presses or {}).get(models.RAISE_SHIELD)
     return min(1.0, number(tap[0]) * recovery.RAISED_TAP_SECONDS) if tap else 0.0
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 3. "Other Modifiers to Movement Speed except for Sprinting do not apply" (an OVERCOUNT: PoB reads neither the line nor
+# Queen of the Forest's own bonus, so every boots prefix, Quicksilver-like buff and tree line still counted). Two carriers
+# (checked: every Stats id of game 27643583 holding movement_speed_is_only, their Mods in everything.tsv):
+# - Queen of the Forest (movement_speed_is_only_base_+1%_per_x_evasion_rating): "Increases Movement Speed by 25%, plus 1%
+#   per 600 Evasion Rating, up to a maximum of 75%" (500 / 800 on old copies);
+# - Amanamu's Gaze in boots (abyss_socketable_movement_speed_is_only_base_+%_per_15_spirit_up_to_+40%): "1% increased
+#   Movement Speed per 15 Spirit, up to a maximum of 40%" (PoB reads this half, on top of everything else).
+# Now PoB's whole Movement Speed is that number (its OVERRIDE, CalcDefence 1926), from the build's own Evasion Rating or
+# Spirit. Everything that walks (dodges, repositioning, the walk-while-attacking skills) reads PoB's Movement Speed.
+# Caveats checked: Action Speed (Chill, Slows' action part, Tailwind's action speed) still multiplies it (PoB's Effective
+# MovementSpeedMod: not a Movement Speed modifier); a skill's own slower walk while used is its own multiplier and stays;
+# Sprinting isn't part of a boss fight's numbers. Body armour's own Movement Speed penalty is taken as one of the "other
+# modifiers" (UNVERIFIED: a few percent). Both worn: the higher (UNVERIFIED). Whether Jiquani's Thesis still turns the
+# others into Recharge: left as it is (UNVERIFIED, items-jiquanis-thesis-movement-to-es-recharge says so).
+MOVE_ONLY_ENTRY = "model-missing7-movement-speed-only"
+_MOVE_OTHERS_OFF = re.compile(r"^Other Modifiers to Movement Speed except for Sprinting do not apply$", re.I)
+_MOVE_EVASION = re.compile(r"^Increases Movement Speed by (\d+(?:\.\d+)?)%, plus (\d+(?:\.\d+)?)% per (\d+) Evasion Rating, "
+                           r"up to a maximum of (\d+(?:\.\d+)?)%$", re.I)
+_MOVE_SPIRIT = re.compile(r"^(\d+(?:\.\d+)?)% increased Movement Speed per (\d+) Spirit, up to a maximum of (\d+(?:\.\d+)?)%$",
+                          re.I)
+
+
+def moves_only(texts: Iterable[str]) -> bool:
+    return any(_MOVE_OTHERS_OFF.match(str(t).strip()) for t in texts or ())
+
+
+def movement_only_model(texts: Iterable[str], stats: dict,
+                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the lines above; `stats`: PoB's Evasion, Spirit, MovementSpeedMod."""
+    texts = [str(t).strip() for t in texts or ()]
+    if MOVE_ONLY_ENTRY in forbidden or not moves_only(texts):
+        return [], []
+    found = []
+    for t in texts:
+        if m := _MOVE_EVASION.match(t):
+            base, per, div, most = (float(x) for x in m.groups())
+            value = min(most, base + per * math.floor(max(number(stats.get("Evasion")), 0.0) / div))
+            found.append((value, f"{base:g}% + {per:g}% per {div:g} of your {number(stats.get('Evasion')):,.0f} Evasion "
+                                 f"Rating, at most {most:g}%"))
+        elif m := _MOVE_SPIRIT.match(t):
+            per, div, most = (float(x) for x in m.groups())
+            value = min(most, per * math.floor(max(number(stats.get("Spirit")), 0.0) / div))
+            found.append((value, f"{per:g}% per {div:g} of your {number(stats.get('Spirit')):,.0f} Spirit, at most {most:g}%"))
+    if not found:  # (the line without a bonus we can read: leave PoB's number and say so)
+        return [], [{"label": "Movement Speed: other modifiers do not apply*", "entry": MOVE_ONLY_ENTRY, "value": "not read",
+                     "basis": "the item says other Movement Speed modifiers don't apply, but its own bonus wasn't recognised: "
+                              "PoB's Movement Speed stands (too high)", "confidence": "LOW", "play": ""}]
+    value, how = max(found)
+    was = number(stats.get("MovementSpeedMod"))
+    return [raw_mod("MovementSpeed", "OVERRIDE", 1 + value / 100, tag="MovementSpeedOnly")], [{
+        "label": "Movement Speed: other modifiers do not apply*", "entry": MOVE_ONLY_ENTRY, "value": f"+{value:g}%",
+        "basis": (f"your item sets it alone: {how} = +{value:g}%; every other Movement Speed modifier (boots, tree, buffs) "
+                  f"does nothing" + (f" (PoB alone counted x{was:.2f})" if was > 0 and abs(was - 1 - value / 100) > 5e-4 else "")
+                  + ("; two such items: the higher taken (UNVERIFIED)" if len(found) > 1 else "")),
+        "confidence": "HIGH (the item's own words); armour's own penalty counted as one of the others (UNVERIFIED)",
+        "play": "Boots without Movement Speed lose nothing on this build"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4. "N% increased Stun Duration" on a WEAPON (local_base_stun_duration_+%: the "of Impact" ... "of the Concussion" suffixes
+# and Nazir's Judgement; an OVERCOUNT: bosses.stun_duration_scale took it for every skill of the build, a Spell too). A
+# local weapon modifier belongs to the weapon, so to the Attacks made with it (as every "local_" stat of the game: PoB reads
+# local damage and Critical Hit chance the same way). The global line says who it is on: "... Stun Duration on Enemies"
+# (base_stun_duration_+%: tree, jewels; "on Targets" in 1.0), and always counts.
+# (checked: every Stats id of game 27643583 with stun_duration: the two above, chance_to_double_stun_duration_%, whose
+# mace implicit is written without "local", and stun_duration_on_self_+%, a harm on YOU.)
+# Which hand's weapon, for a dual wielder: not split (LOW: both hands' lines count for both hands' hits, as before).
+_WEAPON_STUN_DURATION = re.compile(r"^\d+(?:\.\d+)?% (?:increased|reduced) Stun Duration$", re.I)
+
+
+def strikes_with_weapon(stats: dict) -> bool | None:
+    """Whether the skill these stats belong to hits with the weapon: from its types ("_main_types"), else from PoB's
+    fields (a weapon's hits are in the MainHand. / OffHand. ones; a Spell's in the plain ones); None: can't tell."""
+    types = (stats or {}).get("_main_types")
+    if types:
+        return "Attack" in types and "NonWeaponAttack" not in types
+    kinds = ("Physical", "Fire", "Cold", "Lightning", "Chaos")
+    if any(number(stats.get(f"{hand}.{t}CritAverage")) > 0 for hand in ("MainHand", "OffHand") for t in kinds):
+        return True
+    return False if any(number(stats.get(f"{t}CritAverage")) > 0 for t in kinds) else None
+
+
+def weapon_stun_line_off(text: str, stats: dict) -> bool:
+    """Whether `text` is a weapon's own Stun Duration line and the stunning skill doesn't strike with the weapon."""
+    return bool(_WEAPON_STUN_DURATION.match(str(text).strip())) and strikes_with_weapon(stats or {}) is False
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 5. Two penalties PoB leaves switched off because their condition is a box it can't fill (an OVERCOUNT of the defences):
+# - "N% more damage taken while Cursed" (hand_wraps_damage_taken_+%_final_while_cursed, a hand wrap's downside, 15-20%), and
+#   its neighbours "N% increased / reduced Movement Speed while Cursed" (movement_velocity_+%_while_cursed). PoB sets YOUR
+#   Cursed for curses reflected onto you (CalcPerform 2980: then these lines are whole, PoB's); it doesn't know the curses
+#   Soul Mantle puts on you when totems die (recovery.soul_mantle, read by hand). So: the share of the fight ANY of them is
+#   on you, 1 - e^(-totem deaths a second x the curses' seconds).
+# - "N% increased Damage taken if you've taken a Savage Hit Recently" (damage_taken_+%_if_you_have_taken_a_savage_hit_recently):
+#   a Savage Hit removes 15% or more of maximum Life (KeywordPopups SavageHit). The share of the fight one landed in the past
+#   4 s: 1 - (1 - p)^(4 / the boss's cadence), p the boss's landed hits of the damage types whose hit, after the build's own
+#   mitigation, is that large (the same reading Carved Mischief's Guard uses: savage_hit_chance).
+# Headline: at the share. Floors: a harm counts whole while it's up 7% to 99.5% of the fight (the manager's ruling (i), the
+# switch Soul Mantle's curses and the boss's Shock use: PART_TIME_HARMS). No totem deaths / no hit that large: 0, said.
+# Caveats checked: curse immunity and "Duration of Curses on you" (read); curses a boss or a map modifier puts on you: not
+# modelled anywhere here (an undercount of the penalty, LOW; UNVERIFIED which preset bosses curse).
+SELF_CURSED_ENTRY = "model-missing7-while-cursed"
+SAVAGE_TAKEN_ENTRY = "model-missing7-savage-hit-recently-taken"
+CURSED_FLOOR_KEY = "WhileCursedLinesInFullForTheFloors"
+SAVAGE_FLOOR_KEY = "SavageHitRecentlyInFullForTheFloors"
+PART_TIME_HARMS = (CURSED_FLOOR_KEY, SAVAGE_FLOOR_KEY)
+_CURSED_TAKEN = re.compile(r"^(\d+(?:\.\d+)?)% (more|less|increased|reduced) damage taken while Cursed$", re.I)
+_CURSED_MOVE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Movement Speed while Cursed$", re.I)
+_SAVAGE_TAKEN = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Damage taken if you've taken a Savage Hit Recently$", re.I)
+
+
+def _part_time(share: float) -> bool:
+    return 0.07 <= share < 0.995
+
+
+def self_cursed_share(texts: Iterable[str], deaths: float) -> tuple[float, str]:
+    """(the share of the fight any of Soul Mantle's curses is on you, how) from the totems that die a second."""
+    from builder.search import recovery
+
+    lines = [str(t).strip() for t in texts or ()]
+    if any(recovery.CURSE_IMMUNE.match(t) for t in lines):
+        return 0.0, "you're immune to Curses"
+    if not any(recovery.SOUL_MANTLE.match(t) for t in lines) or number(deaths) <= 0:
+        return 0.0, "nothing in the build Curses you"
+    longer = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+                 for t in lines if (m := recovery.CURSE_DURATION_ON_YOU.match(t)))
+    seconds = recovery.SOUL_CURSE_SECONDS * max(1 + longer / 100, 0.0)
+    share = 1 - math.exp(-number(deaths) * seconds)
+    return share, f"Soul Mantle: a curse on you at each of {number(deaths):.3f} totem deaths a second, {seconds:g} s each"
+
+
+def while_cursed_model(texts: Iterable[str], deaths: float, reflected: bool, full: bool = False,
+                       forbidden: set[str] = frozenset()) -> tuple[list[dict], float, list[dict]]:
+    """(mods, the part-time share for the floors' switch, notes) of the "while Cursed" lines above. `reflected`: the
+    build's own curses are reflected onto you, so PoB has the condition on already. `full`: the floors' recalculation."""
+    found = []
+    for t in (str(t).strip() for t in texts or ()):
+        if m := _CURSED_TAKEN.match(t):
+            word = m.group(2).lower()
+            value = float(m.group(1)) * (1 if word in ("more", "increased") else -1)
+            found.append((t, value, "DamageTaken", "MORE" if word in ("more", "less") else "INC"))
+        elif m := _CURSED_MOVE.match(t):
+            found.append((t, float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1), "MovementSpeed", "INC"))
+    if not found or reflected or SELF_CURSED_ENTRY in forbidden:
+        return [], 0.0, []
+    share, how = self_cursed_share(texts, deaths)
+    whole = _part_time(share)
+    mods, notes = [], []
+    for t, value, name, kind in found:
+        harm = value > 0 if name == "DamageTaken" else value < 0
+        at = 1.0 if full and whole and harm else 0.0 if full and whole else share
+        if at > 0:
+            mods.append(raw_mod(name, kind, value * at, tag="WhileCursed"))
+        notes.append({
+            "label": f"{t[:70]}*", "entry": SELF_CURSED_ENTRY, "value": f"{share:.0%} of the fight",
+            "basis": f"{how}: Cursed {share:.0%} of the fight" + ("; the defence floors count a penalty in full" if whole and harm
+                                                                  else ""),
+            "confidence": "MEDIUM-LOW (Soul Mantle's reading; a boss's own Curses not modelled)",
+            "play": "Curse immunity switches it off" if share > 0 and harm else ""})
+    return mods, (share if whole else 0.0), notes
+
+
+def savage_hit_chance(stats: dict, life: float) -> tuple[float, float, str]:
+    """(the chance one use of the boss's lands a Savage Hit on you, seconds between its uses, how). `stats`: PoB's
+    {Type}TakenHit, evade and block fields, "_boss" and enemySkillTime."""
+    from builder.search import boss_hits, recovery
+
+    name = boss_hits.boss_name(stats)
+    every = number(stats.get("enemySkillTime")) or 0.7
+    land = boss_hits.land_share(stats)
+    big = {t: share for t, share in boss_hits.type_shares(name).items()
+           if share > 0 and life > 0 and number(stats.get(f"{t}TakenHit")) >= recovery.SAVAGE_SHARE * life}
+    return land * sum(big.values()), every, (
+        f"{name}'s {land / every:.2f} landed hits/s, those of a type whose hit after your mitigation removes 15%+ of "
+        f"your {life:,.0f} maximum Life (KeywordPopups SavageHit): "
+        + (", ".join(f"{t} {v:.0%}" for t, v in big.items()) or "none"))
+
+
+def savage_taken_model(texts: Iterable[str], stats: dict, full: bool = False,
+                       forbidden: set[str] = frozenset()) -> tuple[list[dict], float, list[dict]]:
+    """(mods, the part-time share for the floors' switch, notes) of the Savage Hit penalty above."""
+    value = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+                for t in texts or () if (m := _SAVAGE_TAKEN.match(str(t).strip())))
+    if not value or SAVAGE_TAKEN_ENTRY in forbidden:
+        return [], 0.0, []
+    chance, every, how = savage_hit_chance(stats, number(stats.get("Life")))
+    share = 1 - (1 - min(max(chance, 0.0), 1.0)) ** (RECENTLY / every) if every > 0 else 0.0
+    whole = _part_time(share)
+    at = (1.0 if value > 0 else 0.0) if full and whole else share
+    return ([raw_mod("DamageTaken", "INC", value * at, tag="SavageHitRecently")] if at > 0 else []), (
+        share if whole else 0.0), [{
+            "label": "Damage taken after a Savage Hit*", "entry": SAVAGE_TAKEN_ENTRY,
+            "value": f"{value:+g}% for {share:.0%} of the fight",
+            "basis": f"{how}; one in the past 4 s {share:.0%} of the fight"
+                     + ("; the defence floors count it in full" if whole and value > 0 else ""),
+            "confidence": "MEDIUM-LOW (each damage type's share of the boss's hits LOW)",
+            "play": ("Take no single hit of 15% of your Life or more: without one this penalty is off" if share > 0 else "")}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 7. "Inflict Elemental Exposure on Hit, lowering Total Elemental Resistances by N%" (all_exposure_on_hit_magnitude: The
+# Whispering Ice 20-30%, its old copies 50-60%, a Vaal outcome 20-30%; Primal Strikes' own copy is read apart, pobaudit1).
+# An OVERCOUNT: PoB lowers the boss's Resistances from the first second to the last, for a build whose player never hits
+# too (minions, a damage-over-time main). The Exposure lasts 4 s after a hit (conditions.EXPOSURE_DURATION), so the lines
+# count at the share of the fight one of your hits landed in the past 4 s: the reading the "N% chance to inflict Exposure
+# on Hit" lines already have (conditions._exposure_source; the main skill's hits at its share of the fight). The rest of
+# the time PoB's cut comes off again.
+# Caveats checked: the boss takes half of any Exposure (PoB's preset; conditions.BOSS_EXPOSURE_EFFECT), "N% increased
+# Exposure Effect" (read); side skills' hits aren't added (an undercount for a build whose main skill doesn't hit: LOW);
+# another Exposure source filling the gap isn't added either (an undercount, LOW).
+VALUED_EXPOSURE_ENTRY = "model-missing7-valued-exposure-on-hit"
+_VALUED_EXPOSURE = re.compile(r"^Inflict Elemental Exposure on Hit, lowering Total Elemental Resistances by "
+                              r"(\d+(?:\.\d+)?)%$", re.I)
+_EXPOSURE_EFFECT = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) (?:Elemental )?Exposure Effect$", re.I)
+
+
+def valued_exposure_shares(texts: Iterable[str], stats: dict) -> dict[str, tuple[float, str]]:
+    """{line: (share of the fight the Exposure is on the boss, how)} from the conditions' own stats (their evidence)."""
+    from builder.search import conditions
+
+    out = {}
+    for t in {str(t).strip() for t in texts or ()}:
+        if _VALUED_EXPOSURE.match(t) and (got := conditions._exposure_source(t, "Fire", stats)) is not None:
+            out[t] = got
+    return out
+
+
+def valued_exposure_model(texts: Iterable[str], shares: dict | None,
+                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): PoB's all-fight Exposure of the strongest such line, brought down to its share. `shares`:
+    valued_exposure_shares' reading (a round behind; None: not read yet, PoB's stands)."""
+    lines = [str(t).strip() for t in texts or ()]
+    valued = [(float(m.group(1)), t) for t in lines if (m := _VALUED_EXPOSURE.match(t))]
+    if not valued or VALUED_EXPOSURE_ENTRY in forbidden or not shares:
+        return [], []
+    from builder.search import conditions
+
+    value, text = max(valued)
+    up, how = shares.get(text) or (1.0, "")
+    if up >= 0.995 or not how:
+        return [], []
+    effect = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+                 for t in lines if (m := _EXPOSURE_EFFECT.match(t)))
+    cut = math.floor(value * max(1 + effect / 100, 0.0) * conditions.BOSS_EXPOSURE_EFFECT + 1e-6)
+    back = cut * (1 - max(up, 0.0))
+    return [raw_mod(f"{e}Resist", "BASE", back, tag="ValuedExposure", enemy=True) for e in ("Fire", "Cold", "Lightning")], [{
+        "label": "Exposure on Hit from your item*", "entry": VALUED_EXPOSURE_ENTRY, "value": f"{up:.0%} of the fight",
+        "basis": (f"{how}; PoB lowers the boss's Elemental Resistances by {cut:g}% all fight, corrected to "
+                  f"{cut - back:.1f}% on average"),
+        "confidence": "MEDIUM (the main skill's own hits; side skills' not added)",
+        "play": "Hit the boss yourself at least every 4 s: without it no Exposure"}]

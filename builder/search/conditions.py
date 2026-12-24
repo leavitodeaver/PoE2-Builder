@@ -21749,6 +21749,9 @@ class Conditions:
         self.build.pin_own_part = (own_pin / all_pin if all_pin > 0 else 0.0,
                                    f"the main skill's hits fill {own_pin / all_pin:.0%} of the Pin bar" if all_pin > 0
                                    else "nothing fills the boss's Pin bar")
+        from builder.search import missing7 as m7_exposure  # (MISSING7 7: "Exposure on Hit, lowering ... by N%")
+
+        self.build.valued_exposure_up = m7_exposure.valued_exposure_shares(texts, stats)
         # (MECH90, for models.saitha_ignite_mods: the share of the fight the boss is Cursed / Pinned, from the boxes' own
         # models: a box found with no share is up all fight, one not found 0)
         self.build.enemy_shares = {

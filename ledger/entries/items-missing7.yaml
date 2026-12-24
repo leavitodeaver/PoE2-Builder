@@ -31,3 +31,59 @@
     still Blocked every Blockable hit. Now 0 under the line, and no Heavy Stun buildup from Blocked hits either.
   sources: ["builder/search/missing7.py section 2", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 1072", "game 27643583 Mods UniqueCannotBlock1"]
   status: proposed
+
+- id: model-missing7-movement-speed-only
+  title: '"Other Modifiers to Movement Speed except for Sprinting do not apply" (Queen of the Forest, Amanamu''s Gaze) (missing7.movement_only_model)'
+  kind: pob_gap
+  model: skill_models
+  match: '^(?:Other Modifiers to Movement Speed except for Sprinting do not apply|Increases Movement Speed by \d+(?:\.\d+)?%, plus \d+(?:\.\d+)?% per \d+ Evasion Rating, up to a maximum of \d+(?:\.\d+)?%|\d+(?:\.\d+)?% increased Movement Speed per \d+ Spirit, up to a maximum of \d+(?:\.\d+)?%)$'
+  replace: []
+  confidence: HIGH (the item's own words)
+  notes: >-
+    An OVERCOUNT before: PoB reads neither Queen of the Forest's bonus nor the "do not apply" half, so boots, buffs and tree
+    lines still counted. Now Movement Speed is the item's own number, from the build's Evasion Rating or Spirit (PoB's
+    MovementSpeed OVERRIDE); Action Speed still multiplies it.
+  sources: ["builder/search/missing7.py section 3", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 1926", "game 27643583 Stats movement_speed_is_only_base_*"]
+  status: proposed
+
+- id: model-missing7-while-cursed
+  title: '"N% more damage taken while Cursed" and "N% increased / reduced Movement Speed while Cursed" from Soul Mantle''s curses (missing7.while_cursed_model)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^\d+(?:\.\d+)?% (?:(?:more|less|increased|reduced) damage taken|(?:increased|reduced) Movement Speed) while Cursed$'
+  replace: []
+  confidence: MEDIUM-LOW (Soul Mantle's reading; a boss's own Curses not modelled)
+  notes: >-
+    An OVERCOUNT of the defences before: PoB sets YOUR Cursed only for curses reflected onto you, so a hand wrap's 15-20%
+    more damage taken cost nothing beside Soul Mantle's curses. Now the share of the fight any of them is on you, and whole
+    in the defence floors.
+  sources: ["builder/search/missing7.py section 5", "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 2980", "game 27643583 Stats hand_wraps_damage_taken_+%_final_while_cursed"]
+  status: proposed
+
+- id: model-missing7-savage-hit-recently-taken
+  title: '"N% increased Damage taken if you''ve taken a Savage Hit Recently" from the boss''s own hits (missing7.savage_taken_model)'
+  kind: pob_gap
+  model: boss_hits
+  match: '^\d+(?:\.\d+)?% (?:increased|reduced) Damage taken if you''ve taken a Savage Hit Recently$'
+  replace: []
+  confidence: MEDIUM-LOW (each damage type's share of the boss's hits LOW)
+  notes: >-
+    An OVERCOUNT of the defences before: PoB's box for it was never set, so the penalty cost nothing. Now the share of the
+    fight one of the boss's landed hits took 15% or more of maximum Life in the past 4 s (KeywordPopups SavageHit), and
+    whole in the defence floors.
+  sources: ["builder/search/missing7.py section 5", "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua 1322", "game 27643583 Stats damage_taken_+%_if_you_have_taken_a_savage_hit_recently"]
+  status: proposed
+
+- id: model-missing7-valued-exposure-on-hit
+  title: '"Inflict Elemental Exposure on Hit, lowering Total Elemental Resistances by N%" at your own hits (missing7.valued_exposure_model)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^Inflict Elemental Exposure on Hit, lowering Total Elemental Resistances by \d+(?:\.\d+)?%$'
+  replace: []
+  confidence: MEDIUM (the main skill's own hits; side skills' not added)
+  notes: >-
+    An OVERCOUNT before: PoB lowers the boss's Resistances all fight, for a build whose player never hits too. Now the share
+    of the fight one of your hits landed in the past 4 s, as the "chance to inflict Exposure on Hit" lines are read. The
+    Whispering Ice and a Vaal outcome; Primal Strikes' own copy is read apart.
+  sources: ["builder/search/missing7.py section 7", "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 3479", "game 27643583 Stats all_exposure_on_hit_magnitude"]
+  status: proposed

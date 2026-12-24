@@ -60890,6 +60890,11 @@ MINION_AREA_ROWS = (MINION_AREA_BONE_AT_BOSS, MINION_AREA_AT_YOU)
 # evenly over your Companions (which one "your Damageable Companion" is: UNVERIFIED, MEDIUM-LOW), as an event
 # independent of the boss's areas catching it (minion_boss_kills' `routed`). POE2_COMPANION_ROUTED=0: the old reading.
 COMPANION_ROUTED = os.environ.get("POE2_COMPANION_ROUTED", "1") != "0"
+# (MISSING7 6, an OVERCOUNT: POBA4 rank 188) the Spectres' line, "5% of Damage from Hits is taken from your Spectres' Life
+# before you" (damage_removed_from_spectres_before_life_or_es_%, the Genesis Tree's "Underling's" belt; checked: its one
+# stat in game 27643583's Mods), goes to them the same way: PoB's SpectreAllyDamageMitigation (CalcDefence 3120) made you
+# tougher and cost the Spectres nothing.
+SPECTRE_NAME = "Spectre: "  # (PoB's skill name for a raised Spectre: "Spectre: <monster>")
 MINION_BOSS_KILLS_STAT = "_minion_boss_kills"  # stats key: {minion skill: (deaths a second per minion, how)}
 _BOSS_AREAS: dict | None = None  # (a test's stand-in for the file)
 
