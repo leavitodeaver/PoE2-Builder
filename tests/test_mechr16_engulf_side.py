@@ -119,6 +119,16 @@ def test_side_shadow_assault_dashes():
     assert dps > 0 and "side group" in notes[0]["label"]
 
 
+def _live_ratios(level: int = 20) -> tuple[float, float]:
+    """(the Backstab's, the Engulf explosion's Attack Damage over the hit's) at gem level `level` (Null Trap at 20) from the live
+    build's files; 1.0.0's typed tables without them."""
+    from builder.search import live_stats
+
+    hit = live_stats.multipliers("ShadowExtractionPlayer", ps.EXTRACTION_MULT)[level - 1]
+    return (live_stats.multipliers("ShadowExtractionBackstabPlayer", ps.BACKSTAB_MULT)[level - 1] / hit,
+            live_stats.multipliers("EngulfedInDarknessPlayer", ps.GRASP_MULT)[19] / hit)
+
+
 def test_side_extraction_backstabs_from_a_null_trap(monkeypatch):
     monkeypatch.setattr(dup, "_group", lambda build, name: next(
         (g for g in build.groups if any(x["name"] == name for x in g["gems"])), None))
@@ -129,7 +139,9 @@ def test_side_extraction_backstabs_from_a_null_trap(monkeypatch):
     dps = ps.side_shade_model(b, MAIN, STATS)[1]
     share = ps.backstab_share(0.2, 1.0)  # 0.2 Engulfs x 3 Consumes over 1 use/s
     # (MECHR17, A67-407 a: no gem levels in the stub -> level 20's ratios, 281 / 187 and 102 / 187)
-    want = 1.0 * 100 * (ps.extraction_more(share, 2.81 / 1.87) - 1 + share * 1.02 / 1.87)
+    # (REL11: the live build's own multipliers: 1.0.1 raised the Backstab's; 281 / 187 and 102 / 187 are 1.0.0's)
+    back, boom = _live_ratios()
+    want = 1.0 * 100 * (ps.extraction_more(share, back) - 1 + share * boom)
     assert share == pytest.approx(0.6) and dps == pytest.approx(want)
 
 

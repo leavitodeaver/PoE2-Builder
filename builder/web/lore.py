@@ -25,9 +25,11 @@ _BRACES = re.compile(r"\{[^}]*\}")
 
 
 def tables_dir(root: Path = DATA_ROOT) -> Path | None:
-    """The newest exported game build's tables (data/game-<build id>/tables), or None."""
-    found = [p for p in root.glob("game-*") if p.name[5:].isdigit() and (p / "tables" / "KeywordPopups.json").exists()]
-    return max(found, key=lambda p: int(p.name[5:])) / "tables" if found else None
+    """The live game build's tables (data/game-<build id>/tables; builder/live_build.py), or None."""
+    from builder import live_build
+
+    folder = live_build.game_dir(root, "KeywordPopups")
+    return folder / "tables" if folder is not None else None
 
 
 def plain(text: str) -> str:

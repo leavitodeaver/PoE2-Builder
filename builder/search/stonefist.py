@@ -209,7 +209,10 @@ def unique_texts() -> dict[str, dict]:
     """poe2db's transformed uniques by name: {"implicit": [...], "explicit": [...]}."""
     if not UNIQUES_FILE.exists():
         return {}
-    return {u["name"]: u for u in json.loads(UNIQUES_FILE.read_text(encoding="utf-8"))["uniques"]}
+    from builder import live_build
+
+    table = live_build.with_changes(UNIQUES_FILE.name, json.loads(UNIQUES_FILE.read_text(encoding="utf-8")))
+    return {u["name"]: u for u in table["uniques"]}
 
 
 def ledger_corrected(explicits: list[str], name: str) -> list[str]:

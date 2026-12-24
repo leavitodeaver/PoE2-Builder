@@ -245,13 +245,13 @@ GAME_TABLES = ("GrantedEffects", "GrantedEffectStatSets", "GrantedEffectStatSets
 
 @lru_cache(maxsize=1)
 def _tables() -> dict | None:
-    """The newest extracted game tables this checkout has (None: none; the gems' types and descriptions only)."""
-    root = Path(__file__).resolve().parents[2] / "data"
-    for folder in sorted(root.glob("game-*"), reverse=True):
-        paths = [folder / "tables" / f"{name}.json" for name in GAME_TABLES]
-        if all(p.exists() for p in paths):
-            return {name: json.loads(p.read_text(encoding="utf8")) for name, p in zip(GAME_TABLES, paths)}
-    return None
+    """The live game build's tables (builder/live_build.py; None: none here, the gems' types and descriptions only)."""
+    from builder import live_build
+
+    folder = live_build.game_dir(Path(__file__).resolve().parents[2] / "data", *GAME_TABLES)
+    if folder is None:
+        return None
+    return {name: json.loads((folder / "tables" / f"{name}.json").read_text(encoding="utf8")) for name in GAME_TABLES}
 
 
 @lru_cache(maxsize=1)

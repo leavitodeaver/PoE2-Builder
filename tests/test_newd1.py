@@ -189,7 +189,10 @@ def test_blade_plunge_explosions_from_its_own_channel():
     assert dps == pytest.approx(2.0 * 6.0 / 3 * 1000 * 1.2 / 0.94)  # (MECHR7: the 1.0 Explosion / plunge at gem 20)
     mods, notes, added = plunge.plunge_model(None, SimpleNamespace(name="Blade Plunge"),
                                              {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0})
-    assert added == pytest.approx(dps) and "Row: all 3" in notes[0]["basis"] and "prime" in notes[0]["play"]
+    # (REL11: the model takes the live build's Limit, 10 in 1.0.0 as above, 12 from 1.0.1)
+    units = plunge.best_channel(2.0, plunge.blade_limit())[1]
+    assert units == 6.0 or plunge.blade_limit() > 10
+    assert added == pytest.approx(dps * units / 6.0) and "Row: all 3" in notes[0]["basis"] and "prime" in notes[0]["play"]
     assert plunge.plunge_model(None, SimpleNamespace(name="Cyclone"), {}) == ([], [], 0.0)
 
 
@@ -198,7 +201,11 @@ def test_intimidates_shockwaves_from_the_bosss_power_and_its_cooldown():
 
     from builder.preview import intimidate
 
-    assert [intimidate.empowered(p) for p in (0, 9, 20, 49, 80)] == [0, 0, 2, 4, 5]
+    from builder.search import live_stats
+
+    most = int(live_stats.value("IntimidatePlayer", "insulting_cry_max_triggered_shockwaves_per_action", 5, 20))
+    assert most == 5 or live_stats.since_1_0_1()  # (REL11: the live build's at gem level 20: 5 in 1.0.0, 7 from 1.0.1)
+    assert [intimidate.empowered(p) for p in (0, 9, 20, 49, 10 * most, 200)] == [0, 0, 2, 4, most, most]
     build = _Build()
     build.ctx.gems["Boneshatter"]["skillTypes"] = ["Attack", "Melee"]
     build._groups[1] = {"index": 2, "gems": [{"name": "Intimidate"}]}
@@ -439,8 +446,8 @@ def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatc
     Seething Metal (row 72) and GEMB1's Eroding Sands / Quench. No maker: 0. RESEARCH101 R101-52..54: a Blade Plunge
     release explodes every Blade once (used up); Rain of Steel's Blades count only within reach of the boss; Sand Stance
     comes from the Sand Scour cycle, fed by Frenzy Charges and Heavy Stuns, 0 without."""
-    from builder.preview import buried, rain
-    from builder.search import models
+    from builder.preview import buried, plunge, rain
+    from builder.search import live_stats, models
 
     # R101-53's table (even spread, storm centred on the boss): 0.4 m boss: 7.6 / 10.2 / 3.0; 0.3 m: 7.2
     assert rain.in_storm(0.4 + 1.7, 18) == pytest.approx(7.6, abs=0.1)
@@ -456,15 +463,18 @@ def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatc
     assert none.rate == 0 and none.alive == 0 and "0" in none.how()
     rates.update({"Earthrend": 0.5})
     one = buried.blade_supply(None, main, {})
-    assert one.rate == 0.5 and one.alive == pytest.approx(4.0) and one.limit == 10
+    base = plunge.blade_limit()  # (REL11: the live build's Limit: 10 in 1.0.0, 12 from 1.0.1)
+    assert base == 10 or live_stats.since_1_0_1()
+    assert one.rate == 0.5 and one.alive == pytest.approx(4.0) and one.limit == base
     rates.update({"Rain of Steel": 0.1})  # only the Blades within 2 m of the boss (not all 15, 1.0); +5 to the limit (GEMR33: 1.0's 15)
     near = rain.in_storm(0.4 + 2.0)
     both = buried.blade_supply(None, main, {})
-    assert near < 15 and both.rate == pytest.approx(0.5 + 0.1 * near) and both.limit == 15
+    assert near < 15 and both.rate == pytest.approx(0.5 + 0.1 * near) and both.limit == base + 5
     assert both.alive == pytest.approx(4 + 0.1 * near * 8)
     rates["Blade Plunge"] = 2.0  # 3 plunges in 1.5 s: every Blade lives until the release (0.75 s on average)
     plunged = buried.blade_supply(None, main, {})
-    assert plunged.alive == pytest.approx((0.5 + 0.1 * near + 6.0) * 0.75)
+    n = plunge.best_channel(2.0, base)[0]  # (3 plunges under a Limit of 10: 1.5 s, 6 Blades a second)
+    assert plunged.alive == pytest.approx((0.5 + 0.1 * near + min(base, 3 * n) / (n / 2.0)) * n / 2.0 / 2)
     # the release explodes the other makers' Blades once each, primed (3 plunges): 2.3 m reach, 150% more (1.0; MECHR7:
     # each explosion the plunge's hit x the 1.0 Explosion / plunge multipliers at gem level 20, 1.20 / 0.94)
     monkeypatch.setattr(buried, "models_number", lambda stats: 2.0)

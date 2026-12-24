@@ -8891,6 +8891,14 @@ def opening_blow_frozen(lines: list[str], stats: dict) -> tuple[float, str]:
     hits = models.hits_per_second(models.at_main_share(stats))
     if "Freeze" in (stats.get("_consumes") or {}) and hits > 0:
         after = min(after, models.consumes_to_remove("Freeze", stats) / hits)
+    # (REL10, patch 1.0.1: "The Winter's Bite unique dagger can now only cause a guaranteed freeze on each enemy once", an
+    # OVERCOUNT from that patch on) one Freeze a boss: not each Hit of the window, nor again at a later Full-Life entry
+    from builder.search import live_stats
+
+    if live_stats.since_1_0_1():
+        up = min(1.0, max(after, 0.0) / fight)
+        return up, (f"Opening Blows Freeze it once a fight (patch 1.0.1: a guaranteed Freeze on each enemy once): "
+                    f"{after:.2f} s of a {fight:.0f} s fight: {up:.1%}"), max(after, 0.0), fight, 1
     entries = entries_of(stats)  # (PARSE8, R116 C2: once per Full-Life entry)
     up = min(1.0, min(max(window, 0.0), 1.0) + entries * max(after, 0.0) / fight)
     return up, (f"Opening Blows Freeze it through its Opening Blow window ({window:.1%} of a {fight:.0f} s fight), then "

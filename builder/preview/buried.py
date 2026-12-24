@@ -184,13 +184,13 @@ def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = Non
     Blades Seething Metal turns into swords (its own model reads the whole supply: False)."""
     from builder.preview import plunge, rain
 
-    from builder.search import r10_models10  # (R10 MODEL10: 1.0's '+N to Buried Blade Limit', on both limits)
+    from builder.search import live_stats, r10_models10  # (R10 MODEL10: 1.0's '+N to Buried Blade Limit', on both limits)
 
     bonus = r10_models10.blade_limit_bonus(r10_models10.build_lines(build))
-    out = Supply(limit=BLADE_LIMIT + bonus)
+    out = Supply(limit=float(plunge.blade_limit()) + bonus)  # (REL10: 10; 12 from 1.0.1)
     plunge_uses, plunge_how, _ = _uses(build, main, stats, PLUNGE)
     fis = plunge_fissures(build, main) if plunge_uses > 0 else PLUNGE_BLADES  # (GEMR38, MECHR40 (2): was 3)
-    n = plunge.best_channel(plunge_uses, plunge.LIMIT + bonus, fis)[0] if plunge_uses > 0 else 0
+    n = plunge.best_channel(plunge_uses, plunge.blade_limit() + bonus, fis)[0] if plunge_uses > 0 else 0
     channel_s = n / plunge_uses if n else 0.0
     life = min(BLADE_SECONDS, channel_s / 2) if n else BLADE_SECONDS
     alive = 0.0
@@ -206,11 +206,12 @@ def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = Non
             near = rain.in_storm(_boss_radius(stats) + reach, swords)
             out.makers.append((RAIN, uses * near, f"{near:.1f} of {swords:g} a use within {reach:g} m of the boss at "
                                                     f"{uses:.3f} uses/s, {how}"))
-            out.limit += RAIN_LIMIT_BONUS
+            out.limit += live_stats.value("RainOfSteelPlayer", "dummy_+_maximum_number_of_blade_pillars_allowed",
+                                          RAIN_LIMIT_BONUS)
             alive += uses * near * life
     if (only is None or PLUNGE in only) and n:
-        made = min(plunge.LIMIT + bonus, fis * n) / channel_s
-        out.makers.append((PLUNGE, made, f"{fis:g} a plunge up to {plunge.LIMIT + bonus}, {n} plunges a channel "
+        made = min(plunge.blade_limit() + bonus, fis * n) / channel_s
+        out.makers.append((PLUNGE, made, f"{fis:g} a plunge up to {plunge.blade_limit() + bonus}, {n} plunges a channel "
                                          f"({plunge_how}); every Blade explodes, used up, at the channel's end ({channel_s:.1f} s)"))
         alive += made * min(BLADE_SECONDS, channel_s / 2)
     out.rate = sum(rate for _, rate, _ in out.makers)
@@ -242,7 +243,7 @@ def plunge_combo_dps(build: Any, main: Any, stats: dict, hit: float) -> tuple[fl
     from builder.search import r10_models10  # (R10 MODEL10: the same channel as plunge_model's, at the build's limit)
 
     uses = models_number(stats)
-    limit = plunge.LIMIT + r10_models10.blade_limit_bonus(r10_models10.build_lines(build))
+    limit = plunge.blade_limit() + r10_models10.blade_limit_bonus(r10_models10.build_lines(build))
     n = plunge.best_channel(uses, limit, plunge_fissures(build, main))[0] if uses > 0 else 0  # (GEMR38: plunge_model's)
     if not n:
         return 0.0, ""

@@ -273,17 +273,19 @@ def unique_only_bases(data) -> frozenset[str]:
 
 
 def _game_base_ids(data) -> dict[str, list[str]] | None:
-    """Base name -> the game's BaseItemTypes ids with that name (the newest data/game-*/tables), or None."""
+    """Base name -> the game's BaseItemTypes ids with that name (the live build's tables, live_build), or None."""
     import json
+
+    from builder import live_build
 
     root = getattr(data, "dir", None)
     if root is None:
         return None
-    found = sorted(p for p in pathlib.Path(root).parent.glob("game-*") if (p / "tables" / "BaseItemTypes.json").exists())
-    if not found:
+    folder = live_build.game_dir(pathlib.Path(root).parent, "BaseItemTypes")
+    if folder is None:
         return None
     out: dict[str, list[str]] = {}
-    for row in json.loads((found[-1] / "tables" / "BaseItemTypes.json").read_text(encoding="utf-8")):
+    for row in json.loads((folder / "tables" / "BaseItemTypes.json").read_text(encoding="utf-8")):
         if row.get("Name"):
             out.setdefault(row["Name"], []).append(str(row.get("Id") or ""))
     return out

@@ -198,9 +198,15 @@ def test_pob_lets_chaos_ignite_with_the_unravelling_flammability_option(engine):
 
 
 def test_935_eye_of_winters_ground_gain_box_is_weighed_at_half(monkeypatch):
+    from builder.search import models
+
     stats = {"_main_skill": "Eye of Winter", "_element_gain": {"Cold": (0.8, "a Frost Bomb up 80%")}}
-    on, how, up = conditions._element_gain("eyeOfWinter", "Cold")([], stats)
-    assert on and up == pytest.approx(0.4) and "50% of damage gained" in how
+    # PoB's 0.5 data gives 100% (act_int.lua): the box at half its share. Its 1.0 data holds the 50% itself (MECHR64 row 6:
+    # halved again, 25% counted): the box at its own share.
+    for old_data, share in ((True, 0.4), (False, 0.8)):
+        monkeypatch.setattr(models, "POB_DATA_05", old_data)
+        on, how, up = conditions._element_gain("eyeOfWinter", "Cold")([], stats)
+        assert on and up == pytest.approx(share) and "50% of damage gained" in how
     # Twister keeps its own share; 0.5 rules keep Eye of Winter's.
     assert conditions._element_gain("twister", "Cold")([], {**stats, "_main_skill": "Twister"})[2] == pytest.approx(0.8)
     monkeypatch.setenv("POE2_RULES", "0.5")

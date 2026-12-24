@@ -37,6 +37,7 @@ from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
+from builder.search import live_stats  # (REL10: numbers read from the newest export, 1.0.1)
 from builder.search import mechr1  # (MECHR1: 1.0 lines nothing read, UI14's sweep)
 from builder.search import persist_press  # (MECHR56: the pressable halves of Persistent gems)
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
@@ -15211,7 +15212,7 @@ class Assumptions:
 
             mr4bp_others = mr4bp_buried.blade_supply(build, main, stats, only={mr4bp_buried.EARTHREND, mr4bp_buried.RAIN},
                                                      reach=mr4bp_buried.EXPLODE_REACH).rate  # (MECHR4: others' Blades)
-            mr7bp_limit = 10 + r10_models10.blade_limit_bonus(r10_models10.build_lines(build))  # (MECHR7: plunge.py's)
+            mr7bp_limit = int(live_stats.blade_limit()) + r10_models10.blade_limit_bonus(r10_models10.build_lines(build))  # (MECHR7: plunge.py's)
             build.sand_disks = (*mechr1.plunge_disks(mr4bp_u, mr4bp_shares["sand"] + mr4bp_shares["both"], mr4bp_others,
                                                      mr7bp_limit), main.name)
             build.sand_spent = (mr4bp_u * (mr4bp_shares["sand"] + mr4bp_shares["both"]), main.name)  # (MECHR5 row 2)
@@ -15691,6 +15692,7 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr20_cr_mods, hand_notes + gemr20_cr_notes
         gemr21_ct_mods, gemr21_ct_notes = r10_gemr1.calculated_traps_for(self, main, group, stats, forbidden)  # (GEMR21)
         hand_mods, hand_notes = hand_mods + gemr21_ct_mods, hand_notes + gemr21_ct_notes
+        hand_notes = hand_notes + r10_gemr1.no_use_left_for(self, main)  # (REL11, patch 1.0.1: Multitrap's lost use)
         gemr22_pact_mods, gemr22_pact_notes = r10_gemr1.pact_for(self, main, group, stats, forbidden, found=found,
                                                                        rows=rows)  # (GEMR22; GEMR24 A67-416: supply)
         hand_mods, hand_notes = hand_mods + gemr22_pact_mods, hand_notes + gemr22_pact_notes
@@ -17731,7 +17733,7 @@ class Assumptions:
                     mr31t_mods, mr31t_notes = mechr1.stealth_trap_notables(
                         mr1_texts, main.name, number(models.at_main_share(ambush_stats).get("Speed")),
                         number(mr31t_in.get("rate")), str(mr31t_in.get("how") or ""),
-                        mr31t_limit or mechr1.STEALTH_TRAP_LIMIT, number(mr31t_rate.get("storedUses")) or 1.0,
+                        mr31t_limit or live_stats.trap_limit(), number(mr31t_rate.get("storedUses")) or 1.0,
                         number(next((r.get("hazardRearmSum") for r in skills if r.get("name") == main.name
                                      and r.get("group") == main.group and not r.get("disabled")), None)))
                     ambush_mods, ambush_notes = ambush_mods + mr31t_mods, ambush_notes + mr31t_notes
@@ -17766,7 +17768,7 @@ class Assumptions:
                         mr41_lim = 0.0
                     mr41_n = max(1.0, mechr1.stealth_trap_sequence(
                         number(models.at_main_share(ambush_stats).get("Speed")), mr41_e,
-                        mr41_lim or mechr1.STEALTH_TRAP_LIMIT, number(mr37t_rate.get("storedUses")) or 1.0)[0])
+                        mr41_lim or live_stats.trap_limit(), number(mr37t_rate.get("storedUses")) or 1.0)[0])
                 mr41_others = [(s.name, mr37t_types(build.ctx, s.name), s.minion is not None) for s in found
                                if s.group != main.group]
                 mr41_breaker = mechr1.stealth_breaker(mr41_others)

@@ -1280,7 +1280,10 @@ def implicits_table_10() -> dict:
         from pathlib import Path
 
         path = Path(__file__).resolve().parents[1] / "data" / "base_implicits_10.json"
-        _IMPLICITS_10 = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"0.5": {}, "1.0": {}}
+        from builder import live_build
+
+        table = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"0.5": {}, "1.0": {}}
+        _IMPLICITS_10 = live_build.with_changes(path.name, table)
     return _IMPLICITS_10
 
 

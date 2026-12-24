@@ -3270,7 +3270,12 @@ ZAP_ENTRY = "model-mechr23-blade-zaps"
 
 def blade_zap_limit(gem_names: list[str]) -> int:
     """The Blade limit of a group holding these gems (ZAP_LIMIT_HIGH with Rain of Steel)."""
-    return ZAP_LIMIT_HIGH if any(n in ZAP_HIGH_LIMIT_PARENTS for n in gem_names or []) else ZAP_LIMIT
+    from builder.search import live_stats  # (REL10: 12 from patch 1.0.1; Rain of Steel's as the newest export has it)
+
+    if any(n in ZAP_HIGH_LIMIT_PARENTS for n in gem_names or []):
+        return int(live_stats.value("TriggeredBladePillarPlayerHighLimit", "base_maximum_number_of_blade_pillars_allowed",
+                                    ZAP_LIMIT_HIGH))
+    return int(live_stats.blade_limit(ZAP_LIMIT))
 
 
 # (MECHR23 turn 2, the manager 08:31 row 2: PoB rates a Buried Blade set at the set's OWN Speed (castTime 1 x the

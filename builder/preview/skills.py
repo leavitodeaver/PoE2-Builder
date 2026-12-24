@@ -142,8 +142,13 @@ def extraction_ratios(build: Any) -> tuple[float, float, str]:
     levels read at the highest)."""
     ext = gem_level(build, SHADOW_EXTRACTION)
     maker = gem_level(build, GRASP_MAKERS)
-    back = _at(BACKSTAB_MULT, ext) / _at(EXTRACTION_MULT, ext)
-    boom = _at(GRASP_MULT, maker) / _at(EXTRACTION_MULT, ext)
+    from builder.search import live_stats
+
+    # (REL10, patch 1.0.1: the Backstab "now deals 197%-374% of attack damage at gem levels 7-20 (previously 147-281%)", an
+    # UNDERCOUNT x0.75 from that patch on) the newest export's tables; the typed ones are 1.0.0's
+    hit = _at(live_stats.multipliers("ShadowExtractionPlayer", EXTRACTION_MULT), ext)
+    back = _at(live_stats.multipliers("ShadowExtractionBackstabPlayer", BACKSTAB_MULT), ext) / hit
+    boom = _at(live_stats.multipliers("EngulfedInDarknessPlayer", GRASP_MULT), maker) / hit
     how = (f"at Shadow Extraction level {int(ext or DEFAULT_GEM_LEVEL)}"
            f"{'' if ext else ' (none read: 20)'} and the Engulf maker's {int(maker or DEFAULT_GEM_LEVEL)}"
            f"{'' if maker else ' (none read: 20)'} (1.0 baseMultipliers)")

@@ -59,7 +59,9 @@ def enabled() -> bool:
 
 @lru_cache(maxsize=1)
 def rows() -> tuple[dict, ...]:
-    return tuple(json.loads(DATA.read_text(encoding="utf-8"))["mods"])
+    from builder import live_build
+
+    return tuple(live_build.with_changes(DATA.name, json.loads(DATA.read_text(encoding="utf-8")))["mods"])
 
 
 def lines(row: dict) -> tuple[str, ...]:

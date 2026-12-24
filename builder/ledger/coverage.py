@@ -1927,12 +1927,11 @@ def granted_skill_rows(tables: Path | None) -> list[dict]:
 
 
 def game_tables_dir(data_root: Path | None = None) -> Path | None:
-    """The newest extracted game build's tables folder (data/game-*/tables) holding the stat-set tables."""
-    root = data_root or (ROOT / "data")
-    for folder in sorted(root.glob("game-*"), reverse=True):
-        if (folder / "tables" / "GrantedEffectQualityStats.json").exists():
-            return folder / "tables"
-    return None
+    """The live game build's tables folder (data/game-*/tables; builder/live_build.py) holding the stat-set tables."""
+    from builder import live_build
+
+    folder = live_build.game_dir(data_root or (ROOT / "data"), "GrantedEffectQualityStats")
+    return folder / "tables" if folder is not None else None
 
 
 @lru_cache(maxsize=4)

@@ -35,11 +35,12 @@ UNARMED = (8.0, 1.4)  # (LOW, a stand-in hit and attack rate for a setup with no
 def effects() -> dict[str, dict]:
     """{granted effect id: {"cast", "cooldown", "speed", "attack_time", "sets": [(multiplier, {stat: value}, implicit
     stats)], "more": [additional effect ids]}} at LEVEL for every gem's effects; {} without extracted game tables."""
-    root = Path(__file__).resolve().parents[2] / "data"
-    folder = next((f / "tables" for f in sorted(root.glob("game-*"), reverse=True)
-                   if all((f / "tables" / f"{t}.json").exists() for t in TABLES)), None)
+    from builder import live_build
+
+    folder = live_build.game_dir(Path(__file__).resolve().parents[2] / "data", *TABLES)
     if folder is None:
         return {}
+    folder = folder / "tables"
     t = {name: json.loads((folder / f"{name}.json").read_text(encoding="utf-8")) for name in TABLES}
     stats, granted = [r["Id"] for r in t["Stats"]], t["GrantedEffects"]
 

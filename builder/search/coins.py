@@ -57,7 +57,9 @@ def enabled(allocated: set[str] | frozenset[str]) -> bool:
 
 @lru_cache(maxsize=1)
 def _data() -> dict:
-    return json.loads(DATA.read_text(encoding="utf-8"))
+    from builder import live_build
+
+    return live_build.with_changes(DATA.name, json.loads(DATA.read_text(encoding="utf-8")))
 
 
 def pool() -> list[dict]:

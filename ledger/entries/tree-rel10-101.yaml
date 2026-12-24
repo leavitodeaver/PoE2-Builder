@@ -1,0 +1,19 @@
+# REL10 (23 Dec 2026): passive tree lines patch 1.0.1 adds that PoB reads only in part. The words are the patch notes'
+# (poe2db's copy, before GGG's post); RE-CHECK each against the 1.0.1 game files' own text
+# (scratch/manager/r10/recheck/REL10.md). The other new lines are read already: Rhythm of Ice's entry reads Infinite
+# Incantation's "Cast Speed per Spell Echoed recently", Adaptive Skin's entry any number, PoB the rest (real PoB, POE2T37540).
+
+- id: tree-spell-mana-efficiency-low-mana
+  title: '"N% increased Mana Cost Efficiency of Spells while you are on Low Mana" (1.0.1, Potent Incantation): Spells only, on Low Mana'
+  kind: pob_gap
+  match: '^(\d+)% increased Mana Cost Efficiency of Spells while (?:you are )?on Low Mana$'
+  replace: ['Spells have {1}% increased Mana Cost Efficiency while on Low Mana']
+  confidence: datamined
+  notes: >-
+    PoB leaves "of s" unread, so it drops the whole line (real PoB, POE2T37540). The same rewrite as
+    items-spell-mana-cost-efficiency with PoB's own Low Mana condition; the share of the fight spent on Low Mana is
+    builder/search/poba4.py's, 0 for a build that never sits there. Moves the mana cost of Spells only.
+  sources: ["https://poe2db.tw/us/Version_1.0.1 (23 Dec 2026)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (mana cost efficiency; ^spells have; while on low mana)"]
+  test_in_game: "With Potent Incantation, a spell's mana cost on its tooltip falls once your Mana is at 35% or less."
+  status: proposed
