@@ -12,7 +12,7 @@ import pytest
 
 from builder import rules10
 from builder.preview import infiltrator
-from builder.search import live_stats, missing2, models
+from builder.search import live_stats, missing2, models, objective
 from builder.search.assumptions import Assumptions
 from builder.search.state import Build as State
 
@@ -591,15 +591,16 @@ def test_the_forges_line_is_the_games(folder):
 
 # --- U10: Self Sacrifice ---------------------------------------------------------------------------------------------
 class SacrificeBuild:
-    """DPS falls with the time lost; `wants`: the Energy Shield recovery a second below which a floor is short."""
+    """DPS falls with the time lost; `wants`: the Energy Shield recovery a second below which a floor is short; `shield`: the
+    maximum Energy Shield, which a boss hit larger than it empties every 2 s."""
 
-    def __init__(self, wants=0.0, life=5000.0, worn=True):
-        self.wants, self.life, self.worn, self.installed = wants, life, worn, None
+    def __init__(self, wants=0.0, life=5000.0, worn=True, shield=4000.0):
+        self.wants, self.life, self.worn, self.installed, self.shield = wants, life, worn, None, shield
         self.recovery = {}
         self.objective = types.SimpleNamespace(
             fields=[], dps=lambda s: s["dps"], prepare=lambda s: s,
             choice_key=lambda s: (True, -0.0, math.log1p(s["dps"])
-                                  - 10 * (s.get("EnergyShieldExtraIncome", 0.0) < self.wants)))
+                                  - 10 * (objective.es_offered_counted(s) < self.wants)))
 
     def added_stats(self):
         return self.recovery
@@ -618,7 +619,9 @@ class SacrificeBuild:
             return {"Life": self.life, "EnergyShieldRecoveryRateMod": 1.0}
         assert name == "setAssumptions"
         self.installed = kw["mods"]
-        return {"stats": {"dps": 1000 * (1 + sum(number_of(m) for m in kw["mods"]) / 100)}}
+        return {"stats": {"dps": 1000 * (1 + sum(number_of(m) for m in kw["mods"]) / 100), "EnergyShield": self.shield,
+                          "enemySkillTime": 2.0, "_boss": "pinnacle",
+                          **{f"{t}TakenHit": 9000.0 for t in objective.RECOVERY_DAMAGE_TYPES}}}
 
 
 def test_self_sacrifice_is_pressed_only_where_the_build_needs_it(tens):
@@ -638,8 +641,10 @@ def test_self_sacrifices_second_pass_does_not_count_its_first_twice(tens):
     missing2.self_sacrifice(build, COMET, [])
     income = types.SimpleNamespace(rates={"LifeSacrificed": 0.0, "EnergyShieldExtraIncome": 0.0}, parts=[])
     missing2.self_sacrifice_income(build, income)
-    assert income.rates == pytest.approx({"LifeSacrificed": -125.0, "EnergyShieldExtraIncome": 493.75})
-    build.recovery = dict(income.rates)
+    # (MISSING5, A67-596: the Energy Shield is no income row of its own any more: Build.added_stats publishes it)
+    assert income.rates == pytest.approx({"LifeSacrificed": -125.0, "EnergyShieldExtraIncome": 0.0})
+    assert build.self_sacrifice_in == pytest.approx((125.0, 493.75))
+    build.recovery = {**income.rates, objective.ES_OFFERED: 493.75}
     assert missing2.self_sacrifice(build, COMET, [])[2]["Self Sacrifice"][0] == 1 / 8
     assert build.self_sacrifice == pytest.approx((125.0, 493.75))
     build.worn = False  # (the talisman taken off: its recovery goes)

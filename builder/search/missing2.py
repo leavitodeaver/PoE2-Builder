@@ -403,9 +403,14 @@ def atmospheric_mana(build: Any, main: Any, pools: dict, hits: dict, feeders: li
 # limits, floors): a use takes its cast from the main skill and 20% of your Life, so it is pressed where your recovery floor
 # needs it. A use inside another's 4 s is taken to restart it, not to add (LOW, UNVERIFIED: no buff row of its own in
 # BuffDefinitions, both builds): at most one every 4 s; the row: uses that add up, back to back.
+# (MISSING5, AUDIT112 A67-596, an OVERCOUNT) What counts of it is what the build can HOLD: a full pool takes nothing in, so
+# objective.es_offered lets it count up to what the enemy's hits and your own damage over time take off Energy Shield, 0
+# without Energy Shield; the Life it takes past your Life recovery is a loss in the same share (objective.boss_recovery).
+# Before, a build with 40 maximum Energy Shield was credited 494 a second and pressed it to meet a recovery floor.
 # Caveats checked: maximum Life (PoB's; 1 under Chaos Inoculation, so nothing), the level and quality (its own stats), cast
-# speed (useRates' castRate), Energy Shield recovery rate (PoB's EnergyShieldRecoveryRateMod); lines that pay on a Sacrifice
-# aren't read here (0: lower).
+# speed (useRates' castRate), Energy Shield recovery rate (PoB's EnergyShieldRecoveryRateMod), maximum Energy Shield, its
+# bypass, the boss preset's hits (a mapping request: its packs' hits), your other Energy Shield recovery; lines that pay on
+# a Sacrifice aren't read here (0: lower).
 SELF_SACRIFICE = "Self Sacrifice"
 SELF_SACRIFICE_ENTRY = "model-missing2-self-sacrifice"
 SACRIFICE_LIFE_STAT = "self_sacrifice_%_of_maximum_life_to_sacrifice"
@@ -438,9 +443,10 @@ def self_sacrifice(build: Any, main: Any, installed: list[dict], forbidden: Any 
                    ) -> tuple[list[dict], list[dict[str, Any]], dict[str, tuple[float, str]]]:
     """(mods, notes, {skill: (presses a second, how)}) for a worn Ligurium Talisman's button, at the uses the objective's
     play-choice key scores best on the previous pass's mods; build.self_sacrifice holds (Life lost, Energy Shield gained) a
-    second for self_sacrifice_income."""
+    second for self_sacrifice_income (the full amount: objective.es_offered counts what the build can hold of it)."""
     from builder import rules10
     from builder.search import models
+    from builder.search import objective as objective_module
 
     before = getattr(build, "self_sacrifice", None) or (0.0, 0.0)
     objective = getattr(build, "objective", None)
@@ -460,6 +466,7 @@ def self_sacrifice(build: Any, main: Any, installed: list[dict], forbidden: Any 
     added = dict(build.added_stats())
     keys: dict[float, tuple] = {}
     dps: dict[float, float] = {}
+    kept: dict[float, float] = {}  # (the Energy Shield a second that counts)
 
     def mods_at(uses: float) -> list[dict]:
         lost = min(1.0, uses * cast)
@@ -472,8 +479,9 @@ def self_sacrifice(build: Any, main: Any, installed: list[dict], forbidden: Any 
             lost, gained = sacrifice_flows(uses, life, taken, back, rate_mod)
             seen = {**got, **added}
             seen["LifeSacrificed"] = _number(seen.get("LifeSacrificed")) + held[0] - lost
-            seen["EnergyShieldExtraIncome"] = _number(seen.get("EnergyShieldExtraIncome")) - held[1] + gained
+            seen[objective_module.ES_OFFERED] = gained
             seen = objective.prepare(seen)
+            kept[uses] = objective_module.es_offered_counted(seen)
             keys[uses], dps[uses] = objective.choice_key(seen), _number(objective.dps(seen))
     finally:
         build.call("setAssumptions", mods=installed, fields=[])
@@ -481,33 +489,36 @@ def self_sacrifice(build: Any, main: Any, installed: list[dict], forbidden: Any 
     lost, gained = sacrifice_flows(best, life, taken, back, rate_mod)
     build.self_sacrifice = (lost, gained)
     most_lost, most_gained = sacrifice_flows(SACRIFICE_PACES[-1], life, taken, back, rate_mod)
-    rows = (f"without it {dps[0.0]:,.0f} DPS; one every 4 s {dps[SACRIFICE_PACES[-1]]:,.0f} DPS with +{most_gained:,.0f} Energy "
-            f"Shield and -{most_lost:,.0f} Life a second")
+    rows = (f"without it {dps[0.0]:,.0f} DPS; one every 4 s {dps[SACRIFICE_PACES[-1]]:,.0f} DPS with "
+            f"+{kept[SACRIFICE_PACES[-1]]:,.0f} Energy Shield and -{most_lost:,.0f} Life a second")
     how = (f"a use Sacrifices {taken:g}% of your {life:,.0f} maximum Life and recovers {back:g}% of it as Energy Shield over "
-           f"{SACRIFICE_SECONDS:g} s; its cast takes {cast:.2f} s of the main skill's time. {rows}. Row, uses in a row adding "
+           f"{SACRIFICE_SECONDS:g} s; its cast takes {cast:.2f} s of the main skill's time. Counted: only what your Energy "
+           f"Shield can take in, i.e. what enemy hits and your own losses take off it (one every 4 s hands out "
+           f"{most_gained:,.0f} a second, {kept[SACRIFICE_PACES[-1]]:,.0f} of it counts). {rows}. Row, uses in a row adding "
            f"up instead of restarting (UNVERIFIED): +{sacrifice_flows(1 / max(cast, 0.05), life, taken, back, rate_mod)[1]:,.0f} "
            "Energy Shield a second pressed nonstop")
     if best <= 0:
         return [], [{"label": f"{SELF_SACRIFICE}: not pressed*", "value": "0 a second", "entry": SELF_SACRIFICE_ENTRY,
                      "confidence": "MEDIUM", "basis": how + ". The build scores better without it (damage, game limits and "
                                                             "your floors): keep it for an emergency"}], {}
-    play = (f"Press {SELF_SACRIFICE} every {1 / best:g} s (you can keep moving): +{gained:,.0f} Energy Shield a second for "
+    play = (f"Press {SELF_SACRIFICE} every {1 / best:g} s (you can keep moving): +{kept[best]:,.0f} Energy Shield a second for "
             f"{lost:,.0f} Life a second; without it 0")
     return (mods_at(best),
-            [{"label": f"{SELF_SACRIFICE}: one every {1 / best:g} s*", "value": f"+{gained:,.0f} Energy Shield a second",
+            [{"label": f"{SELF_SACRIFICE}: one every {1 / best:g} s*", "value": f"+{kept[best]:,.0f} Energy Shield a second",
               "entry": SELF_SACRIFICE_ENTRY, "confidence": "MEDIUM (a use inside another's 4 s restarting it: LOW)",
               "basis": how, "play": play}], {SELF_SACRIFICE: (best, play)})
 
 
 def self_sacrifice_income(build: Any, income: Any) -> None:
-    """The chosen uses' Life lost and Energy Shield recovered a second into recovery's Income."""
+    """The chosen uses' Life lost a second into recovery's Income. The Energy Shield goes into the stats by itself
+    (Build.added_stats, from build.self_sacrifice_in): objective.es_offered counts what the build can hold of it."""
     lost, gained = getattr(build, "self_sacrifice", None) or (0.0, 0.0)
     build.self_sacrifice_in = (lost, gained)
     if lost <= 0 and gained <= 0:
         return
     income.rates["LifeSacrificed"] -= lost
-    income.rates["EnergyShieldExtraIncome"] += gained
-    income.parts.append(f"{SELF_SACRIFICE}: -{lost:,.1f} Life/s, +{gained:,.1f} Energy Shield/s")
+    income.parts.append(f"{SELF_SACRIFICE}: -{lost:,.1f} Life/s for up to {gained:,.1f} Energy Shield/s (what counts of it: "
+                        "what your Energy Shield can take in)")
 
 
 # --- U11: Arctic Tomb (Icetomb) --------------------------------------------------------------------------------------

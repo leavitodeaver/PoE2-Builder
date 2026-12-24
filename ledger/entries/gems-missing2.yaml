@@ -73,9 +73,10 @@
   notes: >-
     MISSING_LIST U10, an UNDERCOUNT to 0. 20% of maximum Life a use, 300 / 345 / 395% of it back as Energy Shield over 4 s
     (gem level 1 / 10 / 20, +1.5 a quality point; the same in game 27491293 and 27643583), cast 1 s off the main skill, no
-    cooldown listed. Its flows go through recovery's LifeSacrificed and EnergyShieldExtraIncome, so the recovery floor
-    reads them; one press for the button cap.
-  sources: ["builder/search/missing2.py (SELF_SACRIFICE)", "builder/search/assumptions.py (self_sacrifice's call; life_mana_income)", "tests/test_missing2.py"]
+    cooldown listed. The Life goes through recovery's LifeSacrificed (past your Life recovery it is a loss); the Energy
+    Shield counts only up to what the enemy's hits and your own losses take off it (objective.es_offered; MISSING5,
+    A67-596: before, 494 a second for a build that can hold 40). One press for the button cap.
+  sources: ["builder/search/missing2.py (SELF_SACRIFICE)", "builder/search/objective.py (es_offered)", "builder/search/assumptions.py (self_sacrifice's call; life_mana_income)", "tests/test_missing2.py", "tests/test_missing5.py"]
   status: proposed
 
 - id: model-missing2-arctic-tomb
