@@ -56,8 +56,9 @@ def test_a_one_use_trap_is_unusable_and_a_use_brings_it_back(engine10, stat):  #
         print("ONE USE", stat, before, dps, lost, row)
         assert dps == 0 and lost == 1
         assert _dps(engine10, "Cluster Trap")[:2] == (0, 1)
-        back, lost, _ = _dps(engine10, "Null Trap", mods="Skills which Throw Traps have +1 Cooldown Use")
-        assert back == pytest.approx(before, rel=0.01) and lost == 0
+        for use in ("Use", "use"):  # (PATCH101: 1.0.1's files write the line with a small "use")
+            back, lost, _ = _dps(engine10, "Null Trap", mods=f"Skills which Throw Traps have +1 Cooldown {use}")
+            assert back == pytest.approx(before, rel=0.01) and lost == 0, use
         kept, lost, row = _dps(engine10, "Poison Trap")  # (3 uses: 2 left, the same sustained rate)
         print("THREE USES", poison, kept, row)
         assert kept == pytest.approx(poison, rel=0.01) and kept > 0 and lost == 0

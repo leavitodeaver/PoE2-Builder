@@ -110,6 +110,10 @@ def test_the_tree_follows_the_live_build(trees, monkeypatch):
     before = tree10.out_dir()
     build["now"] = 28000000
     assert tree10.source_10() == "1.0.1-client-28000000" and tree10.out_dir() != before
+    first = tree10.out_dir()  # (PATCH101: an interim tree made again under its name gets its own copy for PoB)
+    (tree10.GGG_TREE_DIR / "1.0.1-client-28000000" / "data.json").write_text('{"again": 1}', encoding="utf-8")
+    monkeypatch.setattr(tree10, "_OUT_DIRS", {})
+    assert tree10.out_dir() not in (first, before)
     build["now"] = 28000500  # (a hotfix after it, no tree of its own)
     assert tree10.source_10() == "1.0.1-client-28000000"
     trees("1.0.1-abcdef0", 28000000)  # (GGG's own is out)

@@ -46,6 +46,8 @@ def test_opening_blow_freeze_holds_the_window_and_one_freeze_after(monkeypatch):
              "Speed": 2.0, "HitChance": 100}
     up, how, *_ = conditions.opening_blow_frozen([FREEZE], stats)
     assert up == pytest.approx(0.10 + 4.0 / 40.0) and "Opening Blow window" in how
+    # (PATCH101) 1.0.1's wording of the same stat (an item copied from the live game) reads the same
+    assert conditions.opening_blow_frozen([FREEZE + ", no more than once per enemy"], stats)[0] == up
     # a Spell main can't hit with the weapon; no fight length; no line: 0
     assert conditions.opening_blow_frozen([FREEZE], {**stats, "_main_types": {"Spell"}})[0] == 0
     assert conditions.opening_blow_frozen([FREEZE], {**stats, "_daze_fight_seconds": 0})[0] == 0

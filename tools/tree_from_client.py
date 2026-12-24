@@ -181,6 +181,30 @@ def compare(client: Client, ggg: dict) -> tuple[Counter, dict[str, list]]:
     return count, examples
 
 
+def mastery_pictures(ggg: dict, new: Client):
+    """(PATCH101) The picture behind a mastery (GGG's `activeEffectImage`), which the client's PassiveSkills rows don't name: the
+    one GGG gives the other masteries of the same MasteryGroup, else those with the same icon, else the tree's commonest one.
+    Every mastery has one (checked: all 435 of GGG's 1.0.0 export); without it PoB stops at the first drawing of the tree
+    (PassiveTree.lua 815, "table index is nil": 1.0.1's two new masteries, 21855 and 61529, stopped every 1_0 build).
+    Returns f(graph id, icon) -> (picture, whether a group or an icon named it)."""
+    by_group, by_icon, every = {}, {}, Counter()
+    for key, node in ggg["nodes"].items():
+        picture = node.get("activeEffectImage")
+        if not node.get("isMastery") or not picture:
+            continue
+        every[picture] += 1
+        by_icon.setdefault(node.get("icon") or "", Counter())[picture] += 1
+        group = (new.rows.get(int(key)) or {}).get("MasteryGroup")
+        if group is not None:
+            by_group.setdefault(group, Counter())[picture] += 1
+
+    def find(gid: int, icon: str) -> tuple[str, bool]:
+        group = (new.rows.get(gid) or {}).get("MasteryGroup")
+        found = by_group.get(group) or (by_icon.get(icon) if icon else None)
+        return (found or every).most_common(1)[0][0], bool(found)
+    return find
+
+
 def patch(ggg: dict, old: Client, new: Client) -> tuple[dict, list[str]]:
     """GGG's export with everything that differs between the two builds carried over; and a line per change."""
     out = copy.deepcopy(ggg)
@@ -194,9 +218,14 @@ def patch(ggg: dict, old: Client, new: Client) -> tuple[dict, list[str]]:
     for gid in sorted(shown - wanted):
         log.append(f"REMOVED {name(gid)}")
         del nodes[str(gid)]
+    pictures = mastery_pictures(ggg, new)
     for gid in sorted(wanted):
         fresh = new.node(gid)
         if gid not in shown:
+            if fresh.get("isMastery"):
+                fresh["activeEffectImage"], sure = pictures(gid, fresh.get("icon", ""))
+                if not sure:
+                    log.append(f"  CHECK BY HAND {name(gid)}: no mastery of GGG's shares its group or icon; its picture is a stand-in")
             nodes[str(gid)] = {**fresh, "out": [], "in": []}
             log.append(f"ADDED {name(gid)}: {' / '.join(fresh['stats'])}")
             continue

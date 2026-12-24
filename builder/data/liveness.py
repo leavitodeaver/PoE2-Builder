@@ -326,12 +326,16 @@ def dead_text(gem: dict, effects: list[dict], granted: list[dict]) -> dict[str, 
 
 def tree_files(pob: Path | None) -> list[Path]:
     """(GGG6) The passive trees a game build may have: PoB's dump (pob/tree.json, 0.5's tree) and GGG's 1.0 export as
-    builder/data/tree10.py converts it (data/tree-1_0-<commit>/tree.json), each when present."""
+    builder/data/tree10.py converts it (data/tree-1_0-<commit>/tree.json), each when present. (PATCH101) After a patch, before
+    GGG's next export, the 1.0 tree in use is the interim one (tools/tree_from_client.py): its dump sits in PoB's own dump
+    folder (tree-1_0-<stamp>.json, builder.data dump-tree10). Without it a build that dropped a passive (1.0.1: Shaper of
+    Winter) was checked against GGG's older tree and counted that passive as missing from the game."""
     from builder.data import DATA_ROOT
     from builder.data.tree10 import SOURCE_COMMIT
 
     files = [pob / "tree.json"] if pob is not None else []
     files.append(DATA_ROOT / f"tree-1_0-{SOURCE_COMMIT[:7]}" / "tree.json")
+    files += sorted(pob.glob("tree-1_0-*.json")) if pob is not None else []
     return [f for f in files if f.is_file()]
 
 

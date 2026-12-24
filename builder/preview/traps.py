@@ -256,7 +256,8 @@ if not PREVIEW_TRAPS_INSTALLED then
 			return { modLib.createMod("HazardRearmChance", "BASE", tonumber(n), "Trap base: Rearm", 0, 0, holdsTrap, trapSkill),
 				modLib.createMod("CanCreateHazards", "FLAG", true, "Trap base: Rearm", 0, 0, holdsTrap, trapDamage) } end },
 		{ "^Trap Rearm time is (%%d+) seconds$", function() return { modLib.createMod("TrapBaseNoBossEffect", "FLAG", true, "Trap base: no effect on a lone boss") } end },
-		{ "^Skills which Throw Traps have %%+(%%d+) Cooldown Uses?$", function(n)
+		-- (PATCH101) 1.0.1 writes "Cooldown use" (stat_descriptions, trap_skill_added_cooldown_count): either form
+		{ "^Skills which Throw Traps have %%+(%%d+) Cooldown [Uu]ses?$", function(n)
 			return { modLib.createMod("AdditionalCooldownUses", "BASE", tonumber(n), "Trap base: Cooldown Use", 0, 0, holdsTrap, trapSkill) } end },
 		{ "^%%+(%%d+) to Trap Limit$", function(n)
 			return { modLib.createMod("ActiveTrapLimit", "BASE", tonumber(n), "Trap base: Trap Limit") } end },

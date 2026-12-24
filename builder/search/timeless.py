@@ -41,7 +41,13 @@ EXPECTED_LABEL = ("seed effects unproven: the average over the possible replacem
 
 
 def data() -> dict:
-    return _data(str(data_file()))
+    """The committed table with the live build's changed rows (live_build.with_changes: data/game-<build>/made/, written by
+    tools/build_timeless.py --made). (PATCH101) The bridge reads the committed file itself (bridge.lua, state.cache): a patch
+    that changes more than a line's wording needs the committed file refreshed too."""
+    from builder import live_build
+
+    path = data_file()
+    return live_build.with_changes(path.name, _data(str(path))) if path == DATA10 else _data(str(path))
 
 
 @lru_cache(maxsize=2)

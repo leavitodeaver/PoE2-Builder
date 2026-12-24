@@ -46,3 +46,13 @@ def test_today_s_export_gives_today_s_coin_table():
     rows = R.rows(R.export("27491293"), 40, (1, 2, 3))
     assert all(rows[m["id"]]["lines"] == m["lines"] and rows[m["id"]]["group"] == m["group"] for m in doc["mods"])
     assert doc["unrollable"] == sorted(k for k, r in rows.items() if not r["rolls"])
+
+
+def test_a_line_that_is_only_a_keyword_s_name_becomes_what_it_grants():
+    """(PATCH101) 1.0.1's coin prints "Hulking Form": nothing reads that name, so the coin would count as nothing."""
+    popups = [{"Term": "Hulking Form", "Definition": "Hulking Form Grants:\r\n\u2022 7% increased Maximum Life\r\n\u2022 [Gain] 10% of "
+               "Damage as Extra [Physical] Damage\r\n\u2022 10% increased Area of Effect for [Attack|Attacks]\r\n\r\nMaximum 1 Hulking Form"},
+              {"Term": "Onslaught", "Definition": "Onslaught grants 20% increased Skill Speed"}]
+    assert R.granted("Hulking Form", popups) == ["7% increased Maximum Life", "Gain 10% of Damage as Extra Physical Damage",
+                                                 "10% increased Area of Effect for Attacks"]
+    assert R.granted("Onslaught", popups) == ["Onslaught"] and R.granted("+1 to X", popups) == ["+1 to X"]

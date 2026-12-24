@@ -89,6 +89,28 @@ def test_a_patch_s_changes_are_carried_and_the_rest_stays_ggg_s():
     assert ggg == export(old)  # (the source is not written on)
 
 
+def test_a_new_mastery_gets_the_picture_of_its_group_or_icon():
+    """(PATCH101) PoB draws every mastery's picture and stops on one without ("table index is nil": 1.0.1's 21855, 61529)."""
+    base = {**copy.deepcopy(OLD),
+            6: ((0.0, 900.0), 0, 0, {}, "Trap Mastery", [], {"IsJustIcon": True, "MasteryGroup": 75, "Icon_DDSFile": "T.dds"}),
+            7: ((0.0, 950.0), 0, 0, {}, "Fire Mastery", [], {"IsJustIcon": True, "MasteryGroup": 40, "Icon_DDSFile": "F.dds"}),
+            8: ((0.0, 960.0), 0, 0, {}, "Fire Mastery", [], {"IsJustIcon": True, "MasteryGroup": 40, "Icon_DDSFile": "F.dds"})}
+    new = {**copy.deepcopy(base),
+           10: ((0.0, 700.0), 0, 0, {}, "Trap Mastery", [], {"IsJustIcon": True, "MasteryGroup": 75, "Icon_DDSFile": "F.dds"}),
+           11: ((0.0, 710.0), 0, 0, {}, "Trap Mastery", [], {"IsJustIcon": True, "MasteryGroup": 99, "Icon_DDSFile": "T.dds"}),
+           12: ((0.0, 720.0), 0, 0, {}, "Odd Mastery", [], {"IsJustIcon": True, "MasteryGroup": 98, "Icon_DDSFile": "O.dds"}),
+           13: ((0.0, 730.0), 0, 0, {}, "Small", ["1% increased Speed"], {})}
+    old = Fake(base)
+    ggg = export(old)
+    for key, picture in (("6", "TrapPattern.png"), ("7", "FirePattern.png"), ("8", "FirePattern.png")):
+        ggg["nodes"][key]["activeEffectImage"] = picture
+    tree, log = T.patch(ggg, old, Fake(new))
+    got = {k: tree["nodes"][k].get("activeEffectImage") for k in ("10", "11", "12", "13")}
+    assert got == {"10": "TrapPattern.png", "11": "TrapPattern.png", "12": "FirePattern.png", "13": None}
+    assert [x for x in log if "stand-in" in x] == [
+        "  CHECK BY HAND 12 Odd Mastery: no mastery of GGG's shares its group or icon; its picture is a stand-in"]
+
+
 def _choices(line, name="Path", points=0):
     """The build with a row that is no node: 9, a choice of the Hub (node 1)."""
     c = Fake(copy.deepcopy(OLD))
@@ -173,3 +195,22 @@ def test_a_result_on_the_interim_tree_says_so(monkeypatch):
     monkeypatch.setattr(tree10, "source_10", lambda: "1.0.1-client-28000000")
     note = tree10.preview_note()
     assert "GGG's 1.0 tree" in note and "1.0.1-client-28000000" in note and "until GGG publishes" in note
+
+
+def _interims():
+    return sorted((ROOT / "data" / "ggg-tree").glob("1.0.*-client-*/data.json"))
+
+
+@pytest.mark.skipif(not (EXPORT.is_file() and _interims()), reason="no interim tree in data/ggg-tree")
+def test_every_node_of_the_interim_tree_has_what_ggg_s_nodes_of_its_kind_have():
+    """(PATCH101) What all of GGG's masteries, notables, sockets ... carry, the added ones carry too."""
+    def kind(n):
+        return next((f for f in T.FLAGS if n.get(f)), "small")
+    theirs = {k: n for k, n in json.loads(EXPORT.read_text(encoding="utf-8"))["nodes"].items() if n.get("name")}
+    must = {}
+    for n in theirs.values():
+        must[kind(n)] = must.get(kind(n), set(n)) & set(n)
+    for path in _interims():
+        for k, n in json.loads(path.read_text(encoding="utf-8"))["nodes"].items():
+            if k not in theirs and n.get("name"):
+                assert must[kind(n)] <= set(n), (path.parent.name, k, n["name"], must[kind(n)] - set(n))

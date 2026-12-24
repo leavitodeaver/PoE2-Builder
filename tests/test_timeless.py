@@ -242,3 +242,29 @@ def test_a_really_socketed_timeless_jewel_conquers_and_is_scored_expected(engine
     assert jewel["conquers"] and jewel["timeless"]["on"]
     replaced = engine.call("setTimeless")["nodes"]
     assert replaced and {n["mode"] for n in replaced} == {"expected"}  # the conquest ran on a real socketing
+
+
+def test_the_historic_rows_a_patch_changed_come_with_its_build(tmp_path):
+    """(PATCH101) tools/build_timeless.changed -> made/timeless10.json -> live_build.with_changes: only the changed rows, and
+    only from that build on."""
+    import copy
+    import importlib.util
+
+    from builder import live_build
+
+    spec = importlib.util.spec_from_file_location("build_timeless", ROOT / "tools" / "build_timeless.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    saved = {"jewels": {"6": {"name": "x"}}, "historic_additions": [{"jewel_stat": "a", "v": 1}],
+             "historic_overrides": [{"id": "o1", "lines": ["+1 Cooldown Use"]}, {"id": "o2", "lines": ["same"]}]}
+    now = copy.deepcopy(saved)
+    now["historic_overrides"][0]["lines"] = ["+1 Cooldown use"]
+    told = tool.changed(now, saved, 28000000)
+    assert [r["id"] for r in told["rows"]["historic_overrides"]["set"]] == ["o1"]
+    assert told["rows"]["historic_additions"] == {"key": "jewel_stat", "set": [], "gone": []}
+    (tmp_path / "made").mkdir()
+    (tmp_path / "made" / "timeless10.json").write_text(json.dumps(told), encoding="utf-8")
+    assert live_build.with_changes("timeless10.json", saved, tmp_path) == now
+    assert live_build.with_changes("timeless10.json", saved, tmp_path / "none") == saved
+    with pytest.raises(SystemExit):
+        tool.changed({**now, "jewels": {"6": {"name": "y"}}}, saved, 28000000)
