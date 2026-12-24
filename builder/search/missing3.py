@@ -685,18 +685,29 @@ def open_weakness_damage(share: float, how: str) -> tuple[list[dict], list[dict]
 
 # --- "+N to maximum Life per Charm" (Elevore; part of U40; an UNDERCOUNT) -------------------------------------------------
 # maximum_life_+_per_charm, on Elevore's 1.0 text (unique_lines10). PoB has no "per Charm" (ModParser has no such text), so it
-# gave 0. Counted per Charm equipped (MEDIUM: the line says only "per Charm").
+# gave 0. Counted per Charm equipped (MEDIUM: the line says only "per Charm"). (TRAIN193, on real PoB: an UNDERCOUNT to 0) A
+# plain Charm has no modifier line, so sourceLines never names it: a Ruby and a Sapphire Charm read as "0 equipped". The build's
+# own worn slots, up to its Charm limit, count too.
 LIFE_PER_CHARM = re.compile(r"^\+?(\d+(?:\.\d+)?) to maximum Life per Charm$", re.I)
 LIFE_PER_CHARM_TAG = "model-missing3-life-per-charm"
 
 
-def life_per_charm(lines: Iterable[dict]) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) from the build's own lines ({"text", "source"}: sourceLines)."""
+def charms_worn(build: Any) -> int:
+    """The Charms in the build's open Charm slots, whether they carry a line or not."""
+    from builder.search import flasks, models
+
+    worn = getattr(build, "equipped", None) or {}
+    limit = int(models.number(build.call("stats", fields=["CharmLimit"]).get("CharmLimit")))
+    return sum(1 for slot in flasks.CHARM_SLOTS[:max(limit, 0)] if worn.get(slot) is not None)
+
+
+def life_per_charm(lines: Iterable[dict], worn: int = 0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) from the build's own lines ({"text", "source"}: sourceLines) and the Charms `worn` (charms_worn)."""
     from builder.search import models
 
     lines = list(lines)
     each = sum(float(m.group(1)) for e in lines if (m := LIFE_PER_CHARM.match(e["text"].strip())))
-    charms = len({e["source"] for e in lines if e["source"].startswith("item:Charm")})
+    charms = max(worn, len({e["source"] for e in lines if e["source"].startswith("item:Charm")}))
     if each <= 0:
         return [], []
     return ([models.raw_mod("Life", "BASE", each * charms, tag=LIFE_PER_CHARM_TAG)] if charms else []), [{

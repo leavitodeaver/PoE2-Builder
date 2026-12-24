@@ -415,6 +415,22 @@ def test_elevores_life_counts_each_equipped_charm():
     assert m3.life_per_charm(lines)[0] == [] and m3.life_per_charm(charms) == ([], [])
 
 
+def test_elevore_counts_plain_charms_in_the_open_slots():
+    """(TRAIN193) A Charm with no line of its own (every Normal one) counted as none; one past the Charm limit still does."""
+    lines = [{"text": "+40 to maximum Life per Charm", "source": "item:Helmet"}]
+    worn = {"Charm 1": object(), "Charm 2": object(), "Charm 3": object(), "Belt": object()}
+
+    def build(limit, equipped):
+        return SimpleNamespace(equipped=equipped, call=lambda name, **_kw: {"CharmLimit": limit})
+
+    assert [m3.charms_worn(build(n, worn)) for n in (0, 2, 3)] == [0, 2, 3]
+    assert m3.charms_worn(build(3, {"Charm 2": object()})) == 1 and m3.charms_worn(build(None, None)) == 0
+    (mod,), (note,) = m3.life_per_charm(lines, 2)
+    assert mod["value"] == 80.0 and "2 equipped" in note["basis"]
+    named = [{"text": "15% increased Duration", "source": "item:Charm 1"}]
+    assert m3.life_per_charm(lines + named, 2)[0][0]["value"] == 80.0  # (never counted twice)
+
+
 # --- AUDIT112's two findings ---------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("steady, entry, cycle, want", [(3, 10, 3, 25.5), (3, 10, 5, 22.3), (3, 10, 8, 16.0)])
 def test_the_darkness_that_refills_pushes_inner_rages_rage_out(steady, entry, cycle, want):
