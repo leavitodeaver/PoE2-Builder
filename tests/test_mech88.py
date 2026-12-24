@@ -218,6 +218,28 @@ def test_part_use_ailments_reads_the_scales_and_a_notes_own_share(monkeypatch):
     assert run({"Blood Explosion": 0.21}, [{"label": "x", models.AILMENT_USES: {"Blood Explosion": 0.0}}])[0] == pytest.approx(10 / 26)
 
 
+def test_a_lone_press_round_keeps_the_seldom_used_ailments_scale(monkeypatch):
+    """(TRAIN193A) The search's press rounds call rate_presses after the models: press_scales is set anew there."""
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    guard = Assumptions.__new__(Assumptions)
+    guard.build = SimpleNamespace(objective=SimpleNamespace(press_scales={}))
+    fresh = {"Spark": 0.5, "Best Poison DPS from Gas": 0.2}
+
+    def press_pass(self, keep_fight=True):
+        self.build.objective.press_scales = dict(fresh)
+        return ["note"]
+
+    monkeypatch.setattr(Assumptions, "press_pass", press_pass)
+    guard.ailment_held = {"Best Ignite DPS from Blood Explosion": 0.4, "Best Poison DPS from Gas": 0.6}
+    assert guard.rate_presses() == ["note"]
+    assert guard.build.objective.press_scales == {**fresh, "Best Ignite DPS from Blood Explosion": 0.4}
+    assert guard.rate_presses(keep_fight=False) == ["note"]  # (the models' own pass starts without them)
+    assert guard.build.objective.press_scales == fresh and guard.ailment_held == {}
+
+
 def test_queens_procession_takes_your_plus_levels_and_cooldown_recovery(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")  # (GAP3: 0.5's swarm tables; 1.0's: test_gap3)
     texts = ["+3 to Level of all Attack Skills", "+1 to Level of all Skills", "+2 to Level of all Spell Skills",
