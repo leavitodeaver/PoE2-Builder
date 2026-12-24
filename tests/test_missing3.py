@@ -90,3 +90,16 @@ def test_scattered_fragments_reaches_shred_frozen_spite_and_the_salvos_makers(ex
     assert m3.spite_spread(build) == (1.0, "")
     assert m3.maker_throw("Escape Shot", group("Escape Shot", p101.SCATTERED)) == (0.1, 9.0)
     assert m3.maker_throw("Escape Shot", group("Escape Shot")) == (0.1, 3.5)
+
+
+# --- Siege of Sands / Time: 1.0.1's channel limit ----------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["Siege of Sands", "Siege of Time"])
+def test_the_siege_channel_ends_after_3_5_seconds_on_1_0_1(export, name):
+    start = r10_gemr1.SIEGE_DEFAULTS[name][1] / 100
+    export(OLD)
+    assert r10_gemr1.siege_top(name, 9, 1.5, start) == (9, 0.0)  # (1.0.0: no limit)
+    export(NEW)
+    assert r10_gemr1.siege_top(name, 9, 0.5, start) == (9, 3.5)  # (2.83 s of Stages + 0.4 s of start: all of them)
+    assert r10_gemr1.siege_top(name, 9, 0.85, start) == (8, 3.5)  # (a slow sword: 3.52 s for the ninth)
+    assert r10_gemr1.siege_top(name, 9, 5.0, start) == (0, 3.5)
+    assert r10_gemr1.siege_top("Whirling Slash", 9, 0.85, 0.8) == (9, 0.0)

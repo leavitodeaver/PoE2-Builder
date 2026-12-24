@@ -4088,6 +4088,7 @@ SIEGE_ENTRY = "model-gemr27-siege-mirages"
 SIEGE_STAGES_STAT = "sandstorm_waltz_max_stages"
 SIEGE_START_STAT, SIEGE_END_STAT = "channel_start_duration_as_%_of_use_time", "channel_end_duration_as_%_of_use_time"
 SIEGE_DEFAULTS = {"Siege of Sands": (9.0, 81.0, 161.0, 5.0), "Siege of Time": (9.0, 85.0, 170.0, 10.0)}  # (level 20)
+SIEGE_SETS = {"Siege of Sands": "SiegeOfSandsPlayer", "Siege of Time": "SiegeOfTimePlayer"}  # (stat sets)
 SIEGE_TIME_MORE = 100.0  # (damage_+%_final_if_this_skill_consumed_time_infused_sand)
 SIEGE_SAND_COST = 30.0  # (consume_x_time_infused_sand_to_trigger_sand_siege_time_freeze_on_use)
 SIEGE_COOLDOWN_FROM_START = False  # (the headline READING above, GEMR28 / RESEARCH125 A5; True: from the use's start)
@@ -4098,6 +4099,19 @@ SIEGE_SAND_LINE = re.compile(r"^Gain (\d+) Time-Infused Sand per Wind Blade you 
 def siege_use_time(stages: int, attack_time: float, start: float, end: float) -> float:
     """Seconds one Siege use takes: the channel to `stages` (Stage k after 1 / k s more) and the start / end parts."""
     return sum(1.0 / k for k in range(1, max(0, stages) + 1)) + (start + end) * max(attack_time, 0.0)
+
+
+def siege_top(name: str, top: int, attack_time: float, start: float) -> tuple[int, float]:
+    """(MISSING3, an OVERCOUNT of at most a Stage on slow swords) (the most Stages a channel reaches, its limit in seconds, 0:
+    none): 1.0.1 ends the channel after base_maximum_channel_time_ms 3500 (no such stat on 1.0.0: no limit). READING (LOW,
+    the lower one): the channel's start part counts in it."""
+    from builder.search import live_stats
+
+    limit = live_stats.value(SIEGE_SETS[name], "base_maximum_channel_time_ms", 0.0) / 1000 if name in SIEGE_SETS else 0.0
+    if limit <= 0:
+        return top, 0.0
+    return max((n for n in range(max(0, top) + 1) if siege_use_time(n, attack_time, start, 0.0) <= limit + 1e-9),
+               default=0), limit
 
 
 def siege_plan(top: int, ratio: float, cooldown: float, attack_time: float, start: float, end: float,
@@ -4150,6 +4164,7 @@ def siege_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], lis
     cooldown = number(own.get("computedCooldown")) or 1 / pob_rate
     attack_time = 1 / dash_speed if dash_speed > 0 else 0.0
     head = SIEGE_COOLDOWN_FROM_START
+    top, limit = siege_top(main.name, top, attack_time, start)
     stages, hits, cycle = siege_plan(top, ratio, cooldown, attack_time, start, end, head)
     time_part = 1 / (cycle * pob_rate)
     sand, sand_how = 0.0, ""
@@ -4185,7 +4200,8 @@ def siege_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], lis
         "label": f"{main.name}: {stages} Sand Mirage{'s' if stages != 1 else ''} a use (1.0)*",
         "value": f"x{gain_total:.2f}", "confidence": "MEDIUM-LOW", "entry": SIEGE_ENTRY,
         "basis": (f"PoB scores one dash each {1 / pob_rate:.2f} s and no Sand Mirage. The game: a Sand Mirage a Stage "
-                  f"reached (up to {top}) slashes with Sand Dash, PoB's own Sand Dash hit {ratio:.3f} of the dash's; "
+                  f"reached (up to {top}"
+                  + (f", all a {limit:g} s channel has time for" if limit else "") + f") slashes with Sand Dash, PoB's own Sand Dash hit {ratio:.3f} of the dash's; "
                   f"{stages} Stage{'s' if stages != 1 else ''}: {hits:.2f} dash hits' damage a use (the mirages read as "
                   f"using your weapon for damage; "
                   + ("their hits counted as yours for on-hit effects: 1 + n hits a use to the hit readers, the high "
