@@ -17895,7 +17895,15 @@ def rend_buff_model(main: Skill | None, scored: str | None, sets: list[dict], sh
 #   (spreads the boss's own Ignite: no new damage on a lone boss), the gas-cloud expansion (no gas skill read here).
 CONCUSSIVE_TRAP = "Concussive Trap"
 CONCUSSIVE_TRAP_SETS = ("Shockwave", "Icy Blast", "Embers")
-CONCUSSIVE_EMBERS_ON_SOURCE = 1.0  # (LOW: the cone from the Ignited boss hits it too)
+# (MECHR67) Patch 1.0.1: "Concussive Trap now fires explosive projectiles on hitting an ignited target, rather than a cone
+# of embers. Upon exploding, they cause the same damage and ignited ground as the previous behaviour. This explosion also
+# occurs on the ignited target's location." The 1.0.1 export (game 27643583) drops the set ConcussiveTrapFireExplosionPlayer
+# ("Embers") for ConcussiveTrapFireProjectilesPlayer, label "Projectiles", with the same damage multipliers at every level.
+# So PoB's 1.0.1 data will carry the new name, and by the old one alone the Ignited half would read 0 with no word. One
+# explosion counts on the boss: the one at its own place, which the note now says in so many words (LOW before, MEDIUM
+# from 1.0.1). The 3 projectiles fly off it and explode elsewhere: not counted.
+CONCUSSIVE_FIRE_SETS = {"Embers": "Embers", "Projectiles": "explosion under it"}  # {the set's label: what we call it}
+CONCUSSIVE_EMBERS_ON_SOURCE = 1.0  # (LOW on 1.0.0: the cone from the Ignited boss hits it too; 1.0.1's note says so)
 # - Tasalio's Charge (GEMR17, an OVERCOUNT ~x9; the unique spear Riptide's skill): "Lunge towards an enemy to lance them.
 #   Hitting an enemy that is Frozen Consumes the Freeze causing an implosion that pulls nearby enemies followed by a
 #   secondary Cold damage explosion" (1.0 overlay other.lua TasaliosChargePlayer, SkillConsumesFreeze; game 27434897).
@@ -17951,17 +17959,20 @@ def ailment_set_model(main: Skill | None, scored: str | None, sets: list[dict], 
         play = (f"Release Snipe with Perfect Timing: the arrow explodes. Freeze the boss with another skill first and the "
                 f"explosion becomes the Icy Blast. Without a Freeze: {arrow + blast:,.0f}; with this build's: {total:,.0f}.")
     elif main.name == CONCUSSIVE_TRAP:  # (GEMR16: see CONCUSSIVE_TRAP_SETS)
-        wave, icy, embers = (dps.get(k, 0.0) for k in CONCUSSIVE_TRAP_SETS)
+        fire = next((k for k in CONCUSSIVE_FIRE_SETS if k in dps), "Embers")  # (its name before / from 1.0.1)
+        wave, icy, embers = (dps.get(k, 0.0) for k in ("Shockwave", "Icy Blast", fire))
         f, g = share["Freeze"], share["Ignite"] * CONCUSSIVE_EMBERS_ON_SOURCE
         total = wave + icy * f + embers * g
-        mix = {"Shockwave": 1.0, "Icy Blast": f, "Embers": g}
-        steer = (scored == "Icy Blast" and f <= 0) or (scored == "Embers" and g <= 0)
+        mix = {"Shockwave": 1.0, "Icy Blast": f, fire: g}
+        steer = (scored == "Icy Blast" and f <= 0) or (scored == fire and g <= 0)
+        fire_how = ("the cone counted on the boss that releases it, LOW" if fire == "Embers" else
+                    "one explosion, at the boss's own place: patch 1.0.1's note")
+        releases = "releases Embers" if fire == "Embers" else "explodes and fires explosive projectiles"
         what = (f"the Shockwave ({wave:,.0f}) on every Trigger, plus the Icy Blast ({icy:,.0f}) while the boss is Frozen "
-                f"({f:.0%}; it Consumes the Freeze) and the Embers ({embers:,.0f}) while it is Ignited "
-                f"({share['Ignite']:.0%}; the cone counted on the boss that releases it, LOW: without it "
-                f"{wave + icy * f:,.0f})")
+                f"({f:.0%}; it Consumes the Freeze) and the {CONCUSSIVE_FIRE_SETS[fire]} ({embers:,.0f}) while it is "
+                f"Ignited ({share['Ignite']:.0%}; {fire_how}: without it {wave + icy * f:,.0f})")
         play = (f"Throw Concussive Trap at the boss after Freezing or Igniting it with another skill: a Frozen boss "
-                f"shatters into the Icy Blast, an Ignited one releases Embers. Without either: {wave:,.0f} (the Shockwave "
+                f"shatters into the Icy Blast, an Ignited one {releases}. Without either: {wave:,.0f} (the Shockwave "
                 f"alone, mostly Heavy Stun); with this build's: {total:,.0f}.")
     elif main.name == TASALIOS_CHARGE:  # (GEMR17: see TASALIOS_CHARGE_SETS)
         dash, implode, blast = (dps.get(k, 0.0) for k in TASALIOS_CHARGE_SETS)

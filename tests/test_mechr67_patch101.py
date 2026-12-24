@@ -1,0 +1,101 @@
+"""(R10 MECHR67) Patch 1.0.1's changes to skills we model by hand, read from its export (game 27643583) or its notes. No PoB."""
+
+import math
+from types import SimpleNamespace
+
+import pytest
+
+from builder.search import bosses, live_stats, models, r10_gemr1
+
+
+@pytest.fixture
+def rules10(monkeypatch):
+    from builder import rules10 as rules
+
+    monkeypatch.setattr(rules, "on", lambda: True)
+
+
+def export(monkeypatch, held):
+    """The newest export holds these stat sets with these constants: {stat set: {stat: value}}."""
+    monkeypatch.setattr(live_stats, "_folder", lambda: "made up")
+    monkeypatch.setattr(live_stats, "_constants", lambda folder, name: held.get(name))
+    monkeypatch.setattr(live_stats, "_series", lambda folder, name, stat: {})
+
+
+BOMB = "ClusterTrapBombletPlayer"
+BEFORE_101 = {BOMB: {r10_gemr1.CLUSTER_TRAP_WAIT_STAT: 1500.0}}
+FROM_101 = {BOMB: {"base_skill_detonation_time": 3000.0}}
+
+
+# --- a stat a patch takes off a skill ---
+def test_a_stat_gone_from_a_set_the_export_holds(monkeypatch):
+    export(monkeypatch, {"X": {"other": 1.0}})
+    assert live_stats.value("X", "lost", 7.0) == 7.0  # (as before: a misnamed stat answers the typed number)
+    assert live_stats.value("X", "lost", 7.0, gone=0.0) == 0.0
+    assert live_stats.value("Y", "lost", 7.0, gone=0.0) == 7.0  # (the export lacks the whole set: nothing known)
+
+
+def test_cyclones_end_row_goes_with_the_stat(rules10, monkeypatch):
+    stat = "channel_end_duration_as_%_of_use_time"
+    export(monkeypatch, {"CyclonePlayer": {"unused": 1.0}, "BladePlungePlayer": {stat: 80.0}})
+    assert r10_gemr1.channel_end_row_pct("Cyclone") == 0 and r10_gemr1.channel_end_row_pct("Blade Plunge") == 80
+    assert r10_gemr1.channel_end_note(SimpleNamespace(), "Cyclone", 2.0) == []
+    assert r10_gemr1.channel_end_row_factor("Cyclone", 2.0, 0.3, dual=True) == 1.0
+
+
+# --- Cluster Trap: when its bombs go off ---
+def test_without_a_detonator_the_bombs_lie_their_whole_fuse(monkeypatch):
+    for held in (BEFORE_101, FROM_101):
+        export(monkeypatch, held)
+        assert r10_gemr1.cluster_trap_delay(1.0, 0.0)[0] == pytest.approx(3.0)  # (was a mean of 1.5 and 3)
+        assert r10_gemr1.cluster_trap_delay(0.85, 0.0)[0] == pytest.approx(2.55)
+    assert "no Detonator skill" in r10_gemr1.cluster_trap_delay(1.0, 0.0)[1]
+
+
+def test_a_detonator_sets_them_off_after_the_wait_and_at_once_from_1_0_1(monkeypatch):
+    export(monkeypatch, BEFORE_101)
+    before, how = r10_gemr1.cluster_trap_delay(1.0, 0.5)
+    assert before == pytest.approx(1.5 + (1 - math.exp(-0.75)) / 0.5) and "from 1.50 s on" in how
+    export(monkeypatch, FROM_101)
+    after, how = r10_gemr1.cluster_trap_delay(1.0, 0.5)
+    assert after == pytest.approx((1 - math.exp(-1.5)) / 0.5) and "s on (" not in how
+    assert after < before < 3.0
+    assert r10_gemr1.cluster_trap_delay(1.0, 1000.0)[0] == pytest.approx(0.001, abs=1e-4)  # (nonstop: at once)
+    export(monkeypatch, BEFORE_101)  # (a fuse shorter than the wait: a Detonator can't lengthen it)
+    assert r10_gemr1.cluster_trap_delay(0.4, 5.0)[0] == pytest.approx(1.2)
+
+
+def test_the_build_s_own_detonators_give_the_rate(rules10, monkeypatch):
+    from builder.preview import infiltrator
+
+    export(monkeypatch, FROM_101)
+    asked = []
+    monkeypatch.setattr(bosses, "hit_radius", lambda s: (0.3, "r"))
+    monkeypatch.setattr(bosses, "still_there", lambda s, r, d: (asked.append(d), (0.8, "there"))[1])
+    rows = {"setRates": {"sets": [{"label": "Trap", "TotalDPS": 2.5}, {"label": "Projectiles", "TotalDPS": 0.9}]},
+            "useRates": {"rates": [{"detonationTimeMod": 1.0}]}}
+    asm = SimpleNamespace(build=SimpleNamespace(call=lambda what, **kw: rows[what]))
+    main = SimpleNamespace(name="Cluster Trap", stat_set="Trap", group=1)
+    parts = ["Explosive Shot 0.50/s (a Detonator)", "Flame Wall 1.00/s (a Detonator by Leave No Trace)"]
+    monkeypatch.setattr(infiltrator, "_detonators", lambda build, m: (0.5, 1.0, parts))
+    _, notes = r10_gemr1.cluster_trap_for(asm, main, {"index": 1}, {"AreaOfEffectMod": 1.0})
+    assert asked == [pytest.approx((1 - math.exp(-1.5)) / 0.5)]  # (Leave No Trace's added ones are for grenades: not here)
+    assert "Detonators: Explosive Shot 0.50/s (a Detonator)." in notes[0]["basis"] and "Flame Wall" not in notes[0]["basis"]
+    monkeypatch.setattr(infiltrator, "_detonators", lambda build, m: (0.0, 0.0, []))
+    _, notes = r10_gemr1.cluster_trap_for(asm, main, {"index": 1}, {"AreaOfEffectMod": 1.0})
+    assert asked[-1] == pytest.approx(3.0) and "Detonators:" not in notes[0]["basis"]
+
+
+# --- Concussive Trap's third part under its new name ---
+@pytest.mark.parametrize("label, words", [("Embers", "cone counted on the boss"), ("Projectiles", "one explosion, at the boss's own")])
+def test_concussive_traps_ignited_part_by_either_name(label, words):
+    trap = models.Skill(models.CONCUSSIVE_TRAP, 1)
+    sets = [{"label": "Shockwave", "TotalDPS": 4.80}, {"label": "Icy Blast", "TotalDPS": 50.16}, {"label": label, "TotalDPS": 11.95}]
+    mods, notes = models.ailment_set_model(trap, "Icy Blast", sets, {"Freeze": 0.4, "Ignite": 0.5}, "test")
+    more = next(m["value"] for m in mods if m["name"] == "DPS")
+    assert 1 + more / 100 == pytest.approx((4.80 + 50.16 * 0.4 + 11.95 * 0.5) / 50.16, rel=1e-4)
+    assert notes[0]["set_shares"] == {"Shockwave": 1.0, "Icy Blast": 0.4, label: 0.5} and words in notes[0]["basis"]
+    # scored on that set with nothing Ignited: steered off it as before
+    mods, _ = models.ailment_set_model(trap, label, sets, {}, "test")
+    more = next(m["value"] for m in mods if m["name"] == "DPS")
+    assert 1 + more / 100 == pytest.approx(4.80 / 11.95 * models.FIRESTORM_BOLTS_MARGIN, rel=1e-4)

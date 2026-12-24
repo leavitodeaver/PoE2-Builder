@@ -85,8 +85,11 @@ def flag(stat_set: str, stat: str, typed: bool) -> bool:
     return stat in held or bool(_series(folder, stat_set, stat))
 
 
-def value(stat_set: str, stat: str, typed: float, level: float | None = None) -> float:
-    """The stat's value: its constant, else its per-level row at gem `level` (none: 20; past the table: its last)."""
+def value(stat_set: str, stat: str, typed: float, level: float | None = None, gone: float | None = None) -> float:
+    """The stat's value: its constant, else its per-level row at gem `level` (none: 20; past the table: its last).
+    `gone` (MECHR67): the answer when the export holds the stat set but no longer this stat (a patch took it off the
+    skill: 1.0.1's Cyclone lost its end animation). Without it that case answers `typed`, the OLD patch's number, as
+    for a stat the reader misnames."""
     folder = _folder()
     held = _constants(folder, stat_set) if folder else None
     if held is None:
@@ -95,7 +98,7 @@ def value(stat_set: str, stat: str, typed: float, level: float | None = None) ->
         return held[stat]
     rows = _series(folder, stat_set, stat)
     if not rows:
-        return typed
+        return typed if gone is None else gone
     want = max(int(round(level or 20)), min(rows))
     return rows[max(lv for lv in rows if lv <= want)]
 

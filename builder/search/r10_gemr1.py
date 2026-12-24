@@ -3375,6 +3375,12 @@ def extraction_restarts(build, main_name: str, speed: float) -> tuple[float, str
 # dual wielding) and Crushing Earth's 125% (crushing_hold, a Spell: no Attack Speed).
 CHANNEL_END_ROWS = {"Cyclone": 180.0, "Arctic Cyclone": 180.0, "Blade Plunge": 80.0}
 # (REL10, patch 1.0.1: "Significantly shortened the minimum Channel time and the time after the Skill ends ... for Cyclone")
+# (MECHR67, read from the 1.0.1 export, game 27643583) 1.0.1 takes channel_end_duration_as_%_of_use_time OFF CyclonePlayer
+# and ArcticCyclonePlayer: no end animation left to pay, so their row goes (live_stats' `gone`; the typed 180 before, an
+# OVERCOUNT of the row's cost). Blade Plunge keeps its 80. The START, channel_start_lock_cancelling_of_attack_time_%, goes
+# from 230 to 135 on both: how long a channel must be held before another action may cut it. No model of ours charges it
+# (checked: builder/search and builder/preview for the stat's name, 24 Dec) and it stays a note: a channel held on the boss
+# hits through it, and a shorter one frees the player sooner to dodge, which no DPS row reads.
 CHANNEL_END_SETS = {"Cyclone": "CyclonePlayer", "Arctic Cyclone": "ArcticCyclonePlayer", "Blade Plunge": "BladePlungePlayer"}
 CHANNEL_END_DUAL = {"Cyclone": -35.0}  # (its dual-wield speed line, which the end ignores)
 CHANNEL_END_RELEASE = {"Blade Plunge"}
@@ -3387,7 +3393,7 @@ def channel_end_row_pct(name: str) -> float:
     typed = CHANNEL_END_ROWS.get(name)
     if typed is None:
         return 0.0
-    return live_stats.value(CHANNEL_END_SETS[name], "channel_end_duration_as_%_of_use_time", typed)
+    return live_stats.value(CHANNEL_END_SETS[name], "channel_end_duration_as_%_of_use_time", typed, gone=0.0)
 
 
 def channel_end_row_factor(name: str, speed: float, rolls: float, dual: bool, plunges: int = 0) -> float:
@@ -3410,6 +3416,8 @@ def channel_end_note(build, main_name: str, speed: float) -> list[dict]:
     if not rules10.on() or main_name not in CHANNEL_END_ROWS or speed <= 0:
         return []
     pct = channel_end_row_pct(main_name)
+    if pct <= 0:  # (MECHR67: 1.0.1's Cyclones have no end animation)
+        return []
     if main_name in CHANNEL_END_RELEASE:
         from builder.preview import buried as _buried, plunge
         from builder.search import r10_models10 as _m10
@@ -3543,8 +3551,7 @@ def maligaro_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], 
 # Grenade's mini-grenade landing band (models.CLUSTER_NEAR..CLUSTER_FAR x sqrt(A), a filled disc, RESEARCH45 R45-1;
 # BORROWED: the same family of bouncing ballistic bomblets in a ring whose speed takes Area modifiers, no clip of Cluster
 # Trap's own spread; RE-CHECK), the Trap triggered models.CLUSTER_OFFSET 1 m from the boss's centre (LOW; rows at 0 and
-# 2.5 m), each bomb x the chance the boss is still there (bosses.still_there) at its mean fuse, (1.5 + 3) / 2 s x the
-# build's Detonation Time multiplier. Added as its own damage source (models.added_input, scaled by the scored set's
+# 2.5 m), each bomb x the chance the boss is still there (bosses.still_there) when it goes off (cluster_trap_delay). Added as its own damage source (models.added_input, scaled by the scored set's
 # TotalDPS in a what-if), not as a MORE on the skill, so the Trap's Impale reading isn't inflated. Not counted: the
 # bombs' own Impales (1 each: an UNDERCOUNT of the Impales the build's Extracting attacks can take), the fuse cut
 # by flight (no bomb speed in the data).
@@ -3552,8 +3559,35 @@ CLUSTER_TRAP = "Cluster Trap"
 CLUSTER_TRAP_SETS = ("Trap", "Projectiles")
 CLUSTER_TRAP_BOMBS = 15  # base_number_of_projectiles, number_of_projectiles_cannot_be_modified
 CLUSTER_TRAP_BLAST = 1.2  # metres: the Projectiles set's active_skill_base_area_of_effect_radius 12
-CLUSTER_TRAP_FUSE = (1.5 + 3.0) / 2  # s: the bombs' mean fuse (minimum 1500 ms, base 3000 ms), LOW
+# (MECHR67; a small OVERCOUNT before) When a bomb goes off. The model took a mean fuse of (1.5 + 3) / 2 s, reading the
+# 1500 ms as the shortest of a spread of fuses. Patch 1.0.1 says what it was: "Cluster Trap's bomb projectiles can now be
+# detonated immediately, rather than waiting until a short time before it can be detonated", and the 1.0.1 export (game
+# 27643583) drops cluster_trap_bomblet_minimum_detonation_time_ms from ClusterTrapBombletPlayer and keeps
+# base_skill_detonation_time 3000. So: every bomb lies its full 3 s x the build's Detonation Time multiplier, unless a
+# Detonator sets it off first, which it can after the wait (1.5 s before 1.0.1, none from it). How often comes from the
+# build's own Detonator skills at their rates (infiltrator._detonators); no Detonator: the full fuse. D uses a second,
+# taken evenly spread (Poisson): the mean delay is wait + (1 - e^(-D (fuse - wait))) / D. Each bomb still goes off once: a
+# Detonator makes them land sooner, before the boss walks off, not more often. LOW: that a Detonator used on the boss
+# reaches every bomb round it.
+CLUSTER_TRAP_FUSE = 3.0  # s: ClusterTrapBombletPlayer's base_skill_detonation_time 3000
+CLUSTER_TRAP_WAIT = 1500.0  # ms before a Detonator can set a bomb off (1.0.0; gone from 1.0.1's export: 0)
+CLUSTER_TRAP_WAIT_STAT = "cluster_trap_bomblet_minimum_detonation_time_ms"
 CLUSTER_TRAP_ENTRY = "model-gemr8-cluster-trap-bombs"
+
+
+def cluster_trap_delay(mult: float, uses: float) -> tuple[float, str]:
+    """(the mean seconds from a bomb's landing to its blast, how): its fuse x the Detonation Time multiplier `mult`, cut
+    short by `uses` Detonator uses a second (see above)."""
+    from builder.search import live_stats
+
+    fuse = CLUSTER_TRAP_FUSE * max(number(mult), 0.0)
+    wait = min(live_stats.value("ClusterTrapBombletPlayer", CLUSTER_TRAP_WAIT_STAT, CLUSTER_TRAP_WAIT, gone=0.0) / 1000, fuse)
+    if uses <= 0 or fuse <= wait:
+        return fuse, f"their {fuse:.2f} s fuse (no Detonator skill in the build sets them off sooner)"
+    delay = wait + (1 - math.exp(-uses * (fuse - wait))) / uses
+    return delay, (f"{delay:.2f} s on average: their fuse is {fuse:.2f} s, and the build's Detonators ({uses:.2f} uses a "
+                   f"second) set them off sooner" + (f", from {wait:.2f} s on" if wait > 0 else "")
+                   + " (LOW: a Detonator on the boss taken to reach every bomb)")
 
 
 def cluster_trap_bombs(radius: float, area_mod: float, offset: float) -> float:
@@ -3589,7 +3623,11 @@ def cluster_trap_for(assumptions, main, group, stats: dict, forbidden=frozenset(
     rate = (build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0]
     mult = number(rate.get("detonationTimeMod")) or 1.0
     blast = CLUSTER_TRAP_BLAST * math.sqrt(area)
-    there, there_how = bosses.still_there(stats, blast, CLUSTER_TRAP_FUSE * mult)
+    from builder.preview import infiltrator
+
+    uses, _, set_off_by = infiltrator._detonators(build, main)
+    delay, delay_how = cluster_trap_delay(mult, uses)
+    there, there_how = bosses.still_there(stats, blast, delay)
     head = cluster_trap_bombs(radius, area, models.CLUSTER_OFFSET)
     # (the scored set counts as one: the Trap set scored -> every bomb added; the Projectiles set scored -> the Trap
     # and the other bombs added)
@@ -3607,8 +3645,9 @@ def cluster_trap_for(assumptions, main, group, stats: dict, forbidden=frozenset(
                       f"{CLUSTER_TRAP_BOMBS} bombs in a circle, each a {blast:.2f} m blast; landing "
                       f"{models.CLUSTER_NEAR * math.sqrt(area):.2f}-{models.CLUSTER_FAR * math.sqrt(area):.2f} m out "
                       f"(Cluster Grenade's minis' band, BORROWED, LOW); {radius_how}; the Trap {models.CLUSTER_OFFSET:g} m "
-                      f"from the boss (LOW): {head:.1f} bombs reach it; {there:.0%} of them still find it after their "
-                      f"{CLUSTER_TRAP_FUSE * mult:.2f} s fuse ({there_how}). Rows: " + "; ".join(rows)
+                      f"from the boss (LOW): {head:.1f} bombs reach it; {there:.0%} of them still find it after "
+                      f"{delay_how} ({there_how}). Rows: " + "; ".join(rows)
+                      + (f". Detonators: {'; '.join(p for p in set_off_by if '(a Detonator)' in p)}" if uses > 0 else "")
                       + ". Not counted: the bombs' own Impales (UNDERCOUNT)"),
             "play": f"Throw {CLUSTER_TRAP} under the boss: its bombs land around the Trap, and the closer the more hit"}
     return [models.added_input("ClusterTrapBombs", added, field="TotalDPS", factor=factor)], [note]
