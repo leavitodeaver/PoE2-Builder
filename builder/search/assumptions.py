@@ -2894,12 +2894,30 @@ def chaos_skill_uses(build: Build, main: str | None, main_uses: float) -> tuple[
     return skill_uses_typed(build, main, main_uses, "Chaos")
 
 
-def skill_uses_typed(build: Build, main: str | None, main_uses: float, kind: str) -> tuple[float, str]:
+def random_curse_landings(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict,
+                          texts: list[str]) -> tuple[float, str]:
+    """(random Curses landing on you a second, how): Soul Mantle's, one a totem death (totem_deaths), and Dreamer's
+    Benediction's under Way of the Stonefist, one a skill use (ITEMS30, recovery.SKILL_CURSE): the main skill's uses at its
+    share of the fight and every pressed side skill's. (0, "") without either line. A totem main skill counts its totems'
+    own uses as yours, a channelled one PoB's Speed: both read the cost high at most (five curses, soon all on you)."""
+    lines, rate, parts = [t.strip() for t in texts], 0.0, []
+    if any(recovery_mod.SOUL_MANTLE.match(t) for t in lines):
+        deaths, how = totem_deaths(build, found, main, stats, texts)
+        rate, parts = rate + deaths, [*parts, how]
+    if any(recovery_mod.SKILL_CURSE.match(t) for t in lines):
+        share = with_main_share(build, stats, main).get("_main_share")
+        uses, how = skill_uses_typed(build, main.name if main is not None else None,
+                                     number(stats.get("Speed")) * (1.0 if share is None else number(share)), None)
+        rate, parts = rate + uses, [*parts, how]
+    return rate, "; ".join(parts)
+
+
+def skill_uses_typed(build: Build, main: str | None, main_uses: float, kind: str | None) -> tuple[float, str]:
     """(your uses a second of skills with the `kind` skill type, how): chaos_skill_uses' count for any type (PARSE11:
-    "Attack" for Hiltless's self hit, parse11_lines.attack_self_hit)."""
+    "Attack" for Hiltless's self hit, parse11_lines.attack_self_hit). (ITEMS30) `kind` None: every skill you use."""
     gems = build.ctx.gems
     total, parts = 0.0, []
-    if main and kind in set(skill_types_of(build.ctx, main)):
+    if main and (kind is None or kind in set(skill_types_of(build.ctx, main))):
         total += max(main_uses, 0.0)
         parts.append(f"{main} (the main skill) {main_uses:.2f}/s")
     try:
@@ -2910,7 +2928,7 @@ def skill_uses_typed(build: Build, main: str | None, main_uses: float, kind: str
     main_index = groups[index - 1]["index"] if isinstance(index, int) and 0 < index <= len(groups) else None
     side = {g["index"]: n["name"] for g in groups if g.get("enabled") is not False and g["index"] != main_index
             for n in g.get("gems") or [] if n.get("enabled", True) and not (gems.get(n["name"]) or {}).get("support")
-            and kind in skill_types_of(build.ctx, n["name"])}
+            and (kind is None or kind in skill_types_of(build.ctx, n["name"]))}
     if side:
         choices = models.press_choices(build)
         for row in build.call("useRates", indices=sorted(side))["rates"]:
@@ -2920,7 +2938,8 @@ def skill_uses_typed(build: Build, main: str | None, main_uses: float, kind: str
             each, why, low = conditions_mod.skill_use_rate(row, choices)
             total += each
             parts.append(f"{name} {each:.2f}/s ({why}{'; LOW' if low else ''})")
-    return total, ("; ".join(parts) + f" = {total:.2f} {kind} skill uses/s") if parts else f"no {kind} skill used: 0"
+    word = f"{kind} skill" if kind else "skill"
+    return total, ("; ".join(parts) + f" = {total:.2f} {word} uses/s") if parts else f"no {word} used: 0"
 
 
 def resisted_leech(build: Build) -> dict[str, float]:
@@ -12154,11 +12173,10 @@ class Assumptions:
                 hand_mods, hand_notes = hand_mods + rk_mods, hand_notes + rk_notes
                 build.inverted_main = conditions_mod.inverted_chance(  # (the curse notes' R90-5 row below reads it)
                     (rk_new or rk_old) * rk_share, [e["text"] for e in source_lines])
-        soul_deaths = (totem_deaths(build, found, main, stats, texts)[0]
-                       if any(recovery_mod.SOUL_MANTLE.match(t.strip()) for t in texts) else 0.0)
+        soul_deaths = random_curse_landings(build, found, main, stats, texts)[0]  # (ITEMS30: Dreamer's Benediction's too)
         build.self_curses = flasks_mod.self_curse_events(
             [c for c in curses if self_reflect or c.name in self_allure], soul_deaths,
-            any(recovery_mod.CURSE_IMMUNE.match(t.strip()) for t in texts))
+            any(recovery_mod.CURSE_IMMUNE.match(t.strip()) for t in texts), item=recovery_mod.random_curses(texts))
         if curses or any(models.CURSED_UNSCALED.search(e["text"]) or p.search(e["text"])
                          for e in source_lines for p, _ in models.CURSED_LINES):
             curse_mods, curse_notes = models.curse_model(curses, found, main, source_lines)
@@ -12178,8 +12196,8 @@ class Assumptions:
                              if (r17_line or c.get("atziri")) and c.get("name") and c.get("skillId")]
                 self.r17_reflected = len(r17_names)
                 r17_soul = 0.0
-                if any(recovery_mod.SOUL_MANTLE.match(t.strip()) for t in texts):  # (Soul Mantle's share of them)
-                    r17_deaths, _ = totem_deaths(build, found, main, stats, texts)
+                if recovery_mod.random_curses(texts):  # (Soul Mantle's share of them; ITEMS30: Dreamer's Benediction's)
+                    r17_deaths, _ = random_curse_landings(build, found, main, stats, texts)
                     r17_soul = models.soul_mantle_count(texts, r17_deaths, r17_rate, len(r17_names), r17_all)
                 r17_mods, r17_rows = models.reflected_curse_removal(r17_names, curses, r17_rate, r17_how, r17_soul,
                                                                     r17_all)
@@ -16230,12 +16248,12 @@ class Assumptions:
         build.power_remnants, power_notes = self.power_remnants(texts)  # (ITEMS13: Powertread, the charge model's reader)
         hand_notes = hand_notes + power_notes
         self.soul_mantle_part_time = 0.0
-        if any(recovery_mod.SOUL_MANTLE.match(t.strip()) for t in texts):
+        if recovery_mod.random_curses(texts):  # (ITEMS30: Dreamer's Benediction's curses at your skill uses too)
             # (MECHC38, R31-2: Soul Mantle's curses at your totems' deaths; the floors read them in full. MECHC41: the
             # shared rate, totem_deaths (MECHB39): every totem skill's totems over their own durations, re-placed as
             # they expire or at the search's chosen press rate, Spell Totem's charge-limited count, Ancestral Bond;
             # before, the main skill's totems alone at PoB's main-skill TotemDuration)
-            deaths, deaths_how = totem_deaths(build, found, main, stats, texts)
+            deaths, deaths_how = random_curse_landings(build, found, main, stats, texts)
             # (RAMP17: the build's curse removals shorten each curse's time on you, through the duration it reads)
             r17_rate, r17_how, r17_all = self.self_curse_removal(texts)
             r17_lines, r17_rows = models.soul_mantle_removal(texts, deaths, r17_rate, r17_how,
@@ -22779,6 +22797,9 @@ class Assumptions:
             casts = number(stats.get("Speed")) if spell else 0.0
             recovery.sacrifice_income(income, texts, casts, number(stats.get("EnergyShield")),
                                       f"{casts:.2f} casts/s of {main}" if spell else "the main skill isn't a Spell (0)")
+        if has(recovery.ATTACK_SACRIFICE_ES):  # (ITEMS30) Pledge of Absolution's ES sacrificed per Attack (Way of the Stonefist)
+            es_uses, es_how = skill_uses_typed(build, main, number(stats.get("Speed")) * main_share, "Attack")
+            recovery.attack_sacrifice_income(income, texts, es_uses, number(stats.get("EnergyShield")), es_how)
         if has(recovery.CHAOS_USE_LOSS):  # (MECHC83) Event Horizon's loss per Chaos skill use
             chaos_uses, chaos_how = chaos_skill_uses(build, main, number(stats.get("Speed")) * main_share)
             recovery.chaos_use_loss_income(income, texts, number(stats.get("Life")),

@@ -2626,6 +2626,22 @@ def sacrifice_income(income: Income, texts: list[str], casts: float, energy_shie
                             f"-{drain:,.1f}/s (Eldritch Empowerment)")
 
 
+# Pledge of Absolution under Way of the Stonefist (ITEMS30, an OVERCOUNT in 417489783): "Sacrifice 10% of maximum Energy
+# Shield when you Attack" (game 27491293 and 27643583 HandWrapsUniqueAttacksSacrificeEnergyShield1, stat
+# attacks_sacrifice_%_of_maximum_energy_shield 10; poe2db the same words): the same cost at every Attack you use, main skill
+# and side skills (assumptions.skill_uses_typed). As above: the pool's lower average isn't read by the EHP floors.
+ATTACK_SACRIFICE_ES = re.compile(rf"sacrifice {NUM}% of maximum energy shield when you attack\b", re.I)
+
+
+def attack_sacrifice_income(income: Income, texts: list[str], attacks: float, energy_shield: float, how: str) -> None:
+    """The Energy Shield sacrificed a second at each Attack, off EnergyShieldSacrificed (negative)."""
+    pct = sum(float(m.group(1)) for t in texts for m in ATTACK_SACRIFICE_ES.finditer(t))
+    drain = pct / 100 * max(energy_shield, 0.0) * max(attacks, 0.0)
+    if drain > 0:
+        income.rates["EnergyShieldSacrificed"] -= drain
+        income.parts.append(f"Energy Shield sacrificed: {pct:g}% of {energy_shield:,.0f} an Attack x {how}: -{drain:,.1f}/s")
+
+
 # Event Horizon (MECHC83; MECHC82's item 3, 9 NINJA1 carriers by their active tree: an OVERCOUNT of sustain, 0 before):
 # "Lose 3% of maximum Life and Energy Shield when you use a Chaos Skill" (PoB tree 0_5 Event Horizon; PoB's ModCache 8526
 # parses "Life BASE -3" with " and Energy Shield when you use a Chaos Skill" left over, so it applies none of it; no
@@ -4315,6 +4331,20 @@ def emergent_vigour(texts: list[str], stats: dict, off_hand_armour: bool = False
 # holds for curses on a player above level 20, the drawback is 0 (UNVERIFIED either way).
 SOUL_MANTLE = re.compile(r"^Inflicts a random Curse on you when your Totems die(?:, ignoring Curse limit)?$", re.I)
 SOUL_MANTLE_FLOOR_KEY = "SoulMantleCursesInFullForTheFloors"
+# (ITEMS30, an OVERCOUNT in 417489783) Dreamer's Benediction under Way of the Stonefist: "A random Curse is inflicted on you
+# when you use a Skill, ignoring Curse Limit" (game 27491293 and 27643583 HandWrapsUniqueReducedLocalAttributeRequirements7,
+# stat randomly_curse_self_on_skill_use 1; poe2db the same words). Read as Soul Mantle's, one random curse a skill use. Its
+# curses' LEVEL isn't in the data: level 1, as Soul Mantle's (UNVERIFIED; a higher level would cost more).
+SKILL_CURSE = re.compile(r"^A random Curse is inflicted on you when you use a Skill(?:, ignoring Curse limit)?$", re.I)
+
+
+def random_curses(texts: list[str]) -> str:
+    """The items whose line puts random Curses on you ("" for none): Soul Mantle, Dreamer's Benediction."""
+    lines = [t.strip() for t in texts]
+    return " and ".join(name for name, line in (("Soul Mantle", SOUL_MANTLE), ("Dreamer's Benediction", SKILL_CURSE))
+                        if any(line.match(t) for t in lines))
+
+
 SOUL_CURSES = (  # (name, PoB mod name, kind, value at level 1, what)
     ("Enfeeble", "Damage", "MORE", -20.0, "20% less damage dealt"),
     ("Temporal Chains", "ActionSpeed", "MORE", -40.0, "40% less action speed"),
@@ -4331,12 +4361,15 @@ PER_CURSE_ON_YOU = re.compile(r"per Curse on you$", re.I)
 
 def soul_mantle(texts: list[str], deaths: float, deaths_how: str, full: bool = False) -> tuple[list[dict], float, list[dict]]:
     """(PoB mods, the share of the fight the most-up curse is on you (for the floors' switch; 0 under 7%), rows) for Soul
-    Mantle (the note above). `full`: the floors' recalculation (each curse up 7%+ in full)."""
+    Mantle (the note above). `full`: the floors' recalculation (each curse up 7%+ in full). (ITEMS30) And for Dreamer's
+    Benediction, whose curses come at your skill uses: `deaths` is the curses landing on you a second, whichever brings them."""
     from builder.search import models
 
     lines = [t.strip() for t in texts]
-    if not any(SOUL_MANTLE.match(t) for t in lines):
+    item = random_curses(lines)
+    if not item:
         return [], 0.0, []
+    totems = item == "Soul Mantle"
 
     def signed(pattern) -> float:
         return sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
@@ -4358,24 +4391,29 @@ def soul_mantle(texts: list[str], deaths: float, deaths_how: str, full: bool = F
     if immune:
         value = "none: you're immune to Curses"
     elif up <= 0:
-        value = f"none: no totem dies ({deaths_how})"
+        value = f"none: no totem dies ({deaths_how})" if totems else f"none: no skill used ({deaths_how})"
     else:
         value = (f"each of 5 curses on you {up:.0%} of the fight ({count:.2f} on average): {20 * effect * up:.1f}% less "
                  f"damage, {40 * effect * up:.1f}% less action speed, {40 * effect * up:.0f}% lower elemental and "
                  f"{35 * effect * up:.0f}% lower Chaos resistance on average"
                  + ("; the defence floors read each in full" if whole else ""))
-    rows = [{"label": "Soul Mantle: random Curses on you when your totems die*", "value": value,
-             "basis": (f"{deaths:.3f} totem deaths a second ({deaths_how}; expiry and replacement count as dying, MEDIUM, "
-                       f"R31-2), each a random level-1 curse of five, equally likely (MEDIUM-LOW: {each}), "
+    when = ("when your totems die" if totems else "when your totems die and when you use a Skill" if " and " in item
+            else "when you use a Skill")
+    events = (f"{deaths:.3f} totem deaths a second ({deaths_how}; expiry and replacement count as dying, MEDIUM, R31-2)" if totems
+              else f"{deaths:.3f} curses a second ({deaths_how}; their level isn't in the game's data, UNVERIFIED)")
+    rows = [{"label": f"{item}: random Curses on you {when}*", "value": value,
+             "basis": (f"{events}, each a random level-1 curse of five, equally likely (MEDIUM-LOW: {each}), "
                        f"{seconds:g} s each, x{effect:.2f} effect on you; they stack (ignoring the Curse limit): each up "
                        f"1 - e^(-{deaths:.3f} x {seconds:g} / 5) = {up:.0%}; counted at the average in the headline"
                        + (", in full in the defence floors (a harm at its worst, ruling (i)'s reading)" if whole else "")
-                       + "; Splinter Totem's splinters' deaths not counted; without it: none"),
+                       + ("; Splinter Totem's splinters' deaths not counted; without it: none" if totems else "; without it: none")),
              "confidence": "MEDIUM-LOW (the pool; expiry as death MEDIUM)",
-             "play": (f"each totem that expires or is replaced curses you ({deaths:.2f} a second): a curse-immunity source "
-                      "or reduced Curse effect / duration on you cuts it; without Soul Mantle: no curses"
+             "play": ((f"each totem that expires or is replaced curses you ({deaths:.2f} a second)" if totems else
+                       f"these uses curse you ({deaths:.2f} a second)")
+                      + ": a curse-immunity source "
+                      f"or reduced Curse effect / duration on you cuts it; without {item}: no curses"
                       if up > 0 else "")},
-            {"label": "Soul Mantle: if the level gate blocks the curses*",
+            {"label": f"{item}: if the level gate blocks the curses*",
              "value": "0 curses on you (a reading, not counted)",
              "basis": ("since 0.3.0 a level-1 curse 'does not apply to enemies above level 20' "
                        "(skill_curses_cannot_apply_to_targets_above_level 20); whether that holds for a curse on a "
