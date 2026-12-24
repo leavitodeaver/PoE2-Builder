@@ -6,8 +6,8 @@
   kind: gem_stat
   support: true
   skill: [Multitrap]
-  support_stats: ['support_clustertrap_damage_+%_final']
-  match: '^support_clustertrap_damage_\+%_final$'
+  support_stats: ['support_clustertrap_damage_+%_final', 'support_multithrow_damage_+%_final']
+  match: '^support_(clustertrap|multithrow)_damage_\+%_final$'
   replace: ['1% more Damage']
   confidence: datamined
   notes: >-

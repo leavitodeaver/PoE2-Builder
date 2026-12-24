@@ -110,3 +110,41 @@ def test_cataclysm_allocated_on_the_tree_makes_the_fissures_aftershock_by_themse
     speed = build.call("stats", fields=["Speed"])["Speed"]
     print("Cataclysm:", after, "DPS added beside", hit, "a hit at", speed, "a second;", note)
     assert 0 < after <= speed * 3 * 3 * hit * 1.0001, note  # (12 s: at most 3 each; a use lays at most 3 with its extras)
+
+
+# --- the Sand Disk where PoB doubles it itself (1.0.1's flag): its hits are counted by weapon, so nothing doubles them again ---
+SWORD = item("Shortsword", "Adds 40 to 80 Physical Damage", "Adds 200 to 400 Fire Damage")
+DOUBLED = {"kind": "SkillData", "skill": "Sandblast", "key": "doubleHitsWhenDualWielding", "value": 1}  # (as engine/data10_patch.lua's)
+DISK_FIELDS = ("TotalDPS", "Speed", "HeavyStunBuildupAvg", "DualWieldDoubleHits", models.SPREAD_HITS)
+
+
+def disk_line(hits):
+    return models.raw_mod("DPS", "MORE", 100 * (hits - 1), "Sandblast")
+
+
+def test_a_main_sand_disk_reads_the_same_under_both_exports_doubling(engine):
+    build(engine, "Warrior", "Titan", "Sandblast 20/0 1", ("Weapon 1", SWORD), ("Weapon 2", SWORD))
+    at = next(g["index"] for g in engine.call("groups")["groups"] if any(x.get("name") == "Sandblast" for x in g.get("gems") or []))
+    engine.call("setGroup", index=at, mainActiveSkill=1, statSet=2)  # (its Sand Disk; group 1 is the swords' own attack)
+    spread = {"kind": "SkillData", "skill": "Sandblast", "key": models.SPREAD_KEY, "value": 40.0}
+
+    def read(*mods):
+        engine.call("setAssumptions", mods=list(mods), fields=[])
+        row = engine.call("useRates", indices=[at], actives=[1], statSets=[2])["rates"][0]
+        disk = next(x for x in engine.call("setRates", index=at, active=1)["sets"] if x["label"] == "Sand Disk")
+        return dict(zip(DISK_FIELDS, stats(engine, *DISK_FIELDS))), row["weapons"], disk["IgniteStackPotential"]
+
+    plain, hands, stacks = read()
+    twice, both, more = read(DOUBLED)
+    if hands == "both":
+        pytest.skip("the data in force doubles the disk already (1.0.1)")
+    assert (hands, both) == ("alternate", "both") and (plain["DualWieldDoubleHits"], twice["DualWieldDoubleHits"]) == (False, True)
+    # PoB's own doubling: the damage, the ailments' stacks and a use's Heavy Stun buildup x2, its Speed as it was
+    assert twice["TotalDPS"] == pytest.approx(2 * plain["TotalDPS"], rel=1e-3) and twice["Speed"] == pytest.approx(plain["Speed"])
+    assert stacks > 0 and more == pytest.approx(2 * stacks, rel=1e-3)
+    assert twice["HeavyStunBuildupAvg"] == pytest.approx(2 * plain["HeavyStunBuildupAvg"], rel=1e-3)
+    # a main disk of 20 ticks a use, 40 hits: each reads as one weapon's hit on either data
+    old, _, _ = read(disk_line(40.0), spread)
+    new, both, _ = read(DOUBLED, disk_line(20.0), spread)
+    assert both == "both" and new == {k: pytest.approx(v, rel=1e-3) for k, v in old.items()}
+    assert new["DualWieldDoubleHits"] is False and new[models.SPREAD_HITS] == 40.0
