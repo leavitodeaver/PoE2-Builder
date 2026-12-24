@@ -63,6 +63,11 @@ BASE_DATA = {"base:AttackRate": "Item.lua:2507", "base:Speed": "Item.lua:2507", 
              "base:IncreasedMovementSpeed": "Item.lua:2601"}
 
 
+GENERIC = {"SEARCH", "PRESETS", "UNVERIFIED", "PREVIEW", "THROW_CHARGES", "ENTRIES", "PATTERNS", "RETIRED", "SOURCES", "ACTIVE"}  # names ledger notes use as plain words
+HELPERS = {"All", "StrDex", "StrInt", "DexInt"}  # sent beside Str / Dex / Int for the tree's attribute choice; the single names carry the number
+COMMON = {"increased", "reduced", "with", "your", "have", "the", "you", "and", "for", "chance", "damage", "maximum", "skills", "skill"}
+
+
 def dropped_numbers(tmpl) -> dict[str, str]:
     """Wordings PoB reads whole, yet with a number of the text nowhere in its modifiers: {wording: what is left out}."""
     pat = re.compile(r'^c\["((?:[^"\\]|\\.)*)"\]=\{(nil|\{.*\}),(nil|"(?:[^"\\]|\\.)*")\}\s*$')
@@ -90,7 +95,7 @@ def main(dump: Path, poba: Path, out: Path) -> None:
     raw = json.loads((dump / "coverage.json").read_text(encoding="utf-8"))
     reads = coverage.calc_reads()
     tmpl = lru_cache(None)(coverage.template)
-    read = lru_cache(None)(lambda n: coverage.name_read(n, reads))
+    read = lru_cache(None)(lambda n: n in HELPERS or coverage.name_read(n, reads))
 
     # --- our own functions: which reach the score, which only a note ---------------------------------------------
     funcs, users = R["funcs"], defaultdict(set)
@@ -176,7 +181,7 @@ def main(dump: Path, poba: Path, out: Path) -> None:
     audit = {}
     for f in sorted(poba.glob("POBA[1-4]_results.tsv")):
         for r in csv.DictReader(open(f, encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE):
-            audit[r.get("template", "")] = (r.get("verdict") or "", (r.get("evidence") or "")[:140], r.get("fix_sha_or_routed") or "", f.name)
+            audit[r.get("template", "")] = (r.get("verdict") or "", re.sub(r"^.*?(?:CHANGED from RIGHT \(bulk\); |checked by meaning[^:]*: |DEPTH SAMPLE \([^)]*\): |read \w+\.lua:\d+; )", "", r.get("evidence") or "")[:200], r.get("fix_sha_or_routed") or "", f.name)
 
     # --- our own line patterns, looked up by their longest word ----------------------------------------------------
     by_word, plain = defaultdict(list), re.compile(r"[A-Za-z]{4,}")
@@ -234,6 +239,34 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             return N, "", "none", f"{f}:{ln} {fn}", "our code only names it in a note"
         return None
 
+    @lru_cache(None)
+    def body(fn: str, deep: int = 1) -> str:
+        """A function's (or constant's) own text and that of what it uses, one step down."""
+        where = funcs.get(fn, {}).get("at", "")
+        f, _, ln = where.rpartition(":")
+        if not f or not ln.isdigit():
+            return ""
+        lines, i = lines_of(f), int(ln)
+        j = i
+        while j < len(lines) and j < i + 400 and not re.match(r"(?:def |class |@|[A-Za-z_]\w* *(?::[^=]+)?= |local function |function )", lines[j]):
+            j += 1
+        text = "\n".join(lines[max(0, i - 4):j])
+        if deep:
+            text += "\n".join(body(r, 0) for r in funcs[fn]["refs"] if r != fn and r in funcs)
+        return text.lower()
+
+    @lru_cache(None)
+    def speaks_of(fn: str, line: str) -> bool:
+        """Does the reader's text hold the stat id, or two neighbouring words of the line (one of them long)?"""
+        text = body(fn)
+        if re.fullmatch(r"[\w+%\-]+", line):
+            return line.lower() in text
+        words = [w.lower() for w in re.findall(r"[A-Za-z']+", line)]
+        plain_text = re.sub(r"[\\?()|:+*\[\]]+", " ", text)
+        pairs = [(a, b) for a, b in zip(words, words[1:]) if max(len(a), len(b)) >= 6 and min(len(a), len(b)) >= 3 and {a, b}.isdisjoint(COMMON)]
+        hit = sum(f"{a} {b}" in plain_text for a, b in pairs)
+        return hit >= 2 or hit == 1 and len(pairs) <= 2
+
     def from_entry(e, line: str) -> tuple:
         ev = f"{at.get(e.id, 'ledger')} {e.id}"
         rep = [x for x in e.replace if x]
@@ -241,20 +274,41 @@ def main(dump: Path, poba: Path, out: Path) -> None:
         if rep:
             adm = ADMITS.search(e.notes or "")
             low = P if adm and "used to" not in (e.notes or "") else C
+            ours = {float(x) for x in re.findall(r"\d+(?:\.\d+)?", re.sub(r"\{[^}]*\}\d*|\w+:\S+", "", " ".join(rep)))}
+            if low == C and e.kind != "gem_stat" and ours - {0, 1, 2, 100, 1000} - {float(x) for x in re.findall(r"\d+(?:\.\d+)?", line)}:
+                return P, "; ".join(rep)[:110], pr, ev + (f"; {test}" if test else ""), "a number in our wording is typed by us, not read from the game"
             return low, "; ".join(rep)[:110], pr, ev + (f"; {test}" if test else ""), adm.group(0)[:140] if adm and low == P else ""
         said = f"{e.title} {e.notes or ''} {e.raw.get('absorbed_by') or ''}"
         dull = re.search(r"no effect|\bdisplay|visual|\bart\b|animation|aiming|not read|nothing reads|0 against", e.title, re.I)
         if not dull:
-            for word in re.findall(r"[A-Za-z_]\w{5,}", said):
-                named = "_" in word or word.isupper() or re.search(r"[a-z][A-Z]", word)
-                if named and word in funcs and scores(word) == "score":
-                    pr, test = proof(word, e.id)
-                    adm = ADMITS.search(said)
-                    return (P if adm else C), word, pr, f"{funcs[word]['at']} {word}; {ev}" + (f"; {test}" if test else ""), adm.group(0)[:140] if adm else ""
+            words = [w for w in dict.fromkeys(re.findall(r"[A-Za-z_]\w{5,}", said))
+                     if ("_" in w or w.isupper() or re.search(r"[a-z][A-Z]", w)) and w not in GENERIC and w in funcs and scores(w) == "score"]
+            sure = next((w for w in words if speaks_of(w, line)), None)
+            if words:
+                word, adm = sure or words[0], ADMITS.search(said)
+                pr, test = proof(word, e.id)
+                return (P if adm or not sure else C), word, pr if sure else "none", f"{funcs[word]['at']} {word}; {ev}" + (f"; {test}" if test and sure else ""), \
+                    adm.group(0)[:140] if adm else "" if sure else "the ledger names a reader, but nothing in it speaks of this line: not proven"
         return N, "", "none", ev, "the old check called it covered, but the entry adds nothing: " + e.title[:150]
 
     @lru_cache(None)
     def by_line(line: str, rid: str = "") -> tuple:
+        whole = by_one_line(line, rid)
+        parts = [x.strip() for x in line.split(" | ") if x.strip()]
+        if whole[0] != N or len(parts) < 2:
+            return whole
+        got = [(x, by_one_line(x, rid)) for x in parts if not x.endswith(":")]
+        good = [g for _, g in got if g[0] != N]
+        if not good:
+            return whole
+        left = [f"{x[:70]} ({g[4][:60] or g[0]})" for x, g in got if g[0] != C]
+        state = C if not left else H if all(g[0] == H for g in good) and len(good) == len(got) else P
+        best = next((g for g in good if g[0] == C), good[0])
+        weakest = next((g[2] for g in good if g[2] == "none"), next((g[2] for g in good if g[2] == "static"), best[2]))
+        return state, best[1], weakest, f"{len(good)} of its {len(got)} lines are read: " + best[3], "; ".join(left)[:300]
+
+    @lru_cache(None)
+    def by_one_line(line: str, rid: str = "") -> tuple:
         t = tmpl(line)
         p, old, au = parsed.get(t), old_id.get((rid, t)) or old_t.get(t), audit.get(t)
         entry = next((e for e in line_book if e.pattern.search(line) and ("bonded" not in e.kind or "bonded" in rid)), None)
@@ -267,8 +321,16 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             if got[0] != N:
                 return got
             first = got
+            held = [n for n in (p or {}).get("names", [])]
+            if held == ["MovementSpeed"]:
+                return C, "MovementSpeed", "static", "builder/search/objective.py:1316 clear_score (EffectiveMovementSpeedMod), 867 the movement speed floor; assumptions.py:2197, 23785", \
+                    "on a boss it counts for the floor and a few mechanics only, not for dodging or reaching the boss; our ledger's old entry no-effect-movement-speed calls it 'no effect'"
+            if held and p.get("mods") and all(read(n) for n in held) and t not in dropped:
+                return H, ", ".join(held)[:110], "static", f"{got[3]}; PoB holds it: {', '.join(held)[:80]}", "PoB holds the value and shows it; our ledger says it moves nothing we calculate: " + entry.title[:120]
+            if re.search(r"choice-headers|heading", entry.id + entry.title):
+                return H, "", "static", got[3], "a heading: the choices under it have their own rows"
         names = [n for n in (p or {}).get("names", [])]
-        on = old is None or old["category"] not in ("never-on", "misparse", "affix-noop", "passive-noop", "unique-noop", "base-implicit-noop")
+        on = old is None or old["reason"].startswith("PoB's parse read by hand and right") or old["category"] not in ("never-on", "misparse", "affix-noop", "passive-noop", "unique-noop", "base-implicit-noop")
         if names and on and entry is None:
             unread = [n for n in names if not read(n)]
             where = next((R["pob"][n.split(":")[-1]] for n in names if n.split(":")[-1] in R["pob"]), "asked for by a built name (coverage.calc_reads)")
@@ -284,8 +346,14 @@ def main(dump: Path, poba: Path, out: Path) -> None:
                     if who and scores(who[0][2]) == "score":
                         return C, who[0][2] or "our model", *proof(who[0][2])[:1], f"PoB at {where}; {who[0][0]}:{who[0][1]} {who[0][2]}", ""
                     return P, ", ".join(names)[:110], "static", f"PoB at {where}", dropped.get(t) or "PoB only notes that this can happen; the number isn't used"
+                few = re.match(r"(\d+) of (\d+) lines", au[1]) if au else None  # the audit's finding is about a few carriers of this wording
+                if few and int(few.group(1)) * 5 < int(few.group(2)):
+                    return C, ", ".join(names)[:110], "audited", f"PoB at {where}; {au[3]}: right but for {au[1][:110]}", ""
                 if au and not re.match(r"RIGHT", au[0]):
                     fixed = re.search(r"FIXED|[0-9a-f]{8}", au[2])
+                    later = None if fixed else next((w for w in our_reader(line) if scores(w[2]) == "score" and w[2] and w[2] not in au[1]), None)
+                    if later:  # a reader the audit doesn't name: written after it
+                        return C, later[2], proof(later[2])[0], f"{later[0]}:{later[1]} {later[2]}; {au[3]}: was {au[0]}", ""
                     return (C if fixed else P), ", ".join(names)[:110], "audited", f"PoB at {where}; {au[3]}: {au[0]}; {au[2][:60]}", "" if fixed else f"{au[0]}: {au[1]}"
                 return C, ", ".join(names)[:110], "audited" if au else "static", f"PoB at {where}" + (f"; {au[3]}: RIGHT" if au else ""), ""
         who = our_reader(line)
@@ -311,6 +379,8 @@ def main(dump: Path, poba: Path, out: Path) -> None:
                 return P, ", ".join(names)[:110], "static", "PoB's parse", "nothing asks for " + ", ".join(unread)[:120]
             why = "PoB's empty reading" if not names else f"nothing in PoB's calculation asks for {', '.join(unread)[:100]}" if unread else "PoB parses it behind a condition nothing switches on: " + (old or {}).get("reason", "")[:120]
             return N, "", "none", "searched: PoB's calculation, the ledger, builder/, bridge.lua", why
+        if old and old["status"] == "model":
+            return P, "a model", "none", "the old check: " + old["reason"][:110], "the old check says a model of ours covers it, but no text of ours that reads this line was found: not proven"
         old_why = f" (old check: {old['status']}, {old['reason'][:90]})" if old else ""
         return N, "", "none", "searched: PoB's 1.0.1 parse, the ledger, builder/, bridge.lua", (f"PoB understands only a part of the line, so it leaves it out (it would have read it as {', '.join(half[t])[:60]})" if t in half else "PoB can't read the line" if p or old else "the line is in no list PoB reads") + old_why
 
@@ -394,6 +464,8 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             return st, st, N
         if kind in WORLD:
             return N if kind != "ground effect" else st, N if kind != "ground effect" else st, st
+        if number == "MovementSpeed":
+            return P, P, st
         if st in (C, P) and KILL.search(row["line"] + " " + row["stat"]):
             fn = got[3].split(" ")[1].rstrip(";") if got[3].startswith("builder/") and " " in got[3] else ""
             if fn in kills:
@@ -401,12 +473,46 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             return st, P, P
         return st, st, st
 
+    # --- our code's own text without its comments, to look a buff or keyword up by name ------------------------------
+    text_of, owners = {}, defaultdict(list)
+    for f, d in funcs.items():
+        file, _, ln = d["at"].rpartition(":")
+        if ln.isdigit():
+            owners[file].append((int(ln), f))
+    for file in list(owners):
+        if file.startswith(("builder/search/", "builder/preview/", "engine/")) and not LISTS.search(file) and (ROOT / file).exists():
+            owners[file].sort()
+            text_of[file] = [re.sub(r"(?:^|\s)(?:#|--).*$", "", x).lower() for x in lines_of(file)]
+    where_word = defaultdict(set)
+    for file, ls in text_of.items():
+        for i, x in enumerate(ls):
+            for w in set(re.findall(r"[a-z']{4,}", x)):
+                where_word[w].add((file, i))
+
+    @lru_cache(None)
+    def named_in_code(name: str) -> tuple | None:
+        """(place, function) of a line of ours that holds this name and can move the score."""
+        low = name.lower().strip()
+        words = re.findall(r"[a-z']{4,}", low)
+        if not words or len(low) < 5 or low in COMMON:
+            return None
+        spots = set.intersection(*(where_word.get(w, set()) for w in words))
+        for file, i in sorted(spots)[:400]:
+            if not re.search(rf"(?<![a-z]){re.escape(low)}(?![a-z])", text_of[file][i]):
+                continue
+            fn = next((f for ln, f in reversed(owners[file]) if ln <= i + 1), "")
+            if fn and scores(fn) == "score":
+                return f"{file}:{i + 1}", fn
+        return None
+
     # --- the walk ----------------------------------------------------------------------------------------------------
     unique_lines = {tmpl(u["line"]) for u in raw["uniques"]}
     rows_in = []
     for part in ("gems", "monsters", "mods", "items", "passives", "world", "keywords"):
         with open(out / f"things_{part}.tsv", encoding="utf-8") as f:
             rows_in += list(csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+    base_names = {r["name"] for r in rows_in if r["kind"] in ("base item", "flask or charm base")}
+    base_names |= {f"{x} {n}" for n in base_names for x in ("Runeforged", "Runemastered")}
     unique_lines |= {tmpl(r["line"]) for r in rows_in if r["kind"] == "unique" and r["obtain"] == "yes"}
     done, terms = [], defaultdict(Counter)
     grams: dict[str, set] = {}
@@ -448,11 +554,13 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             if got is None or got[0] == N:
                 l2 = by_line(line) if kind in ("atlas passive", "Genesis Tree or other passive", "buff or debuff") and line else None
                 got = l2 if l2 and l2[0] != N and l2[3].startswith("builder") else got or (N, "", "none", "searched: builder/, bridge.lua, the ledger", "nothing of ours names it")
+        elif kind == "unique" and (line in base_names or re.match(r"(?:Armour|Evasion(?: Rating)?|Energy Shield|Runic Ward|Ward|Quality|Sockets|LevelReq|Limited to|Radius|Source|Implicits|Variant|League)\b.*:|Requires ", line)):
+            got = (H, "", "static", "the item's own rows (its base, its totals)", "its base's name or a shown total: the base has its own rows, the total is worked out from them")
         elif kind == "jewel socket" or line == "Jewel Socket":
             got = (C, "the jewel in it", "static", "coverage.py SOCKET_LABEL (probe POE2T6993): PoB's tree makes the node a socket", "")
         elif line == "(no stats)":
             got = (H, "", "static", "the tree file PoB and our search read holds the node", "the game gives the node no stat: it is held and shown, and moves nothing by itself")
-        elif line and not line.startswith("("):
+        elif line and not re.match(r"\((?![-+]?\d)", line):  # "(no stats)" is a note, "(50-100)% increased" is a line
             got = by_line(line, r["id"] + (" bonded" if r["part"].endswith(" bonded") else ""))
             if got[0] == N and stat:
                 got = (lambda s: s if s and s[0] != N else got)(stat_reader(stat, r["value"]))
@@ -460,6 +568,12 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             got = stat_reader(stat, r["value"]) or (N, "", "none", "searched: builder/, bridge.lua, the ledger", "a stat the game shows no text for; nothing of ours names it")
         else:
             got = (N, "", "none", "", "the files give no stat for it: " + (line or "nothing"))
+        if kind in WORLD and got[0] == C and kind not in ("buff or debuff", "atlas passive", "Genesis Tree or other passive") and not re.search(r"packs\.py|boss", got[3]):
+            got = (P, *got[1:4], "our code reads this stat on your side (a tamed beast, a spectre or your own gear), not on the monsters or the area you fight in")
+        if kind == "quest reward" and got[0] == N and r["part"].startswith("offer"):
+            got = (H, "", "static", "the item has its own rows in this table", "a quest hands out this item: the item is judged in its own rows; that a quest gives it moves nothing")
+        if kind == "buff or debuff" and got[0] == N and (seen := named_in_code(r["name"])):
+            got = (P, seen[1], "none", f"{seen[0]} {seen[1]}", "our code works with this buff by name; whether it counts this stat of it is not proven")
         if kind == "buff or debuff" and got[0] == C:
             got = (P, *got[1:4], "the stat is read somewhere; whether it is read for this buff was not checked")
         b, a, m = contexts(kind, r, got)
@@ -467,6 +581,14 @@ def main(dump: Path, poba: Path, out: Path) -> None:
             r["obtain"], r["why"] = "yes", "a live unique carries this line (PoB's or our own list)"
         if kind in ("base item", "base item implicit") and r["part"] in UNRELEASED:
             r["obtain"], r["why"] = "no", "weapon class not released (builder/data/game_rules.yaml weapon_classes.unreleased)"
+        if line and r["obtain"] != "no":  # who carries it was looked up by hand in the old check
+            t = tmpl(line)
+            o = old_id.get((r["id"], t)) or (old_t.get(t) if r["why"].startswith("GenerationType unique") else None)
+            au = audit.get(t)
+            if au and au[0].startswith("NOT REACHED") and r["why"].startswith("GenerationType unique"):
+                r["obtain"], r["why"] = "no", f"{au[3]}: {au[0]}: {au[1]}"
+            if o and o["status"] == "unreachable":
+                r["obtain"], r["why"] = "no", f"coverage.py's carrier research: {o['reason'][:200]}"
         offer = offered(kind, r["name"], r["part"])
         state = "NOT OBTAINABLE NOW" if r["obtain"] == "no" else "NOT OFFERED" if offer.startswith("no") and got[0] != N else got[0]
         done.append({**r, "state": state, "counts": got[0], "boss": b, "boss_adds": a, "mapping": m, "offered": offer, "number": got[1],
@@ -487,9 +609,12 @@ def main(dump: Path, poba: Path, out: Path) -> None:
         ev = f"{c[C]} of {n} lines that name it are counted, {c[P]} partly, {c[H]} carried, {c[N]} not" if n else "no line in the inventory names it"
         if m:
             ev += f"; catalog {m['id']}: {str(m.get('pob'))}"
+        why = "" if st == C else "its lines that don't count: filter this table by the word" if n else "no line names it, and our code doesn't either"
+        if st == N and (seen := named_in_code(r["name"])):
+            st, ev, why = P, f"{ev}; {seen[0]} {seen[1]}", "our code works with it by name; how much of its rule is counted is not proven"
         done.append({**r, "state": "NOT OBTAINABLE NOW" if r["obtain"] == "no" else st, "counts": st, "boss": st, "boss_adds": st, "mapping": st,
                      "offered": "yes", "number": "", "proof": "none" if not n else "static", "evidence": ev,
-                     "missing": "" if st == C else "its lines that don't count: filter this table by the word"})
+                     "missing": why})
     cols = [k for k in done[0]]
     with open(out / "everything.tsv", "w", encoding="utf-8", newline="\n") as f:
         f.write("\t".join(cols) + "\n")
