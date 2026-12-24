@@ -3176,6 +3176,10 @@ def channel_stun_of(build, main: str | None) -> tuple[float, float, str]:
     if main not in ACTIVE_BLOCK_CHANNELS:
         return 0.0, 0.0, ""
     stats, support, texts = _heavy_stun_reads(build, main)
+    from builder.search import missing7
+
+    if missing7.cannot_block(texts):  # (MISSING7 2)
+        return 0.0, 0.0, f"no Heavy Stun from {main}'s Blocks: {missing7.CANNOT_BLOCK_HOW}"
     scale, what = heavy_stun_scale(texts, support, raised=True, channel=True)
     share, rate, how = channel_heavy_stun(stats, scale)
     how += _biggest_row(stats, lambda s: channel_heavy_stun(s, scale)[0], lambda v: f"{v:.0%} of the fight")
@@ -3238,6 +3242,10 @@ def raised_tap_stun_of(build, taps: float) -> tuple[float, str]:
     if taps <= 0:
         return 0.0, ""
     stats, support, texts = _heavy_stun_reads(build, "Raise Shield")
+    from builder.search import missing7
+
+    if missing7.cannot_block(texts):  # (MISSING7 2)
+        return 0.0, f"no Heavy Stun from Raise Shield taps: {missing7.CANNOT_BLOCK_HOW}"
     scale, what = heavy_stun_scale(texts, support, raised=True)
     share, how = raised_tap_heavy_stun(stats, scale, taps)
     how += _biggest_row(stats, lambda s: raised_tap_heavy_stun(s, scale, taps)[0], lambda v: f"{v:.1%} of the fight")
@@ -3268,6 +3276,10 @@ def refutation_heavy_stun(stats: dict, scale: float, buff: float = REFUTATION_BU
 def refutation_stun_of(build) -> tuple[float, str]:
     """(seconds into Refutation's buff of its Heavy Stun, 0.0 for none; how) for models.parry_plan."""
     stats, support, texts = _heavy_stun_reads(build, "Refutation")
+    from builder.search import missing7
+
+    if missing7.cannot_block(texts):  # (MISSING7 2)
+        return 0.0, f"Refutation: no Heavy Stun from its Blocks: {missing7.CANNOT_BLOCK_HOW}"
     ward = max(_num(build.call("stats", fields=["Ward"]).get("Ward")), 0.0)
     scale = REFUTATION_THRESHOLD * (1 + REFUTATION_PER_10_WARD * ward / 10)
     at, how = refutation_heavy_stun(stats, scale)
@@ -5782,6 +5794,10 @@ def _stun_bar_of(build, found, main=None, parry_on: bool = True, refute_on: bool
         if ward > 0:
             if stats is None:
                 stats, _, texts = _heavy_stun_reads(build, "Refutation")
+            from builder.search import missing7
+
+            if missing7.cannot_block(texts or ()):  # (MISSING7 2: its buff Blocks nothing, so it fills no bar)
+                return 0.0, f"Refutation fills no Stun Bar: {missing7.CANNOT_BLOCK_HOW}"
             period = _num(ref.cooldown) / (ref.cooldown_recovery or 1.0) + REFUTATION_BUFF_SECONDS
             scale = REFUTATION_THRESHOLD * (1 + REFUTATION_PER_10_WARD * ward / 10)
     if stats is None:

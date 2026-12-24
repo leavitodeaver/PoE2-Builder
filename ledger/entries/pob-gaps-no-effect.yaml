@@ -7,7 +7,7 @@
 - id: no-effect-movement-speed
   title: Movement speed alone (lines naming Attack, Cast, Damage, Energy Shield or Recharge too, or a two-line mod's first half, are left out)
   kind: pob_gap
-  match: '^(?!.*(Attack|Cast|Energy Shield|Recharge|Damage|\balso$))(?!(\(\d+-\d+\)|\d+(?:\.\d+)?)% (increased|reduced|more|less) Movement Speed Penalty from using Skills while moving$).*Movement Speed'
+  match: '^(?!Other Modifiers to Movement Speed|Increases Movement Speed by )(?!.*(Attack|Cast|Energy Shield|Recharge|Damage|\balso$))(?!(\(\d+-\d+\)|\d+(?:\.\d+)?)% (increased|reduced|more|less) Movement Speed Penalty from using Skills while moving$).*Movement Speed'
   replace: []
   confidence: verified_by_you
   notes: >-
@@ -20,7 +20,8 @@
     (RECHECK2, 11 Dec: one owner per line, test_treadm1_overlap) the plain "N% increased / reduced / more / less
     Movement Speed Penalty from using Skills while moving" lines are model-pobafix5-action-move-penalty-lines' (a model
     reads them: Volt / Momentum / Plasma Blast's in-action walk), so they are excluded here; before, both entries
-    matched and only the sorted file order kept the model's. Conditional wordings (Actively Blocking ...) stay here.
+    matched and only the sorted file order kept the model's. (MISSING7, 24 Dec: Queen of the Forest's two lines are
+    model-missing7-movement-speed-only's, a model reads them.) Conditional wordings (Actively Blocking ...) stay here.
   sources: ["Movement speed doesn't enter PoB's DPS or the checked defences", "scratch/manager/research/no-effect-movement-speed.md"]
   status: approved
 

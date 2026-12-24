@@ -743,6 +743,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.search import conditions, models
 
     build.shade_flow = None  # (MECHR34: set below once the build's Shade makers are read; none: no Shade)
+    build.shades_alive = None  # (MISSING7 10: (Shades standing on average, how), for "per Shade you have")
     build.ambush_darkness = None  # (MISSING1 O6: (Darkness gained a cycle, the cycle's seconds, how), darkness_flow)
     name = main.name
     build.ambush_side = None  # (PARSE4: the Ambush share for conditions' Ambush Break line, set below)
@@ -912,6 +913,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         made = 1 / (1 / makers + 1 / speed)
         build.shade_flow = (made, made * (1 + pd_extra),
                             f"a Shade made every {1 / made:.2f} s" + (f", +{pd_extra:.2f} a creation" if pd_extra else ""))
+        held = min(float(limit), made * (1 + pd_extra) * shade_seconds)  # (Little's law; the limit's cut MEDIUM)
+        build.shades_alive = (held, f"{made * (1 + pd_extra):.3f} Shades a second x {shade_seconds:g} s, at most {limit:g}")
     shades = (shades_alive(1 / makers + 1 / speed, limit=limit, seconds=shade_seconds, per=1 + pd_extra)
               if makers > 0 and melee else 0)
     # (NEWS2, AUDIT69 A67-65) Perfect Crime: every Shade takes 20% of each landing boss Hit, so its life comes from the

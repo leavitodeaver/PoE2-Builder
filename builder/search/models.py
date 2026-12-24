@@ -29081,13 +29081,20 @@ POISON_DURATION_FRENZY = re.compile(r"^(\d+(?:\.\d+)?)% increased duration of po
                                     r"a frenzy charge recently$", re.I)
 
 
-def frenzy_poison_duration_mods(texts: list[str], flow: tuple | None) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for the Poison Duration line above; flow = (Frenzy Charges consumed a second, how) or None."""
+def frenzy_poison_duration_mods(texts: list[str], flow: tuple | None,
+                                spend: tuple | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the Poison Duration line above; flow = (Frenzy Charges consumed a second, how) or None.
+    (MISSING7, an OVERCOUNT) `spend`: missing7.spend_of(build, "Frenzy"): a skill that spends every charge at once
+    consumes them in one moment, not one after the other (missing7.consumed_share)."""
     value = sum(float(m.group(1)) for t in texts if (m := POISON_DURATION_FRENZY.match(t.strip())))
     if value <= 0:
         return [], []
     rate = max(number(flow[0]), 0.0) if flow else 0.0
     share = min(1.0, RECENTLY * rate)
+    if spend and spend[1] and rate > 0:
+        from builder.search import missing7
+
+        share = min(share, missing7.consumed_share(rate, spend[0], spend[1], RECENTLY)[0])
     label = "Poison Duration after consuming a Frenzy Charge*"
     if share <= 0:
         return [], [{"label": label, "value": "+0", "confidence": "MEDIUM",
@@ -29115,9 +29122,11 @@ FRENZY_SKILL_GAIN = re.compile(r"^Skills that have consumed a Frenzy Charge Gain
                                r"(Fire|Cold|Lightning|Chaos|Physical) Damage$", re.I)
 
 
-def frenzy_consumed_10_mods(texts: list[str], flow: tuple | None, uses: float) -> tuple[list[dict], list[dict]]:
+def frenzy_consumed_10_mods(texts: list[str], flow: tuple | None, uses: float,
+                            spend: tuple | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for FRENZY_PAST_8S / FRENZY_SKILL_GAIN; flow = (Frenzy Charges consumed a second, how) or None;
-    `uses`: the main skill's uses a second."""
+    `uses`: the main skill's uses a second. (MISSING7, an OVERCOUNT) `spend`: as frenzy_poison_duration_mods', for the
+    8 s window and for the share of the uses that consume one (a press that spends three is one use, not three)."""
     rate = max(number(flow[0]), 0.0) if flow else 0.0
     how = flow[1] if flow else "no Frenzy Charge consumer or source"
     mods, notes = [], []
@@ -29126,7 +29135,12 @@ def frenzy_consumed_10_mods(texts: list[str], flow: tuple | None, uses: float) -
         if m := FRENZY_PAST_8S.match(t.strip()):
             key = f"1% increased {m.group(2).title() if m.group(2).lower() == 'damage' else 'Skill Speed'}"
             found[key] = found.get(key, 0.0) + float(m.group(1))
-    window = min(1.0, 8.0 * rate)
+    window, events = min(1.0, 8.0 * rate), rate
+    if spend and spend[1] and rate > 0:
+        from builder.search import missing7
+
+        window = min(window, missing7.consumed_share(rate, spend[0], spend[1], 8.0)[0])
+        events = missing7.consuming_uses(rate, spend[0], spend[1])
     for text, value in found.items():
         if window > 0:
             mods.append(line(text, value * window))
@@ -29140,7 +29154,7 @@ def frenzy_consumed_10_mods(texts: list[str], flow: tuple | None, uses: float) -
         if m := FRENZY_SKILL_GAIN.match(t.strip()):
             kind = m.group(2).title()
             gains[kind] = gains.get(kind, 0.0) + float(m.group(1))
-    share = min(1.0, rate / uses) if uses > 0 and rate > 0 else 0.0
+    share = min(1.0, events / uses) if uses > 0 and rate > 0 else 0.0
     for kind, value in gains.items():
         text = f"Gain 1% of Damage as Extra {kind} Damage"
         if share > 0:
@@ -41075,7 +41089,10 @@ def challenge_share(texts: list[str], stats: dict, distance: float | None, main:
     if off_hand:
         hits = hits_per_second(stats) if main in SHIELD_HITTERS else 0.0
         reach = shield_bash_reach(texts)
-        bash = (1 / PARRY_EVERY if any(RAISE_SHIELD_GRANT.search(t) for t in texts) and far <= reach else 0.0)
+        from builder.search import missing7
+
+        bash = (1 / PARRY_EVERY if any(RAISE_SHIELD_GRANT.search(t) for t in texts) and far <= reach
+                and not missing7.cannot_block(texts) else 0.0)  # (MISSING7 2: no Block, no bash after it)
         if hits + bash > 0:
             share = min(1.0, (hits + bash) * CHALLENGE_DURATION)
             how = [f"{main} hits with the shield, {hits:.2f} hits/s"] if hits else []
@@ -41812,6 +41829,10 @@ def _retaliate_taps(stats: dict, more: float, texts: list[str] = (), planned: fl
     if main is not None and getattr(main, "name", "") in recovery.ACTIVE_BLOCK_CHANNELS:
         return RetaliateTaps(0.0, 0.0, 0.0, 0.0, f"Raise Shield taps: none ({main.name} holds the shield raised; its "
                                                  "channel reading counts the buildup)")
+    from builder.search import missing7
+
+    if missing7.cannot_block(texts):  # (MISSING7 2: Saffell's Frame; no Blocked hit, no buildup from it)
+        return RetaliateTaps(0.0, 0.0, 0.0, 0.0, f"Raise Shield taps: {missing7.CANNOT_BLOCK_HOW}")
     if not taps_on:
         return RetaliateTaps(0.0, 0.0, 0.0, 0.0, "Raise Shield taps: the build doesn't tap Raise Shield (a button the "
                                                  "search left out), so 0")
@@ -61416,6 +61437,11 @@ MINION_AREA_ROWS = (MINION_AREA_BONE_AT_BOSS, MINION_AREA_AT_YOU)
 # evenly over your Companions (which one "your Damageable Companion" is: UNVERIFIED, MEDIUM-LOW), as an event
 # independent of the boss's areas catching it (minion_boss_kills' `routed`). POE2_COMPANION_ROUTED=0: the old reading.
 COMPANION_ROUTED = os.environ.get("POE2_COMPANION_ROUTED", "1") != "0"
+# (MISSING7 6, an OVERCOUNT: POBA4 rank 188) the Spectres' line, "5% of Damage from Hits is taken from your Spectres' Life
+# before you" (damage_removed_from_spectres_before_life_or_es_%, the Genesis Tree's "Underling's" belt; checked: its one
+# stat in game 27643583's Mods), goes to them the same way: PoB's SpectreAllyDamageMitigation (CalcDefence 3120) made you
+# tougher and cost the Spectres nothing.
+SPECTRE_NAME = "Spectre: "  # (PoB's skill name for a raised Spectre: "Spectre: <monster>")
 MINION_BOSS_KILLS_STAT = "_minion_boss_kills"  # stats key: {minion skill: (deaths a second per minion, how)}
 _BOSS_AREAS: dict | None = None  # (a test's stand-in for the file)
 

@@ -186,10 +186,12 @@ REFUTATION = "Refutation"
 
 
 def stun_buildup_share(skill, stats: dict, main=None, prev: float = 0.0) -> tuple[float, str, str]:
-    from builder.search import boss_hits, models, recovery
+    from builder.search import boss_hits, missing7, models, recovery
 
     skills = stats.get("_skills") or []
     names = {s.name for s in skills}
+    if missing7.cannot_block(stats.get("_texts") or ()):  # (MISSING7 2: every source below is a Blocked hit)
+        return 0.0, f"no Stun Buildup on your bar: {missing7.CANNOT_BLOCK_HOW}", ""
     play = ("Keep Stun Buildup on your bar: Parry the boss's hits (or channel a raised shield) with the supported skill's "
             "build; the bonus lasts while any buildup remains (2 s after the action, then 50% of the bar a second).")
     readings, parts = [], []

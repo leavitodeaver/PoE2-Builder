@@ -930,6 +930,17 @@ def totem_placed_recently(lines: list[str], stats: dict) -> tuple[object, str]:
                        f"{number(rate):.3f} placements/s, evenly spaced ({how}; MECHR36)")
 
 
+def have_side_totem(lines: list[str], stats: dict) -> tuple[object, str]:
+    """The "Do you have a Totem summoned?" box at the share of the fight a totem beside the main skill is up (missing7
+    section 15; PoB sets the condition itself for a totem main skill)."""
+    got = stats.get("_m7_side_totems")
+    if not got or _totem_main(stats):
+        return 0.0, ""
+    if got[0] <= 0:
+        return 0.0, got[3]
+    return _box(got[0], f"a Totem up {got[0]:.0%} of the fight ({shared(got[0])}): {got[3]}")
+
+
 # (MECHR36 turn 2, the manager 05:03 row 1: the OVERCOUNT named in turn 1) With a totem MAIN, PoB turns
 # SummonedTotemRecently on for the whole fight (CalcPerform 425-426: skillFlags.totem), whatever the placements, and a
 # config box can't turn PoB's own condList off. So the "summoned a Totem Recently" Speed lines get a counter-mod for the
@@ -5995,6 +6006,14 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
             own_lines, own_sum = own_lines + 1, own_sum + uses
             stats["_rage_own_events"] = min(1 / RAGE_HIT_EVERY, max(number(stats.get("_rage_own_events")), uses))
             how.append(f"{name} ({said}; {uses:.3f} gains/s)")
+    from builder.search import missing7  # (MISSING7 9: Rage I-III, Maul, Medved's Felling, "Grants N Rage on Hit")
+
+    own_rage, own_rage_events, own_rage_how = missing7.own_rage_gain(stats, own_hits, _rage_gain, RAGE_HIT_EVERY)
+    if own_rage_events > 0:  # (on the build's own hits: one gain a hit with the other own-hit lines, below)
+        gain, events = gain + own_rage, events + own_rage_events
+        own_lines, own_sum = own_lines + 1, own_sum + own_rage_events
+        stats["_rage_own_events"] = min(1 / RAGE_HIT_EVERY, max(number(stats.get("_rage_own_events")), own_rage_events))
+        how.extend(own_rage_how)
     for name, kept, amount, said in stats.get("_helbrym_rage") or ():  # (MECHC44: recovery.HELBRYMS_HIDE's note)
         if kept > 0 and amount > 0:
             gain, events = gain + kept * amount, events + kept
@@ -6626,9 +6645,10 @@ def totem_life_before_you(lines: list[str], stats: dict) -> tuple[float, str]:
     if not any(TOTEM_BEFORE_YOU.search(t) for t in lines):
         return 0.0, ""
     life = number(stats.get("TotemLife"))
+    if life <= 0 and (side := stats.get("_m7_side_totems")) and side[2] > 0:  # (MISSING7 15: a totem beside the main)
+        return round(side[2]), f"the weakest totem's Life beside the main skill, {side[2]:,.0f}, while it is up: {side[3]}"
     if life <= 0:
-        return 0.0, ("the main skill isn't a totem, so PoB gives no totem Life (a pressed totem's isn't read: an "
-                     "undercount, UNVERIFIED how much); 0")
+        return 0.0, "the main skill isn't a totem and no totem beside it is kept up with a Life read; 0"
     return round(life), (f"the nearest totem's Life, {life:,.0f} (PoB's TotemLife for the main skill: one totem, its "
                          "Life once, a re-placed totem not counted; MEDIUM)")
 
@@ -9463,6 +9483,11 @@ def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, s
         rate = models.buildup_rate(stats, "Freeze") + models.buildup_rate(stats, "Electrocute")
         share = float(m.group(1)) / 100
         return 0.0, share * rate, 0.0, f"{share:.0%} of the Armour per Freeze or Electrocute, {rate:.3f}/s"
+    # (MISSING7 8, an UNDERCOUNT: 0 before) armour_break_%_of_armour_on_heavy_stunning: Bloodforged's 10-25% influence line, a
+    # hand wrap's 40%; per Heavy Stun of the build's own (the same rate as the Full Break above)
+    if m := re.search(r"break ([\d.]+)% of armour on heavy stunning", low):
+        rate, share = models.heavy_stun_rate(stats)[0], float(m.group(1)) / 100
+        return 0.0, share * rate, 0.0, f"{share:.0%} of the Armour per Heavy Stun, {rate:.3f}/s (heavy_stun_rate)"
     crit_only = "critical hit" in low
     events = models.crits_per_second(stats) if crit_only else models.hits_per_second(stats)
     if m := re.search(r"([\d.]+)% of maximum runic ward", low):
@@ -13007,24 +13032,25 @@ APPLIED_RECENTLY_FIELDS = tuple(dict.fromkeys(("IgniteChancePerHit", "ShockChanc
                                                *models.IMMOBILISE_FIELDS)))
 
 
-def applied_recently(stats: dict, ailment: str) -> tuple[float, str]:
-    """(share of the fight you applied `ailment` to the boss in the past 4 s, how); see the note above."""
+def applied_recently(stats: dict, ailment: str, window: float | None = None) -> tuple[float, str]:
+    """(share of the fight you applied `ailment` to the boss in the past 4 s, or `window` s, how); see the note above."""
+    window = RECENTLY if window is None else window  # (MISSING7 10: Weak Points' 8 s)
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
     if ailment == "Freeze":
         # (RAMP1, A45-32: a Freeze comes each time the buildup bar fills: evenly spaced, min(1, rate x 4 s); was random)
         rate = models.buildup_rate(stats, "Freeze")
-        share = fight_ramp.window_share([fight_ramp.Events(rate, True)], RECENTLY) if rate > 0 else 0.0
+        share = fight_ramp.window_share([fight_ramp.Events(rate, True)], window) if rate > 0 else 0.0
         return share, f"the boss Frozen {rate:.3f}/s by the main skill's buildup (each bar's fill: evenly spaced)"
     chance = _chill_per_hit(stats) if ailment == "Chill" else min(number(stats.get(f"{ailment}ChancePerHit")) / 100, 1.0)
     # (RAMP1, A45-32: evenly spaced hits, each applying with its chance: periodic_absent (MECH99), as the ailment boxes;
     # the count reading (1 - c)^(hits x 4) read a hitter under one hit a window as always covered at 100% (an
     # OVERCOUNT: one hit every 10 s read 100%, the game 40%); with several hits a window the two agree within a hair)
-    absent = main_absent(stats, chance, hits, RECENTLY) if chance > 0 and hits > 0 else 1.0
+    absent = main_absent(stats, chance, hits, window) if chance > 0 and hits > 0 else 1.0
     parts = [f"the main skill's {hits:.2f} hits/s x {chance:.0%}"] if chance > 0 and hits > 0 else []
     for name, h, c, _ in (stats.get("_ailment_others") or {}).get(ailment) or ():
         if h > 0 and c > 0:
-            absent *= periodic_absent(min(c, 1.0), h * RECENTLY)
+            absent *= periodic_absent(min(c, 1.0), h * window)
             parts.append(f"{name}'s {h:.2f} hits/s x {c:.0%}")
     ground = min(1.0, max(0.0, number(((stats.get("_ailment_ground") or {}).get(ailment) or (0.0,))[0])))
     if ground > 0:
@@ -17346,6 +17372,7 @@ CONDITIONS: list[Condition] = [
     Condition("multiplierCurseExpiredOnEnemy", "A curse of yours past its threshold of Curse Duration",
               value_fn=_curse_expired, fields=()),  # (MECH78, MD-8)
     Condition(TOTEM_PLACED, "You summoned a Totem Recently", value_fn=totem_placed_recently, fields=()),  # (MECHR36)
+    Condition("conditionHaveTotem", "You have a Totem", value_fn=have_side_totem, fields=()),  # (MISSING7 15)
     *(Condition(var, f"You {PAST_TENSE[APPLIED_RECENTLY[var]].lower()} an enemy Recently",
                 value_fn=_applied_recently(var), fields=APPLIED_RECENTLY_FIELDS) for var in APPLIED_RECENTLY),  # (MECH76)
     Condition("conditionEnemyFrozen", "Frozen", value_fn=_immobilised("Freeze", "Frozen"),
@@ -20546,13 +20573,10 @@ class Conditions:
                 DAZING_BLOCKS.match(t.strip()) for t in texts) or any(  # (COVP1: Dazing Blocks reads it too)
                 BLOCKING_SKILL_RECENTLY.search(t) for t in texts):  # (MECHR1: active_blocked_recently_share)
             # (MECHC36, K2-6: Magma Barrier's charge needs a Block with the shield raised: the share it's up)
-            from builder.search import recovery
+            from builder.search import missing7
 
             presses = getattr(self.build, models.ITEM_PRESSES, None) or {}
-            stats["_raised_share"] = (
-                1.0 if self.main_skill in recovery.ACTIVE_BLOCK_CHANNELS else
-                min(1.0, presses[models.RAISE_SHIELD][0] * recovery.RAISED_TAP_SECONDS)
-                if models.RAISE_SHIELD in presses else 0.0)
+            stats["_raised_share"] = missing7.raised_block_share(self.main_skill, presses, texts)  # (MISSING7 2)
         if (flow := getattr(self.build, "corpse_flow", None)) is not None:  # (MECHR12: models.CORPSE_FLOW's note)
             stats["_corpse_flow"] = flow
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: from the assumptions' corpse model)
@@ -20716,7 +20740,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_m7_side_totems": getattr(self.build, "m7_side_totems", None), "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
@@ -21063,6 +21087,9 @@ class Conditions:
                 self.build, SimpleNamespace(name=self.main_skill), stats)
         if any(r10_models10.TOTEM_SUMMON_RAGE.match(t.strip()) for t in texts):  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
             stats[r10_models10.TOTEM_SUMMONS_KEY] = r10_models10.totem_summons(self.build)
+            placed = (stats.get("_events") or {}).get("SummonsTotem") or (0.0, "")  # (MISSING7 15: one beside the main)
+            if stats[r10_models10.TOTEM_SUMMONS_KEY][0] <= 0 and number(placed[0]) > 0:
+                stats[r10_models10.TOTEM_SUMMONS_KEY] = placed
         ash_n = max((float(m.group(1)) for t in texts if (m := r10_models10.ASHCALLER_BOOST.match(t.strip()))),
                     default=0.0)  # (MECHR5: Ashcaller's Fire Infusion boost; r10_models10.ASHCALLER_BOOST's note)
         if ash_n > 0:
@@ -21286,12 +21313,15 @@ class Conditions:
         beside = {n["name"] for g in groups_now if g.get("enabled") is not False for n in g.get("gems") or []
                   if n.get("enabled", True) and n["name"] != self.main_skill
                   and not (every.get(n["name"]) or {"support": True}).get("support")}
+        from builder.search import missing7 as missing7_rage  # (MISSING7 9: the skills' and weapons' own Rage on Hit)
+
         raw = self.build.call("activeSkills", levelStats=[self.main_skill, *sorted(beside)],
                               setStats=[CANNOT_BREAK],  # (PBEXPORT7: main_cannot_break, per stat set)
                               supportStats=[*DAZE_SKILL_STATS, *BREAK_STATS, BREAK_MORE_STAT, CANNOT_BREAK,
                                             MARK_BREAK_STAT, BRITTLE_BREAK_STAT, FINAL_BREAK_STAT,
                                             FINAL_BREAK_FLAT_10, PARRY_BREAK_10,  # (FIXUP4)
                                             PIN_BREAK_STAT,  # (R10 GEMR5: Breaking Pin, r10_gemr1.breaking_pin)
+                                            *missing7_rage.RAGE_STATS,  # (MISSING7 9: Rage I-III, Medved's Felling)
                                             MULTI_CHARGE_STAT,  # (MECHC46: the side skills' flag, GENERIC_HIT's note)
                                             models.CASCADES_PER_SIDE])  # (MECH124, A48-17: side_hits_a_use)
         gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174: the Armour Break supports Break no Armour)
@@ -21381,6 +21411,13 @@ class Conditions:
         for r in stats["_side_rows"]:  # (MECH127: its socket group, which its readers match by)
             if isinstance(r.get("index"), tuple):
                 r["index"], r["active"] = r["index"]
+        stats[missing7_rage.OWN_RAGE_KEY] = self.build.m7_own_rage = missing7_rage.own_rage_rows(
+            self.main_skill, main_entry(self.build, self.main_skill, raw["skills"]),
+            [e for e in raw["skills"] if e.get("name") in beside],
+            lambda name: (every.get(name) or {}).get("skillTypes"), texts, stats.get("_weapon_types") or (),
+            number(stats.get("MaximumRage")) or models.RAGE_MAXIMUM)
+        if stats[missing7_rage.OWN_RAGE_KEY] and number(stats.get("MaximumRage")) <= 0:
+            stats["MaximumRage"] = models.RAGE_MAXIMUM  # (PoB reports its 30 only with a "can gain Rage" line)
         # (MECH124, A48-11) the side minions' rows in the same shape, for side_chill_share only (side_minion_rows' note)
         stats["_side_minion_rows"] = side_hit_rows(minion_rows, minion_groups, hit_names, groups_all.get("mainSocketGroup"),
                                                    models.press_choices(self.build), threshold=number(
@@ -21397,6 +21434,10 @@ class Conditions:
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)
         self._side_galvanic(stats["_side_rows"], own_rows, stats, groups_all.get("mainSocketGroup"))  # (MECHC48: SIDE_GALVANIC's note)
         self.build.side_rows = list(stats["_side_rows"] or [])
+        # (MISSING7 12: Ravenous) your totems' landed Hits a second: the totem groups beside the main, and a totem main's
+        self.build.m7_totem_hits = sum(number(r.get("hits")) for r in stats["_side_rows"] or []
+                                       if r.get("index") in totem_groups) + (
+            models.hits_per_second(models.at_main_share(stats)) if stats["_main_by_totem"] else 0.0)
         if INCISION_OTHERS and stats["_side_rows"] and (  # (MECH131: INCISION_OTHERS' note) the other groups' Incision
                 any(n["name"] in INCISION_SUPPORTS for g in groups_now for n in g.get("gems") or [] if n.get("enabled", True))
                 or any(INCISION_CHANCE.match(t.strip()) for t in texts)):
@@ -22034,6 +22075,10 @@ class Conditions:
         self.build.pin_own_part = (own_pin / all_pin if all_pin > 0 else 0.0,
                                    f"the main skill's hits fill {own_pin / all_pin:.0%} of the Pin bar" if all_pin > 0
                                    else "nothing fills the boss's Pin bar")
+        from builder.search import missing7 as m7_exposure  # (MISSING7 7: "Exposure on Hit, lowering ... by N%")
+
+        self.build.valued_exposure_up = m7_exposure.valued_exposure_shares(texts, stats)
+        self.build.m7_past8 = m7_exposure.past8_events(texts, stats)  # (MISSING7 10: Weak Points, the coins' events)
         # (MECH90, for models.saitha_ignite_mods: the share of the fight the boss is Cursed / Pinned, from the boxes' own
         # models: a box found with no share is up all fight, one not found 0)
         self.build.enemy_shares = {

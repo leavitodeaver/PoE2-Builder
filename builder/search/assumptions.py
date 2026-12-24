@@ -46,6 +46,7 @@ from builder.search import persist_press  # (MECHR56: the pressable halves of Pe
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
 from builder.search import follow_ups  # (MECHR64: a skill's second part PoB counts nonstop)
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
+from builder.search import missing7  # (MISSING7: what INVENTORY1 showed counted too high, or not at all)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
 from builder.search import r10_gem13  # (R10 GEM13: the 1.0 gem models of GEM13)
@@ -4100,28 +4101,32 @@ def companion_routed(build: Build, wanted: list[tuple], boss: str | None = None)
     land on you, the damage each such use moves from you to its Life)}: PoB's CompanionAllyDamageMitigation of your
     landed hit after your mitigation (each type's {Type}TakenHit at the boss's type shares, x Deflection's expected
     share: objective.boss_taken's), split evenly over the Companion copies. {} with the switch off, no such share, or no
-    Companion among `wanted`."""
+    Companion among `wanted`. (MISSING7 6) The Spectres' share (SpectreAllyDamageMitigation: "N% of Damage from Hits is
+    taken from your Spectres' Life before you") the same way over the Spectre copies."""
     from builder.search import boss_hits, objective
     if not models.COMPANION_ROUTED or not wanted:
         return {}
     hit = build.call("stats", fields=list(dict.fromkeys([*objective.RECOVERY_INPUTS, "CompanionAllyDamageMitigation",
-                                                         "DeflectChance", "DeflectEffect", "enemySkillTime"])))
+                                                         "SpectreAllyDamageMitigation", "DeflectChance", "DeflectEffect",
+                                                         "enemySkillTime"])))
     if boss:
         hit = {**hit, "_boss": boss}  # (the request's boss: its type shares and unavoidable hits)
-    share = models.number(hit.get("CompanionAllyDamageMitigation")) / 100
-    if share <= 0:
+    companion, spectre = (models.number(hit.get(f"{who}AllyDamageMitigation")) / 100 for who in ("Companion", "Spectre"))
+    if companion <= 0 and spectre <= 0:
         return {}
     names = {str(r.get("name")) for r in build.call("activeSkills")["skills"] if r.get("companion")}
-    mine = [k for k in wanted if k[0] in names]
-    if not mine:
+    pools = [(share, mine) for share, mine in (
+        (companion, [k for k in wanted if k[0] in names]),
+        (spectre, [k for k in wanted if str(k[0]).startswith(models.SPECTRE_NAME)])) if share > 0 and mine]
+    if not pools:
         return {}
     _, _, deflect = objective.boss_taken(hit)
     weights = boss_hits.taken_weights(hit)  # (MECHD33: "taken as" by its source type)
     landed_hit = sum(max(models.number(hit.get(f"{t}TakenHit")), 0.0) * weights[t]
                      for t in objective.RECOVERY_DAMAGE_TYPES) * deflect
     land = boss_hits.land_share(hit)
-    each = share * landed_hit / len(mine)
-    return {k: (land, each) for k in mine} if land > 0 and each > 0 else {}
+    return ({k: (land, share * landed_hit / len(mine)) for share, mine in pools for k in mine}
+            if land > 0 and landed_hit > 0 else {})
 
 
 def life_leech_running(build: Build, texts: list[str]) -> tuple[float, str]:
@@ -4523,6 +4528,7 @@ def totem_boss_kills(build: Build, found: list[models.Skill], main: models.Skill
             how = (f"{how}; Splinter Totem: its splinters' Life x" + " / x".join(f"{m:.2f}" for m, _ in stages)
                    + " (" + " / ".join(f"{sh:.0%}" for _, sh in stages) + f" of the time): {rate:.4f} a second "
                    f"(every splinter at the placed totem's Life, PoB's: {whole:.4f})")
+        rate = missing7.safe_totem_deaths(texts, rate, missing7.request_bans(build))  # (MISSING7 12: Hinekora's Protection)
         where = ("a Melee totem round the boss at its reach" if melee else
                  "placed beside you (a 3 m disc round you, MEDIUM-LOW)")
         out[skill_name] = (rate, f"{life:,.0f} Life{life_how}, {where}, " + ("its main-skill defences" if main_totem else
@@ -7909,16 +7915,15 @@ def magma_spray(build: Build, main: models.Skill | None, stats: dict) -> tuple[f
                   and any(s["name"] == models.MAGMA_SPRAY for s in g.get("skills") or [])), None)
     if group is None:
         return 0.0, []
-    from builder.search import bosses, recovery
+    from builder.search import bosses
     from builder.search import conditions as conditions_mod
     n = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == models.MAGMA_SPRAY)
     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
     speed = models.number(row.get("speed"))
     blast = models.number(row.get("TotalDPS")) / speed if speed > 0 else models.number(row.get("AverageHit"))
     presses = getattr(build, models.ITEM_PRESSES, None) or {}
-    raised = (1.0 if main is not None and main.name in recovery.ACTIVE_BLOCK_CHANNELS else
-              min(1.0, models.number(presses[models.RAISE_SHIELD][0]) * recovery.RAISED_TAP_SECONDS)
-              if models.RAISE_SHIELD in presses else 0.0)
+    raised = missing7.raised_block_share(  # (MISSING7 2: 0 under "Cannot Block")
+        main, presses, [e["text"] for e in build.call("sourceLines")["lines"]])
     boss = 1 / bosses.benefit_skill_time(stats)
     rate, how = conditions_mod.magma_barrier_rate({**stats, "_raised_share": raised}, boss)
     # (GEM27, the manager 11:00: this group's own entry through MECHB45's tally, the share child_entry_cuts leaves)
@@ -10077,6 +10082,9 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         other_how = "; ".join(p for p in (other_how, frozen_how) if p)
     # (R10 MODEL10: 1.0's per-Impale and per-Extraction tree lines at the build's own Impale flow)
     stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *r10_models10.impale_flow(row, others))
+    m7_impale, m7_impale_how = missing7.extracted_impale_mods(  # (MISSING7 10: Weak Points' second line)
+        texts, min(*r10_models10.impale_flow(row, others)), missing7.request_bans(build))
+    stack_mods, stack_how = stack_mods + m7_impale, "; ".join(p for p in (stack_how, m7_impale_how) if p)
     pinned_mods, pinned_how = r10_models10.impale_pinned_mods(texts, build)  # (R10 MODEL11: on Pinned targets)
     necrotic_mods, necrotic_how = r10_models10.impale_necrotic_mods(texts, build)  # (R10 MODEL12: per Necrotic Poison)
     if main is not None and main.name == r10_models10.GRAVEN_STAKES:  # (ITEMS12: r10_models10.GRAVEN_STAKES' note)
@@ -10639,6 +10647,9 @@ LIMIT_LINES = ((re.compile(r"^Skills have \+(\d+) to Limit$", re.I), ()),
                # (R10 MECHBC1, 1.0.0 line 231: Byrnabas "grants +1 to Limit of Storm Skills", the 1.0 text UNVERIFIED:
                # the note's wording read too)
                (re.compile(r"^\+(\d+) to (?:the )?Limit (?:of|for) Storm Skills$", re.I), ("Storm",)),
+               # (MISSING7 10: the coin "of Multiplying Squalls", one line an element; PoB reads none of the three)
+               *((re.compile(rf"^\+(\d+) to Limit for {element} Skills$", re.I), (element,))
+                 for element in ("Fire", "Cold", "Lightning")),
                (re.compile(r"^\+(\d+) to Limit for Elemental Skills$", re.I), ("Fire", "Cold", "Lightning")))
 LIMIT_SUPPORT_STATS = {"base_limit_+": (), "support_storm_skill_limit_+": ("Storm",)}
 LIMIT_DOUBLE_STAT = "skill_has_double_limit"
@@ -11145,10 +11156,7 @@ class Assumptions:
         build.feed_other_busy = stats["_other_busy"]
         if any(s.energy and s.name == "Cast on Block" for s in found):  # (MECHB85: blocks with the shield raised)
             raised_presses = getattr(build, models.ITEM_PRESSES, None) or {}  # (the press model's, a round behind)
-            stats["_raised_share"] = (
-                1.0 if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS else
-                min(1.0, number(raised_presses[models.RAISE_SHIELD][0]) * recovery_mod.RAISED_TAP_SECONDS)
-                if models.RAISE_SHIELD in raised_presses else 0.0)
+            stats["_raised_share"] = missing7.raised_block_share(main, raised_presses, texts)  # (MISSING7 2)
         if any(s.name == models.WARDBOUND and s.minion is not None for s in found):  # (MECHB109: a round behind)
             stats[models.WARDBOUND_EXTRA] = self.wardbound_extra()
         # (R10 MODEL17, COST_CUT_READERS: the Energy metas' trigger rates from the main's hits at what its pools pay;
@@ -11380,6 +11388,7 @@ class Assumptions:
             r10b_mods, r10b_notes = r10_models10.boosted_mods(line_texts, main.name, *build.boosted_share)
             stat_mods, stat_notes = stat_mods + r10b_mods, stat_notes + r10b_notes
         mr4cs_sup = mechr1.cleaving_supported(build, r10_models10.READY_ENTERS)  # (MECHR4: the Cleaving Stance support)
+        build.m7_readied = 0.0  # (MISSING7 11: Readied Recovery's Leech, read below)
         if main is not None and (r10_models10.readied_lines(line_texts) or mr4cs_sup):  # (R10 MODEL13: Readied lines)
             r10rd_enter, r10rd_none = stance_for_main(build, main, stats)  # (MECHR67 row 14: the entries it gets)
             r10rd_tags = {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
@@ -11401,6 +11410,7 @@ class Assumptions:
             if mr1bs_how:
                 r10rd_used = mr1bs_r * r10rd_u if r10rd_r <= 0 else r10rd_used * mr1bs_r / r10rd_r
                 r10rd_r, r10rd_how = mr1bs_r, f"{r10rd_how}; {mr1bs_how}"
+            build.m7_readied = r10rd_r
             r10rd_mods, r10rd_notes = r10_models10.readied_mods(
                 line_texts, main.name, r10rd_r, r10rd_used, r10rd_how, sword="sword" in r10rd_tags)
             stat_mods, stat_notes = stat_mods + r10rd_mods, stat_notes + r10rd_notes
@@ -11659,9 +11669,7 @@ class Assumptions:
             from builder.search import bosses as covp1_bosses
 
             covp1_presses = getattr(build, models.ITEM_PRESSES, None) or {}
-            covp1_raised = (1.0 if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS else
-                            min(1.0, number(covp1_presses[models.RAISE_SHIELD][0]) * recovery_mod.RAISED_TAP_SECONDS)
-                            if models.RAISE_SHIELD in covp1_presses else 0.0)
+            covp1_raised = missing7.raised_block_share(main, covp1_presses, texts)  # (MISSING7 2)
             covp1_mods, covp1_notes = models.towering_shield_model(
                 texts, covp1_raised, covp1_bosses.benefit_skill_time(packs_mod.when_hit_view(  # (R10 MAP3)
                     build, {**build.call("stats", fields=["enemySkillTime"]), "_boss": boss})),
@@ -11899,8 +11907,17 @@ class Assumptions:
                 {k: t8_held.get(r10_tread_b.REMOVABLE_FIELDS[k]) for k in t8_kinds},
                 {k: sum(models.number(u) for u in ((getattr(build, "charge_wanted", None) or {}).get(k) or {}).values())
                  for k in t8_kinds},
-                forbidden=set(build.ctx.request.forbid_ledger_entries))
+                forbidden=set(build.ctx.request.forbid_ledger_entries),
+                consume_all=getattr(build, "consume_all", None))  # (MISSING7: a spend-all press is one event)
             hand_mods, hand_notes = hand_mods + t8_mods, hand_notes + t8_notes
+        if m7_kinds := {k for *_, k, _w in missing7.charge_window_lines(texts)}:  # (MISSING7 1: missing7.CHARGE_RECENT)
+            m7_held = build.call("stats", fields=[r10_tread_b.REMOVABLE_FIELDS[k] for k in sorted(m7_kinds)])
+            m7_mods, m7_notes = missing7.charge_window_model(
+                texts, getattr(build, "charge_flow", None) or {},
+                {k: m7_held.get(r10_tread_b.REMOVABLE_FIELDS[k]) for k in m7_kinds},
+                {k: missing7.spend_of(build, k)[0] for k in m7_kinds}, getattr(build, "consume_all", None),
+                set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         if any(r10_tread_b.DEX_ATTACK_SPEED.match(t.strip()) for t in texts):  # (R10 TREAD2: capped per-Dex Attack Speed)
             t8_dex_mods, t8_dex_notes = r10_tread_b.capped_dex_attack_speed(
                 texts, build.call("stats", fields=["Dex"]).get("Dex"), set(build.ctx.request.forbid_ledger_entries))
@@ -12900,8 +12917,46 @@ class Assumptions:
         build.corpse_flow = (self.corpse_flow(found, main, stats, texts, corpse_users)
                              if models.CORPSE_FLOW and (any(s.corpses for s in found)
                                                         or any(models.CONSUME_CORPSE_EVENT.search(t)
-                                                               or models.CONSUMED_CORPSE.search(t) for t in texts))
+                                                               or models.CONSUMED_CORPSE.search(t)
+                                                               or missing7.DEFILER_TICK.match(t.strip()) for t in texts))
                              else None)
+        if any(missing7.DEFILER_TICK.match(t.strip()) for t in texts):  # (MISSING7 11: Defiler)
+            m7_seen = {**stats, **build.call("stats", fields=["EvadeChance", "EffectiveBlockChance", "Evasion",
+                                                              "EffectiveProjectileBlockChance", "enemySkillTime"])}
+            from builder.search import boss_hits as m7_hits
+
+            m7_mods, m7_up, m7_notes = missing7.defiler_model(
+                texts, build.corpse_flow, main.name if main is not None else None,
+                set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
+                # (MISSING7 17, AUDIT112: at its share of the fight; without with_main_share the full pace was read)
+                number(models.at_main_share(with_main_share(build, stats, main)).get("Speed")), m7_hits.gain_hits(m7_seen)[0],
+                number(flasks_mod.fight_length(build)[0]),
+                getattr(self, "ledger_switch", {}).get(missing7.DEFILER_FLOOR_KEY, True) is False, forbidden)
+            hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+            self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.DEFILER_FLOOR_KEY: m7_up}
+        else:
+            self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.DEFILER_FLOOR_KEY: 0.0}
+        m7_mods, m7_up, m7_notes = missing7.shade_coin_for(  # (MISSING7 14: the coin of Perfect Crime)
+            build, texts, stats, getattr(self, "ledger_switch", {}).get(missing7.SHADE_COIN_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.SHADE_COIN_FLOOR_KEY: m7_up}
+        m7_mods, m7_notes = missing7.rune_resistance_mods(texts, missing7.worn_runes(build), forbidden)  # (MISSING7 13)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        build.m7_side_totems = missing7.side_totems_for(  # (MISSING7 15: "while you have a Totem", one beside the main)
+            build, texts, found, main, lambda out: totem_deaths(build, found, main, stats, texts, out), forbidden)
+        m7_mods, m7_up, m7_notes = missing7.per_totem_mods(
+            texts, build.m7_side_totems, main.name if main is not None else None,
+            getattr(self, "ledger_switch", {}).get(missing7.PER_TOTEM_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.PER_TOTEM_FLOOR_KEY: m7_up}
+        m7_mods, m7_notes = missing7.ravenous_mods(  # (MISSING7 12: Kitava's Voracity)
+            texts, number(getattr(build, "m7_totem_hits", 0.0)), forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        m7_mods, m7_up, m7_notes = missing7.recovery_lines_mods(  # (MISSING7 11: Stealth's Evasion and delay, Readied Leech)
+            texts, getattr(build, "stealth_entries", None), number(getattr(build, "m7_readied", 0.0)),
+            getattr(self, "ledger_switch", {}).get(missing7.STEALTH_EVASION_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        self.m7_part_time = {**self.m7_part_time, missing7.STEALTH_EVASION_FLOOR_KEY: m7_up if m7_up < 1 else 0.0}
         heart_texts = [e["text"] for e in source_lines]
         heart_def = (build.call("stats", fields=["Armour", "PhysicalDamageReductionMax"])
                      if any(models.HEARTBOUND.match(t.strip()) for t in heart_texts) else {})  # (MECHD29, R102-25)
@@ -13117,6 +13172,10 @@ class Assumptions:
                                    banner_rates=lambda: banner_place_rate(build, name))  # (GAP4: Reinforced Rallying)
         # (R10 MAP2: on a mapping build the map packs at the build's clear, packs.on_you_view; the MoM readers keep seen)
         seen_map = packs_mod.on_you_view(build, seen)
+        m7_mods, m7_savage, m7_notes = missing7.savage_taken_model(  # (MISSING7 5: the Savage Hit penalty)
+            texts, seen_map, getattr(self, "ledger_switch", {}).get(missing7.SAVAGE_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.SAVAGE_FLOOR_KEY: m7_savage}
         on_you = boss_hits.boss_ailments_on_you(seen_map, bool(config_in.get("conditionShocked")
                                                                or config_in.get("conditionOnShockedGround")), texts,
                                                 removals)
@@ -13182,8 +13241,10 @@ class Assumptions:
         chill_seen = {**build.call("stats", fields=list(boss_hits.CHILL_FIELDS)), **seen_map}
         bleeding = (0.0, "")  # (MECHC42: the share of the fight you're Bleeding, for the "while Bleeding" lines)
         if any(boss_hits.BLEEDING_CHILLS.match(t.strip()) or recovery_mod.BLEEDING_ARMOUR.match(t.strip())
-               or conditions_mod.CHARGE_WHILE_BLEEDING.search(t) for t in texts):  # (MECHC46: the charge line too)
+               or conditions_mod.CHARGE_WHILE_BLEEDING.search(t) or missing7.reads_ailing(t)
+               for t in texts):  # (MECHC46: the charge line too; MISSING7 8: "while affected by an Ailment")
             bleeding = chill_seen["_bleeding"] = boss_hits.bleeding_on_you(texts, seen)
+        chill_seen["_poisoned"] = dots.get("Poison", (0.0, 0.0))[0]  # (MISSING7 8: boss_hits.POISONED_CHILLS)
         build.you_bleeding = bleeding  # (MECHC46: Conditions.evidence's "_you_bleeding", a round behind)
         # (MECHC39, R31-8: the boss's Freeze on you, the share of the fight Frozen, with the Chill as one action-speed
         # INC in PoB's additive form; R31-13 (c)'s separate multiplier is the row: boss_hits.speed_from_chill_and_freeze)
@@ -13215,6 +13276,15 @@ class Assumptions:
                 build.call("sourceLines")["lines"], getattr(build, "equipped", {}) or {}, 0.0 if in_floors else chilled,
                 "the boss's Chills on you at its own per-use cadence" + (" (PoB's Chilled box on)" if chilled >= 1 else ""))
             hand_mods, hand_notes = hand_mods + crit_mods, hand_notes + crit_notes
+        # (MISSING7 8) what you gain while Shocked / Chilled / Poisoned / "affected by an Ailment", at the boss's own
+        # ailments' share of the fight on you; off in the floors
+        m7_gain, m7_ailing, m7_ail_notes = missing7.while_ailing_model(
+            texts, {"Shocked": number(on_you.get("shocked")), "Chilled": number(chill_seen.get("_chill_share_headline")),
+                    "Poisoned": dots.get("Poison", (0.0, 0.0))[0], "Ignited": dots.get("Ignite", (0.0, 0.0))[0],
+                    "Bleeding": max(dots.get("Bleed", (0.0, 0.0))[0], number(bleeding[0]))}, config_in,
+            getattr(self, "ledger_switch", {}).get(missing7.AILING_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_gain, hand_notes + m7_ail_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.AILING_FLOOR_KEY: m7_ailing}
         # (POBAFIX3, POBA4C ranks 788-791: models.MUTABLE_STAR_ARMOUR's note) the Mutable Star's more Armour multiplies
         # the largest "Defend with N% of Armour" line (PoB keeps the larger of the two)
         if any(models.MUTABLE_STAR_ARMOUR.match(t.strip()) for t in texts):
@@ -13292,7 +13362,7 @@ class Assumptions:
         refute_plan = (stun_bar_plan(build, found, main) if any(s.name == "Refutation" for s in found) else None)
         light_read = {**build.call("stats", fields=list(recovery_mod.LIGHT_STUN_FIELDS)), **seen_map, "_texts": texts,
                       "_raised_share": min(1.0, models.number(shield_taps[0]) * recovery_mod.RAISED_TAP_SECONDS)
-                      if shield_taps else 0.0,
+                      if shield_taps and not missing7.cannot_block(texts) else 0.0,  # (MISSING7 2: no Active Block)
                       "_refute_share": refute_plan.guarded if refute_plan is not None else 0.0,
                       "_reprieve_share": (models.number(getattr(build, "reprieve_share", 0.0))
                                           if any(s.name == RUNIC_REPRIEVE for s in found) else 0.0)}
@@ -13336,7 +13406,7 @@ class Assumptions:
             fo_u, fo_e = fo_hits.shares(light_read)
             fo_raised = min(max(models.number(light_read.get("_raised_share")), 0.0), 1.0)
             if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS:  # (a held block channel)
-                fo_raised = 1.0
+                fo_raised = 0.0 if missing7.cannot_block(texts) else 1.0  # (MISSING7 2)
             # (PARSE21 r4, the manager 07:31 (1): a small OVER before) no Block while Heavily Stunned, so the raised
             # share is weighed by the not-stunned share (heavy_stunned_self's channel share, last pass's: a round behind)
             fo_heavy = getattr(build, "heavy_stunned_self", None)
@@ -13450,10 +13520,15 @@ class Assumptions:
             pyro10_types = set(skill_types_of(build.ctx, name)) if name else set()
             pyro10_mods, pyro10_rows = pact10_mod.pact_10(
                 texts, number(pyro10_seen.get("Mana")), pyro10_income,
-                number(pyro10_seen.get("ManaPerSecondCost")), number(pyro10_seen.get("Speed")),
+                missing7.cost_without(build, self.mods, pact10_mod.PACT_TAG,  # (MISSING7 16: not its own extra cost)
+                                      number(pyro10_seen.get("ManaPerSecondCost"))), number(pyro10_seen.get("Speed")),
                 "Spell" in pyro10_types and "Channel" not in pyro10_types, name,
                 int(build.ctx.level or 0))  # (the manager 10:57: the granted level from the character's)
             hand_mods, hand_notes = hand_mods + pyro10_mods, hand_notes + pyro10_rows
+        m7_mods, m7_notes = missing7.mana_coin_for(  # (MISSING7 16: the coin of Pyromantic Pact)
+            build, texts, name, skill_types_of(build.ctx, name) if name else (), self.mods,
+            lambda: main_time_share(build, main, hits=False, cost=False), forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         if any(recovery_mod.RAGE_LIFE_REGEN.match(t.strip()) for t in texts):
             # (MECHC103, R10, 1.0.0 line 384: Bristleboar's Life Regeneration per Rage held) its own names only
             boar_regen, boar_how = recovery_mod.rage_life_regen(
@@ -13684,6 +13759,18 @@ class Assumptions:
             hand_notes = hand_notes + [target["note"]]
         jiquani_mods, jiquani_notes = models.jiquani_model([e["text"] for e in source_lines])  # (MECHC9, A12-2)
         hand_mods, hand_notes = hand_mods + jiquani_mods, hand_notes + jiquani_notes
+        m7_mods, m7_notes = missing7.valued_exposure_model(  # (MISSING7 7: from the conditions, a round behind)
+            [e["text"] for e in source_lines], getattr(build, "valued_exposure_up", None), forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        m7_mods, m7_notes = missing7.damage_lines_model(  # (MISSING7 10: Weak Points, Assassinate, six coin lines)
+            [e["text"] for e in source_lines], getattr(build, "m7_past8", None), getattr(build, "shades_alive", None),
+            forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        if missing7.moves_only(e["text"] for e in source_lines):  # (MISSING7 3: missing7._MOVE_OTHERS_OFF)
+            m7_mods, m7_notes = missing7.movement_only_model(
+                [e["text"] for e in source_lines], build.call("stats", fields=["Evasion", "Spirit", "MovementSpeedMod"]),
+                forbidden)
+            hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         unbound_mods, unbound_notes = models.unbound_model([e["text"] for e in source_lines])  # (MECHC10)
         hand_mods, hand_notes = hand_mods + unbound_mods, hand_notes + unbound_notes
         main_types = set(skill_types_of(build.ctx, name)) if name else set()  # (SEARCH40: skill_types)
@@ -13923,9 +14010,7 @@ class Assumptions:
                                         "confidence": "MEDIUM-LOW (the boss's cadence and hit sizes LOW)"}]
         if any(recovery_mod.RAISED_BLOCK_TAKEN.match(e["text"].strip()) for e in source_lines):
             # (MECHC35, COV38's sweep: the Ulaman suffix's damage taken from Blocks made with the shield raised)
-            raised = (1.0 if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS else
-                      min(1.0, presses[models.RAISE_SHIELD][0] * recovery_mod.RAISED_TAP_SECONDS)
-                      if models.RAISE_SHIELD in presses else 0.0)
+            raised = missing7.raised_block_share(main, presses, [e["text"] for e in source_lines])  # (MISSING7 2)
             block = models.number(build.call("stats", fields=["EffectiveBlockChance"]).get("EffectiveBlockChance")) / 100
             effect, effect_how = recovery_mod.raised_block_taken([e["text"] for e in source_lines], raised, block)
             if effect > 0:
@@ -13934,9 +14019,7 @@ class Assumptions:
                                         "value": f"{effect:.1f}% of each Blocked hit", "basis": effect_how,
                                         "confidence": "MEDIUM (the raised share from the build's own shield use)"}]
         if any(recovery_mod.RAISED_MAX_BLOCK.match(e["text"].strip()) for e in source_lines):  # (MECHC42: a row)
-            raised = (1.0 if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS else
-                      min(1.0, presses[models.RAISE_SHIELD][0] * recovery_mod.RAISED_TAP_SECONDS)
-                      if models.RAISE_SHIELD in presses else 0.0)
+            raised = missing7.raised_block_share(main, presses, [e["text"] for e in source_lines])  # (MISSING7 2)
             seen_block = build.call("stats", fields=["BlockChance", "BlockChanceMax", "enemySkillTime"])
             if rune_row := recovery_mod.raised_max_block_row(
                     [e["text"] for e in source_lines], raised, models.number(seen_block.get("enemySkillTime")),
@@ -14850,7 +14933,8 @@ class Assumptions:
             spite_dps = models.frozen_spite_dps(spite_adds[0], spite_life[0], spite_frozen, spite_cold)
             if spite_dps > 0:
                 hand_mods = hand_mods + [models.added_input("FrozenSpite", spite_dps)]
-        if any(models.BURNING_EXPLODE.match(t.strip()) for t in texts):  # (SEARCHB20: burning adds explode on kill)
+        if any(models.BURNING_EXPLODE.match(t.strip()) or missing7.TOTEM_EXPLODE.match(t.strip())
+               for t in texts):  # (SEARCHB20: burning adds explode on kill; MISSING7 12: Hinekora's Fury)
             from builder.search import bosses as bx_bosses
 
             bx_boss = bx_bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bx_bosses.DEFAULT})
@@ -14865,6 +14949,10 @@ class Assumptions:
                 bx_fire = packs_mod.enemy_resist(build, "fire", bx_fire)
             bx_mods, bx_notes = models.burning_explode_model(texts, stats, bx_near, bx_life, bx_fire)
             hand_mods, hand_notes = hand_mods + bx_mods, hand_notes + bx_notes
+            m7_dps, m7_notes = missing7.totem_explode_model(
+                texts, bool(main is not None and main.by_totem and main.melee), bx_near, bx_life, bx_fire, forbidden)
+            hand_mods = hand_mods + ([models.added_input("TotemExplode", m7_dps)] if m7_dps > 0 else [])
+            hand_notes = hand_notes + m7_notes
         if any(models.RUPTURE_EXPLODE.match(t.strip()) for t in texts):  # (MISSING4: Rupture on a map's Cursed packs)
             m4_mods, m4_notes = missing4.rupture_on_maps(
                 texts, packs_mod.map_near(build), curses, lambda kind: packs_mod.enemy_resist(build, kind, 0.0), forbidden)
@@ -16680,7 +16768,7 @@ class Assumptions:
         build.consume_gains = consume_gains
         build.power_remnants, power_notes = self.power_remnants(texts)  # (ITEMS13: Powertread, the charge model's reader)
         hand_notes = hand_notes + power_notes
-        self.soul_mantle_part_time = 0.0
+        self.soul_mantle_part_time, m7_curse_texts, m7_deaths = 0.0, texts, 0.0
         if any(recovery_mod.SOUL_MANTLE.match(t.strip()) for t in texts):
             # (MECHC38, R31-2: Soul Mantle's curses at your totems' deaths; the floors read them in full. MECHC41: the
             # shared rate, totem_deaths (MECHB39): every totem skill's totems over their own durations, re-placed as
@@ -16696,6 +16784,12 @@ class Assumptions:
                 texts + r17_lines, deaths, deaths_how,
                 full=getattr(self, "ledger_switch", {}).get(recovery_mod.SOUL_MANTLE_FLOOR_KEY, True) is False)
             hand_mods, hand_notes = hand_mods + soul_mods, hand_notes + soul_rows
+            m7_curse_texts, m7_deaths = texts + r17_lines, deaths
+        m7_mods, m7_cursed, m7_notes = missing7.while_cursed_model(  # (MISSING7 5: "while Cursed" penalties)
+            m7_curse_texts, m7_deaths, bool(reflected_how),
+            getattr(self, "ledger_switch", {}).get(missing7.CURSED_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.CURSED_FLOOR_KEY: m7_cursed}
         if main is not None and group and main.name == models.SHIELD_WALL:  # (GEM20: shattered by Slams, more damage)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             own, own_how = self.wall_shatters(group["index"])
@@ -17735,11 +17829,12 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + blaze_mods, hand_notes + blaze_notes
         turmoil_texts = [e["text"] for e in source_lines]
         frenzy_mods, frenzy_notes = models.frenzy_poison_duration_mods(  # (MECH91: PoB parses it only in part)
-            turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"))
+            turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"),
+            missing7.spend_of(build, "Frenzy"))  # (MISSING7: a spend-all press is one event)
         hand_mods, hand_notes = hand_mods + frenzy_mods, hand_notes + frenzy_notes
         f10_mods, f10_notes = models.frenzy_consumed_10_mods(  # (TREAD3: the 1.0 tree's Frenzy lines)
             turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"),
-            models.number(models.at_main_share(stats).get("Speed")))
+            models.number(models.at_main_share(stats).get("Speed")), missing7.spend_of(build, "Frenzy"))
         hand_mods, hand_notes = hand_mods + f10_mods, hand_notes + f10_notes
         from builder.search import parse5_lines as p5_dance  # (PARSE5: Daresso's Dance from the build's own rates)
 
@@ -17871,6 +17966,10 @@ class Assumptions:
         from builder.preview import assassin as assassin_mark  # (R10 NEWS2, AUDIT69 A67-64: the Mark shares the cap)
 
         cw_hits += assassin_mark.mark_cw_hits(build, main, stats)
+        cw_hits += missing7.shade_weakness_hits(  # (MISSING7 10: the coin "of Enter the Dark")
+            texts, getattr(build, "shade_flow", None), models.number(build.call("getConfig")["input"].get("enemyDistance"))
+            / 10 or natural_distance(main_types, name or ""), forbidden) if any(
+                missing7.SHADE_WEAKNESS.match(t.strip()) for t in texts) else []
         if rules10.on() and main is not None:  # (R10 MECH147, 1.0.0 line 1171: Ambush -> Find Weakness)
             fw_row = models.main_copy(build.call("activeSkills", supportStats=[
                 models.FIND_WEAKNESS_STAT, models.FIND_WEAKNESS_STACKS_STAT])["skills"], main.name, main.group)  # (MECHR46)
@@ -18379,7 +18478,12 @@ class Assumptions:
         hz_texts = [e["text"] for e in source_lines]
         hz_sources = (models.hazard_side_counts(build, models.hazard_sources(build, main, stats, hz_texts), stats)
                       if any(models.ESCALATING_MAYHEM.search(t.strip()) or models.HAZARD_SHRED_LINE.match(t.strip())
+                             or missing7.HAZARD_REGEN.match(t.strip())
                              for t in hz_texts) else None)  # (A67-70: a side row's own Hazards a use)
+        if any(missing7.HAZARD_REGEN.match(t.strip()) for t in hz_texts):  # (MISSING7 11: Mechanical Genius)
+            m7_mods, m7_notes = missing7.hazard_regen_mods(
+                hz_texts, models.hazard_rate_on_boss(stats, main, triggered, hz_sources)[0], forbidden)
+            mods, notes = mods + m7_mods, notes + m7_notes
         mayhem_mods, mayhem_notes = models.escalating_mayhem_model(hz_texts, stats, main, triggered,
                                                                    hz_sources)  # (MECHB31, MB-10)
         mods, notes = mods + mayhem_mods, notes + mayhem_notes
@@ -21448,6 +21552,9 @@ class Assumptions:
                 self.ledger_shares[name] = round(100 * share)
         if getattr(self, "soul_mantle_part_time", 0.0) > 0:  # (MECHC38: Soul Mantle's curses, as the Shock below)
             self.ledger_part_time[recovery_mod.SOUL_MANTLE_FLOOR_KEY] = self.soul_mantle_part_time
+        for m7_key in missing7.PART_TIME_KEYS:  # (MISSING7 5, 8: penalties whole in the floors, gains off in them)
+            if (m7_up := (getattr(self, "m7_part_time", None) or {}).get(m7_key, 0.0)) > 0:
+                self.ledger_part_time[m7_key] = m7_up
         if getattr(self, "boss_shock_part_time", 0.0) > 0:  # (MECHC38: after the loop above, which isn't for it)
             from builder.search import boss_hits
 
@@ -21528,6 +21635,7 @@ class Assumptions:
         gemr5_sr_mods, gemr5_sr_notes = gemr5_sr.see_red(self.build, main)
         mods, notes = mods + gemr5_sr_mods, notes + gemr5_sr_notes
         mods = mods + gemr5_sr.bloodthirst_mods(self.build)  # (R10 GEMR5: Bloodthirst's Rage reaches PoB's damage)
+        mods = mods + missing7.own_rage_mods(self.build)  # (MISSING7 9: the skills' and weapons' own Rage on Hit)
         from builder.search import missing3  # (U23: "Warcries grant N Rage" on an item: that Rage reaches it too)
         mods = mods + missing3.warcry_rage_mods(texts, [s["name"] for s in skills],
                                                 getattr(getattr(self.build, "ctx", None), "gems", None) or {})
@@ -23001,20 +23109,10 @@ class Assumptions:
                 f"grant's mean {amount:,.0f} (MEDIUM); ROW, Heavy Stuns alone: {alone[0]:,.0f} Guard up {alone[1]:.0%}",
                 False, expiry))
         if m := next((m for t in stripped if (m := recovery.SAVAGE_GUARD.match(t))), None):
-            seen = {**stats, "_boss": boss}
-            name = boss_hits.boss_name(seen)
-            every = number(seen.get("enemySkillTime")) or 0.7
-            land = boss_hits.land_share(seen) / every
-            shares = boss_hits.type_shares(name)
-            savage = {t: share for t, share in shares.items()
-                      if share > 0 and number(stats.get(f"{t}TakenHit")) >= recovery.SAVAGE_SHARE * life}
-            rate = land * sum(savage.values())
+            chance, every, savage_how = missing7.savage_hit_chance({**stats, "_boss": boss}, life)  # (MISSING7 5: shared)
             out.append(recovery.event_guard(
-                "Savage Hits taken", float(m.group(1)) / 100 * life, rate, float(m.group(2)), texts, guard_pool,
-                f"{name}'s {land:.2f} landed hits/s, those of a type whose hit after your mitigation removes 15%+ of "
-                f"your {life:,.0f} maximum Life (KeywordPopups SavageHit): "
-                + (", ".join(f"{t} {v:.0%}" for t, v in savage.items()) or "none") + f"; {m.group(1)}% of maximum Life",
-                False, expiry))
+                "Savage Hits taken", float(m.group(1)) / 100 * life, chance / every, float(m.group(2)), texts, guard_pool,
+                savage_how + f"; {m.group(1)}% of maximum Life", False, expiry))
         if m := next((m for t in stripped if (m := recovery.DRINKER_GUARD.match(t) or
                                               r10_models10.DRINKER_GUARD_10.match(t))), None):  # (R10 MODEL10: 1.0 form)
             option = (getattr(build, "equipped", {}) or {}).get("Flask 1")
@@ -23532,6 +23630,13 @@ class Assumptions:
         # (MECHC94: Fluke / Ixchel's Torment's cost back on the skills a meta triggers, recovery.FLUKES' note)
         from builder.search import missing2 as missing2_ss  # (MISSING2 U10: Self Sacrifice's Life and Energy Shield)
         missing2_ss.self_sacrifice_income(build, income)
+        if any(p.match(t.strip()) for t in texts for p in missing7.RECOVERY_LINES):  # (MISSING7 11)
+            missing7.recovery_lines_income(
+                income, texts, stats, banners=lambda: banner_place_rate(build, main), enemies=enemies, hits=hits,
+                necrotic=lambda: r10_models10.necrotic_count(build, texts),
+                window=number(getattr(build, "full_life_share", 0.0)) or 0.05,
+                shade_taken=lambda: missing7.shade_damage_taken(build, {**stats, "_boss": boss}),
+                forbidden=missing7.request_bans(build))
         recovery.extra_income(income, fluke_refunds(build, main, number(stats.get("Speed")) * main_share))
         # (MECHC95: Charged Shots I's Mana cost back every third shot, recovery.CHARGED_SHOTS' note)
         recovery.extra_income(income, charged_shots_refunds(build, main, number(stats.get("Speed")) * main_share))
@@ -23833,8 +23938,11 @@ class Assumptions:
             sources.append(share)
             parts.append(f"{holyflame_how}: {holyflame:.3f} hits/s x {missing1.HOLYFLAME_GROUND_SECONDS:g} s = {share:.0%}")
         build.consecrated_ground = None
+        # (MISSING7 8: Emergent Vigour's "no Critical Damage Bonus while on Consecrated Ground" at the share below)
+        m7_floors = getattr(self, "ledger_switch", {}).get(missing7.CONSECRATED_CRIT_FLOOR_KEY, True) is False
+        (getattr(self, "ledger_part_time", None) or {}).pop(missing7.CONSECRATED_CRIT_FLOOR_KEY, None)
         if not sources:
-            return [], []
+            return missing7.consecrated_crit(texts, 0.0)
         stationary = any(CONSECRATED_STATIONARY.match(t) for t in texts)
         if stationary and build.call("getConfig")["input"].get("conditionStationary"):
             return [], [{"label": "Consecrated Ground (yours)*", "value": "all fight (PoB: while stationary)",
@@ -23854,10 +23962,15 @@ class Assumptions:
                           f"{CONSECRATED_REGEN * effect * up:.2f}% of maximum Life regenerated a second and "
                           f"{CONSECRATED_CURSE * effect * up:.0f}% reduced Curse effect on you (effect x{effect:.2f}); "
                           "duration modifiers not read (LOW)")}
+        crit_mods, crit_notes = missing7.consecrated_crit(texts, up, floors=m7_floors)
+        if crit_notes and 0 < up < 0.995:
+            self.ledger_part_time = {**(getattr(self, "ledger_part_time", None) or {}),
+                                     missing7.CONSECRATED_CRIT_FLOOR_KEY: up}
         if up <= 0:
-            return [], [note]
+            return [], [note] + crit_notes
         return [models.line("Regenerate 1% of maximum Life per second", CONSECRATED_REGEN * effect * up),
-                models.line("1% reduced Effect of Curses on you", CONSECRATED_CURSE * effect * up)], [note]
+                models.line("1% reduced Effect of Curses on you", CONSECRATED_CURSE * effect * up),
+                *crit_mods], [note] + crit_notes
 
     def heavy_stunned_self(self, main: str | None) -> tuple[list[dict], list[dict]]:
         """Heavy Stuns on you from channelling Resonating Shield as the main skill (recovery.channel_stun_of: the bar never
@@ -29363,6 +29476,13 @@ class Assumptions:
             pools["Mana"] = (atmos_worth, f"{pools['Mana'][1]}; {atmos_notes[0]['label']}, worth that much a second",
                              pools["Mana"][2])
             hits["Mana"] = 0.0  # (its waits already leave the main's own hit income out)
+        if "Mana" in pools:  # (MISSING7 13: Bluetongue)
+            m7_worth, m7_paid, m7_how = missing7.sword_mana(
+                lines, ((getattr(getattr(self.build, "ctx", None), "gems", None) or {}).get(main.name) or {}).get("tags") or (),
+                bool(main.triggered), number(pools["Mana"][0]), number(pools["Mana"][2]), missing7.request_bans(self.build))
+            if m7_worth > 0:
+                pools["Mana"] = (m7_worth, f"{pools['Mana'][1]}; {m7_how}", pools["Mana"][2])
+                hits["Mana"], atmos_paid = 0.0, min(atmos_paid, m7_paid)
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
                                          regens, hits, main_share, main_share_how)
         if atmos_paid < 1.0:  # (the Mana those uses really take: models.mana_cap_paid_spend's readers)
