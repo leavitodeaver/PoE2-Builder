@@ -62,10 +62,11 @@
   notes: >-
     number_of_marks_allowed_per_type 1 ('Limit {0} Marked target', skill_stat_descriptions.csd): each Mark can be on
     one enemy at a time; and KeywordPopups Mark: "each individual enemy can only have a single Mark applied to them at
-    once", so one Mark in total on the boss, of any type (AUDIT6 A6-4). The tool's fight is one boss, and models.mark_model counts one Mark on it at a time
-    (marks[:1]), which keeps within the limit.
+    once", so one Mark on the boss, of any type (AUDIT6 A6-4), and the limit is per KIND of Mark. models.mark_model puts the
+    first Mark on the boss; Freezing / Voltaic Mark's buff also counts from the boss's adds and a map's monsters, for a second
+    Mark too (MISSING4 U18, model-missing4-marks-on-adds). Another second Mark is named in a note, not counted yet.
   sources: ["builder/search/models.py mark_model", "data/game-26476662/files skill_stat_descriptions.csd"]
-  test_in_game: "Not needed for boss damage."
+  test_in_game: "How often an add is Frozen / Electrocuted before it dies."
   status: proposed
 
 # 3. Translated -----------------------------------------------------------------------------------------------------

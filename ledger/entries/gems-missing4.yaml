@@ -40,3 +40,21 @@
     Life (LOW), the smallest and largest in the note. No Reviving minion: 0, said.
   sources: ["builder/search/missing4.py (bunker_life)", "bunkerbuster.csd, games 27491293 and 27643583"]
   status: proposed
+- id: model-missing4-marks-on-adds
+  title: "Freezing / Voltaic Mark's 30% extra damage at its own uptime, on the boss, its adds and a map; +1 Mark Limit"
+  kind: model
+  model: marks
+  match: '^$'
+  stats: ["freezing_mark_damage_buff_damage_%_to_gain_as_cold", "thaumaturgist_mark_damage_buff_damage_%_to_gain_as_lightning"]
+  skill: ["Freezing Mark", "Voltaic Mark"]
+  confidence: MEDIUM
+  notes: >-
+    MISSING4 U18 (an OVERCOUNT, up to x1.3, and an UNDERCOUNT on adds and maps). PoB files the buff under effectType Buff, always
+    on, for every such Mark in the build; mark_model scaled only the Mark's debuff (CurseEffect), so the buff stood at 100%. Now
+    BuffEffect is scaled to its uptime. An add or a map monster gives it when the build's hits Freeze / Electrocute it before
+    they kill it (LOW: PoB's buildup a hit against a Normal monster's Poise, its Life over the damage a hit). "Mark Skills have
+    +N to Limit" keeps the boss Marked while an add is. On a map Sniper's Mark gives 1 Frenzy Charge a consume (2 on a Rare),
+    not the boss's 3. Real PoB not run yet.
+  sources: ["builder/search/missing4.py (mark_adds, buff_on_adds, buff_mods, map_mark_charges)", "KeywordPopups Mark",
+            "vendor v0.23.1 CalcPerform 2071-2083, 2411-2426", "patch 1.0.0 line 898"]
+  status: proposed

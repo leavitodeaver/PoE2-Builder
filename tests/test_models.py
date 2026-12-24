@@ -1225,11 +1225,15 @@ def test_voltaic_and_freezing_marks_buff_after_the_bosss_ailment():
     stats = {"Speed": 2.0, "HitChance": 100, "CritChance": 10, "ElectrocuteBuildupAvg": 2}
     every = 1 / models.buildup_rate(stats, "Electrocute")  # (about 47 s: 33 s to fill, x6 for the first 15 s)
     mods, notes = models.mark_model([spell, mark], stats, spell)
-    by_line = {m["line"]: m["scale"] for m in mods}
-    assert by_line["1% more Effect of your Curses"] == pytest.approx(100 * (10 / every - 1), rel=1e-3)
+    # (MISSING4 U18: PoB scales the buff by BuffEffect; before, the cut went to CurseEffect, which never reached it. The Mark's
+    # debuff, more buildup, stays whole: the boss carries the Mark all 8 s of every 8)
+    buff = lambda got: {m["name"]: (m["type"], m["value"], m["skill"]) for m in got if m["kind"] == "Raw"}
+    by_line = {m["line"]: m["scale"] for m in mods if "line" in m}
+    assert buff(mods) == {"BuffEffect": ("MORE", pytest.approx(100 * (10 / every - 1), rel=1e-3), "Voltaic Mark")}
+    assert "1% more Effect of your Curses" not in by_line
     assert by_line["1% more Attack and Cast Speed"] == pytest.approx(-100 * 0.5 / 8, rel=1e-3)  # recast every 8 s
     mods, notes = models.mark_model([spell, mark], dict(stats, ElectrocuteBuildupAvg=0), spell)
-    assert {m["line"]: m["scale"] for m in mods}["1% more Effect of your Curses"] == pytest.approx(-100)
+    assert buff(mods)["BuffEffect"][1] == pytest.approx(-100)
     assert notes[0]["value"] == 0
     # triggered by Pounce (cooldown 12 s assumed here): marked 8 s of every 12
     pounce = models.Skill("Pounce", group=2, attack=True, cooldown=12.0)
@@ -1270,15 +1274,17 @@ def test_a_mark_gem_in_a_disabled_pounce_is_never_applied():
         mods, notes = models.mark_model([spell, mark], stats, spell, marked, disabled=[pounce])
         by_line: dict[str, float] = {}
         for m in mods:
-            by_line[m["line"]] = by_line.get(m["line"], 0) + m["scale"]
+            if "line" in m:
+                by_line[m["line"]] = by_line.get(m["line"], 0) + m["scale"]
         assert by_line["1% more Effect of your Curses"] == -100, name
+        assert [m["value"] for m in mods if m.get("name") == "BuffEffect"] == ([-100] if name == "Freezing Mark" else [])
         assert by_line["Enemies you Mark take 1% increased Damage"] == -10, name
         assert "1% more Attack and Cast Speed" not in by_line, name
         assert "Pounce can't be used" in notes[0]["basis"], name
     # a usable Pounce elsewhere doesn't matter; a disabled skill in another group doesn't stop the Mark
     mark = models.Skill("Freezing Mark", group=3, cast_time=0.5, cooldown=0.5)
     mods, _ = models.mark_model([spell, mark], stats, spell, marked, disabled=[pounce])
-    assert not any(m["line"] == "1% more Effect of your Curses" and m["scale"] == -100 for m in mods)
+    assert not any(m.get("line") == "1% more Effect of your Curses" and m["scale"] == -100 for m in mods)
 
 
 def test_predators_mark_counts_you_and_your_minions_near_the_boss():
@@ -1295,7 +1301,8 @@ def test_predators_mark_counts_you_and_your_minions_near_the_boss():
         mods, notes = models.mark_model(found, stats, spell, [], metres)
         out: dict[str, float] = {}
         for m in mods:
-            out[m["line"]] = out.get(m["line"], 0) + m["scale"]
+            key = m.get("line") or m["name"]  # (MISSING4 U18: Freezing Mark's buff is a raw BuffEffect mod)
+            out[key] = out.get(key, 0) + m.get("scale", m.get("value", 0))
         return out, notes
 
     by_line, notes = lines([spell, pounce, predator], 2.0)  # you within 6 m, no minions: 3%

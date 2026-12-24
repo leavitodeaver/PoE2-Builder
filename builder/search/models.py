@@ -5618,6 +5618,8 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
     take ..." and "against Marked Enemies" lines scaled to the share of the fight the boss carries the Mark (MARKED_LINES),
     and the time the skill you press for it (the Mark, Pounce, Hand of Chayula) takes from the main skill. `metres` is the
     boss's distance (Predator's Mark counts you within 6 m); `disabled` the skills PoB disables (mark_use)."""
+    from builder.search import missing4
+
     mods: list[dict] = []
     notes: list[dict] = []
     marks = [s for s in skills if s.name in MARKS and s is not main]
@@ -5647,6 +5649,7 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
         if by_main:  # (MECHR67: MAIN_MARK_PACE's note)
             use = main_mark_use(mark, main, stats, use)
         period, how = use.period, use.how
+        adds_casts, by_buff = 0.0, None  # (MISSING4 U18: casts a second on adds; a Mark's (buff share, debuff share))
         # the time a Mark stays on the boss after each application: until consumed, at most its duration
         held, consumed_by = dur, "Bloodhound's Mark's consumption on a Heavy Stun isn't rated (held its full duration)"
         if mark.name == PREDATORS_MARK:
@@ -5781,7 +5784,18 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                  f"{AILMENT_REPEAT[ailment][1]:g} s after each), "
                  f"{MARK_BUFF_DURATION:.0f} s buff; marked {marked:.0%} of the time ({how})") if inflicts else
                 f"the main skill can't {ailment.lower()} the boss, so the Mark is never consumed and gives no buff"
-            ) + "; PoB counts the buff always up; its buildup part is scaled with it (assumed)"
+            ) + "; PoB counts the buff always up; its buildup part counts while the boss carries the Mark"
+            m4_got = missing4.buff_on_adds(
+                mark.name, ailment, number(stats.get(f"{ailment}BuildupAvg")), share, stats.get(missing4.MARK_ADDS_KEY),
+                missing4.mark_extra(lines), MARK_BUFF_DURATION, (use.pressed.cast_time if use.pressed else 0.0) or 0.5,
+                (mark.cooldown or 0.0) / (mark.cooldown_recovery or 1.0) if use.on_demand and use.pressed else math.inf)
+            share, adds_casts = m4_got["share"], m4_got["casts"]
+            if m4_got["basis"]:
+                basis, play = f"{basis}; {m4_got['basis']}", m4_got["play"] or play
+            if m4_got["map"]:  # (each pack is new: no boss to keep Marked)
+                period, adds_casts = 1 / adds_casts if adds_casts > 0 else math.inf, 0.0
+                held = min(held, period)
+            by_buff = (share, min(1.0, held / period) if period else 1.0)
         else:
             share = 0.0 if period == math.inf else 1.0
             label, basis = f"{mark.name}", ("PoB adds nothing to the main skill's damage from it; Blood Explosion's "
@@ -5819,7 +5833,9 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 basis += (f"; {scales[SUMMON_WOLF]:.2f} Pounce wolves alive on average* (of the {most:g} carried in; each "
                           f"dies {number(field.get('deaths')):.3g} times a second to {field.get('deaths_how')}, over a "
                           f"{number(field.get('seconds')):,.0f} s fight; none summoned on the boss beside {mark.name})")
-        if share < 1.0:
+        if by_buff is not None:
+            mods += missing4.buff_mods(mark.name, *by_buff)
+        elif share < 1.0:
             mods.append(line("1% more Effect of your Curses", 100 * (share - 1), skill=mark.name))
         if (use.pressed is not None and use.pressed.name in MARK_CARRIERS and use.pressed is not main
                 and period and period != math.inf):
@@ -5833,7 +5849,7 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                       f"one every {nonstop:.1f} s, its cooldown; assumed: its attack is faster than that)")
         if use.pressed is not None and main is not None and use.pressed is not main and period:
             took = use.pressed.cast_time or 0.5
-            lost = min(1.0, took / period)
+            lost = min(1.0, took / period + took * adds_casts)
             mods.append({**line("1% more Attack and Cast Speed", -100 * lost, skill=main.name),
                            PLAYER_TIME_KEY: "Marks"})
             basis += f"; using {use.pressed.name} ({took:.2f} s every {period:.1f} s) takes {lost:.0%} of {main.name}'s time"
@@ -5842,7 +5858,7 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
         # (side_mana_spend's skill_use_rate: Bloodhound's Mark 0.797/s x 79 Mana = 63/s against 18.6 of income, the main
         # paid x0.000 and left Full DPS) while this model casts it once a period (every 8 s there). The uses this model
         # makes, for build.item_presses (Assumptions: model_press_rates), so the cost is charged at them: one use rate)
-        cast = ({use.pressed.name: (1 / period if period and period != math.inf else 0.0)}
+        cast = ({use.pressed.name: (1 / period if period and period != math.inf else 0.0) + adds_casts}
                 if use.pressed is not None and use.pressed is not main else {})
         notes.append({"label": label, "value": value, "basis": basis, "confidence": "theory",
                       **({"play": play} if play else {}), **({"full_dps": scales} if scales else {}),
@@ -5861,10 +5877,32 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                                    f"marked {marked:.0%} of the fight, so {'; '.join(found)} count at that share (PoB "
                                    "counts the enemy always Marked; crit chance and ailment magnitude scaled linearly, "
                                    "an approximation)", "confidence": "theory"})
-    if len(marks) > 1:
-        notes.append({"label": "Marks beyond the first", "value": len(marks) - 1,
-                      "basis": "an enemy carries one Mark at a time: " + ", ".join(m.name for m in marks[1:])
-                               + " not modelled (PoB keeps only one too)", "confidence": "theory"})
+    # (MISSING4 U18) the build's other Marks: the boss carries the first, so theirs go on adds or on a map's monsters. PoB
+    # keeps one Mark's debuff but EVERY such Mark's buff, always on (an OVERCOUNT): each at its own uptime, 0 with no adds
+    for m4_mark in {m.name: m for m in marks[1:] if m.name in MARK_BUFFS and m.name != marks[0].name}.values():
+        m4_use, m4_ailment = mark_use(m4_mark, skills, disabled, rates), MARK_BUFFS[m4_mark.name]
+        m4_cast = (m4_use.pressed.cast_time if m4_use.pressed else 0.0) or 0.5
+        m4_got = missing4.buff_on_adds(
+            m4_mark.name, m4_ailment, number(stats.get(f"{m4_ailment}BuildupAvg")), 0.0, stats.get(missing4.MARK_ADDS_KEY),
+            missing4.mark_extra(lines), MARK_BUFF_DURATION, m4_cast,
+            (m4_mark.cooldown or 0.0) / (m4_mark.cooldown_recovery or 1.0) if m4_use.on_demand and m4_use.pressed
+            else math.inf, on_boss=False)
+        mods += missing4.buff_mods(m4_mark.name, m4_got["share"], 1.0)
+        if m4_got["casts"] > 0 and main is not None and m4_use.pressed is not main:
+            mods.append({**line("1% more Attack and Cast Speed", -100 * min(1.0, m4_cast * m4_got["casts"]), skill=main.name),
+                         PLAYER_TIME_KEY: "Marks"})
+        notes.append({"label": f"{m4_mark.name}: buff uptime, on adds or a map (your second Mark)",
+                      "value": round(m4_got["share"], 2), "confidence": "LOW",
+                      "basis": f"an enemy carries one Mark at a time, and {marks[0].name} is on the first; "
+                               + (m4_got["basis"] or "this fight brings no adds to put it on")
+                               + "; PoB counts the buff always up",
+                      **({"play": m4_got["play"]} if m4_got["play"] else {}),
+                      **({MARK_PRESSES_KEY: {m4_use.pressed.name: m4_got["casts"]}} if m4_got["casts"] > 0 else {})})
+    if m4_rest := [m.name for m in marks[1:] if m.name not in MARK_BUFFS]:
+        notes.append({"label": "Marks beyond the first", "value": len(m4_rest),
+                      "basis": "an enemy carries one Mark at a time, so these go on adds or on a map's other monsters: "
+                               + ", ".join(m4_rest) + "; what they give there isn't counted yet (an undercount)",
+                      "confidence": "theory"})
     return mods, notes
 
 

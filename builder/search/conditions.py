@@ -2046,6 +2046,13 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         rate = min(crits + side_crits, marks)
         from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 898, 3 Frenzy Charges a consume on a Unique)
         each = r10_mechc2.mark_consume_count() if "frenzy" in full else 1.0
+        if (m4_map := stats.get("_mark_map")) is not None:  # (MISSING4 U18, an OVERCOUNT on maps: 3, as on the boss)
+            rate = min(rate, m4_map[1])
+            each = m4_map[0] if "frenzy" in full and each != 1.0 else each
+            return chance * rate * each, (f"{chance:.0%} x {rate:.3f}/s: each Mark Activated by a crit and re-applied "
+                                          f"({marks:.3f} Mark uses/s), at most one a monster you kill, x {each:.2f} Frenzy "
+                                          "Charges a consume on a map (1 on a Normal or Magic monster, 2 on a Rare: 1.0.0 "
+                                          "line 898)")
         return chance * rate * each, (f"{chance:.0%} x {rate:.3f}/s: each Mark Activated by a crit (the main skill's "
                                       f"{crits:.2f} crits/s + the other groups' {side_crits:.2f}) and re-applied "
                                       f"({marks:.3f} Mark uses/s: its group's rate, else the chosen press rate, else 0)"
@@ -20336,6 +20343,8 @@ class Conditions:
             marks = {n for n, types in gem_types.items() if "Mark" in types}
             uses = self._group_uses(self.build.call("groups")["groups"], marks) if marks else {}
             stats["_mark_uses"] = sum(uses.get(n, self._chosen_use(n)) for n in marks)
+            if (m4_field := missing4.mark_adds(self.build, stats)).get("map"):  # (U18: a map's monsters aren't Uniques)
+                stats["_mark_map"] = missing4.map_mark_charges(m4_field)
         if self.main_skill in RAGE_PER_SECOND:  # (MECHC58: the channel's free start, CHANNEL_FREE_STAT's note)
             own = main_entry(self.build, self.main_skill, self.build.call(  # (MECHR46: the main's own copy)
                 "activeSkills", levelStats=[self.main_skill])["skills"]).get("levelStats") or {}

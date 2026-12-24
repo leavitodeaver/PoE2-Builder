@@ -212,3 +212,84 @@ def test_every_meta_gem_of_both_exports_is_handled_or_says_why(game):
     assert len(metas) >= 25
     assert [n for n in metas if sum(n in table for table in tables) != 1] == []
     assert [n for n in metas if not any(models.meta_handling(n))] == []
+
+
+# --- Marks: the buff's own uptime, adds, maps, a second Mark (U18) -------------------------------------------------------
+SPELL = models.Skill("Ice Nova", group=1, spell=True, cast_time=0.8)
+FREEZE = models.Skill("Freezing Mark", group=2, cast_time=0.5, cooldown=0.5)
+SNIPE = models.Skill("Sniper's Mark", group=3, cast_time=0.5, cooldown=6.0)
+SLOW = {"Speed": 1.0, "HitChance": 100, "CritChance": 50, "FreezeBuildupAvg": 60}  # (60% of a Normal monster's bar a hit)
+WAVE = {"per_hit": 100.0, "waves": [(45.0, 1, 1.0, 500.0, "an acolyte")]}  # (dies on the 5th hit, Frozen on the 2nd)
+BOW = [{"text": "Mark Skills have +1 to Limit"}]
+
+
+def _marks(marks, field=None, lines=None, **stats):
+    mods, notes = models.mark_model([SPELL, *marks], {**SLOW, **stats, **({m4.MARK_ADDS_KEY: field} if field else {})}, SPELL, lines)
+    buff = {m["skill"]: 1 + m["value"] / 100 for m in mods if m.get("name") == "BuffEffect"}
+    time = -sum(m["scale"] for m in mods if m.get("line") == "1% more Attack and Cast Speed") / 100
+    return buff, time, notes
+
+
+def test_the_limit_line_is_read():
+    assert m4.mark_extra(BOW) == 1 and m4.mark_extra([{"text": "{tags:x}Mark Skills have +1 to Limit"}, *BOW]) == 2
+    assert m4.mark_extra([{"text": "Mark Skills have 10% increased Use Speed"}]) == 0 == m4.mark_extra(None)
+
+
+def test_an_add_must_freeze_before_it_dies():
+    assert m4.frozen_first(100, 60, 500, 100) and not m4.frozen_first(100, 60, 200, 100)  # (2 hits to Freeze, 5 / 2 to kill)
+    assert not m4.frozen_first(1000, 500, 500, 100) and not m4.frozen_first(100, 0, 500, 100)
+    assert not m4.frozen_first(0, 60, 500, 100)
+
+
+def test_marking_an_add_gives_the_buff_and_costs_its_casts():
+    few = {"FreezeBuildupAvg": 40}  # (the boss is rarely Frozen; the add on the 3rd of the 5 hits it takes)
+    alone, time, notes = _marks([FREEZE], **few)
+    base = notes[0]["value"]
+    assert alone["Freezing Mark"] == pytest.approx(base, abs=0.01) and base < 0.56 and "play" not in notes[0]
+    got, more_time, notes = _marks([FREEZE], WAVE, **few)
+    assert got["Freezing Mark"] == pytest.approx(alone["Freezing Mark"] + 10 / 45 * (1 - alone["Freezing Mark"]), abs=1e-3)
+    assert more_time - time == pytest.approx(2 * 0.5 / 45, abs=1e-3)  # (the add, then the boss again: the Limit is 1)
+    assert "Without it" in notes[0]["play"] and notes[0][models.MARK_PRESSES_KEY]["Freezing Mark"] == pytest.approx(1 / 8 + 2 / 45)
+    limit, bow_time, notes = _marks([FREEZE], WAVE, BOW, **few)
+    assert limit == got and bow_time - time == pytest.approx(0.5 / 45, abs=1e-3)  # (Heavy Bow: the boss stays Marked)
+    assert "+1 to Mark Limit keeps the boss Marked" in notes[0]["basis"]
+    killed, same, notes = _marks([FREEZE], {**WAVE, "per_hit": 600.0}, **few)
+    assert killed == alone and same == time and "kill it before it is Frozen" in notes[0]["basis"]
+
+
+def test_an_add_isnt_marked_when_the_casts_cost_more():
+    """The buff already up 61% of the fight from the boss: two casts (1 s) for 3.9 s more of it (30 / 130 each) don't pay;
+    with Heavy Bow's one cast they do."""
+    alone, time, _ = _marks([FREEZE])
+    got, same, notes = _marks([FREEZE], WAVE)
+    assert got == alone and same == time and "cost more than it gives" in notes[0]["basis"] and "play" not in notes[0]
+    assert _marks([FREEZE], WAVE, BOW)[0]["Freezing Mark"] > alone["Freezing Mark"]
+
+
+def test_a_second_marks_buff_isnt_always_up():
+    """PoB gives every Freezing / Voltaic Mark's 30% all fight; the boss carries one Mark, so the second needs an add."""
+    none, _, notes = _marks([SNIPE, FREEZE])
+    assert none == {"Freezing Mark": 0} and "brings no adds" in notes[-1]["basis"]
+    got, _, notes = _marks([SNIPE, FREEZE], WAVE)
+    assert got == {"Freezing Mark": pytest.approx(10 / 45, abs=1e-3)} and "Sniper's Mark is on the first" in notes[-1]["basis"]
+    _, _, notes = _marks([FREEZE, SNIPE])
+    assert notes[-1]["label"] == "Marks beyond the first" and "undercount" in notes[-1]["basis"]
+
+
+PACK = {"per_hit": 100.0, "map": True, "cycle": 5.0, "size": 5.0, "kills": 1.0, "shares": {"Normal": 0.8, "Rare": 0.2},
+        "lives": {"Normal": 100.0, "Rare": 800.0}, "poise": {"Normal": 105.7, "Rare": 237.8}}
+
+
+def test_on_a_map_the_buff_needs_a_monster_that_lives_to_freeze():
+    got, time, notes = _marks([FREEZE], PACK)
+    packs_with_a_rare = 1 - 0.8 ** 5
+    up = 1 - (1 - packs_with_a_rare) ** 2  # (two packs in the buff's 10 s)
+    assert got["Freezing Mark"] == pytest.approx(up, abs=1e-3) and time == pytest.approx(0.5 * up / 10, abs=1e-3)
+    assert "on a map" in notes[0]["basis"] and "With" not in notes[0]["label"]
+    none, still, notes = _marks([FREEZE], {**PACK, "per_hit": 9999.0})
+    assert none == {"Freezing Mark": 0} and still == 0 and "kill every monster before" in notes[0]["basis"]
+
+
+def test_a_maps_monsters_give_fewer_frenzy_charges_than_a_boss():
+    each, most = m4.map_mark_charges(PACK)
+    assert each == pytest.approx(1 + 1 - 0.8 ** 5) and most == 1.0  # (3 on a Unique)

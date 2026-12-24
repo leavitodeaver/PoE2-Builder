@@ -12155,6 +12155,8 @@ class Assumptions:
             mark_stats = {**mark_stats, "_side_crits": self.side_crits()}
         build.wolf_field = self.wolf_field(found, main, boss)  # (MECHR61: how often Pounce's wolves are there)
         mark_stats = with_wolves(build, mark_stats)
+        if any(s.name in models.MARK_BUFFS for s in found):  # (MISSING4 U18: a Mark on the boss's adds, or on a map)
+            mark_stats = {**mark_stats, missing4.MARK_ADDS_KEY: missing4.mark_adds(build, mark_stats)}
         mark_mods, mark_notes = models.mark_model(
             found, mark_stats, main, source_lines, metres, [models.Skill.of(s) for s in skills if s["disabled"]],
             rates=build.trigger_rates)

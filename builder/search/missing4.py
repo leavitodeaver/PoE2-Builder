@@ -11,6 +11,8 @@ and overlay 27491293; no second source was read for the numbers, so each stays U
 
 from __future__ import annotations
 
+import math
+import re
 from typing import Any
 
 from builder import rules10
@@ -177,3 +179,132 @@ def both_more(*values: float) -> float:
     for v in values:
         out *= 1 + float(v or 0) / 100
     return 100 * (out - 1)
+
+
+# --- Marks: whose buff is up, on whom, and what a second one gives (U18; THE USER, 24 Dec 2026: adds and maps count) -------
+# KeywordPopups Mark: "You can have multiple Marked enemies at once, but each individual enemy can only have a single Mark
+# applied to them at once"; number_of_marks_allowed_per_type 1 ("Limit {0} Marked target"), +1 with "Mark Skills have +1 to
+# Limit" (Heavy Bow's implicit). So the limit is per KIND of Mark: a second, different Mark can sit on an add without any +1.
+# 1. (an OVERCOUNT, up to x1.3) Freezing / Voltaic Mark give YOU 30% of damage as extra Cold / Lightning for 10 s once the
+#    Marked enemy is Frozen / Electrocuted. PoB files that under effectType "Buff" (always on, for every such Mark in the
+#    build, outside its one Mark slot) and scales it by BuffEffect; mark_model only ever cut CurseEffect, which reaches the
+#    Mark's debuff (CalcPerform 2071-2083 against 2411-2426, vendor v0.23.1; the engine test covers Sniper's Mark, which has no
+#    such buff). buff_mods cuts the buff at its own uptime, and the debuff (more buildup) at the time the boss carries it.
+# 2. (an UNDERCOUNT) an add Freezes far sooner than the boss: buff_on_adds. An add gives the buff if the build's own hits
+#    Freeze it before they kill it (frozen_first: PoB's buildup a hit against a Normal monster's Poise, its Life over the
+#    build's damage a hit; a use that kills it outright gives nothing), one buff a wave (the lower reading).
+# 3. On a map each pack is new: the buff comes if some monster of the pack Freezes before it dies (the Rare lives longest).
+# Read as LOW: the build's damage a hit is its damage on the boss (an add with less Armour dies in fewer hits).
+MARK_LIMIT = re.compile(r"^Mark Skills have \+(\d+) to Limit$", re.I)
+MARK_ADDS_KEY = "_mark_adds"  # stats key: mark_adds' answer, for models.mark_model
+MARK_BUFF_GAIN = 30.0  # thaumaturgist_mark_damage_buff_damage_%_to_gain_as_lightning / freezing_mark_damage_buff_..._as_cold
+
+
+def mark_extra(lines: Any) -> int:
+    """The build's "Mark Skills have +N to Limit" lines, summed."""
+    texts = (re.sub(r"^(?:\{[^}]*\})*", "", str((x or {}).get("text") or "")).strip() for x in lines or [])
+    return sum(int(m.group(1)) for m in map(MARK_LIMIT.match, texts) if m)
+
+
+def frozen_first(per_hit: float, fill: float, life: float, poise: float) -> bool:
+    """Whether hits of `per_hit` damage and `fill`% buildup (PoB's, against 100% Poise) Freeze / Electrocute a monster of
+    `life` and `poise`% before the one that kills it."""
+    each = fill / poise if poise > 0 else 0.0
+    if per_hit <= 0 or each <= 0 or life <= 0:
+        return False
+    return math.ceil(1 / each - 1e-9) < math.ceil(life / per_hit - 1e-9)
+
+
+def mark_adds(build: Any, stats: dict) -> dict:
+    """What the Marks can sit on beside the boss: {"per_hit": the main skill's damage a hit, "waves": the preset's [(s
+    between waves, adds a wave, share of the fight, one's Life, what)]} or, on a map, {"map": True, "cycle": s from pack to
+    pack, "size", "kills": kills a second, "shares" / "lives" / "poise": by rarity}."""
+    from builder.search import bosses, models, objective, packs
+
+    read = {**(getattr(build, "stats", None) or {}), **(getattr(build, "boss_stats", None) or {})}
+    damage, hits = objective.main_dps(read), models.hits_per_second(read)
+    out: dict = {"per_hit": damage / hits if damage > 0 and hits > 0 else 0.0}
+    if packs.is_mapping_build(build):
+        kills = packs.kill_stats(build)
+        shares, size, _ = packs.mix(read)
+        mean = sum(shares[r] * packs.RARITY_LIFE[r] for r in shares)
+        life = models.number(kills.get(bosses.ADD_LIFE_STAT))
+        return {**out, "map": True, "size": size, "shares": shares, "kills": models.number(kills.get(bosses.KILLS_STAT)),
+                "cycle": models.number(kills.get("_map_fight")) + models.number(kills.get("_map_travel")),
+                "lives": {r: life * packs.RARITY_LIFE[r] / mean for r in shares},
+                "poise": {r: packs.POISE_COLUMN * packs.POISE_RARITY[r] for r in shares}}
+    return {**out, "waves": [(k.every, k.wave, k.share, k.life, k.what.split(" (")[0]) for k in bosses.of(stats).kills]}
+
+
+def map_mark_charges(field: dict) -> tuple[float, float]:
+    """(Frenzy Charges one Sniper's Mark consume gives on a map, the most consumes a second: one a monster killed). 1.0.0 line
+    898: 1 on a Normal or Magic monster, 2 on a Rare; you Mark the pack's Rare when it has one."""
+    rare = 1 - (1 - min(max(field["shares"].get("Rare", 0.0), 0.0), 1.0)) ** field["size"]
+    return 1.0 + rare, field["kills"]
+
+
+def buff_on_adds(name: str, ailment: str, fill: float, base: float, field: dict | None, extra: int, seconds: float,
+                 cast: float, every: float, on_boss: bool = True) -> dict:
+    """The 10 s buff of Mark `name` with adds and maps counted: {"share": of the fight it is up, "casts": Mark casts a second
+    beside those on the boss, "basis", "play", "map": whether the whole reading is a map's}. `base`: its share from the boss
+    alone; `fill`: PoB's buildup a hit; `every`: the shortest time between two casts (inf: a timer applies the Mark)."""
+    from builder.search import packs
+
+    out = {"share": base, "casts": 0.0, "basis": "", "play": "", "map": False}
+    if not field:
+        return out
+    per_hit, word = field.get("per_hit", 0.0), "Frozen" if ailment == "Freeze" else "Electrocuted"
+    kind = "Cold" if ailment == "Freeze" else "Lightning"
+    if field.get("map"):
+        out["map"] = True
+        cycle, size, shares = field["cycle"], field["size"], field["shares"]
+        good = [r for r in shares if frozen_first(per_hit, fill, field["lives"][r], field["poise"][r])]
+        found = 1 - (1 - min(sum(shares[r] for r in good), 1.0)) ** size
+        if cycle <= 0 or found <= 0 or every == math.inf:
+            why = ("your clear wasn't read" if cycle <= 0 else f"your hits kill every monster before it is {word}"
+                   if found <= 0 else "a timer applies the Mark, not you (not counted, an undercount)")
+            return {**out, "share": 0.0, "basis": f"on a map, {why}: no buff"}
+        up = 1 - (1 - found) ** (seconds / cycle) if seconds >= cycle else found * seconds / cycle
+        up = min(up, seconds / every if every > 0 else 1.0)
+        out.update(share=up, casts=up / seconds, basis=(
+            f"on a map: Mark a monster your hits leave {word} before they kill it ({' or '.join(good)}: {found:.0%} of the "
+            f"packs have one), a new pack each {cycle:.1f} s: the {seconds:g} s buff is up {up:.0%} of the time* (LOW)"
+            + (f"; your +{extra} to Mark Limit adds nothing to this buff here, since one {word} monster already covers "
+               f"{seconds:g} s" if extra else "")),
+            play=(f"On a map, put {name} on the pack's toughest monster and leave it {word} before it dies: you gain "
+                  f"{MARK_BUFF_GAIN:g}% of damage as extra {kind} for {seconds:g} s. Without it: no buff; with it: up "
+                  f"{up:.0%} of the time."))
+        return out
+    got, casts, parts = 0.0, 0.0, []
+    for gap, _wave, share, life, what in field.get("waves") or []:
+        if life <= 0 or gap <= 0 or not frozen_first(per_hit, fill, life, packs.POISE_COLUMN):
+            parts.append(f"{what}: " + ("its Life isn't known" if life <= 0 else f"your hits kill it before it is {word}"))
+            continue
+        got += min(1.0, seconds / gap) * share
+        casts += share / gap * (1 if extra or not on_boss else 2)  # (at the limit the boss's own Mark must be cast again)
+        parts.append(f"{what}: one every {gap:g} s, {word} before it dies")
+    if not parts:
+        return out
+    more = min(got, 1.0) * (1 - base)
+    worth = MARK_BUFF_GAIN / (100 + MARK_BUFF_GAIN) * more
+    if every == math.inf or worth <= casts * cast:
+        out["basis"] = "; ".join(parts) + ": no buff from adds" + (
+            " (a timer applies the Mark, not you)" if every == math.inf and more > 0 else
+            " (the casts would cost more than it gives)" if more > 0 else "")
+        return out
+    out.update(share=base + more, casts=casts, basis=(
+        "; ".join(parts) + f": Marking it adds {more:.0%} of the fight with the buff* (LOW), for {casts * cast:.1%} of your time"
+        + ("" if not on_boss else f"; your +{extra} to Mark Limit keeps the boss Marked meanwhile" if extra else
+           "; the Mark's Limit is 1, so the boss's own is cast again after each")),
+        play=(f"When an add comes, put {name} on it and leave it {word} before you kill it: {seconds:g} s of "
+              f"{MARK_BUFF_GAIN:g}% of damage as extra {kind}. Without it: the buff is up {base:.0%} of the fight; with it: "
+              f"{base + more:.0%}."))
+    return out
+
+
+def buff_mods(name: str, share: float, marked: float) -> list[dict]:
+    """(1. above) The buff at the share of the fight it is up, the debuff at the share the boss carries the Mark."""
+    from builder.search import models
+
+    out = [models.raw_mod("BuffEffect", "MORE", 100 * (share - 1), name)] if share < 1.0 else []
+    return out + ([models.line("1% more Effect of your Curses", 100 * (marked - 1), skill=name)] if marked < 1.0 else [])
