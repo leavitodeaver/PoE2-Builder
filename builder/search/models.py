@@ -4456,10 +4456,13 @@ def rage_loss(texts: list[str]) -> tuple[float, float, str]:
 
 
 def rage_average(gain: float, maximum: float, period: float, hold: float = RAGE_HOLD, loss: float = RAGE_LOSS) -> float:
-    """Average Rage over one roar to the next: full (capped) for `hold` s, then `loss` per second down to 0."""
+    """Average Rage over one roar to the next: full (capped) for `hold` s, then `loss` per second down to 0. (MISSING5,
+    A67-602: where a roar gives more than the gap loses, the rest piles up to the maximum; conditions.RAGE_PILE_KEY's note)"""
     top = min(gain, maximum)
     if period <= 0 or top <= 0:
         return 0.0
+    if gain > max(loss, 0.0) * max(period - hold, 0.0):
+        top = maximum
     decay = min(max(period - hold, 0.0), top / loss) if loss > 0 else max(period - hold, 0.0)
     held = min(period, hold)
     return (top * held + top * decay - loss * decay * decay / 2) / period
@@ -26839,10 +26842,15 @@ def companion_rage(per_hit: float, rate: float, fight: float | None) -> tuple[fl
     if step >= RAGE_HELD + per_hit / RAGE_LOST_PER_SECOND:  # (each gain is lost before the next)
         held = (per_hit * RAGE_HELD + per_hit ** 2 / (2 * RAGE_LOST_PER_SECOND)) / step
         return min(held, RAGE_MAXIMUM), f"a gain every {step:.2f} s is lost before the next: {held:.2f} Rage on average"
-    fill = RAGE_MAXIMUM * step / per_hit
+    # (MISSING5, A67-602: a small OVERCOUNT) gains more than 4 s apart lose what runs off before the next: the climb is slower
+    # by it, and at the top the average sits half of it lower for that part of the gap
+    late = max(step - RAGE_HELD, 0.0)
+    fill = RAGE_MAXIMUM * step / (per_hit - RAGE_LOST_PER_SECOND * late)
+    top = RAGE_MAXIMUM - RAGE_LOST_PER_SECOND * late * late / (2 * step)
     if not fight or fight <= 0:
-        return RAGE_MAXIMUM, f"{RAGE_MAXIMUM:g} Rage after {fill:.1f} s (no fight length: the climb not taken off)"
-    held = RAGE_MAXIMUM * (1 - fill / (2 * fight)) if fight >= fill else per_hit / step * fight / 2
+        return top, f"{RAGE_MAXIMUM:g} Rage after {fill:.1f} s (no fight length: the climb not taken off)"
+    held = max(top - RAGE_MAXIMUM * fill / (2 * fight) if fight >= fill else RAGE_MAXIMUM / fill * fight / 2,
+               min(per_hit, RAGE_MAXIMUM) * RAGE_HELD / step if late else 0.0)  # (no less than one gain held 4 s)
     return held, f"climbs to {RAGE_MAXIMUM:g} in {fill:.1f} s of a {fight:.0f} s fight: {held:.1f} on average"
 
 

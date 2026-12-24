@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from builder.search import missing2, objective, recovery
+from builder.search import conditions, missing2, models, objective, recovery
 
 
 # --- A67-596: Self Sacrifice's Energy Shield, never more than the build can hold ---------------------------------------
@@ -61,3 +61,95 @@ def test_the_damage_past_energy_shield_reads_the_counted_part_only():
     assert spill == pytest.approx(recovery.past_energy_shield(bare)[1] - objective.es_offered_counted(small))
     assert recovery.past_energy_shield(large)[1] == pytest.approx(
         recovery.past_energy_shield({**large, objective.ES_OFFERED: 0.0})[1] - 493.75)
+
+
+# --- A67-602: Rage that comes in slow gains piles up -------------------------------------------------------------------
+def stepped(gain, gap, rate, most=30.0, pause=4.0, dt=0.005, rounds=60):
+    """The same thing stepped in time: the average Rage over the last gap."""
+    rage = area = 0.0
+    for _ in range(rounds):
+        rage, area = min(most, rage + gain), 0.0
+        for i in range(int(round(gap / dt))):
+            if i * dt >= pause:
+                rage = max(0.0, rage - rate * dt)
+            area += rage * dt
+    return area / gap
+
+
+@pytest.mark.parametrize("gain, gap, rate", [(10, 5, 5.0), (5, 8, 5.0), (20, 6, 5.0), (10, 5, 0.45), (5, 8, 0.45),
+                                             (20, 6, 3.7), (10, 8, 3.7), (40, 9, 5.0), (40, 12, 5.0), (10, 5, 0.0)])
+def test_slow_rage_gains_hold_what_the_stepped_fight_holds(gain, gap, rate):
+    held, top, climb, single = conditions.slow_gains(gain, gap, 4.0, rate, 30.0)
+    assert held == pytest.approx(stepped(gain, gap, rate), abs=0.1)
+    assert single == pytest.approx(stepped(gain, gap, rate, rounds=1), abs=0.1) and held >= single - 1e-9
+    assert (climb > 0) == (gain > rate * (gap - 4.0)) and top == (30.0 if climb > 0 else min(gain, 30.0))
+
+
+def test_a_spender_runs_the_piled_up_rage_down_until_the_next_gain():
+    # 24 Rage every 8 s, 2 a second spent: net 8 a gap, 1.8 of it lost: full after each gain, 14 or so before the next
+    held, _, climb, single = conditions.slow_gains(8.0, 8.0, 4.0, 0.45, 30.0, spent=2.0)
+    rage = area = 0.0
+    for _ in range(60):
+        rage, area = min(30.0, rage + 24.0), 0.0
+        for i in range(1600):
+            rage = max(0.0, rage - (2.0 + (0.45 if i * 0.005 >= 4 else 0.0)) * 0.005)
+            area += rage * 0.005
+    assert held == pytest.approx(area / 8, abs=0.1) and held > single and climb > 0
+
+
+def test_the_roars_and_the_companions_own_averages_pile_up_too():
+    assert models.rage_average(10, 30, 5.0) == pytest.approx(stepped(10, 5, 5.0), abs=0.1)  # (was 9.5)
+    assert models.rage_average(10, 30, 8.0) == pytest.approx(stepped(10, 8, 5.0), abs=0.1)  # (all lost: one roar)
+    # a Companion's 5 Rage every 4.8 s: 1 a gap stays, not 5: 144 s to fill, not 29
+    held, how = models.companion_rage(5.0, 1 / 4.8, 60.0)
+    assert "in 144.0 s" in how or held == pytest.approx(5 * 4 / 4.8, abs=2.5)
+    assert held < models.companion_rage(5.0, 1 / 4.0, 60.0)[0]
+    assert models.companion_rage(5.0, 1 / 4.8, None)[0] == pytest.approx(stepped(5, 4.8, 5.0, rounds=80), abs=0.1)
+
+
+def warcry(gain=10.0, gap=5.0, **more):
+    return {"Speed": 2.0, "HitChance": 100, "MaximumRage": 30, "_main_types": set(),
+            "_raging_cry": [("Seismic Cry", 1 / gap, gain, "a Warcry")], **more}
+
+
+def test_ten_rage_every_five_seconds_fills_up():
+    held, how = conditions.rage_held([], warcry())[:2]
+    assert held > 29 and "piles up to 30" in how and "one gain at a time: 10.0" in how  # (was 10.0)
+    slow = conditions.rage_held([], warcry(gain=10.0, gap=8.0, enemySkillTime=4.0))  # (the gap loses the whole gain)
+    assert slow[0] == pytest.approx(6.7, abs=0.05) and "piles up" not in slow[1]
+
+
+def test_the_climb_to_it_takes_time_and_never_reads_below_one_gain():
+    full = conditions.rage_held([], warcry(enemySkillTime=4.0))[0]
+    long = conditions.rage_held([], warcry(enemySkillTime=4.0, _fight_on=600.0))[0]
+    short = conditions.rage_held([], warcry(enemySkillTime=4.0, _fight_on=20.0))[0]
+    instant = conditions.rage_held([], warcry(enemySkillTime=4.0, _fight_on=0.5))[0]
+    single = conditions.slow_gains(10.0, 5.0, 4.0, 3.7, 30.0)[3]
+    assert full > long > short >= instant >= single - 0.05
+
+
+def test_what_reads_the_gain_as_a_climb_takes_what_the_gaps_leave():
+    stats = warcry(enemySkillTime=4.0)
+    conditions.rage_held([], stats)
+    net, most, held = stats[conditions.RAGE_NET_KEY]
+    assert 0 < net < 10 / 5 and most == 30 and held > 29
+    wasted, events, _ = stats["_rage_at_max"]  # (Glory from Rage gained at the maximum; was 0)
+    assert wasted == pytest.approx(net) and events == pytest.approx(1 / 5)
+    # a build that loses all Rage at the maximum climbs to it and drops back; before, it was read as never reaching it
+    reset = warcry(enemySkillTime=4.0)
+    half = conditions.rage_held(["Lose all Rage on reaching Maximum Rage"], reset)
+    assert half[0] == pytest.approx(15.0) and reset["_rage_max_reaches"][0] == pytest.approx(net / 30)
+
+
+def test_a_build_that_loses_all_rage_on_a_shift_holds_no_less_than_before():
+    line = "10% increased Damage"
+    before = conditions.rage_on_shift(10.0, 2.0, 1 / 5)
+    stats = warcry(_blood_rage_uses=(1 / 5, "a use every 5 s"))
+    held = conditions.rage_held([line], stats)[0]
+    assert held >= before[0] - 0.05 and stats["_blood_rage"][0] >= before[1] * 5 - 0.05
+
+
+def test_at_maximum_rage_lines_get_the_pauses_share_of_the_fight():
+    found = conditions.rage_held(["10% increased Attack Speed while at Maximum Rage"],
+                                 warcry(gap=8.0, gain=25.0, enemySkillTime=4.0))
+    assert found[0] == 30 and found[2] == pytest.approx(4.0 / 8.0) and 20 <= found[3] < 30  # (was: under it all fight)
