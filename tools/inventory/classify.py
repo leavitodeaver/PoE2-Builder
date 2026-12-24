@@ -1,0 +1,466 @@
+"""Says for every row of things_*.tsv whether a number moves, and shows the evidence (INVENTORY1).
+
+    python tools/inventory/classify.py <PoB dump folder> <pobaudit folder> <out dir>      (after readers.py and things.py)
+
+Writes everything.tsv: the listing's columns plus
+  state     COUNTED / PARTLY / CARRIED / NOT COUNTED / NOT OFFERED / NOT OBTAINABLE NOW
+  counts    the counting state alone, before "not offered" and "not obtainable" are laid over it
+  boss, boss_adds, mapping   the counting state for a lone boss, a boss with adds, and mapping
+  offered   yes / no with the switch or list that decides
+  number    what moves (PoB's modifier, the ledger's text, or our function)
+  proof     audited (POBA1-4 read it against the game) / test (a test names its reader) / static (a reader only) / none
+  evidence  file:line of the reader, or what was searched
+  missing   what is missing, or why it doesn't count
+There is no state for "ignored". coverage.py's FLAVOUR filter is not used here.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import re
+import sys
+from collections import Counter, defaultdict
+from functools import lru_cache
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from builder.ledger import coverage, entries  # noqa: E402
+from builder.web import switched_off  # noqa: E402
+
+csv.field_size_limit(10**8)
+MORE = ["state", "counts", "boss", "boss_adds", "mapping", "offered", "number", "proof", "evidence", "missing"]
+# files that hold item or gem TEXT, or the audit itself: a line found there is not a reader of it
+LISTS = re.compile(r"builder/(?:web|report|data|engine2|ledger)/|search/(?:items10|unique_lines10|pool_uniques|loreweave"
+                   r"|unique_line_variants|bloodforged|support10_data|refbuild2|known_build|import10|pasted_items|essences|alloys"
+                   r"|desecrated|influence|cultivated)\.py|\.json")
+C, P, H, N = "COUNTED", "PARTLY", "CARRIED", "NOT COUNTED"
+GEMS = {"active skill", "support gem", "lineage support", "spirit gem", "meta gem", "item or passive skill", "quality",
+        "alternate quality", "player skill without a gem", "minion skill"}
+WORLD = {"monster modifier", "map modifier", "tablet modifier", "chest modifier", "strongbox modifier", "atlas modifier",
+         "map fragment modifier", "relic modifier (Sekhemas)", "expedition modifier", "Trial of Chaos modifier",
+         "Trial of the Sekhemas effect", "shrine", "map content", "ground effect", "map item", "map item implicit", "boss skill",
+         "atlas passive", "Genesis Tree or other passive", "buff or debuff", "boss in the game"}
+# PoB works these out and shows them, and nothing else in its calculation asks for the result (checked: Calc*.lua text
+# search for output.LightRadiusMod / LootRarity / LootQuantity readers, 24 Dec 2026; our own readers are looked up below)
+SHOWN = {"LightRadius", "LootRarity", "LootQuantity", "GoldQuantity", "ExperienceGain", "LootRarityNormalEnemies"}
+ADMITS = re.compile(r"(undercount|not counted|isn't counted|isn't read|not read|not modelled|unread)[^.;]*", re.I)
+KILL = re.compile(r"\bkill|\bslain\b|\bslay|\bdeath\b|\bcorpse|_kill|_death|corpse_|on_slaying", re.I)
+KILL_READ = {"kill_rate", "kills_per_second", "kill_stats", "near_kills", "kills_note", "event_kills", "add_waves", "kill_rows", "map_near"}
+SWITCH_KINDS = {"essence modifier": "POE2_SEARCH_ESSENCES", "desecrated modifier": "POE2_SEARCH_DESECRATED",
+                "Genesis Tree modifier": "POE2_SEARCH_DESECRATED_BREACH", "influence modifier": "POE2_SEARCH_INFLUENCE",
+                "corruption modifier": "POE2_SEARCH_CORRUPT_ENCHANT", "Timeless jewel passive": "POE2_SEARCH_TIMELESS"}
+UNRELEASED = {"Claw", "One Hand Axe", "Two Hand Axe", "Flail"}  # game_rules.yaml weapon_classes.unreleased, less 1.0's
+GEM_DATA = {"gem:CostAmounts": ("Cost", "CalcOffence.lua"), "gem:Cooldown": ("cooldown", "CalcActiveSkill.lua:846"),
+            "gem:StoredUses": ("stored uses", "CalcActiveSkill.lua:849"), "gem:Reservation": ("Spirit reserved", "CalcDefence.lua:218"),
+            "gem:AttackSpeedMultiplier": ("Speed", "CalcActiveSkill.lua:843"), "gem:AttackTime": ("Speed", "CalcActiveSkill.lua:840"),
+            "gem:CostMultiplier": ("Cost", "CalcActiveSkill.lua"), "gem:ReservationMultiplier": ("Spirit reserved", "CalcActiveSkill.lua:833"),
+            "gem:CastTime": ("Speed", "CalcOffence.lua")}
+BASE_DATA = {"base:AttackRate": "Item.lua:2507", "base:Speed": "Item.lua:2507", "base:RangeMax": "Item.lua:2509",
+             "base:ReloadTime": "Item.lua:2512", "base:DamageMin": "Item.lua:2534", "base:DamageMax": "Item.lua:2534",
+             "base:CritChance": "Item.lua:2541", "base:Armour": "Item.lua:2586", "base:Evasion": "Item.lua:2586",
+             "base:EnergyShield": "Item.lua:2586", "base:Ward": "Item.lua:2586", "base:Block": "Item.lua:2599",
+             "base:IncreasedMovementSpeed": "Item.lua:2601"}
+
+
+def main(dump: Path, poba: Path, out: Path) -> None:
+    R = json.loads((out / "readers.json").read_text(encoding="utf-8"))
+    raw = json.loads((dump / "coverage.json").read_text(encoding="utf-8"))
+    reads = coverage.calc_reads()
+    tmpl = lru_cache(None)(coverage.template)
+    read = lru_cache(None)(lambda n: coverage.name_read(n, reads))
+
+    # --- our own functions: which reach the score, which only a note ---------------------------------------------
+    funcs, users = R["funcs"], defaultdict(set)
+    for f, d in funcs.items():
+        for r in d["refs"]:
+            if r in funcs and r != f:
+                users[r].add(f)
+    note_file = re.compile(r"builder/(?:report|web|request|preview/flags)|play_guide\.py|advice\.py|legality\.py")
+    kills = set(KILL_READ)
+    grew = True
+    while grew:  # who asks for kills, up to three calls away
+        more = {f for f, d in funcs.items() if f not in kills and kills & set(d["refs"]) and re.search(r"kill|death|corpse|charge|flask|soul", f)}
+        grew, kills = bool(more - kills), kills | more
+
+    @lru_cache(None)
+    def scores(fn: str) -> str:
+        """score / note / unused: does anything outside the notes use this function?"""
+        if not fn:
+            return "score"
+        seen, todo, note = {fn}, [fn], False
+        while todo:
+            f = todo.pop()
+            at = funcs.get(f, {}).get("at", "")
+            if at.startswith("engine/bridge.lua") or re.search(r"search/(?:assumptions|conditions|objective|inner|gems|gear|rares|jewels|tree|flasks|recovery|state|run|context)\.py", at):
+                return "score"
+            note |= bool(note_file.search(at))
+            for u in users.get(f, ()):
+                if u not in seen and len(seen) < 400:
+                    seen.add(u)
+                    todo.append(u)
+        return "note" if note else "unused"
+
+    def proof(*names: str) -> tuple[str, str]:
+        for n in names:
+            if n and n in R["tests"]:
+                return "test", R["tests"][n]
+        return "static", ""
+
+    # --- the ledger ------------------------------------------------------------------------------------------------
+    at = {}
+    for f in sorted((ROOT / "ledger/entries").glob("*.yaml")):
+        for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            m = re.match(r"\s*-?\s*id:\s*['\"]?([\w.\-]+)", line)
+            if m:
+                at.setdefault(m.group(1), f"ledger/entries/{f.name}:{i}")
+    book = [e for e in entries() if e.pattern is not None and e.status not in ("rejected", "retired")]
+    by_id = {e.id: e for e in book}
+    line_book = [e for e in book if e.kind != "gem_stat"]
+
+    # --- what PoB makes of each line and each gem stat (the 1.0.1 dump) -------------------------------------------
+    parsed: dict[str, dict] = {}
+    for key in ("affixes", "passives", "uniques", "base_implicits", "legion"):
+        for x in raw[key]:
+            t = tmpl(x["line"])
+            if t not in parsed or (x.get("names") and not parsed[t].get("names")):
+                parsed[t] = x
+    skills: dict[tuple[str, str], dict] = {}
+    known_skills = set()
+    for s in raw["skills"]:
+        known_skills.add(s["id"])
+        for st in s["sets"]:
+            for x in st["stats"]:
+                k = (s["id"], x["stat"])
+                if k not in skills or (x["names"] and not skills[k]["names"]):
+                    skills[k] = x
+    report = json.loads((dump / "coverage-report.json").read_text(encoding="utf-8"))["records"]
+    old_t, old_g, old_id, seen_t = {}, {}, {}, defaultdict(Counter)
+    for r in report:
+        if r["category"] == "gem-stat":
+            old_g.setdefault((r["group"], r["line"]), r)
+        elif r["category"] not in ("skill-zero", "unique-missing", "granted"):
+            t = tmpl(r["line"])
+            seen_t[t][r["category"], r["status"]] += 1
+            old_t.setdefault((t, r["category"], r["status"]), r)
+            old_id.setdefault((r["source"].split(" ")[-1], t), r)
+            old_id.setdefault((r["source"], t), r)
+    old_t = {t: old_t[(t, *c.most_common(1)[0][0])] for t, c in seen_t.items()}  # a wording's usual record, not its oddest
+    audit = {}
+    for f in sorted(poba.glob("POBA[1-4]_results.tsv")):
+        for r in csv.DictReader(open(f, encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE):
+            audit[r.get("template", "")] = (r.get("verdict") or "", (r.get("evidence") or "")[:140], r.get("fix_sha_or_routed") or "", f.name)
+
+    # --- our own line patterns, looked up by their longest word ----------------------------------------------------
+    by_word, plain = defaultdict(list), re.compile(r"[A-Za-z]{4,}")
+    for pat, file, line, fn in R["regexes"]:
+        if LISTS.search(file) or "\n" in pat:
+            continue
+        words = plain.findall(re.sub(r"\\[a-zA-Z]", " ", re.sub(r"\(\?P<\w+>", "(", pat)))
+        if len(words) >= 2:
+            by_word[max(words, key=len).lower()].append((pat, file, line, fn))
+
+    @lru_cache(None)
+    def comp(pat: str):
+        try:
+            return re.compile(pat, re.I)
+        except (re.error, OverflowError):
+            return None
+
+    def our_reader(line: str) -> list:
+        found = []
+        for w in {w.lower() for w in plain.findall(line)}:
+            for pat, file, ln, fn in by_word.get(w, ()):
+                rx = comp(pat)
+                m = rx.search(line) if rx else None
+                if m and m.end() - m.start() >= 0.55 * len(line):
+                    found.append((file, ln, fn))
+        return sorted(set(found), key=lambda x: ({"score": 0, "note": 1, "unused": 2}[scores(x[2])], "models" not in x[0], x))
+
+    lines_of = lru_cache(None)(lambda f: (ROOT / f).read_text(encoding="utf-8", errors="replace").splitlines())
+
+    def stat_reader(stat: str, value: str = "") -> tuple | None:
+        """(state, number, proof, evidence, missing) from the places our code names this stat id."""
+        hits = R["stats"].get(stat)
+        if not hits:
+            return None
+        code = [h for h in hits if h[3] == "code" and not LISTS.search(h[0])]
+        code.sort(key=lambda h: ({"score": 0, "note": 1, "unused": 2}[scores(h[2])], h[1]))
+        if code:
+            f, ln, fn, _ = code[0]
+            use, (pr, test) = scores(fn), proof(stat, fn)
+            ev = f"{f}:{ln} {fn}" + (f"; {test}" if test else "")
+            if use == "score":
+                return C, fn or "our model", pr, ev, ""
+            return (H, fn, "static", ev, "read for a note only: no number moves") if use == "note" else \
+                (N, "", "none", ev, "the function that reads it is used by nothing (UNVERIFIED)")
+        note = [h for h in hits if h[3] != "code" and h[0].startswith(("builder/search", "builder/preview", "engine/"))]
+        v = (value.split() or [""])[0].lstrip("+-")
+        for f, ln, fn, _ in note[:12]:
+            near = lines_of(f)[max(0, ln - 5):ln + 6]
+            if re.search(r"not read|isn't read|unread|read nowhere|display|ignored|no effect", " ".join(near), re.I):
+                continue
+            if v and v not in ("0", "1") and any(re.search(rf"(?<![\d.]){re.escape(v)}(?![\d.])", x.split("#")[0]) for x in near):
+                return P, fn or "our model", "static", f"{f}:{ln} {fn}", "its number is typed in our code, not read from the game's files: it goes stale at a patch"
+        if note:
+            f, ln, fn, _ = note[0]
+            return N, "", "none", f"{f}:{ln} {fn}", "our code only names it in a note"
+        return None
+
+    def from_entry(e, line: str) -> tuple:
+        ev = f"{at.get(e.id, 'ledger')} {e.id}"
+        rep = [x for x in e.replace if x]
+        pr, test = proof(e.id)
+        if rep:
+            adm = ADMITS.search(e.notes or "")
+            low = P if adm and "used to" not in (e.notes or "") else C
+            return low, "; ".join(rep)[:110], pr, ev + (f"; {test}" if test else ""), adm.group(0)[:140] if adm and low == P else ""
+        said = f"{e.title} {e.notes or ''} {e.raw.get('absorbed_by') or ''}"
+        dull = re.search(r"no effect|\bdisplay|visual|\bart\b|animation|aiming|not read|nothing reads|0 against", e.title, re.I)
+        if not dull:
+            for word in re.findall(r"[A-Za-z_]\w{5,}", said):
+                named = "_" in word or word.isupper() or re.search(r"[a-z][A-Z]", word)
+                if named and word in funcs and scores(word) == "score":
+                    pr, test = proof(word, e.id)
+                    adm = ADMITS.search(said)
+                    return (P if adm else C), word, pr, f"{funcs[word]['at']} {word}; {ev}" + (f"; {test}" if test else ""), adm.group(0)[:140] if adm else ""
+        return N, "", "none", ev, "the old check called it covered, but the entry adds nothing: " + e.title[:150]
+
+    @lru_cache(None)
+    def by_line(line: str, rid: str = "") -> tuple:
+        t = tmpl(line)
+        p, old, au = parsed.get(t), old_id.get((rid, t)) or old_t.get(t), audit.get(t)
+        entry = next((e for e in line_book if e.pattern.search(line) and ("bonded" not in e.kind or "bonded" in rid)), None)
+        entry = entry or (by_id.get(old["entry"]) if old and old.get("entry") else None)
+        first = None
+        if entry is not None and entry.kind == "parse_checked":  # PoB's parse was read by hand and is right
+            au, entry = au or ("RIGHT", "", "", f"ledger {entry.id}"), None
+        if entry is not None:
+            got = from_entry(entry, line)
+            if got[0] != N:
+                return got
+            first = got
+        names = [n for n in (p or {}).get("names", [])]
+        on = old is None or old["category"] not in ("never-on", "misparse", "affix-noop", "passive-noop", "unique-noop", "base-implicit-noop")
+        if names and on and entry is None:
+            unread = [n for n in names if not read(n)]
+            where = next((R["pob"][n.split(":")[-1]] for n in names if n.split(":")[-1] in R["pob"]), "asked for by a built name (coverage.calc_reads)")
+            if not unread:
+                if set(names) <= SHOWN:
+                    who = our_reader(line)
+                    ev = f"PoB {', '.join(names)} at {where}"
+                    if who and scores(who[0][2]) == "score":
+                        return H, ", ".join(names), "static", ev + f"; {who[0][0]}:{who[0][1]} {who[0][2]}", "shown, and read by our own code for what converts it; it moves no number by itself"
+                    return H, ", ".join(names), "static", ev, "shown; it moves no number by itself"
+                if au and not re.match(r"RIGHT", au[0]):
+                    fixed = re.search(r"FIXED|[0-9a-f]{8}", au[2])
+                    return (C if fixed else P), ", ".join(names)[:110], "audited", f"PoB at {where}; {au[3]}: {au[0]}; {au[2][:60]}", "" if fixed else f"{au[0]}: {au[1]}"
+                return C, ", ".join(names)[:110], "audited" if au else "static", f"PoB at {where}" + (f"; {au[3]}: RIGHT" if au else ""), ""
+        who = our_reader(line)
+        if who:
+            f, ln, fn = who[0]
+            use, (pr, test) = scores(fn), proof(fn)
+            ev = f"{f}:{ln} {fn}" + (f"; {test}" if test else "")
+            if use == "score":
+                adm = ADMITS.search(entry.notes or "") if entry else None
+                return (P if adm else C), fn or "our model", pr, ev, adm.group(0)[:140] if adm else ""
+            if use == "note":
+                return H, fn, "static", ev, "read for a note only: no number moves"
+        if entry is not None and entry.kind == "model":
+            m = str(entry.raw.get("model") or "")
+            fn = next((x for x in (m, m + "_model", m + "_uses", "_" + m) if x in funcs), "")
+            if fn and scores(fn) == "score":
+                return P, fn, "none", f"{funcs[fn]['at']} {fn}; {at.get(entry.id)}", "a model is named for it, but no text of ours that reads this line was found: not proven"
+        if first:
+            return first
+        if names:
+            unread = [n for n in names if not read(n)]
+            if unread and len(unread) < len(names):
+                return P, ", ".join(names)[:110], "static", "PoB's parse", "nothing asks for " + ", ".join(unread)[:120]
+            why = f"nothing in PoB's calculation asks for {', '.join(unread)[:100]}" if unread else "PoB parses it behind a condition nothing switches on: " + (old or {}).get("reason", "")[:120]
+            return N, "", "none", "searched: PoB's calculation, the ledger, builder/, bridge.lua", why
+        old_why = f" (old check: {old['status']}, {old['reason'][:90]})" if old else ""
+        return N, "", "none", "searched: PoB's 1.0.1 parse, the ledger, builder/, bridge.lua", ("PoB can't read the line" if p or old else "the line is in no list PoB reads") + old_why
+
+    @lru_cache(None)
+    def by_stat(skill: str, stat: str, value: str) -> tuple:
+        x, old, au = skills.get((skill, stat)), old_g.get((skill, stat)), audit.get(stat)
+        entry = by_id.get(old["entry"]) if old and old.get("entry") else None
+        got = from_entry(entry, stat) if entry is not None else None
+        if got and got[0] != N:
+            return got
+        if x and x["mapped"] and x["names"]:
+            names = [n for n in x["names"]]
+            unread = [n for n in names if not read(n)]
+            where = next((R["pob"][n.split(":")[-1]] for n in names if n.split(":")[-1] in R["pob"]), "asked for by a built name (coverage.calc_reads)")
+            if au and not au[0].startswith("RIGHT") and not re.search(r"FIXED|[0-9a-f]{8}", au[2]):
+                return P, ", ".join(names)[:110], "audited", f"PoB at {where}; {au[3]}", f"{au[0]}: {au[1]}"
+            if not unread:
+                return C, ", ".join(names)[:110], "audited" if au else "static", f"PoB at {where}" + (f"; {au[3]}" if au else ""), ""
+            if len(unread) < len(names):
+                return P, ", ".join(names)[:110], "static", f"PoB at {where}", "nothing asks for " + ", ".join(unread)[:120]
+        ours = stat_reader(stat, value)
+        if ours and ours[0] in (C, P, H):
+            if ours[0] == C and len(shared[stat]) > 1 and not (old and old["status"] in ("model", "ledger", "pob")):
+                return P, ours[1], ours[2], ours[3], f"our code reads this stat, but {len(shared[stat])} skills carry it and no record says it is read for this one"
+            return ours
+        if x and x["mapped"] and not x["names"]:
+            if old and old["status"] == "pob" and old["reason"]:
+                return C, "a skill setting", "static", "SkillStatMap: " + old["reason"][:120], ""
+            return N, "", "none", "PoB's stat map lists it with no modifier", "PoB marks it as known and does nothing with it"
+        if entry is not None and entry.kind == "model" or old and old["status"] == "model":
+            return P, str((entry.raw.get("model") if entry else "") or "a model"), "none", at.get(entry.id, "the old check") if entry else "the old check: " + old["reason"][:80], "a model is named for it, but no text of ours that reads this stat was found: not proven"
+        if got:
+            return got
+        if ours:
+            return ours
+        why = "PoB never reads this stat" if skill in known_skills else "the skill is not in PoB's data"
+        return N, "", "none", "searched: PoB's stat maps, the ledger, builder/, bridge.lua", why
+
+    shared = defaultdict(set)
+    for part in ("gems", "monsters"):
+        with open(out / f"things_{part}.tsv", encoding="utf-8") as f:
+            for r in csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
+                shared[r["stat"]].add(r["part"].split(":")[0])
+
+    # --- what the search and the form can choose --------------------------------------------------------------------
+    off = {s: t for s, t in switched_off.ROWS}
+    gems = {g["name"] for g in json.loads((dump / "gems.json").read_text(encoding="utf-8"))["gems"]}
+    extra = (ROOT / "builder/data/tool_gems.json").read_text(encoding="utf-8") + "".join(
+        p.read_text(encoding="utf-8") for p in (ROOT / "builder/preview").glob("*.json"))
+    bases = (dump / "bases.json").read_text(encoding="utf-8") + (ROOT / "builder/data/weapon_bases_10.json").read_text(encoding="utf-8")
+    uniq = (dump / "uniques.json").read_text(encoding="utf-8") + (ROOT / "builder/data/tool_uniques.json").read_text(encoding="utf-8")
+    boss_ids = (ROOT / "builder/data/boss_skill_hits.json").read_text(encoding="utf-8") + (ROOT / "builder/data/boss_skill_areas.json").read_text(encoding="utf-8")
+
+    @lru_cache(None)
+    def offered(kind: str, name: str, part: str) -> str:
+        if kind in SWITCH_KINDS and SWITCH_KINDS[kind] in off:
+            return f"no: {SWITCH_KINDS[kind]} is off (switched_off.py: {off[SWITCH_KINDS[kind]]})"
+        if name.startswith(("Alloy",)) or "Alloy" in part:
+            return "no: POE2_SEARCH_ALLOYS is off (switched_off.py)"
+        if kind in GEMS and kind not in ("minion skill", "player skill without a gem"):
+            return "yes" if name in gems or json.dumps(name)[1:-1] in extra else "no: in no gem list the search uses (dump gems.json, tool_gems.json, preview)"
+        if kind.startswith(("base item", "flask or charm base")):
+            return "yes" if json.dumps(name)[1:-1] in bases else "no: in no base list the search uses (bases.json, weapon_bases_10.json)"
+        if kind == "unique":
+            return "yes" if json.dumps(name)[1:-1] in uniq or json.dumps(name, ensure_ascii=False)[1:-1] in uniq else "no: in no unique list the search uses"
+        if kind in ("map modifier", "tablet modifier", "map item", "map item implicit", "atlas passive", "atlas modifier", "map fragment modifier",
+                    "relic modifier (Sekhemas)", "Trial of Chaos modifier", "Trial of the Sekhemas effect", "map content", "expedition modifier"):
+            return "no: the form only offers a plain map or a tier-15 map with 3 tablets (packs.py JUICE)"
+        return "yes"
+
+    def contexts(kind: str, row: dict, got: tuple) -> tuple[str, str, str]:
+        st, number = got[0], got[1]
+        if kind == "boss preset":
+            return st, st, N
+        if kind == "boss skill":
+            return st, st, N
+        if kind in WORLD:
+            return N if kind != "ground effect" else st, N if kind != "ground effect" else st, st
+        if st in (C, P) and KILL.search(row["line"] + " " + row["stat"]):
+            fn = got[3].split(" ")[1].rstrip(";") if got[3].startswith("builder/") and " " in got[3] else ""
+            if fn in kills:
+                return st, st, st
+            return st, P, P
+        return st, st, st
+
+    # --- the walk ----------------------------------------------------------------------------------------------------
+    unique_lines = {tmpl(u["line"]) for u in raw["uniques"]}
+    rows_in = []
+    for part in ("gems", "monsters", "mods", "items", "passives", "world", "keywords"):
+        with open(out / f"things_{part}.tsv", encoding="utf-8") as f:
+            rows_in += list(csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+    unique_lines |= {tmpl(r["line"]) for r in rows_in if r["kind"] == "unique" and r["obtain"] == "yes"}
+    done, terms = [], defaultdict(Counter)
+    grams: dict[str, set] = {}
+    keyword = {r["name"].lower() for r in rows_in if r["kind"] == "keyword" and r["name"]}
+
+    def words_in(line: str) -> set:
+        if line not in grams:
+            w = re.findall(r"[a-z']+", line.lower())
+            grams[line] = {g for n in range(1, 5) for i in range(len(w) - n + 1) if (g := " ".join(w[i:i + n])) in keyword}
+        return grams[line]
+
+    for r in rows_in:
+        kind, stat, line = r["kind"], r["stat"], r["line"]
+        if kind == "keyword":
+            continue
+        skill = r["part"].split(":")[0]
+        if stat in GEM_DATA:
+            what, where = GEM_DATA[stat]
+            ok = skill in known_skills
+            got = (C, what, "static", f"PoB {where} from the skill's level data", "") if ok else (N, "", "none", "dump coverage.json skills", "the skill is not in PoB's data")
+        elif stat.startswith("base:"):
+            where = BASE_DATA.get(stat)
+            got = (C, stat[5:], "static", f"PoB {where}", "") if where else (C, stat[5:], "static", "PoB Item.lua flaskData; builder/search/flasks.py", "")
+        elif stat.startswith("boss:"):
+            got = (C, stat[5:], "static", "builder/search/bosses.py", "")
+        elif stat == "grants_skill":
+            ok = r["value"] in gems or json.dumps(r["value"])[1:-1] in extra
+            got = (C, "the granted skill", "static", "its own rows under the skill's name", "") if ok else (N, "", "none", "dump gems.json, tool_gems.json", "the granted skill is in no list we use")
+        elif kind == "boss skill":
+            hit = f'"{skill}"' in boss_ids
+            if hit and re.search(r"damage|attack|crit|penetrat|area|radius|duration|cooldown|speed", stat):
+                got = (P, "the boss's hits on you", "static", "builder/data/boss_skill_hits.json / boss_skill_areas.json, boss_hits.py:412", "the skill's hit is in our table; this stat's own part was not checked one by one")
+            else:
+                got = (N, "", "none", "boss_skill_hits.json, boss_skill_areas.json, builder/", "this boss skill is in no table of ours" if not hit else "the skill's hit is counted, this stat isn't")
+        elif kind in GEMS and stat:
+            got = by_stat(skill, stat, r["value"])
+        elif kind in WORLD:
+            got = stat_reader(stat, r["value"]) if stat else None
+            if got is None or got[0] == N:
+                l2 = by_line(line) if kind in ("atlas passive", "Genesis Tree or other passive", "buff or debuff") and line else None
+                got = l2 if l2 and l2[0] != N and l2[3].startswith("builder") else got or (N, "", "none", "searched: builder/, bridge.lua, the ledger", "nothing of ours names it")
+        elif kind == "jewel socket" or line == "Jewel Socket":
+            got = (C, "the jewel in it", "static", "coverage.py SOCKET_LABEL (probe POE2T6993): PoB's tree makes the node a socket", "")
+        elif line == "(no stats)":
+            got = (H, "", "static", "the tree file PoB and our search read holds the node", "the game gives the node no stat: it is held and shown, and moves nothing by itself")
+        elif line and not line.startswith("("):
+            got = by_line(line, r["id"] + (" bonded" if r["part"].endswith(" bonded") else ""))
+            if got[0] == N and stat:
+                got = (lambda s: s if s and s[0] != N else got)(stat_reader(stat, r["value"]))
+        elif stat:
+            got = stat_reader(stat, r["value"]) or (N, "", "none", "searched: builder/, bridge.lua, the ledger", "a stat the game shows no text for; nothing of ours names it")
+        else:
+            got = (N, "", "none", "", "the files give no stat for it: " + (line or "nothing"))
+        if kind == "buff or debuff" and got[0] == C:
+            got = (P, *got[1:4], "the stat is read somewhere; whether it is read for this buff was not checked")
+        b, a, m = contexts(kind, r, got)
+        if r["kind"] == "unique or implicit modifier" and line and tmpl(line) in unique_lines:
+            r["obtain"], r["why"] = "yes", "a live unique carries this line (PoB's or our own list)"
+        if kind in ("base item", "base item implicit") and r["part"] in UNRELEASED:
+            r["obtain"], r["why"] = "no", "weapon class not released (builder/data/game_rules.yaml weapon_classes.unreleased)"
+        offer = offered(kind, r["name"], r["part"])
+        state = "NOT OBTAINABLE NOW" if r["obtain"] == "no" else "NOT OFFERED" if offer.startswith("no") and got[0] != N else got[0]
+        done.append({**r, "state": state, "counts": got[0], "boss": b, "boss_adds": a, "mapping": m, "offered": offer, "number": got[1],
+                     "proof": got[2], "evidence": got[3], "missing": got[4]})
+        if line and r["obtain"] != "no":
+            for w in words_in(line):
+                terms[w][got[0]] += 1
+    catalog = {}
+    for m in json.loads((dump / "mechanics.json").read_text(encoding="utf-8"))["mechanics"]:
+        for t in [m["name"], *m.get("terms", [])]:
+            catalog.setdefault(t.lower(), m)
+    for r in rows_in:
+        if r["kind"] != "keyword":
+            continue
+        c, m = terms.get(r["name"].lower(), Counter()), catalog.get(r["name"].lower())
+        n = sum(c.values())
+        st = N if not n or not (c[C] + c[P] + c[H]) else C if c[C] == n else P
+        ev = f"{c[C]} of {n} lines that name it are counted, {c[P]} partly, {c[H]} carried, {c[N]} not" if n else "no line in the inventory names it"
+        if m:
+            ev += f"; catalog {m['id']}: {str(m.get('pob'))}"
+        done.append({**r, "state": "NOT OBTAINABLE NOW" if r["obtain"] == "no" else st, "counts": st, "boss": st, "boss_adds": st, "mapping": st,
+                     "offered": "yes", "number": "", "proof": "none" if not n else "static", "evidence": ev,
+                     "missing": "" if st == C else "its lines that don't count: filter this table by the word"})
+    cols = [k for k in done[0]]
+    with open(out / "everything.tsv", "w", encoding="utf-8", newline="\n") as f:
+        f.write("\t".join(cols) + "\n")
+        for r in done:
+            f.write("\t".join(re.sub(r"[\t\r\n]+", " | ", str(r[k])) for k in cols) + "\n")
+    print("rows", len(done), Counter(r["state"] for r in done))
+    print("counts", Counter(r["counts"] for r in done), "proof", Counter(r["proof"] for r in done if r["counts"] == C))
+
+
+if __name__ == "__main__":
+    main(*map(Path, sys.argv[1:4]))
