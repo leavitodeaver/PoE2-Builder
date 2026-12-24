@@ -4498,6 +4498,7 @@ def totem_boss_kills(build: Build, found: list[models.Skill], main: models.Skill
             how = (f"{how}; Splinter Totem: its splinters' Life x" + " / x".join(f"{m:.2f}" for m, _ in stages)
                    + " (" + " / ".join(f"{sh:.0%}" for _, sh in stages) + f" of the time): {rate:.4f} a second "
                    f"(every splinter at the placed totem's Life, PoB's: {whole:.4f})")
+        rate = missing7.safe_totem_deaths(texts, rate, missing7.request_bans(build))  # (MISSING7 12: Hinekora's Protection)
         where = ("a Melee totem round the boss at its reach" if melee else
                  "placed beside you (a 3 m disc round you, MEDIUM-LOW)")
         out[skill_name] = (rate, f"{life:,.0f} Life{life_how}, {where}, " + ("its main-skill defences" if main_totem else
@@ -11346,6 +11347,7 @@ class Assumptions:
             r10b_mods, r10b_notes = r10_models10.boosted_mods(line_texts, main.name, *build.boosted_share)
             stat_mods, stat_notes = stat_mods + r10b_mods, stat_notes + r10b_notes
         mr4cs_sup = mechr1.cleaving_supported(build, r10_models10.READY_ENTERS)  # (MECHR4: the Cleaving Stance support)
+        build.m7_readied = 0.0  # (MISSING7 11: Readied Recovery's Leech, read below)
         if main is not None and (r10_models10.readied_lines(line_texts) or mr4cs_sup):  # (R10 MODEL13: Readied lines)
             r10rd_enter, r10rd_none = stance_for_main(build, main, stats)  # (MECHR67 row 14: the entries it gets)
             r10rd_tags = {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
@@ -11367,6 +11369,7 @@ class Assumptions:
             if mr1bs_how:
                 r10rd_used = mr1bs_r * r10rd_u if r10rd_r <= 0 else r10rd_used * mr1bs_r / r10rd_r
                 r10rd_r, r10rd_how = mr1bs_r, f"{r10rd_how}; {mr1bs_how}"
+            build.m7_readied = r10rd_r
             r10rd_mods, r10rd_notes = r10_models10.readied_mods(
                 line_texts, main.name, r10rd_r, r10rd_used, r10rd_how, sword="sword" in r10rd_tags)
             stat_mods, stat_notes = stat_mods + r10rd_mods, stat_notes + r10rd_notes
@@ -12858,8 +12861,32 @@ class Assumptions:
         build.corpse_flow = (self.corpse_flow(found, main, stats, texts, corpse_users)
                              if models.CORPSE_FLOW and (any(s.corpses for s in found)
                                                         or any(models.CONSUME_CORPSE_EVENT.search(t)
-                                                               or models.CONSUMED_CORPSE.search(t) for t in texts))
+                                                               or models.CONSUMED_CORPSE.search(t)
+                                                               or missing7.DEFILER_TICK.match(t.strip()) for t in texts))
                              else None)
+        if any(missing7.DEFILER_TICK.match(t.strip()) for t in texts):  # (MISSING7 11: Defiler)
+            m7_seen = {**stats, **build.call("stats", fields=["EvadeChance", "EffectiveBlockChance", "Evasion",
+                                                              "EffectiveProjectileBlockChance", "enemySkillTime"])}
+            from builder.search import boss_hits as m7_hits
+
+            m7_mods, m7_up, m7_notes = missing7.defiler_model(
+                texts, build.corpse_flow, main.name if main is not None else None,
+                set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
+                number(models.at_main_share(stats).get("Speed")), m7_hits.gain_hits(m7_seen)[0],
+                number(flasks_mod.fight_length(build)[0]),
+                getattr(self, "ledger_switch", {}).get(missing7.DEFILER_FLOOR_KEY, True) is False, forbidden)
+            hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+            self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.DEFILER_FLOOR_KEY: m7_up}
+        else:
+            self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.DEFILER_FLOOR_KEY: 0.0}
+        m7_mods, m7_notes = missing7.ravenous_mods(  # (MISSING7 12: Kitava's Voracity)
+            texts, number(getattr(build, "m7_totem_hits", 0.0)), forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        m7_mods, m7_up, m7_notes = missing7.recovery_lines_mods(  # (MISSING7 11: Stealth's Evasion and delay, Readied Leech)
+            texts, getattr(build, "stealth_entries", None), number(getattr(build, "m7_readied", 0.0)),
+            getattr(self, "ledger_switch", {}).get(missing7.STEALTH_EVASION_FLOOR_KEY, True) is False, forbidden)
+        hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
+        self.m7_part_time = {**self.m7_part_time, missing7.STEALTH_EVASION_FLOOR_KEY: m7_up if m7_up < 1 else 0.0}
         heart_texts = [e["text"] for e in source_lines]
         heart_def = (build.call("stats", fields=["Armour", "PhysicalDamageReductionMax"])
                      if any(models.HEARTBOUND.match(t.strip()) for t in heart_texts) else {})  # (MECHD29, R102-25)
@@ -14840,7 +14867,8 @@ class Assumptions:
             spite_dps = models.frozen_spite_dps(spite_adds[0], spite_life[0], spite_frozen, spite_cold)
             if spite_dps > 0:
                 hand_mods = hand_mods + [models.added_input("FrozenSpite", spite_dps)]
-        if any(models.BURNING_EXPLODE.match(t.strip()) for t in texts):  # (SEARCHB20: burning adds explode on kill)
+        if any(models.BURNING_EXPLODE.match(t.strip()) or missing7.TOTEM_EXPLODE.match(t.strip())
+               for t in texts):  # (SEARCHB20: burning adds explode on kill; MISSING7 12: Hinekora's Fury)
             from builder.search import bosses as bx_bosses
 
             bx_boss = bx_bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bx_bosses.DEFAULT})
@@ -14855,6 +14883,10 @@ class Assumptions:
                 bx_fire = packs_mod.enemy_resist(build, "fire", bx_fire)
             bx_mods, bx_notes = models.burning_explode_model(texts, stats, bx_near, bx_life, bx_fire)
             hand_mods, hand_notes = hand_mods + bx_mods, hand_notes + bx_notes
+            m7_dps, m7_notes = missing7.totem_explode_model(
+                texts, bool(main is not None and main.by_totem and main.melee), bx_near, bx_life, bx_fire, forbidden)
+            hand_mods = hand_mods + ([models.added_input("TotemExplode", m7_dps)] if m7_dps > 0 else [])
+            hand_notes = hand_notes + m7_notes
         if any(models.AILMENT_EXPLODE.match(t.strip()) for t in texts):  # (SEARCHB21: Bleeding / Shocked adds explode)
             from builder.search import bosses as ax_bosses
 
@@ -18305,7 +18337,12 @@ class Assumptions:
         hz_texts = [e["text"] for e in source_lines]
         hz_sources = (models.hazard_side_counts(build, models.hazard_sources(build, main, stats, hz_texts), stats)
                       if any(models.ESCALATING_MAYHEM.search(t.strip()) or models.HAZARD_SHRED_LINE.match(t.strip())
+                             or missing7.HAZARD_REGEN.match(t.strip())
                              for t in hz_texts) else None)  # (A67-70: a side row's own Hazards a use)
+        if any(missing7.HAZARD_REGEN.match(t.strip()) for t in hz_texts):  # (MISSING7 11: Mechanical Genius)
+            m7_mods, m7_notes = missing7.hazard_regen_mods(
+                hz_texts, models.hazard_rate_on_boss(stats, main, triggered, hz_sources)[0], forbidden)
+            mods, notes = mods + m7_mods, notes + m7_notes
         mayhem_mods, mayhem_notes = models.escalating_mayhem_model(hz_texts, stats, main, triggered,
                                                                    hz_sources)  # (MECHB31, MB-10)
         mods, notes = mods + mayhem_mods, notes + mayhem_notes
@@ -23343,6 +23380,13 @@ class Assumptions:
         # (MECHC94: Fluke / Ixchel's Torment's cost back on the skills a meta triggers, recovery.FLUKES' note)
         from builder.search import missing2 as missing2_ss  # (MISSING2 U10: Self Sacrifice's Life and Energy Shield)
         missing2_ss.self_sacrifice_income(build, income)
+        if any(p.match(t.strip()) for t in texts for p in missing7.RECOVERY_LINES):  # (MISSING7 11)
+            missing7.recovery_lines_income(
+                income, texts, stats, banners=lambda: banner_place_rate(build, main), enemies=enemies, hits=hits,
+                necrotic=lambda: r10_models10.necrotic_count(build, texts),
+                window=number(getattr(build, "full_life_share", 0.0)) or 0.05,
+                shade_taken=lambda: missing7.shade_damage_taken(build, {**stats, "_boss": boss}),
+                forbidden=missing7.request_bans(build))
         recovery.extra_income(income, fluke_refunds(build, main, number(stats.get("Speed")) * main_share))
         # (MECHC95: Charged Shots I's Mana cost back every third shot, recovery.CHARGED_SHOTS' note)
         recovery.extra_income(income, charged_shots_refunds(build, main, number(stats.get("Speed")) * main_share))

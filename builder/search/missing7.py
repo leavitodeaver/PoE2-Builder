@@ -767,3 +767,260 @@ def shade_weakness_hits(texts: Iterable[str], flow, metres: float, forbidden: se
         if (m := SHADE_WEAKNESS.match(str(t).strip())) and made > 0 and metres <= float(m.group(2)):
             out.append((f"{m.group(1)} on each Shade you create ({made:.3f} a second)", int(m.group(1)) * made))
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 11. DEFILER, and recovery and defence lines of the 1.0 tree nothing read (UNDERCOUNTS to 0)
+# DEFILER (KeywordPopups Defiler, game 27643583; BuffDefinitions bones_buff): "Having any amount of Defiler grants 10% more
+# Physical Spell damage. You can accumulate a maximum of 10 Defiler, but gaining more does not affect the Magnitude, it just
+# allows effects which expend the buff to do so more times." Nothing in PoB or here read the buff. What carries it (checked:
+# all eight Stats ids holding "bones_buff" in game 27643583, looked up in PassiveSkills, Mods, the skill stat sets and
+# BuffDefinitions; no second source: poe2db not read for the buff): the Witch nodes
+# - Crypt Keeper: "Every 3 seconds, Consume a Corpse in your Presence to gain 1 Defiler": at the corpses the build's kills and
+#   skills leave it (build.corpse_flow's "assumed" ticks: its share of them);
+# - Bone Spike: "Bone Spells remove 1 Defiler if able to gain 30% increased Critical Hit Chance";
+# - Bone Armour: "Lose 1 Defiler when you take Physical Damage from a Hit" and "Take -150 Physical Damage from Hits while you
+#   have Defiler".
+# Uptime: nothing in the files ends it but death (CancelOnDeath; no duration stat), so with neither spender it is up all
+# fight once gained. With a spender: min(1, (gained a second + the 10 you can walk in with / the fight's length) / (Bone
+# Spells used a second + the boss's landed Hits a second)). Every landed Hit counted as holding Physical Damage (the lower
+# reading, LOW). The 10 from before the fight: MEDIUM-LOW (corpses of the way there). Bone Armour's -150 is part-time then,
+# so the defence floors leave it off (DEFILER_FLOOR_KEY).
+# THE OTHER LINES, each at the build's own events:
+# - Symbol of Defiance: "Recover 8% of maximum Life / Mana when you place a Banner" (assumptions.banner_place_rate);
+# - Thrill of the Hunt: "Recover 3% of maximum Life on Killing a Bleeding Enemy"; Infused Edge: "Recover 2% of maximum Mana on
+#   kill against enemies affected by Necrotic Poison": the adds killed a second x your chance to Bleed / Poison a Hit (one Hit
+#   a kill, the lower reading, as SANGUINE_KILL_STAT's; Necrotic Poison only where the build inflicts it);
+# - Reaping: "Gain 10 Life on dealing an Opening Blow": the first Hit on each add, and the Hits in the boss's own window;
+# - Mechanical Genius: "10% increased Life / Mana Regeneration rate per Hazard Triggered in the past 8 seconds, up to 30%";
+# - From the Shadows: "30% increased Evasion Rating if Stealth has broken Recently": every Stealth ends broken (you Ambush, or
+#   a Hit finds you), so 4 s x your Stealth entries a second (build.stealth_entries); off in the floors;
+# - Teachings of the Brotherhood: "-1 second to Energy Shield Recharge Delay when you enter Stealth": the stat is
+#   energy_shield_recharge_CURRENT_delay_+ms_on_entering_stealth, so each entry takes 1 s off the delay then running: at r
+#   entries a second a delay d passes in d / (1 + r);
+# - Substitution: "You Recoup 10% of damage taken by your Shades as Life": Perfect Crime's 20% of each landed Hit while a Shade
+#   stands. Enemies also hit Shades by mistake (KeywordPopups Shade: they "cannot distinguish between you and your Shades"):
+#   how often is in no data found, not counted (an UNDERCOUNT, said);
+# - Readied Recovery: "Skills used while Readied have 30% increased amount Leeched": x the Readied share of the main skill.
+# Caveats checked: PoB parses none of these texts (INVENTORY1's run and ModParser), so nothing counts twice.
+DEFILER_ENTRY = "model-missing7-defiler"
+DEFILER_FLOOR_KEY = "_m7_defiler"
+STEALTH_EVASION_FLOOR_KEY = "_m7_stealth_evasion"
+RECOVERY_LINES_ENTRY = "model-missing7-recovery-lines"
+DEFILER_MORE, DEFILER_MAX = 10.0, 10.0
+BONE_SKILLS = frozenset({"Bone Blast", "Bone Cage", "Bone Offering", "Bonestorm", "Unearth", "His Vile Intrusion"})  # (SkillType.Bone)
+DEFILER_TICK = re.compile(r"^Every (\d+(?:\.\d+)?) seconds, Consume a Corpse in your Presence to gain (\d+) Defiler$", re.I)
+_DEFILER_CRIT = re.compile(r"^Bone Spells remove (\d+) Defiler if able to gain (\d+(?:\.\d+)?)% increased Critical Hit Chance$",
+                           re.I)
+_DEFILER_LOSS = re.compile(r"^Lose (\d+) Defiler when you take Physical Damage from a Hit$", re.I)
+_DEFILER_GUARD = re.compile(r"^Take -(\d+(?:\.\d+)?) Physical Damage from Hits while you have Defiler$", re.I)
+_ANY_CORPSE_TICK = re.compile(r"^every (\d+(?:\.\d+)?) seconds?,? consume a (?:nearby )?corpse\b", re.I)
+
+
+def defiler_gain(texts: Iterable[str], flow: dict | None) -> float:
+    """Defiler gained a second: Crypt Keeper's part of the corpses the periodic ticks take (build.corpse_flow)."""
+    ticks = [(str(t).strip(), float(m.group(1))) for t in texts or () if (m := _ANY_CORPSE_TICK.match(str(t).strip()))]
+    whole = sum(1 / every for _, every in ticks if every > 0)
+    mine = sum(int(m.group(2)) / float(m.group(1)) for t, _ in ticks if (m := DEFILER_TICK.match(t)))
+    took = number(((flow or {}).get("assumed") or (0.0, ""))[0])
+    return took * mine / whole if whole > 0 else 0.0
+
+
+def defiler_model(texts: Iterable[str], flow: dict | None, main_name: str | None, main_types: set[str], uses: float,
+                  landed: float, fight: float, in_floors: bool = False, forbidden: set[str] = frozenset()
+                  ) -> tuple[list[dict], float, list[dict]]:
+    """(mods, the share of the fight Bone Armour's guard is up when below 1, notes). `uses`: the main skill's uses a
+    second; `landed`: the boss's landed Hits a second; `fight`: its seconds."""
+    lines = [str(t).strip() for t in texts or ()]
+    if DEFILER_ENTRY in forbidden or not any(DEFILER_TICK.match(t) for t in lines):
+        return [], 0.0, []
+    bone = bool(main_name) and (main_name in BONE_SKILLS or "Bone" in main_types)
+    gain = defiler_gain(lines, flow)
+    crit = [(int(m.group(1)), float(m.group(2))) for t in lines if (m := _DEFILER_CRIT.match(t))]
+    lost = sum(int(m.group(1)) for t in lines if (m := _DEFILER_LOSS.match(t)))
+    spells = max(uses, 0.0) * sum(n for n, _ in crit) if bone else 0.0
+    drain = spells + max(landed, 0.0) * lost
+    income = gain + (DEFILER_MAX / fight if fight > 0 else 0.0)
+    up = min(1.0, income / drain) if drain > 0 else 1.0
+    how = (f"{gain:.3f} gained a second from corpses, and up to {DEFILER_MAX:g} brought into a {fight:.0f} s fight; " + (
+        f"spent {drain:.2f} a second ({spells:.2f} by Bone Spells, {max(landed, 0.0) * lost:.2f} by Hits on you)"
+        if drain > 0 else "nothing spends it"))
+    mods = [raw_mod("PhysicalDamage", "MORE", DEFILER_MORE * up, tag="Defiler", mod_flags=["Spell"])] if up > 0 else []
+    if bone and up > 0:
+        mods += [line("1% increased Critical Hit Chance", v * up, skill=main_name) for _, v in crit]
+    guard = sum(float(m.group(1)) for t in lines if (m := _DEFILER_GUARD.match(t)))
+    if guard > 0 and up > 0 and not (in_floors and up < 1):
+        mods.append(raw_mod("PhysicalDamageTakenWhenHit", "BASE", -guard * up, tag="DefilerGuard"))
+    note = {"label": "Defiler: 10% more Physical Spell damage*", "entry": DEFILER_ENTRY, "value": f"{up:.0%} of the fight",
+            "basis": how + ("; Bone Spells' extra crit chance while it is up" if crit and bone else ""),
+            "confidence": "MEDIUM" if drain <= 0 else "MEDIUM-LOW",
+            "play": "Walk into the fight with 10 Defiler: stand near corpses on the way there"}
+    return mods, (up if guard > 0 and up < 1 else 0.0), [note]
+
+
+_BANNER_RECOVER = re.compile(r"^Recover (\d+(?:\.\d+)?)% of maximum (Life|Mana) when you place a Banner$", re.I)
+_BLEED_KILL = re.compile(r"^Recover (\d+(?:\.\d+)?)% of maximum (Life|Mana) on Killing a Bleeding Enemy$", re.I)
+_NECROTIC_KILL = re.compile(r"^Recover (\d+(?:\.\d+)?)% of maximum (Life|Mana) on kill against enemies affected by Necrotic "
+                            r"Poison$", re.I)
+_OPENING_GAIN = re.compile(r"^Gain (\d+(?:\.\d+)?) (Life|Mana) on dealing an Opening Blow$", re.I)
+_SHADE_RECOUP = re.compile(r"^You Recoup (\d+(?:\.\d+)?)% of damage taken by your Shades as (Life|Mana)$", re.I)
+HAZARD_REGEN = re.compile(r"^(\d+(?:\.\d+)?)% increased (Life|Mana) Regeneration rate per Hazard Triggered in the past 8 "
+                          r"seconds, up to (\d+(?:\.\d+)?)%$", re.I)
+_STEALTH_EVASION = re.compile(r"^(\d+(?:\.\d+)?)% increased Evasion Rating if Stealth has broken Recently$", re.I)
+_STEALTH_DELAY = re.compile(r"^-(\d+(?:\.\d+)?) seconds? to Energy Shield Recharge Delay when you enter Stealth$", re.I)
+_READIED_LEECH = re.compile(r"^Skills used while Readied have (\d+(?:\.\d+)?)% increased amount Leeched$", re.I)
+RECOVERY_LINES = (_BANNER_RECOVER, _BLEED_KILL, _NECROTIC_KILL, _OPENING_GAIN, _SHADE_RECOUP)
+ES_BASE_DELAY = 4.0  # (PoB data.misc.EnergyShieldRechargeDelay)
+
+
+def recovery_lines_income(income, texts: Iterable[str], stats: dict, *, banners=None, enemies: float = 0.0, hits: float = 0.0,
+                          necrotic=None, window: float = 0.05, shade_taken=None, forbidden: set[str] = frozenset()) -> None:
+    """Adds RECOVERY_LINES' Life and Mana a second to `income` (recovery.Income). Callables read only when their line is
+    there: `banners` () -> (Banners placed a second, how), `necrotic` () -> (Necrotic Poisons on the boss, how),
+    `shade_taken` () -> (damage your Shades take a second, how). `window`: the share of the fight the boss takes Opening
+    Blows."""
+    if RECOVERY_LINES_ENTRY in forbidden:
+        return
+    for t in (str(x).strip() for x in texts or ()):
+        if m := _BANNER_RECOVER.match(t):
+            rate, how = banners() if banners else (0.0, "")
+            income.add(f"{m.group(2).title()}OnEventRecovery", float(m.group(1)) / 100 * number(stats.get(m.group(2).title()))
+                       * number(rate), f"{m.group(1)}% of maximum {m.group(2)} a Banner x {number(rate):.3f} placed a second ({how})")
+        elif (m := _BLEED_KILL.match(t)) or (n := _NECROTIC_KILL.match(t)):
+            bleeding = m is not None
+            m = m or n
+            chance = min(1.0, number(stats.get("BleedChancePerHit" if bleeding else "PoisonChancePerHit")) / 100)
+            if not bleeding and chance > 0 and number((necrotic() if necrotic else (0.0, ""))[0]) <= 0:
+                chance = 0.0
+            pool = m.group(2).title()
+            income.add(f"{pool}OnKillRecovery", float(m.group(1)) / 100 * number(stats.get(pool)) * enemies * chance,
+                       f"{m.group(1)}% of maximum {pool} a kill x {enemies:.3f} enemy kills/s x {chance:.0%} "
+                       f"{'Bleeding' if bleeding else 'with Necrotic Poison'} (one Hit a kill)")
+        elif m := _OPENING_GAIN.match(t):
+            blows = enemies + hits * min(max(window, 0.0), 1.0)
+            income.add(f"{m.group(2).title()}OnEventRecovery", float(m.group(1)) * blows,
+                       f"{m.group(1)} {m.group(2)} an Opening Blow x {blows:.2f} a second (each add's first Hit, and your "
+                       f"Hits in the boss's window, {window:.0%} of the fight)")
+        elif m := _SHADE_RECOUP.match(t):
+            taken, how = shade_taken() if shade_taken else (0.0, "")
+            income.add(f"{m.group(2).title()}OnEventRecovery", float(m.group(1)) / 100 * number(taken),
+                       f"{m.group(1)}% of the {number(taken):,.0f} damage a second your Shades take, Recouped ({how})")
+
+
+def shade_damage_taken(build, stats: dict) -> tuple[float, str]:
+    """(damage a second your Shades take, how): Perfect Crime's part of each landed boss Hit while a Shade stands."""
+    from builder.preview import duplicity, infiltrator
+    from builder.search import boss_hits
+
+    held = number((getattr(build, "shades_alive", None) or (0.0,))[0])
+    if held <= 0 or infiltrator.PERFECT_CRIME not in infiltrator.allocated(build):
+        return 0.0, "no Perfect Crime: how often enemies hit a Shade by mistake isn't in the data, not counted"
+    read = {**stats, **build.call("stats", fields=[f"{t}TakenHit" for t in boss_hits.TYPES] + ["enemySkillTime"])}
+    rate = number(duplicity.boss_hit_rate(read)[0])
+    taken = infiltrator.SHADE_SOAK * number(boss_hits.type_taken(read)) * rate * min(1.0, held)
+    return taken, f"Perfect Crime: {infiltrator.SHADE_SOAK:.0%} of each landed Hit, a Shade up {min(1.0, held):.0%} of the fight"
+
+
+def recovery_lines_mods(texts: Iterable[str], entries: dict | None, readied: float, in_floors: bool = False,
+                        forbidden: set[str] = frozenset()) -> tuple[list[dict], float, list[dict]]:
+    """(mods, the share of the fight From the Shadows' Evasion is up, notes) for the lines PoB can hold. `entries`:
+    build.stealth_entries; `readied`: the Readied share of the main skill's uses."""
+    mods, notes, evasion_up = [], [], 0.0
+    if RECOVERY_LINES_ENTRY in forbidden:
+        return mods, evasion_up, notes
+    rate = number((entries or {}).get("rate"))
+    for t in (str(x).strip() for x in texts or ()):
+        if m := _STEALTH_EVASION.match(t):
+            up = min(1.0, 4.0 * rate)
+            evasion_up = max(evasion_up, up)
+            value, how = f"{up:.0%} of the fight", f"{rate:.3f} Stealths broken a second, each remembered 4 s"
+            if up > 0 and not (in_floors and up < 1):
+                mods.append(line("1% increased Evasion Rating", float(m.group(1)) * up))
+        elif m := _STEALTH_DELAY.match(t):
+            cut = float(m.group(1)) * rate
+            value, how = f"the delay x{1 / (1 + cut):.2f}", f"each of {rate:.3f} Stealth entries a second takes 1 s off it"
+            if cut > 0:
+                mods.append(line("-1 second to base Energy Shield Recharge delay", ES_BASE_DELAY * cut / (1 + cut)))
+        elif m := _READIED_LEECH.match(t):
+            value, how = f"{float(m.group(1)) * readied:.1f}% increased", f"{readied:.0%} of the main skill's uses are Readied"
+            if readied > 0:
+                mods += [line(f"1% increased amount of {pool} Leeched", float(m.group(1)) * readied) for pool in ("Life", "Mana")]
+        else:
+            continue
+        notes.append({"label": f"\"{t}\"*", "entry": RECOVERY_LINES_ENTRY, "value": value, "basis": how,
+                      "confidence": "MEDIUM"})
+    return mods, evasion_up, notes
+
+
+def hazard_regen_mods(texts: Iterable[str], rate: float, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for HAZARD_REGEN at `rate` Hazards Triggered a second."""
+    mods, notes = [], []
+    for t in (str(x).strip() for x in texts or ()):
+        if RECOVERY_LINES_ENTRY not in forbidden and (m := HAZARD_REGEN.match(t)):
+            value = min(float(m.group(3)), float(m.group(1)) * max(rate, 0.0) * PAST_8)
+            if value > 0:
+                mods.append(line(f"1% increased {m.group(2).title()} Regeneration rate", value))
+            notes.append({"label": f"\"{t}\"*", "entry": RECOVERY_LINES_ENTRY, "value": f"{value:.1f}%",
+                          "basis": f"{rate:.2f} Hazards Triggered a second, over 8 s", "confidence": "MEDIUM"})
+    return mods, notes
+
+
+PART_TIME_KEYS = (*PART_TIME_KEYS, DEFILER_FLOOR_KEY, STEALTH_EVASION_FLOOR_KEY)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 12. TOTEMS (1.0 tree lines nothing read: UNDERCOUNTS to 0)
+# - Kitava's Voracity: "Your Totems apply Ravenous on Hit for 8 seconds". KeywordPopups Ravenous (game 27643583): "a Debuff
+#   that causes Hits against the target to have 100% more amount of Life Leeched". Carrier (checked: the Stats ids holding
+#   "ravenous", looked up in PassiveSkills, Mods and the skill stat sets of game 27643583; the other four ids are the skill
+#   Ravenous Swarm's; poe2db not read: UNVERIFIED second source): this node. Share: 1 - e^(-8 s x your totems' landed Hits a
+#   second), from the totem skills' own rows, the main's or one pressed beside it. The amount goes on PoB's "amount of Life
+#   Leeched", which recovery.leech_line_fix puts on each instance (PoB itself holds it on its cap).
+# - Hinekora's Protection: "Your Totems cannot die if they have been Summoned Recently": a totem lives at least 4 s, so its
+#   deaths to the boss are at most one every 4 s (assumptions.totem_boss_kills).
+# - Hinekora's Fury: "Enemies killed by your Melee Totems have a 10% chance to Explode, dealing 25% of their maximum Life as
+#   Fire Damage": SEARCHB20's reading of an add exploding beside the boss, on every kill while the main skill is a Melee
+#   totem's. A totem beside another main skill: 0, said (which of them lands the killing blow isn't read: an UNDERCOUNT).
+RAVENOUS_ENTRY = "model-missing7-totem-lines"
+_RAVENOUS = re.compile(r"^Your Totems apply Ravenous on Hit for (\d+(?:\.\d+)?) seconds$", re.I)
+_TOTEM_SAFE = re.compile(r"^Your Totems cannot die if they have been Summoned Recently$", re.I)
+TOTEM_EXPLODE = re.compile(r"^Enemies killed by your Melee Totems have a (\d+(?:\.\d+)?)% chance to Explode, dealing "
+                           r"(\d+(?:\.\d+)?)% of their maximum Life as Fire Damage$", re.I)
+RAVENOUS_MORE = 100.0
+
+
+def ravenous_mods(texts: Iterable[str], totem_hits: float, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Ravenous on the boss at your totems' landed Hits a second."""
+    seconds = max((float(m.group(1)) for t in texts or () if (m := _RAVENOUS.match(str(t).strip()))), default=0.0)
+    if seconds <= 0 or RAVENOUS_ENTRY in forbidden:
+        return [], []
+    up = 1 - math.exp(-seconds * max(totem_hits, 0.0))
+    mods = [raw_mod("MaxLifeLeechRate", "MORE", RAVENOUS_MORE * up, tag="Ravenous")] if up > 0 else []
+    return mods, [{"label": "Ravenous on the boss: 100% more Life Leeched*", "entry": RAVENOUS_ENTRY,
+                   "value": f"{up:.0%} of the fight", "confidence": "MEDIUM",
+                   "basis": f"your totems land {totem_hits:.2f} Hits a second, each applying it for {seconds:g} s"
+                   if totem_hits > 0 else "no totem of the build Hits the boss: 0",
+                   "play": "Keep a totem up that Hits the boss: your own Hits then Leech twice the Life"}]
+
+
+def safe_totem_deaths(texts: Iterable[str], rate: float, forbidden: set[str] = frozenset()) -> float:
+    """One totem's deaths a second with Hinekora's Protection: none in its first 4 s."""
+    if RAVENOUS_ENTRY in forbidden or not any(_TOTEM_SAFE.match(str(t).strip()) for t in texts or ()):
+        return rate
+    return min(rate, 1 / 4.0)
+
+
+def totem_explode_model(texts: Iterable[str], melee_totem: bool, near: tuple[float, float, str], add_life: float,
+                        fire_resist: float, forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(DPS on the boss, notes) of adds your Melee Totems kill exploding beside it. `near`: (add kills a second near the boss,
+    their share, how); `add_life`: an add's Life."""
+    each = sum(float(m.group(1)) / 100 * float(m.group(2)) / 100 for t in texts or ()
+               if (m := TOTEM_EXPLODE.match(str(t).strip())))
+    if each <= 0 or RAVENOUS_ENTRY in forbidden:
+        return 0.0, []
+    dps = max(near[0], 0.0) * each * max(add_life, 0.0) * (1 - min(fire_resist, 100.0) / 100) if melee_totem else 0.0
+    why = (f"{near[0]:.3f} adds a second die near it ({near[2]}), each worth {each:.1%} of its {add_life:,.0f} Life on average, "
+           f"less {fire_resist:g}% Fire Resistance" if melee_totem else
+           "the main skill isn't a Melee totem's, so none of the kills are read as a totem's: 0")
+    return dps, [{"label": "Adds killed by your Melee Totems explode*", "entry": RAVENOUS_ENTRY, "value": f"{dps:,.0f} DPS",
+                  "confidence": "LOW", "basis": why, "play": "Kill the boss's adds beside it" if dps > 0 else ""}]

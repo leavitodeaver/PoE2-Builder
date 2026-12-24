@@ -159,3 +159,40 @@
     second; the Low Life line under the boss's Low Life box.
   sources: ["builder/search/missing7.py section 10", "builder/data/prospero_coins_10.json", "game 27643583 PassiveSkills Weak Points, Assassinate"]
   status: proposed
+
+- id: model-missing7-defiler
+  title: 'Defiler (Crypt Keeper, Bone Spike, Bone Armour): 10% more Physical Spell damage while you have any (missing7.defiler_model)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:Every \d+(?:\.\d+)? seconds, Consume a Corpse in your Presence to gain \d+ Defiler|Bone Spells remove \d+ Defiler if able to gain \d+(?:\.\d+)?% increased Critical Hit Chance|Lose \d+ Defiler when you take Physical Damage from a Hit|Take -\d+(?:\.\d+)? Physical Damage from Hits while you have Defiler)$'
+  replace: []
+  confidence: MEDIUM-LOW (the 10 you can bring into a fight; every landed Hit taken as holding Physical Damage)
+  notes: >-
+    An UNDERCOUNT to 0 before: neither PoB nor we read the buff. KeywordPopups Defiler: any amount grants 10% more Physical
+    Spell damage, at most 10 held. Up all fight with nothing spending it, else what is gained over what is spent.
+  sources: ["builder/search/missing7.py section 11", "game 27643583 KeywordPopups Defiler; BuffDefinitions bones_buff; PassiveSkills physical_witch8, 12, 13"]
+  status: proposed
+- id: model-missing7-recovery-lines
+  title: 'Recovery and defence lines of the 1.0 tree nothing read: Banners, Bleeding and Necrotic kills, Opening Blows, Hazards, Stealth, Shades, Readied Leech (missing7 section 11)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:Recover \d+(?:\.\d+)?% of maximum (?:Life|Mana) (?:when you place a Banner|on Killing a Bleeding Enemy|on kill against enemies affected by Necrotic Poison)|Gain \d+(?:\.\d+)? (?:Life|Mana) on dealing an Opening Blow|You Recoup \d+(?:\.\d+)?% of damage taken by your Shades as (?:Life|Mana)|\d+(?:\.\d+)?% increased (?:Life|Mana) Regeneration rate per Hazard Triggered in the past 8 seconds, up to \d+(?:\.\d+)?%|\d+(?:\.\d+)?% increased Evasion Rating if Stealth has broken Recently|-\d+(?:\.\d+)? seconds? to Energy Shield Recharge Delay when you enter Stealth|Skills used while Readied have \d+(?:\.\d+)?% increased amount Leeched)$'
+  replace: []
+  confidence: MEDIUM (each at the build's own events; an event the build never makes gives 0)
+  notes: >-
+    UNDERCOUNTS to 0 before. Symbol of Defiance, Thrill of the Hunt, Infused Edge, Reaping, Substitution, Mechanical Genius,
+    From the Shadows, Teachings of the Brotherhood, Readied Recovery.
+  sources: ["builder/search/missing7.py section 11", "game 27643583 PassiveSkills"]
+  status: proposed
+
+- id: model-missing7-totem-lines
+  title: 'Totem lines of the 1.0 tree: Kitava''s Voracity (Ravenous), Hinekora''s Protection, Hinekora''s Fury (missing7 section 12)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:Your Totems apply Ravenous on Hit for \d+(?:\.\d+)? seconds|Your Totems cannot die if they have been Summoned Recently|Enemies killed by your Melee Totems have a \d+(?:\.\d+)?% chance to Explode, dealing \d+(?:\.\d+)?% of their maximum Life as Fire Damage)$'
+  replace: []
+  confidence: MEDIUM (Ravenous, at the totems' own Hits); LOW (the explosions' reach)
+  notes: >-
+    UNDERCOUNTS to 0 before. Ravenous (KeywordPopups): Hits against the target have 100% more amount of Life Leeched.
+  sources: ["builder/search/missing7.py section 12", "game 27643583 KeywordPopups Ravenous; PassiveSkills totems9, totems57, totems64"]
+  status: proposed

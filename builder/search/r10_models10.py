@@ -1640,7 +1640,7 @@ def readied_mods(lines: Iterable[str], main_name: str | None, r: float, used: fl
     unread = [t for t in lines if READIED_UNREAD.match(t)]
     note = {"label": "Readied / Ready Stance (1.0 tree lines)*", "value": "; ".join(parts) or "no effect",
             "confidence": "MEDIUM",
-            "basis": (how + (f"; not read (no DPS): {'; '.join(unread)}" if unread else "")
+            "basis": (how + (f"; no DPS from: {'; '.join(unread)} (the Leech: missing7.recovery_lines_mods)" if unread else "")
                       + ". 1.0 data 27312575 (KeywordPopups ReadyStance / Echo, ActiveSkillType EntersReadiedStance)"),
             "play": ("Readied lines need a skill that enters Ready Stance (Bloodied Blade, Sand Scour, Gladiator's "
                      "Prowess): hold it after it ends, then use the main skill from the stance. Without one: x1.000; "

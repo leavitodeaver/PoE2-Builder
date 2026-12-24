@@ -413,3 +413,122 @@ def test_a_coins_limit_line_reaches_skills_of_its_element():
 def test_the_ledger_names_the_damage_lines():
     for text in (WEAK, WEAK_IMPALE, ASSASSINATE, WINTER, MERCY, FORCED, DARK, DELAY):
         assert ledger.model_entry(text).id == m7.DAMAGE_LINES_ENTRY, text
+
+
+# --- 11. Defiler, and the tree's recovery and defence lines --------------------------------------------------------------
+
+KEEPER = "Every 3 seconds, Consume a Corpse in your Presence to gain 1 Defiler"
+SPIKE = "Bone Spells remove 1 Defiler if able to gain 30% increased Critical Hit Chance"
+ARMOUR = ["Lose 1 Defiler when you take Physical Damage from a Hit", "Take -150 Physical Damage from Hits while you have Defiler"]
+
+
+def _by_name(mods, name):
+    return [m for m in mods if m.get("name") == name]
+
+
+def test_defiler_is_ten_percent_more_physical_spell_damage():
+    flow = {"assumed": (1 / 3, "")}
+    mods, share, notes = m7.defiler_model([KEEPER], flow, "Bone Blast", {"Spell", "Bone"}, 1.0, 1.0, 60.0)
+    assert [m["value"] for m in _by_name(mods, "PhysicalDamage")] == [pytest.approx(10.0)] and share == 0.0
+    assert "nothing spends it" in notes[0]["basis"]  # (no Bone Spike or Bone Armour: it stays up)
+    assert m7.defiler_model([SPIKE, *ARMOUR], flow, "Bone Blast", {"Bone"}, 1.0, 1.0, 60.0) == ([], 0.0, [])  # (no source)
+    assert m7.defiler_model([KEEPER], flow, "Bone Blast", {"Bone"}, 1.0, 1.0, 60.0, forbidden={m7.DEFILER_ENTRY})[0] == []
+
+
+def test_bone_spells_and_hits_spend_defiler():
+    flow = {"assumed": (0.3, "")}
+    texts = [KEEPER, SPIKE, *ARMOUR]
+    mods, share, _ = m7.defiler_model(texts, flow, "Bone Blast", {"Spell", "Bone"}, 1.0, 1.0, 100.0)
+    assert share == pytest.approx(0.2)  # ((0.3 + 10 / 100) gained a second, 2 spent)
+    assert _by_name(mods, "PhysicalDamage")[0]["value"] == pytest.approx(2.0)
+    assert [m["scale"] for m in mods if m.get("scale")] == [pytest.approx(6.0)]
+    assert _by_name(mods, "PhysicalDamageTakenWhenHit")[0]["value"] == pytest.approx(-30.0)
+    floors, share, _ = m7.defiler_model(texts, flow, "Bone Blast", {"Bone"}, 1.0, 1.0, 100.0, in_floors=True)
+    assert not _by_name(floors, "PhysicalDamageTakenWhenHit") and share == pytest.approx(0.2)
+    other, _, _ = m7.defiler_model([KEEPER, SPIKE], flow, "Fireball", {"Spell"}, 1.0, 1.0, 100.0)
+    assert _by_name(other, "PhysicalDamage")[0]["value"] == pytest.approx(10.0)  # (no Bone Spell: nothing spent)
+    assert m7.defiler_gain([KEEPER, "Every 3 seconds, Consume a nearby Corpse to Recover 2% of maximum Life"], flow
+                           ) == pytest.approx(0.15)  # (two ticks share the corpses)
+
+
+def test_recovery_lines_pay_at_the_builds_own_events():
+    from builder.search import recovery
+
+    def pay(text, stats=None, **more):
+        income = recovery.Income()
+        m7.recovery_lines_income(income, [text], {"Life": 2000.0, "Mana": 1000.0, **(stats or {})}, **more)
+        return {k: v for k, v in income.rates.items() if v}
+
+    assert pay("Recover 8% of maximum Life when you place a Banner", banners=lambda: (0.1, "x")) == {
+        "LifeOnEventRecovery": pytest.approx(16.0)}
+    assert pay("Recover 8% of maximum Mana when you place a Banner", banners=lambda: (0.0, "none")) == {}
+    bleed = "Recover 3% of maximum Life on Killing a Bleeding Enemy"
+    assert pay(bleed, {"BleedChancePerHit": 50.0}, enemies=0.2) == {"LifeOnKillRecovery": pytest.approx(6.0)}
+    assert pay(bleed, {"BleedChancePerHit": 50.0}) == {}  # (nothing dies)
+    necro = "Recover 2% of maximum Mana on kill against enemies affected by Necrotic Poison"
+    poison = {"PoisonChancePerHit": 100.0}
+    assert pay(necro, poison, enemies=0.5, necrotic=lambda: (3.0, "")) == {"ManaOnKillRecovery": pytest.approx(10.0)}
+    assert pay(necro, poison, enemies=0.5, necrotic=lambda: (0.0, "")) == {}
+    assert pay("Gain 10 Life on dealing an Opening Blow", enemies=0.5, hits=2.0, window=0.05) == {
+        "LifeOnEventRecovery": pytest.approx(6.0)}
+    assert pay("You Recoup 10% of damage taken by your Shades as Life", shade_taken=lambda: (300.0, "")) == {
+        "LifeOnEventRecovery": pytest.approx(30.0)}
+    assert pay(bleed, {"BleedChancePerHit": 50.0}, enemies=0.2, forbidden={m7.RECOVERY_LINES_ENTRY}) == {}
+
+
+def test_stealth_hazard_and_readied_lines():
+    evasion = "30% increased Evasion Rating if Stealth has broken Recently"
+    mods, up, _ = m7.recovery_lines_mods([evasion], {"rate": 0.125}, 0.0)
+    assert mods[0]["scale"] == pytest.approx(15.0) and up == pytest.approx(0.5)
+    assert m7.recovery_lines_mods([evasion], {"rate": 0.125}, 0.0, in_floors=True)[0] == []
+    assert m7.recovery_lines_mods([evasion], None, 0.0)[0] == []  # (no Stealth)
+    delay = "-1 second to Energy Shield Recharge Delay when you enter Stealth"
+    assert m7.recovery_lines_mods([delay], {"rate": 1.0}, 0.0)[0][0]["scale"] == pytest.approx(2.0)  # (4 s passes in 2)
+    leech = "Skills used while Readied have 30% increased amount Leeched"
+    assert [m["scale"] for m in m7.recovery_lines_mods([leech], None, 0.5)[0]] == [pytest.approx(15.0)] * 2
+    regen = "10% increased Life Regeneration rate per Hazard Triggered in the past 8 seconds, up to 30%"
+    assert m7.hazard_regen_mods([regen], 0.25)[0][0]["scale"] == pytest.approx(20.0)
+    assert m7.hazard_regen_mods([regen], 5.0)[0][0]["scale"] == pytest.approx(30.0)
+    assert m7.hazard_regen_mods([regen], 0.0)[0] == []
+
+
+def test_the_ledger_names_defiler_and_the_recovery_lines():
+    for text in (KEEPER, SPIKE, *ARMOUR):
+        assert ledger.model_entry(text).id == m7.DEFILER_ENTRY, text
+    for text in ("Recover 8% of maximum Life when you place a Banner", "Recover 3% of maximum Life on Killing a Bleeding Enemy",
+                 "10% increased Mana Regeneration rate per Hazard Triggered in the past 8 seconds, up to 30%",
+                 "-1 second to Energy Shield Recharge Delay when you enter Stealth"):
+        assert ledger.model_entry(text).id == m7.RECOVERY_LINES_ENTRY, text
+
+
+# --- 12. totem lines -----------------------------------------------------------------------------------------------------
+
+VORACITY = "Your Totems apply Ravenous on Hit for 8 seconds"
+PROTECTION = "Your Totems cannot die if they have been Summoned Recently"
+FURY = "Enemies killed by your Melee Totems have a 10% chance to Explode, dealing 25% of their maximum Life as Fire Damage"
+
+
+def test_ravenous_doubles_life_leech_while_a_totem_hits():
+    mods, notes = m7.ravenous_mods([VORACITY], 1.0)
+    assert (mods[0]["name"], mods[0]["type"]) == ("MaxLifeLeechRate", "MORE") and mods[0]["value"] == pytest.approx(100.0, abs=0.1)
+    assert m7.ravenous_mods([VORACITY], 0.05)[0][0]["value"] == pytest.approx(33.0, abs=0.1)
+    assert m7.ravenous_mods([VORACITY], 0.0)[0] == [] and m7.ravenous_mods([], 1.0) == ([], [])
+    assert m7.ravenous_mods([VORACITY], 1.0, {m7.RAVENOUS_ENTRY}) == ([], [])
+
+
+def test_totems_live_four_seconds_with_hinekoras_protection():
+    assert m7.safe_totem_deaths([PROTECTION], 2.0) == pytest.approx(0.25)
+    assert m7.safe_totem_deaths([PROTECTION], 0.1) == pytest.approx(0.1)  # (it lived longer than that anyway)
+    assert m7.safe_totem_deaths([], 2.0) == 2.0
+
+
+def test_adds_a_melee_totem_kills_explode():
+    dps, _ = m7.totem_explode_model([FURY], True, (0.5, 1.0, "x"), 10_000.0, 20.0)
+    assert dps == pytest.approx(0.5 * 0.025 * 10_000 * 0.8)
+    dps, notes = m7.totem_explode_model([FURY], False, (0.5, 1.0, "x"), 10_000.0, 20.0)
+    assert dps == 0.0 and "isn't a Melee totem" in notes[0]["basis"]
+
+
+def test_the_ledger_names_the_totem_lines():
+    for text in (VORACITY, PROTECTION, FURY):
+        assert ledger.model_entry(text).id == m7.RAVENOUS_ENTRY, text
