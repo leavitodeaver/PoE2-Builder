@@ -19458,6 +19458,7 @@ class Assumptions:
     def animus_splinters(self, skills: list[dict], mods: list[dict], main: str | None) -> tuple[list[dict], list[dict]]:
         """(MECH138, models.ANIMUS_SPLINTERS' note) Each enabled Animus Splinters group outside Full DPS: its copy's damage
         at the presses the meta's cooldown and the build's free Runic Ward allow, as an added source (LedgerAddedDPS).
+        (MISSING1 O2) A group in Full DPS or the main one: its skills held to those presses (models.animus_copy_held).
         Runs after ward_paid / ward_spend_added (build.ward_sustain, build.ward_spend_need: the Ward they take)."""
         build = self.build
         animus_all = build.groups() if callable(getattr(build, "groups", None)) else []  # (MECH141: a stub Build has none)
@@ -19476,13 +19477,9 @@ class Assumptions:
         added_mods, added_notes, total = [], [], 0.0
         for animus_group in animus_groups:
             gem = next(x for x in animus_group["gems"] if x.get("name") == models.ANIMUS_SPLINTERS)
-            if animus_group.get("fullDPS") or animus_group.get("main"):
-                added_notes.append({"label": "Animus Splinters: its copy uses a socketed skill once a press*",
-                                    "value": "not added", "confidence": "LOW", "basis": (
-                    f"group {animus_group['index']} is {'the main group' if animus_group.get('main') else 'in Full DPS'}: "
-                    "PoB scores its socketed skill as if you used it nonstop (no copy code in PoB), an OVERCOUNT this "
-                    "model doesn't correct (a GAP, said)")})
-                continue
+            # (MISSING1 O2) the share PoB holds each socketed skill at now, taken back out of the DPS read below
+            held_now = {m.get("skill"): 1 + number(m.get("value")) / 100 for m in getattr(self, "mods", None) or []
+                        if m.get("animus") and m.get("group") == animus_group["index"]}
             names = [s.get("name") for s in animus_group.get("skills") or []]
             positions = [(i, n) for i, n in enumerate(names, start=1) if n and n != models.ANIMUS_SPLINTERS]
             meta_at = next((i for i, n in enumerate(names, start=1) if n == models.ANIMUS_SPLINTERS), None)
@@ -19500,12 +19497,24 @@ class Assumptions:
                        "a Cooldown skill" if fact.get("cooldown") or row.get("cooldown") else
                        "a triggered skill" if fact.get("triggered") else "it summons Minions" if fact.get("minions")
                        else "disabled" if fact.get("disabled") else "")
-                socketed.append({"name": name, "totalDPS": row.get("totalDPS"), "speed": row.get("speed"),
+                socketed.append({"name": name, "speed": row.get("speed"),
+                                 "totalDPS": number(row.get("totalDPS")) / max(held_now.get(name, 1.0),
+                                                                               models.ANIMUS_HELD_FLOOR),
                                  "manaCost": row.get("manaCost"), "baseCost": row.get("baseManaCost"),  # (MECH140)
                                  "eligible": not why, "why": why})
             cooldown = (by_active.get(meta_at) or {}).get("cooldown") if meta_at else None
             if not number(cooldown):
                 cooldown = (facts.get(models.ANIMUS_SPLINTERS) or {}).get("computedCooldown")
+            if animus_group.get("fullDPS") or animus_group.get("main"):  # (MISSING1 O2: PoB counts it nonstop)
+                copy_presses, copy_bound, _ward, _how = models.animus_presses(
+                    int(gem.get("level") or 1), number(gem.get("quality")), cooldown, socketed, number(income), spent,
+                    (by_active.get(meta_at) or {}).get("costMods") if meta_at else None)
+                copy_mods, copy_notes = models.animus_copy_held(
+                    animus_group["index"], socketed, copy_presses, copy_bound,
+                    main if animus_group.get("main") else None, PRESS_CAP_TAG)
+                added_mods += copy_mods
+                added_notes += copy_notes
+                continue
             added, notes_ = models.animus_splinters_model(
                 int(gem.get("level") or 1), number(gem.get("quality")), cooldown, socketed, number(income), spent, pool,
                 " (ward_paid's income)" if sustain.get("WardRecoveryPerSecond") is not None else "",
@@ -28062,9 +28071,14 @@ class Assumptions:
         self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
         self.orb_plan = None  # (MODEL15: a main Orb of Storms' play, models.orb_main_plan, set below; the hook reads it)
-        if main is None or main.summon is not None or main.minion is not None:
+        minion_main = main is not None and (main.summon is not None or main.minion is not None)
+        # (MISSING1 O1: models.COMPANION_MANA's note) beside a companion you pay for, a minion main shares the pools too: its
+        # own spend is that companion's where it is the main, else none (PoB's fields are the player's output)
+        paid_for = Assumptions.companion_cost(self, main) if minion_main else None
+        if main is None or (minion_main and paid_for is None):
             return [], []
-        stats = Assumptions.cap_stats(self.build)
+        hand = hand and not minion_main
+        stats = {**Assumptions.cap_stats(self.build), **(paid_for or {})}
         back = objective.hit_recovery_rates(stats) if stats else {}
         # (MECHB66; COV58's b15, an UNDERCOUNT of x0.077 there) a pool that pays no Skill cost isn't a cap: Pyromantic
         # Pact's "Gain Infernal Flame instead of spending Mana for Skill costs" (recovery.PACT_NO_MANA; MECHC51 sets
@@ -28218,6 +28232,8 @@ class Assumptions:
                 # free main in models.press_model: its scale undoes objective.busy(), so its share is ~1; the totems
                 # use the skill on their own, placing them is the player's time): its cost at its whole rate, 1,
                 # which no pass leaves stale
+                tshare = 1.0
+            if minion_main:  # (MISSING1 O1: a companion casts on its own, whatever you press)
                 tshare = 1.0
             press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
         whole = getattr(self.build, COMBO_WHOLE, None) if COMBO_BUILDER_COST else None
@@ -28578,7 +28594,8 @@ class Assumptions:
             build.call("setAssumptions", mods=kept, fields=[])
             try:
                 got = dict(build.call("noFlaskDps", fields=["FullDPS", "CombinedDPS"]))
-                got["stats"] = Assumptions.cap_stats(build)
+                got["stats"] = {**Assumptions.cap_stats(build),
+                                **((Assumptions.companion_cost(self, main) or {}) if minion_main else {})}
             finally:
                 build.call("setAssumptions", mods=self.mods or [], fields=[])
             return got
@@ -28736,6 +28753,7 @@ class Assumptions:
                      if life_fit_how else None)
         es_notes = ([{"label": "Other skills' Energy Shield costs held to what the Energy Shield pays", "confidence": "MEDIUM",
                       "value": "", "basis": f"(ROLES18) {es_fit_how}"}] if es_fit_how else [])
+        es_notes += Assumptions.companion_notes(self, main, paid_for, scale)  # (MISSING1 O1)
         if row is not None and life_fit_how:
             row["basis"] += f"; {life_fit_how}"
         if row is not None and mom_pool_how:  # (R10 MODEL21: the shared starting pool)
@@ -28786,7 +28804,43 @@ class Assumptions:
         if hand:
             row["basis"] += ("; a skill you use yourself, used only as fast as its pools pay: the headline (MECHD24; "
                              "the 10% sustain floor stays a feasibility check)")
-        return models.main_group_only([cap_line(scale, main.name, tshare)], main), [row, *es_notes]  # (MECHR47: its group)
+        cut = cap_line(scale, main.name, tshare)
+        if minion_main:  # (MISSING1 O1: PoB hands a minion only MinionModifier lines: models.MINION_DPS's note)
+            cut["minion"] = True
+            row["basis"] += "; the companion's own casts, paid from your Mana: the headline (models.COMPANION_MANA)"
+        return models.main_group_only([cut], main), [row, *es_notes]  # (MECHR47: its group)
+
+    def companion_cost(self, main) -> dict | None:
+        """(MISSING1 O1: models.COMPANION_MANA's note) For a main skill whose damage is its minions': what mana_cap reads in
+        place of PoB's fields, which are the player's own output: the companion's Mana a second and DPS where the main IS a
+        companion you pay for, no cost of its own otherwise. None where the build holds no such companion."""
+        build = self.build
+        if not models.COMPANION_MANA or not callable(getattr(build, "groups", None)):
+            return None
+        if not any(g.get("name") in models.COMPANION_PAID_GEMS and g.get("enabled", True)
+                   for grp in build.groups() if grp.get("enabled") is not False for g in grp.get("gems") or []):
+            return None
+        own = {"ManaPerSecondCost": 0.0, "LifePerSecondCost": 0.0, models.ES_COST_FIELD: 0.0}
+        rows = build.call("useRates", indices=[main.group])["rates"] if main.group is not None else []
+        paid = next((p for p in (models.companion_paid(r) for r in rows) if p is not None), None)
+        if paid is None:
+            return own
+        cost, casts, dps = paid
+        return {**own, "ManaPerSecondCost": cost * casts, "ManaCost": cost, "Speed": casts, "CombinedDPS": dps,
+                "TotalDPS": dps, "ShowAverage": 0.0}
+
+    def companion_notes(self, main, paid_for: dict | None, scale: float) -> list[dict]:
+        """(MISSING1 O1) models.companion_mana_note for each companion you pay for: the main at the cap's `scale`, a side one
+        at the hold this pass published."""
+        notes = []
+        if paid_for and number(paid_for.get("ManaPerSecondCost")) > 0:
+            notes.append(models.companion_mana_note(main.name, paid_for["ManaCost"], paid_for["Speed"], scale))
+        held = getattr(self.build, "press_mana_fit", None) or {}
+        for row in getattr(self.build, "press_mana_infos", None) or ():
+            if (paid := models.companion_paid(row)) is not None:
+                name = str(row.get("name"))
+                notes.append(models.companion_mana_note(name, paid[0], paid[1], number(held.get(name, 1.0))))
+        return notes
 
     def press_fit(self, gross: float, pressed: float, main_hit: float = 0.0) -> str:
         """(ROLES2: PRESS_MANA_FIT; ROLES3, A67-359: PRESS_FIT_AFTER_DRAIN) When the side presses ask more Mana a second
@@ -28867,6 +28921,12 @@ class Assumptions:
             if number(spend) <= 0:
                 continue
             row = infos[at] if at < len(infos) else {}
+            if (companion := models.companion_paid(row)) is not None:
+                # (MISSING1 O1: models.COMPANION_MANA's note) no press of yours: it can't be told to wait, so at worst it
+                # slows with the main, as a skill you require does
+                items.append((name, None, spend, 1.0))
+                claims.append(press_charge.Claim(spend, companion[2], True))
+                continue
             each = number(uses[at]) if at < len(uses) else 0.0
             key = next((k for k in raw if name == k or name.startswith(f"{k} ") or name.startswith(f"{k}:")), None)
             granted = 1.0
@@ -28899,7 +28959,8 @@ class Assumptions:
                   f"pace at worst: ROLES17, MEDIUM), the "
                   f"presses take {taken:,.1f}/s")
                  + (f", held to {', '.join(held)} of their uses" if held else "")
-                 + (f", {', '.join(p[0] for p in pace)} (required) at the main skill's pace" if pace else ""))
+                 + (f", {', '.join(p[0] for p in pace)} (required, or a companion's own casts) at the main skill's pace"
+                    if pace else ""))
         return taken, words if held or pace or taken < asked - 1e-6 else "", pace
 
     def hold_presses(self, pool: str, fits: list[tuple], more: bool = False) -> None:
@@ -35120,7 +35181,10 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
     kept = getattr(getattr(build, "objective", None), "upkeep_rates", None)
     for rate in paid_rows(build, indices, {n for n, u in mine.items() if u > 0} | set(kept if isinstance(kept, dict) else ())):
         channel, held = "", number(rate.get(SIDE_PER_SECOND.get(field, "")))
-        if SIDE_POOL_COSTS and field != "esCost" and rate.get("channelCost") and not rate.get("itemTriggered") and held > 0:
+        companion = models.companion_paid(rate) if field == "manaCost" else None  # (MISSING1 O1: the Demon Magus' Spells)
+        if companion is not None:
+            cost = companion[0]
+        elif SIDE_POOL_COSTS and field != "esCost" and rate.get("channelCost") and not rate.get("itemTriggered") and held > 0:
             seconds = models.press_action(rate)  # (ROLES18: SIDE_POOL_COSTS' note (1))
             cost = (number(rate.get("manaCost")) if field == "manaCost" else 0.0) + held * seconds
             channel = f" ({held:,.1f} {pool} a second channelled, {seconds:.2f} s a press)"
@@ -35140,7 +35204,8 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
             continue
         if skip_ids and rate.get("skillId") in skip_ids:
             continue
-        each, why = side_uses(rate, choices, granted, owned, mine)
+        each, why = ((companion[1], models.COMPANION_PAID_WHY) if companion is not None
+                     else side_uses(rate, choices, granted, owned, mine))
         if each <= 0:
             continue
         total += cost * each

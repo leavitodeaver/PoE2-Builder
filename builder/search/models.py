@@ -3645,7 +3645,7 @@ OTHER_METAS = {
                    "more damage per different socketed skill, its Spells' costs paid by you at 50% less (game files "
                    "27340507). The bridge adds its monster to PoB (installSocketCompanions: 300% life, 1 s, 5% crit; a "
                    "Spell's damage is its own base), the copies at the socketed gems' levels, no higher than its minion level allows; the companion round "
-                   "fills its group (gems.spirit_vessel_round); its Spells' Mana costs are NOT yet charged to your Mana (a GAP, said in its note)",
+                   "fills its group (gems.spirit_vessel_round); its Spells' Mana costs come off your Mana (companion_paid: the Mana cost cap)",
     "Keeper of the Flame": "Acolyte of Chayula notable Order of the Keepers: a Reviving companion that uses the socketed "
                            "Quarterstaff skills, 20% more damage per different socketed skill, its Attacks cost no Mana "
                            "(game files 27340507). The bridge adds its monster to PoB (installSocketCompanions: 150% "
@@ -4884,6 +4884,51 @@ def socket_companions() -> dict[str, tuple[str, frozenset, frozenset | None]]:
     return SOCKET_COMPANIONS_10 if rules10.on() else SOCKET_COMPANIONS_05
 
 
+# (MISSING1 O1, AUDIT90 A67-221, an OVERCOUNT where Mana is short) The Demon Magus' Spells are paid by YOU: "Cost of Spells
+# cast by Minion are paid by you" (parent_pays_for_me) at "Spells cast by Minion cost 50% less"
+# (active_skill_minion_mana_cost_+%_final -50, DemonMagusPlayer, game 27491293; summon_demon_magus.csd holds both lines). It
+# cast for free here. Its spend (the bridge's companionPaid: PoB's cost of its copy x its casts, at 50% less) is now one more
+# claim on your Mana: assumptions.side_mana_spend lists it, press_charge.pay_order decides who is paid, and what isn't paid
+# comes off its casts (its damage and its curses). You can't tell a minion to wait, so it never waits for what your main
+# skill leaves: at worst both slow together, as a skill you require does; it is paid first where it deals more per Mana
+# (you hold your own casts for it). As the MAIN skill it has the Mana cost cap your own skill has.
+# Dead Ringer has the same two stats (checked: a search of every file of 27491293's Data/Skills for parent_pays_for_me:
+# those two): the bridge doesn't add its copy yet, and no source of it was found (MISSING_LIST's "no source" row,
+# UNVERIFIED). The bridge reads the stats, not a name, so its copy is charged the day it is added there (its gem's name
+# goes in COMPANION_PAID_GEMS too).
+# NOT read, said: a Gemling's Advanced Thaumaturgy quality (another -0.5% a point); whether YOUR cost modifiers apply to a
+# cost you pay for it (UNVERIFIED: PoB's copy carries the minion's). POE2_COMPANION_MANA=0: free, as before.
+COMPANION_MANA = os.environ.get("POE2_COMPANION_MANA", "1") != "0"
+COMPANION_MANA_ENTRY = "model-missing1-demon-magus-mana"
+COMPANION_PAID_GEMS = ("Demon Magus",)
+COMPANION_PAID_WHY = "its own casts, paid by you (Spells cast by the Minion cost 50% less)"
+
+
+def companion_paid(row: dict | None) -> tuple[float, float, float] | None:
+    """(COMPANION_MANA's note) (your Mana a cast, casts a second, its DPS) of a useRates row whose companion you pay for, or
+    None (no such companion, or its Spells cost no Mana)."""
+    mana, casts = number((row or {}).get("companionMana")), number((row or {}).get("minionSpeed"))
+    if not COMPANION_MANA or mana <= 0 or casts <= 0:
+        return None
+    return mana / casts, casts, max(number((row or {}).get("companionDPS")), 0.0)
+
+
+def companion_mana_note(name: str, cost: float, casts: float, share: float) -> dict:
+    """(COMPANION_MANA's note) The result row: the Mana a second `name`'s Spells take from you, and the `share` of its casts
+    your Mana pays."""
+    asks = cost * casts
+    return {"label": f"{name}: the Mana its Spells cost you", "value": f"{asks * share:,.1f} a second (x{share:.2f} of its casts)",
+            "basis": (f"\"Cost of Spells cast by Minion are paid by you\", at 50% less: {cost:,.1f} Mana x {casts:.3g} casts a second "
+                      f"= {asks:,.1f} a second, from the same Mana as your own skills (Assumptions.mana_cap). With all of it paid "
+                      f"x1; now x{share:.3f}, its damage and its curses with it. The cost is PoB's for its copy of the first "
+                      "socketed Spell with the group's supports; whether your own cost modifiers apply is in no data (UNVERIFIED)"),
+            "confidence": "MEDIUM", "entry": COMPANION_MANA_ENTRY,
+            "play": (f"{name} casts with your Mana: {asks:,.0f} a second on top of your own skills. Feed it with Mana "
+                     "regeneration, Mana Leech or a Mana Flask, or socket a cheaper Spell and supports that don't raise its cost"
+                     + (f"; as built your Mana pays {share:.0%} of its casts." if share < 0.995 else "; as built your Mana pays "
+                        "all of it."))}
+
+
 def companion_uses(companion: str, gem: dict) -> bool:
     """`gem` (a Context gem row) is a skill `companion`'s companion would use: the bridge's rule, read from the row."""
     row = socket_companions().get(companion)
@@ -5026,8 +5071,8 @@ COMPANION_ASSUMED = {
         "socketed Spell (PoB's minion main skill; how its AI picks among several is in no data: RE-CHECK at 1.0), at that "
         "gem's level and quality but no higher than its minion level allows (PoB's minion rule; a level-20 Magus casts Fireball at 10 at most: MEDIUM, the game's level squish stat has no stated rule), scaled by minion modifiers, not yours, "
         "with the group's supports as PoB gives any minion's skills; 15% more damage per different socketed skill; its "
-        "Spells cost YOU their Mana at 50% less in the game, which is NOT yet charged to your Mana here (a GAP: an "
-        "OVERCOUNT where your Mana can't pay them; routed to the Mana cap's owner)"),
+        "Spells cost YOU their Mana at 50% less, taken from the same Mana as your own skills (the Mana cost cap: it casts "
+        "less where your Mana can't pay)"),
     "Keeper of the Flame": (
         "the Keeper is PoB's minion for the game files' monster (150% life, 0.72 s attacks, 5% crit) hitting with a "
         "monster's base damage as a Quarterstaff (its weapon is in no game table: ASSUMED, as Spirit Vessel's); it uses "
@@ -29000,7 +29045,18 @@ def hazard_slow_mods(texts: list[str], main: str | None, gems: set[str]) -> tupl
 # ailments' share not counted: an undercount, said); the copy taken to deal your damage ("a copy of yourself", MEDIUM).
 # With several eligible socketed skills the copy is taken to use the best one each press (UNVERIFIED which skill the game
 # picks; the mean is a row). No Ward income: 0 a second (the opening Ward pool's presses are a row, not the headline).
-ANIMUS_SPLINTERS, ANIMUS_COOLDOWN = "Animus Splinters", 8.0
+# (MISSING1 O2, an OVERCOUNT) A group IN Full DPS, or the MAIN group, was left at PoB's reading: the socketed skill used
+# nonstop, where the copy uses it once a press (a 1-a-second Spell at 8 s a press: x8). Now each socketed skill of such a
+# group is held to the copy's uses (animus_copy_held: a DPS MORE line on that group's copy of the skill, PoB's own uses
+# multiplier, as the press cap's), and costs you nothing itself (the meta's Runic Ward pays: a Cost MORE -100%). A main
+# skill socketed there is the copy's pick; else the one that deals most a use, as outside Full DPS. The press is Instant and
+# the press model never charged this group time (assumptions.pressed_group: a Meta gem's), so the damage alone moves.
+ANIMUS_SPLINTERS = "Animus Splinters"
+ANIMUS_SPLINTERS_COOLDOWN = 8.0  # (MISSING1 O2: it was named ANIMUS_COOLDOWN, which Animus Exchange's 4 s below replaced:
+# twice the presses wherever PoB gave no cooldown)
+ANIMUS_COPY_TAG = "AnimusCopy"
+ANIMUS_COPY_ENTRY = "model-missing1-animus-copy-held"
+ANIMUS_HELD_FLOOR = 1e-4  # (a skill the copy doesn't use: a share the next pass can still read its damage through)
 # The skill types the copy can't use (the text's Channelled / Remote / Cooldown / Conditional / Minion; PoB's
 # SupportAnimusSplintersPlayer excludeSkillTypes HasUsageCondition / Cooldown / Meta / Triggered / Persistent; "Remote" is
 # PoB's RemoteMined, the only Remote type in Global.lua's SkillType list). Supercharged Slam (a sample build's pick) is
@@ -29042,6 +29098,50 @@ def animus_press_cost(cost_pct: float, quality: float, socketed: list[dict],
         f"{1 + efficiency / 100:.2f} (cost efficiency, quality)")
 
 
+def animus_presses(level: int, quality: float, cooldown: float | None, socketed: list[dict], income: float,
+                   spent: float, meta_cost: dict | None = None) -> tuple[float, str, float, str]:
+    """(presses a second, what bounds them, one press's Runic Ward, how that cost is made) of one Animus Splinters group
+    (animus_splinters_model's inputs): its cooldown or the build's free Runic Ward, whichever allows fewer."""
+    ward, _total, cost_how = animus_press_cost(animus_cost_percent(level), quality, socketed, meta_cost)
+    every = number(cooldown) if number(cooldown) > 0 else ANIMUS_SPLINTERS_COOLDOWN
+    free = max(number(income) - max(number(spent), 0.0), 0.0)
+    by_ward = free / ward if ward > 0 else math.inf
+    bound = f"its {every:g} s cooldown" if 1 / every <= by_ward else f"Runic Ward ({free:,.1f} free a second / {ward:,.0f} a press)"
+    return min(1 / every, by_ward), bound, ward, cost_how
+
+
+def animus_copy_held(group: int, socketed: list[dict], presses: float, bound: str, main: str | None = None,
+                     main_tag: str = ANIMUS_COPY_TAG) -> tuple[list[dict], list[dict]]:
+    """(MISSING1 O2, the note above) (mods, notes) holding a Full DPS or main Animus Splinters group's socketed skills to the
+    copy's `presses` a second. `main`: the main skill where this is its group (its line carries `main_tag`, the press cap's,
+    so whatever reads the main skill's uses reads the copy's)."""
+    usable = {s["name"]: number(s.get("totalDPS")) / number(s.get("speed")) for s in socketed
+              if s.get("eligible") and number(s.get("speed")) > 0 and number(s.get("totalDPS")) > 0}
+    pick = main if main in usable else max(usable, key=usable.get) if usable else None
+    mods, words = [], []
+    for s in socketed:
+        name, speed = s["name"], number(s.get("speed"))
+        share = min(presses / speed, 1.0) if name == pick else 0.0
+        mods += [{**raw_mod("DPS", "MORE", 100.0 * (max(share, ANIMUS_HELD_FLOOR) - 1.0), name,
+                            tag=main_tag if name == main else ANIMUS_COPY_TAG), "animus": True},
+                 raw_mod("Cost", "MORE", -100.0, name, tag=ANIMUS_COPY_TAG)]
+        words.append(f"{name} x{share:.3f}" + ("" if name == pick else
+                                               f" ({s.get('why') or 'not the one the copy uses'})"))
+    if not socketed:
+        return [], []
+    where = "the main skill" if main else "in Full DPS"
+    return in_group(mods, group, {s["name"] for s in socketed}), [{
+        "label": "Animus Splinters: its copy uses a socketed skill once a press*", "value": "; ".join(words),
+        "confidence": "MEDIUM-LOW", "entry": ANIMUS_COPY_ENTRY, "basis": (
+            f"its group is {where}, where PoB counts the socketed skill as used nonstop by you"
+            + (f" ({number(next(s.get('speed') for s in socketed if s['name'] == pick)):.2f} a second)" if pick else "")
+            + f". Only the copy uses it, once a press: {presses:.3f} presses a second (bound by {bound}). The copy's use costs "
+            "you Runic Ward (the gem's), not the skill's own cost" + (
+                "" if pick else ". No socketed skill the copy can use deals damage")),
+        "play": ("Press Animus Splinters each time it is ready. More presses need more Runic Ward a second or Cooldown "
+                 "Recovery Rate; to use the skill yourself, socket it outside Animus Splinters.")}]
+
+
 def animus_splinters_model(level: int, quality: float, cooldown: float | None, socketed: list[dict], income: float,
                            spent: float, pool: float, how: str = "",
                            meta_cost: dict | None = None) -> tuple[float, list[dict]]:
@@ -29051,11 +29151,7 @@ def animus_splinters_model(level: int, quality: float, cooldown: float | None, s
     from; `meta_cost` the meta's own cost modifiers (animus_press_cost, MECH140)."""
     label = "Animus Splinters: its copy uses a socketed skill once a press*"
     cost_pct = animus_cost_percent(level)
-    ward, total_cost, cost_how = animus_press_cost(cost_pct, quality, socketed, meta_cost)
-    every = number(cooldown) if number(cooldown) > 0 else ANIMUS_COOLDOWN
-    free = max(number(income) - max(number(spent), 0.0), 0.0)
-    by_ward = free / ward if ward > 0 else math.inf
-    presses = min(1 / every, by_ward)
+    presses, bound, ward, cost_how = animus_presses(level, quality, cooldown, socketed, income, spent, meta_cost)
     uses = [(number(s.get("totalDPS")) / number(s.get("speed")), s["name"]) for s in socketed
             if s.get("eligible") and number(s.get("speed")) > 0 and number(s.get("totalDPS")) > 0]
     shut = "; ".join(f"{s['name']} ({s.get('why') or 'not usable by the copy'})" for s in socketed if not s.get("eligible"))
@@ -29065,7 +29161,6 @@ def animus_splinters_model(level: int, quality: float, cooldown: float | None, s
     best, name = max(uses)
     mean = sum(u for u, _ in uses) / len(uses)
     added = presses * best
-    bound = f"its {every:g} s cooldown" if 1 / every <= by_ward else f"Runic Ward ({free:,.1f} free a second / {ward:,.0f} a press)"
     rows = [f"several socketed skills, the copy's pick averaged: {presses * mean:,.0f} DPS" if len(uses) > 1 else "",
             (f"the opening Ward pool ({pool:,.0f}) pays {int(pool // ward)} press(es) at the start of the fight on top"
              if ward > 0 and pool >= ward else ""),

@@ -1,0 +1,50 @@
+# MISSING1 (24 Dec 2026, for TRAIN193): the gem rows of scratch/manager/MISSING_LIST.md, in its order.
+
+- id: model-missing1-demon-magus-mana
+  title: "Demon Magus: its Spells are paid from your Mana, at 50% less (free before)"
+  kind: model
+  model: companion_paid
+  stats: ["parent_pays_for_me", "active_skill_minion_mana_cost_+%_final"]
+  skill: [Demon Magus]
+  confidence: MEDIUM
+  notes: >-
+    The game (27491293, summon_demon_magus.csd): "Cost of Spells cast by Minion are paid by you", "Spells cast by Minion
+    cost 50% less" (DemonMagusPlayer: parent_pays_for_me, active_skill_minion_mana_cost_+%_final -50). PoB reads neither
+    stat and the search charged nothing (AUDIT90 A67-221: an OVERCOUNT where Mana is short). Now: PoB's cost of the
+    companion's copy of the socketed Spell (its level, the group's supports' cost multipliers) x its casts a second x 0.5
+    is one more claim on your Mana (bridge.companionPaid, assumptions.side_mana_spend, press_charge.pay_order): paid first
+    where the Magus deals more per Mana than your main skill, else both slow together, since a minion can't be told to
+    wait. What isn't paid comes off its casts (its Full DPS entry and the curses it casts). As the main skill it takes the
+    Mana cost cap on the minion itself. A build changes it with Mana regeneration, Mana Leech, a Mana Flask, a cheaper
+    socketed Spell, or supports that don't raise its cost.
+    Not read, said: a Gemling's Advanced Thaumaturgy quality (another -0.5% a point); whether your own cost modifiers
+    apply to a cost you pay for a minion (UNVERIFIED: PoB's copy carries the minion's). Dead Ringer carries the same two
+    stats (checked: every file of 27491293's Data/Skills searched for parent_pays_for_me: DemonMagusPlayer and
+    DeadRingerPlayer); no source of that gem was found and the bridge doesn't add its copy (UNVERIFIED that none exists).
+  sources: ["engine/bridge.lua (companionPaid, installSocketCompanions)",
+            "builder/search/models.py (COMPANION_MANA's note, companion_paid)",
+            "builder/search/assumptions.py (side_mana_spend, pay_presses, mana_cap, companion_cost)"]
+  test_in_game: "Socket Fireball in Demon Magus, stand still with no other skill: watch your Mana fall by half its cost each cast."
+  status: proposed
+
+- id: model-missing1-animus-copy-held
+  title: "Animus Splinters as the main skill or in Full DPS: the socketed skill at the copy's one use a press (nonstop before)"
+  kind: model
+  model: animus_copy_held
+  stats: ["meta_skill_base_costs_equals_%_total_base_costs_from_all_socketed_skills"]
+  skill: [Animus Splinters]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game: "instantly create a short-lived copy of yourself that uses a Socketed Skill once, then vanishes" (cooldown
+    8 s). Outside Full DPS model-mech138-animus-splinters adds the copy's use a press; a group in Full DPS, or the main
+    one, was left at PoB's reading, the skill used nonstop by you (an OVERCOUNT, said there as a GAP): a Spell cast once a
+    second counted eight times. Now each socketed skill of such a group is held to the copy's presses (the meta's cooldown
+    or the free Runic Ward, whichever allows fewer) with a DPS MORE line on that group's copy of the skill, and its own
+    cost is 0 (the meta's Runic Ward pays). The main skill is the copy's pick where it is socketed there; else the skill
+    that deals most a use (UNVERIFIED which one the game picks). A build changes it with Cooldown Recovery Rate and Runic
+    Ward a second. Also fixed: with no cooldown from PoB the fallback was Animus Exchange's 4 s (one constant name used
+    twice), not this gem's 8 s.
+  sources: ["builder/search/models.py (ANIMUS_SPLINTERS' note, animus_presses, animus_copy_held)",
+            "builder/search/assumptions.py (Assumptions.animus_splinters)"]
+  test_in_game: "Not needed."
+  status: proposed

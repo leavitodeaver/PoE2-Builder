@@ -7349,7 +7349,13 @@ def companion_curse_casts(build: Build) -> dict[str, float]:
                   if "AppliesCurse" in set((gems.get(g["name"]) or {}).get("skillTypes") or [])]
         if curses:
             row = next(iter(build.call("useRates", indices=[group["index"]])["rates"]), {})
-            out.update({name: number(row.get("minionSpeed")) for name in curses})
+            # (MISSING1 O1: models.COMPANION_MANA's note) the casts your Mana pays (the Mana cap's, a pass behind)
+            paid = 1.0
+            if models.companion_paid(row) is not None:
+                paid = (getattr(build, "press_mana_held", None) or {}).get(str(row.get("name")), 1.0)
+                if group.get("main"):
+                    paid = getattr(build, "cost_cap_paid", 1.0)
+            out.update({name: number(row.get("minionSpeed")) * min(max(number(paid), 0.0), 1.0) for name in curses})
     return out
 
 def curse_caps_now(build: Build) -> tuple[dict[str, float], int]:

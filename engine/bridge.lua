@@ -3731,9 +3731,10 @@ end
 -- description text) says a too-low companion cuts the copies' levels; its exact rule UNVERIFIED: PoB's rule, MEDIUM.
 -- Which socketed skill it uses: PoB's minion main skill (the first socketed one, as Spirit Vessel); the companion AI's
 -- rotation over several is in no data (RE-CHECK at 1.0, scratch/manager/r10/recheck/META1.md).
--- GAPS, said: the Demon Magus' spell costs are YOURS (parent_pays_for_me, active_skill_minion_mana_cost_+%_final -50:
--- "Cost of Spells cast by Minion are paid by you", 50% less) and NOTHING charges them yet (AUDIT90 A67-221: an
--- OVERCOUNT where Mana is short; a GAP said in the companion's note); Summon Squire (its own equipment) is not here.
+-- (MISSING1 O1, AUDIT90 A67-221: an OVERCOUNT where Mana is short) the Demon Magus' spell costs are YOURS
+-- (parent_pays_for_me, active_skill_minion_mana_cost_+%_final -50: "Cost of Spells cast by Minion are paid by you", "Spells
+-- cast by Minion cost 50% less"): bridge.companionPaid gives its Mana a second to useRates, and the Mana cost cap
+-- (assumptions.mana_cap) takes it from your Mana. A GAP, said: Summon Squire (its own equipment) is not here.
 -- fits() excludes what the supports exclude (SupportDemonMagusPlayer: Triggered / Persistent / Meta / CreatesMinion /
 -- HasUsageCondition / InbuiltTrigger) and holds the Keeper to Quarterstaff skills (ChayulaCloneSupport's
 -- SupportWeaponRestrictions), as models.companion_uses does for the search (A67-222: imported groups too).
@@ -3874,6 +3875,26 @@ end
 -- and armour aren't read (the low side). The 20% more per different skill: each different socketed skill that fits
 -- taken as used within 8 s (MEDIUM: the companion's rotation is in no data); its Command skills' own uses (Rapid
 -- Reposition, Bolstered Bulwark, Fervent Cry: commanded innate skills) aren't counted (UNVERIFIED, the low side).
+-- (MISSING1 O1, AUDIT90 A67-221) What a companion whose Spells YOU pay for (kind.paid, the game's parent_pays_for_me)
+-- spends and deals: its copy's Mana a second as PoB costs it (the socketed gem's cost at the copy's level x its supports'
+-- cost multipliers, at its own cast rate; a channel's Mana a second) x the gem's "Spells cast by Minion cost N% less", and
+-- its DPS. The cost modifiers on it are the minion's: whether yours apply to a cost you pay is in no data (MEDIUM). nil
+-- for every other minion.
+function bridge.companionPaid(env)
+	local minion = env and env.minion
+	local kind = minion and bridge.socketCompanions and bridge.socketCompanions[minion.type]
+	local out = kind and kind.paid and type(minion.output) == "table" and minion.output or nil
+	if not out then
+		return nil
+	end
+	local function num(value) return type(value) == "number" and value or 0 end
+	local mana = num(out.ManaPerSecondCost)
+	if mana <= 0 then  -- (Energy Shield protecting your Mana moves PoB's per-second field: the cost x its casts)
+		mana = num(out.ManaCost) * num(out.Speed)
+	end
+	return mana * math.max(1 + (kind.costMore or 0) / 100, 0), math.max(num(out.CombinedDPS), num(out.TotalDPS))
+end
+
 function bridge.installSocketCompanions()
 	if bridge.socketCompanions or not (data and data.skills and data.minions) then
 		return
@@ -3908,7 +3929,12 @@ function bridge.installSocketCompanions()
 				for _, row in ipairs(set.constantStats or { }) do
 					if row[1] == (kind.moreStat or "damage_+%_final_per_skill_socketed_into_minion_gem") then
 						kind.more = row[2]
+					elseif row[1] == "active_skill_minion_mana_cost_+%_final" then  -- (MISSING1 O1: companionPaid)
+						kind.costMore = row[2]
 					end
+				end
+				for _, name in ipairs(set.stats or { }) do
+					kind.paid = kind.paid or name == "parent_pays_for_me"
 				end
 			end
 			local entry = kind.data
@@ -12509,6 +12535,7 @@ function bridge.useRates(args)
 					end
 				end
 			end
+			local companionMana, companionDPS = bridge.companionPaid(env)
 			rates[#rates + 1] = {
 				index = index, name = calcs.getActiveSkillDisplayName(skill), active = active,
 				-- (MECHR25; GEMR25 b52758093) PoB's own weapon "Default Attack" group (CalcSetup 1853: dual daggers' Dagger
@@ -12641,6 +12668,9 @@ function bridge.useRates(args)
 				-- (MECH57) its minion's counted skill's uses per second, PoB's minion Speed (cooldown-capped, CalcOffence 3008)
 				minionSpeed = env.minion and env.minion.output and type(env.minion.output.Speed) == "number"
 					and jsonNumber(env.minion.output.Speed) or nil,
+				-- (MISSING1 O1, models.companion_paid) the Mana a second your Demon Magus' Spells cost YOU, and its DPS
+				companionMana = companionMana and jsonNumber(companionMana) or nil,
+				companionDPS = companionDPS and jsonNumber(companionDPS) or nil,
 				-- (MECHB83, A44-24: Sniper's Mark used up by minions' crits, Assumptions.side_crits) its minion's counted
 				-- skill's crit chance and hit chance (PoB's minion CritChance / HitChance, %)
 				minionCritChance = env.minion and env.minion.output and type(env.minion.output.CritChance) == "number"
