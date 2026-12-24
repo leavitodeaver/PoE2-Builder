@@ -159,17 +159,37 @@ end
 --      its Cooldown 1 s, 1 stored use at EVERY level (the support's twin has it at level 1 only)
 --    - TriggeredAcceleratedGrowthOnDrenchPlayer (ConquerorsGrantsTriggerAcceleratedGrowthOnDrench1, "Trigger Accelerated
 --      Growth when you Drench an enemy"): the tier-2 plant, TriggeredExplosiveGrowthPlayerTwo's numbers exactly
---      (BaseEffectiveness 1.5, radius 25, secondary 20, 3000 ms delay; 225-338 Physical at level 20), no Cooldown
+--      (BaseEffectiveness 1.5, radius 25, secondary 20, 3000 ms delay; 225-338 Physical at level 20), no Cooldown.
+--      From patch 1.0.1 it is the tier-1 plant, TriggeredExplosiveGrowthPlayer's numbers exactly (BaseEffectiveness 1,
+--      18, 10, 1200 ms; 150-225): its notes, "Fixed a bug where the Accelerated Growth skill granted by modifiers was
+--      using the stats granted by the Malignant Growth skill instead", and game 27643583's stat set, all 40 levels
+--      (PATCH101's find; scratch/roles18/grow.py). `since101` names it; the overlay's own game build decides
 --    - TriggeredCraterFromEnduranceChargePlayer (ConquerorsGrantsSpendEnduranceChargeToTriggerCraterOnSlamLanding1,
 --      "Spend an Endurance Charge if able when you Slam to Trigger Crater"): TriggeredCraterPlayer's numbers exactly (3
 --      Fissures, limit 9, 80% Physical to Fire, radius 15, 10 s; the same BaseMultiplier per level), no Cooldown
 --    Each copy loses SkillGrantedBySupport and the support-trigger stat, and is fromItem; the bridge grants it to an item
 --    carrying the line (bridge.bloodforgedGrants), marked triggered. Added only while PoB lacks the id (nothing twice).
+M.LAST_1_0_0_BUILD = 27491293  -- (builder/search/live_stats.py's: the last build whose data is 1.0.0's)
+
+-- The game build PoB's data was made from: the overlay's manifest.json, as builder/live_build.py reads it (0: none).
+local gameBuild
+function M.gameBuild()
+	if gameBuild == nil then
+		local f = BRIDGE_DATA10 and BRIDGE_DATA10.dir and io.open(BRIDGE_DATA10.dir .. "/manifest.json", "rb")
+		gameBuild = f and tonumber(f:read("*a"):match('"game_build"%s*:%s*"?(%d+)')) or 0
+		if f then
+			f:close()
+		end
+	end
+	return gameBuild
+end
+
 M.BLOODFORGED_10 = {
 	TriggeredElementalDischargeOnConsumeIgnitePlayer = { file = "sup_int", from = "TriggeredElementalDischargePlayer",
 		name = "Elemental Discharge", label = "Elemental Discharge", dropStat = "triggered_by_supported_spell_consuming_ignite_freeze_shock_on_hit",
 		noDamage = { "Cold", "Lightning" }, cooldown = 1, storedUses = 1 },
 	TriggeredAcceleratedGrowthOnDrenchPlayer = { file = "sup_int", from = "TriggeredExplosiveGrowthPlayerTwo",
+		since101 = "TriggeredExplosiveGrowthPlayer",
 		name = "Accelerated Growth", label = "Accelerated Growth", dropStat = "skill_triggered_by_support_which_grants_it" },
 	TriggeredCraterFromEnduranceChargePlayer = { file = "sup_str", from = "TriggeredCraterPlayer",
 		name = "Crater", label = "Crater", dropStat = "skill_triggered_by_support_which_grants_it" },
@@ -178,13 +198,14 @@ M.applied.bloodforged = 0
 
 function M.bloodforged(file, skills)
 	for id, want in pairs(M.BLOODFORGED_10) do
-		local from = want.file == file and skills[want.from]
+		local fromId = want.since101 and M.gameBuild() > M.LAST_1_0_0_BUILD and want.since101 or want.from
+		local from = want.file == file and skills[fromId]
 		if from and skills[id] == nil and from.statSets and from.statSets[1] then
 			local g = copy(from)
 			g.name = want.name
 			g.hidden = nil
 			g.fromItem = true
-			g.bloodforged10 = { from = want.from }
+			g.bloodforged10 = { from = fromId }
 			if SkillType and g.skillTypes then
 				g.skillTypes[SkillType.SkillGrantedBySupport] = nil
 			end
