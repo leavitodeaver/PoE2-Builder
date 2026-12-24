@@ -107,15 +107,17 @@ def grim_consume_more(level: float | None) -> float:
 # 10 Guard per Darkness consumed", Guard 4 s. Shown, not counted (an UNDERCOUNT of survival: gems.json's row).
 CLOAK_OF_DARKNESS = "Cloak of Darkness"
 # (RECHECK2 P3, 11 Dec: the installed 1.0 files) skill_buff_grants_gain_X_guard_per_darkness_consumed by level: L1 4,
-# L10 8, L13-14 10, L15 12, L20 22 (+2 a level from L15): 10 is L13-14's; shown only (not scored), so it stays.
+# L10 8, L13-14 10, L15 12, L20 22 (+2 a level from L15): 10 is L13-14's, for a gem read without a level.
+# (MISSING3 U30, 24 Dec) Counted with the build's other Guard sources (Assumptions.event_guards), at the gem's own level.
 CLOAK_GUARD_PER_DARKNESS = 10.0
 CLOAK_GUARD_SECONDS = 4.0
 
 
-def cloak_guard(darkness: float, consume: float, cycle: float) -> tuple[float, float]:
-    """(Guard gained an Ambush, share of the fight it is up): 10 a Darkness consumed, for 4 s of each cycle."""
-    guard = CLOAK_GUARD_PER_DARKNESS * max(0.0, darkness) * max(0.0, consume)
-    return guard, (min(1.0, CLOAK_GUARD_SECONDS / cycle) if cycle > 0 and guard > 0 else 0.0)
+def cloak_guard(darkness: float, consume: float, cycle: float, each: float = CLOAK_GUARD_PER_DARKNESS,
+                seconds: float = CLOAK_GUARD_SECONDS) -> tuple[float, float]:
+    """(Guard gained an Ambush, share of the fight it is up): `each` a Darkness consumed, for `seconds` of each cycle."""
+    guard = each * max(0.0, darkness) * max(0.0, consume)
+    return guard, (min(1.0, seconds / cycle) if cycle > 0 and guard > 0 else 0.0)
 
 
 
@@ -685,6 +687,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     build.shade_flow = None  # (MECHR34: set below once the build's Shade makers are read; none: no Shade)
     name = main.name
     build.ambush_side = None  # (PARSE4: the Ambush share for conditions' Ambush Break line, set below)
+    build.cloak_guard = None  # (MISSING3 U30: set below)
     gems = build.ctx.gems
     types = set((gems.get(name) or {}).get("skillTypes") or [])
     if "Channel" in types and name in channel_keeps_stealth():  # (GEMR33: its release is Ambushing, see above)
@@ -972,12 +975,14 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     note = {"label": LABEL, "value": round(more, 3), "confidence": "LOW", "basis": basis, AMBUSH_SHARE: share,
             "play": play[:1].upper() + play[1:] + f". Stay close so your Shades can reach the boss. Without a Stealth source: no "
                                        f"Ambush{ASTERISK}"}
-    if _stealth_group(groups, CLOAK_OF_DARKNESS) is not None and name != CLOAK_OF_DARKNESS:
-        guard, up = cloak_guard(darkness, consume, cycle)
-        extra = extra + [{"label": f"Cloak of Darkness's Guard{ASTERISK}", "value": round(guard), "confidence": "LOW",
-                          "basis": (f"10 Guard a Darkness consumed: {darkness:.3g} an Ambush (x{consume:.1f}) = {guard:,.0f} "
-                                    f"Guard for 4 s of each {cycle:.2f} s cycle ({up:.0%} of the fight). Shown only: not "
-                                    f"given to PoB's Guard pool, not in the score (an UNDERCOUNT of survival; RE-CHECK at "
-                                    f"1.0){ASTERISK}"),
-                          "play": f"Ambush with {name}: each one's Darkness becomes Guard for 4 s{ASTERISK}"}]
+    cloaked = _stealth_group(groups, CLOAK_OF_DARKNESS)
+    if cloaked is not None and name != CLOAK_OF_DARKNESS and cycle > 0:
+        # (MISSING3 U30, an UNDERCOUNT: shown only before) Assumptions.event_guards lists it with the build's other Guards
+        from builder.search import missing3
+
+        level = next((g.get("level") for g in cloaked.get("gems") or [] if g.get("name") == CLOAK_OF_DARKNESS), None)
+        each, seconds = missing3.cloak_per_darkness(level)
+        build.cloak_guard = (cloak_guard(darkness, consume, cycle, each, seconds)[0], 1 / cycle, seconds,
+                             f"{each:g} Guard a Darkness consumed (level {level or 13:g}): {darkness:.3g} an Ambush "
+                             f"(x{consume:.1f}), an Ambush with {name} each {cycle:.2f} s")
     return [models.line("1% more Damage", 100 * more, skill=name)] + side_mods, [note] + extra + side_notes

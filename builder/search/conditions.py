@@ -5776,6 +5776,8 @@ RAGE_SPRINT = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage per second while Sprinting
 def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict:
     """RAGE_BANK's note: {"timed": (bank.Timed, ...), "keeps": no inherent loss, "press": Rage pressed at the boss's first
     targetable moment, "press_how": str}."""
+    from builder.search import missing3
+
     timed = []
     if regen_total > 0:
         timed.append(bank.Timed(regen_total, None, f"{regen_total:.2f} Rage/s regenerated (PoB's total)"))
@@ -5789,11 +5791,12 @@ def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict
             timed.append(bank.Timed(float(m.group(1)), None, f"'{text.strip()}' sprinting in the walk-in "
                                                               f"({float(m.group(1)):g} Rage/s)", play=True))
     press, press_how = 0.0, []
-    cries = [(name, amount) for name, _uses, amount, _said in stats.get("_raging_cry") or () if number(amount) > 0]
+    cries = [(f"{name} use{missing3.cry_with(said)}", amount) for name, _uses, amount, said in
+             stats.get("_raging_cry") or () if number(amount) > 0]
     if cries:
         name, amount = max(cries, key=lambda c: c[1])
         press += amount
-        press_how.append(f"one {name} use with Raging Cry ({amount:g} Rage at the boss's Power)")
+        press_how.append(f"one {name} ({amount:g} Rage at the boss's Power)")
     for text in lines:
         if m := RAGE_FLASK_USE.match(text.strip()):
             press += float(m.group(1))
@@ -5815,6 +5818,8 @@ def rage_start(stats: dict, pause: float, decay: float, held: float | None = Non
 
 
 def _rage_held_once(lines: list[str], stats: dict) -> tuple:
+    from builder.search import missing3
+
     stats["_rage_max_reaches"] = None  # (MECHC47: (reaches of the maximum a second, how), RAGE_MAX_CHARGE's note)
     stats["_rage_spent_real"] = None  # (MECHC47: (Rage spent a second, how), DRUIDIC_PROWESS's note)
     stats["_rage_paid"] = None  # (MECHC48, for MECHB49: {"share", "asked", "paid"}, the spenders' Rage really paid)
@@ -5838,7 +5843,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         how.append(f"{regen_total:.2f} Rage/s regenerated (PoB's total, with its increases)")
     for name, uses, amount, said in stats.get("_raging_cry") or ():  # (MECHC43: Raging Cry, RAGING_CRY_STAT's note)
         gain, events = gain + uses * amount, events + uses
-        how.append(f"{name} with Raging Cry ({amount:g} Rage a use, {said}; {uses:.3f} uses/s)")
+        how.append(f"{name}{missing3.cry_with(said)} ({amount:g} Rage a use, {said}; {uses:.3f} uses/s)")
     for name, uses, amount, said in stats.get("_roar_rage") or ():  # (MECHC87: ROAR_RAGE's note)
         top = number(stats.get("MaximumRage"))
         kept = min(amount, top) if top > 0 else amount  # (a roar past the maximum wastes the rest)
@@ -17839,15 +17844,19 @@ class Conditions:
                                         "Supported Skills'; its 0.5 stats carry none; MEDIUM, RE-CHECK)")
         return 0.0, ""
 
-    def _raging_cry(self, power: float) -> list[tuple[str, float, float, str]]:
+    def _raging_cry(self, power: float, line: float = 0.0, warcries=frozenset()) -> list[tuple[str, float, float, str]]:
         """[(Warcry, uses a second, Rage a use, how)] for each enabled skill a Raging Cry supports (RAGING_CRY_STAT's
-        note)."""
+        note). (MISSING3 U23) `line`: the Rage per 5 Power your items' "Warcries grant N Rage" gives each of `warcries`."""
+        from builder.search import missing3
+
         raw = self.build.call("activeSkills", supportStats=[RAGING_CRY_STAT, models.ECHO_POWER_STAT,
                                                             ECHO_TIMES_STAT])["skills"]
-        found = [(s["name"], number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)),
+        found = [(s["name"], (number((s.get("supportStats") or {}).get(RAGING_CRY_STAT))
+                              + (line if s["name"] in warcries else 0.0)),
                   number((s.get("supportStats") or {}).get(models.ECHO_POWER_STAT)),
                   number((s.get("supportStats") or {}).get(ECHO_TIMES_STAT))) for s in raw
-                 if not s.get("disabled") and number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)) > 0]
+                 if not s.get("disabled") and (number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)) > 0
+                                               or line > 0 and s["name"] in warcries)]
         if not found:
             return []
         uses = self._group_uses(self.build.call("groups")["groups"], {n for n, *_ in found})
@@ -17856,7 +17865,9 @@ class Conditions:
             counted = power * max(0.0, 1 + less / 100) if less < 0 else power
             amount = per * math.floor(counted / RAGING_CRY_STEP + 1e-9)
             unrounded = per * counted / RAGING_CRY_STEP
-            said = (f"{per:g} per 5 of {counted:g} Power" + (f" (Echoing Cry's {-less:g}% less Power: {power:g} -> "
+            said = (f"{per:g} per 5 of {counted:g} Power"
+                    + (f" ({line:g} {missing3.WARCRY_RAGE_SAID})" if line > 0 and name in warcries else "")
+                    + (f" (Echoing Cry's {-less:g}% less Power: {power:g} -> "
                                                               f"{counted:g})" if less < 0 else "")
                     + ", whole steps (RESEARCH34 R34-2, MEDIUM)"
                     + (f"; row, unrounded: {unrounded:g} a use" if abs(unrounded - amount) > 1e-9 else "")
@@ -18744,9 +18755,12 @@ class Conditions:
         rates = {r.get("index"): r for r in self.build.call("useRates", indices=sorted(set(where.values())))["rates"]} \
             if where else {}
         shares = []
+        from builder.search import missing3
+
         texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]  # (the Glory lines, MECHC13)
         stats = {**stats, "_main_share": self._main_share(),  # (MECHC45: the main skill's hits at its share of the fight)
-                 **boss_in_presence(self.build, texts)}  # (MECHC50: the Presence Glory line)
+                 **boss_in_presence(self.build, texts),  # (MECHC50: the Presence Glory line)
+                 **missing3.glory_warcries(self.build, texts)}  # (MISSING3 U22: Glory when you Warcry)
         # (MECHC55 / MECHC56: models.GLORY_ROWS' note) the build's other skills' hits, by PoB's attack flag (a
         # weapon-granted Quarterstaff Strike has no gem entry) and the Combo builder's Strikes: the one reader every
         # Glory skill's readers share (glory_feed)
@@ -19090,6 +19104,10 @@ class Conditions:
         volley_how = ""
         if EMBER_FUSILLADE in uses and uses[EMBER_FUSILLADE] > 0:  # (MECHC29, K2-11: one Infusion per Fusillade)
             uses[EMBER_FUSILLADE], volley_how = self._fusillades(uses[EMBER_FUSILLADE])
+        from builder.search import missing3
+
+        for shard in set(uses) & set(missing3.SHARDS):  # (MISSING3: one Infusion an impact, not a cast)
+            uses[shard] = missing3.shard_impacts(uses[shard], 1.0, self._skill_duration(shard) or missing3.SHARDS[shard])
         if INCINERATE in uses and uses[INCINERATE] > 0:  # (COV76, R101-78: one consume check a sustain step)
             uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
         if CANDLEMAKER in uses and uses[CANDLEMAKER] > 0:  # (GEMR33: one Infusion an 8 s of channelling)
@@ -20793,7 +20811,10 @@ class Conditions:
             stats["_combo_on_use"] = self._combo_on_use(main_gems)
         if any("Warcry" in (types or ()) for types in gem_types.values()):  # (MECHC43: RAGING_CRY_STAT's note; any
             # Warcry, so a carrier other than Raging Cry counts too: its exclusivity is UNVERIFIED beyond the game files)
-            stats["_raging_cry"] = self._raging_cry(models.power_of(stats))
+            from builder.search import missing3  # (U23: "Warcries grant N Rage per 5 Power" on an item)
+
+            stats["_raging_cry"] = self._raging_cry(models.power_of(stats), missing3.warcry_rage(texts),
+                                                    {n for n, types in gem_types.items() if "Warcry" in (types or ())})
         from builder.search import r10_models10  # (R10 MODEL11: the Rage line's Blades, RAGE_WHILE_BLADE's note)
 
         if any(r10_models10.RAGE_WHILE_BLADE.match(t.strip()) for t in texts):

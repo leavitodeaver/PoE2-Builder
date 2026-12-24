@@ -38406,9 +38406,10 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
     `stats`: for "Glory per second during Life Flasks" (R10 MECHCB1, r10_mechc2.glory_during_life_flask).
     (COV77) `tribute`: PoB's output Tribute, for Vainglorious' "... if you have at least 100 Tribute" (None: not read);
     `overrides`: an expected-mode Timeless jewel's Historic override lines, each at its share (weighted_texts)."""
-    from builder.search import r10_mechc2
+    from builder.search import missing3, r10_mechc2
     out = {"inc": 0.0, "banner_inc": 0.0, "flat": 0.0, "banner_flat": 0.0, "presence": 0.0, "not_consume": 0.0, "retain": 0.0, "refund": 0.0,
-           "mark": 0.0, "hit": 0.0, "hit_each": 0.0, "hit_rate": 0.0, "boosted": 0.0, "kill": 0.0, "unread": []}
+           "mark": 0.0, "hit": 0.0, "hit_each": 0.0, "hit_rate": 0.0, "boosted": 0.0, "kill": 0.0, "warcry": 0.0,
+           "unread": []}
     for raw, weight in weighted_texts(texts, [o for o in overrides or () if GLORY_INC.match(str(o.get("text") or "").strip())]):
         t = raw.strip()
         if m := GLORY_INC.match(t):
@@ -38453,6 +38454,8 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
             out["boosted"] += float(m.group(1))
         elif m := GLORY_KILL.match(t):  # (MECHR34: GLORY_KILL's note)
             out["kill"] += float(m.group(1))
+        elif m := missing3.GLORY_WARCRY.match(t):  # (MISSING3 U22)
+            out["warcry"] += float(m.group(1))
     out["store"], out["store_how"] = r10_mechc2.glory_store([t.strip() for t in texts])  # (R10 MECHCB1: line 625)
     return out
 
@@ -38787,6 +38790,15 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             else:
                 how += (f"; 'Skills gain {lines['boosted']:g} Glory when you use a Boosted Skill': 0 (no Boosted use "
                         f"of the main skill: {b_how})")
+        if lines.get("warcry"):  # (MISSING3 U22: "Skills generate N Glory when you Warcry")
+            from builder.search import missing3
+
+            cry_glory, cry_gains, cry_how = missing3.glory_from_warcries(name, lines["warcry"], stats)
+            glory, gain_events = glory + cry_glory, gain_events + cry_gains
+            if cry_glory > 0:
+                extra.append(cry_how)
+            else:
+                how += f"; {cry_how}"
         sup_kill = number((stats.get(GLORY_KILL_SUPPORTED) or {}).get(name))  # (GEMR34: GLORY_KILL_SUPPORTED's note)
         per_kill = number(lines.get("kill")) + sup_kill
         if per_kill > 0:  # (MECHR34: GLORY_KILL's note)

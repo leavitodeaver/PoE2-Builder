@@ -17722,6 +17722,7 @@ class Assumptions:
             from builder.preview.stealth import ambush_model  # (PREVIEW2, on loan: only with the 1.0 switch on)
 
             build.ambush_share = (0.0, "")  # (MECHR1: ambush_model sets the main skill's Ambush share)
+            build.cloak_guard = None  # (MISSING3 U30: ambush_model sets Cloak of Darkness's Guard an Ambush)
             build.ambush_hit = None  # (MECHR2, AUDIT98 404u NIT: not last pass's on ambush_model's early returns)
             ambush_stats = {**stats, **build.call("stats", fields=["Speed", "HitChance"])}
             if getattr(build, "objective", None) is not None:
@@ -21133,6 +21134,8 @@ class Assumptions:
         gemr5_sr_mods, gemr5_sr_notes = gemr5_sr.see_red(self.build, main)
         mods, notes = mods + gemr5_sr_mods, notes + gemr5_sr_notes
         mods = mods + gemr5_sr.bloodthirst_mods(self.build)  # (R10 GEMR5: Bloodthirst's Rage reaches PoB's damage)
+        from builder.search import missing3  # (U23: "Warcries grant N Rage" on an item: that Rage reaches it too)
+        mods = mods + missing3.warcry_rage_mods(texts, [s.name for s in skills], getattr(self.build.ctx, "gems", None) or {})
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         from builder.search import r10_mechc2  # (R10 MECHCB2 block: Blood Reservoir, 1.0.0 line 749; after the income)
@@ -22691,6 +22694,28 @@ class Assumptions:
                 f"{pct / 100 * es:,.0f} Guard; on full: "
                 "none); the cap 200% of " + ("maximum Energy Shield (its own line)" if on_es else "maximum Life"),
                 True, expiry, share=below))
+        return out + self.stance_and_cloak_guards(groups, main, stats, present, texts, guard_pool, life, expiry)
+
+    def stance_and_cloak_guards(self, groups: list[dict], main: str | None, stats: dict, present: dict, texts: list[str],
+                                guard_pool: float, life: float, expiry: float) -> list[tuple[float, float, dict]]:
+        """(MISSING3 U29, U30) event_guards' rows for Defensive Stance (each entry to Ready Stance with a supported skill, at
+        what the build gets of it: entering_uses) and Cloak of Darkness (each Ambush's Darkness: stealth.ambush_model)."""
+        from types import SimpleNamespace
+
+        from builder.search import missing3, recovery
+
+        out = []
+        for name, level in missing3.defensive_stances(groups, r10_models10.READY_ENTERS):
+            uses, how = entering_uses(self.build, SimpleNamespace(name=main) if main else None, stats, name)
+            amount, seconds, said = missing3.defensive_guard(level, life)
+            out.append(recovery.event_guard(
+                f"{missing3.DEFENSIVE_STANCE} ({name})", amount, uses, seconds, texts, guard_pool,
+                f"{said} each time {name} enters Ready Stance ({how or 'not used'}; an entry while the stance is already up "
+                "taken as one, UNVERIFIED)", True, expiry))
+        cloak = getattr(self.build, "cloak_guard", None)
+        if cloak and "Cloak of Darkness" in present:
+            amount, rate, seconds, how = cloak
+            out.append(recovery.event_guard("Cloak of Darkness", amount, rate, seconds, texts, guard_pool, how, True, expiry))
         return out
 
     def cull_income(self, income, stats: dict, present: dict) -> list[dict]:
@@ -26319,9 +26344,12 @@ class Assumptions:
         return out
 
     def glory_presence(self, texts: list[str]) -> dict:
-        """(MECHC50) conditions.boss_in_presence for models.glory_plan's "in your Presence" Glory line ({} without one)."""
+        """(MECHC50) conditions.boss_in_presence for models.glory_plan's "in your Presence" Glory line ({} without one), and
+        the Warcries' uses for its "when you Warcry" line (MISSING3 U22)."""
+        from builder.search import missing3
+
         try:
-            return conditions_mod.boss_in_presence(self.build, texts)
+            return {**conditions_mod.boss_in_presence(self.build, texts), **missing3.glory_warcries(self.build, texts)}
         except (AttributeError, KeyError, TypeError):  # (a stand-in build in a unit test)
             return {}
 
@@ -30724,6 +30752,38 @@ class Assumptions:
                      + "; on their 2.5 s timer x Short / Long Fuse (an early detonation by Freezing Salvo, Cross Slash, "
                        "Vruun's Aftermath or possibly any Detonator, R75-3 UNVERIFIED, moves the hit earlier, adds none)")
 
+    def shard_fragment_cut(self, group: dict, parent: str, scales: dict, cuts: dict, parts: list[str]) -> None:
+        """(MISSING3; missing3.SHARDS' note, an OVERCOUNT) A Shard of Winter's (Arohongui's Bloodmoon's) "Ice Fragments" in
+        Full DPS held to its impacts that consume a Cold Infusion, one Fragment hit each; into `cuts` / `parts`."""
+        from builder.search import bosses, missing3, r10_patch101
+
+        build = self.build
+        position = next((n for n, x in enumerate(group["skills"], 1) if x["name"] == models.ICE_TIPPED_FRAGMENT
+                         and not x.get("disabled")), 0)
+        child = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), {}) if position else {}
+        dps, speed = number(child.get("TotalDPS")), number(child.get("speed"))
+        if dps <= 0 or speed <= 0:
+            return
+        maker = next(iter(build.call("useRates", indices=[group["index"]], actives=[1])["rates"]), {})
+        used = min(number(scales.get(parent, 1.0)), main_use_cut(build, parent, group["index"]))
+        impacts = missing3.shard_impacts(number(maker.get("speed")), used, number(maker.get("duration")) or missing3.SHARDS[parent])
+        up, _ = models.ailment_up_of(build)
+        infused, how = self.infusion_share("Cold", {f"conditionEnemy{models.DISCHARGE_UPTIMES[k]}": v for k, v in up.items()
+                                                    if k in models.DISCHARGE_UPTIMES}, impacts)
+        sets = build.call("setRates", index=group["index"], active=position).get("sets") or []
+        got = next((s for s in sets if s.get("label") == models.ICE_TIPPED_FRAGMENT), sets[0] if sets else {})
+        fragments, blast = number(got.get("ProjectileCount")) or 5.0, number(got.get("AreaOfEffectRadius")) / 10
+        edge = bosses.hit_radius({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT})[0]
+        land = r10_patch101.scattered_land(group) or missing3.throw(parent)
+        reach = models.fragment_reach(fragments, blast + edge + models.FRAGMENT_AUTO_AIM, 0.0, land=land)
+        keep, hits = models.fragment_child_keep(impacts, infused, reach, speed)
+        if keep < 1:
+            cuts[models.ICE_TIPPED_FRAGMENT] = cuts.get(models.ICE_TIPPED_FRAGMENT, 0.0) + dps * (1 - keep)
+        parts.append(f"{models.ICE_TIPPED_FRAGMENT} from {parent}: PoB's {dps:,.1f} DPS at {speed:.3g} uses/s x {keep:.0%}: "
+                     f"{impacts:.3g} impacts/s x {infused:.0%} consuming a Cold Infusion ({how}) x {reach:.0%} reaching the boss "
+                     f"({fragments:g} fragments thrown {land[0]:g}-{land[1]:g} m from the impact) = {hits:.3g} fragment hits a "
+                     "second, one a group (KeywordPopups IceFragment)")
+
     def child_entry_cuts(self, rated: set | None = None) -> list[dict]:
         """(MECHB45; GEM26's routing, an OVERCOUNT) A Full DPS group's other active skills (the ones its gem grants and
         triggers: Fragments of the Past's and Escape Shot's Ice Fragments) score at PoB's own rate whatever the press
@@ -30746,6 +30806,8 @@ class Assumptions:
         this resolve was lost (POE2T28912: Brambles' own 1.2103 overwritten to 0.453). Now: a PRESS_RATED_CHILDREN child
         whose model already read the part-pressed maker's real uses isn't cut again; any other child a model scaled keeps
         that scale under the cut (entry_bases: model x cut, once each). POE2_COMPOSE_CHILD_CUT=0: before."""
+        from builder.search import missing3
+
         build = self.build
         if getattr(build, "objective", None) is None:
             return []
@@ -30772,6 +30834,9 @@ class Assumptions:
                 keep, why = 0.0, f"{parent} can't be used (PoB marks it disabled: the build's weapon)"
             elif parent in scales and number(scales[parent]) <= 0:
                 keep, why = 0.0, f"{parent} isn't used (press scale 0)"
+            elif parent in missing3.SHARDS:  # (MISSING3: its Ice Fragments need an impact that consumed a Cold Infusion)
+                self.shard_fragment_cut(group, parent, scales, cuts, parts)
+                continue
             elif MAIN_CAP_CHILD_CUT and (searchb33_cap := main_use_cut(build, parent, group["index"])) < 1:
                 # (SEARCHB33, A67-270: MAIN_CAP_CHILD_CUT's note) the capped main's children at the uses its pools pay
                 keep = searchb33_cap

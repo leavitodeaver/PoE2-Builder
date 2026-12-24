@@ -1,0 +1,43 @@
+- id: model-missing3-glory-on-warcry
+  title: 'Glorious Plate (and a Bloodforged line): "Skills generate N Glory when you Warcry"'
+  kind: model
+  model: glory_plan
+  match: '^Skills generate (\(\d+-\d+\)|\d+(?:\.\d+)?) Glory when you Warcry$'
+  stats: [glory_skills_generate_X_glory_when_you_warcry]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U22, an UNDERCOUNT: no reader). Each Glory skill gains N at each Warcry you use: the build's own
+    Warcries at their real rates (their cooldowns, else the search's presses); a triggered one, one that costs Glory and the
+    Glory skill itself left out (the lower reading); no Warcry: 0. Not scaled by increased Glory generation (as the flat
+    lines).
+  sources: ["builder/search/missing3.py (warcry_uses, glory_from_warcries)", "builder/search/models.py (glory_plan)"]
+  status: proposed
+- id: model-missing3-rage-on-warcry
+  title: 'Roaring Talisman: "Warcries grant N Rage per 5 Power of Enemies in range"'
+  kind: model
+  model: _raging_cry
+  match: '^Warcries grant (\(\d+-\d+\)|\d+(?:\.\d+)?) Rage per 5 Power of Enemies in range$'
+  stats: [warcry_grant_X_rage_per_5_power]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U23, an UNDERCOUNT: no reader). Raging Cry's own stat on an item: every Warcry of the build grants
+    N Rage per whole 5 of the Power it counts, on top of a Raging Cry's; at the Warcry's own rate. PoB's CanGainRage is set
+    too, or the Rage held would not reach the damage.
+  sources: ["builder/search/missing3.py (warcry_rage, warcry_rage_mods)", "builder/search/conditions.py (_raging_cry)"]
+  status: proposed
+- id: model-missing3-redbeak-low-life
+  title: 'Redbeak: "You count as on Low Life if you reached Low Life in the past 20 seconds"'
+  kind: model
+  model: low_life_count_as
+  match: '^You count as on Low Life if you reached Low Life in the past \d+(?:\.\d+)? seconds?$'
+  stats: [unique_count_as_low_life_for_X_ms_on_reaching_low_life]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U20, an UNDERCOUNT: no reader). Each skill use whose Life cost takes you to Low Life counts you as
+    there for 20 s more (a flag, not PoB's box: Life isn't really low). A build that never spends Life that low: 0. The
+    boss's hits taking you there aren't counted (named).
+  sources: ["builder/search/missing3.py (low_life_lingers)", "builder/search/poba4.py (low_life_count_as)"]
+  status: proposed

@@ -1,0 +1,184 @@
+"""(MISSING3) The small rows of MISSING_LIST.md nothing read (builder/search/missing3.py): Glory and Rage from Warcries, "counts
+as on Low Life", Guard on Ready Stance and from Darkness. No PoB."""
+from types import SimpleNamespace
+
+import pytest
+
+from builder import ROOT, rules10
+from builder.search import assumptions, conditions, live_stats, missing3 as m3, models, poba4
+
+OLD, NEW = "27491293", "27643583"
+GLORY, RAGE = "Skills generate 4 Glory when you Warcry", "Warcries grant 2 Rage per 5 Power of Enemies in range"
+REDBEAK = "You count as on Low Life if you reached Low Life in the past 20 seconds"
+
+
+@pytest.fixture(autouse=True)
+def on_1_0(monkeypatch):
+    monkeypatch.setattr(rules10, "on", lambda: True)
+
+
+@pytest.fixture(params=[OLD, NEW])
+def export(monkeypatch, request):
+    """Reads each export's own tables in turn (skips where this copy lacks it)."""
+    folder = next((q for q in sorted((ROOT / "data").glob(f"*{request.param}"))
+                   if (q / "tables" / "GrantedEffectStatSets.json").is_file()), None)
+    if folder is None:
+        pytest.skip(f"no export of game {request.param} here")
+    monkeypatch.setattr(live_stats, "_folder", lambda: str(folder))
+    return request.param
+
+
+def group(index, *names, level=20, triggered=(), **more):
+    return {"index": index, "enabled": True, "gems": [{"name": n, "enabled": True, "level": level} for n in names],
+            "skills": [{"name": n, "triggered": n in triggered} for n in names], **more}
+
+
+GEMS = {"Infernal Cry": {"skillTypes": ["Warcry"]}, "Seismic Cry": {"skillTypes": ["Warcry"]},
+        "Ancestral Cry": {"skillTypes": ["Warcry"]}, "Boneshatter": {"skillTypes": ["Attack"]}}
+
+
+def crying(groups, rates):
+    """A stand-in build whose Warcries' groups are used at `rates` {group index: uses a second} (on their cooldowns)."""
+    def call(name, **kw):
+        if name == "groups":
+            return {"groups": groups}
+        if name == "useRates":
+            return {"rates": [{"index": i, "name": "x", "cooldown": 1 / rates[i], "speed": 5.0} for i in kw["indices"]
+                              if rates.get(i)]}
+        raise AssertionError(name)
+    return SimpleNamespace(call=call, ctx=SimpleNamespace(gems=GEMS, all_gems=GEMS), objective=None)
+
+
+# --- "Skills generate N Glory when you Warcry" ---------------------------------------------------------------------------
+def test_warcries_feed_every_glory_skill_at_their_own_rate(monkeypatch):
+    assert models.glory_lines([GLORY])["warcry"] == 4 and models.glory_lines(["+5 to Strength"])["warcry"] == 0
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda r, choices=None: (1 / r["cooldown"], "its cooldown", False))
+    monkeypatch.setattr(models, "press_choices", lambda build: {})
+    groups = [group(1, "Boneshatter"), group(2, "Infernal Cry"), group(3, "Seismic Cry", triggered=("Seismic Cry",)),
+              group(4, "Ancestral Cry"), group(5, "War Banner")]
+    build = crying(groups, {1: 2.0, 2: 0.25, 3: 1.0, 4: 1.0})
+    # the triggered cry isn't used by you, and Ancestral Cry waits on Glory itself
+    assert m3.warcry_uses(build) == {"Infernal Cry": 0.25}
+    assert m3.glory_warcries(build, ["+5 to Strength"]) == {}
+    read = m3.glory_warcries(build, [GLORY])
+    stats = {"Speed": 1.0, "TotalDPS": 100.0, "AverageHit": 100.0}
+    name = next(n for n in models.GLORY_SKILLS if n not in models.GLORY_FROM_LIFE)
+    before, how0 = models.glory_plan([name], stats, None, [], [GLORY])
+    after, how1 = models.glory_plan([name], {**stats, **read}, None, [], [GLORY])
+    assert "when you Warcry': 0 (no Warcry of the build is used)" in how0
+    assert "+1.00/s from your Warcries" in how1 and "Infernal Cry 0.250/s" in how1
+    assert after[name][0] > before.get(name, (0.0, 0))[0]
+
+
+def test_a_warcry_gives_itself_no_glory():
+    stats = {m3.GLORY_WARCRIES: {"Infernal Cry": 0.25}}
+    assert m3.glory_from_warcries("Infernal Cry", 4, stats)[:2] == (0.0, 0.0)
+    assert m3.glory_from_warcries("War Banner", 4, stats)[:2] == (1.0, 0.25)
+
+
+# --- "Warcries grant N Rage per 5 Power of Enemies in range" -------------------------------------------------------------
+def test_every_warcry_grants_the_talismans_rage():
+    skills = [{"name": "Infernal Cry", "supportStats": {conditions.RAGING_CRY_STAT: 4}},
+              {"name": "Seismic Cry", "supportStats": {}}, {"name": "Boneshatter", "supportStats": {}}]
+    build = SimpleNamespace(call=lambda name, **kw: {"skills": skills} if name == "activeSkills" else {"groups": []})
+    me = SimpleNamespace(build=build, _group_uses=lambda groups, names: {"Infernal Cry": 0.125, "Seismic Cry": 0.1},
+                         _chosen_use=lambda name: 0.0)
+    cry = conditions.Conditions._raging_cry
+    assert [c[:3] for c in cry(me, 20.0)] == [("Infernal Cry", 0.125, 16.0)]  # (no such line: as before)
+    line = m3.warcry_rage([RAGE, "+5 to Strength"])
+    assert line == 2
+    both = cry(me, 20.0, line, {"Infernal Cry", "Seismic Cry"})
+    assert [c[:3] for c in both] == [("Infernal Cry", 0.125, 24.0), ("Seismic Cry", 0.1, 8.0)]
+    stats = {"Speed": 2.0, "HitChance": 100, "MaximumRage": 30, "_main_types": set()}
+    held, basis = conditions.rage_held([RAGE], dict(stats, _raging_cry=both[1:]))
+    assert 0 < held <= 8 and "Seismic Cry (8 Rage a use" in basis and "with Raging Cry" not in basis
+
+
+def test_the_talismans_rage_reaches_pobs_damage_only_with_a_warcry():
+    assert m3.warcry_rage_mods([RAGE], ["Boneshatter"], GEMS) == []
+    assert m3.warcry_rage_mods(["+5 to Strength"], ["Infernal Cry"], GEMS) == []
+    (mod,) = m3.warcry_rage_mods([RAGE], ["Boneshatter", "Infernal Cry"], GEMS)
+    assert (mod["name"], mod["type"]) == ("Condition:CanGainRage", "FLAG")
+
+
+# --- Redbeak -------------------------------------------------------------------------------------------------------------
+def test_redbeak_counts_you_as_on_low_life_for_20_seconds_after_you_get_there():
+    # 1000 Life, 700 a use at 0.5 a second, 2000 a second back: really low for a moment of each use
+    stats = {"Life": 1000, "LifeUnreserved": 1000, "LifeCost": 700, "Speed": 0.5, "LifeRegenRecovery": 2000}
+    real = poba4.low_life_share([REDBEAK], stats)[0]
+    share, how = poba4.low_life_count_as([REDBEAK], stats)
+    assert 0 < real < 0.05 and share == 1.0 and "20 s after each time you reach Low Life" in how
+    assert poba4.low_life_count_as([REDBEAK], {**stats, "Speed": 0.01})[0] == pytest.approx(0.2)
+    # never spent that low: 0, and the boss's hits are named
+    assert poba4.low_life_count_as([REDBEAK], {**stats, "LifeCost": 10})[0] == 0.0
+    share, how = m3.low_life_lingers(20, 0.0, "10 Life a use", 0.5)
+    assert share == 0.0 and "the boss's hits taking you there not counted" in how
+    assert poba4.low_life_count_as(["+5 to Strength"], stats)[0] == 0.0
+
+
+# --- Defensive Stance and Cloak of Darkness ------------------------------------------------------------------------------
+def test_each_exports_guard_numbers(export):
+    guard, seconds, how = m3.defensive_guard(20, 3000)
+    assert (guard, seconds) == (250, 4) and "5% of your 3,000 maximum Life plus 100" in how
+    assert m3.defensive_guard(10, 3000)[0] == 200
+    assert m3.cloak_per_darkness(20) == (22, 4) and m3.cloak_per_darkness(8) == (7, 4) and m3.cloak_per_darkness(None) == (10, 4)
+
+
+# --- Shard of Winter's Ice Fragments ----------------------------------------------------------------------------------------
+@pytest.mark.parametrize("infused, press", [(0.0, 1.0), (0.5, 1.0), (1.0, 0.5)])
+@pytest.mark.parametrize("shard", list(m3.SHARDS))
+def test_a_shards_fragments_come_from_the_impacts_that_consume_an_infusion(monkeypatch, shard, infused, press):
+    asked = []
+    rates = {1: {"speed": 2.5, "duration": 1.3, "TotalDPS": 1000.0}, 2: {"speed": 1.2, "TotalDPS": 600.0}}
+
+    def call(name, **kw):
+        if name == "useRates":
+            return {"rates": [rates[kw["actives"][0]]]}
+        if name == "setRates":
+            return {"sets": [{"label": "Ice Fragments", "ProjectileCount": 5, "AreaOfEffectRadius": 18}]}
+        if name == "activeSkills":
+            return {"skills": []}
+        raise AssertionError(name)
+    grp = {"index": 1, "enabled": True, "main": True, "fullDPS": True, "gems": [{"name": shard, "enabled": True}],
+           "skills": [{"name": shard}, {"name": "Ice Fragments"}]}
+    hook = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    hook.build = SimpleNamespace(call=call, groups=lambda: [grp], ctx=SimpleNamespace(request=None), ward_sustain=None,
+                                 objective=SimpleNamespace(press_scales={shard: press} if press < 1 else {}, entry_scales={}))
+    monkeypatch.setattr(assumptions, "main_use_cut", lambda *a, **k: 1.0)
+    monkeypatch.setattr(models, "ailment_up_of", lambda build: ({"Freeze": 0.1}, ""))
+    monkeypatch.setattr(assumptions.Assumptions, "infusion_share",
+                        lambda self, element, ailments, casts=None: asked.append((element, casts)) or (infused, "test"))
+    cuts = {}
+    monkeypatch.setattr(assumptions.Assumptions, "cut_entries", lambda self, c, side=False: cuts.update(c))
+    hook.child_entry_cuts()
+    impacts = press / (1 / 2.5 + 1.3)
+    assert asked == [("Cold", pytest.approx(impacts))]
+    # PoB's 600 DPS at 1.2 a second: 500 a hit, one hit for each infused impact that reaches the boss
+    left = 600 - cuts["Ice Fragments"]
+    assert left <= 500 * impacts * infused + 1e-6 and (left > 0.7 * 500 * impacts * infused or infused == 0)
+
+
+def rows(groups, present, monkeypatch, entries=0.5, cloak=None, main="Boneshatter"):
+    monkeypatch.setattr(assumptions, "entering_uses", lambda build, main, stats, name: (entries, f"{entries} a second"))
+    hook = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    hook.build = SimpleNamespace(call=lambda name, **kw: {}, groups=lambda: groups, equipped={}, cloak_guard=cloak)
+    return {row["label"].split(" (")[0]: (g, up, row) for g, up, row in
+            hook.event_guards([], {"Life": 3000.0}, main, present, None)}
+
+
+def test_defensive_stance_gives_guard_at_each_entry_to_ready_stance(monkeypatch):
+    groups = [group(1, "Boneshatter", main=True), group(2, "Sand Scour", m3.DEFENSIVE_STANCE)]
+    guard, up, row = rows(groups, {}, monkeypatch, entries=0.1)["Guard from Defensive Stance"]
+    assert guard == 250 and up == pytest.approx(0.4) and "Sand Scour enters Ready Stance" in row["basis"]
+    assert rows(groups, {}, monkeypatch, entries=0.0)["Guard from Defensive Stance"][1] == 0.0
+    # on a skill that never enters the stance, or on none: no row
+    assert rows([group(1, "Boneshatter", m3.DEFENSIVE_STANCE, main=True)], {}, monkeypatch) == {}
+    assert rows([group(1, "Boneshatter", main=True), group(2, "Sand Scour")], {}, monkeypatch) == {}
+
+
+def test_cloak_of_darknesss_guard_joins_the_builds_other_guards(monkeypatch):
+    present = {"Cloak of Darkness": {}}
+    guard, up, row = rows([], present, monkeypatch, cloak=(440.0, 1 / 8, 4.0, "22 Guard a Darkness"))["Guard from Cloak of Darkness"]
+    assert guard == 440 and up == pytest.approx(0.5) and "22 Guard a Darkness" in row["basis"]
+    assert rows([], present, monkeypatch) == {}  # (no Ambush in this build)
+    assert rows([], {}, monkeypatch, cloak=(440.0, 1 / 8, 4.0, "x")) == {}  # (the buff gone since)
