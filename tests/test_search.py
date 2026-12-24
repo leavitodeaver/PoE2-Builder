@@ -557,10 +557,14 @@ def test_clearing_counts_damage_that_needs_enemies_to_die():
         {"name": "Spark", "dps": 60000, "count": 1},
     ]}
     assert objectives["boss"].dps(stats) == pytest.approx(60000)
-    assert objectives["mapping"].clear(stats)["damage"] == pytest.approx(1000000)
+    # (MISSING6) through our own model, at the packs' kills (LedgerAddedDPS), never PoB's entry beside it
+    assert objectives["mapping"].clear(stats)["damage"] == pytest.approx(60000)
+    assert objectives["mapping"].clear({**stats, "LedgerAddedDPS": 940000})["damage"] == pytest.approx(1000000)
     # Neither half of balanced can be traded down to nothing: all damage needing enemies to die is
-    # worth a lot when mapping, nothing in balanced (no boss damage at all)
+    # worth a lot when mapping (a clear-only source), nothing in balanced (no boss damage at all)
     explosions = {**stats, "SkillDPS": [{"name": "Fiery Death", "dps": 1000000, "count": 1}]}
+    for goal in ("mapping", "balanced"):
+        objectives[goal].set_clear_added({"explosions": 1000000})
     assert objectives["mapping"].value(explosions) > 0 and objectives["balanced"].value(explosions) == 0.0
 
 

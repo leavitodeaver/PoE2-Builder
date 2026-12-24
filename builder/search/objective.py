@@ -22,6 +22,7 @@ import os
 import re
 from collections.abc import Callable
 
+from builder import rules10
 from builder.request.schema import DefenceStyle, Objective as Goal
 from builder.search import advice, boss_hits, flasks, involvement, recovery
 from builder.search import recovery as recovery_module  # (boss_recovery has a local named recovery)
@@ -1547,7 +1548,10 @@ class Objective:
             fields.add("MovementSpeedMod")  # (with_movement)
         self._fields = sorted(fields | {p.stat for p in self.penalties}
                               - {"BossRecoveryPercent", "LifePlusEnergyShield", "MovementSpeedIncrease"})
-        self.on_death = {name for name, gem in ctx.gems.items() if ON_DEATH.search(gem.get("description") or "")}
+        # (MISSING6, U85; an UNDERCOUNT to 0) a skill that keeps minions fights all the time; only its minions burst when they
+        # die: Werewolf Pack ("Werewolves explode dealing Cold Damage on death") lost its wolves' whole damage on a boss
+        self.on_death = {name for name, gem in ctx.gems.items() if ON_DEATH.search(gem.get("description") or "")
+                         and not {"CreatesMinion", "CreatesCompanion", "Companion"} & set(gem.get("skillTypes") or [])}
         # Points over the budget a screen may use without the hard deficit (Jewels.unlock_round: a socket's path is
         # opened past a full tree to price what it unlocks; the real trial frees the points first). 0 otherwise
         self.points_slack = 0.0
@@ -1732,8 +1736,8 @@ class Objective:
         return own * (up(share) + back - up(1.0))
 
     def clear_damage(self, stats: dict) -> float:
-        """Damage per target while clearing: like boss DPS, but on-death effects count (clearing
-        kills enemies, which is what sets them off). (R10 MAP4; the manager 13 Dec 08:13, AUDIT92 A67-261's older gap)
+        """Damage per target while clearing: like boss DPS, and what a death sets off counts, through our models at the
+        packs' kills (MISSING6: PoB's own on-death entries are out, as in dps()). (R10 MAP4; the manager 13 Dec 08:13, AUDIT92 A67-261's older gap)
         With dps()'s added sources (models' damage computed outside PoB, LedgerAddedDPS), its part-time effects' uptime_factor and its Low Life weight (life_factor: on a mapping request
         each map monster's own Low Life, inner.low_life_share), and the map Rares' credit.
         (MECHR67, FRESHFIX1 D42; an OVERCOUNT) And with the time the side skills' presses take off the main skill, as
@@ -1749,6 +1753,12 @@ class Objective:
             full = number(stats.get("FullDPS"))
             if full > 0:
                 busy = main_dps(stats) * Objective.busy(self) if CLEAR_PRESS_TIME else 0.0
+                # (MISSING6, U85; an OVERCOUNT) PoB's own on-death entries out here too: Fiery Death's is our model's now
+                # (assumptions.fiery_death, in the added sources, at the packs' kills), so a map counted it twice; Blood
+                # Boil's and Bursting Plague's bursts are models as well; Infernal Cry's Combust is an entry of its own
+                # name, cut to the kills that feed it (kept)
+                if rules10.on() and getattr(self, "on_death", None):
+                    busy += Objective.excluded(self, stats)[0]
                 return (no_residue(full + self.rescaled(stats) - busy, full) + added) * scale
         share = Objective.main_time(self) if CLEAR_PRESS_TIME else 1.0
         if CLEAR_PRESS_TIME and MAIN_DOT_TIME and getattr(self, "main_dot_reach", None) is not None:  # (as dps())

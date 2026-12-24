@@ -1,0 +1,33 @@
+- id: model-missing6-contagion-spread
+  title: "Contagion passes from a dying enemy to those beside it, 100% more damage a spread (up to 300%)"
+  kind: model
+  model: on_packs
+  match: '^$'
+  stats: ["contagion_spread_magnitude_+%_final", "contagion_maximum_spread_magnitude_+%_final", "skill_spreads_each_poison_X_times_across_available_targets_when_spreading_poisons"]
+  skill: [Contagion]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U85, an UNDERCOUNT). PoB scores Contagion on its one target. For the clear score its own pack is played death by
+    death over ten fixed layouts (missing6.pack_seconds): each death gives Contagion, with the main skill's own Chaos debuff
+    (Essence Drain, Soulrend) and its Poisons, to the monsters within the build's own radius. The shorter fight is handed back as
+    more of the pack reached, then as clear-only damage; never as boss DPS. With a boss's adds: one spread onto the boss for each
+    add that dies within reach, less the casts. LOW: the pack's spacing (8 monsters in 4 m, the clear score's own), a recast not
+    replacing a stronger Contagion. Not counted: the Curses it spreads, spreading from a corpse, adds dying one after another.
+  sources: ["builder/search/missing6.py (pack_seconds, contagion_facts, on_packs, beside_a_boss)", "ContagionPlayer, games 27491293 and 27643583", "1.0.0 patch notes line 981"]
+  status: proposed
+- id: model-missing6-blood-boil
+  title: "Blood Boil: boils on every monster in your Presence, 15% more Damage against them, and Corrupted Blood when they die"
+  kind: model
+  model: on_packs
+  match: '^$'
+  stats: ["blood_boil_%_health_as_corrupted_blood", "blood_boil_phys_damage_per_minute_%_corrupted_blood", "ascendancy_ritualist_damage_+%_final_vs_enemies_affected_by_blood_boil"]
+  skill: [Blood Boil]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U85, an UNDERCOUNT). 0 on a Unique boss stays (it never gets a boil). For the clear score the pack is played death by
+    death: a boil each 1.525 to 2 s by level, the passive's 15% more Damage on what carries one, and 2% of the slain's Life as
+    Corrupted Blood a boil on what stands within 1.5 m. With a boss's adds: the bursts that reach the boss, by how long an add
+    lives under the build's damage. LOW: every monster of the pack taken as inside your Presence.
+    The interval's stat stays with model-read-cov68-blood-boil-interval, the area a boil with model-ramp13-on-death-stats.
+  sources: ["builder/search/missing6.py (boil_facts, on_packs, beside_a_boss)", "BloodBoilPlayer and AscendancyHuntress3Notable6, games 27491293 and 27643583", "1.0.0 patch notes line 748", "KeywordPopups CorruptedBlood"]
+  status: proposed

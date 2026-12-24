@@ -395,6 +395,12 @@ def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
             share = min(1.0, use[0] * use[1])
             mods = mods + [{**models.raw_mod("DPS", "MORE", -100.0 * share, main.name),
                             models.PLAYER_TIME_KEY: "Bloodstalker's casts"}]
+            from builder.search import missing4  # (MISSING4: 15% of maximum Life a slain Prey)
+
+            m4_rate, m4_how = deaths_dagger_rate(use[0], (getattr(build, "kills", None) or (0.0,))[0])
+            m4_mods, m4_notes = missing4.prey_life(
+                models.number(build.call("stats", fields=["Life"]).get("Life")), m4_rate, m4_how)
+            mods, notes = mods + m4_mods, notes + m4_notes
         notes.append({"label": f"Death's Dagger (Bloodstalker){ASTERISK}", "value": 0, "confidence": "MEDIUM",
                       "basis": ("Triggered when your Prey is slain: with a lone boss the boss is the Prey, so nothing "
                                 f"before the kill: 0. Its card at level 1 ({DEATHS_DAGGER_L1:.0%} Attack Damage; can't be "

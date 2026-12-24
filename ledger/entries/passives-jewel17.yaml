@@ -87,7 +87,7 @@
   status: proposed
 
 - id: no-effect-jewel17-rupture-cursed-kill-explosions
-  title: "Rupture the Soul / Rupture the Flesh (cursed kills explode for a quarter of their Life): at most 1.9 DPS on any preset (the King's totems), so no build moves"
+  title: "Rupture the Soul / Rupture the Flesh (cursed kills explode for a quarter of their Life): at most 1.9 DPS on any boss preset (the King's totems); on a map counted by model-missing4-rupture-on-maps"
   kind: pob_gap
   match: '(?i)^Cursed (?:Enemies|Targets) killed by you, or by Allies in your Presence, have a (\(\d+-\d+\)|\d+)% chance to explode, dealing a quarter of their maximum Life as (Chaos|Physical) damage$'
   replace: []

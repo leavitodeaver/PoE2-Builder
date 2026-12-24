@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
+from builder.search import missing4  # (MISSING4: Pinned, Armour Breaker's 1.0 quality)
 from builder.search import r10_gem13  # (R10 GEM13: Meginord's Pride's Sundered Armour on Hit)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
@@ -1185,7 +1186,12 @@ def kill_events(when: str, stats: dict, twice: bool = True) -> tuple[float, str]
     if not kills:
         return 0.0, "on kill: the build's kills weren't read (0)"
     enemies, total, how = kills
-    if re.search(r"\brare\b|\bunique\b", when):
+    if re.search(r"\brare\b", when) and (m4_map := stats.get("_m4_map")):  # (MISSING4: missing4.MAP_KEY, a map's Rares)
+        enemies = total = enemies * m4_map["rare"]
+        how = f"the Rares of your map packs ({m4_map['rare']:.0%} of the monsters, LOW), of {how}"
+    elif re.search(r"\brare\b|\bunique\b", when):
+        if stats.get("_m4_map"):
+            return 0.0, "on killing a Unique enemy: 0 (a map's packs hold none; the map's own boss isn't modelled)"
         return 0.0, ("on killing a Rare or Unique enemy: 0 (the boss's death ends the fight; its adds taken as Normal, "
                      "ASSUMED MEDIUM: no rarity stat on their summon skills, RESEARCH26 R26-55; your minions aren't "
                      "enemies)")
@@ -2045,6 +2051,13 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         rate = min(crits + side_crits, marks)
         from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 898, 3 Frenzy Charges a consume on a Unique)
         each = r10_mechc2.mark_consume_count() if "frenzy" in full else 1.0
+        if (m4_map := stats.get("_mark_map")) is not None:  # (MISSING4 U18, an OVERCOUNT on maps: 3, as on the boss)
+            rate = min(rate, m4_map[1])
+            each = m4_map[0] if "frenzy" in full and each != 1.0 else each
+            return chance * rate * each, (f"{chance:.0%} x {rate:.3f}/s: each Mark Activated by a crit and re-applied "
+                                          f"({marks:.3f} Mark uses/s), at most one a monster you kill, x {each:.2f} Frenzy "
+                                          "Charges a consume on a map (1 on a Normal or Magic monster, 2 on a Rare: 1.0.0 "
+                                          "line 898)")
         return chance * rate * each, (f"{chance:.0%} x {rate:.3f}/s: each Mark Activated by a crit (the main skill's "
                                       f"{crits:.2f} crits/s + the other groups' {side_crits:.2f}) and re-applied "
                                       f"({marks:.3f} Mark uses/s: its group's rate, else the chosen press rate, else 0)"
@@ -14667,6 +14680,11 @@ def _enemy_isolated(lines: list[str], stats: dict) -> tuple[object, str]:
     """The Isolated box: the share of the fight the boss has no add near it (MECH81, MD-2)."""
     if VORANAS_SIEGE not in (stats.get("_gem_names") or ()):
         return 0.0, ""
+    if m4_map := stats.get("_m4_map"):  # (MISSING4, an OVERCOUNT before: the boss's 100% stood on a map)
+        share = missing4.alone_share(m4_map["size"], m4_map["targets"])
+        return _box(share, f"Isolated {share:.0%} of a map's fighting (KeywordPopups: no ally within {ISOLATED_RADIUS:g} m; "
+                           f"Vorana's Siege's more Hit damage): a pack of {m4_map['size']:.1f} stands together, your uses reach "
+                           f"{m4_map['targets']:.1f} of it, so only its last monster is alone (LOW)")
     boss = bosses.of(stats)
     adds = min(1.0, sum(k.share for k in boss.kills))
     share = 1.0 - adds
@@ -20519,6 +20537,8 @@ class Conditions:
             marks = {n for n, types in gem_types.items() if "Mark" in types}
             uses = self._group_uses(self.build.call("groups")["groups"], marks) if marks else {}
             stats["_mark_uses"] = sum(uses.get(n, self._chosen_use(n)) for n in marks)
+            if (m4_field := missing4.mark_adds(self.build, stats)).get("map"):  # (U18: a map's monsters aren't Uniques)
+                stats["_mark_map"] = missing4.map_mark_charges(m4_field)
         if self.main_skill in RAGE_PER_SECOND:  # (MECHC58: the channel's free start, CHANNEL_FREE_STAT's note)
             own = main_entry(self.build, self.main_skill, self.build.call(  # (MECHR46: the main's own copy)
                 "activeSkills", levelStats=[self.main_skill])["skills"]).get("levelStats") or {}
@@ -20599,6 +20619,8 @@ class Conditions:
                                                 mysticism=any(m in gem_types for m in MYSTICISM))
         if any(HAVE_ES_LINE.search(t) for t in texts):  # (POBAFIX3, rank 791: recovery.have_es_share)
             stats["_have_es"] = self._full_life(es=True, have=True)
+        if m4_map := missing4.map_facts(self.build):  # (MISSING4: the packs, for the readers written for a boss alone)
+            stats[missing4.MAP_KEY] = m4_map
         if any(KILL_LINE.search(t) for t in texts):  # (MECHC9, A23-4: on-kill lines at the build's kills)
             stats["_kills"] = self._kills()
             stats[KILL_TWICE_KEY] = self._kill_twice(texts)  # (MECHC97: Tear / Killjoy, KILL_TWICE_KEY's note)
@@ -20916,6 +20938,13 @@ class Conditions:
             raw = self.build.call("activeSkills", supportStats=[PIN_MORE_STAT])
             main = main_entry(self.build, self.main_skill, raw["skills"])
             stats["_pin_more"] = number((main.get("supportStats") or {}).get(PIN_MORE_STAT))
+        if rules10.on() and (self.main_skill == missing4.BREAKER or missing4.PINNED_SUPPORT in main_gems):  # (MISSING4)
+            raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[missing4.PINNED_STAT])
+            main = main_entry(self.build, self.main_skill, raw["skills"])
+            stats["_pin_more"] = missing4.both_more(number(stats.get("_pin_more")), number(
+                (main.get("supportStats") or {}).get(missing4.PINNED_STAT)))
+            stats["_break_more"] = missing4.both_more(number(stats.get("_break_more")), number(
+                (main.get("levelStats") or {}).get(missing4.BREAKER_STAT)))
         # Shocked Ground (shocked_ground): the main skill's own, the Shocking Leap support on it, and the lines
         if self.main_skill in SHOCKED_GROUND_SKILLS or SHOCKED_GROUND_SUPPORT in main_gems:
             raw = self.build.call("activeSkills", levelStats=[self.main_skill],

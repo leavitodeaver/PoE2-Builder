@@ -61,6 +61,23 @@ local function statMap10(mod, flag, skill)
 		["support_innervate_chance_to_shock_+%_final"] = {
 			mod("EnemyShockChance", "MORE", nil),
 		},
+		-- (MISSING4; an UNDERCOUNT, up to x2 on its Poison) Viper Strike, "Targets can be affected by +1 Poison from this Skill
+		-- at the same time while you are Dual Wielding" (number_of_additional_poison_stacks_while_dual_wielding 1). PoB maps
+		-- Escalating Poison's number_of_additional_poison_stacks to these two; this one is mapped nowhere, so its second
+		-- Poison was never counted.
+		["number_of_additional_poison_stacks_while_dual_wielding"] = {
+			mod("PoisonStacks", "BASE", nil, 0, 0, { type = "Condition", var = "DualWielding" }),
+			mod("PoisonCanStack", "FLAG", true, 0, 0, { type = "Condition", var = "DualWielding" }),
+		},
+		-- (MISSING4; an UNDERCOUNT, up to x1.3 on the disks) the Sandstorm support, "Sand Disks created by Supported Skills Gain
+		-- 30% of damage as extra Lightning damage". Every Sand Disk part of a skill carries is_sand_disk_stat_set (12 player
+		-- skills on 27643583) and no other part does, so the mark switches the gain on for that part only.
+		["is_sand_disk_stat_set"] = {
+			mod("Condition:SandDiskSet", "FLAG", true),
+		},
+		["sand_disk_non_skill_physical_damage_%_to_gain_as_lightning"] = {
+			mod("DamageGainAsLightning", "BASE", nil, 0, 0, { type = "Condition", var = "SandDiskSet" }),
+		},
 	}
 end
 

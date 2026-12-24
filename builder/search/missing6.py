@@ -1,0 +1,428 @@
+"""(MISSING6, 24 Dec 2026) The open rows of scratch/manager/MISSING_LIST.md that only pay when something else dies or stands
+beside the target: on a boss's adds and in map packs. THE USER, 24 Dec: "some bosses spawn adds ... having more marks would
+help with mapping"; "don't ignore anything". Every number is the game's own, named by its stat id and read from the newest
+export (live_stats); the typed value beside it is game 27491293's (1.0.0), the same on 27643583 (1.0.1) unless said.
+
+U85: what a skill does when an enemy dies (Contagion's spread, Blood Boil's boils)."""
+
+from __future__ import annotations
+
+import functools
+import math
+import random
+import re
+from typing import Any
+
+from builder import rules10
+from builder.search import live_stats
+
+# --- A pack's fight, monster by monster (what a death does to the monsters beside it) --------------------------------------
+# The clear score (objective.clear_estimate) knows one damage a target and how many of the pack one use reaches. A Contagion
+# that jumps from monster to monster, or a boil that bursts on a death, is neither: each death changes what the others take.
+# pack_seconds plays the score's OWN pack (PACK_SIZE monsters in a circle of PACK_RADIUS, five Normal, two Magic at x2 and one
+# Rare at x5 Life: MONSTER_LIFE's note) death by death over fixed layouts, and pack_credit turns the shorter fight back into
+# what the score reads: more of the pack reached (as conditional chains are, build.cond_chains), then damage
+# (objective.CLEAR_ADDED_NOTE). Nothing here reaches a boss's DPS.
+LAYOUTS = 10  # fixed positions (seeded), averaged: the same build always reads the same
+PACK_LIVES = (1.0,) * 5 + (2.0,) * 2 + (5.0,)  # (objective.MONSTER_LIFE's note; its mean is 1.75)
+SPAN_CAP = 0.95  # the most of the pack a spread may count as reached (the score's curve never gets to all of it)
+EVENTS = 400
+
+
+@functools.lru_cache(maxsize=4)
+def _layouts(radius: float) -> tuple:
+    """LAYOUTS packs: each monster's neighbours as (distance, index), nearest first; positions even over the circle."""
+    out = []
+    for seed in range(LAYOUTS):
+        rnd = random.Random(1000 + seed)
+        spots = []
+        for _ in PACK_LIVES:
+            r, a = radius * math.sqrt(rnd.random()), 2 * math.pi * rnd.random()
+            spots.append((r * math.cos(a), r * math.sin(a)))
+        out.append(tuple(tuple(sorted((math.dist(p, q), j) for j, q in enumerate(spots) if j != i))
+                         for i, p in enumerate(spots)))
+    return tuple(out)
+
+
+def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: float, spread: tuple, boil: tuple,
+               again: bool = True) -> float:
+    """Seconds one pack takes. `spread` (Contagion): (its DPS, s it lasts, radius m, more a spread, the most, s its cast
+    takes, the main's own Chaos debuff's DPS and s, the main's Poison DPS and s, enemies a Poison spreads to); () without.
+    `boil` (Blood Boil): (s between boils, more damage on a carrier, corrupted blood a boil as a share of the slain's Life,
+    radius m, more area a boil, share of the Corrupted Blood dealt a boil); () without. `damage` 0: Contagion is the main. `again`: Contagion is cast
+    anew each time no monster carries one, not only on the pack's first."""
+    full = [life * x for x in PACK_LIVES]
+    left, n = list(full), len(full)
+    alive = set(range(n))
+    times, ends, debuff, venom, venom_end = [0] * n, [0.0] * n, [0.0] * n, [0.0] * n, [0.0] * n
+    boils, blood = [0] * n, [0.0] * n
+    dps, lasts, reach, each, most, cast, own, own_s, poison, poison_s, copies = spread or (0.0,) * 11
+    gap, carrier, share, burst, wider, seep = boil or (0.0,) * 6
+    t, start, batch = 0.0, math.inf, set()
+    throw = (1.0 / uses if damage <= 0 else math.inf) if dps > 0 else math.inf
+    pulse, first, thrown = (gap / 2 if gap > 0 else math.inf), -1, False
+
+    def weak(i: int) -> tuple:  # the weakest monster; with Contagion, of those the one with the most monsters in its reach
+        return (round(left[i] / life, 3), -sum(1 for metres, j in near[i] if metres <= reach and j in alive), i)
+
+    for _ in range(EVENTS):
+        if not alive:
+            break
+        batch &= alive
+        if damage > 0 and not batch:  # the main turns to the weakest monster and what stands nearest it
+            first = min(alive, key=weak)
+            batch = {first, *[j for _, j in near[first] if j in alive][: targets - 1]}
+            start = t + 1.0 / uses
+            if dps > 0 and (again or not thrown) and not any(times[i] for i in alive):  # Contagion on it first
+                throw, start, thrown = t + cast, start + cast, True
+        rate = []
+        for i in range(n):
+            if i not in alive:
+                rate.append(0.0)
+                continue
+            r = damage if i in batch and t >= start - 1e-9 else 0.0
+            if own > 0 and r <= 0 and debuff[i] > t + 1e-9:
+                r += own
+            if venom_end[i] > t + 1e-9:
+                r += venom[i]
+            if times[i]:
+                r += dps * (1 + min(each * (times[i] - 1), most))
+            if boils[i]:
+                r = r * (1 + carrier) + (blood[i] * seep / gap if gap > 0 else 0.0)
+            rate.append(r)
+        step = min(throw, pulse, start if start > t + 1e-9 else math.inf) - t
+        for i in alive:
+            if rate[i] > 0:
+                step = min(step, blood[i] / rate[i] if blood[i] > 1e-6 else left[i] / rate[i],
+                           left[i] / (2 * rate[i]) if blood[i] > 1e-6 else math.inf)
+            for end in (ends[i] if times[i] else 0.0, debuff[i], venom_end[i]):
+                if end > t + 1e-9:
+                    step = min(step, end - t)
+        if step == math.inf:
+            return math.inf
+        step = max(step, 0.0)
+        t += step
+        dead = []
+        for i in sorted(alive):
+            lost = rate[i] * step
+            if blood[i] > 1e-6:
+                left[i] -= 2 * lost
+                blood[i] = max(blood[i] - lost, 0.0)
+            else:
+                left[i] -= lost
+            if left[i] <= 1e-6 * full[i]:
+                dead.append(i)
+        alive.difference_update(dead)
+        for i in dead:
+            for metres, j in near[i]:
+                if j not in alive:
+                    continue
+                if times[i] and metres <= reach:
+                    times[j], ends[j] = max(times[j], times[i] + 1), t + lasts
+                    if own > 0 and (i in batch or debuff[i] > t - step):
+                        debuff[j] = t + own_s
+                if boils[i] and metres <= burst * math.sqrt(1 + wider * boils[i]):
+                    blood[j] = min(blood[j] + share * boils[i] * full[i], full[j] / 2)
+            if times[i] and poison > 0 and i in batch and t > start:
+                held = poison * min((t - start) / poison_s, 1.0) if poison_s > 0 else poison
+                for j in [j for metres, j in near[i] if j in alive and metres <= reach][: int(copies)]:
+                    venom[j], venom_end[j] = max(held, venom[j] if venom_end[j] > t else 0.0), t + poison_s
+        for i in alive:
+            if times[i] and ends[i] <= t + 1e-9:
+                if damage > 0 and i == first:
+                    ends[i] = t + lasts  # (you cast it again on the one you are fighting)
+                else:
+                    times[i] = 0
+        if throw <= t + 1e-9:
+            bare = [i for i in alive if not times[i]]
+            if damage > 0:
+                bare, throw = [first] if first in bare else [], math.inf
+            else:
+                throw = t + 1.0 / uses
+            if bare:
+                hit = min(bare, key=weak)
+                times[hit], ends[hit] = 1, t + lasts
+        if pulse <= t + 1e-9:
+            pulse = t + gap
+            for i in alive:
+                boils[i] += 1
+    return t
+
+
+@functools.lru_cache(maxsize=512)
+def _pack_seconds(life: float, radius: float, damage: float, targets: float, uses: float, spread: tuple, boil: tuple) -> float:
+    low = int(math.floor(targets))
+    part = targets - low
+
+    def mean(with_it: tuple, again: bool) -> float:
+        total = 0.0
+        for near in _layouts(radius):
+            total += (1 - part) * _one_fight(near, life, damage, max(low, 1), uses, with_it, boil, again)
+            if part > 1e-6:
+                total += part * _one_fight(near, life, damage, low + 1, uses, with_it, boil, again)
+        return total / LAYOUTS
+
+    if not spread or damage <= 0:
+        return mean(spread, True)
+    return min(mean(spread, True), mean(spread, False), mean((), True))  # (you cast it as often as pays: anew, once, never)
+
+
+def pack_seconds(life: float, radius: float, damage: float, targets: float, uses: float, spread: tuple = (),
+                 boil: tuple = ()) -> float:
+    """Seconds a pack takes on average (see above): `life` a Normal monster's, `radius` the pack's in metres, `damage` the
+    main's to each of the `targets` one use reaches, `uses` a second. Inputs held to 3 figures, so near builds share it."""
+    def short(x):
+        return tuple(map(short, x)) if isinstance(x, tuple) else float(f"{x:.3g}") if math.isfinite(x) else x
+    return _pack_seconds(short(life), short(radius), short(max(damage, 0.0)), round(min(max(targets, 1.0), 8.0), 1),
+                         short(max(uses, 1e-3)), short(spread), short(boil))
+
+
+def pack_credit(seconds: float, damage: float, targets: float, uses: float, reach: bool, room: float = 1.0
+                ) -> tuple[float, float, float]:
+    """(chains to add to the main's, damage a target to add, targets then) that make the clear score's own fight,
+    PACK_SIZE / targets x (MONSTER_LIFE / damage + 1 / uses), last `seconds`. `reach`: the pack is reached first (a spread),
+    damage makes up the rest; `room` = projectiles x area, what one more chain is worth. (0, 0, targets) when the score's
+    fight is that short already."""
+    from builder.search import objective
+
+    size, life = objective.PACK_SIZE, objective.MONSTER_LIFE
+    if seconds <= 0 or damage <= 0 or uses <= 0:
+        return 0.0, 0.0, targets
+    now = size / targets * (life / damage + 1 / uses)
+    if seconds >= now * (1 - 1e-6):
+        return 0.0, 0.0, targets
+    chains, got = 0.0, targets
+    span = size - 1
+    if reach and room > 0:
+        got = min(targets * now / seconds, 1 + span * SPAN_CAP)
+        if got > targets:
+            need = -span * (math.log1p(-(got - 1) / span) - math.log1p(-min((targets - 1) / span, SPAN_CAP)))
+            chains = max(need, 0.0) / room
+        got = max(got, targets)
+    left = max(seconds * got / size - 1 / uses, 0.1 / uses)  # what each batch may take to die (at least a tenth of a use)
+    more = life / left - damage
+    return chains, max(more, 0.0), got
+
+
+# --- U85: Contagion (an UNDERCOUNT on a map, and beside a boss's adds) -------------------------------------------------------
+# ContagionPlayer: "If the enemy dies while affected by Contagion, it spreads itself, Curses, and other Chaos damage over time
+# Debuffs on the target to nearby enemies. Each Poison Spread this way is Spread to a fixed number of targets in range";
+# contagion_spread_magnitude_+%_final 100 ("More Damage per spread"), contagion_maximum_spread_magnitude_+%_final 300,
+# base_skill_effect_duration 5000, radius 1.7 m. Poisons: "to one enemy in range" each (1.0.0 line 981); from 1.0.1 on
+# skill_spreads_each_poison_X_times_across_available_targets_when_spreading_poisons 3 to 5 by level (1.0.0's files lack it).
+# PoB scores its damage on its one target and no spread, and models.death_spread_notes said "0 on a lone boss" on a map too.
+# (checked: git grep on both stat ids and the name over builder, engine, ledger at missing-4 9a0c3404f, missing-1 to -3 and
+# items-30: two rows that say "not added"; PoB act_int.lua has no statMap for them; poe2db not read.)
+# Main's own Chaos debuff that spreads with it: Essence Drain and Soulrend (the enemy carries it). Profane Ritual's sits on the
+# ground round a corpse, so it isn't spread (MEDIUM). What a recast on a carrier of a stronger one does isn't known: the
+# stronger stays (LOW). Curses spread too: not counted (an UNDERCOUNT for a Curse that doesn't reach the pack).
+CONTAGION, CONTAGION_SET, CONTAGION_ENTRY = "Contagion", "ContagionPlayer", "model-missing6-contagion-spread"
+SPREAD_EACH, SPREAD_MOST, SPREAD_SECONDS, SPREAD_RADIUS, SPREAD_POISONS = 100.0, 300.0, 5.0, 1.7, 1.0
+CARRIED = ("Essence Drain", "Soulrend")
+# --- U85: Blood Boil (Ritualist's Corrupted Lifeforce; an UNDERCOUNT on a map, and beside a boss's adds) ---------------------
+# BloodBoilPlayer: a boil on each non-Unique enemy in your Presence every 2 to 1.525 s (level 1 to 20). On its death each boil
+# inflicts Corrupted Blood equal to 2% of its Life on the enemies within 1.5 m (20% more area a boil); each boil applied deals
+# 20% a minute of the Corrupted Blood held, over 1 s. The passive itself: 15% more Damage against Enemies affected by Blood
+# Boils, which the ledger (no-effect-blood-boils) reads as 0 because a boss is Unique: a map's monsters aren't. Corrupted
+# Blood (KeywordPopups): doubles the Life lost until it is used up, at most half the victim's Life.
+BOIL, BOIL_SET, BOIL_ENTRY = "Blood Boil", "BloodBoilPlayer", "model-missing6-blood-boil"
+BOIL_EVERY, BOIL_LIFE, BOIL_RADIUS, BOIL_AREA, BOIL_SEEP = 1525.0, 2.0, 15.0, 20.0, 20.0
+BOIL_LINE = re.compile(r"^(\d+(?:\.\d+)?)% more Damage against (?:Enemies|Targets) affected by Blood Boils$", re.I)
+
+
+def _level(build: Any, name: str) -> int | None:
+    """The gem level of the build's `name` (None: not published, so the project's level 20)."""
+    for g in build.groups():
+        for gem in g.get("gems") or []:
+            if gem.get("name") == name and gem.get("level"):
+                return int(gem["level"])
+    return None
+
+
+def contagion_facts(build: Any, main: Any) -> dict | None:
+    """The build's Contagion: {"dps" on one target, "seconds", "radius" m, "cast" s, "main", "group", "full": whether Full DPS
+    holds it, "triggered", "each", "most", "poisons"}; None without one that deals damage."""
+    from builder.search.models import number
+
+    for g in build.groups():
+        names = [s.get("name") for s in g.get("skills") or []]
+        if not g.get("enabled", True) or CONTAGION not in names:
+            continue
+        at = names.index(CONTAGION) + 1
+        sets = build.call("setRates", index=g["index"], active=at)["sets"]
+        best = max(sets or [{}], key=lambda s: number(s.get("TotalDot")))
+        if number(best.get("TotalDot")) <= 0:
+            continue
+        row = next(iter(build.call("useRates", indices=[g["index"]], actives=[at])["rates"] or []), None) or {}
+        level, read = _level(build, CONTAGION), live_stats.value
+        speed = number(best.get("Speed"))
+        return {"dps": number(best["TotalDot"]), "seconds": number(best.get("Duration")) or SPREAD_SECONDS,
+                "radius": number(best.get("AreaOfEffectRadius")) / 10 or SPREAD_RADIUS,
+                "cast": 1 / speed if speed > 0 else 1.0, "triggered": bool(row.get("triggered")), "row": row,
+                "main": bool(main is not None and main.name == CONTAGION and main.group in (None, g["index"])),
+                "group": g["index"], "full": bool(g.get("fullDPS")),
+                "each": read(CONTAGION_SET, "contagion_spread_magnitude_+%_final", SPREAD_EACH) / 100,
+                "most": read(CONTAGION_SET, "contagion_maximum_spread_magnitude_+%_final", SPREAD_MOST) / 100,
+                "poisons": read(CONTAGION_SET, "skill_spreads_each_poison_X_times_across_available_targets_when_"
+                                "spreading_poisons", SPREAD_POISONS, level)}
+    return None
+
+
+def boil_facts(build: Any, texts: list[str], names: set[str]) -> dict | None:
+    """The build's Blood Boil: {"every" s, "more" as a share, "life", "radius" m, "area", "seep"}; None without it."""
+    if BOIL not in names:
+        return None
+    level, read = _level(build, BOIL), live_stats.value
+    more = sum(float(m.group(1)) for t in texts if (m := BOIL_LINE.match(str(t).strip())))
+    return {"every": read(BOIL_SET, "blood_boil_application_interval_ms", BOIL_EVERY, level) / 1000, "more": more / 100,
+            "life": read(BOIL_SET, "blood_boil_%_health_as_corrupted_blood", BOIL_LIFE) / 100,
+            "radius": read(BOIL_SET, "active_skill_base_area_of_effect_radius", BOIL_RADIUS) / 10,
+            "area": read(BOIL_SET, "blood_boil_explosion_area_+%_final_per_boil", BOIL_AREA) / 100,
+            "seep": read(BOIL_SET, "blood_boil_phys_damage_per_minute_%_corrupted_blood", BOIL_SEEP, level) / 6000}
+
+
+def clears(build: Any) -> bool:
+    """Whether the build is scored on map packs at all: a mapping request, or one that weighs a boss and clearing."""
+    from builder.request.schema import Objective as Goal
+    from builder.search import packs
+
+    goal = getattr(getattr(build, "objective", None), "goal", None)
+    return packs.is_mapping_build(build) or goal in (Goal.MAPPING, Goal.BALANCED)
+
+
+def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: float = 0.0, forbidden=frozenset()
+             ) -> tuple[float, list[dict]]:
+    """(chains to add to build.cond_chains, notes) of Contagion's spread and Blood Boil for the clear score; (0, []) when only
+    a boss is asked for. `chains`: the conditional chains the build's other models already gave."""
+    from builder.search import objective, packs
+    from builder.search.models import number
+
+    if not rules10.on() or not clears(build):
+        return 0.0, []
+    plague = None if CONTAGION_ENTRY in forbidden or CONTAGION not in names else contagion_facts(build, main)
+    boil = None if BOIL_ENTRY in forbidden else boil_facts(build, texts, names)
+    if plague is None and boil is None:
+        return 0.0, []
+    fields = [p + f for p in ("", "Minion.") for f in (*packs.KILL_FIELDS, *objective.CLEAR_PARTS)]
+    stats = {**build.call("stats", fields=[*dict.fromkeys(fields), "EffectiveMovementSpeedMod", packs.USE_SHARE, "TotalDot",
+                                           "Duration", "PoisonDPS", "PoisonDuration"]), "LedgerCondChains": chains}
+    damage = objective.main_dps(stats)
+    got = objective.clear_estimate(stats, damage)
+    minion = objective.per_second(stats, "Minion.") > objective.per_second(stats)
+    uses, targets = max(number(got["uses_per_second"]), 1e-3), got["targets"]
+    size, radius = objective.PACK_SIZE, objective.PACK_RADIUS / 10
+    life = objective.MONSTER_LIFE / (sum(PACK_LIVES) / len(PACK_LIVES))
+    own_main = bool(plague and plague["main"])
+    if damage <= 0:
+        return 0.0, []
+    spread, carried, poison = (), 0.0, 0.0
+    if plague:
+        if not own_main and not minion and main is not None and main.name in CARRIED:
+            sets = build.call("setRates", index=main.group, active=1)["sets"] if main.group else []
+            dot = max([stats, *(sets or [])], key=lambda s: number(s.get("TotalDot")))
+            carried, carried_s = number(dot.get("TotalDot")), number(dot.get("Duration")) or 4.0
+        else:
+            carried_s = 0.0
+        poison = number(stats.get("PoisonDPS")) if not minion and not own_main else 0.0
+        spread = (plague["dps"], plague["seconds"], plague["radius"], plague["each"], plague["most"],
+                  0.0 if plague["triggered"] else plague["cast"], carried, carried_s, poison,
+                  number(stats.get("PoisonDuration")) or 4.0, plague["poisons"])
+    boiled = (boil["every"], boil["more"], boil["life"], boil["radius"], boil["area"], boil["seep"]) if boil else ()
+    hit = 0.0 if own_main else damage
+    score = size / targets * (objective.MONSTER_LIFE / damage + 1 / uses)  # the clear score's own fight now
+
+    def fight(a, b) -> float:
+        """The score's fight with these: its own x how much shorter the played pack gets."""
+        if own_main:  # (one cast one monster: the score's area reach means nothing for it, so the played pack stands)
+            return pack_seconds(life, radius, 0.0, 1.0, uses, a, b)
+        plain = pack_seconds(life, radius, hit, targets, uses)
+        return score * min(pack_seconds(life, radius, hit, targets, uses, a, b) / plain, 1.0) if plain > 0 else score
+
+    seconds = fight(spread, boiled)
+    in_score = damage + (plague["dps"] if plague and plague["full"] and not own_main and getattr(
+        getattr(build, "objective", None), "full", False) else 0.0)
+    area = 1 + (size - 1) * (max(number(stats.get("AreaOfEffectRadius")), 0.0) / objective.PACK_RADIUS) ** 2
+    room = max(number(stats.get("ProjectileCount")), 1.0) * area
+    extra, more, reached = pack_credit(seconds, in_score, targets, uses, bool(plague) and not minion, room)
+    notes = []
+    if plague:
+        bare = pack_seconds(life, radius, 0.0, 1.0, uses, (*spread[:2], 0.0, *spread[3:])) if own_main else fight((), boiled)
+        with_it = fight(spread, ())
+        bits = [f"{carried:,.0f} DPS of {main.name}'s own debuff" if carried > 0 else "",
+                f"your Poisons ({poison:,.0f} DPS, to {plague['poisons']:g} monsters)" if poison > 0 else ""]
+        notes.append({
+            "label": "Contagion: it spreads when a map monster dies*",
+            "value": f"a pack in {seconds:.2f} s, not {max(bare, seconds):.2f}", "confidence": "LOW-MEDIUM", "entry": CONTAGION_ENTRY,
+            "basis": (f"PoB scores Contagion on its one target. Each death passes it to the monsters within {plague['radius']:.1f} m "
+                      f"at {plague['each']:.0%} more damage a spread (up to {plague['most']:.0%}): {plague['dps']:,.0f} DPS becomes "
+                      f"up to {plague['dps'] * (1 + plague['most']):,.0f} a monster"
+                      + (f", with {' and '.join(b for b in bits if b)}" if any(bits) else "")
+                      + f". Played death by death on the clear score's pack of {size:g}, {radius:g} m round (LOW: monsters that "
+                      f"bunch up spread it further); counted as {reached:.1f} of {size:g} monsters reached (was {targets:.1f})"
+                      + (f" and +{more:,.0f} damage a target" if more > 0 else "") + ". Curses it spreads aren't counted"),
+            "play": (f"Put Contagion on a weak monster in the middle of the pack and kill it: a pack takes {with_it:.2f} s. "
+                     f"Without the spread: {bare:.2f} s.")})
+    if boil:
+        without = fight(spread, ())
+        notes.append({
+            "label": "Blood Boil: map monsters carry boils and burst*",
+            "value": f"a pack in {seconds:.2f} s, not {without:.2f}", "confidence": "LOW-MEDIUM", "entry": BOIL_ENTRY,
+            "basis": (f"a boil on every monster in your Presence each {boil['every']:.2f} s: {boil['more']:.0%} more Damage against "
+                      f"a monster with one, and on its death each boil gives those within {boil['radius']:g} m Corrupted Blood "
+                      f"worth {boil['life']:.0%} of its Life. Played death by death on the clear score's pack (LOW: every monster "
+                      "taken as inside your Presence). A Unique boss never gets one (the game's own text), so 0 there"),
+            "play": f"Stand so the whole pack is in your Presence: a pack takes {seconds:.2f} s, {without:.2f} s without the boils"})
+    if more > 0 and notes:
+        notes[0][objective.CLEAR_ADDED_NOTE] = more
+    return extra, notes
+
+
+def beside_a_boss(build: Any, main: Any, stats: dict, names: set[str], near: Any, boss_reach: float, add_life: float,
+                  forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) with a boss's adds: Contagion put on an add that dies beside the boss comes back at double damage; a
+    boiled add bursts on the boss. `near(metres)`: (adds killed a second within that of the boss's centre, _, how);
+    `boss_reach`: the boss's own radius in metres."""
+    from builder.search import models, objective, packs
+
+    if not rules10.on() or packs.is_mapping_build(build):
+        return [], []
+    mods, notes = [], []
+    dps = objective.main_dps({**(getattr(build, "stats", None) or {})})
+    plague = contagion_facts(build, main) if CONTAGION in names and CONTAGION_ENTRY not in forbidden else None
+    if plague:
+        rate, _, how = near(plague["radius"] + boss_reach)
+        up = min(rate * plague["seconds"], 1.0)
+        gain = plague["dps"] * min(plague["each"], plague["most"]) * up
+        cost = 0.0 if plague["main"] or plague["triggered"] else min(rate * plague["cast"], 1.0) * dps
+        net = max(gain - cost, 0.0)
+        if net > 0:
+            mods.append(models.added_input("ContagionSpread", net))
+        notes.append({
+            "label": "Contagion: an add dying beside the boss passes it on*", "value": f"{net:,.1f} DPS", "confidence": "LOW",
+            "entry": CONTAGION_ENTRY,
+            "basis": (f"{rate:.3f} adds a second die within {plague['radius'] + boss_reach:.1f} m of the boss ({how}); each passes "
+                      f"it a Contagion at {plague['each']:.0%} more damage for {plague['seconds']:.1f} s ({up:.0%} of the fight): "
+                      f"+{gain:,.1f} DPS" + (f", less {cost:,.1f} for the casts" if cost > 0 else "")
+                      + ("; not worth its casts, so not done" if gain > 0 and net <= 0 else "")
+                      + ". One spread counted: adds that die one after another would stack more (an undercount)"),
+            "play": ("Put Contagion on an add standing next to the boss and kill it" if net > 0 else
+                     "Contagion's spread adds nothing in this fight")
+                    + f": with it +{net:,.1f} DPS, without it 0."})
+    boil = boil_facts(build, [], names) if BOIL_ENTRY not in forbidden else None
+    if boil:
+        lives = add_life / dps if dps > 0 else 0.0
+        count = lives / boil["every"]
+        metres = boil["radius"] * math.sqrt(1 + boil["area"] * count) + boss_reach
+        rate, _, how = near(metres)
+        gain = rate * count * boil["life"] * add_life
+        if gain > 0:
+            mods.append(models.added_input("BloodBoilBurst", gain))
+        notes.append({
+            "label": "Blood Boil: boiled adds bursting beside the boss*", "value": f"{gain:,.1f} DPS", "confidence": "LOW",
+            "entry": BOIL_ENTRY,
+            "basis": (f"the boss itself is Unique and never gets a boil (the game's text). An add of {add_life:,.0f} Life lives "
+                      f"{lives:.2f} s under your damage, so carries {count:.2f} boils, each {boil['life']:.0%} of its Life as "
+                      f"Corrupted Blood on what stands within {metres:.1f} m; {rate:.3f} such adds a second ({how}): each point "
+                      f"doubles a point of your damage, +{gain:,.1f} DPS"),
+            "play": f"Kill the adds next to the boss: +{gain:,.1f} DPS; away from it 0. The longer an add lives, the more boils"})
+    return mods, notes

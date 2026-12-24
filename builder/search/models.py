@@ -3616,6 +3616,17 @@ NOT_MODELED_YET = {
     # yet (UNDERCOUNTS for builds that take them; said, not dropped). Summon Squire is the Knight's (NEWD5's lane): tell it.
     # (META2) Summon Squire moved to OTHER_METAS (installSocketCompanions)
     # (META1) Keeper of the Flame moved to OTHER_METAS (installSocketCompanions)
+    # (MISSING4, 24 Dec 2026) Meta gems the 1.0.1 files hold and no player source was found for, so nothing prices them. Not
+    # called removed: a later patch can switch one on, and then it needs a real reading, not a 0.
+    **{name: f"no player source found on 1.0.1{why} (checked: no uncut-gem tier, and every table of game 27643583 that can "
+             "point at a gem, a skill or an item that grants one, 97 tables without a schema not readable; poe2db's page and "
+             "the trade site's gem list of 17 Dec 2026 show none)"
+       for name, why in {
+           "Cast on Death": ", and it would fire only when you die",
+           "Cast when Damage Taken": "", "Cast when Stunned": "", "Cast while Channelling": "", "Hydra Familiar": "",
+           "Summon Companion": " (the Knight's Squire is Summon Squire, which is live)",
+           "Dead Ringer": ": the unique wand Graveturn Bell probably grants it (INFERRED) and is still switched off",
+       }.items()},
 }
 # Meta skills that gain no Energy: what each does, and what the search needs to use it (PLAN.md "Meta gems, all of them").
 # Every Meta gem the game files mark live (data/game-*/live.json) is in exactly one of META_GEMS, NO_ENERGY_ON_A_BOSS,
@@ -3658,6 +3669,11 @@ OTHER_METAS = {
                      "PoB (installSocketCompanions: 45% damage, 10% life, 1 s), wielding a copy of your weapon where it "
                      "may (a stand-in for the Squire's own weapon, which the search doesn't choose); the search buys its own gloves "
                      "(gear.squire_gear_round, ITEMS22), not its shield or armour; the companion round fills its group",
+    # (MISSING4) live on 1.0.1, and modelled before this table named them
+    "Enduring Legacy": "The Fallen Formation's: its socketed Banner is never placed and always up, at less Aura Magnitudes "
+                       "(r10_gemr1.enduring_legacy_for)",
+    "Ezomyte Standard": "Knight notable Bannerlord of the Ezomyte: your Banners' Auras also apply its socketed Curse "
+                        "(builder/preview/knight.py standard_model says what it adds)",
     "Animus Splinters": "a pressed meta, no Energy: spends Runic Ward equal to its socketed skills' total cost to make a short-lived "
                         "copy of you that uses one socketed skill once (not Channelled, Remote, Cooldown, Conditional or Minion "
                         "skills; game files ActiveSkills animus_splinters); crafted from Expedition Remnants (Runeshape recipes "
@@ -5667,6 +5683,8 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
     take ..." and "against Marked Enemies" lines scaled to the share of the fight the boss carries the Mark (MARKED_LINES),
     and the time the skill you press for it (the Mark, Pounce, Hand of Chayula) takes from the main skill. `metres` is the
     boss's distance (Predator's Mark counts you within 6 m); `disabled` the skills PoB disables (mark_use)."""
+    from builder.search import missing4
+
     mods: list[dict] = []
     notes: list[dict] = []
     marks = [s for s in skills if s.name in MARKS and s is not main]
@@ -5696,6 +5714,7 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
         if by_main:  # (MECHR67: MAIN_MARK_PACE's note)
             use = main_mark_use(mark, main, stats, use)
         period, how = use.period, use.how
+        adds_casts, by_buff = 0.0, None  # (MISSING4 U18: casts a second on adds; a Mark's (buff share, debuff share))
         # the time a Mark stays on the boss after each application: until consumed, at most its duration
         held, consumed_by = dur, "Bloodhound's Mark's consumption on a Heavy Stun isn't rated (held its full duration)"
         if mark.name == PREDATORS_MARK:
@@ -5830,7 +5849,18 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                  f"{AILMENT_REPEAT[ailment][1]:g} s after each), "
                  f"{MARK_BUFF_DURATION:.0f} s buff; marked {marked:.0%} of the time ({how})") if inflicts else
                 f"the main skill can't {ailment.lower()} the boss, so the Mark is never consumed and gives no buff"
-            ) + "; PoB counts the buff always up; its buildup part is scaled with it (assumed)"
+            ) + "; PoB counts the buff always up; its buildup part counts while the boss carries the Mark"
+            m4_got = missing4.buff_on_adds(
+                mark.name, ailment, number(stats.get(f"{ailment}BuildupAvg")), share, stats.get(missing4.MARK_ADDS_KEY),
+                missing4.mark_extra(lines), MARK_BUFF_DURATION, (use.pressed.cast_time if use.pressed else 0.0) or 0.5,
+                (mark.cooldown or 0.0) / (mark.cooldown_recovery or 1.0) if use.on_demand and use.pressed else math.inf)
+            share, adds_casts = m4_got["share"], m4_got["casts"]
+            if m4_got["basis"]:
+                basis, play = f"{basis}; {m4_got['basis']}", m4_got["play"] or play
+            if m4_got["map"]:  # (each pack is new: no boss to keep Marked)
+                period, adds_casts = 1 / adds_casts if adds_casts > 0 else math.inf, 0.0
+                held = min(held, period)
+            by_buff = (share, min(1.0, held / period) if period else 1.0)
         else:
             share = 0.0 if period == math.inf else 1.0
             label, basis = f"{mark.name}", ("PoB adds nothing to the main skill's damage from it; Blood Explosion's "
@@ -5868,7 +5898,9 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 basis += (f"; {scales[SUMMON_WOLF]:.2f} Pounce wolves alive on average* (of the {most:g} carried in; each "
                           f"dies {number(field.get('deaths')):.3g} times a second to {field.get('deaths_how')}, over a "
                           f"{number(field.get('seconds')):,.0f} s fight; none summoned on the boss beside {mark.name})")
-        if share < 1.0:
+        if by_buff is not None:
+            mods += missing4.buff_mods(mark.name, *by_buff)
+        elif share < 1.0:
             mods.append(line("1% more Effect of your Curses", 100 * (share - 1), skill=mark.name))
         if (use.pressed is not None and use.pressed.name in MARK_CARRIERS and use.pressed is not main
                 and period and period != math.inf):
@@ -5882,7 +5914,7 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                       f"one every {nonstop:.1f} s, its cooldown; assumed: its attack is faster than that)")
         if use.pressed is not None and main is not None and use.pressed is not main and period:
             took = use.pressed.cast_time or 0.5
-            lost = min(1.0, took / period)
+            lost = min(1.0, took / period + took * adds_casts)
             mods.append({**line("1% more Attack and Cast Speed", -100 * lost, skill=main.name),
                            PLAYER_TIME_KEY: "Marks"})
             basis += f"; using {use.pressed.name} ({took:.2f} s every {period:.1f} s) takes {lost:.0%} of {main.name}'s time"
@@ -5891,7 +5923,7 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
         # (side_mana_spend's skill_use_rate: Bloodhound's Mark 0.797/s x 79 Mana = 63/s against 18.6 of income, the main
         # paid x0.000 and left Full DPS) while this model casts it once a period (every 8 s there). The uses this model
         # makes, for build.item_presses (Assumptions: model_press_rates), so the cost is charged at them: one use rate)
-        cast = ({use.pressed.name: (1 / period if period and period != math.inf else 0.0)}
+        cast = ({use.pressed.name: (1 / period if period and period != math.inf else 0.0) + adds_casts}
                 if use.pressed is not None and use.pressed is not main else {})
         notes.append({"label": label, "value": value, "basis": basis, "confidence": "theory",
                       **({"play": play} if play else {}), **({"full_dps": scales} if scales else {}),
@@ -5910,10 +5942,32 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                                    f"marked {marked:.0%} of the fight, so {'; '.join(found)} count at that share (PoB "
                                    "counts the enemy always Marked; crit chance and ailment magnitude scaled linearly, "
                                    "an approximation)", "confidence": "theory"})
-    if len(marks) > 1:
-        notes.append({"label": "Marks beyond the first", "value": len(marks) - 1,
-                      "basis": "an enemy carries one Mark at a time: " + ", ".join(m.name for m in marks[1:])
-                               + " not modelled (PoB keeps only one too)", "confidence": "theory"})
+    # (MISSING4 U18) the build's other Marks: the boss carries the first, so theirs go on adds or on a map's monsters. PoB
+    # keeps one Mark's debuff but EVERY such Mark's buff, always on (an OVERCOUNT): each at its own uptime, 0 with no adds
+    for m4_mark in {m.name: m for m in marks[1:] if m.name in MARK_BUFFS and m.name != marks[0].name}.values():
+        m4_use, m4_ailment = mark_use(m4_mark, skills, disabled, rates), MARK_BUFFS[m4_mark.name]
+        m4_cast = (m4_use.pressed.cast_time if m4_use.pressed else 0.0) or 0.5
+        m4_got = missing4.buff_on_adds(
+            m4_mark.name, m4_ailment, number(stats.get(f"{m4_ailment}BuildupAvg")), 0.0, stats.get(missing4.MARK_ADDS_KEY),
+            missing4.mark_extra(lines), MARK_BUFF_DURATION, m4_cast,
+            (m4_mark.cooldown or 0.0) / (m4_mark.cooldown_recovery or 1.0) if m4_use.on_demand and m4_use.pressed
+            else math.inf, on_boss=False)
+        mods += missing4.buff_mods(m4_mark.name, m4_got["share"], 1.0)
+        if m4_got["casts"] > 0 and main is not None and m4_use.pressed is not main:
+            mods.append({**line("1% more Attack and Cast Speed", -100 * min(1.0, m4_cast * m4_got["casts"]), skill=main.name),
+                         PLAYER_TIME_KEY: "Marks"})
+        notes.append({"label": f"{m4_mark.name}: buff uptime, on adds or a map (your second Mark)",
+                      "value": round(m4_got["share"], 2), "confidence": "LOW",
+                      "basis": f"an enemy carries one Mark at a time, and {marks[0].name} is on the first; "
+                               + (m4_got["basis"] or "this fight brings no adds to put it on")
+                               + "; PoB counts the buff always up",
+                      **({"play": m4_got["play"]} if m4_got["play"] else {}),
+                      **({MARK_PRESSES_KEY: {m4_use.pressed.name: m4_got["casts"]}} if m4_got["casts"] > 0 else {})})
+    if m4_rest := [m.name for m in marks[1:] if m.name not in MARK_BUFFS]:
+        notes.append({"label": "Marks beyond the first", "value": len(m4_rest),
+                      "basis": "an enemy carries one Mark at a time, so these go on adds or on a map's other monsters: "
+                               + ", ".join(m4_rest) + "; what they give there isn't counted yet (an undercount)",
+                      "confidence": "theory"})
     return mods, notes
 
 
@@ -20055,15 +20109,16 @@ SHOCK_CONDUCTION_II = "Shock Conduction II"
 
 
 def death_spread_notes(found: list[Skill], gems: set[str], stats: dict,
-                       forbidden: set[str] = frozenset()) -> list[dict]:
+                       forbidden: set[str] = frozenset(), told: set[str] = frozenset()) -> list[dict]:
     """Rows for Contagion / Bursting Plague (no enemy dies near a lone boss) and Shock Conduction II (no Drenched without
-    Thunderstorm): see above. `gems` the enabled gem names (supports included)."""
+    Thunderstorm): see above. `gems` the enabled gem names (supports included). `told` (MISSING6, U85): those whose own
+    reader counts them in this fight (missing6 with adds and on a map; plague_burst_model on a map): no row here."""
     if DEATH_SPREAD_ENTRY in forbidden:
         return []
     kills = max(number(stats.get("AddKillsPerSecond")), 0.0)
     rows = []
     for name, what in DEATH_SPREAD_SKILLS.items():
-        if name not in gems and not any(s.name == name for s in found):
+        if name in told or (name not in gems and not any(s.name == name for s in found)):
             continue
         rows.append({
             "label": f"{name}: {what}*", "value": "0 on a lone boss", "confidence": "HIGH (lone boss)",
@@ -48048,6 +48103,8 @@ def doom_blast_model(skills: list[Skill], curses: list[CurseUse],
 def doom_blast_kills_10(skills: list[Skill], blasts: list[Skill], curses: list[CurseUse],
                         stats: dict) -> tuple[list[dict], list[dict], set[int]]:
     """(R10 MECHBC1, 1.0.0 line 1273) Doom Blast per cursed enemy killed (see DOOM_BLAST_REACH's comment)."""
+    from builder.search import missing4
+
     mods: list[dict] = []
     notes: list[dict] = []
     groups: set[int] = set()
@@ -48070,6 +48127,9 @@ def doom_blast_kills_10(skills: list[Skill], blasts: list[Skill], curses: list[C
             boss_r, _ = bosses.hit_radius(stats)
             reach = DOOM_BLAST_REACH + boss_r
             _, near, near_how = bosses.adds_near(bosses.of(stats).name, reach)
+            m4_beside = missing4.beside_share(stats)  # (MISSING4: a map's packs, not the boss preset's placement)
+            if m4_beside is not None:
+                near, near_how = m4_beside
             rate = min(killed * near, cap)
             how = (f"1.0: one Doom Blast per cursed enemy killed: the boss's adds killed {adds:.3f} a second (the boss "
                    f"preset's rate, every add taken as killed, LOW) x {curse.share:.0%} of them standing in {curse.name} "
@@ -48077,6 +48137,11 @@ def doom_blast_kills_10(skills: list[Skill], blasts: list[Skill], curses: list[C
                    f"boss only when the add dies within {DOOM_BLAST_REACH:g} m of its {boss_r:g} m edge ({reach:g} m of its "
                    f"centre): {near:.0%} of the kills (the preset's placement data: {near_how})")
             _, wide, _ = bosses.adds_near(bosses.of(stats).name, reach * (1 + DOOM_NEAR_SCALE_ERROR))
+            if m4_beside is not None:
+                wide = near
+                how = (f"1.0: one Doom Blast per cursed enemy killed: {adds:.3f} map monsters killed a second x "
+                       f"{curse.share:.0%} of them standing in {curse.name} (its uptime, LOW) = {killed:.3f} a second; its "
+                       f"2 m blast is around the dead monster: {near_how}")
             rows = (f"; rows: every add killed at the boss {killed:.3f}/s, the distances read {DOOM_NEAR_SCALE_ERROR:.0%} "
                     f"short ({reach * (1 + DOOM_NEAR_SCALE_ERROR):.3g} m) {min(killed * wide, cap):.3f}/s, none {0:.3f}/s")
         mods += trigger_rate(DOOM_BLAST, rate)
@@ -67079,8 +67144,14 @@ UNWILLING_OFFERING = re.compile(r"^your offerings can target enemies in culling 
 UMBRAL_WELL = re.compile(r"^skeletal minions you would create instead grant you umbral souls", re.I)
 
 
-def unwilling_add_share(boss: str | None, every: float) -> tuple[float, str]:
-    """(JEWEL17) (share of the fight an Offering kept up from the boss preset's adds in Culling range, how)."""
+def unwilling_add_share(boss: str | None, every: float, stats: dict | None = None) -> tuple[float, str]:
+    """(JEWEL17) (share of the fight an Offering kept up from the boss preset's adds in Culling range, how); on a map
+    (MISSING4: `stats` hold packs.kill_stats) from its packs' monsters, each in Culling range before it dies."""
+    if every > 0 and number((stats or {}).get("_map_size")) > 0:
+        rate = max(number(stats.get(ADD_KILLS_STAT)), 0.0)
+        share = 1 - math.exp(-rate * every)
+        return share, (f"{rate:.2f} map monsters a second enter Culling range, each an Offering of {every:.3g} s: up "
+                       f"{share:.0%} (1 - e^-rate x duration; LOW)")
     b = bosses.PRESETS.get(boss or "")
     if b is None or every <= 0:
         return 0.0, f"no boss preset with killable adds ({boss})"
@@ -67140,7 +67211,7 @@ def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | 
             why = ("Umbral Well: your Skeletal minions are never created (they grant Umbral Souls instead), so no Skeleton "
                    "to skewer" if umbral and skeletal else "the build has no Skeleton minion to skewer")
         if unwilling:
-            add, add_how = unwilling_add_share(boss, every)
+            add, add_how = unwilling_add_share(boss, every, stats)
             share = 1 - (1 - share) * (1 - add)
             why += f"; Unwilling Offering: enemies in Culling range too: {add_how}"
         if share >= 1 - 1e-9:

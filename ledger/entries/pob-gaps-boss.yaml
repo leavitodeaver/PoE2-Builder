@@ -130,6 +130,7 @@
     (checked: RESEARCH13 #18ak, scratch/manager/research/no-effect-batch-research13.md: holds on any Unique boss:
     skill_stat_descriptions.csd blood_boil_application_interval_ms reads "Blood Boil applies to non-Unique enemies
     in your Presence"; poe2db Blood_Boil agrees. Pinnacle fights' non-Unique summons are not modelled (#66).)
+    MISSING6: 0 on the boss only. The clear score counts the line on a map's monsters (model-missing6-blood-boil).
   sources: ["https://poe2db.tw/Blood_Boil (Boils apply only to non-Unique enemies)",
             "https://maxroll.gg/poe2/resources/ritualist-ascendancy-overview"]
   status: approved
