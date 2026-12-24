@@ -127,6 +127,29 @@ def test_the_monsters_offered_follow_the_research():
     assert "UNVERIFIED" in models.monster_source_label("Metadata/Monsters/A/DevOnly", cat)[0]
 
 
+# (TRAIN193) the tamed forms patch 1.0.1's files added to the list, both Unique beasts with no place of their own (checked: the
+# ids of data/pob-data-1_0/game-27491293 and game-27643583 Data/Spectres.lua compared: these two are the whole difference)
+ADDED_IN_1_0_1 = {"Metadata/Monsters/Goblins/Beast/FireBeastBoss/FireBeastBossMinion1",
+                  "Metadata/Monsters/Quadrilla/IcyQuadrillaBossMinion1"}
+
+
+@pytest.mark.parametrize("game", ["game-27491293", "game-27643583"])  # (1.0.0's last build; 1.0.1)
+def test_each_patchs_monster_list_offers_the_same_and_1_0_1_adds_two_unique_beasts(game):
+    from builder.pob import data10
+
+    path = data10.OUT_DIR / game / "Data" / "Spectres.lua"
+    if not path.is_file():
+        pytest.skip(f"no 1.0 overlay {game}")
+    cat = models.monster_catalog(path.read_text(encoding="utf-8"))
+    sources, new = [m["source"] for m in cat.values()], ADDED_IN_1_0_1 & set(cat)
+    assert new == (ADDED_IN_1_0_1 if game == "game-27643583" else set())
+    assert len(cat) == 609 + len(new) and sources.count("placed") == 458 and sources.count("unknown") == 103 + len(new)
+    assert set(models.UNIQUE_BEASTS) - set(cat) == ADDED_IN_1_0_1 - new
+    assert len(models.monster_candidates("spectreList", catalog=cat)) == 504
+    assert len(models.monster_candidates("beastList", catalog=cat)) == 137
+    assert len(models.monster_candidates("beastList", True, cat)) == 166 + len(new)  # (The Natural Order: Unique beasts too)
+
+
 def test_pobs_monster_list_gives_the_researchs_counts():
     """R38-9: 451 placed + 63 from core mechanics offered, 105 held out (PoB's Data/Spectres.lua: 619 entries, two ids
     twice (CenobiteBloater, GoreCharger), so 617 monsters and 449 placed)."""
@@ -136,13 +159,15 @@ def test_pobs_monster_list_gives_the_researchs_counts():
     sources = [m["source"] for m in cat.values()]
     if data10.active():
         # (FIXUP9: STALE: R38-9 counted PoB 0.5's Spectres.lua; monster_catalog reads the 1.0 overlay's copy when it is
-        # active (data/pob-data-1_0/game-27464856/Data/Spectres.lua, 611 entries: 609 monsters, 458 placed, 48 from core
-        # mechanics, 103 held out). Two of UNIQUE_BEASTS (FireBeastBossMinion1, IcyQuadrillaBossMinion1) are not in it)
-        assert len(cat) == 609 and sources.count("placed") == 458 and sources.count("unknown") == 103
+        # active (458 placed, 48 from core mechanics, the rest held out). (TRAIN193) The counts of each patch's own list are
+        # the test above; here: the catalog in use is the live overlay's, and only the held-out ones moved since 1.0.0
+        assert cat == models.monster_catalog(data10.pob_data_file("Spectres.lua").read_text(encoding="utf-8"))
+        new = ADDED_IN_1_0_1 & set(cat)
+        assert len(cat) == 609 + len(new) and sources.count("placed") == 458 and sources.count("unknown") == 103 + len(new)
         assert len(sources) - sources.count("placed") - sources.count("unknown") == 48
-        assert len([m for m in cat.values() if m["unique"]]) == len(models.UNIQUE_BEASTS) - 2 == 29
-        assert len(models.monster_candidates("spectreList")) == 504
-        assert len(models.monster_candidates("beastList")) == 137 and len(models.monster_candidates("beastList", True)) == 166
+        assert {k for k, m in cat.items() if m["unique"]} == set(models.UNIQUE_BEASTS) - (ADDED_IN_1_0_1 - new)
+        assert len(models.monster_candidates("spectreList")) == 504 and len(models.monster_candidates("beastList")) == 137
+        assert len(models.monster_candidates("beastList", True)) == 166 + len(new)
         return
     assert len(cat) == 617 and sources.count("placed") == 449 and sources.count("unknown") == 105
     assert len(sources) - sources.count("placed") - sources.count("unknown") == 63
