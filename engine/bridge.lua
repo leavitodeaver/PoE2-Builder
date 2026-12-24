@@ -17512,7 +17512,7 @@ function bridge.poisonChanceLeftOut(args)
 		end
 		return total
 	end
-	local best = 0
+	local best, scale = 0, 1  -- (MECHR67) scale: what the formula multiplies a BASE chance by (r10_patch101.toxic_residue)
 	for _, base in ipairs({ skill.weapon1Cfg or skill.skillCfg, skill.weapon2Cfg }) do
 		if base then
 			local per = { }
@@ -17522,15 +17522,16 @@ function bridge.poisonChanceLeftOut(args)
 				if mods:Flag(cfg, "CannotPoison") then
 					per[onCrit] = 0
 				else
-					local chance = (sum("BASE", cfg) + env.enemyDB:Sum("BASE", nil, "SelfPoisonChance"))
-						* (1 + sum("INC", cfg) / 100) * sum("MORE", cfg)
+					local times = (1 + sum("INC", cfg) / 100) * sum("MORE", cfg)
+					scale = math.max(scale, times)
+					local chance = (sum("BASE", cfg) + env.enemyDB:Sum("BASE", nil, "SelfPoisonChance")) * times
 					per[onCrit] = math.min(100, math.max(chance, 0))
 				end
 			end
 			best = math.max(best, per[false] * (1 - crit) + per[true] * crit)
 		end
 	end
-	return { chance = jsonNumber(best), found = true }
+	return { chance = jsonNumber(best), scale = jsonNumber(scale), found = true }
 end
 
 -- (MECH123; RESEARCH73 R73-7) A curse skill's effect on the boss, for a curse PoB gives no Curse buff (Repulsion: other.lua

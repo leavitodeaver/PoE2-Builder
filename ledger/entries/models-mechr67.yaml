@@ -60,3 +60,50 @@
     still on it at that age. One that would fall as the Fissure expires isn't counted (a row). Beside Slams, only what
     their own least gap leaves.
   test_in_game: "One Volcanic Fissure under a dummy with Cataclysm and no other Slam: how many times does it Aftershock in its 12 s?"
+
+- id: model-mechr67-toxic-residue
+  model: r10_patch101.TOXIC_RESIDUE_ENTRY
+  title: "Toxic Residue (1.0.1): the main skill's projectiles Poison for certain while the supported gas cloud covers the boss"
+  kind: model
+  confidence: LOW
+  status: proposed
+  sources: ["builder/search/r10_patch101.py toxic_residue", "game 27643583 GemEffects ToxicResidueSupport, SupportToxicResiduePlayer", "poe2db Toxic_Residue, 24 Dec", "GGG's 1.0.1 notes: New Support"]
+  notes: >-
+    MECHR67 (an UNDERCOUNT: 0 before). The covered share is the cloud maker's own paid uses x how long its clouds lie x the
+    boss staying inside; on it the main skill's Poison chance becomes 100% and those Poisons are 15% stronger. No cloud: 0.
+    Your other skills' and your Allies' projectiles aren't counted.
+  test_in_game: "Fire Lightning Arrow through a supported Gas Arrow cloud at a dummy with no other Poison chance: does every hit Poison, and do its bolts too?"
+
+- id: model-mechr67-scattered-fragments
+  model: r10_patch101.SCATTERED
+  title: "Scattered Fragments (1.0.1): Fragments thrown 0.1-9 m reach a lone boss less often"
+  kind: model
+  confidence: LOW
+  status: proposed
+  sources: ["builder/search/r10_patch101.py scattered_scale, scattered_land", "game 27643583 SupportScatteredFragmentsPlayer", "poe2db Scattered_Fragments, 24 Dec", "KeywordPopups Fragment: only one of several fired together can damage a single enemy"]
+  notes: >-
+    MECHR67 (an OVERCOUNT on a build with the gem: the normal throw counted). The chance that one Fragment of a throw lands
+    near the boss, at the support's throw over the Fragments' own. From far off (Escape Shot) it can be a gain.
+  test_in_game: "Freezing Trap or Ice-Tipped Arrows with it on a dummy: how far out do the Fragments land, and evenly or bunched?"
+
+- id: model-mechr67-queens-procession-impales
+  model: models.queens_procession_uses
+  title: "Queen's Procession's 2 Impales (1.0.1) count only for the hits of the bouts you sprint"
+  kind: model
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/models.py QP_TICK_10's note, queens_procession_priced, queens_procession_uses", "builder/search/assumptions.py impale", "game 27643583 QueensProcessionReservationPlayer", "GGG's 1.0.1 notes"]
+  notes: >-
+    MECHR67. The Impale model took every side skill at its use rate; the swarm hits only while you sprint. Its Impales now
+    join the choice whether to sprint, and count 0 when the play doesn't.
+
+- id: model-mechr67-cluster-trap-fuse
+  model: r10_gemr1.CLUSTER_TRAP_FUSE
+  title: "Cluster Trap's bombs lie their whole 3 s fuse unless one of the build's Detonators sets them off"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py cluster_trap_delay", "game 27643583 ClusterTrapBombletPlayer", "GGG's 1.0.1 notes: can now be detonated immediately, rather than waiting"]
+  notes: >-
+    MECHR67 (a small OVERCOUNT before: a mean fuse of 2.25 s). Before 1.0.1 a Detonator can set a bomb off from 1.5 s on,
+    from 1.0.1 at once. A bomb still explodes once: sooner means the boss is likelier to be there.

@@ -5755,7 +5755,11 @@ def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dic
     # this Triggered attack, probe POE2T3218)
     fragment = (number(rows[0].get("TotalDPS")) / number(rows[0].get("speed"))
                 if rows and number(rows[0].get("speed")) > 0 else 0.0)
+    from builder.search import r10_patch101  # (MECHR67: 1.0.1's Scattered Fragments, its 5 thrown out to 9 m)
+    ita_wide, ita_wide_how = r10_patch101.made_at_the_boss(build, group, rows[0] if rows else None, 5.0, (0.1, 2.5), 1.8)
+    fragment *= ita_wide
     bursts, bursts_how = models.ice_tipped_bursts(empowered, empowers)  # (R10 MECHBB1: line 892)
+    bursts_how += ita_wide_how
     added = bursts * hit * fragment
     how += bursts_how
     lost = (1 - time) * per_second(stats)
@@ -7516,13 +7520,25 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
         hc_broken = models.number(hc_config.get("multiplierArmourBreak"))
         hc_armour = max(hc_armour - hc_broken, 0.0) if hc_broken >= 1 else 0.0
     # (PBEXPORT8, 1.0.0 line 1261: Triggered on hitting a Bleeding enemy, no Consume; models.haemocrystals_model_10)
-    return (models.haemocrystals_model_10 if rules10.on() else models.haemocrystals_model)(
+    hc_area = (models.number(got.get("ModSum:INC:AreaOfEffect"))
+               + r10_models10.fragment_area_inc(models.HAEMOCRYSTALS, hc_frag), models.number(got.get("ModSum:MORE:AreaOfEffect")))
+    hc_dps, hc_notes = (models.haemocrystals_model_10 if rules10.on() else models.haemocrystals_model)(
         hits, duration, bleed, bosses.hit_radius(stats)[0], forbidden, scale=hc_scale,
-        area_inc=models.number(got.get("ModSum:INC:AreaOfEffect")) + r10_models10.fragment_area_inc(models.HAEMOCRYSTALS,
-                                                                                                   hc_frag), area_more=models.number(got.get("ModSum:MORE:AreaOfEffect")),
+        area_inc=hc_area[0], area_more=hc_area[1],
         armour=hc_armour, scale_how=f"+{hc_inc:g}% increased ({hc_flagged_how}" + (f"; Fragment Skills {hc_frag['damage']:+g}%"
                                                                     if hc_frag["damage"] else "") +
         f"), +{hc_more:g}% more Damage / Physical Damage")
+    from builder.search import r10_patch101  # (MECHR67: 1.0.1's Scattered Fragments, the crystals thrown out to 9 m)
+    hc_radius = (models.HAEMO_EXPLOSION_RADIUS_10 * math.sqrt(max(1 + hc_area[0] / 100, 0.0) * max(1 + hc_area[1] / 100, 0.0))
+                 + bosses.hit_radius(stats)[0])
+    hc_group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    hc_wide = r10_patch101.scattered_scale(hc_group, models.HAEMO_PER_TRIGGER_10, hc_radius,
+                                           (0.0, models.HAEMO_SCATTER_RADIUS_10), True)
+    if hc_wide < 1.0 and hc_notes:
+        hc_dps *= hc_wide
+        hc_notes = [{**hc_notes[0], "value": f"+{hc_dps:,.1f} DPS",
+                     "basis": hc_notes[0]["basis"] + r10_patch101.scattered_note(hc_group, hc_wide)}, *hc_notes[1:]]
+    return hc_dps, hc_notes
 
 
 def concoction_mini_flask(build: Build) -> tuple[float, list[dict], float]:
@@ -16766,6 +16782,9 @@ class Assumptions:
         hand_notes += viper_notes
         if viper_notes:  # (the model owns the number while the support is held, 0 included)
             self.cut_entries(owned_entry_cuts(build, gemr5_cv.CLOUD_OF_VIPERS, gemr5_cv.CLOUD_OF_VIPERS_SKILL))
+        from builder.search import r10_patch101  # (MECHR67: patch 1.0.1's two new Supports, the module's note)
+        residue_mods, residue_notes = r10_patch101.toxic_residue(build, main, stats, forbidden)
+        hand_mods, hand_notes = hand_mods + residue_mods, hand_notes + residue_notes
         gemr6_go, gemr6_go_notes = gemr5_cv.gouge(build, stats)  # (R10 GEMR6: Gouge's Flesh Chunks, PoB's own entry out)
         hand_mods += [models.added_input("GougeFleshChunks", gemr6_go)] if gemr6_go > 0 else []
         hand_notes += gemr6_go_notes
@@ -30597,13 +30616,18 @@ class Assumptions:
         # 0.2 m; rows: 2 m, and the spread even over the area); see models.FRAGMENT_AUTO_AIM
         radius = explosion + edge + models.FRAGMENT_AUTO_AIM
         wide = explosion + edge + models.FRAGMENT_AUTO_AIM_ROW
+        from builder.search import r10_patch101  # (MECHR67: 1.0.1's Scattered Fragments in the maker's group)
+        land, scattered = r10_patch101.scattered_land(group), ""
         if parent == models.ESCAPE_SHOT:
             groups = 1.0
             offset, where = self.fight_metres()
-            reach = models.fragment_reach(fragments, radius, offset)
-            rows = {"even over the area": models.fragment_reach(fragments, radius, offset, True),
-                    f"a {models.FRAGMENT_AUTO_AIM_ROW:g} m pull": models.fragment_reach(fragments, wide, offset),
-                    "leapt from beside the boss": models.fragment_reach(fragments, radius, 0.0)}
+            reach = models.fragment_reach(fragments, radius, offset, land=land)
+            rows = {"even over the area": models.fragment_reach(fragments, radius, offset, True, land),
+                    f"a {models.FRAGMENT_AUTO_AIM_ROW:g} m pull": models.fragment_reach(fragments, wide, offset, land=land),
+                    "leapt from beside the boss": models.fragment_reach(fragments, radius, 0.0, land=land)}
+            if land:
+                scattered = (f"; {r10_patch101.SCATTERED}: thrown {land[0]:g}-{land[1]:g} m (without it "
+                             f"{models.fragment_reach(fragments, radius, offset):.0%})")
             row = f"made at {where}: its arrow lands where you leapt from (R76-4, MEDIUM-HIGH)"
             # its own arrow lands there too: its impact must reach the boss (an OVERCOUNT where it can't)
             sets1 = build.call("setRates", index=group["index"], active=1).get("sets") or []
@@ -30632,12 +30656,15 @@ class Assumptions:
                     f"a {models.FRAGMENT_AUTO_AIM_ROW:g} m pull": models.volcano_boss_reach(
                         fragments, shots, round(wide, 2), *moves),
                     "a boss that never moves": models.volcano_reach(fragments, triggers, radius)}
+            spread = r10_patch101.scattered_scale(group, fragments, radius, models.FRAGMENT_LAND)
+            reach, rows = reach * spread, {k: v * spread for k, v in rows.items()}
+            scattered = r10_patch101.scattered_note(group, spread)
             row = (f"the volcano made under the boss, {fragments:g} a trigger and {fragments + models.VOLCANO_ERUPTION:g} "
                    f"on the eruption (R76-4), each group where the boss is {fuse:.3g} s after it is fired: it moves "
                    f"{rate * 60:.1f} times a minute, {metres:g} m each (random directions, exponential lengths, LOW; "
                    f"{moves_how})")
         keep, hits = models.fragment_child_keep(uses, groups, reach, speed)
-        row += ("; reach rows (spread even over the distance and a 0.2 m pull are the headline, UNVERIFIED): "
+        row += (scattered + "; reach rows (spread even over the distance and a 0.2 m pull are the headline, UNVERIFIED): "
                 + ", ".join(f"{k} {v:.0%}" for k, v in rows.items()))
         # (for projectile_attack_hits: this group's fragment hits a second on the boss, a round behind)
         build.fragment_hits = {**(getattr(build, "fragment_hits", None) or {}), group["index"]: hits}

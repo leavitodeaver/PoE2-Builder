@@ -2640,11 +2640,16 @@ def gouge(build, stats: dict) -> tuple[float, list[dict]]:
     boss_r, boss_how = bosses.hit_radius(stats)
     blast = number(row.get("areaRadius") or row.get("AreaOfEffectRadius")) / 10 or 1.5
     reach = chunk_reach(boss_r, blast)
+    from builder.search import r10_patch101  # (MECHR67: 1.0.1's Scattered Fragments, thrown out to 9 m)
+
+    wide = r10_patch101.scattered_scale(group, 1.0, boss_r + blast, (CHUNK_LAND_MIN, CHUNK_LAND_MAX), True)
+    reach *= wide
     dps, chunks = gouge_model(hits, bleed, cooldown, hit, reach)
     return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW",
                   "basis": (f"{chunks:.2f} chunks/s ({hits:.2f} main hits/s x {bleed:.0%} Bleed chance, at most one each "
                             f"{cooldown:g} s) x {hit:,.1f} a chunk (PoB's Flesh Chunks: TotalDPS / speed) x {reach:.0%} "
-                            f"landing within reach ({boss_how}; a {blast:g} m blast, landings spread over 0.1-2.5 m, LOW); "
+                            f"landing within reach ({boss_how}; a {blast:g} m blast, landings spread over 0.1-2.5 m, LOW"
+                            f"{r10_patch101.scattered_note(group, wide)}); "
                             "PoB's own entry (at its cast rate) taken out of Full DPS"),
                   "play": "Inflict Bleeding with the supported attack: each Bleed carves a chunk (without Bleed: 0)"}]
 
@@ -2770,11 +2775,16 @@ def dismember(build, stats: dict) -> tuple[float, list[dict], list[str]]:
     boss_r, boss_how = bosses.hit_radius(stats)
     blast = number(row.get("areaRadius") or row.get("AreaOfEffectRadius")) / 10 or 1.5
     reach = dismember_reach(boss_r, blast)
+    from builder.search import r10_patch101  # (MECHR67: 1.0.1's Scattered Fragments, thrown out to 9 m)
+
+    wide = r10_patch101.scattered_scale(group, 1.0, boss_r + blast, (CHUNK_LAND_MIN, DISMEMBER_LAND_MAX), True)
+    reach *= wide
     acts = number(getattr(build, "wind_blades_activated", 0.0))
     dps, chunks = dismember_model(acts, DISMEMBER_WIND_10.get(name, 0.0), hit, reach)
     kills = getattr(build, "kills", None) or (0.0, 0.0, "")
     kill_rate = number(kills[0])
     kill_share, kill_how = dismember_kill_share(bosses.of(stats).name, boss_r + blast) if kill_rate > 0 else (0.0, "")
+    kill_share *= wide  # (the same share of the throw: the lower reading for an add killed far off)
     skills = group.get("skills") or []
     main_id = (skills[min(group.get("mainActiveSkill") or 1, len(skills)) - 1].get("id") or "") if skills else ""
     slices = main_id in DISMEMBER_SLICERS
@@ -2800,7 +2810,8 @@ def dismember(build, stats: dict) -> tuple[float, list[dict], list[str]]:
     return dps, [{
         "label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW",
         "basis": (f"{wind}; each {hit:,.1f} (PoB's Flesh Chunks: TotalDPS / speed) x {reach:.0%} landing within reach "
-                  f"({boss_how}; a {blast:g} m blast, landings over 0.1-{DISMEMBER_LAND_MAX:g} m, LOW). {killed}. "
+                  f"({boss_how}; a {blast:g} m blast, landings over 0.1-{DISMEMBER_LAND_MAX:g} m, LOW"
+                  f"{r10_patch101.scattered_note(group, wide)}). {killed}. "
                   f"PoB's own entry ({number(row.get('TotalDPS')):,.1f} DPS at its cast rate, no kill needed) taken out "
                   f"of Full DPS. Row: every kill's chunk dropped at the boss instead: +{row_dps:,.1f} DPS"),
         "play": ("Dismember needs kills (Dismember II also Wind Blades): against a lone boss without Wind Blades it adds "
@@ -3699,7 +3710,9 @@ def freezing_trap_for(assumptions, main, group, forbidden=frozenset()) -> tuple[
     inflow, capacity = r10_models10.impale_flow(None, others)
     capacity += hits * FREEZING_TRAP_EXTRACT
     p = freezing_trap_share(FREEZING_TRAP_EXTRACT, inflow, capacity)
-    added = p * fragment
+    from builder.search import r10_patch101  # (MECHR67: 1.0.1's Scattered Fragments, its one thrown out to 9 m)
+    wide, wide_how = r10_patch101.made_at_the_boss(build, group, rows[0], 1.0, (0.1, 3.0), 1.8)
+    added = p * fragment * wide
     cut = {ICE_FRAGMENTS: fragment} if group.get("fullDPS") else {}
     note = {"label": f"{FREEZING_TRAP}: Ice Fragments from Extracted Impales*", "value": f"+{added:,.1f} DPS",
             "confidence": "MEDIUM-LOW", "entry": FREEZING_TRAP_ENTRY,
@@ -3707,7 +3720,7 @@ def freezing_trap_for(assumptions, main, group, forbidden=frozenset()) -> tuple[
                       f"on the boss {inflow:.2f}/s against every Attack's Extractions {capacity:.2f}/s (the Trap's "
                       f"Primary Explosion {hits:.2f} hits/s taking up to {FREEZING_TRAP_EXTRACT:g}): {p:.0%} of its "
                       f"blasts Extract one, each one fragment hit ({fragment:,.2f} DPS at the Trap's rate, PoB's): "
-                      f"+{added:,.2f} DPS"
+                      f"+{added:,.2f} DPS{wide_how}"
                       + (f"; PoB's flat Ice Fragments entry ({fragment:,.2f}) cut from Full DPS" if cut else "")
                       + ". Not counted: the Small Explosions' Extractions and hits (UNDERCOUNT; their placement: RESEARCH)"),
             "play": (f"Impale the boss with another skill before {FREEZING_TRAP} triggers: each Impale it Extracts fires "

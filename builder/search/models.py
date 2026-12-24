@@ -37078,13 +37078,14 @@ def volcano_groups(uses: float, duration: float) -> tuple[float, float]:
     return stands / VOLCANO_EVERY, stands / VOLCANO_EVERY + 1.0
 
 
-def fragment_reach(fragments: float, radius: float, offset: float, by_area: bool = False) -> float:
+def fragment_reach(fragments: float, radius: float, offset: float, by_area: bool = False,
+                   land: tuple[float, float] | None = None) -> float:
     """The share of a fragment group with at least one of its `fragments` landing within `radius` metres of the boss,
     made `offset` metres from it (fragment_area_share, even over the distance or `by_area`; independent landings:
-    MEDIUM-LOW)."""
+    MEDIUM-LOW); thrown `land` metres (None: FRAGMENT_LAND)."""
     if fragments <= 0:
         return 0.0
-    share = fragment_area_share(radius, by_area, offset)
+    share = fragment_area_share(radius, by_area, offset, land)
     return 1 - (1 - share) ** fragments
 
 
@@ -37207,12 +37208,13 @@ def fragment_fuse(support_stats: dict | None) -> float:
         0.0, 1 + number(stats.get(FRAGMENT_FUSE_FINAL)) / 100)
 
 
-def fragment_area_share(radius: float, by_area: bool = False, offset: float = 0.0) -> float:
+def fragment_area_share(radius: float, by_area: bool = False, offset: float = 0.0,
+                        land: tuple[float, float] | None = None) -> float:
     """The share of a fragment group landing within `radius` metres of the boss: they land 0.1-3.5 m from where they're
     made, uniform over the distance (or, `by_area`, over the area), in a 66 degree cone (ballistic_ice_chunk_cone_angle
     660, R74-7: unit UNVERIFIED) along its axis; the boss `offset` metres from where they're made, on that axis (0: made
-    at the boss; then the cone doesn't matter)."""
-    lo, hi = FRAGMENT_LAND
+    at the boss; then the cone doesn't matter). `land`: another throw than FRAGMENT_LAND's (1.0.1's Scattered Fragments)."""
+    lo, hi = land or FRAGMENT_LAND
     if offset <= 0:
         if radius <= lo:
             return 0.0
