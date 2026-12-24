@@ -55,3 +55,32 @@
     part-time: a row (the manager's Guard rulings, recovery.event_guard).
   sources: ["builder/search/missing3.py", "builder/search/assumptions.py (stance_and_cloak_guards)"]
   status: proposed
+- id: model-missing3-blazing-vortex
+  title: "Blazing Vortex: your arrows fired into its 8 Vortices, each copied into a ring of 7"
+  kind: model
+  model: vortex_copies
+  match: '^$'
+  stats: ["tornado_shot_number_of_hits_allowed", "tornado_shot_projectile_damage_+%_final"]
+  skill: [Blazing Vortex]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U32, an UNDERCOUNT: only its own Hit and burning were counted). The Flame of Hope's skill, read as
+    Tornado Shot's Tornado is (models.tornado_copy_model) with its own numbers: 8 Vortices a use, 3 projectiles each, rings of 7
+    copies at 13% less damage (level 20), 8 s cooldown. Counted only when it beats shooting the boss. The Vortices are taken as
+    landing evenly within 4 m of the boss; copies copied again by another Vortex are not counted.
+  sources: ["builder/search/missing3.py (vortex_copy_model)", "ActiveSkills BlazingVortex, GrantedEffectStatSets BlazingVortexPlayer and BlazingVortexNovaPlayer, 27643583"]
+  status: proposed
+- id: model-missing3-perfect-draw
+  title: "Perfect Draw: increases to Attack Speed also apply to its Critical Damage Bonus"
+  kind: model
+  model: perfect_draw
+  match: '^$'
+  stats: ["attack_speed_+%_applies_to_critical_bonus"]
+  skill: [Perfect Draw]
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U19, an UNDERCOUNT). Makoto's skill as the main skill, scored at its Perfect Dash (the slash, the set
+    that holds the stat): its own total increased Attack Speed from PoB (the bridge's MainSkillSum field), one for one as
+    increased Critical Damage Bonus. A side copy: not read.
+  sources: ["builder/search/missing3.py (perfect_draw)", "GrantedEffectStatSets PerfectDrawSlashPlayer, 27643583"]
+  status: proposed

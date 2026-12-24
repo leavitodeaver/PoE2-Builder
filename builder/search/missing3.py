@@ -351,3 +351,141 @@ def storm_buff(share: float, how: str) -> tuple[list[dict], list[dict]]:
                 "value": f"{taken:.0f}% of Physical Hits taken as Lightning, {build_up:.0f}% more Electrocute buildup",
                 "basis": f"30% each while you stand in it, {share:.0%} of the fight: {how}",
                 "play": "Fight from inside the storm: without it 0%, with it 30% while you stand there"}]
+
+
+# --- Blazing Vortex's copied arrows (The Flame of Hope; U32; an UNDERCOUNT) -----------------------------------------------
+# "Arrows, thrown Spears and Crossbow bolts fired at the Vortex are sucked into it, causing the Vortex to spit out a ring of
+# copied Projectiles ... Returning Projectiles cannot be copied." A use (8 s cooldown) lands 8 Vortices (BlazingVortexPlayer:
+# number_of_additional_projectiles 7, base_number_of_tornado_shots_allowed 8), each taking tornado_shot_number_of_hits_allowed
+# 3 projectiles and lasting 15 s; a ring is 7 copies (BlazingVortexNovaPlayer base_number_of_projectiles) at
+# tornado_shot_projectile_damage_+%_final -13 (level 20), flying 6 m. It is Tornado Shot's Tornado with other numbers
+# (models.tornado_copy_model), so read the same way: one copy of a ring hits a target once; a copy hits by the ring's angular
+# share where the boss stands. The Vortices are taken as landing evenly within the skill's 4 m secondary radius of the boss
+# (LOW-MEDIUM: active_skill_base_secondary_area_of_effect_radius 40; the game's own scatter isn't in the export).
+VORTEX, VORTEX_SET, VORTEX_NOVA, VORTEX_TAG = ("Blazing Vortex", "BlazingVortexPlayer", "BlazingVortexNovaPlayer",
+                                               "model-missing3-blazing-vortex")
+
+
+def scattered_ring(boss_radius: float, spread: float, ring: int, reach: float) -> float:
+    """models.tornado_ring_share averaged over Vortices lying evenly in a circle of `spread` m around the boss."""
+    from builder.search import models
+
+    steps = 40
+    at = [(i + 0.5) / steps * spread for i in range(steps)]
+    return sum(d * models.tornado_ring_share(boss_radius, d, ring, reach) for d in at) / sum(at)
+
+
+def vortex_copy_model(main: Any, main_types: Iterable[str], stats: dict, own: dict, sets: list[dict] | None = None,
+                      weapons: Iterable[str] = (), boss: dict | None = None, returning: float = 0.0,
+                      return_more: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main skill's arrows fired into Blazing Vortex's Vortices, when that out-damages shooting the boss.
+    `own`: the Vortex's {hits, penalty, seconds, cooldown, use} (vortex_copies); the rest as models.tornado_copy_model."""
+    from builder.search import bosses, models
+
+    label = f"{VORTEX}: {main.name}'s arrows fired into the Vortices*"
+    note = {"label": label, "entry": VORTEX_TAG, "confidence": "LOW-MEDIUM"}
+    if (not main.attack or "Projectile" not in set(main_types) or main.triggered
+            or (set(weapons) and not set(weapons) & models.TORNADO_WEAPONS)):
+        return [], [{**note, "value": 0, "basis": f"{main.name} isn't a projectile attack you fire (arrows, thrown spears, "
+                                                  "bolts), so the Vortices copy nothing of it"}]
+    speed = models.number(stats.get("Speed"))
+    hits, cooldown, use = own["hits"], own["cooldown"], own["use"]
+    if speed <= 0 or hits <= 0 or cooldown <= 0 or use <= 0 or use >= cooldown:
+        return [], [{**note, "value": 0, "basis": "no use rate read from PoB: not counted"}]
+    count, fired_how = models.tornado_fired_count(main.stat_set, sets or [],
+                                                  max(models.number(stats.get("ProjectileCount")), 1.0))
+    vortices = min(1 + live_stats.value(VORTEX_SET, "number_of_additional_projectiles", 7.0),
+                   live_stats.value(VORTEX_SET, "base_number_of_tornado_shots_allowed", 8.0))
+    ring = int(live_stats.value(VORTEX_NOVA, "base_number_of_projectiles", 7.0))
+    reach = live_stats.value(VORTEX_NOVA, "tornado_shot_projectile_range", 60.0) / 10
+    spread = live_stats.value(VORTEX_SET, "active_skill_base_secondary_area_of_effect_radius", 40.0) / 10
+    uses = min(vortices * hits / count, speed * min(cooldown - use, own["seconds"]))  # (main skill uses a cooldown)
+    boss = boss or {}
+    radius = bosses.hit_radius(boss)[0]
+    stay, stay_how = bosses.stay_share(boss, spread, uses / speed)
+    near = scattered_ring(radius, spread, ring, reach)
+    away = max(bosses.relocations(boss, gain=False)[1], spread + radius)
+    far = models.tornado_ring_share(radius, away, ring, reach)
+    share = stay * near + (1 - stay) * far
+    direct = count if main.name in models.SHOTGUN_SKILLS | models.SEQUENCE_SKILLS else 1.0
+    # (HOTMECH1, 1.0.0b line 26) a Returning arrow's copies deal nothing, and a copy doesn't return as a direct shot does
+    kept = (1 - min(max(returning, 0.0), 1.0)) / (1 + max(return_more, 0.0) / 100)
+    each = count * (1 + own["penalty"] / 100) / direct * share * kept
+    factor = 1 + (uses * (each - 1) - speed * use) / (speed * cooldown)
+    how = (f"{vortices:g} Vortices every {cooldown:.1f} s, {hits:g} projectiles each; {main.name} fires {count:g} a use"
+           + (f" ({fired_how})" if fired_how else "") + f", so {uses:.1f} of its {speed * cooldown:.1f} uses go into them. Each "
+           f"projectile becomes a ring of {ring} at {own['penalty']:+g}% damage, one copy a target, and {share:.2f} of the rings "
+           f"reach the boss ({near:.2f} around it, {far:.2f} once it walks off; {stay_how}): x{each:.2f} a use against "
+           f"{direct:g} direct hit(s)" + (f", x{kept:.2f} of it because Returning projectiles aren't copied" if kept < 1 else "")
+           + f"; less the {use:.2f} s each Vortex use takes")
+    if factor <= 1:
+        return [], [{**note, "value": "x1 (shoot the boss directly)",
+                     "basis": f"{how}: x{factor:.3f}, below shooting the boss, so not counted"}]
+    return [{**models.line("1% more Damage", 100 * (factor - 1), skill=main.name)}], [{
+        **note, "value": f"x{factor:.3f}",
+        "basis": f"{how}: x{factor:.3f}. Not counted: copies that another Vortex copies again (an undercount). LOW: every "
+                 "projectile taken as reaching a Vortex, each projectile's ring its own group",
+        "play": f"Use {VORTEX} on the boss each time it is ready and fire {main.name} into the Vortices until they are gone. "
+                f"Without it: x1; with it: x{factor:.3f}"}]
+
+
+def vortex_copies(assume: Any, found: list, main: Any, stats: dict, returning: float = 0.0,
+                  return_more: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """vortex_copy_model with the build's own Blazing Vortex: its level stats, its cooldown and its use time from PoB."""
+    from builder.search import bosses, models
+
+    build = assume.build
+    vortex = next((s for s in found if s.name == VORTEX and s.group is not None), None)
+    if vortex is None or main is None or main.name == VORTEX:
+        return [], []
+    raw = build.call("activeSkills", levelStats=[VORTEX])["skills"]
+    level = next((s["levelStats"] for s in raw if s["name"] == VORTEX and s.get("levelStats")), {})
+    groups = {g["index"]: g for g in build.groups()}
+
+    def active(skill: Any) -> int:
+        skills = (groups.get(skill.group) or {}).get("skills") or []
+        return next((i for i, s in enumerate(skills, start=1) if s["name"] == skill.name), 0)
+
+    rows = build.call("useRates", indices=[vortex.group], actives=[active(vortex)])["rates"] if active(vortex) else []
+    row = rows[0] if rows else {}
+    own = {
+        "hits": (models.number(level.get(models.TORNADO_HITS_STAT))
+                 or live_stats.value(VORTEX_SET, models.TORNADO_HITS_STAT, 3.0, 20))
+        + models.number(vortex.support_stats.get(models.DURABILITY_STAT)),
+        "penalty": models.number(level.get(models.TORNADO_DAMAGE_STAT))
+        or live_stats.value(VORTEX_NOVA, models.TORNADO_DAMAGE_STAT, -13.0, 20),
+        "seconds": models.number(row.get("duration"))
+        or live_stats.value(VORTEX_NOVA, models.TORNADO_DURATION_STAT, 15000.0, 20) / 1000,
+        "cooldown": models.number(row.get("cooldown")) or 8.0,  # (the level table's, 27491293)
+        "use": models.press_action(row) if row else 0.0,
+    }
+    gem = build.ctx.gems.get(main.name) or {}
+    sets: list[dict] = []  # (as Assumptions.tornado_copies: the fired set's count)
+    if main.group is not None and main.stat_set and main.stat_set not in models.TORNADO_FIRED_VARIANTS and active(main):
+        sets = build.call("setRates", index=main.group, active=active(main))["sets"]
+    boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}
+    return vortex_copy_model(main, gem.get("skillTypes") or [], stats, own, sets, gem.get("weaponTypes") or [], boss,
+                             returning, return_more)
+
+
+# --- Perfect Draw's Critical Hits (Makoto; U19; an UNDERCOUNT) ------------------------------------------------------------
+# PerfectDrawSlashPlayer: attack_speed_+%_applies_to_critical_bonus, "Increases to Attack Speed apply to Critical Damage Bonus"
+# (PoB's name for the slash: the "Perfect Dash" set; no reader of the stat in PoB's SkillStatMap or the bridge). Read one for
+# one, as "increased Critical Damage Bonus" (MEDIUM: "Increases ... apply to" gives no other rate). Only increases: a total below
+# 0 adds nothing. The sword's own increased Attack Speed line is local: it's in the sword's speed, not in this sum (LOW).
+PERFECT_DRAW, PERFECT_DRAW_SET = "Perfect Draw", "Perfect Dash"
+PERFECT_DRAW_TAG = "model-missing3-perfect-draw"
+MAIN_SPEED_INC = "MainSkillSum:INC:Speed"  # (a bridge stats field: the main skill's own total increased Attack Speed)
+
+
+def perfect_draw(name: str, stat_set: str | None, increased: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the main skill `name` scored at `stat_set`, with `increased` % increased Attack Speed on it."""
+    from builder.search import models
+
+    if name != PERFECT_DRAW or stat_set != PERFECT_DRAW_SET or increased <= 0:
+        return [], []
+    return [models.raw_mod("CritMultiplier", "INC", increased, skill=PERFECT_DRAW, tag=PERFECT_DRAW_TAG)], [{
+        "label": "Perfect Draw: increased Attack Speed also raises Critical Damage Bonus*", "entry": PERFECT_DRAW_TAG,
+        "confidence": "MEDIUM", "value": f"{increased:.0f}% increased Critical Damage Bonus",
+        "basis": f"its {increased:.0f}% increased Attack Speed, one for one, on the slash (the sword's own Attack Speed line is "
+                 "in the sword's speed, so not here)"}]

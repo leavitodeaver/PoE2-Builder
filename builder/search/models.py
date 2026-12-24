@@ -50884,8 +50884,7 @@ def tornado_ring_share(boss_radius: float, distance: float, ring: int = TORNADO_
 # Row: only the copies' RETURN hit is lost (their out hit counts). GGG's fix is code-side (no data row changed: REL5's
 # hotfix-27404403 diff) and "a further change" is announced: RE-CHECK (r10/recheck/HOTMECH1.md). PoB counts neither the
 # copies nor Return (its "Projectiles Return" lines are unparsed: ModCache 6614-6616, nil), so this is ours only.
-# Blazing Vortex's copies are modelled nowhere (checked: git grep -i "blazing.vortex" over builder / engine / tools:
-# tool_uniques.json's raw text only), so nothing of it to cut.
+# Blazing Vortex's copies: missing3.vortex_copy_model (MISSING3), with the same cut.
 TORNADO_RETURN_KEEP = "tornado_return_keep"
 
 

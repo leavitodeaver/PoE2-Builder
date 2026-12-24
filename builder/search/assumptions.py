@@ -14339,6 +14339,12 @@ class Assumptions:
                 main.name, skill_types_of(build.ctx, main.name), models.hits_per_second(models.at_main_share(punch_stats)),
                 punch_sides, [e["text"] for e in source_lines], forbidden)
             hand_mods, hand_notes = hand_mods + punch_mods, hand_notes + punch_notes
+        if main is not None and main.name == "Perfect Draw" and "model-missing3-perfect-draw" not in forbidden:  # (MISSING3 U19)
+            from builder.search import missing3 as draw_rules
+
+            speed_inc = models.number(build.call("stats", fields=[draw_rules.MAIN_SPEED_INC]).get(draw_rules.MAIN_SPEED_INC))
+            draw_mods, draw_notes = draw_rules.perfect_draw(main.name, main.stat_set, speed_inc)
+            hand_mods, hand_notes = hand_mods + draw_mods, hand_notes + draw_notes
         if main is not None and main.name == models.MOLTEN_BLAST:  # (COV78, R101-81: its dual-wield rows; PoB's headline)
             dual = bool(build.call("stats", fields=["Flag:Condition:DualWielding"]).get("Flag:Condition:DualWielding"))
             hand_notes = hand_notes + models.molten_blast_dual_note(main, dual)
@@ -16634,6 +16640,11 @@ class Assumptions:
             for t_back in back_mods:
                 t_back["scale"] = t_back["scale"] * tornado_keep
         hand_mods, hand_notes = hand_mods + tornado_mods, hand_notes + tornado_notes
+        from builder.search import missing3 as vortex_rules  # (MISSING3, U32)
+
+        if not tornado_mods and vortex_rules.VORTEX_TAG not in forbidden:  # (an arrow goes into one or the other)
+            vortex_mods, vortex_notes = vortex_rules.vortex_copies(self, found, main, stats, *tornado_back)
+            hand_mods, hand_notes = hand_mods + vortex_mods, hand_notes + vortex_notes
         if main is not None and main.name == models.FREEZING_SALVO:  # (MECH-B, MECHB18: its Seals and extra projectiles)
             raw = build.call("activeSkills", levelStats=[models.FREEZING_SALVO])["skills"]
             level = next((s.get("levelStats") or {} for s in raw if s["name"] == models.FREEZING_SALVO and s.get("levelStats")), {})

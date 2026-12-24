@@ -2732,6 +2732,15 @@ local function pickStats(output, fields)
 			local env = build.calcsTab and build.calcsTab.mainEnv
 			value = modType and env and env.player and env.player.modDB and env.player.modDB:Sum(modType, kwCfg, name) or 0
 		end
+		if value == nil and field:match("^MainSkillSum:") then
+			-- (MISSING3, U19: Makoto's Perfect Draw) "MainSkillSum:<TYPE>:<Name>": the committed build's main skill's own total of
+			-- that mod, with its weapon's settings, so "increased Attack Speed" (flagged Attack) counts, unlike ModSum's
+			local modType, name = field:match("^MainSkillSum:(%u+):(.+)$")
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local skill = env and env.player and env.player.mainSkill
+			value = modType and skill and skill.skillModList
+				and skill.skillModList:Sum(modType, skill.weapon1Cfg or skill.skillCfg, name) or 0
+		end
 		if value == nil and (field == "EnemySelfBleedChance:Incision" or field == "EnemySelfBleedChance:Other") then
 			-- (POBA2B) the committed build's enemy "chance to be inflicted with Bleeding when Hit" (BASE SelfBleedChance),
 			-- split into Incision's stacks (CalcPerform 721, source "Incision", x Multiplier:IncisionStack) and the rest

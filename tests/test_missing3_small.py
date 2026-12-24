@@ -252,3 +252,101 @@ def test_standing_in_the_storm_turns_physical_hits_to_lightning(export):
         ("PhysicalDamageFromHitsTakenAsLightning", "BASE", 15.0), ("EnemyElectrocuteBuildup", "MORE", 15.0)}
     assert "50% of the fight" in note["basis"]
     assert m3.storm_buff(0.0, "") == ([], [])
+
+
+# --- Blazing Vortex ------------------------------------------------------------------------------------------------------
+VORTEX = {"hits": 3.0, "penalty": -13.0, "seconds": 15.0, "cooldown": 8.0, "use": 0.5}
+
+
+def bow(name="Lightning Arrow", **more):
+    return models.Skill.of({"name": name, "attack": True, "group": 1, **more})
+
+
+def vortex(stats, own=VORTEX, main=None, still=True, monkeypatch=None, **more):
+    return m3.vortex_copy_model(main or bow(), {"Attack", "Projectile"}, stats, own, [], {"Bow"}, {}, **more)
+
+
+@pytest.fixture
+def standing(monkeypatch):
+    """A boss of 1.5 m that stands still."""
+    from builder.search import bosses
+    monkeypatch.setattr(bosses, "hit_radius", lambda *a, **k: (1.5, "test"))
+    monkeypatch.setattr(bosses, "stay_share", lambda *a, **k: (1.0, "standing"))
+    monkeypatch.setattr(bosses, "relocations", lambda *a, **k: (0.0, 0.0, "standing"))
+    return m3.scattered_ring(1.5, 4.0, 7, 6.0)
+
+
+def test_the_vortices_copy_24_arrows_a_cooldown(export, standing):
+    assert 0.8 < standing < 1.0
+    (mod,), (note,) = vortex({"ProjectileCount": 6, "Speed": 2.0})
+    # 8 Vortices x 3 arrows = 4 of the 16 uses in 8 s; each of 6 arrows one copy at 87% for the one arrow that would hit
+    each = 6 * 0.87 * standing
+    want = 1 + (4 * (each - 1) - 2.0 * 0.5) / 16
+    assert 1 + mod["scale"] / 100 == pytest.approx(want, abs=1e-4) and want > 1.5
+    assert mod["skill"] == "Lightning Arrow" and note["entry"] == m3.VORTEX_TAG and "8 Vortices every 8.0 s" in note["basis"]
+
+
+def test_one_arrow_a_use_is_better_shot_at_the_boss(export, standing):
+    mods, (note,) = vortex({"ProjectileCount": 1, "Speed": 2.0})
+    assert mods == [] and note["value"].startswith("x1")
+    # a volley whose arrows would all hit the boss anyway loses by going into the Vortices
+    shotgun = next(n for n in sorted(models.SHOTGUN_SKILLS_05) if n in models.SHOTGUN_SKILLS)
+    assert vortex({"ProjectileCount": 6, "Speed": 2.0}, main=bow(shotgun))[0] == []
+
+
+def test_a_slow_bow_cannot_fill_every_vortex(export, standing):
+    (mod,), _ = vortex({"ProjectileCount": 2, "Speed": 1.0})  # (12 uses would fill them; 7.5 fit beside the Vortex's own use)
+    assert 1 + mod["scale"] / 100 == pytest.approx(1 + (7.5 * (2 * 0.87 * standing - 1) - 0.5) / 8, abs=1e-4)
+
+
+def test_returning_arrows_are_not_copied(export, standing):
+    plain = vortex({"ProjectileCount": 6, "Speed": 2.0})[0][0]["scale"]
+    some = vortex({"ProjectileCount": 6, "Speed": 2.0}, returning=1 / 6, return_more=100 / 6)[0][0]["scale"]
+    assert 0 < some < plain
+    assert vortex({"ProjectileCount": 6, "Speed": 2.0}, returning=1.0, return_more=100.0)[0] == []
+
+
+def test_a_walking_boss_leaves_the_vortices(export, standing, monkeypatch):
+    from builder.search import bosses
+    still = vortex({"ProjectileCount": 6, "Speed": 2.0})[0][0]["scale"]
+    monkeypatch.setattr(bosses, "stay_share", lambda *a, **k: (0.5, "walks"))
+    monkeypatch.setattr(bosses, "relocations", lambda *a, **k: (0.1, 9.0, "walks"))
+    assert 0 < vortex({"ProjectileCount": 6, "Speed": 2.0})[0][0]["scale"] < still
+
+
+def test_a_spell_or_a_quarterstaff_feeds_no_vortex(export, standing):
+    stats = {"ProjectileCount": 6, "Speed": 2.0}
+    spell = models.Skill.of({"name": "Spark", "attack": False, "group": 1})
+    assert m3.vortex_copy_model(spell, {"Spell", "Projectile"}, stats, VORTEX)[0] == []
+    assert m3.vortex_copy_model(bow(), {"Attack", "Projectile"}, stats, VORTEX, [], {"Quarterstaff"}, {})[0] == []
+
+
+def test_the_builds_own_vortex_is_read_from_pob(export, standing):
+    calls = {"activeSkills": {"skills": [{"name": m3.VORTEX, "levelStats": {models.TORNADO_HITS_STAT: 3}}]},
+             "useRates": {"rates": [{"name": m3.VORTEX, "speed": 0.125, "cooldown": 8.0, "castRate": 2.0, "duration": 15.0}]},
+             "setRates": {"sets": []}}
+    groups = [{"index": 1, "skills": [{"name": "Lightning Arrow"}]}, {"index": 2, "skills": [{"name": m3.VORTEX}]}]
+    build = SimpleNamespace(call=lambda name, **kw: calls[name], groups=lambda: groups,
+                            ctx=SimpleNamespace(request=None, gems={"Lightning Arrow": {
+                                "skillTypes": ["Attack", "Projectile"], "weaponTypes": ["Bow"]}}))
+    own = models.Skill.of({"name": m3.VORTEX, "attack": True, "group": 2})
+    stats = {"ProjectileCount": 6, "Speed": 2.0}
+    (mod,), _ = m3.vortex_copies(SimpleNamespace(build=build), [bow(), own], bow(), stats)
+    assert mod["scale"] == pytest.approx(vortex(stats)[0][0]["scale"])  # (its use: 1 / castRate, 0.5 s; not the cooldown)
+    assert m3.vortex_copies(SimpleNamespace(build=build), [bow()], bow(), stats) == ([], [])
+
+
+# --- Perfect Draw --------------------------------------------------------------------------------------------------------
+def test_perfect_draws_attack_speed_raises_its_critical_damage_bonus():
+    (mod,), (note,) = m3.perfect_draw("Perfect Draw", "Perfect Dash", 45.0)
+    assert (mod["name"], mod["type"], mod["value"], mod["skill"]) == ("CritMultiplier", "INC", 45.0, "Perfect Draw")
+    assert note["entry"] == m3.PERFECT_DRAW_TAG and "45%" in note["value"]
+    # the plain dash hasn't the line, less Attack Speed takes nothing off, and it is Perfect Draw's alone
+    assert m3.perfect_draw("Perfect Draw", "Dash", 45.0) == ([], [])
+    assert m3.perfect_draw("Perfect Draw", "Perfect Dash", -10.0) == ([], [])
+    assert m3.perfect_draw("Snipe", "Perfect Dash", 45.0) == ([], [])
+
+
+def test_the_bridge_answers_for_the_main_skills_own_total():
+    bridge = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf8")
+    assert m3.MAIN_SPEED_INC.startswith("MainSkillSum:") and 'field:match("^MainSkillSum:(%u+):(.+)$")' in bridge
