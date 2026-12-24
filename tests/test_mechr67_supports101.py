@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from builder.search import bosses, conditions, live_stats, models, r10_patch101 as p
+from builder.search import bosses, live_stats, models, r10_patch101 as p
 
 
 @pytest.fixture(autouse=True)
@@ -57,9 +57,8 @@ def still(monkeypatch):
     """The boss stays in the cloud `share` of its life; the maker is used `uses` times a second."""
     def set_(share=1.0, uses=0.2, fit=1.0):
         monkeypatch.setattr(bosses, "stay_share", lambda stats, radius, seconds, *a, **k: (share, f"a {radius:g} m area"))
-        monkeypatch.setattr(models, "press_choices", lambda build: None)
-        monkeypatch.setattr(conditions, "skill_use_rate", lambda rate, choices, *a, **k: (uses, "chosen"))
-        monkeypatch.setattr(models, "press_fit_of", lambda rate, choices: fit)
+        monkeypatch.setattr(models, "press_choices", lambda build: models.PressChoices(  # (the use rate itself is the real one)
+            {"Gas Arrow": uses} if uses else {}, fits={"Gas Arrow": fit} if fit < 1.0 else {}))
         monkeypatch.setattr(models, "at_main_share", lambda stats, *a, **k: stats)
     return set_
 

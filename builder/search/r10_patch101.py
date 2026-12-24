@@ -149,7 +149,7 @@ def toxic_residue(build: Any, main: Any, stats: dict, forbidden=frozenset()) -> 
         own = group["index"] == main_index
         rate = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"] or []), None) or {}
         uses = (_number(models.at_main_share(stats, per_use=False).get("Speed")) if own and name == main.name else
-                conditions.skill_use_rate(rate, choices)[0] * models.press_fit_of(rate, choices))
+                conditions.skill_use_rate(rate, choices)[0])  # (at the share of them the time and the pools pay)
         sets = build.call("setRates", index=group["index"], active=position).get("sets") or []
         cloud = next((s for s in sets if s.get("label") in CLOUD_SETS), {})
         lies = rate
