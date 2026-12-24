@@ -45,9 +45,15 @@ def charge_8s_lines(texts: Iterable[str]) -> list[tuple[str, float, str, str]]:
     return found
 
 
-def charge_8s_share(consumed: float, wanted: float = 0.0, window: float = CHARGE_8S_WINDOW) -> tuple[float, str]:
+def charge_8s_share(consumed: float, wanted: float = 0.0, window: float = CHARGE_8S_WINDOW,
+                    consume_all: dict | None = None) -> tuple[float, str]:
     """(share of the fight a charge was consumed in the past `window` s, how) from charges consumed a second and the
-    consumers' asked charges a second (0: unknown, the random reading)."""
+    consumers' asked charges a second (0: unknown, the random reading). (MISSING7, an OVERCOUNT) `consume_all`: the skills
+    that spend every charge at once, each press one event, not one a charge (missing7.consumed_share)."""
+    if consume_all:
+        from builder.search import missing7
+
+        return missing7.consumed_share(consumed, wanted, consume_all, window)
     from builder.search import fight_ramp
 
     consumed = max(0.0, number(consumed))
@@ -63,7 +69,8 @@ def charge_8s_share(consumed: float, wanted: float = 0.0, window: float = CHARGE
 
 
 def charge_8s_model(texts: Iterable[str], flows: dict, removable: dict, wanted: dict | None = None,
-                    forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                    forbidden: set[str] = frozenset(),
+                    consume_all: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): each 8 s consumed-charge line at its window share, less what PoB's stopgap reading (on while a
     spendable charge is held) already applies. `flows`: {kind: (consumed a second, how)} (build.charge_flow);
     `removable`: {kind: PoB's Removable<Kind>Charges}; `wanted`: {kind: charges asked a second}."""
@@ -72,7 +79,8 @@ def charge_8s_model(texts: Iterable[str], flows: dict, removable: dict, wanted: 
         if CHARGE_8S_ENTRIES[kind] in forbidden:
             continue
         flow = flows.get(kind) or (0.0, "")
-        share, how = charge_8s_share(number(flow[0]), number((wanted or {}).get(kind)))
+        share, how = charge_8s_share(number(flow[0]), number((wanted or {}).get(kind)),
+                                     consume_all=(consume_all or {}).get(kind))
         held = number(removable.get(kind))
         pob_on = 1.0 if math.floor(held + 1e-4) >= 1 else 0.0
         delta = share - pob_on

@@ -43,6 +43,7 @@ from builder.search import persist_press  # (MECHR56: the pressable halves of Pe
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
 from builder.search import follow_ups  # (MECHR64: a skill's second part PoB counts nonstop)
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
+from builder.search import missing7  # (MISSING7: what INVENTORY1 showed counted too high, or not at all)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
 from builder.search import r10_gem13  # (R10 GEM13: the 1.0 gem models of GEM13)
@@ -11713,8 +11714,17 @@ class Assumptions:
                 {k: t8_held.get(r10_tread_b.REMOVABLE_FIELDS[k]) for k in t8_kinds},
                 {k: sum(models.number(u) for u in ((getattr(build, "charge_wanted", None) or {}).get(k) or {}).values())
                  for k in t8_kinds},
-                forbidden=set(build.ctx.request.forbid_ledger_entries))
+                forbidden=set(build.ctx.request.forbid_ledger_entries),
+                consume_all=getattr(build, "consume_all", None))  # (MISSING7: a spend-all press is one event)
             hand_mods, hand_notes = hand_mods + t8_mods, hand_notes + t8_notes
+        if m7_kinds := {k for *_, k, _w in missing7.charge_window_lines(texts)}:  # (MISSING7 1: missing7.CHARGE_RECENT)
+            m7_held = build.call("stats", fields=[r10_tread_b.REMOVABLE_FIELDS[k] for k in sorted(m7_kinds)])
+            m7_mods, m7_notes = missing7.charge_window_model(
+                texts, getattr(build, "charge_flow", None) or {},
+                {k: m7_held.get(r10_tread_b.REMOVABLE_FIELDS[k]) for k in m7_kinds},
+                {k: missing7.spend_of(build, k)[0] for k in m7_kinds}, getattr(build, "consume_all", None),
+                set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         if any(r10_tread_b.DEX_ATTACK_SPEED.match(t.strip()) for t in texts):  # (R10 TREAD2: capped per-Dex Attack Speed)
             t8_dex_mods, t8_dex_notes = r10_tread_b.capped_dex_attack_speed(
                 texts, build.call("stats", fields=["Dex"]).get("Dex"), set(build.ctx.request.forbid_ledger_entries))
@@ -17401,11 +17411,12 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + blaze_mods, hand_notes + blaze_notes
         turmoil_texts = [e["text"] for e in source_lines]
         frenzy_mods, frenzy_notes = models.frenzy_poison_duration_mods(  # (MECH91: PoB parses it only in part)
-            turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"))
+            turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"),
+            missing7.spend_of(build, "Frenzy"))  # (MISSING7: a spend-all press is one event)
         hand_mods, hand_notes = hand_mods + frenzy_mods, hand_notes + frenzy_notes
         f10_mods, f10_notes = models.frenzy_consumed_10_mods(  # (TREAD3: the 1.0 tree's Frenzy lines)
             turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"),
-            models.number(models.at_main_share(stats).get("Speed")))
+            models.number(models.at_main_share(stats).get("Speed")), missing7.spend_of(build, "Frenzy"))
         hand_mods, hand_notes = hand_mods + f10_mods, hand_notes + f10_notes
         from builder.search import parse5_lines as p5_dance  # (PARSE5: Daresso's Dance from the build's own rates)
 

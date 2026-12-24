@@ -1,0 +1,19 @@
+# MISSING7 (24 Dec 2026): lines INVENTORY1's list of the whole game showed counted too high, or not at all
+# (scratch/manager/inventory). Each entry names its reader in builder/search/missing7.py; the model's own note on a build
+# carries the numbers. Pure tests: tests/test_missing7.py.
+
+- id: model-missing7-charge-consumed-window
+  title: '"N% increased ... if you''ve consumed a Power / Frenzy Charge Recently" at the build''s own consumption (missing7.charge_window_model)'
+  kind: pob_gap
+  model: charges
+  match: '^\d+(?:\.\d+)?% (?:increased|reduced) (?:Evasion Rating|maximum Energy Shield|amount of Life Leeched|Cost Efficiency of Skills|Critical Damage Bonus|Skill Speed|Magnitude of Shock|Freeze Buildup|Damage) if you''ve consumed an? (?:Power|Frenzy) Charge Recently$'
+  replace: []
+  confidence: MEDIUM (the charge model's rate; the uses evenly spaced)
+  notes: >-
+    An OVERCOUNT before: PoB turns these on while you only HOLD a charge you could spend (ModParser 1462,
+    Multiplier:Removable<Kind>Charge, limit 1). Now each counts for the share of the fight a charge was consumed in the
+    past 4 s (KeywordPopups Recently), from build.charge_flow, a skill that spends every charge at once being one event a
+    press. Idols of Kraityn and Alira, Grip of Kulemak, a Vaal Critical Damage Bonus outcome, three desecrated lines.
+    The tree's "in the past 8 seconds" Fire lines for Endurance (tree10-d-endurance-consumed-*) go the same way at 8 s.
+  sources: ["builder/search/missing7.py section 1", "game 27643583 Stats *_if_consumed_<kind>_charge_recently", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1462"]
+  status: proposed
