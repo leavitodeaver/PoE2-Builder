@@ -2923,6 +2923,27 @@ def sprint_blast(build: Any) -> tuple[float, tuple]:
     return got[0], tuple(getattr(build, "minion_died_alone", None) or ()) if number(getattr(build, "self_damage", 0.0)) > 0 else ()
 
 
+def own_damage(build: Any, group: dict) -> dict | None:
+    """(MISSING11, U181: an UNDERCOUNT) {"skills": PoB's names of the parts that deal it, "cooldown": whether its cooldown sets how often
+    they hit} for a group whose damage reaches the score as a model's fixed added number, which no what-if moves: Queen's Procession's swarm (queens_swarm) and the illusions' explosions
+    (sprint_blast, shade_parts). None for any other. The search ranks such a group's supports by that damage (Gems.own_rises): before,
+    they all read 0 and the first the game text fitted went in."""
+    from builder.search import models
+
+    names = {g.get("name") for g in group.get("gems") or () if not g.get("support")}
+    if models.QUEENS_PROCESSION in names and getattr(build, "queens_swarm", None):
+        return {"skills": {models.QUEENS_PROCESSION}, "cooldown": True}
+    held = names & set(models.ILLUSIONS)
+    if held:
+        shades = getattr(build, "shade_parts", None)
+        if shades or getattr(build, "sprint_blast", None):
+            blasts = {models.ILLUSIONS[name][1] for name in held}  # (a part PoB may leave unnamed)
+            return {"skills": {s.get("name") or "" for s in group.get("skills") or () if s.get("id") in blasts} or held,
+                    # (while you sprint with the swarm the explosion keeps its pace, not the Shades')
+                    "cooldown": bool(shades) and not getattr(build, "queens_swarm", None)}
+    return None
+
+
 def pressed_sides(build: Any) -> tuple[tuple[float, float, str, float], ...]:
     """((DPS, seconds from one press to the next, 0 where unread; name, its cooldown or 0), ...) of the Full DPS entries a press of yours
     feeds beside the main skill (models.press_model's), for models.sprint_loss. What a model adds for a pressed skill beyond its entry isn't in it (a small

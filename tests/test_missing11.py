@@ -227,3 +227,106 @@ def test_the_build_hands_its_flat_damage_taken_and_its_level_over():
     build.call = lambda what, **more: ({"rates": [dict(ROW)]} if what == "useRates" else {**_bar(10), FLAT: delta, "SkillDPS": []})
     assumptions.Assumptions.queens_procession_built(me, [{"group": 4, "name": QP}], [line])
     assert build.queens_swarm["ticks"] == 10
+
+
+# --- U181: the search ranks the swarm's and the explosions' supports by the damage they add ------------------------------------------
+
+class _Own:
+    """A Gems with what own_rises / own_trials / light_role / role_ranked read: PoB's Full DPS counts the group only while it is ticked."""
+
+    TEXT = {"Rage I": "Supports Attacks.", "Vitality I": "Supports Persistent Buff Skills.", "Heavy Swing": "Supports Melee Attacks.",
+            "Rapid Attacks II": "Supports Attacks, causing them to Attack faster.", "Concussive Runes": "Supports Attacks.", "Cooldown Recovery II": "Supports Skills with Cooldowns, increasing the rate at which those Cooldowns Recover."}
+    MORE = {"Rage I": 1.1, "Heavy Swing": 1.5, "Rapid Attacks II": 1.2}
+
+    def __init__(self, held=()):
+        from builder.search import gems
+
+        self.held, self.ticked, self.asked, self.real = list(held), False, [], []
+        self.ctx = SimpleNamespace(gems={n: {"name": n, "description": d} for n, d in self.TEXT.items()}, all_gems={
+            "Queen's Procession": {"skillTypes": ["Buff", "Persistent"]}, "Shadow Illusion": {"skillTypes": ["Buff"]}})
+        self.build = SimpleNamespace(call=self._call, score=1.0, queens_swarm={"hit": 1.0}, model_gem=None, groups=lambda: [self.group()],
+                                     objective=SimpleNamespace(full=True), snapshot=lambda: 1.0, restore=lambda s: None,
+                                     gem_deltas=lambda cases: [(1.0, {}) for _ in cases])
+        for name in ("own_rises", "own_trials", "cooldown_recovery", "light_role", "role_ranked", "_role_gems", "weakest_slot"):
+            setattr(self, name, getattr(gems.Gems, name).__get__(self))
+        self.with_move = gems.Gems.with_move
+
+    def group(self, name="Queen's Procession", full=False):
+        return {"index": 7, "enabled": True, "fullDPS": full, "gems": [{"name": name, "support": False}] + [
+            {"name": n, "support": True} for n in self.held]}
+
+    def _call(self, what, **kw):
+        if what == "setGroup":
+            self.ticked = kw["fullDPS"]
+            return {}
+        assert what == "gemDeltas" and kw["fullDPS"]
+        self.asked.append(len(kw["cases"]))
+        out = []
+        for case in kw["cases"]:
+            names = list(self.held)
+            if case.get("remove"):
+                names.pop(case["slot"] - 2)
+            else:
+                names[case["slot"] - 2:case["slot"] - 1] = [case["gem"]]
+            own = 1000.0 * math.prod(self.MORE.get(n, 1.0) for n in names)
+            out.append({"SkillDPS": [{"name": "Twister", "dps": 500.0, "count": 1}] + ([{"name": "Queen's Procession", "dps": own, "count": 1}] + [
+                {"name": n, "dps": 9e9, "count": 1} for n in names if n == "Concussive Runes"] if self.ticked else [])})
+        return {"results": out}
+
+    def _reservation_adders(self, group, options):
+        return set()
+
+    def gem_cost(self, name):
+        return 0.0
+
+    def support_late(self, kind=""):
+        return False
+
+    def commit(self, index, names, group):
+        self.real.append(names[-1])
+        self.build.score = 1.0 + 0.1 * self.MORE.get(names[-1], 1.0)
+
+    def take_back(self, index, names, group, before, snap):
+        self.build.score = before
+
+
+def test_the_swarms_supports_are_ranked_by_the_damage_they_add():
+    from builder.search import roles
+
+    options = ["Vitality I", "Rage I", "Cooldown Recovery II", "Heavy Swing", "Concussive Runes"]
+    g = _Own()
+    cases = [{"group": 7, "slot": 2, "gem": n} for n in options]
+    # (what a support explodes on its own is no part of the swarm's damage)
+    assert g.own_rises(g.group(), cases) == pytest.approx([0.0, 0.1, 1 / 3, 0.5, 0.0]) and g.ticked is False
+    assert g.own_rises(g.group(), [*cases, {"group": 7, "slot": 2, "gem": "Rapid Attacks II"}])[-1] == 0.0  # (not at your attacks' pace)
+    assert g.light_role(g.group()) == roles.OWN
+    assert g.role_ranked(g.group(), roles.OWN, 2, options) == [
+        "Heavy Swing", "Cooldown Recovery II", "Rage I", "Vitality I", "Concussive Runes"]
+    # a round's real trials: the three that add most; their real scores decide
+    moves = [(2, n) for n in options]
+    found = g.own_trials(7, ["Queen's Procession"], g.group(), cases, moves)
+    assert g.real == ["Heavy Swing", "Cooldown Recovery II", "Rage I"] and max(found)[1] == (2, "Heavy Swing") and g.build.score == 1.0
+    assert [m for _, m in g.own_trials(7, ["Queen's Procession"], g.group(), cases, moves, {(2, "Heavy Swing")})][0] == (2, "Cooldown Recovery II")
+    # the slot to replace: the support it misses least, a quicker cooldown counted
+    held = _Own(["Heavy Swing", "Vitality I", "Cooldown Recovery II"])
+    assert held.weakest_slot(7, [2, 3, 4]) == 3 and held.weakest_slot(7, [2, 4]) == 4
+    # a group PoB already counts stays counted
+    ticked = _Own()
+    ticked.ticked = True
+    assert ticked.own_rises(ticked.group(full=True), cases)[3] == pytest.approx(0.5) and ticked.ticked is True
+
+
+def test_other_groups_keep_their_ranking():
+    from builder.search import roles
+
+    g = _Own()
+    assert missing6.own_damage(g.build, g.group("Shadow Illusion")) is None and g.light_role(g.group("Shadow Illusion")) == roles.BUFF
+    assert g.own_rises(g.group("Shadow Illusion"), [{"group": 7, "slot": 2, "gem": "Rage I"}]) is None and g.asked == []
+    g.build.sprint_blast = (24_000.0, 3.0)  # (Gloomform's explosion at each hit while you sprint: the swarm's rate, not its own cooldown)
+    blast = {"skills": [{"name": "Shadow Illusion", "id": "ShadowIllusionPlayer"}, {"name": "", "id": models.ILLUSIONS["Shadow Illusion"][1]}]}
+    assert missing6.own_damage(g.build, {**g.group("Shadow Illusion"), **blast}) == {"skills": {""}, "cooldown": False}
+    g.build.shade_parts = ([{}], 0.7, False, 1.0)  # (the Shades you leave wait for theirs)
+    assert missing6.own_damage(g.build, g.group("Shadow Illusion")) == {"skills": {"Shadow Illusion"}, "cooldown": False}
+    g.build.queens_swarm = None
+    assert missing6.own_damage(g.build, g.group("Shadow Illusion")) == {"skills": {"Shadow Illusion"}, "cooldown": True}
+    assert missing6.own_damage(g.build, g.group()) is None
