@@ -1991,6 +1991,11 @@ ALLY_REGEN_YOUR = re.compile(r"(?i)^\s*Allies in your Presence Regenerate ([\d.]
 # from your LifeRegen / (1 + LifeRegenInc / 100) (your MORE multipliers on regeneration not undone: rare, LOW), added
 # to each minion in your Presence (MEDIUM, as the lines above).
 ALLY_REGEN_BASE = re.compile(r"(?i)^\s*([\d.]+)% of your Base Life Regeneration is granted to Allies in your Presence")
+# (MISSING8, U40, an UNDERCOUNT to 0) The Fallen Formation's 1.0 wording of the "your maximum Life" form, "Allies in your Presence
+# Regenerate Life equal to (2-4)% of your maximum Life per second" (poe.ninja + poe2db, unique_lines10): PoB has no pattern for
+# it (checked: "life equal to" in ModParser, 3 other lines; ModCache), so its regeneration holds none and the whole N% of YOUR
+# Life is added. Its twin gives Mana: your minions' skills cost none (RESEARCH94 R93-21), so that is a party's gain only.
+ALLY_REGEN_EQUAL = re.compile(r"(?i)^\s*Allies in your Presence Regenerate Life equal to ([\d.]+)% of your Maximum Life per second")
 # (COV78-V7) every line given to "Allies in your Presence" (the three regeneration lines above, Corona of the Red Sun's
 # leech, The Hollow Mask's Remnants): assumptions.minion_heals gives them only to the minions in your Presence.
 ALLY_PRESENCE_LINE = re.compile(r"(?i)\bAllies in your Presence\b")
@@ -2047,12 +2052,16 @@ def minion_regen(pob_regen: float, life: float, own_life: float, texts: list[str
     if their > 0 and life > 0:
         regen += their / 100 * life
         parts.append(f"+{their:g}% of its {life:,.0f} Life (\"of their Maximum Life\": PoB never applies the line)")
+    equal = sum(float(m.group(1)) for t in texts for m in [ALLY_REGEN_EQUAL.match(t or "")] if m)
+    if equal > 0 and own_life > 0:
+        regen += equal / 100 * own_life
+        parts.append(f"+{equal:g}% of your {own_life:,.0f} Life (The Fallen Formation: PoB doesn't read its wording)")
     if your > 0 and life > 0 and own_life > 0:
         fix = your / 100 * (own_life - life)
         regen = max(0.0, regen + fix)
         parts.append(f"{fix:+,.1f} (\"{your:g}% of your Maximum Life\": your {own_life:,.0f}, where PoB took the "
                      f"minion's {life:,.0f})")
-    if aura_buffs_blocked(texts) and (their or your or granted or ally_regen_flat_in(texts)):
+    if aura_buffs_blocked(texts) and (their or your or granted or equal or ally_regen_flat_in(texts)):
         # (LONE_WARRIOR's note) PoB's own value already holds none of the lines; the other reading adds them back
         other = regen + presence_regen_in_pob(texts, life)[0]
         pob = max(0.0, number(pob_regen))
@@ -64382,6 +64391,8 @@ def parrying_defence_model(plan: "ParryPlan", texts: Iterable[str], forbidden: s
 #   to the other increases: N / (100 + theirs) of the regeneration, so x N% is the upper reading).
 SPRINT_NO_HEAVY_STUN = re.compile(r"^Cannot be Heavy Stunned while Sprinting$", re.I)
 SPRINT_WARD_REGEN = re.compile(r"^(\d+(?:\.\d+)?)% increased Runic Ward Regeneration Rate while Sprinting$", re.I)
+# (MISSING8, U41: the Bat Idol's Bonded boots line, life_regeneration_per_minute_%_while_sprinting; was only in the row's head)
+SPRINT_LIFE_REGEN = re.compile(r"^Regenerate (\d+(?:\.\d+)?)% of maximum Life per second while Sprinting$", re.I)
 
 
 def sprint_line_values(lines: Iterable[str], each: float, share: float, reps: float, stats: dict
@@ -64403,6 +64414,9 @@ def sprint_line_values(lines: Iterable[str], each: float, share: float, reps: fl
         gains.append(f"no fall when hit while sprinting (Cannot be Heavy Stunned while Sprinting): without it {fall}")
     elif hit > 0:
         costs.append(f"knocked down when hit while sprinting: {fall}")
+    healed = sum(float(m.group(1)) for t in lines if (m := SPRINT_LIFE_REGEN.match(t)))
+    if healed:
+        gains.append(f"{healed * max(each, 0.0):.1f}% of maximum Life regenerated each sprint ({healed:g}% a second)")
     ward = sum(float(m.group(1)) for t in lines if (m := SPRINT_WARD_REGEN.match(t)))
     if ward:
         regen = max(number(stats.get("WardRegenRecovery")), 0.0)

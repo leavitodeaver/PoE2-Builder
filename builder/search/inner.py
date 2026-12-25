@@ -2750,6 +2750,7 @@ class Search:
                     # (GEMR19, AUDIT101 A67-399: published a round behind; restored so a rejected trial's can't leak)
                     "vaal_blood_ground", "bf_rates",
                     "ghorr_withered",  # (MISSING8: Covenant of Ghorr's swarms, conditions._withered_stacks, a round behind)
+                    "bat_blood_ground", "bat_leech", "stands_still",  # (MISSING8: the Bat Idol's trail and Leech)
                     "plunge_blood_ground",  # (MECHR14: Blade Plunge's Blood Ground, read a round behind)
                     "blood_pool_ground")  # (GEMR38: Blood Pool's (DoT, uptime), for mech-r1's Blood Fever)
     # (SEARCHB45; POE2T36735, THE USER's build: a finish step stopped inside its 5 m distance trial, the 2 m build restored,

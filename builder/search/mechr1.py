@@ -3986,6 +3986,10 @@ def satiated_inputs(build, texts) -> tuple[list, list]:
         rows.append(("Blade Plunge", BLOOD_GROUND_SECONDS / up, BLOOD_GROUND_SECONDS,
                      f"its Blood Ground up {up:.0%} (MECHR14's model) stands round the Blades 3-8 m from you "
                      "(RESEARCH122 X9): not under you (row: at your feet)"))
+    bat = getattr(build, "bat_blood_ground", None)  # (MISSING8: the Bat Idol's trail, dropped at your feet)
+    if bat and number(bat[1]) > 0:
+        sources.append(("the Bat Idol's trail", BLOOD_GROUND_SECONDS / min(1.0, number(bat[1])), BLOOD_GROUND_SECONDS,
+                        "dropped at your feet each time you walk or roll through the boss's spot"))
     names = {g.get("name") for grp in (build.groups() if hasattr(build, "groups") else []) or []
              for g in grp.get("gems") or [] if g.get("enabled", True)}
     if SEVIRA in names:

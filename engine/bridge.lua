@@ -13196,6 +13196,7 @@ function bridge.useRates(args)
 				local effect = mskill and mskill.activeEffect
 				local mflags = mskill and (mskill.skillFlags or (effect and effect.statSet and effect.statSet.skillFlags))
 				entry.minionMelee = mflags and (mflags.melee and true or false) or nil
+				entry.minionAttack = mflags and (mflags.attack and true or false) or nil  -- (MISSING8: Bat Idol's Leech)
 				entry.minionRange = type(env.minion.minionData.attackRange) == "number"
 					and jsonNumber(env.minion.minionData.attackRange) or nil
 				entry.minionName = env.minion.minionData.name

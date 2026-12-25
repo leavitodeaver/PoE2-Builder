@@ -256,3 +256,67 @@ def test_the_ledger_holds_every_model_here():
     from builder import ledger
     ids = {e.id for e in ledger.entries()}
     assert {m8.VORTEX_BURN_ENTRY, m8.SPLINTERING_ENTRY, m8.GHORR_ENTRY, m8.HOLYFLAME_ENTRY, m8.SERPENT_ENTRY, m8.SOLERAI_ENTRY} <= ids
+
+
+# --- 7, 8, 9: Bat Idol, Viper's Pledge's regeneration, Agility; The Fallen Formation's allies' Life regeneration ---------------
+BAT = ["Drop Blood Ground while moving, dealing 25% of your", "maximum Life per second as Physical Damage"]
+
+
+def test_bat_idol_ground_counts_only_when_you_pass_through_the_boss():
+    added, pair, notes = m8.bat_idol_ground(BAT, 2000, 1.5, False, 0)
+    assert added == pytest.approx(500) and pair == (500, 1.0) and "every 4 s" in notes[0]["play"]
+    assert m8.bat_idol_ground(BAT, 2000, 1.5, True, 0)[0] == 0  # stands still, no rolls
+    assert m8.bat_idol_ground(BAT, 2000, 4.0, False, 0)[:2] == (0.0, (500, 0.0))  # from range
+    assert m8.bat_idol_ground(BAT, 2000, 1.5, False, 10)[0] == pytest.approx(450)
+    assert m8.bat_idol_ground(["maximum Life per second as Physical Damage"], 2000, 1.5, False, 0) == (0.0, None, [])
+
+
+def test_bat_idol_ground_adds_only_beyond_a_stronger_one():
+    beyond = m8.bat_idol_ground(BAT, 2000, 1.5, False, 0, [(1000, 0.5, "Blood Pool's")])
+    assert beyond[0] == pytest.approx(250) and "Blood Pool" in beyond[2][0]["basis"]
+    assert m8.bat_idol_ground(BAT, 2000, 1.5, False, 0, [(1000, 1.0, "Blood Pool's")])[0] == pytest.approx(0)
+
+
+def test_minion_leech_needs_an_attack_and_counts_one_instance():
+    row = {"minionPhysicalHit": 1000, "minionSpeed": 2.0, "minionHitChance": 50, "minionAttack": True}
+    assert m8.minion_leech(row, 8, 0.25)[0] == pytest.approx(1000 * 0.5 * 0.08 * 0.75)
+    assert m8.minion_leech({**row, "minionSpeed": 0.5}, 8, 0.0)[0] == pytest.approx(20)
+    assert m8.minion_leech({**row, "minionAttack": False, "minionMelee": True}, 8, 0.0)[0] == 0
+    assert m8.minion_leech({**row, "minionAttack": None, "minionMelee": True}, 8, 0.0)[0] == pytest.approx(40)
+    lines = ["Minions Leech 8% of Physical Attack Damage as Life", "Minions Leeching Life from their Hits also causes",
+             "you to Leech 25% of that much Life"]
+    mine, notes = m8.bat_leech_share(lines, row, 0.0, 6)
+    assert mine == pytest.approx(10) and "6 minions" in notes[0]["basis"]
+    assert m8.bat_leech_share(lines[:1], row, 0.0, 6) == (0.0, [])
+
+
+def test_vipers_pledge_regenerates_from_what_the_hits_remove():
+    line = "Regenerate 0.33 Life per second per 10 Corrupted Blood removed by your Hits Recently"
+    mods, notes = m8.viper_regen([line], 1000, 100000, 1e7, 0)
+    removed = models.corrupted_blood_extra(1000, 100000, 1e7, 0)[0]
+    assert removed == pytest.approx(1000, rel=0.02)
+    assert notes[0]["value"] == f"{0.033 * removed * 4:,.1f} Life/s" and len(mods) == 1
+    assert m8.viper_regen([line], 0, 100000, 1e7, 0)[0] == []
+    assert m8.viper_regen([line], 1000, 0, 1e7, 0)[0] == []
+    assert m8.viper_regen(["other"], 1000, 100000, 1e7, 0) == ([], [])
+
+
+def test_agility_names_the_sprint_lines_and_counts_nothing():
+    texts = ["Skills which leap into the air grant Agility when you land", "Evasion Rating is doubled while Sprinting"]
+    note = m8.agility_row(texts, ["Leap Slam"])[0]
+    assert note["value"] == 0 and "Evasion Rating is doubled" in note["basis"] and "Leap Slam" in note["basis"]
+    assert "no skill that leaps" in m8.agility_row(texts, [])[0]["basis"]
+    assert m8.agility_row(texts[1:], ["Leap Slam"]) == []
+
+
+def test_fallen_formation_gives_minions_part_of_your_life():
+    line = "Allies in your Presence Regenerate Life equal to 3% of your maximum Life per second"
+    regen, how = models.minion_regen(10, 1000, 4000, [line])
+    assert regen == pytest.approx(130) and "Fallen Formation" in how
+    blocked, _ = models.minion_regen(10, 1000, 4000, [line, "Your Aura Buffs do not affect Allies"])
+    assert blocked == 10
+
+
+def test_the_sprint_row_has_the_bat_idols_regeneration():
+    gains, _ = models.sprint_line_values(["Regenerate 2% of maximum Life per second while Sprinting"], 1.5, 0.1, 0.1, {})
+    assert gains and gains[0].startswith("3.0% of maximum Life")

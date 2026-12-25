@@ -454,3 +454,155 @@ def solerai_spite(main_name: str, on_main: bool, hits: float, ignited: float | N
                        + (f"; if it does, he is Ignited {higher:.0%} of the fight" if higher is not None else "")
                        + ". Adds and packs within 3 m would burn too: not counted (an UNDERCOUNT)"),
              "play": "Ignite with another skill, hit with the supported one, and let the Sun follow the pack"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 7. The Bat Idol (U41; an UNDERCOUNT to 0, limit 1, 1.0's ModRunes / SoulCoreStats; poe2db Bat_Idol, read 24 Dec, the same lines).
+# Boots: "Drop Blood Ground while moving, dealing 25% of your maximum Life per second as Physical Damage"
+# (bat_idol_drop_blood_ground_while_moving; the text is TWO lines on the item, so the first is matched). KeywordPopups
+# BloodGround: Physical damage over time to enemies in it, 4 seconds by default; the drop's own size and seconds aren't stated.
+# Read as the tool's other trails (conditions: Ignited and Shocked Ground while moving): laid where the boss stands as you walk or
+# roll through him, so 0 when the build stands still and doesn't roll, and 0 when it fights from further than the ground reaches
+# (taken as 2 m, Blade Plunge's and the Blood Fields', LOW). The strongest Blood Ground alone counts (r10_gemr1.
+# blood_ground_dps, RESEARCH120 B33), so it adds only what it is beyond the build's others. Its damage isn't scaled by your
+# modifiers (nothing says it is: the lower reading) but Coagulation's line names Blood Ground, so that applies. The boss's
+# Physical reduction comes off; Armour doesn't lower damage over time.
+# Also read: Blood Fever ("Your Blood Ground applies ...") and Satiated ("while standing on Blood Ground") take it as a ground.
+# Not counted: packs you walk through (an UNDERCOUNT on maps).
+# Sceptre: "Minions Leech 8% of Physical Attack Damage as Life" (minion_base_life_leech_from_physical_attack_damage_permyriad):
+# one instance at a time (KeywordPopups Leech), less the boss's Leech resistance, for each of your Attacking minions against the
+# boss's hits (assumptions.minion_heals). Bonded: "Minions Leeching Life from their Hits also causes you to Leech 25% of that much
+# Life": one instance of yours at a time too, from the main skill's minions.
+BAT_GROUND = re.compile(r"\bDrop Blood Ground while moving, dealing (\d+(?:\.\d+)?)% of your\b", re.I)
+BAT_LEECH = re.compile(r"^Minions Leech (\d+(?:\.\d+)?)% of Physical Attack Damage as Life$", re.I)
+BAT_SHARE = re.compile(r"\byou to Leech (\d+(?:\.\d+)?)% of that much Life\b", re.I)
+BAT_GROUND_ENTRY, BAT_LEECH_ENTRY = "model-missing8-bat-idol-ground", "model-missing8-bat-idol-leech"
+BAT_GROUND_RADIUS, BLOOD_GROUND_SECONDS = 2.0, 4.0
+
+
+def bat_idol_ground(texts: Iterable[str], life: float, metres: float, still: bool, reduction: float,
+                    others: Iterable[tuple[float, float, str]] = (), scale: tuple[float, str] = (1.0, "")
+                    ) -> tuple[float, tuple[float, float] | None, list[dict]]:
+    """(added DPS, (DoT a second, uptime) or None, notes) of the Blood Ground the boots drop: `metres` you fight the boss from,
+    `still` the build stands still and doesn't roll, `reduction` his Physical reduction in %, `others` the build's other Blood
+    Grounds as (DoT, uptime, name), `scale` Coagulation's factor."""
+    from builder.search import r10_gemr1
+
+    share = sum(float(m.group(1)) for t in texts if (m := BAT_GROUND.search(str(t or ""))))
+    if share <= 0 or life <= 0:
+        return 0.0, None, []
+    dot = share / 100 * life * max(scale[0], 0.0) * (1 - min(max(reduction, 0.0), 100.0) / 100)
+    label = "Bat Idol: Blood Ground dropped while moving*"
+    why = ("the build stands still and doesn't roll" if still else
+           f"you fight {metres:g} m from the boss, past the ground's {BAT_GROUND_RADIUS:g} m" if metres > BAT_GROUND_RADIUS else "")
+    amount = (f"{share:g}% of your {life:,.0f} maximum Life a second as Physical damage over time"
+              + (f", {scale[1]}" if scale[1] else "") + (f", less the boss's {reduction:g}% reduction" if reduction > 0 else "")
+              + f" = {dot:,.0f}")
+    if why:
+        return 0.0, (dot, 0.0), [{
+            "label": label, "value": 0, "entry": BAT_GROUND_ENTRY, "confidence": "MEDIUM",
+            "basis": f"{amount}, but {why}, so none is laid under him: 0",
+            "play": f"Walk or roll through the boss's spot every {BLOOD_GROUND_SECONDS:g} s: up to {dot:,.0f} DPS"}]
+    pairs = [(o[0], o[1]) for o in others if number(o[0]) > 0 and number(o[1]) > 0]
+    added = r10_gemr1.blood_ground_dps([(dot, 1.0), *pairs]) - r10_gemr1.blood_ground_dps(pairs)
+    beside = (", ".join(f"{o[2]} ({number(o[0]):,.0f} a second, up {number(o[1]):.0%})" for o in others
+                        if number(o[0]) > 0 and number(o[1]) > 0))
+    return added, (dot, 1.0), [{
+        "label": label, "value": f"{added:,.1f} DPS", "entry": BAT_GROUND_ENTRY, "confidence": "MEDIUM-LOW",
+        "basis": (f"{amount}. You walk or roll through the boss's spot at least every {BLOOD_GROUND_SECONDS:g} s (Blood Ground's "
+                  f"default time; the drop's own time and its {BAT_GROUND_RADIUS:g} m aren't stated: LOW)"
+                  + (f". Only the strongest Blood Ground applies, beside {beside}" if beside else "")
+                  + ". Your damage modifiers aren't applied to it, and packs you walk through aren't counted (UNDERCOUNTS)"),
+        "play": (f"Walk or roll through the boss at least every {BLOOD_GROUND_SECONDS:g} s: {added:,.0f} DPS. Without it 0")}]
+
+
+def minion_leech(row: dict, percent: float, resist: float) -> tuple[float, str]:
+    """(Life a second one minion leeches from its own Physical Attack hits, how): its useRates `row`, the boss's Leech `resist`
+    (0-1). A minion skill that isn't an Attack leeches 0; a Melee one is an Attack where the row doesn't say."""
+    attack = row.get("minionAttack") if row.get("minionAttack") is not None else row.get("minionMelee")
+    hit = max(number(row.get("minionPhysicalHit")), 0.0) * min(number(row.get("minionHitChance")) or 100.0, 100.0) / 100
+    speed = max(number(row.get("minionSpeed")), 0.0)
+    if percent <= 0 or not attack or hit <= 0 or speed <= 0:
+        return 0.0, ""
+    one = hit * percent / 100 * max(1.0 - resist, 0.0)
+    rate = one * min(speed, 1.0)
+    return rate, (f"it Leeches {percent:g}% of its {hit:,.0f} Physical Attack hit, less the boss's {resist:.0%} Leech resistance: "
+                  f"{rate:,.0f} Life a second, one instance at a time (Bat Idol, MEDIUM)")
+
+
+def bat_leech_percent(texts: Iterable[str]) -> float:
+    return sum(float(m.group(1)) for t in texts if (m := BAT_LEECH.match(str(t or "").strip())))
+
+
+def bat_leech_share(texts: Iterable[str], row: dict, resist: float, count: float) -> tuple[float, list[dict]]:
+    """(Life a second YOU leech from the main skill's minions' Leech, notes): the Bonded line at one of its `count` minions."""
+    texts = [str(t or "") for t in texts]
+    share = sum(float(m.group(1)) for t in texts if (m := BAT_SHARE.search(t)))
+    percent = bat_leech_percent(texts)
+    if share <= 0:
+        return 0.0, []
+    each, how = minion_leech(row, percent, resist)
+    mine = each * share / 100
+    return mine, [{
+        "label": "Bat Idol: you Leech part of what your minions Leech*", "value": f"{mine:,.1f} Life a second",
+        "entry": BAT_LEECH_ENTRY, "confidence": "MEDIUM-LOW",
+        "basis": (f"{share:g}% of what one minion Leeches ({how}). One instance of Life Leech at a time: with all "
+                  f"{max(count, 1.0):g} minions' at once (not counted) {mine * max(count, 1.0):,.1f}" if mine > 0 else
+                  "the main skill's minions Leech no Life (no Attack with Physical damage, or no \"Minions Leech\" line): 0"),
+        "play": "Keep your Attacking minions on the boss"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 8. Viper's Pledge: "Regenerate 0.33 Life per second per 10 Corrupted Blood removed by your Hits Recently" (U40; an UNDERCOUNT to
+# 0; life_regeneration_per_minute_per_10_corrupted_blood_removed_by_hits_recently 20 a minute). Recently is 4 s (KeywordPopups).
+# The Corrupted Blood your hits remove a second is the extra Life the boss loses to it (KeywordPopups CorruptedBlood: losing Life
+# "removes an equal amount of Corrupted Blood to double the amount of Life lost"): models.corrupted_blood_extra over all the
+# build inflicts, with only the hits that can remove it (hits that inflict it can't), none while his Energy Shield is up.
+# Given to PoB as "Regenerate N Life per second", as the Rage lines are, so your regeneration modifiers apply. Without any
+# source of Corrupted Blood: 0. Not counted: packs (hits remove it from every enemy: an UNDERCOUNT on maps and with adds).
+VIPER_REGEN = re.compile(r"^Regenerate (\d+(?:\.\d+)?) Life per second per (\d+) Corrupted Blood removed by your Hits Recently$", re.I)
+VIPER_ENTRY, RECENT_SECONDS = "model-missing8-vipers-pledge-regeneration", 4.0
+
+
+def viper_regen(texts: Iterable[str], inflict: float, hits: float, life: float, shield: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the Life regeneration from the Corrupted Blood your `hits` (DPS that can remove it) take off a boss of
+    `life` / `shield`, `inflict` gained by him a second."""
+    from builder.search import models
+
+    per = sum(float(m.group(1)) / float(m.group(2)) for t in texts if (m := VIPER_REGEN.match(str(t or "").strip())))
+    if per <= 0:
+        return [], []
+    removed = max(models.corrupted_blood_extra(inflict, hits, life, shield)[0], 0.0)
+    rate = per * removed * RECENT_SECONDS
+    note = {"label": "Viper's Pledge: Life Regeneration from Corrupted Blood your Hits remove*", "value": f"{rate:,.1f} Life/s",
+            "entry": VIPER_ENTRY, "confidence": "MEDIUM",
+            "basis": (f"your Hits remove {removed:,.0f} of the {inflict:,.0f} Corrupted Blood the boss gains a second, "
+                      f"{removed * RECENT_SECONDS:,.0f} in the last {RECENT_SECONDS:g} s, at {per * 10:.3g} Life a second per 10; packs and "
+                      "adds not counted (an UNDERCOUNT)" if rate > 0 else
+                      "no Corrupted Blood on the boss that your Hits can remove: 0"),
+            "play": "Keep Corrupted Blood on the boss (Blood Sacrifice, Ambushing Hits with the dagger) and keep hitting him. Without it 0"}
+    return ([models.line("Regenerate 1 Life per second", rate, tag="VipersPledgeRegen")] if rate > 0 else []), [note]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 9. Surefooted Sigil: "Skills which leap into the air grant Agility when you land" (U40; grant_agility_for_X_units_travelled_on_
+# landing). KeywordPopups Agility: "a Buff that grants you the benefits of Sprinting while active. The Buff lasts until you move 6
+# metres". The leaping skills are the game's Jumping type. What it helps on a boss is the build's "while Sprinting" lines: whether
+# those lines read Agility as Sprinting isn't said outright (UNVERIFIED), so they stay 0 as every sprint line in a boss fight
+# (recovery.sprint_row) and the row names the ones that would be on. Its movement speed deals no damage.
+AGILITY = re.compile(r"^Skills which leap into the air grant Agility when you land$", re.I)
+AGILITY_ENTRY, WHILE_SPRINTING = "model-missing8-agility", re.compile(r"\bwhile Sprinting\b", re.I)
+
+
+def agility_row(texts: Iterable[str], leaps: Iterable[str]) -> list[dict]:
+    """Notes: what Agility would switch on, `leaps` the build's skills that leap."""
+    texts = [str(t or "").strip() for t in texts]
+    if not any(AGILITY.match(t) for t in texts):
+        return []
+    leaps, lines = list(dict.fromkeys(leaps)), list(dict.fromkeys(t for t in texts if WHILE_SPRINTING.search(t)))
+    return [{"label": "Surefooted Sigil: Agility when a leap lands (a row)*", "value": 0, "entry": AGILITY_ENTRY, "confidence": "MEDIUM-LOW",
+             "basis": ("no skill that leaps into the air: 0" if not leaps else
+                       f"each {' or '.join(leaps)} landing gives the benefits of Sprinting until you have moved 6 m. "
+                       + (f"Your lines that would then be on, counted 0 (the lower reading): {'; '.join(lines)}" if lines else
+                          "You have no \"while Sprinting\" line, so on a boss it is movement speed alone")),
+             "play": "Leap, then stay within 6 m of where you land to keep Agility"}]

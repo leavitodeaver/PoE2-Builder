@@ -20992,6 +20992,7 @@ class Conditions:
             if intimidated else {})
         stats["_stationary"] = (not self.stationary_off and not self.moving
                                 and any(STATIONARY_LINE.search(t) for t in texts))
+        self.build.stands_still = stats["_stationary"]  # (MISSING8: the Bat Idol's trail, in assumptions)
         # (MECH67) the boss's Power with the build's Power lines (models.boss_power): Glory, the roar's Empowers
         if any(models.MADNESS_MINION.match(t.strip()) or WITHER_MINIONS.match(t.strip()) for t in texts):
             # (MECH96: the minions' Gruelling Madness; MECH114: their Withered, _withered_stacks)

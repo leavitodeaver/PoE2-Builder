@@ -4266,6 +4266,14 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
         for covp2_key, (covp2_loss, covp2_how) in covp2_losses.items():
             covp2_heal, covp2_old = heals.get(covp2_key, (0.0, ""))
             heals[covp2_key] = (covp2_heal - covp2_loss, (covp2_old + "; " if covp2_old else "") + covp2_how)
+    from builder.search import missing8 as m8_heal  # (MISSING8 7: the Bat Idol sceptre's "Minions Leech N% of ...")
+
+    if (m8_percent := m8_heal.bat_leech_percent(texts)) > 0:
+        for m8_copy in wanted:
+            m8_life, m8_how = m8_heal.minion_leech(copy_row(rows, m8_copy), m8_percent, recovery_mod.leech_resistance(enemy_level(build)))
+            if m8_life > 0:
+                m8_old, m8_old_how = heals.get(m8_copy, (0.0, ""))
+                heals[m8_copy] = (m8_old + m8_life, (m8_old_how + "; " if m8_old_how else "") + m8_how)
     remnant, remnant_how = ally_remnant_heal(build, texts)  # (COVU3: The Hollow Mask / Selfless Remnants' Life Remnants)
     if remnant_how:
         for k in wanted:
@@ -17671,7 +17679,8 @@ class Assumptions:
                                                               main.group if main is not None else None, mr21bf_stats)
             mr21bf_grounds, mr21bf_rows = mr21bf_grounds + mr21bf_sg, mr21bf_rows + mr21bf_sr
             for mr21bf_name, mr21bf_attr in (("Blade Plunge", "plunge_blood_ground"),
-                                             ("Vaal Standard's Blood Fields", "vaal_blood_ground")):
+                                                     ("Vaal Standard's Blood Fields", "vaal_blood_ground"),
+                                             ("the Bat Idol's trail", "bat_blood_ground")):  # (MISSING8)
                 mr21bf_pair = getattr(build, mr21bf_attr, None)
                 if mr21bf_pair and number(mr21bf_pair[1]) > 0:
                     mr21bf_grounds.append((mr21bf_name, number(mr21bf_pair[1]), f"build.{mr21bf_attr}'s uptime"))
@@ -18639,6 +18648,44 @@ class Assumptions:
             notes = notes + m8_more.solerai_spite(
                 main.name, main.group in m8_suns, number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats),
                 (getattr(build, "ailment_uptimes", None) or {}).get("Ignited"))
+        build.bat_blood_ground = None
+        if m8_more.BAT_GROUND_ENTRY not in forbidden and any(m8_more.BAT_GROUND.search(t) for t in m8_texts):  # (MISSING8 7)
+            from builder.search import r10_gemr1 as m8_wh
+
+            m8_config = build.call("getConfig")["input"]
+            m8_metres = (number(m8_config.get("enemyDistance")) / 10 or conditions_mod.natural_distance(
+                set(skill_types_of(build.ctx, main.name)) if main is not None else set(), main.name if main is not None else ""))
+            m8_rolls = any(str(n.get("label", "")).startswith("Time spent dodge rolling") and not str(n.get("value")).startswith("0%")
+                           for n in [*notes, *hand_notes])
+            m8_others = [(m8_pair[0], m8_pair[1], m8_what) for m8_what, m8_pair in (
+                ("Blood Pool's", getattr(build, "blood_pool_ground", None)),
+                ("Blade Plunge's", getattr(build, "plunge_blood_ground", None)),
+                ("Vaal Standard's", getattr(build, "vaal_blood_ground", None))) if m8_pair]
+            m8_added, build.bat_blood_ground, m8_notes = m8_more.bat_idol_ground(
+                m8_texts, number(build.call("stats", fields=["Life"]).get("Life")), m8_metres,
+                bool(getattr(build, "stands_still", False)) and not m8_rolls, number(m8_config.get("enemyPhysicalReduction")),
+                m8_others, m8_wh.coagulation_for(build, m8_texts))
+            mods, notes = mods + ([models.added_input("BatIdolGround", m8_added)] if m8_added > 0 else []), notes + m8_notes
+        build.bat_leech = (0.0, "")
+        if any(m8_more.BAT_SHARE.search(t) for t in m8_texts) and main is not None and main.summon:
+            m8_row = next(iter(build.call("useRates", indices=[main.group])["rates"]), None) or {}
+            m8_mine, m8_notes = m8_more.bat_leech_share(m8_texts, m8_row, recovery_mod.leech_resistance(enemy_level(build)),
+                                                        models.minion_alive_count(main)[0])
+            build.bat_leech, notes = (m8_mine, "your share of your minions' Leech (Bat Idol)"), notes + m8_notes
+        if m8_more.VIPER_ENTRY not in forbidden and any(m8_more.VIPER_REGEN.match(t.strip()) for t in m8_texts):  # (MISSING8 8)
+            from builder.search import mechr1 as m8_mr
+
+            m8_stats = build.call("stats", fields=[*HUNT_FIELDS, "FullDPS", "Life", "SkillDPS"])
+            m8_seen = {id(n): n for n in [*notes, *hand_notes, *stat_notes, *dot_notes]}.values()
+            m8_hits = (m8_mr.hit_dps(m8_stats)[0] if number(m8_stats.get("FullDPS")) > 0 else number(m8_stats.get("TotalDPS")))
+            m8_pool, m8_part = conditions_mod.boss_pool(bosses.of(stats).name), bosses.life_share_of_pool(bosses.of(stats).name)
+            m8_mods, m8_notes = m8_more.viper_regen(
+                m8_texts, sum(number(n.get("cb_inflict")) for n in m8_seen),
+                max(m8_hits - sum(number(n.get("cb_hit_dps")) for n in m8_seen), 0.0), m8_pool * m8_part, m8_pool * (1 - m8_part))
+            mods, notes = mods + m8_mods, notes + m8_notes
+        if any(m8_more.AGILITY.match(t.strip()) for t in m8_texts):  # (MISSING8 9)
+            notes = notes + m8_more.agility_row(m8_texts, [
+                s.name for s in found if "Jumping" in (skill_types_of(build.ctx, s.name) or ())])
         if any(models.PENANCE_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE15: Penance's explosion)
             from builder.search import r10_models10 as pn_r10
 
@@ -23340,6 +23387,7 @@ class Assumptions:
                                                 getattr(build, "kills_full", None) or kills,  # (R10 MODEL18)
                                                 life=number(stats.get("Life")),  # (POBAFIX4, rank 449)
                                                 main_kills=number(getattr(build, "kills_main", 0.0)))
+        income.add("LifeOnEventRecovery", *(getattr(build, "bat_leech", None) or (0.0, "")))  # (MISSING8: Bat Idol)
         if (lz12_lost := number(getattr(build, "lazhwar_mana_lost", 0.0))) > 0:  # (PARSE12: Stone of Lazhwar, p12_lines)
             income.rates["ManaLostOnBlock"] -= lz12_lost
             income.parts.append(f"Mana lost on Block (Stone of Lazhwar): -{lz12_lost:,.1f}/s")
