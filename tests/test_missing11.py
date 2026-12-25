@@ -1007,21 +1007,22 @@ def test_the_mini_flasks_figures_are_the_games_own():
 class _Ascending:
     """A build whose ascendancy is `held`; a what-if is worth `worth` of the nodes it adds."""
 
-    def __init__(self, held=(), points=8, worth=None):
-        self.held, self.points, self.worth, self.asked, self.added = set(held), points, worth or {}, [], []
+    def __init__(self, held=(), points=8, worth=None, free=()):
+        self.held, self.points, self.worth, self.asked, self.added, self.free = set(held), points, worth or {}, [], [], list(free)
 
     def call(self, method, **kwargs):
         return {"facts": {"ascendClassName": "Ritualist", "className": "Huntress", "passives": [{"id": i} for i in self.held]},
-                "pointBudget": {"ascendancy": self.points}, "freeNodes": {"ids": []}}[method]
+                "pointBudget": {"ascendancy": self.points}, "freeNodes": {"ids": self.free}}[method]
 
     def node_deltas(self, cases):
         self.asked.append(cases)
         return [(sum(self.worth.get(i, 0.0) for i in c["add"]), {}) for c in cases]
 
     def allocate(self, add=(), remove=(), attribute=1):
-        assert not remove and not self.held & set(add)
-        self.held |= set(add)
-        self.added.append(list(add))
+        assert set(remove) <= self.held and not self.held & set(add)
+        self.held = self.held - set(remove) | set(add)
+        if add:
+            self.added.append(list(add))
 
 
 def _ascending(build, wanted, forbidden=()):
@@ -1112,6 +1113,44 @@ def test_a_choose_one_passive_on_the_way_takes_its_best_option():
     assert _ascending(build, {"First Pick"}).allocate_required_ascendancy() == [] and build.held == {4, 5} and build.asked == []
     build = _Ascending(points=1)  # (an option costs no point of its own)
     assert _ascending(build, {"Second Pick"}).allocate_required_ascendancy() == [] and build.held == {4, 6}
+
+
+def test_one_free_passive_of_a_group_is_held():
+    """(AUDIT112, A67-644) The Master at Arms' seven Weapon Masteries behind Manifold Master: "Select 1 free": here 9 and 10 behind 8."""
+    def ascending(held, wanted):
+        build = _Ascending(held=held, points=1, free=(9, 10))
+        tree = _ascending(build, wanted)
+        for i, name in ((9, "Axe Mastery"), (10, "Bow Mastery")):
+            tree.ctx.nodes[i] = {"name": name, "linked": [8], "stats": [], "ascendancy": "Ritualist", "type": "Notable"}
+            tree.ctx.nodes[8]["linked"].append(i)
+        links = {i: n["linked"] for i, n in tree.ctx.nodes.items()}
+        tree.ctx.ascendancy_graph = lambda name: (1, links)
+        return build, tree.allocate_required_ascendancy()
+
+    assert ascending((), {"Axe Mastery"})[0].held == {8, 9}
+    build, left = ascending((8, 10), {"Axe Mastery"})  # (another one held, not asked for: it gives way)
+    assert build.held == {8, 9} and left == []
+    build, left = ascending((8, 10), {"Axe Mastery", "Bow Mastery"})  # (both asked for: the held one stays, the other is said)
+    assert build.held == {8, 10} and left == ["Axe Mastery"]
+    build, left = ascending((), {"Axe Mastery", "Bow Mastery"})
+    assert build.held == {8, 9} and left == ["Bow Mastery"]
+
+
+def test_a_pasted_build_is_told_what_its_ascendancy_points_went_to():
+    """(AUDIT112, A67-645)"""
+    import inspect
+
+    from builder.search import inner
+
+    tree = _ascending(_Ascending(), set())
+    tree.ctx.nodes[50] = {"name": "Main Tree", "linked": [], "stats": [], "type": "Normal"}
+    tree.class_name, tree.ascendancy, tree.ctx.node_as = "Huntress", "Ritualist", lambda node, *_: node
+    assert inner.ascendancy_trade(tree, {8, 50}, {2, 3}) == (
+        "for the required ascendancy passives: took Devotion to the King, Reduced Spirit; gave up Other")
+    assert inner.ascendancy_trade(tree, {8}, {8, 2}) == "for the required ascendancy passives: took Reduced Spirit"
+    assert inner.ascendancy_trade(tree, {8, 50}, {8}) == ""
+    src = inspect.getsource(inner.Search.setup_seed)
+    assert src.index("ascended = ") < src.index("allocate_required_ascendancy(") < src.index("ascendancy_round(") < src.index("ascendancy_trade(")
 
 
 def test_both_setups_take_it():

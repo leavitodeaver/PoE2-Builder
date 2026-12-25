@@ -455,6 +455,8 @@ class Tree:
         said so, and the lines were compared, and their supports and items chosen, without them (POE2T38692: Devotion to the
         King, whose Queen's Procession was 71% of the finished build's damage, came in at the finish). The other points stay
         for the round, which re-chooses all but these. A choose-one passive on the way takes its best option by a what-if.
+        (AUDIT112, A67-644) Of free passives behind the same one ("Select 1 free Weapon Mastery": free_nodes' group) one is
+        held: a held one that isn't required gives way, a second required one stays out.
         Returns the names on this ascendancy that didn't fit the points left (the round trades others for them)."""
         if not self.required_names and not self.required_ascendancy:
             return []
@@ -481,7 +483,7 @@ class Tree:
                 for i in adjacency if not nodes[i].get("isMultipleChoiceOption")}
         barred = (self.forbidden & set(adjacency)) | removed_10(adjacency, nodes)
         core, options, targets = ascendancy_choices(core, options, missing, barred)
-        free, points, left = self.free_nodes(core)[0], self.ascendancy_points(), []
+        (free, sets), points, left = self.free_nodes(core), self.ascendancy_points(), []
         ways = {i: self.path_from(start, i, core) if i in core else [] for i in targets}
         for target in sorted(targets, key=lambda i: (len(ways[i]), i)):
             path = [i for i in ways[target] if i not in held]
@@ -493,6 +495,13 @@ class Tree:
             if (not path and target not in held) or paid > points or needs_waking_10(held | set(path), nodes):
                 left.append(name[target])
                 continue
+            beside = {i for i in held if i != target and target in free and sets.get(i) == sets[target]}  # (A67-644)
+            if any(name[i] in wanted for i in beside):
+                left.append(name[target])
+                continue
+            if beside:
+                build.allocate(remove=sorted(beside))
+                held -= beside
             picks: list[int] = []
             for parent in picking:
                 choices = options[parent]
