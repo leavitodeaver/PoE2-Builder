@@ -2096,7 +2096,7 @@ def warrior_totems(build: Any, found: list, main: Any, texts: list[str], forbidd
     from builder.search import models
     from builder.search.models import number
 
-    build.warrior_places = None
+    build.warrior_places, build.warrior_paid = None, {}  # (warrior_paid: group -> placements a second its charges pay for)
     if not rules10.on() or WARRIOR_ENTRY in forbidden:
         return [], []
     mods, notes = [], []
@@ -2107,6 +2107,7 @@ def warrior_totems(build: Any, found: list, main: Any, texts: list[str], forbidd
             continue
         up = kept["up"]
         build.warrior_places = (build.warrior_places or 0.0) + kept["asks"]
+        build.warrior_paid[totem.group] = kept["places"]
         haste = 0.0 if ALT_ENTRY in forbidden else number(totem.level_stats.get(AWT_ALT))
         for s in used:
             lines = []

@@ -1341,6 +1341,25 @@ def test_without_endurance_charges_there_is_no_warrior_totem():
     assert m6.warrior_totems(warrior_build(), warriors(), main, [], {m6.WARRIOR_ENTRY}) == ([], [])
 
 
+def test_a_warrior_totem_without_its_charges_takes_none_of_your_time(monkeypatch):
+    """(TRAIN193A, 24 Dec, real PoB: 0.639 placements a second charged where one charge a second pays for 0.333.)"""
+    from builder.search import assumptions
+
+    def deaths(build, found, main, stats, texts, out=None):
+        out.update(rows={m6.WARRIOR: {"totemPlacementTime": 0.5}}, each={m6.WARRIOR: 0.64})
+        return 0.64, ""
+
+    monkeypatch.setattr(assumptions, "totem_deaths", deaths)
+    monkeypatch.setattr(models, "PLAYER_TIME", True)
+    main, build = warriors()[1], warrior_build()
+    place = lambda: assumptions.Assumptions.main_totem_placing(build, warriors(), main, {}, [])  # noqa: E731
+    assert place()[0] == pytest.approx(0.32)  # (no charge model ran: the totem's own limit, as before)
+    m6.warrior_totems(build, warriors(), main, ["Gain an Endurance Charge every second"])
+    assert build.warrior_paid == {3: pytest.approx(1 / 3)} and place()[0] == pytest.approx(0.5 / 3)
+    m6.warrior_totems(build, warriors(), main, [])
+    assert place() == (0.0, f"{m6.WARRIOR}: no Endurance Charges, so none is placed")
+
+
 def test_the_charges_that_reach_it_set_how_many_warrior_totems_stand():
     main = warriors()[0]
     line = "Gain an Endurance Charge every second"

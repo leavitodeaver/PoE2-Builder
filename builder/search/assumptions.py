@@ -19254,6 +19254,13 @@ class Assumptions:
             kept = (getattr(build, "totem_placements", None) or {}).get(placing_name)
             if kept is not None and 0 <= models.number(kept) < per:
                 per = models.number(kept)
+            # (TRAIN193A's find, 24 Dec; an OVERCOUNT of your time) an Ancestral Warrior Totem you have no charges for isn't placed
+            paid = (getattr(build, "warrior_paid", None) or {}).get(main.group) if placing_name == missing6.WARRIOR else None
+            if paid is not None and paid < per:
+                per = paid
+                if paid <= 0:
+                    placing_parts.append(f"{placing_name}: no Endurance Charges, so none is placed")
+                    continue
             from builder.search import parse8_lines as p9_place  # (PARSE9: Ancestral Arbalest places all Ballistae)
 
             per, p9_how = p9_place.ballista_actions(
