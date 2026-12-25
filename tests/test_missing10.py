@@ -725,6 +725,15 @@ def test_prowess_fires_its_disks_with_a_frenzy_charge(monkeypatch):
     assert missing10.added_hits(build, 2, "Perforate", 0.3) == 0.0  # (a main's disks have a rate of their own)
 
 
+def test_the_spirits_line_can_be_taken_out_of_a_part_they_dont_repeat():
+    from builder.search import models
+
+    mods = models.in_group(missing10.spirit_mods("Gladiator's Prowess", 100.0), 11, {"Gladiator's Prowess"})
+    assert missing10.spirits_held(mods, "Gladiator's Prowess", 11) == pytest.approx(2.0)  # (its Damage line alone, not the Ailments')
+    assert missing10.spirits_held(mods, "Gladiator's Prowess", 12) == 1.0  # (another copy of the gem)
+    assert missing10.spirits_held(mods, "Sand Scour", 11) == missing10.spirits_held(None, "Sand Scour", 11) == 1.0
+
+
 def test_the_decay_counts_echoes_and_waves(monkeypatch):
     from types import SimpleNamespace
 
