@@ -44,6 +44,7 @@ def test_a_one_part_runs_finish_leaves_the_whole_build_steps_out(monkeypatch, fo
     for name in ("step", "weapon_set_rules", "include_granted", "final_choices", "press_round"):
         getattr(search, name).return_value = False
     search.gems.refresh_infused.return_value = False
+    search.tree.points_left.return_value = 0
     search.complement_finish_row = search.starved_row = None
     search.parry_gear_rows = search.waiting_rows = []
     for path in OF_THE_SEARCH:

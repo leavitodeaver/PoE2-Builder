@@ -239,7 +239,7 @@ def spirit_shop(monkeypatch, settles, settled=lambda held: 0.0):
 
     g.build, g.resolve, g._requirements = build, resolve, dict.fromkeys(worth, [])
     g.assumptions = SimpleNamespace(relevant=lambda n: n == "Modelled")
-    g.ctx = SimpleNamespace(persistent_candidates=list(worth))
+    g.ctx = SimpleNamespace(persistent_candidates=list(worth), gems={})  # (no weapon list: each fits, Gems.weapon_fits)
     g.creates_companion, g.companion_room = (lambda n: n == "Beast"), (lambda: True)
     for key, value in {"budget_left": 0.0, "another_beast": False, "affordable": True, "usable": True, "allowed": True, "usable_level": 20}.items():
         setattr(g, key, lambda *a, value=value, **k: value)

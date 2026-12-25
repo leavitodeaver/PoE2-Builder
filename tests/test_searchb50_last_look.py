@@ -140,6 +140,9 @@ class SupportBuild:
     def worse(self, before):
         return self.score < before
 
+    def groups(self):  # (none to read a counted damage from: Gems.own_rises)
+        return []
+
     def snapshot(self):
         return list(self.supports)
 
@@ -198,7 +201,7 @@ def test_both_halves_run_through_the_finishs_own_step_and_stop(monkeypatch, half
     search = a_search()
     build = search.build
     build.evals, build.stop_at, build.stopped, build.objective = 0, None, False, SimpleNamespace(deficits=lambda stats: [])
-    search.timing, search.overrun, search.deadline = {}, {}, None
+    search.timing, search.overrun, search.deadline, search.task_steps = {}, {}, None, 0
     search.step = lambda phase, fn, *args: inner.Search.step(search, phase, fn, *args)
     looked = []
     held = {"index": 1, "enabled": True, "gems": [{"name": "Ice Shot"}, {"name": "Scattershot", "support": True}]}
@@ -221,7 +224,7 @@ def test_the_last_look_gets_its_least_when_no_time_is_left(monkeypatch):
         return False, False
 
     monkeypatch.setattr(inner, "kept_stop", stop)
-    search = SimpleNamespace(build=SimpleNamespace(score=1.0, snapshot=dict))
+    search = SimpleNamespace(build=SimpleNamespace(score=1.0, snapshot=dict), gems=None, tree=SimpleNamespace(points_left=lambda: 0))
     hard = SimpleNamespace(before=lambda owe: clock.now() + 300 - owe)
     trace = []
     for half, owe in (("supports", 500), ("passives", 500), ("supports", 0), ("passives", 0)):
