@@ -22,6 +22,7 @@ from typing import Callable
 from builder import clock, preview, rules10
 from builder.pob.engine import PobError
 from builder.search import minion_counts, state  # (SEARCHB46 row 4)
+from builder.search import support_lead  # (SEARCHB51: whose supports the main support steps choose)
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, UNLISTED_10, gem_group_limit, gem_of, unlisted
 from builder.search.objective import main_dps
@@ -1319,13 +1320,36 @@ class Gems:
     def supports_group(self, groups: list[dict], meta: bool, index: int | None = None) -> dict | None:
         """The group a supports round fills: the main skill's, or the meta group (its supports go on the triggered spell,
         by PoB's support rules through `supportCandidates`), or with `index` that granted meta group. None for any other
-        group a passive or item grants."""
+        group a passive or item grants. (SEARCHB51, support_lead) Where the main group deals next to nothing and another of the
+        player's groups most of the damage, the main skill's steps work on that one."""
         if index is not None:
             return next((g for g in groups if g["index"] == index), None)
         group = next((g for g in groups if (g["label"] == META_LABEL if meta else g["main"])), None)
+        if not meta and (lead := Gems.support_leader(self, groups, group)) is not None:
+            return lead
         if group is None or (group["fromItem"] and not self.hollow_main(group, meta) and not granted_main(group, meta)):
             return None
         return group
+
+    def support_leader(self, groups: list[dict], main: dict | None) -> dict | None:
+        """(SEARCHB51, support_lead.leader) The group that takes the main group's place in the support steps, None: none does. When that
+        changes, the ranking and the rebuild so far were the other group's: they start again. `hold_main` (a one-part run on the
+        main group, focus.steps): never another."""
+        lead = None
+        if not getattr(self, "hold_main", False):
+            lead = support_lead.leader(getattr(self, "build", None), groups, main,
+                                       lambda: [g for g in Gems.other_groups(self, groups) if not g["main"]])
+        key = lead["gems"][0]["name"] if lead is not None else None
+        if key != getattr(self, "lead_key", key):
+            self.shortlist, self.swept_ranking, self.rebuilt = None, [], False
+        self.lead_key = key
+        return lead
+
+    def other_groups(self, groups: list[dict]) -> list[dict]:
+        """The enabled groups, the main one too, whose supports are the player's and no meta step fills (side_groups' note)."""
+        filled = {g["index"] for g in Gems.filled_granted_groups(self, groups)}
+        return [g for g in groups if g["enabled"] and g["gems"] and g["label"] != META_LABEL
+                and g["index"] not in filled and not g["gems"][0]["support"] and self.settable_group(g)]
 
     @staticmethod
     def hollow_main(group: dict, meta: bool) -> bool:
@@ -1433,7 +1457,7 @@ class Gems:
         names = [g["name"] for g in group["gems"]]
         first = next((i for i, g in enumerate(group["gems"]) if g["support"]), len(names))  # the actives come first
         supports = names[first:]
-        required = set() if meta else self.required_supports
+        required = set() if meta and not group.get("main") else self.required_supports  # (SEARCHB51: the main group as a side one)
         from builder.search import pins  # (UI2: a support pinned to this group's skill keeps its slot)
 
         required = required | pins.pinned_in(self.ctx, group)
@@ -2099,7 +2123,7 @@ class Gems:
             return False
         groups = build.groups()
         group = self.supports_group(groups, False, None)
-        if group is None or not group["enabled"]:
+        if group is None or not group["enabled"] or not group.get("main", True):  # (the share paid is the main skill's)
             return False
         index = group["index"]
         names, first, open_ = self.socket_use(group, False)
@@ -2144,11 +2168,15 @@ class Gems:
         holding a spell, and with `side` the side groups (side_groups; filled only with SIDE_SUPPORTS on)."""
         targets: list[tuple[bool, int | None, str]] = [(False, None, "main"), (True, None, "meta")]
         granted = [g["index"] for g in self.filled_granted_groups()]
+        # (SEARCHB51: another group leads the main support steps: the main group's sockets are filled all the same, after its)
+        behind = next((g["index"] for g in self.side_groups() if g["main"]), None)
+        targets += [(True, behind, "main")] if behind is not None else []
+        granted_in = {*granted, behind}
         targets += [(True, i, "granted") for i in granted]
         free = {g["index"] for g in self.free_groups()}
         if SIDE_SUPPORTS if side is None else side:
             targets += [(True, g["index"], "free" if g["index"] in free else "side") for g in self.side_fill_groups()
-                        if g["index"] not in granted]
+                        if g["index"] not in granted_in]
         else:
             targets += [(True, i, "free") for i in sorted(free) if i not in granted]
         return targets
@@ -2494,7 +2522,7 @@ class Gems:
         build = self.build
         group = next(g for g in build.groups() if g["index"] == index)
         names, first, _ = self.socket_use(group, meta)
-        required = set() if meta else self.required_supports
+        required = set() if meta and not group.get("main") else self.required_supports
         improved = False
         for out in [n for n in names[first:] if n not in required]:
             if clock.now() > deadline:
@@ -4933,11 +4961,11 @@ class Gems:
         return [g for g in self.build.groups() if g["fromItem"] and g["enabled"] and g["gems"]
                 and g["gems"][0]["name"] in models.GRANTED_FILLED and not any(not x["support"] for x in g["gems"][1:])]
 
-    def filled_granted_groups(self) -> list[dict]:
+    def filled_granted_groups(self, groups: list[dict] | None = None) -> list[dict]:
         """Groups an item or notable grants whose Energy meta holds a spell: their supports are the player's to choose."""
         from builder.search import models
 
-        return [g for g in self.build.groups() if g["fromItem"] and g["enabled"] and g["gems"]
+        return [g for g in (self.build.groups() if groups is None else groups) if g.get("fromItem") and g["enabled"] and g["gems"]
                 and g["gems"][0]["name"] in models.GRANTED_FILLED and any(not x["support"] for x in g["gems"][1:])]
 
     def side_groups(self) -> list[dict]:
@@ -4950,9 +4978,10 @@ class Gems:
         buff (SEARCH32's diff_ref.out). Each is filled by what-if like a granted meta's (supports_round with its index:
         its active gems take sockets, the cautious reading), kept only when the build scores higher."""
         groups = self.build.groups()
-        filled = {g["index"] for g in self.filled_granted_groups()}
-        return [g for g in groups if g["enabled"] and g["gems"] and not g["main"] and g["label"] != META_LABEL
-                and g["index"] not in filled and not g["gems"][0]["support"] and self.settable_group(g)]
+        # (SEARCHB51, support_lead) the group that leads the main support steps isn't one of them, and the main group then is
+        main = next((g for g in groups if g["main"]), None)
+        lead = Gems.support_leader(self, groups, main) if main is not None else None
+        return [g for g in Gems.other_groups(self, groups) if (not g["main"] if lead is None else g["index"] != lead["index"])]
 
     def settable_group(self, group: dict) -> bool:
         """(SEARCH72; BUILDTEST3's bt14 via the manager 10 Dec 03:16) Every active gem of `group` is a gem PoB knows,

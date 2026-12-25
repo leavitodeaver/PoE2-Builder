@@ -12335,21 +12335,12 @@ def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[di
     (SkillDPS, x their entry / press scales; on-death entries left out, as the headline leaves them) and each added
     source; outside Full DPS the main skill's own DPS. Shares of their sum (the headline's common factors: life,
     uptime, whole scale, apply to all alike)."""
-    from builder.search.models import press_key
-    from builder.search.objective import busy_back, main_dps, pooled_dot_change
+    from builder.search import support_lead
+    from builder.search.objective import main_dps
 
     rows: dict[str, float] = {}
     if getattr(objective, "full", False):
-        scales = getattr(objective, "entry_scales", None) or {}
-        presses = getattr(objective, "press_scales", None) or {}
-        on_death = getattr(objective, "on_death", None) or set()
-        for e in stats.get("SkillDPS") or []:
-            name, source = e.get("name"), e.get("source") or e.get("name")
-            if name in on_death or source in on_death:
-                continue
-            dps = number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses.get(
-                press_key(name, e.get("source")), 1.0) - busy_back(objective, e)  # (MECHR50 row 1: dps()'s busy)
-            dps += pooled_dot_change(objective, stats, e)  # (ROLES18: a held skill's plain DoT, as dps() takes it off)
+        for e, name, source, dps in support_lead.full_rows(objective, stats):
             shown = name or e.get("label") or "an unnamed skill"  # (FIXUP2 row 3, F41: the bridge's label, shown only)
             key = shown if source == name else f"{shown} ({source})"
             rows[key] = rows.get(key, 0.0) + dps

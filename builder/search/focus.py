@@ -140,6 +140,7 @@ def focus_steps(search: Any, focus: dict, index: int | None) -> list[tuple[str, 
         # (UI10: its gems at the highest level the build can pay for, here: the finish of a one-part run raises none)
         levels = ("gem levels", lambda: search.gems.relevel_added(every=True, only=index), ())
         if main is not None and main["index"] == index:
+            search.gems.hold_main = True  # (SEARCHB51: this group's supports, whatever deals the damage)
             return [("supports", search.gems.refill_main_supports, (None, 12)),
                     ("open sockets", search.gems.fill_open, (None, ("main",))), levels]
         return [("supports", search.gems.fill_granted_supports, (index, None, 12)), levels]
