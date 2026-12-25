@@ -1381,8 +1381,13 @@ class Build:
         from builder.search.models import mana_cap_scale  # (FIXUP7: a cap of 0 is capped)
 
         capped = CAPPED_POOL_TRIALS and mana_cap_scale(self) < 1.0 - 1e-9
+        # (MISSING11 U176: on a map, an item whose line only the map models read: Fork chances, Splash, Reckoning)
+        from builder.search import missing6, missing11
+
+        mapped = missing6.clears(self)
         touched = [i for i, case in enumerate(cases)
                    if on_stats or item_read_by_models(case.get("raw") or "", texts)
+                   or (mapped and (missing11.map_line(case.get("raw")) or missing11.map_line(current.get(case["slot"]))))
                    or item_read_by_models(current.get(case["slot"]) or "", texts) or case["slot"] in holders
                    or (capped and (POOL_LINE.search(case.get("raw") or "")
                                    or POOL_LINE.search(current.get(case["slot"]) or "")))]
@@ -1620,7 +1625,8 @@ class Build:
             own[ALLOY_FIELD] = scale
         if (chains := getattr(self, "bleed_chains", 0.0) or 0.0) > 0:  # (PARSE17 row 1090: models.BLEED_CHAIN_FIELD)
             own["LedgerBleedChains"] = float(chains)
-        if (chains := getattr(self, "cond_chains", 0.0) or 0.0) > 0:  # (PARSE18 row 2: models.COND_CHAIN_FIELD)
+        if (chains := getattr(self, "cond_chains", 0.0) or 0.0) != 0:  # (PARSE18 row 2: models.COND_CHAIN_FIELD; MISSING11
+            # U175: below 0 where PoB's scored part reaches more than a use of the skill does)
             own["LedgerCondChains"] = float(chains)
         for key, name in ((PACK_PLACE, "pack_place"), (PACK_EVERY, "pack_every")):  # (MISSING6, O9: a totem main's placing)
             if (seconds := getattr(self, name, 0.0) or 0.0) > 0:

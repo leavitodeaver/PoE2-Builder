@@ -351,7 +351,7 @@ def test_perfect_draws_attack_speed_raises_its_critical_damage_bonus():
 
 def test_the_bridge_answers_for_the_main_skills_own_total():
     bridge = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf8")
-    assert m3.MAIN_SPEED_INC.startswith("MainSkillSum:") and 'field:match("^MainSkillSum:(%u+):(.+)$")' in bridge
+    assert m3.MAIN_SPEED_INC.startswith("MainSkillIncreases:") and 'field:match("^MainSkillIncreases:(.+)$")' in bridge
 
 
 # --- Open Weakness and Skewer --------------------------------------------------------------------------------------------

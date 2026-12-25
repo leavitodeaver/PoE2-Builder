@@ -427,7 +427,7 @@
     boss: the first target is the boss (PoB's own single-target hit, unchanged). (Hex Bloom's spread, here until MISSING6: with one
     boss it gives nothing, he carries the Curse already; on a map model-missing6-curses-on-packs reads it.) The adds two presets have (bosses.py kills: the King's totems, Atziri's acolytes) would take
     the extra strikes / tendrils, which deal no damage to the boss: a labelled reading (MEDIUM; no boss number moves).
-    PoB: no reader; our code: none.
+    PoB: no reader. (Exsanguinate's tendrils on a map's packs: model-missing11-other-targets.)
   sources: ["data/game-26650308/files/data/statdescriptions/skill_stat_descriptions.csd",
             "data/game-26650308/files/data/statdescriptions/gem_stat_descriptions.csd", "builder/search/bosses.py (kills)"]
   status: proposed

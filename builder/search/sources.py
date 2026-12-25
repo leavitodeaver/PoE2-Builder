@@ -142,8 +142,10 @@ class Sources:
             return []
         present = {g["name"] for group in groups for g in group["gems"]}
         left = gems.budget_left()
+        fit: dict = {}
         names = [n for n in self.ctx.persistent_candidates
                  if n not in present and gems.affordable(n, 0.0, left) and gems.usable(n)
+                 and gems.weapon_fits(n, fit)  # (MISSING11 U167)
                  and self.sources(condition, self.ctx.gems[n].get("description") or "")]
         cases = [{"newGroup": [n], "level": GEM_LEVEL, "quality": GEM_QUALITY} for n in names]
         if not cases:

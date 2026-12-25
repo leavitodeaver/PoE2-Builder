@@ -80,8 +80,10 @@
   confidence: MEDIUM
   notes: >-
     MISSING3 (MISSING_LIST U19, an UNDERCOUNT). Makoto's skill as the main skill, scored at its Perfect Dash (the slash, the set
-    that holds the stat): its own total increased Attack Speed from PoB (the bridge's MainSkillSum field), one for one as
-    increased Critical Damage Bonus. A side copy: not read.
+    that holds the stat): its own increases to Attack Speed from PoB (the bridge's MainSkillIncreases field), one for one as
+    increased Critical Damage Bonus. A side copy: not read. MISSING11 (U165): only the increases, as the text says; every other
+    line of this shape in the game names "Increases and Reductions". The sword's own local Attack Speed line isn't counted (another
+    stat, local_attack_speed_+%).
   sources: ["builder/search/missing3.py (perfect_draw)", "GrantedEffectStatSets PerfectDrawSlashPlayer, 27643583"]
   status: proposed
 - id: model-missing3-open-weakness

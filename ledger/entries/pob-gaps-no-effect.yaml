@@ -203,7 +203,7 @@
     more than once in the same Chain", terrain chains included (they only redirect a miss). The King in the Mists' and
     Atziri's adds (MECHD1's presets) are other targets, but a Chain can't come back to the boss (the same Chain rule), so
     chaining through them adds no boss damage (COV11, A24-2). Fork: probably holds, MEDIUM: the game text is silent, a
-    PoE1 developer answer says no, poe2wiki's group rule; in-game test #53.)
+    PoE1 developer answer says no, poe2wiki's group rule; in-game test #53.) On a map's packs both count since MISSING11: model-missing11-fork-chance.
   sources: ["https://www.poe2wiki.net/wiki/Chain", "https://www.poe2wiki.net/wiki/Forking"]
   test_in_game: "Cast a projectile spell at a lone boss with this on: the projectile doesn't hit the boss a second time."
   status: proposed

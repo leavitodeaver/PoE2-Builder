@@ -32,6 +32,7 @@ PERSISTENT_LABEL = "auto: persistent"
 BLASPHEMY_LABEL = "auto: blasphemy"
 BLASPHEMY = "Blasphemy"
 META_LABEL = "auto: meta"
+WEAPON_MISFITS = "_weapon_misfits"  # (MISSING11 U167: weapon_fits' key in a round's usage dict)
 MARK_LABEL = "auto: mark"
 MIRAGE_LABEL = "auto: mirage"
 ROAR_LABEL = "auto: roar"
@@ -3371,9 +3372,10 @@ class Gems:
         best = None
         # No Spirit at all (Embrace the Darkness: "You have no Spirit"): nothing new can fit
         if len(player_groups) < gem_group_limit(self.build) and build.stats.get("Spirit"):
+            fit: dict = {}
             names = [n for n in self.ctx.persistent_candidates
                      if (n not in present or self.another_beast(n)) and self.affordable(n, 0.0, left) and self.usable(n)
-                     and self.allowed(n)]  # (SEARCHB25: a worn skill-type ban)
+                     and self.allowed(n) and self.weapon_fits(n, fit)]  # (SEARCHB25: a worn skill-type ban; MISSING11 U167)
             # (BEAST5: a Companion past the build's limit can't be summoned; the room is read only when a Companion-
             # creating gem is on offer: a round with none never reaches the companion code, AUDIT53 A53-22)
             if any(self.creates_companion(n) for n in names) and not self.companion_room():
@@ -4832,7 +4834,7 @@ class Gems:
             present = {g["name"] for grp in build.groups() for g in grp["gems"]}
             left, usage = self.budget_left(), self.usage_stats()
             skills = [n for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
-                      and models.companion_uses(companion, gem) and self._offered(n, left, usage)]
+                      and models.companion_uses(companion, gem) and self._offered(n, left, usage, held=False)]
             if len(gems) - 1 >= SUPPORT_SLOTS or not skills:
                 break
             before = build.score
@@ -5069,7 +5071,7 @@ class Gems:
             return False
         level = self.usable_level(WEAVER_TRAP)
         if level is None or not self._offered(WEAVER_TRAP, self.budget_left(), self.usage_stats()):
-            self.left_out[WEAVER_TRAP] = "not usable: not affordable, or its attributes aren't met"
+            self.left_out[WEAVER_TRAP] = "not usable: not affordable, its attributes aren't met, or no weapon for it"
             return False
         before = build.score
         old = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in group["gems"]]
@@ -5290,6 +5292,7 @@ class Gems:
             if level is None or not self._offered(mark, left, usage):
                 self.left_out[mark] = "not usable: not affordable, or its attributes aren't met"
                 continue
+            # (MISSING11 U167: a Pounce or Hand of Chayula no weapon of the build can use isn't offered: _offered)
             gem = {"name": mark, "level": level, "quality": GEM_QUALITY}
             placements: list[dict] = []
             if called is not None and not second:
@@ -5470,7 +5473,7 @@ class Gems:
         from builder.search import models
 
         build = self.build
-        name = models.FEROCIOUS_ROAR
+        name = models.FEROCIOUS_ROAR  # (its Talisman: _offered)
         if (clock.now() > deadline or build.main_group() is None or self.conditions is None
                 or "Attack" not in self.conditions.main_types):
             return False
@@ -5480,7 +5483,7 @@ class Gems:
             return False
         level = self.usable_level(name)
         if level is None or not self._offered(name, self.budget_left(), self.usage_stats()):
-            self.left_out[name] = "not usable: not affordable, or its attributes aren't met"
+            self.left_out[name] = "not usable: not affordable, its attributes aren't met, or no weapon for it"
             return False
         before = build.score
         place = {"gems": [{"name": name, "level": level, "quality": GEM_QUALITY}], "label": ROAR_LABEL}
@@ -5576,5 +5579,25 @@ class Gems:
             self.resolve()
         return score
 
-    def _offered(self, name: str, left: float, usage: dict | None) -> bool:
-        return name in self.ctx.gems and self.allowed(name) and self.ctx.gem_price(name) is not None             and self.affordable(name, 0.0, left) and self.usable(name, usage)
+    def _offered(self, name: str, left: float, usage: dict | None, held: bool = True) -> bool:
+        """Can the build put this gem in now? `held`: with a weapon it holds (weapon_fits); False for a skill something else
+        uses (a companion's socketed skill: models.companion_uses has its own weapon rule)."""
+        return (name in self.ctx.gems and self.allowed(name) and self.ctx.gem_price(name) is not None
+                and self.affordable(name, 0.0, left) and self.usable(name, usage)
+                and (not held or self.weapon_fits(name, usage)))
+
+    def weapon_fits(self, name: str, seen: dict | None = None) -> bool:
+        """(MISSING11 U167; an OVERCOUNT) Can one of the build's weapons use this skill (either weapon set, Hollow Palm's or
+        Facebreaker's empty hands, the Feral keystone: bridge weaponMisfits)? PoB disables a skill the weapon can't use, but
+        what its group brings beside it still counted a little: the Mark round put Pounce (needs a Talisman) and Hand of
+        Chayula (needs a Quarterstaff) in builds holding neither. `seen`: a round's own dict, which keeps the bridge's
+        answer (one call a round; the weapons don't change inside one). A gem with no weapon list always fits."""
+        gem = self.ctx.gems.get(name) or {}
+        if gem.get("support") or not gem.get("weaponTypes"):
+            return True
+        misfits = (seen or {}).get(WEAPON_MISFITS)
+        if misfits is None:
+            misfits = frozenset(self.build.call("weaponMisfits")["names"])
+            if seen is not None:
+                seen[WEAPON_MISFITS] = misfits
+        return name not in misfits

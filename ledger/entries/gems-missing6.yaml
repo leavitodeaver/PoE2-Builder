@@ -12,7 +12,7 @@
     (Essence Drain, Soulrend) and its Poisons, to the monsters within the build's own radius. The shorter fight is handed back as
     more of the pack reached, then as clear-only damage; never as boss DPS. With a boss's adds: one spread onto the boss for each
     add that dies within reach, less the casts. LOW: the pack's spacing (8 monsters in 4 m, the clear score's own), a recast not
-    replacing a stronger Contagion. Not counted: the Curses it spreads, spreading from a corpse, adds dying one after another.
+    replacing a stronger Contagion. MISSING11 (U179): its quality's additional Enemies when Cast (2 at 20%) are the nearest to its target. Not counted: the Curses it spreads, spreading from a corpse, adds dying one after another.
   sources: ["builder/search/missing6.py (pack_seconds, contagion_facts, on_packs, beside_a_boss)", "ContagionPlayer, games 27491293 and 27643583", "1.0.0 patch notes line 981"]
   status: proposed
 - id: model-missing6-blood-boil

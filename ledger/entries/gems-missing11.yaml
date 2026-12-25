@@ -1,0 +1,166 @@
+# MISSING11 (25 Dec 2026): the last open rows of scratch/manager/MISSING_LIST.md. Models and rules of the engine bridge; no text
+# is matched here.
+- id: model-missing11-caster-weapon-not-unarmed
+  title: "A wand, staff or sceptre in hand is not Unarmed: no 'while Unarmed' lines, no skill kept for empty hands"
+  kind: model
+  model: engine
+  match: '^$'
+  stats: []
+  confidence: HIGH
+  notes: >-
+    MISSING11 (U170; an OVERCOUNT for every caster). The game: "You are considered Unarmed while you have no equipped Martial or
+    Caster Weapon", and caster weapons are Sceptres, Staves and Wands. PoB gives a holder of one the class's bare hands, so "Adds # to
+    # Lightning Damage to Spells while Unarmed" and "increased Area of Effect while Unarmed" counted with a wand in hand (Ice Nova with
+    113 to 338: 63.2 instead of 26.6), and Void Illusion, Shadow Illusion, Eclipse, Bloodstalker, Ancestral Cry, the Palms and the
+    Concoctions were used with it. Now neither counts; an empty other weapon set still is Unarmed, and PoB uses such a skill from there, as
+    the game swaps to it. Hollow Palm Technique's and Facebreaker's empty hands count as the weapon they stand for where the search asks
+    what a build can use.
+  sources: ["engine/bridge.lua (installCasterHands, weaponSets, weaponMisfits)", "KeywordPopups Unarmed, CasterWeapon, MartialWeapon, game 27643583", "poe2db keyword Unarmed (ledger/mechanics/keywords_poe2db.json) says the same", "poe2db Void Illusion: Requires: Any Martial Weapon, Unarmed", "probes POE2T38650 (after) and POE2T38651 (before)"]
+  test_in_game: "With a wand in hand and nothing on the other weapon set, use Void Illusion: does your character swap to the empty set?"
+  status: proposed
+- id: model-missing11-mark-cast-for-the-freeze
+  title: "Freezing / Voltaic Mark: cast as the boss's bar fills, once a Freeze / Electrocute, not each time it runs out"
+  kind: model
+  model: mark_timed
+  match: '^$'
+  stats: []
+  skill: [Freezing Mark, Voltaic Mark]
+  confidence: MEDIUM
+  notes: >-
+    MISSING11 (U168; an UNDERCOUNT of up to 6% of the main skill's time). The Mark gives its buff when the boss is Frozen (Electrocuted) while
+    it carries the Mark, so in between it gives only its own 25 to 35% more buildup and the build's lines against Marked enemies. It was
+    charged a cast each 8 s however rare the Freeze. Now the better of two plays is counted: kept up all fight, or cast as the bar nears
+    Primed (70%), once a Freeze, and then its buildup and the lines against Marked enemies count for its duration of each Freeze only. The
+    play guide says which. A Mark a timer or a trigger applies is as before, and so is one on a map.
+  sources: ["builder/search/models.py (mark_timed, mark_model)", "ActiveSkills freezing_mark, voltaic_mark, game 27643583", "GrantedEffectStatSetsPerLevel FreezingMarkPlayer, VoltaicMarkPlayer"]
+  test_in_game: "Cast Freezing Mark on a boss when its Freeze bar is about two thirds full: does the Freeze still give you the Cold buff?"
+  status: proposed
+- id: model-missing11-freezing-mark-primed
+  title: "Freezing Mark: the Marked boss is Frozen by any Hit once Primed (70% of the bar)"
+  kind: model
+  model: freezing_mark_hits
+  match: '^$'
+  stats: []
+  skill: [Freezing Mark]
+  confidence: MEDIUM
+  notes: >-
+    MISSING11 (GEM71's model, not plugged in until now; an UNDERCOUNT). "Marked enemy becomes Frozen when Hit while Primed for Freeze" (the
+    gem's own line on poe2db; the game's stat active_skill_show_freeze_range_from_freezing_mark). A Unique boss is Primed at 70% of its
+    bar, so each of your Hits Freezes it from there while it carries the Mark. Voltaic Mark was read this way already (MECH100); both are
+    now left out on maps, where only one monster of a pack carries the Mark (an UNDERCOUNT there).
+  sources: ["builder/search/models.py (freezing_mark_hits, freezing_mark_primed)", "builder/search/conditions.py (_primed_freeze)", "KeywordPopups PrimedFreeze, game 27643583", "poe2db Freezing Mark"]
+  status: proposed
+- id: model-missing11-killstreak
+  title: "Soul Collector's Killstreak on a map: each milestone counts for the part of the area you kill after it"
+  kind: model
+  model: killstreak_on_maps
+  match: '^$'
+  stats: []
+  confidence: LOW
+  notes: >-
+    MISSING11 (U139; an UNDERCOUNT for a mapping Assassin). "Gain 1 Killstreak per Power of slain enemies": 15% more Evasion and Energy
+    Shield from 25, 5 Life an Opening Blow from 100, 30% increased Damage from 150, enemies in your Presence Haunted from 200, 8%
+    increased Skill Speed from 250, Intimidate on kill in your Presence from 350, 10% increased Movement Speed from 450, Critical Hit
+    chance that rises 5% a second up to 40% until you crit from 600, 50% increased Opening Blow Threshold from 800. Only the 60
+    milestone (Reaper's Touch) was counted. The area's Power is taken as 1,000 (LOW: no data says how many monsters an area holds),
+    the same number the Reaper's Touch count uses. With more than 8 s between two kills the streak falls back to its last milestone, worked
+    out from the build's own clear. Culling Strike against Uniques comes at the area's end by this reading: 0. In a boss arena entered
+    fresh nothing counts, as before.
+  sources: ["builder/search/missing11.py (killstreak_on_maps, streak_intimidate, streak_threshold)", "KeywordPopups Killstreak, Haunted, Intimidate, Power, game 27643583", "poe2db Killstreak (read 25 Dec 2026): the same 11 milestones"]
+  test_in_game: "Clear a map with Soul Collector and note the Killstreak on the buff when the last pack dies: is it near 1,000?"
+  status: proposed
+- id: model-missing11-coin-text
+  title: "Prospero's Coins: a coin swapped or taken off after the search loaded a saved state"
+  kind: model
+  model: engine
+  match: '^$'
+  stats: []
+  confidence: HIGH
+  notes: >-
+    MISSING11 (U172; wrong both ways for an Assassin with coins). The coins' lines go to PoB as custom modifier text. When PoB loads a build it
+    moves that text into its own block and then reads the block alone, so after any reload in a search a new coin changed nothing and the
+    old one went on counting. Now the bridge empties the block that holds its own earlier text; a pasted build's own custom lines stay.
+  sources: ["engine/bridge.lua (replaceCustomText)", "PoB ConfigTab.lua Load (legacyText) and BuildModList (hasBlockText)", "probes POE2T38666 (before) and POE2T38667 (after)"]
+  status: proposed
+- id: model-missing11-fork-chance
+  title: "A chance to Fork, one more Projectile when Forking, and Loreweave's spell Forks and Chains, on a map's packs"
+  kind: model
+  model: fork_on_packs
+  match: '^$'
+  stats: []
+  confidence: MEDIUM
+  notes: >-
+    MISSING11 (U173; an UNDERCOUNT on maps). The clear score knew whole Forks only; PoB parses none of "Projectiles have N% chance to
+    Fork", "... if you've dealt a Melee Hit in the past eight seconds", "Projectiles have N% chance for an additional Projectile when
+    Forking" (also per Tribute), "Projectiles from Spells Fork" and "Projectiles from Spells Chain +N times". Now each counts at the clear
+    score's own worth of a Fork (LOW: one more monster; one more Projectile half of that). A chance adds nothing to a projectile that Forks
+    anyway. The Melee Hit is read from the build's own melee skills. A lone boss takes none of it, as before.
+  sources: ["builder/search/missing11.py (fork_on_packs)", "KeywordPopups Fork, game 27643583", "every Stats id with fork in it and its carriers, 27643583"]
+  status: proposed
+- id: model-missing11-other-targets
+  title: "Lightning Arrow's beams, Lightning Spear's bolts and Exsanguinate's three tendrils on a map's packs"
+  kind: model
+  model: other_targets
+  match: '^$'
+  stats: []
+  skill: [Lightning Arrow, Lightning Spear, Exsanguinate]
+  confidence: MEDIUM
+  notes: >-
+    MISSING11 (U175; an UNDERCOUNT for a mapping build). The clear score reads one stat set's projectiles and Chains, so a use of these
+    skills reached one monster (or that part's own Chains) and what it does to the others was left out. Now: Lightning Arrow's 2 to 4
+    beams (by gem level) within 3.2 m of each monster its arrow strikes, each Chaining twice; Lightning Spear's 5 bolts (+ your
+    projectiles) within 5 m, from each copy of the spear; Exsanguinate's 3 tendrils (+ quality), each Chaining twice. Never more than the
+    other 7 monsters of the clear score's pack, each at its own part's damage; a hit after a Chain at what model-missing11-later-hits
+    gives it. On a lone boss they count 0, as before. Not counted: your Area of Effect on the two radii (an UNDERCOUNT).
+  sources: ["builder/search/missing11.py (other_targets, burst_others)", "GrantedEffectStatSets LightningArrowPlayer, LightningSpearPlayer, ExsanguinatePlayer, game 27643583", "poe2db Lightning Arrow, Lightning Spear, Exsanguinate (read 25 Dec 2026)"]
+  test_in_game: "Fire one Lightning Arrow at a pack of 8: how many of the others does it hit?"
+  status: proposed
+- id: model-missing11-later-hits
+  title: "A projectile's later hits in a map's pack: after a Chain, a Pierce or a Fork they aren't its first hit's damage"
+  kind: model
+  model: later_hits
+  match: '^$'
+  stats: ["support_chain_hit_damage_+%_final_after_chaining", "support_fork_forked_projectile_damage_+%_final", "support_pierce_projectile_damage_+%_final_if_pierced_enemy", "support_pierce_damage_+%_final_per_pierced_target", "active_skill_projectile_damage_+%_final_if_pierced_enemy", "active_skill_damage_+%_final_per_time_chained", "active_skill_projectile_damage_+%_final_for_each_remaining_chain"]
+  skill: [Chain I, Chain II, Chain III, Fork, Pierce I, Pierce III, Frostbolt, High Velocity Rounds, Arc, Shockchain Arrow, Exsanguinate]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING11 (U177; an OVERCOUNT with a Chain, Fork or Pierce support on maps, an UNDERCOUNT with Drillneck). The clear score counted each
+    monster a projectile reaches after its first at the first hit's damage. Now a Chain I / II / III hit after a Chain counts 30 / 50 / 40%
+    less, a forked one 30% less, one after a Pierce 20% less (Pierce I) or 20% less for each target Pierced (Pierce III), Arc's and Shockchain
+    Arrow's quality runs down with each Chain, and Frostbolt's, High Velocity Rounds' and Exsanguinate's own bonuses, and Drillneck's
+    increased Damage and Critical Hit chance for each Pierce, count. "25% chance for Projectiles to Pierce Enemies within 3m" counts where
+    the build fights that near. A lone boss takes the first hit, so no boss number moves. LOW: an increased line is set against the
+    increases of the damage type the build has most of.
+  sources: ["builder/search/missing11.py (Later, later_hits)", "GrantedEffectStatSets of those skills and supports, game 27643583", "1.0.0 patch notes line 1206 (Chain)", "poe2db Drillneck, Frostbolt, Exsanguinate"]
+  test_in_game: "Hit three monsters in a row with Drillneck: does the third take more than the first?"
+  status: proposed
+- id: model-missing11-archon-grants
+  title: "Invigorating Archon: what your Archon Buffs also grant (elemental Resistances, Movement Speed), at the share of the fight one is up"
+  kind: model
+  model: archon_grants
+  match: '^Archon Buffs also grant (?:\+?\d+% to all Elemental Resistances|\d+% increased Movement Speed)$'
+  stats: ["archon_grants_all_elemental_resistance_+%", "archon_grants_movement_speed_+%"]
+  confidence: MEDIUM
+  notes: >-
+    MISSING11 (U178; an UNDERCOUNT: PoB parses neither line and nothing read them). Counted at the share of the fight an Archon Buff is up:
+    Elemental Archon with a spell main skill (an Attack ends it at its next use), Archon of Undeath, Nature's Archon, Archon of Chayula,
+    added up, never more than the recovery period leaves; x the Archon's effect. The defence floors leave the Resistances out unless the
+    Archon never ends. No Archon source: 0.
+  sources: ["builder/search/missing11.py (archon_grants)", "PassiveSkills archon11, game 27643583", "KeywordPopups Archon, game 27643583"]
+  status: proposed
+- id: model-missing11-mini-flasks
+  title: "Explosive Concoction: a Mini Flask at each Ignited monster of a map's pack, up to 4 (+ quality)"
+  kind: model
+  model: mini_flasks
+  match: '^$'
+  stats: []
+  skill: [Explosive Concoction]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING11 (U180; an UNDERCOUNT on maps). The boss model counts one Mini Flask a throw at the one Ignited boss; on a map the same one stood
+    for every monster. Now: the throws a pack's Life takes, what the throws before each one Ignited (the flask's own chance), a Mini Flask
+    at each up to the count, its 1.4 m explosion x your Area of Effect, at the gem level's own share of the flask's damage. A pack that
+    dies to one throw gets none (the boss's one is taken off there). Not counted: other skills' Ignites, a pack's lower Ailment Threshold
+    (UNDERCOUNTS). A lone boss: as before.
+  sources: ["builder/search/missing11.py (mini_flasks)", "GrantedEffectStatSets ExplosiveConcoctionPlayer and ExplosiveConcoctionSecondPlayer, game 27643583", "explosive_concoction.csd"]
+  status: proposed

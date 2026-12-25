@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from builder.search import assumptions, conditions, missing6, models, packs
+from builder.search import assumptions, conditions, missing6, missing11, models, packs
 
 QP = models.QUEENS_PROCESSION
 ROW = {"name": QP, "TotalDPS": 200.0, "speed": 2.0, "cooldown": 0.3}  # 100 a hit, 1 / 0.3 hits a second
@@ -330,3 +330,660 @@ def test_other_groups_keep_their_ranking():
     g.build.queens_swarm = None
     assert missing6.own_damage(g.build, g.group("Shadow Illusion")) == {"skills": {"Shadow Illusion"}, "cooldown": True}
     assert missing6.own_damage(g.build, g.group()) is None
+
+
+# --- U167: no skill the held weapons can't use -------------------------------------------------------------------------------
+
+WEAPONS = {"Pounce": ["Talisman"], "Hand of Chayula": ["Staff"], "Freezing Mark": [], "Void Illusion": ["None", "Spear"]}
+
+
+def _gems(misfits, usable=True):
+    """A Gems on a stand-in build whose bridge says which skills no held weapon can use; counts the calls."""
+    from builder.search.gems import Gems
+
+    calls = []
+
+    def call(method, **kwargs):
+        calls.append(method)
+        assert method == "weaponMisfits"
+        return {"names": list(misfits)}
+
+    gems = Gems.__new__(Gems)
+    gems.build = SimpleNamespace(call=call)
+    gems.usage = SimpleNamespace(usable=lambda name, stats: usable)
+    gems.ctx = SimpleNamespace(gems={n: {"name": n, "support": False, "skillTypes": [], "weaponTypes": w} for n, w in WEAPONS.items()},
+                               gem_price=lambda name: (0.0, None), allowed_gem=lambda name: True)
+    gems.worn_bans = lambda: set()
+    return gems, calls
+
+
+def test_a_round_offers_no_skill_the_held_weapons_cannot_use():
+    gems, calls = _gems({"Pounce", "Hand of Chayula"})
+    usage = {}
+    assert [n for n in WEAPONS if gems._offered(n, 10.0, usage)] == ["Freezing Mark", "Void Illusion"]
+    assert calls == ["weaponMisfits"]  # (asked once a round, and never for a gem with no weapon list)
+    gems, calls = _gems({"Pounce"})
+    assert gems._offered("Hand of Chayula", 10.0, {}) and not gems._offered("Pounce", 10.0, {})
+
+
+def test_a_companion_uses_its_skill_whatever_you_hold():
+    gems, calls = _gems({"Pounce"})
+    assert gems._offered("Pounce", 10.0, {}, held=False) and calls == []
+
+
+def test_a_mark_in_a_switched_off_meta_is_never_applied():
+    mark = models.Skill("Freezing Mark", group=2, cast_time=0.5, cooldown=0.5)
+    for meta in ("Pounce", "Hand of Chayula"):
+        off = models.Skill(meta, group=2)
+        assert models.mark_use(mark, [mark], [off]).period == math.inf
+        assert models.mark_use(mark, [mark], [models.Skill(meta, group=3)]).period < math.inf  # (another group's)
+    # a Mark cast by you isn't touched by some other switched-off skill beside it
+    assert models.mark_use(mark, [mark], [models.Skill("Ice Strike", group=2)]).period < math.inf
+
+
+@pytest.fixture(scope="module")
+def real_search():
+    """An Ice Nova Stormweaver on real PoB."""
+    import faulthandler
+
+    from builder.data import GameData
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    from builder.pob.engine import PobEngine
+
+    faulthandler.disable()
+    payload = make_payload(BuildRequest(main_skill="Ice Nova", ascendancies=["Stormweaver"]))
+    skeleton = enumerate_skeletons(Context(payload), ["Ice Nova"])[0][0]
+    search = Search(PobEngine(), None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    return search
+
+
+def test_a_coin_swap_still_reaches_pob_after_a_saved_state_is_loaded(real_search):
+    """U172: PoB moves the custom text into a block when it loads a build and then reads the block alone."""
+    build = real_search.build
+    coin = lambda *lines: [{"mod": {"id": lines[0]}, "lines": list(lines), "name": "Test"}]
+
+    def seen():
+        got = build.call("stats", fields=["Dex", "Str"])
+        return got["Dex"], got["Str"]
+
+    def load(change=lambda xml: xml):
+        build.call("loadXml", xml=change(build.call("exportXml")["xml"]))
+    dex, strength = seen()
+    build.set_coins(coin("+300 to Strength", "+20 to Dexterity"))
+    load()
+    assert seen() == (dex + 20, strength + 300)
+    build.set_coins(coin("+100 to Dexterity"))
+    assert seen() == (dex + 100, strength)  # (the old coin before)
+    build.set_coins([])
+    assert seen() == (dex, strength)
+    # a pasted build's own line isn't ours to take away
+    build.call("setConfig", vars={"customMods": "+40 to Strength"}, fields=[])
+    load(lambda xml: xml.replace("+40 to Strength", "+41 to Strength"))
+    build.set_coins(coin("+100 to Dexterity"))
+    build.set_coins([])
+    assert seen() == (dex, strength + 41)
+    load(lambda xml: xml.replace("+41 to Strength", ""))
+    assert seen() == (dex, strength)
+
+
+def test_a_wand_is_no_empty_hand_on_real_pob(real_search):
+    """The game's Unarmed: "no equipped Martial or Caster Weapon"; poe2db Void Illusion "Requires: Any Martial Weapon, Unarmed"."""
+    build = real_search.build
+    for slot in ("Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap", "Gloves"):
+        build.call("equip", slot=slot, raw=None, fields=[])
+    lines = "Adds 113 to 338 Lightning Damage to Spells while Unarmed\n13% increased Area of Effect while Unarmed"
+
+    def look(one, swap=None):
+        """(what the Unarmed lines change, do the empty-hand skills fit, is Void Illusion used from the other set)."""
+        build.call("equip", slot="Weapon 1", raw=one, fields=[])
+        build.call("equip", slot="Weapon 1 Swap", raw=swap, fields=[])
+        got = []
+        for text in ("", lines):
+            build.call("setConfig", vars={"customMods": text}, fields=[])
+            got.append(build.call("stats", fields=["TotalDPS", "AreaOfEffectMod"]))
+        index = build.set_group(gems=[{"name": "Void Illusion", "level": 5, "quality": 0}], label="probe")["index"]
+        row = next(s for s in build.call("activeSkills")["skills"] if s["name"] == "Void Illusion" and s["group"] == index)
+        build.remove_group(index)
+        misfits = build.call("weaponMisfits")["names"]
+        return got[0] != got[1], "Void Illusion" not in misfits, (bool(row.get("swapSet")), bool(row.get("wrongWeapon"))), misfits
+
+    counted, fits, used, misfits = look(None)
+    assert counted and fits and used == (False, False) and {"Pounce", "Hand of Chayula", "Ice Strike"} <= set(misfits)
+    for base in ("Withered Wand", "Ashen Staff", "Stoic Sceptre"):
+        held = f"Rarity: RARE\nTest Weapon\n{base}\nImplicits: 0\n"
+        assert look(held)[:3] == (False, True, (True, False)), base  # (the empty other set uses it: the game swaps to it)
+    assert look(held, held)[:3] == (False, False, (False, True))
+    # Hollow Palm Technique's empty hands stand for a Quarterstaff
+    build.call("equip", slot="Weapon 1", raw=None, fields=[])
+    build.call("setConfig", vars={"customMods": "Hollow Palm Technique"}, fields=[])
+    now = set(build.call("weaponMisfits")["names"])
+    assert "Ice Strike" not in now and "Hand of Chayula" not in now and "Pounce" in now
+
+
+# --- U168: a Freezing / Voltaic Mark cast for the Freeze; the Marked boss Freezes once Primed --------------------------------
+
+ICE = models.Skill("Ice Nova", group=1, spell=True, cast_time=0.8)
+COLD_MARK = models.Skill("Freezing Mark", group=2, cast_time=0.5, cooldown=0.5)
+VOLT_MARK = models.Skill("Voltaic Mark", group=2, cast_time=0.5, cooldown=0.5)
+HITS = {"Speed": 1.0, "HitChance": 100, "CritChance": 50}
+
+
+def _between(stats, ailment="Freeze"):
+    return 1 / models.buildup_rate(stats, ailment)
+
+
+def _marked(mark, stats, lines=(), skills=()):
+    mods, notes = models.mark_model([ICE, mark, *skills], stats, ICE, [{"text": t} for t in lines])
+    time = -sum(m["scale"] for m in mods if m.get("line") == "1% more Attack and Cast Speed") / 100
+    debuff = 1 + sum(m["scale"] for m in mods if m.get("line") == "1% more Effect of your Curses") / 100
+    return time, debuff, notes[0]
+
+
+@pytest.mark.parametrize("mark, ailment", [(COLD_MARK, "Freeze"), (VOLT_MARK, "Electrocute")])
+def test_a_mark_is_cast_once_a_freeze_not_each_time_it_runs_out(mark, ailment):
+    stats = {**HITS, f"{ailment}BuildupAvg": 25.0}
+    between = _between(stats, ailment)
+    assert between > 20
+    time, debuff, note = _marked(mark, stats)
+    assert time == pytest.approx(0.5 / between, abs=1e-4)  # (0.5 / 8 = 6.25% before)
+    assert debuff == pytest.approx(8 / between, abs=1e-3)  # (its own buildup only while the boss carries it)
+    assert note["value"] == pytest.approx(10 / between, abs=0.006)  # (the buff is as long as before)
+    assert note[models.MARK_PRESSES_KEY][mark.name] == pytest.approx(1 / between)
+    assert f"{ailment} bar" in note["play"] and "6.2%" in note["play"] and "at each" in note["basis"]
+
+
+def test_a_mark_stays_on_where_that_is_worth_more():
+    stats = {**HITS, "FreezeBuildupAvg": 25.0}
+    for lines in (("Enemies you Mark take 10% increased Damage",), ("45% increased Critical Hit Chance against Marked Enemies",)):
+        time, debuff, note = _marked(COLD_MARK, stats, lines)
+        assert time == pytest.approx(0.5 / 8) and debuff == 1 and "play" not in note
+    # and where the boss is Frozen as often as the Mark runs out nothing changes
+    often = {**HITS, "FreezeBuildupAvg": 4000.0}
+    assert _between(often) < 8 * 2
+    assert models.mark_timed(7.9, 8.0, 0.5) is False and models.mark_timed(100.0, 8.0, 0.5) is True
+    assert models.mark_timed(100.0, 8.0, 0.05) is True and models.mark_timed(9.0, 8.0, 0.05) is False
+
+
+def test_a_mark_stays_on_for_what_needs_the_boss_marked_and_has_no_number():
+    stats = {**HITS, "FreezeBuildupAvg": 25.0}
+    for text in ("Enemies near Enemies you Mark are Blinded", "Culling Strike against Enemies you Mark",
+                 "Enemies you Mark have 10% reduced Accuracy Rating"):
+        assert _marked(COLD_MARK, stats, (text,))[0] == pytest.approx(0.5 / 8), text
+    assert _marked(COLD_MARK, stats, ("10% increased Attack Speed",))[0] < 0.5 / 20
+    # a support beside the Mark that works on the Marked boss is one more such line
+    group = lambda *names, **more: {"gems": [{"name": n} for n in names], **more}
+    texts = lambda *groups: [x["text"] for x in models.mark_lines([], list(groups))]
+    assert len(texts(group("Freezing Mark", "Mark of Siphoning II"))) == 1 and models.MARKED_ANY.search(
+        texts(group("Freezing Mark", "Mark for Death I"))[0])
+    assert texts(group("Freezing Mark"), group("Ice Nova", "Mark for Death I")) == []
+    assert texts(group("Freezing Mark", "Mark for Death I", enabled=False)) == []
+
+
+def test_the_readers_of_the_marked_share_read_the_play_that_is_counted():
+    stats = {**HITS, "FreezeBuildupAvg": 25.0}
+    between = _between(stats)
+
+    def share(*texts):
+        lines = models.mark_lines([{"text": t} for t in texts], [], probe=True)
+        _, notes = models.mark_model([ICE, COLD_MARK], stats, ICE, lines)
+        note = next((n for n in notes if n["label"].startswith("Lines while the boss is Marked")), None)
+        return note["value"] if note else 1.0
+    assert share() == pytest.approx(8 / between, abs=0.006)  # (cast once a Freeze)
+    assert share("Enemies near Enemies you Mark are Blinded") == 1.0  # (kept up)
+    assert models.mark_timed(13.0, 8.0, 0.5, [models.MARKED_PROBE]) == models.mark_timed(13.0, 8.0, 0.5, [])
+
+
+def test_every_hit_can_freeze_a_primed_boss_that_carries_freezing_mark():
+    stats = {"Speed": 2.0, "HitChance": 100}
+    assert models.freezing_mark_hits([ICE, COLD_MARK], [], stats)[0] == pytest.approx(2.0)
+    assert models.freezing_mark_hits([ICE, VOLT_MARK, COLD_MARK], [], stats) == (0.0, "")  # (the boss carries the first Mark)
+    assert models.freezing_mark_hits([ICE], [], stats) == (0.0, "")
+    off = models.Skill("Hand of Chayula", group=2)
+    assert models.freezing_mark_hits([ICE, COLD_MARK], [off], stats) == (0.0, "")
+    slow = models.Skill("Freezing Mark", group=2, cast_time=0.5, cooldown=0.5, triggered=True)
+    assert models.freezing_mark_hits([ICE, slow], [], stats, {"Freezing Mark": 1 / 16})[0] == pytest.approx(1.0)  # (8 of 16 s)
+
+
+def test_the_boss_freezes_sooner_with_freezing_mark_and_not_on_a_map(monkeypatch):
+    raw = {"activeSkills": {"skills": [{"name": "Ice Nova", "group": 1, "castTime": 0.8},
+                                       {"name": "Freezing Mark", "group": 2, "castTime": 0.5, "cooldown": 0.5}]},
+           "groups": {"groups": []}}
+    me = conditions.Conditions.__new__(conditions.Conditions)
+    me.build, me.main_skill = SimpleNamespace(call=lambda name, **kw: raw[name]), "Ice Nova"
+    me._chosen_use = lambda name: 0.0
+    stats = {**HITS, "FreezeBuildupAvg": 25.0}
+    got = me._primed_freeze(stats)
+    assert got[0] == got[2] == pytest.approx(1.0) and "Freezing Mark" in got[1]
+    slow, fast = _between(stats), _between({**stats, "_primed_freeze": got})
+    assert 0.65 * slow < fast < 0.85 * slow
+    monkeypatch.setattr(packs, "is_mapping_build", lambda build: True)
+    assert me._primed_freeze(stats) is None
+
+
+# --- U139: Soul Collector's Killstreak milestones on a map ----------------------------------------------------------------------
+
+def _collector(monkeypatch, have=("Soul Collector",), mapping=True, patched=True, metres=2.0, **seen):
+    from builder.preview import assassin
+    from builder.search import assumptions, bosses, live_stats, packs
+
+    clear = {bosses.KILLS_STAT: 4.0, "_map_size": 10.0, "_map_targets": 4.0, "_map_fight": 2.0, "_map_travel": 1.0, **seen}
+    monkeypatch.setattr(assassin, "allocated", lambda build: frozenset(have))
+    monkeypatch.setattr(packs, "is_mapping_build", lambda build: mapping)
+    monkeypatch.setattr(packs, "kill_stats", lambda build, *a, **k: clear)
+    monkeypatch.setattr(live_stats, "since_1_0_1", lambda: patched)
+    monkeypatch.setattr(assumptions, "fissure_distance", lambda build: metres)
+    return SimpleNamespace(call=lambda name, **_: {"PresenceRadius": 40.0} if name == "stats" else {}, ctx=None, stats={}, boss_stats={})
+
+
+def _by_name(mods):
+    return {m.get("name") or m["line"]: m.get("value", m.get("scale")) for m in mods}
+
+
+def test_each_killstreak_milestone_counts_for_what_is_killed_after_it(monkeypatch):
+    build = _collector(monkeypatch)
+    main = SimpleNamespace(name="Ice Strike")
+    mods, (note,) = missing11.killstreak_on_maps(build, main, {"Speed": 2.0, "HitChance": 100, "CritChance": 50})
+    got = _by_name(mods)
+    assert got["Evasion"] == got["EnergyShield"] == pytest.approx(15 * 0.975)
+    assert got["LifeRecovery"] == pytest.approx(5 * 4.0 * 0.9)
+    assert got["Damage"] == pytest.approx(30 * 0.85)
+    assert got["AilmentMagnitude"] == pytest.approx(10 * 0.8)
+    assert got["1% increased Skill Speed"] == pytest.approx(8 * 0.75)
+    assert got["MovementSpeed"] == pytest.approx(10 * 0.55)
+    assert got["CritChance"] == pytest.approx(5 * sum(math.exp(-k) for k in range(1, 9)) * 0.4, abs=1e-3)  # (one crit a second)
+    assert note["confidence"] == "LOW" and "1,000 Power" in note["basis"] and "8 s without a kill" in note["play"]
+    # a kill Intimidates the pack members beside the slain: 6 of 10, for the 65% of the area after 350
+    assert missing11.streak_intimidate(build)[0] == pytest.approx(0.65 * 0.6)
+    assert missing11.streak_threshold(build) == ["10% increased Opening Blow Threshold"]  # (50% for the last fifth)
+
+
+def test_a_build_that_never_crits_holds_all_of_the_rising_crit_chance(monkeypatch):
+    mods, _ = missing11.killstreak_on_maps(_collector(monkeypatch), SimpleNamespace(name="x"), {"Speed": 2.0, "HitChance": 100})
+    assert _by_name(mods)["CritChance"] == pytest.approx(40 * 0.4)
+
+
+def test_the_killstreak_needs_a_map_the_node_and_your_presence(monkeypatch):
+    main = SimpleNamespace(name="x")
+    for more in ({"mapping": False}, {"have": ("Marked for Death",)}):
+        build = _collector(monkeypatch, **more)
+        assert missing11.killstreak_on_maps(build, main, {}) is None
+        assert missing11.streak_intimidate(build) is None and missing11.streak_threshold(build) == []
+    far = _collector(monkeypatch, metres=6.0)
+    mods, (note,) = missing11.killstreak_on_maps(far, main, {})
+    assert "AilmentMagnitude" not in _by_name(mods) and "no Haunted" in note["basis"] and missing11.streak_intimidate(far) is None
+    shades = _collector(monkeypatch)
+    shades.haunted_shades = 0.5  # (one Haunted on an enemy: the Shades hold half of it already)
+    assert _by_name(missing11.killstreak_on_maps(shades, main, {})[0])["AilmentMagnitude"] == pytest.approx(10 * 0.8 * 0.5)
+    idle = _collector(monkeypatch, _map_size=0.0)
+    mods, (note,) = missing11.killstreak_on_maps(idle, main, {})
+    assert mods == [] and note["value"] == 0
+
+
+def test_a_slow_clear_loses_the_streak_between_packs():
+    marks = [25.0, 60.0, 100.0, 150.0, 200.0]
+    assert missing11.reached(marks, 20.0, 8.0) == {m: m for m in marks}
+    assert missing11.reached(marks, 20.0, 8.1) == {}  # (a pack of 20 Power never brings 25)
+    # a pack of 40: 25 in the first (15 of it are lost), 60 in the second, 100 in the third, and 150 is out of reach
+    assert missing11.reached(marks, 40.0, 9.0) == {25.0: 25.0, 60.0: 75.0, 100.0: 120.0}
+
+
+def test_the_milestones_before_patch_1_0_1(monkeypatch):
+    mods, _ = missing11.killstreak_on_maps(_collector(monkeypatch, patched=False), SimpleNamespace(name="x"), {})
+    got = _by_name(mods)
+    assert "Damage" not in got and "MovementSpeed" not in got and got["AilmentMagnitude"] == pytest.approx(10 * 0.85)
+
+
+def test_the_assassins_note_gives_way_to_the_map_count(monkeypatch):
+    from builder.preview import assassin
+
+    main = SimpleNamespace(name="Test Strike")
+    mods, notes = assassin.assassin_model(_collector(monkeypatch), main, {})
+    assert mods and [n["label"] for n in notes] == ["Soul Collector's Killstreak on a map (Assassin)*"]
+    mods, notes = assassin.assassin_model(_collector(monkeypatch, mapping=False), main, {})
+    assert mods == [] and notes[0]["value"] == 0 and "A mapping build counts them" in notes[0]["basis"]
+
+
+# --- U173: chances to Fork on a map's packs; U174: a Melee Hit counts for eight seconds --------------------------------------------
+
+FORK, AFTER_MELEE = "Projectiles have 15% chance to Fork", "Projectiles have 40% chance to Fork if you've dealt a Melee Hit in the past eight seconds"
+ONE_MORE = "Projectiles have 50% chance for an additional Projectile when Forking"
+
+
+def _flying(monkeypatch, melee=(0.0, ""), clears=True, **seen):
+    monkeypatch.setattr(missing6, "clears", lambda build: clears)
+    stats = {"ForkCountString": "0", "TotalDPS": 10.0, **seen}
+    return SimpleNamespace(call=lambda name, **_: stats, melee_hit_share=melee)
+
+
+BOLT = models.Skill("Spark", group=1, spell=True)
+ARROW = models.Skill("Lightning Arrow", group=1, attack=True)
+
+
+def test_a_chance_to_fork_counts_on_a_maps_packs(monkeypatch):
+    fork = lambda build, *texts, main=ARROW: missing11.fork_on_packs(build, main, texts)[0]
+    plain = _flying(monkeypatch)
+    assert fork(plain, FORK) == pytest.approx(0.15) and fork(plain, FORK, FORK) == pytest.approx(0.30)
+    assert fork(plain, ONE_MORE) == 0  # (nothing Forks)
+    assert fork(plain, FORK, ONE_MORE) == pytest.approx(0.15 * 1.25)
+    whole = _flying(monkeypatch, ForkCountString=1, ForkCountMax=1)
+    assert fork(whole, FORK) == 0 and fork(whole, FORK, ONE_MORE) == pytest.approx(0.25)
+    assert fork(plain, *[FORK] * 8) == 1.0  # (100% at most)
+    # a Melee Hit for half of the time: 20% on average, and the play says so
+    half = _flying(monkeypatch, melee=(0.5, "Shield Charge"))
+    extra, (note,) = missing11.fork_on_packs(half, ARROW, [AFTER_MELEE])
+    assert extra == pytest.approx(0.2) and "without it +0.00" in note["play"] and "50% of the time" in note["basis"]
+    assert fork(plain, AFTER_MELEE) == 0
+
+
+def test_forks_need_a_pack_a_projectile_and_your_own_hand(monkeypatch):
+    for more in ({"ForkCountString": "Cannot fork"}, {"ForkCountString": None}, {"Minion.TotalDPS": 20.0}):
+        extra, (note,) = missing11.fork_on_packs(_flying(monkeypatch, **more), ARROW, [FORK])
+        assert extra == 0 and note["value"] == "0"
+    assert missing11.fork_on_packs(_flying(monkeypatch), ARROW, ["Projectiles Pierce an additional Target"]) == (0.0, [])
+    assert missing11.fork_on_packs(_flying(monkeypatch, clears=False), ARROW, [FORK]) == (0.0, [])  # (a lone boss: as before)
+
+
+def test_loreweaves_forks_and_chains_are_for_spells(monkeypatch):
+    texts = ["Projectiles from Spells Fork", "Projectiles from Spells Chain +1 times"]
+    assert missing11.fork_on_packs(_flying(monkeypatch), BOLT, texts)[0] == pytest.approx(2.0)
+    assert missing11.fork_on_packs(_flying(monkeypatch), ARROW, texts)[0] == 0
+    assert missing11.fork_on_packs(_flying(monkeypatch, ChainMaxString="Cannot chain"), BOLT, texts)[0] == pytest.approx(1.0)
+
+
+def test_boneshedder_counts_per_tribute(monkeypatch):
+    line = "Projectiles have 2% chance for an additional Projectile when Forking per 10 Tribute"
+    build = _flying(monkeypatch, ForkCountString=1, ForkCountMax=1, Tribute=105)
+    assert missing11.fork_on_packs(build, ARROW, [line])[0] == pytest.approx(0.1)  # (20%, half a Fork each)
+
+
+def test_a_melee_hit_counts_for_the_seconds_its_line_says():
+    stats = {"_main_types": {"Spell", "Projectile"}, "_own_melee_side": [{"name": "Shield Charge", "hits": 0.1}]}
+    past, recent = "20% increased Projectile Damage if you've dealt a Melee Hit in the past eight seconds", \
+        "10% increased Armour if you've Hit an Enemy with a Melee Attack Recently"
+    assert conditions.melee_hit_share([past], stats)[0] == pytest.approx(0.8)
+    assert conditions.melee_hit_share([recent], stats)[0] == conditions.melee_hit_share([past, recent], stats)[0] == pytest.approx(0.4)
+    assert conditions.melee_hit_share([past], {"_main_types": {"Melee", "Attack"}})[0] == 1.0
+    assert conditions.melee_hit_share([past], {"_main_types": {"Spell"}})[0] == 0.0
+
+
+# --- U175: what one use does to the monsters beside its target, on a map -------------------------------------------------------------
+
+def _bursting(monkeypatch, name, seen, sets, level=(), clears=True):
+    monkeypatch.setattr(missing6, "clears", lambda build: clears)
+    main = models.Skill(name, group=1)
+
+    def call(what, **asked):
+        if what == "stats":
+            return {f: seen.get(f) for f in asked["fields"]}
+        if what == "setRates":
+            assert asked["index"] == 1 and asked["without"]  # (read without the lone-boss line)
+            return {"sets": sets}
+        assert what == "activeSkills" and asked["levelStats"] == [name]
+        return {"skills": [{"name": name, "levelStats": dict(level)}]}
+    return SimpleNamespace(call=call, groups=lambda: [{"index": 1, "mainActiveSkill": 1}]), main
+
+
+def _monsters(seen, chains):
+    """The monsters' worth one use reaches by the clear score, before its curve towards the pack's size."""
+    from builder.search import objective
+
+    targets = objective.clear_estimate({**seen, "LedgerCondChains": chains}, 1.0)["targets"]
+    return 1 - 7 * math.log1p(-(targets - 1) / 7)
+
+
+ARROW_SETS = [{"label": "Projectile", "TotalDPS": 100.0, "ProjectileCount": 1.0}, {"label": "Beam", "TotalDPS": 80.0, "ProjectileCount": 1.0, "ChainMax": 2.0}]
+BEAMS = {"lightning_arrow_maximum_number_of_extra_targets": 4.0}
+
+
+def test_lightning_arrows_beams_reach_the_rest_of_a_pack(monkeypatch):
+    # 4 beams, each Chains twice: 12 hits for the 7 others, at 80% of the arrow's damage, whichever part PoB scores
+    for scored in ({"TotalDPS": 100.0, "ProjectileCount": 1.0}, {"TotalDPS": 100.0, "ProjectileCount": 1.0, "ChainMax": 2.0}):
+        build, main = _bursting(monkeypatch, "Lightning Arrow", scored, ARROW_SETS, BEAMS)
+        chains, (note,) = missing11.other_targets(build, main)
+        assert _monsters(scored, chains) == pytest.approx(1 + 7 * 0.8)
+        assert "4 beam" in note["basis"] and note["entry"] == missing11.OTHERS_ENTRY
+    build, main = _bursting(monkeypatch, "Lightning Arrow", scored, ARROW_SETS, BEAMS, clears=False)
+    assert missing11.other_targets(build, main) == (0.0, [])
+    build, main = _bursting(monkeypatch, "Lightning Arrow", scored, ARROW_SETS, BEAMS)
+    assert missing11.other_targets(build, main, forbidden={missing11.OTHERS_ENTRY}) == (0.0, [])
+    assert missing11.other_targets(build, models.Skill("Ice Shot", group=1)) == (0.0, [])
+
+
+def test_lightning_spears_bolts_count_once_beside_the_spear(monkeypatch):
+    # 5 bolts at 68% of the spear's damage: 4.4 monsters' worth, where scoring the bolts as five whole spears counted 5
+    sets = [{"label": "Spear", "TotalDPS": 100.0, "ProjectileCount": 1.0}, {"label": "Lightning Bolts", "TotalDPS": 68.0, "ProjectileCount": 5.0}]
+    bolts, spear = {"TotalDPS": 100.0, "ProjectileCount": 5.0}, {"TotalDPS": 100.0, "ProjectileCount": 1.0}
+    for scored in (bolts, spear):
+        build, main = _bursting(monkeypatch, "Lightning Spear", scored, sets)
+        chains, _ = missing11.other_targets(build, main)
+        assert _monsters(scored, chains) == pytest.approx(1 + 5 * 0.68) and (chains < 0) == (scored is bolts)
+    # a Frenzy Charge's three copies burst as well
+    build, main = _bursting(monkeypatch, "Lightning Spear", spear, [{**sets[0], "SplitCount": 3.0}, sets[1]])
+    assert _monsters(spear, missing11.other_targets(build, main)[0]) == pytest.approx(4 * (1 + 5 * 0.68))
+
+
+def test_exsanguinates_three_tendrils(monkeypatch):
+    seen = {"TotalDPS": 100.0, "ChainMax": 2.0}
+    build, main = _bursting(monkeypatch, "Exsanguinate", seen, [], {"blood_tendrils_beam_count": 3.0})
+    assert _monsters(seen, missing11.other_targets(build, main)[0]) == pytest.approx(9.0)
+    build, main = _bursting(monkeypatch, "Exsanguinate", seen, [], {"blood_tendrils_beam_count": 4.0})  # (its quality's fourth)
+    assert _monsters(seen, missing11.other_targets(build, main)[0]) == pytest.approx(12.0)
+    # "20% more Damage with Hits for each time this Skill has Chained"
+    build, main = _bursting(monkeypatch, "Exsanguinate", seen, [], {"blood_tendrils_beam_count": 3.0, missing11.OWN_CHAINED: 20.0})
+    assert _monsters(seen, missing11.other_targets(build, main)[0]) == pytest.approx(3 * (1 + 1.2 + 1.4))
+
+
+def test_the_parts_and_stats_are_the_datas_own():
+    """The labels and the stats this reads are those of the PoB data the tool loads."""
+    import re
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0" / "game-27643583" / "Data"
+    if not (folder / "Skills" / "act_dex.lua").is_file():
+        pytest.skip("no 1.0 PoB data on this PC")
+    text = "".join((folder / "Skills" / f"{name}.lua").read_text(encoding="utf-8") for name in ("act_dex", "act_int"))
+    bodies = {name: re.search(rf'\n\tname = "{name}",(.*?)(?=\nskills\[|\Z)', text, re.S).group(1)
+              for name in (*missing11.BURSTS, *missing11.TENDRILS)}
+    for name, (strikes, others, stat, metres) in missing11.BURSTS.items():
+        assert re.findall(r'\n\t\t\tlabel = "([^"]+)"', bodies[name]) == [strikes, others]
+        assert f'"{stat}"' in bodies[name] or not stat
+        assert f'{{ "active_skill_base_area_of_effect_radius", {metres * 10:g} }}' in bodies[name]
+        assert models.LONE_BOSS_SETS[name][:2] == (strikes, others)
+    assert '{ "blood_tendrils_beam_count", 3 }' in bodies["Exsanguinate"]
+
+
+# --- U176: an item whose line only the map models read is tried for real on a map ------------------------------------------------------
+
+def test_the_lines_only_the_map_models_read():
+    quiver = "Rarity: RARE\nTest\nBroadhead Quiver\nImplicits: 0\n{}"
+    for line in (FORK, ONE_MORE, AFTER_MELEE, "Strikes deal Splash Damage", "Gain 1 Reckoning when Hit by an Enemy",
+                 "15% more Damage against Enemies affected by Blood Boils"):
+        assert missing11.map_line(quiver.format(line)), line
+    assert not missing11.map_line(quiver.format("20% increased Projectile Speed")) and not missing11.map_line(None)
+
+
+def test_a_mapping_archer_on_real_pob(real_search):
+    """U173, U175 and U176 together on real PoB, on the engine the other tests here use."""
+    from builder.request.schema import BuildRequest, Objective as Goal
+    from builder.search import objective
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    def search_for(goal):
+        payload = make_payload(BuildRequest(main_skill="Lightning Arrow", objective=goal))
+        search = Search(real_search.build.engine, None, payload, enumerate_skeletons(Context(payload), ["Lightning Arrow"])[0][0].as_dict(), 0)
+        search.setup(quests=False)
+        search.resolve()
+        return search
+
+    quiver = "Rarity: RARE\nTest Quiver\nBroadhead Quiver\nImplicits: 0\n20% increased Projectile Speed\n"
+    search = search_for(Goal.MAPPING)
+    build = search.build
+    notes = {n.get("entry"): n for n in search.assumptions.active}
+    note = notes[missing11.OTHERS_ENTRY]
+    assert "beam" in note["basis"] and build.cond_chains != 0  # (below 0 where PoB's own part reached more than a use does)
+    got = objective.clear_estimate({**build.call("stats", fields=objective.CLEAR_FIELDS), **build.added_stats()}, 1e5)
+    print("targets", got["targets"], note["value"], note["basis"])
+    assert got["targets"] > 3  # (the arrow alone reaches one, its beams' Chains read alone reached 2.7)
+    (plain, _), (forking, _) = build.item_deltas([{"slot": "Weapon 2", "raw": quiver}, {"slot": "Weapon 2", "raw": quiver + "Projectiles have 60% chance to Fork"}])
+    print("quiver", plain, "with the Fork line", forking)
+    assert forking > plain + 1e-6
+    # a boss search: no beams, and the line is worth nothing
+    search = search_for(Goal.BOSS)
+    assert not [n for n in search.assumptions.active if n.get("entry") in (missing11.OTHERS_ENTRY, missing11.FORK_ENTRY)] and search.build.cond_chains == 0
+
+
+# --- U177: a projectile's later hits in a pack ----------------------------------------------------------------------------------------
+
+def _later(monkeypatch, name="Spark", seen=(), own=(), support=(), lines=(), metres=4.0, clears=True):
+    monkeypatch.setattr(missing6, "clears", lambda build: clears)
+    monkeypatch.setattr(missing6, "boss_metres", lambda build, main: metres)
+    seen = {"TotalDPS": 100.0, "ForkCountString": 0, **dict(seen)}
+
+    def call(what, **asked):
+        if what == "stats":
+            return {f: seen.get(f) for f in asked["fields"]}
+        assert what == "activeSkills"
+        return {"skills": [{"name": name, "group": 1, "levelStats": dict(own), "supportStats": dict(support)}]}
+    return missing11.later_hits(SimpleNamespace(call=call, groups=lambda: []), models.Skill(name, group=1), list(lines))
+
+
+def test_a_chain_support_weakens_only_the_hits_after_a_chain(monkeypatch):
+    # Chain II: 50% less after Chaining: three Chains are worth 1.5 first hits, not 3
+    chains, (note,) = _later(monkeypatch, seen={"ChainMax": 3.0}, support={missing11.AFTER_CHAIN: -50.0})
+    assert chains == pytest.approx(-1.5) and "x0.50" in note["basis"]
+    assert _later(monkeypatch, seen={"ChainMax": 3.0}) == (0.0, [])  # (nothing that changes a later hit)
+    assert _later(monkeypatch, support={missing11.AFTER_CHAIN: -50.0}) == (0.0, [])  # (no Chain)
+    assert _later(monkeypatch, seen={"ChainMax": 3.0}, support={missing11.AFTER_CHAIN: -50.0}, clears=False) == (0.0, [])
+    # Arc's quality, 2% more for each remaining Chain: the last of two Chains has none left
+    chains, _ = _later(monkeypatch, "Arc", {"ChainMax": 2.0}, {missing11.OWN_REMAINING: 2.0})
+    assert chains == pytest.approx(1.02 / 1.04 + 1 / 1.04 - 2)
+
+
+def test_a_fork_and_a_pierce_support_weaken_the_later_hits(monkeypatch):
+    chains, _ = _later(monkeypatch, seen={"ForkCountMax": 1.0}, support={missing11.AFTER_FORK: -30.0})
+    assert chains == pytest.approx(-0.3)
+    chains, _ = _later(monkeypatch, seen={"PierceCount": 2.0}, support={missing11.ONCE_PIERCED: -20.0})
+    assert chains == pytest.approx(0.5 * 2 * -0.2)
+    # Pierce III: 20% less for each target Pierced, down to nothing after five, and a pack holds eight
+    chains, _ = _later(monkeypatch, seen={"PierceCount": 100.0}, support={missing11.EACH_PIERCE: -20.0})
+    assert chains == pytest.approx(0.5 * -(0.2 + 0.4 + 0.6 + 0.8 + 4 * 1.0))
+
+
+def test_drillneck_and_frostbolts_quality_strengthen_them(monkeypatch):
+    drill = ["Projectiles deal 50% increased Damage with Hits for each time they have Pierced",
+             "Projectiles have 50% increased Critical Hit chance for each time they have Pierced"]
+    sums = {"MainSkillSum:INC:Damage": 60.0, "MainSkillSum:INC:LightningDamage": 20.0, "MainSkillSum:INC:ElementalDamage": 20.0,
+            "MainSkillSum:INC:PhysicalDamage": 10.0, "CritChance": 20.0, "CritMultiplier": 2.0}
+    chains, _ = _later(monkeypatch, seen={"PierceCount": 2.0, **sums}, lines=drill)
+    one, two = ((1 + 0.25 * k) * (1 + 0.2 * (1 + 0.5 * k)) / 1.2 for k in (1, 2))  # (50 against 100 + 60 + 20 + 20)
+    assert chains == pytest.approx(0.5 * (one + two - 2))
+    chains, _ = _later(monkeypatch, "Frostbolt", {"PierceCount": 1.0}, {missing11.OWN_PIERCED: 20.0})
+    assert chains == pytest.approx(0.5 * 0.2)
+    assert _later(monkeypatch, lines=drill) == (0.0, [])  # (nothing Pierces)
+
+
+def test_the_near_pierce_needs_you_near(monkeypatch):
+    line = ["25% chance for Projectiles to Pierce Enemies within 3m distance of you"]
+    assert _later(monkeypatch, lines=line, metres=2.5)[0] == pytest.approx(0.5 * 0.25)
+    assert _later(monkeypatch, lines=line, metres=4.0) == (0.0, [])
+    assert _later(monkeypatch, seen={"ForkCountString": None}, lines=line, metres=2.5) == (0.0, [])  # (no projectile)
+
+
+def test_a_chain_support_weakens_lightning_arrows_chained_beams(monkeypatch):
+    seen = {"TotalDPS": 100.0, "ProjectileCount": 1.0}
+    build, main = _bursting(monkeypatch, "Lightning Arrow", seen, ARROW_SETS, BEAMS)
+    plain, call = missing11.other_targets(build, main)[0], build.call
+    build.call = lambda what, **asked: ({"skills": [{"name": main.name, "levelStats": BEAMS, "supportStats": {missing11.AFTER_CHAIN: -30.0}}]}
+                                        if what == "activeSkills" else call(what, **asked))
+    # 4 beams at full damage, the other 3 monsters by a Chain at 70%
+    assert plain == pytest.approx(7 * 0.8) and missing11.other_targets(build, main)[0] == pytest.approx((4 + 3 * 0.7) * 0.8)
+
+
+# --- U178: what your Archon Buffs grant besides -----------------------------------------------------------------------------------------
+INVIGORATING = ["Archon Buffs also grant +20% to all Elemental Resistances", "Archon Buffs also grant 10% increased Movement Speed"]
+
+
+def test_invigorating_archon_counts_while_an_archon_is_up():
+    def given(shares, texts=INVIGORATING, **more):
+        mods, part, notes = missing11.archon_grants(texts, shares, 1.5, 1 / 3, **more)
+        return {m["name"]: m["value"] for m in mods}, part, notes
+
+    mods, part, notes = given({"Elemental Archon": 0.25})
+    assert mods == {"ElementalResist": pytest.approx(20 * 1.5 * 0.25), "MovementSpeed": pytest.approx(10 * 1.5 * 0.25)}
+    assert part == 0.25 and "25%" in notes[0]["value"]
+    # the floors, for the worst moment, see no Resistance; the speed is no defence
+    assert given({"Elemental Archon": 0.25}, full=True)[0] == {"MovementSpeed": pytest.approx(3.75)}
+    # two kinds share one slot: never more than the recovery period leaves; one that never ends counts whole, in the floors too
+    assert given({"Elemental Archon": 0.25, "Archon of Undeath": 0.25})[0]["ElementalResist"] == pytest.approx(10.0)
+    held = given({"Elemental Archon": 1.0}, full=True)
+    assert held[0] == {"ElementalResist": 30.0, "MovementSpeed": 15.0} and held[1] == 0.0
+    # no source, no gain (and it is said); without the passive nothing at all; a banned entry gives nothing
+    none = given({})
+    assert none[0] == {} and none[1] == 0.0 and "no Archon Buff" in none[2][0]["basis"]
+    assert given({"Elemental Archon": 0.25}, texts=["10% increased Movement Speed"]) == ({}, 0.0, [])
+    assert given({"Elemental Archon": 0.25}, forbidden={missing11.ARCHON_ENTRY}) == ({}, 0.0, [])
+
+
+def test_an_attack_ends_elemental_archon_at_its_next_use():
+    losses = {"Elemental Archon": (0.03, "x"), "Archon of Undeath": (0.02, "y")}
+    assert missing11.archon_shares(losses, 10.0, 2.0) == {"Elemental Archon": pytest.approx(0.015), "Archon of Undeath": pytest.approx(0.2)}
+    assert missing11.archon_shares(losses, 10.0, 2.0, 0.3)["Elemental Archon"] == 0.3
+    assert missing11.archon_shares({}, 10.0, 2.0) == {}
+
+
+# --- U179: Contagion's quality: additional enemies when Cast ----------------------------------------------------------------------------
+def test_contagions_quality_puts_it_on_the_nearest_two_as_well():
+    def pack(besides, damage=0.0):
+        return missing6.pack_seconds(70_000.0, 4.0, damage, 1.0, 1.0, (50e3, 5.0, 1.7, 1.0, 3.0, 1.0, 0.0, 4.0, 0.0, 4.0, 5.0, besides))
+
+    assert pack(2.0) < pack(1.0) < pack(0.0)
+    assert pack(2.0, 20e3) < pack(0.0, 20e3)  # (beside another main skill too)
+    # a spread without that figure is a cast on one monster, as before
+    assert missing6.pack_seconds(70_000.0, 4.0, 0.0, 1.0, 1.0, (50e3, 5.0, 1.7, 1.0, 3.0, 1.0, 0.0, 4.0, 0.0, 4.0, 5.0)) == pack(0.0)
+
+
+# --- U180: Explosive Concoction's Mini Flasks on a pack ---------------------------------------------------------------------------------
+def test_mini_flasks_fly_at_what_the_throws_before_lit(monkeypatch):
+    from builder.search import objective
+
+    def pack(dps, light=1.0, one=0.0, quality=0.0, **more):
+        seen = {"TotalDPS": dps, "CombinedDPS": dps, "Speed": 1.0, "ProjectileCount": 1.0, "AreaOfEffectRadius": 20.0, "IgniteDPS": 1.0,
+                "IgniteDuration": 4.0, "IgniteStackPotential": 4.0 * light}
+        build, main = _bursting(monkeypatch, models.CONCOCTION, seen, [], {missing11.FLASK_COUNT: quality})
+        build.mini_flask_seen = one
+        chains, notes = missing11.mini_flasks(build, main, **more)
+        return _monsters(seen, chains), notes, _monsters(seen, 0.0)
+
+    ratio, targets = models.mini_flask_share(None), 1 + 7 * (1 - math.exp(-1.75 / 7))
+    each = 1 + missing6.splash_others(1.4)
+    # a monster of 70,000 Life takes four throws of 20,000: the first finds none burning, the others all it hits
+    reached, (note,), bare = pack(20e3)
+    assert bare == pytest.approx(2.75) and reached == pytest.approx(2.75 + ratio * targets * 0.75 * each) and "4 throws" in note["basis"]
+    # one throw kills: no Mini Flask, and the one the boss's model counts for every monster is taken off
+    reached, (note,), _ = pack(objective.MONSTER_LIFE * 2, one=0.5)
+    assert reached == pytest.approx(2.75 / 1.5) and "dies to one throw" in note["play"]
+    # never more than the count, + quality's
+    monkeypatch.setattr(missing11.live_stats, "value", lambda s, stat, typed, *a: 1.0 if stat == missing11.FLASK_COUNT else typed)
+    assert [pack(10.0, quality=q)[1][0]["value"] for q in (0.0, 0.5, 9.0)] == ["1.0 a throw", "1.5 a throw", f"{targets:.1f} a throw"]
+    assert pack(20e3, forbidden={missing11.FLASKS_ENTRY})[1] == []
+    assert missing11.lit_before(0.5, 3) == pytest.approx((0 + 0.5 + 0.75) / 3) and missing11.lit_before(1.0, 1) == 0.0
+
+
+def test_the_mini_flasks_figures_are_the_games_own():
+    from builder.search import live_stats
+
+    if not live_stats._folder():
+        pytest.skip("no game tables here")
+    assert live_stats.value(missing11.FLASK_SETS[1], missing11.FLASK_COUNT, -1.0) == 4.0
+    assert [live_stats.value(s, "active_skill_base_area_of_effect_radius", -1.0) for s in missing11.FLASK_SETS] == [20.0, 14.0]

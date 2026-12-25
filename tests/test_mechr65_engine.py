@@ -39,3 +39,20 @@ def test_attack_speed_changes_nothing(engine, skill, stat_set, own):  # noqa: F8
     assert got[0][0] > 0 and got[1][0] == pytest.approx(got[0][0], rel=0.002)
     if own:  # (its own attack time, slower only by a Slow on you)
         assert got[1][1] == pytest.approx(min(got[1][2], 1.0) / own, rel=1e-3)
+
+
+def test_perfect_draw_adds_increases_to_attack_speed_to_its_critical_damage_bonus(engine):  # noqa: F811
+    """(MISSING11 U165; AUDIT112's asked size test) Beside another Critical Damage Bonus line, one for one: 100% base, 60% and 40%
+    increased = x3.0. "Increases" alone: a reduction takes nothing off (2.85 with the net sum before; POE2T38672)."""
+    payload = make_payload(BuildRequest(main_skill="Perfect Draw"))
+    search = Search(engine, None, payload, enumerate_skeletons(Context(payload), ["Perfect Draw"])[0][0].as_dict(), 0, full=True)
+    search.setup(quests=False)
+    build, got = search.build, []
+    clean, bonus = build.snapshot(), "60% increased Critical Damage Bonus\n"
+    for more in ("", "40% increased Attack Speed\n", "40% increased Attack Speed\n15% reduced Attack Speed\n"):
+        build.restore(clean)
+        build.call("setConfig", vars={"customMods": MODS + bonus + more}, fields=[])
+        build.call("setGroup", index=build.groups()[0]["index"], mainActiveSkill=1, statSet=2)
+        rest(search)
+        got.append(build.call("stats", fields=["CritMultiplier"])["CritMultiplier"])
+    assert got == pytest.approx([2.6, 3.0, 3.0], abs=0.005)

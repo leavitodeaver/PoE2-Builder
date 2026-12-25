@@ -221,6 +221,7 @@ SNIPE = models.Skill("Sniper's Mark", group=3, cast_time=0.5, cooldown=6.0)
 SLOW = {"Speed": 1.0, "HitChance": 100, "CritChance": 50, "FreezeBuildupAvg": 60}  # (60% of a Normal monster's bar a hit)
 WAVE = {"per_hit": 100.0, "waves": [(45.0, 1, 1.0, 500.0, "an acolyte")]}  # (dies on the 5th hit, Frozen on the 2nd)
 BOW = [{"text": "Mark Skills have +1 to Limit"}]
+KEPT = [{"text": "Enemies you Mark take 30% increased Damage"}]
 
 
 def _marks(marks, field=None, lines=None, **stats):
@@ -245,11 +246,14 @@ def test_marking_an_add_gives_the_buff_and_costs_its_casts():
     few = {"FreezeBuildupAvg": 40}  # (the boss is rarely Frozen; the add on the 3rd of the 5 hits it takes)
     alone, time, notes = _marks([FREEZE], **few)
     base = notes[0]["value"]
-    assert alone["Freezing Mark"] == pytest.approx(base, abs=0.01) and base < 0.56 and "play" not in notes[0]
+    assert alone["Freezing Mark"] == pytest.approx(base, abs=0.01) and base < 0.56 and "add" not in notes[0]["play"]
+    between = 1 / notes[0][models.MARK_PRESSES_KEY]["Freezing Mark"]  # (MISSING11 U168: cast once a Freeze, not each 8 s)
+    assert between > 10 / 0.56 and time == pytest.approx(0.5 / between, abs=1e-4)
     got, more_time, notes = _marks([FREEZE], WAVE, **few)
     assert got["Freezing Mark"] == pytest.approx(alone["Freezing Mark"] + 10 / 45 * (1 - alone["Freezing Mark"]), abs=1e-3)
-    assert more_time - time == pytest.approx(2 * 0.5 / 45, abs=1e-3)  # (the add, then the boss again: the Limit is 1)
-    assert "Without it" in notes[0]["play"] and notes[0][models.MARK_PRESSES_KEY]["Freezing Mark"] == pytest.approx(1 / 8 + 2 / 45)
+    casts = (1 + 8 / between) / 45  # (the add, then the boss again where it carried the Mark: the Limit is 1)
+    assert more_time - time == pytest.approx(0.5 * casts, abs=1e-3)
+    assert "Without it" in notes[0]["play"] and notes[0][models.MARK_PRESSES_KEY]["Freezing Mark"] == pytest.approx(1 / between + casts)
     limit, bow_time, notes = _marks([FREEZE], WAVE, BOW, **few)
     assert limit == got and bow_time - time == pytest.approx(0.5 / 45, abs=1e-3)  # (Heavy Bow: the boss stays Marked)
     assert "+1 to Mark Limit keeps the boss Marked" in notes[0]["basis"]
@@ -259,11 +263,11 @@ def test_marking_an_add_gives_the_buff_and_costs_its_casts():
 
 def test_an_add_isnt_marked_when_the_casts_cost_more():
     """The buff already up 61% of the fight from the boss: two casts (1 s) for 3.9 s more of it (30 / 130 each) don't pay;
-    with Heavy Bow's one cast they do."""
-    alone, time, _ = _marks([FREEZE])
-    got, same, notes = _marks([FREEZE], WAVE)
+    with Heavy Bow's one cast they do. (A line against Marked enemies keeps the boss Marked all fight: MISSING11 U168.)"""
+    alone, time, _ = _marks([FREEZE], None, KEPT)
+    got, same, notes = _marks([FREEZE], WAVE, KEPT)
     assert got == alone and same == time and "cost more than it gives" in notes[0]["basis"] and "play" not in notes[0]
-    assert _marks([FREEZE], WAVE, BOW)[0]["Freezing Mark"] > alone["Freezing Mark"]
+    assert _marks([FREEZE], WAVE, [*KEPT, *BOW])[0]["Freezing Mark"] > alone["Freezing Mark"]
 
 
 def test_a_second_marks_buff_isnt_always_up():

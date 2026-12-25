@@ -2523,7 +2523,6 @@ NOT_PRESSED_TYPES = {"Persistent", "Triggered", "Meta"}
 # 1.0 data names it (a bare-name lookup: the old name alone missed it over 1.0 data, an UNDERCOUNT)
 SIPHONING = {"Mark of Siphoning": ("Mana",), "Mark of Siphoning I": ("Mana",), "Mark of Siphoning II": ("Mana", "Life")}
 SIPHONING_PERCENT = 8.0
-SIPHON_PROBE_LINE = "Enemies you Mark take 1% increased Damage"  # (a MARKED_LINES text: mark_model notes its share)
 
 
 def siphoning_model(found: list, stats: dict, main, groups: list[dict], mark_args: tuple) -> tuple[list[dict], list[dict]]:
@@ -2531,7 +2530,8 @@ def siphoning_model(found: list, stats: dict, main, groups: list[dict], mark_arg
     the build's wolf field (with_wolves: MECHR61 read it here from a `build` this function doesn't have, a NameError on
     every build with the support in a Mark's group; MECHR63); `groups`: the
     bridge's groups (the support sits in the Mark's group); `mark_args`: (metres, disabled, rates) as mark_model is
-    called with. The Mark on the boss is mark_model's first (one Mark on an enemy at a time)."""
+    called with, and the build's lines (MISSING11 U168: models.mark_lines). The Mark on the boss is mark_model's first (one
+    Mark on an enemy at a time)."""
     marks = [s for s in found if s.name in (*models.MARKS, models.PREDATORS_MARK) and s is not main]
     if not marks:
         return [], []
@@ -2541,8 +2541,9 @@ def siphoning_model(found: list, stats: dict, main, groups: list[dict], mark_arg
              for p in SIPHONING.get(g.get("name"), ())}
     if not pools:
         return [], []
-    metres, disabled, rates = mark_args
-    _, probe = models.mark_model(found, stats, main, [{"text": SIPHON_PROBE_LINE}], metres, disabled, rates=rates)
+    metres, disabled, rates, *lines = mark_args
+    _, probe = models.mark_model(found, stats, main, models.mark_lines(lines[0] if lines else None, groups, probe=True),
+                                 metres, disabled, rates=rates)
     share = next((float(n["value"]) for n in probe if n.get("label", "").startswith("Lines while the boss is Marked")),
                  1.0)
     how = next((n["basis"].split(": marked")[0] for n in probe
@@ -11194,6 +11195,25 @@ class Assumptions:
                                        "Nothing in the build enters an Archon Buff: the line is off")}]
         else:
             build.archon_losses = None
+        # (MISSING11, U178) what Invigorating Archon's lines give, at the share of the fight an Archon Buff is up
+        from builder.search import missing11
+
+        m11_part = 0.0
+        if any(p.match(t.strip()) for t in texts for p, *_ in missing11.ARCHON_GRANTS):
+            m11_x = {**{k: inputs.total(k) for k in models.ARCHON_INPUTS},
+                     models.ARCHON_EFFECT_LESS: inputs.total(models.ARCHON_EFFECT_LESS)}
+            m11_none, m11_expiry = inputs.has("ArchonNoRecovery"), (stats.get("_buff_expiry") or (1.0, ""))[0]
+            m11_spell = current_el is not None and main is not None and main.spell and not main.attack
+            m11_mods, m11_part, m11_notes = missing11.archon_grants(
+                texts, missing11.archon_shares(
+                    losses, models.ARCHON_DURATION * max(0.0, 1 + m11_x["ArchonDuration"] / 100) * m11_expiry,
+                    models.number(stats.get("Speed")),
+                    models.archon_effects(m11_x, current_el.wait, m11_none, current_el.flame, m11_expiry)["uptime"] if m11_spell else None),
+                models.archon_effect_factor(m11_x),
+                models.archon_uptime(m11_x["ArchonDuration"], m11_x["ArchonRecovery"], 0.0, m11_none, m11_expiry),
+                getattr(self, "ledger_switch", {}).get(missing11.ARCHON_FLOOR_KEY, True) is False, forbidden)
+            mods, notes = mods + m11_mods, notes + m11_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing11.ARCHON_FLOOR_KEY: m11_part}
         # (MECH96) Gruelling Madness's Slowing Potency on the boss (PoB parses none of its lines)
         madness_mods, madness_notes = models.madness_slow_mods(texts, stats, distance, bool(main and main.attack))
         mods, notes = mods + madness_mods, notes + madness_notes
@@ -12514,8 +12534,8 @@ class Assumptions:
             mark_stats = {**mark_stats, missing4.MARK_ADDS_KEY: missing6.mark_field(
                 build, mark_stats, boss, m6_bosses.hit_radius({"_boss": boss})[0], forbidden)}
         mark_mods, mark_notes = models.mark_model(
-            found, mark_stats, main, source_lines, metres, [models.Skill.of(s) for s in skills if s["disabled"]],
-            rates=build.trigger_rates)
+            found, mark_stats, main, models.mark_lines(source_lines, build.groups()), metres,
+            [models.Skill.of(s) for s in skills if s["disabled"]], rates=build.trigger_rates)
         hand_mods, hand_notes = hand_mods + mark_mods, hand_notes + mark_notes
         for mark_note in mark_notes:  # (MECHR59: the skill that casts the Mark: Pounce, Hand of Chayula, the Mark itself)
             for mark_press, mark_rate in (mark_note.get(models.MARK_PRESSES_KEY) or {}).items():
@@ -12600,7 +12620,7 @@ class Assumptions:
             # (MECH-C, MECHC28: Mark of Siphoning's leech at the boss's Marked share)
             siphon_mods, siphon_notes = siphoning_model(
                 found, with_wolves(build, stats), main, build.groups(),
-                (metres, [models.Skill.of(s) for s in skills if s["disabled"]], build.trigger_rates))
+                (metres, [models.Skill.of(s) for s in skills if s["disabled"]], build.trigger_rates, source_lines))
             hand_mods, hand_notes = hand_mods + siphon_mods, hand_notes + siphon_notes
         build.objective.entry_scales = {k: v for n in mark_notes for k, v in (n.get("full_dps") or {}).items()}
         for fit_name, fit in sorted((getattr(build, "press_mana_fit", None) or {}).items()):  # (ROLES2: PRESS_MANA_FIT)
@@ -17877,9 +17897,11 @@ class Assumptions:
             bm_dps, bm_notes = p7_moon.blood_moon_crystals(build, stats, main)
             hand_mods += [models.added_input("BloodmoonCrystals", bm_dps)] if bm_dps > 0 else []
             hand_notes += bm_notes
+        build.mini_flask_seen = 0.0  # (MISSING11, U180: missing11.mini_flasks)
         if main is not None and main.name == models.CONCOCTION:
             # (COV73: Explosive Concoction's Mini Flask at the Ignited boss; PoB has no Mini Flask set: 0)
             mf_dps, mf_notes, mf_factor = concoction_mini_flask(build)
+            build.mini_flask_seen = mf_factor
             hand_mods += ([models.added_input("MiniFlask", mf_dps, field="TotalDPS", factor=mf_factor)]
                           if mf_dps > 0 else [])  # (a what-if's own TotalDPS scales it)
             hand_notes += mf_notes
@@ -18457,6 +18479,7 @@ class Assumptions:
             # gained on entering Stealth, the Tailwind model re-run with those entries and the change in stacks added)
             mr1_hit = getattr(build, "ambush_hit", None) or {}
             mr1_texts = [e["text"] for e in source_lines]
+            build.haunted_shades = 0.0  # (MISSING11, U139: missing11.HAUNTED_SHADES, read a round behind; one Haunted)
             if any(mechr1.SPECTRAL_SHADES.match(t.strip()) or mechr1.SHADE_HAUNTED.match(t.strip()) for t in mr1_texts):
                 # (MECHR33: Veil Beyond Death / Whispers from the Dark on this pass's Shades)
                 from builder.preview.infiltrator import SPECTRAL_TAKEN_KINDS as mr33sh_kinds
@@ -18472,6 +18495,7 @@ class Assumptions:
                                 "_damage_inc": build.call("mainDamageInc") or {}}  # (MECHR38: the Echo's Chaos scaling)
                 mr33sp_mods, mr33sp_notes = mechr1.spectral_shade_mods(mr1_texts, mr1_hit, mr33sh_stats, main.name)
                 mr33ha_mods, mr33ha_notes = mechr1.shade_haunted_mods(mr1_texts, mr1_hit, fissure_distance(build))
+                build.haunted_shades = max((number(m.get("value")) for m in mr33ha_mods), default=0.0) / mechr1.HAUNTED_MORE
                 ambush_mods = ambush_mods + mr33sp_mods + mr33ha_mods
                 ambush_notes = ambush_notes + mr33sp_notes + mr33ha_notes
             if mechr1.ambush_blood_pct(mr1_texts) > 0 or any(mechr1.SURPRISE_ON_BREAK.match(t.strip()) for t in mr1_texts):
@@ -19008,8 +19032,15 @@ class Assumptions:
         m10_chains, m10_notes = missing10.volt_on_packs(build, notes, forbidden)
         build.cond_chains, notes = models.number(build.cond_chains) + m10_chains, notes + m10_notes
         if missing6.clears(build):  # (MISSING6, U85: Contagion's spread and Blood Boil through a map's packs)
-            from builder.search import objective as m6_objective
+            from builder.search import missing11, objective as m6_objective
 
+            # (U177: hits after a Chain, Pierce or Fork; U175: beams, bolts and tendrils on the others; U180: Mini Flasks)
+            for m11_model in (missing11.later_hits, missing11.other_targets, missing11.mini_flasks):
+                m11_chains, m11_notes = m11_model(build, main, [e["text"] for e in source_lines],
+                                                  models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden)
+                build.cond_chains, notes = models.number(build.cond_chains) + m11_chains, notes + m11_notes
+            m11_chains, m11_forks = missing11.fork_on_packs(build, main, [e["text"] for e in source_lines], forbidden)  # (U173)
+            build.cond_chains, notes = models.number(build.cond_chains) + m11_chains, notes + m11_forks
             if any(m6_pack):  # (U92)
                 build.cond_chains = models.number(build.cond_chains) + missing6.extra_chains(
                     build.call("stats", fields=m6_objective.CLEAR_PARTS), *m6_pack,
@@ -19410,7 +19441,7 @@ class Assumptions:
                 metres = number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(set())
             _, probe = models.mark_model(found, with_wolves(build, models.at_paid(build, build.call(  # (R10 MODEL18)
                                              "stats", fields=models.MODEL_FIELDS))), head,
-                                         [{"text": SIPHON_PROBE_LINE}], metres, off,
+                                         models.mark_lines([{"text": t} for t in texts], build.groups(), probe=True), metres, off,
                                          rates=getattr(build, "trigger_rates", None))
             note = next((n for n in probe if str(n.get("label", "")).startswith("Lines while the boss is Marked")), None)
             # (mark_model writes the note only below 100%: no note is a Mark held all fight, as conditions._marked_share reads it)
@@ -21998,7 +22029,10 @@ class Assumptions:
                 self.ledger_shares[name] = round(100 * share)
         if getattr(self, "soul_mantle_part_time", 0.0) > 0:  # (MECHC38: Soul Mantle's curses, as the Shock below)
             self.ledger_part_time[recovery_mod.SOUL_MANTLE_FLOOR_KEY] = self.soul_mantle_part_time
-        for m7_key in missing7.PART_TIME_KEYS:  # (MISSING7 5, 8: penalties whole in the floors, gains off in them)
+        from builder.search import missing11
+
+        # (MISSING7 5, 8: penalties whole in the floors, gains off in them; MISSING11, U178)
+        for m7_key in (*missing7.PART_TIME_KEYS, missing11.ARCHON_FLOOR_KEY):
             if (m7_up := (getattr(self, "m7_part_time", None) or {}).get(m7_key, 0.0)) > 0:
                 self.ledger_part_time[m7_key] = m7_up
         if getattr(self, "boss_shock_part_time", 0.0) > 0:  # (MECHC38: after the loop above, which isn't for it)

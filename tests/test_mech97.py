@@ -142,17 +142,17 @@ def test_every_primed_freeze_skill_feeds_the_primed_freeze_rate():
 
     class Build:
         def call(self, name, **kw):
-            assert name == "groups"
-            return {"groups": [{"index": 2, "gems": [{"name": "Arctic Howl"}]}]}
+            assert name in ("groups", "activeSkills")
+            return {"groups": [{"index": 2, "gems": [{"name": "Arctic Howl"}]}], "skills": []}
 
     me = conditions.Conditions.__new__(conditions.Conditions)
     me.build, me.main_skill = Build(), "Wave of Frost"
     me._group_uses = lambda groups, names, rows=None: {"Arctic Howl": 0.25} if "Arctic Howl" in names else {}
     me._chosen_use = lambda name: 0.0
-    rate, how = me._primed_freeze({"Speed": 1.5})
+    rate, how, _ = me._primed_freeze({"Speed": 1.5})
     assert rate == pytest.approx(1.75) and "Wave of Frost" in how and "Arctic Howl" in how
     me.main_skill = "Spark"
-    me.build = SimpleNamespace(call=lambda name, **kw: {"groups": []})
+    me.build = SimpleNamespace(call=lambda name, **kw: {"groups": [], "skills": []})
     assert me._primed_freeze({"Speed": 1.5}) is None
 
 

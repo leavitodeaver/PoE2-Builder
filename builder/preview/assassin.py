@@ -358,7 +358,7 @@ def soul_collector_note() -> dict:
                       f"has none: 0 (no source). Rows: a map boss after a full clear: every milestone: {new}+8% increased "
                       "Skill Speed (250), 5% increased Critical Hit chance a second up to 40% reset on each Critical Hit "
                       "(600), Culling Strike against the Unique with 100% increased threshold (1000); an arena with "
-                      f"adds: what their Power reaches. Haunted / Opening Blow undefined (UNVERIFIED){ASTERISK}"),
+                      f"adds: what their Power reaches. A mapping build counts them for the part of an area killed after each{ASTERISK}"),
             "play": f"On a map boss, clear the map first: the Killstreak milestones carry into the fight{ASTERISK}"}
 
 
@@ -376,7 +376,10 @@ def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     if LETHAL_VENOM in have:
         mods, notes = lethal_venom_model(build, main, stats)
     if SOUL_COLLECTOR in have:
-        notes.append(soul_collector_note())
+        from builder.search import missing11  # (MISSING11, U139: its milestones on a map)
+
+        streak = missing11.killstreak_on_maps(build, main, stats)
+        mods, notes = (mods + streak[0], notes + streak[1]) if streak else (mods, notes + [soul_collector_note()])
     if MARKED_FOR_DEATH in have:
         m, n = assassins_mark_model(build, main, stats)
         mods, notes = mods + m, notes + n

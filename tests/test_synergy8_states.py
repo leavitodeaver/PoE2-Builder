@@ -224,7 +224,7 @@ def _persistent_stub(monkeypatch, scores: dict[str, float], *, floor=0, unreserv
                             snapshot=lambda: "snap", restore=lambda snap: state.update(score=1.0, restored=snap),
                             set_group=set_group)
     gems = SimpleNamespace(budget_left=lambda: 1.0, allowed=lambda n: True, affordable=lambda n, f, l: True,
-                           usable=lambda n: True, trial_new_group=lambda n: scores[n],
+                           usable=lambda n: True, weapon_fits=lambda n, seen=None: True, trial_new_group=lambda n: scores[n],
                            persistent_gem=lambda n: [{"name": n}], resolve=None,
                            corpse_offered=lambda present: supplied, usage_stats=lambda: {},
                            _offered=lambda n, l, u: True, usable_level=lambda n: 20,

@@ -322,10 +322,12 @@ def map_mark_charges(field: dict) -> tuple[float, float]:
 
 
 def buff_on_adds(name: str, ailment: str, fill: float, base: float, field: dict | None, extra: int, seconds: float,
-                 cast: float, every: float, on_boss: bool = True) -> dict:
+                 cast: float, every: float, on_boss: bool = True, carried: float = 1.0) -> dict:
     """The 10 s buff of Mark `name` with adds and maps counted: {"share": of the fight it is up, "casts": Mark casts a second
     beside those on the boss, "basis", "play", "map": whether the whole reading is a map's}. `base`: its share from the boss
-    alone; `fill`: PoB's buildup a hit; `every`: the shortest time between two casts (inf: a timer applies the Mark)."""
+    alone; `fill`: PoB's buildup a hit; `every`: the shortest time between two casts (inf: a timer applies the Mark). `carried`:
+    the share of the fight the boss carries it (MISSING11 U168: less than 1 where you cast it for each Freeze), which is how often an
+    add's Mark takes it off the boss."""
     from builder.search import packs
 
     out = {"share": base, "casts": 0.0, "basis": "", "play": "", "map": False}
@@ -359,7 +361,7 @@ def buff_on_adds(name: str, ailment: str, fill: float, base: float, field: dict 
             parts.append(f"{what}: " + ("its Life isn't known" if life <= 0 else f"your hits kill it before it is {word}"))
             continue
         got += min(1.0, seconds / gap) * share
-        casts += share / gap * (1 if extra or not on_boss else 2)  # (at the limit the boss's own Mark must be cast again)
+        casts += share / gap * (1 if extra or not on_boss else 1 + carried)  # (at the limit the boss's own must be cast again)
         parts.append(f"{what}: one every {gap:g} s, {word} before it dies")
     if not parts:
         return out
@@ -373,7 +375,8 @@ def buff_on_adds(name: str, ailment: str, fill: float, base: float, field: dict 
     out.update(share=base + more, casts=casts, basis=(
         "; ".join(parts) + f": Marking it adds {more:.0%} of the fight with the buff* (LOW), for {casts * cast:.1%} of your time"
         + ("" if not on_boss else f"; your +{extra} to Mark Limit keeps the boss Marked meanwhile" if extra else
-           "; the Mark's Limit is 1, so the boss's own is cast again after each")),
+           "; the Mark's Limit is 1, so the boss's own is cast again after each"
+           + ("" if carried >= 1 else f" that takes it off the boss ({carried:.0%} of them)"))),
         play=(f"When an add comes, put {name} on it and leave it {word} before you kill it: {seconds:g} s of "
               f"{MARK_BUFF_GAIN:g}% of damage as extra {kind}. Without it: the buff is up {base:.0%} of the fight; with it: "
               f"{base + more:.0%}."))
