@@ -255,13 +255,15 @@
     MISSING10 (MISSING_LIST U152, THE USER's question of 25 Dec; an UNDERCOUNT). KeywordPopups Echo (27643583): an Echo "deals 50% less
     damage ... is part of the same Skill use. Any damage dealt is dealt by you, not the clone"; AncestralBoost: a boosted Strike's "two
     ancestral spirits that Echo the Strike". Path of Building gives a boosted Strike no damage, so these sources gave none on a boss. Now:
-    the boosted share of the damage x 50% for each spirit that reaches the boss, ONE of the two (models.ANCESTOR_HITS_BOSS, the lower
-    reading; both as a row), once a use however many sources; Ignite, Bleeding and Poison add nothing (a half-size Ailment beside yours).
+    the boosted share of the damage x 50% for each spirit that reaches the boss, BOTH of the two (models.ANCESTOR_HITS_BOSS, the manager's
+    decision of 25 Dec 2026 on 1.0.0's "often allowing you to hit the same target" and 1.0.1's "same behaviour as Echoing Strikes"; the
+    count on one boss is UNVERIFIED; one as a row), once a use however many sources (Guided Hand's last: guided_union); the spear's one
+    timer is shared by all your Strikes, the one worth most first; Ignite, Bleeding and Poison add nothing (a half-size Ailment beside yours).
     A channelled Strike's spirits go on for their sustain time (Cyclone 5 attack times, Arctic Cyclone 6; 1.0.0's notes). Echo hits (these,
     Shades, Echoing Strikes, Heat Mirage) count in what each Hit gives whatever its size: Herald of Chayula's Decay, Life / Mana / Energy
     Shield on Hit, Charges and debuffs by a chance on Hit. Not in Rage or Glory (once each 0.5 s), Combo or anything once a use. Echoing
     Strikes and Heat Mirage were read at full damage (an OVERCOUNT x2): half now. Named, not counted: a boosted Tempest Bell, a Final
-    Strike straight from Ready Stance, meta-gem Energy from an Echo's crits, stacking Poisons, the overlap with Guided Hand's boosts.
+    Strike straight from Ready Stance, meta-gem Energy from an Echo's crits, stacking Poisons.
   sources: ["builder/search/missing10.py", "KeywordPopups Echo and AncestralBoost, 27643583", "poe2db Echoing_Skills",
             "patch notes 1.0.0 lines 863-866 and 1.0.1 (poe2db Version_1.0.1)"]
   test_in_game: "Boneshatter with Ancestral Call II on one boss: does the damage of both spirits show, or one?"

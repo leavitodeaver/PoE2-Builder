@@ -699,9 +699,10 @@ def copies_up(spells: int, interval: float, seconds: float) -> float:
 
 
 def copies_dots(search: Any, build: Any, main: Any, found: list, owner: str, valid: list[str], level: dict, recovery: float,
-                forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+                forbidden=frozenset(), counted: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the damage over time `owner`'s copies of you leave on the boss (the note above); `valid`, `level` and `recovery`
-    from missing6.copies_cast."""
+    from missing6.copies_cast. `counted` {Spell: the share of the fight its debuff is on already}, filled here: Idle Hands' and Align
+    Fate's copies put ONE debuff on him, 1 - (1 - a) x (1 - b) of the fight (A67-620, an OVERCOUNT)."""
     from builder import rules10
     from builder.preview import soul
     from builder.search import bosses, fight_ramp, live_stats, missing6, models
@@ -727,10 +728,14 @@ def copies_dots(search: Any, build: Any, main: Any, found: list, owner: str, val
         row = max([x for x in sets if x.get("label") in used] or sets[:1], key=lambda x: models.number(x.get("TotalDot")), default={})
         dot, seconds = models.number(row.get("TotalDot")), models.number(row.get("Duration"))
         up, stays = copies_up(len(valid), interval, seconds), ""
+        if counted is not None:
+            was = counted.get(spell.name, 0.0)
+            counted[spell.name] = 1 - (1 - was) * (1 - up)
+            up, stays = up * (1 - was), f" beside the {was:.0%} your other clones keep it on" if was > 0 else ""
         if spell.name not in CARRIED_DOTS and up > 0:
             share = bosses.stay_share(build.call("stats", fields=list(models.MODEL_FIELDS)),
                                       models.number(row.get("AreaOfEffectRadius")) / 10, seconds)[0]
-            up, stays = up * share, f", the boss in it {share:.0%} of that"
+            up, stays = up * share, f"{stays}, the boss in it {share:.0%} of that"
         group = groups.get(spell.group) or {}
         if up <= 0 or dot <= 0:
             parts.append(f"{spell.name}: no damage over time read, 0")
@@ -934,11 +939,14 @@ def sprint_slam(build: Any, impact: float, level: int, texts: list[str], forbidd
 # the player did, capped by the skill's sustain time for sustained skills"; none for a skill with a usage condition. 1.0.1: spirits
 # appear "using the same behaviour as Echoing Strikes, reducing cases where a spirit spawns in a location where they cannot hit".
 #
-# (a) THE SPIRITS' DAMAGE from four sources had no reader (Path of Building gives a boosted Strike two more targets, nothing on one
-# boss): Ancestral Call I / II, Ancestral Crescendo's Final Strike, the Akoyan / Seaglass Spear's "Strikes are Ancestrally Boosted, no
-# more than once every 6 seconds". The Kaom form, the Shapeshift unique (models.ancestral_boost_model), Guided Hand and Ancestral
-# Advantage had theirs. One boost a use: only the uses no other source boosts count here.
-# (b) HOW MANY of the two reach the boss: models.ANCESTOR_HITS_BOSS, the lower reading (1), 2 as a row.
+# (a) THE SPIRITS' DAMAGE from four sources had no reader: Ancestral Call I / II, Ancestral Crescendo's Final Strike, the Akoyan /
+# Seaglass Spear's "Strikes are Ancestrally Boosted, no more than once every 6 seconds" (checked: git grep at 7108ed2f2 over builder,
+# engine and ledger for "ancestral call" / "ancestral_call", "ancestral crescendo", "spirit_strike", "akoyan", "seaglass" and
+# BOOST_NO_MORE: readers of how OFTEN alone, conditions.py's MECHD35, r10_models10.boosted_share, models.py's Boosted lines, and
+# gems-gem69.yaml "no damage on a lone boss"; second source: Path of Building's CalcOffence.lua 3713-3728 sets an uptime and
+# AncestralCallDamageEffect = 1). The Kaom form, the Shapeshift unique (models.ancestral_boost_model), Guided Hand and Ancestral
+# Advantage had theirs. One boost a use: only the uses no other source boosts count here, and Guided Hand's come last (guided_union).
+# (b) HOW MANY of the two reach the boss: models.ANCESTOR_HITS_BOSS, both (the manager's decision, 25 Dec 2026), one as a row.
 # (c) WHAT EACH ECHO HIT GIVES whatever its size: flat Decay, Life / Mana / Energy Shield on Hit, Charges and debuffs with a chance on
 # Hit (`add_echo`, `echo_factor`). By the game's own words nothing more of: Rage and Glory (one gain each 0.5 s, and a spirit strikes just
 # after you), Combo and anything once a use (the Echo is part of your use). Stun, Freeze and Electrocute buildup follow the damage.
@@ -946,7 +954,7 @@ def sprint_slam(build: Any, impact: float, level: int, texts: list[str], forbidd
 # whose Poisons stack gets more than this (an undercount).
 #
 # Left out, all the lower reading: Tempest Bell (Ancestral Call takes it, but what a boosted Bell does isn't written), a Final Strike
-# used straight from Ready Stance, meta-gem Energy from the Echo's crits, and the overlap with Guided Hand's few boosts (counted apart).
+# used straight from Ready Stance, and meta-gem Energy from the Echo's crits.
 SPIRITS_ENTRY = "model-missing10-ancestral-spirits"
 ECHO_KEY = "_echo_hits"  # (stats: the Echo hits a use of the main skill, last pass)
 CALLS = {"Ancestral Call I": ("SupportAncestralCallPlayer", 5.0), "Ancestral Call II": ("SupportAncestralCallPlayerTwo", 3.0)}
@@ -957,6 +965,7 @@ THREE_STEPS = ("Haemorrhage", "Perforate", "Shadow Assault")  # ("a series of th
 NO_SPIRITS = ("HasUsageCondition", "CannotSpiritStrike", "Triggered", "UsedByProxy")
 ECHO_SIZE = 0.5
 ECHO_INCOME = "missing10-echo"  # (build.extra_income's owner)
+WEAPON_LINE = "the weapon's own line"
 
 
 def boosted_uses(every: float, uses: float) -> float:
@@ -986,14 +995,34 @@ def final_step(name: str, sets: list[dict] | None) -> tuple[float, float]:
     return (each.get(steps[-1], 0.0) / whole if whole > 0 else 1 / len(steps)), 1 / len(steps)
 
 
-def spirit_sources(name: str, gems: set[str], texts: list[str], uses: float, sets: list[dict] | None = None
+def weapon_timer(texts: list[str]) -> float:
+    """The seconds between two boosts of the spear's own line; 0 without one."""
+    from builder.search import r10_models10
+
+    return next((float(m.group(1)) for t in texts if (m := r10_models10.BOOST_NO_MORE.match(t.strip()))), 0.0)
+
+
+def timer_grants(wants: list[tuple[float, float]], every: float) -> list[float]:
+    """(A67-619) How ONE timer, ready once every `every` seconds, shares its boosts: [(boosts a second a Strike would take alone, what one
+    boosted use of it is worth)] -> the part of its own each one gets. The Strike worth most first (you hold it for the timer), the rest
+    to the others; as listed where they are worth the same."""
+    left, out = 1 / every if every > 0 else 0.0, [1.0] * len(wants)
+    for i in sorted(range(len(wants)), key=lambda i: -wants[i][1]):
+        want = wants[i][0]
+        got = min(want, left)
+        left, out[i] = left - got, got / want if want > 0 else 1.0
+    return out
+
+
+def spirit_sources(name: str, gems: set[str], texts: list[str], uses: float, sets: list[dict] | None = None, weapon: float = 1.0
                    ) -> list[tuple[str, float, float]]:
-    """[(source, share of the skill's damage boosted, share of its uses)] for a Strike `name` used `uses` times a second."""
-    from builder.search import live_stats, mechr1, r10_models10
+    """[(source, share of the skill's damage boosted, share of its uses)] for a Strike `name` used `uses` times a second; `weapon`: the
+    part of the spear's boosts it gets beside your other Strikes (timer_grants)."""
+    from builder.search import live_stats, mechr1
 
     timers = [(call, live_stats.value(at, "ancestral_call_spirit_strike_interval_ms", every * 1000) / 1000)
               for call, (at, every) in CALLS.items() if call in gems]
-    timers += [("the weapon's own line", float(m.group(1))) for t in texts if (m := r10_models10.BOOST_NO_MORE.match(t.strip()))][:1]
+    timers += [(WEAPON_LINE, every)] if (every := weapon_timer(texts)) > 0 else []
     out = []
     for source, every in timers:
         if name in SUSTAINED:
@@ -1001,7 +1030,10 @@ def spirit_sources(name: str, gems: set[str], texts: list[str], uses: float, set
             share = sustained_share(every, uses, sustain, mechr1.CHANNEL_WINDOW.get(name) or 0.0)
         else:
             share = boosted_uses(every, uses)
-        out.append((f"{source}, once every {every:g} s", share, share))
+        what = f"{source}, once every {every:g} s"
+        if source == WEAPON_LINE and weapon < 1:
+            share, what = share * weapon, f"{what} for all your Strikes together, {weapon:.0%} of what it would take alone"
+        out.append((what, share, share))
     if CRESCENDO in gems and (final := final_step(name, sets))[0] > 0:
         out.append((f"{CRESCENDO}, the Final Strike", *final))
     return [x for x in out if x[1] > 0]
@@ -1020,7 +1052,8 @@ def spirit_mods(name: str, more: float, tag: str = SPIRITS_ENTRY) -> list[dict]:
 
 def spirits_for(name: str, sources: list[tuple[str, float, float]], already: float = 0.0
                 ) -> tuple[float, float, dict | None]:
-    """(Damage more %, share of the uses newly boosted, the note) at the sources' own shares less what `already` boosts."""
+    """(Damage more %, share of the uses newly boosted, the note) at the sources' own shares less what `already` boosts. The more is worked
+    out beside the one `already` gives, so the two multiply to one boost a use."""
     from builder.search import models
 
     if not sources:
@@ -1028,14 +1061,15 @@ def spirits_for(name: str, sources: list[tuple[str, float, float]], already: flo
     free = 1 - min(max(already, 0.0), 1.0)
     damage, uses = (free * (1 - math.prod(1 - min(s[at], 1.0) for s in sources)) for at in (1, 2))
     reach, most = models.ANCESTOR_HITS_BOSS, models.ANCESTOR_COUNT
-    more = 100 * damage * reach * ECHO_SIZE
+    more, one = (100 * damage * n * ECHO_SIZE / (1 + min(max(already, 0.0), 1.0) * n * ECHO_SIZE) for n in (reach, 1))
     return more, uses, {
         "label": f"{name}: its ancestral spirits' Echoes*", "value": f"+{more:.1f}% damage", "confidence": "LOW", "entry": SPIRITS_ENTRY,
         "basis": (f"{'; '.join(f'{s} ({share:.0%})' for s, share, _ in sources)}"
                   + (f", less the {already:.0%} of its uses boosted already" if already > 0 else "")
                   + f": {damage:.0%} of its damage boosted. Each boost makes {most} spirits that repeat the Strike at 50% less; {reach:g} of "
-                    f"them taken to reach a lone boss (the lower reading). Row: both reach it, +{100 * damage * most * ECHO_SIZE:.1f}%. An "
-                    "Echo's Ignite, Bleeding and Poison are weaker than yours and add nothing"),
+                    "them taken to reach a lone boss (1.0.0: \"often allowing you to hit the same target\"; 1.0.1: they appear as Echoing "
+                    f"Strikes' do; the count on one boss is UNVERIFIED). Row: one reaches it, +{one:.1f}%. An Echo's Ignite, Bleeding and "
+                    "Poison are weaker than yours and add nothing"),
         "play": f"Stand close: the spirits strike just after you. Without the boost 0, with it +{more:.1f}%"}
 
 
@@ -1048,7 +1082,7 @@ def spirits(build: Any, main: Any, found: list, texts: list[str], uses: float, a
 
     if not rules10.on() or SPIRITS_ENTRY in forbidden:
         return [], [], already
-    mods, notes, seen, share = [], [], set(), already
+    mods, notes, seen, share, strikes, every = [], [], set(), already, [], weapon_timer(texts)
     press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
     groups = {g["index"]: g for g in build.groups() if g.get("enabled") is not False}
     for s in found:
@@ -1059,7 +1093,7 @@ def spirits(build: Any, main: Any, found: list, texts: list[str], uses: float, a
         seen.add((s.group, s.name))
         mine = main is not None and s.group == main.group and s.name == main.name
         gems = {g["name"] for g in group.get("gems") or [] if g.get("enabled", True)}
-        if not (gems & {*CALLS, CRESCENDO}) and not spirit_sources(s.name, set(), texts, 1.0):
+        if not (gems & {*CALLS, CRESCENDO}) and every <= 0:
             continue
         at = next((i for i, x in enumerate(group.get("skills") or [], 1) if x.get("name") == s.name), None)
         if mine:
@@ -1070,9 +1104,14 @@ def spirits(build: Any, main: Any, found: list, texts: list[str], uses: float, a
             hits, row = assumptions._skill_hits(build, group, at, press, per_hit=False)
             chance = models.hit_fraction(row)
             rate = models.number(row.get("speed")) if s.name in SUSTAINED else hits / chance if chance > 0 else 0.0
-        sets = (build.call("setRates", index=s.group, active=at or 1)["sets"]
+        strikes.append((s, mine, gems, at or 1, rate))
+    grants = [1.0] * len(strikes)
+    if every > 0 and len(strikes) > 1:  # (A67-619: the spear has one timer for all your Strikes)
+        grants = timer_grants([_timer_want(build, s, at, rate, every) for s, _, _, at, rate in strikes], every)
+    for (s, mine, gems, at, rate), weapon in zip(strikes, grants):
+        sets = (build.call("setRates", index=s.group, active=at)["sets"]
                 if CRESCENDO in gems and s.name in models.COMBO_SEQUENCES else None)
-        more, boosted, note = spirits_for(s.name, spirit_sources(s.name, gems, texts, rate, sets), already if mine else 0.0)
+        more, boosted, note = spirits_for(s.name, spirit_sources(s.name, gems, texts, rate, sets, weapon), already if mine else 0.0)
         if note is None:
             continue
         mods += models.in_group(spirit_mods(s.name, more), s.group, {s.name})
@@ -1080,6 +1119,46 @@ def spirits(build: Any, main: Any, found: list, texts: list[str], uses: float, a
         add_echo(build, s.group, s.name, boosted * models.ANCESTOR_HITS_BOSS)
         share = share + boosted if mine else share
     return mods, notes, share
+
+
+def _timer_want(build: Any, s: Any, at: int, rate: float, every: float) -> tuple[float, float]:
+    """timer_grants' row of one Strike: the spear's boosts a second it would take alone, and what the spirits of one boost repeat."""
+    from builder.search import live_stats, mechr1, models
+
+    row = next(iter(build.call("useRates", indices=[s.group], actives=[at])["rates"]), None) or {}
+    hit = models.number(row.get("AverageHit")) * models.hit_fraction(row)
+    if s.name in SUSTAINED:
+        hits = live_stats.value(SUSTAINED[s.name][0], SUSTAIN_STAT, SUSTAINED[s.name][1]) / 100
+        return (1 / max(every, mechr1.CHANNEL_WINDOW.get(s.name) or 0.0) if rate > 0 else 0.0), hit * hits
+    return boosted_uses(every, rate) * rate, hit
+
+
+def guided_union(build: Any, main: Any, mods: list[dict], notes: list[dict], others: float) -> tuple[list[dict], list[dict]]:
+    """(A67-621) Guided Hand's more on the main (models.guided_hand_model) once `others`, the share of its uses every other source boosts,
+    is known: a use is boosted once, so it counts on the rest; a Strike's Ignite, Bleeding and Poison held at your own hit's, and its
+    spirits' hits counted (add_echo). As they came without Guided Hand's more. Its small "increased Damage" for boosted Attacks stays on
+    its whole share."""
+    from builder.search import models
+
+    at = next((i for i, m in enumerate(mods) if m.get("per") == models.GUIDED_HAND and m.get("line") == "1% more Damage"), None)
+    share = next((m["value"] / models.UNIT for m in mods if m.get("kind") == "Derived" and m.get("name") == models.GUIDED_HAND), 0.0)
+    if at is None or main is None:
+        return mods, notes
+    others, each = min(max(others, 0.0), 1.0), mods[at]["scale"] * models.UNIT / 100
+    left = each * (1 - others) / (1 + others * each)
+    mods = [*mods[:at], {**mods[at], "scale": models._round(left * 100 / models.UNIT)}, *mods[at + 1:]]
+    # (a Strike's spirits; any other boosted Attack has 30% more, its Ailments too)
+    if math.isclose(each, models.ANCESTOR_HITS_BOSS * ECHO_SIZE, rel_tol=1e-4):
+        when = next((c["var"] for c in mods[at].get("when") or () if not c.get("neg")), None)
+        if share * left > 0:
+            mods.append(models.raw_mod("AilmentMagnitude", "MORE", 100 * (1 / (1 + share * left) - 1), main.name,
+                                       condition=f"Ledger{when}" if when else None, keywords=["Ignite", "Bleed", "Poison"]))
+        add_echo(build, main.group, main.name, share * (1 - others) * models.ANCESTOR_HITS_BOSS)
+    if others > 0:
+        notes = [{**n, "basis": f"{n['basis']}; {others:.0%} of its uses are boosted by other sources, and a use is boosted once: the more "
+                                f"counts on the other {1 - others:.0%}"}
+                 if n.get("entry") == "guided-hand-boost" else n for n in notes]
+    return mods, notes
 
 
 def start_echoes(build: Any) -> None:

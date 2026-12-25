@@ -36527,8 +36527,9 @@ def immobilise_rate(stats: dict, events: set[str]) -> tuple[float, str]:
 # Damage", none for a skill with a usage condition). This model still gave the 0.x effect (30% more for a Slam only):
 # now a Strike main gets ancestral_boost_model's Ancestors (ANCESTOR_HITS_BOSS x (1 - ANCESTOR_LESS) more on the share;
 # LOW, its R101-55 headline, RE-CHECK at 1.0; 0 with a usage condition) and any other attack main the 30% more (the 25%
-# area not counted, as before). The 1.0 Guided Hand (tree node 4331) keeps both lines. Not read: a use boosted by this
-# AND another source counted twice (the sources' mores multiply: a small OVERCOUNT where they overlap, LOW).
+# area not counted, as before). The 1.0 Guided Hand (tree node 4331) keeps both lines. (MISSING10, A67-621: an OVERCOUNT) a
+# use boosted by this AND another source counted twice: missing10.guided_union cuts this model's more to the uses the
+# others leave, once all of them are known.
 
 ANCESTRAL_SLAM_MORE = 30  # AncestralBoost: "30% more damage" for a Slam (KeywordPopups; PoB's AncestralBoostMoreDamage 30)
 GUIDED_HAND = "GuidedHand"
@@ -37108,11 +37109,11 @@ ANCESTRAL_SPELL_MORE = 30  # AncestralBoostSpell: "30% more damage" (KeywordPopu
 # a Channelling main reaches this branch only through its Strike type (UNVERIFIED: its spirits channel as long as you).
 ANCESTOR_COUNT = 2  # (1.0.0 line 864)
 ANCESTOR_LESS = 50.0  # (1.0.0 line 864: "deal 50% Less Damage")
-# (MISSING10 U152; the manager's row of 25 Dec: until a reading is settled the LOWER one is scored, the higher a row) 1 of the
-# 2; it was 2 (R101-55). For both: 1.0.0 "often allowing you to hit the same target"; 1.0.1 spirits appear "using the same
-# behaviour as Echoing Strikes, reducing cases where a spirit spawns in a location where they cannot hit any targets" (the
-# notes, and poe2db's page of them, 25 Dec 2026). No source counts the hits on one boss: UNVERIFIED.
-ANCESTOR_HITS_BOSS = 1.0  # (of ANCESTOR_COUNT)
+# (MISSING10 U152; THE MANAGER'S DECISION, 25 Dec 2026) both, as R101-55 had it, MEDIUM to LOW; one as a row. 1.0.0: "often
+# allowing you to hit the same target"; 1.0.1: spirits appear "using the same behaviour as Echoing Strikes, reducing cases where
+# a spirit spawns in a location where they cannot hit any targets" (line 73, and poe2db's page of the notes, 25 Dec 2026), and
+# Echoing Strikes' afterimages count in full on the boss. The count on one boss stays UNVERIFIED (found in neither).
+ANCESTOR_HITS_BOSS = 2.0  # (of ANCESTOR_COUNT)
 
 
 def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], main: Skill | None, main_types: set[str],

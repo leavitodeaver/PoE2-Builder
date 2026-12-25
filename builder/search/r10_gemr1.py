@@ -865,7 +865,8 @@ def viridi_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], li
 # Strike / Slam of the build used first would take it), so its Boosted share b = min(1, boosts / its uses). The boost
 # (KeywordPopups AncestralBoost; models.ancestral_boost_model's 1.0 reading): a Strike gains two Ancestors at 50% less
 # (ANCESTOR_HITS_BOSS of the two x 50% Damage MORE at b); another skill 30% more Damage and 25%
-# increased Area at b. A main that is neither: 0, said.
+# increased Area at b. A main that is neither: 0, said. (MISSING10) The more is worked out beside the one the already
+# boosted share a gives, k b / (1 + k a), so the two multiply to one boost a use, 1 + k (a + b) (a small OVERCOUNT).
 # (AUDIT97 A67-340, an OVERCOUNT fixed) a use already Ancestrally Boosted by another source can't be boosted again: the
 # Boosted share counts only the uses the build's other sources leave unboosted, b x (1 - a), a = the share they boost
 # (advantage_already: the Kaom embodiment and PoB's own Ancestral Empowerment / Fist of War uptimes for a Slam; the
@@ -895,21 +896,25 @@ def advantage_already(stats: dict, texts, main_types: set[str], strike: bool, em
 
 
 def advantage_10(main, strike: bool, slam: bool, consumes: float, uses: float, how: str,
-                 forbidden=frozenset(), already: float = 0.0, gate: str = "") -> tuple[list[dict], list[dict]]:
+                 forbidden=frozenset(), already: float = 0.0, gate: str = "", share_out: dict | None = None
+                 ) -> tuple[list[dict], list[dict]]:
     from builder.search import models
     if main is None or ADVANTAGE_ENTRY in forbidden:
         return [], []
     boosts = min(max(consumes, 0.0), 1.0 / ADVANTAGE_COOLDOWN)
     already = max(0.0, min(1.0, already))
     b = min(1.0, boosts / uses) * (1 - already) if uses > 0 and (strike or slam) and not gate else 0.0
+    if share_out is not None:
+        share_out["share"], share_out["new"] = already + b, b  # (MISSING10, A67-621: for Guided Hand's union)
     if strike:
-        more = models.ANCESTOR_HITS_BOSS * (1 - models.ANCESTOR_LESS / 100) * 100 * b
+        each = models.ANCESTOR_HITS_BOSS * (1 - models.ANCESTOR_LESS / 100)
+        more = 100 * each * b / (1 + each * already)
         from builder.search import missing10  # (MISSING10 U152)
 
         mods = missing10.spirit_mods(main.name, round(more, 4), ADVANTAGE_ENTRY)
         value = f"x{1 + more / 100:.3f} (Ancestors' Echo)"
     else:
-        more, area = models.ANCESTRAL_SPELL_MORE * b, 25.0 * b
+        more, area = models.ANCESTRAL_SPELL_MORE * b / (1 + models.ANCESTRAL_SPELL_MORE / 100 * already), 25.0 * b
         mods = ([models.raw_mod("Damage", "MORE", round(more, 4), skill=main.name, tag=ADVANTAGE_ENTRY),
                  models.raw_mod("AreaOfEffect", "INC", round(area, 4), skill=main.name, tag=ADVANTAGE_ENTRY)]
                 if more else [])

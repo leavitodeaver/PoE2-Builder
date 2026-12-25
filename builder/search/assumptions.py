@@ -14671,6 +14671,7 @@ class Assumptions:
                 number(own.get("TotalDPS")), number(own.get("FullDPS")),
                 gem_name if main.name not in build.ctx.gems else None)
         # (MECHB51: R41-9; MECHB57, R49-8: any main skill, the visages' free casts of every valid Spell)
+        m10_copied: dict[str, float] = {}  # (MISSING10, A67-620: one debuff a Spell, whichever clones cast it)
         if main is not None and any(s.name == missing6.IDLE_HANDS for s in found):  # (MISSING6, U53: Align Fate's machine)
             ih_spells, ih_level, ih_hits, ih_recovery = missing6.copies_cast(self, build, main, found, missing6.IDLE_HANDS)
             ih_mods, ih_notes = missing6.idle_hands(main, ih_spells, ih_level, number(stats.get("Speed")), ih_hits, ih_recovery,
@@ -14678,7 +14679,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + ih_mods, hand_notes + ih_notes
             hit_cut(build, ih_mods, main.name)
             ih_mods, ih_notes = missing10.copies_dots(self, build, main, found, missing6.IDLE_HANDS, ih_spells, ih_level, ih_recovery,
-                                                      forbidden)  # (MISSING10 U164: their Contagion, Essence Drain ...)
+                                                      forbidden, m10_copied)  # (MISSING10 U164: their Contagion, Essence Drain ...)
             hand_mods, hand_notes = hand_mods + ih_mods, hand_notes + ih_notes
         if main is not None and any(s.name == models.ALIGN_FATE for s in found):
             valid, align_level, al_hits, al_recovery = missing6.copies_cast(self, build, main, found, models.ALIGN_FATE)
@@ -14687,7 +14688,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + al_mods, hand_notes + al_notes
             hit_cut(build, al_mods, main.name)  # (MECHB57: the main Spell's free visage casts, models.USES_RAISE)
             m10_dots, m10_dot_notes = missing10.copies_dots(self, build, main, found, models.ALIGN_FATE, valid, align_level, al_recovery,
-                                                            forbidden)  # (MISSING10 U164)
+                                                            forbidden, m10_copied)  # (MISSING10 U164)
             hand_mods, hand_notes = hand_mods + m10_dots, hand_notes + m10_dot_notes
             # (GEM36: the Empowered casts carry the strongest Ignite / Bleed; the share from the mod. MECHB57: only when
             # the first mod is the main Spell's Empower, a "DPS" MORE: an Attack main skill gets only the Spells'
@@ -16589,6 +16590,7 @@ class Assumptions:
             consume_gains.update(conditions_mod.consume_gain(
                 build, FRENZIED_RIPOSTE, riposte_plan.box,
                 "of its hits Consume the Parried Debuff (Frenzied Riposte; the parry plan of the build's Parry / Refutation)"))
+        m10_aa: dict = {}  # (MISSING10, A67-621: the boosted share with Ancestral Advantage's)
         if main is not None and group and rules10.on() and any(  # (R10 GEMR1: Ancestral Advantage, r10_gemr1's note)
                 g["name"] == r10_gemr1.ADVANTAGE and g.get("enabled", True) for g in group["gems"]):
             aa_plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s}, main.attack, True,
@@ -16611,10 +16613,16 @@ class Assumptions:
                 min(aa_plan.box * models.hits_per_second(aa_st),  # (at most one consume a Parried: a hit that keeps
                     aa_plan.parries) if aa_plan.parries > 0  # it on, parried_keep, consumes nothing, so boosts nothing)
                 else aa_plan.box * models.hits_per_second(aa_st), number(aa_st.get("Speed")),
-                aa_plan.how or "no Parry or Refutation in the build", forbidden, aa_already, aa_gate)
+                aa_plan.how or "no Parry or Refutation in the build", forbidden, aa_already, aa_gate, m10_aa)
             hand_mods, hand_notes = hand_mods + aa_mods, hand_notes + aa_notes
             if aa_strike and aa_mods:
-                missing10.add_echo(build, main.group, main.name, number(aa_mods[0]["value"]) / (100 * missing10.ECHO_SIZE))
+                missing10.add_echo(build, main.group, main.name, m10_aa["new"] * models.ANCESTOR_HITS_BOSS)
+        if rules10.on() and main is not None and any(m.get("per") == models.GUIDED_HAND for m in hand_mods):
+            # (MISSING10, A67-621: Guided Hand's boosts on the uses no other source boosts)
+            hand_mods, hand_notes = missing10.guided_union(build, main, hand_mods, hand_notes, number(
+                m10_aa["share"] if "share" in m10_aa else gemr2_boost_share["share"] if "share" in gemr2_boost_share
+                else r10_gemr1.advantage_already({**stats, **build.call("stats", fields=models.ANCESTRAL_FIELDS)}, texts,
+                                                 main_types, m10_strike, embodiment[0])))
         mr67fz_boomed: dict[tuple[int, str], float] = {}  # (MECHR67: {(group, skill): Explosions a second Parried consumes make})
         if main is not None and group and models.parry_sourced(found, {"_parried_seconds": parried_s}):
             # (MECHR26, GEMR25's Eviscerate design step 2: mechr1.side_parried_consumes' note) a SIDE Engage / Disengage /

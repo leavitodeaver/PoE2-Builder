@@ -554,12 +554,98 @@ def test_every_source_of_a_boosted_strike_is_read(monkeypatch):
     assert missing10.spirit_sources("Boneshatter", {missing10.CRESCENDO}, [], 1.0) == []
 
 
-def test_the_spirits_damage_is_the_lower_reading_with_the_higher_as_a_row():
+def test_both_spirits_reach_the_boss_with_one_as_a_row():
     more, uses, note = missing10.spirits_for("Boneshatter", [("Ancestral Call II", 0.4, 0.4)])
-    assert (more, uses) == (pytest.approx(20.0), pytest.approx(0.4)) and "both reach it, +40.0%" in note["basis"]
+    assert (more, uses) == (pytest.approx(40.0), pytest.approx(0.4)) and "one reaches it, +20.0%" in note["basis"]
+    assert "UNVERIFIED" in note["basis"] and note["confidence"] == "LOW"
     more, uses, _ = missing10.spirits_for("Boneshatter", [("Ancestral Call II", 0.4, 0.4)], already=0.5)
-    assert (more, uses) == (pytest.approx(10.0), pytest.approx(0.2))  # (a use already boosted is boosted once)
+    assert uses == pytest.approx(0.2) and 1.5 * (1 + more / 100) == pytest.approx(1.7)  # (a use already boosted is boosted once)
     assert missing10.spirits_for("Boneshatter", [])[2] is None
+
+
+# --- A67-619: the spear's one timer ---
+
+
+def test_one_timer_gives_its_boosts_to_the_strike_worth_most():
+    alone = missing10.boosted_uses(6, 1.5) * 1.5, missing10.boosted_uses(6, 0.125) * 0.125
+    assert sum(alone) == pytest.approx(0.283, abs=1e-3)  # (the auditor's case: a sixth a second is all there is)
+    main_first = missing10.timer_grants([(alone[0], 500.0), (alone[1], 90.0)], 6)
+    side_first = missing10.timer_grants([(alone[0], 500.0), (alone[1], 9000.0)], 6)
+    for got in (main_first, side_first):
+        assert sum(g * a for g, a in zip(got, alone)) == pytest.approx(1 / 6)
+    assert main_first[0] == 1.0 and side_first[1] == 1.0 and side_first[0] < main_first[0]
+    assert missing10.timer_grants([(0.05, 1.0), (0.06, 1.0)], 6) == [1.0, 1.0]  # (fewer uses than boosts)
+
+
+def two_strikes(monkeypatch, side_hit, gems=()):
+    from types import SimpleNamespace
+
+    from builder import rules10
+    from builder.search import assumptions, context, live_stats, models
+
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(live_stats, "value", lambda at, stat, typed, level=None: typed)
+    monkeypatch.setattr(context, "is_strike", lambda ctx, name: True)
+    monkeypatch.setattr(context, "skill_types_of", lambda ctx, name: ["Attack", "MeleeSingleTarget"])
+    monkeypatch.setattr(assumptions, "_skill_hits", lambda b, g, at, press, per_hit=True: (0.125, {"HitChance": 100}))
+    hits = {1: 1000.0, 2: side_hit}
+    build = SimpleNamespace(ctx=None, objective=None, echo_next={},
+                            groups=lambda: [{"index": i, "skills": [{"name": n}], "gems": [{"name": x} for x in (n, *more)]}
+                                            for i, n, more in ((1, "Boneshatter", ()), (2, "Falling Thunder", gems))],
+                            call=lambda what, **kw: {"rates": [{"AverageHit": hits[kw["indices"][0]], "HitChance": 100}]})
+    found = [models.Skill("Boneshatter", group=1, attack=True, melee=True), models.Skill("Falling Thunder", group=2, attack=True, melee=True)]
+    line = "Strikes are Ancestrally Boosted, no more than once every 6 seconds"
+    mods, notes, share = missing10.spirits(build, found[0], found, [line], 1.5, 0.0)
+    return {m["skill"]: m["value"] / 100 for m in mods if m["name"] == "Damage"}, share, build.echo_next, notes
+
+
+def test_the_spears_boosts_are_shared_by_all_your_strikes(monkeypatch):
+    for side_hit in (200.0, 50_000.0):
+        more, share, echoes, notes = two_strikes(monkeypatch, side_hit)
+        assert share * 1.5 + echoes[(2, "Falling Thunder")] / 2 * 0.125 == pytest.approx(1 / 6)  # (boosts a second, both Strikes)
+        assert more["Boneshatter"] == pytest.approx(share, rel=1e-4) and any("for all your Strikes together" in n["basis"] for n in notes)
+    assert more["Falling Thunder"] == pytest.approx(1.0) and share == pytest.approx((1 / 6 - 0.125) / 1.5)
+
+
+def test_ancestral_call_boosts_its_own_skill_whatever_the_spear_does(monkeypatch):
+    more, *_ = two_strikes(monkeypatch, 200.0, ("Ancestral Call II",))
+    assert more["Falling Thunder"] == pytest.approx(1.0)  # (its own timer of 3 s: each use, 8 s apart)
+
+
+# --- A67-621: Guided Hand's boosts on the uses the others leave ---
+
+
+def guided(monkeypatch, others, strike=True, share=0.2):
+    from types import SimpleNamespace
+
+    from builder.search import models
+
+    main = models.Skill("Boneshatter", group=1, attack=True, melee=True)
+    each = models.ANCESTOR_HITS_BOSS * 50 if strike else 30
+    when = [{"var": models.GUIDED_HAND}]
+    mods = [models.line("1% increased Attack Damage", 30 / models.UNIT, when=when, per=models.GUIDED_HAND),
+            models.derived(models.GUIDED_HAND, "guidedHand", share * models.UNIT),
+            models.line("1% more Damage", each / models.UNIT, when=when, per=models.GUIDED_HAND, skill=main.name)]
+    build = SimpleNamespace(echo_next={})
+    out, notes = missing10.guided_union(build, main, mods, [{"entry": "guided-hand-boost", "basis": "its stuns"}], others)
+    assert out[:2] == mods[:2]
+    return share * out[2]["scale"] * models.UNIT / 100, out[3:], build.echo_next, notes[0]["basis"]
+
+
+def test_guided_hand_boosts_only_the_uses_no_other_source_does(monkeypatch):
+    more, held, echoes, basis = guided(monkeypatch, 0.5)
+    assert 1.5 * (1 + more) == pytest.approx(1 + 0.5 + 0.5 * 0.2, rel=1e-4) and "a use is boosted once" in basis
+    assert held[0]["name"] == "AilmentMagnitude" and (1 + held[0]["value"] / 100) * (1 + more) == pytest.approx(1, rel=1e-4)
+    assert held[0]["condition"] == "LedgerGuidedHand" and held[0]["keywordFlags"] == ["Ignite", "Bleed", "Poison"]
+    assert echoes == {(1, "Boneshatter"): pytest.approx(0.5 * 0.2 * 2)}
+
+
+def test_guided_hand_alone_and_on_another_attack(monkeypatch):
+    more, held, echoes, basis = guided(monkeypatch, 0.0)
+    assert more == pytest.approx(0.2) and echoes == {(1, "Boneshatter"): pytest.approx(0.4)} and basis == "its stuns"
+    more, held, echoes, _ = guided(monkeypatch, 0.4, strike=False)  # (30% more, its Ailments too; no spirits)
+    assert 1.12 * (1 + more) == pytest.approx(1 + 0.3 * (0.4 + 0.6 * 0.2), rel=1e-4) and held == [] and echoes == {}
+    assert missing10.guided_union(None, None, [], [], 0.5) == ([], [])
 
 
 def test_an_echos_ailments_are_weaker_than_yours_and_add_none():
@@ -921,7 +1007,7 @@ def test_how_long_a_copys_debuff_is_on_the_boss():
     assert missing10.copies_up(0, 4, 8) == missing10.copies_up(2, 4, 0) == 0.0
 
 
-def copies(names=("Contagion", "Essence Drain"), main="Glacial Cascade", full=False, owner="Idle Hands", radius=0.0):
+def copies(names=("Contagion", "Essence Drain"), main="Glacial Cascade", full=False, owner="Idle Hands", radius=0.0, counted=None):
     from types import SimpleNamespace
 
     from builder.search import models
@@ -943,7 +1029,8 @@ def copies(names=("Contagion", "Essence Drain"), main="Glacial Cascade", full=Fa
                             ctx=SimpleNamespace(skill_types=lambda n: types.get(n, []), gems={k: {"skillTypes": v} for k, v in types.items()}))
     search = SimpleNamespace(skill_spot=lambda group, name: (group, 1))
     level = {models.ALIGN_INTERVAL_STAT: 14_000.0, models.ALIGN_PER_SPELL_STAT: 20.0}
-    return missing10.copies_dots(search, build, models.Skill(main, group=1, attack=True), found, owner, sorted(names), level, 1.0)
+    return missing10.copies_dots(search, build, models.Skill(main, group=1, attack=True), found, owner, sorted(names), level, 1.0,
+                                 counted=counted)
 
 
 def total(mods):
@@ -963,6 +1050,15 @@ def test_no_damage_over_time_is_counted_twice():
     assert mods == [] and "already" in note["basis"]  # (Full DPS scored: the group's debuff is in it at all times)
     assert "Essence Drain" not in copies(main="Essence Drain")[1][0]["basis"].split("puts on him")[0]  # (your own casts keep it up)
     assert copies(names=("Arc",)) == ([], [])  # (a Spell with only a hit: idle_hands has it)
+
+
+def test_puppets_and_visages_together_put_one_debuff_on_him():
+    counted, alone = {}, total(copies(names=("Contagion",))[0])
+    first, second = copies(names=("Contagion",), counted=counted), copies(names=("Contagion",), counted=counted, owner="Align Fate")
+    up = alone / 900
+    assert 0 < up < 1 and total(first[0]) == pytest.approx(alone)
+    assert total(first[0]) + total(second[0]) == pytest.approx(900 * (1 - (1 - up) ** 2), rel=1e-3)  # (A67-620: not 2 x up)
+    assert "your other clones" in second[1][0]["basis"] and "your other clones" not in first[1][0]["basis"]
 
 
 def test_a_puppets_ground_needs_the_boss_in_it():
