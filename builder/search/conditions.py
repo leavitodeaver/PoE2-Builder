@@ -17026,7 +17026,26 @@ def power_gain_events(got: tuple[float, str], stats: dict):
 #   a hit in the last 4 s for min(1, 4 x their hits a second) of the fight (uses evenly spaced, MEDIUM); none: off, said.
 # Left out, labelled: a Companion's / minion's / totem's melee hits (not yours, RESEARCH77 MEDIUM, UNVERIFIED in game);
 # Thorns (not Melee). A Melee main triggered by a meta gem is still the player's (its hits are yours: on, as before).
+# (MISSING11, U174; an UNDERCOUNT) The game's lines for this box say "if you've dealt a Melee Hit in the past eight seconds"; one older
+# wording says "if you've Hit an Enemy with a Melee Attack Recently" (4 s), and PoB gives both to it (checked: "melee hit" and "melee
+# attack recently" over 27643583's stat_descriptions, and ModParser's HitMeleeRecently rows; second source: the tree's own texts).
+# The share was read over 4 s for all, so a side Melee Attack used once in 8 s counted half. Now 8 s, unless a "Recently" line is
+# there too (then 4 s for both, the lower).
 MELEE_RECENTLY_VAR = "conditionHitMeleeRecently"
+MELEE_PAST_8 = re.compile(r"\bdealt a Melee Hit in the past eight seconds\b", re.I)
+MELEE_PAST_4 = re.compile(r"\bhit an enemy with a Melee Attack Recently\b", re.I)
+
+
+def melee_window(lines) -> float:
+    """(U174) How long a Melee Hit counts for the build's own lines, s."""
+    texts = [str(t) for t in lines or ()]
+    return 8.0 if any(MELEE_PAST_8.search(t) for t in texts) and not any(MELEE_PAST_4.search(t) for t in texts) else RECENTLY
+
+
+def melee_hit_share(lines, stats: dict) -> tuple[float, str]:
+    """(the share of the time you have dealt a Melee Hit lately, how), from the box's own reading."""
+    on, how, *up = _hit_melee_recently(lines, stats)
+    return (float(up[0]) if up else float(on is True)), how
 
 
 def _hit_melee_recently(lines: list[str], stats: dict) -> tuple[object, str]:
@@ -17036,16 +17055,16 @@ def _hit_melee_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     if "Melee" in types and not totem:
         return True, "main skill: Melee (your own melee hits)"
     rows = [r for r in stats.get("_own_melee_side") or () if number(r.get("hits")) > 0]
-    hits = sum(number(r["hits"]) for r in rows)
+    hits, seconds = sum(number(r["hits"]) for r in rows), melee_window(lines)
     why = ("the main skill's melee hits are its totem's, not yours (RESEARCH77 (4), R61-9: MEDIUM)" if "Melee" in types
            else "the main skill isn't Melee")
     if hits <= 0:
         return (0.0, f"{why}, and no other group is a Melee Attack you use yourself: off") if "Melee" in types else (
             0.0, "")
-    up = min(1.0, RECENTLY * hits)
+    up = min(1.0, seconds * hits)
     how = "; ".join(str(r.get("how") or r.get("name")) for r in rows[:3])
     return _box(up, f"{why}; your own Melee Attacks in other groups land {hits:.2f} hits a second ({how}): one in the "
-                    f"last {RECENTLY:g} s {up:.0%} of the fight ({shared(up)}; uses taken as evenly spaced, MEDIUM; "
+                    f"last {seconds:g} s {up:.0%} of the fight ({shared(up)}; uses taken as evenly spaced, MEDIUM; "
                     "a totem's or minion's melee hits not counted, RESEARCH77)")
 
 
@@ -21575,6 +21594,7 @@ class Conditions:
                                       and e.get("group") in (groups_all.get("mainSocketGroup"), None))
         stats["_own_melee_side"] = [r for r in stats["_side_rows"] if r.get("melee") and r.get("index") not in totem_groups
                                     and "Attack" in ((every.get(r["name"]) or {}).get("skillTypes") or ())]
+        self.build.melee_hit_share = melee_hit_share(texts, stats)  # (MISSING11, U173: missing11.fork_on_packs)
         # (MECH126: HIT_RECENTLY_VAR's note) your own hits of any type in the other groups (a totem's aren't yours)
         stats["_own_side_hits"] = [r for r in stats["_side_rows"] if r.get("index") not in totem_groups]
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)

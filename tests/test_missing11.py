@@ -476,3 +476,14 @@ def test_the_assassins_note_gives_way_to_the_map_count(monkeypatch):
     assert mods and [n["label"] for n in notes] == ["Soul Collector's Killstreak on a map (Assassin)*"]
     mods, notes = assassin.assassin_model(_collector(monkeypatch, mapping=False), main, {})
     assert mods == [] and notes[0]["value"] == 0 and "A mapping build counts them" in notes[0]["basis"]
+
+
+# --- U174: a Melee Hit counts for eight seconds ---
+def test_a_melee_hit_counts_for_the_seconds_its_line_says():
+    stats = {"_main_types": {"Spell", "Projectile"}, "_own_melee_side": [{"name": "Shield Charge", "hits": 0.1}]}
+    past, recent = "20% increased Projectile Damage if you've dealt a Melee Hit in the past eight seconds", \
+        "10% increased Armour if you've Hit an Enemy with a Melee Attack Recently"
+    assert conditions.melee_hit_share([past], stats)[0] == pytest.approx(0.8)
+    assert conditions.melee_hit_share([recent], stats)[0] == conditions.melee_hit_share([past, recent], stats)[0] == pytest.approx(0.4)
+    assert conditions.melee_hit_share([past], {"_main_types": {"Melee", "Attack"}})[0] == 1.0
+    assert conditions.melee_hit_share([past], {"_main_types": {"Spell"}})[0] == 0.0
