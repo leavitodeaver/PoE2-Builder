@@ -2093,7 +2093,7 @@ class Gems:
                     not scored or clock.now() - started < FIRST_FILL_RANKING * (deadline - started)):
                 piece = options[len(scored):len(scored) + FIRST_FILL_PIECE]
                 cases = [{"group": index, "slot": len(names) + 1, "gem": c} for c in piece]
-                rises = self.own_rises(group, cases)
+                rises = self.own_rises(group, cases, standing=True)  # (A67-642: batches that can be compared)
                 scored += [(s, c) for (s, _), c in zip(build.gem_deltas(cases), piece)] if rises is None else [
                     (build.score + rise, c) for rise, c in zip(rises, piece)]
         finally:
@@ -2784,19 +2784,24 @@ class Gems:
         pos = {c: n for n, c in enumerate(pre)}
         return sorted(options, key=lambda c: (c in adds, -round(value[c], 9), pos[c]))
 
-    def own_rises(self, group: dict, cases: list[dict]) -> list[float] | None:
+    def own_rises(self, group: dict, cases: list[dict], standing: bool = False) -> list[float] | None:
         """(MISSING11, U181) For a group whose damage a model counts outside Full DPS (missing6.own_damage), what each gem what-if of
         `cases` (all on this group) adds to that damage, as a share of the batch's middle one (most supports add nothing); None for any
         other group. Read from the rows of its own skills in PoB's Full DPS (not what a support explodes on its own: Concussive
         Runes), with the group counted there for the batch only. Where its cooldown sets how often it hits, a support
         that quickens it ranks at COOLDOWN_RANK (PoB's Full DPS takes the use rate from the attack speed). For ranking: a
-        support still needs a real trial to go in. The build is as it was on return (the group's tick put back)."""
+        support still needs a real trial to go in. The build is as it was on return (the group's tick put back).
+        (SEARCHB51, A67-642) `standing`: as a share of the damage of the group as it stands (one more case, its first gem put in its own
+        place), for a caller that compares one batch with another or asks which cases raise it at all."""
         from builder.search import missing6, models
 
         own = missing6.own_damage(self.build, group)
         if own is None or not cases:
             return None
         call, index, ticked = self.build.call, group["index"], bool(group.get("fullDPS"))
+        if standing:
+            head = group["gems"][0]
+            cases = [{"group": index, "slot": 1, "gem": head["name"], **({"level": head["level"]} if head.get("level") else {})}, *cases]
 
         read: list[float] = []
         try:
@@ -2810,10 +2815,13 @@ class Gems:
         finally:
             if not ticked:
                 call("setGroup", index=index, fullDPS=False, fields=[])
+        now = 0.0
+        if standing:
+            now, read, cases = read[0], read[1:], cases[1:]
         dealt = sorted(v for v in read if v > 0)
         if not dealt:
             return [0.0] * len(cases)
-        base = dealt[len(dealt) // 2]
+        base = now if now > 0 else dealt[len(dealt) // 2]
         held = [g["name"] for g in group["gems"]]
 
         def recovery(name: str | None) -> float:

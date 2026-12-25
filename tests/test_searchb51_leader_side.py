@@ -162,6 +162,20 @@ def test_the_leader_is_ranked_by_the_damage_a_model_counts(counted):
     assert build.names[2] == ["Ice Shot", "Support 37", "Support 52"]
 
 
+def test_the_first_fill_compares_its_batches_with_the_group_as_it_stands(monkeypatch):
+    """(A67-642) Two batches, most of the first one's supports good: each used to be measured against its own middle support."""
+    names = [f"Support {i:02}" for i in range(12)]
+    worth = {n: 0.10 + 0.01 * i for i, n in enumerate(names[:6])} | {names[6]: 0.05}  # (the second batch: one that helps a little, five that don't)
+    build = Two(real=worth, own=worth)
+    monkeypatch.setattr(missing6, "own_damage", lambda b, group: {"skills": {"Ice Shot"}, "cooldown": False})
+    monkeypatch.setattr(gems_mod, "FIRST_FILL_PIECE", 6)
+    g = the_gems(monkeypatch, build, names)
+    assert g.first_fill(float("inf")) and set(build.names[2][1:]) == set(names[1:6])  # (the best five, all of the first batch)
+    cases = [{"group": 2, "slot": 7, "gem": n} for n in names[6:8]]
+    whole = 1000.0 * (1 + sum(worth[n] for n in names[1:6]))
+    assert g.own_rises(build.groups()[1], cases, standing=True) == pytest.approx([50.0 / whole, 0.0])
+
+
 # Points left open on purpose (A67-639) ----------------------------------------------------------------------------------------------
 
 
@@ -197,3 +211,40 @@ def test_a_round_after_an_undone_pass_is_judged_weighed():
     search.tree_pass_undone, marks = True, []
     search.weigh_uptimes = lambda: marks.append(search.build.score)
     assert last_look.dead_passives(search, clock.now() + 60) and len(marks) == 2  # (before the round, and before it is judged)
+
+
+# A run's starting build (A67-643) ---------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("score_only", [True, False])
+def test_a_starting_build_is_read_as_it_was_pasted(monkeypatch, score_only):
+    class Reached(Exception):
+        pass
+
+    def rest(*a, **k):
+        raise Reached()
+
+    changed = []
+    search = MagicMock()
+    search.build = MagicMock(score=1.0, evals=0, stop_at=None, stats={}, **{"snapshot.return_value": {"score": 1.0}})
+    search.build.objective.deficits.return_value = []
+    search.ctx.request.focus = None
+    search.set_rule_changes = []
+    for name in ("step", "weapon_set_rules", "include_granted", "final_choices", "press_round", "spend_ascendancy", "feeder_round"):
+        getattr(search, name).return_value = False
+    search.gems.refresh_infused.return_value = False
+    search.complement_finish_row = search.starved_row = None
+    search.parry_gear_rows = search.waiting_rows = []
+    monkeypatch.setattr(inner, "Search", lambda *a, **k: search)
+    monkeypatch.setattr(inner, "use_cpu_clock", lambda *a: None)
+    monkeypatch.setattr(inner, "tree_spend_first", lambda *a: False)
+    monkeypatch.setattr(inner, "final_charges", lambda s: 0)
+    monkeypatch.setattr(inner, "finish_to_rest", rest)
+    for name in ("quick_fill_round", "polish_finished", "light_supports", "charm_feed_step", "charm_advice_step"):
+        monkeypatch.setattr(inner, name, lambda *a, **k: None)
+    new = {"bare_gear_round": 0.0, "bare_supports_round": False, "finish_relevel": None, "last_look_step": None}
+    for name, answer in new.items():
+        monkeypatch.setattr(inner, name, lambda *a, name=name, answer=answer, **k: changed.append(name) or answer)
+    with pytest.raises(Reached):
+        inner.finalize_task(None, None, {}, {}, {}, 0.0, **({"score_only": True} if score_only else {}))
+    assert set(changed) == (set() if score_only else set(new)), "each would make it another build than the one that was pasted"

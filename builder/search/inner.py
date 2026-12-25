@@ -11601,7 +11601,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         # (the polish gets only the part of the window that fit in the run's time, run.py's `spend_fit`: past it, an
         # overrun run's polish isn't lengthened; the points used it all the same)
         deadline += spend if spend_fit is None else min(spend, spend_fit)
-    elif whole:  # (no window reserved: the bare slots all the same)
+    elif whole and not score_only:  # (no window reserved: the bare slots all the same; A67-643: not in a starting build)
         planned = deadline
         took = bare_gear_round(search, tree_spend_room(hard.end, tail, fill_cost) - polish_seconds, trace)
         if deadline == planned:
@@ -11637,7 +11637,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 build.restore(before)  # (the snapshot carries the search's scoring state: Build.snapshot_state)
                 trace.append(["supports restored", round(before["score"], 4)])
             trace.append(["supports", round(build.score, 4)])
-        bare_supports_round(search, trace, swept=swept)
+        if not score_only:  # (A67-643)
+            bare_supports_round(search, trace, swept=swept)
         search.run(deadline, escalate=False, feasible_first=True)
         coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (SEARCHB34)
         trace.append(["polish", round(build.score, 4)])
@@ -11707,9 +11708,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         polish_finished(search, seconds, trace)  # (SEARCHB10's hook: POE2_SEARCH_POLISH, OFF by default)
     # (SEARCH65 / GEM74: the finished build's gems at the highest payable level, RELEVEL_FINISH, before the fill;
     # FINALIZE4, A67-167: never cut by the hard end, RELEVEL_ALWAYS)
-    if whole:
+    if whole and not score_only:  # (SEARCHB51, A67-643: it ran past any time limit, so a starting build was read with levels it hasn't got)
         finish_relevel(search, hard, trace, owed(light, "gem levels"))
-    if whole:  # (SEARCHB50 row 12: the main skill's supports first, in a window of their own)
+    if whole and not score_only:  # (SEARCHB50 row 12: the main skill's supports first, in a window of their own)
         last_look_step(search, "supports", hard, owed(light, "gem levels"), trace)
     # (SEARCH34; the user, 20 Nov: an empty support socket is a red flag to justify by score) every open socket of the
     # MAIN group gets real trials of its legal supports, and a support needing an exact count (Uhtred's Augury) the group
@@ -11740,7 +11741,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
         if held:
             held.look("; ".join(search.set_rule_changes))
-    if whole:  # (SEARCHB50 row 13: the tree again, on the gear and the supports the build ends with)
+    if whole and not score_only:  # (SEARCHB50 row 13: the tree again, on the gear and the supports the build ends with)
         last_look_step(search, "passives", hard, owed(light, "light supports"), trace)
     if promise.go("play"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("play"):
