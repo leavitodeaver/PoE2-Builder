@@ -1122,3 +1122,45 @@ def test_both_setups_take_it():
     for setup in (inner.Search.setup, inner.Search.setup_seed):
         src = inspect.getsource(setup)
         assert src.index("allocate_required(") < src.index("allocate_required_ascendancy(") < src.rindex("self.resolve()")
+
+
+def _slam_group(active=1, own="Furious Slam"):
+    def skill(name, **more):
+        return {"name": name, "parts": [], "statSets": [], "noDamageSets": [], **more}
+
+    return {"index": 1, "main": True, "mainActiveSkill": active, "gems": [{"name": own}, {"name": "Armour Implosion", "support": True}],
+            "skills": [skill(own), skill("Implosion", fromSupport=True)]}
+
+
+class _Slams:
+    """A build that can't pay its Furious Slam: 14,302 DPS and Mana short with it calculated, 8,238 and nothing short with Implosion."""
+
+    def __init__(self, group):
+        self.group, self.stats, self.tried = group, {}, []
+        self.objective = SimpleNamespace(full=True, choice_key=lambda stats: (True, 0.0, 4.9 if self.group["mainActiveSkill"] == 2 else -7.2),
+                                         dps=lambda stats: 0.0)
+
+    def main_group(self):
+        return self.group
+
+    def set_group(self, **change):
+        self.tried.append(change["mainActiveSkill"])
+        self.group["mainActiveSkill"] = change["mainActiveSkill"]
+
+
+def _choice(group, types):
+    from builder.search.gems import Gems
+
+    gems = Gems.__new__(Gems)
+    gems.build, gems.settle, gems.conditions, gems.assumptions = _Slams(group), None, None, None
+    gems.ctx = SimpleNamespace(skill_types=lambda name: types.get(name, []), request=None)
+    gems._choose_active_skill(settle=False)
+    return gems.build
+
+
+def test_u194_the_skill_you_press_is_the_one_calculated_not_the_one_its_support_triggers():
+    types = {"Furious Slam": ["Attack", "Melee", "Slam"], "Implosion": ["Attack", "Triggered"], "Scold": ["Warcry"]}
+    assert _choice(_slam_group(1), types).group["mainActiveSkill"] == 1
+    assert _choice(_slam_group(2), types).group["mainActiveSkill"] == 1  # (a build that arrives with Implosion calculated goes back)
+    # a gem that deals no damage of its own leaves the choice free: the support's skill is all its damage
+    assert _choice(_slam_group(1, own="Scold"), types).group["mainActiveSkill"] == 2

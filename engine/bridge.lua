@@ -12304,6 +12304,9 @@ local function describeGroup(index, group)
 			id = effect.grantedEffect.id, minion = effect.srcInstance and effect.srcInstance.skillMinion or nil,
 			-- (MECHR67, D114) the off hand it needs and doesn't have ("Armoured Shield"): it can't be used at all
 			offHandRefused = activeSkill.ledgerOffHand,
+			-- (MISSING11, U194: gems.pressed_options) a skill a support gem brings (Armour Implosion's Implosion)
+			fromSupport = effect.srcInstance and effect.srcInstance.gemData and effect.srcInstance.gemData.grantedEffect
+				and effect.srcInstance.gemData.grantedEffect.support and true or nil,
 			-- (MECH139: models.spectre_groups) the monster's chosen skill, an index into its skillList (nil: the first)
 			minionSkill = effect.srcInstance and effect.srcInstance.skillMinionSkill or nil }
 	end

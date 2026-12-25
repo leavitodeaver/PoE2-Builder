@@ -3141,6 +3141,24 @@ class Gems:
                     and o[2] not in (skills[o[0] - 1].get("noDamageSets") or ())]
         return out
 
+    def pressed_options(self, group: dict, options: list[tuple]) -> list[tuple]:
+        """(MISSING11, U194; an OVERCOUNT that also hid the true state) `options` without the skills a support brings, where the group's own gem
+        has a skill that deals damage: you press the gem's skill, and the support's (Armour Implosion's Implosion) only follows it. On Full
+        DPS both count whichever is the calculated one, but the skill costs are read off the calculated one, and a triggered skill costs
+        nothing: a build that could pay no Mana for Furious Slam was calculated as Implosion, the shortfall gone and Furious
+        Slam's damage counted unpaid (POE2T38706: 14,302 DPS with Mana short 1.0, against 8,238 with none), and its Bear form's Armour
+        gone too (2,444 to 0). A group whose own gem deals no damage keeps every choice. (checked: the 104 skills the support gems of PoB's
+        Gems.lua and game-27643583's skill files bring: 100 triggered, the other 4 Living Lightning's bolts, which the lightning itself uses)"""
+        skills = group.get("skills") or []
+        types = getattr(getattr(self, "ctx", None), "skill_types", None)
+        if types is None:  # (a stand-in)
+            return options
+        own = [o for o in options if 0 < o[0] <= len(skills) and not skills[o[0] - 1].get("fromSupport")]
+        if len(own) == len(options) or not any(
+                {"Attack", "Damage", "DamageOverTime"} & set(types(skills[o[0] - 1].get("name")) or ()) for o in own):
+            return options
+        return own
+
     def _choose_active_skill(self, settle: bool = True, assume: tuple[str, ...] = ()) -> None:
         """Pick which of the main group's skills, skill parts and stat sets PoB calculates (e.g. the
         triggered skill a persistent gem grants, or Explosive Spear's explosion). Each option is
@@ -3167,6 +3185,8 @@ class Gems:
             # Explosion (SEARCH7, Defect B). The skill the search chose on its own DPS stays; only its parts and stat
             # sets are chosen here (a calculated skill with no DPS of its own may still change)
             skills = group["skills"]
+            pressed = getattr(self, "pressed_options", None)  # (a stand-in gems object without it: the old choice)
+            options = pressed(group, options) if pressed is not None else options  # (MISSING11, U194)
             index = group.get("mainActiveSkill") or 1
             current = skills[index - 1]["name"] if 0 < index <= len(skills) else None
             # (MECHR16 row 3, POE2T31246) not a set never_sets rules out: a current skill that is no choice (a totem
@@ -3179,7 +3199,8 @@ class Gems:
             if left and len(left) < len(options):
                 options = left
         index_now = group.get("mainActiveSkill") or 1
-        if len(options) == 1 and (self.on_no_damage_set(group)
+        if len(options) == 1 and (self.on_no_damage_set(group) or (options[0][0] != index_now and bool(
+                0 < index_now <= len(group["skills"]) and group["skills"][index_now - 1].get("fromSupport")))  # (MISSING11, U194)
                                   or (options[0][0] != index_now and any(i == index_now for i, _label in never))):
             # (MECHR16) or the one choice left is another skill than the calculated one, which never_sets ruled out
             # (SEARCH35) the calculated set deals no damage and one choice is left: it becomes the calculated one
