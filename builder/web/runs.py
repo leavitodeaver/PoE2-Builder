@@ -34,7 +34,7 @@ from typing import Any
 
 from builder import settings
 from builder.data import DATA_ROOT
-from builder.request.schema import BuildRequest, Origin, origin_items, weapon_set_points
+from builder.request.schema import BuildRequest, Origin, origin_items, origin_squire, weapon_set_points
 from builder.web.start_check import StartCheck
 
 RESULTS_DIR = DATA_ROOT / "results"
@@ -684,9 +684,11 @@ class RunManager:
             central = (best.get("skeleton") or {}).get("main_skill")
             update["origin"] = follow.origin.model_copy(update={
                 "central_skill": central or follow.origin.central_skill,
-                "items": origin_items(best) or follow.origin.items})
+                "items": origin_items(best) or follow.origin.items,
+                "squire_items": origin_squire(best) or follow.origin.squire_items})
         else:
-            update["origin"] = Origin(kind="continue", result=BEFORE_EDIT, items=origin_items(best))
+            update["origin"] = Origin(kind="continue", result=BEFORE_EDIT, items=origin_items(best),
+                                      squire_items=origin_squire(best) or None)
         return follow.model_copy(update=update)
 
     def _rescued(self, record: RunRecord, ran: BuildRequest, ended: dict, kept: Leg, crash: BaseException | None) -> dict:

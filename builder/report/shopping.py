@@ -357,7 +357,11 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
     bases = {b["name"]: b for b in data.bases}
     bonded_unlocked = bonded.result_unlocks(result, data)
     items = []
-    for slot, gear in sorted((result.get("gear") or {}).items(), key=lambda kv: slot_key(kv[0])):
+    # (SQUIRE2) what your Squire wears is bought too: his items after yours, each under "Squire's <slot>"
+    worn = [(slot, gear, False) for slot, gear in sorted((result.get("gear") or {}).items(), key=lambda kv: slot_key(kv[0]))]
+    worn += [(slot, gear, True) for slot, gear in sorted((result.get("squire_gear") or {}).items(),
+                                                         key=lambda kv: slot_key(kv[0]))]
+    for slot, gear, his in worn:
         base = bases.get(gear["base"]) or {"type": gear["type"], "name": gear["base"]}
         runes = [{"name": name, "price": searched.get(name), "confidence": "poe.ninja exchange"}
                  for name in gear.get("runes") or []]
@@ -397,15 +401,19 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
         magic_jewel = gear["type"] == "Jewel" and not gear.get("rare") and bool(gear.get("affixes"))  # (JEWEL3: The Adorned's)
         kind = ("unique" if gear.get("unique") else "magic" if (gear["type"] in MAGIC_TYPES or magic_jewel) and gear.get("affixes")
                 else "rare" if gear.get("rare") else "normal")
-        entry = {"slot": slot, "kind": kind, "name": gear["name"], "base": gear["base"], "type": gear["type"],
-                 "category": trade_category(base), "price": price, "confidence": gear.get("confidence"),
+        entry = {"slot": f"Squire's {slot}" if his else slot, "kind": kind, "name": gear["name"], "base": gear["base"],
+                 "type": gear["type"], "category": trade_category(base), "price": price, "confidence": gear.get("confidence"),
                  "runes": runes, "anoints": instilled, "affixes": []}
+        if his:
+            entry["wearer"] = "squire"
+            if gear.get("copy_of_yours"):
+                entry["note"] = "A second copy of your own weapon, for your Squire to hold"
         if gear.get("owned") or gear.get("confidence") == "owned":
             # (SEARCHB3, the user 22 Nov) the user's own item: nothing to buy, never counted in the budget; its market
             # price only for information (run.py), and the oils / runes the search adds to it are still bought
             market = gear.get("market_price")
             entry.update(kind="owned", owned=True, price=0.0, confidence="owned", market_price=market,
-                         note="Yours: owned, not counted in the budget" + (
+                         note=("Your Squire's" if his else "Yours") + ": owned, not counted in the budget" + (
                              f" (market price about {market} divine, for information)" if market is not None
                              else " (not priced)" if not gear.get("unique") else ""))
             items.append(entry)
@@ -466,7 +474,8 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
             if gear["type"] == "Jewel" and kind == "rare" and gear.get("price") is not None:
                 jewel_prices(entry, slot, mods, model, data, item_level, fraction, route=gear.get("craft_route"))
         else:
-            entry["note"] = "a white base: any copy from drops or a vendor works"
+            entry["note"] = "a white base: any copy from drops or a vendor works" + (
+                " (for your Squire)" if his else "")
         items.append(entry)
     gems = []
     copies = Counter(gem["name"] for group in result.get("groups") or [] for gem in group.get("gems") or []

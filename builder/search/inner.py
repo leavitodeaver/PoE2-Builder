@@ -37,6 +37,7 @@ from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, 
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
 from builder.search import complements, import10
+from builder.search import squire_gear  # (SQUIRE2: what your Squire wears)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import pasted_items  # (SEEDFIX1: the ledger's item corrections on a pasted code)
 from builder.search import persist_press  # (MECHR59: a Banner group's placing effect)
@@ -9139,10 +9140,13 @@ def squire_gear_rows(build) -> list[dict]:
     rows = []
     for slot, option in sorted((getattr(build, "squire_gear", None) or {}).items()):
         price = "SSF" if option.price is None else f"{option.price:g} div"
-        rows.append({"label": f"Squire's {slot}*", "value": f"{option.base} ({price})", "confidence": "MEDIUM-LOW",
-                     "basis": "bought for your Squire, set in its Skills Panel (its own gear slot; PoB's code doesn't "
-                              "hold it): " + "; ".join(option.affixes) + ". Its damage and speed lines are counted on "
-                              "the Squire's skills; its defences aren't (the low side)"})
+        yours = option.confidence == "owned"
+        rows.append({"label": f"Squire's {slot}*", "value": f"{option.name if option.unique else option.base} "
+                     f"({'yours' if yours else price})", "confidence": "MEDIUM-LOW",
+                     "basis": ("the item you say your Squire wears" if yours else "bought for your Squire")
+                     + ", set in its Skills Panel (its own gear slot; PoB's code doesn't hold it)"
+                     + (": " + "; ".join(option.affixes) if option.affixes else "") + ". Its lines work on him: damage, "
+                     "speed, Attributes and Life; the item's own Armour, Evasion and Energy Shield don't (the low side)"})
     return rows
 
 
@@ -11412,7 +11416,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
 
     # Reload the exported code in this engine and compare every stat (the assumptions aren't in
     # the code, so they're put back first, exactly as the search had them)
-    assumptions = list(search.assumptions.active) + squire_gear_rows(build)  # (ITEMS22: the Squire's own gloves)
+    assumptions = list(search.assumptions.active) + squire_gear_rows(build)  # (ITEMS22 / SQUIRE2: the Squire's own gear)
     assumptions += coin_rows(build)  # (ITEMS24: Prospero's Coins)
     assumptions += req_override_rows(build)  # (ITEMS29: why a lowered attribute requirement passed)
     assumptions += anoint_skip_rows(search)  # (ITEMS29: an anoint left out of the gear round's screen)
@@ -11549,7 +11553,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "blind_spots": blind_spots,
         "gear": {slot: option.describe() for slot, option in equipped.items()}, "spent": spent,
         # (ITEMS22) the Squire's own items (Gear.squire_gear_round): apart from "gear", whose keys are your slots
-        "squire_gear": {slot: option.describe() for slot, option in (getattr(build, "squire_gear", None) or {}).items()},
+        # (SQUIRE2) each with its text and card; `squire`: his skills, where his items go, what is missing
+        "squire_gear": squire_gear.describe(build, getattr(search.ctx, "data", None)),
+        "squire": squire_gear.panel(build, getattr(search.ctx, "request", None)),
         "coins": [{"lines": c["lines"], "note": c["note"]} for c in getattr(build, "coins", None) or []],  # (ITEMS24)
         "why_items": why_items, "why_items_error": why_items_error,  # (SEARCHC1: what each item does for the build)
         "assumptions": assumptions, "flasks": search.gear.flask_report(),

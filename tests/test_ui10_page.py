@@ -89,7 +89,7 @@ def every_field(data) -> dict:
         "skill_supports": [{"skill": "Spark", "supports": ["Controlled Destruction"]}],
         "skill_banned_supports": [{"skill": "Arc", "supports": ["Controlled Destruction"]}],
         "owned_uniques": ["Cursecarver"], "owned_gems": ["Rakiata's Flow"], "owned_augments": ["Iron Rune"],
-        "owned_items": [{"text": RING, "slot": "Ring 1"}], "slot_picks": [{"slot": "Boots", "base": base, "owned": True}],
+        "owned_items": [{"text": RING, "slot": "Ring 1"}, {"text": RING, "slot": "Gloves", "wearer": "squire"}], "slot_picks": [{"slot": "Boots", "base": base, "owned": True}],
         "weapon_swap_items": ["Cursecarver"], "weapon_swap": "must", "defence": "energy_shield",
         "floors": {"life": 1000, "energy_shield": 2000, "life_es": 3500, "mana": 300, "ward": 100, "max_hit": {"fire": 4000},
                    "resists": {"fire": 60}, "block": 20, "evade": 10, "spare_spirit": 5, "recovery": 30, "movement_speed": 20,

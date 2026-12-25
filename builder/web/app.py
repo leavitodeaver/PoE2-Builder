@@ -70,8 +70,9 @@ class Engine:
                 self._pool = EnginePool(1)
             return self._pool.broadcast(method, **kwargs)[0]
 
-    def facts_of(self, xml: str, fields: list[str] = FACT_FIELDS) -> dict:
-        """Load a build and read its facts, with nothing else using the engine in between."""
+    def facts_of(self, xml: str, fields: list[str] = FACT_FIELDS, squire: dict[str, str] | None = None) -> dict:
+        """Load a build and read its facts, with nothing else using the engine in between. (SQUIRE2) `squire`: his slot ->
+        item text, what your Summon Squire wears (no code holds it: builder/request/squire_items.py)."""
         from builder.pob.pool import EnginePool
 
         with self._lock:
@@ -82,6 +83,11 @@ class Engine:
             from builder.search import pasted_items
 
             pasted_items.correct_loaded(lambda method, **args: self._pool.broadcast(method, **args)[0])
+            if squire:
+                from builder.search.squire import his_item
+
+                for slot, raw in sorted(squire.items()):
+                    self._pool.broadcast("setSquireGear", slot=slot, raw=his_item(raw), fields=[])
             return self._pool.broadcast("facts", fields=fields)[0]
 
     def supports_for(self, skill: str) -> list[str]:
@@ -622,7 +628,11 @@ def request_rules() -> list[dict]:
 
 @app.post("/api/validate")
 def validate(body: dict) -> dict:
-    return {"issues": issues_of(parse_request(body))}
+    from builder.request import squire_items
+
+    request = parse_request(body)
+    # (SQUIRE2, additive) "squire": the request holds a Squire, so the page shows whose item a pasted one is
+    return {"issues": issues_of(request), "squire": squire_items.in_request(request)}
 
 
 @app.post("/api/slots/layout")
@@ -702,6 +712,7 @@ class OwnedBody(BaseModel):
     text: str
     slot: str | None = None
     taken: list[str] = []  # (UI8, additive) the slots the user's other items hold: 'Auto' puts a ring in a free one
+    wearer: str = "me"  # (SQUIRE2, additive) "squire": your Summon Squire wears it
 
 
 @app.post("/api/owned/read")
@@ -710,7 +721,7 @@ def read_owned(body: OwnedBody) -> dict:
     "Your own items" box (builder/request/owned.py)."""
     from builder.request.owned import read_item
 
-    return read_item(body.text, form_data(), body.slot or None, body.taken).describe()
+    return read_item(body.text, form_data(), body.slot or None, body.taken, body.wearer).describe()
 
 
 class InspectBody(BaseModel):
@@ -733,6 +744,26 @@ def resolve_code(text: str) -> str:
     return text
 
 
+def squire_wears(form: dict | None, match: dict | None) -> dict[str, str]:
+    """(SQUIRE2) What the checked build's Squire wears, his slot -> item text: the form's items marked as his, else what the
+    saved result with this code gave him."""
+    from builder.request.owned import read_item
+
+    his: dict[str, str] = {}
+    for item in (form or {}).get("owned_items") or []:
+        if isinstance(item, dict) and item.get("wearer") == "squire":
+            read = read_item(str(item.get("text") or ""), form_data(), item.get("slot") or None, wearer="squire")
+            if not read.error:
+                his[read.slot] = read.text
+    if not his and match:
+        try:
+            saved = json.loads((RESULTS_DIR / match["name"]).read_text(encoding="utf-8"))
+        except (OSError, ValueError, KeyError):
+            return his
+        his = {slot: item["raw"] for slot, item in schema.origin_squire(saved).items()}
+    return his
+
+
 @app.post("/api/inspect")
 def inspect(body: InspectBody) -> dict:
     try:
@@ -740,7 +771,12 @@ def inspect(body: InspectBody) -> dict:
         xml = codes.decode(code)
     except Exception as error:  # bad base64/zlib, or the link didn't resolve
         raise HTTPException(400, f"That doesn't look like a PoB code or share link ({error}).")
-    facts = engine.facts_of(xml)
+    from builder.request import squire_items
+
+    match = result_with_code(code)
+    has_squire = squire_items.in_xml(xml)
+    his = squire_wears(body.request, match) if has_squire else {}
+    facts = engine.facts_of(xml, squire=his) if his else engine.facts_of(xml)
     result = {
         "summary": {key: facts[key] for key in ("className", "ascendClassName", "level", "allocated", "ascendancyAllocated")},
         "mainSkill": main_skill(facts),
@@ -750,7 +786,9 @@ def inspect(body: InspectBody) -> dict:
         "items": facts["items"],
         "checks": None,
         # (UI9; UIBREAK2 F31, additive) the code is a saved result's: that result's figures, named beside these
-        "result_match": result_with_code(code),
+        "result_match": match,
+        # (SQUIRE2, additive) a build with a Squire: what he wears here, or that nobody said (null: no Squire)
+        "squire": {"wears": sorted(his), "note": None if his else squire_items.MISSING} if has_squire else None,
     }
     # (UI10; UIBREAK3 F44) a saved result's code was judged against the Build form's request (the defaults on a fresh
     # page: Chaos res >= 75 'x' where its own page said >= 20 'v'): it is judged against the result's own request,
@@ -877,7 +915,7 @@ def continued_request(result: dict, name: str, minutes: int, focus: dict | None)
     request.update(seed_code=play_state.code_of(result), effort_minutes=minutes, focus=focus,
                    origin={"kind": "focus" if focus else "continue", "result": name, "central_skill": central,
                            "dps": (result.get("dps") or {}).get("full"), "label": result.get("label"),
-                           "items": schema.origin_items(result)})
+                           "items": schema.origin_items(result), "squire_items": schema.origin_squire(result) or None})
     base = re.sub(r" \((continued|one part: .*)\)$", "", request.get("name") or "Untitled request")
     request["name"] = f"{base} (continued)" if not focus else f"{base} (one part: {focus.get('slot') or focus.get('skill') or 'tree'})"
     return parse_request(request)

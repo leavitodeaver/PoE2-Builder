@@ -4668,6 +4668,9 @@ class Gems:
             return False
         build.set_group(index=index, fullDPS=True)  # (first: PoB's what-if counts the companion only then)
         added = False
+        from builder.search import squire_gear  # (SQUIRE2: a Squire with nothing in his hand is given a plain weapon first)
+
+        armed = squire_gear.arm(self, companion, deadline)
         while clock.now() < deadline:
             group = next(g for g in build.groups() if g["index"] == index)
             gems = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in group["gems"]]
@@ -4698,6 +4701,8 @@ class Gems:
                 break
             added = True
         if not added:
+            if armed:
+                build.set_squire_gear(squire_gear.WEAPON, None)
             build.set_group(index=index, fullDPS=full)
             return False
         self.fill_granted_supports(index, deadline)

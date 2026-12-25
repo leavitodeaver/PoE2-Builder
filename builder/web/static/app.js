@@ -806,7 +806,7 @@ function formValues() {
     owned_uniques: ownedLists().uniques,
     owned_gems: ownedLists().gems,
     owned_augments: ownedLists().augments,
-    owned_items: ownedItems.map((item) => ({ text: item.text, slot: item.slot })),
+    owned_items: ownedItems.map((item) => ({ text: item.text, slot: item.slot, ...(item.wearer === "squire" ? { wearer: "squire" } : {}) })),
     // (UI11) the inventory screen's per-slot picks (inventory.js; SLOTS1's schema.SlotPick)
     slot_picks: globalThis.Inventory ? Inventory.list() : [],
     // (UI12; A67-169) the 'may go in weapon swap' ticks on required weapons / off-hands (swapList)
@@ -866,7 +866,7 @@ function writeForm(request) {
   ownedItems = (request.owned_items ?? []).map((item) => ({ ...item, read: null }));
   renderOwned();
   globalThis.Inventory?.load(request.slot_picks ?? []); // (UI11)
-  ownedItems.forEach((item) => readOwned(item.text, item.slot).then((read) => { item.read = read; renderOwned(); }).catch(() => {}));
+  ownedItems.forEach((item) => readOwned(item.text, item.slot, item.wearer).then((read) => { item.read = read; renderOwned(); }).catch(() => {}));
   // (UI2) a saved name that is no entry (free text saved before 10 Dec) is dropped, with a note; a valid one gets its card
   for (const picker of singlePickers) picker.settle();
   set("weapon_swap", request.weapon_swap);
@@ -951,11 +951,20 @@ function drawLegacyNote(moved = []) {
 
 // Your own items -------------------------------------------------------------------------------
 
-function readOwned(text, slot) {
+function readOwned(text, slot, wearer = "me") {
   // (UI8; UIBREAK1 F21) the slots the other items hold, so 'Auto' can put a ring in the free ring slot
-  const taken = ownedItems.map((item) => item.slot).filter(Boolean);
-  return api("/api/owned/read", { method: "POST", body: { text, slot: slot || null, taken } });
+  const taken = ownedItems.filter((item) => item.wearer !== "squire").map((item) => item.slot).filter(Boolean);
+  return api("/api/owned/read", { method: "POST", body: { text, slot: slot || null, taken, wearer: wearer || "me" } });
 }
+
+/** (SQUIRE2) Whose item a pasted one is: asked only while the build has a Squire (the request's own check says so). */
+function showSquireBoxes(on) {
+  $("owned-wearer-box").hidden = !on;
+  $("owned-squire-hint").hidden = !on;
+  if (!on) $("owned-wearer").value = "me";
+  $("owned-slot").disabled = $("owned-wearer").value === "squire"; // (each kind of item has one place on him)
+}
+
 
 function describeOwned(read) {
   if (!read) return "reading...";
@@ -977,10 +986,11 @@ function renderOwned() {
       remove.className = "";
       remove.textContent = "Remove";
       list.append(el("li", { class: "owned-card" }, ItemCard.render(item.read.card, { compact: true }),
-        el("div", { class: "owned-side" }, `In ${item.read.slot}`, remove)));
+        el("div", { class: "owned-side" }, item.wearer === "squire" ? `Worn by your Squire (${item.read.slot})` : `In ${item.read.slot}`, remove)));
       return;
     }
-    list.append(el("li", { class: item.read?.error ? "error" : "" }, describeOwned(item.read), " ", remove));
+    list.append(el("li", { class: item.read?.error ? "error" : "" },
+      item.wearer === "squire" ? "Your Squire's: " : null, describeOwned(item.read), " ", remove));
   });
 }
 
@@ -1002,15 +1012,21 @@ function setupOwned() {
   const reset = () => { ownedPending = null; $("owned-add").disabled = true; };
   $("owned-text").addEventListener("input", reset);
   $("owned-slot").addEventListener("change", reset);
+  $("owned-wearer").addEventListener("change", () => { // (SQUIRE2)
+    if ($("owned-wearer").value === "squire") $("owned-slot").value = "";
+    showSquireBoxes(true);
+    reset();
+  });
   $("owned-read").addEventListener("click", async () => {
     const text = $("owned-text").value.trim();
     if (!text) return preview("Paste an item first.", false);
     try {
-      const read = await readOwned(text, $("owned-slot").value);
-      ownedPending = read.error ? null : { text, slot: read.slot, read };
+      const wearer = $("owned-wearer").value;
+      const read = await readOwned(text, $("owned-slot").value, wearer);
+      ownedPending = read.error ? null : { text, slot: read.slot, read, wearer };
       // (UI4) what the reader worked out itself (a missing Rarity line, a unique's version) is said beside it
       const worked = (read.card?.notes ?? []).filter((note) => !/^Properties marked/.test(note)).join(" ");
-      preview(read.error ? `Can't use it: ${read.error}` : `Read: ${describeOwned(read)}. Not counted in the budget.${worked ? ` ${worked}` : ""}`, !read.error, read);
+      preview(read.error ? `Can't use it: ${read.error}` : `Read: ${wearer === "squire" ? "your Squire's " : ""}${describeOwned(read)}. Not counted in the budget.${worked ? ` ${worked}` : ""}`, !read.error, read);
       // (UI7; A67-99) no Rarity line and the text doesn't settle rare vs unique (a unique PoB doesn't list yet, e.g. a new
       // 1.0 one): one click reads it as the other rarity (a Rarity line put in front of the paste)
       for (const rarity of (read.card?.rarity_choices ?? []).filter((r) => r !== read.rarity)) {
@@ -1185,7 +1201,9 @@ function askStale(message) {
 
 async function validate() {
   try {
-    showIssues((await api("/api/validate", { method: "POST", body: readForm() })).issues);
+    const checked = await api("/api/validate", { method: "POST", body: readForm() });
+    showSquireBoxes(Boolean(checked.squire));
+    showIssues(checked.issues);
   } catch (error) {
     showIssues([{ level: "error", field: "request", message: error.message }]);
   }
@@ -1317,6 +1335,7 @@ async function inspect(against = null) {
       + ` (${result.buttons.join(", ") || "none"}) · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
     statTiles(stats, dps),
     checkDpsNote(result.result_match),
+    squireNote(result.squire?.note),
   ];
   if (result.warnings.length) parts.push(el("p", { class: "warnings" }, "PoB warnings: " + result.warnings.join("; ")));
   if (result.issues?.some((issue) => issue.level === "error")) {
@@ -1442,7 +1461,9 @@ async function checkRequest(request = readForm()) {
   const unreadable = unreadableNumbers();
   let issues;
   try {
-    issues = (await api("/api/validate", { method: "POST", body: request })).issues;
+    const checked = await api("/api/validate", { method: "POST", body: request });
+    issues = checked.issues;
+    if (seq === checkSeq) showSquireBoxes(Boolean(checked.squire)); // (SQUIRE2)
   } catch (error) {
     issues = [{ level: "error", field: "request", message: error.message }];
   }
@@ -1617,6 +1638,34 @@ function markLabels(root) {
     out.append(text.slice(at));
     node.replaceWith(out);
   }
+}
+
+/** (SQUIRE2) A Squire whose gear nobody gave: his number is too low, said beside it, never a plain 0. */
+function squireNote(note) {
+  return note ? el("p", { class: "warnings squire-missing" }, note) : null;
+}
+
+/** (SQUIRE2) What your Squire wears (result.squire_gear, result.squire): his items as cards, his skills, where they go. */
+function squireSection(result) {
+  const squire = result.squire;
+  if (!squire) return null;
+  const items = Object.entries(result.squire_gear ?? {});
+  const price = (item) => (item.copy_of_yours ? "a second copy of your own weapon" : item.confidence === "owned" ? "yours"
+    : item.price == null ? "" : item.price ? `${formatPrice(item.price)} divine` : "found: a white base");
+  const card = ([slot, item]) => el("li", { class: "owned-card" },
+    item.card && globalThis.ItemCard ? ItemCard.render(item.card, { compact: true })
+      : el("div", {}, el("strong", {}, item.name), item.name === item.base ? null : ` (${item.base})`,
+        item.affixes?.length ? el("div", { class: "note" }, item.affixes.join(" · ")) : null),
+    el("div", { class: "owned-side" }, el("strong", {}, slot), price(item)));
+  return el("div", { class: "result-section squire-gear" }, el("h3", {}, "Your Squire's gear"),
+    el("p", { class: "hint" }, `${squire.where}. ${squire.check ?? ""}`),
+    squireNote(squire.note),
+    squire.pasted ? el("p", { class: "note" }, squire.pasted) : null,
+    items.length ? el("ul", { class: "owned-list" }, items.map(card)) : null,
+    squire.free_slots?.length ? el("p", { class: "hint" }, `Free choice: ${squire.free_slots.join(", ")}. Nothing the tool found there adds `
+      + "damage, so wear what keeps him alive (Life, Resistances).") : null,
+    el("p", {}, el("strong", {}, "His skills: "), squire.skills.flatMap((name, i) => [i ? ", " : "", tipThing("skills", name)]),
+      ...(squire.supports?.length ? [" · with ", ...squire.supports.flatMap((name, i) => [i ? ", " : "", tipThing("supports", name)])] : [])));
 }
 
 function skillCards(result) {
@@ -1858,6 +1907,7 @@ function renderResult(result) {
   const counts = {};
   if (result.unfinished?.length) tab.summary.push(unfinishedSection(result));
   if (result.summary) {
+    if (result.squire?.note) tab.summary.push(squireNote(result.squire.note)); // (SQUIRE2)
     tab.summary.push(statTiles(result.stats, result.dps.full, result.clear?.score), ...checksTable(result.checks));
     if (result.focus) tab.summary.push(focusSection(result));
     if (result.code && result.saved_as) tab.search.push(keepWorkingSection(result));
@@ -1874,6 +1924,8 @@ function renderResult(result) {
               g.anoints?.length ? el("div", { class: "note" }, `Anointed: ${g.anoints.join(", ")}`) : null),
             g.base, formatPrice(g.price), g.confidence]))));
     }
+    const his = squireSection(result); // (SQUIRE2)
+    if (his) tab.gear.push(his);
     counts.gear = Object.keys(result.gear || {}).length;
     if (result.why_items && Object.keys(result.why_items).length) {
       // (SEARCHC1) what each item does for the build: DPS and floors with it vs a plain base, and the runner-up

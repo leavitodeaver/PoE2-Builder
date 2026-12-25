@@ -2397,6 +2397,7 @@ class Run:
             # (PBEXPORT10: read from the user's code, so a tool-only line is never shown as an affix)
             "gear": fill_item_lines(final["gear"], final.get("pob_code") or final["code"]), "spent": spent, "owned": owned,
             "squire_gear": final.get("squire_gear") or {},  # (ITEMS22: the Squire's own items, its assumptions row)
+            "squire": final.get("squire"),  # (SQUIRE2: his skills, where his items go, what is missing; None without him)
             "groups": final["groups"], "conditions": final["conditions"],
             "play_guide": final.get("play_guide") or [],
             "quests": final["quests"], "warnings": facts["warnings"], "skeleton_problems": problems,

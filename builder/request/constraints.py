@@ -111,6 +111,8 @@ class CompiledRequest:
     soft_penalties: list[Penalty] = field(default_factory=list)  # (Penalty.soft: scored, never required)
     # (SLOTS1) the request's slot picks as the search reads them (builder/request/slot_picks.compile_picks)
     picks: dict = field(default_factory=dict)
+    # (SQUIRE2) OwnedRead per item your Squire wears (request.owned_items with wearer "squire": squire_items.compile_items)
+    squire_owned: list = field(default_factory=list)
 
     @property
     def errors(self) -> list[Issue]:
@@ -1081,7 +1083,10 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         checks.append(owned_check)
     if picks.get("uniques") or picks.get("rares"):
         checks.append(slot_picks.picks_check(picks))
-    return CompiledRequest(request, issues, filters, penalties, checks, owned, soft_penalties, picks)
+    from builder.request import squire_items
+
+    his = squire_items.compile_items(request, data, issues, filters)  # (SQUIRE2: what your Squire wears)
+    return CompiledRequest(request, issues, filters, penalties, checks, owned, soft_penalties, picks, his)
 
 
 def owned_items(request: BuildRequest, data: GameData, issues: list[Issue], filters: Filters,
@@ -1093,6 +1098,8 @@ def owned_items(request: BuildRequest, data: GameData, issues: list[Issue], filt
 
     reads = []
     for n, item in enumerate(request.owned_items, start=1):
+        if item.wearer == "squire":  # (SQUIRE2: squire_items.compile_items)
+            continue
         read = read_item(item.text, data, item.slot)
         label = read.name or f"owned item {n}"
         where = f"owned_items.{n - 1}"

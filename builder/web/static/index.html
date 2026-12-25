@@ -112,7 +112,9 @@
           <div class="grid">
             <label class="wide">Item text <textarea id="owned-text" rows="6" placeholder="Rarity: Rare&#10;Doom Crusher&#10;Temple Maul&#10;..."></textarea></label>
             <label>Slot <select id="owned-slot"></select></label>
+            <label id="owned-wearer-box" hidden>Worn by <select id="owned-wearer"><option value="me">Me</option><option value="squire">My Squire</option></select></label>
           </div>
+          <p id="owned-squire-hint" class="hint" hidden>Your Squire has his own weapon, shield, helmet, body armour, gloves and boots, and a Path of Building code can't hold them. Paste each one here and choose "Worn by: My Squire". Any slot you leave out is filled by the search.</p>
           <p><button type="button" id="owned-read">Read</button> <button type="button" id="owned-add" disabled>Add to my items</button></p>
           <p id="owned-preview" class="notice" role="status" hidden></p>
           <ul id="owned-list" class="owned-list"></ul>

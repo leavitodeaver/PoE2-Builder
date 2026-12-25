@@ -1329,6 +1329,10 @@ class Gear:
     # Options ---------------------------------------------------------------------------------
 
     def options(self, slot: str) -> list[ItemOption]:
+        if getattr(self, "_squire_slot", None) == slot:  # (SQUIRE2: what HE may wear there)
+            from builder.search import squire_gear
+
+            return squire_gear.options_for(self, slot)
         if slot in FLASK_SLOTS and either_slot_flasks(self.build.equipped):  # (SEARCHB21: Waistgate; switch, OFF)
             return either_slot_options(slot, [self.options_by_pool(s) for s in FLASK_SLOTS])
         return self.options_by_pool(slot)
@@ -1451,7 +1455,11 @@ class Gear:
     def setup_owned(self) -> list[str]:
         """The user's own pasted items (request.owned_items, read by builder/request/owned.py at compile time): each
         equipped as pasted in its slot, LOCKED (no gear round replaces it) and priced 0, so the budget never counts it
-        (OWNED). Returns problems: a slot this skeleton doesn't have, or a main / off hand it doesn't hold."""
+        (OWNED). Returns problems: a slot this skeleton doesn't have, or a main / off hand it doesn't hold.
+        (SQUIRE2) And what your Squire wears, on him (squire_gear.setup)."""
+        from builder.search import squire_gear
+
+        squire_gear.setup(self)
         build, problems = self.build, []
         for read in getattr(self.ctx.compiled, "owned", None) or []:
             spec = self.slots.get(read.slot)
@@ -1538,8 +1546,9 @@ class Gear:
         """Divines this slot may spend: the budget minus everything else already bought, never below 0 (A67-590: with a
         required item dearer than the whole budget it was negative, and nothing fitted, not even what costs nothing)."""
         if getattr(self, "_squire_slot", None) == slot:  # (ITEMS22: the Squire's own item in place of its own)
-            held = self.build.squire_gear.get(slot)
-            return max(0.0, self.ctx.budget - self.build.spent() + ((held.price or 0.0) if held else 0.0))
+            from builder.search import squire_gear  # (SQUIRE2: or in place of the copy of your weapon he holds)
+
+            return squire_gear.gear_left(self, slot)
         current = self.build.equipped.get(slot)
         left = max(0.0, self.ctx.budget - self.build.spent() + ((current.price or 0.0) if current else 0.0))
         caps = getattr(self, "left_caps", None)  # (FINALIZE12, trade_down: a slot held to a share of the money)
@@ -3399,14 +3408,16 @@ class Gear:
                  if (self.runes.price(n, slot) or 0.0) <= left]
         if not names:
             return given
-        scored = build.item_deltas([{"slot": slot, "raw": with_runes(raw, bound + [n])} for n in names])
+        his = getattr(self, "_squire_slot", None) == slot  # (SQUIRE2: his item, scored on him, limits by his own items)
+        what_if = self.deltas if his else lambda slot, raws: build.item_deltas([{"slot": slot, "raw": r} for r in raws])
+        scored = what_if(slot, [with_runes(raw, bound + [n]) for n in names])
         top = [n for _, n in sorted(zip((s for s, _ in scored), names), key=lambda x: -x[0])[:RUNE_KEEP]]
         chosen: list[str] = list(bound)
-        current = build.item_deltas([{"slot": slot, "raw": raw}])[0][0]
+        current = what_if(slot, [raw])[0][0]
         used: dict[str, int] = {}  # per-character augment limits, across every other item
         scored_used: dict[str, int] = {}  # (SEARCHC1) the same without other items' fillers: a scoring pick may take
         # the limit a filler holds elsewhere (Gear.put then evicts that filler: the manager's ruling, 23 Nov 05:00)
-        for other_slot, other in build.equipped.items():
+        for other_slot, other in (build.squire_gear if his else build.equipped).items():
             if other_slot != slot:
                 fillers = [n for n, _ in other.filler_runes]
                 for name in other.runes:
@@ -3436,7 +3447,7 @@ class Gear:
             options = [n for n in top if spend + (self.runes.price(n, slot, chosen) or 0.0) <= left + 1e-9 and within_limit(n)]
             if not options:
                 break
-            scored = build.item_deltas([{"slot": slot, "raw": with_runes(raw, chosen + [n])} for n in options])
+            scored = what_if(slot, [with_runes(raw, chosen + [n]) for n in options])
             best_value, best = max(((s - self.lam * (self.runes.price(n, slot, chosen) or 0.0), n)
                                     for (s, _), n in zip(scored, options)), key=lambda x: x[0])
             if best_value <= current + EPSILON:
@@ -3444,7 +3455,7 @@ class Gear:
             chosen.append(best)
             current = best_value + self.lam * (self.runes.price(best, slot, chosen[:-1]) or 0.0)
         fillers: list[tuple[str, str]] = []
-        if len(chosen) < count and fill_sockets_enabled():  # (SEARCHC1: never an empty socket; appends to `chosen`)
+        if len(chosen) < count and fill_sockets_enabled() and not his:  # (SEARCHC1: never an empty socket; to `chosen`)
             fillers = self.fill_sockets(slot, base, raw, chosen, len(bound), count, current, left, names,
                                         filler_within_limit, deadline)
         if len(chosen) == len(bound):
@@ -3453,7 +3464,7 @@ class Gear:
             price = option.price if option.price is None else                 option.price + self.runes.total(chosen[len(bound):], slot, chosen[:len(bound)])
             filled = dataclasses.replace(option, raw=with_runes(raw, chosen), runes=tuple(chosen), price=price,
                                          filler_runes=tuple(fillers))
-        if not trial and not option.sockets and extra_sockets_enabled():
+        if not trial and not option.sockets and extra_sockets_enabled() and not his:
             return self.extra_socket_trial(slot, filled, base, count, deadline)
         return filled
 
@@ -4387,37 +4398,17 @@ class Gear:
     # 199 of 313 rows) that the character's level allows, the request doesn't forbid, has a price within the budget and
     # keeps per-character augment limits, and keeps the best that raises the score. Without the passive, a rune left
     # in a slot is taken out (PoB doesn't count it, and it would cost).
-    SQUIRE_SLOTS = ("Gloves",)  # (ITEMS22: of its six (RESEARCH119 V2), the one whose lines move its damage most)
-
     def squire_gear_round(self, deadline: float) -> bool:
-        """(ITEMS22; the manager 16 Dec 23:03) Summon Squire's OWN gloves: with an enabled Squire group holding a skill,
-        the best rare gloves for the Squire (_build_rare, every what-if through Build.squire_gear_deltas: the item's
-        mods on the Squire's skills, bridge.setSquireGear), kept if it beats the Squire's current gloves (or none)
-        after its price. Its damage and speed lines count; its defences don't (the low side, the bridge's note). Without
-        a Squire, its gloves come off. POE2_SEARCH_SQUIRE_GEAR=0 switches it off."""
+        """(ITEMS22; the manager 16 Dec 23:03; SQUIRE2, U144: his weapon, body armour, helmet, boots, gloves and shield, not
+        his gloves alone) The Squire's own gear, chosen on his damage after its price (builder/search/squire_gear.py). Without
+        a Squire, his items come off. POE2_SEARCH_SQUIRE_GEAR=0 switches it off."""
         build = self.build
         if (not rules10.on() or os.environ.get("POE2_SEARCH_SQUIRE_GEAR", "1") != "1"
                 or not hasattr(build, "squire_gear") or clock.now() > deadline):
             return False
-        if not squire_in(build.groups()):
-            for slot in list(build.squire_gear):
-                build.set_squire_gear(slot, None)
-            return False
-        improved = False
-        for slot in self.SQUIRE_SLOTS:
-            held = build.squire_gear.get(slot)
-            self._squire_slot = slot
-            try:
-                option = self._build_rare(slot, deadline)
-            finally:
-                self._squire_slot = None
-            if option is None or clock.now() > deadline:
-                continue
-            (now, _), (new, _) = build.squire_gear_deltas(slot, [held.raw if held else None, option.raw])
-            if new - self.lam * (option.price or 0.0) > now - self.lam * ((held.price or 0.0) if held else 0.0) + EPSILON:
-                build.set_squire_gear(slot, dataclasses.replace(option, name=f"Squire's {option.name}"))
-                improved = True
-        return improved
+        from builder.search import squire_gear
+
+        return squire_gear.round_(self, deadline)
 
     def character_rune_round(self, deadline: float) -> bool:
         build = self.build

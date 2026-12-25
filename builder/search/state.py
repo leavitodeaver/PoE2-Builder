@@ -1751,10 +1751,12 @@ class Build:
         buy: its price is charged again while an enabled Squire group holds a skill and the weapon is one it may wield
         (models.SQUIRE_WEAPONS; a Quarterstaff is PoB's Staff / Warstaff), as the bridge decides. (RESEARCH113, the
         manager 17:03: the Squire has its OWN gear, so pricing a weapon for it is right; the copy of yours is a stand-in
-        for the Squire's own weapon, which the search doesn't choose yet.) (AUDIT93 A67-301) wherever Summon Squire
+        until he has a weapon of his own: squire_gear.round_, SQUIRE2.) (AUDIT93 A67-301) wherever Summon Squire
         sits in the group (an imported group in another order), as the bridge copies the weapon wherever it sits."""
         from builder.search import models
 
+        if (getattr(self, "squire_gear", None) or {}).get("Weapon 1"):  # (SQUIRE2: he holds his own, priced in spent())
+            return 0.0
         option = self.equipped.get("Weapon 1")
         if option is None or not option.price:
             return 0.0
