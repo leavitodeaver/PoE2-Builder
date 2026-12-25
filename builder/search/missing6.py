@@ -84,7 +84,13 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
     to Shock a hit, s between pulses, each pulse's damage, radius m, the main's damage while the Shock it ate is gone, s of
     that); () without. `fire` (an Ignite that spreads): (its DPS on a monster, s it lasts, ((radius m, s a monster must stay in
     it), ...), the main's chance to Ignite with a hit, m behind a burning monster its next hit throws the Ignite); () without. A
-    monster you are hitting burns inside `damage` already, so `fire` burns the others. `behind`: _cones' row for `near`."""
+    monster you are hitting burns inside `damage` already, so `fire` burns the others. `behind`: _cones' row for `near`.
+
+    `damage` runs evenly from `start`, so a monster that takes K hits dies K uses after it, though its K-th hit lands K - 1 uses
+    after the first. An Ignite is timed on the same clock: hit h's begins h uses after `start`, and what it does before the monster
+    dies it does until the killing hit, a whole one, has landed (`until`). (A67-611, AUDIT112: begun h - 1 uses after, it had a use too
+    long to spread: up to x1.60 too fast. Against 144 packs played hit by hit, burn7.py: x1.12 too fast at worst, x0.90 too slow,
+    x1.007 on average.)"""
     full = [life * x for x in PACK_LIVES]
     left, n = list(full), len(full)
     alive = set(range(n))
@@ -100,6 +106,7 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
     glow, burn, hops, light, fan = fire or (0.0, 0.0, (), 0.0, 0.0)
     lit, due, strikes = [-math.inf] * n, [], []  # when each one's Ignite began; (when, from, begun, m, a throw?); (when, who)
     renew = max(1.0 / (uses * light), burn / 2) if light > 0 else math.inf
+    until = [0.0] * n  # when the hit that killed each one landed
 
     def burns(i: int, begun: float, when: float) -> None:
         """Monster i takes, at `when`, a copy of the Ignite you began at `begun`: a copy lasts as long as the first (the lower
@@ -132,9 +139,9 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
                 for k, i in enumerate(order, 1):
                     hit = next((h for h in range(1, 400) if len(order) * (1 - (1 - light) ** h) >= k - 0.5), None)
                     if hit is not None:
-                        heapq.heappush(strikes, (start + (hit - 1) / uses, i))
+                        heapq.heappush(strikes, (start + hit / uses, i))
                     if fan > 0 and lit[i] + burn > start:  # (it burns already: your first hit throws that Ignite on)
-                        heapq.heappush(due, (start, i, lit[i], fan, True))
+                        heapq.heappush(due, (start + 1.0 / uses, i, lit[i], fan, True))
         rate = []
         for i in range(n):
             if i not in alive:
@@ -180,6 +187,8 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
             if left[i] <= 1e-6 * full[i]:
                 dead.append(i)
         alive.difference_update(dead)
+        for i in dead:
+            until[i] = start + math.ceil((t - start) * uses - 1e-6) / uses if i in batch and t > start else t
         while strikes and strikes[0][0] <= t + 1e-9:
             when, i = heapq.heappop(strikes)
             if i in alive and i in batch:
@@ -187,7 +196,8 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
                 heapq.heappush(strikes, (when + renew, i))
         while due and due[0][0] <= t + 1e-9:
             when, i, begun, metres, throw_on = heapq.heappop(due)
-            if i in alive and begun + burn > when:
+            # (the killing hit still throws the Ignite on; one that passes on by itself must do so before it)
+            if (i in alive or when < until[i] + (1e-9 if throw_on else -1e-9)) and begun + burn > when:
                 for gone, j in (behind or near)[i] if throw_on else near[i]:
                     if gone > metres:
                         break
@@ -511,9 +521,10 @@ def ignite_of(stats: dict, prefix: str = "") -> tuple[float, float, float]:
 
 def burn_beside_a_boss(build: Any, main: Any, lines: list[str], near: Any, boss_reach: float, add_life: float,
                        forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) with a boss's adds: an add that burns beside the boss passes it a copy. It counts for the time your own hits
-    leave the boss without an Ignite: one Ignite burns at a time, and a copy is no stronger than yours. `near`, `boss_reach` and
-    `add_life` as in beside_a_boss."""
+    """(mods, notes) with a boss's adds: an add that burns beside the boss passes it a copy. It counts for the time the build leaves
+    the boss without an Ignite, any skill's (one burns at a time; another skill's weaker one is taken as good, the lower reading),
+    and a copy ends with the first, as on a map (A67-614, AUDIT112: only the main's own Ignite was asked, and a copy lasted its
+    whole time from when it came). `near`, `boss_reach` and `add_life` as in beside_a_boss."""
     from builder.search import models, objective, packs
 
     if not rules10.on() or packs.is_mapping_build(build) or BURN_ENTRY in forbidden or main is None:
@@ -523,7 +534,8 @@ def burn_beside_a_boss(build: Any, main: Any, lines: list[str], near: Any, boss_
         return [], []
     seen = build.call("stats", fields=list(BURN_FIELDS))
     glow, lasts, light = ignite_of(seen)
-    up = min(models.number(seen.get("IgniteStackPotential")) or 1.0, 1.0)
+    mine = min(models.number(seen.get("IgniteStackPotential")) or 1.0, 1.0)
+    up = max(mine, models.ailment_up_of(build)[0].get("Ignite", 0.0))
     dps, uses = objective.main_dps({**(getattr(build, "stats", None) or {})}), models.number(seen.get("Speed"))
     lives = add_life / dps if dps > 0 else 0.0
     ways = []  # (the share of the time an add's Ignite is on the boss, m, s it takes, adds a second, how, share of them that burn, who)
@@ -531,7 +543,7 @@ def burn_beside_a_boss(build: Any, main: Any, lines: list[str], near: Any, boss_
             (m, 1 / max(uses, 1e-3), FAN_ANGLE / 360, name) for m, name in fans]:  # (a throw: the boss must stand in its cone)
         rate, _, how = near(metres + boss_reach)
         burning = 1 - (1 - light) ** max(uses * (lives - stay), 0.0) if light < 1 else float(lives > stay)
-        ways.append((min(rate * share * burning * lasts, 1.0), metres, stay, rate * share, how, burning, who))
+        ways.append((min(rate * share * burning * max(lasts - stay, 0.0), 1.0), metres, stay, rate * share, how, burning, who))
     kept, metres, stay, rate, how, burning, who = max(ways, key=lambda w: w[0])
     gain = glow * (1 - up) * kept
     mods = [models.added_input("IgniteSpreadBack", gain)] if gain > 0 else []
@@ -540,7 +552,7 @@ def burn_beside_a_boss(build: Any, main: Any, lines: list[str], near: Any, boss_
     else:
         why = (f"{rate:.3f} adds a second die within {metres + boss_reach:.1f} m of the boss ({how}); one lives {lives:.2f} s under your "
                f"damage, so {burning:.0%} of them burn for the {stay:.2f} s it takes; the boss burns {up:.0%} of the time by your own "
-               f"hits and a copy ({glow:,.0f} DPS, never more than your own) fills the rest")
+               f"{'skills' if up > mine else 'hits'} and a copy ({glow:,.0f} DPS, never more than your own) fills the rest")
     return mods, [{
         "label": "Ignites spreading from a boss's adds*", "value": f"{gain:,.1f} DPS", "confidence": "LOW", "entry": BURN_ENTRY,
         "basis": f"{who} spreads your Ignites to other enemies. {why}. The adds burn too: they die sooner, which this fight doesn't "

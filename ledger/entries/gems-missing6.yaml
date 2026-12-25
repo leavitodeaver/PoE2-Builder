@@ -401,7 +401,8 @@
     burns as hard as the first and ends with it (LOW: the game's text doesn't say how long a copy lasts), and what you hit burns already in
     PoB's number. Fan the Flames II throws it 3.5 m at the next hit, in a cone behind the target (taken as 90 degrees, LOW: no file says). The shorter fight is handed back as more of the pack reached,
     then as clear-only damage. With a boss's adds: an add that burns beside the boss passes it a copy, which counts for the time the
-    build's own hits leave the boss without an Ignite. The search tries Wildfire, Fan the Flames II and Electromagnetism for real on map
+    build's skills leave the boss without an Ignite. Checked against packs played hit by hit (AUDIT112's A67-611, 144 cases: from x0.90 to
+    x1.12 of their speed, x1.007 on average): an Ignite pays little where a Normal monster dies in one or two hits. The search tries Wildfire, Fan the Flames II and Electromagnetism for real on map
     and Balanced requests: PoB's what-if reads 0 for them. Not counted: Flamewalker's trail (it spreads the trail's own Ignites), Concussive
     Trap's Ignited Ground, a side skill's Ignites, monsters that bunch up around you.
   sources: ["builder/search/missing6.py (burn_carriers, ignite_of, burn_reach, _one_fight, on_packs, burn_beside_a_boss, pack_scouts)", "KeywordPopups AilmentSpread and Ignite, game 27643583", "GrantedEffectStatSets SupportWildfirePlayer, PhantasmalArrowExplosionPlayer, TriggeredFanTheFlames(Spell)PlayerTwo, games 27491293 and 27643583", "ActiveSkills triggered_fan_the_flames_spell / _attack", "poe2db Ignite, Wildfire, Fan_The_Flames_II, Phantasmal_Arrow and Hex_Bloom, 24 Dec 2026", "1.0.0 patch notes line 557, 0.4.0 patch notes line 767"]

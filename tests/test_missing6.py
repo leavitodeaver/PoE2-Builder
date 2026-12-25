@@ -1912,19 +1912,79 @@ def test_the_carriers_numbers_are_the_exports(export, game):
 
 
 def test_a_copy_burns_the_others_and_ends_with_the_first():
-    # the first hit lands at 1 s and Ignites, half a second later all the others burn at ten Normal lives a second: they are dead by
-    # 2 s, when the one you hit dies too
+    # two hits kill a Normal, one a second. You turn to the first for 1 s; the hit that Ignites it is spent at 2 s, half a second
+    # later all the others burn at ten Normal lives a second: they are dead by 3 s, when the one you hit dies too
     fire = (10.0, 100.0, ((1.5, 0.5),), 1.0, 0.0)
-    assert m6._one_fight(TOGETHER, 1.0, 1.0, 1, 1.0, (), (), True, (), fire) == pytest.approx(2.0)
-    # an Ignite of 0.7 s ends at 1.7 s on the copies too: the Rare monster (5) has lost 2, you turn to it at 2 s and need 1 + 3 s
+    assert m6._one_fight(TOGETHER, 1.0, 0.5, 1, 1.0, (), (), True, (), fire) == pytest.approx(3.0)
+    # an Ignite of 0.7 s ends at 2.7 s on the copies too: the Rare monster (5) has lost 2, you turn to it at 3 s and need 1 + 6 s
     short = (10.0, 0.7, ((1.5, 0.5),), 1.0, 0.0)
-    assert m6._one_fight(TOGETHER, 1.0, 1.0, 1, 1.0, (), (), True, (), short) == pytest.approx(6.0)
+    assert m6._one_fight(TOGETHER, 1.0, 0.5, 1, 1.0, (), (), True, (), short) == pytest.approx(10.0)
     # out of reach: hit by hit, one after another (8 turns of 1 s, and 14 lives)
     far = (10.0, 100.0, ((0.9, 0.5),), 1.0, 0.0)
-    assert m6._one_fight(TOGETHER, 1.0, 1.0, 1, 1.0, (), (), True, (), far) == pytest.approx(22.0)
-    # Fan the Flames II throws it at the next hit (1 s later, just as the first one dies: too late), at 4 hits a second in time
+    assert m6._one_fight(TOGETHER, 1.0, 0.5, 1, 1.0, (), (), True, (), far) == pytest.approx(36.0)
+    # Fan the Flames II throws it at the next hit, the one that kills too (3 s): the Rare one burns its 5 lives by 3.5 s
     fan = (10.0, 100.0, (), 1.0, 3.5)
-    assert m6._one_fight(TOGETHER, 1.0, 1.0, 1, 4.0, (), (), True, (), fan) == pytest.approx(1.25)
+    assert m6._one_fight(TOGETHER, 1.0, 0.5, 1, 1.0, (), (), True, (), fan) == pytest.approx(3.5)
+
+
+def test_an_ignite_dies_with_a_monster_one_hit_kills():
+    """A67-611 (AUDIT112): the played pack let a monster live one use longer after its first hit than it does, so an Ignite
+    passed on that dies with it in the game."""
+    fire = (10.0, 100.0, ((1.5, 0.5),), 1.0, 0.0)
+    # one hit kills a Normal: five of them, 2 s each, pass nothing on. The first Magic one takes two: hit at 12 s, it passes the
+    # Ignite on at 12.5 s, and the Rare one has burned by 13 s, when the Magic one dies
+    assert m6._one_fight(TOGETHER, 1.0, 1.0, 1, 1.0, (), (), True, (), fire) == pytest.approx(13.0)
+    # one hit kills each of them: as without the Ignite
+    assert m6._one_fight(TOGETHER, 1.0, 5.0, 1, 1.0, (), (), True, (), fire) == pytest.approx(
+        m6._one_fight(TOGETHER, 1.0, 5.0, 1, 1.0, (), (), True, ()))
+    # a hit and a half: the second is a whole one, 1 s after the first, so the Ignite still has its half second (and no more)
+    assert m6._one_fight(TOGETHER, 1.0, 1 / 1.5, 1, 1.0, (), (), True, (), fire) == pytest.approx(3.0)
+    late = (10.0, 100.0, ((1.5, 1.1),), 1.0, 0.0)
+    assert m6._one_fight(TOGETHER, 1.0, 1 / 1.5, 1, 1.0, (), (), True, (), late) > 10
+
+
+def test_the_played_pack_agrees_with_one_played_hit_by_hit():
+    """AUDIT112's check (burn8.py): each hit lands whole and Ignites by chance, each Ignite has its own clock."""
+    import random
+
+    rnd = random.Random(3)
+    life, radius, step = 40e3, 4.0, 0.02
+
+    def played(near, damage, uses, glow, light, metres):
+        lives, ends, due, t = [life * x for x in m6.PACK_LIVES], [-1.0] * 8, [], 0.0
+        alive, first, following = set(range(8)), None, 0.0
+        while alive:
+            if first not in alive:
+                first = min(alive, key=lambda i: (round(lives[i] / life, 3), i))
+                following = t + 1 / uses
+            t += step
+            if t >= following - 1e-9:
+                following += 1 / uses
+                lives[first] -= damage / uses
+                if rnd.random() < light:
+                    ends[first] = t + 4.0
+                    due.append((t + 0.5, first, t + 4.0, {first}))
+            for i in alive:
+                if ends[i] > t and i != first:
+                    lives[i] -= glow * step
+            alive = {i for i in alive if lives[i] > 0}
+            ready, due = [d for d in due if d[0] <= t], [d for d in due if d[0] > t]
+            for _, i, end, been in ready:
+                for away, j in near[i]:
+                    if i in alive and end > t and away <= metres and j in alive and j not in been:
+                        been.add(j)
+                        ends[j] = max(ends[j], end)
+                        due.append((t + 0.5, j, end, been))
+        return t
+
+    for hits, uses, light, metres in ((1, 1.5, 1.0, 2.0), (2, 1.5, 1.0, 1.5), (4, 4.0, 1.0, 2.0), (4, 4.0, 0.3, 1.5)):
+        damage = life / hits * uses
+        glow = 0.7 * damage
+        with_it = sum(played(near, damage, uses, glow, light, metres) for near in m6._layouts(radius) for _ in range(3))
+        without = 3 * sum(played(near, damage, uses, 0.0, 0.0, metres) for near in m6._layouts(radius))
+        ours = (m6.pack_seconds(life, radius, damage, 1.0, uses, (), (), (), (glow, 4.0, ((metres, 0.5),), light, 0.0))
+                / m6.pack_seconds(life, radius, damage, 1.0, uses))
+        assert ours == pytest.approx(with_it / without, rel=0.12), (hits, uses, light, metres)
 
 
 def test_no_monster_gets_a_second_copy_from_one_chain():
@@ -2031,9 +2091,9 @@ def test_from_an_add_to_the_boss_only_while_it_doesnt_burn(monkeypatch):
     monkeypatch.setattr(packs, "is_mapping_build", lambda build: False)
     main = SimpleNamespace(name="Spear Throw", group=1, attack=True)
 
-    def fight(stats, forbidden=frozenset()):
+    def fight(stats, forbidden=frozenset(), uptimes=None):
         build = FakeBuild(answers={"stats": stats}, groups=[_wildfire(m6.WILDFIRE)])
-        build.stats = stats
+        build.stats, build.ailment_uptimes = stats, uptimes or {}
         return m6.burn_beside_a_boss(build, main, [], lambda metres: (0.1, 0.0, "a test's adds"), 1.0, 4 * WEAK_STATS["CombinedDPS"], forbidden)
 
     mods, notes = fight(IGNITER)  # (your own Ignite is always up: a copy adds nothing)
@@ -2041,7 +2101,11 @@ def test_from_an_add_to_the_boss_only_while_it_doesnt_burn(monkeypatch):
     seldom = {**IGNITER, "IgniteStackPotential": 0.5, "IgniteChancePerHit": 5.0}  # (5% a hit: up half the time)
     mods, notes = fight(seldom)
     burning = 1 - 0.95 ** (2 * (4 - 0.5))
-    assert mods[0]["value"] == pytest.approx(100 * 40e3 * 0.5 * 0.1 * burning * 5, rel=1e-3)
+    assert mods[0]["value"] == pytest.approx(100 * 40e3 * 0.5 * 0.1 * burning * (5 - 0.5), rel=1e-3)  # (it ends with the first)
+    # another skill of yours keeps the boss burning 90% of the time: the copy fills the tenth that is left (A67-614)
+    more, notes = fight(seldom, uptimes={"Ignited": (0.9, "a side skill's")})
+    assert more[0]["value"] == pytest.approx(mods[0]["value"] / 5, rel=1e-3) and "90% of the time by your own skills" in notes[0]["basis"]
+    assert fight(seldom, uptimes={"Ignited": 1.0})[0] == []
     assert fight(seldom, {m6.BURN_ENTRY}) == ([], [])
 
 
