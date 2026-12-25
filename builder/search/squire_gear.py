@@ -39,7 +39,16 @@ GAIN = 1e-6
 # Items that carry one bonus over to another. Of the 284 uniques in his slots two have such a line, Crown of Eyes and Radiant
 # Grief (Light Radius to Ignite Magnitude) (checked: every unique's text in the 1.0 data for "also appl", "instead appl" and
 # the two Iron keystones; the others with "also applies" turn Armour against a damage type. No second source: UNVERIFIED there)
-CARRIES = re.compile(r"Increases and Reductions to .+ also apply to", re.I)
+CARRIES = re.compile(r"Increases and Reductions to (.+?) also apply to", re.I)
+FEEDS = {"spell damage": ("iron will",)}  # keystones that give what is carried (Iron Will: Spell damage from Strength)
+
+
+def feeds(carrier: ItemOption, option: ItemOption) -> bool:
+    """Whether `option` gives what `carrier` carries over: a line with its words, or a keystone that grants it."""
+    wanted = CARRIES.search(carrier.raw).group(1).lower()
+    lines = [line.lower() for line in option.raw.splitlines()]
+    return any(all(word in line for word in wanted.split()) for line in lines) or any(
+        name in line for name in FEEDS.get(wanted, ()) for line in lines)
 KEPT = "kept from your earlier result"
 WHERE = "Skills Panel: open your Summon Squire gem and put these in his own gear slots"
 PASTED = ("The build you pasted came without your Squire's gear (a Path of Building code can't hold it), so its own number was "
@@ -241,7 +250,8 @@ def carrier_trials(gear, deadline: float, his: dict) -> set[str]:
                 if other in his or other in (slot, WEAPON, SHIELD_SLOT) or clock.now() > deadline:
                     continue
                 now, left = build.squire_gear.get(other), gear_left(gear, other)
-                trials = [o for o in options_for(gear, other) if o.unique and (o.price or 0.0) <= left + GAIN]
+                trials = [o for o in options_for(gear, other)
+                          if o.unique and (o.price or 0.0) <= left + GAIN and feeds(carrier, o)]
                 if not trials:
                     continue
                 scored = [s for s, _ in build.squire_gear_deltas(other, [now.raw if now else None] + [o.raw for o in trials])]
