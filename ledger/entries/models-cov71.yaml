@@ -43,7 +43,7 @@
   kind: model
   model: charges
   stats: ["skill_grant_X_frenzy_charges_against_normal_and_magic_monsters"]
-  skill: [Cull the Weak]
+  skill: [Cull the Weak, Cull The Weak]
   confidence: LOW
   notes: >-
     (MISSING10 U69: beside another main skill one kill a use at most now, and a map's Rares grant 2: missing10.killer_charges.)

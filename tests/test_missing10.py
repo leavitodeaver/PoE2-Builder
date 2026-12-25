@@ -337,8 +337,8 @@ STRIKE = ("Dash to an enemy and Strike them, Culling enemies if their life is lo
 
 def test_each_killer_skill_is_known_by_its_own_text():
     assert missing10.killer_of(DASH) == "Rending Dash" and missing10.killer_of(STRIKE.format("Power")) == "Killing Palm"
-    assert missing10.killer_of(STRIKE.format("Frenzy")) == "Cull the Weak"
-    assert missing10.killer_of("If this Attack kills at least one enemy, it grants you a Frenzy Charge") == "Cull the Weak"
+    assert missing10.killer_of(STRIKE.format("Frenzy")) == "Cull The Weak"
+    assert missing10.killer_of("If this Attack kills at least one enemy, it grants you a Frenzy Charge") == "Cull The Weak"
     assert missing10.killer_of("25% chance to gain a Frenzy Charge on kill") is None
 
 
@@ -356,6 +356,10 @@ def test_a_side_dash_makes_one_charge_a_use_and_a_main_one_all_its_kills():
     rate, how = frenzy(5.0, 0.2, **pack)
     assert rate == pytest.approx(0.22) and "row: every monster of a pack" in how and "2.20/s" in how
     assert frenzy(5.0, None, **pack)[0] == pytest.approx(5.5)
+    shared = {"_m4_map": {**pack["_m4_map"], "main_share": 0.4}}  # (TRAIN194, A67-628: your other skills made 60% of the kills)
+    rate, how = frenzy(5.0, None, **shared)
+    assert rate == pytest.approx(2.2) and "40% of them by Rending Dash itself" in how
+    assert frenzy(5.0, 0.2, **shared)[0] == pytest.approx(0.22)  # (a side skill: one a use, as before)
     palm = STRIKE.format("Power")
     assert frenzy(5.0, 0.3, palm, "Power")[0] == pytest.approx(0.3)  # (was 5.0: every kill of the build)
     assert frenzy(0.0, 0.3, palm, "Power", _bell_charges={"Killing Palm": (0.4, "bells")})[0] == pytest.approx(0.4)
@@ -374,7 +378,11 @@ def test_the_killers_uses_come_from_their_own_groups():
             return 0.1
 
     got = missing10.killer_uses(Conds(), [DASH, STRIKE.format("Power"), STRIKE.format("Frenzy"), "10% increased Damage"])
-    assert got == {"Rending Dash": None, "Killing Palm": 0.3, "Cull the Weak": 0.1}
+    assert got == {"Rending Dash": None, "Killing Palm": 0.3, "Cull The Weak": 0.1}
+    from builder.pob import data10
+
+    gems = data10.pob_data_file("Gems.lua").read_text(encoding="utf-8")  # (TRAIN194, A67-627: the names a build's groups carry)
+    assert all(f'name = "{n}"' in gems for n in missing10.KILLERS)
 
 
 # --- U74: Parry's Light Stuns ---
@@ -845,7 +853,7 @@ def mapper(share, monkeypatch, full=True, **pob):
     got = {"CombinedDPS": 100_000.0, "TotalDPS": 100_000.0, "Speed": 2.0, "EffectiveMovementSpeedMod": 1.0,
            "SkillDPS": [{"name": "Boneshatter", "dps": 100_000.0, "count": 1}, {"name": "Cyclone", "dps": 80_000.0, "count": 1}], **pob}
     monkeypatch.setattr(assumptions, "main_time_share", lambda build, main, hits=True, cost=True: share)
-    return SimpleNamespace(call=lambda what, **kw: got, boss_stats={recovery.MAPPING_KEY: 80.0}, kills_main=SimpleNamespace(name="Boneshatter"),
+    return SimpleNamespace(call=lambda what, **kw: got, boss_stats={recovery.MAPPING_KEY: 80.0}, kills_skill=SimpleNamespace(name="Boneshatter"),
                            objective=SimpleNamespace(full=full, added_dps=0.0, entry_scales={}, press_scales={}))
 
 
@@ -861,6 +869,14 @@ def test_side_skills_kill_too_and_their_presses_take_time(monkeypatch):
     assert alone > 0 and "other skills" not in how
     both, how = map_kills(mapper(1.0, monkeypatch))
     assert both > alone and "80,000 DPS of your other skills on one monster at a time" in how
+    from builder.search import missing4
+
+    shares = []
+    for full in (False, True):  # (TRAIN194, A67-628: the main skill's part of the kills)
+        build = mapper(1.0, monkeypatch, full=full)
+        map_kills(build)
+        shares.append(missing4.map_facts(build)["main_share"])
+    assert shares == [1.0, pytest.approx(100_000 / 180_000)]  # (one monster a use here)
     assert map_kills(mapper(0.5, monkeypatch, full=False))[0] < alone  # (half your time on other presses)
     cut = mapper(1.0, monkeypatch)
     cut.objective.press_scales = {"Cyclone": 0.25}

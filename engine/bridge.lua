@@ -5549,6 +5549,18 @@ local function installCannotChill()
 	end
 end
 
+-- (TRAIN194, A67-627, an UNDERCOUNT) PoB calls the gem "Cull The Weak" (Gems.lua) and its skill "Cull the Weak" (act_dex.lua). The
+-- groups, the main skill and a request carry the gem's name, the activeSkills / useRates / Full DPS rows the skill's, so a build with
+-- it had no press for it, no charges from its kills and its own DPS counted as another skill's. The skill takes the gem's name
+-- (PoB compares the names in small letters: ModStore's SkillName). "Fragments Of The Past" differs the same way and keeps both
+-- names: its readers know the skill's (models.FRAGMENTS_OF_THE_PAST). The ledger's `skill:` lists hold both spellings (PoB's files, a build).
+function bridge.installCullName()  -- (a bridge field: the main chunk is at LuaJIT's 200 locals)
+	local skill = data and data.skills and data.skills.CullTheWeakPlayer
+	if skill and skill.name == "Cull the Weak" then
+		skill.name = "Cull The Weak"
+	end
+end
+
 -- (RECHECK3E; RECHECK3C's helper, MECHBB3 line 77) Overwhelming Presence in 1.0: its two Aura stats are
 -- skill_overwhelming_pressure_aura_enemy_{ailment,stun}_threshold_+%_final, "less" (the 1.0 export; the 1.0 PoB overlay's
 -- act_str.lua 15003-15004), where 0.5's are the +% ids, "reduced" (L20 -24 / -25 both). PoB's SkillStatMap maps only the
@@ -8849,6 +8861,7 @@ local function installDerived()
 	bridge.installWerewolfPack()  -- (MISSING2 U5: Alpha's Howl)
 	bridge.installSkitteringStone()  -- (MISSING2 U13)
 	installCannotChill()
+	bridge.installCullName()  -- (TRAIN194, A67-627)
 	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
 	installArcticArmourBurst()
 	bridge.installLightningDotPerMinute()
@@ -16801,6 +16814,39 @@ function bridge.questOptions()
 		ascendancyPoints = BRIDGE_QUEST.ascendancyPoints(), ascendancySets = BRIDGE_QUEST.ASCENDANCY_SETS }
 end
 
+-- (TRAIN194, A67-629, an UNDERCOUNT) Seven lines whose game text holds a line break: PoB's item lists (ModItemExclusive.lua, Uniques/ring.lua,
+-- staff.lua), a pasted item and a passive's node.sd (PassiveTree.lua splits it) hold each as two rows. The builder's readers take them whole:
+-- a real Cracklecreep, The Searing Touch or From the Ashes spread no Ignite (missing6.burn_carriers), the Oracle's Gift of the Plains and its
+-- three small passives filled no Power Charges (conditions.FILL_CHARGES), and Demolitionist kept PoB's one Grenade whatever the build throws
+-- (models.ammo_grenade_counts). The whole line is added; the rows stay, as models.join_split_lines has it. (checked: every row of 27643583's
+-- Uniques, Mod*.lua and the tool's item files that starts with a small letter, 91 lines, every 1.0.1 tree line with a break and the timeless
+-- jewels', against every pattern of builder.search, builder.preview and the ledger, scratch t194/wrap. Three lines are still read whole
+-- alone, by conditions.RADIUS_EQUAL_CHANCE: old radius jewels that no unique of PoB's or the tool's lists carries.)
+bridge.BROKEN_LINES = {
+	{ "chance that if you would gain %a+ Charges, you instead gain up to$", "^your maximum number of %a+ Charges$" },
+	{ "^Gain .- of Damage as Extra %a+ Damage for$", "^every different Grenade fired in the past " },
+	{ "^Ignites .- spread to other %a+ that$", "^stay within " },
+	{ "^Minions explode on death, dealing .- of their maximum$", "^life as Physical Damage" },
+	{ "^Skills which require Glory generate .- every$", "^second if you have used a Life Flask Recently$" },
+	{ "^Increases and Reductions to Light Radius also$", "^apply to Ignite Magnitude$" },
+	{ "chance when you spawn a Remnant for it to$", "^be a Power Charge Remnant instead$" },
+}
+
+function bridge.wholeLines(lines)
+	for i = 1, #lines do
+		local row, after = lines[i], lines[i + 1]
+		local first, second = row.text:match("^([^\n]+)\n(.+)$")
+		if not first and after and after.source == row.source then
+			first, second = row.text, after.text
+		end
+		for _, pair in ipairs(first and bridge.BROKEN_LINES or { }) do
+			if first:match(pair[1]) and second:match(pair[2]) then
+				lines[#lines + 1] = { source = row.source, text = first .. " " .. second }
+			end
+		end
+	end
+end
+
 -- Text of everything the build draws modifiers from, for evidence checks (does the build have a
 -- source of Onslaught, Frenzy Charges, Shock, ...): allocated passives, equipped item lines and
 -- the descriptions of enabled gems
@@ -17052,6 +17098,7 @@ function bridge.sourceLines()
 			end
 		end
 	end
+	bridge.wholeLines(lines)  -- (TRAIN194, A67-629)
 	return { lines = lines, shares = shares, overrides = overrideOrder }
 end
 

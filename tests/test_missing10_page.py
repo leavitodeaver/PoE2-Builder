@@ -74,6 +74,6 @@ def test_the_form_and_the_shopping_list_mark_a_support_nobody_offers(drive):  # 
         *shot("unlisted.png", "#m10-shop"),
     ])
     mark = "nobody offers it in the league"
-    assert json.loads(said["NOTES"]) == {"Dazzle": mark, "Rime": mark, "Rapid Attacks I": "", "Tumult": ""}, said  # (Bloodlust: a legacy gem)
+    assert json.loads(said["NOTES"]) == {"Dazzle": mark, "Rime": mark, "Rapid Attacks I": "", "Tumult": mark}, said  # (Bloodlust: a legacy gem; Tumult: 0 since 25 Dec)
     (row,) = [r for r in said["LIST"].split(" || ") if "Dazzle" in r]
     assert mark in row and "0 listings" in row and "\u2013" in row, row  # (no price)

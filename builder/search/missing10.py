@@ -443,11 +443,12 @@ def soul_slow(held: float) -> float:
 # skill_grant_X_..._charges_against_..., 27643583; Boneshatter's are on a Heavy Stun: r10_mechc2). The reader gave Rending Dash
 # none: its text's "Blood Loss lose extra life" met the filter for lines that lose Charges (an UNDERCOUNT). The other two took EVERY
 # kill of the build, whatever skill made it (an OVERCOUNT beside another main skill), and 1 for a Rare. Now: a main skill has the
-# build's kills; beside another main one kill a use at most (the lower reading: Killing Palm and Cull the Weak go on to "other
-# Cullable targets in range", the row). A boss's own death ends the fight, and its adds are Normal (bosses.kill_stats).
+# build's kills, on a map its own share of them (every_kill's; TRAIN194, A67-628, an OVERCOUNT); beside another main one kill a use
+# at most (the lower reading: Killing Palm and Cull The Weak go on to "other Cullable targets in range", the row). A boss's own
+# death ends the fight, and its adds are Normal (bosses.kill_stats).
 KILLER_KEY = "_killer_uses"  # Conditions' stats key: {name: its uses a second, None as the main skill}
 KILLERS = {"Rending Dash": ("Frenzy", "RendingDashPlayer", r"each enemy killed by this dash"),
-           "Cull the Weak": ("Frenzy", "CullTheWeakPlayer",
+           "Cull The Weak": ("Frenzy", "CullTheWeakPlayer",
                              r"(?:each enemy killed by this strike|if this attack kills at least one enemy,) (?:it )?grants (?:you )?a frenzy"),
            "Killing Palm": ("Power", "KillingPalmPlayer", r"each enemy killed by this strike grants a power")}
 
@@ -481,7 +482,9 @@ def killer_charges(name: str, kills: float, how: str, stats: dict) -> tuple[floa
         tail = f" x {each:.2f} Charges a kill ({rare:.0%} of a map's monsters are Rare: {grants('rare', 2.0):g} each)"
     uses = (stats.get(KILLER_KEY) or {}).get(name)
     if uses is None or kills <= 0:
-        return kills * each, f"{how}{tail}"
+        own = min(max(models.number((m4_map or {}).get("main_share", 1.0)), 0.0), 1.0)
+        part = f", {own:.0%} of them by {name} itself (its share of the damage, LOW)" if own < 1 else ""
+        return kills * own * each, f"{how}{part}{tail}"
     made = min(kills, uses)
     size = models.number((m4_map or {}).get("size")) if m4_map else 0.0
     row = f"; row: every monster of a pack of {size:.1f}: {min(kills, uses * size) * each:.2f}/s" if size > 1 else ""
@@ -1381,6 +1384,9 @@ def herald_blasts(build: Any, main: Any, hits: float, level: int, inflicted: flo
 # Now: the main at its share of your time (a Minion main fights on by itself: whole), and every other Full DPS entry at its own scale,
 # hitting ONE monster at a time (the lower reading; as first_kills has it). Not in: damage worked out outside Path of Building (part of it
 # is paid by kills, which would feed itself) and the monsters' hits on you, whose pack fight still lasts as long as the main alone needs.
+MAIN_KILLS = "_map_main_share"  # kill_stats' key on a map: the main skill's share of the damage the kills take
+
+
 def every_kill(build: Any, stats: dict, main: Any) -> tuple[dict, str]:
     """(`stats` with the damage and pace the kills are worked out from, how; as they were where nothing changes)."""
     from builder.search import assumptions, missing6, models, objective
@@ -1398,7 +1404,9 @@ def every_kill(build: Any, stats: dict, main: Any) -> tuple[dict, str]:
         return stats, ""
     targets = objective.clear_estimate(stats, 1.0)["targets"]
     off = "" if prefix else "Minion."
-    seen = {**stats, f"{prefix}CombinedDPS": max(own, minions) * share + rest / targets, f"{prefix}ShowAverage": 0,
-            f"{off}CombinedDPS": 0.0, f"{off}ShowAverage": 0, f"{prefix}Speed": models.number(stats.get(f"{prefix}Speed")) * share}
+    mine, others = max(own, minions) * share, rest / targets
+    seen = {**stats, f"{prefix}CombinedDPS": mine + others, f"{prefix}ShowAverage": 0,
+            f"{off}CombinedDPS": 0.0, f"{off}ShowAverage": 0, f"{prefix}Speed": models.number(stats.get(f"{prefix}Speed")) * share,
+            MAIN_KILLS: mine / (mine + others) if mine + others > 0 else 1.0}  # (killer_charges)
     return seen, (f"; {main.name} at {share:.0%} of your time" + (f", and {rest:,.0f} DPS of your other skills on one monster at a time (LOW)"
                                                                  if rest > 0 else ""))

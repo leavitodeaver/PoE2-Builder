@@ -144,12 +144,12 @@ def test_toxic_linger_seconds():
 
 
 def test_own_random_charges():
-    lines = [{"source": "gem:Cull the Weak", "text": "If this Attack kills at least one enemy, it grants you a Frenzy Charge"},
+    lines = [{"source": "gem:Cull The Weak", "text": "If this Attack kills at least one enemy, it grants you a Frenzy Charge"},
              {"source": "gem:Spark", "text": "x"}]
-    rows = [{"name": "Cull the Weak", "levelStats": {conditions.OWN_RANDOM_CHARGE_STAT: 20}}]
+    rows = [{"name": "Cull The Weak", "levelStats": {conditions.OWN_RANDOM_CHARGE_STAT: 20}}]
     assert conditions.own_random_charges(rows, lines, {}) == {lines[0]["text"]: (0.0, 0.2)}
     assert conditions.own_random_charges(rows, lines, {lines[0]["text"]: (0.3, 0.15)}) == {lines[0]["text"]: (0.3, 0.35)}
-    assert conditions.own_random_charges([{"name": "Cull the Weak", "levelStats": {}}], lines, {}) == {}
+    assert conditions.own_random_charges([{"name": "Cull The Weak", "levelStats": {}}], lines, {}) == {}
 
 
 def test_fortify_guard_more():

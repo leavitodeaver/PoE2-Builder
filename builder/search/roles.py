@@ -31,6 +31,7 @@ from typing import Iterable
 ROLES_ON = os.environ.get("POE2_SEARCH_ROLES", "1") != "0"
 
 DAMAGE, TRIGGER, BUFF, DEFENCE = "damage", "trigger", "buff", "defence"
+OWN = "own damage"  # (MISSING11, U181) its damage counts through a model, outside Full DPS (missing6.own_damage): ranked by Gems.own_rises
 ORDER = (DAMAGE, TRIGGER, BUFF, DEFENCE)
 
 DAMAGE_TYPES = frozenset({"Damage", "DamageOverTime", "CreatesMinion", "Minion", "Companion", "CreatesCompanion",

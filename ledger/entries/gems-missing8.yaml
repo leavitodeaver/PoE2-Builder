@@ -201,6 +201,7 @@
   confidence: LOW (whether its 10% is in all or a second is stated nowhere)
   notes: >-
     MISSING8 (MISSING_LIST U97, an UNDERCOUNT to 0). Each cast kills the last Husk: 10% of its Life as Chaos over 4 s, one cloud.
+    Its Life with your Minion Life lines (TRAIN194, A67-625: the wand itself has 50% reduced).
     Its own hits stay 0: it lives one cast.
   sources: ["builder/search/missing8.py section 14", "game 27643583 RaiseHuskTriggeredPoisonCloud", "poe2db Raise Husk, 24 Dec 2026"]
   status: proposed
@@ -326,7 +327,7 @@
   confidence: MEDIUM
   notes: >-
     MISSING8 (MISSING_LIST U117). Guard from Blocked hits (the Knight's notable too), Physical damage in the Chill, and the 15% cap on
-    a main Spell's base Critical Hit Chance (an OVERCOUNT before).
+    a main Spell's base Critical Hit Chance (an OVERCOUNT before); a weapon's own local line isn't in that base (TRAIN194, A67-626).
   sources: ["builder/search/missing8.py section 24", "game 27643583 Mods AssassinCoin*"]
   status: proposed
 

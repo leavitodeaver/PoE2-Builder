@@ -2861,11 +2861,11 @@ def _extra_charges(lines: list[str], kind: str) -> tuple[float, float, list[str]
 # (MECHC97; COV72's route, COVU5's 6f522742 reading done in MECH-C's own function instead of its HOOKS.md line) Cull the
 # Weak's alternate quality chance_to_gain_1_more_random_charge_% (1 a quality point, 20% at 20; game
 # GrantedEffectQualityStats AltStats: CullTheWeakPlayer its only alternate user, COVU5's check; Charge Profusion II holds
-# the same stat as a support stat, CHARGE_PROFUSION): the skill's OWN charge lines (sourceLines "gem:Cull the Weak") get
+# the same stat as a support stat, CHARGE_PROFUSION): the skill's OWN charge lines (sourceLines "gem:Cull The Weak") get
 # that chance of a random extra charge a gain, read as Charge Profusion II's (_extra_charges a third on the gaining kind,
 # random_from_others the rest). Its charges come from kills: 0 on a lone boss (the preset's adds only).
 OWN_RANDOM_CHARGE_STAT = "chance_to_gain_1_more_random_charge_%"
-OWN_RANDOM_CHARGE_SKILLS = ("Cull the Weak",)
+OWN_RANDOM_CHARGE_SKILLS = ("Cull The Weak",)  # (its gem's name, and since bridge.installCullName its skill's)
 
 
 def own_random_charges(rows: list[dict], lines: list[dict], profusion: dict) -> dict:

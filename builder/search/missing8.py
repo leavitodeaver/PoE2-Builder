@@ -704,6 +704,12 @@ def agility_row(texts: Iterable[str], leaps: Iterable[str]) -> list[dict]:
 #   crystal a use themselves: Frozen Locus, Grim Pillars, Midnight Zenith).
 # - an UNDERCOUNT to 0: the areas' Cold damage over time. ONE counts however many overlap (KeywordPopups Debuff), while the boss
 #   stays in it. Unscaled by your modifiers (the lower reading). Its Chill isn't counted (its size isn't stated).
+# (TRAIN194, A67-630, an OVERCOUNT) The areas are a skill of their own in the game's data, TriggeredHoarfrostPlayer, "[DNT-UNUSED]
+# triggered_hoarfrost" in PoB: a Spell with the Hit type and no damage stat at all, so PoB let it Hit with whatever "Adds N Damage
+# to Spells" the build has (33,957 DPS on the lane's own test build, main and join). The support's text gives it damage over time
+# and no Hit: hoarfrost() switches its Hits off. (checked: every Hit-typed Spell of 27643583's Skills/*.lua that a gem grants, by the
+# damage stats of its sets: the ten others without one take their damage from Bleeding, Mana, corpse Life or Physical, deal none
+# by base_deal_no_damage, or are left for their damaging set, missing2.ZERO_SETS; scratch t194/nodmg/scan.py. One source.)
 HOARFROST, HOARFROST_STAT, HOARFROST_SET = "Hoarfrost", "ice_crystals_are_hoarfrost", "SupportHoarfrostPlayer"
 HOARFROST_ENTRY, HOARFROST_RADIUS = "model-missing8-hoarfrost", 1.0  # (m: a crystal's own size, not stated for the area: LOW)
 
@@ -744,6 +750,9 @@ def hoarfrost(assume: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}
     for group in build.groups():
         skills = group.get("skills") or []
+        areas = next((x["name"] for x in skills if "hoarfrost" in str(x["name"]).lower()), None)
+        if areas and not mods and group.get("enabled", True) and has_hoarfrost(build, group["index"]):  # (A67-630: once, by its name)
+            mods.append(models.raw_mod("DealNoDamage", "FLAG", 1, areas, tag=HOARFROST_ENTRY))
         spot = next((i for i, x in enumerate(skills, 1) if x["name"] in models.ICE_CRYSTAL_SETS), 0)
         if not group.get("enabled", True) or not spot or not has_hoarfrost(build, group["index"]):
             continue
@@ -858,13 +867,23 @@ def mark_buildup(level: int, acts: float, gap: float) -> tuple[float, float]:
 # Husk card, 24 Dec 2026, says Poisoned Ground without a number): in all, over its 4 s, is scored and 10% a second is the row.
 # One cloud counts however many overlap (KeywordPopups Debuff: the same type doesn't stack).
 # - A Husk's Life: PoB's monsterAllyLifeTable at its minion level (poe2db: gem level 20 = minion level 40) x 0.70 (MonsterVarieties
-#   PlayerSummonedHusk LifeMultiplier); your minion Life modifiers aren't read (the lower reading). It dies only when the drain
-#   (100% of your maximum Life) is at least that much; else it stays for the next cast and no cloud comes.
+#   PlayerSummonedHusk LifeMultiplier) x your "Minions have N% increased / reduced maximum Life" lines (TRAIN194, A67-625, an
+#   OVERCOUNT: the wand itself has 50% reduced, so its Husks were twice too big). It dies only when the drain (100% of your
+#   maximum Life) is at least that much; else it stays for the next cast and no cloud comes.
 # - A Husk lives one cast: at 1.25 s an attack and a walk to the boss it seldom hits, so its own hits stay 0 (the lower reading).
 # - The Husk stands beside you, so the boss is in the cloud only when you fight within its 2 m plus his own radius.
 # Caveats checked: the boss's Chaos resistance comes off; packs that walk into the cloud aren't counted (an UNDERCOUNT on maps).
 HUSK_ENTRY = "model-missing8-husk-cloud"
 HUSK_LIFE, HUSK_CLOUD_RADIUS, HUSK_CLOUD_SECONDS, HUSK_CLOUD_PERCENT = 0.70, 2.0, 4.0, 10.0
+
+
+def husk_life(base: float, texts: Iterable[str]) -> float:
+    """A Husk's maximum Life: `base` (its level's, x HUSK_LIFE) x the build's Minion Life lines."""
+    from builder.search import models
+
+    lines = [m for t in texts if (m := models.MINION_LIFE_LINE.match(str(t).strip()))]
+    more = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1) for m in lines)
+    return max(base * (1 + more / 100), 0.0)
 
 
 def husk_cloud(life: float, husk: float, casts: float, metres: float, reach: float, resist: float) -> tuple[float, list[dict]]:
@@ -1286,7 +1305,9 @@ def with_oath(share: float, oath: float) -> float:
 #   Madness). Its own flag for the type, PhysicalCanChill, unconditional.
 # - Sunder the Flesh: "+N% to Spell Critical Hit Chance" (PoB reads it) and "Maximum base Critical Hit Chance for Spells is 15%"
 #   (base_spell_critical_strike_chance_cap_is_15%; an OVERCOUNT: nothing read the cap). The main Spell's own base (SpellCritChance
-#   of its stat set) with every "+N% to (Spell) Critical Hit Chance" line stops at 15%. Side skills' aren't capped here.
+#   of its stat set) with every "+N% to (Spell) Critical Hit Chance" line stops at 15%. Side skills' aren't capped here. A
+#   weapon's own "+N% to Critical Hit Chance" is its Attacks' alone (local_critical_strike_chance; PoB's Item.lua takes it into
+#   the weapon), so it isn't in the Spell's base and cuts nothing (TRAIN194, A67-626, an UNDERCOUNT: spell_crit_texts).
 # Reaper ("Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch"): the charges it spends are the
 # charge model's (conditions.REAPER, A67-609), its Reaper's Touch is section 26's.
 BLOCK_GUARD = re.compile(r"^Gain Guard for (\d+(?:\.\d+)?) seconds equal to (\d+(?:\.\d+)?)% of Damage Blocked$", re.I)
@@ -1295,6 +1316,13 @@ SPELL_CRIT_CAP = re.compile(r"^Maximum base Critical Hit Chance for Spells is (\
 SPELL_CRIT_ADDED = re.compile(r"^\+(\d+(?:\.\d+)?)% to (?:Spell )?Critical Hit Chance$", re.I)
 REAPER_COIN = re.compile(r"^Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch$", re.I)
 COINS_ENTRY = "model-missing8-coins"
+
+
+def spell_crit_texts(source_lines: Iterable[dict]) -> list[str]:
+    """The build's lines (bridge.sourceLines) without a weapon's own "+N% to Critical Hit Chance"."""
+    return [e["text"] for e in source_lines
+            if not (str(e.get("source") or "").startswith("item:Weapon") and SPELL_CRIT_ADDED.match(e["text"].strip())
+                    and "spell" not in e["text"].lower())]
 
 
 def blocked_hits(hit: dict) -> tuple[float, float]:

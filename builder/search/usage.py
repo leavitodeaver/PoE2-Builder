@@ -252,7 +252,7 @@ OWN_TRAVEL: dict[str, tuple[float, str]] = {
     "Rake": (50, "its 5 m dash (base_melee_dash_range 50)"),
     "Blood Hunt": (50, "its 5 m lunge (base_melee_dash_range 50)"),
     "Crushing Fear": (65, "its 6.5 m dash (base_melee_dash_range 65)"),
-    "Cull the Weak": (75, "its 7.5 m dash (base_melee_dash_range 75)"),
+    "Cull The Weak": (75, "its 7.5 m dash (base_melee_dash_range 75)"),
     "Gathering Storm": (75, "its 7.5 m dash (base_melee_dash_range 75; the flip back not counted)"),
     "Hand of Chayula": (65, "its 6.5 m dash (base_melee_dash_range 65)"),
     "Ice Strike": (30, "its 3 m dash (base_melee_dash_range 30)"),

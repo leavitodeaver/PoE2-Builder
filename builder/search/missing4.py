@@ -409,7 +409,7 @@ MAP_KEY = "_m4_map"  # Conditions' stats key: map_facts' answer on a mapping req
 
 def map_facts(build: Any) -> dict | None:
     """On a mapping build {"size", "targets": monsters a use reaches, "rare": the Rares' share of the monsters, "rare_time":
-    of the pack's Life, "kills": a second, "how"}; None on a boss."""
+    of the pack's Life, "kills": a second, "main_share": the main skill's part of them, "how"}; None on a boss."""
     from builder.search import bosses, models, packs
 
     if not packs.is_mapping_build(build):
@@ -418,7 +418,8 @@ def map_facts(build: Any) -> dict | None:
     shares, size, _ = packs.mix(build.boss_stats)
     return {"size": models.number(kills.get("_map_size")) or size, "targets": models.number(kills.get("_map_targets")),
             "rare": shares["Rare"], "rare_time": packs.rare_life_share(build.boss_stats.get(packs.JUICE_KEY)),
-            "kills": models.number(kills.get(bosses.KILLS_STAT)), "how": str(kills.get("_map_kills_how") or "")}
+            "kills": models.number(kills.get(bosses.KILLS_STAT)), "main_share": models.number(kills.get("_map_main_share", 1.0)),
+            "how": str(kills.get("_map_kills_how") or "")}
 
 
 def alone_share(size: float, targets: float) -> float:

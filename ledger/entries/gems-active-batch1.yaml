@@ -28,7 +28,7 @@
           "Ballista Bolt", "Black Powder Blitz", "Bleeding Concoction", "Blood Explosion", "Blood Hunt",
           "Bone Blast", "Bone Cage", "Boneshatter", "Bonestorm", "Briarpatch", "Bursting Fen Toad", "Caltrops",
           "Chaotic Surge", "Charged Shockwave", "Chayula's Will", "Cluster Grenade", "Combust", "Comet",
-          "Crackling Palm", "Crash Lightning", "Crater", "Cross Slash", "Crushing Fear", "Cull the Weak",
+          "Crackling Palm", "Crash Lightning", "Crater", "Cross Slash", "Crushing Fear", "Cull the Weak", "Cull The Weak",
           "Decompose", "Detonate Dead", "Detonate Living", "Detonating Arrow", "Devour", "Disengage",
           "Doom Blast", "Earthquake", "Earthshatter", "Elemental Discharge", "Elemental Expression",
           "Elemental Storm", "Elemental Sundering", "Elemental Surge", "Ember Fusillade", "Embrace The Fall",
@@ -348,7 +348,7 @@
   kind: gem_stat
   match: '^(attack_maximum_action_distance_\+|base_melee_dash_range|base_totem_range)$'
   replace: []
-  skill: ["Ancestral Warrior Totem", "Artillery Ballista", "Blood Hunt", "Crushing Fear", "Cull the Weak",
+  skill: ["Ancestral Warrior Totem", "Artillery Ballista", "Blood Hunt", "Crushing Fear", "Cull the Weak", "Cull The Weak",
           "Dark Effigy", "Devour", "Disengage", "Forge Hammer", "Frozen Locus", "Gathering Storm",
           "Hand of Chayula", "Ice Strike", "Killing Palm", "Molten Blast", "Mortar Cannon", "Rake", "Rend",
           "Righteous Descent", "Rolling Slam", "Shattering Palm", "Shockwave Totem", "Shred", "Siege Ballista",

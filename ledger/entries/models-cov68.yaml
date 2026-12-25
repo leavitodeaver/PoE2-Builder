@@ -238,7 +238,7 @@
 - id: gem-stat-cov68-rare-unique-kill-grants
   title: "Charges granted for culling a Rare or Unique monster (Killing Palm, Cull the Weak): no Rare add in any boss preset, and the Unique boss's death ends the fight"
   kind: gem_stat
-  skill: [Killing Palm, Cull the Weak]
+  skill: [Killing Palm, Cull the Weak, Cull The Weak]
   match: '^skill_grant_X_(?:power|frenzy)_charges_against_(?:rare|unique)_monsters$'
   replace: []
   confidence: MEDIUM (the presets' adds' rarity)

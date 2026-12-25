@@ -10973,7 +10973,7 @@ class Assumptions:
         from builder.search import bosses  # (MECH-D: the request's boss, its add kills / Culls per second, for the models)
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         build.corpse_main = missing6.corpse_user(main, found)  # (MISSING6, U107: read by packs.kill_stats)
-        build.kills_main = main  # (MISSING10, U127: the same reader)
+        build.kills_skill = main  # (MISSING10, U127: the same reader; kills_main below is a number)
         stats = {**stats, **packs_mod.kill_stats(self.build, boss, fresh=True)}  # (R10 MAP1: read fresh each resolve)
         stats[models.BARRIER_PARRY_KEY] = models.barrier_parry(build)  # (PARSE16: the search's parry-for-Barriers play)
         build.on_kill_twice = on_kill_twice(build, main)  # (MECHB110: Tear / Killjoy, models.ON_KILL_TWICE_STAT)
@@ -12807,7 +12807,8 @@ class Assumptions:
                 m8_husk_config = build.call("getConfig")["input"]
                 m8_husk_dps, m8_husk_notes = m8_husk.husk_cloud(
                     number(build.call("stats", fields=["Life"]).get("Life")),
-                    models.table_at("monsterAllyLifeTable", 2 * m8_husk.granted_level(build, parse8_lines.GRASP_HUSK)) * m8_husk.HUSK_LIFE,
+                    m8_husk.husk_life(models.table_at("monsterAllyLifeTable", 2 * m8_husk.granted_level(
+                        build, parse8_lines.GRASP_HUSK)) * m8_husk.HUSK_LIFE, texts),  # (TRAIN194, A67-625)
                     number(build.call("stats", fields=["Speed"]).get("Speed")) * main_time_share(build, main, hits=False),
                     number(m8_husk_config.get("enemyDistance")) / 10 or conditions_mod.natural_distance(
                         set(skill_types_of(build.ctx, main.name)), main.name),
@@ -19139,7 +19140,8 @@ class Assumptions:
             m8_id = next((s.get("skillId") for s in skills if main is not None and s.get("name") == main.name
                           and s.get("group") == main.group), None)
             m8_mods, m8_notes = m8_more.coin_lines(
-                m8_texts, m8_live.value(str(m8_id), "SpellCritChance", 0.0) / 100 if m8_spell else 0.0, main.name if m8_spell else None)
+                m8_more.spell_crit_texts(source_lines),  # (TRAIN194, A67-626)
+                m8_live.value(str(m8_id), "SpellCritChance", 0.0) / 100 if m8_spell else 0.0, main.name if m8_spell else None)
             mods, notes = mods + m8_mods, notes + m8_notes
         m8_coin = [float(m.group(1)) for t in m8_texts if (m := m8_more.DETONATED_LINE.match(t.strip()))]
         if m8_coin and main is not None and m8_more.DETONATED_ENTRY not in forbidden:  # (MISSING8 17: the Leave No Trace coin)
@@ -19821,6 +19823,7 @@ class Assumptions:
                                                                  models.press_choices(build), near, walk, fight,
                                                                  asks, getattr(build, models.PRESS_MANA_COPIES, None))
         build.linger_presses = {n["label"].split(": pressed")[0]: n["presses"] for n in notes if "presses" in n}  # (MECH143)
+        build.press_waits = {n["label"].split(": pressed")[0]: n["waits"] for n in notes if "waits" in n}  # (MISSING11, A67-636)
         build.linger_timed = {n["label"].split(": pressed")[0] for n in notes  # (MECHBB6: on the hit timer)
                               if n.get("timer", "presses" in n)}
         build.press_fight_moved = bool(fight and fight.get("moved"))  # (RAMP3: fight_ramp.steady_rows' press row)
@@ -25690,7 +25693,15 @@ class Assumptions:
         if row is None:
             return []
         self.cut_entries(owned_entry_cuts(self.build, models.QUEENS_PROCESSION, models.QUEENS_PROCESSION))
-        stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax"])
+        # (MISSING11, A67-633 / 634: the flat damage its hits on you leave out, without POBAFIX4's part for a boss's attacks; its real level)
+        stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax", *models.SELF_HIT_FLAT])
+        from builder.search import bosses, pobafix4
+
+        if pobafix4.attack_flat_readers(texts):
+            boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)
+            stats = {**stats, models.SELF_HIT_FLAT[-1]: number(stats.get(models.SELF_HIT_FLAT[-1])) - sum(
+                number(m.get("value")) for m in pobafix4.attack_flat_lines(texts, bosses.of({"_boss": boss}).name)[0])}
+        row = {**row, "gemLevel": number(skills[spots[0][1]].get("gemLevel")) or row.get("gemLevel")}
         inflicts = models.impale_parts(row)["inflict"] > 0  # (MECHR67: 1.0.1's 2 Impales a hit)
         rows = models.queens_procession_model(getattr(getattr(self.build, "ctx", None), "level", 1) or 1, stats,
                                               main_dps(getattr(self.build, "stats", None) or {}), texts, pob_row=row,
@@ -25782,7 +25793,8 @@ class Assumptions:
             if m.group(1) == models.QUEENS_PROCESSION:  # (MECH88: its stacks and unscaled swarm against the main skill)
                 from builder.search.objective import main_dps
 
-                stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax"])
+                stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax",
+                                                         *models.SELF_HIT_FLAT])
                 notes += models.queens_procession_model(getattr(getattr(self.build, "ctx", None), "level", 1) or 1, stats,
                                                         main_dps(getattr(self.build, "stats", None) or {}),
                                                         [entry["text"] for entry in lines])  # (+levels, CDR: R32-4)
