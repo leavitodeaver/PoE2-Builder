@@ -4055,6 +4055,8 @@ class Gear:
             # POE2T17046 bt02: a Dark Staff, 18.8 of 150 div, x0.10)
             slots = adaptive_order(slots, lambda s: placeholder(build.equipped.get(s)) and self.gear_slot(s)
                                    and s not in build.locked_slots and not s.endswith("Swap"), gains)
+        if whole:  # (SQUIRE2: his gear first, in the part of the time his share of the damage earns)
+            improved = self.squire_gear_round(deadline, first=True) or improved
         swap_deadline = tail_deadline = deadline  # (SEARCHB10: the round-level work's own ends, past the slot loop's)
         round_start, round_end = clock.now(), deadline
         if whole:
@@ -4398,16 +4400,23 @@ class Gear:
     # 199 of 313 rows) that the character's level allows, the request doesn't forbid, has a price within the budget and
     # keeps per-character augment limits, and keeps the best that raises the score. Without the passive, a rune left
     # in a slot is taken out (PoB doesn't count it, and it would cost).
-    def squire_gear_round(self, deadline: float) -> bool:
+    def squire_gear_round(self, deadline: float, first: bool = False) -> bool:
         """(ITEMS22; the manager 16 Dec 23:03; SQUIRE2, U144: his weapon, body armour, helmet, boots, gloves and shield, not
         his gloves alone) The Squire's own gear, chosen on his damage after its price (builder/search/squire_gear.py). Without
-        a Squire, his items come off. POE2_SEARCH_SQUIRE_GEAR=0 switches it off."""
+        a Squire, his items come off. `first`: before your own slots, for squire_gear.first_share of the time to `deadline`.
+        POE2_SEARCH_SQUIRE_GEAR=0 switches it off."""
         build = self.build
         if (not rules10.on() or os.environ.get("POE2_SEARCH_SQUIRE_GEAR", "1") != "1"
                 or not hasattr(build, "squire_gear") or clock.now() > deadline):
             return False
         from builder.search import squire_gear
 
+        if first:
+            share = squire_gear.first_share(self)
+            if share <= 0:
+                return False
+            now = clock.now()
+            deadline = now + share * max(0.0, deadline - now)
         return squire_gear.round_(self, deadline)
 
     def character_rune_round(self, deadline: float) -> bool:

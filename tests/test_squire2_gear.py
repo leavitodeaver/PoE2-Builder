@@ -277,6 +277,43 @@ def test_he_never_stands_there_with_empty_hands(data):
     assert offered and not any(squire_gear.two_handed(g.ctx, o) for o in offered)
 
 
+def test_his_gear_comes_first_by_his_share_of_the_damage(monkeypatch):
+    """(POE2T38419: behind your own slots, on the same clock, an ordinary search never reached it)"""
+    from builder.search import gear as gear_module
+
+    if not rules10.on():
+        pytest.skip("1.0 rules only")
+    build = FakeBuild({})
+    g = _gear(build, {})
+    rows = [{"name": "Summon Squire", "dps": 900.0, "count": 1}, {"name": "Best Ignite DPS", "source": "Summon Squire", "dps": 60.0,
+                                                                  "count": 1}, {"name": "Shield Skill", "dps": 40.0, "count": 1}]
+    build.call = lambda method, **args: {"SkillDPS": rows}
+    assert squire_gear.first_share(g) == pytest.approx(0.5 * 0.96)
+    now, given = 1000.0, []
+    monkeypatch.setattr(gear_module.clock, "now", lambda: now)
+    monkeypatch.setattr(squire_gear, "round_", lambda gear, deadline: given.append(deadline) or True)
+    assert g.squire_gear_round(1100.0, first=True) and given == [pytest.approx(1048.0)]
+    rows[:2] = []
+    assert not g.squire_gear_round(1100.0, first=True) and len(given) == 1  # (he deals nothing: your slots first, his after)
+    assert g.squire_gear_round(1100.0) and given[-1] == 1100.0
+    assert squire_gear.first_share(_gear(FakeBuild({}, skills=()), {})) == 0.0
+
+
+def test_a_visit_cut_short_still_compares_the_rare_it_built(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(squire_gear.clock, "now", lambda: now[0])
+    build = FakeBuild({"RARE MAUL": 50.0, "BEST MAUL": 99.0})
+    g = _gear(build, {"Weapon 1": [_option("Best Maul", "Two Hand Mace", 1.0, unique=True)]})
+
+    def built(slot, deadline):
+        now[0] = deadline + 1.0
+        return _option("Maul", "Two Hand Mace", 3.0, raw="RARE MAUL", rare=True)
+
+    g._build_rare = built
+    assert squire_gear.round_(g, 10.0) and build.squire_gear["Weapon 1"].raw == "RARE MAUL"
+    assert not squire_gear.judged(build) and "Weapon 1" not in g._squire_tried  # (looked at again next time, uniques too)
+
+
 def test_a_continue_puts_back_what_the_earlier_result_gave_him():
     build = FakeBuild({"OLD MAUL": 5.0, "RARE MAUL": 50.0})
     result = {"squire_gear": {"Weapon 1": {"name": "Squire's Maul", "base": "Maul", "type": "Two Hand Mace", "raw": "OLD MAUL",
@@ -330,15 +367,22 @@ def test_the_result_shows_his_gear_his_skills_and_where_to_put_them(data):
     build = FakeBuild({})
     build.squire_gear = {"Weapon 1": ItemOption("Squire's Blacksmith Maul", "Blacksmith Maul", "Two Hand Mace", None, MAUL, False,
                                                 3.0, "estimate", 60, rare=True)}
+    squire_gear.judged(build).update({"Weapon 1", "Gloves"})
     shown = squire_gear.describe(build, data)["Weapon 1"]
     assert shown["raw"] == MAUL and shown["card"] and shown["level"] == 60 and "copy_of_yours" not in shown
     panel = squire_gear.panel(build, BuildRequest())
     assert panel["skills"] == ["Boneshatter"] and "Skills Panel" in panel["where"] and panel["note"] is None
-    assert "Gloves" in panel["free_slots"] and "Weapon 1" not in panel["free_slots"] and panel["pasted"] is None
+    assert panel["free_slots"] == ["Gloves"] and "Weapon 1" not in panel["untried"] and panel["pasted"] is None
+    assert "Boots" in panel["untried"]  # (never looked at: no "nothing there adds damage")
     seeded = BuildRequest(seed_code=codes.encode(_xml("Summon Squire", "Boneshatter")))
     assert "its own number was too low" in squire_gear.panel(build, seeded)["pasted"]
     build.squire_gear = {}
     assert "gear is missing" in squire_gear.panel(build, seeded)["note"]
+    build.squire_gear = {"Weapon 1": ItemOption("Maul", "Maul", "Two Hand Mace", None, "MAUL", False, 0.0, "found", 60)}
+    assert "within what your budget leaves" in squire_gear.panel(build, BuildRequest())["note"]
+    squire_gear.judged(build).clear()
+    assert "no time left" in squire_gear.panel(build, BuildRequest())["note"]
+    build.squire_gear = {}
     assert "found no gear" in squire_gear.panel(build, BuildRequest())["note"]
     assert squire_gear.panel(FakeBuild({}, skills=()), BuildRequest()) is None
 

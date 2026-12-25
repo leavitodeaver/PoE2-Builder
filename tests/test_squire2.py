@@ -269,6 +269,16 @@ def test_your_banners_stand_for_your_minions_too():
     assert "bridge.modFlagBits(mod.modFlags)" in lua
 
 
+def test_a_note_without_its_basis_never_costs_the_result():
+    """(POE2T38419: the notes of an item that grants bonuses hold a label and a value alone)"""
+    from builder.report.checklist import checklist
+
+    rows = [{"label": "An item: what it gives", "value": "Life"}, {"label": "Souls*", "value": 3.0, "basis": "why", "confidence": "LOW"}]
+    said = [item["why"] for item in checklist({"assumptions": rows})]
+    assert said[0] == "Assumed Life; PoB doesn't model it."
+    assert "(why)" in said[1] and said[1].endswith("Confidence: LOW.")
+
+
 def _paste(*groups):
     return {"skillGroups": [{"index": i + 1, "enabled": True, "main": i == len(groups) - 1, "fromItem": False,
                              "gems": [{"name": n, "support": False} for n in names]} for i, names in enumerate(groups)]}

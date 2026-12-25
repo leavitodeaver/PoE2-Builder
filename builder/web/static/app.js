@@ -1674,6 +1674,8 @@ function squireSection(result) {
     items.length ? el("ul", { class: "owned-list" }, items.map(card)) : null,
     squire.free_slots?.length ? el("p", { class: "hint" }, `Free choice: ${squire.free_slots.join(", ")}. Nothing the tool found there adds `
       + "damage, so wear what keeps him alive (Life, Resistances).") : null,
+    squire.untried?.length ? el("p", { class: "hint" }, `Not looked at: ${squire.untried.join(", ")}. The search ran out of time `
+      + "before these; a longer one chooses them.") : null,
     el("p", {}, el("strong", {}, "His skills: "), squire.skills.flatMap((name, i) => [i ? ", " : "", tipThing("skills", name)]),
       ...(squire.supports?.length ? [" · with ", ...squire.supports.flatMap((name, i) => [i ? ", " : "", tipThing("supports", name)])] : [])));
 }
@@ -1953,7 +1955,7 @@ function renderResult(result) {
     if (result.assumptions?.length) {
       tab.labels.push(section("Assumptions * (PoB doesn't model these)",
         simpleTable(["Assumption", { label: "Value", num: true }, "Basis", "Confidence"],
-          result.assumptions.map((a) => [`${a.label} *`, formatNumber(a.value), a.basis, a.confidence]))));
+          result.assumptions.map((a) => [`${a.label} *`, formatNumber(a.value), a.basis ?? "", a.confidence ?? "–"]))));
     }
     if (result.blind_spots?.length) {
       tab.labels.push(section(`PoB ignores ${result.blind_spots.length} line${result.blind_spots.length === 1 ? "" : "s"} or gem stat${result.blind_spots.length === 1 ? "" : "s"} on this build`,

@@ -2681,6 +2681,7 @@ class Search:
             "recovery_main_hits": dict(getattr(self.build, "recovery_main_hits", None) or {}),  # (SEARCH50, as state.py)
             "character_runes": [[k, list(v)] for k, v in sorted(self.build.character_runes.items())],
             "squire_gear": dict(getattr(self.build, "squire_gear", None) or {}),  # (ITEMS22: not in the XML)
+            "squire_judged": sorted(squire_gear.judged(self.build)),  # (SQUIRE2)
             "coins": [dict(c) for c in getattr(self.build, "coins", None) or []],  # (ITEMS24: Prospero's Coins)
             "play": play_state.read(self),  # (MECHR62: every play choice, play_state.FIELDS; the ones below are older keys)
             "curse_lapse": sorted(getattr(self.build.objective, "curse_lapse", None) or ()),  # (choose_curse_lapse)
@@ -2872,6 +2873,7 @@ class Search:
 
     def load(self, state: dict) -> None:
         self.build.squire_gear = dict(state.get("squire_gear") or {})  # (ITEMS22: Build.call re-applies them after the load)
+        self.build.squire_judged = set(state.get("squire_judged") or ())  # (SQUIRE2: squire_gear.judged)
         self.build.coins = [dict(c) for c in state.get("coins") or []]  # (ITEMS24: so does it Prospero's Coins)
         self.build.call("loadXml", xml=state["xml"])
         self.whole_start = True  # (ARM_FIRST_STEP: a line's state is a whole build)

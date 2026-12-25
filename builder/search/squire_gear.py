@@ -37,6 +37,7 @@ ROUND_SLOTS = ("Weapon 1", "Body Armour", "Helmet", "Boots", "Gloves", SHIELD_SL
 WEAPON = "Weapon 1"
 PLAIN_WEAPONS = 8  # normal bases tried a weapon class, highest level first (a search-effort setting)
 GAIN = 1e-6
+FIRST_SHARE = 0.5  # the most of a gear round's time his gear gets before your own slots (a search-effort setting)
 # Items that carry one bonus over to another. Of the 284 uniques in his slots two have such a line, Crown of Eyes and Radiant
 # Grief (Light Radius to Ignite Magnitude) (checked: every unique's text in the 1.0 data for "also appl", "instead appl" and
 # the two Iron keystones; the others with "also applies" turn Armour against a damage type. No second source: UNVERIFIED there)
@@ -54,6 +55,9 @@ KEPT = "kept from your earlier result"
 WHERE = "Skills Panel: open your Summon Squire gem and put these in his own gear slots"
 PASTED = ("The build you pasted came without your Squire's gear (a Path of Building code can't hold it), so its own number was "
           "too low. The items here are the search's choice, not what he wears now: paste his under \"Your own items\" to keep them.")
+PLAIN_ONLY = ("Your Squire holds only a plain white weapon: the search had no time left to choose his gear, so this number is too "
+              "low. A longer search chooses it.")
+PLAIN_BEST = "Your Squire holds only a plain white weapon: nothing better was worth its price within what your budget leaves for him."
 NONE_FOUND = "The search found no gear for your Squire in the time it had, so this number is too low."
 COPY_ONLY = "Your Squire holds a second copy of your own weapon. The search bought him nothing else."
 
@@ -201,6 +205,26 @@ def held_price(gear, slot: str) -> float:
     return build.squire_weapon_price(build.groups()) if slot == WEAPON and hasattr(build, "squire_weapon_price") else 0.0
 
 
+def first_share(gear) -> float:
+    """How much of a gear round's time his gear gets before your own slots: FIRST_SHARE of it times his share of the build's
+    damage; 0 without him. (Real run POE2T38419: his round stood behind your slots on the same clock, which they use up, so an
+    ordinary search never reached it, on a build whose damage is 96% his.)"""
+    from builder.search.models import entry_count, number
+
+    build = gear.build
+    if squire_group(build.groups()) is None:
+        return 0.0
+    dealt = [(number(e.get("dps")) * entry_count(e.get("count")), squire_items.GEM in (e.get("name"), e.get("source")))
+             for e in build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []]
+    total = sum(d for d, _ in dealt)
+    return FIRST_SHARE * sum(d for d, his in dealt if his) / total if total > 0 else 0.0
+
+
+def judged(build) -> set[str]:
+    """His slots the search has looked through to the end (Search.state carries it): an empty one of them is a free choice."""
+    return build.__dict__.setdefault("squire_judged", set())
+
+
 def round_(gear, deadline: float) -> bool:
     """Choose his gear, slot by slot (his weapon first: his skills need it). A slot is tried again only when his gems, his
     weapon or the money left changed. Without him in the build his items come off (they'd cost, and score nothing)."""
@@ -236,6 +260,7 @@ def round_(gear, deadline: float) -> bool:
             gear.settle()  # pieces are judged on what he really does with it)
         if clock.now() <= deadline:  # (cut short: tried again)
             tried[slot] = state_of(gear, slot)
+            judged(build).add(slot)
     if clock.now() <= deadline and tried.get("pairs") != (now := state_of(gear, None)):
         pair = carrier_trials(gear, deadline, his)
         changed = changed or bool(pair)
@@ -318,9 +343,11 @@ def one_slot(gear, slot: str, deadline: float) -> bool:
         if rare is not None and hasattr(gear, "runes"):
             rare = gear.socketed(slot, rare, deadline)
         left = gear.left_for(slot)
-        trials = [o for o in gear.options(slot) if (o.unique or slot == WEAPON) and (o.price or 0.0) <= left + GAIN]
-        trials += [rare] if rare is not None else []
-        if not trials or clock.now() > deadline:
+        late = clock.now() > deadline  # (out of time: the rare it just built is still compared, two what-ifs)
+        trials = [] if late else [o for o in gear.options(slot)
+                                  if (o.unique or slot == WEAPON) and (o.price or 0.0) <= left + GAIN]
+        trials += [rare] if rare is not None and (rare.price or 0.0) <= left + GAIN else []
+        if not trials:
             return False
         scored = [s for s, _ in build.squire_gear_deltas(slot, [held.raw if held else None] + [o.raw for o in trials])]
         value, best = max(((s - gear.lam * (o.price or 0.0), -i) for i, (s, o) in enumerate(zip(scored[1:], trials))))
@@ -421,12 +448,15 @@ def panel(build, request=None) -> dict | None:
         return None
     worn = getattr(build, "squire_gear", None) or {}
     copied = copy_of_yours(build)
-    free = [s for s in ROUND_SLOTS if s not in worn and not (s == WEAPON and copied is not None)
-            and not (s == SHIELD_SLOT and (worn.get(WEAPON) or copied) is not None)]
-    note = None
+    empty = [s for s in ROUND_SLOTS if s not in worn and not (s == WEAPON and copied is not None)
+             and not (s == SHIELD_SLOT and (worn.get(WEAPON) or copied) is not None)]
+    free = [s for s in empty if s in judged(build)]
+    weapon, note = worn.get(WEAPON), None
+    if weapon is not None and not (weapon.unique or weapon.rare) and weapon.confidence == "found":
+        note = PLAIN_BEST if WEAPON in judged(build) else PLAIN_ONLY
     if not worn:
         note = squire_items.MISSING if unsaid else COPY_ONLY if copied is not None else NONE_FOUND
     return {"skills": his_skills(groups), "supports": [g["name"] for g in group["gems"] if g["support"] and g.get("enabled", True)],
-            "where": WHERE, "free_slots": free, "note": note, "pasted": PASTED if unsaid and worn else None,
+            "where": WHERE, "free_slots": free, "untried": [s for s in empty if s not in free], "note": note, "pasted": PASTED if unsaid and worn else None,
             "check": "He is one level lower than you. His Attributes must probably meet each item's requirements (not proven): "
                      "his panel shows them before you buy."}
