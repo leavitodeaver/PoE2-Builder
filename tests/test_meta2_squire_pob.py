@@ -115,6 +115,14 @@ def test_a_mark_in_his_gem_comes_with_its_cooldown_and_duration(engine10):
     assert squire.every_of(set(row["types"]), first.get("Cooldown") or 0, first.get("Duration") or 0) >= 4, (row["types"], first)
 
 
+def test_ancestral_call_is_offered_for_his_gem_and_changes_nothing_path_of_building_counts(engine10):
+    """(AUDIT112) The search can choose it for him, and squire.rotation's spirits aren't counted by Path of Building already."""
+    plain, _ = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
+    assert {"Ancestral Call I", "Ancestral Call II"} <= set(engine10.call("supportCandidates", group=1)["names"])
+    called, _ = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Ancestral Call II 1/0 1")
+    assert called["Minion.TotalDPS"] == pytest.approx(plain["Minion.TotalDPS"])
+
+
 def test_with_a_bow_the_squire_is_unarmed_and_a_mace_skill_does_nothing(engine10):
     stats, _ = score(engine10, BOW, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
     assert not stats.get("Minion.TotalDPS")

@@ -1691,11 +1691,13 @@ class Gems:
         before, snap = self.build.score, None
         # (MISSING6, U132) a support that only works on the monsters beside your target (Wildfire, Electromagnetism): a what-if reads 0
         # for it, so on a map or Balanced request it gets a real trial too
-        from builder.search import missing6
+        from builder.search import missing6, squire
 
         main_one = group is None or group.get("main")
         packs = missing6.pack_scouts(self.build) & set(best) if main_one and best else set()
         tries = sources[:DISCOVERY_TRIALS]
+        # (SQUIRE2: and the supports that give a companion ancestral spirits, which are in our model of its fight alone)
+        packs |= squire.spirit_scouts(group) & set(best)
         tries += [best[name] for name in sorted(packs) if best[name] not in tries]
         for _, move in tries:
             if self.support_late("scout"):
