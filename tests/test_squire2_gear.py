@@ -339,6 +339,25 @@ def test_the_finish_never_goes_without_his_gear(monkeypatch):
     assert squire_gear.finish(_gear(FakeBuild({}, skills=()), {}), lambda end: end) is None
 
 
+def test_the_finish_measures_his_share_again_with_a_real_weapon(monkeypatch):
+    """(POE2T38421: half the damage with a plain staff, 95% with a real one; his time was the plain staff's)"""
+    if not rules10.on():
+        pytest.skip("1.0 rules only")
+    build, now, share, given = FakeBuild({}, mine=_option("Maul", "Two Hand Mace")), [1000.0], [0.5], []
+    g = _gear(build, {})
+    build.call = lambda method, **args: {"SkillDPS": [{"name": "Summon Squire", "dps": share[0], "count": 1},
+                                                      {"name": "Other", "dps": 1 - share[0], "count": 1}]}
+    monkeypatch.setattr(squire_gear.clock, "now", lambda: now[0])
+
+    def round_to(end):
+        given.append(end)
+        now[0], share[0] = end, 0.95
+
+    monkeypatch.setattr(g, "squire_gear_round", round_to, raising=False)
+    assert squire_gear.finish(g, lambda end: end) == pytest.approx(150.0 * 0.95)
+    assert given == [pytest.approx(1075.0), pytest.approx(1142.5)]  # (one clock: the second round gets what is left of it)
+
+
 def test_a_visit_cut_short_still_compares_the_rare_it_built(monkeypatch):
     now = [0.0]
     monkeypatch.setattr(squire_gear.clock, "now", lambda: now[0])

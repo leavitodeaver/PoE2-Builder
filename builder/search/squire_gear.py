@@ -226,18 +226,23 @@ def finish(gear, clamp) -> float | None:
     Only while some of his slots were never looked through (a short or crowded run: POE2T38420 screened, probed its starts and
     finished without one gear round, 15,712 where his gear is worth x20 and more), and for as long as his share of the damage
     earns: FINISH_SECONDS of it inside the run's hard end (`clamp`), FINISH_LEAST even past it, as the other steps a finish is
-    never without."""
+    never without. The share is measured again after each round: with a plain weapon he deals half of what he deals with a real
+    one (POE2T38421: 45 s, the weapon alone, on a build that was 95% his by then)."""
     build = getattr(gear, "build", None)
-    share = first_share(gear) / FIRST_SHARE if hasattr(build, "squire_gear") else 0.0
-    if share <= 0:
+    if not hasattr(build, "squire_gear"):
         return None
-    weapon = build.squire_gear.get(WEAPON) or copy_of_yours(build)
-    left = [s for s in ROUND_SLOTS if s not in owned(gear) and not (s == SHIELD_SLOT and two_handed(gear.ctx, weapon))]
-    if judged(build) >= set(left):
-        return None
-    start = clock.now()
-    gear.squire_gear_round(max(start + FINISH_LEAST * share, clamp(start + FINISH_SECONDS * share)))
-    return clock.now() - start
+    start = end = clock.now()
+    for _ in ROUND_SLOTS:
+        weapon = build.squire_gear.get(WEAPON) or copy_of_yours(build)
+        left = {s for s in ROUND_SLOTS if s not in owned(gear) and not (s == SHIELD_SLOT and two_handed(gear.ctx, weapon))}
+        if judged(build) >= left:
+            break
+        share, before = first_share(gear) / FIRST_SHARE, end
+        end = max(start + FINISH_LEAST * share, clamp(start + FINISH_SECONDS * share))
+        if share <= 0 or end <= max(before, clock.now()) + 1.0:
+            break
+        gear.squire_gear_round(end)
+    return clock.now() - start if end > start else None
 
 
 def judged(build) -> set[str]:
