@@ -1078,7 +1078,7 @@ PART_TIME_KEYS = (*PART_TIME_KEYS, DEFILER_FLOOR_KEY, STEALTH_EVASION_FLOOR_KEY)
 RAVENOUS_ENTRY = "model-missing7-totem-lines"
 _RAVENOUS = re.compile(r"^Your Totems apply Ravenous on Hit for (\d+(?:\.\d+)?) seconds$", re.I)
 _TOTEM_SAFE = re.compile(r"^Your Totems cannot die if they have been Summoned Recently$", re.I)
-TOTEM_EXPLODE = re.compile(r"^Enemies killed by your Melee Totems have a (\d+(?:\.\d+)?)% chance to Explode, dealing "
+TOTEM_EXPLODE = re.compile(r"^(?:Enemies|Targets) killed by your Melee Totems have a (\d+(?:\.\d+)?)% chance to Explode, dealing "
                            r"(\d+(?:\.\d+)?)% of their maximum Life as Fire Damage$", re.I)
 RAVENOUS_MORE = 100.0
 
