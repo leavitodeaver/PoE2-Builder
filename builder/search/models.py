@@ -31976,6 +31976,10 @@ CRYSTAL_WALL_LENGTH_STAT = "wall_maximum_length_+%"
 # gem's own length / CRYSTAL_SPACING (R48-7's 5.6 m -> 7 and R97-4's 6.3 m -> 7.9 are exactly this reading), the table's
 # count kept when the stat isn't read. Glacial Bolt's wall is 63 at every level (GlacialBoltWallPlayer constant).
 CRYSTAL_WALL_BASE_STAT = "wall_maximum_length"
+# (MISSING12, U121; an UNDERCOUNT) "{0}% more area of effect if Shattered": 50 on Glacial Bolt's walls, 0 on Frost Wall (PoB's
+# Data/Skills and skill_stat_descriptions; ledger gem-gem41-crystal-shatter-area). KeywordPopups IceCrystalShatter: "Skills which
+# Consume Freeze will instantly shatter Ice Crystals, causing them to deal more damage in a larger area" (one source).
+CRYSTAL_SHATTER_AREA_STAT = "ice_crystal_shatter_detonation_area_of_effect_+%_final"
 CRYSTAL_EXPLOSION_ENTRY = "model-gem74-ice-crystal-explosions"
 # (GEM75; AUDIT63 A63-16 (1), an OVERCOUNT) Only the crystals within an explosion's reach of the boss (its radius + his)
 # explode ON him. The segments stand ~0.8 m apart along the wall's line (R97-4 / R48-7: object_size 0.8 m; the art 0.76 m

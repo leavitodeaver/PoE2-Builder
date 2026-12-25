@@ -10549,10 +10549,17 @@ def crystal_explosion_count(build: Build, name: str, index: int, spot: int,
     sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot)["sets"] or []}
     row = next((sets[k] for k in models.ICE_CRYSTAL_SETS.get(name, ()) if k in sets), {})
     radius = number(row.get("AreaOfEffectRadius")) / 10 or 2.0
+    # (MISSING12, U121) wider where a Freeze consumer shatters them; a Vruun's Aftermath Warcry "explodes" them: the plain area
+    wide = number((got.get("levelStats") or {}).get(models.CRYSTAL_SHATTER_AREA_STAT))
+    shattered = (wide > 0 and models.ICE_WARCRY_SUPPORT not in names
+                 and (bool(breakers_named) if breakers is None else any(r > 0 for _, _, r, _ in breakers)))
+    radius *= math.sqrt(1 + wide / 100) if shattered else 1.0
     seconds = number(row.get("Duration")) or models.FROST_WALL_SECONDS
     boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}
     stay, stay_how = bosses.stay_share(boss, radius, seconds)
+    if shattered:
+        stay_how += f"; Shattered by a skill that Consumes Freeze: {wide:g}% more area"
     reach = radius + bosses.hit_radius(boss)[0]
     rated, uses = None, 0.0
     if breakers is not None:
