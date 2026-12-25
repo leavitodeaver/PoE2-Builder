@@ -14313,6 +14313,7 @@ function bridge.setRates(args)
 					-- models.crystal_impale_hit; PoB writes <Type>EffMult only in its CALCS mode, CalcOffence 4210, so
 					-- this CALCULATOR pass has no Cold multiplier to lift them to before mitigation: POE2T31098)
 					"ColdHitAverage", "ColdCritAverage", "PhysicalHitAverage", "PhysicalCritAverage",
+					"FireHitAverage",  -- (MISSING8: Volatile Dead's Core set, missing8.core_ailments)
 					-- (MECHR23: a charged Buried Blade's charge length, mechr1.blade_zap_model)
 					"DurationSecondary",
 					-- (MECHR23: whether the set's Lightning already builds Electrocute, mechr1.coursing_energy_model;

@@ -138,11 +138,16 @@ def test_pobs_monster_list_gives_the_researchs_counts():
         # (FIXUP9: STALE: R38-9 counted PoB 0.5's Spectres.lua; monster_catalog reads the 1.0 overlay's copy when it is
         # active (data/pob-data-1_0/game-27464856/Data/Spectres.lua, 611 entries: 609 monsters, 458 placed, 48 from core
         # mechanics, 103 held out). Two of UNIQUE_BEASTS (FireBeastBossMinion1, IcyQuadrillaBossMinion1) are not in it)
-        assert len(cat) == 609 and sources.count("placed") == 458 and sources.count("unknown") == 103
+        # (MISSING8 U103) 1.0.1 (27643583) has those two: Vornas, the Fell Flame and The Abominable Yeti in their tamed forms,
+        # offered with The Natural Order only, as the other 29 are
+        both = "Metadata/Monsters/Quadrilla/IcyQuadrillaBossMinion1" in cat
+        extra = 2 if both else 0
+        assert len(cat) == 609 + extra and sources.count("placed") == 458 and sources.count("unknown") == 103 + extra
         assert len(sources) - sources.count("placed") - sources.count("unknown") == 48
-        assert len([m for m in cat.values() if m["unique"]]) == len(models.UNIQUE_BEASTS) - 2 == 29
+        assert len([m for m in cat.values() if m["unique"]]) == len(models.UNIQUE_BEASTS) - 2 + extra
         assert len(models.monster_candidates("spectreList")) == 504
-        assert len(models.monster_candidates("beastList")) == 137 and len(models.monster_candidates("beastList", True)) == 166
+        assert len(models.monster_candidates("beastList")) == 137
+        assert len(models.monster_candidates("beastList", True)) == 166 + extra
         return
     assert len(cat) == 617 and sources.count("placed") == 449 and sources.count("unknown") == 105
     assert len(sources) - sources.count("placed") - sources.count("unknown") == 63

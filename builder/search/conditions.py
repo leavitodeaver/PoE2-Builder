@@ -8208,6 +8208,8 @@ def chilled_share(stats: dict) -> float:
     standing = 1.0 - (1.0 - ground) * (1.0 - aura) * (1.0 - beast)
     consumed = consume_chill_share(stats)[0]  # (MECH108: Biting Frost II's Chill on each Freeze it consumes)
     side = side_chill_share(stats)[0]  # (MECH109: the other groups' Chills, SIDE_CHILL's note)
+    core = min(max(number((stats.get("_core_chill") or (0.0, ""))[0]), 0.0), 1.0)  # (MISSING8 15: Bitter Dead's cores)
+    side = 1.0 - (1.0 - side) * (1.0 - core)
     return 1.0 - ((1.0 - chill_share(stats)) * (1.0 - standing * (1.0 - lull)) * (1.0 - consumed)
                   * (1.0 - side * (1.0 - lull)))
 
@@ -9008,6 +9010,8 @@ def her_declaration(groups: list[dict], gems: dict, texts: list[str], stats: dic
 # the stun model's, MECH-D). The boss can be Dazed: cannot_be_dazed has no Mod, passive or stat-set user (checked:
 # Stats ids holding daze / dazing / dazed, 49, and every Mods / PassiveSkills / GrantedEffectStatSets user of each,
 # scratch/mech70/daze2.py; poe2db's Daze page names no boss rule, per the plan) (MEDIUM: an absence).
+# (MISSING8 21: 1.0's data has Dazzle and the search offers it, though players may not get it (UNVERIFIED): its hits now take the
+# Daze off, missing8.daze_left.)
 # No consumer is subtracted: no gem the search can socket consumes Daze (checked: daze2.py's users of every stat holding
 # consume and daze: consume_enemy_daze_to_always_hit only SupportDazzlePlayer, a support PoB's gem data (bb52d6b368)
 # doesn't hold (grep "Dazzle" over vendor/PathOfBuilding-PoE2/src/Data: none); consume_enemy_dazed_to_gain_hit_damage_
@@ -9316,6 +9320,11 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
         how.append(f"{text[:60]} ({chance:.0%} x {events:.2f} {what}/s, {duration:g} s: {up:.0%} up)" if events > 0
                    else f"{text[:60]} ({what})")
     up = 1 - down
+    if (eaten := number(stats.get("_dazzle"))) > 0 and up > 0:  # (MISSING8 21: Dazzle's hits Consume the Daze)
+        from builder.search import missing8 as dazzle_m8
+
+        up = min(up, dazzle_m8.daze_left(sum(min(c, 1.0) * e for _, (c, e, _) in found) or 1 / duration, eaten, duration))
+        how.append(f"Dazzle: {eaten:.2f} hits a second Consume it, and he can't be Dazed for 1 s after: {up:.0%} left")
     stance = ""
     if (broke := stats.get("_broken_stance")) and up > 0:
         # (MECH74, AUDIT35 A35-3: "Enemies with Broken Stance cannot be Dazed again", KeywordPopups BrokenStance. One
@@ -21281,6 +21290,10 @@ class Conditions:
         stats["_daze_weapon_lines"] = {line["text"] for line in lines if line["source"].startswith("item:Weapon")}
         group_rows: dict = {}
         uses = self._group_uses(groups_now, hitters, group_rows) if hitters else {}
+        from builder.search import missing8 as dazzle_m8  # (MISSING8 21)
+
+        stats["_dazzle"] = dazzle_m8.dazzle_hits(groups_now, self.main_skill,
+                                                 models.hits_per_second(models.at_main_share(stats)), uses)
         if CRACKLING_PALM in hitters:  # (its bolts at the main skill's Unarmed Melee hits, for every reader of the rows)
             uses[CRACKLING_PALM] = palm[0]
             for row in group_rows.values():
@@ -21564,6 +21577,16 @@ class Conditions:
         burning = ground_ignite(carried, stats)
         if carry_how:
             burning = (burning[0], f"{burning[1]}; {carry_how}")
+        from builder.search import missing8 as cores_m8  # (MISSING8 15: Volatile Dead's cores Ignite, Bitter Dead's Chill)
+
+        core_pieces, stats["_core_chill"] = cores_m8.core_ailments(self.build, stats)
+        if core_pieces:
+            if "_flammability_mod" not in stats:
+                stats["_flammability_mod"] = self.build.call("flammabilityMagnitude") or {}
+            core_up, core_how = ground_ignite(core_pieces, stats)
+            burning = (1 - (1 - burning[0]) * (1 - core_up), "; ".join(filter(None, [
+                burning[1], core_how.replace("Ignited Ground Ignites", "Volatile Dead's cores Ignite")])))
+            carried = [*carried, *core_pieces]
         # (MECH83: the Ignite damage of grounds that name their Fire, Beira's Anguish / Birth of Fury: models.
         # ground_life_ignite_model) (label, share the ground Ignites the boss, its Ignite's DPS, how)
         stats["_ground_life_ignite"] = []

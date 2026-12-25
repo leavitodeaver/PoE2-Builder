@@ -761,3 +761,328 @@ def mark_buildup(level: int, acts: float, gap: float) -> tuple[float, float]:
     leaving him without a Mark for `gap` s."""
     share = min(1.0, max(0.0, 1.0 - max(acts, 0.0) * gap))
     return live_stats.value(MARK_SET, MARK_BUILDUP, 35.0, level) * share, share
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 14. Raise Husk's Poisoned Ground (Grasp of Undeath; U97; an UNDERCOUNT to 0). "Trigger Raise Husk if a Minion is killed this
+# way": in the steady state each cast drains the Husk the cast before it raised (parse8_lines.grasp_mods), so Husks die at your
+# cast rate, and each leaves RaiseHuskTriggeredPoisonCloud: 2 m, 4 s, triggered_poison_cloud_base_chaos_damage_%_of_minion_
+# maximum_life 10. No text of the game says whether that is 10% a second or in all (no description names the stat; poe2db's Raise
+# Husk card, 24 Dec 2026, says Poisoned Ground without a number): in all, over its 4 s, is scored and 10% a second is the row.
+# One cloud counts however many overlap (KeywordPopups Debuff: the same type doesn't stack).
+# - A Husk's Life: PoB's monsterAllyLifeTable at its minion level (poe2db: gem level 20 = minion level 40) x 0.70 (MonsterVarieties
+#   PlayerSummonedHusk LifeMultiplier); your minion Life modifiers aren't read (the lower reading). It dies only when the drain
+#   (100% of your maximum Life) is at least that much; else it stays for the next cast and no cloud comes.
+# - A Husk lives one cast: at 1.25 s an attack and a walk to the boss it seldom hits, so its own hits stay 0 (the lower reading).
+# - The Husk stands beside you, so the boss is in the cloud only when you fight within its 2 m plus his own radius.
+# Caveats checked: the boss's Chaos resistance comes off; packs that walk into the cloud aren't counted (an UNDERCOUNT on maps).
+HUSK_ENTRY = "model-missing8-husk-cloud"
+HUSK_LIFE, HUSK_CLOUD_RADIUS, HUSK_CLOUD_SECONDS, HUSK_CLOUD_PERCENT = 0.70, 2.0, 4.0, 10.0
+
+
+def husk_cloud(life: float, husk: float, casts: float, metres: float, reach: float, resist: float) -> tuple[float, list[dict]]:
+    """(DPS, notes): your maximum `life`, a Husk's Life `husk`, your drains a second `casts`, `metres` from the boss, the cloud's
+    `reach` with his radius, his Chaos `resist` in %."""
+    if husk <= 0 or life <= 0:
+        return 0.0, []
+    percent = live_stats.value("RaiseHuskTriggeredPoisonCloud", "triggered_poison_cloud_base_chaos_damage_%_of_minion_maximum_life",
+                               HUSK_CLOUD_PERCENT)
+    up = min(1.0, max(casts, 0.0) * HUSK_CLOUD_SECONDS)
+    each = husk * percent / 100 * max(0.0, 1 - resist / 100) * up  # (the whole of one cloud)
+    why = ("you don't cast the Spell that drains them" if casts <= 0 else
+           f"a Husk has {husk:,.0f} Life and the drain takes your {life:,.0f}: it lives, so no cloud" if life < husk else
+           f"you fight {metres:g} m from the boss, past the cloud's {reach:.1f} m" if metres > reach else "")
+    dps = 0.0 if why else each / HUSK_CLOUD_SECONDS
+    return dps, [{
+        "label": "Raise Husk: Poisoned Ground when a drained Husk dies*", "value": f"{dps:,.1f} DPS", "entry": HUSK_ENTRY,
+        "confidence": "LOW",
+        "basis": (f"{why}: 0" if why else
+                  f"each cast kills the last Husk ({casts:.2f} a second) and leaves a cloud: {percent:g}% of its {husk:,.0f} Life as "
+                  f"Chaos over {HUSK_CLOUD_SECONDS:g} s, up {up:.0%}, less the boss's {resist:g}% resistance. If the {percent:g}% is a "
+                  f"second (no text says): {each:,.0f} DPS") + ". A Husk's own hits aren't counted: it lives one cast",
+        "play": f"Fight within {reach:.1f} m of the boss so the Husks die beside him"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 15. The cores of Volatile Dead and Bitter Dead on their way (U99; an UNDERCOUNT to 0): "a volatile core that seeks out enemies
+# and Ignites enemies near it" / "bitter cores that seek out enemies and Chill enemies near them": each has a stat set "Core" whose
+# damage is all "as though dealing" (146-218 Fire, 2,404-3,606 Cold at level 20, 1.5 m), so it never Hits. missing2.ZERO_SETS
+# scores the Explosion set, and nothing read the Core.
+# - How long a core flies beside him isn't in the export (no projectile table), so each core is taken to touch him once, as it
+#   explodes on him (the lower reading): Ignited 4 s, Chilled 8 s from then.
+# - The Ignite comes only while the boss holds 50% Flammability (conditions.no_hit_ignite, with the core's own), and only the
+#   strongest Ignite counts (models.ground_life_ignite_model). The Chill needs the game's 30% floor.
+# - Their size: PoB's own hit of the Core set with the boss's resistance taken back out, as PoB sizes an ailment.
+# - Cores a second: the corpses the build has (models.corpse_model's rates, a round behind on build.core_rates); none, none.
+# Packs: a core passes several monsters and leaves each Ignited or Chilled: not counted (an UNDERCOUNT with adds and on maps).
+CORES = {"Volatile Dead": ("Ignite", "Fire", 4.0), "Bitter Dead": ("Chill", "Cold", 8.0)}
+CORE_SET = "Core"
+
+
+def core_rates(mods: Iterable[dict]) -> dict[str, float]:
+    """{skill: cores a second} from models.corpse_model's trigger rates (the last one given counts, as PoB keeps it)."""
+    return {m["skill"]: max(number(m.get("value")), 0.0) for m in mods
+            if m.get("kind") == "SkillData" and m.get("key") == "triggerRate" and m.get("skill") in CORES}
+
+
+def core_touch(name: str, rate: float, damage: float, threshold: float = 0.0) -> tuple[float, str]:
+    """(share of the fight one of `name`'s cores leaves its ailment on the boss before any Flammability gate, how)."""
+    ailment, kind, seconds = CORES[name]
+    if rate <= 0 or damage <= 0:
+        return 0.0, ""
+    size = 100.0 * damage / threshold if threshold > 0 else 0.0
+    if ailment == "Chill" and size < 30.0:
+        return 0.0, (f"{name}'s cores Chill as though dealing {damage:,.0f} {kind}: a {size:.0f}% Chill on this boss, under the game's "
+                     "30% floor: 0")
+    up = min(1.0, rate * seconds)
+    return up, (f"{name}'s cores ({rate:.2f} a second) {ailment} him as though dealing {damage:,.0f} {kind}, {seconds:g} s from the "
+                f"moment each explodes: {up:.0%} of the fight")
+
+
+def core_ailments(build: Any, stats: dict) -> tuple[list, tuple[float, str]]:
+    """(Ignite pieces as conditions.ground_ignite takes them: (label, share, seconds, Fire), (share Chilled, how))."""
+    rates = {n: r for n, r in (getattr(build, "core_rates", None) or {}).items() if number(r) > 0 and n in CORES}
+    pieces, chill = [], (0.0, "")
+    if not rates:
+        return pieces, chill
+    config = build.call("getConfig")["input"]
+    for name, rate in rates.items():
+        group, at = next(((g, i) for g in build.groups() if g.get("enabled", True)
+                          for i, s in enumerate(g.get("skills") or [], 1) if s.get("name") == name), (None, 0))
+        if group is None:
+            continue
+        ailment, kind, seconds = CORES[name]
+        row = next((s for s in build.call("setRates", index=group["index"], active=at).get("sets") or []
+                    if s.get("label") == CORE_SET), {})
+        damage = number(row.get(f"{kind}HitAverage")) / max(1 - number(config.get(f"enemy{kind}Resist")) / 100, 0.05)
+        up, how = core_touch(name, number(rate), damage, number(stats.get("EnemyAilmentThreshold")))
+        if ailment == "Ignite" and up > 0:
+            pieces.append((f"{name}'s cores", up, seconds, damage))
+        elif ailment == "Chill" and how:
+            chill = (up, how)
+    return pieces, chill
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 16. Two supports that step "per 5 Rage" (U98; either way): Prototype Seventeen "20% increased Critical Hit Chance per 5 Rage"
+# (critical_strike_chance_+%_per_5_rage) and Medved's Felling "5% increased Attack Speed per 5 Rage" (support_medveds_felling_
+# attack_speed_+%_per_5_rage, 1.0.0: supported_skill_...). models.rage_fraction already reads every step line of the player's own
+# at the Rage path (E[floor(R / N)]); a support's line sits on the skill, where it isn't seen, so PoB read it at the average Rage,
+# floored. Here the difference, on the main skill it supports. (checked: every "_rage" stat of the overlay's Skills/*.lua that
+# SkillStatMap reads with a div: these two; second source: skills.txt's listing of 27643583.)
+RAGE_STEPS = {
+    "Prototype Seventeen": ("SupportPrototypeSeventeenPlayer", "critical_strike_chance_+%_per_5_rage", 20.0, "CritChance", ()),
+    "Medved's Felling": ("SupportMedvedsFelling", "support_medveds_felling_attack_speed_+%_per_5_rage", 5.0, "Speed", ("Attack",))}
+RAGE_STEP, RAGE_STEP_ENTRY = 5, "model-missing8-rage-step-support"
+
+
+def rage_step_support(name: str, main: str, rage: float, path: dict | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the support `name`'s step line on `main` at the Rage path ({whole Rage: share of the time}) instead of at the
+    average `rage`, floored. Nothing without a path (a steady Rage: PoB's step is right)."""
+    from builder.search import models
+
+    hist = {int(float(k)): number(v) for k, v in (path or {}).items() if number(v) > 0}
+    total = sum(hist.values())
+    if name not in RAGE_STEPS or total <= 0:
+        return [], []
+    stat_set, stat, typed, mod, flags = RAGE_STEPS[name]
+    each = live_stats.value(stat_set, stat, typed)
+    pob = math.floor(max(rage, 0.0) / RAGE_STEP + 0.0001)
+    true = sum(share * (r // RAGE_STEP) for r, share in hist.items()) / total
+    if abs(true - pob) < 1e-6:
+        return [], []
+    return [models.raw_mod(mod, "INC", each * (true - pob), main, tag="RageStepSupport", mod_flags=list(flags))], [{
+        "label": f"{name}: its bonus per {RAGE_STEP} Rage over the Rage you really hold*", "entry": RAGE_STEP_ENTRY,
+        "value": f"{each * true:.1f}% (PoB {each * pob:g}%)", "confidence": "MEDIUM",
+        "basis": (f"your Rage swings around {rage:.1f}: {true:.2f} steps of {RAGE_STEP} on average, where PoB counts the {pob} of the "
+                  "average"),
+        "play": "Keep your Rage up"}]
+
+
+def rage_steps(build: Any, main: Any, rage: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of rage_step_support for each such support in the main skill's group."""
+    path = getattr(build, "rage_path", None)
+    if main is None or not path or not isinstance(path[0], dict):
+        return [], []
+    gems = {x.get("name") for g in build.groups() if g.get("index") == main.group for x in g.get("gems") or [] if x.get("enabled", True)}
+    mods, notes = [], []
+    for name in RAGE_STEPS:
+        if name in gems:
+            more, said = rage_step_support(name, main.name, rage, path[0])
+            mods, notes = mods + more, notes + said
+    return mods, notes
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 17. The "Leave No Trace" coin (1.0.1's new suffix coin of Prospero's Blade): "Skills detonated by Detonators deal 10% more
+# Damage" (an UNDERCOUNT to 0 without the Infiltrator node of that name, whose model reads its own 20% only: preview/
+# infiltrator.leave_no_trace_model). The share of the main skill's damage a Detonator of the build sets off: a grenade set off
+# before its fuse ends (that model's reading), or the part of models.DETONATED_SETS at the build's Detonators' own use rates.
+# With the node too, its Fire area skills count as Detonators and its x1.2 is in the part already.
+DETONATED_LINE = re.compile(r"^Skills detonated by Detonators deal (\d+(?:\.\d+)?)% more Damage$", re.I)
+DETONATED_ENTRY = "model-missing8-detonated-coin"
+
+
+def detonated_part(build: Any, main: Any, stats: dict, node: bool) -> tuple[float, str]:
+    """(the share of `main`'s damage its Detonators set off, how); `node`: Leave No Trace is allocated."""
+    from builder.preview import infiltrator
+    from builder.search import models
+
+    base, extra, parts = infiltrator._detonators(build, main)
+    rate = base + (extra if node else 0.0)
+    how = "; ".join(p for p in parts if node or "by Leave No Trace" not in p) or "no Detonator beside it"
+    if rate <= 0:
+        return 0.0, how
+    if main.name not in models.DETONATED_SETS:
+        if "Grenade" not in (infiltrator._gem(build, main.name).get("skillTypes") or []):
+            return 0.0, f"{main.name} has no part a Detonator sets off"
+        fuse = number(stats.get("DetonationTime")) or number(build.call("stats", fields=["DetonationTime"]).get("DetonationTime"))
+        return min(1.0, rate * fuse), f"{how}: its grenades wait {fuse:.2f} s"
+    plain_labels, label = models.DETONATED_SETS[main.name][:2]
+    share = models.detonated_share(main.name, number(models.at_main_share(stats).get("Speed")), rate)
+    skills = next((g.get("skills") or [] for g in build.groups() if g.get("index") == main.group), [])
+    at = next((n for n, x in enumerate(skills, 1) if x.get("name") == main.name), 1)
+    dps = {x.get("label"): number(x.get("TotalDPS")) for x in build.call("setRates", index=main.group, active=at).get("sets") or []}
+    part = share * dps.get(label, 0.0) * (1 + infiltrator.DETONATED_MORE / 100 if node else 1.0)
+    whole = max((dps.get(k, 0.0) for k in plain_labels), default=0.0) + part
+    return (part / whole if whole > 0 else 0.0), f"{how}: its {label}"
+
+
+def detonated_coin(percent: float, name: str, share: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): `percent` more damage on the `share` of the main skill `name` that Detonators set off."""
+    from builder.search import models
+
+    more = percent * share
+    return ([models.raw_mod("DPS", "MORE", more, name, tag="DetonatedCoin")] if more > 0 else []), [{
+        "label": "Leave No Trace coin: what Detonators set off deals more*", "value": f"{more:.1f}% more", "entry": DETONATED_ENTRY,
+        "confidence": "LOW", "basis": f"{percent:g}% more on the {share:.0%} of {name}'s damage they set off ({how})",
+        "play": f"Keep a Detonator skill going beside {name}"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 18. "Gain Deflection Rating equal to N% of Missing Armour" (Aerisvane's Wings, the row's "Pledge of Absolution"; U120; an
+# UNDERCOUNT to 0). KeywordPopups MissingArmour: "the amount of Armour you have lost due to it being Broken ... While your Armour
+# is Fully Broken, this is equal to the full amount of Armour you would have, if it was Unbroken". So it needs your Armour Broken:
+# the build's own lines do that (parse5_lines.own_break, its self-Break lines and the boss's hits under them). Counted only while
+# Fully Broken (the partial Break while it builds: a row), at the smaller of that model's two shares, its pace for a gain and for
+# a cost. A boss's own skills that Break Armour aren't read (an UNDERCOUNT).
+MISSING_ARMOUR = re.compile(r"^Gain Deflection Rating equal to (\d+(?:\.\d+)?)% of Missing Armour$", re.I)
+MISSING_ARMOUR_ENTRY = "model-missing8-missing-armour"
+
+
+def missing_armour(texts: Iterable[str], armour: float, broken: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): your unbroken `armour`, Fully Broken for the share `broken` of the fight."""
+    from builder.search import models
+
+    percent = sum(float(m.group(1)) for t in texts if (m := MISSING_ARMOUR.match(str(t).strip())))
+    if percent <= 0:
+        return [], []
+    share = min(max(broken, 0.0), 1.0)
+    rating = percent / 100 * max(armour, 0.0) * share
+    climb = percent / 100 * max(armour, 0.0) * (share + (1 - share) / 2 if share > 0 else 0.0)
+    return ([models.raw_mod("DeflectionRating", "BASE", rating, tag="MissingArmour")] if rating > 0 else []), [{
+        "label": "Deflection Rating from your Missing Armour*", "value": f"+{rating:,.0f}", "entry": MISSING_ARMOUR_ENTRY,
+        "confidence": "MEDIUM",
+        "basis": (f"{percent:g}% of your {max(armour, 0.0):,.0f} Armour while it is Fully Broken, {share:.0%} of the fight ({how}); with the "
+                  f"part Broken on the way there too: +{climb:,.0f}" if share > 0 else f"nothing Breaks your Armour ({how}): 0"),
+        "play": "It works while your own Armour is Broken"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 19. Despoliation (U113; an UNDERCOUNT): "Fissures created by Empowered Attacks create Jagged Ground with a radius of 2 metres at
+# the end of the Fissures". Assumptions.jagged_ground_share read the main skill's own Jagged Ground without it. One patch for each
+# Empowered use of a main skill that makes Fissures (several Fissures a use: the lower reading), 4 s each with the build's Jagged
+# Ground Duration, less the boss walking out (conditions.ground_stay). "at the end" may be the end of its time or of its length:
+# both give one patch a use; that it lies at the boss is taken as for every Jagged Ground source (LOW).
+# (checked: the fissure stats of 27643583's skills.txt listing: these four are the player's own Attacks that make them; the
+# support-made craters are Triggered, so no Empowered use of yours; second source: PoB's gem tags.)
+DESPOLIATION = re.compile(r"^Fissures created by Empowered Attacks create Jagged Ground with a radius of (\d+(?:\.\d+)?) metres?"
+                          r" at the end of the Fissures$", re.I)
+FISSURE_MAINS = ("Volcanic Fissure", "Molten Crash", "Fury of the Mountain", "Forge Hammer")
+
+
+def despoliation(main: str | None, texts: Iterable[str], empowered: float, stats: dict) -> tuple[float, str]:
+    """(share of the fight the boss stands in a patch from Despoliation, how): `empowered` Empowered uses a second."""
+    from builder.search import conditions
+
+    texts = [str(t).strip() for t in texts]
+    radius = max((float(m.group(1)) for t in texts if (m := DESPOLIATION.match(t))), default=0.0)
+    if radius <= 0 or main not in FISSURE_MAINS:
+        return 0.0, ""
+    if empowered <= 0:
+        return 0.0, f"Despoliation: none of {main}'s uses is Empowered"
+    inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+              for t in texts if (m := conditions.JAGGED_DURATION_LINE.search(t)))
+    seconds = conditions.JAGGED_GROUND_SECONDS * max(0.0, 1 + inc / 100)
+    up = min(1.0, empowered * seconds) * conditions.ground_stay(stats, radius, seconds, empowered)[0]
+    return up, f"Despoliation: a {radius:g} m patch from each Empowered {main} ({empowered:.2f} a second, {seconds:g} s): {up:.0%}"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 20. Spring Forest (U114; an UNDERCOUNT): "Overgrow allied Plants in your Presence when you use a Flask". Every Plant standing
+# when you drink is Overgrown from then on: with a drink every T s and Plants that last D s, a Plant is Overgrown for D / 2T of its
+# time (D <= T), else 1 - T / 2D. The drinks are the build's own flask uses (passive_models.flask_uses). 0 when he stands outside
+# your Presence. It joins models.overgrown_parts beside Toxic Bloom, as one more independent source.
+SPRING_FOREST = re.compile(r"^Overgrow allied Plants in your Presence when you use a Flask$", re.I)
+
+
+def flask_overgrow_share(uses: float, seconds: float) -> float:
+    """The share of a Plant's time after the first drink it stands through."""
+    if uses <= 0 or seconds <= 0:
+        return 0.0
+    reach = uses * seconds
+    return reach / 2 if reach <= 1 else 1 - 1 / (2 * reach)
+
+
+def flask_overgrow(build: Any, bloom: tuple) -> tuple:
+    """Assumptions' build.bloom_overgrow with Spring Forest's share joined: (share, how, what)."""
+    from builder.search import passive_models
+
+    if not any(SPRING_FOREST.match(str(e["text"]).strip()) for e in build.call("sourceLines")["lines"]):
+        return bloom
+    read = build.call("stats", fields=["Duration", "PresenceRadius"])
+    metres = number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+    if metres > number(read.get("PresenceRadius")) / 10:
+        return bloom
+    uses = sum(max(number(u), 0.0) for u, _ in passive_models.flask_uses(build).values())
+    share = flask_overgrow_share(uses, number(read.get("Duration")))
+    if share <= 0:
+        return bloom
+    said = f"Spring Forest: {uses:.3f} Flask uses a second over Plants that last {number(read.get('Duration')):.3g} s: {share:.0%}"
+    old = number(bloom[0]) if bloom else 0.0
+    return 1 - (1 - old) * (1 - share), "; ".join(filter(None, [f"Toxic Bloom {old:.0%}, {bloom[1]}" if old > 0 else "", said])), \
+        "Overgrown where they stand"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 21. Dazzle eats the boss's Daze (found reading real_gaps.tsv's named wordings; an OVERCOUNT): "Dazed Enemies cannot Evade Hits
+# from Supported Skills. Supported Skills Consume Daze on Hit" (consume_enemy_daze_to_always_hit, SupportDazzlePlayer, 27643583;
+# it also carries cannot_daze). The search offers it: live.json calls it "live (inferred)", from its support weight alone. Whether
+# players can get it is UNVERIFIED and doubtful: its SkillGems row has no CraftingTypes, no CraftingLevel and Tier 0, as the
+# removed Overextend's, and poe2db's page (24 Dec 2026) shows no tier and no source, where Ancestral Call II's shows both.
+# conditions' Dazed box kept the Daze of the build's other sources up as if nothing took it. Now each hit of a skill Dazzle supports
+# takes the Daze off, the boss is immune to it for 1 s (KeywordPopups Consume, models.CONSUME_IMMUNE), and it waits for the next
+# source. Not counted: that such a hit can't be Evaded (an UNDERCOUNT: the boss's own chance to evade a hit).
+DAZZLE = "Dazzle"
+
+
+def dazzle_hits(groups: Iterable[dict], main: str | None, hits: float, uses: dict[str, float]) -> float:
+    """Hits a second that Consume the boss's Daze: the main skill's `hits`, and the other skills' `uses`, where Dazzle supports."""
+    total = 0.0
+    for g in groups:
+        names = [x.get("name") for x in g.get("gems") or [] if x.get("enabled", True)]
+        if g.get("enabled", True) and DAZZLE in names:
+            total += hits if main in names else sum(max(number(uses.get(n)), 0.0) for n in names)
+    return total
+
+
+def daze_left(made: float, eaten: float, duration: float) -> float:
+    """The most of the fight the boss is Dazed: `made` Dazes a second, `eaten` consuming hits a second."""
+    from builder.search import models
+
+    if eaten <= 0:
+        return 1.0
+    if made <= 0:
+        return 0.0
+    on = min(1 / eaten, duration)
+    return on / (on + models.CONSUME_IMMUNE + 1 / made)

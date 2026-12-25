@@ -3630,6 +3630,12 @@ NOT_MODELED_YET = {
 # Every Meta gem the game files mark live (data/game-*/live.json) is in exactly one of META_GEMS, NO_ENERGY_ON_A_BOSS,
 # NOT_MODELED_YET, OTHER_METAS or DEPRECATED (tests/test_models.py), so none is dropped silently.
 OTHER_METAS = {
+    # (MISSING8 U102) Whether players can get it now is open: its SkillGems row in 27643583 has no CraftingTypes and no
+    # CraftingLevel, as the removed Cast on Melee Kill's (Cast on Critical: 14), and no item or passive grants it, so
+    # liveness calls it "unresolved" (PoB's export still carries it); poe2db (24 Dec 2026) shows its card, no drop source and
+    # no deprecated mark. Its text decides its worth in a fight either way.
+    "Cast on Death": "casts its socketed Spells only when you die, so it adds nothing to a fight you live through (no source for "
+                     "it is known in 1.0.1: UNVERIFIED)",
     # (META1) moved from NOT_MODELED_YET: the search's Weaver round (gems.Gems.weaver_round) + its cost (bridge)
     "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of the SUM of their base "
                      "costs a use (bridge installWeaverTrapCost / weaverSumCosts; UNVERIFIED, weaver_cost_notes); PoB prices each socketed trap at its throw rate with the hidden support's "
@@ -15652,7 +15658,8 @@ def overgrown_parts(skills: list[Skill], groups: dict, texts: list[str] = (),
     storm_up = 0.0
     if rules10.on() and bloom and number(bloom[0]) > 0:
         up = min(1.0, number(bloom[0]))
-        parts.append(f"made inside Toxic Bloom {up:.0%} ({bloom[1]}; 1.0.0 line 901)")
+        parts.append(f"made inside Toxic Bloom {up:.0%} ({bloom[1]}; 1.0.0 line 901)" if len(bloom) < 3 else
+                     f"{bloom[2]} {up:.0%} ({bloom[1]})")  # (MISSING8 20: with Spring Forest's Flask uses)
     for storm in sorted({s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}):
         row = groups.get(storm) or {}
         press = row.get("_press")
@@ -27716,7 +27723,8 @@ def ground_life_ignite_model(found: list | None, fire_resist: float, own_ignite:
         stronger_off *= 1 - share
         added += gain
         notes.append({
-            "label": f"{label}: its Ignited Ground Ignites the boss*", "value": f"+{gain:,.1f} DPS",
+            "label": (f"{label} Ignite the boss*" if label.endswith("cores") else  # (MISSING8 15)
+                      f"{label}: its Ignited Ground Ignites the boss*"), "value": f"+{gain:,.1f} DPS",
             "confidence": "LOW",
             "basis": (f"{how}. Its Ignite: {base:,.1f} a second "
                       f"(20% of the Fire it Ignites as though dealing; your Ignite modifiers not applied, UNVERIFIED) "

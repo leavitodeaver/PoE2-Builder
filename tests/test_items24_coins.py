@@ -9,7 +9,12 @@ from builder.search import coins
 
 def test_the_pool_is_the_rollable_coin_mods():
     pool = coins.pool()
-    assert coins.counts() == {"Prefix": 142, "Suffix": 179}
+    # (MISSING8) per data set: 1.0.1 (27643583) made six more suffixes roll, builder/live_build.py's changes
+    six = {"AssassinCoinLeaveNoTrace1", "AssassinCoinMaligarosPerfection1", "AssassinCoinPerfectCrime1",
+           "AssassinCoinPyromanticPact1", "AssassinCoinWarcallersBellow2", "AssassinCoinIzarosPrototype1"}
+    new = six & {m["id"] for m in pool}
+    assert new in (set(), six)
+    assert coins.counts() == {"Prefix": 142, "Suffix": 179 + len(new)}
     assert len(coins._data()["unrollable"]) == 32 and "AssassinCoinBeidatsGaze1" in coins._data()["unrollable"]
     by_id = {m["id"]: m for m in pool}
     assert by_id["AssassinCoinGatheringWinds1"]["lines"] == ["Gain 1 Tailwind when you enter Stealth"]

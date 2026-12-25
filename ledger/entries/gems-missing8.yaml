@@ -188,3 +188,106 @@
     MISSING8 (MISSING_LIST C5, an UNDERCOUNT). 25-35% increased by level, for the share of the fight the boss is Marked.
   sources: ["builder/search/missing8.py section 13", "game 27643583 AssassinsMarkPlayer"]
   status: proposed
+
+- id: model-missing8-husk-cloud
+  title: "Raise Husk: Poisoned Ground when a drained Husk dies"
+  kind: model
+  model: husk_cloud
+  match: '^$'
+  stats: ["triggered_poison_cloud_base_chaos_damage_%_of_minion_maximum_life"]
+  skill: [Raise Husk]
+  confidence: LOW (whether its 10% is in all or a second is stated nowhere)
+  notes: >-
+    MISSING8 (MISSING_LIST U97, an UNDERCOUNT to 0). Each cast kills the last Husk: 10% of its Life as Chaos over 4 s, one cloud.
+    Its own hits stay 0: it lives one cast.
+  sources: ["builder/search/missing8.py section 14", "game 27643583 RaiseHuskTriggeredPoisonCloud", "poe2db Raise Husk, 24 Dec 2026"]
+  status: proposed
+
+- id: model-missing8-cores
+  title: "Volatile Dead's cores Ignite and Bitter Dead's Chill the boss"
+  kind: model
+  model: core_ailments
+  match: '^$'
+  stats: ["spell_minimum_base_fire_damage", "spell_minimum_base_cold_damage"]
+  skill: [Volatile Dead, Bitter Dead]
+  confidence: MEDIUM-LOW (each core taken to touch him once)
+  notes: >-
+    MISSING8 (MISSING_LIST U99, an UNDERCOUNT to 0). One touch a core: 4 s Ignited (behind the 50% Flammability gate), 8 s Chilled
+    (over the 30% floor), at the corpses the build has.
+  sources: ["builder/search/missing8.py section 15", "game 27643583 VolatileDeadIgniteAuraPlayer, BitterDeadChillAuraPlayer"]
+  status: proposed
+
+- id: model-missing8-rage-step-support
+  title: "Prototype Seventeen and Medved's Felling: per 5 Rage, over the Rage you hold"
+  kind: model
+  model: rage_step_support
+  match: '^$'
+  stats: ["critical_strike_chance_+%_per_5_rage", "support_medveds_felling_attack_speed_+%_per_5_rage"]
+  skill: [Prototype Seventeen, Medved's Felling]
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (MISSING_LIST U98, either way). The average of the whole steps over the Rage path, not the step at the average Rage.
+  sources: ["builder/search/missing8.py section 16", "RESEARCH90 R90-2"]
+  status: proposed
+
+- id: model-missing8-detonated-coin
+  title: "Leave No Trace coin: more damage from what Detonators set off"
+  kind: model
+  model: detonated_coin
+  match: '^$'
+  confidence: LOW (as the node's model)
+  notes: >-
+    MISSING8 (1.0.1's new coin, an UNDERCOUNT to 0). Its percent on the share of the main skill's damage the build's Detonators set
+    off; a grenade counts when set off before its fuse ends.
+  sources: ["builder/search/missing8.py section 17", "game 27643583 AssassinCoinLeaveNoTrace1"]
+  status: proposed
+
+- id: model-missing8-missing-armour
+  title: "Deflection Rating equal to N% of Missing Armour"
+  kind: model
+  model: missing_armour
+  match: '^Gain Deflection Rating equal to \d+(?:\.\d+)?% of Missing Armour$'
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (MISSING_LIST U120, an UNDERCOUNT to 0). Your whole Armour as Deflection Rating while it is Fully Broken, at the share of
+    the fight the self-Break lines give.
+  sources: ["builder/search/missing8.py section 18", "KeywordPopups MissingArmour, game 27643583"]
+  status: proposed
+
+- id: model-missing8-despoliation
+  title: "Despoliation: Empowered Fissures leave Jagged Ground"
+  kind: model
+  model: despoliation
+  match: '^Fissures created by Empowered Attacks create Jagged Ground with a radius of \d+(?:\.\d+)? metres? at the end of the Fissures$'
+  confidence: LOW (that a patch lies at the boss)
+  notes: >-
+    MISSING8 (MISSING_LIST U113, an UNDERCOUNT). One patch for each Empowered use of a main skill that makes Fissures, 4 s, read by
+    every line that needs Jagged Ground.
+  sources: ["builder/search/missing8.py section 19", "game 27643583 PassiveSkills fissure18"]
+  status: proposed
+
+- id: model-missing8-spring-forest
+  title: "Spring Forest: a Flask use Overgrows your Plants"
+  kind: model
+  model: flask_overgrow
+  match: '^Overgrow allied Plants in your Presence when you use a Flask$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING8 (MISSING_LIST U114, an UNDERCOUNT). The share of a Plant's time after the first drink it stands through, at the build's
+    own Flask uses.
+  sources: ["builder/search/missing8.py section 20", "game 27643583 PassiveSkills flasks7"]
+  status: proposed
+
+- id: model-missing8-dazzle
+  title: "Dazzle: its hits Consume the boss's Daze"
+  kind: model
+  model: daze_left
+  match: '^$'
+  stats: ["consume_enemy_daze_to_always_hit"]
+  skill: [Dazzle]
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (an OVERCOUNT). A hit of a skill it supports takes the Daze off and leaves him immune to it for 1 s. That such a hit
+    can't be Evaded isn't counted. Whether players can get Dazzle is UNVERIFIED: no crafting tier, no source on poe2db.
+  sources: ["builder/search/missing8.py section 21", "game 27643583 SupportDazzlePlayer"]
+  status: proposed

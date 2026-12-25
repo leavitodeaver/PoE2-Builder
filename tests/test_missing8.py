@@ -368,3 +368,124 @@ def test_assassins_mark_buildup_falls_with_its_activations():
 def test_the_sprint_row_has_block():
     gains, _ = models.sprint_line_values(["100% increased Block chance while Sprinting"], 1.5, 0.1, 0.1, {})
     assert gains and gains[0].startswith("100% increased Block chance")
+
+
+# --- U97: Raise Husk's Poisoned Ground -------------------------------------------------------------------------------
+def test_a_drained_husk_leaves_one_cloud():
+    dps, notes = m8.husk_cloud(2000.0, 1000.0, 2.0, 1.0, 3.0, 0.0)
+    assert dps == pytest.approx(1000.0 * 0.10 / 4)  # (10% of its Life over 4 s; two casts a second don't stack it)
+    assert "100 DPS" in notes[0]["basis"]  # (the row: 10% a second)
+    assert m8.husk_cloud(2000.0, 1000.0, 0.125, 1.0, 3.0, 50.0)[0] == pytest.approx(25.0 / 4)  # (up half the time, half resisted)
+
+
+def test_no_cloud_where_the_husk_lives_or_the_boss_is_far():
+    assert m8.husk_cloud(900.0, 1000.0, 2.0, 1.0, 3.0, 0.0)[0] == 0
+    assert m8.husk_cloud(2000.0, 1000.0, 2.0, 6.0, 3.0, 0.0)[0] == 0
+    assert m8.husk_cloud(2000.0, 1000.0, 0.0, 1.0, 3.0, 0.0)[0] == 0
+
+
+# --- U99: the cores of Volatile Dead and Bitter Dead -------------------------------------------------------------------
+def test_cores_ignite_and_chill_from_the_corpses_there_are():
+    assert m8.core_rates([*models.trigger_rate("Volatile Dead", 0.1), *models.trigger_rate("Unearth", 1.0)]) == {"Volatile Dead": 0.1}
+    assert m8.core_touch("Volatile Dead", 0.1, 500.0)[0] == pytest.approx(0.4)
+    assert m8.core_touch("Bitter Dead", 0.1, 4000.0, 10000.0)[0] == pytest.approx(0.8)
+    assert m8.core_touch("Bitter Dead", 0.1, 2000.0, 10000.0)[0] == 0  # (20%: under the 30% floor)
+    assert m8.core_touch("Volatile Dead", 0.0, 500.0)[0] == 0
+
+
+def test_core_ailments_reads_the_core_set():
+    sets = {"sets": [{"label": "Explosion", "FireHitAverage": 9.0}, {"label": "Core", "FireHitAverage": 300.0}]}
+    build = SimpleNamespace(core_rates={"Volatile Dead": 0.5}, groups=lambda: [{"index": 3, "skills": [{"name": "Volatile Dead"}]}],
+                            call=lambda name, **_: sets if name == "setRates" else {"input": {"enemyFireResist": 40}})
+    pieces, chill = m8.core_ailments(build, {"EnemyAilmentThreshold": 10000.0})
+    assert pieces == [("Volatile Dead's cores", 1.0, 4.0, pytest.approx(500.0))] and chill[0] == 0
+    build.core_rates = {}
+    assert m8.core_ailments(build, {}) == ([], (0.0, ""))
+
+
+def test_a_cores_chill_counts_for_the_chilled_boss():
+    from builder.search import conditions
+
+    base = conditions.chilled_share({})
+    assert base == 0 and conditions.chilled_share({"_core_chill": (0.8, "")}) == pytest.approx(0.8)
+
+
+# --- U98: supports that step per 5 Rage ----------------------------------------------------------------------------------
+def test_a_support_steps_over_the_rage_path():
+    mods, notes = m8.rage_step_support("Prototype Seventeen", "Rapid Shot", 7.5, {3: 0.5, 12: 0.5})
+    assert mods == [] and notes == []  # (0 and 2 steps half the time each: 1 on average, as PoB's floor(7.5 / 5))
+    mods, _ = m8.rage_step_support("Prototype Seventeen", "Rapid Shot", 9.0, {4: 0.5, 14: 0.5})
+    assert mods == []
+    mods, _ = m8.rage_step_support("Medved's Felling", "Boneshatter", 9.5, {4: 0.25, 5: 0.25, 14: 0.5})
+    assert mods[0]["value"] == pytest.approx(5 * 0.25) and mods[0]["name"] == "Speed"  # (1.25 steps, PoB 1)
+    assert m8.rage_step_support("Medved's Felling", "Boneshatter", 9.5, None) == ([], [])
+
+
+# --- U102: Cast on Death -------------------------------------------------------------------------------------------------
+def test_cast_on_death_says_why_it_counts_nothing():
+    modeled, why = models.meta_handling("Cast on Death")
+    assert not modeled and "when you die" in why
+
+
+# --- the Leave No Trace coin --------------------------------------------------------------------------------------------
+def test_the_detonator_coin_counts_on_what_detonators_set_off(monkeypatch):
+    from builder.preview import infiltrator
+
+    assert m8.DETONATED_LINE.match("Skills detonated by Detonators deal 10% more Damage")
+    monkeypatch.setattr(infiltrator, "_detonators", lambda *_: (0.25, 0.5, ["Fire Bolt 0.25/s (a Detonator)",
+                                                                             "Fireball 0.50/s (a Detonator by Leave No Trace)"]))
+    monkeypatch.setattr(infiltrator, "_gem", lambda *_: {"skillTypes": ["Grenade"]})
+    grenade = SimpleNamespace(name="Explosive Grenade", group=1)
+    share, how = m8.detonated_part(None, grenade, {"DetonationTime": 2.0}, False)
+    assert share == pytest.approx(0.5) and "Fireball" not in how
+    assert m8.detonated_part(None, grenade, {"DetonationTime": 2.0}, True)[0] == 1.0  # (the node makes Fireball one)
+    mods, _ = m8.detonated_coin(10.0, "Explosive Grenade", share, how)
+    assert mods[0]["value"] == pytest.approx(5.0)
+    assert m8.detonated_coin(10.0, "Spark", 0.0, "")[0] == []
+
+
+# --- U120: Deflection from Missing Armour ----------------------------------------------------------------------------------
+def test_missing_armour_gives_deflection_while_fully_broken():
+    line = ["Gain Deflection Rating equal to 100% of Missing Armour"]
+    mods, notes = m8.missing_armour(line, 8000.0, 0.25, "x")
+    assert mods[0]["value"] == pytest.approx(2000.0) and "+5,000" in notes[0]["basis"]
+    assert m8.missing_armour(line, 8000.0, 0.0, "x")[0] == [] and m8.missing_armour([], 8000.0, 1.0, "x") == ([], [])
+
+
+# --- U113: Despoliation ----------------------------------------------------------------------------------------------------
+def test_empowered_fissures_leave_jagged_ground():
+    line = ["Fissures created by Empowered Attacks create Jagged Ground with a radius of 2 metres at the end of the Fissures"]
+    up, how = m8.despoliation("Volcanic Fissure", line, 0.125, {})
+    assert 0 < up <= 0.5 and "Despoliation" in how  # (one 4 s patch every 8 s, less his walking out)
+    assert m8.despoliation("Volcanic Fissure", line, 0.0, {})[0] == 0
+    assert m8.despoliation("Earthquake", line, 1.0, {}) == (0.0, "") and m8.despoliation("Volcanic Fissure", [], 1.0, {}) == (0.0, "")
+
+
+# --- U114: Spring Forest ---------------------------------------------------------------------------------------------------
+def test_a_flask_overgrows_the_plants_that_stand():
+    assert m8.flask_overgrow_share(0.1, 5.0) == pytest.approx(0.25)
+    assert m8.flask_overgrow_share(0.5, 8.0) == pytest.approx(1 - 1 / 8)
+    assert m8.flask_overgrow_share(0.0, 8.0) == 0 and m8.flask_overgrow_share(1.0, 0.0) == 0
+    share, parts, _ = models.overgrown_share([], {}, [], (0.25, "drinks", "Overgrown where they stand"))
+    assert share in (0.0, pytest.approx(0.25)) and (not parts or "drinks" in parts[0])  # (0 under the 0.5 rules)
+
+
+# --- Dazzle eats the boss's Daze -----------------------------------------------------------------------------------------
+def test_dazzle_takes_the_daze_off():
+    groups = [{"index": 1, "gems": [{"name": "Ice Strike"}, {"name": "Dazzle"}]}, {"index": 2, "gems": [{"name": "Wind Blast"}]}]
+    assert m8.dazzle_hits(groups, "Ice Strike", 4.0, {"Wind Blast": 0.5}) == 4.0
+    assert m8.dazzle_hits(groups[1:], "Ice Strike", 4.0, {"Wind Blast": 0.5}) == 0
+    assert m8.dazzle_hits(groups, "Wind Blast", 0.5, {"Ice Strike": 3.0}) == 3.0
+    assert m8.daze_left(1.0, 4.0, 8.0) == pytest.approx(0.25 / 2.25)  # (0.25 s on, 1 s immune, 1 s to the next Daze)
+    assert m8.daze_left(1.0, 0.0, 8.0) == 1.0 and m8.daze_left(0.0, 4.0, 8.0) == 0
+
+
+def test_the_dazed_box_reads_dazzle():
+    from builder.search import conditions
+
+    stats = {"_daze_others": [{"name": "Wind Blast", "uses": 1.0, "types": ["Attack"]}], "_daze": {}, "_main_types": set()}
+    line = ["100% chance to Daze on Hit"]
+    before = conditions._dazed(line, dict(stats))
+    after = conditions._dazed(line, {**stats, "_dazzle": 4.0})
+    if before[0]:  # (the line's wording is the box's own to read)
+        assert "Dazzle" in after[1] and "Dazzle" not in before[1]
