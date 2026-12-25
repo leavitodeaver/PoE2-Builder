@@ -9,7 +9,8 @@ import copy
 import math
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from builder import clock
@@ -496,6 +497,20 @@ def quiet_build(build: Any, action: Callable[[], Any]) -> None:
             build.report = saved[0]
         if hasattr(build, "stop_at"):
             build.stop_at = saved[1]
+
+
+@contextmanager
+def unstopped(build: Any) -> Iterator[None]:
+    """(SEARCHB51, A67-586 / A67-587) The build's hard stop held off while a piece of work of known size ends: one set of supports put in and
+    settled, the open passive points spent. Its report stays: THE USER's Stop still ends it."""
+    armed = getattr(build, "stop_at", None)
+    if armed is not None:
+        build.stop_at = None
+    try:
+        yield
+    finally:
+        if armed is not None:
+            build.stop_at = armed
 
 
 def _after_item_trials(build: Any, before: tuple[float, dict], snap: dict | None) -> None:

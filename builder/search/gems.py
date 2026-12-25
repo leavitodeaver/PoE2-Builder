@@ -2023,11 +2023,14 @@ class Gems:
                         self.checkpoint()
         return improved
 
-    def first_fill(self, deadline: float) -> bool:
+    def first_fill(self, deadline: float, sure: int = 0) -> bool:
         """(SEARCHB49, FIRST_FILL's note) The main group's open sockets filled from one what-if ranking of the supports that
         cost nothing: the best of each family that raises the score, all at once, kept when the settled build scores higher;
         else the best two, else the best one. A whole ranking is the next rounds' shortlist; one the time cuts has had the
-        likeliest supports first (coarse_fill.quick_prior). True if one set stayed."""
+        likeliest supports first (coarse_fill.quick_prior). True if one set stayed.
+        (SEARCHB51, A67-586) `sure`: so many of the sets (the whole one, the best two, the best one) are put in and settled whatever
+        the time, for a skill that holds no support at all: the window used to throw the first set away while it settled. A set of
+        supports whose damage a model counts (missing6.own_damage) is ranked by that damage, as supports_round does (U181)."""
         from builder.search import coarse_fill
 
         build, started = getattr(self, "build", None), clock.now()
@@ -2035,7 +2038,7 @@ class Gems:
             return False  # (a stand-in build without them: as before)
         groups = build.groups()
         group = self.supports_group(groups, False, None)
-        if group is None or not group["enabled"] or started > deadline:
+        if group is None or not group["enabled"] or (started > deadline and not sure):
             return False
         index = group["index"]
         names, first, open_ = self.socket_use(group, False)
@@ -2051,8 +2054,10 @@ class Gems:
             while len(scored) < len(options) and (
                     not scored or clock.now() - started < FIRST_FILL_RANKING * (deadline - started)):
                 piece = options[len(scored):len(scored) + FIRST_FILL_PIECE]
-                found = build.gem_deltas([{"group": index, "slot": len(names) + 1, "gem": c} for c in piece])
-                scored += [(s, c) for (s, _), c in zip(found, piece)]
+                cases = [{"group": index, "slot": len(names) + 1, "gem": c} for c in piece]
+                rises = self.own_rises(group, cases)
+                scored += [(s, c) for (s, _), c in zip(build.gem_deltas(cases), piece)] if rises is None else [
+                    (build.score + rise, c) for rise, c in zip(rises, piece)]
         finally:
             build._gem_trial = held
         ranked = sorted(scored, key=lambda x: -x[0])
@@ -2067,16 +2072,17 @@ class Gems:
                 picks.append(name)
                 taken |= self.families(name)
         before = build.score
-        for size in dict.fromkeys(n for n in (len(picks), 2, 1) if n <= len(picks)):
-            if not size or clock.now() > deadline:
+        for tried, size in enumerate(dict.fromkeys(n for n in (len(picks), 2, 1) if n <= len(picks))):
+            if not size or (tried >= sure and clock.now() > deadline):
                 break
-            snap = build.snapshot()
-            self.commit(index, names + picks[:size], group)
-            if build.score > before + EPSILON and not build.worse(before):
-                if self.checkpoint is not None:
-                    self.checkpoint()
-                return True
-            self.take_back(index, names, group, before, snap)
+            with state.unstopped(build) if tried < sure else contextlib.nullcontext():
+                snap = build.snapshot()
+                self.commit(index, names + picks[:size], group)
+                if build.score > before + EPSILON and not build.worse(before):
+                    if self.checkpoint is not None:
+                        self.checkpoint()
+                    return True
+                self.take_back(index, names, group, before, snap)
         return False
 
     def cost_swap(self, deadline: float) -> bool:

@@ -251,12 +251,14 @@ def test_open_main_sockets_get_their_first_fill_whatever_the_time(monkeypatch, o
     monkeypatch.setattr(inner, "BARE_SUPPORTS", on)
     monkeypatch.setattr(inner, "kept_stop", lambda s, end, phase, fn, *args: (fn(*args), False))
 
-    def first_fill(end):
+    def first_fill(end, sure=0):  # (a skill that holds a support: no sure set, tests/test_searchb51_bare_open.py)
+        assert sure == 0
         calls.append(end - clock.now())
         left[0] = 0
         return True
 
-    gems = SimpleNamespace(supports_group=lambda groups, meta: {"index": 1, "enabled": True, "gems": []},
+    skill = {"index": 1, "enabled": True, "gems": [{"name": "Ice Shot"}, {"name": "Scattershot", "support": True}]}
+    gems = SimpleNamespace(supports_group=lambda groups, meta: skill,
                            socket_use=lambda group, meta: ([], 0, left[0]), first_fill=first_fill)
     search = SimpleNamespace(gems=gems, build=SimpleNamespace(groups=list, score=1.0))
     assert inner.bare_supports_round(search, trace) is bool(asked)

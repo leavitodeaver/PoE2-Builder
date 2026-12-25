@@ -89,7 +89,7 @@ from builder.search.objective import (
 )
 from builder.search.skeletons import NoMainSkill, Skeleton, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
-from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, note_settle, note_trial, quiet_build, settle_price, trial_price, tries_end
+from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, note_settle, note_trial, quiet_build, settle_price, trial_price, tries_end, unstopped
 from builder.search.tree import Tree
 from builder.search import tree as tree_module  # (SEARCHB35: MANA_FIRST_REJUDGE)
 from builder.search.usage import ANCESTRAL_BOND, Usage
@@ -11281,6 +11281,7 @@ def last_look_step(search: "Search", half: str, hard: "FinalizeClock", owe: floa
     snap, cut = build.snapshot(), False
     try:
         if half == "supports":
+            bare_supports_round(search, trace, last=True)  # (SEARCHB51, A67-586: a skill still without one)
             _, cut = kept_stop(search, end + LIGHT_GRACE, "last look: supports", last_look.main_supports, search, end)
             text = last_look.told_supports(getattr(search, "last_look_supports", None))
         else:
@@ -11303,24 +11304,37 @@ BARE_SUPPORTS = os.environ.get("POE2_SEARCH_BARE_SUPPORTS", "1") != "0"
 BARE_SUPPORT_SECONDS = 20.0  # (LOW, a time budget: a ranking of 48 supports takes 1 to 5 s, a set put in and settled 3 to 8 s)
 
 
-def bare_supports_round(search: "Search", trace: list) -> bool:
-    """(BARE_SUPPORTS' note) True if a set of supports stayed."""
-    gems = search.gems
+def bare_supports_round(search: "Search", trace: list, last: bool = False, swept: bool = False) -> bool:
+    """(BARE_SUPPORTS' note) True if a set of supports stayed.
+
+    (SEARCHB51, A67-586) A skill that holds NO support: its first set is put in and settled whatever the time (in POE2T37644 the window's
+    stop threw it away while it settled, and the skill went out with five open sockets), and at the last look (`last`) all three sizes
+    are. So it goes out without a support where no free support's what-if gains (of those it had time to rank, the likeliest first), or
+    where the best set, the best two and the best one were each put in and read lower. `last`, `swept` (the support sweep ran to its end): for such a skill alone."""
+    gems, build = search.gems, search.build
     if not BARE_SUPPORTS:
         return False
     try:
-        group = gems.supports_group(search.build.groups(), False)
+        group = gems.supports_group(build.groups(), False)
         if group is None or not group["enabled"] or gems.socket_use(group, False)[2] <= 0:
             return False
+        bare = not any(g.get("support") for g in group["gems"])
     except (AttributeError, KeyError, TypeError):  # (a stand-in search without groups)
+        return False
+    if (last or swept) and not bare:
         return False
     started = clock.now()
     end = started + BARE_SUPPORT_SECONDS
-    gained, cut = kept_stop(search, end + LEFTOVER_GRACE, "bare supports", gems.first_fill, end)
-    group = gems.supports_group(search.build.groups(), False)
+    if bare:
+        with unstopped(build):
+            gained, cut = search.step("bare supports", gems.first_fill, end, 3 if last else 1), False
+    else:
+        gained, cut = kept_stop(search, end + LEFTOVER_GRACE, "bare supports", gems.first_fill, end)
+    group = gems.supports_group(build.groups(), False)
     left = gems.socket_use(group, False)[2] if group is not None else 0
-    trace.append([f"bare supports (the main skill, {left} socket(s) still open, {clock.now() - started:.0f} s"
-                  + (", cut at its window)" if cut else ")"), round(search.build.score, 4)])
+    names = [g["name"] for g in (group or {}).get("gems") or [] if not g.get("support")]
+    trace.append([f"bare supports ({names[0] if names else 'the main skill'}, {left} socket(s) still open, {clock.now() - started:.0f} s"
+                  + (", cut at its window)" if cut else ")"), round(build.score, 4)])
     return bool(gained)
 
 
@@ -11614,8 +11628,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 build.restore(before)  # (the snapshot carries the search's scoring state: Build.snapshot_state)
                 trace.append(["supports restored", round(before["score"], 4)])
             trace.append(["supports", round(build.score, 4)])
-        if not swept:
-            bare_supports_round(search, trace)
+        bare_supports_round(search, trace, swept=swept)
         search.run(deadline, escalate=False, feasible_first=True)
         coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (SEARCHB34)
         trace.append(["polish", round(build.score, 4)])
