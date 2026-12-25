@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
-from builder.search import squire, squire_use  # (SQUIRE2: a companion's own rotation; MISSING12: what it needs)
+from builder.search import squire  # (SQUIRE2: a companion's own rotation)
 from builder.search import missing4  # (MISSING4: Pinned, Armour Breaker's 1.0 quality)
 from builder.search import missing10  # (MISSING10: Encroaching Ground's growth)
 from builder.search import strikes  # (MISSING6: melee skills that Hit several times in one use)
@@ -1061,8 +1061,9 @@ def companion_firsts(groups: list[dict], gems: dict[str, dict]) -> dict[int, tup
                 and models.companion_uses(companion, {**(gems.get(n["name"]) or {}), "support": bool(
                     n.get("support") or (gems.get(n["name"]) or {}).get("support"))})]
         # (SQUIRE2, U143) the bridge's order (companionIds): a Combo skill, a Warcry or a Mark after the plain ones
-        # (MISSING12: and one whose own part deals no damage, squire_use.NO_DAMAGE_FIRST)
-        first = next((n for n in used if n not in squire_use.NO_DAMAGE_FIRST and not {"HasUsageCondition", "Warcry", "Mark"}
+        # (MISSING12: and one whose own part deals no damage, the bridge's word on its gem)
+        empty = {n["name"] for n in listed if n.get("noDamageFirst")}
+        first = next((n for n in used if n not in empty and not {"HasUsageCondition", "Warcry", "Mark"}
                       & set((gems.get(n) or {}).get("skillTypes") or [])), used[0] if used else None)
         if first:
             out[g["index"]] = (first, companion)

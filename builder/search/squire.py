@@ -405,7 +405,7 @@ def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False) -
                              number((own.get("supportStats") or {}).get(models.DURABILITY_STAT)))
             used = by_label.get("Impact") or {}
         else:
-            used = next((s for s in sets if number(s.get("AverageDamage")) > 0), first)
+            used = next((s for s in sets if number(s.get("AverageDamage")) > 0 and not s.get("noDamage")), first)
         rate = number(used.get("CastRate")) or number(used.get("Speed"))
         cooldown = number(used.get("Cooldown"))
         asked = requirements(r["name"], rules.get(r["name"]) or {})
@@ -413,10 +413,11 @@ def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False) -
         parts = parts_of(r["name"], sets)
         stay = bosses.still_there(seen, number((sets[-1] if sets else {}).get("AreaOfEffectRadius")) / 10, 1.0)[0]
         moves.append({
-            "name": r["name"], "hit": number(used.get("AverageDamage")), "time": 1 / rate if rate > 0 else 1.0,
+            "name": r["name"], "hit": 0.0 if used.get("noDamage") else number(used.get("AverageDamage")),
+            "time": max(1 / rate if rate > 0 else 1.0, number(used.get("HitTime"))),  # (A67-647: its shortest channel)
             "cooldown": cooldown, "wave": wave, **parts,
             **boosts_of(getattr(build, "ctx", None), r["name"], gems, his_texts),
-            **squire_use.later(r["name"], sets, own.get("levelStats") or {}, stay, seen), **need,
+            **squire_use.later(r["name"], sets, own.get("levelStats") or {}, stay, seen, number(told.get("movement"))), **need,
             **(squire_use.charged(r["name"], sets, rate) if need.get("needs") else {}),
             "sets_off": squire_use.sets_off(r["name"], types), "each": each, "twice": bool(twice and parts.get("steps")),
             "crit": number(used.get("CritChance")) / 100, "bell_puts": squire_use.bell_puts(used, threshold),
@@ -425,6 +426,9 @@ def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False) -
             "every": every_of(types, cooldown, number(used.get("Duration"))),
             "strike": {"Attack", "Melee"} <= types and "Slam" not in types, "area": "Area" in types,
             "counted": squire_use.pob_counts(r["name"], first)})
+    if any(m["name"] == squire_use.BAIT for m in moves):  # (A67-650; asked only then)
+        on_him = squire_use.hits_on_him(build, index, told.get("position"), seen["_boss"])
+        moves = [squire_use.baited(m, on_him) if m["name"] == squire_use.BAIT else m for m in moves]
     return squire_use.settled(moves, rotation, squire_use.boss_state(build) if boss and squire_use.wants_boss(moves) else {})
 
 

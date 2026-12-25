@@ -27,12 +27,25 @@ and what it does after its first hit. builder/search/squire.py's rotation plays 
    (5 of the 5 to 7 that reach); Siphoning Strike's shockwave and Primal Strikes' spirits on a Shocked boss; Rapid Assault's spearhead with
    a Detonator Skill in his gem, Earthshatter's pillar and Forge Hammer's fissures (one) with a Warcry in it; Crescendo's second Final
    Strike, where it lowers his damage (whether he does it isn't known: the lower of the two counts).
+   HOW LONG THAT USE TAKES (AUDIT112). Shield Charge 1.3 s at least (A67-647: base_minimum_channel_time_ms 1300, PoB's HitTime; before,
+   PoB's Speed, and the whole gem was brought to the wrong number too: PoB scores such a skill at its HitSpeed). Stampede as yours
+   (A67-648: models.stampede_use_time at HIS movement speed): the Slam alone from beside the boss, or a run-up with its footsteps and
+   patches and the walk back out, whichever deals more a second; before, every footstep and patch at PoB's attack speed, no run.
    Not counted, said in the note: what needs a Parried boss (Engage, Disengage, Fangs of Frost, Bloodied Blade, Gladiator's Prowess), its
    Heavy Stun (Boneshatter), its Bleeding or Blood Loss (Haemorrhage, Blood Hunt), a Ready Stance (Charged Slash), Sunder's 2nd to 4th area.
+5. DUPLICITY (A67-650, an OVERCOUNT): "The next time a nearby enemy would Hit you ... leaving a Shade ... retaliate": once for each Hit
+   of the boss that lands on him (models.boss_hits_landed, the reader of a minion's deaths), not at will. Whether he times it or holds it
+   until a Hit comes is in no source we read: he holds it (the lower reading), the other is a row. Yours is preview/duplicity.py's.
+6. A PART THAT DEALS NO DAMAGE (A67-651, an OVERCOUNT): base_deal_no_damage, which PoB doesn't know, is read from the game's data on
+   both sides (the bridge's `noDamage` of a set, `noDamageFirst` of a gem). Of the melee Attacks for his gem: Elemental Sundering's Pulse,
+   Frozen Locus' Crystal, Rolling Slam's start, Spearfield's and Bonespear Field's spears before they explode; not Molten Forge, whose own
+   use is its Forge Slam (checked: MoltenForgeFallPlayer; the stat sits on its Anvil, a second, triggered skill he isn't given).
+   His Spearfield then explodes as yours does: the spears under the boss (models.hazards_on_boss), 80% less as he sets them off at once.
 """
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 from builder.search.models import number
 
@@ -46,7 +59,8 @@ CONSUMES = {"Elemental Sundering": (("Freeze", "Cold"), ("Ignite", "Fire"), ("Sh
             "Siphoning Strike": (("Shock", "Shockwave"),)}  # name -> (the Ailment it Consumes, the set that lands then)
 AILMENT_LASTS = {"Shock": 8.0, "Ignite": 4.0}  # s (their base durations; his own Hits' applications)
 SPIKES_LAST, HAMMER_LASTS, SPEARS_LAST = 8.0, 12.0, 30.0  # s (1.0.1: base_skill_effect_duration of the three)
-NO_DAMAGE_FIRST = ("Elemental Sundering", "Frozen Locus")  # (their own part deals none: never the skill PoB scores for him)
+BAIT = "Duplicity"
+EARLY_STAT = "hazard_damage_+%_final_for_first_500_ms_when_not_killed_by_self"
 BREAKERS = {"Slam", "Warcry", "Detonator"}  # (the skill types that set off what he left)
 FUSE = 4.0  # s (Earthquake base_skill_detonation_time 4000)
 SLAM_STAGE = 0.85  # s (Supercharged Slam's own attack time, its first stage; models.SLAM_MIN is its shortest channel)
@@ -70,11 +84,14 @@ def hit_of(sets: dict[str, dict], label: str) -> float:
 
 def pob_counts(name: str, first: dict) -> float:
     """The DPS PoB gives the companion's first skill: its hit x its speed; Supercharged Slam's x (1 + one stage) over at least its
-    shortest channel (act_str.lua's DPS MORE 100 a stage; CalcOffence 3146: 172.0 at a hit of 86.0, 1.18 a second, POE2T39104)."""
+    shortest channel (act_str.lua's DPS MORE 100 a stage; CalcOffence 3146: 172.0 at a hit of 86.0, 1.18 a second, POE2T39104).
+    (A67-647) Its speed is PoB's HitSpeed where it has one (CalcOffence 4576): Shield Charge's 21.3 a second, not 46.2."""
     from builder.search import models
 
     hit, speed = number(first.get("AverageDamage")), number(first.get("Speed"))
-    return 2 * hit / max(1 / speed, models.SLAM_MIN) if name == models.SLAM and speed > 0 else hit * speed
+    if name == models.SLAM and speed > 0:
+        return 2 * hit * (number(first.get("HitSpeed")) or 1 / max(1 / speed, models.SLAM_MIN))
+    return hit * (number(first.get("HitSpeed")) or speed)
 
 
 def needs(name: str, asked: list) -> dict:
@@ -94,9 +111,57 @@ def needs(name: str, asked: list) -> dict:
     return out
 
 
-def later(name: str, sets: list[dict], level: dict, stay: float, stats: dict | None = None) -> dict:
+def stampede(sets: list[dict], move: float = 1.0) -> dict:
+    """One use of his Stampede as yours (models.stampede_runup): the Slam alone from beside the boss, or a run-up with its
+    footsteps, patches and the walk back out, whichever deals more a second; `move`: his movement speed multiplier."""
+    from builder.search import models
+
+    by, move = label_sets(sets), move if move > 0 else 1.0
+    counts, _ = models.stampede_counts(sets)
+    run = max(models.stampede_radii(sets)[:2])
+    alone, ran = models.stampede_use_time(0.0, move, 0.0), models.stampede_use_time(0.0, move, run)
+    back = run / (models.STAMPEDE_WALK_SPEED * move)
+    slam, whole = hit_of(by, "Slam"), sum(n * hit_of(by, label) for label, n in counts.items())
+    if slam <= 0:
+        return {}
+    if slam / alone >= whole / (ran + back):
+        out = {"hit": slam, "time": alone, "how": f"the Slam alone from beside the boss, {alone:.2f} s a use"}
+    else:
+        out = {"hit": whole, "time": ran + back,
+               "how": f"a {run:.1f} m run-up with its footsteps and patches, {ran + back:.2f} s a use with the walk back out"}
+    if whole / ran > out["hit"] / out["time"]:
+        out["other"] = [("with a run-up and no walk back", {"hit": whole, "time": ran})]
+    return out
+
+
+def hits_on_him(build, index: int, active: int | None, boss: str) -> tuple[float, str]:
+    """(the boss's Hits that land on the companion of group `index` a second, how), as Assumptions.minion_boss_kill_rates
+    places a Reviving minion: its own Life, defences and range, the boss's unslowed cadence x your Slows on it."""
+    from builder.search import bosses, models
+
+    row = next(iter(build.call("useRates", indices=[index], actives=[active or 1])["rates"]), None) or {}
+    every = number(build.call("stats", fields=["enemySkillTime"]).get("enemySkillTime"))
+    slow = max(1.0, every / bosses.defence_hit_every(boss)) if every > 0 else 1.0
+    config = build.call("getConfig") or {}
+    player = number((config.get("input") or config).get("enemyDistance")) / 10 or None
+    place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+    return models.boss_hits_landed(row.get("minionDefence") or {}, number(row.get("minionLife")), place, "him", boss, slow,
+                                   player=player, split=0.5)
+
+
+def baited(move: dict, on_him: tuple[float, str]) -> dict:
+    """His Duplicity: it answers one Hit on him, for which he holds it (counted), or which he times (a row)."""
+    rate, how = on_him
+    if rate <= 0:
+        return {**move, "blocked": "answers a Hit on him, and none lands"}
+    return {**move, "time": max(move["time"], 1 / rate), "how": f"held until the boss's next Hit on him ({how})",
+            "other": [("used just before each of those Hits", {"time": move["time"], "every": 1 / rate})]}
+
+
+def later(name: str, sets: list[dict], level: dict, stay: float, stats: dict | None = None, move: float = 1.0) -> dict:
     """What `rotation` needs of a skill's later parts (sections 2 and 4): "hit", "time", "hits", "wants", "steps_want", "leaves",
-    "sets_off". `level`: the gem's numbers; `stay`: the chance, each second, that the boss still stands where he stood."""
+    "sets_off". `level`: the gem's numbers; `stay`: the chance, each second, that the boss still stands where he stood; `move`:
+    his movement speed multiplier. "how" and "other" (a reading's words, what it changes) are for the note."""
     from builder.search import bosses, models
 
     by = label_sets(sets)
@@ -107,8 +172,12 @@ def later(name: str, sets: list[dict], level: dict, stay: float, stats: dict | N
         both = [hit_of(by, label) for label in models.BOTH_PARTS_SETS[name][0]]
         return {"hit": sum(both)} if all(both) else {}
     if name == models.STAMPEDE:
-        counts, _ = models.stampede_counts(sets)
-        return {"hit": sum(n * hit_of(by, label) for label, n in counts.items())} if hit_of(by, "Slam") > 0 else {}
+        return stampede(sets, move)
+    if name in models.HAZARD_REACH_ROWS and hit_of(by, "Explosion") > 0:
+        n, _ = models.hazards_on_boss(SimpleNamespace(name=name), {**(stats or {}), **sets[0]})
+        early = number(level.get(EARLY_STAT)) or -80.0
+        return {"hit": n * hit_of(by, "Explosion") * (1 + early / 100),
+                "how": f"{n:.1f} spears under the boss, {-early:g}% less damage as it sets them off at once"}
     if name == models.SLAM:
         impact, after = (hit_of(by, label) for label in models.SLAM_SETS)
         return {"hit": impact + after, "time": max(models.SLAM_MIN, SLAM_STAGE) + models.SLAM_END} if impact > 0 else {}
@@ -308,6 +377,12 @@ def said(moves: list[dict], got: dict, rotation, counted: float) -> str:
                 f"{len(moves)} on average.")
     if any(m.get("twice") for m in moves):
         out += " Final Strikes once or twice in succession: the lower of the two counts."
+    for m in moves:
+        if m.get("how") and not m.get("blocked"):
+            out += f" {m['name']}: {m['how']}."
+        for words, change in (m.get("other") or ()) if not m.get("blocked") else ():
+            other = rotation([{**x, **change} if x is m else x for x in moves])["dps"] / counted
+            out += f" {m['name']} {words}: x{other:.3f}."
     if parts := [f"{m['name']}: {NOT_COUNTED[m['name']]}" for m in moves if m["name"] in NOT_COUNTED]:
         out += f" Not counted: {'; '.join(parts)}."
     return out

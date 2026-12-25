@@ -12309,6 +12309,9 @@ local function describeGroup(index, group)
 			support = effect and effect.support and true or false, enabled = gem.enabled ~= false,
 			-- the granted effect's id (COV30): which of two gems sharing a name ("Lightning Bolt") this is
 			skillId = effect and effect.id or nil,
+			-- (MISSING12, A67-651) its own part deals no damage: never the first skill of a companion (`opens` reads the same)
+			noDamageFirst = effect and not effect.support and effect.statSets and effect.statSets[1]
+				and effectCarries(effect, "base_deal_no_damage", effect.statSets[1]) or nil,
 		}
 	end
 	local skills = { }
@@ -14489,8 +14492,9 @@ end
 -- (SQUIRE2, U143 / U145) Every skill the companion of a Meta gem (Summon Squire, Keeper of the Flame) uses, in the order
 -- the bridge gives them to it: { id, name, types, sets = { { label, AverageDamage, Speed, CastRate, Cooldown, Duration } } },
 -- each stat set as PoB scores it with that skill and set chosen (bridge.minionSkillHit). (MISSING12) `more`: the companion's
--- % more per different skill; `perUse`: only for skills used in the past 8 s (the Squire's). builder/search/squire.py makes the
--- companion's rotation from it.
+-- % more per different skill; `perUse`: only for skills used in the past 8 s (the Squire's). `movement`: its movement speed
+-- multiplier (his Stampede); a set's `noDamage`: the game deals none from it (base_deal_no_damage, which PoB scores all the same).
+-- builder/search/squire.py makes the companion's rotation from it.
 function bridge.companionSkills(args)
 	local group = build.skillsTab.socketGroupList[args.index]
 	local position, kind
@@ -14505,7 +14509,7 @@ function bridge.companionSkills(args)
 	end
 	local ids = bridge.companionIds(kind, group.gemList)
 	data.minions[kind.minion].skillList = ids
-	local skills = { }
+	local skills, movement = { }, nil
 	for i, id in ipairs(ids) do
 		local effect = data.skills[id]
 		local row = { id = id, name = effect.name, types = { }, sets = { } }
@@ -14516,7 +14520,10 @@ function bridge.companionSkills(args)
 		end
 		for n, set in ipairs(effect.statSets or { }) do
 			local hit = bridge.minionSkillHit({ index = args.index, active = position, skill = id, statSet = n })
+			movement = movement or hit.EffectiveMovementSpeedMod
 			row.sets[n] = { label = set.label, reason = hit.reason, AverageDamage = hit.AverageDamage, Speed = hit.Speed,
+				HitTime = hit.HitTime, HitSpeed = hit.HitSpeed,
+				noDamage = effectCarries(effect, "base_deal_no_damage", set) or nil,
 				CastRate = hit.CastRate, Cooldown = hit.Cooldown, Duration = hit.Duration, CritChance = hit.CritChance,
 				ShockChancePerHit = hit.ShockChancePerHit, IgniteChancePerHit = hit.IgniteChancePerHit,
 				AreaOfEffectRadius = hit.AreaOfEffectRadius, AreaOfEffectRadiusSecondary = hit.AreaOfEffectRadiusSecondary,
@@ -14532,7 +14539,7 @@ function bridge.companionSkills(args)
 		end
 		skills[i] = row
 	end
-	return { skills = skills, position = position, more = kind.more, perUse = kind.moreStat ~= nil }
+	return { skills = skills, position = position, more = kind.more, perUse = kind.moreStat ~= nil, movement = movement }
 end
 
 -- (MECHB20) One of a minion's other skills as PoB would score it if the minion used it: its hit and speed. PoB counts
@@ -14614,7 +14621,9 @@ function bridge.minionSkillHit(args)
 				-- (MECHB66: a cloud set's Poison and its duration, models.sniper_gas_arrow_model)
 				"PoisonDPS", "PoisonDuration", "PoisonStacksMax", "PoisonStackPotential", "Duration",
 				"IgniteChancePerHit", "ShockChancePerHit", "ChillChancePerHit", "EnemyAilmentThreshold", "AreaOfEffectRadius",
-				"AreaOfEffectRadiusSecondary" }) do  -- (MISSING12)
+				"AreaOfEffectRadiusSecondary",
+				-- (MISSING12, A67-647) a use's shortest channel and the Hits a second PoB scores it at; his movement speed
+				"HitTime", "HitSpeed", "EffectiveMovementSpeedMod" }) do
 			if type(output[field]) == "number" then
 				result[field] = jsonNumber(output[field])
 			end

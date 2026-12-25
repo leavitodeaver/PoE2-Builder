@@ -149,10 +149,10 @@ def test_only_skills_he_used_in_the_past_8_seconds_count():
 
 
 # --- U191: what comes after the first hit -------------------------------------------------------------------------------
-def _alone(name, sets, types=("Attack", "Melee"), boss=None, stay=1.0, **more):
+def _alone(name, sets, types=("Attack", "Melee"), boss=None, stay=1.0, move=1.0, **more):
     first = next((s["AverageDamage"] for s in sets if s["AverageDamage"] > 0), 0.0)
     move = {"name": name, "hit": first, "time": 1.0, "strike": True, "area": True, **squire.parts_of(name, sets),
-            **squire_use.later(name, sets, {}, stay), "sets_off": squire_use.sets_off(name, set(types)), **more}
+            **squire_use.later(name, sets, {}, stay, None, move), "sets_off": squire_use.sets_off(name, set(types)), **more}
     return move if boss is None else squire_use.settled([move], squire.rotation, boss)[0]
 
 
@@ -161,9 +161,105 @@ def test_both_parts_of_one_use_count():
     assert squire.rotation([charge])["dps"] == pytest.approx(110)
     slam = _alone("Supercharged Slam", _sets(Impact=100.0, Aftershock=100.0))
     assert squire.rotation([slam])["dps"] == pytest.approx(200 / 2)  # (1 s channel and 1 s end)
-    counts, _ = models.stampede_counts(_sets(Footsteps=10.0, Slam=100.0, Explosion=30.0))
-    run = _alone("Stampede", _sets(Footsteps=10.0, Slam=100.0, Explosion=30.0))
-    assert run["hit"] == pytest.approx(100 + 10 * counts["Footsteps"] + 30 * counts["Explosion"]) and run["hit"] > 100
+
+
+# --- A67-647: a use of Shield Charge takes its shortest channel -----------------------------------------------------------
+def _charge_sets(**row):
+    return [{**s, "Speed": 1.667, **row} for s in _sets(Area_of_Effect=27.7, Collision=208.8)]
+
+
+def test_a_shield_charge_takes_its_shortest_channel(monkeypatch):
+    breaker = [{**s, "Speed": 1.0} for s in _sets(Armour_Breaker=100.0)]
+    monkeypatch.setattr(usage, "usage_rules", lambda b: b.rules)
+    build = (HisBuild(0).give("Armour Breaker", ["Attack", "Melee", "Area"], breaker)
+             .give("Shield Charge", ["Attack", "Melee", "Area", "Channel"], _charge_sets(HitTime=1.3, HitSpeed=1 / 1.3)))
+    plain, charge = squire.moves_of(build, 2)
+    assert plain["time"] == pytest.approx(1.0) and charge["time"] == pytest.approx(1.3)
+    assert squire.rotation([plain, charge])["dps"] == pytest.approx((100 + 236.5) / 2.3, rel=0.02)  # (0.6 s before: 210)
+    # what PoB really gives him: a hit x HitSpeed (AUDIT112: 21.3, not 46.2)
+    assert charge["counted"] == pytest.approx(27.7 / 1.3)
+    assert squire_use.pob_counts("Shield Charge", {"AverageDamage": 27.7, "Speed": 1.667}) == pytest.approx(27.7 * 1.667)
+    assert squire_use.pob_counts("Supercharged Slam", {"AverageDamage": 86.0, "Speed": 1.18, "HitSpeed": 1.0}) == pytest.approx(172)
+    text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert '"HitTime", "HitSpeed", "EffectiveMovementSpeedMod" }) do' in text and "HitTime = hit.HitTime, HitSpeed = hit.HitSpeed" in text
+
+
+# --- A67-648: his Stampede takes what yours takes -------------------------------------------------------------------------
+@pytest.mark.parametrize("move", [1.0, 1.3])
+def test_his_stampede_takes_as_long_as_yours(monkeypatch, move):
+    monkeypatch.setattr(models, "stampede_start_by_move", lambda: True)
+    strong = _sets(Footsteps=40.0, Slam=100.0, Explosion=60.0)
+    counts, _ = models.stampede_counts(strong)
+    run = max(models.stampede_radii(strong)[:2])
+    whole = 100 + 40 * counts["Footsteps"] + 60 * counts["Explosion"]
+    ran = _alone("Stampede", strong, move=move)
+    there = models.stampede_use_time(0.6, move, run)
+    assert ran["hit"] == pytest.approx(whole) and ran["time"] == pytest.approx(there + run / (models.STAMPEDE_WALK_SPEED * move))
+    assert ran["other"][0][1]["time"] == pytest.approx(there) and "run-up" in ran["how"]
+    weak = _alone("Stampede", _sets(Footsteps=2.0, Slam=100.0, Explosion=5.0), move=move)
+    assert weak["hit"] == pytest.approx(100) and weak["time"] == pytest.approx(1.04 / move)  # (AUDIT112: 1.04 s without a run)
+    for m in (ran, weak):  # PoB's attack speed changes nothing of it; the note says how he uses it
+        _, (note,), got = squire.rotation_model("Summon Squire", 2, [{**m, "counted": 100.0}])
+        assert got["dps"] == pytest.approx(m["hit"] / m["time"], rel=0.02) and f"Stampede: {m['how']}." in note["basis"]
+    assert "with a run-up and no walk back: x" in squire.rotation_model("Summon Squire", 2, [{**ran, "counted": 100.0}])[1][0]["basis"]
+
+
+# --- A67-650: his Duplicity answers the boss's Hits on him ----------------------------------------------------------------
+def test_his_duplicity_waits_for_a_hit_on_him(monkeypatch):
+    monkeypatch.setattr(usage, "usage_rules", lambda b: b.rules)
+    build = (HisBuild(0).give("Backstab", ["Attack", "Melee"], [{**s, "Speed": 1.0} for s in _sets(Strike=100.0)])
+             .give("Duplicity", ["Attack", "Melee", "Area", "Channel"], [{**s, "Speed": 1 / 0.59} for s in _sets(Duplicity=300.0)]))
+    asked = []
+    monkeypatch.setattr(squire_use, "hits_on_him", lambda b, index, active, boss: (asked.append((index, active)), (0.25, "x"))[1])
+    moves = squire.moves_of(build, 2)
+    got = squire.rotation(moves)
+    assert asked == [(2, 3)] and got["uses"]["Duplicity"] <= 0.25  # (at will: one every 0.59 s, AUDIT112)
+    assert got["dps"] == pytest.approx((100 + 300) / 5, rel=0.03)  # held 4 s, then one Strike
+    _, (note,), _ = squire.rotation_model("Summon Squire", 2, moves)
+    timed = squire.rotation([moves[0], {**moves[1], **moves[1]["other"][0][1]}])
+    assert timed["uses"]["Duplicity"] == pytest.approx(0.25, rel=0.2) and timed["dps"] > got["dps"]
+    assert f"Duplicity used just before each of those Hits: x{timed['dps'] / 100:.3f}." in note["basis"]
+    monkeypatch.setattr(squire_use, "hits_on_him", lambda *a: (0.0, "none"))
+    moves = squire.moves_of(build, 2)
+    assert squire.rotation(moves)["uses"]["Duplicity"] == 0 and "Duplicity (answers a Hit on him" in squire_use.said(
+        moves, squire.rotation(moves), squire.rotation, 100.0)
+    build.skills.pop("Duplicity")
+    monkeypatch.setattr(squire_use, "hits_on_him", lambda *a: pytest.fail("asked without a Duplicity"))
+    squire.moves_of(build, 2)
+
+
+def test_the_hits_on_him_are_read_as_a_minions_deaths_are(monkeypatch):
+    from builder.search import bosses
+
+    row = {"minionLife": 5000.0, "minionDefence": {"Armour": 1.0}, "minionMelee": True, "minionRange": 6}
+    answers = {"useRates": {"rates": [row]}, "stats": {"enemySkillTime": 2 * bosses.defence_hit_every(bosses.DEFAULT)},
+               "getConfig": {"input": {"enemyDistance": 40}}}
+    got = {}
+    monkeypatch.setattr(models, "boss_hits_landed", lambda *a, **k: (got.update(args=a, **k), (0.3, "how"))[1])
+    assert squire_use.hits_on_him(SimpleNamespace(call=lambda name, **k: answers[name]), 2, 1, bosses.DEFAULT) == (0.3, "how")
+    assert got["args"][:3] == ({"Armour": 1.0}, 5000.0, {"melee": True, "range": 6}) and got["player"] == 4.0
+    assert got["args"][5] == pytest.approx(2.0)  # (the boss Slowed to half its pace)
+
+
+# --- A67-651: a part that deals no damage is read from the game's own stat ------------------------------------------------
+def test_a_part_that_deals_no_damage_isnt_counted(monkeypatch):
+    monkeypatch.setattr(usage, "usage_rules", lambda b: b.rules)
+    slam = _sets(Rolling_Slam=50.0, First_Slam=100.0, Second_Slam=200.0)
+    slam[0]["noDamage"] = True
+    field = [{**s, "AreaOfEffectRadius": 60} for s in _sets(Spearfield=80.0, Explosion=100.0)]
+    field[0]["noDamage"] = True
+    build = (HisBuild(0).give("Rolling Slam", ["Attack", "Melee", "Slam"], slam)
+             .give("Spearfield", ["Attack", "Melee"], field)
+             .give("Toxic Domain", ["Attack", "Melee"], [{**_sets(Toxic_Domain=70.0)[0], "noDamage": True}]))
+    rolling, spears, empty = squire.moves_of(build, 2)
+    assert rolling["hit"] == pytest.approx(100) and rolling["counted"] == pytest.approx(50)  # (PoB scores the empty part)
+    n = models.hazards_on_boss(SimpleNamespace(name="Spearfield"), {"AreaOfEffectRadius": 60})[0]
+    assert spears["hit"] == pytest.approx(100 * n * 0.2) and "80% less" in spears["how"]
+    assert empty["hit"] == 0.0 and squire.rotation([empty])["dps"] == 0
+
+
+def test_shield_charge_and_stampede_say_nothing_of_a_boss_who_is_out_of_reach():
+    assert squire_use.stampede(_sets(Footsteps=10.0)) == {} and squire_use.later("Shield Charge", _sets(Collision=5.0), {}, 1.0) == {}
 
 
 def test_earthquakes_aftershocks_come_from_its_patches():
@@ -236,7 +332,7 @@ class HisBuild:
 
     def call(self, method, **kw):
         if method == "companionSkills":
-            return {"more": self.more, "perUse": True, "skills": [
+            return {"more": self.more, "perUse": True, "position": 3, "movement": 1.0, "skills": [
                 {"id": n, "name": n, "types": t, "sets": s} for n, (t, s) in self.skills.items()]}
         if method == "activeSkills":
             return {"skills": [{"name": n, "group": 2, "levelStats": {}} for n in self.skills]}
@@ -263,11 +359,15 @@ def test_the_bridges_answer_becomes_his_rotation(monkeypatch):
 def test_a_skill_whose_own_part_deals_nothing_is_never_his_first():
     gems = {"Elemental Sundering": {"skillTypes": ["Attack", "Melee"], "weaponTypes": ["Spear"]},
             "Rapid Assault": {"skillTypes": ["Attack", "Melee"], "weaponTypes": ["Spear"]}, "Summon Squire": {"skillTypes": ["Meta"]}}
-    group = {"index": 2, "enabled": True, "gems": [{"name": n, "enabled": True, "support": False, "skillTypes": gems[n]["skillTypes"]}
+    group = {"index": 2, "enabled": True, "gems": [{"name": n, "enabled": True, "support": False, "skillTypes": gems[n]["skillTypes"],
+                                                    **({"noDamageFirst": True} if n == "Elemental Sundering" else {})}
                                                    for n in ("Summon Squire", "Elemental Sundering", "Rapid Assault")]}
     assert conditions.companion_firsts([group], gems)[2] == ("Rapid Assault", "Summon Squire")
     bridge = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
     assert 'if name == "base_deal_no_damage" then' in bridge and "perUse = kind.moreStat ~= nil" in bridge
+    # (A67-651) both sides read the stat: the engine's order above, the gem's row for the order here, the set's for his damage
+    assert 'and effectCarries(effect, "base_deal_no_damage", effect.statSets[1]) or nil,' in bridge
+    assert 'noDamage = effectCarries(effect, "base_deal_no_damage", set) or nil,' in bridge
 
 
 def test_the_games_own_numbers():
@@ -283,10 +383,14 @@ def test_the_games_own_numbers():
                                ("EarthshatterPlayer", "base_skill_effect_duration", squire_use.SPIKES_LAST * 1000),
                                ("ForgeHammerPlayer", "base_skill_effect_duration", squire_use.HAMMER_LASTS * 1000),
                                ("RapidAssaultPlayer", "base_skill_effect_duration", squire_use.SPEARS_LAST * 1000),
-                               ("ShieldWallPlayer", models.SHIELD_WALL_STAT, 100), ("SandblastPlayer", "sand_disk_hit_frequency_ms", 150)):
+                               ("ShieldWallPlayer", models.SHIELD_WALL_STAT, 100), ("SandblastPlayer", "sand_disk_hit_frequency_ms", 150),
+                               ("ShieldChargePlayer", "base_minimum_channel_time_ms", 1300), ("SpearfieldPlayer", squire_use.EARLY_STAT, -80),
+                               ("BonespearFieldPlayer", squire_use.EARLY_STAT, -80)):
         assert f'"{stat}", {value:g}' in entry(skill), (skill, stat)
-    for skill in ("ElementalSunderingPlayer", "FrozenLocusPlayer"):
-        assert "base_deal_no_damage" in entry(skill)
+    for skill in ("ElementalSunderingPlayer", "FrozenLocusPlayer", "RollingSlamPlayer", "SpearfieldPlayer", "BonespearFieldPlayer"):
+        first = entry(skill).split("statSets = {", 1)[1].split("[2] = {\n\t\t\tlabel", 1)[0]
+        assert '"base_deal_no_damage"' in first, skill
+    assert "base_deal_no_damage" not in entry("MoltenForgeFallPlayer")  # (his Molten Forge is its Forge Slam)
 
 
 # --- U188: Ignite, Chill and Shock on his Bell ---------------------------------------------------------------------------
