@@ -376,3 +376,27 @@ def test_a_staged_skill_of_his_is_counted_once(monkeypatch):
     text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
     assert "own.srcInstance = own.srcInstance or { }" in text  # (PoB reads a gem's stage box there: CalcActiveSkill 892)
     assert squire.rotation(moves)["dps"] == pytest.approx(180 / (models.SLAM_MIN + models.SLAM_END))
+
+
+# --- your Warcries beside a Squire: his row said x0.83, his damage never lost it -----------------------------------------
+@pytest.mark.parametrize("free", ["Summon Squire's minions are persistent (they last until killed)", ""])
+def test_a_squire_fights_on_while_you_shout(monkeypatch, free):
+    from types import SimpleNamespace
+    from builder.search import assumptions, conditions, fight_ramp
+    cry = SimpleNamespace(name="Infernal Cry", group=2, triggered=False, summon=None)
+    main = SimpleNamespace(name="Summon Squire", group=1, triggered=False, by_totem=False, summon={"persistent": True})
+    build = SimpleNamespace(ctx=SimpleNamespace(gems={}), objective=None,
+                            groups=lambda: [{"index": 2, "enabled": True, "skills": [{"name": "Infernal Cry"}], "gems": []}],
+                            call=lambda what, **k: {"rates": [{"index": 2, "active": 1, "name": "Infernal Cry"}]})
+    model = SimpleNamespace(build=build, main_free=lambda index, name: free)
+    monkeypatch.setattr(assumptions, "gem_of", lambda *a: {"skillTypes": ["Warcry"]})
+    monkeypatch.setattr(assumptions, "pressed_group", lambda group, *a: bool(group.get("fullDPS")))
+    monkeypatch.setattr(models, "roar", lambda found: (None, False))
+    monkeypatch.setattr(models, "press_choices", lambda b: {})
+    monkeypatch.setattr(models, "press_action", lambda row: 0.8)
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row: (0.2, "its cooldown", 0.0))
+    monkeypatch.setattr(fight_ramp, "cry_walked", lambda b, name, uses: (uses, ""))
+    mods, notes = assumptions.Assumptions.warcry_presses(model, [cry], main)
+    assert mods[0]["scale"] == pytest.approx(-16) and mods[0]["skill"] == "Summon Squire"  # (the ledger still reads your time)
+    assert notes[0]["value"] == ("x1" if free else "x0.840")
+    assert ("fights on while you shout" in notes[0]["basis"]) is bool(free) and "Infernal Cry 0.200/s" in notes[0]["basis"]

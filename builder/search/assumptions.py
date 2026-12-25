@@ -31725,7 +31725,16 @@ class Assumptions:
                 notes[0]["basis"] += (f"; {main.name} is triggered by its meta gem, so the time comes off the skills "
                                       "you use to feed it: the one used at will gets the time left (energy_feed)")
             return [], notes
-        return models.warcry_press_model(presses, main.name)
+        mods, notes = models.warcry_press_model(presses, main.name)
+        # (MISSING12, 25 Dec, words only) minions that last until killed fight on while you shout: the line stays for the
+        # ledger (your other skills lose the time), Path of Building hands it to no minion, and the row no longer says x0.83
+        if notes and main.summon and (free := self.main_free(main.group, main.name)):
+            notes[0].update({
+                "label": f"Time casting Warcries: not taken off {main.name}*", "value": "x1",
+                "basis": f"{free}, so it fights on while you shout; {notes[0]['basis'].split(': ')[0]}: only your own other skills "
+                         f"lose that time ({-mods[0]['scale']:.1f}% of the fight)",
+                "play": f"Use your Warcries on cooldown: {main.name} fights on meanwhile."})
+        return mods, notes
 
     def raging_spirits_alive(self, skill: models.Skill) -> tuple[float, str]:
         """(MECHB109, models.raging_spirits_count) Raging Spirits alive from every enabled group's Fire Spells: the main
