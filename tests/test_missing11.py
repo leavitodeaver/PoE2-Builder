@@ -104,10 +104,22 @@ def test_a_side_skill_you_press_stops_while_you_sprint():
     bout, cycle = 3.0, 9.0
     assert models.sprint_loss(((10_000.0, 0.0, "Fireball"),), bout, cycle)[0] == pytest.approx(10_000 / 3)
     assert models.sprint_loss(((10_000.0, 1.0, "Fireball"),), bout, cycle)[0] == pytest.approx(20_000 / 9)
-    assert models.sprint_loss(((10_000.0, 8.0, "Comet"),), bout, cycle) == (0, "")  # (its cooldown outlasts the bout: cast in the pause)
+    assert models.sprint_loss(((10_000.0, 8.0, "Curse"),), bout, cycle) == (0, "")  # (its effect outlasts the bout: cast just before it)
     assert models.sprint_loss(((10_000.0, 8.0, "Comet"),), math.inf, math.inf)[0] == 10_000
     plain, less = _swarm(), _swarm(sides=((10_000.0, 0.0, "Fireball"),))
     assert less["added"] == pytest.approx(plain["added"] - 10_000 / 3) and "Fireball: -3,333" in less["basis"]
+    # A67-636: with a cooldown, a press that comes ready in the bout waits for its end and makes every later one late too
+    assert models.sprint_loss(((10_000.0, 8.0, "Comet", 8.0),), bout, cycle)[0] == pytest.approx(10_000 / 9)
+    assert models.sprint_loss(((10_000.0, 8.0, "Comet", 8.0),), math.inf, math.inf)[0] == 10_000
+    for b, cooldown, left in ((3, 8, 8 / 9), (9, 8, 8 / 15), (9, 10, 10 / 15), (15, 8, 8 / 21), (3, 9, 1.0), (3, 4, 8 / 9), (3, 0.5, 6.5 / 9)):
+        assert models.late_presses(cooldown, b, b + 6) == pytest.approx(left), (b, cooldown)
+        t, uses, end = 0.0, 0, 2_000 * (b + 6)  # (the same, played out press by press)
+        while t < end:
+            t += b + 6 - t % (b + 6) if t % (b + 6) > 6 + 1e-9 else 0.0
+            t, uses = t + cooldown, uses + 1
+        assert uses * cooldown / end == pytest.approx(left, abs=2e-3), (b, cooldown)
+    # held below its cooldown by something else (its flask's charges), it catches up
+    assert models.sprint_loss(((10_000.0, 16.0, "Flask throw", 8.0),), bout, cycle) == (0, "")
     # a side skill worth more than the Sprint gains keeps you from sprinting at all
     assert _swarm(sides=((10 * plain["added"], 0.0, "Fireball"),))["bout"][1] is False
 
@@ -120,7 +132,11 @@ def test_the_pressed_sides_are_the_press_models_entries():
         {"name": "Best Ignite DPS", "source": "Comet", "dps": 100.0, "count": 1},
         {"name": "Best Ignite DPS", "source": "Twister", "dps": 100.0, "count": 1},
         {"name": "Skeletal Warrior", "dps": 900.0, "count": 6}]})  # (your Minions fight on)
-    assert missing6.pressed_sides(build) == ((pytest.approx(200.0), 4.0, "Comet"), (pytest.approx(90.0), 4.0, "Best Ignite DPS"))
+    assert missing6.pressed_sides(build) == ((pytest.approx(200.0), 4.0, "Comet", 0.0), (pytest.approx(90.0), 4.0, "Best Ignite DPS", 0.0))
+    _, notes = models.press_model([{"index": 1, "name": "Twister", "speed": 2.0, "totalDPS": 1000.0},
+                                   {"index": 2, "name": "Comet", "speed": 1.0, "cooldown": 8.0, "totalDPS": 500.0, "castTime": 1.0}], 1, {2})
+    build.press_waits = {n["label"].split(": pressed")[0]: n["waits"] for n in notes if "waits" in n}
+    assert build.press_waits == {"Comet": (8.0, 8.0)} and missing6.pressed_sides(build)[0][1:] == (8.0, "Comet", 8.0)
     objective.full = False
     assert missing6.pressed_sides(build) == () and missing6.pressed_sides(SimpleNamespace()) == ()
 

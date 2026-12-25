@@ -19792,6 +19792,7 @@ class Assumptions:
                                                                  models.press_choices(build), near, walk, fight,
                                                                  asks, getattr(build, models.PRESS_MANA_COPIES, None))
         build.linger_presses = {n["label"].split(": pressed")[0]: n["presses"] for n in notes if "presses" in n}  # (MECH143)
+        build.press_waits = {n["label"].split(": pressed")[0]: n["waits"] for n in notes if "waits" in n}  # (MISSING11, A67-636)
         build.linger_timed = {n["label"].split(": pressed")[0] for n in notes  # (MECHBB6: on the hit timer)
                               if n.get("timer", "presses" in n)}
         build.press_fight_moved = bool(fight and fight.get("moved"))  # (RAMP3: fight_ramp.steady_rows' press row)
