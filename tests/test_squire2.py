@@ -280,6 +280,28 @@ def test_the_rage_on_his_items_climbs_to_its_maximum_and_starts_again_after_a_de
     assert squire.own_rage("Summon Squire", 2, ["+20 to maximum Life"], 6.0, 150.0) == ([], [])
 
 
+def test_his_items_lines_are_path_of_buildings_own():
+    """(A67-631: the raw text says "{enchant}{rune}Gain 1 Rage on Melee Hit", or only "Rune: <name>": it gave no Rage)"""
+    from types import SimpleNamespace
+
+    asked = []
+    build = SimpleNamespace(squire_gear={"Gloves": object()}, call=lambda method, **args: asked.append(method) or {
+        "lines": ["Gain 1 Rage on Melee Hit"]})
+    texts = squire.his_lines(build)
+    assert asked == ["squireLines"] and squire.own_rage("Summon Squire", 2, texts, 6.0, 150.0)[0]
+    assert squire.his_lines(SimpleNamespace(squire_gear={})) == [] and squire.his_lines(SimpleNamespace()) == []
+
+
+def test_a_mark_is_cast_once_while_it_lasts():
+    """(A67-635: at its 0.5 s cooldown he cast nothing else, 0 DPS)"""
+    assert squire.every_of({"Mark"}, 0.5, 8.0) == 8.0 and squire.every_of({"Mark"}, 0.5, 0.0) == squire.BONUS_WINDOW
+    assert squire.every_of({"Warcry"}, 8.0, 4.0) == 8.0 and squire.every_of({"Attack", "Melee"}, 4.0, 2.0) == 0.0
+    strike = {"name": "Boneshatter", "hit": 100.0, "time": 0.92, "strike": True, "area": True}
+    mark = {"name": "Freezing Mark", "hit": 0.0, "time": 0.5, "cooldown": 0.5, "every": squire.every_of({"Mark"}, 0.5, 8.0)}
+    alone, both = squire.rotation([strike]), squire.rotation([strike, mark])
+    assert both["uses"]["Boneshatter"] >= 0.9 * alone["uses"]["Boneshatter"] and both["uses"]["Freezing Mark"] > 0.1
+
+
 def test_his_souls_need_a_weakness_to_hit():
     mods, notes = squire.own_souls("Summon Squire", 2, SOUL_LINES, 6.0, 150.0)
     speed, more = mods

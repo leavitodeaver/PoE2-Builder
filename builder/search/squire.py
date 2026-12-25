@@ -83,8 +83,8 @@ def linked_kills(kills, taken: float, count: float):
 # - U143: PoB scores a minion's first skill, at will, while "20% more Damage per different Skill used in the past 8
 #   seconds" was counted for all of them: the bonus without the time. Now the companion uses every skill socketed in its
 #   gem: plain Attacks and Spells in turn (LOW-MEDIUM: how it picks is in no data we found), one with a cooldown or a
-#   Combo need as soon as it is ready, a Warcry or a Mark once per its cooldown or Duration (8 s without either: the
-#   bonus's window), each for its own time. Simulated (rotation), so no rate is made up here.
+#   Combo need as soon as it is ready, a Warcry once per its cooldown, a Mark once per its Duration (every_of; 8 s without
+#   either: the bonus's window), each for its own time. Simulated (rotation), so no rate is made up here.
 # - U145: HITS_A_USE, the game's own list. Each player melee animation names its damage areas (.atl melee_data
 #   damage_patterns, game 27643583, read with tools/datamine/export.mjs); MECHD5 reads the bosses' .ao files the same way
 #   (one area, one strike). Whirling Assault (staff_double_spin/whirling_assault.atl) has 17 in all eight of its
@@ -270,10 +270,18 @@ def moves_of(build, index: int, his_texts: list[str] = ()) -> list[dict]:
             "name": r["name"], "hit": number(used.get("AverageDamage")), "time": 1 / rate if rate > 0 else 1.0,
             "cooldown": cooldown, "wave": wave, **parts_of(r["name"], sets),
             "combo": next((q.amount for q in requirements(r["name"], rules.get(r["name"]) or {}) if q.kind == "combo"), 0.0),
-            "every": (cooldown or number(used.get("Duration")) or BONUS_WINDOW) if types & {"Warcry", "Mark"} else 0.0,
+            "every": every_of(types, cooldown, number(used.get("Duration"))),
             "strike": {"Attack", "Melee"} <= types and "Slam" not in types, "area": "Area" in types,
             "counted": number(first.get("AverageDamage")) * number(first.get("Speed"))})
     return moves
+
+
+def every_of(types: set[str], cooldown: float, duration: float) -> float:
+    """Seconds between a companion's uses of a Warcry (its cooldown) or a Mark (as long as it lasts, or its cooldown where
+    that is longer: A67-635, a Mark's 0.5 s cooldown had him cast nothing else); 0 for another skill."""
+    if "Mark" in types:
+        return max(cooldown, duration or BONUS_WINDOW)
+    return (cooldown or duration or BONUS_WINDOW) if "Warcry" in types else 0.0
 
 
 def rotation_model(name: str, group: int | None, moves: list[dict]) -> tuple[list[dict], list[dict], dict]:
@@ -370,12 +378,11 @@ def his_item(raw: str | None) -> str | None:
 
 
 def his_lines(build) -> list[str]:
-    """The lines on the Squire's own items (Build.squire_gear), [] without any."""
-    out = []
-    for item in (getattr(build, "squire_gear", None) or {}).values():
-        raw = item if isinstance(item, str) else getattr(item, "raw", "")
-        out += [line.strip() for line in str(raw or "").splitlines() if line.strip()]
-    return out
+    """The lines on the Squire's own items (Build.squire_gear) as Path of Building reads them, his runes' lines with them
+    (bridge.squireLines; A67-631), [] without any."""
+    if not getattr(build, "squire_gear", None):
+        return []
+    return [str(line).strip() for line in build.call("squireLines")["lines"]]
 
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -10411,6 +10411,31 @@ function bridge.squireGearDeltas(args)
 end
 
 -- Commit the Squire's item in a slot (raw nil takes it off), then recalculate
+-- (SQUIRE2, A67-631, an UNDERCOUNT) The lines on the Squire's own items as Path of Building reads them: no tags, ranges
+-- rolled, each socketed rune's own lines (the item's text holds "Rune: <name>" alone), only the item's current variant.
+-- squire.his_lines read the raw text, so an augment's "{enchant}{rune}Gain 1 Rage on Melee Hit" gave him no Rage.
+function bridge.squireLines()
+	local lines = { }
+	for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+		local item = bridge.squireGear[slotName].item
+		for _, kind in ipairs({ "enchantModLines", "runeModLines", "implicitModLines", "explicitModLines" }) do
+			for _, modLine in ipairs(item and item[kind] or { }) do
+				local text = modLine.line
+				if type(text) == "string" and not text:match("^Ledger") and not modLine.ledgerBonded
+						and (not item.CheckModLineVariant or item:CheckModLineVariant(modLine))
+						and (kind ~= "runeModLines" or runeLineApplies(item, modLine)) then
+					if text:find("%((%-?%d+%.?%d*)%-(%-?%d+%.?%d*)%)") then
+						text = itemLib.applyRange(text, modLine.range or main.defaultItemAffixQuality or 0.5,
+							modLine.valueScalar, modLine.corruptedRange)
+					end
+					lines[#lines + 1] = (text:gsub("^Bonded:%s*", ""))
+				end
+			end
+		end
+	end
+	return { lines = lines }
+end
+
 function bridge.setSquireGear(args)
 	bridge.setSquireGearItem(args.slot, args.raw)
 	wipeGlobalCache()
