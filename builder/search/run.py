@@ -45,7 +45,7 @@ from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
-from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, central_hold, central_of, dear_candidates, enumerate_skeletons, granted_candidates,
+from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, central_hold, central_of, dear_candidates, enumerate_skeletons, granted_by_request, granted_candidates,
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
@@ -1167,6 +1167,9 @@ class Run:
         # the central skill: 90 DPS delivered around Lunar Assault) the required skills' setups go first, in the draw's
         # order: a short run still tries every required skill as the central skill before the rest of the draw
         mains_wanted = {n.lower() for n in request_mains(self.request)}
+        # (MISSING11, U208) and a skill that a required passive or unique grants: asked for as much as one required by name
+        sourced = {n: of for n, of in granted_by_request(self.ctx).items() if n in granted and n.lower() not in mains_wanted}
+        mains_wanted |= {n.lower() for n in sourced}
         screen = ([s for s in screen if s.main_skill.lower() in mains_wanted]
                   + [s for s in screen if s.main_skill.lower() not in mains_wanted])
         named = sum(1 for s in screen if s.main_skill.lower() in mains_wanted)
@@ -1262,8 +1265,16 @@ class Run:
         # (MAINRULE3) the best-screened required skill is searched as the central skill too when none made the shortlist,
         # so the variant watch (advice.py) has readings built around one (THE USER's "flag + variant"); a required skill
         # the screen never reached says so in its flag (Run.not_central), not "tried as the central skill"
-        required_ranked = [n for n, v in sorted(ranked.items(), key=lambda x: -x[1]) if v > 0 and n.lower() in mains_wanted]
-        if shortlist and required_ranked and not any(n.lower() in mains_wanted for n in shortlist):
+        required_ranked = [n for n, v in sorted(ranked.items(), key=lambda x: -x[1])
+                           if v > 0 and n.lower() in mains_wanted and n not in sourced]
+        # (MISSING11, U208) the best of the granted ones that deal damage of their own (a buff's setup reads what the rest of it deals)
+        own = {e["skeleton"]["main_skill"] for chunk in results if isinstance(chunk, list) for e in chunk if (e.get("dps") or 0) > 0}
+        brought = [n for n, v in sorted(ranked.items(), key=lambda x: -x[1]) if v > 0 and n in sourced and n in own]
+        if shortlist and brought and not any(n in sourced for n in shortlist):
+            shortlist.append(brought[0])
+            self.notes.append(f"{brought[0]} (which your required {sourced[brought[0]]} grants) is also searched as the central skill (the one "
+                              "the build is set up around), beside the screen's best.")
+        if shortlist and required_ranked and not any(n.lower() in mains_wanted and n not in sourced for n in shortlist):
             shortlist.append(required_ranked[0])
             self.notes.append(f"{required_ranked[0]} (required) is also searched as the central skill (the one the build "
                               "is set up around), beside the screen's best, for its variant.")

@@ -48,6 +48,8 @@ from __future__ import annotations
 
 import re
 
+from builder.search.traced import Traced
+
 LOW_SHARE = 0.35  # KeywordPopups LowLife / LowMana (26650308)
 MIN_SHARE = 0.01  # below this the box stays off (the conditions module's own floor is MIN_UPTIME; this module is pure)
 LOW_FIELDS = ("Life", "LifeUnreserved", "LifeCost", "LifePerSecondCost", "LifeRegenRecovery",
@@ -77,6 +79,8 @@ LIFE_NOT_FULL = re.compile(r"^You count as on Low Life while not on Full Life$",
 
 
 def _num(value) -> float:
+    if value.__class__ is Traced:  # (MISSING11, U182)
+        return value
     try:
         return float(value or 0.0)
     except (TypeError, ValueError):

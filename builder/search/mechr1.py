@@ -2962,8 +2962,8 @@ def sandblast_disk_model(uses: float, duration: float, hit: float, counted: floa
     `hands` (MECHR52: disk_hands) PoB's hits a tick deals: 2 while dual wielding, both weapons a tick. `life_how`
     (MECHR64, sandblast_held): `duration` is the disk's whole life, worked out so. `both` (MECHR67: disk_hits / hands): the
     hits already summed in `hit`, 2 where PoB doubles the disk itself; for the note."""
-    u, d = max(float(uses or 0.0), 0.0), max(float(duration or 0.0), 0.0)
-    one, c = max(float(hit or 0.0), 0.0), max(float(counted or 0.0), 0.0)
+    u, d = max(uses or 0.0, 0.0), max(duration or 0.0, 0.0)  # (MISSING11, U182: no float(), which would drop whose reading it is)
+    one, c = max(hit or 0.0, 0.0), max(counted or 0.0, 0.0)
     k = max(float(hands or 1.0), 1.0)
     h = one * k
     if h <= 0:

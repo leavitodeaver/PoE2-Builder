@@ -40,6 +40,7 @@ from builder.search import press_charge  # (MECHR59: who charges a pressed skill
 from builder.search import support10  # (R10 GEMB1: 1.0 changes to existing supports)
 from builder.search import boss_hits, bosses
 from builder.search import missing2  # (MISSING2: MISSING_LIST rows U4-U15)
+from builder.search.traced import Traced, followed, like  # (MISSING11, U182)
 
 def hand_chance(stats: dict, name: str) -> float:
     """(FIXUP2, an UNDERCOUNT on every Attack) an ailment chance field (IgniteChanceOnHit, ShockChanceOnCrit, ...): PoB's
@@ -100,13 +101,15 @@ MODEL_FIELDS = sorted({
 
 
 def number(value: object) -> float:
+    if value.__class__ is Traced:  # (MISSING11, U182: a skill's reading keeps where it came from)
+        return value if math.isfinite(value) else 0.0
     return float(value) if isinstance(value, (int, float)) and math.isfinite(value) else 0.0
 
 
 def _round(value: float) -> float:
     """Five significant digits, so a model's lines only change (and PoB recalculates) when the
     build really moved."""
-    return float(f"{value:.5g}")
+    return like(float(f"{value:.5g}"), value)
 
 
 def line(text: str, scale: float = 1.0, *, when: list | None = None, per: str | None = None,
@@ -24480,9 +24483,13 @@ ADDED_FNS = {ADDED_FN, "maelstrom", "impale", "owndot"}  # (MECH76: the main ski
 
 def added_input(name: str, dps: float, field: str | None = None, factor: float = 1.0) -> dict:
     """A separately computed damage source for the bridge's LedgerAddedDPS (in hundredths): `dps` the build's own;
-    `field`/`factor` how a what-if's own output gives it (none: fixed at `dps`)."""
-    args = {"field": field, "factor": factor} if field else {"fixed": dps}
-    return derived(f"Added{name}", ADDED_FN, dps * 100, **args)
+    `field`/`factor` how a what-if's own output gives it (none: fixed at `dps`, or, where `dps` was worked out from a skill's
+    readings, moved as they move: traced.py)."""
+    args = {"field": field, "factor": factor} if field else {"fixed": float(dps)}
+    own = None if field else followed(dps)  # (MISSING11, U182: the skills' readings it was worked out from)
+    if own:
+        args["own"] = own
+    return derived(f"Added{name}", ADDED_FN, float(dps) * 100, **args)
 
 
 def added_total(mods: list[dict]) -> float:
@@ -36429,7 +36436,7 @@ def queens_procession_model(character_level: int, stats: dict, main_dps: float, 
         rows.append({**base, "label": f"{QUEENS_PROCESSION}: at character level only (PoB's reading)*",
                      "confidence": "MEDIUM (R32-4: whether +level lines reach a tree-granted skill)"})
     for row in rows:  # (MECHR8: the bout figures are queens_procession_priced's only)
-        for key in ("_ticks", "_mult", "_how", "_hurt", "_endless"):
+        for key in ("_ticks", "_mult", "_how", "_hurt", "_endless", "_reach"):
             row.pop(key, None)
     return rows
 
@@ -36494,7 +36501,7 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
                       f"and the bar to clear; {sprint_dps:,.0f} DPS unscaled while sprinting") if ticks > 0 else
                      "Sprinting would Heavy Stun you at the first swarm hit: don't sprint into the boss"}]
     # (MECHR8: queens_procession_priced's bout; popped below)
-    rows[0].update(_ticks=ticks, _mult=mult, _how=how, _hurt=taken, _endless=stun_at is None)
+    rows[0].update(_ticks=ticks, _mult=mult, _how=how, _hurt=taken, _endless=stun_at is None, _reach=1 / per if per > 0 else 0.0)
     if ten:  # (GAP3) 1.0: the swarm Hits with the main-hand weapon (not read here): its DPS isn't priced; 0 as before
         row = rows[0]
         row["basis"] = (f"{level_how}: under the 1.0 files (27312575) the swarm Hits with your main-hand weapon's "
@@ -36581,6 +36588,13 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     ticks = int(row.pop("_ticks", 0))
     mult = number(row.pop("_mult", 1.0)) or 1.0
     hurt, endless = number(row.pop("_hurt", 0.0)), bool(row.pop("_endless", False))
+    # (MISSING11, U182) whole hits a bout, but between two whole numbers a what-if moves them, and their stacks, with what sets them: your
+    # Armour, your flat damage taken from Hits, your Stun Threshold (traced.py; the same numbers here)
+    reach, held = row.pop("_reach", 0.0), float(ticks)
+    if ticks > 0 and not endless:
+        held = like(held, reach)
+        mult = like(mult, 1 + QP_PER_STACK * ((held - 1) / 2 if ticks <= QP_MAX_STACKS else
+                                              QP_MAX_STACKS * (1 - (QP_MAX_STACKS + 1) / 2 / held)))
     burst = max(number(blast[0]), 0.0)
     others, others_how = deaths_in_bout(blast[1], math.inf if endless else ticks / rate) if ticks > 0 else (0.0, "")
     if endless and pool > 0:  # (a whole fight in one bout: 50 stacks after 50 hits, then all of them to the end)
@@ -36593,7 +36607,7 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
             mult = most - (most - (1 + QP_PER_STACK * (QP_MAX_STACKS - 1) / 2)) * QP_MAX_STACKS / hits
     blown = burst * (rate + others) if ticks > 0 else 0.0
     swarm = per_use * mult * rate + blown if ticks > 0 else 0.0
-    bout = ticks / rate if ticks > 0 else 0.0
+    bout = held / rate if ticks > 0 else 0.0
     cycle = bout + (0.0 if endless else QP_LOSS_DELAY + QP_BAR_EMPTY)
     share = bout / cycle if cycle > 0 else 0.0
     impales = number(impales) if ticks > 0 else 0.0  # (MISSING3: below 0 where the main's own lost Extractions cost more)

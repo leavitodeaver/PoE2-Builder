@@ -768,7 +768,7 @@ def test_every_source_of_reapers_touch_counts():
     for source in ({"slain": 1.0}, {"unarmed": 1.0}, {"coin": 3.0, "entry": 5.0}, {"chords": True}, {"streak": True}):
         ratio, gained, share = _touch(20_000.0, 2.0, **source)
         assert ratio > 1 and gained > 0 and share > 0, source
-    area = m8._area(tuple(SHARES.items()), 6.0)
+    area = m8._area(tuple(SHARES.items()), 6.0, 1000.0)
     fight, gained, _ = m8._play_area(area, 25_000.0, 10_000.0, 2.0, 1.0, 2.0, m8.TouchGains(streak=True), True)
     assert gained == 20  # (once an area)
     fight, gained, _ = m8._play_area(area, 25_000.0, 10_000.0, 2.0, 1.0, 2.0, m8.TouchGains(chords=True), True)

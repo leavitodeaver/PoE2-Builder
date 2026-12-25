@@ -29,6 +29,7 @@ from builder.search import recovery as recovery_module  # (boss_recovery has a l
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
 from builder.search.models import DAMAGE_TYPES, MAIN_SHARE, MAIN_TIME, SIDE_DOT, entry_count, press_key, with_darkness
+from builder.search.traced import Traced
 
 FLOOR_WEIGHT = 6.0
 HARD_WEIGHT = 15.0
@@ -1105,6 +1106,13 @@ COST_CAP_GAP = "CostCapGapShare"
 # absent: none). sustain reads it off the pool's recovery: before, 'Skill costs sustained' read bt23's 52.1 Mana regen
 # against 91.7 cost (57%, ok) while the cap, after 38.3/s of Mind over Matter's hits, held Arc to x0.165 (POE2T33821)
 COST_CAP_DRAIN = "CostCapDrain"
+# (MISSING11, U205, an OVERCOUNT of every change that brings Mana) That drain is what the hits FIND in the pool (recovery.mom_cost_drain:
+# at most what comes in), so it grows with the income. sustain took it as fixed: where the hits take all the Mana, a what-if's extra Mana
+# read as reaching the skills whole. On the gloom swarm's build Clarity I lifted the sustain floor by itself (+6.0), was kept, came back as
+# +0.0 once settled, and every support after it "grew" the same shortfall (Mana again), so its sockets stayed empty (POE2T38740). Now the
+# drain's own inputs go with it, as f"{COST_CAP_DRAIN}:{pool}:{name}" (DRAIN_FLOW's order; Assumptions.mana_cap), and sustain asks the same
+# function again at the income it reads. "read": the recovery it was made at, summed as sustain sums it. Absent: the drain as it stands
+DRAIN_FLOW = ("read", "drain", "income", "cost", "hits", "steady", "burst", "lit")
 PAYABLE_LABEL = "Skill costs: the named main skill's pools pay none of its uses"
 # (R10 MODEL17, assumptions.COST_CUT_READERS) the part of each recovery field a second the main's own hits make
 # (build.recovery_main_hits, recovery.MAIN_HIT_TAGS: read at the full pace, which the cost cap's cost_pace needs), as
@@ -1132,6 +1140,20 @@ def cost_paid(stats: dict, pool: str) -> float:
             + (number(stats.get(TOTEM_PLACING_MANA)) if pool == "Mana" else 0.0)) * capped
 
 
+def cost_drain(stats: dict, pool: str, back: float) -> float:
+    """What the boss's damage takes a second from the `pool` that pays the costs, at the recovery `back` (DRAIN_FLOW's note)."""
+    rest = max(number(stats.get(f"{COST_CAP_DRAIN}:{pool}")), 0.0)
+    if rest <= 0 or f"{COST_CAP_DRAIN}:{pool}:read" not in stats:
+        return rest
+    flow = {name: number(stats.get(f"{COST_CAP_DRAIN}:{pool}:{name}")) for name in DRAIN_FLOW}
+    if abs(back - flow["read"]) < 1e-9:
+        return rest
+    from builder.search import recovery
+
+    return recovery.mom_cost_drain(flow["drain"], flow["income"] + back - flow["read"], flow["cost"], flow["hits"], flow["steady"],
+                                   burst=(flow["burst"], flow["lit"]) if flow["lit"] > 0 else None)[0]
+
+
 def sustain(stats: dict) -> tuple[float, str | None]:
     """The lowest share of a pool's per-second skill cost that recovery covers (1.0 = all), and
     the pool. A pool that pays no Skill cost (cost_replaced) is left out. (MECHBB4) The cost x MAIN_COST_SHARE."""
@@ -1142,8 +1164,8 @@ def sustain(stats: dict) -> tuple[float, str | None]:
         cost = number(stats.get(cost_field)) * paid + (number(stats.get(TOTEM_PLACING_MANA)) if pool == "Mana" else 0.0)
         if cost > 0 and not cost_replaced(stats, pool):
             # (SEARCHB35, F43: COST_CAP_DRAIN's note) less what the boss's damage takes from the pool, as the cap reads
-            share = max(sum(number(stats.get(f)) for f in recovery_fields) + back[pool]
-                        - max(number(stats.get(f"{COST_CAP_DRAIN}:{pool}")), 0.0), 0.0) / cost
+            income = sum(number(stats.get(f)) for f in recovery_fields) + back[pool]
+            share = max(income - cost_drain(stats, pool, income), 0.0) / cost
             if share < worst:
                 worst, pool_name = share, pool
     return worst, pool_name
@@ -1262,6 +1284,8 @@ EHP_FIELDS_PREFIXES = ("PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMa
 
 
 def number(value: object) -> float:
+    if value.__class__ is Traced:  # (MISSING11, U182: a skill's reading keeps where it came from)
+        return value
     if isinstance(value, (int, float)):
         return float(value)
     if value in ("inf", "-inf"):

@@ -247,7 +247,7 @@ class _Own:
         self.build = SimpleNamespace(call=self._call, score=1.0, queens_swarm={"hit": 1.0}, model_gem=None, groups=lambda: [self.group()],
                                      objective=SimpleNamespace(full=True), snapshot=lambda: 1.0, restore=lambda s: None,
                                      gem_deltas=lambda cases: [(1.0, {}) for _ in cases])
-        for name in ("own_rises", "own_trials", "cooldown_recovery", "light_role", "role_ranked", "_role_gems", "weakest_slot"):
+        for name in ("own_followed", "own_rises", "own_trials", "cooldown_recovery", "light_role", "role_ranked", "_role_gems", "weakest_slot"):
             setattr(self, name, getattr(gems.Gems, name).__get__(self))
         self.with_move = gems.Gems.with_move
 
@@ -580,6 +580,7 @@ def _collector(monkeypatch, have=("Soul Collector",), mapping=True, patched=True
     monkeypatch.setattr(packs, "is_mapping_build", lambda build: mapping)
     monkeypatch.setattr(packs, "kill_stats", lambda build, *a, **k: clear)
     monkeypatch.setattr(live_stats, "since_1_0_1", lambda: patched)
+    monkeypatch.setattr(packs, "area_power", lambda stats=None: 1000.0)  # (a round area; the real one: test_a_maps_monster_power)
     monkeypatch.setattr(assumptions, "fissure_distance", lambda build: metres)
     return SimpleNamespace(call=lambda name, **_: {"PresenceRadius": 40.0} if name == "stats" else {}, ctx=None, stats={}, boss_stats={})
 
@@ -604,6 +605,17 @@ def test_each_killstreak_milestone_counts_for_what_is_killed_after_it(monkeypatc
     # a kill Intimidates the pack members beside the slain: 6 of 10, for the 65% of the area after 350
     assert missing11.streak_intimidate(build)[0] == pytest.approx(0.65 * 0.6)
     assert missing11.streak_threshold(build) == ["10% increased Opening Blow Threshold"]  # (50% for the last fifth)
+
+
+def test_a_maps_monster_power_is_its_monsters_by_rarity():
+    plain = {packs.JUICE_KEY: "plain"}
+    assert packs.AREA_MONSTERS == pytest.approx(555.2)  # (347 counted in Augury, the median map 40 to its 25)
+    # five Normal of 1 Power, two Magic of 2 and one Rare of 5 in eight monsters: 14 / 8 each
+    assert packs.area_power(plain) == pytest.approx(555.2 * 14 / 8)
+    # three tablets and a tier-15 Waystone: bigger packs, and more Magic and Rare ones on the same ground
+    _, (size, magic, rare, *_) = packs.juice(None)
+    assert packs.area_power() == packs.area_power({}) == pytest.approx(555.2 * size * (5 * 1 + 2 * magic * 2 + 1 * rare * 5) / 8)
+    assert 1600 < packs.area_power() < 1700
 
 
 def test_a_build_that_never_crits_holds_all_of_the_rising_crit_chance(monkeypatch):
@@ -987,3 +999,672 @@ def test_the_mini_flasks_figures_are_the_games_own():
         pytest.skip("no game tables here")
     assert live_stats.value(missing11.FLASK_SETS[1], missing11.FLASK_COUNT, -1.0) == 4.0
     assert [live_stats.value(s, "active_skill_base_area_of_effect_radius", -1.0) for s in missing11.FLASK_SETS] == [20.0, 14.0]
+
+
+# --- U193: a required ascendancy passive from the start of a line ----------------------------------------------------------------
+
+
+class _Ascending:
+    """A build whose ascendancy is `held`; a what-if is worth `worth` of the nodes it adds."""
+
+    def __init__(self, held=(), points=8, worth=None, free=()):
+        self.held, self.points, self.worth, self.asked, self.added, self.free = set(held), points, worth or {}, [], [], list(free)
+
+    def call(self, method, **kwargs):
+        return {"facts": {"ascendClassName": "Ritualist", "className": "Huntress", "passives": [{"id": i} for i in self.held]},
+                "pointBudget": {"ascendancy": self.points}, "freeNodes": {"ids": self.free}}[method]
+
+    def node_deltas(self, cases):
+        self.asked.append(cases)
+        return [(sum(self.worth.get(i, 0.0) for i in c["add"]), {}) for c in cases]
+
+    def allocate(self, add=(), remove=(), attribute=1):
+        assert set(remove) <= self.held and not self.held & set(add)
+        self.held = self.held - set(remove) | set(add)
+        if add:
+            self.added.append(list(add))
+
+
+def _ascending(build, wanted, forbidden=()):
+    """1 -> 2 -> 3 (Devotion to the King); 1 -> 4 (choose one of 5, 6) -> 7 (Beyond the Choice); 1 -> 8 (another)."""
+    from builder.search.tree import Tree
+
+    names = {2: "Reduced Spirit", 3: "Devotion to the King", 4: "Pick One", 5: "First Pick", 6: "Second Pick",
+             7: "Beyond the Choice", 8: "Other"}
+    links = {1: [2, 4, 8], 2: [1, 3], 3: [2], 4: [1, 5, 6, 7], 5: [4], 6: [4], 7: [4], 8: [1]}
+    nodes = {i: {"name": names.get(i), "linked": links[i], "stats": [], "ascendancy": "Ritualist", "type": "Notable",
+                 "isMultipleChoice": i == 4, "isMultipleChoiceOption": i in (5, 6)} for i in links}
+    nodes[1]["type"] = "AscendClassStart"
+    tree = Tree.__new__(Tree)
+    tree.build, tree.round, tree.enforce, tree.required_names = build, 0, None, set(wanted)
+    tree.ctx = SimpleNamespace(nodes=nodes, ascendancy_graph=lambda name: (1, links), forbidden_nodes=lambda *a: set(forbidden))
+    return tree
+
+
+def test_a_required_ascendancy_passive_is_held_from_the_start():
+    build = _Ascending()
+    tree = _ascending(build, {"Devotion to the King", "Some Main Tree Passive"})
+    assert tree.allocate_required_ascendancy() == [] and build.added == [[2, 3]] and tree.round == 1
+    assert tree.allocate_required_ascendancy() == [] and build.added == [[2, 3]]  # (held: nothing more)
+    build = _Ascending()  # (none required: the build is left alone)
+    assert _ascending(build, set()).allocate_required_ascendancy() == [] and build.added == []
+    # the passive that grants a required skill is one of them (Tree.require_source)
+    tree = _ascending(build, set())
+    tree.required_ascendancy = {"Devotion to the King"}
+    assert tree.allocate_required_ascendancy() == [] and build.held == {2, 3}
+
+
+def test_a_name_the_main_tree_has_too_is_left_to_it():
+    build = _Ascending()
+    tree = _ascending(build, {"Reduced Spirit"})
+    tree.ctx.nodes[50] = {"name": "Reduced Spirit", "linked": [], "stats": [], "type": "Normal"}
+    assert tree.allocate_required_ascendancy() == [] and build.added == []
+
+
+def test_every_ascendancy_passive_can_be_taken_from_the_start():
+    """Each Notable and each choose-one option of the game's tree, required alone: held with its path, within 8 points, no choose-one bare."""
+    from builder.data import GameData
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.tree import REMOVED_ASCENDANCY_10, UNRAVELLING, Tree
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    ctx, taken = Context(make_payload(BuildRequest(main_skill="Ice Shot"))), 0
+    nodes = ctx.nodes
+    for of, ascendancy in [(c["name"], a["name"]) for c in ctx.data.tree["classes"] for a in c["ascendancies"]]:
+        start, links = ctx.ascendancy_graph(ascendancy)
+        for i in [i for i in links if i != start and (nodes[i].get("type") == "Notable" or nodes[i].get("isMultipleChoiceOption"))]:
+            build, tree = _Ascending(), Tree.__new__(Tree)
+            build.call = lambda method, held=build.held, **_: {
+                "facts": {"ascendClassName": ascendancy, "passives": [{"id": h} for h in held]},
+                "pointBudget": {"ascendancy": 8}, "freeNodes": {"ids": []}}[method]
+            tree.build, tree.ctx, tree.round, tree.enforce, tree.class_name, tree.ascendancy = build, ctx, 0, None, of, ascendancy
+            tree.required_names, tree.required_ascendancy = set(), {ctx.node_as(nodes[i], of, ascendancy).get("name")}
+            left = tree.allocate_required_ascendancy()
+            if left and set(left) <= REMOVED_ASCENDANCY_10 | {UNRAVELLING} and not build.held:
+                continue  # (a 0.5 tree under the 1.0 rules: 1.0 removed it, or it needs Waking Dream, which the round adds)
+            assert left == [] and build.held, (ascendancy, nodes[i].get("name"))
+            assert sum(1 for h in build.held if not nodes[h].get("isMultipleChoiceOption")) <= 8
+            for h in build.held:
+                options = {j for j in nodes[h]["linked"] if nodes[j].get("isMultipleChoiceOption")}
+                assert {start, *build.held} & set(nodes[h]["linked"]) and (not nodes[h].get("isMultipleChoice") or options & build.held)
+            taken += 1
+    assert taken > 200
+
+
+def test_a_required_ascendancy_passive_waits_for_the_round_without_points():
+    build = _Ascending(held={8}, points=2)
+    assert _ascending(build, {"Devotion to the King"}).allocate_required_ascendancy() == ["Devotion to the King"]
+    assert build.held == {8}
+    build = _Ascending(held={8}, points=3)
+    assert _ascending(build, {"Devotion to the King"}).allocate_required_ascendancy() == [] and build.held == {2, 3, 8}
+    build = _Ascending()  # (the way there banned)
+    assert _ascending(build, {"Devotion to the King"}, {2}).allocate_required_ascendancy() == ["Devotion to the King"]
+    assert not build.held
+
+
+def test_a_choose_one_passive_on_the_way_takes_its_best_option():
+    build = _Ascending(worth={5: 0.1, 6: 0.4})
+    assert _ascending(build, {"Beyond the Choice"}).allocate_required_ascendancy() == [] and build.held == {4, 6, 7}
+    build = _Ascending(worth={5: 0.1, 6: 0.4})  # (one asked for by name: no what-if)
+    assert _ascending(build, {"First Pick"}).allocate_required_ascendancy() == [] and build.held == {4, 5} and build.asked == []
+    build = _Ascending(points=1)  # (an option costs no point of its own)
+    assert _ascending(build, {"Second Pick"}).allocate_required_ascendancy() == [] and build.held == {4, 6}
+
+
+def test_one_free_passive_of_a_group_is_held():
+    """(AUDIT112, A67-644) The Master at Arms' seven Weapon Masteries behind Manifold Master: "Select 1 free": here 9 and 10 behind 8."""
+    def ascending(held, wanted):
+        build = _Ascending(held=held, points=1, free=(9, 10))
+        tree = _ascending(build, wanted)
+        for i, name in ((9, "Axe Mastery"), (10, "Bow Mastery")):
+            tree.ctx.nodes[i] = {"name": name, "linked": [8], "stats": [], "ascendancy": "Ritualist", "type": "Notable"}
+            tree.ctx.nodes[8]["linked"].append(i)
+        links = {i: n["linked"] for i, n in tree.ctx.nodes.items()}
+        tree.ctx.ascendancy_graph = lambda name: (1, links)
+        return build, tree.allocate_required_ascendancy()
+
+    assert ascending((), {"Axe Mastery"})[0].held == {8, 9}
+    build, left = ascending((8, 10), {"Axe Mastery"})  # (another one held, not asked for: it gives way)
+    assert build.held == {8, 9} and left == []
+    build, left = ascending((8, 10), {"Axe Mastery", "Bow Mastery"})  # (both asked for: the held one stays, the other is said)
+    assert build.held == {8, 10} and left == ["Axe Mastery"]
+    build, left = ascending((), {"Axe Mastery", "Bow Mastery"})
+    assert build.held == {8, 9} and left == ["Bow Mastery"]
+
+
+def test_a_pasted_build_is_told_what_its_ascendancy_points_went_to():
+    """(AUDIT112, A67-645)"""
+    import inspect
+
+    from builder.search import inner
+
+    tree = _ascending(_Ascending(), set())
+    tree.ctx.nodes[50] = {"name": "Main Tree", "linked": [], "stats": [], "type": "Normal"}
+    tree.class_name, tree.ascendancy, tree.ctx.node_as = "Huntress", "Ritualist", lambda node, *_: node
+    assert inner.ascendancy_trade(tree, {8, 50}, {2, 3}) == (
+        "for the required ascendancy passives: took Devotion to the King, Reduced Spirit; gave up Other")
+    assert inner.ascendancy_trade(tree, {8}, {8, 2}) == "for the required ascendancy passives: took Reduced Spirit"
+    assert inner.ascendancy_trade(tree, {8, 50}, {8}) == ""
+    src = inspect.getsource(inner.Search.setup_seed)
+    assert src.index("ascended = ") < src.index("allocate_required_ascendancy(") < src.index("ascendancy_round(") < src.index("ascendancy_trade(")
+
+
+def test_both_setups_take_it():
+    import inspect
+
+    from builder.search import inner
+
+    for setup in (inner.Search.setup, inner.Search.setup_seed):
+        src = inspect.getsource(setup)
+        assert src.index("allocate_required(") < src.index("allocate_required_ascendancy(") < src.rindex("self.resolve()")
+
+
+# --- U182: a what-if counts the damage our models add -------------------------------------------------------------------
+
+def _swarm_row(**more):
+    from builder.search import traced
+
+    row = {"index": 3, "skillId": "QueensProcessionReservationPlayer", "TotalDPS": 500.0, "speed": 1.25, "cooldown": 4.0, **more}
+    return traced.rows({"rates": [row]}, {})["rates"][0]
+
+
+def test_u182_a_number_remembers_the_readings_it_came_from():
+    from builder.search import traced
+
+    row = _swarm_row()
+    hit = models.number(row["TotalDPS"]) / models.number(row["speed"])
+    dps = 1.5 * (hit * 6 / row["cooldown"] + 100)  # 1.5 x (600 of the swarm + 100 of nobody's)
+    assert dps == 1050 and hit == 400
+    own = traced.followed(dps)
+    assert [a[:3] for a in own["at"]] == [[3, "QueensProcessionReservationPlayer", f] for f in ("Cooldown", "Speed", "TotalDPS")]
+    assert own["terms"] == [[round(900 / 1050, 5), [[1, -1.0], [2, -1.0], [3, 1.0]]]]
+
+
+def test_u182_what_a_model_does_to_a_reading_keeps_or_drops_its_trace():
+    from builder.search import traced
+
+    row = _swarm_row()
+    x, y = row["TotalDPS"], row["speed"]
+    for value in (min(x, 1e9), max(x, 1.0), sum([x, x]), -(-x), abs(-x), round(x / 3, 2), models._round(x / 3), 1 - (1 - x), x ** 2,
+                  1000 / y, x + y, x * y, models.number(x)):
+        assert isinstance(value, traced.Traced), value
+        assert abs(sum(value.terms.values()) - value) < 1e-9 * max(1, abs(value))
+    for value in (float(x), int(x), round(x), min(x, 3.0), x * 0):
+        assert not isinstance(value, traced.Traced), value
+    import copy
+    import json
+    import pickle
+
+    assert json.dumps({"a": x}) == '{"a": 500.0}' and copy.deepcopy(x) is x and pickle.loads(pickle.dumps(x)).terms == x.terms
+    assert {500.0: 1}[x] == 1 and f"{x:,.1f}" == "500.0"
+
+
+def test_u182_an_added_source_sends_what_it_follows_as_plain_numbers():
+    import json
+
+    row = _swarm_row()
+    mod = models.added_input("Swarm", row["TotalDPS"] / row["speed"] * 2)
+    assert mod["value"] == 80000 and mod["args"]["fixed"] == 800.0 and type(mod["args"]["fixed"]) is float
+    assert mod["args"]["own"]["terms"] == [[1.0, [[1, -1.0], [2, 1.0]]]]
+    json.dumps(mod)
+    assert "own" not in models.added_input("Plain", 800.0)["args"]
+    assert "own" not in models.added_input("Field", row["TotalDPS"], field="TotalDPS")["args"]
+
+
+def test_u182_a_row_asked_under_other_conditions_is_not_followed(monkeypatch):
+    from builder.search import traced
+
+    def ask(**kwargs):
+        return traced.rows({"rates": [{"index": 1, "skillId": "A", "totalDPS": 5.0}]}, kwargs)["rates"][0]["totalDPS"]
+
+    assert isinstance(ask(indices=[1]), traced.Traced)
+    for other in ({"config": {"conditionIgniteConsumed": True}}, {"ailmentThreshold": 5}):
+        assert type(ask(**other)) is float
+    assert isinstance(ask(statSets=[2]), traced.Traced)  # (another stat set: an estimate by the counted one, as setRates')
+    monkeypatch.setenv("POE2_SEARCH_OWN_WHATIF", "0")
+    assert type(ask(indices=[1])) is float
+
+
+def test_u182_a_long_sum_is_held_to_its_largest_products():
+    from builder.search import traced
+
+    whole = 0.0
+    for i in range(60):
+        whole = whole + traced.rows({"rates": [{"index": i + 1, "skillId": "A", "totalDPS": 1.0 + i}]}, {})["rates"][0]["totalDPS"]
+    assert whole == 1830 and len(whole.terms) <= traced.MAX_TERMS + 1 and abs(sum(whole.terms.values()) - 1830) < 1e-6
+
+
+def test_u182_the_builds_own_output_is_followed_but_scored_plain():
+    from builder.search import traced
+
+    stats = traced.output({"TotalDPS": 100.0, "Life": 2000, "LedgerAddedDPS": 7.0, "SkillDPS": [{"dps": 1}], "Flag": True, "None": 0})
+    assert isinstance(stats["TotalDPS"], traced.Traced) and isinstance(stats["Life"], traced.Traced)
+    assert type(stats["LedgerAddedDPS"]) is float and stats["Flag"] is True and stats["None"] == 0
+    assert traced.followed(stats["Life"] * 0.05)["at"] == [[0, "", "Life", 2000.0]]
+    assert {k: type(v) for k, v in traced.plain(stats).items() if k in ("TotalDPS", "Life")} == {"TotalDPS": float, "Life": float}
+
+
+LUA_STAND_IN = """
+local derivedInputs, derivedValues, DERIVED, ADDED_DPS = { }, { }, { }, { added = true }
+local bridge, inits, performs = { }, 0, 0
+local function num(v) return type(v) == "number" and v or 0 end
+local function pickStats(output, fields)
+    local got = { }
+    for _, f in ipairs(fields) do got[f] = output[f] end
+    return got
+end
+local swarmGroup, mainGroup = { includeInFullDPS = false }, { includeInFullDPS = true }
+local build = { skillsTab = { socketGroupList = { mainGroup, swarmGroup } } }
+local HIT = { swarm = 500, main = 100, life = 2000, gone = false }
+local function skill(group, id) return { socketGroup = group, activeEffect = { grantedEffect = { id = id } } } end
+local calcs = { }
+function calcs.perform(env)
+    local own = bridge.own
+    if own.active then own.depth, own.fresh = own.depth + 1, nil end
+    performs = performs + 1
+    local id = env.player.mainSkill.activeEffect.grantedEffect.id
+    env.player.output = id == "Swarm" and { TotalDPS = HIT.swarm, Speed = 1.25, Cooldown = 4 } or { TotalDPS = HIT.main, CombinedDPS = HIT.main, Life = HIT.life }
+    if own.active then
+        if own.depth == 1 then bridge.ownRead(env) end
+        own.depth = own.depth - 1
+    end
+end
+function calcs.initEnv(b, mode, override, spec)
+    inits = inits + 1
+    local list = { skill(mainGroup, "Slam") }
+    if not HIT.gone then list[2] = skill(swarmGroup, "Swarm") end
+    return bridge.ownInit(mode, override, spec, { mode = mode, player = { activeSkillList = list, mainSkill = list[1] } }, "P", "E", "M")
+end
+local function require() return calcs end
+%s
+local function send(mods)
+    derivedInputs, derivedValues = mods, { }
+    for _, m in ipairs(mods) do derivedValues[m.name] = m.value end
+    bridge.ownWanted(mods)
+end
+local function calculate(mode)  -- one whole calculation: the main skill, the main skill again in Full DPS, what Full DPS leaves behind
+    local env = calcs.initEnv(build, mode)
+    calcs.perform(env)
+    local full = calcs.initEnv(build, "CALCULATOR", { changed = true })
+    calcs.perform(full)
+    calcs.initEnv(build, "CALCULATOR", { changed = true }, { accelerate = { } })
+    if mode == "MAIN" and not HIT.gone then  -- (the cost loop calculates every active skill)
+        local own = calcs.initEnv(build, "MAIN")
+        own.player.mainSkill = own.player.activeSkillList[2]
+        calcs.perform(own)
+    end
+    return env.player.output
+end
+local function recalc() bridge.ownBegin() local out = calculate("MAIN") bridge.ownBase(out) bridge.own.active = false return out end
+local function whatif()
+    bridge.ownBegin() local committed = bridge.own.committed
+    local out = calculate("CALCULATOR") bridge.ownMissing() bridge.own.active = false
+    local got = DERIVED.added(out, derivedInputs[1].args) / 100
+    bridge.own.now, bridge.own.mainOf = committed, nil
+    return got
+end
+"""
+
+
+def _bridge_says(body, share="0.05"):
+    from builder import ENGINE_DIR, POB_DIR
+    from builder.pob.lua import LuaState
+
+    if not (POB_DIR / "runtime").exists():
+        pytest.skip("no PoB runtime (LuaJIT) here")
+    source = (ENGINE_DIR / "bridge.lua").read_text(encoding="utf-8")
+    block = source[source.index("bridge.own = { wanted"):source.index("-- Impale's added damage (MECH76")]
+    state = LuaState(POB_DIR / "runtime")
+    try:
+        out = state.run(f"BRIDGE_OWN_SHARE = {share}\n" + LUA_STAND_IN % block + body, "=u182")
+    finally:
+        state.close()
+    return [float(x) for x in out]
+
+
+SWARM_MODS = """local swarm = { name = "AddedSwarm", fn = "added", value = 105000, args = { fixed = 1050, own = {
+    at = { { 2, "Swarm", "Speed", 1.25 }, { 2, "Swarm", "TotalDPS", 500 }, { 0, "", "Life", 2000 } },
+    terms = { { 0.6, { { 1, -1 }, { 2, 1 } } }, { 0.2, { { 3, 1 } } } } } } }
+send({ swarm }) recalc()
+"""
+
+
+def test_u182_the_engine_moves_an_added_source_with_the_skill_it_came_from():
+    # at rest x1; the swarm's hit doubled: 0.6 of it x2, the rest as it was; Life halved: 0.2 of it x0.5; its gem taken out: 0.6 gone
+    got = _bridge_says(SWARM_MODS + """
+        local rest = whatif() HIT.swarm = 1000 local hit = whatif() HIT.swarm = 500 HIT.life = 1000 local life = whatif()
+        HIT.life = 2000 HIT.gone = true local gone = whatif() HIT.gone = false
+        return tostring(rest), tostring(hit), tostring(life), tostring(gone), tostring(whatif())""")
+    assert got == pytest.approx([1050, 1050 * 1.6, 1050 * 0.9, 1050 * 0.4, 1050])
+
+
+def test_u182_a_committed_build_reads_as_its_what_if_did_whatever_the_way_there():
+    # the change committed: the same sum as the what-if's. Another list sent and the first one again: still the same
+    got = _bridge_says(SWARM_MODS + """
+        HIT.swarm = 1000 local asked = whatif() local out = recalc()
+        bridge.own.now = bridge.own.committed
+        local kept = DERIVED.added(out, swarm.args) / 100
+        send({ { name = "Other", fn = "line", value = 1, args = { } } }) recalc() send({ swarm }) out = recalc()
+        return tostring(asked), tostring(kept), tostring(DERIVED.added(out, swarm.args) / 100)""")
+    assert got == pytest.approx([1680, 1680, 1680])
+
+
+def test_u182_a_skill_an_item_brings_is_known_by_what_it_is_not_by_its_place():
+    # (POE2T38730) another item's skill put before it in the list, and your own group after it: neither is read as gone or as the other
+    got = _bridge_says(SWARM_MODS.replace("send({ swarm })", 'swarmGroup.source = "Tree:1" send({ swarm })') + """
+        table.insert(build.skillsTab.socketGroupList, 2, { source = "Item:2" })
+        local out = recalc() bridge.own.now = bridge.own.committed
+        return tostring(whatif()), tostring(DERIVED.added(out, swarm.args) / 100)""")
+    assert got == pytest.approx([1050, 1050])
+
+
+def test_u182_a_skill_outside_full_dps_costs_one_calculation_only_where_it_is_worth_it():
+    took = """local a, b = inits, performs whatif() return tostring(inits - a), tostring(performs - b)"""
+    assert _bridge_says(SWARM_MODS + took) == [3, 3]  # (the set-up Full DPS left behind is used: none more)
+    assert _bridge_says(SWARM_MODS + took, share="0.95") == [3, 2]  # (too small a share: not followed, not calculated)
+    assert _bridge_says(SWARM_MODS + "HIT.swarm = 1000 return tostring(whatif())", share="0.95") == [1050]
+
+
+DJINN = """local group = { includeInFullDPS = false }
+build.skillsTab.socketGroupList[2] = group
+data = { skills = { Walk = { }, Command = { } } }
+local gem = { skillMinionSkill = 1 }
+local SETS = { 40, 300 }
+calcs.initEnv = function(b, mode, override, spec)
+    inits = inits + 1
+    local summon = { socketGroup = group, minion = { minionData = { skillList = { "Unknown", "Walk", "Command" } } },
+        activeEffect = { grantedEffect = { id = "Djinn" }, srcInstance = gem } }
+    local list = { skill(mainGroup, "Slam"), summon }
+    return bridge.ownInit(mode, override, spec, { mode = mode, player = { activeSkillList = list, mainSkill = list[1] } }, "P", "E", "M")
+end
+local plain = calcs.perform
+calcs.perform = function(env)
+    env.minion = env.player.mainSkill.minion
+    if env.minion then  -- (the skill and the stat set the gem has chosen, as CalcActiveSkill createMinionSkills reads them)
+        local set = ((gem.skillMinionSkillStatSetIndexLookup or { }).Djinn or { })[gem.skillMinionSkill] or 1
+        env.minion.output = { AverageDamage = gem.skillMinionSkill == 2 and SETS[set] or 7, Cooldown = 5 }
+    end
+    return plain(env)
+end
+send({ { name = "AddedDjinn", fn = "added", value = 60000, args = { fixed = 600, own = {
+    at = { { 2, "Djinn@Command#1", "AverageDamage", 40 }, { 2, "Djinn@Command#2", "AverageDamage", 300 } },
+    terms = { { 0.9, { { 2, 1 } } }, { 0.02, { { 1, 1 } } } } } } } })
+recalc()
+"""
+
+
+def test_u182_a_minions_command_moves_though_its_gem_has_another_skill_chosen():
+    # its second stat set's hit doubled: 0.9 of the damage x2. The first set's 2% isn't worth a calculation: it stays. One more calculation a
+    # what-if, the gem's own choice put back, and the committed build reads what the what-if did
+    got = _bridge_says(DJINN + """
+        local rest = whatif() SETS = { 80, 600 } local b = performs local hit = whatif() local took = performs - b
+        local out = recalc() bridge.own.now = bridge.own.committed
+        return tostring(rest), tostring(hit), tostring(took), tostring(DERIVED.added(out, derivedInputs[1].args) / 100),
+            tostring(gem.skillMinionSkill), tostring(gem.skillMinionSkillStatSetIndexLookup == nil and 1 or 0),
+            tostring(#bridge.ownShare().follow)""")
+    assert got == pytest.approx([600, 600 * 1.9, 3, 600 * 1.9, 1, 1, 1])
+
+
+def test_u182_a_builds_state_reads_a_traced_number_as_its_number():
+    # (POE2T38721: rest_skip's fingerprint wrote out how every traced number was worked out, over 1 GB in one resolve)
+    from builder.search import rest_skip, traced
+
+    row = traced.rows({"rates": [{"index": 1, "skillId": "A", "totalDPS": 5.0}]}, {})["rates"][0]
+    dps = row["totalDPS"] * 3 + 1
+    assert isinstance(dps, traced.Traced) and rest_skip._digest({"dps": [dps]}) == rest_skip._digest({"dps": [16.0]})
+
+
+def test_u182_a_minions_reading_names_the_summon_the_skill_and_the_stat_set():
+    from builder.search import models, traced
+
+    answer = {"summon": "SummonDjinnPlayer", "statSet": 2, "AverageDamage": 300.0, "Cooldown": 5.0, "baseDPS": 10.0, "ImpaleEffectInc": 20.0, "level": 40}
+    got = traced.minion(dict(answer), {"index": 4, "active": 1, "skill": "KnifeThrow", "statSet": 2})
+    own = models.added_input("Djinn", got["AverageDamage"] / got["Cooldown"] - got["baseDPS"] / 10)["args"]["own"]
+    assert [x[:3] for x in own["at"]] == [[4, "SummonDjinnPlayer", "Minion.TotalDPS"], [4, "SummonDjinnPlayer@KnifeThrow#2", "AverageDamage"],
+                                          [4, "SummonDjinnPlayer@KnifeThrow#2", "Cooldown"]]
+    assert got["ImpaleEffectInc"].__class__ is float and got["level"] == 40
+    for other in ({"index": 4, "skill": "KnifeThrow", "attack": True}, {"skill": "KnifeThrow"}):
+        assert traced.minion(dict(answer), other)["AverageDamage"].__class__ is float
+
+
+def test_u182_the_swarm_and_the_explosion_say_whose_damage_they_are():
+    # Queen's Procession beside Gloomform, as the models work it out: the swarm's own row, the explosion's, and the main skill it stands in for
+    from builder.search import traced
+
+    swarm = traced.rows({"rates": [{"index": 3, "skillId": "Swarm", "TotalDPS": 60_000.0, "speed": 1.2, "cooldown": 0.4}]}, {})["rates"][0]
+    boom = traced.rows({"rates": [{"index": 5, "skillId": "Boom", "TotalDPS": 9000.0, "speed": 0.9}]}, {})["rates"][0]
+    stats = traced.output({"CombinedDPS": 1500.0, "Armour": 2500, "StunThreshold": 9000.0, "PhysicalDamageReductionMax": 90})
+    rows = models.queens_procession_model(93, stats, stats["CombinedDPS"], pob_row={**swarm, "gemLevel": 20},
+                                          blast=(models.number(boom["TotalDPS"]) / models.number(boom["speed"]), ()))
+    added = rows[0]["added"]
+    own = traced.followed(added)
+    assert added > 0 and {(g, s, f) for g, s, f, _ in own["at"]} == {
+        (0, "", "Armour"), (0, "", "CombinedDPS"), (0, "", "StunThreshold"), (3, "Swarm", "Cooldown"), (3, "Swarm", "Speed"), (3, "Swarm", "TotalDPS"), (5, "Boom", "Speed"), (5, "Boom", "TotalDPS")}
+    assert sum(share for share, _ in own["terms"]) == pytest.approx(1.0, abs=2e-3)  # (all of it follows something)
+
+
+def _moved(added, **now):
+    """`added` with these readings changed, by the engine's own sum (bridge.ownRatio): {field: x}."""
+    from builder.search import traced
+
+    own = traced.followed(added)
+    out = 1.0
+    for share, factors in own["terms"]:
+        x = 1.0
+        for n, power in factors:
+            x *= now.get(own["at"][n - 1][2], 1.0) ** power
+        out += share * (x - 1)
+    return float(added) * out
+
+
+def test_u182_the_swarm_follows_the_armour_that_lengthens_a_sprint():
+    from builder.search import traced
+
+    def swarm(armour, threshold=9000.0):
+        stats = traced.output({"CombinedDPS": 1500.0, "Armour": armour, "StunThreshold": threshold, "PhysicalDamageReductionMax": 90})
+        return models.queens_procession_model(93, stats, stats["CombinedDPS"], pob_row={"TotalDPS": 60_000.0, "speed": 1.2, "cooldown": 0.4,
+                                                                                        "gemLevel": 20})[0]["added"]
+    plain = models.queens_procession_model(93, {"CombinedDPS": 1500.0, "Armour": 2500, "StunThreshold": 9000.0, "PhysicalDamageReductionMax": 90},
+                                           1500.0, pob_row={"TotalDPS": 60_000.0, "speed": 1.2, "cooldown": 0.4, "gemLevel": 20})[0]["added"]
+    base = swarm(2500)
+    assert float(base) == plain  # (the numbers themselves don't change)
+    # a fifth more Armour or Stun Threshold: what a what-if reads, against the model asked again (it counts whole hits: within 2%)
+    for x, more in ((_moved(base, Armour=1.2), swarm(3000)), (_moved(base, StunThreshold=1.2), swarm(2500, 10_800.0))):
+        assert more > base * 1.03 and x == pytest.approx(float(more), rel=0.02), (float(base), x, float(more))
+
+
+def test_u182_a_stat_sets_reading_moves_with_the_skill_it_belongs_to():
+    from builder.search import models, traced
+
+    answer = {"sets": [{"index": 1, "label": "Slam", "TotalDPS": 100.0}, {"index": 2, "label": "Aftershock", "TotalDPS": 40.0, "Speed": 2.0, "flatAverage": 20.0}],
+              "chosen": "Slam", "skill": "SlamPlayer"}
+    sets = traced.sets(answer, {"index": 3, "active": 1})["sets"]
+    assert sets[1]["label"] == "Aftershock" and sets[1]["index"].__class__ is int and sets[1]["TotalDPS"] == 40.0
+    own = models.added_input("Aftershock", sets[1]["TotalDPS"] / sets[1]["Speed"] * 3)["args"]["own"]
+    assert [x[:3] for x in own["at"]] == [[3, "SlamPlayer", "Speed"], [3, "SlamPlayer", "TotalDPS"]]
+    assert own["terms"] == [[1.0, [[1, -1.0], [2, 1.0]]]]
+    assert models.added_input("Aftershock", sets[1]["flatAverage"] * 3)["args"]["own"]["at"][0][:3] == [3, "SlamPlayer", "AverageDamage"]
+    plain = {"sets": [{"index": 1, "label": "Slam", "TotalDPS": 100.0}]}  # (an answer that doesn't say whose: as before)
+    assert traced.sets(plain, {"index": 3})["sets"][0]["TotalDPS"].__class__ is float
+
+
+def test_u182_supports_are_ranked_by_what_the_what_ifs_read_once_the_added_source_follows_the_group():
+    from builder.search import gems, roles, traced
+
+    mod = models.added_input("Swarm", _swarm_row()["TotalDPS"] * 3)  # (group 3's)
+    assert traced.groups([mod, {"kind": "Line", "line": "x"}, models.added_input("Plain", 5.0)]) == {3}
+    asked = []
+
+    def gem_deltas(cases):
+        asked.append([c["gem"] for c in cases])
+        return [({"Rage I": 1.0, "Rapid Attacks I": 1.02, "Heft": 1.31}[c["gem"]], {}) for c in cases]
+    build = SimpleNamespace(score=1.0, gem_deltas=gem_deltas, queens_swarm={"hit": 1.0}, call=lambda *a, **k: pytest.fail("asked twice"))
+    g = SimpleNamespace(build=build, assumptions=SimpleNamespace(mods=[mod]))
+    for name in ("own_followed", "own_rises"):
+        setattr(g, name, getattr(gems.Gems, name).__get__(g))
+    group = {"index": 3, "gems": [{"name": QP}]}
+    cases = [{"group": 3, "slot": 2, "gem": x} for x in ("Rage I", "Rapid Attacks I", "Heft")]
+    assert g.own_rises(group, cases) == pytest.approx([0.0, 0.02, 0.31]) and len(asked) == 1
+    assert g.own_followed(group) and not g.own_followed({**group, "index": 4})
+    # any other skill whose damage a model adds is ranked as a damage skill, not as a buff
+    g._role_gems = lambda: {}
+    other = {"index": 3, "gems": [{"name": "Herald of Thunder"}]}
+    build.objective = SimpleNamespace(press_scales=None)
+    assert gems.Gems.light_role(g, other) == roles.DAMAGE and gems.Gems.light_role(g, {**other, "index": 4}) != roles.DAMAGE
+
+
+def _slam_group(active=1, own="Furious Slam"):
+    def skill(name, **more):
+        return {"name": name, "parts": [], "statSets": [], "noDamageSets": [], **more}
+
+    return {"index": 1, "main": True, "mainActiveSkill": active, "gems": [{"name": own}, {"name": "Armour Implosion", "support": True}],
+            "skills": [skill(own), skill("Implosion", fromSupport=True)]}
+
+
+class _Slams:
+    """A build that can't pay its Furious Slam: 14,302 DPS and Mana short with it calculated, 8,238 and nothing short with Implosion."""
+
+    def __init__(self, group):
+        self.group, self.stats, self.tried = group, {}, []
+        self.objective = SimpleNamespace(full=True, choice_key=lambda stats: (True, 0.0, 4.9 if self.group["mainActiveSkill"] == 2 else -7.2),
+                                         dps=lambda stats: 0.0)
+
+    def main_group(self):
+        return self.group
+
+    def set_group(self, **change):
+        self.tried.append(change["mainActiveSkill"])
+        self.group["mainActiveSkill"] = change["mainActiveSkill"]
+
+
+def _choice(group, types):
+    from builder.search.gems import Gems
+
+    gems = Gems.__new__(Gems)
+    gems.build, gems.settle, gems.conditions, gems.assumptions = _Slams(group), None, None, None
+    gems.ctx = SimpleNamespace(skill_types=lambda name: types.get(name, []), request=None)
+    gems._choose_active_skill(settle=False)
+    return gems.build
+
+
+def test_u194_the_skill_you_press_is_the_one_calculated_not_the_one_its_support_triggers():
+    types = {"Furious Slam": ["Attack", "Melee", "Slam"], "Implosion": ["Attack", "Triggered"], "Scold": ["Warcry"]}
+    assert _choice(_slam_group(1), types).group["mainActiveSkill"] == 1
+    assert _choice(_slam_group(2), types).group["mainActiveSkill"] == 1  # (a build that arrives with Implosion calculated goes back)
+    # a gem that deals no damage of its own leaves the choice free: the support's skill is all its damage
+    assert _choice(_slam_group(1, own="Scold"), types).group["mainActiveSkill"] == 2
+
+
+def test_u204_a_main_the_starting_mana_pays_a_millionth_of_counts_as_unpaid():
+    from builder.search import assumptions
+
+    held = assumptions.PAYABLE_HELD
+    assert max(9.7e-7, 1.14e-6) < held / 100 and f"{held * 0.99:.3f}" == "0.000" and f"{held * 1.01:.3f}" == "0.001"
+
+
+def test_u205_the_bosss_drain_on_mana_follows_a_what_ifs_income():
+    """Where the boss's hits take the Mana as it comes in, a support's extra Mana is taken too: only what the casts get between hits
+    counts (POE2T38740: Clarity I read +6.0 on a build it moved by nothing, and stopped every support after it)."""
+    from builder.search import objective, recovery
+
+    cost, hits, income, per_hit = 40.0, 3.0, 30.0, 400.0  # (a hit takes far more than the pool ever holds between two)
+    charged, bound = recovery.mom_cost_drain(hits * per_hit, income, cost, hits)
+    assert bound and charged > 0.9 * income  # (nearly all of it: the casts keep under a tenth)
+    key = f"{objective.COST_CAP_DRAIN}:Mana"
+    flow = dict(zip(objective.DRAIN_FLOW, (income, hits * per_hit, income, cost, hits, 0.0, 0.0, 0.0)))
+    rest = {"ManaPerSecondCost": 60.0, "ManaRegenRecovery": income, key: charged, **{f"{key}:{k}": v for k, v in flow.items()}}
+    more = {**rest, "ManaRegenRecovery": income + 9.0}
+    assert objective.sustain(rest)[0] == (income - charged) / 60.0  # (at rest: the cap's own drain, to the digit)
+    share = objective.sustain(more)[0]
+    assert abs(share - recovery.mom_cast_mana(income + 9.0, cost, hits, per_hit) / 60.0) < 1e-9
+    frozen = objective.sustain({k: v for k, v in more.items() if not k.startswith(key + ":")})[0]
+    assert frozen > objective.SUSTAIN_FLOOR > share  # (before: the 9 whole, over the floor)
+    # hits that take a fixed amount whatever comes in (a small part of the income): the extra Mana is the casts', as before
+    small = recovery.mom_cost_drain(3.0, 300.0, cost, hits)
+    flow.update(read=300.0, income=300.0, drain=3.0)
+    rest = {"ManaPerSecondCost": 600.0, "ManaRegenRecovery": 300.0, key: small[0], **{f"{key}:{k}": v for k, v in flow.items()}}
+    assert abs(objective.sustain({**rest, "ManaRegenRecovery": 330.0})[0] - (330.0 - 3.0) / 600.0) < 1e-3
+
+
+def test_u205_the_drains_inputs_are_published_and_carried():
+    from types import SimpleNamespace
+
+    from builder.search import inner, objective, state
+
+    made = (30.0, 600.0, 30.0, 40.0, 1.5, 0.0, 0.0, 0.0)
+    fake = SimpleNamespace(cost_cap_drain={"Mana": 29.0, "Life": 0.0}, cost_cap_drain_flow={"Mana": made}, equipped={}, recovery_sources={},
+                           extra_stats={}, boss_stats={})
+    out = state.Build.added_stats(fake)
+    assert tuple(out[f"{objective.COST_CAP_DRAIN}:Mana:{k}"] for k in objective.DRAIN_FLOW) == made
+    assert "cost_cap_drain_flow" in inner.Search.BUILD_FIELDS
+
+
+# --- U208 / U209: a skill that a required passive or item grants is asked for --------------------------------------------------------
+
+
+def _pair_screen(monkeypatch, ranks, own=None, require=None, **sizes):
+    """The open screen over the gloom swarm's request (Devotion to the King + Gloomform), answered with `ranks` ({skill: rank})."""
+    from builder.request.schema import BuildRequest
+    from builder.search import run as run_module
+
+    request = BuildRequest(name="pair", level=93, class_name="Huntress", ascendancies=["Ritualist"],
+                           require=require or {"passives": ["Devotion to the King"], "uniques": ["Gloomform"]})
+    made, seen = run_module.Run(request, seconds=60.0, workers=1), []
+
+    class Pool:
+        def run_tasks(self, tasks, should_cancel=None, on_progress=None, on_result=None):
+            out = []
+            for _, args in tasks:
+                seen.extend(s["main_skill"] for s in args["skeletons"])
+                out.append([{"skeleton": s, "dps": (own or ranks).get(s["main_skill"], 0.0), "rank": ranks.get(s["main_skill"], 0.0)}
+                            for s in args["skeletons"]])
+            return out
+
+    monkeypatch.setattr(made, "warm_workers", lambda pool, purpose="": None)
+    made.skeletons(Pool())
+    return made, seen
+
+
+def _rules_with_the_pair():
+    from builder.data import GameData
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    ctx = Context(make_payload(BuildRequest(name="p", level=93, class_name="Huntress", ascendancies=["Ritualist"])))
+    if "Queen's Procession" not in ctx.granted_by:
+        pytest.skip("a 0.5 tree: no Devotion to the King")
+
+
+def test_u208_a_skill_that_a_required_passive_grants_is_tried_as_the_central_skill(monkeypatch):
+    """POE2T38743: 25 of 740 setups screened, none the swarm's; the build went to Ravenous Swarm and did 23 DPS with what was asked for."""
+    from builder.search import run as run_module
+
+    _rules_with_the_pair()
+    monkeypatch.setattr(run_module, "SHORTLIST_SKILLS", 1)
+    made, seen = _pair_screen(monkeypatch, {"Queen's Procession": 5.0, "Arc": 900.0})
+    first = next(i for i, n in enumerate(seen) if n != "Queen's Procession")
+    assert first > 0 and set(seen[:first]) == {"Queen's Procession"}  # (first in the screen's order)
+    assert made.payload["screen_shortlist"] == ["Arc", "Queen's Procession"]
+    assert any(n.startswith("Queen's Procession (which your required Devotion to the King grants) is also searched") for n in made.notes)
+    assert made.payload["screen_required"] == []  # (no skill was required by name: an import's own starts are left as they were)
+    # one that deals no damage of its own (a buff: its setup reads what the rest deals) isn't added
+    made, _ = _pair_screen(monkeypatch, {"Queen's Procession": 5.0, "Arc": 900.0}, own={"Arc": 900.0})
+    assert made.payload["screen_shortlist"] == ["Arc"]
+    # nothing required grants it: one draw among the others, as before
+    made, seen = _pair_screen(monkeypatch, {"Queen's Procession": 5.0, "Arc": 900.0}, require={"uniques": ["Gloomform"]})
+    assert made.payload["screen_shortlist"] == ["Arc"] and seen[0] != "Queen's Procession"
+
+
+def test_u209_shadow_illusion_is_not_offered_as_the_main_skill(monkeypatch):
+    """Path of Building fires its explosion on every cooldown; the models count the real ones beside any main skill (POE2T38745: 564 + 346)."""
+    _rules_with_the_pair()
+    made, seen = _pair_screen(monkeypatch, {"Shadow Illusion": 900.0, "Arc": 90.0})
+    assert "Shadow Illusion" not in seen and "Queen's Procession" in seen

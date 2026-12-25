@@ -28,6 +28,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from builder.search.traced import Traced
+
 # --- U4: Chayula's Grasp ---------------------------------------------------------------------------------------------
 # {skill: labels of its stat sets that hold no damage stat and no base_deal_no_damage either}
 # (MISSING5 A67-598, AUDIT112 and MISSING4's search; three UNDERCOUNTS to 0) Fungal Terrain, Volatile Dead and Bitter Dead are
@@ -217,6 +219,8 @@ STONE_SUPPORTS = {  # support: (its granted skill's id, stones a formation, seco
 
 
 def _number(value: Any) -> float:
+    if value.__class__ is Traced:  # (MISSING11, U182)
+        return value
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
 
 

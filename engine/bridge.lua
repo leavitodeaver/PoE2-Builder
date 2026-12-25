@@ -3226,6 +3226,7 @@ end
 -- worked them out from its output, so a field-following source that moved after the resolve split the two.
 committedAddedDPS = function(output)
 	local total
+	bridge.own.now = bridge.own.committed or bridge.own.now  -- (MISSING11, U182: the committed build's own readings)
 	for _, input in ipairs(derivedInputs) do
 		if ADDED_DPS[input.fn] then
 			local fn = DERIVED[input.fn]
@@ -3233,6 +3234,373 @@ committedAddedDPS = function(output)
 		end
 	end
 	return total
+end
+-- (MISSING11, U182; an UNDERCOUNT of every weapon, modifier and passive beside a skill whose damage a model adds) An added
+-- source's DPS as the skills it was worked out from read in THIS calculation. a.own (builder/search/traced.py followed): the
+-- readings it follows, own.at = {{group, skill id, field, its reading at the resolve}, ...} (group 0: the build's own output, the main
+-- skill's), and the products it is the sum of, own.terms = {{share of it, {{which reading, power}, ...}}, ...}. Its fixed DPS is taken
+-- x (1 - the shares) + the sum of share x (reading now / reading then) ^ power, "then" being the first recalculation with this very
+-- list of assumptions (bridge.ownBases: by the list, so the answer depends on the build and never on the way to it). Before, it was one fixed number in every what-if: 71% of a Queen's Procession build's damage never moved, and
+-- its weapon, off hand and passives were chosen by the other 29% (POE2T38692, POE2T38698).
+-- The readings (bridge.own.now) come free where PoB calculates the skill anyway: in a what-if's Full DPS, and in a
+-- recalculation's Full DPS and cost loop (Calcs.lua calcFullDPS, buildOutput). A skill outside Full DPS (its damage is counted by
+-- the model alone) is calculated once more, on the environment Full DPS leaves behind, already set up with the what-if's
+-- change (bridge.ownMissing). bridge.own.active: only a recalculation and a what-if read; a model's own question
+-- (useRates) doesn't.
+-- A skill id may name one of a minion's skills and its stat set: "summon id@minion skill id#set" (a djinn's Command: bridge.minionSkillHit).
+-- PoB calculates the one the summon's gem has chosen, so any other takes a calculation of its own, with it chosen (bridge.ownMissing).
+bridge.own = { wanted = { }, fields = { }, main = { }, minions = { }, groups = { }, any = false, now = { }, depth = 0, passes = 0 }
+bridge.ownBases = { count = 0 }
+-- (LOW, search effort) an added source under this share of the build's damage isn't worth a calculation of its own in every
+-- what-if; one Full DPS reads anyway always follows. The same choice for what-ifs and committed builds (bridge.ownBase).
+BRIDGE_OWN_SHARE = tonumber(BRIDGE_OWN_SHARE) or 0.05
+-- One short name for a list of assumptions, by everything in it (its text was kept before: some hundred KB a list, for each one a search
+-- worker meets). Each text's own two numbers are remembered, since most of a list is the same from one resolve to the next.
+bridge.ownTexts = { of = { }, count = 0 }
+function bridge.ownListKey(mods)
+	local texts = bridge.ownTexts
+	local x, y = 5381, 52711
+	local function mix(value)
+		local text = tostring(value)
+		local held = texts.of[text]
+		if not held then
+			local p, q = 5381, 52711
+			for i = 1, #text do
+				local c = text:byte(i)
+				p, q = (p * 33 + c) % 4294967296, (q * 65599 + c) % 4294967296
+			end
+			if texts.count > 100000 then
+				texts.of, texts.count = { }, 0
+			end
+			held = { p, q }
+			texts.of[text], texts.count = held, texts.count + 1
+		end
+		x, y = (x * 33 + held[1]) % 4294967296, (y * 65599 + held[2]) % 4294967296
+	end
+	local function add(value, depth)
+		if type(value) ~= "table" or depth >= 8 then
+			return mix(type(value) == "table" and "table" or value)
+		end
+		local keys = { }
+		for key in pairs(value) do
+			keys[#keys + 1] = key
+		end
+		table.sort(keys, function(m, n) return tostring(m) < tostring(n) end)
+		mix("{")
+		for _, key in ipairs(keys) do
+			if key ~= "parsed" then
+				mix(key)
+				add(value[key], depth + 1)
+			end
+		end
+		mix("}")
+	end
+	add(mods, 0)
+	return string.format("%.0f/%.0f", x, y)
+end
+-- A skill's name here: its group and its id. The group by what it is, not by its place in the list: one an item or a passive brings
+-- ("granted") moves as others come and go (POE2T38730: a weapon with a skill of its own put on, and the swarm in group 7 read as gone), and your own
+-- are counted among themselves.
+function bridge.ownGroup(wanted)
+	local yours = 0
+	for index, group in ipairs(build.skillsTab.socketGroupList) do
+		yours = yours + (group.source and 0 or 1)
+		if index == wanted or group == wanted then
+			return group.source and "granted" or "yours " .. yours
+		end
+	end
+end
+function bridge.ownName(at)
+	local group = math.floor(num(at[1]))
+	return (group == 0 and "" or bridge.own.groups[group] or "group " .. group) .. "/" .. at[2]
+end
+function bridge.ownWanted(mods)
+	local own = { wanted = { }, fields = { }, main = { }, minions = { }, groups = { }, any = false, now = { }, depth = 0,
+		passes = bridge.own.passes or 0 }
+	bridge.own = own
+	local held = { }
+	for _, input in ipairs(derivedInputs) do
+		for _, at in ipairs(input.args and input.args.own and input.args.own.at or { }) do
+			local group, field = math.floor(num(at[1])), at[3]
+			own.groups[group] = own.groups[group] or group > 0 and bridge.ownGroup(group) or nil
+			local key = bridge.ownName(at)
+			local list = own.main
+			own.any = true
+			if group > 0 then
+				local summon, skill, set = at[2]:match("^(.-)@(.-)#(%d+)$")
+				if not own.fields[key] then
+					own.fields[key] = { }
+					if summon then
+						local place = bridge.ownName({ group, summon })
+						own.minions[place] = own.minions[place] or { }
+						table.insert(own.minions[place], { key = key, skill = skill, set = tonumber(set) })
+					else
+						own.wanted[at[2]], own.wanted[key] = true, true
+					end
+				end
+				list = own.fields[key]
+			end
+			if not held[key .. "/" .. field] then
+				held[key .. "/" .. field] = true
+				list[#list + 1] = field
+			end
+		end
+	end
+	if own.any then
+		own.key = bridge.ownListKey(mods)
+	end
+end
+function bridge.ownBegin()
+	local own = bridge.own
+	if own.any then
+		own.now, own.active, own.depth, own.fresh, own.mainOf = { }, true, 0, nil, nil
+	end
+end
+-- calcs.initEnv's answer passes through here: the last environment set up and not yet calculated on, for ownMissing
+function bridge.ownInit(mode, override, specEnv, env, playerDB, enemyDB, minionDB)
+	local own = bridge.own
+	if own.active and own.depth == 0 and mode == "CALCULATOR" and type(env) == "table" then
+		specEnv = specEnv or { }
+		own.fresh, own.override = env, override
+		own.dbs = { playerDB or specEnv.cachedPlayerDB, enemyDB or specEnv.cachedEnemyDB, minionDB or specEnv.cachedMinionDB }
+	end
+	return env, playerDB, enemyDB, minionDB
+end
+function bridge.ownPlace(skill)
+	local effect = skill and skill.activeEffect and skill.activeEffect.grantedEffect
+	local group = effect and skill.socketGroup and bridge.ownGroup(skill.socketGroup)
+	return group and group .. "/" .. effect.id or nil
+end
+function bridge.ownKey(skill)
+	local own = bridge.own
+	local effect = skill and skill.activeEffect and skill.activeEffect.grantedEffect
+	local key = effect and own.wanted[effect.id] and bridge.ownPlace(skill)
+	return key and own.wanted[key] and key or nil
+end
+function bridge.ownRead(env)
+	local own = bridge.own
+	local key = env and env.player and env.player.output and bridge.ownKey(env.player.mainSkill)
+	if not key then
+		return
+	end
+	local counted = env.mode == "CALCULATOR"
+	if not own.now[key] or counted then  -- (the cost loop's "MAIN" reading of a skill Full DPS read already isn't kept)
+		own.now[key] = { counted = counted, read = bridge.ownPick(env.player.output, own.fields[key]) }
+	end
+end
+function bridge.ownPick(output, fields)
+	local got = { }
+	for field, value in pairs(output and #fields > 0 and pickStats(output, fields) or { }) do
+		got[field] = type(value) == "number" and value == value and value or nil
+	end
+	local hand = output and (output.MainHand or output.OffHand)
+	for _, field in ipairs(type(hand) == "table" and fields or { }) do  -- (an attack's AverageHit is per hand, as minionSkillHit reads it)
+		if got[field] == nil and type(hand[field]) == "number" then
+			got[field] = hand[field]
+		end
+	end
+	return got
+end
+-- One of a minion's skills, with one of its stat sets, calculated and read: `skill` the summon in `env`, `want` = { key, skill, set }. The
+-- summon's own choices (its gem's) are put back.
+function bridge.ownMinion(env, skill, want)
+	local own = bridge.own
+	local instance, granted = skill.activeEffect.srcInstance, skill.activeEffect.grantedEffect
+	local at, n = nil, 0
+	for _, id in ipairs(instance and skill.minion and skill.minion.minionData and skill.minion.minionData.skillList or { }) do
+		if data.skills[id] then  -- (as CalcActiveSkill 1143-1146 lists them)
+			n = n + 1
+			at = id == want.skill and n or at
+		end
+	end
+	if not at then
+		return
+	end
+	local oldSkill, oldLookup = instance.skillMinionSkill, instance.skillMinionSkillStatSetIndexLookup
+	local lookup, per = { }, { }
+	for key, value in pairs(oldLookup or { }) do
+		lookup[key] = value
+	end
+	for key, value in pairs((oldLookup or { })[granted.id] or { }) do
+		per[key] = value
+	end
+	per[at], lookup[granted.id] = want.set, per
+	instance.skillMinionSkill, instance.skillMinionSkillStatSetIndexLookup = at, lookup
+	env.player.mainSkill = skill
+	own.depth = own.depth + 1  -- (not the summon's own reading: ownRead)
+	local ok = pcall(require("Modules.CalcBase").perform, env, true)
+	own.depth = 0
+	instance.skillMinionSkill, instance.skillMinionSkillStatSetIndexLookup = oldSkill, oldLookup
+	if ok and env.minion then
+		own.now[want.key] = { counted = false, read = bridge.ownPick(env.minion.output, own.fields[want.key]) }
+	elseif own.base then
+		own.now[want.key] = own.base[want.key]
+	end
+end
+-- After a what-if's calculation: the followed skills it didn't read, one calculation each. One that is no longer among the
+-- build's active skills (its gem swapped out, its item taken off) stays unread: it deals nothing.
+function bridge.ownMissing()
+	local own = bridge.own
+	local missing
+	for key in pairs(own.follow or { }) do
+		if not own.now[key] then
+			missing = missing or { }
+			missing[key] = true
+		end
+	end
+	if not missing then
+		return
+	end
+	local calcs = require("Modules.CalcBase")
+	local dbs = own.dbs or { }
+	local spec = { cachedPlayerDB = dbs[1], cachedEnemyDB = dbs[2], cachedMinionDB = dbs[3] }
+	local env = own.fresh or calcs.initEnv(build, "CALCULATOR", own.override, spec)
+	spec.accelerate = { nodeAlloc = true, requirementsItems = true, requirementsGems = true, skills = true, everything = true }
+	while next(missing) do
+		local found, minion
+		for _, skill in ipairs(env.player.activeSkillList) do
+			local place = bridge.ownPlace(skill)
+			if place and missing[place] then
+				found, missing[place] = skill, nil
+				break
+			end
+			for _, want in ipairs(place and own.minions[place] or { }) do
+				if missing[want.key] then
+					found, minion, missing[want.key] = skill, want, nil
+					break
+				end
+			end
+			if found then
+				break
+			end
+		end
+		if not found then
+			break
+		end
+		if minion then
+			bridge.ownMinion(env, found, minion)
+		else
+			env.player.mainSkill = found
+			calcs.perform(env, true)
+		end
+		own.passes = own.passes + 1
+		if next(missing) then
+			spec.env = env
+			env = calcs.initEnv(build, "CALCULATOR", own.override, spec)
+		end
+	end
+end
+-- What the committed build's skills read (after a recalculation): the readings a.own's shares stand on, taken once after
+-- each setAssumptions, and which skills are followed: every one Full DPS reads, and one outside it where the damage worked out from it
+-- comes to BRIDGE_OWN_SHARE of the build's.
+function bridge.ownBase(output)
+	local own = bridge.own
+	if not own.any then
+		return
+	end
+	own.active, own.committed = false, own.now
+	local bases = bridge.ownBases
+	local kept = own.base or bases[own.key]
+	if kept then
+		own.base, own.follow = kept, kept.follow
+		own.active, own.depth = true, 0
+		bridge.ownMissing()
+		own.active = false
+		return
+	end
+	if bases.count >= 4000 then
+		bridge.ownBases = { count = 0 }
+		bases = bridge.ownBases
+	end
+	own.base, own.follow = own.now, { }
+	own.base.main, own.base.follow = bridge.ownPick(output, own.main), own.follow
+	bases[own.key], bases.count = own.base, bases.count + 1
+	local whole = 0
+	local worth = { }
+	for _, input in ipairs(derivedInputs) do
+		if ADDED_DPS[input.fn] then
+			local dps = math.max(num(derivedValues[input.name]), 0) / 100
+			whole = whole + dps
+			local a = input.args and input.args.own
+			for _, term in ipairs(a and a.terms or { }) do
+				local seen = { }
+				for _, factor in ipairs(term[2] or { }) do
+					local at = a.at[factor[1]]
+					local key = at and bridge.ownName(at)
+					if key and key ~= "/" and not seen[key] then
+						seen[key] = true
+						worth[key] = (worth[key] or 0) + math.abs(num(term[1])) * dps
+					end
+				end
+			end
+		end
+	end
+	whole = whole + math.max(num(output and output.FullDPS), num(output and output.CombinedDPS), 0)
+	for key, dps in pairs(worth) do
+		own.follow[key] = (dps >= BRIDGE_OWN_SHARE * whole or own.base[key] and own.base[key].counted) and true or nil
+	end
+	-- (PoB's own recalculation leaves some unread: a minion's other skills, a skill that only another one sets off, Shadow Illusion's explosion)
+	own.active, own.depth = true, 0
+	bridge.ownMissing()
+	own.active = false
+	for key in pairs(worth) do
+		own.follow[key] = own.follow[key] and own.base[key] and true or nil
+	end
+end
+-- (tests and probes) The share under which a skill outside Full DPS isn't followed, set when given; the skills followed
+-- now, and how many calculations of their own the what-ifs took so far
+function bridge.ownShare(args)
+	if args and tonumber(args.value) then
+		BRIDGE_OWN_SHARE = tonumber(args.value)
+		bridge.ownBases, bridge.own.base = { count = 0 }, nil  -- (chosen again at the next recalculation)
+	end
+	local own, follow = bridge.own, { }
+	for key in pairs(own.follow or { }) do
+		follow[#follow + 1] = key
+	end
+	table.sort(follow)
+	local read = { }
+	for _, key in ipairs(follow) do
+		read[key] = { at_rest = own.base and own.base[key] and own.base[key].read,
+			now = (own.committed or own.now)[key] and (own.committed or own.now)[key].read }
+	end
+	return { share = BRIDGE_OWN_SHARE, follow = setmetatable(follow, { __jsontype = "array" }), passes = own.passes,
+		read = setmetatable(read, { __jsontype = "object" }) }
+end
+function bridge.ownRatio(a, output)
+	local own = bridge.own
+	if not own.base or not own.follow then
+		return 1
+	end
+	if own.mainOf ~= output then
+		own.mainOf, own.mainNow = output, bridge.ownPick(output, own.main)
+	end
+	local total = 1
+	for _, term in ipairs(a.terms or { }) do
+		local share, moved = num(term[1]), 1
+		for _, factor in ipairs(term[2] or { }) do
+			local at, power = a.at[factor[1]], num(factor[2])
+			local key = at and bridge.ownName(at)
+			local main = key == "/"
+			if main or own.follow[key] then
+				local was = main and own.base.main or own.base[key].read
+				local now = main and own.mainNow or (own.now[key] or { }).read
+				was = was[at[3]]
+				if not now then
+					moved = 0  -- (the skill is gone)
+				elseif was and was ~= 0 then
+					local is = now[at[3]]
+					if is == nil then  -- (a damage PoB no longer writes is 0; anything else, not worked out here: a support's what-if skips the defences)
+						is = at[3]:match("DPS$") and 0 or was
+					end
+					local x = is / was
+					moved = moved * (x > 0 and x ^ power or 0)
+				end
+			end
+		end
+		total = total + share * (moved - 1)
+	end
+	return total == total and math.max(total, 0) or 1
 end
 function DERIVED.added(out, a)
 	local base = a.field and num(out[a.field]) * (a.factor or 1) or (a.fixed or 0)
@@ -3245,6 +3613,9 @@ function DERIVED.added(out, a)
 				base = num(s[4])
 			end
 		end
+	end
+	if a.own and not a.field then
+		base = base * bridge.ownRatio(a.own, out)
 	end
 	return math.floor(base * 100 + 0.5)
 end
@@ -9118,6 +9489,11 @@ local function installDerived()
 	local perform = calcs.perform
 	wrappedPerform = function(env, ...)
 		setDerived(env)
+		local own = bridge.own
+		if own.active then  -- (MISSING11, U182: a skill calculated inside another's calculation isn't its own reading)
+			own.depth = own.depth + 1
+			own.fresh = nil
+		end
 		BRIDGE_R10.applyWildwood(env)  -- (R10 UNIQ10: Pragmatism's Wildwood Empowerment bonuses from this env's charms)
 		setAugmentCounts(env)
 		setNoCritReroll(env)
@@ -9166,6 +9542,12 @@ local function installDerived()
 			end
 			setPointsOver(env)
 			setCostShort(env)
+			if own.active then
+				if own.depth == 1 then
+					bridge.ownRead(env)
+				end
+				own.depth = own.depth - 1
+			end
 			return ...
 		end
 		return finish(perform(env, ...))
@@ -9191,8 +9573,16 @@ end
 -- LedgerAddedDPS (the sum of the ADDED_DPS sources: Melting Maelstrom's pulses, models.added_input's) to the picked
 -- stats when a model reports one.
 local function derivedCalc(run, fields)
+	local own = bridge.own
+	local committed = own.committed
+	bridge.ownBegin()  -- (MISSING11, U182: the readings of the skills whose damage a model adds, in this what-if)
 	local output = run()
+	if own.any then
+		bridge.ownMissing()
+		own.active = false
+	end
 	local found = deriveFrom(output)
+	own.now, own.mainOf = committed or own.now, nil
 	if found then
 		local moved = false
 		for _, input in ipairs(derivedInputs) do
@@ -9254,8 +9644,13 @@ local function recalc()
 	installDerived()
 	__mainObject__.promptMsg = nil
 	build.buildFlag = true
+	bridge.ownBegin()  -- (MISSING11, U182)
 	runCallback("OnFrame")
 	local prompt = __mainObject__.promptMsg
+	if not prompt then
+		bridge.ownBase(build.calcsTab and build.calcsTab.mainOutput)
+	end
+	bridge.own.active = false
 	if prompt then
 		__mainObject__.promptMsg = nil
 		BRIDGE_STALE = tostring(prompt)
@@ -9317,6 +9712,7 @@ function bridge.newBuild()
 	bridge.offhandStash = { }  -- (FIXUP4, AUDIT99 A67-384: a set-aside off hand is the old build's item)
 	bridge.squireGear, bridge.squireGearSlots = nil, nil  -- (ITEMS22: no Squire gear carried into another build)
 	newBuild()
+	bridge.ownBases = { count = 0 }  -- (MISSING11, U182)
 	BRIDGE_STALE = nil  -- (PARSE2, A67-300: a new build isn't the failed one)
 	return bridge.summary()
 end
@@ -11461,7 +11857,8 @@ installRadiusModel = function()
 			end
 			return env, ...
 		end
-		return restore(pcall(function() return tagRunes(initEnv(buildArg, mode, override, specEnv)) end))
+		return bridge.ownInit(mode, override, specEnv,
+			restore(pcall(function() return tagRunes(initEnv(buildArg, mode, override, specEnv)) end)))
 	end
 	calcs.initEnv = wrappedInitEnv
 end
@@ -12352,6 +12749,9 @@ local function describeGroup(index, group)
 			id = effect.grantedEffect.id, minion = effect.srcInstance and effect.srcInstance.skillMinion or nil,
 			-- (MECHR67, D114) the off hand it needs and doesn't have ("Armoured Shield"): it can't be used at all
 			offHandRefused = activeSkill.ledgerOffHand,
+			-- (MISSING11, U194: gems.pressed_options) a skill a support gem brings (Armour Implosion's Implosion)
+			fromSupport = effect.srcInstance and effect.srcInstance.gemData and effect.srcInstance.gemData.grantedEffect
+				and effect.srcInstance.gemData.grantedEffect.support and true or nil,
 			-- (MECH139: models.spectre_groups) the monster's chosen skill, an index into its skillList (nil: the first)
 			minionSkill = effect.srcInstance and effect.srcInstance.skillMinionSkill or nil }
 	end
@@ -13313,6 +13713,7 @@ function bridge.setAssumptions(args)
 			derivedValues[mod.name] = mod.value or 0
 		end
 	end
+	bridge.ownWanted(mods)
 	installDerived()
 	installAssumptions()
 	if args.later then  -- (PERF192, POE2_STATE_MEMO: engine.py sends another write that recalculates right after it)
@@ -14605,7 +15006,8 @@ function bridge.minionSkillHit(args)
 			end
 		end
 	end
-	local result = { reason = "PoB calculated no minion" }  -- (never an empty table: it would reach Python as a list)
+	-- (never an empty table: it would reach Python as a list. MISSING11, U182: `summon`, whose minion it is: builder/search/traced.py, minion)
+	local result = { reason = "PoB calculated no minion", summon = granted.id }
 	local ok, env = pcall(calcs.initEnv, build, "CALCULATOR")
 	for _, kind in ipairs(args.gain and ok and { "Fire", "Cold", "Lightning" } or { }) do  -- (MISSING12, U188: see companionSkills)
 		env.modDB:NewMod("MinionModifier", "LIST", { mod = modLib.createMod("SkillPhysicalDamageGainAs" .. kind, "BASE", args.gain,
@@ -15365,7 +15767,8 @@ function bridge.setRates(args)
 	build.mainSocketGroup = saved
 	-- (MECHB16) the label of the set the group scores (a Full DPS group's own choice), for models.multi_set_model
 	local chosen = (granted.statSets or { })[oldSet or 1]
-	return { sets = sets, chosen = chosen and chosen.label or "" }
+	-- (MISSING11, U182: `skill`, whose readings these are: builder/search/traced.py, sets)
+	return { sets = sets, chosen = chosen and chosen.label or "", skill = id }
 end
 
 -- (the manager, 22 Dec 17:43) what bridge.flatHitOf's hit is made of, for the play guide and for checking each modifier by its source: the

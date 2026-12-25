@@ -16,10 +16,14 @@ import math
 import re
 from typing import Any, Iterable
 
+from builder.search.traced import Traced
+
 PREVIEW = "1.0 PREVIEW (GGG 73854d1)"
 
 
 def _num(value: Any) -> float:
+    if value.__class__ is Traced:  # (MISSING11, U182)
+        return value
     try:
         return float(value or 0.0)
     except (TypeError, ValueError):

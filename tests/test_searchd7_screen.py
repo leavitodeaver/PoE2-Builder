@@ -40,7 +40,8 @@ def test_the_open_screen_lists_the_usage_condition_gems():
     # (SEARCHD10) Walking Calamity too: MECH-C's 84b7a310 scores its meteors at the uptime the build's Glory gives (0 with
     # nothing feeding it), no longer PoB's always-on, so SCREEN_HELD is empty
     # (RECHECK7) Shroud is held now: GGG's Hotfix 4, TEMPORARY (tests/test_recheck7.py)
-    assert USAGE_GEMS <= set(names) and set(SCREEN_HELD) == {"Shroud"} and "Shroud" not in names
+    # (MISSING11, U209) and Shadow Illusion: its explosions are counted beside the main skill (tests/test_missing11.py)
+    assert USAGE_GEMS <= set(names) and set(SCREEN_HELD) == {"Shroud", "Shadow Illusion"} and "Shroud" not in names
     assert not skill_problems(ctx, "Walking Calamity")
     assert not any(ctx.gems[n]["support"] or "Meta" in ctx.gems[n]["skillTypes"] for n in names)
     banned = context("Warrior", "Titan", forbid={"skills": ["Hammer of the Gods"]})

@@ -55,10 +55,22 @@ import os
 import re
 from pathlib import Path
 
+from builder.search.traced import Traced
+
 MAP_PACKS = os.environ.get("POE2_MAP_PACKS", "1") != "0"
 PACK_MONSTERS = 5.0  # (MEDIUM) median expected monsters a pack, 1.0 MonsterPacks (the note above)
 MONSTER_HIT_EVERY = 1.44  # (MEDIUM) s between one monster's hits: 1.0 MonsterVarieties.AttackSpeed, weighted (the note)
 MONSTER_LIFE_MULT = 1.20  # (MEDIUM) pack members' MonsterVarieties.LifeMultiplier, weighted (120.4%; map packs 123.3%)
+# (MISSING11, U139's open question; the manager 25 Dec 13:50: "Monster Power on a map is to be counted from our own packs") HOW MANY MONSTERS
+# A MAP HOLDS (LOW). Counted: a player's tier-15 Augury, with no league content and no pack lines on its Waystone, held 347 monsters
+# after patch 0.3.1, 326 at tier 1 (pathofexile.com/forum/view-thread/3862939, 1 Oct 2025; how they counted isn't said, and it is
+# the one count two web searches found, 25 Dec 2026). Augury is a small map: WorldAreas (snapshot 27331740) holds one number an area that
+# grows with the area as a monster count would (its 45th column, no name in the schema: 6,000 on the first beach, 12,000 in Clearfell, 25,000 in
+# Augury, median 40,000 over the 166 maps that have one, 13,000 to 74,000), so the median map is read at 347 x 40 / 25 = 555. That the
+# column counts monsters is a reading of ours (UNVERIFIED). Its Power: these packs' own rarities x KeywordPopups Power ("Normal: 1, Magic: 2,
+# Rare: 5"; a species' own 0.5 to 3 isn't read), the juice's bigger and extra packs in. Every monster is taken as slain.
+AREA_MONSTERS = 347 * 40_000 / 25_000
+MONSTER_POWER = {"Normal": 1.0, "Magic": 2.0, "Rare": 5.0}
 RARITY_LIFE = {"Normal": 1.0, "Magic": 2.48, "Rare": 8.0}  # (HIGH) 1.0 Mods MonsterMagic2 / MonsterRare2 (148 / 700)
 RARITY_SHARES = {"Normal": 5 / 8, "Magic": 2 / 8, "Rare": 1 / 8}  # (LOW) the PLAIN map's mix: the clear score's own
 APPLIED = "_map_packs"  # stats key: the pack reading (a dict) once with_map_packs has rewritten the hit fields
@@ -549,6 +561,8 @@ def enemy_resist(build, typ: str, default: float) -> float:
 
 
 def _num(value: object) -> float:
+    if value.__class__ is Traced:  # (MISSING11, U182)
+        return value
     return float(value) if isinstance(value, (int, float)) else 0.0
 
 
@@ -565,6 +579,12 @@ def mix(stats: dict | None = None) -> tuple[dict[str, float], float, float]:
                "Rare": RARITY_SHARES["Rare"] * rare}
     total = sum(weights.values())
     return {k: v / total for k, v in weights.items()}, PACK_MONSTERS * size, total
+
+
+def area_power(stats: dict | None = None) -> float:
+    """The Monster Power a whole map holds at the stats' juice (AREA_MONSTERS' note)."""
+    shares, size, ground = mix(stats)
+    return AREA_MONSTERS * size / PACK_MONSTERS * ground * sum(share * MONSTER_POWER[r] for r, share in shares.items())
 
 
 def active(stats: dict) -> bool:

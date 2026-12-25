@@ -1780,6 +1780,7 @@ class Search:
         self.problems += [f"required passive {n} isn't reachable" for n in self.tree.allocate_required(sk.class_name)]
         if kind is not None:
             self.adopt_granted_skill(source)
+        self.tree.allocate_required_ascendancy()  # (MISSING11, U193: from the start, not when the ascendancy round is reached)
         self.resolve()
         self.gems.choose_active_skill()
         if quests:
@@ -2259,6 +2260,8 @@ class Search:
         self.require_ring_passive()
         self.ensure_required_items()  # (SEARCHD3)
         self.problems += [f"required passive {n} isn't reachable" for n in self.tree.allocate_required(sk.class_name)]
+        ascended = held_passive_ids(build)
+        no_room = self.tree.allocate_required_ascendancy()  # (MISSING11, U193)
         if trimmed := self.tree.trim_to_budget():
             notes.append(f"removed {trimmed} passive(s) over a level {ctx.level} character's points")
         if play:
@@ -2268,6 +2271,10 @@ class Search:
             notes.append("started from the play this code was delivered with (" + play_state.words(play).rstrip(".") + ")"
                          + (f"; not kept, no use of it here: {', '.join(dropped)}" if dropped else ""))
         self.resolve()
+        if no_room:  # (MISSING11, U193: the pasted build's own points are spent: the round trades some for the required ones)
+            self.tree.ascendancy_round()
+        if said := ascendancy_trade(self.tree, ascended, held_passive_ids(build)):  # (AUDIT112, A67-645)
+            notes.append(said)
         self.gems.choose_active_skill()
         if quests:  # (UI10: a one-part run keeps the rewards the build took)
             self.conditions.choose_quests(**({"keep": True} if one_part(self) else {}))
@@ -2748,6 +2755,7 @@ class Search:
                     "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     "null_trap_mana_pay", "null_trap_throws",  # (MECHR65: duplicity.MANA_PAY, THROWS, a round behind)
                     "cost_cap_drain",  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, the cap's drains on the paying pools)
+                    "cost_cap_drain_flow",  # (MISSING11, U205: objective.DRAIN_FLOW, what each of them was made from)
                     # (R10 MODEL17: assumptions.COST_CUT_READERS, the cost cut PoB holds on the main's uses)
                     "main_cost_cut", "main_cost_cut_of", "main_cost_cut_charged",  # (ROLES3, A67-358: the charged cut)
                     "press_rate_fit",  # (ROLES3: models.PRESS_RATE_FIT, the Mana fit of the chosen press rates)
@@ -10847,6 +10855,20 @@ def spent_jewels_row(search: "Search") -> dict | None:
 # Spirit. POE2_FINALIZE_HELD_LIMITS=0: before.
 HELD_LIMITS = os.environ.get("POE2_FINALIZE_HELD_LIMITS", "1") != "0"
 HELD_LABELS = ("Str requirement", "Dex requirement", "Int requirement", "Spirit")
+
+
+def ascendancy_trade(tree, before: set[int], after: set[int]) -> str:
+    """(MISSING11 for AUDIT112's A67-645) Which ascendancy passives a pasted build got and gave up for the required ones, in
+    words; "" with none changed."""
+    def names(ids) -> str:
+        held = [tree.ctx.nodes[i] for i in sorted(ids) if tree.ctx.nodes.get(i, {}).get("ascendancy")]
+        return ", ".join(sorted({str(tree.ctx.node_as(n, tree.class_name, tree.ascendancy).get("name")) for n in held}))
+
+    came, went = names(after - before), names(before - after)
+    if not came and not went:
+        return ""
+    return ("for the required ascendancy passives: " + (f"took {came}" if came else "")
+            + (("; " if came else "") + f"gave up {went}" if went else ""))
 
 
 def one_part(search: Any) -> Any:

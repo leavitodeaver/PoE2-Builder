@@ -23,6 +23,7 @@ import math
 from functools import cache
 
 from builder import rules10
+from builder.search.traced import Traced
 
 # --- "Recently" (Pursuit III, 1.0.0 line 1316; Retreat III, line 1333) ------------------------------------------------
 # KeywordPopups "Recently": "Recently refers to the past 4 seconds." (game 26650308, row 42; the 1.0 export re-checks it)
@@ -150,6 +151,8 @@ def gem_stat_10(entry, skill, values: dict[str, float]):
 
 
 def number(value) -> float:
+    if value.__class__ is Traced:  # (MISSING11, U182)
+        return value
     try:
         return float(value or 0.0)
     except (TypeError, ValueError):
