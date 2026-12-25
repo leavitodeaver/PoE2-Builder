@@ -247,7 +247,7 @@ class _Own:
         self.build = SimpleNamespace(call=self._call, score=1.0, queens_swarm={"hit": 1.0}, model_gem=None, groups=lambda: [self.group()],
                                      objective=SimpleNamespace(full=True), snapshot=lambda: 1.0, restore=lambda s: None,
                                      gem_deltas=lambda cases: [(1.0, {}) for _ in cases])
-        for name in ("own_rises", "own_trials", "cooldown_recovery", "light_role", "role_ranked", "_role_gems", "weakest_slot"):
+        for name in ("own_followed", "own_rises", "own_trials", "cooldown_recovery", "light_role", "role_ranked", "_role_gems", "weakest_slot"):
             setattr(self, name, getattr(gems.Gems, name).__get__(self))
         self.with_move = gems.Gems.with_move
 
@@ -1122,6 +1122,360 @@ def test_both_setups_take_it():
     for setup in (inner.Search.setup, inner.Search.setup_seed):
         src = inspect.getsource(setup)
         assert src.index("allocate_required(") < src.index("allocate_required_ascendancy(") < src.rindex("self.resolve()")
+
+
+# --- U182: a what-if counts the damage our models add -------------------------------------------------------------------
+
+def _swarm_row(**more):
+    from builder.search import traced
+
+    row = {"index": 3, "skillId": "QueensProcessionReservationPlayer", "TotalDPS": 500.0, "speed": 1.25, "cooldown": 4.0, **more}
+    return traced.rows({"rates": [row]}, {})["rates"][0]
+
+
+def test_u182_a_number_remembers_the_readings_it_came_from():
+    from builder.search import traced
+
+    row = _swarm_row()
+    hit = models.number(row["TotalDPS"]) / models.number(row["speed"])
+    dps = 1.5 * (hit * 6 / row["cooldown"] + 100)  # 1.5 x (600 of the swarm + 100 of nobody's)
+    assert dps == 1050 and hit == 400
+    own = traced.followed(dps)
+    assert [a[:3] for a in own["at"]] == [[3, "QueensProcessionReservationPlayer", f] for f in ("Cooldown", "Speed", "TotalDPS")]
+    assert own["terms"] == [[round(900 / 1050, 5), [[1, -1.0], [2, -1.0], [3, 1.0]]]]
+
+
+def test_u182_what_a_model_does_to_a_reading_keeps_or_drops_its_trace():
+    from builder.search import traced
+
+    row = _swarm_row()
+    x, y = row["TotalDPS"], row["speed"]
+    for value in (min(x, 1e9), max(x, 1.0), sum([x, x]), -(-x), abs(-x), round(x / 3, 2), models._round(x / 3), 1 - (1 - x), x ** 2,
+                  1000 / y, x + y, x * y, models.number(x)):
+        assert isinstance(value, traced.Traced), value
+        assert abs(sum(value.terms.values()) - value) < 1e-9 * max(1, abs(value))
+    for value in (float(x), int(x), round(x), min(x, 3.0), x * 0):
+        assert not isinstance(value, traced.Traced), value
+    import copy
+    import json
+    import pickle
+
+    assert json.dumps({"a": x}) == '{"a": 500.0}' and copy.deepcopy(x) is x and pickle.loads(pickle.dumps(x)).terms == x.terms
+    assert {500.0: 1}[x] == 1 and f"{x:,.1f}" == "500.0"
+
+
+def test_u182_an_added_source_sends_what_it_follows_as_plain_numbers():
+    import json
+
+    row = _swarm_row()
+    mod = models.added_input("Swarm", row["TotalDPS"] / row["speed"] * 2)
+    assert mod["value"] == 80000 and mod["args"]["fixed"] == 800.0 and type(mod["args"]["fixed"]) is float
+    assert mod["args"]["own"]["terms"] == [[1.0, [[1, -1.0], [2, 1.0]]]]
+    json.dumps(mod)
+    assert "own" not in models.added_input("Plain", 800.0)["args"]
+    assert "own" not in models.added_input("Field", row["TotalDPS"], field="TotalDPS")["args"]
+
+
+def test_u182_a_row_asked_under_other_conditions_is_not_followed(monkeypatch):
+    from builder.search import traced
+
+    def ask(**kwargs):
+        return traced.rows({"rates": [{"index": 1, "skillId": "A", "totalDPS": 5.0}]}, kwargs)["rates"][0]["totalDPS"]
+
+    assert isinstance(ask(indices=[1]), traced.Traced)
+    for other in ({"config": {"conditionIgniteConsumed": True}}, {"ailmentThreshold": 5}):
+        assert type(ask(**other)) is float
+    assert isinstance(ask(statSets=[2]), traced.Traced)  # (another stat set: an estimate by the counted one, as setRates')
+    monkeypatch.setenv("POE2_SEARCH_OWN_WHATIF", "0")
+    assert type(ask(indices=[1])) is float
+
+
+def test_u182_a_long_sum_is_held_to_its_largest_products():
+    from builder.search import traced
+
+    whole = 0.0
+    for i in range(60):
+        whole = whole + traced.rows({"rates": [{"index": i + 1, "skillId": "A", "totalDPS": 1.0 + i}]}, {})["rates"][0]["totalDPS"]
+    assert whole == 1830 and len(whole.terms) <= traced.MAX_TERMS + 1 and abs(sum(whole.terms.values()) - 1830) < 1e-6
+
+
+def test_u182_the_builds_own_output_is_followed_but_scored_plain():
+    from builder.search import traced
+
+    stats = traced.output({"TotalDPS": 100.0, "Life": 2000, "LedgerAddedDPS": 7.0, "SkillDPS": [{"dps": 1}], "Flag": True, "None": 0})
+    assert isinstance(stats["TotalDPS"], traced.Traced) and isinstance(stats["Life"], traced.Traced)
+    assert type(stats["LedgerAddedDPS"]) is float and stats["Flag"] is True and stats["None"] == 0
+    assert traced.followed(stats["Life"] * 0.05)["at"] == [[0, "", "Life", 2000.0]]
+    assert {k: type(v) for k, v in traced.plain(stats).items() if k in ("TotalDPS", "Life")} == {"TotalDPS": float, "Life": float}
+
+
+LUA_STAND_IN = """
+local derivedInputs, derivedValues, DERIVED, ADDED_DPS = { }, { }, { }, { added = true }
+local bridge, inits, performs = { }, 0, 0
+local function num(v) return type(v) == "number" and v or 0 end
+local function pickStats(output, fields)
+    local got = { }
+    for _, f in ipairs(fields) do got[f] = output[f] end
+    return got
+end
+local swarmGroup, mainGroup = { includeInFullDPS = false }, { includeInFullDPS = true }
+local build = { skillsTab = { socketGroupList = { mainGroup, swarmGroup } } }
+local HIT = { swarm = 500, main = 100, life = 2000, gone = false }
+local function skill(group, id) return { socketGroup = group, activeEffect = { grantedEffect = { id = id } } } end
+local calcs = { }
+function calcs.perform(env)
+    local own = bridge.own
+    if own.active then own.depth, own.fresh = own.depth + 1, nil end
+    performs = performs + 1
+    local id = env.player.mainSkill.activeEffect.grantedEffect.id
+    env.player.output = id == "Swarm" and { TotalDPS = HIT.swarm, Speed = 1.25, Cooldown = 4 } or { TotalDPS = HIT.main, CombinedDPS = HIT.main, Life = HIT.life }
+    if own.active then
+        if own.depth == 1 then bridge.ownRead(env) end
+        own.depth = own.depth - 1
+    end
+end
+function calcs.initEnv(b, mode, override, spec)
+    inits = inits + 1
+    local list = { skill(mainGroup, "Slam") }
+    if not HIT.gone then list[2] = skill(swarmGroup, "Swarm") end
+    return bridge.ownInit(mode, override, spec, { mode = mode, player = { activeSkillList = list, mainSkill = list[1] } }, "P", "E", "M")
+end
+local function require() return calcs end
+%s
+local function send(mods)
+    derivedInputs, derivedValues = mods, { }
+    for _, m in ipairs(mods) do derivedValues[m.name] = m.value end
+    bridge.ownWanted(mods)
+end
+local function calculate(mode)  -- one whole calculation: the main skill, the main skill again in Full DPS, what Full DPS leaves behind
+    local env = calcs.initEnv(build, mode)
+    calcs.perform(env)
+    local full = calcs.initEnv(build, "CALCULATOR", { changed = true })
+    calcs.perform(full)
+    calcs.initEnv(build, "CALCULATOR", { changed = true }, { accelerate = { } })
+    if mode == "MAIN" and not HIT.gone then  -- (the cost loop calculates every active skill)
+        local own = calcs.initEnv(build, "MAIN")
+        own.player.mainSkill = own.player.activeSkillList[2]
+        calcs.perform(own)
+    end
+    return env.player.output
+end
+local function recalc() bridge.ownBegin() local out = calculate("MAIN") bridge.ownBase(out) bridge.own.active = false return out end
+local function whatif()
+    bridge.ownBegin() local committed = bridge.own.committed
+    local out = calculate("CALCULATOR") bridge.ownMissing() bridge.own.active = false
+    local got = DERIVED.added(out, derivedInputs[1].args) / 100
+    bridge.own.now, bridge.own.mainOf = committed, nil
+    return got
+end
+"""
+
+
+def _bridge_says(body, share="0.05"):
+    from builder import ENGINE_DIR, POB_DIR
+    from builder.pob.lua import LuaState
+
+    if not (POB_DIR / "runtime").exists():
+        pytest.skip("no PoB runtime (LuaJIT) here")
+    source = (ENGINE_DIR / "bridge.lua").read_text(encoding="utf-8")
+    block = source[source.index("bridge.own = { wanted"):source.index("-- Impale's added damage (MECH76")]
+    state = LuaState(POB_DIR / "runtime")
+    try:
+        out = state.run(f"BRIDGE_OWN_SHARE = {share}\n" + LUA_STAND_IN % block + body, "=u182")
+    finally:
+        state.close()
+    return [float(x) for x in out]
+
+
+SWARM_MODS = """local swarm = { name = "AddedSwarm", fn = "added", value = 105000, args = { fixed = 1050, own = {
+    at = { { 2, "Swarm", "Speed", 1.25 }, { 2, "Swarm", "TotalDPS", 500 }, { 0, "", "Life", 2000 } },
+    terms = { { 0.6, { { 1, -1 }, { 2, 1 } } }, { 0.2, { { 3, 1 } } } } } } }
+send({ swarm }) recalc()
+"""
+
+
+def test_u182_the_engine_moves_an_added_source_with_the_skill_it_came_from():
+    # at rest x1; the swarm's hit doubled: 0.6 of it x2, the rest as it was; Life halved: 0.2 of it x0.5; its gem taken out: 0.6 gone
+    got = _bridge_says(SWARM_MODS + """
+        local rest = whatif() HIT.swarm = 1000 local hit = whatif() HIT.swarm = 500 HIT.life = 1000 local life = whatif()
+        HIT.life = 2000 HIT.gone = true local gone = whatif() HIT.gone = false
+        return tostring(rest), tostring(hit), tostring(life), tostring(gone), tostring(whatif())""")
+    assert got == pytest.approx([1050, 1050 * 1.6, 1050 * 0.9, 1050 * 0.4, 1050])
+
+
+def test_u182_a_committed_build_reads_as_its_what_if_did_whatever_the_way_there():
+    # the change committed: the same sum as the what-if's. Another list sent and the first one again: still the same
+    got = _bridge_says(SWARM_MODS + """
+        HIT.swarm = 1000 local asked = whatif() local out = recalc()
+        bridge.own.now = bridge.own.committed
+        local kept = DERIVED.added(out, swarm.args) / 100
+        send({ { name = "Other", fn = "line", value = 1, args = { } } }) recalc() send({ swarm }) out = recalc()
+        return tostring(asked), tostring(kept), tostring(DERIVED.added(out, swarm.args) / 100)""")
+    assert got == pytest.approx([1680, 1680, 1680])
+
+
+def test_u182_a_skill_an_item_brings_is_known_by_what_it_is_not_by_its_place():
+    # (POE2T38730) another item's skill put before it in the list, and your own group after it: neither is read as gone or as the other
+    got = _bridge_says(SWARM_MODS.replace("send({ swarm })", 'swarmGroup.source = "Tree:1" send({ swarm })') + """
+        table.insert(build.skillsTab.socketGroupList, 2, { source = "Item:2" })
+        local out = recalc() bridge.own.now = bridge.own.committed
+        return tostring(whatif()), tostring(DERIVED.added(out, swarm.args) / 100)""")
+    assert got == pytest.approx([1050, 1050])
+
+
+def test_u182_a_skill_outside_full_dps_costs_one_calculation_only_where_it_is_worth_it():
+    took = """local a, b = inits, performs whatif() return tostring(inits - a), tostring(performs - b)"""
+    assert _bridge_says(SWARM_MODS + took) == [3, 3]  # (the set-up Full DPS left behind is used: none more)
+    assert _bridge_says(SWARM_MODS + took, share="0.95") == [3, 2]  # (too small a share: not followed, not calculated)
+    assert _bridge_says(SWARM_MODS + "HIT.swarm = 1000 return tostring(whatif())", share="0.95") == [1050]
+
+
+DJINN = """local group = { includeInFullDPS = false }
+build.skillsTab.socketGroupList[2] = group
+data = { skills = { Walk = { }, Command = { } } }
+local gem = { skillMinionSkill = 1 }
+local SETS = { 40, 300 }
+calcs.initEnv = function(b, mode, override, spec)
+    inits = inits + 1
+    local summon = { socketGroup = group, minion = { minionData = { skillList = { "Unknown", "Walk", "Command" } } },
+        activeEffect = { grantedEffect = { id = "Djinn" }, srcInstance = gem } }
+    local list = { skill(mainGroup, "Slam"), summon }
+    return bridge.ownInit(mode, override, spec, { mode = mode, player = { activeSkillList = list, mainSkill = list[1] } }, "P", "E", "M")
+end
+local plain = calcs.perform
+calcs.perform = function(env)
+    env.minion = env.player.mainSkill.minion
+    if env.minion then  -- (the skill and the stat set the gem has chosen, as CalcActiveSkill createMinionSkills reads them)
+        local set = ((gem.skillMinionSkillStatSetIndexLookup or { }).Djinn or { })[gem.skillMinionSkill] or 1
+        env.minion.output = { AverageDamage = gem.skillMinionSkill == 2 and SETS[set] or 7, Cooldown = 5 }
+    end
+    return plain(env)
+end
+send({ { name = "AddedDjinn", fn = "added", value = 60000, args = { fixed = 600, own = {
+    at = { { 2, "Djinn@Command#1", "AverageDamage", 40 }, { 2, "Djinn@Command#2", "AverageDamage", 300 } },
+    terms = { { 0.9, { { 2, 1 } } }, { 0.02, { { 1, 1 } } } } } } } })
+recalc()
+"""
+
+
+def test_u182_a_minions_command_moves_though_its_gem_has_another_skill_chosen():
+    # its second stat set's hit doubled: 0.9 of the damage x2. The first set's 2% isn't worth a calculation: it stays. One more calculation a
+    # what-if, the gem's own choice put back, and the committed build reads what the what-if did
+    got = _bridge_says(DJINN + """
+        local rest = whatif() SETS = { 80, 600 } local b = performs local hit = whatif() local took = performs - b
+        local out = recalc() bridge.own.now = bridge.own.committed
+        return tostring(rest), tostring(hit), tostring(took), tostring(DERIVED.added(out, derivedInputs[1].args) / 100),
+            tostring(gem.skillMinionSkill), tostring(gem.skillMinionSkillStatSetIndexLookup == nil and 1 or 0),
+            tostring(#bridge.ownShare().follow)""")
+    assert got == pytest.approx([600, 600 * 1.9, 3, 600 * 1.9, 1, 1, 1])
+
+
+def test_u182_a_builds_state_reads_a_traced_number_as_its_number():
+    # (POE2T38721: rest_skip's fingerprint wrote out how every traced number was worked out, over 1 GB in one resolve)
+    from builder.search import rest_skip, traced
+
+    row = traced.rows({"rates": [{"index": 1, "skillId": "A", "totalDPS": 5.0}]}, {})["rates"][0]
+    dps = row["totalDPS"] * 3 + 1
+    assert isinstance(dps, traced.Traced) and rest_skip._digest({"dps": [dps]}) == rest_skip._digest({"dps": [16.0]})
+
+
+def test_u182_a_minions_reading_names_the_summon_the_skill_and_the_stat_set():
+    from builder.search import models, traced
+
+    answer = {"summon": "SummonDjinnPlayer", "statSet": 2, "AverageDamage": 300.0, "Cooldown": 5.0, "baseDPS": 10.0, "ImpaleEffectInc": 20.0, "level": 40}
+    got = traced.minion(dict(answer), {"index": 4, "active": 1, "skill": "KnifeThrow", "statSet": 2})
+    own = models.added_input("Djinn", got["AverageDamage"] / got["Cooldown"] - got["baseDPS"] / 10)["args"]["own"]
+    assert [x[:3] for x in own["at"]] == [[4, "SummonDjinnPlayer", "Minion.TotalDPS"], [4, "SummonDjinnPlayer@KnifeThrow#2", "AverageDamage"],
+                                          [4, "SummonDjinnPlayer@KnifeThrow#2", "Cooldown"]]
+    assert got["ImpaleEffectInc"].__class__ is float and got["level"] == 40
+    for other in ({"index": 4, "skill": "KnifeThrow", "attack": True}, {"skill": "KnifeThrow"}):
+        assert traced.minion(dict(answer), other)["AverageDamage"].__class__ is float
+
+
+def test_u182_the_swarm_and_the_explosion_say_whose_damage_they_are():
+    # Queen's Procession beside Gloomform, as the models work it out: the swarm's own row, the explosion's, and the main skill it stands in for
+    from builder.search import traced
+
+    swarm = traced.rows({"rates": [{"index": 3, "skillId": "Swarm", "TotalDPS": 60_000.0, "speed": 1.2, "cooldown": 0.4}]}, {})["rates"][0]
+    boom = traced.rows({"rates": [{"index": 5, "skillId": "Boom", "TotalDPS": 9000.0, "speed": 0.9}]}, {})["rates"][0]
+    stats = traced.output({"CombinedDPS": 1500.0, "Armour": 2500, "StunThreshold": 9000.0, "PhysicalDamageReductionMax": 90})
+    rows = models.queens_procession_model(93, stats, stats["CombinedDPS"], pob_row={**swarm, "gemLevel": 20},
+                                          blast=(models.number(boom["TotalDPS"]) / models.number(boom["speed"]), ()))
+    added = rows[0]["added"]
+    own = traced.followed(added)
+    assert added > 0 and {(g, s, f) for g, s, f, _ in own["at"]} == {
+        (0, "", "Armour"), (0, "", "CombinedDPS"), (0, "", "StunThreshold"), (3, "Swarm", "Cooldown"), (3, "Swarm", "Speed"), (3, "Swarm", "TotalDPS"), (5, "Boom", "Speed"), (5, "Boom", "TotalDPS")}
+    assert sum(share for share, _ in own["terms"]) == pytest.approx(1.0, abs=2e-3)  # (all of it follows something)
+
+
+def _moved(added, **now):
+    """`added` with these readings changed, by the engine's own sum (bridge.ownRatio): {field: x}."""
+    from builder.search import traced
+
+    own = traced.followed(added)
+    out = 1.0
+    for share, factors in own["terms"]:
+        x = 1.0
+        for n, power in factors:
+            x *= now.get(own["at"][n - 1][2], 1.0) ** power
+        out += share * (x - 1)
+    return float(added) * out
+
+
+def test_u182_the_swarm_follows_the_armour_that_lengthens_a_sprint():
+    from builder.search import traced
+
+    def swarm(armour, threshold=9000.0):
+        stats = traced.output({"CombinedDPS": 1500.0, "Armour": armour, "StunThreshold": threshold, "PhysicalDamageReductionMax": 90})
+        return models.queens_procession_model(93, stats, stats["CombinedDPS"], pob_row={"TotalDPS": 60_000.0, "speed": 1.2, "cooldown": 0.4,
+                                                                                        "gemLevel": 20})[0]["added"]
+    plain = models.queens_procession_model(93, {"CombinedDPS": 1500.0, "Armour": 2500, "StunThreshold": 9000.0, "PhysicalDamageReductionMax": 90},
+                                           1500.0, pob_row={"TotalDPS": 60_000.0, "speed": 1.2, "cooldown": 0.4, "gemLevel": 20})[0]["added"]
+    base = swarm(2500)
+    assert float(base) == plain  # (the numbers themselves don't change)
+    # a fifth more Armour or Stun Threshold: what a what-if reads, against the model asked again (it counts whole hits: within 2%)
+    for x, more in ((_moved(base, Armour=1.2), swarm(3000)), (_moved(base, StunThreshold=1.2), swarm(2500, 10_800.0))):
+        assert more > base * 1.03 and x == pytest.approx(float(more), rel=0.02), (float(base), x, float(more))
+
+
+def test_u182_a_stat_sets_reading_moves_with_the_skill_it_belongs_to():
+    from builder.search import models, traced
+
+    answer = {"sets": [{"index": 1, "label": "Slam", "TotalDPS": 100.0}, {"index": 2, "label": "Aftershock", "TotalDPS": 40.0, "Speed": 2.0, "flatAverage": 20.0}],
+              "chosen": "Slam", "skill": "SlamPlayer"}
+    sets = traced.sets(answer, {"index": 3, "active": 1})["sets"]
+    assert sets[1]["label"] == "Aftershock" and sets[1]["index"].__class__ is int and sets[1]["TotalDPS"] == 40.0
+    own = models.added_input("Aftershock", sets[1]["TotalDPS"] / sets[1]["Speed"] * 3)["args"]["own"]
+    assert [x[:3] for x in own["at"]] == [[3, "SlamPlayer", "Speed"], [3, "SlamPlayer", "TotalDPS"]]
+    assert own["terms"] == [[1.0, [[1, -1.0], [2, 1.0]]]]
+    assert models.added_input("Aftershock", sets[1]["flatAverage"] * 3)["args"]["own"]["at"][0][:3] == [3, "SlamPlayer", "AverageDamage"]
+    plain = {"sets": [{"index": 1, "label": "Slam", "TotalDPS": 100.0}]}  # (an answer that doesn't say whose: as before)
+    assert traced.sets(plain, {"index": 3})["sets"][0]["TotalDPS"].__class__ is float
+
+
+def test_u182_supports_are_ranked_by_what_the_what_ifs_read_once_the_added_source_follows_the_group():
+    from builder.search import gems, roles, traced
+
+    mod = models.added_input("Swarm", _swarm_row()["TotalDPS"] * 3)  # (group 3's)
+    assert traced.groups([mod, {"kind": "Line", "line": "x"}, models.added_input("Plain", 5.0)]) == {3}
+    asked = []
+
+    def gem_deltas(cases):
+        asked.append([c["gem"] for c in cases])
+        return [({"Rage I": 1.0, "Rapid Attacks I": 1.02, "Heft": 1.31}[c["gem"]], {}) for c in cases]
+    build = SimpleNamespace(score=1.0, gem_deltas=gem_deltas, queens_swarm={"hit": 1.0}, call=lambda *a, **k: pytest.fail("asked twice"))
+    g = SimpleNamespace(build=build, assumptions=SimpleNamespace(mods=[mod]))
+    for name in ("own_followed", "own_rises"):
+        setattr(g, name, getattr(gems.Gems, name).__get__(g))
+    group = {"index": 3, "gems": [{"name": QP}]}
+    cases = [{"group": 3, "slot": 2, "gem": x} for x in ("Rage I", "Rapid Attacks I", "Heft")]
+    assert g.own_rises(group, cases) == pytest.approx([0.0, 0.02, 0.31]) and len(asked) == 1
+    assert g.own_followed(group) and not g.own_followed({**group, "index": 4})
+    # any other skill whose damage a model adds is ranked as a damage skill, not as a buff
+    g._role_gems = lambda: {}
+    other = {"index": 3, "gems": [{"name": "Herald of Thunder"}]}
+    build.objective = SimpleNamespace(press_scales=None)
+    assert gems.Gems.light_role(g, other) == roles.DAMAGE and gems.Gems.light_role(g, {**other, "index": 4}) != roles.DAMAGE
 
 
 def _slam_group(active=1, own="Furious Slam"):

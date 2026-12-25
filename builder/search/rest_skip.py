@@ -36,6 +36,8 @@ import re
 import types
 from typing import Any
 
+from builder.search.traced import Traced
+
 ENABLED = os.environ.get("POE2_SEARCH_REST_SKIP", "1") != "0"
 # This process's tally (kept off the build and the Assumptions object, which the fingerprint reads): applies found quiet,
 # repeats skipped
@@ -63,6 +65,9 @@ def _fp(x: Any, out: list, path: set) -> None:
     t = type(x)
     if t in _PLAIN or isinstance(x, enum.Enum):
         out.append(f"{t.__name__}:{x!r}")
+        return
+    if t is Traced:  # (MISSING11, U182: a reading that remembers whose it is reads as its number, not as how it was worked out)
+        out.append(f"float:{x!r}")
         return
     if isinstance(x, _IMMUTABLE):
         out.append(f"{t.__name__}:{x!r}")

@@ -29,6 +29,7 @@ from builder.search import recovery as recovery_module  # (boss_recovery has a l
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
 from builder.search.models import DAMAGE_TYPES, MAIN_SHARE, MAIN_TIME, SIDE_DOT, entry_count, press_key, with_darkness
+from builder.search.traced import Traced
 
 FLOOR_WEIGHT = 6.0
 HARD_WEIGHT = 15.0
@@ -1262,6 +1263,8 @@ EHP_FIELDS_PREFIXES = ("PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMa
 
 
 def number(value: object) -> float:
+    if value.__class__ is Traced:  # (MISSING11, U182: a skill's reading keeps where it came from)
+        return value
     if isinstance(value, (int, float)):
         return float(value)
     if value in ("inf", "-inf"):

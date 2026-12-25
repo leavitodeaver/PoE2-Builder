@@ -11,6 +11,7 @@ import re
 from collections import ChainMap
 
 from builder import rules10
+from builder.search.traced import Traced
 
 # ---- Pinnacle of Power (Adonia's Ego's granted skill) ------------------------------------------------------------------
 # 1.0.0 line 369: "The Pinnacle of Power skill now has a base duration of 12 seconds (previously 5 seconds per power
@@ -680,6 +681,8 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
 
 
 def _number(value) -> float:
+    if value.__class__ is Traced:  # (MISSING11, U182)
+        return value
     try:
         return float(value or 0.0)
     except (TypeError, ValueError):

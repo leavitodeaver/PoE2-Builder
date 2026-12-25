@@ -15,6 +15,7 @@ from typing import Any
 from builder import clock
 from builder.pob.engine import PobError
 from builder.search import squire  # (SQUIRE2: his items as PoB should read them)
+from builder.search import traced  # (MISSING11, U182: a skill's readings that remember whose they are)
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
 from builder.search.objective import (CLEAR_FIELDS, COST_CAP_DRAIN, COST_CAP_GAP, COST_CAP_PAID, MAIN_HIT_INCOME, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
@@ -623,6 +624,14 @@ class Build:
                     result = self._skip_unloadable(method, kwargs, again)
             else:
                 result = self._skip_unloadable(method, kwargs, error)
+        if method == "useRates":  # (MISSING11, U182: each skill's readings remember whose they are)
+            result = traced.rows(result, kwargs)
+        elif method == "setRates":  # (and each of a skill's stat sets)
+            result = traced.sets(result, kwargs)
+        elif method == "minionSkillHit":  # (and a minion's other skills)
+            result = traced.minion(result, kwargs)
+        elif method == "stats":  # (and the build's own output)
+            result = traced.output(result)
         if method == "loadXml" and getattr(self, "squire_gear", None):  # (ITEMS22: the bridge's load cleared them)
             for slot, option in sorted(self.squire_gear.items()):
                 self._dispatch("setSquireGear", {"slot": slot, "raw": squire.his_item(option.raw), "fields": []})
@@ -759,8 +768,12 @@ class Build:
             frames = traceback.extract_stack(limit=8)[:-1]
             self.over_budget.append(f"{self.phase}: +{result['stats'][POINTS_OVER]:g} via "
                                     + " < ".join(f"{f.name}:{f.lineno}" for f in reversed(frames)))
-        self.stats = self.objective.prepare({**result["stats"], **self.added_stats()})
+        # (MISSING11, U182: scored on plain numbers, as a what-if is; kept with where each came from, for the models that read them)
+        read = traced.plain(result["stats"])
+        self.stats = self.objective.prepare({**read, **self.added_stats()})
         self.score = self.objective.score(self.stats)
+        for key, value in traced.output({k: self.stats[k] for k in read if k in self.stats}).items():
+            self.stats[key] = value
         if getattr(self.objective, "alt_recorder", None) is not None:  # (ADVICE1: a new best rule-breaker's setup)
             from builder.search import advice
 

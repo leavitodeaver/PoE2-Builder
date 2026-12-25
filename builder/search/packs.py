@@ -55,6 +55,8 @@ import os
 import re
 from pathlib import Path
 
+from builder.search.traced import Traced
+
 MAP_PACKS = os.environ.get("POE2_MAP_PACKS", "1") != "0"
 PACK_MONSTERS = 5.0  # (MEDIUM) median expected monsters a pack, 1.0 MonsterPacks (the note above)
 MONSTER_HIT_EVERY = 1.44  # (MEDIUM) s between one monster's hits: 1.0 MonsterVarieties.AttackSpeed, weighted (the note)
@@ -559,6 +561,8 @@ def enemy_resist(build, typ: str, default: float) -> float:
 
 
 def _num(value: object) -> float:
+    if value.__class__ is Traced:  # (MISSING11, U182)
+        return value
     return float(value) if isinstance(value, (int, float)) else 0.0
 
 
