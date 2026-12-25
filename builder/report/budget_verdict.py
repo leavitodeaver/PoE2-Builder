@@ -49,10 +49,16 @@ def guessed_names(result: dict) -> list[str]:
 
 def unpriced_names(result: dict) -> list[str]:
     """(ITEMS30, FRESH1 D45) The result's items with no known price, which the spend counts as 0: a unique the user requires
-    that the price data doesn't list, or one their PoB code wears. Not self-found's (nothing there has a price)."""
-    return [g.get("name") or slot for slot, g in (result.get("gear") or {}).items()
-            if isinstance(g, dict) and not g.get("owned") and g.get("price") is None
-            and str(g.get("confidence") or "").startswith((NO_PRICE, "unpriced"))]
+    that the price data doesn't list, or one their PoB code wears. Not self-found's (nothing there has a price). (MISSING10) And
+    the supports nobody lists in the league (shopping_list's rows)."""
+    from builder.search.context import NOBODY_OFFERS
+
+    names = [g.get("name") or slot for slot, g in (result.get("gear") or {}).items()
+             if isinstance(g, dict) and not g.get("owned") and g.get("price") is None
+             and str(g.get("confidence") or "").startswith((NO_PRICE, "unpriced"))]
+    ssf = bool((result.get("shopping") or {}).get("ssf"))
+    return names + [x["name"] for x in (result.get("shopping") or {}).get("items") or []
+                    if x.get("kind") == "gem" and x.get("confidence") == NOBODY_OFFERS and not ssf]
 
 
 def settle(result: dict) -> list[str]:

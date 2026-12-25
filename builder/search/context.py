@@ -32,6 +32,7 @@ from builder.search import alloys, anoints, base_variants, cultivated, desecrate
 from builder.search import unique_line_variants  # (ITEMS17: one-of-N optional unique lines)
 from builder.search import pool_uniques  # (ITEMS19: uniques rolling a few lines from a pool)
 from builder.search import afford  # (ITEMS30: a unique the budget can't pay for)
+from builder.search import missing9  # (O10: a required item dearer than the whole budget)
 
 SUPPORT_SLOTS = 5  # support sockets on a fully socketed skill gem
 MAX_GEM_GROUPS = 9  # non-item gem groups the game allows before any "additional Skill Slot" source
@@ -226,6 +227,34 @@ GONE_GEMS_10: dict[str, str] = {
 # list; anything else needing it (renames10, ITEMS) reads this one.
 DELETED_GEMS_10 = frozenset(name for name, why in GONE_GEMS_10.items() if why.startswith("deleted"))
 
+# (MISSING10, MISSING_LIST U163 / U130; the manager's decision, 25 Dec 2026; an OVERCOUNT: the search built on gems nobody can get)
+# Supports the 1.0 files hold that no uncut gem cuts into (27643583: SkillGems.CraftingTypes [], not lineage, no recipe in
+# live.json's sources; "live (inferred)" there from their weight alone, as Ballistics above) AND that nobody lists in the league.
+# Not "gone": an unknown source may exist (UNVERIFIED), so one that THE USER's request names, owns or imports works as before, and
+# the result says nobody offers it (afford.unlisted_notes, the shopping list). Those with listings, and those not asked about yet,
+# stay on offer. RECHECK when listings appear. The counts: the manager's trade batches, Conquerors of Wraeclast, any status, by name
+# (scratch/manager/research/supports_listed_25dec.json). The second batch had no ordinary support in it; its search is the first's,
+# which found thousands of two. Not asked, so on offer (UNVERIFIED): Tumult, and eight names the trade site's item list lacks, as the
+# manager read it: Prolonged Duration III, Frozen Vortex, Overabundance III, Soulbreaker, Aftershock III, Adhesive Grenades III,
+# Hoarfrost, Undermine. Seven of the 25 were never offered: Path of Building marks them legacy (Bloodlust, Infernal Legion III, Shock
+# Conduction II, Murderous Intent, Lasting Ground, Commandment, Overextend); listed for the words a build that holds one gets.
+NOBODY_OFFERS = "nobody offers it in the league"
+_UNLISTED = NOBODY_OFFERS + (" (0 listings in Conquerors of Wraeclast on {}, any status; {} found Rapid Attacks I 8,523 and Magnified "
+                             "Area II 6,938), and no uncut gem cuts into it (the 1.0.1 game files)")
+UNLISTED_10: dict[str, str] = {
+    **{name: _UNLISTED.format("25 Dec 2026 07:00", "the same batch") for name in ("Dazzle", "Desperation", "Excoriate")},
+    **{name: _UNLISTED.format("25 Dec 2026 08:05 to 08:15", "the same search at 07:00") for name in (
+        "Bloodlust", "Infernal Legion III", "Unbreakable", "Shock Conduction II", "Devastate", "Energy Barrier", "Premeditation",
+        "Murderous Intent", "Hinder", "Dazing Cry", "Font of Rage", "Lasting Ground", "Ricochet III", "Leverage", "Potential", "Commandment",
+        "Flow", "Tremors", "Rally", "Overextend", "Rime", "First Blood", "Volatile Power", "See Red", "Outmaneuver")},
+}
+
+
+def unlisted(names=None) -> dict[str, str]:
+    """{support: why} of UNLISTED_10 under the 1.0 rules, those in `names` where given."""
+    return {n: why for n, why in UNLISTED_10.items() if names is None or n in names} if _rules10_on() else {}
+
+
 # (R10 GEM77; AUDIT65 A65-96) 1.0.0 line 1243: "Eternal Flame III: Has been renamed to Inferno, and no longer shares the
 # same Support gem category as Eternal Flame" (poe2db's Eternal Flame I page, 1.0.0 row: the same). Under rules10.on()
 # its gem's families are its own, so the search's one-a-family check (gems.Gems.families) lets it sit beside Eternal
@@ -242,7 +271,7 @@ def _rules10_on() -> bool:
 def gone_gems() -> dict[str, str]:
     """The gems the search never offers: GONE_GEMS, plus GONE_GEMS_10 under the 1.0 rules (rules10.on(), the default;
     POE2_RULES=0.5 keeps 0.5's list), plus (PBEXPORT1) the gems a 1.0 PoB data overlay's stubs add that our game data
-    doesn't mark live (builder/pob/data10.stub_gems_not_live)."""
+    doesn't mark live (builder/pob/data10.stub_gems_not_live), plus (MISSING10) the supports nobody lists (UNLISTED_10)."""
     from builder import rules10
 
     if not rules10.on():
@@ -251,7 +280,7 @@ def gone_gems() -> dict[str, str]:
     from builder.pob import data10
 
     gone = {k: v for k, v in GONE_GEMS.items() if k not in BACK_IN_1_0}
-    return {**gone, **GONE_GEMS_10, **data10.stub_gems_not_live()}
+    return {**gone, **GONE_GEMS_10, **UNLISTED_10, **data10.stub_gems_not_live()}
 
 
 # (GAP6, RECHECK6; an UNDERCOUNT under the 1.0 rules with PoB's 0.5 data) Two of 0.5's drop-disabled supports return in
@@ -421,6 +450,8 @@ class ItemOption:
     # (SEARCHB5; THE USER 23 Nov: "having empty mods on an item is stupid and wasteful") a rare's lines put in the affix
     # slots no scoring affix wanted (Gear.fill_utility): movement speed, defences, resistances, quality of life
     utility: tuple[str, ...] = ()
+    beyond: float | None = None  # (MISSING9 O10) a pasted item dearer than the whole budget counts as owned: its price
+    market: float | None = None  # (A67-610) an owned item's price before it was owned: what one more copy costs (missing9.copy_price)
 
     @property
     def granted_basis(self) -> str:
@@ -456,6 +487,8 @@ class ItemOption:
 
         if described_rares.masterwork_enabled() and any(described_rares.lower_tier(r) for r in self.runes):
             described["masterwork_prices"] = True  # (SEARCHB23: runes were priced with Masterwork upgrades: the report says how)
+        if self.beyond is not None:
+            described["beyond"] = self.beyond  # (MISSING9 O10)
         return described
 
 
@@ -679,6 +712,9 @@ class Context:
         # (UI5) the market prices, owned ones too: State.spent charges the copies beyond the owned entries, the
         # shopping list shows them (run.report_prices)
         self.augment_market: dict[str, float] = dict(self.augment_prices)
+        # Trade prices of specific versions of a unique (builder/data/unique_versions.py)
+        self.unique_versions: dict[str, dict] = payload.get("unique_versions") or {}
+        missing9.settle(self)  # (MISSING9 O10; THE USER 24 Dec: a required item dearer than the whole budget is owned)
         # (UI3; THE USER 10 Dec) augments the user owns (request.owned_augments): price 0 where the search weighs a
         # rune (its first copies are the user's); (UI5) each entry frees ONE copy: State.spent adds the copies beyond
         for name in getattr(self.request, "owned_augments", None) or []:
@@ -690,8 +726,6 @@ class Context:
         self.desecration_prices: dict[str, float] = payload.get("desecration_prices") or {}
         # (SEARCH30) Chaos / Exalted / Annulment Orbs and the side Omens for influence affixes, builder/search/influence.py
         self.influence_prices: dict[str, float] = payload.get("influence_prices") or {}
-        # Trade prices of specific versions of a unique (builder/data/unique_versions.py)
-        self.unique_versions: dict[str, dict] = payload.get("unique_versions") or {}
         self.rare_model = rare_prices.RarePriceModel.from_payload(payload.get("rare_model"))
         self.rare_model.materials = dict(payload.get("craft_prices") or {})
         rare_prices.use(self.rare_model)
@@ -763,7 +797,8 @@ class Context:
     def gem_price(self, name: str, owned: bool = True) -> tuple[float | None, str] | None:
         """Price of a gem that costs real currency (lineage supports); None if it can't be bought
         within the caps. Ordinary gems are cheap and priced at 0 ("found"). `owned` False: the market price of a gem
-        the user owns (UI5: State.spent charges the copies beyond the owned entries)."""
+        the user owns (UI5: State.spent charges the copies beyond the owned entries), whatever the budget (A67-610: above it
+        a further copy had no price, and no price counts as 0)."""
         gem = self.gems.get(name)
         if gem is None:
             return None
@@ -774,7 +809,7 @@ class Context:
         if self.ssf:
             return None if self.request.budget.gear_tier == GearTier.LEAGUE_START else (None, "ssf")
         price = self.gem_prices.get(name)
-        if price is None or price > self.price_cap:
+        if price is None or (owned and price > self.price_cap):
             return None  # unpriced items are never treated as free
         return price, "exchange"
 
@@ -1402,9 +1437,9 @@ def catalyst_names() -> tuple[str, ...]:
     return tuple(CATALYSTS)
 
 
-def make_payload(request: BuildRequest, prices=None) -> dict:
-    """Plain data for workers: the request and the prices it may spend on (`prices` is a
-    builder.data.prices.PriceTable, or None when there's no price data)."""
+def market_prices(prices=None) -> dict:
+    """{unique_prices, gem_prices, augment_prices, unique_versions}: what the market asks, whatever the request (`prices` as in
+    make_payload). Quick: the form's check reads it at each change (MISSING9 O10; the whole payload takes seconds)."""
     unique_prices: dict[str, list] = {}
     gem_prices: dict[str, float] = {}
     augment_prices: dict[str, float] = {}
@@ -1420,12 +1455,17 @@ def make_payload(request: BuildRequest, prices=None) -> dict:
                 gem_prices[name] = price.divine
             elif price.category in ("Runes", "SoulCores", "Idols"):
                 augment_prices[name] = price.divine
+    return {"unique_prices": unique_prices, "gem_prices": gem_prices, "augment_prices": augment_prices,
+            "unique_versions": version_prices(getattr(prices, "league", None))}
+
+
+def make_payload(request: BuildRequest, prices=None) -> dict:
+    """Plain data for workers: the request and the prices it may spend on (`prices` is a
+    builder.data.prices.PriceTable, or None when there's no price data)."""
     league = getattr(prices, "league", None)
     return {
         "request": request.model_dump(mode="json"),
-        "unique_prices": unique_prices,
-        "gem_prices": gem_prices,
-        "augment_prices": augment_prices,
+        **market_prices(prices),
         "emotion_prices": anoints.emotion_prices(prices),
         "alloy_prices": alloys.payload_prices(prices),  # (SEARCH29)
         "essence_prices": essences.payload_prices(prices),  # (SEARCHB1)
@@ -1464,7 +1504,6 @@ def make_payload(request: BuildRequest, prices=None) -> dict:
         "league": league,
         "rare_model": rare_prices.RarePriceModel.load(league).payload(),
         "craft_prices": craft_prices(prices),
-        "unique_versions": version_prices(league),
         "cultivation_prices": cultivated.payload_prices(prices),  # CULT: Vaal Cultivation Orb crafts (cultivated.py)
         "copy_prices": copy_prices(prices),  # (SEARCH25) Runeforged / Runemastered copies
         # (SEARCHC8) corruption-enchant premiums from the trade job (builder/report/enchant_prices.py); {} until it ran

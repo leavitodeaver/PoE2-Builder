@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from builder.request.schema import BuildRequest
-from builder.search.context import (DELETED_GEMS_10, GONE_GEMS, GONE_GEMS_10, LEAGUE_GEMS, Context, gone_gems,
-                                    make_payload)
+from builder.search.context import (DELETED_GEMS_10, GONE_GEMS, GONE_GEMS_10, LEAGUE_GEMS, NOBODY_OFFERS, UNLISTED_10, Context,
+                                    gone_gems, make_payload)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,7 +46,7 @@ def test_1_0_rules_keep_the_gone_gems_out_of_the_offers(monkeypatch):
     # game data doesn't mark live (context.gone_gems, PBEXPORT1: data10.stub_gems_not_live; none on PoB's own data)
     from builder.pob import data10
 
-    assert set(gone_gems()) == ((set(GONE_GEMS) - set(BACK_IN_1_0)) | set(GONE_GEMS_10)
+    assert set(gone_gems()) == ((set(GONE_GEMS) - set(BACK_IN_1_0)) | set(GONE_GEMS_10) | set(UNLISTED_10)  # (MISSING10)
                                 | set(data10.stub_gems_not_live()))
     ctx = _ctx()
     for name in ("Volatility", "Catharsis", "Bleed IV", "Fire Penetration I", "Refutation", "Bounty II", "Syzygy"):
@@ -469,3 +469,92 @@ def test_innervate_1_0_counts_the_main_skills_electrocutes(monkeypatch):
     up = 1 - math.exp(-2.0 * 0.10 * 5.0) * (1 - 0.5)
     assert mods[1]["value"] == pytest.approx(25 * up, abs=1e-3)  # (raw_mod rounds)
     assert "Electrocutes the boss 0.100/s" in notes[0]["basis"]
+
+
+# --- MISSING10: supports nobody lists in the league ---
+
+
+def test_each_unlisted_support_carries_its_evidence_and_no_uncut_gem_cuts_into_it():
+    assert {"Dazzle", "Desperation", "Excoriate", "Rime", "Leverage"} <= set(UNLISTED_10) and not set(UNLISTED_10) & set(GONE_GEMS_10)
+    assert len(UNLISTED_10) == 28 and "Tumult" not in UNLISTED_10  # (not asked about: on offer)
+    assert all(why.startswith(NOBODY_OFFERS) and "0 listings" in why and "Dec 2026" in why for why in UNLISTED_10.values())
+    folder = ROOT / "data/game-27643583/tables"
+    if not (folder / "SkillGems.json").exists():
+        pytest.skip("needs the 1.0.1 game export")
+    names = {b["_index"]: b["Name"] for b in json.loads((folder / "BaseItemTypes.json").read_text(encoding="utf-8"))}
+    cut = {names.get(g.get("BaseItemType", g.get("BaseItemTypesKey"))): g.get("CraftingTypes")
+           for g in json.loads((folder / "SkillGems.json").read_text(encoding="utf-8"))}
+    assert {n: cut[n] for n in UNLISTED_10 if cut[n]} == {}  # (a name the export lacks fails too)
+    assert cut["Rapid Attacks I"]
+
+
+def test_an_unlisted_support_is_never_offered_and_still_read_in_an_import(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    ctx = _ctx()
+    legacy = {g["name"] for g in ctx.data.gems if g.get("legacy")}  # (never offered; any_gems leaves those out)
+    for name in UNLISTED_10:
+        assert name not in ctx.gems and not ctx.allowed_gem(name) and ctx.gem_price(name) is None
+        assert name in ctx.any_gems or name in legacy
+    assert len(set(UNLISTED_10) - legacy) == 21
+    assert {"Rapid Attacks I", "Magnified Area II"} <= set(ctx.gems)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert not set(UNLISTED_10) & set(gone_gems())
+
+
+def _placed(**request):
+    """(what add_required_supports and pins.place leave in Boneshatter's group, their complaints, the notes)."""
+    from types import SimpleNamespace
+
+    from builder.request.constraints import compile_request
+    from builder.search import afford, pins
+    from builder.search.gems import Gems
+
+    made = BuildRequest(**request)
+    ctx = Context(make_payload(made))
+    held = [{"name": "Boneshatter", "support": False}]
+    group = {"index": 1, "main": True, "fromItem": False, "label": "", "gems": held}
+    build = SimpleNamespace(ctx=ctx, groups=lambda: [group], main_group=lambda: group,
+                            call=lambda what, **kw: {"names": ["Dazzle", "Desperation", "Rapid Attacks I"]},
+                            set_group=lambda index, gems: group.update(gems=[{**g, "support": g["name"] != "Boneshatter"} for g in gems]))
+    gems = Gems.__new__(Gems)
+    gems.build, gems.ctx, gems.required_supports = build, ctx, set(made.require.supports)
+    problems = [*gems.add_required_supports(), *pins.place(gems)]
+    assert "Dazzle" not in gems.candidates(1, [group]) and compile_request is not None
+    return [g["name"] for g in group["gems"]], problems, afford.unlisted_notes(ctx)
+
+
+def test_a_request_that_names_an_unlisted_support_gets_it_and_is_told():
+    names, problems, notes = _placed(main_skill="Boneshatter", require={"supports": ["Dazzle"]})
+    assert names == ["Boneshatter", "Dazzle"] and problems == []
+    assert len(notes) == 1 and notes[0].startswith(f"You ask for Dazzle: {NOBODY_OFFERS}") and "stays in the build" in notes[0]
+    names, problems, notes = _placed(main_skill="Boneshatter", skill_supports=[{"skill": "Boneshatter", "supports": ["Desperation"]}])
+    assert names == ["Boneshatter", "Desperation"] and problems == [] and "Desperation" in notes[0]
+    assert _placed(main_skill="Boneshatter", require={"supports": ["Rapid Attacks I"]})[2] == []
+    _, problems, _ = _placed(main_skill="Boneshatter", require={"supports": ["Excoriate"]})  # (one the skill can't take: still said)
+    assert problems == ["Excoriate"]
+    assert _placed(main_skill="Boneshatter", require={"supports": ["Dazzle"]}, owned_gems=["Dazzle"])[2] == []
+
+
+def test_the_shopping_list_and_the_budget_row_name_an_imported_builds_unlisted_support():
+    from items30_help import game_data
+    from builder.report import budget_verdict
+    from builder.report.shopping import shopping_list
+
+    result = {"request": {}, "gear": {}, "checks": [{"label": "Budget", "ok": True, "note": ""}],
+              "groups": [{"gems": [{"name": "Boneshatter"}, {"name": "Dazzle", "support": True}, {"name": "Rapid Attacks I", "support": True}]}]}
+    shop = result["shopping"] = shopping_list(result, game_data(), {}, {})
+    (row,) = shop["items"]
+    assert (row["name"], row["price"], row["confidence"]) == ("Dazzle", None, NOBODY_OFFERS) and "0 listings" in row["note"]
+    assert shop["total"] == 0 and budget_verdict.unpriced_names(result) == ["Dazzle"]
+    owned = shopping_list({**result, "request": {"owned_gems": ["Dazzle"]}}, game_data(), {}, {})
+    assert (owned["items"][0]["price"], owned["items"][0]["confidence"]) == (0.0, "owned")
+
+
+def test_the_form_still_offers_an_unlisted_support_marked():
+    from builder.web import app as web
+
+    hidden = web.unobtainable_names()["supports"]
+    assert all("legacy" in hidden[name] for name in set(UNLISTED_10) & set(hidden))
+    assert not {"Dazzle", "Desperation", "Excoriate", "Rime", "Leverage", "Tumult"} & set(hidden)
+    page = (ROOT / "builder/web/static/app.js").read_text(encoding="utf-8")
+    assert "options.unlisted?.[key]" in page and NOBODY_OFFERS in page

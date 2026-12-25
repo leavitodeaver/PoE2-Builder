@@ -46,6 +46,7 @@
   skill: [Cull the Weak]
   confidence: LOW
   notes: >-
+    (MISSING10 U69: beside another main skill one kill a use at most now, and a map's Rares grant 2: missing10.killer_charges.)
     1 at every level (CullTheWeakPlayer, game 26650308; "Normal and Magic monsters grant {0} Frenzy Charge"). conditions'
     description-event charge reader (_charge_rate, MECHC27) reads the skill's description "If this Attack kills at least
     one enemy, it grants you a Frenzy Charge, with higher Rarity monsters granting additional Charges" at the boss

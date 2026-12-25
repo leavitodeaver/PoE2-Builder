@@ -1,0 +1,27 @@
+- id: model-missing9-heart-of-ice-freeze
+  title: "Heart of Ice: enemies in your Presence have 20% less Freeze Threshold"
+  kind: model
+  model: heart_of_ice_freeze
+  match: '^$'
+  stats: ["enemies_in_presence_freeze_threshold_+%_final"]
+  skill: [Heart of Ice]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    MISSING9 (MISSING_LIST U60, an UNDERCOUNT: its Chill was read, this wasn't). 1 / 0.8 = 25% more Freeze Buildup at level 20,
+    yours and your minions', while the boss is in your Presence at the distance the search chose; 0 with a row when he isn't.
+  sources: ["builder/search/missing9.py (heart_of_ice_freeze)", "GrantedEffectStatSetsPerLevel HeartOfIcePlayer, 27643583"]
+  status: proposed
+- id: model-missing9-reprieve
+  title: "Reprieve: 40% slower Action Speed for 1 s round you when the supported skill is used, every 10 s at most"
+  kind: model
+  model: reprieve
+  match: '^$'
+  stats: ["skill_triggers_reprieve_on_skill_use", "time_reprieve_debuff_action_speed_+%_final"]
+  skill: [Reprieve]
+  confidence: MEDIUM
+  notes: >-
+    MISSING9 (MISSING_LIST U61, an UNDERCOUNT of survival). At the supported skill's own uses a second; only with the boss within
+    3.5 m of you. No use, or out of reach: 0 with a row. A Unique takes 50% less from Slows (the bridge). Your Cooldown Recovery
+    on the trigger isn't counted (the lower reading).
+  sources: ["builder/search/missing9.py (reprieve, supported_uses)", "TriggeredReprievePlayer, 27643583", "KeywordPopups Slow, 27643583"]
+  status: proposed

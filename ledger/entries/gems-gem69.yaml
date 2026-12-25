@@ -1,7 +1,7 @@
 # GEM69 (5 Dec 2026): gem stats PoB never reads by id, settled one by one (the coverage ranking's behaviour slice).
 
 - id: gem69-ancestral-call-pob
-  title: "Ancestral Call's 'Strikes are Ancestrally Boosted': PoB reads it through the support's interval stat (one boosted Strike per 5 s / 3 s; a Strike's boost adds no damage on a lone boss)"
+  title: "Ancestral Call's 'Strikes are Ancestrally Boosted': PoB reads it through the support's interval stat (one boosted Strike per 5 s / 3 s; its spirits' damage: model-missing10-ancestral-spirits)"
   kind: gem_stat
   match: '^support_ancestral_call_strike_is_ancestral_boosted$'
   replace: []
@@ -30,7 +30,7 @@
   sources: ["vendor PoB src/Data/SkillStatMap.lua (ancestral_call_spirit_strike_interval_ms)",
             "vendor PoB src/Modules/CalcOffence.lua 3351-3384, 3714-3760", "vendor PoB src/Modules/CalcSetup.lua 1020-1024",
             "game 26650308 KeywordPopups AncestralBoost; gem_stat_descriptions"]
-  test_in_game: "Not needed for a lone boss."
+  test_in_game: "See model-missing10-ancestral-spirits (1.0: the two spirits Echo the Strike; the note above is the 0.5 reading)."
   status: proposed
 
 - id: model-gem69-frostflame-freeze

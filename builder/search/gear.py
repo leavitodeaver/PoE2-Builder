@@ -222,7 +222,8 @@ OWNED = "owned"  # an ItemOption's confidence for the user's own item: price 0, 
 def owned_option(option: ItemOption) -> ItemOption:
     """A required unique the user owns (request.owned_uniques): the same item at price 0; its market price is read
     again for the report (run.py)."""
-    return dataclasses.replace(option, price=0.0, confidence=OWNED)
+    market = getattr(option, "market", None) if option.confidence == OWNED else option.price  # (A67-610: a further copy's price)
+    return dataclasses.replace(option, price=0.0, confidence=OWNED, market=market)
 
 
 def owned_counts(ctx) -> dict[str, int]:
@@ -1462,14 +1463,18 @@ class Gear:
                 problems.append(f"your {read.name} ({read.type}) doesn't fit this skeleton's {read.slot} "
                                 f"({' / '.join(spec.types)})")
                 continue
-            price, confidence = 0.0, OWNED
+            price, confidence, beyond = 0.0, OWNED, None
             picks = getattr(self.ctx.compiled, "picks", None) or {}
             if getattr(read, "picked", False) and not (picks.get("owned") or {}).get(read.slot, True):
                 price, confidence = self.paste_price(read)  # (SLOTS1: the 'owned' box unticked: priced from the market)
                 if confidence.startswith("unpriced"):
                     problems.append(f"your pasted {read.name or read.base} ({read.slot}) has no market price: counted free")
+                elif price > self.ctx.budget + 1e-9:  # (MISSING9 O10; THE USER 24 Dec: dearer than the whole budget is owned)
+                    price, confidence, beyond = 0.0, OWNED, price
             option = ItemOption(read.name, read.base, read.type, read.sub_type, read.text, read.unique, price, confidence,
-                                read.level, rare=read.rarity in ("RARE", "MAGIC"))
+                                read.level, rare=read.rarity in ("RARE", "MAGIC"), beyond=beyond)
+            if confidence == OWNED and read.slot == "Weapon 1":  # (A67-610: Summon Squire holds a copy of it, which you'd buy)
+                option = dataclasses.replace(option, market=beyond if beyond is not None else self.paste_price(read)[0] or None)
             self.put(read.slot, option)
             build.locked_slots.add(read.slot)
         return problems

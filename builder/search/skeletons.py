@@ -337,6 +337,14 @@ def lazy_twins(ctx: Context, skeletons: list[Skeleton], have: set[str] = frozens
     return found
 
 
+def _weapon_open(ctx: Context, skill: str, weapon_unique: str | None = None) -> bool:
+    """(MISSING10 U119) Whether neither the skill nor the request sets the main hand."""
+    gem, request = ctx.all_gems[skill], ctx.request
+    return not (gem.get("weaponTypes") or "Attack" in gem["skillTypes"] or skill in WEAPON_BOUND_NO_TYPES
+                or gem.get("name") in WEAPON_BOUND_NO_TYPES or weapon_unique or request.weapon_unique or request.weapon_type
+                or owned_in(ctx, "Weapon 1") is not None)
+
+
 def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon_unique: str | None = None,
                                named_only: bool = False, lazy: bool = False,
                                dear: list[str] | None = None) -> list[tuple[str | None, str | None, str, str]]:
@@ -392,7 +400,11 @@ def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon
             continue
         if mains is None:
             mains, _ = main_hands(ctx, skill, weapon_unique)
-        for weapon, sub in mains:
+        # (MISSING10 U119) a Spell needs no weapon, so its open search looks at caster weapons alone (CASTER_WEAPONS), and a
+        # request that requires Arcane Archery with a Spell got the keystone and no Bow + Wand to use it with
+        free = (rule.get("lazy") and passive in ctx.compiled.request.require.passives and _weapon_open(ctx, skill, weapon_unique)
+                and all(m[0] != rule["main_hand"] for m in mains))
+        for weapon, sub in [*mains, *([(rule["main_hand"], None)] if free else [])]:
             if weapon != rule["main_hand"]:
                 continue
             if "sub_type" in rule:

@@ -425,7 +425,8 @@
     863-866): a boosted Strike's 2 Ancestors at 50% less (ancestral_boost_model's ANCESTOR_HITS_BOSS headline, LOW,
     RE-CHECK at 1.0; none with a usage condition), any other boosted attack 30% more (0.5: a Slam only). The 1.0
     Guided Hand (tree node 4331) keeps both lines. Tests: test_mechr1 test_guided_hand_gives_1_0_boost_effects;
-    test_models' two Guided Hand tests pinned to 0.5.
+    test_models' two Guided Hand tests pinned to 0.5. (MISSING10, A67-621, an OVERCOUNT) the more counts on the uses no
+    other source boosts, and a Strike's Ignite, Bleeding and Poison stay at your own hit's (missing10.guided_union).
   sources: ["https://poe2db.tw/us/Heavy_Stun", "PoE2 0.2.0 patch notes (Primed for Stun at 70% for Unique monsters)",
             "game files build 26476662: KeywordPopups HeavyStun/Stun/Cold, DefaultMonsterStats, MonsterVarieties, Mods MonsterUnique2"]
   test_in_game: "On a boss, count your Heavy Stuns over a minute of fighting; the result's share follows from that."

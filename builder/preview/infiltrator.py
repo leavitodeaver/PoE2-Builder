@@ -885,6 +885,10 @@ def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
     total, parts, groups = detonations(build, main, stats)
     recovery, rec_how = recovery_ratio(build, groups)
     darts = darts_per_use(uses, total, recovery=recovery)
+    from builder.search import missing10  # (U62: the darts Maim the boss; conditions reads the share a resolve behind)
+
+    build.dart_maim, maim_mods = missing10.dart_maim(
+        darts * uses * min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100, missing10.dart_quality(build))
     pct, dart_level = dart_pct(build)
     k = darts * pct / own if own > 0 else 0.0
     if k <= 0:
@@ -895,15 +899,15 @@ def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                      "play": (f"Add a Hazard skill (a trap, Caltrops, Spearfield ...) beside {main.name}: each "
                               f"detonation fires Dart Traps{ASTERISK}")}]
     every = darts_per_use(uses, total, DART_PROJECTILES, recovery) * pct / own
-    return ([models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * k, main.name), 1 + darts)],
+    return ([models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * k, main.name), 1 + darts), *maim_mods],
             [{"label": label, "value": f"x{1 + k:.2f}", "confidence": "LOW",
               "basis": (f"each detonation of the build's Hazards ({'; '.join(parts)}: {total:.3f}/s) Triggers Dart "
                         f"Traps, at most {recovery / DART_COOLDOWN:.2f} a second (its {DART_COOLDOWN:g} s cooldown x {recovery:.2f} "
                         f"recovery: {rec_how}): {darts:.2f} dart(s) on the boss a {main.name} use, one of its 4 (the "
                         f"Projectile group rule), each {pct:g}% (granted at level {dart_level}) against {main.name}'s {own:g}% (the same weapon and "
                         f"modifiers taken to apply, LOW): x{1 + k:.2f}. Rows: all 4 darts x{1 + every:.2f}; a side "
-                        f"Hazard skill's use taken to set off one Hazard on the boss (a lower bound); its Poison and "
-                        f"Maim not counted (an UNDERCOUNT). Official node text (RESEARCH103); RE-CHECK at "
+                        f"Hazard skill's use taken to set off one Hazard on the boss (a lower bound); its Poison not "
+                        f"counted (an UNDERCOUNT). {build.dart_maim[1] if build.dart_maim else ''}. Official node text (RESEARCH103); RE-CHECK at "
                         f"1.0{ASTERISK}"),
               "play": (f"Keep the boss on your Hazards ({', '.join(p.split(' ')[0] for p in parts)}): each detonation "
                        f"fires Dart Traps around it{ASTERISK}")}])
@@ -911,6 +915,8 @@ def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
 
 def infiltrator_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for the build's Infiltrator nodes: Dart Traps, and a note naming what isn't scored."""
+    if getattr(build, "dart_maim", None):  # (MISSING10 U62: labyrinth_model sets it again below)
+        build.dart_maim = None
     if main is None:
         return [], []
     have = allocated(build)

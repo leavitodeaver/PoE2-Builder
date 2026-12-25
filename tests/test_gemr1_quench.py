@@ -170,10 +170,12 @@ def test_attack_crits_reads_skill_types_when_given():
 # --- Ancestral Advantage (R10 GEMR1) -----------------------------------------------------------------------------------
 def test_advantage_strike_slam_and_cooldown():
     main = SimpleNamespace(name="Fangs of Frost")
-    mods, notes = r10_gemr1.advantage_10(main, True, False, 0.1, 1.0, "x")  # 10% boosted, +100% each
+    mods, notes = r10_gemr1.advantage_10(main, True, False, 0.1, 1.0, "x")  # 10% boosted, +50% for each of the two
     assert mods[0]["name"] == "Damage" and mods[0]["value"] == pytest.approx(10.0)
     mods, _ = r10_gemr1.advantage_10(main, True, False, 5.0, 1.0, "x")  # the 2 s cooldown: 0.5 boosts/s
     assert mods[0]["value"] == pytest.approx(50.0)
+    mods, _ = r10_gemr1.advantage_10(main, True, False, 0.25, 0.5, "x", already=0.5)  # (half the uses boosted already: 1.5 x more = 1.75)
+    assert mods[0]["value"] == pytest.approx(100 * (1.75 / 1.5 - 1), rel=1e-4)
     mods, _ = r10_gemr1.advantage_10(SimpleNamespace(name="Rolling Slam"), False, True, 0.2, 0.5, "x")
     assert {m["name"]: m["value"] for m in mods} == {"Damage": pytest.approx(12.0), "AreaOfEffect": pytest.approx(10.0)}
     mods, notes = r10_gemr1.advantage_10(main, False, False, 0.2, 0.5, "x")
@@ -187,7 +189,8 @@ def test_advantage_already_boosted_and_gates():
     a = r10_gemr1.advantage_already({"FistOfWarUptimeRatio": 40}, [], {"Slam", "Attack"}, False)
     assert a == pytest.approx(0.4)
     mods, notes = r10_gemr1.advantage_10(main, False, True, 0.2, 0.5, "x", already=a)
-    assert {m["name"]: m["value"] for m in mods}["Damage"] == pytest.approx(30 * 0.24)
+    # (MISSING10: beside PoB's own 1 + 0.3 x 40%, so the two make 1 + 0.3 x 64%)
+    assert {m["name"]: m["value"] for m in mods}["Damage"] == pytest.approx(30 * 0.24 / 1.12, rel=1e-4)
     assert "already Boost" in notes[0]["basis"]
     # the Kaom embodiment on top: 0.5 + 0.5 x 0.4 = 0.7
     assert r10_gemr1.advantage_already({"FistOfWarUptimeRatio": 40}, [], {"Slam"}, False, 0.5) == pytest.approx(0.7)

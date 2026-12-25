@@ -299,11 +299,12 @@ def test_the_standards_rates_come_from_the_placements():
 
 
 def _standard(monkeypatch, standard):
-    from builder.search import conditions
+    from builder.search import conditions, missing10
 
     monkeypatch.setattr(conditions, "boss_in_presence", lambda build, texts=None: {"_boss_in_presence": True})
     stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 2.0}
     build = _build()
+    monkeypatch.setattr(missing10, "runemark_allies", lambda b, rate: ([], "no minion"))  # (MISSING10 U76: its own test)
     build.knight_alloc = {"nodes": list(BANNER_ALLOC), "standard": standard, "crusade": 1}
     assert knight.legal(build.knight_alloc)
     _mods, notes, added = knight.knight_model(build, SimpleNamespace(name="Boneshatter"), stats)

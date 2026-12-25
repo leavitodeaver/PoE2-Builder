@@ -1751,10 +1751,10 @@ class Build:
         manager 17:03: the Squire has its OWN gear, so pricing a weapon for it is right; the copy of yours is a stand-in
         for the Squire's own weapon, which the search doesn't choose yet.) (AUDIT93 A67-301) wherever Summon Squire
         sits in the group (an imported group in another order), as the bridge copies the weapon wherever it sits."""
-        from builder.search import models
+        from builder.search import missing9, models
 
         option = self.equipped.get("Weapon 1")
-        if option is None or not option.price:
+        if option is None or not (price := missing9.copy_price(self, option)):  # (A67-610: an owned weapon frees ONE copy, yours)
             return 0.0
         kind = option.type if option.type != "Staff" or option.sub_type == "Warstaff" else None
         if kind not in models.SQUIRE_WEAPONS:
@@ -1763,7 +1763,7 @@ class Build:
             gems = [g for g in group.get("gems") or [] if g.get("enabled", True)]
             if (group.get("enabled", True) and any(g["name"] == "Summon Squire" for g in gems)
                     and any(not g["support"] and g["name"] != "Summon Squire" for g in gems)):
-                return float(option.price)
+                return float(price)
         return 0.0
 
     def owned_extra(self, gem_copies: dict[str, int]) -> float:

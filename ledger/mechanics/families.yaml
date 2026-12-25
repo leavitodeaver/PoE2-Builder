@@ -10,6 +10,8 @@
 # Merging (models.merging_double_model), Weapon Set Passive Skill Points (status pob; the request's
 # extra_weapon_set_points), and the keystones Ancestral Bond, Avatar of Fire, Crimson Assault, Whispers of Doom and
 # Unravelling (status pob: PoB parses them; Unravelling's 1.0 ailments also conditions.unravelling_10_mods).
+# (MISSING10, 25 Dec 2026) Essence, Strongbox, Extra Content, Rogue Exile: the 1.0.1 data's map tablet lines alone link to them ("Area
+# contains an additional Strongbox", UniqueTabletConquerorsSpecialVampire*): what a map holds, not a build's damage or defence
 
 charges: '(power|frenzy|endurance|spirit|divine)?\s*charges?|maximum (power|frenzy|endurance) charges'
 rage: 'rage|maximum rage'

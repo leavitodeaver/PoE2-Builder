@@ -864,8 +864,9 @@ def viridi_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], li
 # the main skill's next use when the main is a Strike or Slam (a Parry-consuming Strike: Fangs of Frost; MEDIUM: another
 # Strike / Slam of the build used first would take it), so its Boosted share b = min(1, boosts / its uses). The boost
 # (KeywordPopups AncestralBoost; models.ancestral_boost_model's 1.0 reading): a Strike gains two Ancestors at 50% less
-# (models.ANCESTOR_COUNT x ANCESTOR_HITS_BOSS x 50% = +100% Damage MORE at b); another skill 30% more Damage and 25%
-# increased Area at b. A main that is neither: 0, said.
+# (ANCESTOR_HITS_BOSS of the two x 50% Damage MORE at b); another skill 30% more Damage and 25%
+# increased Area at b. A main that is neither: 0, said. (MISSING10) The more is worked out beside the one the already
+# boosted share a gives, k b / (1 + k a), so the two multiply to one boost a use, 1 + k (a + b) (a small OVERCOUNT).
 # (AUDIT97 A67-340, an OVERCOUNT fixed) a use already Ancestrally Boosted by another source can't be boosted again: the
 # Boosted share counts only the uses the build's other sources leave unboosted, b x (1 - a), a = the share they boost
 # (advantage_already: the Kaom embodiment and PoB's own Ancestral Empowerment / Fist of War uptimes for a Slam; the
@@ -895,19 +896,25 @@ def advantage_already(stats: dict, texts, main_types: set[str], strike: bool, em
 
 
 def advantage_10(main, strike: bool, slam: bool, consumes: float, uses: float, how: str,
-                 forbidden=frozenset(), already: float = 0.0, gate: str = "") -> tuple[list[dict], list[dict]]:
+                 forbidden=frozenset(), already: float = 0.0, gate: str = "", share_out: dict | None = None
+                 ) -> tuple[list[dict], list[dict]]:
     from builder.search import models
     if main is None or ADVANTAGE_ENTRY in forbidden:
         return [], []
     boosts = min(max(consumes, 0.0), 1.0 / ADVANTAGE_COOLDOWN)
     already = max(0.0, min(1.0, already))
     b = min(1.0, boosts / uses) * (1 - already) if uses > 0 and (strike or slam) and not gate else 0.0
+    if share_out is not None:
+        share_out["share"], share_out["new"] = already + b, b  # (MISSING10, A67-621: for Guided Hand's union)
     if strike:
-        more = models.ANCESTOR_HITS_BOSS * (1 - models.ANCESTOR_LESS / 100) * 100 * b
-        mods = [models.raw_mod("Damage", "MORE", round(more, 4), skill=main.name, tag=ADVANTAGE_ENTRY)] if more else []
+        each = models.ANCESTOR_HITS_BOSS * (1 - models.ANCESTOR_LESS / 100)
+        more = 100 * each * b / (1 + each * already)
+        from builder.search import missing10  # (MISSING10 U152)
+
+        mods = missing10.spirit_mods(main.name, round(more, 4), ADVANTAGE_ENTRY)
         value = f"x{1 + more / 100:.3f} (Ancestors' Echo)"
     else:
-        more, area = models.ANCESTRAL_SPELL_MORE * b, 25.0 * b
+        more, area = models.ANCESTRAL_SPELL_MORE * b / (1 + models.ANCESTRAL_SPELL_MORE / 100 * already), 25.0 * b
         mods = ([models.raw_mod("Damage", "MORE", round(more, 4), skill=main.name, tag=ADVANTAGE_ENTRY),
                  models.raw_mod("AreaOfEffect", "INC", round(area, 4), skill=main.name, tag=ADVANTAGE_ENTRY)]
                 if more else [])
@@ -928,7 +935,7 @@ def advantage_10(main, strike: bool, slam: bool, consumes: float, uses: float, h
 
 def advantage_payoff(build, main, group: dict | None) -> float:
     """(Ancestral Advantage, for the parry plan's payoff) the Boost one Parried consume brings, as a share of one plain
-    use: +100% for a Strike (two Ancestors at 50% less), 30% for a Slam; 0 without the support in the main group, or a
+    use: +50% for each Ancestor that reaches the boss for a Strike, 30% for a Slam; 0 without the support in the main group, or a
     main that is neither (the plan weighs it, so parrying is chosen only when the Boost pays for its time)."""
     from builder.search import models
     from builder.search.context import skill_types_of
@@ -4578,9 +4585,8 @@ def chain_reaction_for(assumptions, main, group, stats: dict, forbidden=frozense
 #   application shifts towards the top: an OVERCOUNT left, labelled).
 # - the hits: 2 a second x P / (1 + P) x PoB's own average hit of the hidden skill (useRates of its active), added as
 #   their own source (models.added_input). One ice / spark at a time (as Frostflame Nova's, R102-7).
-# Not counted (labelled): the hits' "5% more Freeze / Electrocute Buildup for each 1% of enemy's Ailment Threshold dealt
-# by the affected Ignite per second" (UNDERCOUNT; a reader of a hidden triggered skill's buildup at its own rate: none
-# found, UNVERIFIED);
+# The hits' Freeze / Electrocute buildup ("5% more ... for each 1% of enemy's Ailment Threshold dealt by the affected Ignite per
+# second"): since MISSING10 U59, missing10.latch_fill -> build.ignite_latch_fill -> conditions' _buildup_others;
 # Frostflame Nova's own lock: now below (R10 GEMR10, nova_lock_uptime).
 #
 # Frostflame Nova's lock (R10 GEMR10; GEMR9's FOR, the manager's row 2; AUDIT100 406d NIT): ActiveSkills frostflame_nova
@@ -4709,6 +4715,7 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
     build = assumptions.build
     if not callable(getattr(build, "groups", None)):
         return [], []
+    build.ignite_latch_fill = None  # (MISSING10 U59: set below while the hidden hits land)
     groups = build.groups()
     latched = ignite_latch_groups(groups)
     main_group = build.main_group()
@@ -4722,6 +4729,7 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
     scales = getattr(build.objective, "press_scales", None) or {}
     flam = getattr(build, "flammability_scale", None) or (1.0, "")
     ignites = []  # (skill name, p: Ignite applications a duration)
+    burns = []  # (MISSING10 U59: (p, PoB's Ignite DPS) of each)
     for r in rates:
         own = r.get("index") == main_index
         p = number((r.get("stackPotential") or {}).get("Ignite")) * (1.0 if own else scales.get(r.get("name"), 1.0))
@@ -4729,6 +4737,7 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
             p *= number(flam[0]) or 1.0
         if p > 0:
             ignites.append((str(r.get("name")), p))
+            burns.append((p, number(r.get("IgniteDPS"))))
     total = sum(p for _, p in ignites)
     share = total / (1.0 + total)
     if novas:
@@ -4743,6 +4752,11 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
     added = round(IGNITE_LATCH_HITS * share * hit, 2)  # (rounded: a near-zero Ignite chance flipped the settle)
     if added > 0:
         mods.append(models.added_input("IgniteLatch" + res, added))
+    from builder.search import missing10  # (U59: the hidden hits fill the boss's Freeze / Electrocute bar too)
+
+    reach = min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100.0
+    threshold = number((build.call("stats", fields=["EnemyAilmentThreshold"]) or {}).get("EnemyAilmentThreshold"))
+    build.ignite_latch_fill = missing10.latch_fill(res, row, IGNITE_LATCH_HITS * share * reach, burns, threshold) or None
     parts = []
     for name, p in ignites:
         f = round(ignite_lock_factor(p, total), 3)  # (rounded as the hits above)
@@ -4758,9 +4772,8 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
                   f"then waits for the next Igniting hit, so it is Ignited P / (1 + P) = {share:.0%} of the fight (P = "
                   f"Ignite applications a duration over the Full DPS groups: {how}; PoB counts min(1, p) for each); "
                   f"{hit_name} \"Hits enemies every 0.5 seconds until affected Ignite expires\": 2/s x {share:.0%} x PoB's "
-                  f"hit {hit:,.1f} = +{added:,.2f} DPS (PoB scores it 0, POE2T31063). Not counted: its 5% more "
-                  "Freeze / Electrocute buildup per 1% of the threshold the Ignite deals a second (UNDERCOUNT, UNVERIFIED: no "
-                  "reader of it found), and the "
+                  f"hit {hit:,.1f} = +{added:,.2f} DPS (PoB scores it 0, POE2T31063). Its buildup on the boss's bar: "
+                  f"{(build.ignite_latch_fill or {}).get('how') or 'none read'}. Not counted: the "
                   "landing hit's roll in place of PoB's top-shifted average above one application (OVERCOUNT)"),
         "play": (f"With {res} on, an Ignite can't be replaced or refreshed until it ends: Ignite with your strongest hits, "
                  f"and {hit_name} hits the boss twice a second while it burns (without an Ignite source it deals "
@@ -4944,9 +4957,14 @@ def crushing_earth_for(assumptions, main, forbidden=frozenset()) -> tuple[list[d
         return [], []
     build = assumptions.build
     rows = (build.call("activeSkills", levelStats=[CRUSHING_EARTH]) or {}).get("skills") or []
-    level = next((r.get("levelStats") or {} for r in rows if r.get("name") == CRUSHING_EARTH), {})
+    row = next((r for r in rows if r.get("name") == CRUSHING_EARTH and r.get("group") == getattr(main, "group", None)),
+               next((r for r in rows if r.get("name") == CRUSHING_EARTH), {}))
+    level = row.get("levelStats") or {}
     got = {k: number(level.get(k)) or d for k, d in CRUSHING_DEFAULTS.items()}
     more, top = got[CRUSHING_MORE_STAT] / 100, max(1, int(got[CRUSHING_MAX_STAT]))
+    from builder.search import missing10  # (U75: a Stage for each extra Projectile; the Stages' area and Stun Buildup)
+
+    own, top = top, missing10.crushing_top(top, number(row.get("projectilesAdded")))
     minimum, auto, start = got[CRUSHING_MIN_STAT] / 1000, got[CRUSHING_AUTO_STAT] / 1000, got[CRUSHING_START_STAT] / 100
     stats = build.call("stats", fields=["Time", "Speed"])
     per = number(stats.get("Time")) or (1 / number(stats.get("Speed")) if number(stats.get("Speed")) > 0 else 0.0)
@@ -4961,6 +4979,8 @@ def crushing_earth_for(assumptions, main, forbidden=frozenset()) -> tuple[list[d
         mods.append(models.raw_mod("Damage", "MORE", 100 * more * stages, CRUSHING_EARTH))
     if abs(time_part - 1) > 1e-9:
         mods.append(models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (time_part - 1), CRUSHING_EARTH), time_part))
+    bigger, bigger_how = missing10.crushing_stage_mods(CRUSHING_EARTH, stages)
+    mods += bigger
     w_gain = crushing_earth_plan(per, more, top, minimum, auto, start, windup=True, held=stages)[1]
     top_gain = crushing_earth_plan(per, more, top, minimum, auto, start, held=top)[1]
     one_gain = crushing_earth_plan(per, more, top, minimum, auto, start, held=1)[1]
@@ -4972,9 +4992,9 @@ def crushing_earth_for(assumptions, main, forbidden=frozenset()) -> tuple[list[d
                   f"{start:g}x, release no earlier than {minimum:g} s, auto-release {auto:g} s after the maximum. Held "
                   f"to {stages} of {top} Stages, the most damage a second: x{hit:.2f} a hit over a {hold:.2f} s channel "
                   f"= x{gain:.3f} (rows: held to the maximum {top}, x{top_gain:.3f}; released at 1 Stage, "
-                  f"x{one_gain:.3f}; the {start:g}x read as a wind-up before Stage 1, x{w_gain:.3f}, LOW). Not counted: "
-                  "15% more Area and 20% more Stun buildup a Stage, extra maximum Stages from additional Projectiles "
-                  "(UNDERCOUNT)"),
+                  f"x{one_gain:.3f}; the {start:g}x read as a wind-up before Stage 1, x{w_gain:.3f}, LOW). "
+                  f"{bigger_how}. Maximum Stages: {own}"
+                  + (f" + {top - own} for the build's extra Projectiles" if top > own else "")),
         "play": crushing_play(stages, top, per, gain, top_gain, one_gain)}]
 
 

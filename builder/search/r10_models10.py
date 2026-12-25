@@ -222,13 +222,15 @@ def impales_on_target(inflow: float, capacity: float, limit: float) -> float:
     return min(limit, inflow / capacity)
 
 
-def impale_stack_mods(lines: Iterable[str], inflow: float, capacity: float) -> tuple[list[dict], str]:
-    """(mods, how) for the per-Impale and per-Extraction lines at the build's own Impale flow (the note above)."""
+def impale_stack_mods(lines: Iterable[str], inflow: float, capacity: float, held: float | None = None) -> tuple[list[dict], str]:
+    """(mods, how) for the per-Impale and per-Extraction lines at the build's own Impale flow (the note above). `held`: the most a
+    map monster holds on average before it dies (MISSING10 U162, missing10.impales_on_packs); None on a boss."""
     from builder.search.models import raw_mod
 
     lines = [(t or "").strip() for t in lines]
     limit = impale_limit(lines)
     stack = impales_on_target(inflow, capacity, limit)
+    stack = stack if held is None else min(stack, held)
     pob = [raw_mod("Multiplier:ImpaleStacks", "OVERRIDE", stack, enemy=True)] if any(  # (MECHR1: POB_PER_IMPALE's note)
         POB_PER_IMPALE.search(t) for t in lines) else []
     if not any(p.match(t) for t in lines for p in (IMPALE_PER_EXTRACTED, POISON_PER_IMPALE, CURSE_PER_IMPALE)):
@@ -282,21 +284,26 @@ GRAVEN_PER_IMPALE = 15.0  # graven_stakes_explosion_hit_damage_+%_final_per_impa
 GRAVEN_IMPALES_A_HIT = 20.0  # inflict_X_impales_on_hit_per_monster_power 1 x a Unique's 20 Power (KeywordPopups Power)
 
 
-def graven_stakes_mods(lines: Iterable[str], inflow: float, capacity: float, uses: float) -> tuple[list[dict], str]:
-    """(mods, how) for Graven Stakes' Explosion at the Impales on the boss (the note above); `uses` its uses a second."""
+def graven_stakes_mods(lines: Iterable[str], inflow: float, capacity: float, uses: float, extra: float = 0.0,
+                       packs: bool = False) -> tuple[list[dict], str]:
+    """(mods, how) for Graven Stakes' Explosion at the Impales on the boss (the note above); `uses` its uses a second, `extra` its
+    extra Projectiles (MISSING10 U161: an Impale each), `packs` for a mapping request."""
     from builder.search.models import raw_mod
 
     if uses <= 0:
         return [], ""
+    if packs:  # (MISSING10 U161, an OVERCOUNT: map monsters were read as holding a boss's Impales)
+        return [], (f"Graven Stakes' Explosion on map packs: no bonus per Impale (it is {GRAVEN_PER_IMPALE:g}% more for each on the target "
+                    "the stake is in, and a stake Pierces Normal and Magic monsters; a Rare it stays in isn't counted, LOW)")
     limit = impale_limit(lines)
-    own = uses * GRAVEN_IMPALES_A_HIT
+    own = uses * (GRAVEN_IMPALES_A_HIT + max(extra, 0.0))
     stack = impales_on_target(inflow + own, capacity, limit)
     more = GRAVEN_PER_IMPALE * stack
     mods = [dict(raw_mod("Damage", "MORE", more, GRAVEN_STAKES, tag="GravenStakes", mod_flags=["Hit"]),
                  statSets=[GRAVEN_EXPLOSION])] if more > 0 else []
     added = _sum(IMPALE_MAX, [(t or "").strip() for t in lines])
     return mods, (f"Graven Stakes' Explosion: {GRAVEN_PER_IMPALE:g}% more per Impale on the boss x {stack:.1f} Impales "
-                  f"(its stakes {own:.2f} Impales a second, 20 a hit on a Unique, + the build's other {inflow:.2f}; "
+                  f"(its stakes {own:.2f} Impales a second, {GRAVEN_IMPALES_A_HIT + max(extra, 0.0):g} a hit on a Unique, + the build's other {inflow:.2f}; "
                   f"{capacity:.2f} Extractions a second; limit {limit:g}"
                   + (f", {added:g} of it from 'Maximum Impales' lines" if added else "")
                   + f") = {more:.0f}% more (MEDIUM; PoB reads neither stat)")
@@ -1448,7 +1455,8 @@ def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attac
                              and any(t.strip() == "Ambushing Strikes are Lunaris Boosted" for t in lines)
                              and (lunaris := _num((getattr(build, "ambush_share", None) or (0.0,))[0])) > 0 else [])
                          + _silas_share(build, main_name)  # (R10 GEMR5: Silas' Hunger, every Strike use)
-                         + _vampirism_share(build, main_name, _num(seen.get("Speed"))))  # (R10 GEMR6: Vampirism)
+                         + _vampirism_share(build, main_name, _num(seen.get("Speed")))  # (R10 GEMR6: Vampirism)
+                         + _channel_share(build, main_name, _num(seen.get("Speed"))))  # (MISSING10 U152)
 
 
 def _silas_share(build, main_name: str | None) -> list[tuple[float, str]]:
@@ -1467,6 +1475,16 @@ def _vampirism_share(build, main_name: str | None, uses: float) -> list[tuple[fl
 
     try:
         return r10_gemr1.vampirism_share(build, main_name, uses)
+    except Exception:  # (a stand-in build in a unit test)
+        return []
+
+
+def _channel_share(build, main_name: str | None, uses: float) -> list[tuple[float, str]]:
+    """(MISSING10 U152) missing10.channel_boost: Ancestral Call on a channelled Strike, which PoB leaves out, else []."""
+    from builder.search import missing10
+
+    try:
+        return missing10.channel_boost(build, main_name, uses)
     except Exception:  # (a stand-in build in a unit test)
         return []
 

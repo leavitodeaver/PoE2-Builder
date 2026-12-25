@@ -25,6 +25,7 @@ from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import missing4  # (MISSING4: Pinned, Armour Breaker's 1.0 quality)
+from builder.search import missing10  # (MISSING10: Encroaching Ground's growth)
 from builder.search import r10_gem13  # (R10 GEM13: Meginord's Pride's Sundered Armour on Hit)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
@@ -1938,6 +1939,15 @@ def _side_sum(stats: dict, melee: bool = False, per: str = "one") -> tuple[float
 def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
     """_charge_rate before the line's own "no more than once every N seconds" cap."""
     m = re.search(CHARGE_SOURCE.format(kind=kind), text, re.I)
+    if m and (m10_name := missing10.killer_of(text)):  # (MISSING10 U69: a Charge for each enemy the skill itself kills)
+        if missing10.KILLERS[m10_name][0] != kind:
+            return None
+        if stats.get(NO_GEN_STATS.get(kind, ((), ""))[1]) and (stats.get(missing10.KILLER_KEY) or {}).get(m10_name, 0) is None:
+            return 0.0, f"the main skill can't generate {kind} Charges: its kills make none"
+        rate, how = missing10.killer_charges(m10_name, *kill_events("enemy killed", stats), stats)
+        if (bells := (stats.get("_bell_charges") or {}).get(m10_name)) and number(bells[0]) > 0:  # (MECHC54: BELL_EATERS)
+            return rate + number(bells[0]), f"({how}) + {bells[1]}"
+        return rate, how
     if not m or re.search(r"\bcannot gain\b|instead|allies|when you gain|if you would gain|per \w+ charge|lose|at maximum \w+ charges", text, re.I):
         return None
     if NOT_A_GAIN.match(text[m.start():]) or re.search(r"\bcannot generate\b", m.group(0), re.I):
@@ -1958,6 +1968,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         many = (f" ({number(per_use[0]):.2f} hits a use, each may grant: {per_use[1]}; at one hit a use: "
                 f"{hits:.2f}/s)")
         hits *= max(number(per_use[0]), 0.0)
+    hits *= missing10.echo_factor(stats)  # (MISSING10 U152: your Echoes' hits are yours)
     hits, totem = _totem_cut(hits, stats)  # (MECHC64: TOTEM_TYPES' note)
     many += totem
     crits = hits * number(stats.get("CritChance")) / 100
@@ -7932,9 +7943,9 @@ def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[
         # the main skill's, models.hits_per_second / crits_per_second)
         return 0.0, f"the main skill can't inflict Blind ({stats['_main_no_blind']}, Blindside): its hits Blind nothing"
     elif "critical" in when:
-        events, how = models.crits_per_second(stats), "crits"
+        events, how = models.crits_per_second(stats) * missing10.echo_factor(stats), "crits"
     elif "on hit" in when:
-        events, how = models.hits_per_second(stats), "hits"
+        events, how = models.hits_per_second(stats) * missing10.echo_factor(stats), "hits"  # (MISSING10 U152)
     elif a := WHEN_YOU_AILMENT.search(when):
         # (MECH63, COV19: Murkshaft's "Blind Targets when you Poison them"; 0 before, an UNDERCOUNT) the main skill's
         # hits that inflict the ailment: hits/s x PoB's {Ailment}ChancePerHit (crits' chance blended in, as PoB's
@@ -14156,7 +14167,7 @@ IGNITED_GROUND_RADIUS = 2.0  # m (KeywordPopups IgnitedGround's default)
 # (Explosive Spear, Spear of Solaris, Burning Inscription beside another main) keeps its base, said. Caveats checked: what
 # changes a ground's size, by meaning: Area of Effect increases / more / less (gems, tree, items, supports: in PoB's
 # multiplier), "AreaOfEffectSecondary / Tertiary" modifiers (PoB's own extra keys: not read, a GAP, LOW), Encroaching Ground's
-# growth (support_ground_effect_area_of_effect_+%_final_per_second 20, at most 100: not read, an UNDERCOUNT), Spear of
+# growth (read since MISSING10 U56, missing10.grown_stay), Spear of
 # Solaris' growth (above).) Infused Ball Lightning lays a NEW patch every ball_lightning_infused_burning_ground_
 # interval_ms 350 as it travels (BallLightningPlayer): taken as the patch it lays as it crosses the boss, the boss walking
 # out of that 0.9 m patch; the patches before / after it along the ball's path (where the boss may walk into another one)
@@ -14187,9 +14198,10 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
     parts, notes, off = [], [], 1.0
     still_off, fixed_off, walks = 1.0, 1.0, []  # (MECH114: the rows, the boss standing still / every move its mean)
 
-    def walk(up: float, seconds: float, per_second: float, radius: float = IGNITED_GROUND_RADIUS) -> float:
+    def walk(up: float, seconds: float, per_second: float, radius: float = IGNITED_GROUND_RADIUS, maker: str = "") -> float:
         nonlocal still_off, fixed_off
-        stay, row, how = ground_stay(stats, radius, seconds, per_second)
+        stay, row, how = ground_stay(missing10.growing(stats, maker in (stats.get("_encroached") or ())), radius, seconds,
+                                     per_second)
         still_off *= 1 - up
         fixed_off *= 1 - up * row
         if stay < 1.0 and up > 0:
@@ -14199,7 +14211,7 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
         seconds = IGNITED_GROUND_MAKERS[name]
         radius = IGNITED_GROUND_RADII.get(name, IGNITED_GROUND_RADIUS)  # (MECH126: each ground's own radius)
         radius = area_radius(radius, (stats.get("_ground_areas") or {}).get(name))  # (MECH127: with its area)
-        up = walk(_covered(rate, 1.0, seconds), seconds, rate, radius)
+        up = walk(_covered(rate, 1.0, seconds), seconds, rate, radius, name)
         parts.append(f"{name}'s ground on its {MAKER_USES.get(name, 'Fire-Infused casts')} ({how}; {seconds:g} s, "
                      f"{radius:.3g} m, made at the boss, LOW{IGNITED_GROUND_TRAIL.get(name, '')}): {up:.0%}")
         off *= 1 - up
@@ -15113,8 +15125,12 @@ def ground_stay(stats: dict, radius: float, seconds: float, per_second: float,
         return 1.0, 1.0, f"held still (Frozen) for the whole {window:g} s"
     if held > 0:  # (MECHD10: this ground's own Freeze is counted above; the boss's general hold leaves it out)
         stats = {**stats, bosses.HELD_SKIP: ("Freeze",)}
-    head, how = bosses.stay_share(stats, radius, rest)
-    fixed, _ = bosses.stay_share(stats, radius, rest, moves="fixed")
+    if growth := stats.get(missing10.GROWTH_KEY):  # (MISSING10 U56: Encroaching Ground on the skill that made it)
+        head, how = missing10.grown_stay(stats, radius, rest, growth, age=held)
+        fixed, _ = missing10.grown_stay(stats, radius, rest, growth, "fixed", age=held)
+    else:
+        head, how = bosses.stay_share(stats, radius, rest)
+        fixed, _ = bosses.stay_share(stats, radius, rest, moves="fixed")
     share, row = (held + rest * head) / window, (held + rest * fixed) / window
     if share >= 1.0 - 1e-9:
         return 1.0, 1.0, how
@@ -15220,10 +15236,11 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
     radii: list[tuple[float, float]] = []  # (share, radius m) per counted source, for "you on it" (_on_shocked_ground)
     still_off, fixed_off, walks = 1.0, 1.0, []  # (MECH114: the rows, the boss standing still / every move its mean)
 
-    def walk(up: float, radius: float, seconds: float, per_second: float) -> float:
+    def walk(up: float, radius: float, seconds: float, per_second: float, maker: str = "") -> float:
         """(MECH114) `up` x the share the boss stays in the ground (ground_stay); the rows kept."""
         nonlocal still_off, fixed_off
-        stay, row, how = ground_stay(stats, radius, seconds, per_second)
+        stay, row, how = ground_stay(missing10.growing(stats, maker in (stats.get("_encroached") or ())), radius, seconds,
+                                     per_second)
         still_off *= 1 - up
         fixed_off *= 1 - up * row
         if stay < 1.0 and up > 0:
@@ -15237,12 +15254,12 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
             radius = shocked_ground_radius(name, stats)  # (MECH117: Storm Lance's with the build's area)
             if SHOCKED_GROUND_GATED.get(name) == "cull":  # (made only in the last t of the boss's pool)
                 up0 = _covered(uses, 1.0, ms / 1000) * min(1.0, number(feed.get("share")))
-                up = walk(up0, radius, ms / 1000, uses)
+                up = walk(up0, radius, ms / 1000, uses, name)
                 parts.append(f"{name}'s ground only when it explodes ({how}; {ms / 1000:g} s, {radius:g} m): {up:.0%}")
             elif name in SHOCKED_GROUND_GATED:
                 rate = min(uses, number(feed.get("rate")))
                 up0 = _covered(rate, 1.0, ms / 1000)
-                up = walk(up0, radius, ms / 1000, rate)
+                up = walk(up0, radius, ms / 1000, rate, name)
                 parts.append(f"{name}'s ground from {rate:.2f} of its {uses:.2f} uses/s ({how}; {ms / 1000:g} s, "
                              f"{radius:g} m): {up:.0%}")
             else:
@@ -15252,7 +15269,7 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
                 each, count, _, reach_how = (vivid_stags(uses, stats.get("_vivid")) if name == models.VIVID_STAMPEDE
                                              else (uses, 0, [], ""))
                 up0 = _covered(each, 1.0, ms / 1000)
-                up = walk(up0, radius, ms / 1000, each)
+                up = walk(up0, radius, ms / 1000, each, name)
                 where = (f"; once a Stag ({count} landings counted{': ' + reach_how if reach_how else ''}), at the end "
                          "of its full path, taken to be at the boss, LOW" if name == models.VIVID_STAMPEDE else "")
                 parts.append(f"{name}'s own ground on each use ({ms / 1000:g} s, {uses:.2f} uses/s, {radius:g} m{where}): "
@@ -15267,7 +15284,7 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
             continue
         radius = shocked_ground_radius(name, stats)
         up0 = _covered(rate, 1.0, seconds)
-        up = walk(up0, radius, seconds, rate)
+        up = walk(up0, radius, seconds, rate, name)
         parts.append(f"{name}'s ground from its own group ({how}; {seconds:.3g} s with its duration modifiers, "
                      f"{radius:g} m): {up:.0%}")
         off *= 1 - up
@@ -15672,6 +15689,7 @@ def jagged_ground(main: str | None, main_types: set[str], main_gems: set[str], s
     independent; a skill other than the main one makes none here (an undercount, said in the note). `texts`: the build's
     lines, for the "N% increased Jagged Ground Duration" lines."""
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
+    stats = missing10.growing(stats, missing10.ENCROACHING_GROUND in main_gems)  # (MISSING10 U56)
     uses = number(stats.get("Speed"))
     off, parts, notes = 1.0, [], []
     # (MECH114: the boss walks out of a patch, ground_stay; the patch's radius taken as the skill's area, PoB's
@@ -17174,6 +17192,11 @@ def _stunned_enemy_recently(lines: list[str], stats: dict) -> tuple[object, str]
     heavy, heavy_how = models.heavy_stun_rate(stats)
     light, light_how = models.light_stun_rate(stats, "Melee" in (stats.get("_main_types") or set()))
     up = 1.0 - (1.0 - min(1.0, RECENTLY * max(heavy, 0.0))) * math.exp(-RECENTLY * max(light, 0.0))
+    # (MISSING10 U74, an UNDERCOUNT) a Shield Bash's / Parry's Light Stun is a Stun too, evenly spaced (one a blocked hit)
+    bash, bash_how = stats.get(missing10.BASH_KEY) or (0.0, "")
+    if bash > 0 and any(STUNNED_ENEMY_RECENTLY.search(t) and "two handed" not in t.lower() for t in lines):
+        up = 1.0 - (1.0 - up) * (1.0 - min(1.0, RECENTLY * bash))
+        light_how += f"; + {bash:.3f}/s: {bash_how}"
     if up < MIN_UPTIME:
         return 0.0, (f"the main skill doesn't Stun the boss (Heavy: {heavy_how}; Light: {light_how}): off")
     return _box(up, f"the main skill Stuns the boss: Heavy {heavy:.3f}/s ({heavy_how}), Light {light:.3f}/s "
@@ -18264,7 +18287,8 @@ class Conditions:
                 if attacks_only and "Attack" not in main_types:
                     continue
                 own = models.at_main_share(stats)
-                hits = number(own.get("Speed")) * models.spread_hits(own) * models.hit_fraction(own)
+                hits = (number(own.get("Speed")) * models.spread_hits(own) * models.hit_fraction(own)
+                        * missing10.echo_factor(own))  # (MISSING10 U152)
                 where = f"the main skill, {name}"
             else:
                 row = next((r for r in side_rows or () if r.get("index") == group and r.get("name") == name), None)
@@ -20359,6 +20383,7 @@ class Conditions:
             # the Heavy Stun readers here counted at every use: 0 (the other skills' buildup still counts, _buildup_others)
             stats["HeavyStunBuildupAvg"] = 0.0
         stats["_main_share"] = self._main_share(hits=False)  # (MECHC45; the hit cut applied just below, MECH98's)
+        stats[missing10.ECHO_KEY] = missing10.main_echo(self.build, self.main_skill)  # (MISSING10 U152, a round behind)
         # (GEMR32, MECHR38 row 2: an OVERCOUNT) Eviscerate's use time per Frenzy Charge it consumes, from its own model a
         # round behind (r10_gemr1.eviscerate_for: build.frenzy_busy_k), for FRENZY_BUSY's cut in _charges_held
         stats["_frenzy_busy_k"] = (number(getattr(self.build, "frenzy_busy_k", 0.0))
@@ -20773,6 +20798,7 @@ class Conditions:
             stats[missing4.MAP_KEY] = m4_map
         if any(KILL_LINE.search(t) for t in texts):  # (MECHC9, A23-4: on-kill lines at the build's kills)
             stats["_kills"] = self._kills()
+            stats[missing10.KILLER_KEY] = missing10.killer_uses(self, texts)  # (U69)
             stats[KILL_TWICE_KEY] = self._kill_twice(texts)  # (MECHC97: Tear / Killjoy, KILL_TWICE_KEY's note)
             if any(n.get("name") == models.MIST_RAVEN and n.get("enabled", True) for g in self.build.call("groups")["groups"]
                    if g.get("enabled") is not False for n in g.get("gems") or []):  # (MECHC95: its quality's extra charge)
@@ -21097,6 +21123,7 @@ class Conditions:
                 (main.get("supportStats") or {}).get(missing4.PINNED_STAT)))
             stats["_break_more"] = missing4.both_more(number(stats.get("_break_more")), number(
                 (main.get("levelStats") or {}).get(missing4.BREAKER_STAT)))
+        stats["_encroached"] = missing10.encroached_of(self.build)  # (MISSING10 U56: skills with Encroaching Ground)
         # Shocked Ground (shocked_ground): the main skill's own, the Shocking Leap support on it, and the lines
         if self.main_skill in SHOCKED_GROUND_SKILLS or SHOCKED_GROUND_SUPPORT in main_gems:
             raw = self.build.call("activeSkills", levelStats=[self.main_skill],
@@ -21548,6 +21575,9 @@ class Conditions:
             maimed = more
         if maimed:
             stats["_debuff_extra"]["conditionEnemyMaimed"] = maimed
+        if darts := missing10.dart_maim_of(self.build):  # (MISSING10 U62: Dart Traps' own Maim, a resolve behind)
+            stats["_debuff_extra"]["conditionEnemyMaimed"] = combine_maim(
+                stats["_debuff_extra"].get("conditionEnemyMaimed"), darts)
         if spectre_maim := self._spectre_maim(minion_rows):  # (MECH139: a monster skill's own Maim, models.SPECTRE_STATS)
             got = stats["_debuff_extra"].get("conditionEnemyMaimed")
             stats["_debuff_extra"]["conditionEnemyMaimed"] = combine_maim(got, spectre_maim)
@@ -21583,6 +21613,8 @@ class Conditions:
             stats["_buildup_others"] = mr24ce_mechr1.coursing_energy_others(
                 texts, stats["_buildup_others"], hit_rows, groups_all.get("mainSocketGroup"),
                 getattr(self.build, "shocked_ground_up", None), models.press_choices(self.build))
+        if latch := getattr(self.build, "ignite_latch_fill", None):  # (MISSING10 U59: a resolve behind)
+            stats["_buildup_others"] = merge_fills(stats["_buildup_others"], latch)
         self.build.buildup_others = dict(stats["_buildup_others"])
         # (MECH89) Mark for Death on the build's Mark, at the Marked share (MARK_BREAK_STAT)
         mark_pct = max((number((s.get("supportStats") or {}).get(MARK_BREAK_STAT)) for s in raw["skills"]
@@ -21980,6 +22012,18 @@ class Conditions:
         stats["_found_so_far"] = (found, uptimes)  # (MECH90: _blinded_maimed_bleeding reads the boxes found before it)
         self.off_values: dict[str, object] = {}  # var -> its box with the effect off, if not False (Withered's base stacks)
         self.alt_uptimes: dict[str, tuple[float, str]] = {}  # var -> (uptime, when) under another reading of the rule
+        # (MECHD15) Shield Bash / Parry's sweep always Light Stun the boss (models.bash_light_stuns' note); before the boxes
+        # since MISSING10 U74 (_stunned_enemy_recently), with 1.0's dual-sword Parry
+        bash_names = {n["name"] for g in groups_now if g.get("enabled") is not False for n in g.get("gems") or []
+                      if not n.get("support") and n.get("enabled", True)}
+        stats[missing10.BASH_KEY] = models.bash_light_stuns(
+            bash_names | ({"Parry"} if sword_parry[0] else set()), list(stats.get("_texts") or texts),
+            "Attack" in self.main_types, _boss_distance(list(stats.get("_texts") or texts), stats)[0],
+            bool(stats.get("Flag:CannotStun")),
+            # (MECHD21, AUDIT63 A63-18) Parry's sweep only when this round's parry_plan parries with Parry
+            ((self.parry_plan.parries, self.parry_plan.how) if self.parry_plan is not None
+             else (0.0, "no Parry plan this round")),
+            readied=not sword_parry[0] and bool(bash_names & set(missing10.ready_enters())))
         for condition in CONDITIONS:
             reason = None
             for line in lines:
@@ -22042,15 +22086,7 @@ class Conditions:
         self.build.time_freeze = self._time_freeze(groups_now)
         if self.build.time_freeze:
             stop_stats[bosses.TIME_FREEZE_INPUT] = (self.build.time_freeze[0], self.build.time_freeze[3])
-        # (MECHD15) Shield Bash / Parry's sweep always Light Stun the boss (models.bash_light_stuns' note)
-        bash_names = {n["name"] for g in groups_now if g.get("enabled") is not False for n in g.get("gems") or []
-                      if not n.get("support") and n.get("enabled", True)}
-        stop_stats[bosses.BASH_STUN_INPUT] = models.bash_light_stuns(
-            bash_names, stop_stats["_texts"], "Attack" in self.main_types,
-            _boss_distance(stop_stats["_texts"], stats)[0], bool(stats.get("Flag:CannotStun")),
-            # (MECHD21, AUDIT63 A63-18) Parry's sweep only when this round's parry_plan parries with Parry
-            ((self.parry_plan.parries, self.parry_plan.how) if self.parry_plan is not None
-             else (0.0, "no Parry plan this round")))
+        stop_stats[bosses.BASH_STUN_INPUT] = stats[missing10.BASH_KEY]  # (MECHD15; worked out before the boxes, U74)
         self.stop_share = round(min(bosses.act_stops(stop_stats)[0], 1.0), 2)
         self.build.boss_held = bosses.held_share(stop_stats)
         # (MECHB88, R79-2) each stop's kind and share, for readers that need the held windows' lengths (assumptions.
@@ -22198,6 +22234,11 @@ class Conditions:
                    else 1.0 if var in found and found[var][0] not in (False, 0, 0.0) else 0.0)
             for name, var in (("Cursed", "conditionEnemyCursed"), ("Pinned", "conditionEnemyPinned"),
                               ("HeavyStunned", "conditionEnemyHeavyStunned"))}  # (MECH124: Rupture, A45-20)
+        self.build.slow_shares = {  # (A67-615: the boxes that Slow the boss, for missing10.one_slow; read as above)
+            name: (min(max(number(uptimes[var]), 0.0), 1.0) if var in uptimes
+                   else 1.0 if var in found and found[var][0] not in (False, 0, 0.0) else 0.0)
+            for name, var in (("Chilled", "conditionEnemyChilled"), ("Maimed", "conditionEnemyMaimed"),
+                              ("Hindered", "conditionEnemyHindered"))}
         # (MECH91: Saitha's "Bleeding you inflict on Shocked enemies is Aggravated": the Shocked share as above)
         # (RAMP1, A45-31: the readers of these shares see the boss's ailments over the real fight, as the boxes do: each
         # share x its box's fight mean / steady share, fight_ramp.ramp_boxes' steady_uptimes)
