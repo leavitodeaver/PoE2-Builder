@@ -580,6 +580,7 @@ def _collector(monkeypatch, have=("Soul Collector",), mapping=True, patched=True
     monkeypatch.setattr(packs, "is_mapping_build", lambda build: mapping)
     monkeypatch.setattr(packs, "kill_stats", lambda build, *a, **k: clear)
     monkeypatch.setattr(live_stats, "since_1_0_1", lambda: patched)
+    monkeypatch.setattr(packs, "area_power", lambda stats=None: 1000.0)  # (a round area; the real one: test_a_maps_monster_power)
     monkeypatch.setattr(assumptions, "fissure_distance", lambda build: metres)
     return SimpleNamespace(call=lambda name, **_: {"PresenceRadius": 40.0} if name == "stats" else {}, ctx=None, stats={}, boss_stats={})
 
@@ -604,6 +605,17 @@ def test_each_killstreak_milestone_counts_for_what_is_killed_after_it(monkeypatc
     # a kill Intimidates the pack members beside the slain: 6 of 10, for the 65% of the area after 350
     assert missing11.streak_intimidate(build)[0] == pytest.approx(0.65 * 0.6)
     assert missing11.streak_threshold(build) == ["10% increased Opening Blow Threshold"]  # (50% for the last fifth)
+
+
+def test_a_maps_monster_power_is_its_monsters_by_rarity():
+    plain = {packs.JUICE_KEY: "plain"}
+    assert packs.AREA_MONSTERS == pytest.approx(555.2)  # (347 counted in Augury, the median map 40 to its 25)
+    # five Normal of 1 Power, two Magic of 2 and one Rare of 5 in eight monsters: 14 / 8 each
+    assert packs.area_power(plain) == pytest.approx(555.2 * 14 / 8)
+    # three tablets and a tier-15 Waystone: bigger packs, and more Magic and Rare ones on the same ground
+    _, (size, magic, rare, *_) = packs.juice(None)
+    assert packs.area_power() == packs.area_power({}) == pytest.approx(555.2 * size * (5 * 1 + 2 * magic * 2 + 1 * rare * 5) / 8)
+    assert 1600 < packs.area_power() < 1700
 
 
 def test_a_build_that_never_crits_holds_all_of_the_rising_crit_chance(monkeypatch):

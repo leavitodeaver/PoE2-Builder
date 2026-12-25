@@ -17,8 +17,9 @@ from builder.search import live_stats
 # an area, unlocking bonuses at the milestones below. Milestone rewards are permanent within each area. If you go 8 seconds without
 # killing an enemy, your Killstreak resets to the highest milestone you've achieved." Its milestones are in milestones() below; 60
 # (Reaper's Touch) is missing8's. Only Reaper's Touch was counted, on maps, and 0 of the rest.
-# READING: a milestone at M counts for the part of the area you kill after it: 1 - M / the area's Power. How many monsters an area
-# holds is in no data (missing8's search): AREA_POWER, 1,000, the last milestone's own number (LOW, one number for both readers).
+# READING: a milestone at M counts for the part of the area you kill after it: 1 - M / the area's Power. How much an area holds:
+# packs.area_power, from our own packs and a player's count of one map's monsters (LOW; one number for both readers. Before, a guess of
+# 1,000, the last milestone's own number, though a tier-15 map with three tablets reads about 1,660).
 # With more than 8 s between two kills the streak falls back, so only what one pack gives past the last milestone counts: worked
 # out from the build's own clear (reached).
 # - 25: 15% more Evasion and Energy Shield. - 100: 5 Life an Opening Blow: a map monster's first Hit is one (it is on full Life), so
@@ -78,16 +79,17 @@ def streak_shares(build: Any) -> tuple[dict[str, float], str, dict] | None:
     size, targets = missing8.number(seen.get("_map_size")), missing8.number(seen.get("_map_targets"))
     if size <= 0 or missing8.number(seen.get(_kills())) <= 0:
         return {}, "the build's clear couldn't be read (no damage yet)", seen
-    shares = packs.mix({**(getattr(build, "stats", None) or {}), **(getattr(build, "boss_stats", None) or {})})[0]
-    pack = size * sum(share * missing8.MONSTER_POWER[r] for r, share in shares.items())
+    map_stats = {**(getattr(build, "stats", None) or {}), **(getattr(build, "boss_stats", None) or {})}
+    shares, whole = packs.mix(map_stats)[0], packs.area_power(map_stats)
+    pack = size * sum(share * packs.MONSTER_POWER[r] for r, share in shares.items())
     fight = missing8.number(seen.get("_map_fight"))
     gap = missing8.number(seen.get("_map_travel")) + fight / max(size / targets if targets > 0 else size, 1.0)
     at = milestones()
     when = reached(sorted(at.values()), pack, gap)
-    how = (f"an area's {missing8.AREA_POWER:,.0f} Power of monsters (LOW: no data says how many it holds), packs of {pack:.0f} Power, "
+    how = (f"an area's {whole:,.0f} Power of monsters (LOW: from one player's count of a map's monsters), packs of {pack:.0f} Power, "
            + (f"at most {gap:.1f} s between kills" if gap <= STREAK_SECONDS else
               f"{gap:.1f} s between kills: past 8 s the streak falls back to its last milestone, so {len(when)} of {len(at)} come"))
-    return {what: max(0.0, 1.0 - when.get(m, math.inf) / missing8.AREA_POWER) for what, m in at.items()}, how, seen
+    return {what: max(0.0, 1.0 - when.get(m, math.inf) / whole) for what, m in at.items()}, how, seen
 
 
 def _kills() -> str:

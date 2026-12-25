@@ -1416,9 +1416,8 @@ def ash_cover(spirits: float, how: str, spirit_seconds: float) -> tuple[list[dic
 # - "Gain N when you Hit a Rare or Unique Enemy with Unarmed Attacks" (gloves): the main skill's Hits on each Rare of a pack;
 # - the Reaper coin: the Power Charges it consumes at your Stealth entries (the charge model's, a round behind);
 # - Death's Harp's Chords: the 6th gives 2 and the 7th repeats it, 4 every 7 uses of the main Projectile Attack while you fight;
-# - Soul Collector: Killstreak 60 gives 20, once an area. How many monsters an area holds is in no data: taken as 1,000 Power, the
-#   last milestone's own number (LOW).
-# Whole packs (THE USER's rule), played: one area's packs (AREA_POWER of monsters, the map mix's own shares and pack size, seeded, so the
+# - Soul Collector: Killstreak 60 gives 20, once an area. How much Power an area holds: packs.area_power (MISSING11; LOW. Before, 1,000).
+# Whole packs (THE USER's rule), played: one area's packs (that Power of monsters, the map mix's own shares and pack size, seeded, so the
 # same build always reads the same) Hit by Hit, once with the touches and once without. A touch kills a Normal or Magic monster in one
 # Hit; a Rare still takes its Life, and with several targets it is the Rare that sets the pack's time (A67-612, AUDIT112, an OVERCOUNT:
 # a formula that shared every monster's Life among the targets gave x1.45 where x1.09 is right). You Hit the first monsters until they
@@ -1433,8 +1432,7 @@ TOUCH_SLAIN = re.compile(r"^Gain (\d+(?:\.\d+)?) Reaper's Touch per Power of sla
 TOUCH_UNARMED = re.compile(r"^Gain (\d+(?:\.\d+)?) Reaper's Touch when you Hit a Rare or Unique Enemy with Unarmed Attacks$", re.I)
 TOUCH_NODE = "Reaper's Touch"
 TOUCH_MOST, TOUCH_SECONDS = 100.0, 15.0
-MONSTER_POWER = {"Normal": 1.0, "Magic": 2.0, "Rare": 5.0}
-STREAK_TOUCHES, AREA_POWER = 20.0, 1000.0
+STREAK_TOUCHES = 20.0
 STREAK_AT, CHORDS = 60.0, 7  # (the Killstreak milestone; every 7th use of the Harp's Projectile Attack repeats the 6th's 2)
 TOUCH_STEPS = 10  # (the most steps a Normal's Life is played in; one area and 10 steps read within 2.3% of twelve areas and 40 steps)
 
@@ -1477,14 +1475,16 @@ class TouchGains(NamedTuple):
 
 
 @functools.lru_cache(maxsize=16)
-def _area(shares: tuple, size: float) -> tuple:
-    """One area's packs until AREA_POWER is met: each (a number in [0, 1) for the targets' fraction, its monsters' rarities)."""
+def _area(shares: tuple, size: float, whole: float) -> tuple:
+    """One area's packs until its `whole` Power is met: each (a number in [0, 1) for the targets' fraction, its monsters' rarities)."""
+    from builder.search import packs as pack_mod
+
     rnd, power, packs = random.Random(8000), 0.0, []
     names, weights = zip(*shares)
-    while power < AREA_POWER:
+    while power < whole:
         count = max(int(size) + (rnd.random() < size - int(size)), 1)
         pack = tuple(rnd.choices(names, weights)[0] for _ in range(count))
-        power += sum(MONSTER_POWER[r] for r in pack)
+        power += sum(pack_mod.MONSTER_POWER[r] for r in pack)
         packs.append((rnd.random(), pack))
     return tuple(packs)
 
@@ -1521,9 +1521,9 @@ def _play_area(packs: tuple, life: float, hit: float, uses: float, targets: floa
                     continue
                 m[1] -= hit * step
                 if m[0] == "Rare":
-                    got += gains.unarmed * step + (gains.slain * MONSTER_POWER["Rare"] if m[1] <= 0 else 0.0)
+                    got += gains.unarmed * step + (gains.slain * pack_mod.MONSTER_POWER["Rare"] if m[1] <= 0 else 0.0)
             before = power
-            power += sum(MONSTER_POWER[m[0]] for m in batch if m[1] <= 0)
+            power += sum(pack_mod.MONSTER_POWER[m[0]] for m in batch if m[1] <= 0)
             if gains.streak and before < STREAK_AT <= power:
                 got += STREAK_TOUCHES
             if got > 0:
@@ -1534,27 +1534,27 @@ def _play_area(packs: tuple, life: float, hit: float, uses: float, targets: floa
 
 
 @functools.lru_cache(maxsize=512)
-def _plain_uses(shares: tuple, size: float, hits: float, targets: float, stay: bool) -> float:
+def _plain_uses(shares: tuple, size: float, hits: float, targets: float, stay: bool, whole: float) -> float:
     """Uses the area's packs take without Reaper's Touch, a Normal's Life being `hits` Hits (whatever your pace or the walk)."""
-    return _play_area(_area(shares, size), hits, 1.0, 1.0, targets, 0.0, TouchGains(), stay)[0]
+    return _play_area(_area(shares, size, whole), hits, 1.0, 1.0, targets, 0.0, TouchGains(), stay)[0]
 
 
 @functools.lru_cache(maxsize=512)
 def _touch_ratio(shares: tuple, size: float, life: float, hit: float, uses: float, targets: float, travel: float,
-                 gains: TouchGains) -> tuple[float, float, float]:
-    area, rows = _area(shares, size), []
+                 gains: TouchGains, whole: float) -> tuple[float, float, float]:
+    area, rows = _area(shares, size, whole), []
     met = sum(r != "Rare" for _, pack in area for r in pack)
     for stay in (True, False) if targets > 1 else (True,):
         fight, gained, spent = _play_area(area, life, hit, uses, targets, travel, gains, stay)
-        plain = _plain_uses(shares, size, life / hit, targets, stay) / uses
+        plain = _plain_uses(shares, size, life / hit, targets, stay, whole) / uses
         rows.append((max(plain / fight, 1.0), gained / (fight + travel * len(area)), spent / max(met, 1)))
     return min(rows)
 
 
 def touch_ratio(shares: dict, size: float, life: float, damage: float, uses: float, targets: float, travel: float,
-                gains: TouchGains) -> tuple[float, float, float]:
+                gains: TouchGains, whole: float = 1000.0) -> tuple[float, float, float]:
     """(how many times faster the packs fall with Reaper's Touch, touches gained a second, the share of the Normal and Magic monsters
-    they kill): `life` an average monster's, `damage` a second to each target. Inputs held to 3 figures, so near builds share it."""
+    they kill): `life` an average monster's, `damage` a second to each target, `whole` the area's Monster Power. Inputs held to 3 figures, so near builds share it."""
     from builder.search import packs
 
     if min(size, life, damage, uses, targets) <= 0 or not any(gains):
@@ -1564,7 +1564,7 @@ def touch_ratio(shares: dict, size: float, life: float, damage: float, uses: flo
         return float(f"{x:.3g}")
     normal = life / sum(s * packs.RARITY_LIFE[r] for r, s in shares.items())
     return _touch_ratio(tuple((r, round(s, 3)) for r, s in shares.items()), round(size, 1), short(normal), short(damage / uses), short(uses),
-                        round(min(max(targets, 1.0), size), 1), short(travel), TouchGains(*(short(float(x)) for x in gains[:4]), *gains[4:]))
+                        round(min(max(targets, 1.0), size), 1), short(travel), TouchGains(*(short(float(x)) for x in gains[:4]), *gains[4:]), short(whole))
 
 
 def touch_factor(ratio: float, damage: float, targets: float, uses: float) -> float:
@@ -1613,7 +1613,7 @@ def reapers_touch(build: Any, main: Any, entries: list[dict], main_types: set[st
     unarmed = lines["unarmed"] if number(stats.get("LedgerUnarmedMelee")) > 0 else 0.0
     gains = TouchGains(lines["slain"], unarmed, coin, 1 / entered if coin else 0.0, chords, streak)
     ratio, gained, share = touch_ratio(cycle["shares"], cycle["size"], objective.MONSTER_LIFE, cycle["damage"], uses,
-                                       parts["targets"], cycle["travel"], gains)
+                                       parts["targets"], cycle["travel"], gains, packs.area_power(stats))
     if gained <= 0:
         return [{**note, "basis": "you have a source of Reaper's Touch, but this build gains none of it (no Power Charges at a Stealth "
                                   "entry, or a main skill that isn't Unarmed): 0"}]
