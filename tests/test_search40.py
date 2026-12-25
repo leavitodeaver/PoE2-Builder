@@ -150,7 +150,7 @@ def feeder_search(gain: dict[str, float], main="Twister", cap=None, groups_used=
 
     ctx = SimpleNamespace(gems={"Whirling Slash": {}, "Whirlwind Lance": {}}, allowed_gem=lambda n: True,
                           gem_price=lambda n: (0.0, "found"), request=SimpleNamespace(max_buttons=cap))
-    gems = SimpleNamespace(affordable=lambda n, f, l: True, budget_left=lambda: 0.0, usable=lambda n: n in gain,
+    gems = SimpleNamespace(affordable=lambda n, f, l: True, budget_left=lambda: 0.0, usable=lambda n: n in gain, weapon_fits=lambda n, seen=None: True,
                            persistent_gem=lambda n: [{"name": n, "level": 20, "quality": 20}],
                            buttons=lambda: [g["gems"][0]["name"] for g in groups])
     s = SimpleNamespace(build=build, gems=gems, ctx=ctx, skeleton=SimpleNamespace(main_skill=main), press_rows={},

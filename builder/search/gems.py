@@ -2550,7 +2550,7 @@ class Gems:
         Runes), with the group counted there for the batch only. Where its cooldown sets how often it hits, a support
         that quickens it ranks at COOLDOWN_RANK (PoB's Full DPS takes the use rate from the attack speed). For ranking: a
         support still needs a real trial to go in. The build is as it was on return (the group's tick put back)."""
-        from builder.search import missing6
+        from builder.search import missing6, models
 
         own = missing6.own_damage(self.build, group)
         if own is None or not cases:
@@ -2564,7 +2564,7 @@ class Gems:
             for start in range(0, len(cases), 50):
                 for r in call("gemDeltas", cases=cases[start:start + 50], fields=["FullDPS", "SkillDPS"], fullDPS=True,
                               skipEHP=True)["results"]:
-                    read.append(sum(float(e.get("dps") or 0) * float(e.get("count") or 1) for e in r.get("SkillDPS") or ()
+                    read.append(sum(float(e.get("dps") or 0) * models.entry_count(e.get("count")) for e in r.get("SkillDPS") or ()
                                     if (e.get("name") or "") in own["skills"]))
         finally:
             if not ticked:
