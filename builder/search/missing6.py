@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import functools
 import heapq
+import itertools
 import math
 import random
 import re
+from types import SimpleNamespace
 from typing import Any
 
 from builder import rules10
@@ -83,7 +85,9 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
     anew each time no monster carries one, not only on the pack's first. `rift` (Shocking Rift, once a pack): (the main's chance
     to Shock a hit, s between pulses, each pulse's damage, radius m, the main's damage while the Shock it ate is gone, s of
     that); () without. `fire` (an Ignite that spreads): (its DPS on a monster, s it lasts, ((radius m, s a monster must stay in
-    it), ...), the main's chance to Ignite with a hit, m behind a burning monster its next hit throws the Ignite); () without. A
+    it), ...), the main's chance to Ignite with a hit, m behind a burning monster its next hit throws the Ignite, and where another
+    skill of yours lights it, that skill's uses a second, the first with the main's first, and whether the throw goes all round the
+    burning monster); () without. A
     monster you are hitting burns inside `damage` already, so `fire` burns the others. `behind`: _cones' row for `near`.
 
     `damage` runs evenly from `start`, so a monster that takes K hits dies K uses after it, though its K-th hit lands K - 1 uses
@@ -103,9 +107,10 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
     t, start, batch = 0.0, math.inf, set()
     throw = (1.0 / uses if damage <= 0 else math.inf) if dps > 0 else math.inf
     pulse, first, thrown = (gap / 2 if gap > 0 else math.inf), -1, False
-    glow, burn, hops, light, fan = fire or (0.0, 0.0, (), 0.0, 0.0)
+    glow, burn, hops, light, fan, pace, around = (tuple(fire) or (0.0, 0.0, (), 0.0, 0.0)) + (0.0, False)[max(len(fire) - 5, 0):]
+    own_pace, pace = pace > 0, pace or uses
     lit, due, strikes = [-math.inf] * n, [], []  # when each one's Ignite began; (when, from, begun, m, a throw?); (when, who)
-    renew = max(1.0 / (uses * light), burn / 2) if light > 0 else math.inf
+    renew = max(1.0 / (pace * light), burn / 2) if light > 0 else math.inf
     until = [0.0] * n  # when the hit that killed each one landed
 
     def burns(i: int, begun: float, when: float) -> None:
@@ -117,7 +122,7 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
         for metres, stay in hops:
             heapq.heappush(due, (when + stay, i, begun, metres, False))
         if fan > 0 and i in batch:
-            heapq.heappush(due, (when + 1.0 / uses, i, begun, fan, True))
+            heapq.heappush(due, (when + 1.0 / pace, i, begun, fan, True))
 
     def weak(i: int) -> tuple:  # the weakest monster; with Contagion, of those the one with the most monsters in its reach
         return (round(left[i] / life, 3), -sum(1 for metres, j in near[i] if metres <= reach and j in alive), i)
@@ -136,12 +141,16 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
                 throw, start, thrown = t + cast, start + cast, True
             if light > 0:  # (the k-th of the batch burns from the first hit that leaves k of them Ignited on average)
                 strikes, order = [], [first, *[j for _, j in near[first] if j in batch]]
+                before = start  # (the lighting skill's first hit on this batch lands one of its uses after this)
+                if own_pace:  # (its hits come on their own clock, the first with the main's first on this pack, at 2 / uses)
+                    gone = max(math.ceil((start - 1.0 / uses) * pace - 1e-6), 0)
+                    before = 2.0 / uses + (gone - 1) / pace
                 for k, i in enumerate(order, 1):
                     hit = next((h for h in range(1, 400) if len(order) * (1 - (1 - light) ** h) >= k - 0.5), None)
                     if hit is not None:
-                        heapq.heappush(strikes, (start + hit / uses, i))
+                        heapq.heappush(strikes, (before + hit / pace, i))
                     if fan > 0 and lit[i] + burn > start:  # (it burns already: your first hit throws that Ignite on)
-                        heapq.heappush(due, (start + 1.0 / uses, i, lit[i], fan, True))
+                        heapq.heappush(due, (before + 1.0 / pace, i, lit[i], fan, True))
         rate = []
         for i in range(n):
             if i not in alive:
@@ -198,7 +207,7 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
             when, i, begun, metres, throw_on = heapq.heappop(due)
             # (the killing hit still throws the Ignite on; one that passes on by itself must do so before it)
             if (i in alive or when < until[i] + (1e-9 if throw_on else -1e-9)) and begun + burn > when:
-                for gone, j in (behind or near)[i] if throw_on else near[i]:
+                for gone, j in (behind or near)[i] if throw_on and not around else near[i]:
                     if gone > metres:
                         break
                     if j in alive:
@@ -448,9 +457,9 @@ def rift_facts(build: Any, main: Any) -> dict | None:
 #   Phantasmal Arrow's explosion (active_skill_ignite_proliferation_radius 18), 1.8 m;
 #   Fan the Flames II (triggered_fan_the_flames_spread_ignite_to_hit_enemies): your next hit on a burning enemy throws its Ignite on
 #     what stands within 3.5 m "in a cone behind the target" (ActiveSkills), at once; FAN_ANGLE of it (LOW).
-# Not read here, on the list as open: Flamewalker's trail (it spreads the trail's own Ignites, 2 m), Concussive Trap (its projectiles
-# spread the Ignite as Ignited Ground, 1.5 m, 4 s), Solerai's Spite (its orb carries the Ignite it Consumed, 3 m; MISSING8) and a side
-# skill's Ignites. Hex Bloom moves Curses, not Ignites. On a map request the item lines were read before by PARSE17's models.ignite_spread_model, with
+# Not read here: Solerai's Spite (its orb carries the Ignite it Consumed, 3 m; MISSING8). A side
+# skill's Ignites (side_burns, U135) light the monsters the main skill is hitting, at the side skill's own pace; the best of them
+# and the main's own counts (one Ignite burns at a time). Hex Bloom moves Curses, not Ignites. On a map request the item lines were read before by PARSE17's models.ignite_spread_model, with
 # every monster of the pack taken as within the radius (an OVERCOUNT: at the clear score's own spacing 1.5 m reaches 1.9 of 8);
 # Wildfire, Phantasmal Arrow and Fan the Flames II counted 0 (an UNDERCOUNT), and a Balanced search read none of them.
 # How long a copy lasts is said neither in the game's text nor on those poe2db pages: as long as the Ignite it came from has left
@@ -517,6 +526,74 @@ def ignite_of(stats: dict, prefix: str = "") -> tuple[float, float, float]:
     else:
         light, potential = chance / 100 * (hits / 100 if hits > 0 else 1.0), potential or 1.0
     return dps / min(potential, 1.0), lasts, min(max(light, 0.0), 1.0)
+
+
+# Flamewalker (U133; Birth of Fury): its trail Ignites who stands on it (conditions' build.ground_life_ignite has the share and the
+# damage), and "Ignites inflicted by this skill are able to Spread": flamewalker_ignite_proliferation_radius 20, 0.5 s. You walk from
+# monster to monster, so the ones you hit are taken as standing on it (LOW). An Ignite lasts 4 s (KeywordPopups Ignite).
+FLAMEWALKER, FLAMEWALKER_SET, IGNITE_LASTS = "Flamewalker", "FlamewalkerPlayer", 4.0
+# Concussive Trap (U137): on "an ignited target" it fires 3 projectiles, and their explosions, one of them "on the ignited target's
+# location" (1.0.1's notes), "Spread the Ignite as Ignited Ground": 1.5 m, 4 s. Counted: that one, all round the target, at the trap's
+# own pace, with the strongest Ignite you light. Not counted: the 3 that fly off it (an UNDERCOUNT).
+CONCUSSIVE_SET, CONCUSSIVE_GROUND, CONCUSSIVE_WHO = "ConcussiveTrapFireProjectilesPlayer", 15.0, "Concussive Trap's Ignited Ground"
+
+
+def side_burns(build: Any, main: Any) -> list[tuple]:
+    """(U135) Your other skills whose Ignites spread: [(`fire` for _one_fight, hops, fans, the skill)], at PoB's own Ignite of the
+    skill and the uses a second the search gives it; with Flamewalker's trail (U133) and Concussive Trap's ground (U137). One lit by a
+    triggered part of a group isn't read (an UNDERCOUNT)."""
+    from builder.search import assumptions, models
+    from builder.search.models import number
+
+    press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
+    try:
+        rows, groups = build.call("sourceLines")["lines"], build.groups()
+    except Exception:  # (a stand-in build)
+        return []
+    spreads = any(models.IGNITE_SPREAD.match(str(r.get("text") or "").strip()) for r in rows)
+    out = []
+    trail = next((g for g in getattr(build, "ground_life_ignite", None) or () if FLAMEWALKER in str(g[0]) and g[1] > 0 and g[2] > 0), None)
+    if trail is not None:
+        resist = number(build.call("getConfig")["input"].get("enemyFireResist"))
+        wide = live_stats.value(FLAMEWALKER_SET, "flamewalker_ignite_proliferation_radius", 20.0) / 10
+        who = f"{FLAMEWALKER}'s trail"
+        out.append(((trail[2] * (1 - resist / 100), IGNITE_LASTS, ((wide, WILDFIRE_STAY),), min(trail[1], 1.0), 0.0),
+                    [(wide, WILDFIRE_STAY, who)], [], who))
+    traps = [(g, k) for g in groups if g.get("enabled", True) for k, s in enumerate(g.get("skills") or [], 1)
+             if s.get("name") == models.CONCUSSIVE_TRAP]
+    lit = []  # (with a trap: every Ignite of yours)
+    if traps and main is not None:
+        lit = [(*ignite_of(build.call("stats", fields=list(BURN_FIELDS))), main.name)]
+    for group in groups:
+        skills, at = group.get("skills") or [], group.get("mainActiveSkill") or 1
+        if not group.get("enabled", True) or (main is not None and group.get("index") == main.group) or not 0 < at <= len(skills):
+            continue
+        name = skills[at - 1].get("name")
+        worn = {x.get("name") for x in group.get("gems") or [] if x.get("enabled", True)}
+        if not name or not (traps or spreads or worn & {WILDFIRE, FAN_TWO} or name == PHANTASMAL):
+            continue
+        side = SimpleNamespace(name=name, group=group["index"], attack="Attack" in ((gems.get(name) or {}).get("skillTypes") or []))
+        hops, fans, _ = burn_carriers(build, side, own_lines(rows, side))
+        if not hops and not fans and not traps:
+            continue
+        sets = build.call("setRates", index=group["index"], active=at).get("sets") or []
+        burning = max(sets, key=lambda s: number(s.get("IgniteDPS")), default={})
+        glow, lasts, light = ignite_of(burning)
+        if glow <= 0 or light <= 0:
+            continue
+        pace = assumptions._skill_hits(build, group, at, press, per_hit=False)[0]
+        if pace > 0:
+            lit.append((glow, lasts, light, name))
+            if hops or fans:
+                out.append(((glow, lasts, tuple(h[:2] for h in hops), light, fans[0][0] if fans else 0.0, pace), hops, fans, name))
+    glow, lasts, light, name = max(lit, default=(0.0, 0.0, 0.0, ""))
+    if traps and glow > 0 and light > 0:
+        pace = max(assumptions._skill_hits(build, g, k, press, per_hit=False)[0] for g, k in traps)
+        wide = live_stats.value(CONCUSSIVE_SET, "active_skill_base_area_of_effect_radius", CONCUSSIVE_GROUND) / 10
+        if pace > 0:
+            out.append(((glow, lasts, (), light, wide, pace, True), [], [(wide, CONCUSSIVE_WHO)], name))
+    return out
 
 
 def burn_beside_a_boss(build: Any, main: Any, lines: list[str], near: Any, boss_reach: float, add_life: float,
@@ -599,7 +676,8 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
     boil = None if BOIL_ENTRY in forbidden else boil_facts(build, texts, names)
     rift = None if RIFT_ENTRY in forbidden or RIFT not in names else rift_facts(build, main)
     burning = burn_carriers(build, main, texts if lines is None else lines) if BURN_ENTRY not in forbidden else ([], [], [])
-    if plague is None and boil is None and rift is None and not any(burning):
+    others = side_burns(build, main) if BURN_ENTRY not in forbidden else []
+    if plague is None and boil is None and rift is None and not any(burning) and not others:
         return 0.0, []
     fields = [p + f for p in ("", "Minion.") for f in (*packs.KILL_FIELDS, *objective.CLEAR_PARTS)]
     stats = {**build.call("stats", fields=[*dict.fromkeys(fields), "EffectiveMovementSpeedMod", packs.USE_SHARE, "TotalDot",
@@ -652,7 +730,12 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
             return score
         return score * min(pack_seconds(life, radius, hit, targets, uses, a, b, c, d) / plain, 1.0)
 
-    seconds = fight(spread, boiled, opened, flames)
+    burner, seconds = main.name if main is not None else "", fight(spread, boiled, opened, flames)
+    if not own_main:
+        for fire, side_hops, side_fans, name in others:  # (U135: the one that clears fastest; one Ignite burns at a time)
+            if (got_s := fight(spread, boiled, opened, fire)) < seconds * (1 - 1e-6) or not (hops or fans):
+                burner, seconds, flames, hops, fans, off = name, got_s, fire, side_hops, side_fans, []
+                glow, lasts, _, light = fire[:4]
     in_score = damage + (plague["dps"] if plague and plague["full"] and not own_main and getattr(
         getattr(build, "objective", None), "full", False) else 0.0)
     area = 1 + (size - 1) * (max(number(stats.get("AreaOfEffectRadius")), 0.0) / objective.PACK_RADIUS) ** 2
@@ -710,15 +793,17 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
         burnt = burn_reach(radius, max((h[0] for h in hops), default=0.0))
         ways = [f"to each monster that stays within {metres:g} m of a burning one for {stay:.2g} s, and on from there: at the clear "
                 f"score's spacing one Ignite burns {burn_reach(radius, metres):.1f} of {size:g} ({name})" for metres, stay, name in hops]
-        ways += [f"to what stands within {metres:g} m behind a burning monster at your next hit on it, in a cone taken as {FAN_ANGLE:g} degrees "
+        ways += [f"to what stands within {metres:g} m of a burning monster your trap hits ({name})" if name == CONCUSSIVE_WHO else
+                 f"to what stands within {metres:g} m behind a burning monster at your next hit on it, in a cone taken as {FAN_ANGLE:g} degrees "
                  f"wide (LOW) ({name})" for metres, name in fans]
-        why = ("; ".join(dict.fromkeys(off)) if not hops and not fans else f"{main.name} never Ignites" if glow <= 0 or light <= 0
+        why = ("; ".join(dict.fromkeys(off)) if not hops and not fans else f"{burner} never Ignites" if glow <= 0 or light <= 0
                else "Contagion is what kills here, and it doesn't Ignite" if own_main else "")
         notes.append({
             "label": BURN_LABEL, "value": f"a pack in {seconds:.2f} s, not {without:.2f}" if gives else "no faster",
             "confidence": "LOW-MEDIUM", "entry": BURN_ENTRY,
             "basis": (why + ": 0") if why else (
-                f"your Ignite burns for {glow:,.0f} DPS and {lasts:.1f} s, {light:.0%} a hit to start one. It passes " + "; ".join(ways)
+                f"your Ignite{'' if main is None or burner == main.name else f' from {burner}' + (f' ({flames[5]:.2f} uses a second)' if len(flames) > 5 else '')} burns for "
+                f"{glow:,.0f} DPS and {lasts:.1f} s, {light:.0%} a hit to start one. It passes " + "; ".join(ways)
                 + f". Played monster by monster on the clear score's pack of {size:g}, {radius:g} m round (LOW: monsters that bunch up "
                 "around you burn together, so more of them). A copy burns as hard as the first and ends with it; the ones you hit burn "
                 "already in PoB's number" + (f"; counted as {reached:.1f} of {size:g} monsters reached (was {targets:.1f})"
@@ -1791,6 +1876,13 @@ def behind_in_line(more: float) -> float:
     return max(1 - sum(math.exp(-mean) * mean ** k / math.factorial(k) for k in range(need)), 0.0)
 
 
+def pack_radius() -> float:
+    """The clear score's pack, m from its middle to its edge."""
+    from builder.search import objective
+
+    return objective.PACK_RADIUS / 10
+
+
 def in_the_blast(metres: float) -> float:
     """The monsters of a pack one blast `metres` round reaches, on average, landing anywhere in it."""
     from builder.search import objective
@@ -2366,3 +2458,365 @@ def pack_in_presence(presence: float) -> tuple[float, str]:
     room = objective.PACK_RADIUS / 10
     share = min(max(presence, 0.0) / room, 1.0) ** 2
     return share, f"your {presence:.1f} m Presence over a pack {room:g} m round that you stand in: LOW"
+
+
+# --- U154, U155: the Shades your dodge rolls leave in a map pack ------------------------------------------------------------
+# Void Illusion and Shadow Illusion (Gloomform): "creates a short-lived Shade whenever you dodge roll. Shades created this way have
+# 1 Life, and Trigger an explosion if destroyed by an enemy Hit" (ActiveSkills, 27643583; poe2db, as the manager's
+# EXPLODING_CLONES_25DEC.md read it): 2 s, a
+# cooldown of 4 s with 3 stored uses, the explosion within 3 m. models.void_illusion_model reads a boss's uses alone, so on a map,
+# where a pack hits several times a second, the blasts were a boss's, on one monster (an UNDERCOUNT). Here the clear score's pack is
+# played monster by monster: you roll as you meet it, once for each use the cooldown gave back on the way, and again as it comes
+# back; each roll takes its time off the main skill; every monster hits at its own pace (packs.MONSTER_HIT_EVERY; the melee ones
+# after packs.APPROACH_S) and picks among you and the Shades that stand ("Enemies cannot distinguish between you and your Shades",
+# KeywordPopups Shade; evenly: LOW); a Shade that is hit explodes on the monster that hit it and what stands near that one.
+# Volatile Shades (U155; "causing them to Trigger an explosion on death", requires CreatesShades, which both spawn skills carry):
+# its smaller blast for every Shade that ends, one that runs out too (the reading Shroud's already has: UNVERIFIED; the manager's
+# EXPLODING_CLONES_25DEC.md, open point 2). Prospero's Due: its additional Shades explode as the one that made them (UNVERIFIED, open
+# point 1; the row without). Not read: the same blast "if you are Hit while Sprinting" (U153), a Shade that draws hits off you.
+MAP_SHADES_ENTRY = "model-missing6-map-shades"
+SHADE_STORED, SHADE_DRAWS, SHADE_BLAST, VOLATILE_BLAST = 3.0, 4, 3.0, 1.6
+
+
+def _shade_fight(near: tuple, seed: int, life: float, damage: float, targets: float, uses: float, plan: tuple, every: float,
+                 shades: tuple, limit: int) -> tuple[float, int, int]:
+    """One pack: (seconds until its last monster dies, Shades made, Shades an enemy destroyed). `plan`: (s until the first roll,
+    rolls the cooldown has ready then, the cooldown, a roll's s, the s it takes off the main skill); () = you never roll.
+    `shades`: what one roll leaves, each (blast, its m, s it stands, a second blast whenever it ends, its m, how many of it).
+    Every monster has its own draws, so the same pack hits alike whatever the build does."""
+    from builder.search import packs
+
+    n = len(PACK_LIVES)
+    left, alive = [life * x for x in PACK_LIVES], set(range(n))
+    draws, aim, own = [random.Random(f"{seed}/{i}") for i in range(n)], random.Random(f"{seed}/aim"), random.Random(f"{seed}/you")
+    queue, order, standing = [], itertools.count(), {}
+    made = destroyed = 0
+    cooldown = roll = busy = 0.0
+    free = 1.0 / uses  # when the main's next use lands
+
+    def at(when: float, what: str, item: int = 0) -> None:
+        heapq.heappush(queue, (when, next(order), what, item))
+
+    def hurt(j: int, worth: float) -> None:
+        left[j] -= worth
+        if left[j] <= 1e-9:
+            alive.discard(j)
+
+    def blast(i: int, worth: float, metres: float) -> None:
+        for j in (i, *(j for gone, j in near[i] if gone <= metres)):
+            if j in alive:
+                hurt(j, worth)
+
+    def ends(shade: int, by: int | None) -> None:
+        worth, metres, _, second, second_m, _ = standing.pop(shade)
+        beside = by if by is not None else min(alive, default=None)
+        if by is not None:
+            blast(by, worth, metres)
+        if second > 0 and beside is not None:
+            blast(beside, second, second_m)
+
+    for i, d in enumerate(draws):
+        at((0.0 if d.random() < packs.RANGED_SHARE else packs.APPROACH_S) + d.random() * every, "hit", i)
+    at(free, "use")
+    if plan:
+        wait, ready, cooldown, roll, busy = plan
+        first = int(ready) + (own.random() < ready % 1)
+        for k in range(first):
+            at(wait + k * roll, "roll")
+        if cooldown > 0:
+            at(max(wait + first * roll, own.random() * cooldown), "roll", 1)
+    t = 0.0
+    for _ in range(20 * EVENTS):
+        if not alive:
+            break
+        t, _, what, item = heapq.heappop(queue)
+        if what == "use":
+            if t < free - 1e-9:
+                at(free, "use")
+                continue
+            weakest = min(alive, key=lambda i: (left[i], i))
+            reach = int(targets) + (aim.random() < targets % 1)
+            for j in (weakest, *[j for _, j in near[weakest] if j in alive][: reach - 1]):
+                hurt(j, damage / uses)
+            free = t + 1.0 / uses
+            at(free, "use")
+        elif what == "roll":
+            free += busy
+            for sort in shades:
+                for _ in range(int(sort[5]) + (own.random() < sort[5] % 1)):
+                    made += 1
+                    standing[made] = sort
+                    if sort[2] < math.inf:
+                        at(t + sort[2], "ends", made)
+                    if len(standing) > limit:
+                        ends(min(standing), None)
+            if item:
+                at(t + max(cooldown, roll), "roll", 1)
+        elif what == "ends":
+            if item in standing:
+                ends(item, None)
+        elif item in alive:  # (a hit)
+            pick = int(draws[item].random() * (1 + len(standing)))
+            if pick:
+                destroyed += 1
+                ends(list(standing)[pick - 1], item)
+            at(t + every, "hit", item)
+    if alive:  # (a build too weak to finish it in the events played: as fast on)
+        done = 1 - sum(max(left[i], 0.0) for i in alive) / (life * sum(PACK_LIVES))
+        t = t / done if done > 1e-9 else math.inf
+    return t, made, destroyed
+
+
+@functools.lru_cache(maxsize=512)
+def _shade_packs(life: float, radius: float, damage: float, targets: float, uses: float, plan: tuple, every: float, shades: tuple,
+                 limit: int) -> tuple[float, float, float]:
+    """_shade_fight's mean over the layouts, SHADE_DRAWS packs each."""
+    runs = [_shade_fight(near, LAYOUTS * k + i, life, damage, targets, uses, plan, every, shades, limit)
+            for i, near in enumerate(_layouts(radius)) for k in range(SHADE_DRAWS)]
+    return tuple(sum(r[x] for r in runs) / len(runs) for x in range(3))
+
+
+def shade_packs(damage: float, targets: float, uses: float, walk: float, cooldown: float, roll: float, busy: float, every: float,
+                shades: tuple, limit: int) -> tuple[float, float, float, float, float]:
+    """(seconds a pack takes without a roll, with the rolls that pay, the s you wait before the first, Shades made, Shades
+    destroyed a pack) on the clear score's pack; the first number twice, and no Shades, where no roll pays. `walk`: s from one
+    pack to the next, on which the cooldown gives uses back."""
+    from builder.search import objective, packs
+
+    def short(x):
+        return tuple(map(short, x)) if isinstance(x, tuple) else float(f"{x:.3g}") if math.isfinite(x) else x
+    life = objective.MONSTER_LIFE / (sum(PACK_LIVES) / len(PACK_LIVES))
+    fixed = (short(life), objective.PACK_RADIUS / 10, short(damage), round(min(max(targets, 1.0), 8.0), 1), short(max(uses, 1e-3)))
+    ready = min(walk / cooldown, SHADE_STORED) if cooldown > 0 else SHADE_STORED
+    bare = _shade_packs(*fixed, (), short(every), (), limit)[0]
+    best = (bare, 0.0, 0.0, 0.0)
+    for wait in (0.0, packs.APPROACH_S):
+        got = _shade_packs(*fixed, short((wait, ready, cooldown, roll, busy)), short(every), short(shades), limit)
+        if got[0] < best[0]:
+            best = (got[0], wait, got[1], got[2])
+    return (bare, *best)
+
+
+def illusion_part(build: Any, group: dict, row: dict, blast: float, hit: dict, seconds: float, name: str) -> dict:
+    """What one of models.ILLUSIONS leaves a roll: its blast and metres, its s, its cooldown, Volatile Shades' own blast."""
+    from builder.preview import skills as preview_skills
+    from builder.preview import supports
+    from builder.search.models import number
+
+    second, second_m = 0.0, 0.0
+    if rules10.on() and any(g.get("name") == supports.VOLATILE and g.get("enabled", True) for g in group.get("gems") or ()):
+        second = supports.shade_blast(build, group)
+        try:
+            own = preview_skills._rows(build, group, supports.SHADE_EXPLOSION) or {}
+        except Exception:  # (a stand-in build)
+            own = {}
+        second_m = number(own.get("areaRadius")) / 10 or VOLATILE_BLAST
+    return {"name": name, "blast": blast, "metres": number(hit.get("areaRadius")) / 10 or SHADE_BLAST, "seconds": seconds,
+            "cooldown": number(row.get("cooldown")), "second": second, "second_m": second_m}
+
+
+def additional_shades(build: Any) -> tuple[float, str]:
+    """(Prospero's Due's additional Shades a creation, how): the charge model's, a round behind; (0, "") without it."""
+    from builder.preview import stealth
+
+    try:
+        texts = [str(e.get("text") or "") for e in build.call("sourceLines")["lines"]]
+    except Exception:  # (a stand-in build)
+        return 0.0, ""
+    return stealth.prospero_extra(build, texts) if rules10.on() else (0.0, "")
+
+
+def shade_flow(build: Any) -> tuple[float, float, str] | None:
+    """(Shades the build creates a second, those that end a second, how): the Stealth model's (build.shade_flow) and those of its
+    dodge rolls (build.roll_shades); None with neither."""
+    flows = [f for f in (getattr(build, "shade_flow", None), getattr(build, "roll_shades", None)) if f and f[0] > 0]
+    return (sum(f[0] for f in flows), sum(f[1] for f in flows), "; ".join(f[2] for f in flows)) if flows else None
+
+
+def lingering_on_packs(monsters: float, roll: float, every: float) -> float:
+    """The share of Lingering Illusion's copies a map pack destroys: a copy draws no hits, so only a hit that was meant for you as
+    you rolled lands on it (models.DODGED_ON_COPY of them), `monsters` around you each hitting every `every` s."""
+    from builder.search import models
+
+    return 1 - math.exp(-models.DODGED_ON_COPY * max(monsters, 0.0) * roll / every) if every > 0 else 0.0
+
+
+def _slowed(stats: dict, build: Any) -> float:
+    """How much longer your Slows make a monster's hits take (packs.landed's reading)."""
+    from builder.search import bosses
+    from builder.search.models import number
+
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    scored = number(stats.get("enemySkillTime"))
+    return max(scored / bosses.defence_hit_every(boss), 1e-9) if scored > 0 else 1.0
+
+
+def shades_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozenset()) -> tuple[float, list[dict]]:
+    """(chains to add to build.cond_chains, notes) of the Shades your dodge rolls leave in a map pack (build.shade_parts, what
+    assumptions.void_illusion read). On a mapping request it sets build.roll_shades (shade_flow) and build.map_rolls: (rolls a
+    second, the share of Lingering Illusion's copies destroyed, how), models.lingering_illusion_rate's."""
+    from builder.preview import stealth
+    from builder.search import assumptions, objective, packs
+    from builder.search.models import number
+
+    mapping = packs.is_mapping_build(build)
+    build.map_rolls = None  # (off a map too: a Balanced search's other side may have left it)
+    if mapping:
+        build.roll_shades = None
+    got = getattr(build, "shade_parts", None)
+    if not got or not rules10.on() or not clears(build) or MAP_SHADES_ENTRY in forbidden or main is None:
+        return 0.0, []
+    parts, roll, charged, on_boss = got
+    label, names = "Shades your dodge rolls leave in a map pack*", " and ".join(p["name"] for p in parts)
+    fields = [p + f for p in ("", "Minion.") for f in (*packs.KILL_FIELDS, *objective.CLEAR_PARTS)]
+    stats = {**build.call("stats", fields=[*dict.fromkeys(fields), "EffectiveMovementSpeedMod", packs.USE_SHARE, "enemySkillTime"]),
+             "LedgerCondChains": chains}
+    damage = objective.main_dps(stats)
+    if damage <= 0:
+        return 0.0, []
+    if assumptions.no_rolls_chosen(build):
+        return 0.0, [{"label": label, "value": 0, "confidence": "LOW", "entry": MAP_SHADES_ENTRY,
+                      "basis": f"the build's own choice is not to dodge roll, so {names} leaves nothing: 0"}]
+    score = objective.clear_estimate(stats, damage)
+    uses, targets = max(number(score["uses_per_second"]), 1e-3), score["targets"]
+    walk = objective.TRAVEL_SECONDS / max(number(score["movement_speed"]) or 1.0, 0.1)
+    minion = objective.per_second(stats, "Minion.") > objective.per_second(stats)
+    every, cooldown = packs.MONSTER_HIT_EVERY * _slowed(stats, build), max(p["cooldown"] for p in parts)
+    limit, limit_how = stealth.shade_limit(build)
+    extra, extra_how = additional_shades(build)
+    busy = 0.0 if minion or charged else roll
+
+    def played(more: float, second: bool = True) -> tuple:
+        shades = tuple((p["blast"], p["metres"], p["seconds"], p["second"] if second else 0.0, p["second_m"], 1.0 + more)
+                       for p in parts)
+        return shade_packs(damage, targets, uses, walk, cooldown, roll, busy, every, shades, limit)
+
+    bare, best, wait, made, destroyed = played(extra)
+    size = objective.PACK_SIZE
+    fight = size / targets * (objective.MONSTER_LIFE / damage + 1 / uses)
+    seconds = fight * best / bare if 0 < bare < math.inf else fight
+    what = "; ".join(f"{p['name']}'s {p['blast']:,.0f} within {p['metres']:.1f} m" + (
+        f", Volatile Shades' {p['second']:,.0f} within {p['second_m']:.1f} m" if p["second"] > 0 else "") for p in parts)
+    if best >= bare * (1 - 1e-6):
+        return 0.0, [{"label": label, "value": "no faster", "confidence": "LOW", "entry": MAP_SHADES_ENTRY,
+                      "basis": (f"{what}: every roll takes {roll:.2f} s off {main.name}, and a pack takes {fight:.2f} s without one; "
+                                "no roll pays for its time"),
+                      "play": f"Don't roll for {names} in map packs: {main.name} clears them faster alone."}]
+    area = 1 + (size - 1) * (max(number(stats.get("AreaOfEffectRadius")), 0.0) / objective.PACK_RADIUS) ** 2
+    # (a balanced search's clear score counts the boss's blasts, `on_boss`, already: as damage a target)
+    counted = damage + (0.0 if mapping else on_boss)
+    more_chains, more, reached = pack_credit(seconds, counted, targets, uses, not minion,
+                                             max(number(stats.get("ProjectileCount")), 1.0) * area)
+    rolls, cycle = made / (len(parts) * (1 + extra)), seconds + walk
+    if mapping:
+        build.roll_shades = (rolls * len(parts) / cycle, made / cycle, f"{rolls:.2f} dodge rolls a map pack, one each {cycle:.2f} s")
+        around = size * (packs.RANGED_SHARE + (1 - packs.RANGED_SHARE) * (1.0 if wait >= packs.APPROACH_S else 0.5))
+        build.map_rolls = (rolls / cycle, lingering_on_packs(around, roll, every),
+                           f"{rolls:.2f} rolls a map pack for {names}, a pack each {cycle:.2f} s, {around:.1f} monsters around you")
+    rows = []
+    if any(p["second"] > 0 for p in parts):
+        rows.append(f"without Volatile Shades {fight * played(extra, False)[1] / bare:.2f} s")
+    if extra > 0:
+        rows.append(f"without Prospero's Due's additional Shades {fight * played(0.0)[1] / bare:.2f} s")
+    note = {
+        "label": label, "value": f"a pack in {seconds:.2f} s, not {fight:.2f}", "confidence": "LOW", "entry": MAP_SHADES_ENTRY,
+        "basis": (f"{what}. The clear score's pack of {size:g}, {objective.PACK_RADIUS / 10:g} m round, played monster by monster: "
+                  f"{rolls:.1f} rolls a pack (a use each {cooldown:g} s, {SHADE_STORED:g} stored), {roll:.2f} s each"
+                  + (f" off {main.name}" if busy > 0 else ", which cost your damage nothing (" + (
+                      "your Minions fight on" if minion else "another model already counts those rolls' time") + ")")
+                  + f"; {made:.1f} Shades, {destroyed:.1f} of them destroyed by the pack (each monster hits every {every:.2f} s and picks "
+                  f"among you and your Shades evenly, LOW; {limit_how}); each blast lands on the monster that hit the Shade and what "
+                  f"stands near it" + (f"; {extra_how}, taken to explode like the first (UNVERIFIED)" if extra > 0 else "")
+                  + (f". Counted as {reached:.1f} of {size:g} monsters reached (was {targets:.1f})" if more_chains > 0 else "")
+                  + (f". Counted as +{more:,.0f} damage a target" if more > 0 else "")),
+        "play": (("Let the pack reach you, then roll out of it" if wait > 0 else "Roll as you meet the pack")
+                 + f", and again whenever {names} is ready: the monsters blow up your Shades among themselves. A pack takes "
+                 f"{seconds:.2f} s; without rolling {fight:.2f} s" + "".join(f"; {r}" for r in rows) + ".")}
+    if more > 0:
+        note[objective.CLEAR_ADDED_NOTE] = more
+    return more_chains, [note]
+
+
+# --- U134 and what it showed: a Curse on a map pack --------------------------------------------------------------------------
+# A Curse you cast by hand was read on a map as on a boss: one cast each 9 s, and on every monster you hit (an OVERCOUNT on mapping
+# requests). A pack is somewhere else every few seconds, so each pack asks for a cast of its own (and another where the fight outlasts
+# the Curse); it lands curse_delay after the cast (1.5 s), and covers what stands within its radius (3.1 m at gem level 20; the clear
+# score's pack is 4 m round). Hex Bloom ("spreading their effects when a Cursed target dies"; transfer_hexes_to_X_nearby_enemies_on_kill
+# 1, within 3 m) hands it on at each death, Contagion too ("spreads itself, Curses ... to nearby enemies", 1.7 m, U85). `share` is
+# then the share of the pack's Life you take while it is Cursed. LOW: monsters that bunch up are covered better; you kill the
+# Cursed ones first; the cast comes as you meet the pack (cast ahead, while you still walk up, is the row). As before: Auras
+# (Blasphemy), a meta gem's or an item's Curses, Hexblast's own, Repulsion; and a Balanced search, whose Curses are the boss's.
+CURSE_PACKS_ENTRY = "model-missing6-curses-on-packs"
+HEX_BLOOM, HEX_BLOOM_SET, HEX_BLOOM_REACH = "Hex Bloom", "SupportHexBloomPlayer", 3.0
+
+
+@functools.lru_cache(maxsize=256)
+def cursed_life(radius: float, reach: float, copies: float, targets: float) -> float:
+    """The share of a pack's Life that is Cursed as you take it: a Curse `radius` m round, laid on the monster where it covers most;
+    each Cursed death hands it to `copies` monsters within `reach` m; you kill `targets` at a time, Cursed ones first."""
+    n, total = len(PACK_LIVES), 0.0
+
+    def killed(near: tuple, many: int) -> float:
+        cursed = max(({i, *(j for m, j in near[i] if m <= radius)} for i in range(n)), key=lambda c: sum(PACK_LIVES[i] for i in c))
+        alive, taken = set(range(n)), 0.0
+        while alive:
+            first = min(alive, key=lambda i: (i not in cursed, PACK_LIVES[i], i))
+            batch = [first, *[j for _, j in near[first] if j in alive][: many - 1]]
+            taken += sum(PACK_LIVES[i] for i in batch if i in cursed)
+            alive.difference_update(batch)
+            for i in batch:
+                if i in cursed:
+                    left = [j for m, j in near[i] if m <= reach and j in alive and j not in cursed]
+                    cursed.update(left[: int(min(copies, n))])
+        return taken / sum(PACK_LIVES)
+
+    low, part = int(targets), targets % 1
+    for near in _layouts(pack_radius()):
+        total += (1 - part) * killed(near, max(low, 1)) + (part * killed(near, low + 1) if part > 1e-6 else 0.0)
+    return total / LAYOUTS
+
+
+def curses_on_packs(build: Any, uses: list) -> list:
+    """(the note above) `uses` (models.CurseUse) with the Curses you cast by hand read on a map's packs; unchanged off a mapping
+    request."""
+    import dataclasses
+
+    from builder.search import models, packs
+    from builder.search.models import number
+
+    if not uses or not rules10.on() or not packs.is_mapping_build(build):
+        return uses
+    kills = packs.kill_stats(build)
+    fight, travel = number(kills.get("_map_fight")), number(kills.get("_map_travel"))
+    targets = round(min(max(number(kills.get("_map_targets")), 1.0), 8.0), 1)
+    if fight <= 0:
+        return uses
+    worn, names = {}, set()
+    for group in build.groups():
+        gems = {g.get("name") for g in group.get("gems") or [] if g.get("enabled", True)} if group.get("enabled", True) else set()
+        names |= gems
+        for name in gems:
+            worn.setdefault(name, set()).update(gems)
+    out = []
+    for use in uses:
+        once = use.how.startswith("cast by hand once")  # (infinite Duration: still a cast for each pack)
+        if not (use.by_hand or once) or use.share <= 0 or use.hexblast or use.name == models.REPULSION:
+            out.append(use)
+            continue
+        radius = number((getattr(build, "curse_radii", None) or {}).get(use.name)) / 10 or models.CURSE_ZONE_RADIUS
+        reach, copies, how = 0.0, 0.0, ""
+        if HEX_BLOOM in worn.get(use.name, ()):
+            reach, how = HEX_BLOOM_REACH, f"; {HEX_BLOOM} hands it on at each death within {HEX_BLOOM_REACH:g} m"
+            copies = live_stats.value(HEX_BLOOM_SET, "transfer_hexes_to_X_nearby_enemies_on_kill", 1.0)
+        if CONTAGION in names and SPREAD_RADIUS > reach:
+            reach, copies, how = SPREAD_RADIUS, 99.0, f"; {CONTAGION} hands it on at each death within {SPREAD_RADIUS:g} m"
+        covers, bare = (round(cursed_life(round(radius, 2), *way, targets), 4) for way in ((reach, copies), (0.0, 0.0)))
+        casts = max(math.ceil((fight - use.delay) / use.duration), 1) if use.duration > 0 and not once else 1
+        on = max(1 - use.delay / fight, 0.0)
+        cycle = fight + travel
+        out.append(dataclasses.replace(use, share=covers * on, by_hand=True, every=cycle / casts, fight=0.0, how=(
+            f"cast by hand on each map pack ({fight:.2f} s a pack, one each {cycle:.2f} s): it lands {use.delay:g} s after the cast, so it is on "
+            f"for {on:.0%} of the fight, and its {radius:.1f} m cover {covers:.0%} of the pack's Life as you take it{how}"
+            + (f" ({bare:.0%} without)" if how else "") + f": {covers * on:.0%} (LOW). Row: cast ahead, so that it lands as you arrive, "
+            f"{covers:.0%}. PoB counts it on every monster, always")))
+    return out

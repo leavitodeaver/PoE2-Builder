@@ -14216,7 +14216,8 @@ function bridge.setRates(args)
 			-- (GEM28: PierceCount, ChainMax, ForkCountMax, SplitCount, whether a projectile ends its flight on the boss
 			-- it hits, for the Caltrops support, models.caltrops_support_model; AreaOfEffectRadius / Secondary, the
 			-- Caltrops' own and landing radii with the build's area lines, RESEARCH38 R38-3)
-			for _, field in ipairs({ "TotalDPS", "AverageDamage", "Speed", "ProjectileCount", "PoisonDPS", "IgniteDPS",
+			-- (MISSING6, U135: IgniteDuration, a side skill's spreading Ignites, missing6.side_burns)
+			for _, field in ipairs({ "TotalDPS", "AverageDamage", "Speed", "ProjectileCount", "PoisonDPS", "IgniteDPS", "IgniteDuration",
 					"BleedDPS", "IgniteStackPotential", "BleedStackPotential", "IgniteStacksMax", "BleedStacksMax",
 					"DpsMultiplier", "TotalDot", "CorruptingBloodDPS", "Duration", "HitSpeed", "CritChance", "PierceCount",
 					"ChainMax", "ForkCountMax", "SplitCount", "AreaOfEffectRadius", "AreaOfEffectRadiusSecondary",

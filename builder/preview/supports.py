@@ -248,6 +248,9 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
                                     + f". Row: 0 if the Shade survives the Hit{ASTERISK}"),
                           "play": f"Bait the boss's attacks with Duplicity: each Shade that dies explodes{ASTERISK}"})
             continue
+        if any(s.get("name") in models.ILLUSIONS or s.get("id") in {i for i, _ in models.ILLUSIONS.values()}
+               for s in group.get("skills") or []):
+            continue  # (MISSING6, U155: Void / Shadow Illusion's own models count its blast: void_illusion_model, shades_on_packs)
         makers = [s for s in supports(group) if s in SHADE_MAKERS]
         if not makers and SHADOW_ASSAULT in supports(group):
             # (MECHR64; was 0) "the Final Strike creating a Shade" (its 1.0 description): one a third use, main or side

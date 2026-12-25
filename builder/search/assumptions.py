@@ -7958,17 +7958,36 @@ def void_illusion(build: Build, stats: dict, main: models.Skill | None = None,
     """(added DPS, mods, notes) for Void Illusion and Shadow Illusion (GEM27's models.void_illusion_model), each in the
     first enabled group holding its copy: the copy's useRates row (cooldown, duration), the explosion's (its damage: a
     skill of its own in the 1.0 data, models.ILLUSIONS; the copy's own row before) and PoB's Full DPS entry."""
-    total, mods, notes = 0.0, [], []
+    from builder.search import missing6, packs
+
+    total, mods, notes, parts, paid = 0.0, [], [], [], charged
     for name in models.ILLUSIONS:
-        dps, more, said = _illusion(build, stats, main, charged, name)
+        dps, more, said = _illusion(build, stats, main, charged, name, parts)
         total, mods, notes = total + dps, mods + more, notes + said
         charged = charged or bool(more)  # (one roll makes both copies: its time is paid once)
+    # (MISSING6, U154 / U155) what one roll leaves, for the map pack's reading (missing6.shades_on_packs) and, on a boss, for the
+    # charge model and Nightmare's Glory (missing6.shade_flow)
+    made = [n.pop("shades_made") for n in notes if "shades_made" in n]
+    build.shade_parts = (parts, (stats.get("_dodge_roll") or {}).get("seconds", models.DODGE_ROLL_SECONDS), paid, total
+                         ) if parts else None
+    extra = missing6.additional_shades(build)[0] if parts else 0.0
+    mapping = rules10.on() and packs.is_mapping_build(build)
+    if not mapping:  # (on a map: shades_on_packs' own, a round behind; the boss's uses say nothing there)
+        build.roll_shades = ((sum(made), sum(made) * (1 + extra), f"{sum(made):.3f} a second from your dodge rolls")
+                             if sum(made) > 0 and rules10.on() else None)
+    if parts and mapping:  # (no boss on a map: a pack's own hits instead)
+        return 0.0, [], [{"label": f"{n['label'].split(':')[0]}: no boss here*", "value": "0 DPS", "confidence": "LOW",
+                          "entry": models.VOID_ILLUSION_ENTRY, "entry_cut": n["entry_cut"],
+                          "basis": "a map pack's own hits destroy these Shades: its row says what that is worth"}
+                         for n in notes if "entry_cut" in n]
     return total, mods, notes
 
 
-def _illusion(build: Build, stats: dict, main: models.Skill | None, charged: bool, name: str
+def _illusion(build: Build, stats: dict, main: models.Skill | None, charged: bool, name: str, parts: list | None = None
               ) -> tuple[float, list[dict], list[dict]]:
-    """One of models.ILLUSIONS (void_illusion)."""
+    """One of models.ILLUSIONS (void_illusion). `parts` gets what a roll leaves (missing6.illusion_part)."""
+    from builder.search import missing6
+
     copy_id, blast_id = models.ILLUSIONS[name]
     for group in build.groups():
         if not group["enabled"]:
@@ -7994,11 +8013,16 @@ def _illusion(build: Build, stats: dict, main: models.Skill | None, charged: boo
         seen = roll_stats(build)  # (PBEXPORT7, THE USER's 13 Dec ruling: the build's rolls x the boss's uses)
         fight_gap, _ = models.roll_cadence(seen)
         use_every, where = models.boss_use_every(seen)
+        part = missing6.illusion_part(build, group, row, blast, hit, 0.0, name)
+        more_shades, _ = missing6.additional_shades(build)
+        copy = mechr1.void_shade_seconds(build, row)  # (MECHR4: the Shade's own seconds)
+        if parts is not None and (blast > 0 or part["second"] > 0):
+            parts.append({**part, "seconds": copy[0]})
         return models.void_illusion_model(blast, models.number(row.get("cooldown")), main_dps, pob, roll, charged,
                                           main.name if main is not None else "", fight_gap, use_every, where,
                                           rules10.on(),  # (PBEXPORT7: 1.0's copies are Shades)
-                                          mechr1.void_shade_seconds(build, row),  # (MECHR4: the Shade's own seconds)
-                                          name, skills[spots[0] - 1]["name"] if spots else name)  # (its row's: "")
+                                          copy, name, skills[spots[0] - 1]["name"] if spots else name,  # (its row's: "")
+                                          part["second"], more_shades)
     return 0.0, [], []
 
 
@@ -9679,6 +9703,8 @@ def roll_stats(build) -> dict:
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
     if no_rolls_chosen(build):  # (MECHR43: ROLL_PACE_NONE, for conditions.not_dodge_rolled_recently)
         stats = {**stats, "_roll_none": True}
+    if rolled := getattr(build, "map_rolls", None):  # (MISSING6, U155: through map packs for its Shades)
+        stats = {**stats, "_map_rolls": rolled}
     return {**stats, "_boss": boss} if boss else stats
 
 
@@ -18390,6 +18416,9 @@ class Assumptions:
                 build.cond_chains = models.number(build.cond_chains) + m6_chains
             else:
                 m6_after = []
+            m6_chains, m6_shades = missing6.shades_on_packs(  # (U154: dodge-roll Shades the pack blows up)
+                build, main, models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden)
+            build.cond_chains, m6_after = models.number(build.cond_chains) + m6_chains, m6_after + m6_shades
             m6_chains, m6_map_notes = missing6.on_packs(
                 build, main, [e["text"] for e in source_lines], {s.name for s in found},
                 models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden, is_lines)

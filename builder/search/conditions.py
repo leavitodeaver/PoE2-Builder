@@ -7348,7 +7348,9 @@ def curse_uses(build: Build, stats: dict, texts: list[str], metres: float | None
                                       fight_ramp.zone_leads(build, uses, seconds, gems, gap[0]))
     elif not uses:
         fight_ramp.gap_plays(build, "zones", ())
-    return uses
+    from builder.search import missing6
+
+    return missing6.curses_on_packs(build, uses)  # (a map: a cast a pack, landing late, on what its radius covers)
 
 
 
@@ -20226,7 +20228,8 @@ class Conditions:
         if (roles13_asks := gemr19_bf.bf_crater_asks([line["text"] for line in lines], self.main_skill,
                                                      self.main_types, stats)) > 0:
             consumers.setdefault("Endurance", {})[gemr19_bf.BF_CRATER_CONSUMER] = roles13_asks
-        shade_flow = getattr(self.build, "shade_flow", None)  # (MECHR34: PROSPERO's note, a round behind)
+        from builder.search import missing6 as m6_shades  # (MISSING6, U155: with the Shades of its dodge rolls)
+        shade_flow = m6_shades.shade_flow(self.build)  # (MECHR34: PROSPERO's note, a round behind)
         if (shade_flow and number(shade_flow[0]) > 0
                 and any(PROSPERO_CONSUME.match(str(line["text"]).strip()) for line in lines)):
             consumers.setdefault("Power", {})[PROSPERO] = number(shade_flow[0])
@@ -20535,7 +20538,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": m6_shades.shade_flow(self.build), "_map_rolls": getattr(self.build, "map_rolls", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,

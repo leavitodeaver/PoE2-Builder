@@ -6482,6 +6482,7 @@ class CurseUse:
     # (COV77) a meta-triggered curse's casts a second where its trigger rate is read from its Energy (the trigger lands
     # it on the boss it hit); 0: cast by hand, or no read rate. toad_model's areas kept up (TOAD_AREAS_UP's note)
     rate: float = 0.0
+    every: float = 0.0  # (MISSING6, missing6.curses_on_packs) s from one cast by hand to the next on a map; 0: its duration
 
     @property
     def on_boss(self) -> float:
@@ -6833,7 +6834,7 @@ def curse_model(uses: list[CurseUse], skills: list[Skill], main: Skill | None,
         cast = by_name.get(use.name)
         if use.by_hand and main is not None and cast is not None and cast is not main:
             took = cast.cast_time or 0.7
-            every = hexblast_cycle(use, took) or use.duration  # (MECHB31: once a cycle when Hexblast detonates it)
+            every = hexblast_cycle(use, took) or use.every or use.duration  # (MECHB31: once a cycle when Hexblast detonates it)
             if use.hexblast and not hexblast_play(use, took)[2]:
                 basis += HEXBLAST_CURSE_NOTE.format(every, took, use.delay, use.duration, 1 - use.duration / 2 / every)
             elif use.hexblast:  # (R10 MECHBB2, 1.0.0 line 980: detonated as it lands, hexblast_play)
@@ -22722,16 +22723,17 @@ def boss_use_every(stats: dict | None = None) -> tuple[float, str]:
 
 
 def copies_destroyed(gap: float, copy_seconds: float, use_every: float, cooldown: float = 0.0, draws: bool = True,
-                     dodge_gap: float = 0.0, share: float = DODGED_ON_COPY) -> float:
+                     dodge_gap: float = 0.0, share: float = DODGED_ON_COPY, extra: float = 0.0) -> float:
     """(PBEXPORT7) Dodge-roll copies destroyed a second (see the notes above): a copy every `gap` s (held to 1 /
     `cooldown`), each standing `copy_seconds`. `draws` (a Shade): destroyed by any boss use (one every `use_every` s,
     random in time) while it stands. Else: only the use a DODGING roll (one every `dodge_gap` s; 0 = every roll)
-    dodged, `share` of them landing on it. At most one a boss use; 0 without rolls or boss uses."""
+    dodged, `share` of them landing on it. At most one a boss use; 0 without rolls or boss uses. `extra` (MISSING6, U155):
+    additional Shades a Shade made."""
     if gap <= 0 or use_every <= 0 or copy_seconds <= 0:
         return 0.0
     made = 1 / gap if cooldown <= 0 else min(1 / gap, 1 / cooldown)
     if draws:
-        return min(made * (1 - math.exp(-copy_seconds / use_every)), 1 / use_every)
+        return min(made * (1 + max(extra, 0.0)) * (1 - math.exp(-copy_seconds / use_every)), 1 / use_every)
     dodges = 1 / dodge_gap if dodge_gap > 0 else made
     return min(made, dodges, 1 / use_every) * min(max(share, 0.0), 1.0)
 
@@ -22743,6 +22745,12 @@ def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False,
     copy's additional-Remnant %, how), else stats["_lingering_chance"], else the level-20 76%."""
     stats = stats or {}
     chance = chance or stats.get("_lingering_chance") or (76.0, "76% (the level-20 gem's: the build's own gem not read)")
+    if on_map := stats.get("_map_rolls"):  # (MISSING6, U155: a mapping build that rolls through packs for its Shades)
+        rolls, share, map_how = on_map
+        per = 1 + min(max(number(chance[0]), 0.0), 100.0) / 100
+        return rolls * share * per, (
+            f"{map_how}; the copy draws no attacks, so only hits meant for you as you rolled reach it ({DODGED_ON_COPY:.0%} of "
+            f"them, a game-decided rate, LOW): {share:.0%} of the copies destroyed x {per:g} Power Charge Remnants ({chance[1]})")
     # (AUDIT95 A67-309) at most one additional Remnant a copy: a chance above 100% making a second one is UNVERIFIED,
     # so it is capped at 100% and the uncapped reading is a row
     raw = max(number(chance[0]), 0.0)
@@ -22775,7 +22783,8 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
                         main: str = "", fight_gap: float = 0.0, use_every: float = 0.0,
                         where: str = "", draws: bool = True,
                         copy: tuple[float, str] = (VOID_COPY_SECONDS, ""), name: str = VOID_ILLUSION,
-                        row: str = VOID_ILLUSION) -> tuple[float, list[dict], list[dict]]:
+                        row: str = VOID_ILLUSION, volatile: float = 0.0, extra: float = 0.0
+                        ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Void Illusion, or its twin Shadow Illusion (`name`; `row`: its explosion's Full DPS
     row) (see above): `blast` one explosion's damage (PoB's), `cooldown` the
     copy's cooldown (PoB's, after recovery), `main_dps` the main skill's, `pob` PoB's Full DPS entry (taken out);
@@ -22783,29 +22792,45 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
     fight's own rolls (roll_cadence; 0 = none); `use_every`: seconds between the boss's uses (boss_use_every, at
     `where`; 0 = no rate); `draws`: its copies are Shades that draw the boss's uses (1.0), else only the dodged use
     reaches one (DODGED_ON_COPY's note); `copy`: (the copy's seconds, how), mechr1.void_shade_seconds' (MECHR4: the
-    build's Skill Effect Duration and Shade duration lines, "Shade duration is infinite"), else the base 2 s."""
+    build's Skill Effect Duration and Shade duration lines, "Shade duration is infinite"), else the base 2 s.
+    (MISSING6, U155) `volatile`: Volatile Shades' own blast, for every Shade that ends (one that runs out too: Shroud's reading,
+    UNVERIFIED); `extra`: Prospero's Due's additional Shades a Shade made (taken to explode like it: UNVERIFIED). The last note
+    says "shades_made", the Shades your rolls create a second."""
     blast, cooldown = max(number(blast), 0.0), max(number(cooldown), 0.0)
     copy_s = copy[0] if copy[0] == math.inf else (number(copy[0]) or VOID_COPY_SECONDS)
     fight_gap, use_every = max(number(fight_gap), 0.0), max(number(use_every), 0.0)
     label = f"{name}: explosions when the boss destroys your dodge-roll copies*"
     out = {row: pob} if pob > 0 else {}  # (MECHB45's tally: this group's own entry off the name's total)
     took = f"PoB rates the explosion at a flat rate ({pob:,.1f} DPS in Full DPS), taken out. " if pob > 0 else ""
-    if blast <= 0 or use_every <= 0:
+    volatile, extra = max(number(volatile), 0.0), max(number(extra), 0.0)
+
+    def made(gap: float) -> float:
+        return 0.0 if gap <= 0 else 1 / max(gap, cooldown)
+
+    if (blast <= 0 or use_every <= 0) and volatile <= 0:
         return 0.0, [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": VOID_ILLUSION_ENTRY,
+                          "shades_made": made((min(fight_gap, DODGE_EVERY) if fight_gap > 0 else DODGE_EVERY) if charged
+                                              else fight_gap),
                           "entry_cut": out, "basis": took + ("PoB gives the explosion no damage here" if blast <= 0 else
                                                              f"no boss use rate ({where}): no copy destroyed, 0")}]
-    hit = 1 - math.exp(-copy_s / use_every)
+    hit = 1 - math.exp(-copy_s / use_every) if use_every > 0 else 0.0
     free_gap = (min(fight_gap, DODGE_EVERY) if fight_gap > 0 else DODGE_EVERY) if charged else fight_gap
     reach = dict(draws=draws, dodge_gap=fight_gap if fight_gap > 0 else math.inf)  # (no dodging rolls: none aimed)
-    free = copies_destroyed(free_gap, copy_s, use_every, cooldown, **reach) * blast
+
+    def worth(gap: float) -> float:
+        popped = copies_destroyed(gap, copy_s, use_every, cooldown, **reach, extra=extra)
+        ended = popped if copy_s == math.inf else made(gap) * (1 + extra)  # (one that never runs out ends by a hit alone)
+        return popped * blast + ended * volatile
+
+    free = worth(free_gap)
     purpose = max(DODGE_EVERY, cooldown)
     busy = lost = 0.0
     every, dps = free_gap, free
     if not charged and (fight_gap <= 0 or purpose < fight_gap):
-        extra = 1 / purpose - (1 / fight_gap if fight_gap > 0 else 0.0)
-        p_busy = min(roll_seconds * extra, 0.95)
+        more_rolls = 1 / purpose - (1 / fight_gap if fight_gap > 0 else 0.0)
+        p_busy = min(roll_seconds * more_rolls, 0.95)
         p_lost = p_busy * max(number(main_dps), 0.0)
-        p_dps = copies_destroyed(purpose, copy_s, use_every, cooldown, **reach) * blast
+        p_dps = worth(purpose)
         if p_dps - p_lost > free:
             every, dps, busy, lost = purpose, p_dps, p_busy, p_lost
     rolls = (f"the fight's own rolls ({'none' if fight_gap <= 0 else f'one every {fight_gap:.2f} s'}"
@@ -22819,22 +22844,26 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
                 f"{use_every:.2f} s; {DODGED_ON_COPY:.0%} of those land on it, a game-decided rate, LOW, at most one a "
                 f"copy)")
              + ", THE USER's 13 Dec ruling 'from the build'; " + (f"rolling on purpose every {every:g} s" if busy > 0 else rolls)
-             + f": {dps / blast:.3f} explosions a second at {blast:,.1f} each")
+             + f": {copies_destroyed(every, copy_s, use_every, cooldown, **reach, extra=extra):.3f} explosions a second at "
+             + f"{blast:,.1f} each"
+             + (f", and Volatile Shades' {volatile:,.1f} for each of {made(every) * (1 + extra):.3f} Shades a second that end "
+                "within its reach of the boss (LOW), one that runs out too (UNVERIFIED)" if volatile > 0 else "")
+             + (f"; Prospero's Due makes {extra:.2f} more a Shade, taken to explode like it (UNVERIFIED)" if extra > 0 else ""))
     if dps <= 0:
         why = (f"; rolling on purpose every {purpose:g} s would cost {main or 'the main skill'} more of its time than "
                "it gives: not counted" if fight_gap <= 0 and not charged else "")
         return 0.0, [], [{"label": f"{name}: not worth rolling for*", "value": "0 DPS", "confidence": "LOW",
-                          "entry": VOID_ILLUSION_ENTRY, "entry_cut": out, "basis": basis + why,
+                          "entry": VOID_ILLUSION_ENTRY, "entry_cut": out, "basis": basis + why, "shades_made": made(every),
                           "play": f"Rolling for {name} costs more than it gives here: 0 DPS from it."}]
     mods = [{**line("1% more Attack and Cast Speed", -100 * busy, skill=main),
                PLAYER_TIME_KEY: f"{name}'s rolls"}] if busy > 0 and main else []
     roll_note = [{"label": f"Time spent dodge rolling ({main})", "value": f"{busy:.1%} less Attack and Cast Speed",
                   "basis": (f"the build rolls every {every:g} s for {name}'s copies (beyond the fight's own "
                             f"rolls), each roll {roll_seconds:.3g} s away from {main}"), "confidence": "theory"}] if mods else []
-    literal = min(1 / every, 1 / cooldown if cooldown > 0 else 1 / every, 1 / use_every) * blast
+    literal = (min(made(every), 1 / use_every) * blast if use_every > 0 else 0.0) + made(every) * (1 + extra) * volatile
     return dps, mods, roll_note + [{
         "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": VOID_ILLUSION_ENTRY,
-        "entry_cut": out, "basis": basis,
+        "entry_cut": out, "basis": basis, "shades_made": made(every),
         "play": ((f"Dodge roll near the boss so it hits your copy (every {every:g} s): {dps:,.1f} DPS"
                   + (f", net of the extra rolls' time ({lost:,.1f})" if lost > 0 else ""))
                  + (f"; with only the fight's own rolls: {free:,.1f}" if busy > 0 else "")
@@ -54121,7 +54150,10 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
             # (MISSING6, U92: on a map the projectiles land among the other monsters of the pack too)
             burst = (number(next((x for x in sets if x.get("label") == "Projectiles"), {}).get("AreaOfEffectRadius")) / 10
                      or VOLCANO_SPRAY_RADIUS)
-            others = (1 - 1 / 8) * missing6.in_the_blast(burst)
+            # (U128: they land at random round the volcano, not aimed: RESEARCH102 R102-50, no aiming stat on its sets and a clip; so
+            # past the pack's own circle where their reach is wider than it)
+            wide = max(volcano_spray_reach(sets, speed_mod)[0] / (missing6.pack_radius()), 1.0)
+            others = (1 - 1 / 8) * missing6.in_the_blast(burst) / wide ** 2
             spray_packs = (timed + slammed) * n * others * per
             if boss is not None:  # (MECHB116: the boss stays within the spray's disc for stay_share of its life)
                 v_reach = volcano_spray_reach(sets, speed_mod)[0]  # (MECHBB7, R104-13)
