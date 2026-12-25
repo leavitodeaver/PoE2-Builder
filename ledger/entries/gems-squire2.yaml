@@ -42,10 +42,11 @@
     Assault has 17 damage areas, "Hourglass" shaped, a quarter turn apart, each leaving out the enemies of the one before, so an
     enemy is in every second one. From the same files and the gems' texts (MEDIUM-HIGH): Rapid Assault six, Bloodied Blade, Shadow
     Extraction and Rolling Slam two each; Ice Strike, Tempest Flurry, Perforate and Haemorrhage go step by step, each step its own
-    stat set and pace, from the first again after another skill (LOW, the lower reading). Later parts of other skills
-    (Aftershocks, Shockwaves, Explosions) and Charged Slash's Readied Spin aren't counted for it.
+    stat set and pace, from the first again after another skill (LOW, the lower reading). What his skills need first, and what
+    comes after their first hit: model-missing12-squire-needs and model-missing12-squire-later-hits.
     A Bell's shockwaves come from the companion's Area hits on it, one per 0.3 s, gone after its
-    Hits. How it picks between its skills is in no data (LOW-MEDIUM). Not counted: Ailments on its Bell, your hits on its Bell.
+    Hits. How it picks between its skills is in no data (LOW-MEDIUM). Not counted: your hits on its Bell
+    (Ailments on it: model-missing12-squire-bell-ailments).
     Ancestral Call I / II in its gem (AUDIT112): two ancestral spirits repeat a Strike's use, or drop two more Bells, at 50% less,
     once per 5 s / 3 s for each skill. The support's text says "Cannot Support Skills used by Minions", but the Squire's
     skills hold no type it leaves out (checked: SquireCompanionSupport adds none), and a player's video of 24 Dec 2026 shows both
@@ -77,7 +78,8 @@
   notes: >-
     SQUIRE2 (U149, an UNDERCOUNT). "Eat a Soul when you Hit an enemy with an Open Weakness" on his gear, read as your own Souls are
     (soul_eater_average) at his hits a second over the revealed 45% of the boss's Life; and 20% more damage from the one who reveals
-    it, for that 45%. On a map only Rares have a Weakness.
+    it, for that 45%. On a map only Rares have a Weakness. How long a Weakness stays open is in no source read (U190, MISSING12: the
+    one boss clip we know lasts 12 s and its marks can't be read): the note says what one open all the time would give.
   sources: ["builder/search/squire.py section 3", "KeywordPopups SoulEater, Weakness, RevealWeakness"]
   status: proposed
 - id: model-squire2-link-fire

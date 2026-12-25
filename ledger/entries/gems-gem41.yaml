@@ -81,8 +81,10 @@
     stat set doesn't carry it (PoB's export still lists it at 0 there: no effect either way) (checked:
     scratch/gem41/statuse.py over every table with a stat field). It widens each Ice Crystal's shatter explosion. The
     crystals are cast at the boss and PoB scores one explosion hit (the wall's own part); how many crystals' explosions
-    overlap one boss isn't counted by PoB or us (UNVERIFIED whether several reach it: an undercount at most). So no number
-    we count moves with it; read as moving nothing (LOW).
+    overlap one boss isn't counted by PoB or us (UNVERIFIED whether several reach it: an undercount at most). Since GEM74 / GEM75
+    the crystals that reach the boss are counted by that radius: MISSING12 (U121, an UNDERCOUNT) widens it by the 50% area where a
+    skill that Consumes Freeze breaks them (KeywordPopups IceCrystalShatter), models.CRYSTAL_SHATTER_AREA_STAT. Not on maps, whose
+    clear score reads the plain area (the low side).
   sources: ["data/game-26650308/tables/GrantedEffectStatSets.json (GlacialBoltWallPlayer)", "builder/search/models.py (VRUUN_MAKERS note)"]
   test_in_game: "Glacial Bolt's wall shattered beside a large boss: count the explosion hits."
   status: proposed

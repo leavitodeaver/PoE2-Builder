@@ -110,8 +110,8 @@ def linked_kills(kills, taken: float, count: float):
 #   gem waits for HIS Strikes, one Combo a use of a Strike however many hits it lands (the lower reading, as usage.py's for
 #   you), and takes nothing from your skills. Before, YOUR builder's Strikes were spent on it.
 # - A Bell of his: its shockwaves come from his Area Attacks' hits on it (as your own Bell's, models.tempest_bell_model):
-#   one per 0.3 s, a Bell gone after its Hits or its Duration, the quality's ramp from the Hits before. Not counted: your
-#   hits on his Bell, the Ailments on the Bell (its 30% of Physical as each Element). The low side, said in the row.
+#   one per 0.3 s, a Bell gone after its Hits or its Duration, the quality's ramp from the Hits before; (MISSING12, U188) his
+#   Ignite, Chill and Shock on the Bell: 30% of its Physical damage as each Element. Not counted: your hits on his Bell.
 # - ANCESTRAL SPIRITS (AUDIT112, an UNDERCOUNT): Ancestral Call I / II in his gem boosts his Strikes and his Tempest Bell. By the
 #   support's own data (game 27643583; the same in 27335028 and 27491293) it takes a Strike or SpecialAncestralBoost (the Bell) and
 #   leaves out NO_BOOST; its text says "Cannot Support Skills used by Minions", but his skills hold no type it leaves out
@@ -148,15 +148,18 @@ SPIRIT_LAG = (0.2, 0.3)  # s after his own Hit that each spirit's lands (the cli
 
 
 def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits: float | None = None, ring: bool = False,
-             shares: dict[str, float] | None = None) -> dict:
+             shares: dict[str, float] | None = None, filled: bool = False) -> dict:
     """{"dps", "uses": {name: a second}, "hits", "waves": a second} of a companion that uses `moves` as section 2 says.
     A move: name, hit (AverageDamage a hit), time (s a use), cooldown, combo (what it needs), strike, area, every (s
     between uses of a Warcry or Mark), hits (when each lands), lands (the same with each one's own damage), steps (a
     series: each use's time and lands); wave: a Bell's hit, every, limit, lasts, allowed, ramp, free; boost: {timer: the
     seconds between its Ancestral Boosts}; final: a series' last step is one. `spirits`: how many of a boost's two reach the
     boss (models.ANCESTOR_HITS_BOSS); `ring`: their Hits ring his Bells too; `shares`: boost_shares, worked out where not
-    given. "boosts": {name: boosted uses a second}."""
-    from builder.search import missing10, models
+    given; `filled` (MISSING12, U187's other reading): your Hits bring each of his Bells to its last Hit. "boosts": {name: boosted uses a second}. (MISSING12, squire_use.py) A move may also hold: blocked (never used),
+    needs / gives (Charges a use), wants, steps_want, leaves, sets_off (squire_use.Ground), each (% more per different skill
+    used in the past 8 s), bell_puts (squire_use.bell_puts). "later": {name: the damage after its own hits, a second}; "kinds":
+    how many different skills count; "lit": what the Ailments on his Bell add to a shockwave."""
+    from builder.search import missing10, models, squire_use
 
     spirits = int(models.ANCESTOR_HITS_BOSS if spirits is None else spirits)
     if shares is None:  # (a boost changes no use's time and gives no Combo: his uses are the same without)
@@ -164,23 +167,28 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
         shares = boost_shares(moves, plain) if plain else {}
 
     def waiting(m: dict) -> bool:
-        return bool(m.get("combo") or m.get("cooldown") or m.get("every"))
+        return bool(m.get("combo") or m.get("cooldown") or m.get("every") or m.get("needs"))
 
-    fillers = [m for m in moves if m["hit"] > 0 and not waiting(m)]
-    waits = [m for m in moves if waiting(m)]
-    now = combo = damage = 0.0
+    can = [m for m in moves if not m.get("blocked")]
+    fillers = [m for m in can if not waiting(m) and (m["hit"] > 0 or m.get("wants") or m.get("leaves"))]
+    waits = [m for m in can if waiting(m)]
+    each = number(moves[0].get("each")) / 100 if moves else 0.0
+    ground, charges, last_used, kinds = squire_use.Ground(models.CONSUME_IMMUNE), {}, {}, 0.0
+    most = {k: max(v, squire_use.CHARGES_HELD) for m in can for k, v in (m.get("needs") or {}).items()}
+    now = combo = damage = lit = 0.0
     turn = hits = waves = step = 0
     last = None
     ready = {m["name"]: 0.0 for m in waits}
     uses, boosts = {m["name"]: 0 for m in moves}, {m["name"]: 0 for m in moves}
-    owed = dict.fromkeys(uses, 0.0)
+    owed, afters = dict.fromkeys(uses, 0.0), dict.fromkeys(uses, 0.0)
     bells: list[dict] = []
     while now < fight:
-        move = next((m for m in waits if ready[m["name"]] <= now + 1e-9 and combo + 1e-9 >= (m.get("combo") or 0.0)), None)
+        move = next((m for m in waits if ready[m["name"]] <= now + 1e-9 and combo + 1e-9 >= (m.get("combo") or 0.0)
+                     and all(charges.get(k, 0.0) + 1e-9 >= n for k, n in (m.get("needs") or {}).items())), None)
         if move is None and fillers:
             move, turn = fillers[turn % len(fillers)], turn + 1
         if move is None:
-            later = [ready[m["name"]] for m in waits if ready[m["name"]] > now + 1e-9 and not m.get("combo")]
+            later = [ready[m["name"]] for m in waits if ready[m["name"]] > now + 1e-9 and not m.get("combo") and not m.get("needs")]
             if not later:
                 break  # (nothing it can use: a Combo skill with no Strike to feed it)
             now = min(later)
@@ -188,12 +196,18 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
         step, last = step + 1 if move is last else 0, move
         took, lands = one_use(move, step)
         uses[move["name"]] += 1
+        last_used[move["name"]] = now
+        different = sum(at > now - squire_use.WINDOW for at in last_used.values())
+        size, kinds = (1 + each * different) / (1 + each * len(moves)), kinds + different * took
         rings = bells if move.get("area") and not move.get("wave") else []
         last_step = bool(move.get("final") and move.get("steps")) and (step + 1) % len(move["steps"]) == 0
         boosted = 1.0 if last_step else shares.get(move["name"], 0.0)
         boosts[move["name"]] += boosted
-        damage += sum(dealt for _, dealt in lands) * (1 + boosted * spirits * missing10.ECHO_SIZE)
+        damage += sum(dealt for _, dealt in lands) * (1 + boosted * spirits * missing10.ECHO_SIZE) * size
         hits += len(lands)
+        after, more_hits = ground.after(move, step, now, took)
+        damage, hits = damage + after * size, hits + more_hits
+        afters[move["name"]] += after * size
         landings = [now + share * took for share, _ in lands]
         owed[move["name"]] += boosted
         if owed[move["name"]] >= 1 - 1e-9:  # (whole uses, for what can't be split: the spirits' Hits on his Bells)
@@ -205,28 +219,42 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
                 if at > bell["ends"] or bell["taken"] >= bell["limit"]:
                     continue
                 if at >= bell["next"] - 1e-9:
-                    damage += bell["hit"] * (1 + bell["ramp"] / 100 * bell["taken"])
+                    more = sum(e * (1 - bell["bare"].get(k, 1.0)) for k, e in (bell.get("extra") or {}).items())
+                    damage += (bell["hit"] + more) * (1 + bell["ramp"] / 100 * bell["taken"]) * size
+                    lit += more
                     waves, hits = waves + 1, hits + 1
                     bell["next"] = at + bell["every"]
                 if not bell.get("free"):
                     bell["taken"] += 1
+                for k, chance in (move.get("bell_puts") or {}).items():  # (on the Bell from the next Hit on)
+                    bell["bare"][k] = bell["bare"].get(k, 1.0) * (1 - chance)
         if move.get("combo"):
             combo = 0.0
         elif move.get("strike"):
             combo += gain
+        for k, n in (move.get("needs") or {}).items():
+            charges[k] = max(charges.get(k, 0.0) - n, 0.0)
+        for k, n in (move.get("gives") or {}).items():
+            charges[k] = min(charges.get(k, 0.0) + n, most.get(k, 0.0))
         if waiting(move):
             ready[move["name"]] = now + max(move.get("cooldown") or 0.0, move.get("every") or 0.0, took)
         now += took
         if move.get("wave"):
             alive = [b for b in bells if b["ends"] > now and b["taken"] < b["limit"]]
             allowed = max(int(move["wave"].get("allowed") or 1), 1)
-            new = [{**move["wave"], "hit": move["wave"]["hit"] * size, "ends": now + move["wave"]["lasts"], "next": now, "taken": 0}
-                   for size in (1.0, *[missing10.ECHO_SIZE * boosted] * (spirits if boosted > 0 else 0))][:allowed]
+            new = [{**move["wave"], "hit": move["wave"]["hit"] * part, "ends": now + move["wave"]["lasts"], "next": now, "taken": 0,
+                    "bare": {}, "extra": {k: e * part for k, e in (move["wave"].get("extra") or {}).items()}}
+                   for part in (1.0, *[missing10.ECHO_SIZE * boosted] * (spirits if boosted > 0 else 0))][:allowed]
+            for b in new if filled else ():
+                rung = min(int(b["limit"]), int(b["lasts"] / b["every"]))
+                damage += b["hit"] * sum(1 + b["ramp"] / 100 * k for k in range(rung)) * size
+                b["taken"] = b["limit"]
             older = allowed - len(new)
             bells = [*(alive[-older:] if older else []), *new]
     span = max(now, 1e-9)
     return {"dps": damage / span, "uses": {n: k / span for n, k in uses.items()}, "hits": hits / span, "waves": waves / span,
-            "boosts": {n: k / span for n, k in boosts.items() if k}}
+            "boosts": {n: k / span for n, k in boosts.items() if k}, "later": {n: k / span for n, k in afters.items() if k},
+            "kinds": kinds / span, "lit": lit / max(waves, 1)}
 
 
 def due_share(uses: float) -> float:
@@ -331,7 +359,7 @@ def parts_of(name: str, sets: list[dict]) -> dict:
 
 def bell_wave(sets: dict, level: dict, texts: list[str], durability: float) -> dict | None:
     """A companion's Tempest Bell as `rotation` reads it, from the bridge's sets and the gem's own numbers (`level`)."""
-    from builder.search import models
+    from builder.search import models, squire_use
 
     wave = number((sets.get("Shockwave") or {}).get("AverageDamage"))
     if wave <= 0:
@@ -342,24 +370,31 @@ def bell_wave(sets: dict, level: dict, texts: list[str], durability: float) -> d
             "lasts": next((number(s.get("Duration")) for s in sets.values() if number(s.get("Duration")) > 0), 6.0),
             "allowed": number(level.get("base_number_of_tempest_bells_allowed")) or 1.0,
             "ramp": number(level.get(models.BELL_RAMP_STAT)),
+            "extra": squire_use.bell_extra(sets.get("Shockwave") or {}, wave),
             "free": any(models.BELL_WEAPON_UNCOUNTED.match(t.strip()) for t in texts)}
 
 
-def moves_of(build, index: int, his_texts: list[str] = ()) -> list[dict]:
+def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False) -> list[dict]:
     """The skills the companion of group `index` uses (bridge companionSkills), as `rotation` reads them; "counted": what
-    PoB scores for it (its first damage set at will)."""
-    from builder.search import models
+    PoB scores for it (its first damage set at will). `boss`: also read what your build keeps on the boss (it moves damage,
+    never a use), where a skill of his asks."""
+    from builder.search import bosses, models, squire_use
     from builder.search.usage import requirements, usage_rules
 
-    rows = build.call("companionSkills", index=index)["skills"]
+    told = build.call("companionSkills", index=index)
+    rows = told["skills"]
     names = [r["name"] for r in rows]
     if not names:
         return []
     levels = {x["name"]: x for x in build.call("activeSkills", levelStats=names)["skills"]
               if x.get("group") == index and x["name"] in names}
     rules, moves = usage_rules(build), []
+    threshold = number(((levels.get(models.TEMPEST_BELL) or {}).get("levelStats") or {}).get(models.BELL_THRESHOLD_STAT))
     group = next((g for g in build.groups() if g.get("index") == index), None) or {}
     gems = {g["name"] for g in group.get("gems") or [] if g.get("enabled", True)}
+    seen = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}
+    each = number(told.get("more")) if told.get("perUse") else 0.0
+    twice = any(re.fullmatch(r"Crescendo( I+)?", g) for g in gems) or models.final_twice_line(list(his_texts))
     for r in rows:
         types, sets = set(r.get("types") or []), r.get("sets") or []
         own = levels.get(r["name"]) or {}
@@ -370,18 +405,31 @@ def moves_of(build, index: int, his_texts: list[str] = ()) -> list[dict]:
                              number((own.get("supportStats") or {}).get(models.DURABILITY_STAT)))
             used = by_label.get("Impact") or {}
         else:
-            used = next((s for s in sets if number(s.get("AverageDamage")) > 0), first)
+            used = next((s for s in sets if number(s.get("AverageDamage")) > 0 and not s.get("noDamage")), first)
         rate = number(used.get("CastRate")) or number(used.get("Speed"))
         cooldown = number(used.get("Cooldown"))
+        asked = requirements(r["name"], rules.get(r["name"]) or {})
+        need = squire_use.needs(r["name"], asked)
+        parts = parts_of(r["name"], sets)
+        stay = bosses.still_there(seen, number((sets[-1] if sets else {}).get("AreaOfEffectRadius")) / 10, 1.0)[0]
         moves.append({
-            "name": r["name"], "hit": number(used.get("AverageDamage")), "time": 1 / rate if rate > 0 else 1.0,
-            "cooldown": cooldown, "wave": wave, **parts_of(r["name"], sets),
+            "name": r["name"], "hit": 0.0 if used.get("noDamage") else number(used.get("AverageDamage")),
+            "time": max(1 / rate if rate > 0 else 1.0, number(used.get("HitTime"))),  # (A67-647: its shortest channel)
+            "cooldown": cooldown, "wave": wave, **parts,
             **boosts_of(getattr(build, "ctx", None), r["name"], gems, his_texts),
-            "combo": next((q.amount for q in requirements(r["name"], rules.get(r["name"]) or {}) if q.kind == "combo"), 0.0),
+            **squire_use.later(r["name"], sets, own.get("levelStats") or {}, stay, seen, number(told.get("movement"))), **need,
+            **(squire_use.charged(r["name"], sets, rate) if need.get("needs") else {}),
+            "sets_off": squire_use.sets_off(r["name"], types), "each": each, "twice": bool(twice and parts.get("steps")),
+            "crit": number(used.get("CritChance")) / 100, "bell_puts": squire_use.bell_puts(used, threshold),
+            "puts": {k: min(number(used.get(f"{k}ChancePerHit")) / 100, 1.0) for k in squire_use.AILMENT_LASTS},
+            "combo": next((q.amount for q in asked if q.kind == "combo"), 0.0),
             "every": every_of(types, cooldown, number(used.get("Duration"))),
             "strike": {"Attack", "Melee"} <= types and "Slam" not in types, "area": "Area" in types,
-            "counted": number(first.get("AverageDamage")) * number(first.get("Speed"))})
-    return moves
+            "counted": squire_use.pob_counts(r["name"], first)})
+    if any(m["name"] == squire_use.BAIT for m in moves):  # (A67-650; asked only then)
+        on_him = squire_use.hits_on_him(build, index, told.get("position"), seen["_boss"])
+        moves = [squire_use.baited(m, on_him) if m["name"] == squire_use.BAIT else m for m in moves]
+    return squire_use.settled(moves, rotation, squire_use.boss_state(build) if boss and squire_use.wants_boss(moves) else {})
 
 
 def every_of(types: set[str], cooldown: float, duration: float) -> float:
@@ -395,24 +443,32 @@ def every_of(types: set[str], cooldown: float, duration: float) -> float:
 def rotation_model(name: str, group: int | None, moves: list[dict]) -> tuple[list[dict], list[dict], dict]:
     """(mods, notes, the rotation) of companion `name` in socket group `group`: its damage as PoB counts it (its first
     skill, one hit a use, at will) brought to its whole rotation's."""
-    from builder.search import models
+    from builder.search import models, squire_use
 
     counted = number(moves[0].get("counted")) if moves else 0.0
     if counted <= 0:
         return [], [], {}
-    got = min((rotation(moves, ring=ring) for ring in (False, True)), key=lambda r: r["dps"])
-    if got["dps"] <= 0:
-        return [], [], got  # (a Combo skill alone: nothing of its own feeds it; left as PoB reads it)
-    factor = got["dps"] / counted
-    once = rotation([{**m, "hits": None, "lands": None, "steps": None} for m in moves])["dps"] / counted
+    # (MISSING12: a second Final Strike too, both ways; the lowest counts. Nothing he can use: held at 1%, as the tool's other
+    # skills with nothing to feed them; before, PoB's number at will stayed)
+    got, moves = min(((rotation(ms, ring=ring), ms) for ms in squire_use.ways(moves) for ring in (False, True)),
+                     key=lambda r: r[0]["dps"])
+    factor = max(got["dps"] / counted, models.AILMENT_FLOOR)
+    once = rotation([{**m, "hits": None, "lands": None, "steps": None, "wants": None, "steps_want": None,
+                      "leaves": None} for m in moves])["dps"] / counted
+    yours = ""
+    if got["waves"] > 0 and not any((m.get("wave") or {}).get("free") for m in moves):
+        most = max(rotation(moves, filled=True)["dps"], got["dps"]) / counted
+        yours = (f' (its text: "can be Hit by your skills"; whose, no source says: if yours filled every Bell of his, x{most:.3f} at most)')
     said = "; ".join(f"{m['name']} {got['uses'][m['name']]:.2f} uses a second"
                      + (" in a series of " + ", ".join(f"{sum(d for _, d in s['lands']):,.0f}" for s in m["steps"])
                         if m.get("steps") else
                         f" x {len(m['lands'])} hits, {sum(d for _, d in m['lands']):,.0f} in all" if m.get("lands") else
                         f" x {len(m['hits'])} hits of {m['hit']:,.0f}" if m.get("hits") else
                         f", {m['hit']:,.0f} a hit" if m["hit"] > 0 else "")
+                     + (f" and {got['later'][m['name']] / got['uses'][m['name']]:,.0f} after it" if got["later"].get(m["name"]) else "")
                      + (f" (after {m['combo']:g} of its own Strikes)" if m.get("combo") else "")
                      + (f" and {got['waves']:.2f} shockwaves of {m['wave']['hit']:,.0f}" if m.get("wave") else "")
+                     + (f" (+{got['lit']:,.0f} each from his Ignite, Chill and Shock on the Bell)" if m.get("wave") and got["lit"] > 0 else "")
                      for m in moves)
     note = {
         "label": f"{name}: every skill in its gem, at its own pace*", "value": f"x{factor:.3f}", "confidence": "LOW-MEDIUM",
@@ -421,8 +477,9 @@ def rotation_model(name: str, group: int | None, moves: list[dict]) -> tuple[lis
                   f"{got['hits']:.1f} hits a second. The hits a use are the game's own (Whirling Assault: 17 damage areas a "
                   f"use, an enemy in every second one); at one hit a use x{once:.3f}. It builds its own Combo, one a use "
                   "of a Strike, and takes none of yours. How it picks between its skills is in no data: in turn, each "
-                  f"waiting one as soon as it is ready.{spirits_said(moves, got, counted)} "
-                  "Not counted: Ailments on its Bell, your hits on its Bell"),
+                  f"waiting one as soon as it is ready.{spirits_said(moves, got, counted)}"
+                  f"{squire_use.said(moves, got, rotation, counted)} "
+                  f"Not counted: your hits on its Bell{yours}"),
         "play": f"{name} fights on its own: {said}."}
     # (minion=True: PoB reads a minion's DPS from HIS mods; on yours the factor reached nothing, POE2T38409)
     return models.in_group([models.raw_mod("DPS", "MORE", 100 * (factor - 1), name, minion=True)], group, {name}), [note], got
@@ -562,6 +619,7 @@ def own_souls(name: str, group: int | None, texts: list[str], hits: float, stret
         + sum(int(m.group(1)) for t in texts if (m := a.SOUL_MAX_PLUS.match(t)))
     runs = [a.soul_eater_average(stretch, a.even_segments(stretch, share, k), hits, 0.0, cap) for k in a.SOUL_SEGMENTS]
     souls = sum(runs) / len(runs)
+    full = a.soul_eater_average(stretch, a.even_segments(stretch, 1.0, 1), hits, 0.0, cap)  # (MISSING12, U190: the other reading's row)
     mods = [models.raw_mod("Speed", "INC", souls, name, minion=True)]
     if his:
         mods.append(models.raw_mod("Damage", "MORE", OPEN_MORE * his * rares, name, minion=True))
@@ -572,7 +630,8 @@ def own_souls(name: str, group: int | None, texts: list[str], hits: float, stret
                   f"fight in 3 or 4 even stretches, {cap} at most, 1% increased Skill Speed each"
                   + (f"; and {OPEN_MORE:g}% more damage to the boss while it is open, {his * rares:.0%} of the time: "
                      f"+{OPEN_MORE * his * rares:.0f}%" if his else "")
-                  + f"; from 0 again after each death ({stretch:.0f} s of fighting in a row)"),
+                  + f"; from 0 again after each death ({stretch:.0f} s of fighting in a row). How long a Weakness stays open is an estimate: "
+                  f"open all the time he would hold {full:.1f} Souls" + (f" and deal {OPEN_MORE:g}% more" if his else "")),
         "play": f"{name} speeds up as he hits the boss's Open Weakness: about {souls:.0f} Souls on average."}]
 
 
@@ -639,7 +698,7 @@ def in_the_fight(build, found: list, alive: dict | None = None, raging=()) -> tu
     if on_map is not None:
         fight = 1800.0
     for index, name in held.items():
-        got = rotation_model(name, index, moves_of(build, index, texts if name == "Summon Squire" else []))
+        got = rotation_model(name, index, moves_of(build, index, texts if name == "Summon Squire" else [], boss=True))
         mods, notes = mods + got[0], notes + got[1]
         if name != "Summon Squire" or not texts or not got[2]:
             continue

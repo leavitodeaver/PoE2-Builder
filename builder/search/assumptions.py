@@ -603,6 +603,8 @@ def snap_stats(build) -> dict:
         # (a MAIN Snap: its own consumption is the one this reading leaves to snap_found's interval, so no main cut)
         if name != SNAP and (consumes := conditions_mod.main_consumes(build, name, main_gems)):
             stats = {**stats, "_consumes": consumes}
+            if whole := conditions_mod.takes_whole(main_gems, consumes):  # (MISSING12, U195: Frostfire, an OVERCOUNT)
+                stats["_consumes_whole"] = whole
         if side := conditions_mod.side_consumes(build, SNAP, caps={}):  # (the main group is never a side consumer)
             stats = {**stats, "_side_consumes": side}
     return stats
@@ -10547,10 +10549,17 @@ def crystal_explosion_count(build: Build, name: str, index: int, spot: int,
     sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot)["sets"] or []}
     row = next((sets[k] for k in models.ICE_CRYSTAL_SETS.get(name, ()) if k in sets), {})
     radius = number(row.get("AreaOfEffectRadius")) / 10 or 2.0
+    # (MISSING12, U121) wider where a Freeze consumer shatters them; a Vruun's Aftermath Warcry "explodes" them: the plain area
+    wide = number((got.get("levelStats") or {}).get(models.CRYSTAL_SHATTER_AREA_STAT))
+    shattered = (wide > 0 and models.ICE_WARCRY_SUPPORT not in names
+                 and (bool(breakers_named) if breakers is None else any(r > 0 for _, _, r, _ in breakers)))
+    radius *= math.sqrt(1 + wide / 100) if shattered else 1.0
     seconds = number(row.get("Duration")) or models.FROST_WALL_SECONDS
     boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}
     stay, stay_how = bosses.stay_share(boss, radius, seconds)
+    if shattered:
+        stay_how += f"; Shattered by a skill that Consumes Freeze: {wide:g}% more area"
     reach = radius + bosses.hit_radius(boss)[0]
     rated, uses = None, 0.0
     if breakers is not None:
@@ -31722,7 +31731,16 @@ class Assumptions:
                 notes[0]["basis"] += (f"; {main.name} is triggered by its meta gem, so the time comes off the skills "
                                       "you use to feed it: the one used at will gets the time left (energy_feed)")
             return [], notes
-        return models.warcry_press_model(presses, main.name)
+        mods, notes = models.warcry_press_model(presses, main.name)
+        # (MISSING12, 25 Dec, words only) minions that last until killed fight on while you shout: the line stays for the
+        # ledger (your other skills lose the time), Path of Building hands it to no minion, and the row no longer says x0.83
+        if notes and main.summon and (free := self.main_free(main.group, main.name)):
+            notes[0].update({
+                "label": f"Time casting Warcries: not taken off {main.name}*", "value": "x1",
+                "basis": f"{free}, so it fights on while you shout; {notes[0]['basis'].split(': ')[0]}: only your own other skills "
+                         f"lose that time ({-mods[0]['scale']:.1f}% of the fight)",
+                "play": f"Use your Warcries on cooldown: {main.name} fights on meanwhile."})
+        return mods, notes
 
     def raging_spirits_alive(self, skill: models.Skill) -> tuple[float, str]:
         """(MECHB109, models.raging_spirits_count) Raging Spirits alive from every enabled group's Fire Spells: the main

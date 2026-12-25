@@ -1,0 +1,99 @@
+# MISSING12 (25 Dec 2026): the last short round of scratch/manager/MISSING_LIST.md before the new engine. Models and rules of the
+# engine bridge; no text is matched here. The Squire's own numbers stay in gems-squire2.yaml (model-squire2-rotation).
+- id: model-missing12-squire-needs
+  title: "A companion uses only what he can pay for: Glory, Frenzy Charges, an Ailment on the boss, a wall to break"
+  kind: model
+  model: minion_rotation
+  match: '^$'
+  stats: []
+  skill: [Summon Squire, Keeper of the Flame]
+  confidence: MEDIUM
+  notes: >-
+    MISSING12 (U197, U198, U192; OVERCOUNTS). The rotation read one need, Combo; anything else was used in turn as if free. Now Hammer
+    of the Gods, Sandblast and Ancestral Cry (Glory) and Eviscerate and Wind Serpent's Fury (Frenzy Charges) wait for it. Whether a
+    companion gains Glory is in no source read (checked: KeywordPopups Glory has no word on minions; two web searches; UNVERIFIED), so
+    the lower reading counts, none, and Sandblast's other reading is a row. Charges come from Sniper's Mark in his own gem (one an
+    Activation). Elemental Sundering's explosions need an Ailment each ("The pulse itself deals no damage"), Shield Wall a Slam, Warcry or
+    Shield Charge, Frozen Locus his Glacial Cascade. A gem with only such skills and no source deals 1% of Path of Building's
+    number, with a note that says why.
+    Also (U201, an OVERCOUNT): with a two-handed weapon he uses no shield skill (Shield Charge gave damage beside a Greatclub); with a one-handed one
+    his other slot takes a shield. A gem of his that he can't use with what he holds is no longer counted as yours. (U202) Supercharged
+    Slam in his gem stopped the whole build (Path of Building reads a stage box his copy hasn't got): now one stage.
+  sources: ["builder/search/squire_use.py sections 1 and 2", "ActiveSkills hammer_of_the_gods, sandblast, ancestral_cry, eviscerate, wind_serpents_fury, elemental_sundering, shield_wall, frozen_locus, game 27643583", "KeywordPopups Glory"]
+  test_in_game: "Put Hammer of the Gods alone in your Squire's gem and fight a boss he Heavy Stuns: does he ever use it?"
+  status: proposed
+- id: model-missing12-squire-different-skills
+  title: "The Squire's 20% more Damage for each different Skill used in the past 8 seconds: only those he used"
+  kind: model
+  model: minion_rotation
+  match: '^$'
+  stats: []
+  skill: [Summon Squire]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    MISSING12 (U199, an OVERCOUNT). Path of Building counts every skill in his gem. Now each of his hits has it for the skills he
+    really used in the 8 seconds before it, in the rotation.
+  sources: ["builder/search/squire_use.py section 3", "SquireCompanionPlayer, game 27643583"]
+  status: proposed
+- id: model-missing12-squire-later-hits
+  title: "What a companion's skills do after their first hit: Aftershocks, explosions, shockwaves"
+  kind: model
+  model: minion_rotation
+  match: '^$'
+  stats: []
+  skill: [Summon Squire, Keeper of the Flame]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING12 (U191, an UNDERCOUNT). Read as your own skill's readers have it: Shield Charge's Collision, Stampede's Slam, footsteps and
+    patches, Earthquake's Aftershock 4 s later while the boss still stands there, one Aftershock of Supercharged Slam (one stage), five
+    of Glacial Cascade's bursts, Siphoning Strike and Primal Strikes on a Shocked boss, Rapid Assault's spearheads with a Detonator
+    skill, Earthshatter's pillars and Forge Hammer's fissures with a Warcry. Crescendo's second Final Strike only where it lowers his
+    damage (whether he does it is UNVERIFIED). Not counted, named in the note: what needs a Parried, Heavy Stunned or Bleeding boss,
+    Charged Slash's Ready Stance, Sunder's second to fourth area.
+  sources: ["builder/search/squire_use.py section 4", "stat sets of each skill, game 27643583"]
+  status: proposed
+- id: model-missing12-squire-bell-ailments
+  title: "Ignite, Chill and Shock on a companion's Bell"
+  kind: model
+  model: minion_rotation
+  match: '^$'
+  stats: []
+  skill: [Summon Squire]
+  confidence: MEDIUM
+  notes: >-
+    MISSING12 (U188, an UNDERCOUNT). "Gains 30% of Damage as extra Damage of the corresponding type for each type of Elemental Ailment on
+    it", counted for your own Bell (models.bell_ailment_bonus), now for his: his hits put the Ailments on it at their own chances against
+    the Bell's threshold, gone with each Bell. Your hits on his Bell aren't counted: "can be Hit by your skills" doesn't say whose for his
+    (U187, UNVERIFIED; the boss clip we know shows a player with no attack), so a row says what they would give at most.
+  sources: ["builder/search/squire_use.py section 5", "engine/bridge.lua (minionSkillHit's gain)", "TempestBellPlayer, game 27643583"]
+  status: proposed
+- id: model-missing12-spectre-beast-flat-damage
+  title: "Flat Attack damage on Spectres and tamed beasts is multiplied by the monster's own damage (1.0.0)"
+  kind: model
+  model: engine
+  match: '^$'
+  stats: []
+  skill: [Spectre, Companion]
+  confidence: HIGH
+  notes: >-
+    MISSING12 (U200; an UNDERCOUNT for most, an OVERCOUNT for the few below x1). Patch 1.0.0: "High-power Minions are intended to gain more
+    benefit from flat added Attack Damage than weaker ones. Due to an unrelated bug, this was not applying to Spectres and Tamed
+    Beasts. This has now been fixed": Quadrillas 100% more, the Mighty Silverfist 363% more, which is their damage in the data
+    (2 and 4.63). Path of Building leaves both kinds out until the game's fix. Of 613 Spectres in 27643583, 453 are above x1, 86 below, 74 at 1. The
+    same lines settle the Squire (U189): his 45% on flat damage is the game's rule for a weaker minion, so it stays.
+  sources: ["engine/bridge.lua (bridge.addedDamage10)", "patch 1.0.0, Minions (lines 878-880 of our copy)", "Data/Spectres.lua, game 27643583", "vendor CalcActiveSkill 722-724 and PoB's CHANGELOG #2150"]
+  status: proposed
+- id: model-missing12-frostfire-takes-the-freeze
+  title: "Frostfire ends the Freeze at the next hit, for Snap and for an opening Freeze too"
+  kind: model
+  model: engine
+  match: '^$'
+  stats: []
+  skill: [Snap]
+  confidence: HIGH
+  notes: >-
+    MISSING12 (U195 = A67-637, an OVERCOUNT of up to x1.02). A Unique's Freeze lasts for three consuming hits (1.0.1), but Frostfire
+    "Consumes" all of it. Two readers weren't told and let it last three: Snap's (assumptions.snap_stats) and an opening Freeze's
+    (conditions.opening_blow_frozen).
+  sources: ["builder/search/conditions.py (takes_whole)", "SupportFrostfirePlayer, game 27643583"]
+  status: proposed
