@@ -76,7 +76,8 @@ def load_into(build: Build, state: dict) -> None:
     def stop():
         raise Reached("correct_passives")
     with pytest.raises(Reached):
-        inner.Search.load(SimpleNamespace(build=build, correct_passives=stop), state)
+        ctx = SimpleNamespace(request=None)  # (SEARCHB50: load reads the enemy from the request)
+        inner.Search.load(SimpleNamespace(build=build, correct_passives=stop, ctx=ctx), state)
 
 
 @pytest.mark.parametrize("class_name,ascendancy,host", CASES)

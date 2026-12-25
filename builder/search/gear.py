@@ -1622,7 +1622,8 @@ class Gear:
                     value = up * max(objective.value(stats), 0.0) + (1.0 - up) * max(objective.value(off_stats), 0.0)
                 else:
                     blended = up * max(objective.dps(stats), 0.0) + (1.0 - up) * max(objective.dps(off_stats), 0.0)
-                    value = goal_value(goal, blended, objective.clear(stats)["score"])
+                    half = getattr(objective, "half", None) or (1.0, 1.0)  # (MISSING6, U104: as Objective.value)
+                    value = goal_value(goal, blended * half[0], objective.clear(stats)["score"] * half[1])
                 penalty = max(objective.penalty(stats), objective.penalty(off_stats))
                 out[i] = ((math.log1p(value) if value > 0.0 else -NO_DAMAGE_OFFSET) - penalty, stats)  # (Objective.score's rule)
         finally:

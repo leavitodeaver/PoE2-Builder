@@ -1515,6 +1515,9 @@ class Objective:
         self.style = DefenceStyle(ctx.request.defence)
         # The request's goal unless overridden: balanced runs some searches on boss DPS (run.py)
         self.goal = Goal(goal or ctx.request.objective)
+        # (MISSING6, U104: both_halves) (what turns this state's DPS into the boss side's, this state's clear into the map
+        # side's), from the last time both sides were read; None: one state gives both halves, as before
+        self.half: tuple[float, float] | None = None
         # Clear fields in every mode, so a boss result can still show its clear estimate
         fields = set(BASE_FIELDS) | set(DARKNESS_FIELDS) | set(COST_WARNINGS) | {ETERNAL_LIFE_WARNING} | set(MAIN_COST_FIELDS) | set(SUSTAIN_FIELDS) | set(CLEAR_FIELDS) | {POINTS_OVER, SKILL_SLOTS, GEM_GROUPS, GEM_GROUPS_POB, ADDED_FIELD}
         if any(p.stat == "BossRecoveryPercent" for p in self.penalties):
@@ -1762,6 +1765,9 @@ class Objective:
         """What this search maximizes, before penalties."""
         if self.goal == Goal.BOSS:
             return self.dps(stats)
+        half = getattr(self, "half", None)
+        if half:  # (MISSING6, U104: each half from its own side)
+            return goal_value(self.goal, self.dps(stats) * half[0], self.clear(stats)["score"] * half[1])
         return goal_value(self.goal, self.dps(stats), self.clear(stats)["score"])
 
     def excluded(self, stats: dict) -> tuple[float, list[str]]:

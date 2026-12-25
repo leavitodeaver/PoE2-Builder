@@ -36,6 +36,7 @@ import os
 from typing import Any
 
 from builder import clock
+from builder.search import both_halves
 from builder.search import objective as objective_module
 from builder.search.objective import GRADE_SMALL, HELD_SWITCH, RESIST_FIELDS, gentle_cost, grade_cost, number, rank_key
 
@@ -223,17 +224,22 @@ def close_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: d
     inner.use_cpu_clock(payload, engine)
     deadline = clock.now() + seconds
     search = inner.Search(engine, report, payload, skeleton, 1, goal=goal, full=full)
+    halves = both_halves.begin(search, None)  # (MISSING6, U104: a balanced result's clear is its map side's)
     search.load(state)
     if full:
         search.include_in_full_dps()
     labels = request_labels(search.build.objective.penalties)
     info = close(search, deadline, labels)
+    if halves is not None:
+        halves.finish()
     summary = search.summary()
     summary["closing"] = info
     summary["wall"] = info["seconds"]
     out = search.state()
     out["coarse_held"] = [label for label in labels if label not in
                           {d["label"] for d in summary["deficits"] if d["hard"] is False}]
+    if halves is not None:
+        halves.close()
     return {**summary, "state": out}
 
 
