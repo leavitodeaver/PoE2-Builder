@@ -1779,6 +1779,7 @@ class Search:
         self.problems += [f"required passive {n} isn't reachable" for n in self.tree.allocate_required(sk.class_name)]
         if kind is not None:
             self.adopt_granted_skill(source)
+        self.tree.allocate_required_ascendancy()  # (MISSING11, U193: from the start, not when the ascendancy round is reached)
         self.resolve()
         self.gems.choose_active_skill()
         if quests:
@@ -2258,6 +2259,7 @@ class Search:
         self.require_ring_passive()
         self.ensure_required_items()  # (SEARCHD3)
         self.problems += [f"required passive {n} isn't reachable" for n in self.tree.allocate_required(sk.class_name)]
+        no_room = self.tree.allocate_required_ascendancy()  # (MISSING11, U193)
         if trimmed := self.tree.trim_to_budget():
             notes.append(f"removed {trimmed} passive(s) over a level {ctx.level} character's points")
         if play:
@@ -2267,6 +2269,8 @@ class Search:
             notes.append("started from the play this code was delivered with (" + play_state.words(play).rstrip(".") + ")"
                          + (f"; not kept, no use of it here: {', '.join(dropped)}" if dropped else ""))
         self.resolve()
+        if no_room:  # (MISSING11, U193: the pasted build's own points are spent: the round trades some for the required ones)
+            self.tree.ascendancy_round()
         self.gems.choose_active_skill()
         if quests:  # (UI10: a one-part run keeps the rewards the build took)
             self.conditions.choose_quests(**({"keep": True} if one_part(self) else {}))
