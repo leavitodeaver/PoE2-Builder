@@ -1164,7 +1164,9 @@ class Gems:
 
         return {g["name"]: group for group in groups if group["index"] != index
                 for g in group["gems"] if g["support"] and g["name"] in blocked and g["name"] in offered
-                and self.ctx.allowed_gem(g["name"]) and g["name"] not in pins.pinned_in(self.ctx, group)}
+                and self.ctx.allowed_gem(g["name"]) and g["name"] not in pins.pinned_in(self.ctx, group)
+                # (SEARCHB51, A67-638: a support the request asks for stays on the main skill, whichever group leads)
+                and not (group.get("main") and g["name"] in (getattr(self, "required_supports", None) or ()))}
 
     def release(self, group: dict, name: str) -> None:
         """Take support `name` out of `group`, its other gems as they were (the actives at their levels)."""
@@ -1345,6 +1347,18 @@ class Gems:
         self.lead_key = key
         return lead
 
+    def required_in(self, group: dict, meta: bool) -> set[str]:
+        """The supports the request asks for that no step takes out of this group: the main group's, also where it is filled as a side
+        one behind the group that leads (A67-638), and the leading group's own; none in any other group."""
+        return set() if meta and not group.get("main") else set(self.required_supports)
+
+    @staticmethod
+    def as_side(group: dict, meta: bool) -> bool:
+        """(SEARCHB51, A67-640 / 641) Whether a group is counted and ranked as a side group is: its spells beside the first gem take sockets
+        (the cautious reading), and a damage only our models count ranks its supports. Every group but the main one, so also the one that
+        leads the main support steps."""
+        return meta or not group.get("main", True)
+
     def other_groups(self, groups: list[dict]) -> list[dict]:
         """The enabled groups, the main one too, whose supports are the player's and no meta step fills (side_groups' note)."""
         filled = {g["index"] for g in Gems.filled_granted_groups(self, groups)}
@@ -1457,10 +1471,10 @@ class Gems:
         names = [g["name"] for g in group["gems"]]
         first = next((i for i, g in enumerate(group["gems"]) if g["support"]), len(names))  # the actives come first
         supports = names[first:]
-        required = set() if meta and not group.get("main") else self.required_supports  # (SEARCHB51: the main group as a side one)
         from builder.search import pins  # (UI2: a support pinned to this group's skill keeps its slot)
 
-        required = required | pins.pinned_in(self.ctx, group)
+        required = Gems.required_in(self, group, meta) | pins.pinned_in(self.ctx, group)
+        side = Gems.as_side(group, meta)  # (SEARCHB51: also the group that leads in the main one's place)
         shortlist = self._shortlist(meta, granted)
         stats = self.usage_stats()
         offered = self.candidates(index, groups)
@@ -1483,7 +1497,7 @@ class Gems:
         # Hollow Form's moved Attack takes one of its sockets like a totem's spell: UNVERIFIED, the cautious reading
         # (the manager's ruling, 12 Nov 2026, COVC5), until the game's socket rule for it is known
         hollow = self.hollow_main(group, meta)
-        used = len(names) - 1 if meta or totem or hollow else len(supports)
+        used = len(names) - 1 if side or totem or hollow else len(supports)
         slots: list[int] = []
         if used < SUPPORT_SLOTS:
             slots.append(len(names) + 1)  # append into an empty socket
@@ -1552,7 +1566,7 @@ class Gems:
             # support until the next sweep (POE2T206, 216). Then no shortlist is kept, and the next round sweeps again
             spread = ranked[0][0][0] - ranked[-1][0][0] if ranked else 0.0
             # (MISSING11, U181: for a group whose own damage no what-if reads, this order says nothing: every candidate again next round)
-            blind = meta and missing6.own_damage(build, group) is not None
+            blind = side and missing6.own_damage(build, group) is not None
             self._set_shortlist(meta, granted, seen[:SHORTLIST] if spread > EPSILON and not blind else None)
             if not meta and spread > EPSILON:
                 self.swept_ranking = [n for n in seen if n not in names]
@@ -1567,9 +1581,9 @@ class Gems:
         real_scouts = scout_real_on()
         skip = {m for m in failed if abs(before - failed[m]) <= RETRY_MOVE} if real_scouts else set()
         scouted = self.discover(index, names, options, group, skip=skip)
-        if meta and full_sweep:
+        if side and full_sweep:
             scouted += self.energy_trials(index, names, options + scouted, group, skip=skip)
-        if meta:
+        if side:
             tried = {m for _, m in scouted}
             scouted += self.own_trials(index, names, group, cases, moves, skip | tried) or []  # (MISSING11, U181)
         if real_scouts and scouted:
@@ -1940,7 +1954,7 @@ class Gems:
         first = next((i for i, g in enumerate(group["gems"]) if g["support"]), len(names))
         actives = names[:first]
         # Hollow Form's moved Attack takes one of its sockets, as in supports_round (UNVERIFIED, COVC5's cautious reading)
-        cap = SUPPORT_SLOTS - (first - 1 if self.hollow_main(group, False) else 0)
+        cap = SUPPORT_SLOTS - (first - 1 if self.hollow_main(group, False) or Gems.as_side(group, False) else 0)
         kept = [n for n in names[first:] if n in self.required_supports]
         # (not a limited support another group holds: candidates() leaves those out; a sweep's donor moves rank them)
         offered = set(self.candidates(index, build.groups()))
@@ -2189,7 +2203,7 @@ class Gems:
         names = [g["name"] for g in group["gems"]]
         first = next((i for i, g in enumerate(group["gems"]) if g["support"]), len(names))
         totem = any(n in TOTEM_METAS for n in names)
-        used = len(names) - 1 if meta or totem or self.hollow_main(group, meta) else len(names) - first
+        used = len(names) - 1 if Gems.as_side(group, meta) or totem or self.hollow_main(group, meta) else len(names) - first
         return names, first, max(0, SUPPORT_SLOTS - used)
 
     def count_rule(self, name: str) -> str | None:
@@ -2465,6 +2479,7 @@ class Gems:
             ranked = [c for _, c in sorted(zip((s for s, _ in scored), options), key=lambda x: -x[0])][:cap]
             if kind == "side":
                 ranked = self._side_ranked(options, scored, cap)
+            if kind == "side" or not group.get("main", True):  # (SEARCHB51, A67-641: also the group that leads the main steps)
                 own = self.own_rises(group, [{"group": index, "slot": len(names) + 1, "gem": c} for c in options])
                 if own is not None:  # (MISSING11, U181)
                     ranked = [c for _, c in sorted(zip(own, options), key=lambda x: -x[0])][:cap]
@@ -2522,7 +2537,7 @@ class Gems:
         build = self.build
         group = next(g for g in build.groups() if g["index"] == index)
         names, first, _ = self.socket_use(group, meta)
-        required = set() if meta and not group.get("main") else self.required_supports
+        required = Gems.required_in(self, group, meta)
         improved = False
         for out in [n for n in names[first:] if n not in required]:
             if clock.now() > deadline:
@@ -2944,7 +2959,8 @@ class Gems:
         before, snap = build.score, build.snapshot()
         dps_before = build.objective.dps(build.stats)
         best_score, best_names = before, None
-        outs = [n for n in names[first:] if n not in (set() if meta else self.required_supports)]
+        required = Gems.required_in(self, group, meta)
+        outs = [n for n in names[first:] if n not in required]
         for i, out in enumerate(outs):
             if clock.now() > deadline:
                 entry["cut"] = True

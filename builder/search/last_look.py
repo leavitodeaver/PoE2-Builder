@@ -95,6 +95,10 @@ def place_again(search: Any, freed: frozenset, deadline: float, rows: list) -> b
     from builder.search.tree import FULL_EVERY
 
     build, tree = search.build, search.tree
+    # (A67-639) after an undone tree pass (inner.TREE_PASS_GUARD) the round is judged on weighed scores: only they showed that loss
+    weigh = getattr(search, "weigh_uptimes", None) if getattr(search, "tree_pass_undone", False) else None
+    if weigh is not None:
+        weigh()
     started, snap, before, short, found = clock.now(), build.snapshot(), build.score, tree.shortfall(), tree.points_left()
     checkpoint, tree.checkpoint = tree.checkpoint, None  # (a stop inside goes back to before the round, not into it)
     try:
@@ -113,6 +117,8 @@ def place_again(search: Any, freed: frozenset, deadline: float, rows: list) -> b
             tree.attributes_round()
             if tree.resolve is not None:
                 tree.resolve()
+            if weigh is not None:
+                weigh()
     finally:
         tree.checkpoint = checkpoint
     tree.round += 1
@@ -125,6 +131,8 @@ def place_again(search: Any, freed: frozenset, deadline: float, rows: list) -> b
     if not kept:
         build.restore(snap)
         tree.candidates.clear()
+        if weigh is not None:
+            weigh()
     elif tree.checkpoint is not None:
         tree.checkpoint()
     return kept
