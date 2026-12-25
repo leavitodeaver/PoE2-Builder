@@ -81,7 +81,7 @@ def crit_blend(crit_now: float, *shares: float) -> float:
 # (a Projectile Attack): Bleed, Impale and crit as chance blends over PoB's own chance; Leech as a mean 2/7 x 100% of Hit
 # damage (DamageLifeLeech BASE; PoB's leech rate caps still apply). Pierce: the lone boss is the one target, nothing to
 # pass through (a Chain / Fork interaction not counted: LOW). Reaper's Touch: spent only on Normal / Magic targets
-# (PARSE5's check, KeywordPopups ReapersTouch): nothing on the boss.
+# (PARSE5's check, KeywordPopups ReapersTouch), so it counts on maps: missing8 section 26.
 DEATHS_CHORDS = re.compile(r"^Projectile Attacks with this weapon advance Death's Chords$", re.I)
 CHORDS = 7
 CHORD_SHARE = 2.0 / CHORDS
@@ -112,7 +112,7 @@ def chords_model(main_name: str, bleed_now: float, impale_now: float) -> tuple[l
         "confidence": "MEDIUM-LOW",
         "basis": ("each use of a Projectile Attack advances the 7 Chords (KeywordPopups DeathsChords); each effect is on "
                   "its own Chord and the 7th, so 2 uses in 7 (READING: the cycle restarts after the 7th, UNVERIFIED). "
-                  "Pierce: one target, nothing to pass through; Reaper's Touch: not spent on a Unique. PoB doesn't read "
+                  "Pierce: one target, nothing to pass through; Reaper's Touch: its own row (maps). PoB doesn't read "
                   "the line (0 before)"),
         "play": f"without it none of these; with it {share:.0%} of your Projectile Attacks Bleed, Impale, crit and Leech"}]
 

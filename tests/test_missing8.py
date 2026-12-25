@@ -199,6 +199,37 @@ def test_the_swarms_wither_the_boss():
     assert m8.swarm_withered(1 / 12, recovery=1.25)[0] > stacks
 
 
+def test_on_a_map_only_the_swarm_hits_inside_a_packs_fight_count():
+    """(A67-608) A 4 s fight: one hit lands, 3 s in, and its Withered has 1 s of the fight left."""
+    whole, _ = m8.swarm_withered(1 / 15, fight=4.0, travel=11.0)  # (a pack every 15 s: each gets a cast)
+    assert whole == pytest.approx(1 / 4)
+    shared, how = m8.swarm_withered(1 / 15, fight=4.0, travel=1.0)
+    assert shared == pytest.approx(0.25 / 3) and "33% of packs" in how  # (was the boss's 3.2)
+    assert m8.swarm_withered(1 / 15, fight=4.0, travel=1.0, monsters=5)[0] == pytest.approx(0.25 / 15)
+    assert m8.swarm_withered(1 / 15, fight=2.5, travel=1.0)[0] == 0  # (over before the first hit)
+    long = m8.swarm_withered(1 / 15, fight=1500.0, travel=1.0)[0]
+    assert long == pytest.approx(m8.swarm_withered(1 / 15)[0], rel=0.01)  # (a pack fought as long as a boss: the boss's)
+
+
+@pytest.mark.parametrize("mapping", [False, True])
+def test_covenant_of_ghorr_takes_the_packs_fight_on_a_map(monkeypatch, mapping):
+    from builder import rules10
+    from builder.preview import covenant, infiltrator
+    from builder.search import bosses, packs
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(covenant, "held", lambda texts: covenant.COVENANTS["Covenant of Ghorr"])
+    monkeypatch.setattr(infiltrator, "recovery_ratio", lambda build, groups: (1.0, "x1"))
+    monkeypatch.setattr(bosses, "hit_radius", lambda stats: (1.0, "1 m"))
+    monkeypatch.setattr(packs, "is_mapping_build", lambda build: mapping)
+    monkeypatch.setattr(packs, "kill_stats", lambda build, *a, **k: {"_map_fight": 4.0, "_map_travel": 1.0, "_map_size": 5.0})
+    answers = {"sourceLines": {"lines": []}, "groups": {"groups": []}, "getConfig": {"input": {}}, "stats": {}}
+    build = SimpleNamespace(call=lambda method, **k: answers[method], ctx=SimpleNamespace(request=None, level=90))
+    mods, notes = covenant.covenant_model(build, SimpleNamespace(name="Essence Drain", spell=True, summon=None),
+                                          {covenant.DOT_FIELDS[0]: 1000.0})
+    assert mods and "Bloatfly Swarms" in notes[0]["basis"]
+    assert build.ghorr_withered[0] == pytest.approx(0.25 / 15 if mapping else 3.2)  # (was 3.2 in both)
+
+
 def test_the_swarms_withered_joins_the_other_sources():
     from builder.search import conditions
     stacks, how = conditions._withered_stacks([], {"_ghorr_wither": (3.2, "4 swarms")})[:2]
@@ -569,8 +600,76 @@ def test_the_coins_chill_and_cap():
     assert mods[0]["name"] == "CritChance" and mods[0]["value"] == pytest.approx(-1.5) and "-1.50%" == notes[0]["value"]
     assert m8.coin_lines(crit, 9.0, "Spark")[0] == [] and m8.coin_lines(crit, 0.0, "Spark")[0] == []
     assert m8.coin_lines(crit, 0.0, None) == ([], []) and m8.coin_lines([], 13.0, "Comet") == ([], [])
-    mods, notes = m8.coin_lines(["Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch"], 0.0, None)
-    assert mods == [] and notes[0]["value"] == "0"
+    assert m8.coin_lines([REAPER_LINE], 0.0, None) == ([], [])  # (its charges and its Reaper's Touch: the tests below)
+
+
+# --- A67-609: the Reaper coin's charges, and Reaper's Touch on maps ---------------------------------------------------------
+REAPER_LINE = "Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch"
+SLAIN_LINE = "Gain 1 Reaper's Touch per Power of slain Rare or Unique Enemies"
+
+
+def test_the_reaper_coin_spends_the_power_charges_at_each_stealth_entry():
+    from builder.search import conditions
+    entries = SimpleNamespace(stealth_entries={"rate": 0.25})
+    assert m8.reaper_entries(entries, [REAPER_LINE]) == 0.25 and m8.reaper_entries(entries, []) == 0
+    assert m8.reaper_entries(SimpleNamespace(), [REAPER_LINE]) == 0  # (no Stealth: nothing spent)
+    stats = {"PowerChargesMax": 3, "PowerChargesDuration": 15, "_consumers": {"Power": {conditions.REAPER: 0.25}}}
+    count, basis = conditions._charges_held("Power")(["Gain a Power Charge every 2 seconds"], stats)
+    assert count == pytest.approx(1.0) and "the Reaper coin (each Stealth entry) consume all every 4 s" in basis
+    assert stats["_consume_all"]["Power"][conditions.REAPER][0] == pytest.approx(0.5)  # (2 an entry)
+    without = conditions._charges_held("Power")(["Gain a Power Charge every 2 seconds"],
+                                                {"PowerChargesMax": 3, "PowerChargesDuration": 15})[0]
+    assert without > 2.5  # (what still counted as held before)
+
+
+def _cycle(**more):  # (a Normal monster of 1,000 Life; a Hit of 500)
+    return {"fight": 4.0, "travel": 2.0, "kills": 2.0, "life": 2844.0, "damage": 1000.0,
+            "shares": {"Normal": 0.5, "Magic": 0.3, "Rare": 0.2}, **more}
+
+
+def test_a_reapers_touch_saves_the_life_of_a_normal_or_magic_monster():
+    sources = m8.touch_sources({"slain": 1.0}, _cycle(), 2.0)
+    assert sources[0][1:] == (pytest.approx(2.0), pytest.approx(0.4))  # (0.4 Rares a second x 5 Power)
+    spent, share, factor = m8.touch_saving(sources, _cycle(), 2.0)
+    assert (spent, share) == (pytest.approx(1.6), pytest.approx(1.0))  # (no more than the Normal and Magic ones you meet)
+    assert factor == pytest.approx(1 / (1 - (0.5 * 500 + 0.3 * 1980) / 2844))
+    assert m8.touch_saving(sources, _cycle(damage=1e5), 2.0)[2] == 1  # (one Hit kills them all anyway)
+    assert m8.touch_saving([("20 every 50 s", 2.0, 0.02)], _cycle(), 2.0)[0] == pytest.approx(1.6 * 0.3)  # (lost after 15 s)
+    assert m8.touch_saving([], _cycle(), 2.0) == (0, 0, 1)
+
+
+def test_every_source_of_reapers_touch_counts():
+    def one(lines, **more):
+        got = m8.touch_sources(lines, _cycle(), 2.0, **more)
+        return got[0][1] if got else 0.0
+    assert one({"unarmed": 1.0}, unarmed=True) == pytest.approx(0.4 * 16)  # (8,000 Life at 500 a Hit)
+    assert one({"unarmed": 1.0}) == 0 and one({"coin": 1.0}) == 0
+    assert one({"coin": 1.0}, coin=(0.5, 0.25)) == 0.5
+    assert one({}, chords=True) == pytest.approx(2 * 4 / 6 * 4 / 7)
+    assert one({}, streak=True) == pytest.approx(2 * (0.5 + 0.6 + 1.0) / 1000 * 20)
+    lines = m8.touch_lines([{"source": "item:Weapon 1", "text": SLAIN_LINE}], {"Reaper's Touch"})
+    assert lines["slain"] == 2  # (Deathblow and the notable the tool holds itself)
+    tree = {"source": "passive:Reaper's Touch", "text": SLAIN_LINE}
+    assert m8.touch_lines([tree], {"Reaper's Touch"})["slain"] == 1
+
+
+@pytest.mark.parametrize("mapping", [False, True])
+def test_reapers_touch_counts_on_maps_only(monkeypatch, mapping):
+    from builder.preview import assassin
+    from builder.search import conditions
+    monkeypatch.setattr(assassin, "allocated", lambda build: frozenset())
+    seen = {"CombinedDPS": 20_000.0, "TotalDPS": 20_000.0, "AverageDamage": 10_000.0, "Speed": 2.0, "EffectiveMovementSpeedMod": 1.3}
+    build = SimpleNamespace(boss_stats={recovery.MAPPING_KEY: 80.0} if mapping else {}, call=lambda name, **_: dict(seen),
+                            consume_all={"Power": {conditions.REAPER: (0.5, 0.25, "x")}})
+    entries, main = [{"source": "item:Coin", "text": REAPER_LINE}], SimpleNamespace(name="Spark")
+    note = m8.reapers_touch(build, main, entries, {"Spell"})[0]
+    if not mapping:
+        assert note["value"] == 0 and "Unique" in note["basis"] and objective.CLEAR_ADDED_NOTE not in note
+        return
+    assert note[objective.CLEAR_ADDED_NOTE] > 0 and "Reaper coin's 0.50 Power Charges" in note["basis"]
+    assert m8.reapers_touch(build, main, [], {"Spell"}) == []
+    seen.update({"TotalDPS": 0.0, "AverageDamage": 0.0})
+    assert objective.CLEAR_ADDED_NOTE not in m8.reapers_touch(build, main, entries, {"Spell"})[0]  # (no Hits)
 
 
 def test_a_spells_base_crit_is_read_from_the_game():

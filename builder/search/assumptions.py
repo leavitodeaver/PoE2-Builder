@@ -18690,7 +18690,14 @@ class Assumptions:
         if m8_more.SIREN_ENTRY not in forbidden and any(m8_more.SIREN_GRANT.match(t.strip()) for t in m8_texts):  # (MISSING8 11)
             m8_mods, m8_notes = m8_more.sirens_scales(m8_texts, m8_more.granted_level(build, m8_more.SIREN))
             mods, notes = mods + m8_mods, notes + m8_notes
-        if m8_more.COINS_ENTRY not in forbidden:  # (MISSING8 24: Shaper of Winter, Sunder the Flesh, Reaper)
+        if m8_more.REAPERS_ENTRY not in forbidden:  # (MISSING8 26, A67-609: Reaper's Touch on maps, the clear score only)
+            m8_notes = m8_more.reapers_touch(build, main, source_lines,
+                                             set(skill_types_of(build.ctx, main.name)) if main is not None else set())
+            m8_touch = m8_objective.pop_clear_added(m8_notes)
+            if m8_touch and hasattr(build.objective, "set_clear_added"):
+                build.objective.set_clear_added({**(getattr(build.objective, "clear_added", None) or {}), **m8_touch})
+            notes = notes + m8_notes
+        if m8_more.COINS_ENTRY not in forbidden:  # (MISSING8 24: Shaper of Winter, Sunder the Flesh)
             from builder.search import live_stats as m8_live
 
             m8_spell = main is not None and "Spell" in set(skill_types_of(build.ctx, main.name))

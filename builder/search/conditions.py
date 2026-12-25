@@ -3808,7 +3808,13 @@ CONSUMES_ALL["Power"] = (*CONSUMES_ALL["Power"], PROSPERO)
 PROSPERO_CONSUME = re.compile(r"^When you create a Shade,? consume all your Power Charges to create an additional Shade "
                               r"per Power Charge consumed$", re.I)
 PROSPERO_REFEED = re.compile(r"^(\d+(?:\.\d+)?)% chance to gain a Power Charge when your Shades die$", re.I)
-TIMED_ALL = (VILE_COMMUNION, PROSPERO)  # (consume-alls at their own events, not presses: the sawtooth below)
+# (MISSING8; A67-609, an OVERCOUNT: the charges it spends counted as held) The Reaper coin (Mods AssassinCoinReaper1, stat 29833):
+# "Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch": a consume-all at each Stealth entry the
+# build makes (stealth's build.stealth_entries, a round behind), on the same sawtooth. Its Reaper's Touch: missing8 section 26.
+REAPER = "the Reaper coin"
+CONSUMES_ALL["Power"] = (*CONSUMES_ALL["Power"], REAPER)
+TIMED_ALL = (VILE_COMMUNION, PROSPERO, REAPER)  # (consume-alls at their own events, not presses: the sawtooth below)
+TIMED_EVENT = {PROSPERO: "each Shade made", REAPER: "each Stealth entry"}  # (any other: its tick)
 
 
 def consume_all_per_use(build, kind: str, name: str, most: float) -> tuple[float, str] | None:
@@ -4550,7 +4556,7 @@ def _charges_held(kind: str):
                 climb_rate = max(net, 0.0) + spent_all
                 saw = vile_sawtooth(climb_rate, most, every)
                 said = ("Vile Communion consumes all" if list(timed) == [VILE_COMMUNION] else
-                        " and ".join(f"{n} ({'each Shade made' if n == PROSPERO else 'its tick'})" for n in timed)
+                        " and ".join(f"{n} ({TIMED_EVENT.get(n, 'its tick')})" for n in timed)
                         + " consume all")
                 basis += (f"; {said} every {every:g} s: {spent_all * every:.2f} a tick, the count "
                           f"climbing again at {climb_rate:.2f}/s, so {saw:.2f} held on average (the Power Charges' "
@@ -20409,9 +20415,14 @@ class Conditions:
         if (shade_flow and number(shade_flow[0]) > 0
                 and any(PROSPERO_CONSUME.match(str(line["text"]).strip()) for line in lines)):
             consumers.setdefault("Power", {})[PROSPERO] = number(shade_flow[0])
+        from builder.search import missing8 as m8_reaper  # (A67-609: REAPER's note, a round behind)
+
+        if (m8_entries := m8_reaper.reaper_entries(self.build, [line["text"] for line in lines])) > 0:
+            consumers.setdefault("Power", {})[REAPER] = m8_entries
         own_kept: dict[str, dict[str, float]] = {}  # (MECHC58: each consumer's own chance not to remove; OWN_KEPT)
         spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE, VILE_COMMUNION,
-                                                                            "Moonbeams (Bloodforged)", PROSPERO})  # (GEMR19; MECHR34)
+                                                                            "Moonbeams (Bloodforged)", PROSPERO,
+                                                                            REAPER})  # (GEMR19; MECHR34; MISSING8)
         if spenders:
             for row in self.build.call("activeSkills", levelStats=spenders, supportStats=list(OWN_KEPT_STATS))["skills"]:
                 if row.get("name") in spenders and not row.get("disabled"):

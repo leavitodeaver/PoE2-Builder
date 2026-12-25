@@ -393,9 +393,16 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     buff = missing8.covenant_buff(covenant.name, level, BUFF_MORE)
     swarm_how = ""
     if covenant.name == "Covenant of Ghorr":
-        withered, swarm_how = missing8.swarm_withered(recasts, recovery, given, bosses.hit_radius(circle_stats)[0])
+        from builder.search import packs
+
+        pack = packs.kill_stats(build) if packs.is_mapping_build(build) else {}  # (A67-608: on a map, the pack's fight only)
+        fight = models.number(pack.get("_map_fight"))
+        withered, swarm_how = missing8.swarm_withered(
+            uptime(covenant.cooldown, recovery)[1], recovery, given, 0.0 if fight > 0 else bosses.hit_radius(circle_stats)[0],
+            fight=fight, travel=models.number(pack.get("_map_travel")), monsters=models.number(pack.get("_map_size")) or 1.0)
         build.ghorr_withered = (withered, swarm_how)
-        swarm_how = f" Bloatfly Swarms: {withered:.1f} Withered on the boss on average ({swarm_how}), capped with your other sources."
+        swarm_how = (f" Bloatfly Swarms: {withered:.2g} Withered on {'an average monster' if fight > 0 else 'the boss'} on average "
+                     f"({swarm_how}), capped with your other sources.")
     more = buff * up * stand
     drain = covenant.drain_per_second * up + covenant.drain_on_cast * recasts
     mods = [models.line(covenant.line, more),

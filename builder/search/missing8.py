@@ -315,9 +315,15 @@ def granted_level(build: Any, name: str) -> int:
 # x the hits each lands (one a second from when it gets there) x 2 s / the time between Covenants.
 # Caveats checked: a swarm is ONE Bloatfly (one monster a spawn; more would be more stacks: the lower reading); the first swarm
 # taken 2 s in, so the last falls as the Covenant ends and isn't counted (the lower: 4, not 5); the walk from where you stand to
-# the boss; the Covenant is pressed only when its buff reaches the main skill (covenant.reaches), so a Chaos hitter without
-# damage over time doesn't press it for the Withered alone (an UNDERCOUNT). Not counted: the swarm's own small hit (its number
-# at your level isn't in the export: an UNDERCOUNT). Read a round behind (build.ghorr_withered), like the other shares.
+# the boss; the Covenant is pressed only when its buff reaches the main skill (covenant.reaches: damage over time), and nothing
+# is lost by that: under 1.0 Withered raises Damage over Time taken (KeywordPopups Withered), the same damage. Not counted: the
+# swarm's own small hit (its number at your level isn't in the export: an UNDERCOUNT). Read a round behind
+# (build.ghorr_withered), like the other shares.
+# On a map (A67-608, AUDIT112; an OVERCOUNT: the boss's 3.2 stood there too) the Covenant stays with the pack it was cast for, so
+# only the swarms and hits inside that pack's fight count, each hit's Withered up to the fight's end, times the share of packs that
+# get a cast (one cast each cooldown, or each pack if that is longer). The skill has no Area type (ActiveSkills geometry_spell:
+# Triggerable, Spell, Hit, AttackInPlace), so a hit is taken to reach one monster of the pack: the lower reading; the row has the
+# whole pack hit at once.
 GHORR_SET, GHORR_ENTRY = "CovenantOfGhorrPlayer", "model-missing8-ghorr-swarm"
 FLY_SPEED, FLY_REACH, FLY_CAST, FLY_WITHERED = 0.8, 0.6, 1.0, 2.0  # m a second, m, s, s
 COVENANT_BUFFS = {
@@ -332,14 +338,29 @@ def covenant_buff(name: str, level: int, typed: float = 10.0) -> float:
 
 
 def swarm_withered(recasts: float, recovery: float = 1.0, metres: float = 0.0, boss_radius: float = 0.0,
-                   duration: float = 10.0) -> tuple[float, str]:
-    """(Withered stacks the swarms keep on the boss on average over the fight, how): `recasts` Covenants a second, `recovery`
-    the cooldown recovery, the boss's middle `metres` from where the swarms appear."""
+                   duration: float = 10.0, fight: float = 0.0, travel: float = 0.0, monsters: float = 1.0) -> tuple[float, str]:
+    """(Withered stacks the swarms keep on the boss on average over the fight, how): `recasts` Covenants a second (as the
+    cooldown allows, before any map share), `recovery` the cooldown recovery, the boss's middle `metres` from where the swarms
+    appear. On a map (`fight` s a pack, `travel` s to the next, `monsters` of it): on an average monster of the pack while you
+    fight it."""
     every = live_stats.value(GHORR_SET, "base_cooldown_modifiable_repeat_interval_ms", 2000.0) / 1000 / max(recovery, 1e-9)
     lives = live_stats.value(GHORR_SET, "base_secondary_skill_effect_duration", 6000.0) / 1000
     swarms = math.floor((duration - 1e-6) / every)
     walk = max(0.0, metres - boss_radius - FLY_REACH) / FLY_SPEED
     hits = max(0, math.floor((lives - walk) / FLY_CAST + 1e-9))
+    if fight > 0:
+        if recasts <= 0:
+            return 0.0, "no Covenant cast"
+        interval = 1 / recasts
+        casts = math.ceil(fight / interval - 1e-9)  # (a pack fought for longer than the cooldown gets another)
+        landed = [t for c in range(casts) for s in range(1, swarms + 1) for h in range(1, hits + 1)
+                  if (t := c * interval + s * every + walk + h * FLY_CAST) < fight]
+        whole = sum(min(FLY_WITHERED, fight - t) for t in landed) / fight
+        packs = min(1.0, (fight + max(travel, 0.0)) / interval)
+        return whole * packs / max(monsters, 1.0), (
+            f"on a map: {len(landed)} hits land in a pack's {fight:.1f} s fight (a swarm every {every:.2g} s, the first hit "
+            f"{every + walk + FLY_CAST:.1f} s in), {whole:.2f} Withered on average if each hit reached the whole pack; "
+            f"{packs:.0%} of packs get a cast, and a hit is taken to reach 1 of the pack's {max(monsters, 1.0):.1f} monsters")
     stacks = max(recasts, 0.0) * swarms * hits * FLY_WITHERED
     return stacks, (f"{swarms} swarms a Covenant (one every {every:.2g} s, {lives:g} s each), {hits} hits each after a {walk:.1f} s "
                     f"walk, {FLY_WITHERED:g} s of Withered a hit, a Covenant every {1 / recasts if recasts > 0 else 0:.1f} s")
@@ -1200,9 +1221,8 @@ def with_oath(share: float, oath: float) -> float:
 # - Sunder the Flesh: "+N% to Spell Critical Hit Chance" (PoB reads it) and "Maximum base Critical Hit Chance for Spells is 15%"
 #   (base_spell_critical_strike_chance_cap_is_15%; an OVERCOUNT: nothing read the cap). The main Spell's own base (SpellCritChance
 #   of its stat set) with every "+N% to (Spell) Critical Hit Chance" line stops at 15%. Side skills' aren't capped here.
-# Left: Reaper ("Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch"): Reaper's Touch does nothing
-# against a Unique (KeywordPopups ReapersTouch: spent on Normal and Magic targets), but the Power Charges it spends still count as
-# held (an OVERCOUNT for a loaded build that has the coin and lives on them; its row says so).
+# Reaper ("Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch"): the charges it spends are the
+# charge model's (conditions.REAPER, A67-609), its Reaper's Touch is section 26's.
 BLOCK_GUARD = re.compile(r"^Gain Guard for (\d+(?:\.\d+)?) seconds equal to (\d+(?:\.\d+)?)% of Damage Blocked$", re.I)
 PHYSICAL_CHILLS = re.compile(r"^Physical Damage from Hits also Contributes to Chill Magnitude$", re.I)
 SPELL_CRIT_CAP = re.compile(r"^Maximum base Critical Hit Chance for Spells is (\d+(?:\.\d+)?)%$", re.I)
@@ -1233,8 +1253,8 @@ def block_guard(texts: Iterable[str], size: float, rate: float) -> tuple[float, 
 
 
 def coin_lines(texts: Iterable[str], base: float, spell: str | None) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) of Shaper of Winter, Sunder the Flesh's cap and Reaper. `spell`: the main skill where it is a Spell, `base` its
-    own base Critical Hit Chance in % (0: not read)."""
+    """(mods, notes) of Shaper of Winter and Sunder the Flesh's cap. `spell`: the main skill where it is a Spell, `base` its own
+    base Critical Hit Chance in % (0: not read)."""
     from builder.search import models
 
     texts, mods, notes = [str(t).strip() for t in texts], [], []
@@ -1254,9 +1274,6 @@ def coin_lines(texts: Iterable[str], base: float, spell: str | None) -> tuple[li
         row("Spells' base Critical Hit Chance is capped*", f"-{over:.2f}%" if over > 0 else "0",
             f"{spell}'s own {base:g}% and your +{added:g}% against the cap of {min(caps):g}%" if base > 0 else
             f"{spell}'s own base wasn't read, so no cap was applied")
-    if any(REAPER_COIN.match(t) for t in texts):
-        row("Reaper coin*", "0", "Reaper's Touch does nothing against a boss (it is spent on Normal and Magic targets). The coin spends "
-            "your Power Charges each time you enter Stealth, and they still count as held here: too high if you rely on them", "LOW")
     return mods, notes
 
 
@@ -1288,3 +1305,145 @@ def ash_cover(spirits: float, how: str, spirit_seconds: float) -> tuple[list[dic
         "basis": (f"{ASH_FLAMMABILITY:g}% increased Flammability magnitude for {ASH_SECONDS:g} s from each Spirit, {share:.0%} of the fight ({how}). "
                   f"If a Spirit keeps casting on him: {min(1.0, spirits):.0%} (how often one casts is in no data)"),
         "play": "Hit the boss with Ancestrally Boosted Fire Spells: each makes a Spirit that Covers him in Ash"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 26. Reaper's Touch on maps (A67-609, AUDIT112; an UNDERCOUNT to 0: every reader said "nothing on the boss" and none counted it
+# on a map). KeywordPopups ReapersTouch (27643583): "You can have up to 100 Reaper's Touch. You lose 1 Reaper's Touch if able when
+# Hitting a Normal or Magic target to give that Hit Culling Strike and infinite Culling Strike threshold. All Reaper's Touch is lost
+# if you go 15 seconds without gaining any": one Hit kills one Normal or Magic monster, whatever Life it has.
+# Its sources (checked: every Stats id with "reaper" and "touch" and where Mods, PassiveSkills, the skill stat sets and BuffDefinitions
+# use it, 27643583, plus KeywordPopups' Killstreak and DeathsChords; second source poe2db Reapers_Touch, ledger
+# no-effect-reapers-touch-gain):
+# - "Gain N per Power of slain Rare or Unique Enemies" (the Assassin's notable, Deathblow): a Rare has 5 Power (KeywordPopups Power);
+# - "Gain N when you Hit a Rare or Unique Enemy with Unarmed Attacks" (gloves): the main skill's Hits on each Rare of a pack;
+# - the Reaper coin: the Power Charges it consumes at your Stealth entries (the charge model's, a round behind);
+# - Death's Harp's Chords: the 6th gives 2 and the 7th repeats it, 4 every 7 uses of the main Projectile Attack while you fight;
+# - Soul Collector: Killstreak 60 gives 20, once an area. How many monsters an area holds is in no data: taken as 1,000 Power, the
+#   last milestone's own number (LOW).
+# Whole packs (THE USER's rule): the monsters killed a second, their Normal and Magic share, at most that many touches spent (and only
+# those spent within 15 s of a gain). A touched monster costs you one Hit instead of its Life: the Life saved, as a share of the
+# pack's, goes to the clear score alone (objective.CLEAR_ADDED_NOTE).
+# Caveats checked: your own Hits only (a minion main spends none), a main without Hits spends none, a monster that dies to one Hit
+# anyway saves nothing, a boss takes none of it (Unique) and his adds die at the boss preset's pace whatever kills them. Map bosses'
+# 20 Power isn't counted as a source (an UNDERCOUNT); the faster clear doesn't feed back into the kills (an UNDERCOUNT).
+REAPERS_ENTRY = "model-missing8-reapers-touch"
+TOUCH_SLAIN = re.compile(r"^Gain (\d+(?:\.\d+)?) Reaper's Touch per Power of slain Rare or Unique Enemies$", re.I)
+TOUCH_UNARMED = re.compile(r"^Gain (\d+(?:\.\d+)?) Reaper's Touch when you Hit a Rare or Unique Enemy with Unarmed Attacks$", re.I)
+TOUCH_NODE = "Reaper's Touch"
+TOUCH_MOST, TOUCH_SECONDS = 100.0, 15.0
+MONSTER_POWER = {"Normal": 1.0, "Magic": 2.0, "Rare": 5.0}
+STREAK_TOUCHES, AREA_POWER = 20.0, 1000.0
+CHORD_TOUCHES, CHORD_GAINS = 4 / 7, 2 / 7  # (a use: the 6th Chord's 2 and the 7th's repeat)
+
+
+def reaper_entries(build: Any, texts: Iterable[str]) -> float:
+    """Stealth entries a second that consume the Power Charges (the Reaper coin; 0 without it)."""
+    if not any(REAPER_COIN.match(str(t).strip()) for t in texts):
+        return 0.0
+    return max(number((getattr(build, "stealth_entries", None) or {}).get("rate")), 0.0)
+
+
+def touch_lines(entries: Iterable[dict], have: Iterable[str]) -> dict[str, float]:
+    """{"slain": N, "unarmed": N, "coin": 0 or 1} summed over the build's lines; the Assassin's notable counts once whether its line
+    is in them (a 1.0 tree) or only its node is held (`have`, the tool's own Assassin)."""
+    out = {"slain": 0.0, "unarmed": 0.0, "coin": 0.0}
+    node = False
+    for e in entries:
+        text = str(e.get("text") or "").strip()
+        if m := TOUCH_SLAIN.match(text):
+            out["slain"] += float(m.group(1))
+            node = node or TOUCH_NODE.lower() in str(e.get("source") or "").lower()
+        elif m := TOUCH_UNARMED.match(text):
+            out["unarmed"] += float(m.group(1))
+        elif REAPER_COIN.match(text):
+            out["coin"] = 1.0
+    if TOUCH_NODE in set(have) and not node:
+        out["slain"] += 1.0
+    return out
+
+
+def touch_sources(lines: dict, cycle: dict, uses: float, coin: tuple[float, float] = (0.0, 0.0), unarmed: bool = False,
+                  chords: bool = False, streak: bool = False) -> list[tuple[str, float, float]]:
+    """[(source, Reaper's Touch a second, gains a second)] on a map: `cycle` is packs.clear_cycle's, `uses` the main skill's uses a
+    second, `coin` the Power Charges the Reaper coin consumes and your Stealth entries, a second."""
+    from builder.search import packs
+
+    shares, kills = cycle["shares"], cycle["kills"]
+    rares, fighting = kills * shares["Rare"], cycle["fight"] / (cycle["fight"] + cycle["travel"])
+    out = []
+    if lines.get("slain"):
+        out.append((f"{rares:.2f} Rares killed a second x {MONSTER_POWER['Rare']:g} Power", lines["slain"] * MONSTER_POWER["Rare"] * rares, rares))
+    if lines.get("unarmed") and unarmed:
+        normal = cycle["life"] / sum(shares[r] * packs.RARITY_LIFE[r] for r in shares)
+        hits = max(1.0, normal * packs.RARITY_LIFE["Rare"] * uses / cycle["damage"])
+        out.append((f"{hits:.1f} Unarmed Hits on each Rare", rares * min(lines["unarmed"] * hits, TOUCH_MOST), rares * hits))
+    if lines.get("coin") and coin[0] > 0:
+        out.append((f"the Reaper coin's {coin[0]:.2f} Power Charges a second", coin[0], coin[1]))
+    if chords and uses > 0:
+        out.append(("Death's Chords, 4 every 7 uses", uses * fighting * CHORD_TOUCHES, uses * fighting * CHORD_GAINS))
+    if streak:
+        areas = kills * sum(shares[r] * MONSTER_POWER[r] for r in shares) / AREA_POWER
+        out.append((f"Soul Collector's {STREAK_TOUCHES:g} an area", areas * STREAK_TOUCHES, areas))
+    return out
+
+
+def touch_saving(sources: list[tuple[str, float, float]], cycle: dict, uses: float) -> tuple[float, float, float]:
+    """(Reaper's Touch spent a second, the share of the Normal and Magic monsters it kills, the clear damage's factor)."""
+    from builder.search import packs
+
+    shares = cycle["shares"]
+    small = {r: shares[r] for r in ("Normal", "Magic")}
+    met = cycle["kills"] * sum(small.values())
+    if met <= 0 or cycle["life"] <= 0:
+        return 0.0, 0.0, 1.0
+    spent = min(sum(t for _, t, _ in sources), met * min(1.0, TOUCH_SECONDS * sum(g for _, _, g in sources)))
+    normal = cycle["life"] / sum(shares[r] * packs.RARITY_LIFE[r] for r in shares)
+    one = cycle["damage"] / max(uses, 1e-9)
+    saved = spent / met * sum(s * max(normal * packs.RARITY_LIFE[r] - one, 0.0) for r, s in small.items()) / cycle["life"]
+    return spent, spent / met, 1 / max(1 - saved, 1e-3)
+
+
+def reapers_touch(build: Any, main: Any, entries: list[dict], main_types: set[str]) -> list[dict]:
+    """The row of the build's Reaper's Touch, its worth on a map riding on it for the clear score; [] without a source."""
+    from builder.preview import assassin
+    from builder.search import conditions, objective, packs, parse6_lines
+
+    if main is None:
+        return []
+    have = assassin.allocated(build)
+    lines = touch_lines(entries, have)
+    chords = parse6_lines.chords_on([str(e.get("text") or "") for e in entries], main_types)
+    streak = assassin.SOUL_COLLECTOR in have
+    if not any(lines.values()) and not chords and not streak:
+        return []
+    note = {"label": "Reaper's Touch: one Hit kills a Normal or Magic monster (maps)*", "value": 0, "entry": REAPERS_ENTRY,
+            "confidence": "LOW", "play": ""}
+    if not packs.is_mapping_build(build):
+        return [{**note, "confidence": "HIGH", "basis": (
+            "counted when you ask for a mapping build. A boss is Unique, and the game spends Reaper's Touch on Normal and Magic "
+            "monsters only; his adds die at the boss preset's pace here whatever kills them")}]
+    fields = [p + f for p in ("", "Minion.") for f in (*packs.KILL_FIELDS, *objective.CLEAR_PARTS)]
+    stats = {**build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod", packs.USE_SHARE, "LedgerUnarmedMelee"]),
+             **(build.boss_stats or {})}
+    cycle = packs.clear_cycle(stats)
+    if not cycle:
+        return [{**note, "basis": "the build's clear couldn't be read (no damage yet)"}]
+    if objective.per_second(stats, "Minion.") > objective.per_second(stats):
+        return [{**note, "basis": f"{main.name}'s damage is its minions', and only your own Hits spend Reaper's Touch: 0"}]
+    if number(stats.get("LedgerNoHit")) or max(number(stats.get("TotalDPS")), number(stats.get("AverageDamage"))) <= 0:
+        return [{**note, "basis": f"{main.name} doesn't Hit, and only Hits spend Reaper's Touch: 0"}]
+    uses = objective.clear_estimate(stats, cycle["damage"])["uses_per_second"]
+    consumed = ((getattr(build, "consume_all", None) or {}).get("Power") or {}).get(conditions.REAPER) or (0.0, 0.0)
+    sources = touch_sources(lines, cycle, uses, (number(consumed[0]), number(consumed[1])),
+                            number(stats.get("LedgerUnarmedMelee")) > 0, chords, streak)
+    spent, share, factor = touch_saving(sources, cycle, uses)
+    if spent <= 0:
+        return [{**note, "basis": "you have a source of Reaper's Touch, but this build gains none of it (no Power Charges at a Stealth "
+                                  "entry, or a main skill that isn't Unarmed): 0"}]
+    added = cycle["damage"] * (factor - 1)
+    note.update(value=f"x{factor:.3f} damage while clearing", basis=(
+        f"{sum(t for _, t, _ in sources):.2f} gained a second ({'; '.join(f'{how}: {t:.2f}' for how, t, _ in sources)}), {spent:.2f} spent: "
+        f"{share:.0%} of the Normal and Magic monsters you meet die to one Hit, whatever their Life. Counted in the clear score only"),
+        play="Hit packs with a skill that reaches many monsters: each Normal or Magic monster hit spends one and dies")
+    return [{**note, objective.CLEAR_ADDED_NOTE: added}]

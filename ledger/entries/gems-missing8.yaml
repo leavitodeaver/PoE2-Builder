@@ -39,7 +39,8 @@
   confidence: MEDIUM-LOW (one Bloatfly a swarm, the first 2 s in; the numbers from the game files alone)
   notes: >-
     MISSING8 (MISSING_LIST U35, an UNDERCOUNT to 0). A swarm every 2 s for the Covenant's 10 s, each 6 s, one hit a second with 2 s
-    of Withered. Also: the three Covenants' buff by level, 10% to 15% (it was 10% at every level).
+    of Withered. On a map only the hits inside a pack's fight count, in the share of packs that get a cast (A67-608). Also: the
+    three Covenants' buff by level, 10% to 15% (it was 10% at every level).
   sources: ["builder/search/missing8.py section 3", "game 27643583 MonsterVarieties 3237, GSGhorrMinionWither, CovenantOfGhorrPlayer; poe2db Covenant_of_Ghorr"]
   status: proposed
 
@@ -317,15 +318,29 @@
   status: proposed
 
 - id: model-missing8-coins
-  title: "Righteous Bastion, Shaper of Winter, Sunder the Flesh, Reaper (coins)"
+  title: "Righteous Bastion, Shaper of Winter, Sunder the Flesh (coins)"
   kind: model
   model: coin_lines
-  match: '^(?:Gain Guard for \d+(?:\.\d+)? seconds equal to \d+(?:\.\d+)?% of Damage Blocked|Physical Damage from Hits also Contributes to Chill Magnitude|Maximum base Critical Hit Chance for Spells is \d+(?:\.\d+)?%|Consume all Power Charges when you enter Stealth to gain equivalent Reaper''s Touch)$'
+  match: '^(?:Gain Guard for \d+(?:\.\d+)? seconds equal to \d+(?:\.\d+)?% of Damage Blocked|Physical Damage from Hits also Contributes to Chill Magnitude|Maximum base Critical Hit Chance for Spells is \d+(?:\.\d+)?%)$'
   confidence: MEDIUM
   notes: >-
     MISSING8 (MISSING_LIST U117). Guard from Blocked hits (the Knight's notable too), Physical damage in the Chill, and the 15% cap on
-    a main Spell's base Critical Hit Chance (an OVERCOUNT before). Reaper is a row: 0 on a boss.
+    a main Spell's base Critical Hit Chance (an OVERCOUNT before).
   sources: ["builder/search/missing8.py section 24", "game 27643583 Mods AssassinCoin*"]
+  status: proposed
+
+- id: model-missing8-reapers-touch
+  title: "Reaper's Touch on maps: one Hit kills a Normal or Magic monster; the Reaper coin spends your Power Charges"
+  kind: model
+  model: reapers_touch
+  match: '^Consume all Power Charges when you enter Stealth to gain equivalent Reaper''s Touch$'
+  stats: ["consume_all_power_charges_on_entering_stealth_to_gain_reapers_touch_per_power_charge_consumed", "gain_X_reapers_touch_per_monster_power_of_slain_rare_or_unique_enemies"]
+  confidence: LOW (whole packs at the build's own clear; the 1,000 Power an area for Soul Collector)
+  notes: >-
+    MISSING8 (A67-609). The coin consumes every Power Charge at each Stealth entry (an OVERCOUNT before: they counted as held).
+    Reaper's Touch from the coin, the Assassin's notable, Deathblow, Unarmed Hits, Death's Harp and Soul Collector kills Normal and
+    Magic monsters with one Hit: the Life saved a pack goes to the clear score (an UNDERCOUNT to 0 before). Nothing on a Unique.
+  sources: ["builder/search/missing8.py section 26", "builder/search/conditions.py REAPER", "game 27643583 KeywordPopups ReapersTouch, Killstreak, Power; Mods AssassinCoinReaper1, UniqueReapersTouchOnKill1; PassiveSkills AscendancyShadow1Notable1"]
   status: proposed
 
 - id: model-missing8-covered-in-ash
