@@ -324,6 +324,20 @@ def test_the_map_side_leaves_the_floors_alone():
     assert search.floors_held is False  # (whichever way the search leaves the map side: Build.restore enters too)
 
 
+def test_a_step_the_deadline_stopped_still_counts_as_that_sides_work():
+    search, build, halves = begin(MAP)
+    halves.before_pass()
+    halves.before_step("jewels")
+    build.evals += 40  # (then OutOfTime: after_step is never reached)
+    halves.home()
+    assert halves.report()["sides"][MAP]["evals"] == 40 and halves.report()["sides"][BOSS]["evals"] == 0
+    halves.before_step("tree")
+    build.evals += 5
+    halves.after_step("tree", 1.0, 5, False)
+    halves.home()
+    assert halves.report()["sides"][BOSS]["evals"] == 5
+
+
 def test_a_known_side_is_read_with_one_settle():
     search, build, halves = begin()
     halves.start()

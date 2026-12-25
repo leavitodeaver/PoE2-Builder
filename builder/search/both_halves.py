@@ -141,6 +141,7 @@ class Halves:
         self.reads, self.read_seconds = 0, 0.0
         self.undone: list[dict] = []
         self.side_work = {BOSS: [0.0, 0], MAP: [0.0, 0]}  # side -> [the steps' seconds, their what-ifs]
+        self.open: tuple | None = None  # the step under way: (side, when it began, the what-ifs then)
         self.started = clock.now()
         self.build.enemy_side, self.build.enter_side = BOSS, self.enter
 
@@ -424,6 +425,7 @@ class Halves:
         the weights they were chosen with."""
         if phase in WEIGHS and self.since and self.last is not None:
             self.check()
+        self.open = (self.side or BOSS, clock.now(), self.build.evals)
 
     def _reweighed(self) -> None:
         """The part-time effects were weighed again on this side: its own numbers move, the build is the same, the other
@@ -440,6 +442,7 @@ class Halves:
 
     def after_step(self, phase: str, seconds: float, evals: int, changed: bool) -> bool:
         """A step ended. True when the reading it was due undid it (with the steps since the last reading)."""
+        self.open = None
         work = self.side_work[self.side or BOSS]
         work[0], work[1] = work[0] + seconds, work[1] + evals
         self.owed += seconds
@@ -495,6 +498,10 @@ class Halves:
 
     def home(self) -> None:
         """On the boss side, whatever ran since the last reading read and held to it."""
+        if self.open is not None:  # (a step the deadline stopped)
+            side, began, evals = self.open
+            work, self.open = self.side_work[side], None
+            work[0], work[1] = work[0] + clock.now() - began, work[1] + self.build.evals - evals
         if not self.guard:
             return
         if self.now is not None and self.since:
