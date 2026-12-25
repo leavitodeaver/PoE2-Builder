@@ -3630,12 +3630,6 @@ NOT_MODELED_YET = {
 # Every Meta gem the game files mark live (data/game-*/live.json) is in exactly one of META_GEMS, NO_ENERGY_ON_A_BOSS,
 # NOT_MODELED_YET, OTHER_METAS or DEPRECATED (tests/test_models.py), so none is dropped silently.
 OTHER_METAS = {
-    # (MISSING8 U102) Whether players can get it now is open: its SkillGems row in 27643583 has no CraftingTypes and no
-    # CraftingLevel, as the removed Cast on Melee Kill's (Cast on Critical: 14), and no item or passive grants it, so
-    # liveness calls it "unresolved" (PoB's export still carries it); poe2db (24 Dec 2026) shows its card, no drop source and
-    # no deprecated mark. Its text decides its worth in a fight either way.
-    "Cast on Death": "casts its socketed Spells only when you die, so it adds nothing to a fight you live through (no source for "
-                     "it is known in 1.0.1: UNVERIFIED)",
     # (META1) moved from NOT_MODELED_YET: the search's Weaver round (gems.Gems.weaver_round) + its cost (bridge)
     "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of the SUM of their base "
                      "costs a use (bridge installWeaverTrapCost / weaverSumCosts; UNVERIFIED, weaver_cost_notes); PoB prices each socketed trap at its throw rate with the hidden support's "

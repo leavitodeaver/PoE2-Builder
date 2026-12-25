@@ -23041,8 +23041,8 @@ class Assumptions:
                 savage_how + f"; {m.group(1)}% of maximum Life", False, expiry))
         from builder.search import missing8  # (its section 24: Righteous Bastion, the Knight's notable and the coin)
 
-        if missing8.COINS_ENTRY not in set(build.ctx.request.forbid_ledger_entries) and any(
-                missing8.BLOCK_GUARD.match(t) for t in stripped):
+        if any(missing8.BLOCK_GUARD.match(t) for t in stripped) and (
+                missing8.COINS_ENTRY not in set(build.ctx.request.forbid_ledger_entries)):
             size, blocked = missing8.blocked_hits({**stats, **build.call("stats", fields=list(objective.RECOVERY_INPUTS)), "_boss": boss})
             amount, seconds, how = missing8.block_guard(stripped, size, blocked)
             out.append(recovery.event_guard("Righteous Bastion (Blocked hits)", amount, blocked, seconds, texts, guard_pool, how,

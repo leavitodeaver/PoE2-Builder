@@ -421,12 +421,6 @@ def test_a_support_steps_over_the_rage_path():
     assert m8.rage_step_support("Medved's Felling", "Boneshatter", 9.5, None) == ([], [])
 
 
-# --- U102: Cast on Death -------------------------------------------------------------------------------------------------
-def test_cast_on_death_says_why_it_counts_nothing():
-    modeled, why = models.meta_handling("Cast on Death")
-    assert not modeled and "when you die" in why
-
-
 # --- the Leave No Trace coin --------------------------------------------------------------------------------------------
 def test_the_detonator_coin_counts_on_what_detonators_set_off(monkeypatch):
     from builder.preview import infiltrator
