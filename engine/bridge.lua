@@ -12067,7 +12067,9 @@ function bridge.resetConfig(args)
 		end
 	end
 	configTab:SetActiveConfigSet(id, false, true)
-	recalc()
+	if not (args and args.later) then  -- (MISSING6, U104: the caller changes more and calculates once at the end)
+		recalc()
+	end
 	return bridge.getConfig()
 end
 

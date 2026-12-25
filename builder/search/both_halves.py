@@ -182,7 +182,8 @@ class Halves:
         # (the requirements are read beside the boss: a settle on the map leaves the floors' part-time changes as they stand.
         # POE2T38054: reading them there took 7.5 of a crossing's 9.1 s)
         self.search.floors_held = side == MAP
-        self.base[side] = dict(build.call("resetConfig", **boss_config(request))["input"])
+        # (`later`: a crossing and a restore change more after this and calculate at their end)
+        self.base[side] = dict(build.call("resetConfig", later=True, **boss_config(request))["input"])
         build.enemy_side = side
 
     def _swap_caches(self, side: str) -> None:
@@ -272,7 +273,7 @@ class Halves:
         base = self.base[side]
         moved = {k: v for k, v in choices.items() if base.get(k) != v}
         if moved:
-            build.call("setConfig", vars=moved, fields=[])
+            build.call("setConfig", vars=moved, fields=[], later=True)
         search._put_scoring_state(side_state(live["state"], own["state"]) if own else live["state"])
         build.objective.half = None
         if carried:
