@@ -15896,14 +15896,20 @@ def drenched_model(skills: list[Skill], stats: dict, main: Skill | None, groups:
     else:
         return [], []  # (no use rate read for it: PoB's always-on stays, never zeroed)
     up = min(1.0, max(rate, 0.0) * max(duration, 0.0))
-    note = {"label": label, "value": f"{up:.0%} uptime", "confidence": "MEDIUM", "entry": DRENCH_ENTRY,
+    from builder.search import missing10  # (U72: its quality makes Drenched stronger, which PoB maps to nothing)
+
+    stronger = missing10.drenched_stronger(storm.level_stats)
+    effect = up * (1 + stronger / 100)
+    note = {"label": label, "value": f"{up:.0%} uptime" + (f", {stronger:g}% stronger" if stronger else ""),
+            "confidence": "MEDIUM", "entry": DRENCH_ENTRY,
             "basis": (f"{how} {rate:.3g}/s x {duration:.2f} s: a storm covers the boss {up:.0%} of the fight (PoB: "
-                      "always, whenever the skill is in the build); the boss counted Drenched while a storm is on it"),
+                      "always, whenever the skill is in the build); the boss counted Drenched while a storm is on it"
+                      + (f"; its quality makes Drenched {stronger:g}% stronger" if stronger else "")),
             "play": (f"Cast Thunderstorm on the boss and keep one up: the boss is Shocked and Frozen more easily inside "
                      f"it. Without it: no Drenched; with this build's casts: {up:.0%} of the fight.")}
-    if up >= 1.0 - 1e-9:
+    if abs(effect - 1.0) < 1e-9:
         return [], [note]
-    return [raw_mod("BuffEffect", "MORE", 100 * (up - 1), DRENCH_SKILL)], [note]
+    return [raw_mod("BuffEffect", "MORE", 100 * (effect - 1), DRENCH_SKILL)], [note]
 
 
 # Firestorm's Infusions (GEM16; an OVERCOUNT where the search scored an Infused set with no Infusion, an UNDERCOUNT where

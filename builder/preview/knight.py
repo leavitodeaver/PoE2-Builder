@@ -1044,11 +1044,15 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                 f"{lvl} (the granted level: PoB's rule, UNVERIFIED for 1.0) in the 1.0 files, MountedChargeExplosionPlayer; 240% at level 1): "
                                 f"{boom:,.0f} a hit, {boom_dps:,.0f} DPS of the total (rows "
                                 f"{growth_rows(boom_dps, 'Explosion', lvl)}). "
-                                f"Not counted: the Banner Aura placed when the charge ends (Stun only); its 400% more "
-                                f"Stun buildup. Upper row: "
+                                f"Its Banner: the row below. Not counted: the charge's own 400% more Stun buildup. Upper row: "
                                 f"{main.name}'s hit scaled by {chariot_pct(lvl):g}% / its {own:.0f}% (its supports carried "
                                 f"over, A67-61): {upper:,.0f} DPS{ASTERISK}"),
                       "play": f"Charge the boss with Liberator's Chariot each time Glory is full{ASTERISK}"})
+        from builder.search import missing10  # (U63: its own Banner's Stun, Stun Threshold and Movement Speed)
+
+        flag_mods, flag_notes = missing10.chariot_banner(next(
+            (s for s in standard_sources(build, main.name, have, spend)[0] if s["name"] == CHARIOT_NAME), None))
+        mods, notes = mods + flag_mods, notes + flag_notes
     # Honourbound, Oathsworn (valour.honourbound_cycle: the one reading, A67-68 (a))
     consumed = chariot_uses * CHARIOT_GLORY  # (= glory_consumed(build, main.name, stats): one reading, A67-74)
     if "Honourbound" in have:

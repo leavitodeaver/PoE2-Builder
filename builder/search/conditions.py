@@ -21485,6 +21485,9 @@ class Conditions:
             maimed = more
         if maimed:
             stats["_debuff_extra"]["conditionEnemyMaimed"] = maimed
+        if darts := missing10.dart_maim_of(self.build):  # (MISSING10 U62: Dart Traps' own Maim, a resolve behind)
+            stats["_debuff_extra"]["conditionEnemyMaimed"] = combine_maim(
+                stats["_debuff_extra"].get("conditionEnemyMaimed"), darts)
         if spectre_maim := self._spectre_maim(minion_rows):  # (MECH139: a monster skill's own Maim, models.SPECTRE_STATS)
             got = stats["_debuff_extra"].get("conditionEnemyMaimed")
             stats["_debuff_extra"]["conditionEnemyMaimed"] = combine_maim(got, spectre_maim)

@@ -116,3 +116,96 @@ def latch_fill(res: str, row: dict | None, hits: float, ignites: list[tuple[floa
     return {bar: hits * each * more,
             "how": f"{res}'s hidden hit {hits:.2f} a second while the boss is Ignited x {bar} {each:.2%} of the bar a hit x {more:.3f} "
                    f"(5% more for each 1% of his Ailment Threshold the Ignite deals a second: {share:.2f}%)"}
+
+
+# --- U72: Thunderstorm's quality makes Drenched stronger ------------------------------------------------------------------------
+#
+# The game (27643583): ThunderstormPlayer's quality gives active_skill_drenched_magnitude_+%_final, 1 for each 1% (20 at 20%).
+# KeywordPopups Drenched: 50% more chance to Shock, 25% more Freeze buildup. PoB maps the two and not the magnitude (checked:
+# SkillStatMap.lua and git grep of the stat over builder, engine and ledger; poe2db not read). Read into models.drenched_model,
+# which already holds Drenched to the share of the fight a storm is on the boss. Not counted: packs and adds in the storm, and
+# Tasalio's Charge's own Drenched.
+DRENCHED_MAGNITUDE = "active_skill_drenched_magnitude_+%_final"
+
+
+def drenched_stronger(level_stats: dict | None) -> float:
+    """% more effect of Drenched from the skill's own stats, its quality in."""
+    from builder.search import models
+
+    return max(models.number((level_stats or {}).get(DRENCHED_MAGNITUDE)), 0.0)
+
+
+# --- U63: Liberator's Chariot's own Banner ----------------------------------------------------------------------------------------
+#
+# The game (MountedChargeBannerAuraPlayer, 27643583): mounted_charge_banner_stun_threshold_+% 50, ..._base_movement_velocity_+% 10,
+# ..._hit_damage_stun_multiplier_+% 50; 4.5 m, 10 s once placed. The skill's text: "Provides a Banner Aura while Channelling which is
+# placed when the charge ends". Counted for you over the charges and the time each placed Banner stands where you fight
+# (knight.standard_sources: the Chariot's own charges, a melee main following the boss out of its area). Left out: your minions
+# in it, and a Chariot that is the main skill (its charges aren't read here).
+CHARIOT_ENTRY = "model-missing10-chariot-banner"
+CHARIOT_BANNER_SET = "MountedChargeBannerAuraPlayer"
+CHARIOT_BANNER = (("mounted_charge_banner_hit_damage_stun_multiplier_+%", 50.0, "increased Stun Buildup"),
+                  ("mounted_charge_banner_stun_threshold_+%", 50.0, "increased Stun Threshold"),
+                  ("mounted_charge_banner_base_movement_velocity_+%", 10.0, "increased Movement Speed"))
+
+
+def chariot_banner(source: dict | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): `source` = knight.standard_sources' row of the Chariot ({uses, stands, charging}); None: it isn't used."""
+    from builder.search import live_stats, models
+
+    if not source:
+        return [], []
+    uses, stands, charging = (max(models.number(source.get(k)), 0.0) for k in ("uses", "stands", "charging"))
+    up = min(uses * (stands + charging), 1.0)
+    each = [(live_stats.value(CHARIOT_BANNER_SET, stat, typed), what) for stat, typed, what in CHARIOT_BANNER]
+    mods = [models.line(f"1% {what}", n * up, tag=CHARIOT_ENTRY) for n, what in each if n * up > 0]
+    said = ", ".join(f"{n:g}% {what}" for n, what in each)
+    return mods, [{
+        "label": "Liberator's Chariot's Banner*", "value": f"{up:.0%} of the fight", "entry": CHARIOT_ENTRY, "confidence": "MEDIUM-LOW",
+        "basis": f"{said} in its Banner's area, at {up:.0%}: {uses:.3f} charges a second, the Banner with you for the {charging:.2f} s "
+                 f"charge and then {stands:.1f} s where you fight. Your minions in it aren't counted",
+        "play": "Charge as soon as Glory is full and stay near the Banner the charge leaves behind"}]
+
+
+# --- U62: Dart Traps Maim the boss, and their quality makes that Maim stronger ----------------------------------------------------
+#
+# The game (ReleaseDartsPlayer, 27643583): global_maim_on_hit; quality maim_effect_+%, 1 for each 1%. KeywordPopups Maim: 30%
+# slower Movement Speed, 15% reduced Evasion, 4 s. infiltrator.labyrinth_model counted the darts' damage and named the Maim as not
+# counted; it is entered as an Infiltrator node's skill, so conditions' reader of a skill's own Maim (models.more_maim) has no
+# group to read it from (checked: labyrinth_model's own note and infiltrator.NODES' lines; poe2db not read).
+# Counted: the share of the fight the boss is Maimed by the darts that hit him, at the build's detonations, each 4 s; the
+# quality's extra Evasion at the same share. Left out: the slower boss (no reader of his walking speed takes Maim: UNVERIFIED),
+# the darts that hit adds and packs, and their Poison.
+MAIM_SECONDS, MAIM_EVASION, MAIM_ENTRY = 4.0, 15.0, "model-missing10-dart-maim"
+
+
+def dart_maim(darts_a_second: float, quality_effect: float = 0.0) -> tuple[tuple[float, str] | None, list[dict]]:
+    """((share of the fight the boss is Maimed, how) or None, mods for the part beyond a plain Maim)."""
+    from builder.search import models
+
+    if darts_a_second <= 0:
+        return None, []
+    up = min(darts_a_second * MAIM_SECONDS, 1.0)
+    how = f"Dart Traps Maim: {darts_a_second:.2f} darts a second on the boss, {MAIM_SECONDS:g} s each: {up:.0%} up"
+    extra = MAIM_EVASION * max(quality_effect, 0.0) / 100 * up
+    if extra <= 0:
+        return (up, how), []
+    return ((up, how + f"; quality makes it {quality_effect:g}% stronger"),
+            [models.raw_mod("Evasion", "INC", -extra, tag=MAIM_ENTRY, enemy=True)])
+
+
+def dart_quality(build: Any) -> float:
+    """% stronger Maim from Dart Traps' own quality; 0 where the build holds them as a passive's line and not as a skill."""
+    from builder.search import models
+
+    try:
+        rows = build.call("activeSkills", levelStats=["Dart Traps"])["skills"]
+    except Exception:  # noqa: BLE001 (a stand-in build)
+        return 0.0
+    return max((models.number((r.get("levelStats") or {}).get("maim_effect_+%")) for r in rows
+                if r.get("name") == "Dart Traps" and not r.get("disabled")), default=0.0)
+
+
+def dart_maim_of(build: Any) -> tuple[float, str] | None:
+    """The share infiltrator.labyrinth_model published for this build (it clears it when the node isn't taken)."""
+    return getattr(build, "dart_maim", None)

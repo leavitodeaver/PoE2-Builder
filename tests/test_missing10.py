@@ -105,3 +105,45 @@ def test_the_latch_model_hands_the_fill_on():
     groups.pop()
     r10_gemr1.ignite_latch_for(SimpleNamespace(build=build), SimpleNamespace(name="Fireball"))
     assert build.ignite_latch_fill is None
+
+
+# --- U72: Thunderstorm's quality ---
+
+
+def test_quality_makes_drenched_stronger_at_the_storms_own_share():
+    from builder.search import models
+
+    main = models.Skill("Spark", group=1, spell=True)
+    row = {2: {"speed": 0.05, "duration": 10.0}}
+    plain = models.drenched_model([main, models.Skill("Thunderstorm", group=2)], {}, main, row)
+    storm = models.Skill("Thunderstorm", group=2, level_stats={missing10.DRENCHED_MAGNITUDE: 20})
+    mods, notes = models.drenched_model([main, storm], {}, main, row)
+    assert plain[0][0]["value"] == pytest.approx(-50) and mods[0]["value"] == pytest.approx(-40)  # (50% x 1.2 = 60%)
+    assert notes[0]["value"] == "50% uptime, 20% stronger"  # (assumptions reads the leading "N%")
+    mods, _ = models.drenched_model([main, storm], {}, main, {2: {"speed": 1.0, "duration": 10.0}})
+    assert mods[0]["value"] == pytest.approx(20)
+    assert missing10.drenched_stronger(None) == 0
+
+
+# --- U63: Liberator's Chariot's Banner ---
+
+
+def test_the_chariots_banner_counts_while_it_stands_with_you():
+    mods, notes = missing10.chariot_banner({"uses": 0.05, "stands": 9.5, "charging": 0.5})
+    assert {m["line"]: m["scale"] for m in mods} == {
+        "1% increased Stun Buildup": 25, "1% increased Stun Threshold": 25, "1% increased Movement Speed": 5}
+    assert notes[0]["value"] == "50% of the fight"
+    assert missing10.chariot_banner(None) == ([], [])
+    assert missing10.chariot_banner({"uses": 0.0, "stands": 10.0, "charging": 0.5})[0] == []
+    assert missing10.chariot_banner({"uses": 5.0, "stands": 10.0, "charging": 0.5})[1][0]["value"] == "100% of the fight"
+
+
+# --- U62: Dart Traps' Maim ---
+
+
+def test_the_darts_maim_the_boss_for_four_seconds_each():
+    (up, how), mods = missing10.dart_maim(0.1)
+    assert up == pytest.approx(0.4) and mods == [] and "0.10 darts" in how
+    assert missing10.dart_maim(0.0) == (None, [])
+    (up, _), mods = missing10.dart_maim(1.0, 20.0)
+    assert up == 1 and mods[0]["value"] == pytest.approx(-3) and mods[0]["enemy"]  # (15% reduced Evasion x 1.2 = 18%)

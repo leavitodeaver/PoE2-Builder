@@ -25,3 +25,42 @@
     each with 5% more buildup for each 1% of his Ailment Threshold the Ignite deals a second. No Ignite: 0.
   sources: ["builder/search/missing10.py (latch_fill)", "TriggeredChargedflameLightningHitPlayer, TriggeredFrostfireColdHitPlayer, 27643583"]
   status: proposed
+- id: model-missing10-drenched-quality
+  title: "Thunderstorm's quality: Drenched is 1% stronger for each 1% quality"
+  kind: model
+  model: drenched_stronger
+  match: '^$'
+  stats: ["active_skill_drenched_magnitude_+%_final"]
+  skill: [Thunderstorm]
+  confidence: HIGH
+  notes: >-
+    MISSING10 (MISSING_LIST U72, an UNDERCOUNT). At 20% quality 60% more chance to Shock and 30% more Freeze buildup, where it was
+    50% and 25%, at the share of the fight a storm is on the boss (models.drenched_model).
+  sources: ["builder/search/missing10.py (drenched_stronger)", "ThunderstormPlayer's quality, 27643583", "KeywordPopups Drenched, 27643583"]
+  status: proposed
+- id: model-missing10-chariot-banner
+  title: "Liberator's Chariot's own Banner: 50% Stun Buildup, 50% Stun Threshold, 10% Movement Speed"
+  kind: model
+  model: chariot_banner
+  match: '^$'
+  stats: ["mounted_charge_banner_hit_damage_stun_multiplier_+%", "mounted_charge_banner_stun_threshold_+%", "mounted_charge_banner_base_movement_velocity_+%"]
+  skill: [Liberator's Chariot]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U63, an UNDERCOUNT). Over the build's own charges and the time each placed Banner stands where you
+    fight. Left out: your minions in it, and a Chariot that is the main skill.
+  sources: ["builder/search/missing10.py (chariot_banner)", "MountedChargeBannerAuraPlayer, 27643583"]
+  status: proposed
+- id: model-missing10-dart-maim
+  title: "Dart Traps Maim the boss; their quality makes the Maim stronger"
+  kind: model
+  model: dart_maim
+  match: '^$'
+  stats: ["global_maim_on_hit", "maim_effect_+%"]
+  skill: [Dart Traps]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U62, an UNDERCOUNT). 15% reduced Evasion while Maimed, 4 s a dart, at the darts the build's Hazards
+    fire at the boss. Left out: the slower boss, the darts' Poison, and the darts that hit adds and packs.
+  sources: ["builder/search/missing10.py (dart_maim)", "ReleaseDartsPlayer and its quality, 27643583", "KeywordPopups Maim, 27643583"]
+  status: proposed
