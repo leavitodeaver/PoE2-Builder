@@ -3976,6 +3976,12 @@ function bridge.installSocketCompanions()
 		["Two Hand Sword"] = true, ["One Hand Axe"] = true, ["Two Hand Axe"] = true, Dagger = true, Spear = true,
 		Flail = true, Staff = true, Claw = true }
 	bridge.socketCompanions = { }
+	-- (SQUIRE2 U141) "Squire takes 80% less Damage" (active_skill_minion_damage_taken_+%_final) had no mapping: on every
+	-- summon that carries it, its minions' damage taken
+	if data.skillStatMap and not data.skillStatMap["active_skill_minion_damage_taken_+%_final"] then
+		data.skillStatMap["active_skill_minion_damage_taken_+%_final"] = { { name = "MinionModifier", type = "LIST",
+			flags = 0, keywordFlags = 0, value = { mod = { name = "DamageTaken", type = "MORE", flags = 0, keywordFlags = 0 } } } }
+	end
 	local kinds = {
 		DemonMagusPlayer = { minion = "DemonMagusMeta", types = { "Spell" }, more = 15, label = "Demon Magus",
 			reason = "Socketed in Demon Magus: only its Magus casts it",

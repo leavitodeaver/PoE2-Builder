@@ -1,0 +1,29 @@
+- id: model-squire2-damage-taken
+  title: "Summon Squire: he takes 80% less damage"
+  kind: model
+  model: minion_boss_kills
+  match: '^$'
+  stats: ["active_skill_minion_damage_taken_+%_final"]
+  skill: [Summon Squire]
+  confidence: HIGH
+  notes: >-
+    SQUIRE2 (U141 = U67, an UNDERCOUNT). PoB maps the summon's own stat to nothing, so the boss's hits reached him at full size.
+    The bridge now gives it to the summon's minions as DamageTaken MORE, and the walk of the boss's hits reads it: with a real
+    Squire's panel he is alive 80% -> 93% of a fight with the Raven Trickster, 48% -> 74% with the Fell Serpent.
+  sources: ["engine/bridge.lua (installSocketCompanions)", "SquireCompanionPlayer, games 27491293 and 27643583 (-80)", "poe2db Summon_Squire, 25 Dec 2026"]
+  status: proposed
+- id: model-squire2-link-less-taken
+  title: "Holyflame Link: a Linked minion takes 54% less damage (level 20)"
+  kind: model
+  model: minion_boss_kills
+  match: '^$'
+  stats: ["flame_link_minions_take_damage_+%_final"]
+  skill: [Holyflame Link]
+  confidence: MEDIUM
+  notes: >-
+    SQUIRE2 (U142, an UNDERCOUNT). The boss's hits on the minion you Link, for any summon: one Link covers one minion, so with N
+    of a kind each one's deaths are the mean over the N. You are taken to Link the main skill's minion, else the summon with the
+    fewest minions. Kept up on a boss (no duration in the data; it breaks 5 s after you leave its range); the cast after a death
+    isn't charged (LOW). A labelled row shows the reading without it. Not read: a Link on Raise Zombie's temporary Zombies.
+  sources: ["builder/search/squire.py section 1", "HolyflameLinkPlayer, games 27491293 and 27643583 (-54 at level 20, -0.25 a quality point)", "KeywordPopups Link"]
+  status: proposed

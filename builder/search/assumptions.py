@@ -46,6 +46,7 @@ from builder.search import persist_press  # (MECHR56: the pressable halves of Pe
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
 from builder.search import follow_ups  # (MECHR64: a skill's second part PoB counts nonstop)
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
+from builder.search import squire  # (SQUIRE2: the Squire, and what reaches any Linked or Banner-near minion)
 from builder.search import missing7  # (MISSING7: what INVENTORY1 showed counted too high, or not at all)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
@@ -3719,6 +3720,10 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     guards = minion_guard_stats(build, found, wanted, rows, lives, player)  # (MECHB111: models.MINION_GUARD_ENTRY)
     fonts = font_leech_stats(build, wanted, rows, player)  # (MECHB111: models.FONT_ENTRY)
     ices = ice_armour_stats(found, wanted, rows)  # (MECHB112: models.ICE_ARMOUR's note)
+    link_x, link_how = squire.link_taken(build)  # (SQUIRE2 U142: a Link's "take less damage" on the minion you Link)
+    counts = {k: max((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == k and s.summon),
+                     default=1.0) for k in wanted} if link_x < 1.0 else {}
+    link_on = squire.linked_copy(build, counts) if counts else None
     # (MECHB92, R83-5) the Skeletal Clerics' two readings either side: two Heals on one minion add up / one a Cleric
     cleric_rows = {mode: minion_heals(build, found, rows, wanted, name, slow, player, split, mode)[0]
                    for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in k[0] for k in wanted) else {}
@@ -3752,6 +3757,9 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         kill_with_guard = guarded_kills(boss_kills, segs)  # (MECHB111: your Guard on it, in the headline and every row)
         iced, iced_how = ices.get(copy, (0.0, ""))
         kill_with_guard = iced_kills(kill_with_guard, iced)  # (MECHB112: Ice Armour, the headline and every row)
+        plain_kills = kill_with_guard
+        if copy == link_on:  # (SQUIRE2 U142: in the headline and every row but its own)
+            kill_with_guard = squire.linked_kills(kill_with_guard, link_x, counts[copy])
         models._SHIELD_EXPLODED[0] = 0.0
         rate, how = kill_with_guard(*args, player=player, split=split, **rk)
         if shield is not None and models._SHIELD_EXPLODED[0] > 0:  # (R10 MODEL20: the headline walk's shields lost)
@@ -3772,6 +3780,8 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             how += guard_how
         if iced > 0:
             how += iced_how
+        if copy == link_on:
+            how += f"; {link_how} (one of its {counts[copy]:g})"
         if font > 0:
             how += f"; {font_how}"
         if heal > 0:
@@ -3800,6 +3810,8 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
                                                             **{k: v for k, v in rk.items() if k != "proximal"})[0]
         if segs:
             at[models.MINION_NO_GUARD] = iced_kills(boss_kills, iced)(*args, player=player, split=split, **rk)[0]
+        if copy == link_on:
+            at[squire.NO_LINK] = plain_kills(*args, player=player, split=split, **rk)[0]
         if iced > 0:
             at[models.MINION_NO_ICE] = guarded_kills(boss_kills, segs)(*args, player=player, split=split, **rk)[0]
         if font > 0:
