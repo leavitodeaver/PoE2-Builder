@@ -283,17 +283,20 @@ def at_least_start(run, chosen, start):
     if not kept and start.get("score_cut"):
         unfit(cut_short(start))
         return chosen
-    told = dict(compared=True, reused=run.start_judged is start, kept=kept, dps=start["dps"], key=list(run.floor_key(start)),
-                searched_dps=None if failed else chosen["dps"], searched_key=None if failed else list(run.floor_key(chosen)))
+    from builder.search.run import shown_dps  # (SEARCHB50, D27: both at the DPS the page shows)
+
+    told = dict(compared=True, reused=run.start_judged is start, kept=kept, dps=shown_dps(start), key=list(run.floor_key(start)),
+                searched_dps=None if failed else shown_dps(chosen), searched_key=None if failed else list(run.floor_key(chosen)))
     says(**told)
     if not kept:
-        if chosen["dps"] < start["dps"]:  # (SEARCHD2's rule: the result says plainly why; POE2T18965: 283,248 for 331,222)
+        if shown_dps(chosen) < shown_dps(start):  # (SEARCHD2's rule: the result says plainly why; POE2T18965: 283,248 for 331,222)
             from builder.search.run import replaced_seed_note
 
             run.notes.insert(0, replaced_seed_note(start, chosen).replace("he build you gave", "he build you started from"))
         return chosen
-    run.notes.insert(0, f"Under {under} nothing beat the build you started from ({start['dps']:,.0f} DPS under "
-                        "it), so that build is delivered as it was." + (
+    said = getattr(run, "start_as_delivered", None)  # (SEARCHB50, D7: what the finish changed in it)
+    run.notes.insert(0, f"Under {under} nothing beat the build you started from ({shown_dps(start):,.0f} DPS under "
+                        f"it), so that build is delivered {said(start) if said else 'after the finishing steps'}." + (
                             " It doesn't meet the request either: " + "; ".join(
                                 f"{label}: {why}" for label, why in breaks.items()) + "." if breaks else ""))
     if start.get("score_cut"):

@@ -1727,12 +1727,12 @@ def test_full_dps_never_counts_pounce_s_own_hit_as_used_nonstop():
     search = Search.__new__(Search)
     search.build, search.play_notes, search.assumptions = Build(), {}, Assumptions()
     search.include_in_full_dps()
-    assert [g["fullDPS"] for g in groups] == [False, False, False, True]
+    assert [g["fullDPS"] for g in groups] == [True, False, False, True]  # (the main group always: SEARCHB48, POE2T37277)
     assert "Pounce" in search.play_notes["pounce_hit"]["label"]
     # once the Mark model has scaled its slam's entry to its real rate (and brought in its wolves), it joins
     Build.objective.entry_scales = {"Pounce": 0.625, "Summon Wolf": 6}
     search.include_in_full_dps()
-    assert [g["fullDPS"] for g in groups] == [False, True, True, True] and "pounce_hit" not in search.play_notes
+    assert [g["fullDPS"] for g in groups] == [True, True, True, True] and "pounce_hit" not in search.play_notes
 
 
 def test_a_charge_or_rage_spender_outside_the_main_group_is_used_at_its_own_press_rate():

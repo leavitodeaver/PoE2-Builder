@@ -45,6 +45,9 @@ TASK_SILENCE_LIMIT = 180.0
 MEMORY_ERRORS = ("not enough memory", "MemoryError", "0xe24c4a04", "WinError 1455", "bad allocation", "Cannot allocate memory")
 
 
+DIED = "the worker process died"
+
+
 def out_of_memory(error: object) -> bool:
     return any(text in str(error) for text in MEMORY_ERRORS)
 
@@ -214,6 +217,7 @@ class EnginePool:
         self._spent: set[Connection] = set()  # (SEARCHB46) out of memory: replaced before the next task
         self._dead: set[Connection] = set()  # (SEARCHB46) no engine could be started in this place: it gets no task
         self.start_error = ""  # (SEARCHB46) why
+        self.memory_short = 0  # (SEARCHB47 row 2) tasks whose engine ran out of memory
         started = clock.now()
         for _ in range(self.size):
             conn, proc = self._spawn()
@@ -343,6 +347,7 @@ class EnginePool:
         spare: Iterable[int] = (),
         give_up: Callable[[float, list[Any]], bool] | None = None,
         hurry: Callable[[], bool] | None = None,
+        retry: Callable[[list[Any]], bool] | None = None,
     ) -> list[Any]:
         """Run Python tasks ("module:function", kwargs) on whichever worker is free.
 
@@ -356,6 +361,12 @@ class EnginePool:
 
         (UI10, 22 Dec) `hurry` is polled the same way; once it returns True the running tasks are told, once, that their
         time ends now (`report.hurry`), and go on to a whole result. Queued ones still start.
+
+        (SEARCHB47 row 2) With `retry`, a task whose engine ran out of memory, or whose process died, is tried once more,
+        from its own arguments, when `retry(results so far)` agrees at that moment. An engine that ran out of memory isn't
+        started again while another one works: its memory goes to the others (`size` drops). The last one is, so the second
+        try can have the memory to itself. Before, each task failed for good and its engine came back to run short again
+        (POE2T32173: 2 engines with 1.7 GB, "every search task failed").
         """
         if not self._conns:  # (every worker was retired by an earlier call)
             conn, proc = self._spawn()
@@ -371,9 +382,19 @@ class EnginePool:
         heard: dict[Connection, float] = {}
         cancelling = hurried = False
         last_check = 0.0
+        again: dict[int, WorkerError] = {}  # (SEARCHB47) tasks waiting for, or on, their second try: the first one's error
 
         def dispatch(conn: Connection) -> None:
+            while pending and pending[0] in again and not retry(results):  # (nobody wants that second try any more)
+                index = pending.pop(0)
+                finished(index, again[index])
+            if not pending:
+                return
             if conn in self._spent:  # (SEARCHB46: its engine ran out of memory)
+                if retry and len(self._conns) - len(self._dead) > 1:  # (SEARCHB47: its memory goes to the others)
+                    self._retire(conn)
+                    self.size = len(self._conns) - len(self._dead)
+                    return
                 conn = self._replace(conn)
             if conn in self._dead:
                 return
@@ -388,6 +409,15 @@ class EnginePool:
             heard.pop(conn, None)
             if isinstance(result, WorkerError) and out_of_memory(result):
                 self._spent.add(conn)
+                self.memory_short += 1
+            if (retry and isinstance(result, WorkerError) and index not in again and not cancelling
+                    and (out_of_memory(result) or str(result) == DIED)):
+                again[index] = result
+                pending.append(index)
+                return
+            finished(index, result)
+
+        def finished(index: int, result: Any) -> None:
             results[index] = result
             if on_result:
                 on_result(index, result)
@@ -410,7 +440,7 @@ class EnginePool:
                 self._retire(conn)
             return True
 
-        for conn in self._conns:
+        for conn in list(self._conns):  # (a copy: `dispatch` may end an engine)
             if pending:
                 dispatch(conn)
         while busy:
@@ -429,7 +459,7 @@ class EnginePool:
                 try:
                     status, payload = conn.recv()
                 except (EOFError, OSError):
-                    finish(conn, WorkerError("the worker process died"))
+                    finish(conn, WorkerError(DIED))
                     conn = self._replace(conn)
                 else:
                     heard[conn] = clock.now()
@@ -458,9 +488,16 @@ class EnginePool:
                         fresh = self._replace(conn)
                         if pending and not cancelling:
                             dispatch(fresh)
+            if retry and pending and not cancelling:  # (SEARCHB47: a task put back wakes an engine with nothing to do)
+                for conn in [c for c in self._conns if c not in busy and c not in self._dead]:
+                    if pending:
+                        dispatch(conn)
+        for index in [i for i in again if results[i] is None]:  # (cancelled before its second try, or no engine for it)
+            finished(index, again[index])
         if pending and not cancelling:  # (SEARCHB46: every worker's place is dead)
             for index in pending:
-                results[index] = WorkerError(f"no PoB engine could be started: {self.start_error}")
+                if results[index] is None:
+                    results[index] = WorkerError(f"no PoB engine could be started: {self.start_error}")
         return results
 
     def renew(self, size: int = 1) -> int:

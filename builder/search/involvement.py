@@ -262,7 +262,11 @@ def weight_of(main: str, weights: dict[str, tuple[float, str]], name: str | None
               main_gems: Iterable[str] = ()) -> tuple[float, str]:
     """(weight, why) of one damage source: its entry name, else the skill it came from (`source`: an ailment's), else
     the main's name in it, else a gem of the main's group it is named after (an added source: "Living Lightning" from
-    the main's Living Lightning II); 0 otherwise."""
+    the main's Living Lightning II); 0 otherwise. (SEARCHB49) A djinn's Command by djinn_main.weight."""
+    from builder.search import djinn_main
+
+    if (found := djinn_main.weight(main, weights, name)) is not None:
+        return found
     for key in (name, source):
         if key and key in weights:
             return weights[key]
@@ -416,18 +420,27 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
     name is no skill, takes one row per skill dealing it, under that skill, at its own weight: before, "Event Triggers"
     read as a skill the search added). `primed` (primed_uptimes): an entry whose damage another skill's priming lifts takes, for `main`,
     the part main primes (primed_weight) where that is more than its own weight."""
+    from builder.search import djinn_main, dot_split
     from builder.search.models import entry_count, number, press_key
-    from builder.search.objective import busy_back, main_dps, pooled_dot_change
+    from builder.search.objective import busy_back, main_dps, nothing_counted, pooled_dot_change
 
     main_gems = list(main_gems)
     rows: list[dict] = []
-    if getattr(objective, "full", False) and number(stats.get("FullDPS")) > 0:
+    # (SEARCHB48; the manager, 22 Dec 20:18) nothing in Full DPS is no row: POE2T37277's 2,126, a skill our model rates at 0,
+    # read "Ice Shot, the main skill's own damage, 100%"
+    if getattr(objective, "full", False) and (number(stats.get("FullDPS")) > 0 or nothing_counted(stats)):
         scales = getattr(objective, "entry_scales", None) or {}
         presses = getattr(objective, "press_scales", None) or {}
         on_death = getattr(objective, "on_death", None) or set()
         for e in stats.get("SkillDPS") or []:
             name, source = e.get("name"), e.get("source") or e.get("name")
             if name in on_death or source in on_death:
+                continue
+            if name == dot_split.POOL and (parts := dot_split.parts_for(objective, stats, e)):
+                for skill, dot in parts.items():  # (SEARCHB49, A67-563: each skill's own damage over time)
+                    w, why = weight_of(main, weights, skill, skill, main_gems) if skill else (1.0, "")
+                    rows.append({"name": f"{name} ({skill})" if skill else name, "dps": dot, "weight": w, "why": why,
+                                 "skill": skill or None, "pob": True})
                 continue
             dps = number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses.get(
                 press_key(name, e.get("source")), 1.0) - busy_back(objective, e)  # (MECHR50 row 1: dps()'s busy)
@@ -441,7 +454,8 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
             rows.append({"name": name if source == name else f"{name} ({source})", "dps": dps, "weight": w, "why": why,
                          "skill": None if name in POOLED or name == CULLING else source, "pob": True})
     else:
-        w, why = 1.0, "the main skill's own damage"
+        # (SEARCHB49: a build around a djinn is scored on the djinn; a required Command deals none of that)
+        w, why = (1.0, "the main skill's own damage") if djinn_main.command(main) is None else (0.0, "deals its damage on its own")
         scale = objective.main_entry_scale() if hasattr(objective, "main_entry_scale") else 1.0  # (SEARCH73)
         rows.append({"name": str(stats.get("SkillName") or main), "dps": main_dps(stats) * scale, "weight": w, "why": why,
                      "skill": str(stats.get("SkillName") or main), "pob": True})
@@ -449,7 +463,7 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
     for name, dps in (added or {}).items():
         who = {k: max(number(v), 0.0) for k, v in ((owners or {}).get(name) or {}).items()}
         whole = sum(who.values())
-        if OWNER_ROWS and name in OWNER_SPLIT and whole > 0 and number(dps) > 0:
+        if OWNER_ROWS and (name in OWNER_SPLIT or any(map(djinn_main.command, who))) and whole > 0 and number(dps) > 0:
             # (MAINRULE4 row 2; REFBUILD3's SEARCHB32 row (B): "Event Triggers" is Volcanic Eruption from Cyclone's
             # group) each skill dealing an added source gets its part as a row of its own, under that skill
             for k in sorted(who, key=lambda k: -who[k]):

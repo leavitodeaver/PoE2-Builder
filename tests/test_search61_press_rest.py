@@ -61,6 +61,11 @@ def test_one_settle_reads_either_half_and_the_rest_read_the_lower(monkeypatch):
 def test_the_press_round_keeps_the_steady_rate_not_the_high_half(monkeypatch):
     monkeypatch.setattr(inner, "CYCLE_GUARD", True)
     monkeypatch.setattr(inner, "PRESS_REST", False)
+    for high_first in (True, False):  # (SEARCHB48: the pick checked at rest, then the next best one: the steady 1/s)
+        build = CycleBuild(high_first)
+        fake_search(build).press_round(float("inf"))
+        assert build.objective.press_choices.get(MARK) == 1.0 and abs(_dps(build) - 117.0) < 1e-9
+    monkeypatch.setattr(inner, "PRESS_CONFIRM", False)
     chosen_off = set()
     for high_first in (True, False):
         build = CycleBuild(high_first)

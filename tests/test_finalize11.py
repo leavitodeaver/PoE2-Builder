@@ -2,7 +2,7 @@
 not the slowest; the finish pass's one-pass estimate its median (the confirm pass keeps the ~90th percentile); a run
 whose finalize worker got under LOADED_SHARE of the processor records nothing."""
 import inspect
-import time
+import types
 
 import pytest
 
@@ -42,18 +42,14 @@ def test_a_loaded_runs_readings_are_not_recorded(tmp_path, monkeypatch):
     assert "cpu share" not in tail_costs._read()["1"]  # (the share is a test, not a step cost)
 
 
-def test_finalize_reads_its_workers_processor_share():
-    shares = []  # (TRAIN190: busy reads near 1 only while the PC gives this process a core; a full one gave 0.31: the best of 40 tries)
-    while len(shares) < 40 and max(shares, default=0.0) <= 0.5:
-        cpu, wall = time.process_time(), time.perf_counter()
-        end = time.perf_counter() + 0.05
-        while time.perf_counter() < end:
-            pass
-        shares.append(inner.cpu_share(cpu, wall))
-    assert max(shares) > 0.5, shares
-    cpu, wall = time.process_time(), time.perf_counter()
-    time.sleep(0.1)  # (idle, as a worker waiting for the processor: near 0)
-    assert inner.cpu_share(cpu, wall) < tail_costs.LOADED_SHARE
+def test_finalize_reads_its_workers_processor_share(monkeypatch):
+    # (SEARCHB49: set clocks. It timed a 0.05 s busy loop, which got no processor time at all on a loaded PC, 23 Dec)
+    clocks = types.SimpleNamespace(process_time=lambda: 5.0, perf_counter=lambda: 10.0)
+    with monkeypatch.context() as m:
+        m.setattr(inner, "time", clocks)
+        assert inner.cpu_share(4.05, 9.0) == 0.95  # (busy)
+        assert inner.cpu_share(4.99, 9.0) < tail_costs.LOADED_SHARE  # (idle, as a worker waiting for the processor)
+        assert inner.cpu_share(5.0, 10.0) == 1.0  # (no time passed)
     src = inspect.getsource(inner.finalize_task)
     assert '"cpu share": cpu_share(cpu_started, wall)' in src and "cpu_started = time.process_time()" in src
 

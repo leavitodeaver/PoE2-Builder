@@ -18,8 +18,10 @@ data/results/20261127-134254-run2.json).
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import replace
+from typing import Iterable
 
 from builder.data.rules import OFF_HAND_ITEMS, rules as game_rules
 from builder.request.constraints import OFFHAND_TYPES
@@ -27,6 +29,32 @@ from builder.request.schema import Offhand, WeaponSwap
 from builder.search import afford  # (ITEMS30)
 
 RING_SLOTS = 2  # Ring 1 and Ring 2; a third from a "+1 Ring Slot" passive (checked: stat enable_ring_slot_3 in game 26650308 Stats; its users in Mods.json and PassiveSkills.json: Unfurled Finger (Ritualist) alone; PoB ModCache "+1 Ring Slot" -> AdditionalRingSlot)
+
+_GRANTS = re.compile(r"^((?:\{[^}]*\})*)Grants Skill: (?:Level \S+ )?(.+?)\s*$")
+
+
+def granting_version(raw: str, skills: Iterable[str]) -> str:
+    """(SEARCHB49; SEARCHB48's "an item with a choice, taken with the wrong one") The unique's text with the version chosen that grants
+    the first of `skills` only some of its versions grant: PoB's own text selects one for everybody (Guiding Palm's Lightning; none of
+    The Unborn Lich's six skills), so a required Purity of Fire came with a Purity of Lightning. A version PoB marks as the item
+    before a patch isn't taken while another grants it. Unchanged when the selected version grants it, or none has to be chosen."""
+    from builder.search.radius import TAG, variants_of, with_variants
+
+    if "Grants Skill: " not in raw or (variants := variants_of(raw)) is None:
+        return raw
+    granted: dict[str, set[int]] = {}
+    for line in raw.split("\n"):
+        if m := _GRANTS.match(line):
+            tag = TAG.search(m.group(1))
+            granted.setdefault(m.group(2), set()).update(int(i) for i in tag.group(1).split(",")) if tag else granted.setdefault(m.group(2), {0})
+    for skill in skills:
+        own = granted.get(skill) or {0}
+        if 0 in own:
+            continue  # (not this item's, or on every version)
+        if own & set(variants.selected):
+            return raw
+        return with_variants(raw, variants, (max(own & set(variants.usable) or own), *variants.selected[1:]))
+    return raw
 
 
 def _hand_types(ctx) -> set[str]:

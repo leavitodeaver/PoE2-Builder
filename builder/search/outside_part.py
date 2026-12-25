@@ -19,7 +19,7 @@ from collections import Counter
 from typing import Any
 from xml.etree import ElementTree
 
-from builder.pob import codes
+from builder.pob import codes, quest_rewards
 
 ATTRIBUTES = {"strNodes": "Strength", "dexNodes": "Dexterity", "intNodes": "Intelligence"}
 SHOWN = 8  # passives named in one line; the rest are counted
@@ -39,7 +39,8 @@ def read(code: str | None) -> dict | None:
     slots = {s.get("name"): s.get("itemId") for s in (worn if worn is not None else ()) if s.tag == "Slot"}
     items, tree, attributes = {}, set(), {}
     if spec is not None:
-        tree = {int(n) for n in (spec.get("nodes") or "").split(",") if n.strip().isdigit()}
+        # (SEARCHB48) PoB v0.27 saves the campaign's rewards as nodes too: `rewards` below, no passives of the tree
+        tree = {int(n) for n in (spec.get("nodes") or "").split(",") if n.strip().isdigit()} - quest_rewards.NODES
         slots.update({f"Jewel {s.get('nodeId')}": s.get("itemId") for s in spec.iter("Socket")})
         for override in spec.iter("AttributeOverride"):
             for key, name in ATTRIBUTES.items():
@@ -55,7 +56,9 @@ def read(code: str | None) -> dict | None:
     # (removed="true": PoB's memory of the settings of a skill whose item is gone, no group of the build)
     quests = {i.get("name"): i.get("string") for i in (config if config is not None else ())
               if (i.get("name") or "").startswith("quest") and i.get("string")}
-    return {"items": items, "groups": groups, "tree": tree,
+    from builder.search import quest_choices
+
+    return {"items": items, "groups": groups, "tree": tree, "rewards": (quest_choices.of_code(code) or {}).get("nodes") or {},
             "attributes": {n: a for n, a in attributes.items() if n in tree}, "quests": quests}
 
 
@@ -102,9 +105,27 @@ def changes(start: dict | None, end: dict | None, focus: dict, names: dict[int, 
         out += _tree_changes(start, end, names or {})
     for quest in sorted(set(start["quests"]) | set(end["quests"])):
         was, now = start["quests"].get(quest) or "None", end["quests"].get(quest) or "None"
-        if was != now:
+        same = any(quest.endswith(reward) and phrase in now for reward, phrase in (start.get("rewards") or {}).items())
+        if was != now and not (was == "None" and same):  # (the start's own choice, saved as a node)
             out.append(f"quest reward, {_quest(quest)}: {_flat(was)} -> {_flat(now)}")
     return out
+
+
+SAID = 6  # changes named in one sentence; the rest are counted
+
+
+def as_delivered(given: str | None, delivered: str | None, names: dict[int, str] | None = None) -> str:
+    """(SEARCHB50, FRESH1's D7) How the build a run started from is delivered, to end "so that build is delivered ...". It goes
+    through the whole finish first: "as it was" was said of 1,986 DPS and 26.76 divines come back as 5,892 and 49.89, with new
+    supports in seven groups, a new body armour, ring and focus."""
+    start, end = read(given), read(delivered)
+    if start is None or end is None:
+        return "after the finishing steps (what they changed in it couldn't be read)"
+    found = changes(start, end, {"kind": "whole"}, names)
+    if not found:
+        return "as it was"
+    more = f"; and {len(found) - SAID} more" if len(found) > SAID else ""
+    return (f"with {len(found)} change{'s' if len(found) > 1 else ''} the finishing steps made to it: " + "; ".join(found[:SAID]) + more)
 
 
 def part_of(build: dict, focus: dict) -> Any:

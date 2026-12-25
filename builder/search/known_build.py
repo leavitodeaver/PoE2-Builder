@@ -103,7 +103,7 @@ def cut_short(final: dict, kept: bool = False) -> str:
     so, or the run finished no other build: it is what the run delivers."""
     return ("the time ran out while that build was being scored (" + ", ".join(final["score_cut"]) + " cut short), so its "
             f"{final['dps']:,.0f} DPS here may be too low" + (
-                ". This run finished nothing that ranks above even that, so that build is delivered as it was" if kept
+                ". This run finished nothing that ranks above even that, so that build is what is delivered" if kept
                 else " to compare"))
 
 

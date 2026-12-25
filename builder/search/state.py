@@ -139,6 +139,12 @@ MODEL_ADDED_SUPPORTS: dict[str, tuple[str, ...]] = {
 ANY_ACTIVE = ("*",)
 HOOKED_SWITCH = "POE2_SEARCH_HOOKED_RESCORE"  # "0" off; ON by default (it does nothing for a build no hooked support fits)
 HOOKED_GEMS = 3  # LOW, a search-effort setting: hooked support cases per call that get a real trial
+# (SEARCHB50, FRESH1's D90) The other way round: a support that makes its skill WAIT (usage.requirements: Hit and Run's walk before
+# each use, the Combo Finishers' Combo, Zerphi's Infamy's Glory ...). OUR models hold the skill to the uses the build can pay
+# for; the what-if keeps those models' last word, so it sees the bonus and not the wait: Hit and Run read +18% on a bow it cut
+# in half, and taking it out read -29% where the bow really gained +228%. The gem data says which they are (Build.capped_supports),
+# no list of names. Each one the group holds is taken out for real, and the best put-ins the what-if likes are put in for real
+CAPPED_GEMS = 2  # LOW, a search-effort setting: such put-ins per call that get a real trial
 
 
 # (SEARCH42; the adaptive search's Phase 1 piece 1.1, THE USER's approval 27 Nov ~02:55: OUR models judge, never the
@@ -373,6 +379,92 @@ def _carry_copy(value: Any) -> Any:
 
 
 
+# (SEARCHB49 row 2; THE USER's Ice Shot request, POE2T37298 / 37376) What a real trial costs. An item what-if a damage model
+# reads gets up to three real trials (the item put on, the whole build settled, the old item back, settled again), "always
+# tried" whatever the step's time. They were 1-4 s each when that was written. On this build ONE took 47-59 s (under the
+# profiler) where the slot's whole time was 4 s: the bare gear step's 60 s went on the amulet, and the rings, belt, bow and
+# quiver stayed plain white. So a trial is priced first, from the build's last settles (each trial needs one, the put-back
+# one more), and doesn't start when it can't end before the step's own end; one that starts with no price known, or takes
+# longer than its price, is cut there and the build put straight back from its snapshot. Either way the what-if stands, as
+# for every case that gets no trial. The same price is asked before the support trials and the advice's. A step with no end
+# of its own, and a build that hasn't settled yet, are as before. POE2_SEARCH_TRIAL_PRICED=0: as before
+TRIAL_PRICED = os.environ.get("POE2_SEARCH_TRIAL_PRICED", "1") != "0"
+SETTLES_KEPT = 4  # (the last settles whose middle one is the price: a settle's time depends on what changed)
+TRIAL_GRACE = 5.0  # (LOW, a time bound: how far past its step's end a trial already begun may run before it is cut)
+
+
+def note_settle(build: Any, seconds: float, changed: bool = True) -> None:
+    """One settle's seconds, for settle_price. One that changed nothing says nothing of a trial's (POE2T37390: four of 0.3-3.7 s, inside
+    the skill choice, hid the 12 s one before them), so it is kept only until one that did."""
+    log = getattr(build, "settle_log", None)
+    if log is not None and (changed or not log):
+        log.append(max(0.0, seconds))
+        del log[:-SETTLES_KEPT]
+
+
+def note_trial(build: Any, seconds: float) -> None:
+    """One whole resolve's seconds (the settle, then the main group's skill chosen again: Search.resolve), for trial_price."""
+    log = getattr(build, "trial_log", None)
+    if log is not None:
+        log.append(max(0.0, seconds))
+        del log[:-SETTLES_KEPT]
+
+
+def _middle(log: list[float]) -> float:
+    """The middle time (the upper of two): one slow settle doesn't set the price. By the mean, a 14 s one among three of about 1 s
+    refused 28 real trials that fitted, and the finish of THE USER's Ice Shot request ended at 8,917 DPS instead of 13,000
+    (POE2T37392 / 37396)."""
+    return sorted(log)[len(log) // 2]
+
+
+def settle_price(build: Any) -> float:
+    """What a settle of this build costs now: the middle one of its last SETTLES_KEPT, in seconds (0.0: none measured)."""
+    log = getattr(build, "settle_log", None)
+    return _middle(log) if TRIAL_PRICED and log else 0.0
+
+
+def trial_price(build: Any) -> float:
+    """What a gem trial costs now: the middle one of the last whole resolves (POE2T37390: 20 s where the settle in it took 12); a settle's
+    price until one was made (0.0: neither measured)."""
+    log = getattr(build, "trial_log", None)
+    return _middle(log) if TRIAL_PRICED and log else settle_price(build)
+
+
+def trials_that_fit(build: Any, seconds: float, gems: bool = False) -> int | None:
+    """How many real trials end within `seconds` (None: not known, or no end). An item trial is a settle, and one more puts the build back;
+    `gems`: a gem trial, a whole resolve, taken back from its snapshot (Gems.trial_new_group)."""
+    price = trial_price(build) if gems else settle_price(build)
+    if price <= 0 or not math.isfinite(seconds):
+        return None
+    fit = max(0, int(seconds / price) - (0 if gems else 1))
+    if not fit:  # (AUDIT110 A67-571: the finish says what the refused ones were priced at, not only today's price)
+        build.trials_refused_at = max(price, getattr(build, "trials_refused_at", 0.0))
+    return fit
+
+
+def tries_end(build: Any, deadline: float) -> float:
+    """When a step ending at `deadline` stops trying, so what it found can still be put in: a trial's price before the end; the middle of the
+    time left where no price is known."""
+    now, price = clock.now(), trial_price(build)
+    return max(now, deadline - 1.2 * price) if price > 0 else now + 0.5 * max(0.0, deadline - now)
+
+
+def can_resolve(build: Any) -> bool:
+    """Whether one more whole resolve ends before the step's hard stop (Build.stop_at); True where either isn't known."""
+    price, stop = trial_price(build), getattr(build, "stop_at", None)
+    return price <= 0 or stop is None or clock.now() + price <= stop
+
+
+def first_trial_fits(build: Any, limit: float) -> bool:
+    """(AUDIT110 A67-569) May a call that gives its real trials `limit` seconds (15 s and a share of the task) start? Where one trial
+    costs more than that, the first still runs if it ends before the step does, as it did before trials were priced: a skill only our
+    models value would stand on its quick score on every build whose settle takes over 7.5 s (THE USER's own: about 12 s)."""
+    if trials_that_fit(build, limit) != 0:
+        return True
+    ends = [e for e in (getattr(build, "gem_trial_deadline", None), getattr(build, "stop_at", None)) if e is not None]
+    return not ends or trials_that_fit(build, min(ends) - clock.now()) != 0
+
+
 def _trial_settle(build: Any) -> None:
     """(SEARCH65, ITEM_TRIAL_SETTLE) An item trial's models and conditions read as the build's own settle reads them
     (gem_settle = Search.settle); the assumptions alone (reassume) without one or with the switch off."""
@@ -464,6 +556,28 @@ FLASK_RESCORE_TOP = 16  # (LOW, a search-effort bound: a flask / charm slot's ca
 # settle (~9 s on bt9), and before its deadline a slot's trials take time the later slots lose, so OFF until gated
 # ("1" on); TIED_TOP = 3 (LOW, a search-effort bound).
 TIED_TRIALS = os.environ.get("POE2_SEARCH_TIED_TRIALS", "0") == "1"
+# (SEARCHB47 row 1; THE USER's Ice Shot request, POE2T37276) A main skill whose Mana (or Life) can't pay its full pace is
+# held to the share it pays by a DPS line PoB keeps through every what-if (Assumptions.mana_cap; Ice Shot under a required
+# Mind Over Matter: x0.199). So a support that costs less, or moves the cost to Life, read no gain at all, one that costs
+# more read its whole damage, lost its real trial, and used up the round's few: 230 what-ifs and 32 s of supports left Ice
+# Shot at the 7.2 DPS it started with, Lightning Arrow at 5.3. Each support what-if of a capped main is now read at the
+# share its OWN cost and recovery would pay (`cap_factor`). It only orders the moves: a support still stays in on its
+# settled score. POE2_SEARCH_CAPPED_WHATIF=0: before.
+CAPPED_WHATIF = os.environ.get("POE2_SEARCH_CAPPED_WHATIF", "1") != "0"
+CAPPED_MIN = 0.01  # (LOW: a main held under one use in a hundred gives no figure to scale; COST_CAP_GAP steers those)
+
+
+def cap_factor(cut: float, now: dict, case: dict) -> float:
+    """What a what-if's main-skill damage is to be multiplied by: the share of its costs the case would pay over the share
+    held now (`cut`). Both by objective.sustain (each pool's recovery over its cost a second); what `cut` holds beside
+    that (the starting pool spread over the fight, the boss's damage on the pool) is kept as it is. 1 where `sustain` reads
+    no cost short now: then the cut comes from something it doesn't hold."""
+    from builder.search.objective import sustain
+
+    paid = sustain(now)[0]
+    return min(max(sustain(case)[0] + cut - paid, 0.0), 1.0) / cut if paid < 1.0 else 1.0
+
+
 TIE_LN = 1e-9
 TIED_TOP = 3
 
@@ -560,6 +674,10 @@ class Build:
         # finish its own trials first, so a 600 s gate run took about 966 s (MECH15's runs, 8 Nov)
         self.stop_at: float | None = None
         self.item_trial_deadline: float | None = None  # (SEARCHB27, A67-142: _rescore_model_items' extra trials)
+        self.settle_log: list[float] = []  # (SEARCHB49, TRIAL_PRICED: the last settles' seconds)
+        self.trial_log: list[float] = []  # (SEARCHB49: the last whole resolves' seconds)
+        self.trials_unpaid = self.trials_cut = 0  # (SEARCHB49: real trials left out for their price / cut at their step's end)
+        self.trials_refused_at = 0.0  # (and the highest price one was left out at)
         # (PERF191 row 3, inner.PROMISE) finalize's time promise: past it EVERY evaluation raises OutOfTime (not once, as
         # stop_at), so a step that catches one stop and goes on still ends; the promise clears it and delivers its mark
         self.promise_end: float | None = None
@@ -830,6 +948,8 @@ class Build:
                 for key, value in self.stats.items():
                     if key in COST_WARNINGS:
                         continue  # (a what-if has its own: the bridge's setCostShort, objective.cost_short; SEARCH9)
+                    if key == "FullDPS" and not (value or 0) > 0:
+                        continue  # (SEARCHB48: a base with nothing in Full DPS; objective.nothing_counted's note)
                     if (key not in stats and key not in CLEAR_FIELDS) or key.startswith(EHP_FIELDS_PREFIXES):
                         stats[key] = value
             self.objective.prepare(stats)
@@ -874,8 +994,9 @@ class Build:
             setattr(self.objective, "alt_batch", True)
             self._alt_offset = start
             try:
-                scored += self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK],
-                                       method, cases[start:start + DELTA_CHUNK])
+                read = self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK],
+                                    method, cases[start:start + DELTA_CHUNK])
+                scored += self._uncapped(read) if method == "gemDeltas" else read
             finally:
                 setattr(self.objective, "alt_batch", False)
                 self._alt_offset = 0
@@ -888,6 +1009,24 @@ class Build:
             else:
                 advice.batch_untried(self.objective, len(found))  # (a tree / rune / squire case: TRIALS' note)
         return scored
+
+    def _uncapped(self, scored: list[tuple[float, dict]]) -> list[tuple[float, dict]]:
+        """(SEARCHB47, CAPPED_WHATIF) Support what-ifs of a main its costs hold back, each read at the pace it would pay."""
+        from builder.search.models import mana_cap_scale
+        from builder.search.objective import main_dps
+
+        cut = mana_cap_scale(self) if CAPPED_WHATIF else 1.0
+        if not CAPPED_MIN < cut < 1.0 - 1e-9:
+            return scored
+        out = []
+        for score, stats in scored:
+            value = self.objective.value(stats)
+            if value > 0:
+                main = min(max(main_dps(stats), 0.0), value) if self.objective.goal.value == "boss" else value
+                score += (math.log1p(max(value + main * (cap_factor(cut, self.stats, stats) - 1.0), 0.0))
+                          - math.log1p(value))
+            out.append((score, stats))
+        return out
 
     def _alt_current_dps(self) -> float:
         """(GEMR36) The build's boss DPS as the advice watch reads it (advice.reading_dps)."""
@@ -919,7 +1058,7 @@ class Build:
         started = clock.now()
         left = advice.TRIAL_SHARE * (started - self.started) - (rec.batch_trial_seconds if rec is not None else 0.0)
         limit = min(advice.TRIAL_SECONDS, left)
-        if left <= 0:
+        if left <= 0 or not first_trial_fits(self, limit):  # (SEARCHB49: or one can't end in this step)
             advice.batch_untried(self.objective, len(found), "time")
             return
         runs = []
@@ -1057,8 +1196,18 @@ class Build:
 
         adds: dict[tuple[str, int], int] = {}
         removes: list[int] = []
+        capped = Build.capped_supports(self)
+        waits: dict[tuple[str, int], int] = {}
+        out: list[int] = []
         for i, name in support.items():
             group = groups[cases[i]["group"]]
+            if name in capped:
+                key = (name, group["index"])
+                if cases[i].get("remove"):
+                    out.append(i)
+                elif scored[i][0] > getattr(self, "score", -math.inf) and (key not in waits or scored[i][0] > scored[waits[key]][0]):
+                    waits[key] = i
+                continue
             if not fits(name, group):
                 continue
             if cases[i].get("remove"):
@@ -1067,7 +1216,24 @@ class Build:
                 key = (name, group["index"])
                 if key not in adds or scored[i][0] > scored[adds[key]][0]:
                     adds[key] = i
-        return [*adds.values(), *removes][:HOOKED_GEMS]
+        best = sorted(waits.values(), key=lambda i: -scored[i][0])[:CAPPED_GEMS]
+        return [*out, *best, *[*adds.values(), *removes][:HOOKED_GEMS]]
+
+    def capped_supports(self) -> set[str]:
+        """The supports that make the skills they support wait for something (CAPPED_GEMS' note), by the gem data's own usage rules."""
+        found = self.__dict__.get("_capped_supports")
+        if found is None:
+            from builder.search import usage
+
+            gems = self.ctx.gems
+            try:
+                rules = usage.usage_rules(self)
+            except Exception:  # (a stand-in build without the bridge: none)
+                return set()
+            found = self.__dict__["_capped_supports"] = {
+                name for name, rule in rules.items() if (gems.get(name) or {}).get("support")
+                and any(need.kind not in ("placed banner", "fury") for need in usage.requirements(name, rule))}
+        return found
 
     def _support_cases(self, cases: list[dict], groups: dict[int, dict]) -> dict[int, str]:
         """{case index: the support it puts in or takes out} for the cases that change one support slot of a group."""
@@ -1162,7 +1328,7 @@ class Build:
         and the snapshot restored if the score moved. `hooked` (SEARCHB6): only the MODEL_HOOKED_SUPPORTS cases
         (_hooked_picks), with the same time guards."""
         groups = {g["index"]: g for g in self.groups()}
-        support = self._support_cases(cases, groups)
+        support = every = self._support_cases(cases, groups)
         if hooked:
             support = {i: support[i] for i in self._hooked_picks(cases, groups, support, scored)}
         if not support:
@@ -1207,6 +1373,9 @@ class Build:
             if self.stopped or left <= 0:
                 return scored
             limit = min(GEM_RESCORE_SECONDS, left)
+            if not first_trial_fits(self, limit):  # (SEARCHB49, TRIAL_PRICED: one trial can't end in this step)
+                self.trials_unpaid += 1
+                return scored
             picks = by_whatif[:RESCORE_GEMS] if not hooked else list(support)
             model = [] if hooked else [i for i in by_whatif if i not in picks and self.model_gem(support[i])][:MODEL_GEMS]
             picks += model
@@ -1245,6 +1414,10 @@ class Build:
                     scored[i] = (self.objective.score(stats), stats)
                     self._advice_whatif("gemDeltas", case, stats)  # (GEMR35: the trial group is set right now)
                     self.gem_rescored += 1
+                    if hooked and scored[i][0] < whatif and not case.get("remove") and support[i] in Build.capped_supports(self):
+                        for j, name in every.items():  # (the wait is the support's, whatever socket it goes in)
+                            if j != i and name == support[i] and cases[j]["group"] == case["group"] and not cases[j].get("remove"):
+                                scored[j] = (scored[j][0] - (whatif - scored[i][0]), scored[j][1])
                     if judge:
                         judged["tried"] += 1
                     row["real"] = round(scored[i][0] - before, 4)
@@ -1320,6 +1493,9 @@ class Build:
         if self.stopped or left <= 0:
             return scored
         limit = min(CLOSE_CALLS_SECONDS, left)
+        if not first_trial_fits(self, limit):  # (SEARCHB49, TRIAL_PRICED)
+            self.trials_unpaid += 1
+            return scored
         best = sorted(close, key=lambda i: -scored[i][0])[:CLOSE_CALLS_TOP]
         current = self.call("equipped")["slots"]
         before = (self.score, dict(self.stats))
@@ -1360,6 +1536,28 @@ class Build:
         return self._model_texts[1]
 
     def _rescore_model_items(self, cases: list[dict], scored: list[tuple[float, dict]]) -> list[tuple[float, dict]]:
+        """(SEARCHB49, TRIAL_PRICED's note) _model_item_trials, cut TRIAL_GRACE past the step's own end when it has one
+        (item_trial_deadline) and no nearer stop is set: the trials made by then count, the other what-ifs stand."""
+        end, begun = getattr(self, "item_trial_deadline", None), clock.now()
+        armed, stopped = getattr(self, "stop_at", None), getattr(self, "stopped", False)
+        cut_at = max(end, begun) + TRIAL_GRACE if TRIAL_PRICED and end is not None else math.inf
+        if not math.isfinite(cut_at) or (armed is not None and armed <= cut_at):
+            return self._model_item_trials(cases, scored)
+        self.stop_at, after = cut_at, (armed, stopped)
+        try:
+            return self._model_item_trials(cases, scored)
+        except OutOfTime:
+            now = clock.now()
+            note_settle(self, now - begun)
+            if any(t is not None and now > t for t in (armed, getattr(self, "promise_end", None))):  # (the task's own end came too)
+                after = (None if armed is not None and now > armed else armed, True)
+                raise
+            self.trials_cut = getattr(self, "trials_cut", 0) + 1
+            return scored
+        finally:
+            self.stop_at, self.stopped = after
+
+    def _model_item_trials(self, cases: list[dict], scored: list[tuple[float, dict]]) -> list[tuple[float, dict]]:
         """A plain item what-if can't see a custom model that reads item lines (a resistance ring's count, Melting
         Maelstrom, model inputs on items). The best few candidates such a model reads, or that replace an item it reads,
         are re-scored with a real trial: equip, re-apply the models, score, then the old item and models back."""
@@ -1409,12 +1607,18 @@ class Build:
         best = guaranteed + extra
         limit = getattr(self, "item_trial_deadline", None)
         limit = limit if limit is not None else getattr(self, "stop_at", None)
+        room = trials_that_fit(self, limit - clock.now()) if limit is not None else None  # (SEARCHB49, TRIAL_PRICED)
+        if room is not None and room < len(best):
+            self.trials_unpaid += len(best) - room
+            best, guaranteed = best[:room], guaranteed[:room]
+            if not best:
+                return scored
         go_on = True  # (whether the next trial runs: decided at the put-back, so a skipped recalc is never left over)
         before = (self.score, dict(self.stats))
         snap = _item_trial_snapshot(self)  # (SEARCH65: _after_item_trials)
         flask_cases = FLASK_TRIALS and any("active" in cases[i] for i in best)  # (SEARCHB26: FLASK_TRIALS' note)
         was_on = (self.call("chargeGain").get("active") or {}) if flask_cases else {}
-        saved_extra = self.extra_stats
+        saved_extra, cut = self.extra_stats, False
         try:
             for n, i in enumerate(best):
                 if not go_on:
@@ -1441,8 +1645,15 @@ class Build:
                               **({"recalc": False} if go_on else {}),
                               **({"active": bool(was_on.get(case["slot"]))} if flask and old is not None else {}))
                 self.rescored += 1
+        except OutOfTime:
+            cut = TRIAL_PRICED and snap is not None
+            raise
         finally:
-            _after_item_trials(self, before, snap)
+            if cut:  # (SEARCHB49: not a settle more, as long as the one just cut: the snapshot straight back)
+                self.item_rescore_restores = getattr(self, "item_rescore_restores", 0) + 1
+                quiet_build(self, lambda: self.restore(snap))
+            else:
+                _after_item_trials(self, before, snap)
         return scored
 
     # Commits -----------------------------------------------------------------------------------
@@ -1660,7 +1871,8 @@ class Build:
         "reassume", "rescored", "close_rescored", "close_seconds", "model_gem", "gem_settle", "gem_rescored",
         "gem_rescore_restores", "gem_rescore_log", "gem_rescore_seconds", "judge_seconds", "judge_log", "judge_settle",
         "judge_keeps", "judge_fit", "_gem_trial", "uptime_whatif", "uptime_whatif_fields", "_uptime_reweigh", "stopped",
-        "_model_texts", "stop_at", "item_trial_deadline", "promise_end", "gem_trial_deadline"})
+        "_model_texts", "stop_at", "item_trial_deadline", "promise_end", "gem_trial_deadline", "settle_log", "trial_log", "trials_unpaid", "trials_cut",
+        "trials_refused_at"})
     # Set later but not model values: restore's own field, and flasks.fight_length's cache keyed on the PoB state (kept
     # across a restore: an entry for another state is never read for this one)
     CARRY_SKIP = frozenset({"recovery_main_hits", "_stock_fights"})

@@ -1141,12 +1141,18 @@ class Context:
     def corrected_raw(self, name: str, raw: str) -> str:
         """A unique's text with ledger corrections: lines standing in for the ones PoB ignores are
         added at the end, and lines PoB gets wrong are replaced in place. Each correction keeps its
-        line's variant tags, so only the selected version of the unique counts."""
+        line's variant tags, so only the selected version of the unique counts.
+
+        (SEARCHB49; POE2T37322) Worked out once per text: the whole ledger is read for every line, 20-30 ms an item, and the
+        setup list asks for the same few required uniques at every setup of every skill (unique_option). THE USER's own
+        request spent 207 of its 600 s there."""
         from builder.search import loreweave  # (the plain Loreweave the generic price buys: SEARCH24, RESEARCH27)
 
-        raw = loreweave.offered(name, raw)
-        lines, added = unique_ledger_lines(name, raw, self.unique_gaps.get(name, set()))
-        return "\n".join(self._with_quality(name, lines) + added)
+        done = self.__dict__.setdefault("_corrected_raws", {})
+        if (name, raw) not in done:
+            lines, added = unique_ledger_lines(name, loreweave.offered(name, raw), self.unique_gaps.get(name, set()))
+            done[name, raw] = "\n".join(self._with_quality(name, lines) + added)
+        return done[name, raw]
 
     @cached_property
     def _unique_types(self) -> dict[str, tuple[str, str]]:
@@ -1309,8 +1315,11 @@ class Context:
         named |= {f"max_hit.{kind}" for kind, value in floors.max_hit.items() if value and value > 0}
         return named
 
-    def unique_option(self, name: str) -> ItemOption | None:
-        """A specific unique (required by the request), affordable or not."""
+    def unique_option(self, name: str, *grants: str) -> ItemOption | None:
+        """A specific unique (required by the request), affordable or not; of its versions, the one granting a skill the request
+        requires (or one of `grants`: a setup's main skill from an item), required_items.granting_version."""
+        from builder.search.required_items import granting_version
+
         for unique in self.data.uniques:
             if unique["name"] == name:
                 base = self.bases_by_name.get(unique["base"])
@@ -1320,7 +1329,8 @@ class Context:
                 # one was free. afford.too_dear keeps the search from setting a build up around such a one by itself
                 priced = self.market_price(name) or (None, afford.NO_PRICE)
                 option = ItemOption(name, base["name"], base["type"], base.get("subType"),
-                                    self.corrected_raw(name, unique["raw"]), True,
+                                    self.corrected_raw(name, granting_version(
+                                        unique["raw"], (*grants, *self.compiled.request.require.skills))), True,
                                     priced[0], priced[1], (base.get("req") or {}).get("level") or 0)
                 # Required: the cheapest level the trade site sells (granted_versions), else an endgame copy
                 return min(self.granted_versions(option, capped=False), key=lambda o: (o.price or 0.0))

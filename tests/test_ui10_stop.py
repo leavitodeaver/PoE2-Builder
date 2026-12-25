@@ -168,7 +168,7 @@ def test_a_stop_during_the_finish_leaves_out_the_improvement_steps_still_to_come
     monkeypatch.setattr(inner, "tree_spend_first", lambda *a: False)
     monkeypatch.setattr(inner, "quick_fill_round", lambda *a: None)
     monkeypatch.setattr(inner, "spend_points_round", points)
-    monkeypatch.setattr(inner, "spend_spirit_round", lambda search, seconds, trace: given.update(spirit=seconds))
+    monkeypatch.setattr(inner, "spend_spirit_round", lambda search, seconds, trace, room=0.0: given.update(spirit=seconds) or 0.0)
     monkeypatch.setattr(inner, "spend_jewels_round", lambda search, seconds, trace: given.update(jewels=seconds))
     with pytest.raises(Reached):
         inner.finalize_task(None, report, {}, {}, {}, 60.0, spend=10.0, hard_end=500.0)

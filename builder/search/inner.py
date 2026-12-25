@@ -36,7 +36,7 @@ from builder.search.conditions import (
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
-from builder.search import complements, import10
+from builder.search import complements, import10, minion_counts
 from builder.search import squire_gear  # (SQUIRE2: what your Squire wears)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
@@ -58,7 +58,7 @@ from builder.search import flasks, play_guide, side_engines
 from builder.search import advice  # (ADVICE1: the named-main rule-breaker watch)
 from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
-from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
+from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_FROM_LIFE, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, buff_wait, entry_count, press_action
 # (SEARCHB38, REFBUILD1's POE2T35207 on THE USER's build, an OVERCOUNT of ~29k: walking while using skills is one PoB box
@@ -87,15 +87,16 @@ from builder.search.objective import (
     with_boss_recovery,
     with_life_es,
 )
-from builder.search.skeletons import Skeleton, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
+from builder.search.skeletons import NoMainSkill, Skeleton, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
-from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, quiet_build
+from builder.search.state import EPSILON, Build, OutOfTime, _carry_copy, held_passive_ids, model_valued_supports, note_settle, note_trial, quiet_build, settle_price, trial_price, tries_end
 from builder.search.tree import Tree
 from builder.search import tree as tree_module  # (SEARCHB35: MANA_FIRST_REJUDGE)
 from builder.search.usage import ANCESTRAL_BOND, Usage
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import usable_gems  # (SEARCHB46 row 6: a skill the build can't use never counts)
 from builder.search import play_state  # (SEARCHB44: the delivered play, carried in the code)
+from builder.search import quest_choices  # (SEARCHB48: a pasted code's campaign rewards stay as they are)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
 
 KICK_TREE_POINTS = (6, 16)
@@ -355,6 +356,34 @@ def one_charge_fed_rate(build, name: str) -> tuple[float, str]:
     return 0.0, ""
 
 
+# (SEARCHB50, FRESH1's D55, an UNDERCOUNT) The lowest rate tried is 0.25 a second. A skill whose damage pays but whose COST the build
+# can't carry at that rate (a level 30 build asked for Lightning Arrow: Mana) read worse at every rate tried and stayed unpressed,
+# where one shot every 12 s gave +11.7% DPS. So where 0.25 a second brings damage and yet scores lower than not pressing, the rate is
+# halved, up to FINER_STEPS times, while that helps. A skill that brings no damage gets no further trial.
+# POE2_SEARCH_FINER_PRESS=0: before
+FINER_PRESS = os.environ.get("POE2_SEARCH_FINER_PRESS", "1") != "0"
+FINER_STEPS = 3  # (LOW, a search grid, as PRESS_RATES: down to one use every 32 s)
+
+
+def finer_rates(trials: dict[float, tuple[float, float]], none: float, lowest: float, trial: Any, fits: Any) -> list[float]:
+    """(FINER_PRESS' note) The halved rates tried for real, their readings put in `trials` ({rate: (score, DPS)}): `none` is the rate that
+    presses nothing, `lowest` the lowest one tried above it, `fits(rate)` whether the presses fit in the fight."""
+    tried: list[float] = []
+    if not FINER_PRESS or none not in trials or lowest not in trials or trials[lowest][0] >= trials[none][0] - EPSILON \
+            or number(trials[lowest][1]) <= number(trials[none][1]) * (1.0 + 1e-3):
+        return tried
+    last, rate = trials[lowest][0], lowest
+    for _ in range(FINER_STEPS):
+        rate = round(rate / 2, 4)
+        trials[rate] = trial(rate)
+        if fits(rate):
+            tried.append(rate)
+        if trials[rate][0] <= last + EPSILON:
+            break  # (halving no longer helps)
+        last = trials[rate][0]
+    return tried
+
+
 def press_trial_rates(row: dict, start: float = 0.0, fed: float = 0.0) -> tuple[float, ...]:
     """(SEARCH45, MECHB74's draft) the press round's trial rates for a candidate's useRates row: PRESS_RATES; for a
     duration skill its floor (duration_press_floor) first, then the PRESS_RATES above it and `start` (the rate it holds
@@ -513,6 +542,12 @@ def weigh_inputs_on() -> bool:
 
 
 CALCULATED_ROWS = re.compile(r"<(?:PlayerStat|MinionStat|FullDPSSkill|Buffs)\b[^>]*?/>\s*")
+# (SEARCHB49; POE2T37322 / 37372, THE USER's own request from their code) A line started from a pasted build reads each part-time effect
+# (switched off, settled, on again, settled) in its first settle, then weighed the very same build and read them all again: eight
+# effects, 381 processor s a time, in a probe meant to last 24. A weighing right after such readings, or after another weighing,
+# with nothing committed, restored or chosen since and the same DPS, takes them as read; the floors and the shared corrections are
+# still made. POE2_SEARCH_RATIOS_ONCE=0: read again, as before
+RATIOS_ONCE = os.environ.get("POE2_SEARCH_RATIOS_ONCE", "1") != "0"
 # (PERF190 round 3 row 1) THE USER's finish pass weighed one build twice (POE2T35466: conditions_round's weighing, then
 # the pass's "uptimes" step, 57 s, every effect's ratio the same to 6 decimals) and the reuse missed: the settles in
 # between (follow_uptimes) had put their own estimate in the factors, and the build's exportXml read in its other form.
@@ -588,6 +623,22 @@ def upkeep_charged_elsewhere() -> frozenset[str]:
                       m.BARRAGE, m.INEVITABLE_AGONY, missing1.BLOOD_SACRIFICE, m.REPULSION, *m.PACTS, c.INCINERATE,
                       *m.PARRY_SKILLS, *m.MARK_CARRIERS, *GLORY_SKILLS, *a.PRESSED_SOURCES, *commands})
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
+# (SEARCHB48 row 2; the manager, 22 Dec 17:17: a required damage skill used 0 times fails the result) The press round picks
+# the rate that scores best, 0 among them, and the time ledger gives a contested second to whatever pays most: a required
+# skill that pays less than the others ended at 0 uses, so the request could never be met (THE USER's Ice Shot beside
+# Plague Bearer). Now such a skill is pressed at the best of the round's rates above 0, its presses' time paid first
+# (build.ledger_first, names, read by models.TimeAsks.first where the ledger has it), and the play guide says what that
+# costs. A skill the round already presses, or that something else uses, is left alone. =0: off.
+REQUIRED_PRESS = os.environ.get("POE2_SEARCH_REQUIRED_PRESS", "1") != "0"
+# (SEARCHB49; THE USER's own build, POE2T37322) A pressed skill with no cooldown and no duration of its own was used 0 times until
+# a press round had the time to choose its rate. On a heavy build none had: their build read 80,628 DPS as the search's start and
+# 125,028 delivered, 243,108 with its Archon pressed whenever its Glory is full. So such a skill now STARTS pressed, at the lowest
+# rate the press round tries: one the request requires (it has to be used), and in a build read from a code one that builds its own
+# meter (Glory: its uses are held to what the build's Glory pays for, models.PressCap). A start, not a rule: the press round still
+# tries every rate, 0 among them. The required ones that hold no meter take at most START_PRESS_TIME of the fight between them, the
+# quickest first, so a request for many never starts with no time left for its main skill. =0: off, they start at 0.
+START_PRESS = os.environ.get("POE2_SEARCH_START_PRESS", "1") != "0"
+START_PRESS_TIME = 0.5
 # (MECHD31) Search.command_round: each read minion Command's press rate chosen for real; 0 = every one at its cooldown
 COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
 # (PARSE16) POE2_SEARCH_BARRIER_PARRY=0: no parry-for-Magic-Barriers round (Search.barrier_round)
@@ -700,6 +751,14 @@ PRESS_REST = os.environ.get("POE2_SEARCH_PRESS_REST", "0") == "1"
 # (8: a slide can run past 4 settles, c050647a8a POE2T11259: a Shockwave Totem trial read 18,596 after 4 and fell to
 # 1,495 four settles later ('not enough Rage'); a build at rest stops at 2, a cycle at 3-4, so only slides use them all)
 PRESS_REST_PASSES = max(2, int(os.environ.get("POE2_SEARCH_PRESS_REST_PASSES", "8") or "8"))
+# (SEARCHB48 row 2; POE2T37281, THE USER's own build, PRIVATE) a press trial is one settle, so its reading holds part of the
+# trial before it: Gladiator's Prowess read 123,813 -> 160,585 DPS in its trials and was kept, while the same build at rest
+# reads 149,504 without it and 146,083 with it. PRESS_REST would settle every trial; this settles only a CHANGE: the pick and
+# the rate it replaces are each read at rest (_rest_rescore), and the change is kept only if it still scores higher. The play
+# guide's "with it / without it" are then those readings. A pick that fails gives way to the next best trial, PRESS_CONFIRM_PICKS
+# of them at most (a time budget, LOW). POE2_SEARCH_PRESS_CONFIRM=0: off (as before).
+PRESS_CONFIRM = os.environ.get("POE2_SEARCH_PRESS_CONFIRM", "1") != "0"
+PRESS_CONFIRM_PICKS = 2
 # (SEARCH57; TIME5's POE2T11046) a part-time effect never lifts the weighed DPS above its always-on reading
 # (bounded_ratio / capped_uptime_factor): ON; 0 = the SEARCH48 cap at the largest ratio
 UPTIME_BOUND = os.environ.get("POE2_SEARCH_UPTIME_BOUND", "1") != "0"
@@ -1477,6 +1536,13 @@ IDLE_STEPS = ("persistent", "condition sources", "meta gems")
 IDLE_AFTER = 1
 IDLE_RETRY = 3
 FINALIZE_SWEEP_MIN = 20.0  # finalize's polish sweeps supports on Full DPS first when it has this long (finalize_task)
+# (SEARCHB48 row 4) THE SWEEP ENDS TOO. It watches its deadline only between rounds, so one round could take the whole finish:
+# on THE USER's Ice Shot request it ran 225 s, 149 s and 565 s of a ~95 s window (POE2T37275 / 37277: 203, 203 and 666
+# what-ifs; the same 203 took 7 s in the trial before it), and the 600 s run took about 1,300 s. A run with a hard end
+# now gives it its window, or FINALIZE_SWEEP_MAX when that is longer, never the time the required last steps need; what it
+# reached by then is kept when it scores no worse (kept_stop). A run on the processor clock has no hard end: no stop, as before.
+# POE2_SEARCH_FINALIZE_SWEEP_MAX=0: no stop anywhere
+FINALIZE_SWEEP_MAX = float(os.environ.get("POE2_SEARCH_FINALIZE_SWEEP_MAX", "60"))  # (s, LOW, a time budget: 12-25 s on gate 4)
 # (SEARCH65; the manager 5 Dec 20:26, SEARCH64's wall-time evidence: finalize took 552-1,285 s of wall against a ~60 s
 # plan, 25-38% of each gate) POE2_SEARCH_FINALIZE_CLOCK=1 (OFF until a gate set) puts finalize's unbudgeted tail on its
 # own clock: (1) the open-socket fill (Gems.fill_open) gets FINALIZE_FILL_SHARE of finalize's own seconds, carved out of
@@ -1583,6 +1649,20 @@ def granted_skill_is(group: dict, active: dict, skill: str) -> bool:
                for gem in group.get("gems") or [])
 
 
+def main_group_of(groups: list[dict], skill: str) -> tuple[int, int] | None:
+    """(SEARCHB50, D89) (group index, the skill's place in it) of the code's group that holds `skill`: the code's main group
+    first, then the first that does; None when none does. PoB calls the Skeletal Arsonist gem's skill "Skeletal Arsonist
+    Minion": by its own name alone it was never found, and a second, bare copy of the minion became the main skill. The
+    skill's own name goes first in every group (a crossbow gem's own id is its ammunition's skill), then its gem's."""
+    ordered = sorted(groups, key=lambda g: not g.get("main"))
+    for same in (lambda g, s: s.get("name") == skill, lambda g, s: granted_skill_is(g, s, skill)):
+        for group in ordered:
+            for position, active in enumerate(group.get("skills") or (), start=1):
+                if same(group, active):
+                    return group["index"], position
+    return None
+
+
 ROLL_PACE_SETTLES = 3  # (R10 MAP4 pass 16: settles a roll pace gets to reach its own fixed point; choose_roll_pace)
 
 
@@ -1637,6 +1717,7 @@ class Search:
         # (ROLES14: assumptions.REGEN_UPTIME_CAP) the boxes' found uptimes, for the cost cap's part-time regeneration
         self.build.box_shares = lambda: dict(getattr(self.conditions, "found_uptimes", None) or {})
         self.build.box_stats = lambda: getattr(self.conditions, "_share_stats", None)
+        self.build.objective.assumed = self.assumptions  # (SEARCHB49, djinn_main: each Command's own damage is in its notes)
         self.build.reassume = self.assumptions.apply  # item what-ifs a model reads get a real trial (Build.item_deltas)
         # (SEARCHB5, on the manager's loan of the gem_deltas path) support what-ifs a model values get a real trial
         # (Build.gem_deltas, POE2_SEARCH_GEM_RESCORE, off by default)
@@ -1736,7 +1817,7 @@ class Search:
         build.call("setLevel", level=self.ctx.level)
         kind, source = sk.granted_by.split(":", 1) if sk.granted_by else (None, None)
         if kind is None:
-            build.set_group(gems=[{"name": sk.main_skill, "level": GEM_LEVEL, "quality": GEM_QUALITY}], main=True,
+            build.set_group(gems=[{"name": sk.main_skill, "level": self.gems.entry_level(sk.main_skill), "quality": GEM_QUALITY}], main=True,
                             fullDPS=True)
         elif kind == "passive":
             self.tree.require_source(source, next((a for k, s, a in self.ctx.granted_by.get(sk.main_skill, [])
@@ -1755,14 +1836,15 @@ class Search:
                 continue
             if name in self.ctx.gems:
                 names = [name] + (socketed if metas and name == metas[0] else [])
-                build.set_group(gems=[{"name": n, "level": GEM_LEVEL, "quality": GEM_QUALITY} for n in names],
+                build.set_group(gems=[{"name": n, "level": self.gems.entry_level(n), "quality": GEM_QUALITY} for n in names],
                                 label="required")
-            elif source := self.ctx.skill_source(name, sk.ascendancy):
-                # A skill only a passive or unique grants comes with its source
-                if source[0] == "passive":
-                    self.tree.require_source(source[1], source[2])
+            elif grants := self.ctx.skill_source(name, sk.ascendancy):
+                # A skill only a passive or unique grants comes with its source. (SEARCHB49, POE2T37373: under the name
+                # `source` it replaced the main skill's own, so every setup whose main a unique grants was refused)
+                if grants[0] == "passive":
+                    self.tree.require_source(grants[1], grants[2])
                 else:
-                    granted_uniques.append(source[1])
+                    granted_uniques.append(grants[1])
         for group in build.groups() if self.swap_locked else []:
             if group["gems"] and group["gems"][0]["name"] in self.swap_locked:
                 build.set_group(index=group["index"], set1=False, set2=True)
@@ -1773,17 +1855,24 @@ class Search:
 
         self.problems += pins.place(self.gems)
         self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques
-                                         + ([sk.requires_unique] if sk.requires_unique else []))
+                                         + ([sk.requires_unique] if sk.requires_unique else []),
+                                         *([self.item_grants()] if self.item_grants() else []))
         self.require_ring_passive()
         self.ensure_required_items()  # (SEARCHD3: a required Jewel into a socket; Gear.setup has no jewel slots)
         self.tree.choose_default_attribute(sk.main_skill)
         self.problems += [f"required passive {n} isn't reachable" for n in self.tree.allocate_required(sk.class_name)]
         if kind is not None:
             self.adopt_granted_skill(source)
+        self.start_presses()
         self.resolve()
         self.gems.choose_active_skill()
         if quests:
             self.conditions.choose_quests()
+
+    def item_grants(self) -> tuple[str, ...]:
+        """(SEARCHB49) The setup's main skill when a unique grants it: that unique's version must be the one that does."""
+        sk = getattr(self, "skeleton", None)
+        return (sk.main_skill,) if str(getattr(sk, "granted_by", None) or "").startswith("unique:") else ()
 
     def ensure_required_items(self, after_search: bool = False) -> bool:
         """(SEARCHD3: a required item is LOCKED) Every required unique worn: a gear one back in its slot if a round took it
@@ -1813,7 +1902,7 @@ class Search:
             missing = max(copies.get(name, 1) - worn.get(name, 0), 0)
             todo += [(name, wrong)] * (missing or (1 if wrong is not None else 0))
         for name, wrong in todo:
-            option = ctx.unique_option(name)
+            option = ctx.unique_option(name, *self.item_grants())
             # (SEARCHD4) the route unique counts as worn only when the worn copy's own lines carry the effect
             if option is None or name in ctx.compiled.filters.forbidden_uniques:
                 continue
@@ -1982,7 +2071,7 @@ class Search:
             if fit:
                 build.set_group(index=main["index"], gems=gems.gem_list(names))
         for active in actives[:MECHANIC_TRIALS]:
-            group = build.set_group(gems=[{"name": active, "level": GEM_LEVEL, "quality": GEM_QUALITY}], label="required")
+            group = build.set_group(gems=[{"name": active, "level": gems.entry_level(active), "quality": GEM_QUALITY}], label="required")
             trials.append((build.score, "active", active))
             build.remove_group(group["index"])
         if not trials:
@@ -1998,7 +2087,7 @@ class Search:
             build.set_group(index=main["index"], gems=gems.gem_list(names))
             gems.required_supports.add(name)
         else:
-            build.set_group(gems=[{"name": name, "level": GEM_LEVEL, "quality": GEM_QUALITY}], label="required")
+            build.set_group(gems=[{"name": name, "level": self.gems.entry_level(name), "quality": GEM_QUALITY}], label="required")
         self.mechanic_notes[mechanic] = f"{name} ({kind}, the best-scoring of {len(trials)} tried)"
         return True
 
@@ -2137,15 +2226,13 @@ class Search:
         main = None
         # (SEARCH39; COV56's calibration, example build 7: Comet in a Cast on Critical group 3 and hand-cast in group 9,
         # the code's own main) the code's main group comes first when it holds the main skill, else the first that does
-        for group in sorted(build.groups(), key=lambda g: not g.get("main")):
-            for position, active in enumerate(group["skills"], start=1):
-                if main is None and active["name"] == sk.main_skill:
-                    main = group["index"]
-                    build.set_group(index=main, main=True, fullDPS=True, mainActiveSkill=position, enabled=True)
+        if (found := main_group_of(build.groups(), sk.main_skill)) is not None:
+            main, position = found
+            build.set_group(index=main, main=True, fullDPS=True, mainActiveSkill=position, enabled=True)
         if main is None and sk.main_skill in ctx.gems:
             # (SEARCHD4: a free main-skill start on a skill the code lacks) its gem goes in as the main group; the
             # search's support rounds fill it
-            main = build.set_group(gems=[{"name": sk.main_skill, "level": GEM_LEVEL, "quality": GEM_QUALITY}], main=True,
+            main = build.set_group(gems=[{"name": sk.main_skill, "level": self.gems.entry_level(sk.main_skill), "quality": GEM_QUALITY}], main=True,
                                    fullDPS=True)["index"]
             notes.append(f"added {sk.main_skill} as the main skill (your code doesn't have it)")
         notes += fold_granted_twins(build)  # (GEM59, A51-20)
@@ -2208,7 +2295,7 @@ class Search:
                                   + ([ctx.request.weapon_unique] if ctx.request.weapon_unique else [])
                                   + ([sk.requires_unique] if sk.requires_unique else [])):
             held = next((s for s, o in build.equipped.items() if o.name == name), None)
-            option = ctx.unique_option(name)
+            option = ctx.unique_option(name, *self.item_grants())
             if option is not None and name in owned:
                 option = owned_option(option)  # (SEARCH36: the user owns it: price 0, as Gear.setup)
             if held is not None and name == sk.requires_unique \
@@ -2238,7 +2325,7 @@ class Search:
         present = {g["name"] for group in build.groups() for g in group["gems"]}
         for name in ctx.request.require.skills:
             if name in ctx.gems and name not in present:
-                build.set_group(gems=[{"name": name, "level": GEM_LEVEL, "quality": GEM_QUALITY}], label="required")
+                build.set_group(gems=[{"name": name, "level": self.gems.entry_level(name), "quality": GEM_QUALITY}], label="required")
         for group in build.groups() if self.swap_locked else []:
             if group["gems"] and group["gems"][0]["name"] in self.swap_locked:
                 build.set_group(index=group["index"], set1=False, set2=True)
@@ -2267,6 +2354,11 @@ class Search:
             dropped = play_state.put(self, play)
             notes.append("started from the play this code was delivered with (" + play_state.words(play).rstrip(".") + ")"
                          + (f"; not kept, no use of it here: {', '.join(dropped)}" if dropped else ""))
+            self.play_loaded = True  # (AUDIT111 A67-576: what it left unpressed starts so; press_unpressed tries it once that start is read)
+        elif pressed := self.start_presses(meters=True):
+            notes.append(f"{', '.join(press_label(n) for n in pressed)}: your code doesn't say how often you press "
+                         f"{'it' if len(pressed) == 1 else 'them'}, so the search starts with "
+                         f"{'it' if len(pressed) == 1 else 'each'} pressed whenever it is ready")
         self.resolve()
         self.gems.choose_active_skill()
         if quests:  # (UI10: a one-part run keeps the rewards the build took)
@@ -2653,7 +2745,7 @@ class Search:
         apply_passive_corrections(self.build, self.ctx)
 
     def adopt_granted_skill(self, source: str) -> None:
-        """Make the group of a skill a passive or unique grants the main group."""
+        """Make the group of a skill a passive or unique grants the main group; NoMainSkill when nothing grants it here."""
         build, skill = self.build, self.skeleton.main_skill
         if not any(granted_skill_is(g, s, skill) for g in build.groups() for s in g["skills"]):
             self.tree.ascendancy_round()  # an ascendancy passive arrives with the ascendancy allocation
@@ -2662,7 +2754,17 @@ class Search:
                 if granted_skill_is(group, active, skill):
                     build.set_group(index=group["index"], main=True, fullDPS=True, mainActiveSkill=position)
                     return
-        self.problems.append(f"{skill} didn't appear after taking {source}")
+        raise NoMainSkill("; ".join([f"{skill} didn't appear after taking {source}", *self.problems]))
+
+    def main_missing(self) -> str | None:
+        """(SEARCHB48) Why the skill the setup is built around isn't in the build (yet), None when it is or can't be told.
+        Only one an item or a passive grants can go missing: a gem's group is the search's own."""
+        sk = self.skeleton
+        groups = self.build.groups() if sk.granted_by else []
+        listed = [(g, s) for g in groups if g.get("enabled") is not False for s in g.get("skills") or ()]
+        if not listed or any(granted_skill_is(g, s, sk.main_skill) for g, s in listed):
+            return None
+        return f"{sk.granted_by.split(':', 1)[-1]}, which grants it, isn't in the build"
 
     def state(self) -> dict:
         snap = self.build.snapshot()
@@ -2741,6 +2843,7 @@ class Search:
     # settle read the trial's beasts)
     BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills", "beast_grounds", "beast_breaks", "companion_dropped",
                     "main_totem_place", "ledger_pin",  # (TIME5: main_totem_place; SEARCH73: ledger_pin)
+                    "ledger_first",  # (SEARCHB48: REQUIRED_PRESS)
                     # (R10 MODEL16, the manager 17:58) the cost shares Assumptions.mana_cap leaves on the Build and
                     # added_stats publishes (objective.COST_CAP_PAID, MAIN_COST_SHARE, TOTEM_PLACING_MANA: cost_paid's
                     # inputs): carried with the state, so a restore after a rejected trial never scores with the trial's
@@ -3204,6 +3307,7 @@ class Search:
 
     def settle(self) -> bool:
         """Conditions and assumptions follow the build, and the part-time effects' weights follow them (follow_uptimes)."""
+        began = clock.now()
         noise = (SETTLE_NOISE_CHANGED and callable(getattr(self, "settle_shape", None))
                  and callable(getattr(self.build, "main_group", None)))  # (a stand-in build without it: as before)
         before = self._noise_reading() if noise else None
@@ -3222,6 +3326,7 @@ class Search:
             # (PERF190 row 2: SETTLE_NOISE_CHANGED) only numbers moved, within noise: no caller re-settles or re-chooses
             changed = False
             self.settle_noise = getattr(self, "settle_noise", 0) + 1
+        note_settle(self.build, clock.now() - began, changed)  # (SEARCHB49: what a real trial costs, state.TRIAL_PRICED)
         return changed
 
     def _noise_reading(self) -> tuple:
@@ -3711,7 +3816,9 @@ class Search:
         steps: list[tuple[str, float, float]] = []
         while PRESS_FIT and self.time_over() > 1e-6:
             choices = press_choices(build)
-            names = [n for n, r in choices.items() if n not in (BYPASS_CUT, CONSUME_FIRST, PARRY_PLAY_KEY) and number(r) > 0]
+            lowest = min((r for r in PRESS_RATES if r > 0), default=0.0)
+            names = [n for n, r in choices.items() if n not in (BYPASS_CUT, CONSUME_FIRST, PARRY_PLAY_KEY) and number(r) > 0
+                     and not (n in ledger_first(build) and number(r) <= lowest + 1e-9)]  # (REQUIRED_PRESS: never to 0)
             if not names:
                 break
             over, best = self.time_over(), None
@@ -3794,7 +3901,123 @@ class Search:
             # (SEARCH70) the round lost: its start comes back (the press / upkeep / bypass rows with it: snapshot_state)
             build.restore(round_snap)
             self.press_restored = getattr(self, "press_restored", 0) + 1
+        if only is None:
+            self.required_press(found, deadline)
         return build.score > before + EPSILON
+
+    def start_presses(self, meters: bool = False) -> list[str]:
+        """(SEARCHB49: START_PRESS's note) The pressed skills no choice was made for yet, put at the lowest trial rate before the
+        build is first settled: the required ones, and with `meters` those held by a meter of their own. Returns their names."""
+        from builder.search.involvement import required_of
+
+        required = set(required_of(getattr(self.ctx, "request", None)))
+        if not START_PRESS or not PRESS_ROUND or not (required or meters):
+            return []
+        choices, rate = press_choices(self.build), min(r for r in PRESS_RATES if r > 0)
+        own_meter = {*GLORY_SKILLS, *GLORY_FROM_LIFE} - set(GLORY_MAIN_ONLY)
+        rows = self.granted_press_rows(required, own_meter if meters else ())
+        banned = self.banned_gems()
+        found = {name: row for name, row in rows.items() if name not in choices and duration_press_floor(row) <= 0
+                 and (press_group_split(name) or (name,))[0] not in banned}
+        put, busy = [], 0.0
+        for name, row in sorted(found.items(), key=lambda kv: (press_action(kv[1]), kv[0])):
+            base = (press_group_split(name) or (name,))[0]
+            if base in own_meter:
+                if not (meters or base in required):
+                    continue
+            elif base not in required or busy + rate * press_action(row) > START_PRESS_TIME:
+                continue
+            else:
+                busy += rate * press_action(row)
+            put.append(name)
+        if put:
+            self.press_rows = {**self.press_rows, **{n: {**self.press_rows.get(n, {}), "row": found[n]} for n in put}}
+            setattr(self.build.objective, PRESS_CHOICES, {**choices, **{n: rate for n in put}})
+        return sorted(put)
+
+    def banned_gems(self) -> frozenset[str]:
+        """The skills the request bans. (AUDIT111 A67-575) One an item or the ascendancy grants stays in the build unpressed."""
+        filters = getattr(getattr(self.ctx, "compiled", None), "filters", None)
+        return frozenset(getattr(filters, "forbidden_gems", None) or ())
+
+    def press_unpressed(self) -> list[str]:
+        """(AUDIT111 A67-576) A code this tool delivered starts as it was delivered, a skill its play leaves unpressed too. Once that
+        start is read, its Glory and required skills with no press are tried pressed, all at once, and kept only if the whole
+        build scores higher: on a build too heavy for a press round nothing later would try them. Returns those kept."""
+        build = self.build
+        if not getattr(self, "play_loaded", False):
+            return []
+        start, rows = build.snapshot(), dict(self.press_rows)
+        put = self.start_presses(meters=True)
+        if not put:
+            return []
+        self._rescore()
+        if build.score > start["score"] + EPSILON:
+            self.seed_notes.append(f"{', '.join(press_label(n) for n in put)}: not pressed in the build as delivered; the search goes on "
+                                   f"with {'it' if len(put) == 1 else 'them'} pressed, which scores higher")
+            return put
+        build.restore(start)
+        self.press_rows = rows
+        return []
+
+    def granted_press_rows(self, required: set[str], more: Any = ()) -> dict[str, dict]:
+        """press_candidates with the skills of `required` and `more` an item or the ascendancy grants among them, as far as the button cap
+        has room, the required ones first. Such a skill is no button until something presses it (constraints.item_skill_used), so a
+        build read from a code never had its Archon of Chayula among the skills to press (POE2T37395 / 37381)."""
+        build, used = self.build, set(getattr(self.build, gems_module.USED_ITEM_SKILLS, None) or ())
+        buttons = self.gems.buttons()
+        granted = {g["name"] for group in build.groups() if group.get("fromItem") and group.get("enabled") is not False and not group.get("main")
+                   for g in group.get("gems") or [] if g.get("enabled", True) and not g.get("support")}
+        wanted = sorted((granted & {*required, *more}) - set(buttons) - self.banned_gems(), key=lambda n: (n not in required, n))
+        cap = getattr(getattr(self.ctx, "request", None), "max_buttons", None)
+        if cap is not None:
+            wanted = wanted[:max(cap - len(buttons), 0)]
+        if not wanted:
+            return self.press_candidates()
+        setattr(build, gems_module.USED_ITEM_SKILLS, {*used, *wanted})
+        try:
+            return self.press_candidates()
+        finally:
+            setattr(build, gems_module.USED_ITEM_SKILLS, used)
+
+    def required_press(self, found: dict[str, dict], deadline: float) -> list[str]:
+        """(SEARCHB48: REQUIRED_PRESS's note) Each required damage skill the chosen rates leave unused, pressed at the best rate
+        above 0 that uses it, its time paid first. `found`: press_candidates' rows; a skill whose cooldown or duration sets its
+        rate needs no choice, only its time. One no rate gets used (nothing can press it here) is left as it was. Returns the
+        skills now pressed."""
+        from builder.search import trial_pick
+
+        build, pressed = self.build, []
+        if not REQUIRED_PRESS or not trial_pick.REQUIRED_USED or getattr(build, "snapshot_state", None) is None:
+            return pressed
+        for name in sorted((self.required_reading() or {}).get("unused") or ()):
+            if clock.now() > deadline:
+                break
+            without = self._rest_rescore(f"without {name}")[1]
+            row, start = found.get(name), build.snapshot()
+            now = press_choices(build).get(name, 0.0)
+            fed, _ = charge_fed_rate(build, name) if row else (0.0, "")
+            best = None
+            rates = [r for r in press_trial_rates(row, now, fed) if r > 0] if row else [now]
+            finer = ([round(rates[0] / 2 ** k, 4) for k in range(1, FINER_STEPS + 1)]
+                     if row and FINER_PRESS and duration_press_floor(row) <= 0 else [])
+            for rate in [*rates, *finer]:
+                if rate in finer and best is not None:
+                    break  # (SEARCHB50: only where no ordinary rate works, the most often first: never down to a token press)
+                build.restore(start)
+                build.ledger_first = sorted({*ledger_first(build), name})
+                score, dps = self._press(name, rate)
+                if ((not PRESS_FIT or self.last_press_over <= 1e-6) and (best is None or score > best[0] + EPSILON)
+                        and name not in ((self.required_reading() or {}).get("unused") or ())):
+                    best = (score, dps, rate, build.snapshot())
+                if best is not None and clock.now() > deadline:
+                    break
+            build.restore(best[3] if best else start)
+            if best:
+                pressed.append(name)
+                self.press_rows.setdefault(name, {"row": row or {}}).update(
+                    {"without": without, "with": self._rest_rescore(f"with {name}")[1], "required": True})
+        return pressed
 
     def totem_main_round(self, deadline: float) -> bool:
         """(MECHR45; TOTEM_MAIN_ROUND's note) A totem main's re-placing rate, chosen for real where a "summoned a Totem"
@@ -4180,6 +4403,8 @@ class Search:
         # make those presses, yet their effects would count at that rate (an OVERCOUNT; Objective.busy() holds the
         # charge to 1, so past it more presses cost the score nothing). The lowest rate is always allowed
         fits = {r for r in rates if not PRESS_FIT or overs.get(r, 0.0) <= 1e-6} | {rates[0]}
+        if name in ledger_first(build) and rates[0] <= 0 and len(fits) > 1:
+            fits.discard(rates[0])  # (REQUIRED_PRESS: pressed because the request asks for it)
         if named:  # (FINALIZE4, NAMED_MAIN_TIME) no rate that starves a named main the lowest rate didn't starve
             low = starved.get(rates[0], (False, False))
             out = {r for r in rates if r != rates[0] and ((starved[r][0] and not low[0]) or (starved[r][1] and not low[1]))}
@@ -4216,12 +4441,36 @@ class Search:
                     current = tried[-1]
                     self.press_rows[name]["named_line"] = {
                         "tried": {r: round(trials[r][1], 1) for r in tried}, "kept_rates": list(line)}
-        best = rates[0]
+        if floor <= 0 and len(rates) > 1:  # (SEARCHB50: FINER_PRESS' note)
+            known = set(trials)
+            finer = finer_rates(trials, rates[0], rates[1], trial, lambda r: not PRESS_FIT or overs.get(r, 0.0) <= 1e-6)
+            if extra := sorted(set(trials) - known):
+                current = extra[0]  # (each one halves the last)
+                line += finer
+                fits |= set(finer)
+        best = rates[0] if rates[0] in fits or not fits else min(fits)
         for rate in sorted(set(rates[1:]) | set(line)):
             if rate in fits and trials[rate][0] > trials[best][0] + EPSILON:
                 best = rate
         if start in trials and start in fits and trials[start][0] >= trials[best][0] - EPSILON:
             best = start  # (no change for a gain under EPSILON)
+        rested: dict[float, tuple[float, float]] = {}
+        before = start if start in trials and start in fits else min(fits)
+        if PRESS_CONFIRM and not PRESS_REST and best != before and hasattr(self, "_rest_rescore"):  # (a test's stand-in has none)
+            better = [best, *sorted((r for r in fits if r != best and trials[r][0] > trials[before][0] + EPSILON),
+                                    key=lambda r: (-trials[r][0], r))][:PRESS_CONFIRM_PICKS]
+            for rate in (before, *better):
+                self._press(name, rate)
+                rested[rate] = self._rest_rescore(f"press {name} {rate:g}/s")
+                current = rate
+                if PRESS_KEEP_TRIAL:
+                    saved[rate] = build.snapshot()
+                if rate != before and rested[rate][0] > rested[before][0] + EPSILON:
+                    best = rate
+                    break
+                if rate != before:
+                    best = before
+                    self.press_rows[name]["unconfirmed"] = {r: round(d, 1) for r, (_, d) in rested.items()}
         if any(r not in fits for r in rates):
             self.press_rows[name]["past_fight"] = {r: round(overs[r], 4) for r in rates if r not in fits}
         if floor > 0 and best > floor:
@@ -4243,7 +4492,7 @@ class Search:
                 build.restore(saved[best])  # (SEARCH60, PRESS_KEEP_TRIAL: the pick's own state, not re-pressed)
             else:
                 self._press(name, best)
-        self.press_rows[name].update({"without": trials[rates[0]][1], "with": trials[kept][1]})
+        self.press_rows[name].update({"without": rested.get(rates[0], trials[rates[0]])[1], "with": rested.get(kept, trials[kept])[1]})
 
     def named_main_starved(self) -> tuple[bool, bool]:
         """(FINALIZE4, NAMED_MAIN_TIME) For the build as it stands: (the named main has no time of its own: the ledger's
@@ -4325,7 +4574,8 @@ class Search:
 
     def _own_full_dps(self, names: list[str]) -> dict[str, float]:
         """{name: PoB's what-if Full DPS with it added as a Full DPS group of its own} (always on: a ranking only)."""
-        cases = [{"newGroup": [n], "level": GEM_LEVEL, "quality": GEM_QUALITY, "fullDPS": True} for n in names]
+        levels = gems_module.entry_levels(self.build, names)  # (SEARCHB50: as they would go in)
+        cases = [{"newGroup": [n], "level": levels[n], "quality": GEM_QUALITY, "fullDPS": True} for n in names]
         full = []
         for start in range(0, len(cases), 50):
             full += self.build.call("gemDeltas", cases=cases[start:start + 50], fields=["FullDPS"], fullDPS=True,
@@ -6109,7 +6359,9 @@ class Search:
             without, with_it = number(info.get("without")), number(info.get("with"))
             floor = duration_press_floor(info.get("row") or {})
             totem = TOTEM_PRESS and totem_row(info.get("row") or {}) and floor > 0  # (SEARCHB33: TOTEM_PRESS's note)
-            why = ("no cooldown or duration sets its use, so the search chose this rate as a way to play the build"
+            why = ("your request asks for this skill and nothing else in the build uses it, so its time comes first; of the "
+                   "rates tried this one keeps the most DPS" if info.get("required") else
+                   "no cooldown or duration sets its use, so the search chose this rate as a way to play the build"
                    if floor <= 0 else
                    f"re-placing it more often than once per its {1.0 / floor:.2f} s Totem Duration, which would keep it "
                    f"up: each placement feeds your 'summoned a Totem' lines, so the search chose this rate as a way to play "
@@ -6156,6 +6408,7 @@ class Search:
         effects = _part_time(self)
         live = {var: up for var, (up, _) in effects.items()}
         missing = [var for var in sorted(live) if var not in cache]
+        self._ratios_at = getattr(self, "_ratios_at", None) if not missing else None  # (RATIOS_ONCE)
         if missing:
             on = _models_at_rest(self)
             on_stats = dict(self.build.stats)
@@ -6199,11 +6452,13 @@ class Search:
         if factor != objective.uptime_factor or floor_deltas != objective.floor_deltas:
             objective.uptime_factor, objective.floor_deltas = factor, floor_deltas
             self.build.score = objective.score(self.build.stats)
+        if missing and len(missing) == len(live):  # (RATIOS_ONCE: every one of them was read just now, on this build)
+            self._ratios_at = _ratio_state(self)
 
     def resolve(self) -> bool:
         """Conditions and assumptions follow the build; if either changed (e.g. a Remnant or Frenzy
         Charge source arrived), the main group's calculated skill and stat set are chosen again."""
-        changed = self.settle()
+        began, changed = clock.now(), self.settle()
         if changed and not self.gems.scouting:  # (a scouting trial's flip: no new choice, Gems.scouting)
             # (SETTLE1: gems.SETTLED_INCUMBENT) the build was just settled for the skill / stat set calculated now
             self.gems.settled_choice = True
@@ -6211,6 +6466,7 @@ class Search:
                 self.gems.choose_active_skill()
             finally:
                 self.gems.settled_choice = False
+            note_trial(self.build, clock.now() - began)  # (SEARCHB49: what a gem trial costs, state.trial_price)
         return changed
 
     def choose_distance(self) -> bool:
@@ -6575,6 +6831,7 @@ class Search:
             if self._weigh_reuse():  # (PERF190 round 2 row 2: nothing moved past noise since the last one)
                 return
             start_key = self._weigh_now if self._weigh_now is not None else self._weigh_key()  # (round 3: WEIGH_KEYS)
+        known = _ratios_known(self)  # (SEARCHB49, RATIOS_ONCE)
         objective.uptime_factor, objective.floor_deltas = 1.0, []
         objective.flask_uptime_factor = 1.0  # (FINALIZE11: flasks.FIGHT_FLASK_ONCE, the flask / charm slots' part)
         before = dict(getattr(self, "uptime_cache", None) or {}) if neutral_together_on() else {}  # (PERF192 row 3)
@@ -6589,13 +6846,19 @@ class Search:
             factor = 1.0
             flask_part = 1.0  # (FINALIZE11: the flask / charm slots' share of the factor)
             ratios = []
-            together = _neutral_together(self, effects, before, on_stats, on) if before else {}
+            left = {var: e for var, e in effects.items() if var not in known}  # (SEARCHB51: RATIOS_ONCE's are read already)
+            together = _neutral_together(self, left, before, on_stats, on) if before else {}
             if side_engines.CURRENT is not None and on >= UPTIME_MIN_DPS:  # (PERF192 row 4: finalize's idle engines)
-                self.side_ahead = side_engines.ahead(self, effects, on_stats, on, skip=frozenset(together))
+                self.side_ahead = side_engines.ahead(self, effects, on_stats, on, skip=frozenset(together) | frozenset(known))
             for var, (up, info) in sorted(effects.items()):
                 if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise: no weighing)
                     continue
-                ratio, deltas, off_stats = together.get(var) or _without(self, var, info, on_stats, on)
+                if var in known:  # (RATIOS_ONCE)
+                    ratio, deltas = known[var]
+                    off_stats = {**on_stats, **{k: number(on_stats.get(k)) + d for k, d in deltas.items()}}
+                    self.ratios_reused = getattr(self, "ratios_reused", 0) + 1
+                else:
+                    ratio, deltas, off_stats = together.get(var) or _without(self, var, info, on_stats, on)
                 self.uptime_cache[var] = (ratio, deltas)
                 share = 1.0 if info.get("in_stats") else up + (1.0 - up) * bounded_ratio(ratio)  # (LEDGER_VAR: in PoB's stats)
                 factor *= share
@@ -6627,6 +6890,7 @@ class Search:
         # (SEARCH52; RAMP2's ask, the manager 1 Dec 00:19) the last WEIGHED headline, for fight_ramp.real_fight: at its
         # evidence step objective.dps holds no part-time weighing yet (RAMP1's gap: 2b75e read 184,496 vs 140,630)
         self.build.weighed_dps = objective.dps(self.build.stats)
+        self._ratios_at = _ratio_state(self) if effects else None  # (SEARCHB49, RATIOS_ONCE)
         if reuse:
             self._weigh_mark(effects, start_key, on if effects else None)
 
@@ -7715,6 +7979,13 @@ class Search:
         """Damaging non-main groups join Full DPS where they raise the goal (PoB counts only groups flagged for it)."""
         build = self.build
         self.play_notes.pop("pounce_hit", None)
+        # (SEARCHB48 row 4) the MAIN group is always in Full DPS. A line whose main skill came from an item the build no longer
+        # wears goes on with a side skill as its main group, and that group had no Full DPS flag: Full DPS read 0, dps() fell
+        # back to the group's selected skill (a triggered Elemental Discharge, used nonstop), and the run delivered 2,126 DPS
+        # that settles at 503 (POE2T37277, 37296: an OVERCOUNT)
+        main = next((g for g in build.groups() if g["main"]), None)
+        if main is not None and main["enabled"] and not main["fullDPS"]:
+            build.set_group(index=main["index"], fullDPS=True)
         self.assumptions.rate_presses()  # (a seed's pressed groups may already be in Full DPS)
         ctx = getattr(build, "ctx", None)
         for group in build.groups():
@@ -7844,8 +8115,41 @@ class Search:
 
     # Results -----------------------------------------------------------------------------------
 
+    def required_reading(self) -> dict | None:
+        """(SEARCHB47 row 1; SEARCHB48) How the build uses the skills the request requires (trial_pick.reading: {"unused",
+        "idle"}), None where it can't tell. The result page reads this answer (summary's "required_use"). The score the search
+        climbs doesn't hold it: using a skill stays the search's choice."""
+        from builder.request.constraints import meta_socketed
+        from builder.search import required_use, trial_pick
+        from builder.search.involvement import required_of
+        from builder.search.skeletons import is_button
+
+        required = required_of(getattr(getattr(self, "ctx", None), "request", None))
+        # (a trial scored on its main skill alone counts no side skill's presses, so it can't tell: judged on Full DPS only)
+        if not required or not getattr(self.build.objective, "full", False):
+            return None
+        gems = trial_pick.known_gems(self.ctx)
+        final = {"skeleton": self.skeleton.as_dict(), "press_choices": press_choices(self.build),
+                 "assumptions": list(getattr(getattr(self, "assumptions", None), "active", None) or [])}
+        return trial_pick.reading(required, final, gems, is_button, meta_socketed(list(required), gems),
+                                  required_use.evidence(self.build))
+
+    def unused_required(self, reading: dict | None) -> list[dict]:
+        """A deficit row for each required damage skill nothing uses, so a build that never uses one ranks behind every one
+        that does, as a trial and finished. A skill only an item or passive grants joins Full DPS on the finished build
+        alone (include_granted), so until that ran it isn't held against a trial."""
+        from builder.search import trial_pick
+
+        unused = (reading or {}).get("unused") if trial_pick.REQUIRED_USED else {}
+        if unused and "granted_failed" not in self.__dict__:
+            own = {g.get("name") for group in self.build.groups() if not group.get("fromItem") for g in group.get("gems") or ()}
+            unused = {skill: why for skill, why in unused.items() if skill in own}
+        return trial_pick.deficits(unused or {})
+
     def summary(self) -> dict:
-        build = self.build
+        from builder.search import trial_pick
+
+        build, reading, gone = self.build, self.required_reading(), self.main_missing()
         halves = getattr(self, "halves", None)
         return {
             "skeleton": self.skeleton.as_dict(), "label": self.skeleton.label, "score": build.score,
@@ -7856,7 +8160,9 @@ class Search:
             **({"halves": halves.report()} if halves is not None else {}),
             "goal": build.objective.goal.value,
             "deficits": [{"label": label, "amount": amount, "hard": hard}
-                         for label, amount, hard in build.objective.deficits(build.stats)],
+                         for label, amount, hard in build.objective.deficits(build.stats)] + self.unused_required(reading)
+                        + trial_pick.main_deficit(self.skeleton.main_skill, gone),
+            "required_use": reading, "main_missing": gone,  # (SEARCHB48)
             "evals": build.evals, "commits": build.commits, "seconds": clock.now() - build.started,
             "kicks": self.kicks, "kicks_kept": self.kicks_kept, "kick_kinds": dict(self.kick_kinds), "skipped": dict(self.skipped),
             "passes": self.passes, "passes_done": self.passes_done, "problems": self.problems, "reverts": build.reverts,
@@ -7867,6 +8173,8 @@ class Search:
             **({"press_rest": {"reads": getattr(self, "rest_reads", 0), "settles": getattr(self, "rest_settles", 0),
                                "cycles": getattr(self, "rest_cycles", 0), "unsettled": getattr(self, "rest_unsettled", 0)}}
                if PRESS_REST else {}),  # (SEARCH61: the guarded trial reads' cost and what they met)
+            "trials": {"unpaid": getattr(build, "trials_unpaid", 0), "cut": getattr(build, "trials_cut", 0),  # (SEARCHB49)
+                       "settle": round(settle_price(build), 2)},
             "condition_sources": list(self.sources.kept),
             "escalations": self.escalations, "multipliers": dict(build.objective.multipliers),
             "overrun": dict(self.overrun), "support_census": dict(self.gems.census),
@@ -7994,6 +8302,25 @@ def play_settled(search: Any) -> bool:
     if not play_once_on() or made is None or play_choices(search) != made[0]:
         return False
     return abs(search.build.objective.dps(search.build.stats) - made[1]) <= FINISH_REST * abs(made[1])
+
+
+def _ratio_state(search: Any) -> tuple | None:
+    """(SEARCHB49, RATIOS_ONCE) What the part-time effects' readings were made on: the build's commits and restores, the search's
+    choices (settle_shape) and the DPS with every effect on. None for a stand-in without them."""
+    build = search.build
+    if not RATIOS_ONCE or not callable(getattr(search, "settle_shape", None)) or getattr(build, "commits", None) is None:
+        return None
+    on = build.objective.dps(build.stats) / max(build.objective.uptime_factor, 1e-9)
+    return build.commits, getattr(build, "restores", 0), search.settle_shape(), on
+
+
+def _ratios_known(search: Any) -> dict[str, tuple[float, dict]]:
+    """(SEARCHB49, RATIOS_ONCE) The readings follow_uptimes or the last weighing made, when nothing has changed since; {} otherwise."""
+    at = getattr(search, "_ratios_at", None)
+    now = _ratio_state(search) if at is not None else None
+    if now is None or at[:3] != now[:3] or abs(at[3] - now[3]) > EPSILON * abs(at[3]):
+        return {}
+    return dict(search.uptime_cache)
 
 
 def _without(search: Any, var: str, info: dict, on_stats: dict, on: float) -> tuple[float, dict, dict]:
@@ -8504,9 +8831,14 @@ SEED_WEIGHED = os.environ.get("POE2_SEARCH_SEED_WEIGHED", "1") != "0"
 
 
 def seed_numbers(objective: Any, stats: dict) -> dict:
-    """A seed's reported numbers under `objective` as it stands (its factors: call it at the seed's own weighing)."""
-    return {"dps": objective.dps(stats), "value": objective.value(stats), "score": objective.score(stats),
-            "deficits": [label for label, _, _ in objective.deficits(stats)]}
+    """A seed's reported numbers under `objective` as it stands (its factors: call it at the seed's own weighing). (SEARCHB49)
+    `short`: what it misses, as a result's own rows; `has`: its own figure for each floor among them; `full`: read on Full DPS."""
+    found = objective.deficits(stats)
+    labels = [label for label, _, _ in found]
+    return {"dps": objective.dps(stats), "value": objective.value(stats), "score": objective.score(stats), "deficits": labels,
+            "short": [{"label": label, "amount": amount, "hard": hard} for label, amount, hard in found],
+            "has": {p.label: number(stats.get(p.stat)) for p in getattr(objective, "penalties", None) or () if p.label in labels},
+            "full": bool(getattr(objective, "full", False))}
 
 
 def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, seed: int = 0,
@@ -8576,6 +8908,11 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         start = search.build.snapshot()
         if SEED_WEIGHED:
             seed_start = seed_numbers(search.build.objective, start["stats"])
+            if clear := getattr(search.build.objective, "clear", None):
+                seed_start["clear"] = clear(start["stats"])["score"]  # (SEARCHB49: Run.against_start ranks it on the run's goal)
+            if reading := getattr(search, "required_reading", lambda: None)():  # (SEARCHB49: and the required skills it doesn't use)
+                seed_start["short"] += search.unused_required(reading)
+        getattr(search, "press_unpressed", list)()  # (AUDIT111 A67-576: `start` above is the build as delivered, and the floor of what follows)
     else:
         search.setup()
     if clock.now() > deadline:  # setup doesn't stop for the deadline: say so if it took the task's time
@@ -8897,6 +9234,28 @@ def charge_blocked_only(blocked: list[str]) -> bool:
         str(b).rstrip().endswith("charges per use") for b in blocked)
 
 
+# (SEARCHB49; POE2T37298 / 37375, THE USER's Ice Shot request) The feeder trial's 60 s went to 25 of 211 screened setups, which took nearly
+# half of the screen's time (about 12 s a setup without it); in the real run two such setups took 199 of its 298 s, and 7 of 211 got a
+# reading. Most were buffs with no damage of their own (Mana Remnants, Grim Feast ...), which rose by the feeder's own damage, or
+# spells that read an Infusion as a bonus and dealt damage without one (Fireball, Arc, Comet ...). Those rank as they stand; the
+# trial stays for a skill that may deal damage and reads 0, and for every other starved state. The search's own feeder steps are unchanged.
+# POE2_SEARCH_SCREEN_FEED_NEEDED=0: every starved setup, as before
+SCREEN_FEED_NEEDED = os.environ.get("POE2_SEARCH_SCREEN_FEED_NEEDED", "1") != "0"
+
+
+def screen_feed_pays(search: "Search", states: Any) -> bool:
+    """(SCREEN_FEED_NEEDED's note) Whether a screened setup starved of `states` gets the feeder trial."""
+    from builder.search import required_use
+
+    stats = getattr(search.build, "stats", None)
+    if not SCREEN_FEED_NEEDED or stats is None:  # (a stand-in build: as before)
+        return True
+    if main_dps(stats) > 0:
+        return bool(set(states) - {"Infusion"})
+    gem = (getattr(search.ctx, "any_gems", None) or search.ctx.gems).get(search.skeleton.main_skill)
+    return required_use.may_deal_damage(gem)
+
+
 def screen_feeder(search: "Search", seconds: float = None) -> dict:
     """(GEMR24, FREE_MAIN_FEEDERS) A screened setup whose main reads a state nothing in it makes (starved_reads: the
     setup's own main when the request names none) tries its best feeder (starved_finish, kept only if the score rises,
@@ -8905,8 +9264,11 @@ def screen_feeder(search: "Search", seconds: float = None) -> dict:
     if not FREE_MAIN_FEEDERS or not STARVED_SOURCES:
         return {}
     try:
-        if not Search.starved_reads(search):
+        states = Search.starved_reads(search)
+        if not states:
             return {}
+        if not screen_feed_pays(search, states):
+            return {"not_fed": sorted(states)}
         search.starved_finish(clock.now() + (FREE_MAIN_FEEDER_SECONDS + (STARVED_CHAIN_SECONDS if STARVED_CHAINS else 0.0)
                                              if seconds is None else seconds))
     except Exception as error:  # (Cancelled goes up: the screen keeps its partial reading)
@@ -8926,6 +9288,9 @@ def screen_feeder(search: "Search", seconds: float = None) -> dict:
                     "before_dps": row.get("before_dps"), "dps": row.get("dps"), "cut": row.get("cut"),
                     "tried": dict((row.get("persistent") or {}).get("tried") or {}),
                     "ranked": [{k: r.get(k) for k in ("name", "ranked_dps", "skipped")} for r in row.get("ranked") or []]}}
+
+
+SCREEN_LIGHT = os.environ.get("POE2_SEARCH_SCREEN_LIGHT", "1") != "0"
 
 
 def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], seconds_each: float = 3.0,
@@ -8949,7 +9314,17 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             # failed on a fresh engine, and passes on its own Quarterstaff, whose Strike builds it)
             search.setup(quests=False)
             ready = True
-            search.gear.gear_round(clock.now() + seconds_each)
+            # (SEARCHB47 row 3; POE2T37276) on the real clock the screen's one gear step reads its what-ifs only: the real
+            # trials of the best few took 13 of a setup's ~50 s, whatever `seconds_each` said, and moved no reading
+            # (four of four skills). The search's own gear rounds make them
+            light, reassume = keep_build and SCREEN_LIGHT, getattr(search.build, "reassume", None)
+            if light:
+                search.build.reassume = None
+            try:
+                search.gear.gear_round(clock.now() + seconds_each)
+            finally:
+                if light:
+                    search.build.reassume = reassume
             blocked = [] if main in named_of(search.ctx.request) else search.usage.blockers(main)
             if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
                 blocked = [b for b in blocked if "glory" not in b.lower()]
@@ -8973,6 +9348,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             if not supported:
                 search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
                 fed = screen_feeder(search)
+            minion_counts.screened(search, main)  # (SEARCHB50 row 14: a minion skill at the number its Spirit holds)
             build = search.build
             # (SEARCHD12) "rank": what the shortlist ranks by: the value without the added sources that don't follow the
             # main skill (screen_rank.MAIN_FREE: Guiding Palm's shrines ...), so a weapon's fixed damage can't out-rank
@@ -9218,6 +9594,20 @@ def squire_gear_rows(build) -> list[dict]:
     return rows
 
 
+def lost_inputs(before: dict, now: dict, defaults: dict) -> list[str]:
+    """The Config inputs an exported code really lost: `before` (the search's), `now` (after the code was loaded), `defaults`
+    (PoB's placeholders). Not lost: one the code left out because it stands at PoB's default. (SEARCHB50, FRESH1's D60) That is
+    also an input at 0, "" or off with no placeholder: PoB saves an input only where it differs from its default, and that
+    default is 0 / "" / off (ConfigTab.lua GetDefaultState, Save), so a missing one says the same. Rage at 0 made a build "not
+    met"; an input whose placeholder isn't 0 (an enemy's resistance) is saved at 0, and counts when it is gone."""
+    def same(key: str, value: Any) -> bool:
+        got = now.get(key)
+        if got is None:
+            return defaults[key] == value if key in defaults else not value
+        return got == value
+    return sorted(k for k, v in before.items() if not same(k, v))
+
+
 def reload_code(search: "Search", code: str, facts: dict,
                 config_before: dict | None = None) -> tuple[dict, dict, list[str]]:
     """(finalize_task's reload check) The exported code loaded again in this engine, the search's assumptions put back,
@@ -9243,8 +9633,7 @@ def reload_code(search: "Search", code: str, facts: dict,
         except Exception:  # (an older bridge without the call: every lost input named, the cautious reading)
             defaults = {}
         now = build.call("getConfig")["input"]
-        lost_real = sorted(k for k, v in config_before.items()
-                           if now.get(k) != v and not (now.get(k) is None and k in defaults and defaults[k] == v))
+        lost_real = lost_inputs(config_before, now, defaults)
         restored = restore_config(build, config_before)
         if restored:
             reloaded = build.call("facts", fields=RESULT_FIELDS)
@@ -9618,6 +10007,11 @@ def finish_relevel(search: "Search", hard: "FinalizeClock", trace: list, owe: fl
                       round(build.score, 4)])
     except Cancelled:  # (a trial cut mid-way puts its group back first: Gems._relevel_paid / Gems._quiet)
         pass
+
+
+def ledger_first(build: Any) -> tuple[str, ...]:
+    """(SEARCHB48: REQUIRED_PRESS's note) The required skills whose presses the time ledger pays before every other's."""
+    return tuple(getattr(build, "ledger_first", None) or ())
 
 
 def ledger_granted_uses(objective: Any, name: str) -> float | None:
@@ -10186,6 +10580,9 @@ def cpu_share(cpu_started: float, wall_started: float) -> float:
     return round(max(0.0, time.process_time() - cpu_started) / took, 3)
 
 
+CUT_ROW = ": cut by the run's time limit"  # (FinalizeClock.cut's trace row: its step's name before it)
+
+
 def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[str, float]:
     """(FINALIZE5, builder/search/tail_costs.py) The seconds finalize's required steps took (PERF192: on finalize's own clock,
     the rows' work column, as the windows they size count them), from its TimedTrace
@@ -10198,6 +10595,8 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
     out: dict[str, float] = {}
     for i, row in enumerate(trace):
         if i == 0 or not isinstance(row, list) or len(row) < 4 or not isinstance(row[0], str):
+            continue
+        if row[0].endswith(CUT_ROW):  # (SEARCHB50, D65: a step the run's time limit cut read as a step that takes 0.1 s)
             continue
         took = max(0.0, float(row[2]) - float(trace[i - 1][2]))
         step = None
@@ -10529,7 +10928,7 @@ class FinalizeClock:
         self.cuts.append(part)
         unfinished.note(build, self.STEP, part, detail=detail)
         if trace is not None:
-            trace.append([f"{part}: cut by the run's time limit", round(getattr(build, "score", 0.0), 4)])
+            trace.append([f"{part}{CUT_ROW}", round(getattr(build, "score", 0.0), 4)])
 
 
 # (PERF191 row 3; THE USER: "a run delivers what it promised, on time, and a partial result beats an empty one") THE
@@ -10722,19 +11121,35 @@ def _bounded(search: "Search", deadline: float, phase: str, fn, *args) -> bool |
         build.stop_at, build.stopped = None, stopped
 
 
-def spend_spirit_round(search: "Search", seconds: float, trace: list) -> None:
+# (SEARCHB49; POE2T37298 / 37390, THE USER's Ice Shot request: 110 Spirit unspent) Spare Spirit costs nothing but the time to try: the step
+# gets the time of SPIRIT_TRIALS real trials of this build (state.trial_price: 20 s there, in a window of 28) and SPIRIT_WHATIFS for
+# its what-ifs, from what the finish has over its required steps. Where not even one trial fits, it starts none and says so
+SPIRIT_TRIALS = 2.4  # (LOW, a search-effort setting: two trials, and the slack state.tries_end keeps)
+SPIRIT_WHATIFS = 3.0
+
+
+def spend_spirit_round(search: "Search", seconds: float, trace: list, room: float = 0.0) -> float:
     """(FINALIZE1) Unreserved Spirit over the spare floor: the persistent step (Gems.persistent_round, as
     Gems.optimize_persistent runs it, each round kept as it ends) within `seconds`, under the hard stop (_bounded). Sets
-    search.spirit_stop: "time" (cut), "no gain" (it ran to its end) or "spent" (nothing to spend)."""
+    search.spirit_stop: "time" (cut), "no gain" (it ran to its end) or "spent" (nothing to spend). `room`: the seconds it may take in
+    all where `seconds` is too short for SPIRIT_TRIALS. Returns what it took past `seconds`."""
     from builder.pob.pool import Cancelled
 
     unreserved, floor = _spare_spirit(search)
     if unreserved <= floor:
         search.spirit_stop = "spent"
-        return
+        return 0.0
+    given, price = seconds, trial_price(search.build)
+    seconds = max(seconds, min(SPIRIT_TRIALS * price + SPIRIT_WHATIFS, room))
     if seconds <= 1.0:
-        return
-    deadline = clock.now() + seconds
+        return 0.0
+    if price > seconds:
+        search.spirit_stop = "time"
+        trace.append([f"unspent spirit ({unreserved:.0f} unreserved; one trial takes {price:.0f} s here, it had {seconds:.0f} s: none started)",
+                      round(search.build.score, 4)])
+        return 0.0
+    started = clock.now()
+    deadline = started + seconds
     search.spirit_stop = "no gain"
     try:
         search.weigh_uptimes()
@@ -10742,17 +11157,22 @@ def spend_spirit_round(search: "Search", seconds: float, trace: list) -> None:
             if deadline - clock.now() <= 1.0:
                 search.spirit_stop = "time"
                 break
-            gained = _bounded(search, deadline, "unspent spirit", search.gems.persistent_round)
+            # (SEARCHB49: no further try that leaves no time to put in what it found)
+            gained = _bounded(search, deadline, "unspent spirit", search.gems.persistent_round, tries_end(search.build, deadline))
             if gained is None:
                 search.spirit_stop = "time"
                 break
             if not gained:
+                if getattr(search.gems, "spirit_unpaid", False):
+                    search.spirit_stop = "time"
                 break
             search.weigh_uptimes()
     except Cancelled:
         search.spirit_stop = "time"
-    trace.append([f"unspent spirit ({unreserved:.0f} -> {_spare_spirit(search)[0]:.0f} unreserved)",
+    trace.append([f"unspent spirit ({unreserved:.0f} -> {_spare_spirit(search)[0]:.0f} unreserved"
+                  + (f"; a trial takes {trial_price(search.build):.0f} s here, stopped by the time" if search.spirit_stop == "time" else "") + ")",
                   round(search.build.score, 4)])
+    return max(0.0, clock.now() - started - max(0.0, given))
 
 
 def spent_spirit_row(search: "Search", line_resume: str | None) -> dict | None:
@@ -10814,6 +11234,135 @@ def spend_jewels_round(search: "Search", seconds: float, trace: list) -> None:
     except Cancelled:
         search.jewels_stop = "time"
     trace.append([f"empty jewel sockets ({filled} of {len(empty)} filled)", round(search.build.score, 4)])
+
+
+def finalize_sweep_end(deadline: float, hard: "FinalizeClock", tail: float) -> float | None:
+    """(SEARCHB48, FINALIZE_SWEEP_MAX's note) When finalize's support sweep is stopped; None: never (no hard end, or off)."""
+    if FINALIZE_SWEEP_MAX <= 0 or hard.end is None:
+        return None
+    now = clock.now()
+    return max(now + FINALIZE_SWEEP_MIN, min(max(deadline, now + FINALIZE_SWEEP_MAX), hard.before(tail)))
+
+
+# (SEARCHB48 row 4) THE FINISH BUILDS THE BARE GEAR FIRST. A short run's best build can reach the finish with no real item on:
+# THE USER's Ice Shot request on 3 engines (POE2T37275) handed over 10 slots of plain white bases, the finish spent 225 s of
+# its 449 on one support sweep (+0.25 score), its gear came last, past the time limit, and the delivered build wore 10 items
+# without one modifier, 6 requirements missed. THE USER, 14 Dec: "it's still using white items as legitimate options". So the
+# slots that are empty or white when the finish starts get one quick rare each (coarse_fill.quick_gear: put on only when it
+# reads no worse and breaks no game limit) before Spirit, jewels and the support sweep; the later steps improve on them. The
+# time is the finish's own, never the tail's: at most BARE_GEAR_SECONDS a slot, inside what the hard end leaves once the
+# required last steps are paid. A build whose gear is all real: no call, no change. POE2_SEARCH_FINISH_BARE_GEAR=0: as before.
+FINISH_BARE_GEAR = os.environ.get("POE2_SEARCH_FINISH_BARE_GEAR", "1") != "0"
+# (SEARCHB49; POE2T37390) The rares go on by what-if alone, so the build was handed on unsettled, and the next step's first real trials were
+# all credited with the settle itself: three persistent skills, "+0.50 to +0.59" each on the Ice Shot build. It settles once here, and
+# what follows is compared with a settled build. POE2_SEARCH_BARE_GEAR_SETTLED=0: as before
+BARE_GEAR_SETTLED = os.environ.get("POE2_SEARCH_BARE_GEAR_SETTLED", "1") != "0"
+# (SEARCHB50; POE2T37623, a Fireball request on a busy PC) 9 slots had no real item and the reserve for the last steps was longer than
+# the whole finish, so this step got "no time for them here". Points, Spirit, supports and ascendancy were then chosen for 200 s on
+# a build without gear, the fillers did the same slots past the time limit in 122 s, and the build missed every resistance. A slot
+# without an item is the first thing to put right: it always gets its BARE_GEAR_SECONDS. POE2_SEARCH_BARE_GEAR_ALWAYS=0: as before
+BARE_GEAR_ALWAYS = os.environ.get("POE2_SEARCH_BARE_GEAR_ALWAYS", "1") != "0"
+BARE_GEAR_SECONDS = 6.0  # (LOW, a search-effort setting: quick_gear's 4 s to build a rare, and its what-if)
+
+
+def last_look_step(search: "Search", half: str, hard: "FinalizeClock", owe: float, trace: list) -> None:
+    """(SEARCHB50 rows 12 and 13: last_look's note) One half of the last look, "supports" or "passives", in its window: its own
+    seconds inside what the hard end leaves once `owe` (the required steps after it) is paid, and never under last_look.LEAST."""
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+    from builder.search import last_look
+
+    if not last_look.on():
+        return
+    build, started = search.build, clock.now()
+    most = last_look.SUPPORT_SECONDS if half == "supports" else last_look.TREE_SECONDS
+    least = last_look.LEAST if half == "supports" else last_look.TREE_LEAST
+    end = started + max(least, min(most, hard.before(owe) - started))
+    snap, cut = build.snapshot(), False
+    try:
+        if half == "supports":
+            _, cut = kept_stop(search, end + LIGHT_GRACE, "last look: supports", last_look.main_supports, search, end)
+            text = last_look.told_supports(getattr(search, "last_look_supports", None))
+        else:
+            gained: Any = True
+            while gained and not cut:
+                gained, cut = kept_stop(search, end + LIGHT_GRACE, "last look: passives", last_look.dead_passives, search, end)
+            text = last_look.told(getattr(search, "last_look_rows", None) or [], cut)
+    except Cancelled:
+        return
+    except PobError as error:  # (one refused trial never costs the finish)
+        build.restore(snap)
+        text = f"last look, {half} (stopped: {type(error).__name__}; the build as it was)"
+    trace.append([text + (" (cut at its window)" if cut else ""), round(build.score, 4)])
+
+
+# (SEARCHB50; POE2T37639, a Fireball request) The empty gear slots took the support sweep's time, the open sockets' step then refused 23
+# real trials as too dear, and the main skill went out with no support at all. So where that sweep didn't run or was cut and the main
+# group has open sockets, they get one ranking and its best set at once (Gems.first_fill). POE2_SEARCH_BARE_SUPPORTS=0: as before
+BARE_SUPPORTS = os.environ.get("POE2_SEARCH_BARE_SUPPORTS", "1") != "0"
+BARE_SUPPORT_SECONDS = 20.0  # (LOW, a time budget: a ranking of 48 supports takes 1 to 5 s, a set put in and settled 3 to 8 s)
+
+
+def bare_supports_round(search: "Search", trace: list) -> bool:
+    """(BARE_SUPPORTS' note) True if a set of supports stayed."""
+    gems = search.gems
+    if not BARE_SUPPORTS:
+        return False
+    try:
+        group = gems.supports_group(search.build.groups(), False)
+        if group is None or not group["enabled"] or gems.socket_use(group, False)[2] <= 0:
+            return False
+    except (AttributeError, KeyError, TypeError):  # (a stand-in search without groups)
+        return False
+    started = clock.now()
+    end = started + BARE_SUPPORT_SECONDS
+    gained, cut = kept_stop(search, end + LEFTOVER_GRACE, "bare supports", gems.first_fill, end)
+    group = gems.supports_group(search.build.groups(), False)
+    left = gems.socket_use(group, False)[2] if group is not None else 0
+    trace.append([f"bare supports (the main skill, {left} socket(s) still open, {clock.now() - started:.0f} s"
+                  + (", cut at its window)" if cut else ")"), round(search.build.score, 4)])
+    return bool(gained)
+
+
+def bare_gear_round(search: "Search", room: float, trace: list) -> float:
+    """(SEARCHB48) One quick rare for each gear slot that is empty or holds a white item, within `room` seconds. Returns the
+    seconds it took (0.0: nothing bare, the switch off, or no room)."""
+    from builder.pob.pool import Cancelled
+
+    if not FINISH_BARE_GEAR:
+        return 0.0
+    try:
+        bare = coarse_fill.open_gear(search)
+    except Exception:  # (a stand-in search without gear)
+        return 0.0
+    if not bare:
+        return 0.0
+    least = BARE_GEAR_SECONDS * len(bare) if BARE_GEAR_ALWAYS else 0.0
+    if room < max(least, BARE_GEAR_SECONDS):
+        if not least:
+            trace.append([f"bare gear ({len(bare)} slot(s) with no real item: no time for them here)", round(search.build.score, 4)])
+            return 0.0
+        given, room = max(0.0, room), least
+    else:
+        given = math.inf
+    started, filled = clock.now(), []
+    end = started + min(room, BARE_GEAR_SECONDS * len(bare))
+
+    def fill() -> bool:
+        filled.extend(coarse_fill.quick_gear(search, end, bare))
+        return bool(filled)
+
+    try:
+        kept_stop(search, end + LEFTOVER_GRACE, "bare gear", fill)
+        if filled and BARE_GEAR_SETTLED:
+            kept_stop(search, max(end, started + room) + LEFTOVER_GRACE, "bare gear", search.settle)
+        search.weigh_uptimes()
+    except Cancelled:
+        pass
+    left = len(coarse_fill.open_gear(search))
+    took = clock.now() - started
+    trace.append([f"bare gear ({len(bare)} slot(s) with no real item -> {left}, {took:.0f} s)", round(search.build.score, 4)])
+    return min(took, given)  # (the windows after it move by the time there was for it; the rest comes out of theirs)
 
 
 def spent_jewels_row(search: "Search") -> dict | None:
@@ -11011,13 +11560,29 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             spend_points_round(search, spend, trace, borrow=SPEND_POINTS_POLISH_SHARE * polish_seconds,
                                room=tree_spend_room(hard.end, tail, fill_cost),  # (FINALIZE5, A67-180)
                                closer_end=hard.end)
-            spend_spirit_round(search, window - clock.now(), trace)
+            # (SEARCHB48 row 4: the slots still bare get a real item first; the windows after it move by what it took, unless
+            # Stop ended them meanwhile: `hurry`)
+            planned = window
+            took = bare_gear_round(search, tree_spend_room(hard.end, tail, fill_cost) - polish_seconds, trace)
+            if window == planned:
+                window += took
+                deadline += took
+            planned = window
+            took = spend_spirit_round(search, window - clock.now(), trace, tree_spend_room(hard.end, tail, fill_cost) - polish_seconds)
+            if window == planned:  # (SEARCHB49: what it took past its window, as the bare gear)
+                window += took
+                deadline += took
             spend_jewels_round(search, window - clock.now(), trace)
         except Cancelled:
             pass
         # (the polish gets only the part of the window that fit in the run's time, run.py's `spend_fit`: past it, an
         # overrun run's polish isn't lengthened; the points used it all the same)
         deadline += spend if spend_fit is None else min(spend, spend_fit)
+    elif whole:  # (no window reserved: the bare slots all the same)
+        planned = deadline
+        took = bare_gear_round(search, tree_spend_room(hard.end, tail, fill_cost) - polish_seconds, trace)
+        if deadline == planned:
+            deadline += took
     # The search's support shortlists were ranked on the main skill's DPS, which never counts a skill a support grants
     # (Deadly Resolve's slash): with them, finalize spent its polish on shortlist moves and its sweep came too late or
     # not at all. 2b75d, 8 Nov: the same build went 264,520 -> 575,512 on Close Combat II + Deadly Resolve when the
@@ -11028,11 +11593,18 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         if not whole:
             raise Cancelled  # (UI10: a one-part run: no polish)
         search.conditions.choose_quests()
+        swept = False
         if deadline - clock.now() >= FINALIZE_SWEEP_MIN:  # (a sweep isn't cut by the deadline: 12-25 s on gate 4)
-            before = build.snapshot()
+            swept, before = True, build.snapshot()
             if halves is not None:  # (MISSING6, U104: a support that pays on the map isn't swept out for the boss's sake)
                 halves.before_pass()
-            search.step("supports", search.gems.optimize_supports, deadline, 12, True)
+            sweep_end = finalize_sweep_end(deadline, hard, tail)
+            if sweep_end is None:
+                search.step("supports", search.gems.optimize_supports, deadline, 12, True)
+            elif kept_stop(search, sweep_end, "supports", search.gems.optimize_supports, deadline, 12, True)[1]:
+                swept = False
+                trace.append([f"supports: stopped at its {FINALIZE_SWEEP_MAX:.0f} s or its window (what it found kept)",
+                              round(build.score, 4)])
             if halves is not None:
                 halves.home()
             # Never below where it started: the Full DPS sweep's kept moves ended 2-3% under it in four gate runs
@@ -11042,6 +11614,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 build.restore(before)  # (the snapshot carries the search's scoring state: Build.snapshot_state)
                 trace.append(["supports restored", round(before["score"], 4)])
             trace.append(["supports", round(build.score, 4)])
+        if not swept:
+            bare_supports_round(search, trace)
         search.run(deadline, escalate=False, feasible_first=True)
         coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (SEARCHB34)
         trace.append(["polish", round(build.score, 4)])
@@ -11113,6 +11687,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # FINALIZE4, A67-167: never cut by the hard end, RELEVEL_ALWAYS)
     if whole:
         finish_relevel(search, hard, trace, owed(light, "gem levels"))
+    if whole:  # (SEARCHB50 row 12: the main skill's supports first, in a window of their own)
+        last_look_step(search, "supports", hard, owed(light, "gem levels"), trace)
     # (SEARCH34; the user, 20 Nov: an empty support socket is a red flag to justify by score) every open socket of the
     # MAIN group gets real trials of its legal supports, and a support needing an exact count (Uhtred's Augury) the group
     # without it filled; empty stays only when it scores higher (Gems.fill_open). Its own FILL_SECONDS past whatever is
@@ -11142,6 +11718,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
         if held:
             held.look("; ".join(search.set_rule_changes))
+    if whole:  # (SEARCHB50 row 13: the tree again, on the gear and the supports the build ends with)
+        last_look_step(search, "passives", hard, owed(light, "light supports"), trace)
     if promise.go("play"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("play"):
             if LATE_SKIPS and LATE_READINGS and scoring.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)
@@ -11489,7 +12067,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                                  ledger_lines.added_beside)
     groups = build.groups()
     conditions = search.conditions.describe()
-    quests = search.conditions.quests()
+    quests, quest_notes = search.conditions.quests(), quest_choices.notes(build)
     equipped = dict(build.equipped)
     spent = build.spent()
     if held:  # (the last steps: the guards; `usable_notes`: SEARCHB46's, what the build's attributes don't allow)
@@ -11614,7 +12192,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     result = {
         **summary, "facts": facts, "code": code, "pob_code": pob_code,
         "pob_code_removed": [f"{where}: {line} ({what})" for where, line, what in pob_code_removed],
-        "groups": groups, "conditions": conditions, "quests": quests,
+        "groups": groups, "conditions": conditions, "quests": quests, "quest_notes": quest_notes,
         # (UI7; BUILDTEST4) the ascendancy passives taken, for the result view (the 1.0 virtual ones from their modules)
         "ascendancy_nodes": ascendancy_node_names(build, facts),
         "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),
@@ -11714,6 +12292,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                        cut=hard.past(halves.cost or 0.0)))
         trace.append(["the map half read", round(build.score, 4)])
         halves.close()
+    if (unpaid := getattr(build, "trials_unpaid", 0)) or getattr(build, "trials_cut", 0):  # (SEARCHB49, state.TRIAL_PRICED)
+        trace.append([f"real trials: {unpaid} time(s) not started, too dear for the step's time; {getattr(build, 'trials_cut', 0)} cut at a step's end "
+                      f"(priced at up to {getattr(build, 'trials_refused_at', 0.0):.1f} s when refused; a settle costs {settle_price(build):.1f} s at the end)", round(build.score, 4)])
     result["finalize_trace"] = [list(entry) for entry in trace]  # (a plain list: TimedTrace holds the build)
     return result
 

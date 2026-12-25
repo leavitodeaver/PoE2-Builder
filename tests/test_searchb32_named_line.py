@@ -67,6 +67,7 @@ def run(monkeypatch, on=True, rule="outdamage"):
 
 
 def test_the_plain_rates_leave_bow_shot_off(monkeypatch):
+    monkeypatch.setattr(inner, "FINER_PRESS", False)  # (SEARCHB50's finer rates find 0.125 a second here)
     fake = run(monkeypatch, on=False)
     assert fake.rate == 0.0 and fake.press_rows["Bow Shot"]["with"] == pytest.approx(378.0)
     assert 0.25 in fake.press_rows["Bow Shot"]["starves_main"]
@@ -89,7 +90,8 @@ def test_no_line_search_without_a_named_main(monkeypatch):
     fake.ctx.request.main_skill = None
     inner.Search._press_one(fake, "Bow Shot", {"index": 2}, 0.0)
     assert "named_line" not in fake.press_rows["Bow Shot"]
-    assert set(fake.pressed) <= set(inner.PRESS_RATES)
+    finer = {0.25 / 2 ** k for k in range(1, inner.FINER_STEPS + 1)}  # (SEARCHB50: halves of the lowest rate, no line)
+    assert set(fake.pressed) <= {*inner.PRESS_RATES, *(round(r, 4) for r in finer)}
 
 
 def test_no_line_without_the_switch(monkeypatch):
