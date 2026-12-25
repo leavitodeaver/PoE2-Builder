@@ -21437,10 +21437,11 @@ class Conditions:
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)
         self._side_galvanic(stats["_side_rows"], own_rows, stats, groups_all.get("mainSocketGroup"))  # (MECHC48: SIDE_GALVANIC's note)
         self.build.side_rows = list(stats["_side_rows"] or [])
-        # (MISSING7 12: Ravenous) your totems' landed Hits a second: the totem groups beside the main, and a totem main's
-        self.build.m7_totem_hits = sum(number(r.get("hits")) for r in stats["_side_rows"] or []
-                                       if r.get("index") in totem_groups) + (
-            models.hits_per_second(models.at_main_share(stats)) if stats["_main_by_totem"] else 0.0)
+        # (MISSING7 12: Ravenous) a totem main's landed Hits a second (missing7.totem_hits adds the totems beside the main).
+        # (TRAIN193A, real PoB, an UNDERCOUNT to 0) by _totem_main too: a totem's hitting skill has its own name ("Shockwave
+        # Slam" for the main skill Shockwave Totem), so the name _main_by_totem asks for was never the one byTotem marks
+        self.build.m7_totem_hits = (models.hits_per_second(models.at_main_share(stats))
+                                    if stats["_main_by_totem"] or _totem_main(stats) else 0.0)
         if INCISION_OTHERS and stats["_side_rows"] and (  # (MECH131: INCISION_OTHERS' note) the other groups' Incision
                 any(n["name"] in INCISION_SUPPORTS for g in groups_now for n in g.get("gems") or [] if n.get("enabled", True))
                 or any(INCISION_CHANCE.match(t.strip()) for t in texts)):

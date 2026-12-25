@@ -194,6 +194,7 @@
   confidence: MEDIUM (Ravenous, at the totems' own Hits); LOW (the explosions' reach)
   notes: >-
     UNDERCOUNTS to 0 before. Ravenous (KeywordPopups): Hits against the target have 100% more amount of Life Leeched.
+    The hits are those of the skill the totem uses (Shockwave Slam, Vile Effusion, a socketed Slam), at how many totems are up.
   sources: ["builder/search/missing7.py section 12", "game 27643583 KeywordPopups Ravenous; PassiveSkills totems9, totems57, totems64"]
   status: proposed
 

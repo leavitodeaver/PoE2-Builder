@@ -513,7 +513,38 @@ def test_ravenous_doubles_life_leech_while_a_totem_hits():
     assert (mods[0]["name"], mods[0]["type"]) == ("MaxLifeLeechRate", "MORE") and mods[0]["value"] == pytest.approx(100.0, abs=0.1)
     assert m7.ravenous_mods([VORACITY], 0.05)[0][0]["value"] == pytest.approx(33.0, abs=0.1)
     assert m7.ravenous_mods([VORACITY], 0.0)[0] == [] and m7.ravenous_mods([], 1.0) == ([], [])
-    assert m7.ravenous_mods([VORACITY], 1.0, {m7.RAVENOUS_ENTRY}) == ([], [])
+    assert m7.ravenous_mods([VORACITY], 1.0, forbidden={m7.RAVENOUS_ENTRY}) == ([], [])
+
+
+def test_ravenous_counts_the_skill_a_totem_uses_not_the_gem():
+    """(TRAIN193A, real PoB) Shockwave Totem's row is the placing of it; what Hits is "Shockwave Slam", the group's byTotem skill."""
+    from types import SimpleNamespace as Row
+
+    main, totem = Row(group=1, totem_limit=0, name="Boneshatter"), Row(group=3, totem_limit=1, name="Shockwave Totem")
+    asked = []
+
+    def call(method, **kw):
+        if method == "activeSkills":
+            return {"skills": [{"name": "Boneshatter", "group": 1}, {"name": "Shockwave Totem", "group": 3},
+                               {"name": "Shockwave Slam", "group": 3, "byTotem": True}]}
+        assert method == "useRates"
+        asked.append((kw["indices"], kw["actives"]))
+        return {"rates": [{"index": 3, "active": 2, "name": "Shockwave Slam", "speed": 1.0, "HitChance": 80}]}
+
+    build = Row(call=call, m7_totem_hits=0.0, groups=lambda: [
+        {"index": 1, "skills": [{"name": "Boneshatter"}]},
+        {"index": 3, "skills": [{"name": "Shockwave Totem"}, {"name": "Shockwave Slam"}]}])
+
+    def fill(out):
+        out.update(rows={"Shockwave Totem": {**_totem(), "index": 3}}, each={"Shockwave Totem": 0.1}, away={})
+
+    hits, how = m7.totem_hits(build, [VORACITY], [main, totem], main, fill)
+    assert hits == pytest.approx(0.8) and "Shockwave Slam" in how and asked == [([3], [2])]
+    # no Ravenous line, or its entry banned: nothing asked; a totem main brings its own hits (Conditions')
+    assert m7.totem_hits(build, [], [main, totem], main, fill) == (0.0, "")
+    assert m7.totem_hits(build, [VORACITY], [main, totem], main, fill, {m7.RAVENOUS_ENTRY}) == (0.0, "") and len(asked) == 1
+    build.m7_totem_hits = 1.5
+    assert m7.totem_hits(build, [VORACITY], [totem], totem, fill)[0] == pytest.approx(1.5) and len(asked) == 1
 
 
 def test_totems_live_four_seconds_with_hinekoras_protection():

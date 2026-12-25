@@ -12960,8 +12960,9 @@ class Assumptions:
             getattr(self, "ledger_switch", {}).get(missing7.PER_TOTEM_FLOOR_KEY, True) is False, forbidden)
         hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing7.PER_TOTEM_FLOOR_KEY: m7_up}
-        m7_mods, m7_notes = missing7.ravenous_mods(  # (MISSING7 12: Kitava's Voracity)
-            texts, number(getattr(build, "m7_totem_hits", 0.0)), forbidden)
+        m7_mods, m7_notes = missing7.ravenous_mods(  # (MISSING7 12: Kitava's Voracity; TRAIN193A: totem_hits)
+            texts, *missing7.totem_hits(
+                build, texts, found, main, lambda out: totem_deaths(build, found, main, stats, texts, out), forbidden), forbidden)
         hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         m7_mods, m7_up, m7_notes = missing7.recovery_lines_mods(  # (MISSING7 11: Stealth's Evasion and delay, Readied Leech)
             texts, getattr(build, "stealth_entries", None), number(getattr(build, "m7_readied", 0.0)),

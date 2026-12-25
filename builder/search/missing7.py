@@ -989,7 +989,41 @@ TOTEM_EXPLODE = re.compile(r"^Enemies killed by your Melee Totems have a (\d+(?:
 RAVENOUS_MORE = 100.0
 
 
-def ravenous_mods(texts: Iterable[str], totem_hits: float, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+def totem_hits(build, texts: Iterable[str], found: Iterable, main, deaths_of, forbidden: set[str] = frozenset()) -> tuple[float, str]:
+    """(your totems' landed Hits a second on average, how): a totem main's (build.m7_totem_hits, Conditions), and each skill the
+    totems beside the main use, at its own rate x how many of that group's totems are up (side_totems). (0.0, "") without a
+    Ravenous line. `deaths_of(out)` fills assumptions.totem_deaths' readings.
+    (TRAIN193A, real PoB, an UNDERCOUNT to 0) They were read off the side rows, which name a group by its gem: the gem is the
+    totem (Shockwave Totem, Dark Effigy, Ancestral Warrior Totem), its row the placing of it, and what Hits is another skill of the
+    group (Shockwave Slam, Vile Effusion, the socketed Slam: the bridge's byTotem), so no totem ever counted."""
+    if RAVENOUS_ENTRY in forbidden or not any(_RAVENOUS.match(str(t).strip()) for t in texts or ()):
+        return 0.0, ""
+    from builder.search import models
+
+    hits = number(getattr(build, "m7_totem_hits", 0.0))
+    parts = [f"your main skill's totems {hits:.2f}/s"] if hits > 0 else []
+    by_totem = {(e.get("group"), e.get("name")) for e in build.call("activeSkills")["skills"]
+                if e.get("byTotem") and not e.get("disabled")}
+    own = main.group if main is not None else None
+    spots = [(g["index"], n) for g in build.groups() if g.get("enabled") is not False and g["index"] != own
+             for n, s in enumerate(g.get("skills") or [], 1) if (g["index"], s.get("name")) in by_totem]
+    if not spots:
+        return hits, "; ".join(parts)
+    out: dict = {}
+    deaths_of(out)
+    limit = max((number(s.totem_limit) for s in found), default=0.0)
+    for row in build.call("useRates", indices=[i for i, _ in spots], actives=[n for _, n in spots])["rates"]:
+        placed = {name: r for name, r in (out.get("rows") or {}).items() if r.get("index") == row.get("index")}
+        _share, held, _life, how = side_totems(placed, out.get("each"), out.get("away"), limit, models.press_choices(build))
+        each = number(row.get("speed")) * models.hit_fraction(row)
+        if held * each > 0:
+            hits += held * each
+            parts.append(f"{row.get('name')} {each:.2f}/s a totem x {held:.2f} up ({how})")
+    return hits, "; ".join(parts)
+
+
+def ravenous_mods(texts: Iterable[str], totem_hits: float, how: str = "", forbidden: set[str] = frozenset()
+                  ) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Ravenous on the boss at your totems' landed Hits a second."""
     seconds = max((float(m.group(1)) for t in texts or () if (m := _RAVENOUS.match(str(t).strip()))), default=0.0)
     if seconds <= 0 or RAVENOUS_ENTRY in forbidden:
@@ -999,6 +1033,7 @@ def ravenous_mods(texts: Iterable[str], totem_hits: float, forbidden: set[str] =
     return mods, [{"label": "Ravenous on the boss: 100% more Life Leeched*", "entry": RAVENOUS_ENTRY,
                    "value": f"{up:.0%} of the fight", "confidence": "MEDIUM",
                    "basis": f"your totems land {totem_hits:.2f} Hits a second, each applying it for {seconds:g} s"
+                   + (f": {how}" if how else "")
                    if totem_hits > 0 else "no totem of the build Hits the boss: 0",
                    "play": "Keep a totem up that Hits the boss: your own Hits then Leech twice the Life"}]
 
