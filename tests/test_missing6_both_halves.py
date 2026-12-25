@@ -300,6 +300,39 @@ def test_a_better_state_put_back_at_the_end_is_the_one_the_result_reads():
     assert halves.reads == reads  # (the same build: known already)
 
 
+def test_a_floors_new_weighing_at_the_end_costs_no_second_reading(monkeypatch):
+    """Search.run weighs the found build's part-time effects again before it is held to its floor: the build is the one
+    that was read, so only its own side's numbers move. A build that did change is read again."""
+    monkeypatch.setattr(both_halves, "build_shape", lambda build: tuple(build.gems))
+    search, build, halves = begin()
+    halves.start()
+    build.call("setConfig", vars={"conditionPressed": -0.2})  # (the weighing: an effect up for less of the time)
+    build.refresh()
+    reads, calls = halves.reads, build.calls.count("resetConfig")
+    halves.finish()
+    assert halves.reads == reads and build.calls.count("resetConfig") == calls and build.enemy_side == BOSS
+    assert halves.now["dps"] == pytest.approx(800.0) and halves.now["clear"] == pytest.approx(4000.0)
+    assert build.score == pytest.approx(true(800.0, 4000.0))
+    search.put("Both")
+    halves.finish()
+    assert halves.reads == reads + 1 and halves.now["clear"] == pytest.approx(4400.0)
+
+
+def test_what_tells_that_a_build_changed():
+    xml = '<PoB><Build level="90"><PlayerStat stat="DPS" value="1"/></Build><Tree activeSpec="1"><Spec nodes="1,2"/></Tree><Skills><Skill/></Skills>'
+    build = types.SimpleNamespace(coins=[], text=xml + '<Items><Item id="1"/></Items><Config><Input name="a"/></Config></PoB>')
+    build.call = lambda method: {"xml": build.text}
+    before = both_halves.build_shape(build)
+    build.text = build.text.replace('value="1"', 'value="2"').replace('name="a"', 'name="b"')
+    assert both_halves.build_shape(build) == before  # (its numbers and its side's choices)
+    for old, new in (("1,2", "1,2,3"), ("<Skill/>", "<Skill/><Skill/>"), ('id="1"', 'id="2"')):
+        kept, build.text = build.text, build.text.replace(old, new)
+        assert both_halves.build_shape(build) != before
+        build.text = kept
+    build.coins = [{"name": "a coin"}]
+    assert both_halves.build_shape(build) != before
+
+
 def test_a_side_starts_from_its_own_models_and_the_builds_groups():
     search, build, halves = begin()
     halves._go(MAP)

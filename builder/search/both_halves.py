@@ -62,6 +62,18 @@ SIDE_CACHES = {"build": ("_stock_fights",),
                                "_target_walk")}
 
 
+# The parts of PoB's XML that are the build itself (its <Build> holds the numbers, <Config> the side's choices)
+BUILD_XML = re.compile(r"<(Skills|Tree|Items)\b.*?</\1>", re.S)
+
+
+def build_shape(build: Any) -> tuple | None:
+    """What tells whether the build itself changed between two readings: its gems, tree and items, and what the XML leaves
+    out. None when PoB's text holds none of them (a stand-in): then nothing is taken as unchanged."""
+    parts = tuple(m.group(0) for m in BUILD_XML.finditer(str(build.call("exportXml")["xml"])))
+    own = [repr(getattr(build, name, None)) for name in ("squire_gear", "character_runes", "coins")]
+    return (*parts, *own) if parts else None
+
+
 def side_state(live: dict, own: dict) -> dict:
     """A side's own scoring state (`own`, as the search last left it) with the build's parts as they are now (`live`)."""
     out = {**own, **{k: live[k] for k in BUILD_PARTS if k in live}}
@@ -133,6 +145,7 @@ class Halves:
         self.turn = first if self.passes else BOSS
         self.idle: set[str] = set()  # the sides whose last pass gained nothing (a kick needs both)
         self.now: dict | None = None  # the last reading of both sides: {"dps", "clear", "penalty", "score", "parts", "map_dps", ...}
+        self.shape: tuple | None = None  # build_shape of the build `now` was read on
         self.last: dict | None = None  # the last state found good: {"snap", "now"}, on the side of the pass under way
         self.pass_score: float | None = None
         self.owed = 0.0  # the steps' seconds since the last reading
@@ -362,6 +375,7 @@ class Halves:
                     self.given["map"] = self._light()
                 build.restore(snap)
             self._set_half()
+            self.shape = build_shape(build) if self.side == BOSS else None
         build.phase = phase
         seconds = clock.now() - started
         self.reads, self.read_seconds = self.reads + 1, self.read_seconds + seconds
@@ -377,7 +391,7 @@ class Halves:
             return
         given = self.given.pop("now", None)
         if given and self._same(given):
-            self.now = dict(given)
+            self.now, self.shape = dict(given), build_shape(self.build)
             self._set_half()
             return
         self.measure()
@@ -400,9 +414,12 @@ class Halves:
 
     def finish(self) -> None:
         """The task's end: on the boss side, both halves read, so its result ranks on the true pair. (Search.run's last steps can
-        put another state back after the last reading: a better or a feasible one seen earlier.)"""
+        put another state back after the last reading: a better or a feasible one seen earlier. Or weigh the same build's
+        part-time effects again, a floor's: then only this side's numbers moved, and the map's reading stands.)"""
         self.home()
-        if self.now is None or not self._same(self.now):
+        if self.now is not None and not self._same(self.now) and self.shape is not None and self.shape == build_shape(self.build):
+            self._reweighed()
+        elif self.now is None or not self._same(self.now):
             self.measure()
 
     def reserve(self) -> float:
