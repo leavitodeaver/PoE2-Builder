@@ -264,7 +264,7 @@ def test_zerphis_base_move_names_the_base_pob_holds(monkeypatch):
     got = items10.pob_base_names_10(moves)
     assert got["Scalper's Jacket"] == "Reckoner Jacket"
     assert got["Runeforged Scalper's Jacket"] == "Runeforged Reckoner Jacket"
-    assert got["Runemastered Scalper's Jacket"] == "Runemastered Torment Jacket"
+    assert got["Runemastered Scalper's Jacket"] == "Runemastered Reckoner Jacket"  # (1.0.1 renamed it from "Runemastered Torment Jacket")
 
 
 # (GAP4, the manager 15:00) every base runeforging.json, tool_uniques.json and preview/uniques.json name exists in the

@@ -669,7 +669,7 @@ def mark_field(build: Any, stats: dict, boss: str, boss_reach: float = 0.0, forb
     near = (0.0, "") if out.get("map") else bosses.adds_near(boss, radius + boss_reach)
     entries: dict[str, float] = {}
     for e in seen.get("SkillDPS") or []:
-        entries[e.get("name")] = entries.get(e.get("name"), 0.0) + float(e.get("dps") or 0) * float(e.get("count") or 1)
+        entries[e.get("name")] = entries.get(e.get("name"), 0.0) + float(e.get("dps") or 0) * objective.entry_count(e.get("count"))
     return {**out, "dps": objective.main_dps(seen), "entries": entries, "blast": (near[0], near[-1]),
             "deaths": rules10.on() and DEATH_MARK_ENTRY not in forbidden}
 
