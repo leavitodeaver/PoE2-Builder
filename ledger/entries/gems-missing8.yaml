@@ -1,0 +1,16 @@
+# MISSING8 (24 Dec 2026): skills and supports of MISSING_LIST.md (builder/search/missing8.py).
+
+- id: model-missing8-vortex-burn
+  title: "Blazing Vortex and Tornado Shot: their damage over time on a boss standing in one"
+  kind: model
+  model: vortex_burn
+  match: '^$'
+  stats: ["base_fire_damage_to_deal_per_minute", "base_physical_damage_to_deal_per_minute", "active_skill_base_secondary_area_of_effect_radius"]
+  skill: [Blazing Vortex, Tornado Shot]
+  confidence: LOW-MEDIUM (8 Vortices taken as lying evenly over 4 m; every arrow taken as using one up)
+  notes: >-
+    MISSING8 (MISSING_LIST U32's other half). PoB scores one stat set: on "Impact" the damage over time counted 0 (an
+    UNDERCOUNT), on "Tornado" it counted whole wherever the Vortices lie (an OVERCOUNT). Now one Vortex's damage over time
+    counts, as the game's Debuff rule says, for the share of the fight one lies on the boss.
+  sources: ["builder/search/missing8.py section 1", "game 27643583 BlazingVortexNovaPlayer, TornadoShotNovaPlayer; KeywordPopups Debuff"]
+  status: proposed

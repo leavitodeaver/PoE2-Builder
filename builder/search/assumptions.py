@@ -16870,6 +16870,14 @@ class Assumptions:
         if not tornado_mods and vortex_rules.VORTEX_TAG not in forbidden:  # (an arrow goes into one or the other)
             vortex_mods, vortex_notes = vortex_rules.vortex_copies(self, found, main, stats, *tornado_back)
             hand_mods, hand_notes = hand_mods + vortex_mods, hand_notes + vortex_notes
+        else:
+            vortex_mods = []
+        from builder.search import missing8 as m8_rules  # (MISSING8 section 1: the damage over time of what lies on the boss)
+
+        if m8_rules.VORTEX_BURN_ENTRY not in forbidden:
+            m8_burn_mods, m8_burn_notes = m8_rules.vortex_burn(
+                self, main, stats, ([models.TORNADO_SHOT] if tornado_mods else []) + ([vortex_rules.VORTEX] if vortex_mods else []))
+            hand_mods, hand_notes = hand_mods + m8_burn_mods, hand_notes + m8_burn_notes
         if main is not None and main.name == models.FREEZING_SALVO:  # (MECH-B, MECHB18: its Seals and extra projectiles)
             raw = build.call("activeSkills", levelStats=[models.FREEZING_SALVO])["skills"]
             level = next((s.get("levelStats") or {} for s in raw if s["name"] == models.FREEZING_SALVO and s.get("levelStats")), {})
