@@ -491,7 +491,7 @@
     throw_flask_effects_type (no text): an internal index of which effect a Concoction throws (1-4 by skill); the
     effects are their own stats (flasks.THROW_CHARGES and the Concoction models).
     minion_melee_splash ("Supported Minions' Strikes have Melee Splash"): splash hits enemies around the target, never
-    the boss twice; on the two add presets it would reach adds only.
+    the boss twice; on the two add presets it would reach adds only (on map packs model-missing6-splash counts it, U166).
     bell_poise_threshold (no text; 6357 at 20, = bell_ailment_threshold): sets when a hit knocks the Bell back, which
     only grows the shockwave's area (tempest_bell_area_of_effect_+%_final_per_1_unit_of_knockback) around a boss it
     already covers; the ailment threshold is models.BELL_THRESHOLD_STAT's.

@@ -3092,6 +3092,428 @@ def sprint_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozen
     return more_chains, [note]
 
 
+# --- U156: an ailment your main skill Consumes, as the damage between its hits finds it -----------------------------------------
+# conditions.consumed_share is right for the main skill's own hits: each ailment on the boss is found by the next hit, which ends it. Put
+# there by one of those hits it stays the whole gap between two of them, so the share of the time and the share of the hits are one
+# number. Put there by another skill or a ground it comes at any moment of the gap and stays half of it on average, so what does its damage
+# between the hits (Minions, other skills, their damage over time) finds it half as often (MISSING8's play: 9.5% of the hits, 4.8% of
+# the time; an OVERCOUNT for that damage). The search weighs a part-time effect by one share for the whole DPS (inner._weigh_uptimes), so
+# that share becomes the mean over the damage: the main skill's part at the hits', the other entries' part at the time's. LOW: the main
+# skill's own damage over time stays at the hits' share (an OVERCOUNT where it is large), and so does what a model adds.
+CONSUMED_BOXES = {"Shock": "conditionEnemyShocked", "Ignite": "conditionEnemyIgnited", "Bleed": "conditionEnemyBleeding",
+                  "Poison": "conditionEnemyPoisoned"}
+
+
+def time_for_hits(own: float, others: float, ground: float = 0.0, kept: float = 0.0) -> float:
+    """What a Consumed ailment's share of the TIME is of its share of the main skill's hits: 1 where the main skill's hits put it there, half
+    where others (`others` applications a second, or a ground the share `ground` of the time) do. `kept`: consumptions that
+    leave it there (Endless Circuit)."""
+    if own + others <= 0 and ground <= 0:
+        return 1.0
+    mine = (1 - min(max(ground, 0.0), 1.0)) * (own / (own + others) if own + others > 0 else 0.0)
+    return 1 - (1 - mine) / 2 * (1 - min(max(kept, 0.0), 1.0))
+
+
+def beside_the_main(build: Any) -> float:
+    """The part of the Full DPS that isn't the main skill's own entry, 0 to 1."""
+    from builder.search.models import number
+    from builder.search.objective import entry_count, press_key
+
+    objective, stats = getattr(build, "objective", None), getattr(build, "stats", None) or {}
+    main = getattr(objective, "main_entry", None)
+    if not main or not getattr(objective, "full", False):
+        return 0.0
+    scales, presses = getattr(objective, "entry_scales", None) or {}, getattr(objective, "press_scales", None) or {}
+    own = rest = 0.0
+    for e in stats.get("SkillDPS") or []:
+        worth = (number(e.get("dps")) * entry_count(e.get("count")) * scales.get(e.get("name"), 1.0)
+                 * presses.get(press_key(e.get("name"), e.get("source")), 1.0))
+        if e.get("name") == main:
+            own += worth
+        else:
+            rest += worth
+    return max(rest, 0.0) / (own + rest) if own > 0 and rest > 0 else 0.0
+
+
+def between_consumptions(build: Any, stats: dict, grounds: dict[str, float], kept: Any = None) -> dict[str, tuple[float, str]]:
+    """{box: (what the share it is weighed by is multiplied by, how)} for the ailments the main skill Consumes. `stats`: the resolver's,
+    with "_consumes" and "_ailment_others"; `grounds`: {ailment: the share of the time a ground puts it there}; `kept`(stats,
+    ailment): conditions.consume_reapply."""
+    from builder.search import models
+    from builder.search.models import number
+
+    consumes = stats.get("_consumes") or {}
+    rest = beside_the_main(build) if rules10.on() and any(a in consumes for a in CONSUMED_BOXES) else 0.0
+    if rest <= 0:
+        return {}
+    seen, out = models.at_main_share(stats), {}
+    hits = number(seen.get("Speed")) * models.spread_hits(seen) * (number(seen.get("HitChance")) or 100.0) / 100
+    for ailment, box in CONSUMED_BOXES.items():
+        if ailment not in consumes:
+            continue
+        own = hits * min(number(seen.get(f"{ailment}ChancePerHit")) / 100, 1.0)
+        others = sum(number(o[1]) * number(o[2]) for o in (stats.get("_ailment_others") or {}).get(ailment) or ())
+        part = time_for_hits(own, others, number(grounds.get(ailment)), kept(stats, ailment) if kept else 0.0)
+        if part < 1 - 1e-6:
+            out[box] = (1 - rest * (1 - part), f"your main skill Consumes it; the other skills' damage, {rest:.0%} of the whole, finds it "
+                                               f"{part:.0%} as often as its hits do")
+    return out
+
+
+def weighed_between(build: Any, effects: dict) -> dict:
+    """inner._part_time's {box: (share, info)} with those shares (build.between_consumed, set by the resolver)."""
+    for box, (part, how) in (getattr(build, "between_consumed", None) or {}).items():
+        if box in effects:
+            up, info = effects[box]
+            effects[box] = (up * part, {**info, "label": f"{info.get('label')} ({how})"})
+    return effects
+
+
+# --- U118's leftover: Catalytic Trigger, Cooldown uses for your Traps from kills ------------------------------------------------
+# "10% chance per Ailment on Enemies you kill to gain a Cooldown use of your Traps" (the notable shadow_traps6_; its stat
+# %_chance_on_kill_per_ailment_on_enemy_to_reset_single_cooldown_charge_of_each_trap_skill_independently: each Trap skill rolls for
+# itself). Nothing read it (an UNDERCOUNT to 0 on maps and beside a boss's adds; mechr1.stealth_trap_regain names it). Kills: the
+# build's own on a map (packs.kill_stats, thrown again in the fights: the walk's share of the time goes on top), the adds' beside a
+# boss; a lone boss dies once: 0. Ailments on the slain: each kind the main skill's hits before the killing one put on it (Ignite,
+# Bleed, Poison, Shock, Chill at PoB's chance a hit), so a build that kills with one hit gets none from it (what its other skills or
+# the ground put there isn't read: an UNDERCOUNT; Freeze and Electrocute build up: not read either). A use is worth a throw only where
+# the cooldown holds the throws back.
+CATALYTIC_ENTRY = "model-missing6-catalytic-trigger"
+CATALYTIC = re.compile(r"^(\d+(?:\.\d+)?)% chance per Ailment on Enemies you kill to gain a Cooldown use of your Traps$", re.I)
+SLAIN_AILMENTS = ("Ignite", "Bleed", "Poison", "Shock", "Chill")
+
+
+def ailments_on_the_slain(build: Any, stats: dict) -> tuple[float, str]:
+    """(how many kinds of Ailment an enemy carries as you kill it, on average, how)."""
+    from builder.search import missing4
+    from builder.search.models import number
+
+    read = build.call("stats", fields=[f"{a}ChancePerHit" for a in SLAIN_AILMENTS])
+    chances = {a: min(number(read.get(f"{a}ChancePerHit")) / 100, 1.0) for a in SLAIN_AILMENTS}
+    chances = {a: p for a, p in chances.items() if p > 0}
+    field = missing4.mark_adds(build, stats)
+    hit = number(field.get("per_hit"))
+    if field.get("map"):
+        rows = [(field["shares"][r], field["lives"][r]) for r in field["shares"] if r in field["lives"]]
+    else:
+        rows = [(wave * share / gap, life) for gap, wave, share, life, _ in field.get("waves") or [] if gap > 0]
+    weight = sum(w for w, life in rows if life > 0)
+    if hit <= 0 or weight <= 0 or not chances:
+        return 0.0, "no hit read" if hit <= 0 else "your main skill inflicts none" if not chances else "nothing to kill"
+    before = [(w / weight, max(math.ceil(life / hit - 1e-9) - 1, 0)) for w, life in rows if life > 0]
+    held = {a: sum(w * (1 - (1 - p) ** n) for w, n in before) for a, p in chances.items()}
+    return sum(held.values()), (", ".join(f"{a} {x:.0%}" for a, x in held.items()) + " by the hits before the killing one ("
+                                + f"{sum(w * n for w, n in before):.1f} on average)")
+
+
+def catalytic_trigger(build: Any, main: Any, texts: list[str], stats: dict, row: dict, more: float = 1.0, forbidden=frozenset()
+                      ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a Trap main skill: `row` its useRates row (speed held by the cooldown, castRate its own), `more` what
+    Stealth's regained uses made of its throws already."""
+    from builder.search import bosses, conditions, models, packs
+    from builder.search.models import number
+
+    chance = sum(float(m.group(1)) for t in texts for m in [CATALYTIC.match(str(t).strip())] if m) / 100
+    if chance <= 0 or not rules10.on() or main is None or CATALYTIC_ENTRY in forbidden or not row:
+        return [], []
+    label = f"{main.name}: Cooldown uses from kills (Catalytic Trigger)*"
+    speed, uncapped, cooldown = number(row.get("speed")) * more, conditions.one_use_rate(row), number(row.get("cooldown"))
+    if cooldown <= 0 or speed <= 0 or uncapped <= speed * (1 + 1e-6):
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": CATALYTIC_ENTRY,
+                     "basis": f"its cooldown doesn't hold its throws back ({speed:.3f} a second, {uncapped:.3f} at most): a use more adds none"}]
+    seen = packs.kill_stats(build) if packs.is_mapping_build(build) else bosses.kill_stats(stats.get("_boss") or bosses.DEFAULT)
+    kills, where = number(seen.get(bosses.KILLS_STAT)), "the boss's adds"
+    if packs.is_mapping_build(build):
+        fight, walk = number(seen.get("_map_fight")), number(seen.get("_map_travel"))
+        kills *= (fight + walk) / fight if fight > 0 else 1.0  # (those the walk leaves unused are thrown at the next pack)
+        where = "your own kills, over the time you fight"
+    held, how = ailments_on_the_slain(build, stats)
+    gained = kills * min(chance * held, 1.0)
+    now = min(speed + gained, uncapped)
+    k = now / speed
+    note = {"label": label, "value": f"x{k:.3f} throws", "confidence": "LOW", "entry": CATALYTIC_ENTRY,
+            "basis": (f"{chance:.0%} for each Ailment on an enemy you kill: {kills:.3f} kills a second ({where}) x {held:.2f} Ailments ({how}) = "
+                      f"{gained:.3f} uses a second beside the cooldown's {speed:.3f} (at most {uncapped:.3f}, its throw time). Each of your "
+                      "Trap skills rolls for itself: another Trap's uses aren't counted"),
+            "play": (f"Put Ailments on what you are about to kill: {main.name} is thrown {now:.3f} times a second, {speed:.3f} without the kills."
+                     if k > 1 + 1e-9 else f"No kills with an Ailment on them here: {main.name} gets no use back.")}
+    return ([models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name, tag=CATALYTIC_ENTRY)] if k > 1 + 1e-9 else []), [note]
+
+
+# --- U157: Intimidate's Shockwaves, one from each enemy an Empowered attack hits -------------------------------------------------
+# insulting_cry_max_triggered_shockwaves_per_action, its own text (specific_skill_stat_descriptions/intimidate.csd, 27643583): "Empowered
+# Attacks Trigger a Shockwave on up to the first {1} enemies Hit": 5 at every level in 1.0.0; 5, 6 from level 9, 7 from level 17 since
+# 1.0.1 (its notes: "the number of Shockwaves now scales up with Level, now 7 at level 20 (previously 5 at all levels)"). Each is an area
+# 1.4 m round (TriggeredIntimidateShockwavePlayer). builder.preview.intimidate counted one an attack, on its one target: right for a boss
+# alone (its Shockwave is the first enemy's), too low where the attack hits more. Beside a boss, each add your swing takes with it
+# and that stands within the Shockwave's reach sends the boss one more (LOW: half the adds that near stand in the swing). In a map pack
+# the clear score's pack is played use by use: every enemy the Empowered attack hits, up to the most, sends one to all within 1.4 m.
+# On a mapping request the boss's own 20 Power Empowered two attacks a Warcry; the pack's own Power (a Normal 1, a Magic 2, a Rare 5: 14)
+# Empowers one (an OVERCOUNT gone). LOW: that several Shockwaves of one attack all hurt the same monster (UNVERIFIED; the row counts
+# one a monster an attack). Not read: your Area of Effect on them, their 100% more Stun buildup.
+WAVE_ENTRY, WAVE_SET = "model-missing6-intimidate-shockwaves", "TriggeredIntimidateShockwavePlayer"
+WAVE_METRES, WAVE_MOST, WAVE_IN_SWING = 1.4, 5.0, 0.5
+PACK_POWER = 5 * POWER["Normal"] + 2 * POWER["Magic"] + POWER["Rare"]  # (PACK_LIVES' five, two and one)
+
+
+def wave_metres() -> float:
+    return live_stats.value(WAVE_SET, "active_skill_base_area_of_effect_radius", 10 * WAVE_METRES) / 10
+
+
+def waves_on_a_boss(build: Any, stats: dict, most: float) -> tuple[float, str]:
+    """(the Shockwaves an Empowered attack puts on the boss, how): its own, and one from each add in the swing near enough."""
+    from builder.search import bosses, objective
+    from builder.search.models import number
+
+    boss = stats.get("_boss") or bosses.DEFAULT
+    metres = wave_metres() + bosses.hit_radius({"_boss": boss})[0]
+    rate, _, how = bosses.adds_near(boss, metres)
+    dps = objective.main_dps({**(getattr(build, "stats", None) or {})})
+    lives = number(bosses.add_life(boss)[0]) / dps if dps > 0 else 0.0
+    more = min(rate * lives * WAVE_IN_SWING, max(most - 1, 0.0))
+    return 1 + more, (f"its own and {more:.3f} from adds: {rate:.3f} a second die within {metres:.1f} m of it, each living "
+                      f"{lives:.2f} s under your damage, half of them in the swing, LOW; {how}")
+
+
+def _wave_fight(near: tuple, life: float, damage: float, targets: int, uses: float, attacks: int, gap: float, most: int, wave: float,
+                metres: float, once: bool) -> float:
+    """Seconds one pack takes, use by use: each hits the weakest monster and those nearest it, `targets` in all; the first `attacks` uses
+    after a Warcry (at the start and every `gap` s) send a Shockwave of `wave` from the first `most` they hit to all within `metres`
+    (`once`: a monster takes one of them an attack)."""
+    left = [life * x for x in PACK_LIVES]
+    alive, ready, cry, t = set(range(len(left))), 0, 0.0, 0.0
+    for n in range(1, 20 * EVENTS):
+        if attacks and wave > 0 and (n - 1) / uses >= cry - 1e-9:
+            ready, cry = attacks, cry + gap
+        t = n / uses
+        first = min(alive, key=lambda i: (left[i], i))
+        struck = [first, *[j for _, j in near[first] if j in alive][: targets - 1]]
+        for j in struck:
+            left[j] -= damage / uses
+        if ready > 0:
+            ready -= 1
+            took = [0] * len(left)
+            for i in struck[:most]:
+                for j in (i, *(j for gone, j in near[i] if gone <= metres)):
+                    took[j] += 1
+            for j, times in enumerate(took):
+                left[j] -= wave * (min(times, 1) if once else times)
+        alive = {i for i in alive if left[i] > 1e-9}
+        if not alive:
+            return t
+    done = 1 - sum(max(left[i], 0.0) for i in alive) / (life * sum(PACK_LIVES))
+    return t / done if done > 1e-9 else math.inf
+
+
+@functools.lru_cache(maxsize=512)
+def _wave_packs(life: float, radius: float, damage: float, targets: float, uses: float, attacks: int, gap: float, most: int, wave: float,
+                metres: float, once: bool) -> float:
+    low, total = int(math.floor(targets)), 0.0
+    part = targets - low
+    for near in _layouts(radius):
+        for reach, weight in ((max(low, 1), 1 - part), (low + 1, part)):
+            if weight > 1e-6:
+                total += weight * _wave_fight(near, life, damage, reach, uses, attacks, gap, most, wave, metres, once)
+    return total / LAYOUTS
+
+
+def wave_packs(damage: float, targets: float, uses: float, attacks: int, gap: float, most: float, wave: float, metres: float,
+               once: bool = False) -> float:
+    """The share of its time the clear score's pack still takes with Intimidate's Shockwaves (1 without)."""
+    from builder.search import objective
+
+    def short(x: float) -> float:
+        return float(f"{x:.3g}") if math.isfinite(x) else x
+    fixed = (short(objective.MONSTER_LIFE / (sum(PACK_LIVES) / len(PACK_LIVES))), objective.PACK_RADIUS / 10, short(damage),
+             round(min(max(targets, 1.0), 8.0), 1), short(max(uses, 1e-3)))
+    bare = _wave_packs(*fixed, 0, 0.0, 0, 0.0, 0.0, False)
+    got = _wave_packs(*fixed, int(attacks), short(max(gap, 0.1)), int(most), short(max(wave, 0.0)), short(metres), once)
+    return min(got / bare, 1.0) if 0 < bare < math.inf else 1.0
+
+
+def waves_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozenset(), on_top: float = 0.0) -> tuple[float, list[dict]]:
+    """(chains to add to build.cond_chains, notes) of Intimidate's Shockwaves in a map pack (build.shockwave_parts, what
+    preview.intimidate read this resolve). `on_top`: damage a target the clear score got already (the Shades', the sprint's)."""
+    from builder.preview import intimidate
+    from builder.search import objective, packs
+    from builder.search.models import number
+
+    parts = getattr(build, "shockwave_parts", None)
+    if not parts or not rules10.on() or not clears(build) or WAVE_ENTRY in forbidden or main is None:
+        return 0.0, []
+    fields = [p + f for p in ("", "Minion.") for f in (*packs.KILL_FIELDS, *objective.CLEAR_PARTS)]
+    stats = {**build.call("stats", fields=[*dict.fromkeys(fields), "EffectiveMovementSpeedMod", packs.USE_SHARE]),
+             "LedgerCondChains": chains}
+    damage = objective.main_dps(stats)
+    minion = objective.per_second(stats, "Minion.") > objective.per_second(stats)
+    if damage <= 0 or minion or parts["wave"] <= 0 or parts["uses"] <= 0:
+        return 0.0, []
+    mapping = packs.is_mapping_build(build)
+    score = objective.clear_estimate(stats, damage)
+    uses, targets, size = max(number(score["uses_per_second"]), 1e-3), score["targets"], objective.PACK_SIZE
+    walk = objective.TRAVEL_SECONDS / max(number(score["movement_speed"]) or 1.0, 0.1)
+    plain = damage + max(on_top, 0.0)
+    # (a balanced search's clear score counts the boss's Shockwaves already: as damage a target)
+    counted = plain + (0.0 if mapping else parts["on_boss"])
+    attacks, gap, most = max(intimidate.empowered(PACK_POWER, parts["level"]), 1), 1 / parts["uses"], parts["most"]
+    metres = wave_metres()
+
+    def fight(dps: float) -> float:
+        return size / targets * (objective.MONSTER_LIFE / dps + 1 / uses)
+
+    alone = fight(plain)
+
+    def seconds_with(once: bool) -> tuple[float, float]:
+        """(s a pack takes on average, the share of packs that find the Warcry off its cooldown)"""
+        with_it = alone * wave_packs(plain, targets, uses, attacks, gap, most, parts["wave"], metres, once)
+        ready = min((with_it + walk) / gap, 1.0)
+        return ready * with_it + (1 - ready) * alone, ready
+
+    seconds, ready = seconds_with(False)
+    label = "Intimidate's Shockwaves in a map pack*"
+    what = (f"a Warcry as you meet the pack ({PACK_POWER:g} Power: {attacks} Empowered attack{'s' if attacks > 1 else ''}), each a Shockwave of "
+            f"{parts['wave']:,.0f} from each of the first {most:g} enemies it hits, on all within {metres:.1f} m; {main.name} reaches "
+            f"{targets:.1f} of the pack")
+    if seconds >= fight(counted) * (1 - 1e-6):
+        return 0.0, [{"label": label, "value": "no faster", "confidence": "LOW", "entry": WAVE_ENTRY,
+                      "basis": f"{what}: a pack takes {seconds:.2f} s, {alone:.2f} s without them",
+                      "play": f"Intimidate's Shockwaves gain nothing more in map packs beside {main.name}."}]
+    area = 1 + (size - 1) * (max(number(stats.get("AreaOfEffectRadius")), 0.0) / objective.PACK_RADIUS) ** 2
+    more_chains, more, reached = pack_credit(seconds, counted, targets, uses, True,
+                                             max(number(stats.get("ProjectileCount")), 1.0) * area)
+    note = {
+        "label": label, "value": f"a pack in {seconds:.2f} s, not {alone:.2f}", "confidence": "LOW", "entry": WAVE_ENTRY,
+        "basis": (f"{what}. The clear score's pack of {size:g}, {objective.PACK_RADIUS / 10:g} m round, played use by use; the Warcry is ready "
+                  f"every {gap:.1f} s, so {ready:.0%} of packs get one. If a monster takes only one of an attack's "
+                  f"Shockwaves (UNVERIFIED): {seconds_with(True)[0]:.2f} s. A bigger pack Empowers more attacks (not counted)"
+                  + (f". Counted as {reached:.1f} of {size:g} monsters reached (was {targets:.1f})" if more_chains > 0 else "")
+                  + (f". Counted as +{more:,.0f} damage a target" if more > 0 else "")),
+        "play": f"Warcry Intimidate as you meet each pack, then hit as many of it as you can with {main.name}: a pack takes {seconds:.2f} s, "
+                f"without the Shockwaves {alone:.2f} s."}
+    if more > 0:
+        note[objective.CLEAR_ADDED_NOTE] = more
+    return more_chains, [note]
+
+# --- U166: Splash, a Strike's additional Hit on the monsters round its target -----------------------------------------------------
+# KeywordPopups MeleeSplash (27643583; poe2db Splash_Damage, 25 Dec 2026, the same words): "[Strike] Skills can be made to deal Splash
+# damage when hitting an enemy, causing an additional [Hit] to other enemies around the one hit by the [Strike]. The base radius of Splash
+# damage is 1.5 metres." Neither gives a share of the damage, so the additional Hit is read as a whole one (MEDIUM). It never hits the
+# struck enemy, so a lone boss takes nothing of it, and the ledger's four entries left it at 0 on maps too (an UNDERCOUNT). Who has it:
+# "Strikes deal Splash Damage" (Greathammers' implicits, uniques, a corruption, a rune, Tribal Fury, Master at Arms' Ruin), Divine
+# Strikes while they last, Reckoning (Execratus Hammer: 1 a Hit you take, up to 10, all gone with your next Strike, 20% more area each),
+# and for Minions their belt line and the supports Minion Splash I and II. Your Area of Effect widens it (Reckoning's "with 20% more area
+# of effect" says that area counts). Read as the clear score reads an area: PACK_SIZE monsters spread evenly over PACK_RADIUS.
+# LOW: Reckoning's stacks taken to add up (1 + 0.2 a stack, the lower reading), your hits taken at the pace the "when hit" gains use.
+# Not counted: a boss's adds, other Strike skills beside the main one, a Minion's Strikes where its gem carries no Strike type.
+SPLASH_ENTRY, SPLASH_METRES = "model-missing6-splash", 1.5
+SPLASH = re.compile(r"^Strikes deal Splash Damage$", re.I)
+RECKONING = re.compile(r"^Gain (\d+) Reckoning when Hit by an Enemy$", re.I)
+RECKONING_AREA, RECKONING_MOST = 0.20, 10
+MINIONS_SPLASH = re.compile(r"^Minions' Strikes have Melee Splash$", re.I)
+MINION_SPLASH_SUPPORTS = frozenset({"Minion Splash I", "Minion Splash II"})
+
+
+def splash_others(metres: float) -> float:
+    """The monsters round the one struck that a Splash `metres` round reaches, as the clear score counts an area."""
+    from builder.search import objective
+
+    return (objective.PACK_SIZE - 1) * min(max(metres, 0.0) / (objective.PACK_RADIUS / 10), 1.0) ** 2
+
+
+def splash_a_use(always: float, area: float, stacks: float = 0.0) -> tuple[float, float]:
+    """(other monsters a Strike's Splash hits on average, the share of Strikes with a Splash): `always` the chance of one without
+    Reckoning, `area` your Area of Effect multiplier, `stacks` the Reckoning gained between two Strikes on average."""
+    total, share, left = 0.0, 0.0, 1.0
+    for n in range(RECKONING_MOST + 1):
+        p = left if n == RECKONING_MOST else math.exp(-stacks) * stacks ** n / math.factorial(n)
+        left = max(left - p, 0.0)
+        has = 1.0 if n else min(max(always, 0.0), 1.0)
+        share += p * has
+        total += p * has * splash_others(SPLASH_METRES * math.sqrt(max(area, 0.0) * (1 + RECKONING_AREA * n)))
+    return total, share
+
+
+def reached_with(targets: float, others: float) -> float:
+    """The clear score's monsters a use once it reaches `others` more (its curve towards PACK_SIZE)."""
+    from builder.search import objective
+
+    span = objective.PACK_SIZE - 1
+    reach = 1 - span * math.log1p(-min((targets - 1) / span, SPAN_CAP))
+    return 1 + span * -math.expm1(-(reach + max(others, 0.0) - 1) / span)
+
+
+def splash_on_packs(build: Any, main: Any, texts: list[str], chains: float = 0.0, forbidden=frozenset()) -> tuple[float, list[dict]]:
+    """(chains to add to build.cond_chains, notes) of a Strike main skill's Splash in a map pack, yours or your Minions'."""
+    from builder.search import context, objective, packs
+    from builder.search.models import number
+
+    if not rules10.on() or not clears(build) or main is None or SPLASH_ENTRY in forbidden:
+        return 0.0, []
+    lines = [str(t).strip() for t in texts]
+    always, divine = any(SPLASH.match(t) for t in lines), min(max(number(getattr(build, "divine_splash", None)), 0.0), 1.0)
+    gained = sum(float(m.group(1)) for t in lines if (m := RECKONING.match(t)))
+    gems = {g.get("name") for group in build.groups() if group.get("index") == main.group
+            for g in group.get("gems") or () if g.get("enabled", True)}
+    helped = [f"{n}" for n in sorted(MINION_SPLASH_SUPPORTS & gems)]
+    if any(MINIONS_SPLASH.match(t) for t in lines):
+        helped.append("\"Minions' Strikes have Melee Splash\"")
+    if not (always or divine or gained or helped):
+        return 0.0, []
+    fields = [p + f for p in ("", "Minion.") for f in (*packs.KILL_FIELDS, *objective.CLEAR_PARTS, "AreaOfEffectMod")]
+    stats = {**build.call("stats", fields=[*dict.fromkeys(fields), "EffectiveMovementSpeedMod", packs.USE_SHARE, "EvadeChance",
+                                           "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime"]),
+             "LedgerCondChains": chains}
+    damage = objective.main_dps(stats)
+    minion = objective.per_second(stats, "Minion.") > objective.per_second(stats)
+    if damage <= 0 or not (helped if minion else always or divine or gained):
+        return 0.0, []
+    label = f"{main.name}: Splash on the monsters round its target*"
+    if not context.is_strike(build.ctx, main.name):
+        return 0.0, [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": SPLASH_ENTRY,
+                      "basis": f"Splash is an additional Hit of Strikes, and {main.name} isn't one"}]
+    got = objective.clear_estimate(stats, damage)
+    uses, targets = max(number(got["uses_per_second"]), 1e-3), got["targets"]
+    area = number(stats.get(("Minion." if minion else "") + "AreaOfEffectMod")) or 1.0
+    stacks, how = 0.0, []
+    if minion:
+        always = True
+        how.append(" and ".join(helped))
+    else:
+        if always:
+            how.append('"Strikes deal Splash Damage"')
+        if divine and not always:
+            how.append(f"Divine Strikes for {divine:.0%} of the time")
+        if gained:
+            from builder.search import boss_hits
+
+            landed, landed_how = boss_hits.gain_hits(
+                {**stats, "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)})
+            stacks = gained * landed / uses
+            how.append(f"Reckoning: {gained:g} a Hit you take, {landed_how} (LOW), {stacks:.2f} between two Strikes")
+    others, share = splash_a_use(1.0 if always else divine, area, stacks)
+    if others <= 1e-6:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW", "entry": SPLASH_ENTRY, "basis": "; ".join(how) + ": none of your Strikes has one"}]
+    then = reached_with(targets, others)
+
+    def fight(reached: float) -> float:
+        return objective.PACK_SIZE / reached * (objective.MONSTER_LIFE / damage + 1 / uses)
+
+    note = {
+        "label": label, "value": f"+{others:.2f} monsters a Strike", "confidence": "LOW-MEDIUM", "entry": SPLASH_ENTRY,
+        "basis": (f"{'; '.join(how)}. {share:.0%} of the Strikes Hit the others within {SPLASH_METRES * math.sqrt(area):.2f} m of their target as "
+                  f"well ({SPLASH_METRES:g} m x your Area of Effect), taken as a whole Hit: the game's text gives no smaller one. "
+                  f"The clear score's pack of {objective.PACK_SIZE:g}, {objective.PACK_RADIUS / 10:g} m round, spread evenly: {then:.1f} monsters a use, "
+                  f"{targets:.1f} without. The boss itself takes none of it"),
+        "play": (f"Strike a monster in the middle of the pack: a pack takes {fight(then):.2f} s, without the Splash {fight(targets):.2f} s."
+                 + (" Let them Hit you between two Strikes: each Hit widens the next one." if stacks > 0 else ""))}
+    if minion:  # (the clear score takes no chains for Minions: what the reach saves goes on as damage a target)
+        more = pack_credit(fight(then), damage, targets, uses, False)[1]
+        if more > 0:
+            note[objective.CLEAR_ADDED_NOTE] = more
+        return 0.0, [note]
+    return extra_chains(stats, 0.0, others, chains), [note]
+
+
 # --- U134 and what it showed: a Curse on a map pack --------------------------------------------------------------------------
 # A Curse you cast by hand was read on a map as on a boss: one cast each 9 s, and on every monster you hit (an OVERCOUNT on mapping
 # requests). A pack is somewhere else every few seconds, so each pack asks for a cast of its own (and another where the fight outlasts

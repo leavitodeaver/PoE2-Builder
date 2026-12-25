@@ -18581,11 +18581,17 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     dps = unscale_own(sets, previous, entry)  # (GEM21: its own previous line out, for the note)
     if scored not in plain_labels + (det_label,) or dps.get(scored, 0.0) <= 0:
         return [], []
+    from builder.search import strikes
+
     no_hit = NO_HIT_PLAIN.get(main.name)  # (GEM73: a set PoB scores as Hits the game doesn't deal: never the plain part)
     plain_label = max(tuple(k for k in plain_labels if k != no_hit) or plain_labels, key=lambda k: dps.get(k, 0.0))
     plain, det = dps.get(plain_label, 0.0), dps.get(det_label, 0.0)
     if main.name in PLAIN_SUM:  # (R10 MODEL20: PLAIN_SUM's note, every part happens each use)
         plain = sum(dps.get(k, 0.0) for k in PLAIN_SUM[main.name])
+    stabs = strikes.total(main.name, dps)  # (MISSING6: Rapid Assault's five Normal Strikes + its Final Strike, a use)
+    best_plain, plain_words = plain, plain_label
+    if stabs > 0:
+        plain, plain_words = stabs, strikes.words(main.name)
     # (R10 MODEL20) the cloud-only skills (Poison Trap, Release Toxins): no plain hit at all, the cloud's Poison added
     # below; the cloud itself is never the scored set (conditions.NO_HIT_STAT_SETS: the search moves off it)
     cloud_only = bool(no_hit) and all(k == no_hit for k in plain_labels)
@@ -18616,7 +18622,11 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
         factor *= FIRESTORM_BOLTS_MARGIN  # (steer the search to the plain set)
     # (steered: "Damage" rather than "DPS", so the ailments PoB derives from the detonation's hit shrink with it: probe
     # POE2T2199, Rapid Assault's Explosion set kept its Bleed under a DPS line and stayed the search's choice)
-    mods = set_mix_mods("Damage" if steer else "DPS", factor, main.name, entry)  # (GEM62: Armour as though)
+    if steer and stabs > 0:  # (MISSING6: a steered Hit is the best stab's size, so no ailment comes from the six together)
+        mods = (set_mix_mods("Damage", best_plain / dps[scored] * FIRESTORM_BOLTS_MARGIN, main.name, entry)
+                + set_mix_mods("DPS", stabs / best_plain, main.name, entry))
+    else:
+        mods = set_mix_mods("Damage" if steer else "DPS", factor, main.name, entry)  # (GEM62: Armour as though)
     _, by_note, by_play = DETONATED_BY.get(main.name, ("",) + DETONATED_TEXT.get(main.name, (
         "a Detonator skill hits the " + word, "a Detonator skill (Detonating Arrow, Explosive Spear, a grenade, ...)")))
     note = {
@@ -18624,10 +18634,11 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                   + ("set it off*" if main.name in DETONATED_BY or main.name in DETONATED_TEXT else "Detonate it*")), "value": f"x{factor:.3f}",
         "confidence": "MEDIUM-LOW", "entry": entry,
         "set_damage": set_damage(mods, main.name),  # (GEM42: strongest_ailment_model divides it out)
-        "set_shares": {plain_label: zap, det_label: s * there},  # (GEM22: strongest_ailment_model; GEM47: x there)
-        "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; {plain_label} {plain:,.0f}, {det_label} "
+        "set_shares": ({**strikes.parts(main.name), det_label: s * there} if stabs > 0 else
+                       {plain_label: zap, det_label: s * there}),  # (GEM22: strongest_ailment_model; GEM47: x there)
+        "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; {plain_words} {plain:,.0f}, {det_label} "
                   f"{det:,.0f}). The game sets the {det_label} off only when {by_note}: {s:.0%} of "
-                  f"them ({how}), so {plain_label}" + (f" x {zap:.0%}" if stays else "") + f" + {det_label} x {s:.0%}"
+                  f"them ({how}), so {plain_words}" + (f" x {zap:.0%}" if stays else "") + f" + {det_label} x {s:.0%}"
                   + (f" x {there:.0%}" if stay is not None and s > 0 else "") + f" = {total:,.0f} DPS"
                   + (f"; the lodged spear zaps the boss only while it stays within reach: {zap:.0%} of its life "
                      f"({zap_how}; GEM48, R66-5, LOW); the boss standing still {still_total:,.0f}, every move its mean "
@@ -18652,6 +18663,9 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
         "play": (f"Set off {main.name}'s {word} with {by_play} to get the {det_label}. Without one: "
                  f"{plain * (1.0 + per_spike / 100.0 * spike_standing(main.name, number(uses), 0.0, limit, seconds) if per_spike > 0 else plain):,.0f}; with "
                  f"this build's: {total:,.0f}; every {word[:-1]}: {(plain + det_own) * spikes_more:,.0f}.")}
+    if stabs > 0:  # (MISSING6: the stabs a use in Hits of the scored size, for strikes.spread; the Explosion's own not in it)
+        note["strikes"] = stabs / (best_plain if steer else dps[scored])
+        note["basis"] += f". {strikes.WHY[main.name][0]} ({strikes.WHY[main.name][1]}); PoB's own score counts one of them"
     if no_hit:  # (GEM73: NO_HIT_PLAIN's note: the cloud's Hits out, its Poison in, as gas_arrow_model's)
         cloud_input = GAS_CLOUD_10_INPUT if main.name in GAS_CLOUD_10 else GAS_GRENADE_CLOUD_INPUT
         cloud_set = next((x for x in sets if x.get("label") == no_hit), {})
@@ -19443,8 +19457,9 @@ def parried_payoff(main_name: str | None, sets: list[dict]) -> float:
 
 def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], share: float, how: str,
                     forbidden: set[str] = frozenset(), previous: list[dict] | None = None,
-                    fragments: float = 0.0) -> tuple[list[dict], list[dict]]:
-    """A SHOCK_SETS skill's extra part only on a Shocked boss, or a PARRIED_SETS skill's only on a Parried one (see
+                    fragments: float = 0.0, hits: float = 1.0) -> tuple[list[dict], list[dict]]:
+    """(MISSING6: `hits`, the plain set's Hits a use, strikes.count: Bloodied Blade's two Strikes; the extra part once a use)
+    A SHOCK_SETS skill's extra part only on a Shocked boss, or a PARRIED_SETS skill's only on a Parried one (see
     above): `sets` the bridge's setRates for its group, `share` the share of its hits that find the boss so, `how` its
     basis. `fragments` (R10 GEM11): a shotgun skill's fragments that hit a use (_shotgun_count; 0: not one), which the
     shotgun line gives the plain set only while it is the calculated one: scored on the extra set, the plain part is
@@ -19466,6 +19481,7 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
     fragments = fragments if fragments > 1 else 0.0
     if fragments and scored == extra_label:  # (R10 GEM11: the shotgun line isn't made off its Projectile set)
         plain *= fragments
+    plain *= max(hits, 1.0)
     total = plain + extra * share
     factor = total / dps[scored]
     steer = scored == extra_label and share <= 0
@@ -19478,8 +19494,9 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
             "label": f"{main.name}: its {extra_label} only on a Parried boss*", "value": f"x{factor:.3f}",
             "confidence": "MEDIUM", "entry": entry,
             "set_damage": set_damage(mods, main.name),  # (GEM42: strongest_ailment_model divides it out)
-            "set_shares": {plain_label: 1.0, extra_label: share},  # (GEM22: strongest_ailment_model)
-            "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; {plain_label} {plain:,.0f}, "
+            "set_shares": {plain_label: max(hits, 1.0), extra_label: share},  # (GEM22: strongest_ailment_model)
+            "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; "
+                      + (f"{hits:g} x " if hits > 1 else "") + f"{plain_label} {plain:,.0f}, "
                       f"{extra_label} {extra:,.0f}"
                       + (f", x{1 + second:.2f} for its {second:.0%} chance of a second Shockwave (quality; GEM67)"
                          if second > 0 else "") + ") as if every hit made one. The game makes it only when the hit "
@@ -61489,13 +61506,23 @@ def minion_heal_rates(skills: list[Skill], rows: dict, texts: list[str], flask: 
 
 
 LIFE_WALK_STEPS = 30  # (the Life levels life_walk_deaths solves over)
+# (MISSING6, U159; an UNDERCOUNT of Minions alive) KeywordPopups Reviving Minion (27643583; the same words on metabot.gg's glossary):
+# "Reviving Minions will rapidly heal if they have not taken damage for 8 seconds." Nothing read it: between two hits far apart a
+# Minion got only its regeneration back. How fast "rapidly" is stands in no file (checked: every stat id of 27643583 with minion and
+# regen / heal / recover, or not_taken / no_damage / recently; the wiki refused the read): 20% of its Life a second, what SQUIRE2 saw on
+# a real Squire's panel (UNVERIFIED that it is this heal; LOW). Only the boss's hits count as damage here: burning ground would hold it
+# up. Row MINION_NO_QUICK: without it. NOT here: Minion Pact's own drain (pact_uses_per_kill), a map's packs.
+REVIVING_CALM, REVIVING_HEAL = 8.0, 0.20
+MINION_NO_QUICK = "without the quick heal after 8 s without damage"
 
 
 @functools.lru_cache(maxsize=4096)
-def life_walk_deaths(life: float, shield: float, hits: tuple[tuple[float, float], ...], heal: float) -> float:
+def life_walk_deaths(life: float, shield: float, hits: tuple[tuple[float, float], ...], heal: float,
+                     calm: tuple[float, float] = (0.0, 0.0)) -> float:
     """(MECHB90) Deaths per boss use of a minion with `life` and `shield`: each use one of `hits` (chance, size; the rest of
     the chance no hit), `heal` Life regained before each (to full Life; the shield, hit first, isn't refilled). One over
-    the expected uses until it dies from full, solved over LIFE_WALK_STEPS levels of its pool (linear between them)."""
+    the expected uses until it dies from full, solved over LIFE_WALK_STEPS levels of its pool (linear between them).
+    `calm` (U159: REVIVING_CALM's note): (the uses since its last hit after which it heals fast, the Life it then gets a use)."""
     pool = life + shield
     if pool <= 0 or sum(p for p, d in hits if d > 0) <= 0:
         return 0.0
@@ -61511,9 +61538,25 @@ def life_walk_deaths(life: float, shield: float, hits: tuple[tuple[float, float]
         f = min(x - i, 1.0)
         row[i] -= p * (1 - f)
         row[i + 1] -= p * f
+    calm_from, quick = calm
+    stay = 1 - sum(p for p, d in hits if p > 0 and d > 0)
     for i in range(n):
         row, s = a[i], (i + 1) * step
         row[i] += 1.0
+        if quick > 0:  # (each level stands for "just hit": the uses until the next hit are played one by one)
+            quiet, waited = 1.0, 0
+            while quiet > 1e-9:
+                waited += 1
+                at = s if s >= life else min(life, s + waited * heal + max(waited - calm_from, 0.0) * quick)
+                worth = quiet / max(1 - stay, 1e-12) if at >= life - 1e-9 else quiet  # (full: it waits there for the next hit)
+                row[n] += worth
+                for p, d in hits:
+                    if p > 0 and 0 < d < at - 1e-9:
+                        add(row, at - d, worth * p)
+                if at >= life - 1e-9:
+                    break
+                quiet *= stay
+            continue
         row[n] = 1.0
         s = s if s >= life else min(life, s + heal)
         rest = 1.0
@@ -61632,7 +61675,7 @@ _SHIELD_NOW = [1.0, 0.0, 0.0]  # (the walk's state while one shielded call runs:
 
 
 def _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed, shield, minion=True,
-                    proximal=0.0):
+                    proximal=0.0, reviving=False):
     """minion_boss_kills with Bone Offering's shield on (BONE_OFFERING's note): hits x shield[1], hits over shield[2]
     absorbed once a shield[3] s. Returns (deaths a second, how, shields lost a second): (COV82, AUDIT67's MINOR) the
     losses are THIS walk's, handed back explicitly (cleared before it), so no later minion reads an earlier one's."""
@@ -61640,7 +61683,7 @@ def _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player
     _SHIELD_LOSSES[0] = 0.0
     try:
         rate, how = minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                      minion=minion, proximal=proximal)
+                                      minion=minion, proximal=proximal, reviving=reviving)
         return rate, how, _SHIELD_LOSSES[0]
     finally:
         _SHIELD_NOW[:] = [1.0, 0.0, 0.0]
@@ -62179,11 +62222,11 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                       slow: float = 1.0, catch: float | str | None = MINION_CATCH, player: float | None = None,
                       split: float = 0.5, routed: tuple[float, float] | None = None,
                       shield: tuple[float, float, float, float] | None = None, minion: bool = True,
-                      proximal: float = 0.0, on_rows=None) -> tuple[float, str]:
+                      proximal: float = 0.0, on_rows=None, reviving: bool = False) -> tuple[float, str]:
     """(one minion's deaths a second to the boss's hits, how) for minion skill `name` (see MINION_CATCH's note).
     `proximal` (MECHB115, PROXIMAL_MOD's note): metres beyond which the boss can't damage it (0: no such mod).
     `minion` (MECHB112, BOSS_MINION_PENALTY's note): the boss skills' damage against player minions applies (False for
-    a totem).
+    a totem). `reviving` (U159, REVIVING_CALM's note): it heals fast after 8 s without damage.
     `shield` (MECHB109, BONE_OFFERING_SHIELD's note): (the share of the fight it is shielded, the multiplier on its hit
     damage taken while shielded, the hit size in its Life above which the first hit a shield is absorbed, the seconds a
     shield lasts): the rate is the shielded and unshielded walks weighted by that share.
@@ -62202,16 +62245,16 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
     if shield is not None and pool > 0 and min(number(shield[0]), 1.0) > 0:  # (MECHB109: Bone Offering's shield)
         up = min(number(shield[0]), 1.0)
         plain, plain_how = minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                             minion=minion, proximal=proximal)
+                                             minion=minion, proximal=proximal, reviving=reviving)
         guarded, _, losses = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                     shield, minion, proximal)
+                                     shield, minion, proximal, reviving)
         after_how = ""
         if len(shield) > 4 and number(shield[2]) > 0:  # (COV81: BONE_OFFERING_AFTER_LOSS's note: the 1 s after a loss)
             seconds = number(shield[5]) if len(shield) > 5 else bone_offering_after_seconds()  # (RECHECK1: quality)
             window = min(1.0, max(losses, 0.0) * seconds)
             if window > 0:
                 lost, _, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                          (1.0, number(shield[4]), number(shield[2]), number(shield[3])), minion, proximal)
+                                          (1.0, number(shield[4]), number(shield[2]), number(shield[3])), minion, proximal, reviving)
                 guarded = (1 - window) * guarded + window * lost
             after_how = (f"; {losses:.3f} shields lost a second, each followed by {seconds:g} s of "
                          f"hits x{number(shield[4]):.2f} ({window:.1%} of its shielded time)")
@@ -62340,8 +62383,9 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         # (MECHB90: one minion's Life walked hit by hit, healed between; before: the one-hit kills plus the mean chip less
         # the regeneration over its pool, which counted overkill and never let a chipped minion die to a smaller hit)
         part = round(number(life) / pool, 3)
+        calm = (round(REVIVING_CALM / every, 3), round(REVIVING_HEAL * number(life) * every / pool, 3)) if reviving else (0.0, 0.0)
         rate = life_walk_deaths(part, round(1 - part, 3), tuple(sorted((round(p, 9), d) for d, p in walk.items())),
-                                round(max(number(regen), 0.0) * every / pool, 3)) / every
+                                round(max(number(regen), 0.0) * every / pool, 3), calm) / every
         if rate > best:
             best, best_lost = rate, lost_s
             best_how = (f"{name}: {pool:,.0f} Life + Energy Shield; of {preset}'s {len(rows)} damaging skills, a use that "
@@ -62350,6 +62394,8 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                         f"{chip / reach if reach else 0:,.0f} a reaching use; one use every {every:.2f} s x {reach_how}: "
                         f"{rate:.3f} deaths/s"
                         + (f" with {number(regen):,.0f} Life/s regained" if number(regen) > 0 else "")
+                        + (f", and {REVIVING_HEAL:.0%} of its Life a second once {REVIVING_CALM:g} s pass without a hit (the game's rule; "
+                           "the speed UNVERIFIED)" if reviving else "")
                         + routed_how + tangible_how
                         + ("" if len(presets) == 1 else " (the worst case: the real preset with the most deaths)"))
     if _SHIELD_NOW[1] > 0:  # (COV81: the shielded walk's losses, read by the caller for the 1 s after each)

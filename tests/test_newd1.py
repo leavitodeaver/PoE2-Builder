@@ -205,7 +205,9 @@ def test_intimidates_shockwaves_from_the_bosss_power_and_its_cooldown():
 
     most = int(live_stats.value("IntimidatePlayer", "insulting_cry_max_triggered_shockwaves_per_action", 5, 20))
     assert most == 5 or live_stats.since_1_0_1()  # (REL11: the live build's at gem level 20: 5 in 1.0.0, 7 from 1.0.1)
-    assert [intimidate.empowered(p) for p in (0, 9, 20, 49, 10 * most, 200)] == [0, 0, 2, 4, most, most]
+    # (MISSING6, U157: that is the most one attack sends, tests/test_missing6_waves.py; the Warcry Empowers one attack per 10 Power, up to 50)
+    assert intimidate.most_waves(20) == most
+    assert [intimidate.empowered(p) for p in (0, 9, 20, 49, 50, 200)] == [0, 0, 2, 4, 5, 5]
     build = _Build()
     build.ctx.gems["Boneshatter"]["skillTypes"] = ["Attack", "Melee"]
     build._groups[1] = {"index": 2, "gems": [{"name": "Intimidate"}]}

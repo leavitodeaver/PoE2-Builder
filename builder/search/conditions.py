@@ -25,6 +25,7 @@ from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import missing4  # (MISSING4: Pinned, Armour Breaker's 1.0 quality)
+from builder.search import strikes  # (MISSING6: melee skills that Hit several times in one use)
 from builder.search import r10_gem13  # (R10 GEM13: Meginord's Pride's Sundered Armour on Hit)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
@@ -17507,6 +17508,9 @@ class Conditions:
             uses = number(row.get("speed")) if row.get("triggered") else skill_use_rate(row, choices)[0]
             nova = "Nova" in ((every.get(name) or {}).get("skillTypes") or ())
             hits, how = side_hits_a_use(row, uses, cascades, nova, radius, name)
+            stabs, stabs_how = strikes.side_hits(self.build, index, name)  # (MISSING6: strikes.PARTS, a round behind)
+            if stabs > 1:
+                hits, how = hits * stabs, (how + "; " if how else "") + stabs_how
             # (MECHC85, GEM57's route; an UNDERCOUNT: one hit a use before) a side Lightning Conduit's bolts on the boss,
             # Assumptions.side_lightning_conduit's (a round behind): 1 + bolts x the share of its casts finding it Shocked
             bolts = (getattr(self.build, "conduit_side", None) or {}).get(index) if name == models.LIGHTNING_CONDUIT else None
@@ -21809,6 +21813,12 @@ class Conditions:
                                       # (MECH147, for MECHBB1's readers: the Poisoned box's own share, its fight mean
                                       # below as Ignited / Shocked)
                                       "Poisoned": _ailment_share("Poison")(stats)}
+        from builder.search import missing6
+
+        self.build.between_consumed = missing6.between_consumptions(  # (MISSING6, U156: what the other skills' damage finds)
+            self.build, stats, {"Shock": _ground_shocked(stats)[0],
+                                **{a: number(((stats.get("_ailment_ground") or {}).get(a) or (0.0,))[0]) for a in ("Ignite", "Bleed", "Poison")}},
+            consume_reapply)
         # (MECH117, for models.frozen_count_duration_mods, Blessing of the Moon) the boss's Freezes a second from the
         # build's buildup (the Frozen box's own rate: models.buildup_rate)
         self.build.freeze_rate = (models.buildup_rate(stats, "Freeze"), "the build's Freeze buildup on the boss")

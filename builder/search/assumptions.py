@@ -40,6 +40,7 @@ from builder.search import r10_mechb3
 from builder.search import live_stats  # (REL10: numbers read from the newest export, 1.0.1)
 from builder.search import missing4  # (MISSING4: what the last 113 audit rows hid)
 from builder.search import missing6  # (MISSING6: what pays when something else dies, on adds and maps)
+from builder.search import strikes  # (MISSING6: melee skills that Hit several times in one use)
 from builder.search import mechr1  # (MECHR1: 1.0 lines nothing read, UI14's sweep)
 from builder.search import persist_press  # (MECHR56: the pressable halves of Persistent gems)
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
@@ -3558,6 +3559,13 @@ def boss_kills(*args, **kwargs) -> tuple[float, str]:
     return answer
 
 
+def reviving_kills(*args, **kwargs) -> tuple[float, str]:
+    """(MISSING6, U159: models.REVIVING_CALM's note) boss_kills for a Reviving Minion, which heals fast after 8 s without damage."""
+    from builder import rules10
+
+    return boss_kills(*args, **({"reviving": True} if rules10.on() else {}), **kwargs)
+
+
 def wolf_deaths(build: Build, found: list[models.Skill], rows: dict, boss: str | None) -> tuple[float, str] | None:
     """(MECHR61, models.WOLF_FIELD's note) (one of Pounce's wolves' deaths a second to the boss's hits, how), read as
     minion_boss_kill_rates reads a Reviving minion (its useRates row, THE USER's 'aims at you, areas catch') without the
@@ -3621,6 +3629,8 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     # (MECHB94, MECHB93's measurement) each copy (skill, socket group) by its own row: same-named copies (PoB's shared
     # Companion / Spectre name) each with their own Life, defences, melee / ranged stance and regeneration (before, the
     # first copy's for all: a56658fa's seven Crag Leapers at 8,552 Life and RANGED for 7,331-46,400, six MELEE)
+    from builder import rules10 as rules10_quick
+
     build.bone_explosions = []  # (R10 MODEL20: each shielded copy's explosions, models.bone_offering_explosion_model)
     build.minion_places = []  # (PARSE13: each copy's count, Life and stance, parse13_lines.watcher_explosion)
     copies = list(dict.fromkeys((s.name, s.group) for s in found if s.summon and s.summon.get("persistent")
@@ -3685,7 +3695,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         if ethereal:  # (MECHB115: Proximal Tangibility on this tamed beast, the headline and every row but its own)
             rk["proximal"] = models.PROXIMAL_METRES
         segs, guard_how = guards.get(copy, ([], ""))
-        kill_with_guard = guarded_kills(boss_kills, segs)  # (MECHB111: your Guard on it, in the headline and every row)
+        kill_with_guard = guarded_kills(reviving_kills, segs)  # (MECHB111: your Guard on it, in the headline and every row)
         iced, iced_how = ices.get(copy, (0.0, ""))
         kill_with_guard = iced_kills(kill_with_guard, iced)  # (MECHB112: Ice Armour, the headline and every row)
         models._SHIELD_EXPLODED[0] = 0.0
@@ -3735,9 +3745,11 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             at[models.MINION_NO_PROXIMAL] = kill_with_guard(*args, player=player, split=split,
                                                             **{k: v for k, v in rk.items() if k != "proximal"})[0]
         if segs:
-            at[models.MINION_NO_GUARD] = iced_kills(boss_kills, iced)(*args, player=player, split=split, **rk)[0]
+            at[models.MINION_NO_GUARD] = iced_kills(reviving_kills, iced)(*args, player=player, split=split, **rk)[0]
         if iced > 0:
-            at[models.MINION_NO_ICE] = guarded_kills(boss_kills, segs)(*args, player=player, split=split, **rk)[0]
+            at[models.MINION_NO_ICE] = guarded_kills(reviving_kills, segs)(*args, player=player, split=split, **rk)[0]
+        if rules10_quick.on():  # (MISSING6, U159)
+            at[models.MINION_NO_QUICK] = iced_kills(guarded_kills(boss_kills, segs), iced)(*args, player=player, split=split, **rk)[0]
         if font > 0:
             at[models.MINION_NO_FONT] = kill_with_guard(*args[:2], regens[copy] + heal, *args[3:], player=player,
                                                         split=split, **rk)[0]
@@ -4153,7 +4165,7 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     def deaths(copy: tuple, heal: float) -> float:
         row = copy_row(rows, copy)
         place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
-        return boss_kills(row.get("minionDefence") or {}, lives[copy], regens[copy] + heal, place, copy[0],
+        return reviving_kills(row.get("minionDefence") or {}, lives[copy], regens[copy] + heal, place, copy[0],
                                         boss, slow, player=player, split=split)[0]
     reviving = [s for s in found if (s.name, s.group) in wanted]
     alive = 1.0
@@ -14032,6 +14044,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + merge_mods, hand_notes + merge_notes
         from builder.search import parse5_lines  # (PARSE5: Divine Strikes on your Fully Broken Armour; minion Freeze)
 
+        build.divine_splash = 0.0  # (MISSING6, U166: the share of the time your Strikes have Divine Strikes' Splash)
         if any(p.match(t.strip()) for t in texts for p in (parse5_lines.DIVINE_ARMOUR, parse5_lines.SELF_BREAK,
                                                             parse5_lines.TAKEN_BREAK)):
             from builder.search import boss_hits
@@ -14052,6 +14065,9 @@ class Assumptions:
             p5_share, p5_how = parse5_lines.own_break(
                 texts, number(p5_read.get("Armour")), p5_dealt, boss_hits.gain_hits(p5_seen)[0] * p5_kind_share,
                 p5_kind_size)
+            if (any(parse5_lines.DIVINE_ARMOUR.match(t.strip()) for t in texts)
+                    and not any(parse5_lines.NO_BREAK.match(t.strip()) for t in texts)):
+                build.divine_splash = p5_share
             p5_mods, p5_notes = parse5_lines.divine_strikes_model(
                 texts, main.name if main is not None else None,
                 main is not None and is_strike(build.ctx, main.name) and ("Attack" in p5_types or main.attack),
@@ -15157,6 +15173,11 @@ class Assumptions:
             # hit_cut. Only the tagged mods: the untagged ones are damage, not hits (Bonestorm's moved-explosion rescale,
             # Stampede's per-set counts: Stampede's own tagging not decided here, named)
             hit_cut(build, [m for m in slam_mods if models.HIT_CUT_PER_USE in m], main.name)
+        if main is not None and group and main.name in (strikes.WHIRLING, strikes.SHADOW_ASSAULT):  # (MISSING6, U158: every Hit)
+            whirl_mods, whirl_notes = strikes.lines(main.name, main.stat_set, build.call(
+                "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                without=models.clean_rows(strikes.ENTRY))["sets"], strikes.main_dual(build, main.name, group), forbidden=forbidden)
+            hand_mods, hand_notes = hand_mods + whirl_mods, hand_notes + whirl_notes
         if main is not None and group and main.name == "Fangs of Agnar":  # (R10 GEMR4: its Slam, Swings and crystals)
             from builder.search import bosses as gemr4_bosses, r10_gemr1 as gemr4_fa
             gemr4_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
@@ -15284,7 +15305,7 @@ class Assumptions:
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
                 "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window),
-                path=mr7dp_path)
+                path=mr7dp_path, dual=strikes.main_dual(build, main.name, group))
             hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
         if main is not None and group and main.name in mechr1.CHARGED_SETS and rules10.on():
             # (MECHR14, the manager 01:47 row 1: a charged Blades set needs the build's own Chaining Lightning beams)
@@ -16088,6 +16109,9 @@ class Assumptions:
                                                              aftershock=slam_hits, stay=det_stay, lodged=det_lodged,
                                                              per_use=det_per_use, cloud=det_cloud, det_more=sb_more)
             hand_mods, hand_notes = hand_mods + det_mods, hand_notes + det_notes
+            for det_note in det_notes:  # (MISSING6: Rapid Assault's six stabs, for what counts its Hits)
+                hand_mods = hand_mods + strikes.spread(main.name, number(det_note.pop("strikes", 0.0)),
+                                                       number(stats.get("Speed")))
             det_split = (models.detonated_share(main.name, number(stats.get("Speed")), det_rate, det_limit, det_seconds,
                                                 det_per_use)
                          if det_share is None
@@ -16258,8 +16282,13 @@ class Assumptions:
                 pa_share, pa_how = mechr1.explosion_share(
                     main.name, plan.box, conditions_mod.charges_reaching(build, "Frenzy", main.name)[0],
                     number(models.at_main_share(with_main_share(build, stats, main), per_use=False).get("Speed")), pa_how)
+            # (MISSING6: Bloodied Blade's two Strikes a use, three with two swords)
+            pa_dual = strikes.main_dual(build, main.name, group)
+            pa_hits = strikes.count(main.name, models.PARRIED_SETS[main.name][0], pa_dual)
             pa_mods, pa_notes = models.shock_set_model(main, main.stat_set, sets, pa_share, pa_how, forbidden,
-                                                       previous=self.mods)
+                                                       previous=self.mods, hits=pa_hits)
+            if pa_hits > 1 and pa_notes and main.stat_set == models.PARRIED_SETS[main.name][0]:
+                hand_mods = hand_mods + strikes.spread(main.name, pa_hits, number(stats.get("Speed")), pa_dual)
             consume_gains.update(conditions_mod.consume_gain(build, main.name, plan.box, "of its hits Consume the Parried Debuff"))
             hand_mods, hand_notes = hand_mods + pa_mods, hand_notes + pa_notes
         riposte_on = bool(group) and any(g["name"] == FRENZIED_RIPOSTE and g.get("enabled", True)
@@ -16365,7 +16394,8 @@ class Assumptions:
                     spc_x = next(iter(build.call("useRates", indices=[spc_i], actives=[spc_at],
                                                  statSets=[spc_labels.index(spc_extra) + 1])["rates"]), None) or {}
                     spc_speed = number(spc_x.get("speed"))
-                    spc_hit = number(spc_x.get("totalDPS") or spc_x.get("TotalDPS")) / spc_speed if spc_speed > 0 else 0.0
+                    spc_hit = (number(spc_x.get("totalDPS") or spc_x.get("TotalDPS")) / spc_speed / strikes.held(self.mods, spc_name)
+                               if spc_speed > 0 else 0.0)  # (MISSING6: the two Strikes' line isn't the Explosion's)
                     # the takes read the consumer's ASKED uses (skill_use_rate, as side_parried_consumes): the headline
                     # counts the explosions at the presses the player-time ledger GRANTS (its press scale x PoB's speed x
                     # hit chance), the ledger's pay records them at the asked uses (as press_add would, which keeps a 0
@@ -16414,7 +16444,8 @@ class Assumptions:
                             "useRates", indices=[mr67fz_g["index"]], actives=[mr67fz_at],
                             statSets=[mr67fz_labels.index(mr67fz_x) + 1])["rates"]), None) or {}
                         mr67fz_v = number(mr67fz_row.get("speed"))
-                        mr67fz_hits[mr67fz_x] = number(mr67fz_row.get("totalDPS")) / mr67fz_v if mr67fz_v > 0 else 0.0
+                        mr67fz_hits[mr67fz_x] = (number(mr67fz_row.get("totalDPS")) / mr67fz_v / strikes.held(self.mods, mr67fz_n)
+                                                 if mr67fz_v > 0 else 0.0)  # (MISSING6: the two Strikes' line isn't its)
                 mr67fz_boom = mr67fz_boomed.get((mr67fz_g["index"], mr67fz_n), 0.0) / mr67fz_got if mr67fz_got > 0 else 0.0
                 mr67fz_each, mr67fz_text = mechr1.side_frenzy_use(
                     mr67fz_n, mr67fz_labels[mr67fz_set - 1] if isinstance(mr67fz_set, int) and 0 < mr67fz_set <= len(mr67fz_labels)
@@ -16704,6 +16735,8 @@ class Assumptions:
                                                                    steer=number(mix.get("set_damage")) or 1.0)
                 hand_mods, hand_notes = hand_mods + sa_mods, hand_notes + sa_notes
         side_mods, side_notes = self.multi_set_side(main)  # (MECH-B, MECHB16: Rolling Slam in a Full DPS group)
+        hand_mods, hand_notes = hand_mods + side_mods, hand_notes + side_notes
+        side_mods, side_notes = strikes.side(self, main, forbidden)  # (MISSING6: every Hit of a side skill's use)
         hand_mods, hand_notes = hand_mods + side_mods, hand_notes + side_notes
         cap_mods, cap_notes = self.main_cap(group, name)  # (MECH-B: the press hook on the main skill, MECHB5)
         hand_mods, hand_notes = hand_mods + cap_mods, hand_notes + cap_notes
@@ -17992,6 +18025,10 @@ class Assumptions:
                     paused=bool(mr41_mods))
                 ambush_mods = ambush_mods + mr37t_mods + mr41_mods
                 ambush_notes = ambush_notes + mr37t_notes + mr41_notes
+                m6_mods, m6_notes = missing6.catalytic_trigger(  # (MISSING6, U118: Cooldown uses from kills)
+                    build, main, mr1_texts, stats, mr37t_rate,
+                    math.prod(1 + number(m.get("value")) / 100 for m in mr37t_mods), forbidden)
+                ambush_mods, ambush_notes = ambush_mods + m6_mods, ambush_notes + m6_notes
             mr1_tail = float(mr1_hit.get("tailwind") or 0) * float(mr1_hit.get("entries") or 0)
             if mr1_tail > 0:
                 tw_old = next((models.number(n.get("value")) for n in hand_notes
@@ -18436,13 +18473,21 @@ class Assumptions:
                 build.cond_chains = models.number(build.cond_chains) + m6_chains
             else:
                 m6_after = []
+            m6_chains, m6_splash = missing6.splash_on_packs(  # (U166: a Strike's Splash on those round its target)
+                build, main, [e["text"] for e in source_lines],
+                models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden)
+            build.cond_chains, m6_after = models.number(build.cond_chains) + m6_chains, m6_after + m6_splash
             m6_chains, m6_shades = missing6.shades_on_packs(  # (U154: dodge-roll Shades the pack blows up)
                 build, main, models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden)
             build.cond_chains, m6_after = models.number(build.cond_chains) + m6_chains, m6_after + m6_shades
             m6_chains, m6_sprint = missing6.sprint_on_packs(  # (U153: Queen's Procession and Gloomform through the pack)
                 build, main, models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden,
-                sum(models.number(n.get(m6_objective.CLEAR_ADDED_NOTE)) for n in m6_shades))
+                sum(models.number(n.get(m6_objective.CLEAR_ADDED_NOTE)) for n in (*m6_splash, *m6_shades)))
             build.cond_chains, m6_after = models.number(build.cond_chains) + m6_chains, m6_after + m6_sprint
+            m6_chains, m6_waves = missing6.waves_on_packs(  # (U157: Intimidate's Shockwaves, one from each monster hit)
+                build, main, models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden,
+                sum(models.number(n.get(m6_objective.CLEAR_ADDED_NOTE)) for n in (*m6_splash, *m6_shades, *m6_sprint)))
+            build.cond_chains, m6_after = models.number(build.cond_chains) + m6_chains, m6_after + m6_waves
             m6_chains, m6_map_notes = missing6.on_packs(
                 build, main, [e["text"] for e in source_lines], {s.name for s in found},
                 models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden, is_lines)

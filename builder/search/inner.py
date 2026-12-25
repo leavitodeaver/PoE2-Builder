@@ -8272,7 +8272,9 @@ def _part_time(search: Any) -> dict[str, tuple[float, dict]]:
         if up > 0:
             out[f"{LEDGER_VAR}{name}"] = (up, {"label": f"{name} (a ledger condition, counted at its share)",
                                                "value": True, "off": False, "in_stats": True})
-    return out
+    from builder.search import missing6
+
+    return missing6.weighed_between(getattr(search, "build", None), out)  # (MISSING6, U156: Consumed ailments, between the hits)
 
 
 def _uptime_floor_rows(search: Any, var: str, up: float, on_stats: dict, off_stats: dict,

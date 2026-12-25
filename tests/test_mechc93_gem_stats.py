@@ -119,7 +119,7 @@ BATCH3 = [
     ("shapeshift_ignore_form_check", "SupportFeralInvocationPlayer", "gem-stat-mechc93-no-weapon-or-form-check"),
     ("skill_can_flicker", "Killing Palm", "gem-stat-mechc93-extra-targets-lone-boss"),
     ("blood_tendrils_beam_count", "Exsanguinate", "gem-stat-mechc93-extra-targets-lone-boss"),
-    ("transfer_hexes_to_X_nearby_enemies_on_kill", "Hex Bloom", "gem-stat-mechc93-extra-targets-lone-boss"),
+    ("transfer_hexes_to_X_nearby_enemies_on_kill", "Hex Bloom", "model-missing6-curses-on-packs"),  # (MISSING6, U134)
     ("wall_maximum_length", "Shield Wall", "model-read-mechc93-shield-wall-length"),
     ("wall_maximum_length_+%", "Ahn's Citadel", "model-read-mechc93-shield-wall-length"),
     ("wall_maximum_length", "Flame Wall", "gem-stat-mechc93-flame-wall-length"),
