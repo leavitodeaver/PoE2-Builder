@@ -16,7 +16,10 @@ def checklist(result: dict) -> list[dict]:
     for a in assumptions:
         items.append({
             "kind": "assumption", "title": f"{a['label']} *",
-            "why": f"Assumed {_number(a['value'])} ({a['basis']}); PoB doesn't model it. Confidence: {a['confidence']}.",
+            # (SQUIRE2, 25 Dec) a row that only says what an item gives (affinity.py, wildwood10.py) carries no basis or
+            # confidence: the KeyError took the whole result down to the cut-short one (real run POE2T38419)
+            "why": f"Assumed {_number(a['value'])}" + (f" ({a['basis']})" if a.get("basis") else "")
+                   + "; PoB doesn't model it." + (f" Confidence: {a['confidence']}." if a.get("confidence") else ""),
             "how": (a["play"] + " " if a.get("play") else "")
                    + "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than "
                    "assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption.",
