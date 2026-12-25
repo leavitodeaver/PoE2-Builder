@@ -779,6 +779,7 @@ class Run:
                           "currency unpriced)")
         self.notes += [f"Prices: {warning}." for warning in getattr(prices, "warnings", None) or []]
         self.notes += afford.required_notes(self.ctx)  # (ITEMS30, D45: said before the search, not only in its Budget row)
+        self.notes += afford.unlisted_notes(self.ctx)  # (MISSING10: a support nobody lists in the league)
         extra = getattr(self.request, "extra_passive_points", 0)  # (SEARCH38, R54-7; the manager's ruling 28 Nov: default 1)
         if extra:
             self.notes.append("+1 passive point from the Martyr of the First Edict (free once your league has a Martyr; "

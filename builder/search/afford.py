@@ -86,6 +86,15 @@ def screen_note(skills: dict[str, str]) -> str:
             "unique to have it tried (and mark it as owned if you have it).")
 
 
+def unlisted_notes(ctx: Any) -> list[str]:
+    """(MISSING10) Said at the start: the supports the user asks for that nobody lists in the league (they stay in the build)."""
+    from builder.search.context import unlisted
+    from builder.search.missing9 import wanted
+
+    return [f"You ask for {name}: {why}. It stays in the build, but you may have no way to get one."
+            for name, why in sorted(unlisted(wanted(ctx)["gems"]).items()) if not ctx.owned_counts["gems"][name]]
+
+
 def required_notes(ctx: Any) -> list[str]:
     """Said at the start: what the user requires that the budget can't pay for, or that has no price (it stays either way)."""
     if ctx.ssf or math.isinf(ctx.budget):

@@ -227,6 +227,34 @@ GONE_GEMS_10: dict[str, str] = {
 # list; anything else needing it (renames10, ITEMS) reads this one.
 DELETED_GEMS_10 = frozenset(name for name, why in GONE_GEMS_10.items() if why.startswith("deleted"))
 
+# (MISSING10, MISSING_LIST U163 / U130; the manager's decision, 25 Dec 2026; an OVERCOUNT: the search built on gems nobody can get)
+# Supports the 1.0 files hold that no uncut gem cuts into (27643583: SkillGems.CraftingTypes [], not lineage, no recipe in
+# live.json's sources; "live (inferred)" there from their weight alone, as Ballistics above) AND that nobody lists in the league.
+# Not "gone": an unknown source may exist (UNVERIFIED), so one that THE USER's request names, owns or imports works as before, and
+# the result says nobody offers it (afford.unlisted_notes, the shopping list). Those with listings, and those not asked about yet,
+# stay on offer. RECHECK when listings appear. The counts: the manager's trade batches, Conquerors of Wraeclast, any status, by name
+# (scratch/manager/research/supports_listed_25dec.json). The second batch had no ordinary support in it; its search is the first's,
+# which found thousands of two. Not asked, so on offer (UNVERIFIED): Tumult, and eight names the trade site's item list lacks, as the
+# manager read it: Prolonged Duration III, Frozen Vortex, Overabundance III, Soulbreaker, Aftershock III, Adhesive Grenades III,
+# Hoarfrost, Undermine. Seven of the 25 were never offered: Path of Building marks them legacy (Bloodlust, Infernal Legion III, Shock
+# Conduction II, Murderous Intent, Lasting Ground, Commandment, Overextend); listed for the words a build that holds one gets.
+NOBODY_OFFERS = "nobody offers it in the league"
+_UNLISTED = NOBODY_OFFERS + (" (0 listings in Conquerors of Wraeclast on {}, any status; {} found Rapid Attacks I 8,523 and Magnified "
+                             "Area II 6,938), and no uncut gem cuts into it (the 1.0.1 game files)")
+UNLISTED_10: dict[str, str] = {
+    **{name: _UNLISTED.format("25 Dec 2026 07:00", "the same batch") for name in ("Dazzle", "Desperation", "Excoriate")},
+    **{name: _UNLISTED.format("25 Dec 2026 08:05 to 08:15", "the same search at 07:00") for name in (
+        "Bloodlust", "Infernal Legion III", "Unbreakable", "Shock Conduction II", "Devastate", "Energy Barrier", "Premeditation",
+        "Murderous Intent", "Hinder", "Dazing Cry", "Font of Rage", "Lasting Ground", "Ricochet III", "Leverage", "Potential", "Commandment",
+        "Flow", "Tremors", "Rally", "Overextend", "Rime", "First Blood", "Volatile Power", "See Red", "Outmaneuver")},
+}
+
+
+def unlisted(names=None) -> dict[str, str]:
+    """{support: why} of UNLISTED_10 under the 1.0 rules, those in `names` where given."""
+    return {n: why for n, why in UNLISTED_10.items() if names is None or n in names} if _rules10_on() else {}
+
+
 # (R10 GEM77; AUDIT65 A65-96) 1.0.0 line 1243: "Eternal Flame III: Has been renamed to Inferno, and no longer shares the
 # same Support gem category as Eternal Flame" (poe2db's Eternal Flame I page, 1.0.0 row: the same). Under rules10.on()
 # its gem's families are its own, so the search's one-a-family check (gems.Gems.families) lets it sit beside Eternal
@@ -243,7 +271,7 @@ def _rules10_on() -> bool:
 def gone_gems() -> dict[str, str]:
     """The gems the search never offers: GONE_GEMS, plus GONE_GEMS_10 under the 1.0 rules (rules10.on(), the default;
     POE2_RULES=0.5 keeps 0.5's list), plus (PBEXPORT1) the gems a 1.0 PoB data overlay's stubs add that our game data
-    doesn't mark live (builder/pob/data10.stub_gems_not_live)."""
+    doesn't mark live (builder/pob/data10.stub_gems_not_live), plus (MISSING10) the supports nobody lists (UNLISTED_10)."""
     from builder import rules10
 
     if not rules10.on():
@@ -252,7 +280,7 @@ def gone_gems() -> dict[str, str]:
     from builder.pob import data10
 
     gone = {k: v for k, v in GONE_GEMS.items() if k not in BACK_IN_1_0}
-    return {**gone, **GONE_GEMS_10, **data10.stub_gems_not_live()}
+    return {**gone, **GONE_GEMS_10, **UNLISTED_10, **data10.stub_gems_not_live()}
 
 
 # (GAP6, RECHECK6; an UNDERCOUNT under the 1.0 rules with PoB's 0.5 data) Two of 0.5's drop-disabled supports return in

@@ -224,6 +224,7 @@ def options() -> dict:
         leagues = [league["id"] for league in prices.leagues()]
     except OSError:
         leagues = []
+    from builder.search.context import unlisted
     league_warnings = prices.league_warnings(default_league, (prices.cache_dir / default_league / "exchange").exists())
     return {
         "data": data.manifest,
@@ -260,6 +261,8 @@ def options() -> dict:
         # (UI2, additive) names in `lists` a new character in the league can't get, each with why: the form's pickers
         # leave them out (THE USER: league-obtainable only); a saved request that names one still shows it
         "unobtainable": unobtainable_names(shown),
+        # (MISSING10, additive) supports nobody lists in the league: the search picks none by itself, the form marks them
+        "unlisted": {"supports": sorted(unlisted())},
         # (UI2, additive) support sockets per skill gem (the search's SUPPORT_SLOTS), for the skill cards' empty slots
         "support_slots": SUPPORT_SLOTS,
         # (UI2, additive) each unique's item class, so the weapon field lists weapons only
@@ -371,9 +374,10 @@ def granted_skill_names(game) -> set[str]:
 def unobtainable_names(game=None) -> dict[str, dict[str, str]]:
     """The gems and uniques no character in the league can get (builder/search/context: PoB's legacy gems bar
     LIVE_LEGACY, gone_gems(), gone_unique()), by list, with the reason."""
-    from builder.search.context import LIVE_LEGACY, gone_gems, gone_unique
+    from builder.search.context import LIVE_LEGACY, gone_gems, gone_unique, unlisted
 
-    gone = gone_gems()
+    nobody = unlisted()  # (MISSING10: nobody lists these in the league; the form still offers them, marked: options' "unlisted")
+    gone = {name: why for name, why in gone_gems().items() if name not in nobody}
     out: dict[str, dict[str, str]] = {"skills": {}, "supports": {}, "uniques": {}}
     offered: set[str] = set()
     granted = granted_skill_names(game or data)  # (THE USER 14 Dec: every item-granted skill must be selectable)

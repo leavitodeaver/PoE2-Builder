@@ -59,3 +59,21 @@ def test_the_form_and_the_shopping_list_say_what_a_dear_required_item_costs(driv
     rows = said["LIST"].split(" || ")
     assert any(BOW in r and "on top: 9.2" in r for r in rows), rows  # (the list rounds its prices)
     assert rows[-1].startswith("On top") and "9.2 divine" in rows[-1] and "already yours" in rows[-1], rows
+
+
+def test_the_form_and_the_shopping_list_mark_a_support_nobody_offers(drive):  # noqa: F811
+    from builder.report.shopping import shopping_list
+
+    shop = shopping_list({"request": {}, "gear": {}, "groups": [{"gems": [{"name": "Boneshatter"}, {"name": "Dazzle", "support": True}]}]},
+                         game_data(), {}, {})
+    said = drive([
+        {"eval": "'NOTES ' + JSON.stringify(Object.fromEntries(pickerItems('supports').filter((x) => "
+                 "['Dazzle', 'Rime', 'Rapid Attacks I', 'Tumult', 'Bloodlust'].includes(x.name)).map((x) => [x.name, x.note || ''])))"},
+        {"eval": f"(() => {{ const s = shoppingSection({json.dumps(shop)}); s.id = 'm10-shop'; document.querySelector('main').prepend(s); "
+                 "return 'LIST ' + [...s.querySelectorAll('tbody tr')].map((r) => r.innerText.replace(/\\s+/g, ' ')).join(' || '); })()"},
+        *shot("unlisted.png", "#m10-shop"),
+    ])
+    mark = "nobody offers it in the league"
+    assert json.loads(said["NOTES"]) == {"Dazzle": mark, "Rime": mark, "Rapid Attacks I": "", "Tumult": ""}, said  # (Bloodlust: a legacy gem)
+    (row,) = [r for r in said["LIST"].split(" || ") if "Dazzle" in r]
+    assert mark in row and "0 listings" in row and "\u2013" in row, row  # (no price)

@@ -23,7 +23,7 @@ from builder import clock, preview, rules10
 from builder.pob.engine import PobError
 from builder.search import minion_counts  # (SEARCHB46 row 4)
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
-from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, gem_group_limit, gem_of
+from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, UNLISTED_10, gem_group_limit, gem_of, unlisted
 from builder.search.objective import main_dps
 from builder.search.state import EPSILON, SETTLE_NOISE, Build, snapshot_takebacks, takeback_snapshot
 from builder.search.tree import GRANTED_METAS
@@ -995,7 +995,7 @@ class Gems:
     # Helpers ---------------------------------------------------------------------------------
 
     def families(self, name: str) -> set[str]:
-        gem = self.ctx.gems.get(name) or {}
+        gem = self.ctx.gems.get(name) or (self.ctx.any_gems.get(name) if name in UNLISTED_10 else None) or {}
         return set(gem.get("families") or [])
 
     def family_clashes(self, group: dict) -> list[tuple[str, str, str]]:
@@ -1208,6 +1208,18 @@ class Gems:
         used = used | (pins.banned_in(self.ctx, group) if group is not None else set())
         return [n for n in names if self.ctx.allowed_gem(n) and n not in used and self.ctx.gem_price(n) is not None]
 
+    def named_unlisted(self, group_index: int, groups: list[dict], named) -> set[str]:
+        """(MISSING10) The supports of `named` (the request's own) that nobody lists in the league (context.UNLISTED_10) and that can
+        go in this group: `candidates` offers none of them, a request that names one still gets it."""
+        named = set(unlisted(named)) - set(self.ctx.compiled.filters.forbidden_gems)
+        if not named:
+            return set()
+        from builder.search import pins
+
+        group = next((g for g in groups if g["index"] == group_index), None)
+        out = self.used_supports(groups, group_index) | (pins.banned_in(self.ctx, group) if group is not None else set())
+        return named & set(self.build.call("supportCandidates", group=group_index)["names"]) - out
+
     def add_required_supports(self) -> list[str]:
         """Put required supports into the main group. Returns those that can't support it."""
         if not self.required_supports:
@@ -1217,6 +1229,8 @@ class Gems:
             return sorted(self.required_supports)
         names = [g["name"] for g in group["gems"]]
         compatible = set(self.candidates(group["index"], self.build.groups()))
+        if unlisted(self.required_supports):
+            compatible |= self.named_unlisted(group["index"], self.build.groups(), self.required_supports)
         missing = []
         for name in sorted(self.required_supports):
             if name in names:

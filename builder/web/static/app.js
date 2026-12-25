@@ -146,12 +146,14 @@ function pickerItems(key) {
   if (key === "mechanics" && options.mechanics_catalog) return mechanicItems();
   const gone = options.unobtainable?.[key] || {};
   const preview = new Set((options.preview_lists || {})[key] || []);
+  const unlisted = new Set(options.unlisted?.[key] || []); // (MISSING10) nobody lists it in the league: yours to ask for, marked
   // (UI3) passives: only those the chosen class and ascendancies can take (live.js passiveFilter: ascendancy nodes of
   // the allowed ascendancies, class versions of that class)
   const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : key === "uniques" ? uniqueFits() : null;
   return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
     .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" }
-      : key === "skills" && options.skill_parts?.[name] && !BASE_LISTS.skills?.has(name) ? { name, note: partNote(name) } : { name }))
+      : key === "skills" && options.skill_parts?.[name] && !BASE_LISTS.skills?.has(name) ? { name, note: partNote(name) }
+        : unlisted.has(name) ? { name, note: "nobody offers it in the league" } : { name }))
     .map((item) => (key === "passives" && globalThis.passiveSearchText ? { ...item, search: passiveSearchText(item.name) }
       : searchText[key]?.[item.name] ? { ...item, search: searchText[key][item.name] } : item));
 }

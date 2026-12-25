@@ -344,6 +344,7 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
     # search priced an owned augment at 0 for the owned copies only (RuneCatalog.price), the market price for the rest,
     # inside each item's price; the list nets each rune out at that per-copy price and shows the first copies as owned
     from builder.search import missing9  # (O10: what is dearer than the whole budget counts as owned too)
+    from builder.search.context import NOBODY_OFFERS, unlisted
 
     dearer = {row["name"]: row for row in (result.get("beyond_budget") or {}).get("items") or []}
     owned_augments = missing9.owned_of(result, "augments")
@@ -475,7 +476,7 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
         else:
             entry["note"] = "a white base: any copy from drops or a vendor works"
         items.append(entry)
-    gems = []
+    gems, nobody = [], unlisted()
     copies = Counter(gem["name"] for group in result.get("groups") or [] for gem in group.get("gems") or []
                      if gem.get("support"))
     for group in result.get("groups") or []:
@@ -492,9 +493,15 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
                 if gem["name"] in dearer:  # (MISSING9 O10)
                     entry["on_top"] = round(price * dearer[gem["name"]]["copies"], 4)
                 gems.append(entry)
+            elif gem.get("support") and price is None and gem["name"] in nobody and all(g["name"] != gem["name"] for g in gems):
+                # (MISSING10) named by the request or worn by an imported build: the search itself offers none of these
+                mine = owned_gems[gem["name"]] >= copies[gem["name"]]
+                gems.append({"slot": "Gem", "kind": "gem", "name": gem["name"], "price": 0.0 if mine else None, "owned": mine, "runes": [],
+                             "affixes": [], "confidence": "owned" if mine else NOBODY_OFFERS,
+                             **({} if mine else {"note": f"{nobody[gem['name']]}: you may have no way to get one"})})
     total = sum((i["price"] or 0.0) + sum(r["price"] or 0.0 for r in i["runes"])
                 + sum(a["price"] or 0.0 for a in i.get("anoints") or []) for i in items)
-    total += sum(g["price"] for g in gems)
+    total += sum(g["price"] or 0.0 for g in gems)
     return {"league": prices.get("league"), "items": items + gems, "total": round(total, 4),
             "budget": budget.get("divines"), "ssf": bool(budget.get("ssf")),
             **({"on_top": result["beyond_budget"]} if dearer else {}),  # (MISSING9 O10: beside the total, not in it)
