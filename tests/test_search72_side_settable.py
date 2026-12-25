@@ -52,7 +52,7 @@ def test_the_real_data_knows_no_gem_on_kill_monster_explosion():
 
 def test_a_pob_error_ends_that_groups_fill_only(monkeypatch):
     state = {"groups": [group(2, "Despair"), group(3, "Withering Presence")], "restored": 0}
-    build = SimpleNamespace(groups=lambda: state["groups"], snapshot=lambda: "snap",
+    build = SimpleNamespace(groups=lambda: state["groups"], score=1.0, snapshot=lambda: "snap",
                             restore=lambda snap: state.__setitem__("restored", state["restored"] + 1))
     filled = []
 
