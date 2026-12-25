@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from builder import rules10
+from builder import ROOT, rules10
 from builder.search import assumptions, conditions, live_stats, models
 
 BITE = "Freezes targets with Opening Blows"
@@ -48,6 +48,22 @@ def test_snap_reads_the_boss_frozen_for_one_hit_beside_a_frostfire_main_skill(mo
     whole, three = (models.immobilised_share(s, "Freeze")[0] for s in (fire, other))
     assert 0 < whole < three  # (AUDIT112's figures at these hits: 3.1% against 9.3%)
     assert whole == pytest.approx(0.031, abs=0.002) and three == pytest.approx(0.093, abs=0.004)
+
+
+# --- U200: flat damage on Spectres and tamed beasts (1.0.0) --------------------------------------------------------------
+def test_the_bridge_gives_spectres_and_tamed_beasts_their_flat_damage():
+    text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert "function bridge.addedDamage10(activeSkill)" in text and "\t\tbridge.addedDamage10(activeSkill)" in text
+    pob = ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "Modules" / "CalcActiveSkill.lua"
+    if pob.is_file():  # (PoB still leaves the two out: with a line of its own they would have it twice)
+        line = next(x for x in pob.read_text(encoding="utf-8").splitlines() if '"AddedDamage", "MORE"' in x)
+        assert 'skillNameList = { "Spectre", "Companion" }' in line and "neg = true" in line
+    data = ROOT / "data" / "pob-data-1_0" / "game-27643583" / "Data" / "Spectres.lua"
+    if data.is_file():  # (the patch notes' own two examples: +100% and +363%)
+        rows = data.read_text(encoding="utf-8")
+        for name, damage in (("Quadrilla", "2"), ("Mighty Silverfist", "4.63")):
+            at = rows.index(f'name = "{name}",')
+            assert f"\tdamage = {damage}," in rows[at:at + 1500], name
 
 
 # --- U121: Glacial Bolt's crystals explode 50% wider when a Freeze consumer shatters them --------------------------------

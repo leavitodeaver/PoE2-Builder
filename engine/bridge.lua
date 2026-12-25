@@ -8331,9 +8331,13 @@ end
 -- 2 x gem level: gem 10 -> 1.35 = 26% less, gem 20 -> 2.26 = 56% less, gem 30 -> 3.51 = 72% less; the note's 25 / 55
 -- / 70). So under the 1.0 rules the ratio multiplies only the minion's own base Physical Attack Damage (its default
 -- weapon: weaponData1's PhysicalMin / Max), not spells, not flat added damage; the 1.25 stays on all its damage (PoB's
--- "server side mod added in 0.3": best judgment, MEDIUM, RE-CHECK at 1.0). Line 876 (high-power minions' flat added
--- Attack damage, Quadrillas +100%, Silverfist +363% = its damage 4.63 - 1) is PoB's own AddedDamage MORE
--- (CalcActiveSkill 722-724) already (checked: Spectres.lua QuadrillaBossMinion1 damage = 4.63).
+-- "server side mod added in 0.3": best judgment, MEDIUM, RE-CHECK at 1.0). Line 880 (high-power minions' flat added
+-- Attack damage, Quadrillas +100%, Silverfist +363% = its damage 4.63 - 1): bridge.addedDamage10 below.
+-- (MISSING12, U200; this note said "PoB's own AddedDamage MORE already", which was wrong) PoB gives each minion's flat added
+-- Attack damage its own damage multiplier (CalcActiveSkill 722-724) but leaves out every "Spectre" and "Companion" skill
+-- (its CHANGELOG: "until GGG fixes the calculation", #2150). 1.0.0 fixed it: "High-power Minions are intended to gain more
+-- benefit from flat added Attack Damage than weaker ones. Due to an unrelated bug, this was not applying to Spectres and
+-- Tamed Beasts. This has now been fixed". Of 613 Spectres in game 27643583, 453 have more than x1 (an UNDERCOUNT), 86 less.
 -- (BEAST13, R10; 1.0.0 lines 1593-1595, OVERCOUNT) Mighty Silverfist, Zekoa, the Headcrusher and Quadrilla Sergeant
 -- "now ha[ve] 15% base Critical Hit chance when tamed as a beast (previously 25%), and no longer ha[ve] additional
 -- Critical Hit Damage": as a Companion (not a Spectre) their critChance is 15 and TamedMonsterCritDamage's
@@ -8398,9 +8402,21 @@ function bridge.installBeastDamage10()
 			local copy = { }
 			for k, v in pairs(minion.minionData) do
 				copy[k] = v
+	-- (MISSING12, U200) the same mod PoB gives the other minions, on a Spectre's or tamed beast's own skills
+	function bridge.addedDamage10(activeSkill)
+		local own = activeSkill.actor and activeSkill.actor.minionData
+		local from = activeSkill.skillCfg and activeSkill.skillCfg.summonSkillName or ""
+		from = from:lower()
+		if own and not own.damageFixup and (own.damage or 1) ~= 1 and activeSkill.skillModList
+			and (from:find("spectre", 1, true) or from:find("companion", 1, true)) and bridge.rules10Live() then
+			activeSkill.skillModList:NewMod("AddedDamage", "MORE", (own.damage - 1) * 100,
+				(own.name or "Minion") .. " Damage Multiplier (1.0.0)", ModFlag.Attack)
+		end
+	end
 			end
 			copy.critChance = crit or copy.critChance
 			copy.modList = { }
+		bridge.addedDamage10(activeSkill)
 			for _, mod in ipairs(minion.minionData.modList or { }) do
 				local drop = (crit and mod.name == "CritMultiplier" and mod.type == "INC" and mod.value == 150)
 					or (swap and mod.name == "ImpaleChance")
