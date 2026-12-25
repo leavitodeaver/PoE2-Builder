@@ -135,3 +135,56 @@
     MISSING8 (MISSING_LIST U40). Counted 0 on a boss, as every sprint line; the row names the while-Sprinting lines it would switch on.
   sources: ["builder/search/missing8.py section 9", "KeywordPopups Agility; unique_lines10 Surefooted Sigil"]
   status: proposed
+
+- id: model-missing8-hoarfrost
+  title: "Hoarfrost: chilling areas instead of Ice Crystals"
+  kind: model
+  model: hoarfrost_model
+  match: '^$'
+  stats: ["ice_crystals_are_hoarfrost", "hoarfrost_cold_damage_to_deal_per_minute_per_1000_ice_crystal_life"]
+  support: [Hoarfrost]
+  confidence: MEDIUM-LOW (the area's size isn't stated; unscaled)
+  notes: >-
+    MISSING8 (MISSING_LIST C4). An OVERCOUNT and an UNDERCOUNT: a supported skill makes no Ice Crystals, so none of their explosions,
+    Impales or Fragments count; one area's 8.33 Cold a second per 1,000 crystal Life does.
+  sources: ["builder/search/missing8.py section 10", "game 27643583 SupportHoarfrostPlayer (description and stats)"]
+  status: proposed
+
+- id: model-missing8-sirens-scales
+  title: "Siren's Scales: less Physical and Cold damage from Hits"
+  kind: model
+  model: sirens_scales
+  match: '^$'
+  stats: ["skill_physical_damage_taken_+", "skill_cold_damage_taken_+", "skill_mana_degeneration_per_minute"]
+  skill: [Siren's Scales]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    MISSING8 (MISSING_LIST C1, an UNDERCOUNT to 0). -61 Physical and -61 Cold a hit for 17 Mana a second at level 20.
+  sources: ["builder/search/missing8.py section 11", "game 27643583 SirensScalesPlayer"]
+  status: proposed
+
+- id: model-missing8-blazing-glare
+  title: "Blazing Glare: a Fire Nova when you're Hit"
+  kind: model
+  model: blazing_glare_model
+  match: '^$'
+  stats: ["cast_when_hit_%"]
+  skill: [Blazing Glare]
+  confidence: MEDIUM-LOW (the boss's hits a second)
+  notes: >-
+    MISSING8 (MISSING_LIST C2, an UNDERCOUNT to 0). PoB's own hit at the boss's hits that land on you, one a 1 s cooldown, within 3 m.
+  sources: ["builder/search/missing8.py section 12", "game 27643583 BlazingGlarePlayer"]
+  status: proposed
+
+- id: model-missing8-mark-buildup
+  title: "Assassin's Mark: increased Immobilisation buildup on the Marked boss"
+  kind: model
+  model: mark_buildup
+  match: '^$'
+  stats: ["skill_buff_grants_enemy_immobilisation_buildup_+%"]
+  skill: [Assassin's Mark]
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (MISSING_LIST C5, an UNDERCOUNT). 25-35% increased by level, for the share of the fight the boss is Marked.
+  sources: ["builder/search/missing8.py section 13", "game 27643583 AssassinsMarkPlayer"]
+  status: proposed

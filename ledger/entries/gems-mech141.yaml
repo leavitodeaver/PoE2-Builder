@@ -43,7 +43,7 @@
     MECH141 (COVU4's spectre rows). In PoB's data two spectre skills carry them: SSMJellyfishNettlerMinions ("Summon
     Minions", 9 a use) and MudBurrowerMaggotSummon ("Summon Maggots", 4), neither a monster's first (default) skill;
     PoB maps none of the six (checked: SkillStatMap.lua, Modules / Classes grep: no hit; the stats sit only in
-    spectre.lua). They say how many monsters are summoned, which (alternate_minion: a MonsterVarieties row), that they
+    spectre.lua). They say how many monsters are summoned, which (alternate_minion: a table our export lacks), that they
     are minions dying with their parent, and where they appear: none changes the summoning skill's own number (it has
     no damage: PoB scores it 0). The SUMMONED monsters' damage is not scored by PoB or us: an UNDERCOUNT of unknown size
     for a spectre with that skill chosen, said in a GAP note (spectre_summon_notes; no number). Game 26650308: 178-226

@@ -606,3 +606,158 @@ def agility_row(texts: Iterable[str], leaps: Iterable[str]) -> list[dict]:
                        + (f"Your lines that would then be on, counted 0 (the lower reading): {'; '.join(lines)}" if lines else
                           "You have no \"while Sprinting\" line, so on a boss it is movement speed alone")),
              "play": "Leap, then stay within 6 m of where you land to keep Agility"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 10. Hoarfrost (support; C4): "Supported Skills create chilling areas which deal Cold damage over time INSTEAD OF creating Ice
+# Crystals" (its description; ice_crystals_are_hoarfrost, hoarfrost_cold_damage_to_deal_per_minute_per_1000_ice_crystal_life 500 =
+# 8.33 a second per 1,000 Life the crystal would have). Two sides:
+# - an OVERCOUNT: the crystals of a supported skill were still counted (their explosions on the main skill, Impales from them,
+#   Splintering Ice's Fragments). Now none (assumptions.crystal_explosion_count, and hoarfrost_model for the makers that rate one
+#   crystal a use themselves: Frozen Locus, Grim Pillars, Midnight Zenith).
+# - an UNDERCOUNT to 0: the areas' Cold damage over time. ONE counts however many overlap (KeywordPopups Debuff), while the boss
+#   stays in it. Unscaled by your modifiers (the lower reading). Its Chill isn't counted (its size isn't stated).
+HOARFROST, HOARFROST_STAT, HOARFROST_SET = "Hoarfrost", "ice_crystals_are_hoarfrost", "SupportHoarfrostPlayer"
+HOARFROST_ENTRY, HOARFROST_RADIUS = "model-missing8-hoarfrost", 1.0  # (m: a crystal's own size, not stated for the area: LOW)
+
+
+def has_hoarfrost(build: Any, index: int) -> bool:
+    """Whether the enabled group `index` holds Hoarfrost, so its skills make no Ice Crystals."""
+    return any(g.get("index") == index and g.get("enabled", True)
+               and any(x.get("name") == HOARFROST and x.get("enabled", True) for x in g.get("gems") or [])
+               for g in build.groups())
+
+
+def hoarfrost_model(maker: str, life: float, uses: float, seconds: float, stay: float, scored: bool, how: str
+                    ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): `maker`'s chilling areas, `life` its crystal's, `uses` a second of `seconds` each, `stay` the boss's share in
+    one; `scored`: the main skill is scored on its crystal explosion, which no longer happens (its DPS taken off here)."""
+    from builder.search import models
+
+    per = live_stats.value(HOARFROST_SET, "hoarfrost_cold_damage_to_deal_per_minute_per_1000_ice_crystal_life", 500.0) / 60
+    up = min(1.0, max(uses, 0.0) * max(seconds, 0.0))
+    dps = per * max(life, 0.0) / 1000 * up * stay
+    mods = ([models.added_input("Hoarfrost", dps)] if dps > 0 else []) + (
+        [models.raw_mod("DPS", "MORE", -100.0, maker, tag=HOARFROST_ENTRY)] if scored else [])
+    return mods, [{
+        "label": f"{HOARFROST}: {maker}'s chilling areas instead of Ice Crystals*", "value": f"{dps:,.1f} DPS",
+        "entry": HOARFROST_ENTRY, "confidence": "MEDIUM-LOW",
+        "basis": (f"{per:.2f} Cold a second per 1,000 of a crystal's {life:,.0f} Life, one area counted, up {up:.0%} ({uses:.2f} uses "
+                  f"a second, {seconds:g} s; {how}) x {stay:.0%} the boss in it. Your modifiers and its Chill aren't applied (an "
+                  "UNDERCOUNT). The skill makes no Ice Crystals, so no crystal explosions, Impales or Fragments are counted for it"),
+        "play": f"Lay {maker}'s areas under the boss. For crystal explosions, take {HOARFROST} out"}]
+
+
+def hoarfrost(assume: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): hoarfrost_model for each enabled group holding the support beside an Ice Crystal maker."""
+    from builder.search import bosses, models
+
+    build, mods, notes = assume.build, [], []
+    boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+            bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+    for group in build.groups():
+        skills = group.get("skills") or []
+        spot = next((i for i, x in enumerate(skills, 1) if x["name"] in models.ICE_CRYSTAL_SETS), 0)
+        if not group.get("enabled", True) or not spot or not has_hoarfrost(build, group["index"]):
+            continue
+        maker, index = skills[spot - 1]["name"], group["index"]
+        row = next(iter(build.call("useRates", indices=[index], actives=[spot])["rates"]), None) or {}
+        on_main = main is not None and main.group == index
+        if on_main:
+            uses, how = number(models.at_main_share(stats, per_use=False).get("Speed")), "the main skill"
+        else:
+            uses, how = next(((u, w) for r, u, w in assume._side_rows(main.group if main is not None else None,
+                                                                     lambda g, i=index: g["index"] == i)
+                              if r.get("name") == maker), (0.0, "no use rate read from PoB"))
+        seconds = number(row.get("duration")) or models.FROST_WALL_SECONDS
+        stay = bosses.stay_share(boss, HOARFROST_RADIUS, seconds)[0]
+        scored = (on_main and main.name == maker and maker not in models.CRYSTAL_WALLS
+                  and main.stat_set in models.ICE_CRYSTAL_SETS.get(maker, ()))  # (the wall makers: crystal_explosion_count's 0)
+        got = hoarfrost_model(maker, number(row.get("iceCrystalLife")), uses, seconds, stay, scored, how)
+        mods, notes = mods + got[0], notes + got[1]
+    return mods, notes
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 11. Siren's Scales (Nightscale; C1; an UNDERCOUNT to 0): "While active, constantly drains your mana ..., reducing the amount of
+# Physical and Cold Hit Damage taken": -61 Physical and -61 Cold Damage taken from Hits for 17 Mana a second at level 20 (-10 and
+# 2.7 at 1). PoB maps none of its three stats (checked: SkillStatMap). Given to PoB as flat damage taken from Hits, and the drain
+# as a Mana cost a second at the gem's own level. Taken as always on: a build out of Mana loses it (the Mana floors see the drain).
+SIREN, SIREN_SET, SIREN_ENTRY = "Siren's Scales", "SirensScalesPlayer", "model-missing8-sirens-scales"
+SIREN_GRANT = re.compile(r"^Grants Skill: (?:Level .+? )?Siren's Scales$", re.I)
+
+
+def sirens_scales(texts: Iterable[str], level: int) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the aura Nightscale grants at `level`."""
+    from builder.search import models
+
+    if not any(SIREN_GRANT.match(str(t or "").strip()) for t in texts):
+        return [], []
+    phys = live_stats.value(SIREN_SET, "skill_physical_damage_taken_+", -61.0, level)
+    cold = live_stats.value(SIREN_SET, "skill_cold_damage_taken_+", -61.0, level)
+    mana = live_stats.value(SIREN_SET, "skill_mana_degeneration_per_minute", 1023.0, level) / 60
+    return [models.raw_mod("PhysicalDamageTakenWhenHit", "BASE", phys, tag=SIREN_ENTRY),
+            models.raw_mod("ColdDamageTakenWhenHit", "BASE", cold, tag=SIREN_ENTRY),
+            models.raw_mod("ManaDegen", "BASE", mana, tag=SIREN_ENTRY)], [{
+        "label": f"{SIREN}: less Physical and Cold damage from Hits*", "value": f"{phys:g} Physical, {cold:g} Cold a hit",
+        "entry": SIREN_ENTRY, "confidence": "MEDIUM-HIGH",
+        "basis": f"level {level}: for {mana:.1f} Mana a second, taken as always on", "play": f"Keep {SIREN} on"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 12. Blazing Glare (Solerai's Radiance; C2; an UNDERCOUNT to 0): "When Hit, release a Nova of fiery vengeance, dealing Spell Fire
+# Damage and Blinding enemies Hit": 366-548 Fire at level 20, 3 m, a 1 s cooldown (cast_when_hit_% 100). PoB builds the granted
+# group but it is in no Full DPS. Its rate is the boss's own hits that land on you (boss_hits.gain_hits, the "when hit" pace), at
+# most one a cooldown; its hit is PoB's (your modifiers, the boss's resistance). 0 when he stands past its reach.
+# Not counted: the Blind it gives him, and packs around you (each hit by the Nova: an UNDERCOUNT with adds and on maps).
+GLARE, GLARE_ENTRY, GLARE_RADIUS, GLARE_COOLDOWN = "Blazing Glare", "model-missing8-blazing-glare", 3.0, 1.0
+
+
+def blazing_glare_model(hit: float, taken: float, cooldown: float, metres: float, reach: float, how: str) -> tuple[float, dict]:
+    """(DPS, the note): one Nova of `hit` for each of the `taken` hits a second you take, one a `cooldown`."""
+    every = max(cooldown or GLARE_COOLDOWN, 1e-9)
+    rate = 1.0 / (1.0 / taken + every) if taken > 0 else 0.0  # (the next hit after the cooldown is over)
+    dps = rate * max(hit, 0.0) if metres <= reach else 0.0
+    why = (f"{hit:,.0f} a Nova (PoB's hit) x {rate:.2f} a second ({how}, one after each {every:.2g} s cooldown)" if dps > 0 else
+           f"the boss stands {metres:g} m away, past its {reach:.1f} m: 0" if metres > reach else
+           f"no hits taken ({how}) or no damage read from PoB: 0")
+    return dps, {
+        "label": f"{GLARE}: a Fire Nova when you're Hit*", "value": f"{dps:,.0f} DPS", "entry": GLARE_ENTRY,
+        "confidence": "MEDIUM-LOW",
+        "basis": f"{why}. Not counted: it Blinds what it hits, and adds around you are hit too (UNDERCOUNTS)",
+        "play": "Stay within 3 m of the boss: it goes off by itself when he hits you"}
+
+
+def blazing_glare(build: Any, stats: dict, metres: float, cut: Callable[[dict], Any] | None = None) -> tuple[float, list[dict]]:
+    """(DPS, notes) for the build's granted Blazing Glare, `stats` with the boss and the evade / block fields."""
+    from builder.search import boss_hits, bosses
+
+    group = next((g for g in build.groups() if g.get("enabled", True)
+                  and any(s.get("name") == GLARE for s in g.get("skills") or [])), None)
+    if group is None:
+        return 0.0, []
+    at = next(i for i, s in enumerate(group["skills"], 1) if s.get("name") == GLARE)
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[at])["rates"]), None) or {}
+    sets = build.call("setRates", index=group["index"], active=at).get("sets") or [{}]
+    if group.get("fullDPS") and cut is not None and number(row.get("TotalDPS")) > 0:
+        cut({GLARE: number(row.get("TotalDPS"))})  # (PoB's own rate, a use every cooldown: this one instead)
+    taken, how = boss_hits.gain_hits(stats)
+    dps, note = blazing_glare_model(number(sets[0].get("AverageDamage")), taken, number(row.get("cooldown")), metres,
+                                    (number(row.get("areaRadius")) / 10 or GLARE_RADIUS) + bosses.hit_radius(stats)[0], how)
+    return dps, [note]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 13. Assassin's Mark (C5; an UNDERCOUNT): "Hits against Marked target cause 35% increased Immobilisation buildup"
+# (skill_buff_grants_enemy_immobilisation_buildup_+%, 25 at level 1): Freeze, Electrocute, Pin and Heavy Stun come sooner, and so do
+# the Mark's own Activations. Given to the main skill for the share of the fight the boss is Marked: all of it less the time from
+# each Activation (which Consumes the Mark) to the next Mark, its 1 s cooldown and 0.5 s use (the lower reading: the cooldown
+# may be over by then). "increased", so it adds to your other increases.
+MARK_SET, MARK_BUILDUP = "AssassinsMarkPlayer", "skill_buff_grants_enemy_immobilisation_buildup_+%"
+
+
+def mark_buildup(level: int, acts: float, gap: float) -> tuple[float, float]:
+    """(% increased Immobilisation buildup over the fight, the share the boss is Marked): `acts` Activations a second, each
+    leaving him without a Mark for `gap` s."""
+    share = min(1.0, max(0.0, 1.0 - max(acts, 0.0) * gap))
+    return live_stats.value(MARK_SET, MARK_BUILDUP, 35.0, level) * share, share

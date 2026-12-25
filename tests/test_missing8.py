@@ -320,3 +320,51 @@ def test_fallen_formation_gives_minions_part_of_your_life():
 def test_the_sprint_row_has_the_bat_idols_regeneration():
     gains, _ = models.sprint_line_values(["Regenerate 2% of maximum Life per second while Sprinting"], 1.5, 0.1, 0.1, {})
     assert gains and gains[0].startswith("3.0% of maximum Life")
+
+
+# --- 10 to 13: C1 to C6 ----------------------------------------------------------------------------------------------------------
+def test_hoarfrost_makes_no_crystals_and_one_area_burns_cold():
+    mods, notes = m8.hoarfrost_model("Frost Wall", 6000, 0.5, 8, 0.5, False, "a side skill")
+    assert len(mods) == 1 and notes[0]["value"] == f"{500 / 60 * 6 * 0.5:,.1f} DPS"
+    mods, _ = m8.hoarfrost_model("Frozen Locus", 6000, 0.0, 10, 1.0, True, "the main skill")
+    assert [m["value"] for m in mods] == [-100.0]  # no uses: no damage; its crystal explosion is off
+
+
+def test_hoarfrost_takes_the_explosions_out():
+    from builder.search import assumptions
+
+    build = SimpleNamespace(groups=lambda: [{"index": 2, "gems": [{"name": "Frost Wall"}, {"name": "Hoarfrost", "enabled": True}]},
+                                            {"index": 3, "gems": [{"name": "Hoarfrost", "enabled": False}]},
+                                            {"index": 5, "enabled": False, "gems": [{"name": "Hoarfrost"}]}])
+    assert [m8.has_hoarfrost(build, i) for i in (2, 3, 4, 5)] == [True, False, False, False]
+    count, how = assumptions.crystal_explosion_count(build, "Frost Wall", 2, 1)
+    assert count == 0 and "Hoarfrost" in how
+
+
+def test_sirens_scales_by_level():
+    line = "Grants Skill: Level 20 Siren's Scales"
+    mods, notes = m8.sirens_scales([line], 20)
+    assert [(m["name"], m["value"]) for m in mods[:2]] == [("PhysicalDamageTakenWhenHit", -61), ("ColdDamageTakenWhenHit", -61)]
+    assert mods[2]["name"] == "ManaDegen" and mods[2]["value"] == pytest.approx(17.05)
+    assert m8.sirens_scales([line], 1)[0][0]["value"] == -10
+    assert m8.sirens_scales(["Grants Skill: Level 20 Shadow Illusion"], 20) == ([], [])
+
+
+def test_blazing_glare_follows_the_hits_you_take():
+    dps, note = m8.blazing_glare_model(457, 1.0, 1.0, 2.0, 3.5, "1.00 landed hits/s")
+    assert dps == pytest.approx(457 / 2) and "0.50 a second" in note["basis"]
+    assert m8.blazing_glare_model(457, 1.0, 1.0, 5.0, 3.5, "")[0] == 0
+    assert m8.blazing_glare_model(457, 0.0, 1.0, 2.0, 3.5, "")[0] == 0
+    assert m8.blazing_glare_model(457, 100.0, 1.0, 2.0, 3.5, "")[0] < 457
+
+
+def test_assassins_mark_buildup_falls_with_its_activations():
+    assert m8.mark_buildup(20, 0.0, 1.5) == (35, 1.0)
+    assert m8.mark_buildup(1, 0.0, 1.5)[0] == 25
+    assert m8.mark_buildup(20, 0.2, 1.5)[0] == pytest.approx(35 * 0.7)
+    assert m8.mark_buildup(20, 1.0, 1.5) == (0, 0.0)
+
+
+def test_the_sprint_row_has_block():
+    gains, _ = models.sprint_line_values(["100% increased Block chance while Sprinting"], 1.5, 0.1, 0.1, {})
+    assert gains and gains[0].startswith("100% increased Block chance")

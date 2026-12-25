@@ -29896,7 +29896,9 @@ def spectre_trigger_mods(groups: list[dict], forbidden: set[str] = frozenset()) 
 # alternate_minion, minion_dies_when_parent_dies / _deleted, summon_specific_monsters_radius_+%): PoB's spectre.lua has
 # such skills (SSMJellyfishNettlerMinions, MudBurrowerMaggotSummon, ...) with no damage stats and maps none of those stats
 # (checked: SkillStatMap.lua, Modules / Classes grep; the stats sit only in spectre.lua), so a spectre whose chosen skill
-# summons scores 0, and the monsters it summons (alternate_minion: a MonsterVarieties row) deal damage nothing scores:
+# summons scores 0, and the monsters it summons deal damage nothing scores (MISSING8: alternate_minion isn't a MonsterVarieties
+# row: 1036 and 1003 are 'Melded Thought' and 'Azak Shaman' there; the table it points to isn't in our export. Two Spectres
+# choose from such a skill, Skittering Jellycrab and The Devourer: checked, number_of_monsters_to_summon over 1.0's spectre.lua):
 # an UNDERCOUNT of unknown size (a GAP, labelled here; no number). The player's SSM*Player spirit summons (Primate
 # Chieftain, Bear / Boar / Cat / Owl / Stag spirits, Quadrilla Rock) carry the same stats: the tamed-beast / Spirit
 # Walker lane's (BEAST), not read here.
@@ -64392,6 +64394,8 @@ def parrying_defence_model(plan: "ParryPlan", texts: Iterable[str], forbidden: s
 SPRINT_NO_HEAVY_STUN = re.compile(r"^Cannot be Heavy Stunned while Sprinting$", re.I)
 SPRINT_WARD_REGEN = re.compile(r"^(\d+(?:\.\d+)?)% increased Runic Ward Regeneration Rate while Sprinting$", re.I)
 # (MISSING8, U41: the Bat Idol's Bonded boots line, life_regeneration_per_minute_%_while_sprinting; was only in the row's head)
+# (MISSING8, C6: Legionstride's 1.0 line, block_chance_+%_while_sprinting)
+SPRINT_BLOCK = re.compile(r"^(\d+(?:\.\d+)?)% increased Block chance while Sprinting$", re.I)
 SPRINT_LIFE_REGEN = re.compile(r"^Regenerate (\d+(?:\.\d+)?)% of maximum Life per second while Sprinting$", re.I)
 
 
@@ -64414,6 +64418,9 @@ def sprint_line_values(lines: Iterable[str], each: float, share: float, reps: fl
         gains.append(f"no fall when hit while sprinting (Cannot be Heavy Stunned while Sprinting): without it {fall}")
     elif hit > 0:
         costs.append(f"knocked down when hit while sprinting: {fall}")
+    block = sum(float(m.group(1)) for t in lines if (m := SPRINT_BLOCK.match(t)))
+    if block:
+        gains.append(f"{block:g}% increased Block chance on the boss hits landing in that {share:.1%}")
     healed = sum(float(m.group(1)) for t in lines if (m := SPRINT_LIFE_REGEN.match(t)))
     if healed:
         gains.append(f"{healed * max(each, 0.0):.1f}% of maximum Life regenerated each sprint ({healed:g}% a second)")
