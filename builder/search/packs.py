@@ -816,6 +816,10 @@ def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
         from builder.search import missing6
 
         stats, first = missing6.first_kills(build, stats, *needs)
+    else:  # (MISSING10, U127: what your other skills kill, and the time their presses take off the main)
+        from builder.search import missing10
+
+        stats, first = missing10.every_kill(build, stats, getattr(build, "kills_main", None))
     rate, how = kill_rate(stats)
     how += first
     cycle = clear_cycle(stats)

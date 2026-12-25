@@ -67,8 +67,11 @@ def test_charged_set_note():
     assert mechr1.charged_set_note("Earthrend", []) == []
     none = mechr1.charged_set_note("Blade Plunge", [], "Lightning Bolts")
     assert none[0]["set_never"] == ["Lightning Bolts"] and none[0]["entry"] == mechr1.CHARGED_ENTRY
-    some = mechr1.charged_set_note("Blade Plunge", ["Lightning Arrow"], "Lightning Bolts")
+    some = mechr1.charged_set_note("Buried Blade", ["Lightning Arrow"], "Charged Blades")
     assert "set_never" not in some[0] and some[0]["confidence"] == "LOW"
+    # (MISSING10 U73) Blade Plunge's bolts are added to the plunge (missing10.charged_plunge), never scored in its place
+    added = mechr1.charged_set_note("Blade Plunge", ["Lightning Arrow"], "Lightning Bolts")
+    assert added[0]["set_never"] == ["Lightning Bolts"] and "Lightning Arrow" in added[0]["basis"]
     assert mechr1.charged_set_note("Buried Blade", [])[0]["set_never"] == ["Charged Blades"]
 
 
@@ -77,8 +80,8 @@ def test_never_sets_reads_set_never():
                                                             "Blood Ground", "Sand Disks"]}]}
     stub = SimpleNamespace(assumptions=SimpleNamespace(active=mechr1.charged_set_note("Blade Plunge", [])))
     assert Gems.never_sets(stub, group) == {(1, "Lightning Bolts")}
-    stub.assumptions.active = mechr1.charged_set_note("Blade Plunge", ["Arc"])
-    assert Gems.never_sets(stub, group) == set()
+    stub.assumptions.active = mechr1.charged_set_note("Blade Plunge", ["Arc"])  # (MISSING10 U73: the bolts are added)
+    assert Gems.never_sets(stub, group) == {(1, "Lightning Bolts")}
 
 
 def test_beam_makers_once_each():  # (POE2T31215: a gem and its group's skill row named it twice)

@@ -53,8 +53,11 @@ def _rows(search):
 def test_a_dual_sword_attack_row_reads_alternating_hands(engine):
     build, plain, sand = _rows(_search(engine, dual=True, offhand="weapon"))
     assert build.equipped["Weapon 2"].type == "One Hand Sword"
-    assert plain["weapons"] == "alternate"
-    assert sand["weapons"] == "alternate"  # (the disk set: MECHR52's disk_hands reads it)
+    slash = build.call("useRates", indices=[build.main_group()["index"]], statSets=[1])["rates"][0]
+    assert slash["weapons"] == "alternate"  # (the Base set, Sandblast's own swing: the uses alternate hands)
+    # (TRAIN193) 1.0.1 (27643583) gives the disk set display_skill_hits_with_both_weapons_when_dual_wielding, which the Base set
+    # hasn't: each tick hits with both (mechr1.disk_hands reads it), and the plain row is the scored set's, the disk
+    assert sand["weapons"] == plain["weapons"] == "both"
 
 
 def test_one_sword_reads_the_main_hand(engine):

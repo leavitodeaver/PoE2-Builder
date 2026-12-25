@@ -145,6 +145,8 @@ def low_life_count_as(lines: list[str], stats: dict) -> tuple[float, str]:
     """(share of the fight a line of yours COUNTS you as on Low Life while Life isn't low, how): the flag, not the box
     (module note). "...while not on Full Life": 1 - the Full Life share; "...while at N% of maximum Mana or below": the
     Mana side SPENT down to N% (reserved there: LOWLIFE1's lowlife.all_fight flag)."""
+    from builder.search import missing3
+
     found = [(0.0, "no count-as line of yours")]
     for t in lines:
         if m := LIFE_FROM_MANA.match(t.strip()):
@@ -155,6 +157,10 @@ def low_life_count_as(lines: list[str], stats: dict) -> tuple[float, str]:
             share = 1.0 - _num(full[0]) if full else 0.0
             found.append((share, f"your line counts any time below Full Life: {share:.0%} ("
                                  f"{full[1] if full else 'no Full Life share read: 0'})"))
+        elif m := missing3.LOW_LIFE_LINGERS.match(t.strip()):  # (MISSING3 U20: Redbeak)
+            share, how = pool_low_share(stats, "Life", _threshold(lines, LIFE_AT))
+            uses = _num({**stats, **(stats.get(POOLS_KEY) or {})}.get("Speed"))
+            found.append(missing3.low_life_lingers(float(m.group(1)), share, how, uses))
     return max(found, key=lambda x: x[0])
 
 

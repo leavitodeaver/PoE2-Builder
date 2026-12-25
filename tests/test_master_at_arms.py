@@ -105,7 +105,7 @@ def test_the_model_applies_the_allocation(monkeypatch):
     build.maa_alloc = {**maa.default_allocation(), "manifold": False, "tradition": None,
                        "lessons": "Forge of the Molten One", "fan": ["Heat Mirage", "Molten Offering"]}
     mods, notes, added = maa.maa_model(build, SimpleNamespace(name="Slicing Winds"), stats)
-    assert added == pytest.approx(1.0 * 1000)  # (an echo a Strike, at most one every 0.6 s; Blackguard: not a Slam)
+    assert added == pytest.approx(1.0 * 500)  # (an Echo a Strike at half its hit, MISSING10 U152, at most one every 0.6 s; Blackguard: not a Slam)
     assert any(m.get("line") == "Adds 1 to 1 Fire Damage to Attacks" and m["scale"] == pytest.approx(6) for m in mods)
     assert any(m.get("value") == pytest.approx(-10) for m in mods)  # (a throw a 10 s sphere at 1 use/s: 10%)
 

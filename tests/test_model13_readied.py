@@ -49,4 +49,5 @@ def test_the_ledger_hands_the_read_readied_lines_to_the_model():
     ids = {t: (model_entry(t).id if model_entry(t) else None) for t in LINES[:6]}
     assert set(ids.values()) == {"tree10-models-readied", "tree10-models-ready-stance-recently",
                                  "tree10-models-readied-echo"}, ids
-    assert model_entry(LINES[6]) is None and model_entry(LINES[7]) is None  # (not read: no claim of a model)
+    assert model_entry(LINES[7]) is None  # (not read: no claim of a model)
+    assert model_entry(LINES[6]).id == "model-missing7-recovery-lines"  # (MISSING7 11: the Leech while Readied is read now)

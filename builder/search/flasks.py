@@ -133,6 +133,11 @@ class Charges:
     life_flask_less: float = 0.0
     life_flask_instant: bool = False  # (MECHC38) "Life Recovery from Flasks is instant" (Belly of the Beast): instant_share
     life_flask_never_instant: bool = False  # (MECHC38) Reverie's "Recovery from Life Flasks cannot be Instant"
+    # (MISSING8 22: missing8.flask_nodes) Emergency Cork's % at once while on Low Life; The Cup Runneth Over's Mana Flask effect
+    # kept at full; Eye for Trouble's % increased charges from the adds' kills at their High Alert share
+    low_life_instant: float = 0.0
+    mana_kept_low: bool = False
+    alert_kill_inc: float = 0.0
     # What fills Life and Mana in the fight (MECHC4, full_pool_cap): a Life (Mana) flask's effect ends when Life (Mana) is
     # full. PoB's damage taken per hit after mitigation (totalTakenHit), Mind over Matter's share, Energy Shield and its
     # regeneration, Life and Mana regeneration, the build's Life and Mana costs per second; Enduring Elixirs' "Life Flask
@@ -394,6 +399,9 @@ class Charges:
 
             gain = replace(gain, life_flask_instant=any(LIFE_FLASK_INSTANT.match(t.strip()) for t in texts_now),
                            life_flask_never_instant=any(LIFE_NEVER_INSTANT.search(t) for t in texts_now))
+        from builder.search import missing8
+
+        gain = missing8.flask_nodes(build, gain, texts if texts is not None else _texts(build))  # (its section 22)
         if drunk and texts_now:  # (MECHC36, H2-3: Zerphi's Genesis; both transfers need the Life Flask and a charm)
             to_life = sum(float(m.group(1)) for t in texts_now for m in ZERPHI_TO_LIFE.finditer(t))
             to_charm = sum(float(m.group(1)) for t in texts_now for m in ZERPHI_TO_CHARM.finditer(t))
@@ -825,9 +833,10 @@ def _curse_num(x) -> float:
 
 
 def self_curse_events(reflected: list, deaths: float, immune: bool,
-                      seconds: float = 6.0, kinds: int = 5) -> tuple[float, str]:
+                      seconds: float = 6.0, kinds: int = 5, item: str = "Soul Mantle") -> tuple[float, str]:
     """(new curses on you a second, how) from reflected CurseUse-like rows (name, share, duration) and Soul Mantle's
-    totem deaths a second (self_curse_events' note)."""
+    totem deaths a second (self_curse_events' note). (ITEMS30) `item`: recovery.random_curses' name for what brings them."""
+    source, events = item or "Soul Mantle", "totem deaths" if item in ("", "Soul Mantle") else "landings"
     import math
 
     if immune:
@@ -842,7 +851,7 @@ def self_curse_events(reflected: list, deaths: float, immune: bool,
     if deaths > 0:
         each = deaths * math.exp(-deaths * seconds / kinds)
         rate += each
-        parts.append(f"Soul Mantle: a random curse at each of {deaths:.3f} totem deaths a second, {each:.3f}/s new "
+        parts.append(f"{source}: a random curse at each of {deaths:.3f} {events} a second, {each:.3f}/s new "
                      f"(one of {kinds}, {seconds:g} s each: a curse already on you isn't new)")
     return rate, "; ".join(parts)
 
@@ -1327,6 +1336,7 @@ def charges_per_second(info: dict, gain: Charges, pool: str | None) -> float:
         # the global and the flask's own increase as PoB's tooltip sums them (ItemsTab 4317-4323)
         inc += gain.life_gain_inc if pool == "Life" else gain.mana_gain_inc if pool == "Mana" else 0.0
         granted = gain.granted_life if pool == "Life" else 0.0
+        granted += kills * gain.alert_kill_inc / 100 * info.get("gainMod", 1)  # (MISSING8 22: Eye for Trouble)
         if pool == "Life" and gain.spent_charges > 0:  # (MECHC86: SPENT_LIFE_CHARGES' note) the surplus over the buff's need
             scaled = gain.spent_charges * (1 + (inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1)
             granted += max(0.0, scaled - gain.spent_need)
@@ -2092,7 +2102,7 @@ def full_pool_cap(info: dict, gain: Charges, pool: str | None, raw: str = "") ->
     stream, not as lumps (MEDIUM)."""
     if pool not in ("Life", "Mana") or info.get("kind") != "Flask" or KEPT_AT_FULL[pool] in raw.lower():
         return None
-    if pool == "Life" and gain.life_effect_kept:
+    if pool == "Life" and gain.life_effect_kept or pool == "Mana" and gain.mana_kept_low:  # (MISSING8 22: The Cup Runneth Over)
         return None
     total = info.get("lifeTotal" if pool == "Life" else "manaTotal") or 0
     length = duration(info, gain)
@@ -2121,7 +2131,14 @@ def charm_charges_used(charms: list[tuple[dict, str]], gain: Charges) -> tuple[f
     """Charm charges spent per second against a boss (Cast on Charm Use's Energy): each charm is used as its generated
     charges allow, never again while its effect lasts (as uptime), and not at all when it waits for a kill. `charms` is
     [(flaskData info, item text)]."""
-    total, how = 0.0, []
+    uses, how = charm_uses(charms, gain)
+    return sum(rate * used for rate, used in uses), how
+
+
+def charm_uses(charms: list[tuple[dict, str]], gain: Charges) -> tuple[list[tuple[float, float]], str]:
+    """(MISSING1 O5) ([(uses a second, charges a use)] of each charm that spends any, how): charm_charges_used's reading,
+    charm by charm, so Cast on Charm Use's Energy can be held to one fill a use (models.event_sources)."""
+    found, how = [], []
     for info, raw in charms:
         used = charges_per_use(info, gain)  # (MECHC19, COV22: after "increased / reduced Charm Charges used")
         if info.get("kind") != "Charm" or used <= 0 or info.get("constant") or waits_for_a_kill(raw, gain):
@@ -2136,10 +2153,10 @@ def charm_charges_used(charms: list[tuple[dict, str]], gain: Charges) -> tuple[f
         event = trigger_uses(info, raw, gain)  # (MECHC89: WASTED's note)
         if event is not None:
             uses = min(uses, event[0])
-        total += uses * used
+        found.append((uses, used))
         name = next((line for line in raw.splitlines()[1:3] if line and ":" not in line), "a charm")
         how.append(f"{name}: {uses:.3f} uses/s x {used:g} charges" + (f" (its trigger: {event[1]})" if event else ""))
-    return total, "; ".join(how)
+    return found, "; ".join(how)
 
 
 # A Life flask can't be drunk at full Life, nor a Mana flask at full Mana (MECHC31; RESEARCH26 R26-25 (a), SETTLED
@@ -2322,7 +2339,7 @@ def recovery_per_second(info: dict, gain: Charges, pool: str, raw: str = "", own
 # doesn't send: read from the flask's text here). That part counts at every use its charges allow; the rest keeps the
 # cap. Reverie's "Recovery from Life Flasks cannot be Instant" wins over all of them for Life flasks (the bridge's
 # lifeFlaskConstant reading isn't it: its own text is checked). "used while on Low Life / Low Mana apply Recovery
-# Instantly" (conditional) is not counted (named: the Low Life share isn't read here).
+# Instantly" (conditional, a flask's own line) is not counted; the passive's one is (Emergency Cork, missing8.flask_nodes).
 LIFE_FLASK_INSTANT = re.compile(r"^Life Recovery from Flasks is instant$", re.I)
 FLASK_INSTANT = re.compile(r"^(?:Instant Recovery|(\d+(?:\.\d+)?)% of (?:Flask )?Recovery applied Instantly)$", re.I)
 LIFE_NEVER_INSTANT = re.compile(r"Recovery from Life Flasks cannot be Instant", re.I)
@@ -2336,6 +2353,7 @@ def instant_share(gain: Charges, pool: str, raw: str = "") -> float:
     if pool == "Life" and gain.life_flask_instant:
         return 1.0
     total = sum(100.0 if m.group(1) is None else float(m.group(1)) for t in lines if (m := FLASK_INSTANT.match(t)))
+    total += getattr(gain, "low_life_instant", 0.0) if pool == "Life" else 0.0  # (MISSING8 22: Emergency Cork)
     return min(max(total, 0.0), 100.0) / 100
 
 

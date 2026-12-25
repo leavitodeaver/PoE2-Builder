@@ -45,6 +45,7 @@ def _made(folder, name, **told):
 
 
 def test_the_changed_rows_come_and_go_with_the_switch(live):
+    live(False)  # (MISSING8: an earlier test of this process may have read the live build's table; read it again from here)
     before = coins._data()["mods"]
     first, second = before[0], before[1]
     _made(live(True), "prospero_coins_10.json", rows={"mods": {

@@ -11,7 +11,8 @@ the regular mod's id (HandWrapsStrength1 <- Strength1); no link column in our ex
 (UNVERIFIED that the game keeps no other table: to recheck in a newer export). PoB's mod pools carry the pairs with
 their texts. A line is matched to its regular mod by its text with the numbers taken out, the tier whose range holds
 its value; the HandWraps mod's lines are rolled at the same place in their ranges. A line with no pair stays as it is
-(named in `unmatched`). Uniques: poe2db's 37 transformed texts (builder/data/stonefist_uniques.json).
+(named in `unmatched`). Uniques: their own transformed texts (builder/data/stonefist_uniques.json: poe2db's page, and the game's
+rows for Caged Mammoth).
 """
 
 from __future__ import annotations
@@ -168,7 +169,9 @@ def unique_lines_10(explicit: list[str]) -> list[str]:
 # "more Global"), an UNDERCOUNT of up to the quality share of these points (LOW).
 # (RECHECK1B) the 1.0 rows themselves read "Has +N to ... per 2 player levels" (the 1.0 dump; lines_10): they get the
 # same "+N to ... per 2 player levels" line
-PER_LEVEL = re.compile(r"^Has ([+-]\d+) to (Evasion Rating|maximum Energy Shield) per (?:2 )?player levels?$")
+# (MISSING7 13, an UNDERCOUNT) Runeforged Fists of Stone's 1.0 "Has +1 to maximum Runic Ward per 2 player levels" too
+PER_LEVEL = re.compile(r"^Has ([+-]\d+) to (Evasion Rating|maximum Energy Shield|maximum Runic Ward) per (?:2 )?player "
+                       r"levels?$")
 
 
 def per_level_10(line: str) -> str:
@@ -213,6 +216,15 @@ def unique_texts() -> dict[str, dict]:
 
     table = live_build.with_changes(UNIQUES_FILE.name, json.loads(UNIQUES_FILE.read_text(encoding="utf-8")))
     return {u["name"]: u for u in table["uniques"]}
+
+
+def unique_explicit(unique: dict) -> list[str]:
+    """A unique's transformed explicit lines under the rules in force: its own 1.0 list where 1.0 gave it another modifier
+    (`explicit_10`; ITEMS30: Empire's Grasp kept 0.5's "Attack Damage with Hits is Lucky while you are Surrounded", an
+    OVERCOUNT), else unique_lines_10's."""
+    from builder import rules10
+
+    return list(unique["explicit_10"]) if rules10.on() and unique.get("explicit_10") else unique_lines_10(unique["explicit"])
 
 
 def ledger_corrected(explicits: list[str], name: str) -> list[str]:
@@ -299,7 +311,7 @@ def transform(raw: str, mod_pools: dict) -> tuple[str, list[str]]:
         new_implicits = unique["implicit"] if any(l.startswith("Has ") for l in unique["implicit"]) else \
             [l for l in unique["implicit"] if l.startswith("Grants Skill:")] + IMPLICITS
         new_implicits = rolled_grants(new_implicits, granted)
-        new_explicits, kept = ledger_corrected(unique_lines_10(unique["explicit"]), unique["name"]), []
+        new_explicits, kept = ledger_corrected(unique_explicit(unique), unique["name"]), []
     else:
         new_implicits = granted + IMPLICITS
         new_explicits, kept = transform_lines(explicits, mod_pools)

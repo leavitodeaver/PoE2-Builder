@@ -39,11 +39,13 @@ from builder.search.gear import OWNED, SEED_LABELS  # (SEARCHB3: the user's own 
 from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT, boss_recovery, goal_value, number, rank_key,
                                       shortfall, sustain)
 from builder.search import required_items  # (SEARCHD3)
+from builder.search import afford  # (ITEMS30)
+from builder.search import missing9  # (O10)
 from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
-from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, central_hold, central_of, enumerate_skeletons, granted_candidates,
+from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, central_hold, central_of, dear_candidates, enumerate_skeletons, granted_candidates,
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
@@ -777,6 +779,8 @@ class Run:
         self.notes.append(f"Priced on: {league} (poe.ninja)" if league else "Priced on: no price data (uniques, gems and "
                           "currency unpriced)")
         self.notes += [f"Prices: {warning}." for warning in getattr(prices, "warnings", None) or []]
+        self.notes += afford.required_notes(self.ctx)  # (ITEMS30, D45: said before the search, not only in its Budget row)
+        self.notes += afford.unlisted_notes(self.ctx)  # (MISSING10: a support nobody lists in the league)
         extra = getattr(self.request, "extra_passive_points", 0)  # (SEARCH38, R54-7; the manager's ruling 28 Nov: default 1)
         if extra:
             self.notes.append("+1 passive point from the Martyr of the First Edict (free once your league has a Martyr; "
@@ -1142,6 +1146,8 @@ class Run:
             self.notes.append(f"Not screened as the main skill: {len(held)} triggered skills an item or passive grants "
                               f"({', '.join(held[:6])}{', ...' if len(held) > 6 else ''}): nothing models what triggers "
                               "them yet, so their rate would be a guess; require one to keep it in the build.")
+        if dear := dear_candidates(self.ctx):  # (ITEMS30, D45: over the budget, or no price: never set up as if free)
+            self.notes.append(afford.screen_note(dear))
         # (SEARCHD8; THE USER 26 Nov, the adaptive-search rule) a time-capped screen screens only its first share: with
         # POE2_SCREEN_RELEVANCE on, setups are drawn by their relevance to the request and the damage the game's tables
         # give their skill (screen_order, screen_prior: game data, a floor share, no repeats); off, the seeded shuffle
@@ -2182,12 +2188,15 @@ class Run:
         spent = final["spent"]
         budget = self.ctx.budget
         owned = []  # (SEARCHB3, the user 22 Nov) the user's own items: listed apart, never in the budget (gear.OWNED)
+        beyond = missing9.in_build(self.ctx.beyond_budget, final)  # (MISSING9 O10; THE USER 24 Dec)
+        dear = {row["name"] for row in beyond}
         for slot, gear in final["gear"].items():
             if gear.get("confidence") == OWNED:
                 entry = self.ctx.unique_prices.get(gear["name"]) if gear.get("unique") else None
                 gear["owned"], gear["market_price"] = True, (round(entry[0], 2) if entry else None)
                 owned.append({"slot": slot, "name": gear["name"], "base": gear["base"], "market_price": gear["market_price"],
-                              "note": "owned, not counted in the budget; " + (
+                              "note": ("dearer than your whole budget, so counted as already yours; " if gear["name"] in dear
+                                       else "owned, not counted in the budget; ") + (
                                   f"market price {gear['market_price']} divine (poe.ninja, for information)" if entry
                                   else "not priced" if not gear.get("unique") else "no market price found")})
                 continue
@@ -2200,9 +2209,13 @@ class Run:
                 from builder.report.budget_verdict import low_names
 
                 low = low_names(final["gear"])
+                own = [o["name"] for o in owned if o["name"] not in dear]
                 check.update(delivered=f"{spent:.2f} divine", ok=spent <= budget + 1e-9,
                              note="poe.ninja prices" + (f"; low-confidence: {', '.join(low)}" if low else "")
-                             + (f"; your own items not counted: {', '.join(o['name'] for o in owned)}" if owned else ""))
+                             + (f"; your own items not counted: {', '.join(own)}" if own else "")
+                             + (f"; {missing9.budget_words(beyond)}" if beyond else ""))
+                if beyond:
+                    check["on_top"] = round(missing9.on_top(beyond), 2)
         # The sustain and recovery rows read the worse of the build as it is and the build with its part-time effects
         # off (floor_deltas, as the search's deficits and floors_at_full_uptime do; SEARCH22): with a part-time Enduring
         # Elixirs Life flask (or Melting Maelstrom) the stats as they are hold PoB's whole flask recovery plus ours
@@ -2400,6 +2413,8 @@ class Run:
             # (THE USER 14 Dec) every item's lines, also for entries the finish / the user's code made without them
             # (PBEXPORT10: read from the user's code, so a tool-only line is never shown as an affix)
             "gear": fill_item_lines(final["gear"], final.get("pob_code") or final["code"]), "spent": spent, "owned": owned,
+            # (MISSING9 O10) required things dearer than the whole budget, counted as owned: what they cost on top
+            "beyond_budget": {"items": beyond, "total": round(missing9.on_top(beyond), 2)} if beyond else None,
             "squire_gear": final.get("squire_gear") or {},  # (ITEMS22: the Squire's own items, its assumptions row)
             "groups": final["groups"], "conditions": final["conditions"],
             "play_guide": final.get("play_guide") or [],

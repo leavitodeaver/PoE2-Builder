@@ -30,6 +30,7 @@ import json
 import os
 import shutil
 import threading
+import time
 from pathlib import Path
 
 from builder import POB_DIR, ROOT
@@ -218,7 +219,25 @@ def _mtime(path: Path) -> int:
         return -1
 
 
+# (PERF193) Over the real data folder the three files' stamps are read at most this often, as replay.rules_tag's are (PBEXPORT11's
+# window, by the same setting): thousands of active() / pob_data_file() calls in an engine's set-up cost 4.9 of 63 processor seconds
+# in file checks (POE2T37731). A stand-in folder (a test's) is checked on every call, and a changed setting is seen at once.
+_REAL_OUT_DIR = OUT_DIR
+_STAMPS: dict = {}  # {"key": (OUT_DIR, POE2_POB_DATA_DIR), "at": when read, "stamps": them}
+
+
 def _file_stamps() -> tuple:
+    from builder.pob import replay  # (replay imports this module)
+
+    key, now = (str(OUT_DIR), os.environ.get(DIR_VARIABLE, "")), time.monotonic()
+    if OUT_DIR == _REAL_OUT_DIR and _STAMPS.get("key") == key and now - _STAMPS["at"] < replay.TAG_RECHECK_SECONDS:
+        return _STAMPS["stamps"]
+    stamps = _read_stamps()
+    _STAMPS.update(key=key, at=now, stamps=stamps)
+    return stamps
+
+
+def _read_stamps() -> tuple:
     current = OUT_DIR / "current.txt"
     cur = _mtime(current)
     override = os.environ.get(DIR_VARIABLE, "").strip()
@@ -361,15 +380,33 @@ def _vendor_gem_names(pob_dir: Path = POB_DIR) -> set[str]:
     return set(re.findall(r'^\t\tname = "([^"]*)",', text, re.M))
 
 
+_LIVE_TABLE: dict = {}  # {"key": what the last table was read under, "at": when, "table": it}
+
+
+def _live_table(folder: Path | None = None) -> tuple[str, dict | None]:
+    """(the overlay's game build, that build's live.json "gems" or None without one): what live_status and live_entry read, found once
+    for the gems asked next (PERF193: stub_gems_not_live asks ~470 in a row, five file checks each, 1 s of an engine's set-up), over
+    the real data folder for as long as _file_stamps' window."""
+    from builder.pob import replay
+
+    key, now = (str(folder), str(OUT_DIR), os.environ.get(DIR_VARIABLE, ""), live_json_path, manifest), time.monotonic()
+    if OUT_DIR == _REAL_OUT_DIR and _LIVE_TABLE.get("key") == key and now - _LIVE_TABLE["at"] < replay.TAG_RECHECK_SECONDS:
+        return _LIVE_TABLE["table"]
+    build = manifest(folder).get("game_build") or "?"
+    path = live_json_path(build)
+    table = build, _live_gems(str(path), path.stat().st_mtime_ns) if path.is_file() else None
+    _LIVE_TABLE.update(key=key, at=now, table=table)
+    return table
+
+
 def live_status(name: str, folder: Path | None = None) -> str:
     """Our game data's verdict on gem <name> for the overlay's game build: data/game-<build>/live.json (builder.data
     .liveness) "gems"[name]["status"] ("live", "live (inferred)", "deprecated", "dead in files", "unresolved"), or a
     note when there is no verdict (no live.json for that build, or the gem isn't in it)."""
-    build = manifest(folder).get("game_build") or "?"
-    path = live_json_path(build)
-    if not path.is_file():
+    build, gems = _live_table(folder)
+    if gems is None:
         return f"no live.json for game build {build}"
-    entry = _live_gems(str(path), path.stat().st_mtime_ns).get(name)  # (asked for each of ~470 stubs a Context: MECHR64)
+    entry = gems.get(name)  # (asked for each of ~470 stubs a Context: MECHR64)
     return entry.get("status", "?") if entry else f"not in game-{build}/live.json"
 
 
@@ -390,11 +427,7 @@ GEM_SOURCES = ("drops (uncut gem tier", "lineage support", "support the game off
 
 def live_entry(name: str, folder: Path | None = None) -> dict | None:
     """Our game data's live.json entry for gem <name> (status, sources, ...) for the overlay's game build, or None."""
-    build = manifest(folder).get("game_build") or "?"
-    path = live_json_path(build)
-    if not path.is_file():
-        return None
-    return _live_gems(str(path), path.stat().st_mtime_ns).get(name)
+    return (_live_table(folder)[1] or {}).get(name)
 
 
 _LIVE_CACHE: dict[tuple[str, int], dict] = {}

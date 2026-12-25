@@ -5881,7 +5881,10 @@ def test_hazards_on_the_boss_per_use_come_from_the_field_and_the_boss_footprint(
     count = models.hazards_on_boss(spear, big)[0]
     assert count == pytest.approx(30 / 9)
     mods, notes = models.hazard_count_model(spear, big)
-    assert mods == [models.line("1% more Damage", 100 * (count - 1), skill="Spearfield")]
+    # (MISSING3, A67-595: more hits a use, each its own size, so one Ignite or Bleed doesn't grow with them)
+    assert [(m["name"], m["type"], m["skill"]) for m in mods] == [("DPS", "MORE", "Spearfield")]
+    assert mods[0]["value"] == pytest.approx(100 * (count - 1), abs=0.01)
+    assert models.hits_per_use_of(mods, None, "Spearfield") == pytest.approx(30 / 9)
     assert "without it" in notes[0]["play"] and notes[0]["confidence"].startswith("LOW")
     assert models.hazard_count_model(Skill("Spark", group=1, spell=True), {}) == ([], [])
     texts = ["10% increased Damage for each Hazard triggered Recently, up to 50%"]

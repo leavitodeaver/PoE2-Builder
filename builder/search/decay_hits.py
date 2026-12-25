@@ -18,9 +18,12 @@ inflict N Decay"): every Hit of yours from an Attack that is no Herald.
   rate this tool set as its triggerRate (Chayula's Will), else (3) one a hit of the skill that makes it. (3) is the lower
   reading for a part that hits more than once. A maker that never hits by itself (a buff) and has no model: PoB's rate,
   as before, said in the row.
+- (MISSING10 U152) The Echoes of a Strike (ancestral spirits, Shades, afterimages): their hits are yours (KeywordPopups Echo:
+  "Any damage dealt is dealt by you, not the clone"), and the Decay a hit is flat, so each counts whole.
 - Living Lightning's Living Bolts are Attacks only where the supported skill is one ("the Matching one": the 1.0 text).
-Not read (named, UNDERCOUNTS): the Sand Disks of Gladiator's Prowess, Sand Scour and the Sand Stance sets beside another
-main; a channelled side skill's hits past one a use.
+- (MISSING10 U152) What a stance or a Frenzy Charge adds to a use, on the main or beside it: blood waves and shockwaves (one hit
+  each), Sand Disks (their path's hits), Worldcutter's storm: missing10.added_hits.
+Not read (named, UNDERCOUNTS): a held channel beside the main counts the hits of the time its presses pay, no more.
 Switch: POE2_DECAY_HITS_ONE_READER=0 (the triggered parts at PoB's rates and one Sandblast hit a use, as before).
 """
 
@@ -98,7 +101,7 @@ def sandblast_ticks(build: Any, group: dict, position: int, press: dict) -> floa
 def attack_hits(build: Any, main: Any, skip: tuple = ()) -> Hits:
     """The non-Herald Attack hits a second on the boss, each counted once (the module's note). `skip`: group indices left
     out (the Herald's own)."""
-    from builder.search import assumptions, conditions, models
+    from builder.search import assumptions, conditions, missing10, models
 
     ctx = getattr(build, "ctx", None)
     gems_of = (getattr(ctx, "all_gems", None) or {}) | (getattr(ctx, "gems", None) or {})
@@ -110,6 +113,8 @@ def attack_hits(build: Any, main: Any, skip: tuple = ()) -> Hits:
         hits = models.number(got.get("Speed")) * models.spread_hits(got) * models.hit_fraction(got) * assumptions.main_time_share(build, main)
         if ONE_READER:
             hits *= models.number(conditions.dual_wield_hits_per_use(got, None, name)) or 1.0
+        hits *= 1 + missing10.main_echo(build, name)
+        own = models.number(got.get("Speed")) * models.hit_fraction(got) * assumptions.main_time_share(build, main)
     side: list[tuple[str, float]] = []
     if not assumptions.HERALD_SIDE_HITS:
         return Hits(hits, herald_main, side)
@@ -118,8 +123,11 @@ def attack_hits(build: Any, main: Any, skip: tuple = ()) -> Hits:
     # use's hits over the disk's life (models.SPREAD_HITS, MECHR65): the disk's own row is for a main whose disks it doesn't
     if (ONE_READER and hits > 0 and not herald_main and models.number(disks[0]) > 0 and disks[3] == name
             and models.spread_hits(got) <= 1.0):
-        side.append((f"{name}'s Sand Disks", models.number(disks[0]) * assumptions.main_time_share(build, main)))
+        # (MISSING10, an UNDERCOUNT) its rate is at the main's share of the fight already (it was cut by it once more)
+        side.append((f"{name}'s Sand Disks", models.number(disks[0]) * models.hit_fraction(got)))
     main_index = (build.main_group() or {}).get("index")
+    if ONE_READER and hits > 0 and (added := missing10.added_hits(build, main_index, name, own)) > 0:
+        side.append((f"{name}'s waves, storms and Frenzy disks", added))
     press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
     live: dict[tuple, list[bool]] = {}  # (PoB's Attack flag of each copy of a name in a group, in order)
     if assumptions.HERALD_LIVE_ATTACK:
@@ -145,6 +153,9 @@ def attack_hits(build: Any, main: Any, skip: tuple = ()) -> Hits:
             if ONE_READER and got > 0:
                 ticks = sandblast_ticks(build, g, position, press)
                 got = max(got, ticks) if ticks is not None else child_rate(build, g, position, got, press)[0]
+            hands = conditions.both_hands_hits(_row, what)
+            added = missing10.added_hits(build, g["index"], what, got / hands, side=True) if ONE_READER else 0.0
+            got = got * (1 + missing10.echo_a_use(build, g["index"], what)) + added
             if got > 0:
                 side.append((f"{what} (group {g['index']})", got))
     return Hits(hits, herald_main, side)

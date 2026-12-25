@@ -1,0 +1,360 @@
+# MISSING8 (24 Dec 2026): skills and supports of MISSING_LIST.md (builder/search/missing8.py).
+
+- id: model-missing8-vortex-burn
+  title: "Blazing Vortex and Tornado Shot: their damage over time on a boss standing in one"
+  kind: model
+  model: vortex_burn
+  match: '^$'
+  stats: ["base_fire_damage_to_deal_per_minute", "base_physical_damage_to_deal_per_minute", "active_skill_base_secondary_area_of_effect_radius"]
+  skill: [Blazing Vortex, Tornado Shot]
+  confidence: LOW-MEDIUM (8 Vortices taken as lying evenly over 4 m; every arrow taken as using one up)
+  notes: >-
+    MISSING8 (MISSING_LIST U32's other half). PoB scores one stat set: on "Impact" the damage over time counted 0 (an
+    UNDERCOUNT), on "Tornado" it counted whole wherever the Vortices lie (an OVERCOUNT). Now one Vortex's damage over time
+    counts, as the game's Debuff rule says, for the share of the fight one lies on the boss.
+  sources: ["builder/search/missing8.py section 1", "game 27643583 BlazingVortexNovaPlayer, TornadoShotNovaPlayer; KeywordPopups Debuff"]
+  status: proposed
+
+- id: model-missing8-splintering-ice
+  title: "Splintering Ice: Ice Fragments for the Life your Ice Crystals lose near the boss"
+  kind: model
+  model: splintering
+  match: '^$'
+  stats: ["support_frozen_fragments_create_ice_fragment_every_X_life_lost"]
+  skill: [Splintering Ice]
+  confidence: LOW-MEDIUM (one Fragment hit on the boss a break; the crystals broken are GEM74's reading)
+  notes: >-
+    MISSING8 (MISSING_LIST U25). PoB rates both Fragment effects (Attack and Spell) as plain triggers: an OVERCOUNT, one of
+    them never fires. Now the matching one counts, at the crystals the build breaks near the boss.
+  sources: ["builder/search/missing8.py section 2", "game 27643583 SupportSplinteringIcePlayer; KeywordPopups IceFragment, IceCrystals"]
+  status: proposed
+
+- id: model-missing8-ghorr-swarm
+  title: "Covenant of Ghorr: the Withered its Bloatfly Swarms keep on the boss"
+  kind: model
+  model: swarm_withered
+  match: '^$'
+  stats: ["base_cooldown_modifiable_repeat_interval_ms", "withered_on_hit_for_2_seconds_%_chance"]
+  skill: [Covenant of Ghorr]
+  confidence: MEDIUM-LOW (one Bloatfly a swarm, the first 2 s in; the numbers from the game files alone)
+  notes: >-
+    MISSING8 (MISSING_LIST U35, an UNDERCOUNT to 0). A swarm every 2 s for the Covenant's 10 s, each 6 s, one hit a second with 2 s
+    of Withered. On a map only the hits inside a pack's fight count, in the share of packs that get a cast (A67-608). Also: the
+    three Covenants' buff by level, 10% to 15% (it was 10% at every level).
+  sources: ["builder/search/missing8.py section 3", "game 27643583 MonsterVarieties 3237, GSGhorrMinionWither, CovenantOfGhorrPlayer; poe2db Covenant_of_Ghorr"]
+  status: proposed
+
+- id: model-missing8-holyflame-link
+  title: "Holyflame Link: added Fire damage on one linked minion's attacks"
+  kind: model
+  model: holyflame_link
+  match: '^$'
+  stats: ["flame_link_added_fire_attack_damage_from_life_%", "flame_link_minimum_fire_attack_damage", "flame_link_maximum_fire_attack_damage"]
+  skill: [Holyflame Link]
+  confidence: MEDIUM-LOW (one minion linked)
+  notes: >-
+    MISSING8 (MISSING_LIST U34, an UNDERCOUNT to 0). 49-69 + 2% of your maximum Life as added Fire to the Attacks of one of the main
+    skill's minions, for 2.9 Mana a second.
+  sources: ["builder/search/missing8.py section 4", "game 27643583 HolyflameLinkPlayer; poe2db Holyflame_Link"]
+  status: proposed
+
+- id: model-missing8-serpent-bearer
+  title: "Serpent Bearer: the venom nova when a sprint ends (a play row)"
+  kind: model
+  model: serpent_bearer
+  match: '^$'
+  stats: ["serpent_bearer_gains_venom_per_minute", "serpent_bearer_maximum_stored_poison_damage"]
+  skill: [Serpent Bearer]
+  confidence: MEDIUM-LOW (unscaled; counted 0 on a boss)
+  notes: >-
+    MISSING8 (MISSING_LIST U33). Sprinting stops the main skill, so the boss fight counts 0; the row gives the nova's damage and
+    what the main skill deals in the same time.
+  sources: ["builder/search/missing8.py section 5", "game 27643583 SerpentBearerPlayer, SerpentBearerNovaPlayer; poe2db Serpent_Bearer"]
+  status: proposed
+
+- id: model-missing8-solerais-spite
+  title: "Solerai's Spite: the Sun spreading the Ignite you consumed (packs burn; an add's Ignite reaches the boss)"
+  kind: model
+  model: solerai_spite
+  match: '^$'
+  stats: ["trigger_solerais_spite_orb_on_hit_vs_ignited_enemies"]
+  skill: [Solerai's Spite]
+  confidence: MEDIUM (the game's Spread rule; the gem's own sentence doesn't link it); LOW-MEDIUM (how much of a pack stands in the Sun)
+  notes: >-
+    MISSING8 (MISSING_LIST U26). KeywordPopups AilmentSpread: a spread Ignite is a new, matching one and never goes back to the enemy it
+    came from. So 0 on a boss alone; an Ignite taken from an add that dies within 3 m of the boss reaches him; on maps the pack members
+    your skill doesn't reach burn at full strength (clear score only).
+  sources: ["builder/search/missing8.py section 6", "game 27643583 KeywordPopups AilmentSpread, GemEffects SoleraisSpiteSupport, SoleraisSpiteOrbPlayer; poe2db Solerais_Spite, Solerais_Sun"]
+  status: proposed
+
+- id: model-missing8-bat-idol-ground
+  title: "Bat Idol (boots): Blood Ground dropped while moving"
+  kind: model
+  model: bat_idol_ground
+  match: '^$'
+  stats: ["bat_idol_drop_blood_ground_while_moving"]
+  confidence: MEDIUM-LOW (its size and seconds aren't stated; unscaled)
+  notes: >-
+    MISSING8 (MISSING_LIST U41, an UNDERCOUNT to 0). 25% of your maximum Life a second as Physical damage over time on a boss you walk
+    or roll through; 0 for a build that stands still or fights from range; the strongest Blood Ground alone counts.
+  sources: ["builder/search/missing8.py section 7", "1.0 ModRunes Bat Idol; KeywordPopups BloodGround; poe2db Bat_Idol"]
+  status: proposed
+
+- id: model-missing8-bat-idol-leech
+  title: "Bat Idol (sceptre): Minions Leech Life, and you with them (Bonded)"
+  kind: model
+  model: minion_leech
+  match: '^$'
+  stats: ["minion_base_life_leech_from_physical_attack_damage_permyriad", "minion_life_leeched_from_hits_also_leeches_x%_to_parent"]
+  confidence: MEDIUM-LOW (one instance at a time, for each minion and for you)
+  notes: >-
+    MISSING8 (MISSING_LIST U41, an UNDERCOUNT to 0). 8% of an Attacking minion's Physical hit as Life for it, less the boss's Leech
+    resistance; 25% of one minion's for you.
+  sources: ["builder/search/missing8.py section 7", "1.0 ModRunes Bat Idol; KeywordPopups Leech; poe2db Bat_Idol"]
+  status: proposed
+
+- id: model-missing8-vipers-pledge-regeneration
+  title: "Viper's Pledge: Life Regeneration from Corrupted Blood your Hits remove"
+  kind: model
+  model: viper_regen
+  match: '^$'
+  stats: ["life_regeneration_per_minute_per_10_corrupted_blood_removed_by_hits_recently"]
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (MISSING_LIST U40, an UNDERCOUNT to 0). 0.33 Life a second per 10 Corrupted Blood your Hits took off the boss in the last
+    4 s, from what the build inflicts on him.
+  sources: ["builder/search/missing8.py section 8", "game 27643583 Mods UniqueLifeRegenerationPerCorruptedBloodRemovedRecently1; KeywordPopups CorruptedBlood"]
+  status: proposed
+
+- id: model-missing8-agility
+  title: "Surefooted Sigil: Agility when a leap lands (a row)"
+  kind: model
+  model: agility_row
+  match: '^$'
+  stats: ["grant_agility_for_X_units_travelled_on_landing"]
+  confidence: MEDIUM-LOW (whether while-Sprinting lines read Agility isn't stated)
+  notes: >-
+    MISSING8 (MISSING_LIST U40). Counted 0 on a boss, as every sprint line; the row names the while-Sprinting lines it would switch on.
+  sources: ["builder/search/missing8.py section 9", "KeywordPopups Agility; unique_lines10 Surefooted Sigil"]
+  status: proposed
+
+- id: model-missing8-hoarfrost
+  title: "Hoarfrost: chilling areas instead of Ice Crystals"
+  kind: model
+  model: hoarfrost_model
+  match: '^$'
+  stats: ["ice_crystals_are_hoarfrost", "hoarfrost_cold_damage_to_deal_per_minute_per_1000_ice_crystal_life"]
+  support: [Hoarfrost]
+  confidence: MEDIUM-LOW (the area's size isn't stated; unscaled)
+  notes: >-
+    MISSING8 (MISSING_LIST C4). An OVERCOUNT and an UNDERCOUNT: a supported skill makes no Ice Crystals, so none of their explosions,
+    Impales or Fragments count; one area's 8.33 Cold a second per 1,000 crystal Life does.
+  sources: ["builder/search/missing8.py section 10", "game 27643583 SupportHoarfrostPlayer (description and stats)"]
+  status: proposed
+
+- id: model-missing8-sirens-scales
+  title: "Siren's Scales: less Physical and Cold damage from Hits"
+  kind: model
+  model: sirens_scales
+  match: '^$'
+  stats: ["skill_physical_damage_taken_+", "skill_cold_damage_taken_+", "skill_mana_degeneration_per_minute"]
+  skill: [Siren's Scales]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    MISSING8 (MISSING_LIST C1, an UNDERCOUNT to 0). -61 Physical and -61 Cold a hit for 17 Mana a second at level 20.
+  sources: ["builder/search/missing8.py section 11", "game 27643583 SirensScalesPlayer"]
+  status: proposed
+
+- id: model-missing8-blazing-glare
+  title: "Blazing Glare: a Fire Nova when you're Hit"
+  kind: model
+  model: blazing_glare_model
+  match: '^$'
+  stats: ["cast_when_hit_%"]
+  skill: [Blazing Glare]
+  confidence: MEDIUM-LOW (the boss's hits a second)
+  notes: >-
+    MISSING8 (MISSING_LIST C2, an UNDERCOUNT to 0). PoB's own hit at the boss's hits that land on you, one a 1 s cooldown, within 3 m.
+  sources: ["builder/search/missing8.py section 12", "game 27643583 BlazingGlarePlayer"]
+  status: proposed
+
+- id: model-missing8-mark-buildup
+  title: "Assassin's Mark: increased Immobilisation buildup on the Marked boss"
+  kind: model
+  model: mark_buildup
+  match: '^$'
+  stats: ["skill_buff_grants_enemy_immobilisation_buildup_+%"]
+  skill: [Assassin's Mark]
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (MISSING_LIST C5, an UNDERCOUNT). 25-35% increased by level, for the share of the fight the boss is Marked.
+  sources: ["builder/search/missing8.py section 13", "game 27643583 AssassinsMarkPlayer"]
+  status: proposed
+
+- id: model-missing8-husk-cloud
+  title: "Raise Husk: Poisoned Ground when a drained Husk dies"
+  kind: model
+  model: husk_cloud
+  match: '^$'
+  stats: ["triggered_poison_cloud_base_chaos_damage_%_of_minion_maximum_life"]
+  skill: [Raise Husk]
+  confidence: LOW (whether its 10% is in all or a second is stated nowhere)
+  notes: >-
+    MISSING8 (MISSING_LIST U97, an UNDERCOUNT to 0). Each cast kills the last Husk: 10% of its Life as Chaos over 4 s, one cloud.
+    Its own hits stay 0: it lives one cast.
+  sources: ["builder/search/missing8.py section 14", "game 27643583 RaiseHuskTriggeredPoisonCloud", "poe2db Raise Husk, 24 Dec 2026"]
+  status: proposed
+
+- id: model-missing8-cores
+  title: "Volatile Dead's cores Ignite and Bitter Dead's Chill the boss"
+  kind: model
+  model: core_ailments
+  match: '^$'
+  stats: ["spell_minimum_base_fire_damage", "spell_minimum_base_cold_damage"]
+  skill: [Volatile Dead, Bitter Dead]
+  confidence: MEDIUM-LOW (each core taken to touch him once)
+  notes: >-
+    MISSING8 (MISSING_LIST U99, an UNDERCOUNT to 0). One touch a core: 4 s Ignited (behind the 50% Flammability gate), 8 s Chilled
+    (over the 30% floor), at the corpses the build has.
+  sources: ["builder/search/missing8.py section 15", "game 27643583 VolatileDeadIgniteAuraPlayer, BitterDeadChillAuraPlayer"]
+  status: proposed
+
+- id: model-missing8-rage-step-support
+  title: "Prototype Seventeen and Medved's Felling: per 5 Rage, over the Rage you hold"
+  kind: model
+  model: rage_step_support
+  match: '^$'
+  stats: ["critical_strike_chance_+%_per_5_rage", "support_medveds_felling_attack_speed_+%_per_5_rage"]
+  skill: [Prototype Seventeen, Medved's Felling]
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (MISSING_LIST U98, either way). The average of the whole steps over the Rage path, not the step at the average Rage.
+  sources: ["builder/search/missing8.py section 16", "RESEARCH90 R90-2"]
+  status: proposed
+
+- id: model-missing8-detonated-coin
+  title: "Leave No Trace coin: more damage from what Detonators set off"
+  kind: model
+  model: detonated_coin
+  match: '^$'
+  confidence: LOW (as the node's model)
+  notes: >-
+    MISSING8 (1.0.1's new coin, an UNDERCOUNT to 0). Its percent on the share of the main skill's damage the build's Detonators set
+    off; a grenade counts when set off before its fuse ends.
+  sources: ["builder/search/missing8.py section 17", "game 27643583 AssassinCoinLeaveNoTrace1"]
+  status: proposed
+
+- id: model-missing8-missing-armour
+  title: "Deflection Rating equal to N% of Missing Armour"
+  kind: model
+  model: missing_armour
+  match: '^Gain Deflection Rating equal to \d+(?:\.\d+)?% of Missing Armour$'
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (MISSING_LIST U120, an UNDERCOUNT to 0). Your whole Armour as Deflection Rating while it is Fully Broken, at the share of
+    the fight the self-Break lines give.
+  sources: ["builder/search/missing8.py section 18", "KeywordPopups MissingArmour, game 27643583"]
+  status: proposed
+
+- id: model-missing8-despoliation
+  title: "Despoliation: Empowered Fissures leave Jagged Ground"
+  kind: model
+  model: despoliation
+  match: '^Fissures created by Empowered Attacks create Jagged Ground with a radius of \d+(?:\.\d+)? metres? at the end of the Fissures$'
+  confidence: LOW (that a patch lies at the boss)
+  notes: >-
+    MISSING8 (MISSING_LIST U113, an UNDERCOUNT). One patch for each Empowered use of a main skill that makes Fissures, 4 s, read by
+    every line that needs Jagged Ground.
+  sources: ["builder/search/missing8.py section 19", "game 27643583 PassiveSkills fissure18"]
+  status: proposed
+
+- id: model-missing8-spring-forest
+  title: "Spring Forest: a Flask use Overgrows your Plants"
+  kind: model
+  model: flask_overgrow
+  match: '^Overgrow allied Plants in your Presence when you use a Flask$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING8 (MISSING_LIST U114, an UNDERCOUNT). The share of a Plant's time after the first drink it stands through, at the build's
+    own Flask uses.
+  sources: ["builder/search/missing8.py section 20", "game 27643583 PassiveSkills flasks7"]
+  status: proposed
+
+- id: model-missing8-dazzle
+  title: "Dazzle: its hits Consume the boss's Daze"
+  kind: model
+  model: daze_left
+  match: '^$'
+  stats: ["consume_enemy_daze_to_always_hit"]
+  skill: [Dazzle]
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (an OVERCOUNT). A hit of a skill it supports takes the Daze off and leaves him immune to it for 1 s. That such a hit
+    can't be Evaded isn't counted. Whether players can get Dazzle is UNVERIFIED: no crafting tier, no source on poe2db.
+  sources: ["builder/search/missing8.py section 21", "game 27643583 SupportDazzlePlayer"]
+  status: proposed
+
+- id: model-missing8-flask-nodes
+  title: "Emergency Cork, The Cup Runneth Over, Eye for Trouble"
+  kind: model
+  model: flask_nodes
+  match: '^(?:\d+(?:\.\d+)?% of Life Flask Recovery applied Instantly when on Low Life|Mana Flask Effects are not removed when Unreserved Mana is Filled if used while on Low Mana|\d+(?:\.\d+)?% increased Flask Charges gained on kill from High Alert Enemies)$'
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (MISSING_LIST U116, UNDERCOUNTS). Life Flask recovery at once while you drink on Low Life; a Mana Flask's effect kept at
+    full Mana for a build that spends down to Low Mana; more charges from kills on High Alert.
+  sources: ["builder/search/missing8.py section 22", "game 27643583 PassiveSkills life_flasks55, life_flasks60, shadow_stealth1"]
+  status: proposed
+
+- id: model-missing8-oath-brotherhood
+  title: "Oath of the Brotherhood: Remnants collected when Stealth breaks"
+  kind: model
+  model: oath_share
+  match: '^Collect all Remnants in your Presence when Stealth breaks$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING8 (MISSING_LIST U115, an UNDERCOUNT). The share of the Remnants still lying in your Presence at a Stealth break, at the
+    build's own Stealth entries, joined to the share it walks over.
+  sources: ["builder/search/missing8.py section 23", "game 27643583 PassiveSkills criticals29"]
+  status: proposed
+
+- id: model-missing8-coins
+  title: "Righteous Bastion, Shaper of Winter, Sunder the Flesh (coins)"
+  kind: model
+  model: coin_lines
+  match: '^(?:Gain Guard for \d+(?:\.\d+)? seconds equal to \d+(?:\.\d+)?% of Damage Blocked|Physical Damage from Hits also Contributes to Chill Magnitude|Maximum base Critical Hit Chance for Spells is \d+(?:\.\d+)?%)$'
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (MISSING_LIST U117). Guard from Blocked hits (the Knight's notable too), Physical damage in the Chill, and the 15% cap on
+    a main Spell's base Critical Hit Chance (an OVERCOUNT before).
+  sources: ["builder/search/missing8.py section 24", "game 27643583 Mods AssassinCoin*"]
+  status: proposed
+
+- id: model-missing8-reapers-touch
+  title: "Reaper's Touch on maps: one Hit kills a Normal or Magic monster; the Reaper coin spends your Power Charges"
+  kind: model
+  model: reapers_touch
+  match: '^Consume all Power Charges when you enter Stealth to gain equivalent Reaper''s Touch$'
+  stats: ["consume_all_power_charges_on_entering_stealth_to_gain_reapers_touch_per_power_charge_consumed", "gain_X_reapers_touch_per_monster_power_of_slain_rare_or_unique_enemies"]
+  confidence: LOW (whole packs at the build's own clear; the 1,000 Power an area for Soul Collector)
+  notes: >-
+    MISSING8 (A67-609). The coin consumes every Power Charge at each Stealth entry (an OVERCOUNT before: they counted as held).
+    Reaper's Touch from the coin, the Assassin's notable, Deathblow, Unarmed Hits, Death's Harp and Soul Collector kills Normal and
+    Magic monsters with one Hit: an area's packs played Hit by Hit with and without them, the ratio in the clear score (an UNDERCOUNT
+    to 0 before; A67-612: a Rare still sets a wide skill's pace). Nothing on a Unique.
+  sources: ["builder/search/missing8.py section 26", "builder/search/conditions.py REAPER", "game 27643583 KeywordPopups ReapersTouch, Killstreak, Power; Mods AssassinCoinReaper1, UniqueReapersTouchOnKill1; PassiveSkills AscendancyShadow1Notable1"]
+  status: proposed
+
+- id: model-missing8-covered-in-ash
+  title: "Covered in Ash (1.0): Flammability on the boss, from Ashcaller's Spirits"
+  kind: model
+  model: ash_cover
+  match: '^$'
+  stats: ["cover_in_ash_on_hit_%"]
+  confidence: LOW
+  notes: >-
+    MISSING8. 1.0's Covered in Ash is 100% increased Flammability magnitude inflicted on the target, not 20% increased Fire Damage
+    taken (PoB's box, 0.5's effect: off under 1.0, an OVERCOUNT). A Spirit of Ngamahu's Ancestral Flame Covers him: one cover of
+    4 s a Spirit.
+  sources: ["builder/search/missing8.py section 25", "game 27643583 KeywordPopups CoverInAsh, BuffDefinitions cover_in_ash"]
+  status: proposed

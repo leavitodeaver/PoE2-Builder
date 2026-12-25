@@ -10,6 +10,9 @@ def _build(skills, rows, monkey=None):
     def call(what, indices=(), actives=None, **kw):
         if what == "useRates":
             return {"rates": [rows[actives[0] - 1]]}
+        if what == "minionTypes":  # (MISSING2 U13: one stone's own damage)
+            assert kw == {"index": 7, "active": 5}
+            return {"types": [{"id": "SkitteringStone", "TotalDPS": 10.0}]}
         raise AssertionError(what)
     return SimpleNamespace(groups=lambda: groups, call=call, main_group=lambda: {"index": 1},
                            ctx=SimpleNamespace(gems={"Rolling Slam": {"skillTypes": ["Attack", "Slam"]}},
@@ -67,15 +70,15 @@ def test_bloodforged_triggers(monkeypatch):
     beam = 1 / (2 + 0.5 / 0.3) * 400 * 0.5  # (0.3 spent/s; a beam on the first spend after each cooldown)
     blade = 1 / (5 + 0.5 / 0.1) * 300
     chunk = 0.05 * g.chunk_reach(1.0, 1.5) * 50
-    assert dps == pytest.approx(pustule + beam + blade + chunk)
+    assert dps == pytest.approx(pustule + beam + blade + chunk + 12 * 10.0)  # (MISSING2 U13: 12 stones at 10 each)
     assert build.bf_rates == {g.BF_IMPALING_ID: pytest.approx(1 / 10)}  # (published for impale())
     stones = next(n for n in notes if n["label"].startswith("Skittering Stone"))
-    assert stones["value"] == "0" and "12.0 stones alive" in stones["label"]  # (2 Slams/s x 20 s, at most 12)
+    assert stones["value"] == "+120.0 DPS" and "12.0 stones" in stones["label"]  # (2 Slams/s x 20 s, at most 12)
     # no Heavy Stun, no Power Charge, no adds, no Poison: every one 0 (no flat rate)
     monkeypatch.setattr(models, "heavy_stun_rate", lambda st: (0.0, "none"))
     monkeypatch.setattr(conditions, "charges_reaching", lambda b, kind, name: (0.0, "none"))
     monkeypatch.setattr(bosses, "kills_per_second", lambda boss: (0.0, "none"))
-    dps, notes, owned = g.bloodforged_triggers(build, main, {**stats, "PoisonChancePerHit": 0.0})
+    dps, notes, owned = g.bloodforged_triggers(build, main, {**stats, "PoisonChancePerHit": 0.0, "Speed": 0.0})
     assert dps == 0.0 and len(owned) == 5 and build.bf_rates == {g.BF_IMPALING_ID: 0.0}
     monkeypatch.setattr(rules10, "on", lambda: False)
     assert g.bloodforged_triggers(build, main, stats) == (0.0, [], [])

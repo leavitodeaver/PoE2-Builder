@@ -1767,12 +1767,12 @@ _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 
 # (GAP4) The 1.0 files rename the base Zerphi's Serape moves to (1.0.0 line 65 "Torment Jacket"): BaseItemTypes
 # FourBodyDexInt11 is "Torment Jacket" in 26744644 and "Reckoner Jacket" in 27312575 (its Runeforged copy likewise), and
-# 1.0 adds "Runemastered Torment Jacket" (FourBodyDexInt11VerisiumUnique1). Over PoB's 1.0 data (models.pob_data_05()
+# 1.0.0 adds "Runemastered Torment Jacket" (FourBodyDexInt11VerisiumUnique1), which 1.0.1 (27643583) names "Runemastered Reckoner Jacket". Over PoB's 1.0 data (models.pob_data_05()
 # False) a move names the base as that data does, else PoB finds no such base; over 0.5 data the notes' names stay.
 # Not a general base alias: 1.0 also swaps names (Enlightened Robe <-> Arcane Raiment, FourBodyInt14 / 15) and gives two
 # bases one name (Montante, Studded Boots), so only the moves listed here are renamed.
 POB_BASE_NAMES_10 = {"Torment Jacket": "Reckoner Jacket", "Runeforged Torment Jacket": "Runeforged Reckoner Jacket"}
-POB_RUNEMASTERED_10 = {("Runemastered Scalper's Jacket", "Torment Jacket"): "Runemastered Torment Jacket"}
+POB_RUNEMASTERED_10 = {("Runemastered Scalper's Jacket", "Torment Jacket"): "Runemastered Reckoner Jacket"}
 
 
 def pob_base_names_10(moves: dict[str, str]) -> dict[str, str]:

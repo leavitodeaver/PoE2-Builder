@@ -1312,9 +1312,8 @@
     Chariot 100 (models.GLORY_MAIN_ONLY as the main; preview/knight.chariot_spend as the Knight's side Chariot), Rain
     of Steel 40 (preview/rain.py GLORY_COST, its uses held to the build's Heavy Stun Glory), Meginord's Pride 30
     (usage.py's "glory on hit" Requirement + r10_gem13.meginord_for holding the main group's uses to the build's Attack
-    hits' Glory; barred in any other group). Left open: Eclipse (100 Glory, built from Darkness gained:
-    active_skill_generates_%_of_darkness_gained_as_glory): usage.py bars it ("never" Requirement), so it is never used,
-    an UNDERCOUNT, not modelled here.
+    hits' Glory; barred in any other group). Eclipse (100 Glory, built from Darkness gained:
+    active_skill_generates_%_of_darkness_gained_as_glory) is model-missing2-eclipse's.
   sources: ["builder/search/models.py (GLORY_SKILLS, GLORY_MAIN_ONLY, glory_row)", "builder/preview/knight.py (chariot_spend)",
             "builder/preview/rain.py (GLORY_COST)", "builder/search/usage.py (GLORY_ON_HIT_SUPPORT)",
             "builder/search/r10_gem13.py (meginord_for)"]

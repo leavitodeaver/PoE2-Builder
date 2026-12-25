@@ -160,6 +160,9 @@ Cannot be cast if already active" (the_stars_answer.csd; poe2db the same,
 - Meginord's Pride (R10 GEM13; Requirement kind "glory on hit"): its supported Melee Attack needs 30 Glory a use, built by
   the player's Attack Hits on the boss. r10_gem13.meginord_for holds the MAIN group's uses to that Glory (0 uses with no
   other Attack source), so Usage.glory_on_hit_blocker allows it there and bars it in any other group
+- Eclipse (MISSING2 U14; Requirement kind "glory from darkness"): 100 Glory, 1 for each Darkness you gain. It deals no
+  damage, and missing2.eclipse (in stealth.ambush_model) uses it only as often as the build's own Darkness pays for, 0
+  with none; so it blocks nothing beside another main skill, and is barred as the main skill itself
 - everything else (Glory a skill builds from its own hits, standing still, recent blocks, ...): never, since the skill
   wouldn't be used at the rate PoB calculates
 
@@ -215,6 +218,7 @@ CHARGE_VARS = {"frenzy": ("useFrenzyCharges",), "power": ("usePowerCharges",), "
                "power_or_endurance": ("usePowerCharges", "useEnduranceCharges")}
 GLORY = "active_skill_requires_X_glory"
 GLORY_FROM_LIFE = "active_skill_generates_%_of_life_spent_as_glory"
+GLORY_FROM_DARKNESS = "active_skill_generates_%_of_darkness_gained_as_glory"  # (MISSING2 U14: Eclipse)
 FLASK = re.compile(r"consume_%_of_maximum_(life|mana)_flask_charges_on_skill_use$")
 # The Concoctions' flat flask cost: flask_throw_base_charges_used 5 (Mana Flask charges a throw; Shattering, Acidic,
 # Fulminating, Explosive, Bleeding Concoction; checked: game GrantedEffectStatSets and PoB c.py, AUDIT6 A6-5/A6-14).
@@ -346,7 +350,7 @@ _RULES: dict[str, dict] | None = None  # PoB's gem data doesn't change within a 
 @dataclass(frozen=True)
 class Requirement:
     kind: str  # "charges", "glory from life", "flask", "combo", "travel", "mana pool", "ward", "anguish", "placed
-    # banner" or "fury" (never block), or "never"
+    # banner" or "fury" (never block), "glory from darkness" (blocks a main skill only), or "never"
     label: str  # what a use needs, for notes and tests
     amount: float = 0.0
     rate: float = 0.0  # Glory per Life spent (fraction), or the share of flask charges a use takes
@@ -375,6 +379,9 @@ def requirements(name: str, rule: dict) -> list[Requirement]:
         elif stat == GLORY and name == GLORY_ON_HIT_SUPPORT and rules10.on():  # (R10 GEM13: Meginord's Pride)
             found.append(Requirement("glory on hit", f"{number(value):g} Glory per use, built by your Attack Hits",
                                      number(value)))
+        elif stat == GLORY and GLORY_FROM_DARKNESS in stats and rules10.on():  # (MISSING2 U14: Eclipse)
+            found.append(Requirement("glory from darkness", f"{number(value):g} Glory per use, built from the Darkness "
+                                     "you gain", number(value)))
         elif stat == GLORY and GLORY_FROM_LIFE in stats:
             rate = number(stats[GLORY_FROM_LIFE]) / 100
             found.append(Requirement("glory from life", f"{number(value):g} Glory per use, built from "
@@ -466,6 +473,10 @@ class Usage:
             if need.kind == "glory on hit":  # (R10 GEM13: r10_gem13.meginord_for holds the main group's uses)
                 if reason := self.glory_on_hit_blocker(name):
                     blocked.append(f"{name}: {need.label}, {reason}")
+                continue
+            if need.kind == "glory from darkness":  # (MISSING2 U14: missing2.eclipse rates it beside the main skill)
+                if self.is_main(name):
+                    blocked.append(f"{name}: {need.label}; it deals no damage of its own, so it can't be the main skill")
                 continue
             if need.kind == "volatility":
                 if reason := self.volatility_blocker(name):

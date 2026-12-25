@@ -394,6 +394,10 @@ def test_cov41_item_lines_translate_to_lines_pob_parses():
 # Stats two active ledger entries may both claim (overlapping skills), each pair reviewed: two different readers of one
 # stat, not one reader written twice. Add a pair here only with its reason.
 TWO_READERS = {
+    ("meta_skill_base_costs_equals_%_total_base_costs_from_all_socketed_skills", "model-mech138-animus-splinters",
+     "model-missing1-animus-copy-held"):
+        "one press cost, two kinds of group: MECH138 adds the copy of a group outside Full DPS, MISSING1 holds the skills of one "
+        "in Full DPS or the main one to the same presses (assumptions.animus_splinters takes one branch a group)",
     # (TRAIN 170: the three lanes-met pairs with two code readers of different effects; read-only audit at f6501b7b)
     ("base_skill_detonation_time", "model-gem76-gas-grenade-cloud-fuse", "model-mech143-grenade-fuse"):
         "two readers of one fuse on different sets: MECH143 cuts Gas Grenade's Impact set (models.grenade fuse), GEM76's "

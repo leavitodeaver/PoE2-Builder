@@ -43,9 +43,10 @@ def test_three_charges_a_use_make_four_afterimages():
     used = echoing.echo_uses(uses, 2.0, flow)
     frenzy = min(3.0, flow / used)
     assert frenzy == pytest.approx(3.0)
-    assert echoing.echo_dps(used, 1000.0, frenzy, 1.0, 1.0, 0.0) == pytest.approx(uses * 4 * 1000.0)
+    # (MISSING10 U152: each an Echo, half the Strike's damage)
+    assert echoing.echo_dps(used, 1000.0, frenzy, 1.0, 1.0, 0.0) == pytest.approx(uses * 4 * 500.0)
     # the old one-a-use reading: 1 + 1 afterimages
-    assert echoing.echo_dps(uses, 1000.0, 1.0, 1.0, 1.0, 0.0) == pytest.approx(uses * 2 * 1000.0)
+    assert echoing.echo_dps(uses, 1000.0, 1.0, 1.0, 1.0, 0.0) == pytest.approx(uses * 2 * 500.0)
 
 
 class _EchoBuild:
@@ -86,8 +87,8 @@ def test_the_other_press_order_is_a_labelled_row(monkeypatch):
     basis = notes[0]["basis"]
     assert "the other press order" in basis and "0.070 Frenzy Charges a second, 0.070 uses" in basis
     assert "pressed AFTER" in basis  # (GEMR25: the order the search kept is said)
-    # 0.07 uses a second (one charge needed a use), 1 charge each: 2 afterimages x 1,000 = 140 DPS
-    assert "140 DPS" in basis
+    # 0.07 uses a second (one charge needed a use), 1 charge each: 2 afterimages x 500 (MISSING10: Echoes) = 70 DPS
+    assert "70 DPS" in basis
 
 
 def test_no_row_when_it_already_takes_the_whole_flow(monkeypatch):

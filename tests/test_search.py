@@ -1032,15 +1032,17 @@ def test_rage_held_from_gains_spends_and_its_decay(monkeypatch):
     rare = rage_held(["Gain 3 Rage on Hit with Attacks, no more than once every 10 seconds"],
                      {**melee, "IgniteAvoidChance": 100})
     assert rare[0] == at(1.865015, 1)
-    # Taking the boss's hits pauses the loss too, but pauses make no Rage: the 3 gained are kept almost all the time
-    # (MECHC5; before, the maximum 30 from 3 Rage per 10 s); held 2.97, truncated as PoB's Rage multiplier is
+    # Taking the boss's hits pauses the loss too. (MISSING5 A67-602, an UNDERCOUNT: read as one gain at a time, 3 held) Here
+    # every hit lands (one each 0.7 s), so the 4 s without one that starts the loss all but never comes: 0.3 Rage a second
+    # gained against 0.02 lost, and the gains pile up to the maximum. With the default dodging (0.35 hits a second land) the
+    # loss outruns them and one gain at a time is right again
     # (TRAIN176E, AUDIT85 pass 26) per rules: the boss's Fire hits Ignite you here and the Ignite pauses the loss (MECHC7);
     # under 1.0 an Ignite lasts 5 s (GAP3 1c47d5d35: GameConstants BaseIgniteDuration 4 -> 5; KeywordPopups "5 seconds by
     # default"), so a little more Rage is held
     from builder import rules10
 
     assert rage_held(["Gain 3 Rage on Hit with Attacks, no more than once every 10 seconds"],
-                     {**melee, "EvadeChance": 0})[0] == at(2.999812 if rules10.on() else 2.999482, 2)
+                     {**melee, "EvadeChance": 0})[0] == at(29.999812 if rules10.on() else 29.999482, 29)
     # Spenders: Molten Crash at 3 uses/s asks 30/s, more than the 2/s gained; it spends 10 only while 10 are there, so
     # Rage climbs to 10 and drops (MECHC60: conditions.rage_sawtooth; was 0, "spent as fast as it comes", now the row)
     spent = rage_held(["Gain 1 Rage on Melee Hit"], {**melee, "_rage_spend": {"Molten Crash": 30.0}})
@@ -1065,8 +1067,9 @@ def test_rage_held_from_gains_spends_and_its_decay(monkeypatch):
     assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"],
                      {**melee, "ManaPerSecondCost": 10, "IgniteAvoidChance": 100})[0] == at(3.964498, 3)
     # (MECHC7: his Fire hits' Ignites keep it paused longer: 6 held with every landed Fire hit Igniting, no threshold read)
-    # (GAP6: per rules, as above)
-    assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"], {**melee, "ManaPerSecondCost": 10})[0] == at(7.262948 if rules10.on() else 6.949707, 6)
+    # (GAP6: per rules, as above) (MISSING5 A67-602: 8 gained each 20 s against about 2 lost between them, so they pile up;
+    # the dip below the maximum is the one the single gain had below its 8)
+    assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"], {**melee, "ManaPerSecondCost": 10})[0] == at(29.262948 if rules10.on() else 28.949707, 28)
     assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"], melee)[0] == 0  # spends none: no gain
     # Rage regenerated from Mana Regeneration: 50/s over 25 is 2 Rage/s; none without Mana regeneration
     regen = rage_held(["1 Rage Regenerated for every 25 Mana Regeneration per Second"], {**melee, "ManaRegenRecovery": 50})
@@ -2371,8 +2374,9 @@ def test_a_main_skill_that_consumes_ignite_keeps_pobs_ignite_dps_to_the_share_th
     # 2 hits/s, 50% Ignite chance, 4 s Ignites: last 0.5 s, immune 1 s, 1 s to Ignite again -> 20%; PoB counts 100%
     scale, how = c.consumed_ignite_scale(4.0, 2.0, 0.5, 4.0, own=True)
     assert abs(scale - 0.2) < 1e-9 and "immune 1 s" in how
-    # another skill's Ignite: reapplied at once (upper bound): 0.5 / 1.5; PoB at half the stacks -> doubled, capped at 1
-    assert abs(c.consumed_ignite_scale(0.0, 2.0, 0.0, 4.0, own=False)[0] - 1 / 3) < 1e-9
+    # another skill's Ignite: reapplied at once (upper bound), but between two hits, so it lasts half an interval (A67-613):
+    # 0.25 / 1.25; PoB at a fifth of that -> capped at 1
+    assert abs(c.consumed_ignite_scale(0.0, 2.0, 0.0, 4.0, own=False)[0] - 1 / 5) < 1e-9
     assert c.consumed_ignite_scale(0.2, 2.0, 0.0, 4.0, own=False)[0] == 1.0
     assert c.consumed_ignite_scale(1.0, 0.0, 0.5, 4.0, own=True)[0] == 1.0  # (no hits: left as PoB has it)
 

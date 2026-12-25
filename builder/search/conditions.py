@@ -25,6 +25,7 @@ from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import missing4  # (MISSING4: Pinned, Armour Breaker's 1.0 quality)
+from builder.search import missing10  # (MISSING10: Encroaching Ground's growth)
 from builder.search import strikes  # (MISSING6: melee skills that Hit several times in one use)
 from builder.search import r10_gem13  # (R10 GEM13: Meginord's Pride's Sundered Armour on Hit)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
@@ -498,6 +499,12 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
                            f"Presence ({radius:.1f} m, the boss {metres:g} m away)")
         else:
             idle.append(f"{WITHERING_PRESENCE} (the boss {metres:g} m away, outside your {radius:.1f} m Presence)")
+    if ghorr := stats.get("_ghorr_wither"):  # (MISSING8 section 3: the average its Covenants keep up; no build-up in the ramp)
+        if ghorr[0] > 0:
+            stacks += ghorr[0]
+            sources.append(f"Covenant of Ghorr's Bloatfly Swarms: {ghorr[0]:.1f} on average ({ghorr[1]})")
+        else:
+            idle.append(f"Covenant of Ghorr's Bloatfly Swarms ({ghorr[1]})")
     if chayula := stats.get("_chayula_wither"):  # (MECH101: Archon of Chayula's Withered, CHAYULA_WITHER_STAT's note)
         chance, seconds, up, row, how, will = (*chayula, 0.0)[:6]
         during = chance / 100 * (rate + will) * lasting(seconds)
@@ -929,6 +936,17 @@ def totem_placed_recently(lines: list[str], stats: dict) -> tuple[object, str]:
         return 0.0, ""
     return _box(share, f"a Totem summoned in the past {RECENTLY:g} s {share:.0%} of the fight ({shared(share)}): "
                        f"{number(rate):.3f} placements/s, evenly spaced ({how}; MECHR36)")
+
+
+def have_side_totem(lines: list[str], stats: dict) -> tuple[object, str]:
+    """The "Do you have a Totem summoned?" box at the share of the fight a totem beside the main skill is up (missing7
+    section 15; PoB sets the condition itself for a totem main skill)."""
+    got = stats.get("_m7_side_totems")
+    if not got or _totem_main(stats):
+        return 0.0, ""
+    if got[0] <= 0:
+        return 0.0, got[3]
+    return _box(got[0], f"a Totem up {got[0]:.0%} of the fight ({shared(got[0])}): {got[3]}")
 
 
 # (MECHR36 turn 2, the manager 05:03 row 1: the OVERCOUNT named in turn 1) With a totem MAIN, PoB turns
@@ -1922,6 +1940,15 @@ def _side_sum(stats: dict, melee: bool = False, per: str = "one") -> tuple[float
 def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
     """_charge_rate before the line's own "no more than once every N seconds" cap."""
     m = re.search(CHARGE_SOURCE.format(kind=kind), text, re.I)
+    if m and (m10_name := missing10.killer_of(text)):  # (MISSING10 U69: a Charge for each enemy the skill itself kills)
+        if missing10.KILLERS[m10_name][0] != kind:
+            return None
+        if stats.get(NO_GEN_STATS.get(kind, ((), ""))[1]) and (stats.get(missing10.KILLER_KEY) or {}).get(m10_name, 0) is None:
+            return 0.0, f"the main skill can't generate {kind} Charges: its kills make none"
+        rate, how = missing10.killer_charges(m10_name, *kill_events("enemy killed", stats), stats)
+        if (bells := (stats.get("_bell_charges") or {}).get(m10_name)) and number(bells[0]) > 0:  # (MECHC54: BELL_EATERS)
+            return rate + number(bells[0]), f"({how}) + {bells[1]}"
+        return rate, how
     if not m or re.search(r"\bcannot gain\b|instead|allies|when you gain|if you would gain|per \w+ charge|lose|at maximum \w+ charges", text, re.I):
         return None
     if NOT_A_GAIN.match(text[m.start():]) or re.search(r"\bcannot generate\b", m.group(0), re.I):
@@ -1942,6 +1969,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         many = (f" ({number(per_use[0]):.2f} hits a use, each may grant: {per_use[1]}; at one hit a use: "
                 f"{hits:.2f}/s)")
         hits *= max(number(per_use[0]), 0.0)
+    hits *= missing10.echo_factor(stats)  # (MISSING10 U152: your Echoes' hits are yours)
     hits, totem = _totem_cut(hits, stats)  # (MECHC64: TOTEM_TYPES' note)
     many += totem
     crits = hits * number(stats.get("CritChance")) / 100
@@ -3809,7 +3837,13 @@ CONSUMES_ALL["Power"] = (*CONSUMES_ALL["Power"], PROSPERO)
 PROSPERO_CONSUME = re.compile(r"^When you create a Shade,? consume all your Power Charges to create an additional Shade "
                               r"per Power Charge consumed$", re.I)
 PROSPERO_REFEED = re.compile(r"^(\d+(?:\.\d+)?)% chance to gain a Power Charge when your Shades die$", re.I)
-TIMED_ALL = (VILE_COMMUNION, PROSPERO)  # (consume-alls at their own events, not presses: the sawtooth below)
+# (MISSING8; A67-609, an OVERCOUNT: the charges it spends counted as held) The Reaper coin (Mods AssassinCoinReaper1, stat 29833):
+# "Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch": a consume-all at each Stealth entry the
+# build makes (stealth's build.stealth_entries, a round behind), on the same sawtooth. Its Reaper's Touch: missing8 section 26.
+REAPER = "the Reaper coin"
+CONSUMES_ALL["Power"] = (*CONSUMES_ALL["Power"], REAPER)
+TIMED_ALL = (VILE_COMMUNION, PROSPERO, REAPER)  # (consume-alls at their own events, not presses: the sawtooth below)
+TIMED_EVENT = {PROSPERO: "each Shade made", REAPER: "each Stealth entry"}  # (any other: its tick)
 
 
 def consume_all_per_use(build, kind: str, name: str, most: float) -> tuple[float, str] | None:
@@ -4551,7 +4585,7 @@ def _charges_held(kind: str):
                 climb_rate = max(net, 0.0) + spent_all
                 saw = vile_sawtooth(climb_rate, most, every)
                 said = ("Vile Communion consumes all" if list(timed) == [VILE_COMMUNION] else
-                        " and ".join(f"{n} ({'each Shade made' if n == PROSPERO else 'its tick'})" for n in timed)
+                        " and ".join(f"{n} ({TIMED_EVENT.get(n, 'its tick')})" for n in timed)
                         + " consume all")
                 basis += (f"; {said} every {every:g} s: {spent_all * every:.2f} a tick, the count "
                           f"climbing again at {climb_rate:.2f}/s, so {saw:.2f} held on average (the Power Charges' "
@@ -5094,8 +5128,10 @@ ECHO_TIMES_STAT = "base_warcry_echo_X_times"  # (Echoing Cry; PoB maps it to not
 
 def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, str] | None:
     """(Rage per second, gains per second, how) from one line, or None if it isn't a source of Rage."""
-    from builder.search import r10_models10  # (R10 MODEL11: 1.0's "... while a Buried Blade is in your Presence")
+    from builder.search import missing7, r10_models10  # (R10 MODEL11: 1.0's "... while a Buried Blade is in your Presence")
 
+    if (spent := missing7.rage_if_spent(text, stats, lambda plain: _rage_gain(plain, stats, own_hits))) is not None:
+        return spent  # (TRAIN193A: Short Temper, missing7.RAGE_IF_SPENT's note)
     if (blade := r10_models10.rage_while_blade(text, stats, lambda plain: _rage_gain(plain, stats, own_hits))) is not None:
         return blade
     if (summoned := r10_models10.rage_on_totem_summon(text, stats)) is not None:  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
@@ -5481,6 +5517,82 @@ def rage_edge_note(raw: float, lo: float, hi: float, basis: str) -> str:
             f"overcount (this settle read {raw:.2f}; the other reading {hi:.2f}, the edge's upper side, UNVERIFIED share)")
 
 
+# (MISSING1 O6; AUDIT68 A67-57's labelled OVERCOUNT) Rage and Darkness share one space. The game (KeywordPopups Darkness and
+# Rage, 27491293 and 27643583): "Darkness and Rage fight for control of your emotions. Gaining Darkness while you have Rage
+# will cause you to lose Rage if there isn't space for both, and vice versa." A build that holds Rage and makes Darkness (the
+# Assassin's Dark Fortune, 3 a second; Grim Bargain, 3 a second after a Critical Hit; Conceal and Engulf on its Stealths)
+# kept its whole Rage AND spent its whole Darkness on each Ambush. Now both are read in one space: each grows freely while
+# there is room; once full, each point gained of one takes a point of the other; an Ambush spends all the Darkness and makes
+# room again. So a build that gains Rage faster than Darkness keeps its Rage and Ambushes with little Darkness; one that gains
+# it slower loses Rage between Ambushes, or all of it where nothing spends the Darkness.
+# The space's size is in no text: the larger of the two maxima (30 each at base; LOW, the generous reading). Gains are read as
+# steady flows (LOW-MEDIUM). What changes it: more Rage a second, Ambushing more often (a shorter Stealth cycle empties the
+# Darkness), a higher maximum of either, or leaving Dark Fortune / Grim Bargain out.
+RAGE_DARKNESS = os.environ.get("POE2_RAGE_DARKNESS", "1") != "0"  # (0: before, each held as if alone)
+RAGE_DARKNESS_KEY, RAGE_NET_KEY = "_darkness_flow", "_rage_net"
+
+
+def shared_space(net: float, most: float, dark: float, dark_most: float, cycle: float | None) -> tuple[float, float]:
+    """(average Rage held, Darkness held as an Ambush spends it) for `net` Rage a second up to `most` and `dark` Darkness a
+    second up to `dark_most` in one space of max(most, dark_most); `cycle`: seconds between Ambushes (None: none spends
+    it, the state it settles in)."""
+    if net <= 0 or most <= 0:
+        return 0.0, dark_most if cycle is None else min(dark_most, dark * cycle)
+    if dark <= 0 or dark_most <= 0:
+        return most, 0.0
+    room = max(most, dark_most)
+    if cycle is None or cycle <= 0:
+        rage = most if net >= dark else max(room - dark_most, 0.0)
+        return rage, max(min(room - rage, dark_most), 0.0)
+
+    def one(rage: float) -> tuple[float, float, float]:  # (one cycle from `rage` Rage, no Darkness: its area, the ends)
+        dark_held, left, area = 0.0, cycle, 0.0
+        for _ in range(12):  # (a cycle holds at most a few turns: full, a maximum reached, one of them empty)
+            if left <= 1e-9:
+                break
+            up, fill = (net if rage < most - 1e-9 else 0.0), (dark if dark_held < dark_most - 1e-9 else 0.0)
+            if rage + dark_held >= room - 1e-9 and (up or fill):  # (no space for both: each gain takes the other's)
+                up = net - dark
+                if (up > 0 and (rage >= most - 1e-9 or dark_held <= 1e-9)) or (
+                        up < 0 and (dark_held >= dark_most - 1e-9 or rage <= 1e-9)):
+                    up = 0.0
+                fill = -up
+            ends = [left]
+            ends += [(most - rage) / up] if up > 0 else [rage / -up] if up < 0 else []
+            ends += [(dark_most - dark_held) / fill] if fill > 0 else [dark_held / -fill] if fill < 0 else []
+            ends += [(room - rage - dark_held) / (up + fill)] if up + fill > 1e-9 else []
+            step = min(max(t, 0.0) for t in ends)
+            area += step * (rage + up * step / 2)
+            rage, dark_held, left = rage + up * step, dark_held + fill * step, left - step
+        return area + rage * left, rage, dark_held
+
+    start = most
+    for _ in range(200):  # (to the cycle that ends where it starts)
+        area, end, held = one(start)
+        if abs(end - start) < 1e-6:
+            break
+        start = end
+    return area / cycle, held
+
+
+def rage_beside_darkness(held: float, basis: str, net: float, most: float, flow: tuple) -> tuple[float, str]:
+    """(Rage held beside the build's Darkness, its basis): RAGE_DARKNESS's note; `flow`: preview.stealth.darkness_flow's
+    (Darkness a second, seconds between Ambushes or None, maximum Darkness, how)."""
+    dark, cycle, dark_most, how = flow
+    if held <= 0 or number(dark) <= 0:
+        return held, basis
+    beside, _ = shared_space(net, most, number(dark), number(dark_most), cycle)
+    kept = held * min(1.0, beside / most)
+    if kept >= held - 1e-6:
+        return held, basis + (f"; your Darkness ({number(dark):.2f}/s) shares Rage's space and loses it: Rage comes faster")
+    return kept, basis + (
+        f"; Rage and Darkness share one space (\"Gaining Darkness while you have Rage will cause you to lose Rage if there "
+        f"isn't space for both\", KeywordPopups): {number(dark):.2f} Darkness/s ({how}) against {net:.2f} Rage/s, "
+        + (f"spent by an Ambush every {cycle:.2f} s" if cycle else "with no Ambush to spend it")
+        + f": {kept:.1f} Rage held (LOW: the space read as the larger maximum, {max(most, number(dark_most)):g}; row, "
+          f"the Rage alone: {held:.1f})")
+
+
 def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
     from builder.search import valour  # (R10 MECHCB1, AUDIT66 A66-8: 1.0.0 line 482, Valour takes the place of Rage)
     if valour.blocks_rage(lines):
@@ -5654,8 +5766,10 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
     without-fill figure in the basis; `found` unchanged when off or not a steady build."""
     steady = stats.get("_rage_steady")
     most = number(stats.get("MaximumRage"))
-    if not (RAGE_RAMP if on is None else on) or not steady or most <= 0 or found[0] < most:
+    pile = stats.get(RAGE_PILE_KEY)  # (MISSING5: slow gains that pile up sit a little below the maximum once full)
+    if not (RAGE_RAMP if on is None else on) or not steady or most <= 0 or found[0] < (pile[0] if pile else most) - 1e-9:
         return found
+    full, least = (found[0], pile[1]) if pile else (most, 0.0)
     climb, decay, pause, keeps = steady
     fight = number(stats.get("_fight_on"))
     if climb <= 0 or fight <= 0:
@@ -5693,15 +5807,15 @@ def _rage_ramp(found: tuple, stats: dict, on: bool | None = None) -> tuple:
 
     lost = sum(n * deficit(i, gap, lam, length) for i, (gap, length, n, _) in enumerate(climbs))
     plain = sum(n * deficit(i, gap, 0.0, length) for i, (gap, length, n, _) in enumerate(climbs))
-    held = max(0.0, most - lost / fight)
+    held = max(least, full - lost / fight)
     how = (f"; the climbs to it ({', '.join(w for *_, w in climbs)}) at {climb:.2f} Rage/s: {held:.1f} held over the "
            f"{fight:.1f} s on the field (RAGE_RAMP, MEDIUM; the maximum all fight is the row)")
     if boost_how:
-        without = max(0.0, most - sum(n * ramp_deficit(g, climb, lam, ln) for g, ln, n, _ in climbs) / fight)
+        without = max(least, full - sum(n * ramp_deficit(g, climb, lam, ln) for g, ln, n, _ in climbs) / fight)
         how += f"; {boost_how}" + (f": without it {without:.1f} held" if boost_s > 0 else "")
     if lam > 0:
         how += (f"; Sudden Infuriation's fills ({chance:.0%} of {own:.2f} own-hit gains a second) end each climb early: "
-                f"without them {max(0.0, most - plain / fight):.1f} held")
+                f"without them {max(least, full - plain / fight):.1f} held")
     return (held, found[1] + how, *found[2:])
 
 
@@ -5794,6 +5908,8 @@ RAGE_SPRINT = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage per second while Sprinting
 def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict:
     """RAGE_BANK's note: {"timed": (bank.Timed, ...), "keeps": no inherent loss, "press": Rage pressed at the boss's first
     targetable moment, "press_how": str}."""
+    from builder.search import missing3
+
     timed = []
     if regen_total > 0:
         timed.append(bank.Timed(regen_total, None, f"{regen_total:.2f} Rage/s regenerated (PoB's total)"))
@@ -5807,11 +5923,12 @@ def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict
             timed.append(bank.Timed(float(m.group(1)), None, f"'{text.strip()}' sprinting in the walk-in "
                                                               f"({float(m.group(1)):g} Rage/s)", play=True))
     press, press_how = 0.0, []
-    cries = [(name, amount) for name, _uses, amount, _said in stats.get("_raging_cry") or () if number(amount) > 0]
+    cries = [(f"{name} use{missing3.cry_with(said)}", amount) for name, _uses, amount, said in
+             stats.get("_raging_cry") or () if number(amount) > 0]
     if cries:
         name, amount = max(cries, key=lambda c: c[1])
         press += amount
-        press_how.append(f"one {name} use with Raging Cry ({amount:g} Rage at the boss's Power)")
+        press_how.append(f"one {name} ({amount:g} Rage at the boss's Power)")
     for text in lines:
         if m := RAGE_FLASK_USE.match(text.strip()):
             press += float(m.group(1))
@@ -5832,7 +5949,42 @@ def rage_start(stats: dict, pause: float, decay: float, held: float | None = Non
                             keeps=found["keeps"], full=most if held is None else min(most, held), stats=stats)
 
 
+# (MISSING5, AUDIT112 A67-602: an UNDERCOUNT since 9969a57a6, 9 Nov 2026) SLOW GAINS PILE UP. The game's own text (KeywordPopups
+# Rage, 27491293 and 27643583): "By default, you have 30 maximum Rage and lose 1 Rage every 0.2 seconds. Rage loss is paused
+# for 4 seconds upon gaining Rage, or after taking damage." So a gain that comes after the pause loses only what runs off
+# between the pause's end and the next gain. Before, gains more than the pause apart were read as ONE gain held, whatever
+# was left of the last: 10 Rage every 5 s read 10 held, though each 5 s loses 5 and the rest stays, so it fills to 30.
+# Now, where a gain is more than the gap loses, Rage climbs by the difference each time, up to the maximum, and then sits
+# between the maximum and the maximum less one gap's loss; where the gap loses the whole gain, it is one gain, as before.
+# The climb takes time (the difference a gap), so _rage_ramp charges it over the fight as it does a build held at the
+# maximum, never below what one gain's own cycle holds (RAGE_PILE_KEY). What else reads the gain a second as a climb (all
+# Rage lost at the maximum, on a shift or a Warcry, on a Critical Hit; the surplus at the maximum) takes the climb, not the
+# whole gain, and no less than one gain at a time gives.
+# Caveats checked: the gains are taken as evenly spaced (presses are; random ones lose a little more: LOW, the higher side);
+# "pause longer / loss faster / slower" lines (models.rage_loss), the boss's landed hits and the damage over time they leave
+# (the loss's rate), a raised maximum, spenders (net of them) are read as before.
+RAGE_PILE_KEY = "_rage_pile"  # ((Rage held once full, what one gain's cycle holds) where slow gains pile up; else None)
+
+
+def slow_gains(gain: float, gap: float, pause: float, rate: float, most: float, spent: float = 0.0
+               ) -> tuple[float, float, float, float]:
+    """(Rage held on average, the Rage right after a gain, its net climb a second, what one gain alone holds on average) for
+    `gain` Rage every `gap` s (longer than the `pause` before Rage loss starts), then `rate` lost a second. `spent`: what
+    spenders take a second (`gain` is net of it): where gains pile up, it runs down from the top until the next gain."""
+    def cycle(top: float) -> float:
+        down = gap - pause if rate <= 0 else min(top / rate, gap - pause)
+        return (top * pause + top * down - max(rate, 0.0) * down * down / 2) / gap
+
+    lost = max(rate, 0.0) * (gap - pause)
+    single = min(most, gain)
+    if gain <= lost:
+        return cycle(single), single, 0.0, cycle(single)
+    return max(cycle(most) - max(spent, 0.0) * gap / 2, cycle(single)), most, (gain - lost) / gap, cycle(single)
+
+
 def _rage_held_once(lines: list[str], stats: dict) -> tuple:
+    from builder.search import missing3
+
     stats["_rage_max_reaches"] = None  # (MECHC47: (reaches of the maximum a second, how), RAGE_MAX_CHARGE's note)
     stats["_rage_spent_real"] = None  # (MECHC47: (Rage spent a second, how), DRUIDIC_PROWESS's note)
     stats["_rage_paid"] = None  # (MECHC48, for MECHB49: {"share", "asked", "paid"}, the spenders' Rage really paid)
@@ -5841,6 +5993,8 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     stats["_rage_bank"] = None  # (BANK1: the build's sources that need no target, RAGE_BANK's note)
     stats[RAGE_PATH_KEY] = None  # (MECHC92: RAGE_PATH_KEY's note)
     stats[RAGE_REGEN_SHARE_KEY] = 0.0  # (MECHC92: RAGE_REGEN_SHARE_KEY's note)
+    stats[RAGE_NET_KEY] = None  # (MISSING1 O6: (net Rage a second, maximum), for the Ambushes' Darkness)
+    stats[RAGE_PILE_KEY] = None  # (MISSING5: RAGE_PILE_KEY's note)
     main_types = stats.get("_main_types") or set()
     spend = stats.get("_rage_spend") or {}
     own_hits = not (stats.get("_main_channel_rage") or False)
@@ -5856,8 +6010,9 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         how.append(f"{regen_total:.2f} Rage/s regenerated (PoB's total, with its increases)")
     for name, uses, amount, said in stats.get("_raging_cry") or ():  # (MECHC43: Raging Cry, RAGING_CRY_STAT's note)
         gain, events = gain + uses * amount, events + uses
-        how.append(f"{name} with Raging Cry ({amount:g} Rage a use, {said}; {uses:.3f} uses/s)")
-    for name, uses, amount, said in stats.get("_roar_rage") or ():  # (MECHC87: ROAR_RAGE's note)
+        how.append(f"{name}{missing3.cry_with(said)} ({amount:g} Rage a use, {said}; {uses:.3f} uses/s)")
+    for name, uses, amount, said in (*(stats.get("_roar_rage") or ()),  # (MECHC87: ROAR_RAGE's note)
+                                     *(stats.get("_inner_rage") or ())):  # (MISSING3 U24: Inner Rage's Ambushes)
         top = number(stats.get("MaximumRage"))
         kept = min(amount, top) if top > 0 else amount  # (a roar past the maximum wastes the rest)
         gain, events = gain + uses * kept, events + uses
@@ -5877,12 +6032,20 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
             own_lines, own_sum = own_lines + 1, own_sum + uses
             stats["_rage_own_events"] = min(1 / RAGE_HIT_EVERY, max(number(stats.get("_rage_own_events")), uses))
             how.append(f"{name} ({said}; {uses:.3f} gains/s)")
+    from builder.search import missing7  # (MISSING7 9: Rage I-III, Maul, Medved's Felling, "Grants N Rage on Hit")
+
+    own_rage, own_rage_events, own_rage_how = missing7.own_rage_gain(stats, own_hits, _rage_gain, RAGE_HIT_EVERY)
+    if own_rage_events > 0:  # (on the build's own hits: one gain a hit with the other own-hit lines, below)
+        gain, events = gain + own_rage, events + own_rage_events
+        own_lines, own_sum = own_lines + 1, own_sum + own_rage_events
+        stats["_rage_own_events"] = min(1 / RAGE_HIT_EVERY, max(number(stats.get("_rage_own_events")), own_rage_events))
+        how.extend(own_rage_how)
     for name, kept, amount, said in stats.get("_helbrym_rage") or ():  # (MECHC44: recovery.HELBRYMS_HIDE's note)
         if kept > 0 and amount > 0:
             gain, events = gain + kept * amount, events + kept
             how.append(f"{name}'s Composure ({amount:,.0f} Rage each, {kept:.3f}/s: {said})")
     for text in lines:
-        if not qualifies(text, main_types):
+        if not rage_qualifies(text, main_types):
             continue
         if per := RAGE_PER_SPENT.search(text):  # (Primal Hunger: a share of the spend comes back, below)
             share = float(per.group(1)) * RECENTLY / float(per.group(2))
@@ -6046,20 +6209,31 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         # runs e^(-land x (pause + sum p d)) of the time. Bleeding / Poison on you aren't in es_dot (they bypass ES) but
         # pause Rage loss too: the boss presets' Bleeding (Olroth) isn't counted here, a small overcount of the loss.
         # Grounds: 0, you step out of them, as for ES (not all can be: boss_hits.GROUNDS_NOTE, RESEARCH26 R26-59).)
-        level = min(most, net / events)  # (each gain, held `pause` s, then lost `decay` per s while no hit pauses it)
-        gap = 1 / events
+        gap = 1 / events  # (each gain is held `pause` s, then lost `decay` per s while no hit pauses it)
         dots = boss_hits.es_dot(stats, land=land)
         burn = sum(p * d for p, d, _ in dots)
         rate = decay * math.exp(-land * (pause + burn))
-        if rate <= 0:
-            held = level
-        else:
-            down = min(level / rate, gap - pause)
-            held = (level * pause + level * down - rate * down * down / 2) / gap
+        held, level, climb, single = slow_gains(net / events, gap, pause, rate, most, spent)  # (MISSING5: RAGE_PILE_KEY)
         burning = (f" or its damage over time on you ({', '.join(f'{w} on {p:.0%} of landed hits for {d:g} s' for p, d, w in dots)})"
                    if burn > 0 else "")
-        basis += (f", one gain every {gap:.1f} s of {level:.0f} Rage held {pause:.2g} s, then lost {decay:.2g}/s while no "
-                  f"boss hit ({land:.2f}/s landing){burning} paused it ({rate:.2g}/s on average): {held:.1f} on average")
+        basis += (f", one gain every {gap:.1f} s of {min(most, net / events):.0f} Rage held {pause:.2g} s, then lost {decay:.2g}/s "
+                  f"while no boss hit ({land:.2f}/s landing){burning} paused it ({rate:.2g}/s on average): ")
+        if climb > 0:
+            basis += (f"more than a gap loses ({rate * (gap - pause):.1f}), so it piles up to {most:g} (+{climb:.2f}/s): "
+                      f"{held:.1f} on average once full (row, one gain at a time: {single:.1f})")
+            stats[RAGE_PILE_KEY] = (held, single)
+            topped = pause / gap if spent <= 0 else 0.0  # (a spender takes it below the maximum at once)
+            if topped >= SWITCH_ON and any(RAGE_AT_MAX_LINE.search(t) for t in lines):
+                # (RAGE_AT_MAX_LINE's note: at the maximum from each gain to the pause's end, below it on average after that)
+                below = float(max(0, min(int(most - rate * (gap - pause) / 2), int(most) - 1)))
+                if topped < FULL_UPTIME and rate > 0:
+                    weigh = (topped, below)
+                held = most
+                basis += (f"; at the maximum {topped:.0%} of the time, {below:.0f} on average below it: the build's \"at "
+                          "maximum Rage\" lines weighed at that share (MEDIUM)")
+            stats["_rage_steady"] = (climb, decay, pause, False) if not spent else None
+        else:
+            basis += f"{held:.1f} on average"
     if net > 0 and most > 0 and keeps and saw is not None and saw[0] < held:  # (MECHC60: an OVERCOUNT before)
         topped = number(saw_out.get("at_max"))
         if held >= most and topped >= SWITCH_ON and any(RAGE_AT_MAX_LINE.search(t) for t in lines):  # (MECHC63)
@@ -6077,7 +6251,24 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         else:
             basis += f"; below it between spends: {saw[1]} (row, the maximum all fight: {held:g})"
             held = saw[0]
-    stats["_rage_at_max"] = rage_at_max(held, most, net, events, lines)  # (MECHC59: models.GLORY_FROM_RAGE)
+    whole_net, pile = net, stats[RAGE_PILE_KEY]
+    if pile is not None:  # (MISSING5, RAGE_PILE_KEY's note: from here on a climb takes what the gaps leave of the gain)
+        net = climb
+    if held > 0:  # (MISSING1 O6: RAGE_DARKNESS's note)
+        stats[RAGE_NET_KEY] = (net, most, held)
+        alone, flow = held, stats.get(RAGE_DARKNESS_KEY)
+        if RAGE_DARKNESS and stats.get("_inner_rage"):  # (A67-601: its Rage comes AT the Ambush, the Darkness spent)
+            other = {**stats, "_inner_rage": None, RAGE_DARKNESS_KEY: None}
+            _rage_held_once(lines, other)
+            stats[RAGE_NET_KEY] = other[RAGE_NET_KEY]  # (the Rage that can push Darkness out before the Ambush)
+            held, basis = missing3.inner_rage_held(stats, held, basis, most, other[RAGE_NET_KEY], pause, decay)
+        elif RAGE_DARKNESS and net > 0 and flow:
+            held, basis = rage_beside_darkness(held, basis, net, most, flow)
+        if RAGE_DARKNESS:
+            if held < alone:  # (no longer at the maximum: no share of the fight there, no climb to it to charge)
+                weigh, stats["_rage_steady"], pile = None, None, None
+    # (MISSING5: a gain that finds Rage at the maximum less a gap's loss wastes the rest of itself, the climb)
+    stats["_rage_at_max"] = rage_at_max(held if pile is None else most, most, net, events, lines)  # (MECHC59: models.GLORY_FROM_RAGE)
     if (warcries := (stats.get("_bypass") or {}).get("Rage")) and held > 0:  # (MECHC61: ENRAGED_WARCRY_RAGE's note)
         held, basis = rage_bypass(stats, warcries, held, gain, basis)
     if held > 0 and (lost := number(stats.get("_main_rage_lost_on_crit"))) > 0:
@@ -6090,13 +6281,19 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
                 basis += (f"; the main skill loses {lost:g}% of maximum Rage on each Critical Hit ({crits:.2f}/s, "
                           f"Prototype Seventeen): {between:.1f} held between crits on average")
     if held > 0 and most > 0 and any(RAGE_RESET_AT_MAX.search(t) for t in lines) and (
-            held >= most or (net > 0 and events > 0 and net / events >= most)):
+            held >= most or pile is not None or (net > 0 and events > 0 and net / events >= most)):
         held = most / 2
         basis += (f"; all Rage is lost on reaching the maximum (a line of the build): it climbs to {most:g} and drops "
                   f"back, {held:g} on average (gains taken as steady, LOW)")
         if net > 0:
             stats["_rage_max_reaches"] = (net / most, f"the maximum {most:g} reached every {most / net:.1f} s "
                                                       f"({net:.2f} Rage/s net, then all lost)")
+
+    def on_shift(level: float, times: float, *more: float) -> tuple[float, float]:
+        """rage_on_shift at the climb; where slow gains pile up, no less than one gain at a time gives (MISSING5)."""
+        piled = rage_on_shift(level, net, times, *more)
+        return piled if pile is None else max(piled, rage_on_shift(min(level, pile[1]), whole_net, times, *more))
+
     if any(INVIGORATING_HATE.search(t) for t in lines):  # (MECHC21: each shift back to Human form consumes all Rage)
         shifts, shift_how = stats.get("_human_shifts") or (0.0, "the build's shifts weren't read, 0")
         before = held
@@ -6109,8 +6306,8 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         bonus = sum(float(m.group(1)) for t in lines for m in SHIFTED_RAGE.finditer(t)) if not any(
             f in main_types for f in ANIMAL_FORMS) else 0.0
         speed = number(stats.get("Speed")) * _main_share(stats)  # (MECHC45: its next use at its share of the fight)
-        held, consumed = rage_on_shift(held, net, shifts, bonus, 1 / speed if speed > 0 else 0.0)
-        plain = rage_on_shift(before, net, shifts)[1] if bonus > 0 else consumed
+        held, consumed = on_shift(held, shifts, bonus, 1 / speed if speed > 0 else 0.0)
+        plain = on_shift(before, shifts)[1] if bonus > 0 else consumed
         stats.setdefault("_charge_flow", {})["Rage"] = (consumed, shift_how + (
             f": {consumed / shifts:.0f} Rage consumed a shift" if consumed > 0 else "") + (
             f" ({(consumed - plain) / shifts:.1f} of it above the Human cap, from +{bonus:g} maximum Rage while "
@@ -6123,7 +6320,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     if dread is not None:
         cries, cries_how = stats.get("_warcry_uses") or (0.0, "the build's Warcries weren't read, 0")
         before = held
-        held, lost = rage_on_shift(held, net, number(cries))
+        held, lost = on_shift(held, number(cries))
         each = lost / number(cries) if number(cries) > 0 else 0.0
         stats["_dreadroar"] = (each, number(cries), float(dread.group(1)), float(dread.group(2)), cries_how)
         if lost > 0:
@@ -6132,14 +6329,14 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     blood = stats.get("_blood_rage_uses")  # (R10 GEMR15: r10_gemr1.BLOOD_RAGE's note: each use consumes all Rage)
     if blood is not None and number(blood[0]) > 0:
         before = held
-        held, consumed = rage_on_shift(held, net, number(blood[0]))
+        held, consumed = on_shift(held, number(blood[0]))
         stats["_blood_rage"] = (consumed / number(blood[0]), number(blood[0]), blood[1])
         if consumed > 0:
             basis += (f"; all Rage consumed at each Blood Rage use ({blood[1]}): it builds from 0 again, "
                       f"{consumed / number(blood[0]):.1f} consumed a use, {held:.1f} held on average (was {before:.1f})")
     if number(calamity[0]) > 0 and most > 0:  # (MECHC57: CALAMITY_REGEN's note)
         before = held
-        held = calamity_rage(held, most, net, number(calamity[0]),  # (MECHC83: the build's buff duration)
+        held = calamity_rage(held, most, whole_net, number(calamity[0]),  # (MECHC83: the build's buff duration)
                              models.glory_instance("Walking Calamity", stats))
         basis += (f"; Walking Calamity's buff regenerates {CALAMITY_REGEN:g} Rage/s while up ({number(calamity[0]):.0%} of "
                   f"the fight: {calamity[1]}): {before:.1f} -> {held:.1f} on average (LOW)")
@@ -6474,9 +6671,10 @@ def totem_life_before_you(lines: list[str], stats: dict) -> tuple[float, str]:
     if not any(TOTEM_BEFORE_YOU.search(t) for t in lines):
         return 0.0, ""
     life = number(stats.get("TotemLife"))
+    if life <= 0 and (side := stats.get("_m7_side_totems")) and side[2] > 0:  # (MISSING7 15: a totem beside the main)
+        return round(side[2]), f"the weakest totem's Life beside the main skill, {side[2]:,.0f}, while it is up: {side[3]}"
     if life <= 0:
-        return 0.0, ("the main skill isn't a totem, so PoB gives no totem Life (a pressed totem's isn't read: an "
-                     "undercount, UNVERIFIED how much); 0")
+        return 0.0, "the main skill isn't a totem and no totem beside it is kept up with a Life read; 0"
     return round(life), (f"the nearest totem's Life, {life:,.0f} (PoB's TotemLife for the main skill: one totem, its "
                          "Life once, a re-placed totem not counted; MEDIUM)")
 
@@ -7369,7 +7567,13 @@ def companion_curse_casts(build: Build) -> dict[str, float]:
                   if "AppliesCurse" in set((gems.get(g["name"]) or {}).get("skillTypes") or [])]
         if curses:
             row = next(iter(build.call("useRates", indices=[group["index"]])["rates"]), {})
-            out.update({name: number(row.get("minionSpeed")) for name in curses})
+            # (MISSING1 O1: models.COMPANION_MANA's note) the casts your Mana pays (the Mana cap's, a pass behind)
+            paid = 1.0
+            if models.companion_paid(row) is not None:
+                paid = (getattr(build, "press_mana_held", None) or {}).get(str(row.get("name")), 1.0)
+                if group.get("main"):
+                    paid = getattr(build, "cost_cap_paid", 1.0)
+            out.update({name: number(row.get("minionSpeed")) * min(max(number(paid), 0.0), 1.0) for name in curses})
     return out
 
 def curse_caps_now(build: Build) -> tuple[dict[str, float], int]:
@@ -7742,9 +7946,9 @@ def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[
         # the main skill's, models.hits_per_second / crits_per_second)
         return 0.0, f"the main skill can't inflict Blind ({stats['_main_no_blind']}, Blindside): its hits Blind nothing"
     elif "critical" in when:
-        events, how = models.crits_per_second(stats), "crits"
+        events, how = models.crits_per_second(stats) * missing10.echo_factor(stats), "crits"
     elif "on hit" in when:
-        events, how = models.hits_per_second(stats), "hits"
+        events, how = models.hits_per_second(stats) * missing10.echo_factor(stats), "hits"  # (MISSING10 U152)
     elif a := WHEN_YOU_AILMENT.search(when):
         # (MECH63, COV19: Murkshaft's "Blind Targets when you Poison them"; 0 before, an UNDERCOUNT) the main skill's
         # hits that inflict the ailment: hits/s x PoB's {Ailment}ChancePerHit (crits' chance blended in, as PoB's
@@ -8043,6 +8247,8 @@ def chilled_share(stats: dict) -> float:
     standing = 1.0 - (1.0 - ground) * (1.0 - aura) * (1.0 - beast)
     consumed = consume_chill_share(stats)[0]  # (MECH108: Biting Frost II's Chill on each Freeze it consumes)
     side = side_chill_share(stats)[0]  # (MECH109: the other groups' Chills, SIDE_CHILL's note)
+    core = min(max(number((stats.get("_core_chill") or (0.0, ""))[0]), 0.0), 1.0)  # (MISSING8 15: Bitter Dead's cores)
+    side = 1.0 - (1.0 - side) * (1.0 - core)
     return 1.0 - ((1.0 - chill_share(stats)) * (1.0 - standing * (1.0 - lull)) * (1.0 - consumed)
                   * (1.0 - side * (1.0 - lull)))
 
@@ -8747,6 +8953,16 @@ def engulf_blind(stats: dict) -> tuple[float, str] | None:
     return min(number(share), 1.0), f"Engulfed in Darkness ({how}): Blinded while Engulfed"
 
 
+def ash_box(lines: list[str], stats: dict) -> tuple:
+    """(MISSING8 25; an OVERCOUNT) PoB's Covered in Ash box gives 0.5's 20% increased Fire Damage taken; 1.0's debuff raises the
+    Flammability put on him instead, so under 1.0 the box stays off."""
+    got = debuff_uptime("conditionEnemyCoveredInAsh")(lines, stats)
+    if not rules10.on() or not got or not got[0]:
+        return got
+    return 0.0, (f"Covered in Ash ({got[1]}): in 1.0 it is 100% increased Flammability on him, no longer 20% more Fire damage taken; "
+                 "the Flammability of such lines isn't counted")
+
+
 def debuff_uptime(var: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def uptime(lines: list[str], stats: dict) -> tuple[object, str]:
         main_types = stats.get("_main_types") or set()
@@ -8843,6 +9059,8 @@ def her_declaration(groups: list[dict], gems: dict, texts: list[str], stats: dic
 # the stun model's, MECH-D). The boss can be Dazed: cannot_be_dazed has no Mod, passive or stat-set user (checked:
 # Stats ids holding daze / dazing / dazed, 49, and every Mods / PassiveSkills / GrantedEffectStatSets user of each,
 # scratch/mech70/daze2.py; poe2db's Daze page names no boss rule, per the plan) (MEDIUM: an absence).
+# (MISSING8 21: 1.0's data has Dazzle and the search offers it, though players may not get it (UNVERIFIED): its hits now take the
+# Daze off, missing8.daze_left.)
 # No consumer is subtracted: no gem the search can socket consumes Daze (checked: daze2.py's users of every stat holding
 # consume and daze: consume_enemy_daze_to_always_hit only SupportDazzlePlayer, a support PoB's gem data (bb52d6b368)
 # doesn't hold (grep "Dazzle" over vendor/PathOfBuilding-PoE2/src/Data: none); consume_enemy_dazed_to_gain_hit_damage_
@@ -9164,6 +9382,11 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
         how.append(f"{text[:60]} ({chance:.0%} x {events:.2f} {what}/s, {duration:g} s: {up:.0%} up)" if events > 0
                    else f"{text[:60]} ({what})")
     up = 1 - down
+    if (eaten := number(stats.get("_dazzle"))) > 0 and up > 0:  # (MISSING8 21: Dazzle's hits Consume the Daze)
+        from builder.search import missing8 as dazzle_m8
+
+        up = min(up, dazzle_m8.daze_left(sum(min(c, 1.0) * e for _, (c, e, _) in found) or 1 / duration, eaten, duration))
+        how.append(f"Dazzle: {eaten:.2f} hits a second Consume it, and he can't be Dazed for 1 s after: {up:.0%} left")
     stance = ""
     if (broke := stats.get("_broken_stance")) and up > 0:
         # (MECH74, AUDIT35 A35-3: "Enemies with Broken Stance cannot be Dazed again", KeywordPopups BrokenStance. One
@@ -9307,6 +9530,11 @@ def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, s
         rate = models.buildup_rate(stats, "Freeze") + models.buildup_rate(stats, "Electrocute")
         share = float(m.group(1)) / 100
         return 0.0, share * rate, 0.0, f"{share:.0%} of the Armour per Freeze or Electrocute, {rate:.3f}/s"
+    # (MISSING7 8, an UNDERCOUNT: 0 before) armour_break_%_of_armour_on_heavy_stunning: Bloodforged's 10-25% influence line, a
+    # hand wrap's 40%; per Heavy Stun of the build's own (the same rate as the Full Break above)
+    if m := re.search(r"break ([\d.]+)% of armour on heavy stunning", low):
+        rate, share = models.heavy_stun_rate(stats)[0], float(m.group(1)) / 100
+        return 0.0, share * rate, 0.0, f"{share:.0%} of the Armour per Heavy Stun, {rate:.3f}/s (heavy_stun_rate)"
     crit_only = "critical hit" in low
     events = models.crits_per_second(stats) if crit_only else models.hits_per_second(stats)
     if m := re.search(r"([\d.]+)% of maximum runic ward", low):
@@ -10868,8 +11096,17 @@ def _minion_consumes(skill: dict) -> set[str]:
     return {a for a, on in (skill.get("minionConsumes") or {}).items() if a != "skill" and on is True}
 
 
+def until_next_hit(hits: float, duration: float = 0.0) -> float:
+    """(MISSING8; A67-613, AUDIT112, an OVERCOUNT: a whole interval) Seconds an ailment ANOTHER skill puts on the boss lasts before
+    the main skill's next hit consumes it: it lands at any moment between two hits, so half an interval on average (`duration`:
+    its own, where that is shorter than the interval; 0: longer). The main's own lands with a hit and has the whole interval."""
+    gap = 1.0 / hits
+    return gap / 2 if duration <= 0 or duration >= gap else duration * (1 - duration / gap / 2)
+
+
 def consumed_share(hits: float, chance: float, ground: float = 0.0, extra: float = 0.0, kept: float = 0.0) -> float:
-    """Share of the fight the boss carries an ailment the main skill consumes: it lasts until the next hit (1 / hits), then
+    """Share of the main skill's HITS that find an ailment it consumes on the boss (what its boxes scale; how long the boss carries
+    another skill's Ignite, half as long, is until_next_hit's: consumed_ignite_scale): it lasts until the next hit (1 / hits), then
     the boss is immune for 1 s, then it waits to be reapplied: (1 - ground) / (hits x chance + extra) (a ground reapplies
     it at once the share of the time the boss stands in it; `extra`, other groups' applications a second, MECH75).
     `kept` (MECH85: Endless Circuit's "N% chance on Consuming a Shock on an Enemy to reapply it"): each consumption puts it
@@ -10916,9 +11153,10 @@ def freeze_consume_chills(build, main_skill: str) -> bool:
 # Ignite chance x duration x hits per second; StackPotential = stacks / most). Consumed (KeywordPopups Consume: "Consuming
 # a Debuff on an enemy causes the enemy to be immune to that Debuff for 1 seconds"; Ailments are Debuffs), an Ignite ends
 # at the main skill's next hit, then the boss is immune 1 s, then waits to be Ignited again: it carries one
-# last / (last + 1 s + wait), last = min(its duration, 1 / hits). Its wait: from the main skill's own Ignite,
-# 1 / (hits x Ignite chance); from another skill's, taken as none (that skill's Ignite rate isn't read here: an upper
-# bound, MEDIUM). Each Ignite PoB counts is taken to keep that share (MEDIUM where a line raises the most Ignites past 1:
+# last / (last + 1 s + wait), last = min(its duration, 1 / hits), half that from another skill (until_next_hit). Its wait: from the main skill's own Ignite,
+# 1 / (hits x Ignite chance); from another skill's, 1 / that skill's Ignites a second (build.ailment_others: `applied`; MISSING8,
+# an OVERCOUNT: taken as none before, so a skill pressed once in 4 s Ignited the boss again the moment he could be; the Ignited box
+# waited for it already, consumed_share); none only where its rate isn't read. Each Ignite PoB counts is taken to keep that share (MEDIUM where a line raises the most Ignites past 1:
 # whether one Consume ends them all is UNVERIFIED, and taken as yes; MECHD27 looked: KeywordPopups Consume, "Consuming a
 # Debuff on an enemy causes the enemy to be immune to that Debuff for 1 seconds": an enemy immune to Ignite keeps none,
 # which leans yes, MEDIUM-LOW; no patch line in the archive's Consume / Ignite lines says one or all). Burning Ground made from Ignite DPS is left as PoB
@@ -10926,16 +11164,31 @@ def freeze_consume_chills(build, main_skill: str) -> bool:
 CONSUME_IGNITE_FIELDS = ("Speed", "HitChance", "IgniteChancePerHit", "IgniteDuration", "IgniteStackPotential")
 
 
-def consumed_ignite_scale(potential: float, hits: float, chance: float, duration: float, own: bool) -> tuple[float, str]:
+def applied_ignites(source: str, others: list | None) -> float:
+    """(MISSING8) Ignites a second another skill, `source`, puts on the boss (build.ailment_others' rows: name, hits a second, chance,
+    seconds), with the Suns that carry an add's Ignite to him (missing8.SUN_SOURCE); 0: not read."""
+    from builder.search import missing8
+
+    rows = [o for o in others or [] if models.named(source, {o[0]})]
+    if not rows:
+        return 0.0
+    return sum(h * c for h, c, _ in ignite_events(rows + [o for o in others or [] if o[0] == missing8.SUN_SOURCE]))
+
+
+def consumed_ignite_scale(potential: float, hits: float, chance: float, duration: float, own: bool, applied: float = 0.0,
+                          pressed: float = 1.0) -> tuple[float, str]:
     """(the scale on PoB's Best Ignite DPS, how) for a main skill that consumes Ignite: the share of the fight the boss
-    carries an Ignite over the min(potential, 1) PoB counts. potential: the Ignite source's StackPotential (unknown: 1)."""
+    carries an Ignite over the min(potential, 1) PoB counts. potential: the Ignite source's StackPotential (unknown: 1).
+    `applied` (MISSING8): another source's Ignites a second (0: not read), `pressed` the press scale its Ignite has already."""
     if hits <= 0:
         return 1.0, ""
-    last = min(duration, 1.0 / hits) if duration > 0 else 1.0 / hits
-    wait = 1.0 / (hits * chance) if own and chance > 0 else 0.0
+    last = (min(duration, 1.0 / hits) if duration > 0 else 1.0 / hits) if own else until_next_hit(hits, duration)
+    wait = 1.0 / (hits * chance) if own and chance > 0 else 1.0 / applied if not own and applied > 0 else 0.0
     share = last / (last + models.CONSUME_IMMUNE + wait)
     counted = min(potential, 1.0) if potential > 0 else 1.0
-    scale = min(1.0, share / counted)
+    if not own and applied > 0:  # (the press scale has taken its idle time off already: never twice)
+        counted *= min(max(pressed, 0.0), 1.0)
+    scale = min(1.0, share / counted) if counted > 0 else 1.0
     how = (f"consumed at the next hit ({last:.2f} s), then immune {models.CONSUME_IMMUNE:g} s"
            + (f", then {wait:.2f} s to Ignite again" if wait else ", reapplied at once (another skill's Ignite: an upper bound)")
            + f": Ignited {share:.0%} of the fight, PoB counts {counted:.0%}")
@@ -12394,12 +12647,16 @@ def styrn_crush(groups: list[dict], rows: dict, main_index, choices: dict[str, f
         f"Crushed; with Styrn's on the main skill: always)")
 
 
-def side_consumed_ignite_scale(potential: float, hits: float, chance: float, own: bool, rate: float) -> tuple[float, str]:
+def side_consumed_ignite_scale(potential: float, hits: float, chance: float, own: bool, rate: float, applied: float = 0.0,
+                               pressed: float = 1.0) -> tuple[float, str]:
     """(the scale on PoB's Best Ignite DPS, how) when a skill beside the main one consumes Ignite `rate` times a second:
     of the min(potential, 1) PoB counts, u / (1 + u x r x (1 s + w)) kept (side_consumed); w the wait for the main
-    skill's own Ignite, 1 / (hits x chance), or none for another skill's (an upper bound, as consumed_ignite_scale)."""
+    skill's own Ignite, 1 / (hits x chance), or for another skill's, 1 / `applied` (MISSING8, as consumed_ignite_scale, with the
+    `pressed` share it is counted at already; none where its rate isn't read: an upper bound)."""
     counted = min(potential, 1.0) if potential > 0 else 1.0
-    wait = 1.0 / (hits * chance) if own and hits > 0 and chance > 0 else 0.0
+    if not own and applied > 0:
+        counted *= min(max(pressed, 0.0), 1.0)
+    wait = 1.0 / (hits * chance) if own and hits > 0 and chance > 0 else 1.0 / applied if not own and applied > 0 else 0.0
     scale = 1.0 / (1.0 + counted * rate * (models.CONSUME_IMMUNE + wait))
     how = (f"{rate:.2f} consumptions/s (each use taken to find it), then immune {models.CONSUME_IMMUNE:g} s"
            + (f", then {wait:.2f} s to Ignite again" if wait else ", reapplied at once (an upper bound)")
@@ -12851,24 +13108,25 @@ APPLIED_RECENTLY_FIELDS = tuple(dict.fromkeys(("IgniteChancePerHit", "ShockChanc
                                                *models.IMMOBILISE_FIELDS)))
 
 
-def applied_recently(stats: dict, ailment: str) -> tuple[float, str]:
-    """(share of the fight you applied `ailment` to the boss in the past 4 s, how); see the note above."""
+def applied_recently(stats: dict, ailment: str, window: float | None = None) -> tuple[float, str]:
+    """(share of the fight you applied `ailment` to the boss in the past 4 s, or `window` s, how); see the note above."""
+    window = RECENTLY if window is None else window  # (MISSING7 10: Weak Points' 8 s)
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
     if ailment == "Freeze":
         # (RAMP1, A45-32: a Freeze comes each time the buildup bar fills: evenly spaced, min(1, rate x 4 s); was random)
         rate = models.buildup_rate(stats, "Freeze")
-        share = fight_ramp.window_share([fight_ramp.Events(rate, True)], RECENTLY) if rate > 0 else 0.0
+        share = fight_ramp.window_share([fight_ramp.Events(rate, True)], window) if rate > 0 else 0.0
         return share, f"the boss Frozen {rate:.3f}/s by the main skill's buildup (each bar's fill: evenly spaced)"
     chance = _chill_per_hit(stats) if ailment == "Chill" else min(number(stats.get(f"{ailment}ChancePerHit")) / 100, 1.0)
     # (RAMP1, A45-32: evenly spaced hits, each applying with its chance: periodic_absent (MECH99), as the ailment boxes;
     # the count reading (1 - c)^(hits x 4) read a hitter under one hit a window as always covered at 100% (an
     # OVERCOUNT: one hit every 10 s read 100%, the game 40%); with several hits a window the two agree within a hair)
-    absent = main_absent(stats, chance, hits, RECENTLY) if chance > 0 and hits > 0 else 1.0
+    absent = main_absent(stats, chance, hits, window) if chance > 0 and hits > 0 else 1.0
     parts = [f"the main skill's {hits:.2f} hits/s x {chance:.0%}"] if chance > 0 and hits > 0 else []
     for name, h, c, _ in (stats.get("_ailment_others") or {}).get(ailment) or ():
         if h > 0 and c > 0:
-            absent *= periodic_absent(min(c, 1.0), h * RECENTLY)
+            absent *= periodic_absent(min(c, 1.0), h * window)
             parts.append(f"{name}'s {h:.2f} hits/s x {c:.0%}")
     ground = min(1.0, max(0.0, number(((stats.get("_ailment_ground") or {}).get(ailment) or (0.0,))[0])))
     if ground > 0:
@@ -13238,11 +13496,12 @@ OPEN_WEAKNESS_LIFE = 0.45  # (KeywordPopups RevealWeakness)
 OPEN_WEAKNESS_VARS = ("conditionEnemyHasOpenWeakness", "conditionOpenWeaknessEnemyPresence")
 
 
-def open_weakness_share(ratio: float) -> float:
-    """Share of the fight's time the boss has an Open Weakness, `ratio` = DPS without it / with it."""
+def open_weakness_share(ratio: float, life: float = OPEN_WEAKNESS_LIFE) -> float:
+    """Share of the fight's time the boss has an Open Weakness, `ratio` = DPS without it / with it; `life` (MISSING3): the
+    share of its Life inside the Weaknesses."""
     ratio = min(max(ratio, 0.0), 1.0)
-    inside = OPEN_WEAKNESS_LIFE * ratio
-    return inside / (inside + 1.0 - OPEN_WEAKNESS_LIFE) if inside > 0 else 0.0
+    inside = life * ratio
+    return inside / (inside + 1.0 - life) if inside > 0 else 0.0
 
 
 OPEN_WEAKNESS_MORE = re.compile(r"^(\d+(?:\.\d+)?)% more damage against (?:enemies|targets) with an Open Weakness$", re.I)
@@ -13911,7 +14170,7 @@ IGNITED_GROUND_RADIUS = 2.0  # m (KeywordPopups IgnitedGround's default)
 # (Explosive Spear, Spear of Solaris, Burning Inscription beside another main) keeps its base, said. Caveats checked: what
 # changes a ground's size, by meaning: Area of Effect increases / more / less (gems, tree, items, supports: in PoB's
 # multiplier), "AreaOfEffectSecondary / Tertiary" modifiers (PoB's own extra keys: not read, a GAP, LOW), Encroaching Ground's
-# growth (support_ground_effect_area_of_effect_+%_final_per_second 20, at most 100: not read, an UNDERCOUNT), Spear of
+# growth (read since MISSING10 U56, missing10.grown_stay), Spear of
 # Solaris' growth (above).) Infused Ball Lightning lays a NEW patch every ball_lightning_infused_burning_ground_
 # interval_ms 350 as it travels (BallLightningPlayer): taken as the patch it lays as it crosses the boss, the boss walking
 # out of that 0.9 m patch; the patches before / after it along the ball's path (where the boss may walk into another one)
@@ -13942,9 +14201,10 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
     parts, notes, off = [], [], 1.0
     still_off, fixed_off, walks = 1.0, 1.0, []  # (MECH114: the rows, the boss standing still / every move its mean)
 
-    def walk(up: float, seconds: float, per_second: float, radius: float = IGNITED_GROUND_RADIUS) -> float:
+    def walk(up: float, seconds: float, per_second: float, radius: float = IGNITED_GROUND_RADIUS, maker: str = "") -> float:
         nonlocal still_off, fixed_off
-        stay, row, how = ground_stay(stats, radius, seconds, per_second)
+        stay, row, how = ground_stay(missing10.growing(stats, maker in (stats.get("_encroached") or ())), radius, seconds,
+                                     per_second)
         still_off *= 1 - up
         fixed_off *= 1 - up * row
         if stay < 1.0 and up > 0:
@@ -13954,7 +14214,7 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
         seconds = IGNITED_GROUND_MAKERS[name]
         radius = IGNITED_GROUND_RADII.get(name, IGNITED_GROUND_RADIUS)  # (MECH126: each ground's own radius)
         radius = area_radius(radius, (stats.get("_ground_areas") or {}).get(name))  # (MECH127: with its area)
-        up = walk(_covered(rate, 1.0, seconds), seconds, rate, radius)
+        up = walk(_covered(rate, 1.0, seconds), seconds, rate, radius, name)
         parts.append(f"{name}'s ground on its {MAKER_USES.get(name, 'Fire-Infused casts')} ({how}; {seconds:g} s, "
                      f"{radius:.3g} m, made at the boss, LOW{IGNITED_GROUND_TRAIL.get(name, '')}): {up:.0%}")
         off *= 1 - up
@@ -14868,8 +15128,12 @@ def ground_stay(stats: dict, radius: float, seconds: float, per_second: float,
         return 1.0, 1.0, f"held still (Frozen) for the whole {window:g} s"
     if held > 0:  # (MECHD10: this ground's own Freeze is counted above; the boss's general hold leaves it out)
         stats = {**stats, bosses.HELD_SKIP: ("Freeze",)}
-    head, how = bosses.stay_share(stats, radius, rest)
-    fixed, _ = bosses.stay_share(stats, radius, rest, moves="fixed")
+    if growth := stats.get(missing10.GROWTH_KEY):  # (MISSING10 U56: Encroaching Ground on the skill that made it)
+        head, how = missing10.grown_stay(stats, radius, rest, growth, age=held)
+        fixed, _ = missing10.grown_stay(stats, radius, rest, growth, "fixed", age=held)
+    else:
+        head, how = bosses.stay_share(stats, radius, rest)
+        fixed, _ = bosses.stay_share(stats, radius, rest, moves="fixed")
     share, row = (held + rest * head) / window, (held + rest * fixed) / window
     if share >= 1.0 - 1e-9:
         return 1.0, 1.0, how
@@ -14975,10 +15239,11 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
     radii: list[tuple[float, float]] = []  # (share, radius m) per counted source, for "you on it" (_on_shocked_ground)
     still_off, fixed_off, walks = 1.0, 1.0, []  # (MECH114: the rows, the boss standing still / every move its mean)
 
-    def walk(up: float, radius: float, seconds: float, per_second: float) -> float:
+    def walk(up: float, radius: float, seconds: float, per_second: float, maker: str = "") -> float:
         """(MECH114) `up` x the share the boss stays in the ground (ground_stay); the rows kept."""
         nonlocal still_off, fixed_off
-        stay, row, how = ground_stay(stats, radius, seconds, per_second)
+        stay, row, how = ground_stay(missing10.growing(stats, maker in (stats.get("_encroached") or ())), radius, seconds,
+                                     per_second)
         still_off *= 1 - up
         fixed_off *= 1 - up * row
         if stay < 1.0 and up > 0:
@@ -14992,12 +15257,12 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
             radius = shocked_ground_radius(name, stats)  # (MECH117: Storm Lance's with the build's area)
             if SHOCKED_GROUND_GATED.get(name) == "cull":  # (made only in the last t of the boss's pool)
                 up0 = _covered(uses, 1.0, ms / 1000) * min(1.0, number(feed.get("share")))
-                up = walk(up0, radius, ms / 1000, uses)
+                up = walk(up0, radius, ms / 1000, uses, name)
                 parts.append(f"{name}'s ground only when it explodes ({how}; {ms / 1000:g} s, {radius:g} m): {up:.0%}")
             elif name in SHOCKED_GROUND_GATED:
                 rate = min(uses, number(feed.get("rate")))
                 up0 = _covered(rate, 1.0, ms / 1000)
-                up = walk(up0, radius, ms / 1000, rate)
+                up = walk(up0, radius, ms / 1000, rate, name)
                 parts.append(f"{name}'s ground from {rate:.2f} of its {uses:.2f} uses/s ({how}; {ms / 1000:g} s, "
                              f"{radius:g} m): {up:.0%}")
             else:
@@ -15007,7 +15272,7 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
                 each, count, _, reach_how = (vivid_stags(uses, stats.get("_vivid")) if name == models.VIVID_STAMPEDE
                                              else (uses, 0, [], ""))
                 up0 = _covered(each, 1.0, ms / 1000)
-                up = walk(up0, radius, ms / 1000, each)
+                up = walk(up0, radius, ms / 1000, each, name)
                 where = (f"; once a Stag ({count} landings counted{': ' + reach_how if reach_how else ''}), at the end "
                          "of its full path, taken to be at the boss, LOW" if name == models.VIVID_STAMPEDE else "")
                 parts.append(f"{name}'s own ground on each use ({ms / 1000:g} s, {uses:.2f} uses/s, {radius:g} m{where}): "
@@ -15022,7 +15287,7 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
             continue
         radius = shocked_ground_radius(name, stats)
         up0 = _covered(rate, 1.0, seconds)
-        up = walk(up0, radius, seconds, rate)
+        up = walk(up0, radius, seconds, rate, name)
         parts.append(f"{name}'s ground from its own group ({how}; {seconds:.3g} s with its duration modifiers, "
                      f"{radius:g} m): {up:.0%}")
         off *= 1 - up
@@ -15427,6 +15692,7 @@ def jagged_ground(main: str | None, main_types: set[str], main_gems: set[str], s
     independent; a skill other than the main one makes none here (an undercount, said in the note). `texts`: the build's
     lines, for the "N% increased Jagged Ground Duration" lines."""
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
+    stats = missing10.growing(stats, missing10.ENCROACHING_GROUND in main_gems)  # (MISSING10 U56)
     uses = number(stats.get("Speed"))
     off, parts, notes = 1.0, [], []
     # (MECH114: the boss walks out of a patch, ground_stay; the patch's radius taken as the skill's area, PoB's
@@ -16929,6 +17195,11 @@ def _stunned_enemy_recently(lines: list[str], stats: dict) -> tuple[object, str]
     heavy, heavy_how = models.heavy_stun_rate(stats)
     light, light_how = models.light_stun_rate(stats, "Melee" in (stats.get("_main_types") or set()))
     up = 1.0 - (1.0 - min(1.0, RECENTLY * max(heavy, 0.0))) * math.exp(-RECENTLY * max(light, 0.0))
+    # (MISSING10 U74, an UNDERCOUNT) a Shield Bash's / Parry's Light Stun is a Stun too, evenly spaced (one a blocked hit)
+    bash, bash_how = stats.get(missing10.BASH_KEY) or (0.0, "")
+    if bash > 0 and any(STUNNED_ENEMY_RECENTLY.search(t) and "two handed" not in t.lower() for t in lines):
+        up = 1.0 - (1.0 - up) * (1.0 - min(1.0, RECENTLY * bash))
+        light_how += f"; + {bash:.3f}/s: {bash_how}"
     if up < MIN_UPTIME:
         return 0.0, (f"the main skill doesn't Stun the boss (Heavy: {heavy_how}; Light: {light_how}): off")
     return _box(up, f"the main skill Stuns the boss: Heavy {heavy:.3f}/s ({heavy_how}), Light {light:.3f}/s "
@@ -17189,6 +17460,7 @@ CONDITIONS: list[Condition] = [
     Condition("multiplierCurseExpiredOnEnemy", "A curse of yours past its threshold of Curse Duration",
               value_fn=_curse_expired, fields=()),  # (MECH78, MD-8)
     Condition(TOTEM_PLACED, "You summoned a Totem Recently", value_fn=totem_placed_recently, fields=()),  # (MECHR36)
+    Condition("conditionHaveTotem", "You have a Totem", value_fn=have_side_totem, fields=()),  # (MISSING7 15)
     *(Condition(var, f"You {PAST_TENSE[APPLIED_RECENTLY[var]].lower()} an enemy Recently",
                 value_fn=_applied_recently(var), fields=APPLIED_RECENTLY_FIELDS) for var in APPLIED_RECENTLY),  # (MECH76)
     Condition("conditionEnemyFrozen", "Frozen", value_fn=_immobilised("Freeze", "Frozen"),
@@ -17300,7 +17572,7 @@ CONDITIONS: list[Condition] = [
     Condition(HIT_RECENTLY_VAR, "Hit recently (your own hits in other groups; MECH126)", value_fn=_you_hit_recently,
               fields=()),
     Condition("conditionAtCloseRange", "Enemy at close range (a melee main skill)", main_types=("Melee",)),
-    *(Condition(var, label, value_fn=debuff_uptime(var),
+    *(Condition(var, label, value_fn=ash_box if var == "conditionEnemyCoveredInAsh" else debuff_uptime(var),  # (MISSING8 25)
                 fields=("Speed", "HitChance", "CritChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                         *models.IMMOBILISE_FIELDS))  # (MECH85: debuffs on Heavy Stun read heavy_stun_rate)
       for var, label in (("conditionEnemyBlinded", "Blinded"), ("conditionEnemyMaimed", "Maimed"),
@@ -17430,6 +17702,18 @@ def _line_qualifiers(line: str) -> tuple[frozenset[str], ...]:
 
 def qualifies(line: str, skill_types: set[str]) -> bool:
     return all(types & skill_types for types in _line_qualifiers(line))
+
+
+# (TRAIN193A, real PoB, an UNDERCOUNT to 0) "Gain 3 Rage when you summon a Totem" (Tukohama's Fury): the Totem is what sets the
+# gain off, not a demand on the main skill, so with any other main skill the line was dropped before its totems were counted
+# (checked: the Rage-gain wordings of PoB's ModCache and the 1.0.1 tree: this trigger is the one that names a kind of skill
+# without asking the main skill to be it; "on Melee Hit" does ask, and Minions' lines stay out).
+RAGE_TRIGGER = re.compile(r"\bwhen you summon a totem\b", re.I)
+
+
+def rage_qualifies(line: str, skill_types: set[str]) -> bool:
+    """`qualifies` for a line that gives Rage, its RAGE_TRIGGER words left out."""
+    return qualifies(RAGE_TRIGGER.sub("", line), skill_types)
 
 
 def text_evidence(condition: Condition, line: str) -> bool:
@@ -17882,15 +18166,19 @@ class Conditions:
                                         "Supported Skills'; its 0.5 stats carry none; MEDIUM, RE-CHECK)")
         return 0.0, ""
 
-    def _raging_cry(self, power: float) -> list[tuple[str, float, float, str]]:
+    def _raging_cry(self, power: float, line: float = 0.0, warcries=frozenset()) -> list[tuple[str, float, float, str]]:
         """[(Warcry, uses a second, Rage a use, how)] for each enabled skill a Raging Cry supports (RAGING_CRY_STAT's
-        note)."""
+        note). (MISSING3 U23) `line`: the Rage per 5 Power your items' "Warcries grant N Rage" gives each of `warcries`."""
+        from builder.search import missing3
+
         raw = self.build.call("activeSkills", supportStats=[RAGING_CRY_STAT, models.ECHO_POWER_STAT,
                                                             ECHO_TIMES_STAT])["skills"]
-        found = [(s["name"], number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)),
+        found = [(s["name"], (number((s.get("supportStats") or {}).get(RAGING_CRY_STAT))
+                              + (line if s["name"] in warcries else 0.0)),
                   number((s.get("supportStats") or {}).get(models.ECHO_POWER_STAT)),
                   number((s.get("supportStats") or {}).get(ECHO_TIMES_STAT))) for s in raw
-                 if not s.get("disabled") and number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)) > 0]
+                 if not s.get("disabled") and (number((s.get("supportStats") or {}).get(RAGING_CRY_STAT)) > 0
+                                               or line > 0 and s["name"] in warcries)]
         if not found:
             return []
         uses = self._group_uses(self.build.call("groups")["groups"], {n for n, *_ in found})
@@ -17899,7 +18187,9 @@ class Conditions:
             counted = power * max(0.0, 1 + less / 100) if less < 0 else power
             amount = per * math.floor(counted / RAGING_CRY_STEP + 1e-9)
             unrounded = per * counted / RAGING_CRY_STEP
-            said = (f"{per:g} per 5 of {counted:g} Power" + (f" (Echoing Cry's {-less:g}% less Power: {power:g} -> "
+            said = (f"{per:g} per 5 of {counted:g} Power"
+                    + (f" ({line:g} {missing3.WARCRY_RAGE_SAID})" if line > 0 and name in warcries else "")
+                    + (f" (Echoing Cry's {-less:g}% less Power: {power:g} -> "
                                                               f"{counted:g})" if less < 0 else "")
                     + ", whole steps (RESEARCH34 R34-2, MEDIUM)"
                     + (f"; row, unrounded: {unrounded:g} a use" if abs(unrounded - amount) > 1e-9 else "")
@@ -18003,7 +18293,8 @@ class Conditions:
                 if attacks_only and "Attack" not in main_types:
                     continue
                 own = models.at_main_share(stats)
-                hits = number(own.get("Speed")) * models.spread_hits(own) * models.hit_fraction(own)
+                hits = (number(own.get("Speed")) * models.spread_hits(own) * models.hit_fraction(own)
+                        * missing10.echo_factor(own))  # (MISSING10 U152)
                 where = f"the main skill, {name}"
             else:
                 row = next((r for r in side_rows or () if r.get("index") == group and r.get("name") == name), None)
@@ -18791,9 +19082,12 @@ class Conditions:
         rates = {r.get("index"): r for r in self.build.call("useRates", indices=sorted(set(where.values())))["rates"]} \
             if where else {}
         shares = []
+        from builder.search import missing3
+
         texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]  # (the Glory lines, MECHC13)
         stats = {**stats, "_main_share": self._main_share(),  # (MECHC45: the main skill's hits at its share of the fight)
-                 **boss_in_presence(self.build, texts)}  # (MECHC50: the Presence Glory line)
+                 **boss_in_presence(self.build, texts),  # (MECHC50: the Presence Glory line)
+                 **missing3.glory_warcries(self.build, texts)}  # (MISSING3 U22: Glory when you Warcry)
         # (MECHC55 / MECHC56: models.GLORY_ROWS' note) the build's other skills' hits, by PoB's attack flag (a
         # weapon-granted Quarterstaff Strike has no gem entry) and the Combo builder's Strikes: the one reader every
         # Glory skill's readers share (glory_feed)
@@ -18899,12 +19193,15 @@ class Conditions:
                                flask=r10_models10.mana_flask_infusions(  # (R10 MODEL11: 1.0's Mana Flask Infusions)
                                    self.build, [line["text"] for line in lines]))
 
-    def _open_weakness(self, texts: list[str]) -> tuple[float, str]:
+    def _open_weakness(self, texts: list[str], life: float = OPEN_WEAKNESS_LIFE, life_how: str = "",
+                       inherent: float = 0.0) -> tuple[float, str]:
         """(share of the fight's time the boss has an Open Weakness, how): open_weakness_share of PoB's Full DPS with
         both Open Weakness boxes off over on (probed, the boxes put back after). Where a ledger stand-in counts the
         "N% more damage against enemies with an Open Weakness" line instead of PoB's parse (COV33's pob_wrong entry drops
         the parse and adds the MORE at this share), the box doesn't move it, so its N% is put back into the DPS inside:
-        PoB counting it is told by a third probe, the damage box alone off (the line is the box's only reader)."""
+        PoB counting it is told by a third probe, the damage box alone off (the line is the box's only reader).
+        (MISSING3) `life`, `life_how`: the share of its Life inside the Weaknesses where Skewer inflicts some; `inherent`: 1.0's
+        own 20% more against an Open Weakness, which PoB's boxes don't move, put back into the DPS inside too."""
         before = self.build.call("getConfig")["input"]
         saved = {var: before.get(var) for var in OPEN_WEAKNESS_VARS}
         more = sum(float(m.group(1)) for t in texts if (m := OPEN_WEAKNESS_MORE.match(t.strip()))) / 100.0
@@ -18924,8 +19221,9 @@ class Conditions:
         stand_in = more > 0 and bare > 0 and on / bare < 1.0 + more / 2.0
         if stand_in:
             ratio /= 1.0 + more
-        share = open_weakness_share(ratio)
-        return share, (f"its Open Weakness segments are {OPEN_WEAKNESS_LIFE:.0%} of its Life; Full DPS {on:,.0f} in them"
+        ratio /= 1.0 + inherent
+        share = open_weakness_share(ratio, life)
+        return share, (f"its Open Weakness segments are {life:.0%} of its Life{life_how}; Full DPS {on:,.0f} in them"
                        + (f" x {1 + more:g} (the {more:.0%} more a ledger stand-in counts)" if stand_in else "")
                        + f", {off:,.0f} outside, so {share:.0%} of the fight's time")
 
@@ -19103,10 +19401,13 @@ class Conditions:
                        f"until the next cast (MEDIUM-LOW: players mostly recast it after a move, R47-5; if forced moves "
                        f"don't break the line: {plain:.0%})" + falling)
 
-    def _skill_infused(self, lines: list[dict], stats: dict, skill: str, element: str) -> tuple[float, str]:
+    def _skill_infused(self, lines: list[dict], stats: dict, skill: str, element: str,
+                       own: float | None = None) -> tuple[float, str]:
         """(MECHB55) (share of `skill`'s casts that consume an `element` Infusion, how): _arc_infused's reading for any
         skill: the build's Infusions of it (and Verisium's), shared among its consumers by their uses, over the skill's
-        casts less those that keep the Infusion, capped and with their expiry (assumptions.infusion_found)."""
+        casts less those that keep the Infusion, capped and with their expiry (assumptions.infusion_found). `own`
+        (A67-600): the uses a second of `skill` that take an Infusion, where the caller knows them."""
+        from builder.search import missing3
         from builder.search.assumptions import infusion_cap, infusion_found, infusion_keep, infusion_pool_seconds
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
@@ -19121,6 +19422,9 @@ class Conditions:
         if CANDLEMAKER in uses:  # (GEMR33: one Infusion an 8 s of channelling)
             uses[CANDLEMAKER] = candlemaker_infusion_uses(
                 uses[CANDLEMAKER], number(stats.get("Speed")) if CANDLEMAKER == self.main_skill else 0.0)
+        missing3.shard_uses(uses, self.main_skill, lambda s: self._skill_duration(s))  # (A67-600: one Infusion an impact, not a cast)
+        if own is not None and skill in uses:
+            uses[skill] = own
         mine = uses.get(skill, 0.0)
         if mine <= 0:
             return 0.0, f"{skill} isn't cast (no use rate): 0"
@@ -19153,6 +19457,9 @@ class Conditions:
         volley_how = ""
         if EMBER_FUSILLADE in uses and uses[EMBER_FUSILLADE] > 0:  # (MECHC29, K2-11: one Infusion per Fusillade)
             uses[EMBER_FUSILLADE], volley_how = self._fusillades(uses[EMBER_FUSILLADE])
+        from builder.search import missing3
+
+        missing3.shard_uses(uses, self.main_skill, lambda s: self._skill_duration(s))  # (MISSING3: one Infusion an impact, not a cast)
         if INCINERATE in uses and uses[INCINERATE] > 0:  # (COV76, R101-78: one consume check a sustain step)
             uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
         if CANDLEMAKER in uses and uses[CANDLEMAKER] > 0:  # (GEMR33: one Infusion an 8 s of channelling)
@@ -19187,6 +19494,7 @@ class Conditions:
         their element, then the multi-element ones (Firestorm) on what is left of theirs. Mean rates: random pickups
         leaving a consumer short while its supply covers it on average are not counted (a small OVERCOUNT of Skyfall's
         share left, LOW)."""
+        from builder.search import missing3
         from builder.search.assumptions import infusion_keep
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
@@ -19199,6 +19507,7 @@ class Conditions:
                 else others.get(n, self._chosen_use(n)) for n in consumers}
         if uses.get(EMBER_FUSILLADE, 0.0) > 0:
             uses[EMBER_FUSILLADE] = self._fusillades(uses[EMBER_FUSILLADE])[0]
+        missing3.shard_uses(uses, self.main_skill, lambda s: self._skill_duration(s))  # (A67-600)
         keep = infusion_keep([line["text"] for line in lines], getattr(self.build, "archon_losses", None))[0]
         supply, _ = self._infusion_supply(lines, bomb=True, elements={e for n in consumers for e in consumers[n]})  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         left = {e: number(supply.get(e)) for e in ("Fire", "Cold", "Lightning")}
@@ -20080,6 +20389,7 @@ class Conditions:
             # the Heavy Stun readers here counted at every use: 0 (the other skills' buildup still counts, _buildup_others)
             stats["HeavyStunBuildupAvg"] = 0.0
         stats["_main_share"] = self._main_share(hits=False)  # (MECHC45; the hit cut applied just below, MECH98's)
+        stats[missing10.ECHO_KEY] = missing10.main_echo(self.build, self.main_skill)  # (MISSING10 U152, a round behind)
         # (GEMR32, MECHR38 row 2: an OVERCOUNT) Eviscerate's use time per Frenzy Charge it consumes, from its own model a
         # round behind (r10_gemr1.eviscerate_for: build.frenzy_busy_k), for FRENZY_BUSY's cut in _charges_held
         stats["_frenzy_busy_k"] = (number(getattr(self.build, "frenzy_busy_k", 0.0))
@@ -20237,9 +20547,14 @@ class Conditions:
         if (shade_flow and number(shade_flow[0]) > 0
                 and any(PROSPERO_CONSUME.match(str(line["text"]).strip()) for line in lines)):
             consumers.setdefault("Power", {})[PROSPERO] = number(shade_flow[0])
+        from builder.search import missing8 as m8_reaper  # (A67-609: REAPER's note, a round behind)
+
+        if (m8_entries := m8_reaper.reaper_entries(self.build, [line["text"] for line in lines])) > 0:
+            consumers.setdefault("Power", {})[REAPER] = m8_entries
         own_kept: dict[str, dict[str, float]] = {}  # (MECHC58: each consumer's own chance not to remove; OWN_KEPT)
         spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE, VILE_COMMUNION,
-                                                                            "Moonbeams (Bloodforged)", PROSPERO})  # (GEMR19; MECHR34)
+                                                                            "Moonbeams (Bloodforged)", PROSPERO,
+                                                                            REAPER})  # (GEMR19; MECHR34; MISSING8)
         if spenders:
             for row in self.build.call("activeSkills", levelStats=spenders, supportStats=list(OWN_KEPT_STATS))["skills"]:
                 if row.get("name") in spenders and not row.get("disabled"):
@@ -20372,13 +20687,10 @@ class Conditions:
                 DAZING_BLOCKS.match(t.strip()) for t in texts) or any(  # (COVP1: Dazing Blocks reads it too)
                 BLOCKING_SKILL_RECENTLY.search(t) for t in texts):  # (MECHR1: active_blocked_recently_share)
             # (MECHC36, K2-6: Magma Barrier's charge needs a Block with the shield raised: the share it's up)
-            from builder.search import recovery
+            from builder.search import missing7
 
             presses = getattr(self.build, models.ITEM_PRESSES, None) or {}
-            stats["_raised_share"] = (
-                1.0 if self.main_skill in recovery.ACTIVE_BLOCK_CHANNELS else
-                min(1.0, presses[models.RAISE_SHIELD][0] * recovery.RAISED_TAP_SECONDS)
-                if models.RAISE_SHIELD in presses else 0.0)
+            stats["_raised_share"] = missing7.raised_block_share(self.main_skill, presses, texts)  # (MISSING7 2)
         if (flow := getattr(self.build, "corpse_flow", None)) is not None:  # (MECHR12: models.CORPSE_FLOW's note)
             stats["_corpse_flow"] = flow
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: from the assumptions' corpse model)
@@ -20493,6 +20805,7 @@ class Conditions:
             stats[missing4.MAP_KEY] = m4_map
         if any(KILL_LINE.search(t) for t in texts):  # (MECHC9, A23-4: on-kill lines at the build's kills)
             stats["_kills"] = self._kills()
+            stats[missing10.KILLER_KEY] = missing10.killer_uses(self, texts)  # (U69)
             stats[KILL_TWICE_KEY] = self._kill_twice(texts)  # (MECHC97: Tear / Killjoy, KILL_TWICE_KEY's note)
             if any(n.get("name") == models.MIST_RAVEN and n.get("enabled", True) for g in self.build.call("groups")["groups"]
                    if g.get("enabled") is not False for n in g.get("gems") or []):  # (MECHC95: its quality's extra charge)
@@ -20542,7 +20855,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_m7_side_totems": getattr(self.build, "m7_side_totems", None), "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
@@ -20724,6 +21037,8 @@ class Conditions:
             stats["_presence_seconds"] = self.presence_seconds(texts, stats)  # (MECH59: Attrition, the ramps)
         if models.ARCHON_OF_CHAYULA in names:  # (MECH101: its Withered on Hit, CHAYULA_WITHER_STAT's note)
             stats["_chayula_wither"] = self._chayula_wither(lines, stats)
+        if getattr(self.build, "ghorr_withered", None):  # (MISSING8 section 3: Covenant of Ghorr's Bloatfly Swarms)
+            stats["_ghorr_wither"] = self.build.ghorr_withered
         if any(WITHER_PER_NECROTIC.match(t.strip()) for t in texts):  # (MECHR31: Instilled Venom's Necrotic Poisons)
             from builder.search import r10_models10 as r10m_nec
             stats[NECROTIC_COUNT_KEY] = r10m_nec.necrotic_count(self.build, texts)
@@ -20816,6 +21131,7 @@ class Conditions:
                 (main.get("supportStats") or {}).get(missing4.PINNED_STAT)))
             stats["_break_more"] = missing4.both_more(number(stats.get("_break_more")), number(
                 (main.get("levelStats") or {}).get(missing4.BREAKER_STAT)))
+        stats["_encroached"] = missing10.encroached_of(self.build)  # (MISSING10 U56: skills with Encroaching Ground)
         # Shocked Ground (shocked_ground): the main skill's own, the Shocking Leap support on it, and the lines
         if self.main_skill in SHOCKED_GROUND_SKILLS or SHOCKED_GROUND_SUPPORT in main_gems:
             raw = self.build.call("activeSkills", levelStats=[self.main_skill],
@@ -20860,6 +21176,7 @@ class Conditions:
             if intimidated else {})
         stats["_stationary"] = (not self.stationary_off and not self.moving
                                 and any(STATIONARY_LINE.search(t) for t in texts))
+        self.build.stands_still = stats["_stationary"]  # (MISSING8: the Bat Idol's trail, in assumptions)
         # (MECH67) the boss's Power with the build's Power lines (models.boss_power): Glory, the roar's Empowers
         if any(models.MADNESS_MINION.match(t.strip()) or WITHER_MINIONS.match(t.strip()) for t in texts):
             # (MECH96: the minions' Gruelling Madness; MECH114: their Withered, _withered_stacks)
@@ -20877,7 +21194,10 @@ class Conditions:
             stats["_combo_on_use"] = self._combo_on_use(main_gems)
         if any("Warcry" in (types or ()) for types in gem_types.values()):  # (MECHC43: RAGING_CRY_STAT's note; any
             # Warcry, so a carrier other than Raging Cry counts too: its exclusivity is UNVERIFIED beyond the game files)
-            stats["_raging_cry"] = self._raging_cry(models.power_of(stats))
+            from builder.search import missing3  # (U23: "Warcries grant N Rage per 5 Power" on an item)
+
+            stats["_raging_cry"] = self._raging_cry(models.power_of(stats), missing3.warcry_rage(texts),
+                                                    {n for n, types in gem_types.items() if "Warcry" in (types or ())})
         from builder.search import r10_models10  # (R10 MODEL11: the Rage line's Blades, RAGE_WHILE_BLADE's note)
 
         if any(r10_models10.RAGE_WHILE_BLADE.match(t.strip()) for t in texts):
@@ -20885,8 +21205,14 @@ class Conditions:
 
             stats[r10_models10.BLADE_PRESENCE_KEY] = r10_models10.blade_presence_share(
                 self.build, SimpleNamespace(name=self.main_skill), stats)
+        from builder.search import missing7 as missing7_spent  # (TRAIN193A: Short Temper's Rage, RAGE_IF_SPENT's note)
+
+        stats[missing7_spent.CHARGE_SPENT_KEY] = missing7_spent.charge_spent_shares(self.build, texts)
         if any(r10_models10.TOTEM_SUMMON_RAGE.match(t.strip()) for t in texts):  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
             stats[r10_models10.TOTEM_SUMMONS_KEY] = r10_models10.totem_summons(self.build)
+            placed = (stats.get("_events") or {}).get("SummonsTotem") or (0.0, "")  # (MISSING7 15: one beside the main)
+            if stats[r10_models10.TOTEM_SUMMONS_KEY][0] <= 0 and number(placed[0]) > 0:
+                stats[r10_models10.TOTEM_SUMMONS_KEY] = placed
         ash_n = max((float(m.group(1)) for t in texts if (m := r10_models10.ASHCALLER_BOOST.match(t.strip()))),
                     default=0.0)  # (MECHR5: Ashcaller's Fire Infusion boost; r10_models10.ASHCALLER_BOOST's note)
         if ash_n > 0:
@@ -20903,8 +21229,15 @@ class Conditions:
         if any(BOOSTED_SUBJECT.search(t.strip()) and "intimidat" in t.lower() and "effect of" not in t.lower()
                for t in texts) and any("inflicted by boosted skills" in t.lower() for t in texts):
             self.build.boosted_intimidate = boosted_intimidate_up(texts, stats)
+        stats[RAGE_DARKNESS_KEY] = getattr(self.build, "darkness_flow", None)  # (MISSING1 O6: a round behind)
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
+            if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
+                stats["MaximumRage"] = models.RAGE_MAXIMUM
+        from builder.search import missing3 as missing3_rage  # (MISSING3 U24: Inner Rage's Rage from consumed Darkness)
+        if inner := missing3_rage.inner_rage(self.build, self.main_skill, main_gems):
+            stats["_inner_rage"] = inner
+            stats["_inner_rage_space"] = missing3_rage.inner_rage_flow(self.build)  # (A67-601)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
                 stats["MaximumRage"] = models.RAGE_MAXIMUM
         from builder.search import r10_gemr1 as gemr5_bt  # (R10 GEMR5: Bloodthirst's Rage on hits vs the Bleeding boss)
@@ -20988,8 +21321,16 @@ class Conditions:
         if parse8_lines.has_flame_lines(texts):
             stats[parse8_lines.FLAME_KEY] = self._sacrificial_flames(stats)
             self.build.sacrificial_flame = stats[parse8_lines.FLAME_KEY]  # (for Assumptions: the Extra Fire line)
-        if any(REVEAL_WEAKNESS.match(t.strip()) for t in texts):  # (MECH78, MC-1: its share of the fight's time)
-            stats["_open_weakness"] = self._open_weakness(texts)
+        from builder.search import missing3  # (U31: Skewer inflicts Weaknesses; each Open one is 20% more damage)
+
+        revealed = any(REVEAL_WEAKNESS.match(t.strip()) for t in texts)  # (MECH78, MC-1: its share of the fight's time)
+        inflicted, inflicted_how = 0.0, ""
+        if rules10.on() and missing3.SKEWER in gem_types:
+            inflicted, inflicted_how = missing3.skewer_weakness(self.build, self.main_skill, stats, self._daze_fight_seconds())
+        if revealed or inflicted > 0:
+            stats["_open_weakness"] = self._open_weakness(
+                texts, 1 - (1 - (OPEN_WEAKNESS_LIFE if revealed else 0.0)) * (1 - inflicted),
+                f" ({inflicted_how})" if inflicted_how else "", missing3.open_weakness_bonus() / 100)
         if self._full_life_readers(texts, gem_types):  # (MECH97: the boss on Full Life while its shield goes)
             from builder.search import missing6 as missing6_life
 
@@ -21095,12 +21436,15 @@ class Conditions:
         beside = {n["name"] for g in groups_now if g.get("enabled") is not False for n in g.get("gems") or []
                   if n.get("enabled", True) and n["name"] != self.main_skill
                   and not (every.get(n["name"]) or {"support": True}).get("support")}
+        from builder.search import missing7 as missing7_rage  # (MISSING7 9: the skills' and weapons' own Rage on Hit)
+
         raw = self.build.call("activeSkills", levelStats=[self.main_skill, *sorted(beside)],
                               setStats=[CANNOT_BREAK],  # (PBEXPORT7: main_cannot_break, per stat set)
                               supportStats=[*DAZE_SKILL_STATS, *BREAK_STATS, BREAK_MORE_STAT, CANNOT_BREAK,
                                             MARK_BREAK_STAT, BRITTLE_BREAK_STAT, FINAL_BREAK_STAT,
                                             FINAL_BREAK_FLAT_10, PARRY_BREAK_10,  # (FIXUP4)
                                             PIN_BREAK_STAT,  # (R10 GEMR5: Breaking Pin, r10_gemr1.breaking_pin)
+                                            *missing7_rage.RAGE_STATS,  # (MISSING7 9: Rage I-III, Medved's Felling)
                                             MULTI_CHARGE_STAT,  # (MECHC46: the side skills' flag, GENERIC_HIT's note)
                                             models.CASCADES_PER_SIDE])  # (MECH124, A48-17: side_hits_a_use)
         gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174: the Armour Break supports Break no Armour)
@@ -21127,6 +21471,10 @@ class Conditions:
         stats["_daze_weapon_lines"] = {line["text"] for line in lines if line["source"].startswith("item:Weapon")}
         group_rows: dict = {}
         uses = self._group_uses(groups_now, hitters, group_rows) if hitters else {}
+        from builder.search import missing8 as dazzle_m8  # (MISSING8 21)
+
+        stats["_dazzle"] = dazzle_m8.dazzle_hits(groups_now, self.main_skill,
+                                                 models.hits_per_second(models.at_main_share(stats)), uses)
         if CRACKLING_PALM in hitters:  # (its bolts at the main skill's Unarmed Melee hits, for every reader of the rows)
             uses[CRACKLING_PALM] = palm[0]
             for row in group_rows.values():
@@ -21190,6 +21538,15 @@ class Conditions:
         for r in stats["_side_rows"]:  # (MECH127: its socket group, which its readers match by)
             if isinstance(r.get("index"), tuple):
                 r["index"], r["active"] = r["index"]
+        stats[missing7_rage.OWN_RAGE_KEY] = self.build.m7_own_rage = missing7_rage.own_rage_rows(
+            self.main_skill, main_entry(self.build, self.main_skill, raw["skills"]),
+            [e for e in raw["skills"] if e.get("name") in beside],
+            lambda name: (every.get(name) or {}).get("skillTypes"), texts, stats.get("_weapon_types") or (),
+            number(stats.get("MaximumRage")) or models.RAGE_MAXIMUM)
+        # (TRAIN193A: missing7.line_rage's note, lines whose wording PoB doesn't know as Rage)
+        self.build.m7_line_rage = missing7_rage.line_rage(self.build, texts, stats, _rage_gain, lambda t: rage_qualifies(t, main_types))
+        if (stats[missing7_rage.OWN_RAGE_KEY] or self.build.m7_line_rage) and number(stats.get("MaximumRage")) <= 0:
+            stats["MaximumRage"] = models.RAGE_MAXIMUM  # (PoB reports its 30 only with a "can gain Rage" line)
         # (MECH124, A48-11) the side minions' rows in the same shape, for side_chill_share only (side_minion_rows' note)
         stats["_side_minion_rows"] = side_hit_rows(minion_rows, minion_groups, hit_names, groups_all.get("mainSocketGroup"),
                                                    models.press_choices(self.build), threshold=number(
@@ -21206,6 +21563,11 @@ class Conditions:
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)
         self._side_galvanic(stats["_side_rows"], own_rows, stats, groups_all.get("mainSocketGroup"))  # (MECHC48: SIDE_GALVANIC's note)
         self.build.side_rows = list(stats["_side_rows"] or [])
+        # (MISSING7 12: Ravenous) a totem main's landed Hits a second (missing7.totem_hits adds the totems beside the main).
+        # (TRAIN193A, real PoB, an UNDERCOUNT to 0) by _totem_main too: a totem's hitting skill has its own name ("Shockwave
+        # Slam" for the main skill Shockwave Totem), so the name _main_by_totem asks for was never the one byTotem marks
+        self.build.m7_totem_hits = (models.hits_per_second(models.at_main_share(stats))
+                                    if stats["_main_by_totem"] or _totem_main(stats) else 0.0)
         if INCISION_OTHERS and stats["_side_rows"] and (  # (MECH131: INCISION_OTHERS' note) the other groups' Incision
                 any(n["name"] in INCISION_SUPPORTS for g in groups_now for n in g.get("gems") or [] if n.get("enabled", True))
                 or any(INCISION_CHANCE.match(t.strip()) for t in texts)):
@@ -21221,6 +21583,9 @@ class Conditions:
             maimed = more
         if maimed:
             stats["_debuff_extra"]["conditionEnemyMaimed"] = maimed
+        if darts := missing10.dart_maim_of(self.build):  # (MISSING10 U62: Dart Traps' own Maim, a resolve behind)
+            stats["_debuff_extra"]["conditionEnemyMaimed"] = combine_maim(
+                stats["_debuff_extra"].get("conditionEnemyMaimed"), darts)
         if spectre_maim := self._spectre_maim(minion_rows):  # (MECH139: a monster skill's own Maim, models.SPECTRE_STATS)
             got = stats["_debuff_extra"].get("conditionEnemyMaimed")
             stats["_debuff_extra"]["conditionEnemyMaimed"] = combine_maim(got, spectre_maim)
@@ -21256,6 +21621,8 @@ class Conditions:
             stats["_buildup_others"] = mr24ce_mechr1.coursing_energy_others(
                 texts, stats["_buildup_others"], hit_rows, groups_all.get("mainSocketGroup"),
                 getattr(self.build, "shocked_ground_up", None), models.press_choices(self.build))
+        if latch := getattr(self.build, "ignite_latch_fill", None):  # (MISSING10 U59: a resolve behind)
+            stats["_buildup_others"] = merge_fills(stats["_buildup_others"], latch)
         self.build.buildup_others = dict(stats["_buildup_others"])
         # (MECH89) Mark for Death on the build's Mark, at the Marked share (MARK_BREAK_STAT)
         mark_pct = max((number((s.get("supportStats") or {}).get(MARK_BREAK_STAT)) for s in raw["skills"]
@@ -21322,6 +21689,13 @@ class Conditions:
 
         if beetle_breaks := r10_gemr1.beetle_breaks_live(self.build):
             stats["_break_others"] = list(stats["_break_others"]) + list(beetle_breaks)
+        from builder.search import missing8 as sun_missing8  # (MISSING8 6: an add's Ignite reaching the boss)
+
+        sun_main = next((g for g in groups_all.get("groups") or [] if g.get("index") == groups_all.get("mainSocketGroup")), {})
+        sun_rows, sun_how = sun_missing8.sun_on_boss(
+            self.build, {n.get("name") for n in sun_main.get("gems") or [] if n.get("enabled", True)}, stats, others)
+        if sun_rows:
+            others, others_how = list(others) + sun_rows, "; ".join(filter(None, [others_how, sun_how]))
         if others:
             stats["_ailment_others"] = {"Ignite": others}
             said = stats.setdefault("_ailment_others_how", {})  # (Radiant Grief's aura may be said already)
@@ -21400,6 +21774,16 @@ class Conditions:
         burning = ground_ignite(carried, stats)
         if carry_how:
             burning = (burning[0], f"{burning[1]}; {carry_how}")
+        from builder.search import missing8 as cores_m8  # (MISSING8 15: Volatile Dead's cores Ignite, Bitter Dead's Chill)
+
+        core_pieces, stats["_core_chill"] = cores_m8.core_ailments(self.build, stats)
+        if core_pieces:
+            if "_flammability_mod" not in stats:
+                stats["_flammability_mod"] = self.build.call("flammabilityMagnitude") or {}
+            core_up, core_how = ground_ignite(core_pieces, stats)
+            burning = (1 - (1 - burning[0]) * (1 - core_up), "; ".join(filter(None, [
+                burning[1], core_how.replace("Ignited Ground Ignites", "Volatile Dead's cores Ignite")])))
+            carried = [*carried, *core_pieces]
         # (MECH83: the Ignite damage of grounds that name their Fire, Beira's Anguish / Birth of Fury: models.
         # ground_life_ignite_model) (label, share the ground Ignites the boss, its Ignite's DPS, how)
         stats["_ground_life_ignite"] = []
@@ -21636,6 +22020,18 @@ class Conditions:
         stats["_found_so_far"] = (found, uptimes)  # (MECH90: _blinded_maimed_bleeding reads the boxes found before it)
         self.off_values: dict[str, object] = {}  # var -> its box with the effect off, if not False (Withered's base stacks)
         self.alt_uptimes: dict[str, tuple[float, str]] = {}  # var -> (uptime, when) under another reading of the rule
+        # (MECHD15) Shield Bash / Parry's sweep always Light Stun the boss (models.bash_light_stuns' note); before the boxes
+        # since MISSING10 U74 (_stunned_enemy_recently), with 1.0's dual-sword Parry
+        bash_names = {n["name"] for g in groups_now if g.get("enabled") is not False for n in g.get("gems") or []
+                      if not n.get("support") and n.get("enabled", True)}
+        stats[missing10.BASH_KEY] = models.bash_light_stuns(
+            bash_names | ({"Parry"} if sword_parry[0] else set()), list(stats.get("_texts") or texts),
+            "Attack" in self.main_types, _boss_distance(list(stats.get("_texts") or texts), stats)[0],
+            bool(stats.get("Flag:CannotStun")),
+            # (MECHD21, AUDIT63 A63-18) Parry's sweep only when this round's parry_plan parries with Parry
+            ((self.parry_plan.parries, self.parry_plan.how) if self.parry_plan is not None
+             else (0.0, "no Parry plan this round")),
+            readied=not sword_parry[0] and bool(bash_names & set(missing10.ready_enters())))
         for condition in CONDITIONS:
             reason = None
             for line in lines:
@@ -21698,15 +22094,7 @@ class Conditions:
         self.build.time_freeze = self._time_freeze(groups_now)
         if self.build.time_freeze:
             stop_stats[bosses.TIME_FREEZE_INPUT] = (self.build.time_freeze[0], self.build.time_freeze[3])
-        # (MECHD15) Shield Bash / Parry's sweep always Light Stun the boss (models.bash_light_stuns' note)
-        bash_names = {n["name"] for g in groups_now if g.get("enabled") is not False for n in g.get("gems") or []
-                      if not n.get("support") and n.get("enabled", True)}
-        stop_stats[bosses.BASH_STUN_INPUT] = models.bash_light_stuns(
-            bash_names, stop_stats["_texts"], "Attack" in self.main_types,
-            _boss_distance(stop_stats["_texts"], stats)[0], bool(stats.get("Flag:CannotStun")),
-            # (MECHD21, AUDIT63 A63-18) Parry's sweep only when this round's parry_plan parries with Parry
-            ((self.parry_plan.parries, self.parry_plan.how) if self.parry_plan is not None
-             else (0.0, "no Parry plan this round")))
+        stop_stats[bosses.BASH_STUN_INPUT] = stats[missing10.BASH_KEY]  # (MECHD15; worked out before the boxes, U74)
         self.stop_share = round(min(bosses.act_stops(stop_stats)[0], 1.0), 2)
         self.build.boss_held = bosses.held_share(stop_stats)
         # (MECHB88, R79-2) each stop's kind and share, for readers that need the held windows' lengths (assumptions.
@@ -21740,6 +22128,8 @@ class Conditions:
         self.build.charges_kept = charges_kept_chance(texts)
         # (MECHC47) the Rage the build really spends a second, for Druidic Prowess (DRUIDIC_PROWESS's note)
         self.build.rage_spent = stats.get("_rage_spent_real")
+        # (MISSING1 O6, for preview.stealth: (net Rage a second, maximum Rage, Rage held alone), None with none held)
+        self.build.rage_net = stats.get(RAGE_NET_KEY)
         # (MECHC48, for MECH-B: {"share": the share of the spenders' asked Rage really paid (1 while Rage keeps up),
         # "asked": Rage/s they ask, "paid": Rage/s paid}, or None when nothing spends Rage; a round behind, as rage_spent)
         self.build.rage_paid = stats.get("_rage_paid")
@@ -21847,6 +22237,10 @@ class Conditions:
         self.build.pin_own_part = (own_pin / all_pin if all_pin > 0 else 0.0,
                                    f"the main skill's hits fill {own_pin / all_pin:.0%} of the Pin bar" if all_pin > 0
                                    else "nothing fills the boss's Pin bar")
+        from builder.search import missing7 as m7_exposure  # (MISSING7 7: "Exposure on Hit, lowering ... by N%")
+
+        self.build.valued_exposure_up = m7_exposure.valued_exposure_shares(texts, stats)
+        self.build.m7_past8 = m7_exposure.past8_events(texts, stats)  # (MISSING7 10: Weak Points, the coins' events)
         # (MECH90, for models.saitha_ignite_mods: the share of the fight the boss is Cursed / Pinned, from the boxes' own
         # models: a box found with no share is up all fight, one not found 0)
         self.build.enemy_shares = {
@@ -21854,6 +22248,11 @@ class Conditions:
                    else 1.0 if var in found and found[var][0] not in (False, 0, 0.0) else 0.0)
             for name, var in (("Cursed", "conditionEnemyCursed"), ("Pinned", "conditionEnemyPinned"),
                               ("HeavyStunned", "conditionEnemyHeavyStunned"))}  # (MECH124: Rupture, A45-20)
+        self.build.slow_shares = {  # (A67-615: the boxes that Slow the boss, for missing10.one_slow; read as above)
+            name: (min(max(number(uptimes[var]), 0.0), 1.0) if var in uptimes
+                   else 1.0 if var in found and found[var][0] not in (False, 0, 0.0) else 0.0)
+            for name, var in (("Chilled", "conditionEnemyChilled"), ("Maimed", "conditionEnemyMaimed"),
+                              ("Hindered", "conditionEnemyHindered"))}
         # (MECH91: Saitha's "Bleeding you inflict on Shocked enemies is Aggravated": the Shocked share as above)
         # (RAMP1, A45-31: the readers of these shares see the boss's ailments over the real fight, as the boxes do: each
         # share x its box's fight mean / steady share, fight_ramp.ramp_boxes' steady_uptimes)

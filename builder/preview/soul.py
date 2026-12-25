@@ -143,6 +143,13 @@ def decay_sources(build: Any) -> tuple[list[tuple[str, float, float]], list[str]
     if inc and out:
         out = [(n, r * max(0.0, 1 + inc / 100), s) for n, r, s in out]
         how.append(inc_how)
+    from builder.search import missing10
+
+    passed, passed_how = missing10.passed_decay(build, out)  # (MISSING10 U112: Necrolyte, from the adds that die beside the boss)
+    if passed > 0:
+        out.append(("Necrolyte", passed, 1.0))
+    if passed_how:
+        how.append(passed_how)
     return out, how
 
 

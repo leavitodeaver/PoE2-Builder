@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder import rules10
-from builder.search import bloodforged, gear as gear_mod
+from builder.search import bloodforged, gear as gear_mod, live_stats
 from builder.search.rares import Affix
 
 from tests.test_items22_grant_names import _pob_keys
@@ -23,7 +23,8 @@ def _row(rid: str) -> dict:
 
 def test_rows_from_the_game():
     rows = bloodforged.rows()
-    assert len(rows) == 70 and all(r["level"] == 65 for r in rows)
+    assert len(rows) == (74 if live_stats.since_1_0_1() else 70)  # (TRAIN193: 1.0.1's export has four more)
+    assert all(r["level"] == 65 for r in rows)
     nova = _row("ConquerorsBeltGrantsTriggerBloodNovaOnUsingLifeFlask1")
     assert nova["tags"] == ["belt"] and nova["pob_gems"] == ["Blood Nova"]
     assert bloodforged.lines(nova) == ("Trigger Blood Nova when you use a Life Flask", "Grants Skill: Level 20 Blood Nova")

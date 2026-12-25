@@ -13,7 +13,7 @@ Mercenary with no ascendancy, read back as a Duelist); this module holds the Kni
   Rare / Unique in your Presence (conditions.boss_in_presence), Liberator's Chariot (its Glory from the main's Attack
   hits on the boss and the build's Glory lines), the Honourbound cycle (Valour from the boss in your Presence and the
   Glory the Chariot consumes; Strikes spend it), Oathsworn's Shrine buff share of that cycle.
-GAPS (no numbers on any source, R103-5): the Chariot's Banner tab (Stun only), the Standards' buffs (Allies only) and
+GAPS (no numbers on any source, R103-5): the Chariot's Banner tab (Stun only), the Standards' defensive buffs (Allies only) and
 Ezomyte's Curse: rows at 0, said (UNDERCOUNTs), never silent. (R10 NEWD4: Wave of Justice, the Chariot's Explosion and
 the Standards' damage are now modelled from GGG's 1.0.0 preview tree export 73854d1: STANDARD_L1's note.)
 
@@ -571,6 +571,7 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
     where = (f"{made} {what} a placement and one every {every:g} s at L15 (over {rec_how}); placements: "
              + "; ".join(how) + f": {rate:.3f} {what} a second")
     added, notes, play = 0.0, [], ""
+    ally_mods: list[dict] = []  # (MISSING10 U76: the Runemarks' buff on your minions)
     if standard == "Maraketh Standard":
         pct = knight_pct(standard, lvl)
         full = maraketh_factor(spec["stages"])
@@ -617,6 +618,9 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
         play = (f"Warcry beside the Karui protrusions at the boss: without a Warcry 0, with your Warcries "
                 f"{added:,.0f} DPS{ASTERISK}")
     elif standard == "Kalguuran Standard":
+        from builder.search import missing10
+
+        ally_mods, ally_how = missing10.runemark_allies(build, rate)
         pct = knight_pct(standard, lvl)
         lo, hi = kalguur_base(lvl)
         hit, hit_how = flat_attack_hit(build, "KalguuranRunemark", standard, pct, {"Lightning": [lo, hi]},
@@ -628,8 +632,8 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                  f"LOW; RECHECK2) = {hit:,.0f} ({hit_how or 'none'}). Rows: {growth_rows(added, standard, lvl)} (the "
                  f"base held at level {lvl}'s); the card's level-1 base 1-8 kept (the old reading) "
                  f"{added * 4.5 / ((lo + hi) / 2):,.0f}; none set off (a boss standing still) 0. Not counted: its "
-                 f"Electrocution buildup; its 30 Guard and 10% of Damage as extra Lightning (Allies only, 'You do not "
-                 f"count as your own Ally', KeywordPopups: your minions / Squire, not modelled); {tail}")
+                 f"Electrocution buildup; its Guard on Allies ('You do not count as your own Ally', KeywordPopups). "
+                 f"{ally_how} (MISSING10 U76); {tail}")
         play = f"Fight the boss over the Kalguuran Runemarks: {added:,.0f} DPS{ASTERISK}"
     elif standard == "Vaal Standard":
         upper = standard_uptime(sources)  # (the old reading: the boss in a field whenever the Banner stands, a row)
@@ -713,7 +717,7 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                 f"{added:,.0f} DPS{ASTERISK}")
     notes.append({"label": label, "value": f"{added:,.0f} DPS", "confidence": "LOW", "basis": basis + ASTERISK,
                   **({"play": play} if play else {})})
-    return [], notes, added
+    return ally_mods, notes, added
 
 
 def default_allocation() -> dict:
@@ -1044,11 +1048,15 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                 f"{lvl} (the granted level: PoB's rule, UNVERIFIED for 1.0) in the 1.0 files, MountedChargeExplosionPlayer; 240% at level 1): "
                                 f"{boom:,.0f} a hit, {boom_dps:,.0f} DPS of the total (rows "
                                 f"{growth_rows(boom_dps, 'Explosion', lvl)}). "
-                                f"Not counted: the Banner Aura placed when the charge ends (Stun only); its 400% more "
-                                f"Stun buildup. Upper row: "
+                                f"Its Banner: the row below. Not counted: the charge's own 400% more Stun buildup. Upper row: "
                                 f"{main.name}'s hit scaled by {chariot_pct(lvl):g}% / its {own:.0f}% (its supports carried "
                                 f"over, A67-61): {upper:,.0f} DPS{ASTERISK}"),
                       "play": f"Charge the boss with Liberator's Chariot each time Glory is full{ASTERISK}"})
+        from builder.search import missing10  # (U63: its own Banner's Stun, Stun Threshold and Movement Speed)
+
+        flag_mods, flag_notes = missing10.chariot_banner(next(
+            (s for s in standard_sources(build, main.name, have, spend)[0] if s["name"] == CHARIOT_NAME), None))
+        mods, notes = mods + flag_mods, notes + flag_notes
     # Honourbound, Oathsworn (valour.honourbound_cycle: the one reading, A67-68 (a))
     consumed = chariot_uses * CHARIOT_GLORY  # (= glory_consumed(build, main.name, stats): one reading, A67-74)
     if "Honourbound" in have:
@@ -1137,9 +1145,9 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                 "(not chosen), and this preview's rows add nothing to it (an UNDERCOUNT where no "
                                 f"1.0 group exists){ASTERISK}")})
     if "Righteous Bastion" in have:
-        notes.append({"label": f"Righteous Bastion{ASTERISK}", "value": 0, "confidence": "LOW",
-                      "basis": (f"Guard for 4 s equal to 25% of Damage Blocked: a defence the boss-hit model doesn't "
-                                f"read yet (an UNDERCOUNT in defence){ASTERISK}")})
+        notes.append({"label": f"Righteous Bastion{ASTERISK}", "value": "see its Guard row", "confidence": "MEDIUM",
+                      "basis": (f"Guard for 4 s equal to 25% of Damage Blocked: the row 'Guard from Righteous Bastion', at the "
+                                f"hits this build Blocks{ASTERISK}")})
     return mods, notes, added
 
 

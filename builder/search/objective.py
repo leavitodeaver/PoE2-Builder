@@ -744,6 +744,63 @@ def regen_steady_loss(stats: dict, pool: str) -> float:
     return max(negative_regen(stats).get(pool, 0.0), number((kept or {}).get(pool)) if isinstance(kept, dict) else 0.0)
 
 
+# (MISSING5, AUDIT112 A67-596: an OVERCOUNT) Energy Shield a button hands out in one amount, whatever the build can hold (Self
+# Sacrifice, missing2.self_sacrifice): 5,000 Life and 40 maximum Energy Shield read 494 Energy Shield a second as recovery.
+# A pool that is full takes nothing in, so the amount counts up to what leaves Energy Shield a second: each landed hit of the
+# boss takes the smaller of the hit's part on Energy Shield (after its bypass) and maximum Energy Shield, plus the damage
+# over time that lands on it, less what the build's other Energy Shield recovery already refills. No Energy Shield, no hit
+# and no loss: 0. The field is no recovery.FIELDS row, so no reader takes the full amount for recovery.
+# Caveats checked: a second hit sooner than the refill isn't followed (the pool is taken as full again at each hit: the
+# generous side, LOW); a mapping request's pack hits are the same stats (packs.with_map_packs), a boss preset's hits its own.
+ES_OFFERED = "EnergyShieldOffered"
+# (MISSING8, U100: an OVERCOUNT) The same bound for EVERY source of Energy Shield (regeneration, leech, on hit, Recoup, on Block,
+# the added sources such as Demon Stitcher's per Spell cast, Recharge), not Self Sacrifice's alone: with 40 maximum Energy Shield
+# a build that gains 2,500 a second read all of it against the boss's damage, though each hit takes 40 off it at most.
+# boss_recovery's Energy Shield parts (with Recharge) together now count up to es_leaves; past it the pool is full. A pool
+# larger than each hit is unchanged. Caveats checked: "Excess Life Recovery ... is applied to Energy Shield" (Zealot's Oath,
+# excess Leech) goes INTO this pool and is held the same way; no line found lets Energy Shield recovery pass its maximum
+# (checked: every stat description of 27643583 with "overflow" / "excess": Life, Mana and Runic Ward have one, Energy Shield
+# none, and KeywordPopups Overflow; UNVERIFIED by a second source); a steady loss of Energy Shield makes room too.
+ES_LOSS_KEPT = "_energy_shield_loss"  # (self_drain hands boss_recovery the negative regeneration it took out)
+
+
+def es_hit_loss(stats: dict, taken: dict[str, float], hits: float) -> float:
+    """What the boss's landed hits take off Energy Shield a second: each hit its part after the bypass, at most the pool."""
+    most = number(stats.get("EnergyShield"))
+    if most <= 0:
+        return 0.0
+    weights = boss_hits.taken_weights(stats)
+    return sum(min(value * (1 - min(max(number(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100),
+                   max(hits, 0.0) * weights[t] * most) for t, value in taken.items() if value > 0)
+
+
+def es_leaves(stats: dict, taken: dict[str, float], hits: float) -> float:
+    """What leaves Energy Shield a second (ES_OFFERED's and ES_LOSS_KEPT's notes): the hits, and the damage over time on it."""
+    if number(stats.get("EnergyShield")) <= 0:
+        return 0.0
+    return (es_hit_loss(stats, taken, hits) + nonhit_split(stats, own_nonhit_loss(stats))[0]
+            + max(number(stats.get(ES_LOSS_KEPT)), 0.0))
+
+
+def es_offered(stats: dict, taken: dict[str, float], hits: float, others: float) -> float:
+    """What of ES_OFFERED counts a second, `others` the Energy Shield a second that comes back without it."""
+    offered = number(stats.get(ES_OFFERED))
+    if offered <= 0 or number(stats.get("EnergyShield")) <= 0:
+        return 0.0
+    return max(min(offered, es_leaves(stats, taken, hits) - others), 0.0)
+
+
+def es_offered_counted(stats: dict) -> float:
+    """(ES_OFFERED's note) what of a button's Energy Shield counts a second, beside the build's other recovery."""
+    if number(stats.get(ES_OFFERED)) <= 0:
+        return 0.0
+    stats = without_negative_regen(stats)
+    taken, hits, _ = boss_taken(stats)
+    others = (sum(number(stats.get(f)) for f in RECOVERY_POOLS["EnergyShield"][0]) + recoup(stats, taken, "EnergyShield")
+              + on_block(stats, "EnergyShield") + es_recharge(stats, hits)[0])
+    return es_offered(stats, taken, hits, others)
+
+
 def boss_recovery(stats: dict, rows: bool = True) -> dict:
     """Recovery per second against a boss, the boss's damage per second after mitigation, and the share recovered.
     `rows` False: without the report's two extra readings (no_deflect_share stays the share, no biggest_share), which
@@ -765,6 +822,9 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     reins, reins_how = reins_taken(stats, taken, own + boss_ignite_taken(stats), blood)  # (ITEMS11: Reins of the Lord)
     incoming += reins
     parts = {}
+    es_room = math.inf  # (MISSING8, U100: ES_LOSS_KEPT's note; stats without the pool keep their reading)
+    if "EnergyShield" in stats:
+        es_room = es_leaves(stats, taken, hits) + negative["EnergyShield"]
     # (R10 MODEL14, the manager's 11:12 ruling) Mana recovery counts only up to the damage Mind over Matter puts on Mana:
     # the boss's hits PAST Energy Shield (recovery.mom_mana_drain, the same figure the Mana cost cap takes off; PoB's
     # order, CalcDefence 588-620) + MoM x the non-hit loss (own degen, your items' Bleed, the boss's Ignites; PoB puts
@@ -782,14 +842,22 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
         back = recoup(stats, taken, pool) + on_block(stats, pool)
         # (R10 MODEL17: MAIN_HIT_INCOME's note) the main's own hits' part at the share of its uses the cap lets it pay
         unmade = unpaid * sum(number(stats.get(f"{MAIN_HIT_INCOME}:{f}")) for f in fields) if unpaid > 0 else 0.0
-        net = max(sum(number(stats.get(f)) for f in fields) + back - unmade - (cost_paid(stats, pool) if cost else 0.0),
-                  0.0)
+        net = sum(number(stats.get(f)) for f in fields) + back - unmade - (cost_paid(stats, pool) if cost else 0.0)
+        if pool == "Life" and net < 0:
+            # (MISSING5, A67-596's second half: an OVERCOUNT) Life Sacrificed past what the pool gets back is Life lost: before,
+            # the sum stopped at 0 and the rest (250 a second Sacrificed against 200 regenerated: 50) was charged nowhere
+            incoming += min(-net, max(-number(stats.get("LifeSacrificed")), 0.0))
+        if pool == "EnergyShield" and ES_OFFERED in stats:
+            net += es_offered(stats, taken, hits, net + es_recharge(stats, hits)[0])
+        net = max(net, 0.0)
         if pool == "Mana":
             net = min(net, mom_drain)
+        if pool == "EnergyShield":  # (MISSING8, U100: a full Energy Shield takes nothing in)
+            net = min(net, es_room)
         parts[pool] = net
     recharged, recharging = es_recharge(stats, hits)
-    if recharged > 0:  # (it refills only what was lost: at most the incoming damage)
-        parts["Energy Shield recharge"] = min(recharged, incoming)
+    if recharged > 0:  # (it refills only what was lost: at most the incoming damage, and what left Energy Shield)
+        parts["Energy Shield recharge"] = min(recharged, incoming, max(es_room - parts["EnergyShield"], 0.0))
     life_back, life_share = life_recharge(stats, hits)
     if life_back > 0:  # (the two recharges together refill at most the incoming damage)
         parts["Life recharge"] = min(life_back, max(incoming - parts.get("Energy Shield recharge", 0.0), 0.0))
@@ -1150,8 +1218,14 @@ def unpayable_per_second(stats: dict) -> list[tuple[str, float]]:
 # reported in the result's deficits, never a silent rejection). Not counted (UNVERIFIED whether the game applies them
 # to damage over time): Recoup of the build's own damage over time; a source that would cover the gap and isn't modelled
 # leaves the shortfall REPORTED (the label), not dropped. POE2_SEARCH_SELF_DRAIN=0: off.
+# (MISSING8, U101: an OVERCOUNT of viability) Life the build SACRIFICES a second (LifeSacrificed: Extraction, Sacrificial
+# Offering, Guatelitzi's Ablation, Demon Stitcher, Citaqualotl's Thesis, Blood Sacrifice, Self Sacrifice) is weighed too: no
+# cost check reads it (it is no Life cost), so a build that Sacrificed 2,500 Life a second and got 500 back passed. It can't
+# kill ("cannot reduce you below 1 Life", KeywordPopups Sacrifice), but at 1 Life the next hit does, and there is nothing left
+# to Sacrifice, so the skill stops giving what it gives. Not counted: the Life you start with (it pays the first uses).
 SELF_DRAIN = os.environ.get("POE2_SEARCH_SELF_DRAIN", "1") != "0"
-SELF_DRAIN_LABEL = "Self-damage: the build loses more Life / Energy Shield a second to its own damage than it recovers"
+SELF_DRAIN_LABEL = ("Self-damage: the build loses more Life / Energy Shield a second to its own damage and sacrifices than it "
+                    "recovers")
 
 
 def self_drain(stats: dict) -> tuple[float, dict]:
@@ -1162,15 +1236,17 @@ def self_drain(stats: dict) -> tuple[float, dict]:
     # regeneration is the build's own loss too; boss_recovery's pool sum clamps it at 0, so it is taken out of the sum
     # here and weighed as loss on its own pool
     negative = negative_regen(stats)
-    own = degen + sum(negative.values())
+    sacrificed = max(-number(stats.get("LifeSacrificed")), 0.0)  # (MISSING8, U101)
+    own = degen + sum(negative.values()) + sacrificed
     if not SELF_DRAIN or own <= 0:
         return 0.0, {}
-    calm = {**without_negative_regen(stats), **{f"{t}TakenHit": 0.0 for t in RECOVERY_DAMAGE_TYPES}}
+    calm = {**without_negative_regen(stats), **{f"{t}TakenHit": 0.0 for t in RECOVERY_DAMAGE_TYPES},
+            ES_LOSS_KEPT: negative["EnergyShield"], "LifeSacrificed": 0.0}
     parts = boss_recovery(calm, rows=False)["parts"]
     es_all, life_all = nonhit_split(calm, degen)
     es_boss, life_boss = nonhit_split(calm, 0.0)  # (the boss's Ignites on you: not the build's own damage)
     es_loss = max(es_all - es_boss, 0.0) + negative["EnergyShield"]
-    life_loss = max(life_all - life_boss, 0.0) + negative["Life"]
+    life_loss = max(life_all - life_boss, 0.0) + negative["Life"] + sacrificed
     es_back = parts.get("EnergyShield", 0.0) + min(parts.get("Energy Shield recharge", 0.0), es_loss)
     life_back = (parts.get("Life", 0.0) + min(parts.get("Life recharge", 0.0), life_loss)
                  + parts.get("Mana", 0.0))  # (Mind over Matter: its Mana part is already capped at the drain)
@@ -1810,6 +1886,10 @@ class Objective:
         if any(hard is None for _, _, hard in deficits):  # (a soft floor short: its own fixed cost, soft_cost's note)
             total += FLOOR_OFFSET
         return total
+
+    def floors_cost(self, stats: dict) -> float:
+        """(ITEMS30) The request floors' part of `penalty`: what the floors `stats` miss cost the score."""
+        return self._weight([d for d in self.deficits(stats) if d[2] is not True])
 
     def _deficits(self, stats: dict) -> list[tuple[str, float, bool]]:
         found = penalty_deficits(self.penalties, stats)

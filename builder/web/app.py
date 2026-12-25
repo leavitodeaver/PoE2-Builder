@@ -37,7 +37,7 @@ from builder.report.display import for_display  # (ROLES11: the one display filt
 from builder.report.shopping import shopping_list, trade_link
 from builder.report.version_prices import VersionPricing
 from builder.request.schema import BuildRequest
-from builder.search.context import SUPPORT_SLOTS, make_payload
+from builder.search.context import SUPPORT_SLOTS, make_payload, market_prices
 from builder.web.runs import RESULTS_DIR, EditRefused, RunManager, edited
 from builder.web.store import RequestStore, StaleVersion
 from builder.web import gameart, switched_off, treeart
@@ -224,6 +224,7 @@ def options() -> dict:
         leagues = [league["id"] for league in prices.leagues()]
     except OSError:
         leagues = []
+    from builder.search.context import unlisted
     league_warnings = prices.league_warnings(default_league, (prices.cache_dir / default_league / "exchange").exists())
     return {
         "data": data.manifest,
@@ -260,6 +261,8 @@ def options() -> dict:
         # (UI2, additive) names in `lists` a new character in the league can't get, each with why: the form's pickers
         # leave them out (THE USER: league-obtainable only); a saved request that names one still shows it
         "unobtainable": unobtainable_names(shown),
+        # (MISSING10, additive) supports nobody lists in the league: the search picks none by itself, the form marks them
+        "unlisted": {"supports": sorted(unlisted())},
         # (UI2, additive) support sockets per skill gem (the search's SUPPORT_SLOTS), for the skill cards' empty slots
         "support_slots": SUPPORT_SLOTS,
         # (UI2, additive) each unique's item class, so the weapon field lists weapons only
@@ -371,9 +374,10 @@ def granted_skill_names(game) -> set[str]:
 def unobtainable_names(game=None) -> dict[str, dict[str, str]]:
     """The gems and uniques no character in the league can get (builder/search/context: PoB's legacy gems bar
     LIVE_LEGACY, gone_gems(), gone_unique()), by list, with the reason."""
-    from builder.search.context import LIVE_LEGACY, gone_gems, gone_unique
+    from builder.search.context import LIVE_LEGACY, gone_gems, gone_unique, unlisted
 
-    gone = gone_gems()
+    nobody = unlisted()  # (MISSING10: nobody lists these in the league; the form still offers them, marked: options' "unlisted")
+    gone = {name: why for name, why in gone_gems().items() if name not in nobody}
     out: dict[str, dict[str, str]] = {"skills": {}, "supports": {}, "uniques": {}}
     offered: set[str] = set()
     granted = granted_skill_names(game or data)  # (THE USER 14 Dec: every item-granted skill must be selectable)
@@ -622,7 +626,26 @@ def request_rules() -> list[dict]:
 
 @app.post("/api/validate")
 def validate(body: dict) -> dict:
-    return {"issues": issues_of(parse_request(body))}
+    request = parse_request(body)
+    return {"issues": [*issues_of(request), *budget_issues(request)]}
+
+
+def budget_issues(request: BuildRequest) -> list[dict]:
+    """(MISSING9 O10; THE USER 24 Dec) What the form says when something required costs more than the whole budget: it counts as
+    already owned (missing9.settle). From the saved prices; none, or nothing required, says nothing."""
+    from builder.search import missing9
+
+    require = request.require
+    if request.budget.divines is None or request.budget.ssf or not (
+            require.uniques or require.supports or require.skills or require.augments or request.weapon_unique
+            or request.skill_supports or any(pick.unique for pick in request.slot_picks)):
+        return []
+    try:
+        table = prices.table(request.league, refresh=False)
+    except Exception:  # (no saved prices: the search says so itself)
+        return []
+    note = missing9.form_note(request, data, market_prices(table))
+    return [{"level": "warning", "field": "budget.required", "message": note}] if note else []
 
 
 @app.post("/api/slots/layout")

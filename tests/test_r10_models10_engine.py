@@ -49,7 +49,7 @@ def test_totem_slowing_potency_on_a_real_totem_main_and_not_on_a_plain_main(engi
     plain = _build(engine, "Boneshatter")
     texts, how = assumptions.charm_slow_texts(plain, [LINE])
     print("PROBE MODEL10 plain", texts, how, flush=True)
-    assert texts == [] and "UNDERCOUNT" in how
+    assert texts == [] and "none beside it was read" in how  # (MISSING7 15: a totem beside the main skill counts)
     stats = plain.call("stats", fields=["CritChance"])
     crit = float(stats.get("CritChance") or 0)
     scale, why = conditions.break_amount_scale(["Critical Hits Break 25% increased Armour"], stats)

@@ -2987,7 +2987,8 @@ def test_raging_cry_grants_rage_per_5_power_at_its_warcrys_uses():
     stats = {"Speed": 2.0, "HitChance": 100, "MaximumRage": 30, "_main_types": set()}
     assert conditions.rage_held([], dict(stats)) == (0.0, "")
     held, basis = conditions.rage_held([], dict(stats, _raging_cry=cries[:1]))
-    assert 0 < held <= 16 and "Infernal Cry with Raging Cry (16 Rage a use" in basis
+    # (MISSING5, A67-602: 16 Rage every 8 s loses under 2 in each gap, so it piles up; one cry at a time, at most 16, before)
+    assert 29 < held <= 30 and "one gain at a time: 15." in basis and "Infernal Cry with Raging Cry (16 Rage a use" in basis
 
 
 def test_sacrifice_of_blood_regenerates_at_the_main_skills_life_spent():

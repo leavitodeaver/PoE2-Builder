@@ -1025,7 +1025,7 @@ def mark_field(build: Any, stats: dict, boss: str, boss_reach: float = 0.0, forb
     near = (0.0, "") if out.get("map") else bosses.adds_near(boss, radius + boss_reach)
     entries: dict[str, float] = {}
     for e in seen.get("SkillDPS") or []:
-        entries[e.get("name")] = entries.get(e.get("name"), 0.0) + float(e.get("dps") or 0) * float(e.get("count") or 1)
+        entries[e.get("name")] = entries.get(e.get("name"), 0.0) + float(e.get("dps") or 0) * objective.entry_count(e.get("count"))
     return {**out, "dps": objective.main_dps(seen), "entries": entries, "blast": (near[0], near[-1]),
             "deaths": rules10.on() and DEATH_MARK_ENTRY not in forbidden}
 
@@ -1712,7 +1712,8 @@ def coursing(build: Any, parts: list[dict], drenched: float, how: str, near: Any
             mods.append(models.added_input("CoursingCurrent", gain))
         notes.append({
             "label": "Coursing Current: from a Shocked add to the boss*", "value": f"{gain:,.1f} DPS", "confidence": "LOW",
-            "entry": COURSING_ENTRY,
+            # (TRAIN193A: PoB counts its Ignite as if it hit on its cooldown; these are its hits on the boss, as a share of that)
+            "entry": COURSING_ENTRY, models.AILMENT_USES: {models.COURSING_CURRENT: min(made * drenched * COURSING_COOLDOWN, 1.0)},
             "basis": (f"its projectile leaves the Shocked enemy for another Drenched one near it, never back. {rate:.3f} adds a "
                       f"second die within {boss_reach + COURSING_NEAR:.1f} m of the boss ({where}), each living {lives:.2f} s under "
                       f"your damage: {made:.3f} Shocks a second on them, each a hit on the boss while it is Drenched ({drenched:.0%}: "
@@ -1735,6 +1736,9 @@ def coursing(build: Any, parts: list[dict], drenched: float, how: str, near: Any
         notes.append({
             "label": "Coursing Current: from monster to monster in a map pack*", "value": f"+{added:,.1f} damage a target",
             "confidence": "LOW", "entry": COURSING_ENTRY, objective.CLEAR_ADDED_NOTE: added,
+            # (a mapping request's own: a balanced one's Full DPS is the boss's, the note above)
+            **({models.AILMENT_USES: {models.COURSING_CURRENT: min(sum(rates) * reached / max(targets, 1.0) * COURSING_COOLDOWN, 1.0)}}
+               if packs.is_mapping_build(build) else {}),
             "basis": (f"{' + '.join(f'{r:.2f}' for r in rates)} Shocks a second (5 at most, its cooldown) x {reached:.2f} Drenched "
                       f"monsters each (it can reach {1 + chains:g}): a Thunderstorm {metres:.1f} m round covers {wet:.0%} of a pack "
                       f"{radius:g} m round ({how}), {others:g} others alive on average (LOW: monsters that bunch up are more)" + dry),
@@ -1973,8 +1977,13 @@ def snared(build: Any, main: Any, texts: list[str], stats: dict, press: dict, fo
     up = 1 - math.exp(-rate * SNARE_SECONDS)
     # (asked for here: the stats a model is handed hold no CurrentShock, so a Shocked boss read as unshocked: an OVERCOUNT)
     shock = stats.get("CurrentShock") if "CurrentShock" in stats else build.call("stats", fields=["CurrentShock"]).get("CurrentShock")
-    more = SNARE_TAKEN * up / (1 + max(number(shock), 0.0) / 100)
-    mods = [models.raw_mod("Damage", "MORE", more, main.name, tag=SNARE_ENTRY, hit_only=True)] if more > 0 else []
+    more = SNARE_TAKEN * up / (1 + max(number(shock), 0.0) / 100)  # (for the note: PoB adds the two increases itself)
+    # (TRAIN193A, real PoB, an OVERCOUNT) on the ENEMY, as the text says: "Damage MORE" on the skill also raised its Bleed, Poison
+    # and Ignite, which PoB builds from the hit before the target's damage-taken modifiers (CalcOffence 4280, 5048), as the game does
+    # (KeywordPopups Premitigation, 27643583: "modifiers to Damage taken apply after their mitigation, so Pre-mitigation Damage also
+    # does not include the effects" of them)
+    mods = [models.raw_mod("DamageTaken", "INC", SNARE_TAKEN * up, tag=SNARE_ENTRY, enemy=True, hit_only=True,
+                           mod_flags=["Melee"])] if more > 0 else []
     return mods, [{
         "label": f"Snared by your traps: {main.name}'s Melee hits*", "value": f"{more:.1f}% more", "confidence": "LOW",
         "entry": SNARE_ENTRY,
@@ -2399,22 +2408,32 @@ def corpse_user(main: Any, found: Any) -> tuple[Any, float] | None:
     return main, 1 / max(len(users), 1)
 
 
-def first_kills(build: Any, stats: dict, main: Any, share: float) -> tuple[dict, str]:
-    """(`stats` with the damage the kills are worked out from, how) for a main skill that needs a Corpse each use."""
-    from builder.search import models, objective, packs
+def other_damage(build: Any, stats: dict, main_name: str) -> float:
+    """Path of Building's Full DPS less the main skill's own entries, each at the scale the objective scores it at."""
+    from builder.search import models, objective
     from builder.search.models import number
 
     goal = getattr(build, "objective", None)
     scales, press = getattr(goal, "entry_scales", None) or {}, getattr(goal, "press_scales", None) or {}
-    rest = max(number(getattr(goal, "added_dps", 0.0)), 0.0)
+    rest = 0.0
     for e in build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []:
         name, source = e.get("name"), e.get("source")
-        if main.name in (name, source):
+        if main_name in (name, source):
             continue
         dps = number(e.get("dps")) * models.entry_count(e.get("count"))
         if not source and name == objective.POOLED_DOT:  # (pooled: every skill's, the main's own taken out)
             dps -= number(stats.get("TotalDotDPS"))
         rest += max(dps, 0.0) * number(scales.get(name, 1.0)) * number(press.get(models.press_key(name, source), 1.0))
+    return rest
+
+
+def first_kills(build: Any, stats: dict, main: Any, share: float) -> tuple[dict, str]:
+    """(`stats` with the damage the kills are worked out from, how) for a main skill that needs a Corpse each use."""
+    from builder.search import objective, packs
+    from builder.search.models import number
+
+    goal = getattr(build, "objective", None)
+    rest = max(number(getattr(goal, "added_dps", 0.0)), 0.0) + other_damage(build, stats, main.name)
     each, most = number(stats.get("AverageDamage")), 1 / (main.cast_time or 1.0)
     own = max(number(getattr(build, "corpses_of_its_own", 0.0)), 0.0)  # (Sacrifice's: a round behind)
     seen = {**stats, "ShowAverage": 0, "Minion.CombinedDPS": 0.0, "Minion.ShowAverage": 0, packs.USE_SHARE: None}

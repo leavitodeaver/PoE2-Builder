@@ -1,0 +1,102 @@
+- id: model-missing3-punch-through
+  title: "Punch Through: Easy Target of 15% on Knockback, on the next Projectile Attack Hit"
+  kind: model
+  model: punch_through
+  match: '^$'
+  stats: ["apply_attack_projectile_weakness_%_on_knockback"]
+  skill: [Punch Through]
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U45, an UNDERCOUNT: only the pre-1.0 stat, 3% a metre, was known, and it counted as nothing). A
+    Melee side skill it supports, at its own uses a second and its own chance to Knock Back, against a Projectile Attack main's
+    hits a second: 15% increased Hit Damage on min(1, Knockbacks / hits) of them. A boss is taken as Knocked Back like any
+    target (MEDIUM). The other way round too (A67-603): a Melee main it supports, for each use of a side skill's Projectile Attack.
+  sources: ["builder/search/missing3.py (punch_through, knocks)", "KeywordPopups EasyTargetDebuff, 27643583"]
+  status: proposed
+- id: model-missing3-stormshroud
+  title: "Stormshroud: 30% of Physical Hits taken as Lightning and 30% more Electrocute buildup while you stand in it"
+  kind: model
+  model: storm_buff
+  match: '^$'
+  stats: ["hit_damage_electrocute_multiplier_+%_final_granted_while_within_stormshroud"]
+  skill: [Stormshroud]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U44, an UNDERCOUNT). Both parts at the share of the fight you stand in the storm: Stormhunt's real
+    uses x its 8 s, x the share the boss (and you with it) stays there (Assumptions.linger_child, MECHR65).
+  sources: ["builder/search/missing3.py (storm_buff)", "GrantedEffectStatSets StormshroudPlayer, 27643583"]
+  status: proposed
+- id: model-missing3-inner-rage
+  title: "Inner Rage: Rage equal to 100% of the Darkness the supported skill consumes"
+  kind: model
+  model: inner_rage
+  match: '^$'
+  stats: ["support_deaths_fury_gain_x%_of_darkness_consumed_as_rage"]
+  skill: [Inner Rage]
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U24, an UNDERCOUNT). The main skill's Ambushes (stealth.ambush_model: the Darkness each consumes and
+    how often) each grant that much Rage, at most the maximum; no Ambush: 0. PoB's CanGainRage is set with it.
+  sources: ["builder/search/missing3.py (inner_rage)", "GrantedEffectStatSets SupportDeathsFuryPlayer, 27643583"]
+  status: proposed
+- id: model-missing3-guard-rows
+  title: "Defensive Stance, Cloak of Darkness and Stone Ward: their Guard among the build's Guard sources"
+  kind: model
+  model: stance_and_cloak_guards
+  match: '^$'
+  stats: ["gain_X_guard_on_entering_readied_stance", "gain_%_of_maximum_life_as_guard_on_entering_readied_stance",
+          "skill_buff_grants_gain_X_guard_per_darkness_consumed", "stone_ward_maximum_stored_mitigated_physical_damage"]
+  skill: [Defensive Stance, Cloak of Darkness, Stone Ward]
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U21, U29, U30). Defensive Stance: 5% of maximum Life + 100 (level 20) for 4 s at each real entry to
+    Ready Stance. Cloak of Darkness: 22 a Darkness (level 20) each Ambush consumes, for 4 s. Stone Ward: 30% of the Physical
+    damage your reduction prevents, up to 1,158 (level 20), used each time it is full, for 6 s. Up all fight: in the defences;
+    part-time: a row (the manager's Guard rulings, recovery.event_guard).
+  sources: ["builder/search/missing3.py", "builder/search/assumptions.py (stance_and_cloak_guards)"]
+  status: proposed
+- id: model-missing3-blazing-vortex
+  title: "Blazing Vortex: your arrows fired into its 8 Vortices, each copied into a ring of 7"
+  kind: model
+  model: vortex_copies
+  match: '^$'
+  stats: ["tornado_shot_number_of_hits_allowed", "tornado_shot_projectile_damage_+%_final"]
+  skill: [Blazing Vortex]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U32, an UNDERCOUNT: only its own Hit and burning were counted). The Flame of Hope's skill, read as
+    Tornado Shot's Tornado is (models.tornado_copy_model) with its own numbers: 8 Vortices a use, 3 projectiles each, rings of 7
+    copies at 13% less damage (level 20), 8 s cooldown. Counted only when it beats shooting the boss. The Vortices are taken as
+    landing evenly within 4 m of the boss; copies copied again by another Vortex are not counted.
+  sources: ["builder/search/missing3.py (vortex_copy_model)", "ActiveSkills BlazingVortex, GrantedEffectStatSets BlazingVortexPlayer and BlazingVortexNovaPlayer, 27643583"]
+  status: proposed
+- id: model-missing3-perfect-draw
+  title: "Perfect Draw: increases to Attack Speed also apply to its Critical Damage Bonus"
+  kind: model
+  model: perfect_draw
+  match: '^$'
+  stats: ["attack_speed_+%_applies_to_critical_bonus"]
+  skill: [Perfect Draw]
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U19, an UNDERCOUNT). Makoto's skill as the main skill, scored at its Perfect Dash (the slash, the set
+    that holds the stat): its own total increased Attack Speed from PoB (the bridge's MainSkillSum field), one for one as
+    increased Critical Damage Bonus. A side copy: not read.
+  sources: ["builder/search/missing3.py (perfect_draw)", "GrantedEffectStatSets PerfectDrawSlashPlayer, 27643583"]
+  status: proposed
+- id: model-missing3-open-weakness
+  title: "Open Weakness: 20% more damage from you while the boss's Life is inside a Weakness; Skewer inflicts them"
+  kind: model
+  model: open_weakness_damage
+  match: '^$'
+  stats: ["apply_weakness_for_%_of_max_health_on_hit", "reveal_weakness_for_%_of_max_health"]
+  skill: [Skewer]
+  confidence: MEDIUM
+  notes: >-
+    MISSING3 (MISSING_LIST U31, and an UNDERCOUNT for every build that Reveals Weaknesses). 1.0's Open Weakness itself is 20% more
+    damage from you; before, only the lines that ask for one were counted. At conditions.open_weakness_up's share of the time.
+    Skewer: a Weakness of 8% of the boss's Life at the first use and 16% at each Heavy Stun (two while dual wielding), growing 2%
+    a second while the boss Bleeds (half of it counted). Minions' damage isn't raised ("from you").
+  sources: ["KeywordPopups Weakness, InflictWeakness, 27491293 and 27643583", "GameConstants OpenWeaknessInherentDamageBonus 20 (the 1.0 overlay's Data/Misc.lua)", "builder/search/missing3.py"]
+  test_in_game: "With The Master's Reach, hit a Rare monster inside and outside a highlighted segment: 20% more inside."
+  status: proposed

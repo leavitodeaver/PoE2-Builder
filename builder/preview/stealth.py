@@ -8,8 +8,9 @@ Rules from poe2db's Stealth, Ambushing, Darkness, Shade, Shroud and Conceal page
 - an Ambushing Melee Attack is repeated by each Shade in range, a Shade's part at 50% less (default limit 3, 6 s).
 
 No flat rate (CLAUDE.md): the Ambush rate is the build's own Stealth source. Counted: Shroud, at its use rate;
-Duplicity (PREVIEW5), at its triggers: pressed and then Hit by the boss (builder/preview/duplicity.py). Not counted (each
-an UNDERCOUNT, with no published rate): Eclipse. Not a 1.0 source: the 25-Spirit Stealth buff ("Gain Stealth after not using Skills or being
+Duplicity (PREVIEW5), at its triggers: pressed and then Hit by the boss (builder/preview/duplicity.py). Eclipse (MISSING2
+U14) enters no Stealth: it makes every Attack count as one from Stealth for as long as the Darkness these sources give
+lasts (missing2.eclipse). Not a 1.0 source: the 25-Spirit Stealth buff ("Gain Stealth after not using Skills or being
 Hit for a short time") on poe2db's Shroud page, a second card: 1.0's Shroud does NOT grant it (RESEARCH101 R101-16,
 MEDIUM: 1.0's Shroud is the dagger dash attack; the second card is the 0.5 client's prototype, BaseItemTypes
 Metadata/Items/Gems/SkillGemShroud -> GrantedEffects ShroudPlayer -> ActiveSkills "shroud", DisplayedName
@@ -107,15 +108,17 @@ def grim_consume_more(level: float | None) -> float:
 # 10 Guard per Darkness consumed", Guard 4 s. Shown, not counted (an UNDERCOUNT of survival: gems.json's row).
 CLOAK_OF_DARKNESS = "Cloak of Darkness"
 # (RECHECK2 P3, 11 Dec: the installed 1.0 files) skill_buff_grants_gain_X_guard_per_darkness_consumed by level: L1 4,
-# L10 8, L13-14 10, L15 12, L20 22 (+2 a level from L15): 10 is L13-14's; shown only (not scored), so it stays.
+# L10 8, L13-14 10, L15 12, L20 22 (+2 a level from L15): 10 is L13-14's, for a gem read without a level.
+# (MISSING3 U30, 24 Dec) Counted with the build's other Guard sources (Assumptions.event_guards), at the gem's own level.
 CLOAK_GUARD_PER_DARKNESS = 10.0
 CLOAK_GUARD_SECONDS = 4.0
 
 
-def cloak_guard(darkness: float, consume: float, cycle: float) -> tuple[float, float]:
-    """(Guard gained an Ambush, share of the fight it is up): 10 a Darkness consumed, for 4 s of each cycle."""
-    guard = CLOAK_GUARD_PER_DARKNESS * max(0.0, darkness) * max(0.0, consume)
-    return guard, (min(1.0, CLOAK_GUARD_SECONDS / cycle) if cycle > 0 and guard > 0 else 0.0)
+def cloak_guard(darkness: float, consume: float, cycle: float, each: float = CLOAK_GUARD_PER_DARKNESS,
+                seconds: float = CLOAK_GUARD_SECONDS) -> tuple[float, float]:
+    """(Guard gained an Ambush, share of the fight it is up): `each` a Darkness consumed, for `seconds` of each cycle."""
+    guard = each * max(0.0, darkness) * max(0.0, consume)
+    return guard, (min(1.0, seconds / cycle) if cycle > 0 and guard > 0 else 0.0)
 
 
 
@@ -448,6 +451,63 @@ def ambush_more(ambush_rate: float, uses: float, darkness: float, shades: int,
     return share * (each - 1), each, share
 
 
+def darkness_flow(build: Any, stats: dict) -> tuple[float, float | None, float, str] | None:
+    """(MISSING1 O6, conditions.RAGE_DARKNESS's note) (Darkness gained a second, seconds between Ambushes or None where none
+    spends it, maximum Darkness, how), None where the build makes none: the Ambush model's own cycle
+    (build.ambush_darkness), else what comes without a Stealth (Dark Fortune, Grim Bargain)."""
+    from builder.preview import assassin as asn
+    from builder.search import models, valour
+
+    try:
+        texts = [str(e.get("text") or "") for e in build.call("sourceLines")["lines"]]
+        groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    except Exception:  # (a stand-in build in a unit test)
+        return None
+    if valour.blocks_rage(texts):  # ("While you have Valour, you may not gain Rage or Darkness")
+        return None
+    most = ambush_inputs(build)["max"]
+    cycled = getattr(build, "ambush_darkness", None)
+    if cycled:
+        gained, cycle, how = cycled
+        return (gained / cycle, cycle, most, how) if gained > 0 and cycle > 0 else None
+    fortune = asn.dark_fortune_regen(build)
+    grim = _stealth_group(groups, GRIM_BARGAIN) is not None
+    bargain = grim_bargain_darkness(models.crits_per_second(models.at_main_share(stats)), 1.0) if grim else 0.0
+    if fortune + bargain <= 0:
+        return None
+    return fortune + bargain, None, most, ", ".join(x for x in (
+        f"Dark Fortune {fortune:g}/s" if fortune else "", f"Grim Bargain {bargain:.2f}/s" if bargain else "") if x)
+
+
+def darkness_beside_rage(build: Any, darkness: float, steady: float, burst: float, cycle: float,
+                         most: float, share: float = 0.0) -> tuple[float, str]:
+    """(MISSING1 O6) (the Darkness an Ambush finds beside the build's Rage, how): conditions.shared_space on the Rage the
+    conditions read (build.rage_net: net Rage a second, its maximum, the Rage held alone). `steady`: the Darkness that
+    comes over the cycle; `burst`: what the Stealth entry itself gives (Conceal's 10, "when you enter Stealth"): it pushes
+    Rage out one attack before the Ambush spends it, so it is there whole. `share` (A67-601): the Rage Inner Rage grants a
+    point of Darkness spent: it comes AT the Ambush, so alone it pushes no Darkness out; it only fills the space sooner for
+    the build's other Rage (missing3.ambush_space)."""
+    from builder.search import conditions
+
+    rage = getattr(build, "rage_net", None)
+    if not conditions.RAGE_DARKNESS or not rage or darkness <= 0 or cycle <= 0:
+        return darkness, ""
+    net, rage_most, alone = rage
+    # (a Rage that sits below its maximum on average leaves that much more room: its level stands for the maximum)
+    if share > 0:
+        from builder.search import missing3
+
+        found = missing3.ambush_space(round(steady / cycle, 4), round(burst, 3), round(cycle, 3), rage_most, most,
+                                      round(share, 4), round(max(net, 0.0), 4), round(alone, 3))[1]
+    else:
+        found = min(most, conditions.shared_space(net, min(rage_most, alone), steady / cycle, most, cycle)[1] + burst)
+    if found >= darkness - 1e-6:
+        return darkness, ""
+    return found, (f"; Rage takes the rest of the space ({net:.2f} Rage/s, {alone:.1f} held: \"Gaining Rage while you have "
+                   f"Darkness will cause you to lose Darkness if there isn't space for both\"): {found:.1f} Darkness an "
+                   f"Ambush, not {darkness:.1f} (LOW)")
+
+
 def knife_ambush(build: Any, main: Any, stats: dict, darkness: float, ambush_rate: float) -> dict | None:
     """(PREVIEW4) A knife skill's Ambush (builder/preview/knives.py), else None: {'no_hit': its Stealth use deals no
     damage (Ethereal Knives), 'row': that use's Spectral Impale row, 'ratio': an Ambush's knives on the boss over a plain
@@ -683,8 +743,12 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.search import conditions, models
 
     build.shade_flow = None  # (MECHR34: set below once the build's Shade makers are read; none: no Shade)
+    build.shades_alive = None  # (MISSING7 10: (Shades standing on average, how), for "per Shade you have")
+    build.ambush_darkness = None  # (MISSING1 O6: (Darkness gained a cycle, the cycle's seconds, how), darkness_flow)
     name = main.name
     build.ambush_side = None  # (PARSE4: the Ambush share for conditions' Ambush Break line, set below)
+    build.cloak_guard = None  # (MISSING3 U30: set below)
+    build.darkness_spent = None  # (MISSING3 U24, Inner Rage: (Darkness an Ambush consumes, Ambushes a second, missing3.inner_rage_flow's), set below)
     gems = build.ctx.gems
     types = set((gems.get(name) or {}).get("skillTypes") or [])
     if "Channel" in types and name in channel_keeps_stealth():  # (GEMR33: its release is Ambushing, see above)
@@ -713,8 +777,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
             return [], []
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
                      "basis": f"{name} can Ambush, but the build has no skill counted as entering Stealth (Shroud, Shadowstep, "
-                              "Duplicity): 0. Eclipse has no published rate and isn't counted (an UNDERCOUNT if the build "
-                              "uses it); the 25-Spirit Stealth buff on poe2db's Shroud page isn't 1.0's (RESEARCH101 "
+                              "Duplicity): 0. Eclipse alone gives none: its 100 Glory comes from Darkness gained, and with no "
+                              "Ambush to spend it your Darkness fills once and stops (gained at the maximum it gives no "
+                              "Glory: RESEARCH117 A26, MEDIUM-LOW); the 25-Spirit Stealth buff on poe2db's Shroud page isn't 1.0's (RESEARCH101 "
                               "R101-16: the 0.5 prototype)"}]
     request = getattr(build.ctx, "request", None)
     read = {**build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *dup.FIELDS]))), **stats,
@@ -814,7 +879,17 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     dark_torture = _dark_torture_less(groups, main)
     consume *= dark_torture
     fortune = asn.dark_fortune_regen(build) * cycle  # (Dark Fortune: 3 Darkness a second between Ambushes)
-    darkness = min(cap, conceal + tree.get("enter", 0) + gain * cycle + grim_gain + fortune)  # (MECHR1: "enter")
+    dark_gained = conceal + tree.get("enter", 0) + gain * cycle + grim_gain + fortune  # (MECHR1: "enter")
+    darkness = min(cap, dark_gained)
+    build.ambush_darkness = (dark_gained, cycle, "Dark Fortune, Grim Bargain, Conceal, Engulf: the Ambush row's sources")
+    burst = conceal + tree.get("enter", 0)
+    from builder.search import missing3
+
+    own_group = next((g for g in groups if g.get("index") == getattr(main, "group", None)), None) or {}
+    rage_share = consume * missing3.inner_rage_pct(  # (A67-601)
+        g.get("name") for g in own_group.get("gems") or [] if g.get("enabled", True))
+    darkness, rage_how = darkness_beside_rage(build, darkness, dark_gained - burst, burst, cycle, cap,
+                                              rage_share)  # (MISSING1 O6)
     skill_inc, inc_how = skill_damage_inc(build, stats) if tree["damage"] else (0.0, "")
     amb_f = ambush_damage_factor(tree["damage"], skill_inc)
     melee = "Melee" in types
@@ -838,6 +913,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         made = 1 / (1 / makers + 1 / speed)
         build.shade_flow = (made, made * (1 + pd_extra),
                             f"a Shade made every {1 / made:.2f} s" + (f", +{pd_extra:.2f} a creation" if pd_extra else ""))
+        held = min(float(limit), made * (1 + pd_extra) * shade_seconds)  # (Little's law; the limit's cut MEDIUM)
+        build.shades_alive = (held, f"{made * (1 + pd_extra):.3f} Shades a second x {shade_seconds:g} s, at most {limit:g}")
     shades = (shades_alive(1 / makers + 1 / speed, limit=limit, seconds=shade_seconds, per=1 + pd_extra)
               if makers > 0 and melee else 0)
     # (NEWS2, AUDIT69 A67-65) Perfect Crime: every Shade takes 20% of each landing boss Hit, so its life comes from the
@@ -868,22 +945,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     except Exception:  # noqa: BLE001
         side_hands = {}
     side_weights = parse4_lines.hand_weights(side_entries, side_hands)
-    side_shares = stealth_side_shares(1 / cycle, speed, uses)
-    build.ambush_side = {"share": side_shares["ambush"], "weights": side_weights}
-    side_mods, side_notes = stealth_side_lines(side_texts, side_shares, name, side_weights)
-    side_mods, side_notes = brk_mods + side_mods, brk_notes + side_notes  # (R10 NEWS4: stealth_side's rows too)
-    spent_mods, spent_notes = darkness_spent_lines(side_texts, darkness, cycle)  # (MECHR20: Commandments of Silence)
-    side_mods, side_notes = side_mods + spent_mods, side_notes + spent_notes
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
-    if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
-        share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
-        basis = (f"{sources} put {share:.0%} of {name}'s uses in Stealth (every {cycle:.2f} s), and {name} used from "
-                 f"Stealth doesn't hit (poe2db: its Stealth version 'Does not Hit'): those uses deal no damage, "
-                 f"{-share:+.1%} DPS. {knife['row']}{ASTERISK}")
-        return ([models.line("1% more Damage", -100 * share, skill=name)] + side_mods,
-                [{"label": LABEL, "value": round(-share, 3), "confidence": "LOW", "basis": basis,
-                  "play": f"Don't use {name} from Stealth for damage: its Stealth throw deals none{ASTERISK}"}] + extra
-                + side_notes)
     ratio = knife["ratio"] if knife else 1.0
     # (MECHR3, RESEARCH115 A5, MEDIUM-HIGH: an UNDERCOUNT before) a Shade's Echo IS an Ambushing Hit: KeywordPopups 1147
     # Echo "is part of the same Skill use. Any damage dealt is dealt by you", 1099 "Any Hit from an Ambushing Attack is an
@@ -894,6 +956,36 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     ratio *= dual_amb
     kw = {"shade_damage": shade_part, "cap": cap, "ambush": amb_f, "shade_ambush": amb_f}
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **kw)
+    # (MISSING2 U14: an UNDERCOUNT before) Eclipse: every Attack an Ambush at maximum Darkness while it lasts, from this
+    # build's own Darkness a second (missing2.eclipse; the note above its constants)
+    from builder.search import missing2 as ecl_model
+
+    ecl_group, ecl = _stealth_group(groups, ecl_model.ECLIPSE), None
+    if ecl_group is not None and not (knife is not None and knife["no_hit"]):
+        ecl_knife = knife_ambush(build, main, stats, cap, uses)
+        ecl_ratio = (ecl_knife["ratio"] if ecl_knife else 1.0) * dual_amb
+        ecl = ecl_model.eclipse(
+            build, main, ecl_group, side_texts, darkness, darkness / cycle, cap, 1 + max(more, 0.0),
+            lambda standing: ambush_more(uses, uses, cap, standing, ecl_ratio, consume, **kw)[1],
+            shades, build.shade_flow[1] if build.shade_flow and melee else 0.0, limit, stats.get("_forbidden") or ())
+        extra = extra + (ecl["notes"] if ecl else [])
+    ecl_share = ecl["share"] if ecl else 0.0
+    side_shares = stealth_side_shares(1 / cycle, speed, uses)
+    side_shares["ambush"] += ecl_share * (1 - side_shares["ambush"])  # (MISSING2 U14)
+    build.ambush_side = {"share": side_shares["ambush"], "weights": side_weights}
+    side_mods, side_notes = stealth_side_lines(side_texts, side_shares, name, side_weights)
+    side_mods, side_notes = brk_mods + side_mods, brk_notes + side_notes  # (R10 NEWS4: stealth_side's rows too)
+    spent_mods, spent_notes = darkness_spent_lines(side_texts, darkness, cycle)  # (MECHR20: Commandments of Silence)
+    side_mods, side_notes = side_mods + spent_mods, side_notes + spent_notes
+    if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
+        share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
+        basis = (f"{sources} put {share:.0%} of {name}'s uses in Stealth (every {cycle:.2f} s), and {name} used from "
+                 f"Stealth doesn't hit (poe2db: its Stealth version 'Does not Hit'): those uses deal no damage, "
+                 f"{-share:+.1%} DPS. {knife['row']}{ASTERISK}")
+        return ([models.line("1% more Damage", -100 * share, skill=name)] + side_mods,
+                [{"label": LABEL, "value": round(-share, 3), "confidence": "LOW", "basis": basis,
+                  "play": f"Don't use {name} from Stealth for damage: its Stealth throw deals none{ASTERISK}"}] + extra
+                + side_notes)
     try:  # (MECHR1: the main skill's Ambush share, for mechr1.lunaris_ambush ("Ambushing Strikes are Lunaris Boosted"))
         build.ambush_share = (share, f"{sources}: an Ambush every {cycle:.2f} s, {share:.0%} of {name}'s uses")
         # (MECHR1: the player's own Ambushing use (no Shades) over a plain use, the Ambushes and Stealth entries a
@@ -904,9 +996,20 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         # (MECHR3, RESEARCH115 A5) "shade_each": the Shades' Echoes of one Ambush over a plain use (each Shade in
         # range 50% less x its Darkness / Ambushing damage), each an Ambushing Hit by you: mechr1's Corrupted Blood
         build.ambush_hit = {"rate": 1 / cycle, "each": own_each, "more": max(more, 0.0), "entries": unbroken_total,
+                            "darkness": darkness,  # (MISSING2 U14: missing2.eclipse_round's)
                             "shade_each": max(each - own_each, 0.0), "shades": shades,
                             "tailwind": tree.get("tailwind", 0), "how": f"{sources}: an Ambush every {cycle:.2f} s",
                             "shade_up": shade_presence(makers, speed, shade_seconds, survive, shades)}
+        if ecl_share > 0:  # (MISSING2 U14: the Ambushes of both parts of the fight, for the same readers)
+            slow, fast = (1 - ecl["up"] - ecl["lost"]) / cycle, ecl_share * uses
+            own_ecl = ambush_more(uses, uses, cap, 0, ecl_ratio, consume, **kw)[1]
+            hit = build.ambush_hit
+            hit.update({"rate": slow + fast, "each": (slow * own_each + fast * own_ecl) / (slow + fast),
+                        "shade_each": (slow * hit["shade_each"] + fast * max(ecl["each"] - own_ecl, 0.0)) / (slow + fast),
+                        "more": (1 - ecl_share) * (1 + max(more, 0.0)) + ecl_share * ecl["each"] - 1,
+                        "how": hit["how"] + f", and every use while Eclipse is up ({ecl['up']:.0%} of the fight)"})
+            build.ambush_share = (share + ecl_share * (1 - share), build.ambush_share[1]
+                                  + f", and all of them while Eclipse is up ({ecl['up']:.0%} of the fight)")
     except AttributeError:  # (a stand-in build without attributes)
         pass
     plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)
@@ -915,7 +1018,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     bare, _, _ = ambush_more(1 / cycle, uses, conceal, shades, ratio, consume, **kw)
     lived = shades_alive(cycle, limit=limit, seconds=shade_seconds) if melee and baited > 0 else shades
     living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume, **kw)
-    without_grim, _, _ = ambush_more(1 / cycle, uses, min(cap, conceal + gain * cycle + fortune), shades, ratio,
+    without_grim, _, _ = ambush_more(1 / cycle, uses, min(darkness, conceal + gain * cycle + fortune), shades, ratio,
                                       (1 + tree["consume"] / 100) * dark_torture, **kw)
     survived, _, _ = ambush_more(1 / cycle, uses, darkness, survive, ratio, consume, **kw)
     one_hit_more, _, _ = ambush_more(1 / cycle, uses, darkness, one_hit, ratio, consume, **kw)
@@ -930,7 +1033,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         return side_mods, [{"label": LABEL, "value": 0, "confidence": "LOW", AMBUSH_SHARE: share,
                      "basis": f"{sources}: an Ambush every {cycle:.2f} s, but no Darkness (no Conceal, no Engulf, no "
                               f"Grim Bargain crits) and no "
-                              "Shade repeats this skill: 0"}] + extra + side_notes
+                              f"Shade repeats this skill: 0{rage_how}"}] + extra + side_notes
     basis = (f"{sources} give an Ambush every {cycle:.2f} s, {share:.0%} of {name}'s uses. Each Ambush: "
              f"{darkness:.3g} Darkness x{1 + DARKNESS_MORE * darkness * consume:.2f} (Conceal {conceal:.3g}"
              + (f"; Engulf in Darkness +{gain * cycle:.1f} a cycle: {gained}; explosions from {boom}" if gain > 0 else "")
@@ -939,7 +1042,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                 f"counted as {consume:.1f}" if grim else "")
              + (f"; the tree's Darkness Effect: each Darkness counted as {consume:.2f}" if tree["consume"] else "")
              + (f"; Dark Torture: 30% less effect of Darkness, x{dark_torture:.2f}" if dark_torture != 1 else "")
-             + f"; at most {cap:g}), {shades:.3g} Shade(s) repeating it at 50% less ({limit_how})"
+             + f"; at most {cap:g}{rage_how}), {shades:.3g} Shade(s) repeating it at 50% less ({limit_how})"
              + (f" ({goat_how})" if goat > 0 else "")
              + (f" ({soak_how})" if soak_how else "")
              + (f", +{darkness:.0f} knives for the Darkness spent (x{ratio:.2f} the knives on the boss)"
@@ -979,12 +1082,19 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     note = {"label": LABEL, "value": round(more, 3), "confidence": "LOW", "basis": basis, AMBUSH_SHARE: share,
             "play": play[:1].upper() + play[1:] + f". Stay close so your Shades can reach the boss. Without a Stealth source: no "
                                        f"Ambush{ASTERISK}"}
-    if _stealth_group(groups, CLOAK_OF_DARKNESS) is not None and name != CLOAK_OF_DARKNESS:
-        guard, up = cloak_guard(darkness, consume, cycle)
-        extra = extra + [{"label": f"Cloak of Darkness's Guard{ASTERISK}", "value": round(guard), "confidence": "LOW",
-                          "basis": (f"10 Guard a Darkness consumed: {darkness:.3g} an Ambush (x{consume:.1f}) = {guard:,.0f} "
-                                    f"Guard for 4 s of each {cycle:.2f} s cycle ({up:.0%} of the fight). Shown only: not "
-                                    f"given to PoB's Guard pool, not in the score (an UNDERCOUNT of survival; RE-CHECK at "
-                                    f"1.0){ASTERISK}"),
-                          "play": f"Ambush with {name}: each one's Darkness becomes Guard for 4 s{ASTERISK}"}]
-    return [models.line("1% more Damage", 100 * more, skill=name)] + side_mods, [note] + extra + side_notes
+    if cycle > 0:
+        build.darkness_spent = (max(0.0, darkness) * max(0.0, consume), 1 / cycle,
+                                ((dark_gained - burst) / cycle, burst, cap, consume))  # (A67-601: inner_rage_flow)
+    cloaked = _stealth_group(groups, CLOAK_OF_DARKNESS)
+    if cloaked is not None and name != CLOAK_OF_DARKNESS and cycle > 0:
+        # (MISSING3 U30, an UNDERCOUNT: shown only before) Assumptions.event_guards lists it with the build's other Guards
+        level = next((g.get("level") for g in cloaked.get("gems") or [] if g.get("name") == CLOAK_OF_DARKNESS), None)
+        each, seconds = missing3.cloak_per_darkness(level)
+        build.cloak_guard = (cloak_guard(darkness, consume, cycle, each, seconds)[0], 1 / cycle, seconds,
+                             f"{each:g} Guard a Darkness consumed (level {level or 13:g}): {darkness:.3g} an Ambush "
+                             f"(x{consume:.1f}), an Ambush with {name} each {cycle:.2f} s"
+                             + (" (that cycle counted through Eclipse's time too; Guard from Eclipse's own Ambushes isn't: "
+                                "LOW)" if ecl_share > 0 else ""))
+    whole_more = more if ecl_share <= 0 else (1 - ecl_share) * (1 + more) + ecl_share * ecl["each"] - 1  # (MISSING2 U14)
+    return ([models.line("1% more Damage", 100 * whole_more, skill=name)] + (ecl["mods"] if ecl else []) + side_mods,
+            [note] + extra + side_notes)

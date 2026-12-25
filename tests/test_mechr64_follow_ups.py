@@ -94,14 +94,14 @@ def test_a_side_sieges_mirages_come_with_its_uses():
     rows = [dict(build.rates[(1, 1)], index=1), dict(build.rates[(2, 1)], index=2)]
     follow_ups.mark_rows(build, rows, 1)
     plan = build.siege_side_plans[2]
-    use = sum(1 / k for k in range(1, 10)) + 0.81 + 1.61
-    assert plan["stages"] == 9 and plan["use"] == pytest.approx(use)
+    use = sum(1 / k for k in range(1, 8)) + 0.81 + 1.61  # (1.0.1 ends the channel after 3.5 s: 0.81 + 2.59 s for 7 Stages)
+    assert plan["stages"] == 7 and plan["use"] == pytest.approx(use)
     assert models.press_action(rows[1]) == pytest.approx(use)
     real = models.press_use_rate(rows[1])[0]
     assert real == pytest.approx(1 / (5 + use))  # (the cooldown from the release)
     build.objective.press_scales = {"Siege of Sands": real / 0.2}
     got, _ = _cut(build)
-    assert 134.0 - got["Sand Dash"] == pytest.approx(134.0 * 9 * real)
+    assert 134.0 - got["Sand Dash"] == pytest.approx(134.0 * 7 * real)
     weak = follow_ups.siege_side(build, SIEGE, 1e6)  # (beside a strong main each Stage's channel costs more than it adds)
     assert weak["stages"] == 0
     assert follow_ups.child_keep(build, {**SIEGE, "main": True}, "Sand Dash", 1.0, True) is None  # (siege_for's)

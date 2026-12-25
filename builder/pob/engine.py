@@ -353,6 +353,21 @@ def cost_loop_mode() -> str:
     raise PobError(f"{COST_LOOP_VARIABLE}={text!r}: unset or own, or shared")
 
 
+LEAN_POB_VARIABLE = "POE2_LEAN_POB"
+
+
+def lean_pob() -> bool:
+    """Whether PoB leaves out the work it does for its window, which isn't there (PERF193, 23 Dec 2026: engine/bridge.lua, BRIDGE_LEAN:
+    drawing the passive tree and the buttons after each recalculation, reading its own modules from disk again): True unless
+    POE2_LEAN_POB=0, PoB's whole frame. No number depends on it; POE2_CALCS_PASS=check runs a lean PoB beside one that isn't."""
+    text = os.environ.get(LEAN_POB_VARIABLE, "").strip().lower()
+    if text in ("", "1", "on"):
+        return True
+    if text in ("0", "off"):
+        return False
+    raise PobError(f"{LEAN_POB_VARIABLE}={text!r}: unset or 1 (on), or 0 (off: PoB's whole frame)")
+
+
 def _table_orders_out(value: Any) -> Any:
     """value with every text's runs of PoB's table-order lines sorted (replay.table_order_free: an item's "{base:N}"
     lines, a gem's StatSetIndex lines), which two Lua states write in different orders."""
@@ -450,9 +465,9 @@ class PobEngine:
         calcs = calcs_pass_mode()
         misc, costs = misc_pass_mode(), cost_loop_mode()
         self.lua = self._boot(pob_dir, src, "now" if calcs == "now" else "late", "late" if calcs == "check" else misc,
-                              "shared" if calcs == "check" else costs)
+                              "shared" if calcs == "check" else costs, lean=calcs == "check" or lean_pob())
         if calcs == "check":
-            self.lua = _Checked(self.lua, self._boot(pob_dir, src, "now"))  # type: ignore[assignment]
+            self.lua = _Checked(self.lua, self._boot(pob_dir, src, "now", lean=False))  # type: ignore[assignment]
         self.boot_seconds = time.perf_counter() - started
         self._read_cache = read_cache()
         self._cached_reads = CACHED_READS_ACTIVE if read_cache_active() else CACHED_READS  # (FASTA3)
@@ -472,9 +487,9 @@ class PobEngine:
             self._new_base()
             self.lua = _SettledLua(self, self.lua)  # type: ignore[assignment]
 
-    def _boot(self, pob_dir: Path, src: Path, calcs: str, misc: str = "now", costs: str = "own") -> LuaState:
+    def _boot(self, pob_dir: Path, src: Path, calcs: str, misc: str = "now", costs: str = "own", lean: bool = True) -> LuaState:
         """A Lua state with PoB and the bridge loaded; calcs, misc: "now" or "late" (calcs_pass_mode, misc_pass_mode); costs: "own" or
-        "shared" (cost_loop_mode)."""
+        "shared" (cost_loop_mode); lean: lean_pob."""
         lua = LuaState(pob_dir / "runtime")
         tight = boot_gc()
         if tight:
@@ -505,6 +520,8 @@ class PobEngine:
             lua.run(f'BRIDGE_MISC_PASS = "{misc}"', "misc_pass_mode")
         if costs != "own":
             lua.run(f'BRIDGE_COST_LOOP = "{costs}"', "cost_loop_mode")
+        if lean:
+            lua.run("BRIDGE_LEAN = true", "lean_pob")
         return lua
 
     def sync_rules(self) -> None:
@@ -532,6 +549,9 @@ class PobEngine:
             from builder.search import wildwood10  # (R10 UNIQ10: Pragmatism's Wildwood Empowerment bonuses)
 
             self.lua.run(wildwood10.lua_call(rules), "rules10 wildwood")
+            from builder.search import affinity  # (ITEMS30: Pale Sovereign's Demand's Affinities)
+
+            self.lua.run(affinity.lua_call(rules), "rules10 affinities")
             self._rules10 = rules
 
     def call(self, method: str, **args: Any) -> Any:

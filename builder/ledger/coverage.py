@@ -254,7 +254,8 @@ R32_3_OBTAINABLE.update({
         ("HandWrapsUniqueIncreasedAttackSpeed8", "Deathblow", "MECH-A"),
         ("HandWrapsUniqueRecoupLifeEnergyShieldOpenWeakness1", "The Master's Reach", "MECH-C"),
         ("HandWrapsUniqueLightningDamageCanElectrocute1", "Kitoko's Current", "MECH-A"),
-        ("HandWrapsUniqueIncreasedPhysicalDamagePercent1", "Empire's Grasp", "MECH-A"),
+        ("HandWrapsUniqueIncreasedPhysicalDamagePercent1", "Empire's Grasp (before 1.0)", "MECH-A"),
+        ("HandWrapsUniqueSunderOnKnockback1", "Empire's Grasp", "MECH-A"),
         ("HandWrapsUniqueDecimatingStrike1", "Aerisvane's Wings", "MECH-A"),
         ("HandWrapsUniqueStrengthSatisfiesAllWeaponRequirements1", "Jarngreipr", "SEARCH (attribute requirements)"),
         ("HandWrapsUniqueElementalPenetrationBelowZero1", "Leopold's Applause", "MECH-A"),
@@ -880,6 +881,7 @@ def cached_templates(src: Path = POB_SRC) -> dict[str, bool]:
 RANGE_ROLL = re.compile(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")
 TOOL_UNIQUE_SKIP = re.compile(r"^(?:Implicits: \d+|Requires .*|Quality: .*|Variant: .*|Selected Variant: .*|"
                               r"League: .*|Source: .*|Has Alt Variant.*|Item Level: .*|Sockets: .*|Rune: .*|LevelReq: .*|"
+                              r"Selected Alt Variant.*|Limited to: \d+|"  # (ITEMS30: Pale Sovereign's Demand)
                               r"(?:Selected )?Base Variant: .*)$")
 
 
@@ -1064,6 +1066,10 @@ ITEM_TEXT_READS = [
     # blank rare in Ring 2: Life 1355; Kalandra's Touch in Ring 2: Life 1460 (the ring counted twice).
     (re.compile(r"^Reflects opposite Ring$", re.I),
      "PoB copies the opposite ring onto Kalandra's Touch by the item's name (CalcSetup 1637; probe POE2T3865)"),
+    # (ITEMS30) Pale Sovereign's Demand: the bridge turns an Affinity into the bonuses the worn items reach (builder/search/
+    # affinity.py; tests/test_items30_affinity_pob.py on real PoB). What each bonus counts is the result's own row
+    (re.compile(r"^Grants (?:Lesser|Moderate|Greater) .+ Affinity$", re.I),
+     "the tool counts the worn items and adds the bonuses they reach (bridge.lua BRIDGE_R10.affinityJewel)"),
     # (COV83; the manager 10 Dec 05:39 (1), R104-22) The Unborn Lich's "(60-80)% increased Desecrated Modifier
     # magnitudes": ModParser leaves it unparsed, but Item.lua 1251-1340 collects it (modMagnitudeMods) and 1649-1700
     # raises the item's {desecrated} lines by it on an item PoB treats as crafted, which the unique's text is
@@ -1232,7 +1238,8 @@ def stonefist_templates() -> frozenset[str]:
     """Templates of the explicit lines of the uniques Way of the Stonefist transforms (poe2db's Fists of Stone text)."""
     from builder.search import stonefist
 
-    return frozenset(template(line) for unique in stonefist.unique_texts().values() for line in unique["explicit"])
+    return frozenset(template(line) for unique in stonefist.unique_texts().values()
+                     for line in [*unique["explicit"], *unique.get("explicit_10", [])])
 
 
 @lru_cache(maxsize=1)

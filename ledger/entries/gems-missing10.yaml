@@ -1,0 +1,336 @@
+- id: model-missing10-encroaching-ground
+  title: "Encroaching Ground: the supported skill's ground grows 10% radius a second, up to 50%"
+  kind: model
+  model: grown_stay
+  match: '^$'
+  stats: ["support_ground_effect_radius_+%_final_per_second", "support_ground_effect_radius_+%_final_per_second_max"]
+  skill: [Encroaching Ground]
+  confidence: MEDIUM
+  notes: >-
+    MISSING10 (MISSING_LIST U56, an UNDERCOUNT). A wider ground holds a walking boss longer: the supported skill's own Ignited,
+    Shocked and Jagged Ground are read with it. Left out (the lower reading): grounds an item line or another support makes,
+    Poison Clouds, you standing on your own grown ground, and the adds or packs a wider ground covers.
+  sources: ["builder/search/missing10.py (grown_stay)", "SupportEncroachingGroundPlayer, 27643583", "patch notes 1.0.0 line 1242"]
+  status: proposed
+- id: model-missing10-latch-buildup
+  title: "Volatile Sparks and Volatile Ice fill the boss's Electrocute and Freeze bars"
+  kind: model
+  model: latch_fill
+  match: '^$'
+  stats: ["active_skill_hit_damage_electrocute_multiplier_+permyriad_final_per_1%_of_target_ailment_threshold_being_dealt_by_ignite_per_second", "active_skill_hit_damage_freeze_multiplier_+permyriad_final_per_1%_of_target_ailment_threshold_being_dealt_by_ignite_per_second"]
+  skill: [Chargedflame, Frostflame]
+  confidence: MEDIUM
+  notes: >-
+    MISSING10 (MISSING_LIST U59, an UNDERCOUNT). Two hits a second while the boss is Ignited under the skill's own Ignite lock,
+    each with 5% more buildup for each 1% of his Ailment Threshold the Ignite deals a second. No Ignite: 0.
+  sources: ["builder/search/missing10.py (latch_fill)", "TriggeredChargedflameLightningHitPlayer, TriggeredFrostfireColdHitPlayer, 27643583"]
+  status: proposed
+- id: model-missing10-drenched-quality
+  title: "Thunderstorm's quality: Drenched is 1% stronger for each 1% quality"
+  kind: model
+  model: drenched_stronger
+  match: '^$'
+  stats: ["active_skill_drenched_magnitude_+%_final"]
+  skill: [Thunderstorm]
+  confidence: HIGH
+  notes: >-
+    MISSING10 (MISSING_LIST U72, an UNDERCOUNT). At 20% quality 60% more chance to Shock and 30% more Freeze buildup, where it was
+    50% and 25%, at the share of the fight a storm is on the boss (models.drenched_model).
+  sources: ["builder/search/missing10.py (drenched_stronger)", "ThunderstormPlayer's quality, 27643583", "KeywordPopups Drenched, 27643583"]
+  status: proposed
+- id: model-missing10-chariot-banner
+  title: "Liberator's Chariot's own Banner: 50% Stun Buildup, 50% Stun Threshold, 10% Movement Speed"
+  kind: model
+  model: chariot_banner
+  match: '^$'
+  stats: ["mounted_charge_banner_hit_damage_stun_multiplier_+%", "mounted_charge_banner_stun_threshold_+%", "mounted_charge_banner_base_movement_velocity_+%"]
+  skill: [Liberator's Chariot]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U63, an UNDERCOUNT). Over the build's own charges and the time each placed Banner stands where you
+    fight. Left out: your minions in it, and a Chariot that is the main skill.
+  sources: ["builder/search/missing10.py (chariot_banner)", "MountedChargeBannerAuraPlayer, 27643583"]
+  status: proposed
+- id: model-missing10-dart-maim
+  title: "Dart Traps Maim the boss; their quality makes the Maim stronger"
+  kind: model
+  model: dart_maim
+  match: '^$'
+  stats: ["global_maim_on_hit", "maim_effect_+%"]
+  skill: [Dart Traps]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U62, an UNDERCOUNT). 15% reduced Evasion while Maimed, 4 s a dart, at the darts the build's Hazards
+    fire at the boss. Left out: the slower boss, the darts' Poison, and the darts that hit adds and packs.
+  sources: ["builder/search/missing10.py (dart_maim)", "ReleaseDartsPlayer and its quality, 27643583", "KeywordPopups Maim, 27643583"]
+  status: proposed
+- id: model-missing10-stages-from-projectiles
+  title: "Shard of Winter and Crushing Earth: extra Projectiles are Stages, and each Stage's area counts"
+  kind: model
+  model: grown_shard
+  match: '^$'
+  stats: ["winter_fusillade_radius_+_per_stage", "winter_fusillade_maximum_number_of_stages", "arohongui_blood_moon_bleed_chance_%_per_stage", "crushing_earth_max_stages_per_additional_projectile", "crushing_earth_area_of_effect_+%_final_per_stage", "crushing_earth_stun_buildup_+%_final_per_stage"]
+  skill: [Shard of Winter, Arohongui's Bloodmoon, Crushing Earth]
+  confidence: MEDIUM
+  notes: >-
+    MISSING10 (MISSING_LIST U78 and U75). The Shard grows 0.1 m a recast that fits its hover (Arohongui's 0.2 m and 10% chance to
+    Bleed); PoB's extra projectiles for it, an OVERCOUNT on packs, are Stages. Crushing Earth: one more Stage for each extra
+    Projectile, 15% more area and 20% more Stun Buildup a Stage. Arohongui's Freeze Buildup counts at its last Stage only.
+  sources: ["builder/search/missing10.py (grown_shard, crushing_top)", "ShardOfWinterPlayer, ArohonguiBloodMoonPlayer, CrushingEarthPlayer, 27643583"]
+  status: proposed
+- id: model-missing10-volt-chains
+  title: "Volt Chains once for each 40 Voltaic Charge a use spends"
+  kind: model
+  model: volt_on_packs
+  match: '^$'
+  stats: ["support_static_charge_X_chains_per_40_charge"]
+  skill: [Volt]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U71, an UNDERCOUNT). 40 Charge is 10 m of moving in one use: counted on packs where the build's own
+    moves, or the walk to a pack, fill it. The clear score's walk is about 7 m, so most builds read 0; a full one is a row.
+  sources: ["builder/search/missing10.py (volt_on_packs)", "SupportVoltPlayer, 27643583"]
+  status: proposed
+- id: model-missing10-charged-plunge
+  title: "Blade Plunge's charged Blades: 60% of the explosion as Lightning, and a lightning bolt each"
+  kind: model
+  model: charged_plunge
+  match: '^$'
+  stats: ["plunging_blade_physical_damage_%_to_convert_to_lightning_when_blade_is_charged"]
+  skill: [Blade Plunge]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U73). For the Blades the build's other skills' beams reach before the release. The conversion is worth
+    what PoB's two sets say, up or down. The bolts' set is no longer a choice for the skill's own damage (an OVERCOUNT: it scored a
+    bolt at every plunge and no plunge). A lone boss takes one bolt an explosion; all five are a row.
+  sources: ["builder/search/missing10.py (charged_plunge)", "BladePlungePlayer, BladePlungeFinalExplosionPlayer, 27643583", "blade_plunge_statset_1's text"]
+  status: proposed
+- id: model-missing10-charged-slash-blades
+  title: "Charged Slash charges the Buried Blades it hits; its Readied Spin takes the charge"
+  kind: model
+  model: slash_beams
+  match: '^$'
+  stats: ["lightning_assault_consume_charged_from_buried_blade_if_have_been_charged_for_duration_ms"]
+  skill: [Charged Slash]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U57). Beside a Buried Blade or Blade Plunge main: its slashes charge the Blades (an UNDERCOUNT: 0, as PoB
+    gives the slash no Chain), its uses from Ready Stance take the charge. What the spin gets for a charge is in no text: not counted.
+  sources: ["builder/search/missing10.py (slash_beams)", "ChargedSlashPlayer, 27643583", "poe2db Charged_Slash, 25 Dec 2026"]
+  status: proposed
+- id: model-missing10-soul-extraction-slow
+  title: "Soul Extraction slows the boss's movement, 5% more each second up to 30%"
+  kind: model
+  model: soul_slow
+  match: '^$'
+  stats: ["blight_movement_speed_+%_final_per_sec", "blight_movement_speed_+%_final_cap"]
+  skill: [Soul Extraction]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U65, an UNDERCOUNT). As the main skill, at its mean over the seconds between the fight's moves, halved on a
+    Unique: the boss counts as Slowed. Movement only, so his hits come as often. The target is read from the stat's name.
+  sources: ["builder/search/missing10.py (soul_slow)", "SoulExtractionPlayer, 27643583", "poe2db Soul_Extraction, 25 Dec 2026"]
+  status: proposed
+- id: model-missing10-cold-bleed
+  title: "Arctic Cyclone's blood waves Bleed with their Cold damage too (bridge maps it to ColdCanBleed)"
+  kind: model
+  model: bridge_stat_map
+  match: '^$'
+  stats: ["cold_damage_can_inflict_bleeding"]
+  skill: [Arctic Cyclone]
+  confidence: datamined
+  notes: >-
+    MISSING10 (MISSING_LIST U66, an UNDERCOUNT). "Cold Damage also Contributes to Bleeding Magnitude": PoB read the line on an item, not
+    the skill's stat, so the waves (50% of Physical converted to Cold) Bled for their Physical half alone.
+  sources: ["engine/bridge.lua (installCannotChill)", "ArcticCyclonePlayer's Blood-Enhanced set, 27643583", "stat_descriptions"]
+  status: proposed
+- id: model-missing10-killer-charges
+  title: "Rending Dash, Cull the Weak and Killing Palm: a Charge for each enemy the skill itself kills, 2 for a Rare"
+  kind: model
+  model: killer_charges
+  match: '^$'
+  stats: ["skill_grant_X_frenzy_charges_against_normal_and_magic_monsters", "skill_grant_X_frenzy_charges_against_rare_monsters"]
+  skill: [Rending Dash]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U69). Rending Dash made no Frenzy Charge (an UNDERCOUNT: its text's "Blood Loss lose extra life" met the
+    filter for lines that lose Charges). The other two took every kill of the build (an OVERCOUNT beside another main skill): one kill
+    a use at most now, the whole pack as a row. A map's Rares grant 2. A lone boss: 0 (its death ends the fight).
+  sources: ["builder/search/missing10.py (killer_charges)", "RendingDashPlayer, CullTheWeakPlayer, KillingPalmPlayer, 27643583"]
+  status: proposed
+- id: model-missing10-parry-light-stuns
+  title: "Parry's and Shield Bash's Light Stuns count as Stunned Recently; from Ready Stance the shield Parry Light Stuns once in 6 s"
+  kind: model
+  model: bash_light_stuns
+  match: '^$'
+  stats: ["light_stun_on_hit_once_every_X_ms_per_target"]
+  skill: [Parry]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U74). Beside MECHD15's stop: "Stunned an Enemy Recently" lines read these Stuns (an UNDERCOUNT), the
+    dual-sword Parry's sweep counts (an UNDERCOUNT), and a build with a Ready Stance skill gets one in 6 s at most from the shield
+    Parry (ParryDashPlayer; an OVERCOUNT of one in 5 s).
+  sources: ["builder/search/models.py (bash_light_stuns)", "builder/search/missing10.py (U74)", "ParryPlayer, ParryDashPlayer, 27643583"]
+  status: proposed
+- id: model-missing10-shared-fate
+  title: "Whispers of the Damned's linked monsters lose 25% of each other's Chaos damage on a map's packs"
+  kind: model
+  model: shared_fate
+  match: '^$'
+  stats: ["dark_whispers_cry_share_%_damage", "dark_whispers_cry_damage_shared_per_affected_target_+%_final",
+          "dark_whispers_cry_damage_shared_per_affected_target_+%_final_min"]
+  skill: [Whispers of the Damned]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U77, an UNDERCOUNT). "10% less life loss per linked target, up to 50%". Clear score only: the main skill's
+    Chaos damage a target x what the others lose, at the mean while the pack dies, on the packs the build cries on and the 8 s it lasts.
+    A lone boss: 0.
+  sources: ["builder/search/missing10.py (shared_fate)", "WhispersOfTheDamnedPlayer, 27643583", "whispers_of_the_damned's descriptions"]
+  status: proposed
+- id: model-missing10-runemark-allies
+  title: "The Kalguuran Standard's Runemarks give minions at the boss 10% of Damage as extra Lightning"
+  kind: model
+  model: runemark_allies
+  match: '^$'
+  stats: ["cultural_banner_kalguur_buff_damage_%_to_gain_as_lightning"]
+  skill: [Kalguuran Standard]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U76, an UNDERCOUNT). Allies within 1.4 m of an explosion, 4 s, at the build's own Runemark rate; minions
+    whose attack range keeps them away: 0. The Maraketh, Karui and Vaal buffs give their extra damage for skill quality alone (0.5% each),
+    which a skill granted by the tree hasn't: 0. Armour, Evasion, Guard and Recoup on minions: not scored.
+  sources: ["builder/search/missing10.py (runemark_allies)", "CulturalBannerKalguurRunePlayer and the other three's stat sets, 27643583"]
+  status: proposed
+- id: model-missing10-serpent-grows
+  title: "Viper's Bite's serpent has up to 50% more area on maps, 5% for each enemy it has killed there"
+  kind: model
+  model: serpent_area
+  match: '^$'
+  stats: ["viper_bite_serpent_area_on_kill_+%_final_magnitude"]
+  skill: [Viper's Bite]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U79's second half, an UNDERCOUNT). "Serpent gains 5% more area of effect for each enemy it has killed in this
+    area, up to 50%": the clear score of a main Viper's Bite holds it in full. A lone boss: 0.
+  sources: ["builder/search/missing10.py (serpent_area)", "ViperBitePlayer's Serpent set, 27643583", "its description line"]
+  status: proposed
+- id: model-missing10-one-projectile
+  title: "Graven Stakes and Soaring Midnight throw one projectile: extra Projectiles are Impales, or targets Pierced"
+  kind: model
+  model: one_projectile
+  match: '^$'
+  stats: ["base_modifiers_to_number_of_projectiles_instead_apply_to_number_of_impales_inflicted"]
+  skill: [Graven Stakes, Soaring Midnight]
+  confidence: MEDIUM
+  notes: >-
+    MISSING10 (MISSING_LIST U161, an OVERCOUNT on packs). Path of Building gave both that many more projectiles, which the clear score took
+    as more targets. Graven Stakes: an Impale more a hit for each. Soaring Midnight: a target more Pierced (gem-stat-beast8-other-targets-only
+    holds that stat for a lone boss). Also: on maps Graven Stakes' Explosion no longer takes a boss's Impales (r10_models10.graven_stakes_mods).
+  sources: ["builder/search/missing10.py (one_projectile)", "GravenStakesPlayer and NightfallSoaringMidnightPlayer, 27643583",
+            "their description lines"]
+  status: proposed
+- id: model-missing10-sprint-slam
+  title: "Thunderous Impact's 2 more Aftershocks if you've Sprinted Recently, on a map's packs"
+  kind: model
+  model: sprint_slam
+  match: '^$'
+  stats: ["slam_aftershocks_+_if_sprinted_recently", "skill_area_of_effect_+%_final_if_sprinted_recently"]
+  skill: [Thunderous Impact]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING10 (MISSING_LIST U54, an UNDERCOUNT). You sprint from pack to pack: a pack's first 4 s of landings get the Aftershocks (1 to
+    level 10, 2 from 11), each worth the hit; clear score only. A boss fight holds no time sprinting: 0, with a row. The more area isn't
+    counted.
+  sources: ["builder/search/missing10.py (sprint_slam)", "TriggeredThunderousImpactPlayer, 27643583", "its description lines"]
+  status: proposed
+- id: model-missing10-ancestral-spirits
+  title: "The two ancestral spirits of a boosted Strike (Ancestral Call, Ancestral Crescendo, the Akoyan / Seaglass Spear) and what an Echo's hits give"
+  kind: model
+  model: spirits
+  match: '^$'
+  stats: ["ancestral_call_spirit_strike_interval_ms", "main_channelling_action_sustains_every_%_of_attack_time"]
+  skill: [Ancestral Call I, Ancestral Call II, Ancestral Crescendo]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U152, THE USER's question of 25 Dec; an UNDERCOUNT). KeywordPopups Echo (27643583): an Echo "deals 50% less
+    damage ... is part of the same Skill use. Any damage dealt is dealt by you, not the clone"; AncestralBoost: a boosted Strike's "two
+    ancestral spirits that Echo the Strike". Path of Building gives a boosted Strike no damage, so these sources gave none on a boss. Now:
+    the boosted share of the damage x 50% for each spirit that reaches the boss, BOTH of the two (models.ANCESTOR_HITS_BOSS, the manager's
+    decision of 25 Dec 2026 on 1.0.0's "often allowing you to hit the same target" and 1.0.1's "same behaviour as Echoing Strikes"; the
+    count on one boss is UNVERIFIED; one as a row), once a use however many sources (Guided Hand's last: guided_union); the spear's one
+    timer is shared by all your Strikes, the one worth most first; Ignite, Bleeding and Poison add nothing (a half-size Ailment beside yours).
+    A channelled Strike's spirits go on for their sustain time (Cyclone 5 attack times, Arctic Cyclone 6; 1.0.0's notes). Echo hits (these,
+    Shades, Echoing Strikes, Heat Mirage) count in what each Hit gives whatever its size: Herald of Chayula's Decay, Life / Mana / Energy
+    Shield on Hit, Charges and debuffs by a chance on Hit. Not in Rage or Glory (once each 0.5 s), Combo or anything once a use. Echoing
+    Strikes and Heat Mirage were read at full damage (an OVERCOUNT x2): half now. Named, not counted: a boosted Tempest Bell, a Final
+    Strike straight from Ready Stance, meta-gem Energy from an Echo's crits, stacking Poisons.
+  sources: ["builder/search/missing10.py", "KeywordPopups Echo and AncestralBoost, 27643583", "poe2db Echoing_Skills",
+            "patch notes 1.0.0 lines 863-866 and 1.0.1 (poe2db Version_1.0.1)"]
+  test_in_game: "Boneshatter with Ancestral Call II on one boss: does the damage of both spirits show, or one?"
+  status: proposed
+- id: model-missing10-herald-killing-blows
+  title: "Herald of Chayula's explosions at your Attacks' Killing Blows, with a boss's adds and on packs"
+  kind: model
+  model: herald_blasts
+  match: '^$'
+  stats: ["skill_deal_X_chaos_damage_per_decay_consumed"]
+  skill: [Herald of Chayula]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U160, an UNDERCOUNT: only Dreamer's Wrath on the boss was counted). A dying enemy holds the Decay the main
+    skill's hits put on it while it lived (its Life over your damage); the Killing Blow explodes it for 2 m at the explosion's own worth a
+    Decay. Boss: the adds that die within its reach (the preset's own places). Packs: the living neighbours of each kill, clear score only.
+    Only the share of your damage that is hits (damage over time lands no Killing Blow, KeywordPopups). Side skills' Decay not counted. A
+    lone boss: 0.
+  sources: ["builder/search/missing10.py (herald_blasts)", "HeraldOfChayulaPlayer / ExplosionPlayer and its description, 27643583",
+            "KeywordPopups KillingBlow"]
+  status: proposed
+- id: model-missing10-necrolyte
+  title: "Necrolyte: killed enemies pass on 20% of their Decay"
+  kind: model
+  model: passed_decay
+  match: '^(?:Enemies|Targets) you Kill inflict \d+% of their Decay on another (?:enemy|target) within \d+ metres$'
+  stats: ["inflict_%_of_killed_targets_decay_to_another_target"]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U112, an UNDERCOUNT). Adds that die within 3 m of the boss each move 20% of the Decay they hold to him: a source
+    for Soul Extraction, Soulrend and the Herald's explosions (preview/soul.decay_sources). With Herald of Chayula up and an Attack as your
+    main skill it passes 0 (the Killing Blow has the Herald Consume that Decay; which comes first isn't written: UNVERIFIED, the lower
+    reading), with the other reading as a row. On packs a remover gains nothing: a monster's Decay is used up when it dies, or it had enough
+    of it. A lone boss: 0.
+  sources: ["builder/search/missing10.py (passed_decay)", "tree node decay1 (Necrolyte), the 1.0 tree"]
+  test_in_game: "With Herald of Chayula and Necrolyte, kill one of two Decayed enemies with an Attack: does the other's Decay go up?"
+  status: proposed
+- id: model-missing10-slowed-poisons
+  title: "Poison duration against Slowed Enemies: one share of the fight for all the Slows on the boss"
+  kind: model
+  model: one_slow
+  match: '^$'
+  stats: ["poison_duration_+%_against_slowed_enemies"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (AUDIT112's A67-615, an UNDERCOUNT; beside it a small OVERCOUNT). Path of Building's Slowed is on or off, so each timed Slow took
+    the line back to its own share: two took it back twice, and one beside a lasting Slow took it down to its own. Now the line holds while any
+    Slow does: 1 - the product of the shares each is off. Counted: the tool's own Slows, the Chilled, Maimed and Hindered boxes at their
+    shares, Temporal Chains while the boss is Cursed, Slows by your Presence. A Chill, Maim or Hinder that is on him part of the fight, with
+    nothing else, gave the whole line; now its share.
+  sources: ["builder/search/missing10.py (one_slow, slow_shares)", "PoB CalcPerform.lua, Condition:Slowed", "KeywordPopups Slow, 27643583"]
+  status: proposed
+- id: model-missing10-copies-dots
+  title: "The damage over time of the Spells that Idle Hands' Puppets and Align Fate's visages cast (Contagion, Essence Drain)"
+  kind: model
+  model: copies_dots
+  match: '^$'
+  stats: ["base_chaos_damage_to_deal_per_minute"]
+  skill: [Idle Hands, Align Fate]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U164, THE USER's question of 25 Dec; an UNDERCOUNT). Each free cast's hit was counted, its damage over time not:
+    Contagion gave 0 and Essence Drain only its small hit. Now the debuff's damage a second x the share of the fight one of theirs is on the
+    boss (a Spell at random each interval; a new one refreshes the last; a ground x the boss's stay in it). 0 for the main skill's own and
+    for a Spell whose group is in a scored Full DPS (counted at all times there). Their Decay is a row, not scored: nothing read says
+    Dreamer's Wrath or Soul Extraction can use a clone's (UNVERIFIED). On packs: the same, no spreading.
+  sources: ["builder/search/missing10.py (copies_dots, copies_up)", "ContagionPlayer, EssenceDrainDotPlayer, IdleHandsPlayer, 27643583",
+            "KeywordPopups Remote and Decay, 27643583"]
+  test_in_game: "With Idle Hands, Herald of Chayula and a socketed Essence Drain you never cast: does Dreamer's Wrath explode on a target only a Puppet hit?"
+  status: proposed

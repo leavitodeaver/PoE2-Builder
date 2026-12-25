@@ -259,7 +259,8 @@ def armour_per_deflect(texts: list[str], deflect: float) -> tuple[list[dict], li
 # Duplicity, the Assassin's entries, Curtain Call capped by its 0.5 s cooldown; a round behind; Shadowstep added in
 # Assumptions.models at its PoB use rate unless published), which replaces the
 # Mark-Activation reading when it is there (stealth_entries_read; it holds Curtain Call, so never both).
-# Eclipse: not read (it makes Attacks count as used from Stealth; it enters none: a reading, UNVERIFIED).
+# Eclipse gives none here: it makes Attacks count as used from Stealth (missing2.eclipse) and enters none, so no Stealth
+# breaks (a reading, UNVERIFIED).
 # The blend p + share x p(1 - p) is given to PoB as BASE Deflection Rating: PoB's chance is 150 - 150A / (A + 0.12R)
 # (CalcDefence deflectChance, the boss's accuracy A cancels), so the rating for a target chance is R x (1/q' - 1) /
 # (1/q - 1), q = (150 - chance) / 150. MEDIUM: PoB rounds the chance and caps it (DeflectionChanceCap) before its own
@@ -296,7 +297,7 @@ def lucky_deflect_stealth(texts: list[str], chance: float, rating: float, entrie
     PoB's own DeflectIsLucky flag is on (AUDIT99 A67-377: Glancing Blows, or "Chance to Deflect is Lucky while on Low
     Life" while PoB holds Low Life; Lucky doesn't stack, so the line adds nothing then); `all_sources`: `entries` is
     stealth_entries_read's total of every read Stealth source (PARSE20), not Curtain Call's alone."""
-    unread = ("Eclipse not read (it makes Attacks count as used from Stealth, entering none: a reading, UNVERIFIED)"
+    unread = ("Eclipse counts for none (it makes Attacks count as used from Stealth, entering none: a reading, UNVERIFIED)"
               if all_sources
               else "no Shroud / Duplicity / Assassin Stealth published this pass (none in the build, or the 1.0 preview off)")
     if not any(LUCKY_DEFLECT_STEALTH.match(t.strip()) for t in texts):

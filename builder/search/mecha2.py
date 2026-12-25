@@ -126,8 +126,8 @@ def battershout_flat(level: float) -> tuple[float, str]:
 # boss (0, said; LOW). The patch is laid at the boss for the others (a leap at the target, LOW), and the boss walks out of
 # it as from every ground (ground_stay). Its own hit (443% Attack Damage, 139-208 Physical + 35-659 Lightning base at level
 # 19, 9% crit, "68% more Area of Effect" / "2 additional Aftershocks if you've sprinted Recently"): MECH-B's (the triggered
-# hit; Conditions publishes build.thunderous_impact = (landings a second, how) for it). Sprinting isn't modelled: the
-# larger area not read (an UNDERCOUNT, LOW).
+# hit; Conditions publishes build.thunderous_impact = (landings a second, how) for it). The sprint's part:
+# missing10.sprint_slam (MISSING10 U54).
 THUNDEROUS_IMPACT = "Thunderous Impact"
 THUNDEROUS_IMPACT_SECONDS = 8.0  # (poe2db 1.0, 8 Dec 2026, provisional)
 THUNDEROUS_IMPACT_RADIUS = 2.2  # m (poe2db 1.0, 8 Dec 2026, provisional)

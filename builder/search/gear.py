@@ -32,6 +32,7 @@ from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" reco
 from builder.search import required_items  # (SEARCHD3: why a required unique has no slot)
 from builder.search import wildwood10  # (R10 UNIQ10: the charm slots Pragmatism's Wildwood Empowerment fills)
 from builder.search import pool_uniques  # (ITEMS19: Grip of Kulemak's pool lines, chosen per build)
+from builder.search import tier_ladder  # (ITEMS30: cheaper modifier tiers and the money's weight, with a budget)
 from builder.search.context import ARMOUR_SLOTS, JEWELLERY_SLOTS, SLOT_TYPE, ItemOption, implicit_variant, implicit_variants
 from builder.search.flasks import (
     CHARM_SLOTS, FLASK_SLOTS, RECOVERY_FIELDS, Charges, charges_per_second, is_flask_slot,
@@ -40,7 +41,7 @@ from builder.search.flasks import (
 )
 from builder.search.rares import (
     MAGIC_LIMIT, RUNE_KEEP, SCREEN_KEEP, Affix, AffixPools, RuneCatalog, magic_price, magic_text, rare_price, rare_text,
-    NOT_IN_SEALED, exclusion_group, held_keys, is_elemental_resistance, socket_count, unique_text, with_runes, FLUX_NAMES, fluxed,
+    NOT_IN_SEALED, exclusion_group, held_keys, is_elemental_resistance, socket_count, socket_limit, unique_text, with_runes, FLUX_NAMES, fluxed,
     ALDUR_RUNES, AldurConverter, aldur_weapon, CATALYSTS, CATALYST_TYPES, catalysable, CATALYSTS_PER_20, CATALYST_QUALITY,
     catalyst_matches, catalysed_text, catalyst_quality, implicit_tags, aldur_implicit_row, mod_lines, roll,
     INHERENT_SKILL,
@@ -221,7 +222,8 @@ OWNED = "owned"  # an ItemOption's confidence for the user's own item: price 0, 
 def owned_option(option: ItemOption) -> ItemOption:
     """A required unique the user owns (request.owned_uniques): the same item at price 0; its market price is read
     again for the report (run.py)."""
-    return dataclasses.replace(option, price=0.0, confidence=OWNED)
+    market = getattr(option, "market", None) if option.confidence == OWNED else option.price  # (A67-610: a further copy's price)
+    return dataclasses.replace(option, price=0.0, confidence=OWNED, market=market)
 
 
 def owned_counts(ctx) -> dict[str, int]:
@@ -1196,6 +1198,8 @@ def anoint_node_deltas(gear, keys: list[tuple[str, int]], over: dict) -> tuple[l
 
 
 class Gear:
+    money = 0.0  # (ITEMS30: the money's weight when no floor is short; 0 = no budget)
+
     def __init__(self, build: Build, weapon: SlotSpec | None, offhand: SlotSpec | None, rng: random.Random,
                  swap: tuple[SlotSpec | None, SlotSpec | None] = (None, None)) -> None:
         """`swap` is weapon set 2's main hand and off hand (weapon swap), if the skeleton has one."""
@@ -1237,7 +1241,10 @@ class Gear:
         self.rares: dict[str, ItemOption] = {}  # the last rare built for each slot
         self.rare_tried: set[str] = set()  # empty slots a partial round built a rare for since the last full round
         self.variant_failed: dict[tuple[str, str, str], float] = {}  # (slot, base, variant line) -> score its trial failed at
-        self.lam = 0.0  # budget weight: score per divine
+        # budget weight: score per divine (ITEMS30, D98: above 0 from the start with a budget; tier_ladder.weigh sets `lam`
+        # from `money`, the weight when no floor is short)
+        self.money = tier_ladder.start_weight(self.ctx.budget) if tier_ladder.on(self.ctx.request.budget) else 0.0
+        self.lam = self.money
         self.magic_pools = {kind: AffixPools(self.ctx, kind) for kind in ("Flask", "Charm")}
         self.charges = Charges()  # charge generation of the committed build (sync_flasks)
         self._flask_info: dict[str, dict] = {}  # item text -> PoB's flask/charm numbers
@@ -1456,14 +1463,18 @@ class Gear:
                 problems.append(f"your {read.name} ({read.type}) doesn't fit this skeleton's {read.slot} "
                                 f"({' / '.join(spec.types)})")
                 continue
-            price, confidence = 0.0, OWNED
+            price, confidence, beyond = 0.0, OWNED, None
             picks = getattr(self.ctx.compiled, "picks", None) or {}
             if getattr(read, "picked", False) and not (picks.get("owned") or {}).get(read.slot, True):
                 price, confidence = self.paste_price(read)  # (SLOTS1: the 'owned' box unticked: priced from the market)
                 if confidence.startswith("unpriced"):
                     problems.append(f"your pasted {read.name or read.base} ({read.slot}) has no market price: counted free")
+                elif price > self.ctx.budget + 1e-9:  # (MISSING9 O10; THE USER 24 Dec: dearer than the whole budget is owned)
+                    price, confidence, beyond = 0.0, OWNED, price
             option = ItemOption(read.name, read.base, read.type, read.sub_type, read.text, read.unique, price, confidence,
-                                read.level, rare=read.rarity in ("RARE", "MAGIC"))
+                                read.level, rare=read.rarity in ("RARE", "MAGIC"), beyond=beyond)
+            if confidence == OWNED and read.slot == "Weapon 1":  # (A67-610: Summon Squire holds a copy of it, which you'd buy)
+                option = dataclasses.replace(option, market=beyond if beyond is not None else self.paste_price(read)[0] or None)
             self.put(read.slot, option)
             build.locked_slots.add(read.slot)
         return problems
@@ -1475,7 +1486,7 @@ class Gear:
         from builder.request.slot_picks import mods_by_id, paste_affixes
 
         if read.unique:
-            found = self.ctx.unique_price(read.name) or (None, "no market entry")
+            found = self.ctx.market_price(read.name) or (None, "no market entry")  # (ITEMS30: dearer than the budget isn't free)
             return (found[0], f"market ({found[1]})") if found[0] is not None else (0.0, f"unpriced: {found[1]}")
         rarity = str(read.rarity or "").upper()
         if rarity not in ("RARE", "MAGIC") or read.base not in self.ctx.bases_by_name:
@@ -1529,12 +1540,13 @@ class Gear:
         return None
 
     def left_for(self, slot: str) -> float:
-        """Divines this slot may spend: the budget minus everything else already bought."""
+        """Divines this slot may spend: the budget minus everything else already bought, never below 0 (A67-590: with a
+        required item dearer than the whole budget it was negative, and nothing fitted, not even what costs nothing)."""
         if getattr(self, "_squire_slot", None) == slot:  # (ITEMS22: the Squire's own item in place of its own)
             held = self.build.squire_gear.get(slot)
-            return self.ctx.budget - self.build.spent() + ((held.price or 0.0) if held else 0.0)
+            return max(0.0, self.ctx.budget - self.build.spent() + ((held.price or 0.0) if held else 0.0))
         current = self.build.equipped.get(slot)
-        left = self.ctx.budget - self.build.spent() + ((current.price or 0.0) if current else 0.0)
+        left = max(0.0, self.ctx.budget - self.build.spent() + ((current.price or 0.0) if current else 0.0))
         caps = getattr(self, "left_caps", None)  # (FINALIZE12, trade_down: a slot held to a share of the money)
         if caps and slot in caps:
             left = min(left, caps[slot])
@@ -2049,7 +2061,7 @@ class Gear:
                            and counts.get(a.type, 0) < limits.get(a.type, 0)), None)
             if forced is None:
                 return None
-            if price_of(slot, chosen + [forced]) > left + 1e-9 and forced.lower is not None and rule(forced.lower):
+            while price_of(slot, chosen + [forced]) > left + 1e-9 and forced.lower is not None and rule(forced.lower):
                 forced = forced.lower  # (SLOTS2: the cheaper tier only while it passes the rule: a pick's minimum)
             if getattr(rule, "lift", None) is not None:
                 forced = rule.lift(forced)  # (SLOTS2: a picked mod's first number rolled up to the user's minimum)
@@ -2057,19 +2069,24 @@ class Gear:
                 return None
             chosen.append(forced)
         current = self.deltas(slot, [text(slot, base, level, chosen)])[0][0]
+        paid = not magic and getattr(pools, "last_tier", 0) > 0  # (ITEMS30, D98: with a budget, tiers 3 and 4 too)
+        held, pick, lines = len(chosen), tier_ladder.fitting if paid else tier_ladder.plain, shortlist
         cut = False  # (SEARCHD1 hook: True when the deadline, not the affixes, ended the fill)
         while clock.now() < deadline:
             groups = held_keys(chosen)
             counts = {kind: sum(1 for a in chosen if a.type == kind) for kind in limits}
-            candidates = (c for a in shortlist if a.group not in groups and counts[a.type] < limits[a.type]
-                          for c in pools.choices(a, chosen))
-            options = [a for a in candidates if price_of(slot, chosen + [a]) <= left + 1e-9]
+            options = [c for a in lines if a.group not in groups and counts[a.type] < limits[a.type]
+                       for c in pick(pools.choices(a, chosen), lambda c: price_of(slot, chosen + [c]) <= left + 1e-9)]
             if not options:
                 break
             scored = self.deltas(slot, [text(slot, base, level, chosen + [a]) for a in options])
             best_value, best = max(((s - self.lam * price_of(slot, chosen + [a]), a)
                                     for (s, _), a in zip(scored, options)), key=lambda x: x[0])
             if best_value <= current - self.lam * price_of(slot, chosen) + EPSILON:
+                if pick is tier_ladder.fitting:  # (ITEMS30: no line is worth tier 1's or 2's price: tiers 3 and 4 of
+                    worth = {a.group for (s, _), a in zip(scored, options) if s > current + EPSILON}  # those that gain)
+                    pick, lines = tier_ladder.deeper, [a for a in shortlist if a.group in worth]
+                    continue
                 break
             chosen.append(best)
             current = best_value + self.lam * price_of(slot, chosen)
@@ -2091,6 +2108,9 @@ class Gear:
         if not magic:  # (SEARCHB5; THE USER 23 Nov: no empty affix slots)
             utility, current = self.fill_utility(slot, base, level, pools, limits, chosen, current, left, deadline)
             chosen = chosen + utility
+        if paid:  # (ITEMS30, D98: the best tiers for the money, line by line)
+            chosen, current = self.tier_mix(slot, base, level, pools, chosen, held, current, left, deadline)
+            utility = chosen[len(chosen) - len(utility):]
         if not magic and aldur_enabled() and aldur_weapon(base):  # (SEARCHC2: an Aldur rune's element transform)
             transformed = self.aldur_trial(slot, base, base_option, level, pools, limits, shortlist, chosen, current,
                                            left, deadline)
@@ -2156,6 +2176,34 @@ class Gear:
                           base_option.level, rare=True, affixes=tuple(line for a in chosen for line in a.lines),
                           utility=tuple(line for a in utility for line in a.lines))
 
+    def tier_mix(self, slot: str, base: dict, level: int, pools, chosen: list, held: int, current: float, left: float,
+                 deadline: float) -> tuple[list, float]:
+        """(ITEMS30, FRESH1 D98) The rare's lines `chosen` (score `current`) at the tiers that are the best value for
+        money: each line past the first `held` (forced ones) is scored once at each of its other tiers, the mixes are
+        ranked by the sum of those gains less the money's weight (tier_ladder.best_mix), and the best few are scored
+        whole. Returns (the lines, their score); unchanged when none beats it. Two what-if calls."""
+        if clock.now() > deadline or not chosen:
+            return chosen, current
+        options = [[a] if i < held else tier_ladder.stand_ins(a, pools.tiers_of(base["name"], a), chosen[:i] + chosen[i + 1:])
+                   or [a] for i, a in enumerate(chosen)]
+        swaps = [(i, k) for i, row in enumerate(options) for k, a in enumerate(row) if a != chosen[i]]
+        if not swaps:
+            return chosen, current
+        scored = self.deltas(slot, [rare_text(slot, base, level, [*chosen[:i], options[i][k], *chosen[i + 1:]])
+                                    for i, k in swaps])
+        gains = [[0.0] * len(row) for row in options]
+        for (i, k), (score, _) in zip(swaps, scored):
+            gains[i][k] = score - current
+        mixes = [m for m in tier_ladder.best_mix(chosen, options, gains, lambda mix: rare_price(slot, mix), left, self.lam,
+                                                 pools.top_cap) if m != chosen]
+        if not mixes:
+            return chosen, current
+        whole = [s for s, _ in self.deltas(slot, [rare_text(slot, base, level, m) for m in mixes])]
+        best = max(range(len(mixes)), key=lambda k: whole[k] - self.lam * rare_price(slot, mixes[k]))
+        if whole[best] - self.lam * rare_price(slot, mixes[best]) <= current - self.lam * rare_price(slot, chosen) + EPSILON:
+            return chosen, current
+        return mixes[best], whole[best]
+
     # (SEARCHB5; THE USER 23 Nov: "having empty mods on an item is stupid and wasteful") the utility classes an empty affix
     # slot is filled from, first match first: movement speed (the default 25% floor; boots roll it), the defences, the
     # resistances (they free other slots), then anything else the base rolls (quality of life)
@@ -2187,7 +2235,9 @@ class Gear:
             return [], current
         options = [c for a in pools.pool(base["name"]) if counts.get(a.type, 0) < limits.get(a.type, 0)
                    and a.group not in groups and not a.influence and not a.desecrated and not a.crafted
-                   for c in pools.choices(a, chosen) if rare_price(slot, chosen + [c]) <= left + 1e-9]
+                   # (ITEMS30, D98) with a budget, at its lowest tier: tier_mix raises it where that pays
+                   for c in (tier_ladder.lowest if getattr(pools, "last_tier", 0) > 0 else tier_ladder.plain)(
+                       pools.choices(a, chosen), lambda c: rare_price(slot, chosen + [c]) <= left + 1e-9)]
         if not options:
             return [], current
         scored = [s for s, _ in self.deltas(slot, [rare_text(slot, base, level, chosen + [a]) for a in options])]
@@ -2768,7 +2818,7 @@ class Gear:
         serle_limit = self.runes.limit(SERLE)
         pair_sockets = max(usual, 2)
         if serle_enabled() and len(suffixes) >= room and serle_price is not None \
-                and pair_sockets <= (base.get("socketLimit") or 0) - 1 \
+                and pair_sockets <= socket_limit(base) - 1 \
                 and SERLE not in self.ctx.compiled.filters.forbidden_augments \
                 and SERLE in self.runes.candidates(base, False) \
                 and not (serle_limit and self.runes_used(slot).get(serle_limit[0], 0) >= serle_limit[1]):
@@ -3350,7 +3400,7 @@ class Gear:
         if count <= len(bound) or clock.now() > deadline:
             return given
         raw = with_runes(option.raw, bound)
-        left = self.left_for(slot) - (option.price or 0.0)
+        left = max(0.0, self.left_for(slot) - (option.price or 0.0))  # (A67-590: the dear item itself takes free runes)
         names = [n for n in self.runes.candidates(base, option.unique, option.raw)
                  if (self.runes.price(n, slot) or 0.0) <= left]
         if not names:
@@ -3498,21 +3548,21 @@ class Gear:
         (nothing is priced) nor for an unpriced item. Each route's sockets are filled from scratch (socketed with the
         route's count) and the route is kept when its score, less lam x its extra price, beats the item as filled."""
         if (base is None or filled.unique or self.ctx.ssf or filled.price is None or clock.now() > deadline
-                or not base.get("socketLimit") or count != max(base["socketLimit"] - 2, 0) or count < 1):
-            return filled
+                or not (limit := socket_limit(base)) or count != max(limit - 2, 0) or count < 1):
+            return filled  # (MISSING1 U17: `limit` with the base's "+N to maximum Sockets")
         build = self.build
         rune_cost = self.runes.total(filled.runes[len(filled.bound):], slot, filled.runes[:len(filled.bound)])
         item_price = filled.price - rune_cost  # (the item alone, its bound runes in it)
         vaal = (self.ctx.payload.get("cultivation_prices") or {}).get("vaal")
         natural = max(item_price * NATURAL_SOCKET_PREMIUM, item_price + NATURAL_SOCKET_FLAT)
-        routes = [("natural", base["socketLimit"] - 1, natural,
-                   f"buy a copy that dropped with {base['socketLimit'] - 1} sockets (one more than an Artificer's Orb "
+        routes = [("natural", limit - 1, natural,
+                   f"buy a copy that dropped with {limit - 1} sockets (one more than an Artificer's Orb "
                    f"gives; priced at the item x{NATURAL_SOCKET_PREMIUM:g} or + {NATURAL_SOCKET_FLAT:g} div, the higher: "
                    f"R51-5's trade pairs, LOW-MEDIUM)")]
         if vaal is not None:
             sealed = [n for n in filled.bound if n in NOT_IN_SEALED]
-            routes.append(("corrupted", base["socketLimit"], (natural + vaal) / CORRUPT_SOCKET_CHANCE,
-                           f"that {base['socketLimit'] - 1}-socket copy corrupted with a Vaal Orb for one more socket "
+            routes.append(("corrupted", limit, (natural + vaal) / CORRUPT_SOCKET_CHANCE,
+                           f"that {limit - 1}-socket copy corrupted with a Vaal Orb for one more socket "
                            f"(about {CORRUPT_SOCKET_CHANCE:.0%} a try, MEDIUM-LOW; a miss costs the copy: "
                            f"(copy + Vaal Orb) / {CORRUPT_SOCKET_CHANCE:g})"
                            + (f". Socket {', '.join(sealed)} BEFORE the Vaal Orb: it can't go into a Corrupted item "
@@ -3827,7 +3877,7 @@ class Gear:
             return option
         raw = anoints.strip(option.raw)
         bare = option.price if option.price is None else option.price - sum(self.anoint_cost(n) for n in option.anoints)
-        left = self.left_for(slot) - (bare or 0.0)
+        left = max(0.0, self.left_for(slot) - (bare or 0.0))  # (A67-590)
         chosen: list[str] = []
         current = build.item_deltas([{"slot": slot, "raw": raw}])[0][0]
         confirm = anoint_confirm_on()
@@ -4061,6 +4111,8 @@ class Gear:
                     self.put(slot, None)
                 continue
             visited.add(slot)
+            if full:  # (ITEMS30, D98: once a slot, so a visit compares with one weight; not in a partial round, which a jewel
+                tier_ladder.weigh(self)  # trial runs between its own before and after: jewels.item_socket_trial)
             if slot_log or sized:
                 slot_mark = (slot, clock.now(), build.score)
             if whole and is_flask_slot(slot):
@@ -4389,7 +4441,7 @@ class Gear:
                 break
             slot, current = entry["slot"], entry.get("rune") or "None"
             current_price = build.character_runes.get(slot, (None, 0.0))[1]
-            left = self.ctx.budget - build.spent() + current_price
+            left = max(0.0, self.ctx.budget - build.spent() + current_price)  # (A67-590)
             used: dict[str, int] = {}  # per-character augment limits, across items and the other rune slots
             for other in build.equipped.values():
                 for name in other.runes:
@@ -5687,11 +5739,9 @@ class Gear:
         budget = self.ctx.budget
         if budget == float("inf"):
             return
-        spent = self.build.spent()
-        if spent > 0.9 * budget:
-            self.lam = max(self.lam * 2.0, 0.02)
-        elif spent < 0.5 * budget:
-            self.lam = self.lam / 2.0 if self.lam > 0.005 else 0.0
+        if tier_ladder.on(self.ctx.request.budget):  # (ITEMS30, D98: measured against the budget, and never 0)
+            self.money = tier_ladder.next_weight(self.money, self.build.spent(), budget)
+            tier_ladder.weigh(self)
 
     def kick(self) -> None:
         slots = [s for s in self.slots if s not in self.build.locked_slots]

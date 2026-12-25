@@ -179,12 +179,35 @@ def test_tree_switch(monkeypatch, tmp_path):
     assert tree_file_override() == own
     monkeypatch.delenv("POE2_TREE_FILE")
     monkeypatch.setenv("POE2_TREE", "1.0")
-    expected = DATA_ROOT / f"tree-1_0-{tree10.SOURCE_COMMIT[:7]}" / "tree.json"
-    if expected.exists():
-        assert tree_file_override() == expected
+    # (TRAIN193) the live build's own tree where the page has it (REL11: 1.0.1's interim one), else GGG's 1.0.0 one
+    from builder.pob import tree10 as pob_tree10
+
+    live = DATA_ROOT / f"tree-1_0-{pob_tree10.source_10()}" / "tree.json"
+    ggg = DATA_ROOT / f"tree-1_0-{tree10.SOURCE_COMMIT[:7]}" / "tree.json"
+    if live.exists() or ggg.exists():
+        assert tree_file_override() == (live if live.exists() else ggg)
     else:
         with pytest.raises(FileNotFoundError):
             tree_file_override()
+
+
+def test_the_page_draws_the_live_builds_tree_else_gggs(monkeypatch, tmp_path):
+    """(TRAIN193) The same choice on folders of its own, so it holds whatever build is live."""
+    from builder import data
+    from builder.pob import tree10 as pob_tree10
+
+    monkeypatch.delenv("POE2_TREE_FILE", raising=False)
+    monkeypatch.setenv("POE2_TREE", "1.0")
+    monkeypatch.setattr(data, "DATA_ROOT", tmp_path)
+    monkeypatch.setattr(pob_tree10, "source_10", lambda: "1.0.1-client-28000000")
+    with pytest.raises(FileNotFoundError):
+        data.tree_file_override()
+    made = []
+    for name in (tree10.SOURCE_COMMIT[:7], "1.0.1-client-28000000"):
+        made.append(tmp_path / f"tree-1_0-{name}" / "tree.json")
+        made[-1].parent.mkdir()
+        made[-1].write_text("{}", encoding="utf-8")
+        assert data.tree_file_override() == made[-1]
 
 
 def test_a_preview_tree_server_refuses_to_search(monkeypatch, tmp_path):

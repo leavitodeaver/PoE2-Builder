@@ -51,7 +51,9 @@ def test_ignite_chance_is_the_mean_of_the_capped_chance_over_the_roll():
     search.setup(quests=False)
     build = search.build
     checked = crossed = 0
-    for level in (84, 40, 20, 12, 9, 7, 5, 3, 1):
+    # (TRAIN193A: every level to 30, not nine picked ones: the enemy's Ailment Threshold decides at which level the roll straddles
+    #  the cap, and a patch moves it. On 1.0.0 and 1.0.1 alike it is levels 10 and 13 to 15; the nine picked ones held none.)
+    for level in (84, 40, *range(30, 0, -1)):
         s = build.call("setConfig", vars={"enemyLevel": level}, fields=fields)["stats"]
         lo, hi = s.get("IgniteFireMin") or 0, s.get("IgniteFireMax") or 0
         if not 0 < (s.get("IgniteChanceOnHit") or 0) < 100 or hi <= lo:

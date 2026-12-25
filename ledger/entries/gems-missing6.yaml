@@ -285,6 +285,8 @@
     MISSING6 (U93, an UNDERCOUNT to 0). KeywordPopups Snare (27491293 and 27643583): 20% increased Melee Damage taken for as long as
     its Maim, 4 s. Counted on a Melee main skill's hits at the share of the time the build's trap skills keep it up, beside the
     Shock's own increase; nothing for the trap itself (not Melee). Magnitude of Maim modifiers: not read (a small UNDERCOUNT).
+    On the enemy's side (TRAIN193A, real PoB, an OVERCOUNT): as more Damage of the skill it raised its Bleed, Poison and Ignite too,
+    which are built from the hit before the target's damage-taken modifiers (KeywordPopups Premitigation, 27643583).
   sources: ["builder/search/missing6.py (snared)", "builder/preview/traps.py (TRAP_IMPLICITS_10)"]
   status: proposed
 - id: model-missing6-ktash-on-kill

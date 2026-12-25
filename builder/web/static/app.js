@@ -146,12 +146,14 @@ function pickerItems(key) {
   if (key === "mechanics" && options.mechanics_catalog) return mechanicItems();
   const gone = options.unobtainable?.[key] || {};
   const preview = new Set((options.preview_lists || {})[key] || []);
+  const unlisted = new Set(options.unlisted?.[key] || []); // (MISSING10) nobody lists it in the league: yours to ask for, marked
   // (UI3) passives: only those the chosen class and ascendancies can take (live.js passiveFilter: ascendancy nodes of
   // the allowed ascendancies, class versions of that class)
   const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : key === "uniques" ? uniqueFits() : null;
   return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
     .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" }
-      : key === "skills" && options.skill_parts?.[name] && !BASE_LISTS.skills?.has(name) ? { name, note: partNote(name) } : { name }))
+      : key === "skills" && options.skill_parts?.[name] && !BASE_LISTS.skills?.has(name) ? { name, note: partNote(name) }
+        : unlisted.has(name) ? { name, note: "nobody offers it in the league" } : { name }))
     .map((item) => (key === "passives" && globalThis.passiveSearchText ? { ...item, search: passiveSearchText(item.name) }
       : searchText[key]?.[item.name] ? { ...item, search: searchText[key][item.name] } : item));
 }
@@ -1470,7 +1472,7 @@ function unreadableNumbers() {
 function showProblems(issues, flash = false) {
   const box = $("request-problems");
   requestErrors = issues.filter((i) => i.level === "error");
-  const warnings = issues.filter((i) => i.level === "warning" && String(i.field).startsWith("rules."));
+  const warnings = issues.filter((i) => i.level === "warning" && (String(i.field).startsWith("rules.") || i.field === "budget.required")); // (MISSING9 O10)
   const line = (i) => el("li", {}, i.message);
   box.replaceChildren(...[
     requestErrors.length ? el("div", { class: "problems-errors" },
@@ -2208,7 +2210,8 @@ function shoppingSection(shopping) {
     heading.textContent = `Shopping list · ${formatPrice(shopping.total)} divine${budget}`;
   };
   for (const item of shopping.items) {
-    const priceCell = el("td", { class: "num" }, item.kind === "normal" ? "found" : item.kind === "owned" ? "owned" : formatPrice(item.price));
+    const priceCell = el("td", { class: "num" }, item.kind === "normal" ? "found" : item.on_top != null ? `on top: ${formatPrice(item.on_top)}` // (MISSING9 O10)
+      : item.kind === "owned" ? "owned" : formatPrice(item.price));
     const confidenceCell = el("td", {}, item.confidence || "–");
     const cell = itemCell(item, shopping);
     // A Trade click that prices a unique's chosen version replaces the feed's any-version price
@@ -2249,6 +2252,12 @@ function shoppingSection(shopping) {
   }
   showTotal();
   rows.push(el("tr", { class: "total" }, el("td", {}, "Total"), el("td", {}, ""), totalCell, totalNote, el("td", {}, "")));
+  if (shopping.on_top) { // (MISSING9 O10; THE USER 24 Dec) required, and dearer than the whole budget: counted as already owned
+    rows.push(el("tr", { class: "on-top" }, el("td", {}, "On top"),
+      el("td", {}, [...new Set(shopping.on_top.items.map((item) => item.name))].join(", "),
+        el("div", { class: "note" }, "You require this and it costs more than your whole budget, so it counts as already yours.")),
+      el("td", { class: "num" }, formatPrice(shopping.on_top.total)), el("td", {}, "divine, only if you still have to buy it"), el("td", {}, "")));
+  }
   const model = shopping.rare_prices;
   const rareNote = !model?.fitted_at
     ? "Rare prices are uncalibrated estimates (Calibrate rare prices, at the top, fits them to the trade site)."

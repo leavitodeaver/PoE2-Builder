@@ -89,6 +89,20 @@ RAW_MOD = re.compile(r"^mod:([\w:]+)\s+(BASE|INC|MORE|FLAG|OVERRIDE)\s+(-?\d+(?:
 # OVERRIDE: PARSE11, The Leviathan's "You have no Lightning Resistance" as PoB's own "chaos resistance is zero" form)
 
 
+@lru_cache(maxsize=4096)
+def rolled_ends(line: str) -> tuple[str, str] | None:
+    """The line with every rolled range at its low end and at its high end; None without a range. (PERF193: kept, since a line is held
+    against every entry in turn: ~900 of them, each rewrote it twice.)"""
+    if not ROLLED.search(line):
+        return None
+    return ROLLED.sub(lambda m: m.group(1), line), ROLLED.sub(lambda m: m.group(2), line)
+
+
+# (PERF193) libyaml's reader where PyYAML was built with it: the same documents ~10 times sooner (2.2 s of every search engine's
+# set-up; tests/test_perf193.py holds the two readers equal over every entry file)
+YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def merge_ends(low: str, high: str) -> str:
     """Two replacement lines that differ only in their numbers, as one line with "(low-high)" ranges."""
     lows, highs = NUMBER.findall(low), NUMBER.findall(high)
@@ -143,9 +157,11 @@ class Entry:
     def _translate_rolled(self, line: str) -> list[str] | None:
         """A rolled range the pattern's plain-number groups can't match ("(10-18)% chance ..." against a plain-number group): the
         line at the range's low and high ends, the replacements merged number by number into ranges (COV5)."""
-        if not ROLLED.search(line):
+        both = rolled_ends(line)
+        if both is None:
             return None
-        ends = [self.translate(ROLLED.sub(lambda m: m.group(end), line)) for end in (1, 2)]
+        ends = [self.translate(both[0]), None]
+        ends[1] = self.translate(both[1]) if ends[0] is not None else None
         if ends[0] is None or ends[1] is None or len(ends[0]) != len(ends[1]):
             return None
         return [merge_ends(low, high) for low, high in zip(*ends)]
@@ -156,8 +172,8 @@ class Entry:
             return False
         if self.pattern.search(line):
             return True
-        return bool(ROLLED.search(line)) and all(self.pattern.search(ROLLED.sub(lambda m: m.group(end), line))
-                                                 for end in (1, 2))
+        both = rolled_ends(line)
+        return both is not None and all(self.pattern.search(end) for end in both)
 
     @property
     def conditional(self) -> bool:
@@ -292,7 +308,7 @@ def _number(text: str) -> bool:
 def entries(directory: Path = ENTRY_DIR) -> tuple[Entry, ...]:
     found = []
     for path in sorted(directory.glob("*.yaml")):
-        documents = yaml.safe_load_all(path.read_text(encoding="utf-8"))
+        documents = yaml.load_all(path.read_text(encoding="utf-8"), Loader=YAML_LOADER)  # noqa: S506 (a safe loader)
         for data in documents:
             for item in data if isinstance(data, list) else [data]:
                 if not item or item.get("status", "proposed") not in ACTIVE:

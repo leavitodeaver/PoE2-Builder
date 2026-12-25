@@ -1,0 +1,248 @@
+# MISSING7 (24 Dec 2026): lines INVENTORY1's list of the whole game showed counted too high, or not at all
+# (scratch/manager/inventory). Each entry names its reader in builder/search/missing7.py; the model's own note on a build
+# carries the numbers. Pure tests: tests/test_missing7.py.
+
+- id: model-missing7-charge-consumed-window
+  title: '"N% increased ... if you''ve consumed a Power / Frenzy Charge Recently" at the build''s own consumption (missing7.charge_window_model)'
+  kind: pob_gap
+  model: charges
+  match: '^\d+(?:\.\d+)?% (?:increased|reduced) (?:Evasion Rating|maximum Energy Shield|amount of Life Leeched|Cost Efficiency of Skills|Critical Damage Bonus|Skill Speed|Magnitude of Shock|Freeze Buildup|Damage) if you''ve consumed an? (?:Power|Frenzy) Charge Recently$'
+  replace: []
+  confidence: MEDIUM (the charge model's rate; the uses evenly spaced)
+  notes: >-
+    An OVERCOUNT before: PoB turns these on while you only HOLD a charge you could spend (ModParser 1462,
+    Multiplier:Removable<Kind>Charge, limit 1). Now each counts for the share of the fight a charge was consumed in the
+    past 4 s (KeywordPopups Recently), from build.charge_flow, a skill that spends every charge at once being one event a
+    press. Idols of Kraityn and Alira, Grip of Kulemak, a Vaal Critical Damage Bonus outcome, three desecrated lines.
+    The tree's "in the past 8 seconds" Fire lines for Endurance (tree10-d-endurance-consumed-*) go the same way at 8 s.
+  sources: ["builder/search/missing7.py section 1", "game 27643583 Stats *_if_consumed_<kind>_charge_recently", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1462"]
+  status: proposed
+
+- id: model-read-missing7-cannot-block-raised
+  title: '"Cannot Block" (Saffell''s Frame) also stops the Blocks a raised shield would make (missing7.cannot_block)'
+  kind: pob_gap
+  model: defence
+  match: '^Cannot Block$'
+  replace: []
+  confidence: MEDIUM (the wiki's page as a search quotes it; Active Block is Blocking by KeywordPopups)
+  notes: >-
+    An OVERCOUNT before (POBA4 rank 536): PoB zeroes its own Block chance, but our raised-shield readers (Magma Barrier's
+    charge, Cast on Block, Dazing Blocks, Blocked Recently, The Celestial Brace's Guard, the Shield Bash after a Block)
+    still Blocked every Blockable hit. Now 0 under the line, and no Heavy Stun buildup from Blocked hits either.
+  sources: ["builder/search/missing7.py section 2", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 1072", "game 27643583 Mods UniqueCannotBlock1"]
+  status: proposed
+
+- id: model-missing7-movement-speed-only
+  title: '"Other Modifiers to Movement Speed except for Sprinting do not apply" (Queen of the Forest, Amanamu''s Gaze) (missing7.movement_only_model)'
+  kind: pob_gap
+  model: skill_models
+  match: '^(?:Other Modifiers to Movement Speed except for Sprinting do not apply|Increases Movement Speed by \d+(?:\.\d+)?%, plus \d+(?:\.\d+)?% per \d+ Evasion Rating, up to a maximum of \d+(?:\.\d+)?%|\d+(?:\.\d+)?% increased Movement Speed per \d+ Spirit, up to a maximum of \d+(?:\.\d+)?%)$'
+  replace: []
+  confidence: HIGH (the item's own words)
+  notes: >-
+    An OVERCOUNT before: PoB reads neither Queen of the Forest's bonus nor the "do not apply" half, so boots, buffs and tree
+    lines still counted. Now Movement Speed is the item's own number, from the build's Evasion Rating or Spirit (PoB's
+    MovementSpeed OVERRIDE); Action Speed still multiplies it.
+  sources: ["builder/search/missing7.py section 3", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 1926", "game 27643583 Stats movement_speed_is_only_base_*"]
+  status: proposed
+
+- id: model-missing7-while-cursed
+  title: '"N% more damage taken while Cursed" and "N% increased / reduced Movement Speed while Cursed" from Soul Mantle''s curses (missing7.while_cursed_model)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^\d+(?:\.\d+)?% (?:(?:more|less|increased|reduced) damage taken|(?:increased|reduced) Movement Speed) while Cursed$'
+  replace: []
+  confidence: MEDIUM-LOW (Soul Mantle's reading; a boss's own Curses not modelled)
+  notes: >-
+    An OVERCOUNT of the defences before: PoB sets YOUR Cursed only for curses reflected onto you, so a hand wrap's 15-20%
+    more damage taken cost nothing beside Soul Mantle's curses. Now the share of the fight any of them is on you, and whole
+    in the defence floors.
+  sources: ["builder/search/missing7.py section 5", "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 2980", "game 27643583 Stats hand_wraps_damage_taken_+%_final_while_cursed"]
+  status: proposed
+
+- id: model-missing7-savage-hit-recently-taken
+  title: '"N% increased Damage taken if you''ve taken a Savage Hit Recently" from the boss''s own hits (missing7.savage_taken_model)'
+  kind: pob_gap
+  model: boss_hits
+  match: '^\d+(?:\.\d+)?% (?:increased|reduced) Damage taken if you''ve taken a Savage Hit Recently$'
+  replace: []
+  confidence: MEDIUM-LOW (each damage type's share of the boss's hits LOW)
+  notes: >-
+    An OVERCOUNT of the defences before: PoB's box for it was never set, so the penalty cost nothing. Now the share of the
+    fight one of the boss's landed hits took 15% or more of maximum Life in the past 4 s (KeywordPopups SavageHit), and
+    whole in the defence floors.
+  sources: ["builder/search/missing7.py section 5", "vendor/PathOfBuilding-PoE2/src/Modules/ConfigOptions.lua 1322", "game 27643583 Stats damage_taken_+%_if_you_have_taken_a_savage_hit_recently"]
+  status: proposed
+
+- id: model-missing7-valued-exposure-on-hit
+  title: '"Inflict Elemental Exposure on Hit, lowering Total Elemental Resistances by N%" at your own hits (missing7.valued_exposure_model)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^Inflict Elemental Exposure on Hit, lowering Total Elemental Resistances by \d+(?:\.\d+)?%$'
+  replace: []
+  confidence: MEDIUM (the main skill's own hits; side skills' not added)
+  notes: >-
+    An OVERCOUNT before: PoB lowers the boss's Resistances all fight, for a build whose player never hits too. Now the share
+    of the fight one of your hits landed in the past 4 s, as the "chance to inflict Exposure on Hit" lines are read. The
+    Whispering Ice and a Vaal outcome; Primal Strikes' own copy is read apart.
+  sources: ["builder/search/missing7.py section 7", "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 3479", "game 27643583 Stats all_exposure_on_hit_magnitude"]
+  status: proposed
+
+- id: model-missing7-while-ailing
+  title: 'What you gain while Shocked, Chilled, Poisoned or "affected by an Ailment", at your own share of the fight (missing7.while_ailing_model)'
+  kind: pob_gap
+  model: boss_hits
+  match: '^(?:\d+(?:\.\d+)?% (?:increased|reduced) (?!Armour|Physical Damage).+? while (?:you are )?(?:Shocked|Chilled|Poisoned|affected by an Ailment)|Regenerate \d+(?:\.\d+)?% of maximum Life per second while affected by any Damaging Ailment)$'
+  replace: []
+  confidence: MEDIUM-LOW (how often the boss's hits put the ailment on you)
+  notes: >-
+    An UNDERCOUNT before: PoB reads these under a Configuration box that only a build's own reflected Shocks ticked, so the
+    boss's own Shocks, Chills, Ignites and Bleeding on you gave nothing (Berek's Respite, The Infinite Pursuit, Flurry,
+    Flesh Withstands, Stand Ground, a Vaal outcome's Poison Magnitude). Now each at the share of the fight you have it;
+    off in the defence floors.
+  sources: ["builder/search/missing7.py section 8", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1902-1917", "game 27643583 Stats critical_bonus_+%_final_while_shocked, movement_speed_+%_while_affected_by_ailment, life_regeneration_rate_per_minute_%_while_affected_by_damaging_ailment"]
+  status: proposed
+
+- id: model-missing7-consecrated-crit
+  title: '"Hits against you have no Critical Damage Bonus while on Consecrated Ground" at your share of the fight in it (missing7.consecrated_crit)'
+  kind: pob_gap
+  model: boss_hits
+  match: '^Hits against you have no Critical Damage Bonus while on Consecrated Ground$'
+  replace: []
+  confidence: LOW (the time you stand in it)
+  notes: >-
+    An UNDERCOUNT before: PoB reads it under its Consecrated Ground box, which nothing ticked. Now 100% x the share of the
+    fight you stand in your own Consecrated Ground (Assumptions.consecrated_ground); off in the defence floors. Emergent
+    Vigour, a boot augment.
+  sources: ["builder/search/missing7.py section 8", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 4558", "game 27643583 Stats self_take_no_extra_damage_from_critical_strikes_while_on_consecrated_ground"]
+  status: proposed
+
+- id: model-missing7-own-rage
+  title: 'Rage your own skills and weapons give on Hit: "Grants N Rage on Hit" on a weapon, Rage I-III, Maul, Fury of the Mountain, Medved''s Felling (missing7.own_rage_rows)'
+  kind: pob_gap
+  model: rage_held
+  match: '^Grants \d+ Rage on Hit$'
+  replace: []
+  confidence: MEDIUM (each skill's own hits; the shares of the two gains a second)
+  notes: >-
+    An UNDERCOUNT to 0 before: PoB only opens its Rage box for these, and the Rage model read only lines worded "Gain", none
+    of the skills' and supports' own stats. Now each row gains on its own skill's landing hits, together at most one
+    Rage-gaining Hit every 0.5 s (KeywordPopups Rage). The stats: local_gain_X_rage_on_hit (Dark Blade, Hook Axe, a
+    corruption), gain_x_rage_on_melee_hit (Rage I-III), gain_x_rage_on_attack_hit (Maul, Fury of the Mountain) and
+    support_medveds_felling_gain_x%_of_maximum_rage_on_melee_hit.
+  sources: ["builder/search/missing7.py section 9", "vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua 2945-2955", "game 27643583 Stats local_gain_X_rage_on_hit, gain_x_rage_on_melee_hit, gain_x_rage_on_attack_hit"]
+  status: proposed
+
+# (MISSING7, for missing-2's own model: test_cov66 found its ban id without an entry)
+- id: model-missing2-skittering-stones
+  title: 'Skittering Stone I / II: the stones your broken formations leave, at the rate your own skills shatter them (missing2.STONE_SUPPORTS)'
+  kind: model
+  model: models
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    PoB's own entry (one stone standing all fight, whatever the build does) is scaled to 0; the stones alive are added at
+    the formations the build's own skills shatter a second x their 20 s, up to the limit (8 or 12). No breaker: 0, said.
+  sources: ["builder/search/missing2.py STONE_ENTRY's note"]
+  status: proposed
+
+- id: model-missing7-damage-lines
+  title: 'Weak Points, Assassinate and six Prospero''s Coin lines on damage and Critical Hits (missing7.damage_lines_model)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:\d+(?:\.\d+)?% increased Damage if (?:you''ve inflicted a Damaging Ailment|your Hits have Extracted (?:an )?Impale) in the past 8 seconds|\d+(?:\.\d+)?% increased Critical Hit Chance against targets that are on Low Life|Enemies take \d+(?:\.\d+)?% increased Cold Damage for each time you have Consumed Freeze from them in the past 8 seconds|\d+(?:\.\d+)?% increased Magnitude of Poison you inflict per Shade you have|Gain \d+(?:\.\d+)?% increased Critical Hit Chance each second, up to \d+(?:\.\d+)?%\. This Critical Hit Chance is lost whenever you Critically Hit|Inflict \d+ Critical Weakness on Enemies within \d+(?:\.\d+)? metres of Shades you create|-\d+(?:\.\d+)? seconds to base Energy Shield Recharge delay)$'
+  replace: []
+  confidence: MEDIUM (each at the build's own events)
+  notes: >-
+    UNDERCOUNTS to 0 before: PoB has no wording for them and nothing of ours read them. Each now counts at the build's own
+    rate: ailments applied and Impales Extracted in the past 8 s, Freezes consumed, Shades standing and made, crits a
+    second; the Low Life line under the boss's Low Life box.
+  sources: ["builder/search/missing7.py section 10", "builder/data/prospero_coins_10.json", "game 27643583 PassiveSkills Weak Points, Assassinate"]
+  status: proposed
+
+- id: model-missing7-defiler
+  title: 'Defiler (Crypt Keeper, Bone Spike, Bone Armour): 10% more Physical Spell damage while you have any (missing7.defiler_model)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:Every \d+(?:\.\d+)? seconds, Consume a Corpse in your Presence to gain \d+ Defiler|Bone Spells remove \d+ Defiler if able to gain \d+(?:\.\d+)?% increased Critical Hit Chance|Lose \d+ Defiler when you take Physical Damage from a Hit|Take -\d+(?:\.\d+)? Physical Damage from Hits while you have Defiler)$'
+  replace: []
+  confidence: MEDIUM-LOW (the 10 you can bring into a fight; every landed Hit taken as holding Physical Damage)
+  notes: >-
+    An UNDERCOUNT to 0 before: neither PoB nor we read the buff. KeywordPopups Defiler: any amount grants 10% more Physical
+    Spell damage, at most 10 held. Up all fight with nothing spending it, else what is gained over what is spent.
+  sources: ["builder/search/missing7.py section 11", "game 27643583 KeywordPopups Defiler; BuffDefinitions bones_buff; PassiveSkills physical_witch8, 12, 13"]
+  status: proposed
+- id: model-missing7-recovery-lines
+  title: 'Recovery and defence lines of the 1.0 tree nothing read: Banners, Bleeding and Necrotic kills, Opening Blows, Hazards, Stealth, Shades, Readied Leech (missing7 section 11)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:Recover \d+(?:\.\d+)?% of maximum (?:Life|Mana) (?:when you place a Banner|on Killing a Bleeding Enemy|on kill against enemies affected by Necrotic Poison)|Gain \d+(?:\.\d+)? (?:Life|Mana) on dealing an Opening Blow|You Recoup \d+(?:\.\d+)?% of damage taken by your Shades as (?:Life|Mana)|\d+(?:\.\d+)?% increased (?:Life|Mana) Regeneration rate per Hazard Triggered in the past 8 seconds, up to \d+(?:\.\d+)?%|\d+(?:\.\d+)?% increased Evasion Rating if Stealth has broken Recently|-\d+(?:\.\d+)? seconds? to Energy Shield Recharge Delay when you enter Stealth|Skills used while Readied have \d+(?:\.\d+)?% increased amount Leeched)$'
+  replace: []
+  confidence: MEDIUM (each at the build's own events; an event the build never makes gives 0)
+  notes: >-
+    UNDERCOUNTS to 0 before. Symbol of Defiance, Thrill of the Hunt, Infused Edge, Reaping, Substitution, Mechanical Genius,
+    From the Shadows, Teachings of the Brotherhood, Readied Recovery.
+  sources: ["builder/search/missing7.py section 11", "game 27643583 PassiveSkills"]
+  status: proposed
+
+- id: model-missing7-totem-lines
+  title: 'Totem lines of the 1.0 tree: Kitava''s Voracity (Ravenous), Hinekora''s Protection, Hinekora''s Fury (missing7 section 12)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:Your Totems apply Ravenous on Hit for \d+(?:\.\d+)? seconds|Your Totems cannot die if they have been Summoned Recently|(?:Enemies|Targets) killed by your Melee Totems have a \d+(?:\.\d+)?% chance to Explode, dealing \d+(?:\.\d+)?% of their maximum Life as Fire Damage)$'
+  replace: []
+  confidence: MEDIUM (Ravenous, at the totems' own Hits); LOW (the explosions' reach)
+  notes: >-
+    UNDERCOUNTS to 0 before. Ravenous (KeywordPopups): Hits against the target have 100% more amount of Life Leeched.
+    The hits are those of the skill the totem uses (Shockwave Slam, Vile Effusion, a socketed Slam), at how many totems are up.
+  sources: ["builder/search/missing7.py section 12", "game 27643583 KeywordPopups Ravenous; PassiveSkills totems9, totems57, totems64"]
+  status: proposed
+
+- id: model-missing7-item-lines
+  title: 'Bluetongue''s "Insufficient Mana doesn''t prevent your Sword Skills" and the coin of Runic Meridians (missing7 section 13)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:Insufficient Mana doesn''t prevent your Sword Skills|\+\d+(?:\.\d+)?% to all Elemental Resistances per Rune in your Equipment)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    UNDERCOUNTS before: the Mana cost cap slowed a Sword main skill Bluetongue lets run, and the coin gave 0.
+  sources: ["builder/search/missing7.py section 13", "builder/data/tool_uniques.json Bluetongue; builder/data/prospero_coins_10.json AssassinCoinRunicMeridians1"]
+  status: proposed
+
+- id: model-missing7-shade-soak-coin
+  title: 'The coin of Perfect Crime: 10-12% of Damage from Hits goes to your nearest Shade (missing7 section 14)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^1\d(?:\.\d+)?% of Damage from Hits is taken from your nearest Shade''s Life before you$'
+  replace: []
+  confidence: LOW (Shades made at random times; each lives its duration or until its Life is used up)
+  notes: >-
+    An UNDERCOUNT to 0 before: new in patch 1.0.1, and only the tree node of the same name (20%) had a model.
+  sources: ["builder/search/missing7.py section 14", "game 27643583 Mods AssassinCoinPerfectCrime1"]
+  status: proposed
+
+- id: model-missing7-side-totem
+  title: '"... while you have a Totem" and "per Summoned Totem in your Presence" with the totem beside the main skill (missing7 section 15)'
+  kind: model
+  model: have_side_totem
+  match: '^(?:\d+(?:\.\d+)?% increased (?:Area of Effect|Attack Speed|Damage) while you have a Totem|\d+(?:\.\d+)?% increased (?:Attack Damage|Armour and Evasion Rating) per Summoned Totem in your Presence)$'
+  confidence: MEDIUM (each side totem skill keeps one totem up; one the boss kills waits for its next paid placement)
+  notes: >-
+    UNDERCOUNTS to 0 before with any main skill that isn't a totem. PoB's HaveTotem box now stands at the share of the fight
+    a totem beside the main skill is up, which feeds every line PoB reads under it (the tree10 entries' resistance, duration,
+    Boots and extra damage lines too), Wooden Wall's totem Life, and "Gain 3 Rage when you summon a Totem".
+  sources: ["builder/search/missing7.py section 15", "builder/search/conditions.py have_side_totem", "PoB ConfigOptions conditionHaveTotem; CalcPerform (skillFlags.totem)"]
+  status: proposed
+
+- id: model-missing7-mana-fire-coin
+  title: 'The coin of Pyromantic Pact: Spells gain Fire damage for the Mana you hold, and cost more Mana (missing7 section 16)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^Non-Channelling Spells (?:Gain \d+(?:\.\d+)?% of Damage as extra Fire damage for each 100 current Mana you have|cost an additional \d+(?:\.\d+)?% of your maximum Mana)$'
+  replace: []
+  confidence: MEDIUM-LOW (the Mana held is averaged over the fight; side Spells' extra cost isn't charged)
+  notes: >-
+    An UNDERCOUNT to 0 before: new in patch 1.0.1, and only the ascendancy's own Pyromantic Pact skill had a model (pact10.py).
+  sources: ["builder/search/missing7.py section 16", "game 27643583 Mods AssassinCoinPyromanticPact1 (1% per 100 current Mana, 2% of maximum Mana)"]
+  status: proposed

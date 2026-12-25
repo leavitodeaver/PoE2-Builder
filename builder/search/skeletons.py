@@ -13,6 +13,7 @@ from builder.request.constraints import main_skill as facts_main_skill, meta_soc
 from builder.request.schema import Offhand, WeaponSwap
 from builder.search import models, required_items
 from builder.search.context import Context
+from builder.search import afford  # (ITEMS30)
 
 # Weapons a spell or minion caster might hold: (item type, sub-type; "" = plain caster staff)
 CASTER_WEAPONS = [("Wand", None), ("Sceptre", None), ("Staff", "")]
@@ -336,14 +337,24 @@ def lazy_twins(ctx: Context, skeletons: list[Skeleton], have: set[str] = frozens
     return found
 
 
+def _weapon_open(ctx: Context, skill: str, weapon_unique: str | None = None) -> bool:
+    """(MISSING10 U119) Whether neither the skill nor the request sets the main hand."""
+    gem, request = ctx.all_gems[skill], ctx.request
+    return not (gem.get("weaponTypes") or "Attack" in gem["skillTypes"] or skill in WEAPON_BOUND_NO_TYPES
+                or gem.get("name") in WEAPON_BOUND_NO_TYPES or weapon_unique or request.weapon_unique or request.weapon_type
+                or owned_in(ctx, "Weapon 1") is not None)
+
+
 def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon_unique: str | None = None,
-                               named_only: bool = False, lazy: bool = False) -> list[tuple[str | None, str | None, str, str]]:
+                               named_only: bool = False, lazy: bool = False,
+                               dear: list[str] | None = None) -> list[tuple[str | None, str | None, str, str]]:
     """(weapon, sub-type, offhand, passive): off hands a passive lets a main hand hold (game_rules.yaml
     off_hand.passive_exceptions: Instruments of Power, a Disciple of Varashta notable, lets a caster Staff hold a
     Focus), for this ascendancy and request (its offhand choice, banned passives and item classes). A `named_only` rule
     (Giant's Blood) counts only when the request names both its main-hand type and that off hand's kind, so the open
     search's setups don't multiply (unless POE2_SEARCH_GIANTS_BLOOD opens it: open_pair); with `named_only=True`, only
-    those rules (for a skill a passive or unique grants)."""
+    those rules (for a skill a passive or unique grants). `dear` collects why a pair the request names has no route left
+    for the budget (A67-592)."""
     rules = game_rules()
     choice = Offhand(ctx.request.offhand)
     forbidden = ctx.compiled.filters.forbidden_item_classes
@@ -376,14 +387,24 @@ def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon
         if passive in ctx.compiled.filters.forbidden_passives:
             # (SEARCHD3 / SEARCHD4, A42-7) a banned passive: each unique carrying its effect holds the pair instead, one
             # skeleton per unique (The Bringer of Rain's Helmet and Treefingers' Gloves), the search's score choosing
-            routes = [f"unique:{u}" for u in required_items.line_uniques(ctx, passive) if required_items.can_wear(ctx, u)]
+            givers = [u for u in required_items.line_uniques(ctx, passive) if required_items.can_wear(ctx, u)]
+            # (ITEMS30, A67-592) never one the search would pick by itself over the budget, or with no known price
+            why = {u: reason for u in givers if (reason := afford.too_dear(ctx, u))}
+            routes = [f"unique:{u}" for u in givers if u not in why]
             if not routes:
+                if why and named and dear is not None:
+                    dear.append(f"a {rule['main_hand']} with a {offhand} needs {passive}, which the request bans, or a unique "
+                                f"that gives it: {'; '.join(why.values())}")
                 continue
         elif passive_ascendancy(ctx, passive) not in (None, ascendancy):
             continue
         if mains is None:
             mains, _ = main_hands(ctx, skill, weapon_unique)
-        for weapon, sub in mains:
+        # (MISSING10 U119) a Spell needs no weapon, so its open search looks at caster weapons alone (CASTER_WEAPONS), and a
+        # request that requires Arcane Archery with a Spell got the keystone and no Bow + Wand to use it with
+        free = (rule.get("lazy") and passive in ctx.compiled.request.require.passives and _weapon_open(ctx, skill, weapon_unique)
+                and all(m[0] != rule["main_hand"] for m in mains))
+        for weapon, sub in [*mains, *([(rule["main_hand"], None)] if free else [])]:
             if weapon != rule["main_hand"]:
                 continue
             if "sub_type" in rule:
@@ -936,14 +957,16 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
         if skill in ctx.gems:
             archetypes, found = weapon_archetypes(ctx, skill)
             extra: set[str | None] = set()  # main hands a passive gives an off hand
+            dear: list[str] = []
             for ascendancy in ascendancies:
                 for weapon, sub, offhand in archetypes:
                     skeletons.append(Skeleton(ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand))
                 # off hands a passive allows (Instruments of Power: a Staff with a Focus), the passive required
-                for weapon, sub, offhand, passive in passive_offhand_archetypes(ctx, skill, ascendancy, lazy=lazy):
+                for weapon, sub, offhand, passive in passive_offhand_archetypes(ctx, skill, ascendancy, lazy=lazy, dear=dear):
                     skeletons.append(Skeleton(ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand,
                                               **route_fields(passive)))
                     extra.add(weapon)
+            problems += [] if archetypes or extra else dear
             problems += [p for p in found if not (extra and p == no_setup(skill))
                          and not any(p.startswith(f"a {w} takes no off-hand weapon") for w in extra)]
             continue
@@ -953,6 +976,10 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
             problems.append(f"{skill} is granted ({sources}) but PoB has no gem data for it, so the tool can't score it")
             continue
         for kind, source, source_ascendancy in ctx.granted_by.get(skill, []):
+            # (ITEMS30, D45) a unique over the budget, or with no known price, that the user didn't require
+            if kind == "unique" and (why := afford.dear_sources(ctx, skill).get(source)):
+                problems.append(f"{skill} comes from a unique the search won't pick by itself: {why}")
+                continue
             if kind == "passive" and source in ctx.compiled.filters.forbidden_passives:
                 problems.append(f"{skill} comes from {source}, which the request bans")
                 continue
@@ -1066,10 +1093,25 @@ def granted_candidates(ctx: Context) -> list[str]:
             continue
         if ctx.skill_source(name) is None and not base_grants(ctx, name):  # (every source banned or gone)
             continue
-        if triggered_held(ctx, name):
+        if triggered_held(ctx, name) or afford.out_of_reach(ctx, name):  # (ITEMS30, D45)
             continue
         names.append(name)
     return sorted(names)
+
+
+def dear_candidates(ctx: Context) -> dict[str, str]:
+    """(ITEMS30, D45) {skill: why} of what granted_candidates leaves out for the price of the unique that gives it."""
+    if ctx.ssf or ctx.budget == float("inf"):
+        return {}
+    out = {}
+    for name in ctx.granted_by:
+        gem = ctx.all_gems.get(name)
+        if name in ctx.gems or gem is None or gem.get("support") or "Meta" in (gem.get("skillTypes") or []) \
+                or name in ctx.compiled.filters.forbidden_gems or name in SCREEN_HELD or triggered_held(ctx, name):
+            continue
+        if (why := afford.out_of_reach(ctx, name)) and not skill_problems(ctx, name):
+            out[name] = why
+    return out
 
 
 # (SEARCHD7) Granted skills PoB types Triggered whose open-screen main rating would be a flat rate: something else

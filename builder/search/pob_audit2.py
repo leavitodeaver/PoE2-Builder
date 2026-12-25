@@ -28,15 +28,16 @@ MOVING_STAT = "can_perform_skill_while_moving"
 # (checked: scratch/searchb39/uwm10.py over each 1.0 game-*/Data/Skills/*.lua, a skills[...] block whose text holds the
 # stat and whose skillTypes lack the type, *Player ids; test_searchb39_uwm_list re-derives it from current.txt's
 # version; second source: REFBUILD1's 19 Dec reading of 1.0 Sandblast, 'can_perform_skill_while_moving')
+# (TRAIN193) 1.0.1 (27643583) gives eight of the thrown traps (Cluster, Concussive, Electrocution, Fire, Freezing, Null, Poison,
+# Shrapnel) the UsableWhileMoving type itself, so they left this list; every reader passes the skill's types: nothing moves
 STAT_ONLY_WHILE_MOVING = frozenset({
-    "Blade Vortex", "Blood Sacrifice", "Chayula's Grasp", "Cluster Trap", "Concussive Trap", "Conductive Runes",
-    "Conduit of the Stormy Seas", "Contingency Plan", "Convalescence", "Crushing Earth", "Detonate",
-    "Electrocution Trap", "Feast of Flesh", "Fire Trap", "Forge of the Molten One", "Freezing Trap",
+    "Blade Vortex", "Blood Sacrifice", "Chayula's Grasp", "Conductive Runes", "Conduit of the Stormy Seas",
+    "Contingency Plan", "Convalescence", "Crushing Earth", "Detonate", "Feast of Flesh", "Forge of the Molten One",
     "Fungal Terrain", "Grim Pillars", "Herald of Chayula", "His Grave Command", "Hollow Shell", "Meditate",
-    "Mountain's Wake", "Nightmare", "Null Trap", "Poison Trap", "Predator's Mark", "Primal Avatar", "Rain of Steel",
-    "Ready Stance", "Requiem", "Ritual Sacrifice", "Sandblast", "Self Sacrifice", "Shield Throw", "Shock and Awe",
-    "Shrapnel Trap", "Shroud", "Slicing Winds", "Soaring Midnight", "Tame Beast", "Tempest of the Snowy Peaks",
-    "Thrashing Vines", "Toxic Domain", "Toxic Growth", "Weaver's Trap", "Wind Blast",
+    "Mountain's Wake", "Nightmare", "Predator's Mark", "Primal Avatar", "Rain of Steel", "Ready Stance", "Requiem",
+    "Ritual Sacrifice", "Sandblast", "Self Sacrifice", "Shield Throw", "Shock and Awe", "Shroud", "Slicing Winds",
+    "Soaring Midnight", "Tame Beast", "Tempest of the Snowy Peaks", "Thrashing Vines", "Toxic Domain",
+    "Toxic Growth", "Weaver's Trap", "Wind Blast",
 })
 
 

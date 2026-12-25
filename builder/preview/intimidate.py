@@ -7,7 +7,9 @@ cooldown can be bypassed by expending an Endurance Charge" (poe2db's 1.0 page, r
 What this module counts: the Shockwaves. Uses a second = the Intimidate group's own use rate
 (conditions.skill_use_rate: on its cooldown, PoB's cooldown recovery included); Empowered attacks a use = the boss's
 Power (models.power_of: 20 for a Unique, more with the build's Power lines) // 10, at most 5; at most the main skill's own
-uses (each Empowered attack is one of them); each Shockwave = the main skill's hit x its Attack Damage
+uses (each Empowered attack is one of them), one Shockwave each: the boss is one enemy Hit ("Empowered Attacks Trigger a Shockwave on up
+to the first {1} enemies Hit", intimidate.csd: 5, from 1.0.1 5 to 7 by level; more from adds and packs: not counted, an UNDERCOUNT there);
+each Shockwave = the main skill's hit x its Attack Damage
 (SHOCKWAVE_MULT at Intimidate's gem level) / the main skill's own damage effectiveness at its gem level (PoB's LedgerBaseMultiplier, the yardstick supports.py's giant sword uses; LOW: the
 Shockwave taken to carry the main skill's modifiers). The main must be a Melee Attack, else 0, said.
 (MISSING6, U157) An Empowered attack sends a Shockwave from EACH of the first 5 enemies it hits (7 at gem level 20 since 1.0.1):

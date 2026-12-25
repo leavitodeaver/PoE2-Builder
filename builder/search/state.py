@@ -17,7 +17,7 @@ from builder.pob.engine import PobError
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
 from builder.search.objective import (CLEAR_FIELDS, COST_CAP_DRAIN, COST_CAP_GAP, COST_CAP_PAID, MAIN_HIT_INCOME, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
-                                      REQ_OVERRIDES_FIELD, TOTEM_PLACING_MANA, PACK_EVERY, PACK_PLACE,
+                                      REQ_OVERRIDES_FIELD, TOTEM_PLACING_MANA, ES_OFFERED, PACK_EVERY, PACK_PLACE,
                                       Objective)
 
 EPSILON = 1e-6  # smallest score gain worth committing
@@ -131,6 +131,9 @@ MODEL_ADDED_SUPPORTS: dict[str, tuple[str, ...]] = {
     "SupportStaticShocksPlayer": ("*",),  # (Damage OR Attack OR CrossbowSkill: any its rule lets in)
     "SupportDeadlyCurrentPlayer": ("*",),  # (Coursing Current: skills which Hit)
     "SupportBattershoutPlayer": ("Warcry",),
+    # (MISSING2 U12) its worth is Assumptions.mana_cap's cut, which a what-if doesn't run again: _hooked_picks asks for it
+    # only while that cut binds (models.mana_cap_scale < 1): with every use paid it can add nothing
+    "SupportAtmosphericManaPlayer": ("Persistent", "Buff"),
 }
 ANY_ACTIVE = ("*",)
 HOOKED_SWITCH = "POE2_SEARCH_HOOKED_RESCORE"  # "0" off; ON by default (it does nothing for a build no hooked support fits)
@@ -1040,6 +1043,12 @@ class Build:
             need = MODEL_HOOKED_SUPPORTS.get(effect) or MODEL_ADDED_SUPPORTS.get(effect)
             if not need:
                 return False
+            if effect == "SupportAtmosphericManaPlayer":  # (MISSING2 U12)
+                from builder.search.models import mana_cap_scale
+
+                if mana_cap_scale(self) >= 1.0 - 1e-9 and not any(
+                        g["enabled"] and g["name"] == name for g in group["gems"]):
+                    return False
             actives = [self.ctx.gems.get(g["name"]) or {} for g in group["gems"] if g["enabled"] and not g["support"]]
             if need == ANY_ACTIVE:
                 return bool(actives)
@@ -1599,6 +1608,9 @@ class Build:
         for pool_name, drained in (getattr(self, "cost_cap_drain", None) or {}).items():
             if float(drained or 0.0) > 0:
                 own[f"{COST_CAP_DRAIN}:{pool_name}"] = float(drained)
+        # (MISSING5, A67-596: objective.ES_OFFERED) Self Sacrifice's Energy Shield a second, at the uses the income holds
+        if (offered := (getattr(self, "self_sacrifice_in", None) or (0.0, 0.0))[1]) > 0:
+            own[ES_OFFERED] = float(offered)
         if (placing := getattr(self, "totem_placing_spend", 0.0) or 0.0) > 0:  # (MECHBB4: objective.TOTEM_PLACING_MANA)
             own[TOTEM_PLACING_MANA] = placing
         # (SEARCH29: the equipped Alloy rares' mean-outcome DPS factor, alloys.py; none: no field)
@@ -1757,10 +1769,10 @@ class Build:
         manager 17:03: the Squire has its OWN gear, so pricing a weapon for it is right; the copy of yours is a stand-in
         for the Squire's own weapon, which the search doesn't choose yet.) (AUDIT93 A67-301) wherever Summon Squire
         sits in the group (an imported group in another order), as the bridge copies the weapon wherever it sits."""
-        from builder.search import models
+        from builder.search import missing9, models
 
         option = self.equipped.get("Weapon 1")
-        if option is None or not option.price:
+        if option is None or not (price := missing9.copy_price(self, option)):  # (A67-610: an owned weapon frees ONE copy, yours)
             return 0.0
         kind = option.type if option.type != "Staff" or option.sub_type == "Warstaff" else None
         if kind not in models.SQUIRE_WEAPONS:
@@ -1769,7 +1781,7 @@ class Build:
             gems = [g for g in group.get("gems") or [] if g.get("enabled", True)]
             if (group.get("enabled", True) and any(g["name"] == "Summon Squire" for g in gems)
                     and any(not g["support"] and g["name"] != "Summon Squire" for g in gems)):
-                return float(option.price)
+                return float(price)
         return 0.0
 
     def owned_extra(self, gem_copies: dict[str, int]) -> float:

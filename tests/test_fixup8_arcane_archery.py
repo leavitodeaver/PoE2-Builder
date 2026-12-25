@@ -73,6 +73,18 @@ def test_a_bow_skill_gets_a_wand_setup_with_the_keystone(tree_1_0):
     assert ("Bow", "Quiver", None) in pairs  # (the Quiver setup stays)
 
 
+def test_a_spell_gets_the_pair_when_the_request_requires_the_keystone(tree_1_0, monkeypatch):
+    """(MISSING10 U119) A Spell needs no weapon: the open search looks at caster weapons, and with Arcane Archery required it
+    holds a Bow and a Wand too (before: the keystone taken, nothing to use it with)."""
+    pair = ("Bow", "Wand", "Arcane Archery")
+    ctx = context(main_skill="Spark")
+    assert pair not in bow_pairs(ctx, "Spark")
+    monkeypatch.setattr(ctx.compiled.request.require, "passives", ["Arcane Archery"])
+    assert pair in bow_pairs(ctx, "Spark")
+    monkeypatch.setattr(ctx.request, "weapon_type", "Staff")  # (a request that names its weapon keeps it)
+    assert pair not in bow_pairs(ctx, "Spark")
+
+
 def test_no_wand_setup_on_a_tree_without_the_keystone(rules_1_0):
     from builder.search import skeletons
 

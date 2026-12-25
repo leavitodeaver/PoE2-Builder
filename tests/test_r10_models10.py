@@ -75,7 +75,7 @@ def test_totem_slowing_potency_while_a_totem_is_out():
     texts, how = assumptions.charm_slow_texts(_Lines([], {"TotemLife": 900.0}), [line])
     assert texts == ["50% reduced Slowing Potency of Debuffs on You"] and "totem" in how
     texts, how = assumptions.charm_slow_texts(_Lines([], {"TotemLife": 0}), [line])
-    assert texts == [] and "UNDERCOUNT" in how
+    assert texts == [] and "none beside it" in how  # (MISSING7 15: a totem beside the main skill is read now)
 
 
 def test_the_ledger_routes_each_line_to_its_model_and_drops_pobs_parse():

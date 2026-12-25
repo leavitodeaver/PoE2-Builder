@@ -14,7 +14,7 @@ models cover what PoB can't:
 - Assassin's Mark: Activated by the build's own Immobilises; its Critical Weakness inside the shared model's 10-stack
   cap (mark_cw_hits, AUDIT69 A67-64), its presses charged to your time;
 - notes for the rest: Soul Collector (0 in a fresh arena, rows after a clear), Prospero's Blade (the coins the search
-  wears, builder/search/coins.py; Soul Contracts a GAP), Reaper's Touch's stacks (0 vs a boss).
+  wears, builder/search/coins.py; Soul Contracts a GAP), Reaper's Touch's stacks (maps: builder/search/missing8.py section 26).
 """
 
 from __future__ import annotations
@@ -333,11 +333,17 @@ def assassins_mark_model(build: Any, main: Any, stats: dict) -> tuple[list[dict]
     mods = [{**models.raw_mod("DPS", "MORE", -100.0 * share, main.name),
              models.PLAYER_TIME_KEY: "Assassin's Mark presses"}]
     seconds, most = models.crit_weakness_rules()[:2]
+    from builder.search import missing8  # (MISSING8 13: "Hits against Marked target cause 35% increased Immobilisation buildup")
+
+    faster, marked = missing8.mark_buildup(missing8.granted_level(build, ASSASSINS_MARK), acts, MARK_COOLDOWN + MARK_USE)
+    if faster > 0:
+        mods.insert(0, models.raw_mod("EnemyImmobilisationBuildup", "INC", faster, main.name, tag="model-missing8-mark-buildup"))
     return mods, [{"label": label, "value": f"{acts:.3f} Activations/s", "confidence": "MEDIUM-LOW",
                    "basis": (f"Activated {acts:.3f}/s by the build's Immobilises ({use['how']}; at most one a Mark, "
                              f"{use['cap']:.2f}/s): 10 Critical Weakness each ({seconds:g} s), counted in the 'Critical "
                              f"Weakness on the boss' row with the build's other sources, {most:g} stacks at most in all "
-                             f"(AUDIT69 A67-64); its {presses:.2f} presses a second take {share:.1%} of your time{ASTERISK}"),
+                             f"(AUDIT69 A67-64); its {presses:.2f} presses a second take {share:.1%} of your time; Marked {marked:.0%} of the "
+                             f"fight, so {faster:.0f}% increased Immobilisation buildup{ASTERISK}"),
                    "play": f"Mark the boss, then Immobilise it with {main.name}: re-mark after each Activation{ASTERISK}"}]
 
 
@@ -413,9 +419,10 @@ def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
         if rage > 0:
             notes.append({"label": f"Dark Fortune vs Rage (Assassin){ASTERISK}", "value": 0, "confidence": "LOW",
                           "basis": (f"'Gaining Darkness while you have Rage will cause you to lose Rage if there isn't "
-                                    f"space for both' (R103-1): Dark Fortune's 3 Darkness a second pushes out some of the "
-                                    f"{rage:.0f} Rage PoB holds; the lost Rage isn't modelled (an OVERCOUNT for a Rage "
-                                    f"build with Dark Fortune; RE-CHECK at 1.0: the space rule's numbers){ASTERISK}")})
+                                    f"space for both' (KeywordPopups Darkness): the {rage:.0f} Rage PoB holds is what is "
+                                    f"left beside Dark Fortune's 3 Darkness a second (the Rage held row; the Ambush row "
+                                    f"for the Darkness Rage takes){ASTERISK}"),
+                          "play": f"Rage and Dark Fortune fight for one space: use one of them, or Ambush often{ASTERISK}"})
     if DARK_FORTUNE in have and not stealth_entries(build, stats)[0] and not _has_stealth(build):
         notes.append({"label": f"Dark Fortune (Assassin){ASTERISK}", "value": 0, "confidence": "MEDIUM",
                       "basis": ("3 Darkness a second, spent only by an Ambush (an Attack from Stealth), and the build "

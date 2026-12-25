@@ -95,3 +95,24 @@ def test_the_cost_loop_shares_one_environment_and_answers_the_same(engine):
         shared, own = (b - a for a, b in zip(before, counted()))
         print(row.get("id") or row.get("name"), "skills on the shared environment", shared, "on their own", own)
         assert shared > 0
+
+
+def test_the_lean_pob_draws_nothing_and_answers_the_same(engine):
+    """(PERF193) POE2_CALCS_PASS=check's first PoB is lean (POE2_LEAN_POB): the same answers without the frame's drawing, and a
+    module it loads again and again compiled once."""
+    count = """
+        local seen = { image = 0, compiled = 0 }
+        local image, file = DrawImage, loadfile
+        DrawImage = function(...) seen.image = seen.image + 1 return image(...) end
+        loadfile = function(...) seen.compiled = seen.compiled + 1 return file(...) end
+        LEAN_SEEN = function() DrawImage, loadfile = image, file return seen.image .. " " .. seen.compiled end
+    """
+    main = engine.call("groups")["mainSocketGroup"]
+    pair(engine).run(count, "count")
+    for boss in ("None", "Pinnacle", "None", "Pinnacle"):
+        engine.call("setConfig", vars={"enemyIsBoss": boss}, fields=FIELDS)
+        engine.call("setGroup", index=main, fullDPS=True, fields=FIELDS)
+    engine.call("outputAll")
+    lean, whole = ([int(x) for x in state.run("return LEAN_SEEN()", "count")[0].split()] for state in (pair(engine).late, pair(engine).now))
+    print("pictures drawn", lean[0], "against", whole[0], "module files compiled", lean[1], "against", whole[1])
+    assert whole[0] > 20 * lean[0] and whole[1] >= 8 and lean[1] <= 1

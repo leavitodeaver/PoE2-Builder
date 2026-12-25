@@ -3267,6 +3267,13 @@ def charged_set_note(main_name: str | None, makers: list[str], scored: str | Non
     label = CHARGED_SETS.get(main_name or "")
     if not label:
         return []
+    if makers and main_name == BLADE_PLUNGE:  # (MISSING10 U73: the bolts are added to the plunge, never in its place)
+        return [{"label": f"{main_name}: '{label}' needs charged Blades*", "value": "added to the plunge",
+                 "confidence": "MEDIUM", "entry": CHARGED_ENTRY, "set_never": [label],
+                 "basis": (f"a charged Blade's explosion fires them; the build's beams come from {', '.join(makers)}. As the "
+                           "skill's own damage PoB would score one at every plunge and drop the plunge's hit, so the set isn't "
+                           "a choice: the explosions' own row adds the bolts of the Blades charged"),
+                 "play": f"Hit near your Buried Blades with {makers[0]} so its beams charge them before you release"}]
     if makers:
         return [{"label": f"{main_name}: '{label}' needs charged Blades*", "value": ", ".join(makers),
                  "confidence": "LOW", "entry": CHARGED_ENTRY,
@@ -3438,12 +3445,13 @@ def blade_beam_rate(beams: list[tuple[str, float, float | None, str]] | None, al
 
 def blade_zap_model(main_name: str | None, scored: str | None, row: dict | None, makers: list[str],
                     limit: float = ZAP_LIMIT, blades: tuple[float, float, str] | None = None,
-                    beams: list[tuple[str, float, float | None, str]] | None = None
+                    beams: list[tuple[str, float, float | None, str]] | None = None, taken: float = 0.0
                     ) -> tuple[list[dict], list[dict]]:
     """(mods, notes): a ZAP_SETS main on its charged set zaps every 0.8 s while charged (see above); `row` is the set's
     setRates entry (Speed: PoB's Blades a second; Duration: the Blade's, with the build's modifiers); `blades`
     (blade_parent_rate) the maker's Blades a second and their life, else PoB's Speed (LOW); `beams` the beam makers'
-    rates (blade_beam_rate; None or none with a rate: 0 zaps, the set scores 0)."""
+    rates (blade_beam_rate; None or none with a rate: 0 zaps, the set scores 0); `taken`: the times a second something
+    takes a Blade's charge (missing10.slash_beams)."""
     label = ZAP_SETS.get(main_name or "")
     if not label or scored != label or not makers:
         return [], []
@@ -3460,7 +3468,9 @@ def blade_zap_model(main_name: str | None, scored: str | None, row: dict | None,
     life = min(life, limit / rate) if limit > 0 else life
     alive = rate * life
     lam, beam_how = blade_beam_rate(beams, alive)
-    charged = blade_charged_time(life, charge, lam)
+    from builder.search import missing10  # (U57: Charged Slash's Readied Spins take the charge)
+
+    charged = missing10.charged_time(life, charge, lam, taken)
     zaps = charged / ZAP_EVERY
     k = zaps * rate / speed
     mods = [raw_mod("DPS", "MORE", 100 * (k - 1), main_name, tag=ZAP_ENTRY)] if abs(k - 1) > 1e-9 else []
@@ -4009,6 +4019,10 @@ def satiated_inputs(build, texts) -> tuple[list, list]:
         rows.append(("Blade Plunge", BLOOD_GROUND_SECONDS / up, BLOOD_GROUND_SECONDS,
                      f"its Blood Ground up {up:.0%} (MECHR14's model) stands round the Blades 3-8 m from you "
                      "(RESEARCH122 X9): not under you (row: at your feet)"))
+    bat = getattr(build, "bat_blood_ground", None)  # (MISSING8: the Bat Idol's trail, dropped at your feet)
+    if bat and number(bat[1]) > 0:
+        sources.append(("the Bat Idol's trail", BLOOD_GROUND_SECONDS / min(1.0, number(bat[1])), BLOOD_GROUND_SECONDS,
+                        "dropped at your feet each time you walk or roll through the boss's spot"))
     names = {g.get("name") for grp in (build.groups() if hasattr(build, "groups") else []) or []
              for g in grp.get("gems") or [] if g.get("enabled", True)}
     if SEVIRA in names:
@@ -4782,7 +4796,7 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
     return mods, {
         "label": f"{name} beside the main: its blood waves / sand disks from Blood / Sand Stance*",
         "value": f"x{(avg_hit + avg_ail) / (plain_hit + plain_ail):.3f} of its channel ({added:,.0f} DPS over the fight)",
-        "confidence": "MEDIUM-LOW", "entry": SIDE_CHANNEL_ENTRY,
+        "confidence": "MEDIUM-LOW", "entry": SIDE_CHANNEL_ENTRY, "shares": shares,
         "basis": (f"its channel {c:.0%} of the fight ({float(uses):.2f} uses/s at PoB's {speed:.2f}/s); "
                   f"{t_both + t_blood + t_sand:.3f} stance entries/s used (at most one each {window:g} s window of "
                   f"channel, {cap:.3f}/s; {how or 'no entry source'}): " + "; ".join(parts)

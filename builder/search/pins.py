@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from builder.search.context import SUPPORT_SLOTS
+from builder.search.context import SUPPORT_SLOTS, unlisted
 
 
 def pinned(ctx) -> dict[str, list[str]]:
@@ -150,6 +150,8 @@ def place(gems_obj) -> list[str]:
                 continue
             seen.add(skill)
             offered = set(gems_obj.candidates(group["index"], build.groups()))
+            if unlisted(pins[skill]):  # (MISSING10: nobody lists it in the league, but the user pinned it)
+                offered |= gems_obj.named_unlisted(group["index"], build.groups(), pins[skill])
             add = []
             for support in pins[skill]:
                 if support in names:

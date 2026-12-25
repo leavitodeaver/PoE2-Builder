@@ -18,7 +18,8 @@ to PoB as assumption lines (shadow.shadow_model); these models cover what PoB ca
 - The Lord's Labyrinth: Dart Traps each time the build's Hazards detonate (labyrinth_model below);
 - The Grand Heist's Izaro's Prototype: pulses detonating and rearming the Hazards (izaro_factor), on the main Hazard
   skill's hits and in Dart Traps' count;
-- the rest (Cadigan's Forge's Runic Ward, Cadigan's Masterwork's random Runic Modifiers, Maligaro's Extraction, Perfect
+- The Grand Heist's Cadigan's Masterwork: its random Runic Modifiers' average, in rows no score counts (masterwork_rows);
+- the rest (Cadigan's Forge's Runic Ward, Maligaro's Extraction, Perfect
   Crime's Scapegoat Shades, Stolen Sight's more Accuracy / Evasion) unscored, each named in a note.
 """
 
@@ -140,6 +141,70 @@ def allocated(build: Any) -> frozenset[str]:
 
 
 TARGET_PREFIX = re.compile(r"^Target: ")
+
+
+# (MISSING1 U43, 24 Dec 2026) Cadigan's Masterwork: "Accompanies you with a Masterwork Verisium Sentry that grants you random
+# Runic Modifiers. The Modifiers granted change randomly between areas." How many: the skill's own stats by its level
+# (ascendancy_cadigans_masterwork_chance_%_for_1_mod / 2_mods / 3_mods: 60 / 30 / 10 at level 1, 52 / 35 / 13 at 18).
+# WHICH: no file read ties the Sentry to a list. Taken as (LOW, an inference) the PLAYER versions of the Expedition's Runic
+# Modifiers, one chance each, no two the same: 25 Mods rows PlayerExpedition(Monster)ModRune*, the same numbers in 27491293
+# and in patch 1.0.1's 27643583 (scratch/missing1/out/arch2.py). Second source: the web's gem pages (mobalytics, 24 Dec)
+# give the chances and no list. So nothing is scored: an average, in its own rows, outside the headline.
+MASTERWORK_ODDS = ("ascendancy_cadigans_masterwork_chance_%_for_1_mod", "ascendancy_cadigans_masterwork_chance_%_for_2_mods",
+                   "ascendancy_cadigans_masterwork_chance_%_for_3_mods")
+MASTERWORK_ODDS_18 = (52.0, 35.0, 13.0)  # (GGG's screenshot of the skill at level 18; the overlay's row agrees)
+RUNIC_POOL = {  # the row's rune: what it gives, in amounts a plain average can add up
+    "Fire": {"gain": 15}, "Cold": {"gain": 15}, "Lightning": {"gain": 15}, "Tempest": {}, "Momentum": {"move": 15},
+    "Bloodletting": {}, "Stone": {"defences": 60}, "Adaptive": {"max_res": 5}, "Arcane": {"life_as_es": 30}, "Toxic": {},
+    "Electrocuting": {"gain": 10}, "Protective": {}, "Cyclonic": {}, "Vision": {}, "Prismatic": {"res": 15},
+    "Gasp": {"gain": 15}, "Opulent": {}, "Wisdom": {}, "Life": {"life": 15}, "Bond": {}, "Ward": {"life_as_ward": 35},
+    "Soul": {"mana": 20}, "Death": {}, "Time": {"cooldown": 50},
+    "Power": {"gain": 20, "speed": 20, "move": 20, "life_as_ward": 20}}
+RUNIC_BESIDE = ("not in that figure, each in the same 1 area of {one:.0f}: Soul (100% increased Damage on full Mana), Death (Unholy "
+                "Might; Culling Strike at twice the Life), Time (50% increased Cooldown Recovery), Toxic (35% chance to Poison, "
+                "with any damage), Cyclonic (10% chance of Exposure and of Withered, and 100 Armour Break, a Hit)")
+
+
+def masterwork_rows(build: Any, stats: dict) -> list[dict]:
+    """Cadigan's Masterwork's rows: the average of its random Runic Modifiers for this build; no part of any score."""
+    odds, level_how = MASTERWORK_ODDS_18, "at level 18"
+    try:
+        for row in build.call("activeSkills", levelStats=[CADIGANS_MASTERWORK])["skills"]:
+            got = row.get("levelStats") or {}
+            if row.get("name") == CADIGANS_MASTERWORK and float(got.get(MASTERWORK_ODDS[0]) or 0) > 0:
+                odds = tuple(float(got.get(s) or 0) for s in MASTERWORK_ODDS)
+                level_how = f"at your level {row['gemLevel']}" if row.get("gemLevel") else "at your skill's level"
+                break
+    except Exception:  # (a stand-in build without the reads)
+        pass
+    count = sum(n * p for n, p in enumerate(odds, 1)) / 100
+    share = count / len(RUNIC_POOL)
+    mean = {k: share * sum(v.get(k, 0) for v in RUNIC_POOL.values())
+            for k in ("gain", "speed", "life_as_ward", "life_as_es", "life", "defences")}
+    dps = float((stats or {}).get("TotalDPS") or 0)
+    more = (1 + mean["gain"] / 100) * (1 + mean["speed"] / 100) - 1
+    label = "Cadigan's Masterwork (The Grand Heist)"
+    pool = (f"1 to 3 random Runic Modifiers an area ({odds[0]:g} / {odds[1]:g} / {odds[2]:g}% {level_how}), {count:.2f} on "
+            f"average; taken as drawn evenly from the game's {len(RUNIC_POOL)} player versions of the Expedition's Runic "
+            f"Modifiers (LOW: no file or page read says which the Sentry draws from, UNVERIFIED), so each is on in "
+            f"about 1 area of {1 / share:.0f}")
+    return [
+        {"label": f"{label}: average damage, outside the headline{ASTERISK}",
+         "value": f"about +{more:.1%}" + (f" of your main skill's hits (+{dps * more:,.0f} DPS)" if dps > 0 else ""),
+         "confidence": "LOW",
+         "basis": (f"{pool}. The figure: damage gained as extra Elemental damage (10 to 20% from Fire, Cold, Lightning, "
+                   f"Electrocuting, Gasp and Power: {mean['gain']:.1f}% on average) and Power's 20% increased Skill Speed "
+                   f"({mean['speed']:.1f}%). At most: other \"gain as extra\", increased speed and the boss's "
+                   f"resistances make it smaller; {RUNIC_BESIDE.format(one=1 / share)}. An area without one of these "
+                   f"gives nothing, so your DPS never counts it{ASTERISK}")},
+        {"label": f"{label}: average defences, outside the headline{ASTERISK}",
+         "value": (f"about {mean['life_as_ward']:.1f}% of your Life as Ward, {mean['life_as_es']:.1f}% of it as Energy Shield, "
+                   f"+{mean['life']:.1f}% increased Life, +{mean['defences']:.1f}% increased defences"),
+         "confidence": "LOW",
+         "basis": (f"{pool}. From Ward and Power (35 and 20% of maximum Life as Ward), Arcane (30% of it as Energy Shield), "
+                   f"Life (15% increased) and Stone (60% increased Armour, Evasion and Energy Shield). Beside them, not "
+                   f"averaged: Adaptive (+5% to maximum Elemental Resistances), Prismatic (+15% to them), Protective (100 "
+                   f"Ward), Momentum and Power (15 and 20% movement speed){ASTERISK}")}]
 
 
 def heist_option(build: Any) -> str | None:
@@ -347,11 +412,35 @@ def forge_ward(armour: float, evasion: float, energy_shield: float, lower: bool 
     return FORGE_WARD_PER_5_AE * math.floor(max(0.0, ae) / 5) + FORGE_WARD_PER_5_ES * math.floor(max(0.0, energy_shield) / 5)
 
 
+# (MISSING2 U15, 24 Dec 2026) "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation"
+# (infilitrator_stolen_kalguuran_skill_ward_cost_efficiency_+% 100 / _no_reservation 1, the same in game 27491293 and
+# 27643583). The chosen skill is the allocated option's "Grants Skill: ..." line; PoB builds its group (at the level your
+# character level gives) and the tool rates it as any granted skill: a candidate main skill, a pressed skill beside another
+# main at the finish (Search.include_granted), Leylines / Remnants of Kalguur by their own models.
+FORGE_EFFICIENCY = 100.0
+FORGE_GRANT = re.compile(r"^Grants Skill: (?:Level \S+ )?(.+?)\s*$", re.I)
+
+
+def forge_chosen(build: Any) -> str | None:
+    """The skill chosen at Cadigan's Forge, by PoB's name for it, or None where no option (or no such group) is read."""
+    try:
+        lines = build.call("sourceLines")["lines"]
+        chosen = next((m.group(1) for e in lines if CADIGANS_FORGE in str(e.get("source"))
+                       and (m := FORGE_GRANT.match(str(e.get("text"))))), None)
+        if chosen is None:
+            return None
+        return next((s["name"] for g in build.groups() for s in g.get("skills") or []
+                     if str(s.get("name")).casefold() == chosen.casefold()), None)
+    except Exception:  # noqa: BLE001 (a stand-in build without the reads)
+        return None
+
+
 def cadigans_forge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
-    """(R10 NEWS4) Cadigan's Forge's maximum Runic Ward from the equipped body armour, given to PoB; its Chosen Skill's
-    Runic Ward Cost Efficiency and no Reservation: a GAP (the chosen granted skill isn't read), said."""
+    """(R10 NEWS4) Cadigan's Forge's maximum Runic Ward from the equipped body armour, given to PoB; (MISSING2 U15) its
+    Chosen Skill's Runic Ward Cost Efficiency too (its Reservation: bridge.nodeGrantNoReservation)."""
     from builder.search import models
 
+    chosen = forge_chosen(build)
     fields = ["ArmourOnBody Armour", "EvasionOnBody Armour", "EnergyShieldOnBody Armour"]
     try:
         got = {**build.call("stats", fields=fields), **stats}
@@ -360,12 +449,18 @@ def cadigans_forge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict]
     a, e, es = (models.number(got.get(f)) for f in fields)
     ward, low = forge_ward(a, e, es), forge_ward(a, e, es, lower=True)
     mods = [models.line("+1 to maximum Runic Ward", ward, tag=INFILTRATOR)] if ward > 0 else []
+    if chosen is not None:
+        mods.append(models.line("1% increased Runic Ward Cost Efficiency", FORGE_EFFICIENCY, skill=chosen, tag=INFILTRATOR))
+    chosen_how = (f"Its Chosen Skill, {chosen}: 100% increased Runic Ward Cost Efficiency given to PoB (a Ward cost of 100 "
+                  "is 50; a second copy of that skill you socket yourself reads it too), and no Reservation of its own"
+                  if chosen is not None else
+                  "Its Chosen Skill's 100% increased Runic Ward Cost Efficiency: not scored (no chosen option read: a GAP, an "
+                  "UNDERCOUNT for a build using that skill)")
     return mods, [{"label": f"Cadigan's Forge's Runic Ward{ASTERISK}", "value": round(ward), "confidence": "LOW",
                    "basis": (f"the body armour's {a:,.0f} Armour + {e:,.0f} Evasion (+1 a 5) and {es:,.0f} Energy Shield "
                              f"(+2 a 5): +{ward:,.0f} maximum Runic Ward, given to PoB. Row: per 5 of the lower of "
-                             f"Armour and Evasion +{low:,.0f} (UNVERIFIED which). Its Chosen Skill's 100% increased "
-                             f"Runic Ward Cost Efficiency and no Reservation: not scored (a GAP, an UNDERCOUNT for a "
-                             f"build using that skill). 1.0 PREVIEW (GGG's tree export 73854d1, node 15622){ASTERISK}"),
+                             f"Armour and Evasion +{low:,.0f} (UNVERIFIED which). {chosen_how}. "
+                             f"1.0 PREVIEW (GGG's tree export 73854d1, node 15622){ASTERISK}"),
                    "play": f"Wear a body armour with high Armour, Evasion or Energy Shield for Cadigan's Forge's Runic "
                            f"Ward{ASTERISK}"}]
 
@@ -790,6 +885,10 @@ def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
     total, parts, groups = detonations(build, main, stats)
     recovery, rec_how = recovery_ratio(build, groups)
     darts = darts_per_use(uses, total, recovery=recovery)
+    from builder.search import missing10  # (U62: the darts Maim the boss; conditions reads the share a resolve behind)
+
+    build.dart_maim, maim_mods = missing10.dart_maim(
+        darts * uses * min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100, missing10.dart_quality(build))
     pct, dart_level = dart_pct(build)
     k = darts * pct / own if own > 0 else 0.0
     if k <= 0:
@@ -800,15 +899,15 @@ def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                      "play": (f"Add a Hazard skill (a trap, Caltrops, Spearfield ...) beside {main.name}: each "
                               f"detonation fires Dart Traps{ASTERISK}")}]
     every = darts_per_use(uses, total, DART_PROJECTILES, recovery) * pct / own
-    return ([models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * k, main.name), 1 + darts)],
+    return ([models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * k, main.name), 1 + darts), *maim_mods],
             [{"label": label, "value": f"x{1 + k:.2f}", "confidence": "LOW",
               "basis": (f"each detonation of the build's Hazards ({'; '.join(parts)}: {total:.3f}/s) Triggers Dart "
                         f"Traps, at most {recovery / DART_COOLDOWN:.2f} a second (its {DART_COOLDOWN:g} s cooldown x {recovery:.2f} "
                         f"recovery: {rec_how}): {darts:.2f} dart(s) on the boss a {main.name} use, one of its 4 (the "
                         f"Projectile group rule), each {pct:g}% (granted at level {dart_level}) against {main.name}'s {own:g}% (the same weapon and "
                         f"modifiers taken to apply, LOW): x{1 + k:.2f}. Rows: all 4 darts x{1 + every:.2f}; a side "
-                        f"Hazard skill's use taken to set off one Hazard on the boss (a lower bound); its Poison and "
-                        f"Maim not counted (an UNDERCOUNT). Official node text (RESEARCH103); RE-CHECK at "
+                        f"Hazard skill's use taken to set off one Hazard on the boss (a lower bound); its Poison not "
+                        f"counted (an UNDERCOUNT). {build.dart_maim[1] if build.dart_maim else ''}. Official node text (RESEARCH103); RE-CHECK at "
                         f"1.0{ASTERISK}"),
               "play": (f"Keep the boss on your Hazards ({', '.join(p.split(' ')[0] for p in parts)}): each detonation "
                        f"fires Dart Traps around it{ASTERISK}")}])
@@ -816,6 +915,8 @@ def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
 
 def infiltrator_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for the build's Infiltrator nodes: Dart Traps, and a note naming what isn't scored."""
+    if getattr(build, "dart_maim", None):  # (MISSING10 U62: labyrinth_model sets it again below)
+        build.dart_maim = None
     if main is None:
         return [], []
     have = allocated(build)
@@ -845,10 +946,7 @@ def infiltrator_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
                                 f"only (an UNDERCOUNT without it); Maligaro's Extraction: scored where it is a skill of "
                                 f"the build, its level rising with the arm's item level (the level rows){ASTERISK}")})
     elif option == CADIGANS_MASTERWORK:
-        notes.append({"label": f"Cadigan's Masterwork (The Grand Heist): a GAP{ASTERISK}", "value": "?",
-                      "confidence": "LOW",
-                      "basis": (f"1-3 random Runic Modifiers an area (52 / 35 / 13%); the Runic Modifier pool is "
-                                f"unpublished: not scored, a GAP, not a zero (RE-CHECK at 1.0){ASTERISK}")})
+        notes += masterwork_rows(build, stats)  # (MISSING1 U43: an average, no part of the score)
     # (ITEMS27; AUDIT106 A67-443: after the chain, so it never cuts the Cadigan's branch off)
     if option == MALIGAROS_PERFECTION or getattr(main, "name", None) == MALIGAROS_EXTRACTION:
         notes += maligaro_level_rows(build, main)

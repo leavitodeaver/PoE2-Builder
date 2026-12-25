@@ -2732,6 +2732,15 @@ local function pickStats(output, fields)
 			local env = build.calcsTab and build.calcsTab.mainEnv
 			value = modType and env and env.player and env.player.modDB and env.player.modDB:Sum(modType, kwCfg, name) or 0
 		end
+		if value == nil and field:match("^MainSkillSum:") then
+			-- (MISSING3, U19: Makoto's Perfect Draw) "MainSkillSum:<TYPE>:<Name>": the committed build's main skill's own total of
+			-- that mod, with its weapon's settings, so "increased Attack Speed" (flagged Attack) counts, unlike ModSum's
+			local modType, name = field:match("^MainSkillSum:(%u+):(.+)$")
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local skill = env and env.player and env.player.mainSkill
+			value = modType and skill and skill.skillModList
+				and skill.skillModList:Sum(modType, skill.weapon1Cfg or skill.skillCfg, name) or 0
+		end
 		if value == nil and (field == "EnemySelfBleedChance:Incision" or field == "EnemySelfBleedChance:Other") then
 			-- (POBA2B) the committed build's enemy "chance to be inflicted with Bleeding when Hit" (BASE SelfBleedChance),
 			-- split into Incision's stacks (CalcPerform 721, source "Incision", x Multiplier:IncisionStack) and the rest
@@ -3703,6 +3712,70 @@ local function installSkyfallMinion()
 	data.skills.SkyfallPlayer.minionList = { "VerisiumCometSpawn" }
 end
 
+-- (MISSING2 U5, 24 Dec 2026; an UNDERCOUNT to 0) Werewolf Pack (Alpha's Howl), "Activate to summon a Pack of Werewolf
+-- Companions. Werewolves explode dealing Cold Damage on death": PoB lists the skill (WerewolfPackPlayer) with no minionList,
+-- so it scored 0. The monster: MonsterVarieties Metadata/Monsters/Werewolves/WerewolfCompanionPlayerSummoned "Werewolf
+-- Companion", matched by its name and its death skill GSBaronWolfSummonDeathExplodeMinion (Cold), MEDIUM-HIGH: the
+-- export has no MinionType table to follow the skill's MinionType 116 by. Its row, the same in game 27491293 and 27643583:
+-- damage and life x1.05, attack time 1.17 s (PoB's attackTime is the game's AttackSpeed / 1000 on all 604 monsters both
+-- hold), 5% crit, +-20% spread, evasion +45%, range 9; the resistances of PoB's Court Werewolf (the same resistance rows).
+-- Skills: the plain attack and MAASBaronEndgameBasic (the same hit, 30% Maim and 50% Bleed); which it uses how often is in
+-- its AI file, not read. The death explosion is NOT in the list: PoB would score it as an attack used nonstop
+-- (missing2.werewolf_note says so). How many: skill_werewolf_pack_size (2 at level 1, 3 at 6, 4 at 15, 5 at 25; quality
+-- +0.05 a point) as this minion's limit, PoB's own way for the hyenas (skill_hyena_cackle_size: HyenaLimit), which
+-- models.minion_alive_count reads.
+function bridge.installWerewolfPack()  -- (not a local: the main chunk is at Lua's 200-local limit)
+	local skill = data and data.skills and data.minions and data.skillStatMap and data.skills.WerewolfPackPlayer
+	if not skill or skill.minionList then  -- (PoB's own, once it has one, is kept)
+		return
+	end
+	data.minions.WerewolfCompanion = {
+		name = "Werewolf Companion", monsterTags = { "beast", "Beast_onhit_audio", "fast_movement", "humanoid",
+			"mammal_beast", "not_int", "not_str", "red_blood" },
+		life = 1.05, damage = 1.05, damageSpread = 0.2, attackTime = 1.17, attackRange = 9, accuracy = 1, critChance = 5,
+		baseDamageIgnoresAttackSpeed = true, evasion = 0.45,
+		fireResist = -30, coldResist = 0, lightningResist = 0, chaosResist = 0,
+		companionFireResist = -30, companionColdResist = 0, companionLightningResist = 0, companionChaosResist = 0,
+		baseMovementSpeed = 42, monsterCategory = "Beast", spawnLocation = { }, limit = "WerewolfLimit",
+		skillList = { "MeleeAtAnimationSpeed", "MAASBaronEndgameBasic" },
+		modList = { },
+	}
+	if not data.skillStatMap.skill_werewolf_pack_size then
+		data.skillStatMap.skill_werewolf_pack_size = { { name = "WerewolfLimit", type = "BASE", flags = 0, keywordFlags = 0 } }
+	end
+	skill.minionList = { "WerewolfCompanion" }
+end
+
+-- (MISSING2 U13, 24 Dec 2026; an UNDERCOUNT to 0) Skittering Stone I / II's and the Bloodforged suffix's minion: PoB lists
+-- the three triggered skills with their limit (maximum_hatching_elementals_allowed: ActiveSkitteringStoneLimit) and the
+-- "1% increased Damage per 1 Strength" of yours mapped, but no minionList. The monster: MonsterVarieties
+-- Metadata/Monsters/Bugbot/BugbotRockyNoEmergePlayerSummoned "Skittering Stone", the same in game 27491293 and 27643583:
+-- damage x1, life x1.5, attack time 0.67 s, 5% crit, +-20% spread, armour +60%, range 10, the plain attack; resistances of
+-- PoB's Skitter Golem (they don't move its damage). How many fight, and that PoB's own one never counts beside them:
+-- missing2.skittering_stones.
+function bridge.installSkitteringStone()
+	if not (data and data.skills and data.minions) then
+		return
+	end
+	for _, id in ipairs({ "TriggeredSkitteringStonePlayer", "TriggeredSkitteringStonePlayerTwo",
+			"TriggeredSkitteringStoneOnSlamPlayer" }) do
+		local skill = data.skills[id]
+		if skill and not skill.minionList then  -- (PoB's own, once it has one, is kept)
+			data.minions.SkitteringStone = data.minions.SkitteringStone or {
+				name = "Skittering Stone", monsterTags = { "construct", "medium_movement", "melee", "not_dex", "not_int",
+					"physical_affinity", "StaffWood_onhit_audio" },
+				life = 1.5, damage = 1, damageSpread = 0.2, attackTime = 0.67, attackRange = 10, accuracy = 1, critChance = 5,
+				baseDamageIgnoresAttackSpeed = true, armour = 0.6,
+				fireResist = 30, coldResist = 0, lightningResist = 0, chaosResist = 0,
+				companionFireResist = 30, companionColdResist = 0, companionLightningResist = 0, companionChaosResist = 0,
+				baseMovementSpeed = 41, monsterCategory = "Construct", spawnLocation = { },
+				limit = "ActiveSkitteringStoneLimit", skillList = { "MeleeAtAnimationSpeed" }, modList = { },
+			}
+			skill.minionList = { "SkitteringStone" }
+		end
+	end
+end
+
 -- (META1, R10 1.0; MODEL14's named UNDERCOUNTS) 1.0's companion Meta gems that use their SOCKETED skills, which PoB
 -- prices at 0 (probe POE2T24400 on the 1.0 overlay 27335028: Demon Magus + Fireball, Keeper of the Flame + Falling
 -- Thunder both TotalDPS 0; PoB has no minion for either and no code reads their stats: checked vendor src for
@@ -3730,9 +3803,10 @@ end
 -- description text) says a too-low companion cuts the copies' levels; its exact rule UNVERIFIED: PoB's rule, MEDIUM.
 -- Which socketed skill it uses: PoB's minion main skill (the first socketed one, as Spirit Vessel); the companion AI's
 -- rotation over several is in no data (RE-CHECK at 1.0, scratch/manager/r10/recheck/META1.md).
--- GAPS, said: the Demon Magus' spell costs are YOURS (parent_pays_for_me, active_skill_minion_mana_cost_+%_final -50:
--- "Cost of Spells cast by Minion are paid by you", 50% less) and NOTHING charges them yet (AUDIT90 A67-221: an
--- OVERCOUNT where Mana is short; a GAP said in the companion's note); Summon Squire (its own equipment) is not here.
+-- (MISSING1 O1, AUDIT90 A67-221: an OVERCOUNT where Mana is short) the Demon Magus' spell costs are YOURS
+-- (parent_pays_for_me, active_skill_minion_mana_cost_+%_final -50: "Cost of Spells cast by Minion are paid by you", "Spells
+-- cast by Minion cost 50% less"): bridge.companionPaid gives its Mana a second to useRates, and the Mana cost cap
+-- (assumptions.mana_cap) takes it from your Mana. A GAP, said: Summon Squire (its own equipment) is not here.
 -- fits() excludes what the supports exclude (SupportDemonMagusPlayer: Triggered / Persistent / Meta / CreatesMinion /
 -- HasUsageCondition / InbuiltTrigger) and holds the Keeper to Quarterstaff skills (ChayulaCloneSupport's
 -- SupportWeaponRestrictions), as models.companion_uses does for the search (A67-222: imported groups too).
@@ -3873,6 +3947,26 @@ end
 -- and armour aren't read (the low side). The 20% more per different skill: each different socketed skill that fits
 -- taken as used within 8 s (MEDIUM: the companion's rotation is in no data); its Command skills' own uses (Rapid
 -- Reposition, Bolstered Bulwark, Fervent Cry: commanded innate skills) aren't counted (UNVERIFIED, the low side).
+-- (MISSING1 O1, AUDIT90 A67-221) What a companion whose Spells YOU pay for (kind.paid, the game's parent_pays_for_me)
+-- spends and deals: its copy's Mana a second as PoB costs it (the socketed gem's cost at the copy's level x its supports'
+-- cost multipliers, at its own cast rate; a channel's Mana a second) x the gem's "Spells cast by Minion cost N% less", and
+-- its DPS. The cost modifiers on it are the minion's: whether yours apply to a cost you pay is in no data (MEDIUM). nil
+-- for every other minion.
+function bridge.companionPaid(env)
+	local minion = env and env.minion
+	local kind = minion and bridge.socketCompanions and bridge.socketCompanions[minion.type]
+	local out = kind and kind.paid and type(minion.output) == "table" and minion.output or nil
+	if not out then
+		return nil
+	end
+	local function num(value) return type(value) == "number" and value or 0 end
+	local mana = num(out.ManaPerSecondCost)
+	if mana <= 0 then  -- (Energy Shield protecting your Mana moves PoB's per-second field: the cost x its casts)
+		mana = num(out.ManaCost) * num(out.Speed)
+	end
+	return mana * math.max(1 + (kind.costMore or 0) / 100, 0), math.max(num(out.CombinedDPS), num(out.TotalDPS))
+end
+
 function bridge.installSocketCompanions()
 	if bridge.socketCompanions or not (data and data.skills and data.minions) then
 		return
@@ -3907,7 +4001,12 @@ function bridge.installSocketCompanions()
 				for _, row in ipairs(set.constantStats or { }) do
 					if row[1] == (kind.moreStat or "damage_+%_final_per_skill_socketed_into_minion_gem") then
 						kind.more = row[2]
+					elseif row[1] == "active_skill_minion_mana_cost_+%_final" then  -- (MISSING1 O1: companionPaid)
+						kind.costMore = row[2]
 					end
+				end
+				for _, name in ipairs(set.stats or { }) do
+					kind.paid = kind.paid or name == "parent_pays_for_me"
 				end
 			end
 			local entry = kind.data
@@ -5431,6 +5530,12 @@ local function installCannotChill()
 	if data and data.skillStatMap and not data.skillStatMap.cold_damage_cannot_chill then
 		data.skillStatMap.cold_damage_cannot_chill = { { name = "ColdCannotChill", type = "FLAG", value = true, flags = 0, keywordFlags = 0 } }
 	end
+	-- (MISSING10 U66, an UNDERCOUNT) "Cold Damage also Contributes to Bleeding Magnitude" (stat_descriptions) as a skill's
+	-- own stat: PoB reads the line on an item as ColdCanBleed (canDoAilment, line 5012), but not the stat, so the blood
+	-- waves of Arctic Cyclone, half their Physical turned to Cold, Bled for the rest alone.
+	if data and data.skillStatMap and not data.skillStatMap.cold_damage_can_inflict_bleeding then
+		data.skillStatMap.cold_damage_can_inflict_bleeding = { { name = "ColdCanBleed", type = "FLAG", value = true, flags = 0, keywordFlags = 0 } }
+	end
 end
 
 -- (RECHECK3E; RECHECK3C's helper, MECHBB3 line 77) Overwhelming Presence in 1.0: its two Aura stats are
@@ -5459,6 +5564,68 @@ function bridge.installOverwhelmingFinal()  -- (a bridge field: the main chunk i
 	end
 end
 
+-- (MISSING1, 24 Dec 2026, U2 / U9; UNDERCOUNTs) Two 1.0 item-granted auras whose stats PoB maps nowhere, so the skill is on
+-- the build and does nothing (checked: every stat ending _to_apply on the overlay's player skills against its
+-- SkillStatMap and the skill's own statMap, scratch/missing1/out/toapply.py; no reader of the ids in builder, engine or
+-- ledger):
+-- * Transience (Chronal Sceptre; act_int.lua TransiencePlayer): "Emit an Aura that boosts the Skill Speed and Cooldown
+--   Recovery Rate of you and Allies in your Presence", 8% / 17% at level 20, quality on the Cooldown part;
+-- * Warmth (Igniferis; other.lua WarmthPlayer): "Emit an Aura that grants Damage Recouped as Life and Mana to you and Allies
+--   in your Presence": 30% to Life, 15% to Mana, 40 Life a second at level 20. Its 50% Recoup Speed has no field in PoB
+--   and moves no steady rate (assumptions.recoup_speed_rows' note): missing1.item_aura_notes says it.
+-- Mapped as PoB maps Discipline's and the Purities' (a GlobalEffect Aura, so aura magnitude, allies and minions follow
+-- PoB's own rule) and skill speed as its own "skill_speed_+%". On the skill's own set, not the shared map: Bastion of
+-- Light carries Warmth's regeneration stat behind its charge-up.
+function bridge.installItemAuras10()
+	local function aura() return { type = "GlobalEffect", effectType = "Aura" } end
+	local want = {
+		TransiencePlayer = {
+			["base_skill_aura_buff_skill_speed_+%_to_apply"] = {
+				{ name = "Speed", type = "INC", flags = 0, keywordFlags = 0, aura() },
+				{ name = "WarcrySpeed", type = "INC", flags = 0, keywordFlags = KeywordFlag.Warcry, aura() },
+				{ name = "TotemPlacementSpeed", type = "INC", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_aura_buff_cooldown_recovery_speed_+%_to_apply"] = {
+				{ name = "CooldownRecovery", type = "INC", flags = 0, keywordFlags = 0, aura() },
+			},
+		},
+		WarmthPlayer = {
+			["base_skill_buff_damage_taken_goes_to_life_%_to_apply"] = {
+				{ name = "LifeRecoup", type = "BASE", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_buff_damage_taken_goes_to_mana_%_to_apply"] = {
+				{ name = "ManaRecoup", type = "BASE", flags = 0, keywordFlags = 0, aura() },
+			},
+			["base_skill_buff_life_regeneration_rate_per_minute_to_apply"] = {
+				{ name = "LifeRegen", type = "BASE", flags = 0, keywordFlags = 0, aura() }, div = 60,
+			},
+		},
+	}
+	local mapped = { }
+	for id, stats in pairs(want) do
+		local skill = data and data.skills and data.skills[id]
+		for _, set in ipairs(skill and skill.statSets or { }) do
+			for stat, map in pairs(stats) do
+				if set.statMap and not set.statMap[stat] then
+					for _, m in ipairs(map) do
+						m.source = skill.modSource
+					end
+					rawset(set.statMap, stat, map)
+					skill.hasGlobalEffect = true
+					mapped[#mapped + 1] = id .. ":" .. stat
+				end
+			end
+		end
+	end
+	table.sort(mapped)
+	bridge.itemAuras10 = mapped
+end
+
+-- (MISSING1) what installItemAuras10 mapped (its test)
+function bridge.itemAurasMapped()
+	return { mapped = bridge.itemAuras10 or { } }
+end
+
 -- (RECHECK3E) the mods SkillStatMap maps a stat to, as {name, type} pairs (the test of installOverwhelmingFinal)
 function bridge.statMapTypes(params)
 	local out = { }
@@ -5477,6 +5644,14 @@ local function installArcticArmourBurst()
 	if data and data.skillStatMap and not data.skillStatMap.arctic_armour_minimum_added_cold_damage_per_stack then
 		data.skillStatMap.arctic_armour_minimum_added_cold_damage_per_stack = data.skillStatMap.spell_minimum_base_cold_damage
 		data.skillStatMap.arctic_armour_maximum_added_cold_damage_per_stack = data.skillStatMap.spell_maximum_base_cold_damage
+	end
+	-- (MISSING2 U11, 24 Dec 2026; an UNDERCOUNT to 0) Icetomb's Arctic Force, the same case: "arctic_tomb_minimum /
+	-- maximum_added_cold_damage_per_stage" (TriggeredArcticTombPlayer; 68-102 at gem level 20 in game 27491293 and
+	-- 27643583) has no entry in PoB's SkillStatMap, 0.5's or 1.0's. One stage's damage as the skill's base Cold damage; how
+	-- many stages and how often: missing2.arctic_tomb
+	if data and data.skillStatMap and not data.skillStatMap.arctic_tomb_minimum_added_cold_damage_per_stage then
+		data.skillStatMap.arctic_tomb_minimum_added_cold_damage_per_stage = data.skillStatMap.spell_minimum_base_cold_damage
+		data.skillStatMap.arctic_tomb_maximum_added_cold_damage_per_stage = data.skillStatMap.spell_maximum_base_cold_damage
 	end
 end
 
@@ -5717,6 +5892,13 @@ function bridge.setNoUseAilments(env)
 	-- (BUILDTEST5; the manager's 9 Dec 07:30 / 12:41 order, SEARCHD12's POE2T17144) the same main is never used: its own
 	-- skill DoT goes too (DERIVED.owndot reads this mark at no use rate)
 	output.LedgerNoUse = 1
+	-- (MISSING3, AUDIT112's A67-584) nor does it cost anything a second: at Speed 0 PoB charges a skill with a Cooldown one
+	-- use a Cooldown (CalcOffence's PerSecondCost: Profane Ritual 12.56 Mana a second at 0 uses)
+	for _, pool in ipairs({ "Mana", "Life", "ES", "Rage" }) do
+		if num(output[pool .. "PerSecondCost"]) > 0 then
+			output[pool .. "PerSecondCost"] = 0
+		end
+	end
 	local enemyDB = env.enemyDB or (env.enemy and env.enemy.modDB)
 	local cut, damage = 0, 0
 	for _, ailment in ipairs(bridge.NO_USE_AILMENTS) do
@@ -6548,6 +6730,13 @@ bridge.uniqueGrantNoReservation = {
 	["The Coming Calamity|HeraldOfThunderPlayer"] = true,
 	["Cospri's Will|WitheringPresencePlayer"] = true,
 }
+-- (MISSING2 U15, 24 Dec 2026; an UNDERCOUNT of the build's free Spirit) the Infiltrator's "Target: Cadigan's Forge":
+-- "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation" (PassiveSkills
+-- infilitrator_stolen_kalguuran_skill_no_reservation 1 on the four options, the same in game 27491293 and 27643583). PoB
+-- reads neither half, so Leylines and Remnants of Kalguur chosen there reserved 30 Spirit. The option passive grants the
+-- skill (group.sourceNode, CalcSetup 1942), so the wrapper below zeroes the skill granted by a passive of this name. 1.0.1
+-- (its line 197): only the skill's BASE reservation; supports in its group keep theirs, as the wrapper leaves ExtraSpirit.
+bridge.nodeGrantNoReservation = { ["Target: Cadigan's Forge"] = true }
 local noReservationInstalled = false
 local function installNoReservation()
 	if noReservationInstalled then
@@ -6563,7 +6752,10 @@ local function installNoReservation()
 		local results = { original(env, activeSkill, ...) }
 		local effect = activeSkill and activeSkill.activeEffect
 		local fromItem = activeSkill and activeSkill.socketGroup and activeSkill.socketGroup.sourceItem
-		if effect and effect.srcInstance and (effect.srcInstance.noReservation or (effect.srcInstance.fromItem and fromItem
+		local fromNode = activeSkill and activeSkill.socketGroup and activeSkill.socketGroup.sourceNode
+		if effect and effect.srcInstance and (effect.srcInstance.noReservation or (effect.srcInstance.fromTree and fromNode
+				and bridge.nodeGrantNoReservation[tostring(fromNode.dn or fromNode.name)])
+				or (effect.srcInstance.fromItem and fromItem
 				and effect.grantedEffect and bridge.uniqueGrantNoReservation[tostring(fromItem.title) .. "|"
 				.. tostring(effect.grantedEffect.id)])) then
 			for _, resource in ipairs({ "mana", "life", "spirit" }) do
@@ -7113,6 +7305,266 @@ function bridge.wildwoodSlots()
 		out[#out + 1] = { slot = f.slot, key = f.key, lines = f.lines, applied = applied }
 	end
 	return { active = found ~= nil, slots = found and slots or 0, bonuses = out }
+end
+
+-- (ITEMS30) Pale Sovereign's Demand (a 1.0 Diamond jewel, Limited to 1): "Grants <Lesser | Moderate | Greater> <X> Affinity".
+-- An Affinity's bonus i needs i Equipped Items with a modifier of its tag, each item counted once a tag (KeywordPopups
+-- AffinityModifier, game 27491293). The lists (builder/data/affinities_10.json) come from builder/search/affinity.py through
+-- PobEngine.sync_rules; under 0.5 there are none, and then nothing here runs. Before each PoB set-up (wrappedInitEnv) the
+-- items worn are counted, a what-if's own item among them, and the bonuses reached join the jewel's modifiers for that one
+-- call: before PoB's merge, so "+1 to Level of all Fire Skills" reaches the gems. Weapons count for their own weapon set.
+-- Counted per item: its implicit and explicit modifiers; not its runes, enchants or granted skills (UNVERIFIED: the lower
+-- reading). Flasks, Charms and Jewels aren't counted (PoB 0.27 the same).
+BRIDGE_R10.affinity = { lists = { } }
+BRIDGE_R10.AFFINITY_SLOTS = {
+	{ "Helmet" }, { "Body Armour" }, { "Gloves" }, { "Boots" }, { "Amulet" }, { "Ring 1" }, { "Ring 2" }, { "Ring 3" }, { "Belt" },
+	{ "Weapon 1", 1 }, { "Weapon 2", 1 }, { "Weapon 1 Swap", 2 }, { "Weapon 2 Swap", 2 },
+}
+-- lists: { ["lesser molten"] = { name =, tag =, lines = { { text =, gap = { stand-ins }, fix = { corrections } } } } }
+function BRIDGE_R10.setAffinities(lists)
+	BRIDGE_R10.affinity = { lists = lists or { }, names = setmetatable({ }, { __mode = "k" }), tags = setmetatable({ }, { __mode = "k" }) }
+end
+-- The affinities an item grants (nil: none), read once per item
+function BRIDGE_R10.affinityNames(item)
+	local aff = BRIDGE_R10.affinity
+	if type(item) ~= "table" or item.type ~= "Jewel" then
+		return nil
+	end
+	local found = aff.names[item]
+	if found == nil then
+		found = false
+		for _, modLine in ipairs(item.explicitModLines or { }) do
+			local name = type(modLine.line) == "string" and modLine.line:lower():match("^grants (.+) affinity$")
+			if name and aff.lists[name] and item:CheckModLineVariant(modLine) then
+				found = found or { }
+				found[#found + 1] = name
+			end
+		end
+		aff.names[item] = found
+	end
+	return found or nil
+end
+function BRIDGE_R10.affinityTemplate(line)
+	return (line:lower():gsub("[%+%-]?%(%-?[%d%.]+%-%-?[%d%.]+%)", "#"):gsub("[%+%-]?%d[%d%.]*", "#"))
+end
+-- line template -> the tags every modifier with that line has (a hybrid's other half never lends its tag), from PoB's own
+-- modifier rows: the craftable ones first, then the uniques', the desecrated and the corrupted ones
+function BRIDGE_R10.affinityTagMap()
+	local aff = BRIDGE_R10.affinity
+	if aff.map then
+		return aff.map
+	end
+	aff.map = { }
+	for _, kind in ipairs({ "Item", "Exclusive", "Desecrated", "Corruption" }) do
+		local found = { }
+		for _, mod in pairs(data.itemMods[kind] or { }) do
+			if type(mod) == "table" and mod.modTags and mod.modTags[1] then
+				local tags = { }
+				for _, tag in ipairs(mod.modTags) do
+					tags[tag] = true
+				end
+				for _, line in ipairs(mod) do
+					local key = BRIDGE_R10.affinityTemplate(line)
+					if not found[key] then
+						found[key] = copyTable(tags)
+					else
+						for tag in pairs(found[key]) do
+							if not tags[tag] then
+								found[key][tag] = nil
+							end
+						end
+					end
+				end
+			end
+		end
+		for key, tags in pairs(found) do
+			aff.map[key] = aff.map[key] or tags
+		end
+	end
+	return aff.map
+end
+-- The tags of an item's implicit and explicit modifiers, as a set
+function BRIDGE_R10.affinityItemTags(item)
+	local aff = BRIDGE_R10.affinity
+	local tags = aff.tags[item]
+	if tags then
+		return tags
+	end
+	tags = { }
+	local map = BRIDGE_R10.affinityTagMap()
+	for _, kind in ipairs({ "implicitModLines", "explicitModLines" }) do
+		for _, modLine in ipairs(item[kind] or { }) do
+			if type(modLine.line) == "string" and not modLine.disabled and item:CheckModLineVariant(modLine) then
+				for _, tag in ipairs(modLine.modTags or { }) do
+					tags[tag] = true
+				end
+				for tag in pairs(map[BRIDGE_R10.affinityTemplate(modLine.line)] or { }) do
+					tags[tag] = true
+				end
+			end
+		end
+	end
+	if item.implicitModLines and item.implicitModLines[1] then
+		for _, types in ipairs(item.base and item.base.implicitModTypes or { }) do
+			for _, tag in ipairs(types) do
+				tags[tag] = true
+			end
+		end
+	end
+	aff.tags[item] = tags
+	return tags
+end
+-- (the jewel, its affinities, { [1] = tag -> items worn with weapon set 1, [2] = with set 2 }, each item's tags) of the build
+-- under a what-if's override; nil without the jewel
+function BRIDGE_R10.affinityState(override)
+	local aff, tab = BRIDGE_R10.affinity, build and build.itemsTab
+	if not next(aff.lists) or not tab or not build.spec then
+		return nil
+	end
+	local repSlot = override and type(override.repSlotName) == "string" and override.repSlotName or nil
+	local jewel, names
+	for socketId, itemId in pairs(build.spec.jewels or { }) do
+		if repSlot ~= "Jewel " .. socketId and itemId and itemId ~= 0 then
+			local socket = build.spec.nodes[socketId]
+			names = socket and socket.alloc and BRIDGE_R10.affinityNames(tab.items[itemId])
+			if names then
+				jewel = tab.items[itemId]
+				break
+			end
+		end
+	end
+	if not jewel and repSlot and repSlot:match("^Jewel %d+$") then
+		names = BRIDGE_R10.affinityNames(override.repItem)
+		jewel = names and override.repItem
+	end
+	if not jewel then
+		return nil
+	end
+	local function held(name)
+		if repSlot == name then
+			return override.repItem
+		end
+		local slot = tab.slots[name]
+		local id = slot and slot.selItemId
+		return id and id ~= 0 and tab.items[id] or nil
+	end
+	local counts, worn = { { }, { } }, { }
+	for _, entry in ipairs(BRIDGE_R10.AFFINITY_SLOTS) do
+		local item = held(entry[1])
+		-- (a what-if's two-hander takes the off hand off, all but a Bow's Quiver: PoB's own rule, CalcSetup 1229-1238. The
+		-- passives that let one stay read lower in the what-if only; the committed build counts what is worn)
+		local main = repSlot and entry[1]:match("^Weapon 2") and repSlot == entry[1]:gsub("^Weapon 2", "Weapon 1") and override.repItem
+		local info = main and main.base and data.weaponTypeInfo[main.base.type]
+		if item and main and not (info and info.oneHand) and not (main.base.type == "Bow" and item.type == "Quiver") then
+			item = nil
+		end
+		if item then
+			local tags = BRIDGE_R10.affinityItemTags(item)
+			worn[#worn + 1] = { slot = entry[1], tags = tags }
+			for set = 1, 2 do
+				if not entry[2] or entry[2] == set then
+					for tag in pairs(tags) do
+						counts[set][tag] = (counts[set][tag] or 0) + 1
+					end
+				end
+			end
+		end
+	end
+	return jewel, names, counts, worn
+end
+-- A bonus line's modifiers: PoB's own parse, a ledger correction in place of a wrong one, or the ledger's stand-ins for a line
+-- PoB can't read whole; `how` = "pob", "ledger" or false (nothing PoB applies: a text model may read it)
+function BRIDGE_R10.affinityParse(entry)
+	if entry.how == nil then
+		local function whole(text)
+			local list, extra = modLib.parseMod(text)
+			return list and #list > 0 and not extra and list or nil
+		end
+		entry.how, entry.mods = false, { }
+		local list = whole(entry.text)
+		local others = list and entry.fix or not list and entry.gap or nil
+		if others and #others > 0 then
+			for _, text in ipairs(others) do
+				for _, mod in ipairs(whole(text) or { }) do
+					entry.mods[#entry.mods + 1] = mod
+					entry.how = "ledger"
+				end
+			end
+		elseif list then
+			entry.how, entry.mods = "pob", list
+		end
+	end
+	return entry.mods, entry.how
+end
+-- Called by wrappedInitEnv before PoB's set-up: the jewel's modifier list with its reached bonuses, for this one call.
+-- Returns the undo (or nil)
+function BRIDGE_R10.affinityJewel(override)
+	local jewel, names, counts = BRIDGE_R10.affinityState(override)
+	if not jewel or rawget(jewel, "GetActiveModListForSlotNum") then
+		return nil
+	end
+	local added = { }
+	for _, name in ipairs(names) do
+		local list = BRIDGE_R10.affinity.lists[name]
+		local one, two = counts[1][list.tag] or 0, counts[2][list.tag] or 0
+		for i, entry in ipairs(list.lines) do
+			if one >= i or two >= i then
+				for _, mod in ipairs((BRIDGE_R10.affinityParse(entry))) do
+					local copy = copyTable(mod)
+					if one < i or two < i then
+						copy[#copy + 1] = { type = "Condition", var = "WeaponSet" .. (one >= i and 1 or 2) }
+					end
+					copy[#copy + 1] = { type = "BridgeAffinity", unscalable = true }  -- (no "increased effect of socketed Jewels" on it)
+					modLib.setSource(copy, jewel.modSource or "Item:Affinity")
+					added[#added + 1] = copy
+				end
+			end
+		end
+	end
+	if #added == 0 then
+		return nil
+	end
+	local read = jewel.GetActiveModListForSlotNum
+	jewel.GetActiveModListForSlotNum = function(self, ...)
+		local list = new("ModList"):ModList()
+		list:AddList(read(self, ...) or { })
+		for _, mod in ipairs(added) do
+			list:AddMod(mod)
+		end
+		return list
+	end
+	return function()
+		jewel.GetActiveModListForSlotNum = nil
+	end
+end
+-- For builder/search/affinity.py and sourceLines: the committed build's affinities, each bonus with whether it is reached
+-- (set: the one weapon set it is reached in, nil both) and how it is counted
+function bridge.affinities()
+	local jewel, names, counts, worn = BRIDGE_R10.affinityState(nil)
+	if not jewel then
+		return { active = false }
+	end
+	local out = { active = true, affinities = { }, worn = { } }
+	for _, name in ipairs(names) do
+		local list = BRIDGE_R10.affinity.lists[name]
+		local one, two = counts[1][list.tag] or 0, counts[2][list.tag] or 0
+		local row = { name = list.name, tag = list.tag, items = { one, two }, lines = { } }
+		for i, entry in ipairs(list.lines) do
+			local _, how = BRIDGE_R10.affinityParse(entry)
+			row.lines[i] = { text = entry.text, on = one >= i or two >= i, how = how,
+				set = (one >= i) ~= (two >= i) and (one >= i and 1 or 2) or nil }
+		end
+		out.affinities[#out.affinities + 1] = row
+	end
+	for _, w in ipairs(worn) do
+		local tags = { }
+		for tag in pairs(w.tags) do
+			tags[#tags + 1] = tag
+		end
+		table.sort(tags)
+		out.worn[#out.worn + 1] = { slot = w.slot, tags = tags }
+	end
+	return out
 end
 
 -- (MECHR60, FRESH_AUDIT C7; an OVERCOUNT) Umbral Well's Umbral Souls (Abyssal Lich): 1.0 changed what all eight Skeletal
@@ -8204,11 +8656,14 @@ local function installDerived()
 	bridge.installWeaverTrapCost()  -- (META1, R10: Weaver's Trap's 70% of the socketed costs)
 	bridge.installNotCompanions()  -- (MECHB118, 1.0.0 line 754: the Infernal Hound is no Companion)
 	installSkyfallMinion()
+	bridge.installWerewolfPack()  -- (MISSING2 U5: Alpha's Howl)
+	bridge.installSkitteringStone()  -- (MISSING2 U13)
 	installCannotChill()
 	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
 	installArcticArmourBurst()
 	bridge.installLightningDotPerMinute()
 	bridge.installOverwhelmingFinal()  -- (RECHECK3E: 1.0's _final ids, MECHBB3 line 77)
+	bridge.installItemAuras10()  -- (MISSING1: Transience's and Warmth's aura stats)
 	installAreaDamageFlag()
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
@@ -10448,6 +10903,8 @@ installRadiusModel = function()
 		end
 		-- (FIXUP8) a Wand beside a Bow under Arcane Archery: its mods at x0.5 for this call (bridge.arcaneArcheryWand)
 		local wandUndo = build and buildArg == build and bridge.arcaneArcheryWand(override) or nil
+		-- (ITEMS30) Pale Sovereign's Demand's reached Affinity bonuses, for this call (BRIDGE_R10.affinityJewel)
+		local affinityUndo = build and buildArg == build and BRIDGE_R10.affinityJewel(override) or nil
 		-- Put PoB's own node sets back whatever happens, and pass every result through
 		local function restore(ok, ...)
 			for i = #swapped, 1, -1 do
@@ -10458,6 +10915,9 @@ installRadiusModel = function()
 			end
 			if wandUndo then
 				wandUndo()
+			end
+			if affinityUndo then
+				affinityUndo()
 			end
 			if not ok then
 				error((...), 0)
@@ -12335,9 +12795,14 @@ local function installAssumptions()
 						-- CalcOffence 3881)
 						-- (MECH134: mod.enemyCondition, only under that condition of the enemy's own (e.g. the Armour Broken
 						-- box's ArmourFullyBroken); mod.hitOnly, ModFlag.Hit, only Hits, as PoB's own Fully Broken mod)
+						-- (TRAIN193A: mod.modFlags on an enemy's mod too, e.g. {"Melee"}: a Snare's "take 20% increased Melee Damage")
 						local inner = mod.enemyCondition and { type = "Condition", var = mod.enemyCondition } or nil
+						local flags = mod.hitOnly and ModFlag.Hit or 0
+						for _, name in ipairs(mod.modFlags or { }) do
+							flags = bit.bor(flags, ModFlag[name] or 0)
+						end
 						self.modList:NewMod("EnemyModifier", "LIST",
-							{ mod = modLib.createMod(mod.name, mod.type, mod.value, source, mod.hitOnly and ModFlag.Hit or 0, 0, inner) },
+							{ mod = modLib.createMod(mod.name, mod.type, mod.value, source, flags, 0, inner) },
 							source, unpack(tags))
 					elseif mod.minion then  -- (BEAST2: models.raw_mod's minion, a mod ON THE MINIONS, as PoB's own "Minions ..."
 						-- lines (ModParser's MinionModifier LIST); with a group tag, on that group's minion alone)
@@ -12631,6 +13096,7 @@ function bridge.useRates(args)
 					end
 				end
 			end
+			local companionMana, companionDPS = bridge.companionPaid(env)
 			rates[#rates + 1] = {
 				index = index, name = calcs.getActiveSkillDisplayName(skill), active = active,
 				-- (MECHR25; GEMR25 b52758093) PoB's own weapon "Default Attack" group (CalcSetup 1853: dual daggers' Dagger
@@ -12763,6 +13229,9 @@ function bridge.useRates(args)
 				-- (MECH57) its minion's counted skill's uses per second, PoB's minion Speed (cooldown-capped, CalcOffence 3008)
 				minionSpeed = env.minion and env.minion.output and type(env.minion.output.Speed) == "number"
 					and jsonNumber(env.minion.output.Speed) or nil,
+				-- (MISSING1 O1, models.companion_paid) the Mana a second your Demon Magus' Spells cost YOU, and its DPS
+				companionMana = companionMana and jsonNumber(companionMana) or nil,
+				companionDPS = companionDPS and jsonNumber(companionDPS) or nil,
 				-- (MECHB83, A44-24: Sniper's Mark used up by minions' crits, Assumptions.side_crits) its minion's counted
 				-- skill's crit chance and hit chance (PoB's minion CritChance / HitChance, %)
 				minionCritChance = env.minion and env.minion.output and type(env.minion.output.CritChance) == "number"
@@ -13115,6 +13584,7 @@ function bridge.useRates(args)
 				local effect = mskill and mskill.activeEffect
 				local mflags = mskill and (mskill.skillFlags or (effect and effect.statSet and effect.statSet.skillFlags))
 				entry.minionMelee = mflags and (mflags.melee and true or false) or nil
+				entry.minionAttack = mflags and (mflags.attack and true or false) or nil  -- (MISSING8: Bat Idol's Leech)
 				entry.minionRange = type(env.minion.minionData.attackRange) == "number"
 					and jsonNumber(env.minion.minionData.attackRange) or nil
 				entry.minionName = env.minion.minionData.name
@@ -14232,6 +14702,7 @@ function bridge.setRates(args)
 					-- models.crystal_impale_hit; PoB writes <Type>EffMult only in its CALCS mode, CalcOffence 4210, so
 					-- this CALCULATOR pass has no Cold multiplier to lift them to before mitigation: POE2T31098)
 					"ColdHitAverage", "ColdCritAverage", "PhysicalHitAverage", "PhysicalCritAverage",
+					"FireHitAverage",  -- (MISSING8: Volatile Dead's Core set, missing8.core_ailments)
 					-- (MECHR23: a charged Buried Blade's charge length, mechr1.blade_zap_model)
 					"DurationSecondary",
 					-- (MECHR23: whether the set's Lightning already builds Electrocute, mechr1.coursing_energy_model;
@@ -15150,6 +15621,14 @@ function bridge.activeSkills(args)
 				return activeSkill.skillModList:More(activeSkill.skillCfg, "ProjectileCount")
 			end)
 			skills[#skills].projectileMore = okP and projMore and projMore ~= 1 and jsonNumber(projMore) or nil
+			-- (MISSING10, U75 / U78) its BASE projectiles past PoB's one (CalcOffence 1451's sum), whatever keeps its count
+			-- at 1: the skills whose extra Projectiles become Stages (missing10.grown_shard, crushing_top)
+			local okB, projBase = pcall(function()
+				local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
+				return list:Sum("BASE", cfg, "ProjectileCount") + list:Sum("BASE", cfg, "TwoAdditionalProjectilesChance") / 50
+					+ list:Sum("BASE", cfg, "SurpassingProjectileChance") / 100
+			end)
+			skills[#skills].projectilesAdded = okB and projBase and projBase > 1 and jsonNumber(projBase - 1) or nil
 		end
 		-- (GEM15) "Modifiers to cast speed also affect this skill's cost" (cast_speed_modifiers_apply_to_over_time_cost,
 		-- PoB "Display Only": Bonestorm, Flameblast, Volcano): the skill's raw per-minute costs from its level data (never
@@ -16376,6 +16855,14 @@ function bridge.sourceLines()
 	for _, found in ipairs(BRIDGE_R10.wildwoodFound(env) or { }) do
 		for _, text in ipairs(found.lines) do
 			add("wildwood:" .. found.key, text)
+		end
+	end
+	-- (ITEMS30) Pale Sovereign's Demand: the Affinity bonuses the worn items reach, as the build's own (bridge.affinities)
+	for _, affinity in ipairs(bridge.affinities().affinities or { }) do
+		for _, line in ipairs(affinity.lines) do
+			if line.on then
+				add("affinity:" .. affinity.name, line.text)
+			end
 		end
 	end
 	return { lines = lines, shares = shares, overrides = overrideOrder }
@@ -18706,3 +19193,67 @@ function bridge.setItemRarity(env)
 	player.output.ItemRarityExclusive = exclusive and 1 or 0
 	player.output.ItemRarityBlocked = blocked and 1 or 0
 end
+
+-- (PERF193) Work PoB does for its window, left out where there is none. BRIDGE_LEAN (POE2_LEAN_POB, builder/pob/engine.py):
+-- - every recalculation is one frame of PoB's program (Modules/Build.lua OnFrame), which ends by drawing the passive tree and every
+--   button into a window that isn't there: ~14% of PoB's processor time in a recorded search (POE2T37733). The tree tab's Draw and
+--   the program's and the build's own DrawControls are left out. What the frame does before them (the recalculation, the sidebar's
+--   stat list with the item warnings this bridge reads, the skill choices) runs as before, and so does another tab's Draw (a build
+--   saved with that tab open): the Skills tab's changes the build (SkillsTab.lua, ReconcileSocketGroupWeaponSets). The tree tab's
+--   writes places of its own controls, and the build only on a key or a mouse click (checked: TreeTab.lua Draw, PassiveTreeView.lua
+--   Draw's writes to build / spec, all inside its input branches; a headless frame has no input events);
+-- - a module PoB loads again and again (Modules/CalcBreakdown.lua on every calculation, Calcs.lua and CalcSections.lua on every new
+--   build) is read and compiled from its file once: each load runs it afresh, as before, and LuaJIT keeps the machine code it made;
+-- - an environment variable (bridge_env) is asked of Windows once per bridge call.
+-- The equality check: POE2_CALCS_PASS=check, whose "late" PoB is lean and the other one not.
+BRIDGE_LEAN = BRIDGE_LEAN or false
+;(function()  -- (a function: the main chunk is at LuaJIT's 200-local limit)
+	local tree, host = common.classes.TreeTab, common.classes.ControlHost
+	local drawTree, drawControls = tree.Draw, host.DrawControls
+	tree.Draw = function(self, ...)
+		if not BRIDGE_LEAN then
+			return drawTree(self, ...)
+		end
+	end
+	host.DrawControls = function(self, ...)  -- (main and the build are plain ControlHosts; the tabs copied the method when they loaded)
+		if not BRIDGE_LEAN then
+			return drawControls(self, ...)
+		end
+	end
+	local load, code = LoadModule, { }
+	function LoadModule(name, ...)
+		if not BRIDGE_LEAN or not name:match("^Modules/") then
+			return load(name, ...)
+		end
+		local file = name:match("%.lua") and name or name .. ".lua"
+		local func = code[file]
+		if not func then
+			local err
+			func, err = loadfile(file)
+			if not func then
+				error("LoadModule() error loading '" .. file .. "': " .. err)
+			end
+			code[file] = func
+		end
+		return func(...)
+	end
+	local readEnv, dispatch, UNSET = bridge_env, bridge_dispatch, { }
+	local kept = nil  -- (this call's answers; nil outside a call)
+	function bridge_env(name)
+		if not kept then
+			return readEnv(name)
+		end
+		local value = kept[name]
+		if value == nil then
+			value = readEnv(name)
+			kept[name] = value == nil and UNSET or value
+		end
+		return value ~= UNSET and value or nil
+	end
+	function bridge_dispatch(method, jsonArgs)
+		kept = BRIDGE_LEAN and { } or nil
+		local ok, answer = dispatch(method, jsonArgs)
+		kept = nil
+		return ok, answer
+	end
+end)()

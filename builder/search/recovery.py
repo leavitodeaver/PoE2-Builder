@@ -1939,6 +1939,11 @@ def past_energy_shield(stats: dict, nonhit: tuple[float, float] = (0.0, 0.0)) ->
     es_fields, _ = objective.RECOVERY_POOLS["EnergyShield"]
     es_back = (sum(_num(stats.get(f)) for f in es_fields) + objective.recoup(stats, taken, "EnergyShield")
                + objective.es_recharge(stats, hits)[0]) if to_es > 0 else 0.0
+    if to_es > 0 and objective.ES_OFFERED in stats:  # (MISSING5, A67-596: Self Sacrifice's, up to what the pool can hold)
+        es_back += objective.es_offered(stats, taken, hits, es_back)
+    # (MISSING8, U100) a full Energy Shield takes nothing in: what comes back counts up to what the hits (each at most the
+    # pool) and the damage over time take off it; the rest of a hit goes on to Mana and Life whatever the recovery
+    es_back = min(es_back, objective.es_hit_loss(stats, taken, hits) + max(nonhit[0], 0.0))
     return to_life, max(to_es - es_back, 0.0)
 
 
@@ -2386,10 +2391,11 @@ def _es_flows(stats: dict) -> tuple[float, float, float, float]:
     from builder.search import objective
 
     taken, hits, _ = objective.boss_taken(stats)
-    dips = sum(v * (1 - min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100) for t, v in taken.items())
+    dips = objective.es_hit_loss(stats, taken, hits)  # (MISSING8, U100: a hit takes at most the pool, not its whole damage)
     fields, _ = objective.RECOVERY_POOLS["EnergyShield"]
     recharged = objective.es_recharge(stats, hits)[0]
-    back = sum(_num(stats.get(f)) for f in fields) + objective.recoup(stats, taken, "EnergyShield") + recharged
+    back = (sum(_num(stats.get(f)) for f in fields) + objective.recoup(stats, taken, "EnergyShield") + recharged
+            + _num(stats.get(objective.ES_OFFERED)))  # (MISSING5: Self Sacrifice's, whole: how fast a dip fills again)
     return dips, back, recharged, objective.own_loss(stats)["EnergyShield"]
 
 
@@ -2630,6 +2636,22 @@ def sacrifice_income(income: Income, texts: list[str], casts: float, energy_shie
         income.rates["EnergyShieldSacrificed"] = -drain
         income.parts.append(f"Energy Shield sacrificed: {pct:g}% of {energy_shield:,.0f} a cast x {how}: "
                             f"-{drain:,.1f}/s (Eldritch Empowerment)")
+
+
+# Pledge of Absolution under Way of the Stonefist (ITEMS30, an OVERCOUNT in 417489783): "Sacrifice 10% of maximum Energy
+# Shield when you Attack" (game 27491293 and 27643583 HandWrapsUniqueAttacksSacrificeEnergyShield1, stat
+# attacks_sacrifice_%_of_maximum_energy_shield 10; poe2db the same words): the same cost at every Attack you use, main skill
+# and side skills (assumptions.skill_uses_typed). As above: the pool's lower average isn't read by the EHP floors.
+ATTACK_SACRIFICE_ES = re.compile(rf"sacrifice {NUM}% of maximum energy shield when you attack\b", re.I)
+
+
+def attack_sacrifice_income(income: Income, texts: list[str], attacks: float, energy_shield: float, how: str) -> None:
+    """The Energy Shield sacrificed a second at each Attack, off EnergyShieldSacrificed (negative)."""
+    pct = sum(float(m.group(1)) for t in texts for m in ATTACK_SACRIFICE_ES.finditer(t))
+    drain = pct / 100 * max(energy_shield, 0.0) * max(attacks, 0.0)
+    if drain > 0:
+        income.rates["EnergyShieldSacrificed"] -= drain
+        income.parts.append(f"Energy Shield sacrificed: {pct:g}% of {energy_shield:,.0f} an Attack x {how}: -{drain:,.1f}/s")
 
 
 # Event Horizon (MECHC83; MECHC82's item 3, 9 NINJA1 carriers by their active tree: an OVERCOUNT of sustain, 0 before):
@@ -3173,6 +3195,10 @@ def channel_stun_of(build, main: str | None) -> tuple[float, float, str]:
     if main not in ACTIVE_BLOCK_CHANNELS:
         return 0.0, 0.0, ""
     stats, support, texts = _heavy_stun_reads(build, main)
+    from builder.search import missing7
+
+    if missing7.cannot_block(texts):  # (MISSING7 2)
+        return 0.0, 0.0, f"no Heavy Stun from {main}'s Blocks: {missing7.CANNOT_BLOCK_HOW}"
     scale, what = heavy_stun_scale(texts, support, raised=True, channel=True)
     share, rate, how = channel_heavy_stun(stats, scale)
     how += _biggest_row(stats, lambda s: channel_heavy_stun(s, scale)[0], lambda v: f"{v:.0%} of the fight")
@@ -3235,6 +3261,10 @@ def raised_tap_stun_of(build, taps: float) -> tuple[float, str]:
     if taps <= 0:
         return 0.0, ""
     stats, support, texts = _heavy_stun_reads(build, "Raise Shield")
+    from builder.search import missing7
+
+    if missing7.cannot_block(texts):  # (MISSING7 2)
+        return 0.0, f"no Heavy Stun from Raise Shield taps: {missing7.CANNOT_BLOCK_HOW}"
     scale, what = heavy_stun_scale(texts, support, raised=True)
     share, how = raised_tap_heavy_stun(stats, scale, taps)
     how += _biggest_row(stats, lambda s: raised_tap_heavy_stun(s, scale, taps)[0], lambda v: f"{v:.1%} of the fight")
@@ -3265,6 +3295,10 @@ def refutation_heavy_stun(stats: dict, scale: float, buff: float = REFUTATION_BU
 def refutation_stun_of(build) -> tuple[float, str]:
     """(seconds into Refutation's buff of its Heavy Stun, 0.0 for none; how) for models.parry_plan."""
     stats, support, texts = _heavy_stun_reads(build, "Refutation")
+    from builder.search import missing7
+
+    if missing7.cannot_block(texts):  # (MISSING7 2)
+        return 0.0, f"Refutation: no Heavy Stun from its Blocks: {missing7.CANNOT_BLOCK_HOW}"
     ward = max(_num(build.call("stats", fields=["Ward"]).get("Ward")), 0.0)
     scale = REFUTATION_THRESHOLD * (1 + REFUTATION_PER_10_WARD * ward / 10)
     at, how = refutation_heavy_stun(stats, scale)
@@ -4321,6 +4355,20 @@ def emergent_vigour(texts: list[str], stats: dict, off_hand_armour: bool = False
 # holds for curses on a player above level 20, the drawback is 0 (UNVERIFIED either way).
 SOUL_MANTLE = re.compile(r"^Inflicts a random Curse on you when your Totems die(?:, ignoring Curse limit)?$", re.I)
 SOUL_MANTLE_FLOOR_KEY = "SoulMantleCursesInFullForTheFloors"
+# (ITEMS30, an OVERCOUNT in 417489783) Dreamer's Benediction under Way of the Stonefist: "A random Curse is inflicted on you
+# when you use a Skill, ignoring Curse Limit" (game 27491293 and 27643583 HandWrapsUniqueReducedLocalAttributeRequirements7,
+# stat randomly_curse_self_on_skill_use 1; poe2db the same words). Read as Soul Mantle's, one random curse a skill use. Its
+# curses' LEVEL isn't in the data: level 1, as Soul Mantle's (UNVERIFIED; a higher level would cost more).
+SKILL_CURSE = re.compile(r"^A random Curse is inflicted on you when you use a Skill(?:, ignoring Curse limit)?$", re.I)
+
+
+def random_curses(texts: list[str]) -> str:
+    """The items whose line puts random Curses on you ("" for none): Soul Mantle, Dreamer's Benediction."""
+    lines = [t.strip() for t in texts]
+    return " and ".join(name for name, line in (("Soul Mantle", SOUL_MANTLE), ("Dreamer's Benediction", SKILL_CURSE))
+                        if any(line.match(t) for t in lines))
+
+
 SOUL_CURSES = (  # (name, PoB mod name, kind, value at level 1, what)
     ("Enfeeble", "Damage", "MORE", -20.0, "20% less damage dealt"),
     ("Temporal Chains", "ActionSpeed", "MORE", -40.0, "40% less action speed"),
@@ -4337,12 +4385,15 @@ PER_CURSE_ON_YOU = re.compile(r"per Curse on you$", re.I)
 
 def soul_mantle(texts: list[str], deaths: float, deaths_how: str, full: bool = False) -> tuple[list[dict], float, list[dict]]:
     """(PoB mods, the share of the fight the most-up curse is on you (for the floors' switch; 0 under 7%), rows) for Soul
-    Mantle (the note above). `full`: the floors' recalculation (each curse up 7%+ in full)."""
+    Mantle (the note above). `full`: the floors' recalculation (each curse up 7%+ in full). (ITEMS30) And for Dreamer's
+    Benediction, whose curses come at your skill uses: `deaths` is the curses landing on you a second, whichever brings them."""
     from builder.search import models
 
     lines = [t.strip() for t in texts]
-    if not any(SOUL_MANTLE.match(t) for t in lines):
+    item = random_curses(lines)
+    if not item:
         return [], 0.0, []
+    totems = item == "Soul Mantle"
 
     def signed(pattern) -> float:
         return sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
@@ -4364,24 +4415,29 @@ def soul_mantle(texts: list[str], deaths: float, deaths_how: str, full: bool = F
     if immune:
         value = "none: you're immune to Curses"
     elif up <= 0:
-        value = f"none: no totem dies ({deaths_how})"
+        value = f"none: no totem dies ({deaths_how})" if totems else f"none: no skill used ({deaths_how})"
     else:
         value = (f"each of 5 curses on you {up:.0%} of the fight ({count:.2f} on average): {20 * effect * up:.1f}% less "
                  f"damage, {40 * effect * up:.1f}% less action speed, {40 * effect * up:.0f}% lower elemental and "
                  f"{35 * effect * up:.0f}% lower Chaos resistance on average"
                  + ("; the defence floors read each in full" if whole else ""))
-    rows = [{"label": "Soul Mantle: random Curses on you when your totems die*", "value": value,
-             "basis": (f"{deaths:.3f} totem deaths a second ({deaths_how}; expiry and replacement count as dying, MEDIUM, "
-                       f"R31-2), each a random level-1 curse of five, equally likely (MEDIUM-LOW: {each}), "
+    when = ("when your totems die" if totems else "when your totems die and when you use a Skill" if " and " in item
+            else "when you use a Skill")
+    events = (f"{deaths:.3f} totem deaths a second ({deaths_how}; expiry and replacement count as dying, MEDIUM, R31-2)" if totems
+              else f"{deaths:.3f} curses a second ({deaths_how}; their level isn't in the game's data, UNVERIFIED)")
+    rows = [{"label": f"{item}: random Curses on you {when}*", "value": value,
+             "basis": (f"{events}, each a random level-1 curse of five, equally likely (MEDIUM-LOW: {each}), "
                        f"{seconds:g} s each, x{effect:.2f} effect on you; they stack (ignoring the Curse limit): each up "
                        f"1 - e^(-{deaths:.3f} x {seconds:g} / 5) = {up:.0%}; counted at the average in the headline"
                        + (", in full in the defence floors (a harm at its worst, ruling (i)'s reading)" if whole else "")
-                       + "; Splinter Totem's splinters' deaths not counted; without it: none"),
+                       + ("; Splinter Totem's splinters' deaths not counted; without it: none" if totems else "; without it: none")),
              "confidence": "MEDIUM-LOW (the pool; expiry as death MEDIUM)",
-             "play": (f"each totem that expires or is replaced curses you ({deaths:.2f} a second): a curse-immunity source "
-                      "or reduced Curse effect / duration on you cuts it; without Soul Mantle: no curses"
+             "play": ((f"each totem that expires or is replaced curses you ({deaths:.2f} a second)" if totems else
+                       f"these uses curse you ({deaths:.2f} a second)")
+                      + ": a curse-immunity source "
+                      f"or reduced Curse effect / duration on you cuts it; without {item}: no curses"
                       if up > 0 else "")},
-            {"label": "Soul Mantle: if the level gate blocks the curses*",
+            {"label": f"{item}: if the level gate blocks the curses*",
              "value": "0 curses on you (a reading, not counted)",
              "basis": ("since 0.3.0 a level-1 curse 'does not apply to enemies above level 20' "
                        "(skill_curses_cannot_apply_to_targets_above_level 20); whether that holds for a curse on a "
@@ -5779,6 +5835,10 @@ def _stun_bar_of(build, found, main=None, parry_on: bool = True, refute_on: bool
         if ward > 0:
             if stats is None:
                 stats, _, texts = _heavy_stun_reads(build, "Refutation")
+            from builder.search import missing7
+
+            if missing7.cannot_block(texts or ()):  # (MISSING7 2: its buff Blocks nothing, so it fills no bar)
+                return 0.0, f"Refutation fills no Stun Bar: {missing7.CANNOT_BLOCK_HOW}"
             period = _num(ref.cooldown) / (ref.cooldown_recovery or 1.0) + REFUTATION_BUFF_SECONDS
             scale = REFUTATION_THRESHOLD * (1 + REFUTATION_PER_10_WARD * ward / 10)
     if stats is None:

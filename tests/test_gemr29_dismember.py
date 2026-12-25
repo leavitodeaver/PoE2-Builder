@@ -39,7 +39,8 @@ def test_dismember_i_on_a_lone_boss_adds_nothing_and_owns_the_entry():
 def test_dismember_ii_chunks_from_wind_blade_activations():
     hit = 29.787 / 0.962
     reach = r10_gemr1.dismember_reach(1.0, 1.5)
-    assert 0 < reach < 1
+    assert 0 < reach <= 1  # (TRAIN193: 1.0.1 throws a chunk 2.5 m at most, 3.5 before: a 1 m boss and a 1.5 m blast reach them all)
+    assert 0 < r10_gemr1.dismember_reach(0.5, 1.0) < 1
     dps, notes, held = r10_gemr1.dismember(_Build("Dismember II", acts=2.0), {})
     assert dps == pytest.approx(2.0 * 0.10 * 4 * hit * reach)
     # no activations: 0, no flat rate

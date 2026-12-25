@@ -35,6 +35,12 @@ Winds, Wind Serpent's Fury): a use spends what the other consumers leave, at mos
 (conditions.consume_all_split, build.consume_all["Frenzy"]["Echoing Strikes"] = (charges a second, uses a second, how)),
 and what it spends isn't held for the charges' own bonus. Charges a use = those charges a second / its uses (at most the
 maximum); uses at most the charges a second (one needed a use). Without the consume_all entry: charges_reaching, as before.
+
+(MISSING10 U152, an OVERCOUNT x2) The afterimages "Echo the Strike" (its 1.0 description), and an Echo deals 50% less damage
+(KeywordPopups Echo, game 27643583; poe2db Echoing_Skills the same). The player's skill_echoing_strikes_duplicant_damage_+%_final
+is 0 because the keyword holds that half now: the rogue exile's copy of the skill still carries -50 there. GEMR22 read the 0 as
+full damage. Each afterimage is an Echo at half, times the stat (its alternate quality's more); full damage is a row. Their hits
+count for what each of your hits gives (missing10.add_echo).
 """
 
 from __future__ import annotations
@@ -68,8 +74,10 @@ def afterimages(frenzy: float, base: float = BASE_AFTERIMAGES, per: float = PER_
 
 def echo_dps(uses: float, hit: float, frenzy: float, base: float = BASE_AFTERIMAGES,
              per: float = PER_CHARGE_AFTERIMAGES, more: float = -100 * AFTERIMAGE_LESS) -> float:
-    """Added DPS: Echoing Strikes uses a second x afterimages a use x the Strike's hit x (1 + more / 100)."""
-    return max(0.0, uses) * afterimages(frenzy, base, per) * max(0.0, 1 + more / 100) * max(0.0, hit)
+    """Added DPS: Echoing Strikes uses a second x afterimages a use x half the Strike's hit (an Echo) x (1 + more / 100)."""
+    from builder.search import missing10
+
+    return max(0.0, uses) * afterimages(frenzy, base, per) * missing10.ECHO_SIZE * max(0.0, 1 + more / 100) * max(0.0, hit)
 
 
 def echo_uses(cooldown_uses: float, main_uses: float, flow: float) -> float:
@@ -146,8 +154,8 @@ def echo_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
             "basis": (f"{used:.3f} uses a second ({how}; at most {main.name}'s own uses and the {flow:.3f} Frenzy "
                       f"Charges a second reaching it, one needed a use: {flow_how}), each Empowering the next "
                       f"{main.name} with {afterimages(frenzy, base, per):g} afterimages ({base:g} + {per:g} x "
-                      f"{frenzy:.1f} Frenzy Charges consumed), each the Strike's hit {hit:,.0f} x{1 + more / 100:g} "
-                      f"(the 1.0 game files, GEMR22; the afterimages taken to reach the boss and carry the Strike's "
+                      f"{frenzy:.1f} Frenzy Charges consumed), each half the Strike's hit {hit:,.0f} (an Echo: 50% less) "
+                      f"x{1 + more / 100:g} (at full damage: {2 * dps:,.0f} DPS; the afterimages taken to reach the boss and carry the Strike's "
                       f"modifiers, LOW). Row: the build's maximum {most:g} Frenzy Charges consumed each use, at its "
                       f"cooldown, {upper:,.0f} DPS. It consumes ALL Frenzy Charges a use (GEMR24: the charge model's "
                       f"consume-all split, what the other consumers leave; what it spends isn't held for the "
@@ -155,4 +163,8 @@ def echo_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
             "play": (f"Cast Echoing Strikes with Frenzy Charges up (it needs one; each adds an afterimage), then use "
                      f"{main.name} within 10 s{ASTERISK}")}
     mods = [models.added_input("PreviewEchoingStrikes", dps)] if dps > 0 else []
+    if dps > 0 and main_uses > 0:
+        from builder.search import missing10
+
+        missing10.add_echo(build, getattr(main, "group", None), main.name, used * afterimages(frenzy, base, per) / main_uses)
     return mods, [note], dps
