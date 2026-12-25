@@ -5542,7 +5542,7 @@ end
 -- groups, the main skill and a request carry the gem's name, the activeSkills / useRates / Full DPS rows the skill's, so a build with
 -- it had no press for it, no charges from its kills and its own DPS counted as another skill's. The skill takes the gem's name
 -- (PoB compares the names in small letters: ModStore's SkillName). "Fragments Of The Past" differs the same way and keeps both
--- names: its readers know the skill's (models.FRAGMENTS_OF_THE_PAST).
+-- names: its readers know the skill's (models.FRAGMENTS_OF_THE_PAST). The ledger's `skill:` lists hold both spellings (PoB's files, a build).
 function bridge.installCullName()  -- (a bridge field: the main chunk is at LuaJIT's 200 locals)
 	local skill = data and data.skills and data.skills.CullTheWeakPlayer
 	if skill and skill.name == "Cull the Weak" then

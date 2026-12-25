@@ -91,7 +91,7 @@
   kind: model
   model: conditions
   stats: []  # (the stat's entry is supports-read.yaml's Charge Profusion II read; this extends it to the skill's own quality)
-  skill: [Cull the Weak]
+  skill: [Cull the Weak, Cull The Weak]
   confidence: MEDIUM
   notes: >-
     (MECHC97; COV72's route; COVU5's 6f522742 reading, done in MECH-C's own function in place of its HOOKS.md line)

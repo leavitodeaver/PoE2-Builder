@@ -8,7 +8,7 @@
   match: '^active_skill_generic_grace_period_time_ms$'
   replace: []
   stats: ["active_skill_generic_grace_period_time_ms"]
-  skill: [Cull the Weak, Killing Palm, Crushing Fear]
+  skill: [Cull the Weak, Cull The Weak, Killing Palm, Crushing Fear]
   confidence: LOW
   notes: >-
     A 100 ms constant on the three dash-and-cull Strikes (vendored PoB act_dex.lua CullTheWeakPlayer, act_int.lua

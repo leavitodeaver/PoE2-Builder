@@ -107,7 +107,7 @@
   kind: model
   model: charges
   stats: ["chance_to_gain_1_more_random_charge_%"]
-  skill: ["Cull the Weak"]
+  skill: ["Cull the Weak", "Cull The Weak"]
   confidence: MEDIUM
   notes: >-
     COVU5 (coverage family 2, claims rule 5). 1 a quality point (game AltStats). conditions read the stat only from
