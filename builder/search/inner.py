@@ -11657,7 +11657,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (SEARCH40) a delivered build never keeps unspent ascendancy points: after the polish (whose passes may spend them),
     # before the final regrow (which then regrows on the spent allocation)
     try:
-        if whole and search.spend_ascendancy():
+        if whole and not score_only and search.spend_ascendancy():  # (A67-655: a starting build stays as it was pasted)
             trace.append(["ascendancy points", round(build.score, 4)])
     except Cancelled:
         pass
@@ -11752,7 +11752,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 trace.append(["play", round(build.score, 4)])
                 own_clock(seen, "resolve", search.resolve)
                 trace.append(["resolve", round(build.score, 4)])
-    if whole and search.feeder_round(clock.now() + FEEDER_SECONDS):  # (SEARCH40: a Twister build's Whirlwind feeder press)
+    # (SEARCH40: a Twister build's Whirlwind feeder press; A67-655: not in a starting build)
+    if whole and not score_only and search.feeder_round(clock.now() + FEEDER_SECONDS):
         trace.append(["feeder press", round(build.score, 4)])
     if complement > 0:  # (SYNERGY6, COMPLEMENTS_AT_FINISH: its own share of the run, run.py's plan; the passes below rest it)
         try:

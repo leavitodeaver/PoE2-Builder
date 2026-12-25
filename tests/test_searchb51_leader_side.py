@@ -248,3 +248,5 @@ def test_a_starting_build_is_read_as_it_was_pasted(monkeypatch, score_only):
     with pytest.raises(Reached):
         inner.finalize_task(None, None, {}, {}, {}, 0.0, **({"score_only": True} if score_only else {}))
     assert set(changed) == (set() if score_only else set(new)), "each would make it another build than the one that was pasted"
+    for name in ("spend_ascendancy", "feeder_round"):  # (A67-655)
+        assert getattr(search, name).called is not score_only, name

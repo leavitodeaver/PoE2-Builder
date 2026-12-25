@@ -236,10 +236,10 @@ def test_a_granted_werewolf_pack_joins_full_dps_beside_another_main_only_where_i
               group(3, "Lightning Bolt", 40)]
     search.build = Build()
     search.include_in_full_dps()
-    assert [g["fullDPS"] for g in groups] == [False, True, False]  # (a pressed granted skill still waits for the finish)
+    assert [g["fullDPS"] for g in groups] == [True, True, False]  # (a pressed granted skill still waits for the finish; the main one is in: SEARCHB48 row 4)
     groups = [group(1, "Boneshatter", 100, item=False, main=True), group(2, "Werewolf Pack", 0)]
     search.include_in_full_dps()
-    assert [g["fullDPS"] for g in groups] == [False, False]
+    assert [g["fullDPS"] for g in groups] == [True, False]
 
 
 # --- U13: Skittering Stones ------------------------------------------------------------------------------------------
