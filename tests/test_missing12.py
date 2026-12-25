@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder import ROOT, rules10
-from builder.search import assumptions, conditions, live_stats, models, squire, squire_use, usage
+from builder.search import assumptions, conditions, live_stats, mechr1, models, squire, squire_use, usage
 
 BITE = "Freezes targets with Opening Blows"
 
@@ -258,6 +258,19 @@ def test_a_part_that_deals_no_damage_isnt_counted(monkeypatch):
     assert empty["hit"] == 0.0 and squire.rotation([empty])["dps"] == 0
 
 
+def test_controlled_hazard_keeps_his_spears_from_going_off_early():
+    # (A67-658) after 3 s there is no "80% less in the first 0.5 seconds", but the boss may have left; Delayed Reaction's go off
+    # "immediately after creation" where the boss stands on them, as your own field is read (models.delayed_reaction_plan)
+    sets = [{**s, "AreaOfEffectRadius": 60} for s in _sets(Spearfield=80.0, Explosion=100.0)]
+    plain, held, slow = (squire_use.later("Spearfield", sets, {}, 0.9, gems=g)
+                         for g in (set(), {"Controlled Hazard"}, {"Delayed Reaction"}))
+    assert held["hit"] == pytest.approx(plain["hit"] / 0.2 * 0.9 ** 3) and "3 s later" in held["how"] and "73%" in held["how"]
+    assert slow["hit"] == plain["hit"] and "later ones aren't counted" in slow["how"]
+    text = ROOT / "data" / "pob-data-1_0" / "game-27643583" / "Data" / "Skills" / "sup_dex.lua"
+    if text.is_file():
+        assert '"hazards_cant_trigger_x_seconds_after_creation", 3 }' in text.read_text(encoding="utf-8")
+
+
 def test_shield_charge_and_stampede_say_nothing_of_a_boss_who_is_out_of_reach():
     assert squire_use.stampede(_sets(Footsteps=10.0)) == {} and squire_use.later("Shield Charge", _sets(Collision=5.0), {}, 1.0) == {}
 
@@ -428,19 +441,107 @@ def test_the_bridge_gives_spectres_and_tamed_beasts_their_flat_damage():
 
 
 # --- U121: Glacial Bolt's crystals explode 50% wider when a Freeze consumer shatters them --------------------------------
-@pytest.mark.parametrize("extra, wide", [(["Gelid Palm"], True), ([], False), (["Gelid Palm", "Vruun's Aftermath"], False)])
-def test_glacial_bolts_shattered_crystals_reach_further(monkeypatch, extra, wide):
+# (A67-649) by the game's type, SkillConsumesFreeze: Gelid Palm and Embrace The Fall "destroy" crystals, so for them it is a row
+CONSUMERS = "Freeze consumers"  # (Assumptions.crystal_breakers' name for conditions.side_consumes)
+
+
+@pytest.mark.parametrize("extra, breakers, share, row", [
+    (["Glacial Cascade"], None, 1.0, ""), (["Fragmentation Rounds"], None, 1.0, ""), ([], None, 0.0, ""),
+    (["Gelid Palm"], None, 0.0, "Gelid Palm"), (["Embrace The Fall", "Glacial Cascade"], None, 0.0, "Embrace The Fall"),
+    (["Glacial Cascade", "Vruun's Aftermath"], None, 0.0, ""),
+    (["Snap"], [(CONSUMERS, 1.0, 0.5, False)], 1.0, ""), (["Gelid Palm"], [("Gelid Palm", 1.0, 0.5, False)], 0.0, "Gelid Palm"),
+    (["Snap", "Gelid Palm"], [(CONSUMERS, 1.0, 0.5, False), ("Gelid Palm", 1.0, 1.5, False)], 0.25, "Gelid Palm"),
+    (["Gelid Palm"], [("Gelid Palm", 1.0, 0.0, False)], 0.0, "")])
+def test_glacial_bolts_shattered_crystals_reach_further(monkeypatch, extra, breakers, share, row):
     from builder.search import bosses
 
-    asked = []
+    asked, wide = [], share > 0
     monkeypatch.setattr(bosses, "stay_share", lambda stats, radius, seconds, *a, **k: (asked.append(radius), (0.5, "half"))[1])
     answers = {"activeSkills": {"skills": [{"name": "Glacial Bolt", "group": 2, "levelStats": {
                    "wall_maximum_length": 63, models.CRYSTAL_SHATTER_AREA_STAT: 50}}]},
-               "setRates": {"sets": [{"label": "Wall", "AreaOfEffectRadius": 18, "Duration": 8}]}}
+               "setRates": {"sets": [{"label": "Wall", "AreaOfEffectRadius": 18, "Duration": 8}]}, "useRates": {"rates": [{"speed": 1.0}]}}
     build = SimpleNamespace(call=lambda name, **k: answers[name], groups=lambda: [
         {"index": 2, "gems": [{"name": "Glacial Bolt"}]}, {"index": 3, "gems": [{"name": n} for n in extra]}])
-    count, how = assumptions.crystal_explosion_count(build, "Glacial Bolt", 2, 1)
-    assert count > 0 and asked[0] == pytest.approx(1.8 * (1.5 ** 0.5 if wide else 1.0)) and ("50% more area" in how) == wide
+    count, how = assumptions.crystal_explosion_count(build, "Glacial Bolt", 2, 1, breakers)
+    assert count > 0 and asked[0] == pytest.approx(1.8 * (1 + 0.5 * share) ** 0.5) and ("50% more area" in how) == wide
+    assert (f"on {share:.0%} of the breaks" in how) == (0 < share < 1)
+    assert (f"; if {row} Shatters them too (UNVERIFIED" in how) if row else "UNVERIFIED" not in how
+    assert len(asked) == 1 + bool(row) and asked[-1] == pytest.approx(1.8 * (1.5 ** 0.5 if row or wide else 1.0))
+
+
+def test_the_types_of_the_crystal_breakers_are_the_games():
+    folder = ROOT / "data" / "pob-data-1_0" / "game-27643583" / "Data" / "Skills"
+    if not folder.is_dir():
+        pytest.skip("no engine data of game 27643583 here")
+    text = "".join((folder / f).read_text(encoding="utf-8") for f in ("act_str.lua", "act_int.lua", "other.lua"))
+    for name, skill in (("Fragmentation Rounds", "FragmentationRoundsPlayer"), ("Glacial Cascade", "GlacialCascadePlayer"),
+                        ("Gelid Palm", "GelidPalmPlayer"), ("Embrace The Fall", "NightfallEmbraceTheFallPlayer")):
+        start = text.index(f'skills["{skill}"] = {{')
+        entry = text[start:text.index("\n}", start)]
+        assert ("SkillType.SkillConsumesFreeze" in entry) == (name in models.ICE_SHATTERERS), name
+        assert "destroy_frost_wall_segment_on_hit" in entry and name in models.ICE_BREAKERS
+
+
+# --- U203 (A67-646): one Consumed Parried makes one Explosion, whatever the ancestral spirits repeat -----------------------
+def test_a_consumed_parried_makes_one_explosion_as_the_main_skill():
+    sets = [{"label": "Strike", "TotalDPS": 200.0}, {"label": "Explosion", "TotalDPS": 800.0}]  # (both doubled by the spirits)
+    main = models.Skill("Gladiator's Prowess", 1, attack=True)
+    each, _ = models.shock_set_model(main, "Strike", sets, 0.25, "plan")
+    once, (note,) = models.shock_set_model(main, "Strike", sets, 0.25, "plan", echo=2.0)
+    value = lambda mods: next(m["value"] for m in mods if m["name"] == "DPS")
+    assert value(each) == pytest.approx(100 * (400 / 200 - 1)) and value(once) == pytest.approx(100 * (300 / 200 - 1))
+    assert "if each spirit made its own, UNVERIFIED: 400 DPS" in note["basis"]
+    # Bloodied Blade: "expending a Frenzy Charge to use this Skill causes the explosion from every target Hit", the spirits' too
+    blade = models.Skill("Bloodied Blade", 1, attack=True)
+    sets = [{"label": "Strikes", "TotalDPS": 200.0}, {"label": "Explosion", "TotalDPS": 800.0}]
+    spent, _ = models.shock_set_model(blade, "Strikes", sets, 0.625, "plan", echo=2.0, eaten=0.125)
+    assert value(spent) == pytest.approx(100 * ((200 + 800 * 0.5 + 400 * 0.125) / 200 - 1))
+    # what a Parry is worth to it, weighed the same way
+    assert models.parried_payoff("Bloodied Blade", sets, 2.0) == pytest.approx(2.0) and models.parried_payoff("Bloodied Blade", sets) == 4.0
+    # a skill that needs a Shock isn't touched (the spirits don't repeat Siphoning Strike at all: CannotSpiritStrike)
+    shock = [{"label": "Dash", "TotalDPS": 100.0}, {"label": "Shockwave", "TotalDPS": 300.0}]
+    siphon = models.Skill("Siphoning Strike", 1, attack=True)
+    assert models.shock_set_model(siphon, "Dash", shock, 0.5, "x", echo=2.0) == models.shock_set_model(siphon, "Dash", shock, 0.5, "x")
+
+
+def test_a_consumed_parried_makes_one_explosion_beside_the_main_skill():
+    added, note = mechr1.side_explosion_note([("Engage (group 3)", 0.2, 500.0, 1.8), ("Bloodied Blade (group 4)", 0.1, 100.0)])
+    assert added == pytest.approx(110) and note["basis"].count("if each spirit made its own, UNVERIFIED, x1.80") == 1
+    text = (ROOT / "builder" / "search" / "assumptions.py").read_text(encoding="utf-8")
+    assert "spc_echo = missing10.spirits_held(self.mods, spc_name, spc_i)" in text
+
+
+def test_what_a_use_sends_out_goes_out_once():
+    def row(label, hit, bleed=0.0):
+        return {"label": label, "Speed": 1.0, "TotalDPS": hit, "BleedDPS": bleed}
+    sets = [row("Strike", 200.0), row("Shockwave", 100.0), row("Blood Wave", 160.0, 30.0), row("Sand Disk", 40.0)]  # (x2 with spirits)
+    shares, path = {"plain": 0.25, "blood": 0.5, "sand": 0.25}, ({"Sand Disk": 4}, "HOW")
+    value = lambda mods, name="DPS": next(m["value"] for m in mods if m["name"] == name)
+    each, (told,) = mechr1.stance_variant_model("Sword Slash", "Strike", sets, shares, path=path)
+    once, (note,) = mechr1.stance_variant_model("Sword Slash", "Strike", sets, shares, path=path, echo=2.0)
+    assert value(each) == pytest.approx(100 * (200 + 0.5 * 160 + 0.25 * 160) / 200 - 100)
+    assert value(once) == pytest.approx(100 * (200 + 0.5 * 80 + 0.25 * 80) / 200 - 100)
+    total = (200 + 80 + 40 + 15) / 200
+    assert f"if each sent its own, UNVERIFIED, x{total:.3f} total" in note["basis"] and told["value"].startswith(f"x{total:.3f} total")
+    # Perforate's come from "the drill's first Hit", an Echo's too: left as they are
+    drill = [row("Strikes", 200.0), row("Drill", 300.0), row("Blood Waves", 100.0), row("Final Strike", 200.0)]
+    assert (mechr1.stance_variant_model("Perforate", "Strikes", drill, {"blood": 1.0}, echo=2.0)
+            == mechr1.stance_variant_model("Perforate", "Strikes", drill, {"blood": 1.0}))
+    # beside the main skill: its Ailments are held at your own Hit's already
+    side, note = mechr1.side_stance_more("Sword Slash", "Blood Wave", sets, 0.5, 1.0, echo=2.0)
+    assert value(side) == pytest.approx(100 * ((200 + 0.5 * (80 + 30)) / 190 - 1), abs=0.001) and "x2.00 on the Blood Wave's hits" in note["value"]
+    plain, _ = mechr1.side_stance_more("Sword Slash", "Blood Wave", sets, 0.5, 1.0)
+    assert value(plain) == pytest.approx(100 * ((200 + 0.5 * 190) / 190 - 1), abs=0.001)
+
+
+def test_every_spirit_line_is_held():
+    from builder.search import missing10, r10_gemr1
+
+    name = "Bloodied Blade"
+    boosts = missing10.spirit_mods(name, 50.0, r10_gemr1.ADVANTAGE_ENTRY) + missing10.spirit_mods(name, 20.0, missing10.BOOST_SPIRITS)
+    assert missing10.spirits_held(boosts, name, 1) == pytest.approx(1.5 * 1.2)
+    slam = [models.raw_mod("Damage", "MORE", 30.0, name, tag=r10_gemr1.ADVANTAGE_ENTRY)]  # (a boosted Slam has no spirits)
+    assert missing10.spirits_held(slam, name, 1) == 1.0
 
 
 # --- U187, U190: the readings no source settles are rows ----------------------------------------------------------------

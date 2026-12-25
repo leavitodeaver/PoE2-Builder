@@ -19687,23 +19687,26 @@ PARRIED_SETS = {
 # (GEMR16) Bloodied Blade's Explosion on a Parried boss or a spent Frenzy Charge, p + (1 - p) x q: read by mech-r1's
 # mechr1.explosion_share since the TRAIN185 merge (one reader). (GEMR38, AUDIT104 NIT) gem-10's parried_or_frenzy, left
 # unread, is removed; its test reads explosion_share.
-def parried_payoff(main_name: str | None, sets: list[dict]) -> float:
+def parried_payoff(main_name: str | None, sets: list[dict], echo: float = 1.0) -> float:
     """(MECH87) A PARRIED_SETS main skill's own payoff for each hit that Consumes Parried, as a share of its plain hit:
     the extra part's DPS over the plain part's (the bridge's setRates for its group, each set scored as if every hit made
     it), so the parry plan weighs it beside Parried's 50% more Attack damage taken. 0.0 for any other skill or when PoB
-    scored no plain set."""
+    scored no plain set. (MISSING12, U203) `echo`: what its ancestral spirits multiply both sets by; one Parried, one explosion."""
     if main_name not in PARRIED_SETS:
         return 0.0
     plain_label, extra_label = PARRIED_SETS[main_name][:2]
     dps = {s.get("label"): number(s.get("TotalDPS")) for s in sets or ()}
     plain = dps.get(plain_label, 0.0)
-    return max(dps.get(extra_label, 0.0), 0.0) / plain if plain > 0 else 0.0
+    return max(dps.get(extra_label, 0.0), 0.0) / max(echo, 1.0) / plain if plain > 0 else 0.0
 
 
 def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], share: float, how: str,
                     forbidden: set[str] = frozenset(), previous: list[dict] | None = None,
-                    fragments: float = 0.0, hits: float = 1.0) -> tuple[list[dict], list[dict]]:
-    """(MISSING6: `hits`, the plain set's Hits a use, strikes.count: Bloodied Blade's two Strikes; the extra part once a use)
+                    fragments: float = 0.0, hits: float = 1.0, echo: float = 1.0, eaten: float | None = None
+                    ) -> tuple[list[dict], list[dict]]:
+    """(MISSING12, U203 / A67-646: `echo`, missing10.spirits_held: a Consumed Parried makes one extra part, whatever the ancestral
+    spirits repeat; `eaten`, the part of `share` that comes from one (None: all; Bloodied Blade's spent Frenzy Charge explodes on every Hit))
+    (MISSING6: `hits`, the plain set's Hits a use, strikes.count: Bloodied Blade's two Strikes; the extra part once a use)
     A SHOCK_SETS skill's extra part only on a Shocked boss, or a PARRIED_SETS skill's only on a Parried one (see
     above): `sets` the bridge's setRates for its group, `share` the share of its hits that find the boss so, `how` its
     basis. `fragments` (R10 GEM11): a shotgun skill's fragments that hit a use (_shotgun_count; 0: not one), which the
@@ -19727,7 +19730,11 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
     if fragments and scored == extra_label:  # (R10 GEM11: the shotgun line isn't made off its Projectile set)
         plain *= fragments
     plain *= max(hits, 1.0)
-    total = plain + extra * share
+    each = extra * share  # (each spirit's Hit makes its own: the row)
+    once = min(max(share if eaten is None else eaten, 0.0), share) * (1 - 1 / max(echo, 1.0)) if parried else 0.0
+    total = plain + extra * (share - once)
+    spirits = (f"; each Consumed Parried makes one {extra_label}, whatever the ancestral spirits repeat (x{echo:.3f} on the Hits); if each "
+               f"spirit made its own, UNVERIFIED: {plain + each:,.0f} DPS" if once > 0 else "")
     factor = total / dps[scored]
     steer = scored == extra_label and share <= 0
     if steer:
@@ -19747,7 +19754,7 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
                          if second > 0 else "") + ") as if every hit made one. The game makes it only when the hit "
                       f"Consumes Parried on the boss: {share:.1%} of its hits ({how}; the parry plan weighs Parried's 50% "
                       f"more Attack damage taken, not this {extra_label}: an UNDERCOUNT where it would make parrying "
-                      f"worth it), so {plain_label} + {extra_label} x {share:.1%} = {total:,.0f} DPS"
+                      f"worth it), so {plain_label} + {extra_label} x {share:.1%} = {total:,.0f} DPS{spirits}"
                       + (f"; with none, the {extra_label} set is kept 10% under the {plain_label} so the search keeps "
                          "it" if steer else "")),
             "play": (f"{main.name}'s {extra_label} comes only when it hits a Parried boss: Parry (or Refutation) the "
@@ -20586,6 +20593,9 @@ FROZEN_LOCUS = "Frozen Locus"
 FROZEN_LOCUS_ENTRY = "model-gem20-frozen-locus-crystal-breaks"
 FROZEN_LOCUS_SECONDS = 10.0  # (FrozenLocusPlayer base_skill_effect_duration 10000)
 ICE_BREAKERS = ("Fragmentation Rounds", "Glacial Cascade", "Gelid Palm", "Embrace The Fall")  # (destroy_frost_wall_segment_on_hit)
+# (MISSING12, A67-649) the two of them that Consume Freeze by their game type (SkillConsumesFreeze; the 1.0.1 data): KeywordPopups
+# IceCrystals Shatters a crystal by "Skills which Consume Freeze". Gelid Palm's and Embrace The Fall's texts say "destroy"
+ICE_SHATTERERS = ("Fragmentation Rounds", "Glacial Cascade")
 ICE_WARCRY_SUPPORT = "Vruun's Aftermath"  # (support_warcries_explode_ice_crystals)
 
 
@@ -37530,7 +37540,7 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
             factor = 1 + share * ANCESTOR_HITS_BOSS * per
             from builder.search import missing10  # (MISSING10 U152: an Echo's Ignite, Bleeding and Poison add nothing)
 
-            mods += missing10.spirit_mods(main.name, 100 * (factor - 1), None)
+            mods += missing10.spirit_mods(main.name, 100 * (factor - 1), missing10.BOOST_SPIRITS)
             rows = ", ".join(f"{k:g} reaching it x{1 + share * k * per:.3f}" for k in (2.0, 1.0, 0.0)
                              if k != ANCESTOR_HITS_BOSS)
             ancestors = ("; 1.0 (1.0.0 line 866): a skill with a usage condition is used by no Ancestor: x1.000"
