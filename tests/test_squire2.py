@@ -130,6 +130,35 @@ def test_whirling_assault_lands_the_game_files_eight_hits_a_use():
     assert squire.rotation([{**SPIN, "hits": None}])["dps"] == pytest.approx(100 / 1.4, rel=1e-6)  # (a plain skill: one)
 
 
+def _sets(**labels):
+    return [{"label": k.replace("_", " "), "AverageDamage": d, "CastRate": r, "Speed": r} for k, (d, r) in labels.items()]
+
+
+def test_his_other_skills_land_every_hit_of_a_use():
+    rapid = squire.parts_of("Rapid Assault", _sets(Normal_Strikes=(10.0, 1.0), Final_Strike=(30.0, 1.0), Explosion=(99.0, 1.0)))
+    got = squire.rotation([{**SPIN, "name": "Rapid Assault", "hit": 10.0, "time": 1.0, **rapid}])
+    assert got["dps"] == pytest.approx(5 * 10 + 30) and got["hits"] == pytest.approx(6)
+    blade = squire.parts_of("Bloodied Blade", _sets(Strikes=(10.0, 1.0), Explosion=(99.0, 1.0)))
+    assert squire.rotation([{**SPIN, "hit": 10.0, "time": 1.0, **blade}])["dps"] == pytest.approx(20)
+    slam = squire.parts_of("Rolling Slam", _sets(Rolling_Slam=(1.0, 1.0), First_Slam=(10.0, 1.0), Second_Slam=(40.0, 1.0)))
+    assert squire.rotation([{**SPIN, "hit": 10.0, "time": 1.0, **slam}])["dps"] == pytest.approx(50)
+    assert squire.parts_of("Boneshatter", _sets(Strike=(10.0, 1.0)))["hits"] is None  # (one hit a use)
+    assert "lands" not in squire.parts_of("Rapid Assault", _sets(Normal_Strikes=(10.0, 1.0)))  # (a set missing: one hit)
+
+
+def test_a_series_goes_step_by_step_and_starts_again_after_another_skill():
+    ice = squire.parts_of("Ice Strike", _sets(Normal_Strikes=(10.0, 1.0), Third_Strike=(40.0, 0.5)))
+    move = {**SPIN, "name": "Ice Strike", "hit": 10.0, "time": 1.0, **ice}
+    assert squire.rotation([move])["dps"] == pytest.approx((10 + 10 + 40) / 4, rel=0.02)  # (1 + 1 + 2 seconds)
+    slow = {"name": "Boneshatter", "hit": 300.0, "time": 1.0, "strike": True, "area": True}
+    assert squire.rotation([move, slow])["dps"] == pytest.approx(310 / 2, rel=0.02)  # (never past its first step)
+    drill = squire.parts_of("Perforate", [{"label": n, "AverageDamage": d, "CastRate": 1.0} for n, d in
+                                          (("Strikes", 10.0), ("Hidden", 20.0), ("Hidden", 30.0), ("Drill", 5.0), ("Blood Waves", 99.0))])
+    assert squire.rotation([{**move, **drill}])["dps"] == pytest.approx((10 + 20 + 35) / 3, rel=0.02)
+    _, (note,), _ = squire.rotation_model("Summon Squire", 2, [{**move, "counted": 10.0}])
+    assert "in a series of 10, 10, 40" in note["basis"]
+
+
 def test_his_bell_waits_for_his_own_strikes_and_rings_from_his_hits():
     got = squire.rotation([SPIN, BELL])
     # four spins, a Bell: 6.1 s a round, one Combo a use however many hits it lands

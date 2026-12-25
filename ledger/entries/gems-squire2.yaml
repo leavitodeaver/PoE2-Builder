@@ -40,7 +40,11 @@
     it has: plain Attacks in turn, a cooldown or Combo skill as soon as it is ready (one Combo a use of its own Strikes, none of
     yours), a Warcry or Mark once per its cooldown or Duration. Hits a use from the game's own animation data (MEDIUM): Whirling
     Assault has 17 damage areas, "Hourglass" shaped, a quarter turn apart, each leaving out the enemies of the one before, so an
-    enemy is in every second one. A Bell's shockwaves come from the companion's Area hits on it, one per 0.3 s, gone after its
+    enemy is in every second one. From the same files and the gems' texts (MEDIUM-HIGH): Rapid Assault six, Bloodied Blade, Shadow
+    Extraction and Rolling Slam two each; Ice Strike, Tempest Flurry, Perforate and Haemorrhage go step by step, each step its own
+    stat set and pace, from the first again after another skill (LOW, the lower reading). Later parts of other skills
+    (Aftershocks, Shockwaves, Explosions) and Charged Slash's Readied Spin aren't counted for it.
+    A Bell's shockwaves come from the companion's Area hits on it, one per 0.3 s, gone after its
     Hits. How it picks between its skills is in no data (LOW-MEDIUM). Not counted: Ailments on its Bell, your hits on its Bell.
   sources: ["builder/search/squire.py section 2", "engine/bridge.lua (companionSkills, companionIds)", "Metadata/Characters/Timelines/staff_double_spin/whirling_assault.atl, game 27643583", "patch 0.5.0: Whirling Assault creates multiple damaging areas around you as you move"]
   test_in_game: "Stand a Squire with Whirling Assault alone beside a training dummy and count the damage numbers of one spin (we expect 8)."

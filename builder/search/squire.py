@@ -96,7 +96,16 @@ def linked_kills(kills, taken: float, count: float):
 #   because one-sided areas have a shape of their own, "Cone" (963 of them in the 529 player timelines that aren't
 #   cosmetics; Whirling Assault alone has "Hourglass" there). A plain one-hit Attack has 1 area there, a dual wield one 2.
 #   Second source: patch 0.5.0, "Whirling Assault creates multiple damaging areas around you as you move"; poe2db gives no
-#   count. MEDIUM. Skills not in the table: 1 hit a use, as PoB (UNVERIFIED for the others with several areas).
+#   count. MEDIUM.
+#   The others (MISSING6 read them for your own skills, strikes.py; read again here with one weapon, all a Squire holds: his
+#   other hand takes a Shield): Rapid Assault, five Normal Strikes and the Final Strike; Bloodied Blade, "two slashing
+#   Strikes"; Shadow Extraction, "Hitting targets around you twice"; Rolling Slam, its two Slams (models.MULTI_SET_SKILLS; its
+#   times aren't in its file, they matter only beside a Bell). MEDIUM-HIGH: text and animation agree.
+#   In steps, one a use: models.COMBO_SEQUENCES (Ice Strike, Tempest Flurry) and strikes.SERIES (Perforate, Haemorrhage),
+#   each step its own stat set and pace. Another skill of his between them starts the series again (LOW: how he uses a series
+#   is in no data; the lower reading, their last steps being the strong ones).
+#   Left at 1 hit, the low side: Charged Slash's Readied Spin (Ready Stance: UNVERIFIED that he takes it), the later parts of
+#   other skills (Aftershocks, Shockwaves, Explosions), Crescendo's second Final Strike.
 # - U140: his Combo is his own (KeywordPopups Combo: "Skills gain Combo when you Strike Enemies"): a Combo skill in his
 #   gem waits for HIS Strikes, one Combo a use of a Strike however many hits it lands (the lower reading, as usage.py's for
 #   you), and takes nothing from your skills. Before, YOUR builder's Strikes were spent on it.
@@ -110,21 +119,27 @@ COMPANIONS = ("Summon Squire", "Keeper of the Flame")  # (the two whose companio
 ROTATION_ENTRY = "model-squire2-rotation"
 BONUS_WINDOW = 8.0  # s (dynamic_minion_skills_used_in_8_seconds_damage_+%_final)
 # name -> when in a use each hit on one enemy lands (shares of the use's time)
-HITS_A_USE = {"Whirling Assault": (0.12, 0.19, 0.32, 0.38, 0.45, 0.54, 0.63, 0.73)}
+HITS_A_USE = {"Whirling Assault": (0.12, 0.19, 0.32, 0.38, 0.45, 0.54, 0.63, 0.73),
+              "Rapid Assault": (0.12, 0.23, 0.32, 0.42, 0.54, 0.76), "Bloodied Blade": (0.12, 0.6),
+              "Shadow Extraction": (0.2, 0.51), "Rolling Slam": (0.5, 1.0)}
+# ... and the stat set of each, where they differ
+HIT_SETS = {"Rapid Assault": ("Normal Strikes",) * 5 + ("Final Strike",), "Rolling Slam": ("First Slam", "Second Slam")}
 FIGHT = 240.0  # s simulated (long enough that the start hardly matters: the result is a rate)
 
 
 def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT) -> dict:
     """{"dps", "uses": {name: a second}, "hits", "waves": a second} of a companion that uses `moves` as section 2 says.
     A move: name, hit (AverageDamage a hit), time (s a use), cooldown, combo (what it needs), strike, area, every (s
-    between uses of a Warcry or Mark), hits (when each lands); wave: a Bell's hit, every, limit, lasts, allowed, ramp, free."""
+    between uses of a Warcry or Mark), hits (when each lands), lands (the same with each one's own damage), steps (a
+    series: each use's time and lands); wave: a Bell's hit, every, limit, lasts, allowed, ramp, free."""
     def waiting(m: dict) -> bool:
         return bool(m.get("combo") or m.get("cooldown") or m.get("every"))
 
     fillers = [m for m in moves if m["hit"] > 0 and not waiting(m)]
     waits = [m for m in moves if waiting(m)]
     now = combo = damage = 0.0
-    turn = hits = waves = 0
+    turn = hits = waves = step = 0
+    last = None
     ready = {m["name"]: 0.0 for m in waits}
     uses = {m["name"]: 0 for m in moves}
     bells: list[dict] = []
@@ -138,12 +153,13 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT) -> dict
                 break  # (nothing it can use: a Combo skill with no Strike to feed it)
             now = min(later)
             continue
-        took = max(move["time"], 0.01)
+        step, last = step + 1 if move is last else 0, move
+        took, lands = one_use(move, step)
         uses[move["name"]] += 1
         rings = bells if move.get("area") and not move.get("wave") else []
-        for share in (move.get("hits") or (1.0,)) if move["hit"] > 0 else ():
+        for share, dealt in lands:
             at = now + share * took
-            damage, hits = damage + move["hit"], hits + 1
+            damage, hits = damage + dealt, hits + 1
             for bell in rings:
                 if at > bell["ends"] or bell["taken"] >= bell["limit"]:
                     continue
@@ -167,6 +183,45 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT) -> dict
                      {**move["wave"], "ends": now + move["wave"]["lasts"], "next": now, "taken": 0}]
     span = max(now, 1e-9)
     return {"dps": damage / span, "uses": {n: k / span for n, k in uses.items()}, "hits": hits / span, "waves": waves / span}
+
+
+def one_use(move: dict, step: int = 0) -> tuple[float, list]:
+    """(its seconds, [(when in them a hit lands, its damage)]) of one use of `move`; `step`: the uses of it right before."""
+    if steps := move.get("steps"):
+        now = steps[step % len(steps)]
+        return max(now["time"], 0.01), now["lands"]
+    if move["hit"] <= 0:
+        return max(move["time"], 0.01), []
+    return max(move["time"], 0.01), move.get("lands") or [(share, move["hit"]) for share in move.get("hits") or (1.0,)]
+
+
+def parts_of(name: str, sets: list[dict]) -> dict:
+    """{"hits": when each hit of a use lands, "lands": with each one's own damage, "steps": a series' uses} of a companion's
+    skill, from the bridge's stat sets (section 2's U145); what a set doesn't give is left out (one hit a use)."""
+    from builder.search import models, strikes
+
+    def damage(row: dict) -> float:
+        return number(row.get("AverageDamage"))
+
+    def pace(row: dict) -> float:
+        return number(row.get("CastRate")) or number(row.get("Speed"))
+
+    by_label = {str(s.get("label")): s for s in reversed(sets)}  # (the first of a name)
+    out: dict = {"hits": HITS_A_USE.get(name)}
+    if own := HIT_SETS.get(name):
+        lands = [(at, damage(by_label.get(label) or {})) for at, label in zip(HITS_A_USE[name], own)]
+        return {"hits": None, "lands": lands} if all(d > 0 for _, d in lands) else {"hits": None}
+    if name in models.COMBO_SEQUENCES:
+        series = [[by_label.get(label) or {}] for label in models.COMBO_SEQUENCES[name]]
+    elif name in strikes.SERIES and tuple(str(s.get("label")) for s in sets[:len(strikes.SERIES_SETS[name])]) == strikes.SERIES_SETS[name]:
+        series = [[sets[at - 1]] for at, _, _ in strikes.SERIES[name]]
+        if adds := strikes.SERIES_ADDS.get(name):
+            series[-1].append(sets[adds - 1])
+    else:
+        return out
+    if all(pace(rows[0]) > 0 and all(damage(r) > 0 for r in rows) for rows in series):
+        out["steps"] = [{"time": 1 / pace(rows[0]), "lands": [(1.0, damage(r)) for r in rows]} for rows in series]
+    return out
 
 
 def bell_wave(sets: dict, level: dict, texts: list[str], durability: float) -> dict | None:
@@ -213,7 +268,7 @@ def moves_of(build, index: int, his_texts: list[str] = ()) -> list[dict]:
         cooldown = number(used.get("Cooldown"))
         moves.append({
             "name": r["name"], "hit": number(used.get("AverageDamage")), "time": 1 / rate if rate > 0 else 1.0,
-            "cooldown": cooldown, "wave": wave, "hits": HITS_A_USE.get(r["name"]),
+            "cooldown": cooldown, "wave": wave, **parts_of(r["name"], sets),
             "combo": next((q.amount for q in requirements(r["name"], rules.get(r["name"]) or {}) if q.kind == "combo"), 0.0),
             "every": (cooldown or number(used.get("Duration")) or BONUS_WINDOW) if types & {"Warcry", "Mark"} else 0.0,
             "strike": {"Attack", "Melee"} <= types and "Slam" not in types, "area": "Area" in types,
@@ -233,9 +288,12 @@ def rotation_model(name: str, group: int | None, moves: list[dict]) -> tuple[lis
     if got["dps"] <= 0:
         return [], [], got  # (a Combo skill alone: nothing of its own feeds it; left as PoB reads it)
     factor = got["dps"] / counted
-    once = rotation([{**m, "hits": None} for m in moves])["dps"] / counted
+    once = rotation([{**m, "hits": None, "lands": None, "steps": None} for m in moves])["dps"] / counted
     said = "; ".join(f"{m['name']} {got['uses'][m['name']]:.2f} uses a second"
-                     + (f" x {len(m['hits'])} hits of {m['hit']:,.0f}" if m.get("hits") else
+                     + (" in a series of " + ", ".join(f"{sum(d for _, d in s['lands']):,.0f}" for s in m["steps"])
+                        if m.get("steps") else
+                        f" x {len(m['lands'])} hits, {sum(d for _, d in m['lands']):,.0f} in all" if m.get("lands") else
+                        f" x {len(m['hits'])} hits of {m['hit']:,.0f}" if m.get("hits") else
                         f", {m['hit']:,.0f} a hit" if m["hit"] > 0 else "")
                      + (f" (after {m['combo']:g} of its own Strikes)" if m.get("combo") else "")
                      + (f" and {got['waves']:.2f} shockwaves of {m['wave']['hit']:,.0f}" if m.get("wave") else "")

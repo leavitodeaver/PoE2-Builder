@@ -19075,7 +19075,8 @@ class Assumptions:
         m8_texts = [e["text"] for e in source_lines]
         if m8_more.HOLYFLAME_ENTRY not in forbidden and any(m8_more.HOLYFLAME_GRANT.match(t.strip()) for t in m8_texts):
             m8_mods, m8_notes = m8_more.holyflame_link(
-                m8_texts, main, number(build.call("stats", fields=["Life"]).get("Life")), m8_more.granted_level(build, m8_more.HOLYFLAME))
+                m8_texts, main, number(build.call("stats", fields=["Life"]).get("Life")), m8_more.granted_level(build, m8_more.HOLYFLAME),
+                given=any(n.get("entry") == squire.LINK_FIRE_ENTRY for n in his_notes))  # (SQUIRE2: its Fire once)
             mods, notes = mods + m8_mods, notes + m8_notes
         if m8_more.SERPENT_ENTRY not in forbidden and any(m8_more.SERPENT_GRANT.match(t.strip()) for t in m8_texts):
             notes = notes + m8_more.serpent_bearer(m8_texts, m8_objective.main_dps(getattr(build, "stats", None) or {}),
