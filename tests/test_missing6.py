@@ -2134,3 +2134,47 @@ def test_one_reader_for_the_spread_lines():
     assert "for t in is_lines) and not (rules10.on() and missing6.clears(build)):" in body
     assert "models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden, is_lines)" in body
     assert body.index("is_lines = [") < body.index("missing6.on_packs(")
+
+
+# --- (TRAIN194, A67-629) lines whose game text holds a line break: PoB's item lists hold them as two rows -------------------------------
+
+
+def test_the_bridge_hands_a_line_broken_over_two_rows_over_whole():
+    import re
+    from pathlib import Path
+
+    from builder.pob.engine import POB_DIR
+    from builder.pob.lua import LuaState
+    from builder.search import conditions, mecha2, models, parse13_lines, r10_mechc2, r10_models10
+
+    text = (Path(__file__).resolve().parents[1] / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    start = text.index("bridge.BROKEN_LINES = {")
+    body = text[start:text.index("\nend\n", text.index("function bridge.wholeLines")) + 5]
+    rows = [("Ring 1", "Ignites you inflict spread to other Enemies that"), ("Ring 1", "stay within 1.5 metres for 0.5 seconds"),
+            ("Weapon 1", "Ignites you inflict spread to other Enemies that\\nstay within 1.5 metres for 0.5 seconds"),
+            ("Ring 1", "Ignites you inflict spread to other Enemies that"), ("Ring 2", "stay within 1.5 metres for 0.5 seconds"),
+            ("Helmet", "Minions explode on death, dealing 12% of their maximum"),
+            ("Helmet", "life as Physical Damage to enemies within 2 metres"),
+            ("Belt", "Skills which require Glory generate 10 Glory every"), ("Belt", "second if you have used a Life Flask Recently"),
+            ("Amulet", "Increases and Reductions to Light Radius also"), ("Amulet", "apply to Ignite Magnitude"),
+            ("Boots", "20% chance when you spawn a Remnant for it to"), ("Boots", "be a Power Charge Remnant instead"),
+            ("Gift of the Plains", "10% chance that if you would gain Power Charges, you instead gain up to"),
+            ("Gift of the Plains", "your maximum number of Power Charges"),
+            ("Demolitionist", "Gain 4% of Damage as Extra Fire Damage for"), ("Demolitionist", "every different Grenade fired in the past 8 seconds"),
+            ("Gloves", "+10% to Fire Resistance"), ("Gloves", "stay within 1.5 metres for 0.5 seconds")]
+    listed = ",".join(f'{{ source = "item:{slot}", text = "{line}" }}' for slot, line in rows)
+    code = (f"bridge = {{ }}\n{body}\nlocal lines = {{ {listed} }}\nlocal n = #lines\nbridge.wholeLines(lines)\n"
+            "local out = { }\nfor i = n + 1, #lines do out[#out + 1] = lines[i].source .. '|' .. lines[i].text end\nreturn table.concat(out, ';')")
+    state = LuaState(POB_DIR / "runtime")
+    try:
+        (said,) = state.run(code, "whole lines")
+    finally:
+        state.close()
+    whole = [x.split("|") for x in said.decode().split(";")]
+    assert [slot for slot, _ in whole] == ["item:Ring 1", "item:Weapon 1", "item:Helmet", "item:Belt", "item:Amulet", "item:Boots",
+                                         "item:Gift of the Plains", "item:Demolitionist"]
+    readers = [models.IGNITE_SPREAD, models.IGNITE_SPREAD, parse13_lines.WATCHER, r10_mechc2.GLORY_IF_LIFE_FLASK_RECENTLY,
+               mecha2.LIGHT_RADIUS_IGNITE_LINE, r10_models10.POWER_REMNANT, conditions.FILL_CHARGES, models.GRENADE_FIRED]
+    assert all(r.search(line) for r, (_, line) in zip(readers, whole)), whole
+    assert conditions._extra_charges([line for _, line in whole], "Power")[1] == 0.1
+    assert re.search(r"\tbridge\.wholeLines\(lines\)", text)  # (sourceLines calls it)
