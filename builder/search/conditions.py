@@ -25,6 +25,7 @@ from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import missing4  # (MISSING4: Pinned, Armour Breaker's 1.0 quality)
+from builder.search import missing10  # (MISSING10: Encroaching Ground's growth)
 from builder.search import r10_gem13  # (R10 GEM13: Meginord's Pride's Sundered Armour on Hit)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
@@ -14096,7 +14097,7 @@ IGNITED_GROUND_RADIUS = 2.0  # m (KeywordPopups IgnitedGround's default)
 # (Explosive Spear, Spear of Solaris, Burning Inscription beside another main) keeps its base, said. Caveats checked: what
 # changes a ground's size, by meaning: Area of Effect increases / more / less (gems, tree, items, supports: in PoB's
 # multiplier), "AreaOfEffectSecondary / Tertiary" modifiers (PoB's own extra keys: not read, a GAP, LOW), Encroaching Ground's
-# growth (support_ground_effect_area_of_effect_+%_final_per_second 20, at most 100: not read, an UNDERCOUNT), Spear of
+# growth (read since MISSING10 U56, missing10.grown_stay), Spear of
 # Solaris' growth (above).) Infused Ball Lightning lays a NEW patch every ball_lightning_infused_burning_ground_
 # interval_ms 350 as it travels (BallLightningPlayer): taken as the patch it lays as it crosses the boss, the boss walking
 # out of that 0.9 m patch; the patches before / after it along the ball's path (where the boss may walk into another one)
@@ -14127,9 +14128,10 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
     parts, notes, off = [], [], 1.0
     still_off, fixed_off, walks = 1.0, 1.0, []  # (MECH114: the rows, the boss standing still / every move its mean)
 
-    def walk(up: float, seconds: float, per_second: float, radius: float = IGNITED_GROUND_RADIUS) -> float:
+    def walk(up: float, seconds: float, per_second: float, radius: float = IGNITED_GROUND_RADIUS, maker: str = "") -> float:
         nonlocal still_off, fixed_off
-        stay, row, how = ground_stay(stats, radius, seconds, per_second)
+        stay, row, how = ground_stay(missing10.growing(stats, maker in (stats.get("_encroached") or ())), radius, seconds,
+                                     per_second)
         still_off *= 1 - up
         fixed_off *= 1 - up * row
         if stay < 1.0 and up > 0:
@@ -14139,7 +14141,7 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
         seconds = IGNITED_GROUND_MAKERS[name]
         radius = IGNITED_GROUND_RADII.get(name, IGNITED_GROUND_RADIUS)  # (MECH126: each ground's own radius)
         radius = area_radius(radius, (stats.get("_ground_areas") or {}).get(name))  # (MECH127: with its area)
-        up = walk(_covered(rate, 1.0, seconds), seconds, rate, radius)
+        up = walk(_covered(rate, 1.0, seconds), seconds, rate, radius, name)
         parts.append(f"{name}'s ground on its {MAKER_USES.get(name, 'Fire-Infused casts')} ({how}; {seconds:g} s, "
                      f"{radius:.3g} m, made at the boss, LOW{IGNITED_GROUND_TRAIL.get(name, '')}): {up:.0%}")
         off *= 1 - up
@@ -15053,8 +15055,12 @@ def ground_stay(stats: dict, radius: float, seconds: float, per_second: float,
         return 1.0, 1.0, f"held still (Frozen) for the whole {window:g} s"
     if held > 0:  # (MECHD10: this ground's own Freeze is counted above; the boss's general hold leaves it out)
         stats = {**stats, bosses.HELD_SKIP: ("Freeze",)}
-    head, how = bosses.stay_share(stats, radius, rest)
-    fixed, _ = bosses.stay_share(stats, radius, rest, moves="fixed")
+    if growth := stats.get(missing10.GROWTH_KEY):  # (MISSING10 U56: Encroaching Ground on the skill that made it)
+        head, how = missing10.grown_stay(stats, radius, rest, growth, age=held)
+        fixed, _ = missing10.grown_stay(stats, radius, rest, growth, "fixed", age=held)
+    else:
+        head, how = bosses.stay_share(stats, radius, rest)
+        fixed, _ = bosses.stay_share(stats, radius, rest, moves="fixed")
     share, row = (held + rest * head) / window, (held + rest * fixed) / window
     if share >= 1.0 - 1e-9:
         return 1.0, 1.0, how
@@ -15160,10 +15166,11 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
     radii: list[tuple[float, float]] = []  # (share, radius m) per counted source, for "you on it" (_on_shocked_ground)
     still_off, fixed_off, walks = 1.0, 1.0, []  # (MECH114: the rows, the boss standing still / every move its mean)
 
-    def walk(up: float, radius: float, seconds: float, per_second: float) -> float:
+    def walk(up: float, radius: float, seconds: float, per_second: float, maker: str = "") -> float:
         """(MECH114) `up` x the share the boss stays in the ground (ground_stay); the rows kept."""
         nonlocal still_off, fixed_off
-        stay, row, how = ground_stay(stats, radius, seconds, per_second)
+        stay, row, how = ground_stay(missing10.growing(stats, maker in (stats.get("_encroached") or ())), radius, seconds,
+                                     per_second)
         still_off *= 1 - up
         fixed_off *= 1 - up * row
         if stay < 1.0 and up > 0:
@@ -15177,12 +15184,12 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
             radius = shocked_ground_radius(name, stats)  # (MECH117: Storm Lance's with the build's area)
             if SHOCKED_GROUND_GATED.get(name) == "cull":  # (made only in the last t of the boss's pool)
                 up0 = _covered(uses, 1.0, ms / 1000) * min(1.0, number(feed.get("share")))
-                up = walk(up0, radius, ms / 1000, uses)
+                up = walk(up0, radius, ms / 1000, uses, name)
                 parts.append(f"{name}'s ground only when it explodes ({how}; {ms / 1000:g} s, {radius:g} m): {up:.0%}")
             elif name in SHOCKED_GROUND_GATED:
                 rate = min(uses, number(feed.get("rate")))
                 up0 = _covered(rate, 1.0, ms / 1000)
-                up = walk(up0, radius, ms / 1000, rate)
+                up = walk(up0, radius, ms / 1000, rate, name)
                 parts.append(f"{name}'s ground from {rate:.2f} of its {uses:.2f} uses/s ({how}; {ms / 1000:g} s, "
                              f"{radius:g} m): {up:.0%}")
             else:
@@ -15192,7 +15199,7 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
                 each, count, _, reach_how = (vivid_stags(uses, stats.get("_vivid")) if name == models.VIVID_STAMPEDE
                                              else (uses, 0, [], ""))
                 up0 = _covered(each, 1.0, ms / 1000)
-                up = walk(up0, radius, ms / 1000, each)
+                up = walk(up0, radius, ms / 1000, each, name)
                 where = (f"; once a Stag ({count} landings counted{': ' + reach_how if reach_how else ''}), at the end "
                          "of its full path, taken to be at the boss, LOW" if name == models.VIVID_STAMPEDE else "")
                 parts.append(f"{name}'s own ground on each use ({ms / 1000:g} s, {uses:.2f} uses/s, {radius:g} m{where}): "
@@ -15207,7 +15214,7 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
             continue
         radius = shocked_ground_radius(name, stats)
         up0 = _covered(rate, 1.0, seconds)
-        up = walk(up0, radius, seconds, rate)
+        up = walk(up0, radius, seconds, rate, name)
         parts.append(f"{name}'s ground from its own group ({how}; {seconds:.3g} s with its duration modifiers, "
                      f"{radius:g} m): {up:.0%}")
         off *= 1 - up
@@ -15612,6 +15619,7 @@ def jagged_ground(main: str | None, main_types: set[str], main_gems: set[str], s
     independent; a skill other than the main one makes none here (an undercount, said in the note). `texts`: the build's
     lines, for the "N% increased Jagged Ground Duration" lines."""
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
+    stats = missing10.growing(stats, missing10.ENCROACHING_GROUND in main_gems)  # (MISSING10 U56)
     uses = number(stats.get("Speed"))
     off, parts, notes = 1.0, [], []
     # (MECH114: the boss walks out of a patch, ground_stay; the patch's radius taken as the skill's area, PoB's
@@ -21030,6 +21038,7 @@ class Conditions:
                 (main.get("supportStats") or {}).get(missing4.PINNED_STAT)))
             stats["_break_more"] = missing4.both_more(number(stats.get("_break_more")), number(
                 (main.get("levelStats") or {}).get(missing4.BREAKER_STAT)))
+        stats["_encroached"] = missing10.encroached_of(self.build)  # (MISSING10 U56: skills with Encroaching Ground)
         # Shocked Ground (shocked_ground): the main skill's own, the Shocking Leap support on it, and the lines
         if self.main_skill in SHOCKED_GROUND_SKILLS or SHOCKED_GROUND_SUPPORT in main_gems:
             raw = self.build.call("activeSkills", levelStats=[self.main_skill],

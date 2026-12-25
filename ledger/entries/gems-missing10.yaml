@@ -1,0 +1,14 @@
+- id: model-missing10-encroaching-ground
+  title: "Encroaching Ground: the supported skill's ground grows 10% radius a second, up to 50%"
+  kind: model
+  model: grown_stay
+  match: '^$'
+  stats: ["support_ground_effect_radius_+%_final_per_second", "support_ground_effect_radius_+%_final_per_second_max"]
+  skill: [Encroaching Ground]
+  confidence: MEDIUM
+  notes: >-
+    MISSING10 (MISSING_LIST U56, an UNDERCOUNT). A wider ground holds a walking boss longer: the supported skill's own Ignited,
+    Shocked and Jagged Ground are read with it. Left out (the lower reading): grounds an item line or another support makes,
+    Poison Clouds, you standing on your own grown ground, and the adds or packs a wider ground covers.
+  sources: ["builder/search/missing10.py (grown_stay)", "SupportEncroachingGroundPlayer, 27643583", "patch notes 1.0.0 line 1242"]
+  status: proposed
