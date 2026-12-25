@@ -987,3 +987,126 @@ def test_other_groups_keep_their_ranking():
     g.build.queens_swarm = None
     assert missing6.own_damage(g.build, g.group("Shadow Illusion")) == {"skills": {"Shadow Illusion"}, "cooldown": True}
     assert missing6.own_damage(g.build, g.group()) is None
+
+
+# --- U193: a required ascendancy passive from the start of a line ----------------------------------------------------------------
+
+
+class _Ascending:
+    """A build whose ascendancy is `held`; a what-if is worth `worth` of the nodes it adds."""
+
+    def __init__(self, held=(), points=8, worth=None):
+        self.held, self.points, self.worth, self.asked, self.added = set(held), points, worth or {}, [], []
+
+    def call(self, method, **kwargs):
+        return {"facts": {"ascendClassName": "Ritualist", "className": "Huntress", "passives": [{"id": i} for i in self.held]},
+                "pointBudget": {"ascendancy": self.points}, "freeNodes": {"ids": []}}[method]
+
+    def node_deltas(self, cases):
+        self.asked.append(cases)
+        return [(sum(self.worth.get(i, 0.0) for i in c["add"]), {}) for c in cases]
+
+    def allocate(self, add=(), remove=(), attribute=1):
+        assert not remove and not self.held & set(add)
+        self.held |= set(add)
+        self.added.append(list(add))
+
+
+def _ascending(build, wanted, forbidden=()):
+    """1 -> 2 -> 3 (Devotion to the King); 1 -> 4 (choose one of 5, 6) -> 7 (Beyond the Choice); 1 -> 8 (another)."""
+    from builder.search.tree import Tree
+
+    names = {2: "Reduced Spirit", 3: "Devotion to the King", 4: "Pick One", 5: "First Pick", 6: "Second Pick",
+             7: "Beyond the Choice", 8: "Other"}
+    links = {1: [2, 4, 8], 2: [1, 3], 3: [2], 4: [1, 5, 6, 7], 5: [4], 6: [4], 7: [4], 8: [1]}
+    nodes = {i: {"name": names.get(i), "linked": links[i], "stats": [], "ascendancy": "Ritualist", "type": "Notable",
+                 "isMultipleChoice": i == 4, "isMultipleChoiceOption": i in (5, 6)} for i in links}
+    nodes[1]["type"] = "AscendClassStart"
+    tree = Tree.__new__(Tree)
+    tree.build, tree.round, tree.enforce, tree.required_names = build, 0, None, set(wanted)
+    tree.ctx = SimpleNamespace(nodes=nodes, ascendancy_graph=lambda name: (1, links), forbidden_nodes=lambda *a: set(forbidden))
+    return tree
+
+
+def test_a_required_ascendancy_passive_is_held_from_the_start():
+    build = _Ascending()
+    tree = _ascending(build, {"Devotion to the King", "Some Main Tree Passive"})
+    assert tree.allocate_required_ascendancy() == [] and build.added == [[2, 3]] and tree.round == 1
+    assert tree.allocate_required_ascendancy() == [] and build.added == [[2, 3]]  # (held: nothing more)
+    build = _Ascending()  # (none required: the build is left alone)
+    assert _ascending(build, set()).allocate_required_ascendancy() == [] and build.added == []
+    # the passive that grants a required skill is one of them (Tree.require_source)
+    tree = _ascending(build, set())
+    tree.required_ascendancy = {"Devotion to the King"}
+    assert tree.allocate_required_ascendancy() == [] and build.held == {2, 3}
+
+
+def test_a_name_the_main_tree_has_too_is_left_to_it():
+    build = _Ascending()
+    tree = _ascending(build, {"Reduced Spirit"})
+    tree.ctx.nodes[50] = {"name": "Reduced Spirit", "linked": [], "stats": [], "type": "Normal"}
+    assert tree.allocate_required_ascendancy() == [] and build.added == []
+
+
+def test_every_ascendancy_passive_can_be_taken_from_the_start():
+    """Each Notable and each choose-one option of the game's tree, required alone: held with its path, within 8 points, no choose-one bare."""
+    from builder.data import GameData
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.tree import REMOVED_ASCENDANCY_10, UNRAVELLING, Tree
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    ctx, taken = Context(make_payload(BuildRequest(main_skill="Ice Shot"))), 0
+    nodes = ctx.nodes
+    for of, ascendancy in [(c["name"], a["name"]) for c in ctx.data.tree["classes"] for a in c["ascendancies"]]:
+        start, links = ctx.ascendancy_graph(ascendancy)
+        for i in [i for i in links if i != start and (nodes[i].get("type") == "Notable" or nodes[i].get("isMultipleChoiceOption"))]:
+            build, tree = _Ascending(), Tree.__new__(Tree)
+            build.call = lambda method, held=build.held, **_: {
+                "facts": {"ascendClassName": ascendancy, "passives": [{"id": h} for h in held]},
+                "pointBudget": {"ascendancy": 8}, "freeNodes": {"ids": []}}[method]
+            tree.build, tree.ctx, tree.round, tree.enforce, tree.class_name, tree.ascendancy = build, ctx, 0, None, of, ascendancy
+            tree.required_names, tree.required_ascendancy = set(), {ctx.node_as(nodes[i], of, ascendancy).get("name")}
+            left = tree.allocate_required_ascendancy()
+            if left and set(left) <= REMOVED_ASCENDANCY_10 | {UNRAVELLING} and not build.held:
+                continue  # (a 0.5 tree under the 1.0 rules: 1.0 removed it, or it needs Waking Dream, which the round adds)
+            assert left == [] and build.held, (ascendancy, nodes[i].get("name"))
+            assert sum(1 for h in build.held if not nodes[h].get("isMultipleChoiceOption")) <= 8
+            for h in build.held:
+                options = {j for j in nodes[h]["linked"] if nodes[j].get("isMultipleChoiceOption")}
+                assert {start, *build.held} & set(nodes[h]["linked"]) and (not nodes[h].get("isMultipleChoice") or options & build.held)
+            taken += 1
+    assert taken > 200
+
+
+def test_a_required_ascendancy_passive_waits_for_the_round_without_points():
+    build = _Ascending(held={8}, points=2)
+    assert _ascending(build, {"Devotion to the King"}).allocate_required_ascendancy() == ["Devotion to the King"]
+    assert build.held == {8}
+    build = _Ascending(held={8}, points=3)
+    assert _ascending(build, {"Devotion to the King"}).allocate_required_ascendancy() == [] and build.held == {2, 3, 8}
+    build = _Ascending()  # (the way there banned)
+    assert _ascending(build, {"Devotion to the King"}, {2}).allocate_required_ascendancy() == ["Devotion to the King"]
+    assert not build.held
+
+
+def test_a_choose_one_passive_on_the_way_takes_its_best_option():
+    build = _Ascending(worth={5: 0.1, 6: 0.4})
+    assert _ascending(build, {"Beyond the Choice"}).allocate_required_ascendancy() == [] and build.held == {4, 6, 7}
+    build = _Ascending(worth={5: 0.1, 6: 0.4})  # (one asked for by name: no what-if)
+    assert _ascending(build, {"First Pick"}).allocate_required_ascendancy() == [] and build.held == {4, 5} and build.asked == []
+    build = _Ascending(points=1)  # (an option costs no point of its own)
+    assert _ascending(build, {"Second Pick"}).allocate_required_ascendancy() == [] and build.held == {4, 6}
+
+
+def test_both_setups_take_it():
+    import inspect
+
+    from builder.search import inner
+
+    for setup in (inner.Search.setup, inner.Search.setup_seed):
+        src = inspect.getsource(setup)
+        assert src.index("allocate_required(") < src.index("allocate_required_ascendancy(") < src.rindex("self.resolve()")

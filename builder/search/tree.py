@@ -448,6 +448,66 @@ class Tree:
         # Their paths stay too: removing a branch that cuts a required node off is never proposed
         return missing
 
+    def allocate_required_ascendancy(self) -> list[str]:
+        """(MISSING11, U193: an UNDERCOUNT of what the search finds) The required passives on the ascendancy (asked for, or the
+        source of a required skill), each with its shortest path, at the start of a line. Before, the ascendancy round took
+        them: a line's pass runs it after its gear step, so a line whose gear took all its time didn't hold them, no shortfall
+        said so, and the lines were compared, and their supports and items chosen, without them (POE2T38692: Devotion to the
+        King, whose Queen's Procession was 71% of the finished build's damage, came in at the finish). The other points stay
+        for the round, which re-chooses all but these. A choose-one passive on the way takes its best option by a what-if.
+        Returns the names on this ascendancy that didn't fit the points left (the round trades others for them)."""
+        if not self.required_names and not self.required_ascendancy:
+            return []
+        build, nodes = self.build, self.ctx.nodes
+        seen = getattr(self.ctx, "node_as", None) or (lambda node, *_: node)
+        # (a name the main tree has too was taken there, allocate_required; the round alone reads it for the ascendancy)
+        main = {n.get("name") for n in (seen(n, self.class_name, self.ascendancy) for n in nodes.values() if not n.get("ascendancy"))}
+        wanted = (set(self.required_names) - main) | set(self.required_ascendancy)
+        if not any(n.get("ascendancy") and seen(n, self.class_name, self.ascendancy).get("name") in wanted for n in nodes.values()):
+            return []
+        facts = build.call("facts", fields=[])
+        start, adjacency = self.ctx.ascendancy_graph(facts.get("ascendClassName"))
+        if start is None:
+            return []
+        adjacency = relinked_10(adjacency, nodes)
+        name = {i: seen(nodes[i], self.class_name, self.ascendancy).get("name") for i in adjacency}
+        held = {p["id"] for p in facts["passives"] if p["id"] in adjacency}
+        missing = {i for i in adjacency if name[i] in wanted and i not in held}
+        if not missing:
+            return []
+        options = {i: [j for j in adjacency[i] if nodes[j].get("isMultipleChoiceOption")]
+                   for i in adjacency if nodes[i].get("isMultipleChoice")}
+        core = {i: [j for j in adjacency[i] if not nodes[j].get("isMultipleChoiceOption")]
+                for i in adjacency if not nodes[i].get("isMultipleChoiceOption")}
+        barred = (self.forbidden & set(adjacency)) | removed_10(adjacency, nodes)
+        core, options, targets = ascendancy_choices(core, options, missing, barred)
+        free, points, left = self.free_nodes(core)[0], self.ascendancy_points(), []
+        ways = {i: self.path_from(start, i, core) if i in core else [] for i in targets}
+        for target in sorted(targets, key=lambda i: (len(ways[i]), i)):
+            path = [i for i in ways[target] if i not in held]
+            picking = [i for i in dict.fromkeys([*path, target]) if options.get(i) and not held & set(options[i])]
+            if target in held and not picking:
+                continue  # (on an earlier one's path)
+            paid = sum(1 for i in held | set(path)
+                       if i != start and i not in free and not nodes[i].get("isMultipleChoiceOption"))
+            if (not path and target not in held) or paid > points or needs_waking_10(held | set(path), nodes):
+                left.append(name[target])
+                continue
+            picks: list[int] = []
+            for parent in picking:
+                choices = options[parent]
+                if len(choices) > 1:
+                    scored = build.node_deltas([{"add": [*path, *picks, o], "remove": []} for o in choices])
+                    choices = [max(zip((s for s, _ in scored), choices), key=lambda x: x[0])[1]]
+                picks.append(choices[0])
+            order = self.bfs_order(start, held | set(path) | set(picks) | {start}, adjacency)
+            build.allocate(add=[i for i in order if i not in held])
+            held |= set(path) | set(picks)
+            self.round += 1
+            if self.enforce is not None and self.restricting({i: [] for i in (*path, *picks)}):
+                self.enforce()  # (a required "Can only use a Normal Body Armour": the gear obeys it from the start)
+        return left
+
     def ensure_required(self) -> bool:
         """Put back a required main-tree passive the build no longer has (with its path). The search's deficits don't
         list required passives (only the delivered build's checks do), so one lost on the way went unseen: gate 4's
