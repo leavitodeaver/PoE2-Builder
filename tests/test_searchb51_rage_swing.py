@@ -68,6 +68,36 @@ def test_a_smooth_swing_across_a_whole_rage_is_no_edge():
     assert written[-1] == pytest.approx(20.0, abs=0.001) and not hasattr(stub, "rage_edge")
 
 
+def test_the_users_build_rests_on_the_rounded_steps_lower_side(monkeypatch):
+    """(POE2T38614) Its readings: PoB's rounding lifts the damage 0.9% from 15.5 Rage up, and the charms lag a settle behind."""
+    def build():
+        held = [15.70]
+
+        def read(rage):  # (Full DPS at the Rage held and the settle before's; the Rage its fight gives)
+            full = (285_305.0 if rage >= 15.5 else 282_760.0) - (815.0 if held[0] >= 15.5 > rage else 0.0)
+            held[0] = rage
+            return 15.5514 - (full - 281_895.0) * 5.124e-5
+        stub = _Stub()
+        stub.active[VAR] = {"value": 15.70}
+        return stub, read
+
+    stub, read = build()
+    written = settles(stub, read, rounds=14)
+    assert len(set(written[8:])) == 1 and 15.45 < written[-1] < 15.5
+    assert "rounded damage by a step" in stub.active[VAR]["evidence"]
+    assert settles(stub, lambda r: 21.0, rounds=2) == [21.0, 21.0]  # (another build: read afresh)
+    monkeypatch.setattr(conditions, "RAGE_SWING", False)
+    assert len(set(settles(*build(), rounds=14)[8:])) > 1
+
+
+@pytest.mark.parametrize("gain", [-0.3, -1.0, -3.0, -4.5])
+@pytest.mark.parametrize("meet", [15.3, 15.99, 22.4])
+def test_any_pull_comes_to_rest(gain, meet):
+    """(as strong a pull as RAGE_SWING_MOST lets a step use, and a little more; THE USER's build pulls about once)"""
+    written = settles(_Stub(), lambda r: min(30.0, max(0.0, meet + gain * (r - meet))), rounds=30)
+    assert len(set(written[-5:])) == 1 and written[-1] == pytest.approx(meet, abs=0.09)
+
+
 def test_a_rage_that_settles_by_itself_is_untouched(monkeypatch):
     for read in (lambda r: 20.0, lambda r: 10.0 + 0.6 * r, lambda r: 22.0 - 0.2 * r):
         monkeypatch.setattr(conditions, "RAGE_SWING", True)

@@ -5531,13 +5531,24 @@ RAGE_EDGE_TOL = 0.01
 # smooth reading closes in, a step line's jumps back to one of its two values, so RAGE_SWING_FLIPS readings of two values, none
 # at rest, are the RAGE EDGE above and its lower state is held (before, a smooth swing that crossed a whole Rage was held at
 # its lower side too: an UNDERCOUNT of up to half a Rage). POE2_RAGE_SWING=0: as before.
+# THE ROUNDED STEP (POE2T38614, the same build with the step above alone: 281,950 to 285,306 Full DPS for ever, its Rage within
+# 15.48 to 15.51): PoB rounds the damage base to whole numbers where types convert (CalcOffence 83, calcConvertedDamage), so a
+# weapon's "Adds 1 to 2 Chaos Damage per Rage" at 15.49 Rage counts 15 and at 15.51 counts 16, 0.9% of this build's damage, and
+# the agreeing point sits ON that step: just under it the fight is long enough for more Rage, just over it too short for as
+# much. So a step is kept between the nearest Rages tried on either side (halving where it would leave them), and once the last
+# three settles fell on either side in turn and the reading jumps by RAGE_SWING_JUMP times what is left between the two, the
+# lower side is held (no overcount; the average has no such step in the game, where Rage is whole at every moment: about half
+# the step too low). Other numbers that lag a settle behind (charm uses) make a third value there, so RAGE_SWING_FLIPS alone
+# doesn't see it.
 RAGE_SWING = os.environ.get("POE2_RAGE_SWING", "1") != "0"
 RAGE_SWING_FROM, RAGE_SWING_MOST, RAGE_SWING_REST, RAGE_SWING_FLIPS = 0.25, 4.0, 0.001, 4
+RAGE_SWING_JUMP, RAGE_SWING_KEPT = 6.0, 6  # (steeper than any gain RAGE_SWING_MOST lets a step use; settles remembered)
 
 
 def rage_two_states(samples: list[tuple]) -> tuple[float, float] | None:
     """(RAGE_SWING's note) (lower, upper) where the last RAGE_SWING_FLIPS samples (Rage PoB held, reading, written, gain) read
     one of two values within RAGE_EDGE_BAND, none at rest and the last no closer after a step; else None."""
+    samples = samples[-RAGE_SWING_FLIPS:]
     if len(samples) < RAGE_SWING_FLIPS or all(s[2] == s[1] for s in samples[:-1]):
         return None
     reads = [s[1] for s in samples]
@@ -5550,8 +5561,26 @@ def rage_two_states(samples: list[tuple]) -> tuple[float, float] | None:
     return lo, hi
 
 
+def rage_between(tried: list[tuple[float, float]], given: float) -> tuple[float, bool]:
+    """(RAGE_SWING's note, THE ROUNDED STEP) (the Rage to try next, whether it is a step's lower side to hold): `given` kept
+    between the nearest Rages of `tried` (Rage PoB held, its reading) that read more (below the agreeing point) and less."""
+    under = max((t for t in tried if t[1] > t[0]), default=None)
+    over = min((t for t in tried if t[1] < t[0]), default=None)
+    if under is None or over is None or not under[0] < over[0] or abs(tried[-1][1] - tried[-1][0]) > RAGE_EDGE_BAND:
+        return given, False  # (one side only, or the build moved on)
+    left = over[0] - under[0]
+    sides = [t[1] > t[0] for t in tried[-3:]]
+    if (len(sides) == 3 and sides[0] != sides[1] != sides[2]
+            and RAGE_EDGE_BAND >= max(abs(t[1] - t[0]) for t in (under, over)) >= RAGE_SWING_JUMP * left):
+        return under[0], True
+    return (given if under[0] < given < over[0] else (under[0] + over[0]) / 2), False
+
+
 def rage_edge_note(raw: float, lo: float, hi: float, basis: str) -> str:
     """multiplierRage's basis with the edge hold said (RAGE_EDGE's note)."""
+    if math.floor(hi) <= lo:  # (SEARCHB51, THE ROUNDED STEP: no whole Rage between the two)
+        return (f"{basis}; HELD at {lo:.2f}: a hair more Rage lifts PoB's rounded damage by a step, which shortens the fight "
+                f"below what gives that Rage: the step's lower side held, no overcount (this settle read {raw:.2f})")
     return (f"{basis}; HELD at {lo:.2f}: the settles flipped {lo:.2f} <-> {hi:.2f} across {math.floor(hi):g} Rage, where "
             f"PoB's 'per N Rage' lines step (the Rage held moves with what they give): the lower state held, no "
             f"overcount (this settle read {raw:.2f}; the other reading {hi:.2f}, the edge's upper side, UNVERIFIED share)")
@@ -22537,9 +22566,9 @@ class Conditions:
 
     def _rage_swing(self, found: dict, raw: float, basis: str, r_in: float | None) -> dict:
         """(SEARCHB51: RAGE_SWING's note) `found` with multiplierRage stepped to where the Rage and the fight's length agree,
-        once the settles swing around that point; the lower state of a flip across a whole-Rage edge. `raw`: this settle's
-        reading, made with `r_in` in PoB. The record: the last RAGE_SWING_FLIPS of (the Rage PoB held, the reading, what was
-        written, the gain (None: no swing yet))."""
+        once the settles swing around that point; the lower state of a flip across a step. `raw`: this settle's reading, made
+        with `r_in` in PoB. The record: the last RAGE_SWING_KEPT of (the Rage PoB held, the reading, what was written, the gain
+        (None: no swing yet))."""
         samples = self.__dict__.get("rage_swing") or []
         if r_in is None or not samples or abs(samples[-1][2] - r_in) >= 1e-9:
             samples = []  # (PoB no longer holds what the last settle wrote)
@@ -22552,8 +22581,14 @@ class Conditions:
                     gain = min(max(read, -RAGE_SWING_MOST), 0.0)
             if gain is not None:
                 given = r_in if abs(raw - r_in) <= RAGE_SWING_REST else r_in + (raw - r_in) / (1.0 - gain)
-        self.rage_swing = [*samples, (r_in, raw, given, gain)][-RAGE_SWING_FLIPS:]
-        if (edge := rage_two_states(self.rage_swing)) is not None:
+        edge = None
+        if gain is not None and given != r_in:
+            tried = [s[:2] for s in samples if s[0] is not None] + [(r_in, raw)]
+            given, step = rage_between(tried, given)
+            edge = (given, max(r for _, r in tried[-3:])) if step else None
+        # (at rest the record starts afresh: what an earlier build read on either side says nothing of the next one)
+        self.rage_swing = [*(samples if given != r_in else ()), (r_in, raw, given, gain)][-RAGE_SWING_KEPT:]
+        if edge is not None or (edge := rage_two_states(self.rage_swing)) is not None:
             self.__dict__.pop("rage_swing", None)
             self.rage_edge, given = edge, edge[0]
             held = rage_edge_note(raw, *edge, basis)
