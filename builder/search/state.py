@@ -14,6 +14,7 @@ from typing import Any
 
 from builder import clock
 from builder.pob.engine import PobError
+from builder.search import squire  # (SQUIRE2: his items as PoB should read them)
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
 from builder.search.objective import (CLEAR_FIELDS, COST_CAP_DRAIN, COST_CAP_GAP, COST_CAP_PAID, MAIN_HIT_INCOME, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
@@ -620,7 +621,7 @@ class Build:
                 result = self._skip_unloadable(method, kwargs, error)
         if method == "loadXml" and getattr(self, "squire_gear", None):  # (ITEMS22: the bridge's load cleared them)
             for slot, option in sorted(self.squire_gear.items()):
-                self._dispatch("setSquireGear", {"slot": slot, "raw": option.raw, "fields": []})
+                self._dispatch("setSquireGear", {"slot": slot, "raw": squire.his_item(option.raw), "fields": []})
         if method in ("loadXml", "resetConfig") and getattr(self, "coins", None):  # (ITEMS24: they reset customMods)
             from builder.search import coins
 
@@ -1497,11 +1498,12 @@ class Build:
 
     def squire_gear_deltas(self, slot: str, raws: list[str]) -> list[tuple[float, dict]]:
         """(ITEMS22) What-if items for the Squire's own `slot` (bridge.squireGearDeltas)."""
-        return self._deltas("squireGearDeltas", [{"slot": slot, "raw": raw} for raw in raws])
+        return self._deltas("squireGearDeltas", [{"slot": slot, "raw": squire.his_item(raw)} for raw in raws])
 
     def set_squire_gear(self, slot: str, option: ItemOption | None) -> float:
         """(ITEMS22) Commit the Squire's own item in `slot` (None takes it off; bridge.setSquireGear)."""
-        result = self.call("setSquireGear", slot=slot, raw=option.raw if option else None, fields=self.objective.fields)
+        result = self.call("setSquireGear", slot=slot, raw=squire.his_item(option.raw) if option else None,
+                           fields=self.objective.fields)
         if option is None:
             self.squire_gear.pop(slot, None)
         else:

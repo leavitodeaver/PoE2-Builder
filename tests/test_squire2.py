@@ -266,3 +266,24 @@ def test_your_banners_stand_for_your_minions_too():
     assert lua.count("bridge.installMinionBanners()") == 2  # (written, and called at start-up)
     assert 'modLib.createMod("Condition:BannerPlanted", "FLAG", true' in lua
     assert "bridge.modFlagBits(mod.modFlags)" in lua
+
+
+# ---- Step 3: each Banner grants Inspiring Leader's resistances (U146)
+
+def test_every_banner_line_rides_on_the_banners_own_aura():
+    lua = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    block = lua.split("function bridge.installMinionBanners()", 1)[1].split("\nend\n", 1)[0]
+    for stat in ("base_skill_buff_banner_attack_speed_+%_to_apply", models.DREAD_MAX_RES_STAT, models.DREAD_AILMENT_STAT):
+        assert stat in block, stat
+    source = (ROOT / "builder" / "search" / "assumptions.py").read_text(encoding="utf-8")
+    assert "br_scale" not in source  # (PoB scales each Banner's resistances itself: never twice)
+    (mod,), _ = models.banner_res_model(["Banners also grant +25% to all Elemental Resistances for affected targets"], True)
+    assert mod["line"] == "Banners also grant +25% to all Elemental Resistances" and mod["scale"] == 1
+
+
+def test_his_iron_grip_and_iron_will_are_the_right_way_round():
+    raw = "Rarity: RARE\nGale Grasp\nOrnate Gauntlets\nIron Will\n+20 to maximum Life"
+    fixed = squire.his_item(raw).split("\n")
+    assert "1% increased Spell Damage per 2 Strength" in fixed and "Iron Will" not in fixed and fixed[-1] == "+20 to maximum Life"
+    assert "1% increased Projectile Attack Damage per 2 Strength" in squire.his_item("Iron Grip")
+    assert squire.his_item(None) is None and squire.his_item(squire.his_item(raw)) == squire.his_item(raw)

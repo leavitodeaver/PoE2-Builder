@@ -294,6 +294,22 @@ def with_uses(build, rows: list[dict]) -> list[dict]:
             if r.get("index") in held else r for r in rows]
 
 
+def his_item(raw: str | None) -> str | None:
+    """(U148) An item of his as Path of Building should read it: the lines PoB parses wrongly replaced by the ledger's right
+    ones, as on your own items (COV83: Iron Grip is Projectile Attack damage and Iron Will Spell damage per 2 Strength;
+    PoB has them the other way round). A stand-in that needs the tool's own conditions (Ledger...) is left as it was."""
+    from builder import ledger
+
+    if not raw:
+        return raw
+    out = []
+    for text in raw.split("\n"):
+        got = ledger.wrong(text.strip())
+        new = got[1] if got else None
+        out.append(new if new and "Ledger" not in new else text)
+    return "\n".join(out)
+
+
 def his_lines(build) -> list[str]:
     """The lines on the Squire's own items (Build.squire_gear), [] without any."""
     out = []
