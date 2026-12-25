@@ -1644,7 +1644,7 @@ def _rules_with_the_pair():
 
 
 def test_u208_a_skill_that_a_required_passive_grants_is_tried_as_the_central_skill(monkeypatch):
-    """POE2T38743: 25 of 740 setups screened, none the swarm's; the build went to Ravenous Swarm and did 0 DPS with what was asked for."""
+    """POE2T38743: 25 of 740 setups screened, none the swarm's; the build went to Ravenous Swarm and did 23 DPS with what was asked for."""
     from builder.search import run as run_module
 
     _rules_with_the_pair()

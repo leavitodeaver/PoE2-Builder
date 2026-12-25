@@ -1124,7 +1124,7 @@ def granted_by_request(ctx: Context) -> dict[str, str]:
     for the skills that a passive or a unique the REQUEST requires grants. Who asks for Devotion to the King asks for Queen's
     Procession, but only a skill required by its own name was sure to be tried as the central skill (MAINRULE3). On the gloom swarm's request
     the screen reached 25 of 740 setups, the swarm's not among them, and the build went to Ravenous Swarm, beside which the swarm isn't
-    worth sprinting for: 0 DPS from what was asked for (POE2T38743)."""
+    worth sprinting for: 23 DPS from what was asked for (POE2T38743)."""
     asked = {("passive", n) for n in ctx.compiled.request.require.passives} | {("unique", n) for n in ctx.named_uniques}
     return {name: next(s for k, s, _ in ctx.granted_by[name] if (k, s) in asked)
             for name in granted_candidates(ctx) if any((k, s) in asked for k, s, _ in ctx.granted_by[name])} if asked else {}
