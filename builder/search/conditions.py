@@ -5518,6 +5518,36 @@ RAGE_REGEN_SHARE_KEY = "_rage_regen_share"
 RAGE_VAR = "multiplierRage"
 RAGE_EDGE_BAND = 0.5  # (a flip within half a Rage of the edge; 5f4e2f03ca's spans 0.05)
 RAGE_EDGE_TOL = 0.01
+# (SEARCHB51; the manager 25 Dec: THE USER's build read 302,115 and 304,396 in turn, settle after settle, since TRAIN193) THE
+# RAGE SWING. Where Rage climbs for most of the fight (_rage_ramp), its average grows with the fight's length, and the fight's
+# length falls with the damage the Rage gives: more Rage, more damage, a shorter fight, less Rage. Each settle reads the Rage
+# from the fight of the settle before, so with strong "per Rage" lines the reading jumps past the point where the two agree by
+# as much as it was off (here 15.37 <-> 15.55 Rage: a gain of about -1), and never comes to rest. (It began with 5e5568835,
+# which rightly reads a weapon's "Grants 2 Rage on Hit"; this build's Rage climbs 1.28 a second to 30 in a 51 s fight.) The
+# point between IS a fixed point here (a smooth reading, unlike the edge above), so once a settle takes back at least
+# RAGE_SWING_FROM of the last one's move, Conditions._rage_swing steps to where the last two readings say they meet (between
+# what PoB holds and the new reading, never outside them), and rests once a reading is within RAGE_SWING_REST of what PoB
+# holds. A Rage that settles by itself is untouched. A flip across a whole-Rage edge looks the same until a step is tried: a
+# smooth reading closes in, a step line's jumps back to one of its two values, so RAGE_SWING_FLIPS readings of two values, none
+# at rest, are the RAGE EDGE above and its lower state is held (before, a smooth swing that crossed a whole Rage was held at
+# its lower side too: an UNDERCOUNT of up to half a Rage). POE2_RAGE_SWING=0: as before.
+RAGE_SWING = os.environ.get("POE2_RAGE_SWING", "1") != "0"
+RAGE_SWING_FROM, RAGE_SWING_MOST, RAGE_SWING_REST, RAGE_SWING_FLIPS = 0.25, 4.0, 0.001, 4
+
+
+def rage_two_states(samples: list[tuple]) -> tuple[float, float] | None:
+    """(RAGE_SWING's note) (lower, upper) where the last RAGE_SWING_FLIPS samples (Rage PoB held, reading, written, gain) read
+    one of two values within RAGE_EDGE_BAND, none at rest and the last no closer after a step; else None."""
+    if len(samples) < RAGE_SWING_FLIPS or all(s[2] == s[1] for s in samples[:-1]):
+        return None
+    reads = [s[1] for s in samples]
+    lo, hi = min(reads), max(reads)
+    gap = hi - lo
+    if (not RAGE_SWING_REST < gap <= RAGE_EDGE_BAND or any(min(r - lo, hi - r) > gap / 10 for r in reads)
+            or any(s[0] is not None and abs(s[1] - s[0]) <= RAGE_SWING_REST for s in samples)
+            or abs(samples[-1][1] - samples[-1][0]) <= gap / 4):
+        return None
+    return lo, hi
 
 
 def rage_edge_note(raw: float, lo: float, hi: float, basis: str) -> str:
@@ -22473,6 +22503,7 @@ class Conditions:
         if not RAGE_EDGE or RAGE_VAR not in found or isinstance(found[RAGE_VAR][0], bool):
             self.__dict__.pop("rage_edge", None)
             self.__dict__.pop("rage_edge_last", None)
+            self.__dict__.pop("rage_swing", None)
             return found
         raw, basis = float(found[RAGE_VAR][0]), found[RAGE_VAR][1]
         have = (self.active.get(RAGE_VAR) or {}).get("value")
@@ -22488,6 +22519,8 @@ class Conditions:
                     self.build.rage_held = (lo, held)
                 return found
             self.__dict__.pop("rage_edge", None)  # (the reading left the band: the build changed; read it afresh)
+        if RAGE_SWING and RAGE_AVERAGE:
+            return Conditions._rage_swing(self, found, raw, basis, r_in)
         last = self.__dict__.get("rage_edge_last")
         self.rage_edge_last = (r_in, raw)
         if (r_in is not None and last is not None and last[0] is not None
@@ -22501,6 +22534,37 @@ class Conditions:
             if getattr(self.build, "rage_held", None) is not None:
                 self.build.rage_held = (lo, held)
         return found
+
+    def _rage_swing(self, found: dict, raw: float, basis: str, r_in: float | None) -> dict:
+        """(SEARCHB51: RAGE_SWING's note) `found` with multiplierRage stepped to where the Rage and the fight's length agree,
+        once the settles swing around that point; the lower state of a flip across a whole-Rage edge. `raw`: this settle's
+        reading, made with `r_in` in PoB. The record: the last RAGE_SWING_FLIPS of (the Rage PoB held, the reading, what was
+        written, the gain (None: no swing yet))."""
+        samples = self.__dict__.get("rage_swing") or []
+        if r_in is None or not samples or abs(samples[-1][2] - r_in) >= 1e-9:
+            samples = []  # (PoB no longer holds what the last settle wrote)
+        given, gain = raw, None
+        if samples and samples[-1][0] is not None:
+            held_in, read_then, _, gain = samples[-1]
+            if abs(r_in - held_in) > RAGE_SWING_REST:
+                read = (raw - read_then) / (r_in - held_in)
+                if gain is not None or read <= -RAGE_SWING_FROM:
+                    gain = min(max(read, -RAGE_SWING_MOST), 0.0)
+            if gain is not None:
+                given = r_in if abs(raw - r_in) <= RAGE_SWING_REST else r_in + (raw - r_in) / (1.0 - gain)
+        self.rage_swing = [*samples, (r_in, raw, given, gain)][-RAGE_SWING_FLIPS:]
+        if (edge := rage_two_states(self.rage_swing)) is not None:
+            self.__dict__.pop("rage_swing", None)
+            self.rage_edge, given = edge, edge[0]
+            held = rage_edge_note(raw, *edge, basis)
+        elif given == raw:
+            return found
+        else:
+            held = (f"{basis}; {given:.2f} is where your Rage and the fight's length agree (more damage, a shorter fight, less "
+                    f"time for Rage to climb): this settle read {raw:.2f} from the last one's fight")
+        if getattr(self.build, "rage_held", None) is not None:
+            self.build.rage_held = (given, held)
+        return {**found, RAGE_VAR: (given, held)}
 
     def resolve(self) -> bool:
         """Match the config to the evidence. Returns True if anything changed."""

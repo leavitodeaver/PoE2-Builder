@@ -27,7 +27,8 @@ def _settle(stub, f, rounds=8):
 def test_a_flip_across_forty_rage_converges_at_the_lower_state():
     flip = lambda r: 39.96 if r >= 40 else 40.01  # (5f4e2f03ca: 40.01 <-> 39.96, every settle)
     written, found = _settle(_Stub(), flip)
-    assert written[2:] == [39.96] * (len(written) - 2)  # two settles see the flip, the third holds it
+    # two settles see the flip, the third tries the point between, the fourth holds the lower (SEARCHB51: RAGE_SWING's note)
+    assert written[3:] == [39.96] * (len(written) - 3)
     assert written[-1] == written[-2]  # two settles in a row agree: settled
     assert "HELD at 39.96" in found[conditions.RAGE_VAR][1] and "40.01" in found[conditions.RAGE_VAR][1]
 
