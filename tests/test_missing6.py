@@ -1926,6 +1926,17 @@ def test_a_wider_spread_a_quicker_one_and_a_likelier_ignite_are_never_slower():
     assert 1 < m6.burn_reach(4.0, 1.5) < m6.burn_reach(4.0, 2.0) < m6.burn_reach(4.0, 8.0) == 8
 
 
+def test_fan_the_flames_burns_a_cone_behind_the_target():
+    cones, near = m6._cones(4.0), m6._layouts(4.0)
+    held = [len(c) for one in cones for c in one]
+    assert all(set(c) <= set(a) for one, all_ in zip(cones, near) for c, a in zip(one, all_))
+    assert 0 < sum(held) / len(held) < 7 / 2  # (well under half of the seven others)
+    nobody = tuple(() for _ in range(8))
+    fan = (10.0, 100.0, (), 1.0, 3.5)
+    alone = m6._one_fight(TOGETHER, 1.0, 1.0, 1, 4.0, (), (), True, (), fan, nobody)
+    assert alone == pytest.approx(m6._one_fight(TOGETHER, 1.0, 1.0, 1, 4.0, (), (), True, ()))  # (none behind: as without it)
+
+
 def test_a_fight_too_long_to_play_out_is_never_read_as_short():
     slow = m6.pack_seconds(WEAK, 4.0, 1.0, 1.0, 5.0, (), (), (), (0.5, 1.0, ((8.0, 0.5),), 1.0, 0.0))
     assert slow > 14 * WEAK / (1.0 + 7 * 0.5)  # (no quicker than every monster burning all the time)

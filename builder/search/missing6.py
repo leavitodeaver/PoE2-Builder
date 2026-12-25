@@ -30,9 +30,8 @@ SPAN_CAP = 0.95  # the most of the pack a spread may count as reached (the score
 EVENTS = 400
 
 
-@functools.lru_cache(maxsize=4)
-def _layouts(radius: float) -> tuple:
-    """LAYOUTS packs: each monster's neighbours as (distance, index), nearest first; positions even over the circle."""
+def _spots(radius: float) -> list[list[tuple[float, float]]]:
+    """LAYOUTS packs' positions, even over the circle."""
     out = []
     for seed in range(LAYOUTS):
         rnd = random.Random(1000 + seed)
@@ -40,8 +39,31 @@ def _layouts(radius: float) -> tuple:
         for _ in PACK_LIVES:
             r, a = radius * math.sqrt(rnd.random()), 2 * math.pi * rnd.random()
             spots.append((r * math.cos(a), r * math.sin(a)))
-        out.append(tuple(tuple(sorted((math.dist(p, q), j) for j, q in enumerate(spots) if j != i))
-                         for i, p in enumerate(spots)))
+        out.append(spots)
+    return out
+
+
+@functools.lru_cache(maxsize=4)
+def _layouts(radius: float) -> tuple:
+    """LAYOUTS packs: each monster's neighbours as (distance, index), nearest first."""
+    return tuple(tuple(tuple(sorted((math.dist(p, q), j) for j, q in enumerate(spots) if j != i)) for i, p in enumerate(spots))
+                 for spots in _spots(radius))
+
+
+FAN_ANGLE = 90.0  # (LOW: the game's files give Fan the Flames' cone no angle)
+
+
+@functools.lru_cache(maxsize=4)
+def _cones(radius: float) -> tuple:
+    """_layouts with only the neighbours in a cone behind each monster, as you see it from the pack's edge."""
+    you, out = (-radius, 0.0), []
+    for spots, near in zip(_spots(radius), _layouts(radius)):
+        rows = []
+        for i, p in enumerate(spots):
+            away = math.atan2(p[1] - you[1], p[0] - you[0])
+            rows.append(tuple((metres, j) for metres, j in near[i] if abs(math.remainder(
+                math.atan2(spots[j][1] - p[1], spots[j][0] - p[0]) - away, 2 * math.pi)) <= math.radians(FAN_ANGLE / 2)))
+        out.append(tuple(rows))
     return tuple(out)
 
 
@@ -53,7 +75,7 @@ def uses_to_shock(monsters: int, chance: float) -> float:
 
 
 def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: float, spread: tuple, boil: tuple,
-               again: bool = True, rift: tuple = (), fire: tuple = ()) -> float:
+               again: bool = True, rift: tuple = (), fire: tuple = (), behind: tuple | None = None) -> float:
     """Seconds one pack takes. `spread` (Contagion): (its DPS, s it lasts, radius m, more a spread, the most, s its cast
     takes, the main's own Chaos debuff's DPS and s, the main's Poison DPS and s, enemies a Poison spreads to); () without.
     `boil` (Blood Boil): (s between boils, more damage on a carrier, corrupted blood a boil as a share of the slain's Life,
@@ -61,8 +83,8 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
     anew each time no monster carries one, not only on the pack's first. `rift` (Shocking Rift, once a pack): (the main's chance
     to Shock a hit, s between pulses, each pulse's damage, radius m, the main's damage while the Shock it ate is gone, s of
     that); () without. `fire` (an Ignite that spreads): (its DPS on a monster, s it lasts, ((radius m, s a monster must stay in
-    it), ...), the main's chance to Ignite with a hit, m around a burning monster its next hit throws the Ignite); () without. A
-    monster you are hitting burns inside `damage` already, so `fire` burns the others."""
+    it), ...), the main's chance to Ignite with a hit, m behind a burning monster its next hit throws the Ignite); () without. A
+    monster you are hitting burns inside `damage` already, so `fire` burns the others. `behind`: _cones' row for `near`."""
     full = [life * x for x in PACK_LIVES]
     left, n = list(full), len(full)
     alive = set(range(n))
@@ -76,7 +98,7 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
     throw = (1.0 / uses if damage <= 0 else math.inf) if dps > 0 else math.inf
     pulse, first, thrown = (gap / 2 if gap > 0 else math.inf), -1, False
     glow, burn, hops, light, fan = fire or (0.0, 0.0, (), 0.0, 0.0)
-    lit, due, strikes = [-math.inf] * n, [], []  # when each one's Ignite began; (when, from, begun, radius); (when, who)
+    lit, due, strikes = [-math.inf] * n, [], []  # when each one's Ignite began; (when, from, begun, m, a throw?); (when, who)
     renew = max(1.0 / (uses * light), burn / 2) if light > 0 else math.inf
 
     def burns(i: int, begun: float, when: float) -> None:
@@ -86,9 +108,9 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
             return
         lit[i] = begun
         for metres, stay in hops:
-            heapq.heappush(due, (when + stay, i, begun, metres))
+            heapq.heappush(due, (when + stay, i, begun, metres, False))
         if fan > 0 and i in batch:
-            heapq.heappush(due, (when + 1.0 / uses, i, begun, fan))
+            heapq.heappush(due, (when + 1.0 / uses, i, begun, fan, True))
 
     def weak(i: int) -> tuple:  # the weakest monster; with Contagion, of those the one with the most monsters in its reach
         return (round(left[i] / life, 3), -sum(1 for metres, j in near[i] if metres <= reach and j in alive), i)
@@ -112,7 +134,7 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
                     if hit is not None:
                         heapq.heappush(strikes, (start + (hit - 1) / uses, i))
                     if fan > 0 and lit[i] + burn > start:  # (it burns already: your first hit throws that Ignite on)
-                        heapq.heappush(due, (start, i, lit[i], fan))
+                        heapq.heappush(due, (start, i, lit[i], fan, True))
         rate = []
         for i in range(n):
             if i not in alive:
@@ -164,9 +186,9 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
                 burns(i, when, when)
                 heapq.heappush(strikes, (when + renew, i))
         while due and due[0][0] <= t + 1e-9:
-            when, i, begun, metres = heapq.heappop(due)
+            when, i, begun, metres, throw_on = heapq.heappop(due)
             if i in alive and begun + burn > when:
-                for gone, j in near[i]:
+                for gone, j in (behind or near)[i] if throw_on else near[i]:
                     if gone > metres:
                         break
                     if j in alive:
@@ -239,10 +261,10 @@ def _pack_seconds(life: float, radius: float, damage: float, targets: float, use
 
     def mean(with_it: tuple, again: bool) -> float:
         total = 0.0
-        for near in _layouts(radius):
-            total += (1 - part) * _one_fight(near, life, damage, max(low, 1), uses, with_it, boil, again, rift, fire)
+        for near, behind in zip(_layouts(radius), _cones(radius)):
+            total += (1 - part) * _one_fight(near, life, damage, max(low, 1), uses, with_it, boil, again, rift, fire, behind)
             if part > 1e-6:
-                total += part * _one_fight(near, life, damage, low + 1, uses, with_it, boil, again, rift, fire)
+                total += part * _one_fight(near, life, damage, low + 1, uses, with_it, boil, again, rift, fire, behind)
         return total / LAYOUTS
 
     if not spread or damage <= 0:
@@ -407,18 +429,22 @@ def rift_facts(build: Any, main: Any) -> dict | None:
 # KeywordPopups AilmentSpread (27643583): "Spreading an ailment inflicts a new, matching ailment on another target, from the same
 # source. The new ailment can potentially spread further, but never back to the same target twice." No Flammability roll on a copy
 # (0.4.0 notes line 767); every 0.5 s since 1.0.0 (line 557). Who carries it (checked 24 Dec: every stat id with prolif or spread
-# in 27643583's Stats, through Mods, PassiveSkills and GrantedEffectStatSets, and their texts in the csd files; poe2db not read):
+# in 27643583's Stats, through Mods, PassiveSkills and GrantedEffectStatSets, and their texts in the csd files; poe2db's Ignite,
+# Wildfire, Fan The Flames II, Phantasmal Arrow and Hex Bloom pages, 24 Dec: the same numbers, and two more, below):
 #   Wildfire (support_ignite_proliferation_radius 15): the supported skill's Ignites, 1.5 m;
 #   "Ignites you inflict spread to other Enemies that stay within 1.5 metres for 0.5 seconds": Cracklecreep, Loreweave, The
-#     Searing Touch, From the Ashes, a trap tool's implicit (its own Ignites); a bow's "inflicted with this Weapon", 2 m;
+#     Searing Touch, From the Ashes, a trap tool's implicit (its own Ignites); The Flame of Hope, a bow: "inflicted with this
+#     Weapon", 2 m;
 #   Phantasmal Arrow's explosion (active_skill_ignite_proliferation_radius 18), 1.8 m;
 #   Fan the Flames II (triggered_fan_the_flames_spread_ignite_to_hit_enemies): your next hit on a burning enemy throws its Ignite on
-#     everything within 3.5 m, at once.
-# Not read here, on the list as open: Flamewalker's trail (it spreads the trail's own Ignites, 2 m) and a side skill's Ignites. Hex
-# Bloom moves Curses, not Ignites. On a map request the item lines were read before by PARSE17's models.ignite_spread_model, with
+#     what stands within 3.5 m "in a cone behind the target" (ActiveSkills), at once; FAN_ANGLE of it (LOW).
+# Not read here, on the list as open: Flamewalker's trail (it spreads the trail's own Ignites, 2 m), Concussive Trap (its projectiles
+# spread the Ignite as Ignited Ground, 1.5 m, 4 s), Solerai's Spite (its orb carries the Ignite it Consumed, 3 m; MISSING8) and a side
+# skill's Ignites. Hex Bloom moves Curses, not Ignites. On a map request the item lines were read before by PARSE17's models.ignite_spread_model, with
 # every monster of the pack taken as within the radius (an OVERCOUNT: at the clear score's own spacing 1.5 m reaches 1.9 of 8);
 # Wildfire, Phantasmal Arrow and Fan the Flames II counted 0 (an UNDERCOUNT), and a Balanced search read none of them.
-# How long a copy lasts isn't in the game's text: as long as the Ignite it came from has left (the lower reading, LOW).
+# How long a copy lasts is said neither in the game's text nor on those poe2db pages: as long as the Ignite it came from has left
+# (the lower reading, LOW).
 BURN_ENTRY, BURN_LABEL = "model-missing6-spreading-ignites", "Ignites spreading to the pack (mapping)*"
 WILDFIRE, WILDFIRE_SET, WILDFIRE_STAY = "Wildfire", "SupportWildfirePlayer", 0.5
 PHANTASMAL, PHANTASMAL_SET = "Phantasmal Arrow", "PhantasmalArrowExplosionPlayer"
@@ -498,15 +524,17 @@ def burn_beside_a_boss(build: Any, main: Any, lines: list[str], near: Any, boss_
     seen = build.call("stats", fields=list(BURN_FIELDS))
     glow, lasts, light = ignite_of(seen)
     up = min(models.number(seen.get("IgniteStackPotential")) or 1.0, 1.0)
-    metres = max([m for m, *_ in hops] + [m for m, _ in fans])
-    stay = min([s for _, s, _ in hops] + [1 / max(models.number(seen.get("Speed")), 1e-3) for _ in fans])
-    rate, _, how = near(metres + boss_reach)
     dps, uses = objective.main_dps({**(getattr(build, "stats", None) or {})}), models.number(seen.get("Speed"))
     lives = add_life / dps if dps > 0 else 0.0
-    burning = 1 - (1 - light) ** max(uses * (lives - stay), 0.0) if light < 1 else float(lives > stay)
-    gain = glow * (1 - up) * min(rate * burning * lasts, 1.0)
+    ways = []  # (the share of the time an add's Ignite is on the boss, m, s it takes, adds a second, how, share of them that burn, who)
+    for metres, stay, share, who in [(*h[:2], 1.0, h[2]) for h in hops] + [
+            (m, 1 / max(uses, 1e-3), FAN_ANGLE / 360, name) for m, name in fans]:  # (a throw: the boss must stand in its cone)
+        rate, _, how = near(metres + boss_reach)
+        burning = 1 - (1 - light) ** max(uses * (lives - stay), 0.0) if light < 1 else float(lives > stay)
+        ways.append((min(rate * share * burning * lasts, 1.0), metres, stay, rate * share, how, burning, who))
+    kept, metres, stay, rate, how, burning, who = max(ways, key=lambda w: w[0])
+    gain = glow * (1 - up) * kept
     mods = [models.added_input("IgniteSpreadBack", gain)] if gain > 0 else []
-    who = " and ".join(dict.fromkeys(x[-1] for x in (*hops, *fans)))
     if glow <= 0:
         why = f"{main.name} doesn't Ignite"
     else:
@@ -669,7 +697,8 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
         burnt = burn_reach(radius, max((h[0] for h in hops), default=0.0))
         ways = [f"to each monster that stays within {metres:g} m of a burning one for {stay:.2g} s, and on from there: at the clear "
                 f"score's spacing one Ignite burns {burn_reach(radius, metres):.1f} of {size:g} ({name})" for metres, stay, name in hops]
-        ways += [f"to everything within {metres:g} m at your next hit on a burning monster ({name})" for metres, name in fans]
+        ways += [f"to what stands within {metres:g} m behind a burning monster at your next hit on it, in a cone taken as {FAN_ANGLE:g} degrees "
+                 f"wide (LOW) ({name})" for metres, name in fans]
         why = ("; ".join(dict.fromkeys(off)) if not hops and not fans else f"{main.name} never Ignites" if glow <= 0 or light <= 0
                else "Contagion is what kills here, and it doesn't Ignite" if own_main else "")
         notes.append({
