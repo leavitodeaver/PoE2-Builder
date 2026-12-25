@@ -76,3 +76,43 @@ def encroached_of(build: Any) -> set[str]:
         return encroached(build.groups())
     except Exception:  # noqa: BLE001 (a stand-in build without groups)
         return set()
+
+
+# --- U59: Volatile Sparks and Volatile Ice fill the boss's Electrocute and Freeze bars ------------------------------------------
+#
+# The game (27643583): TriggeredChargedflameLightningHitPlayer base_lightning_damage_can_electrocute, a hit every 500 ms on the
+# Ignited boss, active_skill_hit_damage_electrocute_multiplier_+permyriad_final_per_1%_of_target_ailment_threshold_being_dealt_
+# by_ignite_per_second 500: 5% more buildup for each 1% of his Ailment Threshold the Ignite deals a second. Frostflame's ice (the
+# bracers') has the same stat for Freeze. The hits' damage was counted (r10_gemr1.ignite_latch_for), their buildup wasn't: the
+# hidden skill has no rate of its own, so conditions.buildup_others never sees it (checked: that function's rows and
+# ignite_latch_for's own "not counted" note; poe2db's Chargedflame page as GEMR9 quoted it, 16 Dec).
+#
+# The rate is the build's own: 2 hits a second over the share of the fight the boss is Ignited under the lock. The Ignite's DPS
+# is the mean of the build's Ignites by how often each lands (one lands and blocks the others). Left out: an add's or a pack
+# monster's own bars. Frostflame Nova's ice has its own reader (assumptions.frostflame_freeze).
+LATCH_BARS = {"Frostflame": ("Freeze", "TriggeredFrostfireColdHitPlayer",
+                             "active_skill_hit_damage_freeze_multiplier_+permyriad_final_per_1%_of_target_ailment_threshold_"
+                             "being_dealt_by_ignite_per_second"),
+              "Chargedflame": ("Electrocute", "TriggeredChargedflameLightningHitPlayer",
+                               "active_skill_hit_damage_electrocute_multiplier_+permyriad_final_per_1%_of_target_ailment_"
+                               "threshold_being_dealt_by_ignite_per_second")}
+
+
+def latch_fill(res: str, row: dict | None, hits: float, ignites: list[tuple[float, float]], threshold: float) -> dict:
+    """{bar: bars a second at PoB's threshold, "how": text} of the hidden hit `row` (its useRates row) at `hits` a second;
+    `ignites` = (applications a duration, Ignite DPS) of each skill that Ignites the boss. {} when it fills nothing."""
+    from builder.search import live_stats, models
+
+    if res not in LATCH_BARS:
+        return {}
+    bar, stat_set, stat = LATCH_BARS[res]
+    each = models.number((row or {}).get(f"{bar}BuildupAvg")) / 100
+    landed = sum(p for p, _ in ignites if p > 0)
+    if each <= 0 or hits <= 0 or landed <= 0:
+        return {}
+    burn = sum(p * max(dps, 0.0) for p, dps in ignites if p > 0) / landed
+    share = 100 * burn / threshold if threshold > 0 else 0.0
+    more = 1 + live_stats.value(stat_set, stat, 500.0) / 10000 * share
+    return {bar: hits * each * more,
+            "how": f"{res}'s hidden hit {hits:.2f} a second while the boss is Ignited x {bar} {each:.2%} of the bar a hit x {more:.3f} "
+                   f"(5% more for each 1% of his Ailment Threshold the Ignite deals a second: {share:.2f}%)"}

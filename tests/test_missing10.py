@@ -55,3 +55,53 @@ def test_it_reaches_each_ground_the_supported_skill_makes():
     with_it = conditions.jagged_ground("Stampede", {"Slam"}, {"Stampede", "Encroaching Ground"}, stats)[0]
     assert with_it > conditions.jagged_ground("Stampede", {"Slam"}, {"Stampede"}, stats)[0] > 0
     assert math.isfinite(with_it) and with_it <= 1
+
+
+# --- U59: Volatile Sparks' and Volatile Ice's buildup ---
+
+
+def test_the_hidden_hits_fill_the_bar_at_two_a_second():
+    row = {"ElectrocuteBuildupAvg": 5.0, "FreezeBuildupAvg": 0.0}
+    got = missing10.latch_fill("Chargedflame", row, 1.0, [(0.5, 2000.0)], 100000.0)
+    assert got["Electrocute"] == pytest.approx(0.05 * (1 + 0.05 * 2))  # (2% of the threshold a second: 10% more)
+    assert "Freeze" not in got and "2.00%" in got["how"]
+    ice = missing10.latch_fill("Frostflame", {"FreezeBuildupAvg": 5.0}, 1.0, [(0.5, 0.0)], 100000.0)
+    assert ice["Freeze"] == pytest.approx(0.05)
+
+
+def test_no_ignite_no_hit_or_no_buildup_fills_nothing():
+    row = {"ElectrocuteBuildupAvg": 5.0}
+    assert missing10.latch_fill("Chargedflame", row, 1.0, [], 1000.0) == {}
+    assert missing10.latch_fill("Chargedflame", row, 0.0, [(1.0, 10.0)], 1000.0) == {}
+    assert missing10.latch_fill("Chargedflame", {}, 1.0, [(1.0, 10.0)], 1000.0) == {}
+    assert missing10.latch_fill("Fireball", row, 1.0, [(1.0, 10.0)], 1000.0) == {}
+
+
+def test_each_ignite_counts_by_how_often_it_lands():
+    row = {"ElectrocuteBuildupAvg": 10.0}
+    got = missing10.latch_fill("Chargedflame", row, 1.0, [(3.0, 1000.0), (1.0, 5000.0)], 100000.0)
+    assert got["Electrocute"] == pytest.approx(0.1 * (1 + 0.05 * 2))  # ((3 x 1000 + 5000) / 4 = 2000 a second: 2%)
+
+
+def test_the_latch_model_hands_the_fill_on():
+    from types import SimpleNamespace
+
+    from builder.search import r10_gemr1
+
+    groups = [{"index": 1, "enabled": True, "fullDPS": True, "skills": [{"name": "Fireball"}]},
+              {"index": 4, "enabled": True, "fullDPS": True, "skills": [{"name": "Chargedflame"}, {"name": "Volatile Sparks"}]}]
+
+    def call(what, indices=(), actives=None, **kw):
+        if what == "stats":
+            return {"EnemyAilmentThreshold": 100000.0}
+        if actives:
+            return {"rates": [{"MainHand.AverageHit": 50.0, "HitChance": 100, "ElectrocuteBuildupAvg": 5.0}]}
+        return {"rates": [{"index": 1, "name": "Fireball", "stackPotential": {"Ignite": 1.0}, "IgniteDPS": 2000.0}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups, main_group=lambda: groups[0],
+                            objective=SimpleNamespace(press_scales={}), flammability_scale=None)
+    notes = r10_gemr1.ignite_latch_for(SimpleNamespace(build=build), SimpleNamespace(name="Fireball"))[1]
+    assert build.ignite_latch_fill["Electrocute"] == pytest.approx(2 * 0.5 * 0.05 * 1.1)  # (Ignited half the fight)
+    assert "of the bar a hit" in notes[0]["basis"]
+    groups.pop()
+    r10_gemr1.ignite_latch_for(SimpleNamespace(build=build), SimpleNamespace(name="Fireball"))
+    assert build.ignite_latch_fill is None

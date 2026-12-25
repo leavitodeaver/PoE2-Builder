@@ -12,3 +12,16 @@
     Poison Clouds, you standing on your own grown ground, and the adds or packs a wider ground covers.
   sources: ["builder/search/missing10.py (grown_stay)", "SupportEncroachingGroundPlayer, 27643583", "patch notes 1.0.0 line 1242"]
   status: proposed
+- id: model-missing10-latch-buildup
+  title: "Volatile Sparks and Volatile Ice fill the boss's Electrocute and Freeze bars"
+  kind: model
+  model: latch_fill
+  match: '^$'
+  stats: ["active_skill_hit_damage_electrocute_multiplier_+permyriad_final_per_1%_of_target_ailment_threshold_being_dealt_by_ignite_per_second", "active_skill_hit_damage_freeze_multiplier_+permyriad_final_per_1%_of_target_ailment_threshold_being_dealt_by_ignite_per_second"]
+  skill: [Chargedflame, Frostflame]
+  confidence: MEDIUM
+  notes: >-
+    MISSING10 (MISSING_LIST U59, an UNDERCOUNT). Two hits a second while the boss is Ignited under the skill's own Ignite lock,
+    each with 5% more buildup for each 1% of his Ailment Threshold the Ignite deals a second. No Ignite: 0.
+  sources: ["builder/search/missing10.py (latch_fill)", "TriggeredChargedflameLightningHitPlayer, TriggeredFrostfireColdHitPlayer, 27643583"]
+  status: proposed

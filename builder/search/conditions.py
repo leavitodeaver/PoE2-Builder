@@ -21520,6 +21520,8 @@ class Conditions:
             stats["_buildup_others"] = mr24ce_mechr1.coursing_energy_others(
                 texts, stats["_buildup_others"], hit_rows, groups_all.get("mainSocketGroup"),
                 getattr(self.build, "shocked_ground_up", None), models.press_choices(self.build))
+        if latch := getattr(self.build, "ignite_latch_fill", None):  # (MISSING10 U59: a resolve behind)
+            stats["_buildup_others"] = merge_fills(stats["_buildup_others"], latch)
         self.build.buildup_others = dict(stats["_buildup_others"])
         # (MECH89) Mark for Death on the build's Mark, at the Marked share (MARK_BREAK_STAT)
         mark_pct = max((number((s.get("supportStats") or {}).get(MARK_BREAK_STAT)) for s in raw["skills"]

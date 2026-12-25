@@ -4578,9 +4578,8 @@ def chain_reaction_for(assumptions, main, group, stats: dict, forbidden=frozense
 #   application shifts towards the top: an OVERCOUNT left, labelled).
 # - the hits: 2 a second x P / (1 + P) x PoB's own average hit of the hidden skill (useRates of its active), added as
 #   their own source (models.added_input). One ice / spark at a time (as Frostflame Nova's, R102-7).
-# Not counted (labelled): the hits' "5% more Freeze / Electrocute Buildup for each 1% of enemy's Ailment Threshold dealt
-# by the affected Ignite per second" (UNDERCOUNT; a reader of a hidden triggered skill's buildup at its own rate: none
-# found, UNVERIFIED);
+# The hits' Freeze / Electrocute buildup ("5% more ... for each 1% of enemy's Ailment Threshold dealt by the affected Ignite per
+# second"): since MISSING10 U59, missing10.latch_fill -> build.ignite_latch_fill -> conditions' _buildup_others;
 # Frostflame Nova's own lock: now below (R10 GEMR10, nova_lock_uptime).
 #
 # Frostflame Nova's lock (R10 GEMR10; GEMR9's FOR, the manager's row 2; AUDIT100 406d NIT): ActiveSkills frostflame_nova
@@ -4709,6 +4708,7 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
     build = assumptions.build
     if not callable(getattr(build, "groups", None)):
         return [], []
+    build.ignite_latch_fill = None  # (MISSING10 U59: set below while the hidden hits land)
     groups = build.groups()
     latched = ignite_latch_groups(groups)
     main_group = build.main_group()
@@ -4722,6 +4722,7 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
     scales = getattr(build.objective, "press_scales", None) or {}
     flam = getattr(build, "flammability_scale", None) or (1.0, "")
     ignites = []  # (skill name, p: Ignite applications a duration)
+    burns = []  # (MISSING10 U59: (p, PoB's Ignite DPS) of each)
     for r in rates:
         own = r.get("index") == main_index
         p = number((r.get("stackPotential") or {}).get("Ignite")) * (1.0 if own else scales.get(r.get("name"), 1.0))
@@ -4729,6 +4730,7 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
             p *= number(flam[0]) or 1.0
         if p > 0:
             ignites.append((str(r.get("name")), p))
+            burns.append((p, number(r.get("IgniteDPS"))))
     total = sum(p for _, p in ignites)
     share = total / (1.0 + total)
     if novas:
@@ -4743,6 +4745,11 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
     added = round(IGNITE_LATCH_HITS * share * hit, 2)  # (rounded: a near-zero Ignite chance flipped the settle)
     if added > 0:
         mods.append(models.added_input("IgniteLatch" + res, added))
+    from builder.search import missing10  # (U59: the hidden hits fill the boss's Freeze / Electrocute bar too)
+
+    reach = min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100.0
+    threshold = number((build.call("stats", fields=["EnemyAilmentThreshold"]) or {}).get("EnemyAilmentThreshold"))
+    build.ignite_latch_fill = missing10.latch_fill(res, row, IGNITE_LATCH_HITS * share * reach, burns, threshold) or None
     parts = []
     for name, p in ignites:
         f = round(ignite_lock_factor(p, total), 3)  # (rounded as the hits above)
@@ -4758,9 +4765,8 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
                   f"then waits for the next Igniting hit, so it is Ignited P / (1 + P) = {share:.0%} of the fight (P = "
                   f"Ignite applications a duration over the Full DPS groups: {how}; PoB counts min(1, p) for each); "
                   f"{hit_name} \"Hits enemies every 0.5 seconds until affected Ignite expires\": 2/s x {share:.0%} x PoB's "
-                  f"hit {hit:,.1f} = +{added:,.2f} DPS (PoB scores it 0, POE2T31063). Not counted: its 5% more "
-                  "Freeze / Electrocute buildup per 1% of the threshold the Ignite deals a second (UNDERCOUNT, UNVERIFIED: no "
-                  "reader of it found), and the "
+                  f"hit {hit:,.1f} = +{added:,.2f} DPS (PoB scores it 0, POE2T31063). Its buildup on the boss's bar: "
+                  f"{(build.ignite_latch_fill or {}).get('how') or 'none read'}. Not counted: the "
                   "landing hit's roll in place of PoB's top-shifted average above one application (OVERCOUNT)"),
         "play": (f"With {res} on, an Ignite can't be replaced or refreshed until it ends: Ignite with your strongest hits, "
                  f"and {hit_name} hits the boss twice a second while it burns (without an Ignite source it deals "
