@@ -216,7 +216,7 @@ def test_a_late_finish_is_said_under_the_headline(drive):
               "summary": {"className": "Sorceress", "ascendClassName": "Stormweaver", "level": 90, "allocated": 100, "ascendancyAllocated": 8}}
     show = lambda note: (f"(() => {{ const box = document.createElement('div'); box.append(...resultHeader({json.dumps({**result, 'late_finish': note})})"
                          ".flat().filter(Boolean)); const r = box.querySelector('.late-finish'); return (r ? r.textContent : 'none') + (box.textContent.includes('null') ? ' NULL' : ''); })()")
-    text = "Finishing took 41 s longer than you asked, so that no slot, support or passive stays empty."
+    text = "Finishing took 41 s longer than you asked, to fill empty slots, supports and passives."
     said = drive([{"eval": f"'LATE ' + {show(text)}"}, {"eval": f"'INTIME ' + {show(None)}"}])
     assert said["LATE"] == text and said["INTIME"] == "none", said
 

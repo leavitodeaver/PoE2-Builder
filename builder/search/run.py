@@ -162,16 +162,17 @@ FILL_ROWS = ("unspent points", "quick point fill", "ascendancy points", "empty j
              "light supports", "coarse fill", "open sockets", "fillers", "late fill")
 
 
-def late_finish(late: float, trace: Any) -> str | None:
+def late_finish(late: float, trace: Any, busy: Any = 0.0) -> str | None:
     """(LATE_TOLD's note) The page's sentence for a run that ended `late` seconds after its time, from finalize's `trace` rows
-    ([label, score, work s, wall s, evaluations], the seconds since the finish began)."""
+    ([label, score, work s, wall s, evaluations], the seconds since the finish began). (AUDIT112, A67-660) No reason beside a PC that
+    was `busy` for BUSY_TOLD seconds: busy_note gives that one; and the fills are named as tried, some may have stayed empty."""
     if late < LATE_TOLD:
         return None
     rows = [row for row in trace or [] if isinstance(row, list) and len(row) > 3]
     filling = sum(max(0.0, number(row[3]) - number(before[3])) for before, row in zip([[0] * 4, *rows], rows)
                   if str(row[0]).startswith(FILL_ROWS))
     return (f"Finishing took {late:.0f} s longer than you asked"
-            + (", so that no slot, support or passive stays empty." if filling >= late else "."))
+            + (", to fill empty slots, supports and passives." if filling >= late and number(busy) < BUSY_TOLD else "."))
 
 
 def finalize_costs_args(run: "Run", quick: bool) -> dict:
@@ -2447,7 +2448,7 @@ class Run:
         """The finished build's result, with a late finish said ("late_finish"; not after a Stop, nor on the gates' clock)."""
         result = self.result(final, problems)
         if not self.cpu_clock and not self.should_cancel():
-            result["late_finish"] = late_finish(-self.remaining(), final.get("finalize_trace"))
+            result["late_finish"] = late_finish(-self.remaining(), final.get("finalize_trace"), final.get("busy_seconds"))
         return result
 
     def result(self, final: dict, problems: list[str]) -> dict:
