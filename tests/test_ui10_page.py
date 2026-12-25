@@ -210,6 +210,17 @@ def test_a_rescued_build_says_what_happened(drive):
     assert "best build found before that edit" in said["BOX"] and "not applied: " in said["BOX"]
 
 
+def test_a_late_finish_is_said_under_the_headline(drive):
+    # (SEARCHB51, A67-588) one plain sentence, and no word of it where the run ended in time
+    result = {"feasible": True, "label": "a build", "code": "eNo", "verified": True, "groups": [], "dps": {"full": 100, "main": 90},
+              "summary": {"className": "Sorceress", "ascendClassName": "Stormweaver", "level": 90, "allocated": 100, "ascendancyAllocated": 8}}
+    show = lambda note: (f"(() => {{ const box = document.createElement('div'); box.append(...resultHeader({json.dumps({**result, 'late_finish': note})})"
+                         ".flat().filter(Boolean)); const r = box.querySelector('.late-finish'); return (r ? r.textContent : 'none') + (box.textContent.includes('null') ? ' NULL' : ''); })()")
+    text = "Finishing took 41 s longer than you asked, so that no slot, support or passive stays empty."
+    said = drive([{"eval": f"'LATE ' + {show(text)}"}, {"eval": f"'INTIME ' + {show(None)}"}])
+    assert said["LATE"] == text and said["INTIME"] == "none", said
+
+
 def test_a_result_not_held_against_the_start_says_so_at_the_headline(drive):
     # (AUDIT107's A67-532) the page promised "never worse" while the NOT COMPARED note sat in the Labels tab
     result = {"feasible": True, "label": "a build", "code": "eNo", "verified": True, "groups": [], "dps": {"full": 100, "main": 90},

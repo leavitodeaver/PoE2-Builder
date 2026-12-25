@@ -154,6 +154,25 @@ def busy_note(final: Any) -> str | None:
 
 BUSY_TOLD = 30.0  # (seconds; the finish's least grace, FINALIZE_GRACE_MIN)
 
+# (SEARCHB51; AUDIT112's A67-588, the manager 25 Dec 17:16) What the page says of a finish that ended LATE_TOLD seconds or more
+# after the time asked. The steps that fill what is empty may run past it, and they are named as the reason where they took at
+# least as long as the run is late: without them it would have ended in time. FILL_ROWS: their rows in finalize's trace.
+LATE_TOLD = 5.0
+FILL_ROWS = ("unspent points", "quick point fill", "ascendancy points", "empty jewel sockets", "bare supports", "bare gear",
+             "light supports", "coarse fill", "open sockets", "fillers", "late fill")
+
+
+def late_finish(late: float, trace: Any) -> str | None:
+    """(LATE_TOLD's note) The page's sentence for a run that ended `late` seconds after its time, from finalize's `trace` rows
+    ([label, score, work s, wall s, evaluations], the seconds since the finish began)."""
+    if late < LATE_TOLD:
+        return None
+    rows = [row for row in trace or [] if isinstance(row, list) and len(row) > 3]
+    filling = sum(max(0.0, number(row[3]) - number(before[3])) for before, row in zip([[0] * 4, *rows], rows)
+                  if str(row[0]).startswith(FILL_ROWS))
+    return (f"Finishing took {late:.0f} s longer than you asked"
+            + (", so that no slot, support or passive stays empty." if filling >= late else "."))
+
 
 def finalize_costs_args(run: "Run", quick: bool) -> dict:
     """(FINALIZE5, A67-180) finalize_task's measured costs: `tail` (the plan's required tail), `fill_cost` (the quick
@@ -1897,7 +1916,7 @@ class Run:
                     "carried, so this number depends on how the build was reached; treat it as uncertain"
                     + (lambda h: f". The headline shows the LOWER reading, {h[0]:,.0f} (FINALIZE12, the manager's Q5)"
                        if h[1] is not None else "")(unsettled_headline(final)))
-            return self.result(final, problems)
+            return self.delivered(final, problems)
 
     # Continue and optimize one part (SEARCHD1; the user, 24 Nov: "options to continue working on the overall build, or to
     # optimize a single item or skill or the tree") ---------------------------------------------------------------------
@@ -2408,6 +2427,13 @@ class Run:
         result["reasons"] = [NOT_FINISHED_REASON.format(screened=cut.get("screened", 0), of=cut.get("of", 0))]
         result["stop_context"] = list(problems or [])
         result["unfinished"] = unfinished.rows(self)
+        return result
+
+    def delivered(self, final: dict, problems: list[str]) -> dict:
+        """The finished build's result, with a late finish said ("late_finish"; not after a Stop, nor on the gates' clock)."""
+        result = self.result(final, problems)
+        if not self.cpu_clock and not self.should_cancel():
+            result["late_finish"] = late_finish(-self.remaining(), final.get("finalize_trace"))
         return result
 
     def result(self, final: dict, problems: list[str]) -> dict:
