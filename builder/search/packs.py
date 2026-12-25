@@ -819,7 +819,7 @@ def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
     else:  # (MISSING10, U127: what your other skills kill, and the time their presses take off the main)
         from builder.search import missing10
 
-        stats, first = missing10.every_kill(build, stats, getattr(build, "kills_main", None))
+        stats, first = missing10.every_kill(build, stats, getattr(build, "kills_skill", None))
     rate, how = kill_rate(stats)
     how += first
     cycle = clear_cycle(stats)
@@ -827,7 +827,8 @@ def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
            "_map_kills_how": how, "_map_targets": cycle["targets"] if cycle else 0.0,
            "_map_size": cycle["size"] if cycle else 0.0,
            "_map_fight": cycle["fight"] if cycle else 0.0, "_map_travel": cycle["travel"] if cycle else 0.0,
-           "_map_walk": cycle["walk"] if cycle else 0.0}  # (R10 MAP4: the walk between packs, assumptions.roll_rate)
+           "_map_walk": cycle["walk"] if cycle else 0.0,  # (R10 MAP4: the walk between packs, assumptions.roll_rate)
+           "_map_main_share": _num(stats.get("_map_main_share", 1.0))}  # (missing10.MAIN_KILLS)
     try:
         setattr(build, KILLS_CACHE, out)
     except Exception:

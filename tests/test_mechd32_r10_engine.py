@@ -87,10 +87,10 @@ def test_cull_the_weaks_level_stats_come_by_skill_name(engine):
     build.call("addSkillGroup", text="Cull the Weak 20/0 1")
     named = build.call("activeSkills", levelStats=list(conditions.OWN_RANDOM_CHARGE_SKILLS))["skills"]
     by_stat = build.call("activeSkills", levelStats=[conditions.OWN_RANDOM_CHARGE_STAT])["skills"]
-    row = next(r for r in named if r.get("name") == "Cull the Weak")
+    row = next(r for r in named if r.get("name") == "Cull The Weak")
     print("PROBE cull", {k: v for k, v in (row.get("levelStats") or {}).items()})
     assert row.get("levelStats")
-    assert not any(r.get("levelStats") for r in by_stat if r.get("name") == "Cull the Weak")
+    assert not any(r.get("levelStats") for r in by_stat if r.get("name") == "Cull The Weak")
 
 
 PUPPET = "25% Surpassing chance to gain a Puppet Master stack whenever you use a Command skill"

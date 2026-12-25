@@ -470,6 +470,13 @@ def test_a_drained_husk_leaves_one_cloud():
     assert m8.husk_cloud(2000.0, 1000.0, 0.125, 1.0, 3.0, 50.0)[0] == pytest.approx(25.0 / 4)  # (up half the time, half resisted)
 
 
+def test_the_husks_life_has_your_minion_life_lines():
+    """(TRAIN194, A67-625) Grasp of Undeath's own "Minions have 50% reduced maximum Life"."""
+    assert m8.husk_life(1000.0, []) == 1000.0
+    assert m8.husk_life(1000.0, ["Minions have 50% reduced maximum Life"]) == pytest.approx(500.0)
+    assert m8.husk_life(1000.0, ["Minions have 50% reduced maximum Life", " Minions have 30% increased maximum Life"]) == 800.0
+
+
 def test_no_cloud_where_the_husk_lives_or_the_boss_is_far():
     assert m8.husk_cloud(900.0, 1000.0, 2.0, 1.0, 3.0, 0.0)[0] == 0
     assert m8.husk_cloud(2000.0, 1000.0, 2.0, 6.0, 3.0, 0.0)[0] == 0
@@ -660,6 +667,9 @@ def test_the_coins_chill_and_cap():
     mods, notes = m8.coin_lines(crit, 13.0, "Comet")
     assert mods[0]["name"] == "CritChance" and mods[0]["value"] == pytest.approx(-1.5) and "-1.50%" == notes[0]["value"]
     assert m8.coin_lines(crit, 9.0, "Spark")[0] == [] and m8.coin_lines(crit, 0.0, "Spark")[0] == []
+    worn = [{"source": "item:Weapon 1", "text": "+10% to Critical Hit Chance"}, {"source": "item:Weapon 1", "text": crit[0]},
+            {"source": "item:Ring 1", "text": "+2% to Critical Hit Chance"}, {"source": "item:Charm 1", "text": crit[1]}]
+    assert m8.spell_crit_texts(worn) == [crit[0], "+2% to Critical Hit Chance", crit[1]]  # (TRAIN194, A67-626: the dagger's own)
     assert m8.coin_lines(crit, 0.0, None) == ([], []) and m8.coin_lines([], 13.0, "Comet") == ([], [])
     assert m8.coin_lines([REAPER_LINE], 0.0, None) == ([], [])  # (its charges and its Reaper's Touch: the tests below)
 

@@ -858,13 +858,23 @@ def mark_buildup(level: int, acts: float, gap: float) -> tuple[float, float]:
 # Husk card, 24 Dec 2026, says Poisoned Ground without a number): in all, over its 4 s, is scored and 10% a second is the row.
 # One cloud counts however many overlap (KeywordPopups Debuff: the same type doesn't stack).
 # - A Husk's Life: PoB's monsterAllyLifeTable at its minion level (poe2db: gem level 20 = minion level 40) x 0.70 (MonsterVarieties
-#   PlayerSummonedHusk LifeMultiplier); your minion Life modifiers aren't read (the lower reading). It dies only when the drain
-#   (100% of your maximum Life) is at least that much; else it stays for the next cast and no cloud comes.
+#   PlayerSummonedHusk LifeMultiplier) x your "Minions have N% increased / reduced maximum Life" lines (TRAIN194, A67-625, an
+#   OVERCOUNT: the wand itself has 50% reduced, so its Husks were twice too big). It dies only when the drain (100% of your
+#   maximum Life) is at least that much; else it stays for the next cast and no cloud comes.
 # - A Husk lives one cast: at 1.25 s an attack and a walk to the boss it seldom hits, so its own hits stay 0 (the lower reading).
 # - The Husk stands beside you, so the boss is in the cloud only when you fight within its 2 m plus his own radius.
 # Caveats checked: the boss's Chaos resistance comes off; packs that walk into the cloud aren't counted (an UNDERCOUNT on maps).
 HUSK_ENTRY = "model-missing8-husk-cloud"
 HUSK_LIFE, HUSK_CLOUD_RADIUS, HUSK_CLOUD_SECONDS, HUSK_CLOUD_PERCENT = 0.70, 2.0, 4.0, 10.0
+
+
+def husk_life(base: float, texts: Iterable[str]) -> float:
+    """A Husk's maximum Life: `base` (its level's, x HUSK_LIFE) x the build's Minion Life lines."""
+    from builder.search import models
+
+    lines = [m for t in texts if (m := models.MINION_LIFE_LINE.match(str(t).strip()))]
+    more = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1) for m in lines)
+    return max(base * (1 + more / 100), 0.0)
 
 
 def husk_cloud(life: float, husk: float, casts: float, metres: float, reach: float, resist: float) -> tuple[float, list[dict]]:
@@ -1286,7 +1296,9 @@ def with_oath(share: float, oath: float) -> float:
 #   Madness). Its own flag for the type, PhysicalCanChill, unconditional.
 # - Sunder the Flesh: "+N% to Spell Critical Hit Chance" (PoB reads it) and "Maximum base Critical Hit Chance for Spells is 15%"
 #   (base_spell_critical_strike_chance_cap_is_15%; an OVERCOUNT: nothing read the cap). The main Spell's own base (SpellCritChance
-#   of its stat set) with every "+N% to (Spell) Critical Hit Chance" line stops at 15%. Side skills' aren't capped here.
+#   of its stat set) with every "+N% to (Spell) Critical Hit Chance" line stops at 15%. Side skills' aren't capped here. A
+#   weapon's own "+N% to Critical Hit Chance" is its Attacks' alone (local_critical_strike_chance; PoB's Item.lua takes it into
+#   the weapon), so it isn't in the Spell's base and cuts nothing (TRAIN194, A67-626, an UNDERCOUNT: spell_crit_texts).
 # Reaper ("Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch"): the charges it spends are the
 # charge model's (conditions.REAPER, A67-609), its Reaper's Touch is section 26's.
 BLOCK_GUARD = re.compile(r"^Gain Guard for (\d+(?:\.\d+)?) seconds equal to (\d+(?:\.\d+)?)% of Damage Blocked$", re.I)
@@ -1295,6 +1307,13 @@ SPELL_CRIT_CAP = re.compile(r"^Maximum base Critical Hit Chance for Spells is (\
 SPELL_CRIT_ADDED = re.compile(r"^\+(\d+(?:\.\d+)?)% to (?:Spell )?Critical Hit Chance$", re.I)
 REAPER_COIN = re.compile(r"^Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch$", re.I)
 COINS_ENTRY = "model-missing8-coins"
+
+
+def spell_crit_texts(source_lines: Iterable[dict]) -> list[str]:
+    """The build's lines (bridge.sourceLines) without a weapon's own "+N% to Critical Hit Chance"."""
+    return [e["text"] for e in source_lines
+            if not (str(e.get("source") or "").startswith("item:Weapon") and SPELL_CRIT_ADDED.match(e["text"].strip())
+                    and "spell" not in e["text"].lower())]
 
 
 def blocked_hits(hit: dict) -> tuple[float, float]:

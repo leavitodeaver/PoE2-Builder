@@ -5538,6 +5538,18 @@ local function installCannotChill()
 	end
 end
 
+-- (TRAIN194, A67-627, an UNDERCOUNT) PoB calls the gem "Cull The Weak" (Gems.lua) and its skill "Cull the Weak" (act_dex.lua). The
+-- groups, the main skill and a request carry the gem's name, the activeSkills / useRates / Full DPS rows the skill's, so a build with
+-- it had no press for it, no charges from its kills and its own DPS counted as another skill's. The skill takes the gem's name
+-- (PoB compares the names in small letters: ModStore's SkillName). "Fragments Of The Past" differs the same way and keeps both
+-- names: its readers know the skill's (models.FRAGMENTS_OF_THE_PAST).
+function bridge.installCullName()  -- (a bridge field: the main chunk is at LuaJIT's 200 locals)
+	local skill = data and data.skills and data.skills.CullTheWeakPlayer
+	if skill and skill.name == "Cull the Weak" then
+		skill.name = "Cull The Weak"
+	end
+end
+
 -- (RECHECK3E; RECHECK3C's helper, MECHBB3 line 77) Overwhelming Presence in 1.0: its two Aura stats are
 -- skill_overwhelming_pressure_aura_enemy_{ailment,stun}_threshold_+%_final, "less" (the 1.0 export; the 1.0 PoB overlay's
 -- act_str.lua 15003-15004), where 0.5's are the +% ids, "reduced" (L20 -24 / -25 both). PoB's SkillStatMap maps only the
@@ -8659,6 +8671,7 @@ local function installDerived()
 	bridge.installWerewolfPack()  -- (MISSING2 U5: Alpha's Howl)
 	bridge.installSkitteringStone()  -- (MISSING2 U13)
 	installCannotChill()
+	bridge.installCullName()  -- (TRAIN194, A67-627)
 	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
 	installArcticArmourBurst()
 	bridge.installLightningDotPerMinute()

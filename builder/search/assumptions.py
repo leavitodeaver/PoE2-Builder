@@ -10972,7 +10972,7 @@ class Assumptions:
         from builder.search import bosses  # (MECH-D: the request's boss, its add kills / Culls per second, for the models)
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         build.corpse_main = missing6.corpse_user(main, found)  # (MISSING6, U107: read by packs.kill_stats)
-        build.kills_main = main  # (MISSING10, U127: the same reader)
+        build.kills_skill = main  # (MISSING10, U127: the same reader; kills_main below is a number)
         stats = {**stats, **packs_mod.kill_stats(self.build, boss, fresh=True)}  # (R10 MAP1: read fresh each resolve)
         stats[models.BARRIER_PARRY_KEY] = models.barrier_parry(build)  # (PARSE16: the search's parry-for-Barriers play)
         build.on_kill_twice = on_kill_twice(build, main)  # (MECHB110: Tear / Killjoy, models.ON_KILL_TWICE_STAT)
@@ -12787,7 +12787,8 @@ class Assumptions:
                 m8_husk_config = build.call("getConfig")["input"]
                 m8_husk_dps, m8_husk_notes = m8_husk.husk_cloud(
                     number(build.call("stats", fields=["Life"]).get("Life")),
-                    models.table_at("monsterAllyLifeTable", 2 * m8_husk.granted_level(build, parse8_lines.GRASP_HUSK)) * m8_husk.HUSK_LIFE,
+                    m8_husk.husk_life(models.table_at("monsterAllyLifeTable", 2 * m8_husk.granted_level(
+                        build, parse8_lines.GRASP_HUSK)) * m8_husk.HUSK_LIFE, texts),  # (TRAIN194, A67-625)
                     number(build.call("stats", fields=["Speed"]).get("Speed")) * main_time_share(build, main, hits=False),
                     number(m8_husk_config.get("enemyDistance")) / 10 or conditions_mod.natural_distance(
                         set(skill_types_of(build.ctx, main.name)), main.name),
@@ -19108,7 +19109,8 @@ class Assumptions:
             m8_id = next((s.get("skillId") for s in skills if main is not None and s.get("name") == main.name
                           and s.get("group") == main.group), None)
             m8_mods, m8_notes = m8_more.coin_lines(
-                m8_texts, m8_live.value(str(m8_id), "SpellCritChance", 0.0) / 100 if m8_spell else 0.0, main.name if m8_spell else None)
+                m8_more.spell_crit_texts(source_lines),  # (TRAIN194, A67-626)
+                m8_live.value(str(m8_id), "SpellCritChance", 0.0) / 100 if m8_spell else 0.0, main.name if m8_spell else None)
             mods, notes = mods + m8_mods, notes + m8_notes
         m8_coin = [float(m.group(1)) for t in m8_texts if (m := m8_more.DETONATED_LINE.match(t.strip()))]
         if m8_coin and main is not None and m8_more.DETONATED_ENTRY not in forbidden:  # (MISSING8 17: the Leave No Trace coin)
