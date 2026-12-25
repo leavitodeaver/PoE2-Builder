@@ -151,6 +151,8 @@
     (skill_stat_descriptions.csd 17794; PhantasmalArrowExplosionPlayer 18 = 1.8 m; PoB act_dex.lua 5409 unmapped). The
     spread reaches only OTHER enemies (KeywordPopups AilmentSpread), so the boss's own Ignites gain nothing: no effect
     on the boss's DPS (checked: the stat's text says "to other enemies"). Adds in a preset are not scored targets.
+    MISSING6 (24 Dec 2026): in map packs, and from an add to the boss, it is read by model-missing6-spreading-ignites (every
+    0.5 s since 1.0.0, line 557).
   sources: ["GrantedEffectStatSets PhantasmalArrowExplosionPlayer (build 26650308)",
             "data/game-26650308/files/data/statdescriptions/skill_stat_descriptions.csd"]
   test_in_game: "Not needed."

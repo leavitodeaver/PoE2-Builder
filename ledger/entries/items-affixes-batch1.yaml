@@ -88,7 +88,7 @@
   status: proposed
 
 - id: items-no-effect-minion-melee-splash
-  title: "Minions' Strikes have Melee Splash (other enemies only: no effect on the boss)"
+  title: "Minions' Strikes have Melee Splash (other enemies only: no effect on the boss; on map packs model-missing6-splash)"
   kind: pob_gap
   match: "^Minions' Strikes have Melee Splash$"
   replace: []
@@ -96,8 +96,8 @@
   notes: >-
     Melee Splash causes "an additional Hit to other enemies around the one hit by the Strike" (KeywordPopups
     MeleeSplash, game 26476662): the struck boss isn't hit again, so the boss's damage taken doesn't move; adds near it
-    would be hit (kills and on-kill effects aren't scored). (checked: KeywordPopups MeleeSplash; poe2db's glossary
-    page has no Splash entry in its first half, so the second source is UNVERIFIED.) Source: Genesis-tree belt mod.
+    would be hit (kills and on-kill effects aren't scored). On map packs model-missing6-splash counts it (MISSING6, U166).
+    (checked: KeywordPopups MeleeSplash, game 27643583; poe2db Splash_Damage, read 25 Dec 2026, the same words.) Source: Genesis-tree belt mod.
   sources: ["game files KeywordPopups MeleeSplash"]
   status: proposed
 

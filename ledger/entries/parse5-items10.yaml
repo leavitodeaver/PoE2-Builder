@@ -56,7 +56,7 @@
   status: proposed
 
 - id: no-effect-reckoning-when-hit
-  title: '"Gain 1 Reckoning when Hit by an Enemy" (1.0 mace implicit; nothing on the lone boss)'
+  title: '"Gain 1 Reckoning when Hit by an Enemy" (1.0 mace implicit; nothing on the lone boss, on map packs model-missing6-splash)'
   kind: pob_gap
   match: '^Gain (?:\d+|\(\d+-\d+\)) Reckoning when Hit by an Enemy$'
   replace: []
@@ -65,12 +65,13 @@
     MaceImplicitReckoning1. Reckoning grants Strikes Splash Damage with 20% more area a stack, lost on using a Strike
     (checked: KeywordPopups Reckoning, game 27404403; poe2db Reckoning, read 16 Dec 2026, the same). Splash Damage is "an
     additional Hit to other enemies around the one hit by the Strike" (KeywordPopups MeleeSplash; poe2db Splash_Damage):
-    it adds no Hit to the boss itself, so on a lone boss the line moves nothing. Stats ids holding "reckoning": the gain
+    it adds no Hit to the boss itself, so on a lone boss the line moves nothing (on map packs model-missing6-splash
+    counts it, MISSING6 U166). Stats ids holding "reckoning": the gain
     stat, a granted Reckoning skill (local_display_grants_level_X_reckoning, a different skill, not this line) and
     unused Reckoning damage / cooldown stats with no Mods row.
   sources: ["data/game-27404403/tables/KeywordPopups.json (Reckoning, MeleeSplash)", "https://poe2db.tw/us/Reckoning",
             "https://poe2db.tw/us/Splash_Damage"]
-  test_in_game: "Not needed for the calculated numbers (Splash on other enemies only)."
+  test_in_game: "Hold Execratus Hammer, get Hit a few times, then Strike into a pack: more monsters take the Hit than with no stacks."
   status: proposed
 
 - id: parse5-model-self-armour-break

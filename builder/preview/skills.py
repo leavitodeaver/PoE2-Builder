@@ -100,7 +100,12 @@ EXTRACTION_BACKSTAB_PCT = 181.0  # (RECHECK2 P3: L11, beside EXTRACTION_PCT's L1
 # gem's, not Shadow Extraction's; the same modifiers taken to apply).
 ENGULF_CONSUMES_UNIQUE = 3
 ENGULF_EXPLOSION_OVER_EXTRACTION = 102.0 / 187.0
-EXTRACTION_DUAL_HITS, EXTRACTION_DUAL_LESS = 3, 0.35  # (R101-17, MEDIUM-LOW: a row only)
+# (MISSING6, an UNDERCOUNT for two daggers: was a row at 35% less) With two daggers a use Hits three times (main hand, off hand,
+# main hand: its animation's areas, strikes.py; ShadowExtractionPlayer display_hits_X_additional_times_while_dual_wielding 1), at
+# full damage: active_skill_damage_+%_final_while_dual_wielding -35 sits on ShadowExtractionBackstabPlayer, whose stat
+# display_skill_hits_with_both_weapons_when_dual_wielding makes it one Hit with each dagger, and not on ShadowExtractionPlayer
+# (checked: both skills' stat sets, game 27643583; second source for the 35%'s place UNVERIFIED). MEDIUM-HIGH
+EXTRACTION_DUAL_HITS, EXTRACTION_DUAL_LESS = 3, 0.35
 # (MECHR17, AUDIT102 A67-407 a) the ratios at the BUILD's gem levels, not at fixed ones: the Backstab over the hit read at
 # L11 (181 / 121 = 1.496) and the explosion at L20 (102 / 187 = 0.545), where the explosion's ratio runs 0.42 (L1) to 0.57
 # (L22) and its level is the Engulfing gem's. Each table: the skill's baseMultiplier, levels 1-40, 1.0 overlay
@@ -162,10 +167,13 @@ def backstab_share(engulfs: float, uses: float, consumes: int = ENGULF_CONSUMES_
     return min(1.0, max(0.0, engulfs) * consumes / uses) if uses > 0 else 0.0
 
 
-def extraction_more(share: float, backstab: float | None = None) -> float:
+def extraction_more(share: float, backstab: float | None = None, dual: bool = False) -> float:
     """Shadow Extraction's damage a use over PoB's one hit: two hits, plus a Backstab (`backstab` x the hit; None: the
-    L11 181 / 121) on `share` of uses."""
+    L11 181 / 121) on `share` of uses. (MISSING6) `dual`, two daggers: three hits (EXTRACTION_DUAL_HITS' note) and a Backstab
+    of both daggers at 35% less each."""
     ratio = EXTRACTION_BACKSTAB_PCT / EXTRACTION_PCT if backstab is None else backstab
+    if dual:
+        return EXTRACTION_DUAL_HITS + share * ratio * 2 * (1 - EXTRACTION_DUAL_LESS)
     return EXTRACTION_HITS + share * ratio
 
 
@@ -586,6 +594,8 @@ def side_shade_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], fl
     """(notes, added DPS) in Full DPS: a SIDE Full DPS group's Shadow Assault dashes and Shadow Extraction's second hit,
     Backstabs and Consume explosions, at the group's own use rate (its press rate), as the main's notes count them;
     PoB's hidden entries are 0 (helper_side_notes)."""
+    from builder.search import strikes
+
     if main is None or not getattr(getattr(build, "objective", None), "full", False):
         return [], 0.0
     groups, main_index = _groups(build)
@@ -602,6 +612,8 @@ def side_shade_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], fl
             hit = _per_use(row)
             limit, limit_how = shade_limit(build)
             finals, shades = shade_dashes(uses, limit)
+            if strikes.is_dual(row):  # (MISSING6: a dash Hits with each dagger; `hit` holds strikes.side's five Hits a series)
+                hit *= 2 / strikes.count("Shadow Assault", "Strikes", True) if strikes.on() else 1
             dps = finals * shades * hit * DASH_PCT / SHADOW_ASSAULT_PCT
             added += dps
             notes.append({"label": f"Shadow Assault's Shade dashes (side group){ASTERISK}", "value": f"{dps:,.0f} DPS",
@@ -617,7 +629,8 @@ def side_shade_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], fl
             engulfs, sources = engulf_rate_all(build, main, stats)
             share = backstab_share(engulfs, uses)
             back_r, boom_r, lvl_how = extraction_ratios(build)  # (MECHR17, A67-407 a: the build's gem levels)
-            dps = uses * hit * ((extraction_more(share, back_r) - 1) + share * boom_r)
+            # (MISSING6: three hits with two daggers, as the main skill's)
+            dps = uses * hit * ((extraction_more(share, back_r, strikes.is_dual(row)) - 1) + share * boom_r)
             added += dps
             notes.append({"label": f"Shadow Extraction's second hit and Backstab (side group){ASTERISK}",
                           "value": f"{dps:,.0f} DPS", "confidence": "LOW",
@@ -633,7 +646,7 @@ def side_shade_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], fl
 
 def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods on the main skill, notes, added DPS beside it) for the main skill's 1.0 parts above."""
-    from builder.search import models, press_charge
+    from builder.search import models, press_charge, strikes
 
     if main is None:
         return [], [], 0.0
@@ -692,7 +705,8 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
         limit, limit_how = shade_limit(build)
         finals, shades = shade_dashes(uses, limit)
-        each = hit * DASH_PCT / SHADOW_ASSAULT_PCT
+        # (MISSING6: ShadowAssaultShadeStabPlayer display_skill_hits_with_both_weapons_when_dual_wielding: a dash Hits with each dagger)
+        each = hit * DASH_PCT / SHADOW_ASSAULT_PCT * (2 if strikes.main_dual(build, main.name) else 1)
         dps = finals * shades * each
         added += dps
         # (PREVIEW6; RESEARCH65 R65-18 reads "Strike rapidly three times" as all three strikes in one use, MEDIUM text;
@@ -739,15 +753,15 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                    f"Don't throw Null Trap here: Shadow Extraction alone does more{ASTERISK}")})
         engulfs, sources = engulf_rate_all(build, main, stats)  # (MECHR16: plus the dagger mod's Engulfs)
         share = backstab_share(engulfs, uses)
-        k = extraction_more(share, back_r)
+        dual = strikes.main_dual(build, main.name)  # (MISSING6: two daggers, three hits)
+        k = extraction_more(share, back_r, dual)
         mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name),
-                                             EXTRACTION_HITS + share))
-        dual = EXTRACTION_DUAL_HITS * (1 - EXTRACTION_DUAL_LESS) / EXTRACTION_HITS
+                                             (EXTRACTION_DUAL_HITS + 2 * share) if dual else EXTRACTION_HITS + share))
         # (R101-34) one consumer per Engulf: an Immobilise while Engulfed explodes it instead. The play picks the Backstab
         # (177% against the explosion's 94-145%: Shadow Extraction right after each Engulf); the row lets every
         # Immobilise take one first.
         immobilise, _ = models.immobilise_rate(stats, IMMOBILISE) if engulfs > 0 else (0.0, "")
-        eaten = extraction_more(backstab_share(max(0.0, engulfs - immobilise), uses), back_r)
+        eaten = extraction_more(backstab_share(max(0.0, engulfs - immobilise), uses), back_r, dual)
         # (RECHECK2 P3) each Consume also explodes the Engulf (ActiveSkills engulfed_in_darkness, 27312575)
         blast = share * uses * hit * boom_r
         added += blast
@@ -755,7 +769,8 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                       "confidence": "LOW",
                       "full_dps": {"Backstab": 0.0},  # (MECHR15: PoB's own Backstab entry, HELPER_SKILLS' note)
                       "basis": (f"'Hitting targets around you twice' (poe2db 1.0, 8 Dec, provisional; R101-17 HIGH): "
-                                f"{EXTRACTION_HITS:g} hits of {EXTRACTION_PCT:g}% a use; PoB scores one, the other is "
+                                f"{EXTRACTION_DUAL_HITS if dual else EXTRACTION_HITS:g} hits of {EXTRACTION_PCT:g}% a use"
+                                f"{' with two daggers' if dual else ''}; PoB scores one, the rest is "
                                 f"this mod, tagged as hits a use (each hit's ailments and Armour as a {EXTRACTION_PCT:g}% "
                                 f"hit). Backstab (x{back_r:.3f} of the hit, {lvl_how}; a Shade's): once per Engulfed in Darkness "
                                 f"on the boss, the hit consuming it (R101-17): the build's Engulf applications "
@@ -764,8 +779,8 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"text) over {uses:.2f} uses/s = {share:.0%} of uses; the Shade taken to hit as you do, LOW. "
                                 f"An Immobilise while Engulfed explodes it too (R101-34; whether that removes the Engulf isn't in the 1.0 files); the play "
                                 f"picks the Backstab. Rows: if the build's Immobilises ({immobilise:.3f}/s) each took an "
-                                f"Engulf first x{eaten:.2f}; without the Backstab x{extraction_more(0):.2f}; dual wielding 3 hits at 35% "
-                                f"less (R101-17 MEDIUM-LOW) x{dual:.2f} of the two hits. Its Shades otherwise not "
+                                f"Engulf first x{eaten:.2f}; without the Backstab x{extraction_more(0, dual=dual):.2f}; "
+                                f"{'one dagger' if dual else 'two daggers'}: x{extraction_more(share, back_r, not dual):.2f}. Its Shades otherwise not "
                                 f"counted{ASTERISK}"),
                       "play": (f"Engulf the boss (Blade of Night, Duplicity or Null Trap) before each Shadow Extraction: "
                                f"its hit consumes the Engulf for a {EXTRACTION_BACKSTAB_PCT:g}% Backstab ({share:.0%} of "

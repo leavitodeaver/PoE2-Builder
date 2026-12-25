@@ -6621,6 +6621,7 @@ class CurseUse:
     # (COV77) a meta-triggered curse's casts a second where its trigger rate is read from its Energy (the trigger lands
     # it on the boss it hit); 0: cast by hand, or no read rate. toad_model's areas kept up (TOAD_AREAS_UP's note)
     rate: float = 0.0
+    every: float = 0.0  # (MISSING6, missing6.curses_on_packs) s from one cast by hand to the next on a map; 0: its duration
 
     @property
     def on_boss(self) -> float:
@@ -6972,7 +6973,7 @@ def curse_model(uses: list[CurseUse], skills: list[Skill], main: Skill | None,
         cast = by_name.get(use.name)
         if use.by_hand and main is not None and cast is not None and cast is not main:
             took = cast.cast_time or 0.7
-            every = hexblast_cycle(use, took) or use.duration  # (MECHB31: once a cycle when Hexblast detonates it)
+            every = hexblast_cycle(use, took) or use.every or use.duration  # (MECHB31: once a cycle when Hexblast detonates it)
             if use.hexblast and not hexblast_play(use, took)[2]:
                 basis += HEXBLAST_CURSE_NOTE.format(every, took, use.delay, use.duration, 1 - use.duration / 2 / every)
             elif use.hexblast:  # (R10 MECHBB2, 1.0.0 line 980: detonated as it lands, hexblast_play)
@@ -18748,11 +18749,17 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     dps = unscale_own(sets, previous, entry)  # (GEM21: its own previous line out, for the note)
     if scored not in plain_labels + (det_label,) or dps.get(scored, 0.0) <= 0:
         return [], []
+    from builder.search import strikes
+
     no_hit = NO_HIT_PLAIN.get(main.name)  # (GEM73: a set PoB scores as Hits the game doesn't deal: never the plain part)
     plain_label = max(tuple(k for k in plain_labels if k != no_hit) or plain_labels, key=lambda k: dps.get(k, 0.0))
     plain, det = dps.get(plain_label, 0.0), dps.get(det_label, 0.0)
     if main.name in PLAIN_SUM:  # (R10 MODEL20: PLAIN_SUM's note, every part happens each use)
         plain = sum(dps.get(k, 0.0) for k in PLAIN_SUM[main.name])
+    stabs = strikes.total(main.name, dps)  # (MISSING6: Rapid Assault's five Normal Strikes + its Final Strike, a use)
+    best_plain, plain_words = plain, plain_label
+    if stabs > 0:
+        plain, plain_words = stabs, strikes.words(main.name)
     # (R10 MODEL20) the cloud-only skills (Poison Trap, Release Toxins): no plain hit at all, the cloud's Poison added
     # below; the cloud itself is never the scored set (conditions.NO_HIT_STAT_SETS: the search moves off it)
     cloud_only = bool(no_hit) and all(k == no_hit for k in plain_labels)
@@ -18783,7 +18790,11 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
         factor *= FIRESTORM_BOLTS_MARGIN  # (steer the search to the plain set)
     # (steered: "Damage" rather than "DPS", so the ailments PoB derives from the detonation's hit shrink with it: probe
     # POE2T2199, Rapid Assault's Explosion set kept its Bleed under a DPS line and stayed the search's choice)
-    mods = set_mix_mods("Damage" if steer else "DPS", factor, main.name, entry)  # (GEM62: Armour as though)
+    if steer and stabs > 0:  # (MISSING6: a steered Hit is the best stab's size, so no ailment comes from the six together)
+        mods = (set_mix_mods("Damage", best_plain / dps[scored] * FIRESTORM_BOLTS_MARGIN, main.name, entry)
+                + set_mix_mods("DPS", stabs / best_plain, main.name, entry))
+    else:
+        mods = set_mix_mods("Damage" if steer else "DPS", factor, main.name, entry)  # (GEM62: Armour as though)
     _, by_note, by_play = DETONATED_BY.get(main.name, ("",) + DETONATED_TEXT.get(main.name, (
         "a Detonator skill hits the " + word, "a Detonator skill (Detonating Arrow, Explosive Spear, a grenade, ...)")))
     note = {
@@ -18791,10 +18802,11 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                   + ("set it off*" if main.name in DETONATED_BY or main.name in DETONATED_TEXT else "Detonate it*")), "value": f"x{factor:.3f}",
         "confidence": "MEDIUM-LOW", "entry": entry,
         "set_damage": set_damage(mods, main.name),  # (GEM42: strongest_ailment_model divides it out)
-        "set_shares": {plain_label: zap, det_label: s * there},  # (GEM22: strongest_ailment_model; GEM47: x there)
-        "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; {plain_label} {plain:,.0f}, {det_label} "
+        "set_shares": ({**strikes.parts(main.name), det_label: s * there} if stabs > 0 else
+                       {plain_label: zap, det_label: s * there}),  # (GEM22: strongest_ailment_model; GEM47: x there)
+        "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; {plain_words} {plain:,.0f}, {det_label} "
                   f"{det:,.0f}). The game sets the {det_label} off only when {by_note}: {s:.0%} of "
-                  f"them ({how}), so {plain_label}" + (f" x {zap:.0%}" if stays else "") + f" + {det_label} x {s:.0%}"
+                  f"them ({how}), so {plain_words}" + (f" x {zap:.0%}" if stays else "") + f" + {det_label} x {s:.0%}"
                   + (f" x {there:.0%}" if stay is not None and s > 0 else "") + f" = {total:,.0f} DPS"
                   + (f"; the lodged spear zaps the boss only while it stays within reach: {zap:.0%} of its life "
                      f"({zap_how}; GEM48, R66-5, LOW); the boss standing still {still_total:,.0f}, every move its mean "
@@ -18819,6 +18831,9 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
         "play": (f"Set off {main.name}'s {word} with {by_play} to get the {det_label}. Without one: "
                  f"{plain * (1.0 + per_spike / 100.0 * spike_standing(main.name, number(uses), 0.0, limit, seconds) if per_spike > 0 else plain):,.0f}; with "
                  f"this build's: {total:,.0f}; every {word[:-1]}: {(plain + det_own) * spikes_more:,.0f}.")}
+    if stabs > 0:  # (MISSING6: the stabs a use in Hits of the scored size, for strikes.spread; the Explosion's own not in it)
+        note["strikes"] = stabs / (best_plain if steer else dps[scored])
+        note["basis"] += f". {strikes.WHY[main.name][0]} ({strikes.WHY[main.name][1]}); PoB's own score counts one of them"
     if no_hit:  # (GEM73: NO_HIT_PLAIN's note: the cloud's Hits out, its Poison in, as gas_arrow_model's)
         cloud_input = GAS_CLOUD_10_INPUT if main.name in GAS_CLOUD_10 else GAS_GRENADE_CLOUD_INPUT
         cloud_set = next((x for x in sets if x.get("label") == no_hit), {})
@@ -19610,8 +19625,9 @@ def parried_payoff(main_name: str | None, sets: list[dict]) -> float:
 
 def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], share: float, how: str,
                     forbidden: set[str] = frozenset(), previous: list[dict] | None = None,
-                    fragments: float = 0.0) -> tuple[list[dict], list[dict]]:
-    """A SHOCK_SETS skill's extra part only on a Shocked boss, or a PARRIED_SETS skill's only on a Parried one (see
+                    fragments: float = 0.0, hits: float = 1.0) -> tuple[list[dict], list[dict]]:
+    """(MISSING6: `hits`, the plain set's Hits a use, strikes.count: Bloodied Blade's two Strikes; the extra part once a use)
+    A SHOCK_SETS skill's extra part only on a Shocked boss, or a PARRIED_SETS skill's only on a Parried one (see
     above): `sets` the bridge's setRates for its group, `share` the share of its hits that find the boss so, `how` its
     basis. `fragments` (R10 GEM11): a shotgun skill's fragments that hit a use (_shotgun_count; 0: not one), which the
     shotgun line gives the plain set only while it is the calculated one: scored on the extra set, the plain part is
@@ -19633,6 +19649,7 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
     fragments = fragments if fragments > 1 else 0.0
     if fragments and scored == extra_label:  # (R10 GEM11: the shotgun line isn't made off its Projectile set)
         plain *= fragments
+    plain *= max(hits, 1.0)
     total = plain + extra * share
     factor = total / dps[scored]
     steer = scored == extra_label and share <= 0
@@ -19645,8 +19662,9 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
             "label": f"{main.name}: its {extra_label} only on a Parried boss*", "value": f"x{factor:.3f}",
             "confidence": "MEDIUM", "entry": entry,
             "set_damage": set_damage(mods, main.name),  # (GEM42: strongest_ailment_model divides it out)
-            "set_shares": {plain_label: 1.0, extra_label: share},  # (GEM22: strongest_ailment_model)
-            "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; {plain_label} {plain:,.0f}, "
+            "set_shares": {plain_label: max(hits, 1.0), extra_label: share},  # (GEM22: strongest_ailment_model)
+            "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; "
+                      + (f"{hits:g} x " if hits > 1 else "") + f"{plain_label} {plain:,.0f}, "
                       f"{extra_label} {extra:,.0f}"
                       + (f", x{1 + second:.2f} for its {second:.0%} chance of a second Shockwave (quality; GEM67)"
                          if second > 0 else "") + ") as if every hit made one. The game makes it only when the hit "
@@ -22818,7 +22836,7 @@ VOID_ILLUSION_ENTRY = "model-gem27-void-illusion"
 # id: {the granted skill: (the copy's id, the explosion's id)}. PoB's Full DPS row for it has an EMPTY name ("Explode Void
 # Illusion" is only the bridge's label for it), so it is cut by the skill's own name, as the beams' (POE2T37135). Shadow
 # Illusion (Gloomform's) is the same skill twice over: same Cooldown (4 s), damage and words, plus "The same explosion is
-# also Triggered if you are Hit while Sprinting", which isn't counted (an UNDERCOUNT).
+# also Triggered if you are Hit while Sprinting" (MISSING6, U153: missing6.SPRINT_BLAST's note, with Queen's Procession).
 SHADOW_ILLUSION = "Shadow Illusion"
 ILLUSIONS = {VOID_ILLUSION: ("VoidIllusionSpawnPlayer", "ExplodeVoidIllusionPlayer"),
              SHADOW_ILLUSION: ("ShadowIllusionSpawnPlayer", "ExplodeShadowIllusionPlayer")}
@@ -22894,7 +22912,8 @@ def copies_destroyed(gap: float, copy_seconds: float, use_every: float, cooldown
     """(PBEXPORT7) Dodge-roll copies destroyed a second (see the notes above): a copy every `gap` s (held to 1 /
     `cooldown`), each standing `copy_seconds`. `draws` (a Shade): destroyed by any boss use (one every `use_every` s,
     random in time) while it stands. Else: only the use a DODGING roll (one every `dodge_gap` s; 0 = every roll)
-    dodged, `share` of them landing on it. At most one a boss use; 0 without rolls or boss uses."""
+    dodged, `share` of them landing on it. At most one a boss use; 0 without rolls or boss uses. One copy a roll: several Shades
+    share the boss's uses, missing6.shades_destroyed (A67-616)."""
     if gap <= 0 or use_every <= 0 or copy_seconds <= 0:
         return 0.0
     made = 1 / gap if cooldown <= 0 else min(1 / gap, 1 / cooldown)
@@ -22911,6 +22930,12 @@ def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False,
     copy's additional-Remnant %, how), else stats["_lingering_chance"], else the level-20 76%."""
     stats = stats or {}
     chance = chance or stats.get("_lingering_chance") or (76.0, "76% (the level-20 gem's: the build's own gem not read)")
+    if on_map := stats.get("_map_rolls"):  # (MISSING6, U155: a mapping build that rolls through packs for its Shades)
+        rolls, share, map_how = on_map
+        per = 1 + min(max(number(chance[0]), 0.0), 100.0) / 100
+        return rolls * share * per, (
+            f"{map_how}; the copy draws no attacks, so only hits meant for you as you rolled reach it ({DODGED_ON_COPY:.0%} of "
+            f"them, a game-decided rate, LOW): {share:.0%} of the copies destroyed x {per:g} Power Charge Remnants ({chance[1]})")
     # (AUDIT95 A67-309) at most one additional Remnant a copy: a chance above 100% making a second one is UNVERIFIED,
     # so it is capped at 100% and the uncapped reading is a row
     raw = max(number(chance[0]), 0.0)
@@ -22943,7 +22968,9 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
                         main: str = "", fight_gap: float = 0.0, use_every: float = 0.0,
                         where: str = "", draws: bool = True,
                         copy: tuple[float, str] = (VOID_COPY_SECONDS, ""), name: str = VOID_ILLUSION,
-                        row: str = VOID_ILLUSION) -> tuple[float, list[dict], list[dict]]:
+                        row: str = VOID_ILLUSION, volatile: float = 0.0, extra: float = 0.0,
+                        beside: tuple = (), limit: int = 3, far: str = "", nearer: str = ""
+                        ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Void Illusion, or its twin Shadow Illusion (`name`; `row`: its explosion's Full DPS
     row) (see above): `blast` one explosion's damage (PoB's), `cooldown` the
     copy's cooldown (PoB's, after recovery), `main_dps` the main skill's, `pob` PoB's Full DPS entry (taken out);
@@ -22951,61 +22978,103 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
     fight's own rolls (roll_cadence; 0 = none); `use_every`: seconds between the boss's uses (boss_use_every, at
     `where`; 0 = no rate); `draws`: its copies are Shades that draw the boss's uses (1.0), else only the dodged use
     reaches one (DODGED_ON_COPY's note); `copy`: (the copy's seconds, how), mechr1.void_shade_seconds' (MECHR4: the
-    build's Skill Effect Duration and Shade duration lines, "Shade duration is infinite"), else the base 2 s."""
+    build's Skill Effect Duration and Shade duration lines, "Shade duration is infinite"), else the base 2 s.
+    (MISSING6, U155) `volatile`: Volatile Shades' own blast, for every Shade that ends (one that runs out too: Shroud's reading,
+    UNVERIFIED); `extra`: Prospero's Due's additional Shades a Shade made (taken to explode like it: UNVERIFIED). The last note
+    says "shades_made", the Shades your rolls create a second. (A67-616) `beside`: the other Shade skills the same rolls feed, each
+    (blast, cooldown, copy seconds, Volatile Shades' blast): their Shades share the boss's uses and the Shade `limit` with these, and
+    whether to roll on purpose is asked for all of them together. `far` (A67-617): why Volatile Shades' blast isn't in `volatile`; `nearer`: where
+    the explosion itself needs you nearer than the build stands."""
+    from builder.search import missing6
+
     blast, cooldown = max(number(blast), 0.0), max(number(cooldown), 0.0)
     copy_s = copy[0] if copy[0] == math.inf else (number(copy[0]) or VOID_COPY_SECONDS)
     fight_gap, use_every = max(number(fight_gap), 0.0), max(number(use_every), 0.0)
     label = f"{name}: explosions when the boss destroys your dodge-roll copies*"
     out = {row: pob} if pob > 0 else {}  # (MECHB45's tally: this group's own entry off the name's total)
     took = f"PoB rates the explosion at a flat rate ({pob:,.1f} DPS in Full DPS), taken out. " if pob > 0 else ""
-    if blast <= 0 or use_every <= 0:
+    volatile, extra = max(number(volatile), 0.0), max(number(extra), 0.0)
+
+    def made(gap: float) -> float:
+        return 0.0 if gap <= 0 else 1 / max(gap, cooldown)
+
+    if (blast <= 0 or use_every <= 0) and volatile <= 0:
         return 0.0, [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": VOID_ILLUSION_ENTRY,
+                          "shades_made": made((min(fight_gap, DODGE_EVERY) if fight_gap > 0 else DODGE_EVERY) if charged
+                                              else fight_gap),
                           "entry_cut": out, "basis": took + ("PoB gives the explosion no damage here" if blast <= 0 else
                                                              f"no boss use rate ({where}): no copy destroyed, 0")}]
-    hit = 1 - math.exp(-copy_s / use_every)
+    kinds = ((blast, cooldown, copy_s, volatile), *beside)
+    pool = tuple((1 + extra, own_cooldown, stands) for _, own_cooldown, stands, _ in kinds)
     free_gap = (min(fight_gap, DODGE_EVERY) if fight_gap > 0 else DODGE_EVERY) if charged else fight_gap
     reach = dict(draws=draws, dodge_gap=fight_gap if fight_gap > 0 else math.inf)  # (no dodging rolls: none aimed)
-    free = copies_destroyed(free_gap, copy_s, use_every, cooldown, **reach) * blast
-    purpose = max(DODGE_EVERY, cooldown)
+
+    def destroyed(gap: float, wide: bool = False) -> tuple[float, ...]:
+        if draws:
+            return missing6.shades_destroyed(gap, use_every, pool, limit, wide)
+        return tuple(copies_destroyed(gap, stands, use_every, own_cooldown, **reach) for _, own_cooldown, stands in pool)
+
+    def worth(gap: float, wide: bool = False, hits_alone: bool = False) -> tuple[float, ...]:
+        out = []
+        for popped, (own, own_cooldown, stands, second) in zip(destroyed(gap, wide), kinds):
+            # (one that never runs out ends by a hit alone)
+            ended = popped if stands == math.inf or hits_alone or gap <= 0 else (1 + extra) / max(gap, own_cooldown)
+            out.append(popped * own + ended * second)
+        return tuple(out)
+
+    free = worth(free_gap)[0]
+    purpose = max(DODGE_EVERY, min(own_cooldown for _, own_cooldown, _, _ in kinds))
     busy = lost = 0.0
     every, dps = free_gap, free
     if not charged and (fight_gap <= 0 or purpose < fight_gap):
-        extra = 1 / purpose - (1 / fight_gap if fight_gap > 0 else 0.0)
-        p_busy = min(roll_seconds * extra, 0.95)
+        more_rolls = 1 / purpose - (1 / fight_gap if fight_gap > 0 else 0.0)
+        p_busy = min(roll_seconds * more_rolls, 0.95)
         p_lost = p_busy * max(number(main_dps), 0.0)
-        p_dps = copies_destroyed(purpose, copy_s, use_every, cooldown, **reach) * blast
-        if p_dps - p_lost > free:
-            every, dps, busy, lost = purpose, p_dps, p_busy, p_lost
+        rolled = worth(purpose)
+        if sum(rolled) - p_lost > sum(worth(free_gap)):
+            every, dps, busy, lost = purpose, rolled[0], p_busy, p_lost
+    gone, together = destroyed(every), (1 + extra) * len(kinds)
     rolls = (f"the fight's own rolls ({'none' if fight_gap <= 0 else f'one every {fight_gap:.2f} s'}"
              + (f"; another model already has the build rolling every {DODGE_EVERY:g} s" if charged else "") + ")")
     basis = (took + f"The game: a copy each dodge roll, at most one per {cooldown:g} s (its cooldown), 1 Life, "
              + ("never expiring" if copy_s == math.inf else f"{copy_s:.2f} s") + (f" ({copy[1]})" if copy[1] else "")
              + "; it explodes only when an enemy destroys it: "
              + (f"a Shade draws the boss's uses (KeywordPopups Shade), so a boss use while it stands ({where}: a use "
-                f"every {use_every:.2f} s, {hit:.0%} of copies, at most one a use; LOW)" if draws else
+                f"every {use_every:.2f} s, each destroying one Shade; LOW)"
+                + (f"; a roll leaves {together:.3g} Shades" + (" of both skills" if beside else "") + f", {limit} at most stand (the Shade "
+                   f"Limit), and they share the uses that come meanwhile: {sum(gone):.3f} destroyed a second in all" if together > 1 else "")
+                if draws else
                 f"it draws no attacks (0.5's copy), so only the use a dodging roll dodged ({where}: a use every "
                 f"{use_every:.2f} s; {DODGED_ON_COPY:.0%} of those land on it, a game-decided rate, LOW, at most one a "
                 f"copy)")
              + ", THE USER's 13 Dec ruling 'from the build'; " + (f"rolling on purpose every {every:g} s" if busy > 0 else rolls)
-             + f": {dps / blast:.3f} explosions a second at {blast:,.1f} each")
+             + f": {gone[0]:.3f} explosions a second at {blast:,.1f} each"
+             + (f", and Volatile Shades' {volatile:,.1f} for each of {made(every) * (1 + extra):.3f} Shades a second that end "
+                "within its reach of the boss (LOW), one that runs out too (UNVERIFIED)" if volatile > 0 else f"; {far}" if far else "")
+             + (f"; Prospero's Due makes {extra:.2f} more a Shade, taken to explode like it (UNVERIFIED)" if extra > 0 else ""))
     if dps <= 0:
         why = (f"; rolling on purpose every {purpose:g} s would cost {main or 'the main skill'} more of its time than "
                "it gives: not counted" if fight_gap <= 0 and not charged else "")
         return 0.0, [], [{"label": f"{name}: not worth rolling for*", "value": "0 DPS", "confidence": "LOW",
-                          "entry": VOID_ILLUSION_ENTRY, "entry_cut": out, "basis": basis + why,
+                          "entry": VOID_ILLUSION_ENTRY, "entry_cut": out, "basis": basis + why, "shades_made": made(every),
                           "play": f"Rolling for {name} costs more than it gives here: 0 DPS from it."}]
     mods = [{**line("1% more Attack and Cast Speed", -100 * busy, skill=main),
                PLAYER_TIME_KEY: f"{name}'s rolls"}] if busy > 0 and main else []
     roll_note = [{"label": f"Time spent dodge rolling ({main})", "value": f"{busy:.1%} less Attack and Cast Speed",
                   "basis": (f"the build rolls every {every:g} s for {name}'s copies (beyond the fight's own "
                             f"rolls), each roll {roll_seconds:.3g} s away from {main}"), "confidence": "theory"}] if mods else []
-    literal = min(1 / every, 1 / cooldown if cooldown > 0 else 1 / every, 1 / use_every) * blast
+    literal = (min(made(every), 1 / use_every) * blast if use_every > 0 else 0.0) + made(every) * (1 + extra) * volatile
     return dps, mods, roll_note + [{
         "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": VOID_ILLUSION_ENTRY,
-        "entry_cut": out, "basis": basis,
+        "entry_cut": out, "basis": basis, "shades_made": made(every),
         "play": ((f"Dodge roll near the boss so it hits your copy (every {every:g} s): {dps:,.1f} DPS"
                   + (f", net of the extra rolls' time ({lost:,.1f})" if lost > 0 else ""))
                  + (f"; with only the fight's own rolls: {free:,.1f}" if busy > 0 else "")
+                 + (f"; if only a Shade the boss hits set off Volatile Shades: {worth(every, hits_alone=True)[0]:,.1f}" if volatile > 0 else
+                    f"; {far}" if far else "")
+                 + (f"; if one wide hit of the boss destroyed every Shade that stands (UNVERIFIED): {worth(every, wide=True)[0]:,.1f}"
+                    if draws and together > 1 else "")
+                 + (f"; {nearer}" if nearer else "")
                  + f"; every roll's copy destroyed (the upper reading): {literal:,.1f}; never rolling, or the boss "
                    f"ignoring the copies: 0.")}]
 
@@ -36187,6 +36256,9 @@ QP_LOSS_DELAY, QP_BAR_EMPTY = 4.0, 2.0
 # main skill's and the other groups' Extractions (build.queens_procession_impales; MISSING3: with the main skill's own hits and
 # Extractions held to the time you don't sprint, missing3.main_beside_sprint), and the play sprints when the swarm's
 # damage over the main skill's plus that is above 0.
+# (MISSING6, U153) A bout had three gaps: Gloomform's explosion at each self-hit (missing6.SPRINT_BLAST's note), a build that
+# "Cannot be Heavy Stunned while Sprinting" (Edyrn's Tusks; its bout never ends: queens_procession_priced's `pool`), and the
+# self-hits' cost in Life, which nothing charged (build.sprint_hurt, in assumptions' cost_damage a resolve later).
 QP_TICK_10 = 0.3
 QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000) on the main-hand weapon's damage)
     1: (6, 9, -7500), 2: (7, 11, -7300), 3: (8, 12, -7000), 4: (9, 14, -6700), 5: (11, 16, -6400), 6: (12, 18, -6200),
@@ -36224,19 +36296,21 @@ def queens_procession_level(character_level: int) -> int:
 
 
 def queens_procession_model(character_level: int, stats: dict, main_dps: float, texts: list[str] = (),
-                            pob_row: dict | None = None, impales: float = 0.0) -> list[dict]:
+                            pob_row: dict | None = None, impales: float = 0.0, blast: tuple = (0.0, 0.0, ""),
+                            pool: float = 0.0) -> list[dict]:
     """The rows for a build granted Queen's Procession (see above): its swarm's unscaled DPS while sprinting at the build's
     own stack reach, against the main skill's DPS; it counts 0 unless sprinting beats the main skill. `texts`: the build's
     lines (its +levels and Cooldown Recovery Rate). `pob_row` (MECHR8): PoB's useRates row for the swarm, when the bridge
     built it (the 1.0 overlay's skill, granted by the node): its scaled hit prices the 1.0 row (queens_procession_priced),
-    and PoB's own level stands (the +level rows are the unbuilt reading's)."""
+    and PoB's own level stands (the +level rows are the unbuilt reading's). `blast`, `pool`: queens_procession_priced's."""
     texts = [str(x).strip() for x in texts or ()]
     own = queens_procession_level(int(character_level or 1))
     bonus = sum(int(m.group(1)) for x in texts if (m := QP_LEVEL_LINE.match(x)))
     cdr = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for x in texts if (m := QP_CDR_LINE.match(x))) / 100
     if pob_row is not None and rules10.on():
-        return queens_procession_priced(own, character_level, stats, main_dps, pob_row, impales)
+        immune = any(SPRINT_NO_HEAVY_STUN.match(x) or SPRINT_NO_HEAVY_STUN_HIT.match(x) for x in texts)
+        return queens_procession_priced(own, character_level, stats, main_dps, pob_row, impales, blast, pool, immune)
     rows = _queens_procession_rows(min(40, own + bonus), character_level, stats, main_dps, max(1 + cdr, 0.1),
                                    f"level {min(40, own + bonus)} (character level {character_level}: {own}"
                                    + (f", +{bonus} from your +level lines" if bonus else "") + ")")
@@ -36246,13 +36320,13 @@ def queens_procession_model(character_level: int, stats: dict, main_dps: float, 
         rows.append({**base, "label": f"{QUEENS_PROCESSION}: at character level only (PoB's reading)*",
                      "confidence": "MEDIUM (R32-4: whether +level lines reach a tree-granted skill)"})
     for row in rows:  # (MECHR8: the bout figures are queens_procession_priced's only)
-        for key in ("_ticks", "_mult", "_how"):
+        for key in ("_ticks", "_mult", "_how", "_hurt", "_endless"):
             row.pop(key, None)
     return rows
 
 
 def _queens_procession_rows(level: int, character_level: int, stats: dict, main_dps: float, speed: float,
-                            level_how: str) -> list[dict]:
+                            level_how: str, immune: bool = False) -> list[dict]:
     from builder.search import recovery  # (recovery imports nothing of models at load)
 
     ten = rules10.on()
@@ -36276,11 +36350,13 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
                                       (QP_SELF_STUN_MORE - 1) * 100) / 100) if ten else QP_SELF_STUN_MORE
     per = (recovery.HEAVY_STUN_SCALE_PLAYER * self_hit * (1 - reduced) * QP_PLAYER_PHYSICAL_STUN * self_stun
            / threshold) if threshold > 0 else 1.0
-    stun_at = max(1, math.ceil(1 / per - 1e-9)) if per > 0 else None  # the tick that Heavy Stuns you
+    stun_at = max(1, math.ceil(1 / per - 1e-9)) if per > 0 and not immune else None  # the tick that Heavy Stuns you
     if stun_at is not None and stun_at <= 1:
         ticks, how = 0, "its first self-hit alone fills your Heavy Stun bar: no sprint bout without a stun"
     elif stun_at is None:
-        ticks, how = QP_MAX_STACKS, "its self-hits build no Heavy Stun: the stacks reach the cap and stay"
+        ticks, how = QP_MAX_STACKS, ("you can't be Heavy Stunned while Sprinting (that it holds for the swarm's own hits is "
+                                     "UNVERIFIED): the stacks reach the cap and stay" if immune else
+                                     "its self-hits build no Heavy Stun: the stacks reach the cap and stay")
     else:
         ticks = stun_at - 1
         how = (f"each self-hit fills {per:.1%} of your Heavy Stun bar (0.65 x {self_hit:.0f} x {1 - reduced:.0%} after "
@@ -36309,7 +36385,8 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
                       f"({ticks * tick / speed:.1f} s), stop before the stun, and wait {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks "
                       f"and the bar to clear; {sprint_dps:,.0f} DPS unscaled while sprinting") if ticks > 0 else
                      "Sprinting would Heavy Stun you at the first swarm hit: don't sprint into the boss"}]
-    rows[0].update(_ticks=ticks, _mult=mult, _how=how)  # (MECHR8: queens_procession_priced's bout; popped below)
+    # (MECHR8: queens_procession_priced's bout; popped below)
+    rows[0].update(_ticks=ticks, _mult=mult, _how=how, _hurt=self_hit * (1 - reduced), _endless=stun_at is None)
     if ten:  # (GAP3) 1.0: the swarm Hits with the main-hand weapon (not read here): its DPS isn't priced; 0 as before
         row = rows[0]
         row["basis"] = (f"{level_how}: under the 1.0 files (27312575) the swarm Hits with your main-hand weapon's "
@@ -36331,7 +36408,8 @@ QP_QUEST = "needs the quest"  # (memory quest-locked-ascendancy-nodes: Devotion 
 
 
 def queens_procession_priced(level: int, character_level: int, stats: dict, main_dps: float,
-                             pob_row: dict, impales: float = 0.0) -> list[dict]:
+                             pob_row: dict, impales: float = 0.0, blast: tuple = (0.0, 0.0, ""), pool: float = 0.0,
+                             immune: bool = False) -> list[dict]:
     """(MECHR8, the manager 16 Dec 18:40) The 1.0 swarm priced from PoB's own row, now that the bridge makes the node grant
     QueensProcessionReservationPlayer (the overlay's skill; the line was {nil} before: an UNDERCOUNT for every Ritualist
     with Devotion to the King). PoB's row is a nonstop use at the attack speed and outside Full DPS (checked: POE2T30168, a
@@ -36343,9 +36421,13 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     QP_LOSS_DELAY + QP_BAR_EMPTY for the stacks and the bar to clear (the main skill then): the added DPS is
     bout / cycle x (swarm - main), 0 unless the swarm beats the main skill. Returns the rows; the first carries "added".
     (MECHR67) `impales`: the DPS over the fight its bouts' Impales give (QP_TICK_10's note; counted by assumptions.impale, not
-    in "added"): the play sprints when both together gain. "bout": (its hits a second over the fight, whether it sprints)."""
+    in "added"): the play sprints when both together gain. "bout": (its hits a second over the fight, whether it sprints).
+    (MISSING6, U153) `blast`: Gloomform's explosion at each of your self-hits: (its damage, other hits on you a second while you
+    sprint that set it off too, what they are). `immune`: you can't be Heavy Stunned while Sprinting, so one bout lasts the whole
+    fight; its stacks grow over the boss's `pool` (0: the average on the way to 50, the lower reading). "swarm": what a map pack's
+    reading needs (missing6.sprint_on_packs)."""
     rows = _queens_procession_rows(level, character_level, stats, main_dps, 1.0, f"level {level} (PoB's, from the character "
-                                   f"level {character_level})")
+                                   f"level {character_level})", immune)
     row = rows[0]
     speed = number(pob_row.get("speed"))
     per_use = number(pob_row.get("TotalDPS")) / speed if speed > 0 else 0.0
@@ -36353,15 +36435,28 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     rate = 1 / cooldown if cooldown > 0 else 1 / QP_TICK_10
     ticks = int(row.pop("_ticks", 0))
     mult = number(row.pop("_mult", 1.0)) or 1.0
-    swarm = per_use * mult * rate if ticks > 0 else 0.0
+    hurt, endless = number(row.pop("_hurt", 0.0)), bool(row.pop("_endless", False))
+    burst, others, others_how = max(number(blast[0]), 0.0), max(number(blast[1]), 0.0), blast[2]
+    if endless and pool > 0:  # (a whole fight in one bout: 50 stacks after 50 hits, then all of them to the end)
+        most = 1 + QP_PER_STACK * QP_MAX_STACKS
+        for _ in range(4):
+            each = per_use * mult * rate + burst * (rate + others)
+            hits = pool / each * rate if each > 0 else 0.0
+            if hits <= QP_MAX_STACKS:
+                break
+            mult = most - (most - (1 + QP_PER_STACK * (QP_MAX_STACKS - 1) / 2)) * QP_MAX_STACKS / hits
+    blown = burst * (rate + others) if ticks > 0 else 0.0
+    swarm = per_use * mult * rate + blown if ticks > 0 else 0.0
     bout = ticks / rate if ticks > 0 else 0.0
-    cycle = bout + QP_LOSS_DELAY + QP_BAR_EMPTY
+    cycle = bout + (0.0 if endless else QP_LOSS_DELAY + QP_BAR_EMPTY)
     share = bout / cycle if cycle > 0 else 0.0
     impales = number(impales) if ticks > 0 else 0.0  # (MISSING3: below 0 where the main's own lost Extractions cost more)
     gain = share * (swarm - main_dps)
     played = ticks > 0 and gain + impales > 0
     added = gain if played else 0.0
     row["bout"], row["sprint"] = (share * rate, played), share
+    row["swarm"] = {"hit": per_use, "tick": 1 / rate, "ticks": math.inf if endless and ticks > 0 else ticks, "hurt": hurt}
+    row["hurt"] = (hurt * rate * share, rate * share) if played else (0.0, 0.0)
     row["label"] = f"{QUEENS_PROCESSION}: the locust swarm while sprinting ({QP_QUEST})*"
     row["value"] = round(added + (impales if played else 0.0), 1)
     row["added"] = added
@@ -36369,9 +36464,16 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
                     f"overlay's skill): {per_use:,.1f} a hit (TotalDPS {number(pob_row.get('TotalDPS')):,.1f} / its "
                     f"{speed:.2f} uses/s; the build's modifiers applied), {rate:.2f} hits/s (its {cooldown or QP_TICK_10:g} s "
                     f"repeat interval), x{mult:.2f} the average Swarm's Advance over a bout of {ticks} ticks ({bout:.1f} s, "
-                    f"stun-bounded: {row.get('_how', '')}): {swarm:,.0f} DPS while sprinting against the main skill's "
-                    f"{main_dps:,.0f}; a cycle is the bout + {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks and the bar "
-                    f"to clear ({share:.0%} sprinting)"
+                    f"stun-bounded: {row.get('_how', '')})"
+                    + (f", and Gloomform's explosion at each of them ({SHADOW_ILLUSION}: Triggered when you are Hit while Sprinting, no "
+                       f"cooldown): {burst:,.0f} each"
+                       + (f", {others:.2f} a second more from {others_how}" if others > 0 else "") + f", {blown:,.0f} a second"
+                       if burst > 0 else "")
+                    + f": {swarm:,.0f} DPS while sprinting against the main skill's {main_dps:,.0f}; "
+                    + ("the bout lasts the whole fight" if endless else
+                       f"a cycle is the bout + {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks and the bar to clear "
+                       f"({share:.0%} sprinting)")
+                    + f"; the swarm's hits on you cost {hurt * rate:,.0f} Life a second while you sprint"
                     + (f": {added:+,.0f} DPS ({share:.0%} x ({swarm:,.0f} - {main_dps:,.0f}))" if played else
                        ": it doesn't beat the main skill, so the play doesn't sprint into the boss: 0")
                     + (f"; its hits' Impales, Extracted by your Attacks, {'add' if played else 'would add'} {impales:,.0f} "
@@ -36380,9 +36482,11 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
                        if impales < 0 else ""))
     row.pop("_how", None)
     row["confidence"] = "MEDIUM (stacks, R31-9; the bout's wait) / HIGH (PoB's scaled hit, the hit rate)"
-    row["play"] = (f"Without it: the main skill all fight. With it ({QP_QUEST}): sprint through the boss in bouts of {ticks} "
-                   f"ticks ({bout:.1f} s), stop one short of the self-stun, then the main skill for "
-                   f"{QP_LOSS_DELAY + QP_BAR_EMPTY:g} s while the stacks and the bar clear: {swarm:,.0f} DPS while sprinting"
+    row["play"] = (f"Without it: the main skill all fight. With it ({QP_QUEST}): "
+                   + ("sprint in tight circles through the boss all fight" if endless else
+                      f"sprint through the boss in bouts of {ticks} ticks ({bout:.1f} s), stop one short of the self-stun, then the main "
+                      f"skill for {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s while the stacks and the bar clear")
+                   + f": {swarm:,.0f} DPS while sprinting" + (f" ({blown:,.0f} of it Gloomform's explosions)" if blown > 0 else "")
                    + (f", and your Attacks then Extract its Impales for {impales:,.0f} DPS" if impales > 0 else "")
                    if played else f"Without it / with it: the main skill all fight ({swarm:,.0f} DPS while sprinting "
                    f"doesn't beat its {main_dps:,.0f})")
@@ -54554,7 +54658,10 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
             # (MISSING6, U92: on a map the projectiles land among the other monsters of the pack too)
             burst = (number(next((x for x in sets if x.get("label") == "Projectiles"), {}).get("AreaOfEffectRadius")) / 10
                      or VOLCANO_SPRAY_RADIUS)
-            others = (1 - 1 / 8) * missing6.in_the_blast(burst)
+            # (U128: they land at random round the volcano, not aimed: RESEARCH102 R102-50, no aiming stat on its sets and a clip; so
+            # past the pack's own circle where their reach is wider than it)
+            wide = max(volcano_spray_reach(sets, speed_mod)[0] / (missing6.pack_radius()), 1.0)
+            others = (1 - 1 / 8) * missing6.in_the_blast(burst) / wide ** 2
             spray_packs = (timed + slammed) * n * others * per
             if boss is not None:  # (MECHB116: the boss stays within the spray's disc for stay_share of its life)
                 v_reach = volcano_spray_reach(sets, speed_mod)[0]  # (MECHBB7, R104-13)
@@ -61840,13 +61947,23 @@ def minion_heal_rates(skills: list[Skill], rows: dict, texts: list[str], flask: 
 
 
 LIFE_WALK_STEPS = 30  # (the Life levels life_walk_deaths solves over)
+# (MISSING6, U159; an UNDERCOUNT of Minions alive) KeywordPopups Reviving Minion (27643583; the same words on metabot.gg's glossary):
+# "Reviving Minions will rapidly heal if they have not taken damage for 8 seconds." Nothing read it: between two hits far apart a
+# Minion got only its regeneration back. How fast "rapidly" is stands in no file (checked: every stat id of 27643583 with minion and
+# regen / heal / recover, or not_taken / no_damage / recently; the wiki refused the read): 20% of its Life a second, what SQUIRE2 saw on
+# a real Squire's panel (UNVERIFIED that it is this heal; LOW). Only the boss's hits count as damage here: burning ground would hold it
+# up. Row MINION_NO_QUICK: without it. NOT here: Minion Pact's own drain (pact_uses_per_kill), a map's packs.
+REVIVING_CALM, REVIVING_HEAL = 8.0, 0.20
+MINION_NO_QUICK = "without the quick heal after 8 s without damage"
 
 
 @functools.lru_cache(maxsize=4096)
-def life_walk_deaths(life: float, shield: float, hits: tuple[tuple[float, float], ...], heal: float) -> float:
+def life_walk_deaths(life: float, shield: float, hits: tuple[tuple[float, float], ...], heal: float,
+                     calm: tuple[float, float] = (0.0, 0.0)) -> float:
     """(MECHB90) Deaths per boss use of a minion with `life` and `shield`: each use one of `hits` (chance, size; the rest of
     the chance no hit), `heal` Life regained before each (to full Life; the shield, hit first, isn't refilled). One over
-    the expected uses until it dies from full, solved over LIFE_WALK_STEPS levels of its pool (linear between them)."""
+    the expected uses until it dies from full, solved over LIFE_WALK_STEPS levels of its pool (linear between them).
+    `calm` (U159: REVIVING_CALM's note): (the uses since its last hit after which it heals fast, the Life it then gets a use)."""
     pool = life + shield
     if pool <= 0 or sum(p for p, d in hits if d > 0) <= 0:
         return 0.0
@@ -61862,9 +61979,25 @@ def life_walk_deaths(life: float, shield: float, hits: tuple[tuple[float, float]
         f = min(x - i, 1.0)
         row[i] -= p * (1 - f)
         row[i + 1] -= p * f
+    calm_from, quick = calm
+    stay = 1 - sum(p for p, d in hits if p > 0 and d > 0)
     for i in range(n):
         row, s = a[i], (i + 1) * step
         row[i] += 1.0
+        if quick > 0:  # (each level stands for "just hit": the uses until the next hit are played one by one)
+            quiet, waited = 1.0, 0
+            while quiet > 1e-9:
+                waited += 1
+                at = s if s >= life else min(life, s + waited * heal + max(waited - calm_from, 0.0) * quick)
+                worth = quiet / max(1 - stay, 1e-12) if at >= life - 1e-9 else quiet  # (full: it waits there for the next hit)
+                row[n] += worth
+                for p, d in hits:
+                    if p > 0 and 0 < d < at - 1e-9:
+                        add(row, at - d, worth * p)
+                if at >= life - 1e-9:
+                    break
+                quiet *= stay
+            continue
         row[n] = 1.0
         s = s if s >= life else min(life, s + heal)
         rest = 1.0
@@ -61983,7 +62116,7 @@ _SHIELD_NOW = [1.0, 0.0, 0.0]  # (the walk's state while one shielded call runs:
 
 
 def _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed, shield, minion=True,
-                    proximal=0.0):
+                    proximal=0.0, reviving=False):
     """minion_boss_kills with Bone Offering's shield on (BONE_OFFERING's note): hits x shield[1], hits over shield[2]
     absorbed once a shield[3] s. Returns (deaths a second, how, shields lost a second): (COV82, AUDIT67's MINOR) the
     losses are THIS walk's, handed back explicitly (cleared before it), so no later minion reads an earlier one's."""
@@ -61991,7 +62124,7 @@ def _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player
     _SHIELD_LOSSES[0] = 0.0
     try:
         rate, how = minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                      minion=minion, proximal=proximal)
+                                      minion=minion, proximal=proximal, reviving=reviving)
         return rate, how, _SHIELD_LOSSES[0]
     finally:
         _SHIELD_NOW[:] = [1.0, 0.0, 0.0]
@@ -62530,11 +62663,11 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                       slow: float = 1.0, catch: float | str | None = MINION_CATCH, player: float | None = None,
                       split: float = 0.5, routed: tuple[float, float] | None = None,
                       shield: tuple[float, float, float, float] | None = None, minion: bool = True,
-                      proximal: float = 0.0, on_rows=None) -> tuple[float, str]:
+                      proximal: float = 0.0, on_rows=None, reviving: bool = False) -> tuple[float, str]:
     """(one minion's deaths a second to the boss's hits, how) for minion skill `name` (see MINION_CATCH's note).
     `proximal` (MECHB115, PROXIMAL_MOD's note): metres beyond which the boss can't damage it (0: no such mod).
     `minion` (MECHB112, BOSS_MINION_PENALTY's note): the boss skills' damage against player minions applies (False for
-    a totem).
+    a totem). `reviving` (U159, REVIVING_CALM's note): it heals fast after 8 s without damage.
     `shield` (MECHB109, BONE_OFFERING_SHIELD's note): (the share of the fight it is shielded, the multiplier on its hit
     damage taken while shielded, the hit size in its Life above which the first hit a shield is absorbed, the seconds a
     shield lasts): the rate is the shielded and unshielded walks weighted by that share.
@@ -62553,16 +62686,16 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
     if shield is not None and pool > 0 and min(number(shield[0]), 1.0) > 0:  # (MECHB109: Bone Offering's shield)
         up = min(number(shield[0]), 1.0)
         plain, plain_how = minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                             minion=minion, proximal=proximal)
+                                             minion=minion, proximal=proximal, reviving=reviving)
         guarded, _, losses = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                     shield, minion, proximal)
+                                     shield, minion, proximal, reviving)
         after_how = ""
         if len(shield) > 4 and number(shield[2]) > 0:  # (COV81: BONE_OFFERING_AFTER_LOSS's note: the 1 s after a loss)
             seconds = number(shield[5]) if len(shield) > 5 else bone_offering_after_seconds()  # (RECHECK1: quality)
             window = min(1.0, max(losses, 0.0) * seconds)
             if window > 0:
                 lost, _, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                          (1.0, number(shield[4]), number(shield[2]), number(shield[3])), minion, proximal)
+                                          (1.0, number(shield[4]), number(shield[2]), number(shield[3])), minion, proximal, reviving)
                 guarded = (1 - window) * guarded + window * lost
             after_how = (f"; {losses:.3f} shields lost a second, each followed by {seconds:g} s of "
                          f"hits x{number(shield[4]):.2f} ({window:.1%} of its shielded time)")
@@ -62691,8 +62824,9 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         # (MECHB90: one minion's Life walked hit by hit, healed between; before: the one-hit kills plus the mean chip less
         # the regeneration over its pool, which counted overkill and never let a chipped minion die to a smaller hit)
         part = round(number(life) / pool, 3)
+        calm = (round(REVIVING_CALM / every, 3), round(REVIVING_HEAL * number(life) * every / pool, 3)) if reviving else (0.0, 0.0)
         rate = life_walk_deaths(part, round(1 - part, 3), tuple(sorted((round(p, 9), d) for d, p in walk.items())),
-                                round(max(number(regen), 0.0) * every / pool, 3)) / every
+                                round(max(number(regen), 0.0) * every / pool, 3), calm) / every
         if rate > best:
             best, best_lost = rate, lost_s
             best_how = (f"{name}: {pool:,.0f} Life + Energy Shield; of {preset}'s {len(rows)} damaging skills, a use that "
@@ -62701,6 +62835,8 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                         f"{chip / reach if reach else 0:,.0f} a reaching use; one use every {every:.2f} s x {reach_how}: "
                         f"{rate:.3f} deaths/s"
                         + (f" with {number(regen):,.0f} Life/s regained" if number(regen) > 0 else "")
+                        + (f", and {REVIVING_HEAL:.0%} of its Life a second once {REVIVING_CALM:g} s pass without a hit (the game's rule; "
+                           "the speed UNVERIFIED)" if reviving else "")
                         + routed_how + tangible_how
                         + ("" if len(presets) == 1 else " (the worst case: the real preset with the most deaths)"))
     if _SHIELD_NOW[1] > 0:  # (COV81: the shielded walk's losses, read by the caller for the 1 s after each)
@@ -64711,6 +64847,10 @@ def parrying_defence_model(plan: "ParryPlan", texts: Iterable[str], forbidden: s
 # - Runic Ward regeneration x(1 + N%) while sprinting: PoB's WardRegenRecovery x N% x the sprint share, a second (added
 #   to the other increases: N / (100 + theirs) of the regeneration, so x N% is the upper reading).
 SPRINT_NO_HEAVY_STUN = re.compile(r"^Cannot be Heavy Stunned while Sprinting$", re.I)
+# (MISSING6: a jewel's line on poe2db's Heavy_Stun page, "Pale Sovereign's Demand"; stat cannot_be_heavy_stunned_while_sprinting_if_
+# hit_recently, which no row of game 27643583's export carries, checked: every stat column of its 74 tables; so the search can't
+# offer it, and it counts for a build that has it already)
+SPRINT_NO_HEAVY_STUN_HIT = re.compile(r"^Cannot be Heavy Stunned while Sprinting if you've been Hit Recently$", re.I)
 SPRINT_WARD_REGEN = re.compile(r"^(\d+(?:\.\d+)?)% increased Runic Ward Regeneration Rate while Sprinting$", re.I)
 # (MISSING8, U41: the Bat Idol's Bonded boots line, life_regeneration_per_minute_%_while_sprinting; was only in the row's head)
 # (MISSING8, C6: Legionstride's 1.0 line, block_chance_+%_while_sprinting)
@@ -66415,6 +66555,8 @@ def spirit_boar_model(texts: list[str], level: int, armour: float, phys_reductio
 # lines), never for another Igniting main (an OVERCOUNT beside one before). A side trap's own spread not read (lower).
 # Spacing (MECHR42 (3)): unreached members taken within the radius, the upper side; RESEARCH127 E4 (HIGH: a spread
 # Ignite spreads again) leans toward it on a bunched pack.
+# (MISSING6, U132, 24 Dec) Under the 1.0 rules missing6.on_packs reads these lines instead (Assumptions.models), by the pack's own
+# spacing: at 8 monsters in 4 m a 1.5 m spread reaches 1.9 of them, not all 8 (an OVERCOUNT here). This model stays for 0.5.
 IGNITE_SPREAD = re.compile(r"^Ignites (you inflict|inflicted with this Weapon) spread to other (?:Enemies|Targets) that "
                            r"stay within (\d+(?:\.\d+)?) metres? for (\d+(?:\.\d+)?) seconds?$", re.I)
 IGNITE_SPREAD_FASTER = re.compile(r"^Modifiers which make Ignite deal damage faster also affect how quickly it Spreads$",

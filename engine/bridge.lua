@@ -9003,6 +9003,38 @@ local function applyTravellerChoices(choices)
 	spec:BuildAllDependsAndPaths()
 end
 
+-- (MISSING6, U126) A saved build of ours carries the thresholds its resetConfig wrote (PoB's ConfigTab:Save writes every config input,
+-- cullingStrike<Rarity>Threshold too), but PoB reads them from data.gameConstants, which a load left as the engine had them: PoB's own on
+-- a fresh engine, another request's on a used one. The active config set's are put there before the load calculates. A code without any
+-- (a pasted one) changes nothing: resetConfig follows it.
+function bridge.cullFromXml(xmlText)
+	local active = xmlText:match('<Config[^>]-activeConfigSet="([^"]*)"')
+	local found
+	for head, body in xmlText:gmatch("<ConfigSet(%s[^>]*[^/])>(.-)</ConfigSet>") do
+		if not active or head:match('%sid="([^"]*)"') == active then
+			for attrs in body:gmatch("<Input%s([^>]*)>") do
+				local rarity = attrs:match('name="cullingStrike(%a+)Threshold"')
+				local value = tonumber(attrs:match('number="([^"]*)"') or "")
+				if rarity and value then
+					found = found or { }
+					found[rarity] = value
+				end
+			end
+		end
+	end
+	if found then
+		bridge.setCull(found)
+	end
+	return found
+end
+-- PoB's own thresholds back, then these (by rarity: "Unique", "Normal", "Magic", "Rare")
+function bridge.setCull(byRarity)
+	for _, rarity in ipairs({ "Unique", "Normal", "Magic", "Rare" }) do
+		local key = "CullingStrike" .. rarity .. "Threshold"
+		bridge.pobCull[key] = bridge.pobCull[key] or data.gameConstants[key]
+		data.gameConstants[key] = byRarity[rarity] or bridge.pobCull[key]
+	end
+end
 function bridge.loadXml(args)
 	wipeGlobalCache()
 	bridge.offhandStash = { }  -- (FIXUP4, AUDIT99 A67-384: PoB's item ids restart, so the old item's id is another item)
@@ -9036,6 +9068,7 @@ function bridge.loadXml(args)
 		local joined = list .. (list ~= "" and "," or "") .. table.concat(added, ",")
 		return head:gsub('(%snodes=")[^"]*"', function(open) return open .. joined .. '"' end, 1) .. body .. tail
 	end)
+	bridge.cullFromXml(xmlText)
 	loadBuildFromXML(xmlText, args.name or "build")
 	-- (PARSE2) An imported build's item whose base PoB's loaded data doesn't hold (a 1.0 base on the 0.5 data, a
 	-- misspelt base): PoB's load keeps an item only if it has a base (ItemsTab.lua 1276 'if item.base then'), so the
@@ -12288,6 +12321,86 @@ function bridge.setConfig(args)
 	return { stats = pickStats(build.calcsTab.mainOutput, args.fields) }
 end
 
+-- (MISSING6, U104) Whether anything the last calculation held reads one of the ENEMY's conditions, for packs.rare_credit:
+-- its two whole calculations (the "Is the enemy Rare?" box on, then off) are for nothing where no modifier asks. Read: every
+-- modifier of the player, the minions, each active skill (its supports' and its minion's too) and the enemy, with those
+-- nested in a modifier's value; a tag naming the condition by var or in a varList, whoever's condition it asks for (so it
+-- may answer true for nothing, never false for something). PoB's own list (Calcs.lua, env.enemyConditionsUsed) leaves out
+-- varLists and the skills' own modifiers. What PoB's code itself reads of the enemy's rarity isn't a modifier: the Culling
+-- threshold alone (checked: grep of RareOrUnique over src/Modules and src/Classes, CalcOffence's enemyRarity; the rest is
+-- ConfigOptions setting it and ModParser writing tags), and packs.map_enemy_config gives both rarities one threshold.
+function bridge.conditionRead(args)
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if not env or not env.player then
+		return { read = true }
+	end
+	local want, seen = args.var, { }
+	local function asks(value, depth)
+		if type(value) ~= "table" or seen[value] or depth > 6 then
+			return false
+		end
+		seen[value] = true
+		if value.var == want then
+			return true
+		end
+		if type(value.varList) == "table" then
+			for _, var in ipairs(value.varList) do
+				if var == want then
+					return true
+				end
+			end
+		end
+		for key, inner in pairs(value) do
+			-- (a modifier's tags, its value, a nested modifier or list of them; not the skill, item or node it came from)
+			if type(inner) == "table" and (type(key) == "number" or key == "value" or key == "mod" or key == "modList" or key == "list") then
+				if asks(inner, depth + 1) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	local function inList(list)
+		for _, mod in ipairs(list or { }) do
+			if asks(mod, 1) then
+				return true
+			end
+		end
+		return false
+	end
+	local function inDB(db)
+		for _, list in pairs(db and db.mods or { }) do
+			if inList(list) then
+				return true
+			end
+		end
+		return false
+	end
+	local function inSkill(skill)
+		return inList(skill.skillModList) or inList(skill.baseSkillModList) or inDB(skill.skillModList) or inDB(skill.baseSkillModList)
+	end
+	if inDB(env.modDB) or inDB(env.player.modDB) or inDB(env.enemyDB) or inDB(env.minion and env.minion.modDB) then
+		return { read = true }
+	end
+	for _, skill in ipairs(env.player.activeSkillList or { }) do
+		if inSkill(skill) then
+			return { read = true }
+		end
+		local minion = skill.minion
+		if minion then
+			if inDB(minion.modDB) then
+				return { read = true }
+			end
+			for _, own in ipairs(minion.activeSkillList or { }) do
+				if inSkill(own) then
+					return { read = true }
+				end
+			end
+		end
+	end
+	return { read = false }
+end
+
 function bridge.getConfig()
 	local input = { }
 	for var, value in pairs(build.configTab.input) do
@@ -12386,7 +12499,7 @@ local BOSS_FACES_BROKEN = 56
 -- map_enemy_config: PoB's one Normal enemy at the map's Life-weighted threshold); PoB's own are put back first.
 -- (TRAIN180: ONE table for all four rarities, read at the first resetConfig once PoB's data is loaded; MAP2's second
 -- top-level local put the main chunk past LuaJIT's 200 locals and PoB did not boot)
-local POB_CULL = { }
+bridge.pobCull = { }
 -- The Arbiter of Ash's hits (MECHC6): must equal boss_hits.config_vars(boss_hits.DEFAULT_BOSS) (tests/test_models.py)
 local BOSS_HITS_DEFAULT = { enemyPhysicalDamage = 1074, enemyFireDamage = 1282, enemyColdDamage = 0,
 	enemyLightningDamage = 0, enemyChaosDamage = 0 }
@@ -12428,11 +12541,7 @@ function bridge.resetConfig(args)
 		end
 	end
 	fresh.input.configBossFaceBroken = fresh.input.configBossFaceBroken or BOSS_FACES_BROKEN
-	for _, rarity in ipairs({ "Unique", "Normal", "Magic", "Rare" }) do
-		local key = "CullingStrike" .. rarity .. "Threshold"
-		POB_CULL[key] = POB_CULL[key] or data.gameConstants[key]
-		data.gameConstants[key] = POB_CULL[key]
-	end
+	local cull = { }
 	-- The boss's hits per damage type (MECHC6, builder/search/boss_hits.py config_vars: the game's monster tables, not
 	-- PoB's Pinnacle 965 per type): each type the boss deals at its full size, the others 0 (args.bossHits, else the
 	-- Arbiter's). Written first: the boss's own config (bosses.config_vars, MECHD5: it carries the boss's hits) wins.
@@ -12443,11 +12552,14 @@ function bridge.resetConfig(args)
 		fresh.input[var] = value
 		local rarity = type(var) == "string" and var:match("^cullingStrike(%a+)Threshold$")
 		if rarity then
-			data.gameConstants["CullingStrike" .. rarity .. "Threshold"] = value
+			cull[rarity] = value
 		end
 	end
+	bridge.setCull(cull)
 	configTab:SetActiveConfigSet(id, false, true)
-	recalc()
+	if not (args and args.later) then  -- (MISSING6, U104: the caller changes more and calculates once at the end)
+		recalc()
+	end
 	return bridge.getConfig()
 end
 
@@ -14574,7 +14686,8 @@ function bridge.setRates(args)
 			-- (GEM28: PierceCount, ChainMax, ForkCountMax, SplitCount, whether a projectile ends its flight on the boss
 			-- it hits, for the Caltrops support, models.caltrops_support_model; AreaOfEffectRadius / Secondary, the
 			-- Caltrops' own and landing radii with the build's area lines, RESEARCH38 R38-3)
-			for _, field in ipairs({ "TotalDPS", "AverageDamage", "Speed", "ProjectileCount", "PoisonDPS", "IgniteDPS",
+			-- (MISSING6, U135: IgniteDuration, a side skill's spreading Ignites, missing6.side_burns)
+			for _, field in ipairs({ "TotalDPS", "AverageDamage", "Speed", "ProjectileCount", "PoisonDPS", "IgniteDPS", "IgniteDuration",
 					"BleedDPS", "IgniteStackPotential", "BleedStackPotential", "IgniteStacksMax", "BleedStacksMax",
 					"DpsMultiplier", "TotalDot", "CorruptingBloodDPS", "Duration", "HitSpeed", "CritChance", "PierceCount",
 					"ChainMax", "ForkCountMax", "SplitCount", "AreaOfEffectRadius", "AreaOfEffectRadiusSecondary",

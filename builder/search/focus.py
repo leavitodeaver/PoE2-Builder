@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import Any
 
 from builder import clock
-from builder.search import unfinished
+from builder.search import both_halves, unfinished
 from builder.search.jewels import jewel_slot, round_change
 from builder.search.state import EPSILON, OutOfTime, held_passive_ids, quiet_build
 
@@ -175,11 +175,14 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
         report["problem"] = f"{part_label(focus)} isn't in this build (nothing to optimize)"
         return report
     cancelled, begun, met = False, start, game_limits_short(search)
+    halves = getattr(search, "halves", None)  # (MISSING6, U104: the passes take turns beside the boss and on the map)
     if focus["kind"] == TREE and deadline - clock.now() > 30.0:
         try:
             _tree_rebuild(search, focus, deadline, report)
         except Cancelled:
             cancelled = True
+        if halves is not None and report.get("rebuild", {}).get("kept"):  # (another tree: the last reading isn't its)
+            halves.changed()
     search.deadline, search.boundary = deadline, None
     search.stop_at = deadline + max(STOP_GRACE_MIN, STOP_GRACE_SHARE * max(0.0, deadline - clock.now()))
     try:
@@ -187,6 +190,8 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
             report["passes"] += 1
             gained = False
             begun, met = build.snapshot(), game_limits_short(search)
+            if halves is not None:
+                halves.before_pass()
             for phase, fn, args in steps:
                 if clock.now() >= deadline:
                     break
@@ -199,6 +204,8 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
                     report["undone"].append({"step": phase, "changed": changed})
                     continue
                 gained = kept or gained
+            if halves is not None:
+                gained = halves.after_pass(gained)
             if game_limits_short(search) - met:
                 break
             if not gained and clock.now() < deadline:
@@ -214,6 +221,8 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
         search.deadline, search.boundary, search.current_step = None, None, None
     if cancelled:  # (its report raises Cancelled again at every evaluation: held off for the readings below)
         build.report = None
+    if halves is not None:  # (beside the boss, both sides read)
+        halves.home()
     if broke := game_limits_short(search) - met:  # (the pass that did it, whole or cut)
         build.restore(begun)
         report["broke"] = sorted(broke)
@@ -291,9 +300,12 @@ def focus_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds:
     use_cpu_clock(payload, engine)
     deadline = clock.now() + seconds
     search = Search(engine, report, payload, skeleton, seed, full=True)
+    halves = both_halves.begin(search, both_halves.BOSS)  # (MISSING6, U104)
     search.setup_seed()
     search.settle_still()
     search.weigh_uptimes()
+    if halves is not None:
+        halves.start()
     seed_state = lock_all(search.state(), search)
     start_stats = dict(search.build.stats)
     # (PARSE19) the seed's numbers at the SEED's own weighing (uptime_factor, life_factor ...), read now: read after the
@@ -307,10 +319,15 @@ def focus_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds:
     overtime = max(0.0, clock.now() + MIN_PART_SECONDS - deadline)
     found = run_focus(search, focus, deadline + overtime)  # (weighs the found build itself: run_focus's PARSE19 note)
     found["setup_seconds"], found["overtime"] = round(setup, 1), round(overtime, 1)
+    if halves is not None:
+        halves.finish()
     summary = search.summary()
     summary["seed_start"] = {**seed_start, "notes": search.seed_notes}
-    return {**summary, "state": lock_all(search.state(), search), "seed_state": seed_state, "focus": found,
-            "unfinished": unfinished.rows(search)}
+    state = lock_all(search.state(), search)
+    if halves is not None:
+        state["halves"] = halves.carried()
+        halves.close()
+    return {**summary, "state": state, "seed_state": seed_state, "focus": found, "unfinished": unfinished.rows(search)}
 
 
 def seed_finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict | None = None,

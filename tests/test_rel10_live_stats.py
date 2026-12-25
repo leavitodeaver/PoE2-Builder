@@ -52,7 +52,6 @@ def patch_101(tmp_path, monkeypatch):
         "ShadowExtractionPlayer": ({}, {}, flat(8700)),
         "ShadowExtractionBackstabPlayer": ({}, {}, {**flat(20000), 7: 9700, 20: 27400}),
         "EngulfedInDarknessPlayer": ({}, {}, flat(200)),
-        # (MISSING8: 27643583's own numbers: the Power cap stays 50; 5 to 7 is the enemies one Empowered attack sends Shockwaves from)
         "IntimidatePlayer": ({"warcry_empowers_per_X_monster_power_mp_cap": 50},
                              {"insulting_cry_max_triggered_shockwaves_per_action": {lv: 5 if lv < 10 else 7 for lv in LEVELS}}, {}),
         "TriggeredBladePillarPlayer": ({BLADES: 12}, {}, {}),
@@ -79,7 +78,7 @@ def _typed_answers():
     assert [vortex.blade_hits(n) for n in (1, 6, 7, 13, 19, 20, 37)] == [5, 5, 6, 7, 8, 8, 11]
     assert models.molten_aftershock_scale_1_0("Volcanic Fissure") == 0.3
     assert intimidate.empowered(100.0) == intimidate.empowered(100.0, 20) == 5 and intimidate.empowered(20.0, 20) == 2
-    assert intimidate.power_cap(20) == 50
+    assert intimidate.power_cap(20) == 50 and intimidate.most_waves(20) == 5
     assert contingency.extra_traps()[0] == 1 and "spends a Cooldown use" in contingency.extra_traps()[1]
     assert contingency.trap_cdr(1) == -36 and contingency.trap_cdr(20) == 40 and contingency.trap_cdr(22) == 44
     assert r10_gemr1.channel_end_row_pct("Cyclone") == 180 and r10_gemr1.channel_end_row_pct("Blade Plunge") == 80
@@ -129,7 +128,9 @@ def test_on_1_0_1_data_the_notes_numbers(rules10, patch_101):
     gap, scale, _, how = models.molten_aftershock_1_0("Volcanic Fissure")
     assert (gap, scale) == (0.5, 0.6) and "40% less damage (x0.6" in how
     assert models.molten_aftershock_1_0("Molten Crash")[1] == 0.3  # (this made-up export lacks its set: the typed number)
-    assert intimidate.empowered(100.0, 20) == intimidate.empowered(100.0, 1) == 5 and intimidate.empowered(20.0, 20) == 2
+    # (MISSING6, U157: the real 1.0.1 export keeps the 50 Power; what rises is how many Shockwaves one Empowered attack sends)
+    assert intimidate.empowered(100.0, 20) == 5 and intimidate.empowered(20.0, 20) == 2
+    assert intimidate.most_waves(20) == 7 and intimidate.most_waves(1) == 5
     assert contingency.extra_traps()[0] == 2 and "one Trap a throw is counted" in contingency.extra_traps()[1]
     assert r10_gemr1.channel_end_row_pct("Cyclone") == 60
     assert r10_gemr1.channel_end_row_pct("Arctic Cyclone") == 0  # (gone from a set the export holds: not the old 180)

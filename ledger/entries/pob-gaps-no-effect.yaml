@@ -137,7 +137,7 @@
 # matter in game: clear speed (our own estimate, PLAN.md §5.5) doesn't count spreading either.
 
 - id: no-effect-spread-to-other-enemies
-  title: Ignites that spread to other enemies (a single boss has no other enemy; mapping packs read by models.ignite_spread_model)
+  title: Ignites that spread to other enemies (a single boss has no other enemy; map packs and adds read by missing6)
   kind: pob_gap
   model: ignite_spread_model
   match: '^Ignites (?:you inflict|inflicted with this Weapon) spread to other (?:Enemies|Targets) that stay within .*$'
@@ -154,7 +154,9 @@
     PARSE17 (17 Dec 2026): split from the curse line (no-effect-curse-spread-on-death, below), which no model reads; the
     Ignite lines (and the bow's "Ignites inflicted with this Weapon Spread ...") are read on MAPPING requests by
     models.ignite_spread_model (IGNITE_SPREAD's note: the pack members the main skill doesn't reach take the spread Ignite);
-    a boss fight stays 0.
+    a boss fight stays 0. MISSING6 (24 Dec 2026): under the 1.0 rules missing6.on_packs reads them instead, by the pack's own
+    spacing (PARSE17's reading took every monster as within the radius: an OVERCOUNT), on Balanced requests too, and
+    missing6.burn_beside_a_boss from an add to the boss (model-missing6-spreading-ignites).
   sources: ["https://poe2db.tw/us/Cracklecreep", "https://poe2db.tw/us/The_Searing_Touch", "https://poe2db.tw/us/Veilpiercer",
             "builder/search/models.py (IGNITE_SPREAD)", "tests/test_parse17_lines.py"]
   test_in_game: "Not needed for boss damage; in a map, ignite one enemy in a pack and watch the ignite appear on those standing next to it."

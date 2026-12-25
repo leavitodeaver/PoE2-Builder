@@ -25,6 +25,7 @@ from builder import clock
 from builder.search import tail_costs  # (FINALIZE5: the required tail's measured costs)
 from builder.search import known_build  # (UI10: the starting build's score, bounded and reused)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
+from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
 from builder.pob import codes
@@ -1657,6 +1658,10 @@ class Run:
                         "curses": focus_round == 0 and i == 0 and r == 0,
                         "last": focus_round == FOCUS_ROUNDS - 1})  # (SEARCH35: inner.LINE_REGROW in the line's last task)
                         for i, s in enumerate(alive) for r in range(replicas)]
+                    if both_halves.on(self.request):  # (MISSING6, U104: which side each balanced line starts on)
+                        sides = both_halves.line_sides(goals, focus_round)
+                        for n, (_, args) in enumerate(tasks):
+                            args["half"] = sides[n % replicas]
                     if coarse_fill.on():  # (SEARCHB34: every line filled whole first; later rounds top up what opened)
                         window = (coarse_fill.planned_seconds(self.seconds, seconds)
                                   if focus_round == 0 and not coarse_round  # (SEARCHB38: the round filled them first)
@@ -2394,7 +2399,10 @@ class Run:
             "objective": {"goal": self.request.objective, "value": final.get("value", final["dps"])},
             "clear": {**(final.get("clear_estimate") or {}), "approximate": True,
                       "basis": f"monster life cleared per second in a map pack of {PACK_SIZE} (PLAN.md §5.5); "
-                               "PoB doesn't model clear speed"},
+                               "PoB doesn't model clear speed"
+                               + ("; read on a map (its monsters, packs and kills), the DPS beside the boss"
+                                  if final.get("halves") else "")},
+            **({"halves": final["halves"]} if final.get("halves") else {}),  # (MISSING6, U104: both sides' numbers, the cost)
             "stats": facts["stats"], "checks": checks, "code": final["code"], "verified": final["verified"],
             # (FINALIZE12: the reload check's readings: what differed, the config inputs it restored first, and what
             # differed before they came back)

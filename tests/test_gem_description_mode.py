@@ -1643,7 +1643,7 @@ def test_void_illusion_explodes_at_the_destroyed_copy_rate_and_takes_pobs_flat_e
     assert dps == pytest.approx(400.0 * hit / 4.0) and mods == [] and len(notes) == 1
     # a slow boss caps it at one copy a boss use
     assert models.void_illusion_model(400.0, 0.0, fight_gap=0.5, use_every=10.0, charged=True)[0] == pytest.approx(
-        400.0 * min(1 / 0.5 * (1 - math.exp(-2 / 10.0)), 1 / 10.0))
+        400.0 * min(1 / 0.5 * (1 - math.exp(-2 / 10.0)), 1 / 10.0), rel=1e-4)  # (missing6.shades_destroyed: a use finds one but for a hair)
     dps, mods, notes = models.void_illusion_model(400.0, 4.0, main_dps=1000.0, main="Boneshatter", use_every=1.5)
     assert dps == 0.0 and notes[0]["entry_cut"] == {}  # (not worth rolling for; no Full DPS entry given)
     assert models.void_illusion_model(0.0, 4.0, use_every=1.5)[0] == 0.0

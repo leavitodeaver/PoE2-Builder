@@ -149,7 +149,7 @@
   status: approved
 
 - id: no-effect-splash
-  title: Splash damage (hits other enemies, not the one struck)
+  title: Splash damage (hits other enemies, not the one struck; on map packs model-missing6-splash counts it)
   kind: pob_gap
   match: '^(Strikes deal Splash Damage|Strike Skills you use yourself with Maces have \d+% chance to deal Splash Damage)$'
   replace: []
@@ -157,7 +157,7 @@
   notes: >-
     (checked: RESEARCH13 #18ak, scratch/manager/research/no-effect-batch-research13.md: holds on a lone boss:
     KeywordPopups MeleeSplash, "an additional Hit to other enemies around the one hit by the Strike"; the struck
-    boss never takes the splash.)
+    boss never takes the splash.) MISSING6, U166 (25 Dec 2026): on map packs it is counted, model-missing6-splash.
   sources: ["https://poe2db.tw/Splash_Damage", "https://poe2db.tw/Split_the_Earth"]
   status: approved
 

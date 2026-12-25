@@ -57,7 +57,7 @@
     triggered_by_support_fan_the_flames_% 100, cooldown 500 ms, 5 stored uses (GrantedEffectsPerLevel), "Cannot Ignite".
     Explosions a second = min(the supported skill's hits a second x the boss's Ignite uptime, 1 / cooldown), each at
     PoB's explosion damage; PoB's own entry scaled to 0 in Full DPS (Objective.entry_scales), the rate added as an added
-    source. Fan The Flames II's Ignite spread to other enemies isn't read (adds only).
+    source. Fan The Flames II's Ignite spread: model-missing6-spreading-ignites.
   sources: ["builder/search/models.py (fan_the_flames_model)", "builder/search/assumptions.py (fan_the_flames)",
             "data/game-26650308/tables (GrantedEffects 505 / 506 / 1129 / 1130; GrantedEffectsPerLevel)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua (SupportFanTheFlamesPlayer, TriggeredFanTheFlamesPlayer)",

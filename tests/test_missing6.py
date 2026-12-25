@@ -1,6 +1,7 @@
 """(MISSING6) The open rows of MISSING_LIST.md that pay when something else dies or stands beside the target
 (builder/search/missing6.py). Each number read from the game's files is checked on both exports, 27491293 (1.0.0) and 27643583
 (1.0.1). No PoB."""
+import inspect
 import math
 from types import SimpleNamespace
 
@@ -1346,6 +1347,25 @@ def test_without_endurance_charges_there_is_no_warrior_totem():
     assert m6.warrior_totems(warrior_build(), warriors(), main, [], {m6.WARRIOR_ENTRY}) == ([], [])
 
 
+def test_a_warrior_totem_without_its_charges_takes_none_of_your_time(monkeypatch):
+    """(TRAIN193A, 24 Dec, real PoB: 0.639 placements a second charged where one charge a second pays for 0.333.)"""
+    from builder.search import assumptions
+
+    def deaths(build, found, main, stats, texts, out=None):
+        out.update(rows={m6.WARRIOR: {"totemPlacementTime": 0.5}}, each={m6.WARRIOR: 0.64})
+        return 0.64, ""
+
+    monkeypatch.setattr(assumptions, "totem_deaths", deaths)
+    monkeypatch.setattr(models, "PLAYER_TIME", True)
+    main, build = warriors()[1], warrior_build()
+    place = lambda: assumptions.Assumptions.main_totem_placing(build, warriors(), main, {}, [])  # noqa: E731
+    assert place()[0] == pytest.approx(0.32)  # (no charge model ran: the totem's own limit, as before)
+    m6.warrior_totems(build, warriors(), main, ["Gain an Endurance Charge every second"])
+    assert build.warrior_paid == {3: pytest.approx(1 / 3)} and place()[0] == pytest.approx(0.5 / 3)
+    m6.warrior_totems(build, warriors(), main, [])
+    assert place() == (0.0, f"{m6.WARRIOR}: no Endurance Charges, so none is placed")
+
+
 def test_the_charges_that_reach_it_set_how_many_warrior_totems_stand():
     main = warriors()[0]
     line = "Gain an Endurance Charge every second"
@@ -1872,3 +1892,245 @@ def test_the_share_of_a_map_a_covenant_covers():
     assert covenant.map_share(12.0, 8.0, 15.0) == (pytest.approx(10 / 12), pytest.approx(1 / 20))  # (one a pack)
     assert covenant.map_share(60.0, 2.0, 15.0)[0] == pytest.approx(10 / 15)  # (a pack that lasts: as on a boss)
     assert covenant.map_share(14.999, 0.0, 15.0)[0] == pytest.approx(10 / 15, abs=1e-3) == covenant.map_share(15.0, 0.0, 15.0)[0]
+
+
+# --- U132: Ignites that spread ------------------------------------------------------------------------------------------
+SPREADS = "Ignites you inflict spread to other Enemies that stay within 1.5 metres for 0.5 seconds"
+BOW_SPREADS = "Ignites inflicted with this Weapon Spread to other Enemies that stay within 2 metres for 0.5 seconds"
+TOGETHER = tuple(tuple((1.0, j) for j in range(8) if j != i) for i in range(8))  # every monster 1 m from every other
+WEAK_STATS = {"CombinedDPS": 60e3, "TotalDPS": 60e3, "Speed": 2.0}
+IGNITER = {**WEAK_STATS, "IgniteDPS": 20e3, "IgniteDuration": 5.0, "IgniteStackPotential": 5.0, "IgniteChancePerHit": 50.0, "HitChance": 100.0}
+
+
+def _wildfire(*gems, skills=()):
+    return {"index": 1, "enabled": True, "skills": [{"name": "Spear Throw"}, *({"name": s} for s in skills)],
+            "gems": [{"name": "Spear Throw", "enabled": True}, *({"name": g, "enabled": True} for g in gems)]}
+
+
+@BOTH
+def test_the_carriers_numbers_are_the_exports(export, game):
+    export(game)
+    assert live_stats.value(m6.WILDFIRE_SET, "support_ignite_proliferation_radius", -1.0) == 15
+    assert live_stats.value(m6.PHANTASMAL_SET, "active_skill_ignite_proliferation_radius", -1.0) == 18
+    for one in m6.FAN_SETS:
+        assert live_stats.value(one, "active_skill_base_area_of_effect_radius", -1.0) == 35
+        assert live_stats.value(one, "triggered_fan_the_flames_spread_ignite_to_hit_enemies", -1.0) == 1
+
+
+def test_a_copy_burns_the_others_and_ends_with_the_first():
+    # two hits kill a Normal, one a second. You turn to the first for 1 s; the hit that Ignites it is spent at 2 s, half a second
+    # later all the others burn at ten Normal lives a second: they are dead by 3 s, when the one you hit dies too
+    fire = (10.0, 100.0, ((1.5, 0.5),), 1.0, 0.0)
+    assert m6._one_fight(TOGETHER, 1.0, 0.5, 1, 1.0, (), (), True, (), fire) == pytest.approx(3.0)
+    # an Ignite of 0.7 s ends at 2.7 s on the copies too: the Rare monster (5) has lost 2, you turn to it at 3 s and need 1 + 6 s
+    short = (10.0, 0.7, ((1.5, 0.5),), 1.0, 0.0)
+    assert m6._one_fight(TOGETHER, 1.0, 0.5, 1, 1.0, (), (), True, (), short) == pytest.approx(10.0)
+    # out of reach: hit by hit, one after another (8 turns of 1 s, and 14 lives)
+    far = (10.0, 100.0, ((0.9, 0.5),), 1.0, 0.0)
+    assert m6._one_fight(TOGETHER, 1.0, 0.5, 1, 1.0, (), (), True, (), far) == pytest.approx(36.0)
+    # Fan the Flames II throws it at the next hit, the one that kills too (3 s): the Rare one burns its 5 lives by 3.5 s
+    fan = (10.0, 100.0, (), 1.0, 3.5)
+    assert m6._one_fight(TOGETHER, 1.0, 0.5, 1, 1.0, (), (), True, (), fan) == pytest.approx(3.5)
+
+
+def test_an_ignite_dies_with_a_monster_one_hit_kills():
+    """A67-611 (AUDIT112): the played pack let a monster live one use longer after its first hit than it does, so an Ignite
+    passed on that dies with it in the game."""
+    fire = (10.0, 100.0, ((1.5, 0.5),), 1.0, 0.0)
+    # one hit kills a Normal: five of them, 2 s each, pass nothing on. The first Magic one takes two: hit at 12 s, it passes the
+    # Ignite on at 12.5 s, and the Rare one has burned by 13 s, when the Magic one dies
+    assert m6._one_fight(TOGETHER, 1.0, 1.0, 1, 1.0, (), (), True, (), fire) == pytest.approx(13.0)
+    # one hit kills each of them: as without the Ignite
+    assert m6._one_fight(TOGETHER, 1.0, 5.0, 1, 1.0, (), (), True, (), fire) == pytest.approx(
+        m6._one_fight(TOGETHER, 1.0, 5.0, 1, 1.0, (), (), True, ()))
+    # a hit and a half: the second is a whole one, 1 s after the first, so the Ignite still has its half second (and no more)
+    assert m6._one_fight(TOGETHER, 1.0, 1 / 1.5, 1, 1.0, (), (), True, (), fire) == pytest.approx(3.0)
+    late = (10.0, 100.0, ((1.5, 1.1),), 1.0, 0.0)
+    assert m6._one_fight(TOGETHER, 1.0, 1 / 1.5, 1, 1.0, (), (), True, (), late) > 10
+
+
+def test_the_played_pack_agrees_with_one_played_hit_by_hit():
+    """AUDIT112's check (burn8.py): each hit lands whole and Ignites by chance, each Ignite has its own clock."""
+    import random
+
+    rnd = random.Random(3)
+    life, radius, step = 40e3, 4.0, 0.02
+
+    def played(near, damage, uses, glow, light, metres):
+        lives, ends, due, t = [life * x for x in m6.PACK_LIVES], [-1.0] * 8, [], 0.0
+        alive, first, following = set(range(8)), None, 0.0
+        while alive:
+            if first not in alive:
+                first = min(alive, key=lambda i: (round(lives[i] / life, 3), i))
+                following = t + 1 / uses
+            t += step
+            if t >= following - 1e-9:
+                following += 1 / uses
+                lives[first] -= damage / uses
+                if rnd.random() < light:
+                    ends[first] = t + 4.0
+                    due.append((t + 0.5, first, t + 4.0, {first}))
+            for i in alive:
+                if ends[i] > t and i != first:
+                    lives[i] -= glow * step
+            alive = {i for i in alive if lives[i] > 0}
+            ready, due = [d for d in due if d[0] <= t], [d for d in due if d[0] > t]
+            for _, i, end, been in ready:
+                for away, j in near[i]:
+                    if i in alive and end > t and away <= metres and j in alive and j not in been:
+                        been.add(j)
+                        ends[j] = max(ends[j], end)
+                        due.append((t + 0.5, j, end, been))
+        return t
+
+    for hits, uses, light, metres in ((1, 1.5, 1.0, 2.0), (2, 1.5, 1.0, 1.5), (4, 4.0, 1.0, 2.0), (4, 4.0, 0.3, 1.5)):
+        damage = life / hits * uses
+        glow = 0.7 * damage
+        with_it = sum(played(near, damage, uses, glow, light, metres) for near in m6._layouts(radius) for _ in range(3))
+        without = 3 * sum(played(near, damage, uses, 0.0, 0.0, metres) for near in m6._layouts(radius))
+        ours = (m6.pack_seconds(life, radius, damage, 1.0, uses, (), (), (), (glow, 4.0, ((metres, 0.5),), light, 0.0))
+                / m6.pack_seconds(life, radius, damage, 1.0, uses))
+        assert ours == pytest.approx(with_it / without, rel=0.12), (hits, uses, light, metres)
+
+
+def test_no_monster_gets_a_second_copy_from_one_chain():
+    # one Ignite of 3 s, then none for 10 s: the copies pass between seven monsters all the time, and still end at 1 + 3 s
+    fire = (0.5, 3.0, ((1.5, 0.5),), 0.1, 0.0)
+    once = m6._one_fight(TOGETHER, 1.0, 0.05, 1, 1.0, (), (), True, (), fire)
+    assert once > 30  # (were copies renewed by copies, the others would all burn to death by 15 s)
+
+
+def test_a_wider_spread_a_quicker_one_and_a_likelier_ignite_are_never_slower():
+    def take(metres, stay=0.5, light=1.0):
+        return m6.pack_seconds(WEAK, 4.0, 20e3, 1.0, 2.0, (), (), (), (10e3, 5.0, ((metres, stay),), light, 0.0))
+
+    plain = m6.pack_seconds(WEAK, 4.0, 20e3, 1.0, 2.0)
+    assert take(0.01) == pytest.approx(plain)
+    assert take(4.0) < take(2.0) < take(1.5) < plain
+    assert take(2.0, 0.25) < take(2.0) and take(2.0) < take(2.0, light=0.2) < plain
+    assert 1 < m6.burn_reach(4.0, 1.5) < m6.burn_reach(4.0, 2.0) < m6.burn_reach(4.0, 8.0) == 8
+
+
+def test_fan_the_flames_burns_a_cone_behind_the_target():
+    cones, near = m6._cones(4.0), m6._layouts(4.0)
+    held = [len(c) for one in cones for c in one]
+    assert all(set(c) <= set(a) for one, all_ in zip(cones, near) for c, a in zip(one, all_))
+    assert 0 < sum(held) / len(held) < 7 / 2  # (well under half of the seven others)
+    nobody = tuple(() for _ in range(8))
+    fan = (10.0, 100.0, (), 1.0, 3.5)
+    alone = m6._one_fight(TOGETHER, 1.0, 1.0, 1, 4.0, (), (), True, (), fan, nobody)
+    assert alone == pytest.approx(m6._one_fight(TOGETHER, 1.0, 1.0, 1, 4.0, (), (), True, ()))  # (none behind: as without it)
+
+
+def test_a_fight_too_long_to_play_out_is_never_read_as_short():
+    slow = m6.pack_seconds(WEAK, 4.0, 1.0, 1.0, 5.0, (), (), (), (0.5, 1.0, ((8.0, 0.5),), 1.0, 0.0))
+    assert slow > 14 * WEAK / (1.0 + 7 * 0.5)  # (no quicker than every monster burning all the time)
+
+
+def test_the_ignite_is_read_while_it_burns():
+    # 5 s, two uses a second, half of them Ignite: 5 in its time, so it is always up
+    assert m6.ignite_of(IGNITER) == (20e3, 5.0, 0.5)
+    # 5 s, one use each 20 s that always Ignites: up a quarter of the time, so it burns at four times PoB's average
+    rare = {"IgniteDPS": 1000.0, "IgniteDuration": 5.0, "IgniteStackPotential": 0.25, "Speed": 0.05}
+    assert m6.ignite_of(rare) == (pytest.approx(4000.0), 5.0, pytest.approx(1.0))
+    assert m6.ignite_of({"Speed": 2.0}) == (0.0, 0.0, 0.0)
+
+
+def test_who_spreads_an_ignite():
+    build = FakeBuild(groups=[_wildfire(m6.WILDFIRE, m6.FAN_TWO, skills=(models.FAN_THE_FLAMES,))])
+    spell = SimpleNamespace(name="Spear Throw", group=1, attack=False)
+    bow = SimpleNamespace(name="Spear Throw", group=1, attack=True)
+    hops, fans, off = m6.burn_carriers(build, spell, [])
+    assert hops == [(1.5, 0.5, m6.WILDFIRE)] and fans == [(3.5, m6.FAN_TWO)] and off == []
+    hops, _, off = m6.burn_carriers(build, spell, [SPREADS, BOW_SPREADS])
+    assert len(hops) == 1 and len(off) == 1 and "isn't an Attack" in off[0]  # (two of the same size: one)
+    faster = [BOW_SPREADS, "Modifiers which make Ignite deal damage faster also affect how quickly it Spreads",
+              "Ignites you inflict deal Damage 100% faster"]
+    assert m6.burn_carriers(build, bow, faster)[0] == [(2.0, 0.25, "a line of your gear, tree or gem")]  # (wider and as quick)
+    hops, _, off = m6.burn_carriers(build, spell, [SPREADS], minion=True)
+    assert [h[2] for h in hops] == [m6.WILDFIRE] and "minions" in off[0]
+    alone = FakeBuild(groups=[_wildfire()])
+    assert m6.burn_carriers(alone, spell, []) == ([], [], [])
+    assert m6.burn_carriers(alone, SimpleNamespace(name=m6.PHANTASMAL, group=1, attack=True), [])[0] == [(1.8, 0.5, m6.PHANTASMAL)]
+    held = FakeBuild(groups=[_wildfire()])
+    held._groups[0]["gems"].append({"name": m6.WILDFIRE, "enabled": False})
+    assert m6.burn_carriers(held, spell, []) == ([], [], [])
+
+
+def test_another_gems_own_spread_line_is_left_out():
+    rows = [{"text": SPREADS, "source": "gem:Brazier Trap"}, {"text": "a", "source": "item:Ring"}, {"text": "b"}]
+    assert m6.own_lines(rows, SimpleNamespace(name="Spark")) == ["a", "b"]
+    assert m6.own_lines(rows, SimpleNamespace(name="Brazier Trap")) == [SPREADS, "a", "b"]
+
+
+def test_wildfire_pays_on_a_pack(monkeypatch):
+    main = SimpleNamespace(name="Spear Throw", group=1, attack=True)
+    build = mapping(monkeypatch, IGNITER, sets=[], groups=[_wildfire(m6.WILDFIRE)])
+    chains, notes = m6.on_packs(build, main, [], set())
+    row = next(n for n in notes if n["entry"] == m6.BURN_ENTRY)
+    assert chains > 0 and "not" in row["value"] and "1.9 of 8" in row["basis"] and "without Wildfire" in row["play"]
+    assert m6.on_packs(build, main, [], set(), 0.0, {m6.BURN_ENTRY}) == (0.0, [])
+    assert m6.on_packs(mapping(monkeypatch, IGNITER, sets=[], groups=[_wildfire()]), main, [], set()) == (0.0, [])
+    # a line that can't count, and a skill that doesn't Ignite: 0 and the reason, on `lines` where they are given
+    bare = mapping(monkeypatch, IGNITER, sets=[], groups=[_wildfire()])
+    chains, notes = m6.on_packs(bare, SimpleNamespace(name="Spear Throw", group=1, attack=False), [BOW_SPREADS], set())
+    assert chains == 0 and notes[0]["value"] == "no faster" and "isn't an Attack" in notes[0]["basis"]
+    assert m6.on_packs(bare, main, [SPREADS], set(), 0.0, frozenset(), []) == (0.0, [])
+    cold = mapping(monkeypatch, WEAK_STATS, sets=[], groups=[_wildfire(m6.WILDFIRE)])
+    chains, notes = m6.on_packs(cold, main, [], set())
+    assert chains == 0 and "never Ignites" in notes[0]["basis"]
+
+
+def test_a_monster_that_dies_at_once_passes_nothing_on(monkeypatch):
+    fast = {**IGNITER, "CombinedDPS": 5e6, "TotalDPS": 5e6}
+    chains, notes = m6.on_packs(mapping(monkeypatch, fast, sets=[], groups=[_wildfire(m6.WILDFIRE)]),
+                                SimpleNamespace(name="Spear Throw", group=1, attack=True), [], set())
+    assert chains == 0 and notes[0]["value"] == "no faster" and "dies before" in notes[0]["basis"]
+    # (real PoB, 25 Dec, a bare Fireball: 0.1% a hit, 42 DPS; "dies before its Ignite can pass on" was the wrong reason)
+    seldom = {**IGNITER, "IgniteStackPotential": 0.01, "IgniteChancePerHit": 0.1}
+    chains, notes = m6.on_packs(mapping(monkeypatch, seldom, sets=[], groups=[_wildfire(m6.WILDFIRE)]),
+                                SimpleNamespace(name="Spear Throw", group=1, attack=True), [], set())
+    assert chains == 0 and "too seldom, and what you hit dies in 3 hits" in notes[0]["basis"]
+
+
+def test_from_an_add_to_the_boss_only_while_it_doesnt_burn(monkeypatch):
+    monkeypatch.setattr(packs, "is_mapping_build", lambda build: False)
+    main = SimpleNamespace(name="Spear Throw", group=1, attack=True)
+
+    def fight(stats, forbidden=frozenset(), uptimes=None):
+        build = FakeBuild(answers={"stats": stats}, groups=[_wildfire(m6.WILDFIRE)])
+        build.stats, build.ailment_uptimes = stats, uptimes or {}
+        return m6.burn_beside_a_boss(build, main, [], lambda metres: (0.1, 0.0, "a test's adds"), 1.0, 4 * WEAK_STATS["CombinedDPS"], forbidden)
+
+    mods, notes = fight(IGNITER)  # (your own Ignite is always up: a copy adds nothing)
+    assert mods == [] and notes[0]["value"] == "0.0 DPS" and "100%" in notes[0]["basis"]
+    seldom = {**IGNITER, "IgniteStackPotential": 0.5, "IgniteChancePerHit": 5.0}  # (5% a hit: up half the time)
+    mods, notes = fight(seldom)
+    burning = 1 - 0.95 ** (2 * (4 - 0.5))
+    assert mods[0]["value"] == pytest.approx(100 * 40e3 * 0.5 * 0.1 * burning * (5 - 0.5), rel=1e-3)  # (it ends with the first)
+    # another skill of yours keeps the boss burning 90% of the time: the copy fills the tenth that is left (A67-614)
+    more, notes = fight(seldom, uptimes={"Ignited": (0.9, "a side skill's")})
+    assert more[0]["value"] == pytest.approx(mods[0]["value"] / 5, rel=1e-3) and "90% of the time by your own skills" in notes[0]["basis"]
+    assert fight(seldom, uptimes={"Ignited": 1.0})[0] == []
+    assert fight(seldom, {m6.BURN_ENTRY}) == ([], [])
+
+
+def test_the_search_tries_what_only_a_pack_shows(monkeypatch):
+    build = mapping(monkeypatch, IGNITER, sets=[])
+    assert m6.pack_scouts(build) == {m6.WILDFIRE, m6.FAN_TWO}
+    assert m6.pack_scouts(mapping(monkeypatch, WEAK_STATS, sets=[])) == set()
+    monkeypatch.setattr(packs, "is_mapping_build", lambda build: False)
+    assert m6.pack_scouts(build) == set()  # (a boss only: PoB's what-if stands)
+    from builder.search import gems
+
+    source = inspect.getsource(gems.Gems.discover)
+    assert "pack_scouts(self.build)" in source and "for _, move in tries" in source
+
+
+def test_one_reader_for_the_spread_lines():
+    from builder.search import assumptions
+
+    body = inspect.getsource(assumptions.Assumptions.models).replace("\r\n", "\n")
+    assert "for t in is_lines) and not (rules10.on() and missing6.clears(build)):" in body
+    assert "models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden, is_lines)" in body
+    assert body.index("is_lines = [") < body.index("missing6.on_packs(")

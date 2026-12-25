@@ -26,6 +26,7 @@ from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import missing4  # (MISSING4: Pinned, Armour Breaker's 1.0 quality)
 from builder.search import missing10  # (MISSING10: Encroaching Ground's growth)
+from builder.search import strikes  # (MISSING6: melee skills that Hit several times in one use)
 from builder.search import r10_gem13  # (R10 GEM13: Meginord's Pride's Sundered Armour on Hit)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
@@ -7546,7 +7547,9 @@ def curse_uses(build: Build, stats: dict, texts: list[str], metres: float | None
                                       fight_ramp.zone_leads(build, uses, seconds, gems, gap[0]))
     elif not uses:
         fight_ramp.gap_plays(build, "zones", ())
-    return uses
+    from builder.search import missing6
+
+    return missing6.curses_on_packs(build, uses)  # (a map: a cast a pack, landing late, on what its radius covers)
 
 
 
@@ -17789,6 +17792,9 @@ class Conditions:
             uses = number(row.get("speed")) if row.get("triggered") else skill_use_rate(row, choices)[0]
             nova = "Nova" in ((every.get(name) or {}).get("skillTypes") or ())
             hits, how = side_hits_a_use(row, uses, cascades, nova, radius, name)
+            stabs, stabs_how = strikes.side_hits(self.build, index, name)  # (MISSING6: strikes.PARTS, a round behind)
+            if stabs > 1:
+                hits, how = hits * stabs, (how + "; " if how else "") + stabs_how
             # (MECHC85, GEM57's route; an UNDERCOUNT: one hit a use before) a side Lightning Conduit's bolts on the boss,
             # Assumptions.side_lightning_conduit's (a round behind): 1 + bolts x the share of its casts finding it Shocked
             bolts = (getattr(self.build, "conduit_side", None) or {}).get(index) if name == models.LIGHTNING_CONDUIT else None
@@ -20536,7 +20542,8 @@ class Conditions:
         if (roles13_asks := gemr19_bf.bf_crater_asks([line["text"] for line in lines], self.main_skill,
                                                      self.main_types, stats)) > 0:
             consumers.setdefault("Endurance", {})[gemr19_bf.BF_CRATER_CONSUMER] = roles13_asks
-        shade_flow = getattr(self.build, "shade_flow", None)  # (MECHR34: PROSPERO's note, a round behind)
+        from builder.search import missing6 as m6_shades  # (MISSING6, U155: with the Shades of its dodge rolls)
+        shade_flow = m6_shades.shade_flow(self.build)  # (MECHR34: PROSPERO's note, a round behind)
         if (shade_flow and number(shade_flow[0]) > 0
                 and any(PROSPERO_CONSUME.match(str(line["text"]).strip()) for line in lines)):
             consumers.setdefault("Power", {})[PROSPERO] = number(shade_flow[0])
@@ -20856,6 +20863,7 @@ class Conditions:
                                    if (o := (getattr(self.build, "equipped", None) or {}).get(slot)) is not None],
                  "_stationary_off": self.stationary_off, "_rolling": self.rolling, "_moving": self.moving,
                  "_fight_moves": _fight_moves_for(self.build, texts),  # (MECHC100: SOARING_MOVES' note)
+                 **({"_map_rolls": self.build.map_rolls} if getattr(self.build, "map_rolls", None) else {}),  # (MISSING6, U155)
                  "_curse_uses": curse_uses(self.build, stats, texts, (self.distance or (natural_distance(main_types, self.main_skill, self.nova_reach[0]), ""))[0])
                  if any("AppliesCurse" in types for types in gem_types.values())
                  or any(models.CURSE_ON_HIT.search(t) for t in texts) else []}
@@ -22195,6 +22203,12 @@ class Conditions:
                                       # (MECH147, for MECHBB1's readers: the Poisoned box's own share, its fight mean
                                       # below as Ignited / Shocked)
                                       "Poisoned": _ailment_share("Poison")(stats)}
+        from builder.search import missing6
+
+        self.build.between_consumed = missing6.between_consumptions(  # (MISSING6, U156: what the other skills' damage finds)
+            self.build, stats, {"Shock": _ground_shocked(stats)[0],
+                                **{a: number(((stats.get("_ailment_ground") or {}).get(a) or (0.0,))[0]) for a in ("Ignite", "Bleed", "Poison")}},
+            consume_reapply)
         # (MECH117, for models.frozen_count_duration_mods, Blessing of the Moon) the boss's Freezes a second from the
         # build's buildup (the Frozen box's own rate: models.buildup_rate)
         self.build.freeze_rate = (models.buildup_rate(stats, "Freeze"), "the build's Freeze buildup on the boss")

@@ -517,6 +517,10 @@ class Build:
         self.coins: list[dict] = []
         # The request's boss for models reading it from the stats ({"_boss": name}; inner.boss_stats), on every result
         self.boss_stats: dict = {}
+        # (MISSING6, U104: both_halves) a balanced search's side ("boss" / "map"; None between two) and the call that goes
+        # back to one; both None: one state, as before
+        self.enemy_side: str | None = None
+        self.enter_side: Callable[[str], None] | None = None
         # Life / Mana recovery a second from the sources PoB gives per event or not at all (kills, Remnants, charms,
         # Warcry / Heavy Stun / Ignite / Shock events, charges and Glory spent: recovery.FIELDS), set by
         # Assumptions.life_mana_income on every refresh (MECHC12); merged into every result like extra_stats so the
@@ -792,11 +796,18 @@ class Build:
         elapsed = clock.now() - self.started
         return {
             "skeleton": self.label, "phase": self.phase, "score": self.score,
-            "dps": self.objective.dps(self.stats), "clear": self.objective.clear(self.stats)["score"],
+            **self._shown(),
             "value": self.objective.value(self.stats), "evals": self.evals,
             "evals_per_second": self.evals / elapsed if elapsed > 0 else 0.0,
             "deficits": [label for label, _, _ in self.objective.deficits(self.stats)],
         }
+
+    def _shown(self) -> dict:
+        """The DPS and clear a progress row shows: (MISSING6, U104) on a balanced search's map side the boss DPS, on its boss
+        side the map's clear, each by the other side's half (Objective.half; none: the state's own numbers)."""
+        dps, clear = self.objective.dps(self.stats), self.objective.clear(self.stats)["score"]
+        half = getattr(self.objective, "half", None)
+        return {"dps": dps * half[0], "clear": clear * half[1]} if half else {"dps": dps, "clear": clear}
 
     # What-ifs ----------------------------------------------------------------------------------
 
@@ -1637,6 +1648,7 @@ class Build:
         "engine", "ctx", "objective", "report", "label", "stats", "score", "evals", "_stonefist", "commits", "started",
         "phase", "_last_report", "equipped", "alloy_raws", "locked_slots", "reverts", "after_load", "snapshot_state",
         "restores", "item_rescore_restores", "drifts", "over_budget", "extra_stats", "character_runes", "squire_gear", "coins", "boss_stats", "recovery_sources",
+        "enemy_side", "enter_side",
         "reassume", "rescored", "close_rescored", "close_seconds", "model_gem", "gem_settle", "gem_rescored",
         "gem_rescore_restores", "gem_rescore_log", "gem_rescore_seconds", "judge_seconds", "judge_log", "judge_settle",
         "judge_keeps", "judge_fit", "_gem_trial", "uptime_whatif", "uptime_whatif_fields", "_uptime_reweigh", "stopped",
@@ -1679,9 +1691,15 @@ class Build:
             snap["virtual"] = master_at_arms.virtual_state(self)
         if self.snapshot_state is not None:
             snap["search"] = self.snapshot_state[0]()
+        if getattr(self, "enter_side", None) is not None:  # (MISSING6, U104: whose numbers these are, both_halves)
+            snap["side"], snap["half"] = self.enemy_side, self.objective.half
         return snap
 
     def restore(self, snap: dict) -> None:
+        if snap.get("side") is not None and getattr(self, "enter_side", None) is not None:
+            if snap["side"] != self.enemy_side:  # (MISSING6, U104: first back to that side's enemy, request and caches)
+                self.enter_side(snap["side"])
+            self.objective.half = snap["half"]
         self.squire_gear = dict(snap.get("squire_gear") or {})  # (ITEMS22: call() re-applies them after the load)
         self.coins = [dict(c) for c in snap.get("coins") or []]  # (ITEMS24: call() re-applies them after the load)
         self.call("loadXml", xml=snap["xml"])

@@ -386,3 +386,240 @@
     recover faster. Not here: Eclipse's two (its model is on branch missing-2), Blood Reservoir's stored Leech.
   sources: ["builder/search/missing6.py (alternates, grim_crit, own_stat)", "GrantedEffectQualityStats AltStats, games 27491293 and 27643583"]
   status: proposed
+- id: model-missing6-spreading-ignites
+  title: "Ignites that spread: how much of a map pack one Ignite burns, by the pack's own spacing"
+  kind: model
+  model: on_packs
+  match: '^$'
+  stats: ["support_ignite_proliferation_radius", "triggered_fan_the_flames_spread_ignite_to_hit_enemies"]
+  skill: ["Wildfire", "Phantasmal Arrow", "Fan The Flames II", "Concussive Trap"]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U132; THE USER asked on 24 Dec whether Wildfire pays). Wildfire, Phantasmal Arrow's explosion and Fan the Flames II counted 0
+    on maps (an UNDERCOUNT); the lines of Cracklecreep, Loreweave, The Searing Touch, From the Ashes and the fire bow burned the whole pack
+    (an OVERCOUNT: at the clear score's own spacing, 8 monsters in 4 m, a 1.5 m spread reaches 1.9 of them, a 2 m one 3.6). Now the
+    pack is played monster by monster over ten fixed layouts: a hit Ignites by the build's own chance, the Ignite passes to each
+    monster that stays within the radius for 0.5 s and on from there, no monster twice from one chain (KeywordPopups AilmentSpread), a copy
+    burns as hard as the first and ends with it (LOW: the game's text doesn't say how long a copy lasts), and what you hit burns already in
+    PoB's number. Fan the Flames II throws it 3.5 m at the next hit, in a cone behind the target (taken as 90 degrees, LOW: no file says). The shorter fight is handed back as more of the pack reached,
+    then as clear-only damage. With a boss's adds: an add that burns beside the boss passes it a copy, which counts for the time the
+    build's skills leave the boss without an Ignite. Checked against packs played hit by hit (AUDIT112's A67-611, 144 cases: from x0.90 to
+    x1.12 of their speed, x1.007 on average): an Ignite pays little where a Normal monster dies in one or two hits. The search tries Wildfire, Fan the Flames II and Electromagnetism for real on map
+    and Balanced requests: PoB's what-if reads 0 for them. (U133, U135, U137, an UNDERCOUNT to 0) Your other skills' Ignites are played too,
+    at their own pace beside the main skill's hits: a side skill with a spread, Flamewalker's trail (2 m, 0.5 s, from the trail's own
+    Ignite; checked: its line, game 27643583) and Concussive Trap's Ignited Ground (1.5 m round where it bursts). The fastest of them and
+    the main's counts, not their sum (LOW, a little low). Not counted: monsters that bunch up around you.
+  sources: ["builder/search/missing6.py (burn_carriers, ignite_of, burn_reach, _one_fight, on_packs, burn_beside_a_boss, pack_scouts)", "KeywordPopups AilmentSpread and Ignite, game 27643583", "GrantedEffectStatSets SupportWildfirePlayer, PhantasmalArrowExplosionPlayer, TriggeredFanTheFlames(Spell)PlayerTwo, games 27491293 and 27643583", "ActiveSkills triggered_fan_the_flames_spell / _attack", "poe2db Ignite, Wildfire, Fan_The_Flames_II, Phantasmal_Arrow and Hex_Bloom, 24 Dec 2026", "1.0.0 patch notes line 557, 0.4.0 patch notes line 767"]
+  test_in_game: "Socket Wildfire with a skill that Ignites, Ignite one monster of a pack and count how many burn a second later, and whether the last one's Ignite ends when the first one's does."
+  status: proposed
+- id: model-missing6-map-shades
+  title: "Shades your dodge rolls leave (Void Illusion, Shadow Illusion): a map pack blows them up among itself"
+  kind: model
+  model: shades_on_packs
+  match: '^$'
+  stats: ["triggered_by_void_illusion_death", "triggered_by_shadow_illusion_death", "trigger_volatile_shades_explosion_on_shade_death"]
+  skill: ["Void Illusion", "Shadow Illusion", "Volatile Shades"]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U154, U155; the manager's research of 25 Dec on exploding Shades). On maps the blasts were counted at a boss's use rate and
+    on one monster (an UNDERCOUNT). Now the clear score's pack is played monster by monster: a roll for each use the 4 s cooldown gives
+    back (3 stored), each taking its time off the main skill; every monster hits at the map packs' own pace and picks among you and the
+    Shades that stand (evenly: LOW); a Shade that is hit explodes on the monster that hit it and what stands within the explosion's own
+    radius of it. Rolls that don't pay for their time are left out. A mapping request counts no boss blasts; a Balanced one keeps them for
+    the boss and hands the pack's to the clear score alone. Volatile Shades: its blast for every Shade that ends, one that runs out too
+    (UNVERIFIED, as Shroud's reading), on a boss and in a pack. Prospero's Due: its additional Shades explode like the one that made them
+    (UNVERIFIED; the play guide has the row without). The Shades of the rolls also feed Prospero's Due's use of Power Charges, its Power
+    Charges back, and Nightmare's Glory; on a mapping request Lingering Illusion's copies come from the same rolls. On a boss
+    (A67-616, an OVERCOUNT before, x1.28 to x4.07 in AUDIT112's cases): all Shades of a roll, both skills', share the few boss uses that
+    come while they stand and the Shade Limit (AUDIT112's played fights: 0.193, 0.301 and 0.347 destroyed a second for 1, 2 and 3 Shades a
+    roll each 4 s at a boss use each 1.36 s); never more than one a boss use, also where Shades outlive the next roll. The play guide has the
+    row for one wide hit that takes them all (UNVERIFIED). Volatile Shades' own blast is 1.6 m round the Shade: 0 on a boss for a build that
+    stands further off (A67-617), with a row; the explosion's own 3 m is said, not taken off. On a map a blast is drawn round the monster
+    that hit the Shade: a little generous where that one shoots from afar (AUDIT112: x0.98 to x1.05 where you walk up to those, up to x1.24
+    where you never do). Shadow Illusion's blast when you are Hit while Sprinting: model-missing6-sprint-explosion. Not counted: the hits a Shade
+    takes in your place.
+  sources: ["builder/search/missing6.py (shades_on_packs, shade_packs, _shade_fight, shade_flow, shades_destroyed)", "builder/search/models.py (void_illusion_model, copies_destroyed, lingering_illusion_rate)", "GrantedEffectStatSets VoidIllusionSpawnPlayer, ExplodeVoidIllusionPlayer, ShadowIllusionSpawnPlayer, ExplodeShadowIllusionPlayer, SupportVolatileShadesPlayer, TriggeredVolatileShadesExplosionPlayer, game 27643583", "KeywordPopups Shade", "scratch/manager/reports/EXPLODING_CLONES_25DEC.md (with poe2db's pages)"]
+  test_in_game: "With Volatile Shades on Void Illusion, roll with no enemy near: does the Shade explode as it runs out? With Prospero's Due and three Power Charges, roll into a pack and count the explosions."
+  status: proposed
+- id: model-missing6-sprint-explosion
+  title: "Gloomform: the explosion when you are Hit while Sprinting, at each of Queen's Procession's hits on yourself"
+  kind: model
+  model: sprint_alone
+  match: '^$'
+  stats: ["triggered_by_shadow_illusion_when_hit_while_sprinting", "self_hits_apply_heavy_stun", "cannot_be_heavy_stunned_while_sprinting_if_hit_recently"]
+  skill: ["Shadow Illusion", "Queen's Procession"]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U153, an UNDERCOUNT: 0 before). "The same explosion is also Triggered if you are Hit while Sprinting", with no cooldown (GGG's
+    1.0.1 notes; the export's 1 s is the tooltip they withdrew), damage you deal to yourself included (the withdrawn draft of the same
+    note). Queen's Procession hits you every 0.3 s as its swarm Hits, so each bout on a boss gets one explosion a tick (100% of the
+    Shade's: the same multiplier at every level), and one for each of Heartbound Loop's hits meanwhile. A bout still stops one hit short of
+    your Heavy Stun, so Stun Threshold and Armour decide how long it lasts; a build that can't be Heavy Stunned while Sprinting (Edyrn's
+    Tusks, a jewel) never stops (UNVERIFIED that it holds for the swarm's own hits). New with it: the swarm's hits on you cost
+    Life (nothing charged them, an OVERCOUNT of defence). Without Queen's Procession a Hit trips you: counted for a build that can't be
+    tripped, at the boss's landed hits; Heartbound Loop's alone are a row that counts 0 (UNVERIFIED whether they trip you).
+  sources: ["builder/search/models.py (queens_procession_priced)", "builder/search/missing6.py (SPRINT_BLAST's note, sprint_blast, sprint_alone, keep_swarm)", "GrantedEffectStatSets ExplodeShadowIllusionSprintingPlayer, QueensProcessionReservationPlayer; ActiveSkills shadow_illusion, queens_procession_reservation; KeywordPopups Sprint, Hit; game 27643583", "1.0.1 patch notes lines 205, 222, 223, 345", "poe2db Queens_Procession, Shadow_Illusion, Heavy_Stun, Version_1.0.1 (25 Dec 2026)"]
+  test_in_game: "As a Ritualist with Gloomform and Queen's Procession, sprint through a boss: one explosion at each hit on yourself? With Heartbound Loop and no Queen's Procession, sprint as a Minion dies: does it explode, and do you stay on your feet?"
+  status: proposed
+- id: model-missing6-sprint-packs
+  title: "Queen's Procession through map packs: you sprint in and circle, the swarm and Gloomform's explosion hit all round you"
+  kind: model
+  model: sprint_on_packs
+  match: '^$'
+  stats: ["locust_sprint_turn_rate"]
+  skill: ["Queen's Procession", "Shadow Illusion"]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U153). On a mapping request the swarm was read as on a boss: one target, its bouts' share against the main skill. Now the
+    clear score's pack (8 monsters, 4 m round, ten fixed layouts) is played: you sprint in from its edge at your own sprint speed and turn
+    towards what is left (300 degrees a second), each tick the swarm hits within 3.5 m and Gloomform's explosion within 3 m of you.
+    A bout's hits run on from pack to pack (the stun bar can't empty while you hold Swarm's Advance), then 6 s with the main skill; the
+    average pack is what the clear score reads, only where it is faster. Not counted (UNDERCOUNTS, in the note): explosions from the
+    monsters' own hits on you, the shorter way between packs, the swarm's Impales. A Balanced search keeps the boss's bouts for the boss.
+  sources: ["builder/search/missing6.py (sprint_on_packs, _swarm_packs, swarm_cycle, sprint_speed)", "builder/search/recovery.py (sprint_row: 3.7 m/s and the sprint's own 50%)", "GrantedEffectStatSets QueensProcessionReservationPlayer (radius 35, interval 300 ms, locust_sprint_turn_rate 300), game 27643583"]
+  test_in_game: "Sprint into a map pack with Queen's Procession and Gloomform: how many seconds until it is dead, and how many packs before you must stop?"
+  status: proposed
+- id: model-missing6-curses-on-packs
+  title: "A Curse you cast by hand on a map: a cast each pack, landing after its delay, on the monsters its radius covers; Hex Bloom"
+  kind: model
+  model: curses_on_packs
+  match: '^$'
+  stats: ["curse_delay_duration_ms", "transfer_hexes_to_X_nearby_enemies_on_kill"]
+  skill: ["Hex Bloom", "Despair", "Enfeeble", "Elemental Weakness", "Vulnerability", "Temporal Chains"]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U134 and what it showed; an OVERCOUNT on mapping requests, then Hex Bloom's UNDERCOUNT to 0). On a map a Curse cast by
+    hand was read as on a boss: one cast each 9 s, on every monster you hit. Now each pack takes a cast (more where its fight outlasts the
+    Curse), the Curse is on from its activation delay (1.5 s) after the cast, and it covers what stands within its radius of the clear
+    score's pack (8 monsters, 4 m round, ten fixed layouts), Cursed ones killed first. Hex Bloom hands it to one more monster within 3 m at
+    each Cursed death, Contagion to those within 1.7 m. The row: cast ahead, so that it lands as you arrive. Infinite
+    Duration still needs a cast a pack. Lines about how much of a Curse's Duration has expired read it as on a boss (a little high). Unchanged: Auras (Blasphemy),
+    Curses a meta gem or an item casts, Hexblast's own, Repulsion, and a Balanced search's (the boss's). LOW: monsters that bunch up are
+    covered better.
+  sources: ["builder/search/missing6.py (curses_on_packs, cursed_life)", "builder/search/conditions.py (curse_uses)", "GrantedEffectStatSets DespairPlayer and the other Curses (curse_delay_duration_ms 1500, radius 31 at level 20), SupportHexBloomPlayer, game 27643583", "ActiveSkills contagion, game 27643583"]
+  test_in_game: "Curse a pack with Hex Bloom, kill one Cursed monster at its edge, and count how many of the others get the Curse."
+  status: proposed
+- id: model-missing6-volcano-on-packs
+  title: "Volcano on a map: its projectiles fall at random round the volcano, some of them past the pack"
+  kind: model
+  model: volcano_channel_model
+  match: '^$'
+  skill: ["Volcano"]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U128). The projectiles that don't fall on your target were spread over the clear score's pack (8 monsters, 4 m round). They land
+    at random round the volcano, not aimed (RESEARCH102 R102-50: no aiming stat on its sets, and a clip), so where their reach is wider
+    than the pack's own circle the share that flies past it hits nobody now. Nothing changes where the reach is no wider.
+  sources: ["builder/search/models.py (volcano_channel_model)", "scratch/manager/workers/RESEARCH102.report.md (R102-50)"]
+  test_in_game: "Cast Volcano into a pack 4 m round and count how many of its projectiles land outside it."
+  status: proposed
+- id: model-missing6-hits-a-use
+  title: "Melee skills that Hit several times in one use: Whirling Assault 8, Rapid Assault its six stabs, Bloodied Blade 2 (3 with two swords), Charged Slash's Readied Spin 3 (5), Shadow Extraction 3 with two daggers"
+  kind: model
+  model: lines
+  match: '^$'
+  stats: ["display_hits_X_additional_times_while_dual_wielding", "display_attack_X_hits_with_both_weapons_while_dual_wielding", "perforate_drill_hit_frequency_ms"]
+  skill: ["Whirling Assault", "Rapid Assault", "Bloodied Blade", "Charged Slash", "Shadow Extraction", "Shadow Assault", "Perforate", "Haemorrhage"]
+  confidence: MEDIUM
+  notes: >-
+    MISSING6 (U158 and four finds beside it; UNDERCOUNTS). PoB scores one Hit a use of one stat set. The game's own animation files list
+    each use's damage areas with the stat set and the hand of each: Rapid Assault five on Normal Strikes and one on the Final Strike ("a
+    series of six rapid stabs"), Bloodied Blade two ("two slashing Strikes"), Charged Slash's Readied Spin three, Shadow Extraction two
+    ("twice"), and one, two and one more with two weapons, as the stat says; Whirling Assault 17 quarter turns, an enemy in every second
+    one (8; with one end of the staff only 4 to 5: the row). Haemorrhage's second area leaves out who the first one hit: one Hit. Counted as
+    damage (a DPS MORE, or inside the skill's own Explosion mix) for the main skill and for the Full DPS groups beside it, and as Hits
+    for what counts them. Rapid Assault's Hits are counted at the size of the scored stab (2.25 Final Strikes a use): what counts Hits by
+    number reads low. The three-use series: with two weapons "First and third Attack Hit separately with both weapons" (Shadow Assault: 5 Hits
+    in 3 uses); Perforate's and Haemorrhage's plain uses are the average of their three steps at each step's own pace (never broken: LOW),
+    a Readied use the Final Strike with its own Hit and one of the drill's. Not counted: more than one Hit of Perforate's drill (its time is
+    in no file), the extra Hits of a Readied Spin for the on-hit readers, Combo above one a use, the series of a Perforate or Haemorrhage
+    beside another main skill. You are taken to stay at the boss for the use.
+  sources: ["builder/search/strikes.py", "Metadata/Characters/Timelines: staff_double_spin/whirling_assault.atl, multistab/multistab_base.atl, sword_channelled_dash/blood_blade.atl, sword_blade_dance/charged_slash.atl, dagger_slash_combo/shadow_extraction.atl, game 27643583", "ActiveSkills descriptions, game 27643583", "patch 0.5.0: Whirling Assault creates multiple damaging areas around you as you move"]
+  test_in_game: "Use Whirling Assault, then Rapid Assault, alone beside a training dummy and count the damage numbers of one use (we expect 8, and 5 small ones with 1 large one)."
+  status: proposed
+- id: model-missing6-intimidate-shockwaves
+  title: "Intimidate: an Empowered attack sends a Shockwave from each of the first enemies it hits (5; 7 at gem level 20 since 1.0.1), in map packs and beside a boss's adds"
+  kind: model
+  model: lines
+  match: '^$'
+  stats: ["insulting_cry_max_triggered_shockwaves_per_action"]
+  skill: ["Intimidate"]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U157; an UNDERCOUNT on maps, and an OVERCOUNT of the Empowered attacks there). The stat's own text: "Empowered Attacks
+    Trigger a Shockwave on up to the first {1} enemies Hit". builder.preview.intimidate counted one an attack. On a boss it stays one, and
+    a little more from adds that stand in the swing within 1.4 m of it. In a map pack the clear score's pack is played use by use: a Warcry as
+    you meet it (off its cooldown), its Power (14: one Empowered attack, where the boss's 20 gave two before), a Shockwave from each enemy
+    that attack hits on all within 1.4 m; the shorter fight is credited as more of the pack reached, then as damage a target. LOW: that
+    several Shockwaves of one attack all hurt the same monster (UNVERIFIED: the row counts one). Not read: your Area of Effect on the
+    Shockwaves, their 100% more Stun buildup, bigger packs' Power.
+  sources: ["statdescriptions/specific_skill_stat_descriptions/intimidate.csd, game 27643583", "GGG's 1.0.1 patch notes: the number of Shockwaves now scales up with Level, now 7 at level 20 (previously 5 at all levels)", "builder/search/missing6.py (waves_on_packs)", "builder/preview/intimidate.py"]
+  test_in_game: "Warcry Intimidate, then hit three training dummies standing together with one swing: we expect three Shockwaves, each on every dummy near its own."
+  status: proposed
+- id: model-missing6-reviving-quick-heal
+  title: "Reviving Minions rapidly heal if they have not taken damage for 8 seconds"
+  kind: model
+  model: lines
+  match: '^$'
+  stats: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U159; an UNDERCOUNT of Minions alive against a boss). The game's keyword text, new in 1.0. Between two of the boss's hits more
+    than 8 s apart a Reviving Minion now gets 20% of its Life back a second, on top of its regeneration and the build's heals
+    (models.life_walk_deaths, use by use). The speed is in no file we read: 20% is what a real Squire's panel showed (UNVERIFIED that it is
+    this heal). Only the boss's hits count as damage here, so ground that burns the Minions makes it too high. The row without it stands
+    beside the others. Not touched: Wolves, zombies and totems (not Reviving), Minion Pact's own drain, map packs.
+  sources: ["KeywordPopups Reviving Minion, game 27491293 and 27643583 (0.5's files don't have the line)", "metabot.gg's glossary (reviving-minions), the same words", "builder/search/models.py (REVIVING_CALM, life_walk_deaths)"]
+  test_in_game: "Let an enemy hurt a Reviving Minion once, walk away, and time how long it takes from 8 seconds after the hit until its Life is full."
+  status: proposed
+- id: model-missing6-catalytic-trigger
+  title: "Catalytic Trigger: kills give your Traps a Cooldown use back, 10% for each Ailment on the slain enemy"
+  kind: model
+  model: catalytic_trigger
+  match: '^\d+(?:\.\d+)?% chance per Ailment on Enemies you kill to gain a Cooldown use of your Traps$'
+  stats: ["%_chance_on_kill_per_ailment_on_enemy_to_reset_single_cooldown_charge_of_each_trap_skill_independently"]
+  skill: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U118's leftover; an UNDERCOUNT to 0 on maps and beside a boss's adds). A Trap main skill whose cooldown holds its throws back
+    gets kills a second x 10% x the kinds of Ailment on the slain enemy in throws more, at most what its throw time allows. Kills: the build's
+    own in map packs, the adds beside a boss, none on a lone boss. The Ailments: those the main skill's hits before the killing one put on it
+    (Ignite, Bleed, Poison, Shock, Chill). Not counted: Freeze and Electrocute, Ailments from other skills or the ground, the uses of your
+    other Trap skills.
+  sources: ["builder/search/missing6.py (catalytic_trigger)", "passive shadow_traps6_ (Catalytic Trigger), game 27643583", "stat id: ... reset_single_cooldown_charge_of_each_trap_skill_independently"]
+  test_in_game: "With Catalytic Trigger, Ignite and Shock a pack, kill it, and count how many Cooldown uses each of your Traps gets back over ten packs."
+  status: proposed
+- id: model-missing6-between-consumptions
+  title: "An ailment the main skill Consumes: the other skills' damage finds it less often than the main skill's hits do"
+  kind: model
+  model: lines
+  match: '^$'
+  stats: []
+  confidence: LOW
+  notes: >-
+    MISSING6 (U156; an OVERCOUNT for Minions and other skills beside a main skill that Consumes Shock, Ignite, Bleeding or Poison). What
+    another skill or a ground puts on the boss waits half a gap between two of the main skill's hits on average, so it is there for half the
+    share of the time that it is found by the hits; what the hits put there stays the whole gap. The search weighs the effect by one share
+    for all damage: now the mean of the two over the main skill's entry and the others'. The main skill's own damage over time and what
+    our models add keep the hits' share.
+  sources: ["builder/search/missing6.py (time_for_hits, between_consumptions)", "tests/test_missing6_between.py (played hit by hit)", "KeywordPopups Consume: immune for 1 second"]
+  status: proposed
+- id: model-missing6-splash
+  title: "Splash: a Strike also Hits the monsters within 1.5 m of its target, on map packs (your Strikes', Reckoning's, Divine Strikes', your Minions')"
+  kind: model
+  model: splash_on_packs
+  match: '^$'
+  stats: []
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U166, an UNDERCOUNT on mapping and balanced requests: 0 before). KeywordPopups MeleeSplash: "an additional Hit to other
+    enemies around the one hit by the Strike. The base radius of Splash damage is 1.5 metres"; poe2db Splash_Damage has the same words, and
+    neither gives a smaller share of the damage, so it is read as a whole Hit (MEDIUM). Counted as the monsters it reaches in the clear
+    score's pack (8 monsters spread evenly, 4 m round): about one more a Strike at 1.5 m, more with your Area of Effect. Sources read:
+    "Strikes deal Splash Damage" (items, runes, Tribal Fury, Ruin), Divine Strikes for the share of the time they last, Reckoning (the Hits
+    you take between two Strikes, at the pace every "when hit" gain uses; the stacks taken to add up, LOW), and for Minions their belt
+    line and Minion Splash I and II. Nothing for a lone boss: the struck enemy takes none of it. Not counted: a boss's adds, other Strike
+    skills beside the main one, Minions whose gem carries no Strike type, Pale Sovereign's Demand's "Moderate Enhancement Affinity" form.
+  sources: ["builder/search/missing6.py (splash_on_packs)", "KeywordPopups MeleeSplash, Reckoning, DivineStrikes, game 27643583", "https://poe2db.tw/us/Splash_Damage", "https://poe2db.tw/us/Reckoning"]
+  test_in_game: "Strike a monster in a pack with a Cultist Greathammer in hand: do its neighbours take the same damage number as the one you hit?"
+  status: proposed

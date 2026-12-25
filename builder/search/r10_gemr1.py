@@ -6004,8 +6004,9 @@ def shock_and_awe(build, main, stats: dict, assume) -> tuple[list[dict], float, 
 # Model (the build's own rates; none: 0):
 # - Shades made a second (shades_made): the Shade makers the Ambush model counts (preview.stealth.ambush_model's
 #   `makers`): Shroud at its use rate, the Assassin's Stealth entries (Bloodstalker, Into The Shadows), Perfect Crime's
-#   Scapegoat; plus Duplicity's triggers (each leaves a Shade). Not read (UNDERCOUNT, labelled): Shadow Assault, Shadow
-#   Extraction, Curtain Call, Shadowstep, the illusion spawns and the Infiltrator's other Shade lines.
+#   Scapegoat; plus Duplicity's triggers (each leaves a Shade); (MISSING6, U155) Void / Shadow Illusion's from the build's
+#   dodge rolls, and Prospero's Due's additional ones. Not read (UNDERCOUNT, labelled): Shadow Assault, Shadow
+#   Extraction, Curtain Call, Shadowstep and the Infiltrator's other Shade lines.
 # - Uses a second: the generic Glory plan (models.GLORY_FROM_SHADES: 10 a Shade, 100 a use; the 15 s demons read as its
 #   instance, MEDIUM).
 # - Demons at a use: the Shades alive (made a second x their seconds, at most the limit; preview.stealth's limit and
@@ -6046,8 +6047,14 @@ def shades_made(build, main, stats: dict) -> tuple[float, str]:
     if stealth._stealth_group(groups, dup.DUPLICITY) is not None:
         baited, _ = dup.duplicity_rate(build, read)
         parts.append((baited, f"Duplicity {baited:.3f}/s"))
+    from builder.search import missing6  # (MISSING6, U155: the Shades of its dodge rolls, and Prospero's Due's additional ones)
+
+    if rolled := getattr(build, "roll_shades", None):
+        parts.append((rolled[0], rolled[2]))
     total = sum(max(number(r), 0.0) for r, _ in parts)
-    return total, "; ".join(h for r, h in parts if r > 0) or "no Shade maker used"
+    extra, extra_how = missing6.additional_shades(build) if total > 0 else (0.0, "")
+    said = [h for r, h in parts if r > 0] + ([extra_how] if extra > 0 else [])
+    return total * (1 + extra), "; ".join(said) or "no Shade maker used"
 
 
 def nightmare_shape(uses: float, seconds: float, made: float, shade_seconds: float, limit: int) -> tuple[float, float]:

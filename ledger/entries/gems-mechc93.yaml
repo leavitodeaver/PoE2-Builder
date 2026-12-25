@@ -414,19 +414,18 @@
   status: proposed
 
 - id: gem-stat-mechc93-extra-targets-lone-boss
-  title: "Extra targets on a lone boss: Flicker's additional targets, Exsanguinate's tendril targets, Hex Bloom's spread"
+  title: "Extra targets on a lone boss: Flicker's additional targets, Exsanguinate's tendril targets"
   kind: gem_stat
-  match: '^(skill_can_flicker|blood_tendrils_beam_count|transfer_hexes_to_X_nearby_enemies_on_kill)$'
+  match: '^(skill_can_flicker|blood_tendrils_beam_count)$'
   replace: []
-  stats: ["skill_can_flicker", "blood_tendrils_beam_count", "transfer_hexes_to_X_nearby_enemies_on_kill"]
-  skill: [Staggering Palm, Killing Palm, Exsanguinate, Hex Bloom]
+  stats: ["skill_can_flicker", "blood_tendrils_beam_count"]
+  skill: [Staggering Palm, Killing Palm, Exsanguinate]
   confidence: MEDIUM
   notes: >-
     skill_can_flicker: "Dashes and Strikes additional valid targets" (skill_stat_descriptions.csd); blood_tendrils_beam_count:
-    "Fires tendrils at up to {0} Targets"; transfer_hexes_to_X_nearby_enemies_on_kill: "Curses from Supported Skills spread
-    to enemies within 3 metres when a Cursed enemy dies". Each adds targets OTHER than the first. The tool scores one
-    boss: the first target is the boss (PoB's own single-target hit, unchanged), and the boss already carries the curse
-    a spread would give. The adds two presets have (bosses.py kills: the King's totems, Atziri's acolytes) would take
+    "Fires tendrils at up to {0} Targets". Each adds targets OTHER than the first. The tool scores one
+    boss: the first target is the boss (PoB's own single-target hit, unchanged). (Hex Bloom's spread, here until MISSING6: with one
+    boss it gives nothing, he carries the Curse already; on a map model-missing6-curses-on-packs reads it.) The adds two presets have (bosses.py kills: the King's totems, Atziri's acolytes) would take
     the extra strikes / tendrils, which deal no damage to the boss: a labelled reading (MEDIUM; no boss number moves).
     PoB: no reader; our code: none.
   sources: ["data/game-26650308/files/data/statdescriptions/skill_stat_descriptions.csd",
@@ -492,7 +491,7 @@
     throw_flask_effects_type (no text): an internal index of which effect a Concoction throws (1-4 by skill); the
     effects are their own stats (flasks.THROW_CHARGES and the Concoction models).
     minion_melee_splash ("Supported Minions' Strikes have Melee Splash"): splash hits enemies around the target, never
-    the boss twice; on the two add presets it would reach adds only.
+    the boss twice; on the two add presets it would reach adds only (on map packs model-missing6-splash counts it, U166).
     bell_poise_threshold (no text; 6357 at 20, = bell_ailment_threshold): sets when a hit knocks the Bell back, which
     only grows the shockwave's area (tempest_bell_area_of_effect_+%_final_per_1_unit_of_knockback) around a boss it
     already covers; the ailment threshold is models.BELL_THRESHOLD_STAT's.

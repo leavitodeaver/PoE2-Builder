@@ -70,6 +70,7 @@ NOT_PLAY = {
     **dict.fromkeys(("ctx", "base_full", "goal", "style", "penalties", "_fields", "on_death", "groups_enforced",
                      "slots_hard"), "the request's, the same for every build scored under it"),
     "multipliers": "the requirement weights a line has raised (Search.state carries them; a restore must not undo them)",
+    "half": "both_halves.py's reading of the build's other side: every reading works it out again, Build.snapshot keeps it",
     "points_slack": "set and put back inside Jewels.unlock_round",
     "penalty": "set and taken off inside Tree.offence_only",
     **dict.fromkeys(("_found_for", "alt_batch", "alt_case", "alt_recorder"), "advice.py's watch on the last score"),

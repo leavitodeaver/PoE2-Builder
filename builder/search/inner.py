@@ -38,6 +38,7 @@ from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive,
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
 from builder.search import complements, import10
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
+from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
 from builder.search import pasted_items  # (SEEDFIX1: the ledger's item corrections on a pasted code)
 from builder.search import persist_press  # (MECHR59: a Banner group's placing effect)
 from builder.search.missing2 import eclipse_round, granted_minions  # (MISSING2 U14, U5)
@@ -1588,6 +1589,8 @@ class Search:
     def __init__(self, engine: Any, report: Any, payload: dict, skeleton: dict, seed: int, full: bool = False,
                  goal: str | None = None) -> None:
         self.ctx: Context = context_for(payload)
+        both_halves.clean(self.ctx)  # (MISSING6, U104: a task cut on its map side left the map's request here)
+        self.halves: Any = None  # (both_halves.Halves on a balanced search, POE2_BALANCED_MAP; None: one state, as before)
         self.skeleton = Skeleton(**skeleton)
         self.build = Build(engine, self.ctx, Objective(self.ctx, full, goal=goal), report, self.skeleton.label)
         # (SEARCH38) the point budget's extras, on this engine, for a fresh or a resumed task alike
@@ -2771,6 +2774,7 @@ class Search:
         # (the request's, the weights an escalation raised, and what a caller sets and puts back around its trials)
         "objective": frozenset({"ctx", "base_full", "goal", "style", "penalties", "_fields", "on_death", "groups_enforced",
                                 "slots_hard", "multipliers", "points_slack", "penalty", "_found_for", "alt_batch",
+                                "half",  # (MISSING6, U104: Build.snapshot keeps it, beside the side it belongs to)
                                 "alt_case", "alt_recorder"}),
         # (kept by their own key, so right for any state: the monsters' ratings and the caches; ledger_switch: _switch's)
         "assumptions": frozenset({"build", "monster_short", "monster_rated", "minion_cache", "ledger_switch", "_rest_cert",
@@ -2872,6 +2876,11 @@ class Search:
                 vars(self.build).pop(k, None)
 
     def load(self, state: dict) -> None:
+        # (SEARCHB50, D48: as setup and setup_seed do) the enemy the request names, for the models that read it from the build.
+        # Without it every later step (improving, finishing) scored against the default pinnacle boss
+        self.build.boss_stats = boss_stats(self.ctx.request)
+        if both_halves.on(self.ctx.request):  # (MISSING6, U104: a task cut on its map side left this engine that side's settings)
+            self.build.call("resetConfig", **boss_config(self.ctx.request))
         self.build.squire_gear = dict(state.get("squire_gear") or {})  # (ITEMS22: Build.call re-applies them after the load)
         self.build.coins = [dict(c) for c in state.get("coins") or []]  # (ITEMS24: so does it Prospero's Coins)
         self.build.call("loadXml", xml=state["xml"])
@@ -7060,6 +7069,9 @@ class Search:
             return set()
 
     def step(self, phase: str, fn, *args) -> bool:
+        halves = getattr(self, "halves", None)
+        if halves is not None:  # (MISSING6, U104)
+            halves.before_step(phase)
         self.build.phase = phase
         before, evals, started = self.build.score, self.build.evals, clock.now()
         stopped = False
@@ -7091,6 +7103,10 @@ class Search:
                 self.overrun[phase] = round(max(self.overrun.get(phase, 0.0), now - max(started, self.deadline)), 2)
         if coarse_fill.on() and one_part(self) is None:  # (SEARCHB34, the manager 19 Dec 04:58: a socket this step opened is refilled at once)
             coarse_fill.refill(self, phase)
+        gained = self.build.score > before + EPSILON
+        if halves is not None and halves.after_step(phase, clock.now() - started, self.build.evals - evals,
+                                                    self.build.score != before):
+            gained = False  # (MISSING6, U104: a reading of both sides was due, the true score fell, the step is undone)
         if self.deadline is not None and (self.boundary is None or self.build.score != before):
             self.boundary = self.build.snapshot()
             # The hard stop is armed once a step has finished: before that there is no boundary to go back to, and a
@@ -7107,7 +7123,7 @@ class Search:
             self.build.stop_at = self.stop_at
             swallowed = self.__dict__.setdefault("stops_swallowed", {})
             swallowed[phase] = swallowed.get(phase, 0) + 1
-        return self.build.score > before + EPSILON
+        return gained
 
     def checkpoint(self) -> None:
         """A step's commit that leaves the build whole (the tree's kept passive): the hard stop goes back here, not to
@@ -7544,6 +7560,9 @@ class Search:
         but the delivered build never ends further from feasible than it started."""
         from builder.pob.pool import Cancelled
 
+        halves = getattr(self, "halves", None)
+        if halves is not None:  # (MISSING6, U104: the start's score is on the true scale, as every later one)
+            halves.start()
         start = self.build.snapshot()
         self.note_feasible()
         try:
@@ -7565,6 +7584,8 @@ class Search:
         finally:
             self.build.stop_at = self.stop_at = None
             self.deadline, self.boundary = None, None
+        if halves is not None:  # (MISSING6, U104: a stop can fall in a map pass: home on the boss side, both sides read)
+            halves.home()
         if weigh_floor:
             # (PARSE19: optimize_task's SEED_WEIGHED) the found build at its own part-time weighing before it is held to
             # the floor (the seed, weighed before its snapshot): its score carried the last conditions round's factor,
@@ -7611,8 +7632,13 @@ class Search:
         self.first_cut = None  # (read once: the step it named runs uncut this time, or the line has moved past it)
         # (the line's last finished pass, carried across its tasks: Search.line_short; a task of its own without M1)
         last_short = self.line_short if PERSIST_LINES and self.line_short is not None else float("inf")
-        while clock.now() < deadline:
+        halves = getattr(self, "halves", None)  # (MISSING6, U104: the passes take turns beside the boss and on the map;
+        while clock.now() < deadline:           # everything between two passes happens on the boss side)
+            if halves is not None:
+                halves.before_pass()
             improved = self.blocks(deadline)
+            if halves is not None:
+                improved = halves.after_pass(improved)
             self.note_feasible()
             if self.resume_step is not None:  # (stopped mid-pass, Search.blocks: its next task goes on with it and
                 break                         # compares at its end)
@@ -7629,9 +7655,11 @@ class Search:
                 self.build.phase = "requirements"
                 self.build.refresh()
                 if best is not None:
-                    best["score"] = objective.score(best["stats"])
+                    best["score"] = objective.score(best["stats"]) if halves is None else halves.snap_score(best)
                 if self.escalations == 2 and not late:
                     self.tree.reset()
+                if halves is not None:
+                    halves.changed()
                 self.kicked.update({"gear", "supports"})
                 last_short = self.line_short = short
                 continue
@@ -7648,6 +7676,8 @@ class Search:
             elif self.build.score < best["score"]:
                 self.build.restore(best)
             self.kick()
+            if halves is not None:
+                halves.changed()
         return best, start
 
     def required_damage_group(self, group: dict) -> bool:
@@ -7790,7 +7820,9 @@ class Search:
         if self.shortfall(stats) > 0:
             return
         value = self.build.objective.value(stats)
-        if self.feasible is None or value > self.build.objective.value(self.feasible["stats"]) * (1 + 1e-9):
+        halves = getattr(self, "halves", None)  # (MISSING6, U104: the kept one's own half, not this state's)
+        kept = halves.snap_value if halves is not None else (lambda snap: self.build.objective.value(snap["stats"]))
+        if self.feasible is None or value > kept(self.feasible) * (1 + 1e-9):
             self.feasible = self.build.snapshot()
 
     def keep_feasible(self) -> None:
@@ -7809,10 +7841,14 @@ class Search:
 
     def summary(self) -> dict:
         build = self.build
+        halves = getattr(self, "halves", None)
         return {
             "skeleton": self.skeleton.as_dict(), "label": self.skeleton.label, "score": build.score,
             "dps": build.objective.dps(build.stats), "main_dps": main_dps(build.stats),
-            "value": build.objective.value(build.stats), "clear": build.objective.clear(build.stats)["score"],
+            "value": build.objective.value(build.stats),
+            # (MISSING6, U104: a balanced search's clear is its map side's; no such side: the state's own, x1)
+            "clear": both_halves.shown(build.objective, 0.0, build.objective.clear(build.stats)["score"])[1],
+            **({"halves": halves.report()} if halves is not None else {}),
             "goal": build.objective.goal.value,
             "deficits": [{"label": label, "amount": amount, "hard": hard}
                          for label, amount, hard in build.objective.deficits(build.stats)],
@@ -8242,7 +8278,9 @@ def _part_time(search: Any) -> dict[str, tuple[float, dict]]:
         if up > 0:
             out[f"{LEDGER_VAR}{name}"] = (up, {"label": f"{name} (a ledger condition, counted at its share)",
                                                "value": True, "off": False, "in_stats": True})
-    return out
+    from builder.search import missing6
+
+    return missing6.weighed_between(getattr(search, "build", None), out)  # (MISSING6, U156: Consumed ailments, between the hits)
 
 
 def _uptime_floor_rows(search: Any, var: str, up: float, on_stats: dict, off_stats: dict,
@@ -8469,19 +8507,24 @@ def seed_numbers(objective: Any, stats: dict) -> dict:
 def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, seed: int = 0,
                   state: dict | None = None, goal: str | None = None, full: bool = False, curses: bool = False,
                   last: bool = False, coarse: float = 0.0, coarse_probe: float = 0.0,
-                  coarse_only: bool = False) -> dict:
+                  coarse_only: bool = False, half: str | None = None) -> dict:
     """`goal` overrides the request's (a balanced run's boss-DPS searches); the result's `value` is
     on that goal, so the run ranks results on its own goal from `dps` and `clear`. `full`: scored on PoB's Full
-    DPS, as the delivered build is, the damaging non-main groups included (the run's focus stage)."""
+    DPS, as the delivered build is, the damaging non-main groups included (the run's focus stage). `half` (MISSING6,
+    U104, POE2_BALANCED_MAP): the side, "boss" or "map", a balanced line's first pass works on; None: the map side is
+    only read, once, at the task's end."""
     use_cpu_clock(payload, engine)
     deadline = clock.now() + seconds
     wall, left_out = time.perf_counter(), clock.paused()
     search = Search(engine, report, payload, skeleton, seed, goal=goal, full=full)
+    halves = both_halves.begin(search, half)
     start = floor = seed_start = None
     coarse_row = None
     only = coarse_only and state is not None and coarse_fill.on()  # (SEARCHB38: run.py's coarse round)
     if state is not None:
         search.load(state)
+        if halves is not None:
+            halves.resume(state.get("halves"))
         if full:
             search.include_in_full_dps()
         if only:
@@ -8505,8 +8548,12 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             # It never ends below the state it was given
             if SEED_WEIGHED:  # (PARSE19: the floor's score at its own part-time weighing, as Search.run compares it)
                 search.weigh_uptimes()
+            if halves is not None:
+                halves.start()
             floor = search.build.snapshot()
             search.kick()
+            if halves is not None:
+                halves.changed()
     elif search.skeleton.seeded:
         # The search never ends below the PoB code it started from (PLAN.md §8, gate 4)
         search.setup_seed()
@@ -8519,6 +8566,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             # its snapshot: unweighed, its score (uptime_factor 1) was the floor Search.run held every weighed build to,
             # and its numbers were read after the search with the FOUND build's factors on the seed's stats
             search.weigh_uptimes()
+        if halves is not None:
+            halves.start()
         start = search.build.snapshot()
         if SEED_WEIGHED:
             seed_start = seed_numbers(search.build.objective, start["stats"])
@@ -8538,6 +8587,9 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             # (SEARCHB34, COARSE_PROBES: a probe keeps `coarse_probe` seconds at its end to coarse-fill its line, so the
             # halving cut ranks whole builds; run.py sizes it from the last round's measured coarse seconds)
             probe_fill = coarse_probe if coarse_probe > 0 and coarse_fill.probes_on() else 0.0
+            if halves is not None:  # (MISSING6, U104: the last reading ends by the deadline too)
+                halves.start()
+                deadline -= min(halves.reserve(), 0.2 * seconds)
             search.run(deadline - (LINE_REGROW_SHARE * seconds if regrow else 0.0) - probe_fill, best=start or floor,
                        weigh_floor=SEED_WEIGHED and (start or floor) is not None)
             if regrow:
@@ -8550,9 +8602,13 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             # evaluation: a put-back below then lost the task, and with it all it had found
             search.build.report = None
             kept = start or floor
+            if halves is not None:
+                halves.home()
             if kept is not None and kept["score"] > search.build.score:
                 search.build.restore(kept)
             search.keep_feasible()
+    if halves is not None:  # (MISSING6, U104: the result ranks on the true pair)
+        halves.finish()
     coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (SEARCHB34: the fine pass reached them)
     summary = search.summary()
     if coarse_row is not None:
@@ -8570,7 +8626,11 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             seed_start = seed_numbers(search.build.objective, start["stats"])
         summary["seed_start"] = {**seed_start, "notes": search.seed_notes}
     summary["alt_advice"] = advice.task_field(search.build.objective)  # (ADVICE1: the best named-main rule-breaker)
-    return {**summary, "state": search.state()}
+    handed = search.state()
+    if halves is not None:
+        handed["halves"] = halves.carried()
+        halves.close()
+    return {**summary, "state": handed}
 
 
 def apply_passive_corrections(build: Any, ctx: Any) -> dict | None:
@@ -10823,11 +10883,15 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     fill_seconds += max(0.0, float(fill or 0.0))  # (FINALIZE9: bt14, the main fill's planned extra, run.main_fill_extra_seconds)
     deadline = clock.now() + polish_seconds
     search = Search(engine, report, payload, skeleton, 1, full=True)
+    # (MISSING6, U104) a balanced build's two sides: its polish stays beside the boss and is held to the true score
+    halves = both_halves.begin(search, both_halves.BOSS, passes=False)
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)
     search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: and each stat-set option)
     search.weigh_reuse_on = True  # (PERF190 round 2 row 2: WEIGH_REUSE, finalize's repeated weighings of one state)
     search.choose_once_on = True  # (PERF190 round 3 row 1: CONDITIONS_CHOOSE_ONCE)
     search.load(state)
+    if halves is not None:
+        halves.resume(state.get("halves"))
     if HELD_LIMITS:  # (SEARCHB41 row 1: the game limits the handed build meets; a finalize step never breaks one)
         try:
             short_now = {label for label, _, hard in search.build.objective.deficits(search.build.stats) if hard is True}
@@ -10899,6 +10963,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # uptime. Weigh them first; the polish's conditions rounds refresh them as before
     search.weigh_uptimes()
     trace.append(["weighed", round(build.score, 4)])
+    if halves is not None:
+        halves.start()
+        trace.append(["both halves read", round(build.score, 4)])
     # (PERF191 row 3, PROMISE: OFF by default) the handed build, weighed: the time promise's first mark
     promise = FinalizePromise(search, hard, owed(light, "finish pass"), trace)
     promise.mark("weighed")
@@ -10944,7 +11011,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         search.conditions.choose_quests()
         if deadline - clock.now() >= FINALIZE_SWEEP_MIN:  # (a sweep isn't cut by the deadline: 12-25 s on gate 4)
             before = build.snapshot()
+            if halves is not None:  # (MISSING6, U104: a support that pays on the map isn't swept out for the boss's sake)
+                halves.before_pass()
             search.step("supports", search.gems.optimize_supports, deadline, 12, True)
+            if halves is not None:
+                halves.home()
             # Never below where it started: the Full DPS sweep's kept moves ended 2-3% under it in four gate runs
             # (2b75b POE2T654/656/658/659: 13.2314 -> 13.2085, 13.0386 -> 13.0177, 13.2299 -> 13.2008, 13.3295 ->
             # 13.3112), and the polish didn't win it back in three
@@ -11605,6 +11676,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                  "still checked)", trace)
         result["unfinished"] = unfinished.rows(build)
     fresh_started = clock.now()
+    delivered_state = build.snapshot() if halves is not None else None  # (MISSING6, U104: before the checks move it)
     result["reapply_drift"] = reapply_drift(search, fresh, fresh_out)
     settled = number((result["reapply_drift"] or {}).get("settle_seconds")) if isinstance(result["reapply_drift"], dict) else 0.0
     if isinstance(result.get("tail_costs"), dict) and "settle_seconds" in (result["reapply_drift"] or {}):
@@ -11616,6 +11688,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if press_dropped_note(build, result["reapply_drift"]):  # (FINALIZE8: the fresh reading's play, said)
         result["unfinished"] = unfinished.rows(build)
     trace.append(["reapply check", round(build.score, 4)])  # (SEARCH64)
+    if halves is not None:  # (MISSING6, U104: the clear estimate from the map side; the last thing done with the build)
+        result.update(halves.delivered(delivered_state, number(result.get("dps")), number(result.get("clear")),
+                                       cut=hard.past(halves.cost or 0.0)))
+        trace.append(["the map half read", round(build.score, 4)])
+        halves.close()
     result["finalize_trace"] = [list(entry) for entry in trace]  # (a plain list: TimedTrace holds the build)
     return result
 

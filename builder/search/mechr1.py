@@ -276,8 +276,8 @@ def stealth_trap_notables(texts, name: str, uses: float, entries: float, entries
 # (the throw made in Stealth; the cooldown paused meanwhile: t / C of a use lost a entry), C its cooldown. As a DPS MORE
 # on the main (its throws). A trap main its cooldown doesn't bind (PoB's Speed at its use rate): x1 (no throw is
 # waiting on a use). No Stealth source: 0, with the play row. Not counted (named): side Trap skills' regained uses;
-# Catalytic Trigger's "N% chance per Ailment on Enemies you kill to gain a Cooldown use of your Traps" (kills: a lone
-# boss 0; a mapping credit, not read); Rending Dash's (the unique's) "Recovers a Cooldown Use after causing a total of N
+# Catalytic Trigger's "N% chance per Ailment on Enemies you kill to gain a Cooldown use of your Traps" (kills: since
+# MISSING6's U118 in missing6.catalytic_trigger, on top of this one's throws); Rending Dash's (the unique's) "Recovers a Cooldown Use after causing a total of N
 # Wind Blades to activate" (not a trap: read since MECHR38 in wind_blade_model, WIND_BLADE_REFILL_STAT).
 STEALTH_REGAIN_ENTRY = "model-mechr37-stealth-trap-regain"
 
@@ -1914,7 +1914,8 @@ def greentusk_keep(entries: list[dict], hands: dict | None, keep: float) -> floa
 #   or a sand disk from Sand Stance": the Strike plus that one set.
 # - Perforate: "Using this Skill from Ready Stance immediately performs the Final Strike, and ... the drill's first Hit
 #   against each enemy ... a Blood Nova if you are in Blood Stance" (+ Sand Disks from Sand Stance, is_sand_disk_stat_set):
-#   Drill, + Blood Waves / Sand Disks. A plain use: the scored set (Perforate's three-step combo isn't modelled: LOW).
+#   Drill, + Blood Waves / Sand Disks. A plain use: a third of its three-use series (MISSING6, strikes.SERIES; was the
+#   scored set), and the Final Strike's own Hit with the drill's.
 # - Haemorrhage: "The Final Strike ... is performed immediately if you use this Skill from Ready Stance": Final Strike.
 # - Charged Slash: "If used from Ready Stance, instead perform a spinning slash that creates Chaining Projectiles":
 #   Readied Spin + Projectiles.
@@ -2193,11 +2194,13 @@ def _kind_sets(variants: dict, kind: str, plain: str, rows: dict) -> tuple[str, 
 
 def stance_variant_model(main: str | None, scored: str | None, sets: list[dict], shares: dict[str, float],
                          how: str = "", by_time: bool = False, path: tuple[dict[str, int], str] | None = None,
-                         more_disks: float = 0.0) -> tuple[list[dict], list[dict]]:
-    """(MECHR1) The main skill's average over its uses (or, `by_time`, its channel time) by stance (see above): DPS
+                         more_disks: float = 0.0, dual: bool = False) -> tuple[list[dict], list[dict]]:
+    """(MISSING6: `dual`, two weapons, for the Hits a use of Charged Slash's Readied Spin, strikes.count)
+    (MECHR1) The main skill's average over its uses (or, `by_time`, its channel time) by stance (see above): DPS
     MORE for the hits, an added input for a rise in its ailments, against the scored set. `path` (MECHR7,
     disk_path_model): each moving disk's hits on the boss for the headline; None: one hit a disk."""
     path_hits, path_how = path or ({}, "")
+    from builder.search import strikes
     from builder.search.models import added_input
 
     variants = STANCE_VARIANTS.get(main or "") or FRENZY_VARIANTS.get(main or "")
@@ -2215,6 +2218,16 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                      "confidence": "theory", "entry": STANCE_VARIANT_ENTRY,
                      "basis": "PoB gives the scored set no speed or damage: its one set kept"}]
     plain = STANCE_BASE.get(main or "") if STANCE_BASE.get(main or "") in rows else base
+    s_hit, s_ail = rows[scored][0] / rows[scored][2], rows[scored][1] / rows[scored][2]
+    series_how = ""
+    if (steps := strikes.series(main, sets, dual)) is not None:  # (MISSING6: strikes.SERIES, the three-use series)
+        final = (variants.get("ready") or (None, ()))[0]
+        rows[plain] = steps[0]
+        if final in rows and final != plain:
+            rows[final] = steps[1]
+        series_how = (". A plain use is a third of the three-use series (never broken: LOW), a use from Ready Stance its Final "
+                      "Strike" + (" with ONE of the drill's Hits (it Hits every 0.15 s, how long isn't in the data: an "
+                                  "UNDERCOUNT)" if main in strikes.SERIES_ADDS else ""))
     hit = ail = seconds = 0.0
     hit_max = ail_max = 0.0  # (A67-371: each disk's every hit landing, the row)
     hit_one = ail_one = 0.0  # (MECHR7: one hit a disk, the cautious row, when the path gives the headline)
@@ -2225,7 +2238,9 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         use, adds, delta = _kind_sets(variants, kind, plain, rows)
         every = ADD_EVERY.get(main or "", {})  # (A67-345: an added set at its own spawn rate, per use of `use`)
         k = {a: (rows[use][2] / every[a] if a in every else 1.0) * add_count(main or "", a, more_disks) for a in adds}
-        h = rows[use][0] + sum(k[a] * rows[a][0] for a in adds) + sum(rows[d][0] - rows[plain][0] for d in delta)
+        times = strikes.count(main, use, dual)  # (MISSING6: the Readied Spin's three Hits; its ailments stay one Hit's)
+        h = (times * rows[use][0] + sum(k[a] * rows[a][0] for a in adds)
+             + sum(rows[d][0] - rows[plain][0] for d in delta))
         a_ = rows[use][1] + sum(k[a] * rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
         t = rows[use][2]
         weight = w / t if by_time else w  # (time shares: w of the time = w / t uses a second of each)
@@ -2239,11 +2254,10 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         h += sum(n * k[a] * rows[a][0] for a, n in more_n.items())
         a_ += sum(n * k[a] * rows[a][1] for a, n in more_n.items())
         hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
-        parts.append(f"{w:.0%} {kind} ({use}" + "".join(f" + {x}" for x in adds)
+        parts.append(f"{w:.0%} {kind} (" + (f"{times:g} x " if times != 1 else "") + use + "".join(f" + {x}" for x in adds)
                      + "".join(f" + ({d} - {plain})" for d in delta) + f": {h:,.0f} hit + {a_:,.0f} ailments a use)")
     if seconds <= 0:
         return [], []
-    s_hit, s_ail = rows[scored][0] / rows[scored][2], rows[scored][1] / rows[scored][2]
     avg_hit, avg_ail = hit / seconds, ail / seconds
     if s_hit <= 0:
         return [], []
@@ -2273,7 +2287,7 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         "basis": (f"{'; '.join(parts)}" + (" (shares of the channel's time)" if by_time else "")
                   + f": {avg_hit:,.0f} hit + {avg_ail:,.0f} ailment DPS against PoB's {scored} set alone "
                   f"({s_hit:,.0f} + {s_ail:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each variant read "
-                  "from the skill's text (STANCE_VARIANTS)"
+                  "from the skill's text (STANCE_VARIANTS)" + series_how
                   + (f". Sand disks: {path_how}; rows: ONE hit a disk x{(hit_one + ail_one) / seconds / s_total:.3f} "
                      f"total, every disk's hits landing (up to "
                      f"{max(DISK_MAX_HITS.get(main or '', {}).values(), default=1)}) "
@@ -4867,7 +4881,7 @@ def ignite_spread_model(build, main, stats: dict) -> tuple[list[dict], list[dict
         if not left:
             return [], [], 0.0
         return [], [{"label": label, "value": 0, "confidence": "HIGH", "entry": IGNITE_SPREAD_ENTRY,
-                     "basis": ("read by PARSE17's 'Ignites spreading to the pack (mapping)' row (models.ignite_spread_model)"
+                     "basis": ("read by PARSE17's 'Ignites spreading to the pack (mapping)' row (models.ignite_spread_model; missing6.on_packs)"
                                ": one reader, 0 here (MECHR42)")}], 0.0
     if not packs.is_mapping_build(build):
         return [], [{"label": label, "value": 0, "confidence": "HIGH", "entry": IGNITE_SPREAD_ENTRY,
