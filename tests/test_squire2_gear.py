@@ -255,6 +255,28 @@ def test_what_you_say_he_wears_is_free_and_kept():
     assert (worn.name, worn.price, worn.confidence) == ("My Mitts", 0.0, "owned") and "Gloves" not in g.built
 
 
+def test_he_never_stands_there_with_empty_hands(data):
+    """(a pasted build without his gear: scored 0 until his gear round came, so a start made around him lost at once)"""
+    def bare(mine=None, owned=()):
+        build = FakeBuild({}, skills=("Whirl",), mine=mine)
+        g = _gear(build, {}, squire_owned=owned)
+        g.ctx.data, g.ctx._base_ok = data, lambda base: not base.get("hidden")
+        g.ctx.gems = {"Whirl": {"weaponTypes": ["Staff", "One Hand Mace"]}}
+        g.ctx.bases_by_name = {b["name"]: b for b in data.bases}
+        squire_gear.setup(g)
+        return g, build.squire_gear.get("Weapon 1")
+
+    _, worn = bare(mine=_option("Chronal Sceptre", "Sceptre", 40.0))
+    assert worn.type in ("Staff", "One Hand Mace") and worn.price == 0.0 and worn.level <= 89
+    assert bare(mine=_option("Maul", "Two Hand Mace", 40.0))[1] is None  # (he holds a copy of yours)
+    shield = SimpleNamespace(slot="Weapon 2", name="My Wall", base="Wall", type="Shield", sub_type=None, text="WALL", unique=False,
+                             level=1, rarity="RARE")
+    g, worn = bare(owned=[shield])
+    assert worn.type == "One Hand Mace"  # (you say he wears a shield: no two-hander beside it, here or in the search)
+    offered = squire_gear.options_for(g, "Weapon 1")
+    assert offered and not any(squire_gear.two_handed(g.ctx, o) for o in offered)
+
+
 def test_a_continue_puts_back_what_the_earlier_result_gave_him():
     build = FakeBuild({"OLD MAUL": 5.0, "RARE MAUL": 50.0})
     result = {"squire_gear": {"Weapon 1": {"name": "Squire's Maul", "base": "Maul", "type": "Two Hand Mace", "raw": "OLD MAUL",

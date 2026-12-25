@@ -8629,13 +8629,15 @@ def boss_stats(request: Any) -> dict:
 MAX_EXTRA_POINTS = 2  # (R54-7: the Martyr of the First Edict's and Olroth's Boon's, one each)
 
 
+MAIN_DPS_FIELDS = [p + f for p in ("", "Minion.") for f in ("CombinedDPS", "ShowAverage", "CullMultiplier",  # (main_dps's)
+                                                            "ReservationDpsMultiplier", "TotalDPS", "AverageDamage",
+                                                            "TotalDotDPS")]
+
+
 def paste_readings(engine: Any, facts: dict, saved: str | None) -> dict[str, float]:
     """(SEARCHD4) PoB's DPS of each of the paste's other active skills as the main one (its group made main), only to
     order free_main_skills' candidates: the probes score them for real."""
     readings: dict[str, float] = {}
-    fields = [p + f for p in ("", "Minion.") for f in ("CombinedDPS", "ShowAverage", "CullMultiplier",
-                                                      "ReservationDpsMultiplier", "TotalDPS", "AverageDamage",
-                                                      "TotalDotDPS")]
     for group in engine.call("groups")["groups"]:
         if group.get("enabled") is False:
             continue
@@ -8644,7 +8646,7 @@ def paste_readings(engine: Any, facts: dict, saved: str | None) -> dict[str, flo
             if not name or name == saved or name in readings:
                 continue
             engine.call("setGroup", index=group["index"], main=True, mainActiveSkill=position)
-            readings[name] = main_dps(engine.call("stats", fields=fields))
+            readings[name] = main_dps(engine.call("stats", fields=MAIN_DPS_FIELDS))
     return readings
 
 

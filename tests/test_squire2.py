@@ -269,6 +269,78 @@ def test_your_banners_stand_for_your_minions_too():
     assert "bridge.modFlagBits(mod.modFlags)" in lua
 
 
+def _paste(*groups):
+    return {"skillGroups": [{"index": i + 1, "enabled": True, "main": i == len(groups) - 1, "fromItem": False,
+                             "gems": [{"name": n, "support": False} for n in names]} for i, names in enumerate(groups)]}
+
+
+def test_a_pasted_squire_gets_a_start_of_his_own(monkeypatch):
+    """(PoB reads him 0, as no code holds his gear: three skills that deal a little took every start)"""
+    from types import SimpleNamespace
+
+    from builder.search import skeletons
+
+    code = _paste(["Blade"], ["Summon Squire", "Whirl", "Bell"], ["Raise Shield"], ["Cry"], ["Shield Skill"])
+    assert skeletons.paste_main_candidates(code, "Shield Skill") == ["Blade", "Summon Squire", "Raise Shield", "Cry"]
+    alone = _paste(["Summon Squire"], ["Shield Skill"])  # (no skill of his: he fights with nothing)
+    assert skeletons.paste_main_candidates(alone, "Shield Skill") == ["Summon Squire"]
+    monkeypatch.setattr(skeletons, "seed_skeletons", lambda ctx, facts, name: ([SimpleNamespace(label=name, main_skill=name)], []))
+    monkeypatch.setattr(skeletons, "required_damage_starts", lambda *a: ([], []))
+    request = SimpleNamespace(main_skill=None, origin=None, focus=None, require=SimpleNamespace(skills=[]))
+    monkeypatch.setattr(skeletons, "central_of", lambda request: None)
+    from builder.search import screen_rank
+
+    monkeypatch.setattr(screen_rank, "required_weapon_kinds", lambda ctx: [])
+    monkeypatch.setattr(screen_rank, "minion_main_wanted", lambda request: False)
+    monkeypatch.setattr(screen_rank, "main_kinds_wanted", lambda request: [])
+    ctx = SimpleNamespace(request=request, compiled=SimpleNamespace(filters=SimpleNamespace(forbidden_gems=set())))
+    saved = SimpleNamespace(label="Shield Skill", main_skill="Shield Skill")
+    readings = {"Blade": 900.0, "Raise Shield": 50.0, "Cry": 5.0}
+    starts, _ = skeletons.free_main_skills(ctx, code, saved, readings, [])
+    assert [s.main_skill for s in starts] == ["Summon Squire", "Blade", "Raise Shield", "Cry"]
+    ctx.compiled.filters.forbidden_gems = {"Summon Squire"}
+    starts, _ = skeletons.free_main_skills(ctx, code, saved, readings, [])
+    assert "Summon Squire" not in [s.main_skill for s in starts]
+
+
+def test_check_a_build_reads_his_damage_not_only_the_saved_skills(monkeypatch):
+    """(POE2T38417: with his items on the form the number stayed the saved skill's)"""
+    from builder.pob import codes
+    from builder.web import app
+
+    xml = ('<PathOfBuilding2><Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true"><Gem nameSpec="Summon Squire" '
+           'gemId="SkillGemX" enabled="true"/><Gem nameSpec="Whirl" gemId="SkillGemX" enabled="true"/></Skill></SkillSet></Skills>'
+           '</PathOfBuilding2>')
+    calls = []
+
+    class Pool:
+        def broadcast(self, method, **args):
+            calls.append((method, args))
+            if method == "facts":
+                return [{**_paste(["Summon Squire", "Whirl"], ["Shield Skill"]), "stats": {"CombinedDPS": 397.0, "FullDPS": 0}, "items": [],
+                         "className": "Duelist", "ascendClassName": "Knight", "level": 95, "allocated": 1, "ascendancyAllocated": 1,
+                         "warnings": []}]
+            if method == "stats":
+                return [{"Minion.CombinedDPS": his, "Minion.TotalDPS": his}]
+            return [{}]
+
+    monkeypatch.setattr(app.engine, "_pool", Pool())
+    from builder.search import pasted_items
+
+    monkeypatch.setattr(pasted_items, "correct_loaded", lambda call, *a: None)
+    monkeypatch.setattr(app, "player_buttons", lambda facts: [])
+    monkeypatch.setattr(app, "result_with_code", lambda code: None)
+    his = 17000.0
+    read = app.inspect(app.InspectBody(code=codes.encode(xml)))
+    assert ("setGroup", {"index": 1, "main": True, "mainActiveSkill": 1}) in calls
+    assert read["stats"]["Minion.CombinedDPS"] == 17000.0 and read["mainSkill"] == "Shield Skill"
+    assert read["squire"]["dps"] == 17000.0 and read["squire"]["saved_dps"] == 397.0
+    his = 0.0  # (nobody said what he wears: the saved skill's number, and the note that his gear is missing)
+    read = app.inspect(app.InspectBody(code=codes.encode(xml)))
+    assert read["squire"]["dps"] is None and "gear is missing" in read["squire"]["note"]
+    assert not read["stats"].get("Minion.CombinedDPS")
+
+
 def test_a_wrapper_put_on_before_every_calculation_goes_on_once():
     """(installDerived runs before every calculation: without a mark of its own each run would wrap the last wrapper again,
     and every build would score slower the longer its search lasts)"""

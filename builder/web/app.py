@@ -71,8 +71,10 @@ class Engine:
             return self._pool.broadcast(method, **kwargs)[0]
 
     def facts_of(self, xml: str, fields: list[str] = FACT_FIELDS, squire: dict[str, str] | None = None) -> dict:
-        """Load a build and read its facts, with nothing else using the engine in between. (SQUIRE2) `squire`: his slot ->
-        item text, what your Summon Squire wears (no code holds it: builder/request/squire_items.py)."""
+        """Load a build and read its facts, with nothing else using the engine in between. (SQUIRE2) `squire` (None: no
+        Squire in the build): his slot -> item text, what your Summon Squire wears (no code holds it:
+        builder/request/squire_items.py). Then the facts' `squireDps` is his own damage: PoB counts the skill the build was
+        saved on, so a build saved on another skill showed none of his."""
         from builder.pob.pool import EnginePool
 
         with self._lock:
@@ -88,7 +90,23 @@ class Engine:
 
                 for slot, raw in sorted(squire.items()):
                     self._pool.broadcast("setSquireGear", slot=slot, raw=his_item(raw), fields=[])
-            return self._pool.broadcast("facts", fields=fields)[0]
+            facts = self._pool.broadcast("facts", fields=fields)[0]
+            if squire is not None:
+                facts["squireDps"] = self._squire_dps(facts)
+            return facts
+
+    def _squire_dps(self, facts: dict) -> float:
+        """PoB's damage a second with the Squire's group as the main one (inner.paste_readings' way), on the build just
+        loaded. The caller holds the lock."""
+        from builder.search.inner import MAIN_DPS_FIELDS
+        from builder.search.objective import main_dps
+        from builder.search.squire_gear import squire_group
+
+        group = squire_group(facts["skillGroups"])
+        if group is None:
+            return 0.0
+        self._pool.broadcast("setGroup", index=group["index"], main=True, mainActiveSkill=1)
+        return main_dps(self._pool.broadcast("stats", fields=MAIN_DPS_FIELDS)[0])
 
     def supports_for(self, skill: str) -> list[str]:
         """(UI2) The supports PoB says can support `skill` (the bridge's supportCandidates, the search's own test), on an
@@ -776,7 +794,12 @@ def inspect(body: InspectBody) -> dict:
     match = result_with_code(code)
     has_squire = squire_items.in_xml(xml)
     his = squire_wears(body.request, match) if has_squire else {}
-    facts = engine.facts_of(xml, squire=his) if his else engine.facts_of(xml)
+    facts = engine.facts_of(xml, squire=his) if has_squire else engine.facts_of(xml)
+    # (SQUIRE2) the build's damage is his when he deals more than the skill it was saved on; the page says so
+    saved = max(facts["stats"].get(k) or 0.0 for k in ("FullDPS", "CombinedDPS", "Minion.CombinedDPS")) if has_squire else 0.0
+    his_dps = facts.get("squireDps") or 0.0
+    if his_dps > saved:
+        facts["stats"]["Minion.CombinedDPS"] = his_dps
     result = {
         "summary": {key: facts[key] for key in ("className", "ascendClassName", "level", "allocated", "ascendancyAllocated")},
         "mainSkill": main_skill(facts),
@@ -788,7 +811,9 @@ def inspect(body: InspectBody) -> dict:
         # (UI9; UIBREAK2 F31, additive) the code is a saved result's: that result's figures, named beside these
         "result_match": match,
         # (SQUIRE2, additive) a build with a Squire: what he wears here, or that nobody said (null: no Squire)
-        "squire": {"wears": sorted(his), "note": None if his else squire_items.MISSING} if has_squire else None,
+        # `dps`: his own damage where it is the build's; `saved_dps`: the saved skill's
+        "squire": {"wears": sorted(his), "note": None if his else squire_items.MISSING,
+                   "dps": his_dps if his_dps > saved else None, "saved_dps": saved} if has_squire else None,
     }
     # (UI10; UIBREAK3 F44) a saved result's code was judged against the Build form's request (the defaults on a fresh
     # page: Chaos res >= 75 'x' where its own page said >= 20 'v'): it is judged against the result's own request,

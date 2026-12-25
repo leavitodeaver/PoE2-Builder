@@ -64,7 +64,10 @@ def test_the_result_has_a_panel_for_him_only_with_a_squire(drive):  # noqa: F811
     draw = "(() => { const box = document.createElement('div'); box.id = '%s'; box.append(squireSection(%s) ?? 'nothing'); " \
            "(document.querySelector('main') ?? document.body).prepend(box); return '%s ' + box.textContent; })()"
     said = drive([{"eval": draw % ("one", json.dumps(result), "PANEL")}, {"eval": draw % ("two", json.dumps(bare), "BARE")},
-                  {"eval": draw % ("three", "{}", "NONE")}, *_shot("panel", "#one")])
+                  {"eval": draw % ("three", "{}", "NONE")}, *_shot("panel", "#one"),
+                  {"eval": "'HIS ' + squireDpsNote({mainSkill: 'Shield Skill', squire: {dps: 17000, saved_dps: 397}}).textContent"},
+                  {"eval": "'NOT ' + squireDpsNote({mainSkill: 'Shield Skill', squire: {dps: null, saved_dps: 397}})"}])
+    assert "damage is your Squire's" in said["HIS"] and "saved on Shield Skill, which deals 397" in said["HIS"] and said["NOT"] == "null"
     panel = said["PANEL"]
     assert panel.startswith("Your Squire's gear") and "Skills Panel: here" in panel and "Squire's Maul" in panel
     assert "3" in panel and "divine" in panel and "yours" in panel and "Free choice: Gloves" in panel

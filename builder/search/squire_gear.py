@@ -13,7 +13,8 @@ Now:
   Crown of Eyes) is worth nothing alone, nor is what it needs (Irongrasp's Iron Will: Spell damage from Strength), so each
   such item is put on and his other slots are judged beside it (carrier_trials; the real Squire of SQUIRE1's report wears
   that pair, and slot by slot the search didn't find it);
-- a copy of your weapon stays a candidate where he may wield it: it is what he holds while nothing beats it.
+- a copy of your weapon stays a candidate where he may wield it: it is what he holds while nothing beats it;
+- with neither, he starts with a plain white weapon (setup), so a build made around him isn't scored 0 before his turn comes.
 
 Said, not hidden:
 - his items are chosen for damage. His Life and defences decide how long he lives (assumptions.minion_alive_model), which a
@@ -100,6 +101,21 @@ def two_handed(ctx, option: ItemOption | None) -> bool:
 
 # His options -----------------------------------------------------------------------------------------------------------
 
+def plain_weapons(ctx, kinds: set[str]) -> dict[str, ItemOption]:
+    """The highest-level normal base he may hold of each weapon class."""
+    from builder.data.rules import rules as game_rules
+    from builder.search.context import normal_item
+
+    rules, plain = game_rules(), {}
+    for base in ctx.data.bases:
+        kind, need = squire_items.weapon_kind(base["type"], base.get("subType")), (base.get("req") or {}).get("level") or 0
+        if kind in kinds and need <= ctx.level - 1 and ctx._base_ok(base) and rules.normal_base_ok(base) and (
+                kind not in plain or need > plain[kind].level):
+            plain[kind] = ItemOption(base["name"], base["name"], base["type"], base.get("subType"), normal_item(base), False,
+                                     0.0, "found", need)
+    return plain
+
+
 def options_for(gear, slot: str) -> list[ItemOption]:
     """What he may wear in `slot`: normal bases (the rares' too) and the uniques on offer, at his level. The request's
     weapon type and defence style are yours, not his."""
@@ -111,7 +127,8 @@ def options_for(gear, slot: str) -> list[ItemOption]:
     kinds = (weapon_types(his_skills(gear.build.groups()), ctx.gems) if slot == WEAPON
              else {"Shield"} if slot == SHIELD_SLOT else {slot})
     store = gear.__dict__.setdefault("_squire_options", {})
-    key = (slot, frozenset(kinds))
+    one_hand = slot == WEAPON and SHIELD_SLOT in owned(gear)  # (you say he wears a shield: no two-hander beside it)
+    key = (slot, frozenset(kinds), one_hand)
     if key not in store:
         rules, level = game_rules(), ctx.level - 1
         plain: dict[tuple, list[ItemOption]] = {}
@@ -125,7 +142,7 @@ def options_for(gear, slot: str) -> list[ItemOption]:
         found = [o for row in plain.values() for o in sorted(row, key=lambda o: -o.level)[:keep]]
         found += [o for kind in sorted(kinds) for o in ctx.item_options.get(kind, []) if o.unique and o.level <= level
                   and squire_items.slot_of(o.type, o.sub_type) == slot]
-        store[key] = found
+        store[key] = [o for o in found if not (one_hand and two_handed(ctx, o))]
     return store[key]
 
 
@@ -157,13 +174,20 @@ def kept(gear) -> dict[str, ItemOption]:
 
 
 def setup(gear) -> None:
-    """Put on him what he has, at the start of a build that holds him: the user's own word first."""
-    build, his = gear.build, {**kept(gear), **owned(gear)}
-    if not his or not hasattr(build, "squire_gear") or squire_group(build.groups()) is None:
+    """Put on him what he has, at the start of a build that holds him: the user's own word first; and a plain white weapon
+    when he would stand there with empty hands (his gear round buys the real one)."""
+    build = gear.build
+    if not hasattr(build, "squire_gear") or not hasattr(build, "groups") or squire_group(build.groups()) is None:
         return
-    for slot, option in his.items():
+    for slot, option in {**kept(gear), **owned(gear)}.items():
         if slot not in build.squire_gear:
             build.set_squire_gear(slot, option)
+    if build.squire_gear.get(WEAPON) or copy_of_yours(build):
+        return
+    plain = [o for o in plain_weapons(gear.ctx, weapon_types(his_skills(build.groups()), gear.ctx.gems)).values()
+             if not (SHIELD_SLOT in build.squire_gear and two_handed(gear.ctx, o))]
+    if plain:
+        build.set_squire_gear(WEAPON, max(plain, key=lambda o: (o.level, o.name)))
 
 
 # His gear round -------------------------------------------------------------------------------------------------------
@@ -330,21 +354,12 @@ def arm(gems, companion: str, deadline: float) -> bool:
     if companion != squire_items.GEM or not hasattr(build, "squire_gear") or build.squire_gear.get(WEAPON) or copy_of_yours(build):
         return False
     from builder.search import models
-    from builder.search.context import normal_item
-    from builder.data.rules import rules as game_rules
 
     group = next((g for g in build.groups() if any(x["name"] == companion for x in g["gems"])), None)
     if group is None:
         return False
     has = [g["name"] for g in group["gems"] if not g["support"] and g["name"] != companion]
-    kinds = weapon_types(has, ctx.gems)
-    rules, plain = game_rules(), {}
-    for base in ctx.data.bases:
-        kind, need = squire_items.weapon_kind(base["type"], base.get("subType")), (base.get("req") or {}).get("level") or 0
-        if kind in kinds and need <= ctx.level - 1 and ctx._base_ok(base) and rules.normal_base_ok(base) and (
-                kind not in plain or need > plain[kind].level):
-            plain[kind] = ItemOption(base["name"], base["name"], base["type"], base.get("subType"), normal_item(base), False,
-                                     0.0, "found", need)
+    plain = plain_weapons(ctx, weapon_types(has, ctx.gems))
     present = {g["name"] for grp in build.groups() for g in grp["gems"]}
     left, usage = gems.budget_left(), gems.usage_stats()
     best: tuple[float, str] | None = None

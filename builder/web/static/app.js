@@ -1335,6 +1335,7 @@ async function inspect(against = null) {
       + ` (${result.buttons.join(", ") || "none"}) · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
     statTiles(stats, dps),
     checkDpsNote(result.result_match),
+    squireDpsNote(result),
     squireNote(result.squire?.note),
   ];
   if (result.warnings.length) parts.push(el("p", { class: "warnings" }, "PoB warnings: " + result.warnings.join("; ")));
@@ -1643,6 +1644,15 @@ function markLabels(root) {
 /** (SQUIRE2) A Squire whose gear nobody gave: his number is too low, said beside it, never a plain 0. */
 function squireNote(note) {
   return note ? el("p", { class: "warnings squire-missing" }, note) : null;
+}
+
+/** (SQUIRE2) Check a build: the damage shown is the Squire's own, when he deals more than the skill the build was saved on. */
+function squireDpsNote(result) {
+  const squire = result.squire;
+  if (!squire?.dps) return null;
+  return el("p", { class: "hint squire-dps" },
+    "This damage is your Squire's. Path of Building counts one of his skills, one hit a use; Optimize counts all of them. "
+    + `Your code was saved on ${result.mainSkill || "another skill"}, which deals ${formatNumber(squire.saved_dps || 0)}.`);
 }
 
 /** (SQUIRE2) What your Squire wears (result.squire_gear, result.squire): his items as cards, his skills, where they go. */
