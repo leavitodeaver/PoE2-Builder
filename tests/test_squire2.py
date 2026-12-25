@@ -281,9 +281,11 @@ def test_ancestral_calls_own_data_takes_his_strikes_and_his_bell(game):
     assert re.search(r"addSkillTypes = {(.*?)}", squires).group(1).strip() == ""
 
 
-def test_a_combo_skill_alone_is_left_as_it_was():
+def test_a_combo_skill_alone_deals_nothing():
+    """(MISSING12, U197: it was left at PoB's number at will, though nothing feeds it: held at 1% now)"""
     assert squire.rotation([BELL])["dps"] == 0
-    assert squire.rotation_model("Summon Squire", 2, [{**BELL, "counted": 5.0}])[0] == []
+    (mod,), _, _ = squire.rotation_model("Summon Squire", 2, [{**BELL, "counted": 5.0}])
+    assert mod["value"] == pytest.approx(-99)
 
 
 def test_two_plain_attacks_take_turns_and_a_warcry_costs_its_time():

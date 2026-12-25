@@ -4047,7 +4047,8 @@ function bridge.installSocketCompanions()
 			end
 		end
 	end
-	local function fits(kind, effect)
+	-- (MISSING12) is `effect` a skill the companion takes over from its gem (whatever he holds)?
+	local function takes(kind, effect)
 		if not effect or effect.support or not effect.skillTypes or bridge.socketCompanions[effect.id] then
 			return false
 		end
@@ -4061,6 +4062,20 @@ function bridge.installSocketCompanions()
 				return false
 			end
 		end
+		for _, name in ipairs(kind.types) do
+			if effect.skillTypes[SkillType[name]] then
+				return true
+			end
+		end
+		return false
+	end
+	-- (MISSING12, U201, an OVERCOUNT) a shield has no room beside these: a shield skill of his gave damage with one in hand. With a
+	-- one-handed weapon his other slot takes a shield, which the search gives him (builder/search/squire_gear.py): counted
+	local TWO_HANDS = { ["Two Hand Mace"] = true, ["Two Hand Sword"] = true, ["Two Hand Axe"] = true, Staff = true }
+	local function fits(kind, effect)
+		if not takes(kind, effect) then
+			return false
+		end
 		local weapon = kind.weapon
 		if kind.squire then  -- (META2) the Squire's weapon: a copy of yours where it may wield it, else none
 			weapon = bridge.squireWeapon or "None"
@@ -4071,18 +4086,19 @@ function bridge.installSocketCompanions()
 				return false
 			end
 		end
-		for _, name in ipairs(kind.types) do
-			if effect.skillTypes[SkillType[name]] then
-				return true
-			end
-		end
-		return false
+		return not (kind.squire and TWO_HANDS[weapon] and effect.skillTypes[SkillType.RequiresShield])
 	end
 	bridge.socketCompanionFits = fits
 	-- (SQUIRE2, U143) PoB scores a minion's FIRST skill, and a Combo skill, a Warcry or a Mark can't be the one a companion
 	-- opens and fills its time with: those go after its plain Attacks and Spells (the socket order kept inside each kind)
+	-- (MISSING12) nor can a skill whose own part deals no damage (Elemental Sundering's Pulse, Frozen Locus' Crystal)
 	local function opens(effect)
 		local types = effect.skillTypes
+		for _, name in ipairs(effect.statSets and effect.statSets[1] and effect.statSets[1].stats or { }) do
+			if name == "base_deal_no_damage" then
+				return false
+			end
+		end
 		return not (types[SkillType.HasUsageCondition] or types[SkillType.Warcry] or types[SkillType.Mark])
 	end
 	bridge.companionIds = function(kind, gemList)
@@ -4131,7 +4147,20 @@ function bridge.installSocketCompanions()
 			if want and effect.grantedEffect.levels and effect.grantedEffect.levels[want.level] then
 				effect.level, effect.quality = math.min(want.level, effect.level or want.level), want.quality
 			end
-			return plain(effect, ...)
+			local made = plain(effect, ...)
+			-- (MISSING12, U202) PoB reads a skill's stages from its gem's own box (CalcActiveSkill 892) and stops the whole build where
+			-- there is no gem, as on a minion: Supercharged Slam in his gem. An empty box is one stage, as on a gem of yours
+			local own = want and made and made.activeEffect
+			for _, set in ipairs(own and not own.srcInstance and own.grantedEffect.statSets or { }) do
+				for _, map in pairs(set.statMap or { }) do
+					for _, mod in ipairs(map) do
+						if type(mod) == "table" and tostring(mod.name):find("MaxStages$") then
+							own.srcInstance = own.srcInstance or { }
+						end
+					end
+				end
+			end
+			return made
 		end
 		local ok, err = pcall(create, env, activeSkill)
 		calcs.createActiveSkill = plain
@@ -4175,7 +4204,7 @@ function bridge.installSocketCompanions()
 		end
 		local kind = companionOf(activeSkill.socketGroup)
 		local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
-		if kind and fits(kind, effect) then
+		if kind and takes(kind, effect) then  -- (MISSING12: also one he can't use with what he holds; it was counted as yours)
 			local flags = env.mode == "CALCS" and activeSkill.activeEffect.statSetCalcs.skillFlags
 				or activeSkill.activeEffect.statSet.skillFlags
 			flags.disable = true
@@ -8373,9 +8402,21 @@ function bridge.installBeastDamage10()
 		["Metadata/Monsters/Quadrilla/QuadrillaBossMinion2"] = 15,  -- Zekoa, the Headcrusher
 		["Metadata/Monsters/LeagueIncursionNew/MiniBosses/SoulCoreQuadrillaBoss/SoulCoreQuadrillaMinion"] = 15,  -- Quadrilla Sergeant
 	}
+	-- (MISSING12, U200) the same mod PoB gives the other minions, on a Spectre's or tamed beast's own skills
+	function bridge.addedDamage10(activeSkill)
+		local own = activeSkill.actor and activeSkill.actor.minionData
+		local from = activeSkill.skillCfg and activeSkill.skillCfg.summonSkillName or ""
+		from = from:lower()
+		if own and not own.damageFixup and (own.damage or 1) ~= 1 and activeSkill.skillModList
+			and (from:find("spectre", 1, true) or from:find("companion", 1, true)) and bridge.rules10Live() then
+			activeSkill.skillModList:NewMod("AddedDamage", "MORE", (own.damage - 1) * 100,
+				(own.name or "Minion") .. " Damage Multiplier (1.0.0)", ModFlag.Attack)
+		end
+	end
 	local buildModList = calcs.buildActiveSkillModList
 	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
 		local result = buildModList(env, activeSkill, ...)
+		bridge.addedDamage10(activeSkill)
 		local minion = activeSkill.minion
 		if not (minion and minion.minionData and not minion.beastDamage10 and bridge.rules10Live()) then
 			return result
@@ -8402,21 +8443,9 @@ function bridge.installBeastDamage10()
 			local copy = { }
 			for k, v in pairs(minion.minionData) do
 				copy[k] = v
-	-- (MISSING12, U200) the same mod PoB gives the other minions, on a Spectre's or tamed beast's own skills
-	function bridge.addedDamage10(activeSkill)
-		local own = activeSkill.actor and activeSkill.actor.minionData
-		local from = activeSkill.skillCfg and activeSkill.skillCfg.summonSkillName or ""
-		from = from:lower()
-		if own and not own.damageFixup and (own.damage or 1) ~= 1 and activeSkill.skillModList
-			and (from:find("spectre", 1, true) or from:find("companion", 1, true)) and bridge.rules10Live() then
-			activeSkill.skillModList:NewMod("AddedDamage", "MORE", (own.damage - 1) * 100,
-				(own.name or "Minion") .. " Damage Multiplier (1.0.0)", ModFlag.Attack)
-		end
-	end
 			end
 			copy.critChance = crit or copy.critChance
 			copy.modList = { }
-		bridge.addedDamage10(activeSkill)
 			for _, mod in ipairs(minion.minionData.modList or { }) do
 				local drop = (crit and mod.name == "CritMultiplier" and mod.type == "INC" and mod.value == 150)
 					or (swap and mod.name == "ImpaleChance")
@@ -14459,7 +14488,8 @@ end
 
 -- (SQUIRE2, U143 / U145) Every skill the companion of a Meta gem (Summon Squire, Keeper of the Flame) uses, in the order
 -- the bridge gives them to it: { id, name, types, sets = { { label, AverageDamage, Speed, CastRate, Cooldown, Duration } } },
--- each stat set as PoB scores it with that skill and set chosen (bridge.minionSkillHit). builder/search/squire.py makes the
+-- each stat set as PoB scores it with that skill and set chosen (bridge.minionSkillHit). (MISSING12) `more`: the companion's
+-- % more per different skill; `perUse`: only for skills used in the past 8 s (the Squire's). builder/search/squire.py makes the
 -- companion's rotation from it.
 function bridge.companionSkills(args)
 	local group = build.skillsTab.socketGroupList[args.index]
@@ -14479,7 +14509,7 @@ function bridge.companionSkills(args)
 	for i, id in ipairs(ids) do
 		local effect = data.skills[id]
 		local row = { id = id, name = effect.name, types = { }, sets = { } }
-		for _, name in ipairs({ "Attack", "Melee", "Area", "Slam", "Spell", "Warcry", "Mark", "HasUsageCondition" }) do
+		for _, name in ipairs({ "Attack", "Melee", "Area", "Slam", "Spell", "Warcry", "Mark", "HasUsageCondition", "Detonator" }) do
 			if effect.skillTypes[SkillType[name]] then
 				row.types[#row.types + 1] = name
 			end
@@ -14487,11 +14517,22 @@ function bridge.companionSkills(args)
 		for n, set in ipairs(effect.statSets or { }) do
 			local hit = bridge.minionSkillHit({ index = args.index, active = position, skill = id, statSet = n })
 			row.sets[n] = { label = set.label, reason = hit.reason, AverageDamage = hit.AverageDamage, Speed = hit.Speed,
-				CastRate = hit.CastRate, Cooldown = hit.Cooldown, Duration = hit.Duration }
+				CastRate = hit.CastRate, Cooldown = hit.Cooldown, Duration = hit.Duration, CritChance = hit.CritChance,
+				ShockChancePerHit = hit.ShockChancePerHit, IgniteChancePerHit = hit.IgniteChancePerHit,
+				AreaOfEffectRadius = hit.AreaOfEffectRadius, AreaOfEffectRadiusSecondary = hit.AreaOfEffectRadiusSecondary,
+				ChillChancePerHit = hit.ChillChancePerHit, EnemyAilmentThreshold = hit.EnemyAilmentThreshold }
+			-- (MISSING12, U188) his Tempest Bell's shockwave with 30% of its Physical as extra damage of each of three Elements at
+			-- once (tempest_bell_physical_damage_%_as_elemental_per_ailment, which PoB maps to nothing)
+			for _, stat in ipairs(set.constantStats or { }) do
+				if stat[1] == "tempest_bell_physical_damage_%_as_elemental_per_ailment" then
+					row.sets[n].gained = bridge.minionSkillHit({ index = args.index, active = position, skill = id, statSet = n,
+						gain = stat[2] }).AverageDamage
+				end
+			end
 		end
 		skills[i] = row
 	end
-	return { skills = skills, position = position }
+	return { skills = skills, position = position, more = kind.more, perUse = kind.moreStat ~= nil }
 end
 
 -- (MECHB20) One of a minion's other skills as PoB would score it if the minion used it: its hit and speed. PoB counts
@@ -14559,6 +14600,10 @@ function bridge.minionSkillHit(args)
 	end
 	local result = { reason = "PoB calculated no minion" }  -- (never an empty table: it would reach Python as a list)
 	local ok, env = pcall(calcs.initEnv, build, "CALCULATOR")
+	for _, kind in ipairs(args.gain and ok and { "Fire", "Cold", "Lightning" } or { }) do  -- (MISSING12, U188: see companionSkills)
+		env.modDB:NewMod("MinionModifier", "LIST", { mod = modLib.createMod("SkillPhysicalDamageGainAs" .. kind, "BASE", args.gain,
+			"Bridge gain") }, "Bridge gain")
+	end
 	-- (env.minion exists only once perform has run: useRates reads it the same way)
 	if ok and env and pcall(calcs.perform, env, true) and env.minion then
 		result.reason = nil
@@ -14568,7 +14613,8 @@ function bridge.minionSkillHit(args)
 				"CritChance",  -- (MECH107: CritChance, read by a probe of the Commands' Critical Weakness)
 				-- (MECHB66: a cloud set's Poison and its duration, models.sniper_gas_arrow_model)
 				"PoisonDPS", "PoisonDuration", "PoisonStacksMax", "PoisonStackPotential", "Duration",
-				"IgniteChancePerHit" }) do
+				"IgniteChancePerHit", "ShockChancePerHit", "ChillChancePerHit", "EnemyAilmentThreshold", "AreaOfEffectRadius",
+				"AreaOfEffectRadiusSecondary" }) do  -- (MISSING12)
 			if type(output[field]) == "number" then
 				result[field] = jsonNumber(output[field])
 			end

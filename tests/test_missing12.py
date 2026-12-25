@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder import ROOT, rules10
-from builder.search import assumptions, conditions, live_stats, models
+from builder.search import assumptions, conditions, live_stats, models, squire, squire_use, usage
 
 BITE = "Freezes targets with Opening Blows"
 
@@ -50,6 +50,263 @@ def test_snap_reads_the_boss_frozen_for_one_hit_beside_a_frostfire_main_skill(mo
     assert whole == pytest.approx(0.031, abs=0.002) and three == pytest.approx(0.093, abs=0.004)
 
 
+# --- U197, U192: a companion's skills that he can't pay for -------------------------------------------------------------
+STRIKE = {"name": "Boneshatter", "hit": 100.0, "time": 1.0, "strike": True, "area": True, "counted": 100.0}
+HAMMER = {"name": "Hammer of the Gods", "hit": 900.0, "time": 1.0, "blocked": "active skill requires X glory 20", "counted": 900.0}
+
+
+def test_a_glory_skill_isnt_used_at_will():
+    got = squire.rotation([STRIKE, HAMMER])
+    assert got["uses"]["Hammer of the Gods"] == 0 and got["dps"] == pytest.approx(100)  # (before: every other turn, 500)
+    mods, (note,), _ = squire.rotation_model("Summon Squire", 2, [STRIKE, HAMMER])
+    assert "Not used: Hammer of the Gods" in note["basis"] and "lower reading" in note["basis"]
+    (alone,), _, _ = squire.rotation_model("Summon Squire", 2, [HAMMER])
+    assert alone["value"] == pytest.approx(-99)  # (nothing he can use: held at 1%, not PoB's number at will)
+
+
+def test_sandblasts_other_reading_is_a_row():
+    sand = {**HAMMER, "name": "Sandblast", "hit": 10.0, "as_yours": squire_use.AS_YOURS["Sandblast"]}
+    _, (note,), got = squire.rotation_model("Summon Squire", 2, [STRIKE, sand])
+    assert got["uses"]["Sandblast"] == 0 and "If his Hits gave him Glory as yours do: x" in note["basis"]
+    # one Hit a second, 10 Glory each: a disk every 10 Strikes, 66.7 hits of 10
+    mine = squire.rotation(squire_use.as_yours([STRIKE, sand]))
+    assert mine["uses"]["Sandblast"] == pytest.approx(mine["uses"]["Boneshatter"] / 10, rel=0.05)
+    assert mine["dps"] == pytest.approx((10 * 100 + 10 * squire_use.DISK_HITS) / 11, rel=0.05)
+
+
+def test_a_charge_skill_needs_a_charge_from_his_own_gem():
+    evis = {"name": "Eviscerate", "hit": 200.0, "time": 0.5, "strike": True, "needs": {"Frenzy": 1.0}, "counted": 200.0}
+    mark = {"name": "Sniper's Mark", "hit": 0.0, "time": 0.5, "cooldown": 6.0, "every": 8.0, "counted": 0.0}
+    assert squire.rotation([STRIKE, evis])["uses"]["Eviscerate"] == 0
+    _, (note,), _ = squire.rotation_model("Summon Squire", 2, [STRIKE, evis])
+    assert "Eviscerate (1 Frenzy Charge a use): nothing in his own gem" in note["basis"]
+    never, often = (squire_use.settled([{**STRIKE, "crit": c}, evis, mark], squire.rotation, {}) for c in (0.0, 0.5))
+    assert squire.rotation(never)["uses"]["Eviscerate"] == 0  # (no Critical Hit Activates the Mark)
+    used = squire.rotation(often)["uses"]
+    assert 0.8 * used["Sniper's Mark"] < used["Eviscerate"] <= used["Sniper's Mark"]  # (one Charge a Mark)
+
+
+def test_needs_read_the_games_own_stats():
+    def need(name, **stats):
+        return squire_use.needs(name, usage.requirements(name, {"usageCondition": True, "stats": stats}))
+    assert need("Eviscerate", active_skill_requires_X_frenzy_charges=1) == {"needs": {"Frenzy": 1.0}}
+    assert "blocked" in need("Hammer of the Gods", active_skill_requires_X_glory=20)
+    assert need("Sandblast", active_skill_requires_X_glory=100)["as_yours"] == (100.0, 10.0)
+    assert squire_use.needs("Boneshatter", usage.requirements("Boneshatter", {})) == {}
+    glory = models.GLORY_SKILLS["Sandblast"]
+    assert squire_use.AS_YOURS["Sandblast"] == (glory[0], glory[1]["attack hit"])
+
+
+# --- U198: what needs something on the boss or the ground ---------------------------------------------------------------
+def _sets(**labels):
+    return [{"label": k.replace("_", " "), "AverageDamage": d, "CastRate": 1.0, "Speed": 1.0} for k, d in labels.items()]
+
+
+def test_elemental_sundering_needs_the_ailments():
+    parts = squire_use.later("Elemental Sundering", _sets(Pulse=0.0, Cold=1000.0, Fire=400.0, Lightning=500.0), {}, 1.0)
+    move = {"name": "Elemental Sundering", "time": 1.0, "strike": False, "area": True, **parts}
+    none = squire_use.settled([STRIKE, move], squire.rotation, {})
+    assert squire.rotation(none)["dps"] == pytest.approx(50)  # (its pulse takes its time and deals nothing; before 550)
+    shocked = squire_use.settled([STRIKE, move], squire.rotation, {"Shock": (1.0, 1e9), "whole": 3.0})
+    assert squire.rotation(shocked)["dps"] == pytest.approx((100 + 500) / 2, rel=0.02)
+    slow = squire_use.settled([STRIKE, move], squire.rotation, {"Shock": (1.0, 0.1), "whole": 3.0})
+    assert 50 < squire.rotation(slow)["dps"] < 120  # (Consumed, and back only at 0.1 a second)
+    # a Freeze takes three Consumes on a Unique boss, so it stays longer
+    one, three = (squire.rotation(squire_use.settled([STRIKE, move], squire.rotation, {"Freeze": (0.3, 0.05), "whole": w}))["dps"]
+                  for w in (1.0, 3.0))
+    assert three > one > 50
+
+
+def test_a_shield_wall_deals_damage_when_he_shatters_it():
+    wall = {"name": "Shield Wall", "time": 1.0, **squire_use.later("Shield Wall", _sets(Shield_Wall=300.0), {}, 1.0)}
+    assert squire.rotation([STRIKE, wall])["dps"] == pytest.approx(50)  # (a Strike breaks nothing; before 200)
+    slam = {"name": "Leap Slam", "hit": 100.0, "time": 1.0, "sets_off": squire_use.sets_off("Leap Slam", {"Attack", "Slam"})}
+    assert squire.rotation([slam, wall])["dps"] == pytest.approx((100 + 600) / 2, rel=0.02)  # (100% more when Slammed)
+    charge = {**slam, "name": "Shield Charge", "sets_off": squire_use.sets_off("Shield Charge", {"Attack"})}
+    assert squire.rotation([charge, wall])["dps"] == pytest.approx((100 + 600) / 2, rel=0.02)
+
+
+def test_a_frozen_locus_explodes_by_his_glacial_cascade():
+    locus = {"name": "Frozen Locus", "time": 1.0, **squire_use.later("Frozen Locus", _sets(Crystal=0.0, Explosion=300.0), {}, 1.0)}
+    wave = {"name": "Glacial Cascade", "hit": 20.0, "time": 1.0, **squire_use.later("Glacial Cascade", _sets(Wave=20.0), {}, 1.0),
+            "sets_off": squire_use.sets_off("Glacial Cascade", {"Attack"})}
+    assert squire.rotation([STRIKE, locus])["dps"] == pytest.approx(50)
+    assert squire.rotation([wave, locus])["dps"] == pytest.approx((5 * 20 + 300) / 2, rel=0.02)
+
+
+# --- U199: "20% more Damage for each different Skill they have used in the past 8 seconds" ------------------------------
+def test_only_skills_he_used_in_the_past_8_seconds_count():
+    each = {"each": 20.0}
+    alone = squire.rotation([{**STRIKE, **each}])
+    assert alone["dps"] == pytest.approx(100) and alone["kinds"] == pytest.approx(1)
+    # a second skill he can't use: PoB has 40% more for two, he has 20%
+    assert squire.rotation([{**STRIKE, **each}, {**HAMMER, **each}])["dps"] == pytest.approx(100 * 1.2 / 1.4)
+    # a Warcry each 16 s counts half of the time
+    cry = {"name": "Seismic Cry", "hit": 0.0, "time": 0.01, "cooldown": 16.0, "every": 16.0, **each}
+    got = squire.rotation([{**STRIKE, **each}, cry])
+    assert got["kinds"] == pytest.approx(1.5, abs=0.06) and got["dps"] == pytest.approx(100 * 1.3 / 1.4, rel=0.02)
+    assert squire.rotation([STRIKE, HAMMER])["dps"] == pytest.approx(100)  # (the Keeper's is per socketed skill: unchanged)
+
+
+# --- U191: what comes after the first hit -------------------------------------------------------------------------------
+def _alone(name, sets, types=("Attack", "Melee"), boss=None, stay=1.0, **more):
+    first = next((s["AverageDamage"] for s in sets if s["AverageDamage"] > 0), 0.0)
+    move = {"name": name, "hit": first, "time": 1.0, "strike": True, "area": True, **squire.parts_of(name, sets),
+            **squire_use.later(name, sets, {}, stay), "sets_off": squire_use.sets_off(name, set(types)), **more}
+    return move if boss is None else squire_use.settled([move], squire.rotation, boss)[0]
+
+
+def test_both_parts_of_one_use_count():
+    charge = _alone("Shield Charge", _sets(Area_of_Effect=20.0, Collision=90.0))
+    assert squire.rotation([charge])["dps"] == pytest.approx(110)
+    slam = _alone("Supercharged Slam", _sets(Impact=100.0, Aftershock=100.0))
+    assert squire.rotation([slam])["dps"] == pytest.approx(200 / 2)  # (1 s channel and 1 s end)
+    counts, _ = models.stampede_counts(_sets(Footsteps=10.0, Slam=100.0, Explosion=30.0))
+    run = _alone("Stampede", _sets(Footsteps=10.0, Slam=100.0, Explosion=30.0))
+    assert run["hit"] == pytest.approx(100 + 10 * counts["Footsteps"] + 30 * counts["Explosion"]) and run["hit"] > 100
+
+
+def test_earthquakes_aftershocks_come_from_its_patches():
+    quake = _alone("Earthquake", _sets(Impact=100.0, Aftershock=600.0))
+    assert squire.rotation([quake])["dps"] == pytest.approx(700, rel=0.02)  # (one a second: 4 patches up, 6 allowed)
+    gone = _alone("Earthquake", _sets(Impact=100.0, Aftershock=600.0), stay=0.9)
+    assert squire.rotation([gone])["dps"] == pytest.approx(100 + 600 * 0.9 ** 4, rel=0.02)
+    fast = squire.rotation([{**quake, "time": 0.25}])
+    assert fast["dps"] == pytest.approx(400 + 600 * 6 / 4, rel=0.03)  # (6 patches / 4 s, however fast he slams)
+
+
+def test_his_shocked_boss_feeds_the_strike_that_consumes_it():
+    siphon = _sets(Dash=100.0, Shockwave=700.0)
+    assert squire.rotation([_alone("Siphoning Strike", siphon, boss={})])["dps"] == pytest.approx(100)
+    # one use a second, and a Consumed Shock can't come back for a second: every second use finds one
+    always = squire.rotation([_alone("Siphoning Strike", siphon, boss={"Shock": (1.0, 1e9)})])
+    assert 100 + 700 / 2 <= always["dps"] * 1.02 and always["dps"] <= 800
+    primal = _sets(Normal_Strikes=100.0, Spirits=50.0, Final_Strike=300.0)
+    plain, up = (squire.rotation([_alone("Primal Strikes", primal, boss=b)])["dps"] for b in ({}, {"Shock": (0.5, 0.0)}))
+    assert plain == pytest.approx(500 / 3, rel=0.02) and up > plain
+
+
+def test_his_own_shocks_count_too():
+    siphon = _alone("Siphoning Strike", _sets(Dash=100.0, Shockwave=700.0))
+    spark = {**STRIKE, "puts": {"Shock": 0.5}}
+    got = squire.rotation(squire_use.settled([siphon, spark], squire.rotation, {}))
+    assert got["later"]["Siphoning Strike"] > 0
+
+
+def test_a_detonator_or_a_warcry_in_his_gem_sets_off_what_he_left():
+    stab = _alone("Rapid Assault", _sets(Normal_Strikes=10.0, Final_Strike=50.0, Explosion=200.0))
+    leap = {"name": "Thunderous Leap", "hit": 100.0, "time": 1.0,
+            "sets_off": squire_use.sets_off("Thunderous Leap", {"Detonator", "Slam"})}
+    assert squire.rotation([stab])["dps"] == pytest.approx(100)
+    assert squire.rotation([stab, leap])["dps"] == pytest.approx((100 + 100 + 200) / 2, rel=0.02)
+    spike = _alone("Earthshatter", _sets(Slam=100.0, Explosion=300.0), types=("Attack", "Slam"))
+    cry = {"name": "Seismic Cry", "hit": 0.0, "time": 1.0, "every": 8.0, "sets_off": squire_use.sets_off("Seismic Cry", {"Warcry"})}
+    got = squire.rotation([spike, cry])
+    assert squire.rotation([spike])["dps"] == pytest.approx(100)
+    assert got["later"]["Seismic Cry"] == pytest.approx(got["uses"]["Seismic Cry"] * 6 * 300, rel=0.05)  # (6 pillars at most)
+
+
+def test_a_second_final_strike_counts_only_where_it_lowers_him():
+    strong = _alone("Ice Strike", _sets(Normal_Strikes=10.0, Third_Strike=100.0), twice=True)
+    weak = _alone("Ice Strike", _sets(Normal_Strikes=100.0, Third_Strike=10.0), twice=True)
+    for move in (strong, weak):
+        _, (note,), got = squire.rotation_model("Summon Squire", 2, [{**move, "counted": 50.0}])
+        once, twice = (squire.rotation(ms)["dps"] for ms in squire_use.ways([move]))
+        assert once != pytest.approx(twice) and got["dps"] == pytest.approx(min(once, twice))
+        assert "once or twice in succession" in note["basis"]
+
+
+# --- all of it from the bridge's answer ----------------------------------------------------------------------------------
+class HisBuild:
+    """A Squire with `skills` ({name: (types, sets)}) in group 2."""
+
+    def __init__(self, more=20):
+        self.skills, self.more, self.rules = {}, more, {}
+        gems = {}
+        self.ctx = SimpleNamespace(gems=gems, any_gems=gems, request=None)
+
+    def give(self, name, types, sets, **stats):
+        self.skills[name] = (types, sets)
+        self.ctx.gems[name] = {"skillTypes": types}
+        self.rules[name] = {"usageCondition": bool(stats), "stats": stats}
+        return self
+
+    def groups(self):
+        return [{"index": 2, "enabled": True, "gems": [{"name": n} for n in ("Summon Squire", *self.skills)]}]
+
+    def call(self, method, **kw):
+        if method == "companionSkills":
+            return {"more": self.more, "perUse": True, "skills": [
+                {"id": n, "name": n, "types": t, "sets": s} for n, (t, s) in self.skills.items()]}
+        if method == "activeSkills":
+            return {"skills": [{"name": n, "group": 2, "levelStats": {}} for n in self.skills]}
+        raise AssertionError(method)
+
+
+def test_the_bridges_answer_becomes_his_rotation(monkeypatch):
+    build = (HisBuild().give("Boneshatter", ["Attack", "Melee", "Area"], _sets(Initial_Strike=100.0, Shockwave=300.0))
+             .give("Hammer of the Gods", ["Attack", "Melee", "Slam", "HasUsageCondition"], _sets(Hammer_of_the_Gods=900.0),
+                   active_skill_requires_X_glory=20))
+    monkeypatch.setattr(squire_use, "boss_state", lambda b: pytest.fail("asked for nothing"))
+    monkeypatch.setattr(usage, "usage_rules", lambda b: b.rules)
+    moves = squire.moves_of(build, 2, boss=True)
+    assert [m.get("blocked") is None for m in moves] == [True, False] and moves[0]["each"] == 20
+    got = squire.rotation(moves)
+    assert moves[1]["blocked"] == "needs 20 Glory"
+    assert got["uses"]["Hammer of the Gods"] == 0 and got["dps"] == pytest.approx(100 * 1.2 / 1.4)
+    build.give("Siphoning Strike", ["Attack", "Melee", "Area"], _sets(Dash=100.0, Shockwave=700.0))
+    monkeypatch.setattr(squire_use, "boss_state", lambda b: {"Shock": (0.5, 1.0), "whole": 3.0})
+    assert squire.rotation(squire.moves_of(build, 2, boss=True))["later"]["Siphoning Strike"] > 0
+    assert "Siphoning Strike" not in squire.rotation(squire.moves_of(build, 2))["later"]  # (his uses alone: the boss isn't asked)
+
+
+def test_a_skill_whose_own_part_deals_nothing_is_never_his_first():
+    gems = {"Elemental Sundering": {"skillTypes": ["Attack", "Melee"], "weaponTypes": ["Spear"]},
+            "Rapid Assault": {"skillTypes": ["Attack", "Melee"], "weaponTypes": ["Spear"]}, "Summon Squire": {"skillTypes": ["Meta"]}}
+    group = {"index": 2, "enabled": True, "gems": [{"name": n, "enabled": True, "support": False, "skillTypes": gems[n]["skillTypes"]}
+                                                   for n in ("Summon Squire", "Elemental Sundering", "Rapid Assault")]}
+    assert conditions.companion_firsts([group], gems)[2] == ("Rapid Assault", "Summon Squire")
+    bridge = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert 'if name == "base_deal_no_damage" then' in bridge and "perUse = kind.moreStat ~= nil" in bridge
+
+
+def test_the_games_own_numbers():
+    folder = ROOT / "data" / "pob-data-1_0" / "game-27643583" / "Data" / "Skills"
+    if not folder.is_dir():
+        pytest.skip("no engine data of game 27643583 here")
+    text = "".join((folder / f).read_text(encoding="utf-8") for f in ("act_str.lua", "act_dex.lua", "act_int.lua"))
+
+    def entry(skill):
+        start = text.index(f'skills["{skill}"] = {{')
+        return text[start:text.index("\n}", start)]
+    for skill, stat, value in (("EarthquakePlayer", "base_skill_detonation_time", squire_use.FUSE * 1000),
+                               ("EarthshatterPlayer", "base_skill_effect_duration", squire_use.SPIKES_LAST * 1000),
+                               ("ForgeHammerPlayer", "base_skill_effect_duration", squire_use.HAMMER_LASTS * 1000),
+                               ("RapidAssaultPlayer", "base_skill_effect_duration", squire_use.SPEARS_LAST * 1000),
+                               ("ShieldWallPlayer", models.SHIELD_WALL_STAT, 100), ("SandblastPlayer", "sand_disk_hit_frequency_ms", 150)):
+        assert f'"{stat}", {value:g}' in entry(skill), (skill, stat)
+    for skill in ("ElementalSunderingPlayer", "FrozenLocusPlayer"):
+        assert "base_deal_no_damage" in entry(skill)
+
+
+# --- U188: Ignite, Chill and Shock on his Bell ---------------------------------------------------------------------------
+def test_ailments_on_his_bell_add_their_element():
+    assert squire_use.bell_extra({"gained": 190.0}, 100.0) == pytest.approx({"Fire": 30.0, "Cold": 30.0, "Lightning": 30.0})
+    assert squire_use.bell_extra({}, 100.0) == {}
+    hit = {"ShockChancePerHit": 2.0, "IgniteChancePerHit": 0.0, "EnemyAilmentThreshold": 65000.0}
+    assert squire_use.bell_puts(hit, 6500.0) == pytest.approx({"Lightning": 0.2})  # (a tenth of the threshold: ten times the chance)
+    assert squire_use.bell_puts(hit, 100.0) == {"Lightning": 1.0} and squire_use.bell_puts(hit, 0.0) == {}
+    spin = {**STRIKE, "name": "Whirling Assault", "hits": squire.HITS_A_USE["Whirling Assault"]}
+    wave = {"hit": 60.0, "every": 0.3, "limit": 10, "lasts": 6.0, "allowed": 3, "ramp": 0.0}
+    bell = {"name": "Tempest Bell", "hit": 250.0, "time": 0.5, "combo": 4.0, "area": True, "wave": wave}
+    lit = {**bell, "wave": {**wave, "extra": {"Lightning": 18.0}}}
+    plain, never = squire.rotation([spin, bell]), squire.rotation([spin, lit])
+    shocks = squire.rotation([{**spin, "bell_puts": {"Lightning": 1.0}}, lit])
+    assert never["dps"] == pytest.approx(plain["dps"]) and never["lit"] == 0
+    # (each Bell's first shockwave comes before a Shock is on it)
+    assert 9 < shocks["lit"] < 18 and shocks["dps"] == pytest.approx(plain["dps"] + shocks["waves"] * shocks["lit"], rel=1e-6)
+
+
 # --- U200: flat damage on Spectres and tamed beasts (1.0.0) --------------------------------------------------------------
 def test_the_bridge_gives_spectres_and_tamed_beasts_their_flat_damage():
     text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
@@ -80,3 +337,42 @@ def test_glacial_bolts_shattered_crystals_reach_further(monkeypatch, extra, wide
         {"index": 2, "gems": [{"name": "Glacial Bolt"}]}, {"index": 3, "gems": [{"name": n} for n in extra]}])
     count, how = assumptions.crystal_explosion_count(build, "Glacial Bolt", 2, 1)
     assert count > 0 and asked[0] == pytest.approx(1.8 * (1.5 ** 0.5 if wide else 1.0)) and ("50% more area" in how) == wide
+
+
+# --- U187, U190: the readings no source settles are rows ----------------------------------------------------------------
+def test_your_hits_on_his_bell_are_a_row():
+    spin = {**STRIKE, "name": "Whirling Assault", "hits": squire.HITS_A_USE["Whirling Assault"], "counted": 100.0}
+    wave = {"hit": 60.0, "every": 0.3, "limit": 10, "lasts": 6.0, "allowed": 3, "ramp": 5.0}
+    bell = {"name": "Tempest Bell", "hit": 250.0, "time": 0.5, "combo": 4.0, "area": True, "wave": wave}
+    plain, filled = squire.rotation([spin, bell]), squire.rotation([spin, bell], filled=True)
+    full = 60.0 * sum(1 + 0.05 * k for k in range(10))  # (one Bell's ten shockwaves)
+    alone = squire.rotation([spin, {**bell, "wave": {**wave, "hit": 0.0}}])["dps"]
+    assert filled["dps"] == pytest.approx(alone + full * filled["uses"]["Tempest Bell"], rel=1e-6) and filled["dps"] > plain["dps"]
+    mods, notes, got = squire.rotation_model("Summon Squire", 1, [spin, bell])
+    assert got["dps"] == pytest.approx(plain["dps"]) and f"x{filled['dps'] / 100:.3f} at most" in notes[0]["basis"]
+
+
+def test_his_souls_say_what_an_open_weakness_all_the_time_gives():
+    texts = ["Eat a Soul when you Hit an enemy with an Open Weakness", "Reveal Weaknesses against Rare and Unique enemies"]
+    _, notes = squire.own_souls("Summon Squire", 1, texts, 8.0, 40.0)
+    assert notes and "open all the time he would hold" in notes[0]["basis"]
+
+
+# --- U201: a shield skill of his with both hands full --------------------------------------------------------------------
+def test_the_bridge_keeps_shield_skills_from_a_two_hander():
+    text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert "return not (kind.squire and TWO_HANDS[weapon] and effect.skillTypes[SkillType.RequiresShield])" in text
+    assert "if kind and takes(kind, effect) then" in text  # (a gem he can't use is not yours to use either)
+
+
+# --- U202: Supercharged Slam in his gem stopped the whole build ----------------------------------------------------------
+def test_a_staged_skill_of_his_is_counted_once(monkeypatch):
+    build = HisBuild().give("Supercharged Slam", ["Attack", "Melee", "Area", "Slam"], _sets(Impact=100.0, Aftershock=80.0))
+    monkeypatch.setattr(usage, "usage_rules", lambda b: b.rules)
+    moves = squire.moves_of(build, 2)
+    assert moves[0]["counted"] == pytest.approx(200)
+    assert squire_use.pob_counts("Supercharged Slam", {"AverageDamage": 86.0166, "Speed": 1.17647}) == pytest.approx(172.033, rel=1e-4)
+    assert squire_use.pob_counts("Leap Slam", {"AverageDamage": 100.0, "Speed": 1.5}) == pytest.approx(150)
+    text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert "own.srcInstance = own.srcInstance or { }" in text  # (PoB reads a gem's stage box there: CalcActiveSkill 892)
+    assert squire.rotation(moves)["dps"] == pytest.approx(180 / (models.SLAM_MIN + models.SLAM_END))
