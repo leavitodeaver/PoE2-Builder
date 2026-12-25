@@ -32,6 +32,7 @@ from builder.search import alloys, anoints, base_variants, cultivated, desecrate
 from builder.search import unique_line_variants  # (ITEMS17: one-of-N optional unique lines)
 from builder.search import pool_uniques  # (ITEMS19: uniques rolling a few lines from a pool)
 from builder.search import afford  # (ITEMS30: a unique the budget can't pay for)
+from builder.search import missing9  # (O10: a required item dearer than the whole budget)
 
 SUPPORT_SLOTS = 5  # support sockets on a fully socketed skill gem
 MAX_GEM_GROUPS = 9  # non-item gem groups the game allows before any "additional Skill Slot" source
@@ -421,6 +422,7 @@ class ItemOption:
     # (SEARCHB5; THE USER 23 Nov: "having empty mods on an item is stupid and wasteful") a rare's lines put in the affix
     # slots no scoring affix wanted (Gear.fill_utility): movement speed, defences, resistances, quality of life
     utility: tuple[str, ...] = ()
+    beyond: float | None = None  # (MISSING9 O10) a pasted item dearer than the whole budget counts as owned: its price
 
     @property
     def granted_basis(self) -> str:
@@ -456,6 +458,8 @@ class ItemOption:
 
         if described_rares.masterwork_enabled() and any(described_rares.lower_tier(r) for r in self.runes):
             described["masterwork_prices"] = True  # (SEARCHB23: runes were priced with Masterwork upgrades: the report says how)
+        if self.beyond is not None:
+            described["beyond"] = self.beyond  # (MISSING9 O10)
         return described
 
 
@@ -679,6 +683,9 @@ class Context:
         # (UI5) the market prices, owned ones too: State.spent charges the copies beyond the owned entries, the
         # shopping list shows them (run.report_prices)
         self.augment_market: dict[str, float] = dict(self.augment_prices)
+        # Trade prices of specific versions of a unique (builder/data/unique_versions.py)
+        self.unique_versions: dict[str, dict] = payload.get("unique_versions") or {}
+        missing9.settle(self)  # (MISSING9 O10; THE USER 24 Dec: a required item dearer than the whole budget is owned)
         # (UI3; THE USER 10 Dec) augments the user owns (request.owned_augments): price 0 where the search weighs a
         # rune (its first copies are the user's); (UI5) each entry frees ONE copy: State.spent adds the copies beyond
         for name in getattr(self.request, "owned_augments", None) or []:
@@ -690,8 +697,6 @@ class Context:
         self.desecration_prices: dict[str, float] = payload.get("desecration_prices") or {}
         # (SEARCH30) Chaos / Exalted / Annulment Orbs and the side Omens for influence affixes, builder/search/influence.py
         self.influence_prices: dict[str, float] = payload.get("influence_prices") or {}
-        # Trade prices of specific versions of a unique (builder/data/unique_versions.py)
-        self.unique_versions: dict[str, dict] = payload.get("unique_versions") or {}
         self.rare_model = rare_prices.RarePriceModel.from_payload(payload.get("rare_model"))
         self.rare_model.materials = dict(payload.get("craft_prices") or {})
         rare_prices.use(self.rare_model)
@@ -1402,9 +1407,9 @@ def catalyst_names() -> tuple[str, ...]:
     return tuple(CATALYSTS)
 
 
-def make_payload(request: BuildRequest, prices=None) -> dict:
-    """Plain data for workers: the request and the prices it may spend on (`prices` is a
-    builder.data.prices.PriceTable, or None when there's no price data)."""
+def market_prices(prices=None) -> dict:
+    """{unique_prices, gem_prices, augment_prices, unique_versions}: what the market asks, whatever the request (`prices` as in
+    make_payload). Quick: the form's check reads it at each change (MISSING9 O10; the whole payload takes seconds)."""
     unique_prices: dict[str, list] = {}
     gem_prices: dict[str, float] = {}
     augment_prices: dict[str, float] = {}
@@ -1420,12 +1425,17 @@ def make_payload(request: BuildRequest, prices=None) -> dict:
                 gem_prices[name] = price.divine
             elif price.category in ("Runes", "SoulCores", "Idols"):
                 augment_prices[name] = price.divine
+    return {"unique_prices": unique_prices, "gem_prices": gem_prices, "augment_prices": augment_prices,
+            "unique_versions": version_prices(getattr(prices, "league", None))}
+
+
+def make_payload(request: BuildRequest, prices=None) -> dict:
+    """Plain data for workers: the request and the prices it may spend on (`prices` is a
+    builder.data.prices.PriceTable, or None when there's no price data)."""
     league = getattr(prices, "league", None)
     return {
         "request": request.model_dump(mode="json"),
-        "unique_prices": unique_prices,
-        "gem_prices": gem_prices,
-        "augment_prices": augment_prices,
+        **market_prices(prices),
         "emotion_prices": anoints.emotion_prices(prices),
         "alloy_prices": alloys.payload_prices(prices),  # (SEARCH29)
         "essence_prices": essences.payload_prices(prices),  # (SEARCHB1)
@@ -1464,7 +1474,6 @@ def make_payload(request: BuildRequest, prices=None) -> dict:
         "league": league,
         "rare_model": rare_prices.RarePriceModel.load(league).payload(),
         "craft_prices": craft_prices(prices),
-        "unique_versions": version_prices(league),
         "cultivation_prices": cultivated.payload_prices(prices),  # CULT: Vaal Cultivation Orb crafts (cultivated.py)
         "copy_prices": copy_prices(prices),  # (SEARCH25) Runeforged / Runemastered copies
         # (SEARCHC8) corruption-enchant premiums from the trade job (builder/report/enchant_prices.py); {} until it ran

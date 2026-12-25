@@ -343,8 +343,11 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
     # (UI5; THE USER 10 Dec: an 'owned' entry frees ONE copy) the user's own augments and gems (request.owned_*): the
     # search priced an owned augment at 0 for the owned copies only (RuneCatalog.price), the market price for the rest,
     # inside each item's price; the list nets each rune out at that per-copy price and shows the first copies as owned
-    owned_augments = Counter(request.get("owned_augments") or ())
-    owned_gems = Counter(request.get("owned_gems") or ())
+    from builder.search import missing9  # (O10: what is dearer than the whole budget counts as owned too)
+
+    dearer = {row["name"]: row for row in (result.get("beyond_budget") or {}).get("items") or []}
+    owned_augments = missing9.owned_of(result, "augments")
+    owned_gems = missing9.owned_of(result, "gems")
     searched = augments
     owned_left = Counter(owned_augments)
     emotions = prices.get("emotions") or {}
@@ -408,6 +411,10 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
                          note="Yours: owned, not counted in the budget" + (
                              f" (market price about {market} divine, for information)" if market is not None
                              else " (not priced)" if not gear.get("unique") else ""))
+            if gear["name"] in dearer:  # (MISSING9 O10: the user may still have to buy it, so it says what that costs)
+                price = dearer[gear["name"]]["price"]
+                entry.update(on_top=price, note=f"Dearer than your whole budget, so it counts as already yours: about {price:g} "
+                                                "divine on top if you still have to buy it")
             items.append(entry)
             continue
         if kind == "unique":
@@ -482,12 +489,15 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
                     beyond = max(copies[gem["name"]] - have, 0)
                     entry.update(price=round(price * beyond, 4), market_price=price, owned=not beyond,
                                  confidence="owned" if not beyond else f"poe.ninja exchange ({beyond} beyond the {have} you own)")
+                if gem["name"] in dearer:  # (MISSING9 O10)
+                    entry["on_top"] = round(price * dearer[gem["name"]]["copies"], 4)
                 gems.append(entry)
     total = sum((i["price"] or 0.0) + sum(r["price"] or 0.0 for r in i["runes"])
                 + sum(a["price"] or 0.0 for a in i.get("anoints") or []) for i in items)
     total += sum(g["price"] for g in gems)
     return {"league": prices.get("league"), "items": items + gems, "total": round(total, 4),
             "budget": budget.get("divines"), "ssf": bool(budget.get("ssf")),
+            **({"on_top": result["beyond_budget"]} if dearer else {}),  # (MISSING9 O10: beside the total, not in it)
             "rare_prices": model.describe()}
 
 

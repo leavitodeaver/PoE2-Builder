@@ -37,7 +37,7 @@ from builder.report.display import for_display  # (ROLES11: the one display filt
 from builder.report.shopping import shopping_list, trade_link
 from builder.report.version_prices import VersionPricing
 from builder.request.schema import BuildRequest
-from builder.search.context import SUPPORT_SLOTS, make_payload
+from builder.search.context import SUPPORT_SLOTS, make_payload, market_prices
 from builder.web.runs import RESULTS_DIR, EditRefused, RunManager, edited
 from builder.web.store import RequestStore, StaleVersion
 from builder.web import gameart, switched_off, treeart
@@ -622,7 +622,26 @@ def request_rules() -> list[dict]:
 
 @app.post("/api/validate")
 def validate(body: dict) -> dict:
-    return {"issues": issues_of(parse_request(body))}
+    request = parse_request(body)
+    return {"issues": [*issues_of(request), *budget_issues(request)]}
+
+
+def budget_issues(request: BuildRequest) -> list[dict]:
+    """(MISSING9 O10; THE USER 24 Dec) What the form says when something required costs more than the whole budget: it counts as
+    already owned (missing9.settle). From the saved prices; none, or nothing required, says nothing."""
+    from builder.search import missing9
+
+    require = request.require
+    if request.budget.divines is None or request.budget.ssf or not (
+            require.uniques or require.supports or require.skills or require.augments or request.weapon_unique
+            or request.skill_supports or any(pick.unique for pick in request.slot_picks)):
+        return []
+    try:
+        table = prices.table(request.league, refresh=False)
+    except Exception:  # (no saved prices: the search says so itself)
+        return []
+    note = missing9.form_note(request, data, market_prices(table))
+    return [{"level": "warning", "field": "budget.required", "message": note}] if note else []
 
 
 @app.post("/api/slots/layout")

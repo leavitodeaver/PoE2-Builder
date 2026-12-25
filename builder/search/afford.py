@@ -8,7 +8,7 @@ than the whole budget and 12 have no price; at 20 divines 2 and 12 (scratch/item
 - One the search picks by itself must fit the budget. With no price it can't be shown to fit, so it isn't picked: the rule the
   rest of the gear already has (Context.unique_price: no price, no offer; preview.unique_price: "unpriced is never free").
 - One THE USER requires stays, whatever it costs: by name, as a pick for a slot, or as the one thing that gives a skill they
-  require. It counts at its real price, so the Budget row says the build is over.
+  require. Dearer than the whole budget it counts as already owned (THE USER, 24 Dec; missing9.settle), else at its price.
 - No budget: nothing is left out (THE USER, 22 Nov: "the best possible build without looking at costs").
 """
 
@@ -90,12 +90,19 @@ def required_notes(ctx: Any) -> list[str]:
     """Said at the start: what the user requires that the budget can't pay for, or that has no price (it stays either way)."""
     if ctx.ssf or math.isinf(ctx.budget):
         return []
+    from builder.search.missing9 import beyond_note, wanted
+
     have = ctx.owned_counts["uniques"]
     priced = [(n, cost[0]) for n in sorted(ctx.named_uniques) if not have.get(n) and (cost := ctx.unique_cost(n)) is not None]
-    notes = [f"You require {n}, which has no known price: it isn't counted in the budget." for n, p in priced if p is None]
+    notes = [beyond] if (beyond := beyond_note(ctx.beyond_budget, ctx.budget)) else []
+    unpriced, named = [n for n, p in priced if p is None], wanted(ctx)
+    lineage = {g["name"] for g in ctx.data.gems if g.get("lineage")}  # (MISSING9: gems and augments too, not only uniques)
+    unpriced += [n for n in sorted(named["gems"]) if n in lineage and n not in ctx.gem_prices and not ctx.owned_counts["gems"][n]]
+    unpriced += [n for n in sorted(named["augments"]) if n not in ctx.augment_market and not ctx.owned_counts["augments"][n]]
+    notes += [f"You require {n}, which has no known price: it isn't counted in the budget." for n in unpriced]
     known = [(n, p) for n, p in priced if p]
     if sum(p for _, p in known) > ctx.budget + 1e-9:
         what = ", ".join(f"{n} (about {money(p)} divines)" for n, p in known)
-        notes.append(f"What you require costs more than the budget of {money(ctx.budget)} divines: {what}. It stays in the "
+        notes.append(f"What you require costs more than the budget of {money(ctx.budget)} divines together: {what}. It stays in the "
                      "build, nothing else that costs money is added, and the Budget row says how far over it is.")
     return notes

@@ -100,7 +100,7 @@ def test_one_the_user_requires_stays_and_is_counted(pair):
     ctx = context(5, {unique: 9.16}, require={"uniques": [unique]})
     assert sources_of(ctx, skill) == {f"unique:{unique}"} and ctx.unique_option(unique).price == 9.16
     note, = afford.required_notes(ctx)
-    assert unique in note and "9.16" in note and "budget of 5 divines" in note
+    assert unique in note and "9.16" in note and "whole budget of 5" in note  # (MISSING9 O10: counted as already owned)
 
 
 def test_a_required_skill_nothing_else_gives_keeps_its_unique(pair):
