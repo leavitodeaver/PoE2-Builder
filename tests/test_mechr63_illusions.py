@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from builder.search import assumptions, models
@@ -65,7 +67,9 @@ def test_both_illusions_add_and_the_rolls_are_paid_once(monkeypatch):
     main = models.Skill(name="Boneshatter")
     one, mods, _ = assumptions.void_illusion(Build((*VOID, False)), {}, main)
     both, paid, _ = assumptions.void_illusion(Build((*VOID, False), (*SHADOW, False)), {}, main)
-    assert one > 0 and both == pytest.approx(2 * one) and len(mods) == len(paid) == 1
+    assert one > 0 and len(mods) == len(paid) == 1
+    # (A67-616: both Shades stand the same 2 s, a boss use every 2 s: the first use takes one, a second one the other)
+    assert both == pytest.approx(one * ((1 - math.exp(-1)) + (1 - 2 * math.exp(-1))) / (1 - math.exp(-1)), rel=1e-3)
 
 
 def test_no_illusion_adds_nothing():

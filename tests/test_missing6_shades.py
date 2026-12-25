@@ -141,6 +141,10 @@ def test_nothing_where_nothing_rolls(monkeypatch):
 
 def test_rolls_another_model_pays_for_cost_nothing_here():
     paid = missing6.shades_on_packs(_build(charged=True), MAIN)[1][0]
+    assert "Volatile" not in paid["basis"] + paid["play"]
+    volatile = missing6.shades_on_packs(_build(parts=({**PART, "second": 60_000.0, "second_m": 1.6},)), MAIN)[1][0]
+    assert "runs out or that the Shade Limit pushes out too (UNVERIFIED)" in volatile["basis"]  # (A67-618)
+    assert "if only a Shade an enemy hits set it off" in volatile["play"]
     assert "cost your damage nothing" in paid["basis"]
     assert float(paid["value"].split("in ")[1].split(" s")[0]) <= float(
         missing6.shades_on_packs(_build(), MAIN)[1][0]["value"].split("in ")[1].split(" s")[0])
@@ -167,16 +171,102 @@ def test_volatile_shades_and_additional_ones_on_a_boss():
     volatile, _, notes = models.void_illusion_model(400.0, 4.0, volatile=100.0, **at)
     assert volatile == pytest.approx(plain + 0.25 * 100.0) and notes[-1]["shades_made"] == pytest.approx(0.25)
     more = models.void_illusion_model(400.0, 4.0, extra=1.0, **at)[0]
-    assert more == pytest.approx(min(2 * plain, 400.0 / 2.0))  # (at most one a boss use)
+    # (A67-616: two Shades stand the same 2 s, one boss use in them on average: the first use takes one, a second the other)
+    assert more == pytest.approx(400.0 / 4.0 * ((1 - math.exp(-1)) + (1 - 2 * math.exp(-1)))) and plain < more < 2 * plain
     assert models.void_illusion_model(400.0, 4.0, volatile=100.0, extra=1.0, **at)[0] == pytest.approx(more + 0.5 * 100.0)
     # rolls you add for it alone are worth what the fight's own are
     alone, _, _ = models.void_illusion_model(400.0, 4.0, main_dps=1.0, **{**at, "fight_gap": 0.0})
     assert alone == pytest.approx(plain)
     # a Shade that never runs out ends by a hit alone
     forever = {**at, "copy": (math.inf, "never")}
-    assert models.void_illusion_model(400.0, 4.0, volatile=100.0, **forever)[0] == pytest.approx(0.25 * 500.0)
+    assert models.void_illusion_model(400.0, 4.0, volatile=100.0, limit=9, **forever)[0] == pytest.approx(0.25 * 500.0, rel=1e-3)
+    assert 0.9 * 125 < models.void_illusion_model(400.0, 4.0, volatile=100.0, **forever)[0] < 125  # (past the limit of 3 the oldest go)
     # no boss use rate: only the ones that run out
     assert models.void_illusion_model(400.0, 4.0, volatile=100.0, fight_gap=4.0)[0] == pytest.approx(25.0)
+
+
+@pytest.mark.parametrize("use, played", [(1.36, (0.193, 0.301, 0.347)), (2.25, (0.147, 0.203, 0.218))])
+def test_the_shades_of_one_roll_share_the_bosss_hits(use, played):
+    """(A67-616) AUDIT112's played fights: a roll each 4 s, Shades of 2 s, three at most: 1, 2 and 3 Shades a roll."""
+    for more, rate in enumerate(played):
+        assert missing6.shades_destroyed(4.0, use, ((1.0 + more, 4.0, 2.0),), 3)[0] == pytest.approx(rate, rel=0.015)
+    # two skills, one Shade each: the same two Shades; with one more each, the limit stops at three
+    both = missing6.shades_destroyed(4.0, use, ((1.0, 4.0, 2.0),) * 2, 3)
+    assert both[0] == both[1] and sum(both) == pytest.approx(played[1], rel=0.015)
+    assert sum(missing6.shades_destroyed(4.0, use, ((2.0, 4.0, 2.0),) * 2, 3)) == pytest.approx(played[2], rel=0.015)
+    # part of a Shade (a Power Charge you don't always hold) lies between
+    assert played[0] < missing6.shades_destroyed(4.0, use, ((1.5, 4.0, 2.0),), 3)[0] < played[1]
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_shades_that_outlive_the_next_roll_never_pass_the_bosss_uses(wide):
+    """(A67-616) A short cooldown and a long Duration: the rolls' Shades overlap, still one a boss use and never more than are made."""
+    for gap, cooldown, stands, use, per, limit in ((0.5, 0.0, 6.0, 1.5, 3.0, 3), (2.0, 1.0, 9.0, 0.7, 2.0, 5), (1.0, 0.5, math.inf, 3.0, 1.0, 7),
+                                                   (4.0, 4.0, 13.0, 1.36, 1.0, 3), (2.0, 2.0, 5.0, 0.2, 4.0, 4)):
+        one = missing6.shades_destroyed(gap, use, ((per, cooldown, stands),), limit, wide)[0]
+        assert 0 < one <= min(per, limit) / max(gap, cooldown) + 1e-9
+        assert wide or one <= 1 / use + 1e-9
+    assert missing6.shades_destroyed(0.0, 1.0, ((1.0, 4.0, 2.0),), 3) == missing6.shades_destroyed(4.0, 0.0, ((1.0, 4.0, 2.0),), 3) == (0.0,)
+
+
+def test_one_shade_a_roll_counts_as_before():
+    for gap, use, cooldown in ((4.0, 1.36, 4.0), (6.0, 2.25, 4.0), (2.5, 1.5, 4.0), (3.0, 0.5, 0.0)):
+        assert missing6.shades_destroyed(gap, use, ((1.0, cooldown, 2.0),), 3)[0] == pytest.approx(
+            models.copies_destroyed(gap, 2.0, use, cooldown), rel=1e-3)
+
+
+def test_the_notes_say_what_rests_on_a_reading():
+    at = dict(fight_gap=4.0, use_every=1.36, draws=True, copy=(2.0, ""), volatile=100.0)
+    dps, _, notes = models.void_illusion_model(400.0, 4.0, extra=1.0, **at)
+    play, basis = notes[-1]["play"], notes[-1]["basis"]
+    assert "if one wide hit of the boss destroyed every Shade that stands (UNVERIFIED)" in play and "share the uses" in basis
+    assert "if only a Shade the boss hits set off Volatile Shades" in play and "one that runs out too (UNVERIFIED)" in basis
+    alone = float(play.split("set off Volatile Shades: ")[1].split(";")[0].replace(",", ""))
+    assert alone == pytest.approx(0.301 * 500.0, rel=0.015) and alone < dps
+    # one Shade a roll shares with nothing: no such row
+    assert "wide hit" not in models.void_illusion_model(400.0, 4.0, **at)[2][-1]["play"]
+
+
+def test_rolling_on_purpose_is_asked_for_both_skills_together():
+    """Neither alone is worth the rolls' time, the two together are."""
+    at = dict(use_every=1.36, copy=(2.0, ""), main="Boneshatter")
+    cost = 0.193 * 400.0 * 1.3  # (dearer than one skill's blasts, cheaper than both's: 0.301)
+    main_dps = cost / (models.DODGE_ROLL_SECONDS / 4.0)
+    assert models.void_illusion_model(400.0, 4.0, main_dps=main_dps, **at)[0] == 0.0
+    dps, mods, _ = models.void_illusion_model(400.0, 4.0, main_dps=main_dps, beside=((400.0, 4.0, 2.0, 0.0),), **at)
+    assert dps == pytest.approx(0.301 / 2 * 400.0, rel=0.015) and len(mods) == 1
+
+
+def _rolling(monkeypatch, metres):
+    """Void Illusion with Volatile Shades on a boss, `metres` away (0: PoB says nothing)."""
+    monkeypatch.setattr(assumptions, "roll_stats", lambda build: {})
+    monkeypatch.setattr(assumptions, "_child_left", lambda build, group: 1.0)
+    monkeypatch.setattr(models, "roll_cadence", lambda stats=None, reliant=False: (4.0, "a roll every 4 s"))
+    monkeypatch.setattr(models, "boss_use_every", lambda stats=None: (2.0, "a use every 2 s"))
+    monkeypatch.setattr(assumptions.mechr1, "void_shade_seconds", lambda build, row: (2.0, ""))
+    monkeypatch.setattr(missing6, "additional_shades", lambda build: (0.0, ""))
+    monkeypatch.setattr(missing6, "illusion_part", lambda *a, **kw: {**PART, "second": 100.0, "second_m": 1.6})
+    skills = [{"name": "Void Illusion", "id": "VoidIllusionPlayer"}, {"name": "Void Illusion", "id": "VoidIllusionSpawnPlayer"},
+              {"name": "", "id": "ExplodeVoidIllusionPlayer"}]
+
+    def call(what, **kw):
+        if what == "useRates":
+            return {"rates": [{"cooldown": 4.0, "speed": 1.0, "TotalDPS": 400.0, "AverageHit": 400.0, "duration": 2.0}]}
+        return {"input": {"enemyDistance": metres * 10} if metres else {}} if what == "getConfig" else {}
+    build = SimpleNamespace(call=call, ctx=None, objective=SimpleNamespace(goal=Goal.BOSS),
+                            groups=lambda: [{"index": 1, "enabled": True, "gems": [{"name": "Void Illusion"}], "skills": skills}])
+    dps, _, notes = assumptions.void_illusion(build, {}, models.Skill(name="Boneshatter"))
+    return dps, notes[-1]
+
+
+def test_volatile_shades_reaches_the_boss_from_beside_it_alone(monkeypatch):
+    """(A67-617) Its 1.6 m go round the Shade, which stands where you rolled from."""
+    near, note = _rolling(monkeypatch, 2.0)
+    far, said = _rolling(monkeypatch, 5.0)
+    assert near == pytest.approx(far + 0.25 * 100.0) and far == pytest.approx(400.0 * 0.25 * (1 - math.exp(-1)), rel=1e-3)
+    assert "doesn't reach the boss from 5 m away" in said["basis"] and "doesn't reach the boss" in said["play"]
+    assert "doesn't reach" not in note["basis"] and "step in for the roll" not in note["play"]
+    assert "the explosion reaches 3.0 m round the Shade and this build stands 5 m away" in said["play"]  # (said, not taken off)
 
 
 def test_nightmares_glory_counts_the_dodge_rolls_shades(monkeypatch):

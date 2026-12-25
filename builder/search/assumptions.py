@@ -7960,9 +7960,13 @@ def void_illusion(build: Build, stats: dict, main: models.Skill | None = None,
     skill of its own in the 1.0 data, models.ILLUSIONS; the copy's own row before) and PoB's Full DPS entry."""
     from builder.search import missing6, packs
 
-    total, mods, notes, parts, paid = 0.0, [], [], [], charged
-    for name in models.ILLUSIONS:
-        dps, more, said = _illusion(build, stats, main, charged, name, parts)
+    total, mods, notes, paid = 0.0, [], [], charged
+    found = [one for name in models.ILLUSIONS if (one := _illusion(build, stats, main, name)) is not None]
+    parts = [one["part"] for one in found if one["model"]["blast"] > 0 or one["part"]["second"] > 0]
+    for one in found:  # (A67-616: the Shades of one roll, both skills', share the boss's uses and the Shade Limit)
+        beside = tuple((o["model"]["blast"], o["model"]["cooldown"], o["model"]["copy"][0], o["model"]["volatile"])
+                       for o in found if o is not one)
+        dps, more, said = models.void_illusion_model(**one["model"], charged=charged, beside=beside)
         total, mods, notes = total + dps, mods + more, notes + said
         charged = charged or bool(more)  # (one roll makes both copies: its time is paid once)
     # (MISSING6, U154 / U155) what one roll leaves, for the map pack's reading (missing6.shades_on_packs) and, on a boss, for the
@@ -7983,10 +7987,11 @@ def void_illusion(build: Build, stats: dict, main: models.Skill | None = None,
     return total, mods, notes
 
 
-def _illusion(build: Build, stats: dict, main: models.Skill | None, charged: bool, name: str, parts: list | None = None
-              ) -> tuple[float, list[dict], list[dict]]:
-    """One of models.ILLUSIONS (void_illusion). `parts` gets what a roll leaves (missing6.illusion_part)."""
-    from builder.search import missing6
+def _illusion(build: Build, stats: dict, main: models.Skill | None, name: str) -> dict | None:
+    """One of models.ILLUSIONS (void_illusion): {"model": what models.void_illusion_model asks, "part": what a roll leaves
+    (missing6.illusion_part)}; None where the build doesn't have it."""
+    from builder.preview import stealth
+    from builder.search import bosses, missing6
 
     copy_id, blast_id = models.ILLUSIONS[name]
     for group in build.groups():
@@ -8016,14 +8021,23 @@ def _illusion(build: Build, stats: dict, main: models.Skill | None, charged: boo
         part = missing6.illusion_part(build, group, row, blast, hit, 0.0, name)
         more_shades, _ = missing6.additional_shades(build)
         copy = mechr1.void_shade_seconds(build, row)  # (MECHR4: the Shade's own seconds)
-        if parts is not None and (blast > 0 or part["second"] > 0):
-            parts.append({**part, "seconds": copy[0]})
-        return models.void_illusion_model(blast, models.number(row.get("cooldown")), main_dps, pob, roll, charged,
-                                          main.name if main is not None else "", fight_gap, use_every, where,
-                                          rules10.on(),  # (PBEXPORT7: 1.0's copies are Shades)
-                                          copy, name, skills[spots[0] - 1]["name"] if spots else name,  # (its row's: "")
-                                          part["second"], more_shades)
-    return 0.0, [], []
+        # (A67-617) a blast goes off where the Shade stands, which is where you rolled from; in Melee you stand beside the boss
+        volatile, far, nearer = part["second"], "", ""
+        metres, wide = missing6.boss_metres(build, main), bosses.hit_radius(seen)[0]
+        if volatile > 0 and metres > max(part["second_m"] + wide, conditions_mod.MELEE_DISTANCE):
+            volatile, far = 0.0, (
+                f"Volatile Shades' blast ({volatile:,.1f}, {part['second_m']:.1f} m round the Shade) doesn't reach the boss from "
+                f"{metres:g} m away, where this build stands: 0. Roll right beside the boss for it (LOW)")
+        if metres > max(part["metres"] + wide, conditions_mod.MELEE_DISTANCE):  # (an open question for the manager: said, not taken off)
+            nearer = (f"the explosion reaches {part['metres']:.1f} m round the Shade and this build stands {metres:g} m away: counted as if you "
+                      "step in for the roll (LOW)")
+        return {"part": {**part, "seconds": copy[0]}, "model": dict(
+            blast=blast, cooldown=models.number(row.get("cooldown")), main_dps=main_dps, pob=pob, roll_seconds=roll,
+            main=main.name if main is not None else "", fight_gap=fight_gap, use_every=use_every, where=where,
+            draws=rules10.on(),  # (PBEXPORT7: 1.0's copies are Shades)
+            copy=copy, name=name, row=skills[spots[0] - 1]["name"] if spots else name,  # (its row's: "")
+            volatile=volatile, extra=more_shades, limit=stealth.shade_limit(build)[0] if rules10.on() else 3, far=far, nearer=nearer)}
+    return None
 
 
 def gale_force(build: Build, stats: dict) -> tuple[float, list[dict]]:

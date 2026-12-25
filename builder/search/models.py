@@ -22723,17 +22723,17 @@ def boss_use_every(stats: dict | None = None) -> tuple[float, str]:
 
 
 def copies_destroyed(gap: float, copy_seconds: float, use_every: float, cooldown: float = 0.0, draws: bool = True,
-                     dodge_gap: float = 0.0, share: float = DODGED_ON_COPY, extra: float = 0.0) -> float:
+                     dodge_gap: float = 0.0, share: float = DODGED_ON_COPY) -> float:
     """(PBEXPORT7) Dodge-roll copies destroyed a second (see the notes above): a copy every `gap` s (held to 1 /
     `cooldown`), each standing `copy_seconds`. `draws` (a Shade): destroyed by any boss use (one every `use_every` s,
     random in time) while it stands. Else: only the use a DODGING roll (one every `dodge_gap` s; 0 = every roll)
-    dodged, `share` of them landing on it. At most one a boss use; 0 without rolls or boss uses. `extra` (MISSING6, U155):
-    additional Shades a Shade made."""
+    dodged, `share` of them landing on it. At most one a boss use; 0 without rolls or boss uses. One copy a roll: several Shades
+    share the boss's uses, missing6.shades_destroyed (A67-616)."""
     if gap <= 0 or use_every <= 0 or copy_seconds <= 0:
         return 0.0
     made = 1 / gap if cooldown <= 0 else min(1 / gap, 1 / cooldown)
     if draws:
-        return min(made * (1 + max(extra, 0.0)) * (1 - math.exp(-copy_seconds / use_every)), 1 / use_every)
+        return min(made * (1 - math.exp(-copy_seconds / use_every)), 1 / use_every)
     dodges = 1 / dodge_gap if dodge_gap > 0 else made
     return min(made, dodges, 1 / use_every) * min(max(share, 0.0), 1.0)
 
@@ -22783,7 +22783,8 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
                         main: str = "", fight_gap: float = 0.0, use_every: float = 0.0,
                         where: str = "", draws: bool = True,
                         copy: tuple[float, str] = (VOID_COPY_SECONDS, ""), name: str = VOID_ILLUSION,
-                        row: str = VOID_ILLUSION, volatile: float = 0.0, extra: float = 0.0
+                        row: str = VOID_ILLUSION, volatile: float = 0.0, extra: float = 0.0,
+                        beside: tuple = (), limit: int = 3, far: str = "", nearer: str = ""
                         ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Void Illusion, or its twin Shadow Illusion (`name`; `row`: its explosion's Full DPS
     row) (see above): `blast` one explosion's damage (PoB's), `cooldown` the
@@ -22795,7 +22796,12 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
     build's Skill Effect Duration and Shade duration lines, "Shade duration is infinite"), else the base 2 s.
     (MISSING6, U155) `volatile`: Volatile Shades' own blast, for every Shade that ends (one that runs out too: Shroud's reading,
     UNVERIFIED); `extra`: Prospero's Due's additional Shades a Shade made (taken to explode like it: UNVERIFIED). The last note
-    says "shades_made", the Shades your rolls create a second."""
+    says "shades_made", the Shades your rolls create a second. (A67-616) `beside`: the other Shade skills the same rolls feed, each
+    (blast, cooldown, copy seconds, Volatile Shades' blast): their Shades share the boss's uses and the Shade `limit` with these, and
+    whether to roll on purpose is asked for all of them together. `far` (A67-617): why Volatile Shades' blast isn't in `volatile`; `nearer`: where
+    the explosion itself needs you nearer than the build stands."""
+    from builder.search import missing6
+
     blast, cooldown = max(number(blast), 0.0), max(number(cooldown), 0.0)
     copy_s = copy[0] if copy[0] == math.inf else (number(copy[0]) or VOID_COPY_SECONDS)
     fight_gap, use_every = max(number(fight_gap), 0.0), max(number(use_every), 0.0)
@@ -22813,41 +22819,53 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
                                               else fight_gap),
                           "entry_cut": out, "basis": took + ("PoB gives the explosion no damage here" if blast <= 0 else
                                                              f"no boss use rate ({where}): no copy destroyed, 0")}]
-    hit = 1 - math.exp(-copy_s / use_every) if use_every > 0 else 0.0
+    kinds = ((blast, cooldown, copy_s, volatile), *beside)
+    pool = tuple((1 + extra, own_cooldown, stands) for _, own_cooldown, stands, _ in kinds)
     free_gap = (min(fight_gap, DODGE_EVERY) if fight_gap > 0 else DODGE_EVERY) if charged else fight_gap
     reach = dict(draws=draws, dodge_gap=fight_gap if fight_gap > 0 else math.inf)  # (no dodging rolls: none aimed)
 
-    def worth(gap: float) -> float:
-        popped = copies_destroyed(gap, copy_s, use_every, cooldown, **reach, extra=extra)
-        ended = popped if copy_s == math.inf else made(gap) * (1 + extra)  # (one that never runs out ends by a hit alone)
-        return popped * blast + ended * volatile
+    def destroyed(gap: float, wide: bool = False) -> tuple[float, ...]:
+        if draws:
+            return missing6.shades_destroyed(gap, use_every, pool, limit, wide)
+        return tuple(copies_destroyed(gap, stands, use_every, own_cooldown, **reach) for _, own_cooldown, stands in pool)
 
-    free = worth(free_gap)
-    purpose = max(DODGE_EVERY, cooldown)
+    def worth(gap: float, wide: bool = False, hits_alone: bool = False) -> tuple[float, ...]:
+        out = []
+        for popped, (own, own_cooldown, stands, second) in zip(destroyed(gap, wide), kinds):
+            # (one that never runs out ends by a hit alone)
+            ended = popped if stands == math.inf or hits_alone or gap <= 0 else (1 + extra) / max(gap, own_cooldown)
+            out.append(popped * own + ended * second)
+        return tuple(out)
+
+    free = worth(free_gap)[0]
+    purpose = max(DODGE_EVERY, min(own_cooldown for _, own_cooldown, _, _ in kinds))
     busy = lost = 0.0
     every, dps = free_gap, free
     if not charged and (fight_gap <= 0 or purpose < fight_gap):
         more_rolls = 1 / purpose - (1 / fight_gap if fight_gap > 0 else 0.0)
         p_busy = min(roll_seconds * more_rolls, 0.95)
         p_lost = p_busy * max(number(main_dps), 0.0)
-        p_dps = worth(purpose)
-        if p_dps - p_lost > free:
-            every, dps, busy, lost = purpose, p_dps, p_busy, p_lost
+        rolled = worth(purpose)
+        if sum(rolled) - p_lost > sum(worth(free_gap)):
+            every, dps, busy, lost = purpose, rolled[0], p_busy, p_lost
+    gone, together = destroyed(every), (1 + extra) * len(kinds)
     rolls = (f"the fight's own rolls ({'none' if fight_gap <= 0 else f'one every {fight_gap:.2f} s'}"
              + (f"; another model already has the build rolling every {DODGE_EVERY:g} s" if charged else "") + ")")
     basis = (took + f"The game: a copy each dodge roll, at most one per {cooldown:g} s (its cooldown), 1 Life, "
              + ("never expiring" if copy_s == math.inf else f"{copy_s:.2f} s") + (f" ({copy[1]})" if copy[1] else "")
              + "; it explodes only when an enemy destroys it: "
              + (f"a Shade draws the boss's uses (KeywordPopups Shade), so a boss use while it stands ({where}: a use "
-                f"every {use_every:.2f} s, {hit:.0%} of copies, at most one a use; LOW)" if draws else
+                f"every {use_every:.2f} s, each destroying one Shade; LOW)"
+                + (f"; a roll leaves {together:.3g} Shades" + (" of both skills" if beside else "") + f", {limit} at most stand (the Shade "
+                   f"Limit), and they share the uses that come meanwhile: {sum(gone):.3f} destroyed a second in all" if together > 1 else "")
+                if draws else
                 f"it draws no attacks (0.5's copy), so only the use a dodging roll dodged ({where}: a use every "
                 f"{use_every:.2f} s; {DODGED_ON_COPY:.0%} of those land on it, a game-decided rate, LOW, at most one a "
                 f"copy)")
              + ", THE USER's 13 Dec ruling 'from the build'; " + (f"rolling on purpose every {every:g} s" if busy > 0 else rolls)
-             + f": {copies_destroyed(every, copy_s, use_every, cooldown, **reach, extra=extra):.3f} explosions a second at "
-             + f"{blast:,.1f} each"
+             + f": {gone[0]:.3f} explosions a second at {blast:,.1f} each"
              + (f", and Volatile Shades' {volatile:,.1f} for each of {made(every) * (1 + extra):.3f} Shades a second that end "
-                "within its reach of the boss (LOW), one that runs out too (UNVERIFIED)" if volatile > 0 else "")
+                "within its reach of the boss (LOW), one that runs out too (UNVERIFIED)" if volatile > 0 else f"; {far}" if far else "")
              + (f"; Prospero's Due makes {extra:.2f} more a Shade, taken to explode like it (UNVERIFIED)" if extra > 0 else ""))
     if dps <= 0:
         why = (f"; rolling on purpose every {purpose:g} s would cost {main or 'the main skill'} more of its time than "
@@ -22867,6 +22885,11 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
         "play": ((f"Dodge roll near the boss so it hits your copy (every {every:g} s): {dps:,.1f} DPS"
                   + (f", net of the extra rolls' time ({lost:,.1f})" if lost > 0 else ""))
                  + (f"; with only the fight's own rolls: {free:,.1f}" if busy > 0 else "")
+                 + (f"; if only a Shade the boss hits set off Volatile Shades: {worth(every, hits_alone=True)[0]:,.1f}" if volatile > 0 else
+                    f"; {far}" if far else "")
+                 + (f"; if one wide hit of the boss destroyed every Shade that stands (UNVERIFIED): {worth(every, wide=True)[0]:,.1f}"
+                    if draws and together > 1 else "")
+                 + (f"; {nearer}" if nearer else "")
                  + f"; every roll's copy destroyed (the upper reading): {literal:,.1f}; never rolling, or the boss "
                    f"ignoring the copies: 0.")}]
 

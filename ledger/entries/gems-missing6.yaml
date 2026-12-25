@@ -427,9 +427,15 @@
     the boss and hands the pack's to the clear score alone. Volatile Shades: its blast for every Shade that ends, one that runs out too
     (UNVERIFIED, as Shroud's reading), on a boss and in a pack. Prospero's Due: its additional Shades explode like the one that made them
     (UNVERIFIED; the play guide has the row without). The Shades of the rolls also feed Prospero's Due's use of Power Charges, its Power
-    Charges back, and Nightmare's Glory; on a mapping request Lingering Illusion's copies come from the same rolls. Not counted: Shadow
-    Illusion's blast when you are Hit while Sprinting (U153), the hits a Shade takes in your place.
-  sources: ["builder/search/missing6.py (shades_on_packs, shade_packs, _shade_fight, shade_flow)", "builder/search/models.py (void_illusion_model, copies_destroyed, lingering_illusion_rate)", "GrantedEffectStatSets VoidIllusionSpawnPlayer, ExplodeVoidIllusionPlayer, ShadowIllusionSpawnPlayer, ExplodeShadowIllusionPlayer, SupportVolatileShadesPlayer, TriggeredVolatileShadesExplosionPlayer, game 27643583", "KeywordPopups Shade", "scratch/manager/reports/EXPLODING_CLONES_25DEC.md (with poe2db's pages)"]
+    Charges back, and Nightmare's Glory; on a mapping request Lingering Illusion's copies come from the same rolls. On a boss
+    (A67-616, an OVERCOUNT before, x1.28 to x4.07 in AUDIT112's cases): all Shades of a roll, both skills', share the few boss uses that
+    come while they stand and the Shade Limit (AUDIT112's played fights: 0.193, 0.301 and 0.347 destroyed a second for 1, 2 and 3 Shades a
+    roll each 4 s at a boss use each 1.36 s); never more than one a boss use, also where Shades outlive the next roll. The play guide has the
+    row for one wide hit that takes them all (UNVERIFIED). Volatile Shades' own blast is 1.6 m round the Shade: 0 on a boss for a build that
+    stands further off (A67-617), with a row; the explosion's own 3 m is said, not taken off. On a map a blast is drawn round the monster
+    that hit the Shade: a little generous where that one shoots from afar (AUDIT112: x0.98 to x1.05 where you walk up to those, up to x1.24
+    where you never do). Not counted: Shadow Illusion's blast when you are Hit while Sprinting (U153), the hits a Shade takes in your place.
+  sources: ["builder/search/missing6.py (shades_on_packs, shade_packs, _shade_fight, shade_flow, shades_destroyed)", "builder/search/models.py (void_illusion_model, copies_destroyed, lingering_illusion_rate)", "GrantedEffectStatSets VoidIllusionSpawnPlayer, ExplodeVoidIllusionPlayer, ShadowIllusionSpawnPlayer, ExplodeShadowIllusionPlayer, SupportVolatileShadesPlayer, TriggeredVolatileShadesExplosionPlayer, game 27643583", "KeywordPopups Shade", "scratch/manager/reports/EXPLODING_CLONES_25DEC.md (with poe2db's pages)"]
   test_in_game: "With Volatile Shades on Void Illusion, roll with no enemy near: does the Shade explode as it runs out? With Prospero's Due and three Power Charges, roll into a pack and count the explosions."
   status: proposed
 - id: model-missing6-curses-on-packs

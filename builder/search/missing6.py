@@ -2482,7 +2482,8 @@ def _shade_fight(near: tuple, seed: int, life: float, damage: float, targets: fl
                  shades: tuple, limit: int) -> tuple[float, int, int]:
     """One pack: (seconds until its last monster dies, Shades made, Shades an enemy destroyed). `plan`: (s until the first roll,
     rolls the cooldown has ready then, the cooldown, a roll's s, the s it takes off the main skill); () = you never roll.
-    `shades`: what one roll leaves, each (blast, its m, s it stands, a second blast whenever it ends, its m, how many of it).
+    `shades`: what one roll leaves, each (blast, its m, s it stands, a second blast whenever it ends, its m, how many of it, and True
+    where that second one needs an enemy's hit).
     Every monster has its own draws, so the same pack hits alike whatever the build does."""
     from builder.search import packs
 
@@ -2508,7 +2509,9 @@ def _shade_fight(near: tuple, seed: int, life: float, damage: float, targets: fl
                 hurt(j, worth)
 
     def ends(shade: int, by: int | None) -> None:
-        worth, metres, _, second, second_m, _ = standing.pop(shade)
+        worth, metres, _, second, second_m, _, *needs_hit = standing.pop(shade)
+        if by is None and any(needs_hit):
+            return
         beside = by if by is not None else min(alive, default=None)
         if by is not None:
             blast(by, worth, metres)
@@ -2686,9 +2689,9 @@ def shades_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozen
     extra, extra_how = additional_shades(build)
     busy = 0.0 if minion or charged else roll
 
-    def played(more: float, second: bool = True) -> tuple:
-        shades = tuple((p["blast"], p["metres"], p["seconds"], p["second"] if second else 0.0, p["second_m"], 1.0 + more)
-                       for p in parts)
+    def played(more: float, second: bool = True, hits_alone: bool = False) -> tuple:
+        shades = tuple((p["blast"], p["metres"], p["seconds"], p["second"] if second else 0.0, p["second_m"], 1.0 + more,
+                        *((True,) if hits_alone else ())) for p in parts)
         return shade_packs(damage, targets, uses, walk, cooldown, roll, busy, every, shades, limit)
 
     bare, best, wait, made, destroyed = played(extra)
@@ -2714,8 +2717,10 @@ def shades_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozen
         build.map_rolls = (rolls / cycle, lingering_on_packs(around, roll, every),
                            f"{rolls:.2f} rolls a map pack for {names}, a pack each {cycle:.2f} s, {around:.1f} monsters around you")
     rows = []
-    if any(p["second"] > 0 for p in parts):
+    second = any(p["second"] > 0 for p in parts)
+    if second:
         rows.append(f"without Volatile Shades {fight * played(extra, False)[1] / bare:.2f} s")
+        rows.append(f"if only a Shade an enemy hits set it off {fight * played(extra, hits_alone=True)[1] / bare:.2f} s")
     if extra > 0:
         rows.append(f"without Prospero's Due's additional Shades {fight * played(0.0)[1] / bare:.2f} s")
     note = {
@@ -2726,7 +2731,10 @@ def shades_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozen
                       "your Minions fight on" if minion else "another model already counts those rolls' time") + ")")
                   + f"; {made:.1f} Shades, {destroyed:.1f} of them destroyed by the pack (each monster hits every {every:.2f} s and picks "
                   f"among you and your Shades evenly, LOW; {limit_how}); each blast lands on the monster that hit the Shade and what "
-                  f"stands near it" + (f"; {extra_how}, taken to explode like the first (UNVERIFIED)" if extra > 0 else "")
+                  f"stands near it"
+                  + ("; Volatile Shades goes off for every Shade that ends, one that runs out or that the Shade Limit pushes out too "
+                     "(UNVERIFIED)" if second else "")
+                  + (f"; {extra_how}, taken to explode like the first (UNVERIFIED)" if extra > 0 else "")
                   + (f". Counted as {reached:.1f} of {size:g} monsters reached (was {targets:.1f})" if more_chains > 0 else "")
                   + (f". Counted as +{more:,.0f} damage a target" if more > 0 else "")),
         "play": (("Let the pack reach you, then roll out of it" if wait > 0 else "Roll as you meet the pack")
@@ -2735,6 +2743,126 @@ def shades_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozen
     if more > 0:
         note[objective.CLEAR_ADDED_NOTE] = more
     return more_chains, [note]
+
+
+# --- A67-616, A67-617 (AUDIT112): the Shades of one roll share a boss's hits ---------------------------------------------------
+# "At most one Shade a boss use" was asked for each Shade skill alone and as an average, and the Shade Limit wasn't asked on a boss at all:
+# an OVERCOUNT as soon as a roll leaves more than one (Prospero's Due; Void Illusion beside Shadow Illusion, which was on main before). All
+# of a roll's Shades stand in the same 2 s, so they share the few uses that come in them: with K = min(Shade Limit, the roll's Shades) and
+# the uses at random in time, a roll loses the sum over j = 1..K of P(at least j uses while they stand). Where a Shade outlives the next roll
+# (a long Duration, a short cooldown) the standing ones are followed from roll to roll: each use takes one of those that stand, any of them
+# alike, a new Shade past the limit pushes the oldest out. `wide`: one use takes every Shade that stands (UNVERIFIED: a row).
+POOL_ROLLS = 4  # a Shade that outlives this many rolls is followed as one that never runs out
+
+
+def _pool_hits(states: dict, length: float, use_every: float, wide: bool) -> tuple[dict, float]:
+    """({Shades that stand, by roll: chance} after `length` s of boss uses at random, the Shades they destroyed)."""
+    mean, out, gone = length / use_every, {}, 0.0
+    chance, rest, now = math.exp(-mean), 1.0, states
+    for hits in range(1, 200):
+        for state, p in now.items():
+            out[state] = out.get(state, 0.0) + p * chance
+        rest -= chance
+        if rest <= 1e-12:
+            break
+        after: dict = {}
+        for state, p in now.items():  # (one more use: `rest` of the time it comes)
+            standing = sum(state)
+            if not standing:
+                after[state] = after.get(state, 0.0) + p
+            elif wide:
+                gone += p * rest * standing
+                none = (0,) * len(state)
+                after[none] = after.get(none, 0.0) + p
+            else:
+                gone += p * rest
+                for i, n in enumerate(state):
+                    if n:
+                        left = (*state[:i], n - 1, *state[i + 1:])
+                        after[left] = after.get(left, 0.0) + p * n / standing
+        now = after
+        chance *= mean / hits
+        if len(now) == 1 and not sum(next(iter(now))):  # (nothing left to destroy)
+            state = next(iter(now))
+            out[state] = out.get(state, 0.0) + rest
+            break
+    return out, gone
+
+
+@functools.lru_cache(maxsize=1024)
+def _pool(gap: float, seconds: float, use_every: float, makes: tuple, limit: int, wide: bool) -> float:
+    """Shades destroyed a roll. `makes`: per skill (Shades a creation, the share of rolls its cooldown lets it create at)."""
+    counts = {0: 1.0}  # how many Shades one roll leaves: {n: chance}
+    for per, share in makes:
+        whole, part = int(per), per % 1
+        own = {0: 1 - share, whole: share * (1 - part), whole + 1: share * part}
+        mixed: dict = {}
+        for a, p in counts.items():
+            for b, q in own.items():
+                if q > 1e-12:
+                    mixed[a + b] = mixed.get(a + b, 0.0) + p * q
+        counts = mixed
+    lasting = seconds > POOL_ROLLS * gap  # (or it never runs out)
+    rolls = 1 if lasting else max(math.ceil(seconds / gap - 1e-9), 1)
+    first = gap if lasting else seconds - (rolls - 1) * gap  # s after a roll at which the oldest ones run out
+    states, last = {(0,) * rolls: 1.0}, -1.0
+    for _ in range(500):
+        rolled: dict = {}
+        for state, p in states.items():
+            for n, q in counts.items():
+                now = [state[0] + n] if lasting else [n, *state[:-1]]
+                over = sum(now) - limit
+                for i in range(len(now) - 1, -1, -1):  # (the oldest go first)
+                    if over > 0:
+                        cut = min(over, now[i])
+                        now[i], over = now[i] - cut, over - cut
+                rolled[tuple(now)] = rolled.get(tuple(now), 0.0) + p * q
+        states, gone = _pool_hits(rolled, first, use_every, wide)
+        if not lasting:
+            after: dict = {}
+            for state, p in states.items():  # (the oldest run out)
+                after[(*state[:-1], 0)] = after.get((*state[:-1], 0), 0.0) + p
+            states = after
+            if gap - first > 1e-9:
+                states, more = _pool_hits(states, gap - first, use_every, wide)
+                gone += more
+        if abs(gone - last) < 1e-9:
+            break
+        last = gone
+    return gone
+
+
+def shades_destroyed(gap: float, use_every: float, skills: tuple, limit: int, wide: bool = False) -> tuple[float, ...]:
+    """Shades a boss destroys a second, by skill, for dodge rolls every `gap` s and boss uses every `use_every` s at random. `skills`: each
+    (Shades a creation, its cooldown, the s its Shades stand). They stand together, so they share the uses and the Shade Limit; what is
+    destroyed is shared out by how many of each stand and for how long. Zeros without rolls or uses."""
+    if gap <= 0 or use_every <= 0 or limit <= 0 or not skills:
+        return (0.0,) * len(skills)
+    rates = [1 / max(gap, cooldown) for _, cooldown, _ in skills]
+    every = 1 / max(rates)
+    makes = tuple((round(max(per, 0.0), 4), round(rate * every, 4)) for (per, _, _), rate in zip(skills, rates))
+    weights = [per * share * (1 - math.exp(-stands / use_every)) for (per, share), (_, _, stands) in zip(makes, skills)]
+    if sum(weights) <= 0:
+        return (0.0,) * len(skills)
+    made = sum(per * share for per, share in makes)
+    stands = sum(per * share * s for (per, share), (_, _, s) in zip(makes, skills)) / made  # (as a rule the same for both)
+    total = _pool(round(every, 4), round(stands, 4), round(use_every, 4), makes, int(limit), wide) / every
+    return tuple(total * w / sum(weights) for w in weights)
+
+
+def boss_metres(build: Any, main: Any) -> float:
+    """How far you stand from the boss's middle: Path of Building's enemyDistance (the conditions' choice), else the main skill's own."""
+    from builder.search import conditions
+    from builder.search.context import skill_types_of
+    from builder.search.models import number
+
+    try:
+        asked = number((build.call("getConfig").get("input") or {}).get("enemyDistance")) / 10
+    except Exception:  # (a stand-in build)
+        asked = 0.0
+    name = main.name if main is not None else ""
+    ctx = getattr(build, "ctx", None)
+    return asked or conditions.natural_distance(set(skill_types_of(ctx, name)) if ctx is not None and name else set(), name)
 
 
 # --- U134 and what it showed: a Curse on a map pack --------------------------------------------------------------------------

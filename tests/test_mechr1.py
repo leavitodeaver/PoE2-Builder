@@ -988,7 +988,8 @@ def test_void_illusion_shade_stands_its_own_seconds(monkeypatch):
     base = models.void_illusion_model(100.0, 4.0, fight_gap=3.0, use_every=2.0, charged=True)[0]
     longer = models.void_illusion_model(100.0, 4.0, fight_gap=3.0, use_every=2.0, charged=True, copy=(4.0, "x"))[0]
     never = models.void_illusion_model(100.0, 4.0, fight_gap=3.0, use_every=2.0, charged=True, copy=(math.inf, "inf"))
-    assert base < longer < never[0] and never[0] == pytest.approx(100.0 / 4.0) and "never expiring" in never[2][-1]["basis"]
+    # (A67-616: a hair under one a roll, for the Shade Limit of 3 pushes one out now and then)
+    assert base < longer < never[0] and never[0] == pytest.approx(100.0 / 4.0, rel=0.01) and "never expiring" in never[2][-1]["basis"]
 
 
 def test_two_one_hand_swords_grant_parry_to_the_parry_plan(monkeypatch):
