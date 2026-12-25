@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from builder.search import assumptions, conditions, missing6, models, packs
+from builder.search import assumptions, conditions, missing6, missing11, models, packs
 
 QP = models.QUEENS_PROCESSION
 ROW = {"name": QP, "TotalDPS": 200.0, "speed": 2.0, "cooldown": 0.3}  # 100 a hit, 1 / 0.3 hits a second
@@ -364,3 +364,86 @@ def test_the_boss_freezes_sooner_with_freezing_mark_and_not_on_a_map(monkeypatch
     assert 0.65 * slow < fast < 0.85 * slow
     monkeypatch.setattr(packs, "is_mapping_build", lambda build: True)
     assert me._primed_freeze(stats) is None
+
+
+# --- U139: Soul Collector's Killstreak milestones on a map ----------------------------------------------------------------------
+
+def _collector(monkeypatch, have=("Soul Collector",), mapping=True, patched=True, metres=2.0, **seen):
+    from builder.preview import assassin
+    from builder.search import assumptions, bosses, live_stats, packs
+
+    clear = {bosses.KILLS_STAT: 4.0, "_map_size": 10.0, "_map_targets": 4.0, "_map_fight": 2.0, "_map_travel": 1.0, **seen}
+    monkeypatch.setattr(assassin, "allocated", lambda build: frozenset(have))
+    monkeypatch.setattr(packs, "is_mapping_build", lambda build: mapping)
+    monkeypatch.setattr(packs, "kill_stats", lambda build, *a, **k: clear)
+    monkeypatch.setattr(live_stats, "since_1_0_1", lambda: patched)
+    monkeypatch.setattr(assumptions, "fissure_distance", lambda build: metres)
+    return SimpleNamespace(call=lambda name, **_: {"PresenceRadius": 40.0} if name == "stats" else {}, ctx=None, stats={}, boss_stats={})
+
+
+def _by_name(mods):
+    return {m.get("name") or m["line"]: m.get("value", m.get("scale")) for m in mods}
+
+
+def test_each_killstreak_milestone_counts_for_what_is_killed_after_it(monkeypatch):
+    build = _collector(monkeypatch)
+    main = SimpleNamespace(name="Ice Strike")
+    mods, (note,) = missing11.killstreak_on_maps(build, main, {"Speed": 2.0, "HitChance": 100, "CritChance": 50})
+    got = _by_name(mods)
+    assert got["Evasion"] == got["EnergyShield"] == pytest.approx(15 * 0.975)
+    assert got["LifeRecovery"] == pytest.approx(5 * 4.0 * 0.9)
+    assert got["Damage"] == pytest.approx(30 * 0.85)
+    assert got["AilmentMagnitude"] == pytest.approx(10 * 0.8)
+    assert got["1% increased Skill Speed"] == pytest.approx(8 * 0.75)
+    assert got["MovementSpeed"] == pytest.approx(10 * 0.55)
+    assert got["CritChance"] == pytest.approx(5 * sum(math.exp(-k) for k in range(1, 9)) * 0.4, abs=1e-3)  # (one crit a second)
+    assert note["confidence"] == "LOW" and "1,000 Power" in note["basis"] and "8 s without a kill" in note["play"]
+    # a kill Intimidates the pack members beside the slain: 6 of 10, for the 65% of the area after 350
+    assert missing11.streak_intimidate(build)[0] == pytest.approx(0.65 * 0.6)
+    assert missing11.streak_threshold(build) == ["10% increased Opening Blow Threshold"]  # (50% for the last fifth)
+
+
+def test_a_build_that_never_crits_holds_all_of_the_rising_crit_chance(monkeypatch):
+    mods, _ = missing11.killstreak_on_maps(_collector(monkeypatch), SimpleNamespace(name="x"), {"Speed": 2.0, "HitChance": 100})
+    assert _by_name(mods)["CritChance"] == pytest.approx(40 * 0.4)
+
+
+def test_the_killstreak_needs_a_map_the_node_and_your_presence(monkeypatch):
+    main = SimpleNamespace(name="x")
+    for more in ({"mapping": False}, {"have": ("Marked for Death",)}):
+        build = _collector(monkeypatch, **more)
+        assert missing11.killstreak_on_maps(build, main, {}) is None
+        assert missing11.streak_intimidate(build) is None and missing11.streak_threshold(build) == []
+    far = _collector(monkeypatch, metres=6.0)
+    mods, (note,) = missing11.killstreak_on_maps(far, main, {})
+    assert "AilmentMagnitude" not in _by_name(mods) and "no Haunted" in note["basis"] and missing11.streak_intimidate(far) is None
+    shades = _collector(monkeypatch)
+    shades.haunted_shades = 0.5  # (one Haunted on an enemy: the Shades hold half of it already)
+    assert _by_name(missing11.killstreak_on_maps(shades, main, {})[0])["AilmentMagnitude"] == pytest.approx(10 * 0.8 * 0.5)
+    idle = _collector(monkeypatch, _map_size=0.0)
+    mods, (note,) = missing11.killstreak_on_maps(idle, main, {})
+    assert mods == [] and note["value"] == 0
+
+
+def test_a_slow_clear_loses_the_streak_between_packs():
+    marks = [25.0, 60.0, 100.0, 150.0, 200.0]
+    assert missing11.reached(marks, 20.0, 8.0) == {m: m for m in marks}
+    assert missing11.reached(marks, 20.0, 8.1) == {}  # (a pack of 20 Power never brings 25)
+    # a pack of 40: 25 in the first (15 of it are lost), 60 in the second, 100 in the third, and 150 is out of reach
+    assert missing11.reached(marks, 40.0, 9.0) == {25.0: 25.0, 60.0: 75.0, 100.0: 120.0}
+
+
+def test_the_milestones_before_patch_1_0_1(monkeypatch):
+    mods, _ = missing11.killstreak_on_maps(_collector(monkeypatch, patched=False), SimpleNamespace(name="x"), {})
+    got = _by_name(mods)
+    assert "Damage" not in got and "MovementSpeed" not in got and got["AilmentMagnitude"] == pytest.approx(10 * 0.85)
+
+
+def test_the_assassins_note_gives_way_to_the_map_count(monkeypatch):
+    from builder.preview import assassin
+
+    main = SimpleNamespace(name="Test Strike")
+    mods, notes = assassin.assassin_model(_collector(monkeypatch), main, {})
+    assert mods and [n["label"] for n in notes] == ["Soul Collector's Killstreak on a map (Assassin)*"]
+    mods, notes = assassin.assassin_model(_collector(monkeypatch, mapping=False), main, {})
+    assert mods == [] and notes[0]["value"] == 0 and "A mapping build counts them" in notes[0]["basis"]

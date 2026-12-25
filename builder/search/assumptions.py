@@ -18445,6 +18445,7 @@ class Assumptions:
             # gained on entering Stealth, the Tailwind model re-run with those entries and the change in stacks added)
             mr1_hit = getattr(build, "ambush_hit", None) or {}
             mr1_texts = [e["text"] for e in source_lines]
+            build.haunted_shades = 0.0  # (MISSING11, U139: missing11.HAUNTED_SHADES, read a round behind; one Haunted)
             if any(mechr1.SPECTRAL_SHADES.match(t.strip()) or mechr1.SHADE_HAUNTED.match(t.strip()) for t in mr1_texts):
                 # (MECHR33: Veil Beyond Death / Whispers from the Dark on this pass's Shades)
                 from builder.preview.infiltrator import SPECTRAL_TAKEN_KINDS as mr33sh_kinds
@@ -18460,6 +18461,7 @@ class Assumptions:
                                 "_damage_inc": build.call("mainDamageInc") or {}}  # (MECHR38: the Echo's Chaos scaling)
                 mr33sp_mods, mr33sp_notes = mechr1.spectral_shade_mods(mr1_texts, mr1_hit, mr33sh_stats, main.name)
                 mr33ha_mods, mr33ha_notes = mechr1.shade_haunted_mods(mr1_texts, mr1_hit, fissure_distance(build))
+                build.haunted_shades = max((number(m.get("value")) for m in mr33ha_mods), default=0.0) / mechr1.HAUNTED_MORE
                 ambush_mods = ambush_mods + mr33sp_mods + mr33ha_mods
                 ambush_notes = ambush_notes + mr33sp_notes + mr33ha_notes
             if mechr1.ambush_blood_pct(mr1_texts) > 0 or any(mechr1.SURPRISE_ON_BREAK.match(t.strip()) for t in mr1_texts):

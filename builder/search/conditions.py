@@ -19265,8 +19265,11 @@ class Conditions:
         if packs.is_mapping_build(self.build):  # (MISSING6, U105: each monster of a pack is on Full Life for its first Hit)
             known = getattr(self.build.ctx, "gems", None) or {}
             readers = {(known.get(name) or {}).get("grantedEffectId") for name in gems or ()} & ENEMY_FULL_LIFE_SUPPORTS
+            from builder.search import missing11  # (U139: Soul Collector's Opening Blow Threshold)
+
+            streak = missing11.streak_threshold(self.build) if opening else []
             share, how, self.full_life_fight = missing6.full_life_on_a_map(
-                self.build, opening, opening_blow_top(texts)[0] / OPENING_BLOW_UNIQUE_10,
+                self.build, opening, opening_blow_top([*texts, *streak])[0] / OPENING_BLOW_UNIQUE_10,
                 only_over_time=readers == {"SupportIntenseAgonyPlayer"} and not opening and missing6.FLICKER not in (gems or ())
                 and not any(ENEMY_FULL_LIFE_TEXT.search(t) for t in texts))
             return share, how
@@ -21179,6 +21182,10 @@ class Conditions:
             if declared:  # (RAMP2, fight_ramp family 9: the boss's first entry at the fight's start)
                 stats["_her_declaration"] = (declared[0], HER_DECLARATION_SECONDS
                                              * models.duration_scale(list(texts), "Intimidate"))
+        from builder.search import missing11  # (MISSING11, U139: Soul Collector's Killstreak on a map)
+
+        if streak := missing11.streak_intimidate(self.build):
+            intimidated.append(streak)
         if any(MARK_BLIND.search(t) for t in texts):  # (MECH87, R30-8 (2): the Marked boss is "near" itself)
             stats["_marked"] = self._marked_share()
         stats["_debuff_extra"] = ({"conditionEnemyIntimidated": (

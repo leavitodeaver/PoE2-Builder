@@ -50,3 +50,22 @@
     now left out on maps, where only one monster of a pack carries the Mark (an UNDERCOUNT there).
   sources: ["builder/search/models.py (freezing_mark_hits, freezing_mark_primed)", "builder/search/conditions.py (_primed_freeze)", "KeywordPopups PrimedFreeze, game 27643583", "poe2db Freezing Mark"]
   status: proposed
+- id: model-missing11-killstreak
+  title: "Soul Collector's Killstreak on a map: each milestone counts for the part of the area you kill after it"
+  kind: model
+  model: killstreak_on_maps
+  match: '^$'
+  stats: []
+  confidence: LOW
+  notes: >-
+    MISSING11 (U139; an UNDERCOUNT for a mapping Assassin). "Gain 1 Killstreak per Power of slain enemies": 15% more Evasion and Energy
+    Shield from 25, 5 Life an Opening Blow from 100, 30% increased Damage from 150, enemies in your Presence Haunted from 200, 8%
+    increased Skill Speed from 250, Intimidate on kill in your Presence from 350, 10% increased Movement Speed from 450, Critical Hit
+    chance that rises 5% a second up to 40% until you crit from 600, 50% increased Opening Blow Threshold from 800. Only the 60
+    milestone (Reaper's Touch) was counted. The area's Power is taken as 1,000 (LOW: no data says how many monsters an area holds),
+    the same number the Reaper's Touch count uses. With more than 8 s between two kills the streak falls back to its last milestone, worked
+    out from the build's own clear. Culling Strike against Uniques comes at the area's end by this reading: 0. In a boss arena entered
+    fresh nothing counts, as before.
+  sources: ["builder/search/missing11.py (killstreak_on_maps, streak_intimidate, streak_threshold)", "KeywordPopups Killstreak, Haunted, Intimidate, Power, game 27643583", "poe2db Killstreak (read 25 Dec 2026): the same 11 milestones"]
+  test_in_game: "Clear a map with Soul Collector and note the Killstreak on the buff when the last pack dies: is it near 1,000?"
+  status: proposed
