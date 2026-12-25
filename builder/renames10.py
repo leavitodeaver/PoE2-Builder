@@ -26,6 +26,7 @@ from builder import rules10
 TABLE_FILE = Path(__file__).parent / "data" / "renames_1_0.yaml"
 
 
+@lru_cache(maxsize=65536)  # (PERF193: the same few thousand names, 415,000 times in a 40 s piece of a search)
 def _key(name: str) -> str:
     text = " ".join(str(name).split()).casefold()
     if text.endswith(" support"):

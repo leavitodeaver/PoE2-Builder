@@ -299,3 +299,13 @@ def test_the_distances_are_settled_side_by_side_and_the_best_is_settled_here(mon
     assert asked == [("distance", (2.0, 2.0)), ("distance", (4.0, 2.0))]
     src = inspect.getsource(inner.Search.choose_distance)
     assert "if best in ahead else 1" in src and "side_engines.CURRENT is not None" in src
+
+
+def test_pob_is_lean_unless_the_variable_says_otherwise(monkeypatch):
+    """(PERF193) POE2_LEAN_POB: no drawing into a window that isn't there."""
+    for text, on in (("", True), ("1", True), (" On ", True), ("0", False), ("off", False)):
+        monkeypatch.setenv(engine_module.LEAN_POB_VARIABLE, text)
+        assert engine_module.lean_pob() is on
+    monkeypatch.setenv(engine_module.LEAN_POB_VARIABLE, "check")
+    with pytest.raises(PobError, match="POE2_LEAN_POB"):
+        engine_module.lean_pob()

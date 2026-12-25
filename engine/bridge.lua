@@ -19193,3 +19193,67 @@ function bridge.setItemRarity(env)
 	player.output.ItemRarityExclusive = exclusive and 1 or 0
 	player.output.ItemRarityBlocked = blocked and 1 or 0
 end
+
+-- (PERF193) Work PoB does for its window, left out where there is none. BRIDGE_LEAN (POE2_LEAN_POB, builder/pob/engine.py):
+-- - every recalculation is one frame of PoB's program (Modules/Build.lua OnFrame), which ends by drawing the passive tree and every
+--   button into a window that isn't there: ~14% of PoB's processor time in a recorded search (POE2T37733). The tree tab's Draw and
+--   the program's and the build's own DrawControls are left out. What the frame does before them (the recalculation, the sidebar's
+--   stat list with the item warnings this bridge reads, the skill choices) runs as before, and so does another tab's Draw (a build
+--   saved with that tab open): the Skills tab's changes the build (SkillsTab.lua, ReconcileSocketGroupWeaponSets). The tree tab's
+--   writes places of its own controls, and the build only on a key or a mouse click (checked: TreeTab.lua Draw, PassiveTreeView.lua
+--   Draw's writes to build / spec, all inside its input branches; a headless frame has no input events);
+-- - a module PoB loads again and again (Modules/CalcBreakdown.lua on every calculation, Calcs.lua and CalcSections.lua on every new
+--   build) is read and compiled from its file once: each load runs it afresh, as before, and LuaJIT keeps the machine code it made;
+-- - an environment variable (bridge_env) is asked of Windows once per bridge call.
+-- The equality check: POE2_CALCS_PASS=check, whose "late" PoB is lean and the other one not.
+BRIDGE_LEAN = BRIDGE_LEAN or false
+;(function()  -- (a function: the main chunk is at LuaJIT's 200-local limit)
+	local tree, host = common.classes.TreeTab, common.classes.ControlHost
+	local drawTree, drawControls = tree.Draw, host.DrawControls
+	tree.Draw = function(self, ...)
+		if not BRIDGE_LEAN then
+			return drawTree(self, ...)
+		end
+	end
+	host.DrawControls = function(self, ...)  -- (main and the build are plain ControlHosts; the tabs copied the method when they loaded)
+		if not BRIDGE_LEAN then
+			return drawControls(self, ...)
+		end
+	end
+	local load, code = LoadModule, { }
+	function LoadModule(name, ...)
+		if not BRIDGE_LEAN or not name:match("^Modules/") then
+			return load(name, ...)
+		end
+		local file = name:match("%.lua") and name or name .. ".lua"
+		local func = code[file]
+		if not func then
+			local err
+			func, err = loadfile(file)
+			if not func then
+				error("LoadModule() error loading '" .. file .. "': " .. err)
+			end
+			code[file] = func
+		end
+		return func(...)
+	end
+	local readEnv, dispatch, UNSET = bridge_env, bridge_dispatch, { }
+	local kept = nil  -- (this call's answers; nil outside a call)
+	function bridge_env(name)
+		if not kept then
+			return readEnv(name)
+		end
+		local value = kept[name]
+		if value == nil then
+			value = readEnv(name)
+			kept[name] = value == nil and UNSET or value
+		end
+		return value ~= UNSET and value or nil
+	end
+	function bridge_dispatch(method, jsonArgs)
+		kept = BRIDGE_LEAN and { } or nil
+		local ok, answer = dispatch(method, jsonArgs)
+		kept = nil
+		return ok, answer
+	end
+end)()
