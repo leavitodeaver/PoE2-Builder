@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import pickle
 import types
 
 import pytest
@@ -344,6 +345,46 @@ def test_a_side_starts_from_its_own_models_and_the_builds_groups():
     assert search.mods == ["the map's"] and search.groups == ["Both"]  # (the groups are the build's, as they are now)
 
 
+def test_what_the_models_leave_on_the_build_is_a_sides_own():
+    """Build.carried (kills, trigger rates, about 300): a look at the map side began with the boss side's, and settled
+    again to where it had been."""
+    search, build, halves = begin()
+    halves._go(MAP)
+    build.kills, build.recovery_sources, build.capped_flasks = {"a second": 2.0}, {"LifeLeech": 9.0}, {}
+    halves._go(BOSS)
+    build.kills, build.boss_only, build.recovery_sources, build.capped_flasks = {"a second": 0.1}, 1, {"LifeLeech": 1.0}, {"Flask 1": "x"}
+    halves._go(MAP)
+    assert build.kills == {"a second": 2.0} and build.recovery_sources == {"LifeLeech": 9.0} and not hasattr(build, "boss_only")
+    assert build.capped_flasks == {"Flask 1": "x"}  # (the build's own: as it is now)
+    halves._go(BOSS)
+    assert build.kills == {"a second": 0.1} and build.boss_only == 1 and build.recovery_sources == {"LifeLeech": 1.0}
+
+
+def test_the_map_sides_whole_state_goes_to_the_lines_next_task(monkeypatch):
+    from builder.search import play_state
+
+    monkeypatch.setattr(play_state, "read", lambda search: {"press": dict(search.press)})
+    search, build, halves = begin(MAP)
+    search.conditions = types.SimpleNamespace()
+    halves.before_pass()
+    search.mods, search.press = ["the map's"], {"Spark": 0.2}
+    build.kills, build.shares = types.MappingProxyType({"a second": 2.0}), lambda: "this search's"
+    build.call("setConfig", vars={"conditionPressed": 0.5})
+    halves.home()
+    handed = pickle.loads(pickle.dumps(halves.carried()))
+    later, next_build, going = begin(MAP)
+    next_build.kills, next_build.shares = {"a second": 0.1}, lambda: "the next one's"
+    going.resume(handed)
+    going._go(MAP)
+    assert later.mods == ["the map's"] and later.press == {"Spark": 0.2} and next_build.config["conditionPressed"] == 0.5
+    assert next_build.kills == {"a second": 2.0} and next_build.shares() == "the next one's"  # (a hook can't cross)
+    assert (later.resolves, later.settles) == (0, 1)
+    # a task that never looked at the map hands on what it was given
+    third = begin()[2]
+    third.resume(handed)
+    assert third.carried()["map"]["own"] == handed["map"]["own"]
+
+
 def test_the_map_side_leaves_the_floors_alone():
     search, build, halves = begin(MAP)
     held, real = [], search.settle
@@ -463,7 +504,7 @@ def test_small_falls_are_kept_but_add_up(monkeypatch):
 def test_a_lines_next_task_starts_from_the_last_ones_reading():
     search, build, halves = begin()
     halves.start()
-    handed = json.loads(json.dumps(halves.carried()))  # (plain values: it crosses to a worker)
+    handed = pickle.loads(pickle.dumps(halves.carried()))  # (it crosses to a worker)
     assert handed["now"]["clear"] == pytest.approx(4000.0)
     later, next_build, going = begin()
     going.resume(handed)
@@ -490,8 +531,8 @@ def test_the_map_sides_choices_go_to_the_lines_next_task(monkeypatch):
     search.uptime_cache = {"conditionShocked": (0.8, {})}
     halves.home()
     assert search.press == {"Spark": 1.0}
-    handed = json.loads(json.dumps(halves.carried()))
-    later, next_build, going = begin(MAP)
+    handed = json.loads(json.dumps({"map": {k: v for k, v in halves.carried()["map"].items() if k != "own"}}))
+    later, next_build, going = begin(MAP)  # (the choices alone: its whole state is the next test's)
     going.resume(handed)
     going._go(MAP)
     assert later.press == {"Spark": 0.2} and next_build.config["conditionPressed"] == 0.5 and next_build.stat_set == 2

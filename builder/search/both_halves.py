@@ -29,7 +29,9 @@ from __future__ import annotations
 import contextlib
 import math
 import os
+import pickle
 import re
+from types import MappingProxyType
 from typing import Any
 
 from builder import clock
@@ -56,6 +58,11 @@ SHARED_INPUTS = re.compile(r"^(quest.*|configBossFaceBroken|customMods)$")
 BUILD_PARTS = ("totem_main", "unfed_metas")
 BUILD_FIELDS = {"assumptions": ("extra_groups", "stat_sets", "full_set", "infused", "infused_skipped"),
                 "objective": ("main_gem_count", "main_entry", "involvement")}
+# What the models leave on the Build object for their next pass (Build.carried: kills, side rows, trigger rates, about 300
+# of them) is a side's own too, but for these: the 1.0 classes' nodes (master_at_arms.VIRTUAL_FIELDS, added where it's read),
+# the flasks and item skills the button cap switched off, the search's own hooks
+BUILD_CARRIED = ("capped_flasks", "used_item_skills", "box_shares", "box_stats", "_deltas")
+RECOVERY = ("recovery_sources", "recovery_main_hits")  # (Build.OWN_FIELDS: a snapshot keeps them by name)
 # Caches the models keep and a restore leaves alone (Build.CARRY_SKIP, Search.NOT_CARRIED): each side fills its own
 SIDE_CACHES = {"build": ("_stock_fights",),
                "assumptions": ("minion_cache", "monster_short", "monster_rated", "_rest_cert", "_glory_feed_cache", "_breach_walk",
@@ -81,6 +88,40 @@ def side_state(live: dict, own: dict) -> dict:
         if isinstance(own.get(kind), dict) and isinstance(live.get(kind), dict):
             out[kind] = {**own[kind], **{k: live[kind][k] for k in names if k in live[kind]}}
     return out
+
+
+def packed(parts: dict) -> bytes:
+    """A side's parts (Halves._parts) for the line's next task, in another process: what can't cross (a hook on this search)
+    is left out by name, and `unpacked` takes the ones there."""
+    left: list[tuple] = []
+
+    def plain(rows: dict, *at: str) -> dict:
+        out = {}
+        for k, v in rows.items():
+            v = dict(v) if isinstance(v, MappingProxyType) else v
+            try:
+                pickle.dumps(v)
+            except Exception:  # noqa: BLE001 (pickle raises what the value's class raises)
+                left.append((*at, k))
+            else:
+                out[k] = v
+        return out
+
+    state = parts["state"]
+    rest = {kind: plain(rows, "rest", kind) for kind, rows in (state.get("rest") or {}).items()}
+    out = {**parts, "state": {**state, "rest": rest or None}, "carried": plain(parts.get("carried") or {}, "carried")}
+    return pickle.dumps({"parts": out, "left": left})
+
+
+def unpacked(data: bytes, live: dict) -> dict:
+    """packed's parts, with what it left out as the build here (`live`) has it."""
+    held = pickle.loads(data)
+    parts, rest = held["parts"], live["state"].get("rest") or {}
+    for *at, k in held["left"]:
+        here = (live.get("carried") or {}) if at[0] == "carried" else rest.get(at[1]) or {}
+        if k in here:
+            (parts["carried"] if at[0] == "carried" else parts["state"]["rest"][at[1]])[k] = here[k]
+    return parts
 
 
 def map_request(request: Any) -> Any:
@@ -211,7 +252,24 @@ class Halves:
 
     def _parts(self) -> dict:
         return {"config": dict(self.build.call("getConfig")["input"]), "state": self.search._scoring_state(),
-                "calculated": self._calculated()}
+                "calculated": self._calculated(), "carried": self._carried()}
+
+    def _carried(self) -> dict:
+        """What this side's models left on the Build object (Build.carried, and the recovery rates)."""
+        read = getattr(self.build, "carried", None)
+        if not callable(read):  # (a stand-in)
+            return {}
+        return {**read(), **{k: dict(getattr(self.build, k, None) or {}) for k in RECOVERY}}
+
+    def _put_carried(self, own: dict, live: dict) -> None:
+        """This side's own values back on the Build object; the build's (BUILD_CARRIED) as they are now."""
+        from builder.preview.master_at_arms import VIRTUAL_FIELDS
+
+        ours = {*BUILD_CARRIED, *VIRTUAL_FIELDS}
+        values = {**{k: v for k, v in own.items() if k not in ours}, **{k: v for k, v in live.items() if k in ours}}
+        for k in RECOVERY:
+            setattr(self.build, k, dict(values.pop(k, None) or {}))
+        self.build.put_carried(values)
 
     def _calculated(self) -> tuple | None:
         """(the main group's skills, the one PoB calculates, its part, its stat set): each side chooses its own
@@ -264,6 +322,8 @@ class Halves:
             self.enter(here)
         self.enter(side)
         own = self.kept.get(side)
+        if side == MAP and not own and (self.given.get("map") or {}).get("own"):  # (the line's last task's, whole)
+            own = unpacked(self.given["map"]["own"], live)
         carried = (self.given.get("map") or None) if side == MAP and not own else None
         choices = dict(carried["config"]) if carried else self._choices((own or live)["config"], side if own else here)
         if own or carried:
@@ -274,6 +334,8 @@ class Halves:
         moved = {k: v for k, v in choices.items() if base.get(k) != v}
         if moved:
             build.call("setConfig", vars=moved, fields=[], later=True)
+        if own and own.get("carried"):  # (before the scoring state, as Build.restore: its fields then win)
+            self._put_carried(own["carried"], live["carried"])
         search._put_scoring_state(side_state(live["state"], own["state"]) if own else live["state"])
         build.objective.half = None
         if carried:
@@ -408,10 +470,15 @@ class Halves:
         self.given = dict(given) if isinstance(given, dict) else {}
 
     def carried(self) -> dict:
-        """For the line's next task, in its state: the last reading, and the map side's own choices."""
+        """For the line's next task, in its state: the last reading, and the map side's own choices and model values (185 KB on
+        a finished 2b75d, twice the line's own state). With the choices alone that task's first look began again from the boss
+        side's: 16.9 s of processor time, its DPS 1.7% off where the side comes to rest; now 11.2 s, then 7.4 s (POE2T38065)."""
+        on_map = self.given.get("map")
+        if on_map and self.kept.get(MAP):
+            on_map = {**on_map, "own": packed(self.kept[MAP])}
         now = self.now and {**{k: self.now[k] for k in ("dps", "clear", "penalty", "boss_clear", "map_dps", "score")},
                             "estimate": {k: v for k, v in self.now["estimate"].items() if isinstance(v, (bool, int, float, str))}}
-        return {k: v for k, v in (("now", now), ("map", self.given.get("map"))) if v}
+        return {k: v for k, v in (("now", now), ("map", on_map)) if v}
 
     def finish(self) -> None:
         """The task's end: on the boss side, both halves read, so its result ranks on the true pair. (Search.run's last steps can
