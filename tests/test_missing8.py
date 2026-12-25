@@ -527,6 +527,31 @@ def test_a_cores_chill_counts_for_the_chilled_boss():
 
 
 # --- U98: supports that step per 5 Rage ----------------------------------------------------------------------------------
+def test_u98_the_whole_way_from_the_resolve_a_build_whose_rage_swings_is_scored():
+    """(MISSING11, POE2T38710: searchb47/out/et3.json stopped here) Assumptions.rage_fraction as Assumptions.wanted calls it: with the main
+    skill's name."""
+    from builder.search.assumptions import Assumptions
+
+    asked = []
+
+    class Build:
+        ctx = SimpleNamespace(request=SimpleNamespace(forbid_ledger_entries=()))
+        rage_path, rage_regen = ({4: 0.25, 5: 0.25, 14: 0.5}, "swings"), 0.0
+
+        def call(self, method, **kwargs):
+            asked.append(method)
+            return {"found": False, "rage": 9.5}
+
+        def main_group(self):
+            return {"index": 2, "gems": [{"name": "Boneshatter"}, {"name": "Medved's Felling"}, {"name": "Prototype Seventeen", "enabled": False}]}
+
+    it = Assumptions.__new__(Assumptions)
+    it.build = Build()
+    mods, notes = it.rage_fraction("Boneshatter")
+    assert asked == ["rageFloor"]
+    assert (mods, notes) == m8.rage_step_support("Medved's Felling", "Boneshatter", 9.5, {4: 0.25, 5: 0.25, 14: 0.5}) and mods
+
+
 def test_a_support_steps_over_the_rage_path():
     mods, notes = m8.rage_step_support("Prototype Seventeen", "Rapid Shot", 7.5, {3: 0.5, 12: 0.5})
     assert mods == [] and notes == []  # (0 and 2 steps half the time each: 1 on average, as PoB's floor(7.5 / 5))
