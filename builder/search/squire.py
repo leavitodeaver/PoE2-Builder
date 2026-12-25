@@ -353,7 +353,7 @@ def moves_of(build, index: int, his_texts: list[str] = ()) -> list[dict]:
 
 def every_of(types: set[str], cooldown: float, duration: float) -> float:
     """Seconds between a companion's uses of a Warcry (its cooldown) or a Mark (as long as it lasts, or its cooldown where
-    that is longer: A67-635, a Mark's 0.5 s cooldown had him cast nothing else); 0 for another skill."""
+    that is longer: A67-635, at a Mark's 0.5 s cooldown he cast it between all his Attacks, x0.88 there); 0 for another skill."""
     if "Mark" in types:
         return max(cooldown, duration or BONUS_WINDOW)
     return (cooldown or duration or BONUS_WINDOW) if "Warcry" in types else 0.0

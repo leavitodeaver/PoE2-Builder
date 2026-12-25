@@ -390,7 +390,7 @@ def test_his_items_lines_are_path_of_buildings_own():
 
 
 def test_a_mark_is_cast_once_while_it_lasts():
-    """(A67-635: at its 0.5 s cooldown he cast nothing else, 0 DPS)"""
+    """(A67-635: at its 0.5 s cooldown he cast it between all his Attacks: x0.88, AUDIT112's real run)"""
     assert squire.every_of({"Mark"}, 0.5, 8.0) == 8.0 and squire.every_of({"Mark"}, 0.5, 0.0) == squire.BONUS_WINDOW
     assert squire.every_of({"Warcry"}, 8.0, 4.0) == 8.0 and squire.every_of({"Attack", "Melee"}, 4.0, 2.0) == 0.0
     strike = {"name": "Boneshatter", "hit": 100.0, "time": 0.92, "strike": True, "area": True}
