@@ -47,6 +47,7 @@ class FakeBuild:
 
     def set_squire_gear(self, slot, option):
         self.sets.append((slot, option))
+        self.score = self.scores.get(option.raw, 0.0) if option else 0.0
         if option is None:
             self.squire_gear.pop(slot, None)
         else:
@@ -55,7 +56,7 @@ class FakeBuild:
 
 def _gear(build, built):
     g = object.__new__(gear_mod.Gear)
-    g.build, g.lam = build, 0.1
+    g.build, g.lam, g.resolve = build, 0.1, None
     g.ctx = SimpleNamespace(budget=math.inf, bases_by_name={}, gems={}, compiled=None, request=None)
     g.options = lambda slot: []
     # (SQUIRE2, U144: every slot of his gets a round now, tests/test_squire2_gear.py; here his gloves)

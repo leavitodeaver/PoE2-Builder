@@ -173,6 +173,8 @@ def round_(gear, deadline: float) -> bool:
             build.set_squire_gear(slot, option)
             improved = True
     tried = gear.__dict__.setdefault("_squire_tried", {})
+    before, worn, spent = getattr(build, "score", 0.0), dict(build.squire_gear), build.spent()
+    changed = False
     for slot in ROUND_SLOTS:
         if clock.now() > deadline:
             break
@@ -185,10 +187,21 @@ def round_(gear, deadline: float) -> bool:
         now = state_of(gear, slot)
         if tried.get(slot) == now:
             continue
-        improved = one_slot(gear, slot, deadline) or improved
+        bought = one_slot(gear, slot, deadline)
+        changed = changed or bought
+        if bought and slot == WEAPON:  # (his skills at their own pace, his Rage: models that read his weapon; his other
+            gear.settle()  # pieces are judged on what he really does with it)
         if clock.now() <= deadline:  # (cut short: tried again)
             tried[slot] = state_of(gear, slot)
-    return improved
+    if changed:
+        gear.settle()
+        if gear.lam * (build.spent() - spent) > getattr(build, "score", 0.0) - before + GAIN:  # (the what-ifs promised more
+            for slot in SLOTS:  # than the settled build gives: as he was)
+                if build.squire_gear.get(slot) is not worn.get(slot):
+                    build.set_squire_gear(slot, worn.get(slot))
+            gear.settle()
+            return improved
+    return improved or changed
 
 
 def state_of(gear, slot: str) -> tuple:

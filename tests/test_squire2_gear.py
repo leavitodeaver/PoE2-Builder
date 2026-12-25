@@ -132,6 +132,7 @@ class FakeBuild:
 
     def set_squire_gear(self, slot, option):
         self.sets.append((slot, option and option.name))
+        self.score += self.scores.get(option.raw, 0.0) if option else 0.0
         if option is None:
             self.squire_gear.pop(slot, None)
         else:
@@ -140,7 +141,7 @@ class FakeBuild:
 
 def _gear(build, options, rares=None, budget=100.0, squire_owned=(), origin=None, two_hand=("Maul",)):
     g = object.__new__(Gear)
-    g.build, g.lam, g.built = build, 0.1, []
+    g.build, g.lam, g.built, g.resolve = build, 0.1, [], None
     bases = {n: {"name": n, "type": "Two Hand Mace", "tags": {"two_hand_weapon": True}} for n in two_hand}
     g.ctx = SimpleNamespace(budget=budget, ssf=False, level=90, bases_by_name=bases, gems={},
                             compiled=SimpleNamespace(squire_owned=list(squire_owned)), request=SimpleNamespace(origin=origin))
@@ -168,6 +169,19 @@ def test_the_round_buys_his_weapon_first_then_the_rest_after_their_price():
     assert squire_gear.round_(g, math.inf)
     assert build.sets == [("Weapon 1", "Squire's Maul"), ("Helmet", "Cheap Hat")]  # (5 - 0.9 < 4.9 - 0.05; boots cost more)
     assert g._squire_slot is None and "Weapon 2" not in g.built  # (a two-hander leaves no hand for a shield)
+
+
+def test_his_other_pieces_are_judged_after_the_weapon_settles_and_a_worse_whole_is_put_back():
+    build = FakeBuild({"RARE MAUL": 50.0, "CROWN": 5.0})
+    options = {"Helmet": [_option("Crown", "Helmet", 9.0, unique=True)]}
+    g = _gear(build, options, {"Weapon 1": _option("Maul", "Two Hand Mace", 3.0, raw="RARE MAUL", rare=True)})
+    said = []
+    g.settle = lambda: (said.append(sorted(build.squire_gear)), setattr(build, "score", 55.0))
+    assert squire_gear.round_(g, math.inf) and said == [["Weapon 1"], ["Helmet", "Weapon 1"]]
+    worse = FakeBuild({"RARE MAUL": 50.0})
+    g = _gear(worse, {}, {"Weapon 1": _option("Maul", "Two Hand Mace", 3.0, raw="RARE MAUL", rare=True)})
+    g.settle = lambda: setattr(worse, "score", 0.0)  # (settled, it gives nothing for its 3 divine)
+    assert not squire_gear.round_(g, math.inf) and worse.squire_gear == {}
 
 
 def test_a_slot_is_tried_again_only_when_something_changed():
