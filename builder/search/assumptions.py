@@ -2332,6 +2332,10 @@ def bloom_collected(build, skills: list[dict], texts: list[str]) -> tuple[float,
     pickup, reveal, reach_how = remnant_reach(texts, skills, flasks_mod.WILDWOOD, remnant_walk.BASE_PICKUP, build)
     share = collected_share(strategy, 1 / REMNANT_SOURCES[flasks_mod.WILDWOOD][0], moves, roll, speed, pickup, reveal,
                             remnant_life(skills, flasks_mod.WILDWOOD))[0]
+    from builder.search import missing8  # (its section 23: Oath of the Brotherhood)
+
+    share = missing8.with_oath(share, missing8.oath_share(build, texts, remnant_life(skills, flasks_mod.WILDWOOD),
+                                                          spread=remnant_walk.SPAWN_METRES)[0])
     return share, (f"{share:.0%} collected ({'a collection walk' if strategy == 'route' else 'on the fight own moves'}: "
                    f"{moves_how}; {reach_how}; simulated, LOW: R61-1)")
 
@@ -13711,6 +13715,9 @@ class Assumptions:
             hand_notes = hand_notes + flasks.stock_note(build, flasks.Charges.of(build))
             hand_notes = hand_notes + flasks.same_kind_note(build, flasks.Charges.of(build))  # (MECHC89: R87-2 (b))
             hand_notes = hand_notes + flasks.sanguine_10_note(build, flasks.Charges.of(build))  # (MECHC103: A66-3)
+            from builder.search import missing8 as m8_flask  # (MISSING8 22)
+
+            hand_notes = hand_notes + m8_flask.flask_node_notes(flasks._texts(build), flasks.Charges.of(build))
         if any(s.get("skillId") == "SavageFuryActivePlayer" and not s.get("disabled") for s in skills):
             # (MECHC66: models.SAVAGE_FURY's note: the frenzy at its earned share)
             fury_skills = build.call("activeSkills", levelStats=[models.SAVAGE_FURY])["skills"]
@@ -13792,6 +13799,8 @@ class Assumptions:
                                                  parry_eats, parry_stun, refute_stun, parried_payoff, parry_keep)
             hand_mods, hand_notes = hand_mods + aw_mods, hand_notes + aw_notes
         hand_notes = hand_notes + follow_ups.ngamahu_flame(self, main, stats, texts)  # (MECHR64: Ashcaller's Spirits)
+        m8_ash_mods, m8_ash_notes = follow_ups.ngamahu_ash(self, main, stats, texts)  # (MISSING8 25: they Cover him in Ash)
+        hand_mods, hand_notes = hand_mods + m8_ash_mods, hand_notes + m8_ash_notes
         r64_bb_mods, r64_bb_notes = follow_ups.black_powder_blitz(self, texts)  # (MECHR64: Shankgonne's dodge-roll blast)
         hand_mods, hand_notes = hand_mods + r64_bb_mods, hand_notes + r64_bb_notes
         sos_mods, sos_notes = self.spirits_of_solerai(found, main, stats)  # (GEMR16: Spiritfire at the Spirits made)
@@ -18681,6 +18690,15 @@ class Assumptions:
         if m8_more.SIREN_ENTRY not in forbidden and any(m8_more.SIREN_GRANT.match(t.strip()) for t in m8_texts):  # (MISSING8 11)
             m8_mods, m8_notes = m8_more.sirens_scales(m8_texts, m8_more.granted_level(build, m8_more.SIREN))
             mods, notes = mods + m8_mods, notes + m8_notes
+        if m8_more.COINS_ENTRY not in forbidden:  # (MISSING8 24: Shaper of Winter, Sunder the Flesh, Reaper)
+            from builder.search import live_stats as m8_live
+
+            m8_spell = main is not None and "Spell" in set(skill_types_of(build.ctx, main.name))
+            m8_id = next((s.get("skillId") for s in skills if main is not None and s.get("name") == main.name
+                          and s.get("group") == main.group), None)
+            m8_mods, m8_notes = m8_more.coin_lines(
+                m8_texts, m8_live.value(str(m8_id), "SpellCritChance", 0.0) / 100 if m8_spell else 0.0, main.name if m8_spell else None)
+            mods, notes = mods + m8_mods, notes + m8_notes
         m8_coin = [float(m.group(1)) for t in m8_texts if (m := m8_more.DETONATED_LINE.match(t.strip()))]
         if m8_coin and main is not None and m8_more.DETONATED_ENTRY not in forbidden:  # (MISSING8 17: the Leave No Trace coin)
             from builder.preview import infiltrator as m8_trace
@@ -23021,6 +23039,14 @@ class Assumptions:
             out.append(recovery.event_guard(
                 "Savage Hits taken", float(m.group(1)) / 100 * life, chance / every, float(m.group(2)), texts, guard_pool,
                 savage_how + f"; {m.group(1)}% of maximum Life", False, expiry))
+        from builder.search import missing8  # (its section 24: Righteous Bastion, the Knight's notable and the coin)
+
+        if missing8.COINS_ENTRY not in set(build.ctx.request.forbid_ledger_entries) and any(
+                missing8.BLOCK_GUARD.match(t) for t in stripped):
+            size, blocked = missing8.blocked_hits({**stats, **build.call("stats", fields=list(objective.RECOVERY_INPUTS)), "_boss": boss})
+            amount, seconds, how = missing8.block_guard(stripped, size, blocked)
+            out.append(recovery.event_guard("Righteous Bastion (Blocked hits)", amount, blocked, seconds, texts, guard_pool, how,
+                                            False, expiry))
         if m := next((m for t in stripped if (m := recovery.DRINKER_GUARD.match(t) or
                                               r10_models10.DRINKER_GUARD_10.match(t))), None):  # (R10 MODEL10: 1.0 form)
             option = (getattr(build, "equipped", {}) or {}).get("Flask 1")
@@ -24356,8 +24382,11 @@ class Assumptions:
         speed = BASE_RUN * (number(build.call("stats", fields=["MovementSpeedMod"]).get("MovementSpeedMod")) or 1.0)
         rate = self.remnant_supply(skills, skip=tuple(n for n in REMNANT_SOURCES if n not in names), collect=False)[0]
         skip = bool(getattr(getattr(build, "objective", None), TARGET_SKIP, False))
+        from builder.search import missing8  # (its section 23: Oath of the Brotherhood)
+
+        oath, oath_how = missing8.oath_share(build, texts, life, distance=distance)
         key = (round(distance, 2), stationary, round(pickup, 2), round(speed, 2), round(life, 2), tuple(names),
-               round(rate, 4), skip)
+               round(rate, 4), skip, round(oath, 3))
         cached = getattr(self, "_target_walk", None)
         if cached and cached[0] == key:
             build.target_walk_offered = cached[1]["offered"]
@@ -24368,6 +24397,8 @@ class Assumptions:
         if offered and skip:
             share, walk, how = 0.0, 0.0, (f"you leave them (the search's choice on the full score: walking in would "
                                           f"collect them all for {walk:.1%} of the fight; {walk_how})")
+        if oath > 0 and walk <= 0:
+            share, how = missing8.with_oath(share, oath), f"{how}; {oath_how}"
         build.target_walk_offered = offered
         alt = [f"base pickup radius {base:g} m: {target_walk(distance, pickup * base / remnant_walk.BASE_PICKUP, speed, rate, life, stationary)[0]:.0%} collected, "
                f"{target_walk(distance, pickup * base / remnant_walk.BASE_PICKUP, speed, rate, life, stationary)[1]:.1%} walking"
@@ -24423,12 +24454,17 @@ class Assumptions:
         flames, _ = breach_flame_rate(skills, additional_remnant_chance(texts)) if BREACH in present else (0.0, "")
         interval = 1 / flames if flames > 0 else 1 / REMNANT_SOURCES[flasks_mod.WILDWOOD][0]
         args = (moves, roll, speed, pickup, reveal, life)
+        from builder.search import missing8  # (its section 23: Oath of the Brotherhood)
+
+        oath, oath_how = missing8.oath_share(build, texts, life, spread=remnant_walk.SPAWN_METRES)
         key = (round(interval, 2), round(moves, 2), round(roll["metres"], 1), round(speed, 1), round(pickup, 2),
-               round(life), name)
+               round(life), name, round(oath, 3))
         cached = getattr(self, "_breach_walk", None)
         if cached and cached[0] == key:
             return cached[1]
         got = {s: collected_share(s, interval, *args) for s in (*BREACH_STRATEGIES, "none")}
+        if oath > 0:
+            got = {s: (missing8.with_oath(v[0], oath) if s != "none" else v[0], v[1]) for s, v in got.items()}
         strategy, why = "moves", "the fight's own moves (no walking time)"
         if BREACH in present:
             multiplier, _ = remnant_multiplier(texts)
@@ -24447,7 +24483,7 @@ class Assumptions:
         bloom = None
         if wildwood:
             bloom_interval = 1 / REMNANT_SOURCES[flasks_mod.WILDWOOD][0]
-            bloom = collected_share(strategy, bloom_interval, *args)[0]
+            bloom = missing8.with_oath(collected_share(strategy, bloom_interval, *args)[0], oath)
         rows = [f"base pickup radius {base:g} m: {collected_share(strategy, interval, moves, roll, speed, pickup * base / remnant_walk.BASE_PICKUP, reveal, life)[0]:.0%}"
                 for base in remnant_walk.PICKUP_ROWS]
         if strategy == "moves":
@@ -24458,6 +24494,8 @@ class Assumptions:
         rows.append(f"{'a collection walk every %g s' % remnant_walk.ROUTE_EVERY if other == 'route' else 'the moves alone'}: "
                     f"{got[other][0]:.0%} collected, {got[other][1]:.0%} of the fight walking")
         rows.append("never collecting: 0%")
+        if oath > 0:
+            rows.append(f"counted in the shares chosen from: {oath_how}")
         what = "flames" if BREACH in present else "Blooms"
         label = "Into the Breach: flames collected*" if BREACH in present else "Wildwood's Gifts: Blooms collected*"
         if strategy == "route":

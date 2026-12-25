@@ -8914,6 +8914,16 @@ def engulf_blind(stats: dict) -> tuple[float, str] | None:
     return min(number(share), 1.0), f"Engulfed in Darkness ({how}): Blinded while Engulfed"
 
 
+def ash_box(lines: list[str], stats: dict) -> tuple:
+    """(MISSING8 25; an OVERCOUNT) PoB's Covered in Ash box gives 0.5's 20% increased Fire Damage taken; 1.0's debuff raises the
+    Flammability put on him instead, so under 1.0 the box stays off."""
+    got = debuff_uptime("conditionEnemyCoveredInAsh")(lines, stats)
+    if not rules10.on() or not got or not got[0]:
+        return got
+    return 0.0, (f"Covered in Ash ({got[1]}): in 1.0 it is 100% increased Flammability on him, no longer 20% more Fire damage taken; "
+                 "the Flammability of such lines isn't counted")
+
+
 def debuff_uptime(var: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def uptime(lines: list[str], stats: dict) -> tuple[object, str]:
         main_types = stats.get("_main_types") or set()
@@ -17462,7 +17472,7 @@ CONDITIONS: list[Condition] = [
     Condition(HIT_RECENTLY_VAR, "Hit recently (your own hits in other groups; MECH126)", value_fn=_you_hit_recently,
               fields=()),
     Condition("conditionAtCloseRange", "Enemy at close range (a melee main skill)", main_types=("Melee",)),
-    *(Condition(var, label, value_fn=debuff_uptime(var),
+    *(Condition(var, label, value_fn=ash_box if var == "conditionEnemyCoveredInAsh" else debuff_uptime(var),  # (MISSING8 25)
                 fields=("Speed", "HitChance", "CritChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                         *models.IMMOBILISE_FIELDS))  # (MECH85: debuffs on Heavy Stun read heavy_stun_rate)
       for var, label in (("conditionEnemyBlinded", "Blinded"), ("conditionEnemyMaimed", "Maimed"),

@@ -291,3 +291,53 @@
     can't be Evaded isn't counted. Whether players can get Dazzle is UNVERIFIED: no crafting tier, no source on poe2db.
   sources: ["builder/search/missing8.py section 21", "game 27643583 SupportDazzlePlayer"]
   status: proposed
+
+- id: model-missing8-flask-nodes
+  title: "Emergency Cork, The Cup Runneth Over, Eye for Trouble"
+  kind: model
+  model: flask_nodes
+  match: '^(?:\d+(?:\.\d+)?% of Life Flask Recovery applied Instantly when on Low Life|Mana Flask Effects are not removed when Unreserved Mana is Filled if used while on Low Mana|\d+(?:\.\d+)?% increased Flask Charges gained on kill from High Alert Enemies)$'
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (MISSING_LIST U116, UNDERCOUNTS). Life Flask recovery at once while you drink on Low Life; a Mana Flask's effect kept at
+    full Mana for a build that spends down to Low Mana; more charges from kills on High Alert.
+  sources: ["builder/search/missing8.py section 22", "game 27643583 PassiveSkills life_flasks55, life_flasks60, shadow_stealth1"]
+  status: proposed
+
+- id: model-missing8-oath-brotherhood
+  title: "Oath of the Brotherhood: Remnants collected when Stealth breaks"
+  kind: model
+  model: oath_share
+  match: '^Collect all Remnants in your Presence when Stealth breaks$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING8 (MISSING_LIST U115, an UNDERCOUNT). The share of the Remnants still lying in your Presence at a Stealth break, at the
+    build's own Stealth entries, joined to the share it walks over.
+  sources: ["builder/search/missing8.py section 23", "game 27643583 PassiveSkills criticals29"]
+  status: proposed
+
+- id: model-missing8-coins
+  title: "Righteous Bastion, Shaper of Winter, Sunder the Flesh, Reaper (coins)"
+  kind: model
+  model: coin_lines
+  match: '^(?:Gain Guard for \d+(?:\.\d+)? seconds equal to \d+(?:\.\d+)?% of Damage Blocked|Physical Damage from Hits also Contributes to Chill Magnitude|Maximum base Critical Hit Chance for Spells is \d+(?:\.\d+)?%|Consume all Power Charges when you enter Stealth to gain equivalent Reaper''s Touch)$'
+  confidence: MEDIUM
+  notes: >-
+    MISSING8 (MISSING_LIST U117). Guard from Blocked hits (the Knight's notable too), Physical damage in the Chill, and the 15% cap on
+    a main Spell's base Critical Hit Chance (an OVERCOUNT before). Reaper is a row: 0 on a boss.
+  sources: ["builder/search/missing8.py section 24", "game 27643583 Mods AssassinCoin*"]
+  status: proposed
+
+- id: model-missing8-covered-in-ash
+  title: "Covered in Ash (1.0): Flammability on the boss, from Ashcaller's Spirits"
+  kind: model
+  model: ash_cover
+  match: '^$'
+  stats: ["cover_in_ash_on_hit_%"]
+  confidence: LOW
+  notes: >-
+    MISSING8. 1.0's Covered in Ash is 100% increased Flammability magnitude inflicted on the target, not 20% increased Fire Damage
+    taken (PoB's box, 0.5's effect: off under 1.0, an OVERCOUNT). A Spirit of Ngamahu's Ancestral Flame Covers him: one cover of
+    4 s a Spirit.
+  sources: ["builder/search/missing8.py section 25", "game 27643583 KeywordPopups CoverInAsh, BuffDefinitions cover_in_ash"]
+  status: proposed

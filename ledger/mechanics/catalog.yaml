@@ -197,7 +197,7 @@
   name: Intimidated, Unnerved, Maimed, Hindered, Covered in Ash and Frost
   terms: [Intimidate, Intimidated, Unnerve, Unnerved, Maim, Maimed, Hinder, Hindered, Covered in Ash, Covered in Frost]
   category: stun and ailments
-  game: "KeywordPopups: Intimidate 10% increased damage taken and 10% reduced damage dealt (no duration given; live lines say 4 s); Maim 30% Slow and 15% reduced Evasion, 4 s; Hinder 30% Slow, 4 s. Unnerve has no popup and no line in PoB's mods, tree or gems. Covered in Ash / Frost: no popup."
+  game: "KeywordPopups: Intimidate 10% increased damage taken and 10% reduced damage dealt (no duration given; live lines say 4 s); Maim 30% Slow and 15% reduced Evasion, 4 s; Hinder 30% Slow, 4 s. Unnerve has no popup and no line in PoB's mods, tree or gems. Covered in Ash / Frost: no popup in 0.5; 1.0 (27643583) CoverInAsh: 100% increased Flammability magnitude inflicted on the target, 4 s, no Fire damage taken (MISSING8 25)."
   game_source: data/game-26476662/tables/KeywordPopups.json
   pob: config-only
   pob_check: "Configuration boxes. PoB puts Intimidated (DamageTaken INC 10), Unnerved (Spell DamageTaken INC 10; CalcSetup 75-80) and Ash / Frost (Fire / Cold DamageTaken INC 20, CalcPerform 819-826) in the enemy's damage-taken pool, a multiplier apart from your increased damage."

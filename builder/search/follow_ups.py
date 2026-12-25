@@ -240,19 +240,12 @@ def _entry(build, name: str) -> float:
                for e in build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or [] if e.get("name") == name)
 
 
-def ngamahu_flame(assumptions, main, stats: dict, texts: list[str]) -> list[dict]:
-    """Notes; PoB's Ancestral Flame entry cut to the Spirits of Ngamahu the build's Boosted Fire Spell Hits keep up."""
+def ngamahu_held(assumptions, main, stats: dict, texts: list[str]) -> tuple[float, str]:
+    """(Spirits of Ngamahu up on average, how) from the main skill's Ancestrally Boosted Fire Spell Hits."""
     from builder.search import parse8_lines, r10_models10
     from builder.search.context import skill_types_of
 
     build = assumptions.build
-    if not FOLLOW_UPS or not any(
-            g.get("enabled") is not False and g.get("fullDPS")
-            and any(s.get("id") == FLAME_ID for s in g.get("skills") or []) for g in build.groups()):
-        return []
-    entry = _entry(build, FLAME)
-    if entry <= 0:
-        return []
     speed = number(stats.get("Speed"))
     boosted = 1.0
     for share, _how in (r10_models10.boost_support_shares(build, main.name, speed) if main is not None else []):
@@ -262,7 +255,31 @@ def ngamahu_flame(assumptions, main, stats: dict, texts: list[str]) -> list[dict
     if (main is not None and speed > 0 and not main.triggered and callable(getattr(assumptions, "warcry_uses", None))
             and r10_models10.boost_support_skill(skill_types_of(build.ctx, main.name)) and any(models.KAOMS_BLESSING.match(t.strip()) for t in texts)):
         boosted *= 1.0 - min(max(number(assumptions.warcry_uses()[0]), 0.0) / speed, 1.0)
-    held, how = parse8_lines.spirits_held(texts, (1.0 - boosted) * speed)
+    return parse8_lines.spirits_held(texts, (1.0 - boosted) * speed)
+
+
+def ngamahu_ash(assumptions, main, stats: dict, texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) (MISSING8 25): the Spirits' Ancestral Flame Covers the boss in Ash, whether or not its damage is counted."""
+    from builder.search import missing8, parse8_lines
+
+    build = assumptions.build
+    if not FOLLOW_UPS or missing8.ASH_ENTRY in set(build.ctx.request.forbid_ledger_entries) or not any(
+            g.get("enabled") is not False and any(s.get("id") == FLAME_ID for s in g.get("skills") or []) for g in build.groups()):
+        return [], []
+    return missing8.ash_cover(*ngamahu_held(assumptions, main, stats, texts), parse8_lines.NGAMAHU_SPIRIT_SECONDS)
+
+
+def ngamahu_flame(assumptions, main, stats: dict, texts: list[str]) -> list[dict]:
+    """Notes; PoB's Ancestral Flame entry cut to the Spirits of Ngamahu the build's Boosted Fire Spell Hits keep up."""
+    build = assumptions.build
+    if not FOLLOW_UPS or not any(
+            g.get("enabled") is not False and g.get("fullDPS")
+            and any(s.get("id") == FLAME_ID for s in g.get("skills") or []) for g in build.groups()):
+        return []
+    entry = _entry(build, FLAME)
+    if entry <= 0:
+        return []
+    held, how = ngamahu_held(assumptions, main, stats, texts)
     kept = min(held, 1.0)
     if kept < 1.0:
         assumptions.cut_entries({FLAME: entry * (1 - kept)}, side=True)

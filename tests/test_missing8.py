@@ -489,3 +489,118 @@ def test_the_dazed_box_reads_dazzle():
     after = conditions._dazed(line, {**stats, "_dazzle": 4.0})
     if before[0]:  # (the line's wording is the box's own to read)
         assert "Dazzle" in after[1] and "Dazzle" not in before[1]
+
+
+# --- U116: three flask nodes -----------------------------------------------------------------------------------------------
+class _FlaskBuild:
+    ctx = None
+    equipped: dict = {}
+
+    def __init__(self, unreserved=1000.0, alert=0.0):
+        self.unreserved, self.stealth_entries = unreserved, {"alert": alert}
+
+    def call(self, name, **_):
+        assert name == "stats"
+        return {"Life": 1000.0, "LifeUnreserved": self.unreserved, "Mana": 500.0, "ManaUnreserved": 500.0}
+
+
+CORK = "40% of Life Flask Recovery applied Instantly when on Low Life"
+CUP = "Mana Flask Effects are not removed when Unreserved Mana is Filled if used while on Low Mana"
+EYE = "30% increased Flask Charges gained on kill from High Alert Enemies"
+
+
+def test_emergency_cork_counts_only_on_low_life():
+    from builder.search import flasks
+
+    healthy = m8.flask_nodes(_FlaskBuild(), flasks.Charges(), [CORK])
+    assert flasks.instant_share(healthy, "Life") == 0
+    low = m8.flask_nodes(_FlaskBuild(unreserved=300.0), flasks.Charges(), [CORK])
+    assert flasks.instant_share(low, "Life") == pytest.approx(0.4) and flasks.instant_share(low, "Mana") == 0
+    assert flasks.instant_share(low, "Life", "70% of Recovery applied Instantly") == 1.0
+    spent = m8.flask_nodes(_FlaskBuild(), flasks.Charges(life_cost=50.0, life_regen=20.0), [CORK])
+    assert flasks.instant_share(spent, "Life") == pytest.approx(0.4)
+    assert "0" == m8.flask_node_notes([CORK], healthy)[0]["value"] and m8.flask_node_notes([], low) == []
+
+
+def test_the_cup_keeps_the_mana_flask_effect():
+    from builder.search import flasks
+
+    info = {"kind": "Flask", "manaTotal": 300.0, "duration": 5.0}
+    plain = flasks.Charges(mana_cost=30.0, mana_regen=20.0)
+    assert flasks.full_pool_cap(info, plain, "Mana") is not None
+    kept = m8.flask_nodes(_FlaskBuild(), plain, [CUP])
+    assert kept.mana_kept_low and flasks.full_pool_cap(info, kept, "Mana") is None
+    assert not m8.flask_nodes(_FlaskBuild(), flasks.Charges(mana_cost=10.0, mana_regen=20.0), [CUP]).mana_kept_low
+
+
+def test_eye_for_trouble_raises_the_charges_from_kills():
+    from builder.search import flasks
+
+    info = {"kind": "Flask"}
+    base = flasks.Charges(add_kills=0.1)
+    more = m8.flask_nodes(_FlaskBuild(alert=0.5), base, [EYE])
+    assert more.alert_kill_inc == pytest.approx(15.0)
+    before, after = (flasks.charges_per_second(info, g, "Life") for g in (base, more))
+    assert before > 0 and after == pytest.approx(before * 1.15)
+    assert m8.flask_nodes(_FlaskBuild(alert=0.5), flasks.Charges(), [EYE]).alert_kill_inc == 0  # (a lone boss gives no kills)
+
+
+# --- U115: Oath of the Brotherhood -----------------------------------------------------------------------------------------
+def test_a_stealth_break_collects_the_remnants_in_presence():
+    line = ["Collect all Remnants in your Presence when Stealth breaks"]
+    build = SimpleNamespace(stealth_entries={"rate": 0.05}, call=lambda name, **_: {"PresenceRadius": 60.0})
+    assert m8.oath_share(build, line, 10.0, distance=3.0)[0] == pytest.approx(0.5)  # (a break every 20 s, 10 s Remnants)
+    assert m8.oath_share(build, line, 10.0, distance=7.0)[0] == 0  # (outside your Presence)
+    assert m8.oath_share(build, line, 40.0, spread=12.0)[0] == pytest.approx(0.25)
+    assert m8.oath_share(build, [], 10.0) == (0.0, "")
+    build.stealth_entries = None
+    assert m8.oath_share(build, line, 10.0, distance=3.0)[0] == 0
+    assert m8.with_oath(0.5, 0.5) == pytest.approx(0.75) and m8.with_oath(0.4, 0.0) == pytest.approx(0.4)
+
+
+# --- U117: three coins -----------------------------------------------------------------------------------------------------
+def test_blocked_hits_grant_guard():
+    amount, seconds, how = m8.block_guard(["Gain Guard for 4 seconds equal to 25% of Damage Blocked"], 2000.0, 0.3)
+    assert amount == pytest.approx(500.0) and seconds == 4 and "0.300" in how
+    assert m8.block_guard(["Gain Guard for 4 seconds equal to 25% of Damage Blocked",
+                           "Gain Guard for 4 seconds equal to 12% of Damage Blocked"], 1000.0, 0.3)[0] == pytest.approx(370.0)
+    assert m8.block_guard([], 2000.0, 0.3) is None
+
+
+def test_the_coins_chill_and_cap():
+    mods, _ = m8.coin_lines(["Physical Damage from Hits also Contributes to Chill Magnitude"], 0.0, None)
+    assert [x["name"] for x in mods] == ["PhysicalCanChill"]
+    crit = ["+3.5% to Spell Critical Hit Chance", "Maximum base Critical Hit Chance for Spells is 15%"]
+    mods, notes = m8.coin_lines(crit, 13.0, "Comet")
+    assert mods[0]["name"] == "CritChance" and mods[0]["value"] == pytest.approx(-1.5) and "-1.50%" == notes[0]["value"]
+    assert m8.coin_lines(crit, 9.0, "Spark")[0] == [] and m8.coin_lines(crit, 0.0, "Spark")[0] == []
+    assert m8.coin_lines(crit, 0.0, None) == ([], []) and m8.coin_lines([], 13.0, "Comet") == ([], [])
+    mods, notes = m8.coin_lines(["Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch"], 0.0, None)
+    assert mods == [] and notes[0]["value"] == "0"
+
+
+def test_a_spells_base_crit_is_read_from_the_game():
+    from builder.search import live_stats
+
+    assert live_stats.value("SparkPlayer", "SpellCritChance", 0.0) > 0
+    assert live_stats.value("NoSuchSkill", "SpellCritChance", 0.0) == 0
+
+
+# --- Covered in Ash under 1.0 ----------------------------------------------------------------------------------------------
+def test_spirits_cover_the_boss_in_ash():
+    mods, notes = m8.ash_cover(1.5, "x", 12.0)
+    assert mods[0]["name"] == "SelfIgniteChance" and mods[0]["value"] == pytest.approx(50.0) and mods[0]["enemy"]
+    assert "100%" in notes[0]["basis"]
+    assert m8.ash_cover(4.0, "x", 12.0)[0][0]["value"] == pytest.approx(100.0) and m8.ash_cover(0.0, "x", 12.0) == ([], [])
+
+
+def test_covered_in_ash_is_no_fire_damage_taken_in_1_0(monkeypatch):
+    from builder import rules10
+    from builder.search import conditions
+
+    monkeypatch.setattr(conditions, "debuff_uptime", lambda var: lambda lines, stats: (True, "a line", 0.6))
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert conditions.ash_box([], {})[0] is True
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    value, how = conditions.ash_box([], {})[:2]
+    assert value == 0 and "Flammability" in how

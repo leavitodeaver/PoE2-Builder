@@ -1086,3 +1086,205 @@ def daze_left(made: float, eaten: float, duration: float) -> float:
         return 0.0
     on = min(1 / eaten, duration)
     return on / (on + models.CONSUME_IMMUNE + 1 / made)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 22. Three flask nodes (U116; UNDERCOUNTS; PassiveSkills of 27643583). Read by flasks.Charges.of, so every flask reader has them.
+# - Emergency Cork (life_flasks55): "40% of Life Flask Recovery applied Instantly when on Low Life"
+#   (life_flask_recovery_amount_%_to_recover_instantly_while_on_low_life 40): joins flasks.instant_share while you are on Low Life
+#   when you drink: all fight by reservation or a line (lowlife.all_fight), or because your Life costs outrun your regeneration
+#   (poba4.mana_falls_low's rule, for Life). Otherwise 0: the tool keeps you healthy, and the boss's hits taking you to Low Life
+#   aren't read. Its "Remove Bleeding ..." is read already (boss_hits.REMOVE_BLEED_ON_FLASK). Its "Remove Corrupted Blood ..." stays
+#   0: boss_hits.corrupted_blood_loss_10 counts what is inflicted a second, and a drink only takes off what is held just then, at
+#   most one dose (an UNDERCOUNT against Atziri).
+# - The Cup Runneth Over (life_flasks60): "Mana Flask Effects are not removed when Unreserved Mana is Filled if used while on Low
+#   Mana" (mana_flask_effects_not_removed_at_full_mana_if_used_while_on_low_mana): flasks.full_pool_cap is lifted for a build whose
+#   Mana falls to Low Mana (the same rule as its "more Recovery if used while on Low Mana" reader). Its uses stay held to the dips
+#   below full. Its other line is r10_models10.MANA_LOW_CHARGES.
+# - Eye for Trouble (shadow_stealth1): "30% increased Flask Charges gained on kill from High Alert Enemies": on the charges of the
+#   adds killed, for the share of the fight your Stealth keeps them on High Alert (stealth.high_alert_share, a round behind). Its
+#   other line is stealth.STEALTH_SIDE_LINES'.
+LOW_LIFE_INSTANT = re.compile(r"^(\d+(?:\.\d+)?)% of Life Flask Recovery applied Instantly when on Low Life$", re.I)
+MANA_KEPT_LOW = re.compile(r"^Mana Flask Effects are not removed when Unreserved Mana is Filled if used while on Low Mana$", re.I)
+ALERT_CHARGES = re.compile(r"^(\d+(?:\.\d+)?)% increased Flask Charges gained on kill from High Alert Enemies$", re.I)
+FLASK_NODES_ENTRY = "model-missing8-flask-nodes"
+
+
+def flask_nodes(build: Any, gain: Any, texts: Iterable[str]) -> Any:
+    """flasks.Charges `gain` with the three nodes' lines (the note above): low_life_instant, mana_kept_low, alert_kill_inc."""
+    from dataclasses import replace
+
+    from builder.search import lowlife, poba4
+
+    texts = [str(t).strip() for t in texts]
+    instant = sum(float(m.group(1)) for t in texts if (m := LOW_LIFE_INSTANT.match(t)))
+    kept = any(MANA_KEPT_LOW.match(t) for t in texts)
+    alert = sum(float(m.group(1)) for t in texts if (m := ALERT_CHARGES.match(t)))
+    if not (instant or kept or alert):
+        return gain
+    request = getattr(getattr(build, "ctx", None), "request", None)
+    if FLASK_NODES_ENTRY in set(getattr(request, "forbid_ledger_entries", None) or ()):
+        return gain
+    if instant > 0 and (poba4.mana_falls_low(gain.life_cost, gain.life_regen)
+                        or lowlife.all_fight(texts, build.call("stats", fields=list(lowlife.FIELDS)))["Life"][0]):
+        gain = replace(gain, low_life_instant=instant)
+    if kept and poba4.mana_falls_low(gain.mana_cost, gain.mana_regen):
+        gain = replace(gain, mana_kept_low=True)
+    if alert > 0 and gain.add_kills > 0:
+        share = min(max(number((getattr(build, "stealth_entries", None) or {}).get("alert")), 0.0), 1.0)
+        gain = replace(gain, alert_kill_inc=alert * share)
+    return gain
+
+
+def flask_node_notes(texts: Iterable[str], gain: Any) -> list[dict]:
+    """The three nodes' rows."""
+    texts = [str(t).strip() for t in texts]
+    rows = []
+
+    def row(label: str, value: str, basis: str) -> None:
+        rows.append({"label": label, "value": value, "entry": FLASK_NODES_ENTRY, "confidence": "MEDIUM", "basis": basis, "play": ""})
+
+    if instant := sum(float(m.group(1)) for t in texts if (m := LOW_LIFE_INSTANT.match(t))):
+        on = gain.low_life_instant > 0
+        row("Life Flask recovery at once on Low Life*", f"{instant:g}% at once" if on else "0",
+            "you drink on Low Life: your Life is reserved or spent down to it" if on else
+            f"you aren't on Low Life when you drink; on Low Life {instant:g}% would come at once (the boss's hits taking you there "
+            "aren't counted)")
+    if any(MANA_KEPT_LOW.match(t) for t in texts):
+        row("Mana Flask effect kept at full Mana*", "kept" if gain.mana_kept_low else "0",
+            "your Mana costs outrun your regeneration, so you drink on Low Mana" if gain.mana_kept_low else
+            "your Mana never falls to Low Mana, so the effect still ends at full Mana")
+    if alert := sum(float(m.group(1)) for t in texts if (m := ALERT_CHARGES.match(t))):
+        row("Flask Charges from High Alert kills*", f"{gain.alert_kill_inc:.1f}% increased on kills",
+            f"{alert:g}% for the share of the fight your Stealth keeps enemies on High Alert; only kills give charges, so 0 with no adds")
+    return rows
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 23. Oath of the Brotherhood (U115; an UNDERCOUNT; PassiveSkills criticals29, collect_all_remnants_in_presence_when_losing_stealth):
+# "Collect all Remnants in your Presence when Stealth breaks". Every Stealth entry ends in a break (your Ambush, a hit or being
+# seen), so the breaks come at the build's own entries (stealth's build.stealth_entries, a round behind). A Remnant that lasts D s
+# is still there at the next break for min(1, breaks a second x D) of them (even breaks), if it lies in your Presence: those at the
+# boss when he stands inside it, those that land around you (Into the Breach, Wildwood's Gifts) by area. It joins the shares you
+# walk over; no walking is saved in the figures (a labelled part of the play note).
+OATH = re.compile(r"^Collect all Remnants in your Presence when Stealth breaks$", re.I)
+
+
+def oath_share(build: Any, texts: Iterable[str], life: float, spread: float = 0.0, distance: float = 0.0) -> tuple[float, str]:
+    """(share of the Remnants Oath of the Brotherhood collects, how): each lasts `life` s, lying anywhere within `spread` m of
+    you, or `distance` m away (without a spread)."""
+    if not any(OATH.match(str(t).strip()) for t in texts):
+        return 0.0, ""
+    rate = max(number((getattr(build, "stealth_entries", None) or {}).get("rate")), 0.0)
+    presence = number(build.call("stats", fields=["PresenceRadius"]).get("PresenceRadius")) / 10
+    inside = min(1.0, (presence / spread) ** 2) if spread > 0 else float(distance <= presence)
+    share = min(1.0, rate * max(life, 0.0)) * inside
+    return share, (f"Oath of the Brotherhood: {rate:.3f} Stealth breaks a second over {life:g} s Remnants, {inside:.0%} of them in your "
+                   f"{presence:.1f} m Presence: {share:.0%}")
+
+
+def with_oath(share: float, oath: float) -> float:
+    """`share` collected by walking joined with Oath's, as independent."""
+    return 1 - (1 - min(max(share, 0.0), 1.0)) * (1 - min(max(oath, 0.0), 1.0))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 24. Prospero's Coins, three suffixes (U117; Mods of 27643583):
+# - Righteous Bastion (gain_guard_equal_to_%_of_damage_blocked_on_block 10-12; the Knight's notable of the same name has 25): "Gain
+#   Guard for 4 seconds equal to N% of Damage Blocked" (an UNDERCOUNT: nothing read either). recovery.event_guard's row, at the
+#   boss's hits the build Blocks and one blocked hit's size after your mitigation, as the "damage Blocked Recouped as Mana" reader
+#   has both (the lower reading of "Damage Blocked").
+# - Shaper of Winter (physical_damage_can_chill): "Physical Damage from Hits also Contributes to Chill Magnitude" (an UNDERCOUNT:
+#   PoB reads "All Damage from Hits Contributes ..." only; ModParser's flags for one type sit under Chilling Conflux and Glorious
+#   Madness). Its own flag for the type, PhysicalCanChill, unconditional.
+# - Sunder the Flesh: "+N% to Spell Critical Hit Chance" (PoB reads it) and "Maximum base Critical Hit Chance for Spells is 15%"
+#   (base_spell_critical_strike_chance_cap_is_15%; an OVERCOUNT: nothing read the cap). The main Spell's own base (SpellCritChance
+#   of its stat set) with every "+N% to (Spell) Critical Hit Chance" line stops at 15%. Side skills' aren't capped here.
+# Left: Reaper ("Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch"): Reaper's Touch does nothing
+# against a Unique (KeywordPopups ReapersTouch: spent on Normal and Magic targets), but the Power Charges it spends still count as
+# held (an OVERCOUNT for a loaded build that has the coin and lives on them; its row says so).
+BLOCK_GUARD = re.compile(r"^Gain Guard for (\d+(?:\.\d+)?) seconds equal to (\d+(?:\.\d+)?)% of Damage Blocked$", re.I)
+PHYSICAL_CHILLS = re.compile(r"^Physical Damage from Hits also Contributes to Chill Magnitude$", re.I)
+SPELL_CRIT_CAP = re.compile(r"^Maximum base Critical Hit Chance for Spells is (\d+(?:\.\d+)?)%$", re.I)
+SPELL_CRIT_ADDED = re.compile(r"^\+(\d+(?:\.\d+)?)% to (?:Spell )?Critical Hit Chance$", re.I)
+REAPER_COIN = re.compile(r"^Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch$", re.I)
+COINS_ENTRY = "model-missing8-coins"
+
+
+def blocked_hits(hit: dict) -> tuple[float, float]:
+    """(one blocked boss hit's damage after your mitigation, blocked hits a second), as Assumptions.hit_rates reads both."""
+    from builder.search import boss_hits, objective
+
+    _, _, deflect = objective.boss_taken(hit)
+    weights = boss_hits.taken_weights(hit)
+    size = sum(max(number(hit.get(f"{t}TakenHit")), 0.0) * weights[t] for t in objective.RECOVERY_DAMAGE_TYPES) * deflect
+    return size, boss_hits.block_share(hit) / objective.benefit_every(hit)
+
+
+def block_guard(texts: Iterable[str], size: float, rate: float) -> tuple[float, float, str] | None:
+    """(Guard a blocked hit grants, its seconds, how) of the BLOCK_GUARD lines; None without one."""
+    found = [m for t in texts if (m := BLOCK_GUARD.match(str(t).strip()))]
+    if not found:
+        return None
+    percent = sum(float(m.group(2)) for m in found)
+    return percent / 100 * max(size, 0.0), max(float(m.group(1)) for m in found), (
+        f"{percent:g}% of the {size:,.0f} damage a blocked hit holds (after your mitigation: the lower reading), {rate:.3f} of the "
+        "boss's hits Blocked a second")
+
+
+def coin_lines(texts: Iterable[str], base: float, spell: str | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of Shaper of Winter, Sunder the Flesh's cap and Reaper. `spell`: the main skill where it is a Spell, `base` its
+    own base Critical Hit Chance in % (0: not read)."""
+    from builder.search import models
+
+    texts, mods, notes = [str(t).strip() for t in texts], [], []
+
+    def row(label: str, value: str, basis: str, confidence: str = "MEDIUM") -> None:
+        notes.append({"label": label, "value": value, "entry": COINS_ENTRY, "confidence": confidence, "basis": basis, "play": ""})
+
+    if any(PHYSICAL_CHILLS.match(t) for t in texts):
+        mods.append(models.raw_mod("PhysicalCanChill", "FLAG", 1, tag="ShaperOfWinterCoin"))
+        row("Physical damage Chills too*", "counted", "your hits' Physical damage adds to the Chill they inflict")
+    caps = [float(m.group(1)) for t in texts if (m := SPELL_CRIT_CAP.match(t))]
+    if caps and spell:
+        added = sum(float(m.group(1)) for t in texts if (m := SPELL_CRIT_ADDED.match(t)))
+        over = max(base + added - min(caps), 0.0) if base > 0 else 0.0
+        if over > 0:
+            mods.append(models.raw_mod("CritChance", "BASE", -over, spell, tag="SpellCritCap"))
+        row("Spells' base Critical Hit Chance is capped*", f"-{over:.2f}%" if over > 0 else "0",
+            f"{spell}'s own {base:g}% and your +{added:g}% against the cap of {min(caps):g}%" if base > 0 else
+            f"{spell}'s own base wasn't read, so no cap was applied")
+    if any(REAPER_COIN.match(t) for t in texts):
+        row("Reaper coin*", "0", "Reaper's Touch does nothing against a boss (it is spent on Normal and Magic targets). The coin spends "
+            "your Power Charges each time you enter Stealth, and they still count as held here: too high if you rely on them", "LOW")
+    return mods, notes
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 25. Covered in Ash under 1.0 (found reading U118's Spirit of Ngamahu; an OVERCOUNT and an UNDERCOUNT). KeywordPopups CoverInAsh:
+# "a debuff which causes 100% increased Flammability magnitude inflicted on the target. Unless otherwise stated, this debuff lasts
+# for 4 seconds"; second source: BuffDefinitions cover_in_ash, whose one stat is flammability_magnitude_+%_inflicted_on_self
+# (Covered in Frost's still holds cold_damage_taken_+%). PoB's box gives 20% increased Fire Damage taken (0.5's effect;
+# CalcPerform 819-821), so under 1.0 the box stays off (conditions.ash_box). Its lines ("Cover Enemies in Ash when they Hit you",
+# CoverInAshWhenHitUnique__1) are on no unique of PoB's 1.0 lists (checked: Uniques/*.lua of the overlay and vendored; the
+# item's trade listing UNVERIFIED), so their Flammability isn't read (an UNDERCOUNT, said in the box's row).
+# Ashcaller's Spirits do cover him (SpiritOfNgamahuSpell cover_in_ash_on_hit_% 100): how often a Spirit casts is in no data, so the
+# lower reading is one cover of 4 s a Spirit (12 s each); the row has a Spirit that keeps him covered. PoB scales his Flammability
+# by the enemy's SelfIgniteChance (CalcOffence 5619-5621).
+ASH_SECONDS, ASH_FLAMMABILITY = 4.0, 100.0
+ASH_ENTRY = "model-missing8-covered-in-ash"
+
+
+def ash_cover(spirits: float, how: str, spirit_seconds: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for `spirits` Spirits of Ngamahu up on average, each lasting `spirit_seconds`."""
+    from builder.search import models
+
+    if spirits <= 0 or spirit_seconds <= 0:
+        return [], []
+    share = min(1.0, spirits * ASH_SECONDS / spirit_seconds)
+    return [models.raw_mod("SelfIgniteChance", "INC", ASH_FLAMMABILITY * share, tag="CoveredInAsh", enemy=True)], [{
+        "label": "Spirits of Ngamahu Cover the boss in Ash*", "value": f"+{ASH_FLAMMABILITY * share:.0f}% Flammability on him",
+        "entry": ASH_ENTRY, "confidence": "LOW",
+        "basis": (f"{ASH_FLAMMABILITY:g}% increased Flammability magnitude for {ASH_SECONDS:g} s from each Spirit, {share:.0%} of the fight ({how}). "
+                  f"If a Spirit keeps casting on him: {min(1.0, spirits):.0%} (how often one casts is in no data)"),
+        "play": "Hit the boss with Ancestrally Boosted Fire Spells: each makes a Spirit that Covers him in Ash"}]

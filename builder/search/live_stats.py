@@ -60,14 +60,14 @@ def _constants(folder: str, stat_set: str) -> dict[str, float] | None:
 
 @cache
 def _series(folder: str, stat_set: str, stat: str) -> dict[int, float]:
-    """{gem level: value} of a stat set's per-level stat, or of its BaseMultiplier column."""
+    """{gem level: value} of a stat set's per-level stat, or of its BaseMultiplier / SpellCritChance column."""
     row = _sets(folder).get(stat_set)
     if row is None:
         return {}
     ids, out = _stat_ids(folder), {}
     for r in support10_data._levels(folder).get(row["_index"], []):
-        if stat == "BaseMultiplier":
-            out[int(r["GemLevel"])] = float(r.get("BaseMultiplier") or 0)
+        if stat in ("BaseMultiplier", "SpellCritChance"):
+            out[int(r["GemLevel"])] = float(r.get(stat) or 0)
             continue
         for key, vals in (("AdditionalStats", "AdditionalStatsValues"), ("FloatStats", "BaseResolvedValues")):
             for s, v in zip(r.get(key) or [], r.get(vals) or []):
