@@ -1053,6 +1053,14 @@ def spirit_mods(name: str, more: float, tag: str = SPIRITS_ENTRY) -> list[dict]:
                            keywords=["Ignite", "Bleed", "Poison"])]
 
 
+def spirits_held(mods: list[dict] | None, name: str, group: int | None = None) -> float:
+    """What spirit_mods' own line in `mods` (the last pass's) multiplies `name`'s Hits by: for a reader of a part the spirits don't repeat.
+    (TRAIN194A) Gladiator's Prowess "send[s] out Sand Disks on use", and an Echo "is part of the same Skill use" (KeywordPopups Echo): one use,
+    one set of disks, as added_hits counts them for the Decay. Its Blood explosions come "on Hit", and an Echo's Hits are yours: doubled."""
+    return math.prod(1 + float(m.get("value") or 0.0) / 100 for m in mods or () if m.get("tag") == SPIRITS_ENTRY and m.get("name") == "Damage"
+                     and m.get("type") == "MORE" and m.get("skill") == name and m.get("group") in (None, group))
+
+
 def spirits_for(name: str, sources: list[tuple[str, float, float]], already: float = 0.0
                 ) -> tuple[float, float, dict | None]:
     """(Damage more %, share of the uses newly boosted, the note) at the sources' own shares less what `already` boosts. The more is worked
