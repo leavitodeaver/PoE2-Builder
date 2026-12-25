@@ -394,6 +394,9 @@ def test_cov41_item_lines_translate_to_lines_pob_parses():
 # Stats two active ledger entries may both claim (overlapping skills), each pair reviewed: two different readers of one
 # stat, not one reader written twice. Add a pair here only with its reason.
 TWO_READERS = {
+    ("active_skill_requires_X_endurance_charges", "model-stats-charge-requirements", "model-missing6-warrior-totems"):
+        "two readers: usage.py lets the gem in only with a source of the Charge, and missing6.warrior_totems turns the Charges "
+        "a second into the Ancestral Warrior Totems kept up",
     # (TRAIN 170: the three lanes-met pairs with two code readers of different effects; read-only audit at f6501b7b)
     ("base_skill_detonation_time", "model-gem76-gas-grenade-cloud-fuse", "model-mech143-grenade-fuse"):
         "two readers of one fuse on different sets: MECH143 cuts Gas Grenade's Impact set (models.grenade fuse), GEM76's "

@@ -20275,6 +20275,9 @@ class Conditions:
                 from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 998, Rampage 4 Rage/s)
                 rage_spend[n] = (RAGE_PER_USE[n] * each if n in RAGE_PER_USE
                                  else r10_mechc2.rage_per_second(n, RAGE_PER_SECOND) * min(1.0, each))
+        from builder.search import missing6  # (MISSING6: Ancestral Warrior Totem takes 3 Endurance Charges a totem, not one a use)
+        if missing6.WARRIOR in (consumers.get("Endurance") or {}):
+            consumers["Endurance"][missing6.WARRIOR] = missing6.warrior_asks(self.build, number(consumers["Endurance"][missing6.WARRIOR]))
         rage_spend_bear = {n for n in rage_spend if "Bear" in set(gem_types.get(n) or ()) or (  # (PARSE17: models.
             n in main_gems and n.startswith("Rageforged") and "Bear" in set(main_types or ()))}  # bear_form_endurance_gains)
         if any(n in RAGEFORGED_SIDE for n in rage_spend):  # (MECHC61: RAGEFORGED_SIDE's note)

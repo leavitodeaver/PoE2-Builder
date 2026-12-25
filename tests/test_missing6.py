@@ -432,6 +432,21 @@ def test_on_a_map_an_explosion_takes_at_most_the_life_of_those_beside_it():
     assert m6.blood_on_deaths({**MAP, "entries": {}}, 0, True, True, 1.0, 0.5)["casts"] == 0  # (not in the Full DPS)
 
 
+def test_the_explosions_ignite_burns_once_a_pack_on_what_it_leaves():
+    """(TRAIN193A E, real PoB: PoB's whole Ignite, 43,178, all the time.)"""
+    near = 7 * (2.6 / 4) ** 2
+    got = m6.blood_on_deaths(MAP, 0, True, True, 1.0, 0.5)  # (a Rare keeps 40% of its Life, a Normal one nothing)
+    assert got["burns"] == pytest.approx(near / 8 * 0.1 * 0.4 / 5.0) and got["burns"] < 0.01
+    assert m6.blood_on_deaths({**MAP, "entries": {"Blood Explosion": 6e9}}, 0, True, True, 1.0, 0.5)["burns"] == 0.0
+    tough = {**MAP, "lives": {"Normal": 20e3, "Rare": 500e3}}  # (the Rare outlives the explosion: something is left to burn)
+    note = next(n for n in bloodhound(tough, "Bloodhound's Mark")[1] if m6.AILMENT_USES in n)
+    assert 0 < note[m6.AILMENT_USES][models.BLOOD_EXPLOSION] < 0.02
+    note = next(n for n in bloodhound(MAP, "Bloodhound's Mark")[1] if m6.AILMENT_USES in n)
+    assert note[m6.AILMENT_USES][models.BLOOD_EXPLOSION] == 0  # (every monster it reaches dies: nothing burns)
+    assert not [n for n in bloodhound(ADDS, "Bloodhound's Mark")[1] if m6.AILMENT_USES in n]  # (a rate there: its own scale serves)
+    assert len([n for n in bloodhound(MAP, "Sniper's Mark", "Bloodhound's Mark")[1] if m6.AILMENT_USES in n]) == 1
+
+
 def bloodhound(field, *names, **stats):
     skills = [models.Skill("Spear Stab", group=1, attack=True, melee=True)]
     skills += [models.Skill(n, group=2 + i, cast_time=0.5, cooldown=0.5) for i, n in enumerate(names)]
@@ -573,8 +588,14 @@ def test_dominates_numbers_are_the_exports(export, game):
 
 def test_a_raised_monster_deals_half_an_allys_hit_and_a_quarter_more(monkeypatch):
     monkeypatch.setattr(packs, "_table", lambda path, name: (1000.0,) * 100)
-    assert m6.dominated_dps(82, 0) == pytest.approx(625 / packs.MONSTER_HIT_EVERY)
-    assert m6.dominated_dps(82, 6250) == pytest.approx(312.5 / packs.MONSTER_HIT_EVERY)
+    assert m6.dominated_dps(82, 0, "x") == pytest.approx(625 / packs.MONSTER_HIT_EVERY)
+    assert m6.dominated_dps(82, 6250, "x") == pytest.approx(312.5 / packs.MONSTER_HIT_EVERY)
+
+
+def test_dominate_counts_the_lower_of_its_two_readings():
+    """(The manager, 24 Dec 17:25: until a source settles it, half of the monster's OWN damage; half of a Spectre's is a row.)"""
+    own, ally = (m6.dominated_dps(82, 0.0, t) for t in m6.DOMINATE_OF)
+    assert own * packs.MONSTER_HIT_EVERY == pytest.approx(353.7 / 2 * 1.25, rel=0.01) and own < ally / 5
 
 
 def test_at_most_twelve_fight_for_you_and_only_where_the_casts_pay():
@@ -586,13 +607,14 @@ def test_at_most_twelve_fight_for_you_and_only_where_the_casts_pay():
 def test_dominate_on_a_map_on_adds_and_on_a_lone_boss(monkeypatch):
     from builder.search import bosses, recovery
 
-    monkeypatch.setattr(m6, "dominated_dps", lambda level, armour: 800.0)
+    monkeypatch.setattr(m6, "dominated_dps", lambda level, armour, damage: 4400.0 if "Ally" in damage else 800.0)
     main = models.Skill("Soulrend", group=1, spell=True)
-    adds = next(n for n, b in bosses.PRESETS.items() if b.kills)
-    build = FakeBuild(ctx=SimpleNamespace(request=SimpleNamespace(boss=adds)), stats={"TotalDPS": 20_000.0, "Speed": 1.0})
+    adds = next(n for n, b in bosses.PRESETS.items() if m6.raises_fighters(b.kills))
+    build = FakeBuild(ctx=SimpleNamespace(request=SimpleNamespace(boss=adds)), stats={"CombinedDPS": 20_000.0, "Speed": 1.0})
     monkeypatch.setattr(bosses, "adds_near", lambda name, metres: (0.1, 0.5, "half of them"))
     mods, note, dps = m6.dominated_for(build, main, {}, True, 0.7)
     assert mods == [] and dps == pytest.approx(1200.0) and "Cursed by the casts you make for the boss" in note["basis"]
+    assert "800 DPS each" in note["basis"] and "not counted: 4,400 each" in note["basis"]
     monkeypatch.setattr(bosses, "adds_near", lambda name, metres: (0.0, 0.0, "no adds"))
     assert m6.dominated_for(build, main, {}, True, 0.7)[1]["value"] == 0
     monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)
@@ -602,6 +624,23 @@ def test_dominate_on_a_map_on_adds_and_on_a_lone_boss(monkeypatch):
     caught = (3.1 / 4) ** 2 * 0.5
     assert dps == pytest.approx(1.6 * caught * 15 * 800) and mods[0]["value"] == pytest.approx(-14.0)
     assert m6.dominated_for(build, main, {}, False, 0.7, {m6.DOMINATE_ENTRY}) == ([], None, 0.0)
+    # (A67-604) the clear score takes added DPS times the monsters a use reaches, and a raised monster hits one
+    monkeypatch.setattr(packs, "kill_stats", lambda b: {"_map_fight": 3.0, "_map_travel": 2.0, bosses.KILLS_STAT: 1.6,
+                                                        "_map_targets": 2.0})
+    mods, note, half = m6.dominated_for(build, main, {}, False, 0.2)
+    assert half == pytest.approx(dps / 2) and "1/2.0 of it" in note["basis"]
+    build.stats = {"CombinedDPS": 30_000.0, "Speed": 1.0}  # (14% of 30,000 on two monsters costs more than it gives)
+    assert m6.dominated_for(build, main, {}, False, 0.7)[2] == 0.0
+
+
+def test_dominate_raises_no_affliction_totem():
+    from builder.search import bosses
+
+    king = "The King in the Mists"
+    assert bosses.PRESETS[king].kills and m6.raises_fighters(bosses.PRESETS[king].kills) == ()
+    build = FakeBuild(ctx=SimpleNamespace(request=SimpleNamespace(boss=king)), stats={"CombinedDPS": 20_000.0, "Speed": 1.0})
+    mods, note, dps = m6.dominated_for(build, models.Skill("Soulrend", group=1, spell=True), {}, True, 0.7)
+    assert (mods, note["value"], dps) == ([], 0, 0.0) and "stands still" in note["basis"]
 
 
 # --- U53: Idle Hands' Puppets ---------------------------------------------------------------------------------------------
@@ -1251,6 +1290,90 @@ def test_haemorrhage_ruptures_another_skills_bleeding():
     assert rupture.rupture_model(gore_build(RAKE), models.Skill("Rake", group=2, attack=True)) == ([], [])
 
 
+def test_haemorrhage_hits_only_in_its_share_of_your_time(monkeypatch):
+    """(TRAIN193A C, real PoB: +87,427 beside a pressed Sword Slash, where +28,428 is right.)"""
+    from builder.preview import rupture
+    from builder.search import assumptions
+
+    main, often = models.Skill("Haemorrhage", group=1, attack=True), {**RAKE, "speed": 20.0}
+    full = rupture.rupture_model(gore_build(often), main)[1][0]
+    build = gore_build(often)
+    build.objective = SimpleNamespace(busy=lambda: 0.0)
+    monkeypatch.setattr(assumptions, "main_time_share", lambda b, m, **kw: 0.317)
+    shared = rupture.rupture_model(build, main)[1][0]
+    assert "2.00 a second" in full["basis"] and "0.63 a second" in shared["basis"]
+
+
+# --- Ancestral Warrior Totem: 3 Endurance Charges a totem ---------------------------------------------------------------------------
+def warriors(**kw):
+    return [models.Skill(m6.WARRIOR, group=3, totem_limit=10, totem_limit_own=10, melee=True, **kw),
+            models.Skill("Boneshatter", group=3, attack=True, melee=True, by_totem=True)]
+
+
+def warrior_build(stats=None, **kw):
+    groups = [{"index": 3, "gems": [{"name": m6.WARRIOR}, {"name": "Boneshatter"}],
+               "skills": [{"name": m6.WARRIOR}, {"name": "Boneshatter"}]}]
+    return FakeBuild(groups=groups, ctx=SimpleNamespace(request=SimpleNamespace(boss=None)), answers={
+        "stats": {"EnduranceChargesMax": 3.0, **(stats or {})},
+        "useRates": {"rates": [{"index": 3, "active": 1, "totemDuration": 8.0, "totemPlacementTime": 0.5}]}}, **kw)
+
+
+@BOTH
+def test_the_warrior_totems_numbers_are_the_exports(export, game):
+    export(game)
+    assert live_stats.value("AncestralWarriorTotemPlayer", "active_skill_requires_X_endurance_charges", 0) == m6.WARRIOR_CHARGES
+    assert live_stats.value("AncestralWarriorTotemPlayer", "non_modifiable_totem_limit", 0) == 10
+
+
+def test_without_endurance_charges_there_is_no_warrior_totem():
+    """(TRAIN193A G, real PoB: 40,306 DPS with no source of charges.)"""
+    main = warriors()[0]
+    mods, (note,) = m6.warrior_totems(warrior_build(), warriors(), main, [])
+    assert [(m["skill"], m["scale"], m["group"]) for m in mods] == [("Boneshatter", -100.0, 3)] and note["value"] == 0
+    assert "makes none" in note["play"]
+    asked = warrior_build(charge_wanted={"Endurance": {m6.WARRIOR: 3.75}}, charge_flow={})  # (the charge model ran: no source)
+    assert m6.warrior_totems(asked, warriors(), main, [])[1][0]["value"] == 0
+    assert m6.warrior_totems(warrior_build(), warriors(), main, [], {m6.WARRIOR_ENTRY}) == ([], [])
+
+
+def test_the_charges_that_reach_it_set_how_many_warrior_totems_stand():
+    main = warriors()[0]
+    line = "Gain an Endurance Charge every second"
+    mods, (note,) = m6.warrior_totems(warrior_build(), warriors(), main, [line])  # (before the charge model ran: the lines)
+    assert note["value"] == pytest.approx(8 / 3, abs=0.01) and mods[0]["scale"] == pytest.approx(100 * (8 / 3 - 1), abs=0.01)
+    # beside another spender: what is left for it
+    shared = warrior_build(charge_wanted={"Endurance": {m6.WARRIOR: 3.0, "Perfect Strike": 1.0}}, charge_flow={"Endurance": (1.0, "x")})
+    assert m6.warrior_totems(shared, warriors(), main, [line])[1][0]["value"] == pytest.approx(0.75 / 3 * 8)
+    rich = warrior_build(charge_wanted={"Endurance": {m6.WARRIOR: 99.0}}, charge_flow={"Endurance": (99.0, "x")})
+    assert m6.warrior_totems(rich, warriors(), main, [])[1][0]["value"] == 10.0  # (its limit)
+    # beside another main skill: one placed at most
+    side = warrior_build(charge_wanted={"Endurance": {m6.WARRIOR: 99.0}}, charge_flow={"Endurance": (99.0, "x")})
+    assert m6.warrior_totems(side, warriors(), models.Skill("Spark", group=1), [])[0] == []
+
+
+def test_ancestral_bond_needs_no_charges_but_spirit():
+    main = warriors()[0]
+    bond = ["No Charge requirement for placing Totems", "Totems reserve 75 Spirit each"]
+    got = m6.warrior_totems(warrior_build({"SpiritUnreserved": 160.0}), warriors(), main, bond)[1][0]
+    assert got["value"] == 3.0
+
+
+def test_the_warrior_totem_asks_three_charges_a_placement():
+    build = warrior_build()
+    assert m6.warrior_asks(build, 2.0) == 6.0
+    m6.warrior_totems(build, warriors(), warriors()[0], [])
+    assert m6.warrior_asks(build, 2.0) == pytest.approx(3 * 10 / 8)  # (its limit re-placed each 8 s)
+
+
+def test_a_totems_heavy_stuns_make_you_no_charge(monkeypatch):
+    from builder.search import r10_mechc2
+
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda stats, *a: (0.2, "said"))
+    mine = {"_main_skill": "Boneshatter"}
+    assert r10_mechc2.boneshatter_charge_gains("Endurance", mine)[0][2][0] == pytest.approx(0.6)
+    assert r10_mechc2.boneshatter_charge_gains("Endurance", {**mine, "TotemLife": 900.0})[0][2][0] == 0.0
+
+
 def test_the_rupture_limit_and_the_gore_explosions_hold():
     from builder.preview import rupture
 
@@ -1424,11 +1547,10 @@ def test_grim_bargains_critical_hits_below_maximum_darkness():
 def test_the_anvil_and_the_warrior_totem_read_their_own_stats():
     assert m6.anvil_alternate({"levelStats": {m6.ANVIL_ALT: 75.0}}) == 25.0
     assert m6.anvil_alternate({"levelStats": {m6.ANVIL_ALT: 50.0}}) == 0.0 == m6.anvil_alternate({})
-    used = models.Skill("Boneshatter", group=3, attack=True)
-    plain, _ = models.ancestral_warrior_idle_model([models.Skill(models.ANCESTRAL_WARRIOR_TOTEM, group=3), used])
-    totem = models.Skill(models.ANCESTRAL_WARRIOR_TOTEM, group=3, level_stats={m6.AWT_ALT: 6.0})
-    more, _ = models.ancestral_warrior_idle_model([totem, used])
-    assert len(more) == len(plain) + 1 and more[-1]["scale"] == 6.0 and more[-1]["group"] == 3
+    build = warrior_build(charge_wanted={"Endurance": {m6.WARRIOR: 3.75}}, charge_flow={"Endurance": (0.6, "a line")})
+    mods, notes = m6.warrior_totems(build, warriors(level_stats={m6.AWT_ALT: 6.0}), warriors()[0], [])
+    assert mods[-1]["scale"] == pytest.approx(6.0 * 1.6) and mods[-1]["group"] == 3 and len(mods) == 2  # (1.6 totems, not PoB's 10)
+    assert notes[-1]["entry"] == m6.ALT_ENTRY
 
 
 def test_a_second_serpent_counts_on_map_packs(on_a_map, monkeypatch):
@@ -1672,3 +1794,71 @@ def test_a_corpse_main_that_began_at_nothing_can_rise():
     assert rate(1e-35, 0.6)[0] == pytest.approx(0.6)
     assert rate(1e-35, 9.0)[0] == pytest.approx(1 / 0.8) and rate(2.0, 9.0)[0] == pytest.approx(2.0)
     assert "from the map's monsters you kill" in rate(1.0, 0.6)[1] and "boss" not in rate(1.0, 0.6)[1]
+
+
+def test_a_storms_factor_reaches_its_damage_over_time():
+    """(TRAIN193A H, real PoB: a second Tornado changed nothing, 876.5 DPS both ways.)"""
+    (more,) = models.placed_dot_mods("Tornado", 1.897)
+    assert (more["line"], more["scale"], more["skill"]) == ("1% more Damage over Time", pytest.approx(89.7), "Tornado")
+    assert models.placed_dot_mods("Tornado", 1.0) == [] == models.placed_dot_mods("Thunderstorm", 0.5)  # (its bolts hit)
+    # a wall that hits and burns: the burn is cut, the Ignite it leaves on the boss isn't
+    burn, ignite = models.placed_dot_mods("Flame Wall", 0.25)
+    assert burn["scale"] == pytest.approx(-75.0) and ignite["keywordFlags"] == ["Ignite"]
+    assert (1 + burn["scale"] / 100) * (1 + ignite["value"] / 100) == pytest.approx(1.0)
+
+
+def test_a_main_tornado_takes_no_hit_cut(monkeypatch):
+    from builder.search import assumptions, bosses
+
+    monkeypatch.setattr(bosses, "stay_share", lambda boss, radius, life, moves=None: (0.95, "most of it"))
+    monkeypatch.setattr(models, "press_choices", lambda build: {})
+    main = models.Skill("Tornado", group=1, spell=True)
+    groups = [{"index": 1, "enabled": True, "skills": [{"name": "Tornado"}], "gems": [{"name": "Tornado"}]}]
+    build = FakeBuild(groups=groups, main_group=lambda: {"index": 1}, boss_held=None, objective=SimpleNamespace(full=False, entry_scales={}),
+                      answers={"useRates": {"rates": [{"duration": 8.0, "instanceLimit": 2.0}]}, "setRates": {"sets": [{"AreaOfEffectRadius": 30}]},
+                               "activeSkills": {"skills": []}, "stats": {"AreaOfEffectMod": 1.0}})
+    mods, notes = assumptions.placed_skills(build, main, {"Speed": 1.0})
+    (more,) = mods
+    assert more["scale"] == pytest.approx(100 * (2 * 0.95 - 1)) and more["group"] == 1 and "hit_cut" not in more
+    assert build.objective.entry_scales == {} and len(notes) == 1
+
+
+# --- A Covenant on a map (TRAIN193A I) ------------------------------------------------------------------------------------------------
+def covenant_on(monkeypatch, name, mapping, fight=3.0, travel=2.0):
+    from builder.preview import covenant
+
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: mapping)
+    monkeypatch.setattr(packs, "kill_stats", lambda b: {"_map_fight": fight, "_map_travel": travel})
+    build = FakeBuild(kills=(1.6 if mapping else 0.0, 0.0), answers={
+        "sourceLines": {"lines": [{"text": f"Grants Skill: {name}"}]}, "groups": {"groups": []}, "stats": {"EnergyShield": 3000.0},
+        "getConfig": {"input": {"enemyDistance": 50}}})
+    main = models.Skill("Raise Zombie", group=1, spell=True, summon={"limit": 3})
+    return covenant.covenant_model(build, main, {"PoisonDPS": 100.0})
+
+
+def test_ktash_is_pressed_on_a_map_whatever_the_bosss_distance(monkeypatch):
+    mods, notes = covenant_on(monkeypatch, "Covenant of K'Tash", False)
+    assert mods == [] and "outside the Covenant" in notes[0]["basis"]
+    mods, notes = covenant_on(monkeypatch, "Covenant of K'Tash", True)
+    # (one cast each 15 s, a pack each 5 s of which 3 are the fight: a third of your fighting, none of it lost to a boss's moves)
+    assert mods[0]["line"] == "Minions deal 1% more Damage" and mods[0]["scale"] == pytest.approx(15 / 3, abs=0.01)
+    assert "come to you" in notes[0]["basis"] and "stays with the pack it was cast for" in notes[0]["basis"]
+    assert [m for m in mods if m.get("line") == "Minions have 1% increased Skill Speed"]
+    drain = next(m for m in mods if m.get("name") == "EnergyShieldDegenPercent")
+    assert drain["value"] == pytest.approx(5 * 10 / 15, abs=1e-3)  # (it drains on when you have walked away)
+
+
+def test_every_covenant_stays_with_its_pack(monkeypatch):
+    """(Before, a map read 10 s of every 15 whatever the walking, times the time a BOSS leaves you standing still.)"""
+    near, far = (covenant_on(monkeypatch, "Covenant of Ghorr", True, 3.0, walk)[0][0]["scale"] for walk in (2.0, 0.0))
+    assert near == pytest.approx(15 / 3, abs=0.01) and far == pytest.approx(15 / 5, abs=0.01)  # (a pack each 5 s or 3 s)
+    assert "stays with the pack" not in covenant_on(monkeypatch, "Covenant of Ghorr", False)[1][0]["basis"]
+
+
+def test_the_share_of_a_map_a_covenant_covers():
+    from builder.preview import covenant
+
+    assert covenant.map_share(3.0, 2.0, 15.0) == (pytest.approx(1 / 3), pytest.approx(1 / 15))
+    assert covenant.map_share(12.0, 8.0, 15.0) == (pytest.approx(10 / 12), pytest.approx(1 / 20))  # (one a pack)
+    assert covenant.map_share(60.0, 2.0, 15.0)[0] == pytest.approx(10 / 15)  # (a pack that lasts: as on a boss)
+    assert covenant.map_share(14.999, 0.0, 15.0)[0] == pytest.approx(10 / 15, abs=1e-3) == covenant.map_share(15.0, 0.0, 15.0)[0]

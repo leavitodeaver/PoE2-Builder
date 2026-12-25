@@ -5657,7 +5657,8 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
         if by_main:  # (MECHR67: MAIN_MARK_PACE's note)
             use = main_mark_use(mark, main, stats, use)
         period, how = use.period, use.how
-        adds_casts, by_buff = 0.0, None  # (MISSING4 U18: casts a second on adds; a Mark's (buff share, debuff share))
+        adds_casts, by_buff, m6_burns = 0.0, None, None  # (MISSING4 U18: casts a second on adds; a Mark's (buff share, debuff
+        # share). MISSING6: on a map, how often its Blood Explosion's Ignite starts on the average monster)
         # the time a Mark stays on the boss after each application: until consumed, at most its duration
         held, consumed_by = dur, "Bloodhound's Mark's consumption on a Heavy Stun isn't rated (held its full duration)"
         if mark.name == PREDATORS_MARK:
@@ -5841,7 +5842,7 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                     acts_how += f"; {m6_blood['basis']}"
                     play = m6_blood["play"] or play
                     if m6_blood["map"] and m6_blood["acts"] > 0:  # (each pack is new: one Mark, one explosion a pack)
-                        acts, period = m6_blood["acts"], m6_blood["every"]
+                        acts, period, m6_burns = m6_blood["acts"], m6_blood["every"], m6_blood["burns"]
                         held = min(held, period)
                     else:
                         acts, adds_casts = acts + m6_blood["acts"], m6_blood["casts"]
@@ -5895,6 +5896,8 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 if use.pressed is not None and use.pressed is not main else {})
         notes.append({"label": label, "value": value, "basis": basis, "confidence": "theory",
                       **({"play": play} if play else {}), **({"full_dps": scales} if scales else {}),
+                      **({missing6.AILMENT_USES: {BLOOD_EXPLOSION: round(m6_burns / BLOOD_EXPLOSION_POB_RATE, 6)}}
+                         if m6_burns is not None else {}),
                       **({MARK_PRESSES_KEY: cast} if cast else {})})
         apart = paid if mark.name == PREDATORS_MARK else period
         marked = min(1.0, held / apart) if apart else 1.0
@@ -5948,6 +5951,8 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                       "value": round(m6_got["acts"], 3), "confidence": "LOW", "entry": missing6.DEATH_MARK_ENTRY,
                       "basis": f"an enemy carries one Mark at a time, and {marks[0].name} is on the first; {m6_got['basis']}",
                       "full_dps": {BLOOD_EXPLOSION: round(m6_got["acts"] * m6_more / BLOOD_EXPLOSION_POB_RATE, 6)},
+                      **({missing6.AILMENT_USES: {BLOOD_EXPLOSION: round(m6_got["burns"] / BLOOD_EXPLOSION_POB_RATE, 6)}}
+                         if "burns" in m6_got else {}),
                       **({"play": m6_got["play"]} if m6_got["play"] else {}),
                       **({MARK_PRESSES_KEY: {m6_use.pressed.name: m6_got["casts"]}}
                          if m6_got["casts"] > 0 and m6_use.pressed is not None else {})})
@@ -14252,8 +14257,8 @@ def freezing_mark_primed(hits: float, mark_rate: float, window: float = 14.0) ->
 # sits only in GrantedEffectStatSets AncestralWarriorTotemPlayer and the monster AncestralWarriorTotemRogueExileWarrior2,
 # ConstantStats; no Mods, PassiveSkills, SoulCoreStats or per-level row carries it, game 26650308; the 0.3.0 "less
 # Attack Speed" stat support_ancestral_warrior_totem_attack_speed_+%_final has no carrier either: 0.4.0 removed it).
-# The "x2 warriors" reading of the bare {0} is ruled out (three sources). How many totems stand stays PoB's one
-# (TOTEM_OWN_MODEL's label: the Endurance Charge supply, not modelled here).
+# The "x2 warriors" reading of the bare {0} is ruled out (three sources). How many totems stand, and its alternate quality a
+# Summoned Totem: missing6.warrior_totems (the Endurance Charge supply).
 ANCESTRAL_WARRIOR_TOTEM = "Ancestral Warrior Totem"
 AWT_IDLE_STAT = "ancestral_warrior_totem_total_use_time_%_as_idle_after_animation"
 AWT_IDLE = 50.0
@@ -14272,13 +14277,6 @@ def ancestral_warrior_idle_model(skills: list[Skill], forbidden: set[str] = froz
             mod = raw_mod("Speed", "MORE", 100.0 * (factor - 1.0), used.name, tag=AWT_ENTRY)
             mod["group"] = used.group
             mods.append(mod)
-            haste = number(totem.level_stats.get("totems_attack_speed_+%_per_active_totem"))
-            if haste > 0:  # (MISSING6, U96: its alternate quality; PoB's own summoned Totems)
-                mods.append({**line("Attacks used by Totems have 1% increased Attack Speed per Summoned Totem", haste,
-                                    skill=used.name), "group": used.group})
-                notes.append({"label": f"{ANCESTRAL_WARRIOR_TOTEM}: Attack Speed a Summoned Totem (alternate quality)*",
-                              "value": f"{haste:g}% each", "confidence": "MEDIUM", "entry": "model-missing6-alternate-qualities",
-                              "basis": f"{haste:g}% increased Attack Speed for {used.name} for each Totem PoB counts as summoned"})
             notes.append({"label": f"{ANCESTRAL_WARRIOR_TOTEM}: a spirit warrior every {100 + idle:g}% of {used.name}'s "
                                    f"attack time*", "value": f"x{factor:.3f}", "confidence": "HIGH", "entry": AWT_ENTRY,
                           "basis": (f"each warrior uses {used.name} once, one every {1 + idle / 100:g} x its attack time "
@@ -44729,6 +44727,24 @@ PLACED_STAY = os.environ.get("POE2_PLACED_STAY", "1") != "0"  # (POE2_PLACED_STA
 # bridge's instanceLimit: at a use rate that keeps more than one up, each hits by itself (as Tempest Caller's Elemental Storms are
 # counted; LOW: no file says two Tornadoes share a hit timer, and no source seen says they don't). Each then lives up to Limit / uses.
 PLACED_OVERLAP = frozenset({"Tornado"})
+# (TRAIN193A H, 24 Dec, real PoB: a second Tornado at x1.897 and the boss's stay at x0.974 changed nothing) A placed skill's own damage OVER
+# TIME takes none of the "DPS" MORE placed_skills writes: PoB's DpsMultiplier reaches hits and a stacking DoT alone (CalcOffence 6129-6180;
+# OWN_DOT_ENTRY's note), and a side group's DoT sits in Full DPS' pooled entry, which no entry scale names. So the factor goes in as "N%
+# more Damage over Time" too, on that group's skill, main or side. Tornado (TornadoPlayer, games 27491293 and 27643583: its one stat set
+# has base_physical_damage_to_deal_per_minute and no hit damage) takes it alone; Flame Wall hits and burns (its set holds both), so its
+# hits keep the "DPS" cut and its Ignite, which outlives a step out of the wall (PLACED_SKILLS' note), gets the DoT's cut back.
+PLACED_DOT = {"Tornado": False, "Flame Wall": True}  # {a placed skill with damage over time of its own: whether it hits as well}
+PLACED_DOT_ENTRY = "model-missing6-placed-dot"
+
+
+def placed_dot_mods(name: str, factor: float) -> list[dict]:
+    """The lines that put placed_skill_model's `factor` on `name`'s own damage over time (PLACED_DOT)."""
+    if name not in PLACED_DOT or abs(factor - 1.0) <= 1e-9:
+        return []
+    mods = [line("1% more Damage over Time", 100 * (factor - 1), skill=name, tag=PLACED_DOT_ENTRY)]
+    if PLACED_DOT[name] and factor > 0:
+        mods.append(raw_mod("Damage", "MORE", 100 * (1 / factor - 1), name, tag=PLACED_DOT_ENTRY, keywords=["Ignite"]))
+    return mods
 
 
 def placed_skill_model(name: str, uses: float, duration: float, radius: float, boss: dict | None, how: str,
@@ -48423,7 +48439,7 @@ def ignite_self_damage(texts: list[str], stats: dict) -> tuple[float, float, lis
 #   - counted as more attack and cast speed on the damaging part, as totem_model does: Ignites from several totems don't
 #     add up (only the strongest deals damage), Poison stacks and hits do.
 # Left to their own models: Spell Totem (totem_model, its charges) and Ancestral Warrior Totem (3 Endurance Charges a
-# totem; not modelled here, labelled).
+# totem; missing6.warrior_totems).
 # One-totem supports (AUDIT23 A23-3): Splinter Totem I / II, Greatwood II and Cirel's Cultivation carry
 # number_of_totems_allowed_is_1, "Supported Skills can only have one active Totem" (gem_stat_descriptions; game files
 # GrantedEffectStatSets; PoB's sup_str.lua lists it and reads it nowhere). The model reads the stat from the group's

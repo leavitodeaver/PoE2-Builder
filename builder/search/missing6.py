@@ -725,9 +725,14 @@ def blood_on_deaths(field: dict | None, extra: int, on_boss: bool, bleeds: bool,
         if gain <= cost:
             return {**got, "acts": 0.0, "casts": 0.0, "play": "", "basis": (
                 f"on a map: not worth a cast on each pack, its Blood Explosion takes {part:.1%} of a pack's Life* (LOW)")}
-        return {**got, "acts": gain / each, "basis": (
+        # (TRAIN193A, 24 Dec, an OVERCOUNT: "acts" is a DPS, not a rate, and PoB's Ignite of the explosion took it for one: up all the
+        # time.) It burns on the monsters it reached, once a pack, for no more than the part of their Life it left them
+        left = sum(shares[r] * max(1 - each / lives[r], 0.0) for r in shares if r in lives and lives[r] > 0)
+        burns = near / size * left * more / got["every"]
+        return {**got, "acts": gain / each, "burns": burns, "basis": (
             f"on a map: {got['how']}; its Blood Explosion ({each:,.0f}) takes the {near:.1f} monsters within {EXPLOSION_RADIUS:g} m down "
-            f"by at most their Life, {part:.0%} of the pack's: as much as {gain:,.0f} more DPS* (LOW)"),
+            f"by at most their Life, {part:.0%} of the pack's: as much as {gain:,.0f} more DPS* (LOW); its Ignite burns the {left:.0%} of "
+            f"their Life it leaves, {burns:.3f} a second on the average monster"),
                 "play": (f"While clearing, put {BLOODHOUND} on a monster in the middle of the pack and kill it first: with it "
                          f"+{gain - cost:,.0f} DPS' worth of clearing, without it 0.")}
     rate = min(got["rate"], field["blast"][0])
@@ -771,21 +776,29 @@ def others_to_mark(build: Any) -> bool:
 # (base_number_of_dominated_spectres_allowed), and the hidden active_skill_hidden_minion_damage_+%_final 25 on top
 # (SummonDominatedSpectrePlayer; the fix the bridge gives Spectres and tamed beasts names those two). The same on games
 # 27491293 and 27643583. PoB lists the skill with no monster in it, so it deals nothing there. One raised monster is read as a
-# Normal one of the area's level: PoB's ally damage table a hit, a hit each packs.MONSTER_HIT_EVERY s, against the enemy's
-# Armour. Not read: your Minion damage lines, Magic and Rare monsters' extra damage (both undercounts), monsters that can't be
+# Normal one of the area's level, a hit each packs.MONSTER_HIT_EVERY s, against the enemy's Armour. HOW HARD it hits is open
+# (UNVERIFIED; the manager, 24 Dec 17:25: the LOWER reading counts until it is settled, the higher one is a row): half of the monster's
+# own damage (PoB's monsterDamageTable, 353.7 at level 82), or half of a Spectre's (monsterAllyDamageTable, 1,960.8). Not read: your Minion damage lines, Magic and Rare monsters' extra damage (both undercounts), monsters that can't be
 # Dominated, their walk to the next target (LOW).
 DOMINATE_SET, DOMINATED_SET = "DominatePlayer", "SummonDominatedSpectrePlayer"
 DOMINATE_ENTRY = "model-missing6-dominated-monsters"
 DOMINATED_MOST, DOMINATED_SECONDS, DOMINATED_SHARE, DOMINATED_HIDDEN = 12.0, 15.0, 50.0, 25.0
 DOMINATE_WAIT, DOMINATE_RADIUS = 1.5, 3.1
+DOMINATE_OF = {"monsterDamageTable": "its own damage", "monsterAllyDamageTable": "what a Spectre of its level deals"}
 
 
-def dominated_dps(level: float, armour: float) -> float:
-    """One raised monster's DPS against `armour`: half a Normal ally's of `level`, x1.25."""
+def raises_fighters(kills: tuple) -> tuple:
+    """A boss's adds that fight once Dominate raises them (AUDIT112 A67-604, an OVERCOUNT): not the King in the Mists' Affliction Totems,
+    immobile constructs whose one skill is a pulse (GAVoodooKingDeathEffigyPulse), no Normal monster's hits."""
+    return tuple(k for k in kills if "Totem" not in k.what)
+
+
+def dominated_dps(level: float, armour: float, damage: str) -> float:
+    """One raised monster's DPS against `armour`: half a Normal one's of `level` in PoB's table `damage` (DOMINATE_OF), x1.25."""
     from builder.pob import data10
     from builder.search import packs
 
-    table = packs._table(str(data10.pob_data_file("Misc.lua")), "monsterAllyDamageTable")
+    table = packs._table(str(data10.pob_data_file("Misc.lua")), damage)
     if not table:
         return 0.0
     hit = (table[int(min(max(round(level), 1), len(table))) - 1]
@@ -813,7 +826,7 @@ def dominated_for(build: Any, main: Any, stats: dict, on_boss: bool, cast: float
     if not rules10.on() or DOMINATE_ENTRY in forbidden or main is None:
         return [], None, 0.0
     seen = {**stats, **(getattr(build, "boss_stats", None) or {})}
-    dps = objective.main_dps({**seen, **(getattr(build, "stats", None) or {})})
+    dps, targets = objective.main_dps({**seen, **(getattr(build, "stats", None) or {})}), 1.0
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
     metres = live_stats.value(DOMINATE_SET, "active_skill_base_area_of_effect_radius", 10 * DOMINATE_RADIUS, 20) / 10
     if packs.is_mapping_build(build):
@@ -824,6 +837,9 @@ def dominated_for(build: Any, main: Any, stats: dict, on_boss: bool, cast: float
         fight, cycle = number(kills.get("_map_fight")), number(kills.get("_map_fight")) + number(kills.get("_map_travel"))
         if fight <= 0:
             return [], None, 0.0
+        # (A67-604, an OVERCOUNT: the clear score takes added DPS times the monsters the main skill's use reaches, and a raised
+        # monster hits one: what they give is divided by them, and what your casts cost is counted on all of them)
+        targets = max(number(kills.get("_map_targets")), 1.0)
         caught = min((metres / (objective.PACK_RADIUS / 10)) ** 2, 1.0) * max(1 - DOMINATE_WAIT / fight, 0.0)
         raised, casts = number(kills.get(bosses.KILLS_STAT)) * caught, 1 / cycle
         armour = number((packs.map_enemy_config(level, seen.get(packs.JUICE_KEY)) or {}).get("enemyArmour"))
@@ -831,21 +847,27 @@ def dominated_for(build: Any, main: Any, stats: dict, on_boss: bool, cast: float
                f"the {DOMINATE_WAIT:g} s delay")
     else:
         level = 82.0
-        raised, _, near = bosses.adds_near(boss, metres + bosses.hit_radius({"_boss": boss})[0])
-        casts = 0.0 if on_boss else sum(k.share / k.every for k in bosses.PRESETS[boss].kills if k.every > 0)
+        fighters = raises_fighters(bosses.PRESETS[boss].kills)
+        raised, _, near = (bosses.adds_near(boss, metres + bosses.hit_radius({"_boss": boss})[0]) if fighters else
+                           (0.0, 0.0, "none that fights: a raised totem stands still and hits nothing"))
+        casts = 0.0 if on_boss else sum(k.share / k.every for k in fighters if k.every > 0)
         armour = number(bosses.defence_vars(boss).get("enemyArmour"))
         how = (f"the adds that die within its {metres:.1f} m of the boss ({near})"
                + (", Cursed by the casts you make for the boss" if on_boss else ", at one cast a wave"))
-    each = dominated_dps(level, armour)
-    up, gain, cost = dominated(raised, each, casts, cast, dps)
+    (each, low), (high, other) = sorted((dominated_dps(level, armour, t), t) for t in DOMINATE_OF)
+    up, gain, cost = dominated(raised, each, casts, cast, dps * targets)
+    gain /= targets
     if raised <= 0:
         return [], {"label": "Dominate: the monsters it raises*", "value": 0, "confidence": "MEDIUM", "entry": DOMINATE_ENTRY,
                     "basis": f"none: {how} (a boss that dies ends the fight)"}, 0.0
     note = {
         "label": "Dominate: the monsters it raises*", "value": f"{gain:,.0f} DPS", "confidence": "LOW", "entry": DOMINATE_ENTRY,
         "basis": (f"{how}: {raised:.3f} Cursed monsters slain a second, each yours for {DOMINATED_SECONDS:g} s (at most "
-                  f"{DOMINATED_MOST:g}): {up:.1f} on average, {each:,.0f} DPS each (a Normal monster of level {level:.0f} at half "
-                  f"damage x1.25, against {armour:,.0f} Armour)"
+                  f"{DOMINATED_MOST:g}): {up:.1f} on average, {each:,.0f} DPS each (a Normal monster of level {level:.0f} at half of "
+                  f"{DOMINATE_OF[low]} x1.25, against {armour:,.0f} Armour; row, not counted: {high:,.0f} each if it is half of "
+                  f"{DOMINATE_OF[other]}, UNVERIFIED which)"
+                  + (f"; each hits one monster, where your main skill reaches {targets:.1f}: 1/{targets:.1f} of it counts beside "
+                     "yours" if targets > 1 else "")
                   + (f"; the casts take {cost:.1%} of your time" if cost > 0 else "")
                   + ("" if gain > 0 else "; the casts would cost more than they give, so not done")
                   + ". Your Minion damage isn't read (an undercount)"),
@@ -1743,6 +1765,107 @@ def own_stat(build: Any, name: str, stat: str) -> float:
         return 0.0
     return max((number((r.get("levelStats") or {}).get(stat)) for r in rows if r.get("name") == name and not r.get("disabled")),
                default=0.0)
+
+
+# --- Ancestral Warrior Totem's totems (TRAIN193A D and G, 24 Dec; an OVERCOUNT without charges, an UNDERCOUNT with them) -------------------
+# AncestralWarriorTotemPlayer: "Consume 3 Endurance Charges to Raise a Totem" (active_skill_requires_X_endurance_charges 3), 8 s
+# (base_totem_duration), at most 10 (non_modifiable_totem_limit); the same on games 27491293 and 27643583. PoB counts the attacks of ONE totem
+# whatever charges the build makes, and its "per Summoned Totem" takes the limit, 10. Now: the totems the build keeps up, from the
+# Endurance Charges that reach the totem (conditions.charges_reaching: every source, what other skills spend taken out), or the build's own
+# lines before the charge model has run. With none: no totem, 0. Ancestral Bond's "No Charge requirement": the limit its Spirit pays for.
+# A totem's own hits make you no charge (conditions.TOTEM_TYPES; R61-9), Boneshatter's Heavy Stuns included.
+WARRIOR, WARRIOR_CHARGES, WARRIOR_ENTRY = "Ancestral Warrior Totem", 3, "model-missing6-warrior-totems"
+AILMENT_USES = "ailment_uses"  # (models.AILMENT_USES once fix-193b is joined: a note's own share of PoB's uses for an ailment)
+
+
+def warrior_asks(build: Any, uses: float) -> float:
+    """Endurance Charges a second the totem asks for: 3 a placement, at the placements that keep its totems up (the last round's), or
+    `uses` where they aren't known yet."""
+    kept = getattr(build, "warrior_places", None)
+    return WARRIOR_CHARGES * (kept if kept is not None else max(uses, 0.0))
+
+
+def warrior_supply(build: Any, texts: list[str], stats: dict) -> tuple[float, str]:
+    """(Endurance Charges a second that reach the totem, how)."""
+    from builder.search import conditions, models
+
+    if ((getattr(build, "charge_wanted", None) or {}).get("Endurance") or {}).get(WARRIOR):
+        return conditions.charges_reaching(build, "Endurance", WARRIOR)
+    return models.totem_charge_supply(stats, texts, "Endurance")
+
+
+def warrior_kept(build: Any, found: list, main: Any, texts: list[str], totem: Any = None) -> dict | None:
+    """{"up": totems kept up on average, "places": placements a second, "asks": placements a second at the limit, "how"} of one Ancestral
+    Warrior Totem (`totem`; the main group's first); None without one. Beside another main skill it keeps one placed, as every side
+    totem."""
+    from builder.search import bank, models, packs
+    from builder.search.models import number
+
+    held = [s for s in found or [] if s.name == WARRIOR and s.group is not None and s.totem_limit > 0]
+    at_main = getattr(main, "group", None)
+    totem = totem or next((s for s in held if s.group == at_main), held[0] if held else None)
+    if totem is None:
+        return None
+    own, group = totem.group == at_main, next((g for g in build.groups() if g["index"] == totem.group), {})
+    at = next((i for i, x in enumerate(group.get("skills") or [], start=1) if x["name"] == WARRIOR), 1)
+    row = next(iter(build.call("useRates", indices=[totem.group], actives=[at])["rates"]), None) or {}
+    lasts, placing = number(row.get("totemDuration")), number(row.get("totemPlacementTime"))
+    stats = build.call("stats", fields=["EnduranceChargesMax", "EnduranceCharges", "EnduranceChargesDuration", "SpiritUnreserved"])
+    one = any(number(s.support_stats.get(models.TOTEM_ONE_STAT)) > 0 for s in found if s.group == totem.group)
+    others = len({s.name for s in found if s.totem_limit > 0 and s.name != WARRIOR})
+    most = 1.0 if one or not own else max(models.spirit_totem_limit(totem, texts)[0] - others, 1.0)
+    free = any(models.ANCESTRAL_BOND_FREE.match(t.strip()) for t in texts)
+    if free and (fits := models.bond_totem_spirit(stats, totem, texts)[0]) is not None:
+        most = min(most, float(fits))
+    up, _, how = models.totems_kept(most, 1 / placing if placing > 0 else 0.0, lasts,
+                                    None if free else warrior_supply(build, texts, stats), WARRIOR_CHARGES)
+    if own and lasts > 0 and not free and not packs.is_mapping_build(build):  # (the charges carried in from the map)
+        add, add_how = models.spell_totem_start({**stats, "_fight_on": bank.fight_on(build, stats)}, int(most), up, lasts,
+                                                ("Endurance",), WARRIOR_CHARGES)
+        up, how = min(most, up + add), how + add_how
+    return {"up": up, "places": up / lasts if lasts > 0 else 0.0, "how": how,
+            "asks": min(most / lasts, 1 / placing if placing > 0 else math.inf) if lasts > 0 else 0.0}
+
+
+def warrior_totems(build: Any, found: list, main: Any, texts: list[str], forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the Attacks an Ancestral Warrior Totem uses, at the totems kept up in place of PoB's one, and its alternate
+    quality for those totems in place of PoB's limit."""
+    from builder.search import models
+    from builder.search.models import number
+
+    build.warrior_places = None
+    if not rules10.on() or WARRIOR_ENTRY in forbidden:
+        return [], []
+    mods, notes = [], []
+    for totem in (s for s in found or [] if s.name == WARRIOR and s.group is not None and s.totem_limit > 0):
+        used = [s for s in found if s.group == totem.group and s.attack and s.name != WARRIOR]
+        kept = warrior_kept(build, found, main, texts, totem) if used else None
+        if kept is None:
+            continue
+        up = kept["up"]
+        build.warrior_places = (build.warrior_places or 0.0) + kept["asks"]
+        haste = 0.0 if ALT_ENTRY in forbidden else number(totem.level_stats.get(AWT_ALT))
+        for s in used:
+            lines = []
+            if up <= 0:
+                lines.append(models.line("1% more Damage", -100.0, skill=s.name, tag=WARRIOR_ENTRY))
+            elif abs(up - 1) > 1e-9:
+                lines.append(models.line("1% more Attack and Cast Speed", 100 * (up - 1), skill=s.name, tag=WARRIOR_ENTRY))
+            if haste * up > 0:
+                lines.append(models.line("1% increased Attack Speed", haste * up, skill=s.name, tag=ALT_ENTRY))
+            mods += [{**m, "group": totem.group} for m in lines]
+        names = ", ".join(s.name for s in used)
+        notes.append({
+            "label": f"{WARRIOR}: totems up ({names})*", "value": round(up, 2), "confidence": "MEDIUM", "entry": WARRIOR_ENTRY,
+            "basis": (f"PoB counts one totem's {names} whatever Endurance Charges the build makes; {kept['how']}. Counted as attack speed: "
+                      "several totems' Ignites don't add up" + ("; no totem, no damage" if up <= 0 else "")),
+            "play": (f"Raise a totem whenever you hold 3 Endurance Charges: {up:.2g} up on average. Without charges: none." if up > 0 else
+                     f"{WARRIOR} needs 3 Endurance Charges a totem, and the build makes none: add a source of them.")})
+        if haste > 0:
+            notes.append({"label": f"{WARRIOR}: Attack Speed a Summoned Totem (alternate quality)*", "value": f"{haste * up:.1f}%",
+                          "confidence": "MEDIUM", "entry": ALT_ENTRY,
+                          "basis": f"{haste:g}% increased Attack Speed for {names} for each of the {up:.2f} totems up (not PoB's limit)"})
+    return mods, notes
 
 
 def anvil_alternate(anvil: dict) -> float:

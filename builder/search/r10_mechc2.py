@@ -214,8 +214,10 @@ def boneshatter_charge_gains(kind: str, stats: dict) -> list[tuple[str, str, tup
     the shape conditions._charges_held's `found` takes."""
     if not rules10.on() or kind != "Endurance" or stats.get("_main_skill") != BONESHATTER:
         return []
-    from builder.search import models
+    from builder.search import conditions, models
     heavy, how = models.heavy_stun_rate(stats)[:2]
+    heavy, totem = conditions._totem_cut(heavy, stats)  # (MISSING6, an OVERCOUNT: a totem's Heavy Stuns give you no charge, as its hits)
+    how += totem
     rate = CHARGES_PER_UNIQUE_10 * heavy
     return [("Boneshatter: Endurance Charges when it Heavy Stuns (1.0)", "Endurance", (rate, (
         f"the 1.0 gem text (ActiveSkills boneshatter: on Heavy Stunning; 1.0.0 line 953): {CHARGES_PER_UNIQUE_10:g} a "

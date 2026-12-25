@@ -30,6 +30,11 @@ standing-in-a-circle share (models.orb_stand_share, MECHB44) with the Covenant's
 (models.dodge_roll: a roll longer than the 8 m circle takes you out for the roll and the way back) and the chosen boss's
 moving ceiling (bosses.moving_ceiling: you follow it out while it moves). The bolt-reach test of the Orb doesn't apply
 (the Covenant is cast where you stand; K'Tash's minions keep their own boss-distance test, above).
+
+(MISSING6, 24 Dec, TRAIN193A's I) On a map the packs come to you, so K'Tash's minions fight within the Covenant whatever distance is set
+for the boss (an UNDERCOUNT: "not pressed" from the default 5 m); and all three stay where they were cast ("Forms a Covenant ... while
+within the Covenant", ActiveSkills), so a cast serves the pack it was made for and not the next ones: map_share. Two errors pulled
+against each other before: 10 s of every 15 counted whatever the walking, times the share a BOSS's own moves leave you standing still.
 """
 
 from __future__ import annotations
@@ -81,6 +86,15 @@ def uptime(cooldown: float, recovery: float = 1.0, duration: float = DURATION) -
     return min(1.0, duration / interval), 1.0 / interval
 
 
+def map_share(fight: float, travel: float, interval: float) -> tuple[float, float]:
+    """(the share of your fighting time on a map spent within a Covenant, casts a second): each cast is made where you meet a pack (`fight` s
+    of fighting it, `travel` s to the next) as soon as `interval` s have passed since the last, and stays with that pack."""
+    if fight >= interval:  # (a pack you fight for longer than that: recast in it, as on a boss)
+        return DURATION / interval, fight / (fight + travel) / interval
+    each = max(interval, fight + travel)
+    return min(DURATION, fight) / fight * (fight + travel) / each, 1.0 / each
+
+
 def circle_share(roll: dict, moving: tuple[float, str]) -> tuple[float, str]:
     """(share of the fight the player stands within the Covenant's 4 m, how): models.orb_stand_share's circle share
     with the Covenant's radius (no bolt reach: the boss distance is passed as 0)."""
@@ -96,8 +110,8 @@ def circle_share(roll: dict, moving: tuple[float, str]) -> tuple[float, str]:
                    f"models.orb_stand_share: {rolled}; out while the boss moves: {moving[1]})")
 
 
-def reaches(covenant: Covenant, main: Any, stats: dict, distance: float | None) -> tuple[bool, str]:
-    """Whether the buff reaches the main skill's damage, and why."""
+def reaches(covenant: Covenant, main: Any, stats: dict, distance: float | None, mapping: bool = False) -> tuple[bool, str]:
+    """Whether the buff reaches the main skill's damage, and why. `mapping`: on a map, whose packs come to you."""
     from builder.search import models
 
     if covenant.name == "Covenant of Beidat":
@@ -109,6 +123,8 @@ def reaches(covenant: Covenant, main: Any, stats: dict, distance: float | None) 
                          "the main skill deals no damage over time: its 10% more reaches nothing")
     if getattr(main, "summon", None) is None:
         return False, "the main skill isn't a minion skill: its 10% more Minion Damage reaches nothing"
+    if mapping:
+        return True, f"the packs come to you, so your minions fight them within the Covenant's {RADIUS:g} m*"
     if distance is not None and distance > RADIUS:
         return False, (f"the boss stands {distance:g} m away: the minions fighting it are outside the Covenant's "
                        f"{RADIUS:g} m")
@@ -379,9 +395,20 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
         moved = {}
     request = getattr(getattr(build, "ctx", None), "request", None)
     circle_stats = {**(stats or {}), **(moved or {}), "_boss": getattr(request, "boss", None)}
+    from builder.search import packs
+
+    mapping, active, seconds, on_map = packs.is_mapping_build(build), min(1.0, DURATION * recasts), DURATION, ""
+    if mapping:  # (MISSING6: a cast stays with the pack it was made for)
+        pack = packs.kill_stats(build)
+        fight, travel = models.number(pack.get("_map_fight")), models.number(pack.get("_map_travel"))
+        if fight > 0:
+            up, recasts = map_share(fight, travel, 1 / recasts)
+            active, seconds = min(1.0, DURATION * recasts), min(DURATION, fight)
+            on_map = (f" On a map it stays with the pack it was cast for ({fight:.1f} s of fighting, {travel:.1f} s to the next): one "
+                      f"cast each {1 / recasts:.1f} s covers {up:.0%} of your fighting.")
     stand, stand_how = circle_share(models.dodge_roll([t for t in texts if t], circle_stats),
-                                    bosses.moving_ceiling(circle_stats))
-    ok, why = reaches(covenant, main, stats, given or None)
+                                    (0.0, "not at all on a map") if mapping else bosses.moving_ceiling(circle_stats))
+    ok, why = reaches(covenant, main, stats, given or None, mapping)
     label = f"Infernal Covenant: {covenant.name}{ASTERISK}"
     if not ok:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
@@ -391,7 +418,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     level = models.granted_level_10(models.number(getattr(getattr(build, "ctx", None), "level", 0)))
     buff = missing4.covenant_more(covenant.name, level)
     more = buff * up * stand
-    drain = covenant.drain_per_second * up + covenant.drain_on_cast * recasts
+    drain = covenant.drain_per_second * active + covenant.drain_on_cast * recasts
     mods = [models.line(covenant.line, more),
             {**models.raw_mod("DPS", "MORE", -100 * recasts * CAST, main.name),
              models.PLAYER_TIME_KEY: f"{covenant.name} presses"},
@@ -404,7 +431,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
             shield = models.number(build.call("stats", fields=["EnergyShield"]).get("EnergyShield"))
         except Exception:  # noqa: BLE001 (a stand-in build: the Souls alone)
             shield = 0.0
-        kill_mods, kill_how = missing6.ktash_on_kill(level, up, stand, 1 / recasts, DURATION, kills, shield)
+        kill_mods, kill_how = missing6.ktash_on_kill(level, up, stand, 1 / recasts, seconds, kills, shield)
     else:
         kill_mods, kill_how = missing4.covenant_kill(covenant.name, level, up * stand, kills)
     mods += kill_mods
@@ -421,7 +448,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     notes = [{"label": label, "value": f"x{1 + more / 100:.3f}", "confidence": "MEDIUM-LOW",
               "basis": (f"{buff:g}% more at level {level} while within the Covenant ({why}), up {up:.0%} of the fight: "
                         f"{DURATION:g} s of every {1 / recasts:.1f} s (cooldown {covenant.cooldown:g} s, {recovery_how}; "
-                        f"Skill Effect Duration not read: an UNDERCOUNT), {stand_how} (AUDIT77 A67-131); a press costs its {CAST:g} s cast "
+                        f"Skill Effect Duration not read: an UNDERCOUNT).{on_map} You stand {stand_how} (AUDIT77 A67-131); a press costs its {CAST:g} s cast "
                         f"({100 * recasts * CAST:.1f}% of the main skill's time); drains {drain:.2f}% of maximum "
                         f"{covenant.drain} a second on average ({covenant.drain_per_second:g}% a second while active"
                         + (f", {covenant.drain_on_cast:g}% on cast" if covenant.drain_on_cast else "")
