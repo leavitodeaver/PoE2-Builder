@@ -344,7 +344,8 @@ def test_a_scouting_trials_condition_flip_does_not_choose_the_main_skill_again()
     from builder.search.inner import Search
 
     chosen = []
-    search = SimpleNamespace(settle=lambda: True, gems=SimpleNamespace(scouting=True, choose_active_skill=lambda: chosen.append(1)))
+    search = SimpleNamespace(settle=lambda: True, build=SimpleNamespace(),  # (SEARCHB49's 92119a95b notes what a trial costs)
+                             gems=SimpleNamespace(scouting=True, choose_active_skill=lambda: chosen.append(1)))
     assert Search.resolve.__get__(search)() is True and chosen == []
     search.gems.scouting = False
     assert Search.resolve.__get__(search)() is True and chosen == [1]

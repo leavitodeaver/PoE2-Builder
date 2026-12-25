@@ -69,6 +69,7 @@ def test_a_main_with_damage_of_its_own_is_still_kept_over_half(monkeypatch):
     monkeypatch.setenv("POE2_SEARCH_MAIN_RULE", "half")
     monkeypatch.setattr(inner, "NAMED_MAIN_TIME", True)
     monkeypatch.setattr(inner, "NAMED_LINE", False)
+    monkeypatch.setattr(inner, "FINER_PRESS", False)  # (SEARCHB50: at 0.125 a second the main is over half, so that rate is kept)
     monkeypatch.setattr(inner, "PRESS_KEEP_TRIAL", False)
     fake = FakeIncinerate()
     fake.rows = lambda: [{"dps": 378.0 * (1 - 0.92 * fake.rate), "weight": 1.0}, {"dps": 2000.0 * 0.92 * fake.rate, "weight": 0.0}]

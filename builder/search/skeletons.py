@@ -9,9 +9,10 @@ import os
 from dataclasses import asdict, dataclass, replace
 
 from builder.data.rules import OFF_HAND_ITEMS, rules as game_rules
+from builder.preview import weapon_rule
 from builder.request.constraints import main_skill as facts_main_skill, meta_socketed, presses
 from builder.request.schema import Offhand, WeaponSwap
-from builder.search import models, required_items
+from builder.search import djinn_main, models, required_items
 from builder.search.context import Context
 from builder.search import afford  # (ITEMS30)
 
@@ -33,6 +34,13 @@ WEAPON_BOUND_NO_TYPES = frozenset({"Fortifying Cry", "Magma Barrier", "The Stars
 # Sceptre beside a Two Hand Mace still needs Giant's Blood and POE2_SEARCH_GIANTS_BLOOD naming it (passive_offhand_archetypes).
 MINION_MACES_SWITCH = "POE2_SEARCH_MINION_MACES"
 MINION_MACES = [("One Hand Mace", None), ("Two Hand Mace", None)]
+
+
+class NoMainSkill(RuntimeError):
+    """(SEARCHB48; the manager, 22 Dec 20:18: "a setup whose main skill doesn't exist must never be tried, finished or
+    delivered") The skill a setup is built around comes from an item or a passive, and isn't there once the setup is made
+    (Search.adopt_granted_skill). The screen leaves such a setup out, a trial of it ends there (Run._record says why).
+    Before, a side skill took the main's place: POE2T37277 delivered "Malice (from Font of Power)" with neither."""
 
 
 @dataclass(frozen=True)
@@ -118,10 +126,21 @@ def weapon_archetypes(ctx: Context, skill: str, weapon_unique: str | None = None
     # 7 of its 9 skeletons (a Focus, a Sceptre, a mace off hand, a Warstaff or a Two Hand Mace alone) can't use it: PoB
     # disables it and bt3 was delivered "all requirements met" with its main at 0 DPS beside a Warstaff. The Shield rule
     # holds whether or not a weapon is named.)
-    if not swap and "RequiresShield" in ctx.all_gems[skill]["skillTypes"]:
-        archetypes = [a for a in archetypes if a[2] == "Shield"]
+    needed = off_hand_needed(ctx.all_gems[skill])  # (SEARCHB48: Gladiator's Prowess needs a second Sword the same way)
+    if beside := unique_off_hand(ctx, skill, weapon_unique, swap):
+        needed = frozenset({beside})
+    if needed is not None:
+        archetypes = [a for a in archetypes if a[2] in needed]
         if not archetypes and not problems:
-            problems.append(f"{skill} needs a Shield in the off hand, and no weapon setup the request allows holds one")
+            what = "a Shield" if needed == {"Shield"} else f"a second weapon ({' or '.join(sorted(needed))})"
+            problems.append(f"{skill} needs {what} in the off hand, and no weapon setup the request allows holds one")
+    # (SEARCHB49, AUDIT110 A67-570) a skill whose own row names the weapon sets it takes (Cyclone: a Two Hand Sword, or two One Hand
+    # Swords): 81 of its 135 setups held a pair it can't use (a One Hand Sword with a Shield, Focus or Sceptre), each scored for a 0
+    if rule := weapon_rule.rule_of(skill):
+        kept = [a for a in archetypes if weapon_rule.allowed(rule, [t for t in (a[0], a[2]) if t])]
+        if archetypes and not kept and not problems:
+            problems.append(f"{skill} needs {weapon_rule.said(rule)}, and no weapon setup the request allows holds that")
+        archetypes = kept
     off = None if swap else owned_in(ctx, "Weapon 2")
     if off is not None and archetypes:  # (SEARCHB3) the user's own off hand fixes it
         archetypes = [a for a in archetypes if a[2] == off.type]
@@ -136,12 +155,34 @@ def owned_in(ctx: Context, slot: str):
     return next((r for r in getattr(ctx.compiled, "owned", None) or [] if r.slot == slot), None)
 
 
+def unique_off_hand(ctx: Context, skill: str, weapon_unique: str | None, swap: bool = False) -> str | None:
+    """(SEARCHB49; AUDIT110 A67-562) The off-hand kind that holds the unique granting `skill`, when the request names another
+    weapon for the main hand that may have it beside it: a Spear with Sylvan's Effigy, a Sceptre, for Azmerian Wolf. None: the
+    unique takes the main hand as before (no weapon named, the same kind, no such pair in the game, or a skill bound to its
+    own weapon). The pairs are game_rules.yaml's, a passive's too (Giant's Blood: a Two Hand Mace beside a Sceptre;
+    RESEARCH64 R64-7), but not one that allows only a non-unique off hand (Lord of the Wilds)."""
+    named = ctx.request.weapon_type
+    if swap or not weapon_unique or not named or owned_in(ctx, "Weapon 1") is not None:
+        return None
+    gem, option = ctx.all_gems[skill], ctx.unique_option(weapon_unique)
+    if option is None or option.type == named or gem.get("weaponTypes") or gem.get("name") in WEAPON_BOUND_NO_TYPES \
+            or {"Attack", "RequiresShield"} & set(gem["skillTypes"]):
+        return None
+    rules = game_rules()
+    kinds = {*rules.off_hands(named), *(r["off_hand"] for r in rules.passive_exceptions
+                                        if r["main_hand"] == named and not r.get("non_unique"))}
+    return option.type if option.type in kinds else None
+
+
 def main_hands(ctx: Context, skill: str, weapon_unique: str | None = None, swap: bool = False
                ) -> tuple[list[tuple[str | None, str | None]], list[str]]:
     """(weapon, sub-type) main hands a main skill can use under the request (weapon_archetypes)."""
     gem = ctx.all_gems[skill]
     request = ctx.request
-    weapon_unique = weapon_unique or (None if swap else request.weapon_unique)
+    if unique_off_hand(ctx, skill, weapon_unique, swap):
+        weapon_unique = None  # (SEARCHB49: the off hand holds it, weapon_archetypes)
+    else:
+        weapon_unique = weapon_unique or (None if swap else request.weapon_unique)
     forbidden = ctx.compiled.filters.forbidden_item_classes
     problems: list[str] = []
     types = gem.get("weaponTypes") or []
@@ -193,8 +234,12 @@ def main_hands(ctx: Context, skill: str, weapon_unique: str | None = None, swap:
         if not rules.weapon_in_game(request.weapon_type):
             problems.append(f"{request.weapon_type}s aren't in the game in patch {rules.patch}")
         # (no weapon requirement in the game, or a shield skill: its weapon is the off hand's Shield, weapon_archetypes)
-        free = not types and ("RequiresShield" in gem["skillTypes"]
-                              or (not attack and gem.get("name") not in WEAPON_BOUND_NO_TYPES))
+        # (SEARCHB48 row 4) a weapon the skill's own source fixes (a unique that grants it, the user's own weapon) is never
+        # swapped for the named type: "Malice (from Font of Power)", a Sceptre, was set up on a Bow, where the build can't
+        # wear the item, so it had no Malice at all. 50 of the 94 item-granted setups of THE USER's Bow request were such
+        # setups, and they took 3 of its 6 trials (POE2T37277)
+        free = weapon_unique is None and owned is None and not types and (
+            "RequiresShield" in gem["skillTypes"] or (not attack and gem.get("name") not in WEAPON_BOUND_NO_TYPES))
         mains = [m for m in mains if m[0] == request.weapon_type] or ([(request.weapon_type, None)] if free else [])
         if not mains:
             problems.append(f"{skill} can't be used with a {request.weapon_type}")
@@ -377,6 +422,8 @@ def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon
         if rule.get("lazy") and not lazy_named(ctx, rule, named) \
                 and not (lazy and passive_in_reach(ctx, ctx.class_of[ascendancy], passive)):
             continue
+        if (beside := unique_off_hand(ctx, skill, weapon_unique)) and offhand != beside:
+            continue  # (SEARCHB49: that hand holds the unique granting the skill)
         if offhand in forbidden or choice not in _OFFHAND_CHOICES.get(offhand, (Offhand.ANY, Offhand.WEAPON)):
             continue
         routes = [passive]
@@ -429,9 +476,24 @@ def offhand_non_unique(passive: str | None, offhand: str | None) -> bool:
                                  for r in game_rules().passive_exceptions)
 
 
-def usable_with(gem: dict, weapon: str | None, offhands: tuple[str, ...] = ()) -> bool:
+def off_hand_needed(gem: dict) -> frozenset[str] | None:
+    """(SEARCHB48 row 2; THE USER's own request) The off-hand items a skill can't be used without; None: any, or none held.
+    Gladiator's Prowess ("Striking with both of your Swords") is typed DualWieldOnly: PoB disables it unless the off hand
+    holds one of its weapon types too (CalcActiveSkill 559: "Off Hand weapon is not usable with this skill"). A shield
+    skill (Shield Charge, Resonating Shield) needs a Shield. (checked: every active skill of the 27491293 table for a type
+    naming a hand, a shield or dual wielding: DualWieldOnly sits on Prowess alone, RequiresShield on the shield skills;
+    NoDualWield and RequiresBothHands are left as they were, neither is about the off hand's kind)"""
+    kinds = gem.get("skillTypes") or ()
+    if "DualWieldOnly" in kinds:
+        return frozenset(gem.get("weaponTypes") or ())
+    return frozenset({"Shield"}) if "RequiresShield" in kinds else None
+
+
+def usable_with(gem: dict, weapon: str | None, offhands: tuple[str, ...] | None = None) -> bool:
     """Whether a skill works with a weapon set: a skill that lists weapon types needs one of them in the MAIN hand; a
-    skill that lists none works with anything. `offhands` is kept for the callers' signature and no longer decides.
+    skill that lists none works with anything. `offhands`: what the off hand holds (() nothing, None not said): a skill
+    that needs something there (off_hand_needed) can't be used without it. Before SEARCHB48 it didn't decide, so THE
+    USER's required Gladiator's Prowess was delivered beside a Sceptre, where it can't be used, as "0 presses".
     (SEARCH68; TRAIN_BINDINGS 8 Dec 23:06 from NEWS1 bcaf5537) PoB disables any skill, Attack or not, whose main hand
     isn't among its weapon types (CalcActiveSkill.lua ~527-546: "Main Hand weapon is not usable with this skill"; the
     disable branch carries no attack condition; minion summon skills excepted, which list none here). Before, non-Attacks
@@ -439,6 +501,12 @@ def usable_with(gem: dict, weapon: str | None, offhands: tuple[str, ...] = ()) -
     Attack whose type sat only in the OFF hand was read as usable (the manager 9 Dec 02:42: PoB disables it, so it got no
     set 2: an undercount). (checked: every gem's weaponTypes in data/pob-bb52d6b368/gems.json: no off-hand-only type is
     listed, so the off hand never was a case of its own; PoB's countsAsAll1H / asThoughUsing act on the main-hand item.)"""
+    needed = off_hand_needed(gem)
+    if needed is not None and offhands is not None and not needed & set(offhands):
+        return False
+    if offhands is not None and (rule := weapon_rule.rule_of(gem.get("name") or "")) \
+            and not weapon_rule.allowed(rule, [t for t in (weapon, *offhands) if t]):
+        return False  # (SEARCHB49, A67-570: Cyclone's pair of Swords)
     types = gem.get("weaponTypes") or []
     if not types:
         return True
@@ -526,7 +594,7 @@ def code_hands(ctx: Context, skill: str | None, hands: tuple[str | None, str | N
         if "RequiresShield" in kinds_of:
             fits = off == "Shield"
         elif types:
-            fits = (weapon or "None") in types
+            fits = usable_with(gem, weapon, (off,) if off else ())
         else:  # (an Attack that lists no weapon stays on the old rule; other skills have no game weapon requirement)
             fits = "Attack" not in kinds_of and gem.get("name") not in WEAPON_BOUND_NO_TYPES
         if not fits:
@@ -615,10 +683,16 @@ def _seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple
         lacks = [f"{name} ({' or '.join(sorted(homes))})" for name, (_, homes) in ctx.needs_ascendancy.items()
                  if ascendancy not in homes]
         return None, [f"your PoB code's ascendancy ({ascendancy}) can't have {', '.join(lacks)}, which you require"]
-    chosen = skill
+    chosen, notes = skill, []
     skill = skill or ctx.request.main_skill or central_of(ctx.request) or facts_main_skill(facts)  # (MAINRULE2)
     present = {gem["name"] for group in facts["skillGroups"] if group["enabled"] for gem in group["gems"]
                if not gem["support"]}
+    if skill not in present and not chosen and not ctx.request.main_skill and (saved := facts_main_skill(facts)) in present:
+        # (SEARCHB50, D54) the earlier result was set up around a skill its build doesn't hold (D21): refused, a Continue run
+        # threw the delivered build away and began from nothing, and a one-part run gave no build at all
+        notes.append(f"the earlier search set it up around {skill}, which the build doesn't hold; this search goes on from "
+                     f"{saved}, the skill the code was saved on")
+        skill = saved
     if skill is None or (skill not in present and not (chosen and skill in ctx.gems)):
         return None, [f"your PoB code has no {skill or 'main skill'} to keep as the main skill"]
     items = {item["slot"]: item for item in facts["items"]}
@@ -636,7 +710,6 @@ def _seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple
     if skill not in ctx.gems:
         source = ctx.skill_source(skill, ascendancy)
         granted_by = f"{source[0]}:{source[1]}" if source else None
-    notes = []
     hands = seed_hands(ctx, items, "Weapon 1", "Weapon 2")
     if main_on_two:
         fits, passive_two = code_hands(ctx, skill, skill_hands, facts, items.get("Weapon 2 Swap"), swap=True)
@@ -969,8 +1042,14 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
     if not ascendancies:
         problems.append(getattr(ctx, "ascendancy_conflict", None) or "no allowed ascendancy has passives to allocate")
     skeletons = []
-    for skill in skills:
+    for skill in dict.fromkeys(skills):
         found = skill_problems(ctx, skill)
+        if not found and (djinn := djinn_main.centre(skill)) != skill:
+            # (SEARCHB49 row 3) a djinn's Command: the build is set up around the djinn; the Command, a required skill,
+            # brings its own notable (Search.setup; skill_problems says when the request bans it)
+            if djinn in skills:
+                continue
+            skill, found = djinn, skill_problems(ctx, djinn)
         if found:
             problems += found
             continue
@@ -995,6 +1074,9 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
             sources = ", ".join(sorted({s for _, s, _ in ctx.granted_by[skill]}))
             problems.append(f"{skill} is granted ({sources}) but PoB has no gem data for it, so the tool can't score it")
             continue
+        # (SEARCHB48) what no allowed weapon setup holds is only said when no other source of the skill gives a setup (a Shield
+        # gives Parry: "Parry comes from a Dagger, which no allowed weapon setup holds" was no problem of the request)
+        made, unheld = len(skeletons), []
         for kind, source, source_ascendancy in ctx.granted_by.get(skill, []):
             # (ITEMS30, D45) a unique over the budget, or with no known price, that the user didn't require
             if kind == "unique" and (why := afford.dear_sources(ctx, skill).get(source)):
@@ -1011,7 +1093,7 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
                 # (a Shield's Parry / Raise Shield: the off hand; a Sceptre's grant: either hand, slot_bases)
                 archetypes = [a for a in archetypes if a[0 if grant_hand(kind, source, a[0]) == 0 else 2] == source]
                 if not archetypes:
-                    problems.append(f"{skill} comes from a {source}, which no allowed weapon setup holds")
+                    unheld.append(f"{skill} comes from a {source}, which no allowed weapon setup holds")
             usable = [a for a in ascendancies if source_ascendancy in (None, a)
                       or kind == "passive" and a in (ctx.passive_homes(source, source_ascendancy) or ())]
             if not usable:
@@ -1029,19 +1111,23 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
                     skeletons.append(Skeleton(ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand,
                                               f"{kind}:{source}", **route_fields(passive)))
                     named.add(weapon)
-            problems += [p for p in found if not (named and p == no_setup(skill))
-                         and not any(p.startswith(f"a {w} takes no off-hand weapon") for w in named)]
+            unheld += [p for p in found if not (named and p == no_setup(skill))
+                       and not any(p.startswith(f"a {w} takes no off-hand weapon") for w in named)]
+        if len(skeletons) == made:
+            problems += unheld
     kept = [s for s in skeletons if fits_holders(ctx, s.weapon, s.offhand) and slot_bases(ctx, s) is not None]
     if skeletons and not kept:
         held = [f"{skill} (from {unique})" for skill, unique in required_holders(ctx)]
         held += [f"{n} (from a {' or '.join(t for _, t in base_grants(ctx, n))})" for n in ctx.request.require.skills
                  if n not in ctx.gems and ctx.skill_source(n) is None and base_grants(ctx, n)]
         problems.append(f"no weapon setup for the main skill can also hold {', '.join(held)}")
-    swapped = []
-    for skeleton in kept:
-        skeleton, found = with_swap(ctx, skeleton)
-        swapped.append(skeleton)
-        problems += found
+    # (SEARCHB48 row 2) a setup that can't use a required skill in either weapon set (the request forbids swapping, or no
+    # single set holds the weapons) goes when another setup can: two Swords for Gladiator's Prowess, not the Sceptre beside
+    # them. When none can, they all stay with the problem named, as before
+    pairs = [with_swap(ctx, skeleton) for skeleton in kept]
+    able = [(s, found) for s, found in pairs if not found and not set_one_skills(ctx, s)]
+    swapped = [s for s, _ in able or pairs]
+    problems += [p for _, found in able or pairs for p in found]
     # (SEARCH68) a required Persistent skill set 1 can't use (set 2 can't carry it): those skeletons go when another
     # holds it in set 1; when none does, they stay with the problem named (the skill is off there: PoB disables it)
     runs_all = [s for s in swapped if not set_one_skills(ctx, s)]
@@ -1107,7 +1193,7 @@ def granted_candidates(ctx: Context) -> list[str]:
     names = []
     for name in ctx.granted_by:
         gem = ctx.all_gems.get(name)
-        if name in ctx.gems or gem is None or gem.get("support") or "Meta" in (gem.get("skillTypes") or []):
+        if name in ctx.gems or gem is None or djinn_main.command(name) or gem.get("support") or "Meta" in (gem.get("skillTypes") or []):
             continue
         if name in ctx.compiled.filters.forbidden_gems or name in SCREEN_HELD or skill_problems(ctx, name):
             continue

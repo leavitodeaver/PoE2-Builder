@@ -36,6 +36,5 @@
   "divines": 150,
   "gear_tier": "endgame"
  },
- "objective": "boss",
- "waits_for": "the djinn Command model (MECH lane): PoB has Kelari's Deception only as a minion skill (Data/Skills/minion.lua), so the tool can't use it as a main skill yet. Left out of runs until then; gate_user.py --include-waiting runs it."
+ "objective": "boss"
 }

@@ -47,7 +47,7 @@ from builder.search.rares import (
     INHERENT_SKILL,
 )
 from builder.search.objective import NO_DAMAGE_OFFSET, POINTS_OVER, Goal, deficit_shortfall, goal_value
-from builder.search.state import EPSILON, Build
+from builder.search.state import EPSILON, TRIAL_PRICED, Build, trials_that_fit
 from builder.search.conditions import FULL_UPTIME, SWITCH_ON
 
 # A flask or charm slot is switched on from SWITCH_ON (7%) of a boss fight, the conditions' number (the user, 9 Nov:
@@ -600,6 +600,14 @@ FILL_EMPTY_SOCKET_SECONDS = 20.0
 # as before (late_fill's slots past its window stay as they were)
 LIGHT_GEAR = os.environ.get("POE2_SEARCH_LIGHT_GEAR", "1") != "0"
 LIGHT_RARE_SECONDS = 8.0
+
+# (SEARCHB49; THE USER's Ice Shot request, POE2T37298: 173 DPS on a plain white bow, quiver, amulet, rings and belt, though the
+# bare gear step had 145 s) build_rare scores every base of the slot (a bow: 36), then every affix alone (24), then adds the
+# best affix again and again. With a few seconds a slot the clock ran out after the two rankings and before the first affix, so
+# it returned NOTHING and the slot stayed white; or it stopped at one or two lines (FRESH1's D103: 29 of 61 delivered rares).
+# The rankings already say what each affix is worth: when the clock cuts the fill, whole items are now put together from them
+# and scored in one what-if call (Gear.ranked_fill). A fill that ends in its time is unchanged. =0: as before
+RANKED_FILL_ON = os.environ.get("POE2_SEARCH_RANKED_FILL", "1") != "0"
 
 # (FINALIZE12; THE USER 14 Dec ~15:00: "it's still using white items as legitimate options"; the manager's FINALIZE12 brief
 # (1a) and THE USER's trade-down rule (memory poe2-build-priorities: over budget, trade down: lower tiers, shift mods between
@@ -1387,9 +1395,10 @@ class Gear:
         self.slots = dict(slots[:at] + [("Ring 3", SlotSpec("Ring"))] + slots[at:])
         self.apply_picks()  # (SLOTS1: a pick for Ring 3)
 
-    def setup(self, extra_uniques: list[str] = ()) -> list[str]:
+    def setup(self, extra_uniques: list[str] = (), grants: tuple[str, ...] = ()) -> list[str]:
         """Equip required uniques (locked) and a starting base in each weapon slot; the gear round
-        fills the rest by score. Returns problems (a required unique that fits no slot)."""
+        fills the rest by score. `grants`: the skill the setup's own unique is there for (Context.unique_option). Returns
+        problems (a required unique that fits no slot)."""
         build = self.build
         problems = self.setup_owned()
         problems += self.setup_unique_picks()
@@ -1408,7 +1417,7 @@ class Gear:
             if (picks.get("owned") or {}).get(slot) and worn is not None and worn.name == name and owned.get(name, 0) > 0:
                 owned[name] -= 1
         for name in dict.fromkeys(wanted):
-            option = self.ctx.unique_option(name)
+            option = self.ctx.unique_option(name, *grants)
             if option is not None and option.type == "Jewel":
                 continue  # (SEARCHD3: a passive-tree socket, Search.ensure_required_items)
             for _ in range(copies.get(name, 1) - pasted.get(name, 0)):  # (the user's own copies are in already)
@@ -1957,7 +1966,16 @@ class Gear:
                    required: Callable[[Affix], bool] | list[Callable[[Affix], bool]] | None = None,
                    base_name: str | None = None, variant: int | None = None) -> ItemOption | None:
         """_build_rare's item, with Perfect Flux on its granted skill when that pays (SEARCHC4, OFF by default)."""
-        option = self._build_rare(slot, deadline, required, base_name, variant)
+        # (SEARCHB49, state.TRIAL_PRICED) the slot's end holds for the real trials its what-ifs ask for too
+        build = getattr(self, "build", None)
+        ends = getattr(build, "item_trial_deadline", None)
+        if TRIAL_PRICED and build is not None:
+            build.item_trial_deadline = deadline if ends is None else min(ends, deadline)
+        try:
+            option = self._build_rare(slot, deadline, required, base_name, variant)
+        finally:
+            if TRIAL_PRICED and build is not None:
+                build.item_trial_deadline = ends
         if option is not None and self.pick_mins.get(slot):  # (SLOTS2) a trial that dropped a picked mod or its minimum
             from builder.request.slot_picks import meets_pick  # (a flux, an element transform) isn't the user's item
 
@@ -2101,6 +2119,19 @@ class Gear:
             current = best_value + self.lam * price_of(slot, chosen)
         else:
             cut = True
+        ranked_filled = False
+        if cut and RANKED_FILL_ON and sum(1 for _ in chosen) < sum(limits.values()):
+            filled, value = self.ranked_fill(slot, base, level, pools, limits, ranked, chosen, current, left, text, price_of,
+                                             utility=not magic)
+            if filled is not None:
+                chosen, current, ranked_filled = filled, value, True
+        # (SEARCHB49; THE USER 14 Dec: "it's still using white items as legitimate options") nothing scores in this slot: a slot
+        # that is empty or white still gets a rare of useful lines that cost no score, never a white item (POE2T37377: the belt)
+        worn = getattr(self.build, "equipped", {}).get(slot)  # (never `held`: ITEMS30's count of forced lines, tier_mix's)
+        if (not chosen and RANKED_FILL_ON and not magic and required is None and base_name is None
+                and getattr(self, "_squire_slot", None) != slot and (worn is None or is_normal(worn))):
+            chosen, current = self.fill_utility(slot, base, level, pools, limits, [], current, left, deadline)
+            ranked_filled = bool(chosen)
         if not chosen:
             return None
         # (SEARCHD1 hook) the rare keeps the affixes it has either way; a cut one is said in the result, a finished one
@@ -2114,7 +2145,7 @@ class Gear:
         else:
             unfinished.done(self, "gear", slot)
         utility: list = []
-        if not magic:  # (SEARCHB5; THE USER 23 Nov: no empty affix slots)
+        if not magic and not ranked_filled:  # (SEARCHB5; THE USER 23 Nov: no empty affix slots)
             utility, current = self.fill_utility(slot, base, level, pools, limits, chosen, current, left, deadline)
             chosen = chosen + utility
         if paid:  # (ITEMS30, D98: the best tiers for the money, line by line)
@@ -2223,6 +2254,55 @@ class Gear:
         ("resistance", re.compile(r"Resistances?\b", re.I)),
         ("quality of life", re.compile(r".")),
     )
+
+    def ranked_fill(self, slot: str, base: dict, level: int, pools, limits: dict, ranked: list, chosen: list, current: float,
+                    left: float, text: Callable, price_of: Callable, utility: bool = True) -> tuple[list | None, float]:
+        """(SEARCHB49; RANKED_FILL_ON's note) The affixes for a rare whose time ran out before its affix-by-affix fill ended,
+        from the ranking already made (`ranked`: [(the item's score with that affix alone, affix)]): (the whole item's
+        affixes, its score), (None, current) when no whole item beats what was `chosen`. Two whole items are put together,
+        the best tiers and the next tiers down (cheaper, so more lines fit the money), each line only where its own gain is
+        worth its price; each also with its empty places filled by the useful classes (UTILITY_CLASSES), among lines that
+        don't lower the score. One what-if call reads them all, so the pick is a scored whole item, never a guess."""
+        bare = current if not chosen else self.deltas(slot, [text(slot, base, level, [])])[0][0]
+        plans: list[list] = []
+
+        def fits(taken: list, a) -> bool:
+            return (a.group not in held_keys(taken) and sum(1 for x in taken if x.type == a.type) < limits.get(a.type, 0)
+                    and a in pools.choices(a, taken) and price_of(slot, taken + [a]) <= left + 1e-9)
+
+        for low in (False, True):
+            taken = list(chosen)
+            for score, affix in ranked:
+                if score <= bare + EPSILON:
+                    break
+                tiers = [affix.lower] if low and affix.lower is not None else pools.choices(affix, taken)
+                a = next((x for x in tiers if fits(taken, x)), None)
+                if a is not None and score - bare > self.lam * (price_of(slot, taken + [a]) - price_of(slot, taken) if taken
+                                                                else price_of(slot, [a])):
+                    taken.append(a)
+            plans.append(taken)
+            if not utility:
+                continue
+            full = list(taken)
+            spare = [(s, x) for s, a in ranked if s >= bare - EPSILON for x in (a.lower or a,)]
+            for _, pattern in self.UTILITY_CLASSES:
+                for _, a in spare:
+                    if any(pattern.search(line) for line in a.lines) and fits(full, a):
+                        full.append(a)
+            plans.append(full)
+        found = []
+        for plan in plans:
+            if len(plan) > len(chosen) and plan not in found:
+                found.append(plan)
+        if not found:
+            return None, current
+        scored = self.deltas(slot, [text(slot, base, level, plan) for plan in found])
+        # (a tie goes to the fuller item: the lines cost nothing the score sees; THE USER: no empty affix places)
+        value, _, best, score = max((s - self.lam * price_of(slot, plan), len(plan), i, s) for i, (plan, (s, _)) in enumerate(zip(found, scored)))
+        now = current - (self.lam * price_of(slot, chosen) if chosen else 0.0)
+        if value < now - EPSILON:
+            return None, current
+        return found[best], score
 
     def fill_utility(self, slot: str, base: dict, level: int, pools, limits: dict, chosen: list, current: float,
                      left: float, deadline: float) -> tuple[list, float]:
@@ -5485,6 +5565,9 @@ class Gear:
                     continue
                 if current is not None and current.raw and any(name in current.raw for name in granted):
                     continue  # (the slot already holds an item granting it)
+                if trials_that_fit(build, deadline - clock.now()) == 0:  # (SEARCHB49, state.TRIAL_PRICED: it can't end in its share)
+                    build.trials_unpaid = getattr(build, "trials_unpaid", 0) + 1
+                    continue
                 snap, before = build.snapshot(), build.score
                 self.put(slot, option)
                 self.settle()

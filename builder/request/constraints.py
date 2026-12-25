@@ -860,7 +860,12 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     uniques_present = lambda f: {i["name"] for i in f["items"] if i["rarity"] == "UNIQUE"}
     augments_present = lambda f: {r for i in f["items"] for r in i["runes"] if isinstance(r, str)}
     classes_present = lambda f: {i["type"] for i in f["items"]}
-    presence_check("Required skills", required["skills"], gems_present, True)
+    def skills_present(f: dict) -> set[str]:  # (SEARCHB49: a djinn's Command has no gem: the djinn and its notable)
+        from builder.search import djinn_main
+
+        return gems_present(f) | djinn_main.held(f["skillGroups"], passives_present(f))
+
+    presence_check("Required skills", required["skills"], skills_present, True)
     presence_check("Required supports", required["supports"], gems_present, True)
     for skill, supports in pins:  # (UI2) each pinned support in its own skill's group, not just somewhere
         def pin_check(f: dict, skill: str = skill, supports: list[str] = supports) -> CheckResult:

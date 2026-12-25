@@ -112,6 +112,7 @@ def _path_run(monkeypatch, keep: bool):
 
 
 def test_the_pick_pressed_again_from_the_last_trial_lands_in_the_other_state(monkeypatch):
+    monkeypatch.setattr(inner, "PRESS_CONFIRM", False)  # (SEARCHB48's check reads the pick again and keeps the state it read)
     build = _path_run(monkeypatch, False)
     # 0.5/s read 160 x 0.95 = 152 (up from below) and was chosen; pressed again from the 2/s trial it reads 110 x 0.95
     assert build.objective.press_choices == {"Sniper's Mark": 0.5}

@@ -5,10 +5,11 @@ The required tail is the steps finalize never skips (FINALIZE3's overcount guard
 the filler fill (no empty slot) and the press rates (the main's share of the player's time). POE2T20727 (bt3, 120 s, 1
 loaded worker) ran them 44.5 + 29.3 + 16.4 s, all past its hard end, because no plan held time for them.
 
-Each finished run records what they cost (finalize's `tail_costs`: wall seconds per step, the finish per pass) with its
-worker count in data/finalize_costs.json (POE2_FINALIZE_COSTS=<path>: another file, the tests' own); the plan reads the
-median of the last RECENT runs at that worker count, or DEFAULTS when none is recorded. Under the gates' CPU clock the
-plan reads DEFAULTS only and nothing is recorded (a gate pair's plan must not move with the PC's wall times).
+(SEARCHB50, FRESH1's D65; THE USER, 22 Dec 2026: "No, start fresh each time") Every plan reads DEFAULTS. Until then each
+finished run recorded its steps' seconds in data/finalize_costs.json and the next runs' plans read them: a few cut runs taught
+every later search to give the step that fills empty support sockets 0.1-0.2 s, in THE USER's own folder too, and the lanes'
+test runs wrote the same file. Now a file is read and written only where POE2_FINALIZE_COSTS=<path> names one (the tests' own):
+the median of its last RECENT runs at that worker count. Under the gates' CPU clock DEFAULTS alone, as before.
 POE2_SEARCH_REQUIRED_TAIL=0: no reserve and no hint (before). Time budgets (LOW), not game numbers.
 """
 from __future__ import annotations
@@ -118,18 +119,18 @@ def confirm_pass() -> bool:
     return os.environ.get("POE2_SEARCH_FINISH_CONFIRM", "1") != "0"
 
 
-def path() -> Path:
-    override = os.environ.get("POE2_FINALIZE_COSTS", "").strip()
-    if override:
-        return Path(override)
-    from builder.data import DATA_ROOT
-
-    return DATA_ROOT / "finalize_costs.json"
+def path() -> Path | None:
+    """The file of recorded costs, None when none is named: a search never learns from earlier ones (the head's note)."""
+    named = os.environ.get("POE2_FINALIZE_COSTS", "").strip()
+    return Path(named) if named else None
 
 
 def _read() -> dict:
+    p = path()
+    if p is None:
+        return {}
     try:
-        data = json.loads(path().read_text(encoding="utf-8"))
+        data = json.loads(p.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -264,12 +265,12 @@ RESERVE_SHARE = 0.5
 
 
 def record(workers: int, measured: dict | None, warm: float | None = None) -> None:
-    """Add a finished run's step costs (finalize's tail_costs) and its warm-up seconds to the file, unless the run was a
-    loaded PC's (FINALIZE11: loaded); never raises (a check's bookkeeping is never a reason to lose a result). Written atomically (a temporary file, then a rename)."""
-    if not on() or loaded(measured):  # (FINALIZE11: a loaded PC's readings would size the next runs' reserve)
+    """Add a finished run's step costs (finalize's tail_costs) and its warm-up seconds to the file POE2_FINALIZE_COSTS names
+    (none named: nothing is kept), unless the run was a loaded PC's (FINALIZE11: loaded); never raises (a check's bookkeeping is never a reason to lose a result). Written atomically (a temporary file, then a rename)."""
+    p = path()
+    if p is None or not on() or loaded(measured):  # (FINALIZE11: a loaded PC's readings would size the next runs' reserve)
         return
     try:
-        p = path()
         data = _read()
         runs = data.setdefault(str(max(1, int(workers))), {})
         items = dict(measured or {})
@@ -319,7 +320,7 @@ def short_note(run_seconds: float, workers: int, measured: bool = True) -> str |
     reserved = required_tail_seconds(workers, measured, run_seconds)
     return (f"asked {run_seconds:.0f} s; the shortest workable time on {max(1, int(workers))} worker(s) is "
             f"{math.ceil(shortest):.0f} s: finalize's required steps were reserved {reserved:.0f} of the {tail:.0f} s "
-            "their light forms take on this PC (at most half the asked time), and what didn't fit ran past the time "
+            "their light forms usually take (at most half the asked time), and what didn't fit ran past the time "
             "limit in its light form")
 
 

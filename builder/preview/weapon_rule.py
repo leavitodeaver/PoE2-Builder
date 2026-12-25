@@ -9,13 +9,27 @@ none of them can't use the skill, so its main-skill DPS is 0 (a DPS MORE of -100
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any
+from functools import lru_cache
+from typing import Any, Iterable
 
 
-def allowed(rule: list[list[str]], held: list[str]) -> bool:
+def allowed(rule: Iterable[Iterable[str]], held: Iterable[str]) -> bool:
     """Whether the held weapon types (Weapon 1, Weapon 2) meet one of the rule's sets."""
     have = Counter(held)
     return any(not (Counter(need) - have) for need in rule)
+
+
+@lru_cache(maxsize=None)
+def rule_of(name: str) -> tuple[tuple[str, ...], ...]:
+    """The weapon sets a skill's row lists; () without a rule. (SEARCHB49, AUDIT110 A67-570: for the search's list of setups)"""
+    from builder.preview import gem_rows
+
+    row = next((r for r in gem_rows() if r["name"] == name), None)
+    return tuple(tuple(s) for s in ((row or {}).get("model") or {}).get("weapon_rule") or ())
+
+
+def said(rule: Iterable[Iterable[str]]) -> str:
+    return " or ".join(" + ".join(s) for s in rule)
 
 
 def held_types(build: Any) -> list[str]:
@@ -25,17 +39,15 @@ def held_types(build: Any) -> list[str]:
 
 def weapon_rule_model(build: Any, main: Any) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the main skill refused when the build's weapons meet none of its row's weapon_rule sets."""
-    from builder.preview import gem_rows
     from builder.search import models
 
-    row = next((r for r in gem_rows() if r["name"] == getattr(main, "name", None)), None)
-    rule = ((row or {}).get("model") or {}).get("weapon_rule")
+    rule = rule_of(getattr(main, "name", None) or "")
     if not rule:
         return [], []
     held = held_types(build)
     if allowed(rule, held):
         return [], []
-    needs = " or ".join(" + ".join(s) for s in rule)
+    needs = said(rule)
     return ([models.raw_mod("DPS", "MORE", -100, main.name)],
             [{"label": f"{main.name} can't be used with these weapons", "value": "x0", "confidence": "MEDIUM",
               "basis": f"poe2db requires {needs}; this build holds {', '.join(held) or 'no weapon'}",

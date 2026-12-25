@@ -16,11 +16,10 @@ from builder.search import inner
 # forgotten in Search.load, as boss_stats was, until somebody has shown otherwise.
 SETUP_ONLY = {
     "build.phase": "which step is running: each task sets its own",
+    "self.play_loaded": "read once, right after the code was read (press_unpressed)",
     "self.radius_lost": "what reading the code dropped: a note of that task's own summary",
     "self.seed_usable": "read once, while the code is set up (usable_gems.fit_seed)",
 }
-# (MISSING6, 25 Dec) Set on searchb-s47 only: a branch without it (missing-4) failed on a row for a field it doesn't have
-ELSEWHERE = {"self.play_loaded": "read once, right after the code was read (press_unpressed)"}
 
 
 def fields_set(cls: ast.ClassDef, name: str) -> set[str]:
@@ -39,7 +38,7 @@ def test_every_field_a_setup_puts_is_put_back_by_load():
     search = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Search")
     put, back = fields_set(search, "setup") | fields_set(search, "setup_seed"), fields_set(search, "load")
     assert "build.boss_stats" in put and "build.boss_stats" in back
-    assert put - back - set(ELSEWHERE) == set(SETUP_ONLY)
+    assert put - back == set(SETUP_ONLY)
 
 
 @pytest.fixture(scope="module")

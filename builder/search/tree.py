@@ -555,7 +555,7 @@ class Tree:
         says the stop fired."""
         from builder.search.state import OutOfTime
 
-        start = self.points_left()
+        start, began = self.points_left(), clock.now()
         rejected: set[int] = set()
         self.quick_cut = False
         while clock.now() < deadline:
@@ -624,7 +624,10 @@ class Tree:
                     break
             if not took or self.quick_cut:
                 break
-        return start - self.points_left()
+        spent = start - self.points_left()
+        if spent > 0:  # (SEARCHB51, A67-587: what a point costs here, for the last look's own fill)
+            self.quick_rate = (clock.now() - began) / spent
+        return spent
 
     def frontier(self, limit: int, lines: bool = False) -> list[Candidate]:
         reach = min(FAR_REACH, limit)

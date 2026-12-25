@@ -261,21 +261,62 @@ def relevance(ctx: Any, skills: list[str], ascendancy: str | None, seed: str | N
 
 
 def order(setups: list, skill_of, ctx: Any, ascendancy: str | None, seed: int = 0,
-          rel: dict[str, float] | None = None, code: str | None = None, weapon_of=None) -> tuple[list, dict[str, float]]:
+          rel: dict[str, float] | None = None, code: str | None = None, weapon_of=None,
+          mixed: bool = False) -> tuple[list, dict[str, float]]:
     """The screen's setups in their order, and each skill's relevance (`rel`: already worked out). `weapon_of`: a setup's
     main-hand item type, for the damage prior (without it, the order is by relevance alone). Off (or no profile and no
-    prior): the old seeded shuffle."""
+    prior): the old seeded shuffle.
+    `mixed` (SEARCHB47 row 3; a run on the real clock, the switch not set): the two orders in turn, one setup from the
+    game's data, one from the shuffle, none twice. A 10-minute run reads about a tenth of its setups (the Ice Shot request:
+    21 of 259 on 3 engines), so by the shuffle alone a tenth of the skills that hit hard or fit the request got a reading.
+    Whole, the data's order won on one build and lost on another (SEARCHD12: +76%, -60%, one draw each), so half stays."""
     setups = list(setups)
+    if mixed and SWITCH not in os.environ:
+        led, rel = _by_data(setups, skill_of, ctx, ascendancy, seed, rel, code, weapon_of)
+        drawn = list(range(len(setups)))
+        random.Random(seed).shuffle(drawn)
+        if led is None:
+            return [setups[i] for i in drawn], {}
+        turns = [i for pair in zip(led, drawn) for i in pair]
+        return [setups[i] for i in dict.fromkeys(turns)], rel
     if not enabled():
         random.Random(seed).shuffle(setups)
         return setups, {}
+    led, rel = _by_data(setups, skill_of, ctx, ascendancy, seed, rel, code, weapon_of)
+    if led is None:
+        random.Random(seed).shuffle(setups)
+        return setups, rel
+    return [setups[i] for i in led], rel
+
+
+# (SEARCHB49; POE2T37298, THE USER's Ice Shot request) 2 of the 7 setups that run had time to screen were built around a buff with no
+# damage of its own (Mana Remnants, Powered by Verisium). Such setups are drawn after all the others, never dropped. Over all 211
+# setups of that request (POE2T37375) the rule puts 54 last (1,128 of 5,380 s); the best of them ranked 226, the 14th best of all 625.
+# POE2_SEARCH_SCREEN_DAMAGE_FIRST=0: mixed in, as before
+DAMAGE_FIRST = os.environ.get("POE2_SEARCH_SCREEN_DAMAGE_FIRST", "1") != "0"
+
+
+def damage_first(setups: list, skill_of, gems: dict[str, dict]) -> list:
+    """(DAMAGE_FIRST's note) The setups whose main skill may deal damage (required_use.may_deal_damage), then the others, each in the
+    order they came."""
+    from builder.search.required_use import may_deal_damage
+
+    if not DAMAGE_FIRST:
+        return list(setups)
+    last = [s for s in setups if not may_deal_damage(gems.get(skill_of(s)))]
+    held = {id(s) for s in last}
+    return [s for s in setups if id(s) not in held] + last
+
+
+def _by_data(setups: list, skill_of, ctx: Any, ascendancy: str | None, seed: int, rel: dict[str, float] | None,
+             code: str | None, weapon_of) -> tuple[list[int] | None, dict[str, float]]:
+    """The setups' places in the data's order (None: the data says nothing of any of them), and each skill's relevance."""
     if rel is None:
         rel = relevance(ctx, sorted({skill_of(s) for s in setups}), ascendancy, code)
     place = screen_prior.ranks(ctx, setups, skill_of, weapon_of) if weapon_of else [0.0] * len(setups)
     if not any(rel.values()) and not any(place):
-        random.Random(seed).shuffle(setups)
-        return setups, rel
+        return None, rel
     rng = random.Random(seed)
     weights = [1.0 + BOOST * rel.get(skill_of(s), 0.0) + PRIOR * p * p for s, p in zip(setups, place)]
     keyed = [(rng.random() ** (1.0 / w), i) for i, w in enumerate(weights)]
-    return [setups[i] for _, i in sorted(keyed, key=lambda k: -k[0])], rel
+    return [i for _, i in sorted(keyed, key=lambda k: -k[0])], rel

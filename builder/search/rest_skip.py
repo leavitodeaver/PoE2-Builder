@@ -43,7 +43,9 @@ ENABLED = os.environ.get("POE2_SEARCH_REST_SKIP", "1") != "0"
 # repeats skipped
 COUNTS = {"quiet": 0, "skipped": 0}
 
-SKIP_ATTRS = frozenset({"engine", "ctx", "report", "lua"})
+# ("assumed": SEARCHB49, AUDIT110 A67-568: Objective.assumed is this very Assumptions, read whole as its own owner below; through the
+# objective it brought the build back in with the caches KEYED sets apart, so no two passes were ever alike)
+SKIP_ATTRS = frozenset({"engine", "ctx", "report", "lua", "assumed"})
 # (owner, attribute) -> keyed caches stored as (key, value): only the value half is compared for "quiet".
 # build._model_texts: (build.commits when read, the sourceLines texts) (state.Build._build_texts); the switch's setConfig
 # raises commits, so the next apply refills it under a new key. assumptions.minion_cache: (a key of the groups, lines and

@@ -216,7 +216,7 @@ def _spirit_search(unreserved, floor=0, gain=True):
     gems = SimpleNamespace(ctx=SimpleNamespace(request=SimpleNamespace(floors=SimpleNamespace(spare_spirit=floor))),
                            calls=0)
 
-    def persistent_round():
+    def persistent_round(until=None):
         gems.calls += 1
         if gain and build.stats["SpiritUnreserved"] > 0:
             build.stats["SpiritUnreserved"] = 0
@@ -268,7 +268,8 @@ def test_a_persistent_round_past_the_window_is_stopped_and_put_back():
     s = _spirit_search(200)
     seen = {}
 
-    def slow_round():
+    def slow_round(until=None):
+        assert until < s.build.stop_at  # (SEARCHB49: its trials end before the window does)
         seen["stop_at"] = s.build.stop_at
         s.build.score += 5.0  # (a half-made change the cut must undo)
         s.build.stopped = True
@@ -291,7 +292,7 @@ def test_before_persistent_is_the_pass_order():
 def test_finalize_tries_spirit_after_the_points_in_the_same_window():
     src = inspect.getsource(inner.finalize_task)
     assert src.index("spend_points_round(search, spend, trace, borrow=") < src.index(
-        "spend_spirit_round(search, window - clock.now(), trace)") < src.index("search.run(deadline")
+        "spend_spirit_round(search, window - clock.now(), trace") < src.index("search.run(deadline")
     assert "spent_spirit_row(search, line_resume)" in src
 
 
@@ -330,7 +331,7 @@ def test_empty_jewel_sockets_are_filled_and_the_rest_named():
 
 def test_finalize_fills_jewels_after_spirit_in_the_same_window():
     src = inspect.getsource(inner.finalize_task)
-    assert src.index("spend_spirit_round(search, window - clock.now(), trace)") < src.index(
+    assert src.index("spend_spirit_round(search, window - clock.now(), trace") < src.index(
         "spend_jewels_round(search, window - clock.now(), trace)") < src.index("search.run(deadline")
     assert "spent_jewels_row(search)" in src
 

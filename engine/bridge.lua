@@ -69,6 +69,37 @@ function BRIDGE_QUEST.reached(areaLevel)
 	return (areaLevel or 0) <= level
 end
 
+-- (SEARCHB48, the manager 22 Dec 2026 22:16: an UNDERCOUNT, and a fault in codes handed on) A reward of two or more lines
+-- ("30% increased Charm Charges Gained", "+1 Charm Slot") is saved in a code as one Config string with line breaks inside,
+-- and PoB reads it line by line (ConfigOptions.lua applyModsFromString). A code that went through an XML tool lost them:
+-- the XML rules turn a line break inside an attribute into a space, and PoB's own reader drops "&#10;" (runtime/lua/xml.lua
+-- decodeContent). PoB then finds one line it doesn't know, and every part of the reward is gone. So a quest string that is
+-- one of the rewards' texts but for its spacing gets PoB's own text back before PoB loads it; every other byte stays.
+function BRIDGE_QUEST.mend(xmlText)
+	local named = { ["<"] = "&lt;", [">"] = "&gt;", ["&"] = "&amp;", ["'"] = "&apos;", ['"'] = "&quot;" }
+	local function bare(text)
+		return (text:gsub("&#%w+;", ""):gsub("%s+", ""))
+	end
+	local whole = { }
+	for _, quest in ipairs(data.questRewards) do
+		for _, option in ipairs(quest.Options or { }) do
+			if option:find("\n", 1, true) then
+				local saved = option:gsub("[<>&'\"]", named)
+				whole[bare(saved)] = saved
+			end
+		end
+	end
+	return (xmlText:gsub("<Input%s[^>]*>", function(tag)
+		if not tag:find('name="quest', 1, true) then
+			return nil
+		end
+		return (tag:gsub('(%sstring=")([^"]*)', function(open, text)
+			local saved = whole[bare(text)]
+			return saved and open .. saved or nil
+		end, 1))
+	end))
+end
+
 -- (GGG6 turn 2, the manager 07:53 (3)) Under the 1.0 rules a campaign reward's area level is the 1.0 game's own
 -- (WorldAreas.AreaLevel, raw game-27335028 read by scratch/ggg6/read_worldareas.py: Clearfell 2, Trial of the Sekhemas 22
 -- match PoB's, so the layout reads right), by PoB's area name, where it differs from PoB 0.5's. Every other reward keeps
@@ -9795,6 +9826,7 @@ function bridge.loadXml(args)
 		local joined = list .. (list ~= "" and "," or "") .. table.concat(added, ",")
 		return head:gsub('(%snodes=")[^"]*"', function(open) return open .. joined .. '"' end, 1) .. body .. tail
 	end)
+	xmlText = BRIDGE_QUEST.mend(xmlText)
 	bridge.cullFromXml(xmlText)
 	loadBuildFromXML(xmlText, args.name or "build")
 	-- (PARSE2) An imported build's item whose base PoB's loaded data doesn't hold (a 1.0 base on the 0.5 data, a
@@ -14083,6 +14115,9 @@ function bridge.useRates(args)
 				-- (MISSING1 O1, models.companion_paid) the Mana a second your Demon Magus' Spells cost YOU, and its DPS
 				companionMana = companionMana and jsonNumber(companionMana) or nil,
 				companionDPS = companionDPS and jsonNumber(companionDPS) or nil,
+				-- (SEARCHB49, dot_split.read) its minion's plain damage over time, as Full DPS adds it (Calcs.lua's minion pass)
+				minionDot = env.minion and env.minion.output and type(env.minion.output.TotalDot) == "number"
+					and env.minion.output.TotalDot > 0 and jsonNumber(env.minion.output.TotalDot) or nil,
 				-- (MECHB83, A44-24: Sniper's Mark used up by minions' crits, Assumptions.side_crits) its minion's counted
 				-- skill's crit chance and hit chance (PoB's minion CritChance / HitChance, %)
 				minionCritChance = env.minion and env.minion.output and type(env.minion.output.CritChance) == "number"

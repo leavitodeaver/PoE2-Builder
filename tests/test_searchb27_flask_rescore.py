@@ -90,7 +90,7 @@ def test_before_the_deadline_every_flask_case_runs(monkeypatch):
 
 def test_the_deadline_passing_mid_way_stops_there(monkeypatch):
     monkeypatch.setattr(state, "FLASK_RESCORE_ALL", True)
-    times = iter([10.0, 60.0])  # (read at the put-backs from the 3rd on: the 4th trial starts, the 5th doesn't)
+    times = iter([10.0, 10.0, 10.0, 60.0])  # (SEARCHB49: two reads before the trials; then at the put-backs from the 3rd on: the 4th starts, the 5th doesn't)
     monkeypatch.setattr(state.clock, "now", lambda: next(times, 60.0))
     build = FakeBuild()
     build.item_trial_deadline = 50.0

@@ -29,7 +29,7 @@ from builder.search import both_halves  # (MISSING6, U104: a balanced search's b
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
 from builder.pob import codes
-from builder.pob.pool import EnginePool, GaveUp, WorkerError, default_workers
+from builder.pob.pool import DIED, EnginePool, GaveUp, WorkerError, default_workers, out_of_memory
 from builder.report.checklist import checklist
 from builder.report.shopping import shopping_list
 from builder.request.constraints import fmt, fmt_against
@@ -43,14 +43,18 @@ from builder.search import afford  # (ITEMS30)
 from builder.search import missing9  # (O10)
 from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
+from builder.search import djinn_main  # (SEARCHB49: a djinn's Command a request names)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
-from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, central_hold, central_of, dear_candidates, enumerate_skeletons, granted_by_request, granted_candidates,
+from builder.search.skeletons import (SCREEN_HELD, NoMainSkill, Skeleton, candidate_skills, central_hold, central_of, dear_candidates, enumerate_skeletons, granted_by_request, granted_candidates,
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
 from builder.search import side_engines  # (PERF192: finalize's idle engines)
 from builder.search import partial_build, play_state, screen_first  # (SEARCHB46: a found build is always delivered)
+from builder.search import finish_search  # (SEARCHB47: the finish's idle engines search on, then finish)
+from builder.search import verdict  # (SEARCHB50: which of the search's problem lines are reasons)
+from builder.search import trial_pick  # (SEARCHB47: how trials rank, which are finished, required skills used)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 from builder.pob import data10  # (REL11: one overlay for the whole search, data10.held())
@@ -571,6 +575,13 @@ def unsettled_headline(final: dict) -> tuple[float, float | None]:
     return delivered, None
 
 
+def shown_dps(final: dict) -> float:
+    """(SEARCHB50, FRESH1's D27) The DPS the page shows for a finished build. Every comparison of two finished builds reads it:
+    "a run never returns a build worse than the one it was given" weighed the higher reading of an unsettled build, so
+    10,000 that settles at 4,000 beat a start of 6,000 and the page showed 4,000."""
+    return unsettled_headline(final)[0]
+
+
 def dps_gate_on_headline(checks: list[dict], gate: float | None, headline: float, pob_full: float | None = None) -> None:
     """(SEEDFIX1; AUDIT97 A67-318, an OVERCOUNT in the verdict) The request's DPS gate is met by the Full DPS headline the
     result shows (unsettled_headline's: Objective.dps with the press rates, uptimes and the tool's models), not PoB's
@@ -630,23 +641,25 @@ SEED_STRIDE = 1_000_003  # (Run.seed_base: well past every task seed a run makes
 # finalize leaves idle (finalize ran one task, two with a seed's floor, on a pool of 3+), and the build delivered is the
 # best of them FINISHED, by the same key as the seed's floor (Run.floor_key: requirements short first, then the goal):
 # never below the best finalist, each read by the same finishing steps
+# (SEARCHB47 row 1) By default 3 in a run on the real clock, the best of each setup first (trial_pick.finalists), on
+# engines the finish left idle: THE USER's Ice Shot request finished one setup on one of 3 engines for 418 of its 716 s.
+# The gates' CPU clock charges each task, so it keeps 1 unless the variable says otherwise.
 FINAL_LINES = max(1, int(os.environ.get("POE2_SEARCH_FINAL_LINES", "1") or 1))
+FINAL_SETUPS = 1 if os.environ.get("POE2_SEARCH_FINAL_LINES") else 3
+
+
+FAR_MORE = 1.5  # (SEARCHB49, a display bound: how much more damage another finished build needs to be named beside the one delivered)
+
+
+def final_lines(cpu_clock: bool) -> int:
+    """How many builds a run finishes side by side (at most: only on engines the finish leaves idle)."""
+    return FINAL_LINES if cpu_clock else max(FINAL_LINES, FINAL_SETUPS)
 
 
 def final_candidates(seen: list[dict], best: dict, count: int) -> list[dict]:
-    """(SEARCH64, FINAL_LINES) The run's best result first, then the next best by rank_key whose states differ from every
-    one taken (same_state_text), up to `count` in all."""
-    taken = [best]
-    texts = {same_state_text((best.get("state") or {}).get("xml"))}
-    for result in sorted(seen, key=rank_key):
-        if len(taken) >= count:
-            break
-        text = same_state_text((result.get("state") or {}).get("xml"))
-        if text is None or text in texts:
-            continue
-        texts.add(text)
-        taken.append(result)
-    return taken
+    """(SEARCH64, FINAL_LINES) The run's best result first, then the best of each other setup, then the next best whose
+    states differ from every one taken (same_state_text), up to `count` in all (SEARCHB47: trial_pick.finalists)."""
+    return trial_pick.finalists(seen, best, count, same_state_text)
 
 
 def pick_final(finals: list[Any], key: Callable[[dict], Any]) -> int:
@@ -694,8 +707,14 @@ STOPPED_REASON = ("Stopped before any build was found: the search was stopped be
 NOT_FINISHED_REASON = ("Not finished: the search's time ran out while it was still screening main skills ({screened} of "
                        "{of} skill setups screened, none of them dealing damage yet), so it has no build to show and "
                        "whether the request can be met isn't judged. Run it again with a longer search time.")
+# (SEARCHB47 row 2; POE2T32173: "every search task failed" was all a player was told)
+NO_MEMORY_REASON = ("Not enough memory: this PC ran out of memory for the search's PoB engines, even with one engine at a "
+                    "time, so there is no build to show and whether the request can be met isn't judged. An engine needs "
+                    "about 1 GB free. Close other programs, then search again.")
 # POE2_SEARCH_SCREEN_TIMEOUT (ON; "0" = before: the screen ends at its share and the run says "Infeasible")
 SCREEN_TIMEOUT = os.environ.get("POE2_SEARCH_SCREEN_TIMEOUT", "1") != "0"
+# POE2_SEARCH_MEMORY_RETRY=0: a search task that runs out of memory fails for good (before SEARCHB47)
+MEMORY_RETRY = os.environ.get("POE2_SEARCH_MEMORY_RETRY", "1") != "0"
 SCREEN_MORE_MIN = 5.0  # (s, LOW: a time budget) the least extra screen time worth starting
 
 
@@ -846,15 +865,19 @@ class Run:
                           evals=self.evals_done + sum(p.get("evals", 0) for p in self.live.values()))
         return on_progress
 
+    refused: list[str] = []  # (SEARCHB48: the setups whose own main skill never appeared, skeletons.NoMainSkill)
+
     def _record(self, results: list[Any]) -> list[dict]:
         good = []
         for result in results:
+            if isinstance(result, WorkerError) and NoMainSkill.__name__ in (said := error_text(result, 300)):
+                note = f"A setup was left out: {said.split(f'{NoMainSkill.__name__}: ', 1)[-1]}."  # (SEARCHB48: no fault)
+                self.refused = list(dict.fromkeys([*self.refused, note]))
+                self.notes += [note] if note not in self.notes else []
+                continue
             if isinstance(result, WorkerError):
                 self.notes.append(f"a search task failed: {error_text(result, 300)}")
-                # (SEARCH46; the manager 28 Nov 15:40: gate4 tasks died with "ZeroDivisionError" and no one had the
-                # traceback) the whole worker traceback goes to the run log (stderr) and the event stream
-                print("a search task failed:", str(result).strip(), sep="\n", file=sys.stderr, flush=True)
-                self.emit("task_failed", traceback=str(result).strip())
+                self.log_failure("a search task failed", result)
                 continue
             if result is None:
                 continue
@@ -881,18 +904,18 @@ class Run:
                       restore_drift=result.get("restore_drift"), line=result.get("line"),
                       over_budget=result.get("over_budget"),  # (SEARCH8: where the tree first went over its points)
                       gear=result.get("gear"))  # (SEARCH20: empty gear slots, where the gear round resumes, spent)
-            if FINAL_LINES > 1 and result.get("state") is not None:  # (SEARCH64: the finalists' pool)
+            if result.get("state") is not None:  # (SEARCH64: the finalists' pool; SEARCHB47: every run's)
                 self.seen.append(result)
-            if result.get("seed_start") and self.seed_start is None:
-                self.seed_start = result["seed_start"]
+            if (start := result.get("seed_start")) and (self.seed_start is None or number(start["dps"]) > number(self.seed_start["dps"])):
+                self.seed_start = start  # (SEARCHB49: the best of the code's starts, not the first one back)
             # Ranked on the request's goal, whichever the search had; its own goal picks the state
             # its line of searches continues from
             result["search_value"] = result.get("value", result["dps"])
             result["value"] = self.goal_of(result)
             label = result["label"]
-            if label not in self.probes or rank_key(result) < rank_key(self.probes[label]):
+            if label not in self.probes or trial_pick.trial_key(result) < trial_pick.trial_key(self.probes[label]):
                 self.probes[label] = result
-            if self.best is None or rank_key(result) < rank_key(self.best):
+            if self.best is None or trial_pick.trial_key(result) < trial_pick.trial_key(self.best):  # (SEARCHB47)
                 self.best = result
                 self.emit("best", skeleton=label, dps=result["dps"], clear=result.get("clear"),
                           value=result.get("value"), score=result["score"],
@@ -1053,14 +1076,45 @@ class Run:
         return states.get((label, goal or self.request.objective)) or states.get((label, self.request.objective))
 
     def goal_of(self, result: dict) -> float:
-        """A result's (or progress report's) value on the request's goal."""
-        return goal_value(self.request.objective, result["dps"], result.get("clear") or 0.0)
+        """A result's (or progress report's) value on the request's goal (a finished one's at the DPS the page shows)."""
+        return goal_value(self.request.objective, shown_dps(result), result.get("clear") or 0.0)
 
     def _tasks(self, pool: EnginePool, tasks: list[tuple[str, dict]]) -> list[Any]:
-        raw = pool.run_tasks(tasks, on_progress=self._progress(), should_cancel=self.should_cancel)
+        raw = pool.run_tasks(tasks, on_progress=self._progress(), should_cancel=self.should_cancel, **self.memory_retry(
+            pool, lambda results: self.best is None and not any(isinstance(r, dict) for r in results)
+            or self.remaining() - getattr(self, "probe_finalize", 0.0) > max(number(t[1].get("seconds")) for t in tasks)))
+        self.fewer_engines(pool)
         self.hand_out(tasks)
         self.task_close = task_close(tasks, raw, getattr(self, "task_close", 0.0))
         return raw
+
+    def memory_retry(self, pool: Any, wanted: Callable[[list], bool]) -> dict:
+        """(SEARCHB47 row 2) run_tasks' `retry` for a search round: a task that ran out of memory gets its second try, on fewer
+        engines, while the run has no build at all, or has the time for it (`wanted`). (A test's stand-in pool: none.)"""
+        return {"retry": wanted} if MEMORY_RETRY and hasattr(pool, "memory_short") else {}
+
+    def fewer_engines(self, pool: Any) -> None:
+        """(SEARCHB47 row 2) After a round: engines ended because this PC ran out of memory leave the search with fewer."""
+        left = getattr(pool, "size", self.workers)
+        if not getattr(pool, "memory_short", 0) or left >= self.workers or left < 1:
+            return
+        self.notes.append(f"* Not enough memory for {self.workers} PoB engines at once on this PC: the search went on with "
+                          f"{left}, so it did less work in its time. Closing other programs before the next search helps.")
+        self.emit("status", message=f"Not enough memory for {self.workers} engines: going on with {left}")
+        self.workers = left
+
+    def no_memory(self) -> bool:
+        """(SEARCHB47 row 2) Did the run's engines run out of memory?"""
+        return bool(getattr(getattr(self, "pool", None), "memory_short", 0))
+
+    def result_no_memory(self, problems: list[str]) -> dict:
+        """(SEARCHB47 row 2) The PC ran out of memory before the run had any build: said so, the request not judged."""
+        result = self._base("unfinished")
+        result["feasible"], result["out_of_memory"] = None, True
+        result["reasons"] = [NO_MEMORY_REASON]
+        result["stop_context"] = list(problems or [])
+        result["unfinished"] = unfinished.rows(self)
+        return result
 
     # Stages ------------------------------------------------------------------------------------
 
@@ -1123,9 +1177,15 @@ class Run:
             granted = [s for s in granted if screen_rank.minion_carrier(self.ctx, s)]
         if kinds:
             granted = [s for s in granted if all(screen_rank.carries(self.ctx, s, k) for k in kinds)]
+        elsewhere = []
         for skill in granted:
             found, _ = enumerate_skeletons(self.ctx, [skill])
-            screen += [s for s in found if s.ascendancy == ascendancy][:2]
+            mine = [s for s in found if s.ascendancy == ascendancy][:2]
+            screen += mine
+            # (SEARCHB50, FRESH1's D94) a skill that only another allowed ascendancy can have (66 of the 182 in a request that
+            # ticks none, Shaman's own in an "Acolyte of Chayula or Shaman" one) was never screened: one setup there, after the rest
+            elsewhere += [] if mine else found[:1]
+        screen += elsewhere
         if granted:
             self.emit("status", message=f"Also screening {len(granted)} skills an item base, a unique or a passive "
                                         "grants")
@@ -1133,7 +1193,7 @@ class Run:
         # its flag's variant line says so (required_skills_view) instead of a bare "No variant"
         tried = set(skills) | set(granted)
         for name in request_mains(self.request):
-            if name not in tried:
+            if djinn_main.centre(name) not in tried:
                 self.not_central[name] = central_hold(self.ctx, name) or (
                     "your request's other choices (minion damage, Spell / Attack, a required weapon) keep the screen to "
                     "other skills" if (minion_main or kinds or wielded) else "it isn't a skill the screen can set up")
@@ -1156,22 +1216,26 @@ class Run:
         screen, relevance = screen_order.order(screen, lambda s: s.main_skill, self.ctx, ascendancy,
                                                seed=self.task_seed(0),
                                                code=(self.payload.get("request") or {}).get("seed_code"),
-                                               weapon_of=lambda s: s.weapon)
+                                               weapon_of=lambda s: s.weapon, mixed=not self.cpu_clock)  # (SEARCHB47 row 3)
         if relevance and any(relevance.values()):
             lead = [n for n, v in sorted(relevance.items(), key=lambda x: -x[1])[:5] if v > 0]
-            self.notes.append("The skill screen drew its setups by how much damage the game's data gives their skill and by "
+            self.notes.append(("The skill screen drew its setups" if screen_order.enabled() else
+                               "The skill screen drew every other setup") +
+                              " by how much damage the game's data gives their skill and by "
                               "their relevance to your request (its ascendancy, its class's passives, required items and "
                               f"passives, your PoB code; most relevant: {', '.join(lead)}); every skill keeps a share of "
                               "the draw.")
         # (MAINRULE3; POE2T35273, bt03: 9 of 683 setups screened in 480 s, and the required Skeletal Warrior never tried as
         # the central skill: 90 DPS delivered around Lunar Assault) the required skills' setups go first, in the draw's
         # order: a short run still tries every required skill as the central skill before the rest of the draw
-        mains_wanted = {n.lower() for n in request_mains(self.request)}
+        centres = djinn_main.centres(request_mains(self.request))  # (SEARCHB49: a djinn's Command is tried by its djinn)
+        mains_wanted = {n.lower() for n in centres}
         # (MISSING11, U208) and a skill that a required passive or unique grants: asked for as much as one required by name
         sourced = {n: of for n, of in granted_by_request(self.ctx).items() if n in granted and n.lower() not in mains_wanted}
         mains_wanted |= {n.lower() for n in sourced}
         screen = ([s for s in screen if s.main_skill.lower() in mains_wanted]
-                  + [s for s in screen if s.main_skill.lower() not in mains_wanted])
+                  + screen_order.damage_first([s for s in screen if s.main_skill.lower() not in mains_wanted],
+                                              lambda s: s.main_skill, getattr(self.ctx, "any_gems", None) or self.ctx.gems))
         named = sum(1 for s in screen if s.main_skill.lower() in mains_wanted)
         # (SEARCHB46 row 2) in real time each worker's first setups come back one by one, and their builds are kept
         # (screen_first); the gates' clock keeps its chunks
@@ -1200,9 +1264,11 @@ class Run:
                                   for chunk in chunks],
                                  **({"on_result": finished} if work_cut else
                                     {"on_result": screened_live(cut)} if live else {}),  # (OFF: the call as before)
+                                 **self.memory_retry(pool, lambda _: self.elapsed() < deadline),
                                  should_cancel=lambda: self.should_cancel() or (
                                      screen_cut(done, budget)[1] if work_cut else
                                      cut.due() if live and SCREEN_TIMEOUT else self.elapsed() > deadline))
+        self.fewer_engines(pool)
         if live and self.elapsed() > deadline + SCREEN_MORE_MIN:  # (the probe round is fitted to the time left)
             self.screen_extended = True
         if work_cut:
@@ -1248,15 +1314,16 @@ class Run:
                 more = pool.run_tasks([("builder.search.inner:screen_task",
                                         {"payload": self.payload, "skeletons": [s.as_dict()], "keep_build": True})
                                        for s in rest],
-                                      on_result=screened_live(more_cut),
+                                      on_result=screened_live(more_cut), **self.memory_retry(pool, lambda _: True),
                                       should_cancel=lambda: self.should_cancel() or more_cut.due())
+                self.fewer_engines(pool)
                 results = list(results) + list(more)
                 self.screen_extended = True  # (its time left room for two probes only: fit_probes fits the round to it)
         screened = count(results)
         ranked = rank_all(results)
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
         # (SEARCHB46 row 2) no damaging setup in time, and a skill the request names wasn't reached: the search goes on with it
-        unscreened = ([n for n in request_mains(self.request) if n in tried and n not in ranked][:SHORTLIST_SKILLS]
+        unscreened = ([n for n in centres if n in tried and n not in ranked][:SHORTLIST_SKILLS]
                       if live and SCREEN_TIMEOUT and not shortlist and not self.should_cancel()
                       and not self.payload["request"].get("seed_code") else [])
         if unscreened:
@@ -1279,7 +1346,7 @@ class Run:
             self.notes.append(f"{required_ranked[0]} (required) is also searched as the central skill (the one the build "
                               "is set up around), beside the screen's best, for its variant.")
         seen_mains = {n.lower() for n in ranked}
-        for name in request_mains(self.request):
+        for name in centres:
             if name in tried and name.lower() not in seen_mains and name not in self.not_central and name not in unscreened:
                 self.not_central[name] = (f"the skill screen's time ran out before it reached {name} ({screened} of "
                                           f"{len(screen)} setups screened); a longer search time tries it")
@@ -1301,7 +1368,8 @@ class Run:
                 # (FINALIZE2, F39) the request's feasibility isn't judged: result_infeasible gives a "not finished" result
                 self.screen_unfinished = {"screened": screened, "of": len(screen)}
             return [], ["no allowed skill deals damage in PoB with the allowed weapons"]
-        return enumerate_skeletons(self.ctx, shortlist)
+        wanted = self.required_setups()  # (SEARCHB47: first, so a probe round short of time never leaves theirs out)
+        return enumerate_skeletons(self.ctx, sorted(shortlist, key=lambda n: n.lower() not in wanted))
 
     def lazy_twins(self, alive: list[Skeleton], skeletons: list[Skeleton], round_index: int) -> list[Skeleton]:
         """(FIXUP9; the manager 17 Dec 07:46: Arcane Archery's open Bow + Wand row doubled every Bow search, Lightning Arrow
@@ -1462,7 +1530,7 @@ class Run:
         self.fill_extra_seconds = main_fill_extra_seconds(self.seconds)  # (FINALIZE9: bt14's main fill, scaled)
         finalize += self.fill_extra_seconds
         # (FINALIZE5; the manager 11 Dec 23:58 (2)) finalize's required tail (one finish pass, the filler fill, the press
-        # rates), as this PC measured it at this worker count (tail_costs; the gates' CPU clock: its defaults), kept out
+        # rates), as tail_costs' shipped seconds (SEARCHB50: never an earlier search's, THE USER 22 Dec), kept out
         # of the search's time for EVERY run, and out of the polish's window below (like the tail's)
         # (FINALIZE6; the manager 12 Dec 00:51: each step's LIGHT form, and never more than half the asked time; a run
         # asked for less than the shortest workable time says so under "Not finished": its required steps beyond the
@@ -1591,9 +1659,9 @@ class Run:
                 tasks = [("builder.search.inner:optimize_task", {
                     "payload": self.payload, "skeleton": s.as_dict(), "seconds": probe,
                     "seed": self.task_seed(round_index * 1000 + 31 * r + i),
-                    "state": self.line_state(lines, states, s.label, r, goals[r]),
-                    "goal": goals[r]})
-                    for i, s in enumerate(alive) for r in range(replicas)]
+                    "state": self.line_state(lines, states, s.label, r, goals[r % replicas]),
+                    "goal": goals[r % replicas]})
+                    for i, s in enumerate(alive) for r in range(replicas + (i < self.idle_places(len(alive), replicas)))]
                 if coarse_fill.probes_on():  # (SEARCHB34: each probe coarse-fills its line at its end)
                     reserve = coarse_fill.probe_reserve(probe, getattr(self, "probe_coarse_seconds", None))
                     for _, args in tasks:
@@ -1611,24 +1679,26 @@ class Run:
                         for r in raw if isinstance(r, dict) and r.get("coarse"))]
                 results = self._record(raw)
                 for result in results:
-                    if result["label"] not in best_of or rank_key(result) < rank_key(best_of[result["label"]]):
+                    if (result["label"] not in best_of
+                            or trial_pick.trial_key(result) < trial_pick.trial_key(best_of[result["label"]])):
                         best_of[result["label"]] = result
                 self.keep_states(states, results)
                 if coarse_on:  # (SEARCHB18: each skeleton's best, its gaps closed where that pays, stands for it)
                     coarse.note_results(self, raw)
                     if len(best_of) > 1:
                         coarse.coarse_close(self, pool, best_of, states, probe)
-                ranked = sorted(best_of.values(), key=rank_key)
+                ranked = sorted(best_of.values(), key=trial_pick.trial_key)  # (SEARCHB47: not as finished builds)
                 for r in ranked:
                     self.emit("probe", skeleton=r["label"], dps=r["dps"], clear=r.get("clear"), value=r.get("value"),
                               score=r["score"], deficits=[d["label"] for d in r["deficits"]])
                 keep = max(1, min(len(ranked), max(self.workers // 3, 1)))
                 half = math.ceil(len(ranked) / 2)  # (SEARCHB18: coarse: the best of each kind kept too)
                 survivors = coarse.guard(ranked, half) if coarse_on else ranked[:half]
+                survivors = self.with_required(survivors, ranked)  # (SEARCHB47)
                 if (len(ranked) <= max(keep, self.workers)  # (FINALIZE8: the halving rounds are skeleton tries too)
                         or self.remaining() < halving_stop(finalize, getattr(self, "probe_finalize", finalize), probe,
                                                            len(survivors), self.workers, coarse_on)):
-                    alive = [Skeleton(**r["skeleton"]) for r in ranked[:keep]]
+                    alive = [Skeleton(**r["skeleton"]) for r in self.with_required(ranked[:keep], ranked)]
                     alive += self.lazy_twins(alive, skeletons, round_index)
                     break
                 alive = [Skeleton(**r["skeleton"]) for r in survivors]
@@ -1636,6 +1706,7 @@ class Run:
                 round_index += 1
 
             # Focus: the best K skeletons share every worker until it's time to finalize
+            improved = False  # (SEARCHB47: whether an improving round ran)
             focus_seconds = self.remaining() - finalize - closing
             if alive and focus_seconds > 5 and not self.should_cancel():
                 self.more_engines(pool)
@@ -1663,16 +1734,19 @@ class Run:
                     tasks = [("builder.search.inner:optimize_task", {
                         "payload": self.payload, "skeleton": s.as_dict(), "seconds": seconds,
                         "seed": self.task_seed(7919 * (r + 1) + i + 104729 * focus_round),
-                        "state": self.line_state(lines, states, s.label, r, goals[r]), "goal": goals[r],
+                        "state": self.line_state(lines, states, s.label, r, goals[r % replicas]), "goal": goals[r % replicas],
                         "full": FOCUS_FULL_DPS or (FULL_LAST and focus_round == FOCUS_ROUNDS - 1),
                         # (SEARCH29: the seeded curse trial, gems.CURSE_SEEDS, once per run: the first focus task only)
                         "curses": focus_round == 0 and i == 0 and r == 0,
                         "last": focus_round == FOCUS_ROUNDS - 1})  # (SEARCH35: inner.LINE_REGROW in the line's last task)
-                        for i, s in enumerate(alive) for r in range(replicas)]
+                        for i, s in enumerate(alive)
+                        for r in range(replicas + (i < self.idle_places(len(alive), replicas)))]
                     if both_halves.on(self.request):  # (MISSING6, U104: which side each balanced line starts on)
+                        # (SEARCHB51: a setup with one more search, on an idle engine, has more of them than `replicas`)
                         sides = both_halves.line_sides(goals, focus_round)
-                        for n, (_, args) in enumerate(tasks):
-                            args["half"] = sides[n % replicas]
+                        for (_, args), r in zip(tasks, (r for i in range(len(alive))
+                                                        for r in range(replicas + (i < self.idle_places(len(alive), replicas))))):
+                            args["half"] = sides[r % replicas]
                     if coarse_fill.on():  # (SEARCHB34: every line filled whole first; later rounds top up what opened)
                         window = (coarse_fill.planned_seconds(self.seconds, seconds)
                                   if focus_round == 0 and not coarse_round  # (SEARCHB38: the round filled them first)
@@ -1682,7 +1756,7 @@ class Run:
                     self.diverge(tasks)
                     if coarse_on:  # (SEARCHB18: each line holds the floors its state meets)
                         tasks = [coarse.wrap(t) for t in tasks]
-                    raw = self._tasks(pool, tasks)
+                    raw, improved = self._tasks(pool, tasks), True
                     self.keep_lines(lines, tasks, raw)
                     if coarse_fill.on():  # (SEARCHB34: each line's coarse row, for the result)
                         self.coarse_rows = [*getattr(self, "coarse_rows", []), *(
@@ -1700,7 +1774,7 @@ class Run:
                 coarse.final_close(self, pool, tasks, raw,
                                    max(0.0, self.remaining() - finalize))
             if self.best is None:
-                return self.result_infeasible(problems + ["every search task failed"])
+                return self.result_infeasible(problems + (self.refused or ["every search task failed"]))
             if self.edited():
                 return self.result_handed()
             best = self.best
@@ -1740,8 +1814,13 @@ class Run:
                 # (SEARCH64, FINAL_LINES: the next best distinct states too, on the workers finalize leaves idle; on the
                 # first attempt only: a retry finalizes the best alone, as before)
                 spare = max(0, self.workers - 1 - len(floors))
-                finalists = (final_candidates(self.seen, best, min(FINAL_LINES, 1 + spare))
-                             if FINAL_LINES > 1 and attempt == 0 else [best])
+                finalists = (self.finalists(best, min(final_lines(self.cpu_clock), 1 + spare)) if attempt == 0 else [best])
+                hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
+                # (SEARCHB47 row 1, finish_search: the engines the finish leaves idle search on first, then finish)
+                further = finish_search.seconds_for(hard_end, self.cpu_clock, quick or coarse_on or spare < 1)
+                if further:
+                    finalists = [finalists[0], *finish_search.targets(finalists, self.required_setups(), spare)]
+                    self.emit("status", message=f"{spare} more engine(s) search on for {further:.0f} s, then finish what they find")
                 with_floors = floors if attempt == 0 else {}
                 # (SEARCH72; SEARCHT1's idea B, run_tree_pass_scatter.patch, the manager 9 Dec 21:23) the workers the
                 # finalists and the floor leave idle run finalize's tree-pass helpers (scatter_helpers)
@@ -1750,11 +1829,10 @@ class Run:
                 # part-time effects beside the best finalist's finish
                 side = side_engines.spec(self.workers - len(finalists) - len(with_floors) - len(helpers))
                 final_tasks = []
-                hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
                 if self.hands_over and self.should_cancel() and hard_end is not None:
                     # (UI10, 22 Dec) a Stop ends the time asked now: the finish gets its grace from here, not the run's rest
                     hard_end = min(hard_end, finalize_hard_seconds(self.elapsed(), self.elapsed()))
-                for chosen in finalists:
+                for line, chosen in enumerate(finalists):
                     final_task = ("builder.search.inner:finalize_task", {
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
                         "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
@@ -1767,6 +1845,8 @@ class Run:
                         **({"scatter": spec} if spec and chosen is best else {})})
                     if chosen is best:
                         final_task = side_engines.wrap(final_task, side)
+                    if further and line:
+                        final_task = self.search_then_finish(final_task[1], chosen, further, line, base, first=not improved)
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)
                     final_tasks.append(final_task)
@@ -1778,11 +1858,12 @@ class Run:
                 finals = self.finish(pool, final_tasks, floor_runs, helpers, hard_end, last=bool(attempt))
                 if with_floors:
                     seed_final = self.floor_finals.get("seed")
+                finals = self.finish_again(pool, finalists, finals, coarse_on)
                 if self.edited() and all(f is None or isinstance(f, WorkerError) for f in finals):
                     return self.result_handed()
                 for f in finals:  # (ADVICE1: every finalist's readings, the delivered one's too)
                     self.pool_alt(f)
-                chosen_index = pick_final(finals, self.floor_key) if len(finals) > 1 else 0
+                chosen_index = pick_final(finals, self.finished_key) if len(finals) > 1 else 0
                 final = finals[max(0, chosen_index)]
                 if len(finals) > 1:
                     best = self.note_final_lines(finalists, finals, max(0, chosen_index))
@@ -1832,6 +1913,57 @@ class Run:
     # Continue and optimize one part (SEARCHD1; the user, 24 Nov: "options to continue working on the overall build, or to
     # optimize a single item or skill or the tree") ---------------------------------------------------------------------
 
+    def finished_key(self, final: dict) -> tuple:
+        """(SEARCHB47) The finished builds' order: as floor_key, but one that never uses a required damage skill comes
+        last, and two still a whole requirement short (their finish was cut) are weighed as trials are."""
+        return trial_pick.trial_key({"dps": shown_dps(final), "value": self.goal_of(final), "deficits": final["deficits"]})
+
+    def idle_places(self, setups: int, replicas: int) -> int:
+        """(SEARCHB47) How many setups get one more search in a round, on engines its last wave would leave idle (5 setups
+        on 3 engines: one). None on the gates' CPU clock, which charges by the round."""
+        if self.cpu_clock or setups < 1:
+            return 0
+        tasks = setups * replicas
+        return min(setups, -tasks % self.workers)
+
+    def required_setups(self) -> set[str]:
+        """(SEARCHB47) The required skills the screen read dealing damage that must be used (required_use.must), in lower
+        case: a setup built around one uses it."""
+        found = [str(n) for n in (getattr(self, "payload", None) or {}).get("screen_required") or ()]
+        gems = trial_pick.known_gems(getattr(self, "ctx", None))
+        if found and gems:
+            from builder.search.skeletons import is_button
+
+            # (SEARCHB49: a djinn whose Command the request names is the setup that uses it)
+            of = {djinn_main.centre(n) for n in request_mains(self.request) if djinn_main.command(n)}
+            found = trial_pick.required_use.must(found, gems, is_button) | {n for n in found if n in of}
+        return {n.lower() for n in found}
+
+    def with_required(self, kept: list[dict], ranked: list[dict]) -> list[dict]:
+        """(SEARCHB47 row 1) The setups a round keeps, and the best one built around a required damage skill when none of
+        them is: a request that names a skill never drops its own line on a trial's reading."""
+        wanted = self.required_setups() if trial_pick.REQUIRED_USED else set()
+        around = [r for r in ranked if str((r.get("skeleton") or {}).get("main_skill")).lower() in wanted]
+        return kept if not around or any(r in kept for r in around) else [*kept, around[0]]
+
+    def finalists(self, best: dict, count: int) -> list[dict]:
+        """(SEARCHB47) The builds to finish side by side: final_candidates, with the best line built around a required
+        damage skill among them (in place of the last one; with room for one build, that line: a trial's reading counts
+        no side skill, so only that line is sure to use it)."""
+        taken = final_candidates(self.seen, best, count)
+        full = self.with_required(taken, sorted((r for r in self.seen if r.get("state") is not None), key=trial_pick.trial_key))
+        return full if len(full) <= count else [*taken[:-1], full[-1]]
+
+    def search_then_finish(self, args: dict, searched: dict, seconds: float, line: int, base: float, first: bool) -> tuple[str, dict]:
+        """(SEARCHB47 row 1; finish_search) `args`, finalize_task's, after `seconds` more of searching: as an improving round's
+        last task searches (Run.execute), with what its first one does once when no improving round ran (`first`)."""
+        search = {"seed": self.task_seed(7919 * line + 104729 * FOCUS_ROUNDS), "full": FOCUS_FULL_DPS or FULL_LAST,
+                  "curses": first and line == 1, "last": True}  # (on the request's own goal, as the finished builds are compared)
+        if coarse_fill.on():
+            search["coarse"] = (coarse_fill.planned_seconds(self.seconds, seconds) if first else coarse_fill.TOPUP_SHARE * seconds)
+        args = finish_search.windows(args, seconds, self.remaining(), base, FINALIZE_WRAP)
+        return finish_search.task(args, searched, seconds, search)
+
     def note_final_lines(self, finalists: list[dict], finals: list[Any], chosen: int) -> dict:
         """(SEARCH64, FINAL_LINES) Each finalist's searched and finished readings in self.final_lines (the result's
         "final_lines"), and a note when the build delivered is not the run's best line finished. Returns the finalist
@@ -1843,14 +1975,29 @@ class Run:
             if final is None or isinstance(final, WorkerError):
                 row["error"] = error_text(final, 200) if final is not None else "no result"
             else:
-                row.update({"dps": final["dps"], "score": final["score"],
+                row.update({"dps": shown_dps(final), "score": final["score"],
                             "short": [d["label"] for d in final["deficits"]], "key": list(self.floor_key(final))})
+                if final.get("searched_on"):  # (SEARCHB47: finish_search)
+                    row["searched_on"] = final["searched_on"]
             rows.append(row)
         self.final_lines = rows
+        # (SEARCHB49; POE2T37298: 173 DPS two requirements short was delivered, 2,282 DPS eight short only sat in the record)
+        # the build delivered is the one nearest the request; a finished one with far more damage is named beside it
+        more = max((r for r in rows if "dps" in r), key=lambda r: number(r["dps"]), default=None)
+        if more is not None and "dps" in rows[chosen] and number(more["dps"]) > FAR_MORE * max(number(rows[chosen]["dps"]), 1.0):
+            self.notes.append(f"Another build this run finished deals {more['dps']:,.0f} DPS against this one's "
+                              f"{rows[chosen]['dps']:,.0f}, but is further from your request: short on {', '.join(more['short']) or 'nothing'}. "
+                              "Lowering what you ask for there would let the search take it.")
         if chosen != 0 and "dps" in rows[chosen]:
             top, row = rows[0], rows[chosen]
             top_text = (f"{top['dps']:,.0f} DPS" + (f", short on {', '.join(top['short'])}" if top["short"] else "")
                         if "dps" in top else f"it failed to finish ({top.get('error')})")
+            if on := row.get("searched_on"):  # (SEARCHB47: its state is the later one, when that was better)
+                self.notes.append(
+                    f"While one engine finished the best build of the search ({top_text}), {len(rows) - 1} other(s) searched on for "
+                    f"about {on['seconds']:.0f} s and then finished theirs. The build delivered came from one of those: "
+                    f"{row['dps']:,.0f} DPS" + (f", short on {', '.join(row['short'])}" if row["short"] else ", every requirement met") + ".")
+                return {**finalists[chosen], "score": on["score"]} if on["kept"] else finalists[chosen]
             self.notes.append(
                 f"Finalized the {len(rows)} best distinct builds the search held: the one delivered was ranked "
                 f"#{chosen + 1} while searching ({row['dps']:,.0f} DPS finished"
@@ -1877,6 +2024,12 @@ class Run:
     def edited(self) -> bool:
         """(UI10, 22 Dec) An edit ended this search: the run goes on from its best build with the new settings."""
         return self.hands_over and self.should_cancel() == EDIT
+
+    def log_failure(self, what: str, error: Any) -> None:
+        """(SEARCH46; the manager 28 Nov 15:40: gate4 tasks died with "ZeroDivisionError" and no one had the traceback) A
+        worker's whole traceback in the run log (stderr) and the event stream; the result's note keeps its last line."""
+        print(f"{what}:", str(error).strip(), sep="\n", file=sys.stderr, flush=True)
+        self.emit("task_failed", traceback=str(error).strip())
 
     def finish(self, pool: Any, tasks: list[tuple[str, dict]], floors: dict[str, tuple[str, dict]],
                helpers: list[tuple[str, dict]] = (), hard_end: float | None = None, last: bool = True) -> list[Any]:
@@ -1916,6 +2069,11 @@ class Run:
                                **({"should_cancel": self.edited, "hurry": lambda: not stopped and bool(self.should_cancel())}
                                   if self.hands_over else {}))
         self.floor_finals = {**self.floor_finals, **{name: found[i] for i, name in zip(spares, floors)}}  # (a retry has none)
+        for (name, _), got in zip([*tasks, *floors.values(), *helpers], found):
+            if isinstance(got, WorkerError) and not isinstance(got, GaveUp):
+                # (SEARCHB50, FRESH1's D2: a finish died of "ZeroDivisionError: division by zero" 291 s in, and that line was all
+                # anybody had: every crash of the finish's engines is written down whole, as a search task's is)
+                self.log_failure(f"finishing failed ({name.split(':')[-1]})", got)
         if last or not all(r is None or isinstance(r, WorkerError) for r in found[:len(tasks)]):
             ready = clock.now()
             for name, check in self.waiting.items():
@@ -1924,6 +2082,28 @@ class Run:
                 self.floor_finals[name] = check.final if check.over else GaveUp("its score wasn't ready")
                 self.unscored = 0.0 if check.over else check.running_for
         return found[:len(tasks)]
+
+    def finish_again(self, pool: Any, finalists: list[dict], finals: list[Any], coarse_on: bool = False) -> list[Any]:
+        """(SEARCHB48; AUDIT109's A67-560) The search's best build gets its second finish when its engine ran out of memory (or
+        died) while another line finished: the quick one a lone failed finish gets, on one fresh engine with the others'
+        memory free. Left out when the finished line already ranks ahead of what the best read while searching, and after a
+        Stop or an edit. Without it the run delivered the lesser build."""
+        lost, others = finals[0], [f for f in finals[1:] if isinstance(f, dict)]
+        if not (isinstance(lost, WorkerError) and (out_of_memory(lost) or str(lost) == DIED)) or not others or self.should_cancel():
+            return finals
+        best = finalists[0]
+        if min(self.finished_key(f) for f in others) <= self.finished_key(best) or not partial_build.fresh_engine(pool):
+            return finals
+        self.emit("status", message=f"The engine finishing {best['label']} ran out of memory: finishing it again on its own")
+        hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)
+        task = ("builder.search.inner:finalize_task", {
+            "payload": self.payload, "skeleton": best["skeleton"], "state": best["state"], "seconds": 5.0, "regrow": 0.0,
+            **({"hard_end": hard_end} if hard_end is not None else {})})
+        again, = self.finish(pool, [coarse.wrap(task) if coarse_on else task], {}, (), hard_end)
+        self.notes.append(f"The engine finishing the best build of the search stopped ({error_text(lost, 120)}), so it was "
+                          + ("finished again, more briefly, on an engine of its own." if isinstance(again, dict) else
+                             f"tried once more, which failed too ({error_text(again, 120)})."))
+        return [again if isinstance(again, dict) else lost, *finals[1:]]
 
     unscored = 0.0  # (UI10: how long an early score had been under way when `finish` gave it up)
 
@@ -1938,11 +2118,46 @@ class Run:
         self.notes.insert(0, f"NOT COMPARED with {what}: {why}." + ("" if kept else " So this result may be worse than that build."))
         return {"compared": False, "why": why, **({"kept": True} if kept else {})}
 
+    worse_note: str | None = None  # (SEARCHB49: `against_start`'s, the result's first line)
+
+    def against_start(self, final: Any) -> dict:
+        """(SEARCHB49; THE USER's own build, POE2T37322: 125,028 DPS delivered for a build of 243,108, said only as "not compared")
+        The starting build has no finished score, but every search from a code reads that build once before it changes anything
+        (`seed_start`). That reading stands against the result: where it ranks higher, the result's first line says so. What it says
+        goes in the result's `floor` too."""
+        start = self.seed_start
+        if not start or not isinstance(final, dict) or getattr(self.request, "focus", None) is not None:
+            return {}
+        short = start.get("short") or []
+        read = {"start_dps": start["dps"]}
+        if self.floor_key({**start, "deficits": short}) >= self.floor_key(final):
+            self.notes[0] += f" Read once when the search began, it did {start['dps']:,.0f} boss DPS; this result does {shown_dps(final):,.0f}."
+            return read
+        misses = lambda rows: ", ".join(str(d["label"]).removeprefix("Required skill used: ") + (" (unused)" if trial_pick.is_unused_row(d) else "")
+                                        for d in rows) or "nothing"
+        read["worse"] = (f"when this search began, your own build read {start['dps']:,.0f} boss DPS"
+                         f"{'' if start.get('full', True) else ' from its main skill alone'}, short on {misses(short)}. This result reads "
+                         f"{shown_dps(final):,.0f}, short on {misses(final['deficits'])}. Keep your own build, or search for longer")
+        self.worse_note = f"WORSE THAN YOUR OWN BUILD: {read['worse']}."
+        return read
+
+    def missed_before(self, failing: list[dict]) -> str | None:
+        """(SEARCHB49; the manager, 23 Dec 04:22) The floors the result misses that the starting build misses as well, with that build's
+        own figures: its gear never met them, so the search didn't lose them."""
+        has = (self.seed_start or {}).get("has") or {}
+        if not has:
+            return None
+        floors = {p.label: p.floor for p in [*self.ctx.compiled.penalties, *getattr(self.ctx.compiled, "soft_penalties", [])]}
+        same = [f"{c['label']}: yours has {has[c['label']]:,.0f}, {floors[c['label']]:,.0f} is asked" for c in failing
+                if c["label"] in has and c["label"] in floors]
+        return (f"Your own build misses {'this' if len(same) == 1 else 'these'} too, as it came: {'; '.join(same)}. A floor you never set is "
+                "the tool's default: lower it to your build's figure to keep that gear.") if same else None
+
     floor_name = "your starting build"
     floor_finals: dict = {}  # `finish`'s answer for each floor
 
-    def floor_key(self, final: dict) -> tuple[float, float]:
-        return rank_key({"dps": final["dps"], "value": self.goal_of(final), "deficits": final["deficits"]})
+    def floor_key(self, final: dict) -> tuple:
+        return trial_pick.floor_order({"dps": shown_dps(final), "value": self.goal_of(final), "deficits": final["deficits"]})
 
     def at_least_seed(self, final: Any, seed_final: Any) -> Any:
         """(SEARCHD1: the seed is the floor) The seed build as delivered if it ranks above the search's (fewer requirements
@@ -1955,23 +2170,25 @@ class Run:
             # (AUDIT107's A67-533: a crashed score was a note at the end, and the result read as compared)
             why = None if isinstance(seed_final, GaveUp) else f"that build couldn't be scored ({error_text(seed_final, 200)})"
             self.floor_check = {**self.not_compared(self.floor_name, why), "finalize_wall": getattr(self, "finalize_wall", None)}
+            self.floor_check.update(self.against_start(final))
             return final
         self.seed_final = seed_final
         kept = isinstance(final, WorkerError) or self.floor_key(seed_final) < self.floor_key(final)
         chosen = seed_final if kept else final
         self.floor_check = {"finalize_wall": getattr(self, "finalize_wall", None),
                             "seed_finalize_seconds": round(number(seed_final.get("seconds")), 1),
-                            "seed_dps": seed_final["dps"], "searched_dps": None if isinstance(final, WorkerError)
-                            else final["dps"], "kept_seed": kept, "seed_key": list(self.floor_key(seed_final)),
+                            "seed_dps": shown_dps(seed_final), "searched_dps": None if isinstance(final, WorkerError)
+                            else shown_dps(final), "kept_seed": kept, "seed_key": list(self.floor_key(seed_final)),
                             "delivered_key": list(self.floor_key(chosen))}
         if not kept and seed_final.get("score_cut"):
             self.floor_check.update(self.not_compared(self.floor_name, known_build.cut_short(seed_final)))
+            self.floor_check.update(self.against_start(final))
             return final
         if kept:
             self.notes.append(f"The search found nothing better than the build it started from in this time "
-                              f"({seed_final['dps']:,.0f} DPS, scored here under this request), so that build is delivered "
-                              "as it was (a run never returns a build worse than the one it was given). More time, or "
-                              "Optimize one part, may still improve it.")
+                              f"({shown_dps(seed_final):,.0f} DPS, scored here under this request; a run never returns a build "
+                              "worse than the one it was given). More time, or Optimize one part, may still improve it. That "
+                              f"build is delivered {self.start_as_delivered(seed_final)}.")
             if seed_final.get("score_cut"):
                 self.floor_check.update(self.not_compared(self.floor_name, known_build.cut_short(seed_final, True), True))
             seed_final["floor_kept"] = True
@@ -1979,13 +2196,22 @@ class Run:
         focus = getattr(self.request, "focus", None) is not None
         if not isinstance(final, WorkerError) and (note := main_change_note(self.request, seed_final, final)):
             self.notes.append(note)  # (SEARCHD4: a free main-skill choice says when the main changed)
-        if not isinstance(final, WorkerError) and (not focus or number(final["dps"]) < number(seed_final["dps"])):
+        if not isinstance(final, WorkerError) and (not focus or number(shown_dps(final)) < number(shown_dps(seed_final))):
             # (SEARCHD2; the manager, 24 Nov 20:06, after POE2T8212 delivered a 15,086-DPS build over a 501,578-DPS seed
             # that missed more requirements: the result says plainly why another build than the one given comes back. A
             # focus run shows its own before / after, so it gets the note only when its DPS fell: TRAIN 143's POE2T5753,
             # a Gloves focus delivered 481,942 against the seed's 501,578, ranked higher by the requirements.)
             self.notes.append(replaced_seed_note(seed_final, final))
         return final
+
+    def start_as_delivered(self, final: dict) -> str:
+        """(SEARCHB50, D7) "as it was", or what the finish changed in the build this run (or, edited, its first one) started from."""
+        from builder.search import outside_part
+
+        begun = ((getattr(self, "start_build", None) or {}).get("request") or {}).get("seed_code")
+        nodes = (getattr(getattr(getattr(self, "ctx", None), "data", None), "tree", None) or {}).get("nodes", [])
+        return outside_part.as_delivered(begun or (getattr(self, "payload", None) or {}).get("request", {}).get("seed_code"),
+                                         final.get("code"), {n["id"]: n.get("name") for n in nodes})
 
     def part_floor(self, best: dict) -> dict[str, tuple[str, dict]]:
         """A one-part run's own floor: the build it holds, from the state its search began with ({} when it isn't needed)."""
@@ -2162,6 +2388,8 @@ class Run:
             return partial
         if self.should_cancel():
             return self.result_stopped(problems)
+        if getattr(self, "best", None) is None and self.no_memory():
+            return self.result_no_memory(problems)
         if SCREEN_TIMEOUT and getattr(self, "screen_unfinished", None):
             return self.result_not_finished(problems)
         result = self._base("infeasible")
@@ -2273,20 +2501,34 @@ class Run:
         from builder.request.constraints import meta_socketed
         from builder.search.skeletons import is_button
 
-        gems = getattr(getattr(self, "ctx", None), "gems", None) or {}  # (a stand-in Run may carry none)
-        socketed = meta_socketed(list(mains), gems) if gems else set()
-        buttons = {n for n in mains if n in gems and is_button(gems[n]) and n not in socketed}
-        for line in required_time_flags(mains, final, buttons):  # (MAINRULE5: the manager's 06:46 decision 1)
+        # (SEARCHB48) read by the worker from its live build (Search.required_reading); a stand-in's or an older result: the
+        # same reading from the delivered groups and time ledger, with no trigger rates
+        gems = trial_pick.known_gems(getattr(self, "ctx", None)) if mains else {}
+        use = final.get("required_use") or trial_pick.reading(mains, final, gems, is_button, meta_socketed(list(mains), gems),
+                                                              {"groups": facts.get("skillGroups") or []})
+        unused = {**trial_pick.unpaid(mains, final, gems, is_button), **use["unused"]}
+        idle = use["idle"] if trial_pick.REQUIRED_USED else {**use["idle"], **use["unused"]}
+        for skill, why in unused.items() if trial_pick.REQUIRED_USED else ():  # (SEARCHB47: never a green line)
+            checks.append(trial_pick.check_row(skill, why))
+        if gone := final.get("main_missing"):  # (SEARCHB48)
+            checks.append(trial_pick.main_row((final.get("skeleton") or {}).get("main_skill"), gone))
+        for line in required_time_flags(idle):  # (MAINRULE5: the manager's 06:46 decision 1)
             self.notes.append(line)
+        for skill, how in (use.get("unread") or {}).items():  # (SEARCHB49, A67-564)
+            self.notes.append(f"Whether the boss fight uses {skill}, which you required, isn't known ({how}). "
+                              + ("Part of that may be its own." if "goes by a name" in how else "None of the DPS above is counted from it."))
         alternative = None  # (ADVICE1's 25% advice is retired: the variants replace it)
         unpaid_row, named_unpaid = named_main_unpaid(setup, final)  # (FINALIZE7: can't be cast)
         if unpaid_row is not None:
             checks.append(unpaid_row)
         failing = [c for c in checks if c["ok"] is False]
-        reasons = [f"{c['label']}: requested {c['requested']}, delivered {c['delivered']}" for c in failing]
+        reasons = [trial_pick.reason(c) or f"{c['label']}: requested {c['requested']}, delivered {c['delivered']}" for c in failing]
         if note := sustain_only_note([c["label"] for c in failing]):
             reasons.append(note)
-        reasons += final.get("problems") or []
+        # (SEARCHB50, FRESH1's D96) the search's own lines: a reason only while the check of the delivered build fails too
+        unmet, worth = verdict.split(final.get("problems") or [], checks)
+        reasons += unmet
+        self.notes += [f"Worth knowing: {line}." for line in worth]
         if final["dps"] <= 0:
             # Nothing to maximize: PoB doesn't model this skill's damage (PLAN.md §10)
             reasons.append(f"PoB calculates no damage for {facts.get('mainSkill') or 'the main skill'} with any setup "
@@ -2372,6 +2614,7 @@ class Run:
 
         if (quest_note := quest_nodes.note(final.get("ascendancy_nodes") or [])) and quest_note not in self.notes:
             self.notes.append(quest_note)
+        self.notes += final.get("quest_notes") or []  # (SEARCHB48: quest_choices.notes, the campaign rewards' choices)
         if reasons:
             # Said plainly, before anything else: no build met every requirement
             self.notes.insert(0, f"No build that meets every requirement was found in this search; this is the closest "
@@ -2382,6 +2625,10 @@ class Run:
         if NAMED_MAIN_FIRST and (named_zero or named_short):  # (FINALIZE1: the named main's failure is the FIRST note)
             self.notes.insert(0, named_zero or named_short)
         partial_build.label(self, final)
+        if missed := self.missed_before(failing):
+            self.notes.append(missed)
+        if self.worse_note:  # (SEARCHB49: before everything else)
+            self.notes.insert(0, self.worse_note)
         unfinished_rows = self.unfinished_rows(final)  # (the "Not finished" rows; relaxations reads them too)
         result = self._base("ok" if not reasons else "infeasible")
         result.update({
@@ -2395,6 +2642,8 @@ class Run:
             "alternative_advice": alternative,
             # (MAINRULE2) {"table": the share table by skill, "flagged": [...], "variants": {skill: ...}}
             "required_skills": required_view.get("view"),
+            # (SEARCHB47) required skills only flagged for no time in the fight (travel, curses): the green line names them
+            "required_idle": list(idle),
             "alternative_watch": advice_mod.watch(getattr(self, "alt_pool", None), final),  # (ADVICE1: its cost; GEMR35: why a variant showed or not)
             "summary": {**{k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                   "ascendancyAllocated")},
@@ -2618,7 +2867,7 @@ def main_change_note(request: Any, seed: dict, final: dict) -> str | None:
     chosen = (final.get("skeleton") or {}).get("main_skill")
     if not saved or not chosen or saved == chosen:
         return None
-    before, after = number(seed["dps"]), number(final["dps"])
+    before, after = number(shown_dps(seed)), number(shown_dps(final))
     change = f", {(after / before - 1) * 100:+,.0f}%" if before > 0 else ""
     what = "the continued build's" if continued else "the saved"
     on = "the continued build" if continued else "your code"
@@ -2645,7 +2894,7 @@ def replaced_seed_note(seed: dict, final: dict) -> str:
     the request's requirements first (game limits count ten times a floor; the soft survive floor not at all), then the
     request's goal (objective.rank_key), so a build that misses less wins even at lower DPS."""
     seed_short, final_short = shortfall(seed["deficits"]), shortfall(final["deficits"])
-    seed_dps, final_dps = number(seed["dps"]), number(final["dps"])
+    seed_dps, final_dps = number(shown_dps(seed)), number(shown_dps(final))
     head = (f"The build you gave was {seed_short:.3g} short of the requirements; this one is {final_short:.3g} short, "
             f"at {final_dps:,.0f} DPS instead of {seed_dps:,.0f}.")
     if round(final_short, 6) < round(seed_short, 6):
@@ -2855,43 +3104,16 @@ def request_mains(request: Any) -> list[str]:
 # (and not one that keeps its whole rate), or a required skill whose pressed group(s) were granted no time / uses or
 # whose chosen press rate is 0. A required skill that takes no presses (a persistent buff, a triggered or granted skill)
 # isn't judged by time. NO_TIME_MIN: a share of the fight, "none" within float noise (inner.NAMED_MAIN_TIME_MIN's)
-NO_TIME_MIN = 1e-6
-TIME_LEDGER_LABEL = "The player's time, shared out*"
+NO_TIME_MIN = trial_pick.NO_TIME_MIN
+TIME_LEDGER_LABEL = trial_pick.TIME_LEDGER_LABEL
 
 
-def required_time_flags(required: list[str], final: dict, buttons: set[str] | None = None) -> list[str]:
-    """(MAINRULE5) One FLAG line for each required skill that gets no time in the boss fight (see NO_TIME_MIN's note).
-    `buttons`: the required skills the player presses (skeletons.is_button, a spell socketed in a required meta left
-    out): one the time ledger doesn't name at all (no pressed group, use, deducted or charged time, press choice) and
-    that isn't the central skill gets no time either (not in the boss rotation)."""
-    if not required:
-        return []
-    note = next((n for n in final.get("assumptions") or [] if isinstance(n, dict) and n.get("label") == TIME_LEDGER_LABEL
-                 and isinstance(n.get("shares"), dict)), None)
-    shares = (note or {}).get("shares") or {}
-    choices = final.get("press_choices") or {}
-    central = (final.get("skeleton") or {}).get("main_skill") if isinstance(final.get("skeleton"), dict) else None
-    lines = []
-    for skill in required:
-        why = None
-        if skill == central:
-            if note is not None and "main" in shares and not shares.get("free") and number(shares["main"]) <= NO_TIME_MIN:
-                why = "it is the skill the build is set up around, but the other presses take all of the fight's time"
-        else:
-            pressed = {k: number(v) for k, v in (shares.get("presses") or {}).items()
-                       if str(k) == skill or str(k).startswith(f"{skill} (group ")}
-            uses = {k: number(v) for k, v in (shares.get("uses") or {}).items() if str(k).split("|", 1)[-1] == skill}
-            if skill in choices and number(choices[skill]) <= NO_TIME_MIN:
-                why = "the search chose to press it 0 times (more boss DPS without it)"
-            elif pressed and all(t <= NO_TIME_MIN for t in pressed.values()) and all(u <= NO_TIME_MIN for u in uses.values()):
-                why = "its presses were granted none of the fight's time (the other skills take it all)"
-            elif (note is not None and skill in (buttons or ()) and not pressed and not uses and skill not in choices
-                  and not any(skill in str(k) for part in ("deducted", "charged") for k in (shares.get(part) or {}))):
-                why = "it isn't part of the boss rotation the search plays (no presses of it are counted)"
-        if why:
-            lines.append(f"FLAG: required {skill} gets no time in the boss fight: {why}. It is kept in the build as you "
-                         "asked (for use outside the boss rotation, such as movement); its boss DPS counts none of it.")
-    return lines
+def required_time_flags(idle: dict[str, str]) -> list[str]:
+    """(MAINRULE5) One FLAG line for each required skill nothing uses in the boss fight that isn't a failure (see
+    NO_TIME_MIN's note): {skill: why} (trial_pick.reading's "idle")."""
+    return [f"FLAG: required {skill} gets no time in the boss fight: {why}. It is kept in the build as you asked (for use "
+            "outside the boss rotation, such as movement); its boss DPS counts none of it."
+            for skill, why in idle.items()]
 
 
 def required_skills_view(required: list[str], inv: dict | None, pooled: dict | None, final: dict,
@@ -3102,6 +3324,11 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
                          "named")
         elif label == "Budget":
             hints.append(f"raise the budget to {delivered}")
+        elif label.startswith(trial_pick.USED_LABEL):  # (SEARCHB47)
+            hints.append(f"search longer, or take {label.split(': ', 1)[-1]} off the required skills: this search found no "
+                         "build that uses it and meets the rest as well")
+        elif label.startswith(trial_pick.MAIN_LABEL):  # (SEARCHB48)
+            hints.append(f"allow the item or passive that grants {label.split(': ', 1)[-1]}, or another skill")
         else:
             hints.append(f"relax '{label}' (delivered: {delivered})")
     return hints

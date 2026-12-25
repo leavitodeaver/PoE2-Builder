@@ -73,6 +73,8 @@ NOT_PLAY = {
     "half": "both_halves.py's reading of the build's other side: every reading works it out again, Build.snapshot keeps it",
     "points_slack": "set and put back inside Jewels.unlock_round",
     "penalty": "set and taken off inside Tree.offence_only",
+    "dot_split": "a reading: dot_split.read works it out again whenever the required uses are judged",
+    "assumed": "the Search's own Assumptions, put on once for djinn_main's reading of its notes",
     **dict.fromkeys(("_found_for", "alt_batch", "alt_case", "alt_recorder"), "advice.py's watch on the last score"),
 }
 
@@ -114,6 +116,8 @@ def read(search: Any) -> dict:
             out[name] = there(value)
     if getattr(build, "ledger_pin", None):
         out["ledger_pin"] = build.ledger_pin
+    if getattr(build, "ledger_first", None):  # (SEARCHB48: inner.REQUIRED_PRESS)
+        out["ledger_first"] = list(build.ledger_first)
     return out
 
 
@@ -124,6 +128,7 @@ def put_stance(search: Any, play: dict) -> None:
     conditions.stationary_off = play.get("stationary_off") or None
     conditions.moving = bool(play.get("moving"))
     search.build.ledger_pin = play.get("ledger_pin")
+    search.build.ledger_first = play.get("ledger_first") or None
 
 
 def put(search: Any, play: dict | None) -> list[str]:

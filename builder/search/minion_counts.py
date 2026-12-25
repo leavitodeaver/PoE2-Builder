@@ -5,8 +5,9 @@ minions at will", KeywordPopups; RESEARCH77 R76-8), and each reserves the gem's 
 reservation x the gem's count, the first 2 Skeletal Warriors free). The search only ever trimmed a pasted count, so a build
 it made kept 2 Skeletal Warriors, or 1 of any other, per gem, however much Spirit lay unused.
 
-`fill`: once no other persistent skill raises the score (Gems.persistent_round), the count that scores best of one more and
-as many as the spare Spirit holds, kept only on a real gain. `refit`: the persistent step starts again
+`offer` / `take`: one more minion against the best other persistent skill, by score a point of Spirit (Gems.persistent_round). `fill`:
+once no other persistent skill raises the score, the count that scores best of one more and as many as the spare Spirit holds, kept
+only on a real gain. `refit`: the persistent step starts again
 with one of each, so a better buff can still take the Spirit more minions hold; the state stays if nothing better comes. Left out: a skill the game fixes at one number (summon.fixed: skill_desired_amount_override, 11 skills), a
 Temporary minion (it has a Limit), a Companion (its own limit: Gems.companion_room), and one whose Spirit PoB doesn't
 charge per minion (it would read as free). Needs MECHR61's bridge fields (summon.gemCount): without them nothing is raised."""
@@ -103,6 +104,56 @@ def fill(gems: Any, floor: float, snapshot: Any) -> bool:
         build.restore(snap)
         return False
     return True
+
+
+# (SEARCHB50, FRESH1's D88; POE2T36890) `fill` came last: any other persistent skill that raised the score at all went in first. On a
+# bare Skeletal Arsonist build a Tamed Companion (+0.23 score) took 48 of 71 Spirit, and the second Arsonist (39 Spirit, about +100% of
+# the build's damage) no longer fitted; the same with a Sniper. So one more minion now stands against the best other skill, by what
+# each point of Spirit brings. POE2_SEARCH_MINIONS_FIRST=0: last, as before
+FIRST = os.environ.get("POE2_SEARCH_MINIONS_FIRST", "1") != "0"
+
+
+def offer(gems: Any, floor: float, snapshot: Any) -> dict | None:
+    """One more of each raisable minion, tried for real and taken back: the one that brings most for its Spirit, as {"row", "each" (the
+    Spirit of one), "worth" (score a point of Spirit), "most" (the count its Spirit would hold)}; None: none that helps."""
+    if not (on() and FIRST):
+        return None
+    build = gems.build
+    spare = number(build.stats.get("SpiritUnreserved")) - floor
+    if spare <= 0 or not (rows := raisable(gems)):
+        return None
+    before, snap, found = build.score, snapshot(build) or build.snapshot(), None
+    for row in rows:
+        each = _spirit(build) - _set(gems, row, row["standing"] + 1)
+        if 0 < each <= spare and (gain := _resolve(gems) - before) > EPSILON and (found is None or gain / each > found["worth"]):
+            found = {"row": row, "each": each, "worth": gain / each, "most": row["standing"] + int(spare // each)}
+        build.restore(snap)
+    return found
+
+
+def take(gems: Any, offered: dict, rival: float, floor: float, snapshot: Any) -> bool:
+    """The offer put in: as many as the Spirit holds where each point of it still brings more than `rival` (the best other skill's
+    score a point of Spirit) does, else one more. True if it stayed."""
+    build, row = gems.build, offered["row"]
+    before, snap = build.score, snapshot(build) or build.snapshot()
+    one = row["standing"] + 1
+    for count in dict.fromkeys((offered["most"], one)):
+        gain = _resolve(gems) - before if _set(gems, row, count) >= floor else 0.0
+        if gain > EPSILON and (count == one or gain / ((count - row["standing"]) * offered["each"]) >= rival):
+            return True
+        build.restore(snap)
+    return False
+
+
+def screened(search: Any, main: str) -> bool:
+    """The skill screen's reading of a persistent minion: as many as the bare build's Spirit holds (it ranked one Arsonist, a third of
+    what the player gets, against every other skill at its full use)."""
+    types = search.ctx.skill_types(main) or ()
+    if not (on() and FIRST and "CreatesMinion" in types and "Persistent" in types):
+        return False
+    from builder.search.gems import takeback_snapshot
+
+    return fill(search.gems, 0.0, takeback_snapshot)
 
 
 def guide_rows(search: Any, headline: float, trials: bool = True) -> list[dict]:

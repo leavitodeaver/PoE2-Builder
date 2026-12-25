@@ -24,7 +24,7 @@ from collections.abc import Callable
 
 from builder import rules10
 from builder.request.schema import DefenceStyle, Objective as Goal
-from builder.search import advice, boss_hits, flasks, involvement, recovery
+from builder.search import advice, boss_hits, djinn_main, flasks, involvement, recovery
 from builder.search import recovery as recovery_module  # (boss_recovery has a local named recovery)
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
@@ -1371,6 +1371,17 @@ def busy_back(objective, entry: dict) -> float:
     return number(entry.get("dps")) * entry_count(entry.get("count")) * max(number(busy), 0.0)
 
 
+def nothing_counted(stats: dict) -> bool:
+    """(SEARCHB48; the manager, 22 Dec 20:18: "a build whose sources are empty scores 0"; an OVERCOUNT) PoB's Full DPS was
+    read and holds nothing: no skill the build counts deals damage. The main group's selected skill took its place until
+    then, whatever that was: POE2T37277 delivered 2,126 DPS, an Elemental Discharge PoB rates as used nonstop and our model
+    at 0, with no damage source listed. PoB writes the field for every committed build, 0 included (Calcs.lua 526-530); a
+    what-if on a build with nothing in Full DPS has no such field (Calcs.lua 100-104, 136), and the main skill's own DPS
+    stands in there: what Full DPS would read once the change is made, as the main group is always in it
+    (Search.include_in_full_dps)."""
+    return stats.get("FullDPS") is not None and number(stats["FullDPS"]) <= 0
+
+
 def main_dps(stats: dict) -> float:
     return max(per_second(stats), per_second(stats, "Minion."))
 
@@ -1695,6 +1706,8 @@ class Objective:
             full = number(stats.get("FullDPS"))
             if full > 0:
                 full = no_residue(full + self.rescaled(stats) - self.excluded(stats)[0] - main_dps(stats) * self.busy(), full)
+            if stats.get("FullDPS") is not None:  # (SEARCHB48: a Full DPS of 0 stands, PoB's own or once what can't hit
+                # a lone boss is off: nothing_counted's note)
                 return (full + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
         main = main_dps(stats) * self.main_cull(stats) * self.main_entry_scale() * self.walk_main()
         share = Objective.main_time(self)
@@ -1840,6 +1853,8 @@ class Objective:
                 if rules10.on() and getattr(self, "on_death", None):
                     busy += Objective.excluded(self, stats)[0]
                 return (no_residue(full + self.rescaled(stats) - busy, full) + added) * scale
+            if nothing_counted(stats):
+                return added * scale
         share = Objective.main_time(self) if CLEAR_PRESS_TIME else 1.0
         if CLEAR_PRESS_TIME and MAIN_DOT_TIME and getattr(self, "main_dot_reach", None) is not None:  # (as dps())
             added += Objective.main_dot_time(self, stats, share) * self.main_entry_scale()
@@ -1986,6 +2001,8 @@ class Objective:
                  {"computed outside PoB": total}) if total > 0 else {}
         owners = getattr(self, "added_owners", None) or {}
         per = inv.get("per") or {inv["main"]: inv}
+        if any(map(djinn_main.command, per)):  # (SEARCHB49: a required Command is credited with its own part)
+            owners = djinn_main.with_commands(owners, getattr(getattr(self, "assumed", None), "active", None))
         # (MAINRULE1: several named mains) the rows read once per main, joined: each row's weight per main
         primed = inv.get("primed") or []  # (MAINRULE4 row 1: involvement.primed_uptimes)
         return involvement.combine({m: involvement.entry_rows(self, stats, added, m, p.get("weights") or {},
