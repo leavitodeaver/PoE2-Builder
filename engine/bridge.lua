@@ -5530,6 +5530,12 @@ local function installCannotChill()
 	if data and data.skillStatMap and not data.skillStatMap.cold_damage_cannot_chill then
 		data.skillStatMap.cold_damage_cannot_chill = { { name = "ColdCannotChill", type = "FLAG", value = true, flags = 0, keywordFlags = 0 } }
 	end
+	-- (MISSING10 U66, an UNDERCOUNT) "Cold Damage also Contributes to Bleeding Magnitude" (stat_descriptions) as a skill's
+	-- own stat: PoB reads the line on an item as ColdCanBleed (canDoAilment, line 5012), but not the stat, so the blood
+	-- waves of Arctic Cyclone, half their Physical turned to Cold, Bled for the rest alone.
+	if data and data.skillStatMap and not data.skillStatMap.cold_damage_can_inflict_bleeding then
+		data.skillStatMap.cold_damage_can_inflict_bleeding = { { name = "ColdCanBleed", type = "FLAG", value = true, flags = 0, keywordFlags = 0 } }
+	end
 end
 
 -- (RECHECK3E; RECHECK3C's helper, MECHBB3 line 77) Overwhelming Presence in 1.0: its two Aura stats are

@@ -6,6 +6,7 @@ Every section says what it reads and what it leaves out. Rates come from the bui
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 # --- U56: Encroaching Ground (a support): the supported skill's ground keeps growing ------------------------------------------
@@ -433,3 +434,56 @@ def soul_slow(held: float) -> float:
     if held <= 0:
         return 0.0
     return SOUL_SLOW * held / 2 if held <= full else SOUL_SLOW_MOST * (1 - full / (2 * held))
+
+
+# --- U69: a Charge for each enemy the skill itself kills -----------------------------------------------------------------------------
+#
+# Rending Dash and Cull the Weak (Frenzy), Killing Palm (Power): "Each enemy killed by this dash / strike grants a ... Charge, with
+# higher Rarity monsters granting additional Charges": 1 / 2 / 3 on a Normal or Magic / a Rare / a Unique (their
+# skill_grant_X_..._charges_against_..., 27643583; Boneshatter's are on a Heavy Stun: r10_mechc2). The reader gave Rending Dash
+# none: its text's "Blood Loss lose extra life" met the filter for lines that lose Charges (an UNDERCOUNT). The other two took EVERY
+# kill of the build, whatever skill made it (an OVERCOUNT beside another main skill), and 1 for a Rare. Now: a main skill has the
+# build's kills; beside another main one kill a use at most (the lower reading: Killing Palm and Cull the Weak go on to "other
+# Cullable targets in range", the row). A boss's own death ends the fight, and its adds are Normal (bosses.kill_stats).
+KILLER_KEY = "_killer_uses"  # Conditions' stats key: {name: its uses a second, None as the main skill}
+KILLERS = {"Rending Dash": ("Frenzy", "RendingDashPlayer", r"each enemy killed by this dash"),
+           "Cull the Weak": ("Frenzy", "CullTheWeakPlayer",
+                             r"(?:each enemy killed by this strike|if this attack kills at least one enemy,) (?:it )?grants (?:you )?a frenzy"),
+           "Killing Palm": ("Power", "KillingPalmPlayer", r"each enemy killed by this strike grants a power")}
+
+
+def killer_of(text: str) -> str | None:
+    """The skill whose own kills the description pays for, None for any other line."""
+    return next((n for n, (_, _, words) in KILLERS.items() if re.search(words, str(text), re.I)), None)
+
+
+def killer_uses(conditions: Any, texts: list[str]) -> dict[str, float | None]:
+    """{name: uses a second} of the KILLERS among the build's descriptions; None for the main skill."""
+    names = {n for t in texts if (n := killer_of(t))}
+    side = names - {conditions.main_skill}
+    uses = conditions._group_uses(conditions.build.call("groups")["groups"], side) if side else {}
+    return {n: uses.get(n, conditions._chosen_use(n)) if n in side else None for n in names}
+
+
+def killer_charges(name: str, kills: float, how: str, stats: dict) -> tuple[float, str]:
+    """(Charges a second, how) from the `kills` a second the build makes."""
+    from builder.search import live_stats, missing4, models
+
+    kind, stat_set, _ = KILLERS[name]
+
+    def grants(rarity: str, typed: float) -> float:
+        return models.number(live_stats.value(stat_set, f"skill_grant_X_{kind.lower()}_charges_against_{rarity}_monsters", typed))
+
+    each, tail = grants("normal_and_magic", 1.0), ""
+    if m4_map := stats.get(missing4.MAP_KEY):
+        rare = min(max(models.number(m4_map.get("rare")), 0.0), 1.0)
+        each = each * (1 - rare) + grants("rare", 2.0) * rare
+        tail = f" x {each:.2f} Charges a kill ({rare:.0%} of a map's monsters are Rare: {grants('rare', 2.0):g} each)"
+    uses = (stats.get(KILLER_KEY) or {}).get(name)
+    if uses is None or kills <= 0:
+        return kills * each, f"{how}{tail}"
+    made = min(kills, uses)
+    size = models.number((m4_map or {}).get("size")) if m4_map else 0.0
+    row = f"; row: every monster of a pack of {size:.1f}: {min(kills, uses * size) * each:.2f}/s" if size > 1 else ""
+    return made * each, (f"{made:.3f}/s by {name} itself: one a use at most ({uses:.3f} uses/s), of the build's {how}{tail}{row} "
+                         "(LOW: it's pressed on an enemy low enough to Cull)")

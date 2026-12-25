@@ -131,3 +131,30 @@
     Unique: the boss counts as Slowed. Movement only, so his hits come as often. The target is read from the stat's name.
   sources: ["builder/search/missing10.py (soul_slow)", "SoulExtractionPlayer, 27643583", "poe2db Soul_Extraction, 25 Dec 2026"]
   status: proposed
+- id: model-missing10-cold-bleed
+  title: "Arctic Cyclone's blood waves Bleed with their Cold damage too (bridge maps it to ColdCanBleed)"
+  kind: model
+  model: bridge_stat_map
+  match: '^$'
+  stats: ["cold_damage_can_inflict_bleeding"]
+  skill: [Arctic Cyclone]
+  confidence: datamined
+  notes: >-
+    MISSING10 (MISSING_LIST U66, an UNDERCOUNT). "Cold Damage also Contributes to Bleeding Magnitude": PoB read the line on an item, not
+    the skill's stat, so the waves (50% of Physical converted to Cold) Bled for their Physical half alone.
+  sources: ["engine/bridge.lua (installCannotChill)", "ArcticCyclonePlayer's Blood-Enhanced set, 27643583", "stat_descriptions"]
+  status: proposed
+- id: model-missing10-killer-charges
+  title: "Rending Dash, Cull the Weak and Killing Palm: a Charge for each enemy the skill itself kills, 2 for a Rare"
+  kind: model
+  model: killer_charges
+  match: '^$'
+  stats: ["skill_grant_X_frenzy_charges_against_normal_and_magic_monsters", "skill_grant_X_frenzy_charges_against_rare_monsters"]
+  skill: [Rending Dash]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U69). Rending Dash made no Frenzy Charge (an UNDERCOUNT: its text's "Blood Loss lose extra life" met the
+    filter for lines that lose Charges). The other two took every kill of the build (an OVERCOUNT beside another main skill): one kill
+    a use at most now, the whole pack as a row. A map's Rares grant 2. A lone boss: 0 (its death ends the fight).
+  sources: ["builder/search/missing10.py (killer_charges)", "RendingDashPlayer, CullTheWeakPlayer, KillingPalmPlayer, 27643583"]
+  status: proposed

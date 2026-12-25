@@ -74,6 +74,7 @@
   skill: [Killing Palm]
   confidence: MEDIUM
   notes: >-
+    (MISSING10 U69: beside another main skill one kill a use at most now, and a map's Rares grant 2: missing10.killer_charges.)
     1 at every level (KillingPalmPlayer, game 26650308). conditions' charge resolver reads "Each enemy killed by this
     strike grants a Power Charge" at the boss preset's add kills (0 on a lone boss), the adds taken as Normal (RESEARCH26
     R26-55, ASSUMED MEDIUM), so 1 a kill = this stat. The Rare (2) / Unique (3) stats stay open (see the file's head). A

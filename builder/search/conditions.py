@@ -1933,6 +1933,15 @@ def _side_sum(stats: dict, melee: bool = False, per: str = "one") -> tuple[float
 def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
     """_charge_rate before the line's own "no more than once every N seconds" cap."""
     m = re.search(CHARGE_SOURCE.format(kind=kind), text, re.I)
+    if m and (m10_name := missing10.killer_of(text)):  # (MISSING10 U69: a Charge for each enemy the skill itself kills)
+        if missing10.KILLERS[m10_name][0] != kind:
+            return None
+        if stats.get(NO_GEN_STATS.get(kind, ((), ""))[1]) and (stats.get(missing10.KILLER_KEY) or {}).get(m10_name, 0) is None:
+            return 0.0, f"the main skill can't generate {kind} Charges: its kills make none"
+        rate, how = missing10.killer_charges(m10_name, *kill_events("enemy killed", stats), stats)
+        if (bells := (stats.get("_bell_charges") or {}).get(m10_name)) and number(bells[0]) > 0:  # (MECHC54: BELL_EATERS)
+            return rate + number(bells[0]), f"({how}) + {bells[1]}"
+        return rate, how
     if not m or re.search(r"\bcannot gain\b|instead|allies|when you gain|if you would gain|per \w+ charge|lose|at maximum \w+ charges", text, re.I):
         return None
     if NOT_A_GAIN.match(text[m.start():]) or re.search(r"\bcannot generate\b", m.group(0), re.I):
@@ -20716,6 +20725,7 @@ class Conditions:
             stats[missing4.MAP_KEY] = m4_map
         if any(KILL_LINE.search(t) for t in texts):  # (MECHC9, A23-4: on-kill lines at the build's kills)
             stats["_kills"] = self._kills()
+            stats[missing10.KILLER_KEY] = missing10.killer_uses(self, texts)  # (U69)
             stats[KILL_TWICE_KEY] = self._kill_twice(texts)  # (MECHC97: Tear / Killjoy, KILL_TWICE_KEY's note)
             if any(n.get("name") == models.MIST_RAVEN and n.get("enabled", True) for g in self.build.call("groups")["groups"]
                    if g.get("enabled") is not False for n in g.get("gems") or []):  # (MECHC95: its quality's extra charge)

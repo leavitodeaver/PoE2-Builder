@@ -308,3 +308,70 @@ def test_soul_extraction_slows_more_the_longer_it_is_held():
     mods, notes = models.move_slow_mods("Soul Extraction", held=2.0)
     assert mods[0]["value"] == -2.5 and mods[0]["enemy"] and "2.0 s between the fight's moves" in notes[0]["basis"]
     assert models.move_slow_mods("Vine Arrow")[0][0]["value"] == -20
+
+
+# --- U66: Arctic Cyclone's blood waves Bleed with their Cold damage ---
+
+
+def test_the_bridge_gives_pob_the_cold_bleed_of_a_skills_own_stat():
+    import re
+    from pathlib import Path
+
+    lua = (Path(__file__).parents[1] / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    body = lua[lua.index("local function installCannotChill()"):]
+    body = body[:body.index("\nend\n")]  # (called once, where the skills are loaded)
+    assert re.search(r'skillStatMap\.cold_damage_can_inflict_bleeding = \{ \{ name = "ColdCanBleed", type = "FLAG"', body)
+    assert lua.count("installCannotChill()") == 2
+
+
+# --- U69: a Charge for each enemy the skill itself kills ---
+
+DASH = ("Dash through an enemy or target location, dealing damage as you travel and Culling enemies with low enough Life. Wind Blades "
+        "on enemies you Hit are activated immediately and deal extra damage, and enemies suffering from Blood Loss lose extra life. Can "
+        "be used in Ready Stance without breaking the stance. Each enemy killed by this dash grants a Frenzy Charge, with higher Rarity "
+        "monsters granting additional Charges. Enemies around you that can be Culled will be highlighted.")
+STRIKE = ("Dash to an enemy and Strike them, Culling enemies if their life is low enough and performing additional dashing Strikes to "
+          "other Cullable targets in range if your target was Culled. Each enemy killed by this strike grants a {} Charge, with higher "
+          "Rarity monsters granting additional Charges. Enemies around you that can be Culled will be highlighted.")
+
+
+def test_each_killer_skill_is_known_by_its_own_text():
+    assert missing10.killer_of(DASH) == "Rending Dash" and missing10.killer_of(STRIKE.format("Power")) == "Killing Palm"
+    assert missing10.killer_of(STRIKE.format("Frenzy")) == "Cull the Weak"
+    assert missing10.killer_of("If this Attack kills at least one enemy, it grants you a Frenzy Charge") == "Cull the Weak"
+    assert missing10.killer_of("25% chance to gain a Frenzy Charge on kill") is None
+
+
+def test_a_side_dash_makes_one_charge_a_use_and_a_main_one_all_its_kills():
+    from builder.search import conditions
+
+    def frenzy(kills, uses, text=DASH, kind="Frenzy", **more):
+        return conditions._charge_rate(text, kind, {"Speed": 2.0, "HitChance": 100.0, "_kills": (kills, kills, "the kills"),
+                                                    missing10.KILLER_KEY: {missing10.killer_of(text): uses}, **more})
+
+    assert frenzy(0.0, 0.2)[0] == 0 and frenzy(0.5, None)[0] == pytest.approx(0.5)
+    assert frenzy(0.1, 0.2)[0] == pytest.approx(0.1) and frenzy(5.0, 0.2)[0] == pytest.approx(0.2)
+    assert frenzy(5.0, 0.0)[0] == 0 and frenzy(5.0, 0.2, kind="Power") is None
+    pack = {"_m4_map": {"rare": 0.1, "size": 10.0}}
+    rate, how = frenzy(5.0, 0.2, **pack)
+    assert rate == pytest.approx(0.22) and "row: every monster of a pack" in how and "2.20/s" in how
+    assert frenzy(5.0, None, **pack)[0] == pytest.approx(5.5)
+    palm = STRIKE.format("Power")
+    assert frenzy(5.0, 0.3, palm, "Power")[0] == pytest.approx(0.3)  # (was 5.0: every kill of the build)
+    assert frenzy(0.0, 0.3, palm, "Power", _bell_charges={"Killing Palm": (0.4, "bells")})[0] == pytest.approx(0.4)
+    assert frenzy(5.0, None, _main_no_frenzy="Ferocity")[0] == 0
+
+
+def test_the_killers_uses_come_from_their_own_groups():
+    class Conds:
+        main_skill = "Rending Dash"
+        build = type("B", (), {"call": staticmethod(lambda what, **kw: {"groups": []})})()
+
+        def _group_uses(self, groups, names):
+            return {"Killing Palm": 0.3} if "Killing Palm" in names else {}
+
+        def _chosen_use(self, name):
+            return 0.1
+
+    got = missing10.killer_uses(Conds(), [DASH, STRIKE.format("Power"), STRIKE.format("Frenzy"), "10% increased Damage"])
+    assert got == {"Rending Dash": None, "Killing Palm": 0.3, "Cull the Weak": 0.1}
