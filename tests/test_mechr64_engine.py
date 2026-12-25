@@ -47,5 +47,10 @@ def test_an_unticked_null_trap_is_not_free(engine):  # noqa: F811
     print("alone", alone)
     assert alone < unticked < ticked
     busy = 0.2 / throw["castRate"]
-    # two hits, a 1.503 Backstab and a 0.545 explosion on every use left, against two hits
-    assert unticked == pytest.approx(alone / 2 * (3.503 + 0.545) * (1 - busy), rel=0.02)
+    # two hits, a Backstab and an explosion on every use left, against two hits (1.0.1: the Backstab is 374% at level 20,
+    # 281% before, so its ratio to the hit is read from the export, not typed)
+    from builder.preview import skills as preview_skills
+
+    back, boom, _ = preview_skills.extraction_ratios(build)
+    print("back", back, "boom", boom)
+    assert unticked == pytest.approx(alone / 2 * (2 + back + boom) * (1 - busy), rel=0.02)

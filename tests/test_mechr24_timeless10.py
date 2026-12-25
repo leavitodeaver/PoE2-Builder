@@ -38,5 +38,7 @@ def test_the_rest_is_the_same(rules):
     rules("0.5")
     half = timeless.data()
     assert ten["jewels"] == half["jewels"] and ten["historic_additions"] == half["historic_additions"]
-    changed = {a["name"] for a, b in zip(ten["historic_overrides"], half["historic_overrides"]) if a != b}
+    # (1.0.1 writes "+1 Cooldown use", 0.5 "+1 Cooldown Use": Ancient Reserve's words, not its stat)
+    lower = [[{**o, "lines": [line.lower() for line in o["lines"]]} for o in d["historic_overrides"]] for d in (ten, half)]
+    changed = {a["name"] for a, b in zip(*lower) if a != b}
     assert changed == {"Calloused Marrow", "Diabolical Opportunity"}

@@ -646,23 +646,36 @@ def test_a_snipers_marks_extra_crit_damage_is_scaled_to_the_crits_it_lands_on(en
 
 def test_the_mark_round_adds_a_mark_only_when_it_pays_and_fits_the_button_cap(engine):
     """Slice 6: the search proposes a Mark (cast by you, or in Pounce / Hand of Chayula), priced by mark_model. A cold spell
-    freezes the boss now and then: Freezing Mark's buff pays for its casts. A 5% crit bow gains less from Sniper's Mark
-    than its casts cost. With one button allowed (the main skill), nothing pressed can come in."""
-    def round_on(skill, ascendancy, cap):
+    that freezes the boss often (every 14 s: the buff is up 71% of the fight, +15% DPS) pays for Freezing Mark's casts. A bare
+    one hardly ever freezes it, so the buff is never up (MISSING4 U18: PoB, and we until then, counted its 30% all fight long;
+    probe POE2T38287: at a freeze each 69 s, 15% up, the casts cost more than it gives). A 5% crit bow gains less from Sniper's
+    Mark than its casts cost. With one button allowed (the main skill), nothing pressed can come in."""
+    freezing = "Adds 60000 to 80000 Cold Damage to Spells\n6000% increased Freeze Buildup"
+
+    def round_on(skill, ascendancy, cap, mods=""):
         payload = make_payload(BuildRequest(main_skill=skill, ascendancies=[ascendancy], max_buttons=cap))
         skeleton = enumerate_skeletons(Context(payload), [skill])[0][0]
         search = Search(engine, None, payload, skeleton.as_dict(), 0)
         search.setup(quests=False)
         pay_mana(search)  # (MECHD24)
+        if mods:
+            search.build.call("setConfig", vars={"customMods": mods}, fields=[])
+            search.build.refresh()
+            search.resolve()
         before = search.build.score
         added = search.gems.mark_round(float("inf"))
         names = {g["name"] for grp in search.build.groups() for g in grp["gems"]}
         return search, before, added, names & set(models.MARKS)
 
-    search, before, added, marks = round_on("Ice Nova", "Stormweaver", None)
+    search, before, added, marks = round_on("Ice Nova", "Stormweaver", None, freezing)
+    uptime = [n for n in search.assumptions.active if n["label"] == "Freezing Mark: buff uptime"]
+    print("PROBE mark round", before, search.build.score, marks, search.gems.buttons(), [(n["value"], n["basis"][:200]) for n in uptime])
     assert added and marks == {"Freezing Mark"} and search.build.score > before
-    assert any(n["label"].startswith("Freezing Mark") for n in search.assumptions.active)
-    search, before, added, marks = round_on("Ice Nova", "Stormweaver", 1)
+    # (one button more: the Mark's or its carrier's. MISSING_LIST U167, open: Hand of Chayula is offered with any weapon)
+    assert uptime and uptime[0]["value"] > 0.5 and len(search.gems.buttons()) == 2
+    search, before, added, marks = round_on("Ice Nova", "Stormweaver", None)
+    assert not added and not marks and search.build.score == pytest.approx(before)
+    search, before, added, marks = round_on("Ice Nova", "Stormweaver", 1, freezing)
     assert not added and not marks and search.build.score == pytest.approx(before)
     assert search.gems.buttons() == ["Ice Nova"]
     search, before, added, marks = round_on("Lightning Arrow", "Deadeye", None)
