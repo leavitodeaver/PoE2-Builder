@@ -98,6 +98,7 @@ def settle(ctx: Any) -> None:
     if not rows:
         return
     ctx.beyond_budget, request = rows, ctx.request
+    ctx.asked_request = request  # (A67-610: what the user marked owned, without the rows below)
     update: dict[str, Any] = {}
     for kind in OWNED_KINDS:
         extra = [row["name"] for row in rows if row["kind"] == kind for _ in range(row["copies"])]
@@ -110,6 +111,95 @@ def settle(ctx: Any) -> None:
     ctx.request = request.model_copy(update=update)
     for name in ("compiled", "owned_counts", "_users_own_uniques", "_too_dear"):  # (read from the request before this)
         ctx.__dict__.pop(name, None)
+
+
+# A67-610 (AUDIT112, TOO HIGH; on main too for what the user ticks as owned): one owned entry frees ONE copy (THE USER, 10 Dec),
+# but a FURTHER copy of an item dearer than the budget cost nothing: Context.gem_price gives None above the budget and None counted as 0,
+# and Summon Squire's copy of an owned weapon took the owned copy's price, 0. Now each further copy costs the market price, whatever
+# the budget (State.owned_extra, State.squire_weapon_price), and the search is kept from taking one it can't pay for: a support isn't
+# offered to one more group (unpaid_copies), the Squire isn't taken up (squire_beyond), and what still went over is given back at the
+# end (Gems.budget_guard; not what the request requires). A copy with no known price isn't offered; one already there counts 0, as before.
+
+
+def spare_copies(build: Any, name: str) -> int:
+    """Copies of the unique `name` the user owns and doesn't wear (a pasted item is its own copy, so it adds none)."""
+    ctx = build.ctx
+    asked = getattr(ctx, "asked_request", None) or ctx.request
+    entries = sum(1 for x in getattr(asked, "owned_uniques", None) or () if x.casefold() == name.casefold())
+    entries += sum(1 for pick in getattr(asked, "slot_picks", None) or () if pick.unique and pick.owned
+                   and pick.unique.casefold() == name.casefold())
+    return entries - sum(1 for o in build.equipped.values() if o is not None and o.name == name)
+
+
+def copy_price(build: Any, option: Any) -> float:
+    """What one more copy of a worn item costs, whatever the budget: its price, or an owned item's before it was owned."""
+    if option.price:
+        return float(option.price)
+    market = getattr(option, "market", None)
+    return float(market) if market and spare_copies(build, option.name) <= 0 else 0.0
+
+
+def extra_copy_cost(ctx: Any, name: str, copies: int) -> float:
+    """What taking out one of the build's `copies` of an owned support gives back: 0 while they are all owned."""
+    have = ((getattr(ctx, "owned_counts", None) or {}).get("gems") or {}).get(name, 0)
+    if not 0 < have < copies:
+        return 0.0
+    return (ctx.gem_price(name, owned=False) or (0.0,))[0] or 0.0
+
+
+def unpaid_copies(gems: Any, held: Counter, here: set[str]) -> set[str]:
+    """The owned supports a group can't take: the other groups hold (`held`) every copy the user owns, and the money left doesn't
+    pay for one more. `here`: the supports the group has now (its own copy's price comes back)."""
+    counts = (getattr(gems.ctx, "owned_counts", None) or {}).get("gems") or {}
+    wanted_ = [name for name, have in counts.items() if held.get(name, 0) >= have and (gems.ctx.gems.get(name) or {}).get("lineage")]
+    if not wanted_:
+        return set()
+    left, out = gems.budget_left(), set()
+    for name in wanted_:
+        market = gems.ctx.gem_price(name, owned=False)
+        if market is None or (market[0] or 0.0) > left + ((market[0] or 0.0) if name in here else 0.0) + 1e-9:
+            out.add(name)
+    return out
+
+
+SQUIRE = "Summon Squire"
+
+
+def squire_copy(build: Any) -> float:
+    """The price of the copy of your weapon a Squire would hold; 0 where he holds none."""
+    asks = getattr(build, "squire_weapon_price", None)
+    return asks([{"enabled": True, "gems": [{"name": SQUIRE, "support": False}, {"name": "any skill", "support": False}]}]) if asks else 0.0
+
+
+def squire_beyond(build: Any, ctx: Any) -> bool:
+    """The Squire's copy of your weapon alone costs more than the whole budget, and the request doesn't ask for him."""
+    return SQUIRE not in ctx.request.require.skills and not ctx.ssf and squire_copy(build) > ctx.budget + 1e-9
+
+
+def squire_group(build: Any, ctx: Any, groups: list[dict]) -> tuple[int, float] | None:
+    """(Gems.budget_guard, over the budget) The Squire's group, which can be given back, and what his copy of your weapon costs.
+    None where he costs nothing, is the build's main skill, or the request requires him or a skill he uses."""
+    asks = getattr(build, "squire_weapon_price", None)
+    cost = asks(groups) if asks else 0.0
+    group = next((g for g in groups if g.get("enabled", True) and any(x["name"] == SQUIRE for x in g["gems"])), None) if cost else None
+    if group is None or group.get("main") or set(ctx.request.require.skills) & {x["name"] for x in group["gems"]}:
+        return None
+    return group["index"], cost
+
+
+def overrun_of(build: Any, ctx: Any) -> str:
+    """Whose money the overrun left at the end is, for Gems.budget_guard's warning: the gear's, and the further copies you require."""
+    asks = getattr(build, "squire_weapon_price", None)
+    groups = build.groups()
+    parts = []
+    if cost := asks(groups) if asks else 0.0:
+        parts.append(f"{cost:.2f} for your Squire's own copy of your weapon")
+    copies = Counter(g["name"] for group in groups for g in group["gems"] if g["support"])
+    for name, count in copies.items():
+        if each := extra_copy_cost(ctx, name, count):
+            more = count - ctx.owned_counts["gems"][name]
+            parts.append(f"{more * each:.2f} for {more} more {'copy' if more == 1 else 'copies'} of {name}")
+    return "its gear's" + (f", and {' and '.join(parts)}" if parts else "")
 
 
 def on_top(rows: list[dict]) -> float:

@@ -1069,7 +1069,9 @@ class Gems:
         kalguuran = sum(n for name, n in held.items() if is_kalguuran(name)) + sum(map(is_kalguuran, here))
         if kalguuran >= kalguuran_limit(self.ctx.level):
             blocked |= {name for name in KALGUURAN_SUPPORTS if name not in here}
-        return blocked
+        from builder.search import missing9
+
+        return blocked | missing9.unpaid_copies(self, held, here)
 
     def budget_left(self) -> float:
         """Divines left to spend, never below 0 (A67-590: with a required item dearer than the whole budget it was negative, and
@@ -1146,6 +1148,11 @@ class Gems:
 
     def affordable(self, name: str, freed: float, left: float) -> bool:
         priced = self.ctx.gem_price(name)
+        if name == "Summon Squire":  # (A67-610: his copy of your weapon can cost more than the whole budget)
+            from builder.search import missing9
+
+            if missing9.squire_beyond(self.build, self.ctx):
+                return False
         return priced is not None and (priced[0] or 0.0) <= max(0.0, left + freed)  # (A67-590: a free one always fits)
 
     def blockers(self, name: str, stats: dict | None) -> list[str]:
@@ -2281,17 +2288,23 @@ class Gems:
         Returns a plain note per support taken out, and one for an overrun left (gear's)."""
         if not BUDGET_GUARD:
             return []
+        from builder.search import missing9
+
         build, notes = self.build, []
         for _ in range(BUDGET_GUARD_MAX):
             over = build.spent() - self.ctx.budget
             if over <= 1e-9:
                 break
             best = None
-            for group in build.groups():
+            groups = build.groups()
+            copies = Counter(g["name"] for group in groups for g in group["gems"] if g["support"])
+            for group in groups:
                 names = [g["name"] for g in group["gems"]]
                 required = self.required_supports if group["main"] else set()
                 for gem in group["gems"]:
-                    cost = self.gem_cost(gem["name"]) if gem["support"] and gem["name"] not in required else 0.0
+                    cost = 0.0
+                    if gem["support"] and gem["name"] not in required:  # (A67-610: an owned one's copies beyond the owned)
+                        cost = self.gem_cost(gem["name"]) or missing9.extra_copy_cost(self.ctx, gem["name"], copies[gem["name"]])
                     if cost <= 0:
                         continue
                     snap = build.snapshot()
@@ -2300,9 +2313,23 @@ class Gems:
                     build.restore(snap)
                     if best is None or key > best[0]:
                         best = (key, group["index"], gem["name"], cost)
+            squire = missing9.squire_group(build, self.ctx, groups)  # (A67-610: his copy of your weapon is money spent too)
+            if squire:
+                snap = build.snapshot()
+                build.remove_group(squire[0])
+                key = (squire[1] >= over - 1e-9, build.score)
+                build.restore(snap)
+                if best is None or key > best[0]:
+                    best = (key, squire[0], missing9.SQUIRE, squire[1])
             if best is None:
                 break
             _, index, name, cost = best
+            if name == missing9.SQUIRE:
+                before = build.score
+                build.remove_group(index)
+                notes.append(f"{name} taken out: his copy of your weapon costs {cost:.2f} divine and the build was over its budget "
+                             f"(score {before:.4f} -> {build.score:.4f})")
+                continue
             group = next(g for g in build.groups() if g["index"] == index)
             before = build.score
             self.commit(index, [g["name"] for g in group["gems"] if g["name"] != name], group)
@@ -2311,7 +2338,7 @@ class Gems:
         over = build.spent() - self.ctx.budget
         if over > 1e-9:
             notes.append(f"WARNING: the build is {over:.2f} divine over its budget after its priced supports were given "
-                         "back: the overrun is its gear's")
+                         f"back: the overrun is {missing9.overrun_of(build, self.ctx)}")
         return notes
 
     def dead_support_rows(self) -> list[dict]:

@@ -116,7 +116,7 @@ def test_one_the_user_marked_as_owned_is_not_named_again():
 def test_a_lineage_support_was_free_and_unsaid_and_is_now_owned(lineage):
     ctx = ctx_of(5, {"gems": {lineage: 339.0}}, require={"supports": [lineage]})
     assert [r["name"] for r in ctx.beyond_budget] == [lineage] and ctx.gem_price(lineage) == (0.0, "owned")
-    assert ctx.gem_price(lineage, owned=False) is None  # (a second copy doesn't fit)
+    assert ctx.gem_price(lineage, owned=False) == (339.0, "exchange")  # (A67-610: a second copy costs its price)
     note, = afford.required_notes(ctx)
     assert lineage in note and "339 divines on top" in note
     free = ctx_of(5, {"gems": {lineage: 339.0}})

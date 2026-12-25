@@ -222,7 +222,8 @@ OWNED = "owned"  # an ItemOption's confidence for the user's own item: price 0, 
 def owned_option(option: ItemOption) -> ItemOption:
     """A required unique the user owns (request.owned_uniques): the same item at price 0; its market price is read
     again for the report (run.py)."""
-    return dataclasses.replace(option, price=0.0, confidence=OWNED)
+    market = getattr(option, "market", None) if option.confidence == OWNED else option.price  # (A67-610: a further copy's price)
+    return dataclasses.replace(option, price=0.0, confidence=OWNED, market=market)
 
 
 def owned_counts(ctx) -> dict[str, int]:
@@ -1472,6 +1473,8 @@ class Gear:
                     price, confidence, beyond = 0.0, OWNED, price
             option = ItemOption(read.name, read.base, read.type, read.sub_type, read.text, read.unique, price, confidence,
                                 read.level, rare=read.rarity in ("RARE", "MAGIC"), beyond=beyond)
+            if confidence == OWNED and read.slot == "Weapon 1":  # (A67-610: Summon Squire holds a copy of it, which you'd buy)
+                option = dataclasses.replace(option, market=beyond if beyond is not None else self.paste_price(read)[0] or None)
             self.put(read.slot, option)
             build.locked_slots.add(read.slot)
         return problems

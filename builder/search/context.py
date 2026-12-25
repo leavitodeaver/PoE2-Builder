@@ -423,6 +423,7 @@ class ItemOption:
     # slots no scoring affix wanted (Gear.fill_utility): movement speed, defences, resistances, quality of life
     utility: tuple[str, ...] = ()
     beyond: float | None = None  # (MISSING9 O10) a pasted item dearer than the whole budget counts as owned: its price
+    market: float | None = None  # (A67-610) an owned item's price before it was owned: what one more copy costs (missing9.copy_price)
 
     @property
     def granted_basis(self) -> str:
@@ -768,7 +769,8 @@ class Context:
     def gem_price(self, name: str, owned: bool = True) -> tuple[float | None, str] | None:
         """Price of a gem that costs real currency (lineage supports); None if it can't be bought
         within the caps. Ordinary gems are cheap and priced at 0 ("found"). `owned` False: the market price of a gem
-        the user owns (UI5: State.spent charges the copies beyond the owned entries)."""
+        the user owns (UI5: State.spent charges the copies beyond the owned entries), whatever the budget (A67-610: above it
+        a further copy had no price, and no price counts as 0)."""
         gem = self.gems.get(name)
         if gem is None:
             return None
@@ -779,7 +781,7 @@ class Context:
         if self.ssf:
             return None if self.request.budget.gear_tier == GearTier.LEAGUE_START else (None, "ssf")
         price = self.gem_prices.get(name)
-        if price is None or price > self.price_cap:
+        if price is None or (owned and price > self.price_cap):
             return None  # unpriced items are never treated as free
         return price, "exchange"
 
