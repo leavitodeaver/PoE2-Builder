@@ -657,7 +657,7 @@ def test_a_mapping_archer_on_real_pob(real_search):
     build = search.build
     notes = {n.get("entry"): n for n in search.assumptions.active}
     note = notes[missing11.OTHERS_ENTRY]
-    assert "beam" in note["basis"] and build.cond_chains > 0
+    assert "beam" in note["basis"] and build.cond_chains != 0  # (below 0 where PoB's own part reached more than a use does)
     got = objective.clear_estimate({**build.call("stats", fields=objective.CLEAR_FIELDS), **build.added_stats()}, 1e5)
     print("targets", got["targets"], note["value"], note["basis"])
     assert got["targets"] > 3  # (the arrow alone reaches one, its beams' Chains read alone reached 2.7)
