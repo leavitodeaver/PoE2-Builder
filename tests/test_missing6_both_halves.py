@@ -338,6 +338,47 @@ def test_a_step_the_deadline_stopped_still_counts_as_that_sides_work():
     assert halves.report()["sides"][BOSS]["evals"] == 5
 
 
+@pytest.mark.parametrize("on, limit", [(True, False), (False, False), (True, True)])
+def test_a_one_part_search_finds_what_pays_on_maps_too(monkeypatch, on, limit):
+    """focus.run_focus: its passes take turns on the sides, and it ends beside the boss. `limit`: the map pass's find breaks
+    a limit of the game, so the pass is undone, and the build is still left beside the boss."""
+    from builder import clock
+    from builder.search import focus
+
+    monkeypatch.setattr(both_halves, "ON", on)
+    search = ToySearch()
+    build, halves = search.build, both_halves.begin(search, BOSS)
+
+    def marks():  # (keeps a gem that raises the score)
+        for gem in ("Boss Mark", "Map Mark"):
+            before = build.snapshot()
+            if gem not in build.gems:
+                search.put(*build.gems, gem)
+                if build.score <= before["score"]:
+                    build.restore(before)
+
+    def step(phase, fn):
+        before = build.score
+        fn()
+        if halves is not None and halves.after_step(phase, 1.0, 2, build.score != before):
+            return False
+        return build.score > before + 1e-6
+
+    search.step, search.shortfall, search.current_step = step, lambda stats: 0.0, None
+    monkeypatch.setattr(focus, "focus_steps", lambda *_: [("marks", marks, ())])
+    monkeypatch.setattr(focus, "fingerprint", lambda *_: {})
+    monkeypatch.setattr(focus, "held_changes", lambda *_: [])
+    monkeypatch.setattr(focus, "game_limits_short", lambda *_: {"Spirit"} if limit and "Map Mark" in build.gems else set())
+    report = focus.run_focus(search, {"kind": "slot", "slot": "Gloves"}, clock.now() + 60.0)
+    assert build.gems == (["Boss Mark", "Map Mark"] if on and not limit else ["Boss Mark"])
+    if limit:
+        assert report["broke"] == ["Spirit"] and build.enemy_side == BOSS
+        return
+    assert report["converged"]
+    if on:
+        assert build.enemy_side == BOSS and halves.now["clear"] == pytest.approx(6000.0)
+
+
 def test_a_known_side_is_read_with_one_settle():
     search, build, halves = begin()
     halves.start()
