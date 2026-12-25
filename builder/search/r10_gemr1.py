@@ -864,7 +864,7 @@ def viridi_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], li
 # the main skill's next use when the main is a Strike or Slam (a Parry-consuming Strike: Fangs of Frost; MEDIUM: another
 # Strike / Slam of the build used first would take it), so its Boosted share b = min(1, boosts / its uses). The boost
 # (KeywordPopups AncestralBoost; models.ancestral_boost_model's 1.0 reading): a Strike gains two Ancestors at 50% less
-# (models.ANCESTOR_COUNT x ANCESTOR_HITS_BOSS x 50% = +100% Damage MORE at b); another skill 30% more Damage and 25%
+# (ANCESTOR_HITS_BOSS of the two x 50% Damage MORE at b); another skill 30% more Damage and 25%
 # increased Area at b. A main that is neither: 0, said.
 # (AUDIT97 A67-340, an OVERCOUNT fixed) a use already Ancestrally Boosted by another source can't be boosted again: the
 # Boosted share counts only the uses the build's other sources leave unboosted, b x (1 - a), a = the share they boost
@@ -904,7 +904,9 @@ def advantage_10(main, strike: bool, slam: bool, consumes: float, uses: float, h
     b = min(1.0, boosts / uses) * (1 - already) if uses > 0 and (strike or slam) and not gate else 0.0
     if strike:
         more = models.ANCESTOR_HITS_BOSS * (1 - models.ANCESTOR_LESS / 100) * 100 * b
-        mods = [models.raw_mod("Damage", "MORE", round(more, 4), skill=main.name, tag=ADVANTAGE_ENTRY)] if more else []
+        from builder.search import missing10  # (MISSING10 U152)
+
+        mods = missing10.spirit_mods(main.name, round(more, 4), ADVANTAGE_ENTRY)
         value = f"x{1 + more / 100:.3f} (Ancestors' Echo)"
     else:
         more, area = models.ANCESTRAL_SPELL_MORE * b, 25.0 * b
@@ -928,7 +930,7 @@ def advantage_10(main, strike: bool, slam: bool, consumes: float, uses: float, h
 
 def advantage_payoff(build, main, group: dict | None) -> float:
     """(Ancestral Advantage, for the parry plan's payoff) the Boost one Parried consume brings, as a share of one plain
-    use: +100% for a Strike (two Ancestors at 50% less), 30% for a Slam; 0 without the support in the main group, or a
+    use: +50% for each Ancestor that reaches the boss for a Strike, 30% for a Slam; 0 without the support in the main group, or a
     main that is neither (the plan weighs it, so parrying is chosen only when the Boost pays for its time)."""
     from builder.search import models
     from builder.search.context import skill_types_of

@@ -1093,13 +1093,17 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
             label = f"Heat Mirage's Forged Mirages{ASTERISK}"
             if "strike" in tags:
                 echoes = min(uses, 1 / REDBLADE_EVERY)
-                dps = echoes * hit
+                from builder.search import missing10
+
+                dps = echoes * hit * missing10.ECHO_SIZE  # (MISSING10 U152, an OVERCOUNT x2: it "Echoes" the Strike)
                 added += dps
+                if uses > 0:
+                    missing10.add_echo(build, getattr(main, "group", None), main.name, echoes / uses)
                 notes.append({"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                               "basis": (f"Redblade-Forged every 0.6 s within 3 m of the Molten Sphere (thrown every 10 s, "
                                         f"its duration), each consumed by a Strike whose Forged Mirage Echoes it: "
-                                        f"{echoes:.2f} echoes a second at the Strike's hit {hit:,.0f} (an Echo taken at "
-                                        f"full damage, LOW: unpublished; row at half: {dps / 2:,.0f}). The Flares' damage "
+                                        f"{echoes:.2f} echoes a second at half the Strike's hit {hit:,.0f} (an Echo deals 50% "
+                                        f"less: KeywordPopups Echo; at full damage: {2 * dps:,.0f}). The Flares' damage "
                                         f"isn't published: 0{ASTERISK}"),
                               "play": f"Throw Forge of the Molten One next to the boss every 10 s and Strike beside "
                                       f"it{ASTERISK}"})

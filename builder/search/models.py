@@ -37108,7 +37108,11 @@ ANCESTRAL_SPELL_MORE = 30  # AncestralBoostSpell: "30% more damage" (KeywordPopu
 # a Channelling main reaches this branch only through its Strike type (UNVERIFIED: its spirits channel as long as you).
 ANCESTOR_COUNT = 2  # (1.0.0 line 864)
 ANCESTOR_LESS = 50.0  # (1.0.0 line 864: "deal 50% Less Damage")
-ANCESTOR_HITS_BOSS = 2.0  # (of ANCESTOR_COUNT; the manager's R101-55 ruling, RE-CHECK at 1.0: both hit a boss in range)
+# (MISSING10 U152; the manager's row of 25 Dec: until a reading is settled the LOWER one is scored, the higher a row) 1 of the
+# 2; it was 2 (R101-55). For both: 1.0.0 "often allowing you to hit the same target"; 1.0.1 spirits appear "using the same
+# behaviour as Echoing Strikes, reducing cases where a spirit spawns in a location where they cannot hit any targets" (the
+# notes, and poe2db's page of them, 25 Dec 2026). No source counts the hits on one boss: UNVERIFIED.
+ANCESTOR_HITS_BOSS = 1.0  # (of ANCESTOR_COUNT)
 
 
 def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], main: Skill | None, main_types: set[str],
@@ -37256,9 +37260,11 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
         if new:  # (MECHB118, 1.0.0 line 864: the 2 Ancestors at 50% less, those reaching the boss)
             per = (1 - ANCESTOR_LESS / 100) * (0.0 if conditioned else 1.0)
             factor = 1 + share * ANCESTOR_HITS_BOSS * per
-            if factor > 1:
-                mods.append(raw_mod("Damage", "MORE", 100 * (factor - 1), main.name))
-            rows = ", ".join(f"{k:g} reaching it x{1 + share * k * per:.3f}" for k in (1.0, 0.0))
+            from builder.search import missing10  # (MISSING10 U152: an Echo's Ignite, Bleeding and Poison add nothing)
+
+            mods += missing10.spirit_mods(main.name, 100 * (factor - 1), None)
+            rows = ", ".join(f"{k:g} reaching it x{1 + share * k * per:.3f}" for k in (2.0, 1.0, 0.0)
+                             if k != ANCESTOR_HITS_BOSS)
             ancestors = ("; 1.0 (1.0.0 line 866): a skill with a usage condition is used by no Ancestor: x1.000"
                          if conditioned else
                          f"; 1.0 (1.0.0 line 864): each boosted Strike makes {ANCESTOR_COUNT} Ancestors hitting as you "

@@ -7204,9 +7204,11 @@ def with_main_share(build: Build, stats: dict, main: models.Skill | None) -> dic
     """(MECHC45) `stats` with "_main_share" (main_time_share) for a model that reads the main skill's hits at its share
     of the fight (models.glory_plan, archon_sources, unbound_uptime; conditions' readers); unchanged without a main
     skill or an objective (a stand-in build in a unit test)."""
+    from builder.search import missing10
+
     if main is None or not callable(getattr(getattr(build, "objective", None), "busy", None)):
         return stats
-    return {**stats, "_main_share": main_time_share(build, main)}
+    return {**stats, "_main_share": main_time_share(build, main), missing10.ECHO_KEY: missing10.main_echo(build, main.name)}
 
 
 # (PARSE21; A67-455) the PoB outputs Hiltless's self hit meets before Life (parse11_lines.self_hit_to_life)
@@ -7558,7 +7560,11 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
             more = persist_press.press_every_row(dps, fed, models.decay_worth(per, resist), burn, burns.get("chance_at"),
                                                  fight_s, press_s, pool)
             notes[0] = {**notes[0], "basis": notes[0]["basis"] + (f". {more}" if more else "")}
-    return dps, notes
+    from builder.search import missing10
+
+    blast, blast_notes = missing10.herald_blasts(  # (MISSING10 U160: its explosions at Killing Blows, with adds and on packs)
+        build, main, 0.0 if herald_main else hits, level, inflicted, models.decay_worth(per, resist), forbidden)
+    return dps + blast, notes + blast_notes
 
 
 def soulbreaker(build: Build, main: models.Skill | None, stats: dict,
@@ -10109,7 +10115,9 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         other += frozen_dps
         other_how = "; ".join(p for p in (other_how, frozen_how) if p)
     # (R10 MODEL10: 1.0's per-Impale and per-Extraction tree lines at the build's own Impale flow)
-    stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *r10_models10.impale_flow(row, others))
+    from builder.search import missing10
+    m10_flow = r10_models10.impale_flow(row, others)
+    stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *m10_flow, missing10.impales_on_packs(build, m10_flow[0]))
     m7_impale, m7_impale_how = missing7.extracted_impale_mods(  # (MISSING7 10: Weak Points' second line)
         texts, min(*r10_models10.impale_flow(row, others)), missing7.request_bans(build))
     stack_mods, stack_how = stack_mods + m7_impale, "; ".join(p for p in (stack_how, m7_impale_how) if p)
@@ -10121,7 +10129,11 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         g_speed = number(g_row.get("Speed"))
         graven_uses += min(g_speed, graven_stakes_uses(build, number(g_row.get("FiringRate")) or g_speed,
                                                        min(number(g_row.get("ChanceToNotConsumeAmmo")), 100.0), texts))
-    graven_mods, graven_how = r10_models10.graven_stakes_mods(texts, *r10_models10.impale_flow(row, others), graven_uses)
+    from builder.search import packs as m10_packs  # (MISSING10 U161: no boss's Impales on map packs; an Impale an extra Projectile)
+    graven_mods, graven_how = r10_models10.graven_stakes_mods(
+        texts, *r10_models10.impale_flow(row, others), graven_uses,
+        number(getattr(main, "projectiles_added", 0.0)) if main is not None and main.name == r10_models10.GRAVEN_STAKES else 0.0,
+        m10_packs.is_mapping_build(build))
     from builder.search import r10_gemr1  # (R10 GEMR14: Jagged Edge's shards, one an Extraction)
     jagged_mods, jagged_how = r10_gemr1.jagged_edge(build, min(*r10_models10.impale_flow(row, others)))
     mods = mods + stack_mods + pinned_mods + necrotic_mods + graven_mods + jagged_mods
@@ -10845,7 +10857,10 @@ class Assumptions:
     def models(self, skills: list[dict]) -> tuple[list[dict], list[dict], dict[int, int | None]]:
         """The custom models' lines, notes and extra damage groups ({index: stat set to calculate,
         or None to leave it}) for the current build."""
+        from builder.search import missing10
+
         build = self.build
+        missing10.start_echoes(build)  # (MISSING10 U152: the Echo hits a use, counted anew)
         build.press_adds_next = {}  # (TIME3: press_add's records for this pass; published before rate_presses)
         build.press_add_uses_next = {}  # (MECHR49: press_add's named uses, models.LEDGER_FED_PIECES)
         build.main_hit_cut = None  # (MECHB52: set below by a model that cuts the main skill's hits; Conditions reads it)
@@ -10879,6 +10894,7 @@ class Assumptions:
         from builder.search import bosses  # (MECH-D: the request's boss, its add kills / Culls per second, for the models)
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         build.corpse_main = missing6.corpse_user(main, found)  # (MISSING6, U107: read by packs.kill_stats)
+        build.kills_main = main  # (MISSING10, U127: the same reader)
         stats = {**stats, **packs_mod.kill_stats(self.build, boss, fresh=True)}  # (R10 MAP1: read fresh each resolve)
         stats[models.BARRIER_PARRY_KEY] = models.barrier_parry(build)  # (PARSE16: the search's parry-for-Barriers play)
         build.on_kill_twice = on_kill_twice(build, main)  # (MECHB110: Tear / Killjoy, models.ON_KILL_TWICE_STAT)
@@ -11445,6 +11461,9 @@ class Assumptions:
             r10rd_mods, r10rd_notes = r10_models10.readied_mods(
                 line_texts, main.name, r10rd_r, r10rd_used, r10rd_how, sword="sword" in r10rd_tags)
             stat_mods, stat_notes = stat_mods + r10rd_mods, stat_notes + r10rd_notes
+            if "sword" in r10rd_tags:  # (MISSING10 U152: Spirit of Daresso's Echoes, their hits)
+                missing10.add_echo(build, main.group, main.name, r10rd_r * sum(
+                    float(m.group(1)) for t in line_texts if (m := r10_models10.READIED_ECHO.match(t.strip()))) / 100)
         if any(mechr1.PER_LIFE_MINION.match(str(t_).strip()) for t_ in line_texts):  # (MECHR39: Rathpith's 1.0 outcome)
             mr39pl_life = stats.get("Life") if "Life" in stats else build.call("stats", fields=["Life"]).get("Life")
             mr39pl_mods, mr39pl_notes = mechr1.per_life_minion_mods(line_texts, number(mr39pl_life))
@@ -12364,6 +12383,16 @@ class Assumptions:
                 self.warcry_uses() if any(models.KAOMS_BLESSING.match(t.strip()) for t in texts) else (0.0, ""),
                 embodiment, share_out=gemr2_boost_share)
             hand_mods, hand_notes = hand_mods + boost_mods, hand_notes + boost_notes
+        # (MISSING10 U152: the spirits of Ancestral Call, Ancestral Crescendo and the spear's own line, on every Strike)
+        m10_strike = main is not None and is_strike(build.ctx, main.name)
+        m10_boosted = number(gemr2_boost_share.get("share")) if m10_strike else 0.0
+        if m10_boosted > 0 and "HasUsageCondition" not in main_types:
+            missing10.add_echo(build, main.group, main.name, m10_boosted * models.ANCESTOR_HITS_BOSS)
+        spirit_mods, spirit_notes, m10_share = missing10.spirits(
+            build, main, found, [t for t in line_texts if t], number(stats.get("Speed")), m10_boosted, forbidden)
+        if m10_strike and m10_share > m10_boosted:
+            gemr2_boost_share["share"] = m10_share
+        hand_mods, hand_notes = hand_mods + spirit_mods, hand_notes + spirit_notes
         sanguine_mods, sanguine_notes = models.sanguine_model(inputs, stats, self.life_flask_charges())             if inputs.has(models.SANGUINE) else ([], [])
         hand_mods, hand_notes = hand_mods + sanguine_mods, hand_notes + sanguine_notes
         resolve_mods, resolve_notes = models.deadly_resolve_model(found, stats, main, "Channel" in main_types)             if "deadly-resolve-rate" not in forbidden else ([], [])
@@ -15522,7 +15551,11 @@ class Assumptions:
             if mr7dp_vd[0] > 0 and mr7dp_n != 1:
                 mr7dp_vd[0] *= mr7dp_n
                 mr7dp_vd[2] += f" x {mr7dp_n} hit(s) a disk on the boss from its path (LOW-MEDIUM, RESEARCH118)"
+            if mr1sv_window:  # (MISSING10: a channel's disks were read over the whole fight; the others' uses are at its share)
+                mr7dp_vd[0] *= number(stats.get("_main_share", 1.0))
             build.sand_disks = (*mr7dp_vd, main.name)
+            missing10.note_added(build, group["index"], main.name, missing10.stance_adds(  # (U152: its waves' hits)
+                main.name, mr1sv_shares, number(stats.get("Speed")), mr7dp_path[0]))
             # (MECHR5 row 2: the Sand Stance entries the main spends, before coats; a channel spends every entry, LOW)
             mr5sp_raw = mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both)
             build.sand_spent = (mr1sv_sand if mr1sv_window else mr1sv_u * (mr5sp_raw["sand"] + mr5sp_raw["both"]),
@@ -15539,7 +15572,6 @@ class Assumptions:
             # (MECHR14, the manager 01:47 row 1: a charged Blades set needs the build's own Chaining Lightning beams)
             hand_notes = hand_notes + mechr1.charged_set_note(main.name, mechr1.beam_makers(build.groups()),
                                                               main.stat_set)
-        from builder.search import missing10
 
         def m10_readied(m10_uses: float) -> float:  # (U57: a side Charged Slash's uses from Ready Stance)
             return r10_models10.readied_share(missing10.CHARGED_SLASH, m10_uses, {
@@ -15686,6 +15718,10 @@ class Assumptions:
                     mr27ss_share = mechr1.take_stance_share(mr27ss_left, mr27ss_kind, mr27ss_u)
                     # (REFBUILD2: the Ready Stance entries these side uses spend, for ttr_tear, which reads after)
                     build.side_stance_taken = number(getattr(build, "side_stance_taken", 0.0)) + mr27ss_share * mr27ss_u
+                    mr27ss_path = mechr1.side_disk_path(mr27ss_skill, r10_models10.build_lines(build), self.spread_boss_radius())
+                    missing10.note_added(build, mr27ss_i, mr27ss_skill, missing10.stance_adds(  # (U152: their hits)
+                        mr27ss_skill, {mr27ss_kind: mr27ss_share}, number((mr27ss_rows[0] if mr27ss_rows else {}).get("speed")),
+                        mr27ss_path[0], disks=True))
                     mr27ss_mods, mr27ss_note = mechr1.side_stance_more(
                         mr27ss_skill, mr27ss_label,
                         build.call("setRates", index=mr27ss_i, active=mr27ss_act,
@@ -15694,8 +15730,7 @@ class Assumptions:
                         f"side skills before it over its {mr27ss_u:.2f} uses/s ({mr27ss_how or 'no entry source'})",
                         # (MECHR30: a side Worldcutter's storm at its own Skill Effect Duration, PoB's durationMod)
                         number((mr27ss_rows[0] if mr27ss_rows else {}).get("durationMod")) or 1.0,
-                        mechr1.side_disk_path(mr27ss_skill, r10_models10.build_lines(build), self.spread_boss_radius()),
-                        more_disks=missing6.more_disks(build, mr27ss_skill))  # (MISSING6, U96: Sand Scour's 4th disk)
+                        mr27ss_path, more_disks=missing6.more_disks(build, mr27ss_skill))  # (MISSING6, U96: Sand Scour's 4th disk)
                     if mr27ss_note:
                         hand_mods = hand_mods + mr27ss_mods
                         hand_notes = hand_notes + [mr27ss_note]
@@ -15750,6 +15785,9 @@ class Assumptions:
                     elif mr67sw:
                         mr67sw = (mr67sw[0] + mr67sw_took, *mr67sw[1:])
                     if mr48sc_note:
+                        missing10.note_added(build, mr48sc_i, mr48sc_skill, missing10.stance_adds(  # (U152: their hits)
+                            mr48sc_skill, mr48sc_note["shares"], number((mr48sc_rows[0] if mr48sc_rows else {}).get("speed")),
+                            mr67sw_path[0], disks=True))
                         hand_mods = hand_mods + mr48sc_mods
                         hand_notes = hand_notes + [mr48sc_note]
                         # (MAINRULE4 row 3; REFBUILD3's SEARCHB32 row (D), THE USER: Cyclone "does a ton when I'm in
@@ -16569,6 +16607,8 @@ class Assumptions:
                 else aa_plan.box * models.hits_per_second(aa_st), number(aa_st.get("Speed")),
                 aa_plan.how or "no Parry or Refutation in the build", forbidden, aa_already, aa_gate)
             hand_mods, hand_notes = hand_mods + aa_mods, hand_notes + aa_notes
+            if aa_strike and aa_mods:
+                missing10.add_echo(build, main.group, main.name, number(aa_mods[0]["value"]) / (100 * missing10.ECHO_SIZE))
         mr67fz_boomed: dict[tuple[int, str], float] = {}  # (MECHR67: {(group, skill): Explosions a second Parried consumes make})
         if main is not None and group and models.parry_sourced(found, {"_parried_seconds": parried_s}):
             # (MECHR26, GEMR25's Eviscerate design step 2: mechr1.side_parried_consumes' note) a SIDE Engage / Disengage /
@@ -18223,6 +18263,8 @@ class Assumptions:
                      for m in cc_marks], models.number(ambush_stats.get("Speed")))
             ambush_stats["_forbidden"] = forbidden  # (MISSING2 U14: Eclipse's entry switched off)
             ambush_mods, ambush_notes = ambush_model(build, main, ambush_stats)
+            missing10.add_echo(build, main.group, main.name,  # (MISSING10 U152: each Shade in range Echoes an Ambush)
+                               number((build.ambush_share or (0.0,))[0]) * number((build.ambush_hit or {}).get("shades")))
             build.darkness_flow = darkness_flow(build, ambush_stats)  # (MISSING1 O6: the Rage it pushes out, a round behind)
             # (MECHR14: an Ambush-only set, e.g. Blade of Night's "Ambushing", no choice without an Ambush)
             ambush_notes = ambush_notes + mechr1.ambush_set_note(main.name, number((build.ambush_share or (0.0,))[0]))
@@ -18370,6 +18412,8 @@ class Assumptions:
                 getattr(build, "engulf_up", None), build.groups(), forbidden)
             hand_mods, hand_notes = hand_mods + alt_mods, hand_notes + alt_notes
             alt_mods, alt_notes = missing10.serpent_area(build, main, forbidden)  # (MISSING10 U79)
+            hand_mods, hand_notes = hand_mods + alt_mods, hand_notes + alt_notes
+            alt_mods, alt_notes = missing10.one_projectile(main, forbidden)  # (MISSING10 U161)
             hand_mods, hand_notes = hand_mods + alt_mods, hand_notes + alt_notes
             from builder.preview import knives  # (PREVIEW4, the same loan: several knives of a use on the boss)
 
@@ -18773,7 +18817,7 @@ class Assumptions:
                 # row 2: its conditional chains too)
             build.bleed_chains = bc_extra
             notes = notes + bc_notes
-        from builder.search import missing10  # (U71: Volt's Chains, before the packs' other readers)
+        # (U71: Volt's Chains, before the packs' other readers)
 
         m10_chains, m10_notes = missing10.volt_on_packs(build, notes, forbidden)
         build.cond_chains, notes = models.number(build.cond_chains) + m10_chains, notes + m10_notes
@@ -23429,7 +23473,7 @@ class Assumptions:
         of 12 Nov: every recovery source counts): kills, Remnants, charms, Warcries, Heavy Stuns, Ignites and Shocks, at
         the build's own rates. build.recovery_sources ({recovery.ALL_FIELDS: per second}) is for the search's sustain and
         recovery floors; the note says where each comes from."""
-        from builder.search import bosses, flasks, recovery
+        from builder.search import bosses, flasks, missing10, recovery
 
         build = self.build
         income = recovery.Income()
@@ -23704,6 +23748,8 @@ class Assumptions:
         # (MECHC94) other lanes' sources through build.extra_income (recovery.extra_income's note; empty by default)
         income.parts += [f"not counted: {why}" for why in
                          recovery.extra_income(income, getattr(build, "extra_income", None) or ())]
+        recovery.extra_income(income, missing10.echo_income(  # (MISSING10 U152: gained on Hit, from the Echoes' hits)
+            build, main, build.call("stats", fields=["LifeOnHitRate", "ManaOnHitRate", "EnergyShieldOnHitRate"]), main_share))
         # (MECHC94: Fluke / Ixchel's Torment's cost back on the skills a meta triggers, recovery.FLUKES' note)
         from builder.search import missing2 as missing2_ss  # (MISSING2 U10: Self Sacrifice's Life and Energy Shield)
         missing2_ss.self_sacrifice_income(build, income)

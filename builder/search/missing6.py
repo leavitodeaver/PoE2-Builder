@@ -2044,22 +2044,32 @@ def corpse_user(main: Any, found: Any) -> tuple[Any, float] | None:
     return main, 1 / max(len(users), 1)
 
 
-def first_kills(build: Any, stats: dict, main: Any, share: float) -> tuple[dict, str]:
-    """(`stats` with the damage the kills are worked out from, how) for a main skill that needs a Corpse each use."""
-    from builder.search import models, objective, packs
+def other_damage(build: Any, stats: dict, main_name: str) -> float:
+    """Path of Building's Full DPS less the main skill's own entries, each at the scale the objective scores it at."""
+    from builder.search import models, objective
     from builder.search.models import number
 
     goal = getattr(build, "objective", None)
     scales, press = getattr(goal, "entry_scales", None) or {}, getattr(goal, "press_scales", None) or {}
-    rest = max(number(getattr(goal, "added_dps", 0.0)), 0.0)
+    rest = 0.0
     for e in build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []:
         name, source = e.get("name"), e.get("source")
-        if main.name in (name, source):
+        if main_name in (name, source):
             continue
         dps = number(e.get("dps")) * models.entry_count(e.get("count"))
         if not source and name == objective.POOLED_DOT:  # (pooled: every skill's, the main's own taken out)
             dps -= number(stats.get("TotalDotDPS"))
         rest += max(dps, 0.0) * number(scales.get(name, 1.0)) * number(press.get(models.press_key(name, source), 1.0))
+    return rest
+
+
+def first_kills(build: Any, stats: dict, main: Any, share: float) -> tuple[dict, str]:
+    """(`stats` with the damage the kills are worked out from, how) for a main skill that needs a Corpse each use."""
+    from builder.search import objective, packs
+    from builder.search.models import number
+
+    goal = getattr(build, "objective", None)
+    rest = max(number(getattr(goal, "added_dps", 0.0)), 0.0) + other_damage(build, stats, main.name)
     each, most = number(stats.get("AverageDamage")), 1 / (main.cast_time or 1.0)
     own = max(number(getattr(build, "corpses_of_its_own", 0.0)), 0.0)  # (Sacrifice's: a round behind)
     seen = {**stats, "ShowAverage": 0, "Minion.CombinedDPS": 0.0, "Minion.ShowAverage": 0, packs.USE_SHARE: None}

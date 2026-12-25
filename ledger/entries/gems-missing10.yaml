@@ -214,6 +214,21 @@
     area, up to 50%": the clear score of a main Viper's Bite holds it in full. A lone boss: 0.
   sources: ["builder/search/missing10.py (serpent_area)", "ViperBitePlayer's Serpent set, 27643583", "its description line"]
   status: proposed
+- id: model-missing10-one-projectile
+  title: "Graven Stakes and Soaring Midnight throw one projectile: extra Projectiles are Impales, or targets Pierced"
+  kind: model
+  model: one_projectile
+  match: '^$'
+  stats: ["base_modifiers_to_number_of_projectiles_instead_apply_to_number_of_impales_inflicted"]
+  skill: [Graven Stakes, Soaring Midnight]
+  confidence: MEDIUM
+  notes: >-
+    MISSING10 (MISSING_LIST U161, an OVERCOUNT on packs). Path of Building gave both that many more projectiles, which the clear score took
+    as more targets. Graven Stakes: an Impale more a hit for each. Soaring Midnight: a target more Pierced (gem-stat-beast8-other-targets-only
+    holds that stat for a lone boss). Also: on maps Graven Stakes' Explosion no longer takes a boss's Impales (r10_models10.graven_stakes_mods).
+  sources: ["builder/search/missing10.py (one_projectile)", "GravenStakesPlayer and NightfallSoaringMidnightPlayer, 27643583",
+            "their description lines"]
+  status: proposed
 - id: model-missing10-sprint-slam
   title: "Thunderous Impact's 2 more Aftershocks if you've Sprinted Recently, on a map's packs"
   kind: model
@@ -227,4 +242,60 @@
     level 10, 2 from 11), each worth the hit; clear score only. A boss fight holds no time sprinting: 0, with a row. The more area isn't
     counted.
   sources: ["builder/search/missing10.py (sprint_slam)", "TriggeredThunderousImpactPlayer, 27643583", "its description lines"]
+  status: proposed
+- id: model-missing10-ancestral-spirits
+  title: "The two ancestral spirits of a boosted Strike (Ancestral Call, Ancestral Crescendo, the Akoyan / Seaglass Spear) and what an Echo's hits give"
+  kind: model
+  model: spirits
+  match: '^$'
+  stats: ["ancestral_call_spirit_strike_interval_ms", "main_channelling_action_sustains_every_%_of_attack_time"]
+  skill: [Ancestral Call I, Ancestral Call II, Ancestral Crescendo]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U152, THE USER's question of 25 Dec; an UNDERCOUNT). KeywordPopups Echo (27643583): an Echo "deals 50% less
+    damage ... is part of the same Skill use. Any damage dealt is dealt by you, not the clone"; AncestralBoost: a boosted Strike's "two
+    ancestral spirits that Echo the Strike". Path of Building gives a boosted Strike no damage, so these sources gave none on a boss. Now:
+    the boosted share of the damage x 50% for each spirit that reaches the boss, ONE of the two (models.ANCESTOR_HITS_BOSS, the lower
+    reading; both as a row), once a use however many sources; Ignite, Bleeding and Poison add nothing (a half-size Ailment beside yours).
+    A channelled Strike's spirits go on for their sustain time (Cyclone 5 attack times, Arctic Cyclone 6; 1.0.0's notes). Echo hits (these,
+    Shades, Echoing Strikes, Heat Mirage) count in what each Hit gives whatever its size: Herald of Chayula's Decay, Life / Mana / Energy
+    Shield on Hit, Charges and debuffs by a chance on Hit. Not in Rage or Glory (once each 0.5 s), Combo or anything once a use. Echoing
+    Strikes and Heat Mirage were read at full damage (an OVERCOUNT x2): half now. Named, not counted: a boosted Tempest Bell, a Final
+    Strike straight from Ready Stance, meta-gem Energy from an Echo's crits, stacking Poisons, the overlap with Guided Hand's boosts.
+  sources: ["builder/search/missing10.py", "KeywordPopups Echo and AncestralBoost, 27643583", "poe2db Echoing_Skills",
+            "patch notes 1.0.0 lines 863-866 and 1.0.1 (poe2db Version_1.0.1)"]
+  test_in_game: "Boneshatter with Ancestral Call II on one boss: does the damage of both spirits show, or one?"
+  status: proposed
+- id: model-missing10-herald-killing-blows
+  title: "Herald of Chayula's explosions at your Attacks' Killing Blows, with a boss's adds and on packs"
+  kind: model
+  model: herald_blasts
+  match: '^$'
+  stats: ["skill_deal_X_chaos_damage_per_decay_consumed"]
+  skill: [Herald of Chayula]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U160, an UNDERCOUNT: only Dreamer's Wrath on the boss was counted). A dying enemy holds the Decay the main
+    skill's hits put on it while it lived (its Life over your damage); the Killing Blow explodes it for 2 m at the explosion's own worth a
+    Decay. Boss: the adds that die within its reach (the preset's own places). Packs: the living neighbours of each kill, clear score only.
+    Only the share of your damage that is hits (damage over time lands no Killing Blow, KeywordPopups). Side skills' Decay not counted. A
+    lone boss: 0.
+  sources: ["builder/search/missing10.py (herald_blasts)", "HeraldOfChayulaPlayer / ExplosionPlayer and its description, 27643583",
+            "KeywordPopups KillingBlow"]
+  status: proposed
+- id: model-missing10-necrolyte
+  title: "Necrolyte: killed enemies pass on 20% of their Decay"
+  kind: model
+  model: passed_decay
+  match: '^(?:Enemies|Targets) you Kill inflict \d+% of their Decay on another (?:enemy|target) within \d+ metres$'
+  stats: ["inflict_%_of_killed_targets_decay_to_another_target"]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U112, an UNDERCOUNT). Adds that die within 3 m of the boss each move 20% of the Decay they hold to him: a source
+    for Soul Extraction, Soulrend and the Herald's explosions (preview/soul.decay_sources). With Herald of Chayula up and an Attack as your
+    main skill it passes 0 (the Killing Blow has the Herald Consume that Decay; which comes first isn't written: UNVERIFIED, the lower
+    reading), with the other reading as a row. On packs a remover gains nothing: a monster's Decay is used up when it dies, or it had enough
+    of it. A lone boss: 0.
+  sources: ["builder/search/missing10.py (passed_decay)", "tree node decay1 (Necrolyte), the 1.0 tree"]
+  test_in_game: "With Herald of Chayula and Necrolyte, kill one of two Decayed enemies with an Attack: does the other's Decay go up?"
   status: proposed

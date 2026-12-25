@@ -520,3 +520,317 @@ def test_a_packs_fight_is_the_clear_scores_own():
 
     got = objective.clear_estimate(Build().call("stats"), 100000.0)
     assert missing10.pack_fight(Build()) == pytest.approx(objective.PACK_SIZE / got["targets"] * (objective.MONSTER_LIFE / 100000 + 0.5))
+
+
+# --- U152: an Echo's hits are yours ---
+def test_a_boost_ready_each_few_seconds_takes_the_next_use():
+    assert missing10.boosted_uses(3, 0.2) == 1.0  # (a use each 5 s: every one finds it ready)
+    assert missing10.boosted_uses(3, 1.0) == pytest.approx(1 / 3.5)  # (3 s, and half a use's wait on average)
+    assert missing10.boosted_uses(3, 0) == 0.0
+
+
+def test_a_channels_spirits_spin_for_their_sustain_time():
+    # Cyclone: 500% of the attack time = 5 of your spins; restarted each 6 s for its stance window, 2.5 spins a second
+    assert missing10.sustained_share(3, 2.5, 5, 6) == pytest.approx(5 / 15)
+    assert missing10.sustained_share(3, 1.0, 5) == 1.0
+
+
+def test_the_final_strikes_share_of_a_combo():
+    assert missing10.final_step("Perforate", None) == (1 / 3, 1 / 3)
+    sets = [{"label": "Normal Strikes", "TotalDPS": 100, "Speed": 1}, {"label": "Third Strike", "TotalDPS": 300, "Speed": 1}]
+    assert missing10.final_step("Ice Strike", sets) == (pytest.approx(0.6), 1 / 3)
+    assert missing10.final_step("Boneshatter", sets) == (0.0, 0.0)
+
+
+def test_every_source_of_a_boosted_strike_is_read(monkeypatch):
+    from builder.search import live_stats
+
+    monkeypatch.setattr(live_stats, "value", lambda at, stat, typed, level=None: typed)
+    line = "Strikes are Ancestrally Boosted, no more than once every 6 seconds"
+    got = missing10.spirit_sources("Boneshatter", {"Ancestral Call II"}, [line, line], 1.0)
+    assert [round(s[1], 3) for s in got] == [round(1 / 3.5, 3), round(1 / 6.5, 3)]
+    got = missing10.spirit_sources("Ice Strike", {missing10.CRESCENDO}, [], 1.0)
+    assert len(got) == 1 and got[0][1] == pytest.approx(1 / 3)
+    assert missing10.spirit_sources("Boneshatter", {missing10.CRESCENDO}, [], 1.0) == []
+
+
+def test_the_spirits_damage_is_the_lower_reading_with_the_higher_as_a_row():
+    more, uses, note = missing10.spirits_for("Boneshatter", [("Ancestral Call II", 0.4, 0.4)])
+    assert (more, uses) == (pytest.approx(20.0), pytest.approx(0.4)) and "both reach it, +40.0%" in note["basis"]
+    more, uses, _ = missing10.spirits_for("Boneshatter", [("Ancestral Call II", 0.4, 0.4)], already=0.5)
+    assert (more, uses) == (pytest.approx(10.0), pytest.approx(0.2))  # (a use already boosted is boosted once)
+    assert missing10.spirits_for("Boneshatter", [])[2] is None
+
+
+def test_an_echos_ailments_are_weaker_than_yours_and_add_none():
+    damage, held = missing10.spirit_mods("Boneshatter", 25.0)
+    assert (1 + damage["value"] / 100) * (1 + held["value"] / 100) == pytest.approx(1.0)
+    assert held["name"] == "AilmentMagnitude" and missing10.spirit_mods("Boneshatter", 0.0) == []
+
+
+class Echoing:
+    """A stand-in build with one main group."""
+
+    def __init__(self):
+        missing10.start_echoes(self)
+
+    def main_group(self):
+        return {"index": 1}
+
+
+def test_echo_hits_are_read_one_pass_later():
+    build = Echoing()
+    missing10.add_echo(build, 1, "Boneshatter", 0.3)
+    missing10.add_echo(build, 1, "Boneshatter", 0.2)
+    missing10.note_added(build, 1, "Boneshatter", 2.0)
+    assert missing10.main_echo(build, "Boneshatter") == 0.0
+    missing10.start_echoes(build)
+    assert missing10.main_echo(build, "Boneshatter") == pytest.approx(0.5)
+    assert missing10.added_hits(build, 1, "Boneshatter", 1.5) == pytest.approx(3.0)
+    missing10.start_echoes(build)  # (a pass that finds none: gone)
+    assert missing10.main_echo(build, "Boneshatter") == 0.0 and build.added_hits == {}
+
+
+def test_what_each_hit_gives_comes_from_an_echos_hit_too():
+    stats = {"Speed": 2.0, "HitChance": 100.0}
+    line = "20% chance to gain a Frenzy Charge on Hit"
+    alone = conditions._charge_rate_uncapped(line, "Frenzy", stats)
+    echoed = conditions._charge_rate_uncapped(line, "Frenzy", {**stats, missing10.ECHO_KEY: 0.5})
+    assert alone and echoed[0] == pytest.approx(1.5 * alone[0])
+
+
+def test_life_gained_on_hit_from_the_echoes():
+    build = Echoing()
+    build.echo_hits = {(1, "Boneshatter"): 0.5}
+    rows = missing10.echo_income(build, "Boneshatter", {"LifeOnHitRate": 100.0, "ManaOnHitRate": 0}, 0.8)
+    assert [(r["pool"], r["per_second"]) for r in rows] == [("Life", pytest.approx(40.0))]
+
+
+def test_a_stance_adds_waves_and_disks_to_a_use():
+    # Cyclone at 2.5 spins a second: a blood wave each 0.62 s, a sand disk each 0.333 s with 7 hits on its path
+    shares = {"both": 0.5}
+    wave, disk = 1 / (0.62 * 2.5), 7 / (0.333 * 2.5)
+    assert missing10.stance_adds("Cyclone", shares, 2.5, {"Sand-Enhanced": 7}) == pytest.approx(0.5 * wave)
+    assert missing10.stance_adds("Cyclone", shares, 2.5, {"Sand-Enhanced": 7}, disks=True) == pytest.approx(0.5 * (wave + disk))
+    assert missing10.stance_adds("Sword Slash", {"ready": 0.5, "blood": 0.25, "sand": 0.25}, 1.0) == pytest.approx(0.75)
+    assert missing10.stance_adds("Worldcutter", {"sand": 0.5}, 1.0, {"Sand-Enhanced": 8}) == pytest.approx(4.0)
+    assert missing10.stance_adds("Boneshatter", {"blood": 1.0}, 1.0) == 0.0
+
+
+def test_prowess_fires_its_disks_with_a_frenzy_charge(monkeypatch):
+    from builder.search import mechr1, missing6, r10_models10
+
+    monkeypatch.setattr(conditions, "charges_reaching", lambda b, kind, name: (0.2, "stub"))
+    monkeypatch.setattr(missing6, "more_disks", lambda b, name: 0.0)
+    monkeypatch.setattr(r10_models10, "build_lines", lambda b: [])
+    monkeypatch.setattr(mechr1, "disk_path_model", lambda *a: ({"Sand Disks": 4}, "stub"))
+    build = Echoing()
+    assert missing10.added_hits(build, 2, "Gladiator's Prowess", 0.3, side=True) == pytest.approx(3 * 0.2 * 4)
+    build.sand_left = (0.1, "stub")
+    assert missing10.added_hits(build, 2, "Perforate", 0.3, side=True) == pytest.approx(0.1 * 4)
+    assert missing10.added_hits(build, 2, "Perforate", 0.3) == 0.0  # (a main's disks have a rate of their own)
+
+
+def test_the_decay_counts_echoes_and_waves(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, decay_hits
+
+    monkeypatch.setattr(assumptions, "main_time_share", lambda b, m: 0.5)
+    monkeypatch.setattr(assumptions, "_skill_hits", lambda b, g, at, press: (0.4, {}))
+    monkeypatch.setattr(conditions, "dual_wield_hits_per_use", lambda *a: 1.0)
+    monkeypatch.setattr(assumptions, "skill_types_of", lambda ctx, name: ["Attack"])
+    build = Echoing()
+    build.ctx = SimpleNamespace(all_gems={}, gems={})
+    build.call = lambda what, **kw: {"Speed": 2.0, "HitChance": 100.0} if what == "stats" else {"skills": []}
+    build.groups = lambda: [{"index": 2, "skills": [{"name": "Cyclone"}]}]
+    main = SimpleNamespace(name="Boneshatter", attack=True)
+
+    def total():
+        hits, _, side = decay_hits.attack_hits(build, main)
+        return hits + sum(v for _, v in side)
+
+    assert total() == pytest.approx(1.4)  # (the main's 2 at half the fight, the side's 0.4)
+    build.echo_hits = {(1, "Boneshatter"): 0.5, (2, "Cyclone"): 0.25}
+    assert total() == pytest.approx(1.5 + 0.5)
+    build.added_hits = {(1, "Boneshatter"): 1.0, (2, "Cyclone"): 3.0}
+    assert total() == pytest.approx(1.5 + 1.0 + 0.5 + 1.2)
+    build.sand_disks = (0.6, 1.0, "stub", "Boneshatter")  # (at the main's share already: not halved again)
+    assert total() == pytest.approx(1.5 + 0.6 + 1.0 + 0.5 + 1.2)
+
+
+def test_ancestral_call_boosts_a_channelled_strike(monkeypatch):
+    from builder.search import context, live_stats
+
+    monkeypatch.setattr(live_stats, "value", lambda at, stat, typed, level=None: typed)
+    monkeypatch.setattr(context, "skill_types_of", lambda ctx, name: ["Attack", "Channel"])
+    monkeypatch.setattr(context, "is_strike", lambda ctx, name: True)
+    build = Echoing()
+    build.ctx = None
+    build.main_group = lambda: {"index": 1, "gems": [{"name": "Cyclone"}, {"name": "Ancestral Call II"}]}
+    assert [share for share, _ in missing10.channel_boost(build, "Cyclone", 2.5)] == [1.0]
+    build.main_group = lambda: {"index": 1, "gems": [{"name": "Cyclone"}]}
+    assert missing10.channel_boost(build, "Cyclone", 2.5) == []
+
+
+# --- U160 and U112: the Decay an enemy holds when it dies ---
+NECROLYTE = "Enemies you Kill inflict 20% of their Decay on another enemy within 3 metres"
+
+
+class Dying(Echoing):
+    """A stand-in build: a main group, its lines, 100,000 DPS of hits at 2 uses a second."""
+
+    def __init__(self, lines=(), main="Boneshatter"):
+        from types import SimpleNamespace
+
+        super().__init__()
+        self.lines, self.name = lines, main
+        self.ctx = SimpleNamespace(request=None)
+        self.objective = None
+
+    def main_group(self):
+        return {"index": 1, "mainActiveSkill": 1, "skills": [{"name": self.name}]}
+
+    def call(self, what, **kw):
+        if what == "sourceLines":
+            return {"lines": [{"text": t} for t in self.lines]}
+        return {"CombinedDPS": 100_000.0, "TotalDPS": 80_000.0, "Speed": 2.0, "EffectiveMovementSpeedMod": 1.0}
+
+
+@pytest.fixture
+def adds(monkeypatch):
+    """Half an add a second dies beside the boss, 50,000 Life each."""
+    monkeypatch.setattr(bosses, "adds_near", lambda name, metres: (0.5, 1.0, "stub"))
+    monkeypatch.setattr(bosses, "add_life", lambda name: (50_000.0, "stub", []))
+    return monkeypatch
+
+
+def test_a_dying_enemy_holds_the_decay_of_its_last_seconds():
+    assert missing10.held_at_death(200, 50_000, 100_000) == pytest.approx(100.0)
+    assert missing10.held_at_death(200, 50_000, 0) == 0.0
+
+
+def test_a_packs_last_kill_has_no_neighbour_left():
+    assert missing10.living_near(8, 8, 4.0, 2.0) == 0.0
+    assert 0 < missing10.living_near(8, 4, 4.0, 2.0) < missing10.living_near(8, 1, 4.0, 2.0) < 3.5
+
+
+def test_necrolyte_moves_a_fifth_of_a_dying_adds_decay(adds):
+    from builder.search import context
+
+    adds.setattr(context, "skill_types_of", lambda ctx, name: ["Attack"] if name == "Boneshatter" else ["Spell"])
+    source = [("Contagion", 200.0, 1.0)]
+    assert missing10.passed_decay(Dying(), source) == (0.0, "")  # (without the node)
+    rate, how = missing10.passed_decay(Dying([NECROLYTE], "Soul Extraction"), source)
+    assert rate == pytest.approx(0.2 * 0.5 * 100) and "20%" in how
+    herald = [("Herald of Chayula", 200.0, 1.0)]
+    rate, how = missing10.passed_decay(Dying([NECROLYTE]), herald)  # (the Killing Blow Consumes it first: the lower reading)
+    assert rate == 0.0 and "10.0 Decay/s" in how and "not counted" in how
+    adds.setattr(bosses, "adds_near", lambda name, metres: (0.0, 0.0, "stub"))
+    assert missing10.passed_decay(Dying([NECROLYTE], "Soul Extraction"), source)[0] == 0.0  # (a lone boss)
+
+
+def test_the_heralds_kill_explosions_reach_the_boss_and_the_pack(adds):
+    from types import SimpleNamespace
+
+    from builder.search import missing6, models, objective
+
+    main = SimpleNamespace(name="Boneshatter")
+    adds.setattr(missing6, "clears", lambda build: False)
+    decay = models.decay_from_hits(models.HERALD_OF_CHAYULA, 2.0, 20)
+    # 0.5 adds a second x 80% dying to a hit x the Decay of half a second x 3 damage a Decay
+    want = 0.5 * 0.8 * decay * 0.5 * 3
+    got, notes = missing10.herald_blasts(Dying(), main, 2.0, 20, 0.0, 3.0)
+    assert got == pytest.approx(want) and objective.CLEAR_ADDED_NOTE not in notes[0]
+    assert missing10.herald_blasts(Dying(), main, 2.0, 20, 50.0, 3.0)[0] == pytest.approx(1.5 * want)
+    adds.setattr(missing6, "clears", lambda build: True)
+    _, notes = missing10.herald_blasts(Dying([NECROLYTE]), main, 2.0, 20, 0.0, 3.0)
+    assert 0 < notes[0][objective.CLEAR_ADDED_NOTE] < decay * 3 * 3.5 and "Necrolyte" in notes[0]["basis"]
+    assert missing10.herald_blasts(Dying(), main, 0.0, 20, 0.0, 3.0) == (0.0, [])
+    assert missing10.herald_blasts(Dying(), main, 2.0, 20, 0.0, 3.0, {missing10.BLAST_ENTRY}) == (0.0, [])
+
+
+# --- U127: what your other skills kill on a map ---
+def mapper(share, monkeypatch, full=True, **pob):
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, recovery
+
+    got = {"CombinedDPS": 100_000.0, "TotalDPS": 100_000.0, "Speed": 2.0, "EffectiveMovementSpeedMod": 1.0,
+           "SkillDPS": [{"name": "Boneshatter", "dps": 100_000.0, "count": 1}, {"name": "Cyclone", "dps": 80_000.0, "count": 1}], **pob}
+    monkeypatch.setattr(assumptions, "main_time_share", lambda build, main, hits=True, cost=True: share)
+    return SimpleNamespace(call=lambda what, **kw: got, boss_stats={recovery.MAPPING_KEY: 80.0}, kills_main=SimpleNamespace(name="Boneshatter"),
+                           objective=SimpleNamespace(full=full, added_dps=0.0, entry_scales={}, press_scales={}))
+
+
+def map_kills(build):
+    from builder.search import packs
+
+    got = packs.kill_stats(build, None, fresh=True)
+    return got[bosses.KILLS_STAT], got["_map_kills_how"]
+
+
+def test_side_skills_kill_too_and_their_presses_take_time(monkeypatch):
+    alone, how = map_kills(mapper(1.0, monkeypatch, full=False))
+    assert alone > 0 and "other skills" not in how
+    both, how = map_kills(mapper(1.0, monkeypatch))
+    assert both > alone and "80,000 DPS of your other skills on one monster at a time" in how
+    assert map_kills(mapper(0.5, monkeypatch, full=False))[0] < alone  # (half your time on other presses)
+    cut = mapper(1.0, monkeypatch)
+    cut.objective.press_scales = {"Cyclone": 0.25}
+    assert alone < map_kills(cut)[0] < both
+
+
+def test_minions_fight_on_while_you_press(monkeypatch):
+    minions = {"CombinedDPS": 0.0, "Minion.CombinedDPS": 100_000.0, "Minion.Speed": 2.0}
+    whole = map_kills(mapper(1.0, monkeypatch, full=False, **minions))[0]
+    assert whole > 0 and map_kills(mapper(0.5, monkeypatch, full=False, **minions))[0] == pytest.approx(whole)
+
+
+# --- U161: skills that throw one projectile whatever the build adds ---
+
+
+def test_extra_projectiles_of_graven_stakes_and_soaring_midnight_are_no_projectiles():
+    from types import SimpleNamespace
+
+    got = {}
+    for name in ("Graven Stakes", "Soaring Midnight"):
+        mods, notes = missing10.one_projectile(SimpleNamespace(name=name, projectiles_added=2.0))
+        got[name] = [(m["name"], m["type"]) for m in mods]
+        assert notes[0]["value"].startswith("2, each")
+    assert got == {"Graven Stakes": [("NoAdditionalProjectiles", "FLAG")],
+                   "Soaring Midnight": [("NoAdditionalProjectiles", "FLAG"), ("PierceCount", "BASE")]}
+    assert missing10.one_projectile(SimpleNamespace(name="Graven Stakes", projectiles_added=0.0)) == ([], [])
+    assert missing10.one_projectile(SimpleNamespace(name="Spark", projectiles_added=2.0)) == ([], [])
+    assert missing10.one_projectile(None) == ([], [])
+
+
+def test_a_map_monster_holds_only_the_impales_of_its_own_short_life(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import objective, packs, r10_models10
+
+    dps = {"now": objective.MONSTER_LIFE / 3}  # (three seconds a monster)
+    build = SimpleNamespace(call=lambda verb, **k: {"CombinedDPS": dps["now"]})
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: False)
+    assert missing10.impales_on_packs(build, 2.0) is None
+    monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)
+    assert missing10.impales_on_packs(build, 2.0) == pytest.approx((2 * 3 - 1) / 2)
+    dps["now"] = objective.MONSTER_LIFE * 10  # (dead at the first hit)
+    assert missing10.impales_on_packs(build, 2.0) == 0
+    line = "5% increased Magnitude of Poison you inflict per Impale on target"
+    assert r10_models10.impale_stack_mods([line], 2.0, 0.0)[0][0]["value"] == 100  # (a boss: 20)
+    assert r10_models10.impale_stack_mods([line], 2.0, 0.0, 2.5)[0][0]["value"] == 12.5
+    assert r10_models10.impale_stack_mods([line], 2.0, 0.0, 0.0)[0] == []
+
+
+def test_graven_stakes_holds_no_bosses_impales_on_map_packs():
+    from builder.search import r10_models10
+
+    boss, _ = r10_models10.graven_stakes_mods([], 0.0, 0.0, 1.0)
+    assert boss[0]["value"] == 300  # (20 Impales at 15% each)
+    mods, how = r10_models10.graven_stakes_mods([], 0.0, 0.0, 1.0, packs=True)
+    assert mods == [] and "map packs" in how
+    # Extractions at 40 a second: 20 a hit leave half an Impale, 24 with four extra Projectiles 0.6
+    assert r10_models10.graven_stakes_mods([], 0.0, 40.0, 1.0)[0][0]["value"] == pytest.approx(7.5)
+    assert r10_models10.graven_stakes_mods([], 0.0, 40.0, 1.0, 4.0)[0][0]["value"] == pytest.approx(9.0)

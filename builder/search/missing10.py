@@ -677,6 +677,51 @@ def serpent_area(build: Any, main: Any, forbidden=frozenset()) -> tuple[list[dic
         "play": "Let the serpent land its kills early in a map: ten of them and its bite stays 50% wider, 0 before the first"}]
 
 
+# --- U161: skills that throw one projectile whatever the build adds ---------------------------------------------------------------------
+#
+# 27643583, their own lines. Graven Stakes (Penance): "Modifiers to number of Projectiles instead apply to the number of Impales
+# inflicted" (base_modifiers_to_number_of_projectiles_instead_apply_to_number_of_impales_inflicted), read as one Impale more a hit for
+# each (r10_models10.graven_stakes_mods). Soaring Midnight (Nightfall): "... instead apply to number of targets Pierced".
+# Path of Building maps neither stat (checked: SkillStatMap.lua and both skills' own stat maps, 27643583; no stat map of the tool names
+# them either), so it gave both that many more projectiles, and the clear score took each as another set of targets: an OVERCOUNT on
+# packs. A lone boss: one projectile hit him before too.
+# Left out, the lower reading: Graven Stakes Pierces every Normal and Magic monster, but only its Projectile part reaches those, and
+# the clear score knows one damage a use. A request that weighs a boss and clearing still clears with the boss's Impales (too high).
+ONE_ENTRY = "model-missing10-one-projectile"
+ONE_PROJECTILE = {"Graven Stakes": "an Impale more a hit", "Soaring Midnight": "a target more Pierced"}
+
+
+def one_projectile(main: Any, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a main skill whose extra Projectiles are something else."""
+    from builder import rules10
+    from builder.search import models
+
+    added = models.number(getattr(main, "projectiles_added", 0.0))
+    if main is None or main.name not in ONE_PROJECTILE or added <= 0 or ONE_ENTRY in forbidden or not rules10.on():
+        return [], []
+    mods = [models.raw_mod("NoAdditionalProjectiles", "FLAG", 1, main.name, tag=ONE_ENTRY)]
+    if main.name == "Soaring Midnight":
+        mods.append(models.raw_mod("PierceCount", "BASE", added, main.name, tag=ONE_ENTRY))
+    return mods, [{"label": f"{main.name}: extra Projectiles*", "value": f"{added:g}, each {ONE_PROJECTILE[main.name]}",
+                   "confidence": "MEDIUM", "entry": ONE_ENTRY,
+                   "basis": f"its own line: it throws one projectile, and each of the {added:g} the build adds is {ONE_PROJECTILE[main.name]}"}]
+
+
+# --- U162: the Impales a map monster holds ------------------------------------------------------------------------------------------------
+#
+# The lines "per Impale on target" (Poison, Curses, Path of Building's own wording) read the boss's stack: the limit of 20 wherever more is
+# inflicted than Extracted. A map monster is dead long before: an OVERCOUNT for a mapping request. Now at most the mean over its life:
+# half of what the build inflicts while it lives, the first Impale itself taken off (it is there from the first hit on, not before it).
+def impales_on_packs(build: Any, inflow: float) -> float | None:
+    """The most Impales a map monster holds on average before it dies at `inflow` a second; None where a boss is fought."""
+    from builder.search import models, objective, packs
+
+    if not packs.is_mapping_build(build):
+        return None
+    damage = objective.main_dps(build.call("stats", fields=[p + f for p in ("", "Minion.") for f in packs.KILL_FIELDS]))
+    return max(max(inflow, 0.0) * objective.MONSTER_LIFE / damage - 1, 0.0) / 2 if models.number(damage) > 0 else 0.0
+
+
 # --- U54: Thunderous Impact after a sprint ----------------------------------------------------------------------------------------------
 #
 # Thunderstep's Thunderous Impact (TriggeredThunderousImpactPlayer, 27643583): "Causes {0} additional Aftershocks if you've Sprinted
@@ -729,3 +774,403 @@ def sprint_slam(build: Any, impact: float, level: int, texts: list[str], forbidd
                        f"the landings of a pack's first {SLAM_RECENT:g} s, {share:.0%} of its {fight:.1f} s. Its {area:g}% more area isn't "
                        f"counted (an undercount). 0 in a boss fight. {row}"),
              "play": f"Sprint to the next pack and leap in: +{added:,.0f} DPS' worth of clearing; walking there, 0"}]
+
+
+# --- U152: an Echo's hits are yours ---------------------------------------------------------------------------------------------------
+#
+# KeywordPopups Echo (27643583, row 1151; poe2db Echoing_Skills the same): clones of you "can Echo Skills you are performing. The Echo
+# deals 50% less damage, but is otherwise identical to the portion of the Skill you perform and is part of the same Skill use. Any damage
+# dealt is dealt by you, not the clone." AncestralBoost (row 172): "Ancestrally Boosted Strikes summon two ancestral spirits that Echo
+# the Strike". 1.0.0's notes: they are "always created" and attack "shortly after the player"; channelled Strikes too, "for as long as
+# the player did, capped by the skill's sustain time for sustained skills"; none for a skill with a usage condition. 1.0.1: spirits
+# appear "using the same behaviour as Echoing Strikes, reducing cases where a spirit spawns in a location where they cannot hit".
+#
+# (a) THE SPIRITS' DAMAGE from four sources had no reader (Path of Building gives a boosted Strike two more targets, nothing on one
+# boss): Ancestral Call I / II, Ancestral Crescendo's Final Strike, the Akoyan / Seaglass Spear's "Strikes are Ancestrally Boosted, no
+# more than once every 6 seconds". The Kaom form, the Shapeshift unique (models.ancestral_boost_model), Guided Hand and Ancestral
+# Advantage had theirs. One boost a use: only the uses no other source boosts count here.
+# (b) HOW MANY of the two reach the boss: models.ANCESTOR_HITS_BOSS, the lower reading (1), 2 as a row.
+# (c) WHAT EACH ECHO HIT GIVES whatever its size: flat Decay, Life / Mana / Energy Shield on Hit, Charges and debuffs with a chance on
+# Hit (`add_echo`, `echo_factor`). By the game's own words nothing more of: Rage and Glory (one gain each 0.5 s, and a spirit strikes just
+# after you), Combo and anything once a use (the Echo is part of your use). Stun, Freeze and Electrocute buildup follow the damage.
+# An Echo's Ignite, Bleeding and Poison are half yours and only the strongest deals damage, so they add none (`spirit_mods`); a build
+# whose Poisons stack gets more than this (an undercount).
+#
+# Left out, all the lower reading: Tempest Bell (Ancestral Call takes it, but what a boosted Bell does isn't written), a Final Strike
+# used straight from Ready Stance, meta-gem Energy from the Echo's crits, and the overlap with Guided Hand's few boosts (counted apart).
+SPIRITS_ENTRY = "model-missing10-ancestral-spirits"
+ECHO_KEY = "_echo_hits"  # (stats: the Echo hits a use of the main skill, last pass)
+CALLS = {"Ancestral Call I": ("SupportAncestralCallPlayer", 5.0), "Ancestral Call II": ("SupportAncestralCallPlayerTwo", 3.0)}
+CRESCENDO = "Ancestral Crescendo"
+SUSTAINED = {"Cyclone": ("CyclonePlayer", 500.0), "Arctic Cyclone": ("ArcticCyclonePlayer", 600.0)}
+SUSTAIN_STAT = "main_channelling_action_sustains_every_%_of_attack_time"
+THREE_STEPS = ("Haemorrhage", "Perforate", "Shadow Assault")  # ("a series of three", "three times": the third is the Final Strike)
+NO_SPIRITS = ("HasUsageCondition", "CannotSpiritStrike", "Triggered", "UsedByProxy")
+ECHO_SIZE = 0.5
+ECHO_INCOME = "missing10-echo"  # (build.extra_income's owner)
+
+
+def boosted_uses(every: float, uses: float) -> float:
+    """The share of a skill's uses boosted "once every `every` seconds": the next use after the timer takes it."""
+    if uses <= 0 or every <= 0:
+        return 0.0
+    return 1.0 if every * uses <= 1 else 1 / (every * uses + 0.5)
+
+
+def sustained_share(every: float, spins: float, sustain: float, window: float = 0.0) -> float:
+    """The share of a held Strike's hits its spirits repeat: `sustain` hits of each channel, started anew once every `every` seconds
+    (or each `window`, where the skill's own play holds it longer); `spins` its hits a second."""
+    held = max(every, window) * spins
+    return min(1.0, sustain / held) if held > 0 else 0.0
+
+
+def final_step(name: str, sets: list[dict] | None) -> tuple[float, float]:
+    """(the Final Strike's share of a combo's damage, of its uses); (0, 0) for a skill with none."""
+    from builder.search import models
+
+    steps = models.COMBO_SEQUENCES.get(name)
+    if not steps:
+        return (1 / 3, 1 / 3) if name in THREE_STEPS else (0.0, 0.0)
+    each = {s.get("label"): models.number(s.get("TotalDPS")) / models.number(s.get("Speed")) * models.COMBO_STRIKES.get((name, s.get("label")), 1)
+            for s in sets or () if models.number(s.get("Speed")) > 0}
+    whole = sum(each.get(label, 0.0) for label in steps)
+    return (each.get(steps[-1], 0.0) / whole if whole > 0 else 1 / len(steps)), 1 / len(steps)
+
+
+def spirit_sources(name: str, gems: set[str], texts: list[str], uses: float, sets: list[dict] | None = None
+                   ) -> list[tuple[str, float, float]]:
+    """[(source, share of the skill's damage boosted, share of its uses)] for a Strike `name` used `uses` times a second."""
+    from builder.search import live_stats, mechr1, r10_models10
+
+    timers = [(call, live_stats.value(at, "ancestral_call_spirit_strike_interval_ms", every * 1000) / 1000)
+              for call, (at, every) in CALLS.items() if call in gems]
+    timers += [("the weapon's own line", float(m.group(1))) for t in texts if (m := r10_models10.BOOST_NO_MORE.match(t.strip()))][:1]
+    out = []
+    for source, every in timers:
+        if name in SUSTAINED:
+            sustain = live_stats.value(SUSTAINED[name][0], SUSTAIN_STAT, SUSTAINED[name][1]) / 100
+            share = sustained_share(every, uses, sustain, mechr1.CHANNEL_WINDOW.get(name) or 0.0)
+        else:
+            share = boosted_uses(every, uses)
+        out.append((f"{source}, once every {every:g} s", share, share))
+    if CRESCENDO in gems and (final := final_step(name, sets))[0] > 0:
+        out.append((f"{CRESCENDO}, the Final Strike", *final))
+    return [x for x in out if x[1] > 0]
+
+
+def spirit_mods(name: str, more: float, tag: str = SPIRITS_ENTRY) -> list[dict]:
+    """A Strike's Damage `more` % for its Echoes, with its damaging Ailments held at your own hit's."""
+    from builder.search import models
+
+    if more <= 0:
+        return []
+    return [models.raw_mod("Damage", "MORE", more, name, tag=tag),
+            models.raw_mod("AilmentMagnitude", "MORE", 100 * (1 / (1 + more / 100) - 1), name, tag=tag,
+                           keywords=["Ignite", "Bleed", "Poison"])]
+
+
+def spirits_for(name: str, sources: list[tuple[str, float, float]], already: float = 0.0
+                ) -> tuple[float, float, dict | None]:
+    """(Damage more %, share of the uses newly boosted, the note) at the sources' own shares less what `already` boosts."""
+    from builder.search import models
+
+    if not sources:
+        return 0.0, 0.0, None
+    free = 1 - min(max(already, 0.0), 1.0)
+    damage, uses = (free * (1 - math.prod(1 - min(s[at], 1.0) for s in sources)) for at in (1, 2))
+    reach, most = models.ANCESTOR_HITS_BOSS, models.ANCESTOR_COUNT
+    more = 100 * damage * reach * ECHO_SIZE
+    return more, uses, {
+        "label": f"{name}: its ancestral spirits' Echoes*", "value": f"+{more:.1f}% damage", "confidence": "LOW", "entry": SPIRITS_ENTRY,
+        "basis": (f"{'; '.join(f'{s} ({share:.0%})' for s, share, _ in sources)}"
+                  + (f", less the {already:.0%} of its uses boosted already" if already > 0 else "")
+                  + f": {damage:.0%} of its damage boosted. Each boost makes {most} spirits that repeat the Strike at 50% less; {reach:g} of "
+                    f"them taken to reach a lone boss (the lower reading). Row: both reach it, +{100 * damage * most * ECHO_SIZE:.1f}%. An "
+                    "Echo's Ignite, Bleeding and Poison are weaker than yours and add nothing"),
+        "play": f"Stand close: the spirits strike just after you. Without the boost 0, with it +{more:.1f}%"}
+
+
+def spirits(build: Any, main: Any, found: list, texts: list[str], uses: float, already: float, forbidden=frozenset()
+            ) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, the share of the main's uses boosted now) for every Strike of the build that these sources boost."""
+    from builder import rules10
+    from builder.search import assumptions, models
+    from builder.search.context import is_strike, skill_types_of
+
+    if not rules10.on() or SPIRITS_ENTRY in forbidden:
+        return [], [], already
+    mods, notes, seen, share = [], [], set(), already
+    press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    groups = {g["index"]: g for g in build.groups() if g.get("enabled") is not False}
+    for s in found:
+        group = groups.get(s.group)
+        if (group is None or (s.group, s.name) in seen or not s.attack or s.triggered or s.wrong_weapon or not is_strike(build.ctx, s.name)
+                or set(NO_SPIRITS) & set(skill_types_of(build.ctx, s.name) or ()) or models.cast_by_totem(found, s)):
+            continue
+        seen.add((s.group, s.name))
+        mine = main is not None and s.group == main.group and s.name == main.name
+        gems = {g["name"] for g in group.get("gems") or [] if g.get("enabled", True)}
+        if not (gems & {*CALLS, CRESCENDO}) and not spirit_sources(s.name, set(), texts, 1.0):
+            continue
+        at = next((i for i, x in enumerate(group.get("skills") or [], 1) if x.get("name") == s.name), None)
+        if mine:
+            rate = uses
+        elif at is None:
+            continue
+        else:
+            hits, row = assumptions._skill_hits(build, group, at, press, per_hit=False)
+            chance = models.hit_fraction(row)
+            rate = models.number(row.get("speed")) if s.name in SUSTAINED else hits / chance if chance > 0 else 0.0
+        sets = (build.call("setRates", index=s.group, active=at or 1)["sets"]
+                if CRESCENDO in gems and s.name in models.COMBO_SEQUENCES else None)
+        more, boosted, note = spirits_for(s.name, spirit_sources(s.name, gems, texts, rate, sets), already if mine else 0.0)
+        if note is None:
+            continue
+        mods += models.in_group(spirit_mods(s.name, more), s.group, {s.name})
+        notes.append(note)
+        add_echo(build, s.group, s.name, boosted * models.ANCESTOR_HITS_BOSS)
+        share = share + boosted if mine else share
+    return mods, notes, share
+
+
+def start_echoes(build: Any) -> None:
+    """At a pass's start: the last pass's Echo hits are what the readers take; this pass counts its own anew."""
+    build.echo_hits, build.echo_next = dict(getattr(build, "echo_next", None) or {}), {}
+    build.added_hits, build.added_next = dict(getattr(build, "added_next", None) or {}), {}
+
+
+def add_echo(build: Any, group: int | None, name: str, hits_a_use: float) -> None:
+    """Count `hits_a_use` more Echo hits for each use of a skill (a mean over its uses)."""
+    if hits_a_use <= 0:
+        return
+    try:
+        next_ = build.__dict__.setdefault("echo_next", {})
+    except AttributeError:  # (a stand-in build)
+        return
+    next_[(group, name)] = next_.get((group, name), 0.0) + hits_a_use
+
+
+def echo_a_use(build: Any, group: int | None, name: str | None) -> float:
+    return (getattr(build, "echo_hits", None) or {}).get((group, name), 0.0)
+
+
+def main_echo(build: Any, name: str | None) -> float:
+    """The main skill's Echo hits a use."""
+    if not getattr(build, "echo_hits", None):
+        return 0.0
+    return echo_a_use(build, (build.main_group() or {}).get("index"), name)
+
+
+def echo_factor(stats: dict) -> float:
+    """What a reader that counts each Hit, whatever its size, multiplies the main skill's hits by."""
+    from builder.search import models
+
+    return 1 + max(models.number(stats.get(ECHO_KEY)), 0.0)
+
+
+def echo_income(build: Any, name: str | None, stats: dict, share: float) -> list[dict]:
+    """build.extra_income's rows: PoB's Life / Mana / Energy Shield gained on Hit, once more for each Echo hit."""
+    from builder.search import models
+
+    echo = main_echo(build, name)
+    return [{"pool": pool, "per_second": echo * models.number(stats.get(f"{pool}OnHitRate")) * share, "owner": ECHO_INCOME,
+             "main": 1.0, "label": f"{pool} gained on Hit from your Echoes' hits ({echo:.2f} a use)"}
+            for pool in ("Life", "Mana", "EnergyShield") if echo * models.number(stats.get(f"{pool}OnHitRate")) * share > 0]
+
+
+def channel_boost(build: Any, name: str | None, uses: float) -> list[tuple[float, str]]:
+    """[(share, how)] of a CHANNELLED Strike's uses Ancestral Call boosts (1.0.0: they can be; PoB gives a channel none)."""
+    from builder import rules10
+    from builder.search import live_stats
+    from builder.search.context import is_strike, skill_types_of
+
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    if not rules10.on() or not name or not group or "Channel" not in (skill_types_of(build.ctx, name) or ()) or not is_strike(build.ctx, name):
+        return []
+    gems = {g.get("name") for g in group.get("gems") or [] if g.get("enabled", True)}
+    out = []
+    for call, (at, every) in CALLS.items():
+        if call in gems:
+            every = live_stats.value(at, "ancestral_call_spirit_strike_interval_ms", every * 1000) / 1000
+            share = 1.0 if name in SUSTAINED else boosted_uses(every, uses)  # (a held channel started anew as each boost is ready)
+            out.append((share, f"{call}: once every {every:g} s: {share:.0%}"))
+    return out
+
+
+# What a stance or a Frenzy Charge adds to a use, as HITS for the readers that count each hit (decay_hits): a blood wave, a shockwave, a
+# sand disk, a sandstorm are the Skill's own Attack hits. A main's Sand Disks had a rate (build.sand_disks); its waves, and all of these
+# beside another main, had none. One hit a wave (the lower reading), a flying disk at its path's hits, as their damage is read.
+def stance_adds(name: str, shares: dict[str, float], speed: float, path_hits: dict[str, int] | None = None, disks: bool = False) -> float:
+    """Hits a use (a channel: a hit of its own) that `shares` of its uses by stance add; `disks`: with a main's Sand Disks too."""
+    from builder.search import mechr1
+
+    every, total = mechr1.ADD_EVERY.get(name, {}), 0.0
+    for kind, (_, adds) in (mechr1.STANCE_VARIANTS.get(name) or {}).items():
+        if kind == "sand" and not disks and (name in mechr1.VARIANT_DISKS or name in mechr1.WINDOW_DISK_S):
+            continue
+        share = shares.get(kind, 0.0) + (shares.get("both", 0.0) if kind != "ready" else 0.0)
+        for a in adds:
+            uses = (1 / (every[a] * speed) if speed > 0 else 0.0) if a in every else 1.0
+            total += share * uses * max((path_hits or {}).get(a, 1), 1)
+    return total
+
+
+def note_added(build: Any, group: int | None, name: str, hits_a_use: float) -> None:
+    """Publish stance_adds for the next pass (start_echoes hands it over)."""
+    if hits_a_use > 0:
+        build.__dict__.setdefault("added_next", {})[(group, name)] = hits_a_use
+
+
+def added_hits(build: Any, group: int | None, name: str, uses: float, side: bool = False) -> float:
+    """The added hits a second at `uses` hitting uses a second: the published ones, else a Frenzy use's disks, else (beside another
+    main) the disks from the Sand Stance entries it left."""
+    from builder.search import conditions, mechr1, missing6, r10_models10
+
+    rate = uses * (getattr(build, "added_hits", None) or {}).get((group, name), 0.0)
+    if rate > 0 or uses <= 0:
+        return rate
+    left = getattr(build, "sand_left", None)
+    if name in mechr1.FRENZY_DISKS:
+        got = mechr1.frenzy_disks(name, uses, *conditions.charges_reaching(build, "Frenzy", name)[:2], missing6.more_disks(build, name))
+    elif side and left and name in mechr1.SIDE_STANCE_DISKS:
+        got = mechr1.side_stance_disks(name, uses, *left)
+    else:
+        return 0.0
+    return mechr1.path_disk_hits(got, name, r10_models10.build_lines(build), mechr1.boss_hit_radius(build))[0]
+
+
+# --- U160 and U112: the Decay an enemy holds when it dies --------------------------------------------------------------------------------
+#
+# Herald of Chayula (27643583, its description): "when your Attacks land Killing Blows on targets, will Consume Decay on those targets to
+# cause explosions of Chaos damage" (1 Chaos a Decay before the build's modifiers, 2 m). Only Dreamer's Wrath on the boss was counted.
+# Necrolyte (tree node decay1; inflict_%_of_killed_targets_decay_to_another_target 20): "Enemies you Kill inflict 20% of their Decay on
+# another enemy within 3 metres". Nothing read it.
+# - The Decay an enemy holds at its death: the build's Decay a second on it x the seconds it lives under your damage.
+# - A lone boss: 0. A boss with adds: those that die near enough to reach him (bosses.adds_near, the preset's own places).
+# - Packs: each kill's explosion reaches the pack's living neighbours; a clear-only credit. Necrolyte's part there helps the explosions
+#   alone: a remover (Soul Extraction, Soulrend) has either used a monster's Decay up when it dies, or had enough of it all along.
+# - Both at once: whether an Attack's Killing Blow leaves Necrolyte any Decay to pass isn't written (UNVERIFIED), so it passes none there
+#   (the lower reading), the other as a row. Kills by Spells and damage over time pass it on.
+BLAST_ENTRY, BLAST_METRES = "model-missing10-herald-killing-blows", 2.0  # (active_skill_base_area_of_effect_radius 20)
+NECROLYTE_ENTRY = "model-missing10-necrolyte"
+NECROLYTE_LINE = re.compile(r"^(?:Enemies|Targets) you Kill inflict (\d+)% of their Decay on another (?:enemy|target) within (\d+) metres$", re.I)
+
+
+def held_at_death(rate: float, life: float, damage: float) -> float:
+    """The Decay on an enemy of `life` as `damage` a second kills it, at `rate` Decay a second."""
+    return max(rate, 0.0) * max(life, 0.0) / damage if damage > 0 else 0.0
+
+
+def living_near(size: float, targets: float, pack_radius: float, reach: float) -> float:
+    """How many living pack monsters a dying one has within `reach`, on average as the pack dies `targets` at a time."""
+    return max(size - targets, 0.0) / 2 * within(pack_radius, reach, 2 / 3 * pack_radius)
+
+
+def necrolyte(build: Any) -> tuple[float, float]:
+    """(the part of its Decay a killed enemy passes on, metres) from the build's own lines; (0, 0) without it."""
+    try:
+        texts = [str(e["text"]).strip() for e in build.call("sourceLines")["lines"]]
+    except Exception:  # (a stand-in build)
+        return 0.0, 0.0
+    got = [m for t in texts if (m := NECROLYTE_LINE.match(t))]
+    return (sum(float(m.group(1)) for m in got) / 100, max(float(m.group(2)) for m in got)) if got else (0.0, 0.0)
+
+
+def _dying_adds(build: Any, metres: float) -> tuple[float, float, str]:
+    """(adds that die within `metres` of the boss a second, an add's Life, how); 0 for a mapping request."""
+    from builder.search import bosses, packs
+
+    if packs.is_mapping_build(build):
+        return 0.0, 0.0, "map packs: no boss"
+    name = bosses.of({"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)}).name
+    near, _, how = bosses.adds_near(name, metres)
+    return near, bosses.add_life(name)[0], how
+
+
+def passed_decay(build: Any, sources: list[tuple[str, float, float]]) -> tuple[float, str]:
+    """(Decay a second Necrolyte moves from dying adds to the boss, how; "" without it) for soul.decay_sources' list."""
+    from builder import rules10
+    from builder.search import models, objective, packs
+    from builder.search.context import skill_types_of
+
+    share, metres = necrolyte(build)
+    if share <= 0 or not rules10.on() or not sources:
+        return 0.0, ""
+    near, life, how = _dying_adds(build, metres)
+    damage = objective.main_dps(build.call("stats", fields=[p + f for p in ("", "Minion.") for f in packs.KILL_FIELDS]))
+    rate = share * near * held_at_death(sum(r * u for _, r, u in sources), life, damage)
+    group = build.main_group() or {}
+    skills, at = group.get("skills") or [], int(group.get("mainActiveSkill") or 1)
+    name = skills[at - 1].get("name") if 0 < at <= len(skills) else None
+    text = f"Necrolyte: {share:.0%} of a dying add's Decay, {near:.3f} adds a second dying within {metres:g} m of the boss ({how}): {rate:,.1f} Decay/s"
+    if any(n == models.HERALD_OF_CHAYULA for n, _, _ in sources) and "Attack" in (skill_types_of(build.ctx, name) or ()):
+        return 0.0, f"{text}, not counted: your Attack's Killing Blow has the Herald Consume it first (the lower reading, UNVERIFIED)"
+    return rate, text
+
+
+def herald_blasts(build: Any, main: Any, hits: float, level: int, inflicted: float, worth: float, forbidden=frozenset()
+                  ) -> tuple[float, list[dict]]:
+    """(added DPS on the boss, the note with its clear-only credit) of the Killing Blows' explosions: `hits` the main's Attack hits a
+    second, `worth` the damage of one Decay with the build's modifiers."""
+    from builder.search import bosses, missing6, models, objective, packs
+
+    if BLAST_ENTRY in forbidden or hits <= 0 or worth <= 0 or main is None:
+        return 0.0, []
+    stats = build.call("stats", fields=[*dict.fromkeys((*packs.KILL_FIELDS, *objective.CLEAR_PARTS, "EffectiveMovementSpeedMod", packs.USE_SHARE))])
+    damage = objective.per_second(stats)
+    if damage <= 0:
+        return 0.0, []
+    by_hit = min(models.number(stats.get("TotalDPS")) / damage, 1.0)  # (damage over time lands no Killing Blow)
+    decay = models.decay_from_hits(models.HERALD_OF_CHAYULA, hits, level) * max(0.0, 1 + inflicted / 100)
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    near, life, how = _dying_adds(build, BLAST_METRES + bosses.hit_radius({"_boss": boss})[0])
+    added = near * by_hit * held_at_death(decay, life, damage) * worth
+    note = {"label": "Herald of Chayula: its explosions at your Killing Blows*", "confidence": "LOW", "entry": BLAST_ENTRY}
+    parts, cleared = [f"on the boss {added:,.1f} DPS ({near:.3f} adds a second die within its reach: {how})"], 0.0
+    if missing6.clears(build):
+        got = objective.clear_estimate(stats, damage)
+        caught = living_near(objective.PACK_SIZE, got["targets"], objective.PACK_RADIUS / 10, BLAST_METRES)
+        cleared = min(decay * worth, damage) * by_hit * caught
+        note[objective.CLEAR_ADDED_NOTE] = cleared
+        parts.append(f"on packs +{cleared:,.0f} DPS of clearing ({caught:.2f} living neighbours within {BLAST_METRES:g} m of a kill on average)")
+    share, _ = necrolyte(build)
+    if share > 0:
+        parts.append(f"with Necrolyte passing on {share:.0%} of that Decay too (UNVERIFIED: the Herald Consumes it at the same Killing Blow): "
+                     f"+{share * (added + cleared):,.0f} more")
+    if added <= 0 and cleared <= 0:
+        return 0.0, []
+    return added, [{**note, "value": f"{added:,.0f} DPS on the boss, +{cleared:,.0f} while clearing",
+                    "basis": (f"a dying enemy holds the Decay {main.name} put on it ({decay:,.0f} a second while it lives), and {by_hit:.0%} of its "
+                              f"damage is hits, which can land the Killing Blow; {worth:.2f} damage a Decay; " + "; ".join(parts)),
+                    "play": "Kill with your Attack: each kill explodes its own Decay. A lone boss with no adds gives none of it"}]
+
+
+# --- U127: what your other skills kill on a map --------------------------------------------------------------------------------------------
+#
+# packs.kill_stats worked a map's kills a second out from the main skill's (or its Minions') own DPS, at its full pace. The clear score
+# itself reads the whole build's DPS (Objective.clear_damage), with the main at the time your other presses leave it. So everything that is
+# paid by a kill saw too few kills where side skills deal much of the damage, and too many where pressing them takes much of the time.
+# Now: the main at its share of your time (a Minion main fights on by itself: whole), and every other Full DPS entry at its own scale,
+# hitting ONE monster at a time (the lower reading; as first_kills has it). Not in: damage worked out outside Path of Building (part of it
+# is paid by kills, which would feed itself) and the monsters' hits on you, whose pack fight still lasts as long as the main alone needs.
+def every_kill(build: Any, stats: dict, main: Any) -> tuple[dict, str]:
+    """(`stats` with the damage and pace the kills are worked out from, how; as they were where nothing changes)."""
+    from builder.search import assumptions, missing6, models, objective
+
+    goal, own, minions = getattr(build, "objective", None), objective.per_second(stats), objective.per_second(stats, "Minion.")
+    if main is None or goal is None:
+        return stats, ""
+    prefix, share = ("Minion.", 1.0) if minions > own else ("", 1.0)
+    try:
+        share = share if prefix else min(max(assumptions.main_time_share(build, main, hits=False, cost=False), 0.0), 1.0)
+        rest = missing6.other_damage(build, stats, main.name) if getattr(goal, "full", False) else 0.0
+    except (AttributeError, KeyError, TypeError):  # (a stand-in build)
+        return stats, ""
+    if share >= 1 and rest <= 0:
+        return stats, ""
+    targets = objective.clear_estimate(stats, 1.0)["targets"]
+    off = "" if prefix else "Minion."
+    seen = {**stats, f"{prefix}CombinedDPS": max(own, minions) * share + rest / targets, f"{prefix}ShowAverage": 0,
+            f"{off}CombinedDPS": 0.0, f"{off}ShowAverage": 0, f"{prefix}Speed": models.number(stats.get(f"{prefix}Speed")) * share}
+    return seen, (f"; {main.name} at {share:.0%} of your time" + (f", and {rest:,.0f} DPS of your other skills on one monster at a time (LOW)"
+                                                                 if rest > 0 else ""))

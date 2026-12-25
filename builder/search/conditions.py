@@ -1962,6 +1962,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         many = (f" ({number(per_use[0]):.2f} hits a use, each may grant: {per_use[1]}; at one hit a use: "
                 f"{hits:.2f}/s)")
         hits *= max(number(per_use[0]), 0.0)
+    hits *= missing10.echo_factor(stats)  # (MISSING10 U152: your Echoes' hits are yours)
     hits, totem = _totem_cut(hits, stats)  # (MECHC64: TOTEM_TYPES' note)
     many += totem
     crits = hits * number(stats.get("CritChance")) / 100
@@ -7930,9 +7931,9 @@ def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[
         # the main skill's, models.hits_per_second / crits_per_second)
         return 0.0, f"the main skill can't inflict Blind ({stats['_main_no_blind']}, Blindside): its hits Blind nothing"
     elif "critical" in when:
-        events, how = models.crits_per_second(stats), "crits"
+        events, how = models.crits_per_second(stats) * missing10.echo_factor(stats), "crits"
     elif "on hit" in when:
-        events, how = models.hits_per_second(stats), "hits"
+        events, how = models.hits_per_second(stats) * missing10.echo_factor(stats), "hits"  # (MISSING10 U152)
     elif a := WHEN_YOU_AILMENT.search(when):
         # (MECH63, COV19: Murkshaft's "Blind Targets when you Poison them"; 0 before, an UNDERCOUNT) the main skill's
         # hits that inflict the ailment: hits/s x PoB's {Ailment}ChancePerHit (crits' chance blended in, as PoB's
@@ -18226,7 +18227,8 @@ class Conditions:
                 if attacks_only and "Attack" not in main_types:
                     continue
                 own = models.at_main_share(stats)
-                hits = number(own.get("Speed")) * models.spread_hits(own) * models.hit_fraction(own)
+                hits = (number(own.get("Speed")) * models.spread_hits(own) * models.hit_fraction(own)
+                        * missing10.echo_factor(own))  # (MISSING10 U152)
                 where = f"the main skill, {name}"
             else:
                 row = next((r for r in side_rows or () if r.get("index") == group and r.get("name") == name), None)
@@ -20321,6 +20323,7 @@ class Conditions:
             # the Heavy Stun readers here counted at every use: 0 (the other skills' buildup still counts, _buildup_others)
             stats["HeavyStunBuildupAvg"] = 0.0
         stats["_main_share"] = self._main_share(hits=False)  # (MECHC45; the hit cut applied just below, MECH98's)
+        stats[missing10.ECHO_KEY] = missing10.main_echo(self.build, self.main_skill)  # (MISSING10 U152, a round behind)
         # (GEMR32, MECHR38 row 2: an OVERCOUNT) Eviscerate's use time per Frenzy Charge it consumes, from its own model a
         # round behind (r10_gemr1.eviscerate_for: build.frenzy_busy_k), for FRENZY_BUSY's cut in _charges_held
         stats["_frenzy_busy_k"] = (number(getattr(self.build, "frenzy_busy_k", 0.0))

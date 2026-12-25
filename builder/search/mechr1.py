@@ -4778,7 +4778,7 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
     return mods, {
         "label": f"{name} beside the main: its blood waves / sand disks from Blood / Sand Stance*",
         "value": f"x{(avg_hit + avg_ail) / (plain_hit + plain_ail):.3f} of its channel ({added:,.0f} DPS over the fight)",
-        "confidence": "MEDIUM-LOW", "entry": SIDE_CHANNEL_ENTRY,
+        "confidence": "MEDIUM-LOW", "entry": SIDE_CHANNEL_ENTRY, "shares": shares,
         "basis": (f"its channel {c:.0%} of the fight ({float(uses):.2f} uses/s at PoB's {speed:.2f}/s); "
                   f"{t_both + t_blood + t_sand:.3f} stance entries/s used (at most one each {window:g} s window of "
                   f"channel, {cap:.3f}/s; {how or 'no entry source'}): " + "; ".join(parts)
