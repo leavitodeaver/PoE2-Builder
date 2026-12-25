@@ -41,12 +41,10 @@ def test_a_consumer_waits_for_the_next_application_from_any_source():
     alone = last / (last + models.CONSUME_IMMUNE + 1 / (2.0 * 0.25))
     assert c.ailment_uptime(stats, "Ignite") == pytest.approx(alone)
     with_other = c.ailment_uptime({**stats, "_ailment_others": {"Ignite": [("F", 1.0, 0.5, 4.0)]}}, "Ignite")
-    # (A67-613) half of the Ignites consumed are the other skill's: they land between two hits, so they last half as long
-    mean = 0.5 * last + 0.5 * last / 2
-    assert with_other == pytest.approx(mean / (mean + models.CONSUME_IMMUNE + 1 / (0.5 + 0.5)))
+    assert with_other == pytest.approx(last / (last + models.CONSUME_IMMUNE + 1 / (0.5 + 0.5)))
     # the main skill Consumes but doesn't Ignite: it lives on the other group's Ignites
     none = {**NONE, "_consumes": {"Ignite": "x"}, "_ailment_others": {"Ignite": [("F", 1.0, 0.5, 4.0)]}}
-    assert c.ailment_uptime(none, "Ignite") == pytest.approx(last / 2 / (last / 2 + models.CONSUME_IMMUNE + 1 / 0.5))
+    assert c.ailment_uptime(none, "Ignite") == pytest.approx(last / (last + models.CONSUME_IMMUNE + 1 / 0.5))
     assert c.consumed_share(2.0, 0.25) == pytest.approx(alone)  # (unchanged without extra)
 
 

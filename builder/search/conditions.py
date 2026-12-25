@@ -11059,8 +11059,8 @@ def until_next_hit(hits: float, duration: float = 0.0) -> float:
 
 
 def consumed_share(hits: float, chance: float, ground: float = 0.0, extra: float = 0.0, kept: float = 0.0) -> float:
-    """Share of the fight the boss carries an ailment the main skill consumes: it lasts until the next hit (1 / hits; half that
-    for the share other groups apply, until_next_hit), then
+    """Share of the main skill's HITS that find an ailment it consumes on the boss (what its boxes scale; how long the boss carries
+    another skill's Ignite, half as long, is until_next_hit's: consumed_ignite_scale): it lasts until the next hit (1 / hits), then
     the boss is immune for 1 s, then it waits to be reapplied: (1 - ground) / (hits x chance + extra) (a ground reapplies
     it at once the share of the time the boss stands in it; `extra`, other groups' applications a second, MECH75).
     `kept` (MECH85: Endless Circuit's "N% chance on Consuming a Shock on an Enemy to reapply it"): each consumption puts it
@@ -11069,10 +11069,7 @@ def consumed_share(hits: float, chance: float, ground: float = 0.0, extra: float
         return 0.0
     last = 1.0 / hits / max(1.0 - min(max(kept, 0.0), 0.99), 0.01)
     if chance > 0 or extra > 0:
-        own = hits * max(chance, 0.0)
-        others = (1.0 - ground) * max(extra, 0.0) / (own + max(extra, 0.0))  # (of the Ignites consumed, theirs: A67-613)
-        last -= others * (1.0 / hits - until_next_hit(hits))
-        return last / (last + models.CONSUME_IMMUNE + (1.0 - ground) / (own + max(extra, 0.0)))
+        return last / (last + models.CONSUME_IMMUNE + (1.0 - ground) / (hits * max(chance, 0.0) + extra))
     return ground * last / (last + models.CONSUME_IMMUNE)
 
 

@@ -322,8 +322,8 @@ def test_another_skills_consumed_ignite_waits_for_its_next_one():
     # 2 hits a second, one Ignite in 4 s, landing between two hits (A67-613): 0.25 s of every 5.25 (before: 0.5 of every 1.5)
     scale, how = c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False, applied=0.25)
     assert scale == pytest.approx(0.25 / 5.25) and "4.00 s" in how and "upper bound" not in how
-    # the same share as the Ignited box reads
-    assert scale == pytest.approx(c.consumed_share(2.0, 0.0, extra=0.25))
+    # (the Ignited box holds another number: the share of the main skill's hits that find it)
+    assert c.consumed_share(2.0, 0.0, extra=0.25) == pytest.approx(0.5 / 5.5)
     # what the presses took off already isn't taken twice
     assert c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False, applied=0.05, pressed=0.25)[0] == pytest.approx(0.25 / 21.25 / 0.25)
     assert c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False) == c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False, 0.0, 0.3)
@@ -336,12 +336,15 @@ def test_an_ignite_landing_between_two_hits_lasts_half_the_interval():
     import random
 
     from builder.search import conditions as c
-    rnd, free, burning, end = random.Random(3), 0.0, 0.0, 40_000.0
+    rnd, free, burning, eats, end = random.Random(3), 0.0, 0.0, 0, 40_000.0
     while free < end:
         lit = free + rnd.expovariate(0.25)
         eaten = (int(lit / 0.5) + 1) * 0.5
-        burning, free = burning + eaten - lit, eaten + 1.0
-    assert c.consumed_share(2.0, 0.0, extra=0.25) == pytest.approx(burning / free, rel=0.05)  # (4.8%; 9.1% before)
+        burning, free, eats = burning + eaten - lit, eaten + 1.0, eats + 1
+    # its own damage: the time it burns (4.8%; 9.1% before)
+    assert c.consumed_ignite_scale(1.0, 2.0, 0.0, 5.0, False, applied=0.25)[0] == pytest.approx(burning / free, rel=0.05)
+    # the boxes: the main skill's hits that find it, one a Consume (9.5%), whatever part of the interval it burned
+    assert c.consumed_share(2.0, 0.0, extra=0.25) == pytest.approx(eats / (2.0 * free), rel=0.07)
     assert c.until_next_hit(2.0) == 0.25 and c.until_next_hit(0.1, 4.0) == pytest.approx(4 * (1 - 4 / 10 / 2))
     assert c.consumed_ignite_scale(1.0, 2.0, 0.5, 5.0, True)[0] == pytest.approx(0.5 / 2.5)  # (the main's own lands with its hit)
 
