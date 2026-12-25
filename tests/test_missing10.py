@@ -876,7 +876,7 @@ def test_side_skills_kill_too_and_their_presses_take_time(monkeypatch):
         build = mapper(1.0, monkeypatch, full=full)
         map_kills(build)
         shares.append(missing4.map_facts(build)["main_share"])
-    assert shares[0] == 1.0 and 100_000 / 180_000 < shares[1] < 1.0
+    assert shares == [1.0, pytest.approx(100_000 / 180_000)]  # (one monster a use here)
     assert map_kills(mapper(0.5, monkeypatch, full=False))[0] < alone  # (half your time on other presses)
     cut = mapper(1.0, monkeypatch)
     cut.objective.press_scales = {"Cyclone": 0.25}
