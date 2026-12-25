@@ -46,7 +46,7 @@ from builder.search import screen_rank  # (SEARCHD12)
 from builder.search import djinn_main  # (SEARCHB49: a djinn's Command a request names)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
-from builder.search.skeletons import (SCREEN_HELD, NoMainSkill, Skeleton, candidate_skills, central_hold, central_of, dear_candidates, enumerate_skeletons, granted_by_request, granted_candidates,
+from builder.search.skeletons import (SCREEN_HELD, NoMainSkill, Skeleton, candidate_skills, central_hold, central_of, dear_candidates, enumerate_skeletons, granted_by_request, granted_candidates, granted_words,
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
@@ -1323,7 +1323,8 @@ class Run:
         ranked = rank_all(results)
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
         # (SEARCHB46 row 2) no damaging setup in time, and a skill the request names wasn't reached: the search goes on with it
-        unscreened = ([n for n in centres if n in tried and n not in ranked][:SHORTLIST_SKILLS]
+        # (AUDIT112, 25 Dec: after those, one that a required passive or unique grants)
+        unscreened = ([n for n in [*centres, *sourced] if n in tried and n not in ranked][:SHORTLIST_SKILLS]
                       if live and SCREEN_TIMEOUT and not shortlist and not self.should_cancel()
                       and not self.payload["request"].get("seed_code") else [])
         if unscreened:
@@ -1339,7 +1340,7 @@ class Run:
         brought = [n for n, v in sorted(ranked.items(), key=lambda x: -x[1]) if v > 0 and n in sourced and n in own]
         if shortlist and brought and not any(n in sourced for n in shortlist):
             shortlist.append(brought[0])
-            self.notes.append(f"{brought[0]} (which your required {sourced[brought[0]]} grants) is also searched as the central skill (the one "
+            self.notes.append(f"{brought[0]} ({granted_words(brought[0], sourced[brought[0]])}) is also searched as the central skill (the one "
                               "the build is set up around), beside the screen's best.")
         if shortlist and required_ranked and not any(n.lower() in mains_wanted and n not in sourced for n in shortlist):
             shortlist.append(required_ranked[0])
@@ -1350,12 +1351,14 @@ class Run:
             if name in tried and name.lower() not in seen_mains and name not in self.not_central and name not in unscreened:
                 self.not_central[name] = (f"the skill screen's time ran out before it reached {name} ({screened} of "
                                           f"{len(screen)} setups screened); a longer search time tries it")
+        named_ones = [n for n in unscreened if n not in sourced]
         if screened < len(screen):
             self.notes.append(f"The skill screen covered {screened} of {len(screen)} skill setups in its time share; "
                               "a longer search time screens them all.")
             unfinished.note(self, "skill screen", "main skill choice", screened, len(screen), "skill setups",
-                            f"no setup screened in time dealt damage: the search went on with {', '.join(unscreened)}, "
-                            "which your request names" if unscreened else
+                            "no setup screened in time dealt damage: the search went on with "
+                            + "; ".join([f"{', '.join(named_ones)}, which your request names"] * bool(named_ones)
+                                        + [f"{n}, {granted_words(n, sourced[n])}" for n in unscreened if n in sourced]) if unscreened else
                             "the main skill was chosen from the setups screened in time" if shortlist or not SCREEN_TIMEOUT
                             else "time ran out before any setup screened dealt damage, so no main skill was chosen")
         self.payload["screen_shortlist"] = shortlist  # (SEARCHD4: an import's free main skill starts from these too)
