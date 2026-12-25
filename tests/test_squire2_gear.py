@@ -299,6 +299,25 @@ def test_his_gear_comes_first_by_his_share_of_the_damage(monkeypatch):
     assert squire_gear.first_share(_gear(FakeBuild({}, skills=()), {})) == 0.0
 
 
+def test_the_finish_never_goes_without_his_gear(monkeypatch):
+    """(POE2T38420: a crowded 10-minute run finished without one gear round, his slots never looked at)"""
+    if not rules10.on():
+        pytest.skip("1.0 rules only")
+    build = FakeBuild({}, mine=_option("Maul", "Two Hand Mace"))
+    g = _gear(build, {})
+    build.call = lambda method, **args: {"SkillDPS": [{"name": "Summon Squire", "dps": 80.0, "count": 1},
+                                                      {"name": "Other", "dps": 20.0, "count": 1}]}
+    given = []
+    monkeypatch.setattr(squire_gear.clock, "now", lambda: 1000.0)
+    monkeypatch.setattr(g, "squire_gear_round", given.append, raising=False)
+    assert squire_gear.finish(g, lambda end: end) == 0.0 and given == [pytest.approx(1000.0 + 150.0 * 0.8)]
+    squire_gear.finish(g, lambda end: min(end, 990.0))  # (past the run's hard end: the least form still runs)
+    assert given[-1] == pytest.approx(1000.0 + 90.0 * 0.8)
+    squire_gear.judged(build).update({"Weapon 1", "Body Armour", "Helmet", "Boots", "Gloves"})  # (a two-hander: no shield)
+    assert squire_gear.finish(g, lambda end: end) is None and len(given) == 2
+    assert squire_gear.finish(_gear(FakeBuild({}, skills=()), {}), lambda end: end) is None
+
+
 def test_a_visit_cut_short_still_compares_the_rare_it_built(monkeypatch):
     now = [0.0]
     monkeypatch.setattr(squire_gear.clock, "now", lambda: now[0])

@@ -10908,6 +10908,15 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (PERF191 row 3, PROMISE: OFF by default) the handed build, weighed: the time promise's first mark
     promise = FinalizePromise(search, hard, owed(light, "finish pass"), trace)
     promise.mark("weighed")
+    if whole and not score_only:  # (SQUIRE2: his gear, when no gear round of the run got to it; the polish keeps its own time)
+        try:
+            took: list[float | None] = []
+            search.step("your Squire's gear", lambda: took.append(squire_gear.finish(search.gear, hard.clamp)))
+            if took and took[0] is not None:
+                deadline += took[0]
+                trace.append([f"your Squire's gear ({took[0]:.0f} s)", round(build.score, 4)])
+        except Cancelled:
+            pass
     if whole and coarse_fill.on():  # (SEARCHB34: whatever the fine pass left open is filled before finalize's polish, its fine part)
         try:
             row = coarse_fill.coarse_pass(search, min(deadline, clock.now() + coarse_fill.FINAL_SHARE * polish_seconds),

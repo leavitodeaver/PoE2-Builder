@@ -37,6 +37,7 @@ ROUND_SLOTS = ("Weapon 1", "Body Armour", "Helmet", "Boots", "Gloves", SHIELD_SL
 WEAPON = "Weapon 1"
 PLAIN_WEAPONS = 8  # normal bases tried a weapon class, highest level first (a search-effort setting)
 GAIN = 1e-6
+FINISH_SECONDS, FINISH_LEAST = 150.0, 90.0  # (search-effort settings: `finish`; a first round takes 75 to 160 s)
 FIRST_SHARE = 0.5  # the most of a gear round's time his gear gets before your own slots (a search-effort setting)
 # Items that carry one bonus over to another. Of the 284 uniques in his slots two have such a line, Crown of Eyes and Radiant
 # Grief (Light Radius to Ignite Magnitude) (checked: every unique's text in the 1.0 data for "also appl", "instead appl" and
@@ -218,6 +219,25 @@ def first_share(gear) -> float:
              for e in build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []]
     total = sum(d for d, _ in dealt)
     return FIRST_SHARE * sum(d for d, his in dealt if his) / total if total > 0 else 0.0
+
+
+def finish(gear, clamp) -> float | None:
+    """The finish's own step for his gear (inner.finalize_task): the seconds it took, or None when there was nothing to do.
+    Only while some of his slots were never looked through (a short or crowded run: POE2T38420 screened, probed its starts and
+    finished without one gear round, 15,712 where his gear is worth x20 and more), and for as long as his share of the damage
+    earns: FINISH_SECONDS of it inside the run's hard end (`clamp`), FINISH_LEAST even past it, as the other steps a finish is
+    never without."""
+    build = getattr(gear, "build", None)
+    share = first_share(gear) / FIRST_SHARE if hasattr(build, "squire_gear") else 0.0
+    if share <= 0:
+        return None
+    weapon = build.squire_gear.get(WEAPON) or copy_of_yours(build)
+    left = [s for s in ROUND_SLOTS if s not in owned(gear) and not (s == SHIELD_SLOT and two_handed(gear.ctx, weapon))]
+    if judged(build) >= set(left):
+        return None
+    start = clock.now()
+    gear.squire_gear_round(max(start + FINISH_LEAST * share, clamp(start + FINISH_SECONDS * share)))
+    return clock.now() - start
 
 
 def judged(build) -> set[str]:
