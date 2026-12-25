@@ -487,6 +487,7 @@ class Skill:
     buff_wait: float = 0.0
     # (MECHR67, D95) a CHANNELLED Attack with the Repeatable tag (bridge repeatableChannel): attack_repeats
     repeatable_channel: bool = False
+    projectiles_added: float = 0.0  # (MISSING10, U78) its projectiles past PoB's one (bridge projectilesAdded): grown_shard
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -508,7 +509,8 @@ class Skill:
                    bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved")), bool(raw.get("repeatableAttack")),
                    bool(raw.get("itemTriggered")),
                    bool(raw.get("cooldownWaitsBuff")), number(raw.get("buffWait")),
-                   repeatable_channel=bool(raw.get("repeatableChannel"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
+                   repeatable_channel=bool(raw.get("repeatableChannel")),
+                   projectiles_added=number(raw.get("projectilesAdded"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -9195,7 +9197,7 @@ def gem_stat_support_stats() -> list[str]:
                    for stat in [*(e.raw.get("support_stats") or ()), *(e.raw.get("share_stats") or ())]}
                   | set(LIFE_LOSS_STATS) | {MUSTER_STAT, INEXORABLE_STAT, INEXORABLE_CAP_STAT, BURGEON_STAT,
                                          BURGEON_CAP_STAT, SALVO_PROJECTILE_STAT, SALVO_INTERVAL_STAT, SALVO_MAX_STAT,
-                                         VOLT_PER_METRE_STAT, VOLT_MAX_STAT, VOLT_GAIN_STAT, RATHA_DODGE_STAT,
+                                         VOLT_PER_METRE_STAT, VOLT_MAX_STAT, VOLT_GAIN_STAT, VOLT_CHAIN_STAT, RATHA_DODGE_STAT,
                                          BHATAIR_STAT, TRICKSTER_STAT, OLROTH_STAT, VRUUN_STAT,
                                          UHTRED_RITE_STAT, NOVA_STAT, SACRIFICE_STAT,
                                          COMBO_DECAY_STAT, COMBO_FALLOFF_STAT, *RETREAT_STATS, *RISING_TEMPEST_STATS})  # (gem_stat_life_loss and muster_kinds_model read these;
@@ -12961,6 +12963,7 @@ def sacrifice_life_model(rows: list[tuple[str, float, float, str]], life: float)
 VOLT_PER_METRE_STAT = "support_static_charge_charge_gain_per_metre"
 VOLT_MAX_STAT = "support_static_charge_maximum_charge"
 VOLT_GAIN_STAT = "support_static_charge_%_damage_gained_as_lightning_per_10_charge"
+VOLT_CHAIN_STAT = "support_static_charge_X_chains_per_40_charge"  # (MISSING10 U71: missing10.volt_on_packs)
 VOLT_ENTRY = "model-gem11-volt-charge-from-movement"
 VOLT_WALK_SPEED = 3.8  # m/s, LOW: base run speed (FIX_QUEUE A9-4, the manager ~10:55); (GEM55) kept for old readers
 VOLT_WALK = "_volt_walk"  # (GEM55) (main skill usable while moving, its move-while-performing %, standing): Assumptions
@@ -13036,8 +13039,10 @@ def volt_model(skills: list[Skill], stats: dict, main: Skill | None, texts: list
         pct, extra = best
         plain = pct_at(uses, fight + walking)
         full = most * gain / 10
+        chain = number(sup.get(VOLT_CHAIN_STAT)) if is_main else 0.0  # (U71: the main skill's Chains, on packs)
         notes.append({
             "label": VOLT_LABEL,
+            **({"volt_chain": (pct * 10 / gain, per_metre, most, chain)} if chain > 0 else {}),
             "value": f"{pct:.3g}% of Damage as extra Lightning" + ("" if is_main else f" ({s.name}, a side skill)")
                      + (f", {extra:.2f} extra rolls/s" if extra > 0 else ""),
             "confidence": "LOW", "entry": VOLT_ENTRY,
@@ -14494,18 +14499,22 @@ def ember_fusillade_model(main: Skill | None, stats: dict,
                         if launch > 0 else "")
                      + f" so the Fusillade fires (recasting resets the wait). Casting without pause: no {unit}s fire; "
                      f"this rhythm: x{factor:.3f} of PoB's number.")}
+    grown_mods: list[dict] = []
     if main.name in EMBER_GROWS:  # (GEMR23: one shard that grows; its text says nothing of a recast resetting it)
+        from builder.search import missing10  # (U78: its Stages' area, and its extra Projectiles as Stages)
+
+        grown_mods, grown, stages = missing10.grown_shard(skill, speed, wait, main.projectiles_added)
         note["confidence"] = "MEDIUM"
         note["label"] = f"{skill}: one {unit} at a time, an impact a cast + its hover*"
         note["basis"] = (f"one {unit} at a time (cap {cap}): a cast, then its {wait:.2f} s hover, then one impact: "
                          f"{rate:.2f} impacts a second against PoB's {speed:.2f} (one impact a cast). A recast during the "
-                         f"hover adds a Stage: +0.1 m of impact radius (Arohongui's: Bleed chance and Freeze buildup), "
-                         f"no damage (no damage-per-Stage stat in the 1.0 data; RE-CHECK at 1.0). Row: PoB's one impact a "
+                         f"hover adds a Stage, no damage (no damage-per-Stage stat in the 1.0 data; RE-CHECK at 1.0). "
+                         f"{grown}. Row: PoB's one impact a "
                          f"cast, x1.000 (were each Stage to carry a cast's damage)")
         note["play"] = (f"Cast {skill} and let the {unit} launch ({wait:.1f} s); casting again while it hovers only grows "
                         f"its area: x{factor:.3f} of PoB's number (one impact a cast).")
     hits = n / ember_cycle(casts, speed, wait, n, gap) / speed  # (the Embers a second over PoB's one a cast)
-    return hit_and_damage_mods(skill, factor, hits, n / casts), [note]  # (each Ember's more: hit and Ignite)
+    return hit_and_damage_mods(skill, factor, hits, n / casts) + grown_mods, [note]  # (each Ember's more: hit and Ignite)
 
 
 # Meteors of The Stars Answer (Starfall) and Walking Calamity (GEM12). The game's stats (TheStarsAnswerPlayer /
@@ -33212,7 +33221,8 @@ def tornado_slow_mods(main: str | None, value: float, side: bool = False, stay: 
 # (its time on the boss isn't traced: the lower reading, labelled), as the Tornado's.
 MOVE_SLOWS = {"Oil Barrage": (20.0, "its oil"), "Oil Grenade": (40.0, "its oil"),
               "Vine Arrow": (40.0, "its flower's Slow"), "Whirling Slash": (30.0, "its storm"),
-              "Whirlwind Lance": (30.0, "its storm"), "Entangle": (15.0, "its vines (one stack)")}
+              "Whirlwind Lance": (30.0, "its storm"), "Entangle": (15.0, "its vines (one stack)"),
+              "Soul Extraction": (30.0, "its channel, 5% more each second up to 30%,")}  # (MISSING10 U65: `held`)
 MOVE_SLOW_ENTRY = "model-mechd19-boss-movement-slows"
 
 
@@ -33246,13 +33256,19 @@ def slowed_take_back(texts: list[str] | None, share: float, tag: str) -> tuple[l
 
 
 def move_slow_mods(main: str | None, sides: list[str] | None = None, stay: tuple[float, str] | None = None,
-                   texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+                   texts: list[str] | None = None, held: float | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the MOVE_SLOWS skill that is the main one Slows the boss's movement, as PoB's enemy Slowed
     condition (see above); `sides`: MOVE_SLOWS skills in the build beside the main (not counted, said). `stay` / `texts`
-    (MECHD21): the boss's share in the laid area and the build's lines (slowed_take_back's note); None: all fight."""
+    (MECHD21): the boss's share in the laid area and the build's lines (slowed_take_back's note); None: all fight. `held`:
+    the seconds a Soul Extraction channel is held (missing10.soul_slow)."""
     mods, notes = [], []
     if main in MOVE_SLOWS:
         value, what = MOVE_SLOWS[main]
+        if held is not None:
+            from builder.search import missing10
+
+            value = round(missing10.soul_slow(held), 1)
+            what += f" on average over the {held:.1f} s between the fight's moves,"
         slow = value * TORNADO_SLOW_UNIQUE
         mods.append(raw_mod("MovementSpeed", "INC", -slow, tag="MoveSlow", enemy=True))
         back, back_how = slowed_take_back(texts, stay[0], "MoveSlow") if stay is not None else ([], "")

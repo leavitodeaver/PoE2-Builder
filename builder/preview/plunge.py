@@ -18,7 +18,7 @@ it was made, so at release the Blades of all but the last plunge are primed (100
   reading); a row counts all three (fissures ending under a large boss);
 - each explosion: the plunge's hit (PoB's AverageHit x hit chance) x the 1.0 Explosion set's damage over the plunge's at
   the gem's level (explosion_ratio: x1.18 at 13, x1.28 at 20; MECHR7, was poe2db's provisional 244 / 155), x2.5 if primed.
-Not counted, said: Charged Blades' lightning bolts (they need Lightning beams), Blood / Sand Stance pools and disks
+Charged Blades' 60% conversion and lightning bolts: missing10.charged_plunge. Not counted, said: Blood / Sand Stance pools and disks
 (Stances aren't modelled), Galvanising Blades on these Blades (supports.py counts Buried Blade carriers on its own).
 """
 
@@ -160,4 +160,16 @@ def plunge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         note["basis"] = note["basis"].replace(ASTERISK, "", 1).rstrip() + (
             f"; plus {combo:,.0f} DPS from the build's other Buried Blades: {combo_how} (RESEARCH101 R101-52 / -53, "
             f"MEDIUM-LOW){ASTERISK}")
-    return [], [note], dps + combo
+    charged = 0.0
+    beams, sets, taken = getattr(build, "plunge_beams", None) or (None, {}, 0.0)  # (MISSING10 U73: set by Assumptions.models)
+    if beams and k and uses > 0:
+        from builder.search import mechr1, missing10
+
+        rate, rate_how = mechr1.blade_beam_rate(beams, made_n)
+        charged, charged_how = missing10.charged_plunge(sets, level, missing10.charged_share(rate, k / uses, taken),
+                                                        dps + combo, uses * made_n / k / fis)
+        if charged_how:
+            note["value"] = f"{dps + combo + charged:,.0f} DPS"
+            note["basis"] = note["basis"].replace("Charged Blades' bolts, ", "").rstrip(ASTERISK) + (
+                f"; {charged_how}. Charges: {rate_how}{ASTERISK}")
+    return [], [note], dps + combo + charged

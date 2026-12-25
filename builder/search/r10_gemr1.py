@@ -4950,9 +4950,14 @@ def crushing_earth_for(assumptions, main, forbidden=frozenset()) -> tuple[list[d
         return [], []
     build = assumptions.build
     rows = (build.call("activeSkills", levelStats=[CRUSHING_EARTH]) or {}).get("skills") or []
-    level = next((r.get("levelStats") or {} for r in rows if r.get("name") == CRUSHING_EARTH), {})
+    row = next((r for r in rows if r.get("name") == CRUSHING_EARTH and r.get("group") == getattr(main, "group", None)),
+               next((r for r in rows if r.get("name") == CRUSHING_EARTH), {}))
+    level = row.get("levelStats") or {}
     got = {k: number(level.get(k)) or d for k, d in CRUSHING_DEFAULTS.items()}
     more, top = got[CRUSHING_MORE_STAT] / 100, max(1, int(got[CRUSHING_MAX_STAT]))
+    from builder.search import missing10  # (U75: a Stage for each extra Projectile; the Stages' area and Stun Buildup)
+
+    own, top = top, missing10.crushing_top(top, number(row.get("projectilesAdded")))
     minimum, auto, start = got[CRUSHING_MIN_STAT] / 1000, got[CRUSHING_AUTO_STAT] / 1000, got[CRUSHING_START_STAT] / 100
     stats = build.call("stats", fields=["Time", "Speed"])
     per = number(stats.get("Time")) or (1 / number(stats.get("Speed")) if number(stats.get("Speed")) > 0 else 0.0)
@@ -4967,6 +4972,8 @@ def crushing_earth_for(assumptions, main, forbidden=frozenset()) -> tuple[list[d
         mods.append(models.raw_mod("Damage", "MORE", 100 * more * stages, CRUSHING_EARTH))
     if abs(time_part - 1) > 1e-9:
         mods.append(models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (time_part - 1), CRUSHING_EARTH), time_part))
+    bigger, bigger_how = missing10.crushing_stage_mods(CRUSHING_EARTH, stages)
+    mods += bigger
     w_gain = crushing_earth_plan(per, more, top, minimum, auto, start, windup=True, held=stages)[1]
     top_gain = crushing_earth_plan(per, more, top, minimum, auto, start, held=top)[1]
     one_gain = crushing_earth_plan(per, more, top, minimum, auto, start, held=1)[1]
@@ -4978,9 +4985,9 @@ def crushing_earth_for(assumptions, main, forbidden=frozenset()) -> tuple[list[d
                   f"{start:g}x, release no earlier than {minimum:g} s, auto-release {auto:g} s after the maximum. Held "
                   f"to {stages} of {top} Stages, the most damage a second: x{hit:.2f} a hit over a {hold:.2f} s channel "
                   f"= x{gain:.3f} (rows: held to the maximum {top}, x{top_gain:.3f}; released at 1 Stage, "
-                  f"x{one_gain:.3f}; the {start:g}x read as a wind-up before Stage 1, x{w_gain:.3f}, LOW). Not counted: "
-                  "15% more Area and 20% more Stun buildup a Stage, extra maximum Stages from additional Projectiles "
-                  "(UNDERCOUNT)"),
+                  f"x{one_gain:.3f}; the {start:g}x read as a wind-up before Stage 1, x{w_gain:.3f}, LOW). "
+                  f"{bigger_how}. Maximum Stages: {own}"
+                  + (f" + {top - own} for the build's extra Projectiles" if top > own else "")),
         "play": crushing_play(stages, top, per, gain, top_gain, one_gain)}]
 
 

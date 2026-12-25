@@ -14739,7 +14739,11 @@ class Assumptions:
                                                       [s.name for s in found if s.name in models.MOVE_SLOWS],
                                                       # (MECHD21: the one rule, models.slowed_take_back's note)
                                                       models.main_area_stay(stats) if main is not None
-                                                      and main.name in models.MOVE_SLOWS else None, line_texts)
+                                                      and main.name in models.MOVE_SLOWS
+                                                      and main.name != "Soul Extraction" else None, line_texts,
+                                                      # (MISSING10 U65: a channel, not an area laid down)
+                                                      held=models.fight_move_gap(stats)[0] if main is not None
+                                                      and main.name == "Soul Extraction" else None)
             hand_mods, hand_notes = hand_mods + ms_mods, hand_notes + ms_notes
         try:  # (COV83: a Cultist Archer spectre's Toxic Rain pods Slow the boss, models.spore_slow_mods)
             spores = any(s.get("minion") == models.SPORE_SPECTRE for g in build.groups() if g.get("enabled") is not False
@@ -15535,6 +15539,20 @@ class Assumptions:
             # (MECHR14, the manager 01:47 row 1: a charged Blades set needs the build's own Chaining Lightning beams)
             hand_notes = hand_notes + mechr1.charged_set_note(main.name, mechr1.beam_makers(build.groups()),
                                                               main.stat_set)
+        from builder.search import missing10
+
+        def m10_readied(m10_uses: float) -> float:  # (U57: a side Charged Slash's uses from Ready Stance)
+            return r10_models10.readied_share(missing10.CHARGED_SLASH, m10_uses, {
+                n: stance_uses(build, main, stats, n) for n in r10_models10.READY_ENTERS})[0]
+
+        build.plunge_beams = None  # (MISSING10 U73: what charges a Blade Plunge's Blades, for plunge.plunge_model)
+        if main is not None and group and main.name == mechr1.BLADE_PLUNGE and rules10.on() and (
+                m10_beams := [mechr1.beam_maker_row(m10_r, m10_u, m10_why, getattr(build, "orb_bolt_groups", None))
+                              for m10_r, m10_u, m10_why in self._side_rows(group["index"],
+                                                                           lambda g: bool(mechr1.beam_makers([g])))]):
+            m10_beams, m10_taken = missing10.slash_beams(m10_beams, m10_readied, live_stats.blade_limit())
+            build.plunge_beams = (m10_beams, {m10_s.get("label"): number(m10_s.get("AverageDamage")) for m10_s in build.call(
+                "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]}, m10_taken)
         if main is not None and group and main.name in mechr1.ZAP_SETS and rules10.on():
             # (MECHR23: a Buried Blade set at its maker's Blades a second, not PoB's own Speed (turn 2 row 2); a charged
             # Blade zaps every 0.8 s for its charge, PoB one hit (row 1, RESEARCH122 X13))
@@ -15559,8 +15577,9 @@ class Assumptions:
                                                               getattr(build, "orb_bolt_groups", None)))
                 mr24bm_own = [n for n in mechr1.beam_makers([group]) if n not in {b[0] for b in mr24bm_beams}]
                 mr24bm_beams += [(n, 0.0, 0.0, "in the Blade's own group: no separate rate, 0") for n in mr24bm_own]
+            mr24bm_beams, m10_taken = missing10.slash_beams(mr24bm_beams, m10_readied, mr23zp_limit)
             mr23zp_zmods, mr23zp_znotes = mechr1.blade_zap_model(main.name, main.stat_set, mr23zp_row, mr23zp_makers,
-                                                                 mr23zp_limit, mr23zp_blades, mr24bm_beams)
+                                                                 mr23zp_limit, mr23zp_blades, mr24bm_beams, m10_taken)
             hand_mods = hand_mods + mr23zp_mods + mr23zp_zmods
             hand_notes = hand_notes + mr23zp_notes + mr23zp_znotes
         build.plunge_blood_ground = None  # (MECHR14: reset each call; set below for a Blade Plunge main)
@@ -18751,6 +18770,10 @@ class Assumptions:
                 # row 2: its conditional chains too)
             build.bleed_chains = bc_extra
             notes = notes + bc_notes
+        from builder.search import missing10  # (U71: Volt's Chains, before the packs' other readers)
+
+        m10_chains, m10_notes = missing10.volt_on_packs(build, notes, forbidden)
+        build.cond_chains, notes = models.number(build.cond_chains) + m10_chains, notes + m10_notes
         if missing6.clears(build):  # (MISSING6, U85: Contagion's spread and Blood Boil through a map's packs)
             from builder.search import objective as m6_objective
 

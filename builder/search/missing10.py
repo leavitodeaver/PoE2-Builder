@@ -209,3 +209,227 @@ def dart_quality(build: Any) -> float:
 def dart_maim_of(build: Any) -> tuple[float, str] | None:
     """The share infiltrator.labyrinth_model published for this build (it clears it when the node isn't taken)."""
     return getattr(build, "dart_maim", None)
+
+
+# --- U78, U75: skills whose extra Projectiles become Stages ----------------------------------------------------------------------
+#
+# The game (27643583). ShardOfWinterPlayer / ArohonguiBloodMoonPlayer: "grows each time you recast this spell", 10 Stages at most,
+# "Modifiers to number of Projectiles instead apply to number of Stage accumulated", radius 1.2 / 1.0 m and 0.1 / 0.2 m more a Stage
+# (winter_fusillade_*). Arohongui's: 10% chance to Bleed a Stage; its Freeze Buildup line reads "50% increased ... per Stage" while
+# the stat is named ..._while_at_maximum_stages: the lower reading is scored (only at the maximum), the text's is a row.
+# CrushingEarthPlayer: crushing_earth_max_stages_per_additional_projectile 1, 15% more area and 20% more Stun Buildup a Stage.
+#
+# Before: the Shard's impact kept its first size whatever the recasts (an UNDERCOUNT on packs), and PoB gave it one more projectile
+# for each extra Projectile, which the clear score took as that many more impacts (an OVERCOUNT on packs). Crushing Earth's
+# maximum stayed 4, and its larger, harder hit was named and not counted (checked: r10_gemr1.crushing_earth_for's own "Not
+# counted" line and models.ember_fusillade_model's "no damage" one; git grep winter_fusillade / crushing_earth over builder).
+#
+# The recasts are the build's own: those that end within the hover at PoB's cast speed. They cost nothing PoB hasn't counted: its
+# mana reads a cast at every use. The first cast is taken as no Stage (the lower reading).
+STAGE_ENTRY = "model-missing10-stages-from-projectiles"
+SHARD_SETS = {"Shard of Winter": "ShardOfWinterPlayer", "Arohongui's Bloodmoon": "ArohonguiBloodMoonPlayer"}
+BLOODMOON_BLEED = "arohongui_blood_moon_bleed_chance_%_per_stage"
+BLOODMOON_FREEZE = "arohongui_blood_moon_hit_damage_freeze_multiplier_+%_while_at_maximum_stages"
+
+
+def grown_shard(name: str, speed: float, hover: float, added: float) -> tuple[list[dict], str, int]:
+    """(mods, text, Stages) of the shard `name` recast through its `hover` (s) at `speed` casts a second, with `added` extra
+    Projectiles in the build. ([], "", 0) for another skill."""
+    from builder.search import live_stats, models
+
+    stat_set = SHARD_SETS.get(name)
+    if stat_set is None:
+        return [], "", 0
+    base = live_stats.value(stat_set, "active_skill_base_area_of_effect_radius", 12.0)
+    each = live_stats.value(stat_set, "winter_fusillade_radius_+_per_stage", 1.0)
+    most = int(live_stats.value(stat_set, "winter_fusillade_maximum_number_of_stages", 10.0) + max(added, 0.0) + 1e-9)
+    stages = min(int(max(speed, 0.0) * max(hover, 0.0) + 1e-9), most)
+    mods = []
+    if added > 0:  # (its extra Projectiles are Stages, not impacts)
+        mods.append(models.raw_mod("NoAdditionalProjectiles", "FLAG", 1, name, tag=STAGE_ENTRY))
+    if stages <= 0 or base <= 0:
+        return mods, "No recast fits its hover: no Stage", 0
+    wide = 1 + each * stages / base
+    mods.append(models.raw_mod("AreaOfEffect", "MORE", 100 * (wide ** 2 - 1), name, tag=STAGE_ENTRY))
+    text = (f"{stages} recasts in its {hover:.2f} s hover: {stages} of {most} Stages, its impact {wide:.2f}x as wide "
+            f"({base / 10:.1f} m + {each / 10:.1f} m a Stage): more of a pack or of the boss's adds in it, nothing on a lone boss")
+    if name == "Arohongui's Bloodmoon":
+        bleed = live_stats.value(stat_set, BLOODMOON_BLEED, 10.0)
+        freeze = live_stats.value(stat_set, BLOODMOON_FREEZE, 50.0)
+        mods.append(models.raw_mod("BleedChance", "BASE", bleed * stages, name, tag=STAGE_ENTRY))
+        if stages >= most:
+            mods.append(models.raw_mod("EnemyFreezeBuildup", "INC", freeze, name, tag=STAGE_ENTRY))
+        text += (f". {bleed * stages:g}% chance to Bleed. Freeze Buildup {freeze:g}% higher only at all {most} Stages; row: the "
+                 f"text's \"per Stage\", {freeze * stages:g}% here")
+    return mods, text, stages
+
+
+def crushing_top(top: int, added: float) -> int:
+    """Crushing Earth's maximum Stages with the build's `added` extra Projectiles."""
+    from builder.search import live_stats
+
+    each = live_stats.value("CrushingEarthPlayer", "crushing_earth_max_stages_per_additional_projectile", 1.0)
+    return top + int(max(added, 0.0) * each + 1e-9)
+
+
+def crushing_stage_mods(name: str, stages: int) -> tuple[list[dict], str]:
+    """(mods, text): Crushing Earth's area and Stun Buildup at the `stages` it is released at."""
+    from builder.search import live_stats, models
+
+    if stages <= 0:
+        return [], "no Stage, so no larger area or Stun Buildup"
+    area = stages * live_stats.value("CrushingEarthPlayer", "crushing_earth_area_of_effect_+%_final_per_stage", 15.0)
+    stun = stages * live_stats.value("CrushingEarthPlayer", "crushing_earth_stun_buildup_+%_final_per_stage", 20.0)
+    return ([models.raw_mod("AreaOfEffect", "MORE", area, name, tag=STAGE_ENTRY),
+             models.raw_mod("EnemyHeavyStunBuildup", "MORE", stun, name, tag=STAGE_ENTRY)],
+            f"{area:g}% more area and {stun:g}% more Stun Buildup a hit")
+
+
+# --- U71: Volt's Chains ----------------------------------------------------------------------------------------------------------
+#
+# SupportVoltPlayer (27643583): "Supported Skills Chain 1 time per 40 Voltaic Charge consumed" (support_static_charge_X_chains_per_
+# 40_charge 1), 4 Charge a metre, 40 at most: a use Chains once after 10 m. models.volt_model counts the extra Lightning; this
+# stat had no reader (checked: git grep static_charge over builder, engine and ledger: volt_model's own three stats).
+#
+# When a use holds 40: every use, where the build's moves in the fight fill it (volt_model's Charge a use); on a map also a pack's
+# first use, where the walk to it does. The clear score's walk is a mean of about 7 m (LOW), so most builds read 0; the row
+# gives the first use with a full 10 m. On a lone boss a Chain finds nobody; with adds it reaches one of them, not the boss.
+VOLT_CHAIN_STAT = "support_static_charge_X_chains_per_40_charge"
+VOLT_CHAIN_KEY = "volt_chain"  # (volt_model's note: (Charge a use, Charge a metre, the most, Chains for each 40))
+VOLT_CHAIN_ENTRY = "model-missing10-volt-chains"
+VOLT_CHAIN_LABEL = "Volt: Chains once for each 40 Voltaic Charge a use spends*"
+
+
+def volt_chains(charge: float, metre: float, most: float, each: float, walk: float = 0.0, uses: float = 0.0
+                ) -> tuple[float, float]:
+    """(Chains a use on average, the same with a full Charge at each pack's first use): `charge` a use in the fight, `walk` metres
+    to the next pack, `uses` a pack takes (0: no map)."""
+    steady = int(min(charge, most) / 40 + 1e-9) * each
+    full = int(most / 40 + 1e-9) * each
+    if uses <= 0:
+        return steady, steady
+    first = max(int(min(metre * max(walk, 0.0), most) / 40 + 1e-9) * each, steady)
+    share = min(1 / max(uses, 1.0), 1.0)
+    return steady + (first - steady) * share, steady + (full - steady) * share
+
+
+def volt_on_packs(build: Any, notes: list[dict], forbidden=frozenset()) -> tuple[float, list[dict]]:
+    """(Chains a projectile to add to the clear score, notes); takes volt_model's key off its note."""
+    from builder.search import missing6, objective, packs
+    from builder.search.models import number
+
+    seen = next((n.pop(VOLT_CHAIN_KEY) for n in notes if isinstance(n, dict) and VOLT_CHAIN_KEY in n), None)
+    if not seen or VOLT_CHAIN_ENTRY in forbidden or not missing6.clears(build):
+        return 0.0, []
+    charge, metre, most, each = seen
+    kills = packs.kill_stats(build)
+    stats = build.call("stats", fields=["Speed", objective.USE_SHARE])
+    speed = (number(stats.get("Speed")) or 1.0) * objective.use_share(stats)
+    from builder.search import usage
+
+    walk = number(kills.get("_map_walk")) or objective.TRAVEL_SECONDS * usage.BASE_RUN  # (the clear score's own walk)
+    uses = max(number(kills.get("_map_fight")) * speed, 1.0)
+    got, full = volt_chains(charge, metre, most, each, walk, uses)
+    return got, [{"label": VOLT_CHAIN_LABEL, "value": f"{got:.2f} Chains a use on packs", "confidence": "LOW",
+                  "entry": VOLT_CHAIN_ENTRY,
+                  "basis": (f"{charge:.0f} Charge a use in the fight, {min(metre * walk, most):.0f} from the {walk:.1f} m to the next "
+                            f"pack; a Chain needs 40 in one use. Row: each pack's first shot with a full {most:g}: {full:.2f}. "
+                            "0 on a lone boss"),
+                  "play": f"Walk or roll {40 / metre:.0f} m before the first shot at a pack: it Chains to one more monster"}]
+
+
+# --- U73: Blade Plunge's charged explosions --------------------------------------------------------------------------------------
+#
+# BladePlungePlayer (27643583; the text in blade_plunge_statset_1): "Charged Blade explosions Convert 60% of Physical damage to
+# Lightning damage and fire lightning bolts at nearby enemies" (plunging_blade_physical_damage_%_to_convert_to_lightning_when_blade_
+# is_charged 60; the "Lightning Bolts" set, 100% converted, blade_pillar_number_of_beams_to_create 5).
+#
+# Before: builder/preview/plunge.py named the bolts and counted neither (an UNDERCOUNT), and the search could pick the bolts' set as
+# the skill's own damage, a bolt at every plunge with every Blade charged and no plunge hit (an OVERCOUNT, mechr1.charged_set_note's
+# own LOW). Now that set is never the choice, and the bolts are added to the plunge.
+#
+# The conversion's worth is PoB's own: its two sets are the same attack, one all Physical and one all Lightning, so their damage over
+# their multipliers says what 100% is worth on this build, up or down; 60% is that share of it. A Blade is charged when a beam of
+# the build's other skills has reached it since it was made (mechr1.blade_beam_rate); no beam maker: 0.
+# A lone boss takes one bolt an explosion (the lower reading: "at nearby enemies", 5 at most); all five are a row.
+PLUNGE_BOLTS = (0.22, 0.24, 0.27, 0.29, 0.32, 0.34, 0.37, 0.39, 0.41, 0.43, 0.46, 0.49, 0.52, 0.55, 0.58, 0.62, 0.66, 0.7, 0.75, 0.8,
+                0.85, 0.91, 0.97, 1.03, 1.1, 1.17, 1.25, 1.33, 1.42, 1.52, 1.62, 1.73, 1.84, 1.97, 2.1, 2.24, 2.39, 2.54, 2.71, 2.89)
+
+
+def charged_share(charges: float, seconds: float, taken: float = 0.0) -> float:
+    """Of Blades made evenly over `seconds`, those charged at the end: a beam reached them, at `charges` a Blade a second (evenly
+    spread), and nothing took the charge since (`taken` a second: slash_beams)."""
+    both = max(charges, 0.0) + max(taken, 0.0)
+    x = both * max(seconds, 0.0)
+    return max(charges, 0.0) / both * (1 - (1 - math.exp(-x)) / x) if x > 1e-9 else 0.0
+
+
+def charged_plunge(sets: dict[str, float], level: int | None, share: float, dps: float, booms: float) -> tuple[float, str]:
+    """(added DPS, how) of `share` of the explosions charged: `dps` theirs uncharged, `booms` on the boss a second; `sets` = PoB's
+    average damage of the "Explosion" and "Lightning Bolts" sets."""
+    from builder.preview import plunge
+    from builder.search import live_stats
+
+    i = min(max(int(level or 20), 1), len(PLUNGE_BOLTS)) - 1
+    plain, bolt = max(sets.get("Explosion", 0.0), 0.0), max(sets.get("Lightning Bolts", 0.0), 0.0)
+    if share <= 0 or plain <= 0:
+        return 0.0, ""
+    pct = live_stats.value("BladePlungeFinalExplosionPlayer", "plunging_blade_physical_damage_%_to_convert_to_lightning_when_blade_is_"
+                           "charged", 60.0) / 100
+    whole = (bolt / PLUNGE_BOLTS[i]) / (plain / plunge.EXPLOSION_MULT[i])
+    turned, bolts = share * dps * pct * (whole - 1), share * booms * bolt
+    return turned + bolts, (f"{share:.0%} of them charged by the build's beams: {pct:.0%} of their Physical damage as Lightning is "
+                            f"worth x{1 + pct * (whole - 1):.3f} here ({turned:+,.0f} DPS), and one bolt each on the boss "
+                            f"({bolts:,.0f} DPS; row: all 5 bolts, {5 * bolts:,.0f})")
+
+
+# --- U57: Charged Slash and the Blades' charge -----------------------------------------------------------------------------------
+#
+# ChargedSlashPlayer (27643583): "Charges Buried Blades on Hit"; its Readied Spin carries lightning_assault_consume_charged_from_
+# buried_blade_if_have_been_charged_for_duration_ms 1000. No text says what the spin gets for a charge (checked: the export's
+# StatDescriptions hold neither the id nor a line for it; poe2db's Charged_Slash page shows the bare id, 25 Dec 2026): not counted.
+#
+# Before: a side Charged Slash charged no Blade at all, since PoB gives its slash no Chain (an UNDERCOUNT). Now its plain slashes
+# charge every Blade they hit (the Blades stand at the boss it strikes: LOW), and its Readied Spins take the charge off instead: the
+# lower reading twice, as the spin may charge them again and leaves a charge younger than 1 s alone.
+CHARGED_SLASH = "Charged Slash"
+
+
+def slash_beams(beams: list[tuple], readied: Any, blades: float) -> tuple[list[tuple], float]:
+    """(`beams` with Charged Slash's plain slashes reaching all `blades`, the times a second its Readied Spins take a Blade's
+    charge); `readied(uses)` = the share of its uses made from Ready Stance."""
+    out, taken = [], 0.0
+    for name, uses, reach, why in beams:
+        if name == CHARGED_SLASH and uses > 0:
+            r = min(max(float(readied(uses)), 0.0), 1.0)
+            taken += uses * r
+            reach, why = blades, f"{why}; its slash charges each Blade it hits" + (
+                f"; {r:.0%} of its uses are Readied Spins, which take the charge" if r > 0 else "")
+            uses *= 1 - r
+        out.append((name, uses, reach, why))
+    return out, taken
+
+
+def charged_time(life: float, charge: float, charges: float, taken: float) -> float:
+    """mechr1.blade_charged_time where something also takes the charge `taken` times a second."""
+    from builder.search import mechr1
+
+    both = max(charges, 0.0) + max(taken, 0.0)
+    return max(charges, 0.0) / both * mechr1.blade_charged_time(life, charge, both) if both > 0 else 0.0
+
+
+# --- U65: Soul Extraction slows what it channels at --------------------------------------------------------------------------------
+#
+# SoulExtractionPlayer (27643583): blight_movement_speed_+%_final_per_sec -5, ..._cap -30. No description line shows it, in the export
+# or on poe2db (its Soul_Extraction page lists the bare ids, 25 Dec 2026), so that it is the target's speed is read from the name:
+# yours has its own stat there, movement_speed_+%_final_while_performing_action (LOW). Entered as the other movement Slows on the
+# boss are (models.MOVE_SLOWS), at its mean over a hold: 5% more each second, 30% from the sixth.
+SOUL_SLOW, SOUL_SLOW_MOST = 5.0, 30.0
+
+
+def soul_slow(held: float) -> float:
+    """The mean Slow (%) of a Soul Extraction channel held `held` seconds."""
+    full = SOUL_SLOW_MOST / SOUL_SLOW
+    if held <= 0:
+        return 0.0
+    return SOUL_SLOW * held / 2 if held <= full else SOUL_SLOW_MOST * (1 - full / (2 * held))

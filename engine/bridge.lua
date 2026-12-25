@@ -15500,6 +15500,14 @@ function bridge.activeSkills(args)
 				return activeSkill.skillModList:More(activeSkill.skillCfg, "ProjectileCount")
 			end)
 			skills[#skills].projectileMore = okP and projMore and projMore ~= 1 and jsonNumber(projMore) or nil
+			-- (MISSING10, U75 / U78) its BASE projectiles past PoB's one (CalcOffence 1451's sum), whatever keeps its count
+			-- at 1: the skills whose extra Projectiles become Stages (missing10.grown_shard, crushing_top)
+			local okB, projBase = pcall(function()
+				local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
+				return list:Sum("BASE", cfg, "ProjectileCount") + list:Sum("BASE", cfg, "TwoAdditionalProjectilesChance") / 50
+					+ list:Sum("BASE", cfg, "SurpassingProjectileChance") / 100
+			end)
+			skills[#skills].projectilesAdded = okB and projBase and projBase > 1 and jsonNumber(projBase - 1) or nil
 		end
 		-- (GEM15) "Modifiers to cast speed also affect this skill's cost" (cast_speed_modifiers_apply_to_over_time_cost,
 		-- PoB "Display Only": Bonestorm, Flameblast, Volcano): the skill's raw per-minute costs from its level data (never

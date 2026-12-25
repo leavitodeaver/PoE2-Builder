@@ -64,3 +64,70 @@
     fire at the boss. Left out: the slower boss, the darts' Poison, and the darts that hit adds and packs.
   sources: ["builder/search/missing10.py (dart_maim)", "ReleaseDartsPlayer and its quality, 27643583", "KeywordPopups Maim, 27643583"]
   status: proposed
+- id: model-missing10-stages-from-projectiles
+  title: "Shard of Winter and Crushing Earth: extra Projectiles are Stages, and each Stage's area counts"
+  kind: model
+  model: grown_shard
+  match: '^$'
+  stats: ["winter_fusillade_radius_+_per_stage", "winter_fusillade_maximum_number_of_stages", "arohongui_blood_moon_bleed_chance_%_per_stage", "crushing_earth_max_stages_per_additional_projectile", "crushing_earth_area_of_effect_+%_final_per_stage", "crushing_earth_stun_buildup_+%_final_per_stage"]
+  skill: [Shard of Winter, Arohongui's Bloodmoon, Crushing Earth]
+  confidence: MEDIUM
+  notes: >-
+    MISSING10 (MISSING_LIST U78 and U75). The Shard grows 0.1 m a recast that fits its hover (Arohongui's 0.2 m and 10% chance to
+    Bleed); PoB's extra projectiles for it, an OVERCOUNT on packs, are Stages. Crushing Earth: one more Stage for each extra
+    Projectile, 15% more area and 20% more Stun Buildup a Stage. Arohongui's Freeze Buildup counts at its last Stage only.
+  sources: ["builder/search/missing10.py (grown_shard, crushing_top)", "ShardOfWinterPlayer, ArohonguiBloodMoonPlayer, CrushingEarthPlayer, 27643583"]
+  status: proposed
+- id: model-missing10-volt-chains
+  title: "Volt Chains once for each 40 Voltaic Charge a use spends"
+  kind: model
+  model: volt_on_packs
+  match: '^$'
+  stats: ["support_static_charge_X_chains_per_40_charge"]
+  skill: [Volt]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U71, an UNDERCOUNT). 40 Charge is 10 m of moving in one use: counted on packs where the build's own
+    moves, or the walk to a pack, fill it. The clear score's walk is about 7 m, so most builds read 0; a full one is a row.
+  sources: ["builder/search/missing10.py (volt_on_packs)", "SupportVoltPlayer, 27643583"]
+  status: proposed
+- id: model-missing10-charged-plunge
+  title: "Blade Plunge's charged Blades: 60% of the explosion as Lightning, and a lightning bolt each"
+  kind: model
+  model: charged_plunge
+  match: '^$'
+  stats: ["plunging_blade_physical_damage_%_to_convert_to_lightning_when_blade_is_charged"]
+  skill: [Blade Plunge]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U73). For the Blades the build's other skills' beams reach before the release. The conversion is worth
+    what PoB's two sets say, up or down. The bolts' set is no longer a choice for the skill's own damage (an OVERCOUNT: it scored a
+    bolt at every plunge and no plunge). A lone boss takes one bolt an explosion; all five are a row.
+  sources: ["builder/search/missing10.py (charged_plunge)", "BladePlungePlayer, BladePlungeFinalExplosionPlayer, 27643583", "blade_plunge_statset_1's text"]
+  status: proposed
+- id: model-missing10-charged-slash-blades
+  title: "Charged Slash charges the Buried Blades it hits; its Readied Spin takes the charge"
+  kind: model
+  model: slash_beams
+  match: '^$'
+  stats: ["lightning_assault_consume_charged_from_buried_blade_if_have_been_charged_for_duration_ms"]
+  skill: [Charged Slash]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U57). Beside a Buried Blade or Blade Plunge main: its slashes charge the Blades (an UNDERCOUNT: 0, as PoB
+    gives the slash no Chain), its uses from Ready Stance take the charge. What the spin gets for a charge is in no text: not counted.
+  sources: ["builder/search/missing10.py (slash_beams)", "ChargedSlashPlayer, 27643583", "poe2db Charged_Slash, 25 Dec 2026"]
+  status: proposed
+- id: model-missing10-soul-extraction-slow
+  title: "Soul Extraction slows the boss's movement, 5% more each second up to 30%"
+  kind: model
+  model: soul_slow
+  match: '^$'
+  stats: ["blight_movement_speed_+%_final_per_sec", "blight_movement_speed_+%_final_cap"]
+  skill: [Soul Extraction]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U65, an UNDERCOUNT). As the main skill, at its mean over the seconds between the fight's moves, halved on a
+    Unique: the boss counts as Slowed. Movement only, so his hits come as often. The target is read from the stat's name.
+  sources: ["builder/search/missing10.py (soul_slow)", "SoulExtractionPlayer, 27643583", "poe2db Soul_Extraction, 25 Dec 2026"]
+  status: proposed

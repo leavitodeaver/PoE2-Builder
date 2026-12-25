@@ -147,3 +147,164 @@ def test_the_darts_maim_the_boss_for_four_seconds_each():
     assert missing10.dart_maim(0.0) == (None, [])
     (up, _), mods = missing10.dart_maim(1.0, 20.0)
     assert up == 1 and mods[0]["value"] == pytest.approx(-3) and mods[0]["enemy"]  # (15% reduced Evasion x 1.2 = 18%)
+
+
+# --- U78, U75: extra Projectiles that become Stages ---
+
+
+def by_name(mods):
+    return {m["name"]: m["value"] for m in mods}
+
+
+def test_a_recast_shard_is_wider_and_its_projectiles_are_stages():
+    mods, how, stages = missing10.grown_shard("Shard of Winter", 2.5, 1.3, 0)
+    assert stages == 3 and by_name(mods) == {"AreaOfEffect": pytest.approx(100 * (1.25 ** 2 - 1))}  # (1.2 m -> 1.5 m)
+    assert "3 of 10 Stages" in how
+    mods, how, stages = missing10.grown_shard("Shard of Winter", 10.0, 1.3, 2)
+    assert stages == 12 and "12 of 12 Stages" in how and by_name(mods)["NoAdditionalProjectiles"] == 1
+    assert missing10.grown_shard("Shard of Winter", 0.5, 1.3, 0)[0] == [] and missing10.grown_shard("Spark", 5, 5, 5) == ([], "", 0)
+
+
+def test_the_bloodmoon_bleeds_by_its_stages_and_freezes_at_its_last():
+    mods, how, _ = missing10.grown_shard("Arohongui's Bloodmoon", 2.5, 1.3, 0)
+    assert by_name(mods)["BleedChance"] == 30 and "EnemyFreezeBuildup" not in by_name(mods)
+    assert by_name(mods)["AreaOfEffect"] == pytest.approx(100 * (1.6 ** 2 - 1)) and "row: the text's" in how
+    assert by_name(missing10.grown_shard("Arohongui's Bloodmoon", 8.0, 1.3, 0)[0])["EnemyFreezeBuildup"] == 50
+
+
+def test_the_shards_model_carries_its_growth():
+    from builder.search import models
+
+    shard = models.Skill("Shard of Winter", 1, spell=True, level_stats={models.EMBER_CAP_STAT: 1}, projectiles_added=2.0)
+    stats = {"Speed": 2.5, "Duration": 1.3, "ProjectileCount": 1}
+    mods, notes = models.ember_fusillade_model(shard, stats)
+    assert {"AreaOfEffect", "NoAdditionalProjectiles"} <= set(by_name(mods)) and "3 of 12 Stages" in notes[0]["basis"]
+    assert models.Skill.of({"name": "Shard of Winter", "projectilesAdded": 2}).projectiles_added == 2
+
+
+def test_crushing_earth_holds_a_stage_more_for_each_projectile():
+    assert missing10.crushing_top(4, 0) == 4 and missing10.crushing_top(4, 2) == 6 and missing10.crushing_top(4, 0.5) == 4
+    mods, how = missing10.crushing_stage_mods("Crushing Earth", 4)
+    assert by_name(mods) == {"AreaOfEffect": 60, "EnemyHeavyStunBuildup": 80} and "60% more area" in how
+    assert missing10.crushing_stage_mods("Crushing Earth", 0)[0] == []
+
+
+def test_crushing_earths_model_reads_the_builds_projectiles(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder import rules10
+    from builder.search import r10_gemr1
+
+    monkeypatch.setattr(rules10, "on", lambda: True)
+
+    def build(added):
+        rows = [{"name": "Crushing Earth", "group": 1, "levelStats": {}, "projectilesAdded": added}]
+        return SimpleNamespace(call=lambda what, **kw: {"skills": rows} if what == "activeSkills" else {"Time": 0.3})
+
+    main = SimpleNamespace(name="Crushing Earth", triggered=False, group=1)
+    (four, note), (six, more) = (r10_gemr1.crushing_earth_for(SimpleNamespace(build=build(n)), main) for n in (None, 2))
+    assert by_name(four)["Damage"] == pytest.approx(320)
+    assert by_name(six)["Damage"] == pytest.approx(400)  # (5 of 6 Stages: the last one's 0.337 s wait costs more)
+    assert "+ 2 for the build's extra Projectiles" in more[0]["basis"] and "extra Projectiles" not in note[0]["basis"]
+
+
+# --- U71: Volt's Chains ---
+
+
+def test_volt_chains_when_one_use_holds_forty():
+    assert missing10.volt_chains(40, 4, 40, 1) == (1, 1) and missing10.volt_chains(39, 4, 40, 1) == (0, 0)
+    assert missing10.volt_chains(12, 4, 40, 1, walk=7.4, uses=4) == (0, pytest.approx(0.25))  # (29.6 Charge: the row only)
+    assert missing10.volt_chains(12, 4, 40, 1, walk=10, uses=4) == (pytest.approx(0.25), pytest.approx(0.25))
+    assert missing10.volt_chains(40, 4, 40, 1, walk=7.4, uses=4) == (1, 1)
+
+
+def test_volts_note_hands_its_charge_over_and_only_packs_read_it(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import missing6, models, packs
+
+    arrow = models.Skill("Lightning Arrow", 1, attack=True, support_stats={
+        models.VOLT_PER_METRE_STAT: 4, models.VOLT_MAX_STAT: 40, models.VOLT_GAIN_STAT: 10, models.VOLT_CHAIN_STAT: 1})
+    _, notes = models.volt_model([arrow], {"Speed": 0.1}, arrow)
+    charge = notes[0][missing10.VOLT_CHAIN_KEY]
+    assert charge[1:] == (4, 40, 1) and 0 < charge[0] <= 40
+    build = SimpleNamespace(call=lambda *a, **k: {"Speed": 2.0})
+    monkeypatch.setattr(missing6, "clears", lambda b: False)
+    assert missing10.volt_on_packs(build, [{missing10.VOLT_CHAIN_KEY: (40, 4, 40, 1)}]) == (0.0, [])
+    monkeypatch.setattr(missing6, "clears", lambda b: True)
+    monkeypatch.setattr(packs, "kill_stats", lambda b: {"_map_walk": 12.0, "_map_fight": 2.0})
+    held = [{"label": "Volt", missing10.VOLT_CHAIN_KEY: (10, 4, 40, 1)}]
+    got, said = missing10.volt_on_packs(build, held)
+    assert got == pytest.approx(0.25) and held == [{"label": "Volt"}] and "0.25 Chains" in said[0]["value"]
+
+
+# --- U73: Blade Plunge's charged explosions ---
+
+
+def test_a_blade_is_charged_when_a_beam_came_since_it_was_made():
+    assert missing10.charged_share(0, 2) == 0 and missing10.charged_share(1, 0) == 0
+    assert missing10.charged_share(1.0, 2.0) == pytest.approx(1 - (1 - math.exp(-2)) / 2)
+    assert missing10.charged_share(1000, 2) == pytest.approx(1, abs=1e-3)
+
+
+def test_a_charged_explosion_is_part_lightning_and_fires_a_bolt():
+    same = {"Explosion": 1200.0, "Lightning Bolts": 800.0}  # (gem level 20: 1.2 and 0.8, so Lightning is worth the same here)
+    added, how = missing10.charged_plunge(same, 20, 0.5, 6000.0, 4.0)
+    assert added == pytest.approx(0.5 * 4 * 800) and "x1.000 here" in how and "row: all 5 bolts" in how
+    better, _ = missing10.charged_plunge({**same, "Lightning Bolts": 1600.0}, 20, 0.5, 6000.0, 4.0)
+    assert better == pytest.approx(0.5 * 6000 * 0.6 + 0.5 * 4 * 1600)
+    worse, _ = missing10.charged_plunge({**same, "Lightning Bolts": 80.0}, 20, 1.0, 6000.0, 1.0)
+    assert worse == pytest.approx(-6000 * 0.6 * 0.9 + 80)  # (a Physical build: the charge costs it damage)
+    assert missing10.charged_plunge(same, 20, 0.0, 6000.0, 4.0) == (0.0, "") and missing10.charged_plunge({}, 20, 1, 1, 1)[0] == 0
+
+
+def test_the_plunge_adds_its_charged_blades_only_with_beams():
+    from types import SimpleNamespace
+
+    from builder.preview import plunge
+
+    class Build(SimpleNamespace):
+        def call(self, *a, **k):
+            return {"skills": [], "groups": []}
+
+    main, stats = SimpleNamespace(name="Blade Plunge", gem_level=20), {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0}
+    sets = {"Explosion": 1200.0, "Lightning Bolts": 800.0}
+    bare = plunge.plunge_model(None, main, stats)[2]
+    fired = plunge.plunge_model(Build(plunge_beams=([("Arc", 2.0, 5, "pressed")], sets, 0.0)), main, stats)
+    idle = plunge.plunge_model(Build(plunge_beams=([("Arc", 0.0, 5, "not used")], sets, 0.0)), main, stats)
+    assert fired[2] > bare == pytest.approx(idle[2]) and "charged by the build's beams" in fired[1][0]["basis"]
+
+
+# --- U57: Charged Slash and the Blades' charge ---
+
+
+def test_a_slash_charges_the_blades_and_a_readied_spin_takes_the_charge():
+    from builder.search import mechr1
+
+    beams = [("Arc", 1.0, 3, "pressed"), ("Charged Slash", 2.0, 0, "pressed")]
+    out, taken = missing10.slash_beams(beams, lambda uses: 0.0, 10)
+    assert out[0] == beams[0] and out[1][:3] == ("Charged Slash", 2.0, 10) and taken == 0
+    out, taken = missing10.slash_beams(beams, lambda uses: 0.25, 10)
+    assert out[1][1] == pytest.approx(1.5) and taken == pytest.approx(0.5) and "take the charge" in out[1][3]
+    assert mechr1.blade_beam_rate(out, 4)[0] == pytest.approx(1.0 * 3 / 4 + 1.5)
+
+
+def test_the_charge_lasts_less_where_something_takes_it():
+    from builder.search import mechr1
+
+    plain = missing10.charged_time(8, 4, 0.5, 0)
+    assert plain == pytest.approx(mechr1.blade_charged_time(8, 4, 0.5)) and missing10.charged_time(8, 4, 0, 1) == 0
+    assert 0 < missing10.charged_time(8, 4, 0.5, 0.5) < plain and missing10.charged_time(8, 4, 0, 0) == 0
+    assert missing10.charged_share(1, 2, 1) < missing10.charged_share(1, 2)
+
+
+# --- U65: Soul Extraction's Slow ---
+
+
+def test_soul_extraction_slows_more_the_longer_it_is_held():
+    from builder.search import models
+
+    assert [missing10.soul_slow(s) for s in (0, 2, 6, 12)] == [0, 5, 15, 22.5]
+    mods, notes = models.move_slow_mods("Soul Extraction", held=2.0)
+    assert mods[0]["value"] == -2.5 and mods[0]["enemy"] and "2.0 s between the fight's moves" in notes[0]["basis"]
+    assert models.move_slow_mods("Vine Arrow")[0][0]["value"] == -20
