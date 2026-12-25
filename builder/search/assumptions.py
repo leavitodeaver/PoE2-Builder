@@ -47,6 +47,7 @@ from builder.search import press_charge  # (MECHR59: who charges a pressed skill
 from builder.search import follow_ups  # (MECHR64: a skill's second part PoB counts nonstop)
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
 from builder.search import missing7  # (MISSING7: what INVENTORY1 showed counted too high, or not at all)
+from builder.search import missing9  # (MISSING9: rows of MISSING_LIST.md nothing read)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
 from builder.search import r10_gem13  # (R10 GEM13: the 1.0 gem models of GEM13)
@@ -17687,6 +17688,19 @@ class Assumptions:
                 [[g.get("name") for g in grp.get("gems") or [] if g.get("enabled", True)] for grp in build.groups() or []
                  if grp.get("enabled") is not False], getattr(build, "chilled_ground_up", None) or (0.0, ""))
             hand_mods, hand_notes = hand_mods + ms1_rm, hand_notes + ms1_rn
+        ms9_gems = {g.get("name") for grp in build.groups() or [] if grp.get("enabled") is not False
+                    for g in grp.get("gems") or [] if g.get("enabled", True)} if rules10.on() else set()
+        if missing9.HEART_OF_ICE in ms9_gems and missing9.HEART_OF_ICE_ENTRY not in forbidden:  # (MISSING9 U60: Freeze Threshold)
+            ms9_ice = next((s["levelStats"] for s in build.call("activeSkills", levelStats=[missing9.HEART_OF_ICE])["skills"]
+                            if s.get("name") == missing9.HEART_OF_ICE and s.get("levelStats") and not s.get("disabled")), None)
+            ms9_mods, ms9_notes = missing9.heart_of_ice_freeze(ms9_ice, conditions_mod.boss_in_presence(build, None),
+                                                               any(s.summon for s in found))
+            hand_mods, hand_notes = hand_mods + ms9_mods, hand_notes + ms9_notes
+        if missing9.REPRIEVE in ms9_gems and missing9.REPRIEVE_ENTRY not in forbidden:  # (MISSING9 U61: the boss slowed)
+            ms9_mods, ms9_notes = missing9.reprieve(
+                missing9.supported_uses(build, missing9.REPRIEVE, main, models.number(models.at_paid(build, stats).get("Speed"))),
+                missing9.boss_metres(build), [e["text"] for e in source_lines])
+            hand_mods, hand_notes = hand_mods + ms9_mods, hand_notes + ms9_notes
         ms1_names = {g.get("name") for grp in build.groups() or [] if grp.get("enabled") is not False
                      for g in grp.get("gems") or [] if g.get("enabled", True)} & set(missing1.ITEM_SKILLS)
         if ms1_names and rules10.on():  # (MISSING1 U2, U3, U9: Transience, Oaksworn Flame, Warmth at their own levels)

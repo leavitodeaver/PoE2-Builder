@@ -188,3 +188,55 @@ def test_the_shopping_list_shows_it_beside_the_total(lineage):
 def test_the_page_draws_both():
     js = APP_JS.read_text(encoding="utf-8")
     assert 'i.field === "budget.required"' in js and "shopping.on_top.total" in js and "item.on_top != null" in js
+
+
+# --- U60 Heart of Ice, U61 Reprieve ---
+
+INSIDE = {"_boss_in_presence": True, "_boss_presence_how": "the boss at 2 m"}
+
+
+def test_heart_of_ice_lowers_the_freeze_threshold_of_enemies_in_your_presence():
+    own = {missing9.HEART_OF_ICE_STAT: -20}
+    mods, note = missing9.heart_of_ice_freeze(own, INSIDE)
+    assert [(m["name"], m["type"], round(m["value"], 6)) for m in mods] == [("EnemyFreezeBuildup", "MORE", 25.0)]
+    assert note[0]["value"] == "25% more Freeze Buildup"
+    assert len(missing9.heart_of_ice_freeze(own, INSIDE, minions=True)[0]) == 2  # (the enemy's threshold: your minions' hits too)
+    mods, note = missing9.heart_of_ice_freeze(own, {"_boss_in_presence": False})
+    assert mods == [] and note[0]["value"].startswith("0 (it would be 25%")
+    assert missing9.heart_of_ice_freeze(None, INSIDE) == ([], []) and missing9.heart_of_ice_freeze({}, INSIDE) == ([], [])
+
+
+@pytest.mark.parametrize("rate, every", [(2.0, 10.0), (0.3, 10.0), (0.15, 13.3333), (0.05, 20.0)])
+def test_reprieve_waits_for_its_cooldown_and_the_next_use(rate, every):
+    mods, note = missing9.reprieve([("Spark", rate, "the main skill")], 2.0)
+    assert mods[0]["value"] == pytest.approx(-40.0 / every, rel=1e-4) and mods[0]["enemy"] and mods[0]["name"] == "ActionSpeed"
+    assert f"every {every:.1f} s" in note[0]["basis"]
+
+
+def test_reprieve_is_nothing_without_a_use_or_out_of_reach():
+    assert missing9.reprieve([], 2.0) == ([], [])
+    mods, note = missing9.reprieve([("Spark", 0.0, "no use rate read")], 2.0)
+    assert mods == [] and "never" in note[0]["basis"]
+    mods, note = missing9.reprieve([("Spark", 2.0, "the main skill")], 6.0)
+    assert mods == [] and "out of its reach" in note[0]["basis"]
+
+
+def test_reprieves_supported_skills_are_read_at_their_own_uses():
+    groups = [{"index": 1, "gems": [{"name": "Spark"}, {"name": "Reprieve", "support": True}]},
+              {"index": 2, "gems": [{"name": "Orb of Storms"}, {"name": "Reprieve", "support": True}]},
+              {"index": 3, "gems": [{"name": "Comet"}, {"name": "Reprieve", "support": True, "enabled": False}]},
+              {"index": 4, "enabled": False, "gems": [{"name": "Frost Bomb"}, {"name": "Reprieve", "support": True}]}]
+    asked = []
+
+    def call(name, **args):
+        asked.append((name, args.get("indices")))
+        return {"rates": []}
+
+    build = SimpleNamespace(groups=lambda: groups, call=call)
+    found = missing9.supported_uses(build, missing9.REPRIEVE, SimpleNamespace(name="Spark", group=1), 2.5)
+    assert found == [("Spark", 2.5, "the main skill"), ("Orb of Storms", 0.0, "no use rate read")] and asked == [("useRates", [2])]
+
+
+def test_both_gems_are_in_the_game_data():
+    names = {g["name"]: g for g in game_data().gems}
+    assert names["Reprieve"]["support"] and missing9.HEART_OF_ICE in names
