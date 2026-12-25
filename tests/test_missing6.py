@@ -2020,6 +2020,11 @@ def test_a_monster_that_dies_at_once_passes_nothing_on(monkeypatch):
     chains, notes = m6.on_packs(mapping(monkeypatch, fast, sets=[], groups=[_wildfire(m6.WILDFIRE)]),
                                 SimpleNamespace(name="Spear Throw", group=1, attack=True), [], set())
     assert chains == 0 and notes[0]["value"] == "no faster" and "dies before" in notes[0]["basis"]
+    # (real PoB, 25 Dec, a bare Fireball: 0.1% a hit, 42 DPS; "dies before its Ignite can pass on" was the wrong reason)
+    seldom = {**IGNITER, "IgniteStackPotential": 0.01, "IgniteChancePerHit": 0.1}
+    chains, notes = m6.on_packs(mapping(monkeypatch, seldom, sets=[], groups=[_wildfire(m6.WILDFIRE)]),
+                                SimpleNamespace(name="Spear Throw", group=1, attack=True), [], set())
+    assert chains == 0 and "too seldom, and what you hit dies in 3 hits" in notes[0]["basis"]
 
 
 def test_from_an_add_to_the_boss_only_while_it_doesnt_burn(monkeypatch):

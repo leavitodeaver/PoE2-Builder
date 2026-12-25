@@ -694,6 +694,7 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
         without = fight(spread, boiled, opened)
         gives, who = seconds < without * (1 - 1e-6), " and ".join(dict.fromkeys(x[-1] for x in (*hops, *fans)))
         wide = max([h[0] for h in hops] + [f[0] for f in fans], default=0.0)
+        dies = max(math.ceil(objective.MONSTER_LIFE / damage * uses), 1)  # (hits an average monster takes)
         burnt = burn_reach(radius, max((h[0] for h in hops), default=0.0))
         ways = [f"to each monster that stays within {metres:g} m of a burning one for {stay:.2g} s, and on from there: at the clear "
                 f"score's spacing one Ignite burns {burn_reach(radius, metres):.1f} of {size:g} ({name})" for metres, stay, name in hops]
@@ -710,7 +711,9 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
                 "around you burn together, so more of them). A copy burns as hard as the first and ends with it; the ones you hit burn "
                 "already in PoB's number" + (f"; counted as {reached:.1f} of {size:g} monsters reached (was {targets:.1f})"
                                              if reached > targets + 0.05 else "")
-                + ("" if gives else f". No faster: what you hit dies before its Ignite can pass on ({damage:,.0f} DPS a monster)")),
+                + ("" if gives else ". No faster: " + (
+                    f"a hit starts an Ignite too seldom, and what you hit dies in {dies:.0f} hits" if (1 - light) ** dies > 0.5 else
+                    f"what you hit dies before its Ignite can pass on ({damage:,.0f} DPS a monster)"))),
             "play": ((f"Ignite a monster in the middle of the pack, then turn to one that doesn't burn yet: a pack takes {seconds:.2f} s, "
                       f"{without:.2f} s without {who}." + (" Let them come together first: at arm's length they all burn."
                                                            if burnt < size / 2 and wide < 3 else "")) if gives else
