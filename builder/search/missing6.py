@@ -1614,8 +1614,13 @@ def snared(build: Any, main: Any, texts: list[str], stats: dict, press: dict, fo
     up = 1 - math.exp(-rate * SNARE_SECONDS)
     # (asked for here: the stats a model is handed hold no CurrentShock, so a Shocked boss read as unshocked: an OVERCOUNT)
     shock = stats.get("CurrentShock") if "CurrentShock" in stats else build.call("stats", fields=["CurrentShock"]).get("CurrentShock")
-    more = SNARE_TAKEN * up / (1 + max(number(shock), 0.0) / 100)
-    mods = [models.raw_mod("Damage", "MORE", more, main.name, tag=SNARE_ENTRY, hit_only=True)] if more > 0 else []
+    more = SNARE_TAKEN * up / (1 + max(number(shock), 0.0) / 100)  # (for the note: PoB adds the two increases itself)
+    # (TRAIN193A, real PoB, an OVERCOUNT) on the ENEMY, as the text says: "Damage MORE" on the skill also raised its Bleed, Poison
+    # and Ignite, which PoB builds from the hit before the target's damage-taken modifiers (CalcOffence 4280, 5048), as the game does
+    # (KeywordPopups Premitigation, 27643583: "modifiers to Damage taken apply after their mitigation, so Pre-mitigation Damage also
+    # does not include the effects" of them)
+    mods = [models.raw_mod("DamageTaken", "INC", SNARE_TAKEN * up, tag=SNARE_ENTRY, enemy=True, hit_only=True,
+                           mod_flags=["Melee"])] if more > 0 else []
     return mods, [{
         "label": f"Snared by your traps: {main.name}'s Melee hits*", "value": f"{more:.1f}% more", "confidence": "LOW",
         "entry": SNARE_ENTRY,

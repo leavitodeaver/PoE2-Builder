@@ -12412,9 +12412,14 @@ local function installAssumptions()
 						-- CalcOffence 3881)
 						-- (MECH134: mod.enemyCondition, only under that condition of the enemy's own (e.g. the Armour Broken
 						-- box's ArmourFullyBroken); mod.hitOnly, ModFlag.Hit, only Hits, as PoB's own Fully Broken mod)
+						-- (TRAIN193A: mod.modFlags on an enemy's mod too, e.g. {"Melee"}: a Snare's "take 20% increased Melee Damage")
 						local inner = mod.enemyCondition and { type = "Condition", var = mod.enemyCondition } or nil
+						local flags = mod.hitOnly and ModFlag.Hit or 0
+						for _, name in ipairs(mod.modFlags or { }) do
+							flags = bit.bor(flags, ModFlag[name] or 0)
+						end
 						self.modList:NewMod("EnemyModifier", "LIST",
-							{ mod = modLib.createMod(mod.name, mod.type, mod.value, source, mod.hitOnly and ModFlag.Hit or 0, 0, inner) },
+							{ mod = modLib.createMod(mod.name, mod.type, mod.value, source, flags, 0, inner) },
 							source, unpack(tags))
 					elseif mod.minion then  -- (BEAST2: models.raw_mod's minion, a mod ON THE MINIONS, as PoB's own "Minions ..."
 						-- lines (ModParser's MinionModifier LIST); with a group tag, on that group's minion alone)

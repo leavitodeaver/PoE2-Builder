@@ -191,7 +191,8 @@ def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: s
     `enemy`: the mod goes ON THE ENEMY (the bridge carries it as an EnemyModifier, as PoB's config boxes put theirs in
     enemyModList), so the minions' hits read it too (MECH107: Critical Weakness's SelfCritChance). With `enemy`:
     `enemy_condition` applies it only under that condition of the ENEMY's (MECH134: "ArmourFullyBroken", the box's), and
-    `hit_only` only to Hits (PoB's ModFlag.Hit, as its own Fully Broken mod: not to damage over time)."""
+    `hit_only` only to Hits (PoB's ModFlag.Hit, as its own Fully Broken mod: not to damage over time); its `mod_flags` narrow
+    it further (TRAIN193A: ["Melee"], a Snare's "increased Melee Damage" taken)."""
     mod: dict = {"kind": "Raw", "name": name, "type": kind, "value": _round(value)}
     if enemy:
         mod["enemy"] = True

@@ -1217,7 +1217,11 @@ def test_a_snare_trap_beside_a_melee_main(monkeypatch):
                       ctx=SimpleNamespace(gems={"Fire Trap": {"skillTypes": ["ThrowsTrap"]}}))
     main = models.Skill("Boneshatter", group=1, attack=True, melee=True)
     mods, notes = m6.snared(build, main, [], {"CurrentShock": 25}, {})
-    assert mods[0]["value"] == pytest.approx(20 * (1 - math.exp(-1)) / 1.25, abs=1e-3)
+    # (TRAIN193A) on the enemy, for Melee Hits: PoB adds it to the Shock, and no Bleed or Ignite is built from it
+    assert mods[0]["value"] == pytest.approx(20 * (1 - math.exp(-1)), abs=1e-3)
+    assert (mods[0]["name"], mods[0]["type"], mods[0]["enemy"], mods[0]["hitOnly"], mods[0]["modFlags"]) == (
+        "DamageTaken", "INC", True, True, ["Melee"]) and "skill" not in mods[0]
+    assert notes[0]["value"] == f"{20 * (1 - math.exp(-1)) / 1.25:.1f}% more"
     real = PoBLike({"CurrentShock": 25.0}, groups=build.groups(), equipped=build.equipped, ctx=build.ctx)
     assert m6.snared(real, main, [], {"Speed": 1.0}, {})[0] == mods  # (a caller whose stats hold no Shock: it is asked for)
     assert m6.snared(build, models.Skill("Spark", group=1), [], {"CurrentShock": 0}, {}) == ([], [])
