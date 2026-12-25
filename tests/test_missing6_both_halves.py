@@ -25,19 +25,27 @@ class ToyBuild(Build):
     def __init__(self, ctx, objective):
         super().__init__(None, ctx, objective)
         self.gems: list[str] = []  # (what the XML holds)
+        self.stat_set = 1  # (the main skill's calculated set, in the XML too; 2: a wide one, better on a map)
         self.config: dict = {"questX": "None"}
         self.calls: list[str] = []
         self.log: list[tuple] = []
 
     # (the toy's own fields are the stand-in's PoB, not values a model carries)
-    OWN_FIELDS = Build.OWN_FIELDS | {"gems", "config", "calls", "log"}
+    OWN_FIELDS = Build.OWN_FIELDS | {"gems", "stat_set", "config", "calls", "log"}
+
+    def main_group(self):
+        return {"index": 1, "mainActiveSkill": 1, "skills": [{"name": "Spark", "part": None, "statSet": self.stat_set}]}
+
+    def set_group(self, index, mainActiveSkill, skillPart, statSet):
+        self.stat_set = statSet
+        self.refresh()
 
     def call(self, method, **kwargs):
         self.calls.append(method)
         if method == "exportXml":
-            return {"xml": json.dumps([self.gems, self.config])}
+            return {"xml": json.dumps([self.gems, self.config, self.stat_set])}
         if method == "loadXml":
-            self.gems, self.config = json.loads(kwargs["xml"])
+            self.gems, self.config, self.stat_set = json.loads(kwargs["xml"])
         elif method == "resetConfig":
             self.config = {**{k: v for k, v in self.config.items() if k.startswith("quest")}, **kwargs.get("boss", {})}
         elif method == "setConfig":
@@ -53,6 +61,8 @@ class ToyBuild(Build):
             boss, there, clears = GEMS[name]
             dps, clear = dps * (there if on_map else boss), clear * clears
         dps *= 2.0 if on_map else 1.0  # (a map monster's Armour and resistances are lower)
+        if self.stat_set == 2:
+            dps, clear = dps * 0.5, clear * 1.25
         dps *= 1.0 + float(self.config.get("conditionPressed") or 0)
         self.stats = {"dps": dps, "clear": clear if on_map else dps * 3.0, "short": float("Boss Seller" in self.gems)}
         self.score = self.objective.score(self.stats)
@@ -86,7 +96,8 @@ class ToySearch:
         self.tree = types.SimpleNamespace(candidates={"kept": 1}, round=0)
         self.press = {"Spark": 1.0}
         self.halves = None
-        self.weighs = 0
+        self.weighs = self.settles = self.resolves = 0
+        self.best_set = {BOSS: 1, MAP: 1}
         self.build.snapshot_state = (self._scoring_state, self._put_scoring_state)
         self.build.call("resetConfig", **inner.boss_config(self.ctx.request) or {"boss": {"enemyFireResist": 45}})
         self.build.boss_stats = inner.boss_stats(self.ctx.request)
@@ -98,7 +109,14 @@ class ToySearch:
     def _put_scoring_state(self, saved):
         self.press = copy.deepcopy(saved["play"])
 
-    def resolve(self):
+    def settle(self):
+        self.settles += 1
+        self.build.refresh()
+        return True
+
+    def resolve(self):  # (it chooses the calculated set again, as Gems.choose_active_skill)
+        self.resolves += 1
+        self.build.stat_set = self.best_set[self.build.enemy_side or BOSS]
         self.build.refresh()
         return False
 
@@ -252,6 +270,107 @@ def test_each_side_keeps_its_own_play_and_shares_the_builds_choices():
     assert search.tree.candidates == {} and search.tree.round == 3
 
 
+def test_each_side_keeps_its_own_calculated_set():
+    """The set PoB calculates sits in the XML the sides share: a reading that took the other side's would sell the map short."""
+    search, build, halves = begin()
+    search.best_set = {BOSS: 1, MAP: 2}
+    halves.start()
+    assert halves.now["dps"] == pytest.approx(1000.0) and halves.now["clear"] == pytest.approx(5000.0) and build.stat_set == 1
+    halves.measure()
+    assert halves.now["clear"] == pytest.approx(5000.0) and build.stat_set == 1
+    halves._go(MAP)
+    assert build.stat_set == 2
+    halves._go(BOSS)
+    assert build.stat_set == 1 and build.stats["dps"] == pytest.approx(1000.0)
+
+
+def test_a_known_side_is_read_with_one_settle():
+    search, build, halves = begin()
+    halves.start()
+    assert (search.settles, search.resolves, search.weighs) == (0, 1, 0)  # (first there: its calculated skill chosen)
+    halves.measure()
+    assert (search.settles, search.resolves, search.weighs) == (1, 1, 0)  # (the numbers stood still at once)
+    halves.delivered(build.snapshot(), 1000.0, 1.0)
+    assert search.weighs == 1  # (the finished build's own reading is the weighed one)
+
+
+def test_a_weighing_moves_its_own_sides_numbers_and_undoes_nothing():
+    search, build, halves = begin(MAP)
+    halves.before_pass()
+    halves.cost, reads, before = 0.0, halves.reads, dict(halves.now)
+    build.call("setConfig", vars={"conditionPressed": -0.2})  # (an effect turned out to be up for less of the time)
+    build.refresh()
+    build.stats["clear"] = 3000.0
+    halves.before_step("conditions")
+    assert halves.after_step("conditions", 5.0, 4, True) is False and halves.reads == reads and not halves.undone
+    assert halves.now["clear"] == 3000.0 and halves.now["dps"] == before["dps"]
+    assert halves.last["now"] is halves.now and build.score == pytest.approx(true(1000.0, 3000.0))
+    assert halves.pass_score == pytest.approx(halves.now["score"])  # (the pass isn't said to have lost by it)
+
+
+def test_what_ran_before_a_weighing_is_judged_first():
+    search, build, halves = begin(MAP)
+    halves.before_pass()
+    halves.cost = 1e9  # (no reading is due yet)
+    search.put("Boss Seller")
+    assert halves.after_step("gear", 5.0, 1, True) is False
+    halves.before_step("supports")
+    assert build.gems == ["Boss Seller"]
+    halves.before_step("conditions")
+    assert build.gems == [] and halves.undone[0]["steps"] == ["gear"]
+
+
+def test_small_falls_are_kept_but_add_up(monkeypatch):
+    monkeypatch.setitem(GEMS, "Hair", (0.997, 1.0, 1.0))  # (0.15% of the score each)
+    search, build, halves = begin(MAP)
+    halves.before_pass()
+    halves.cost = 0.0
+    search.put("Hair")
+    assert halves.after_step("tree", 5.0, 1, True) is False and build.gems == ["Hair"] and halves.since == ["tree"]
+    search.put("Hair", "Hair")
+    assert halves.after_step("jewels", 5.0, 1, True) is True and build.gems == []
+    assert halves.undone[0]["steps"] == ["tree", "jewels"]
+
+
+def test_a_lines_next_task_starts_from_the_last_ones_reading():
+    search, build, halves = begin()
+    halves.start()
+    handed = json.loads(json.dumps(halves.carried()))  # (plain values: it crosses to a worker)
+    assert handed["now"]["clear"] == pytest.approx(4000.0)
+    later, next_build, going = begin()
+    going.resume(handed)
+    going.start()
+    assert going.reads == 0 and next_build.score == pytest.approx(true(1000.0, 4000.0))
+    # another build by now (the coarse pass filled it): read again
+    later, next_build, going = begin()
+    going.resume(handed)
+    later.put("Both")
+    going.start()
+    assert going.reads == 1 and next_build.score == pytest.approx(true(1100.0, 4400.0))
+
+
+def test_the_map_sides_choices_go_to_the_lines_next_task(monkeypatch):
+    from builder.search import play_state
+
+    monkeypatch.setattr(play_state, "read", lambda search: {"press": dict(search.press)})
+    monkeypatch.setattr(play_state, "put", lambda search, play: search.press.update(play["press"]))
+    search, build, halves = begin(MAP)
+    search.conditions, search.best_set = types.SimpleNamespace(), {BOSS: 1, MAP: 2}
+    halves.before_pass()
+    search.press = {"Spark": 0.2}
+    build.call("setConfig", vars={"conditionPressed": 0.5, "questX": "Venom Draught"})
+    search.uptime_cache = {"conditionShocked": (0.8, {})}
+    halves.home()
+    assert search.press == {"Spark": 1.0}
+    handed = json.loads(json.dumps(halves.carried()))
+    later, next_build, going = begin(MAP)
+    going.resume(handed)
+    going._go(MAP)
+    assert later.press == {"Spark": 0.2} and next_build.config["conditionPressed"] == 0.5 and next_build.stat_set == 2
+    assert later.uptime_cache == {"conditionShocked": (0.8, {})}
+    assert next_build.config["questX"] == "None" and (later.resolves, later.settles) == (0, 1)  # (a reward is the build's own)
+
+
 def test_the_enemys_own_inputs_never_cross():
     search, build, halves = begin()
     halves.start()
@@ -374,6 +493,7 @@ def test_the_step_that_was_undone_gained_nothing():
     halves.cost = 0.0
     host = types.SimpleNamespace(build=build, halves=halves, held_limits=None, timing={}, overrun={}, task_steps=0,
                                  deadline=None, boundary=None, ctx=search.ctx)
+    search.build.phase = ""
     assert inner.Search.step(host, "marks", lambda: search.put()) is False
     assert build.gems == ["Map Mark"]
     assert inner.Search.step(host, "supports", lambda: search.put("Map Mark", "Both")) is True

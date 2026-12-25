@@ -7066,6 +7066,9 @@ class Search:
             return set()
 
     def step(self, phase: str, fn, *args) -> bool:
+        halves = getattr(self, "halves", None)
+        if halves is not None:  # (MISSING6, U104)
+            halves.before_step(phase)
         self.build.phase = phase
         before, evals, started = self.build.score, self.build.evals, clock.now()
         stopped = False
@@ -7098,10 +7101,9 @@ class Search:
         if coarse_fill.on() and one_part(self) is None:  # (SEARCHB34, the manager 19 Dec 04:58: a socket this step opened is refilled at once)
             coarse_fill.refill(self, phase)
         gained = self.build.score > before + EPSILON
-        halves = getattr(self, "halves", None)  # (MISSING6, U104: both sides read when a reading is due, and the step undone
-        if halves is not None and halves.after_step(phase, clock.now() - started, self.build.evals - evals,  # if the true
-                                                    self.build.score != before):  # score fell)
-            gained = False
+        if halves is not None and halves.after_step(phase, clock.now() - started, self.build.evals - evals,
+                                                    self.build.score != before):
+            gained = False  # (MISSING6, U104: a reading of both sides was due, the true score fell, the step is undone)
         if self.deadline is not None and (self.boundary is None or self.build.score != before):
             self.boundary = self.build.snapshot()
             # The hard stop is armed once a step has finished: before that there is no boundary to go back to, and a
@@ -8513,6 +8515,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     only = coarse_only and state is not None and coarse_fill.on()  # (SEARCHB38: run.py's coarse round)
     if state is not None:
         search.load(state)
+        if halves is not None:
+            halves.resume(state.get("halves"))
         if full:
             search.include_in_full_dps()
         if only:
@@ -8616,6 +8620,7 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     summary["alt_advice"] = advice.task_field(search.build.objective)  # (ADVICE1: the best named-main rule-breaker)
     handed = search.state()
     if halves is not None:
+        handed["halves"] = halves.carried()
         halves.close()
     return {**summary, "state": handed}
 
@@ -10877,6 +10882,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.weigh_reuse_on = True  # (PERF190 round 2 row 2: WEIGH_REUSE, finalize's repeated weighings of one state)
     search.choose_once_on = True  # (PERF190 round 3 row 1: CONDITIONS_CHOOSE_ONCE)
     search.load(state)
+    if halves is not None:
+        halves.resume(state.get("halves"))
     if HELD_LIMITS:  # (SEARCHB41 row 1: the game limits the handed build meets; a finalize step never breaks one)
         try:
             short_now = {label for label, _, hard in search.build.objective.deficits(search.build.stats) if hard is True}

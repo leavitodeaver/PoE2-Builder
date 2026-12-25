@@ -39,6 +39,11 @@ ON = os.environ.get("POE2_BALANCED_MAP", "0") == "1"
 BOSS, MAP = "boss", "map"
 READ_SHARE = 0.05  # of the search's time the readings between steps may take (a judgement: a try's speed is what matters)
 RESTS = 3  # settles at most after a crossing (a loaded build rests in 1-4: inner.fresh_score)
+AT_REST = 0.002  # a crossing has settled once DPS and clear move by less than this share (POE2T38051: a crossing on an
+# unchanged build reads the same number to 3 decimals each time, so one settle is enough there)
+NOISE = 0.002  # (on the score's ln scale) a fall this small undoes nothing by itself; falls add up against the best reading
+SAME = 0.01  # a task's build is the one its line's last task read when DPS, clear and shortfall are this close
+WEIGHS = {"conditions"}  # the steps that weigh the part-time effects again: the numbers move, not the build
 FACTOR_LIMIT = 1e4  # M and B are held within 1 / this .. this: a side that reads 0 can't blind the search
 OWN_REQUEST = "_both_halves_request"  # ctx attribute while the map side is up: the request as it was given
 # The configuration inputs that are the BUILD's, whichever side chose them last: the campaign's reward choices, the broken boss
@@ -109,6 +114,7 @@ class Halves:
         self.requests = {BOSS: search.ctx.request, MAP: map_request(search.ctx.request)}
         self.base: dict[str, dict] = {}  # side -> the configuration a reset to its enemy leaves
         self.kept: dict[str, dict] = {}  # side -> its own choices and readings when the search last left it
+        self.given: dict = {}  # what the line's last task handed on (`carried`): its reading, the map side's choices
         self.caches: dict[str, dict] = {}
         self.cached = BOSS  # whose caches are on the build now
         self.guard = first is not None
@@ -175,7 +181,36 @@ class Halves:
         self.cached = side
 
     def _parts(self) -> dict:
-        return {"config": dict(self.build.call("getConfig")["input"]), "state": self.search._scoring_state()}
+        return {"config": dict(self.build.call("getConfig")["input"]), "state": self.search._scoring_state(),
+                "calculated": self._calculated()}
+
+    def _calculated(self) -> tuple | None:
+        """(the main group's skills, the one PoB calculates, its part, its stat set): each side chooses its own
+        (Gems.choose_active_skill); it sits in the XML the two share."""
+        main = getattr(self.build, "main_group", None)
+        group = main() if callable(main) else None
+        skills = (group or {}).get("skills") or []
+        index = (group or {}).get("mainActiveSkill") or 1
+        if not 0 < index <= len(skills):
+            return None
+        return [s.get("name") for s in skills], index, skills[index - 1].get("part"), skills[index - 1].get("statSet")
+
+    def _put_calculated(self, own: Any) -> None:
+        now = self._calculated()
+        if not own or now is None or list(own[0]) != now[0] or tuple(own[1:]) == now[1:]:
+            return
+        self.build.set_group(index=self.build.main_group()["index"], mainActiveSkill=own[1], skillPart=own[2], statSet=own[3])
+
+    def _light(self) -> dict:
+        """The map side's own choices as a line's state can carry them to its next task (plain values: they cross to the
+        workers): the configuration's, how it is played, the part-time ratios, the calculated skill."""
+        from builder.search import inner, play_state
+
+        search = self.search
+        if getattr(search, "conditions", None) is None:  # (a stand-in)
+            return {}
+        return {"config": self._choices(self.build.call("getConfig")["input"], MAP), "play": play_state.read(search),
+                "calculated": self._calculated(), **inner.carried_uptimes(search)}
 
     def _choices(self, config: dict, side: str) -> dict:
         """What `config` holds beyond `side`'s bare one, the enemy's own inputs left out: {input: value, False for one off}."""
@@ -186,19 +221,23 @@ class Halves:
         return out
 
     def cross(self, side: str, weigh: bool = False) -> None:
-        """The build as it is now, on the other side: that side's enemy, and its own choices when it has been there before
-        (else this side's, which its own rounds then judge). `weigh`: the part-time effects measured there, not followed."""
+        """The build as it is now, on the other side: that side's enemy, and its own choices when it has been there before,
+        in this task or the line's last one (else this side's, which its own rounds then judge). `weigh`: the part-time
+        effects measured there; without it they follow (Search.follow_uptimes: that side's uptimes, the last ratios known)."""
         build, search, here = self.build, self.search, self.side
         if here == side:
             return
         live = self._parts()
         self.kept[here] = live
+        if here == MAP:
+            self.given["map"] = self._light()
         if here not in self.base:  # (the first crossing: this side's bare configuration, to tell choices from the enemy)
             self.enter(here)
         self.enter(side)
         own = self.kept.get(side)
-        choices = self._choices((own or live)["config"], side if own else here)
-        if own:
+        carried = (self.given.get("map") or None) if side == MAP and not own else None
+        choices = dict(carried["config"]) if carried else self._choices((own or live)["config"], side if own else here)
+        if own or carried:
             shared = self._choices(live["config"], here)
             choices = {k: v for k, v in choices.items() if not SHARED_INPUTS.match(k)}
             choices.update({k: v for k, v in shared.items() if SHARED_INPUTS.match(k)})
@@ -211,19 +250,31 @@ class Halves:
             state = {**state, **{k: own["state"][k] for k in SIDE_PARTS if k in own["state"]}}
         search._put_scoring_state(state)
         build.objective.half = None
+        if carried:
+            from builder.search import inner, play_state
+
+            inner.load_carried_uptimes(search, carried)
+            play_state.put(search, carried["play"])
+        self._put_calculated((own or carried or {}).get("calculated"))
         for hook in build.after_load:
             hook()
         build.refresh()
-        self._rest(weigh or own is None)
+        self._rest(weigh, known=bool(own or carried))
 
-    def _rest(self, weigh: bool) -> None:
-        """The build settled against this side's enemy: the flasks' and charms' charges from its kills first."""
+    def _rest(self, weigh: bool, known: bool = False) -> None:
+        """The build settled against this side's enemy: the flasks' and charms' charges from its kills first. `known`: the
+        side has its own calculated skill already, and settles only until its numbers stand still."""
         search = self.search
         if getattr(search, "gear", None) is not None:
             search.gear.sync_flasks()
+        last = self._numbers() if known else None
         for _ in range(RESTS):
-            if not search.resolve():
+            if not (search.settle() if known else search.resolve()):
                 break
+            if known:
+                last, before = self._numbers(), last
+                if all(abs(a - b) <= AT_REST * max(abs(a), abs(b)) for a, b in zip(last, before)):
+                    break
         if weigh:
             search.weigh_life()
             search.weigh_uptimes()
@@ -250,7 +301,7 @@ class Halves:
         """The search goes on, on `side`: what it ranked on the other one is forgotten."""
         if self.side != side:
             with self._whole():
-                self.cross(side, weigh=True)
+                self.cross(side)
             self._forget()
         self._set_half()
 
@@ -261,6 +312,10 @@ class Halves:
             tree.round += 1
 
     # Reading both -------------------------------------------------------------------------------------------------------
+
+    def _numbers(self) -> tuple[float, float]:
+        objective, stats = self.build.objective, self.build.stats
+        return objective.dps(stats), objective.clear(stats)["score"]
 
     def _read(self) -> dict:
         objective, stats = self.build.objective, self.build.stats
@@ -291,6 +346,8 @@ class Halves:
                         "score": true_score(boss["dps"], on_map["clear"], boss["penalty"])}
             if not stay:
                 self.kept[self.side] = self._parts()
+                if self.side == MAP:
+                    self.given["map"] = self._light()
                 build.restore(snap)
             self._set_half()
         build.phase = phase
@@ -302,15 +359,38 @@ class Halves:
         return snap
 
     def start(self) -> None:
-        """Both halves known before the search compares anything (a floor, a start): once; a later call does nothing."""
-        if self.guard and self.now is None:
-            self.measure(weigh=True)
+        """Both halves known before the search compares anything (a floor, a start): once; a later call does nothing. A line's
+        next task starts from its last task's reading while the build still is the one that read."""
+        if not self.guard or self.now is not None:
+            return
+        given = self.given.pop("now", None)
+        if given and self._same(given):
+            self.now = dict(given)
+            self._set_half()
+            return
+        self.measure()
+
+    def _same(self, given: dict) -> bool:
+        mine = self._read()
+        pairs = ((mine["dps"], given["dps"]), (mine["clear"], given["boss_clear"]))
+        return (all(abs(a - b) <= SAME * max(abs(a), abs(b)) for a, b in pairs)
+                and abs(mine["penalty"] - given["penalty"]) <= SAME)
+
+    def resume(self, given: Any) -> None:
+        """What the line's last task handed on (`carried`), its build just loaded."""
+        self.given = dict(given) if isinstance(given, dict) else {}
+
+    def carried(self) -> dict:
+        """For the line's next task, in its state: the last reading, and the map side's own choices."""
+        now = self.now and {**{k: self.now[k] for k in ("dps", "clear", "penalty", "boss_clear", "map_dps", "score")},
+                            "estimate": {k: v for k, v in self.now["estimate"].items() if isinstance(v, (bool, int, float, str))}}
+        return {k: v for k, v in (("now", now), ("map", self.given.get("map"))) if v}
 
     def finish(self) -> None:
         """The task's end: on the boss side, both halves read, so its result ranks on the true pair."""
         self.home()
         if self.now is None:
-            self.measure(weigh=True)
+            self.measure()
 
     def reserve(self) -> float:
         """The seconds a task keeps for its last reading and the way back to the boss side (0 before the first reading)."""
@@ -327,11 +407,33 @@ class Halves:
         self.last = {"snap": self.build.snapshot(), "now": self.now}
         self.pass_score, self.owed, self.since = self.now["score"], 0.0, []
 
+    def before_step(self, phase: str) -> None:
+        """A step that weighs the part-time effects again is about to run: what the steps before it did is judged first, at
+        the weights they were chosen with."""
+        if phase in WEIGHS and self.since and self.last is not None:
+            self.check()
+
+    def _reweighed(self) -> None:
+        """The part-time effects were weighed again on this side: its own numbers move, the build is the same, the other
+        side's stand. The new numbers are what the next steps are held to; nothing is undone."""
+        mine, before = self._read(), self.now
+        moved = ({"dps": mine["dps"], "boss_clear": mine["clear"], "penalty": mine["penalty"]} if self.side == BOSS else
+                 {"clear": mine["clear"], "map_dps": mine["dps"], "estimate": mine["estimate"]})
+        self.now = {**before, **moved}
+        self.now["score"] = true_score(self.now["dps"], self.now["clear"], self.now["penalty"])
+        if self.pass_score is not None:
+            self.pass_score += self.now["score"] - before["score"]
+        self._set_half()
+        self.last = {"snap": self.build.snapshot(), "now": self.now}
+
     def after_step(self, phase: str, seconds: float, evals: int, changed: bool) -> bool:
         """A step ended. True when the reading it was due undid it (with the steps since the last reading)."""
         work = self.side_work[self.side or BOSS]
         work[0], work[1] = work[0] + seconds, work[1] + evals
         self.owed += seconds
+        if phase in WEIGHS and not self.since and self.last is not None:
+            self._reweighed()
+            return False
         if changed:
             self.since.append(phase)
         if not self.since or self.last is None or self.owed * READ_SHARE < (self.cost or 0.0):
@@ -342,10 +444,13 @@ class Halves:
         """Both sides read after the steps in `since`; the last good state comes back when the true score fell. `stay`: the
         search ends on the other side."""
         before, here = self.last, self.side
-        snap = self.measure(weigh=stay, stay=stay)
+        snap = self.measure(stay=stay)
         self.owed, names = 0.0, list(self.since)
+        fell = before["now"]["score"] - self.now["score"] if before is not None else 0.0
+        if EPSILON < fell <= NOISE and not stay:  # (as good as before: kept, but still held to the best reading)
+            return False
         self.since = []
-        if before is not None and self.now["score"] < before["now"]["score"] - EPSILON:
+        if fell > NOISE:
             self.undone.append({"side": here, "steps": names, "from": round(before["now"]["score"], 4),
                                 "to": round(self.now["score"], 4), "dps": round(self.now["dps"], 1),
                                 "clear": round(self.now["clear"], 1)})
@@ -384,12 +489,13 @@ class Halves:
             self.check(stay=self.side == MAP)
         self._go(BOSS)
         if self.now is None:  # (nothing read yet, or the build was changed on purpose)
-            self.measure(weigh=True)
+            self.measure()
         self.last = None
 
     def changed(self) -> None:
         """The build was made worse on purpose (a kick, raised requirements, a cleared tree): nothing to hold it to."""
         self.now = self.last = self.pass_score = None
+        self.given.pop("now", None)
         self.idle, self.since, self.owed = set(), [], 0.0
 
     def snap_value(self, snap: dict) -> float:
