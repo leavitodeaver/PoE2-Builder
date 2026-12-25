@@ -4068,6 +4068,28 @@ function bridge.installSocketCompanions()
 		return false
 	end
 	bridge.socketCompanionFits = fits
+	-- (SQUIRE2, U143) PoB scores a minion's FIRST skill, and a Combo skill, a Warcry or a Mark can't be the one a companion
+	-- opens and fills its time with: those go after its plain Attacks and Spells (the socket order kept inside each kind)
+	local function opens(effect)
+		local types = effect.skillTypes
+		return not (types[SkillType.HasUsageCondition] or types[SkillType.Warcry] or types[SkillType.Mark])
+	end
+	bridge.companionIds = function(kind, gemList)
+		local ids, later, seen, levels = { }, { }, { }, { }
+		for _, gem in ipairs(gemList or { }) do
+			local effect = gem.enabled ~= false and ((gem.gemData and gem.gemData.grantedEffect) or gem.grantedEffect)
+			if effect and fits(kind, effect) and not seen[effect.id] then
+				seen[effect.id] = true
+				local list = opens(effect) and ids or later
+				list[#list + 1] = effect.id
+				levels[effect.id] = { level = gem.level or 1, quality = gem.quality or 0 }
+			end
+		end
+		for _, id in ipairs(later) do
+			ids[#ids + 1] = id
+		end
+		return ids, levels
+	end
 	local calcs = require("Modules.CalcBase")
 	local create = calcs.createMinionSkills
 	calcs.createMinionSkills = function(env, activeSkill)
@@ -4076,15 +4098,7 @@ function bridge.installSocketCompanions()
 		if not (kind and activeSkill.socketGroup) then
 			return create(env, activeSkill)
 		end
-		local ids, seen, levels = { }, { }, { }
-		for _, gem in ipairs(activeSkill.socketGroup.gemList or { }) do
-			local effect = gem.enabled ~= false and ((gem.gemData and gem.gemData.grantedEffect) or gem.grantedEffect)
-			if effect and fits(kind, effect) and not seen[effect.id] then
-				seen[effect.id] = true
-				ids[#ids + 1] = effect.id
-				levels[effect.id] = { level = gem.level or 1, quality = gem.quality or 0 }
-			end
-		end
+		local ids, levels = bridge.companionIds(kind, activeSkill.socketGroup.gemList)
 		-- your own (disabled) copy of the gem carries its level with item / passive +levels: take that where found
 		for _, other in ipairs(env.player.activeSkillList or { }) do
 			local effect = other.activeEffect
@@ -5617,6 +5631,33 @@ function bridge.installItemAuras10()
 	end
 	table.sort(mapped)
 	bridge.itemAuras10 = mapped
+end
+
+-- (SQUIRE2) a minion mod's modFlags (models.raw_mod mod_flags: {"Attack"}: his Rage, a Link's Fire on its Attacks)
+function bridge.modFlagBits(names)
+	local flags = 0
+	for _, name in ipairs(names or { }) do
+		flags = bit.bor(flags, ModFlag[name] or 0)
+	end
+	return flags
+end
+
+-- (SQUIRE2, U150: an UNDERCOUNT) Your Banners' lines ("you and nearby Allies") reach your minions as every aura of yours
+-- does (CalcPerform hands them over), but each sits behind the condition BannerPlanted, which PoB's box sets on YOU
+-- alone, so a minion got nothing. The same condition on every minion, whenever yours is on (so at the box's own share).
+function bridge.installMinionBanners()
+	local calcs = require("Modules.CalcBase")
+	local plain = calcs.buildActiveSkillModList
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		if env.modDB and not env.minionBannerMod then
+			env.minionBannerMod = true
+			if env.modDB:Flag(nil, "Condition:BannerPlanted") then
+				env.modDB:NewMod("MinionModifier", "LIST", { mod = modLib.createMod("Condition:BannerPlanted", "FLAG", true,
+					"Your Banner") }, "Your Banner")
+			end
+		end
+		return plain(env, activeSkill, ...)
+	end
 end
 
 -- (MISSING1) what installItemAuras10 mapped (its test)
@@ -8662,6 +8703,7 @@ local function installDerived()
 	bridge.installLightningDotPerMinute()
 	bridge.installOverwhelmingFinal()  -- (RECHECK3E: 1.0's _final ids, MECHBB3 line 77)
 	bridge.installItemAuras10()  -- (MISSING1: Transience's and Warmth's aura stats)
+	bridge.installMinionBanners()  -- (SQUIRE2, U150: your Banners reach your minions)
 	installAreaDamageFlag()
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
@@ -12761,7 +12803,7 @@ local function installAssumptions()
 					elseif mod.minion then  -- (BEAST2: models.raw_mod's minion, a mod ON THE MINIONS, as PoB's own "Minions ..."
 						-- lines (ModParser's MinionModifier LIST); with a group tag, on that group's minion alone)
 						self.modList:NewMod("MinionModifier", "LIST",
-							{ mod = modLib.createMod(mod.name, mod.type, mod.value, source) }, source, unpack(tags))
+							{ mod = modLib.createMod(mod.name, mod.type, mod.value, source, bridge.modFlagBits(mod.modFlags)) }, source, unpack(tags))
 					elseif mod.keywordFlags or mod.modFlags then  -- (GEM22: models.raw_mod's keywords, e.g. {"Ignite"}: only that
 						-- ailment's calculation, whose cfg carries KeywordFlag[ailment], CalcOffence 5206-5213; R10 MECH147: its
 						-- mod_flags, e.g. {"Dot"}: ModFlag bits, every damage over time incl. ailments)
@@ -13990,6 +14032,43 @@ function bridge.useRates(args)
 		configTab:BuildModList()
 	end
 	return { rates = rates }
+end
+
+-- (SQUIRE2, U143 / U145) Every skill the companion of a Meta gem (Summon Squire, Keeper of the Flame) uses, in the order
+-- the bridge gives them to it: { id, name, types, sets = { { label, AverageDamage, Speed, CastRate, Cooldown, Duration } } },
+-- each stat set as PoB scores it with that skill and set chosen (bridge.minionSkillHit). builder/search/squire.py makes the
+-- companion's rotation from it.
+function bridge.companionSkills(args)
+	local group = build.skillsTab.socketGroupList[args.index]
+	local position, kind
+	for i, active in ipairs(group and group.displaySkillList or { }) do
+		local effect = active.activeEffect and active.activeEffect.grantedEffect
+		if effect and bridge.socketCompanions and bridge.socketCompanions[effect.id] and not position then
+			position, kind = i, bridge.socketCompanions[effect.id]
+		end
+	end
+	if not position or not bridge.companionIds then
+		return { skills = { }, reason = "no companion Meta gem in the group" }
+	end
+	local ids = bridge.companionIds(kind, group.gemList)
+	data.minions[kind.minion].skillList = ids
+	local skills = { }
+	for i, id in ipairs(ids) do
+		local effect = data.skills[id]
+		local row = { id = id, name = effect.name, types = { }, sets = { } }
+		for _, name in ipairs({ "Attack", "Melee", "Area", "Slam", "Spell", "Warcry", "Mark", "HasUsageCondition" }) do
+			if effect.skillTypes[SkillType[name]] then
+				row.types[#row.types + 1] = name
+			end
+		end
+		for n, set in ipairs(effect.statSets or { }) do
+			local hit = bridge.minionSkillHit({ index = args.index, active = position, skill = id, statSet = n })
+			row.sets[n] = { label = set.label, reason = hit.reason, AverageDamage = hit.AverageDamage, Speed = hit.Speed,
+				CastRate = hit.CastRate, Cooldown = hit.Cooldown, Duration = hit.Duration }
+		end
+		skills[i] = row
+	end
+	return { skills = skills, position = position }
 end
 
 -- (MECHB20) One of a minion's other skills as PoB would score it if the minion used it: its hit and speed. PoB counts

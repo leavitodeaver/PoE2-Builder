@@ -27,3 +27,60 @@
     isn't charged (LOW). A labelled row shows the reading without it. Not read: a Link on Raise Zombie's temporary Zombies.
   sources: ["builder/search/squire.py section 1", "HolyflameLinkPlayer, games 27491293 and 27643583 (-54 at level 20, -0.25 a quality point)", "KeywordPopups Link"]
   status: proposed
+- id: model-squire2-rotation
+  title: "A companion's every skill, at its own pace (Summon Squire, Keeper of the Flame): Whirling Assault lands 8 hits a use, its Bell needs its own Strikes"
+  kind: model
+  model: minion_rotation
+  match: '^$'
+  stats: ["active_skill_required_number_of_combo_stacks"]
+  skill: [Summon Squire, Keeper of the Flame]
+  confidence: LOW-MEDIUM
+  notes: >-
+    SQUIRE2 (U143, U145, U140; UNDERCOUNTS). PoB scores a minion's first skill, one hit a use, at will. Now the companion uses all
+    it has: plain Attacks in turn, a cooldown or Combo skill as soon as it is ready (one Combo a use of its own Strikes, none of
+    yours), a Warcry or Mark once per its cooldown or Duration. Hits a use from the game's own animation data (MEDIUM): Whirling
+    Assault has 17 damage areas, "Hourglass" shaped, a quarter turn apart, each leaving out the enemies of the one before, so an
+    enemy is in every second one. A Bell's shockwaves come from the companion's Area hits on it, one per 0.3 s, gone after its
+    Hits. How it picks between its skills is in no data (LOW-MEDIUM). Not counted: Ailments on its Bell, your hits on its Bell.
+  sources: ["builder/search/squire.py section 2", "engine/bridge.lua (companionSkills, companionIds)", "Metadata/Characters/Timelines/staff_double_spin/whirling_assault.atl, game 27643583", "patch 0.5.0: Whirling Assault creates multiple damaging areas around you as you move"]
+  test_in_game: "Stand a Squire with Whirling Assault alone beside a training dummy and count the damage numbers of one spin (we expect 8)."
+  status: proposed
+- id: model-squire2-his-rage
+  title: "The Rage the Squire's own items give him"
+  kind: model
+  model: squire_rage
+  match: '^$'
+  skill: [Summon Squire]
+  confidence: MEDIUM
+  notes: >-
+    SQUIRE2 (U149, an UNDERCOUNT). "Gain N Rage on Melee Hit" on his gear: one Hit every 0.5 s gives it, 30 at most, 1% more Attack
+    damage each, from 0 again after each death. A Rage support in his gem is read by minion_rage_supports; then his items add nothing.
+  sources: ["builder/search/squire.py section 3", "KeywordPopups Rage"]
+  status: proposed
+- id: model-squire2-his-souls
+  title: "The Souls the Squire eats, and his hits on an Open Weakness"
+  kind: model
+  model: squire_souls
+  match: '^$'
+  skill: [Summon Squire]
+  confidence: LOW-MEDIUM
+  notes: >-
+    SQUIRE2 (U149, an UNDERCOUNT). "Eat a Soul when you Hit an enemy with an Open Weakness" on his gear, read as your own Souls are
+    (soul_eater_average) at his hits a second over the revealed 45% of the boss's Life; and 20% more damage from the one who reveals
+    it, for that 45%. On a map only Rares have a Weakness.
+  sources: ["builder/search/squire.py section 3", "KeywordPopups SoulEater, Weakness, RevealWeakness"]
+  status: proposed
+- id: model-squire2-link-fire
+  title: "Holyflame Link: Fire damage on the Linked minion's Attacks"
+  kind: model
+  model: link_fire
+  match: '^$'
+  stats: ["flame_link_minimum_fire_attack_damage", "flame_link_maximum_fire_attack_damage", "flame_link_added_fire_attack_damage_from_life_%"]
+  skill: [Holyflame Link]
+  confidence: MEDIUM
+  notes: >-
+    SQUIRE2 (U150, an UNDERCOUNT). The gem's flat Fire plus 2% of your maximum Life, on the Attacks of the minion you Link (one of N of
+    a kind: 1/N each). With it: your Banners now reach your minions too (bridge.installMinionBanners: "you and nearby Allies"; PoB set
+    the banner's condition on you alone), taken to stand in the Banner's area (ASSUMED, MEDIUM).
+  sources: ["builder/search/squire.py section 4", "engine/bridge.lua (installMinionBanners)", "HolyflameLinkPlayer, game 27643583"]
+  status: proposed

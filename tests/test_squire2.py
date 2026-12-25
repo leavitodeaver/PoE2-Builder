@@ -113,3 +113,156 @@ def test_the_games_own_numbers_of_the_squire_and_the_link(game):
     assert f'"{squire.LINKED_TAKEN}"' in link and re.search(r"\[20\] = \{ \d+, \d+, -54,", link)
     bridge = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
     assert 'data.skillStatMap["active_skill_minion_damage_taken_+%_final"] = {' in bridge
+
+
+# ---- 2. What he does: his own rotation (U143, U145, U140)
+
+SPIN = {"name": "Whirling Assault", "hit": 100.0, "time": 1.4, "strike": True, "area": True,
+        "hits": squire.HITS_A_USE["Whirling Assault"], "counted": 100.0 / 1.4}
+BELL = {"name": "Tempest Bell", "hit": 250.0, "time": 0.5, "cooldown": 0.5, "combo": 4.0, "strike": False, "area": True,
+        "wave": {"hit": 60.0, "every": 0.3, "limit": 10, "lasts": 6.0, "allowed": 3, "ramp": 0.0}}
+
+
+def test_whirling_assault_lands_the_game_files_eight_hits_a_use():
+    got = squire.rotation([SPIN])
+    assert got["dps"] == pytest.approx(8 * 100 / 1.4, rel=1e-6)
+    assert got["hits"] == pytest.approx(8 / 1.4, rel=1e-6)
+    assert squire.rotation([{**SPIN, "hits": None}])["dps"] == pytest.approx(100 / 1.4, rel=1e-6)  # (a plain skill: one)
+
+
+def test_his_bell_waits_for_his_own_strikes_and_rings_from_his_hits():
+    got = squire.rotation([SPIN, BELL])
+    # four spins, a Bell: 6.1 s a round, one Combo a use however many hits it lands
+    assert got["uses"]["Tempest Bell"] == pytest.approx(got["uses"]["Whirling Assault"] / 4, rel=0.03)
+    # a Bell takes 10 hits: eight in the next spin, two in the one after; one shockwave per 0.3 s of them
+    assert 3 <= got["waves"] / got["uses"]["Tempest Bell"] <= 5
+    # a skill that isn't an Area Attack rings nothing (the lower reading, as for your own Bell)
+    assert squire.rotation([{**SPIN, "area": False}, BELL])["waves"] == 0
+
+
+def test_a_combo_skill_alone_is_left_as_it_was():
+    assert squire.rotation([BELL])["dps"] == 0
+    assert squire.rotation_model("Summon Squire", 2, [{**BELL, "counted": 5.0}])[0] == []
+
+
+def test_two_plain_attacks_take_turns_and_a_warcry_costs_its_time():
+    slow = {"name": "Boneshatter", "hit": 300.0, "time": 1.0, "strike": True, "area": True}
+    cry = {"name": "Seismic Cry", "hit": 0.0, "time": 1.0, "every": 8.0}
+    both = squire.rotation([{**SPIN, "hits": None}, slow])
+    assert both["uses"]["Boneshatter"] == pytest.approx(both["uses"]["Whirling Assault"], rel=0.02)
+    assert both["dps"] == pytest.approx(400 / 2.4, rel=0.02)
+    cried = squire.rotation([slow, cry])
+    assert cried["uses"]["Seismic Cry"] == pytest.approx(1 / 8, rel=0.05)
+    assert cried["dps"] == pytest.approx(300 * 7 / 8, rel=0.02)
+
+
+def test_the_rotation_is_one_factor_on_the_companions_own_group():
+    mods, notes, got = squire.rotation_model("Summon Squire", 2, [SPIN, BELL])
+    (mod,) = mods
+    assert (mod["name"], mod["type"], mod["skill"], mod["group"]) == ("DPS", "MORE", "Summon Squire", 2)
+    assert 1 + mod["value"] / 100 == pytest.approx(got["dps"] / SPIN["counted"])
+    assert "8 hits" in notes[0]["basis"] and "none of yours" in notes[0]["basis"]
+
+
+def _gem(name, *types, support=False):
+    return {"name": name, "enabled": True, "support": support, "skillTypes": list(types)}
+
+
+GEMS = {"Whirling Assault": {"skillTypes": ["Attack", "Melee", "Area"], "weaponTypes": ["Staff"]},
+        "Tempest Bell": {"skillTypes": ["Attack", "Melee", "Area", "HasUsageCondition"], "weaponTypes": ["Staff"]},
+        "Seismic Cry": {"skillTypes": ["Warcry"]}, "Summon Squire": {"skillTypes": ["Meta"]}}
+
+
+def _squire_group(*names):
+    return {"index": 2, "enabled": True, "gems": [_gem("Summon Squire"), *(_gem(n) for n in names)]}
+
+
+def test_his_skills_are_his_and_yours_stay_yours(monkeypatch):
+    from builder import rules10
+    from builder.search import conditions
+
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    his, mine = _squire_group("Tempest Bell", "Whirling Assault"), {"index": 3, "enabled": True, "gems": [_gem("Tempest Bell")]}
+    assert squire.own_skill(his, "Tempest Bell", GEMS) and not squire.own_skill(mine, "Tempest Bell", GEMS)
+    assert not squire.own_skill(his, "Summon Squire", GEMS)
+    assert squire.own_strikes(his, "Tempest Bell", GEMS.get) == ["Whirling Assault"]
+    assert squire.own_strikes(_squire_group("Tempest Bell"), "Tempest Bell", GEMS.get) == []
+    # the bridge gives a Bell or a Warcry after the plain Attacks: so does the reader of "its first skill"
+    monkeypatch.setattr(conditions, "rules10_on", lambda: True)
+    assert conditions.companion_firsts([his], GEMS) == {2: ("Whirling Assault", "Summon Squire")}
+    assert conditions.companion_firsts([_squire_group("Seismic Cry")], GEMS) == {2: ("Seismic Cry", "Summon Squire")}
+
+
+def test_his_warcries_count_at_his_own_pace(monkeypatch):
+    from builder import rules10
+    from builder.search import conditions
+
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(conditions, "rules10_on", lambda: True)
+    group = _squire_group("Whirling Assault", "Seismic Cry")
+    row = {"index": 2, "name": "Summon Squire", "minionSpeed": 0.7,
+           "companionUses": {"Whirling Assault": 0.6, "Seismic Cry": 0.125}}
+    got = conditions.event_rates([group], GEMS, "x", set(), 0.0, lambda i: [row], ["when you use a Warcry"])
+    assert got["Warcry"][0] == pytest.approx(0.125)
+    row.pop("companionUses")  # (not read: 0 as before, never the Attack's pace)
+    got = conditions.event_rates([group], GEMS, "x", set(), 0.0, lambda i: [row], ["when you use a Warcry"])
+    assert got["Warcry"][0] == 0
+
+
+# ---- 3 and 4. His own Rage and Souls (U149); what reaches him from you (U150)
+
+SOUL_LINES = ["Eat a Soul when you Hit an enemy with an Open Weakness", "Reveal Weaknesses against Rare and Unique enemies"]
+
+
+def test_the_rage_on_his_items_climbs_to_its_maximum_and_starts_again_after_a_death():
+    assert squire.rage_held(1, 6.0, 30, 150) == pytest.approx(30 * (1 - 15 / 300))  # (2 a second: 15 s to 30)
+    assert squire.rage_held(1, 6.0, 30, 10) == pytest.approx(10)  # (dead after 10 s: half of the 20 it reached)
+    assert squire.life_stretch(1.0, 200) == 200 and squire.life_stretch(0.8, 200) == pytest.approx(32)
+    (mod,), notes = squire.own_rage("Summon Squire", 2, ["Gain 1 Rage on Melee Hit"], 6.0, 150.0)
+    assert (mod["name"], mod["type"], mod["minion"], mod["modFlags"], mod["group"]) == ("Damage", "MORE", True, ["Attack"], 2)
+    assert mod["value"] == pytest.approx(28.5) and notes
+    assert squire.own_rage("Summon Squire", 2, ["+20 to maximum Life"], 6.0, 150.0) == ([], [])
+
+
+def test_his_souls_need_a_weakness_to_hit():
+    mods, notes = squire.own_souls("Summon Squire", 2, SOUL_LINES, 6.0, 150.0)
+    speed, more = mods
+    assert (speed["name"], speed["type"], speed["minion"]) == ("Speed", "INC", True) and 20 < speed["value"] < 50
+    assert more["value"] == pytest.approx(9.0)  # (20% more for the 45% his gloves reveal)
+    assert squire.own_souls("Summon Squire", 2, SOUL_LINES[:1], 6.0, 150.0) == ([], [])  # (nothing reveals one: 0)
+    yours, _ = squire.own_souls("Summon Squire", 2, SOUL_LINES[:1], 6.0, 150.0, yours=0.45)
+    assert [m["name"] for m in yours] == ["Speed"]  # (you reveal it: he eats, the 20% is yours)
+    on_map, _ = squire.own_souls("Summon Squire", 2, SOUL_LINES, 6.0, 1800.0, rares=0.2)
+    assert on_map[1]["value"] == pytest.approx(1.8)
+
+
+class _LinkBuild:
+    def __init__(self, link=True, life=3000):
+        self.link, self.life = link, life
+
+    def groups(self):
+        return [{"index": 5, "enabled": True, "gems": [{"name": "Holyflame Link"}] if self.link else []}]
+
+    def main_group(self):
+        return None
+
+    def call(self, method, **kw):
+        if method == "activeSkills":
+            return {"skills": [{"name": "Holyflame Link", "levelStats": dict(zip(squire.LINK_FIRE, (49, 69, 2)))}]}
+        return {"Life": self.life}
+
+
+def test_the_links_fire_is_on_the_linked_minion_only():
+    mods, notes = squire.link_fire(_LinkBuild(), {("Summon Squire", 2): 1.0, ("Skeletal Warrior", 3): 4.0})
+    assert [(m["name"], m["value"], m["skill"], m["group"], m["modFlags"]) for m in mods] == [
+        ("FireMin", 109, "Summon Squire", 2, ["Attack"]), ("FireMax", 129, "Summon Squire", 2, ["Attack"])]
+    four, _ = squire.link_fire(_LinkBuild(life=1), {("Skeletal Warrior", 3): 4.0})  # (one of four: a quarter each)
+    assert four[0]["value"] == pytest.approx(49.02 / 4, rel=1e-3)
+    assert squire.link_fire(_LinkBuild(link=False), {("Summon Squire", 2): 1.0}) == ([], [])
+
+
+def test_your_banners_stand_for_your_minions_too():
+    lua = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert lua.count("bridge.installMinionBanners()") == 2  # (written, and called at start-up)
+    assert 'modLib.createMod("Condition:BannerPlanted", "FLAG", true' in lua
+    assert "bridge.modFlagBits(mod.modFlags)" in lua

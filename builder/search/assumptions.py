@@ -15102,6 +15102,9 @@ class Assumptions:
                 alive_mods = alive_mods + persist_press.time_mods(main, grim_share, "Grim Resurrection presses")
                 grim_note["basis"] = grim_note.get("basis", "") + f". Grim Resurrection: {grim_how}; a button"
         hand_mods, hand_notes = hand_mods + alive_mods, hand_notes + alive_notes
+        his_mods, his_notes = squire.in_the_fight(  # (SQUIRE2, U143 / U145 / U149 / U150: a companion's every skill at its
+            build, found, build.minion_alive, set(self.minion_rage_supports(main)))  # own pace, his Rage, your Link)
+        hand_mods, hand_notes = hand_mods + his_mods, hand_notes + his_notes
         demise, demise_mods, demise_notes = self.explosive_demise(found, main)  # (MECHB68: its rate and explosion)
         hand_mods, hand_notes = hand_mods + demise_mods + self.command_mods, hand_notes + demise_notes
         tawhoa_groups: set[int] = set()
@@ -20336,6 +20339,8 @@ class Assumptions:
                 if not gem.get("enabled", True):
                     continue
                 name = gem["name"]
+                if squire.own_skill(group, name, self.build.ctx.gems):
+                    continue  # (SQUIRE2, U140: the companion's own skill: its Combo comes from its own Strikes)
                 cap = None
                 if not gem["support"] and name in THROW_CHARGES:
                     uses, how = self.throw_rate(name)
@@ -23612,7 +23617,8 @@ class Assumptions:
             events = conditions_mod.event_rates(
                 build.call("groups")["groups"], build.ctx.gems, main or "", main_types,
                 number(stats.get("Speed")) * main_share,  # (MECHC45: the main skill at its share of the fight)
-                lambda idx: build.call("useRates", indices=idx)["rates"], texts, models.press_choices(build))
+                lambda idx: squire.with_uses(build, build.call("useRates", indices=idx)["rates"]), texts,
+                models.press_choices(build))
             warcries, warcry_how = events.get("Warcry", (0.0, ""))
             if "Warcry" in main_types and warcries > 0:  # (MECHC74: MAIN_HIT_TAGS, the main skill's own Warcries)
                 warcry_main = min(1.0, number(stats.get("Speed")) * main_share / warcries)
