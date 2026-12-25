@@ -7151,7 +7151,10 @@ def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | 
 # full pace, or the paid share would move with the held cut again, A67-178).
 # (SEARCHB29: objective.COST_CAP_GAP's note) the cut at or under which the main counts as held unpayable (x0; a cut of
 # x0.001 still leaves its DPS a slope of its own, but a float rounding of 0 must count as 0)
-PAYABLE_HELD = 1e-6
+# (MISSING11, U204) 0 is what the cap's own row prints as x0.000. It was 1e-6, and in a very long fight the starting Mana alone pays about
+# that much of a main without any Mana income: one build sat at 0.00000097 or 0.00000114 by which way it was settled, the same DPS, 7.16
+# apart in score, so any support tried won or lost by the jump alone (POE2T38736)
+PAYABLE_HELD = 5e-4
 PAYABLE_STEER = os.environ.get("POE2_SEARCH_PAYABLE_STEER", "1") != "0"
 
 

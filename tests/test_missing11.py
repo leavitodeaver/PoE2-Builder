@@ -1164,3 +1164,10 @@ def test_u194_the_skill_you_press_is_the_one_calculated_not_the_one_its_support_
     assert _choice(_slam_group(2), types).group["mainActiveSkill"] == 1  # (a build that arrives with Implosion calculated goes back)
     # a gem that deals no damage of its own leaves the choice free: the support's skill is all its damage
     assert _choice(_slam_group(1, own="Scold"), types).group["mainActiveSkill"] == 2
+
+
+def test_u204_a_main_the_starting_mana_pays_a_millionth_of_counts_as_unpaid():
+    from builder.search import assumptions
+
+    held = assumptions.PAYABLE_HELD
+    assert max(9.7e-7, 1.14e-6) < held / 100 and f"{held * 0.99:.3f}" == "0.000" and f"{held * 1.01:.3f}" == "0.001"
