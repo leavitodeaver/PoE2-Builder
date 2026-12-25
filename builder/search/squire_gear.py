@@ -54,6 +54,7 @@ WHERE = "Skills Panel: open your Summon Squire gem and put these in his own gear
 PASTED = ("The build you pasted came without your Squire's gear (a Path of Building code can't hold it), so its own number was "
           "too low. The items here are the search's choice, not what he wears now: paste his under \"Your own items\" to keep them.")
 NONE_FOUND = "The search found no gear for your Squire in the time it had, so this number is too low."
+COPY_ONLY = "Your Squire holds a second copy of your own weapon. The search bought him nothing else."
 
 
 # What he is ------------------------------------------------------------------------------------------------------------
@@ -409,7 +410,7 @@ def panel(build, request=None) -> dict | None:
             and not (s == SHIELD_SLOT and (worn.get(WEAPON) or copied) is not None)]
     note = None
     if not worn:
-        note = squire_items.MISSING if unsaid else NONE_FOUND
+        note = squire_items.MISSING if unsaid else COPY_ONLY if copied is not None else NONE_FOUND
     return {"skills": his_skills(groups), "supports": [g["name"] for g in group["gems"] if g["support"] and g.get("enabled", True)],
             "where": WHERE, "free_slots": free, "note": note, "pasted": PASTED if unsaid and worn else None,
             "check": "He is one level lower than you. His Attributes must probably meet each item's requirements (not proven): "

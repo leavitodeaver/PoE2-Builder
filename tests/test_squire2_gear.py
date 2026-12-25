@@ -325,6 +325,8 @@ def test_the_copy_of_your_weapon_is_shown_as_one():
     build = FakeBuild({}, mine=_option("Maul", "Two Hand Mace", 40.0))
     shown = squire_gear.describe(build)
     assert shown["Weapon 1"]["copy_of_yours"] and shown["Weapon 1"]["price"] == 40.0
+    note = squire_gear.panel(build, BuildRequest())["note"]  # (he isn't empty-handed: no "too low" there)
+    assert "second copy" in note and "too low" not in note
 
 
 def test_his_items_are_on_the_shopping_list_and_in_the_total(data):
