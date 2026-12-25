@@ -18681,9 +18681,24 @@ class Assumptions:
         m8_suns = [g["index"] for g in build.groups() if g.get("enabled", True)
                    and any(x.get("name") == m8_more.SOLERAI and x.get("enabled", True) for x in g.get("gems") or [])]
         if m8_suns and main is not None and m8_more.SOLERAI_ENTRY not in forbidden:
-            notes = notes + m8_more.solerai_spite(
-                main.name, main.group in m8_suns, number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats),
-                (getattr(build, "ailment_uptimes", None) or {}).get("Ignited"))
+            m8_hits = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
+            m8_lit = (getattr(build, "ailment_others", None) or {}).get("Ignite") or []
+            m8_pack = None
+            if packs_mod.is_mapping_build(build):  # (MISSING8 6: the pack burning in the Sun)
+                m8_kills, m8_best = packs_mod.kill_stats(build), next(
+                    (e for e in (getattr(build, "stats", None) or {}).get("SkillDPS") or [] if e.get("name") == "Best Ignite DPS"), {})
+                m8_pack = m8_more.sun_on_pack(
+                    number(m8_best.get("dps")) if m8_best.get("source") != main.name else 0.0, sum(h * c for _, h, c, _ in m8_lit), m8_hits,
+                    number(m8_kills.get("_map_size")), number(m8_kills.get("_map_targets")), number(m8_kills.get("_map_fight")))
+            m8_sun = m8_more.solerai_spite(
+                main.name, main.group in m8_suns, m8_hits, (getattr(build, "ailment_uptimes", None) or {}).get("Ignited"), m8_pack,
+                next((f"An Ignite taken from an add reaches him {o[1]:.3f} times a second" for o in m8_lit if o[0] == m8_more.SUN_SOURCE), ""))
+            from builder.search.objective import pop_clear_added as m8_pop
+
+            m8_clear = m8_pop(m8_sun)
+            if m8_clear and hasattr(build.objective, "set_clear_added"):
+                build.objective.set_clear_added({**(getattr(build.objective, "clear_added", None) or {}), **m8_clear})
+            notes = notes + m8_sun
         if m8_more.HOARFROST_ENTRY not in forbidden and any(m8_more.has_hoarfrost(build, g["index"]) for g in build.groups()):
             m8_mods, m8_notes = m8_more.hoarfrost(self, main, stats)  # (MISSING8 10)
             mods, notes = mods + m8_mods, notes + m8_notes
@@ -20250,13 +20265,17 @@ class Assumptions:
                 rate = next((r for r in rates if r.get("name") == source), None)
                 potential = (number(stats.get(f"{ailment}StackPotential")) if own
                              else number(((rate or {}).get("stackPotential") or {}).get(ailment)))
+                key = models.press_key(f"Best {ailment} DPS", source or None)
+                again = {} if own else {  # (MISSING8: the wait for that skill's next Ignite, at the share its presses left)
+                    "applied": conditions_mod.applied_ignites(source, (getattr(build, "ailment_others", None) or {}).get(ailment)),
+                    "pressed": build.objective.press_scales.get(key, 1.0)}
                 if side is not None:  # (MECH53: a skill beside the main one consumes it)
-                    scale, how = conditions_mod.side_consumed_ignite_scale(potential, hits, chance, own, side[0])
+                    scale, how = conditions_mod.side_consumed_ignite_scale(potential, hits, chance, own, side[0], **again)
                     by, why, confidence = (side[1], f"{side[1]} consumes {ailment} (KeywordPopups Consume: then immune 1 s)",
                                            side[2])
                 else:
                     scale, how = conditions_mod.consumed_ignite_scale(potential, hits, chance,
-                                                                      number(stats.get(f"{ailment}Duration")), own)
+                                                                      number(stats.get(f"{ailment}Duration")), own, **again)
                     why = f"{main} consumes {ailment} on hit (KeywordPopups Consume: then immune 1 s)"
                     by, confidence = consumer, "MEDIUM"
                 if scale >= 1.0:
@@ -20264,7 +20283,6 @@ class Assumptions:
                 if ailment == "Bleed":
                     how = how.replace("to Ignite again", "to Bleed again").replace("Ignited", "Bleeding").replace(
                         "another skill's Ignite", "another skill's Bleed")
-                key = models.press_key(f"Best {ailment} DPS", source or None)
                 build.objective.press_scales[key] = build.objective.press_scales.get(key, 1.0) * scale
                 notes.append({"label": f"{ailment} from {source or 'the build'}: consumed by {by}*", "value": f"x{scale:.3f}",
                               "basis": f"{why}; {how}", "confidence": confidence})

@@ -73,17 +73,18 @@
   status: proposed
 
 - id: model-missing8-solerais-spite
-  title: "Solerai's Spite: the Sun spreading the Ignite you consumed (a row)"
+  title: "Solerai's Spite: the Sun spreading the Ignite you consumed (packs burn; an add's Ignite reaches the boss)"
   kind: model
   model: solerai_spite
   match: '^$'
   stats: ["trigger_solerais_spite_orb_on_hit_vs_ignited_enemies"]
   skill: [Solerai's Spite]
-  confidence: LOW (whether the Sun Ignites the same enemy again isn't stated)
+  confidence: MEDIUM (the game's Spread rule; the gem's own sentence doesn't link it); LOW-MEDIUM (how much of a pack stands in the Sun)
   notes: >-
-    MISSING8 (MISSING_LIST U26). The consuming and "cannot Ignite" were read already; the Ignite the Sun may give back is a row,
-    not in the score.
-  sources: ["builder/search/missing8.py section 6", "game 27643583 SupportSoleraisSpitePlayer, SoleraisSpiteOrbPlayer; poe2db Solerais_Spite, Solerais_Sun"]
+    MISSING8 (MISSING_LIST U26). KeywordPopups AilmentSpread: a spread Ignite is a new, matching one and never goes back to the enemy it
+    came from. So 0 on a boss alone; an Ignite taken from an add that dies within 3 m of the boss reaches him; on maps the pack members
+    your skill doesn't reach burn at full strength (clear score only).
+  sources: ["builder/search/missing8.py section 6", "game 27643583 KeywordPopups AilmentSpread, GemEffects SoleraisSpiteSupport, SoleraisSpiteOrbPlayer; poe2db Solerais_Spite, Solerais_Sun"]
   status: proposed
 
 - id: model-missing8-bat-idol-ground

@@ -11099,8 +11099,9 @@ def freeze_consume_chills(build, main_skill: str) -> bool:
 # a Debuff on an enemy causes the enemy to be immune to that Debuff for 1 seconds"; Ailments are Debuffs), an Ignite ends
 # at the main skill's next hit, then the boss is immune 1 s, then waits to be Ignited again: it carries one
 # last / (last + 1 s + wait), last = min(its duration, 1 / hits). Its wait: from the main skill's own Ignite,
-# 1 / (hits x Ignite chance); from another skill's, taken as none (that skill's Ignite rate isn't read here: an upper
-# bound, MEDIUM). Each Ignite PoB counts is taken to keep that share (MEDIUM where a line raises the most Ignites past 1:
+# 1 / (hits x Ignite chance); from another skill's, 1 / that skill's Ignites a second (build.ailment_others: `applied`; MISSING8,
+# an OVERCOUNT: taken as none before, so a skill pressed once in 4 s Ignited the boss again the moment he could be; the Ignited box
+# waited for it already, consumed_share); none only where its rate isn't read. Each Ignite PoB counts is taken to keep that share (MEDIUM where a line raises the most Ignites past 1:
 # whether one Consume ends them all is UNVERIFIED, and taken as yes; MECHD27 looked: KeywordPopups Consume, "Consuming a
 # Debuff on an enemy causes the enemy to be immune to that Debuff for 1 seconds": an enemy immune to Ignite keeps none,
 # which leans yes, MEDIUM-LOW; no patch line in the archive's Consume / Ignite lines says one or all). Burning Ground made from Ignite DPS is left as PoB
@@ -11108,16 +11109,31 @@ def freeze_consume_chills(build, main_skill: str) -> bool:
 CONSUME_IGNITE_FIELDS = ("Speed", "HitChance", "IgniteChancePerHit", "IgniteDuration", "IgniteStackPotential")
 
 
-def consumed_ignite_scale(potential: float, hits: float, chance: float, duration: float, own: bool) -> tuple[float, str]:
+def applied_ignites(source: str, others: list | None) -> float:
+    """(MISSING8) Ignites a second another skill, `source`, puts on the boss (build.ailment_others' rows: name, hits a second, chance,
+    seconds), with the Suns that carry an add's Ignite to him (missing8.SUN_SOURCE); 0: not read."""
+    from builder.search import missing8
+
+    rows = [o for o in others or [] if models.named(source, {o[0]})]
+    if not rows:
+        return 0.0
+    return sum(h * c for h, c, _ in ignite_events(rows + [o for o in others or [] if o[0] == missing8.SUN_SOURCE]))
+
+
+def consumed_ignite_scale(potential: float, hits: float, chance: float, duration: float, own: bool, applied: float = 0.0,
+                          pressed: float = 1.0) -> tuple[float, str]:
     """(the scale on PoB's Best Ignite DPS, how) for a main skill that consumes Ignite: the share of the fight the boss
-    carries an Ignite over the min(potential, 1) PoB counts. potential: the Ignite source's StackPotential (unknown: 1)."""
+    carries an Ignite over the min(potential, 1) PoB counts. potential: the Ignite source's StackPotential (unknown: 1).
+    `applied` (MISSING8): another source's Ignites a second (0: not read), `pressed` the press scale its Ignite has already."""
     if hits <= 0:
         return 1.0, ""
     last = min(duration, 1.0 / hits) if duration > 0 else 1.0 / hits
-    wait = 1.0 / (hits * chance) if own and chance > 0 else 0.0
+    wait = 1.0 / (hits * chance) if own and chance > 0 else 1.0 / applied if not own and applied > 0 else 0.0
     share = last / (last + models.CONSUME_IMMUNE + wait)
     counted = min(potential, 1.0) if potential > 0 else 1.0
-    scale = min(1.0, share / counted)
+    if not own and applied > 0:  # (the press scale has taken its idle time off already: never twice)
+        counted *= min(max(pressed, 0.0), 1.0)
+    scale = min(1.0, share / counted) if counted > 0 else 1.0
     how = (f"consumed at the next hit ({last:.2f} s), then immune {models.CONSUME_IMMUNE:g} s"
            + (f", then {wait:.2f} s to Ignite again" if wait else ", reapplied at once (another skill's Ignite: an upper bound)")
            + f": Ignited {share:.0%} of the fight, PoB counts {counted:.0%}")
@@ -12576,12 +12592,16 @@ def styrn_crush(groups: list[dict], rows: dict, main_index, choices: dict[str, f
         f"Crushed; with Styrn's on the main skill: always)")
 
 
-def side_consumed_ignite_scale(potential: float, hits: float, chance: float, own: bool, rate: float) -> tuple[float, str]:
+def side_consumed_ignite_scale(potential: float, hits: float, chance: float, own: bool, rate: float, applied: float = 0.0,
+                               pressed: float = 1.0) -> tuple[float, str]:
     """(the scale on PoB's Best Ignite DPS, how) when a skill beside the main one consumes Ignite `rate` times a second:
     of the min(potential, 1) PoB counts, u / (1 + u x r x (1 s + w)) kept (side_consumed); w the wait for the main
-    skill's own Ignite, 1 / (hits x chance), or none for another skill's (an upper bound, as consumed_ignite_scale)."""
+    skill's own Ignite, 1 / (hits x chance), or for another skill's, 1 / `applied` (MISSING8, as consumed_ignite_scale, with the
+    `pressed` share it is counted at already; none where its rate isn't read: an upper bound)."""
     counted = min(potential, 1.0) if potential > 0 else 1.0
-    wait = 1.0 / (hits * chance) if own and hits > 0 and chance > 0 else 0.0
+    if not own and applied > 0:
+        counted *= min(max(pressed, 0.0), 1.0)
+    wait = 1.0 / (hits * chance) if own and hits > 0 and chance > 0 else 1.0 / applied if not own and applied > 0 else 0.0
     scale = 1.0 / (1.0 + counted * rate * (models.CONSUME_IMMUNE + wait))
     how = (f"{rate:.2f} consumptions/s (each use taken to find it), then immune {models.CONSUME_IMMUNE:g} s"
            + (f", then {wait:.2f} s to Ignite again" if wait else ", reapplied at once (an upper bound)")
@@ -21520,6 +21540,13 @@ class Conditions:
 
         if beetle_breaks := r10_gemr1.beetle_breaks_live(self.build):
             stats["_break_others"] = list(stats["_break_others"]) + list(beetle_breaks)
+        from builder.search import missing8 as sun_missing8  # (MISSING8 6: an add's Ignite reaching the boss)
+
+        sun_main = next((g for g in groups_all.get("groups") or [] if g.get("index") == groups_all.get("mainSocketGroup")), {})
+        sun_rows, sun_how = sun_missing8.sun_on_boss(
+            self.build, {n.get("name") for n in sun_main.get("gems") or [] if n.get("enabled", True)}, stats, others)
+        if sun_rows:
+            others, others_how = list(others) + sun_rows, "; ".join(filter(None, [others_how, sun_how]))
         if others:
             stats["_ailment_others"] = {"Ignite": others}
             said = stats.setdefault("_ailment_others_how", {})  # (Radiant Grief's aura may be said already)

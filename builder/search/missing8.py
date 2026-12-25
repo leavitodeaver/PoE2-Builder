@@ -448,33 +448,106 @@ def serpent_bearer(texts: Iterable[str], main_dps: float, level: int) -> list[di
 
 # ---------------------------------------------------------------------------------------------------------------------
 # 6. Solerai's Spite (lineage support; U26): "Supported Skills cannot Ignite and Consumes Ignite on Hit to create Solerai's Sun,
-# which spreads the Consumed Ignite and follows enemies" (trigger_solerais_spite_orb_on_hit_vs_ignited_enemies, never_ignite; the
-# Sun: 3 m Ignite radius, 5 s, a 1 s cooldown with 3 stored uses; it lists no damage of its own).
-# Already read: never_ignite (PoB's CannotIgnite), and the consuming (the support adds SkillConsumesIgnite, which conditions.
-# main_consumes / side_consumes count: the boss's Ignite ends at the supported skill's next hit and he is immune to it for 1 s).
-# Not read: the Sun giving that Ignite back. Neither the game's text nor poe2db (Solerais_Spite and Solerais_Sun, read 24 Dec)
-# says whether it Ignites the enemy it was taken from, how fast it spreads, or whether the Ignite keeps its strength, so the
-# boss's share of the fight Ignited stays the lower one (0 added) and the higher is a row: with a Sun beside him he is Ignited
-# again as soon as the 1 s is over. Adds and packs within its 3 m would burn with the same Ignite: not counted (an UNDERCOUNT).
+# which spreads the Consumed Ignite and follows enemies" (GemEffects SoleraisSpiteSupport of 27643583;
+# trigger_solerais_spite_orb_on_hit_vs_ignited_enemies, never_ignite; the Sun: 3 m Ignite radius, 5 s, a 1 s cooldown with 3
+# stored uses; it lists no damage of its own). never_ignite and the consuming were read already (PoB's CannotIgnite;
+# conditions.main_consumes: the boss's Ignite ends at the supported skill's next hit and he is immune to it for 1 s).
+# What the Sun gives back follows the game's rule for spreading (KeywordPopups AilmentSpread, 27643583; the manager 24 Dec 22:08):
+# "Spreading an ailment inflicts a new, matching ailment on another target, from the same source. The new ailment can potentially
+# spread further, but never back to the same target twice." So:
+# - BOSS ALONE: nothing. An Ignite taken from him never comes back to him (a row says what it would give otherwise: the gem's
+#   sentence links the Consume and Ignite keywords, not this one, checked: its SupportText and solerais_spite_orb.csd).
+# - BOSS WITH ADDS: an Ignite taken from an ADD is another chain and can reach him: one Sun for each add that dies within 3 m of
+#   him (bosses.adds_near) and was Ignited first (1 - e^(-the other skills' Ignites a second x the add's Life / your DPS)), at most
+#   one a second. It joins the other skills' Ignites on the boss (build.ailment_others), so his Ignited share and the Ignite's
+#   damage both read it. The adds burning is worth no score in a boss fight (the preset sets their deaths, not your damage).
+# - MAPPING: the members of the pack your skill doesn't reach burn with the matching Ignite, full strength, clear score only: one
+#   Sun a pack, those within its 3 m (mechr1.ignite_spread_caught), from when an Ignite has landed and been consumed until the pack
+#   is dead, at most 5 s. The members your skill does reach have theirs consumed again: not counted (the lower reading).
+# UNVERIFIED: whether the new Ignite starts a full 5 s (taken as yes; packs die sooner). Patch 0.4.0: a spread Ignite needs no
+# Flammability roll (the manager's note), so each Sun counts as one Ignite.
 SOLERAI, SOLERAI_ENTRY = "Solerai's Spite", "model-missing8-solerais-spite"
+SUN_SOURCE = "Solerai's Sun, from adds beside the boss"
+SUN_RADIUS, SUN_SECONDS, SUN_EVERY = 3.0, 5.0, 1.0  # metres; seconds; its cooldown
 
 
-def solerai_spite(main_name: str, on_main: bool, hits: float, ignited: float | None) -> list[dict]:
-    """Notes: what Solerai's Sun would give back, `hits` the supported main skill's hits a second, `ignited` the boss's share."""
-    from builder.search import models
+def sun_from_adds(near: float, life: float, dps: float, ignites: float) -> tuple[float, str]:
+    """(Ignites a second the boss gets from Suns made off adds, how): `near` adds dying within the Sun's reach of him a second, one
+    add's `life`, your `dps` and the `ignites` a second the build's other skills make."""
+    if min(near, life, dps, ignites) <= 0:
+        return 0.0, ""
+    alive = life / dps
+    lit = 1.0 - math.exp(-ignites * alive)
+    rate = min(near * lit, 1.0 / SUN_EVERY)
+    return rate, (f"{SUN_SOURCE}: {near:.3f} adds a second die within {SUN_RADIUS:g} m of him, {lit:.0%} of them Ignited first "
+                  f"({ignites:.2f} Ignites a second over the {alive:.2f} s one lives), each a new Ignite on him: {rate:.3f} a second")
 
+
+def sun_on_boss(build, main_gems, stats: dict, others: list) -> tuple[list, str]:
+    """([(name, a second, chance, seconds)], how) for conditions' list of other skills' Ignites: none without the support on the main
+    skill, without another skill that Ignites, or on a map (its packs: sun_on_pack)."""
+    from builder.search import bosses, objective, packs
+
+    if SOLERAI not in main_gems or not others or SOLERAI_ENTRY in set(build.ctx.request.forbid_ledger_entries) or packs.is_mapping_build(build):
+        return [], ""
+    name = bosses.of(stats).name
+    rate, how = sun_from_adds(bosses.adds_near(name, SUN_RADIUS)[0], bosses.add_life(name)[0],
+                              objective.main_dps(getattr(build, "stats", None) or {}), sum(h * c for _, h, c, _ in others))
+    return ([(SUN_SOURCE, rate, 1.0, SUN_SECONDS)] if rate > 0 else []), how
+
+
+def sun_burn(fight: float, hits: float, ignites: float) -> float:
+    """Seconds of a pack's `fight` its other members burn, on average: an Ignite lands (`ignites` a second), the main skill's next hit
+    (`hits` a second) makes the Sun, and it lasts until the pack is dead, at most SUN_SECONDS."""
+    left = fight - 1.0 / hits if hits > 0 else 0.0
+    if left <= 0 or ignites <= 0:
+        return 0.0
+    return min(left - (1.0 - math.exp(-ignites * left)) / ignites, SUN_SECONDS)
+
+
+def sun_on_pack(ignite: float, ignites: float, hits: float, size: float, targets: float, fight: float) -> tuple[float, str]:
+    """(DPS a reached target for the clear score, how): the pack members the main skill doesn't reach, burning in the Sun."""
+    from builder.search import mechr1, objective
+
+    if min(ignite, ignites, hits, size, targets, fight) <= 0:
+        return 0.0, "no other skill Ignites the pack, or no pack was read: 0"
+    burn = sun_burn(fight, hits, ignites)
+    caught = mechr1.ignite_spread_caught(SUN_RADIUS, targets, size, objective.PACK_RADIUS, 1.0 / targets)  # (one Sun)
+    added = ignite * caught / targets * burn / fight
+    return added, (f"your skill reaches {targets:.1f} of a pack of {size:.1f}; {caught:.1f} more stand within {SUN_RADIUS:g} m of the "
+                   f"Sun and burn {burn:.2f} s of the pack's {fight:.1f} s (another skill's {ignites:.2f} Ignites a second, then your "
+                   f"next hit), at the consumed Ignite's {ignite:,.0f} DPS: {added:,.1f} DPS a reached target, clear score only")
+
+
+def solerai_spite(main_name: str, on_main: bool, hits: float, ignited: float | None, pack: tuple | None = None,
+                  adds: str = "") -> list[dict]:
+    """Notes for the three cases: `hits` the supported main skill's hits a second, `ignited` the boss's share; `pack` sun_on_pack's
+    result on a map; `adds` sun_from_adds' words."""
+    from builder.search import models, objective
+
+    rule = ("the game's Spread rule (KeywordPopups AilmentSpread): a spread Ignite is a new, matching one, and never goes back to the "
+            "enemy it came from")
+    base = {"entry": SOLERAI_ENTRY, "play": "Ignite with another skill, hit with the supported one, and let the Sun follow the pack"}
+    if pack is not None and on_main:
+        added, how = pack
+        note = {**base, "label": f"{SOLERAI}: the pack burning in the Sun (mapping)*", "value": f"{added:,.1f} DPS",
+                "confidence": "LOW-MEDIUM",
+                "basis": f"{how}. By {rule}. The members your skill reaches have theirs consumed again: not counted (lower)"}
+        if added > 0:
+            note[objective.CLEAR_ADDED_NOTE] = added
+        return [note]
     last = 1 / hits if hits > 0 else 0.0
     higher = last / (last + models.CONSUME_IMMUNE) if on_main and hits > 0 else None
     now = "not read" if ignited is None else f"{ignited:.0%}"
-    return [{"label": f"{SOLERAI}: the Sun spreading the Ignite you consumed*", "value": 0, "entry": SOLERAI_ENTRY,
-             "confidence": "LOW",
+    return [{**base, "label": f"{SOLERAI}: the Sun spreading the Ignite you consumed*", "value": 0, "confidence": "MEDIUM",
              "basis": (f"the boss is Ignited {now} of the fight as scored: "
                        + (f"{main_name}'s next hit" if on_main else "the supported skill's hit")
-                       + f" consumes it, then he is immune for {models.CONSUME_IMMUNE:g} s. Whether the Sun (3 m, 5 s) Ignites him "
-                         "again isn't said by the game's text or poe2db, so nothing is added"
-                       + (f"; if it does, he is Ignited {higher:.0%} of the fight" if higher is not None else "")
-                       + ". Adds and packs within 3 m would burn too: not counted (an UNDERCOUNT)"),
-             "play": "Ignite with another skill, hit with the supported one, and let the Sun follow the pack"}]
+                       + f" consumes it, then he is immune for {models.CONSUME_IMMUNE:g} s. The Sun gives him nothing back: {rule}. "
+                       + (adds + " (counted)" if adds else "An Ignite taken from an add can reach him: none counted (no add dies within "
+                          f"{SUN_RADIUS:g} m of him at a known rate, or nothing else Ignites)")
+                       + (f". ROW, only if this gem doesn't follow that rule (its own sentence doesn't link it): Ignited {higher:.0%} of "
+                          "the fight" if higher is not None else "")
+                       + f". Adds within {SUN_RADIUS:g} m burn at the same strength: no score in a boss fight")}]
 
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -1,6 +1,8 @@
 """MISSING8: the rows its lane took from MISSING_LIST.md (U100, U101 and on). Pure: the models' own arithmetic, no PoB."""
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from types import SimpleNamespace
@@ -276,11 +278,57 @@ def test_a_sprint_is_weighed_against_the_main_skill():
     assert m8.serpent_bearer(["Grants Skill: Level 3 Blood Reservoir"], 50000.0, 20) == []
 
 
-def test_the_sun_is_a_row_not_a_score():
+def test_the_sun_gives_a_lone_boss_nothing_back():
     (note,) = m8.solerai_spite("Fireball", True, 2.0, 0.2)
-    assert note["value"] == 0 and "20%" in note["basis"] and "33%" in note["basis"]  # (0.5 s of every 1.5)
+    assert note["value"] == 0 and "20%" in note["basis"] and "never goes back" in note["basis"]
+    assert "ROW, only if" in note["basis"] and "33%" in note["basis"]  # (0.5 s of every 1.5)
     (side,) = m8.solerai_spite("Fireball", False, 2.0, None)
-    assert "if it does" not in side["basis"]
+    assert "ROW" not in side["basis"]
+
+
+def test_an_adds_ignite_reaches_the_boss():
+    # 0.1 adds a second die beside him; one lives 2 s under 1 Ignite a second: 86% were Ignited first
+    rate, how = m8.sun_from_adds(0.1, 20000.0, 10000.0, 1.0)
+    assert rate == pytest.approx(0.1 * (1 - math.exp(-2))) and "86%" in how
+    assert m8.sun_from_adds(50.0, 1e9, 1.0, 1.0)[0] == 1.0  # (the Sun's 1 s cooldown)
+    for none in ((0.0, 1.0, 1.0, 1.0), (0.1, 0.0, 1.0, 1.0), (0.1, 1.0, 0.0, 1.0), (0.1, 1.0, 1.0, 0.0)):
+        assert m8.sun_from_adds(*none) == (0.0, "")
+    build = SimpleNamespace(ctx=SimpleNamespace(request=SimpleNamespace(forbid_ledger_entries=[])), stats={})
+    assert m8.sun_on_boss(build, {"Fireball"}, {}, [("Flame Wall", 1.0, 1.0, 5.0)]) == ([], "")  # (not supported)
+    assert m8.sun_on_boss(build, {m8.SOLERAI}, {}, []) == ([], "")  # (nothing else Ignites)
+
+
+def test_the_pack_burns_in_the_sun():
+    # 3 s a pack, the first Ignite after 1 s on average, a hit 0.5 s later: under 1.5 s of burning
+    burn = m8.sun_burn(3.0, 2.0, 1.0)
+    assert burn == pytest.approx(2.5 - (1 - math.exp(-2.5))) and burn < 1.6
+    assert m8.sun_burn(100.0, 2.0, 1.0) == m8.SUN_SECONDS and m8.sun_burn(0.4, 2.0, 1.0) == 0 and m8.sun_burn(3.0, 2.0, 0.0) == 0
+    added, how = m8.sun_on_pack(1000.0, 1.0, 2.0, 8.0, 2.0, 3.0)
+    assert added == pytest.approx(1000.0 * 6 * (30 / 40) ** 2 / 2 * burn / 3.0) and "3.4 more" in how
+    assert m8.sun_on_pack(1000.0, 1.0, 2.0, 8.0, 8.0, 3.0)[0] == 0  # (your skill reaches them all)
+    assert m8.sun_on_pack(0.0, 1.0, 2.0, 8.0, 2.0, 3.0)[0] == 0
+    (note,) = m8.solerai_spite("Fireball", True, 2.0, None, (added, how))
+    from builder.search import objective
+    assert note[objective.CLEAR_ADDED_NOTE] == added and "mapping" in note["label"]
+
+
+def test_another_skills_consumed_ignite_waits_for_its_next_one():
+    """An OVERCOUNT: the main skill eats a side skill's Ignite, and it came back the moment the boss could take one."""
+    from builder.search import conditions as c
+
+    others = [("Flame Wall", 0.25, 1.0, 5.0), ("Ember Fusillade", 1.0, 0.5, 5.0)]
+    assert c.applied_ignites("Flame Wall", others) == 0.25 and c.applied_ignites("Comet", others) == 0
+    assert c.applied_ignites("Flame Wall", others + [(m8.SUN_SOURCE, 0.1, 1.0, 5.0)]) == pytest.approx(0.35)
+    # 2 hits a second, one Ignite in 4 s: 0.5 s of every 5.5 (before: of every 1.5)
+    scale, how = c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False, applied=0.25)
+    assert scale == pytest.approx(0.5 / 5.5) and "4.00 s" in how and "upper bound" not in how
+    # the same share as the Ignited box reads
+    assert scale == pytest.approx(c.consumed_share(2.0, 0.0, extra=0.25))
+    # what the presses took off already isn't taken twice
+    assert c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False, applied=0.05, pressed=0.25)[0] == pytest.approx(0.5 / 21.5 / 0.25)
+    assert c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False) == c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False, 0.0, 0.3)
+    # a consumer beside the main skill, twice a second, the same wait
+    assert c.side_consumed_ignite_scale(4.0, 2.0, 0.0, False, 0.5, applied=0.25)[0] == pytest.approx(1 / (1 + 0.5 * 5))
 
 
 def test_the_ledger_holds_every_model_here():
