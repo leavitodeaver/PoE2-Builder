@@ -422,6 +422,17 @@ def test_hoarfrost_makes_no_crystals_and_one_area_burns_cold():
     assert [m["value"] for m in mods] == [-100.0]  # no uses: no damage; its crystal explosion is off
 
 
+def test_hoarfrosts_areas_deal_no_hits():  # (TRAIN194, A67-630)
+    areas = "[DNT-UNUSED] triggered_hoarfrost"
+    gems = [{"name": "Spark"}, {"name": "Hoarfrost", "enabled": True}]
+    groups = [{"index": 1, "gems": gems, "skills": [{"name": "Spark"}, {"name": areas}]},
+              {"index": 2, "gems": gems, "skills": [{"name": "Spark"}, {"name": areas}]}]
+    mods, notes = m8.hoarfrost(SimpleNamespace(build=SimpleNamespace(groups=lambda: groups)), None, {})
+    assert [(m["name"], m["type"], m["skill"]) for m in mods] == [("DealNoDamage", "FLAG", areas)] and not notes
+    groups[:] = [{**groups[0], "enabled": False}, {"index": 3, "gems": gems[:1], "skills": [{"name": "Spark"}]}]
+    assert m8.hoarfrost(SimpleNamespace(build=SimpleNamespace(groups=lambda: groups)), None, {}) == ([], [])
+
+
 def test_hoarfrost_takes_the_explosions_out():
     from builder.search import assumptions
 
