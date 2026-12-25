@@ -83,7 +83,7 @@ def test_the_users_build_rests_on_the_rounded_steps_lower_side(monkeypatch):
 
     stub, read = build()
     written = settles(stub, read, rounds=14)
-    assert len(set(written[8:])) == 1 and 15.45 < written[-1] < 15.5
+    assert len(set(written[6:])) == 1 and 15.45 < written[-1] < 15.5, written
     assert "rounded damage by a step" in stub.active[VAR]["evidence"]
     assert settles(stub, lambda r: 21.0, rounds=2) == [21.0, 21.0]  # (another build: read afresh)
     monkeypatch.setattr(conditions, "RAGE_SWING", False)

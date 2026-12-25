@@ -5570,9 +5570,11 @@ def rage_between(tried: list[tuple[float, float]], given: float) -> tuple[float,
         return given, False  # (one side only, or the build moved on)
     left = over[0] - under[0]
     sides = [t[1] > t[0] for t in tried[-3:]]
-    if (len(sides) == 3 and sides[0] != sides[1] != sides[2]
-            and RAGE_EDGE_BAND >= max(abs(t[1] - t[0]) for t in (under, over)) >= RAGE_SWING_JUMP * left):
-        return under[0], True
+    if RAGE_EDGE_BAND >= max(abs(t[1] - t[0]) for t in (under, over)) >= RAGE_SWING_JUMP * left:
+        if len(sides) == 3 and sides[0] != sides[1] != sides[2]:
+            return under[0], True
+        if not sides[-1]:  # (a step, by the last reading: its lower side once more, so this build itself has read both)
+            return under[0], False
     return (given if under[0] < given < over[0] else (under[0] + over[0]) / 2), False
 
 
