@@ -2,15 +2,32 @@
 game's Mods Domain 40). Pure."""
 from __future__ import annotations
 
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
 import pytest
 
+from builder import live_build
 from builder.search import coins
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import refresh_league_mods10 as R  # noqa: E402
 
 
 def test_the_pool_is_the_rollable_coin_mods():
+    # (TRAIN193A: the committed table is 1.0.0's, 142 and 179. A patch's changes join the pool from the live export's made/ folder,
+    #  live_build.with_changes, with no commit here: 1.0.1 has 185 suffixes. So the table's own counts are asked of the table,
+    #  the live pool's of the game's own rows, below.)
+    table = json.loads(coins.DATA.read_text(encoding="utf-8"))
+    if "REFRESHED" not in table["_source"]:
+        assert Counter(m["kind"] for m in table["mods"]) == {"Prefix": 142, "Suffix": 179}
+        assert len(table["unrollable"]) == 32
+    assert "AssassinCoinBeidatsGaze1" in table["unrollable"]
     pool = coins.pool()
-    assert coins.counts() == {"Prefix": 142, "Suffix": 179}
-    assert len(coins._data()["unrollable"]) == 32 and "AssassinCoinBeidatsGaze1" in coins._data()["unrollable"]
+    assert coins.counts() == Counter(m["kind"] for m in pool) and set(coins.counts()) == {"Prefix", "Suffix"}
     by_id = {m["id"]: m for m in pool}
     assert by_id["AssassinCoinGatheringWinds1"]["lines"] == ["Gain 1 Tailwind when you enter Stealth"]
     assert by_id["AssassinCoinGatheringWinds1"]["name"] == "Gathering Winds"
@@ -18,6 +35,15 @@ def test_the_pool_is_the_rollable_coin_mods():
         "(10-16)% increased Global Armour, Evasion and Energy Shield"]
     assert all(m["lines"] for m in pool) and len({m["id"] for m in pool}) == len(pool)
     assert coins._data()["slots"]["base"] == coins.SLOTS == 2
+
+
+@pytest.mark.skipif(not live_build.current(), reason="no game export in data/")
+def test_the_pool_is_what_the_live_games_coins_can_roll():
+    """(TRAIN193A) On any data set: every coin modifier the live game can roll, none it can't (1.0.0: 142 and 179; 1.0.1: 142 and 185)."""
+    rows = R.rows(R.export(str(live_build.current())), 40, (1, 2, 3))
+    rolls = {k: r for k, r in rows.items() if r["rolls"]}
+    assert {m["id"] for m in coins.pool()} == set(rolls)
+    assert coins.counts() == Counter(R.KINDS[r["kind"]] if r["kind"] in R.KINDS else r["kind"] for r in rolls.values())
 
 
 def test_enabled_only_with_the_node_under_1_0(monkeypatch):
@@ -44,7 +70,7 @@ def test_choose_is_greedy_distinct_groups_and_skips_no_gain():
     assert [c["mod"]["id"] for c in chosen] == ["A", "B"]  # (A2 shares A's group: not a second copy)
     assert [c["gain"] for c in chosen] == [3.0, 1.0]
     assert coins.custom_text(chosen) == "+15 to a\n+5 to b"
-    assert "1 in 142 prefixes" in chosen[0]["note"] and '("Bee")' in chosen[1]["note"]
+    assert f"1 in {coins.counts()['Prefix']} prefixes" in chosen[0]["note"] and '("Bee")' in chosen[1]["note"]
     assert coins.choose(lambda lines: 100.0, candidates=pool) == []
 
 
