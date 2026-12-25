@@ -11925,7 +11925,7 @@ class Assumptions:
                                                      or {}).values())
             recent_mods, recent_notes = models.endurance_recent_model(
                 texts, models.number(flow[0]), flow[1], removable,
-                consume_all=(getattr(build, "consume_all", None) or {}).get("Endurance"), wanted=wanted,
+                consume_all=missing7.spend_all(build).get("Endurance"), wanted=wanted,
                 forbidden=set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + recent_mods, hand_notes + recent_notes
         if any(r10_tread_b.CHARGE_8S.match(t.strip()) for t in texts):
@@ -11938,14 +11938,14 @@ class Assumptions:
                 {k: sum(models.number(u) for u in ((getattr(build, "charge_wanted", None) or {}).get(k) or {}).values())
                  for k in t8_kinds},
                 forbidden=set(build.ctx.request.forbid_ledger_entries),
-                consume_all=getattr(build, "consume_all", None))  # (MISSING7: a spend-all press is one event)
+                consume_all=missing7.spend_all(build))  # (MISSING7: a spend-all press is one event)
             hand_mods, hand_notes = hand_mods + t8_mods, hand_notes + t8_notes
         if m7_kinds := {k for *_, k, _w in missing7.charge_window_lines(texts)}:  # (MISSING7 1: missing7.CHARGE_RECENT)
             m7_held = build.call("stats", fields=[r10_tread_b.REMOVABLE_FIELDS[k] for k in sorted(m7_kinds)])
             m7_mods, m7_notes = missing7.charge_window_model(
                 texts, getattr(build, "charge_flow", None) or {},
                 {k: m7_held.get(r10_tread_b.REMOVABLE_FIELDS[k]) for k in m7_kinds},
-                {k: missing7.spend_of(build, k)[0] for k in m7_kinds}, getattr(build, "consume_all", None),
+                {k: missing7.spend_of(build, k)[0] for k in m7_kinds}, missing7.spend_all(build),
                 set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         if any(r10_tread_b.DEX_ATTACK_SPEED.match(t.strip()) for t in texts):  # (R10 TREAD2: capped per-Dex Attack Speed)
@@ -17864,7 +17864,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + frenzy_mods, hand_notes + frenzy_notes
         f10_mods, f10_notes = models.frenzy_consumed_10_mods(  # (TREAD3: the 1.0 tree's Frenzy lines)
             turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"),
-            models.number(models.at_main_share(stats).get("Speed")), missing7.spend_of(build, "Frenzy"))
+            missing7.real_uses(build, main, models.number(models.at_main_share(stats).get("Speed"))),
+            missing7.spend_of(build, "Frenzy"))
         hand_mods, hand_notes = hand_mods + f10_mods, hand_notes + f10_notes
         from builder.search import parse5_lines as p5_dance  # (PARSE5: Daresso's Dance from the build's own rates)
 
@@ -30879,7 +30880,7 @@ class Assumptions:
             for t in texts:
                 if regen > 0 and conditions_mod.RAGE_REGEN.search(t):
                     continue
-                if conditions_mod.qualifies(t, main_types) and (r := conditions_mod._rage_gain(t, stats, True)) is not None:
+                if conditions_mod.rage_qualifies(t, main_types) and (r := conditions_mod._rage_gain(t, stats, True)) is not None:
                     gain += r[0]
                     found.append(f"{t[:50]} ({r[0]:.2g}/s)")
             uses, most = number(stats.get("Speed")), number(stats.get("MaximumRage"))

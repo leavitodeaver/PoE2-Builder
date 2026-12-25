@@ -5104,8 +5104,10 @@ ECHO_TIMES_STAT = "base_warcry_echo_X_times"  # (Echoing Cry; PoB maps it to not
 
 def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, str] | None:
     """(Rage per second, gains per second, how) from one line, or None if it isn't a source of Rage."""
-    from builder.search import r10_models10  # (R10 MODEL11: 1.0's "... while a Buried Blade is in your Presence")
+    from builder.search import missing7, r10_models10  # (R10 MODEL11: 1.0's "... while a Buried Blade is in your Presence")
 
+    if (spent := missing7.rage_if_spent(text, stats, lambda plain: _rage_gain(plain, stats, own_hits))) is not None:
+        return spent  # (TRAIN193A: Short Temper, missing7.RAGE_IF_SPENT's note)
     if (blade := r10_models10.rage_while_blade(text, stats, lambda plain: _rage_gain(plain, stats, own_hits))) is not None:
         return blade
     if (summoned := r10_models10.rage_on_totem_summon(text, stats)) is not None:  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
@@ -6019,7 +6021,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
             gain, events = gain + kept * amount, events + kept
             how.append(f"{name}'s Composure ({amount:,.0f} Rage each, {kept:.3f}/s: {said})")
     for text in lines:
-        if not qualifies(text, main_types):
+        if not rage_qualifies(text, main_types):
             continue
         if per := RAGE_PER_SPENT.search(text):  # (Primal Hunger: a share of the spend comes back, below)
             share = float(per.group(1)) * RECENTLY / float(per.group(2))
@@ -17616,6 +17618,18 @@ def qualifies(line: str, skill_types: set[str]) -> bool:
     return all(types & skill_types for types in _line_qualifiers(line))
 
 
+# (TRAIN193A, real PoB, an UNDERCOUNT to 0) "Gain 3 Rage when you summon a Totem" (Tukohama's Fury): the Totem is what sets the
+# gain off, not a demand on the main skill, so with any other main skill the line was dropped before its totems were counted
+# (checked: the Rage-gain wordings of PoB's ModCache and the 1.0.1 tree: this trigger is the one that names a kind of skill
+# without asking the main skill to be it; "on Melee Hit" does ask, and Minions' lines stay out).
+RAGE_TRIGGER = re.compile(r"\bwhen you summon a totem\b", re.I)
+
+
+def rage_qualifies(line: str, skill_types: set[str]) -> bool:
+    """`qualifies` for a line that gives Rage, its RAGE_TRIGGER words left out."""
+    return qualifies(RAGE_TRIGGER.sub("", line), skill_types)
+
+
 def text_evidence(condition: Condition, line: str) -> bool:
     include, exclude = _PATTERNS[condition.var]
     if not any(p.search(line) for p in include):
@@ -21088,6 +21102,9 @@ class Conditions:
 
             stats[r10_models10.BLADE_PRESENCE_KEY] = r10_models10.blade_presence_share(
                 self.build, SimpleNamespace(name=self.main_skill), stats)
+        from builder.search import missing7 as missing7_spent  # (TRAIN193A: Short Temper's Rage, RAGE_IF_SPENT's note)
+
+        stats[missing7_spent.CHARGE_SPENT_KEY] = missing7_spent.charge_spent_shares(self.build, texts)
         if any(r10_models10.TOTEM_SUMMON_RAGE.match(t.strip()) for t in texts):  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
             stats[r10_models10.TOTEM_SUMMONS_KEY] = r10_models10.totem_summons(self.build)
             placed = (stats.get("_events") or {}).get("SummonsTotem") or (0.0, "")  # (MISSING7 15: one beside the main)
@@ -21419,7 +21436,9 @@ class Conditions:
             [e for e in raw["skills"] if e.get("name") in beside],
             lambda name: (every.get(name) or {}).get("skillTypes"), texts, stats.get("_weapon_types") or (),
             number(stats.get("MaximumRage")) or models.RAGE_MAXIMUM)
-        if stats[missing7_rage.OWN_RAGE_KEY] and number(stats.get("MaximumRage")) <= 0:
+        # (TRAIN193A: missing7.line_rage's note, lines whose wording PoB doesn't know as Rage)
+        self.build.m7_line_rage = missing7_rage.line_rage(self.build, texts, stats, _rage_gain, lambda t: rage_qualifies(t, main_types))
+        if (stats[missing7_rage.OWN_RAGE_KEY] or self.build.m7_line_rage) and number(stats.get("MaximumRage")) <= 0:
             stats["MaximumRage"] = models.RAGE_MAXIMUM  # (PoB reports its 30 only with a "can gain Rage" line)
         # (MECH124, A48-11) the side minions' rows in the same shape, for side_chill_share only (side_minion_rows' note)
         stats["_side_minion_rows"] = side_hit_rows(minion_rows, minion_groups, hit_names, groups_all.get("mainSocketGroup"),

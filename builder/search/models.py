@@ -59975,9 +59975,11 @@ def endurance_recent_model(texts: Iterable[str], consumed: float, how: str, remo
         return [], []
     consumed = max(0.0, number(consumed))
     events, event_how = consumed, f"{consumed:.3f} consumed/s"
+    from builder.search import missing7  # (TRAIN193A, an OVERCOUNT: missing7.spend_moments' note)
+
     if consume_all and consumed > 0:
         asked = sum(number(v[0]) for v in consume_all.values())
-        presses = sum(number(v[1]) for v in consume_all.values())
+        presses = sum(missing7.spend_moments(v) for v in consume_all.values())
         if asked > 0:
             found = min(1.0, consumed / max(number(wanted), asked, consumed))
             events = max(0.0, consumed - asked * found) + presses * found
@@ -59993,7 +59995,7 @@ def endurance_recent_model(texts: Iterable[str], consumed: float, how: str, remo
         all_at_once = consume_all or {}
         asked_all = sum(number(v[0]) for v in all_at_once.values())
         found_share = min(1.0, consumed / max(number(wanted), asked_all, consumed))
-        tries = [fight_ramp.Events(number(v[1]), True, chance=found_share) for v in all_at_once.values()]
+        tries = [fight_ramp.Events(missing7.spend_moments(v), True, chance=found_share) for v in all_at_once.values()]
         tries.append(fight_ramp.Events(max(number(wanted) - asked_all, 0.0), True, chance=found_share))
         share = fight_ramp.window_share(tries, RECENTLY)
         event_how += (f"; the consumers' uses evenly spaced, {found_share:.0%} of them finding a charge (MEDIUM; random "

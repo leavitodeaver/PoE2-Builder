@@ -58,6 +58,29 @@ def test_a_skill_that_spends_every_charge_is_one_event():
     assert m7.consumed_share(0.25, 0.0, None, 4.0)[0] == pytest.approx(1 - math.exp(-1))
 
 
+def test_a_press_that_finds_no_charge_spends_nothing():
+    """(TRAIN193A, real PoB) Eviscerate pressed 2.57 times a second with a Frenzy Charge every 12 s: "Recently" read 100%."""
+    from types import SimpleNamespace as Row
+
+    slow = {"Eviscerate": (1 / 12, 2.57, "x")}
+    assert m7.consumed_share(1 / 12, 1 / 12, slow, 4.0)[0] == pytest.approx(4 / 12)
+    assert m7.consuming_uses(1 / 12, 1 / 12, slow) == pytest.approx(1 / 12)
+    # its own model waits for all three charges: one use every 36 s
+    build = Row(consume_all={"Frenzy": slow}, charge_wanted={"Frenzy": {"Eviscerate": 1 / 12}}, spend_all_uses={"Eviscerate": 1 / 36})
+    wanted, rows = m7.spend_of(build, "Frenzy")
+    assert m7.consumed_share(1 / 12, wanted, rows, 4.0)[0] == pytest.approx(4 / 36)
+    assert build.consume_all["Frenzy"] is slow and slow["Eviscerate"][1] == 2.57  # (the charge model's own row stays)
+    # each of those uses spends charges, so "skills that have consumed a Frenzy Charge" is all of them
+    assert m7.consuming_uses(1 / 12, wanted, rows) == pytest.approx(m7.real_uses(build, Row(name="Eviscerate"), 2.57))
+    assert m7.real_uses(build, Row(name="Rake"), 2.57) == m7.real_uses(Row(), Row(name="Eviscerate"), 2.57) == 2.57
+    # Rally's Endurance Charges, by the older model of the "Recently" lines
+    from builder.search import models
+
+    line = "20% increased Armour if you've consumed an Endurance Charge Recently"
+    mods, _ = models.endurance_recent_model([line], 0.1, "x", 0.0, consume_all={"Boneshatter": (0.1, 1.5, "x")}, wanted=0.1)
+    assert mods[0]["scale"] == pytest.approx(20 * 0.4)
+
+
 def test_a_ban_on_the_entry_leaves_pob_alone():
     assert m7.charge_window_model([KRAITYN], {}, {"Frenzy": 1.0}, forbidden={m7.CHARGE_WINDOW_ENTRY}) == ([], [])
 
@@ -522,6 +545,73 @@ def test_ravenous_doubles_life_leech_while_a_totem_hits():
     assert m7.ravenous_mods([VORACITY], 0.05)[0][0]["value"] == pytest.approx(33.0, abs=0.1)
     assert m7.ravenous_mods([VORACITY], 0.0)[0] == [] and m7.ravenous_mods([], 1.0) == ([], [])
     assert m7.ravenous_mods([VORACITY], 1.0, forbidden={m7.RAVENOUS_ENTRY}) == ([], [])
+
+
+def test_a_rage_line_pob_does_not_know_switches_rage_on():
+    """(TRAIN193A, real PoB) "Gain 3 Rage when you summon a Totem" alone: PoB's Maximum Rage read 0, so the gain was lost."""
+    from types import SimpleNamespace as Row
+
+    line = "Gain 3 Rage when you summon a Totem"
+
+    def gain(text, stats, own_hits):
+        assert stats["MaximumRage"] == 30 and own_hits
+        return (0.25, 0.08, "x") if text == line else (0.0, 0.0, "none") if "Flask" in text else None
+
+    every = lambda t: True  # noqa: E731
+    build = Row()
+    assert m7.line_rage(build, [line], {}, gain, every) is True
+    assert m7.line_rage(build, ["Gain 8 Rage when you use a Life Flask", "10% increased Damage"], {}, gain, every) is False
+    assert m7.line_rage(build, [line], {}, gain, lambda t: False) is False
+    # PoB knows of the build's Rage by itself: nothing to hand over. Known only from our own flag: it stays
+    assert m7.line_rage(build, [line], {"MaximumRage": 30}, gain, every) is False
+    build.m7_line_rage = True
+    assert m7.line_rage(build, [line], {"MaximumRage": 30}, gain, every) is True
+    assert [m["name"] for m in m7.own_rage_mods(build)] == ["Condition:CanGainRage"] and m7.own_rage_mods(Row()) == []
+
+
+def test_short_tempers_rage_needs_a_spent_frenzy_charge():
+    """(TRAIN193A, real PoB) The condition was dropped: 27 Rage held on a build that spends no Frenzy Charge."""
+    from types import SimpleNamespace as Row
+
+    from builder.search import conditions
+
+    line, plain = "Gain 5 Rage on Melee Hit if you've spent a Frenzy Charge Recently", "Gain 5 Rage on Melee Hit"
+    stats = {"MaximumRage": 30, "Speed": 1.0, "HitChance": 100, "_main_types": {"Attack", "Melee"}, "_rage_own_events": 0.0}
+    full = conditions._rage_gain(plain, dict(stats), True)
+    assert full[0] > 0
+    # nothing spends one, or the charge model hasn't been read: 0, and no Rage-gaining hit of its own
+    none = {**stats, m7.CHARGE_SPENT_KEY: m7.charge_spent_shares(Row(charge_flow={}), [line])}
+    assert conditions._rage_gain(line, none, True)[:2] == (0.0, 0.0) and none["_rage_own_events"] == 0
+    assert conditions._rage_gain(line, dict(stats), True)[:2] == (0.0, 0.0)
+    # one Frenzy Charge spent every 8 s: on for 4 of the 8 s, so half the plain line
+    build = Row(charge_flow={"Frenzy": (0.125, "x")}, charge_wanted={"Frenzy": {"x": 0.125}}, consume_all={})
+    shares = m7.charge_spent_shares(build, [line])
+    assert shares["Frenzy"][0] == pytest.approx(0.5)
+    half = conditions._rage_gain(line, {**stats, m7.CHARGE_SPENT_KEY: shares}, True)
+    assert half[0] == pytest.approx(full[0] / 2) and half[1] == pytest.approx(1 / 8)  # (one burst every 8 s, of 4 s of gains)
+    # a burst holds no more than the maximum: 4 s of a faster line's gains don't pass 30
+    fast = conditions._rage_gain(line, {**stats, "Speed": 2.0, m7.CHARGE_SPENT_KEY: shares}, True)
+    assert fast[0] == pytest.approx(30 / 8) and "30.0 Rage a window" in fast[2]
+    # spent all the time: the plain line
+    always = {**stats, m7.CHARGE_SPENT_KEY: {"Frenzy": (1.0, "x")}}
+    assert conditions._rage_gain(line, always, True)[:2] == full[:2]
+    # another kind's charges don't turn it on, and only the kinds the lines name are read
+    assert m7.charge_spent_shares(build, [plain]) == {}
+    assert m7.charge_spent_shares(Row(charge_flow={"Power": (1.0, "x")}), [line])["Frenzy"][0] == 0
+
+
+def test_a_summoned_totems_rage_doesnt_ask_for_a_totem_main_skill():
+    """(TRAIN193A, real PoB) Tukohama's Fury beside a Boneshatter: the word Totem dropped the line."""
+    from builder.search import conditions
+
+    line, melee = "Gain 3 Rage when you summon a Totem", {"Attack", "Melee"}
+    assert not conditions.qualifies(line, melee) and conditions.rage_qualifies(line, melee)
+    assert not conditions.rage_qualifies("Gain 1 Rage on Melee Hit", {"Spell"})
+    assert not conditions.rage_qualifies("Minions gain 3 Rage when you summon a Totem", melee)
+    stats = {"MaximumRage": 30, "Speed": 1.0, "_main_types": melee, "_totem_summons": (0.5, "x")}
+    held, how = conditions.rage_held([line], stats)[:2]
+    assert held > 0 and "a totem summoned" in how
+    assert conditions.rage_held([line], {**stats, "_totem_summons": (0.0, "x")})[0] == 0
 
 
 def test_ravenous_counts_the_skill_a_totem_uses_not_the_gem():

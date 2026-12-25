@@ -63,10 +63,33 @@ def charge_window_lines(texts: Iterable[str]) -> list[tuple[str, float, str, str
     return found
 
 
+# (TRAIN193A, real PoB, an OVERCOUNT) build.consume_all gives a spend-all skill's charges SPENT a second, already held to what the
+# build makes, beside its presses a second. A press that finds no charge spends nothing, so its spending moments can't pass the
+# charges it spends: with a Frenzy Charge every 12 s, Eviscerate's 2.57 presses a second all counted, and "Recently" read 100%
+# of the time. Eviscerate's own model plays it at full charges (r10_gemr1.eviscerate_for: "waiting for the maximum"), so its uses
+# are that model's (build.spend_all_uses), one per full set.
+def spend_all(build) -> dict:
+    """build.consume_all, each skill's presses a second replaced by its real uses where its own model knows them."""
+    uses = getattr(build, "spend_all_uses", None) or {}
+    return {kind: {name: ((v[0], min(number(v[1]), uses[name]), *v[2:]) if name in uses else v) for name, v in rows.items()}
+            for kind, rows in (getattr(build, "consume_all", None) or {}).items()}
+
+
+def real_uses(build, main, speed: float) -> float:
+    """The main skill's uses a second: its own model's where it waits for its charges (Eviscerate), else `speed`."""
+    known = (getattr(build, "spend_all_uses", None) or {}).get(getattr(main, "name", None))
+    return min(speed, known) if known else speed
+
+
+def spend_moments(entry) -> float:
+    """Moments a second a spend-all skill spends charges, from its (charges spent a second, presses a second, how)."""
+    return min(max(number(entry[0]), 0.0), max(number(entry[1]), 0.0))
+
+
 def consumed_share(consumed: float, wanted: float, consume_all: dict | None, window: float) -> tuple[float, str]:
     """(share of the time a charge was consumed in the past `window` s, how). `consumed`: charges consumed a second;
-    `wanted`: charges every consumer asks a second (0: unknown); `consume_all`: {skill: (charges asked a second, presses a
-    second, how)} of the skills that spend all their charges at once, each press one event. The uses are evenly spaced,
+    `wanted`: charges every consumer asks a second (0: unknown); `consume_all`: {skill: (charges spent a second, presses a
+    second, how)} of the skills that spend all their charges at once, each spending press one event. The uses are evenly spaced,
     each finding a charge with the share the supply allows (fight_ramp.window_share, as models.endurance_recent_model)."""
     from builder.search import fight_ramp
 
@@ -79,12 +102,12 @@ def consumed_share(consumed: float, wanted: float, consume_all: dict | None, win
     if asked <= 0:
         return 1.0 - math.exp(-consumed * window), f"{consumed:.3f} consumed a second, random in time (MEDIUM-LOW)"
     found = min(1.0, consumed / max(asked, consumed))
-    tries = [fight_ramp.Events(max(number(v[1]), 0.0), True, chance=found) for v in all_in.values()]
+    tries = [fight_ramp.Events(spend_moments(v), True, chance=found) for v in all_in.values()]
     tries.append(fight_ramp.Events(max(asked - asked_all, 0.0), True, chance=found))
     how = f"{consumed:.3f} consumed a second, {found:.0%} of the uses finding a charge, evenly spaced"
     if all_in:
         how += (f"; {', '.join(all_in)}: every charge at once, "
-                f"{sum(number(v[1]) for v in all_in.values()):.3f} times a second")
+                f"{sum(spend_moments(v) for v in all_in.values()):.3f} times a second")
     return fight_ramp.window_share(tries, window), how + " (MEDIUM)"
 
 
@@ -95,13 +118,13 @@ def consuming_uses(consumed: float, wanted: float, consume_all: dict | None) -> 
     if consumed <= 0 or asked_all <= 0:
         return consumed
     found = min(1.0, consumed / max(number(wanted), asked_all, consumed))
-    return max(consumed - asked_all * found, 0.0) + sum(max(number(v[1]), 0.0) for v in all_in.values()) * found
+    return max(consumed - asked_all * found, 0.0) + sum(spend_moments(v) for v in all_in.values()) * found
 
 
 def spend_of(build, kind: str) -> tuple[float, dict]:
     """(charges of `kind` every consumer asks a second, the spend-all skills' {name: (charges, presses, how)})."""
     asked = (getattr(build, "charge_wanted", None) or {}).get(kind) or {}
-    return sum(number(u) for u in asked.values()), (getattr(build, "consume_all", None) or {}).get(kind) or {}
+    return sum(number(u) for u in asked.values()), spend_all(build).get(kind) or {}
 
 
 def charge_window_model(texts: Iterable[str], flows: dict, removable: dict, wanted: dict | None = None,
@@ -624,10 +647,76 @@ def own_rage_gain(stats: dict, own_hits: bool, rage_gain, every: float = 0.5) ->
             [f"{row['skill']}: {row['text'][5:]} ({row['from']}; {events * kept:.2f} gains/s)" for row, _, events in parts])
 
 
+# (TRAIN193A, real PoB, an OVERCOUNT, on main too) Short Temper's "Gain 5 Rage on Melee Hit if you've spent a Frenzy Charge
+# Recently" (stat gain_x_rage_on_melee_hit_if_consumed_frenzy_charge_recently, game 27643583): conditions._rage_gain read it as
+# "Gain 5 Rage on Melee Hit", so a build that spends no Frenzy Charge held 27 Rage from it (+28% DPS). Now: the plain line's
+# gain x the share of the time a charge of that kind was spent in the past 4 s (KeywordPopups Recently), as section 1 reads it.
+# The gains come in bursts, one a 4 s window: read as even gains, a burst every 36 s paused the loss all fight (22.6 Rage held;
+# by hand 6 to 9). So below the whole fight each window is ONE gain of what the plain line makes in 4 s, at most the maximum
+# (the time it takes to climb inside the window isn't counted: the lower reading, MEDIUM).
+RAGE_IF_SPENT = re.compile(r"^(Gain \d+ Rage on .+?) if you've (?:spent|consumed) an? (Power|Frenzy|Endurance) Charge Recently$",
+                           re.I)
+CHARGE_SPENT_KEY = "_m7_charge_spent"
+
+
+def charge_spent_shares(build, texts: Iterable[str]) -> dict[str, tuple[float, str]]:
+    """{charge kind: (share of the time one was spent Recently, how)} for the kinds RAGE_IF_SPENT lines name, from the charge
+    model's last round (build.charge_flow)."""
+    kinds = {m.group(2).title() for t in texts or () if (m := RAGE_IF_SPENT.match(str(t).strip()))}
+    found = {}
+    for kind in kinds:
+        flow = (getattr(build, "charge_flow", None) or {}).get(kind) or (0.0, "")
+        share, how = consumed_share(number(flow[0]), *spend_of(build, kind), RECENTLY)
+        found[kind] = (share, f"{how}; {flow[1]}" if flow[1] else how)
+    return found
+
+
+def rage_if_spent(text: str, stats: dict, plain_gain) -> tuple[float, float, str] | None:
+    """For a RAGE_IF_SPENT line: `plain_gain(the line without its "if")` x the share a charge was spent; None for any other."""
+    m = RAGE_IF_SPENT.match((text or "").strip())
+    if not m:
+        return None
+    before = number(stats.get("_rage_own_events"))
+    got = plain_gain(m.group(1))
+    if got is None:
+        return 0.0, 0.0, "not a Rage gain this reader reads: 0"
+    kind = m.group(2).title()
+    share, how = (stats.get(CHARGE_SPENT_KEY) or {}).get(kind) or (0.0, f"the {kind} Charges spent weren't read: 0")
+    if "_rage_own_events" in stats:  # (the build's own Rage-gaining hits: this line's only while it is on)
+        stats["_rage_own_events"] = max(before, min(number(stats["_rage_own_events"]), got[1] * share))
+    said = f"{got[2]}, x {share:.0%} with a {kind} Charge spent in the past 4 s ({how})"
+    if share >= 1 - 1e-9 or share <= 0 or got[0] <= 0:
+        return got[0] * share, got[1] * share, said
+    from builder.search import models
+
+    most = number(stats.get("MaximumRage")) or models.RAGE_MAXIMUM
+    burst, windows = min(got[0] * RECENTLY, most), share / RECENTLY
+    return burst * windows, windows, f"{said}: {burst:.1f} Rage a window, one every {1 / windows:.1f} s"
+
+
+def line_rage(build, texts: Iterable[str], stats: dict, rage_gain, qualifies) -> bool:
+    """Whether a line of the build gives Rage that PoB can't know of (TRAIN193A, real PoB, an UNDERCOUNT to 0; on main too).
+    PoB has Rage at all only with its Condition:CanGainRage (CalcPerform 777), which ModParser sets for the wordings it knows. It
+    has none for "Gain N Rage when you summon a Totem", "... when you kill a Bleeding Enemy", "... when your Hit Ignites a target"
+    or "... when you use a Life Flask" (checked: the 17 lines of the 1.0.1 tree that gain Rage, each in PoB's ModCache), so with such
+    a line alone Maximum Rage read 0 and the gain conditions._rage_gain works out was thrown away.
+    `rage_gain`: conditions._rage_gain; `qualifies`: whether a line applies to the main skill. False where PoB knows by itself."""
+    if number(stats.get("MaximumRage")) > 0 and not (getattr(build, "m7_line_rage", False) or getattr(build, "m7_own_rage", None)):
+        return False
+    from builder.search import models
+
+    look = {**stats, "MaximumRage": number(stats.get("MaximumRage")) or models.RAGE_MAXIMUM}
+    for t in (str(x).strip() for x in texts or ()):
+        if "rage" in t.lower() and qualifies(t) and (got := rage_gain(t, look, True)) and number(got[0]) > 0:
+            return True
+    return False
+
+
 def own_rage_mods(build) -> list[dict]:
-    """[PoB's Condition:CanGainRage] where such a row was found (the evidence, a round behind): its Rage then reaches PoB's
-    damage also where PoB doesn't map the stat."""
-    return [raw_mod("Condition:CanGainRage", "FLAG", 1, tag=OWN_RAGE_TAG)] if getattr(build, "m7_own_rage", None) else []
+    """[PoB's Condition:CanGainRage] where such a row or line was found (the evidence, a round behind): its Rage then reaches
+    PoB's damage also where PoB doesn't map the stat or the wording."""
+    found = getattr(build, "m7_own_rage", None) or getattr(build, "m7_line_rage", False)
+    return [raw_mod("Condition:CanGainRage", "FLAG", 1, tag=OWN_RAGE_TAG)] if found else []
 
 
 # ---------------------------------------------------------------------------------------------------------------------

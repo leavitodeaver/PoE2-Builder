@@ -3094,6 +3094,7 @@ def eviscerate_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tup
     from builder.search import conditions, models
     if main is not None:
         assumptions.build.frenzy_busy_k = 0.0  # (GEMR32: conditions.FRENZY_BUSY, set below for Eviscerate only)
+        assumptions.build.spend_all_uses = {}  # (TRAIN193A: missing7.spend_all's note, set below for Eviscerate only)
     if main is None or main.name != EVISCERATE or not rules10.on() or EVISCERATE_ENTRY in forbidden:
         return [], []
     build = assumptions.build
@@ -3113,6 +3114,7 @@ def eviscerate_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tup
     factor, rate, strikes = eviscerate_factor(speed, frenzy, most, per_charge, flicker, ramp)
     pace = (1 + flicker / 100) * speed
     build.frenzy_busy_k = per_charge / pace if pace > 0 else 0.0  # (GEMR32: its use time a Frenzy Charge, FRENZY_BUSY)
+    build.spend_all_uses = {EVISCERATE: rate / strikes} if strikes > 0 else {}  # (TRAIN193A: one use a full set of charges)
     label = f"{main.name}: Strikes per Frenzy Charge consumed*"
     mods = [models.raw_mod("Damage", "MORE", (factor - 1) * 100, skill=main.name, tag=EVISCERATE_ENTRY)]
     if factor <= 0:
