@@ -17437,7 +17437,8 @@ class Assumptions:
             impact, impact_notes = mecha2.thunderous_impact_dps(landings[0], mecha2.thunderous_impact_hit(
                 build, impact_level), landings[1], impact_level, impact_how)
             hand_mods += [models.added_input("ThunderousImpact", impact)] if impact > 0 else []
-            hand_notes += impact_notes
+            hand_notes += impact_notes + missing10.sprint_slam(  # (MISSING10 U54)
+                build, impact, impact_level, [e["text"] for e in source_lines], forbidden)
         palm, palm_notes = crackling_palm(build)  # (MECH77: Crackling Palm's bolts, PoB scores them 0)
         hand_mods += [models.added_input("CracklingPalm", palm)] if palm > 0 else []
         hand_notes += palm_notes
@@ -18368,6 +18369,8 @@ class Assumptions:
                 build, main, build.call("stats", fields=["AreaOfEffectRadius", "ProjectileCount"]),
                 getattr(build, "engulf_up", None), build.groups(), forbidden)
             hand_mods, hand_notes = hand_mods + alt_mods, hand_notes + alt_notes
+            alt_mods, alt_notes = missing10.serpent_area(build, main, forbidden)  # (MISSING10 U79)
+            hand_mods, hand_notes = hand_mods + alt_mods, hand_notes + alt_notes
             from builder.preview import knives  # (PREVIEW4, the same loan: several knives of a use on the boss)
 
             knife_stats = {**build.call("stats", fields=knives.FIELDS),
@@ -18789,7 +18792,7 @@ class Assumptions:
             m6_chains, m6_map_notes = missing6.on_packs(
                 build, main, [e["text"] for e in source_lines], {s.name for s in found},
                 models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden)
-            m6_map_notes = m6_after + m6_map_notes
+            m6_map_notes = m6_after + m6_map_notes + missing10.shared_fate(build, main, forbidden)  # (MISSING10 U77)
             build.cond_chains = models.number(build.cond_chains) + m6_chains
             m6_clear = m6_objective.pop_clear_added(m6_map_notes)
             if m6_clear and hasattr(build.objective, "set_clear_added"):

@@ -17131,6 +17131,11 @@ def _stunned_enemy_recently(lines: list[str], stats: dict) -> tuple[object, str]
     heavy, heavy_how = models.heavy_stun_rate(stats)
     light, light_how = models.light_stun_rate(stats, "Melee" in (stats.get("_main_types") or set()))
     up = 1.0 - (1.0 - min(1.0, RECENTLY * max(heavy, 0.0))) * math.exp(-RECENTLY * max(light, 0.0))
+    # (MISSING10 U74, an UNDERCOUNT) a Shield Bash's / Parry's Light Stun is a Stun too, evenly spaced (one a blocked hit)
+    bash, bash_how = stats.get(missing10.BASH_KEY) or (0.0, "")
+    if bash > 0 and any(STUNNED_ENEMY_RECENTLY.search(t) and "two handed" not in t.lower() for t in lines):
+        up = 1.0 - (1.0 - up) * (1.0 - min(1.0, RECENTLY * bash))
+        light_how += f"; + {bash:.3f}/s: {bash_how}"
     if up < MIN_UPTIME:
         return 0.0, (f"the main skill doesn't Stun the boss (Heavy: {heavy_how}; Light: {light_how}): off")
     return _box(up, f"the main skill Stuns the boss: Heavy {heavy:.3f}/s ({heavy_how}), Light {light:.3f}/s "
@@ -21915,6 +21920,18 @@ class Conditions:
         stats["_found_so_far"] = (found, uptimes)  # (MECH90: _blinded_maimed_bleeding reads the boxes found before it)
         self.off_values: dict[str, object] = {}  # var -> its box with the effect off, if not False (Withered's base stacks)
         self.alt_uptimes: dict[str, tuple[float, str]] = {}  # var -> (uptime, when) under another reading of the rule
+        # (MECHD15) Shield Bash / Parry's sweep always Light Stun the boss (models.bash_light_stuns' note); before the boxes
+        # since MISSING10 U74 (_stunned_enemy_recently), with 1.0's dual-sword Parry
+        bash_names = {n["name"] for g in groups_now if g.get("enabled") is not False for n in g.get("gems") or []
+                      if not n.get("support") and n.get("enabled", True)}
+        stats[missing10.BASH_KEY] = models.bash_light_stuns(
+            bash_names | ({"Parry"} if sword_parry[0] else set()), list(stats.get("_texts") or texts),
+            "Attack" in self.main_types, _boss_distance(list(stats.get("_texts") or texts), stats)[0],
+            bool(stats.get("Flag:CannotStun")),
+            # (MECHD21, AUDIT63 A63-18) Parry's sweep only when this round's parry_plan parries with Parry
+            ((self.parry_plan.parries, self.parry_plan.how) if self.parry_plan is not None
+             else (0.0, "no Parry plan this round")),
+            readied=not sword_parry[0] and bool(bash_names & set(missing10.ready_enters())))
         for condition in CONDITIONS:
             reason = None
             for line in lines:
@@ -21977,15 +21994,7 @@ class Conditions:
         self.build.time_freeze = self._time_freeze(groups_now)
         if self.build.time_freeze:
             stop_stats[bosses.TIME_FREEZE_INPUT] = (self.build.time_freeze[0], self.build.time_freeze[3])
-        # (MECHD15) Shield Bash / Parry's sweep always Light Stun the boss (models.bash_light_stuns' note)
-        bash_names = {n["name"] for g in groups_now if g.get("enabled") is not False for n in g.get("gems") or []
-                      if not n.get("support") and n.get("enabled", True)}
-        stop_stats[bosses.BASH_STUN_INPUT] = models.bash_light_stuns(
-            bash_names, stop_stats["_texts"], "Attack" in self.main_types,
-            _boss_distance(stop_stats["_texts"], stats)[0], bool(stats.get("Flag:CannotStun")),
-            # (MECHD21, AUDIT63 A63-18) Parry's sweep only when this round's parry_plan parries with Parry
-            ((self.parry_plan.parries, self.parry_plan.how) if self.parry_plan is not None
-             else (0.0, "no Parry plan this round")))
+        stop_stats[bosses.BASH_STUN_INPUT] = stats[missing10.BASH_KEY]  # (MECHD15; worked out before the boxes, U74)
         self.stop_share = round(min(bosses.act_stops(stop_stats)[0], 1.0), 2)
         self.build.boss_held = bosses.held_share(stop_stats)
         # (MECHB88, R79-2) each stop's kind and share, for readers that need the held windows' lengths (assumptions.

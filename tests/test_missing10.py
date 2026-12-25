@@ -375,3 +375,148 @@ def test_the_killers_uses_come_from_their_own_groups():
 
     got = missing10.killer_uses(Conds(), [DASH, STRIKE.format("Power"), STRIKE.format("Frenzy"), "10% increased Damage"])
     assert got == {"Rending Dash": None, "Killing Palm": 0.3, "Cull the Weak": 0.1}
+
+
+# --- U74: Parry's Light Stuns ---
+
+
+def test_a_parrys_light_stun_counts_as_a_stun_recently():
+    from builder.search import conditions
+
+    line = ["12% increased Area of Effect if you have Stunned an Enemy Recently"]
+    idle = {"Speed": 0.0, "HitChance": 100.0, "HeavyStunBuildupAvg": 0.0}
+    assert conditions._stunned_enemy_recently(line, idle)[0] == 0
+    got = conditions._stunned_enemy_recently(line, {**idle, missing10.BASH_KEY: (0.125, "Parry always Light Stuns")})
+    assert got[2] == pytest.approx(0.5) and "Parry always Light Stuns" in got[1]
+    two = ["25% increased Area of Effect if you've Stunned an Enemy with a Two Handed Melee Weapon Recently"]
+    assert conditions._stunned_enemy_recently(two, {**idle, missing10.BASH_KEY: (0.125, "Parry")})[0] == 0
+
+
+def test_a_parry_from_ready_stance_stuns_once_in_six_seconds():
+    from builder.search import models
+
+    def rate(parries, **kw):
+        return models.bash_light_stuns({"Parry"}, [], True, 15.0, parried=(parries, "the plan"), **kw)
+
+    assert rate(0.2)[0] == pytest.approx(0.2) and rate(0.2, readied=True)[0] == pytest.approx(1 / 6)
+    assert missing10.PARRY_DASH_WHY in rate(0.2, readied=True)[1] and rate(0.1, readied=True)[0] == pytest.approx(0.1)
+    assert "Sand Scour" in missing10.ready_enters()
+
+
+# --- U77: Whispers of the Damned's shared fate on packs ---
+
+
+def test_linked_monsters_lose_a_share_of_each_others_chaos_damage():
+    assert [round(missing10.fate_share(n), 4) for n in (1, 2, 5, 8)] == [0.225, 0.2, 0.125, 0.125]
+    assert missing10.fate_gain(1, 1) == 0 and missing10.fate_gain(2, 1) == pytest.approx((1 * 0.2 + 0) / 2)
+    assert missing10.fate_gain(8, 8) == pytest.approx(7 * 0.125) and missing10.fate_gain(8, 1) < missing10.fate_gain(8, 8)
+    assert missing10.within(4, 6, 0) == 1 and missing10.within(4, 6, 10) == 0 and 0.7 < missing10.within(4, 6, 4) < 1
+
+
+def test_the_chaos_part_is_the_hits_the_poison_and_the_chaos_over_time():
+    hit = {"TotalDPS": 1000.0, "ChaosHitAverage": 30.0, "FireHitAverage": 70.0}
+    assert missing10.chaos_dps({**hit, "CombinedDPS": 1000.0}) == pytest.approx(300)
+    assert missing10.chaos_dps({**hit, "CombinedDPS": 1500.0, "PoisonDPS": 500.0}) == pytest.approx(800)
+    assert missing10.chaos_dps({"TotalDPS": 1000.0, "FireHitAverage": 70.0, "CombinedDPS": 1000.0}) == 0
+
+
+def test_shared_fate_credits_only_the_clear_and_only_what_is_cried(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import conditions, missing6, objective
+
+    stats = {"TotalDPS": 100000.0, "CombinedDPS": 100000.0, "ChaosHitAverage": 100.0, "Speed": 2.0, "AreaOfEffectRadius": 20.0,
+             "ProjectileCount": 1.0, "EffectiveMovementSpeedMod": 1.0}
+
+    class Build:
+        ctx = SimpleNamespace(gems={})
+        objective = None
+
+        def call(self, what, **kw):
+            return {"groups": {"groups": [{"index": 2, "gems": [{"name": "Whispers of the Damned"}]}]},
+                    "useRates": {"rates": [{"name": "Whispers of the Damned"}]}, "stats": stats}[what]
+
+    cries = {"n": 1 / 6}
+    monkeypatch.setattr(missing6, "clears", lambda b: True)
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, choices: (cries["n"], "its cooldown", False))
+    main = SimpleNamespace(name="Dark Tempest")
+    (note,) = missing10.shared_fate(Build(), main)
+    full = note[objective.CLEAR_ADDED_NOTE]
+    assert 0 < full < 100000 and "0 on a lone boss" in note["basis"]
+    cries["n"] = 1 / 60
+    assert 0 < missing10.shared_fate(Build(), main)[0][objective.CLEAR_ADDED_NOTE] < full
+    cries["n"] = 0.0
+    assert objective.CLEAR_ADDED_NOTE not in missing10.shared_fate(Build(), main)[0]
+    assert missing10.shared_fate(Build(), main, {missing10.FATE_ENTRY}) == []
+    monkeypatch.setattr(missing6, "clears", lambda b: False)
+    assert missing10.shared_fate(Build(), main) == []
+
+
+# --- U76: the Kalguuran Runemarks' buff on your minions ---
+
+
+def test_runemarks_buff_the_minions_that_fight_at_the_boss():
+    class Build:
+        ctx = None
+
+        def call(self, what, **kw):
+            assert what == "activeSkills"
+            return {"skills": [
+                {"name": "Skeletal Warrior", "group": 2, "summon": {"minion": "Skeletal Warrior", "melee": True, "range": 8}},
+                {"name": "Skeletal Sniper", "group": 3, "summon": {"minion": "Skeletal Sniper", "melee": False, "range": 80}},
+                {"name": "Sunder", "group": 1}]}
+
+    mods, how = missing10.runemark_allies(Build(), 1.5)
+    assert [m["group"] for m in mods] == [2] and mods[0]["name"] == "DamageGainAsLightning" and mods[0]["minion"]
+    assert 0 < mods[0]["value"] < 10 and "Skeletal Sniper 0" in how
+    assert missing10.runemark_allies(Build(), 0.0)[0] == []
+    assert missing10.runemark_allies(Build(), 15.0)[0][0]["value"] > mods[0]["value"]
+    assert missing10.buffed_share(1.0, 2.0, 0.5) > missing10.buffed_share(1.0, 2.0, 2.0) >= 0
+
+
+# --- U79: Viper's Bite's serpent grows with its kills ---
+
+
+def test_the_serpent_is_wider_on_maps_only(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import missing6
+
+    main = SimpleNamespace(name="Viper's Bite")
+    monkeypatch.setattr(missing6, "clears", lambda b: True)
+    mods, notes = missing10.serpent_area(None, main)
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("AreaOfEffect", "MORE", 50)] and "tenth" in notes[0]["basis"]
+    assert missing10.serpent_area(None, SimpleNamespace(name="Cyclone")) == ([], [])
+    monkeypatch.setattr(missing6, "clears", lambda b: False)
+    assert missing10.serpent_area(None, main) == ([], [])
+
+
+# --- U54: Thunderous Impact after a sprint ---
+
+
+def test_thunderous_impact_gains_its_aftershocks_on_packs_you_sprint_to(monkeypatch):
+    from builder.search import missing6, objective
+
+    monkeypatch.setattr(missing6, "clears", lambda b: True)
+    monkeypatch.setattr(missing10, "pack_fight", lambda b: 8.0)
+    (note,) = missing10.sprint_slam(None, 1000.0, 20, [])
+    assert note[objective.CLEAR_ADDED_NOTE] == pytest.approx(1000 * 2 * 0.5) and "70% more area" in note["basis"]
+    assert missing10.sprint_slam(None, 1000.0, 5, [])[0][objective.CLEAR_ADDED_NOTE] == pytest.approx(1000 * 0.5)
+    monkeypatch.setattr(missing10, "pack_fight", lambda b: 2.0)
+    assert missing10.sprint_slam(None, 1000.0, 20, [])[0][objective.CLEAR_ADDED_NOTE] == pytest.approx(2000)
+    assert objective.CLEAR_ADDED_NOTE not in missing10.sprint_slam(None, 1000.0, 20, ["You cannot Sprint"])[0]
+    assert missing10.sprint_slam(None, 0.0, 20, []) == []
+    monkeypatch.setattr(missing6, "clears", lambda b: False)
+    (boss,) = missing10.sprint_slam(None, 1000.0, 20, [])
+    assert objective.CLEAR_ADDED_NOTE not in boss and "+2,000 DPS" in boss["basis"]
+
+
+def test_a_packs_fight_is_the_clear_scores_own():
+    from builder.search import objective
+
+    class Build:
+        def call(self, what, **kw):
+            return {"TotalDPS": 100000.0, "CombinedDPS": 100000.0, "Speed": 2.0, "AreaOfEffectRadius": 20.0}
+
+    got = objective.clear_estimate(Build().call("stats"), 100000.0)
+    assert missing10.pack_fight(Build()) == pytest.approx(objective.PACK_SIZE / got["targets"] * (objective.MONSTER_LIFE / 100000 + 0.5))

@@ -158,3 +158,73 @@
     a use at most now, the whole pack as a row. A map's Rares grant 2. A lone boss: 0 (its death ends the fight).
   sources: ["builder/search/missing10.py (killer_charges)", "RendingDashPlayer, CullTheWeakPlayer, KillingPalmPlayer, 27643583"]
   status: proposed
+- id: model-missing10-parry-light-stuns
+  title: "Parry's and Shield Bash's Light Stuns count as Stunned Recently; from Ready Stance the shield Parry Light Stuns once in 6 s"
+  kind: model
+  model: bash_light_stuns
+  match: '^$'
+  stats: ["light_stun_on_hit_once_every_X_ms_per_target"]
+  skill: [Parry]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U74). Beside MECHD15's stop: "Stunned an Enemy Recently" lines read these Stuns (an UNDERCOUNT), the
+    dual-sword Parry's sweep counts (an UNDERCOUNT), and a build with a Ready Stance skill gets one in 6 s at most from the shield
+    Parry (ParryDashPlayer; an OVERCOUNT of one in 5 s).
+  sources: ["builder/search/models.py (bash_light_stuns)", "builder/search/missing10.py (U74)", "ParryPlayer, ParryDashPlayer, 27643583"]
+  status: proposed
+- id: model-missing10-shared-fate
+  title: "Whispers of the Damned's linked monsters lose 25% of each other's Chaos damage on a map's packs"
+  kind: model
+  model: shared_fate
+  match: '^$'
+  stats: ["dark_whispers_cry_share_%_damage", "dark_whispers_cry_damage_shared_per_affected_target_+%_final",
+          "dark_whispers_cry_damage_shared_per_affected_target_+%_final_min"]
+  skill: [Whispers of the Damned]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U77, an UNDERCOUNT). "10% less life loss per linked target, up to 50%". Clear score only: the main skill's
+    Chaos damage a target x what the others lose, at the mean while the pack dies, on the packs the build cries on and the 8 s it lasts.
+    A lone boss: 0.
+  sources: ["builder/search/missing10.py (shared_fate)", "WhispersOfTheDamnedPlayer, 27643583", "whispers_of_the_damned's descriptions"]
+  status: proposed
+- id: model-missing10-runemark-allies
+  title: "The Kalguuran Standard's Runemarks give minions at the boss 10% of Damage as extra Lightning"
+  kind: model
+  model: runemark_allies
+  match: '^$'
+  stats: ["cultural_banner_kalguur_buff_damage_%_to_gain_as_lightning"]
+  skill: [Kalguuran Standard]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U76, an UNDERCOUNT). Allies within 1.4 m of an explosion, 4 s, at the build's own Runemark rate; minions
+    whose attack range keeps them away: 0. The Maraketh, Karui and Vaal buffs give their extra damage for skill quality alone (0.5% each),
+    which a skill granted by the tree hasn't: 0. Armour, Evasion, Guard and Recoup on minions: not scored.
+  sources: ["builder/search/missing10.py (runemark_allies)", "CulturalBannerKalguurRunePlayer and the other three's stat sets, 27643583"]
+  status: proposed
+- id: model-missing10-serpent-grows
+  title: "Viper's Bite's serpent has up to 50% more area on maps, 5% for each enemy it has killed there"
+  kind: model
+  model: serpent_area
+  match: '^$'
+  stats: ["viper_bite_serpent_area_on_kill_+%_final_magnitude"]
+  skill: [Viper's Bite]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U79's second half, an UNDERCOUNT). "Serpent gains 5% more area of effect for each enemy it has killed in this
+    area, up to 50%": the clear score of a main Viper's Bite holds it in full. A lone boss: 0.
+  sources: ["builder/search/missing10.py (serpent_area)", "ViperBitePlayer's Serpent set, 27643583", "its description line"]
+  status: proposed
+- id: model-missing10-sprint-slam
+  title: "Thunderous Impact's 2 more Aftershocks if you've Sprinted Recently, on a map's packs"
+  kind: model
+  model: sprint_slam
+  match: '^$'
+  stats: ["slam_aftershocks_+_if_sprinted_recently", "skill_area_of_effect_+%_final_if_sprinted_recently"]
+  skill: [Thunderous Impact]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING10 (MISSING_LIST U54, an UNDERCOUNT). You sprint from pack to pack: a pack's first 4 s of landings get the Aftershocks (1 to
+    level 10, 2 from 11), each worth the hit; clear score only. A boss fight holds no time sprinting: 0, with a row. The more area isn't
+    counted.
+  sources: ["builder/search/missing10.py (sprint_slam)", "TriggeredThunderousImpactPlayer, 27643583", "its description lines"]
+  status: proposed

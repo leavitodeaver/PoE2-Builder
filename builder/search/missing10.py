@@ -487,3 +487,245 @@ def killer_charges(name: str, kills: float, how: str, stats: dict) -> tuple[floa
     row = f"; row: every monster of a pack of {size:.1f}: {min(kills, uses * size) * each:.2f}/s" if size > 1 else ""
     return made * each, (f"{made:.3f}/s by {name} itself: one a use at most ({uses:.3f} uses/s), of the build's {how}{tail}{row} "
                          "(LOW: it's pressed on an enemy low enough to Cull)")
+
+
+# --- U74: Parry's Light Stuns --------------------------------------------------------------------------------------------------------
+#
+# Every Parry carries always_light_stun (ParryPlayer, ParrySwordPlayer, ParrySwordTwoHandPlayer, ParryDaggerPlayer, 27643583), and
+# models.bash_light_stuns (MECHD15) stops the boss with the buckler's. New: 1.0's dual-sword Parry too (mechr1.sword_parry; an
+# UNDERCOUNT); "if you've Stunned an Enemy Recently" reads these Stuns (conditions._stunned_enemy_recently; an UNDERCOUNT: only the
+# main skill's hits before); and the buckler's Parry from Ready Stance ("causes you to dash to the target before Parrying them": its
+# second set, ParryDashPlayer) ignores always_light_stun for light_stun_on_hit_once_every_X_ms_per_target 6000, so a build with a
+# Ready Stance skill Light Stuns the boss once in 6 s at most (an OVERCOUNT of one in 5 s; how many of its parries come from the
+# stance isn't read, so all do: the lower reading).
+BASH_KEY = "_bash_light_stuns"  # Conditions' stats key: models.bash_light_stuns' answer
+PARRY_DASH_EVERY = 6.0
+PARRY_DASH_WHY = f"from Ready Stance it dashes and Light Stuns a target once every {PARRY_DASH_EVERY:g} s"
+
+
+def ready_enters() -> tuple[str, ...]:
+    """The skills that enter Ready Stance."""
+    from builder.search import r10_models10
+
+    return r10_models10.READY_ENTERS
+
+
+# --- U77: Whispers of the Damned's shared fate on a map's packs ------------------------------------------------------------------------
+#
+# WhispersOfTheDamnedPlayer (27643583; the text in whispers_of_the_damned): "Links enemies' fates for 8 second duration", "Chaos damage
+# taken by a linked target causes other linked targets to lose Life equal to 25% of damage taken", "10% less life loss per linked
+# target, up to 50%", 6 m, cooldown 6 s. builder/preview/whispers.py counts its Empowered Attacks; the links counted 0 everywhere.
+#
+# A lone boss has no one to share with. An add linked to a boss loses Life when he does, which is no damage to him. On a pack each
+# monster your Chaos damage reaches costs every other linked one that share of it: a clear-only credit (objective.CLEAR_ADDED_NOTE).
+# Chaos damage here is the main skill's own (its hits' Chaos part, its Poison, its Chaos damage over time). Left out, the lower
+# reading: a minion main's, other skills', and what the lost Life saves on a Rare.
+FATE_ENTRY = "model-missing10-shared-fate"
+FATE_SHARE, FATE_LESS, FATE_MOST, FATE_SECONDS, FATE_METRES = 0.25, 0.10, 0.50, 8.0, 6.0
+
+
+def fate_share(linked: float) -> float:
+    """What each other linked monster loses of one's Chaos damage, with `linked` alive."""
+    return FATE_SHARE * (1 - min(FATE_LESS * linked, FATE_MOST))
+
+
+def fate_gain(linked: float, targets: float) -> float:
+    """The Life the others lose per Chaos damage on one, at its mean while a pack of `linked` dies `targets` at a time."""
+    step, left, got = max(targets, 1.0), linked, []
+    while left > 0:
+        got.append(max(left - 1, 0.0) * fate_share(left))
+        left -= step
+    return sum(got) / len(got) if got else 0.0
+
+
+def within(pack: float, reach: float, away: float) -> float:
+    """The part of a circle of radius `pack` inside one of radius `reach` whose centre is `away` from its own."""
+    if away + pack <= reach:
+        return 1.0
+    if away >= pack + reach:
+        return 0.0
+    rows, inside = 200, 0
+    seen = 0
+    for i in range(rows):
+        y = pack * (2 * (i + 0.5) / rows - 1)
+        for j in range(rows):
+            x = pack * (2 * (j + 0.5) / rows - 1)
+            if x * x + y * y <= pack * pack:
+                seen += 1
+                inside += (x + away) ** 2 + y * y <= reach * reach
+    return inside / seen
+
+
+def chaos_dps(stats: dict) -> float:
+    """The Chaos part of the main skill's DPS on one target: its hits', its Poison and its Chaos damage over time."""
+    from builder.search import models
+
+    hits = models.typed_averages(stats)
+    total = sum(h for h, _ in hits.values())
+    part = hits["Chaos"][0] / total if total > 0 else 0.0
+    return (models.number(stats.get("TotalDPS")) * part
+            + models.chaos_dot_share(stats) * models.number(stats.get("CombinedDPS")))
+
+
+def shared_fate(build: Any, main: Any, forbidden=frozenset()) -> list[dict]:
+    """The note (with its clear-only credit) of the links on the clear score's pack; [] without the skill or a pack."""
+    from builder import rules10
+    from builder.preview import whispers
+    from builder.search import conditions, missing6, models, objective, packs
+
+    if main is None or FATE_ENTRY in forbidden or not rules10.on() or not missing6.clears(build):
+        return []
+    if (group := whispers._group(build)) is None:
+        return []
+    rate = next((r for r in build.call("useRates", indices=[group["index"]])["rates"] if r.get("name") == whispers.WHISPERS), None)
+    cries, why, _ = conditions.skill_use_rate(rate, models.press_choices(build)) if rate else (0.0, "no rate read", True)
+    stats = build.call("stats", fields=[*dict.fromkeys((*packs.KILL_FIELDS, *objective.CLEAR_PARTS, *models.VOLATILITY_STATS, *models.TYPED_FIELDS,
+                                                        "TotalDPS", "EffectiveMovementSpeedMod", packs.USE_SHARE))])
+    damage, chaos = objective.main_dps(stats), chaos_dps(stats)
+    note = {"label": "Whispers of the Damned: a pack shares its Chaos damage*", "confidence": "LOW", "entry": FATE_ENTRY}
+    if damage <= 0 or chaos <= 0 or cries <= 0:
+        return [{**note, "value": "0", "basis": (f"it isn't cried ({why})" if cries <= 0 else
+                                                 f"{main.name} deals no Chaos damage, so linked monsters share nothing"),
+                 "play": "Cry it beside a pack and deal Chaos damage: without either the links do nothing"}]
+    chaos = min(chaos, damage)
+    got = objective.clear_estimate(stats, damage)
+    targets, uses = got["targets"], max(models.number(got["uses_per_second"]), 1e-3)
+    size, radius = objective.PACK_SIZE, objective.PACK_RADIUS / 10
+    fight = size / targets * (objective.MONSTER_LIFE / damage + 1 / uses)
+    every = objective.MONSTER_LIFE * size / got["score"]
+    linked = size * within(radius, FATE_METRES, radius)  # (cried from the pack's edge)
+    packs_cried, held = min(cries * every, 1.0), min(FATE_SECONDS / fight, 1.0)
+    added = chaos * fate_gain(linked, targets) * linked / size * packs_cried * held
+    return [{**note, "value": f"+{added:,.0f} DPS while clearing", objective.CLEAR_ADDED_NOTE: added,
+             "basis": (f"cried from the edge of a pack of {size:g} it links {linked:.1f} within {FATE_METRES:g} m for {FATE_SECONDS:g} s; "
+                       f"each loses {FATE_SHARE:.0%} of the others' Chaos damage taken, {FATE_LESS:.0%} less a linked monster (at most "
+                       f"{FATE_MOST:.0%} less): {fate_gain(linked, targets):.2f} x {main.name}'s {chaos:,.0f} Chaos DPS on average as the pack "
+                       f"dies {targets:.1f} at a time, on {packs_cried:.0%} of the packs ({cries:.3f} cries/s, a pack every {every:.1f} s) and "
+                       f"{held:.0%} of each fight. 0 on a lone boss"),
+             "play": f"Cry it as you reach a pack, then deal Chaos damage: +{added:,.0f} DPS' worth of clearing, without it 0"}]
+
+
+# --- U76: the Standards' buffs on your minions -----------------------------------------------------------------------------------------
+#
+# Four of Bannerlord's Standards buff Allies ("You do not count as your own Ally"; builder/preview/knight.py named them, 0). Their
+# damage part as the 1.0.1 export has it (checked: every stat set, level row and Mods row carrying a cultural_banner_*_buff / _ground
+# stat, 27643583; the Lua of the 1.0 overlay the same):
+# - Kalguuran Runemark: 10% of Damage as extra Lightning, 4 s, Allies within 1.4 m of an explosion (+0.5% a quality).
+# - Maraketh Whirlwind (Cold), Karui Protrusion (Fire), Vaal Blood Field (Physical): ONLY their quality gives it, 0.5% each. A skill
+#   the tree grants has quality 0 here (whether "Quality of all Skills" reaches it: UNVERIFIED), so 0, not the 10% of a 20% quality.
+# The Armour, Evasion, Guard and Recoup are your minions' defence: not scored, named in the row.
+#
+# Counted: a Runemark goes off where the boss sets it off, within his radius + 0.5 m of his middle (evenly spread); a minion that
+# fights at him stands at his edge, so it's inside 1.4 m of the part `within` gives. Other minions (ranged): 0. MEDIUM-LOW.
+RUNEMARK_BUFF, RUNEMARK_SECONDS, RUNEMARK_REACH, RUNEMARK_TRIGGER = 10.0, 4.0, 1.4, 0.5
+RUNEMARK_ENTRY = "model-missing10-runemark-allies"
+
+
+def buffed_share(rate: float, boss_radius: float, stands: float) -> float:
+    """The share of the fight a minion `stands` metres from the boss's edge holds the Runemarks' buff, at `rate` explosions a second."""
+    caught = within(boss_radius + RUNEMARK_TRIGGER, RUNEMARK_REACH, boss_radius + max(stands, 0.0))
+    return 1 - math.exp(-max(rate, 0.0) * caught * RUNEMARK_SECONDS)
+
+
+def runemark_allies(build: Any, rate: float) -> tuple[list[dict], str]:
+    """(mods on each minion group at the boss, what the Standard's note says of it)."""
+    from builder.search import bosses, models
+
+    if rate <= 0:
+        return [], "No Runemark is set off, so your minions get none of its buff"
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    radius = bosses.hit_radius({"_boss": boss})[0]
+    mods, said = [], []
+    for row in build.call("activeSkills")["skills"]:
+        place = row.get("summon")
+        if row.get("disabled") or not place or row.get("group") is None:
+            continue
+        near, how = models.minion_near(place if place.get("range") else None, RUNEMARK_REACH * 10, place.get("minion") or row["name"])
+        if not near:
+            said.append(f"{row['name']} 0 ({how})")
+            continue
+        up = buffed_share(rate, radius, models.number(place.get("range")) / 10)
+        mods.append({**models.raw_mod("DamageGainAsLightning", "BASE", RUNEMARK_BUFF * up, tag="Knight", minion=True),
+                     "group": row["group"]})
+        said.append(f"{row['name']} +{RUNEMARK_BUFF * up:.1f}% of Damage as Lightning ({up:.0%} of the fight buffed)")
+    return mods, ("Its buff (Allies within 1.4 m of an explosion: 10% of Damage as extra Lightning for 4 s): "
+                  + ("; ".join(said) if said else "no minion of yours to take it: 0"))
+
+
+# --- U79: Viper's Bite's serpent grows with its kills ----------------------------------------------------------------------------------
+#
+# "Serpent gains 5% more area of effect for each enemy it has killed in this area, up to 50%" (viper_bite_serpent_area_on_kill_+%_final_
+# magnitude 5, a constant of its Serpent set, 27643583: the skill's own, no alternate quality, and a WIDER bite, not a stronger one).
+# "This area" is read as the map you're in (MEDIUM), so after ten kills it holds 50% for the rest of the map: counted in full for the
+# clear score of a main Viper's Bite. A boss alone gives it none, and a wider bite does nothing more to one target.
+SERPENT_ENTRY = "model-missing10-serpent-grows"
+SERPENT_SKILL, SERPENT_EACH, SERPENT_MOST = "Viper's Bite", 5.0, 50.0
+
+
+def serpent_area(build: Any, main: Any, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the serpent's area on a map."""
+    from builder import rules10
+    from builder.search import missing6, models
+
+    if main is None or main.name != SERPENT_SKILL or SERPENT_ENTRY in forbidden or not rules10.on() or not missing6.clears(build):
+        return [], []
+    return [models.raw_mod("AreaOfEffect", "MORE", SERPENT_MOST, main.name)], [{
+        "label": "Viper's Bite: the serpent grows as it kills*", "value": f"{SERPENT_MOST:g}% more area on maps", "confidence": "MEDIUM-LOW",
+        "entry": SERPENT_ENTRY,
+        "basis": (f"{SERPENT_EACH:g}% more area for each enemy it has killed in this area, up to {SERPENT_MOST:g}%: held from its tenth "
+                  "kill on a map (the first ten not taken off, LOW). A lone boss: 0, and a wider bite does nothing more to one target"),
+        "play": "Let the serpent land its kills early in a map: ten of them and its bite stays 50% wider, 0 before the first"}]
+
+
+# --- U54: Thunderous Impact after a sprint ----------------------------------------------------------------------------------------------
+#
+# Thunderstep's Thunderous Impact (TriggeredThunderousImpactPlayer, 27643583): "Causes {0} additional Aftershocks if you've Sprinted
+# Recently" (slam_aftershocks_+_if_sprinted_recently: 1 to level 10, 2 from 11) and "{0}% more Area of Effect if you've Sprinted
+# Recently" (32 at level 1, 70 at 20). builder/search/mecha2.py scores its hit at the build's own landings, without either.
+#
+# On a map you sprint from pack to pack (the patch 0.3.0 use: recovery.sprint_row's note), so the landings of a pack's first 4 s have
+# both: a clear-only credit of the Aftershocks, each worth the hit (PoB counts an Aftershock so). In a boss fight the tool holds no time
+# sprinting, any skill ends it: 0, with what a sprint in every 4 s would give as a row. Left out, the lower reading: the wider area's
+# further monsters and wider Shocked Ground, and a Queen's Procession build's own sprints in a boss fight.
+SLAM_ENTRY = "model-missing10-sprint-slam"
+SLAM_SET, SLAM_RECENT = "TriggeredThunderousImpactPlayer", 4.0
+
+
+def pack_fight(build: Any) -> float:
+    """The seconds the clear score's own fight with a pack takes; 0 where the build deals nothing."""
+    from builder.search import models, objective, packs
+
+    stats = build.call("stats", fields=[*dict.fromkeys((*packs.KILL_FIELDS, *objective.CLEAR_PARTS, "EffectiveMovementSpeedMod",
+                                                        packs.USE_SHARE))])
+    damage = objective.main_dps(stats)
+    if damage <= 0:
+        return 0.0
+    got = objective.clear_estimate(stats, damage)
+    return objective.PACK_SIZE / got["targets"] * (objective.MONSTER_LIFE / damage + 1 / max(models.number(got["uses_per_second"]), 1e-3))
+
+
+def sprint_slam(build: Any, impact: float, level: int, texts: list[str], forbidden=frozenset()) -> list[dict]:
+    """The note (with its clear-only credit) for a Thunderous Impact worth `impact` DPS at `level`."""
+    from builder import rules10
+    from builder.search import live_stats, missing6, objective, recovery
+
+    if impact <= 0 or SLAM_ENTRY in forbidden or not rules10.on():
+        return []
+    typed = (1.0 if level <= 10 else 2.0, 30.0 + 2 * level)
+    more = live_stats.value(SLAM_SET, "slam_aftershocks_+_if_sprinted_recently", typed[0], level)
+    area = live_stats.value(SLAM_SET, "skill_area_of_effect_+%_final_if_sprinted_recently", typed[1], level)
+    note = {"label": "Thunderous Impact after a sprint*", "confidence": "LOW-MEDIUM", "entry": SLAM_ENTRY}
+    if any(recovery.CANNOT_SPRINT.match(t.strip()) for t in texts):
+        return [{**note, "value": "0", "basis": f"you can't sprint, so never its {more:g} more Aftershocks"}]
+    row = f"Row: sprinting once every {SLAM_RECENT:g} s of a boss fight, +{impact * more:,.0f} DPS less what the sprints cost"
+    if not missing6.clears(build):
+        return [{**note, "value": "0", "basis": (f"{more:g} more Aftershocks and {area:g}% more area if you've Sprinted Recently: no time "
+                                                 f"sprinting is held in a boss fight, any skill ends it. {row}")}]
+    fight = pack_fight(build)
+    share = min(SLAM_RECENT / fight, 1.0) if fight > 0 else 0.0
+    added = impact * more * share
+    return [{**note, "value": f"+{added:,.0f} DPS while clearing", objective.CLEAR_ADDED_NOTE: added,
+             "basis": (f"{more:g} more Aftershocks, each worth its hit, if you've Sprinted Recently: you sprint from pack to pack, so on "
+                       f"the landings of a pack's first {SLAM_RECENT:g} s, {share:.0%} of its {fight:.1f} s. Its {area:g}% more area isn't "
+                       f"counted (an undercount). 0 in a boss fight. {row}"),
+             "play": f"Sprint to the next pack and leap in: +{added:,.0f} DPS' worth of clearing; walking there, 0"}]

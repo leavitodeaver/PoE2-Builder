@@ -32684,13 +32684,15 @@ BASH_STUN_GRANT = re.compile(r"Grants Skill:[^.;]*\b(Raise Shield|Parry|Kinetic 
 
 
 def bash_light_stuns(skill_names, texts: list[str], attack_main: bool, distance: float | None,
-                     cannot_stun: bool = False, parried: tuple[float, str] | None = None) -> tuple[float, str]:
+                     cannot_stun: bool = False, parried: tuple[float, str] | None = None,
+                     readied: bool = False) -> tuple[float, str]:
     """(Light Stuns of the boss a second from Shield Bash / Parry's sweep, how); (0, why) when none apply. `skill_names`:
     the build's enabled active skills; `texts`: its lines ("Grants Skill: ..." and Melee Strike Range); `distance` in
     units (None: POWER_FALLBACK_DISTANCE). `parried` (MECHD21, AUDIT63 A63-18): (successful Parries a second parry_plan
     chose, how) from the caller's plan: Parry's sweep counts only when the plan parries (else 0, the lower reading: a
     build whose plan doesn't pay to parry doesn't parry), at the plan's own rate; None (a caller without a plan): the
-    Attack-main gate alone, as before. The notes above."""
+    Attack-main gate alone, as before. `readied` (MISSING10 U74): the build uses Ready Stance, where the shield Parry dashes and
+    Light Stuns a target once in missing10.PARRY_DASH_EVERY s. The notes above."""
     names = {n for n in skill_names or () if n in BASH_STUN_SKILLS}
     names |= {m.group(1).title() for t in texts or () if (m := BASH_STUN_GRANT.search(str(t)))}
     if not names:
@@ -32715,6 +32717,12 @@ def bash_light_stuns(skill_names, texts: list[str], attack_main: bool, distance:
     rate = 1 / PARRY_EVERY
     if used == ["Parry"] and parried is not None:  # (MECHD21, A63-18: Parry alone sweeps at the plan's own parries)
         rate = min(rate, parried[0])
+        if readied:
+            from builder.search import missing10
+
+            if rate > 1 / missing10.PARRY_DASH_EVERY:
+                rate = 1 / missing10.PARRY_DASH_EVERY
+                why.append(missing10.PARRY_DASH_WHY)
         return rate, (f"Parry always Light Stuns: its sweep at parry_plan's {rate:.2f} parries a second ({parried[1]}; "
                       f"at most one telegraphed boss hit every {PARRY_EVERY:g} s, the user's cadence, MEDIUM; "
                       "always_light_stun, PoB reads none)" + (f"; not: {'; '.join(why)}" if why else "")

@@ -26,8 +26,8 @@ def test_conditions_passes_the_rounds_plan():
     import inspect
     from builder.search import conditions
     src = inspect.getsource(conditions)
-    at = src.index("stop_stats[bosses.BASH_STUN_INPUT] = models.bash_light_stuns(")
-    assert "self.parry_plan.parries" in src[at:at + 600]
+    at = src.index("stats[missing10.BASH_KEY] = models.bash_light_stuns(")  # (MISSING10 U74: before the boxes)
+    assert "self.parry_plan.parries" in src[at:at + 700]
 
 
 def test_persistent_ground_slow_takes_the_bosss_stay():
