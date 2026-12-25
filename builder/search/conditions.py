@@ -20538,7 +20538,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": m6_shades.shade_flow(self.build), "_map_rolls": getattr(self.build, "map_rolls", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
@@ -20546,6 +20546,7 @@ class Conditions:
                                    if (o := (getattr(self.build, "equipped", None) or {}).get(slot)) is not None],
                  "_stationary_off": self.stationary_off, "_rolling": self.rolling, "_moving": self.moving,
                  "_fight_moves": _fight_moves_for(self.build, texts),  # (MECHC100: SOARING_MOVES' note)
+                 **({"_map_rolls": self.build.map_rolls} if getattr(self.build, "map_rolls", None) else {}),  # (MISSING6, U155)
                  "_curse_uses": curse_uses(self.build, stats, texts, (self.distance or (natural_distance(main_types, self.main_skill, self.nova_reach[0]), ""))[0])
                  if any("AppliesCurse" in types for types in gem_types.values())
                  or any(models.CURSE_ON_HIT.search(t) for t in texts) else []}
