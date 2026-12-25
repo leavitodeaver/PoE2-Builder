@@ -36433,14 +36433,37 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
 QP_QUEST = "needs the quest"  # (memory quest-locked-ascendancy-nodes: Devotion to the King, quest flag 5708)
 
 
-def sprint_loss(sides: Iterable[tuple[float, float, str]], bout: float, cycle: float) -> tuple[float, str]:
+def late_presses(cooldown: float, bout: float, cycle: float) -> float:
+    """(MISSING11, AUDIT112 A67-636: an OVERCOUNT) the share of its uses a skill on a `cooldown` keeps when none can be pressed in the last
+    `bout` s of each `cycle` s: pressed as soon as it is ready, a use that comes ready in a bout waits for the bout's end, and every
+    later one is late with it. Each such wait starts the pattern again at the pause's start, so one round of it is the whole answer:
+    the k-th press is the first to fall into a bout, k uses in ceil(k x cooldown / cycle) cycles. 1 where none ever does."""
+    if cooldown <= 0 or not math.isfinite(cycle) or bout >= cycle:
+        return 0.0
+    for k in range(1, 1001):
+        rounds, into = divmod(k * cooldown, cycle)
+        if cycle - 1e-9 > into > cycle - bout + 1e-9:
+            return k * cooldown / ((rounds + 1) * cycle)
+    return 1.0
+
+
+def sprint_loss(sides: Iterable[tuple], bout: float, cycle: float) -> tuple[float, str]:
     """(MISSING11, AUDIT112 A67-623: an OVERCOUNT) (the DPS the side skills you press lose to a Sprint of `bout` s in each `cycle` s, how).
-    `sides`: ((DPS, seconds from one press to the next: its cooldown, its duration or the search's pace; name), ...). A press
-    that falls into the bout waits for its end, so a skill pressed every `gap` s loses only what the bout is longer than that gap:
+    `sides`: ((DPS, seconds from one press to the next, name, its cooldown or 0), ...). With a cooldown (A67-636): what late_presses
+    leaves of the uses it has (a skill something else holds below its cooldown has room to catch up). Without one, a press
+    can come just before the bout, so a skill or an effect pressed every `gap` s loses what the bout is longer than that gap:
     max(bout - gap, 0) / cycle of it. An endless Sprint (`cycle` inf) takes all of it. LOW: a press kept back for the pause takes no more
     of the main skill's time there."""
-    rows = [(dps * (1.0 if not math.isfinite(cycle) else max(bout - max(gap, 0.0), 0.0) / cycle if cycle > 0 else 0.0), gap, name)
-            for dps, gap, name in sides or () if dps > 0]
+    def share(gap: float, cooldown: float = 0.0) -> float:
+        if not math.isfinite(cycle):
+            return 1.0
+        if cycle <= 0:
+            return 0.0
+        if cooldown > 0:
+            return max(1 - late_presses(cooldown, bout, cycle) * max(gap, cooldown) / cooldown, 0.0)
+        return max(bout - max(gap, 0.0), 0.0) / cycle
+
+    rows = [(dps * share(gap, *waits), gap, name) for dps, gap, name, *waits in sides or () if dps > 0]
     rows = [r for r in rows if r[0] > 0]
     return sum(r[0] for r in rows), ", ".join(f"{name}: -{dps:,.0f}" + (f", pressed every {gap:.1f} s" if gap > 0 else "")
                                               for dps, gap, name in rows)
@@ -40339,6 +40362,9 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             # whether PoB scored it on its hit timer, models.volcano_side_model)
             **({"presses": real, "timer": linger is not None}
                if linger is not None or rate["name"] == VOLCANO else {}),
+            # (MISSING11, A67-636: missing6.pressed_sides) seconds from one press to the next, and its cooldown
+            **({"waits": ((number(rate.get("repeats")) or 1.0) / real, warcry_cooldown_cycle(rate))}
+               if real > 0 and rate.get(SEED_RATE) is None and warcry_cooldown_cycle(rate) > 0 else {}),
             "label": f"{rate['name']}: pressed beside the main skill*", "value": f"x{ratio:.3f}",
             "basis": f"PoB's Full DPS counts it used nonstop ({speed:.2f}/s); it's pressed {how}, {real:.2f} uses/s, "
                      + (f"each taking {action:.2f} s from the main skill" if mine is None else

@@ -2923,9 +2923,30 @@ def sprint_blast(build: Any) -> tuple[float, tuple]:
     return got[0], tuple(getattr(build, "minion_died_alone", None) or ()) if number(getattr(build, "self_damage", 0.0)) > 0 else ()
 
 
-def pressed_sides(build: Any) -> tuple[tuple[float, float, str], ...]:
-    """((DPS, seconds from one press to the next, 0 where unread; name), ...) of the Full DPS entries a press of yours feeds beside the main
-    skill (models.press_model's), for models.sprint_loss. What a model adds for a pressed skill beyond its entry isn't in it (a small
+def own_damage(build: Any, group: dict) -> dict | None:
+    """(MISSING11, U181: an UNDERCOUNT) {"skills": PoB's names of the parts that deal it, "cooldown": whether its cooldown sets how often
+    they hit} for a group whose damage reaches the score as a model's fixed added number, which no what-if moves: Queen's Procession's swarm (queens_swarm) and the illusions' explosions
+    (sprint_blast, shade_parts). None for any other. The search ranks such a group's supports by that damage (Gems.own_rises): before,
+    they all read 0 and the first the game text fitted went in."""
+    from builder.search import models
+
+    names = {g.get("name") for g in group.get("gems") or () if not g.get("support")}
+    if models.QUEENS_PROCESSION in names and getattr(build, "queens_swarm", None):
+        return {"skills": {models.QUEENS_PROCESSION}, "cooldown": True}
+    held = names & set(models.ILLUSIONS)
+    if held:
+        shades = getattr(build, "shade_parts", None)
+        if shades or getattr(build, "sprint_blast", None):
+            blasts = {models.ILLUSIONS[name][1] for name in held}  # (a part PoB may leave unnamed)
+            return {"skills": {s.get("name") or "" for s in group.get("skills") or () if s.get("id") in blasts} or held,
+                    # (while you sprint with the swarm the explosion keeps its pace, not the Shades')
+                    "cooldown": bool(shades) and not getattr(build, "queens_swarm", None)}
+    return None
+
+
+def pressed_sides(build: Any) -> tuple[tuple[float, float, str, float], ...]:
+    """((DPS, seconds from one press to the next, 0 where unread; name, its cooldown or 0), ...) of the Full DPS entries a press of yours
+    feeds beside the main skill (models.press_model's), for models.sprint_loss. What a model adds for a pressed skill beyond its entry isn't in it (a small
     OVERCOUNT of the Sprint)."""
     from builder.search.models import number
     from builder.search.objective import entry_count, press_key
@@ -2933,15 +2954,15 @@ def pressed_sides(build: Any) -> tuple[tuple[float, float, str], ...]:
     objective, stats = getattr(build, "objective", None), getattr(build, "stats", None) or {}
     main = getattr(objective, "main_entry", None)
     scales, presses = getattr(objective, "entry_scales", None) or {}, getattr(objective, "press_scales", None) or {}
-    paces, out = getattr(build, "linger_presses", None) or {}, []
+    paces, waits, out = getattr(build, "linger_presses", None) or {}, getattr(build, "press_waits", None) or {}, []
     for e in (stats.get("SkillDPS") or ()) if getattr(objective, "full", False) else ():
         name, source = e.get("name"), e.get("source") or e.get("name")
         key = press_key(name, e.get("source"))
         if key not in presses or main in (name, source):
             continue
         pace = number(paces.get(source))
-        out.append((number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses[key],
-                    1 / pace if pace > 0 else 0.0, str(name)))
+        gap, cooldown = waits.get(source) or (1 / pace if pace > 0 else 0.0, 0.0)
+        out.append((number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses[key], gap, str(name), cooldown))
     return tuple(row for row in out if row[0] > 0)
 
 

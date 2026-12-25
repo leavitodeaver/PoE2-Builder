@@ -235,6 +235,16 @@ GLOBAL_BENEFIT_SUPPORTS = frozenset({
     # pin test reads it); 1.0-only gems (not in PoB 0.5's sup_*.lua: checked), so nothing moves on 0.5
     "Puppet Master I", "Puppet Master II", "Atmospheric Mana"})
 LINEAGE_COPIES = re.compile(r"You can Socket (an|\d+) additional cop(?:y|ies) of each Lineage Support Gem", re.I)
+# (MISSING11, U181) real trials a round gives the supports that raise a group's own damage most, where a model counts that damage outside
+# Full DPS (missing6.own_damage: Queen's Procession's swarm, the illusions' explosions): search effort, LOW
+OWN_TRIALS = 3
+# (a support that quickens cooldowns: Cooldown Recovery I / II, 30% / 40% in 27643583's stat sets, Atziri's Impatience 100%; PoB's Full
+# DPS doesn't show what it adds to these, so own_rises ranks it as a third more hits: a rank only, its real trial decides)
+COOLDOWN_QUICK, COOLDOWN_RANK = re.compile(r"increasing the rate at which those Cooldowns Recover", re.I), 1 / 3
+# (a support that makes Attacks faster adds nothing to them: none is hit by your attacks' pace, though PoB's Full DPS reads them so. By
+# the 27643583 texts of the supports with an attack or skill speed stat: Rapid Attacks, Cadence, Ferocity, Hit and Run, Rigwald's Ferocity, Rage III)
+ATTACK_QUICK = re.compile(r"attack faster|(?:more|higher|granting them) attack speed|(?:significant|increased) skill speed", re.I)
+OWN_LIGHT_TRIES = 5  # (the light fill's real trials for one of their sockets, each kept only for a gain: search effort, LOW)
 META_TRIALS = 3  # spells per meta gem tried for real (trigger rates show only after a resolve)
 # (SEARCH33) Support changes each side group gets per supports step (side_groups / optimize_supports), and how far the
 # score must move before a side group whose last full sweep found nothing is swept again (a sweep is ~one what-if per
@@ -1352,6 +1362,8 @@ class Gems:
         shortlist from the last sweep (each group keeps its own)."""
         build = self.build
         groups = build.groups()
+        from builder.search import missing6
+
         meta = meta or granted is not None
         group = self.supports_group(groups, meta, granted)
         if group is None:
@@ -1454,7 +1466,9 @@ class Gems:
             # scored exactly 0, and the shortlist kept was the alphabet's first names, so the line stayed at 15K with no
             # support until the next sweep (POE2T206, 216). Then no shortlist is kept, and the next round sweeps again
             spread = ranked[0][0][0] - ranked[-1][0][0] if ranked else 0.0
-            self._set_shortlist(meta, granted, seen[:SHORTLIST] if spread > EPSILON else None)
+            # (MISSING11, U181: for a group whose own damage no what-if reads, this order says nothing: every candidate again next round)
+            blind = meta and missing6.own_damage(build, group) is not None
+            self._set_shortlist(meta, granted, seen[:SHORTLIST] if spread > EPSILON and not blind else None)
             if not meta and spread > EPSILON:
                 self.swept_ranking = [n for n in seen if n not in names]
         options = [(s, m) for (s, _), m in zip(scored, moves)]
@@ -1470,6 +1484,9 @@ class Gems:
         scouted = self.discover(index, names, options, group, skip=skip)
         if meta and full_sweep:
             scouted += self.energy_trials(index, names, options + scouted, group, skip=skip)
+        if meta:
+            tried = {m for _, m in scouted}
+            scouted += self.own_trials(index, names, group, cases, moves, skip | tried) or []  # (MISSING11, U181)
         if real_scouts and scouted:
             # (SEARCH69, SCOUT_REAL) a scouted move's real reading replaces its what-if, and a scout that lost is
             # remembered as failed: MECHD22's meta probe (POE2T16805) scouted Fiery Death at -0.135 real, then spent
@@ -1787,7 +1804,12 @@ class Gems:
 
     def weakest_slot(self, index: int, slots: list[int]) -> int:
         """The support slot whose gem adds least (by disabling each one)."""
-        scored = self.build.gem_deltas([{"group": index, "slot": s, "remove": True} for s in slots])
+        cases = [{"group": index, "slot": s, "remove": True} for s in slots]
+        group = next((g for g in self.build.groups() if g["index"] == index), None)
+        rises = self.own_rises(group, cases) if group is not None else None
+        if rises is not None:  # (MISSING11, U181: the one its own damage misses least)
+            return max(zip(rises, slots), key=lambda x: x[0])[1]
+        scored = self.build.gem_deltas(cases)
         return max(zip(scored, slots), key=lambda x: x[0][0])[1]
 
     def rebuild_main(self, deadline: float) -> bool:
@@ -2036,6 +2058,8 @@ class Gems:
         (LIGHT_FULL_SET's note) When no trial scores no lower, the best tried pick that grows no shortfall goes in
         anyway, else the first further legal support that grows none ("light_forced": pick -> its score change); a
         socket stays empty ("light_none") only when no legal support tried fits."""
+        from builder.search import roles as roles_mod
+
         build = self.build
         done: dict[int, list[str]] = {}
         if not LIGHT_SUPPORTS:
@@ -2078,7 +2102,7 @@ class Gems:
                         role_order = self.role_ranked(group, role, len(names) + 1, options)
                     known = set(options)
                     order = [c for c in role_order if c in known] + [c for c in options if c not in set(role_order)]
-                    ranked = order[:LIGHT_SUPPORT_TRIES]
+                    ranked = order[:OWN_LIGHT_TRIES if role == roles_mod.OWN else LIGHT_SUPPORT_TRIES]
                     self.__dict__.setdefault("role_log", {})[index] = role
                 elif kind in ("side", "free"):  # (no what-if: a side group's all read 0, SIDE_GAP; models' supports first)
                     adds = self._reservation_adders(group, options) if LIGHT_SPIRIT_AWARE else set()
@@ -2107,7 +2131,8 @@ class Gems:
                     tried[c] = (round(build.objective.dps(build.stats) / dps_before - 1, 4) if dps_before > 0 else 0.0)
                     scores[c] = round(build.score - before, 6)
                     if not grows(c):
-                        if build.score >= before - EPSILON:
+                        # (MISSING11, U181: a group ranked by its own damage: one that adds nothing would take the next one's socket)
+                        if build.score >= before - EPSILON and (role != roles_mod.OWN or build.score > before + EPSILON):
                             kept = c
                             break
                         fits.append((build.score, c))
@@ -2218,6 +2243,9 @@ class Gems:
             ranked = [c for _, c in sorted(zip((s for s, _ in scored), options), key=lambda x: -x[0])][:cap]
             if kind == "side":
                 ranked = self._side_ranked(options, scored, cap)
+                own = self.own_rises(group, [{"group": index, "slot": len(names) + 1, "gem": c} for c in options])
+                if own is not None:  # (MISSING11, U181)
+                    ranked = [c for _, c in sorted(zip(own, options), key=lambda x: -x[0])][:cap]
             entry["legal"] = len(options)
             before, snap = build.score, build.snapshot()
             dps_before = build.objective.dps(build.stats)
@@ -2461,6 +2489,10 @@ class Gems:
 
         if not roles_mod.ROLES_ON:
             return None
+        from builder.search import missing6
+
+        if missing6.own_damage(self.build, group) is not None:  # (MISSING11, U181)
+            return roles_mod.OWN
         found = roles_mod.group_roles(group, self._role_gems())
         # (POE2T28906: Sword Slash sat in Full DPS pressed 0 times, "no source, 0", so its what-ifs read 0: a group whose
         # pressed skills the press model scales all to 0 isn't counted, and goes to its next role)
@@ -2494,7 +2526,10 @@ class Gems:
         index = group["index"]
         saved = Gems.rank_state(self) if ROLE_RANK_RESTORE and batch and role in (roles_mod.DAMAGE, roles_mod.DEFENCE) else None
         try:
-            if role == roles_mod.DAMAGE and batch:
+            if role == roles_mod.OWN:  # (MISSING11, U181: every option, for no text says which one raises its damage)
+                rises = self.own_rises(group, [{"group": index, "slot": slot, "gem": c} for c in pre])
+                value.update(zip(pre, rises or ()))
+            elif role == roles_mod.DAMAGE and batch:
                 scored = self.build.gem_deltas([{"group": index, "slot": slot, "gem": c} for c in batch])
                 value.update({c: s - self.build.score for (s, _), c in zip(scored, batch)})
             elif role == roles_mod.DEFENCE and batch:
@@ -2511,6 +2546,81 @@ class Gems:
                 Gems.put_incumbent(self, saved)
         pos = {c: n for n, c in enumerate(pre)}
         return sorted(options, key=lambda c: (c in adds, -round(value[c], 9), pos[c]))
+
+    def own_rises(self, group: dict, cases: list[dict]) -> list[float] | None:
+        """(MISSING11, U181) For a group whose damage a model counts outside Full DPS (missing6.own_damage), what each gem what-if of
+        `cases` (all on this group) adds to that damage, as a share of the batch's middle one (most supports add nothing); None for any
+        other group. Read from the rows of its own skills in PoB's Full DPS (not what a support explodes on its own: Concussive
+        Runes), with the group counted there for the batch only. Where its cooldown sets how often it hits, a support
+        that quickens it ranks at COOLDOWN_RANK (PoB's Full DPS takes the use rate from the attack speed). For ranking: a
+        support still needs a real trial to go in. The build is as it was on return (the group's tick put back)."""
+        from builder.search import missing6
+
+        own = missing6.own_damage(self.build, group)
+        if own is None or not cases:
+            return None
+        call, index, ticked = self.build.call, group["index"], bool(group.get("fullDPS"))
+
+        read: list[float] = []
+        try:
+            if not ticked:
+                call("setGroup", index=index, fullDPS=True, fields=[])
+            for start in range(0, len(cases), 50):
+                for r in call("gemDeltas", cases=cases[start:start + 50], fields=["FullDPS", "SkillDPS"], fullDPS=True,
+                              skipEHP=True)["results"]:
+                    read.append(sum(float(e.get("dps") or 0) * float(e.get("count") or 1) for e in r.get("SkillDPS") or ()
+                                    if (e.get("name") or "") in own["skills"]))
+        finally:
+            if not ticked:
+                call("setGroup", index=index, fullDPS=False, fields=[])
+        dealt = sorted(v for v in read if v > 0)
+        if not dealt:
+            return [0.0] * len(cases)
+        base = dealt[len(dealt) // 2]
+        held = [g["name"] for g in group["gems"]]
+
+        def recovery(name: str | None) -> float:
+            return self.cooldown_recovery(name) if own["cooldown"] and name else 0.0
+
+        texts = self._role_gems()
+
+        def quick(name: str | None) -> bool:
+            return bool(name and ATTACK_QUICK.search((texts.get(name) or {}).get("description") or ""))
+
+        return [(0.0 if quick(case.get("gem")) else value / base - 1) + recovery(case.get("gem"))
+                - recovery(held[case["slot"] - 1] if case["slot"] <= len(held) else None)
+                for value, case in zip(read, cases)]
+
+    def cooldown_recovery(self, name: str) -> float:
+        """What a support that quickens cooldowns by its game text is ranked at (COOLDOWN_RANK); 0 for another."""
+        return COOLDOWN_RANK if COOLDOWN_QUICK.search((self._role_gems().get(name) or {}).get("description") or "") else 0.0
+
+    def own_trials(self, index: int, names: list[str], group: dict, cases: list[dict], moves: list[tuple[int, str]],
+                   skip: set | None = None) -> list | None:
+        """(MISSING11, U181) The OWN_TRIALS moves that raise such a group's own damage most (own_rises), each tried for real, as
+        energy_trials does: (its real score, the move). None for any other group."""
+        rises = self.own_rises(group, cases)
+        if rises is None:
+            return None
+        best: dict[str, tuple[float, tuple[int, str]]] = {}
+        for rise, move in zip(rises, moves):
+            if not (skip and move in skip) and (move[1] not in best or rise > best[move[1]][0]):
+                best[move[1]] = (rise, move)
+        found, before, snap = [], self.build.score, None
+        for _, move in sorted(best.values(), key=lambda x: -x[0])[:OWN_TRIALS]:
+            if self.support_late("scout"):
+                break
+            snap = snap or self.build.snapshot()
+            self.scouting = True
+            scout_start = clock.now()
+            try:
+                self.commit(index, self.with_move(names, move), group)
+                found.append((self.build.score, move))
+                self.take_back(index, names, group, before, snap)
+            finally:
+                self.scouting = False
+            note_trial_seconds("scout", clock.now() - scout_start)
+        return found
 
     def rank_state(self) -> dict | None:
         """(ROLES16: ROLE_RANK_RESTORE) The build's state before a ranking batch, as put_incumbent takes it back (the
