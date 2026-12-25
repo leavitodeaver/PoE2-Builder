@@ -286,18 +286,23 @@ def _part_time(share: float) -> bool:
 
 
 def self_cursed_share(texts: Iterable[str], deaths: float) -> tuple[float, str]:
-    """(the share of the fight any of Soul Mantle's curses is on you, how) from the totems that die a second."""
+    """(the share of the fight any of the build's random curses is on you, how): Soul Mantle's, from the totems that die a second,
+    and (TRAIN193A, the join with ITEMS30: an OVERCOUNT) Dreamer's Benediction's, one a skill use. `deaths`: the curses that
+    land on you a second, whichever brings them (assumptions.random_curse_landings)."""
     from builder.search import recovery
 
     lines = [str(t).strip() for t in texts or ()]
     if any(recovery.CURSE_IMMUNE.match(t) for t in lines):
         return 0.0, "you're immune to Curses"
-    if not any(recovery.SOUL_MANTLE.match(t) for t in lines) or number(deaths) <= 0:
+    item = recovery.random_curses(lines)
+    if not item or number(deaths) <= 0:
         return 0.0, "nothing in the build Curses you"
     longer = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
                  for t in lines if (m := recovery.CURSE_DURATION_ON_YOU.match(t)))
     seconds = recovery.SOUL_CURSE_SECONDS * max(1 + longer / 100, 0.0)
     share = 1 - math.exp(-number(deaths) * seconds)
+    if item != "Soul Mantle":
+        return share, f"{item}: {number(deaths):.3f} curses land on you a second, {seconds:g} s each"
     return share, f"Soul Mantle: a curse on you at each of {number(deaths):.3f} totem deaths a second, {seconds:g} s each"
 
 

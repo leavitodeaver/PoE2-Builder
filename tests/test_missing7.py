@@ -175,6 +175,14 @@ def test_while_cursed_lines_follow_soul_mantles_curses():
     assert m7.while_cursed_model([loss, MANTLE], 0.1, False, full=True)[0][0]["value"] == -4.0
 
 
+def test_while_cursed_lines_follow_dreamers_benediction_too():
+    """(TRAIN193A, the join with ITEMS30) its curses land at your skill uses: 0.5 a second, 6 s each."""
+    dream = "A random Curse is inflicted on you when you use a Skill, ignoring Curse Limit"
+    mods, _part, notes = m7.while_cursed_model([WRAP, dream], 0.5, reflected=False)
+    assert mods[0]["value"] == pytest.approx(20 * (1 - math.exp(-3.0)), rel=1e-3)
+    assert "Dreamer's Benediction: 0.500 curses land on you a second" in notes[0]["basis"]
+
+
 SAVAGE = "10% increased Damage taken if you've taken a Savage Hit Recently"
 
 
