@@ -4087,6 +4087,9 @@ function bridge.installSocketCompanions()
 			end
 		end
 		minion.minionData.skillList = ids
+		if kind.squire then  -- (SQUIRE1)
+			bridge.squireOwnStats(activeSkill, minion, levels)
+		end
 		local plain = calcs.createActiveSkill
 		calcs.createActiveSkill = function(effect, ...)
 			local want = effect and effect.grantedEffect and levels[effect.grantedEffect.id]
@@ -4110,13 +4113,6 @@ function bridge.installSocketCompanions()
 			else
 				minionSkill.skillModList:NewMod("Damage", "MORE", kind.more * #ids, kind.label .. ": per different socketed skill")
 			end
-			if kind.squire then  -- (ITEMS22) the Squire's own gear (bridge.setSquireGear): its items' mods on its skills
-				for _, slotName in ipairs(bridge.squireGearSlots or { }) do
-					for _, mod in ipairs(bridge.squireGear[slotName].mods) do
-						minionSkill.skillModList:AddMod(mod)
-					end
-				end
-			end
 		end
 	end
 	local buildModList = calcs.buildActiveSkillModList
@@ -4125,14 +4121,16 @@ function bridge.installSocketCompanions()
 		if squire and env.player then
 			-- (META2) per calculation: your weapon, if the Squire may wield it, is its copy (PoB's minionUses with no
 			-- item set: CalcActiveSkill uses env.player.weaponData1, CalcPerform adds the item's mods to the minion)
-			local item = env.player.itemList and env.player.itemList["Weapon 1"]
+			-- (SQUIRE1) his own weapon (bridge.setSquireGear "Weapon 1") first; a copy of yours only without one
+			local own = bridge.squireGear and bridge.squireGear["Weapon 1"]
+			local item = own and own.item or (env.player.itemList and env.player.itemList["Weapon 1"])
 			local base = item and item.base
 			local kindName = base and base.type
 			if kindName == "Staff" then
 				kindName = (base.subType == "Warstaff") and "Staff" or nil
 			end
 			bridge.squireWeapon = kindName and SQUIRE_WEAPONS[kindName] and kindName or nil
-			squire.minionUses = bridge.squireWeapon and { ["Weapon 1"] = true } or nil
+			squire.minionUses = not own and bridge.squireWeapon and { ["Weapon 1"] = true } or nil
 			if env.build and not env.squireLevelMod then  -- "Squire is one level lower than you"
 				env.squireLevelMod = true
 				env.modDB:NewMod("SkillData", "LIST", { key = "minionLevel",
@@ -10175,7 +10173,7 @@ function bridge.setSquireGearItem(slotName, raw)
 	bridge.squireGear = bridge.squireGear or { }
 	if raw then
 		local item = makeItem(raw, "squire " .. tostring(slotName))
-		bridge.squireGear[slotName] = { raw = raw, mods = item.modList or (item.slotModList and item.slotModList[1]) or { } }
+		bridge.squireGear[slotName] = { raw = raw, item = item, mods = item.modList or (item.slotModList and item.slotModList[1]) or { } }
 	else
 		bridge.squireGear[slotName] = nil
 	end
@@ -10185,6 +10183,74 @@ function bridge.setSquireGearItem(slotName, raw)
 	end
 	table.sort(names)
 	bridge.squireGearSlots = names
+end
+
+-- (SQUIRE1) What the Squire has of his own, put where PoB builds the minion's stats (initMinionModDB adds the summon
+-- skill's extraSkillModList to the minion's modDB, CalcPerform): his items' lines (so Life, Strength, a keystone line and
+-- "Spell Damage also applies to Attacks" work on him), his weapon's own damage / speed / crit, the gem's "+N to all
+-- Attributes" (additional_all_attributes) and "+25 to each Attribute per Socketed Gem which requires that Attribute,
+-- doubled for Single-Attribute Gems" (mercenary_companion_attributes_per_socketed_gem_of_attribute; checked against a real
+-- Squire's panel, 1,253 / 184 / 257: SQUIRE1's report), and "+N to Level of all Melee Skills" on his items (levels).
+function bridge.squireOwnStats(activeSkill, minion, levels)
+	local own = bridge.squireGear and bridge.squireGear["Weapon 1"]
+	local weaponData = own and own.item and own.item.weaponData and own.item.weaponData[1]
+	if weaponData then
+		minion.weaponData1, minion.weaponData2 = weaponData, { }
+	end
+	local extra = 0
+	for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+		for _, mod in ipairs(bridge.squireGear[slotName].mods) do
+			local value = mod.name == "GemProperty" and mod.value
+			if type(value) == "table" and value.key == "level" then
+				local words = value.keywordList or { value.keyword }
+				for _, word in ipairs(words) do
+					if word == "melee" or word == "attack" or word == "all" then
+						extra = extra + (value.value or 0)
+						break
+					end
+				end
+			end
+		end
+	end
+	for id, at in pairs(levels) do
+		local rows = data.skills[id] and data.skills[id].levels
+		if extra ~= 0 and rows and rows[(at.level or 1) + extra] then
+			levels[id] = { level = at.level + extra, quality = at.quality }
+		end
+	end
+	if activeSkill.squireOwnIn then
+		return
+	end
+	activeSkill.squireOwnIn = true
+	local into = activeSkill.extraSkillModList
+	for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+		for _, mod in ipairs(bridge.squireGear[slotName].mods) do
+			into[#into + 1] = mod
+		end
+	end
+	local set = activeSkill.activeEffect.grantedEffect.statSets[1]
+	local row = set and set.levels and set.levels[activeSkill.activeEffect.level]
+	local gained = { Str = 0, Dex = 0, Int = 0 }
+	for name in pairs(gained) do
+		gained[name] = (row and tonumber(row[1]) or 0) + (activeSkill.activeEffect.quality or 0)
+	end
+	for _, gem in ipairs(activeSkill.socketGroup.gemList or { }) do
+		local gemData = gem.enabled ~= false and gem.gemData
+		if gemData and gemData.grantedEffectId ~= "SquireCompanionPlayer" then
+			local needs = { }
+			for name, field in pairs({ Str = "reqStr", Dex = "reqDex", Int = "reqInt" }) do
+				if (gemData[field] or 0) > 0 then
+					needs[#needs + 1] = name
+				end
+			end
+			for _, name in ipairs(needs) do
+				gained[name] = gained[name] + (#needs == 1 and 50 or 25)
+			end
+		end
+	end
+	for name, value in pairs(gained) do
+		into[#into + 1] = modLib.createMod(name, "BASE", value, "Summon Squire")
+	end
 end
 
 -- What-if Squire items: cases { slot = "Gloves", raw = "<item>" }, each scored, then the gear put back
