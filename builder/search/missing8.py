@@ -6,7 +6,8 @@ with a note that says so.
 """
 from __future__ import annotations
 
-from typing import Any, Iterable
+import math
+from typing import Any, Callable, Iterable
 
 from builder.search import live_stats
 from builder.search.models import number
@@ -153,3 +154,139 @@ def vortex_burn(assume: Any, main: Any, stats: dict, copied: Iterable[str] = ())
     mods = [models.added_input(name.replace(" ", "") + "Burn", total - scored) for name, (total, scored, _) in best.items()
             if abs(total - scored) > 1e-6]
     return mods, [note for _, _, note in best.values()]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 2. Splintering Ice (support, 1.0; U25): "Supports Skills which create Ice Crystals, causing the Ice Crystals to Trigger the
+# Matching Ice Fragments skill when they lose life": support_frozen_fragments_create_ice_fragment_every_X_life_lost, 10 at
+# level 1, 3,302 at level 20. Before: PoB lists BOTH Fragment effects in the group (an Attack one, a Spell one:
+# TriggeredSupportSplinteringIceIceFragmentAttackPlayer / SpellPlayer) and rates them as plain triggers: an OVERCOUNT (one of
+# the two never fires for a skill, SPLIT_ATTACK_IDS' note) and a rate that knows no crystal. Now both of PoB's entries come out
+# of Full DPS and the matching one counts at the crystals the build breaks near the boss.
+# - Crystals broken a use: assumptions.crystal_explosion_count (GEM74 / GEM75: the build's breakers at their own rates, the
+#   crystals within an explosion's reach of the boss, the share he stays); Midnight Zenith's, zenith_crystals. Each has the
+#   Life PoB gives it (iceCrystalLife), so it throws floor(Life / X) Fragments before it is gone.
+# - KeywordPopups IceFragment: "If a Skill creates multiple Ice Fragments at the same time, only one of them can damage a
+#   single enemy". A breaker takes a crystal's whole Life at once: one hit on the boss a break, however many it throws. The
+#   main skill's own hits wear one down: a hit that crosses X throws its own. The upper row counts every Fragment alone.
+# - The triggered skill has 5 stored uses and a 0.2 s cooldown (GrantedEffectsPerLevel, both variants): at most 5 at once and
+#   1 / cooldown a second (PoB's cooldown, so the build's recovery counts).
+# - A Fragment flies 0.1-4 m from its crystal and explodes 2.5 s later over 1.8 m: models.fragment_reach from where the
+#   crystals stand (0.8 m apart, CRYSTAL_SPACING), Scattered Fragments' throw with that support.
+# Caveats checked: a group neither main nor in Full DPS isn't scored (as Shred's Fragments); no crystal broken: 0, said. Not
+# counted: crystals the boss breaks by walking into them (KeywordPopups IceCrystals, "larger monsters will destroy Ice Crystals
+# in their path"; an UNDERCOUNT), and a pack around the crystals (each monster hit by one Fragment a break).
+SPLINTERING, SPLINTERING_ENTRY = "Splintering Ice", "model-missing8-splintering-ice"
+SPLINTERING_SET, SPLINTERING_STAT = "SupportSplinteringIcePlayer", "support_frozen_fragments_create_ice_fragment_every_X_life_lost"
+SPLINTERING_FRAGMENT = "TriggeredSupportSplinteringIceIceFragmentSpellPlayer"  # (the Attack one has the same reach and fuse)
+SPLINTERING_STORED, SPLINTERING_COOLDOWN, SPLINTERING_BLAST = 5.0, 0.2, 1.8
+
+
+def splintering_breaks(crystals: float, life: float, per: float, whole: bool = False, hit: float = 0.0,
+                       stored: float = SPLINTERING_STORED) -> tuple[float, float]:
+    """(Fragment groups a use of the crystal maker, Fragments in each): `crystals` broken a use of `life` each, a Fragment for
+    each `per` Life lost. `whole`: one blow breaks them all; `hit`: no breaker, the main skill's hits of that size wear them
+    down one hit after another."""
+    each = math.floor(life / per) if per > 0 else 0
+    if each <= 0 or crystals <= 0:
+        return 0.0, 0.0
+    if whole:
+        return min(crystals, 1.0), min(stored, each * max(crystals, 1.0))
+    if 0 < hit < life:
+        blows = min(each, math.ceil(life / hit))
+        return crystals * blows, min(stored, each / blows)
+    return crystals, min(stored, float(each))
+
+
+def splintering_model(maker: str, uses: float, crystals: float, life: float, per: float, damage: float, how: str,
+                      whole: bool = False, hit: float = 0.0, cooldown: float = 0.0, blast: float = 0.0,
+                      land: tuple[float, float] | None = None, boss: dict | None = None,
+                      variant: str = "Spell") -> tuple[float, dict]:
+    """(DPS on the boss, the note): `maker` used `uses` a second, `damage` one Fragment's hit on the boss."""
+    from builder.search import bosses, models
+
+    cooldown, blast = cooldown or SPLINTERING_COOLDOWN, blast or SPLINTERING_BLAST
+    land = land or tuple(live_stats.value(SPLINTERING_FRAGMENT, f"skill_fragment_{end}_firing_distance", typed) / 10
+                         for end, typed in (("min", 1.0), ("max", 40.0)))
+    groups, each = splintering_breaks(crystals, life, per, whole, hit)
+    rate = min(uses * groups, 1.0 / cooldown / each) if each > 0 else 0.0
+    size = bosses.hit_radius(boss)[0]
+    stand = max(crystals, 1.0)
+    offset = models.CRYSTAL_SPACING * (stand * stand - 1) / (4 * stand)  # (the mean distance along a line through the boss)
+    reach = models.fragment_reach(each, blast + size + models.FRAGMENT_AUTO_AIM, offset, land=land) if each > 0 else 0.0
+    one = models.fragment_reach(1.0, blast + size + models.FRAGMENT_AUTO_AIM, offset, land=land)
+    dps, upper = rate * reach * damage, rate * each * one * damage
+    label = f"{SPLINTERING}: Ice Fragments from {maker}'s crystals*"
+    if dps <= 0:
+        why = ("the build breaks none of its crystals near the boss" if uses * crystals <= 0 else
+               f"a crystal's {life:,.0f} Life is less than the {per:,.0f} a Fragment takes" if groups <= 0 else
+               "PoB gives the Fragment no hit (its weapon)")
+        return 0.0, {"label": label, "value": 0, "entry": SPLINTERING_ENTRY, "confidence": "MEDIUM", "basis": f"{why} ({how})"}
+    return dps, {
+        "label": label, "value": f"{dps:,.0f} DPS", "entry": SPLINTERING_ENTRY, "confidence": "LOW-MEDIUM",
+        "basis": (f"{uses:.2f} uses a second x {crystals:.2f} crystals broken near the boss ({how}), {life:,.0f} Life each, a "
+                  f"Fragment for each {per:,.0f} lost: {rate:.2f} throws a second of {each:.3g}, one of a throw can hit the boss "
+                  f"and {reach:.0%} do ({land[0]:g}-{land[1]:g} m from the crystal, {blast:g} m blast) x {damage:,.0f} (PoB's "
+                  f"{variant} Fragment). PoB's own two entries are out. If every Fragment hit on its own: {upper:,.0f}"),
+        "play": f"Stand {maker}'s crystals on the boss and break them. Without it 0, with it {dps:,.0f} DPS"}
+
+
+def splintering(assume: Any, main: Any, stats: dict, cut: Callable[[dict], Any] | None = None) -> tuple[float, list[dict]]:
+    """(added DPS, notes): splintering_model for each enabled group holding the support and its Fragments, counted for the
+    main skill or a group in Full DPS; PoB's two Fragment entries for the group taken out through `cut`."""
+    from builder.search import assumptions as rules, bosses, models, r10_patch101
+
+    build = assume.build
+    fragment = models.ICE_TIPPED_FRAGMENT
+    main_index = main.group if main is not None else None
+    full = bool(getattr(build.objective, "full", False))
+    press = getattr(build.objective, "press_scales", None) or {}
+    boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+            bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+    total, notes = 0.0, []
+    for group in build.groups():
+        skills = group.get("skills") or []
+        at = [i for i, x in enumerate(skills, 1) if x["name"] == fragment]
+        if (not group.get("enabled", True) or not at
+                or not any(g.get("name") == SPLINTERING and g.get("enabled", True) for g in group.get("gems") or [])):
+            continue
+        index, in_full = group["index"], bool(group.get("fullDPS"))
+        rows = build.call("useRates", indices=[index] * len(at), actives=at)["rates"]
+        if in_full and cut is not None:
+            cut({fragment: sum(number(r.get("TotalDPS")) for r in rows) * rules._child_left(build, group)})
+        if index != main_index and not (in_full and full):
+            continue
+        spot = next((i for i, x in enumerate(skills, 1) if x["name"] in models.ICE_CRYSTAL_SETS), 0)
+        if not spot:
+            continue
+        maker = skills[spot - 1]["name"]
+        attack = "Attack" in set((build.ctx.gems.get(maker) or {}).get("skillTypes") or [])
+        fires = models.split_variant(skills, fragment, attack)
+        row = rows[at.index(fires)] if fires in at else rows[0]
+        speed = number(row.get("speed"))
+        sets = build.call("setRates", index=index, active=fires or at[0]).get("sets") or [{}]
+        damage = number(row.get("TotalDPS")) / speed if speed > 0 else number(sets[0].get("AverageDamage"))
+        got = next((x for x in build.call("activeSkills", supportStats=[SPLINTERING_STAT])["skills"]
+                    if x.get("name") == maker and x.get("group") == index), {})
+        per = (number((got.get("supportStats") or {}).get(SPLINTERING_STAT))
+               or live_stats.value(SPLINTERING_SET, SPLINTERING_STAT, 3302.0, 20))
+        breakers = assume.crystal_breakers(index, main.name if main is not None else "")
+        whole = any(w for _, _, r, w in breakers if r > 0)
+        maker_row = next(iter(build.call("useRates", indices=[index], actives=[spot])["rates"]), None) or {}
+        life = number(maker_row.get("iceCrystalLife"))
+        if index == main_index:
+            uses, uses_how = number(models.at_main_share(stats, per_use=False).get("Speed")), "the main skill"
+        else:
+            uses, uses_how = next(((u, w) for r, u, w in assume._side_rows(main_index, lambda g, i=index: g["index"] == i)
+                                   if r.get("name") == maker), (0.0, "no use rate read from PoB"))
+        crystals, how = rules.crystal_explosion_count(build, maker, index, spot, breakers)
+        worn = 0.0 if breakers or main is None or index == main_index else number(stats.get("AverageDamage"))
+        scale = dict(whole=whole, hit=worn, cooldown=number(row.get("cooldown")),
+                     blast=number(row.get("areaRadius")) / 10, land=r10_patch101.scattered_land(group), boss=boss,
+                     variant="Attack" if attack else "Spell")
+        dps, note = splintering_model(maker, uses, crystals, life, per, damage, f"{uses_how}; {how}", **scale)
+        rules.press_add(build, group, maker, press, "SplinteringIce", lambda f, a=(maker, uses, crystals, life, per, damage, how),
+                        s=scale: splintering_model(a[0], a[1] * f, *a[2:], **s)[0], main_index, uses)
+        total += dps
+        notes.append(note)
+    return total, notes

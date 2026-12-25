@@ -17241,6 +17241,10 @@ class Assumptions:
         hand_notes += shred_notes
         for note in shred_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
+        if m8_rules.SPLINTERING_ENTRY not in forbidden:  # (MISSING8 section 2: a Fragment for each X Life a crystal loses)
+            m8_ice, m8_ice_notes = m8_rules.splintering(self, main, stats, self.cut_entries)
+            hand_mods += [models.added_input("SplinteringIce", m8_ice)] if m8_ice > 0 else []
+            hand_notes += m8_ice_notes
         side_ground_pay(build, main)  # (MECHR50 row 4: a side Shocked Ground's worth, for the ledger's pay only)
         flames, flames_notes = fan_the_flames(build, main)  # (GEM23: on hits vs an Ignited boss; PoB's entry out of Full DPS)
         hand_mods += [models.added_input("FanTheFlames", flames)] if flames > 0 else []

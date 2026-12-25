@@ -14,3 +14,17 @@
     counts, as the game's Debuff rule says, for the share of the fight one lies on the boss.
   sources: ["builder/search/missing8.py section 1", "game 27643583 BlazingVortexNovaPlayer, TornadoShotNovaPlayer; KeywordPopups Debuff"]
   status: proposed
+
+- id: model-missing8-splintering-ice
+  title: "Splintering Ice: Ice Fragments for the Life your Ice Crystals lose near the boss"
+  kind: model
+  model: splintering
+  match: '^$'
+  stats: ["support_frozen_fragments_create_ice_fragment_every_X_life_lost"]
+  skill: [Splintering Ice]
+  confidence: LOW-MEDIUM (one Fragment hit on the boss a break; the crystals broken are GEM74's reading)
+  notes: >-
+    MISSING8 (MISSING_LIST U25). PoB rates both Fragment effects (Attack and Spell) as plain triggers: an OVERCOUNT, one of
+    them never fires. Now the matching one counts, at the crystals the build breaks near the boss.
+  sources: ["builder/search/missing8.py section 2", "game 27643583 SupportSplinteringIcePlayer; KeywordPopups IceFragment, IceCrystals"]
+  status: proposed

@@ -136,3 +136,54 @@ def test_arrows_use_the_vortices_up(standing):
 def test_a_tornado_lands_on_the_boss_it_is_shot_at(standing):
     mods, (note,) = m8.vortex_burn(burning_build(name="Tornado Shot", side_uses=1 / 15), main_of(), {"Speed": 2.0})
     assert added(mods) == pytest.approx(1000.0) and "Physical" in note["play"]
+
+
+# --- section 2: Splintering Ice (U25) ----------------------------------------------------------------------------------
+def test_a_breaker_makes_one_throw_a_crystal_and_a_warcry_one_a_wall():
+    assert m8.splintering_breaks(2.0, 12714, 3302) == (2.0, 3.0)
+    assert m8.splintering_breaks(5.0, 12714, 3302, whole=True) == (1.0, 5.0)  # (15 Fragments: 5 stored uses)
+    assert m8.splintering_breaks(0.4, 12714, 3302, whole=True) == (0.4, 3.0)
+    assert m8.splintering_breaks(2.0, 3000, 3302) == (0.0, 0.0)
+
+
+def test_hits_wear_a_crystal_down_one_throw_at_a_time():
+    assert m8.splintering_breaks(1.0, 12714, 3302, hit=2000) == (3.0, 1.0)  # (7 hits, 3 of them cross a step)
+    assert m8.splintering_breaks(1.0, 12714, 3302, hit=9000) == (2.0, 1.5)
+    assert m8.splintering_breaks(1.0, 12714, 3302, hit=50000) == (1.0, 3.0)
+
+
+def test_splintering_counts_what_lands_and_never_passes_its_cooldown(standing):
+    dps, note = m8.splintering_model("Frost Wall", 0.25, 2.0, 12714, 3302, 1000.0, "breakers", land=(0.1, 4.0))
+    share = models.fragment_reach(3, 1.8 + 1.0 + models.FRAGMENT_AUTO_AIM, 0.8 * 3 / 8, land=(0.1, 4.0))
+    assert dps == pytest.approx(0.25 * 2 * share * 1000) and note["entry"] == m8.SPLINTERING_ENTRY
+    fast, _ = m8.splintering_model("Frost Wall", 50.0, 2.0, 12714, 3302, 1000.0, "breakers", land=(0.1, 4.0))
+    assert fast == pytest.approx(5 / 3 * share * 1000)
+    assert m8.splintering_model("Frost Wall", 0.25, 0.0, 12714, 3302, 1000.0, "none")[0] == 0
+
+
+def splintering_build(monkeypatch, full=True, attack=False, breakers=()):
+    from builder.search import assumptions
+    ids = ["TriggeredSupportSplinteringIceIceFragmentSpellPlayer", "TriggeredSupportSplinteringIceIceFragmentAttackPlayer"]
+    maker = "Glacial Bolt" if attack else "Frost Wall"
+    groups = [{"index": 1, "enabled": True, "fullDPS": True, "skills": [{"name": "Main"}], "gems": []},
+              {"index": 2, "enabled": True, "fullDPS": full, "gems": [{"name": maker}, {"name": "Splintering Ice"}],
+               "skills": [{"name": maker, "id": "x"}] + [{"name": models.ICE_TIPPED_FRAGMENT, "id": i} for i in ids]}]
+    rows = {1: {"name": maker, "iceCrystalLife": 12714}, 2: {"TotalDPS": 500.0, "speed": 5.0}, 3: {"TotalDPS": 2000.0, "speed": 5.0}}
+    calls = {"useRates": lambda **k: {"rates": [rows[i] for i in k["actives"]]}, "setRates": lambda **k: {"sets": []},
+             "activeSkills": lambda **k: {"skills": [{"name": maker, "group": 2, "supportStats": {m8.SPLINTERING_STAT: 3302}}]}}
+    build = SimpleNamespace(call=lambda what, **kw: calls[what](**kw), groups=lambda: groups, ctx=SimpleNamespace(
+        request=None, gems={maker: {"skillTypes": ["Attack"] if attack else ["Spell"]}}), objective=SimpleNamespace(full=True))
+    monkeypatch.setattr(assumptions, "crystal_explosion_count", lambda *a, **k: (2.0, "two"))
+    return SimpleNamespace(build=build, crystal_breakers=lambda *a: list(breakers),
+                           _side_rows=lambda index, pick: [({"name": maker}, 0.25, "cooldown")])
+
+
+def test_both_of_pobs_fragment_entries_go_and_the_matching_one_counts(standing, monkeypatch):
+    cuts = []
+    breaker = [("Glacial Cascade", 2.0, 1.0, False)]
+    spell, (note,) = m8.splintering(splintering_build(monkeypatch, breakers=breaker), main_of(), {}, cuts.append)
+    assert cuts == [{models.ICE_TIPPED_FRAGMENT: 2500.0}]
+    assert spell == pytest.approx(m8.splintering_model("Frost Wall", 0.25, 2.0, 12714, 3302, 100.0, "")[0])
+    shot, _ = m8.splintering(splintering_build(monkeypatch, attack=True, breakers=breaker), main_of(), {}, cuts.append)
+    assert shot == pytest.approx(4 * spell)  # (the Attack Fragment's 400 a hit, not both)
+    assert m8.splintering(splintering_build(monkeypatch, full=False), main_of(), {}, cuts.append) == (0.0, [])
