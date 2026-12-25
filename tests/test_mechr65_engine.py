@@ -13,6 +13,9 @@ from builder.search.skeletons import enumerate_skeletons
 
 MODS = ("+300 to Dexterity\n+300 to Intelligence\n+300 to Strength\n+3000 to maximum Mana\n2000% increased Mana Regeneration Rate\n"
         "20000 Life Regeneration per second\n")
+# (TRAIN193) Perfect Draw's own line, "Increases to Attack Speed apply to Critical Damage Bonus" (MISSING3 U19), makes its Critical
+# Hits stronger with Attack Speed: without Critical Hits, Attack Speed must still change nothing
+NO_CRITS = {"Perfect Draw": "Never deal Critical Hits\n"}
 
 
 @pytest.mark.parametrize("skill, stat_set, own", [("Perfect Draw", 2, 1.5), ("Supercharged Slam", None, 0.85), ("Stampede", None, None)])
@@ -24,7 +27,7 @@ def test_attack_speed_changes_nothing(engine, skill, stat_set, own):  # noqa: F8
     clean, got = build.snapshot(), []
     for more in ("", "100% increased Attack Speed"):
         build.restore(clean)
-        build.call("setConfig", vars={"customMods": MODS + more}, fields=[])
+        build.call("setConfig", vars={"customMods": MODS + NO_CRITS.get(skill, "") + more}, fields=[])
         group = build.groups()[0]["index"]
         if stat_set:
             build.call("setGroup", index=group, mainActiveSkill=1, statSet=stat_set)
