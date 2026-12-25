@@ -1525,3 +1525,40 @@ def test_u204_a_main_the_starting_mana_pays_a_millionth_of_counts_as_unpaid():
 
     held = assumptions.PAYABLE_HELD
     assert max(9.7e-7, 1.14e-6) < held / 100 and f"{held * 0.99:.3f}" == "0.000" and f"{held * 1.01:.3f}" == "0.001"
+
+
+def test_u205_the_bosss_drain_on_mana_follows_a_what_ifs_income():
+    """Where the boss's hits take the Mana as it comes in, a support's extra Mana is taken too: only what the casts get between hits
+    counts (POE2T38740: Clarity I read +6.0 on a build it moved by nothing, and stopped every support after it)."""
+    from builder.search import objective, recovery
+
+    cost, hits, income, per_hit = 40.0, 3.0, 30.0, 400.0  # (a hit takes far more than the pool ever holds between two)
+    charged, bound = recovery.mom_cost_drain(hits * per_hit, income, cost, hits)
+    assert bound and charged > 0.9 * income  # (nearly all of it: the casts keep under a tenth)
+    key = f"{objective.COST_CAP_DRAIN}:Mana"
+    flow = dict(zip(objective.DRAIN_FLOW, (income, hits * per_hit, income, cost, hits, 0.0, 0.0, 0.0)))
+    rest = {"ManaPerSecondCost": 60.0, "ManaRegenRecovery": income, key: charged, **{f"{key}:{k}": v for k, v in flow.items()}}
+    more = {**rest, "ManaRegenRecovery": income + 9.0}
+    assert objective.sustain(rest)[0] == (income - charged) / 60.0  # (at rest: the cap's own drain, to the digit)
+    share = objective.sustain(more)[0]
+    assert abs(share - recovery.mom_cast_mana(income + 9.0, cost, hits, per_hit) / 60.0) < 1e-9
+    frozen = objective.sustain({k: v for k, v in more.items() if not k.startswith(key + ":")})[0]
+    assert frozen > objective.SUSTAIN_FLOOR > share  # (before: the 9 whole, over the floor)
+    # hits that take a fixed amount whatever comes in (a small part of the income): the extra Mana is the casts', as before
+    small = recovery.mom_cost_drain(3.0, 300.0, cost, hits)
+    flow.update(read=300.0, income=300.0, drain=3.0)
+    rest = {"ManaPerSecondCost": 600.0, "ManaRegenRecovery": 300.0, key: small[0], **{f"{key}:{k}": v for k, v in flow.items()}}
+    assert abs(objective.sustain({**rest, "ManaRegenRecovery": 330.0})[0] - (330.0 - 3.0) / 600.0) < 1e-3
+
+
+def test_u205_the_drains_inputs_are_published_and_carried():
+    from types import SimpleNamespace
+
+    from builder.search import inner, objective, state
+
+    made = (30.0, 600.0, 30.0, 40.0, 1.5, 0.0, 0.0, 0.0)
+    fake = SimpleNamespace(cost_cap_drain={"Mana": 29.0, "Life": 0.0}, cost_cap_drain_flow={"Mana": made}, equipped={}, recovery_sources={},
+                           extra_stats={}, boss_stats={})
+    out = state.Build.added_stats(fake)
+    assert tuple(out[f"{objective.COST_CAP_DRAIN}:Mana:{k}"] for k in objective.DRAIN_FLOW) == made
+    assert "cost_cap_drain_flow" in inner.Search.BUILD_FIELDS

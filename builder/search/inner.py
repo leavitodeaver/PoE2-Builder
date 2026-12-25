@@ -2752,6 +2752,7 @@ class Search:
                     "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     "null_trap_mana_pay", "null_trap_throws",  # (MECHR65: duplicity.MANA_PAY, THROWS, a round behind)
                     "cost_cap_drain",  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, the cap's drains on the paying pools)
+                    "cost_cap_drain_flow",  # (MISSING11, U205: objective.DRAIN_FLOW, what each of them was made from)
                     # (R10 MODEL17: assumptions.COST_CUT_READERS, the cost cut PoB holds on the main's uses)
                     "main_cost_cut", "main_cost_cut_of", "main_cost_cut_charged",  # (ROLES3, A67-358: the charged cut)
                     "press_rate_fit",  # (ROLES3: models.PRESS_RATE_FIT, the Mana fit of the chosen press rates)

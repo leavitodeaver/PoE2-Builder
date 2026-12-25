@@ -18,7 +18,7 @@ from builder.search import squire  # (SQUIRE2: his items as PoB should read them
 from builder.search import traced  # (MISSING11, U182: a skill's readings that remember whose they are)
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
-from builder.search.objective import (CLEAR_FIELDS, COST_CAP_DRAIN, COST_CAP_GAP, COST_CAP_PAID, MAIN_HIT_INCOME, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
+from builder.search.objective import (CLEAR_FIELDS, COST_CAP_DRAIN, COST_CAP_GAP, COST_CAP_PAID, MAIN_HIT_INCOME, COST_REPLACED, COST_WARNINGS, DRAIN_FLOW, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
                                       REQ_OVERRIDES_FIELD, TOTEM_PLACING_MANA, ES_OFFERED, PACK_EVERY, PACK_PLACE,
                                       Objective)
 
@@ -1628,6 +1628,8 @@ class Build:
         for pool_name, drained in (getattr(self, "cost_cap_drain", None) or {}).items():
             if float(drained or 0.0) > 0:
                 own[f"{COST_CAP_DRAIN}:{pool_name}"] = float(drained)
+                for name, amount in zip(DRAIN_FLOW, (getattr(self, "cost_cap_drain_flow", None) or {}).get(pool_name) or ()):
+                    own[f"{COST_CAP_DRAIN}:{pool_name}:{name}"] = float(amount)  # (MISSING11, U205: objective.DRAIN_FLOW)
         # (MISSING5, A67-596: objective.ES_OFFERED) Self Sacrifice's Energy Shield a second, at the uses the income holds
         if (offered := (getattr(self, "self_sacrifice_in", None) or (0.0, 0.0))[1]) > 0:
             own[ES_OFFERED] = float(offered)

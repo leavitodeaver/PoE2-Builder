@@ -29340,6 +29340,7 @@ class Assumptions:
         self.build.cost_cap_gap = 0.0  # (SEARCHB29: objective.COST_CAP_GAP, set below)
         self.build.null_trap_mana_pay = None  # (MECHR65: duplicity.MANA_PAY, set below)
         self.build.cost_cap_drain = {}  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, set below)
+        self.build.cost_cap_drain_flow = {}  # (MISSING11, U205: objective.DRAIN_FLOW, set with it)
         self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
         self.orb_plan = None  # (MODEL15: a main Orb of Storms' play, models.orb_main_plan, set below; the hook reads it)
@@ -29626,6 +29627,9 @@ class Assumptions:
                 mom_start = (sum(got.values()) + extra, mom_hit_part, mom_steady)  # (R10 MODEL21: the starting pool)
                 extra -= charged
                 self.build.cost_cap_drain["Mana"] = charged  # (SEARCHB35, F43: objective.COST_CAP_DRAIN)
+                self.build.cost_cap_drain_flow["Mana"] = (  # (MISSING11, U205: objective.DRAIN_FLOW)
+                    sum(got.values()) + number(back.get("Mana")), mom_hit_part, mom_start[0] + mom_back, mom_cost, mom_hits, mom_steady,
+                    *(mom_burst or (0.0, 0.0)))
                 how += f", less {mom_how}"
                 if mom_bound:
                     mom_spent_start = True
@@ -29701,6 +29705,9 @@ class Assumptions:
                     life_start = (life_income - (side_life if life_fit else 0.0), life_hit, life_steady)
                     extra -= life_charged
                     self.build.cost_cap_drain["Life"] = life_charged  # (SEARCHB35, F43: objective.COST_CAP_DRAIN)
+                    self.build.cost_cap_drain_flow["Life"] = (  # (MISSING11, U205: objective.DRAIN_FLOW)
+                        sum(got.values()) + number(back.get("Life")), life_hit, life_income, life_cost, life_hits_n, life_steady,
+                        *(life_burst or (0.0, 0.0)))
                     how += (f", less {life_charged:,.1f}/s the boss's damage takes from that Life (its hits "
                             f"{life_hit:,.1f}/s at {life_hits_n:.2f} landed a second, random in time, the Life refilling "
                             f"between them to one {life_cost:,.1f} cost: recovery.mom_cast_mana, LOW-MEDIUM; damage over "
