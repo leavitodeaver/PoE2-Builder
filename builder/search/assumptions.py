@@ -16890,7 +16890,7 @@ class Assumptions:
                 mr67fz_got = entering_uses(build, main, stats, mr67fz_n)[0]
                 mr67fz_fed, mr67fz_how = conditions_mod.charges_reaching(build, "Frenzy", mr67fz_n)
                 mr67fz_labels, mr67fz_set = mr67fz_skill.get("statSets") or [], mr67fz_skill.get("statSet")
-                mr67fz_hits, mr67fz_row = {}, {}
+                mr67fz_hits, mr67fz_row, mr67fz_echo = {}, {}, 1.0
                 for mr67fz_x in mechr1.FRENZY_USE_SETS[mr67fz_n]:
                     if mr67fz_x in mr67fz_labels:
                         mr67fz_row = next(iter(build.call(
@@ -16899,11 +16899,17 @@ class Assumptions:
                         mr67fz_v = number(mr67fz_row.get("speed"))
                         mr67fz_hits[mr67fz_x] = (number(mr67fz_row.get("totalDPS")) / mr67fz_v / strikes.held(self.mods, mr67fz_n)
                                                  if mr67fz_v > 0 else 0.0)  # (MISSING6: the two Strikes' line isn't its)
+                        if mr67fz_x == "Sand Disks":  # (TRAIN194A: "on use", so once a use, whatever its spirits repeat)
+                            mr67fz_echo = missing10.spirits_held(self.mods, mr67fz_n, mr67fz_g["index"])
+                            mr67fz_hits[mr67fz_x] /= mr67fz_echo
                 mr67fz_boom = mr67fz_boomed.get((mr67fz_g["index"], mr67fz_n), 0.0) / mr67fz_got if mr67fz_got > 0 else 0.0
                 mr67fz_each, mr67fz_text = mechr1.side_frenzy_use(
                     mr67fz_n, mr67fz_labels[mr67fz_set - 1] if isinstance(mr67fz_set, int) and 0 < mr67fz_set <= len(mr67fz_labels)
                     else None, mr67fz_hits, mechr1.side_disk_path(mr67fz_n, r10_models10.build_lines(build),
                                                                   self.spread_boss_radius())[0], mr67fz_boom)
+                if mr67fz_echo > 1:
+                    mr67fz_text += (f" (the disks once a use: \"on use\", and the ancestral spirits' Echoes are part of your use; if each "
+                                    f"spirit sends its own, UNVERIFIED, x{mr67fz_echo:.2f} on the disks)")
                 # (its press value at the ASKED uses, as mr48sc_own: a press granted 0 would else stay at 0 forever)
                 mr67fz_asked = min(number(models.press_choices(build).get(mr67fz_n)),
                                    number((getattr(build, "charge_made", None) or {}).get("Frenzy")))
