@@ -1941,6 +1941,9 @@ def past_energy_shield(stats: dict, nonhit: tuple[float, float] = (0.0, 0.0)) ->
                + objective.es_recharge(stats, hits)[0]) if to_es > 0 else 0.0
     if to_es > 0 and objective.ES_OFFERED in stats:  # (MISSING5, A67-596: Self Sacrifice's, up to what the pool can hold)
         es_back += objective.es_offered(stats, taken, hits, es_back)
+    # (MISSING8, U100) a full Energy Shield takes nothing in: what comes back counts up to what the hits (each at most the
+    # pool) and the damage over time take off it; the rest of a hit goes on to Mana and Life whatever the recovery
+    es_back = min(es_back, objective.es_hit_loss(stats, taken, hits) + max(nonhit[0], 0.0))
     return to_life, max(to_es - es_back, 0.0)
 
 
@@ -2388,7 +2391,7 @@ def _es_flows(stats: dict) -> tuple[float, float, float, float]:
     from builder.search import objective
 
     taken, hits, _ = objective.boss_taken(stats)
-    dips = sum(v * (1 - min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100) for t, v in taken.items())
+    dips = objective.es_hit_loss(stats, taken, hits)  # (MISSING8, U100: a hit takes at most the pool, not its whole damage)
     fields, _ = objective.RECOVERY_POOLS["EnergyShield"]
     recharged = objective.es_recharge(stats, hits)[0]
     back = (sum(_num(stats.get(f)) for f in fields) + objective.recoup(stats, taken, "EnergyShield") + recharged

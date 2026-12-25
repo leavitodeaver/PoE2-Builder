@@ -387,6 +387,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     except Exception:
         given = 0.0
     up, recasts = uptime(covenant.cooldown, recovery)
+    build.ghorr_withered, by_cooldown = None, recasts  # (MISSING8: set below when Covenant of Ghorr is pressed)
     from builder.search import bosses
 
     try:
@@ -417,6 +418,18 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
 
     level = models.granted_level_10(models.number(getattr(getattr(build, "ctx", None), "level", 0)))
     buff = missing4.covenant_more(covenant.name, level)
+    swarm_how = ""
+    if covenant.name == "Covenant of Ghorr":
+        from builder.search import missing8  # (MISSING8 section 3: Ghorr's swarms)
+
+        pack = packs.kill_stats(build) if mapping else {}  # (A67-608: on a map, the pack's fight only)
+        fight = models.number(pack.get("_map_fight"))
+        withered, swarm_how = missing8.swarm_withered(
+            by_cooldown, recovery, given, 0.0 if fight > 0 else bosses.hit_radius(circle_stats)[0],
+            fight=fight, travel=models.number(pack.get("_map_travel")), monsters=models.number(pack.get("_map_size")) or 1.0)
+        build.ghorr_withered = (withered, swarm_how)
+        swarm_how = (f" Bloatfly Swarms: {withered:.2g} Withered on {'an average monster' if fight > 0 else 'the boss'} on average "
+                     f"({swarm_how}), capped with your other sources.")
     more = buff * up * stand
     drain = covenant.drain_per_second * active + covenant.drain_on_cast * recasts
     mods = [models.line(covenant.line, more),
@@ -441,8 +454,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
         mods += tribute_mods
         tribute_how = f" {tribute_how}."
     extra = {"Covenant of Beidat": "the deaths it causes to on-minion-death lines",
-             "Covenant of Ghorr": "the Withering Bloatfly Swarms (every 2 s; damage and Wither not on the card: a GAP, "
-                                  "an UNDERCOUNT)",
+             "Covenant of Ghorr": "the Bloatfly Swarms' own small hit (an UNDERCOUNT)",
              "Covenant of K'Tash": "Energy Shield Recharge is interrupted while it is active (not taken: an OVERCOUNT "
                                    "of recovery for a recharge build)"}[covenant.name]
     notes = [{"label": label, "value": f"x{1 + more / 100:.3f}", "confidence": "MEDIUM-LOW",
@@ -452,7 +464,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
                         f"({100 * recasts * CAST:.1f}% of the main skill's time); drains {drain:.2f}% of maximum "
                         f"{covenant.drain} a second on average ({covenant.drain_per_second:g}% a second while active"
                         + (f", {covenant.drain_on_cast:g}% on cast" if covenant.drain_on_cast else "")
-                        + f").{tribute_how} {kill_how}. Not counted: {extra}. "
+                        + f").{tribute_how}{swarm_how} {kill_how}. Not counted: {extra}. "
                           f"{LABEL}, the level-1 card{ASTERISK}"),
               "play": (f"Cast {covenant.name} where you stand to fight the boss and stay inside its 4 m; recast it "
                        f"as soon as it's ready{ASTERISK}")}]

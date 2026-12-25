@@ -2334,6 +2334,10 @@ def bloom_collected(build, skills: list[dict], texts: list[str]) -> tuple[float,
     pickup, reveal, reach_how = remnant_reach(texts, skills, flasks_mod.WILDWOOD, remnant_walk.BASE_PICKUP, build)
     share = collected_share(strategy, 1 / REMNANT_SOURCES[flasks_mod.WILDWOOD][0], moves, roll, speed, pickup, reveal,
                             remnant_life(skills, flasks_mod.WILDWOOD))[0]
+    from builder.search import missing8  # (its section 23: Oath of the Brotherhood)
+
+    share = missing8.with_oath(share, missing8.oath_share(build, texts, remnant_life(skills, flasks_mod.WILDWOOD),
+                                                          spread=remnant_walk.SPAWN_METRES)[0])
     return share, (f"{share:.0%} collected ({'a collection walk' if strategy == 'route' else 'on the fight own moves'}: "
                    f"{moves_how}; {reach_how}; simulated, LOW: R61-1)")
 
@@ -4289,6 +4293,14 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
         for covp2_key, (covp2_loss, covp2_how) in covp2_losses.items():
             covp2_heal, covp2_old = heals.get(covp2_key, (0.0, ""))
             heals[covp2_key] = (covp2_heal - covp2_loss, (covp2_old + "; " if covp2_old else "") + covp2_how)
+    from builder.search import missing8 as m8_heal  # (MISSING8 7: the Bat Idol sceptre's "Minions Leech N% of ...")
+
+    if (m8_percent := m8_heal.bat_leech_percent(texts)) > 0:
+        for m8_copy in wanted:
+            m8_life, m8_how = m8_heal.minion_leech(copy_row(rows, m8_copy), m8_percent, recovery_mod.leech_resistance(enemy_level(build)))
+            if m8_life > 0:
+                m8_old, m8_old_how = heals.get(m8_copy, (0.0, ""))
+                heals[m8_copy] = (m8_old + m8_life, (m8_old_how + "; " if m8_old_how else "") + m8_how)
     remnant, remnant_how = ally_remnant_heal(build, texts)  # (COVU3: The Hollow Mask / Selfless Remnants' Life Remnants)
     if remnant_how:
         for k in wanted:
@@ -10424,6 +10436,10 @@ def crystal_explosion_count(build: Build, name: str, index: int, spot: int,
     their own rates against the main's uses (PoB's useRates speed); None: the rates not read (GEM74's reading)."""
     from builder.search import bosses
 
+    from builder.search import missing8 as m8_frost  # (MISSING8 10: an OVERCOUNT)
+
+    if m8_frost.has_hoarfrost(build, index):
+        return 0.0, "Hoarfrost: the skill makes chilling areas instead of Ice Crystals, so none explodes"
     raw = (build.call("activeSkills", supportStats=[models.CRYSTAL_WALL_LENGTH_STAT, models.CRYSTAL_CIRCLE_STAT],
                       levelStats=[name]) or {}).get("skills") or []
     got = next((x for x in raw if x.get("name") == name and x.get("group") == index), {})
@@ -10897,6 +10913,10 @@ class Assumptions:
         build.side_pacts = side_pacts(build, found, main)  # (MECHB106, models.SIDE_PACT: Minion Pact on a side skill)
         # (R10 MECHBB1, 1.0.0 line 901: plants made inside a Toxic Domain Bloom are Overgrown; models.overgrown_share)
         build.bloom_overgrow = self.bloom_share(main) if rules10.on() else (0.0, "")
+        if rules10.on() and main is not None:
+            from builder.search import missing8 as m8_plants  # (MISSING8 20: Spring Forest)
+
+            build.bloom_overgrow = m8_plants.flask_overgrow(build, build.bloom_overgrow)
         # (MECHB12, A25-41: each curse's own duration, PoB's with the build's modifiers, for curse_uses)
         build.curse_durations = {s["name"]: models.curse_duration_1_0(s["name"], s["curseDuration"], s.get("curseBase"))
                                  for s in skills if s.get("curseDuration")}  # (R10 MECHBB1: 1.0's base on 0.5 data)
@@ -12669,6 +12689,19 @@ class Assumptions:
             p8_mods, p8_notes = parse8_lines.grasp_mods(
                 texts, found, main, skill_types_of(build.ctx, main.name) if main is not None else ())
             doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
+            from builder.search import missing8 as m8_husk  # (MISSING8 14: a drained Husk's Poisoned Ground)
+
+            if p8_mods and m8_husk.HUSK_ENTRY not in forbidden:
+                m8_husk_config = build.call("getConfig")["input"]
+                m8_husk_dps, m8_husk_notes = m8_husk.husk_cloud(
+                    number(build.call("stats", fields=["Life"]).get("Life")),
+                    models.table_at("monsterAllyLifeTable", 2 * m8_husk.granted_level(build, parse8_lines.GRASP_HUSK)) * m8_husk.HUSK_LIFE,
+                    number(build.call("stats", fields=["Speed"]).get("Speed")) * main_time_share(build, main, hits=False),
+                    number(m8_husk_config.get("enemyDistance")) / 10 or conditions_mod.natural_distance(
+                        set(skill_types_of(build.ctx, main.name)), main.name),
+                    m8_husk.HUSK_CLOUD_RADIUS + bosses.hit_radius(stats)[0], number(m8_husk_config.get("enemyChaosResist")))
+                doom_mods += [models.added_input("HuskCloud", m8_husk_dps)] if m8_husk_dps > 0 else []
+                doom_notes = doom_notes + m8_husk_notes
         if any(parse8_lines.PER_JEWEL.match(t.strip()) for t in texts):  # (PARSE9: Echo of Kalandra's per-jewel lines)
             p8_mods, p8_notes = parse8_lines.per_jewel_mods(build.call("equipped").get("slots") or {})
             doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
@@ -13768,6 +13801,9 @@ class Assumptions:
             hand_notes = hand_notes + flasks.stock_note(build, flasks.Charges.of(build))
             hand_notes = hand_notes + flasks.same_kind_note(build, flasks.Charges.of(build))  # (MECHC89: R87-2 (b))
             hand_notes = hand_notes + flasks.sanguine_10_note(build, flasks.Charges.of(build))  # (MECHC103: A66-3)
+            from builder.search import missing8 as m8_flask  # (MISSING8 22)
+
+            hand_notes = hand_notes + m8_flask.flask_node_notes(flasks._texts(build), flasks.Charges.of(build))
         if any(s.get("skillId") == "SavageFuryActivePlayer" and not s.get("disabled") for s in skills):
             # (MECHC66: models.SAVAGE_FURY's note: the frenzy at its earned share)
             fury_skills = build.call("activeSkills", levelStats=[models.SAVAGE_FURY])["skills"]
@@ -13849,6 +13885,8 @@ class Assumptions:
                                                  parry_eats, parry_stun, refute_stun, parried_payoff, parry_keep)
             hand_mods, hand_notes = hand_mods + aw_mods, hand_notes + aw_notes
         hand_notes = hand_notes + follow_ups.ngamahu_flame(self, main, stats, texts)  # (MECHR64: Ashcaller's Spirits)
+        m8_ash_mods, m8_ash_notes = follow_ups.ngamahu_ash(self, main, stats, texts)  # (MISSING8 25: they Cover him in Ash)
+        hand_mods, hand_notes = hand_mods + m8_ash_mods, hand_notes + m8_ash_notes
         r64_bb_mods, r64_bb_notes = follow_ups.black_powder_blitz(self, texts)  # (MECHR64: Shankgonne's dodge-roll blast)
         hand_mods, hand_notes = hand_mods + r64_bb_mods, hand_notes + r64_bb_notes
         sos_mods, sos_notes = self.spirits_of_solerai(found, main, stats)  # (GEMR16: Spiritfire at the Spirits made)
@@ -14261,6 +14299,11 @@ class Assumptions:
                 parse5_lines.cost_hits(p5_seen)[0] * p5_kind_share, p5_kind_size)
             p5_mods, p5_notes = parse5_lines.self_armour_model(texts, p5_cost, p5_cost_how)  # (your Armour 0 while Broken)
             hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
+            from builder.search import missing8 as m8_armour  # (MISSING8 18: "of Missing Armour")
+
+            if m8_armour.MISSING_ARMOUR_ENTRY not in forbidden:
+                p5_mods, p5_notes = m8_armour.missing_armour(texts, number(p5_read.get("Armour")), min(p5_share, p5_cost), p5_how)
+                hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
         p5_mods, p5_notes = parse5_lines.minion_freeze_mods(texts)
         hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
         if any(p.match(t.strip()) for t in texts  # (PARSE5: Leviathan Scales from the build's own rates)
@@ -16985,6 +17028,14 @@ class Assumptions:
         if not tornado_mods and vortex_rules.VORTEX_TAG not in forbidden:  # (an arrow goes into one or the other)
             vortex_mods, vortex_notes = vortex_rules.vortex_copies(self, found, main, stats, *tornado_back)
             hand_mods, hand_notes = hand_mods + vortex_mods, hand_notes + vortex_notes
+        else:
+            vortex_mods = []
+        from builder.search import missing8 as m8_rules  # (MISSING8 section 1: the damage over time of what lies on the boss)
+
+        if m8_rules.VORTEX_BURN_ENTRY not in forbidden:
+            m8_burn_mods, m8_burn_notes = m8_rules.vortex_burn(
+                self, main, stats, ([models.TORNADO_SHOT] if tornado_mods else []) + ([vortex_rules.VORTEX] if vortex_mods else []))
+            hand_mods, hand_notes = hand_mods + m8_burn_mods, hand_notes + m8_burn_notes
         if main is not None and main.name == models.FREEZING_SALVO:  # (MECH-B, MECHB18: its Seals and extra projectiles)
             raw = build.call("activeSkills", levelStats=[models.FREEZING_SALVO])["skills"]
             level = next((s.get("levelStats") or {} for s in raw if s["name"] == models.FREEZING_SALVO and s.get("levelStats")), {})
@@ -17348,6 +17399,10 @@ class Assumptions:
         hand_notes += shred_notes
         for note in shred_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
+        if m8_rules.SPLINTERING_ENTRY not in forbidden:  # (MISSING8 section 2: a Fragment for each X Life a crystal loses)
+            m8_ice, m8_ice_notes = m8_rules.splintering(self, main, stats, self.cut_entries)
+            hand_mods += [models.added_input("SplinteringIce", m8_ice)] if m8_ice > 0 else []
+            hand_notes += m8_ice_notes
         side_ground_pay(build, main)  # (MECHR50 row 4: a side Shocked Ground's worth, for the ledger's pay only)
         flames, flames_notes = fan_the_flames(build, main)  # (GEM23: on hits vs an Ignited boss; PoB's entry out of Full DPS)
         hand_mods += [models.added_input("FanTheFlames", flames)] if flames > 0 else []
@@ -17785,7 +17840,8 @@ class Assumptions:
                                                               main.group if main is not None else None, mr21bf_stats)
             mr21bf_grounds, mr21bf_rows = mr21bf_grounds + mr21bf_sg, mr21bf_rows + mr21bf_sr
             for mr21bf_name, mr21bf_attr in (("Blade Plunge", "plunge_blood_ground"),
-                                             ("Vaal Standard's Blood Fields", "vaal_blood_ground")):
+                                                     ("Vaal Standard's Blood Fields", "vaal_blood_ground"),
+                                             ("the Bat Idol's trail", "bat_blood_ground")):  # (MISSING8)
                 mr21bf_pair = getattr(build, mr21bf_attr, None)
                 if mr21bf_pair and number(mr21bf_pair[1]) > 0:
                     mr21bf_grounds.append((mr21bf_name, number(mr21bf_pair[1]), f"build.{mr21bf_attr}'s uptime"))
@@ -18483,6 +18539,7 @@ class Assumptions:
                 models.corpse_supply({s.name for s in found}, stats), len({s.name for s in found if s.corpses}),
                 number(m4_pools.get("Life")), number(m4_pools.get("Mana")), forbidden)
             mods, corpse_notes = mods + m4_mods, corpse_notes + m4_notes
+        build.core_rates = m8_rules.core_rates(mods)  # (MISSING8 15: Volatile Dead's and Bitter Dead's cores, a round behind)
         mods = mods + models.whatif_corpse_rates(found, stats)  # (MECHBB4: Fiery Death's rate for a support what-if)
         corpse_notes = corpse_notes + models.needs_a_target_note(main, mods)  # (MECHC55: a 0-use corpse main skill)
         cw_mods, cw_notes = models.corpsewade_crit(build.groups())  # (MECHBB6, POBA2B rank 569: its 0% base crit)
@@ -18785,6 +18842,117 @@ class Assumptions:
             hm_mods, hm_notes = models.hallowed_monarch_model([e["text"] for e in source_lines], hm_map, hm_rate,
                                                               hm_count, hm_how, forbidden=forbidden)
             mods, notes = mods + hm_mods, notes + hm_notes
+        from builder.search import missing8 as m8_more, objective as m8_objective  # (MISSING8 sections 4, 5, 6)
+
+        m8_texts = [e["text"] for e in source_lines]
+        if m8_more.HOLYFLAME_ENTRY not in forbidden and any(m8_more.HOLYFLAME_GRANT.match(t.strip()) for t in m8_texts):
+            m8_mods, m8_notes = m8_more.holyflame_link(
+                m8_texts, main, number(build.call("stats", fields=["Life"]).get("Life")), m8_more.granted_level(build, m8_more.HOLYFLAME))
+            mods, notes = mods + m8_mods, notes + m8_notes
+        if m8_more.SERPENT_ENTRY not in forbidden and any(m8_more.SERPENT_GRANT.match(t.strip()) for t in m8_texts):
+            notes = notes + m8_more.serpent_bearer(m8_texts, m8_objective.main_dps(getattr(build, "stats", None) or {}),
+                                                   m8_more.granted_level(build, m8_more.SERPENT))
+        m8_suns = [g["index"] for g in build.groups() if g.get("enabled", True)
+                   and any(x.get("name") == m8_more.SOLERAI and x.get("enabled", True) for x in g.get("gems") or [])]
+        if m8_suns and main is not None and m8_more.SOLERAI_ENTRY not in forbidden:
+            m8_hits = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
+            m8_lit = (getattr(build, "ailment_others", None) or {}).get("Ignite") or []
+            m8_pack = None
+            if packs_mod.is_mapping_build(build):  # (MISSING8 6: the pack burning in the Sun)
+                m8_kills, m8_best = packs_mod.kill_stats(build), next(
+                    (e for e in (getattr(build, "stats", None) or {}).get("SkillDPS") or [] if e.get("name") == "Best Ignite DPS"), {})
+                m8_pack = m8_more.sun_on_pack(
+                    number(m8_best.get("dps")) if m8_best.get("source") != main.name else 0.0, sum(h * c for _, h, c, _ in m8_lit), m8_hits,
+                    number(m8_kills.get("_map_size")), number(m8_kills.get("_map_targets")), number(m8_kills.get("_map_fight")))
+            m8_sun = m8_more.solerai_spite(
+                main.name, main.group in m8_suns, m8_hits, (getattr(build, "ailment_uptimes", None) or {}).get("Ignited"), m8_pack,
+                next((f"An Ignite taken from an add reaches him {o[1]:.3f} times a second" for o in m8_lit if o[0] == m8_more.SUN_SOURCE), ""))
+            from builder.search.objective import pop_clear_added as m8_pop
+
+            m8_clear = m8_pop(m8_sun)
+            if m8_clear and hasattr(build.objective, "set_clear_added"):
+                build.objective.set_clear_added({**(getattr(build.objective, "clear_added", None) or {}), **m8_clear})
+            notes = notes + m8_sun
+        if m8_more.HOARFROST_ENTRY not in forbidden and any(m8_more.has_hoarfrost(build, g["index"]) for g in build.groups()):
+            m8_mods, m8_notes = m8_more.hoarfrost(self, main, stats)  # (MISSING8 10)
+            mods, notes = mods + m8_mods, notes + m8_notes
+        if m8_more.SIREN_ENTRY not in forbidden and any(m8_more.SIREN_GRANT.match(t.strip()) for t in m8_texts):  # (MISSING8 11)
+            m8_mods, m8_notes = m8_more.sirens_scales(m8_texts, m8_more.granted_level(build, m8_more.SIREN))
+            mods, notes = mods + m8_mods, notes + m8_notes
+        if m8_more.REAPERS_ENTRY not in forbidden:  # (MISSING8 26, A67-609: Reaper's Touch on maps, the clear score only)
+            m8_notes = m8_more.reapers_touch(build, main, source_lines,
+                                             set(skill_types_of(build.ctx, main.name)) if main is not None else set())
+            m8_touch = m8_objective.pop_clear_added(m8_notes)
+            if m8_touch and hasattr(build.objective, "set_clear_added"):
+                build.objective.set_clear_added({**(getattr(build.objective, "clear_added", None) or {}), **m8_touch})
+            notes = notes + m8_notes
+        if m8_more.COINS_ENTRY not in forbidden:  # (MISSING8 24: Shaper of Winter, Sunder the Flesh)
+            from builder.search import live_stats as m8_live
+
+            m8_spell = main is not None and "Spell" in set(skill_types_of(build.ctx, main.name))
+            m8_id = next((s.get("skillId") for s in skills if main is not None and s.get("name") == main.name
+                          and s.get("group") == main.group), None)
+            m8_mods, m8_notes = m8_more.coin_lines(
+                m8_texts, m8_live.value(str(m8_id), "SpellCritChance", 0.0) / 100 if m8_spell else 0.0, main.name if m8_spell else None)
+            mods, notes = mods + m8_mods, notes + m8_notes
+        m8_coin = [float(m.group(1)) for t in m8_texts if (m := m8_more.DETONATED_LINE.match(t.strip()))]
+        if m8_coin and main is not None and m8_more.DETONATED_ENTRY not in forbidden:  # (MISSING8 17: the Leave No Trace coin)
+            from builder.preview import infiltrator as m8_trace
+
+            m8_node = m8_trace.LEAVE_NO_TRACE in m8_trace.allocated(build)
+            if m8_node and m8_trace.DETONATED_MORE in m8_coin:  # (the node's own line: its model has it)
+                m8_coin.remove(m8_trace.DETONATED_MORE)
+            if m8_coin:
+                m8_mods, m8_notes = m8_more.detonated_coin(
+                    100 * (math.prod(1 + p / 100 for p in m8_coin) - 1), main.name, *m8_more.detonated_part(build, main, stats, m8_node))
+                mods, notes = mods + m8_mods, notes + m8_notes
+        if m8_more.GLARE_ENTRY not in forbidden and any(
+                s.get("name") == m8_more.GLARE for g in build.groups() for s in g.get("skills") or []):  # (MISSING8 12)
+            from builder.search import boss_hits as m8_hits
+
+            m8_far = number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or conditions_mod.natural_distance(
+                set(skill_types_of(build.ctx, main.name)) if main is not None else set(), main.name if main is not None else "")
+            m8_dps, m8_notes = m8_more.blazing_glare(
+                build, {**stats, **build.call("stats", fields=list(m8_hits.ADAPT_FIELDS))}, m8_far, self.cut_entries)
+            mods, notes = mods + ([models.added_input("BlazingGlare", m8_dps)] if m8_dps > 0 else []), notes + m8_notes
+        build.bat_blood_ground = None
+        if m8_more.BAT_GROUND_ENTRY not in forbidden and any(m8_more.BAT_GROUND.search(t) for t in m8_texts):  # (MISSING8 7)
+            from builder.search import r10_gemr1 as m8_wh
+
+            m8_config = build.call("getConfig")["input"]
+            m8_metres = (number(m8_config.get("enemyDistance")) / 10 or conditions_mod.natural_distance(
+                set(skill_types_of(build.ctx, main.name)) if main is not None else set(), main.name if main is not None else ""))
+            m8_rolls = any(str(n.get("label", "")).startswith("Time spent dodge rolling") and not str(n.get("value")).startswith("0%")
+                           for n in [*notes, *hand_notes])
+            m8_others = [(m8_pair[0], m8_pair[1], m8_what) for m8_what, m8_pair in (
+                ("Blood Pool's", getattr(build, "blood_pool_ground", None)),
+                ("Blade Plunge's", getattr(build, "plunge_blood_ground", None)),
+                ("Vaal Standard's", getattr(build, "vaal_blood_ground", None))) if m8_pair]
+            m8_added, build.bat_blood_ground, m8_notes = m8_more.bat_idol_ground(
+                m8_texts, number(build.call("stats", fields=["Life"]).get("Life")), m8_metres,
+                bool(getattr(build, "stands_still", False)) and not m8_rolls, number(m8_config.get("enemyPhysicalReduction")),
+                m8_others, m8_wh.coagulation_for(build, m8_texts))
+            mods, notes = mods + ([models.added_input("BatIdolGround", m8_added)] if m8_added > 0 else []), notes + m8_notes
+        build.bat_leech = (0.0, "")
+        if any(m8_more.BAT_SHARE.search(t) for t in m8_texts) and main is not None and main.summon:
+            m8_row = next(iter(build.call("useRates", indices=[main.group])["rates"]), None) or {}
+            m8_mine, m8_notes = m8_more.bat_leech_share(m8_texts, m8_row, recovery_mod.leech_resistance(enemy_level(build)),
+                                                        models.minion_alive_count(main)[0])
+            build.bat_leech, notes = (m8_mine, "your share of your minions' Leech (Bat Idol)"), notes + m8_notes
+        if m8_more.VIPER_ENTRY not in forbidden and any(m8_more.VIPER_REGEN.match(t.strip()) for t in m8_texts):  # (MISSING8 8)
+            from builder.search import mechr1 as m8_mr
+
+            m8_stats = build.call("stats", fields=[*HUNT_FIELDS, "FullDPS", "Life", "SkillDPS"])
+            m8_seen = {id(n): n for n in [*notes, *hand_notes, *stat_notes, *dot_notes]}.values()
+            m8_hits = (m8_mr.hit_dps(m8_stats)[0] if number(m8_stats.get("FullDPS")) > 0 else number(m8_stats.get("TotalDPS")))
+            m8_pool, m8_part = conditions_mod.boss_pool(bosses.of(stats).name), bosses.life_share_of_pool(bosses.of(stats).name)
+            m8_mods, m8_notes = m8_more.viper_regen(
+                m8_texts, sum(number(n.get("cb_inflict")) for n in m8_seen),
+                max(m8_hits - sum(number(n.get("cb_hit_dps")) for n in m8_seen), 0.0), m8_pool * m8_part, m8_pool * (1 - m8_part))
+            mods, notes = mods + m8_mods, notes + m8_notes
+        if any(m8_more.AGILITY.match(t.strip()) for t in m8_texts):  # (MISSING8 9)
+            notes = notes + m8_more.agility_row(m8_texts, [
+                s.name for s in found if "Jumping" in (skill_types_of(build.ctx, s.name) or ())])
         if any(models.PENANCE_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE15: Penance's explosion)
             from builder.search import r10_models10 as pn_r10
 
@@ -20283,13 +20451,17 @@ class Assumptions:
                 rate = next((r for r in rates if r.get("name") == source), None)
                 potential = (number(stats.get(f"{ailment}StackPotential")) if own
                              else number(((rate or {}).get("stackPotential") or {}).get(ailment)))
+                key = models.press_key(f"Best {ailment} DPS", source or None)
+                again = {} if own else {  # (MISSING8: the wait for that skill's next Ignite, at the share its presses left)
+                    "applied": conditions_mod.applied_ignites(source, (getattr(build, "ailment_others", None) or {}).get(ailment)),
+                    "pressed": build.objective.press_scales.get(key, 1.0)}
                 if side is not None:  # (MECH53: a skill beside the main one consumes it)
-                    scale, how = conditions_mod.side_consumed_ignite_scale(potential, hits, chance, own, side[0])
+                    scale, how = conditions_mod.side_consumed_ignite_scale(potential, hits, chance, own, side[0], **again)
                     by, why, confidence = (side[1], f"{side[1]} consumes {ailment} (KeywordPopups Consume: then immune 1 s)",
                                            side[2])
                 else:
                     scale, how = conditions_mod.consumed_ignite_scale(potential, hits, chance,
-                                                                      number(stats.get(f"{ailment}Duration")), own)
+                                                                      number(stats.get(f"{ailment}Duration")), own, **again)
                     why = f"{main} consumes {ailment} on hit (KeywordPopups Consume: then immune 1 s)"
                     by, confidence = consumer, "MEDIUM"
                 if scale >= 1.0:
@@ -20297,7 +20469,6 @@ class Assumptions:
                 if ailment == "Bleed":
                     how = how.replace("to Ignite again", "to Bleed again").replace("Ignited", "Bleeding").replace(
                         "another skill's Ignite", "another skill's Bleed")
-                key = models.press_key(f"Best {ailment} DPS", source or None)
                 build.objective.press_scales[key] = build.objective.press_scales.get(key, 1.0) * scale
                 notes.append({"label": f"{ailment} from {source or 'the build'}: consumed by {by}*", "value": f"x{scale:.3f}",
                               "basis": f"{why}; {how}", "confidence": confidence})
@@ -21721,7 +21892,7 @@ class Assumptions:
         notes += forged_notes
         wait_mods, wait_notes = self.rage_cost_wait()  # (MECH-C: Rage-cost uses waiting for Rage, MECHC64 / R61-4)
         mods, notes = mods + wait_mods, notes + wait_notes
-        frac_mods, frac_notes = self.rage_fraction()  # (MECH-C: Rage at its average, not PoB's floor, MECHC92 / R90-2)
+        frac_mods, frac_notes = self.rage_fraction(main)  # (MECH-C: Rage at its average, not PoB's floor, MECHC92 / R90-2)
         mods, notes = mods + frac_mods, notes + frac_notes
         demon_mods, demon_notes = self.demon_form(skills, main)  # (MECH-C: Demon Form's Demonflame and time, MECHC28)
         mods += demon_mods
@@ -23147,6 +23318,14 @@ class Assumptions:
             out.append(recovery.event_guard(
                 "Savage Hits taken", float(m.group(1)) / 100 * life, chance / every, float(m.group(2)), texts, guard_pool,
                 savage_how + f"; {m.group(1)}% of maximum Life", False, expiry))
+        from builder.search import missing8  # (its section 24: Righteous Bastion, the Knight's notable and the coin)
+
+        if any(missing8.BLOCK_GUARD.match(t) for t in stripped) and (
+                missing8.COINS_ENTRY not in set(build.ctx.request.forbid_ledger_entries)):
+            size, blocked = missing8.blocked_hits({**stats, **build.call("stats", fields=list(objective.RECOVERY_INPUTS)), "_boss": boss})
+            amount, seconds, how = missing8.block_guard(stripped, size, blocked)
+            out.append(recovery.event_guard("Righteous Bastion (Blocked hits)", amount, blocked, seconds, texts, guard_pool, how,
+                                            False, expiry))
         if m := next((m for t in stripped if (m := recovery.DRINKER_GUARD.match(t) or
                                               r10_models10.DRINKER_GUARD_10.match(t))), None):  # (R10 MODEL10: 1.0 form)
             option = (getattr(build, "equipped", {}) or {}).get("Flask 1")
@@ -23577,6 +23756,7 @@ class Assumptions:
                                                 getattr(build, "kills_full", None) or kills,  # (R10 MODEL18)
                                                 life=number(stats.get("Life")),  # (POBAFIX4, rank 449)
                                                 main_kills=number(getattr(build, "kills_main", 0.0)))
+        income.add("LifeOnEventRecovery", *(getattr(build, "bat_leech", None) or (0.0, "")))  # (MISSING8: Bat Idol)
         if (lz12_lost := number(getattr(build, "lazhwar_mana_lost", 0.0))) > 0:  # (PARSE12: Stone of Lazhwar, p12_lines)
             income.rates["ManaLostOnBlock"] -= lz12_lost
             income.parts.append(f"Mana lost on Block (Stone of Lazhwar): -{lz12_lost:,.1f}/s")
@@ -24246,7 +24426,7 @@ class Assumptions:
                           "play": "", "confidence": "LOW (an OVERCOUNT where its gains fall short with the box at 10+)"})
         return mods, notes
 
-    def rage_fraction(self) -> tuple[list[dict], list[dict]]:
+    def rage_fraction(self, main=None) -> tuple[list[dict], list[dict]]:
         """(MECHC92; models.RAGE_FRACTION's note, R90-2 / R90-7) What PoB's floor of the Rage box drops: the inherent
         bonus and the build's linear "per Rage" lines at the average Rage (less R90-7's regeneration lag), its step lines
         at the Rage path's share. Only under conditions.RAGE_AVERAGE (POE2_RAGE_EDGE=hold / 0: PoB's floor) and where
@@ -24258,8 +24438,14 @@ class Assumptions:
             read = build.call("rageFloor")
         except Exception:  # (an engine without the read: PoB's floor kept)
             return [], []
-        return models.rage_fraction(read, getattr(build, "rage_path", None),
-                                    number(getattr(build, "rage_regen", 0.0) or 0.0))
+        mods, notes = models.rage_fraction(read, getattr(build, "rage_path", None),
+                                           number(getattr(build, "rage_regen", 0.0) or 0.0))
+        from builder.search import missing8  # (16: the supports that step per 5 Rage)
+
+        if main is not None and missing8.RAGE_STEP_ENTRY not in set(build.ctx.request.forbid_ledger_entries):
+            step_mods, step_notes = missing8.rage_steps(build, main, number((read or {}).get("rage")))
+            mods, notes = mods + step_mods, notes + step_notes
+        return mods, notes
 
     def rage_cost_wait(self) -> tuple[list[dict], list[dict]]:
         """(MECHC64; conditions.RAGE_COST_FREE's note, R61-4) Where the skills' Rage costs ask more than comes, a cost use
@@ -24502,8 +24688,11 @@ class Assumptions:
         speed = BASE_RUN * (number(build.call("stats", fields=["MovementSpeedMod"]).get("MovementSpeedMod")) or 1.0)
         rate = self.remnant_supply(skills, skip=tuple(n for n in REMNANT_SOURCES if n not in names), collect=False)[0]
         skip = bool(getattr(getattr(build, "objective", None), TARGET_SKIP, False))
+        from builder.search import missing8  # (its section 23: Oath of the Brotherhood)
+
+        oath, oath_how = missing8.oath_share(build, texts, life, distance=distance)
         key = (round(distance, 2), stationary, round(pickup, 2), round(speed, 2), round(life, 2), tuple(names),
-               round(rate, 4), skip)
+               round(rate, 4), skip, round(oath, 3))
         cached = getattr(self, "_target_walk", None)
         if cached and cached[0] == key:
             build.target_walk_offered = cached[1]["offered"]
@@ -24514,6 +24703,8 @@ class Assumptions:
         if offered and skip:
             share, walk, how = 0.0, 0.0, (f"you leave them (the search's choice on the full score: walking in would "
                                           f"collect them all for {walk:.1%} of the fight; {walk_how})")
+        if oath > 0 and walk <= 0:
+            share, how = missing8.with_oath(share, oath), f"{how}; {oath_how}"
         build.target_walk_offered = offered
         alt = [f"base pickup radius {base:g} m: {target_walk(distance, pickup * base / remnant_walk.BASE_PICKUP, speed, rate, life, stationary)[0]:.0%} collected, "
                f"{target_walk(distance, pickup * base / remnant_walk.BASE_PICKUP, speed, rate, life, stationary)[1]:.1%} walking"
@@ -24569,12 +24760,17 @@ class Assumptions:
         flames, _ = breach_flame_rate(skills, additional_remnant_chance(texts)) if BREACH in present else (0.0, "")
         interval = 1 / flames if flames > 0 else 1 / REMNANT_SOURCES[flasks_mod.WILDWOOD][0]
         args = (moves, roll, speed, pickup, reveal, life)
+        from builder.search import missing8  # (its section 23: Oath of the Brotherhood)
+
+        oath, oath_how = missing8.oath_share(build, texts, life, spread=remnant_walk.SPAWN_METRES)
         key = (round(interval, 2), round(moves, 2), round(roll["metres"], 1), round(speed, 1), round(pickup, 2),
-               round(life), name)
+               round(life), name, round(oath, 3))
         cached = getattr(self, "_breach_walk", None)
         if cached and cached[0] == key:
             return cached[1]
         got = {s: collected_share(s, interval, *args) for s in (*BREACH_STRATEGIES, "none")}
+        if oath > 0:
+            got = {s: (missing8.with_oath(v[0], oath) if s != "none" else v[0], v[1]) for s, v in got.items()}
         strategy, why = "moves", "the fight's own moves (no walking time)"
         if BREACH in present:
             multiplier, _ = remnant_multiplier(texts)
@@ -24593,7 +24789,7 @@ class Assumptions:
         bloom = None
         if wildwood:
             bloom_interval = 1 / REMNANT_SOURCES[flasks_mod.WILDWOOD][0]
-            bloom = collected_share(strategy, bloom_interval, *args)[0]
+            bloom = missing8.with_oath(collected_share(strategy, bloom_interval, *args)[0], oath)
         rows = [f"base pickup radius {base:g} m: {collected_share(strategy, interval, moves, roll, speed, pickup * base / remnant_walk.BASE_PICKUP, reveal, life)[0]:.0%}"
                 for base in remnant_walk.PICKUP_ROWS]
         if strategy == "moves":
@@ -24604,6 +24800,8 @@ class Assumptions:
         rows.append(f"{'a collection walk every %g s' % remnant_walk.ROUTE_EVERY if other == 'route' else 'the moves alone'}: "
                     f"{got[other][0]:.0%} collected, {got[other][1]:.0%} of the fight walking")
         rows.append("never collecting: 0%")
+        if oath > 0:
+            rows.append(f"counted in the shares chosen from: {oath_how}")
         what = "flames" if BREACH in present else "Blooms"
         label = "Into the Breach: flames collected*" if BREACH in present else "Wildwood's Gifts: Blooms collected*"
         if strategy == "route":
@@ -33224,6 +33422,22 @@ class Assumptions:
         return 1.0 - off, "; ".join(parts + missed)
 
     def jagged_ground_share(self, main: str | None, main_types: set[str], main_group: dict | None) -> tuple[float, str]:
+        """main_jagged_ground with Despoliation's patches from Empowered Fissures (MISSING8 19), as one more source."""
+        from builder.search import missing8
+
+        share, how = self.main_jagged_ground(main, main_types, main_group)
+        if main not in missing8.FISSURE_MAINS:
+            return share, how
+        texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]
+        if not any(missing8.DESPOLIATION.match(t.strip()) for t in texts):
+            return share, how
+        stats = {**self.build.call("stats", fields=models.MODEL_FIELDS + ["enemySkillTime"]), "_main_types": main_types,
+                 "_boss": getattr(getattr(self.build.ctx, "request", None), "boss", None)}
+        more, more_how = missing8.despoliation(
+            main, texts, self.empowered_uses(with_main_share(self.build, stats, SimpleNamespace(name=main)), None)[0], stats)
+        return 1 - (1 - share) * (1 - more), "; ".join(filter(None, [how if share > 0 else "", more_how]))
+
+    def main_jagged_ground(self, main: str | None, main_types: set[str], main_group: dict | None) -> tuple[float, str]:
         """conditions.jagged_ground from the build: the main skill's speed, Endurance Charges gained per second (the build's
         own sources, conditions._charge_rate), its Aftershock chance and the Rage it holds."""
         main_gems = {g["name"] for g in (main_group or {}).get("gems") or [] if g.get("enabled", True)}

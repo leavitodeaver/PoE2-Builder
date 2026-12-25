@@ -497,6 +497,12 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
                            f"Presence ({radius:.1f} m, the boss {metres:g} m away)")
         else:
             idle.append(f"{WITHERING_PRESENCE} (the boss {metres:g} m away, outside your {radius:.1f} m Presence)")
+    if ghorr := stats.get("_ghorr_wither"):  # (MISSING8 section 3: the average its Covenants keep up; no build-up in the ramp)
+        if ghorr[0] > 0:
+            stacks += ghorr[0]
+            sources.append(f"Covenant of Ghorr's Bloatfly Swarms: {ghorr[0]:.1f} on average ({ghorr[1]})")
+        else:
+            idle.append(f"Covenant of Ghorr's Bloatfly Swarms ({ghorr[1]})")
     if chayula := stats.get("_chayula_wither"):  # (MECH101: Archon of Chayula's Withered, CHAYULA_WITHER_STAT's note)
         chance, seconds, up, row, how, will = (*chayula, 0.0)[:6]
         during = chance / 100 * (rate + will) * lasting(seconds)
@@ -3819,7 +3825,13 @@ CONSUMES_ALL["Power"] = (*CONSUMES_ALL["Power"], PROSPERO)
 PROSPERO_CONSUME = re.compile(r"^When you create a Shade,? consume all your Power Charges to create an additional Shade "
                               r"per Power Charge consumed$", re.I)
 PROSPERO_REFEED = re.compile(r"^(\d+(?:\.\d+)?)% chance to gain a Power Charge when your Shades die$", re.I)
-TIMED_ALL = (VILE_COMMUNION, PROSPERO)  # (consume-alls at their own events, not presses: the sawtooth below)
+# (MISSING8; A67-609, an OVERCOUNT: the charges it spends counted as held) The Reaper coin (Mods AssassinCoinReaper1, stat 29833):
+# "Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch": a consume-all at each Stealth entry the
+# build makes (stealth's build.stealth_entries, a round behind), on the same sawtooth. Its Reaper's Touch: missing8 section 26.
+REAPER = "the Reaper coin"
+CONSUMES_ALL["Power"] = (*CONSUMES_ALL["Power"], REAPER)
+TIMED_ALL = (VILE_COMMUNION, PROSPERO, REAPER)  # (consume-alls at their own events, not presses: the sawtooth below)
+TIMED_EVENT = {PROSPERO: "each Shade made", REAPER: "each Stealth entry"}  # (any other: its tick)
 
 
 def consume_all_per_use(build, kind: str, name: str, most: float) -> tuple[float, str] | None:
@@ -4561,7 +4573,7 @@ def _charges_held(kind: str):
                 climb_rate = max(net, 0.0) + spent_all
                 saw = vile_sawtooth(climb_rate, most, every)
                 said = ("Vile Communion consumes all" if list(timed) == [VILE_COMMUNION] else
-                        " and ".join(f"{n} ({'each Shade made' if n == PROSPERO else 'its tick'})" for n in timed)
+                        " and ".join(f"{n} ({TIMED_EVENT.get(n, 'its tick')})" for n in timed)
                         + " consume all")
                 basis += (f"; {said} every {every:g} s: {spent_all * every:.2f} a tick, the count "
                           f"climbing again at {climb_rate:.2f}/s, so {saw:.2f} held on average (the Power Charges' "
@@ -8221,6 +8233,8 @@ def chilled_share(stats: dict) -> float:
     standing = 1.0 - (1.0 - ground) * (1.0 - aura) * (1.0 - beast)
     consumed = consume_chill_share(stats)[0]  # (MECH108: Biting Frost II's Chill on each Freeze it consumes)
     side = side_chill_share(stats)[0]  # (MECH109: the other groups' Chills, SIDE_CHILL's note)
+    core = min(max(number((stats.get("_core_chill") or (0.0, ""))[0]), 0.0), 1.0)  # (MISSING8 15: Bitter Dead's cores)
+    side = 1.0 - (1.0 - side) * (1.0 - core)
     return 1.0 - ((1.0 - chill_share(stats)) * (1.0 - standing * (1.0 - lull)) * (1.0 - consumed)
                   * (1.0 - side * (1.0 - lull)))
 
@@ -8925,6 +8939,16 @@ def engulf_blind(stats: dict) -> tuple[float, str] | None:
     return min(number(share), 1.0), f"Engulfed in Darkness ({how}): Blinded while Engulfed"
 
 
+def ash_box(lines: list[str], stats: dict) -> tuple:
+    """(MISSING8 25; an OVERCOUNT) PoB's Covered in Ash box gives 0.5's 20% increased Fire Damage taken; 1.0's debuff raises the
+    Flammability put on him instead, so under 1.0 the box stays off."""
+    got = debuff_uptime("conditionEnemyCoveredInAsh")(lines, stats)
+    if not rules10.on() or not got or not got[0]:
+        return got
+    return 0.0, (f"Covered in Ash ({got[1]}): in 1.0 it is 100% increased Flammability on him, no longer 20% more Fire damage taken; "
+                 "the Flammability of such lines isn't counted")
+
+
 def debuff_uptime(var: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def uptime(lines: list[str], stats: dict) -> tuple[object, str]:
         main_types = stats.get("_main_types") or set()
@@ -9021,6 +9045,8 @@ def her_declaration(groups: list[dict], gems: dict, texts: list[str], stats: dic
 # the stun model's, MECH-D). The boss can be Dazed: cannot_be_dazed has no Mod, passive or stat-set user (checked:
 # Stats ids holding daze / dazing / dazed, 49, and every Mods / PassiveSkills / GrantedEffectStatSets user of each,
 # scratch/mech70/daze2.py; poe2db's Daze page names no boss rule, per the plan) (MEDIUM: an absence).
+# (MISSING8 21: 1.0's data has Dazzle and the search offers it, though players may not get it (UNVERIFIED): its hits now take the
+# Daze off, missing8.daze_left.)
 # No consumer is subtracted: no gem the search can socket consumes Daze (checked: daze2.py's users of every stat holding
 # consume and daze: consume_enemy_daze_to_always_hit only SupportDazzlePlayer, a support PoB's gem data (bb52d6b368)
 # doesn't hold (grep "Dazzle" over vendor/PathOfBuilding-PoE2/src/Data: none); consume_enemy_dazed_to_gain_hit_damage_
@@ -9342,6 +9368,11 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
         how.append(f"{text[:60]} ({chance:.0%} x {events:.2f} {what}/s, {duration:g} s: {up:.0%} up)" if events > 0
                    else f"{text[:60]} ({what})")
     up = 1 - down
+    if (eaten := number(stats.get("_dazzle"))) > 0 and up > 0:  # (MISSING8 21: Dazzle's hits Consume the Daze)
+        from builder.search import missing8 as dazzle_m8
+
+        up = min(up, dazzle_m8.daze_left(sum(min(c, 1.0) * e for _, (c, e, _) in found) or 1 / duration, eaten, duration))
+        how.append(f"Dazzle: {eaten:.2f} hits a second Consume it, and he can't be Dazed for 1 s after: {up:.0%} left")
     stance = ""
     if (broke := stats.get("_broken_stance")) and up > 0:
         # (MECH74, AUDIT35 A35-3: "Enemies with Broken Stance cannot be Dazed again", KeywordPopups BrokenStance. One
@@ -11051,8 +11082,17 @@ def _minion_consumes(skill: dict) -> set[str]:
     return {a for a, on in (skill.get("minionConsumes") or {}).items() if a != "skill" and on is True}
 
 
+def until_next_hit(hits: float, duration: float = 0.0) -> float:
+    """(MISSING8; A67-613, AUDIT112, an OVERCOUNT: a whole interval) Seconds an ailment ANOTHER skill puts on the boss lasts before
+    the main skill's next hit consumes it: it lands at any moment between two hits, so half an interval on average (`duration`:
+    its own, where that is shorter than the interval; 0: longer). The main's own lands with a hit and has the whole interval."""
+    gap = 1.0 / hits
+    return gap / 2 if duration <= 0 or duration >= gap else duration * (1 - duration / gap / 2)
+
+
 def consumed_share(hits: float, chance: float, ground: float = 0.0, extra: float = 0.0, kept: float = 0.0) -> float:
-    """Share of the fight the boss carries an ailment the main skill consumes: it lasts until the next hit (1 / hits), then
+    """Share of the main skill's HITS that find an ailment it consumes on the boss (what its boxes scale; how long the boss carries
+    another skill's Ignite, half as long, is until_next_hit's: consumed_ignite_scale): it lasts until the next hit (1 / hits), then
     the boss is immune for 1 s, then it waits to be reapplied: (1 - ground) / (hits x chance + extra) (a ground reapplies
     it at once the share of the time the boss stands in it; `extra`, other groups' applications a second, MECH75).
     `kept` (MECH85: Endless Circuit's "N% chance on Consuming a Shock on an Enemy to reapply it"): each consumption puts it
@@ -11099,9 +11139,10 @@ def freeze_consume_chills(build, main_skill: str) -> bool:
 # Ignite chance x duration x hits per second; StackPotential = stacks / most). Consumed (KeywordPopups Consume: "Consuming
 # a Debuff on an enemy causes the enemy to be immune to that Debuff for 1 seconds"; Ailments are Debuffs), an Ignite ends
 # at the main skill's next hit, then the boss is immune 1 s, then waits to be Ignited again: it carries one
-# last / (last + 1 s + wait), last = min(its duration, 1 / hits). Its wait: from the main skill's own Ignite,
-# 1 / (hits x Ignite chance); from another skill's, taken as none (that skill's Ignite rate isn't read here: an upper
-# bound, MEDIUM). Each Ignite PoB counts is taken to keep that share (MEDIUM where a line raises the most Ignites past 1:
+# last / (last + 1 s + wait), last = min(its duration, 1 / hits), half that from another skill (until_next_hit). Its wait: from the main skill's own Ignite,
+# 1 / (hits x Ignite chance); from another skill's, 1 / that skill's Ignites a second (build.ailment_others: `applied`; MISSING8,
+# an OVERCOUNT: taken as none before, so a skill pressed once in 4 s Ignited the boss again the moment he could be; the Ignited box
+# waited for it already, consumed_share); none only where its rate isn't read. Each Ignite PoB counts is taken to keep that share (MEDIUM where a line raises the most Ignites past 1:
 # whether one Consume ends them all is UNVERIFIED, and taken as yes; MECHD27 looked: KeywordPopups Consume, "Consuming a
 # Debuff on an enemy causes the enemy to be immune to that Debuff for 1 seconds": an enemy immune to Ignite keeps none,
 # which leans yes, MEDIUM-LOW; no patch line in the archive's Consume / Ignite lines says one or all). Burning Ground made from Ignite DPS is left as PoB
@@ -11109,16 +11150,31 @@ def freeze_consume_chills(build, main_skill: str) -> bool:
 CONSUME_IGNITE_FIELDS = ("Speed", "HitChance", "IgniteChancePerHit", "IgniteDuration", "IgniteStackPotential")
 
 
-def consumed_ignite_scale(potential: float, hits: float, chance: float, duration: float, own: bool) -> tuple[float, str]:
+def applied_ignites(source: str, others: list | None) -> float:
+    """(MISSING8) Ignites a second another skill, `source`, puts on the boss (build.ailment_others' rows: name, hits a second, chance,
+    seconds), with the Suns that carry an add's Ignite to him (missing8.SUN_SOURCE); 0: not read."""
+    from builder.search import missing8
+
+    rows = [o for o in others or [] if models.named(source, {o[0]})]
+    if not rows:
+        return 0.0
+    return sum(h * c for h, c, _ in ignite_events(rows + [o for o in others or [] if o[0] == missing8.SUN_SOURCE]))
+
+
+def consumed_ignite_scale(potential: float, hits: float, chance: float, duration: float, own: bool, applied: float = 0.0,
+                          pressed: float = 1.0) -> tuple[float, str]:
     """(the scale on PoB's Best Ignite DPS, how) for a main skill that consumes Ignite: the share of the fight the boss
-    carries an Ignite over the min(potential, 1) PoB counts. potential: the Ignite source's StackPotential (unknown: 1)."""
+    carries an Ignite over the min(potential, 1) PoB counts. potential: the Ignite source's StackPotential (unknown: 1).
+    `applied` (MISSING8): another source's Ignites a second (0: not read), `pressed` the press scale its Ignite has already."""
     if hits <= 0:
         return 1.0, ""
-    last = min(duration, 1.0 / hits) if duration > 0 else 1.0 / hits
-    wait = 1.0 / (hits * chance) if own and chance > 0 else 0.0
+    last = (min(duration, 1.0 / hits) if duration > 0 else 1.0 / hits) if own else until_next_hit(hits, duration)
+    wait = 1.0 / (hits * chance) if own and chance > 0 else 1.0 / applied if not own and applied > 0 else 0.0
     share = last / (last + models.CONSUME_IMMUNE + wait)
     counted = min(potential, 1.0) if potential > 0 else 1.0
-    scale = min(1.0, share / counted)
+    if not own and applied > 0:  # (the press scale has taken its idle time off already: never twice)
+        counted *= min(max(pressed, 0.0), 1.0)
+    scale = min(1.0, share / counted) if counted > 0 else 1.0
     how = (f"consumed at the next hit ({last:.2f} s), then immune {models.CONSUME_IMMUNE:g} s"
            + (f", then {wait:.2f} s to Ignite again" if wait else ", reapplied at once (another skill's Ignite: an upper bound)")
            + f": Ignited {share:.0%} of the fight, PoB counts {counted:.0%}")
@@ -12577,12 +12633,16 @@ def styrn_crush(groups: list[dict], rows: dict, main_index, choices: dict[str, f
         f"Crushed; with Styrn's on the main skill: always)")
 
 
-def side_consumed_ignite_scale(potential: float, hits: float, chance: float, own: bool, rate: float) -> tuple[float, str]:
+def side_consumed_ignite_scale(potential: float, hits: float, chance: float, own: bool, rate: float, applied: float = 0.0,
+                               pressed: float = 1.0) -> tuple[float, str]:
     """(the scale on PoB's Best Ignite DPS, how) when a skill beside the main one consumes Ignite `rate` times a second:
     of the min(potential, 1) PoB counts, u / (1 + u x r x (1 s + w)) kept (side_consumed); w the wait for the main
-    skill's own Ignite, 1 / (hits x chance), or none for another skill's (an upper bound, as consumed_ignite_scale)."""
+    skill's own Ignite, 1 / (hits x chance), or for another skill's, 1 / `applied` (MISSING8, as consumed_ignite_scale, with the
+    `pressed` share it is counted at already; none where its rate isn't read: an upper bound)."""
     counted = min(potential, 1.0) if potential > 0 else 1.0
-    wait = 1.0 / (hits * chance) if own and hits > 0 and chance > 0 else 0.0
+    if not own and applied > 0:
+        counted *= min(max(pressed, 0.0), 1.0)
+    wait = 1.0 / (hits * chance) if own and hits > 0 and chance > 0 else 1.0 / applied if not own and applied > 0 else 0.0
     scale = 1.0 / (1.0 + counted * rate * (models.CONSUME_IMMUNE + wait))
     how = (f"{rate:.2f} consumptions/s (each use taken to find it), then immune {models.CONSUME_IMMUNE:g} s"
            + (f", then {wait:.2f} s to Ignite again" if wait else ", reapplied at once (an upper bound)")
@@ -17486,7 +17546,7 @@ CONDITIONS: list[Condition] = [
     Condition(HIT_RECENTLY_VAR, "Hit recently (your own hits in other groups; MECH126)", value_fn=_you_hit_recently,
               fields=()),
     Condition("conditionAtCloseRange", "Enemy at close range (a melee main skill)", main_types=("Melee",)),
-    *(Condition(var, label, value_fn=debuff_uptime(var),
+    *(Condition(var, label, value_fn=ash_box if var == "conditionEnemyCoveredInAsh" else debuff_uptime(var),  # (MISSING8 25)
                 fields=("Speed", "HitChance", "CritChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                         *models.IMMOBILISE_FIELDS))  # (MECH85: debuffs on Heavy Stun read heavy_stun_rate)
       for var, label in (("conditionEnemyBlinded", "Blinded"), ("conditionEnemyMaimed", "Maimed"),
@@ -20455,9 +20515,14 @@ class Conditions:
         if (shade_flow and number(shade_flow[0]) > 0
                 and any(PROSPERO_CONSUME.match(str(line["text"]).strip()) for line in lines)):
             consumers.setdefault("Power", {})[PROSPERO] = number(shade_flow[0])
+        from builder.search import missing8 as m8_reaper  # (A67-609: REAPER's note, a round behind)
+
+        if (m8_entries := m8_reaper.reaper_entries(self.build, [line["text"] for line in lines])) > 0:
+            consumers.setdefault("Power", {})[REAPER] = m8_entries
         own_kept: dict[str, dict[str, float]] = {}  # (MECHC58: each consumer's own chance not to remove; OWN_KEPT)
         spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE, VILE_COMMUNION,
-                                                                            "Moonbeams (Bloodforged)", PROSPERO})  # (GEMR19; MECHR34)
+                                                                            "Moonbeams (Bloodforged)", PROSPERO,
+                                                                            REAPER})  # (GEMR19; MECHR34; MISSING8)
         if spenders:
             for row in self.build.call("activeSkills", levelStats=spenders, supportStats=list(OWN_KEPT_STATS))["skills"]:
                 if row.get("name") in spenders and not row.get("disabled"):
@@ -20938,6 +21003,8 @@ class Conditions:
             stats["_presence_seconds"] = self.presence_seconds(texts, stats)  # (MECH59: Attrition, the ramps)
         if models.ARCHON_OF_CHAYULA in names:  # (MECH101: its Withered on Hit, CHAYULA_WITHER_STAT's note)
             stats["_chayula_wither"] = self._chayula_wither(lines, stats)
+        if getattr(self.build, "ghorr_withered", None):  # (MISSING8 section 3: Covenant of Ghorr's Bloatfly Swarms)
+            stats["_ghorr_wither"] = self.build.ghorr_withered
         if any(WITHER_PER_NECROTIC.match(t.strip()) for t in texts):  # (MECHR31: Instilled Venom's Necrotic Poisons)
             from builder.search import r10_models10 as r10m_nec
             stats[NECROTIC_COUNT_KEY] = r10m_nec.necrotic_count(self.build, texts)
@@ -21074,6 +21141,7 @@ class Conditions:
             if intimidated else {})
         stats["_stationary"] = (not self.stationary_off and not self.moving
                                 and any(STATIONARY_LINE.search(t) for t in texts))
+        self.build.stands_still = stats["_stationary"]  # (MISSING8: the Bat Idol's trail, in assumptions)
         # (MECH67) the boss's Power with the build's Power lines (models.boss_power): Glory, the roar's Empowers
         if any(models.MADNESS_MINION.match(t.strip()) or WITHER_MINIONS.match(t.strip()) for t in texts):
             # (MECH96: the minions' Gruelling Madness; MECH114: their Withered, _withered_stacks)
@@ -21368,6 +21436,10 @@ class Conditions:
         stats["_daze_weapon_lines"] = {line["text"] for line in lines if line["source"].startswith("item:Weapon")}
         group_rows: dict = {}
         uses = self._group_uses(groups_now, hitters, group_rows) if hitters else {}
+        from builder.search import missing8 as dazzle_m8  # (MISSING8 21)
+
+        stats["_dazzle"] = dazzle_m8.dazzle_hits(groups_now, self.main_skill,
+                                                 models.hits_per_second(models.at_main_share(stats)), uses)
         if CRACKLING_PALM in hitters:  # (its bolts at the main skill's Unarmed Melee hits, for every reader of the rows)
             uses[CRACKLING_PALM] = palm[0]
             for row in group_rows.values():
@@ -21577,6 +21649,13 @@ class Conditions:
 
         if beetle_breaks := r10_gemr1.beetle_breaks_live(self.build):
             stats["_break_others"] = list(stats["_break_others"]) + list(beetle_breaks)
+        from builder.search import missing8 as sun_missing8  # (MISSING8 6: an add's Ignite reaching the boss)
+
+        sun_main = next((g for g in groups_all.get("groups") or [] if g.get("index") == groups_all.get("mainSocketGroup")), {})
+        sun_rows, sun_how = sun_missing8.sun_on_boss(
+            self.build, {n.get("name") for n in sun_main.get("gems") or [] if n.get("enabled", True)}, stats, others)
+        if sun_rows:
+            others, others_how = list(others) + sun_rows, "; ".join(filter(None, [others_how, sun_how]))
         if others:
             stats["_ailment_others"] = {"Ignite": others}
             said = stats.setdefault("_ailment_others_how", {})  # (Radiant Grief's aura may be said already)
@@ -21655,6 +21734,16 @@ class Conditions:
         burning = ground_ignite(carried, stats)
         if carry_how:
             burning = (burning[0], f"{burning[1]}; {carry_how}")
+        from builder.search import missing8 as cores_m8  # (MISSING8 15: Volatile Dead's cores Ignite, Bitter Dead's Chill)
+
+        core_pieces, stats["_core_chill"] = cores_m8.core_ailments(self.build, stats)
+        if core_pieces:
+            if "_flammability_mod" not in stats:
+                stats["_flammability_mod"] = self.build.call("flammabilityMagnitude") or {}
+            core_up, core_how = ground_ignite(core_pieces, stats)
+            burning = (1 - (1 - burning[0]) * (1 - core_up), "; ".join(filter(None, [
+                burning[1], core_how.replace("Ignited Ground Ignites", "Volatile Dead's cores Ignite")])))
+            carried = [*carried, *core_pieces]
         # (MECH83: the Ignite damage of grounds that name their Fire, Beira's Anguish / Birth of Fury: models.
         # ground_life_ignite_model) (label, share the ground Ignites the boss, its Ignite's DPS, how)
         stats["_ground_life_ignite"] = []

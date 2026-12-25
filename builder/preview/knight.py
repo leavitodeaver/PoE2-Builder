@@ -1137,9 +1137,9 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                 "(not chosen), and this preview's rows add nothing to it (an UNDERCOUNT where no "
                                 f"1.0 group exists){ASTERISK}")})
     if "Righteous Bastion" in have:
-        notes.append({"label": f"Righteous Bastion{ASTERISK}", "value": 0, "confidence": "LOW",
-                      "basis": (f"Guard for 4 s equal to 25% of Damage Blocked: a defence the boss-hit model doesn't "
-                                f"read yet (an UNDERCOUNT in defence){ASTERISK}")})
+        notes.append({"label": f"Righteous Bastion{ASTERISK}", "value": "see its Guard row", "confidence": "MEDIUM",
+                      "basis": (f"Guard for 4 s equal to 25% of Damage Blocked: the row 'Guard from Righteous Bastion', at the "
+                                f"hits this build Blocks{ASTERISK}")})
     return mods, notes, added
 
 

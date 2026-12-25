@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from builder.search import objective, recovery
+from builder.search import boss_hits, objective, recovery
 
 
 def _bt10(monkeypatch):
@@ -54,6 +54,11 @@ def test_mind_over_matter_drains_only_what_passes_energy_shield(monkeypatch):
     es_fields, _ = objective.RECOVERY_POOLS["EnergyShield"]
     stats = {"ManaPerSecondCost": 121.6, "sharedMindOverMatter": 100, "Mana": 1405, "ManaUnreserved": 1405,
              "EnergyShield": 1749, "Life": 1, es_fields[0]: 5000.0}
+    # (MISSING8, U100) each hit takes at most the pool off Energy Shield: 1,749 of it doesn't hold these hits, whatever its
+    # recovery, and the rest goes on to Mana (before: 0, as if a full Energy Shield could be refilled past its maximum)
+    held = 0.5 * boss_hits.taken_weights(stats)["Fire"] * 1749
+    assert recovery.mom_mana_drain(stats)[0] == pytest.approx(3111.2 - held)
+    stats["EnergyShield"] = 30000  # (a pool that holds a whole hit, refilled between hits)
     assert recovery.mom_mana_drain(stats)[0] == pytest.approx(0.0)
     income = recovery.Income()
     recovery.rift_income(income, stats, uses, "on its 5.12 s cooldown")

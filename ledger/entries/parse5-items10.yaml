@@ -48,8 +48,8 @@
     Reaper's Touch is spent only on Hits against Normal or Magic targets, to Cull them (checked: KeywordPopups
     ReapersTouch, game 27404403: "You lose 1 Reaper's Touch if able when Hitting a Normal or Magic target to give that Hit
     Culling Strike ..."; every Stats id holding "reaper": the gain stats and Reaper minion stats, none scaling damage per
-    Reaper's Touch held; second source poe2db Reapers_Touch, read 16 Dec 2026: the same rule). The tool scores a lone
-    Unique boss, so the gain moves nothing there. The Assassin notable of the same name's own "15% more Damage against Rare
+    Reaper's Touch held; second source poe2db Reapers_Touch, read 16 Dec 2026: the same rule). So the gain moves nothing on a
+    Unique boss; on maps it counts (model-missing8-reapers-touch). The Assassin notable of the same name's own "15% more Damage against Rare
     and Unique enemies" is a passive line, not this item line.
   sources: ["data/game-27404403/tables/KeywordPopups.json (ReapersTouch)", "https://poe2db.tw/us/Reapers_Touch"]
   test_in_game: "Not needed for the calculated numbers (a mapping Cull only)."
