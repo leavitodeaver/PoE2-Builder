@@ -33,7 +33,9 @@ from builder.request import squire_items
 from builder.request.squire_items import SHIELD_SLOT, SLOTS
 from builder.search.context import ItemOption
 
-ROUND_SLOTS = ("Weapon 1", "Body Armour", "Helmet", "Boots", "Gloves", SHIELD_SLOT)
+# (the order his slots are searched in, for a round whose time runs out: gloves gave 40 to 52% more damage in each first round,
+# boots 0 to 2%, POE2T38416 and 38422; the 600 s run POE2T38423 ended before his gloves)
+ROUND_SLOTS = ("Weapon 1", "Gloves", "Body Armour", "Helmet", "Boots", SHIELD_SLOT)
 WEAPON = "Weapon 1"
 PLAIN_WEAPONS = 8  # normal bases tried a weapon class, highest level first (a search-effort setting)
 GAIN = 1e-6
