@@ -827,6 +827,12 @@ UNCAPPED_MAIN = {
 # and a Glory main used 0 times scores 0, so its screened number is the build's, not PoB's always-on. Kept as the
 # place for the next such skill; Run.skeletons says each one in the result.
 SCREEN_HELD: dict[str, str] = {
+    # (MISSING11, U209, an OVERCOUNT) As the main skill Path of Building fires its explosion on every cooldown, though it goes off only when an
+    # enemy destroys a Shade or Hits you while you Sprint, and models.void_illusion_model and the swarm's sprint add those explosions too: twice.
+    # On the gloom swarm's request 564 + 346 DPS, the best reading of the four setups tried (POE2T38745). Beside another main skill Path of
+    # Building's flat rate is taken out (void_illusion_model's entry_cut). Until its own output as the main is taken out as well
+    "Shadow Illusion": "isn't offered as the main skill: its explosions go off only when an enemy destroys a Shade or Hits you while you Sprint, "
+                       "and they are counted beside whatever the main skill is",
     # (RECHECK7; GGG's 1.0.0 Hotfix 4, 12 Dec 2026, post 2895; an OVERCOUNT before, TEMPORARY) "Shroud is temporarily
     # not able to kill enemies with Hits, and cannot inflict damaging ailments." Its hits still take Life but never the
     # last of it, so as the main skill it can't finish the boss: the open screen (and a free main choice) doesn't offer
@@ -1111,6 +1117,17 @@ def granted_candidates(ctx: Context) -> list[str]:
             continue
         names.append(name)
     return sorted(names)
+
+
+def granted_by_request(ctx: Context) -> dict[str, str]:
+    """(MISSING11, U208: an UNDERCOUNT of what the search finds) {a skill the open screen can try as the central one: what grants it}
+    for the skills that a passive or a unique the REQUEST requires grants. Who asks for Devotion to the King asks for Queen's
+    Procession, but only a skill required by its own name was sure to be tried as the central skill (MAINRULE3). On the gloom swarm's request
+    the screen reached 25 of 740 setups, the swarm's not among them, and the build went to Ravenous Swarm, beside which the swarm isn't
+    worth sprinting for: 0 DPS from what was asked for (POE2T38743)."""
+    asked = {("passive", n) for n in ctx.compiled.request.require.passives} | {("unique", n) for n in ctx.named_uniques}
+    return {name: next(s for k, s, _ in ctx.granted_by[name] if (k, s) in asked)
+            for name in granted_candidates(ctx) if any((k, s) in asked for k, s, _ in ctx.granted_by[name])} if asked else {}
 
 
 def dear_candidates(ctx: Context) -> dict[str, str]:

@@ -1601,3 +1601,70 @@ def test_u205_the_drains_inputs_are_published_and_carried():
     out = state.Build.added_stats(fake)
     assert tuple(out[f"{objective.COST_CAP_DRAIN}:Mana:{k}"] for k in objective.DRAIN_FLOW) == made
     assert "cost_cap_drain_flow" in inner.Search.BUILD_FIELDS
+
+
+# --- U208 / U209: a skill that a required passive or item grants is asked for --------------------------------------------------------
+
+
+def _pair_screen(monkeypatch, ranks, own=None, require=None, **sizes):
+    """The open screen over the gloom swarm's request (Devotion to the King + Gloomform), answered with `ranks` ({skill: rank})."""
+    from builder.request.schema import BuildRequest
+    from builder.search import run as run_module
+
+    request = BuildRequest(name="pair", level=93, class_name="Huntress", ascendancies=["Ritualist"],
+                           require=require or {"passives": ["Devotion to the King"], "uniques": ["Gloomform"]})
+    made, seen = run_module.Run(request, seconds=60.0, workers=1), []
+
+    class Pool:
+        def run_tasks(self, tasks, should_cancel=None, on_progress=None, on_result=None):
+            out = []
+            for _, args in tasks:
+                seen.extend(s["main_skill"] for s in args["skeletons"])
+                out.append([{"skeleton": s, "dps": (own or ranks).get(s["main_skill"], 0.0), "rank": ranks.get(s["main_skill"], 0.0)}
+                            for s in args["skeletons"]])
+            return out
+
+    monkeypatch.setattr(made, "warm_workers", lambda pool, purpose="": None)
+    made.skeletons(Pool())
+    return made, seen
+
+
+def _rules_with_the_pair():
+    from builder.data import GameData
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    ctx = Context(make_payload(BuildRequest(name="p", level=93, class_name="Huntress", ascendancies=["Ritualist"])))
+    if "Queen's Procession" not in ctx.granted_by:
+        pytest.skip("a 0.5 tree: no Devotion to the King")
+
+
+def test_u208_a_skill_that_a_required_passive_grants_is_tried_as_the_central_skill(monkeypatch):
+    """POE2T38743: 25 of 740 setups screened, none the swarm's; the build went to Ravenous Swarm and did 0 DPS with what was asked for."""
+    from builder.search import run as run_module
+
+    _rules_with_the_pair()
+    monkeypatch.setattr(run_module, "SHORTLIST_SKILLS", 1)
+    made, seen = _pair_screen(monkeypatch, {"Queen's Procession": 5.0, "Arc": 900.0})
+    first = next(i for i, n in enumerate(seen) if n != "Queen's Procession")
+    assert first > 0 and set(seen[:first]) == {"Queen's Procession"}  # (first in the screen's order)
+    assert made.payload["screen_shortlist"] == ["Arc", "Queen's Procession"]
+    assert any(n.startswith("Queen's Procession (which your required Devotion to the King grants) is also searched") for n in made.notes)
+    assert made.payload["screen_required"] == []  # (no skill was required by name: an import's own starts are left as they were)
+    # one that deals no damage of its own (a buff: its setup reads what the rest deals) isn't added
+    made, _ = _pair_screen(monkeypatch, {"Queen's Procession": 5.0, "Arc": 900.0}, own={"Arc": 900.0})
+    assert made.payload["screen_shortlist"] == ["Arc"]
+    # nothing required grants it: one draw among the others, as before
+    made, seen = _pair_screen(monkeypatch, {"Queen's Procession": 5.0, "Arc": 900.0}, require={"uniques": ["Gloomform"]})
+    assert made.payload["screen_shortlist"] == ["Arc"] and seen[0] != "Queen's Procession"
+
+
+def test_u209_shadow_illusion_is_not_offered_as_the_main_skill(monkeypatch):
+    """Path of Building fires its explosion on every cooldown; the models count the real ones beside any main skill (POE2T38745: 564 + 346)."""
+    _rules_with_the_pair()
+    made, seen = _pair_screen(monkeypatch, {"Shadow Illusion": 900.0, "Arc": 90.0})
+    assert "Shadow Illusion" not in seen and "Queen's Procession" in seen
