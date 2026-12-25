@@ -2876,8 +2876,8 @@ class Search:
         # (SEARCHB50, D48: as setup and setup_seed do) the enemy the request names, for the models that read it from the build.
         # Without it every later step (improving, finishing) scored against the default pinnacle boss
         self.build.boss_stats = boss_stats(self.ctx.request)
-        if both_halves.on(self.ctx.request):  # (MISSING6, U104: a task cut on its map side left this engine that side's
-            self.build.call("resetConfig", **boss_config(self.ctx.request))  # Culling thresholds, which no XML carries)
+        if both_halves.on(self.ctx.request):  # (MISSING6, U104: a task cut on its map side left this engine that side's settings)
+            self.build.call("resetConfig", **boss_config(self.ctx.request))
         self.build.squire_gear = dict(state.get("squire_gear") or {})  # (ITEMS22: Build.call re-applies them after the load)
         self.build.coins = [dict(c) for c in state.get("coins") or []]  # (ITEMS24: so does it Prospero's Coins)
         self.build.call("loadXml", xml=state["xml"])

@@ -8548,6 +8548,38 @@ local function applyTravellerChoices(choices)
 	spec:BuildAllDependsAndPaths()
 end
 
+-- (MISSING6, U126) A saved build of ours carries the thresholds its resetConfig wrote (PoB's ConfigTab:Save writes every config input,
+-- cullingStrike<Rarity>Threshold too), but PoB reads them from data.gameConstants, which a load left as the engine had them: PoB's own on
+-- a fresh engine, another request's on a used one. The active config set's are put there before the load calculates. A code without any
+-- (a pasted one) changes nothing: resetConfig follows it.
+function bridge.cullFromXml(xmlText)
+	local active = xmlText:match('<Config[^>]-activeConfigSet="([^"]*)"')
+	local found
+	for head, body in xmlText:gmatch("<ConfigSet(%s[^>]*[^/])>(.-)</ConfigSet>") do
+		if not active or head:match('%sid="([^"]*)"') == active then
+			for attrs in body:gmatch("<Input%s([^>]*)>") do
+				local rarity = attrs:match('name="cullingStrike(%a+)Threshold"')
+				local value = tonumber(attrs:match('number="([^"]*)"') or "")
+				if rarity and value then
+					found = found or { }
+					found[rarity] = value
+				end
+			end
+		end
+	end
+	if found then
+		bridge.setCull(found)
+	end
+	return found
+end
+-- PoB's own thresholds back, then these (by rarity: "Unique", "Normal", "Magic", "Rare")
+function bridge.setCull(byRarity)
+	for _, rarity in ipairs({ "Unique", "Normal", "Magic", "Rare" }) do
+		local key = "CullingStrike" .. rarity .. "Threshold"
+		bridge.pobCull[key] = bridge.pobCull[key] or data.gameConstants[key]
+		data.gameConstants[key] = byRarity[rarity] or bridge.pobCull[key]
+	end
+end
 function bridge.loadXml(args)
 	wipeGlobalCache()
 	bridge.offhandStash = { }  -- (FIXUP4, AUDIT99 A67-384: PoB's item ids restart, so the old item's id is another item)
@@ -8581,6 +8613,7 @@ function bridge.loadXml(args)
 		local joined = list .. (list ~= "" and "," or "") .. table.concat(added, ",")
 		return head:gsub('(%snodes=")[^"]*"', function(open) return open .. joined .. '"' end, 1) .. body .. tail
 	end)
+	bridge.cullFromXml(xmlText)
 	loadBuildFromXML(xmlText, args.name or "build")
 	-- (PARSE2) An imported build's item whose base PoB's loaded data doesn't hold (a 1.0 base on the 0.5 data, a
 	-- misspelt base): PoB's load keeps an item only if it has a base (ItemsTab.lua 1276 'if item.base then'), so the
@@ -12006,7 +12039,7 @@ local BOSS_FACES_BROKEN = 56
 -- map_enemy_config: PoB's one Normal enemy at the map's Life-weighted threshold); PoB's own are put back first.
 -- (TRAIN180: ONE table for all four rarities, read at the first resetConfig once PoB's data is loaded; MAP2's second
 -- top-level local put the main chunk past LuaJIT's 200 locals and PoB did not boot)
-local POB_CULL = { }
+bridge.pobCull = { }
 -- The Arbiter of Ash's hits (MECHC6): must equal boss_hits.config_vars(boss_hits.DEFAULT_BOSS) (tests/test_models.py)
 local BOSS_HITS_DEFAULT = { enemyPhysicalDamage = 1074, enemyFireDamage = 1282, enemyColdDamage = 0,
 	enemyLightningDamage = 0, enemyChaosDamage = 0 }
@@ -12048,11 +12081,7 @@ function bridge.resetConfig(args)
 		end
 	end
 	fresh.input.configBossFaceBroken = fresh.input.configBossFaceBroken or BOSS_FACES_BROKEN
-	for _, rarity in ipairs({ "Unique", "Normal", "Magic", "Rare" }) do
-		local key = "CullingStrike" .. rarity .. "Threshold"
-		POB_CULL[key] = POB_CULL[key] or data.gameConstants[key]
-		data.gameConstants[key] = POB_CULL[key]
-	end
+	local cull = { }
 	-- The boss's hits per damage type (MECHC6, builder/search/boss_hits.py config_vars: the game's monster tables, not
 	-- PoB's Pinnacle 965 per type): each type the boss deals at its full size, the others 0 (args.bossHits, else the
 	-- Arbiter's). Written first: the boss's own config (bosses.config_vars, MECHD5: it carries the boss's hits) wins.
@@ -12063,9 +12092,10 @@ function bridge.resetConfig(args)
 		fresh.input[var] = value
 		local rarity = type(var) == "string" and var:match("^cullingStrike(%a+)Threshold$")
 		if rarity then
-			data.gameConstants["CullingStrike" .. rarity .. "Threshold"] = value
+			cull[rarity] = value
 		end
 	end
+	bridge.setCull(cull)
 	configTab:SetActiveConfigSet(id, false, true)
 	if not (args and args.later) then  -- (MISSING6, U104: the caller changes more and calculates once at the end)
 		recalc()
