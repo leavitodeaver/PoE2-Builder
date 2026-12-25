@@ -146,6 +146,7 @@ def _gear(build, options, rares=None, budget=100.0, squire_owned=(), origin=None
     g.ctx = SimpleNamespace(budget=budget, ssf=False, level=90, bases_by_name=bases, gems={},
                             compiled=SimpleNamespace(squire_owned=list(squire_owned)), request=SimpleNamespace(origin=origin))
     g.options = lambda slot: options.get(slot, [])
+    g.ctx.data, g.ctx.item_options = SimpleNamespace(bases=[]), {}
 
     def built(slot, deadline):
         assert g._squire_slot == slot  # (every what-if, budget and restriction inside is the Squire's)
@@ -182,6 +183,43 @@ def test_his_other_pieces_are_judged_after_the_weapon_settles_and_a_worse_whole_
     g = _gear(worse, {}, {"Weapon 1": _option("Maul", "Two Hand Mace", 3.0, raw="RARE MAUL", rare=True)})
     g.settle = lambda: setattr(worse, "score", 0.0)  # (settled, it gives nothing for its 3 divine)
     assert not squire_gear.round_(g, math.inf) and worse.squire_gear == {}
+
+
+def test_a_pair_that_only_works_together_is_found(monkeypatch):
+    # (Crown of Eyes makes Spell damage count for Attacks; Irongrasp's Iron Will gives Spell damage from Strength)
+    crown = _option("Crown of Eyes", "Helmet", 0.2, raw="Increases and Reductions to Spell damage also apply to Attacks", unique=True)
+    grasp = _option("Irongrasp", "Body Armour", 0.2, raw="Iron Will", unique=True)
+    hat = _option("Good Hat", "Helmet", 1.0, raw="HAT", unique=True)
+
+    class Pair(FakeBuild):
+        def value(self, worn):
+            names = {o.name for o in worn.values() if o is not None}
+            return 10.0 + 5.0 * ("Good Hat" in names) + 40.0 * ({"Crown of Eyes", "Irongrasp"} <= names)
+
+        def squire_gear_deltas(self, slot, raws):
+            known = {o.raw: o for o in (crown, grasp, hat)}
+            return [(self.value({**self.squire_gear, slot: known.get(raw)}), {}) for raw in raws]
+
+        def set_squire_gear(self, slot, option):
+            super().set_squire_gear(slot, option)
+            self.score = self.value(self.squire_gear)
+
+    build = Pair({})
+    build.squire_gear["Weapon 1"] = _option("Maul", "Two Hand Mace")
+    build.score = 10.0
+    options = {"Helmet": [crown, hat], "Body Armour": [grasp]}
+    monkeypatch.setattr(squire_gear, "options_for", lambda gear, slot: options.get(slot, []))
+    g = _gear(build, options)
+    assert squire_gear.round_(g, math.inf)
+    assert {s: o.name for s, o in build.squire_gear.items() if s != "Weapon 1"} == {"Helmet": "Crown of Eyes", "Body Armour": "Irongrasp"}
+    assert build.score == 50.0
+    squire_gear.round_(g, math.inf)
+    assert not squire_gear.round_(g, math.inf) and build.score == 50.0  # (at rest)
+    alone = Pair({})
+    alone.squire_gear["Weapon 1"], alone.score = _option("Maul", "Two Hand Mace"), 10.0
+    options.pop("Body Armour")
+    squire_gear.round_(_gear(alone, options), math.inf)
+    assert alone.squire_gear["Helmet"].name == "Good Hat"  # (the crown alone is put back)
 
 
 def test_a_slot_is_tried_again_only_when_something_changed():

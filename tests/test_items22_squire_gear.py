@@ -59,6 +59,7 @@ def _gear(build, built):
     g.build, g.lam, g.resolve = build, 0.1, None
     g.ctx = SimpleNamespace(budget=math.inf, bases_by_name={}, gems={}, compiled=None, request=None)
     g.options = lambda slot: []
+    g.ctx.data, g.ctx.item_options, g.ctx.level = SimpleNamespace(bases=[]), {}, 90
     # (SQUIRE2, U144: every slot of his gets a round now, tests/test_squire2_gear.py; here his gloves)
     g._build_rare = lambda slot, deadline: None if slot != "Gloves" else built(g, slot) if callable(built) else built
     return g

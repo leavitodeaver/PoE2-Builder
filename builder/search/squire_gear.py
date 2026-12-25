@@ -9,6 +9,10 @@ Now:
 - what an earlier result gave him (Origin.squire_items) is put on him at the price it had, and may be replaced;
 - the search chooses the rest, his weapon first: rares built line by line and sockets filled as yours are (Gear._build_rare,
   Gear.socketed), plain bases and uniques, each scored on HIS damage (Build.squire_gear_deltas) after its price;
+- pairs: an item that carries one bonus over to another ("Increases and Reductions to Spell damage also apply to Attacks",
+  Crown of Eyes) is worth nothing alone, nor is what it needs (Irongrasp's Iron Will: Spell damage from Strength), so each
+  such item is put on and his other slots are judged beside it (carrier_trials; the real Squire of SQUIRE1's report wears
+  that pair, and slot by slot the search didn't find it);
 - a copy of your weapon stays a candidate where he may wield it: it is what he holds while nothing beats it.
 
 Said, not hidden:
@@ -20,6 +24,7 @@ Said, not hidden:
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 
 from builder import clock
@@ -31,6 +36,10 @@ ROUND_SLOTS = ("Weapon 1", "Body Armour", "Helmet", "Boots", "Gloves", SHIELD_SL
 WEAPON = "Weapon 1"
 PLAIN_WEAPONS = 8  # normal bases tried a weapon class, highest level first (a search-effort setting)
 GAIN = 1e-6
+# Items that carry one bonus over to another. Of the 284 uniques in his slots two have such a line, Crown of Eyes and Radiant
+# Grief (Light Radius to Ignite Magnitude) (checked: every unique's text in the 1.0 data for "also appl", "instead appl" and
+# the two Iron keystones; the others with "also applies" turn Armour against a damage type. No second source: UNVERIFIED there)
+CARRIES = re.compile(r"Increases and Reductions to .+ also apply to", re.I)
 KEPT = "kept from your earlier result"
 WHERE = "Skills Panel: open your Summon Squire gem and put these in his own gear slots"
 PASTED = ("The build you pasted came without your Squire's gear (a Path of Building code can't hold it), so its own number was "
@@ -123,7 +132,7 @@ def owned(gear) -> dict[str, ItemOption]:
 
 def kept(gear) -> dict[str, ItemOption]:
     """What the earlier result this run goes on from gave him, at its price there."""
-    origin = getattr(gear.ctx.request, "origin", None)
+    origin = getattr(getattr(gear.ctx, "request", None), "origin", None)
     found = {}
     for slot, item in (getattr(origin, "squire_items", None) or {}).items():
         if slot not in SLOTS or not item.get("raw"):
@@ -139,10 +148,10 @@ def kept(gear) -> dict[str, ItemOption]:
 
 def setup(gear) -> None:
     """Put on him what he has, at the start of a build that holds him: the user's own word first."""
-    build = gear.build
-    if not hasattr(build, "squire_gear") or squire_group(build.groups()) is None:
+    build, his = gear.build, {**kept(gear), **owned(gear)}
+    if not his or not hasattr(build, "squire_gear") or squire_group(build.groups()) is None:
         return
-    for slot, option in {**kept(gear), **owned(gear)}.items():
+    for slot, option in his.items():
         if slot not in build.squire_gear:
             build.set_squire_gear(slot, option)
 
@@ -193,6 +202,14 @@ def round_(gear, deadline: float) -> bool:
             gear.settle()  # pieces are judged on what he really does with it)
         if clock.now() <= deadline:  # (cut short: tried again)
             tried[slot] = state_of(gear, slot)
+    if clock.now() <= deadline and tried.get("pairs") != (now := state_of(gear, None)):
+        pair = carrier_trials(gear, deadline, his)
+        changed = changed or bool(pair)
+        if pair:  # (his other pieces were chosen without it: judged again in the next round)
+            for slot in set(tried) - pair:
+                tried.pop(slot)
+        if clock.now() <= deadline:
+            tried["pairs"] = now
     if changed:
         gear.settle()
         if gear.lam * (build.spent() - spent) > getattr(build, "score", 0.0) - before + GAIN:  # (the what-ifs promised more
@@ -204,12 +221,50 @@ def round_(gear, deadline: float) -> bool:
     return improved or changed
 
 
-def state_of(gear, slot: str) -> tuple:
+def carrier_trials(gear, deadline: float, his: dict) -> set[str]:
+    """Each item that carries a bonus over (CARRIES) put on him for real, his other slots' uniques judged beside it, and the
+    lot kept when the settled build scores more after its price. The slots it changed (empty: none)."""
+    build = gear.build
+    changed: set[str] = set()
+    for slot in ROUND_SLOTS:
+        if slot in his or slot == WEAPON:
+            continue
+        for carrier in [o for o in options_for(gear, slot) if o.unique and CARRIES.search(o.raw)]:
+            held = build.squire_gear.get(slot)
+            if clock.now() > deadline or (held is not None and held.name == carrier.name) or (
+                    (carrier.price or 0.0) > gear_left(gear, slot) + GAIN):
+                continue
+            gear.settle()
+            worn, worth = dict(build.squire_gear), build.score - gear.lam * build.spent()
+            build.set_squire_gear(slot, carrier)
+            for other in ROUND_SLOTS:
+                if other in his or other in (slot, WEAPON, SHIELD_SLOT) or clock.now() > deadline:
+                    continue
+                now, left = build.squire_gear.get(other), gear_left(gear, other)
+                trials = [o for o in options_for(gear, other) if o.unique and (o.price or 0.0) <= left + GAIN]
+                if not trials:
+                    continue
+                scored = [s for s, _ in build.squire_gear_deltas(other, [now.raw if now else None] + [o.raw for o in trials])]
+                value, best = max((s - gear.lam * (o.price or 0.0), -i) for i, (s, o) in enumerate(zip(scored[1:], trials)))
+                if value > scored[0] - gear.lam * ((now.price or 0.0) if now else 0.0) + GAIN:
+                    build.set_squire_gear(other, trials[-best])
+            gear.settle()
+            if build.score - gear.lam * build.spent() > worth + GAIN:
+                changed |= {s for s in SLOTS if build.squire_gear.get(s) is not worn.get(s)}
+                continue
+            for s in SLOTS:
+                if build.squire_gear.get(s) is not worn.get(s):
+                    build.set_squire_gear(s, worn.get(s))
+            gear.settle()
+    return changed
+
+
+def state_of(gear, slot: str | None) -> tuple:
     """What decides his best item for a slot: his gems, his weapon (or the copy) and the money, in steps of a tenth."""
     build = gear.build
     group = squire_group(build.groups()) or {"gems": []}
     weapon = build.squire_gear.get(WEAPON) or copy_of_yours(build)
-    left = gear_left(gear, slot)
+    left = gear_left(gear, slot or WEAPON)
     return (tuple((g["name"], g.get("level")) for g in group["gems"]), weapon.raw if weapon and slot != WEAPON else None,
             left if math.isinf(left) else round(math.log1p(left) * 10))
 
