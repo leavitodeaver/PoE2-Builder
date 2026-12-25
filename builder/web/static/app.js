@@ -1766,6 +1766,7 @@ function resultHeader(result) {
         + (typeof result.dps.pob_full === "number" ? ` (${formatNumber(result.dps.pob_full)} in PoB with them)` : "")
         + ", conditions at their share of the fight. ", el("span", { title: RESULT_DPS_NOTE }, "Pasting the code into PoB or Check a build shows it without them: the number can differ a lot.")),
       el("div", { class: "hint" }, `${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
+      result.late_finish ? el("div", { class: "hint late-finish" }, result.late_finish) : null, // (run.py late_finish)
       madeWithLine(result),
       ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),

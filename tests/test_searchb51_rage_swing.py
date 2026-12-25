@@ -1,5 +1,6 @@
 """SEARCHB51: a Rage that climbs all fight and the fight's length set each other (conditions.RAGE_SWING's note; THE USER's build
 read 302,115 and 304,396 DPS in turn since TRAIN193): the settles come to rest where the two agree."""
+import random
 from types import SimpleNamespace
 
 import pytest
@@ -113,6 +114,37 @@ def test_a_changed_build_is_read_afresh():
     written = settles(stub, strong, rounds=8)
     assert strong(written[-1]) == pytest.approx(written[-1], abs=0.002)
     assert settles(stub, lambda r: 30.0, rounds=3)[-1] == pytest.approx(30.0, abs=0.002)  # (the maximum all fight)
+
+
+def held_at_a_step(low=19.55, high=20.02, edge=20.0):
+    """A build held at the lower side of a flip across a whole Rage."""
+    stub = _Stub()
+    assert settles(stub, lambda r: low if r >= edge else high, rounds=16)[-1] == low and hasattr(stub, "rage_edge")
+    return stub
+
+
+def test_a_kept_change_that_reads_less_ends_the_hold():
+    """(AUDIT112's A67-657) A change that moves the Rage by less than the hold's band kept the old build's, too high."""
+    assert settles(held_at_a_step(), lambda r: 19.2, rounds=3) == [19.2] * 3
+
+
+def test_a_hold_ends_once_pob_holds_another_rage():
+    stub = held_at_a_step()
+    stub.active[VAR] = {"value": 19.8}  # (another build's state put back: what the hold was read from is gone)
+    assert settles(stub, lambda r: 19.8, rounds=2) == [19.8, 19.8] and not hasattr(stub, "rage_edge")
+
+
+def test_no_build_near_a_held_one_is_read_too_high():
+    """(A67-657) Made-up builds with a rounded step, each followed by one near it that settles by itself."""
+    draw, holds = random.Random(51), 0
+    for _ in range(400):
+        meet, gain, jump = draw.uniform(12.0, 26.0), draw.uniform(-1.2, -0.3), draw.uniform(0.05, 0.4)
+        stub = _Stub()
+        settles(stub, lambda r: meet + gain * (r - meet) + (jump / 2 if r < meet else -jump / 2), rounds=14)
+        holds += hasattr(stub, "rage_edge")
+        near, pull = meet + draw.uniform(-0.45, 0.45), draw.uniform(-0.2, 0.3)
+        assert settles(stub, lambda r: near + pull * (r - near), rounds=14)[-1] <= near + 0.02
+    assert holds >= 20  # (it asks about builds that were held)
 
 
 def test_a_step_never_leaves_the_two_readings():

@@ -5542,6 +5542,8 @@ RAGE_EDGE_TOL = 0.01
 # lower side is held (no overcount; the average has no such step in the game, where Rage is whole at every moment: about half
 # the step too low). Other numbers that lag a settle behind (charm uses) make a third value there, so RAGE_SWING_FLIPS alone
 # doesn't see it.
+# A hold ends (AUDIT112's A67-657) once PoB holds another Rage than the held one, or the held Rage reads less than itself: the
+# build has changed, and the old build's Rage would be too much for it (up to 0.43 Rage, about 2% DPS, on made-up builds).
 RAGE_SWING = os.environ.get("POE2_RAGE_SWING", "1") != "0"
 RAGE_SWING_FROM, RAGE_SWING_MOST, RAGE_SWING_REST, RAGE_SWING_FLIPS = 0.25, 4.0, 0.001, 4
 RAGE_SWING_JUMP, RAGE_SWING_KEPT = 6.0, 6  # (steeper than any gain RAGE_SWING_MOST lets a step use; settles remembered)
@@ -22550,6 +22552,11 @@ class Conditions:
         have = (self.active.get(RAGE_VAR) or {}).get("value")
         r_in = float(have) if isinstance(have, (int, float)) and not isinstance(have, bool) else None
         edge = self.__dict__.get("rage_edge")
+        if edge is not None and RAGE_SWING and RAGE_AVERAGE and (
+                r_in is None or abs(r_in - edge[0]) >= 1e-9 or raw < edge[0] - RAGE_SWING_REST):
+            edge = None  # (A67-657: a kept change moved the build off its step, RAGE_SWING's note; read it afresh)
+            self.__dict__.pop("rage_edge", None)
+            self.__dict__.pop("rage_swing", None)
         if edge is not None:
             lo, hi = edge
             tol = max(hi - lo, RAGE_EDGE_TOL)
