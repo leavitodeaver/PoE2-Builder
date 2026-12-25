@@ -112,6 +112,22 @@ def linked_kills(kills, taken: float, count: float):
 # - A Bell of his: its shockwaves come from his Area Attacks' hits on it (as your own Bell's, models.tempest_bell_model):
 #   one per 0.3 s, a Bell gone after its Hits or its Duration, the quality's ramp from the Hits before. Not counted: your
 #   hits on his Bell, the Ailments on the Bell (its 30% of Physical as each Element). The low side, said in the row.
+# - ANCESTRAL SPIRITS (AUDIT112, an UNDERCOUNT): Ancestral Call I / II in his gem boosts his Strikes and his Tempest Bell. By the
+#   support's own data (game 27643583; the same in 27335028 and 27491293) it takes a Strike or SpecialAncestralBoost (the Bell) and
+#   leaves out NO_BOOST; its text says "Cannot Support Skills used by Minions", but his skills hold no type it leaves out
+#   (checked: SquireCompanionSupport and the Keeper's ChayulaCloneSupport add no skill type, 27643583; the Keeper is in no video
+#   we read: MEDIUM), and a player's video of 24 Dec shows it: two see-through figures with his Quarterstaff spin and
+#   drop Bells beside him (boss clip at 61.9, 65.0 and 68.0 s; three Bells within 0.3 s at 64.6 s that then stand together), and
+#   the player says "he's going to drop three bells". HIGH that it works. Each skill has its own timer (Bell 64.6 s, spin 65.0 s).
+#   What a spirit does is MISSING10's (KeywordPopups AncestralBoost, Echo): each repeats the use at 50% less, models.
+#   ANCESTOR_HITS_BOSS of the two reach the boss. A spirit's Bell: its landing and its shockwaves at 50% less (the lower
+#   reading), his own Bell first within the Bells he may have. Whether the spirits' Hits ring his Bells is in no source we
+#   read (UNVERIFIED): they would add shockwaves and use the Bells up faster, so both are simulated and the lower one counts
+#   (rotation_model). An Echo is part of the same use: no more Combo; its Hits add no Rage and no Souls here (the low side).
+#   How many uses find the timer ready (due_share) is a mean over PACE: three spins take just about 3 s on the video's gear, so at
+#   one exact pace a hair's change of speed made every third spin every fourth, and the build's number jumped by 10% between two
+#   values (POE2T38424). His speed isn't one number either: his Souls go from 0 to 50 within a fight, 1% Skill Speed each.
+#   Also read: Ancestral Crescendo on a series' last step, and the spear's own line on his weapon (one timer for his Strikes).
 # Caveats checked: what changes a use's hits or time is in PoB's own numbers for him (his weapon, supports, the lines PoB
 # gives a minion); Durability's extra Hits and "Tempest Bells are destroyed after an additional N Hits" are read; Ako's
 # Answer (his Quarterstaff's Hits not counting) is read from his own weapon.
@@ -125,13 +141,28 @@ HITS_A_USE = {"Whirling Assault": (0.12, 0.19, 0.32, 0.38, 0.45, 0.54, 0.63, 0.7
 # ... and the stat set of each, where they differ
 HIT_SETS = {"Rapid Assault": ("Normal Strikes",) * 5 + ("Final Strike",), "Rolling Slam": ("First Slam", "Second Slam")}
 FIGHT = 240.0  # s simulated (long enough that the start hardly matters: the result is a rate)
+# (what Ancestral Call leaves out, beside a Skill with a usage condition that isn't the Bell)
+NO_BOOST = ("CannotSpiritStrike", "UsedByProxy", "Triggered", "Persistent")
+PACE = 0.15  # (how far his pace strays each way: LOW: 0 to 50 Souls on the video's gear)
+SPIRIT_LAG = (0.2, 0.3)  # s after his own Hit that each spirit's lands (the clip's three Bells: 64.6, 64.8, 64.9 s)
 
 
-def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT) -> dict:
+def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits: float | None = None, ring: bool = False,
+             shares: dict[str, float] | None = None) -> dict:
     """{"dps", "uses": {name: a second}, "hits", "waves": a second} of a companion that uses `moves` as section 2 says.
     A move: name, hit (AverageDamage a hit), time (s a use), cooldown, combo (what it needs), strike, area, every (s
     between uses of a Warcry or Mark), hits (when each lands), lands (the same with each one's own damage), steps (a
-    series: each use's time and lands); wave: a Bell's hit, every, limit, lasts, allowed, ramp, free."""
+    series: each use's time and lands); wave: a Bell's hit, every, limit, lasts, allowed, ramp, free; boost: {timer: the
+    seconds between its Ancestral Boosts}; final: a series' last step is one. `spirits`: how many of a boost's two reach the
+    boss (models.ANCESTOR_HITS_BOSS); `ring`: their Hits ring his Bells too; `shares`: boost_shares, worked out where not
+    given. "boosts": {name: boosted uses a second}."""
+    from builder.search import missing10, models
+
+    spirits = int(models.ANCESTOR_HITS_BOSS if spirits is None else spirits)
+    if shares is None:  # (a boost changes no use's time and gives no Combo: his uses are the same without)
+        plain = any(m.get("boost") for m in moves) and rotation(moves, gain, fight, shares={})["uses"]
+        shares = boost_shares(moves, plain) if plain else {}
+
     def waiting(m: dict) -> bool:
         return bool(m.get("combo") or m.get("cooldown") or m.get("every"))
 
@@ -141,7 +172,8 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT) -> dict
     turn = hits = waves = step = 0
     last = None
     ready = {m["name"]: 0.0 for m in waits}
-    uses = {m["name"]: 0 for m in moves}
+    uses, boosts = {m["name"]: 0 for m in moves}, {m["name"]: 0 for m in moves}
+    owed = dict.fromkeys(uses, 0.0)
     bells: list[dict] = []
     while now < fight:
         move = next((m for m in waits if ready[m["name"]] <= now + 1e-9 and combo + 1e-9 >= (m.get("combo") or 0.0)), None)
@@ -157,9 +189,18 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT) -> dict
         took, lands = one_use(move, step)
         uses[move["name"]] += 1
         rings = bells if move.get("area") and not move.get("wave") else []
-        for share, dealt in lands:
-            at = now + share * took
-            damage, hits = damage + dealt, hits + 1
+        last_step = bool(move.get("final") and move.get("steps")) and (step + 1) % len(move["steps"]) == 0
+        boosted = 1.0 if last_step else shares.get(move["name"], 0.0)
+        boosts[move["name"]] += boosted
+        damage += sum(dealt for _, dealt in lands) * (1 + boosted * spirits * missing10.ECHO_SIZE)
+        hits += len(lands)
+        landings = [now + share * took for share, _ in lands]
+        owed[move["name"]] += boosted
+        if owed[move["name"]] >= 1 - 1e-9:  # (whole uses, for what can't be split: the spirits' Hits on his Bells)
+            owed[move["name"]] -= 1
+            if ring:
+                landings = sorted([*landings, *(at + lag for at in landings for lag in SPIRIT_LAG[:spirits])])
+        for at in landings:
             for bell in rings:
                 if at > bell["ends"] or bell["taken"] >= bell["limit"]:
                     continue
@@ -178,11 +219,75 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT) -> dict
         now += took
         if move.get("wave"):
             alive = [b for b in bells if b["ends"] > now and b["taken"] < b["limit"]]
-            older = max(int(move["wave"].get("allowed") or 1) - 1, 0)
-            bells = [*(alive[-older:] if older else []),
-                     {**move["wave"], "ends": now + move["wave"]["lasts"], "next": now, "taken": 0}]
+            allowed = max(int(move["wave"].get("allowed") or 1), 1)
+            new = [{**move["wave"], "hit": move["wave"]["hit"] * size, "ends": now + move["wave"]["lasts"], "next": now, "taken": 0}
+                   for size in (1.0, *[missing10.ECHO_SIZE * boosted] * (spirits if boosted > 0 else 0))][:allowed]
+            older = allowed - len(new)
+            bells = [*(alive[-older:] if older else []), *new]
     span = max(now, 1e-9)
-    return {"dps": damage / span, "uses": {n: k / span for n, k in uses.items()}, "hits": hits / span, "waves": waves / span}
+    return {"dps": damage / span, "uses": {n: k / span for n, k in uses.items()}, "hits": hits / span, "waves": waves / span,
+            "boosts": {n: k / span for n, k in boosts.items() if k}}
+
+
+def due_share(uses: float) -> float:
+    """The share of a skill's uses that find a boost's timer ready, where the timer lasts `uses` of them: one in each whole number
+    of uses it takes (every use where it is ready before the next), as a mean over his pace straying by PACE each way."""
+    def area(y: float) -> float:  # (of 1 / the whole uses, from 0 to y)
+        whole = int(y)
+        return sum(1 / k for k in range(1, whole + 1)) + (y - whole) / (whole + 1)
+
+    low, high = uses * (1 - PACE), uses * (1 + PACE)
+    return (area(high) - area(low)) / (high - low) if high > low else 1.0
+
+
+def boost_shares(moves: list[dict], uses: dict[str, float]) -> dict[str, float]:
+    """{name: the share of its uses Ancestrally Boosted by a timer}; one timer shared by several skills goes by all their uses."""
+    out = {}
+    for m in moves:
+        left = 1.0
+        for timer, every in (m.get("boost") or {}).items():
+            left *= 1 - due_share(every * sum(uses[x["name"]] for x in moves if timer in (x.get("boost") or {})))
+        if left < 1:
+            out[m["name"]] = 1 - left
+    return out
+
+
+def boosts_of(ctx, name: str, gems: set[str], texts: list[str] = ()) -> dict:
+    """{"boost": {timer: seconds}, "final"} of a companion's skill `name`: what makes its uses Ancestrally Boosted, by the
+    supports in its gem (`gems`) and the lines on its own weapon; {} for a skill the boost leaves out."""
+    from builder.search import live_stats, missing10, models
+    from builder.search.context import is_strike, skill_types_of
+
+    types, bell = set(skill_types_of(ctx, name)), name == models.TEMPEST_BELL
+    if not (bell or is_strike(ctx, name)) or types & set(NO_BOOST) or ("HasUsageCondition" in types and not bell):
+        return {}
+    boost = {f"{call} on {name}": live_stats.value(at, "ancestral_call_spirit_strike_interval_ms", every * 1000) / 1000
+             for call, (at, every) in missing10.CALLS.items() if call in gems}
+    if not bell and (every := missing10.weapon_timer(list(texts))) > 0:
+        boost[missing10.WEAPON_LINE] = every
+    final = missing10.CRESCENDO in gems
+    return {"boost": boost, "final": final} if boost or final else {}
+
+
+def spirits_said(moves: list[dict], got: dict, counted: float) -> str:
+    """The note's words on the ancestral spirits, with the rows without them and with one of the two on the boss."""
+    from builder.search import missing10
+
+    if not got["boosts"]:
+        return ""
+    without, one = (min(rotation(moves, spirits=n, ring=ring)["dps"] for ring in (False, True)) / counted for n in (0, 1))
+    by = sorted({t.split(" on ")[0] for m in moves for t in m.get("boost") or ()}
+                | ({missing10.CRESCENDO} if any(m.get("final") and m.get("steps") for m in moves) else set()))
+    each = ", ".join(f"{n} {rate:.2f} times a second ({rate / got['uses'][n]:.0%} of its uses)" for n, rate in got["boosts"].items())
+    return (f" {' and '.join(by)}: two ancestral spirits repeat {each} at 50% less, a Bell's shockwaves too. Without them "
+            f"x{without:.3f}; with one of the two reaching the boss x{one:.3f}.")
+
+
+def spirit_scouts(group: dict | None) -> set[str]:
+    """The supports whose worth on a companion no what-if of PoB's shows (the spirits): GemSearch.discover tries them for real."""
+    from builder.search import missing10
+
+    return {*missing10.CALLS, missing10.CRESCENDO} if group and companion_groups([group]) else set()
 
 
 def one_use(move: dict, step: int = 0) -> tuple[float, list]:
@@ -253,6 +358,8 @@ def moves_of(build, index: int, his_texts: list[str] = ()) -> list[dict]:
     levels = {x["name"]: x for x in build.call("activeSkills", levelStats=names)["skills"]
               if x.get("group") == index and x["name"] in names}
     rules, moves = usage_rules(build), []
+    group = next((g for g in build.groups() if g.get("index") == index), None) or {}
+    gems = {g["name"] for g in group.get("gems") or [] if g.get("enabled", True)}
     for r in rows:
         types, sets = set(r.get("types") or []), r.get("sets") or []
         own = levels.get(r["name"]) or {}
@@ -269,6 +376,7 @@ def moves_of(build, index: int, his_texts: list[str] = ()) -> list[dict]:
         moves.append({
             "name": r["name"], "hit": number(used.get("AverageDamage")), "time": 1 / rate if rate > 0 else 1.0,
             "cooldown": cooldown, "wave": wave, **parts_of(r["name"], sets),
+            **boosts_of(getattr(build, "ctx", None), r["name"], gems, his_texts),
             "combo": next((q.amount for q in requirements(r["name"], rules.get(r["name"]) or {}) if q.kind == "combo"), 0.0),
             "every": every_of(types, cooldown, number(used.get("Duration"))),
             "strike": {"Attack", "Melee"} <= types and "Slam" not in types, "area": "Area" in types,
@@ -278,7 +386,7 @@ def moves_of(build, index: int, his_texts: list[str] = ()) -> list[dict]:
 
 def every_of(types: set[str], cooldown: float, duration: float) -> float:
     """Seconds between a companion's uses of a Warcry (its cooldown) or a Mark (as long as it lasts, or its cooldown where
-    that is longer: A67-635, a Mark's 0.5 s cooldown had him cast nothing else); 0 for another skill."""
+    that is longer: A67-635, at a Mark's 0.5 s cooldown he cast it between all his Attacks, x0.88 there); 0 for another skill."""
     if "Mark" in types:
         return max(cooldown, duration or BONUS_WINDOW)
     return (cooldown or duration or BONUS_WINDOW) if "Warcry" in types else 0.0
@@ -292,7 +400,7 @@ def rotation_model(name: str, group: int | None, moves: list[dict]) -> tuple[lis
     counted = number(moves[0].get("counted")) if moves else 0.0
     if counted <= 0:
         return [], [], {}
-    got = rotation(moves)
+    got = min((rotation(moves, ring=ring) for ring in (False, True)), key=lambda r: r["dps"])
     if got["dps"] <= 0:
         return [], [], got  # (a Combo skill alone: nothing of its own feeds it; left as PoB reads it)
     factor = got["dps"] / counted
@@ -313,7 +421,8 @@ def rotation_model(name: str, group: int | None, moves: list[dict]) -> tuple[lis
                   f"{got['hits']:.1f} hits a second. The hits a use are the game's own (Whirling Assault: 17 damage areas a "
                   f"use, an enemy in every second one); at one hit a use x{once:.3f}. It builds its own Combo, one a use "
                   "of a Strike, and takes none of yours. How it picks between its skills is in no data: in turn, each "
-                  "waiting one as soon as it is ready. Not counted: Ailments on its Bell, your hits on its Bell"),
+                  f"waiting one as soon as it is ready.{spirits_said(moves, got, counted)} "
+                  "Not counted: Ailments on its Bell, your hits on its Bell"),
         "play": f"{name} fights on its own: {said}."}
     # (minion=True: PoB reads a minion's DPS from HIS mods; on yours the factor reached nothing, POE2T38409)
     return models.in_group([models.raw_mod("DPS", "MORE", 100 * (factor - 1), name, minion=True)], group, {name}), [note], got

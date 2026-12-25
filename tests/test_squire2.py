@@ -169,6 +169,118 @@ def test_his_bell_waits_for_his_own_strikes_and_rings_from_his_hits():
     assert squire.rotation([{**SPIN, "area": False}, BELL])["waves"] == 0
 
 
+def _boosted(move, every=3.0, **more):
+    return {**move, "boost": {f"Ancestral Call II on {move['name']}": every}, **more}
+
+
+def test_two_ancestral_spirits_repeat_a_boosted_use_at_half():
+    spin = {**SPIN, "time": 1.9}
+    plain, both = squire.rotation([spin]), squire.rotation([_boosted(spin)])
+    assert both["boosts"]["Whirling Assault"] == pytest.approx(1 / 3.8, rel=0.02)  # (every second spin of 1.9 s)
+    assert both["dps"] == pytest.approx(plain["dps"] * 1.5, rel=0.02)  # (two at 50% less: such a use counts twice)
+    assert squire.rotation([_boosted(spin)], spirits=1)["dps"] == pytest.approx(plain["dps"] * 1.25, rel=0.02)
+    assert squire.rotation([_boosted(spin)], spirits=0)["dps"] == pytest.approx(plain["dps"])
+    assert both["hits"] == pytest.approx(plain["hits"])  # (the spirits' Hits give no Rage and no Souls here)
+
+
+def test_a_boosted_bell_is_three_bells_and_each_skill_has_its_own_timer():
+    one, three = squire.rotation([SPIN, BELL]), squire.rotation([SPIN, _boosted(BELL)])
+    assert three["waves"] == pytest.approx(3 * one["waves"], rel=0.01) and three["uses"] == one["uses"]  # (no Combo from it)
+    # its landing twice, and the two spirits' shockwaves at half
+    more = one["uses"]["Tempest Bell"] * 250 + one["waves"] * 60
+    assert three["dps"] == pytest.approx(one["dps"] + more, rel=0.01)
+    # no more Bells than he may have, his own first
+    alone = [SPIN, _boosted({**BELL, "wave": {**BELL["wave"], "allowed": 1}})]
+    assert squire.rotation(alone)["waves"] == pytest.approx(squire.rotation([SPIN, alone[1] | {"boost": {}}])["waves"])
+    both = squire.rotation([_boosted(SPIN), _boosted(BELL)])["boosts"]
+    assert both["Tempest Bell"] == pytest.approx(three["boosts"]["Tempest Bell"]) and both["Whirling Assault"] > 0.2
+
+
+def test_a_hair_more_speed_never_jumps_his_damage():
+    """(POE2T38424: three spins took just about the boost's 3 s, and the build's DPS flipped by 10% and never came to rest)"""
+    assert squire.due_share(0.7) == 1.0 and squire.due_share(1.5) == pytest.approx(0.5)
+    assert squire.due_share(3.0) == pytest.approx((1 / 3 + 1 / 4) / 2)
+    assert squire.due_share(0.0) == 1.0
+    for ring in (False, True):
+        per_use = []
+        for n in range(41):
+            at = 0.9 + n * 0.005
+            got = squire.rotation([_boosted({**SPIN, "time": at}), _boosted(BELL)], ring=ring)
+            per_use.append(got["dps"] / got["uses"]["Whirling Assault"])
+        # (2.3% is left where a spin fits one more of a Bell's shockwaves, one per 0.3 s: that step is there without a boost too)
+        assert all(abs(b / a - 1) < 0.03 for a, b in zip(per_use, per_use[1:])), per_use
+
+
+def test_the_lower_reading_of_the_spirits_on_his_bells_counts():
+    """Their Hits may ring his Bells: more shockwaves, and a Bell's 10 Hits gone sooner."""
+    moves = [_boosted(SPIN), _boosted(BELL)]
+    ways = [squire.rotation(moves, ring=ring)["dps"] for ring in (False, True)]
+    assert ways[0] != pytest.approx(ways[1])
+    _, (note,), got = squire.rotation_model("Summon Squire", 2, moves)
+    assert got["dps"] == pytest.approx(min(ways))
+    assert "Ancestral Call II: two ancestral spirits repeat Whirling Assault" in note["basis"]
+    assert "Without them x" in note["basis"] and "one of the two reaching the boss" in note["basis"]
+    assert "ancestral" not in squire.rotation_model("Summon Squire", 2, [SPIN, BELL])[1][0]["basis"]
+
+
+def test_what_a_boost_takes_and_what_it_leaves_out():
+    from types import SimpleNamespace
+
+    def gem(*types):
+        return {"skillTypes": list(types)}
+
+    ctx = SimpleNamespace(gems={
+        "Whirling Assault": gem("Attack", "Melee", "MeleeSingleTarget"), "Boneshatter": gem("Attack", "Melee", "MeleeSingleTarget"),
+        "Tempest Bell": gem("Attack", "Melee", "HasUsageCondition", "SpecialAncestralBoost"),
+        "Rolling Slam": gem("Attack", "Melee", "Slam"), "Seismic Cry": gem("Warcry"),
+        "A finisher": gem("Attack", "MeleeSingleTarget", "HasUsageCondition"), "A trigger": gem("Attack", "MeleeSingleTarget", "Triggered")})
+    call = {"Summon Squire", "Ancestral Call II"}
+    assert list(squire.boosts_of(ctx, "Whirling Assault", call)["boost"].values()) == [3.0]
+    assert list(squire.boosts_of(ctx, "Tempest Bell", {"Ancestral Call I"})["boost"].values()) == [5.0]
+    for name in ("Rolling Slam", "Seismic Cry", "A finisher", "A trigger"):
+        assert squire.boosts_of(ctx, name, call) == {}, name
+    assert squire.boosts_of(ctx, "Whirling Assault", {"Summon Squire"}) == {}
+    # the spear's own line: one timer for all his Strikes
+    line = ["Strikes are Ancestrally Boosted, no more than once every 6 seconds"]
+    own = [squire.boosts_of(ctx, n, set(), line)["boost"] for n in ("Whirling Assault", "Boneshatter")]
+    assert own[0] == own[1] and list(own[0].values()) == [6.0]
+    slow = {"name": "Boneshatter", "hit": 300.0, "time": 1.0, "strike": True, "area": True}
+    got = squire.rotation([{**SPIN, "boost": own[0]}, {**slow, "boost": own[1]}])
+    assert sum(got["boosts"].values()) <= 1 / 6 + 0.01
+
+
+def test_ancestral_crescendo_boosts_a_series_last_step():
+    ice = squire.parts_of("Ice Strike", _sets(Normal_Strikes=(10.0, 1.0), Third_Strike=(40.0, 0.5)))
+    move = {**SPIN, "name": "Ice Strike", "hit": 10.0, "time": 1.0, **ice, "boost": {}, "final": True}
+    assert squire.rotation([move])["dps"] == pytest.approx((10 + 10 + 40 * 2) / 4, rel=0.02)
+    assert squire.rotation([{**SPIN, "final": True}])["boosts"] == {}  # (no series, no Final Strike)
+
+
+def test_the_search_tries_the_spirits_supports_on_his_group_for_real():
+    his = _squire_group("Whirling Assault")
+    assert squire.spirit_scouts(his) == {"Ancestral Call I", "Ancestral Call II", "Ancestral Crescendo"}
+    assert squire.spirit_scouts({"index": 1, "enabled": True, "gems": [_gem("Whirling Assault")]}) == set()
+    assert squire.spirit_scouts(None) == set()
+
+
+@pytest.mark.parametrize("game", ["27491293", "27643583"])
+def test_ancestral_calls_own_data_takes_his_strikes_and_his_bell(game):
+    """The support's text says no Skills used by Minions; its type lists hold nothing his skills have (a video shows it on him)."""
+    folder = ROOT / "data" / "pob-data-1_0" / f"game-{game}" / "Data" / "Skills"
+    if not folder.is_dir():
+        pytest.skip(f"no engine data of game {game} here")
+    text = (folder / "sup_str.lua").read_text(encoding="utf-8")
+    entry = text[text.index('skills["SupportAncestralCallPlayerTwo"]'):][:1600]
+    need, out = (re.search(rf"{key} = {{(.*?)}}", entry).group(1) for key in ("requireSkillTypes", "excludeSkillTypes"))
+    assert set(re.findall(r"SkillType\.(\w+)", need)) == {"Strike", "SpecialAncestralBoost"}
+    named = set(re.findall(r"SkillType\.(\w+)", out))
+    assert named == {*squire.NO_BOOST, "HasUsageCondition", "IsTempestBell", "NOT", "AND"}
+    assert re.search(r'"ancestral_call_spirit_strike_interval_ms", (\d+)', entry).group(1) == "3000"
+    others = "".join(p.read_text(encoding="utf-8") for p in folder.glob("*.lua"))
+    squires = others[others.index('skills["SquireCompanionSupport"]'):][:3000]
+    assert re.search(r"addSkillTypes = {(.*?)}", squires).group(1).strip() == ""
+
+
 def test_a_combo_skill_alone_is_left_as_it_was():
     assert squire.rotation([BELL])["dps"] == 0
     assert squire.rotation_model("Summon Squire", 2, [{**BELL, "counted": 5.0}])[0] == []
@@ -293,7 +405,7 @@ def test_his_items_lines_are_path_of_buildings_own():
 
 
 def test_a_mark_is_cast_once_while_it_lasts():
-    """(A67-635: at its 0.5 s cooldown he cast nothing else, 0 DPS)"""
+    """(A67-635: at its 0.5 s cooldown he cast it between all his Attacks: x0.88, AUDIT112's real run)"""
     assert squire.every_of({"Mark"}, 0.5, 8.0) == 8.0 and squire.every_of({"Mark"}, 0.5, 0.0) == squire.BONUS_WINDOW
     assert squire.every_of({"Warcry"}, 8.0, 4.0) == 8.0 and squire.every_of({"Attack", "Melee"}, 4.0, 2.0) == 0.0
     strike = {"name": "Boneshatter", "hit": 100.0, "time": 0.92, "strike": True, "area": True}

@@ -11,10 +11,15 @@ from builder import ROOT
 from builder.request.schema import BuildRequest
 
 CODE = ROOT / "benchmarks" / "reference" / "2b75c.txt"
+# (TRAIN194) the same checks on a simple build: minutes, where the player's build above takes about 4 hours. The tool
+# made it (a two-minute search for Rapid Assault, the empty slots filled with plain rares): gear in nine slots, two
+# flasks, six skill groups, a tree of ten points. Not covered by it: a full tree, jewels, a player's uniques, and hours of slow steps
+# without a silent worker or the memory running out. The one above stays the test for those.
+SIMPLE = ROOT / "tests" / "data" / "wholerun_simple_seed.txt"
 
 
-def request(**extra) -> BuildRequest:
-    return BuildRequest(class_name="Huntress", ascendancies=["Ritualist"], level=90, seed_code=CODE.read_text().strip(),
+def request(code=CODE, **extra) -> BuildRequest:
+    return BuildRequest(class_name="Huntress", ascendancies=["Ritualist"], level=90, seed_code=code.read_text().strip(),
                         budget={"gear_tier": "endgame"}, objective="boss", **extra)
 
 
@@ -42,9 +47,18 @@ def steady(monkeypatch):
 
 @pytest.mark.own_pob_engine
 def test_a_one_part_run_delivers_before_and_after_and_holds_the_rest(steady):
+    one_part_run(CODE, steady)
+
+
+@pytest.mark.own_pob_engine
+def test_a_one_part_run_on_a_simple_build(steady):
+    one_part_run(SIMPLE, steady)
+
+
+def one_part_run(code, steady) -> None:
     from builder.search.run import Run
 
-    run = Run(request(focus={"kind": "slot", "slot": "Gloves"}, origin={"kind": "focus"}), workers=2, seconds=45,
+    run = Run(request(code, focus={"kind": "slot", "slot": "Gloves"}, origin={"kind": "focus"}), workers=2, seconds=45,
               **steady)
     result = run.execute()
     assert result.get("code"), result.get("reasons")
