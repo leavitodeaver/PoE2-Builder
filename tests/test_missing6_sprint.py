@@ -44,19 +44,21 @@ def test_every_hit_on_yourself_is_one_more_explosion():
     assert ring["added"] == pytest.approx(gloom["added"] + share * 1.5 * 5000.0) and "1.50 a second more from Heartbound Loop" in ring["basis"]
 
 
-def test_a_build_that_cannot_be_stunned_while_sprinting_never_stops():
+def test_a_swarm_whose_hits_leave_nothing_of_you_never_stops():
+    """(MISSING11, A67-632 / 633) flat damage taken from Hits does it, not "Cannot be Heavy Stunned while Sprinting"."""
     stats, rate = _bar(2), 1 / 0.3
-    line = ["Cannot be Heavy Stunned while Sprinting"]
+    scales = {**stats, "ModSum:BASE:PhysicalDamageTakenWhenHit": -1000.0}
     short = models.queens_procession_model(90, stats, 1000.0, pob_row=ROW, blast=(5000.0, ()))[0]
-    long = models.queens_procession_model(90, stats, 1000.0, line, pob_row=ROW, blast=(5000.0, ()), pool=1e9)[0]
+    long = models.queens_procession_model(90, scales, 1000.0, pob_row=ROW, blast=(5000.0, ()), pool=1e9)[0]
+    for line in ("Cannot be Heavy Stunned while Sprinting", "Cannot be Heavy Stunned while Sprinting if you've been Hit Recently"):
+        assert models.queens_procession_model(90, stats, 1000.0, [line], pob_row=ROW, blast=(5000.0, ()))[0] == short
     assert short["added"] == pytest.approx(0.6 / 6.6 * ((100.0 * 1.01 + 5000.0) * rate - 1000.0))
     assert long["added"] == pytest.approx((200.0 + 5000.0) * rate - 1000.0, rel=1e-3)  # (all 50 stacks but for the first 15 s)
-    assert long["bout"] == (pytest.approx(rate), True) and "whole fight" in long["basis"] and "UNVERIFIED" in long["basis"]
+    assert long["bout"] == (pytest.approx(rate), True) and "whole fight" in long["basis"] and "leave nothing" in long["basis"]
+    assert long["hurt"][0] == 0.0 and long["hurt"][1] == pytest.approx(rate)  # (no Life lost; the hits still come)
     # a short fight, or one of unknown length: the average on the way to the 50
-    unknown = models.queens_procession_model(90, stats, 1000.0, line, pob_row=ROW)[0]
+    unknown = models.queens_procession_model(90, scales, 1000.0, pob_row=ROW)[0]
     assert unknown["bout"][1] is False and unknown["swarm"]["ticks"] == math.inf  # (149 x 3.33 against 1,000)
-    jewel = models.queens_procession_model(90, stats, 1000.0, [line[0] + " if you've been Hit Recently"], pob_row=ROW)[0]
-    assert jewel["swarm"]["ticks"] == math.inf
 
 
 def test_the_swarms_hits_on_you_cost_life():

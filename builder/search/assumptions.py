@@ -25658,7 +25658,15 @@ class Assumptions:
         if row is None:
             return []
         self.cut_entries(owned_entry_cuts(self.build, models.QUEENS_PROCESSION, models.QUEENS_PROCESSION))
-        stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax"])
+        # (MISSING11, A67-633 / 634: the flat damage its hits on you leave out, without POBAFIX4's part for a boss's attacks; its real level)
+        stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax", *models.SELF_HIT_FLAT])
+        from builder.search import bosses, pobafix4
+
+        if pobafix4.attack_flat_readers(texts):
+            boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)
+            stats = {**stats, models.SELF_HIT_FLAT[-1]: number(stats.get(models.SELF_HIT_FLAT[-1])) - sum(
+                number(m.get("value")) for m in pobafix4.attack_flat_lines(texts, bosses.of({"_boss": boss}).name)[0])}
+        row = {**row, "gemLevel": number(skills[spots[0][1]].get("gemLevel")) or row.get("gemLevel")}
         inflicts = models.impale_parts(row)["inflict"] > 0  # (MECHR67: 1.0.1's 2 Impales a hit)
         rows = models.queens_procession_model(getattr(getattr(self.build, "ctx", None), "level", 1) or 1, stats,
                                               main_dps(getattr(self.build, "stats", None) or {}), texts, pob_row=row,
@@ -25750,7 +25758,8 @@ class Assumptions:
             if m.group(1) == models.QUEENS_PROCESSION:  # (MECH88: its stacks and unscaled swarm against the main skill)
                 from builder.search.objective import main_dps
 
-                stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax"])
+                stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax",
+                                                         *models.SELF_HIT_FLAT])
                 notes += models.queens_procession_model(getattr(getattr(self.build, "ctx", None), "level", 1) or 1, stats,
                                                         main_dps(getattr(self.build, "stats", None) or {}),
                                                         [entry["text"] for entry in lines])  # (+levels, CDR: R32-4)
