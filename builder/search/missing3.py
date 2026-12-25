@@ -590,11 +590,17 @@ def vortex_copies(assume: Any, found: list, main: Any, stats: dict, returning: f
 # --- Perfect Draw's Critical Hits (Makoto; U19; an UNDERCOUNT) ------------------------------------------------------------
 # PerfectDrawSlashPlayer: attack_speed_+%_applies_to_critical_bonus, "Increases to Attack Speed apply to Critical Damage Bonus"
 # (PoB's name for the slash: the "Perfect Dash" set; no reader of the stat in PoB's SkillStatMap or the bridge). Read one for
-# one, as "increased Critical Damage Bonus" (MEDIUM: "Increases ... apply to" gives no other rate). Only increases: a total below
-# 0 adds nothing. The sword's own increased Attack Speed line is local: it's in the sword's speed, not in this sum (LOW).
+# one, as "increased Critical Damage Bonus" (MEDIUM: "Increases ... apply to" gives no other rate).
+# (MISSING11 U165, AUDIT112's two questions) Only the increases: a "reduced Attack Speed" line takes nothing off. The text says
+# "Increases to Attack Speed"; every other stat text of this shape (25 of them, "also apply to" / "also affect") says "Increases
+# and Reductions to" (checked: every stat_descriptions file of 27643583 for "increases to" and "increases and reductions to";
+# second source: poe2db's Perfect Draw page has the same line), MEDIUM. Before, the sum of both: too low with a reduced line.
+# The sword's own increased Attack Speed line (Makoto's 13-23%) stays out: it is local_attack_speed_+%, another stat than the
+# attack_speed_+% this one names, and changes the sword's own attacks a second (Stats 27643583), MEDIUM; with it the slash
+# would have that much more "increased Critical Damage Bonus": the note says so.
 PERFECT_DRAW, PERFECT_DRAW_SET = "Perfect Draw", "Perfect Dash"
 PERFECT_DRAW_TAG = "model-missing3-perfect-draw"
-MAIN_SPEED_INC = "MainSkillSum:INC:Speed"  # (a bridge stats field: the main skill's own total increased Attack Speed)
+MAIN_SPEED_INC = "MainSkillIncreases:Speed"  # (a bridge stats field: the main skill's own increases to Attack Speed)
 
 
 def perfect_draw(name: str, stat_set: str | None, increased: float) -> tuple[list[dict], list[dict]]:
@@ -606,8 +612,9 @@ def perfect_draw(name: str, stat_set: str | None, increased: float) -> tuple[lis
     return [models.raw_mod("CritMultiplier", "INC", increased, skill=PERFECT_DRAW, tag=PERFECT_DRAW_TAG)], [{
         "label": "Perfect Draw: increased Attack Speed also raises Critical Damage Bonus*", "entry": PERFECT_DRAW_TAG,
         "confidence": "MEDIUM", "value": f"{increased:.0f}% increased Critical Damage Bonus",
-        "basis": f"its {increased:.0f}% increased Attack Speed, one for one, on the slash (the sword's own Attack Speed line is "
-                 "in the sword's speed, so not here)"}]
+        "basis": f"its {increased:.0f}% increased Attack Speed, one for one, on the slash (reductions take nothing off: the text "
+                 "names increases alone). The sword's own Attack Speed line isn't counted: it changes the sword, not you; if the "
+                 "game counts it, the slash has that much more"}]
 
 
 # --- Open Weakness: its own 20% more damage, and Skewer's Inflicted Weaknesses (U31; UNDERCOUNTS) -------------------------

@@ -2741,6 +2741,17 @@ local function pickStats(output, fields)
 			value = modType and skill and skill.skillModList
 				and skill.skillModList:Sum(modType, skill.weapon1Cfg or skill.skillCfg, name) or 0
 		end
+		if value == nil and field:match("^MainSkillIncreases:") then
+			-- (MISSING11, U165) "MainSkillIncreases:<Name>": the same without the reductions, for a line that names "Increases to"
+			-- alone (Perfect Draw's; the game's other lines of the kind say "Increases and Reductions to")
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local skill = env and env.player and env.player.mainSkill
+			value = 0
+			for _, row in ipairs(skill and skill.skillModList and skill.skillModList:Tabulate("INC",
+					skill.weapon1Cfg or skill.skillCfg, field:match("^MainSkillIncreases:(.+)$")) or { }) do
+				value = value + math.max(tonumber(row.value) or 0, 0)
+			end
+		end
 		if value == nil and (field == "EnemySelfBleedChance:Incision" or field == "EnemySelfBleedChance:Other") then
 			-- (POBA2B) the committed build's enemy "chance to be inflicted with Bleeding when Hit" (BASE SelfBleedChance),
 			-- split into Incision's stacks (CalcPerform 721, source "Incision", x Multiplier:IncisionStack) and the rest
