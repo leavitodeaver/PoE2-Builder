@@ -2473,7 +2473,7 @@ def pack_in_presence(presence: float) -> tuple[float, str]:
 # Volatile Shades (U155; "causing them to Trigger an explosion on death", requires CreatesShades, which both spawn skills carry):
 # its smaller blast for every Shade that ends, one that runs out too (the reading Shroud's already has: UNVERIFIED; the manager's
 # EXPLODING_CLONES_25DEC.md, open point 2). Prospero's Due: its additional Shades explode as the one that made them (UNVERIFIED, open
-# point 1; the row without). Not read: the same blast "if you are Hit while Sprinting" (U153), a Shade that draws hits off you.
+# point 1; the row without). Not read: a Shade that draws hits off you.
 MAP_SHADES_ENTRY = "model-missing6-map-shades"
 SHADE_STORED, SHADE_DRAWS, SHADE_BLAST, VOLATILE_BLAST = 3.0, 4, 3.0, 1.6
 
@@ -2863,6 +2863,233 @@ def boss_metres(build: Any, main: Any) -> float:
     name = main.name if main is not None else ""
     ctx = getattr(build, "ctx", None)
     return asked or conditions.natural_distance(set(skill_types_of(ctx, name)) if ctx is not None and name else set(), name)
+
+
+# --- U153: Gloomform's explosion when you are Hit while Sprinting ---------------------------------------------------------------
+# Shadow Illusion (Gloomform): "The same explosion is also Triggered if you are Hit while Sprinting" (ActiveSkills shadow_illusion,
+# 27643583; poe2db Shadow_Illusion). It is a skill of its own, ExplodeShadowIllusionSprintingPlayer ("Sprint Explosion"; our Path of
+# Building overlay lacks it, checked: grep of its id over data/pob-data-1_0/game-27643583, so the Shade's row prices it): BaseMultiplier level by level the Shade's (116800 at 20), 3 m, the same increases for Shades. The export still gives it a 1 s
+# cooldown; GGG, 1.0.1's notes (final text, 23 Dec): "it will still trigger with no cooldown", the tooltip was wrong (removed in Hotfix
+# 3), and the withdrawn draft says damage you deal to yourself sets it off. Queen's Procession (the Ritualist's) Hits you each
+# time its swarm Hits, every 0.3 s, and "damage you take from other sources while sprinting will not apply Heavy Stun or interrupt
+# your sprinting": an explosion at each. Counted 0 before (an UNDERCOUNT, BIG).
+# On a boss: in models.queens_procession_priced's bouts, for he stands within the 3 m of a build that circles through him (the turn
+# rate is 300 a second, locust_sprint_turn_rate, read as degrees: a circle of about 1.2 m). Heartbound Loop's hits as your Minions die
+# count too (KeywordPopups Hit: "Any damage that isn't damage over time is Hit damage"). The boss's own hits on you: a row's words.
+# On a map: sprint_on_packs plays the clear score's pack: you sprint in from its edge, turn towards what is left, and each tick the
+# swarm and the explosion hit what stands within their metres of you. A bout's ticks run on from pack to pack (the bar can't empty
+# while you hold stacks), then 6 s with the main skill. Not counted: the pack's own hits on you (each one more explosion), the way
+# between packs being shorter at a sprint, the swarm's Impales there: UNDERCOUNTS, named in the note.
+# Without Queen's Procession (sprint_alone): "If you are Hit while Sprinting you will be Heavily Stunned, causing you to fall over"
+# (KeywordPopups Sprint), so it counts for a build that can't be (Running Assault), at the boss's landed hits and Heartbound Loop's;
+# for another build Heartbound Loop's explosions are a row: whether a hit you deal yourself trips you is UNVERIFIED (the export gives
+# self_hits_apply_heavy_stun to Queen's Procession, which reads as if others don't: checked, every stat set of 27643583).
+SPRINT_BLAST = "Sprint Explosion"
+MAP_SPRINT_ENTRY, SPRINT_ENTRY = "model-missing6-sprint-packs", "model-missing6-sprint-explosion"
+SPRINT_TURN = math.radians(300)
+SWARM_METRES = 3.5
+
+
+def sprint_blast(build: Any) -> tuple[float, float, str]:
+    """(Gloomform's explosion, the other hits on you a second that set it off while you sprint, what they are)."""
+    from builder.search.models import number
+
+    got = getattr(build, "sprint_blast", None)
+    if not got:
+        return 0.0, 0.0, ""
+    died = getattr(build, "minion_died", None)
+    if number(getattr(build, "self_damage", 0.0)) > 0 and died and number(died[0]) > 0:
+        return got[0], number(died[0]), "Heartbound Loop as your Minions die"
+    return got[0], 0.0, ""
+
+
+def sprint_alone(build: Any, texts: list[str]) -> tuple[float, list[dict]]:
+    """(added DPS on a boss, notes) of Gloomform's explosion for a build that sprints without Queen's Procession (the note above): the
+    main skill stops, each hit on you explodes. Nothing where it has no source, or on a map."""
+    from builder.search import assumptions, boss_hits, models, objective, packs
+    from builder.search.models import number
+
+    blast, deaths, how = sprint_blast(build)
+    if blast <= 0 or getattr(build, "queens_swarm", None) or packs.is_mapping_build(build):
+        return 0.0, []
+    texts = [str(t).strip() for t in texts]
+    immune = any(models.SPRINT_NO_HEAVY_STUN.match(t) or models.SPRINT_NO_HEAVY_STUN_HIT.match(t) for t in texts)
+    landed = boss_hits.landing_hits({**assumptions.roll_stats(build), **build.call(
+        "stats", fields=[*boss_hits.ADAPT_FIELDS, "AvoidAllDamageFromHitsChance", "AvoidProjectilesChance"])}) if immune else 0.0
+    if landed + deaths <= 0:
+        return 0.0, []
+    main = objective.main_dps(getattr(build, "stats", None) or {})
+    total = (landed + deaths) * blast
+    added = max(total - main, 0.0) if immune else 0.0
+    what = " and ".join(x for x in (f"{landed:.2f} landed boss hits a second" if landed > 0 else "",
+                                    f"{deaths:.2f} from {how}" if deaths > 0 else "") if x)
+    return added, [{
+        "label": "Gloomform: sprint through the boss and let yourself be hit*", "value": f"{added:,.1f} DPS", "confidence": "LOW",
+        "entry": SPRINT_ENTRY,
+        "basis": (f"{what}, each an explosion of {blast:,.0f} while you sprint (no cooldown): {total:,.0f} a second, against the main "
+                  f"skill's {main:,.0f}, which stops" + (
+                      "; you can't be Heavy Stunned while Sprinting, so nothing trips you" if immune else
+                      ". 0: a Hit while Sprinting knocks you down; whether one you deal to yourself does is UNVERIFIED")),
+        "play": (f"Without it: the main skill. With it: sprint in circles through the boss, {total:,.0f} DPS"
+                 + ("" if immune else ", if your own hits don't knock you down (test it in the game)"))}]
+
+
+def sprint_pool(build: Any) -> float:
+    """The boss's Life and Energy Shield, for how long one bout without an end lasts."""
+    from builder.search import bosses, conditions
+
+    try:
+        boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+        return conditions.boss_pool(bosses.of({"_boss": boss}).name)
+    except Exception:  # (a stand-in build)
+        return 0.0
+
+
+def keep_swarm(build: Any, row: dict, added: float, bout: tuple | None) -> tuple[float, tuple | None, tuple]:
+    """Takes what a map pack needs off queens_procession_priced's row and keeps it (build.queens_swarm). (added DPS, bout, the Life its
+    hits on you cost a second and those hits a second): on a mapping request no boss, so nothing here; sprint_on_packs counts there."""
+    from builder.search import packs
+
+    swarm, hurt = row.pop("swarm", None), row.pop("hurt", (0.0, 0.0))
+    try:
+        mapping = packs.is_mapping_build(build)
+    except AttributeError:  # (a stand-in build)
+        mapping = False
+    if not swarm:
+        return added, bout, hurt
+    build.queens_swarm = {**swarm, "on_boss": 0.0 if mapping else max(added, 0.0)}
+    if not mapping:
+        return added, bout, hurt
+    if row.get("value"):
+        row["basis"] += "; no boss on a map: 0 here, the map pack's own row says what it is worth"
+        row["value"] = 0
+    return 0.0, (bout[0], False) if bout else bout, getattr(build, "map_sprint_hurt", None) or (0.0, 0.0)
+
+
+@functools.lru_cache(maxsize=512)
+def _swarm_packs(life: float, radius: float, speed: float, tick: float, hit: float, metres: float, blast: float, blast_m: float,
+                 stacks: float) -> tuple[float, float]:
+    """(seconds a pack takes a swarm that starts at its edge with `stacks` Swarm's Advance, its hits on you): mean over the layouts."""
+    from builder.search import models
+
+    seconds = used = 0.0
+    for spots in _spots(radius):
+        left, alive = [life * x for x in PACK_LIVES], set(range(len(spots)))
+        x, y, facing, held, ticks, struck = -radius, 0.0, 0.0, stacks, 0, 0
+        while alive and ticks < 300:
+            ticks += 1
+            to_x, to_y = (sum(spots[i][k] for i in alive) / len(alive) for k in (0, 1))
+            turn = math.remainder(math.atan2(to_y - y, to_x - x) - facing, 2 * math.pi)
+            facing += min(max(turn, -SPRINT_TURN * tick), SPRINT_TURN * tick)
+            x, y = x + speed * tick * math.cos(facing), y + speed * tick * math.sin(facing)
+            away = {i: math.dist((x, y), spots[i]) for i in alive}
+            if min(away.values()) > metres:
+                continue
+            worth = hit * (1 + models.QP_PER_STACK * min(held, models.QP_MAX_STACKS))
+            held, struck = held + 1, struck + 1
+            for i, d in away.items():
+                left[i] -= (worth if d <= metres else 0.0) + (blast if d <= blast_m else 0.0)
+            alive = {i for i in alive if left[i] > 0}
+        done = 1 - sum(max(left[i], 0.0) for i in alive) / (life * sum(PACK_LIVES))
+        if done <= 1e-9:
+            return math.inf, 0.0
+        seconds, used = seconds + ticks * tick / done, used + struck / done  # (one too weak to finish: as fast on)
+    return seconds / LAYOUTS, used / LAYOUTS
+
+
+def swarm_cycle(sprinted: float, hits: float, ticks: float, fight: float, walk: float, pause: float) -> tuple[float, float]:
+    """(seconds a pack takes on average, the share of packs you sprint through): a bout of `ticks` hits is worth ticks / `hits` packs of
+    `sprinted` + `walk` s each, then `pause` s in which the main skill clears packs of `fight` + `walk` s."""
+    if not math.isfinite(sprinted) or hits <= 0 or ticks <= 0:
+        return fight, 0.0
+    if ticks == math.inf:
+        return sprinted, 1.0
+    mine, theirs = ticks / hits, pause / (fight + walk)
+    return (mine * (sprinted + walk) + pause) / (mine + theirs) - walk, mine / (mine + theirs)
+
+
+def sprint_speed(stats: dict, texts: list[str]) -> float:
+    """Metres a second at a sprint, as recovery.sprint_row reads it."""
+    from builder.search import recovery
+    from builder.search.models import number
+
+    own = recovery.SPRINT_OWN_INC * (recovery.UNSTANCE_SPRINT_SHARE if any(recovery.UNSTANCE_LINE.match(t) for t in texts) else 1.0)
+    inc = own + sum(float(m.group(1)) for t in texts if (m := recovery.SPRINT_SPEED.match(t)))
+    return recovery.SPRINT_BASE_SPEED * ((number(stats.get("EffectiveMovementSpeedMod")) or 1.0) + inc / 100)
+
+
+def sprint_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozenset(), on_top: float = 0.0
+                    ) -> tuple[float, list[dict]]:
+    """(chains to add to build.cond_chains, notes) of sprinting through map packs as Queen's Procession's swarm, Gloomform's explosion
+    with it (build.queens_swarm, a resolve behind). `on_top`: damage a target the clear score got already (the Shades')."""
+    from builder.search import models, objective, packs, recovery
+    from builder.search.models import number
+
+    build.map_sprint_hurt = None
+    swarm = getattr(build, "queens_swarm", None)
+    if not swarm or not rules10.on() or not clears(build) or MAP_SPRINT_ENTRY in forbidden or main is None:
+        return 0.0, []
+    fields = [p + f for p in ("", "Minion.") for f in (*packs.KILL_FIELDS, *objective.CLEAR_PARTS)]
+    stats = {**build.call("stats", fields=[*dict.fromkeys(fields), "EffectiveMovementSpeedMod", packs.USE_SHARE]),
+             "LedgerCondChains": chains}
+    damage = objective.main_dps(stats)
+    if damage <= 0:
+        return 0.0, []
+    texts = [str(e.get("text") or "").strip() for e in build.call("sourceLines").get("lines") or ()]
+    label = f"{models.QUEENS_PROCESSION}: sprint through map packs ({models.QP_QUEST})*"
+    if any(recovery.CANNOT_SPRINT.match(t) for t in texts):
+        return 0.0, [{"label": label, "value": 0, "confidence": "HIGH", "entry": MAP_SPRINT_ENTRY, "basis": "you can't sprint: 0"}]
+    mapping = packs.is_mapping_build(build)
+    score = objective.clear_estimate(stats, damage)
+    uses, targets, size = max(number(score["uses_per_second"]), 1e-3), score["targets"], objective.PACK_SIZE
+    walk = objective.TRAVEL_SECONDS / max(number(score["movement_speed"]) or 1.0, 0.1)
+    # (a balanced search's clear score counts the boss's sprint bouts, `on_boss`, already: as damage a target)
+    counted = damage + max(on_top, 0.0) + (0.0 if mapping else number(swarm.get("on_boss")))
+    fight = size / targets * (objective.MONSTER_LIFE / counted + 1 / uses)
+    blast, _, _ = sprint_blast(build)
+    blast_m = (getattr(build, "sprint_blast", None) or (0.0, SHADE_BLAST))[1]
+    life, speed = objective.MONSTER_LIFE / (sum(PACK_LIVES) / len(PACK_LIVES)), sprint_speed(stats, texts)
+    ticks, tick, pause = swarm["ticks"], swarm["tick"], models.QP_LOSS_DELAY + models.QP_BAR_EMPTY
+
+    def played(burst: float) -> tuple[float, float, float, float]:
+        held, got = 0.0, (math.inf, 0.0)
+        for _ in range(2):  # (the stacks a pack finds half-way through a bout)
+            got = _swarm_packs(*(float(f"{x:.3g}") for x in (life, objective.PACK_RADIUS / 10, speed, tick, swarm["hit"], SWARM_METRES,
+                                                             burst, blast_m, held)))
+            held = float(models.QP_MAX_STACKS) if ticks == math.inf else min(max((ticks - got[1]) / 2, 0.0), models.QP_MAX_STACKS)
+        return (*got, *swarm_cycle(*got, ticks, fight, walk, pause))
+
+    alone, hits, seconds, share = played(blast)
+    what = f"the swarm's {swarm['hit']:,.0f} within {SWARM_METRES:g} m" + (
+        f" and Gloomform's explosion, {blast:,.0f} within {blast_m:.1f} m," if blast > 0 else "") + f" every {tick:.2f} s"
+    if seconds >= fight * (1 - 1e-6):
+        return 0.0, [{"label": label, "value": "no faster", "confidence": "LOW", "entry": MAP_SPRINT_ENTRY,
+                      "basis": f"{what}: a pack takes {alone:.2f} s at a sprint, {fight:.2f} s with {main.name}"
+                               + ("" if ticks == math.inf else f", and after {ticks:g} hits on yourself you must stop for {pause:g} s"),
+                      "play": f"Don't sprint through map packs: {main.name} clears them faster."}]
+    minion = objective.per_second(stats, "Minion.") > objective.per_second(stats)
+    area = 1 + (size - 1) * (max(number(stats.get("AreaOfEffectRadius")), 0.0) / objective.PACK_RADIUS) ** 2
+    more_chains, more, reached = pack_credit(seconds, counted, targets, uses, not minion,
+                                             max(number(stats.get("ProjectileCount")), 1.0) * area)
+    struck = hits * share / (seconds + walk)  # its hits on you a second
+    build.map_sprint_hurt = (struck * swarm["hurt"], struck) if mapping else None
+    bare = f"; without Gloomform's explosions {played(0.0)[2]:.2f} s" if blast > 0 else ""
+    note = {
+        "label": label, "value": f"a pack in {seconds:.2f} s, not {fight:.2f}", "confidence": "LOW", "entry": MAP_SPRINT_ENTRY,
+        "basis": (f"{what}, through the clear score's pack of {size:g}, {objective.PACK_RADIUS / 10:g} m round, at {speed:.1f} m/s: dead in "
+                  f"{alone:.2f} s after {hits:.1f} hits on yourself ({swarm['hurt']:,.0f} Life each). "
+                  + ("You can't be Heavy Stunned while Sprinting, so you never stop" if ticks == math.inf else
+                     f"{ticks:g} hits is what your Heavy Stun bar takes, so {ticks / hits:.1f} packs a bout, then {pause:g} s with {main.name}: "
+                     f"{share:.0%} of packs at a sprint")
+                  + ". Not counted: more explosions as monsters hit you, the shorter way between packs, the swarm's Impales"
+                  + (f". Counted as {reached:.1f} of {size:g} monsters reached (was {targets:.1f})" if more_chains > 0 else "")
+                  + (f". Counted as +{more:,.0f} damage a target" if more > 0 else "")),
+        "play": (f"Sprint into each pack and circle in it until it is dead"
+                 + ("" if ticks == math.inf else f"; after {ticks:g} hits on yourself stop, before they stun you, and fight with {main.name} for "
+                                                 f"{pause:g} s") + f". A pack takes {seconds:.2f} s on average; with {main.name} alone {fight:.2f} s{bare}.")}
+    if more > 0:
+        note[objective.CLEAR_ADDED_NOTE] = more
+    return more_chains, [note]
 
 
 # --- U134 and what it showed: a Curse on a map pack --------------------------------------------------------------------------

@@ -7961,6 +7961,7 @@ def void_illusion(build: Build, stats: dict, main: models.Skill | None = None,
     from builder.search import missing6, packs
 
     total, mods, notes, paid = 0.0, [], [], charged
+    build.sprint_blast = None  # (U153: _illusion sets it where Shadow Illusion is found)
     found = [one for name in models.ILLUSIONS if (one := _illusion(build, stats, main, name)) is not None]
     parts = [one["part"] for one in found if one["model"]["blast"] > 0 or one["part"]["second"] > 0]
     for one in found:  # (A67-616: the Shades of one roll, both skills', share the boss's uses and the Shade Limit)
@@ -8019,6 +8020,8 @@ def _illusion(build: Build, stats: dict, main: models.Skill | None, name: str) -
         fight_gap, _ = models.roll_cadence(seen)
         use_every, where = models.boss_use_every(seen)
         part = missing6.illusion_part(build, group, row, blast, hit, 0.0, name)
+        if name == models.SHADOW_ILLUSION and rules10.on() and blast > 0:  # (missing6.SPRINT_BLAST's note)
+            build.sprint_blast = (blast, part["metres"])
         more_shades, _ = missing6.additional_shades(build)
         copy = mechr1.void_shade_seconds(build, row)  # (MECHR4: the Shade's own seconds)
         # (A67-617) a blast goes off where the Shade stands, which is where you rolled from; in Melee you stand beside the boss
@@ -12826,6 +12829,9 @@ class Assumptions:
         # Damage": one Physical hit per paid use, at the main skill's Mana cost a second; in PoB as Physical damage over
         # time as Heartbound Loop's (build.cost_damage = (per second, events per second): Build.added_stats)
         cost_burn, cost_events, cost_notes = recovery_mod.cost_damage([e["text"] for e in source_lines], stats)
+        # (MISSING6, U153) Queen's Procession's hits on you while you sprint, a resolve behind (its row says what they cost)
+        swarm_burn, swarm_hits = getattr(build, "sprint_hurt", None) or (0.0, 0.0)
+        cost_burn, cost_events = cost_burn + swarm_burn, cost_events + swarm_hits
         build.cost_damage = (cost_burn, cost_events)
         if cost_burn > 0:
             hand_mods = hand_mods + [models.line("1 Physical Damage taken per second", cost_burn)]
@@ -18433,6 +18439,10 @@ class Assumptions:
             m6_chains, m6_shades = missing6.shades_on_packs(  # (U154: dodge-roll Shades the pack blows up)
                 build, main, models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden)
             build.cond_chains, m6_after = models.number(build.cond_chains) + m6_chains, m6_after + m6_shades
+            m6_chains, m6_sprint = missing6.sprint_on_packs(  # (U153: Queen's Procession and Gloomform through the pack)
+                build, main, models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden,
+                sum(models.number(n.get(m6_objective.CLEAR_ADDED_NOTE)) for n in m6_shades))
+            build.cond_chains, m6_after = models.number(build.cond_chains) + m6_chains, m6_after + m6_sprint
             m6_chains, m6_map_notes = missing6.on_packs(
                 build, main, [e["text"] for e in source_lines], {s.name for s in found},
                 models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden, is_lines)
@@ -21403,6 +21413,11 @@ class Assumptions:
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         self.grant_mods = []  # (MECHB70: an unbuilt grant's added source, e.g. a pressed Dark Pact, A40-29)
         grants = self.unbuilt_grants(skills, notes)
+        if getattr(self.build, "sprint_blast", None):  # (MISSING6, U153: Gloomform's explosion without Queen's Procession)
+            sprinted, sprint_notes = missing6.sprint_alone(self.build, texts)
+            grants = grants + sprint_notes
+            if sprinted > 0:
+                self.grant_mods = self.grant_mods + [models.added_input("SprintExplosion", sprinted)]
         mods = mods + self.grant_mods
         map_note = packs_mod.note(self.build)  # (R10 MAP1: a mapping request's map packs, first)
         enemy_note = packs_mod.enemy_note(self.build)  # (R10 MAP2: a mapping request's map monsters, not the boss)
@@ -24733,6 +24748,7 @@ class Assumptions:
         DPS (checked: POE2T30168, fullDPS false, no SkillDPS entry), but a loaded code or the finish's include_granted can
         tick it, and PoB then counts the swarm nonstop beside the main skill, though it only runs while you sprint
         (MECHR64, an OVERCOUNT: POE2T37144, ticked +94.12 DPS with no cut). So PoB's own entry comes out here."""
+        from builder.search import missing6
         from builder.search.objective import main_dps
 
         spots = [(s.get("group"), i) for i, s in enumerate(skills) if s.get("name") == models.QUEENS_PROCESSION
@@ -24749,9 +24765,13 @@ class Assumptions:
         rows = models.queens_procession_model(getattr(getattr(self.build, "ctx", None), "level", 1) or 1, stats,
                                               main_dps(getattr(self.build, "stats", None) or {}), texts, pob_row=row,
                                               impales=number(getattr(self.build, "queens_procession_impales", 0.0))
-                                              if inflicts else 0.0)
+                                              if inflicts else 0.0, blast=missing6.sprint_blast(self.build),
+                                              pool=missing6.sprint_pool(self.build))
         added = number(rows[0].pop("added", 0.0)) if rows else 0.0
         bout = rows[0].pop("bout", None) if rows else None
+        # (MISSING6, U153: on a map there is no boss to sprint through; missing6.sprint_on_packs plays the pack, a resolve behind)
+        added, bout, hurt = missing6.keep_swarm(self.build, rows[0] if rows else {}, added, bout)
+        self.build.sprint_hurt = hurt
         if bout:
             self.build.queens_procession_bout = (*bout, inflicts)  # (assumptions.impale's next pass)
         if added != 0:  # (below 0: the swarm hits for less than the main skill, its Impales more than pay it back)
@@ -24768,6 +24788,9 @@ class Assumptions:
         scores it through the djinn: with its row present, that row says what it counts (0 included, with the reason)
         and this note would contradict it. A Command with no row (no live djinn) keeps this note."""
         self.build.queens_procession_bout = None  # (MECHR67: queens_procession_built sets it below)
+        self.build.queens_swarm = None  # (MISSING6, U153: the same; its hits on you are kept until the next resolve read them)
+        if not any(s.get("name") == models.QUEENS_PROCESSION for s in skills):
+            self.build.sprint_hurt = None
         built = {s["name"] for s in skills}
         # (MODEL15; BUILDTEST6 bt2 (b), the manager 11:13: a false "not counted / PoB has no data" note) a granted skill
         # in a group the search switched off: activeSkills lists nothing for a disabled group, so it read as one PoB has

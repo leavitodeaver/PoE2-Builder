@@ -22651,7 +22651,7 @@ VOID_ILLUSION_ENTRY = "model-gem27-void-illusion"
 # id: {the granted skill: (the copy's id, the explosion's id)}. PoB's Full DPS row for it has an EMPTY name ("Explode Void
 # Illusion" is only the bridge's label for it), so it is cut by the skill's own name, as the beams' (POE2T37135). Shadow
 # Illusion (Gloomform's) is the same skill twice over: same Cooldown (4 s), damage and words, plus "The same explosion is
-# also Triggered if you are Hit while Sprinting", which isn't counted (an UNDERCOUNT).
+# also Triggered if you are Hit while Sprinting" (MISSING6, U153: missing6.SPRINT_BLAST's note, with Queen's Procession).
 SHADOW_ILLUSION = "Shadow Illusion"
 ILLUSIONS = {VOID_ILLUSION: ("VoidIllusionSpawnPlayer", "ExplodeVoidIllusionPlayer"),
              SHADOW_ILLUSION: ("ShadowIllusionSpawnPlayer", "ExplodeShadowIllusionPlayer")}
@@ -35948,6 +35948,9 @@ QP_LOSS_DELAY, QP_BAR_EMPTY = 4.0, 2.0
 # of the bouts the play sprints, 0 when it doesn't (build.queens_procession_bout, a resolve behind), and their worth joins the choice: assumptions.impale works out what those hits' Impales would add to the
 # main skill's and the other groups' Extractions (build.queens_procession_impales), and the play sprints when the swarm's
 # damage over the main skill's plus that is above 0.
+# (MISSING6, U153) A bout had three gaps: Gloomform's explosion at each self-hit (missing6.SPRINT_BLAST's note), a build that
+# "Cannot be Heavy Stunned while Sprinting" (Edyrn's Tusks; its bout never ends: queens_procession_priced's `pool`), and the
+# self-hits' cost in Life, which nothing charged (build.sprint_hurt, in assumptions' cost_damage a resolve later).
 QP_TICK_10 = 0.3
 QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000) on the main-hand weapon's damage)
     1: (6, 9, -7500), 2: (7, 11, -7300), 3: (8, 12, -7000), 4: (9, 14, -6700), 5: (11, 16, -6400), 6: (12, 18, -6200),
@@ -35985,19 +35988,21 @@ def queens_procession_level(character_level: int) -> int:
 
 
 def queens_procession_model(character_level: int, stats: dict, main_dps: float, texts: list[str] = (),
-                            pob_row: dict | None = None, impales: float = 0.0) -> list[dict]:
+                            pob_row: dict | None = None, impales: float = 0.0, blast: tuple = (0.0, 0.0, ""),
+                            pool: float = 0.0) -> list[dict]:
     """The rows for a build granted Queen's Procession (see above): its swarm's unscaled DPS while sprinting at the build's
     own stack reach, against the main skill's DPS; it counts 0 unless sprinting beats the main skill. `texts`: the build's
     lines (its +levels and Cooldown Recovery Rate). `pob_row` (MECHR8): PoB's useRates row for the swarm, when the bridge
     built it (the 1.0 overlay's skill, granted by the node): its scaled hit prices the 1.0 row (queens_procession_priced),
-    and PoB's own level stands (the +level rows are the unbuilt reading's)."""
+    and PoB's own level stands (the +level rows are the unbuilt reading's). `blast`, `pool`: queens_procession_priced's."""
     texts = [str(x).strip() for x in texts or ()]
     own = queens_procession_level(int(character_level or 1))
     bonus = sum(int(m.group(1)) for x in texts if (m := QP_LEVEL_LINE.match(x)))
     cdr = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for x in texts if (m := QP_CDR_LINE.match(x))) / 100
     if pob_row is not None and rules10.on():
-        return queens_procession_priced(own, character_level, stats, main_dps, pob_row, impales)
+        immune = any(SPRINT_NO_HEAVY_STUN.match(x) or SPRINT_NO_HEAVY_STUN_HIT.match(x) for x in texts)
+        return queens_procession_priced(own, character_level, stats, main_dps, pob_row, impales, blast, pool, immune)
     rows = _queens_procession_rows(min(40, own + bonus), character_level, stats, main_dps, max(1 + cdr, 0.1),
                                    f"level {min(40, own + bonus)} (character level {character_level}: {own}"
                                    + (f", +{bonus} from your +level lines" if bonus else "") + ")")
@@ -36007,13 +36012,13 @@ def queens_procession_model(character_level: int, stats: dict, main_dps: float, 
         rows.append({**base, "label": f"{QUEENS_PROCESSION}: at character level only (PoB's reading)*",
                      "confidence": "MEDIUM (R32-4: whether +level lines reach a tree-granted skill)"})
     for row in rows:  # (MECHR8: the bout figures are queens_procession_priced's only)
-        for key in ("_ticks", "_mult", "_how"):
+        for key in ("_ticks", "_mult", "_how", "_hurt", "_endless"):
             row.pop(key, None)
     return rows
 
 
 def _queens_procession_rows(level: int, character_level: int, stats: dict, main_dps: float, speed: float,
-                            level_how: str) -> list[dict]:
+                            level_how: str, immune: bool = False) -> list[dict]:
     from builder.search import recovery  # (recovery imports nothing of models at load)
 
     ten = rules10.on()
@@ -36037,11 +36042,13 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
                                       (QP_SELF_STUN_MORE - 1) * 100) / 100) if ten else QP_SELF_STUN_MORE
     per = (recovery.HEAVY_STUN_SCALE_PLAYER * self_hit * (1 - reduced) * QP_PLAYER_PHYSICAL_STUN * self_stun
            / threshold) if threshold > 0 else 1.0
-    stun_at = max(1, math.ceil(1 / per - 1e-9)) if per > 0 else None  # the tick that Heavy Stuns you
+    stun_at = max(1, math.ceil(1 / per - 1e-9)) if per > 0 and not immune else None  # the tick that Heavy Stuns you
     if stun_at is not None and stun_at <= 1:
         ticks, how = 0, "its first self-hit alone fills your Heavy Stun bar: no sprint bout without a stun"
     elif stun_at is None:
-        ticks, how = QP_MAX_STACKS, "its self-hits build no Heavy Stun: the stacks reach the cap and stay"
+        ticks, how = QP_MAX_STACKS, ("you can't be Heavy Stunned while Sprinting (that it holds for the swarm's own hits is "
+                                     "UNVERIFIED): the stacks reach the cap and stay" if immune else
+                                     "its self-hits build no Heavy Stun: the stacks reach the cap and stay")
     else:
         ticks = stun_at - 1
         how = (f"each self-hit fills {per:.1%} of your Heavy Stun bar (0.65 x {self_hit:.0f} x {1 - reduced:.0%} after "
@@ -36070,7 +36077,8 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
                       f"({ticks * tick / speed:.1f} s), stop before the stun, and wait {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks "
                       f"and the bar to clear; {sprint_dps:,.0f} DPS unscaled while sprinting") if ticks > 0 else
                      "Sprinting would Heavy Stun you at the first swarm hit: don't sprint into the boss"}]
-    rows[0].update(_ticks=ticks, _mult=mult, _how=how)  # (MECHR8: queens_procession_priced's bout; popped below)
+    # (MECHR8: queens_procession_priced's bout; popped below)
+    rows[0].update(_ticks=ticks, _mult=mult, _how=how, _hurt=self_hit * (1 - reduced), _endless=stun_at is None)
     if ten:  # (GAP3) 1.0: the swarm Hits with the main-hand weapon (not read here): its DPS isn't priced; 0 as before
         row = rows[0]
         row["basis"] = (f"{level_how}: under the 1.0 files (27312575) the swarm Hits with your main-hand weapon's "
@@ -36092,7 +36100,8 @@ QP_QUEST = "needs the quest"  # (memory quest-locked-ascendancy-nodes: Devotion 
 
 
 def queens_procession_priced(level: int, character_level: int, stats: dict, main_dps: float,
-                             pob_row: dict, impales: float = 0.0) -> list[dict]:
+                             pob_row: dict, impales: float = 0.0, blast: tuple = (0.0, 0.0, ""), pool: float = 0.0,
+                             immune: bool = False) -> list[dict]:
     """(MECHR8, the manager 16 Dec 18:40) The 1.0 swarm priced from PoB's own row, now that the bridge makes the node grant
     QueensProcessionReservationPlayer (the overlay's skill; the line was {nil} before: an UNDERCOUNT for every Ritualist
     with Devotion to the King). PoB's row is a nonstop use at the attack speed and outside Full DPS (checked: POE2T30168, a
@@ -36104,9 +36113,13 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     QP_LOSS_DELAY + QP_BAR_EMPTY for the stacks and the bar to clear (the main skill then): the added DPS is
     bout / cycle x (swarm - main), 0 unless the swarm beats the main skill. Returns the rows; the first carries "added".
     (MECHR67) `impales`: the DPS over the fight its bouts' Impales give (QP_TICK_10's note; counted by assumptions.impale, not
-    in "added"): the play sprints when both together gain. "bout": (its hits a second over the fight, whether it sprints)."""
+    in "added"): the play sprints when both together gain. "bout": (its hits a second over the fight, whether it sprints).
+    (MISSING6, U153) `blast`: Gloomform's explosion at each of your self-hits: (its damage, other hits on you a second while you
+    sprint that set it off too, what they are). `immune`: you can't be Heavy Stunned while Sprinting, so one bout lasts the whole
+    fight; its stacks grow over the boss's `pool` (0: the average on the way to 50, the lower reading). "swarm": what a map pack's
+    reading needs (missing6.sprint_on_packs)."""
     rows = _queens_procession_rows(level, character_level, stats, main_dps, 1.0, f"level {level} (PoB's, from the character "
-                                   f"level {character_level})")
+                                   f"level {character_level})", immune)
     row = rows[0]
     speed = number(pob_row.get("speed"))
     per_use = number(pob_row.get("TotalDPS")) / speed if speed > 0 else 0.0
@@ -36114,15 +36127,28 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     rate = 1 / cooldown if cooldown > 0 else 1 / QP_TICK_10
     ticks = int(row.pop("_ticks", 0))
     mult = number(row.pop("_mult", 1.0)) or 1.0
-    swarm = per_use * mult * rate if ticks > 0 else 0.0
+    hurt, endless = number(row.pop("_hurt", 0.0)), bool(row.pop("_endless", False))
+    burst, others, others_how = max(number(blast[0]), 0.0), max(number(blast[1]), 0.0), blast[2]
+    if endless and pool > 0:  # (a whole fight in one bout: 50 stacks after 50 hits, then all of them to the end)
+        most = 1 + QP_PER_STACK * QP_MAX_STACKS
+        for _ in range(4):
+            each = per_use * mult * rate + burst * (rate + others)
+            hits = pool / each * rate if each > 0 else 0.0
+            if hits <= QP_MAX_STACKS:
+                break
+            mult = most - (most - (1 + QP_PER_STACK * (QP_MAX_STACKS - 1) / 2)) * QP_MAX_STACKS / hits
+    blown = burst * (rate + others) if ticks > 0 else 0.0
+    swarm = per_use * mult * rate + blown if ticks > 0 else 0.0
     bout = ticks / rate if ticks > 0 else 0.0
-    cycle = bout + QP_LOSS_DELAY + QP_BAR_EMPTY
+    cycle = bout + (0.0 if endless else QP_LOSS_DELAY + QP_BAR_EMPTY)
     share = bout / cycle if cycle > 0 else 0.0
     impales = max(number(impales), 0.0) if ticks > 0 else 0.0
     gain = share * (swarm - main_dps)
     played = ticks > 0 and gain + impales > 0
     added = gain if played else 0.0
     row["bout"] = (share * rate, played)
+    row["swarm"] = {"hit": per_use, "tick": 1 / rate, "ticks": math.inf if endless and ticks > 0 else ticks, "hurt": hurt}
+    row["hurt"] = (hurt * rate * share, rate * share) if played else (0.0, 0.0)
     row["label"] = f"{QUEENS_PROCESSION}: the locust swarm while sprinting ({QP_QUEST})*"
     row["value"] = round(added + (impales if played else 0.0), 1)
     row["added"] = added
@@ -36130,18 +36156,27 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
                     f"overlay's skill): {per_use:,.1f} a hit (TotalDPS {number(pob_row.get('TotalDPS')):,.1f} / its "
                     f"{speed:.2f} uses/s; the build's modifiers applied), {rate:.2f} hits/s (its {cooldown or QP_TICK_10:g} s "
                     f"repeat interval), x{mult:.2f} the average Swarm's Advance over a bout of {ticks} ticks ({bout:.1f} s, "
-                    f"stun-bounded: {row.get('_how', '')}): {swarm:,.0f} DPS while sprinting against the main skill's "
-                    f"{main_dps:,.0f}; a cycle is the bout + {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks and the bar "
-                    f"to clear ({share:.0%} sprinting)"
+                    f"stun-bounded: {row.get('_how', '')})"
+                    + (f", and Gloomform's explosion at each of them ({SHADOW_ILLUSION}: Triggered when you are Hit while Sprinting, no "
+                       f"cooldown): {burst:,.0f} each"
+                       + (f", {others:.2f} a second more from {others_how}" if others > 0 else "") + f", {blown:,.0f} a second"
+                       if burst > 0 else "")
+                    + f": {swarm:,.0f} DPS while sprinting against the main skill's {main_dps:,.0f}; "
+                    + ("the bout lasts the whole fight" if endless else
+                       f"a cycle is the bout + {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks and the bar to clear "
+                       f"({share:.0%} sprinting)")
+                    + f"; the swarm's hits on you cost {hurt * rate:,.0f} Life a second while you sprint"
                     + (f": {added:+,.0f} DPS ({share:.0%} x ({swarm:,.0f} - {main_dps:,.0f}))" if played else
                        ": it doesn't beat the main skill, so the play doesn't sprint into the boss: 0")
                     + (f"; its hits' Impales, Extracted by your Attacks, {'add' if played else 'would add'} {impales:,.0f} "
                        "DPS (in the Impale row)" if impales > 0 else ""))
     row.pop("_how", None)
     row["confidence"] = "MEDIUM (stacks, R31-9; the bout's wait) / HIGH (PoB's scaled hit, the hit rate)"
-    row["play"] = (f"Without it: the main skill all fight. With it ({QP_QUEST}): sprint through the boss in bouts of {ticks} "
-                   f"ticks ({bout:.1f} s), stop one short of the self-stun, then the main skill for "
-                   f"{QP_LOSS_DELAY + QP_BAR_EMPTY:g} s while the stacks and the bar clear: {swarm:,.0f} DPS while sprinting"
+    row["play"] = (f"Without it: the main skill all fight. With it ({QP_QUEST}): "
+                   + ("sprint in tight circles through the boss all fight" if endless else
+                      f"sprint through the boss in bouts of {ticks} ticks ({bout:.1f} s), stop one short of the self-stun, then the main "
+                      f"skill for {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s while the stacks and the bar clear")
+                   + f": {swarm:,.0f} DPS while sprinting" + (f" ({blown:,.0f} of it Gloomform's explosions)" if blown > 0 else "")
                    + (f", and your Attacks then Extract its Impales for {impales:,.0f} DPS" if impales > 0 else "")
                    if played else f"Without it / with it: the main skill all fight ({swarm:,.0f} DPS while sprinting "
                    f"doesn't beat its {main_dps:,.0f})")
@@ -64325,6 +64360,10 @@ def parrying_defence_model(plan: "ParryPlan", texts: Iterable[str], forbidden: s
 # - Runic Ward regeneration x(1 + N%) while sprinting: PoB's WardRegenRecovery x N% x the sprint share, a second (added
 #   to the other increases: N / (100 + theirs) of the regeneration, so x N% is the upper reading).
 SPRINT_NO_HEAVY_STUN = re.compile(r"^Cannot be Heavy Stunned while Sprinting$", re.I)
+# (MISSING6: a jewel's line on poe2db's Heavy_Stun page, "Pale Sovereign's Demand"; stat cannot_be_heavy_stunned_while_sprinting_if_
+# hit_recently, which no row of game 27643583's export carries, checked: every stat column of its 74 tables; so the search can't
+# offer it, and it counts for a build that has it already)
+SPRINT_NO_HEAVY_STUN_HIT = re.compile(r"^Cannot be Heavy Stunned while Sprinting if you've been Hit Recently$", re.I)
 SPRINT_WARD_REGEN = re.compile(r"^(\d+(?:\.\d+)?)% increased Runic Ward Regeneration Rate while Sprinting$", re.I)
 
 

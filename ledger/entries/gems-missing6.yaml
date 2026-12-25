@@ -434,9 +434,48 @@
     row for one wide hit that takes them all (UNVERIFIED). Volatile Shades' own blast is 1.6 m round the Shade: 0 on a boss for a build that
     stands further off (A67-617), with a row; the explosion's own 3 m is said, not taken off. On a map a blast is drawn round the monster
     that hit the Shade: a little generous where that one shoots from afar (AUDIT112: x0.98 to x1.05 where you walk up to those, up to x1.24
-    where you never do). Not counted: Shadow Illusion's blast when you are Hit while Sprinting (U153), the hits a Shade takes in your place.
+    where you never do). Shadow Illusion's blast when you are Hit while Sprinting: model-missing6-sprint-explosion. Not counted: the hits a Shade
+    takes in your place.
   sources: ["builder/search/missing6.py (shades_on_packs, shade_packs, _shade_fight, shade_flow, shades_destroyed)", "builder/search/models.py (void_illusion_model, copies_destroyed, lingering_illusion_rate)", "GrantedEffectStatSets VoidIllusionSpawnPlayer, ExplodeVoidIllusionPlayer, ShadowIllusionSpawnPlayer, ExplodeShadowIllusionPlayer, SupportVolatileShadesPlayer, TriggeredVolatileShadesExplosionPlayer, game 27643583", "KeywordPopups Shade", "scratch/manager/reports/EXPLODING_CLONES_25DEC.md (with poe2db's pages)"]
   test_in_game: "With Volatile Shades on Void Illusion, roll with no enemy near: does the Shade explode as it runs out? With Prospero's Due and three Power Charges, roll into a pack and count the explosions."
+  status: proposed
+- id: model-missing6-sprint-explosion
+  title: "Gloomform: the explosion when you are Hit while Sprinting, at each of Queen's Procession's hits on yourself"
+  kind: model
+  model: sprint_alone
+  match: '^$'
+  stats: ["triggered_by_shadow_illusion_when_hit_while_sprinting", "self_hits_apply_heavy_stun", "cannot_be_heavy_stunned_while_sprinting_if_hit_recently"]
+  skill: ["Shadow Illusion", "Queen's Procession"]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U153, an UNDERCOUNT: 0 before). "The same explosion is also Triggered if you are Hit while Sprinting", with no cooldown (GGG's
+    1.0.1 notes; the export's 1 s is the tooltip they withdrew), damage you deal to yourself included (the withdrawn draft of the same
+    note). Queen's Procession hits you every 0.3 s as its swarm Hits, so each bout on a boss gets one explosion a tick (100% of the
+    Shade's: the same multiplier at every level), and one for each of Heartbound Loop's hits meanwhile. A bout still stops one hit short of
+    your Heavy Stun, so Stun Threshold and Armour decide how long it lasts; a build that can't be Heavy Stunned while Sprinting (Edyrn's
+    Tusks, a jewel) never stops (UNVERIFIED that it holds for the swarm's own hits). New with it: the swarm's hits on you cost
+    Life (nothing charged them, an OVERCOUNT of defence). Without Queen's Procession a Hit trips you: counted for a build that can't be
+    tripped, at the boss's landed hits; Heartbound Loop's alone are a row that counts 0 (UNVERIFIED whether they trip you).
+  sources: ["builder/search/models.py (queens_procession_priced)", "builder/search/missing6.py (SPRINT_BLAST's note, sprint_blast, sprint_alone, keep_swarm)", "GrantedEffectStatSets ExplodeShadowIllusionSprintingPlayer, QueensProcessionReservationPlayer; ActiveSkills shadow_illusion, queens_procession_reservation; KeywordPopups Sprint, Hit; game 27643583", "1.0.1 patch notes lines 205, 222, 223, 345", "poe2db Queens_Procession, Shadow_Illusion, Heavy_Stun, Version_1.0.1 (25 Dec 2026)"]
+  test_in_game: "As a Ritualist with Gloomform and Queen's Procession, sprint through a boss: one explosion at each hit on yourself? With Heartbound Loop and no Queen's Procession, sprint as a Minion dies: does it explode, and do you stay on your feet?"
+  status: proposed
+- id: model-missing6-sprint-packs
+  title: "Queen's Procession through map packs: you sprint in and circle, the swarm and Gloomform's explosion hit all round you"
+  kind: model
+  model: sprint_on_packs
+  match: '^$'
+  stats: ["locust_sprint_turn_rate"]
+  skill: ["Queen's Procession", "Shadow Illusion"]
+  confidence: LOW
+  notes: >-
+    MISSING6 (U153). On a mapping request the swarm was read as on a boss: one target, its bouts' share against the main skill. Now the
+    clear score's pack (8 monsters, 4 m round, ten fixed layouts) is played: you sprint in from its edge at your own sprint speed and turn
+    towards what is left (300 degrees a second), each tick the swarm hits within 3.5 m and Gloomform's explosion within 3 m of you.
+    A bout's hits run on from pack to pack (the stun bar can't empty while you hold Swarm's Advance), then 6 s with the main skill; the
+    average pack is what the clear score reads, only where it is faster. Not counted (UNDERCOUNTS, in the note): explosions from the
+    monsters' own hits on you, the shorter way between packs, the swarm's Impales. A Balanced search keeps the boss's bouts for the boss.
+  sources: ["builder/search/missing6.py (sprint_on_packs, _swarm_packs, swarm_cycle, sprint_speed)", "builder/search/recovery.py (sprint_row: 3.7 m/s and the sprint's own 50%)", "GrantedEffectStatSets QueensProcessionReservationPlayer (radius 35, interval 300 ms, locust_sprint_turn_rate 300), game 27643583"]
+  test_in_game: "Sprint into a map pack with Queen's Procession and Gloomform: how many seconds until it is dead, and how many packs before you must stop?"
   status: proposed
 - id: model-missing6-curses-on-packs
   title: "A Curse you cast by hand on a map: a cast each pack, landing after its delay, on the monsters its radius covers; Hex Bloom"
