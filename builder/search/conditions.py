@@ -9139,7 +9139,9 @@ def opening_blow_frozen(lines: list[str], stats: dict) -> tuple[float, str]:
     after = models.immobilise_duration(stats, "Freeze")
     hits = models.hits_per_second(models.at_main_share(stats))
     if "Freeze" in (stats.get("_consumes") or {}) and hits > 0:
-        after = min(after, models.consumes_to_remove("Freeze", stats) / hits)
+        # (MISSING12, U195, an OVERCOUNT since 8 Dec: Frostfire takes all of it on the next hit, not one of three)
+        many = 1 if "Freeze" in (stats.get("_consumes_whole") or ()) else models.consumes_to_remove("Freeze", stats)
+        after = min(after, many / hits)
     from builder.search import missing6
 
     if (pack := number(stats.get(missing6.FULL_LIFE_FIGHT))) > 0:  # (MISSING6, U105: a map monster, by its first Hit)
@@ -11151,6 +11153,12 @@ def main_consumes(build, main_skill: str, main_gems: set[str]) -> dict[str, str]
 
 
 def freeze_consume_chills(build, main_skill: str) -> bool:
+def takes_whole(main_gems, consumes) -> set[str]:
+    """(MISSING12, U195) What the main skill's one consuming hit ends whole: a Unique's Freeze, all its Consumes at once, with
+    Frostfire in its group (1.0.0 line 1257, models.FROSTFIRE's note). For stats["_consumes_whole"], beside "_consumes"."""
+    return {"Freeze"} if rules10.on() and models.FROSTFIRE in main_gems and "Freeze" in (consumes or {}) else set()
+
+
     """(MECH108) Does the main skill (its own stats or a support's) carry FREEZE_CONSUME_CHILL_STAT (Biting Frost II)?"""
     raw = build.call("activeSkills", levelStats=[main_skill], supportStats=[FREEZE_CONSUME_CHILL_STAT])
     main = main_entry(build, main_skill, raw["skills"])  # (MECHR46)
@@ -21139,10 +21147,10 @@ class Conditions:
         # Ailments the main skill consumes on hit (CONSUME_STATS; looked up only when a gem of its group says it consumes)
         if consumes := main_consumes(self.build, self.main_skill, main_gems):
             stats["_consumes"] = consumes
-            if rules10.on() and models.FROSTFIRE in main_gems and "Freeze" in consumes:  # (R10 MECH147, line 1257)
+            if whole := takes_whole(main_gems, consumes):  # (R10 MECH147, line 1257)
                 # (its own key: "_consume_all" holds the skills that spend all their Charges, and dict() of this set there was a
                 # ValueError in every build whose main skill held Frostfire: the manager, 25 Dec 2026)
-                stats["_consumes_whole"] = {"Freeze"}
+                stats["_consumes_whole"] = whole
             if "Freeze" in consumes and freeze_consume_chills(self.build, self.main_skill):  # (MECH108: Biting Frost II)
                 stats[FREEZE_CONSUME_CHILL] = True
         from builder.search import r10_gemr1 as gemr5_dt  # (R10 GEMR5: Darktongue's Reproach Consumes the Pin)

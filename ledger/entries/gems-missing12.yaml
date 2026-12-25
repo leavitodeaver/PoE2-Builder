@@ -1,0 +1,16 @@
+# MISSING12 (25 Dec 2026): the last short round of scratch/manager/MISSING_LIST.md before the new engine. Models and rules of the
+# engine bridge; no text is matched here. The Squire's own numbers stay in gems-squire2.yaml (model-squire2-rotation).
+- id: model-missing12-frostfire-takes-the-freeze
+  title: "Frostfire ends the Freeze at the next hit, for Snap and for an opening Freeze too"
+  kind: model
+  model: engine
+  match: '^$'
+  stats: []
+  skill: [Snap]
+  confidence: HIGH
+  notes: >-
+    MISSING12 (U195 = A67-637, an OVERCOUNT of up to x1.02). A Unique's Freeze lasts for three consuming hits (1.0.1), but Frostfire
+    "Consumes" all of it. Two readers weren't told and let it last three: Snap's (assumptions.snap_stats) and an opening Freeze's
+    (conditions.opening_blow_frozen).
+  sources: ["builder/search/conditions.py (takes_whole)", "SupportFrostfirePlayer, game 27643583"]
+  status: proposed

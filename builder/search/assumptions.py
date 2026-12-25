@@ -603,6 +603,8 @@ def snap_stats(build) -> dict:
         # (a MAIN Snap: its own consumption is the one this reading leaves to snap_found's interval, so no main cut)
         if name != SNAP and (consumes := conditions_mod.main_consumes(build, name, main_gems)):
             stats = {**stats, "_consumes": consumes}
+            if whole := conditions_mod.takes_whole(main_gems, consumes):  # (MISSING12, U195: Frostfire, an OVERCOUNT)
+                stats["_consumes_whole"] = whole
         if side := conditions_mod.side_consumes(build, SNAP, caps={}):  # (the main group is never a side consumer)
             stats = {**stats, "_side_consumes": side}
     return stats
