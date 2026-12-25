@@ -28,3 +28,59 @@
     them never fires. Now the matching one counts, at the crystals the build breaks near the boss.
   sources: ["builder/search/missing8.py section 2", "game 27643583 SupportSplinteringIcePlayer; KeywordPopups IceFragment, IceCrystals"]
   status: proposed
+
+- id: model-missing8-ghorr-swarm
+  title: "Covenant of Ghorr: the Withered its Bloatfly Swarms keep on the boss"
+  kind: model
+  model: swarm_withered
+  match: '^$'
+  stats: ["base_cooldown_modifiable_repeat_interval_ms", "withered_on_hit_for_2_seconds_%_chance"]
+  skill: [Covenant of Ghorr]
+  confidence: MEDIUM-LOW (one Bloatfly a swarm, the first 2 s in; the numbers from the game files alone)
+  notes: >-
+    MISSING8 (MISSING_LIST U35, an UNDERCOUNT to 0). A swarm every 2 s for the Covenant's 10 s, each 6 s, one hit a second with 2 s
+    of Withered. Also: the three Covenants' buff by level, 10% to 15% (it was 10% at every level).
+  sources: ["builder/search/missing8.py section 3", "game 27643583 MonsterVarieties 3237, GSGhorrMinionWither, CovenantOfGhorrPlayer; poe2db Covenant_of_Ghorr"]
+  status: proposed
+
+- id: model-missing8-holyflame-link
+  title: "Holyflame Link: added Fire damage on one linked minion's attacks"
+  kind: model
+  model: holyflame_link
+  match: '^$'
+  stats: ["flame_link_added_fire_attack_damage_from_life_%", "flame_link_minimum_fire_attack_damage", "flame_link_maximum_fire_attack_damage"]
+  skill: [Holyflame Link]
+  confidence: MEDIUM-LOW (one minion linked)
+  notes: >-
+    MISSING8 (MISSING_LIST U34, an UNDERCOUNT to 0). 49-69 + 2% of your maximum Life as added Fire to the Attacks of one of the main
+    skill's minions, for 2.9 Mana a second.
+  sources: ["builder/search/missing8.py section 4", "game 27643583 HolyflameLinkPlayer; poe2db Holyflame_Link"]
+  status: proposed
+
+- id: model-missing8-serpent-bearer
+  title: "Serpent Bearer: the venom nova when a sprint ends (a play row)"
+  kind: model
+  model: serpent_bearer
+  match: '^$'
+  stats: ["serpent_bearer_gains_venom_per_minute", "serpent_bearer_maximum_stored_poison_damage"]
+  skill: [Serpent Bearer]
+  confidence: MEDIUM-LOW (unscaled; counted 0 on a boss)
+  notes: >-
+    MISSING8 (MISSING_LIST U33). Sprinting stops the main skill, so the boss fight counts 0; the row gives the nova's damage and
+    what the main skill deals in the same time.
+  sources: ["builder/search/missing8.py section 5", "game 27643583 SerpentBearerPlayer, SerpentBearerNovaPlayer; poe2db Serpent_Bearer"]
+  status: proposed
+
+- id: model-missing8-solerais-spite
+  title: "Solerai's Spite: the Sun spreading the Ignite you consumed (a row)"
+  kind: model
+  model: solerai_spite
+  match: '^$'
+  stats: ["trigger_solerais_spite_orb_on_hit_vs_ignited_enemies"]
+  skill: [Solerai's Spite]
+  confidence: LOW (whether the Sun Ignites the same enemy again isn't stated)
+  notes: >-
+    MISSING8 (MISSING_LIST U26). The consuming and "cannot Ignite" were read already; the Ignite the Sun may give back is a row,
+    not in the score.
+  sources: ["builder/search/missing8.py section 6", "game 27643583 SupportSoleraisSpitePlayer, SoleraisSpiteOrbPlayer; poe2db Solerais_Spite, Solerais_Sun"]
+  status: proposed

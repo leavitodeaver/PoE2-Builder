@@ -187,3 +187,72 @@ def test_both_of_pobs_fragment_entries_go_and_the_matching_one_counts(standing, 
     shot, _ = m8.splintering(splintering_build(monkeypatch, attack=True, breakers=breaker), main_of(), {}, cuts.append)
     assert shot == pytest.approx(4 * spell)  # (the Attack Fragment's 400 a hit, not both)
     assert m8.splintering(splintering_build(monkeypatch, full=False), main_of(), {}, cuts.append) == (0.0, [])
+
+
+# --- section 3: Covenant of Ghorr's swarms (U35) and the Covenants' buff by level ----------------------------------------
+def test_the_swarms_wither_the_boss():
+    stacks, how = m8.swarm_withered(1 / 15)
+    assert stacks == pytest.approx(4 * 6 * 2 / 15) and "4 swarms" in how  # (was 0)
+    far, _ = m8.swarm_withered(1 / 15, metres=4.0, boss_radius=1.0)
+    assert far == pytest.approx(4 * 3 * 2 / 15)  # (2.4 m at 0.8 m a second: 3 s of its 6)
+    assert m8.swarm_withered(1 / 15, metres=20.0)[0] == 0 and m8.swarm_withered(0.0)[0] == 0
+    assert m8.swarm_withered(1 / 12, recovery=1.25)[0] > stacks
+
+
+def test_the_swarms_withered_joins_the_other_sources():
+    from builder.search import conditions
+    stacks, how = conditions._withered_stacks([], {"_ghorr_wither": (3.2, "4 swarms")})[:2]
+    assert stacks == 3 and "Bloatfly" in how  # (PoB floors a count)
+    assert conditions._withered_stacks([], {"_ghorr_wither": (0.0, "none")})[0] == 0
+    assert conditions._withered_stacks([], {})[0] == 0
+
+
+def test_a_covenants_buff_grows_with_its_level():
+    for name in m8.COVENANT_BUFFS:
+        assert (m8.covenant_buff(name, 1), m8.covenant_buff(name, 20)) == (10.0, 15.0), name
+
+
+# --- section 4: Holyflame Link (U34) ------------------------------------------------------------------------------------
+LINK = ["Grants Skill: Level (1-20) Holyflame Link"]
+
+
+def summoner(limit=4):
+    return models.Skill.of({"name": "Skeletal Warrior", "attack": False, "group": 1,
+                            "summon": {"persistent": True, "limit": limit, "desired": limit}})
+
+
+def test_one_minion_gains_the_links_fire():
+    main = summoner()
+    count = models.minion_alive_count(main)[0]
+    mods, (note,) = m8.holyflame_link(LINK, main, 5000.0, 20)
+    low, high, mana = mods
+    assert (low["name"], low["minion"], low["flags"]) == ("FireMin", True, 1)
+    assert low["value"] == pytest.approx((49 + 100) / count, abs=0.01) and high["value"] == pytest.approx((69 + 100) / count, abs=0.01)
+    assert mana["name"] == "ManaDegen" and note["entry"] == m8.HOLYFLAME_ENTRY
+    assert m8.holyflame_link(LINK, main, 0.0, 1)[0][0]["value"] == pytest.approx(8 / count, abs=0.01)
+
+
+def test_no_minion_no_link():
+    mods, (note,) = m8.holyflame_link(LINK, main_of(), 5000.0, 20)
+    assert mods == [] and note["value"] == 0
+    assert m8.holyflame_link(["Grants Skill: Level 5 Fireball"], summoner(), 5000.0, 20) == ([], [])
+
+
+# --- section 5: Serpent Bearer (U33); section 6: Solerai's Spite (U26) ---------------------------------------------------
+def test_a_sprint_is_weighed_against_the_main_skill():
+    (note,) = m8.serpent_bearer(["Grants Skill: Level (1-20) Serpent Bearer"], 50000.0, 20)
+    assert note["value"] == 0 and "7,629" in note["basis"] and "50,000" in note["basis"]
+    assert m8.serpent_bearer(["Grants Skill: Level 3 Blood Reservoir"], 50000.0, 20) == []
+
+
+def test_the_sun_is_a_row_not_a_score():
+    (note,) = m8.solerai_spite("Fireball", True, 2.0, 0.2)
+    assert note["value"] == 0 and "20%" in note["basis"] and "33%" in note["basis"]  # (0.5 s of every 1.5)
+    (side,) = m8.solerai_spite("Fireball", False, 2.0, None)
+    assert "if it does" not in side["basis"]
+
+
+def test_the_ledger_holds_every_model_here():
+    from builder import ledger
+    ids = {e.id for e in ledger.entries()}
+    assert {m8.VORTEX_BURN_ENTRY, m8.SPLINTERING_ENTRY, m8.GHORR_ENTRY, m8.HOLYFLAME_ENTRY, m8.SERPENT_ENTRY, m8.SOLERAI_ENTRY} <= ids

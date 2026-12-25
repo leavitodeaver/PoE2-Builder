@@ -382,11 +382,21 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     stand, stand_how = circle_share(models.dodge_roll([t for t in texts if t], circle_stats),
                                     bosses.moving_ceiling(circle_stats))
     ok, why = reaches(covenant, main, stats, given or None)
+    build.ghorr_withered = None  # (MISSING8: set below when Covenant of Ghorr is pressed)
     label = f"Infernal Covenant: {covenant.name}{ASTERISK}"
     if not ok:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": f"not pressed: {why} ({LABEL}){ASTERISK}"}]
-    more = BUFF_MORE * up * stand
+    from builder.search import missing8  # (MISSING8 section 3: the buff by level, 10-15%; Ghorr's swarms)
+
+    level = missing8.granted_level(build, covenant.name)
+    buff = missing8.covenant_buff(covenant.name, level, BUFF_MORE)
+    swarm_how = ""
+    if covenant.name == "Covenant of Ghorr":
+        withered, swarm_how = missing8.swarm_withered(recasts, recovery, given, bosses.hit_radius(circle_stats)[0])
+        build.ghorr_withered = (withered, swarm_how)
+        swarm_how = f" Bloatfly Swarms: {withered:.1f} Withered on the boss on average ({swarm_how}), capped with your other sources."
+    more = buff * up * stand
     drain = covenant.drain_per_second * up + covenant.drain_on_cast * recasts
     mods = [models.line(covenant.line, more),
             {**models.raw_mod("DPS", "MORE", -100 * recasts * CAST, main.name),
@@ -398,19 +408,18 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
         mods += tribute_mods
         tribute_how = f" {tribute_how}."
     extra = {"Covenant of Beidat": "the deaths it causes to on-minion-death lines",
-             "Covenant of Ghorr": "the Withering Bloatfly Swarms (every 2 s; damage and Wither not on the card: a GAP, "
-                                  "an UNDERCOUNT)",
+             "Covenant of Ghorr": "the Bloatfly Swarms' own small hit (an UNDERCOUNT)",
              "Covenant of K'Tash": "Energy Shield Recharge is interrupted while it is active (not taken: an OVERCOUNT "
                                    "of recovery for a recharge build); the minions' Souls on kill"}[covenant.name]
     notes = [{"label": label, "value": f"x{1 + more / 100:.3f}", "confidence": "MEDIUM-LOW",
-              "basis": (f"{BUFF_MORE:g}% more while within the Covenant ({why}), up {up:.0%} of the fight: "
+              "basis": (f"{buff:g}% more at level {level} while within the Covenant ({why}), up {up:.0%} of the fight: "
                         f"{DURATION:g} s of every {1 / recasts:.1f} s (cooldown {covenant.cooldown:g} s, {recovery_how}; "
                         f"Skill Effect Duration not read: an UNDERCOUNT), {stand_how} (AUDIT77 A67-131); a press costs its {CAST:g} s cast "
                         f"({100 * recasts * CAST:.1f}% of the main skill's time); drains {drain:.2f}% of maximum "
                         f"{covenant.drain} a second on average ({covenant.drain_per_second:g}% a second while active"
                         + (f", {covenant.drain_on_cast:g}% on cast" if covenant.drain_on_cast else "")
-                        + f").{tribute_how} Recovery on Kill: 0 against a lone boss (no kill source). Not counted: {extra}. "
-                          f"{LABEL}, the level-1 card{ASTERISK}"),
+                        + f").{tribute_how}{swarm_how} Recovery on Kill: 0 against a lone boss (no kill source). Not counted: {extra}. "
+                          f"{LABEL}{ASTERISK}"),
               "play": (f"Cast {covenant.name} where you stand to fight the boss and stay inside its 4 m; recast it "
                        f"as soon as it's ready{ASTERISK}")}]
     return mods, notes

@@ -18623,6 +18623,22 @@ class Assumptions:
             hm_mods, hm_notes = models.hallowed_monarch_model([e["text"] for e in source_lines], hm_map, hm_rate,
                                                               hm_count, hm_how, forbidden=forbidden)
             mods, notes = mods + hm_mods, notes + hm_notes
+        from builder.search import missing8 as m8_more, objective as m8_objective  # (MISSING8 sections 4, 5, 6)
+
+        m8_texts = [e["text"] for e in source_lines]
+        if m8_more.HOLYFLAME_ENTRY not in forbidden and any(m8_more.HOLYFLAME_GRANT.match(t.strip()) for t in m8_texts):
+            m8_mods, m8_notes = m8_more.holyflame_link(
+                m8_texts, main, number(build.call("stats", fields=["Life"]).get("Life")), m8_more.granted_level(build, m8_more.HOLYFLAME))
+            mods, notes = mods + m8_mods, notes + m8_notes
+        if m8_more.SERPENT_ENTRY not in forbidden and any(m8_more.SERPENT_GRANT.match(t.strip()) for t in m8_texts):
+            notes = notes + m8_more.serpent_bearer(m8_texts, m8_objective.main_dps(getattr(build, "stats", None) or {}),
+                                                   m8_more.granted_level(build, m8_more.SERPENT))
+        m8_suns = [g["index"] for g in build.groups() if g.get("enabled", True)
+                   and any(x.get("name") == m8_more.SOLERAI and x.get("enabled", True) for x in g.get("gems") or [])]
+        if m8_suns and main is not None and m8_more.SOLERAI_ENTRY not in forbidden:
+            notes = notes + m8_more.solerai_spite(
+                main.name, main.group in m8_suns, number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats),
+                (getattr(build, "ailment_uptimes", None) or {}).get("Ignited"))
         if any(models.PENANCE_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE15: Penance's explosion)
             from builder.search import r10_models10 as pn_r10
 

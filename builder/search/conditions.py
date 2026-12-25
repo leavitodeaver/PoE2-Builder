@@ -496,6 +496,12 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
                            f"Presence ({radius:.1f} m, the boss {metres:g} m away)")
         else:
             idle.append(f"{WITHERING_PRESENCE} (the boss {metres:g} m away, outside your {radius:.1f} m Presence)")
+    if ghorr := stats.get("_ghorr_wither"):  # (MISSING8 section 3: the average its Covenants keep up; no build-up in the ramp)
+        if ghorr[0] > 0:
+            stacks += ghorr[0]
+            sources.append(f"Covenant of Ghorr's Bloatfly Swarms: {ghorr[0]:.1f} on average ({ghorr[1]})")
+        else:
+            idle.append(f"Covenant of Ghorr's Bloatfly Swarms ({ghorr[1]})")
     if chayula := stats.get("_chayula_wither"):  # (MECH101: Archon of Chayula's Withered, CHAYULA_WITHER_STAT's note)
         chance, seconds, up, row, how, will = (*chayula, 0.0)[:6]
         during = chance / 100 * (rate + will) * lasting(seconds)
@@ -20855,6 +20861,8 @@ class Conditions:
             stats["_presence_seconds"] = self.presence_seconds(texts, stats)  # (MECH59: Attrition, the ramps)
         if models.ARCHON_OF_CHAYULA in names:  # (MECH101: its Withered on Hit, CHAYULA_WITHER_STAT's note)
             stats["_chayula_wither"] = self._chayula_wither(lines, stats)
+        if getattr(self.build, "ghorr_withered", None):  # (MISSING8 section 3: Covenant of Ghorr's Bloatfly Swarms)
+            stats["_ghorr_wither"] = self.build.ghorr_withered
         if any(WITHER_PER_NECROTIC.match(t.strip()) for t in texts):  # (MECHR31: Instilled Venom's Necrotic Poisons)
             from builder.search import r10_models10 as r10m_nec
             stats[NECROTIC_COUNT_KEY] = r10m_nec.necrotic_count(self.build, texts)

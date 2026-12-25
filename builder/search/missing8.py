@@ -7,6 +7,7 @@ with a note that says so.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Callable, Iterable
 
 from builder.search import live_stats
@@ -290,3 +291,166 @@ def splintering(assume: Any, main: Any, stats: dict, cut: Callable[[dict], Any] 
         total += dps
         notes.append(note)
     return total, notes
+
+
+def granted_level(build: Any, name: str) -> int:
+    """The level PoB gives the skill `name` an item or a passive grants (its group's gem), else the one its character level
+    allows (models.granted_level_10)."""
+    from builder.search import models
+
+    level = next((int(number(g.get("level"))) for group in build.call("groups")["groups"] for g in group.get("gems") or []
+                  if g.get("name") == name and number(g.get("level")) > 0), 0)
+    return level or models.granted_level_10(number(getattr(getattr(build, "ctx", None), "level", 0)))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 3. Covenant of Ghorr's Bloatfly Swarms (U35; an UNDERCOUNT to 0, covenant.py named it a gap), and the Covenants' buff by
+# level (an UNDERCOUNT: 10% at every level; the game's is 10% at level 1, 15% at 20, all three Covenants).
+# The swarm is MonsterVarieties 3237 BloatflyPlayerSummoned_ ("Bloatfly"): one skill, GSGhorrMinionWither, a Spell of 1 s cast
+# with withered_on_hit_for_2_seconds_%_chance 100 and 3-5 Physical at level 1; it moves at 8 (0.8 m a second) and reaches 0.6 m.
+# CovenantOfGhorrPlayer: a swarm every 2 s (cooldown recovery applies: cooldown_recovery_modifiers_also_apply_to_repeat_interval)
+# for the Covenant's 10 s, each living 6 s. poe2db (Covenant_of_Ghorr, read 24 Dec) says the same of the Covenant; it has no
+# page for the swarm (404), so what the swarm does rests on the game files alone (HIGH for the numbers).
+# Its Withered counts on the boss through conditions._withered_stacks, capped with every other source at 10: swarms a Covenant
+# x the hits each lands (one a second from when it gets there) x 2 s / the time between Covenants.
+# Caveats checked: a swarm is ONE Bloatfly (one monster a spawn; more would be more stacks: the lower reading); the first swarm
+# taken 2 s in, so the last falls as the Covenant ends and isn't counted (the lower: 4, not 5); the walk from where you stand to
+# the boss; the Covenant is pressed only when its buff reaches the main skill (covenant.reaches), so a Chaos hitter without
+# damage over time doesn't press it for the Withered alone (an UNDERCOUNT). Not counted: the swarm's own small hit (its number
+# at your level isn't in the export: an UNDERCOUNT). Read a round behind (build.ghorr_withered), like the other shares.
+GHORR_SET, GHORR_ENTRY = "CovenantOfGhorrPlayer", "model-missing8-ghorr-swarm"
+FLY_SPEED, FLY_REACH, FLY_CAST, FLY_WITHERED = 0.8, 0.6, 1.0, 2.0  # m a second, m, s, s
+COVENANT_BUFFS = {
+    "Covenant of Beidat": ("CovenantOfBeidatPlayer", "skill_buff_grants_spell_damage_+%_final"),
+    "Covenant of Ghorr": (GHORR_SET, "skill_buff_grants_damage_over_time_+%_final"),
+    "Covenant of K'Tash": ("CovenantOfKtashPlayer", "skill_buff_grants_minion_damage_+%_final")}
+
+
+def covenant_buff(name: str, level: int, typed: float = 10.0) -> float:
+    """The % more of a Covenant's buff at the skill's level, from the newest export."""
+    return live_stats.value(*COVENANT_BUFFS[name], typed, level)
+
+
+def swarm_withered(recasts: float, recovery: float = 1.0, metres: float = 0.0, boss_radius: float = 0.0,
+                   duration: float = 10.0) -> tuple[float, str]:
+    """(Withered stacks the swarms keep on the boss on average over the fight, how): `recasts` Covenants a second, `recovery`
+    the cooldown recovery, the boss's middle `metres` from where the swarms appear."""
+    every = live_stats.value(GHORR_SET, "base_cooldown_modifiable_repeat_interval_ms", 2000.0) / 1000 / max(recovery, 1e-9)
+    lives = live_stats.value(GHORR_SET, "base_secondary_skill_effect_duration", 6000.0) / 1000
+    swarms = math.floor((duration - 1e-6) / every)
+    walk = max(0.0, metres - boss_radius - FLY_REACH) / FLY_SPEED
+    hits = max(0, math.floor((lives - walk) / FLY_CAST + 1e-9))
+    stacks = max(recasts, 0.0) * swarms * hits * FLY_WITHERED
+    return stacks, (f"{swarms} swarms a Covenant (one every {every:.2g} s, {lives:g} s each), {hits} hits each after a {walk:.1f} s "
+                    f"walk, {FLY_WITHERED:g} s of Withered a hit, a Covenant every {1 / recasts if recasts > 0 else 0:.1f} s")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4. Holyflame Link (The Hallowed Monarch; U34; an UNDERCOUNT to 0): "Linked targets Gain 2% of your maximum Life as added Fire
+# Damage to Attacks", 49-69 added Fire Damage to Attacks at level 20 (8-11 at 1), "Linked Minions take 54% less Damage" (35 at 1)
+# (HolyflameLinkPlayer; poe2db Holyflame_Link, read 24 Dec, the same lines; 2.9 Mana a second at level 20).
+# One target: its description, "Targets an Ally to apply a buff which Links you to them" (whether two casts keep two Links up
+# isn't stated by either: UNVERIFIED, so ONE minion holds it, the lower reading). It is given to the main minion skill's minions
+# at 1 / their count, as models.hallowed_monarch_model shares the crown's other line. Attacks only: PoB's Attack flag, so a
+# minion that casts gains nothing.
+# Caveats checked: the Mana it drains comes off (2.9 a second, taken at every level: the higher cost); no minion main skill: 0.
+# Not counted: the linked minion's "less Damage taken" (its survival; an UNDERCOUNT), an Ally in a party.
+HOLYFLAME, HOLYFLAME_SET, HOLYFLAME_ENTRY = "Holyflame Link", "HolyflameLinkPlayer", "model-missing8-holyflame-link"
+HOLYFLAME_GRANT = re.compile(r"^Grants Skill: (?:Level .+? )?Holyflame Link$", re.I)
+HOLYFLAME_MANA, ATTACK_FLAG = 2.9, 1  # (a second; PoB's ModFlag.Attack, Data/Global.lua 224)
+
+
+def holyflame_link(texts: Iterable[str], main: Any, life: float, level: int) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the crown's Link on one of the main skill's minions."""
+    from builder.search import models
+
+    if not any(HOLYFLAME_GRANT.match(str(t or "").strip()) for t in texts):
+        return [], []
+    label = f"{HOLYFLAME}: added Fire damage on one linked minion's attacks*"
+    if main is None or not main.summon:
+        return [], [{"label": label, "value": 0, "entry": HOLYFLAME_ENTRY, "confidence": "MEDIUM",
+                     "basis": "the main skill makes no minions, so there is no minion to link: 0"}]
+    count = max(models.minion_alive_count(main)[0], 1.0)
+    low, high = (live_stats.value(HOLYFLAME_SET, f"flame_link_{end}_fire_attack_damage", typed, level)
+                 for end, typed in (("minimum", 49.0), ("maximum", 69.0)))
+    share = live_stats.value(HOLYFLAME_SET, "flame_link_added_fire_attack_damage_from_life_%", 2.0, level)
+    less = -live_stats.value(HOLYFLAME_SET, "flame_link_minions_take_damage_+%_final", -54.0, level)
+    own = share / 100 * max(life, 0.0)
+    mods = [{**models.twin_mod({"name": n, "type": "BASE", "flags": ATTACK_FLAG}, (v + own) / count, HOLYFLAME_ENTRY),
+             "minion": True} for n, v in (("FireMin", low), ("FireMax", high))]
+    mods.append(models.raw_mod("ManaDegen", "BASE", HOLYFLAME_MANA, tag=HOLYFLAME_ENTRY))
+    return mods, [{
+        "label": label, "value": f"+{low + own:,.0f} to {high + own:,.0f} Fire a hit on 1 of {count:g}", "entry": HOLYFLAME_ENTRY,
+        "confidence": "MEDIUM-LOW",
+        "basis": (f"level {level}: {low:g}-{high:g} + {share:g}% of your {life:,.0f} Life, to Attacks, on one of the {count:g} minions "
+                  f"counted (so 1/{count:g} on each), for {HOLYFLAME_MANA:g} Mana a second. Whether you can link more than one is "
+                  f"UNVERIFIED. Not counted: it also takes {less:g}% less Damage"),
+        "play": f"Link your strongest {main.name} minion and keep it near you. Without it 0"}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 5. Serpent Bearer (Quatl's Molt; U33): "While active, store Venom while you Sprint. When your sprint ends, this skill is
+# Triggered to unleash the stored Venom to damage and apply Necrotic Poison to enemies around you": 1,530 a second up to 7,629 at
+# level 20 (10 up to 22 at level 1), Physical, 100% chance to Poison; "any number of Necrotic Poisons can affect a target"
+# (KeywordPopups NecroticPoison); 1.5 m, up to 600% more area when full (poe2db Serpent_Bearer, read 24 Dec, the same lines).
+# The headline of every boss fight sprints 0 (recovery.sprint_row's note, RESEARCH26 R26-22), and sprinting ends on any skill
+# use, so it pays only when the venom of a second's sprint beats a second of the main skill. Said as a row with both numbers;
+# scored 0, the lower reading. The venom's damage is unscaled here (PoB maps none of its stats: the build's Physical, Area and
+# Poison modifiers aren't in the row, an UNDERCOUNT). On maps you sprint between packs anyway, so each pack can meet a nova: not
+# counted (an UNDERCOUNT, named).
+SERPENT, SERPENT_SET, SERPENT_ENTRY = "Serpent Bearer", "SerpentBearerPlayer", "model-missing8-serpent-bearer"
+SERPENT_GRANT = re.compile(r"^Grants Skill: (?:Level .+? )?Serpent Bearer$", re.I)
+POISON_SHARE, POISON_SECONDS = 0.2, 4.0  # (of the hit a second; the 1.0 data's PoisonHitDamagePercentPerMinute 1200, BasePoisonDuration 4)
+
+
+def serpent_bearer(texts: Iterable[str], main_dps: float, level: int) -> list[dict]:
+    """Notes: the venom nova's worth a second of sprinting, against the main skill's."""
+    if not any(SERPENT_GRANT.match(str(t or "").strip()) for t in texts):
+        return []
+    gain = live_stats.value(SERPENT_SET, "serpent_bearer_gains_venom_per_minute", 91800.0, level) / 60
+    most = live_stats.value(SERPENT_SET, "serpent_bearer_maximum_stored_poison_damage", 7629.0, level)
+    seconds = most / gain if gain > 0 else 0.0
+    nova = most * (1 + POISON_SHARE * POISON_SECONDS)
+    second = nova / seconds if seconds > 0 else 0.0
+    better = second > main_dps > 0
+    return [{"label": f"{SERPENT}: the venom nova when a sprint ends (a play row)*", "value": 0, "entry": SERPENT_ENTRY,
+             "confidence": "MEDIUM-LOW",
+             "basis": (f"level {level}: a full {seconds:.1f} s sprint stores {most:,.0f} venom; its nova Hits for that much Physical "
+                       f"and Poisons for {nova - most:,.0f} more, {second:,.0f} DPS for the time you sprint before your modifiers "
+                       f"(not applied: PoB maps none of it). Your main skill deals {main_dps:,.0f} in that time, and sprinting "
+                       "stops it, so the boss fight counts "
+                       + ("0 all the same (the lower reading; an UNDERCOUNT here)" if better else "0")
+                       + ". Not counted either: a nova for each pack you sprint up to on a map (an UNDERCOUNT)"),
+             "play": (f"Sprint {seconds:.1f} s up to a pack or when the boss moves away, and stop beside it: {nova:,.0f} damage a "
+                      "nova. Without it 0")}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 6. Solerai's Spite (lineage support; U26): "Supported Skills cannot Ignite and Consumes Ignite on Hit to create Solerai's Sun,
+# which spreads the Consumed Ignite and follows enemies" (trigger_solerais_spite_orb_on_hit_vs_ignited_enemies, never_ignite; the
+# Sun: 3 m Ignite radius, 5 s, a 1 s cooldown with 3 stored uses; it lists no damage of its own).
+# Already read: never_ignite (PoB's CannotIgnite), and the consuming (the support adds SkillConsumesIgnite, which conditions.
+# main_consumes / side_consumes count: the boss's Ignite ends at the supported skill's next hit and he is immune to it for 1 s).
+# Not read: the Sun giving that Ignite back. Neither the game's text nor poe2db (Solerais_Spite and Solerais_Sun, read 24 Dec)
+# says whether it Ignites the enemy it was taken from, how fast it spreads, or whether the Ignite keeps its strength, so the
+# boss's share of the fight Ignited stays the lower one (0 added) and the higher is a row: with a Sun beside him he is Ignited
+# again as soon as the 1 s is over. Adds and packs within its 3 m would burn with the same Ignite: not counted (an UNDERCOUNT).
+SOLERAI, SOLERAI_ENTRY = "Solerai's Spite", "model-missing8-solerais-spite"
+
+
+def solerai_spite(main_name: str, on_main: bool, hits: float, ignited: float | None) -> list[dict]:
+    """Notes: what Solerai's Sun would give back, `hits` the supported main skill's hits a second, `ignited` the boss's share."""
+    from builder.search import models
+
+    last = 1 / hits if hits > 0 else 0.0
+    higher = last / (last + models.CONSUME_IMMUNE) if on_main and hits > 0 else None
+    now = "not read" if ignited is None else f"{ignited:.0%}"
+    return [{"label": f"{SOLERAI}: the Sun spreading the Ignite you consumed*", "value": 0, "entry": SOLERAI_ENTRY,
+             "confidence": "LOW",
+             "basis": (f"the boss is Ignited {now} of the fight as scored: "
+                       + (f"{main_name}'s next hit" if on_main else "the supported skill's hit")
+                       + f" consumes it, then he is immune for {models.CONSUME_IMMUNE:g} s. Whether the Sun (3 m, 5 s) Ignites him "
+                         "again isn't said by the game's text or poe2db, so nothing is added"
+                       + (f"; if it does, he is Ignited {higher:.0%} of the fight" if higher is not None else "")
+                       + ". Adds and packs within 3 m would burn too: not counted (an UNDERCOUNT)"),
+             "play": "Ignite with another skill, hit with the supported one, and let the Sun follow the pack"}]
