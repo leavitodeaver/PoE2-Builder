@@ -468,6 +468,7 @@ def enemy_note(build) -> dict | None:
 
 
 RARE_CREDIT_KEY = "Map Rares: 'against Rare or Unique' lines"  # (objective.whole_scales key, R10 MAP2)
+RARE_CONDITION = "RareOrUnique"
 RARE_BOX = "conditionEnemyRareOrUnique"  # (PoB's "Is the enemy Rare?" box: Condition:RareOrUnique on the enemy)
 
 
@@ -476,6 +477,19 @@ def rare_life_share(juice_value: object = None) -> float:
     shares = mix({JUICE_KEY: juice_value})[0]
     life = {r: s * RARITY_LIFE[r] for r, s in shares.items()}
     return life["Rare"] / sum(life.values())
+
+
+# (MISSING6, U104) The credit's two whole calculations only for a build that has something reading the enemy's Rare or Unique
+# condition (bridge.conditionRead). POE2T38054: they were 11% of a map-side jewel step's time, in a build with no such line
+RARE_ASKED_FIRST = os.environ.get("POE2_RARE_ASKED_FIRST", "1") != "0"
+
+
+def _rare_asked(build) -> bool:
+    """Whether the build holds a modifier that asks if the enemy is Rare or Unique; True where that can't be told."""
+    try:
+        return bool(build.call("conditionRead", var=RARE_CONDITION)["read"])
+    except Exception:  # (a test double, recorded answers from before this call)
+        return True
 
 
 def rare_credit(build) -> dict | None:
@@ -491,6 +505,10 @@ def rare_credit(build) -> dict | None:
 
     scales = getattr(getattr(build, "objective", None), "whole_scales", None)
     if not (MAP_ENEMY and is_mapping_build(build)):
+        if isinstance(scales, dict):
+            scales.pop(RARE_CREDIT_KEY, None)
+        return None
+    if RARE_ASKED_FIRST and not _rare_asked(build):
         if isinstance(scales, dict):
             scales.pop(RARE_CREDIT_KEY, None)
         return None

@@ -181,6 +181,26 @@ def test_rare_lines_are_credited_by_the_rares_life_share():
     assert packs.rare_credit(boss) is None and boss.box is None and not boss.objective.whole_scales
 
 
+def test_a_build_that_asks_nothing_about_rares_costs_no_calculation():
+    """(MISSING6, U104) bridge.conditionRead says whether anything reads the enemy's Rare or Unique condition."""
+    class Asked(BoxBuild):
+        def __init__(self, *args, read):
+            super().__init__(*args)
+            self.read, self.calls = read, []
+
+        def call(self, name, **kw):
+            self.calls.append(name)
+            return {"read": self.read} if name == "conditionRead" else super().call(name, **kw)
+
+    mapping = {recovery.MAPPING_KEY: 80.0, packs.JUICE_KEY: "t15_3_tablets"}
+    none = Asked(mapping, 1000.0, 1500.0, read=False)
+    none.objective.whole_scales[packs.RARE_CREDIT_KEY] = 1.3  # (a stale one: the line left the build)
+    assert packs.rare_credit(none) is None and none.calls == ["conditionRead"]
+    assert packs.RARE_CREDIT_KEY not in none.objective.whole_scales
+    some = Asked(mapping, 1000.0, 1500.0, read=True)
+    assert packs.rare_credit(some)["value"].startswith("x") and some.calls == ["conditionRead", "setConfig", "setConfig"]
+
+
 def test_the_rare_cull_threshold_matches_so_the_box_moves_only_rare_lines():
     cfg = packs.map_enemy_config(80, None)
     assert cfg["cullingStrikeRareThreshold"] == cfg["cullingStrikeNormalThreshold"]

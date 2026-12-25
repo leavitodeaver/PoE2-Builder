@@ -11828,6 +11828,86 @@ function bridge.setConfig(args)
 	return { stats = pickStats(build.calcsTab.mainOutput, args.fields) }
 end
 
+-- (MISSING6, U104) Whether anything the last calculation held reads one of the ENEMY's conditions, for packs.rare_credit:
+-- its two whole calculations (the "Is the enemy Rare?" box on, then off) are for nothing where no modifier asks. Read: every
+-- modifier of the player, the minions, each active skill (its supports' and its minion's too) and the enemy, with those
+-- nested in a modifier's value; a tag naming the condition by var or in a varList, whoever's condition it asks for (so it
+-- may answer true for nothing, never false for something). PoB's own list (Calcs.lua, env.enemyConditionsUsed) leaves out
+-- varLists and the skills' own modifiers. What PoB's code itself reads of the enemy's rarity isn't a modifier: the Culling
+-- threshold alone (checked: grep of RareOrUnique over src/Modules and src/Classes, CalcOffence's enemyRarity; the rest is
+-- ConfigOptions setting it and ModParser writing tags), and packs.map_enemy_config gives both rarities one threshold.
+function bridge.conditionRead(args)
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if not env or not env.player then
+		return { read = true }
+	end
+	local want, seen = args.var, { }
+	local function asks(value, depth)
+		if type(value) ~= "table" or seen[value] or depth > 6 then
+			return false
+		end
+		seen[value] = true
+		if value.var == want then
+			return true
+		end
+		if type(value.varList) == "table" then
+			for _, var in ipairs(value.varList) do
+				if var == want then
+					return true
+				end
+			end
+		end
+		for key, inner in pairs(value) do
+			-- (a modifier's tags, its value, a nested modifier or list of them; not the skill, item or node it came from)
+			if type(inner) == "table" and (type(key) == "number" or key == "value" or key == "mod" or key == "modList" or key == "list") then
+				if asks(inner, depth + 1) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	local function inList(list)
+		for _, mod in ipairs(list or { }) do
+			if asks(mod, 1) then
+				return true
+			end
+		end
+		return false
+	end
+	local function inDB(db)
+		for _, list in pairs(db and db.mods or { }) do
+			if inList(list) then
+				return true
+			end
+		end
+		return false
+	end
+	local function inSkill(skill)
+		return inList(skill.skillModList) or inList(skill.baseSkillModList) or inDB(skill.skillModList) or inDB(skill.baseSkillModList)
+	end
+	if inDB(env.modDB) or inDB(env.player.modDB) or inDB(env.enemyDB) or inDB(env.minion and env.minion.modDB) then
+		return { read = true }
+	end
+	for _, skill in ipairs(env.player.activeSkillList or { }) do
+		if inSkill(skill) then
+			return { read = true }
+		end
+		local minion = skill.minion
+		if minion then
+			if inDB(minion.modDB) then
+				return { read = true }
+			end
+			for _, own in ipairs(minion.activeSkillList or { }) do
+				if inSkill(own) then
+					return { read = true }
+				end
+			end
+		end
+	end
+	return { read = false }
+end
+
 function bridge.getConfig()
 	local input = { }
 	for var, value in pairs(build.configTab.input) do
