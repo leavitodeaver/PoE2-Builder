@@ -5309,10 +5309,10 @@ class Search:
                 or clock.now() > deadline):
             return {}
         present = {g["name"] for grp in groups for g in grp["gems"]}
-        left, known = gems.budget_left(), self.ctx.any_gems
+        left, known, fit = gems.budget_left(), self.ctx.any_gems, {}
         names = [n for n in self.ctx.persistent_candidates
                  if n not in present and n in known and gems.allowed(n) and gems.affordable(n, 0.0, left)
-                 and gems.usable(n)
+                 and gems.usable(n) and gems.weapon_fits(n, fit)  # (MISSING11 U167)
                  and any(w == complements.EXPLICIT for w, _ in complements.builds(known[n], set(states)).values())]
         pairs = Search._starved_corpse_pairs(self, states, present, left)
         if not names and not pairs:
@@ -5778,8 +5778,10 @@ class Search:
         if len([g for g in groups if not g.get("fromItem")]) >= gem_group_limit(build):
             return False  # (no skill slot left)
         cap = self.ctx.request.max_buttons
+        fit: dict = {}
         feeders = [n for n in sorted(WHIRL_SKILLS) if n in self.ctx.gems and self.ctx.allowed_gem(n)
-                   and self.ctx.gem_price(n) is not None and gems.affordable(n, 0.0, gems.budget_left()) and gems.usable(n)]
+                   and self.ctx.gem_price(n) is not None and gems.affordable(n, 0.0, gems.budget_left()) and gems.usable(n)
+                   and gems.weapon_fits(n, fit)]  # (MISSING11 U167)
         before, snap = build.score, build.snapshot()  # (the snapshot carries the press choices and rows)
         best: tuple[float, str] | None = None
         self.feeder_log = []

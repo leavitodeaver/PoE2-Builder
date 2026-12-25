@@ -7994,33 +7994,16 @@ function bridge.installFeral()
 		return
 	end
 	calcs.ledgerFeral = true
-	local martial = { Claw = true, Dagger = true, Spear = true, Flail = true, ["One Hand Axe"] = true,
-		["One Hand Mace"] = true, ["One Hand Sword"] = true, ["Thrusting One Hand Sword"] = true, ["Two Hand Axe"] = true,
-		["Two Hand Mace"] = true, ["Two Hand Sword"] = true, Talisman = true }
-	local function isMartial(env, slot, weapon)
-		if not (weapon and weapon.type) then
-			return false
-		end
-		if weapon.type == "Staff" then
-			local item = env.player and env.player.itemList and env.player.itemList[slot]
-			return item and item.base and item.base.subType == "Warstaff" or false
-		end
-		return martial[weapon.type] or false
-	end
 	local buildModList = calcs.buildActiveSkillModList
 	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
 		local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
 		local actor = activeSkill.actor
 		if not (effect and effect.weaponTypes and effect.weaponTypes.Talisman and effect.skillTypes
-				and effect.skillTypes[SkillType.Shapeshift] and actor and actor == env.player and actor.modDB
-				and actor.modDB:Flag(nil, "Feral")) then
+				and effect.skillTypes[SkillType.Shapeshift] and actor and actor == env.player
+				and bridge.feralStands(env)) then
 			return buildModList(env, activeSkill, ...)
 		end
-		local w1, w2 = actor.weaponData1, actor.weaponData2
-		local m1, m2 = isMartial(env, "Weapon 1", w1), isMartial(env, "Weapon 2", w2)
-		if not m1 or m2 then  -- (no martial melee main hand, or dual wielding: as PoB has it)
-			return buildModList(env, activeSkill, ...)
-		end
+		local w1 = actor.weaponData1
 		local before = w1.asThoughUsing
 		local using = copyTable(before or { })
 		using.Talisman = true
@@ -8037,6 +8020,202 @@ function bridge.installFeral()
 		end
 		return result
 	end
+end
+
+-- Whether the player's hands stand for a Talisman through the Feral keystone (installFeral's note): the raw flag, one martial
+-- melee weapon in the main hand and none in the other
+function bridge.feralStands(env)
+	local actor = env.player
+	if not (actor and actor.modDB and actor.modDB:Flag(nil, "Feral")) then
+		return false
+	end
+	local martial = { Claw = true, Dagger = true, Spear = true, Flail = true, ["One Hand Axe"] = true,
+		["One Hand Mace"] = true, ["One Hand Sword"] = true, ["Thrusting One Hand Sword"] = true, ["Two Hand Axe"] = true,
+		["Two Hand Mace"] = true, ["Two Hand Sword"] = true, Talisman = true }
+	local function isMartial(env, slot, weapon)
+		if not (weapon and weapon.type) then
+			return false
+		end
+		if weapon.type == "Staff" then
+			local item = env.player and env.player.itemList and env.player.itemList[slot]
+			return item and item.base and item.base.subType == "Warstaff" or false
+		end
+		return martial[weapon.type] or false
+	end
+	-- (no martial melee main hand, or dual wielding: as PoB has it)
+	return isMartial(env, "Weapon 1", actor.weaponData1) and not isMartial(env, "Weapon 2", actor.weaponData2)
+end
+
+-- (MISSING11 U167 / U170; an OVERCOUNT) A wand, staff or sceptre is not an empty hand. The game (KeywordPopups Unarmed,
+-- 27643583): "You are considered Unarmed while you have no equipped Martial or Caster Weapon"; CasterWeapon: "Caster Weapons
+-- are Sceptres, Staves and Wands". PoB's caster bases carry no `weapon` table, so CalcSetup 2120 gives their holder the
+-- class's unarmed weapon, type "None", and so
+-- - a skill whose weapon list takes empty hands ("Any Martial Weapon, Unarmed": Void Illusion, Shadow Illusion, Eclipse,
+--   Bloodstalker, Ancestral Cry, the Concoctions, the Palms ...) was used with the wand in hand;
+-- - every "while Unarmed" line counted (CalcPerform 280: "Adds # to # Lightning Damage to Spells while Unarmed", "increased
+--   Area of Effect while Unarmed", Melee Strike Range), and "while you are Unencumbered" with no gloves on;
+-- - a skill with no weapon list that attacks (Shield Charge) carried the Unarmed flag ("with Unarmed Attacks" lines).
+-- Now: while the modifier list of a skill that names weapons (itself or a support on it) is built, the hand reads as a
+-- "Wand", which no gem's list names (checked: every weaponTypes of gems.json bb52d6b368 / 06418e1f), so PoB disables it
+-- its own way; the two conditions are kept off while the build is calculated; the Unarmed flag comes off the rest. An empty
+-- OTHER weapon set still is Unarmed: PoB moves such a skill there (SkillsTab ReconcileSocketGroupWeaponSets), as the game
+-- swaps to it. Bridge fields (200-locals rule).
+function bridge.casterItem(item)
+	local base = item and item.base
+	return base and (base.type == "Wand" or base.type == "Sceptre" or base.type == "Staff" and not base.weapon) or false
+end
+function bridge.casterHeld(actor)
+	local worn = actor and actor.itemList or { }
+	return bridge.casterItem(worn["Weapon 1"]) or bridge.casterItem(worn["Weapon 2"])
+end
+function bridge.installCasterHands()
+	local calcs = require("Modules.CalcBase")
+	if calcs.ledgerCasterHands or not calcs.buildActiveSkillModList or not calcs.perform then
+		return
+	end
+	calcs.ledgerCasterHands = true
+	local bit = require("bit")
+	local buildModList = calcs.buildActiveSkillModList
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local actor = activeSkill.actor
+		local weapon = actor and actor == env.player and actor.weaponData1
+		if not (weapon and weapon.type == "None" and bridge.casterHeld(actor)) then
+			return buildModList(env, activeSkill, ...)
+		end
+		local named = false
+		for _, effect in pairs(activeSkill.effectList or { }) do
+			named = named or (effect.grantedEffect and effect.grantedEffect.weaponTypes) and true or false
+		end
+		weapon.type = named and "Wand" or "None"
+		local ok, result = pcall(buildModList, env, activeSkill, ...)
+		weapon.type = "None"
+		if not ok then
+			error(result, 0)
+		end
+		local keep = bit.bnot(ModFlag.Unarmed)
+		activeSkill.weapon1Flags = bit.band(activeSkill.weapon1Flags or 0, keep)
+		for _, key in ipairs({ "skillCfg", "weapon1Cfg", "weapon2Cfg" }) do
+			local cfg = activeSkill[key]
+			if cfg then
+				cfg.flags = bit.band(cfg.flags or 0, keep)
+			end
+		end
+		return result
+	end
+	local perform = calcs.perform
+	local hands = { Unarmed = true, Unencumbered = true }
+	calcs.perform = function(env, ...)
+		local conditions = env and env.player and env.player.modDB and env.player.modDB.conditions
+		if not conditions then
+			return perform(env, ...)
+		end
+		setmetatable(conditions, nil)  -- (one a failed calculation left behind: PoB wipes and reuses the table)
+		if not bridge.casterHeld(env.player) then
+			return perform(env, ...)
+		end
+		conditions.Unarmed, conditions.Unencumbered = nil, nil
+		setmetatable(conditions, { __newindex = function(list, key, value)
+			if not hands[key] then
+				rawset(list, key, value)
+			end
+		end })
+		local function finish(...)
+			setmetatable(conditions, nil)
+			return ...
+		end
+		return finish(perform(env, ...))
+	end
+end
+
+-- (MECHB98; MISSING11 U167) What each weapon set holds, as weaponData tables: the item's own, { type = "Wand" } for a caster
+-- weapon (installCasterHands' note), { type = "None" } for an empty main hand. Empty hands stand for a Quarterstaff with
+-- Hollow Palm Technique and for a One Handed Mace with Facebreaker (CalcSetup 2121-2143's asThoughUsing, which PoB sets on
+-- the main set's hands alone).
+function bridge.weaponSets()
+	local slots = build.itemsTab and build.itemsTab.slots or { }
+	local items = build.itemsTab and build.itemsTab.items or { }
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	local modDB = env and env.player and env.player.modDB
+	local bare = { }
+	for _, keystone in ipairs(modDB and modDB.mods and modDB.mods.Keystone or { }) do
+		bare.Staff = bare.Staff or keystone.value == "Hollow Palm Technique" or nil
+	end
+	bare["One Hand Mace"] = modDB and modDB:Flag(nil, "CanAttackAsOneHandMaceUnarmed") or nil
+	local sets = { }
+	for set, names in ipairs({ { "Weapon 1", "Weapon 2" }, { "Weapon 1 Swap", "Weapon 2 Swap" } }) do
+		local held, worn = { }, { }
+		for hand, name in ipairs(names) do
+			local slot = slots[name]
+			worn[hand] = slot and slot.selItemId and slot.selItemId ~= 0 and items[slot.selItemId] or nil
+		end
+		local caster = bridge.casterItem(worn[1]) or bridge.casterItem(worn[2])
+		for hand = 1, 2 do
+			local item = worn[hand]
+			if item and item.base and item.base.weapon then
+				held[#held + 1] = item.weaponData and item.weaponData[hand] or { type = item.base.type }
+			elseif hand == 1 then
+				held[#held + 1] = { type = caster and "Wand" or "None",
+					asThoughUsing = not worn[1] and not worn[2] and bare or nil }
+			end
+		end
+		sets[set] = held
+	end
+	return sets
+end
+-- An actor's own hands (its env's weapon set), the caster weapon read as in weaponSets
+function bridge.actorHands(actor)
+	local w1, w2 = actor and actor.weaponData1, actor and actor.weaponData2
+	if w1 and w1.type == "None" and bridge.casterHeld(actor) then
+		w1 = { type = "Wand" }
+	end
+	return { w1 or { }, w2 or { } }
+end
+-- Whether any of `held` (weaponData tables) meets a skill's weaponTypes (PoB's getWeaponFlags: the type, a weapon that counts
+-- as all one-handed weapons for a one-handed list, or one it's used as though it were)
+function bridge.meetsWeapon(weaponTypes, held)
+	for _, data in ipairs(held or { }) do
+		if data.type and (weaponTypes[data.type] or data.countsAsAll1H and (weaponTypes["Claw"]
+			or weaponTypes["Dagger"] or weaponTypes["One Hand Axe"] or weaponTypes["One Hand Mace"]
+			or weaponTypes["One Hand Sword"] or weaponTypes["Spear"])) then
+			return true
+		end
+		for kind, using in pairs(data.type and data.asThoughUsing or { }) do
+			if using and weaponTypes[kind] then
+				return true
+			end
+		end
+	end
+	return false
+end
+-- (MISSING11 U167) The names of the skill gems no weapon the build holds can use: neither weapon set, the player's own hands
+-- nor the Feral keystone (feralStands) meets their weapon list. The search asks before it offers a new skill
+-- (gems.weapon_fits). Of two gems with one name (COV31) one that fits is enough.
+function bridge.weaponMisfits()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	local sets = bridge.weaponSets()
+	local hands = env and env.player and bridge.actorHands(env.player) or { }
+	local feral = env and env.player and bridge.feralStands(env) or false
+	local misfit, fits = { }, { }
+	for _, gem in pairs(data.gems) do
+		local effect = gem.grantedEffect
+		local types = effect and not effect.support and effect.weaponTypes
+		if types then
+			if bridge.meetsWeapon(types, sets[1]) or bridge.meetsWeapon(types, sets[2]) or bridge.meetsWeapon(types, hands)
+				or feral and types.Talisman and effect.skillTypes and effect.skillTypes[SkillType.Shapeshift] then
+				fits[gem.name] = true
+			else
+				misfit[gem.name] = true
+			end
+		end
+	end
+	local names = { }
+	for name in pairs(misfit) do
+		if not fits[name] then
+			names[#names + 1] = name
+		end
+	end
+	table.sort(names)
+	return { names = names }
 end
 
 -- (BEAST13, R10; 1.0.0 lines 874-875, OVERCOUNT) "Calculations intended to set the base Physical Attack Damage of a
@@ -8683,6 +8862,7 @@ local function installDerived()
 	BRIDGE_R10.installBrutality10()  -- (PBEXPORT5: Brutality I / II's 1.0 lines over PoB's 0.5 data)
 	installConcoctionsNotUnarmed()
 	bridge.installFeral()  -- (R10 ITEMS6: the Feral keystone's martial melee weapons for Shapeshift skills)
+	bridge.installCasterHands()  -- (MISSING11 U170: a wand, staff or sceptre is no empty hand)
 	bridge.installOffHandKinds()  -- (MECHR67: shield skills on a Buckler, Duplicity without its off hand)
 	bridge.installBeastDamage10()  -- (BEAST13, R10: 1.0.0 lines 875 / 1593-1595)
 	-- (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot" (stat
@@ -15275,37 +15455,11 @@ function bridge.activeSkills(args)
 	-- the set it's valid in (CalcsTab 506, SkillsTab ReconcileSocketGroupWeaponSets; probe POE2T11408: ea626b4bac's
 	-- Ferocious Roar group and 02a57e1e34's Pounce group came out on set 2 alone) and works it out in that set's env, but
 	-- this check read env.player (the main set's hands), so it reads both sets' items and the skill's own actor here. An
-	-- empty main hand holds "None" (unarmed), as PoB's own.
-	local setWeapons = { }
-	do
-		local slots = build.itemsTab and build.itemsTab.slots or { }
-		local items = build.itemsTab and build.itemsTab.items or { }
-		for set, names in ipairs({ { "Weapon 1", "Weapon 2" }, { "Weapon 1 Swap", "Weapon 2 Swap" } }) do
-			local held = { }
-			for hand, name in ipairs(names) do
-				local slot = slots[name]
-				local item = slot and slot.selItemId and slot.selItemId ~= 0 and items[slot.selItemId] or nil
-				if item and item.base and item.base.weapon then
-					held[#held + 1] = item.weaponData and item.weaponData[hand] or { type = item.base.type }
-				elseif hand == 1 then
-					held[#held + 1] = { type = "None" }
-				end
-			end
-			setWeapons[set] = held
-		end
-	end
-	-- whether any of `held` (weaponData tables) meets a skill's weaponTypes (PoB's getWeaponFlags: the type, or a weapon
-	-- that counts as all one-handed weapons for a one-handed list)
-	local function meetsWeapon(weaponTypes, held)
-		for _, data in ipairs(held) do
-			if data and data.type and (weaponTypes[data.type] or data.countsAsAll1H and (weaponTypes["Claw"]
-				or weaponTypes["Dagger"] or weaponTypes["One Hand Axe"] or weaponTypes["One Hand Mace"]
-				or weaponTypes["One Hand Sword"] or weaponTypes["Spear"])) then
-				return true
-			end
-		end
-		return false
-	end
+	-- empty main hand holds "None" (unarmed), as PoB's own. (MISSING11 U167) bridge.weaponSets / meetsWeapon: a caster
+	-- weapon is no empty hand, and Hollow Palm Technique's and Facebreaker's empty hands count as what they stand for
+	-- (before, every Quarterstaff skill of a Hollow Palm build read as unusable here, an UNDERCOUNT for its readers).
+	local setWeapons = bridge.weaponSets()
+	local meetsWeapon = bridge.meetsWeapon
 	local mainSet = env and env.weaponSet or 1
 	for _, activeSkill in ipairs(env and env.player.activeSkillList or { }) do
 		local effect = activeSkill.activeEffect.grantedEffect
@@ -15509,8 +15663,7 @@ function bridge.activeSkills(args)
 			offHandRefused = activeSkill.ledgerOffHand,  -- (MECHR67, D114: "Armoured Shield": the off hand it lacks)
 			wrongWeapon = effect.weaponTypes and not activeSkill.ledgerFeral and not (meetsWeapon(effect.weaponTypes, setWeapons[1])
 				or meetsWeapon(effect.weaponTypes, setWeapons[2])
-				or meetsWeapon(effect.weaponTypes, { activeSkill.actor and activeSkill.actor.weaponData1,
-					activeSkill.actor and activeSkill.actor.weaponData2 })) or nil,
+				or meetsWeapon(effect.weaponTypes, bridge.actorHands(activeSkill.actor))) or nil,
 			-- (MECHB98) it's used from the OTHER weapon set (the game swaps to it on use): its group is bound to the set the
 			-- main skill isn't on, or the weapon it needs only the other set holds
 			swapSet = (activeSkill.socketGroup and activeSkill.socketGroup.usingSkillSet

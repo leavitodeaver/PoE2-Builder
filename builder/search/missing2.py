@@ -852,7 +852,8 @@ def eclipse_round(gems: Any, deadline: float) -> bool:
         return False
     level = gems.usable_level(ECLIPSE)
     if level is None or not gems._offered(ECLIPSE, gems.budget_left(), gems.usage_stats()):
-        gems.left_out[ECLIPSE] = "not usable: not affordable, or its attributes aren't met"
+        gems.left_out[ECLIPSE] = ("not usable: not affordable, its attributes aren't met, or no weapon for it (it needs a Martial "
+                                  "Weapon or empty hands)")
         return False
     before = build.score
     place = {"gems": [{"name": ECLIPSE, "level": level, "quality": GEM_QUALITY}], "label": "auto: Eclipse"}

@@ -5597,6 +5597,11 @@ MARK_TRIGGER_EVERY = {"Called Shots": 5.0}  # "applies a socketed Mark to an ene
 # Skills that apply a Mark socketed in them and have a weapon requirement PoB enforces by disabling them (MECH35: Pounce
 # needs a Talisman, WeaponRequirements; PoB then still applies the socketed Mark).
 MARK_CARRIERS = ("Pounce",)
+# (MISSING11 U167; an OVERCOUNT) Hand of Chayula needs a Quarterstaff (ActiveSkills WeaponRequirements 19, 27643583; poe2db
+# "Requires: Quarterstaves", 25 Dec 2026): the metas whose switched-off self leaves a socketed Mark unapplied. MARK_CARRIERS
+# alone also names whose own Mark (Predator's) is priced, so Hand of Chayula stays out of it.
+HAND_OF_CHAYULA = "Hand of Chayula"
+MARK_METAS = (*MARK_CARRIERS, HAND_OF_CHAYULA)
 # (MECHB65, COV58's triggered-side-skill rows: named so the audit's grep finds the reader) The game's trigger flags on
 # the supports these metas lend their socketed Mark: SupportWolfPouncePlayer's implicit triggered_by_cross_slash (Pounce)
 # and SupportHandOfChayulaPlayer's triggered_by_hand_of_chayula (game files 26650308 GrantedEffectStatSets; neither
@@ -5615,9 +5620,10 @@ class MarkUse:
 
 def mark_use(mark: Skill, skills: list[Skill], disabled: list[Skill] | None = None,
              rates: dict[str, float] | None = None) -> MarkUse:
-    """How often the Mark is applied, and by what. `disabled` are the skills PoB disables: a Mark gem in a Pounce PoB
-    disables (no Talisman) is never applied, though PoB still applies its effect and reads the Mark as cast by you."""
-    off = next((s for s in disabled or [] if s.group == mark.group and s.name != mark.name and s.name in MARK_CARRIERS),
+    """How often the Mark is applied, and by what. `disabled` are the skills PoB disables: a Mark gem in a Pounce or Hand of
+    Chayula PoB disables (no Talisman / no Quarterstaff) is never applied, though PoB still applies its effect and reads
+    the Mark as cast by you."""
+    off = next((s for s in disabled or [] if s.group == mark.group and s.name != mark.name and s.name in MARK_METAS),
                None)
     if off is not None:
         return MarkUse(math.inf, f"{off.name} can't be used (PoB disables it: wrong weapon), so the Mark is never applied",

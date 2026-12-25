@@ -156,3 +156,111 @@ def test_the_explosion_extracts_one_of_the_swarms_impales(monkeypatch):
     shade["LedgerImpaleChance"] = shade["LedgerImpaleChanceCrit"] = 100.0  # (a hit that can Impale Extracts none)
     shade["LedgerImpaleCount"] = 0.0
     assert worth(sprint_blast=(5000.0, 3.0)) == pytest.approx(0.5 * 90)
+
+
+# --- U167: no skill the held weapons can't use -------------------------------------------------------------------------------
+
+WEAPONS = {"Pounce": ["Talisman"], "Hand of Chayula": ["Staff"], "Freezing Mark": [], "Void Illusion": ["None", "Spear"]}
+
+
+def _gems(misfits, usable=True):
+    """A Gems on a stand-in build whose bridge says which skills no held weapon can use; counts the calls."""
+    from builder.search.gems import Gems
+
+    calls = []
+
+    def call(method, **kwargs):
+        calls.append(method)
+        assert method == "weaponMisfits"
+        return {"names": list(misfits)}
+
+    gems = Gems.__new__(Gems)
+    gems.build = SimpleNamespace(call=call)
+    gems.usage = SimpleNamespace(usable=lambda name, stats: usable)
+    gems.ctx = SimpleNamespace(gems={n: {"name": n, "support": False, "skillTypes": [], "weaponTypes": w} for n, w in WEAPONS.items()},
+                               gem_price=lambda name: (0.0, None), allowed_gem=lambda name: True)
+    gems.worn_bans = lambda: set()
+    return gems, calls
+
+
+def test_a_round_offers_no_skill_the_held_weapons_cannot_use():
+    gems, calls = _gems({"Pounce", "Hand of Chayula"})
+    usage = {}
+    assert [n for n in WEAPONS if gems._offered(n, 10.0, usage)] == ["Freezing Mark", "Void Illusion"]
+    assert calls == ["weaponMisfits"]  # (asked once a round, and never for a gem with no weapon list)
+    gems, calls = _gems({"Pounce"})
+    assert gems._offered("Hand of Chayula", 10.0, {}) and not gems._offered("Pounce", 10.0, {})
+
+
+def test_a_companion_uses_its_skill_whatever_you_hold():
+    gems, calls = _gems({"Pounce"})
+    assert gems._offered("Pounce", 10.0, {}, held=False) and calls == []
+
+
+def test_a_mark_in_a_switched_off_meta_is_never_applied():
+    mark = models.Skill("Freezing Mark", group=2, cast_time=0.5, cooldown=0.5)
+    for meta in ("Pounce", "Hand of Chayula"):
+        off = models.Skill(meta, group=2)
+        assert models.mark_use(mark, [mark], [off]).period == math.inf
+        assert models.mark_use(mark, [mark], [models.Skill(meta, group=3)]).period < math.inf  # (another group's)
+    # a Mark cast by you isn't touched by some other switched-off skill beside it
+    assert models.mark_use(mark, [mark], [models.Skill("Ice Strike", group=2)]).period < math.inf
+
+
+@pytest.fixture(scope="module")
+def real_search():
+    """An Ice Nova Stormweaver on real PoB."""
+    import faulthandler
+
+    from builder.data import GameData
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    from builder.pob.engine import PobEngine
+
+    faulthandler.disable()
+    payload = make_payload(BuildRequest(main_skill="Ice Nova", ascendancies=["Stormweaver"]))
+    skeleton = enumerate_skeletons(Context(payload), ["Ice Nova"])[0][0]
+    search = Search(PobEngine(), None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    return search
+
+
+def test_a_wand_is_no_empty_hand_on_real_pob(real_search):
+    """The game's Unarmed: "no equipped Martial or Caster Weapon"; poe2db Void Illusion "Requires: Any Martial Weapon, Unarmed"."""
+    build = real_search.build
+    for slot in ("Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap", "Gloves"):
+        build.call("equip", slot=slot, raw=None, fields=[])
+    lines = "Adds 113 to 338 Lightning Damage to Spells while Unarmed\n13% increased Area of Effect while Unarmed"
+
+    def look(one, swap=None):
+        """(what the Unarmed lines change, do the empty-hand skills fit, is Void Illusion used from the other set)."""
+        build.call("equip", slot="Weapon 1", raw=one, fields=[])
+        build.call("equip", slot="Weapon 1 Swap", raw=swap, fields=[])
+        got = []
+        for text in ("", lines):
+            build.call("setConfig", vars={"customMods": text}, fields=[])
+            got.append(build.call("stats", fields=["TotalDPS", "AreaOfEffectMod"]))
+        index = build.set_group(gems=[{"name": "Void Illusion", "level": 5, "quality": 0}], label="probe")["index"]
+        row = next(s for s in build.call("activeSkills")["skills"] if s["name"] == "Void Illusion" and s["group"] == index)
+        build.remove_group(index)
+        misfits = build.call("weaponMisfits")["names"]
+        return got[0] != got[1], "Void Illusion" not in misfits, (bool(row.get("swapSet")), bool(row.get("wrongWeapon"))), misfits
+
+    counted, fits, used, misfits = look(None)
+    assert counted and fits and used == (False, False) and {"Pounce", "Hand of Chayula", "Ice Strike"} <= set(misfits)
+    for base in ("Withered Wand", "Ashen Staff", "Stoic Sceptre"):
+        held = f"Rarity: RARE\nTest Weapon\n{base}\nImplicits: 0\n"
+        assert look(held)[:3] == (False, True, (True, False)), base  # (the empty other set uses it: the game swaps to it)
+    assert look(held, held)[:3] == (False, False, (False, True))
+    # Hollow Palm Technique's empty hands stand for a Quarterstaff
+    build.call("equip", slot="Weapon 1", raw=None, fields=[])
+    build.call("setConfig", vars={"customMods": "Hollow Palm Technique"}, fields=[])
+    now = set(build.call("weaponMisfits")["names"])
+    assert "Ice Strike" not in now and "Hand of Chayula" not in now and "Pounce" in now

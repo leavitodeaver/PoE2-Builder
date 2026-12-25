@@ -1,0 +1,20 @@
+# MISSING11 (25 Dec 2026): the last open rows of scratch/manager/MISSING_LIST.md. Models and rules of the engine bridge; no text
+# is matched here.
+- id: model-missing11-caster-weapon-not-unarmed
+  title: "A wand, staff or sceptre in hand is not Unarmed: no 'while Unarmed' lines, no skill kept for empty hands"
+  kind: model
+  model: engine
+  match: '^$'
+  stats: []
+  confidence: HIGH
+  notes: >-
+    MISSING11 (U170; an OVERCOUNT for every caster). The game: "You are considered Unarmed while you have no equipped Martial or
+    Caster Weapon", and caster weapons are Sceptres, Staves and Wands. PoB gives a holder of one the class's bare hands, so "Adds # to
+    # Lightning Damage to Spells while Unarmed" and "increased Area of Effect while Unarmed" counted with a wand in hand (Ice Nova with
+    113 to 338: 63.2 instead of 26.6), and Void Illusion, Shadow Illusion, Eclipse, Bloodstalker, Ancestral Cry, the Palms and the
+    Concoctions were used with it. Now neither counts; an empty other weapon set still is Unarmed, and PoB uses such a skill from there, as
+    the game swaps to it. Hollow Palm Technique's and Facebreaker's empty hands count as the weapon they stand for where the search asks
+    what a build can use.
+  sources: ["engine/bridge.lua (installCasterHands, weaponSets, weaponMisfits)", "KeywordPopups Unarmed, CasterWeapon, MartialWeapon, game 27643583", "poe2db keyword Unarmed (ledger/mechanics/keywords_poe2db.json) says the same", "poe2db Void Illusion: Requires: Any Martial Weapon, Unarmed", "probes POE2T38650 (after) and POE2T38651 (before)"]
+  test_in_game: "With a wand in hand and nothing on the other weapon set, use Void Illusion: does your character swap to the empty set?"
+  status: proposed
