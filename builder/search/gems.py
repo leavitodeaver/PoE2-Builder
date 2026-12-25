@@ -1463,7 +1463,7 @@ class Gems:
             # support until the next sweep (POE2T206, 216). Then no shortlist is kept, and the next round sweeps again
             spread = ranked[0][0][0] - ranked[-1][0][0] if ranked else 0.0
             # (MISSING11, U181: for a group whose own damage no what-if reads, this order says nothing: every candidate again next round)
-            blind = meta and missing6.own_damage(build, group) is not None
+            blind = meta and missing6.own_damage(build, group) is not None and not self.own_followed(group)
             self._set_shortlist(meta, granted, seen[:SHORTLIST] if spread > EPSILON and not blind else None)
             if not meta and spread > EPSILON:
                 self.swept_ranking = [n for n in seen if n not in names]
@@ -2500,6 +2500,8 @@ class Gems:
         counted = not pressed or any(float(v or 0) > 0 for v in pressed)
         if group.get("fullDPS") and counted and (roles_mod.DAMAGE in found or roles_mod.TRIGGER in found):
             return roles_mod.DAMAGE
+        if Gems.own_followed(self, group):  # (MISSING11, U182: a model adds its damage, and the what-ifs read it)
+            return roles_mod.DAMAGE
         if roles_mod.DEFENCE in found:
             return roles_mod.DEFENCE
         return roles_mod.BUFF
@@ -2545,6 +2547,12 @@ class Gems:
         pos = {c: n for n, c in enumerate(pre)}
         return sorted(options, key=lambda c: (c in adds, -round(value[c], 9), pos[c]))
 
+    def own_followed(self, group: dict) -> bool:
+        """(MISSING11, U182) Whether an added source follows this group's skills (traced.py), so a what-if on its gems reads that damage."""
+        from builder.search import traced
+
+        return group.get("index") in traced.groups(getattr(getattr(self, "assumptions", None), "mods", None))
+
     def own_rises(self, group: dict, cases: list[dict]) -> list[float] | None:
         """(MISSING11, U181) For a group whose damage a model counts outside Full DPS (missing6.own_damage), what each gem what-if of
         `cases` (all on this group) adds to that damage, as a share of the batch's middle one (most supports add nothing); None for any
@@ -2557,6 +2565,8 @@ class Gems:
         own = missing6.own_damage(self.build, group)
         if own is None or not cases:
             return None
+        if self.own_followed(group):  # (U182: the what-ifs themselves read that damage now, cooldowns and all)
+            return [score - self.build.score for score, _ in self.build.gem_deltas(cases)]
         call, index, ticked = self.build.call, group["index"], bool(group.get("fullDPS"))
 
         read: list[float] = []
