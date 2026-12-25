@@ -38,11 +38,12 @@ from builder.search.gear import OWNED, SEED_LABELS  # (SEARCHB3: the user's own 
 from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT, boss_recovery, goal_value, number, rank_key,
                                       shortfall, sustain)
 from builder.search import required_items  # (SEARCHD3)
+from builder.search import afford  # (ITEMS30)
 from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
-from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, central_hold, central_of, enumerate_skeletons, granted_candidates,
+from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, central_hold, central_of, dear_candidates, enumerate_skeletons, granted_candidates,
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
@@ -776,6 +777,7 @@ class Run:
         self.notes.append(f"Priced on: {league} (poe.ninja)" if league else "Priced on: no price data (uniques, gems and "
                           "currency unpriced)")
         self.notes += [f"Prices: {warning}." for warning in getattr(prices, "warnings", None) or []]
+        self.notes += afford.required_notes(self.ctx)  # (ITEMS30, D45: said before the search, not only in its Budget row)
         extra = getattr(self.request, "extra_passive_points", 0)  # (SEARCH38, R54-7; the manager's ruling 28 Nov: default 1)
         if extra:
             self.notes.append("+1 passive point from the Martyr of the First Edict (free once your league has a Martyr; "
@@ -1141,6 +1143,8 @@ class Run:
             self.notes.append(f"Not screened as the main skill: {len(held)} triggered skills an item or passive grants "
                               f"({', '.join(held[:6])}{', ...' if len(held) > 6 else ''}): nothing models what triggers "
                               "them yet, so their rate would be a guess; require one to keep it in the build.")
+        if dear := dear_candidates(self.ctx):  # (ITEMS30, D45: over the budget, or no price: never set up as if free)
+            self.notes.append(afford.screen_note(dear))
         # (SEARCHD8; THE USER 26 Nov, the adaptive-search rule) a time-capped screen screens only its first share: with
         # POE2_SCREEN_RELEVANCE on, setups are drawn by their relevance to the request and the damage the game's tables
         # give their skill (screen_order, screen_prior: game data, a floor share, no repeats); off, the seeded shuffle

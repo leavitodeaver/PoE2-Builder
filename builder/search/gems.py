@@ -1072,7 +1072,9 @@ class Gems:
         return blocked
 
     def budget_left(self) -> float:
-        return self.ctx.budget - self.build.spent()
+        """Divines left to spend, never below 0 (A67-590: with a required item dearer than the whole budget it was negative, and
+        no gem fitted, not even the ones that cost nothing)."""
+        return max(0.0, self.ctx.budget - self.build.spent())
 
     def donors(self, groups: list[dict], index: int) -> dict[str, dict]:
         """The limited supports (copies_allowed) other groups hold up to their limit that could move into group
@@ -1144,7 +1146,7 @@ class Gems:
 
     def affordable(self, name: str, freed: float, left: float) -> bool:
         priced = self.ctx.gem_price(name)
-        return priced is not None and (priced[0] or 0.0) <= left + freed
+        return priced is not None and (priced[0] or 0.0) <= max(0.0, left + freed)  # (A67-590: a free one always fits)
 
     def blockers(self, name: str, stats: dict | None) -> list[str]:
         return [] if self.usage is None else [str(b) for b in self.usage.blockers(name, stats)]

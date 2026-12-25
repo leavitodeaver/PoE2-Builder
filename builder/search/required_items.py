@@ -24,6 +24,7 @@ from dataclasses import replace
 from builder.data.rules import OFF_HAND_ITEMS, rules as game_rules
 from builder.request.constraints import OFFHAND_TYPES
 from builder.request.schema import Offhand, WeaponSwap
+from builder.search import afford  # (ITEMS30)
 
 RING_SLOTS = 2  # Ring 1 and Ring 2; a third from a "+1 Ring Slot" passive (checked: stat enable_ring_slot_3 in game 26650308 Stats; its users in Mods.json and PassiveSkills.json: Unfurled Finger (Ritualist) alone; PoB ModCache "+1 Ring Slot" -> AdditionalRingSlot)
 
@@ -476,6 +477,7 @@ def no_arrangement(ctx, skeletons: list, items: list) -> str:
                            and (o := ctx.unique_option(n)) is not None and o.type == option.type), None)
             why = ("is banned by the request" if unique in ctx.compiled.filters.forbidden_uniques
                    else f"can't be worn: the required {holder} takes its {option.type} slot" if holder
+                   else f"isn't picked: {dear}" if (dear := afford.too_dear(ctx, unique))  # (ITEMS30, A67-592)
                    else "isn't in the data")
             text += f"; {unique}, which carries the same line, {why}"
     if any(ring_problem(ctx, s.ascendancy) for s in skeletons):

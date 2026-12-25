@@ -67066,7 +67066,7 @@ def soul_mantle_count(texts: list[str], deaths: float, rate: float, others: floa
     the Soul Mantle line."""
     from builder.search import recovery
 
-    if not any(recovery.SOUL_MANTLE.match(t.strip()) for t in texts):
+    if not recovery.random_curses(texts):  # (ITEMS30: Dreamer's Benediction's too)
         return 0.0
     return SOUL_MANTLE_KINDS * _soul_mantle_up(texts, deaths, rate, others, every)[0]
 
@@ -67088,7 +67088,7 @@ def soul_mantle_removal(texts: list[str], deaths: float, rate: float, how: str, 
     extra = 100 * (kept - 1) - own  # (soul_mantle adds the lines: 1 + (own + extra) / 100 = kept)
     text = f"{abs(extra):.4f}% {'reduced' if extra < 0 else 'increased'} Duration of Curses on you"
     return [text], [{
-        "label": "Soul Mantle's curses removed from you*", "entry": SELF_CURSE_REMOVAL_ENTRY,
+        "label": f"{recovery.random_curses(texts) or 'Soul Mantle'}'s curses removed from you*", "entry": SELF_CURSE_REMOVAL_ENTRY,
         "value": f"each of the 5 on you {up:.0%} of the fight (without the removals {before:.0%})",
         "basis": (f"{rate:.3f} curses removed a second, shared over the curses on you ({1 + (k - 1) * up:.2f} of Soul "
                   f"Mantle's expected while one is, + {others:.2f} reflected)"

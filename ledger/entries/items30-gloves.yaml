@@ -1,0 +1,32 @@
+# ITEMS30 (24 Dec 2026): two costs of Way of the Stonefist gloves (Pledge of Absolution, Dreamer's Benediction) that PoB
+# doesn't read, counted by models the tool already had for the same costs elsewhere.
+
+- id: items30-model-attack-sacrifice-es
+  title: '"Sacrifice N% of maximum Energy Shield when you Attack" (Pledge of Absolution under Way of the Stonefist; recovery.attack_sacrifice_income)'
+  kind: pob_gap
+  model: recovery
+  match: '^Sacrifice \d+(?:\.\d+)?% of maximum Energy Shield when you Attack$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Game 27491293 and 27643583 HandWrapsUniqueAttacksSacrificeEnergyShield1 (attacks_sacrifice_%_of_maximum_energy_shield
+    10). The Energy Shield sacrificed a second, N% of the maximum x the Attacks you use a second (main skill at its share of
+    the fight, side skills at their press rates), comes off your Energy Shield recovery, as Eldritch Empowerment's does
+    (passives-cov43.yaml). Before: not counted, an OVERCOUNT. Not counted: the pool's lower average in the EHP floors.
+  sources: ["builder/search/recovery.py (ATTACK_SACRIFICE_ES)", "https://poe2db.tw/us/Fists_of_Stone"]
+  status: proposed
+
+- id: items30-model-skill-use-curse
+  title: '"A random Curse is inflicted on you when you use a Skill" (Dreamer''s Benediction under Way of the Stonefist; recovery.soul_mantle)'
+  kind: pob_gap
+  model: recovery
+  match: '^A random Curse is inflicted on you when you use a Skill(?:, ignoring Curse Limit)?$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Game 27491293 and 27643583 HandWrapsUniqueReducedLocalAttributeRequirements7 (randomly_curse_self_on_skill_use 1). Soul
+    Mantle's model (one random curse of five an event, stacking) at your skill uses a second in place of totem deaths:
+    Damage, action speed, Resistances and Armour go down, "increased Damage per Curse on you" counts the curses. The
+    curses' level isn't in the data: level 1, as Soul Mantle's (UNVERIFIED). Before: not counted, an OVERCOUNT.
+  sources: ["builder/search/recovery.py (SKILL_CURSE, soul_mantle)", "builder/search/assumptions.py (random_curse_landings)", "https://poe2db.tw/us/Fists_of_Stone"]
+  status: proposed

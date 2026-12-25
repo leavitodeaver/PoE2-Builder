@@ -825,9 +825,10 @@ def _curse_num(x) -> float:
 
 
 def self_curse_events(reflected: list, deaths: float, immune: bool,
-                      seconds: float = 6.0, kinds: int = 5) -> tuple[float, str]:
+                      seconds: float = 6.0, kinds: int = 5, item: str = "Soul Mantle") -> tuple[float, str]:
     """(new curses on you a second, how) from reflected CurseUse-like rows (name, share, duration) and Soul Mantle's
-    totem deaths a second (self_curse_events' note)."""
+    totem deaths a second (self_curse_events' note). (ITEMS30) `item`: recovery.random_curses' name for what brings them."""
+    source, events = item or "Soul Mantle", "totem deaths" if item in ("", "Soul Mantle") else "landings"
     import math
 
     if immune:
@@ -842,7 +843,7 @@ def self_curse_events(reflected: list, deaths: float, immune: bool,
     if deaths > 0:
         each = deaths * math.exp(-deaths * seconds / kinds)
         rate += each
-        parts.append(f"Soul Mantle: a random curse at each of {deaths:.3f} totem deaths a second, {each:.3f}/s new "
+        parts.append(f"{source}: a random curse at each of {deaths:.3f} {events} a second, {each:.3f}/s new "
                      f"(one of {kinds}, {seconds:g} s each: a curse already on you isn't new)")
     return rate, "; ".join(parts)
 

@@ -7301,6 +7301,266 @@ function bridge.wildwoodSlots()
 	return { active = found ~= nil, slots = found and slots or 0, bonuses = out }
 end
 
+-- (ITEMS30) Pale Sovereign's Demand (a 1.0 Diamond jewel, Limited to 1): "Grants <Lesser | Moderate | Greater> <X> Affinity".
+-- An Affinity's bonus i needs i Equipped Items with a modifier of its tag, each item counted once a tag (KeywordPopups
+-- AffinityModifier, game 27491293). The lists (builder/data/affinities_10.json) come from builder/search/affinity.py through
+-- PobEngine.sync_rules; under 0.5 there are none, and then nothing here runs. Before each PoB set-up (wrappedInitEnv) the
+-- items worn are counted, a what-if's own item among them, and the bonuses reached join the jewel's modifiers for that one
+-- call: before PoB's merge, so "+1 to Level of all Fire Skills" reaches the gems. Weapons count for their own weapon set.
+-- Counted per item: its implicit and explicit modifiers; not its runes, enchants or granted skills (UNVERIFIED: the lower
+-- reading). Flasks, Charms and Jewels aren't counted (PoB 0.27 the same).
+BRIDGE_R10.affinity = { lists = { } }
+BRIDGE_R10.AFFINITY_SLOTS = {
+	{ "Helmet" }, { "Body Armour" }, { "Gloves" }, { "Boots" }, { "Amulet" }, { "Ring 1" }, { "Ring 2" }, { "Ring 3" }, { "Belt" },
+	{ "Weapon 1", 1 }, { "Weapon 2", 1 }, { "Weapon 1 Swap", 2 }, { "Weapon 2 Swap", 2 },
+}
+-- lists: { ["lesser molten"] = { name =, tag =, lines = { { text =, gap = { stand-ins }, fix = { corrections } } } } }
+function BRIDGE_R10.setAffinities(lists)
+	BRIDGE_R10.affinity = { lists = lists or { }, names = setmetatable({ }, { __mode = "k" }), tags = setmetatable({ }, { __mode = "k" }) }
+end
+-- The affinities an item grants (nil: none), read once per item
+function BRIDGE_R10.affinityNames(item)
+	local aff = BRIDGE_R10.affinity
+	if type(item) ~= "table" or item.type ~= "Jewel" then
+		return nil
+	end
+	local found = aff.names[item]
+	if found == nil then
+		found = false
+		for _, modLine in ipairs(item.explicitModLines or { }) do
+			local name = type(modLine.line) == "string" and modLine.line:lower():match("^grants (.+) affinity$")
+			if name and aff.lists[name] and item:CheckModLineVariant(modLine) then
+				found = found or { }
+				found[#found + 1] = name
+			end
+		end
+		aff.names[item] = found
+	end
+	return found or nil
+end
+function BRIDGE_R10.affinityTemplate(line)
+	return (line:lower():gsub("[%+%-]?%(%-?[%d%.]+%-%-?[%d%.]+%)", "#"):gsub("[%+%-]?%d[%d%.]*", "#"))
+end
+-- line template -> the tags every modifier with that line has (a hybrid's other half never lends its tag), from PoB's own
+-- modifier rows: the craftable ones first, then the uniques', the desecrated and the corrupted ones
+function BRIDGE_R10.affinityTagMap()
+	local aff = BRIDGE_R10.affinity
+	if aff.map then
+		return aff.map
+	end
+	aff.map = { }
+	for _, kind in ipairs({ "Item", "Exclusive", "Desecrated", "Corruption" }) do
+		local found = { }
+		for _, mod in pairs(data.itemMods[kind] or { }) do
+			if type(mod) == "table" and mod.modTags and mod.modTags[1] then
+				local tags = { }
+				for _, tag in ipairs(mod.modTags) do
+					tags[tag] = true
+				end
+				for _, line in ipairs(mod) do
+					local key = BRIDGE_R10.affinityTemplate(line)
+					if not found[key] then
+						found[key] = copyTable(tags)
+					else
+						for tag in pairs(found[key]) do
+							if not tags[tag] then
+								found[key][tag] = nil
+							end
+						end
+					end
+				end
+			end
+		end
+		for key, tags in pairs(found) do
+			aff.map[key] = aff.map[key] or tags
+		end
+	end
+	return aff.map
+end
+-- The tags of an item's implicit and explicit modifiers, as a set
+function BRIDGE_R10.affinityItemTags(item)
+	local aff = BRIDGE_R10.affinity
+	local tags = aff.tags[item]
+	if tags then
+		return tags
+	end
+	tags = { }
+	local map = BRIDGE_R10.affinityTagMap()
+	for _, kind in ipairs({ "implicitModLines", "explicitModLines" }) do
+		for _, modLine in ipairs(item[kind] or { }) do
+			if type(modLine.line) == "string" and not modLine.disabled and item:CheckModLineVariant(modLine) then
+				for _, tag in ipairs(modLine.modTags or { }) do
+					tags[tag] = true
+				end
+				for tag in pairs(map[BRIDGE_R10.affinityTemplate(modLine.line)] or { }) do
+					tags[tag] = true
+				end
+			end
+		end
+	end
+	if item.implicitModLines and item.implicitModLines[1] then
+		for _, types in ipairs(item.base and item.base.implicitModTypes or { }) do
+			for _, tag in ipairs(types) do
+				tags[tag] = true
+			end
+		end
+	end
+	aff.tags[item] = tags
+	return tags
+end
+-- (the jewel, its affinities, { [1] = tag -> items worn with weapon set 1, [2] = with set 2 }, each item's tags) of the build
+-- under a what-if's override; nil without the jewel
+function BRIDGE_R10.affinityState(override)
+	local aff, tab = BRIDGE_R10.affinity, build and build.itemsTab
+	if not next(aff.lists) or not tab or not build.spec then
+		return nil
+	end
+	local repSlot = override and type(override.repSlotName) == "string" and override.repSlotName or nil
+	local jewel, names
+	for socketId, itemId in pairs(build.spec.jewels or { }) do
+		if repSlot ~= "Jewel " .. socketId and itemId and itemId ~= 0 then
+			local socket = build.spec.nodes[socketId]
+			names = socket and socket.alloc and BRIDGE_R10.affinityNames(tab.items[itemId])
+			if names then
+				jewel = tab.items[itemId]
+				break
+			end
+		end
+	end
+	if not jewel and repSlot and repSlot:match("^Jewel %d+$") then
+		names = BRIDGE_R10.affinityNames(override.repItem)
+		jewel = names and override.repItem
+	end
+	if not jewel then
+		return nil
+	end
+	local function held(name)
+		if repSlot == name then
+			return override.repItem
+		end
+		local slot = tab.slots[name]
+		local id = slot and slot.selItemId
+		return id and id ~= 0 and tab.items[id] or nil
+	end
+	local counts, worn = { { }, { } }, { }
+	for _, entry in ipairs(BRIDGE_R10.AFFINITY_SLOTS) do
+		local item = held(entry[1])
+		-- (a what-if's two-hander takes the off hand off, all but a Bow's Quiver: PoB's own rule, CalcSetup 1229-1238. The
+		-- passives that let one stay read lower in the what-if only; the committed build counts what is worn)
+		local main = repSlot and entry[1]:match("^Weapon 2") and repSlot == entry[1]:gsub("^Weapon 2", "Weapon 1") and override.repItem
+		local info = main and main.base and data.weaponTypeInfo[main.base.type]
+		if item and main and not (info and info.oneHand) and not (main.base.type == "Bow" and item.type == "Quiver") then
+			item = nil
+		end
+		if item then
+			local tags = BRIDGE_R10.affinityItemTags(item)
+			worn[#worn + 1] = { slot = entry[1], tags = tags }
+			for set = 1, 2 do
+				if not entry[2] or entry[2] == set then
+					for tag in pairs(tags) do
+						counts[set][tag] = (counts[set][tag] or 0) + 1
+					end
+				end
+			end
+		end
+	end
+	return jewel, names, counts, worn
+end
+-- A bonus line's modifiers: PoB's own parse, a ledger correction in place of a wrong one, or the ledger's stand-ins for a line
+-- PoB can't read whole; `how` = "pob", "ledger" or false (nothing PoB applies: a text model may read it)
+function BRIDGE_R10.affinityParse(entry)
+	if entry.how == nil then
+		local function whole(text)
+			local list, extra = modLib.parseMod(text)
+			return list and #list > 0 and not extra and list or nil
+		end
+		entry.how, entry.mods = false, { }
+		local list = whole(entry.text)
+		local others = list and entry.fix or not list and entry.gap or nil
+		if others and #others > 0 then
+			for _, text in ipairs(others) do
+				for _, mod in ipairs(whole(text) or { }) do
+					entry.mods[#entry.mods + 1] = mod
+					entry.how = "ledger"
+				end
+			end
+		elseif list then
+			entry.how, entry.mods = "pob", list
+		end
+	end
+	return entry.mods, entry.how
+end
+-- Called by wrappedInitEnv before PoB's set-up: the jewel's modifier list with its reached bonuses, for this one call.
+-- Returns the undo (or nil)
+function BRIDGE_R10.affinityJewel(override)
+	local jewel, names, counts = BRIDGE_R10.affinityState(override)
+	if not jewel or rawget(jewel, "GetActiveModListForSlotNum") then
+		return nil
+	end
+	local added = { }
+	for _, name in ipairs(names) do
+		local list = BRIDGE_R10.affinity.lists[name]
+		local one, two = counts[1][list.tag] or 0, counts[2][list.tag] or 0
+		for i, entry in ipairs(list.lines) do
+			if one >= i or two >= i then
+				for _, mod in ipairs((BRIDGE_R10.affinityParse(entry))) do
+					local copy = copyTable(mod)
+					if one < i or two < i then
+						copy[#copy + 1] = { type = "Condition", var = "WeaponSet" .. (one >= i and 1 or 2) }
+					end
+					copy[#copy + 1] = { type = "BridgeAffinity", unscalable = true }  -- (no "increased effect of socketed Jewels" on it)
+					modLib.setSource(copy, jewel.modSource or "Item:Affinity")
+					added[#added + 1] = copy
+				end
+			end
+		end
+	end
+	if #added == 0 then
+		return nil
+	end
+	local read = jewel.GetActiveModListForSlotNum
+	jewel.GetActiveModListForSlotNum = function(self, ...)
+		local list = new("ModList"):ModList()
+		list:AddList(read(self, ...) or { })
+		for _, mod in ipairs(added) do
+			list:AddMod(mod)
+		end
+		return list
+	end
+	return function()
+		jewel.GetActiveModListForSlotNum = nil
+	end
+end
+-- For builder/search/affinity.py and sourceLines: the committed build's affinities, each bonus with whether it is reached
+-- (set: the one weapon set it is reached in, nil both) and how it is counted
+function bridge.affinities()
+	local jewel, names, counts, worn = BRIDGE_R10.affinityState(nil)
+	if not jewel then
+		return { active = false }
+	end
+	local out = { active = true, affinities = { }, worn = { } }
+	for _, name in ipairs(names) do
+		local list = BRIDGE_R10.affinity.lists[name]
+		local one, two = counts[1][list.tag] or 0, counts[2][list.tag] or 0
+		local row = { name = list.name, tag = list.tag, items = { one, two }, lines = { } }
+		for i, entry in ipairs(list.lines) do
+			local _, how = BRIDGE_R10.affinityParse(entry)
+			row.lines[i] = { text = entry.text, on = one >= i or two >= i, how = how,
+				set = (one >= i) ~= (two >= i) and (one >= i and 1 or 2) or nil }
+		end
+		out.affinities[#out.affinities + 1] = row
+	end
+	for _, w in ipairs(worn) do
+		local tags = { }
+		for tag in pairs(w.tags) do
+			tags[#tags + 1] = tag
+		end
+		table.sort(tags)
+		out.worn[#out.worn + 1] = { slot = w.slot, tags = tags }
+	end
+	return out
+end
+
 -- (MECHR60, FRESH_AUDIT C7; an OVERCOUNT) Umbral Well's Umbral Souls (Abyssal Lich): 1.0 changed what all eight Skeletal
 -- gems give (1.0.0 lines 773-781; KeywordPopups LichSkeletalBuff, game 27491293; the two agree). PoB hard-codes 0.5's
 -- KINDS (CalcPerform 1360-1393) and reads each SIZE from the gem's skeletal_graft_buff_effect_magnitude, which the 1.0
@@ -10604,6 +10864,8 @@ installRadiusModel = function()
 		end
 		-- (FIXUP8) a Wand beside a Bow under Arcane Archery: its mods at x0.5 for this call (bridge.arcaneArcheryWand)
 		local wandUndo = build and buildArg == build and bridge.arcaneArcheryWand(override) or nil
+		-- (ITEMS30) Pale Sovereign's Demand's reached Affinity bonuses, for this call (BRIDGE_R10.affinityJewel)
+		local affinityUndo = build and buildArg == build and BRIDGE_R10.affinityJewel(override) or nil
 		-- Put PoB's own node sets back whatever happens, and pass every result through
 		local function restore(ok, ...)
 			for i = #swapped, 1, -1 do
@@ -10614,6 +10876,9 @@ installRadiusModel = function()
 			end
 			if wandUndo then
 				wandUndo()
+			end
+			if affinityUndo then
+				affinityUndo()
 			end
 			if not ok then
 				error((...), 0)
@@ -16461,6 +16726,14 @@ function bridge.sourceLines()
 	for _, found in ipairs(BRIDGE_R10.wildwoodFound(env) or { }) do
 		for _, text in ipairs(found.lines) do
 			add("wildwood:" .. found.key, text)
+		end
+	end
+	-- (ITEMS30) Pale Sovereign's Demand: the Affinity bonuses the worn items reach, as the build's own (bridge.affinities)
+	for _, affinity in ipairs(bridge.affinities().affinities or { }) do
+		for _, line in ipairs(affinity.lines) do
+			if line.on then
+				add("affinity:" .. affinity.name, line.text)
+			end
 		end
 	end
 	return { lines = lines, shares = shares, overrides = overrideOrder }
