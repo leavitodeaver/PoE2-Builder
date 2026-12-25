@@ -476,8 +476,10 @@ def test_innervate_1_0_counts_the_main_skills_electrocutes(monkeypatch):
 
 def test_each_unlisted_support_carries_its_evidence_and_no_uncut_gem_cuts_into_it():
     assert {"Dazzle", "Desperation", "Excoriate", "Rime", "Leverage"} <= set(UNLISTED_10) and not set(UNLISTED_10) & set(GONE_GEMS_10)
-    assert len(UNLISTED_10) == 28 and "Tumult" not in UNLISTED_10  # (not asked about: on offer)
-    assert all(why.startswith(NOBODY_OFFERS) and "0 listings" in why and "Dec 2026" in why for why in UNLISTED_10.values())
+    assert len(UNLISTED_10) == 37 and {"Tumult", "Hoarfrost", "Overabundance III", "Soulbreaker"} <= set(UNLISTED_10)
+    assert all(why.startswith(NOBODY_OFFERS) and "Dec 2026" in why for why in UNLISTED_10.values())
+    assert sum("0 listings" in why for why in UNLISTED_10.values()) == 29  # (the other eight: the trade site doesn't list the type)
+    assert sum("not in the trade site's item list" in why for why in UNLISTED_10.values()) == 8
     folder = ROOT / "data/game-27643583/tables"
     if not (folder / "SkillGems.json").exists():
         pytest.skip("needs the 1.0.1 game export")
@@ -495,7 +497,7 @@ def test_an_unlisted_support_is_never_offered_and_still_read_in_an_import(monkey
     for name in UNLISTED_10:
         assert name not in ctx.gems and not ctx.allowed_gem(name) and ctx.gem_price(name) is None
         assert name in ctx.any_gems or name in legacy
-    assert len(set(UNLISTED_10) - legacy) == 21
+    assert len(set(UNLISTED_10) - legacy) == 29
     assert {"Rapid Attacks I", "Magnified Area II"} <= set(ctx.gems)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert not set(UNLISTED_10) & set(gone_gems())

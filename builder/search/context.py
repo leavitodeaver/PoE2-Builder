@@ -230,23 +230,33 @@ DELETED_GEMS_10 = frozenset(name for name, why in GONE_GEMS_10.items() if why.st
 # (MISSING10, MISSING_LIST U163 / U130; the manager's decision, 25 Dec 2026; an OVERCOUNT: the search built on gems nobody can get)
 # Supports the 1.0 files hold that no uncut gem cuts into (27643583: SkillGems.CraftingTypes [], not lineage, no recipe in
 # live.json's sources; "live (inferred)" there from their weight alone, as Ballistics above) AND that nobody lists in the league.
-# Not "gone": an unknown source may exist (UNVERIFIED), so one that THE USER's request names, owns or imports works as before, and
-# the result says nobody offers it (afford.unlisted_notes, the shopping list). Those with listings, and those not asked about yet,
-# stay on offer. RECHECK when listings appear. The counts: the manager's trade batches, Conquerors of Wraeclast, any status, by name
-# (scratch/manager/research/supports_listed_25dec.json). The second batch had no ordinary support in it; its search is the first's,
-# which found thousands of two. Not asked, so on offer (UNVERIFIED): Tumult, and eight names the trade site's item list lacks, as the
-# manager read it: Prolonged Duration III, Frozen Vortex, Overabundance III, Soulbreaker, Aftershock III, Adhesive Grenades III,
-# Hoarfrost, Undermine. Seven of the 25 were never offered: Path of Building marks them legacy (Bloodlust, Infernal Legion III, Shock
-# Conduction II, Murderous Intent, Lasting Ground, Commandment, Overextend); listed for the words a build that holds one gets.
+# Not "gone": an unknown source may exist (UNVERIFIED), so one that THE USER's request requires, pins or imports still goes in, and
+# the result says nobody offers it (afford.unlisted_notes, the shopping list). One that is only ticked as owned isn't tried by the
+# search (AUDIT112, 25 Dec; the form can't send that alone). Those with listings stay on offer. RECHECK when listings appear.
+# The counts: the manager's trade batches, Conquerors of Wraeclast, any status, by name (scratch/manager/research/
+# supports_listed_25dec.json and supports_ctrl_25dec.json). The second batch (08:05) had no ordinary support in it, so the third
+# (09:17, the same search) asked three beside them: Rapid Attacks I 8,603, Magnified Area II 7,041, Concentrated Area 4,764, and
+# again Bloodlust, Unbreakable, Ricochet III, Rally, First Blood: 0 each. It also asked Tumult: 0. The trade site's item list (3,566
+# types, 25 Dec 09:17) holds all 29 of those, and lacks eight that the 1.0.1 game files spell exactly so (checked: BaseItemTypes and
+# SkillGems of 27643583, CraftingTypes [] and no other source in live.json for each): _NOT_SOLD_AT_ALL below. Seven of the 28 were
+# never offered: Path of Building marks them legacy (Bloodlust, Infernal Legion III, Shock Conduction II, Murderous Intent, Lasting
+# Ground, Commandment, Overextend), and of the later nine Undermine; listed for the words a build that holds one gets.
 NOBODY_OFFERS = "nobody offers it in the league"
 _UNLISTED = NOBODY_OFFERS + (" (0 listings in Conquerors of Wraeclast on {}, any status; {} found Rapid Attacks I 8,523 and Magnified "
                              "Area II 6,938), and no uncut gem cuts into it (the 1.0.1 game files)")
+_NOT_ON_THE_SITE = NOBODY_OFFERS + (" (not in the trade site's item list, 25 Dec 2026 09:17), and no uncut gem cuts into it (the 1.0.1 "
+                                    "game files)")
+_NOT_SOLD_AT_ALL = ("Prolonged Duration III", "Frozen Vortex", "Overabundance III", "Soulbreaker", "Aftershock III", "Adhesive Grenades III",
+                    "Hoarfrost", "Undermine")
 UNLISTED_10: dict[str, str] = {
     **{name: _UNLISTED.format("25 Dec 2026 07:00", "the same batch") for name in ("Dazzle", "Desperation", "Excoriate")},
     **{name: _UNLISTED.format("25 Dec 2026 08:05 to 08:15", "the same search at 07:00") for name in (
         "Bloodlust", "Infernal Legion III", "Unbreakable", "Shock Conduction II", "Devastate", "Energy Barrier", "Premeditation",
         "Murderous Intent", "Hinder", "Dazing Cry", "Font of Rage", "Lasting Ground", "Ricochet III", "Leverage", "Potential", "Commandment",
         "Flow", "Tremors", "Rally", "Overextend", "Rime", "First Blood", "Volatile Power", "See Red", "Outmaneuver")},
+    "Tumult": (NOBODY_OFFERS + " (0 listings in Conquerors of Wraeclast on 25 Dec 2026 09:17, any status; the same batch found Rapid "
+               "Attacks I 8,603 and Magnified Area II 7,041), and no uncut gem cuts into it (the 1.0.1 game files)"),
+    **{name: _NOT_ON_THE_SITE for name in _NOT_SOLD_AT_ALL},
 }
 
 
