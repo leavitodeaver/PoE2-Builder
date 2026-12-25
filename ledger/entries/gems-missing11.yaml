@@ -82,3 +82,55 @@
     old one went on counting. Now the bridge empties the block that holds its own earlier text; a pasted build's own custom lines stay.
   sources: ["engine/bridge.lua (replaceCustomText)", "PoB ConfigTab.lua Load (legacyText) and BuildModList (hasBlockText)", "probes POE2T38666 (before) and POE2T38667 (after)"]
   status: proposed
+- id: model-missing11-fork-chance
+  title: "A chance to Fork, one more Projectile when Forking, and Loreweave's spell Forks and Chains, on a map's packs"
+  kind: model
+  model: fork_on_packs
+  match: '^$'
+  stats: []
+  confidence: MEDIUM
+  notes: >-
+    MISSING11 (U173; an UNDERCOUNT on maps). The clear score knew whole Forks only; PoB parses none of "Projectiles have N% chance to
+    Fork", "... if you've dealt a Melee Hit in the past eight seconds", "Projectiles have N% chance for an additional Projectile when
+    Forking" (also per Tribute), "Projectiles from Spells Fork" and "Projectiles from Spells Chain +N times". Now each counts at the clear
+    score's own worth of a Fork (LOW: one more monster; one more Projectile half of that). A chance adds nothing to a projectile that Forks
+    anyway. The Melee Hit is read from the build's own melee skills. A lone boss takes none of it, as before.
+  sources: ["builder/search/missing11.py (fork_on_packs)", "KeywordPopups Fork, game 27643583", "every Stats id with fork in it and its carriers, 27643583"]
+  status: proposed
+- id: model-missing11-other-targets
+  title: "Lightning Arrow's beams, Lightning Spear's bolts and Exsanguinate's three tendrils on a map's packs"
+  kind: model
+  model: other_targets
+  match: '^$'
+  stats: ["lightning_arrow_maximum_number_of_extra_targets", "blood_tendrils_beam_count"]
+  skill: [Lightning Arrow, Lightning Spear, Exsanguinate]
+  confidence: MEDIUM
+  notes: >-
+    MISSING11 (U175; an UNDERCOUNT for a mapping build). The clear score reads one stat set's projectiles and Chains, so a use of these
+    skills reached one monster (or that part's own Chains) and what it does to the others was left out. Now: Lightning Arrow's 2 to 4
+    beams (by gem level) within 3.2 m of each monster its arrow strikes, each Chaining twice; Lightning Spear's 5 bolts (+ your
+    projectiles) within 5 m, from each copy of the spear; Exsanguinate's 3 tendrils (+ quality), each Chaining twice. Never more than the
+    other 7 monsters of the clear score's pack, each at its own part's damage; a hit after a Chain at what model-missing11-later-hits
+    gives it. On a lone boss they count 0, as before. Not counted: your Area of Effect on the two radii (an UNDERCOUNT).
+  sources: ["builder/search/missing11.py (other_targets, burst_others)", "GrantedEffectStatSets LightningArrowPlayer, LightningSpearPlayer, ExsanguinatePlayer, game 27643583", "poe2db Lightning Arrow, Lightning Spear, Exsanguinate (read 25 Dec 2026)"]
+  test_in_game: "Fire one Lightning Arrow at a pack of 8: how many of the others does it hit?"
+  status: proposed
+- id: model-missing11-later-hits
+  title: "A projectile's later hits in a map's pack: after a Chain, a Pierce or a Fork they aren't its first hit's damage"
+  kind: model
+  model: later_hits
+  match: '^$'
+  stats: ["support_chain_hit_damage_+%_final_after_chaining", "support_fork_forked_projectile_damage_+%_final", "support_pierce_projectile_damage_+%_final_if_pierced_enemy", "support_pierce_damage_+%_final_per_pierced_target", "active_skill_projectile_damage_+%_final_if_pierced_enemy", "active_skill_damage_+%_final_per_time_chained", "active_skill_projectile_damage_+%_final_for_each_remaining_chain"]
+  skill: [Chain I, Chain II, Chain III, Fork, Pierce I, Pierce III, Frostbolt, High Velocity Rounds, Arc, Shockchain Arrow, Exsanguinate]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING11 (U177; an OVERCOUNT with a Chain, Fork or Pierce support on maps, an UNDERCOUNT with Drillneck). The clear score counted each
+    monster a projectile reaches after its first at the first hit's damage. Now a Chain I / II / III hit after a Chain counts 30 / 50 / 40%
+    less, a forked one 30% less, one after a Pierce 20% less (Pierce I) or 20% less for each target Pierced (Pierce III), Arc's and Shockchain
+    Arrow's quality runs down with each Chain, and Frostbolt's, High Velocity Rounds' and Exsanguinate's own bonuses, and Drillneck's
+    increased Damage and Critical Hit chance for each Pierce, count. "25% chance for Projectiles to Pierce Enemies within 3m" counts where
+    the build fights that near. A lone boss takes the first hit, so no boss number moves. LOW: an increased line is set against the
+    increases of the damage type the build has most of.
+  sources: ["builder/search/missing11.py (Later, later_hits)", "GrantedEffectStatSets of those skills and supports, game 27643583", "1.0.0 patch notes line 1206 (Chain)", "poe2db Drillneck, Frostbolt, Exsanguinate"]
+  test_in_game: "Hit three monsters in a row with Drillneck: does the third take more than the first?"
+  status: proposed

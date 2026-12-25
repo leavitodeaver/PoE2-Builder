@@ -1380,9 +1380,10 @@ def clear_estimate(stats: dict, damage: float) -> dict:
     bleed_chains = 0.0 if prefix else max(number(stats.get("LedgerBleedChains")), 0.0)
     # (PARSE18 row 2: the main's conditional chains, Cobra Lash from Stealth / Shockchain Arrow on a Shocked target,
     # models.COND_CHAIN_FIELD; a player main only)
-    bleed_chains += 0.0 if prefix else max(number(stats.get("LedgerCondChains")), 0.0)
-    per_projectile = (1.0 + part("ChainMax") + bleed_chains + PIERCE_VALUE * min(part("PierceCount"), PACK_SIZE)
-                      + FORK_VALUE * part("ForkCountMax"))
+    # (MISSING11 U175: below 0 where the scored part's own projectiles and chains reach more than a use does; a use reaches one)
+    bleed_chains += 0.0 if prefix else number(stats.get("LedgerCondChains"))
+    per_projectile = max(1.0 + part("ChainMax") + bleed_chains + PIERCE_VALUE * min(part("PierceCount"), PACK_SIZE)
+                         + FORK_VALUE * part("ForkCountMax"), 1.0 / max(part("ProjectileCount"), 1.0))
     area = 1.0 + (PACK_SIZE - 1) * (part("AreaOfEffectRadius") / PACK_RADIUS) ** 2
     reach = max(part("ProjectileCount"), 1.0) * per_projectile * area
     # Reaching more enemies than the pack holds is worth less and less: 1 at a reach of 1, rising

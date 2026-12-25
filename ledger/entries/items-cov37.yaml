@@ -305,7 +305,7 @@
     they collide with an enemy and do not Split from it or Pierce it" (build 26650308); poe2wiki Projectile behaviour,
     "only one Projectile in the group can hit each target unless otherwise specified"; a developer answer that forked
     projectiles can't hit a target a sibling already hit; RESEARCH9 #18y; PoB counts no hits from Fork either, CalcOffence
-    1479-1484 sets ForkCountMax only. MEDIUM, as those entries: in-game test #53.) Its value against packs isn't scored.
+    1479-1484 sets ForkCountMax only. MEDIUM, as those entries: in-game test #53.) On a map's packs it counts since MISSING11: model-missing11-fork-chance.
   sources: ["https://www.poe2wiki.net/wiki/Forking", ledger/entries/models-read-mechb31.yaml (model-fork-on-melee-hit-lone-boss)]
   test_in_game: "Fire a projectile at a lone boss with this on: no second hit on the boss from the forks."
   status: proposed

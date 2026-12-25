@@ -6,7 +6,8 @@ Every section says what it reads and what it leaves out. Rates come from the bui
 from __future__ import annotations
 
 import math
-from typing import Any
+import re
+from typing import Any, Iterable
 
 from builder.search import live_stats
 
@@ -176,3 +177,323 @@ def killstreak_on_maps(build: Any, main: Any, stats: dict) -> tuple[list[dict], 
         f"{how}. Each milestone counts for what you kill after it: {'; '.join([*said, *more])}. {near_how}"
         + ("" if near else ": no Haunted and no Intimidate from it")
         + ". Culling Strike against Uniques (1,000) comes at the area's end: 0. Without it: 0 of all this")}]
+
+
+# --- U173: a chance to Fork, and one more Projectile when Forking, on a map (UNDERCOUNTS) -------------------------------------------
+# The clear score gives a projectile that Forks one more monster (objective.FORK_VALUE) from PoB's ForkCountMax, which is 0 or 1 for
+# whole Forks only. PoB parses none of these, and our ledger called them "no effect" because a lone boss is never hit by a Fork (kept
+# so): "Projectiles have N% chance to Fork" (hand wraps, a Stag Idol), "... if you've dealt a Melee Hit in the past eight seconds"
+# (Adaptable Assault, hand wraps, Atziri's Contempt), "Projectiles have N% chance for an additional Projectile when Forking" (tree,
+# jewels, quivers, Runeforged Shortbow, Quill Rain, Grip of Kulemak, a Stag Idol; Boneshedder per Tribute) and "Projectiles from Spells
+# Fork" / "... Chain +N times" (a Loreweave roll). (checked: every Stats id of 27643583 holding "fork" and what carries it in Mods,
+# PassiveSkills and the stat sets; the other Fork stats there are whole Forks, which PoB reads or missing6 counts (Freezefork,
+# Gambleshot, Fork itself), a ring slot's, and lines for what a forked projectile does. Second source: the lines' own texts in the 1.0
+# tree, base and unique data the tool offers.)
+# COUNTED: KeywordPopups Fork: a projectile splits in two the first time it hits an enemy it doesn't Split from or Pierce, so a chance
+# adds nothing where the projectile Forks anyway, and chances add up to 100%. Two forked projectiles are worth FORK_VALUE; one more is
+# worth half of that. The Melee Hit: the share the "Melee hit recently" box counts (Conditions, build.melee_hit_share).
+# LEFT OUT: Minions' projectiles ("Projectiles have" is yours: MEDIUM), and a projectile that Pierces first (as the clear score's own
+# Fork). LOW-MEDIUM: the clear score's worth of a Fork is a guess, the same for a whole one.
+FORK_ENTRY = "model-missing11-fork-chance"
+MELEE_HIT_SHARE = "melee_hit_share"  # build attribute: (share of the time you have dealt a Melee Hit lately, how), from Conditions
+_NUMBER, _PER_TRIBUTE = r"(?P<n>\d+(?:\.\d+)?)", r"(?: per (?P<per>\d+) Tribute)?$"
+_PAST_8 = r" if you[' ]?ve dealt a Melee Hit in the past eight seconds$"
+FORK_LINES = (
+    ("chance", re.compile(rf"^Projectiles have {_NUMBER}% chance to Fork{_PER_TRIBUTE}", re.I)),
+    ("melee", re.compile(rf"^Projectiles have {_NUMBER}% chance to Fork{_PAST_8}", re.I)),
+    ("melee_all", re.compile(rf"^Projectiles Fork{_PAST_8}", re.I)),
+    ("more", re.compile(rf"^Projectiles have {_NUMBER}% chance for an additional Projectile when Forking{_PER_TRIBUTE}", re.I)),
+    ("spell_fork", re.compile(r"^Projectiles from Spells Fork$", re.I)),
+    ("spell_chain", re.compile(rf"^Projectiles from Spells Chain \+?{_NUMBER} times?$", re.I)),
+)
+
+
+def fork_lines(texts: Iterable[str], tribute: float = 0.0) -> dict[str, float]:
+    """{FORK_LINES' kind: its number summed over the build's lines (1 for a line without one)}."""
+    out: dict[str, float] = {}
+    for raw in texts or ():
+        for kind, pattern in FORK_LINES:
+            if m := pattern.match(str(raw).strip()):
+                found = m.groupdict()
+                steps = math.floor(max(tribute, 0.0) / float(found["per"])) if found.get("per") else 1
+                out[kind] = out.get(kind, 0.0) + float(found.get("n") or 1) * steps
+                break
+    return out
+
+
+def forks(whole: float, chance: float, more: float) -> float:
+    """What a projectile's Forks are worth in whole ones: `whole` Forks it has anyway, else `chance` % to Fork; each Fork with `more` %
+    for one more projectile, half a Fork's two."""
+    return (whole if whole >= 1 else min(max(chance, 0.0) / 100, 1.0)) * (1 + max(more, 0.0) / 100 / 2)
+
+
+def fork_on_packs(build: Any, main: Any, texts: Iterable[str], forbidden=frozenset()) -> tuple[float, list[dict]]:
+    """(chains a projectile to add to build.cond_chains, notes) of the lines above on a map's packs."""
+    from builder.search import missing6, objective
+    from builder.search.models import number
+
+    texts = list(texts or ())
+    if main is None or FORK_ENTRY in forbidden or not missing6.clears(build) or not fork_lines(texts):
+        return 0.0, []
+    seen = build.call("stats", fields=["ForkCountMax", "ForkCountString", "ChainMaxString", "Tribute", "TotalDPS", "Minion.TotalDPS"])
+    note = {"label": f"{main.name}: Forks in a pack*", "entry": FORK_ENTRY}
+    if number(seen.get("Minion.TotalDPS")) > number(seen.get("TotalDPS")):
+        return 0.0, [{**note, "value": "0", "confidence": "MEDIUM", "basis": "these lines are for your projectiles, not your Minions'"}]
+    flight = str(seen.get("ForkCountString") if seen.get("ForkCountString") is not None else "")
+    if not flight or flight.lower().startswith("cannot"):
+        return 0.0, [{**note, "value": "0", "confidence": "MEDIUM", "basis": f"{main.name} " + (
+            "has projectiles that can't Fork" if flight else "fires no projectile")}]
+    lines = fork_lines(texts, number(seen.get("Tribute")))
+    spell, own = bool(getattr(main, "spell", False)), number(seen.get("ForkCountMax"))
+    share, how = getattr(build, MELEE_HIT_SHARE, None) or (0.0, "")
+    whole = max(own, 1.0 if spell and lines.get("spell_fork") else 0.0)
+    chance, more = lines.get("chance", 0.0), lines.get("more", 0.0)
+    melee = lines.get("melee", 0.0) + 100 * lines.get("melee_all", 0.0)
+    chains = lines.get("spell_chain", 0.0) if spell and not str(seen.get("ChainMaxString") or "").lower().startswith("cannot") else 0.0
+    extra, without = (objective.FORK_VALUE * (forks(whole, chance + melee * part, more) - own) + chains for part in (share, 0.0))
+    not_spell = "" if spell else f" ({main.name} isn't a Spell: 0)"
+    words = [text for text, on in (
+        (f"{chance:g}% chance to Fork", chance),
+        (f"{melee:g}% while you have dealt a Melee Hit in the past 8 s, {share:.0%} of the time ({how or 'no Melee Hit of yours'})", melee),
+        (f"{more:g}% chance for one more Projectile when Forking", more),
+        (f"Projectiles from Spells Fork{not_spell}", lines.get("spell_fork")),
+        (f"Projectiles from Spells Chain {lines.get('spell_chain', 0.0):g} more{not_spell}", lines.get("spell_chain"))) if on]
+    return extra, [{
+        **note, "value": f"+{extra:.2f} monsters a projectile", "confidence": "LOW-MEDIUM",
+        "basis": (f"{'; '.join(words)}. A Fork reaches {objective.FORK_VALUE:g} more monster, one more Projectile half of that (the clear "
+                  "score's own worth). On a lone boss 0: a forked projectile can't hit it again"),
+        "play": (f"Land a Melee Hit at least every 8 s: with it +{extra:.2f} monsters a projectile, without it +{without:.2f}"
+                 if extra > without else "")}]
+
+
+# --- U177: a projectile's later hits in a pack, after a Pierce, a Chain or a Fork (mostly an OVERCOUNT) --------------------------------
+# The clear score counts what a projectile hits after its first monster (a Chain 1, a Pierce PIERCE_VALUE, a Fork FORK_VALUE) at the FIRST
+# hit's damage, PoB's number. The game changes those later hits (values: 27643583's stat sets; read live from the build):
+# - LESS: Chain I / II / III 30 / 50 / 40% after Chaining; Fork 30%; Pierce I 20% once it has Pierced; Pierce III 20% for each target
+#   Pierced; Arc's and Shockchain Arrow's own "more damage for each remaining Chain" (quality) runs down with each Chain.
+# - MORE: Frostbolt's and High Velocity Rounds' quality after a Pierce; Exsanguinate's 20% for each Chain; Drillneck's "N% increased Damage
+#   with Hits" and "N% increased Critical Hit chance for each time they have Pierced".
+# None of it touches a lone boss, whose hit is the first one (models.CHAIN_AFTER_STAT_10's note; ledger uniques-drillneck-per-pierce-*, gem-
+# projectile-damage-if-pierced). (checked: every Stats id of 27643583 holding pierce, chain or fork beside damage, crit or hit, and what
+# carries it in the player's skills and supports; every PoB ModCache line with Pierced, Chained or Forked; the rest there are Returns, which
+# models.return_model reads, whole Pierces, and Innocence's Ambition / Sin's Lament, missing6.after_on_packs'. Second source: ledger notes'
+# poe2db pages for Drillneck, Frostbolt; the 1.0.0 notes' line 1206 for Chain.)
+# Also here: "25% chance for Projectiles to Pierce Enemies within 3m distance of you" (tree, Projectile Pierce), which PoB doesn't parse:
+# that share of a Pierce where the build fights within 3 m.
+# LOW: an "increased" line is set against the increases of the one damage type the build has most of (more would make it smaller).
+LATER_ENTRY = "model-missing11-later-hits"
+AFTER_CHAIN, AFTER_FORK = "support_chain_hit_damage_+%_final_after_chaining", "support_fork_forked_projectile_damage_+%_final"
+ONCE_PIERCED, EACH_PIERCE = "support_pierce_projectile_damage_+%_final_if_pierced_enemy", "support_pierce_damage_+%_final_per_pierced_target"
+OWN_PIERCED, OWN_CHAINED = "active_skill_projectile_damage_+%_final_if_pierced_enemy", "active_skill_damage_+%_final_per_time_chained"
+OWN_REMAINING = "active_skill_projectile_damage_+%_final_for_each_remaining_chain"
+PIERCED_DAMAGE = re.compile(rf"^Projectiles deal {_NUMBER}% increased Damage with Hits for each time they have Pierced$", re.I)
+PIERCED_CRIT = re.compile(rf"^Projectiles have {_NUMBER}% increased Critical Hit chance for each time they have Pierced$", re.I)
+NEAR_PIERCE = re.compile(rf"^{_NUMBER}% chance for Projectiles to Pierce (?:Enemies|targets) within 3m distance of you$", re.I)
+NEAR_METRES = 3.0
+_TYPES = {"Physical": (), "Fire": ("Elemental",), "Cold": ("Elemental",), "Lightning": ("Elemental",), "Chaos": ()}
+_SUMS = [f"MainSkillSum:INC:{name}" for name in ("Damage", "ElementalDamage", *(f"{t}Damage" for t in _TYPES), "CritChance")]
+
+
+def _summed(texts: Iterable[str], pattern: re.Pattern) -> float:
+    return sum(float(m.group("n")) for t in texts or () if (m := pattern.match(str(t).strip())))
+
+
+class Later:
+    """What a main skill's hit after k Chains, k Pierces or a Fork deals, against its first hit (1.0)."""
+
+    def __init__(self, own: dict | None = None, support: dict | None = None, damage: float = 0.0, crit: float = 0.0,
+                 seen: dict | None = None) -> None:
+        from builder.search.models import number
+
+        own, support, seen = own or {}, support or {}, seen or {}
+        self.after = {name: number(own.get(name) or support.get(name)) / 100 for name in (
+            AFTER_CHAIN, AFTER_FORK, ONCE_PIERCED, EACH_PIERCE, OWN_PIERCED, OWN_CHAINED, OWN_REMAINING)}
+        sums = {name: number(seen.get(f"MainSkillSum:INC:{name}")) for name in ("Damage", "ElementalDamage", "CritChance",
+                                                                                *(f"{t}Damage" for t in _TYPES))}
+        increased = sums["Damage"] + max(sums[f"{t}Damage"] + sum(sums[f"{g}Damage"] for g in groups) for t, groups in _TYPES.items())
+        self.damage = damage / max(100 + increased, 1.0)
+        self.crit, self.chance = crit / max(100 + sums["CritChance"], 1.0), min(number(seen.get("CritChance")) / 100, 1.0)
+        self.bonus = max(number(seen.get("CritMultiplier")) - 1, 0.0)
+
+    def chain(self, k: float, most: float = 0.0) -> float:
+        """After `k` Chains of `most`."""
+        if k <= 0:
+            return 1.0
+        left = self.after[OWN_REMAINING]
+        return (max(1 + self.after[AFTER_CHAIN], 0.0) * max(1 + self.after[OWN_CHAINED] * k, 0.0)
+                * (1 + left * max(most - k, 0.0)) / (1 + left * max(most, 0.0)))
+
+    def pierce(self, k: float) -> float:
+        if k <= 0:
+            return 1.0
+        now = min(self.chance * (1 + self.crit * k), max(self.chance, 1.0))
+        return (max(1 + self.after[ONCE_PIERCED], 0.0) * max(1 + self.after[EACH_PIERCE] * k, 0.0) * (1 + self.after[OWN_PIERCED])
+                * (1 + self.damage * k) * (1 + now * self.bonus) / (1 + self.chance * self.bonus))
+
+    def fork(self) -> float:
+        return max(1 + self.after[AFTER_FORK], 0.0)
+
+    def worth(self, chains: float, pierces: float, forked: float) -> float:
+        """What these later hits are worth less than, or more than, as many first hits, in first hits."""
+        from builder.search import objective
+
+        whole = int(chains)
+        out = sum(self.chain(k, whole) - 1 for k in range(1, whole + 1)) + (chains - whole) * (self.chain(whole + 1, whole + 1) - 1)
+        pierces = min(max(pierces, 0.0), float(objective.PACK_SIZE))
+        whole = int(pierces)
+        out += objective.PIERCE_VALUE * (sum(self.pierce(k) - 1 for k in range(1, whole + 1)) + (pierces - whole) * (self.pierce(whole + 1) - 1))
+        return out + objective.FORK_VALUE * max(forked, 0.0) * (self.fork() - 1)
+
+
+def later_for(build: Any, main: Any, texts: Iterable[str]) -> Later:
+    """The main skill's Later, from the build's own supports, quality and lines."""
+    from builder.search.models import number
+
+    texts = list(texts or ())
+    rows = build.call("activeSkills", levelStats=[main.name], supportStats=[AFTER_CHAIN, AFTER_FORK, ONCE_PIERCED, EACH_PIERCE])["skills"]
+    row = next((r for r in rows if r.get("name") == main.name and r.get("group") in (None, main.group) and not r.get("disabled")), None) or {}
+    own = {k: v for k, v in (row.get("levelStats") or {}).items() if k in (OWN_PIERCED, OWN_CHAINED, OWN_REMAINING) and number(v)}
+    damage, crit = _summed(texts, PIERCED_DAMAGE), _summed(texts, PIERCED_CRIT)
+    seen = build.call("stats", fields=[*_SUMS, "CritChance", "CritMultiplier"]) if damage or crit else {}
+    return Later(own, row.get("supportStats"), damage, crit, seen)
+
+
+def later_hits(build: Any, main: Any, texts: Iterable[str], chains: float = 0.0, forbidden=frozenset()) -> tuple[float, list[dict]]:
+    """(chains a projectile to add to build.cond_chains: below 0 where the later hits are weaker; notes) on a map's packs. `chains`:
+    those the build's other models gave. A main skill of other_targets' has its own."""
+    from builder.search import missing6, objective
+    from builder.search.models import number
+
+    if main is None or LATER_ENTRY in forbidden or main.name in {*BURSTS, *TENDRILS} or not missing6.clears(build):
+        return 0.0, []
+    texts = list(texts or ())
+    seen = build.call("stats", fields=["ChainMax", "PierceCount", "ForkCountMax", "ForkCountString", "TotalDPS", "Minion.TotalDPS"])
+    if number(seen.get("Minion.TotalDPS")) > number(seen.get("TotalDPS")):
+        return 0.0, []
+    near = min(_summed(texts, NEAR_PIERCE) / 100, 1.0) if seen.get("ForkCountString") is not None else 0.0
+    metres = missing6.boss_metres(build, main) if near > 0 else 0.0
+    near = near if metres <= NEAR_METRES else 0.0
+    counts = (number(seen.get("ChainMax")) + max(chains, 0.0), number(seen.get("PierceCount")) + near, number(seen.get("ForkCountMax")))
+    if not any(counts):
+        return 0.0, []
+    later = later_for(build, main, texts)
+    gained = objective.PIERCE_VALUE * near if counts[1] <= objective.PACK_SIZE else 0.0
+    extra = later.worth(*counts) + gained
+    if abs(extra) < 1e-6:
+        return 0.0, []
+    words = [f"after a Chain x{later.chain(1, counts[0]):.2f}" if counts[0] else "", f"after a Pierce x{later.pierce(1):.2f}" if counts[1] else "",
+             f"after three x{later.pierce(3):.2f}" if counts[1] >= 3 else "", f"after a Fork x{later.fork():.2f}" if counts[2] else "",
+             f"{near:.0%} of them Pierce what stands within {NEAR_METRES:g} m" if near else ""]
+    return extra, [{
+        "label": f"{main.name}: its later hits in a pack*", "value": f"{extra:+.2f} monsters a projectile", "confidence": "LOW-MEDIUM", "entry": LATER_ENTRY,
+        "basis": (f"a projectile that Chains {counts[0]:g}, Pierces {counts[1]:g} and Forks {counts[2]:g} times: against its first hit, "
+                  + ", ".join(w for w in words if w) + ". The clear score took each as a first hit. A lone boss takes the first hit, as before"),
+        "play": ""}]
+
+
+# --- U175: what one use does to the monsters BESIDE the one it strikes, on a map (an UNDERCOUNT) --------------------------------------
+# Three main skills whose data names how many others a use hits, which the clear score couldn't see: it takes ONE stat set's own
+# projectiles and chains. Our ledger rightly gives them 0 on a lone boss (gem67-lone-boss-other-targets, gem-stat-mechc93-extra-targets-
+# lone-boss, models.LONE_BOSS_SETS), and nothing read them on maps. Data: game 27643583; second source: poe2db (read 25 Dec).
+# - Lightning Arrow: "On hitting an enemy or wall, the arrow will fire Chaining Lightning beams at nearby enemies": "at up to (2-4)
+#   additional Enemies near the target" (lightning_arrow_maximum_number_of_extra_targets, 4 at gem level 20), "Beam targeting radius is
+#   3.2 metres", each "Chains 2 times". The arrow itself "Cannot Chain". "Multiple Lightning Beams are no longer able to chain onto the
+#   same target" (0.5.0), so each beam's hit is another monster.
+# - Lightning Spear: "When it hits an enemy it bursts, firing secondary lightning bolt Projectiles at multiple other enemies": "Fires 5
+#   bolts" (+ yours) "at targets within 5 metre radius", at less damage than the spear (234% against 343% at 20); "each of" the copies a
+#   Frenzy Charge splits off "then bursts" (PoB's SplitCount).
+# - Exsanguinate: "Fires tendrils at up to 3 Targets" (blood_tendrils_beam_count, + quality), "Chains 2 times".
+# COUNTED: a monster struck = 1, and round it the beams or bolts that find a monster (the clear score's pack spread evenly, as Splash
+# counts it) and their Chains, never more than the other 7, each at its own part's damage against the strike's (the bridge's setRates).
+# Whichever part PoB scores, the answer is the same: it takes the place of that part's own projectiles and chains.
+# Each hit after a Chain is worth what Later says (U177: Exsanguinate's "20% more Damage with Hits for each time this Skill has Chained",
+# a Chain support's less). LEFT OUT (UNDERCOUNTS): your Area of Effect on the two radii, the beams' own Pierces and Forks.
+OTHERS_ENTRY = "model-missing11-other-targets"
+BURSTS = {  # main skill: (the part that strikes, the part that goes to the others, the stat with how many a burst, m round the struck one)
+    "Lightning Arrow": ("Projectile", "Beam", "lightning_arrow_maximum_number_of_extra_targets", 3.2),
+    "Lightning Spear": ("Spear", "Lightning Bolts", "", 5.0)}
+TENDRILS = {"Exsanguinate": "blood_tendrils_beam_count"}
+
+
+def burst_others(count: float, metres: float, chains: float, later: Later | None = None) -> tuple[float, float]:
+    """(the other monsters `count` beams or bolts fired round a struck one hit: those within `metres`, then `chains` more each, never
+    more than the pack holds; what those hits are worth in first hits)."""
+    from builder.search import missing6, objective
+
+    later, chains = later or Later(), max(chains, 0.0)
+    direct = min(max(count, 0.0), missing6.splash_others(metres))
+    left, hit, worth = objective.PACK_SIZE - 1.0, 0.0, 0.0
+    for k in range(math.ceil(chains) + 1):
+        now = min(direct * min(chains - k + 1, 1.0), left)
+        left, hit, worth = left - now, hit + now, worth + now * later.chain(k, chains)
+    return hit, worth
+
+
+def one_reaches(row: dict) -> float:
+    """What one projectile of a stats row hits by the clear score's own worths."""
+    from builder.search import objective
+    from builder.search.models import number
+
+    return (1 + number(row.get("ChainMax")) + objective.FORK_VALUE * number(row.get("ForkCountMax"))
+            + objective.PIERCE_VALUE * min(number(row.get("PierceCount")), objective.PACK_SIZE))
+
+
+def other_targets(build: Any, main: Any, texts: Iterable[str] = (), chains: float = 0.0, forbidden=frozenset()) -> tuple[float, list[dict]]:
+    """(chains a projectile to add to build.cond_chains, below 0 where PoB's part reached more than a use does; notes) of the main
+    skill's own hits on the monsters beside its target."""
+    from builder.search import missing6, models, objective
+    from builder.search.models import number
+
+    if main is None or OTHERS_ENTRY in forbidden or main.name not in {*BURSTS, *TENDRILS} or not missing6.clears(build):
+        return 0.0, []
+    seen = build.call("stats", fields=[*objective.CLEAR_PARTS, "TotalDPS", "Minion.TotalDPS"])
+    if number(seen.get("Minion.TotalDPS")) > number(seen.get("TotalDPS")):
+        return 0.0, []
+    note = {"label": f"{main.name}: it hits the monsters beside its target*", "entry": OTHERS_ENTRY, "confidence": "MEDIUM"}
+    if main.name in TENDRILS:
+        count = missing6.own_stat(build, main.name, TENDRILS[main.name])
+        if count <= 0:
+            return 0.0, []
+        each = number(seen.get("ChainMax")) + max(chains, 0.0)
+        worth = 1 + each + later_for(build, main, texts).worth(each, 0.0, 0.0)
+        return count * worth - (1 + each), [{
+            **note, "value": f"{count:g} tendrils a cast",
+            "basis": (f"a cast fires {count:g} tendrils, each at a target of its own, and each hits {1 + each:g} with its Chains, worth {worth:.1f} "
+                      "first hits (PoB reads one tendril's first). On a lone boss one hits, as before"),
+            "play": "Cast it into the middle of a pack: tendrils without a target of their own are lost"}]
+    strikes, others, stat, metres = BURSTS[main.name]
+    group = next((g for g in build.groups() if g.get("index") == main.group), None) or {}
+    rows = {r.get("label"): r for r in build.call("setRates", index=main.group, active=group.get("mainActiveSkill") or 1,
+                                                  without=models.clean_rows(models.LONE_BOSS_SETS[main.name][2])).get("sets") or ()}
+    hit, beam = rows.get(strikes) or {}, rows.get(others) or {}
+    if number(hit.get("TotalDPS")) <= 0 or number(beam.get("TotalDPS")) <= 0:
+        return 0.0, []
+    ratio = number(beam["TotalDPS"]) / number(hit["TotalDPS"])
+    count = missing6.own_stat(build, main.name, stat) if stat else max(number(beam.get("ProjectileCount")), 1.0)
+    reached, worth = burst_others(count, metres, number(beam.get("ChainMax")), later_for(build, main, texts))
+    if worth <= 0:
+        return 0.0, []
+    struck = (max(number(hit.get("ProjectileCount")), 1.0) + number(hit.get("SplitCount"))) * one_reaches(hit)
+    whole, scored = struck * (1 + worth * ratio), one_reaches(seen)
+    room = max(number(seen.get("ProjectileCount")), 1.0) * (
+        1 + (objective.PACK_SIZE - 1) * (number(seen.get("AreaOfEffectRadius")) / objective.PACK_RADIUS) ** 2)
+    return whole / room - scored, [{
+        **note, "value": f"+{worth * ratio:.2f} monsters' worth a hit",
+        "basis": (f"each monster its {strikes.lower()} strikes sends {count:g} {others.lower()} at the others within {metres:g} m: "
+                  f"{reached:.1f} of them are hit, at {ratio * worth / reached:.0%} of the strike's damage. {struck:g} struck a use: worth {whole:.1f} monsters "
+                  f"(PoB's own part counted {room * scored:.1f}). On a lone boss they find no target, as before"),
+        "play": "Aim at a monster in the middle of the pack: what it sends out needs others round it"}]
+
+
+# --- U176: items whose line only the map models read (an UNDERCOUNT for a mapping search) ----------------------------------------------
+# An item what-if is Path of Building's own number. A line only our models read moves nothing in it, so Build._rescore_model_items gives
+# such an item a real trial: models.item_read_by_models knows it by its ledger entry's `model`. The lines below count on a map's packs
+# only, and their entries say "no effect" (right for a lone boss), so on a mapping request a quiver with a chance to Fork, or a weapon
+# whose Strikes Splash, showed no gain and was not tried. Now it is tried there, and nowhere else (a boss search's trials are as before).
+def map_line(raw: Any) -> bool:
+    """Does the item text carry a line that only the map models read?"""
+    from builder.search import missing6
+
+    known = (missing6.SPLASH, missing6.RECKONING, missing6.MINIONS_SPLASH, missing6.BOIL_LINE, PIERCED_DAMAGE, PIERCED_CRIT, NEAR_PIERCE,
+             *(p for _, p in FORK_LINES))
+    return any(p.match(line.strip()) for line in str(raw or "").splitlines() for p in known)

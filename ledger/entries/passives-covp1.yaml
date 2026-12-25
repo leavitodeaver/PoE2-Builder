@@ -350,8 +350,8 @@
     A Fork happens when the projectile collides with an enemy (KeywordPopups Fork: "split into two the first time they
     collide with an enemy"), and the forked copies can't hit the target already hit (the tool's lone-boss rule for
     Fork / Chain / Pierce: models' MECHB1 note, checked there against KeywordPopups Pierce / Chain and poe2wiki via the
-    FIX_QUEUE research). One more forked projectile therefore adds no hit on the one boss the tool scores. With adds it
-    would (not modelled).
+    FIX_QUEUE research). One more forked projectile therefore adds no hit on the one boss the tool scores. On a map's
+    packs it counts since MISSING11: model-missing11-fork-chance.
   sources: ["builder/search/models.py (the MECHB1 returning-projectiles note)", "game 26650308 KeywordPopups Fork / Chain / Pierce"]
   status: proposed
 

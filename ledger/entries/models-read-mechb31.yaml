@@ -32,7 +32,7 @@
     forum that forked projectiles can't hit a target a sibling already hit; a community test (r/PathOfExile2, 3 Jan
     2025) seeing no boss damage from extra projectiles; PoB counts no hits from Fork either: CalcOffence 1479-1484 only
     sets ForkCountMax. Patch notes --history "Fork" (0.2.0 to 0.5.2): no change to how Forks hit; the newest
-    Fork-related entries are items (0.5.0 Stag Idol, 0.5.2 Runic Fork). MEDIUM.) Its value against packs isn't scored.
+    Fork-related entries are items (0.5.0 Stag Idol, 0.5.2 Runic Fork). MEDIUM.) On a map's packs it counts since MISSING11: model-missing11-fork-chance.
   sources: ["data/game-26476662/tables/KeywordPopups.json (Fork)", "https://www.poe2wiki.net/wiki/Projectile_behaviour",
             "https://devtrackers.gg/pathofexile/p/9ed6765f-projectiles-mechanics",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (1479-1484)"]

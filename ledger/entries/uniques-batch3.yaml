@@ -101,7 +101,7 @@
     Not counted: the one hit that can come after a Pierce on a lone boss, a returning projectile's second hit
     (MECH-B's return model, from another Return source such as Breachlord's Amalgam; Drillneck's own Return needs
     2-4 Pierces): it would get this bonus once. Routed to MECH-B (small undercount, only Drillneck plus another
-    Return source).
+    Return source). On a map's packs it counts since MISSING11: model-missing11-later-hits.
   sources: ["https://poe2db.tw/us/Drillneck", "data/game-26476662/tables/Mods.json (UniqueProjectileIncreasedDamagePerPierce1)",
             "data/game-26476662/tables/KeywordPopups.json (Pierce)",
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua (8995-8997)",
@@ -117,7 +117,7 @@
   confidence: datamined
   notes: >-
     As uniques-drillneck-per-pierce-damage (Mods UniqueProjectileIncreasedCriticalHitChancePerPierce1; ModCache 9047 /
-    9050 carry the same leftover text, so PoB applies nothing).
+    9050 carry the same leftover text, so PoB applies nothing). On a map's packs it counts since MISSING11: model-missing11-later-hits.
   sources: ["https://poe2db.tw/us/Drillneck", "data/game-26476662/tables/Mods.json (UniqueProjectileIncreasedCriticalHitChancePerPierce1)",
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua (9047, 9050)"]
   test_in_game: "As uniques-drillneck-per-pierce-damage."

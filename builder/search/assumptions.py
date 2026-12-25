@@ -18998,8 +18998,15 @@ class Assumptions:
         m10_chains, m10_notes = missing10.volt_on_packs(build, notes, forbidden)
         build.cond_chains, notes = models.number(build.cond_chains) + m10_chains, notes + m10_notes
         if missing6.clears(build):  # (MISSING6, U85: Contagion's spread and Blood Boil through a map's packs)
-            from builder.search import objective as m6_objective
+            from builder.search import missing11, objective as m6_objective
 
+            for m11_model in (missing11.later_hits, missing11.other_targets):  # (U177: hits after a Chain, Pierce or Fork; U175:
+                # beams, bolts and tendrils on the others)
+                m11_chains, m11_notes = m11_model(build, main, [e["text"] for e in source_lines],
+                                                  models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden)
+                build.cond_chains, notes = models.number(build.cond_chains) + m11_chains, notes + m11_notes
+            m11_chains, m11_forks = missing11.fork_on_packs(build, main, [e["text"] for e in source_lines], forbidden)  # (U173)
+            build.cond_chains, notes = models.number(build.cond_chains) + m11_chains, notes + m11_forks
             if any(m6_pack):  # (U92)
                 build.cond_chains = models.number(build.cond_chains) + missing6.extra_chains(
                     build.call("stats", fields=m6_objective.CLEAR_PARTS), *m6_pack,

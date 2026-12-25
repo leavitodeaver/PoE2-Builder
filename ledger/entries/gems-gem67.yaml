@@ -161,7 +161,7 @@
     only, and the preset's adds die at the preset's rate (bosses.kills_per_second / kill_stats), not by the build's
     damage spread, so none moves a number (checked: these stats' sets, game 26650308; no Mod, passive or per-level row
     elsewhere; PoB reads none outside Data/Skills; KeywordPopups Chain / Pierce). Called Shots' bands and Lightning
-    Arrow's beam damage on the boss are other stats.
+    Arrow's beam damage on the boss are other stats. (Its beams on a map's packs: model-missing11-other-targets.)
   sources: ["data/game-26650308/tables/KeywordPopups.json (Chain, Pierce)", "builder/search/bosses.py (kill_stats)"]
   test_in_game: "Not needed."
   status: proposed
