@@ -11742,13 +11742,7 @@ class Assumptions:
         if any(models.BANNER_RES.match(t.strip()) for t in texts):  # (COVP2: models.BANNER_RES's note)
             covp2_mods, covp2_notes = models.banner_res_model(texts, any(
                 r.get("name") in conditions_mod.BANNERS and not r.get("disabled") for r in skills), forbidden)
-            from builder.search import r10_gemr1 as gemr3_br  # (R10 GEMR3, A67-366: Enduring Legacy's less magnitude)
-            br_scale = gemr3_br.enduring_legacy_any_scale(build, sorted({r.get("name") for r in skills if r.get(
-                "name") in conditions_mod.BANNERS and not r.get("disabled")}))
-            if br_scale != 1.0:
-                covp2_mods = [{**m, "scale": models.number(m.get("scale")) * br_scale} for m in covp2_mods]
-                covp2_notes = [{**n, "value": f"{n.get('value')} (x{br_scale:g}: Enduring Legacy's less Aura Magnitudes)"}
-                               for n in covp2_notes]
+            # (SQUIRE2, U146) each Banner grants it at its own magnitude: PoB's ExtraAuraEffect reads Enduring Legacy's less
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.SIGHT_HEAD.match(t.strip()) for t in texts):  # (COVP2: models.SIGHT_LINES' note)
             covp2_mods, covp2_notes = models.sacrifice_sight_model(  # (COVP3: R92-3's x0.75 in the headline)
@@ -12083,8 +12077,8 @@ class Assumptions:
             # +24.1% Attack Speed against the box's 14%).
             from builder.search import r10_gemr1 as gemr3_el  # (R10 GEMR3: Enduring Legacy's less Aura Magnitudes)
             war_speed = WAR_BANNER_SPEED * gemr3_el.enduring_legacy_scale(build, WAR_BANNER)
-            hand_mods = hand_mods + [models.line("1% increased Attack Speed", war_speed,
-                                                 when=[{"pob": "BannerPlanted"}])]
+            # (SQUIRE2, U150: an UNDERCOUNT) the bridge maps the stat on the Banner's own aura (installMinionBanners), so your
+            # Aura Magnitudes scale it and your minions get it too; the hand-written line on you is gone, the note stays
             hand_notes = hand_notes + [{
                 "label": "War Banner: its aura's 25% increased Attack Speed*",
                 "value": f"+{war_speed:g}% Attack Speed while a placed banner stands" + (
@@ -12092,8 +12086,8 @@ class Assumptions:
                     if war_speed != WAR_BANNER_SPEED else ""),
                 "basis": ("counted under PoB's Banner placed box, at the share of the fight its Glory gives (the 'Banner "
                           "placed' condition: one share for the banner's damage, Accuracy and this); PoB applies the "
-                          "banner's damage and Accuracy, not its Attack Speed (an UNDERCOUNT before); aura effect not "
-                          "read on it"),
+                          "banner's damage and Accuracy; the bridge maps its Attack Speed on the same aura (your Aura "
+                          "Magnitudes on top; your minions near you get it too)"),
                 "confidence": "MEDIUM (the banner share's)",
                 "play": "War Banner: fight inside the placed banner for +25% Attack Speed"}]
         # (MECHD15; the coverage templates base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply and
@@ -12112,9 +12106,9 @@ class Assumptions:
         if dread is not None:
             from builder.search import r10_gemr1 as gemr3_dl  # (R10 GEMR3: Enduring Legacy's less Aura Magnitudes)
             dread_scale = gemr3_dl.enduring_legacy_scale(build, DREAD_BANNER)
-            dread_mods, dread_notes = models.dread_banner_mods({k: models.number(v) * dread_scale for k, v in
-                                                                (dread.get("levelStats") or {}).items()})
-            hand_mods, hand_notes = hand_mods + dread_mods, hand_notes + dread_notes
+            hand_notes = hand_notes + models.dread_banner_mods({k: models.number(v) * dread_scale for k, v in
+                                                                (dread.get("levelStats") or {}).items()})[1]
+            # (SQUIRE2, U150) its lines are the bridge's (installMinionBanners), on the Banner's own aura
         # (MECHD15) Khatal's Rejuvenation: Cooldown Recovery from the supported skills' collected Remnants
         # (models.khatal_mods' note; the supply is remnant_supply over the supported sources only)
         khatal_rows = build.call("activeSkills", levelStats=[KALGUUR], supportStats=[models.KHATAL_STAT])["skills"]
@@ -13680,10 +13674,10 @@ class Assumptions:
             br_banners = sorted({n.get("name") for g in build.groups() if g.get("enabled", True) for n in g.get("gems") or []
                                  if n.get("enabled", True) and n.get("name") in conditions_mod.BANNERS})
             br_mods, br_rows = models.banner_regen_mods(texts, br_banners)
-            from builder.search import r10_gemr1 as gemr3_rg  # (R10 GEMR3, A67-366: Enduring Legacy's less magnitude)
+            from builder.search import r10_gemr1 as gemr3_rg  # (A67-366, U146: every Banner's)
             if (rg_scale := gemr3_rg.enduring_legacy_any_scale(build, br_banners)) != 1.0:
                 br_mods = [{**m, "scale": models.number(m.get("scale")) * rg_scale} for m in br_mods]
-                br_rows = [{**n, "value": f"{n.get('value')} (x{rg_scale:g}: Enduring Legacy's less Aura Magnitudes)"}
+                br_rows = [{**n, "value": f"{n.get('value')} (x{rg_scale:g}: each Banner's, Enduring Legacy's at less)"}
                            for n in br_rows]
             hand_mods, hand_notes = hand_mods + br_mods, hand_notes + br_rows
         if any(models.PROJECTILE_TAKEN.match(t.strip()) for t in texts):  # (SEARCHB20: Legacy of Legionstride)

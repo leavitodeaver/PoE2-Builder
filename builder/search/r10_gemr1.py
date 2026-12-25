@@ -1291,9 +1291,11 @@ EL_AREA_STAT = "enduring_legacy_banner_area_of_effect_+%_final"
 # constant enduring_legacy_base_spirit_reservation_per_socketed_banner 60 (at every level; its levels carry no
 # spiritReservationFlat), mapped nowhere (checked: vendor SkillStatMap / Modules, builder / engine / ledger grep). So PoB
 # reserved only the socketed Banner's own 30. Now: Enduring Legacy's base flat Spirit = 60 x the Banners it holds (PoB's
-# skillData spiritReservationFlat, so Reservation Efficiency still applies), ON TOP of the socketed Banners' own
-# reservations (AUDIT99 A67-381, RULE: no text says the Banners' own cost goes away, so it is kept: 60 + 30 a War Banner;
-# RE-CHECK at 1.0, r10/recheck/GEMR3.md; row: Enduring Legacy's 60 IN PLACE of their own, the lower Spirit reading).
+# skillData spiritReservationFlat, so Reservation Efficiency still applies), IN PLACE of the socketed Banners' own 30.
+# (SQUIRE2, U147, an OVERCOUNT of Spirit spent; AUDIT99 A67-381 had it on top until a character settled it.) The Knight
+# THE USER found carries three Banners in Enduring Legacy; his PoB code's own total is 325 Spirit = what our engine reads
+# with 60 in place of each 30 (226 - 81 + 180), 406 with both, and the character runs all of it on 322 (SQUIRE1's report:
+# the code and the film). The stat's own words fit: "base spirit reservation per socketed banner".
 EL_SPIRIT_EACH = 60.0
 
 
@@ -1328,9 +1330,11 @@ def enduring_legacy_for(build, forbidden=frozenset()) -> tuple[list[dict], list[
     by_group: dict[int, list[str]] = {}
     for name, got in legacy.items():
         by_group.setdefault(got["group"], []).append(name)
-    for group, names in sorted(by_group.items()):  # (A67-366 / A67-381: its 60 Spirit a socketed Banner, theirs kept)
+    for group, names in sorted(by_group.items()):  # (A67-366, U147: its 60 Spirit a socketed Banner, in place of theirs)
         mods.append({"kind": "SkillData", "skill": ENDURING_LEGACY, "group": group, "key": "spiritReservationFlat",
                      "value": EL_SPIRIT_EACH * len(names)})
+        mods += [{"kind": "SkillData", "skill": name, "group": group, "key": "spiritReservationFlat", "value": 0}
+                 for name in sorted(names)]
     for name, got in sorted(legacy.items()):
         if got["aura"]:
             mods += models.in_group([models.raw_mod("AuraEffect", "MORE", got["aura"], name,
@@ -1343,22 +1347,21 @@ def enduring_legacy_for(build, forbidden=frozenset()) -> tuple[list[dict], list[
                                 f"{abs(got['area']):g}% less Area (game data; PoB maps neither stat). The area is around "
                                 f"you, so you never leave it; the banner box reads it as up the whole fight. Spirit: "
                                 f"Enduring Legacy reserves {EL_SPIRIT_EACH:g} a socketed Banner (base, before your "
-                                f"Reservation Efficiency) on top of {name}'s own (kept: no text removes it, UNVERIFIED; row: 60 in place of "
-                                f"{name}'s own)"),
+                                f"Reservation Efficiency) in place of {name}'s own (a real character's Spirit total "
+                                f"fits this and not both)"),
                       "play": (f"Socket {name} in Enduring Legacy: its Aura is always on around you, weaker; no Glory "
                                f"to build, nothing to place")})
     return mods, notes
 
 
 def enduring_legacy_any_scale(build, banners) -> float:
-    """(AUDIT98 A67-366, LOW) the "Banners also grant ..." lines' share of their magnitude: 1 when any of the build's
-    `banners` is placed by itself (that one grants it in full while it stands), else the largest Enduring Legacy scale
-    among them (every Banner applied through Enduring Legacy at its less Aura Magnitudes)."""
+    """(AUDIT98 A67-366; SQUIRE2, U146: EACH Banner grants them, models.BANNER_RES's note) the "Banners also grant ..." lines'
+    total magnitude: every Enduring Legacy Banner's scale, plus 1 when any of the build's `banners` is placed by itself
+    (one at a time: the lower reading)."""
     legacy = enduring_legacy_banners(build)
     names = [b for b in banners or []]
-    if not names or any(b not in legacy for b in names):
-        return 1.0
-    return max(enduring_legacy_scale(build, b, legacy) for b in names)
+    constant = sum(enduring_legacy_scale(build, b, legacy) for b in names if b in legacy)
+    return constant + (1.0 if not names or any(b not in legacy for b in names) else 0.0)
 
 
 def enduring_legacy_constant(build, name: str, legacy: dict | None = None) -> bool:

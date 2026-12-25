@@ -5645,7 +5645,37 @@ end
 -- (SQUIRE2, U150: an UNDERCOUNT) Your Banners' lines ("you and nearby Allies") reach your minions as every aura of yours
 -- does (CalcPerform hands them over), but each sits behind the condition BannerPlanted, which PoB's box sets on YOU
 -- alone, so a minion got nothing. The same condition on every minion, whenever yours is on (so at the box's own share).
+-- The Banner lines PoB maps to nothing are mapped here on the Banner's own aura, so its magnitude, Enduring Legacy's less and
+-- your minions follow: War Banner's Attack Speed, Dread Banner's Maximum Resistances and Ailment Threshold (before,
+-- hand-written lines on you alone, without your Aura Magnitudes: MECHC50, MECHD15).
 function bridge.installMinionBanners()
+	local function tags() return { type = "Condition", var = "BannerPlanted" }, { type = "GlobalEffect", effectType = "Aura" } end
+	local want = {
+		WarBannerPlayer = { ["base_skill_buff_banner_attack_speed_+%_to_apply"] = { { "Speed", "INC", ModFlag.Attack } } },
+		DreadBannerPlayer = {
+			["base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply"] = {
+				{ "FireResistMax", "BASE", 0 }, { "ColdResistMax", "BASE", 0 }, { "LightningResistMax", "BASE", 0 } },
+			["base_skill_buff_ailment_threshold_+%_final_to_apply"] = { { "AilmentThreshold", "MORE", 0 } },
+		},
+	}
+	local mapped = { }
+	for id, stats in pairs(want) do
+		local skill = data and data.skills and data.skills[id]
+		for _, set in ipairs(skill and skill.statSets or { }) do
+			for stat, list in pairs(stats) do
+				if set.statMap and not set.statMap[stat] then
+					local map = { }
+					for i, row in ipairs(list) do
+						map[i] = { name = row[1], type = row[2], flags = row[3], keywordFlags = 0, source = skill.modSource, tags() }
+					end
+					rawset(set.statMap, stat, map)
+					mapped[#mapped + 1] = id .. ":" .. stat
+				end
+			end
+		end
+	end
+	table.sort(mapped)
+	bridge.bannerLines = mapped
 	local calcs = require("Modules.CalcBase")
 	local plain = calcs.buildActiveSkillModList
 	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
@@ -5662,7 +5692,7 @@ end
 
 -- (MISSING1) what installItemAuras10 mapped (its test)
 function bridge.itemAurasMapped()
-	return { mapped = bridge.itemAuras10 or { } }
+	return { mapped = bridge.itemAuras10 or { }, banners = bridge.bannerLines or { } }
 end
 
 -- (RECHECK3E) the mods SkillStatMap maps a stat to, as {name, type} pairs (the test of installOverwhelmingFinal)

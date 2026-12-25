@@ -32729,7 +32729,8 @@ def dread_banner_mods(level_stats: dict) -> tuple[list[dict], list[dict]]:
                  "placed banner stands",
         "basis": ("counted under PoB's Banner placed box, at the share of the fight its Glory gives (one share for the "
                   "banner's lines); PoB's statMap maps only an old stat id no game row carries, so it applied neither "
-                  "(an UNDERCOUNT of your defences before); aura effect not read on them"),
+                  "(an UNDERCOUNT of your defences before); the bridge maps both on the banner's own aura (your Aura Magnitudes on "
+                  "top; your minions near you get them too)"),
         "confidence": "MEDIUM (the banner share's)",
         "play": "Dread Banner: fight inside the placed banner for its Maximum Resistances and Ailment Threshold"}]
 
@@ -64812,8 +64813,13 @@ def echoed_area_model(texts: Iterable[str], main: "Skill | None", forbidden: set
 # Leader (banners10) alone; the text read, so any other carrier counts too).
 # - "Banners also grant +N% to all Elemental Resistances [to] affected targets": the placed banner's buff, so PoB's
 #   "+1% to all Elemental Resistances" x N under its BannerPlanted condition, the same box (and share: Conditions.
-#   _banner_share, MECHC7) as the banner's own buff and War Banner's speed. Aura effect not read (the lower reading, as
-#   War Banner's speed). No banner skill: 0 with a note.
+#   _banner_share, MECHC7) as the banner's own buff and War Banner's speed. No banner skill: 0 with a note.
+#   (SQUIRE2, U146, an UNDERCOUNT) EACH Banner grants it, at its own magnitude (stat base_banner_resist_all_elements_%_to_
+#   apply: the Banner's own aura applies it). A real Knight's sheet, three Banners in Enduring Legacy (52% less Aura
+#   Magnitudes) and about 67% increased Aura Magnitudes: 31 / 41 / 31 without the passive, 91 / 101 / 91 with it: +60 =
+#   3 x 25 x 0.48 x 1.67 (SQUIRE1's film reading); one grant for all of them gave +12. The line goes to PoB in the form it
+#   parses ("Banners also grant ..." without "for affected targets"): its ExtraAuraEffect puts the line on every Banner's
+#   aura, scaled as that aura is, for you and your minions.
 # - "Banner Buffs linger on you for N seconds after you leave the Area": the tool already keeps you inside the placed
 #   banner's area (a play note, MECHC7), so leaving it is the banner's own end; the buff is taken to linger N s past it
 #   (each placement's buff lasts duration + N s: banner_linger, added in _banner_share). Whether a banner EXPIRING counts
@@ -64842,13 +64848,15 @@ def banner_res_model(texts: Iterable[str], has_banner: bool, forbidden: set | fr
         return [], []
     note = {"label": f"Banners also grant +{pct:g}% to all Elemental Resistances*", "entry": BANNER_RES_ENTRY,
             "confidence": "MEDIUM (the banner share's)",
-            "value": f"+{pct:g}% while a placed banner stands" if has_banner else "0 (no Banner skill)",
-            "basis": ("under PoB's Banner placed box, at the share of the fight a placed banner stands (one box for the "
-                      "banner's own buff); aura effect not read (the lower reading)" if has_banner else
+            "value": f"+{pct:g}% from each Banner while it stands" if has_banner else "0 (no Banner skill)",
+            "basis": ("each Banner grants it at its own Aura Magnitude (yours and Enduring Legacy's less included), to you "
+                      "and your minions, under PoB's Banner placed box, at the share of the fight a placed banner stands "
+                      "(one box for the banner's own buff)" if has_banner else
                       "the build has no Banner skill, so no banner buff to carry it")}
     if not has_banner:
         return [], [note]
-    return [line("+1% to all Elemental Resistances", pct, when=[{"pob": "BannerPlanted"}], tag=BANNER_RES_ENTRY)], [note]
+    return [line(f"Banners also grant +{pct:g}% to all Elemental Resistances", when=[{"pob": "BannerPlanted"}],
+                 tag=BANNER_RES_ENTRY)], [note]
 
 
 # Sacrifice of Sight (COVP2; the Abyss Timeless keystone keystone_ulamans_vision, abyss_keystone_5; the open timeless rows
