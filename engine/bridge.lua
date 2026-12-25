@@ -12490,9 +12490,32 @@ end
 -- (BuildModList applies it only `if input[var]`), so no number in this engine moves (checked: the 14 checks with
 -- defaultState = true are read nowhere in PoB's src outside ConfigOptions.lua's own apply; our only reader,
 -- assumptions.py's Demon Form offset, uses inputs.get(); grep of builder/ and engine/ for all 14 names).)
+-- (MISSING11, U172; wrong both ways for a build with Prospero's Coins) The search puts the coins' lines into the headless
+-- input.customMods. PoB moves that text into a custom modifier block when it loads a build (ConfigTab:Load's migration) and, with
+-- any text in a block, no longer reads the input (BuildModList: "not hasBlockText"). So once a search had loaded a state, swapping
+-- or taking off a coin changed nothing: the old coin went on counting. Now a block that holds a text setConfig itself put in is
+-- emptied when a new one comes; a pasted build's own blocks are never one of those, and stay.
+function bridge.replaceCustomText(configTab, value)
+	local own = bridge.customTexts or { }
+	bridge.customTexts = own
+	local key = function(text) return (text:gsub("%s+", " ")) end  -- (however the file kept its line ends)
+	local set = configTab.configSets and configTab.configSets[configTab.activeConfigSetId]
+	for _, block in ipairs(set and set.customModsList or { }) do
+		if type(block.text) == "string" and own[key(block.text)] then
+			block.text = ""
+		end
+	end
+	if type(value) == "string" and value ~= "nil" and value ~= "" then
+		own[key(value)] = true
+	end
+end
+
 function bridge.setConfig(args)
 	local configTab = build.configTab
 	installBridgeConditions()
+	if args.vars and args.vars.customMods ~= nil then
+		bridge.replaceCustomText(configTab, args.vars.customMods)
+	end
 	for var, value in pairs(args.vars or { }) do
 		if value == false or value == "nil" then
 			if configTab.defaultState and configTab.defaultState[var] == true then

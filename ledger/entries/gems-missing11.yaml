@@ -69,3 +69,16 @@
   sources: ["builder/search/missing11.py (killstreak_on_maps, streak_intimidate, streak_threshold)", "KeywordPopups Killstreak, Haunted, Intimidate, Power, game 27643583", "poe2db Killstreak (read 25 Dec 2026): the same 11 milestones"]
   test_in_game: "Clear a map with Soul Collector and note the Killstreak on the buff when the last pack dies: is it near 1,000?"
   status: proposed
+- id: model-missing11-coin-text
+  title: "Prospero's Coins: a coin swapped or taken off after the search loaded a saved state"
+  kind: model
+  model: engine
+  match: '^$'
+  stats: []
+  confidence: HIGH
+  notes: >-
+    MISSING11 (U172; wrong both ways for an Assassin with coins). The coins' lines go to PoB as custom modifier text. When PoB loads a build it
+    moves that text into its own block and then reads the block alone, so after any reload in a search a new coin changed nothing and the
+    old one went on counting. Now the bridge empties the block that holds its own earlier text; a pasted build's own custom lines stay.
+  sources: ["engine/bridge.lua (replaceCustomText)", "PoB ConfigTab.lua Load (legacyText) and BuildModList (hasBlockText)", "probes POE2T38666 (before) and POE2T38667 (after)"]
+  status: proposed

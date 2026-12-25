@@ -232,6 +232,35 @@ def real_search():
     return search
 
 
+def test_a_coin_swap_still_reaches_pob_after_a_saved_state_is_loaded(real_search):
+    """U172: PoB moves the custom text into a block when it loads a build and then reads the block alone."""
+    build = real_search.build
+    coin = lambda *lines: [{"mod": {"id": lines[0]}, "lines": list(lines), "name": "Test"}]
+
+    def seen():
+        got = build.call("stats", fields=["Dex", "Str"])
+        return got["Dex"], got["Str"]
+
+    def load(change=lambda xml: xml):
+        build.call("loadXml", xml=change(build.call("exportXml")["xml"]))
+    dex, strength = seen()
+    build.set_coins(coin("+300 to Strength", "+20 to Dexterity"))
+    load()
+    assert seen() == (dex + 20, strength + 300)
+    build.set_coins(coin("+100 to Dexterity"))
+    assert seen() == (dex + 100, strength)  # (the old coin before)
+    build.set_coins([])
+    assert seen() == (dex, strength)
+    # a pasted build's own line isn't ours to take away
+    build.call("setConfig", vars={"customMods": "+40 to Strength"}, fields=[])
+    load(lambda xml: xml.replace("+40 to Strength", "+41 to Strength"))
+    build.set_coins(coin("+100 to Dexterity"))
+    build.set_coins([])
+    assert seen() == (dex, strength + 41)
+    load(lambda xml: xml.replace("+41 to Strength", ""))
+    assert seen() == (dex, strength)
+
+
 def test_a_wand_is_no_empty_hand_on_real_pob(real_search):
     """The game's Unarmed: "no equipped Martial or Caster Weapon"; poe2db Void Illusion "Requires: Any Martial Weapon, Unarmed"."""
     build = real_search.build
