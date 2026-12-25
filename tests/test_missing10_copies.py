@@ -137,13 +137,13 @@ def test_a_required_squire_stays_and_the_warning_says_what_he_costs(mace):
     assert "300.00 for your Squire's own copy of your weapon" in note
 
 
-def test_a_squire_dearer_than_the_whole_budget_isnt_taken_up(mace):
+def test_what_a_copy_of_your_weapon_costs(mace):
+    """(What squire_gear.arm asks before he is given a cheaper weapon of his own: test_squire2_gear. Before SQUIRE2 the Squire
+    wasn't taken up past the budget, by Gems.affordable, which no Squire goes through: he comes with a passive, not as a gem.)"""
     ctx = ctx_of(100, {"uniques": {mace: 300.0}}, require={"uniques": [mace]}, owned_uniques=[mace])
-    gems = gems_of(ctx, build_of(ctx, worn(ctx, mace)))
-    assert missing9.squire_beyond(gems.build, ctx) and not Gems.affordable(gems, SQUIRE, 0.0, 100.0)
-    assert Gems.affordable(gems, "Boneshatter", 0.0, 100.0)
+    assert missing9.squire_copy(build_of(ctx, worn(ctx, mace))) == 300 and ctx.gem_price(SQUIRE) is None
     two = ctx_of(100, {"uniques": {mace: 300.0}}, require={"uniques": [mace]}, owned_uniques=[mace, mace])
-    assert not missing9.squire_beyond(build_of(two, worn(two, mace)), two)
+    assert missing9.squire_copy(build_of(two, worn(two, mace))) == 0
 
 
 def test_further_copies_of_a_dear_augment_are_charged():

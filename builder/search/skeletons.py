@@ -674,14 +674,25 @@ FREE_MAIN_FROM_PASTE = 3
 FREE_MAIN_FROM_SCREEN = 2
 
 
+# (SQUIRE2, U144; an UNDERCOUNT of a pasted Squire build) no build code holds what a Squire wears, so PoB reads him 0 and he
+# lost his place among the paste's best to skills that deal a little: a build made around him was then searched around the
+# skill its author last clicked (the build THE USER found is saved on a shield skill). His own start, past the cap
+SQUIRE = "Summon Squire"
+
+
 def paste_main_candidates(facts: dict, saved: str | None) -> list[str]:
     """The paste's enabled groups' active skills other than the saved main, in group order (each one a main-skill
     candidate for free_main_skills; supports and empty groups skipped)."""
+    from builder.search.gear import squire_in
+
     names = []
     for group in facts.get("skillGroups") or []:
         if not group.get("enabled"):
             continue
+        his = squire_in([group])  # (SQUIRE2: the skills in a Squire's gem are his, not yours: the group's candidate is he)
         for gem in group.get("gems") or []:
+            if his and gem.get("name") != SQUIRE:
+                continue
             if not gem.get("support") and gem.get("name") and gem["name"] != saved and gem["name"] not in names:
                 names.append(gem["name"])
     return names
@@ -728,7 +739,8 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
         return [], []
     required, unread = required_damage_starts(ctx, saved.main_skill, readings, screened_required)
     paste = sorted(paste_main_candidates(facts, saved.main_skill), key=lambda n: -readings.get(n, 0.0))
-    paste = [n for n in paste if n not in required]
+    his = [SQUIRE] if SQUIRE in paste and SQUIRE not in required else []
+    paste = [n for n in paste if n not in required and n not in his]
     picked = paste[:FREE_MAIN_FROM_PASTE]
     picked += [n for n in shortlist if n != saved.main_skill and n not in picked and n not in required][:FREE_MAIN_FROM_SCREEN]
     starts, notes = [], []
@@ -746,7 +758,9 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
             notes.append(f"a required {' and '.join(wielded)}: the other starts are among the attacks that use it "
                          f"({', '.join(kept)}), so the weapon's lines pay off the main")
         picked = kept
-    picked = required + picked  # (MAINRULE5: required damage skills first, past the weapon filter: the user's skills)
+    # (MAINRULE5: required damage skills first, past the weapon filter: the user's skills; SQUIRE2: then your Squire, whose
+    # weapon is his own)
+    picked = required + his + picked
     if unread:
         notes.append("no reading told whether " + ", ".join(unread) + " (required) deals damage (not in your code's "
                      "skill groups and not reached by the skill screen), so the search doesn't also start from your code "

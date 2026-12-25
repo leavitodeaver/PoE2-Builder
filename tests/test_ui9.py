@@ -380,7 +380,8 @@ def test_check_a_build_names_a_saved_results_figures(tmp_path, monkeypatch):
     web._result_cards.clear()
     source = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "checkDpsNote(result.result_match)" in source and "PoB with the search's assumptions" in source
-    assert '"result_match": result_with_code(code)' in (STATIC.parent / "app.py").read_text(encoding="utf-8")
+    server = (STATIC.parent / "app.py").read_text(encoding="utf-8")
+    assert "match = result_with_code(code)" in server and '"result_match": match' in server  # (SQUIRE2 reads it first)
 
 
 def test_check_a_build_reads_the_movement_floor_as_the_card_does():

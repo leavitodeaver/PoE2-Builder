@@ -191,6 +191,8 @@ def request_texts(ctx: Any, ascendancy: str | None, seed: str | None = None) -> 
         if unique.get("name") in uniques:
             texts += [(line, 1.0) for line in (unique.get("raw") or "").splitlines() if line and ":" not in line[:24]]
     for item in request.owned_items or []:
+        if getattr(item, "wearer", "me") == "squire":  # (SQUIRE2: his item's lines are no help to your skills)
+            continue
         texts += [(line, 1.0) for line in str(getattr(item, "text", "") or "").splitlines() if line]
     texts += seed_texts(data, seed if seed is not None else getattr(request, "seed_code", None))
     augments = set(request.require.augments)

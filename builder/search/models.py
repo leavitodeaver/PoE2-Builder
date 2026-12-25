@@ -3679,9 +3679,9 @@ OTHER_METAS = {
     "Summon Squire": "Knight notable Esteemed Mentor: a Reviving Companion that uses the socketed Melee Attacks, Warcries "
                      "and Marks with its own equipment, one level lower than you, 20% more damage per different skill "
                      "used in the past 8 s, 80% less damage taken (game files 27353744). The bridge adds its monster to "
-                     "PoB (installSocketCompanions: 45% damage, 10% life, 1 s), wielding a copy of your weapon where it "
-                     "may (a stand-in for the Squire's own weapon, which the search doesn't choose); the search buys its own gloves "
-                     "(gear.squire_gear_round, ITEMS22), not its shield or armour; the companion round fills its group",
+                     "PoB (installSocketCompanions: 45% damage, 10% life, 1 s), with its own weapon and armour (chosen by the "
+                     "search, or the ones you say it wears: squire_gear.py, SQUIRE2) or, until it has a weapon, a copy of yours "
+                     "where it may; the companion round fills its group",
     # (MISSING4) live on 1.0.1, and modelled before this table named them
     "Enduring Legacy": "The Fallen Formation's: its socketed Banner is never placed and always up, at less Aura Magnitudes "
                        "(r10_gemr1.enduring_legacy_for)",
@@ -5131,14 +5131,12 @@ COMPANION_ASSUMED = {
         "damage per different socketed skill; its Attacks cost no Mana"),
     "Summon Squire": (
         "the Squire is PoB's minion for the game files' monster (45% damage, 10% life, 1 s; 80% less damage taken), one "
-        "level lower than you (checked: game stat + poe2db header; not in-game tested), wielding a copy of your main-hand weapon where it is a non-Talisman melee martial weapon: a stand-in for "
-        "the Squire's own weapon (the search doesn't choose its gear yet; MEDIUM-LOW). It has its own gear, given in "
-        "the Skills Panel (RESEARCH113), so the copy's price is paid a second time (AUDIT93 A67-294 / A67-301: "
-        "Build.squire_weapon_price); its own gloves are bought and read (gear.squire_gear_round, ITEMS22), its shield and other armour aren't (an UNDERCOUNT where they add damage). With any other weapon of yours it is taken as "
-        "unarmed and a skill naming its weapons does nothing (a lower bound). It uses the FIRST socketed skill (PoB's "
-        "minion main skill), no higher than its minion level allows (MEDIUM); 20% more damage per different socketed "
-        "skill, each taken as used within 8 s (MEDIUM: the companion's rotation is in no data; its Command skills' own "
-        "uses not counted: UNVERIFIED, the low side)"),
+        "level lower than you (checked: game stat + poe2db header; not in-game tested), with its own weapon, shield, helmet, body armour, gloves and boots, given in the Skills Panel (RESEARCH119: the 1.0 "
+        "panel seen): the ones you say it wears, else the search's choice (squire_gear.py, SQUIRE2). Until it has a weapon "
+        "of its own it holds a second copy of your main-hand weapon where that is a non-Talisman melee martial weapon, paid "
+        "a second time (Build.squire_weapon_price); with neither it is unarmed, and a skill naming its weapons does nothing. "
+        "It uses every socketed skill in turn (the row on its rotation), no higher than its minion level allows (MEDIUM); 20% "
+        "more damage per different socketed skill used in the past 8 s"),
 }
 
 
@@ -32834,7 +32832,8 @@ def dread_banner_mods(level_stats: dict) -> tuple[list[dict], list[dict]]:
                  "placed banner stands",
         "basis": ("counted under PoB's Banner placed box, at the share of the fight its Glory gives (one share for the "
                   "banner's lines); PoB's statMap maps only an old stat id no game row carries, so it applied neither "
-                  "(an UNDERCOUNT of your defences before); aura effect not read on them"),
+                  "(an UNDERCOUNT of your defences before); the bridge maps both on the banner's own aura (your Aura Magnitudes on "
+                  "top; your minions near you get them too)"),
         "confidence": "MEDIUM (the banner share's)",
         "play": "Dread Banner: fight inside the placed banner for its Maximum Resistances and Ailment Threshold"}]
 
@@ -65064,8 +65063,13 @@ def echoed_area_model(texts: Iterable[str], main: "Skill | None", forbidden: set
 # Leader (banners10) alone; the text read, so any other carrier counts too).
 # - "Banners also grant +N% to all Elemental Resistances [to] affected targets": the placed banner's buff, so PoB's
 #   "+1% to all Elemental Resistances" x N under its BannerPlanted condition, the same box (and share: Conditions.
-#   _banner_share, MECHC7) as the banner's own buff and War Banner's speed. Aura effect not read (the lower reading, as
-#   War Banner's speed). No banner skill: 0 with a note.
+#   _banner_share, MECHC7) as the banner's own buff and War Banner's speed. No banner skill: 0 with a note.
+#   (SQUIRE2, U146, an UNDERCOUNT) EACH Banner grants it, at its own magnitude (stat base_banner_resist_all_elements_%_to_
+#   apply: the Banner's own aura applies it). A real Knight's sheet, three Banners in Enduring Legacy (52% less Aura
+#   Magnitudes) and about 67% increased Aura Magnitudes: 31 / 41 / 31 without the passive, 91 / 101 / 91 with it: +60 =
+#   3 x 25 x 0.48 x 1.67 (SQUIRE1's film reading); one grant for all of them gave +12. The line goes to PoB in the form it
+#   parses ("Banners also grant ..." without "for affected targets"): its ExtraAuraEffect puts the line on every Banner's
+#   aura, scaled as that aura is, for you and your minions.
 # - "Banner Buffs linger on you for N seconds after you leave the Area": the tool already keeps you inside the placed
 #   banner's area (a play note, MECHC7), so leaving it is the banner's own end; the buff is taken to linger N s past it
 #   (each placement's buff lasts duration + N s: banner_linger, added in _banner_share). Whether a banner EXPIRING counts
@@ -65094,13 +65098,15 @@ def banner_res_model(texts: Iterable[str], has_banner: bool, forbidden: set | fr
         return [], []
     note = {"label": f"Banners also grant +{pct:g}% to all Elemental Resistances*", "entry": BANNER_RES_ENTRY,
             "confidence": "MEDIUM (the banner share's)",
-            "value": f"+{pct:g}% while a placed banner stands" if has_banner else "0 (no Banner skill)",
-            "basis": ("under PoB's Banner placed box, at the share of the fight a placed banner stands (one box for the "
-                      "banner's own buff); aura effect not read (the lower reading)" if has_banner else
+            "value": f"+{pct:g}% from each Banner while it stands" if has_banner else "0 (no Banner skill)",
+            "basis": ("each Banner grants it at its own Aura Magnitude (yours and Enduring Legacy's less included), to you "
+                      "and your minions, under PoB's Banner placed box, at the share of the fight a placed banner stands "
+                      "(one box for the banner's own buff)" if has_banner else
                       "the build has no Banner skill, so no banner buff to carry it")}
     if not has_banner:
         return [], [note]
-    return [line("+1% to all Elemental Resistances", pct, when=[{"pob": "BannerPlanted"}], tag=BANNER_RES_ENTRY)], [note]
+    return [line(f"Banners also grant +{pct:g}% to all Elemental Resistances", when=[{"pob": "BannerPlanted"}],
+                 tag=BANNER_RES_ENTRY)], [note]
 
 
 # Sacrifice of Sight (COVP2; the Abyss Timeless keystone keystone_ulamans_vision, abyss_keystone_5; the open timeless rows

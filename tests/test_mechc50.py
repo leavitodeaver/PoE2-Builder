@@ -197,9 +197,10 @@ def test_war_banners_attack_speed_pob_never_applies_comes_at_the_banner_share(en
     note = next(n for n in search.assumptions.active if n["label"].startswith("War Banner: its aura"))
     print("PROBE war banner note", note)
     assert "while a placed banner stands" in note["value"]  # (MECHC55: under the BannerPlanted box's share)
-    line = next(m for m in search.assumptions.mods if m.get("line") == "1% increased Attack Speed"
-                and m.get("when") == [{"pob": "BannerPlanted"}])
-    assert line["scale"] == pytest.approx(a.WAR_BANNER_SPEED)
+    # (SQUIRE2, U150) the speed is the Banner's own aura's now (bridge.installMinionBanners): no hand-written line beside it
+    assert "WarBannerPlayer:base_skill_buff_banner_attack_speed_+%_to_apply" in build.call("itemAurasMapped")["banners"]
+    assert not any(m.get("line") == "1% increased Attack Speed" and m.get("when") == [{"pob": "BannerPlanted"}]
+                   for m in search.assumptions.mods)
 
 
 def test_thaumaturgical_dynamism_splits_a_charge_every_5_s_by_the_skill_gems_requirements():

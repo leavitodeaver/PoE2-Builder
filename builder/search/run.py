@@ -2416,6 +2416,7 @@ class Run:
             # (MISSING9 O10) required things dearer than the whole budget, counted as owned: what they cost on top
             "beyond_budget": {"items": beyond, "total": round(missing9.on_top(beyond), 2)} if beyond else None,
             "squire_gear": final.get("squire_gear") or {},  # (ITEMS22: the Squire's own items, its assumptions row)
+            "squire": final.get("squire"),  # (SQUIRE2: his skills, where his items go, what is missing; None without him)
             "groups": final["groups"], "conditions": final["conditions"],
             "play_guide": final.get("play_guide") or [],
             "quests": final["quests"], "warnings": facts["warnings"], "skeleton_problems": problems,
