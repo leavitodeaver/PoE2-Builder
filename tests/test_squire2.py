@@ -160,6 +160,7 @@ def test_the_rotation_is_one_factor_on_the_companions_own_group():
     mods, notes, got = squire.rotation_model("Summon Squire", 2, [SPIN, BELL])
     (mod,) = mods
     assert (mod["name"], mod["type"], mod["skill"], mod["group"]) == ("DPS", "MORE", "Summon Squire", 2)
+    assert mod["minion"]  # (POE2T38409: on you it reached nothing; PoB reads his DPS from his own mods)
     assert 1 + mod["value"] / 100 == pytest.approx(got["dps"] / SPIN["counted"])
     assert "8 hits" in notes[0]["basis"] and "none of yours" in notes[0]["basis"]
 

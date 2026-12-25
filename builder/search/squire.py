@@ -249,7 +249,8 @@ def rotation_model(name: str, group: int | None, moves: list[dict]) -> tuple[lis
                   "of a Strike, and takes none of yours. How it picks between its skills is in no data: in turn, each "
                   "waiting one as soon as it is ready. Not counted: Ailments on its Bell, your hits on its Bell"),
         "play": f"{name} fights on its own: {said}."}
-    return models.in_group([models.raw_mod("DPS", "MORE", 100 * (factor - 1), name)], group, {name}), [note], got
+    # (minion=True: PoB reads a minion's DPS from HIS mods; on yours the factor reached nothing, POE2T38409)
+    return models.in_group([models.raw_mod("DPS", "MORE", 100 * (factor - 1), name, minion=True)], group, {name}), [note], got
 
 
 def companion_groups(groups: list[dict]) -> dict[int, str]:
