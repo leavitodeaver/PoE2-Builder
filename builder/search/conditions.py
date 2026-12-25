@@ -11050,8 +11050,17 @@ def _minion_consumes(skill: dict) -> set[str]:
     return {a for a, on in (skill.get("minionConsumes") or {}).items() if a != "skill" and on is True}
 
 
+def until_next_hit(hits: float, duration: float = 0.0) -> float:
+    """(MISSING8; A67-613, AUDIT112, an OVERCOUNT: a whole interval) Seconds an ailment ANOTHER skill puts on the boss lasts before
+    the main skill's next hit consumes it: it lands at any moment between two hits, so half an interval on average (`duration`:
+    its own, where that is shorter than the interval; 0: longer). The main's own lands with a hit and has the whole interval."""
+    gap = 1.0 / hits
+    return gap / 2 if duration <= 0 or duration >= gap else duration * (1 - duration / gap / 2)
+
+
 def consumed_share(hits: float, chance: float, ground: float = 0.0, extra: float = 0.0, kept: float = 0.0) -> float:
-    """Share of the fight the boss carries an ailment the main skill consumes: it lasts until the next hit (1 / hits), then
+    """Share of the fight the boss carries an ailment the main skill consumes: it lasts until the next hit (1 / hits; half that
+    for the share other groups apply, until_next_hit), then
     the boss is immune for 1 s, then it waits to be reapplied: (1 - ground) / (hits x chance + extra) (a ground reapplies
     it at once the share of the time the boss stands in it; `extra`, other groups' applications a second, MECH75).
     `kept` (MECH85: Endless Circuit's "N% chance on Consuming a Shock on an Enemy to reapply it"): each consumption puts it
@@ -11060,7 +11069,10 @@ def consumed_share(hits: float, chance: float, ground: float = 0.0, extra: float
         return 0.0
     last = 1.0 / hits / max(1.0 - min(max(kept, 0.0), 0.99), 0.01)
     if chance > 0 or extra > 0:
-        return last / (last + models.CONSUME_IMMUNE + (1.0 - ground) / (hits * max(chance, 0.0) + extra))
+        own = hits * max(chance, 0.0)
+        others = (1.0 - ground) * max(extra, 0.0) / (own + max(extra, 0.0))  # (of the Ignites consumed, theirs: A67-613)
+        last -= others * (1.0 / hits - until_next_hit(hits))
+        return last / (last + models.CONSUME_IMMUNE + (1.0 - ground) / (own + max(extra, 0.0)))
     return ground * last / (last + models.CONSUME_IMMUNE)
 
 
@@ -11098,7 +11110,7 @@ def freeze_consume_chills(build, main_skill: str) -> bool:
 # Ignite chance x duration x hits per second; StackPotential = stacks / most). Consumed (KeywordPopups Consume: "Consuming
 # a Debuff on an enemy causes the enemy to be immune to that Debuff for 1 seconds"; Ailments are Debuffs), an Ignite ends
 # at the main skill's next hit, then the boss is immune 1 s, then waits to be Ignited again: it carries one
-# last / (last + 1 s + wait), last = min(its duration, 1 / hits). Its wait: from the main skill's own Ignite,
+# last / (last + 1 s + wait), last = min(its duration, 1 / hits), half that from another skill (until_next_hit). Its wait: from the main skill's own Ignite,
 # 1 / (hits x Ignite chance); from another skill's, 1 / that skill's Ignites a second (build.ailment_others: `applied`; MISSING8,
 # an OVERCOUNT: taken as none before, so a skill pressed once in 4 s Ignited the boss again the moment he could be; the Ignited box
 # waited for it already, consumed_share); none only where its rate isn't read. Each Ignite PoB counts is taken to keep that share (MEDIUM where a line raises the most Ignites past 1:
@@ -11127,7 +11139,7 @@ def consumed_ignite_scale(potential: float, hits: float, chance: float, duration
     `applied` (MISSING8): another source's Ignites a second (0: not read), `pressed` the press scale its Ignite has already."""
     if hits <= 0:
         return 1.0, ""
-    last = min(duration, 1.0 / hits) if duration > 0 else 1.0 / hits
+    last = (min(duration, 1.0 / hits) if duration > 0 else 1.0 / hits) if own else until_next_hit(hits, duration)
     wait = 1.0 / (hits * chance) if own and chance > 0 else 1.0 / applied if not own and applied > 0 else 0.0
     share = last / (last + models.CONSUME_IMMUNE + wait)
     counted = min(potential, 1.0) if potential > 0 else 1.0

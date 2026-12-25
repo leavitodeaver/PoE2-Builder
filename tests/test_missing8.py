@@ -319,16 +319,31 @@ def test_another_skills_consumed_ignite_waits_for_its_next_one():
     others = [("Flame Wall", 0.25, 1.0, 5.0), ("Ember Fusillade", 1.0, 0.5, 5.0)]
     assert c.applied_ignites("Flame Wall", others) == 0.25 and c.applied_ignites("Comet", others) == 0
     assert c.applied_ignites("Flame Wall", others + [(m8.SUN_SOURCE, 0.1, 1.0, 5.0)]) == pytest.approx(0.35)
-    # 2 hits a second, one Ignite in 4 s: 0.5 s of every 5.5 (before: of every 1.5)
+    # 2 hits a second, one Ignite in 4 s, landing between two hits (A67-613): 0.25 s of every 5.25 (before: 0.5 of every 1.5)
     scale, how = c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False, applied=0.25)
-    assert scale == pytest.approx(0.5 / 5.5) and "4.00 s" in how and "upper bound" not in how
+    assert scale == pytest.approx(0.25 / 5.25) and "4.00 s" in how and "upper bound" not in how
     # the same share as the Ignited box reads
     assert scale == pytest.approx(c.consumed_share(2.0, 0.0, extra=0.25))
     # what the presses took off already isn't taken twice
-    assert c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False, applied=0.05, pressed=0.25)[0] == pytest.approx(0.5 / 21.5 / 0.25)
+    assert c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False, applied=0.05, pressed=0.25)[0] == pytest.approx(0.25 / 21.25 / 0.25)
     assert c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False) == c.consumed_ignite_scale(4.0, 2.0, 0.0, 5.0, False, 0.0, 0.3)
     # a consumer beside the main skill, twice a second, the same wait
     assert c.side_consumed_ignite_scale(4.0, 2.0, 0.0, False, 0.5, applied=0.25)[0] == pytest.approx(1 / (1 + 0.5 * 5))
+
+
+def test_an_ignite_landing_between_two_hits_lasts_half_the_interval():
+    """(A67-613) Played: another skill Ignites at random, the main skill hits every 0.5 s, he is immune 1 s after each Consume."""
+    import random
+
+    from builder.search import conditions as c
+    rnd, free, burning, end = random.Random(3), 0.0, 0.0, 40_000.0
+    while free < end:
+        lit = free + rnd.expovariate(0.25)
+        eaten = (int(lit / 0.5) + 1) * 0.5
+        burning, free = burning + eaten - lit, eaten + 1.0
+    assert c.consumed_share(2.0, 0.0, extra=0.25) == pytest.approx(burning / free, rel=0.05)  # (4.8%; 9.1% before)
+    assert c.until_next_hit(2.0) == 0.25 and c.until_next_hit(0.1, 4.0) == pytest.approx(4 * (1 - 4 / 10 / 2))
+    assert c.consumed_ignite_scale(1.0, 2.0, 0.5, 5.0, True)[0] == pytest.approx(0.5 / 2.5)  # (the main's own lands with its hit)
 
 
 def test_the_ledger_holds_every_model_here():
@@ -670,31 +685,45 @@ def test_the_reaper_coin_spends_the_power_charges_at_each_stealth_entry():
     assert without > 2.5  # (what still counted as held before)
 
 
-def _cycle(**more):  # (a Normal monster of 1,000 Life; a Hit of 500)
-    return {"fight": 4.0, "travel": 2.0, "kills": 2.0, "life": 2844.0, "damage": 1000.0,
-            "shares": {"Normal": 0.5, "Magic": 0.3, "Rare": 0.2}, **more}
+SHARES = {"Normal": 0.5, "Magic": 0.3, "Rare": 0.2}
+
+
+def _touch(damage, targets, uses=2.0, **gains):
+    return m8.touch_ratio(SHARES, 6.0, 70_000.0, damage, uses, targets, 2.0, m8.TouchGains(**gains))
 
 
 def test_a_reapers_touch_saves_the_life_of_a_normal_or_magic_monster():
-    sources = m8.touch_sources({"slain": 1.0}, _cycle(), 2.0)
-    assert sources[0][1:] == (pytest.approx(2.0), pytest.approx(0.4))  # (0.4 Rares a second x 5 Power)
-    spent, share, factor = m8.touch_saving(sources, _cycle(), 2.0)
-    assert (spent, share) == (pytest.approx(1.6), pytest.approx(1.0))  # (no more than the Normal and Magic ones you meet)
-    assert factor == pytest.approx(1 / (1 - (0.5 * 500 + 0.3 * 1980) / 2844))
-    assert m8.touch_saving(sources, _cycle(damage=1e5), 2.0)[2] == 1  # (one Hit kills them all anyway)
-    assert m8.touch_saving([("20 every 50 s", 2.0, 0.02)], _cycle(), 2.0)[0] == pytest.approx(1.6 * 0.3)  # (lost after 15 s)
-    assert m8.touch_saving([], _cycle(), 2.0) == (0, 0, 1)
+    ratio, gained, share = _touch(30_000.0, 1.0, slain=1.0)
+    assert ratio > 1.3 and gained > 0 and 0.5 < share <= 1
+    assert _touch(30_000.0, 1.0) == (1.0, 0.0, 0.0)  # (no source)
+    assert _touch(3e6, 1.0, slain=1.0)[0] == pytest.approx(1.0)  # (one Hit kills each of them anyway)
+    assert _touch(30_000.0, 1.0, slain=2.0)[2] >= share  # (Deathblow beside the notable)
+    once = _touch(30_000.0, 1.0, coin=3.0, entry=60.0)
+    assert once[0] < _touch(30_000.0, 1.0, coin=3.0, entry=6.0)[0]  # (a rarer Stealth entry, fewer kills)
+
+
+def test_the_rare_sets_the_pace_of_a_wide_skill():
+    """(A67-612) Six targets at 15,000 a second: the touches can't kill the Rare, so the pack falls little sooner."""
+    narrow, wide = _touch(15_000.0, 1.0, slain=1.0)[0], _touch(15_000.0, 6.0, slain=1.0)[0]
+    assert 1.0 < wide < 1.15 < narrow  # (x1.45 before for the clear, where the auditor's played packs give x1.09)
+    from builder.search import objective as ob
+
+    score = ob.PACK_SIZE / 6.0 * (ob.MONSTER_LIFE / 15_000.0 + 1 / 2.0)
+    factor = m8.touch_factor(wide, 15_000.0, 6.0, 2.0)
+    assert ob.PACK_SIZE / 6.0 * (ob.MONSTER_LIFE / (15_000.0 * factor) + 1 / 2.0) == pytest.approx(score / wide)
+    assert m8.touch_factor(1.0, 15_000.0, 6.0, 2.0) == pytest.approx(1.0)
 
 
 def test_every_source_of_reapers_touch_counts():
-    def one(lines, **more):
-        got = m8.touch_sources(lines, _cycle(), 2.0, **more)
-        return got[0][1] if got else 0.0
-    assert one({"unarmed": 1.0}, unarmed=True) == pytest.approx(0.4 * 16)  # (8,000 Life at 500 a Hit)
-    assert one({"unarmed": 1.0}) == 0 and one({"coin": 1.0}) == 0
-    assert one({"coin": 1.0}, coin=(0.5, 0.25)) == 0.5
-    assert one({}, chords=True) == pytest.approx(2 * 4 / 6 * 4 / 7)
-    assert one({}, streak=True) == pytest.approx(2 * (0.5 + 0.6 + 1.0) / 1000 * 20)
+    for source in ({"slain": 1.0}, {"unarmed": 1.0}, {"coin": 3.0, "entry": 5.0}, {"chords": True}, {"streak": True}):
+        ratio, gained, share = _touch(20_000.0, 2.0, **source)
+        assert ratio > 1 and gained > 0 and share > 0, source
+    area = m8._area(tuple(SHARES.items()), 6.0)
+    fight, gained, _ = m8._play_area(area, 25_000.0, 10_000.0, 2.0, 1.0, 2.0, m8.TouchGains(streak=True), True)
+    assert gained == 20  # (once an area)
+    fight, gained, _ = m8._play_area(area, 25_000.0, 10_000.0, 2.0, 1.0, 2.0, m8.TouchGains(chords=True), True)
+    assert gained == pytest.approx(4 / 7 * 2 * fight, abs=2.1)  # (4 every 7 uses)
+    assert m8._play_area(area, 25_000.0, 10_000.0, 2.0, 1.0, 20.0, m8.TouchGains(streak=True), True)[2] <= 20
     lines = m8.touch_lines([{"source": "item:Weapon 1", "text": SLAIN_LINE}], {"Reaper's Touch"})
     assert lines["slain"] == 2  # (Deathblow and the notable the tool holds itself)
     tree = {"source": "passive:Reaper's Touch", "text": SLAIN_LINE}
@@ -714,7 +743,7 @@ def test_reapers_touch_counts_on_maps_only(monkeypatch, mapping):
     if not mapping:
         assert note["value"] == 0 and "Unique" in note["basis"] and objective.CLEAR_ADDED_NOTE not in note
         return
-    assert note[objective.CLEAR_ADDED_NOTE] > 0 and "Reaper coin's 0.50 Power Charges" in note["basis"]
+    assert note[objective.CLEAR_ADDED_NOTE] > 0 and "Reaper coin's 2.0 Power Charges every 4.0 s" in note["basis"]
     assert m8.reapers_touch(build, main, [], {"Spell"}) == []
     seen.update({"TotalDPS": 0.0, "AverageDamage": 0.0})
     assert objective.CLEAR_ADDED_NOTE not in m8.reapers_touch(build, main, entries, {"Spell"})[0]  # (no Hits)

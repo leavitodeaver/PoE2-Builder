@@ -2370,8 +2370,9 @@ def test_a_main_skill_that_consumes_ignite_keeps_pobs_ignite_dps_to_the_share_th
     # 2 hits/s, 50% Ignite chance, 4 s Ignites: last 0.5 s, immune 1 s, 1 s to Ignite again -> 20%; PoB counts 100%
     scale, how = c.consumed_ignite_scale(4.0, 2.0, 0.5, 4.0, own=True)
     assert abs(scale - 0.2) < 1e-9 and "immune 1 s" in how
-    # another skill's Ignite: reapplied at once (upper bound): 0.5 / 1.5; PoB at half the stacks -> doubled, capped at 1
-    assert abs(c.consumed_ignite_scale(0.0, 2.0, 0.0, 4.0, own=False)[0] - 1 / 3) < 1e-9
+    # another skill's Ignite: reapplied at once (upper bound), but between two hits, so it lasts half an interval (A67-613):
+    # 0.25 / 1.25; PoB at a fifth of that -> capped at 1
+    assert abs(c.consumed_ignite_scale(0.0, 2.0, 0.0, 4.0, own=False)[0] - 1 / 5) < 1e-9
     assert c.consumed_ignite_scale(0.2, 2.0, 0.0, 4.0, own=False)[0] == 1.0
     assert c.consumed_ignite_scale(1.0, 0.0, 0.5, 4.0, own=True)[0] == 1.0  # (no hits: left as PoB has it)
 

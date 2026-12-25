@@ -340,7 +340,8 @@
   notes: >-
     MISSING8 (A67-609). The coin consumes every Power Charge at each Stealth entry (an OVERCOUNT before: they counted as held).
     Reaper's Touch from the coin, the Assassin's notable, Deathblow, Unarmed Hits, Death's Harp and Soul Collector kills Normal and
-    Magic monsters with one Hit: the Life saved a pack goes to the clear score (an UNDERCOUNT to 0 before). Nothing on a Unique.
+    Magic monsters with one Hit: an area's packs played Hit by Hit with and without them, the ratio in the clear score (an UNDERCOUNT
+    to 0 before; A67-612: a Rare still sets a wide skill's pace). Nothing on a Unique.
   sources: ["builder/search/missing8.py section 26", "builder/search/conditions.py REAPER", "game 27643583 KeywordPopups ReapersTouch, Killstreak, Power; Mods AssassinCoinReaper1, UniqueReapersTouchOnKill1; PassiveSkills AscendancyShadow1Notable1"]
   status: proposed
 

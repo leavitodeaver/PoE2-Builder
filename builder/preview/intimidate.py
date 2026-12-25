@@ -7,7 +7,9 @@ cooldown can be bypassed by expending an Endurance Charge" (poe2db's 1.0 page, r
 What this module counts: the Shockwaves. Uses a second = the Intimidate group's own use rate
 (conditions.skill_use_rate: on its cooldown, PoB's cooldown recovery included); Empowered attacks a use = the boss's
 Power (models.power_of: 20 for a Unique, more with the build's Power lines) // 10, at most 5; at most the main skill's own
-uses (each Empowered attack is one of them); each Shockwave = the main skill's hit x its Attack Damage
+uses (each Empowered attack is one of them), one Shockwave each: the boss is one enemy Hit ("Empowered Attacks Trigger a Shockwave on up
+to the first {1} enemies Hit", intimidate.csd: 5, from 1.0.1 5 to 7 by level; more from adds and packs: not counted, an UNDERCOUNT there);
+each Shockwave = the main skill's hit x its Attack Damage
 (SHOCKWAVE_MULT at Intimidate's gem level) / the main skill's own damage effectiveness at its gem level (PoB's LedgerBaseMultiplier, the yardstick supports.py's giant sword uses; LOW: the
 Shockwave taken to carry the main skill's modifiers). The main must be a Melee Attack, else 0, said.
 NOT here, routed: the Intimidated debuff on the boss (10% increased damage taken; 8 s from each use) is MECH-A's
@@ -37,14 +39,13 @@ COOLDOWN_S = 8.0  # the gem's own (gems.json); PoB's Warcry path gives a 0-damag
 
 
 def power_cap(level: float | None = None) -> float:
-    """(REL10, patch 1.0.1: "the number of Shockwaves now scales up with Level, now 7 at level 20 (previously 5 at all
-    levels)") the Power that counts at Intimidate's gem level: the smaller of the newest export's Power cap and its most
-    Shockwaves a Warcry x 10; 50 in 1.0.0's data at every level."""
+    """The Power that counts at Intimidate's gem level: the newest export's Power cap, 50 at every level in 1.0.0 and 1.0.1. (REL10
+    also held it to 10 x insulting_cry_max_triggered_shockwaves_per_action, 5, and 5 to 7 by level from 1.0.1: "the number of
+    Shockwaves now scales up with Level". That number is the enemies ONE Empowered attack sends a Shockwave from, not the attacks it
+    Empowers: intimidate.csd's text, above; MISSING8.)"""
     from builder.search import live_stats
 
-    return min(live_stats.value("IntimidatePlayer", "warcry_empowers_per_X_monster_power_mp_cap", POWER_CAP, level),
-               POWER_PER_EMPOWER * live_stats.value("IntimidatePlayer", "insulting_cry_max_triggered_shockwaves_per_action",
-                                                    POWER_CAP / POWER_PER_EMPOWER, level))
+    return live_stats.value("IntimidatePlayer", "warcry_empowers_per_X_monster_power_mp_cap", POWER_CAP, level)
 
 
 def empowered(power: float, level: float | None = None) -> int:

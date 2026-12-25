@@ -6,9 +6,11 @@ with a note that says so.
 """
 from __future__ import annotations
 
+import functools
 import math
+import random
 import re
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, NamedTuple
 
 from builder.search import live_stats
 from builder.search.models import number
@@ -1394,12 +1396,16 @@ def ash_cover(spirits: float, how: str, spirit_seconds: float) -> tuple[list[dic
 # - Death's Harp's Chords: the 6th gives 2 and the 7th repeats it, 4 every 7 uses of the main Projectile Attack while you fight;
 # - Soul Collector: Killstreak 60 gives 20, once an area. How many monsters an area holds is in no data: taken as 1,000 Power, the
 #   last milestone's own number (LOW).
-# Whole packs (THE USER's rule): the monsters killed a second, their Normal and Magic share, at most that many touches spent (and only
-# those spent within 15 s of a gain). A touched monster costs you one Hit instead of its Life: the Life saved, as a share of the
-# pack's, goes to the clear score alone (objective.CLEAR_ADDED_NOTE).
+# Whole packs (THE USER's rule), played: one area's packs (AREA_POWER of monsters, the map mix's own shares and pack size, seeded, so the
+# same build always reads the same) Hit by Hit, once with the touches and once without. A touch kills a Normal or Magic monster in one
+# Hit; a Rare still takes its Life, and with several targets it is the Rare that sets the pack's time (A67-612, AUDIT112, an OVERCOUNT:
+# a formula that shared every monster's Life among the targets gave x1.45 where x1.09 is right). You Hit the first monsters until they
+# are dead, or turn a free Hit to the next one at once: both are played and the smaller gain counts. The ratio of the two fights
+# shortens the clear score's own (objective.CLEAR_ADDED_NOTE: the clear score alone).
 # Caveats checked: your own Hits only (a minion main spends none), a main without Hits spends none, a monster that dies to one Hit
 # anyway saves nothing, a boss takes none of it (Unique) and his adds die at the boss preset's pace whatever kills them. Map bosses'
-# 20 Power isn't counted as a source (an UNDERCOUNT); the faster clear doesn't feed back into the kills (an UNDERCOUNT).
+# 20 Power isn't counted as a source (an UNDERCOUNT). You don't choose whom to Hit first (the Rare first would feed the rest: a play
+# this doesn't read, an UNDERCOUNT).
 REAPERS_ENTRY = "model-missing8-reapers-touch"
 TOUCH_SLAIN = re.compile(r"^Gain (\d+(?:\.\d+)?) Reaper's Touch per Power of slain Rare or Unique Enemies$", re.I)
 TOUCH_UNARMED = re.compile(r"^Gain (\d+(?:\.\d+)?) Reaper's Touch when you Hit a Rare or Unique Enemy with Unarmed Attacks$", re.I)
@@ -1407,7 +1413,8 @@ TOUCH_NODE = "Reaper's Touch"
 TOUCH_MOST, TOUCH_SECONDS = 100.0, 15.0
 MONSTER_POWER = {"Normal": 1.0, "Magic": 2.0, "Rare": 5.0}
 STREAK_TOUCHES, AREA_POWER = 20.0, 1000.0
-CHORD_TOUCHES, CHORD_GAINS = 4 / 7, 2 / 7  # (a use: the 6th Chord's 2 and the 7th's repeat)
+STREAK_AT, CHORDS = 60.0, 7  # (the Killstreak milestone; every 7th use of the Harp's Projectile Attack repeats the 6th's 2)
+TOUCH_STEPS = 10  # (the most steps a Normal's Life is played in; one area and 10 steps read within 2.3% of twelve areas and 40 steps)
 
 
 def reaper_entries(build: Any, texts: Iterable[str]) -> float:
@@ -1436,45 +1443,116 @@ def touch_lines(entries: Iterable[dict], have: Iterable[str]) -> dict[str, float
     return out
 
 
-def touch_sources(lines: dict, cycle: dict, uses: float, coin: tuple[float, float] = (0.0, 0.0), unarmed: bool = False,
-                  chords: bool = False, streak: bool = False) -> list[tuple[str, float, float]]:
-    """[(source, Reaper's Touch a second, gains a second)] on a map: `cycle` is packs.clear_cycle's, `uses` the main skill's uses a
-    second, `coin` the Power Charges the Reaper coin consumes and your Stealth entries, a second."""
+class TouchGains(NamedTuple):
+    """What a build gains Reaper's Touch from: `slain` for each Power of a slain Rare, `unarmed` a Hit on a Rare, `coin` at each Stealth
+    entry, one every `entry` s, Death's Chords, Soul Collector's 20 an area."""
+    slain: float = 0.0
+    unarmed: float = 0.0
+    coin: float = 0.0
+    entry: float = 0.0
+    chords: bool = False
+    streak: bool = False
+
+
+@functools.lru_cache(maxsize=16)
+def _area(shares: tuple, size: float) -> tuple:
+    """One area's packs until AREA_POWER is met: each (a number in [0, 1) for the targets' fraction, its monsters' rarities)."""
+    rnd, power, packs = random.Random(8000), 0.0, []
+    names, weights = zip(*shares)
+    while power < AREA_POWER:
+        count = max(int(size) + (rnd.random() < size - int(size)), 1)
+        pack = tuple(rnd.choices(names, weights)[0] for _ in range(count))
+        power += sum(MONSTER_POWER[r] for r in pack)
+        packs.append((rnd.random(), pack))
+    return tuple(packs)
+
+
+def _play_area(packs: tuple, life: float, hit: float, uses: float, targets: float, travel: float, gains: TouchGains,
+               stay: bool) -> tuple[float, float, float]:
+    """(seconds spent fighting, Reaper's Touch gained, spent) over an area: `life` a Normal monster's, `hit` one use's damage to each of its
+    `targets`, `travel` s between packs. `stay`: you Hit the same monsters until all of them are dead."""
+    from builder.search import packs as pack_mod
+
+    lives = {r: life * x for r, x in pack_mod.RARITY_LIFE.items()}
+    step = max(int(life / (TOUCH_STEPS * hit)), 1)  # (tiny Hits several at a time: at most this part of a Normal's Life a step)
+    now = fight = gained = spent = bank = power = 0.0
+    last, entry, use = -math.inf, gains.entry or math.inf, 0
+    for part, pack in packs:
+        want, waiting, batch = int(targets) + (part < targets - int(targets)), [[r, lives[r]] for r in pack], []
+        while waiting or batch:
+            if not stay or not batch:
+                while waiting and len(batch) < want:
+                    batch.append(waiting.pop())
+            now += step / uses
+            fight += step / uses
+            got = 0.0
+            while entry <= now:
+                got, entry = got + gains.coin, entry + gains.entry
+            if gains.chords:
+                got += 2.0 * sum(n % CHORDS in (0, CHORDS - 1) for n in range(use + 1, use + step + 1))
+            use += step
+            if now - last > TOUCH_SECONDS:
+                bank = 0.0
+            for m in batch:
+                if bank + got >= 1 and m[0] != "Rare":
+                    bank, spent, m[1] = bank - 1, spent + 1, 0.0
+                    continue
+                m[1] -= hit * step
+                if m[0] == "Rare":
+                    got += gains.unarmed * step + (gains.slain * MONSTER_POWER["Rare"] if m[1] <= 0 else 0.0)
+            before = power
+            power += sum(MONSTER_POWER[m[0]] for m in batch if m[1] <= 0)
+            if gains.streak and before < STREAK_AT <= power:
+                got += STREAK_TOUCHES
+            if got > 0:
+                last, gained, bank = now, gained + got, min(bank + got, TOUCH_MOST)
+            batch = [m for m in batch if m[1] > 0]
+        now += travel
+    return fight, gained, spent
+
+
+@functools.lru_cache(maxsize=512)
+def _plain_uses(shares: tuple, size: float, hits: float, targets: float, stay: bool) -> float:
+    """Uses the area's packs take without Reaper's Touch, a Normal's Life being `hits` Hits (whatever your pace or the walk)."""
+    return _play_area(_area(shares, size), hits, 1.0, 1.0, targets, 0.0, TouchGains(), stay)[0]
+
+
+@functools.lru_cache(maxsize=512)
+def _touch_ratio(shares: tuple, size: float, life: float, hit: float, uses: float, targets: float, travel: float,
+                 gains: TouchGains) -> tuple[float, float, float]:
+    area, rows = _area(shares, size), []
+    met = sum(r != "Rare" for _, pack in area for r in pack)
+    for stay in (True, False) if targets > 1 else (True,):
+        fight, gained, spent = _play_area(area, life, hit, uses, targets, travel, gains, stay)
+        plain = _plain_uses(shares, size, life / hit, targets, stay) / uses
+        rows.append((max(plain / fight, 1.0), gained / (fight + travel * len(area)), spent / max(met, 1)))
+    return min(rows)
+
+
+def touch_ratio(shares: dict, size: float, life: float, damage: float, uses: float, targets: float, travel: float,
+                gains: TouchGains) -> tuple[float, float, float]:
+    """(how many times faster the packs fall with Reaper's Touch, touches gained a second, the share of the Normal and Magic monsters
+    they kill): `life` an average monster's, `damage` a second to each target. Inputs held to 3 figures, so near builds share it."""
     from builder.search import packs
 
-    shares, kills = cycle["shares"], cycle["kills"]
-    rares, fighting = kills * shares["Rare"], cycle["fight"] / (cycle["fight"] + cycle["travel"])
-    out = []
-    if lines.get("slain"):
-        out.append((f"{rares:.2f} Rares killed a second x {MONSTER_POWER['Rare']:g} Power", lines["slain"] * MONSTER_POWER["Rare"] * rares, rares))
-    if lines.get("unarmed") and unarmed:
-        normal = cycle["life"] / sum(shares[r] * packs.RARITY_LIFE[r] for r in shares)
-        hits = max(1.0, normal * packs.RARITY_LIFE["Rare"] * uses / cycle["damage"])
-        out.append((f"{hits:.1f} Unarmed Hits on each Rare", rares * min(lines["unarmed"] * hits, TOUCH_MOST), rares * hits))
-    if lines.get("coin") and coin[0] > 0:
-        out.append((f"the Reaper coin's {coin[0]:.2f} Power Charges a second", coin[0], coin[1]))
-    if chords and uses > 0:
-        out.append(("Death's Chords, 4 every 7 uses", uses * fighting * CHORD_TOUCHES, uses * fighting * CHORD_GAINS))
-    if streak:
-        areas = kills * sum(shares[r] * MONSTER_POWER[r] for r in shares) / AREA_POWER
-        out.append((f"Soul Collector's {STREAK_TOUCHES:g} an area", areas * STREAK_TOUCHES, areas))
-    return out
+    if min(size, life, damage, uses, targets) <= 0 or not any(gains):
+        return 1.0, 0.0, 0.0
+
+    def short(x: float) -> float:
+        return float(f"{x:.3g}")
+    normal = life / sum(s * packs.RARITY_LIFE[r] for r, s in shares.items())
+    return _touch_ratio(tuple((r, round(s, 3)) for r, s in shares.items()), round(size, 1), short(normal), short(damage / uses), short(uses),
+                        round(min(max(targets, 1.0), size), 1), short(travel), TouchGains(*(short(float(x)) for x in gains[:4]), *gains[4:]))
 
 
-def touch_saving(sources: list[tuple[str, float, float]], cycle: dict, uses: float) -> tuple[float, float, float]:
-    """(Reaper's Touch spent a second, the share of the Normal and Magic monsters it kills, the clear damage's factor)."""
-    from builder.search import packs
+def touch_factor(ratio: float, damage: float, targets: float, uses: float) -> float:
+    """The damage factor with which the clear score's own fight (objective.clear_score: Life / damage + 1 / uses, a use at least a
+    tenth) ends `ratio` times sooner."""
+    from builder.search import objective
 
-    shares = cycle["shares"]
-    small = {r: shares[r] for r in ("Normal", "Magic")}
-    met = cycle["kills"] * sum(small.values())
-    if met <= 0 or cycle["life"] <= 0:
-        return 0.0, 0.0, 1.0
-    spent = min(sum(t for _, t, _ in sources), met * min(1.0, TOUCH_SECONDS * sum(g for _, _, g in sources)))
-    normal = cycle["life"] / sum(shares[r] * packs.RARITY_LIFE[r] for r in shares)
-    one = cycle["damage"] / max(uses, 1e-9)
-    saved = spent / met * sum(s * max(normal * packs.RARITY_LIFE[r] - one, 0.0) for r, s in small.items()) / cycle["life"]
-    return spent, spent / met, 1 / max(1 - saved, 1e-3)
+    alone = objective.MONSTER_LIFE / damage
+    left = max((alone + 1 / uses) / max(ratio, 1.0) - 1 / uses, 0.1 / uses)
+    return max(alone / left, 1.0)
 
 
 def reapers_touch(build: Any, main: Any, entries: list[dict], main_types: set[str]) -> list[dict]:
@@ -1506,17 +1584,24 @@ def reapers_touch(build: Any, main: Any, entries: list[dict], main_types: set[st
         return [{**note, "basis": f"{main.name}'s damage is its minions', and only your own Hits spend Reaper's Touch: 0"}]
     if number(stats.get("LedgerNoHit")) or max(number(stats.get("TotalDPS")), number(stats.get("AverageDamage"))) <= 0:
         return [{**note, "basis": f"{main.name} doesn't Hit, and only Hits spend Reaper's Touch: 0"}]
-    uses = objective.clear_estimate(stats, cycle["damage"])["uses_per_second"]
-    consumed = ((getattr(build, "consume_all", None) or {}).get("Power") or {}).get(conditions.REAPER) or (0.0, 0.0)
-    sources = touch_sources(lines, cycle, uses, (number(consumed[0]), number(consumed[1])),
-                            number(stats.get("LedgerUnarmedMelee")) > 0, chords, streak)
-    spent, share, factor = touch_saving(sources, cycle, uses)
-    if spent <= 0:
+    parts = objective.clear_estimate(stats, cycle["damage"])
+    uses = parts["uses_per_second"]
+    spent, entered = [number(x) for x in (((getattr(build, "consume_all", None) or {}).get("Power") or {}).get(conditions.REAPER) or (0, 0))[:2]]
+    coin = spent / entered if lines["coin"] and spent > 0 and entered > 0 else 0.0
+    unarmed = lines["unarmed"] if number(stats.get("LedgerUnarmedMelee")) > 0 else 0.0
+    gains = TouchGains(lines["slain"], unarmed, coin, 1 / entered if coin else 0.0, chords, streak)
+    ratio, gained, share = touch_ratio(cycle["shares"], cycle["size"], objective.MONSTER_LIFE, cycle["damage"], uses,
+                                       parts["targets"], cycle["travel"], gains)
+    if gained <= 0:
         return [{**note, "basis": "you have a source of Reaper's Touch, but this build gains none of it (no Power Charges at a Stealth "
                                   "entry, or a main skill that isn't Unarmed): 0"}]
-    added = cycle["damage"] * (factor - 1)
-    note.update(value=f"x{factor:.3f} damage while clearing", basis=(
-        f"{sum(t for _, t, _ in sources):.2f} gained a second ({'; '.join(f'{how}: {t:.2f}' for how, t, _ in sources)}), {spent:.2f} spent: "
-        f"{share:.0%} of the Normal and Magic monsters you meet die to one Hit, whatever their Life. Counted in the clear score only"),
+    factor = touch_factor(ratio, cycle["damage"], parts["targets"], uses)
+    words = [w for w, on in ((f"{lines['slain']:g} for each Power of a slain Rare", lines["slain"]), ("your Unarmed Hits on Rares", unarmed),
+                             (f"the Reaper coin's {coin:.1f} Power Charges every {gains.entry:.1f} s", coin),
+                             ("Death's Chords, 4 every 7 uses", chords), (f"Soul Collector's {STREAK_TOUCHES:g} an area", streak)) if on]
+    note.update(value=f"packs fall x{ratio:.2f} as fast", basis=(
+        f"{gained:.2f} gained a second ({'; '.join(words)}): {share:.0%} of the Normal and Magic monsters die to one Hit, whatever their Life; "
+        f"a Rare doesn't, and it sets the pace of a wide skill. An area's packs played Hit by Hit with and without them, {parts['targets']:.1f} "
+        "monsters a use. Counted in the clear score only"),
         play="Hit packs with a skill that reaches many monsters: each Normal or Magic monster hit spends one and dies")
-    return [{**note, objective.CLEAR_ADDED_NOTE: added}]
+    return [{**note, objective.CLEAR_ADDED_NOTE: cycle["damage"] * (factor - 1)}]
