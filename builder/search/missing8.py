@@ -1008,16 +1008,18 @@ def rage_step_support(name: str, main: str, rage: float, path: dict | None) -> t
         "play": "Keep your Rage up"}]
 
 
-def rage_steps(build: Any, main: Any, rage: float) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) of rage_step_support for each such support in the main skill's group."""
+def rage_steps(build: Any, main: str | None, rage: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of rage_step_support for each such support in the main skill's group. `main`: the main skill's name
+    (Assumptions.main_skill). (MISSING11, POE2T38710) It was read as an object with a group: every build whose Rage swings stopped
+    with an AttributeError."""
     path = getattr(build, "rage_path", None)
     if main is None or not path or not isinstance(path[0], dict):
         return [], []
-    gems = {x.get("name") for g in build.groups() if g.get("index") == main.group for x in g.get("gems") or [] if x.get("enabled", True)}
+    gems = {x.get("name") for x in (build.main_group() or {}).get("gems") or [] if x.get("enabled", True)}
     mods, notes = [], []
     for name in RAGE_STEPS:
         if name in gems:
-            more, said = rage_step_support(name, main.name, rage, path[0])
+            more, said = rage_step_support(name, main, rage, path[0])
             mods, notes = mods + more, notes + said
     return mods, notes
 
