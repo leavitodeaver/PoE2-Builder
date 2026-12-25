@@ -451,12 +451,15 @@
     MISSING6 (U153, an UNDERCOUNT: 0 before). "The same explosion is also Triggered if you are Hit while Sprinting", with no cooldown (GGG's
     1.0.1 notes; the export's 1 s is the tooltip they withdrew), damage you deal to yourself included (the withdrawn draft of the same
     note). Queen's Procession hits you every 0.3 s as its swarm Hits, so each bout on a boss gets one explosion a tick (100% of the
-    Shade's: the same multiplier at every level), and one for each of Heartbound Loop's hits meanwhile. A bout still stops one hit short of
+    Shade's: the same multiplier at every level), and one for each of Heartbound Loop's hits meanwhile: at the Minion deaths that go on
+    without you (MISSING11, AUDIT112 A67-622: the boss's hits, Witchtoads while their curse lasts, a trigger that feeds itself), for a button
+    ends the Sprint (all deaths before: an OVERCOUNT of up to x3). The side skills you press stop with the main one (A67-623), and each
+    explosion Extracts one of the swarm's Impales (A67-624). A bout still stops one hit short of
     your Heavy Stun, so Stun Threshold and Armour decide how long it lasts; a build that can't be Heavy Stunned while Sprinting (Edyrn's
     Tusks, a jewel) never stops (UNVERIFIED that it holds for the swarm's own hits). New with it: the swarm's hits on you cost
     Life (nothing charged them, an OVERCOUNT of defence). Without Queen's Procession a Hit trips you: counted for a build that can't be
     tripped, at the boss's landed hits; Heartbound Loop's alone are a row that counts 0 (UNVERIFIED whether they trip you).
-  sources: ["builder/search/models.py (queens_procession_priced)", "builder/search/missing6.py (SPRINT_BLAST's note, sprint_blast, sprint_alone, keep_swarm)", "GrantedEffectStatSets ExplodeShadowIllusionSprintingPlayer, QueensProcessionReservationPlayer; ActiveSkills shadow_illusion, queens_procession_reservation; KeywordPopups Sprint, Hit; game 27643583", "1.0.1 patch notes lines 205, 222, 223, 345", "poe2db Queens_Procession, Shadow_Illusion, Heavy_Stun, Version_1.0.1 (25 Dec 2026)"]
+  sources: ["builder/search/models.py (queens_procession_priced, minion_died_alone, sprint_loss)", "builder/search/missing6.py (SPRINT_BLAST's note, sprint_blast, pressed_sides, sprint_alone, keep_swarm)", "GrantedEffectStatSets ExplodeShadowIllusionSprintingPlayer, QueensProcessionReservationPlayer; ActiveSkills shadow_illusion, queens_procession_reservation; KeywordPopups Sprint, Hit; game 27643583", "1.0.1 patch notes lines 205, 222, 223, 345", "poe2db Queens_Procession, Shadow_Illusion, Heavy_Stun, Version_1.0.1 (25 Dec 2026)"]
   test_in_game: "As a Ritualist with Gloomform and Queen's Procession, sprint through a boss: one explosion at each hit on yourself? With Heartbound Loop and no Queen's Procession, sprint as a Minion dies: does it explode, and do you stay on your feet?"
   status: proposed
 - id: model-missing6-sprint-packs
@@ -533,7 +536,7 @@
     in no file), the extra Hits of a Readied Spin for the on-hit readers, Combo above one a use, the series of a Perforate or Haemorrhage
     beside another main skill. You are taken to stay at the boss for the use.
   sources: ["builder/search/strikes.py", "Metadata/Characters/Timelines: staff_double_spin/whirling_assault.atl, multistab/multistab_base.atl, sword_channelled_dash/blood_blade.atl, sword_blade_dance/charged_slash.atl, dagger_slash_combo/shadow_extraction.atl, game 27643583", "ActiveSkills descriptions, game 27643583", "patch 0.5.0: Whirling Assault creates multiple damaging areas around you as you move"]
-  test_in_game: "Use Whirling Assault, then Rapid Assault, alone beside a training dummy and count the damage numbers of one use (we expect 8, and 5 small ones with 1 large one)."
+  test_in_game: "Use Whirling Assault, then Rapid Assault, alone beside a training dummy and count the damage numbers of one use (we expect 8, and 5 small ones with 1 large one). Or: with a Combo skill bound, use Whirling Assault once beside one big enemy and read the Combo it built: about 8, or 4 to 5 if only one end of the staff hits?"
   status: proposed
 - id: model-missing6-intimidate-shockwaves
   title: "Intimidate: an Empowered attack sends a Shockwave from each of the first enemies it hits (5; 7 at gem level 20 since 1.0.1), in map packs and beside a boss's adds"
@@ -564,8 +567,10 @@
   notes: >-
     MISSING6 (U159; an UNDERCOUNT of Minions alive against a boss). The game's keyword text, new in 1.0. Between two of the boss's hits more
     than 8 s apart a Reviving Minion now gets 20% of its Life back a second, on top of its regeneration and the build's heals
-    (models.life_walk_deaths, use by use). The speed is in no file we read: 20% is what a real Squire's panel showed (UNVERIFIED that it is
-    this heal). Only the boss's hits count as damage here, so ground that burns the Minions makes it too high. The row without it stands
+    (models.life_walk_deaths, use by use). The speed is in no file we read: the game holds a hidden buff for the heal, BuffDefinitions row
+    2336 "passive_minion_healing", with no stat and no number (checked: that table and every stat id by meaning, 27643583, AUDIT112; no page
+    or clip of ours gives it). 20% is what a real Squire's panel showed (UNVERIFIED that it is this heal); 10% to 50% would change the deaths
+    by -17% to +22%. Only the boss's hits count as damage here, so ground that burns the Minions makes it too high. The row without it stands
     beside the others. Not touched: Wolves, zombies and totems (not Reviving), Minion Pact's own drain, map packs.
   sources: ["KeywordPopups Reviving Minion, game 27491293 and 27643583 (0.5's files don't have the line)", "metabot.gg's glossary (reviving-minions), the same words", "builder/search/models.py (REVIVING_CALM, life_walk_deaths)"]
   test_in_game: "Let an enemy hurt a Reviving Minion once, walk away, and time how long it takes from 8 seconds after the hit until its Life is full."
@@ -618,6 +623,6 @@
     you take between two Strikes, at the pace every "when hit" gain uses; the stacks taken to add up, LOW), and for Minions their belt
     line and Minion Splash I and II. Nothing for a lone boss: the struck enemy takes none of it. Not counted: a boss's adds, other Strike
     skills beside the main one, Minions whose gem carries no Strike type, Pale Sovereign's Demand's "Moderate Enhancement Affinity" form.
-  sources: ["builder/search/missing6.py (splash_on_packs)", "KeywordPopups MeleeSplash, Reckoning, DivineStrikes, game 27643583", "https://poe2db.tw/us/Splash_Damage", "https://poe2db.tw/us/Reckoning"]
+  sources: ["builder/search/missing6.py (splash_on_packs)", "KeywordPopups MeleeSplash, Reckoning, DivineStrikes, game 27643583", "patch 0.5.0: Melee Attacks can now only apply Splash Damage once per damaging area", "https://poe2db.tw/us/Splash_Damage", "https://poe2db.tw/us/Reckoning"]
   test_in_game: "Strike a monster in a pack with a Cultist Greathammer in hand: do its neighbours take the same damage number as the one you hit?"
   status: proposed

@@ -9949,6 +9949,9 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     groups = [g for g in build.groups() if g["enabled"] and g["index"] != main_index]
     # (MECHR67; models.QP_TICK_10's note) Queen's Procession: its bouts' hits a second, whether it sprints, whether it Impales
     swarm_bout, swarm_row, swarm_gain = getattr(build, "queens_procession_bout", None), None, 0.0
+    # (MISSING11, A67-624) Gloomform's explosion at each of its hits: your Attack's Hit, so it Extracts one ("[Attack] Hits against
+    # Impaled targets will Extract", KeywordPopups Impale), as the Shade's own row does; 0 where your hits can Impale themselves
+    shade_row, shade_blast = None, bool(getattr(build, "sprint_blast", None))
     # (another group's rows only where something Impales: the main skill, a line naming Impale, or an Impaling gem)
     wanted = bool(swarm_bout and swarm_bout[2]) or (models.impale_parts(row)["inflict"] > 0 or any("impale" in t.lower() for t in texts) or bool(others)
               or any(n.get("name") in models.IMPALE_GEMS for g in build.groups() if g["enabled"] for n in g.get("gems") or []))
@@ -9977,6 +9980,8 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         if str(rate.get("name") or "").split(":")[0].strip() == models.QUEENS_PROCESSION:
             swarm_row = parse4_lines.impale_cold_row(rate, rate) if impale_cold else rate
             continue  # (it hits only while you sprint: below, never at its use rate)
+        if shade_blast and str(rate.get("name") or "").split(":")[0].strip() == models.SHADOW_ILLUSION:
+            shade_row = rate
         if str(rate.get("name") or "").split(":")[0].strip() == r10_models10.GRAVEN_STAKES:
             side = (number(rate.get("speed")) if rate.get("triggered")
                     else conditions_mod.skill_use_rate(rate, choices)[0])
@@ -10005,6 +10010,8 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
                 others.append(screams)
     if swarm_row is not None and swarm_bout:
         with_swarm = [*others, (models.QUEENS_PROCESSION, swarm_bout[0], swarm_row)]
+        if shade_row is not None:
+            with_swarm.append((f"{models.SHADOW_ILLUSION} while you sprint", swarm_bout[0], shade_row))
         swarm_gain = max(models.impale_others(row, with_swarm)[0] - models.impale_others(row, others)[0], 0.0)
         others = with_swarm if swarm_bout[1] else others
     build.queens_procession_impales = swarm_gain  # (queens_procession_built's choice reads it a pass later)
@@ -12834,6 +12841,10 @@ class Assumptions:
         build.self_damage, heart_notes = models.heartbound_damage(
             heart_texts, build.minion_died, number(heart_def.get("Armour")),
             number(heart_def.get("PhysicalDamageReductionMax")) or 90.0)
+        # (MISSING11, A67-622) the deaths that go on while you Sprint, for Gloomform's explosion at each of its hits
+        build.minion_died_alone = models.minion_died_alone(found, main, stats, [
+            (models.toad_model(found, [c], areas)[3], c.duration if c.by_hand or c.flat or c.item or c.rate > 0 else math.inf, c.name)
+            for c in curses] if toads > 0 else (), build.trigger_rates) if build.self_damage > 0 else ()
         if build.self_damage > 0:  # (MECHC9: in PoB as Physical damage over time, so recovery and the Life flask see it)
             hand_mods = hand_mods + [models.line("1 Physical Damage taken per second", build.self_damage)]
         hand_notes = hand_notes + models.kills_note(build.kills) + heart_notes
@@ -24811,7 +24822,8 @@ class Assumptions:
                                               main_dps(getattr(self.build, "stats", None) or {}), texts, pob_row=row,
                                               impales=number(getattr(self.build, "queens_procession_impales", 0.0))
                                               if inflicts else 0.0, blast=missing6.sprint_blast(self.build),
-                                              pool=missing6.sprint_pool(self.build))
+                                              pool=missing6.sprint_pool(self.build),
+                                              sides=missing6.pressed_sides(self.build))
         added = number(rows[0].pop("added", 0.0)) if rows else 0.0
         bout = rows[0].pop("bout", None) if rows else None
         # (MISSING6, U153: on a map there is no boss to sprint through; missing6.sprint_on_packs plays the pack, a resolve behind)

@@ -2875,7 +2875,10 @@ def boss_metres(build: Any, main: Any) -> float:
 # your sprinting": an explosion at each. Counted 0 before (an UNDERCOUNT, BIG).
 # On a boss: in models.queens_procession_priced's bouts, for he stands within the 3 m of a build that circles through him (the turn
 # rate is 300 a second, locust_sprint_turn_rate, read as degrees: a circle of about 1.2 m). Heartbound Loop's hits as your Minions die
-# count too (KeywordPopups Hit: "Any damage that isn't damage over time is Hit damage"). The boss's own hits on you: a row's words.
+# count too (KeywordPopups Hit: "Any damage that isn't damage over time is Hit damage"), at the deaths that go on while you sprint
+# (MISSING11, A67-622: models.minion_died_alone; all of them before, most of which need a button: an OVERCOUNT). Every side skill you
+# press stops as the main one does (A67-623, pressed_sides). Each explosion is an Attack Hit and Extracts one of the strong Impales the
+# swarm leaves (A67-624; assumptions.impale). The boss's own hits on you: a row's words.
 # On a map: sprint_on_packs plays the clear score's pack: you sprint in from its edge, turn towards what is left, and each tick the
 # swarm and the explosion hit what stands within their metres of you. A bout's ticks run on from pack to pack (the bar can't empty
 # while you hold stacks), then 6 s with the main skill. Not counted: the pack's own hits on you (each one more explosion), the way
@@ -2890,26 +2893,47 @@ SPRINT_TURN = math.radians(300)
 SWARM_METRES = 3.5
 
 
-def sprint_blast(build: Any) -> tuple[float, float, str]:
-    """(Gloomform's explosion, the other hits on you a second that set it off while you sprint, what they are)."""
+def sprint_blast(build: Any) -> tuple[float, tuple]:
+    """(Gloomform's explosion, the Minion deaths that go on while you sprint, where Heartbound Loop turns each into a Hit on you that sets
+    it off: models.minion_died_alone's)."""
     from builder.search.models import number
 
     got = getattr(build, "sprint_blast", None)
     if not got:
-        return 0.0, 0.0, ""
-    died = getattr(build, "minion_died", None)
-    if number(getattr(build, "self_damage", 0.0)) > 0 and died and number(died[0]) > 0:
-        return got[0], number(died[0]), "Heartbound Loop as your Minions die"
-    return got[0], 0.0, ""
+        return 0.0, ()
+    return got[0], tuple(getattr(build, "minion_died_alone", None) or ()) if number(getattr(build, "self_damage", 0.0)) > 0 else ()
+
+
+def pressed_sides(build: Any) -> tuple[tuple[float, float, str], ...]:
+    """((DPS, seconds from one press to the next, 0 where unread; name), ...) of the Full DPS entries a press of yours feeds beside the main
+    skill (models.press_model's), for models.sprint_loss. What a model adds for a pressed skill beyond its entry isn't in it (a small
+    OVERCOUNT of the Sprint)."""
+    from builder.search.models import number
+    from builder.search.objective import entry_count, press_key
+
+    objective, stats = getattr(build, "objective", None), getattr(build, "stats", None) or {}
+    main = getattr(objective, "main_entry", None)
+    scales, presses = getattr(objective, "entry_scales", None) or {}, getattr(objective, "press_scales", None) or {}
+    paces, out = getattr(build, "linger_presses", None) or {}, []
+    for e in (stats.get("SkillDPS") or ()) if getattr(objective, "full", False) else ():
+        name, source = e.get("name"), e.get("source") or e.get("name")
+        key = press_key(name, e.get("source"))
+        if key not in presses or main in (name, source):
+            continue
+        pace = number(paces.get(source))
+        out.append((number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses[key],
+                    1 / pace if pace > 0 else 0.0, str(name)))
+    return tuple(row for row in out if row[0] > 0)
 
 
 def sprint_alone(build: Any, texts: list[str]) -> tuple[float, list[dict]]:
     """(added DPS on a boss, notes) of Gloomform's explosion for a build that sprints without Queen's Procession (the note above): the
-    main skill stops, each hit on you explodes. Nothing where it has no source, or on a map."""
+    main skill and the side skills you press stop, each hit on you explodes. Nothing where it has no source, or on a map."""
     from builder.search import assumptions, boss_hits, models, objective, packs
     from builder.search.models import number
 
-    blast, deaths, how = sprint_blast(build)
+    blast, dying = sprint_blast(build)
+    deaths, how = models.deaths_in_bout(dying, math.inf)
     if blast <= 0 or getattr(build, "queens_swarm", None) or packs.is_mapping_build(build):
         return 0.0, []
     texts = [str(t).strip() for t in texts]
@@ -2920,14 +2944,17 @@ def sprint_alone(build: Any, texts: list[str]) -> tuple[float, list[dict]]:
         return 0.0, []
     main = objective.main_dps(getattr(build, "stats", None) or {})
     total = (landed + deaths) * blast
-    added = max(total - main, 0.0) if immune else 0.0
+    lost, lost_how = models.sprint_loss(pressed_sides(build), math.inf, math.inf)
+    added = max(total - main - lost, 0.0) if immune else 0.0
     what = " and ".join(x for x in (f"{landed:.2f} landed boss hits a second" if landed > 0 else "",
-                                    f"{deaths:.2f} from {how}" if deaths > 0 else "") if x)
+                                    f"{deaths:.2f} from Heartbound Loop as your Minions die ({how}; the deaths that need a button stop)"
+                                    if deaths > 0 else "") if x)
     return added, [{
         "label": "Gloomform: sprint through the boss and let yourself be hit*", "value": f"{added:,.1f} DPS", "confidence": "LOW",
         "entry": SPRINT_ENTRY,
         "basis": (f"{what}, each an explosion of {blast:,.0f} while you sprint (no cooldown): {total:,.0f} a second, against the main "
-                  f"skill's {main:,.0f}, which stops" + (
+                  f"skill's {main:,.0f}" + (f" and your side skills' {lost:,.0f} ({lost_how}), which stop" if lost > 0 else
+                                            ", which stops") + (
                       "; you can't be Heavy Stunned while Sprinting, so nothing trips you" if immune else
                       ". 0: a Hit while Sprinting knocks you down; whether one you deal to yourself does is UNVERIFIED")),
         "play": (f"Without it: the main skill. With it: sprint in circles through the boss, {total:,.0f} DPS"
@@ -3046,7 +3073,7 @@ def sprint_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozen
     # (a balanced search's clear score counts the boss's sprint bouts, `on_boss`, already: as damage a target)
     counted = damage + max(on_top, 0.0) + (0.0 if mapping else number(swarm.get("on_boss")))
     fight = size / targets * (objective.MONSTER_LIFE / counted + 1 / uses)
-    blast, _, _ = sprint_blast(build)
+    blast, _ = sprint_blast(build)
     blast_m = (getattr(build, "sprint_blast", None) or (0.0, SHADE_BLAST))[1]
     life, speed = objective.MONSTER_LIFE / (sum(PACK_LIVES) / len(PACK_LIVES)), sprint_speed(stats, texts)
     ticks, tick, pause = swarm["ticks"], swarm["tick"], models.QP_LOSS_DELAY + models.QP_BAR_EMPTY

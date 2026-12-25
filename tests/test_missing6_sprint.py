@@ -33,22 +33,22 @@ def _bar(ticks):
 def test_every_hit_on_yourself_is_one_more_explosion():
     stats, rate = _bar(10), 1 / 0.3
     plain = models.queens_procession_model(90, stats, 1000.0, pob_row=ROW)[0]
-    gloom = models.queens_procession_model(90, stats, 1000.0, pob_row=ROW, blast=(5000.0, 0.0, ""))[0]
+    gloom = models.queens_procession_model(90, stats, 1000.0, pob_row=ROW, blast=(5000.0, ()))[0]
     bout = 10 * 0.3
     share = bout / (bout + 6.0)
     assert plain["added"] == 0 and not plain["bout"][1]  # (363 a second against 1,000)
     assert gloom["added"] == pytest.approx(share * ((100.0 * 1.09 + 5000.0) * rate - 1000.0)) and gloom["bout"][1]
     assert "no cooldown" in gloom["basis"] and "Gloomform's explosions" in gloom["play"] and "Gloomform" not in plain["basis"]
     # Heartbound Loop's hits as Minions die set it off too, while you sprint
-    ring = models.queens_procession_model(90, stats, 1000.0, pob_row=ROW, blast=(5000.0, 1.5, "Heartbound Loop"))[0]
+    ring = models.queens_procession_model(90, stats, 1000.0, pob_row=ROW, blast=(5000.0, ((1.5, math.inf, "the boss's hits"),)))[0]
     assert ring["added"] == pytest.approx(gloom["added"] + share * 1.5 * 5000.0) and "1.50 a second more from Heartbound Loop" in ring["basis"]
 
 
 def test_a_build_that_cannot_be_stunned_while_sprinting_never_stops():
     stats, rate = _bar(2), 1 / 0.3
     line = ["Cannot be Heavy Stunned while Sprinting"]
-    short = models.queens_procession_model(90, stats, 1000.0, pob_row=ROW, blast=(5000.0, 0.0, ""))[0]
-    long = models.queens_procession_model(90, stats, 1000.0, line, pob_row=ROW, blast=(5000.0, 0.0, ""), pool=1e9)[0]
+    short = models.queens_procession_model(90, stats, 1000.0, pob_row=ROW, blast=(5000.0, ()))[0]
+    long = models.queens_procession_model(90, stats, 1000.0, line, pob_row=ROW, blast=(5000.0, ()), pool=1e9)[0]
     assert short["added"] == pytest.approx(0.6 / 6.6 * ((100.0 * 1.01 + 5000.0) * rate - 1000.0))
     assert long["added"] == pytest.approx((200.0 + 5000.0) * rate - 1000.0, rel=1e-3)  # (all 50 stacks but for the first 15 s)
     assert long["bout"] == (pytest.approx(rate), True) and "whole fight" in long["basis"] and "UNVERIFIED" in long["basis"]
@@ -62,11 +62,11 @@ def test_a_build_that_cannot_be_stunned_while_sprinting_never_stops():
 def test_the_swarms_hits_on_you_cost_life():
     stats = {**_bar(10), "Armour": 0.0}
     hit = sum(models.queens_procession_row_10(20)[:2]) / 2
-    row = models.queens_procession_model(90, stats, 1000.0, pob_row=ROW, blast=(5000.0, 0.0, ""))[0]
+    row = models.queens_procession_model(90, stats, 1000.0, pob_row=ROW, blast=(5000.0, ()))[0]
     share = 3.0 / 9.0
     assert row["hurt"] == (pytest.approx(hit / 0.3 * share), pytest.approx(share / 0.3))
     assert models.queens_procession_model(90, stats, 1000.0, pob_row=ROW)[0]["hurt"] == (0.0, 0.0)  # (it doesn't sprint)
-    armoured = models.queens_procession_model(90, {**stats, "Armour": 10 * hit}, 1000.0, pob_row=ROW, blast=(5000.0, 0.0, ""))[0]
+    armoured = models.queens_procession_model(90, {**stats, "Armour": 10 * hit}, 1000.0, pob_row=ROW, blast=(5000.0, ()))[0]
     assert armoured["swarm"]["hurt"] == pytest.approx(hit / 2)  # (Armour of ten times the hit halves it)
 
 
@@ -96,10 +96,11 @@ def test_the_boss_gets_it_and_a_map_keeps_it_for_the_pack():
 
 
 def test_heartbound_loop_joins_only_with_minions_that_die():
-    build = SimpleNamespace(sprint_blast=(5000.0, 3.0), self_damage=300.0, minion_died=(1.5, "how"))
-    assert missing6.sprint_blast(build) == (5000.0, 1.5, "Heartbound Loop as your Minions die")
+    dying = ((1.5, math.inf, "the boss's hits"),)
+    build = SimpleNamespace(sprint_blast=(5000.0, 3.0), self_damage=300.0, minion_died=(4.0, "how"), minion_died_alone=dying)
+    assert missing6.sprint_blast(build) == (5000.0, dying)
     build.self_damage = 0.0
-    assert missing6.sprint_blast(build)[1] == 0 and missing6.sprint_blast(SimpleNamespace()) == (0.0, 0.0, "")
+    assert missing6.sprint_blast(build) == (5000.0, ()) and missing6.sprint_blast(SimpleNamespace()) == (0.0, ())
     assert missing6.sprint_pool(_me().build) > 0 and bosses.DEFAULT
 
 
@@ -213,7 +214,7 @@ def test_gloomform_alone_counts_where_nothing_trips_you(monkeypatch):
     line = ["Cannot be Heavy Stunned while Sprinting"]
     added, (note,) = missing6.sprint_alone(build(), line)
     assert added == pytest.approx(0.5 * 5000.0 - 1000.0) and "0.50 landed boss hits" in note["basis"]
-    ring = dict(self_damage=300.0, minion_died=(2.0, "how"))
+    ring = dict(self_damage=300.0, minion_died=(4.0, "how"), minion_died_alone=((2.0, math.inf, "the boss's hits"),))
     assert missing6.sprint_alone(build(**ring), line)[0] == pytest.approx(2.5 * 5000.0 - 1000.0)
     # a build that falls over: Heartbound Loop's hits alone, as a row that counts 0
     none, (row,) = missing6.sprint_alone(build(**ring), [])

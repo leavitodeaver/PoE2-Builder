@@ -36005,13 +36005,13 @@ def queens_procession_level(character_level: int) -> int:
 
 
 def queens_procession_model(character_level: int, stats: dict, main_dps: float, texts: list[str] = (),
-                            pob_row: dict | None = None, impales: float = 0.0, blast: tuple = (0.0, 0.0, ""),
-                            pool: float = 0.0) -> list[dict]:
+                            pob_row: dict | None = None, impales: float = 0.0, blast: tuple = (0.0, ()),
+                            pool: float = 0.0, sides: tuple = ()) -> list[dict]:
     """The rows for a build granted Queen's Procession (see above): its swarm's unscaled DPS while sprinting at the build's
     own stack reach, against the main skill's DPS; it counts 0 unless sprinting beats the main skill. `texts`: the build's
     lines (its +levels and Cooldown Recovery Rate). `pob_row` (MECHR8): PoB's useRates row for the swarm, when the bridge
     built it (the 1.0 overlay's skill, granted by the node): its scaled hit prices the 1.0 row (queens_procession_priced),
-    and PoB's own level stands (the +level rows are the unbuilt reading's). `blast`, `pool`: queens_procession_priced's."""
+    and PoB's own level stands (the +level rows are the unbuilt reading's). `blast`, `pool`, `sides`: queens_procession_priced's."""
     texts = [str(x).strip() for x in texts or ()]
     own = queens_procession_level(int(character_level or 1))
     bonus = sum(int(m.group(1)) for x in texts if (m := QP_LEVEL_LINE.match(x)))
@@ -36019,7 +36019,7 @@ def queens_procession_model(character_level: int, stats: dict, main_dps: float, 
               for x in texts if (m := QP_CDR_LINE.match(x))) / 100
     if pob_row is not None and rules10.on():
         immune = any(SPRINT_NO_HEAVY_STUN.match(x) or SPRINT_NO_HEAVY_STUN_HIT.match(x) for x in texts)
-        return queens_procession_priced(own, character_level, stats, main_dps, pob_row, impales, blast, pool, immune)
+        return queens_procession_priced(own, character_level, stats, main_dps, pob_row, impales, blast, pool, immune, sides)
     rows = _queens_procession_rows(min(40, own + bonus), character_level, stats, main_dps, max(1 + cdr, 0.1),
                                    f"level {min(40, own + bonus)} (character level {character_level}: {own}"
                                    + (f", +{bonus} from your +level lines" if bonus else "") + ")")
@@ -36116,9 +36116,22 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
 QP_QUEST = "needs the quest"  # (memory quest-locked-ascendancy-nodes: Devotion to the King, quest flag 5708)
 
 
+def sprint_loss(sides: Iterable[tuple[float, float, str]], bout: float, cycle: float) -> tuple[float, str]:
+    """(MISSING11, AUDIT112 A67-623: an OVERCOUNT) (the DPS the side skills you press lose to a Sprint of `bout` s in each `cycle` s, how).
+    `sides`: ((DPS, seconds from one press to the next: its cooldown, its duration or the search's pace; name), ...). A press
+    that falls into the bout waits for its end, so a skill pressed every `gap` s loses only what the bout is longer than that gap:
+    max(bout - gap, 0) / cycle of it. An endless Sprint (`cycle` inf) takes all of it. LOW: a press kept back for the pause takes no more
+    of the main skill's time there."""
+    rows = [(dps * (1.0 if not math.isfinite(cycle) else max(bout - max(gap, 0.0), 0.0) / cycle if cycle > 0 else 0.0), gap, name)
+            for dps, gap, name in sides or () if dps > 0]
+    rows = [r for r in rows if r[0] > 0]
+    return sum(r[0] for r in rows), ", ".join(f"{name}: -{dps:,.0f}" + (f", pressed every {gap:.1f} s" if gap > 0 else "")
+                                              for dps, gap, name in rows)
+
+
 def queens_procession_priced(level: int, character_level: int, stats: dict, main_dps: float,
-                             pob_row: dict, impales: float = 0.0, blast: tuple = (0.0, 0.0, ""), pool: float = 0.0,
-                             immune: bool = False) -> list[dict]:
+                             pob_row: dict, impales: float = 0.0, blast: tuple = (0.0, ()), pool: float = 0.0,
+                             immune: bool = False, sides: tuple = ()) -> list[dict]:
     """(MECHR8, the manager 16 Dec 18:40) The 1.0 swarm priced from PoB's own row, now that the bridge makes the node grant
     QueensProcessionReservationPlayer (the overlay's skill; the line was {nil} before: an UNDERCOUNT for every Ritualist
     with Devotion to the King). PoB's row is a nonstop use at the attack speed and outside Full DPS (checked: POE2T30168, a
@@ -36131,8 +36144,9 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     bout / cycle x (swarm - main), 0 unless the swarm beats the main skill. Returns the rows; the first carries "added".
     (MECHR67) `impales`: the DPS over the fight its bouts' Impales give (QP_TICK_10's note; counted by assumptions.impale, not
     in "added"): the play sprints when both together gain. "bout": (its hits a second over the fight, whether it sprints).
-    (MISSING6, U153) `blast`: Gloomform's explosion at each of your self-hits: (its damage, other hits on you a second while you
-    sprint that set it off too, what they are). `immune`: you can't be Heavy Stunned while Sprinting, so one bout lasts the whole
+    (MISSING6, U153) `blast`: Gloomform's explosion at each of your self-hits: (its damage, the Minion deaths whose Heartbound Loop hits
+    on you set it off too: minion_died_alone's). (MISSING11, A67-623) `sides`: the side skills you press, ((their DPS, seconds from one
+    press to the next, name), ...): sprint_loss. `immune`: you can't be Heavy Stunned while Sprinting, so one bout lasts the whole
     fight; its stacks grow over the boss's `pool` (0: the average on the way to 50, the lower reading). "swarm": what a map pack's
     reading needs (missing6.sprint_on_packs)."""
     rows = _queens_procession_rows(level, character_level, stats, main_dps, 1.0, f"level {level} (PoB's, from the character "
@@ -36145,7 +36159,8 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     ticks = int(row.pop("_ticks", 0))
     mult = number(row.pop("_mult", 1.0)) or 1.0
     hurt, endless = number(row.pop("_hurt", 0.0)), bool(row.pop("_endless", False))
-    burst, others, others_how = max(number(blast[0]), 0.0), max(number(blast[1]), 0.0), blast[2]
+    burst = max(number(blast[0]), 0.0)
+    others, others_how = deaths_in_bout(blast[1], math.inf if endless else ticks / rate) if ticks > 0 else (0.0, "")
     if endless and pool > 0:  # (a whole fight in one bout: 50 stacks after 50 hits, then all of them to the end)
         most = 1 + QP_PER_STACK * QP_MAX_STACKS
         for _ in range(4):
@@ -36160,7 +36175,8 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     cycle = bout + (0.0 if endless else QP_LOSS_DELAY + QP_BAR_EMPTY)
     share = bout / cycle if cycle > 0 else 0.0
     impales = max(number(impales), 0.0) if ticks > 0 else 0.0
-    gain = share * (swarm - main_dps)
+    lost, lost_how = sprint_loss(sides, bout, math.inf if endless else cycle) if ticks > 0 else (0.0, "")
+    gain = share * (swarm - main_dps) - lost
     played = ticks > 0 and gain + impales > 0
     added = gain if played else 0.0
     row["bout"] = (share * rate, played)
@@ -36176,14 +36192,17 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
                     f"stun-bounded: {row.get('_how', '')})"
                     + (f", and Gloomform's explosion at each of them ({SHADOW_ILLUSION}: Triggered when you are Hit while Sprinting, no "
                        f"cooldown): {burst:,.0f} each"
-                       + (f", {others:.2f} a second more from {others_how}" if others > 0 else "") + f", {blown:,.0f} a second"
+                       + (f", {others:.2f} a second more from Heartbound Loop as your Minions die ({others_how}; the deaths that need a "
+                          "button stop)" if others > 0 else "") + f", {blown:,.0f} a second"
                        if burst > 0 else "")
                     + f": {swarm:,.0f} DPS while sprinting against the main skill's {main_dps:,.0f}; "
                     + ("the bout lasts the whole fight" if endless else
                        f"a cycle is the bout + {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks and the bar to clear "
                        f"({share:.0%} sprinting)")
                     + f"; the swarm's hits on you cost {hurt * rate:,.0f} Life a second while you sprint"
-                    + (f": {added:+,.0f} DPS ({share:.0%} x ({swarm:,.0f} - {main_dps:,.0f}))" if played else
+                    + (f"; the side skills you press stop too, {lost:,.0f} DPS less ({lost_how})" if lost > 0 else "")
+                    + (f": {added:+,.0f} DPS ({share:.0%} x ({swarm:,.0f} - {main_dps:,.0f})"
+                       + (f" - {lost:,.0f}" if lost > 0 else "") + ")" if played else
                        ": it doesn't beat the main skill, so the play doesn't sprint into the boss: 0")
                     + (f"; its hits' Impales, Extracted by your Attacks, {'add' if played else 'would add'} {impales:,.0f} "
                        "DPS (in the Impale row)" if impales > 0 else ""))
@@ -48349,6 +48368,39 @@ def minion_died_rate(skills: list[Skill], main: Skill | None, stats: dict, suppo
                  "Marked kill, or Cross Slash Activating the Mark on the boss: UNVERIFIED), a second Witchtoad area (undercounts); Offerings and Sacrifice sharing skeletons isn't "
                  "held to their revival together (a possible small overcount)")
     return total, "; ".join(parts)
+
+
+# (MISSING11, AUDIT112 A67-622: an OVERCOUNT of up to x3) The deaths that go on while you Sprint. A Sprint "ends on any skill use"
+# (recovery.sprint_row; RESEARCH26 R26-22), so none that needs your button: Sacrifice, Minion Pact, Spinehail, Bunkerbuster, Explosive
+# Demise (a Command), the Offerings. What stays: the boss's hits on your Reviving Minions; Witchtoads, while their curse's area lasts (one
+# cast by hand or by a trigger: its duration; an aura's: all the time); a triggered summon's temporary minions where the meta gem feeds
+# itself (Cast on Block, on Charm Use, when Damage Taken), and Cast on Minion Death's at the share of the deaths the boss causes. The other
+# meta gems feed on your hits, casts, kills or rolls, and an Invocation needs a press (ActiveSkills' texts of 27643583, every one that
+# names Energy, read 25 Dec 2026; poe2db not read): 0 here. That the swarm's own hits and crits feed some of them: not counted (UNDERCOUNT).
+FEEDS_ITSELF = ("Cast on Block", "Cast on Charm Use", "Cast when Damage Taken")
+CAST_ON_MINION_DEATH = "Cast on Minion Death"
+
+
+def minion_died_alone(skills: list[Skill], main: Skill | None, stats: dict, toads: Iterable[tuple[float, float, str]] = (),
+                      rates: dict[str, float] | None = None) -> tuple[tuple[float, float, str], ...]:
+    """((deaths a second, how many seconds they go on without you, what), ...) of minion_died_rate's. `toads`: Witchtoads a second
+    of each curse, with how long its area lasts."""
+    died = number(minion_deaths(skills, main, stats)[0])
+    share = minion_death_boss_share(skills, main, stats) if died > 0 else 0.0
+    parts = [(died * share, math.inf, "the boss's hits on your Minions")]
+    parts += [(number(rate), lasts, f"{curse}'s Witchtoads") for rate, lasts, curse in toads]
+    for spell in (s for s in skills if s.minion and s.triggered and s.name != LIVING_LIGHTNING):
+        feeds = {s.name for s in skills if s.energy and s.group is not None and s.group == spell.group}
+        part = 1.0 if feeds & set(FEEDS_ITSELF) else share if CAST_ON_MINION_DEATH in feeds else 0.0
+        parts.append((number((rates or {}).get(spell.name)) * part, math.inf, f"{spell.name}'s temporary minions"))
+    return tuple(p for p in parts if p[0] > 0)
+
+
+def deaths_in_bout(parts: Iterable[tuple[float, float, str]], seconds: float) -> tuple[float, str]:
+    """(minion_died_alone's deaths a second over a Sprint of `seconds`, what they are)."""
+    kept = [(rate * (1.0 if lasts >= seconds else lasts / seconds if math.isfinite(seconds) else 0.0), what)
+            for rate, lasts, what in parts or ()]
+    return sum(rate for rate, _ in kept), " and ".join(what for rate, what in kept if rate > 0)
 
 
 # Kills the build makes in a boss fight (MECHB9; the manager's ruling on A17-4 / research #124, 12 Nov ~12:40, and the
