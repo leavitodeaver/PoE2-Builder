@@ -14,6 +14,7 @@ from typing import Any
 
 from builder import clock
 from builder.pob.engine import PobError
+from builder.search import squire  # (SQUIRE2: his items as PoB should read them)
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
 from builder.search.objective import (CLEAR_FIELDS, COST_CAP_DRAIN, COST_CAP_GAP, COST_CAP_PAID, MAIN_HIT_INCOME, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
@@ -624,7 +625,7 @@ class Build:
                 result = self._skip_unloadable(method, kwargs, error)
         if method == "loadXml" and getattr(self, "squire_gear", None):  # (ITEMS22: the bridge's load cleared them)
             for slot, option in sorted(self.squire_gear.items()):
-                self._dispatch("setSquireGear", {"slot": slot, "raw": option.raw, "fields": []})
+                self._dispatch("setSquireGear", {"slot": slot, "raw": squire.his_item(option.raw), "fields": []})
         if method in ("loadXml", "resetConfig") and getattr(self, "coins", None):  # (ITEMS24: they reset customMods)
             from builder.search import coins
 
@@ -1508,11 +1509,12 @@ class Build:
 
     def squire_gear_deltas(self, slot: str, raws: list[str]) -> list[tuple[float, dict]]:
         """(ITEMS22) What-if items for the Squire's own `slot` (bridge.squireGearDeltas)."""
-        return self._deltas("squireGearDeltas", [{"slot": slot, "raw": raw} for raw in raws])
+        return self._deltas("squireGearDeltas", [{"slot": slot, "raw": squire.his_item(raw)} for raw in raws])
 
     def set_squire_gear(self, slot: str, option: ItemOption | None) -> float:
         """(ITEMS22) Commit the Squire's own item in `slot` (None takes it off; bridge.setSquireGear)."""
-        result = self.call("setSquireGear", slot=slot, raw=option.raw if option else None, fields=self.objective.fields)
+        result = self.call("setSquireGear", slot=slot, raw=squire.his_item(option.raw) if option else None,
+                           fields=self.objective.fields)
         if option is None:
             self.squire_gear.pop(slot, None)
         else:
@@ -1767,10 +1769,12 @@ class Build:
         buy: its price is charged again while an enabled Squire group holds a skill and the weapon is one it may wield
         (models.SQUIRE_WEAPONS; a Quarterstaff is PoB's Staff / Warstaff), as the bridge decides. (RESEARCH113, the
         manager 17:03: the Squire has its OWN gear, so pricing a weapon for it is right; the copy of yours is a stand-in
-        for the Squire's own weapon, which the search doesn't choose yet.) (AUDIT93 A67-301) wherever Summon Squire
+        until he has a weapon of his own: squire_gear.round_, SQUIRE2.) (AUDIT93 A67-301) wherever Summon Squire
         sits in the group (an imported group in another order), as the bridge copies the weapon wherever it sits."""
         from builder.search import missing9, models
 
+        if (getattr(self, "squire_gear", None) or {}).get("Weapon 1"):  # (SQUIRE2: he holds his own, priced in spent())
+            return 0.0
         option = self.equipped.get("Weapon 1")
         if option is None or not (price := missing9.copy_price(self, option)):  # (A67-610: an owned weapon frees ONE copy, yours)
             return 0.0

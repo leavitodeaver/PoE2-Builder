@@ -368,18 +368,21 @@ def swarm_withered(recasts: float, recovery: float = 1.0, metres: float = 0.0, b
 # at 1 / their count, as models.hallowed_monarch_model shares the crown's other line. Attacks only: PoB's Attack flag, so a
 # minion that casts gains nothing.
 # Caveats checked: the Mana it drains comes off (2.9 a second, taken at every level: the higher cost); no minion main skill: 0.
-# Not counted: the linked minion's "less Damage taken" (its survival; an UNDERCOUNT), an Ally in a party.
+# Not counted: an Ally in a party. (SQUIRE2) Its "less Damage taken" is squire.link_taken's; and where squire.link_fire gives the
+# Fire to the minion you Link (a lasting one, of the main skill or beside it), only the Mana is taken here: once, not twice.
 HOLYFLAME, HOLYFLAME_SET, HOLYFLAME_ENTRY = "Holyflame Link", "HolyflameLinkPlayer", "model-missing8-holyflame-link"
 HOLYFLAME_GRANT = re.compile(r"^Grants Skill: (?:Level .+? )?Holyflame Link$", re.I)
 HOLYFLAME_MANA, ATTACK_FLAG = 2.9, 1  # (a second; PoB's ModFlag.Attack, Data/Global.lua 224)
 
 
-def holyflame_link(texts: Iterable[str], main: Any, life: float, level: int) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): the crown's Link on one of the main skill's minions."""
+def holyflame_link(texts: Iterable[str], main: Any, life: float, level: int, given: bool = False) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the crown's Link on one of the main skill's minions. `given`: squire.link_fire gave its Fire already."""
     from builder.search import models
 
     if not any(HOLYFLAME_GRANT.match(str(t or "").strip()) for t in texts):
         return [], []
+    if given:
+        return [models.raw_mod("ManaDegen", "BASE", HOLYFLAME_MANA, tag=HOLYFLAME_ENTRY)], []
     label = f"{HOLYFLAME}: added Fire damage on one linked minion's attacks*"
     if main is None or not main.summon:
         return [], [{"label": label, "value": 0, "entry": HOLYFLAME_ENTRY, "confidence": "MEDIUM",
@@ -398,7 +401,7 @@ def holyflame_link(texts: Iterable[str], main: Any, life: float, level: int) -> 
         "confidence": "MEDIUM-LOW",
         "basis": (f"level {level}: {low:g}-{high:g} + {share:g}% of your {life:,.0f} Life, to Attacks, on one of the {count:g} minions "
                   f"counted (so 1/{count:g} on each), for {HOLYFLAME_MANA:g} Mana a second. Whether you can link more than one is "
-                  f"UNVERIFIED. Not counted: it also takes {less:g}% less Damage"),
+                  f"UNVERIFIED. It also takes {less:g}% less Damage (counted in its deaths where it lasts)"),
         "play": f"Link your strongest {main.name} minion and keep it near you. Without it 0"}]
 
 

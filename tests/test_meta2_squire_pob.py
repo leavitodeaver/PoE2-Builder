@@ -69,6 +69,52 @@ def test_the_squire_uses_the_socketed_attack_with_a_copy_of_your_mace(engine10):
     assert two["Minion.AverageDamage"] / one["Minion.AverageDamage"] >= 1.40 / 1.20 * 0.999  # 20% more a skill
 
 
+@pytest.mark.parametrize("base, skill, part, count", [
+    ("Slim Mace", "Rolling Slam", "lands", 2), ("Hardwood Spear", "Rapid Assault", "lands", 6),
+    ("Long Quarterstaff", "Ice Strike", "steps", 3), ("Long Quarterstaff", "Tempest Flurry", "steps", 4),
+    ("Glass Shank", "Shadow Extraction", "hits", 2), ("Shortsword", "Bloodied Blade", "hits", 2),
+    ("Shortsword", "Perforate", "steps", 3), ("Shortsword", "Haemorrhage", "steps", 3)])
+def test_every_hit_of_his_skills_is_read_from_its_stat_sets(engine10, base, skill, part, count):
+    """(SQUIRE2, U145) squire.parts_of finds each skill's sets by the names Path of Building gives them."""
+    from builder.search import squire
+
+    weapon = f"Rarity: Rare\nProbe Weapon\n{base}\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
+    score(engine10, weapon, "Summon Squire 20/0 1", f"{skill} 20/0 1")
+    (row,) = engine10.call("companionSkills", index=1)["skills"]
+    if not any((s.get("AverageDamage") or 0) > 0 for s in row["sets"]):
+        pytest.skip(f"this data has no {skill} for a {base}")
+    got = squire.parts_of(row["name"], row["sets"])
+    assert row["name"] == skill and len(got.get(part) or ()) == count, (row["sets"], got)
+
+
+def test_his_items_lines_come_without_tags_with_ranges_rolled_and_runes_read(engine10):
+    """(A67-631) An augment's line, a range, and a rune known by its name alone."""
+    from builder.search import rares
+
+    score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
+    gloves = ("Rarity: Rare\nProbe Gloves\nRinged Mitts\nSockets: S\nImplicits: 1\n{enchant}{rune}Gain 1 Rage on Melee Hit\n"
+              "{range:0.5}+(10-20) to Strength\n")
+    engine10.call("setSquireGear", slot="Gloves", raw=gloves, fields=[])
+    assert engine10.call("squireLines")["lines"] == ["Gain 1 Rage on Melee Hit", "+15 to Strength"]
+    helmet = rares.with_runes("Rarity: Rare\nProbe Helmet\nRusted Greathelm\nImplicits: 0\n+10 to Strength", ["Iron Rune"])
+    engine10.call("setSquireGear", slot="Gloves", raw=None, fields=[])
+    engine10.call("setSquireGear", slot="Helmet", raw=helmet, fields=[])
+    lines = engine10.call("squireLines")["lines"]
+    assert "+10 to Strength" in lines and len(lines) == 2 and not any("{" in line or "Rune" in line for line in lines), lines
+    engine10.call("setSquireGear", slot="Helmet", raw=None, fields=[])
+    assert not engine10.call("squireLines")["lines"]
+
+
+def test_a_mark_in_his_gem_comes_with_its_cooldown_and_duration(engine10):
+    """(A67-635: whether Path of Building hands over the 0.5 s and the 8 s was open)"""
+    from builder.search import squire
+
+    score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Freezing Mark 20/0 1")
+    row = next(s for s in engine10.call("companionSkills", index=1)["skills"] if s["name"] == "Freezing Mark")
+    first = row["sets"][0]
+    assert squire.every_of(set(row["types"]), first.get("Cooldown") or 0, first.get("Duration") or 0) >= 4, (row["types"], first)
+
+
 def test_with_a_bow_the_squire_is_unarmed_and_a_mace_skill_does_nothing(engine10):
     stats, _ = score(engine10, BOW, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
     assert not stats.get("Minion.TotalDPS")

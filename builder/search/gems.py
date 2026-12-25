@@ -1158,11 +1158,6 @@ class Gems:
 
     def affordable(self, name: str, freed: float, left: float) -> bool:
         priced = self.ctx.gem_price(name)
-        if name == "Summon Squire":  # (A67-610: his copy of your weapon can cost more than the whole budget)
-            from builder.search import missing9
-
-            if missing9.squire_beyond(self.build, self.ctx):
-                return False
         return priced is not None and (priced[0] or 0.0) <= max(0.0, left + freed)  # (A67-590: a free one always fits)
 
     def blockers(self, name: str, stats: dict | None) -> list[str]:
@@ -4827,6 +4822,9 @@ class Gems:
             return False
         build.set_group(index=index, fullDPS=True)  # (first: PoB's what-if counts the companion only then)
         added = False
+        from builder.search import squire_gear  # (SQUIRE2: a Squire with nothing in his hand is given a plain weapon first)
+
+        armed = squire_gear.arm(self, companion, deadline)
         while clock.now() < deadline:
             group = next(g for g in build.groups() if g["index"] == index)
             gems = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in group["gems"]]
@@ -4857,6 +4855,8 @@ class Gems:
                 break
             added = True
         if not added:
+            if armed:
+                build.set_squire_gear(squire_gear.WEAPON, None)
             build.set_group(index=index, fullDPS=full)
             return False
         self.fill_granted_supports(index, deadline)

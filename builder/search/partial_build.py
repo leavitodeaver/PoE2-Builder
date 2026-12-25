@@ -21,7 +21,7 @@ from typing import Any
 
 from builder.pob import codes
 from builder.pob.pool import WorkerError
-from builder.search import play_state, unfinished
+from builder.search import play_state, squire_gear, unfinished
 
 SETTLE_SECONDS = 60.0  # `partial_task` settles the build to rest for at most this long (a time budget, LOW)
 SEARCH, SCREEN = "search", "screen"
@@ -149,7 +149,8 @@ def partial_task(engine: Any, report: Any, payload: dict, skeleton: dict, state:
             "pob_code_removed": [f"{where}: {line} ({what})" for where, line, what in removed],
             "groups": groups, "conditions": conditions, "quests": quests, "spent": spent,
             "gear": {slot: option.describe() for slot, option in equipped.items()},
-            "squire_gear": {slot: option.describe() for slot, option in (getattr(build, "squire_gear", None) or {}).items()},
+            "squire_gear": squire_gear.describe(build, getattr(search.ctx, "data", None)),
+            "squire": squire_gear.panel(build, getattr(search.ctx, "request", None)),  # (SQUIRE2)
             "ascendancy_nodes": nodes, "flasks": flasks, "assumptions": assumptions, "empty_slots": empty,
             "gem_levels": levels,
             "floor_deltas": deltas, "clear_estimate": clear, "excluded_dps": excluded, "excluded_from": excluded_names,

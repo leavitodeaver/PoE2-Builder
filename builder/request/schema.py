@@ -7,7 +7,7 @@ constraint compiler resolves and validates them against the game data.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -187,6 +187,7 @@ class OwnedItem(Model):
 
     text: str = Field(min_length=1)
     slot: str | None = None
+    wearer: Literal["me", "squire"] = "me"  # (SQUIRE2) "squire": your Summon Squire wears it (builder/request/squire_items.py)
 
 
 class PickMod(Model):
@@ -257,6 +258,9 @@ class Origin(Model):
     # a Continue run starts from it instead of screening every skill again (the app check POE2T8202; before MAINRULE2 the
     # Continue path put it in main_skill, a field that now folds into the REQUIRED skills). None: screen as usual
     central_skill: str | None = None
+    # (SQUIRE2) what that result's Squire wore, his slot -> the item (origin_squire): PoB's code can't hold it, so without
+    # this a Continue would start with a bare Squire
+    squire_items: dict[str, dict] | None = None
 
 
 ORIGIN_ITEM_FIELDS = ("name", "base", "price", "confidence", "rare", "unique", "owned")
@@ -266,6 +270,13 @@ def origin_items(result: dict) -> dict[str, dict]:
     """(FINALIZE12) A saved result's gear as Origin.items: each slot's name, base, price, confidence and kind."""
     return {slot: {k: item.get(k) for k in ORIGIN_ITEM_FIELDS}
             for slot, item in (result.get("gear") or {}).items() if isinstance(item, dict)}
+
+
+def origin_squire(result: dict) -> dict[str, dict]:
+    """(SQUIRE2) A saved result's Squire gear as Origin.squire_items (each with its text: `raw`); a copy of your own weapon
+    is no item of his, and a result made before the text was kept has none to give."""
+    return {slot: dict(item) for slot, item in (result.get("squire_gear") or {}).items()
+            if isinstance(item, dict) and item.get("raw") and not item.get("copy_of_yours")}
 
 
 class BuildRequest(Model):
@@ -436,6 +447,12 @@ class BuildRequest(Model):
             if name in self.ascendancies:
                 problems.append(f"{name} is both required and banned (ascendancies)")
         for item in self.owned_items:
+            if item.wearer == "squire":
+                from builder.request import squire_items
+
+                if item.slot is not None and item.slot not in squire_items.SLOTS:
+                    problems.append(f"your Squire has no {item.slot!r} slot (his: {', '.join(squire_items.SLOTS)})")
+                continue
             if item.slot is not None and item.slot not in OWNED_SLOTS:
                 problems.append(f"an owned item's slot {item.slot!r} isn't one of: {', '.join(OWNED_SLOTS)}")
         if self.boss:

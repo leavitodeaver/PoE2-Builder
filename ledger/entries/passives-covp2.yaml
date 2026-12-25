@@ -136,9 +136,9 @@
   replace: []
   confidence: theory
   notes: >-
-    PoB's ModCache leaves both as text. The resistance goes to PoB as "+1% to all Elemental Resistances" x N under its
-    BannerPlanted box, the same box (and share: Conditions._banner_share, MECHC7) as the banner's own buff; aura effect
-    not read (lower). No Banner skill: 0 with a note. The linger adds N s to each placement's buff in the banner share
+    PoB's ModCache leaves both as text. The resistance goes to PoB as "Banners also grant +N% to all Elemental Resistances",
+    the form it parses, under its BannerPlanted box (the share: Conditions._banner_share, MECHC7): PoB puts it on EACH Banner's
+    aura at that aura's magnitude, for you and your minions (SQUIRE2, U146; before, one flat grant). No Banner skill: 0 with a note. The linger adds N s to each placement's buff in the banner share
     (the player is kept inside the area, so leaving it is the banner's end): whether a banner EXPIRING counts as leaving
     the area is UNVERIFIED (said in the share's text). Carriers (checked: Stats ids holding "banner", game 26650308, over
     Mods Stat1-8, PassiveSkills and GrantedEffectStatSets: banners9 Bannerman, banners10 Inspiring Leader only).

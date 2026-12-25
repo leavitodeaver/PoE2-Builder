@@ -260,6 +260,12 @@ def test_one_minion_gains_the_links_fire():
     assert m8.holyflame_link(LINK, main, 0.0, 1)[0][0]["value"] == pytest.approx(8 / count, abs=0.01)
 
 
+def test_the_links_fire_is_counted_once():
+    """(squire.link_fire gives it to the minion you Link; both on the main skill's minion was twice the Fire.)"""
+    (mana,), notes = m8.holyflame_link(LINK, summoner(), 5000.0, 20, given=True)
+    assert mana["name"] == "ManaDegen" and notes == []
+
+
 def test_no_minion_no_link():
     mods, (note,) = m8.holyflame_link(LINK, main_of(), 5000.0, 20)
     assert mods == [] and note["value"] == 0

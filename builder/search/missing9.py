@@ -117,7 +117,8 @@ def settle(ctx: Any) -> None:
 # but a FURTHER copy of an item dearer than the budget cost nothing: Context.gem_price gives None above the budget and None counted as 0,
 # and Summon Squire's copy of an owned weapon took the owned copy's price, 0. Now each further copy costs the market price, whatever
 # the budget (State.owned_extra, State.squire_weapon_price), and the search is kept from taking one it can't pay for: a support isn't
-# offered to one more group (unpaid_copies), the Squire isn't taken up (squire_beyond), and what still went over is given back at the
+# offered to one more group (unpaid_copies), a Squire whose copy of your weapon isn't paid for gets a cheaper one of his own
+# (squire_gear.arm / one_slot, SQUIRE2), and what still went over is given back at the
 # end (Gems.budget_guard; not what the request requires). A copy with no known price isn't offered; one already there counts 0, as before.
 
 
@@ -169,11 +170,6 @@ def squire_copy(build: Any) -> float:
     """The price of the copy of your weapon a Squire would hold; 0 where he holds none."""
     asks = getattr(build, "squire_weapon_price", None)
     return asks([{"enabled": True, "gems": [{"name": SQUIRE, "support": False}, {"name": "any skill", "support": False}]}]) if asks else 0.0
-
-
-def squire_beyond(build: Any, ctx: Any) -> bool:
-    """The Squire's copy of your weapon alone costs more than the whole budget, and the request doesn't ask for him."""
-    return SQUIRE not in ctx.request.require.skills and not ctx.ssf and squire_copy(build) > ctx.budget + 1e-9
 
 
 def squire_group(build: Any, ctx: Any, groups: list[dict]) -> tuple[int, float] | None:

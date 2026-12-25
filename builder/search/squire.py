@@ -1,0 +1,543 @@
+"""SQUIRE2 (25 Dec 2026): a Squire build judged by its real worth (THE USER's find, SQUIRE1's report). MISSING_LIST U140 to U151.
+
+Summon Squire (the Knight's Esteemed Mentor) is a second geared character: his own weapon and armour, melee skills socketed in
+his gem, and what reaches him from you. Each section names the game's own lines (game 27643583, patch 1.0.1), what was read
+before, the build-side sources that change the number ("Caveats checked") and how sure it is. What holds for any Linked minion
+or any minion near a Banner is written for any minion, not for him.
+"""
+from __future__ import annotations
+
+import re
+
+from builder.search.models import number, with_taken
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 1. He lives as long as he should (U141 = U67, U142).
+# - U141: "Squire takes 80% less Damage" is SquireCompanionPlayer's own stat active_skill_minion_damage_taken_+%_final -80
+#   (poe2db Summon Squire: the same). PoB has no mapping for it, so the boss's hits reached him at full size. The mapping is
+#   in the bridge (installSocketCompanions: DamageTaken MORE on the summon's minions), so every reader of a minion's
+#   damage taken sees it (useRates minionDefence, minion_boss_kills). Of the 1.0.1 skills in the overlay the Squire alone
+#   carries this stat (checked: every file of the overlay's Data/Skills); another skill that did would be read the same way.
+# - U142: Holyflame Link (The Hallowed Monarch, "Grants Skill: Level (1-20) Holyflame Link"): "Linked Minions take
+#   significantly less damage", flame_link_minions_take_damage_+%_final (-54 at level 20, a quarter point more a quality
+#   point). A Link holds ONE ally ("Targets an Ally to apply a buff which Links you to them"): with N of the same minion one
+#   of them is covered, so a minion's own deaths are the mean over the N.
+# Which minion you Link is yours to pick: the main skill's minion, else the summon with the fewest minions (the Link covers
+# the largest share of it). It has no duration in the 1.0.1 data; it breaks 5 s after you are out of its range
+# (link_grace_period_ms_override 5000), so on a boss it is taken as kept up (MEDIUM: SQUIRE1's film shows it dropping in
+# crowded maps, not on the boss). A dead minion must be Linked again when it is back: that cast isn't charged (LOW, small:
+# it comes once a death).
+# Caveats checked: Link lines that change it. PassiveSkills links1 to links11 (Link Skill Buff Effect 10 to 20%, "Link to
+# an additional random Ally") are in the game's table but on no tree we hold (checked: "Twinned Tethers", "Strong Links",
+# "Link Skill" in data/pob-tree-1_0 and data/ggg-tree; of the Mods rows with a link_skill stat the Monarch's own is the
+# one found): not read.
+# Gap, said: a Link on a temporary minion (Raise Zombie) isn't read.
+LINKED_TAKEN = "flame_link_minions_take_damage_+%_final"
+LINK_SKILLS = ("Holyflame Link",)  # (the Links that lower a Linked minion's damage taken in 1.0.1's data)
+NO_LINK = "without the Link on it"  # (a labelled row: its own words are its key)
+
+
+def link_taken(build) -> tuple[float, str]:
+    """(the Linked minion's damage-taken multiplier, how) of the build's Link; (1, "") without one."""
+    names = {x.get("name") for g in build.groups() if g.get("enabled", True)
+             for x in [*(g.get("skills") or []), *(g.get("gems") or [])]}
+    held = [n for n in LINK_SKILLS if n in names]
+    if not held:
+        return 1.0, ""
+    best, how = 1.0, ""
+    for row in build.call("activeSkills", levelStats=held)["skills"]:
+        less = number((row.get("levelStats") or {}).get(LINKED_TAKEN))
+        if row.get("name") in held and less < 0 and 1 + less / 100 < best:
+            best = max(1 + less / 100, 0.0)
+            how = f"{row['name']}: the Linked minion takes {-less:g}% less damage"
+    return best, how
+
+
+def linked_copy(build, copies: dict) -> tuple | None:
+    """The (skill, group) of `copies` ({copy: its minions}) that you Link: the main skill's, else the one with the fewest
+    minions (the first of equals)."""
+    if not copies:
+        return None
+    main = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    index = (main or {}).get("index")
+    mine = [c for c in copies if index is not None and c[1] == index]
+    return mine[0] if mine else min(copies, key=lambda c: max(number(copies[c]), 1.0))
+
+
+def linked_kills(kills, taken: float, count: float):
+    """`kills` (assumptions.boss_kills: defence first) with one of `count` minions Linked (its hits x `taken`): the mean
+    deaths a second of one of them."""
+    if taken >= 1.0:
+        return kills
+    count = max(number(count), 1.0)
+
+    def linked(defence, *rest, **kw):
+        rate, how = kills(defence, *rest, **kw)
+        covered = kills(with_taken(defence, taken), *rest, **kw)[0]
+        return (covered + (count - 1) * rate) / count, how
+    return linked
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 2. What he does (U143, U145, U140): a companion's own rotation, in place of its first skill once a use.
+# - U143: PoB scores a minion's first skill, at will, while "20% more Damage per different Skill used in the past 8
+#   seconds" was counted for all of them: the bonus without the time. Now the companion uses every skill socketed in its
+#   gem: plain Attacks and Spells in turn (LOW-MEDIUM: how it picks is in no data we found), one with a cooldown or a
+#   Combo need as soon as it is ready, a Warcry once per its cooldown, a Mark once per its Duration (every_of; 8 s without
+#   either: the bonus's window), each for its own time. Simulated (rotation), so no rate is made up here.
+# - U145: HITS_A_USE, the game's own list. Each player melee animation names its damage areas (.atl melee_data
+#   damage_patterns, game 27643583, read with tools/datamine/export.mjs); MECHD5 reads the bosses' .ao files the same way
+#   (one area, one strike). Whirling Assault (staff_double_spin/whirling_assault.atl) has 17 in all eight of its
+#   Quarterstaff animations: shape "Hourglass", 100 degrees wide, each a quarter turn on from the last,
+#   "previous_patterns_to_exclude_from" 1 (2 for the third in six of the eight). An hourglass covers both ends of the
+#   staff, so an enemy is in every second one: 8 hits a use in whatever direction it stands (9 for some directions in the
+#   slowest animation: the lower number is used). Read as one side only it would be 4 to 5: said in the row, not used,
+#   because leaving out "the enemies of the 2nd last area" does nothing unless opposite areas cover the same enemies, and
+#   because one-sided areas have a shape of their own, "Cone" (963 of them in the 529 player timelines that aren't
+#   cosmetics; Whirling Assault alone has "Hourglass" there). A plain one-hit Attack has 1 area there, a dual wield one 2.
+#   Second source: patch 0.5.0, "Whirling Assault creates multiple damaging areas around you as you move"; poe2db gives no
+#   count. MEDIUM.
+#   The others (MISSING6 read them for your own skills, strikes.py; read again here with one weapon, all a Squire holds: his
+#   other hand takes a Shield): Rapid Assault, five Normal Strikes and the Final Strike; Bloodied Blade, "two slashing
+#   Strikes"; Shadow Extraction, "Hitting targets around you twice"; Rolling Slam, its two Slams (models.MULTI_SET_SKILLS; its
+#   times aren't in its file, they matter only beside a Bell). MEDIUM-HIGH: text and animation agree.
+#   In steps, one a use: models.COMBO_SEQUENCES (Ice Strike, Tempest Flurry) and strikes.SERIES (Perforate, Haemorrhage),
+#   each step its own stat set and pace. Another skill of his between them starts the series again (LOW: how he uses a series
+#   is in no data; the lower reading, their last steps being the strong ones).
+#   Left at 1 hit, the low side: Charged Slash's Readied Spin (Ready Stance: UNVERIFIED that he takes it), the later parts of
+#   other skills (Aftershocks, Shockwaves, Explosions), Crescendo's second Final Strike.
+# - U140: his Combo is his own (KeywordPopups Combo: "Skills gain Combo when you Strike Enemies"): a Combo skill in his
+#   gem waits for HIS Strikes, one Combo a use of a Strike however many hits it lands (the lower reading, as usage.py's for
+#   you), and takes nothing from your skills. Before, YOUR builder's Strikes were spent on it.
+# - A Bell of his: its shockwaves come from his Area Attacks' hits on it (as your own Bell's, models.tempest_bell_model):
+#   one per 0.3 s, a Bell gone after its Hits or its Duration, the quality's ramp from the Hits before. Not counted: your
+#   hits on his Bell, the Ailments on the Bell (its 30% of Physical as each Element). The low side, said in the row.
+# Caveats checked: what changes a use's hits or time is in PoB's own numbers for him (his weapon, supports, the lines PoB
+# gives a minion); Durability's extra Hits and "Tempest Bells are destroyed after an additional N Hits" are read; Ako's
+# Answer (his Quarterstaff's Hits not counting) is read from his own weapon.
+COMPANIONS = ("Summon Squire", "Keeper of the Flame")  # (the two whose companion fights with socketed Attacks)
+ROTATION_ENTRY = "model-squire2-rotation"
+BONUS_WINDOW = 8.0  # s (dynamic_minion_skills_used_in_8_seconds_damage_+%_final)
+# name -> when in a use each hit on one enemy lands (shares of the use's time)
+HITS_A_USE = {"Whirling Assault": (0.12, 0.19, 0.32, 0.38, 0.45, 0.54, 0.63, 0.73),
+              "Rapid Assault": (0.12, 0.23, 0.32, 0.42, 0.54, 0.76), "Bloodied Blade": (0.12, 0.6),
+              "Shadow Extraction": (0.2, 0.51), "Rolling Slam": (0.5, 1.0)}
+# ... and the stat set of each, where they differ
+HIT_SETS = {"Rapid Assault": ("Normal Strikes",) * 5 + ("Final Strike",), "Rolling Slam": ("First Slam", "Second Slam")}
+FIGHT = 240.0  # s simulated (long enough that the start hardly matters: the result is a rate)
+
+
+def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT) -> dict:
+    """{"dps", "uses": {name: a second}, "hits", "waves": a second} of a companion that uses `moves` as section 2 says.
+    A move: name, hit (AverageDamage a hit), time (s a use), cooldown, combo (what it needs), strike, area, every (s
+    between uses of a Warcry or Mark), hits (when each lands), lands (the same with each one's own damage), steps (a
+    series: each use's time and lands); wave: a Bell's hit, every, limit, lasts, allowed, ramp, free."""
+    def waiting(m: dict) -> bool:
+        return bool(m.get("combo") or m.get("cooldown") or m.get("every"))
+
+    fillers = [m for m in moves if m["hit"] > 0 and not waiting(m)]
+    waits = [m for m in moves if waiting(m)]
+    now = combo = damage = 0.0
+    turn = hits = waves = step = 0
+    last = None
+    ready = {m["name"]: 0.0 for m in waits}
+    uses = {m["name"]: 0 for m in moves}
+    bells: list[dict] = []
+    while now < fight:
+        move = next((m for m in waits if ready[m["name"]] <= now + 1e-9 and combo + 1e-9 >= (m.get("combo") or 0.0)), None)
+        if move is None and fillers:
+            move, turn = fillers[turn % len(fillers)], turn + 1
+        if move is None:
+            later = [ready[m["name"]] for m in waits if ready[m["name"]] > now + 1e-9 and not m.get("combo")]
+            if not later:
+                break  # (nothing it can use: a Combo skill with no Strike to feed it)
+            now = min(later)
+            continue
+        step, last = step + 1 if move is last else 0, move
+        took, lands = one_use(move, step)
+        uses[move["name"]] += 1
+        rings = bells if move.get("area") and not move.get("wave") else []
+        for share, dealt in lands:
+            at = now + share * took
+            damage, hits = damage + dealt, hits + 1
+            for bell in rings:
+                if at > bell["ends"] or bell["taken"] >= bell["limit"]:
+                    continue
+                if at >= bell["next"] - 1e-9:
+                    damage += bell["hit"] * (1 + bell["ramp"] / 100 * bell["taken"])
+                    waves, hits = waves + 1, hits + 1
+                    bell["next"] = at + bell["every"]
+                if not bell.get("free"):
+                    bell["taken"] += 1
+        if move.get("combo"):
+            combo = 0.0
+        elif move.get("strike"):
+            combo += gain
+        if waiting(move):
+            ready[move["name"]] = now + max(move.get("cooldown") or 0.0, move.get("every") or 0.0, took)
+        now += took
+        if move.get("wave"):
+            alive = [b for b in bells if b["ends"] > now and b["taken"] < b["limit"]]
+            older = max(int(move["wave"].get("allowed") or 1) - 1, 0)
+            bells = [*(alive[-older:] if older else []),
+                     {**move["wave"], "ends": now + move["wave"]["lasts"], "next": now, "taken": 0}]
+    span = max(now, 1e-9)
+    return {"dps": damage / span, "uses": {n: k / span for n, k in uses.items()}, "hits": hits / span, "waves": waves / span}
+
+
+def one_use(move: dict, step: int = 0) -> tuple[float, list]:
+    """(its seconds, [(when in them a hit lands, its damage)]) of one use of `move`; `step`: the uses of it right before."""
+    if steps := move.get("steps"):
+        now = steps[step % len(steps)]
+        return max(now["time"], 0.01), now["lands"]
+    if move["hit"] <= 0:
+        return max(move["time"], 0.01), []
+    return max(move["time"], 0.01), move.get("lands") or [(share, move["hit"]) for share in move.get("hits") or (1.0,)]
+
+
+def parts_of(name: str, sets: list[dict]) -> dict:
+    """{"hits": when each hit of a use lands, "lands": with each one's own damage, "steps": a series' uses} of a companion's
+    skill, from the bridge's stat sets (section 2's U145); what a set doesn't give is left out (one hit a use)."""
+    from builder.search import models, strikes
+
+    def damage(row: dict) -> float:
+        return number(row.get("AverageDamage"))
+
+    def pace(row: dict) -> float:
+        return number(row.get("CastRate")) or number(row.get("Speed"))
+
+    by_label = {str(s.get("label")): s for s in reversed(sets)}  # (the first of a name)
+    out: dict = {"hits": HITS_A_USE.get(name)}
+    if own := HIT_SETS.get(name):
+        lands = [(at, damage(by_label.get(label) or {})) for at, label in zip(HITS_A_USE[name], own)]
+        return {"hits": None, "lands": lands} if all(d > 0 for _, d in lands) else {"hits": None}
+    if name in models.COMBO_SEQUENCES:
+        series = [[by_label.get(label) or {}] for label in models.COMBO_SEQUENCES[name]]
+    elif name in strikes.SERIES and tuple(str(s.get("label")) for s in sets[:len(strikes.SERIES_SETS[name])]) == strikes.SERIES_SETS[name]:
+        series = [[sets[at - 1]] for at, _, _ in strikes.SERIES[name]]
+        if adds := strikes.SERIES_ADDS.get(name):
+            series[-1].append(sets[adds - 1])
+    else:
+        return out
+    if all(pace(rows[0]) > 0 and all(damage(r) > 0 for r in rows) for rows in series):
+        out["steps"] = [{"time": 1 / pace(rows[0]), "lands": [(1.0, damage(r)) for r in rows]} for rows in series]
+    return out
+
+
+def bell_wave(sets: dict, level: dict, texts: list[str], durability: float) -> dict | None:
+    """A companion's Tempest Bell as `rotation` reads it, from the bridge's sets and the gem's own numbers (`level`)."""
+    from builder.search import models
+
+    wave = number((sets.get("Shockwave") or {}).get("AverageDamage"))
+    if wave <= 0:
+        return None
+    extra = sum(float(m.group(1)) for t in texts if (m := models.BELL_EXTRA_HITS.match(t.strip())))
+    return {"hit": wave, "every": models.BELL_WAVE_EVERY,
+            "limit": (number(level.get(models.BELL_LIMIT_STAT)) or models.BELL_LIMIT_BASE) + durability + extra,
+            "lasts": next((number(s.get("Duration")) for s in sets.values() if number(s.get("Duration")) > 0), 6.0),
+            "allowed": number(level.get("base_number_of_tempest_bells_allowed")) or 1.0,
+            "ramp": number(level.get(models.BELL_RAMP_STAT)),
+            "free": any(models.BELL_WEAPON_UNCOUNTED.match(t.strip()) for t in texts)}
+
+
+def moves_of(build, index: int, his_texts: list[str] = ()) -> list[dict]:
+    """The skills the companion of group `index` uses (bridge companionSkills), as `rotation` reads them; "counted": what
+    PoB scores for it (its first damage set at will)."""
+    from builder.search import models
+    from builder.search.usage import requirements, usage_rules
+
+    rows = build.call("companionSkills", index=index)["skills"]
+    names = [r["name"] for r in rows]
+    if not names:
+        return []
+    levels = {x["name"]: x for x in build.call("activeSkills", levelStats=names)["skills"]
+              if x.get("group") == index and x["name"] in names}
+    rules, moves = usage_rules(build), []
+    for r in rows:
+        types, sets = set(r.get("types") or []), r.get("sets") or []
+        own = levels.get(r["name"]) or {}
+        wave, first = None, sets[0] if sets else {}
+        if r["name"] == models.TEMPEST_BELL:
+            by_label = {str(s.get("label")): s for s in sets}
+            wave = bell_wave(by_label, own.get("levelStats") or {}, list(his_texts),
+                             number((own.get("supportStats") or {}).get(models.DURABILITY_STAT)))
+            used = by_label.get("Impact") or {}
+        else:
+            used = next((s for s in sets if number(s.get("AverageDamage")) > 0), first)
+        rate = number(used.get("CastRate")) or number(used.get("Speed"))
+        cooldown = number(used.get("Cooldown"))
+        moves.append({
+            "name": r["name"], "hit": number(used.get("AverageDamage")), "time": 1 / rate if rate > 0 else 1.0,
+            "cooldown": cooldown, "wave": wave, **parts_of(r["name"], sets),
+            "combo": next((q.amount for q in requirements(r["name"], rules.get(r["name"]) or {}) if q.kind == "combo"), 0.0),
+            "every": every_of(types, cooldown, number(used.get("Duration"))),
+            "strike": {"Attack", "Melee"} <= types and "Slam" not in types, "area": "Area" in types,
+            "counted": number(first.get("AverageDamage")) * number(first.get("Speed"))})
+    return moves
+
+
+def every_of(types: set[str], cooldown: float, duration: float) -> float:
+    """Seconds between a companion's uses of a Warcry (its cooldown) or a Mark (as long as it lasts, or its cooldown where
+    that is longer: A67-635, a Mark's 0.5 s cooldown had him cast nothing else); 0 for another skill."""
+    if "Mark" in types:
+        return max(cooldown, duration or BONUS_WINDOW)
+    return (cooldown or duration or BONUS_WINDOW) if "Warcry" in types else 0.0
+
+
+def rotation_model(name: str, group: int | None, moves: list[dict]) -> tuple[list[dict], list[dict], dict]:
+    """(mods, notes, the rotation) of companion `name` in socket group `group`: its damage as PoB counts it (its first
+    skill, one hit a use, at will) brought to its whole rotation's."""
+    from builder.search import models
+
+    counted = number(moves[0].get("counted")) if moves else 0.0
+    if counted <= 0:
+        return [], [], {}
+    got = rotation(moves)
+    if got["dps"] <= 0:
+        return [], [], got  # (a Combo skill alone: nothing of its own feeds it; left as PoB reads it)
+    factor = got["dps"] / counted
+    once = rotation([{**m, "hits": None, "lands": None, "steps": None} for m in moves])["dps"] / counted
+    said = "; ".join(f"{m['name']} {got['uses'][m['name']]:.2f} uses a second"
+                     + (" in a series of " + ", ".join(f"{sum(d for _, d in s['lands']):,.0f}" for s in m["steps"])
+                        if m.get("steps") else
+                        f" x {len(m['lands'])} hits, {sum(d for _, d in m['lands']):,.0f} in all" if m.get("lands") else
+                        f" x {len(m['hits'])} hits of {m['hit']:,.0f}" if m.get("hits") else
+                        f", {m['hit']:,.0f} a hit" if m["hit"] > 0 else "")
+                     + (f" (after {m['combo']:g} of its own Strikes)" if m.get("combo") else "")
+                     + (f" and {got['waves']:.2f} shockwaves of {m['wave']['hit']:,.0f}" if m.get("wave") else "")
+                     for m in moves)
+    note = {
+        "label": f"{name}: every skill in its gem, at its own pace*", "value": f"x{factor:.3f}", "confidence": "LOW-MEDIUM",
+        "entry": ROTATION_ENTRY,
+        "basis": (f"PoB counts {moves[0]['name']} alone, one hit a use, at will. Here it uses all it has: {said}. "
+                  f"{got['hits']:.1f} hits a second. The hits a use are the game's own (Whirling Assault: 17 damage areas a "
+                  f"use, an enemy in every second one); at one hit a use x{once:.3f}. It builds its own Combo, one a use "
+                  "of a Strike, and takes none of yours. How it picks between its skills is in no data: in turn, each "
+                  "waiting one as soon as it is ready. Not counted: Ailments on its Bell, your hits on its Bell"),
+        "play": f"{name} fights on its own: {said}."}
+    # (minion=True: PoB reads a minion's DPS from HIS mods; on yours the factor reached nothing, POE2T38409)
+    return models.in_group([models.raw_mod("DPS", "MORE", 100 * (factor - 1), name, minion=True)], group, {name}), [note], got
+
+
+def companion_groups(groups: list[dict]) -> dict[int, str]:
+    """{group index: the companion} of the enabled groups that hold one of COMPANIONS (1.0's rules)."""
+    from builder import rules10
+
+    if not rules10.on():
+        return {}
+    found = {}
+    for g in groups:
+        name = next((x["name"] for x in g.get("gems") or [] if x.get("enabled", True) and x.get("name") in COMPANIONS), None)
+        if name and g.get("enabled") is not False:
+            found[g["index"]] = name
+    return found
+
+
+def own_skill(group: dict, gem: str, gems: dict[str, dict]) -> bool:
+    """Whether `gem` in `group` is a skill the group's companion uses (its needs are the companion's to meet, not yours)."""
+    from builder.search import models
+
+    owner = companion_groups([group]).get(group.get("index"))
+    row = gems.get(gem) or {}
+    return bool(owner and gem != owner and not row.get("support") and models.companion_uses(owner, row))
+
+
+def own_strikes(group: dict, name: str, gem) -> list[str]:
+    """The other Strikes a companion uses in `group`, which build the Combo of its own skill `name`. gem(name): a gem's row."""
+    out = []
+    for x in group.get("gems") or []:
+        row = gem(x["name"]) or {}
+        if x["name"] != name and x.get("enabled", True) and own_skill(group, x["name"], {x["name"]: row}):
+            types = set(row.get("skillTypes") or [])
+            if {"Attack", "Melee"} <= types and not types & {"Slam", "HasUsageCondition"}:
+                out.append(x["name"])
+    return out
+
+
+def with_uses(build, rows: list[dict]) -> list[dict]:
+    """`rows` (the bridge's useRates) with "companionUses" ({skill: uses a second}, its rotation's) on a companion's."""
+    held = companion_groups(build.groups()) if rows else {}
+    return [{**r, "companionUses": rotation(moves_of(build, r["index"], his_lines(build)))["uses"]}
+            if r.get("index") in held else r for r in rows]
+
+
+def his_item(raw: str | None) -> str | None:
+    """(U148) An item of his as Path of Building should read it: the lines PoB parses wrongly replaced by the ledger's right
+    ones, as on your own items (COV83: Iron Grip is Projectile Attack damage and Iron Will Spell damage per 2 Strength;
+    PoB has them the other way round). A stand-in that needs the tool's own conditions (Ledger...) is left as it was."""
+    from builder import ledger
+
+    if not raw:
+        return raw
+    out = []
+    for text in raw.split("\n"):
+        got = ledger.wrong(text.strip())
+        new = got[1] if got else None
+        out.append(new if new and "Ledger" not in new else text)
+    return "\n".join(out)
+
+
+def his_lines(build) -> list[str]:
+    """The lines on the Squire's own items (Build.squire_gear) as Path of Building reads them, his runes' lines with them
+    (bridge.squireLines; A67-631), [] without any."""
+    if not getattr(build, "squire_gear", None):
+        return []
+    return [str(line).strip() for line in build.call("squireLines")["lines"]]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 3. His own Rage and Souls (U149): lines on HIS items work on him.
+# - Rage (KeywordPopups Rage: "1% more Attack Damage" each, 30 at most by default, lost 4 s after the last gain; one Hit
+#   every 0.5 s can give it): "Gain N Rage on Melee Hit" on his gear. He hits all the time, so it climbs to its maximum and
+#   stays: the average over one life of his (it starts at 0 again when he comes back: READING, the lower one).
+# - Souls (KeywordPopups SoulEater: 1% increased Skill Speed each, 50 at most, one lost each 0.5 s after 4 s without
+#   eating): "Eat a Soul when you Hit an enemy with an Open Weakness" on his gear, with "Reveal Weaknesses against Rare and
+#   Unique enemies" (his, or yours: Build.open_weakness_up): assumptions.soul_eater_average, the reader of your own Souls, at
+#   his hits a second, the revealed 45% of the boss's Life in 3 or 4 segments.
+# - The Weakness itself: "Enemies with an Open Weakness you can see take 20% more damage from you" (KeywordPopups Weakness):
+#   for the 45% his own gloves reveal, on his hits (MEDIUM-LOW: "you" read as the one who reveals it).
+# On a map a Rare has the Weakness, not the pack: missing4.map_facts' share of the time on Rares.
+# Caveats checked: "maximum Rage" / "eaten souls" lines on his items are read; a Rage support in his gem is
+# Assumptions.minion_rage_supports' (its model already holds him near the maximum: his items then add nothing here).
+HIS_RAGE = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage on (?:Melee |Attack )?Hit$", re.I)
+HIS_RAGE_MAX = re.compile(r"^([+-]\d+) to maximum Rage$", re.I)
+RAGE_CAP, RAGE_GAP, REVIVE = 30.0, 0.5, 8.0  # Rage; s between two gains; s he is dead at least (KeywordPopups Reviving)
+OPEN_SHARE, OPEN_MORE = 0.45, 20.0  # (KeywordPopups RevealWeakness; Weakness)
+RAGE_ENTRY, SOULS_ENTRY = "model-squire2-his-rage", "model-squire2-his-souls"
+
+
+def life_stretch(alive: float, fight: float) -> float:
+    """Seconds he fights between two deaths at `alive` share of the fight (dead REVIVE s each time), at most the fight."""
+    return fight if alive >= 1.0 else min(fight, REVIVE * max(alive, 0.0) / (1.0 - alive))
+
+
+def rage_held(gain: float, hits: float, cap: float, stretch: float) -> float:
+    """The average Rage over `stretch` s from 0, `gain` a Hit, one Hit every RAGE_GAP s at most."""
+    a_second = gain * min(hits, 1 / RAGE_GAP)
+    if a_second <= 0 or cap <= 0 or stretch <= 0:
+        return 0.0
+    full = cap / a_second
+    return cap * (1 - full / (2 * stretch)) if stretch >= full else a_second * stretch / 2
+
+
+def own_rage(name: str, group: int | None, texts: list[str], hits: float, stretch: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the Rage his items give him."""
+    from builder.search import models
+
+    gain = sum(float(m.group(1)) for t in texts if (m := HIS_RAGE.match(t)))
+    if gain <= 0:
+        return [], []
+    cap = RAGE_CAP + sum(float(m.group(1)) for t in texts if (m := HIS_RAGE_MAX.match(t)))
+    held = rage_held(gain, hits, cap, stretch)
+    return (models.in_group([models.raw_mod("Damage", "MORE", held, name, minion=True, mod_flags=["Attack"])], group, {name}),
+            [{"label": f"{name}: the Rage his own items give him*", "value": f"{held:.1f} Rage on average", "entry": RAGE_ENTRY,
+              "confidence": "MEDIUM",
+              "basis": (f"{gain:g} Rage a Hit, one Hit every {RAGE_GAP:g} s ({hits:.1f} hits a second), {cap:g} at most, 1% more "
+                        f"Attack damage each; from 0 again after each death ({stretch:.0f} s of fighting in a row)"),
+              "play": f"{name} builds Rage by hitting: about {held:.0f} on average, {held:.0f}% more Attack damage."}])
+
+
+def own_souls(name: str, group: int | None, texts: list[str], hits: float, stretch: float, yours: float = 0.0,
+              rares: float = 1.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the Souls his items let him eat; `yours`: the share of the fight your own build shows the boss's
+    Weakness; `rares`: the share of the time his target can have one (1 on a boss)."""
+    from builder.search import assumptions as a, models
+
+    if not any(a.SOUL_OPEN_WEAKNESS.match(t) for t in texts):
+        return [], []
+    his = OPEN_SHARE if any(a.SOUL_REVEAL.match(t) for t in texts) else 0.0
+    share = max(his, yours) * rares
+    if share <= 0 or stretch <= 0:
+        return [], []
+    cap = max([int(m.group(1)) for t in texts if (m := a.SOUL_MAX_SET.match(t))] or [a.SOUL_MAX]) \
+        + sum(int(m.group(1)) for t in texts if (m := a.SOUL_MAX_PLUS.match(t)))
+    runs = [a.soul_eater_average(stretch, a.even_segments(stretch, share, k), hits, 0.0, cap) for k in a.SOUL_SEGMENTS]
+    souls = sum(runs) / len(runs)
+    mods = [models.raw_mod("Speed", "INC", souls, name, minion=True)]
+    if his:
+        mods.append(models.raw_mod("Damage", "MORE", OPEN_MORE * his * rares, name, minion=True))
+    return models.in_group(mods, group, {name}), [{
+        "label": f"{name}: the Souls he eats*", "value": f"{souls:.1f} Souls on average", "confidence": "LOW-MEDIUM",
+        "entry": SOULS_ENTRY,
+        "basis": (f"each of his {hits:.1f} hits a second eats a Soul while the boss has an Open Weakness, {share:.0%} of the "
+                  f"fight in 3 or 4 even stretches, {cap} at most, 1% increased Skill Speed each"
+                  + (f"; and {OPEN_MORE:g}% more damage to the boss while it is open, {his * rares:.0%} of the time: "
+                     f"+{OPEN_MORE * his * rares:.0f}%" if his else "")
+                  + f"; from 0 again after each death ({stretch:.0f} s of fighting in a row)"),
+        "play": f"{name} speeds up as he hits the boss's Open Weakness: about {souls:.0f} Souls on average."}]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4. What reaches him from you (U150). For any minion, not only for him.
+# - Your Banners ("you and nearby Allies", their own text): Path of Building hands every aura of yours to your minions, but
+#   it keeps "a Banner stands" on you alone, so their lines gave a minion nothing. bridge.installMinionBanners sets the
+#   same condition on the minions, for the same share of the fight. That they stand in the Banner's area is ASSUMED (MEDIUM:
+#   a melee minion fights at the boss; you may stand further off).
+# - Transience ("you and Allies in your Presence"): an aura too, mapped by MISSING1 U2, and handed over the same way.
+# - Holyflame Link (flame_link_minimum / maximum_fire_attack_damage and flame_link_added_fire_attack_damage_from_life_%):
+#   Fire damage on the Linked minion's Attacks, with that share of YOUR maximum Life on top. One minion is Linked: a group
+#   of N gets 1 / N of it.
+# - Vorana's Siege in his gem reads the boss's Isolated box (conditions._enemy_isolated), the same as on a skill of yours.
+LINK_FIRE = ("flame_link_minimum_fire_attack_damage", "flame_link_maximum_fire_attack_damage",
+             "flame_link_added_fire_attack_damage_from_life_%")
+LINK_FIRE_ENTRY = "model-squire2-link-fire"
+
+
+def link_fire(build, copies: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): your Link's Fire damage on the Attacks of the minion you Link, of `copies` ({(skill, group): how many})."""
+    from builder.search import models
+
+    held = {x.get("name") for g in build.groups() if g.get("enabled", True)
+            for x in [*(g.get("skills") or []), *(g.get("gems") or [])]} & set(LINK_SKILLS)
+    linked = linked_copy(build, copies) if held else None
+    if linked is None:
+        return [], []
+    level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=sorted(held))["skills"]
+                  if r.get("name") in held and (r.get("levelStats") or {}).get(LINK_FIRE[1])), {})
+    life = number(build.call("stats", fields=["Life"]).get("Life")) * number(level.get(LINK_FIRE[2])) / 100
+    low, high = number(level.get(LINK_FIRE[0])) + life, number(level.get(LINK_FIRE[1])) + life
+    if high <= 0:
+        return [], []
+    name, group = linked
+    each = 1 / max(number(copies[linked]), 1.0)
+    mods = [models.raw_mod(field, "BASE", value * each, name, minion=True, mod_flags=["Attack"])
+            for field, value in (("FireMin", low), ("FireMax", high))]
+    return models.in_group(mods, group, {name}), [{
+        "label": f"{sorted(held)[0]}: Fire damage on the Linked minion's Attacks*", "value": f"{low:,.0f} to {high:,.0f} Fire",
+        "confidence": "MEDIUM", "entry": LINK_FIRE_ENTRY,
+        "basis": (f"on {name}" + (f", one of {copies[linked]:g}: 1/{copies[linked]:g} of it each" if each < 1 else "")
+                  + f"; {life:,.0f} of it is {number(level.get(LINK_FIRE[2])):g}% of your maximum Life"),
+        "play": f"Keep {name} Linked: its Attacks gain {low:,.0f} to {high:,.0f} Fire damage."}]
+
+
+def in_the_fight(build, found: list, alive: dict | None = None, raging=()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook for sections 2 to 4: (mods, notes). `found`: the build's Skills; `alive`: Build.minion_alive;
+    `raging`: the (skill, group) copies a Rage support already gives Rage (Assumptions.minion_rage_supports)."""
+    from builder.search import assumptions as a, bosses, conditions, missing4, models
+
+    copies = {(s.name, s.group): number(s.summon.get("limit")) or 1.0 for s in found
+              if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))}
+    mods, notes = link_fire(build, copies)
+    held = companion_groups(build.groups())
+    if not held:
+        return mods, notes
+    texts = his_lines(build)
+    stats = build.call("stats", fields=["FullDPS", "CombinedDPS"])
+    dps = number(stats.get("FullDPS")) or number(stats.get("CombinedDPS"))
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    fight = min(bosses.PRESETS.get(boss, bosses.PRESETS[bosses.DEFAULT]).life / dps, 1800.0) if dps > 0 else 0.0
+    on_map = missing4.map_facts(build)
+    if on_map is not None:
+        fight = 1800.0
+    for index, name in held.items():
+        got = rotation_model(name, index, moves_of(build, index, texts if name == "Summon Squire" else []))
+        mods, notes = mods + got[0], notes + got[1]
+        if name != "Summon Squire" or not texts or not got[2]:
+            continue
+        stretch = life_stretch(number(models.copy_get(alive or {}, name, index, 1.0)), fight)
+        hits = got[2]["hits"]
+        fury = own_rage(name, index, texts, hits, stretch) if (name, index) not in raging else ([], [])
+        souls = own_souls(name, index, texts, hits, stretch, conditions.open_weakness_up(build)[0],
+                          1.0 if on_map is None else number(on_map.get("rare_time")))
+        mods, notes = mods + fury[0] + souls[0], notes + fury[1] + souls[1]
+    return mods, notes

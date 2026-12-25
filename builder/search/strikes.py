@@ -222,7 +222,7 @@ def side(assumptions: Any, main: Any, forbidden: Any = frozenset()) -> tuple[lis
     """(mods, notes) for the skills of PARTS in the Full DPS groups beside the main one (one line a name, as
     Assumptions.multi_set_side; none for the main skill's own name, whose lines carry its tag). Their Hits a use, for the
     readers of side Hits, go on build.side_strikes {group: (Hits, how)}, a round behind."""
-    from builder.search import models
+    from builder.search import models, squire
 
     build = assumptions.build
     build.side_strikes = {}
@@ -232,8 +232,10 @@ def side(assumptions: Any, main: Any, forbidden: Any = frozenset()) -> tuple[lis
     mods: list[dict] = []
     notes: list[dict] = []
     done = {getattr(main, "name", None)}
-    for group in build.groups():
-        if not group.get("enabled") or group.get("index") == main_index:
+    groups = build.groups()
+    his = squire.companion_groups(groups)  # (SQUIRE2: the skills in his gem are his, and his rotation holds their Hits a use)
+    for group in groups:
+        if not group.get("enabled") or group.get("index") == main_index or group.get("index") in his:
             continue
         for at, skill in enumerate(group.get("skills") or [], start=1):
             name = skill.get("name")

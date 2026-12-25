@@ -37,6 +37,7 @@ from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, 
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
 from builder.search import complements, import10
+from builder.search import squire_gear  # (SQUIRE2: what your Squire wears)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
 from builder.search import pasted_items  # (SEEDFIX1: the ledger's item corrections on a pasted code)
@@ -2683,6 +2684,7 @@ class Search:
             "recovery_main_hits": dict(getattr(self.build, "recovery_main_hits", None) or {}),  # (SEARCH50, as state.py)
             "character_runes": [[k, list(v)] for k, v in sorted(self.build.character_runes.items())],
             "squire_gear": dict(getattr(self.build, "squire_gear", None) or {}),  # (ITEMS22: not in the XML)
+            "squire_judged": sorted(squire_gear.judged(self.build)),  # (SQUIRE2)
             "coins": [dict(c) for c in getattr(self.build, "coins", None) or []],  # (ITEMS24: Prospero's Coins)
             "play": play_state.read(self),  # (MECHR62: every play choice, play_state.FIELDS; the ones below are older keys)
             "curse_lapse": sorted(getattr(self.build.objective, "curse_lapse", None) or ()),  # (choose_curse_lapse)
@@ -2882,6 +2884,7 @@ class Search:
         if both_halves.on(self.ctx.request):  # (MISSING6, U104: a task cut on its map side left this engine that side's settings)
             self.build.call("resetConfig", **boss_config(self.ctx.request))
         self.build.squire_gear = dict(state.get("squire_gear") or {})  # (ITEMS22: Build.call re-applies them after the load)
+        self.build.squire_judged = set(state.get("squire_judged") or ())  # (SQUIRE2: squire_gear.judged)
         self.build.coins = [dict(c) for c in state.get("coins") or []]  # (ITEMS24: so does it Prospero's Coins)
         self.build.call("loadXml", xml=state["xml"])
         self.whole_start = True  # (ARM_FIRST_STEP: a line's state is a whole build)
@@ -8690,13 +8693,15 @@ def boss_stats(request: Any) -> dict:
 MAX_EXTRA_POINTS = 2  # (R54-7: the Martyr of the First Edict's and Olroth's Boon's, one each)
 
 
+MAIN_DPS_FIELDS = [p + f for p in ("", "Minion.") for f in ("CombinedDPS", "ShowAverage", "CullMultiplier",  # (main_dps's)
+                                                            "ReservationDpsMultiplier", "TotalDPS", "AverageDamage",
+                                                            "TotalDotDPS")]
+
+
 def paste_readings(engine: Any, facts: dict, saved: str | None) -> dict[str, float]:
     """(SEARCHD4) PoB's DPS of each of the paste's other active skills as the main one (its group made main), only to
     order free_main_skills' candidates: the probes score them for real."""
     readings: dict[str, float] = {}
-    fields = [p + f for p in ("", "Minion.") for f in ("CombinedDPS", "ShowAverage", "CullMultiplier",
-                                                      "ReservationDpsMultiplier", "TotalDPS", "AverageDamage",
-                                                      "TotalDotDPS")]
     for group in engine.call("groups")["groups"]:
         if group.get("enabled") is False:
             continue
@@ -8705,7 +8710,7 @@ def paste_readings(engine: Any, facts: dict, saved: str | None) -> dict[str, flo
             if not name or name == saved or name in readings:
                 continue
             engine.call("setGroup", index=group["index"], main=True, mainActiveSkill=position)
-            readings[name] = main_dps(engine.call("stats", fields=fields))
+            readings[name] = main_dps(engine.call("stats", fields=MAIN_DPS_FIELDS))
     return readings
 
 
@@ -9201,10 +9206,13 @@ def squire_gear_rows(build) -> list[dict]:
     rows = []
     for slot, option in sorted((getattr(build, "squire_gear", None) or {}).items()):
         price = "SSF" if option.price is None else f"{option.price:g} div"
-        rows.append({"label": f"Squire's {slot}*", "value": f"{option.base} ({price})", "confidence": "MEDIUM-LOW",
-                     "basis": "bought for your Squire, set in its Skills Panel (its own gear slot; PoB's code doesn't "
-                              "hold it): " + "; ".join(option.affixes) + ". Its damage and speed lines are counted on "
-                              "the Squire's skills; its defences aren't (the low side)"})
+        yours = option.confidence == "owned"
+        rows.append({"label": f"Squire's {slot}*", "value": f"{option.name if option.unique else option.base} "
+                     f"({'yours' if yours else price})", "confidence": "MEDIUM-LOW",
+                     "basis": ("the item you say your Squire wears" if yours else "bought for your Squire")
+                     + ", set in its Skills Panel (its own gear slot; PoB's code doesn't hold it)"
+                     + (": " + "; ".join(option.affixes) if option.affixes else "") + ". Its lines work on him: damage, "
+                     "speed, Attributes and Life; the item's own Armour, Evasion and Energy Shield don't (the low side)"})
     return rows
 
 
@@ -10969,6 +10977,15 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (PERF191 row 3, PROMISE: OFF by default) the handed build, weighed: the time promise's first mark
     promise = FinalizePromise(search, hard, owed(light, "finish pass"), trace)
     promise.mark("weighed")
+    if whole and not score_only:  # (SQUIRE2: his gear, when no gear round of the run got to it; the polish keeps its own time)
+        try:
+            took: list[float | None] = []
+            search.step("your Squire's gear", lambda: took.append(squire_gear.finish(search.gear, hard.clamp)))
+            if took and took[0] is not None:
+                deadline += took[0]
+                trace.append([f"your Squire's gear ({took[0]:.0f} s)", round(build.score, 4)])
+        except Cancelled:
+            pass
     if whole and coarse_fill.on():  # (SEARCHB34: whatever the fine pass left open is filled before finalize's polish, its fine part)
         try:
             row = coarse_fill.coarse_pass(search, min(deadline, clock.now() + coarse_fill.FINAL_SHARE * polish_seconds),
@@ -11485,7 +11502,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
 
     # Reload the exported code in this engine and compare every stat (the assumptions aren't in
     # the code, so they're put back first, exactly as the search had them)
-    assumptions = list(search.assumptions.active) + squire_gear_rows(build)  # (ITEMS22: the Squire's own gloves)
+    assumptions = list(search.assumptions.active) + squire_gear_rows(build)  # (ITEMS22 / SQUIRE2: the Squire's own gear)
     assumptions += coin_rows(build)  # (ITEMS24: Prospero's Coins)
     assumptions += req_override_rows(build)  # (ITEMS29: why a lowered attribute requirement passed)
     assumptions += anoint_skip_rows(search)  # (ITEMS29: an anoint left out of the gear round's screen)
@@ -11622,7 +11639,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "blind_spots": blind_spots,
         "gear": {slot: option.describe() for slot, option in equipped.items()}, "spent": spent,
         # (ITEMS22) the Squire's own items (Gear.squire_gear_round): apart from "gear", whose keys are your slots
-        "squire_gear": {slot: option.describe() for slot, option in (getattr(build, "squire_gear", None) or {}).items()},
+        # (SQUIRE2) each with its text and card; `squire`: his skills, where his items go, what is missing
+        "squire_gear": squire_gear.describe(build, getattr(search.ctx, "data", None)),
+        "squire": squire_gear.panel(build, getattr(search.ctx, "request", None)),
         "coins": [{"lines": c["lines"], "note": c["note"]} for c in getattr(build, "coins", None) or []],  # (ITEMS24)
         "why_items": why_items, "why_items_error": why_items_error,  # (SEARCHC1: what each item does for the build)
         "assumptions": assumptions, "flasks": search.gear.flask_report(),
