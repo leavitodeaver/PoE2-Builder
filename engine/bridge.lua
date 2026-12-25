@@ -5649,6 +5649,13 @@ end
 -- your minions follow: War Banner's Attack Speed, Dread Banner's Maximum Resistances and Ailment Threshold (before,
 -- hand-written lines on you alone, without your Aura Magnitudes: MECHC50, MECHD15).
 function bridge.installMinionBanners()
+	-- (once an engine: installDerived runs before every calculation, and a second wrapper on the first would be one more
+	-- step in every skill of every calculation after it; real run POE2T38412 caught it)
+	local calcs = require("Modules.CalcBase")
+	if calcs.ledgerMinionBanners or not calcs.buildActiveSkillModList or not (data and data.skills) then
+		return
+	end
+	calcs.ledgerMinionBanners = true
 	local function tags() return { type = "Condition", var = "BannerPlanted" }, { type = "GlobalEffect", effectType = "Aura" } end
 	local want = {
 		WarBannerPlayer = { ["base_skill_buff_banner_attack_speed_+%_to_apply"] = { { "Speed", "INC", ModFlag.Attack } } },
@@ -5676,7 +5683,6 @@ function bridge.installMinionBanners()
 	end
 	table.sort(mapped)
 	bridge.bannerLines = mapped
-	local calcs = require("Modules.CalcBase")
 	local plain = calcs.buildActiveSkillModList
 	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
 		if env.modDB and not env.minionBannerMod then

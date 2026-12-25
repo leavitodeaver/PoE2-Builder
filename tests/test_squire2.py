@@ -269,6 +269,16 @@ def test_your_banners_stand_for_your_minions_too():
     assert "bridge.modFlagBits(mod.modFlags)" in lua
 
 
+def test_a_wrapper_put_on_before_every_calculation_goes_on_once():
+    """(installDerived runs before every calculation: without a mark of its own each run would wrap the last wrapper again,
+    and every build would score slower the longer its search lasts)"""
+    lua = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    block = lua.split("function bridge.installMinionBanners()", 1)[1].split("\nend\n", 1)[0]
+    guard, mark, wrap = (block.index(text) for text in ("if calcs.ledgerMinionBanners or", "calcs.ledgerMinionBanners = true",
+                                                        "calcs.buildActiveSkillModList = function"))
+    assert guard < mark < wrap and block.count("calcs.buildActiveSkillModList = function") == 1
+
+
 # ---- Step 3: each Banner grants Inspiring Leader's resistances (U146)
 
 def test_every_banner_line_rides_on_the_banners_own_aura():
