@@ -126,3 +126,108 @@ def test_the_last_look_itself_fills_a_bare_skill(at, monkeypatch):
     trace = []
     inner.last_look_step(search, "supports", SimpleNamespace(before=lambda owe: at["now"] - 100), 0, trace)
     assert held(build) == ["A II", "B", "C", "D"] and trace[0][0].startswith("bare supports")
+
+
+# Open passive points (A67-587) ---------------------------------------------------------------------------------------------------------
+
+
+class Tree(Stopped):
+    """A build that is its tree: `nodes` passives of `points`, `dead` of them worth nothing; growing one takes `grow` s, the quick fill
+    `quick` s."""
+
+    def __init__(self, at, nodes, points, dead, grow=2.0, quick=0.25):
+        self.at, self.good, self.dead, self.points, self.grow_seconds, self.fill_seconds = at, nodes - dead, dead, points, grow, quick
+        self.build, self.checkpoint, self.resolve, self.candidates, self.round = self, None, None, {}, 0
+        self.allocations_since_full, self.quick_cut, self.useful = 0, False, points
+
+    score = property(lambda self: 0.01 * self.good)
+
+    def snapshot(self):
+        return {"good": self.good, "dead": self.dead, "score": self.score}
+
+    def restore(self, snap):
+        self.good, self.dead = snap["good"], snap["dead"]
+
+    def weakest_branches(self):
+        return [(0.0, frozenset(range(self.dead)))] if self.dead else []
+
+    def remove_branch(self, branch):
+        self.dead -= len(branch)
+
+    def points_left(self):
+        return self.points - self.good - self.dead
+
+    def _add(self, deadline, seconds):
+        while self.points_left() > 0 and self.good < self.useful and clock.now() < deadline:
+            self.at["now"] += seconds
+            self.good += 1
+            self.tick()
+
+    def grow(self, deadline):
+        self._add(deadline, self.grow_seconds)
+
+    def quick_fill(self, deadline, rank=40):
+        self.quick_cut = False
+        try:
+            self._add(deadline, self.fill_seconds)
+        except OutOfTime:
+            self.quick_cut = True
+
+    def repair_floors(self, deadline, short):
+        self.tick()
+
+    def attributes_round(self):
+        return False
+
+    def shortfall(self):
+        return 0.0
+
+
+def test_every_freed_point_is_spent_though_the_growing_took_the_time(at):
+    """(POE2T37644, "Bosses", 300 s, coarse forms: a round freed 90 passives, grew 38 of them in its 21 s, and the fill had 2 s left)"""
+    tree = Tree(at, nodes=120, points=120, dead=90)
+    search = a_search(tree, tree=tree)
+    assert last_look.dead_passives(search, at["now"] + 30)
+    assert tree.points_left() == 0 and tree.good == 120 and search.last_look_rows[0]["open"] == 0
+
+
+def test_a_stop_inside_the_growing_ends_the_growing_only(at):
+    """(one step of the growing that runs past the window: the points it left are filled all the same)"""
+    tree = Tree(at, nodes=120, points=120, dead=90, grow=40.0)
+    search = a_search(tree, tree=tree)
+    inner.kept_stop(search, at["now"] + 32, "last look: passives", last_look.dead_passives, search, at["now"] + 30)
+    assert tree.points_left() == 0 and tree.good == 120 and search.last_look_rows[0]["kept"]
+
+
+def test_a_round_the_clock_ends_with_more_points_open_isnt_kept(at):
+    """(this fill needs more than its 60 s: the score is higher, but the tree would go out half empty)"""
+    tree = Tree(at, nodes=120, points=120, dead=90, quick=5.0)
+    search = a_search(tree, tree=tree)
+    assert not last_look.dead_passives(search, at["now"] + 30)
+    assert tree.dead == 90 and tree.points_left() == 0
+    assert search.last_look_rows[0]["open"] > 0 and "more point(s) open" in last_look.told(search.last_look_rows)
+
+
+def test_points_that_nothing_can_use_stay_open_and_the_round_is_kept(at):
+    tree = Tree(at, nodes=20, points=20, dead=10)
+    tree.useful = 15
+    search = a_search(tree, tree=tree)
+    assert last_look.dead_passives(search, at["now"] + 30)
+    assert tree.good == 15 and tree.points_left() == 5 and search.last_look_rows[0]["kept"]
+
+
+def test_the_last_look_fills_the_points_that_another_step_left_open(at):
+    tree = Tree(at, nodes=68, points=120, dead=0)
+    search = a_search(tree, tree=tree)
+    trace = []
+    inner.last_look_step(search, "passives", SimpleNamespace(before=lambda owe: at["now"] - 100), 0, trace)
+    assert tree.points_left() == 0 and any("quick point fill" in row[0] and "52 -> 0" in row[0] for row in trace)
+
+
+def test_the_growing_leaves_the_fill_its_time(at):
+    tree = SimpleNamespace(points_left=lambda: 90, quick_rate=None)
+    assert last_look.quick_seconds(tree) == pytest.approx(22.5)
+    assert last_look.grow_end(tree, at["now"] + 100) - at["now"] == pytest.approx(47.5)
+    assert last_look.grow_end(tree, at["now"] + 30) - at["now"] == pytest.approx(10.5)  # (never under its least)
+    tree.quick_rate = 0.1  # (what this finish's own fill took a point)
+    assert last_look.grow_end(tree, at["now"] + 100) - at["now"] == pytest.approx(61.0)

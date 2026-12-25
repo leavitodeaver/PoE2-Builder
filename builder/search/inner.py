@@ -11289,7 +11289,12 @@ def last_look_step(search: "Search", half: str, hard: "FinalizeClock", owe: floa
             while gained and not cut:
                 gained, cut = kept_stop(search, end + LIGHT_GRACE, "last look: passives", last_look.dead_passives, search, end)
             text = last_look.told(getattr(search, "last_look_rows", None) or [], cut)
-    except Cancelled:
+            if search.tree.points_left() > 0:  # (SEARCHB51, A67-587: whatever left them open)
+                quick_fill_round(search, clock.now() + min(QUICK_FILL_CAP, max(
+                    last_look.ROUND_SECONDS, 3 * last_look.quick_seconds(search.tree))), trace)
+    except Cancelled:  # (SEARCHB51: a Stop inside a trial leaves no half-tried build)
+        if build.score < snap["score"] - EPSILON:
+            quiet_build(build, lambda: build.restore(snap))
         return
     except PobError as error:  # (one refused trial never costs the finish)
         build.restore(snap)
