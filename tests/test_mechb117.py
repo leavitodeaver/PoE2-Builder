@@ -44,7 +44,10 @@ def test_a_side_tornado_is_still_cut_here(monkeypatch):
     monkeypatch.setattr(assumptions.conditions_mod, "skill_use_rate", lambda row, choices: (0.125, "its press", None))
     build = _Build("Tornado")
     mods, notes = assumptions.placed_skills(build, None, {})
-    assert build.asked and notes and 0 < build.objective.entry_scales["Tornado"] < 1
+    # (MISSING6: its damage is all over time, which sits in Full DPS' pooled entry: its own group's line, no entry scale)
+    (cut,) = mods
+    assert build.asked and notes and -100 < cut["scale"] < 0 and cut["line"] == "1% more Damage over Time"
+    assert (cut["skill"], cut["group"], build.objective.entry_scales) == ("Tornado", 1, {})
 
 
 def test_a_main_thunderstorm_is_still_cut_here():

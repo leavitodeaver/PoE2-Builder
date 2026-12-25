@@ -4562,6 +4562,10 @@ def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | N
         notes = models.totem_model(found, stats, texts, levels, main)[1]
         if notes:
             up["Spell Totem"] = models.number(notes[0]["value"])
+    if missing6.WARRIOR in wanted and rules10.on():  # (MISSING6: the totems its Endurance Charges keep up, not its limit of 10)
+        warriors = missing6.warrior_kept(build, found, main, texts)
+        if warriors is not None:
+            up[missing6.WARRIOR] = warriors["up"]
     each: dict[str, float] = {}
     away: dict[str, float] = {}
     lives: dict[str, float] = {}  # (R10 GEMR3: each totem skill's mean totem lifetime, Escalating Totems)
@@ -8283,7 +8287,8 @@ def placed_skills(build: Build, main: models.Skill | None, stats: dict) -> tuple
     cast: each enabled group holding one that the score counts (the main group; a group in Full DPS while the score
     reads it), its uses a second (the main: PoB's Speed; a side group: conditions.skill_use_rate, its press choice
     else once per its duration), Duration (useRates) and radius (setRates' AreaOfEffectRadius), the boss's stay. The
-    main skill: a DPS MORE (a hit cut, as voltaic_wall); a side group: its Full DPS entry's scale (entry_scales)."""
+    main skill: a DPS MORE (a hit cut, as voltaic_wall); a side group: its Full DPS entry's scale (entry_scales); a skill's own
+    damage over time: its own lines, main or side (MISSING6: models.PLACED_DOT)."""
     from builder.search import bosses
     placed_boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
                    or bosses.DEFAULT, bosses.HELD_INPUT: getattr(build, "boss_held", None)}
@@ -8333,6 +8338,9 @@ def placed_skills(build: Build, main: models.Skill | None, stats: dict) -> tuple
                                                       limit=models.number(prow.get("instanceLimit")) or 1.0)
             placed_notes += notes
             if abs(factor - 1.0) <= 1e-9:
+                continue
+            placed_mods += models.in_group(models.placed_dot_mods(name, factor), placed_group["index"], {name})
+            if not models.PLACED_DOT.get(name, True):  # (no hits: nothing for a hit's cut to reach)
                 continue
             if own_main:
                 placed_mods.append(models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (factor - 1), name), factor))
@@ -11225,6 +11233,9 @@ class Assumptions:
         count_mods, count_notes = models.totem_count_model(found, main, [e["text"] for e in source_lines], stats,
                                                            getattr(build, "totem_upkeep", None))  # (MECH-B, MECHB8; MECHBB4: kept up)
         energy_mods, energy_notes = energy_mods + count_mods, energy_notes + count_notes
+        warrior_mods, warrior_notes = missing6.warrior_totems(  # (MISSING6: Ancestral Warrior Totem's, from its Endurance Charges)
+            build, found, main, [e["text"] for e in source_lines], forbidden)
+        energy_mods, energy_notes = energy_mods + warrior_mods, energy_notes + warrior_notes
         # (MECHB99, AUDIT55 A55-4) a totem main vs the boss walking out of its reach: models.totem_reach_model; its
         # leaving rate re-places the totems in totem_deaths (and so main_totem_placing's time charge)
         build.pack_place = build.pack_every = 0.0  # (MISSING6, O9: totem_reach sets them for a totem main)
@@ -28876,7 +28887,8 @@ class Assumptions:
             rate, rate_how = models.totem_place_rate(own)
             duration = number(own.get("TotemDuration"))
             up, placements, how = models.totems_kept(
-                limit, rate, duration, models.totem_charge_supply(own, lines, kind) if charged else None, each)
+                limit, rate, duration, missing6.warrior_supply(self.build, lines, own)  # (MISSING6: every source, not lines alone)
+                if charged and not any(models.ANCESTRAL_BOND_FREE.match(t.strip()) for t in lines) else None, each)
             how += f" ({rate_how})"
             if other is not None and duration > 0:  # (MECHBB4: a Splinter Totem's totem dies at its cycle's end)
                 cycle, cycle_how = models.splinter_cycle([s_ for s_ in (found or []) if s_.group == main.group],

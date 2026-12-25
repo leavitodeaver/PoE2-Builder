@@ -147,7 +147,9 @@ def rupture_model(build: Any, main: Any) -> tuple[list[dict], list[dict]]:
         return [], []
     stats = build.call("stats", fields=FIELDS)
     if models.number(stats.get("BleedChancePerHit")) <= 0:
-        return side_rupture(build, main, stats)
+        from builder.search import assumptions  # (TRAIN193A, 24 Dec, an OVERCOUNT: beside a pressed skill its Hits ran at the full
+        # pace, since these stats held no share: 2.55 explosions a second where it gets 31.7% of the time)
+        return side_rupture(build, main, assumptions.with_main_share(build, stats, main))
     n = models.number
     bleed, duration = n(stats.get("BleedDPS")), n(stats.get("BleedDuration"))
     hits = models.hits_per_second(stats)

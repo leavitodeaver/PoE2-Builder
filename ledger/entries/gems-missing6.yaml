@@ -93,10 +93,11 @@
     MISSING6 (U55 + U38, an UNDERCOUNT: PoB lists the skill with no monster in it, so 0). On a lone boss still 0. With adds: those
     that die within the Curse's radius of the boss; no more casts where the build already keeps the Curse on the boss. On a map:
     one cast a pack, those in its radius still alive after the 1.5 s delay. Counted only where they give more than the casts cost.
-    Each is read as a Normal monster of the area's level (PoB's ally damage table, a hit each 1.44 s, against the enemy's Armour),
+    Each is read as a Normal monster of twice the gem's level (40 at gem level 20; a hit each 1.44 s, against the enemy's Armour),
     x0.5 for Dominate and x1.25 for the hidden active_skill_hidden_minion_damage_+%_final 25. Not read: your Minion damage lines,
-    Magic and Rare monsters' extra damage, monsters that can't be Dominated.
-  sources: ["builder/search/missing6.py (dominated_for)", "DominatePlayer and SummonDominatedSpectrePlayer, games 27491293 and 27643583", "PoB Data/Misc.lua monsterAllyDamageTable"]
+    Magic and Rare monsters' extra damage, monsters that can't be Dominated. Whose damage the half is taken of is UNVERIFIED: the
+    monster's own (the lower reading, counted) or a Spectre's (about 2.3 times more at level 40, a row in the note).
+  sources: ["builder/search/missing6.py (dominated_for)", "DominatePlayer and SummonDominatedSpectrePlayer, games 27491293 and 27643583", "PoB Data/Misc.lua monsterDamageTable (counted), monsterAllyDamageTable (a row)"]
   status: proposed
 - id: model-missing6-idle-hands
   title: "Idle Hands' Puppets cast your Spells for free, and each different Spell they cast gives 3% Skill Speed"
@@ -334,6 +335,37 @@
     OpeningBlow). An Opening Blow's Freeze or Daze helps the Hits after the first. LOW: what else you have that hurts them first is
     not taken off. More damage over time against a target on Full Life (Intense Agony alone): 0, its first tick ends it.
   sources: ["builder/search/missing6.py (full_life_hits, full_life_on_a_map)", "builder/search/conditions.py (_enemy_full_life)", "KeywordPopups OpeningBlow, game 27643583"]
+  status: proposed
+- id: model-missing6-warrior-totems
+  title: "Ancestral Warrior Totem: the totems the build's Endurance Charges keep up, in place of PoB's one"
+  kind: model
+  model: warrior_totems
+  match: '^$'
+  stats: ["active_skill_requires_X_endurance_charges"]
+  skill: ["Ancestral Warrior Totem"]
+  confidence: MEDIUM
+  notes: >-
+    MISSING6 (TRAIN193A D and G, real PoB, 24 Dec 2026; an OVERCOUNT without charges, an UNDERCOUNT with them). "Consume 3 Endurance
+    Charges to Raise a Totem", 8 s, at most 10 (games 27491293 and 27643583 alike), but PoB counts one totem's attacks whatever the build
+    makes. Now: the Endurance Charges that reach the totem (every source the charge model reads, other skills' spending taken out) / 3 x
+    its duration, at most the limit and what can be placed; none: no totem, 0. The charges carried in from the map add totems at the start
+    of a boss fight. Beside another main skill: one totem at most, as every side totem. Ancestral Bond: no charge needed, the totems its
+    Spirit pays for. Its alternate quality ("a Summoned Totem") reads the totems up, not PoB's limit. A totem's own hits and Heavy Stuns
+    make you no charge (R61-9, MEDIUM-LOW).
+  sources: ["builder/search/missing6.py (warrior_kept, warrior_totems)", "builder/search/conditions.py (charges_reaching)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua AncestralWarriorTotemPlayer"]
+  status: proposed
+- id: model-missing6-placed-dot
+  title: "Tornado and Flame Wall: how many are up and how long the boss stays, on their damage over time too"
+  kind: model
+  model: assumptions
+  match: '^$'
+  skill: ["Tornado", "Flame Wall"]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (TRAIN193A's real-PoB find: a second Tornado at x1.897 changed nothing). PoB's DPS multiplier reaches hits only, and
+    Tornado deals only damage over time, Flame Wall both. The factor of model-mechb116-placed-skills (the boss's stay, times the Tornadoes
+    up at once) goes in as "more Damage over Time" on that skill. Flame Wall's Ignite outlives a step out of the wall and keeps its value.
+  sources: ["builder/search/models.py (placed_dot_mods, PLACED_DOT)", "builder/search/assumptions.py (placed_skills)", "PoB Modules/CalcOffence.lua 6129-6180", "GrantedEffectStatSets TornadoPlayer / FlameWallPlayer, games 27491293 and 27643583"]
   status: proposed
 - id: model-missing6-alternate-qualities
   title: "Alternate gem qualities (Gemling's Advanced Thaumaturgy) that nothing read"
