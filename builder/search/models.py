@@ -34533,7 +34533,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # only "immune to that Debuff for 1 seconds"; an OVERCOUNT before, which took it as kept: max(1 s, the refill)),
         # so the refill starts after the immunity, with what's left of the x6 window
         many = consumes_to_remove(ailment, stats)  # (1.0 line 566: a Unique's Freeze / Pin takes 3 consuming hits)
-        if ailment in (stats.get("_consume_all") or ()):  # (R10 MECH147, 1.0.0 line 1257: Frostfire takes all of them)
+        if ailment in (stats.get("_consumes_whole") or ()):  # (R10 MECH147, 1.0.0 line 1257: Frostfire takes all of them)
             many = 1
         last = min(d, many / hits)
         times = AILMENT_REPEAT[ailment][0]
@@ -69131,7 +69131,7 @@ def find_weakness_10(more: float, full_life: float, hits: float, skill: str,
 # Frostfire under 1.0 (R10 MECH147, 1.0.0 line 1257, OVER/UNDER): "Now consumes all Freeze consumptions on the enemy to
 # deal 25% more Ignite Damage, plus 25% more Ignite Damage per Freeze consumption consumed." With line 566 (a Unique's
 # Freeze takes 3 Consumes, consumes_to_remove) one Frostfire Ignite on the Frozen boss consumes all three: the Freeze ends
-# on that hit (conditions puts "Freeze" in stats["_consume_all"], _immobilised_share's next-hit reading), and that Ignite
+# on that hit (conditions puts "Freeze" in stats["_consumes_whole"], _immobilised_share's next-hit reading), and that Ignite
 # has 25% + 3 x 25% = 100% more magnitude. Only the strongest Ignite on a target deals damage (KeywordPopups Ignite), so
 # the boosted one holds for its duration (PoB's IgniteDuration): a share u = min(1, Freezes a second x duration) of the
 # fight; Ignite damage is linear in magnitude, so its mean is (1 + u x 100%): AilmentMagnitude MORE u x 100 on Ignite.

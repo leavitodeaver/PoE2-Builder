@@ -20997,7 +20997,9 @@ class Conditions:
         if consumes := main_consumes(self.build, self.main_skill, main_gems):
             stats["_consumes"] = consumes
             if rules10.on() and models.FROSTFIRE in main_gems and "Freeze" in consumes:  # (R10 MECH147, line 1257)
-                stats["_consume_all"] = {"Freeze"}
+                # (its own key: "_consume_all" holds the skills that spend all their Charges, and dict() of this set there was a
+                # ValueError in every build whose main skill held Frostfire: the manager, 25 Dec 2026)
+                stats["_consumes_whole"] = {"Freeze"}
             if "Freeze" in consumes and freeze_consume_chills(self.build, self.main_skill):  # (MECH108: Biting Frost II)
                 stats[FREEZE_CONSUME_CHILL] = True
         from builder.search import r10_gemr1 as gemr5_dt  # (R10 GEMR5: Darktongue's Reproach Consumes the Pin)

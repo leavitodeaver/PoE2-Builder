@@ -548,7 +548,7 @@ def test_frostfire_ends_the_freeze_on_the_first_consuming_hit_under_1_0(monkeypa
     monkeypatch.delenv("POE2_RULES", raising=False)
     stats = {"Speed": 2.0, "HitChance": 100.0, "FreezeBuildupAvg": 30.0, "_consumes": {"Freeze": "a support of it"}}
     three, how3 = models._immobilised_share(stats, "Freeze")
-    one, how1 = models._immobilised_share({**stats, "_consume_all": {"Freeze"}}, "Freeze")
+    one, how1 = models._immobilised_share({**stats, "_consumes_whole": {"Freeze"}}, "Freeze")
     assert 0 < one < three and "next hit" in how1 and "3rd hit" in how3
 
 
@@ -726,3 +726,22 @@ def test_splinter_of_lorrata_1_0_line_is_weapon_local(monkeypatch):
     mods = [models.added_input("HeraldOfPlague", 25.0)]
     assert models.necrotic_poison_model(mods, [new], main_attack=False) == (mods, [], None)
     assert models.necrotic_poison_model(mods, [new], main_attack=True)[2] == float("inf")
+
+
+def test_a_main_skill_with_frostfire_settles(engine):
+    """Every build whose main skill held Frostfire stopped with a ValueError in Conditions.evidence (two models shared one key)."""
+    from builder import rules10
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    if not rules10.on():
+        pytest.skip("Frostfire's 1.0 rule")
+    payload = make_payload(BuildRequest(main_skill="Ice Nova", ascendancies=["Stormweaver"]))
+    search = Search(engine, None, payload, enumerate_skeletons(Context(payload), ["Ice Nova"])[0][0].as_dict(), 0)
+    search.setup(quests=False)
+    group = search.build.main_group()
+    search.build.set_group(index=group["index"], gems=[{"name": "Ice Nova", "level": 20, "quality": 20}, {"name": models.FROSTFIRE}])
+    search.settle()
+    assert search.build.consume_all == {} and models.FROSTFIRE in {g["name"] for g in search.build.main_group()["gems"]}
