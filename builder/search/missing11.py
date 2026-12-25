@@ -30,7 +30,7 @@ from builder.search import live_stats
 # - 450: 10% increased Movement Speed. - 600: 5% increased Critical Hit chance a second up to 40%, lost on a crit: with your crits
 #   random in time at c a second, on average 5% x (e^-c + ... + e^-8c), as missing7's Forced Outcome coin.
 # - 800: 50% increased Opening Blow Threshold: given to the Opening Blow reading (Conditions._enemy_full_life) for what uses it.
-# - 1000: Culling Strike against Uniques: at the area's end by this reading, so 0 here; the map boss after a full clear has it all.
+# - 1000: Culling Strike against Uniques: a map's packs hold none in this reading, so 0 here; the map boss after it has it all.
 # Off a map nothing changes: a boss arena entered fresh holds no kills.
 # SOURCES (checked: Mods, PassiveSkills and every stat set of 27643583 holding gain_X_killstreak_per_monster_power_on_kill: that
 # notable alone; evasion_rating_and_energy_shield_+%_final_from_killstreak sits on no row there, and killstreak_inevitable_criticals_*
@@ -178,7 +178,7 @@ def killstreak_on_maps(build: Any, main: Any, stats: dict) -> tuple[list[dict], 
     return mods, [{**note, "value": f"{sum(x > 0 for x in share.values())} of {len(share)} milestones", "basis": (
         f"{how}. Each milestone counts for what you kill after it: {'; '.join([*said, *more])}. {near_how}"
         + ("" if near else ": no Haunted and no Intimidate from it")
-        + ". Culling Strike against Uniques (1,000) comes at the area's end: 0. Without it: 0 of all this")}]
+        + ". Culling Strike against Uniques (1,000): for the map boss, not its packs, so 0 here. Without it: 0 of all this")}]
 
 
 # --- U173: a chance to Fork, and one more Projectile when Forking, on a map (UNDERCOUNTS) -------------------------------------------
