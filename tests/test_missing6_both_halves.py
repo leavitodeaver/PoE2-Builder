@@ -284,6 +284,32 @@ def test_each_side_keeps_its_own_calculated_set():
     assert build.stat_set == 1 and build.stats["dps"] == pytest.approx(1000.0)
 
 
+def test_a_better_state_put_back_at_the_end_is_the_one_the_result_reads():
+    search, build, halves = begin()
+    search.put("Both")
+    older = build.snapshot()
+    search.put()
+    halves.start()
+    build.restore(older)  # (Search.run's best-of, or keep_feasible, after the last reading)
+    halves.finish()
+    assert halves.now["dps"] == pytest.approx(1100.0) and halves.now["clear"] == pytest.approx(4400.0)
+    assert build.score == pytest.approx(true(1100.0, 4400.0))
+    reads = halves.reads
+    halves.finish()
+    assert halves.reads == reads  # (the same build: known already)
+
+
+def test_only_a_glance_at_the_map_leaves_the_floors_alone():
+    search, build, halves = begin(MAP)
+    held, real = [], search.settle
+    search.resolve = search.settle = lambda: (held.append((build.enemy_side, bool(getattr(search, "floors_held", False)))), real())[1]
+    halves.start()
+    halves._go(MAP)
+    halves.measure()
+    order = [row for i, row in enumerate(held) if i == 0 or held[i - 1] != row]
+    assert order == [(MAP, True), (MAP, False), (BOSS, False)] and search.floors_held is False
+
+
 def test_a_known_side_is_read_with_one_settle():
     search, build, halves = begin()
     halves.start()

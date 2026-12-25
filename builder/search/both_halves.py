@@ -338,7 +338,13 @@ class Halves:
         phase, build.phase = build.phase, "both halves"
         with self._whole():
             mine, snap = self._read(), build.snapshot()
-            self.cross(MAP if here == BOSS else BOSS, weigh)
+            # (the requirements are read beside the boss: a glance at the map leaves the floors' part-time changes as they stand)
+            glance, held = here == BOSS and not stay and not weigh, getattr(self.search, "floors_held", False)
+            self.search.floors_held = held or glance
+            try:
+                self.cross(MAP if here == BOSS else BOSS, weigh)
+            finally:
+                self.search.floors_held = held
             theirs = self._read()
             boss, on_map = (mine, theirs) if here == BOSS else (theirs, mine)
             self.now = {"dps": boss["dps"], "clear": on_map["clear"], "penalty": boss["penalty"],
@@ -387,9 +393,10 @@ class Halves:
         return {k: v for k, v in (("now", now), ("map", self.given.get("map"))) if v}
 
     def finish(self) -> None:
-        """The task's end: on the boss side, both halves read, so its result ranks on the true pair."""
+        """The task's end: on the boss side, both halves read, so its result ranks on the true pair. (Search.run's last steps can
+        put another state back after the last reading: a better or a feasible one seen earlier.)"""
         self.home()
-        if self.now is None:
+        if self.now is None or not self._same(self.now):
             self.measure()
 
     def reserve(self) -> float:
