@@ -704,6 +704,12 @@ def agility_row(texts: Iterable[str], leaps: Iterable[str]) -> list[dict]:
 #   crystal a use themselves: Frozen Locus, Grim Pillars, Midnight Zenith).
 # - an UNDERCOUNT to 0: the areas' Cold damage over time. ONE counts however many overlap (KeywordPopups Debuff), while the boss
 #   stays in it. Unscaled by your modifiers (the lower reading). Its Chill isn't counted (its size isn't stated).
+# (TRAIN194, A67-630, an OVERCOUNT) The areas are a skill of their own in the game's data, TriggeredHoarfrostPlayer, "[DNT-UNUSED]
+# triggered_hoarfrost" in PoB: a Spell with the Hit type and no damage stat at all, so PoB let it Hit with whatever "Adds N Damage
+# to Spells" the build has (33,957 DPS on the lane's own test build, main and join). The support's text gives it damage over time
+# and no Hit: hoarfrost() switches its Hits off. (checked: every Hit-typed Spell of 27643583's Skills/*.lua that a gem grants, by the
+# damage stats of its sets: the ten others without one take their damage from Bleeding, Mana, corpse Life or Physical, deal none
+# by base_deal_no_damage, or are left for their damaging set, missing2.ZERO_SETS; scratch t194/nodmg/scan.py. One source.)
 HOARFROST, HOARFROST_STAT, HOARFROST_SET = "Hoarfrost", "ice_crystals_are_hoarfrost", "SupportHoarfrostPlayer"
 HOARFROST_ENTRY, HOARFROST_RADIUS = "model-missing8-hoarfrost", 1.0  # (m: a crystal's own size, not stated for the area: LOW)
 
@@ -744,6 +750,9 @@ def hoarfrost(assume: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}
     for group in build.groups():
         skills = group.get("skills") or []
+        areas = next((x["name"] for x in skills if "hoarfrost" in str(x["name"]).lower()), None)
+        if areas and not mods and group.get("enabled", True) and has_hoarfrost(build, group["index"]):  # (A67-630: once, by its name)
+            mods.append(models.raw_mod("DealNoDamage", "FLAG", 1, areas, tag=HOARFROST_ENTRY))
         spot = next((i for i, x in enumerate(skills, 1) if x["name"] in models.ICE_CRYSTAL_SETS), 0)
         if not group.get("enabled", True) or not spot or not has_hoarfrost(build, group["index"]):
             continue
