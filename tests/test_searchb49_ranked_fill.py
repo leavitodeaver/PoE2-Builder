@@ -147,6 +147,22 @@ def test_build_rare_never_ends_empty_handed_when_the_clock_runs_out(monkeypatch,
     assert shop.build_rare("Weapon 1", 100.0).raw == old.raw
 
 
+@pytest.mark.parametrize("wearing", [True, False])
+def test_a_rare_on_a_budget_knows_its_forced_lines_whatever_the_slot_wears(monkeypatch, bench, wearing):
+    """(SEARCHB51, POE2T38605: the item worn took the name of ITEMS30's count of forced lines, so with a budget every rare
+    ended the finish with a TypeError)"""
+    seen = []
+    monkeypatch.setattr(Pools, "last_tier", 4, raising=False)
+    monkeypatch.setattr(gear_mod.tier_ladder, "fitting", lambda choices, fits: [a for a in choices if fits(a)])
+    monkeypatch.setattr(gear_mod.tier_ladder, "deeper", lambda choices, fits: [])
+    bench.tier_mix = lambda slot, base, level, pools, chosen, held, current, left, end: (seen.append(held), (chosen, current))[1]
+    if not wearing:
+        bench.build.equipped = {}
+    assert bench.build_rare("Weapon 1", 100.0).rare
+    assert bench.build_rare("Weapon 1", 200.0, required=lambda a: a.group == "cold").rare
+    assert seen == [0, 1]
+
+
 def test_a_white_slot_where_nothing_scores_still_gets_a_rare_of_useful_lines(monkeypatch, bench):
     """(POE2T37377: no affix raised the score on the belt, so the build went out with a white one)"""
     shop, scored = bench, bench.deltas

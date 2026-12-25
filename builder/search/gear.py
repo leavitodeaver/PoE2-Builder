@@ -2127,9 +2127,9 @@ class Gear:
                 chosen, current, ranked_filled = filled, value, True
         # (SEARCHB49; THE USER 14 Dec: "it's still using white items as legitimate options") nothing scores in this slot: a slot
         # that is empty or white still gets a rare of useful lines that cost no score, never a white item (POE2T37377: the belt)
-        held = getattr(self.build, "equipped", {}).get(slot)
+        worn = getattr(self.build, "equipped", {}).get(slot)  # (never `held`: ITEMS30's count of forced lines, tier_mix's)
         if (not chosen and RANKED_FILL_ON and not magic and required is None and base_name is None
-                and getattr(self, "_squire_slot", None) != slot and (held is None or is_normal(held))):
+                and getattr(self, "_squire_slot", None) != slot and (worn is None or is_normal(worn))):
             chosen, current = self.fill_utility(slot, base, level, pools, limits, [], current, left, deadline)
             ranked_filled = bool(chosen)
         if not chosen:
