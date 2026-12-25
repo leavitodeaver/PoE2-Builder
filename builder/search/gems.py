@@ -1671,7 +1671,15 @@ class Gems:
                          key=lambda x: -x[0])
         found = []
         before, snap = self.build.score, None
-        for _, move in sources[:DISCOVERY_TRIALS]:
+        # (MISSING6, U132) a support that only works on the monsters beside your target (Wildfire, Electromagnetism): a what-if reads 0
+        # for it, so on a map or Balanced request it gets a real trial too
+        from builder.search import missing6
+
+        main_one = group is None or group.get("main")
+        packs = missing6.pack_scouts(self.build) & set(best) if main_one and best else set()
+        tries = sources[:DISCOVERY_TRIALS]
+        tries += [best[name] for name in sorted(packs) if best[name] not in tries]
+        for _, move in tries:
             if self.support_late("scout"):
                 break  # (ROLES15: the scouts read so far still rank)
             snap = snap or self.build.snapshot()

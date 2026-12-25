@@ -27,7 +27,7 @@
           "triggered_by_flame_pillar_unique_%", "triggered_by_hayhoxis_binding_%", "triggered_by_lich_consuming_power",
           "triggered_by_mana_flare_support_%", "support_trigger_mana_flare_on_crit",
           "triggered_by_support_electrocute_lineage_%", "triggered_by_vaal_lineage_detonate_on_landing_support_%_chance",
-          "support_vaal_lineage_trigger_detonate_on_landing", "triggered_fan_the_flames_spread_ignite_to_hit_enemies",
+          "support_vaal_lineage_trigger_detonate_on_landing",
           "triggered_on_critical_strike_%", "deal_thorns_damage_twice_on_hit_for_X_hits_after_thorns_trigger",
           "triggered_by_fiery_death_support_%", "chance_to_trigger_fiery_death_on_ignited_enemy_death_%",
           "triggered_by_burning_runes_support_%", "triggers_burning_runes_on_placing_ground_rune"]

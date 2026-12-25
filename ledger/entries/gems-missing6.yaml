@@ -384,3 +384,26 @@
     recover faster. Not here: Eclipse's two (its model is on branch missing-2), Blood Reservoir's stored Leech.
   sources: ["builder/search/missing6.py (alternates, grim_crit, own_stat)", "GrantedEffectQualityStats AltStats, games 27491293 and 27643583"]
   status: proposed
+- id: model-missing6-spreading-ignites
+  title: "Ignites that spread: how much of a map pack one Ignite burns, by the pack's own spacing"
+  kind: model
+  model: on_packs
+  match: '^$'
+  stats: ["support_ignite_proliferation_radius", "triggered_fan_the_flames_spread_ignite_to_hit_enemies"]
+  skill: ["Wildfire", "Phantasmal Arrow", "Fan The Flames II"]
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING6 (U132; THE USER asked on 24 Dec whether Wildfire pays). Wildfire, Phantasmal Arrow's explosion and Fan the Flames II counted 0
+    on maps (an UNDERCOUNT); the lines of Cracklecreep, Loreweave, The Searing Touch, From the Ashes and the fire bow burned the whole pack
+    (an OVERCOUNT: at the clear score's own spacing, 8 monsters in 4 m, a 1.5 m spread reaches 1.9 of them, a 2 m one 3.6). Now the
+    pack is played monster by monster over ten fixed layouts: a hit Ignites by the build's own chance, the Ignite passes to each
+    monster that stays within the radius for 0.5 s and on from there, no monster twice from one chain (KeywordPopups AilmentSpread), a copy
+    burns as hard as the first and ends with it (LOW: the game's text doesn't say how long a copy lasts), and what you hit burns already in
+    PoB's number. Fan the Flames II throws it 3.5 m at the next hit. The shorter fight is handed back as more of the pack reached,
+    then as clear-only damage. With a boss's adds: an add that burns beside the boss passes it a copy, which counts for the time the
+    build's own hits leave the boss without an Ignite. The search tries Wildfire, Fan the Flames II and Electromagnetism for real on map
+    and Balanced requests: PoB's what-if reads 0 for them. Not counted: Flamewalker's trail (it spreads the trail's own Ignites), a side
+    skill's Ignites, monsters that bunch up around you.
+  sources: ["builder/search/missing6.py (burn_carriers, ignite_of, burn_reach, _one_fight, on_packs, burn_beside_a_boss, pack_scouts)", "KeywordPopups AilmentSpread and Ignite, game 27643583", "GrantedEffectStatSets SupportWildfirePlayer, PhantasmalArrowExplosionPlayer, TriggeredFanTheFlames(Spell)PlayerTwo, games 27491293 and 27643583", "1.0.0 patch notes line 557, 0.4.0 patch notes line 767"]
+  test_in_game: "Socket Wildfire with a skill that Ignites, Ignite one monster of a pack and count how many burn a second later, and whether the last one's Ignite ends when the first one's does."
+  status: proposed

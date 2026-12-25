@@ -65964,6 +65964,8 @@ def spirit_boar_model(texts: list[str], level: int, armour: float, phys_reductio
 # lines), never for another Igniting main (an OVERCOUNT beside one before). A side trap's own spread not read (lower).
 # Spacing (MECHR42 (3)): unreached members taken within the radius, the upper side; RESEARCH127 E4 (HIGH: a spread
 # Ignite spreads again) leans toward it on a bunched pack.
+# (MISSING6, U132, 24 Dec) Under the 1.0 rules missing6.on_packs reads these lines instead (Assumptions.models), by the pack's own
+# spacing: at 8 monsters in 4 m a 1.5 m spread reaches 1.9 of them, not all 8 (an OVERCOUNT here). This model stays for 0.5.
 IGNITE_SPREAD = re.compile(r"^Ignites (you inflict|inflicted with this Weapon) spread to other (?:Enemies|Targets) that "
                            r"stay within (\d+(?:\.\d+)?) metres? for (\d+(?:\.\d+)?) seconds?$", re.I)
 IGNITE_SPREAD_FASTER = re.compile(r"^Modifiers which make Ignite deal damage faster also affect how quickly it Spreads$",

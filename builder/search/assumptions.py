@@ -16413,6 +16413,12 @@ class Assumptions:
                 bosses.hit_radius({"_boss": m6_boss})[0], bosses.add_life(m6_boss)[0], forbidden, m6_boss)
             hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
             m6_told = {missing6.CONTAGION, missing6.BOIL}
+        if rules10.on() and m6_kills > 0 and main is not None:  # (MISSING6, U132: Ignites that spread, from an add to the boss)
+            m6_boss = stats.get("_boss") or bosses.DEFAULT
+            m6_mods, m6_notes = missing6.burn_beside_a_boss(
+                build, main, missing6.own_lines(source_lines, main), lambda metres: bosses.adds_near(m6_boss, metres),
+                bosses.hit_radius({"_boss": m6_boss})[0], bosses.add_life(m6_boss)[0], forbidden)
+            hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
         if main is not None and main.melee:  # (MISSING6, U93: a trap weapon's Snare)
             m6_mods, m6_notes = missing6.snared(build, main, texts, stats,
                                                 getattr(build.objective, "press_scales", None) or {}, forbidden)
@@ -18291,7 +18297,9 @@ class Assumptions:
         is_lines = [e["text"] for e in source_lines  # (PARSE21; MECHR42 (2): a trap gem's own line, only as the main)
                     if not str(e.get("source") or "").startswith("gem:")
                     or (main is not None and str(e.get("source"))[4:] == main.name)]
-        if any(models.IGNITE_SPREAD.match(str(t).strip()) for t in is_lines):  # (PARSE17: Ignite spread, mapping)
+        # (PARSE17: Ignite spread, mapping. MISSING6, U132: missing6.on_packs reads it now, by the pack's own spacing and for a
+        # Balanced search too; this stays for the old rules alone, so one reader counts it)
+        if any(models.IGNITE_SPREAD.match(str(t).strip()) for t in is_lines) and not (rules10.on() and missing6.clears(build)):
             is_kills = packs_mod.kill_stats(build) if packs_mod.is_mapping_build(build) else {}
             is_seen = build.call("stats", fields=["IgniteDPS", "IgniteChanceOnHit", "IgniteChanceOnCrit", "CritChance"])
             is_crit = min(max(models.number(is_seen.get("CritChance")), 0.0), 100.0) / 100
@@ -18384,7 +18392,7 @@ class Assumptions:
                 m6_after = []
             m6_chains, m6_map_notes = missing6.on_packs(
                 build, main, [e["text"] for e in source_lines], {s.name for s in found},
-                models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden)
+                models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden, is_lines)
             m6_map_notes = m6_after + m6_map_notes
             build.cond_chains = models.number(build.cond_chains) + m6_chains
             m6_clear = m6_objective.pop_clear_added(m6_map_notes)

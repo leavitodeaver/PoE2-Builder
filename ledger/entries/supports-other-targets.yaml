@@ -13,8 +13,8 @@
 - id: supports-other-targets
   title: Supports that act only on other enemies (none beside a lone boss; from an add to the boss not modelled)
   kind: gem_stat
-  skill: [Shock Conduction, Shock Conduction II, Wildfire, SupportMetaDeadeyeMarksPlayer, Impact Shockwave]
-  match: '^(?:support_%_chance_to_shock_nearby_enemy_on_shock|shock_nearby_enemy_base_area_of_effect_radius|support_ignite_proliferation_radius|your_marks_spread_to_a_nearby_enemies_on_consume_%_chance|support_impact_shockwave_base_non_slam_aftershock_on_heavy_stun_radius)$'
+  skill: [Shock Conduction, Shock Conduction II, SupportMetaDeadeyeMarksPlayer, Impact Shockwave]
+  match: '^(?:support_%_chance_to_shock_nearby_enemy_on_shock|shock_nearby_enemy_base_area_of_effect_radius|your_marks_spread_to_a_nearby_enemies_on_consume_%_chance|support_impact_shockwave_base_non_slam_aftershock_on_heavy_stun_radius)$'
   replace: []
   confidence: datamined
   notes: "Game wording: Shock Conduction 'Shocking Hits from supported Skills have a 50% chance to also Shock enemies in a
@@ -26,8 +26,8 @@
     could Shock / Ignite / Mark the boss or Aftershock onto it: an UNDERCOUNT there for a build that hits the adds, not
     modelled (the score's target is the boss; COV12, stale 'no other enemies' reading since MECHD1). COV75 (R10; 1.0.0
     line 553): Ignites from Wildfire 'and other similar effects' now spread every 0.5 seconds (from 1 second), so the
-    '1 second' in Wildfire's 0.5 wording above is 0.5 s at 1.0 (spread onto OTHER enemies only: still nothing on a lone
-    boss; on the add presets the add-to-boss spread stays unmodelled, an undercount, now spreading twice as often)."
+    '1 second' in Wildfire's 0.5 wording above is 0.5 s at 1.0. MISSING6 (24 Dec 2026): Wildfire has left this row: in map
+    packs and from an add to the boss its spread is read by model-missing6-spreading-ignites."
   sources: ["gem_stat_descriptions.csd (build 26476662)", "https://poe2db.tw/us/Shock_Conduction", "https://poe2db.tw/us/Wildfire", "https://poe2db.tw/us/Impact_Shockwave"]
   test_in_game: "Not needed for single-boss damage."
   status: proposed

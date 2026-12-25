@@ -4853,7 +4853,7 @@ def ignite_spread_model(build, main, stats: dict) -> tuple[list[dict], list[dict
         if not left:
             return [], [], 0.0
         return [], [{"label": label, "value": 0, "confidence": "HIGH", "entry": IGNITE_SPREAD_ENTRY,
-                     "basis": ("read by PARSE17's 'Ignites spreading to the pack (mapping)' row (models.ignite_spread_model)"
+                     "basis": ("read by PARSE17's 'Ignites spreading to the pack (mapping)' row (models.ignite_spread_model; missing6.on_packs)"
                                ": one reader, 0 here (MECHR42)")}], 0.0
     if not packs.is_mapping_build(build):
         return [], [{"label": label, "value": 0, "confidence": "HIGH", "entry": IGNITE_SPREAD_ENTRY,
