@@ -174,9 +174,9 @@ def _boosted(move, every=3.0, **more):
 
 
 def test_two_ancestral_spirits_repeat_a_boosted_use_at_half():
-    spin = {**SPIN, "time": 1.5}
+    spin = {**SPIN, "time": 1.9}
     plain, both = squire.rotation([spin]), squire.rotation([_boosted(spin)])
-    assert both["boosts"]["Whirling Assault"] == pytest.approx(1 / 3, rel=0.02)  # (every second spin of 1.5 s)
+    assert both["boosts"]["Whirling Assault"] == pytest.approx(1 / 3.8, rel=0.02)  # (every second spin of 1.9 s)
     assert both["dps"] == pytest.approx(plain["dps"] * 1.5, rel=0.02)  # (two at 50% less: such a use counts twice)
     assert squire.rotation([_boosted(spin)], spirits=1)["dps"] == pytest.approx(plain["dps"] * 1.25, rel=0.02)
     assert squire.rotation([_boosted(spin)], spirits=0)["dps"] == pytest.approx(plain["dps"])
@@ -194,6 +194,21 @@ def test_a_boosted_bell_is_three_bells_and_each_skill_has_its_own_timer():
     assert squire.rotation(alone)["waves"] == pytest.approx(squire.rotation([SPIN, alone[1] | {"boost": {}}])["waves"])
     both = squire.rotation([_boosted(SPIN), _boosted(BELL)])["boosts"]
     assert both["Tempest Bell"] == pytest.approx(three["boosts"]["Tempest Bell"]) and both["Whirling Assault"] > 0.2
+
+
+def test_a_hair_more_speed_never_jumps_his_damage():
+    """(POE2T38424: three spins took just about the boost's 3 s, and the build's DPS flipped by 10% and never came to rest)"""
+    assert squire.due_share(0.7) == 1.0 and squire.due_share(1.5) == pytest.approx(0.5)
+    assert squire.due_share(3.0) == pytest.approx((1 / 3 + 1 / 4) / 2)
+    assert squire.due_share(0.0) == 1.0
+    for ring in (False, True):
+        per_use = []
+        for n in range(41):
+            at = 0.9 + n * 0.005
+            got = squire.rotation([_boosted({**SPIN, "time": at}), _boosted(BELL)], ring=ring)
+            per_use.append(got["dps"] / got["uses"]["Whirling Assault"])
+        # (2.3% is left where a spin fits one more of a Bell's shockwaves, one per 0.3 s: that step is there without a boost too)
+        assert all(abs(b / a - 1) < 0.03 for a, b in zip(per_use, per_use[1:])), per_use
 
 
 def test_the_lower_reading_of_the_spirits_on_his_bells_counts():
