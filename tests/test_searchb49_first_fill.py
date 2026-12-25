@@ -141,7 +141,7 @@ def persistent(relevant, tried, clock_now, monkeypatch):
     build.set_group = put
     g = Gems.__new__(Gems)
     g.build, g.resolve, g._requirements = build, None, dict.fromkeys(whatif, [])
-    g.ctx = SimpleNamespace(persistent_candidates=list(whatif), request=SimpleNamespace(floors=SimpleNamespace(spare_spirit=0)))
+    g.ctx = SimpleNamespace(persistent_candidates=list(whatif), request=SimpleNamespace(floors=SimpleNamespace(spare_spirit=0)), gems={})
     g.assumptions = SimpleNamespace(relevant=lambda n: n in relevant)
     for name, value in {"budget_left": 0.0, "another_beast": False, "affordable": True, "usable": True, "allowed": True,
                         "creates_companion": False, "usable_level": 20}.items():
@@ -194,7 +194,7 @@ def test_a_false_best_offer_does_not_end_the_spirit_step(monkeypatch, tries, kep
     build.set_group, build.restore = put, restore
     g = Gems.__new__(Gems)
     g.build, g.resolve, g._requirements, g.assumptions = build, None, dict.fromkeys(whatif, []), None
-    g.ctx = SimpleNamespace(persistent_candidates=list(whatif), request=SimpleNamespace(floors=SimpleNamespace(spare_spirit=0)))
+    g.ctx = SimpleNamespace(persistent_candidates=list(whatif), request=SimpleNamespace(floors=SimpleNamespace(spare_spirit=0)), gems={})
     for key, value in {"budget_left": 0.0, "another_beast": False, "affordable": True, "usable": True, "allowed": True,
                        "creates_companion": False, "usable_level": 20, "soul_crystal_option": None, "blasphemy_option": None,
                        "corpse_pair_option": None}.items():
