@@ -153,3 +153,20 @@ def test_further_copies_of_a_dear_augment_are_charged():
     build = build_of(ctx)
     build.character_runes = {"R1": (rune, 0.0), "R2": (rune, 0.0)}
     assert build.spent() == 50
+
+
+@pytest.mark.parametrize("ticked, price, market", [(True, 40.0, 40.0), (False, 300.0, 300.0), (True, 0.0, None)])
+def test_a_pasted_weapon_keeps_the_price_of_one_more(mace, ticked, price, market):
+    """Yours as pasted, or not yours but dearer than the whole budget (O10): the Squire's copy is bought either way."""
+    from builder.search.gear import Gear
+
+    read = SimpleNamespace(name=mace, base="Base", type="One Hand Mace", sub_type=None, text="", unique=True, level=1, rarity="UNIQUE",
+                           slot="Weapon 1", picked=True)
+    ctx = SimpleNamespace(budget=100.0, compiled=SimpleNamespace(owned=[read], picks={"owned": {"Weapon 1": ticked}}),
+                          request=SimpleNamespace(owned_uniques=[], slot_picks=[]))
+    build = SimpleNamespace(ctx=ctx, equipped={}, squire_gear={}, locked_slots=set())
+    gear = SimpleNamespace(ctx=ctx, build=build, slots={"Weapon 1": SimpleNamespace(types=("One Hand Mace",), sub_type=None)},
+                           put=build.equipped.__setitem__, paste_price=lambda read: (price, "market"))
+    assert Gear.setup_owned(gear) == []
+    option = build.equipped["Weapon 1"]
+    assert (option.price, option.market) == (0.0, market) and Build.squire_weapon_price(build, [SQUIRES]) == (market or 0.0)
