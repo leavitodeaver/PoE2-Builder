@@ -46,8 +46,14 @@
     (Aftershocks, Shockwaves, Explosions) and Charged Slash's Readied Spin aren't counted for it.
     A Bell's shockwaves come from the companion's Area hits on it, one per 0.3 s, gone after its
     Hits. How it picks between its skills is in no data (LOW-MEDIUM). Not counted: Ailments on its Bell, your hits on its Bell.
-  sources: ["builder/search/squire.py section 2", "engine/bridge.lua (companionSkills, companionIds)", "Metadata/Characters/Timelines/staff_double_spin/whirling_assault.atl, game 27643583", "patch 0.5.0: Whirling Assault creates multiple damaging areas around you as you move"]
-  test_in_game: "Stand a Squire with Whirling Assault alone beside a training dummy and count the damage numbers of one spin (we expect 8)."
+    Ancestral Call I / II in its gem (AUDIT112): two ancestral spirits repeat a Strike's use, or drop two more Bells, at 50% less,
+    once per 5 s / 3 s for each skill. The support's text says "Cannot Support Skills used by Minions", but the Squire's
+    skills hold no type it leaves out (checked: SquireCompanionSupport adds none), and a player's video of 24 Dec 2026 shows both
+    spirits and three Bells (HIGH that it works; the Keeper by the same data, MEDIUM; that both reach the boss as MISSING10's for
+    you, MEDIUM). Whether their Hits ring its Bells is UNVERIFIED: the lower of the
+    two readings counts. Ancestral Crescendo on a series' last step and the spear's own line on its weapon are read too.
+  sources: ["builder/search/squire.py section 2", "engine/bridge.lua (companionSkills, companionIds)", "Metadata/Characters/Timelines/staff_double_spin/whirling_assault.atl, game 27643583", "patch 0.5.0: Whirling Assault creates multiple damaging areas around you as you move", "SupportAncestralCallPlayerTwo and SquireCompanionSupport, game 27643583", "KeywordPopups AncestralBoost, Echo"]
+  test_in_game: "Stand a Squire with Whirling Assault alone beside a training dummy and count the damage numbers of one spin (we expect 8). Then add Ancestral Call II: do two spirits spin too, and does a spirit's Hit ring his Bell?"
   status: proposed
 - id: model-squire2-his-rage
   title: "The Rage the Squire's own items give him"

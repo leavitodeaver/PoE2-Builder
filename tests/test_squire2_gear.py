@@ -230,7 +230,7 @@ def test_a_slot_is_tried_again_only_when_something_changed():
     assert not squire_gear.round_(g, math.inf) and g.built == []
     build._groups[0]["gems"].append({"name": "Perfect Strike", "support": False, "enabled": True, "level": 20})
     squire_gear.round_(g, math.inf)
-    assert g.built == ["Weapon 1", "Body Armour", "Helmet", "Boots", "Gloves"]
+    assert g.built == ["Weapon 1", "Gloves", "Body Armour", "Helmet", "Boots"]
 
 
 def test_his_own_weapon_replaces_the_copy_you_pay_for():
@@ -465,3 +465,10 @@ def test_his_items_are_on_the_shopping_list_and_in_the_total(data):
     rows = {i["slot"]: i for i in shop["items"]}
     assert rows["Squire's Weapon 1"]["wearer"] == "squire" and shop["total"] == pytest.approx(3.0)
     assert rows["Squire's Gloves"]["owned"] and rows["Squire's Gloves"]["note"].startswith("Your Squire's")
+
+
+def test_his_gloves_are_searched_right_after_his_weapon():
+    """(POE2T38423: a 600 s Optimize ran out of time before them, and they add 40 to 50%; the item panel keeps the game's order)"""
+    from builder.request.squire_items import SLOTS
+
+    assert squire_gear.ROUND_SLOTS[:2] == ("Weapon 1", "Gloves") and set(squire_gear.ROUND_SLOTS) == set(SLOTS)

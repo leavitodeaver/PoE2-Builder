@@ -54,6 +54,12 @@ def score(engine, weapon, *gems, level=90):
     return engine.call("stats", fields=FIELDS), {s["name"]: s["disabled"] for s in engine.call("activeSkills")["skills"]}
 
 
+def his_skills(engine):
+    """companionSkills of his own group (a Spear's or a Sword's granted skill sits in group 1 before it)."""
+    index = next(g["index"] for g in engine.call("groups")["groups"] if g["gems"] and g["gems"][0]["name"] == "Summon Squire")
+    return engine.call("companionSkills", index=index)["skills"]
+
+
 def test_the_squire_uses_the_socketed_attack_with_a_copy_of_your_mace(engine10):
     """Probe POE2T24429-31: the Squire's hit over yours (the gem at its minion level's cap, 19 at minion level 89) is
     the 20% more x its hit chance (PoB's minions hit always; you 80% here) x a little crit (5% against 4%)."""
@@ -80,7 +86,7 @@ def test_every_hit_of_his_skills_is_read_from_its_stat_sets(engine10, base, skil
 
     weapon = f"Rarity: Rare\nProbe Weapon\n{base}\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
     score(engine10, weapon, "Summon Squire 20/0 1", f"{skill} 20/0 1")
-    (row,) = engine10.call("companionSkills", index=1)["skills"]
+    (row,) = his_skills(engine10)
     if not any((s.get("AverageDamage") or 0) > 0 for s in row["sets"]):
         pytest.skip(f"this data has no {skill} for a {base}")
     got = squire.parts_of(row["name"], row["sets"])
@@ -92,7 +98,7 @@ def test_his_items_lines_come_without_tags_with_ranges_rolled_and_runes_read(eng
     from builder.search import rares
 
     score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
-    gloves = ("Rarity: Rare\nProbe Gloves\nRinged Mitts\nSockets: S\nImplicits: 1\n{enchant}{rune}Gain 1 Rage on Melee Hit\n"
+    gloves = ("Rarity: Rare\nProbe Gloves\nStocky Mitts\nSockets: S\nImplicits: 1\n{enchant}{rune}Gain 1 Rage on Melee Hit\n"
               "{range:0.5}+(10-20) to Strength\n")
     engine10.call("setSquireGear", slot="Gloves", raw=gloves, fields=[])
     assert engine10.call("squireLines")["lines"] == ["Gain 1 Rage on Melee Hit", "+15 to Strength"]
@@ -110,9 +116,17 @@ def test_a_mark_in_his_gem_comes_with_its_cooldown_and_duration(engine10):
     from builder.search import squire
 
     score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Freezing Mark 20/0 1")
-    row = next(s for s in engine10.call("companionSkills", index=1)["skills"] if s["name"] == "Freezing Mark")
+    row = next(s for s in his_skills(engine10) if s["name"] == "Freezing Mark")
     first = row["sets"][0]
     assert squire.every_of(set(row["types"]), first.get("Cooldown") or 0, first.get("Duration") or 0) >= 4, (row["types"], first)
+
+
+def test_ancestral_call_is_offered_for_his_gem_and_changes_nothing_path_of_building_counts(engine10):
+    """(AUDIT112) The search can choose it for him, and squire.rotation's spirits aren't counted by Path of Building already."""
+    plain, _ = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
+    assert {"Ancestral Call I", "Ancestral Call II"} <= set(engine10.call("supportCandidates", group=1)["names"])
+    called, _ = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Ancestral Call II 1/0 1")
+    assert called["Minion.TotalDPS"] == pytest.approx(plain["Minion.TotalDPS"])
 
 
 def test_with_a_bow_the_squire_is_unarmed_and_a_mace_skill_does_nothing(engine10):
