@@ -13,14 +13,28 @@ from builder.search import r10_gemr1 as g
 
 
 def _end(name: str) -> float:
-    """(REL11) seconds `name`'s end takes at 2 uses a second: 180% of 0.5 s = 0.9 in 1.0.0; the live build's own % (1.0.1 made
-    Cyclone's shorter)."""
-    pct = live_stats.value(g.CHANNEL_END_SETS[name], "channel_end_duration_as_%_of_use_time", 180.0)
-    assert pct == 180.0 or live_stats.since_1_0_1()
-    return pct / 100 * 0.5
+    """Seconds `name`'s end takes at 2 uses a second: 180% of 0.5 s = 0.9, 1.0.0's."""
+    return g.CHANNEL_END_ROWS[name] / 100 * 0.5
 
 
-def test_held_channel_rows_and_cyclone_dual_wield():
+@pytest.fixture
+def ends(monkeypatch):
+    """1.0.0's end animations (TRAIN193: 1.0.1 took both Cyclones' off, MECHR67; the row's arithmetic is asked on 1.0.0's)."""
+    monkeypatch.setattr(g, "channel_end_row_pct", lambda name: g.CHANNEL_END_ROWS.get(name, 0.0))
+
+
+def test_1_0_1s_cyclones_have_no_end_to_pay(monkeypatch):
+    if not live_stats.since_1_0_1():
+        pytest.skip("1.0.1's data")
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr(asm, "roll_rate", lambda b, t, **kw: {"rolls": 0.3, "how": "test rolls"})
+    for name in ("Cyclone", "Arctic Cyclone"):
+        assert g.channel_end_row_factor(name, 2.0, 0.3, dual=True) == 1.0
+        assert g.channel_end_note(_build("both"), name, 2.0) == []
+    assert g.channel_end_row_pct("Blade Plunge") == 80.0
+
+
+def test_held_channel_rows_and_cyclone_dual_wield(ends):
     # 2 uses/s: 0.5 s a use; 180% -> 0.9 s an end; 0.3 rolls/s -> 0.27 of the time
     assert g.channel_end_row_factor("Arctic Cyclone", 2.0, 0.3, dual=False) == pytest.approx(1 - 0.3 * _end("Arctic Cyclone"))
     # Cyclone dual wielding: PoB's use time holds its 35% less; the end ignores it: 0.9 x 0.65
@@ -38,7 +52,7 @@ def _build(weapons="main"):
                            main_group=lambda: {"index": 1})
 
 
-def test_notes_are_rows_only(monkeypatch):
+def test_notes_are_rows_only(monkeypatch, ends):
     monkeypatch.setenv("POE2_RULES", "1.0")
     monkeypatch.setattr(asm, "roll_rate", lambda b, t, **kw: {"rolls": 0.3, "how": "test rolls"})
     note = g.channel_end_note(_build("both"), "Cyclone", 2.0)[0]
