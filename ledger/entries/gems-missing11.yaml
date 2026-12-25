@@ -134,3 +134,33 @@
   sources: ["builder/search/missing11.py (Later, later_hits)", "GrantedEffectStatSets of those skills and supports, game 27643583", "1.0.0 patch notes line 1206 (Chain)", "poe2db Drillneck, Frostbolt, Exsanguinate"]
   test_in_game: "Hit three monsters in a row with Drillneck: does the third take more than the first?"
   status: proposed
+- id: model-missing11-archon-grants
+  title: "Invigorating Archon: what your Archon Buffs also grant (elemental Resistances, Movement Speed), at the share of the fight one is up"
+  kind: model
+  model: archon_grants
+  match: '^Archon Buffs also grant (?:\+?\d+% to all Elemental Resistances|\d+% increased Movement Speed)$'
+  stats: ["archon_grants_all_elemental_resistance_+%", "archon_grants_movement_speed_+%"]
+  confidence: MEDIUM
+  notes: >-
+    MISSING11 (U178; an UNDERCOUNT: PoB parses neither line and nothing read them). Counted at the share of the fight an Archon Buff is up:
+    Elemental Archon with a spell main skill (an Attack ends it at its next use), Archon of Undeath, Nature's Archon, Archon of Chayula,
+    added up, never more than the recovery period leaves; x the Archon's effect. The defence floors leave the Resistances out unless the
+    Archon never ends. No Archon source: 0.
+  sources: ["builder/search/missing11.py (archon_grants)", "PassiveSkills archon11, game 27643583", "KeywordPopups Archon, game 27643583"]
+  status: proposed
+- id: model-missing11-mini-flasks
+  title: "Explosive Concoction: a Mini Flask at each Ignited monster of a map's pack, up to 4 (+ quality)"
+  kind: model
+  model: mini_flasks
+  match: '^$'
+  stats: ["explosive_concoction_number_of_secondary_projectiles"]
+  skill: [Explosive Concoction]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING11 (U180; an UNDERCOUNT on maps). The boss model counts one Mini Flask a throw at the one Ignited boss; on a map the same one stood
+    for every monster. Now: the throws a pack's Life takes, what the throws before each one Ignited (the flask's own chance), a Mini Flask
+    at each up to the count, its 1.4 m explosion x your Area of Effect, at the gem level's own share of the flask's damage. A pack that
+    dies to one throw gets none (the boss's one is taken off there). Not counted: other skills' Ignites, a pack's lower Ailment Threshold
+    (UNDERCOUNTS). A lone boss: as before.
+  sources: ["builder/search/missing11.py (mini_flasks)", "GrantedEffectStatSets ExplosiveConcoctionPlayer and ExplosiveConcoctionSecondPlayer, game 27643583", "explosive_concoction.csd"]
+  status: proposed

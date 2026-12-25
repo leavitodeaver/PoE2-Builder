@@ -734,3 +734,82 @@ def test_a_chain_support_weakens_lightning_arrows_chained_beams(monkeypatch):
                                         if what == "activeSkills" else call(what, **asked))
     # 4 beams at full damage, the other 3 monsters by a Chain at 70%
     assert plain == pytest.approx(7 * 0.8) and missing11.other_targets(build, main)[0] == pytest.approx((4 + 3 * 0.7) * 0.8)
+
+
+# --- U178: what your Archon Buffs grant besides -----------------------------------------------------------------------------------------
+INVIGORATING = ["Archon Buffs also grant +20% to all Elemental Resistances", "Archon Buffs also grant 10% increased Movement Speed"]
+
+
+def test_invigorating_archon_counts_while_an_archon_is_up():
+    def given(shares, texts=INVIGORATING, **more):
+        mods, part, notes = missing11.archon_grants(texts, shares, 1.5, 1 / 3, **more)
+        return {m["name"]: m["value"] for m in mods}, part, notes
+
+    mods, part, notes = given({"Elemental Archon": 0.25})
+    assert mods == {"ElementalResist": pytest.approx(20 * 1.5 * 0.25), "MovementSpeed": pytest.approx(10 * 1.5 * 0.25)}
+    assert part == 0.25 and "25%" in notes[0]["value"]
+    # the floors, for the worst moment, see no Resistance; the speed is no defence
+    assert given({"Elemental Archon": 0.25}, full=True)[0] == {"MovementSpeed": pytest.approx(3.75)}
+    # two kinds share one slot: never more than the recovery period leaves; one that never ends counts whole, in the floors too
+    assert given({"Elemental Archon": 0.25, "Archon of Undeath": 0.25})[0]["ElementalResist"] == pytest.approx(10.0)
+    held = given({"Elemental Archon": 1.0}, full=True)
+    assert held[0] == {"ElementalResist": 30.0, "MovementSpeed": 15.0} and held[1] == 0.0
+    # no source, no gain (and it is said); without the passive nothing at all; a banned entry gives nothing
+    none = given({})
+    assert none[0] == {} and none[1] == 0.0 and "no Archon Buff" in none[2][0]["basis"]
+    assert given({"Elemental Archon": 0.25}, texts=["10% increased Movement Speed"]) == ({}, 0.0, [])
+    assert given({"Elemental Archon": 0.25}, forbidden={missing11.ARCHON_ENTRY}) == ({}, 0.0, [])
+
+
+def test_an_attack_ends_elemental_archon_at_its_next_use():
+    losses = {"Elemental Archon": (0.03, "x"), "Archon of Undeath": (0.02, "y")}
+    assert missing11.archon_shares(losses, 10.0, 2.0) == {"Elemental Archon": pytest.approx(0.015), "Archon of Undeath": pytest.approx(0.2)}
+    assert missing11.archon_shares(losses, 10.0, 2.0, 0.3)["Elemental Archon"] == 0.3
+    assert missing11.archon_shares({}, 10.0, 2.0) == {}
+
+
+# --- U179: Contagion's quality: additional enemies when Cast ----------------------------------------------------------------------------
+def test_contagions_quality_puts_it_on_the_nearest_two_as_well():
+    def pack(besides, damage=0.0):
+        return missing6.pack_seconds(70_000.0, 4.0, damage, 1.0, 1.0, (50e3, 5.0, 1.7, 1.0, 3.0, 1.0, 0.0, 4.0, 0.0, 4.0, 5.0, besides))
+
+    assert pack(2.0) < pack(1.0) < pack(0.0)
+    assert pack(2.0, 20e3) < pack(0.0, 20e3)  # (beside another main skill too)
+    # a spread without that figure is a cast on one monster, as before
+    assert missing6.pack_seconds(70_000.0, 4.0, 0.0, 1.0, 1.0, (50e3, 5.0, 1.7, 1.0, 3.0, 1.0, 0.0, 4.0, 0.0, 4.0, 5.0)) == pack(0.0)
+
+
+# --- U180: Explosive Concoction's Mini Flasks on a pack ---------------------------------------------------------------------------------
+def test_mini_flasks_fly_at_what_the_throws_before_lit(monkeypatch):
+    from builder.search import objective
+
+    def pack(dps, light=1.0, one=0.0, quality=0.0, **more):
+        seen = {"TotalDPS": dps, "CombinedDPS": dps, "Speed": 1.0, "ProjectileCount": 1.0, "AreaOfEffectRadius": 20.0, "IgniteDPS": 1.0,
+                "IgniteDuration": 4.0, "IgniteStackPotential": 4.0 * light}
+        build, main = _bursting(monkeypatch, models.CONCOCTION, seen, [], {missing11.FLASK_COUNT: quality})
+        build.mini_flask_seen = one
+        chains, notes = missing11.mini_flasks(build, main, **more)
+        return _monsters(seen, chains), notes, _monsters(seen, 0.0)
+
+    ratio, targets = models.mini_flask_share(None), 1 + 7 * (1 - math.exp(-1.75 / 7))
+    each = 1 + missing6.splash_others(1.4)
+    # a monster of 70,000 Life takes four throws of 20,000: the first finds none burning, the others all it hits
+    reached, (note,), bare = pack(20e3)
+    assert bare == pytest.approx(2.75) and reached == pytest.approx(2.75 + ratio * targets * 0.75 * each) and "4 throws" in note["basis"]
+    # one throw kills: no Mini Flask, and the one the boss's model counts for every monster is taken off
+    reached, (note,), _ = pack(objective.MONSTER_LIFE * 2, one=0.5)
+    assert reached == pytest.approx(2.75 / 1.5) and "dies to one throw" in note["play"]
+    # never more than the count, + quality's
+    monkeypatch.setattr(missing11.live_stats, "value", lambda s, stat, typed, *a: 1.0 if stat == missing11.FLASK_COUNT else typed)
+    assert [pack(10.0, quality=q)[1][0]["value"] for q in (0.0, 0.5, 9.0)] == ["1.0 a throw", "1.5 a throw", f"{targets:.1f} a throw"]
+    assert pack(20e3, forbidden={missing11.FLASKS_ENTRY})[1] == []
+    assert missing11.lit_before(0.5, 3) == pytest.approx((0 + 0.5 + 0.75) / 3) and missing11.lit_before(1.0, 1) == 0.0
+
+
+def test_the_mini_flasks_figures_are_the_games_own():
+    from builder.search import live_stats
+
+    if not live_stats._folder():
+        pytest.skip("no game tables here")
+    assert live_stats.value(missing11.FLASK_SETS[1], missing11.FLASK_COUNT, -1.0) == 4.0
+    assert [live_stats.value(s, "active_skill_base_area_of_effect_radius", -1.0) for s in missing11.FLASK_SETS] == [20.0, 14.0]

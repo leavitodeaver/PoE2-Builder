@@ -11180,6 +11180,25 @@ class Assumptions:
                                        "Nothing in the build enters an Archon Buff: the line is off")}]
         else:
             build.archon_losses = None
+        # (MISSING11, U178) what Invigorating Archon's lines give, at the share of the fight an Archon Buff is up
+        from builder.search import missing11
+
+        m11_part = 0.0
+        if any(p.match(t.strip()) for t in texts for p, *_ in missing11.ARCHON_GRANTS):
+            m11_x = {**{k: inputs.total(k) for k in models.ARCHON_INPUTS},
+                     models.ARCHON_EFFECT_LESS: inputs.total(models.ARCHON_EFFECT_LESS)}
+            m11_none, m11_expiry = inputs.has("ArchonNoRecovery"), (stats.get("_buff_expiry") or (1.0, ""))[0]
+            m11_spell = current_el is not None and main is not None and main.spell and not main.attack
+            m11_mods, m11_part, m11_notes = missing11.archon_grants(
+                texts, missing11.archon_shares(
+                    losses, models.ARCHON_DURATION * max(0.0, 1 + m11_x["ArchonDuration"] / 100) * m11_expiry,
+                    models.number(stats.get("Speed")),
+                    models.archon_effects(m11_x, current_el.wait, m11_none, current_el.flame, m11_expiry)["uptime"] if m11_spell else None),
+                models.archon_effect_factor(m11_x),
+                models.archon_uptime(m11_x["ArchonDuration"], m11_x["ArchonRecovery"], 0.0, m11_none, m11_expiry),
+                getattr(self, "ledger_switch", {}).get(missing11.ARCHON_FLOOR_KEY, True) is False, forbidden)
+            mods, notes = mods + m11_mods, notes + m11_notes
+        self.m7_part_time = {**(getattr(self, "m7_part_time", None) or {}), missing11.ARCHON_FLOOR_KEY: m11_part}
         # (MECH96) Gruelling Madness's Slowing Potency on the boss (PoB parses none of its lines)
         madness_mods, madness_notes = models.madness_slow_mods(texts, stats, distance, bool(main and main.attack))
         mods, notes = mods + madness_mods, notes + madness_notes
@@ -17865,9 +17884,11 @@ class Assumptions:
             bm_dps, bm_notes = p7_moon.blood_moon_crystals(build, stats, main)
             hand_mods += [models.added_input("BloodmoonCrystals", bm_dps)] if bm_dps > 0 else []
             hand_notes += bm_notes
+        build.mini_flask_seen = 0.0  # (MISSING11, U180: missing11.mini_flasks)
         if main is not None and main.name == models.CONCOCTION:
             # (COV73: Explosive Concoction's Mini Flask at the Ignited boss; PoB has no Mini Flask set: 0)
             mf_dps, mf_notes, mf_factor = concoction_mini_flask(build)
+            build.mini_flask_seen = mf_factor
             hand_mods += ([models.added_input("MiniFlask", mf_dps, field="TotalDPS", factor=mf_factor)]
                           if mf_dps > 0 else [])  # (a what-if's own TotalDPS scales it)
             hand_notes += mf_notes
@@ -19000,8 +19021,8 @@ class Assumptions:
         if missing6.clears(build):  # (MISSING6, U85: Contagion's spread and Blood Boil through a map's packs)
             from builder.search import missing11, objective as m6_objective
 
-            for m11_model in (missing11.later_hits, missing11.other_targets):  # (U177: hits after a Chain, Pierce or Fork; U175:
-                # beams, bolts and tendrils on the others)
+            # (U177: hits after a Chain, Pierce or Fork; U175: beams, bolts and tendrils on the others; U180: Mini Flasks)
+            for m11_model in (missing11.later_hits, missing11.other_targets, missing11.mini_flasks):
                 m11_chains, m11_notes = m11_model(build, main, [e["text"] for e in source_lines],
                                                   models.number(build.cond_chains) + models.number(build.bleed_chains), forbidden)
                 build.cond_chains, notes = models.number(build.cond_chains) + m11_chains, notes + m11_notes
@@ -21990,7 +22011,10 @@ class Assumptions:
                 self.ledger_shares[name] = round(100 * share)
         if getattr(self, "soul_mantle_part_time", 0.0) > 0:  # (MECHC38: Soul Mantle's curses, as the Shock below)
             self.ledger_part_time[recovery_mod.SOUL_MANTLE_FLOOR_KEY] = self.soul_mantle_part_time
-        for m7_key in missing7.PART_TIME_KEYS:  # (MISSING7 5, 8: penalties whole in the floors, gains off in them)
+        from builder.search import missing11
+
+        # (MISSING7 5, 8: penalties whole in the floors, gains off in them; MISSING11, U178)
+        for m7_key in (*missing7.PART_TIME_KEYS, missing11.ARCHON_FLOOR_KEY):
             if (m7_up := (getattr(self, "m7_part_time", None) or {}).get(m7_key, 0.0)) > 0:
                 self.ledger_part_time[m7_key] = m7_up
         if getattr(self, "boss_shock_part_time", 0.0) > 0:  # (MECHC38: after the loop above, which isn't for it)

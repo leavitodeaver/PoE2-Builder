@@ -485,6 +485,60 @@ def other_targets(build: Any, main: Any, texts: Iterable[str] = (), chains: floa
         "play": "Aim at a monster in the middle of the pack: what it sends out needs others round it"}]
 
 
+# --- U180: Explosive Concoction's Mini Flasks on a pack (an UNDERCOUNT on maps) --------------------------------------------------------
+# "Additional smaller flasks are thrown at nearby Ignited Enemies": "Throw additional Projectiles at up to {0} Ignited Enemies"
+# (explosive_concoction_number_of_secondary_projectiles: 4 on ExplosiveConcoctionSecondPlayer, 27643583, + 0.1 a point of quality), each
+# with its own explosion, 1.4 m, at 80% of the flask's damage by gem level (models.mini_flask_share). COV73 counts ONE a throw, at the one
+# Ignited boss, and the clear score took that one for every monster a throw reached. Now, on a map: a pack takes the throws its Life needs;
+# a throw finds Ignited those the throws before it lit (the flask's own Ignite chance: the first finds none), and sends each a Mini Flask,
+# up to the count, whose explosion reaches those round it as the clear score counts an area. A pack that dies to one throw gets none.
+# LEFT OUT (UNDERCOUNTS): Ignites from your other skills, a pack's lower Ailment Threshold than the boss's.
+FLASKS_ENTRY, FLASKS_SEEN = "model-missing11-mini-flasks", "mini_flask_seen"  # (build attribute: what COV73's one adds, a share of the hit)
+FLASK_SETS = ("ExplosiveConcoctionPlayer", "ExplosiveConcoctionSecondPlayer")
+FLASK_COUNT = "explosive_concoction_number_of_secondary_projectiles"
+
+
+def lit_before(chance: float, throws: int) -> float:
+    """The share of a pack's struck monsters that burn already when a throw lands, over the `throws` it takes."""
+    throws, chance = max(int(throws), 1), min(max(chance, 0.0), 1.0)
+    return sum(1 - (1 - chance) ** k for k in range(throws)) / throws
+
+
+def mini_flasks(build: Any, main: Any, texts: Iterable[str] = (), chains: float = 0.0, forbidden=frozenset()) -> tuple[float, list[dict]]:
+    """(chains to add to build.cond_chains, below 0 where the boss's one Mini Flask a throw was more than a pack gets; notes)."""
+    from builder.search import missing6, models, objective
+    from builder.search.models import number
+
+    if main is None or main.name != models.CONCOCTION or FLASKS_ENTRY in forbidden or not missing6.clears(build):
+        return 0.0, []
+    seen = {**build.call("stats", fields=[*dict.fromkeys([*objective.CLEAR_PARTS, "TotalDPS", "CombinedDPS", "ShowAverage",
+                                                          *missing6.BURN_FIELDS])]), "LedgerCondChains": chains}
+    level = next((number(gem.get("level")) for g in build.groups() if g.get("index") == main.group for gem in g.get("gems") or []
+                  if gem.get("name") == main.name and gem.get("level")), None)
+    ratio, one = models.mini_flask_share(level), number(getattr(build, FLASKS_SEEN, 0.0))
+    dps = objective.main_dps(seen) * (1 + one)
+    if dps <= 0:
+        return 0.0, []
+    got = objective.clear_estimate(seen, dps)
+    base, small = (live_stats.value(s, "active_skill_base_area_of_effect_radius", typed) for s, typed in zip(FLASK_SETS, (20.0, 14.0)))
+    count = live_stats.value(FLASK_SETS[1], FLASK_COUNT, 4.0) + missing6.own_stat(build, main.name, FLASK_COUNT)
+    throws = max(math.ceil(objective.MONSTER_LIFE * number(got["uses_per_second"]) / dps - 1e-6), 1)
+    light = missing6.ignite_of(seen)[2]
+    lit = got["targets"] * lit_before(light, min(throws, 400))
+    flasks, wide = min(count, lit), number(seen.get("AreaOfEffectRadius"))
+    metres = small / 10 * (wide / base if wide > 0 else 1.0)
+    each = 1 + missing6.splash_others(metres)
+    room = max(number(seen.get("ProjectileCount")), 1.0) * (1 + (objective.PACK_SIZE - 1) * (wide / objective.PACK_RADIUS) ** 2)
+    reach = room * (one_reaches(seen) + chains)
+    extra = (reach + ratio * flasks * each) / (1 + one) - reach
+    return extra / room, [{
+        "label": "Explosive Concoction: Mini Flasks at the pack's Ignited monsters*", "entry": FLASKS_ENTRY, "confidence": "MEDIUM-LOW",
+        "value": f"{flasks:.1f} a throw",
+        "basis": (f"a monster takes {throws} throw{'s' if throws > 1 else ''}, each Ignites {light:.0%} of what it hits, so {lit:.1f} burn when one lands "
+                  f"on average: {flasks:.1f} Mini Flasks (at most {count:g}), each hitting {each:.1f} within {metres:.1f} m at {ratio:.0%} of the flask's damage"),
+        "play": "" if throws > 1 else "A pack that dies to one throw never burns first, so no Mini Flask flies"}]
+
+
 # --- U176: items whose line only the map models read (an UNDERCOUNT for a mapping search) ----------------------------------------------
 # An item what-if is Path of Building's own number. A line only our models read moves nothing in it, so Build._rescore_model_items gives
 # such an item a real trial: models.item_read_by_models knows it by its ledger entry's `model`. The lines below count on a map's packs
@@ -497,3 +551,57 @@ def map_line(raw: Any) -> bool:
     known = (missing6.SPLASH, missing6.RECKONING, missing6.MINIONS_SPLASH, missing6.BOIL_LINE, PIERCED_DAMAGE, PIERCED_CRIT, NEAR_PIERCE,
              *(p for _, p in FORK_LINES))
     return any(p.match(line.strip()) for line in str(raw or "").splitlines() for p in known)
+
+
+# --- U178: what your Archon Buffs grant besides (Invigorating Archon; an UNDERCOUNT) --------------------------------------------------
+# PassiveSkills archon11 (27643583): "Archon Buffs also grant +20% to all Elemental Resistances" (archon_grants_all_elemental_resistance_+%)
+# and "Archon Buffs also grant 10% increased Movement Speed" (archon_grants_movement_speed_+%). PoB's ModCache parses neither (6576 to
+# 6578), and no ledger entry read them, while their siblings (Critical Hit Chance and Critical Damage Bonus, node oracle_archon_crit4) are
+# in models.archon_effects. Each counts at the share of the fight an Archon Buff is up: every kind the build enters, added up (one slot:
+# they never overlap; KeywordPopups Archon), at most what the recovery period leaves. Scaled by the Archon's effect, as the siblings are.
+# The defence floors, which are for the worst moment, see no Resistance from an Archon that isn't up all the time.
+ARCHON_ENTRY, ARCHON_FLOOR_KEY = "model-missing11-archon-grants", "_m11_archon_resistance"
+ARCHON_GRANTS = ((re.compile(r"^Archon Buffs also grant \+?(\d+(?:\.\d+)?)% to all Elemental Resistances$", re.I), "ElementalResist", "BASE",
+                  "to all Elemental Resistances"),
+                 (re.compile(r"^Archon Buffs also grant (\d+(?:\.\d+)?)% increased Movement Speed$", re.I), "MovementSpeed", "INC",
+                  "increased Movement Speed"))
+
+
+def archon_shares(losses: dict, seconds: float, attacks: float = 0.0, elemental: float | None = None) -> dict[str, float]:
+    """{kind: the share of the fight it is up} from `losses` ({kind: (losses a second, how)}, models.ARCHON_LOST's note): losses a second
+    x the `seconds` one lasts. `elemental`: Elemental Archon's own share where the caller has it (a spell main skill); else your next
+    Attack ends it, so it lasts one use of the main skill (`attacks` a second)."""
+    up = {kind: max(float(rate or 0.0), 0.0) * seconds for kind, (rate, _) in losses.items()}
+    if "Elemental Archon" in up:
+        rate = max(float(losses["Elemental Archon"][0] or 0.0), 0.0)
+        up["Elemental Archon"] = elemental if elemental is not None else rate * min(seconds, 1 / attacks if attacks > 0 else seconds)
+    return {kind: min(share, 1.0) for kind, share in up.items() if share > 0}
+
+
+def archon_grants(texts: Iterable[str], shares: dict[str, float], effect: float, most: float, full: bool = False,
+                  forbidden: set[str] = frozenset()) -> tuple[list[dict], float, list[dict]]:
+    """(mods, the part-time share for the floors' switch, notes). `shares`: archon_shares; `effect`: the Archon effect's multiplier;
+    `most`: the share one kind after another can be up at most; `full`: the floors' recalculation, for the worst moment."""
+    from builder.search import models
+
+    lines = [(name, kind, word, float(m.group(1))) for t in texts or () for p, name, kind, word in ARCHON_GRANTS
+             if (m := p.match(str(t).strip()))]
+    if not lines or ARCHON_ENTRY in forbidden:
+        return [], 0.0, []
+    up = min(sum(shares.values()), max([most, *shares.values()]), 1.0) if shares else 0.0
+    whole = up >= 1 - 1e-6
+    mods, given = [], []
+    for name, kind, word, value in lines:
+        now = 0.0 if full and not whole and name == "ElementalResist" else up
+        if value * effect * now > 0:
+            mods.append(models.raw_mod(name, kind, value * effect * now, tag="ArchonGrants"))
+        given.append(f"{value * effect:.3g}% {word}")
+    how = ", ".join(f"{k} {s:.0%}" for k, s in shares.items()) or "the build gains no Archon Buff"
+    part = up if not whole and up > 0 and any(name == "ElementalResist" for name, *_ in lines) else 0.0
+    return mods, part, [{
+        "label": "What your Archon Buffs grant besides*", "entry": ARCHON_ENTRY, "value": f"{up:.0%} of the fight",
+        "basis": f"while an Archon Buff is up: {' and '.join(given)}, so {up:.0%} of that on average ({how})"
+                 + ("; the defence floors leave the Resistances out, for the moment without it" if part else ""),
+        "confidence": "MEDIUM",
+        "play": ("Fight the dangerous moments while your Archon is up" if up > 0
+                 else "Nothing in the build gives you an Archon Buff: the passive does nothing")}]

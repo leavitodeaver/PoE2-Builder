@@ -100,7 +100,7 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
     alive = set(range(n))
     times, ends, debuff, venom, venom_end = [0] * n, [0.0] * n, [0.0] * n, [0.0] * n, [0.0] * n
     boils, blood = [0] * n, [0.0] * n
-    dps, lasts, reach, each, most, cast, own, own_s, poison, poison_s, copies = spread or (0.0,) * 11
+    dps, lasts, reach, each, most, cast, own, own_s, poison, poison_s, copies, besides = (*(spread or ()), *(0.0,) * 12)[:12]
     gap, carrier, share, burst, wider, seep = boil or (0.0,) * 6
     chance, beat, pulses, room, calmer, calm_s = rift or (0.0, 0.0, (), 0.0, 1.0, 0.0)
     opens, calm, beats, inside = math.inf, -1.0, [], set()
@@ -245,6 +245,8 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
             if bare:
                 hit = min(bare, key=weak)
                 times[hit], ends[hit] = 1, t + lasts
+                for j in [j for _, j in near[hit] if j in alive and not times[j]][: int(besides)]:  # (MISSING11, U179)
+                    times[j], ends[j] = 1, t + lasts
         if pulse <= t + 1e-9:
             pulse = t + gap
             for i in alive:
@@ -340,7 +342,10 @@ def pack_credit(seconds: float, damage: float, targets: float, uses: float, reac
 # Main's own Chaos debuff that spreads with it: Essence Drain and Soulrend (the enemy carries it). Profane Ritual's sits on the
 # ground round a corpse, so it isn't spread (MEDIUM). What a recast on a carrier of a stronger one does isn't known: the
 # stronger stays (LOW). Curses spread too: not counted (an UNDERCOUNT for a Curse that doesn't reach the pack).
+# Its quality (MISSING11, U179; an UNDERCOUNT): "Contagion targets {0} additional Enemies when Cast" (skill_stat_descriptions.csd;
+# GrantedEffectQualityStats 0.1 a point, so 2 at 20%, 27643583): the cast takes the nearest two beside its target.
 CONTAGION, CONTAGION_SET, CONTAGION_ENTRY = "Contagion", "ContagionPlayer", "model-missing6-contagion-spread"
+SPREAD_BESIDES = "contagion_number_of_additional_targets"
 SPREAD_EACH, SPREAD_MOST, SPREAD_SECONDS, SPREAD_RADIUS, SPREAD_POISONS = 100.0, 300.0, 5.0, 1.7, 1.0
 CARRIED = ("Essence Drain", "Soulrend")
 # --- U85: Blood Boil (Ritualist's Corrupted Lifeforce; an UNDERCOUNT on a map, and beside a boss's adds) ---------------------
@@ -388,7 +393,8 @@ def contagion_facts(build: Any, main: Any) -> dict | None:
                 "each": read(CONTAGION_SET, "contagion_spread_magnitude_+%_final", SPREAD_EACH) / 100,
                 "most": read(CONTAGION_SET, "contagion_maximum_spread_magnitude_+%_final", SPREAD_MOST) / 100,
                 "poisons": read(CONTAGION_SET, "skill_spreads_each_poison_X_times_across_available_targets_when_"
-                                "spreading_poisons", SPREAD_POISONS, level)}
+                                "spreading_poisons", SPREAD_POISONS, level),
+                "besides": own_stat(build, CONTAGION, SPREAD_BESIDES)}
     return None
 
 
@@ -710,7 +716,7 @@ def on_packs(build: Any, main: Any, texts: list[str], names: set[str], chains: f
         poison = number(stats.get("PoisonDPS")) if not minion and not own_main else 0.0
         spread = (plague["dps"], plague["seconds"], plague["radius"], plague["each"], plague["most"],
                   0.0 if plague["triggered"] else plague["cast"] / timed, carried, carried_s, poison,
-                  number(stats.get("PoisonDuration")) or 4.0, plague["poisons"])
+                  number(stats.get("PoisonDuration")) or 4.0, plague["poisons"], plague.get("besides") or 0.0)
     boiled = (boil["every"], boil["more"], boil["life"], boil["radius"], boil["area"], boil["seep"]) if boil else ()
     opened = ((min(number(stats.get("ShockChancePerHit")), 100.0) / 100, rift["gap"], tuple(rift["pulses"]), rift["radius"],
                1 / (1 + max(number(stats.get("CurrentShock")), 0.0) / 100), RIFT_CALM) if rift and not minion else ())
