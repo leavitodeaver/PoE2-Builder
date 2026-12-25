@@ -264,3 +264,103 @@ def test_a_wand_is_no_empty_hand_on_real_pob(real_search):
     build.call("setConfig", vars={"customMods": "Hollow Palm Technique"}, fields=[])
     now = set(build.call("weaponMisfits")["names"])
     assert "Ice Strike" not in now and "Hand of Chayula" not in now and "Pounce" in now
+
+
+# --- U168: a Freezing / Voltaic Mark cast for the Freeze; the Marked boss Freezes once Primed --------------------------------
+
+ICE = models.Skill("Ice Nova", group=1, spell=True, cast_time=0.8)
+COLD_MARK = models.Skill("Freezing Mark", group=2, cast_time=0.5, cooldown=0.5)
+VOLT_MARK = models.Skill("Voltaic Mark", group=2, cast_time=0.5, cooldown=0.5)
+HITS = {"Speed": 1.0, "HitChance": 100, "CritChance": 50}
+
+
+def _between(stats, ailment="Freeze"):
+    return 1 / models.buildup_rate(stats, ailment)
+
+
+def _marked(mark, stats, lines=(), skills=()):
+    mods, notes = models.mark_model([ICE, mark, *skills], stats, ICE, [{"text": t} for t in lines])
+    time = -sum(m["scale"] for m in mods if m.get("line") == "1% more Attack and Cast Speed") / 100
+    debuff = 1 + sum(m["scale"] for m in mods if m.get("line") == "1% more Effect of your Curses") / 100
+    return time, debuff, notes[0]
+
+
+@pytest.mark.parametrize("mark, ailment", [(COLD_MARK, "Freeze"), (VOLT_MARK, "Electrocute")])
+def test_a_mark_is_cast_once_a_freeze_not_each_time_it_runs_out(mark, ailment):
+    stats = {**HITS, f"{ailment}BuildupAvg": 25.0}
+    between = _between(stats, ailment)
+    assert between > 20
+    time, debuff, note = _marked(mark, stats)
+    assert time == pytest.approx(0.5 / between, abs=1e-4)  # (0.5 / 8 = 6.25% before)
+    assert debuff == pytest.approx(8 / between, abs=1e-3)  # (its own buildup only while the boss carries it)
+    assert note["value"] == pytest.approx(10 / between, abs=0.006)  # (the buff is as long as before)
+    assert note[models.MARK_PRESSES_KEY][mark.name] == pytest.approx(1 / between)
+    assert f"{ailment} bar" in note["play"] and "6.2%" in note["play"] and "at each" in note["basis"]
+
+
+def test_a_mark_stays_on_where_that_is_worth_more():
+    stats = {**HITS, "FreezeBuildupAvg": 25.0}
+    for lines in (("Enemies you Mark take 10% increased Damage",), ("45% increased Critical Hit Chance against Marked Enemies",)):
+        time, debuff, note = _marked(COLD_MARK, stats, lines)
+        assert time == pytest.approx(0.5 / 8) and debuff == 1 and "play" not in note
+    # and where the boss is Frozen as often as the Mark runs out nothing changes
+    often = {**HITS, "FreezeBuildupAvg": 4000.0}
+    assert _between(often) < 8 * 2
+    assert models.mark_timed(7.9, 8.0, 0.5) is False and models.mark_timed(100.0, 8.0, 0.5) is True
+    assert models.mark_timed(100.0, 8.0, 0.05) is True and models.mark_timed(9.0, 8.0, 0.05) is False
+
+
+def test_a_mark_stays_on_for_what_needs_the_boss_marked_and_has_no_number():
+    stats = {**HITS, "FreezeBuildupAvg": 25.0}
+    for text in ("Enemies near Enemies you Mark are Blinded", "Culling Strike against Enemies you Mark",
+                 "Enemies you Mark have 10% reduced Accuracy Rating"):
+        assert _marked(COLD_MARK, stats, (text,))[0] == pytest.approx(0.5 / 8), text
+    assert _marked(COLD_MARK, stats, ("10% increased Attack Speed",))[0] < 0.5 / 20
+    # a support beside the Mark that works on the Marked boss is one more such line
+    group = lambda *names, **more: {"gems": [{"name": n} for n in names], **more}
+    texts = lambda *groups: [x["text"] for x in models.mark_lines([], list(groups))]
+    assert len(texts(group("Freezing Mark", "Mark of Siphoning II"))) == 1 and models.MARKED_ANY.search(
+        texts(group("Freezing Mark", "Mark for Death I"))[0])
+    assert texts(group("Freezing Mark"), group("Ice Nova", "Mark for Death I")) == []
+    assert texts(group("Freezing Mark", "Mark for Death I", enabled=False)) == []
+
+
+def test_the_readers_of_the_marked_share_read_the_play_that_is_counted():
+    stats = {**HITS, "FreezeBuildupAvg": 25.0}
+    between = _between(stats)
+
+    def share(*texts):
+        lines = models.mark_lines([{"text": t} for t in texts], [], probe=True)
+        _, notes = models.mark_model([ICE, COLD_MARK], stats, ICE, lines)
+        note = next((n for n in notes if n["label"].startswith("Lines while the boss is Marked")), None)
+        return note["value"] if note else 1.0
+    assert share() == pytest.approx(8 / between, abs=0.006)  # (cast once a Freeze)
+    assert share("Enemies near Enemies you Mark are Blinded") == 1.0  # (kept up)
+    assert models.mark_timed(13.0, 8.0, 0.5, [models.MARKED_PROBE]) == models.mark_timed(13.0, 8.0, 0.5, [])
+
+
+def test_every_hit_can_freeze_a_primed_boss_that_carries_freezing_mark():
+    stats = {"Speed": 2.0, "HitChance": 100}
+    assert models.freezing_mark_hits([ICE, COLD_MARK], [], stats)[0] == pytest.approx(2.0)
+    assert models.freezing_mark_hits([ICE, VOLT_MARK, COLD_MARK], [], stats) == (0.0, "")  # (the boss carries the first Mark)
+    assert models.freezing_mark_hits([ICE], [], stats) == (0.0, "")
+    off = models.Skill("Hand of Chayula", group=2)
+    assert models.freezing_mark_hits([ICE, COLD_MARK], [off], stats) == (0.0, "")
+    slow = models.Skill("Freezing Mark", group=2, cast_time=0.5, cooldown=0.5, triggered=True)
+    assert models.freezing_mark_hits([ICE, slow], [], stats, {"Freezing Mark": 1 / 16})[0] == pytest.approx(1.0)  # (8 of 16 s)
+
+
+def test_the_boss_freezes_sooner_with_freezing_mark_and_not_on_a_map(monkeypatch):
+    raw = {"activeSkills": {"skills": [{"name": "Ice Nova", "group": 1, "castTime": 0.8},
+                                       {"name": "Freezing Mark", "group": 2, "castTime": 0.5, "cooldown": 0.5}]},
+           "groups": {"groups": []}}
+    me = conditions.Conditions.__new__(conditions.Conditions)
+    me.build, me.main_skill = SimpleNamespace(call=lambda name, **kw: raw[name]), "Ice Nova"
+    me._chosen_use = lambda name: 0.0
+    stats = {**HITS, "FreezeBuildupAvg": 25.0}
+    got = me._primed_freeze(stats)
+    assert got[0] == got[2] == pytest.approx(1.0) and "Freezing Mark" in got[1]
+    slow, fast = _between(stats), _between({**stats, "_primed_freeze": got})
+    assert 0.65 * slow < fast < 0.85 * slow
+    monkeypatch.setattr(packs, "is_mapping_build", lambda build: True)
+    assert me._primed_freeze(stats) is None

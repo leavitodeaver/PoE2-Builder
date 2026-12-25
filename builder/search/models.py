@@ -5663,6 +5663,51 @@ def mark_use(mark: Skill, skills: list[Skill], disabled: list[Skill] | None = No
                    trigger)
 
 
+# (MISSING11 U168; the manager's find, POE2T38287; an UNDERCOUNT) A Freezing / Voltaic Mark you cast yourself gives its buff when
+# the boss is Frozen / Electrocuted WHILE it carries the Mark (ActiveSkills freezing_mark, 27643583: "When the Marked target is
+# Frozen, the Mark Activates, granting you a Buff ... and Consuming the Mark"), so a Mark on the boss in between gives only its
+# buildup (25-35% more, MARK_BUILDUP) and the build's lines against Marked enemies. It was charged a cast each time it ran out (8 s: 6.25%
+# of the main skill's time) however rare the Freeze. The play: watch the bar and cast it as the bar nears Primed (70%), at most
+# the Mark's duration before the Freeze: one cast a Freeze. The better of the two ways is counted (mark_timed): kept up, the
+# Freezes come a little sooner and the lines count all the time; cast for the Freeze, both count for its duration a Freeze.
+MARK_BUILDUP = 35.0  # freezing_mark_hit_damage_freeze_multiplier_+%_final / thaumaturgist_mark_..., gem level 20 (25 at level 1)
+
+
+# What else needs the boss Marked and has no number to weigh here ("Enemies near Enemies you Mark are Blinded", "Culling Strike
+# against Enemies you Mark", a Mark's own Mark of Siphoning / Mark for Death): with any of it the Mark is kept up, as before.
+# The readers of the Marked share (Conditions._marked_share, siphoning_model, companion_rune_inputs) hand mark_model the
+# same lines (mark_lines), so they read the same play; their own line (MARKED_PROBE) only makes it write the share.
+MARKED_ANY = re.compile(r"\byou mark(?:ed)?\b|\bmarked (?:enem|target)", re.I)
+MARK_NEEDERS = ("Mark of Siphoning", "Mark of Siphoning I", "Mark of Siphoning II",
+                "Mark for Death", "Mark for Death I", "Mark for Death II")
+MARKED_PROBE = {"text": "Enemies you Mark take 1% increased Damage", "probe": True}
+
+
+def mark_lines(lines: list[dict] | None, groups: list[dict] | None, probe: bool = False) -> list[dict]:
+    """The lines mark_model weighs: the build's, one for each MARK_NEEDERS support beside a Mark, and MARKED_PROBE if asked."""
+    beside = [g["name"] for group in groups or [] if group.get("enabled") is not False
+              and any(x.get("name") in (*MARKS, PREDATORS_MARK) for x in group.get("gems") or [])
+              for g in group.get("gems") or [] if g.get("enabled", True) and g.get("name") in MARK_NEEDERS]
+    return [*(lines or []), *({"text": f"{name}: for Enemies you Mark"} for name in beside), *([MARKED_PROBE] if probe else [])]
+
+
+def mark_timed(between: float, dur: float, took: float, lines: list[dict] | None = None) -> bool:
+    """(The note above) Is the Mark better cast once a Freeze (`between` seconds apart) than kept up (a cast of `took` s every
+    `dur` s)? The lines against Marked enemies are weighed at their whole number, the most they can be worth."""
+    from builder.search import missing4
+
+    if between <= dur or dur <= 0:
+        return False
+    lines = [entry for entry in lines or [] if not entry.get("probe")]
+    if any(MARKED_ANY.search(entry["text"]) and not any(p.search(entry["text"]) for p, _ in MARKED_LINES) for entry in lines):
+        return False
+    buff = missing4.MARK_BUFF_GAIN / (100 + missing4.MARK_BUFF_GAIN) * min(1.0, MARK_BUFF_DURATION / between)
+    against = sum(float(m.group(1)) for entry in lines for pattern, _ in MARKED_LINES
+                  if (m := pattern.search(entry["text"]))) / 100
+    kept = (1 - dur / between) * (buff * MARK_BUILDUP / (100 + MARK_BUILDUP) + against)
+    return took / dur - took / between > kept
+
+
 # Lines that apply only while the boss carries your Mark (PoB: ActorCondition Marked on the enemy, which CalcPerform sets
 # whenever a Mark is in a curse slot, so always). Each is scaled to the share of the fight the boss is marked
 # (mark_model): the damage-taken one adds into the enemy's DamageTaken INC, so scaling it is exactly its time-weighted
@@ -5880,6 +5925,15 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
             if use.on_demand:
                 period = max(period, dur)  # reapplied as it runs out (at its duration with the build's modifiers)
             rate = buildup_rate(stats, ailment)
+            m11_took = (use.pressed.cast_time if use.pressed else 0.0) or 0.5
+            m11_timed = (use.on_demand and use.pressed is not None and use.pressed is not main and inflicts and rate > 0
+                         and not (m6_field or {}).get("map") and mark_timed(1 / rate, period, m11_took, lines))
+            if m11_timed:  # (MISSING11 U168: mark_timed's note)
+                m11_kept, period = period, 1 / rate
+                how += f", as the {ailment} bar nears Primed (70%): once a {ailment}"
+                play = (f"Watch the boss's {ailment} bar and cast {mark.name} when it nears 70% full, about once every {period:.0f} s: "
+                        f"it only has to be on the boss when the {ailment} lands. That takes {m11_took / period:.1%} of your time; "
+                        f"kept up all fight it would take {m11_took / m11_kept:.1%}, for no more of the buff than a slightly faster bar.")
             share = min(1.0, MARK_BUFF_DURATION * rate) * marked if inflicts else 0.0
             if inflicts and rate:
                 held, consumed_by = min(uses / rate, dur), f"the boss's next {ailment} consumes it{eternal}"
@@ -5889,16 +5943,17 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                 (f"the boss {ailment.lower()}d once per {(1 / rate) if rate else math.inf:.1f} s while marked (PoB's buildup per hit x "
                  f"{hits_per_second(stats):.2f} hits/s, {bosses.of(stats).name}'s threshold, x6 for "
                  f"{AILMENT_REPEAT[ailment][1]:g} s after each), "
-                 f"{MARK_BUFF_DURATION:.0f} s buff; marked {marked:.0%} of the time ({how})") if inflicts else
+                 f"{MARK_BUFF_DURATION:.0f} s buff; marked {'at each ' + ailment if m11_timed else format(marked, '.0%') + ' of the time'} ({how})") if inflicts else
                 f"the main skill can't {ailment.lower()} the boss, so the Mark is never consumed and gives no buff"
             ) + "; PoB counts the buff always up; its buildup part counts while the boss carries the Mark"
             m4_got = missing4.buff_on_adds(
                 mark.name, ailment, number(stats.get(f"{ailment}BuildupAvg")), share, stats.get(missing4.MARK_ADDS_KEY),
                 missing4.mark_extra(lines), MARK_BUFF_DURATION, (use.pressed.cast_time if use.pressed else 0.0) or 0.5,
-                (mark.cooldown or 0.0) / (mark.cooldown_recovery or 1.0) if use.on_demand and use.pressed else math.inf)
+                (mark.cooldown or 0.0) / (mark.cooldown_recovery or 1.0) if use.on_demand and use.pressed else math.inf,
+                carried=min(1.0, held / period) if m11_timed else 1.0)
             share, adds_casts = m4_got["share"], m4_got["casts"]
             if m4_got["basis"]:
-                basis, play = f"{basis}; {m4_got['basis']}", m4_got["play"] or play
+                basis, play = f"{basis}; {m4_got['basis']}", " ".join(x for x in (play, m4_got["play"]) if x)
             if m4_got["map"]:  # (each pack is new: no boss to keep Marked)
                 period, adds_casts = 1 / adds_casts if adds_casts > 0 else math.inf, 0.0
                 held = min(held, period)
@@ -13366,6 +13421,9 @@ def bhatair_model(skills: list[Skill], stats: dict, main: Skill | None,
     supported, parts = (main_fill, [f"{main.name} (main) {main_fill:.3g} bars/s"]) if own else (0.0, [])
     from builder.search.conditions import PRIMED_FREEZE_SKILLS  # (GEM56: a supported Primed-Freeze skill's own Freezes)
     primed_mine = number(main_stats.get("Speed")) if own and main.name in PRIMED_FREEZE_SKILLS else 0.0
+    m11_primed = stats.get(BHATAIR_PRIMED) or stats.get("_primed_freeze") or ()
+    if own and len(m11_primed) > 2:  # (MISSING11 U168: Freezing Mark lets each of the main skill's hits Freeze the Primed boss)
+        primed_mine += number(m11_primed[2])
     for s in carriers:
         if own is not None and s is own:
             continue
@@ -14396,6 +14454,21 @@ def socketless_group(group: dict | None) -> bool:
 # share of Freezes marked = min(1, Mark uses a second x the 14 s x6 window, AILMENT_REPEAT's), LOW; no Mark use: 0.
 FREEZING_MARK = "Freezing Mark"
 FREEZING_MARK_PRIMED_STAT = "active_skill_show_freeze_range_from_freezing_mark"
+
+
+def freezing_mark_hits(skills: list[Skill], disabled: list[Skill], stats: dict,
+                       rates: dict[str, float] | None = None) -> tuple[float, str]:
+    """(MISSING11 U168; GEM71's hook, waiting since 6 Dec: an UNDERCOUNT) freezing_mark_primed for the build's first Mark (the
+    boss carries one: mark_model) when it is Freezing Mark: on the boss at every Freeze where you cast it when needed (mark_timed's
+    play, or kept up), else for its duration of each period of its timer or trigger. (0, "") without one, or where its Pounce
+    or Hand of Chayula can't be used."""
+    mark = next((s for s in skills if s.name in MARKS), None)
+    if mark is None or mark.name != FREEZING_MARK:
+        return 0.0, ""
+    use, dur = mark_use(mark, skills, disabled, rates), mark_duration(mark)
+    if use.period == math.inf:
+        return 0.0, ""
+    return freezing_mark_primed(hits_per_second(stats), 1 / (dur if use.on_demand else max(use.period, 1e-9)), dur)
 
 
 def freezing_mark_primed(hits: float, mark_rate: float, window: float = 14.0) -> tuple[float, str]:
@@ -34712,7 +34785,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
     longer = f" ({pin_duration_scale(stats)[1]})" if ailment == "Pin" and pin_duration_scale(stats)[1] else ""
     longer += immobilise_decay(stats, ailment)[1]  # (MECHD13: Poise decay, '' with hits within 8 s)
     if ailment == "Freeze" and (primed := stats.get("_primed_freeze")):
-        longer += (f" (your Primed-Freeze skills Freeze the boss once Primed at {PRIMED_FREEZE_UNIQUE:.0%} buildup: "
+        longer += (f" (the boss is Frozen once Primed at {PRIMED_FREEZE_UNIQUE:.0%} buildup by: "
                    f"{primed[1]}; "
                    "without it, one Freeze every full bar)")
     if ailment == "Electrocute" and (primer := electrocute_primed(stats)):

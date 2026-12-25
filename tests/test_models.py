@@ -1226,12 +1226,13 @@ def test_voltaic_and_freezing_marks_buff_after_the_bosss_ailment():
     every = 1 / models.buildup_rate(stats, "Electrocute")  # (about 47 s: 33 s to fill, x6 for the first 15 s)
     mods, notes = models.mark_model([spell, mark], stats, spell)
     # (MISSING4 U18: PoB scales the buff by BuffEffect; before, the cut went to CurseEffect, which never reached it. The Mark's
-    # debuff, more buildup, stays whole: the boss carries the Mark all 8 s of every 8)
+    # debuff, more buildup, went at the boss's Marked time, 8 s of every 8. MISSING11 U168: the Mark is cast once an Electrocute
+    # now, so the boss carries it 8 s of each `every`, and one cast of 0.5 s an Electrocute is what it takes of your time)
     buff = lambda got: {m["name"]: (m["type"], m["value"], m["skill"]) for m in got if m["kind"] == "Raw"}
     by_line = {m["line"]: m["scale"] for m in mods if "line" in m}
     assert buff(mods) == {"BuffEffect": ("MORE", pytest.approx(100 * (10 / every - 1), rel=1e-3), "Voltaic Mark")}
-    assert "1% more Effect of your Curses" not in by_line
-    assert by_line["1% more Attack and Cast Speed"] == pytest.approx(-100 * 0.5 / 8, rel=1e-3)  # recast every 8 s
+    assert by_line["1% more Effect of your Curses"] == pytest.approx(100 * (8 / every - 1), rel=1e-3)
+    assert by_line["1% more Attack and Cast Speed"] == pytest.approx(-100 * 0.5 / every, rel=1e-3)  # (0.5 / 8 before)
     mods, notes = models.mark_model([spell, mark], dict(stats, ElectrocuteBuildupAvg=0), spell)
     assert buff(mods)["BuffEffect"][1] == pytest.approx(-100)
     assert notes[0]["value"] == 0

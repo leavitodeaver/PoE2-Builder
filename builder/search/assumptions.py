@@ -2522,7 +2522,6 @@ NOT_PRESSED_TYPES = {"Persistent", "Triggered", "Meta"}
 # 1.0 data names it (a bare-name lookup: the old name alone missed it over 1.0 data, an UNDERCOUNT)
 SIPHONING = {"Mark of Siphoning": ("Mana",), "Mark of Siphoning I": ("Mana",), "Mark of Siphoning II": ("Mana", "Life")}
 SIPHONING_PERCENT = 8.0
-SIPHON_PROBE_LINE = "Enemies you Mark take 1% increased Damage"  # (a MARKED_LINES text: mark_model notes its share)
 
 
 def siphoning_model(found: list, stats: dict, main, groups: list[dict], mark_args: tuple) -> tuple[list[dict], list[dict]]:
@@ -2530,7 +2529,8 @@ def siphoning_model(found: list, stats: dict, main, groups: list[dict], mark_arg
     the build's wolf field (with_wolves: MECHR61 read it here from a `build` this function doesn't have, a NameError on
     every build with the support in a Mark's group; MECHR63); `groups`: the
     bridge's groups (the support sits in the Mark's group); `mark_args`: (metres, disabled, rates) as mark_model is
-    called with. The Mark on the boss is mark_model's first (one Mark on an enemy at a time)."""
+    called with, and the build's lines (MISSING11 U168: models.mark_lines). The Mark on the boss is mark_model's first (one
+    Mark on an enemy at a time)."""
     marks = [s for s in found if s.name in (*models.MARKS, models.PREDATORS_MARK) and s is not main]
     if not marks:
         return [], []
@@ -2540,8 +2540,9 @@ def siphoning_model(found: list, stats: dict, main, groups: list[dict], mark_arg
              for p in SIPHONING.get(g.get("name"), ())}
     if not pools:
         return [], []
-    metres, disabled, rates = mark_args
-    _, probe = models.mark_model(found, stats, main, [{"text": SIPHON_PROBE_LINE}], metres, disabled, rates=rates)
+    metres, disabled, rates, *lines = mark_args
+    _, probe = models.mark_model(found, stats, main, models.mark_lines(lines[0] if lines else None, groups, probe=True),
+                                 metres, disabled, rates=rates)
     share = next((float(n["value"]) for n in probe if n.get("label", "").startswith("Lines while the boss is Marked")),
                  1.0)
     how = next((n["basis"].split(": marked")[0] for n in probe
@@ -12505,8 +12506,8 @@ class Assumptions:
             mark_stats = {**mark_stats, missing4.MARK_ADDS_KEY: missing6.mark_field(
                 build, mark_stats, boss, m6_bosses.hit_radius({"_boss": boss})[0], forbidden)}
         mark_mods, mark_notes = models.mark_model(
-            found, mark_stats, main, source_lines, metres, [models.Skill.of(s) for s in skills if s["disabled"]],
-            rates=build.trigger_rates)
+            found, mark_stats, main, models.mark_lines(source_lines, build.groups()), metres,
+            [models.Skill.of(s) for s in skills if s["disabled"]], rates=build.trigger_rates)
         hand_mods, hand_notes = hand_mods + mark_mods, hand_notes + mark_notes
         for mark_note in mark_notes:  # (MECHR59: the skill that casts the Mark: Pounce, Hand of Chayula, the Mark itself)
             for mark_press, mark_rate in (mark_note.get(models.MARK_PRESSES_KEY) or {}).items():
@@ -12591,7 +12592,7 @@ class Assumptions:
             # (MECH-C, MECHC28: Mark of Siphoning's leech at the boss's Marked share)
             siphon_mods, siphon_notes = siphoning_model(
                 found, with_wolves(build, stats), main, build.groups(),
-                (metres, [models.Skill.of(s) for s in skills if s["disabled"]], build.trigger_rates))
+                (metres, [models.Skill.of(s) for s in skills if s["disabled"]], build.trigger_rates, source_lines))
             hand_mods, hand_notes = hand_mods + siphon_mods, hand_notes + siphon_notes
         build.objective.entry_scales = {k: v for n in mark_notes for k, v in (n.get("full_dps") or {}).items()}
         for fit_name, fit in sorted((getattr(build, "press_mana_fit", None) or {}).items()):  # (ROLES2: PRESS_MANA_FIT)
@@ -19395,7 +19396,7 @@ class Assumptions:
                 metres = number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(set())
             _, probe = models.mark_model(found, with_wolves(build, models.at_paid(build, build.call(  # (R10 MODEL18)
                                              "stats", fields=models.MODEL_FIELDS))), head,
-                                         [{"text": SIPHON_PROBE_LINE}], metres, off,
+                                         models.mark_lines([{"text": t} for t in texts], build.groups(), probe=True), metres, off,
                                          rates=getattr(build, "trigger_rates", None))
             note = next((n for n in probe if str(n.get("label", "")).startswith("Lines while the boss is Marked")), None)
             # (mark_model writes the note only below 100%: no note is a Mark held all fight, as conditions._marked_share reads it)

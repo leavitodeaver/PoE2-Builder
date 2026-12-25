@@ -18,3 +18,35 @@
   sources: ["engine/bridge.lua (installCasterHands, weaponSets, weaponMisfits)", "KeywordPopups Unarmed, CasterWeapon, MartialWeapon, game 27643583", "poe2db keyword Unarmed (ledger/mechanics/keywords_poe2db.json) says the same", "poe2db Void Illusion: Requires: Any Martial Weapon, Unarmed", "probes POE2T38650 (after) and POE2T38651 (before)"]
   test_in_game: "With a wand in hand and nothing on the other weapon set, use Void Illusion: does your character swap to the empty set?"
   status: proposed
+- id: model-missing11-mark-cast-for-the-freeze
+  title: "Freezing / Voltaic Mark: cast as the boss's bar fills, once a Freeze / Electrocute, not each time it runs out"
+  kind: model
+  model: mark_timed
+  match: '^$'
+  stats: []
+  skill: [Freezing Mark, Voltaic Mark]
+  confidence: MEDIUM
+  notes: >-
+    MISSING11 (U168; an UNDERCOUNT of up to 6% of the main skill's time). The Mark gives its buff when the boss is Frozen (Electrocuted) while
+    it carries the Mark, so in between it gives only its own 25 to 35% more buildup and the build's lines against Marked enemies. It was
+    charged a cast each 8 s however rare the Freeze. Now the better of two plays is counted: kept up all fight, or cast as the bar nears
+    Primed (70%), once a Freeze, and then its buildup and the lines against Marked enemies count for its duration of each Freeze only. The
+    play guide says which. A Mark a timer or a trigger applies is as before, and so is one on a map.
+  sources: ["builder/search/models.py (mark_timed, mark_model)", "ActiveSkills freezing_mark, voltaic_mark, game 27643583", "GrantedEffectStatSetsPerLevel FreezingMarkPlayer, VoltaicMarkPlayer"]
+  test_in_game: "Cast Freezing Mark on a boss when its Freeze bar is about two thirds full: does the Freeze still give you the Cold buff?"
+  status: proposed
+- id: model-missing11-freezing-mark-primed
+  title: "Freezing Mark: the Marked boss is Frozen by any Hit once Primed (70% of the bar)"
+  kind: model
+  model: freezing_mark_hits
+  match: '^$'
+  stats: []
+  skill: [Freezing Mark]
+  confidence: MEDIUM
+  notes: >-
+    MISSING11 (GEM71's model, not plugged in until now; an UNDERCOUNT). "Marked enemy becomes Frozen when Hit while Primed for Freeze" (the
+    gem's own line on poe2db; the game's stat active_skill_show_freeze_range_from_freezing_mark). A Unique boss is Primed at 70% of its
+    bar, so each of your Hits Freezes it from there while it carries the Mark. Voltaic Mark was read this way already (MECH100); both are
+    now left out on maps, where only one monster of a pack carries the Mark (an UNDERCOUNT there).
+  sources: ["builder/search/models.py (freezing_mark_hits, freezing_mark_primed)", "builder/search/conditions.py (_primed_freeze)", "KeywordPopups PrimedFreeze, game 27643583", "poe2db Freezing Mark"]
+  status: proposed

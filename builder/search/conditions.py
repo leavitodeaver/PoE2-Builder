@@ -13639,9 +13639,8 @@ def opening_blow_share(shield: float, ratio: float, top: float = OPENING_BLOW_UN
 # checked). The model read Arctic Howl alone: Wave of Frost's and Shattering Concoction's were an UNDERCOUNT.
 # CORRECTION (MECH141, GEM71's 01659427): this list is NOT every Primed-Freeze source. The search was by has_freeze_cull
 # alone; Freezing Mark's live text "Marked enemy becomes Frozen when Hit while Primed for Freeze" (poe2db today) comes
-# from a display-stat form that search missed. Its reader is GEM71's models.freezing_mark_primed (HOOKS.md: one line in
-# _primed_freeze after this list's loop, applied once 01659427 is on this base); until then Freezing Mark's Primed
-# Freezes are an UNDERCOUNT.
+# from a display-stat form that search missed. Its reader is GEM71's models.freezing_mark_primed (MISSING11 U168: called by
+# _primed_freeze after this list's loop).
 PRIMED_FREEZE_SKILLS = ("Arctic Howl", "Wave of Frost", "Shattering Concoction")
 FULL_LIFE_FIELDS = ["AverageHit", "MainHandAverageHit", "ChaosHitAverage", "MainHandChaosHitAverage",
                     "BleedChanceOnHit", "PoisonChanceOnHit", "Speed", "HitChance"]
@@ -19604,8 +19603,8 @@ class Conditions:
                      and number((r.get("levelStats") or {}).get(INCINERATE_SUSTAIN_STAT)) > 0), INCINERATE_SUSTAIN_PCT)
 
     def _marked_share(self) -> tuple[float, str]:
-        """(share of the fight the boss carries your Mark, how) for MARK_BLIND: mark_model's Marked share, read with a
-        MARKED_LINES probe line as assumptions.siphoning_model reads it (0 with no Mark)."""
+        """(share of the fight the boss carries your Mark, how) for MARK_BLIND: mark_model's Marked share, read with the build's
+        lines and a MARKED_LINES probe line (models.mark_lines) as assumptions.siphoning_model reads it (0 with no Mark)."""
         raw = self.build.call("activeSkills")["skills"]
         found = [models.Skill.of(s) for s in raw if not s.get("disabled")]
         group = self.build.main_group()
@@ -19620,7 +19619,7 @@ class Conditions:
 
         _, notes = models.mark_model(found, with_wolves(self.build, models.at_paid(self.build, self.build.call(
                                          "stats", fields=models.MODEL_FIELDS))), main,  # (at_paid: R10 MODEL18)
-                                     [{"text": "Enemies you Mark take 1% increased Damage"}], metres,
+                                     models.mark_lines(self.build.call("sourceLines")["lines"], self.build.groups(), probe=True), metres,
                                      [models.Skill.of(s) for s in raw if s.get("disabled")],
                                      rates=getattr(self.build, "trigger_rates", None))
         note = next((n for n in notes if str(n.get("label", "")).startswith("Lines while the boss is Marked")), None)
@@ -19901,9 +19900,12 @@ class Conditions:
         return up, "; ".join(parts) or "nothing Overgrows its plants"
 
     def _primed_freeze(self, stats: dict) -> tuple[float, str] | None:
-        """(the uses a second of the build's skills that Freeze a Primed boss, how) for models.primed_refill: each of
-        PRIMED_FREEZE_SKILLS in the build, the main skill at its Speed, another at its group's rate (else the search's
-        chosen rate, else 0), summed (uses taken as spread evenly, MEDIUM); None at 0."""
+        """(the uses a second of the build's skills that Freeze a Primed boss, how, those that are the main skill's hits on a
+        boss carrying Freezing Mark) for models.primed_refill: each of PRIMED_FREEZE_SKILLS in the build, the main skill at its
+        Speed, another at its group's rate (else the search's chosen rate, else 0), summed (uses taken as spread evenly,
+        MEDIUM); None at 0. (MISSING11 U168: GEM71's freezing_mark_primed plugged in; not on a map, where one monster of a
+        pack carries the Mark: its Freeze at 70% isn't counted there, an UNDERCOUNT)"""
+        from builder.search import packs
         stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
         groups = None
         rates, said = 0.0, []
@@ -19919,9 +19921,17 @@ class Conditions:
             if rate > 0:
                 rates += rate
                 said.append(f"{name} {rate:.3f} uses/s")
-        if rates <= 0:
+        marked, mark_how = 0.0, ""
+        if not packs.is_mapping_build(self.build):
+            raw = self.build.call("activeSkills")["skills"]
+            if any(s.get("name") == models.FREEZING_MARK for s in raw):
+                marked, mark_how = models.freezing_mark_hits(
+                    [models.Skill.of(s) for s in raw if not s.get("disabled")], [models.Skill.of(s) for s in raw if s.get("disabled")],
+                    stats, getattr(self.build, "trigger_rates", None))
+        if rates + marked <= 0:
             return None
-        return rates, f"{' + '.join(said)}, each taken to reach the boss (MEDIUM)"
+        how = f"{' + '.join(said)}, each taken to reach the boss (MEDIUM)" if said else ""
+        return rates + marked, "; ".join(x for x in (how, mark_how if marked > 0 else "") if x), marked
 
     def _primed_stun(self, stats: dict, every_hit: bool = False) -> tuple[float, str] | None:
         """(MECH114; AUDIT40 A40-1) (the uses a second of the build's OTHER skills whose hits are Crushing Blows, how), for
@@ -21149,7 +21159,7 @@ class Conditions:
         stats["_sg_death_storm"] = self.death_storm() if DEATH_STORM_SUMMON in names else None
         if any(BREAK_OVERGROWN.match(t.strip()) for t in texts):  # (MECH82: GEM16's overgrown_share, break_amount_scale)
             stats["_overgrown"] = self._overgrown(texts)
-        if any(n in names or n == self.main_skill for n in PRIMED_FREEZE_SKILLS):  # (MECH82 / MECH97: Primed Freeze)
+        if any(n in names or n == self.main_skill for n in (*PRIMED_FREEZE_SKILLS, models.FREEZING_MARK)):  # (MECH82 / MECH97)
             stats["_primed_freeze"] = self._primed_freeze(stats)
         self.build.primed_freeze = stats.get("_primed_freeze")
         # (MECH76: MECHB30's Shattering Roar, routed) the Skeletal Brutes' Intimidate, one more Intimidated source
@@ -21860,6 +21870,11 @@ class Conditions:
         main_group = self.build.main_group()  # (MECH100: Neural Overload / Voltaic Mark Electrocute the Primed boss)
         stats["_electrocute_primed"] = models.electrocute_primer(
             self.build.groups(), main_group["index"] if main_group else None, self.main_skill)
+        if stats["_electrocute_primed"] == models.VOLTAIC_MARK:
+            from builder.search import packs as m11_packs
+
+            if m11_packs.is_mapping_build(self.build):  # (MISSING11 U168, an OVERCOUNT: one monster of a pack carries the Mark)
+                stats["_electrocute_primed"] = ""
         self.build.electrocute_primed = stats["_electrocute_primed"]
         stats["_posture_dazes"] = list(getattr(self.build, "posture_dazes", None) or [])  # (GEMR2: last pass's, below)
         from builder.search import r10_gemr1 as gemr5_dc  # (R10 GEMR5: Dazing Cry's Warcries Daze on use)

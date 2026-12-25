@@ -671,7 +671,7 @@ def test_the_mark_round_adds_a_mark_only_when_it_pays_and_fits_the_button_cap(en
     uptime = [n for n in search.assumptions.active if n["label"] == "Freezing Mark: buff uptime"]
     print("PROBE mark round", before, search.build.score, marks, search.gems.buttons(), [(n["value"], n["basis"][:200]) for n in uptime])
     assert added and marks == {"Freezing Mark"} and search.build.score > before
-    # (one button more: the Mark's or its carrier's. MISSING_LIST U167, open: Hand of Chayula is offered with any weapon)
+    # (one button more: the Mark's own; MISSING11 U167: Pounce and Hand of Chayula aren't offered without their weapon)
     assert uptime and uptime[0]["value"] > 0.5 and len(search.gems.buttons()) == 2
     search, before, added, marks = round_on("Ice Nova", "Stormweaver", None)
     assert not added and not marks and search.build.score == pytest.approx(before)
