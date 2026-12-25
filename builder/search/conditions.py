@@ -22145,6 +22145,11 @@ class Conditions:
                    else 1.0 if var in found and found[var][0] not in (False, 0, 0.0) else 0.0)
             for name, var in (("Cursed", "conditionEnemyCursed"), ("Pinned", "conditionEnemyPinned"),
                               ("HeavyStunned", "conditionEnemyHeavyStunned"))}  # (MECH124: Rupture, A45-20)
+        self.build.slow_shares = {  # (A67-615: the boxes that Slow the boss, for missing10.one_slow; read as above)
+            name: (min(max(number(uptimes[var]), 0.0), 1.0) if var in uptimes
+                   else 1.0 if var in found and found[var][0] not in (False, 0, 0.0) else 0.0)
+            for name, var in (("Chilled", "conditionEnemyChilled"), ("Maimed", "conditionEnemyMaimed"),
+                              ("Hindered", "conditionEnemyHindered"))}
         # (MECH91: Saitha's "Bleeding you inflict on Shocked enemies is Aggravated": the Shocked share as above)
         # (RAMP1, A45-31: the readers of these shares see the boss's ailments over the real fight, as the boxes do: each
         # share x its box's fight mean / steady share, fight_ramp.ramp_boxes' steady_uptimes)

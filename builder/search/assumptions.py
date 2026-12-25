@@ -14677,12 +14677,18 @@ class Assumptions:
                                                     forbidden)
             hand_mods, hand_notes = hand_mods + ih_mods, hand_notes + ih_notes
             hit_cut(build, ih_mods, main.name)
+            ih_mods, ih_notes = missing10.copies_dots(self, build, main, found, missing6.IDLE_HANDS, ih_spells, ih_level, ih_recovery,
+                                                      forbidden)  # (MISSING10 U164: their Contagion, Essence Drain ...)
+            hand_mods, hand_notes = hand_mods + ih_mods, hand_notes + ih_notes
         if main is not None and any(s.name == models.ALIGN_FATE for s in found):
             valid, align_level, al_hits, al_recovery = missing6.copies_cast(self, build, main, found, models.ALIGN_FATE)
             al_mods, al_notes = models.align_fate_model(main, valid, align_level, number(stats.get("Speed")), forbidden,
                                                         al_recovery, al_hits)
             hand_mods, hand_notes = hand_mods + al_mods, hand_notes + al_notes
             hit_cut(build, al_mods, main.name)  # (MECHB57: the main Spell's free visage casts, models.USES_RAISE)
+            m10_dots, m10_dot_notes = missing10.copies_dots(self, build, main, found, models.ALIGN_FATE, valid, align_level, al_recovery,
+                                                            forbidden)  # (MISSING10 U164)
+            hand_mods, hand_notes = hand_mods + m10_dots, hand_notes + m10_dot_notes
             # (GEM36: the Empowered casts carry the strongest Ignite / Bleed; the share from the mod. MECHB57: only when
             # the first mod is the main Spell's Empower, a "DPS" MORE: an Attack main skill gets only the Spells'
             # added sources)
@@ -18948,6 +18954,10 @@ class Assumptions:
         notes += fight_ramp.warcry_fight_scale(build)  # (RAMP3, family 11: A45-40's warcries ready at the start)
         notes += fight_ramp.gap_plan_note(build)  # (RAMP7: the arrival gap's one budget, each play's share)
         vessel_groups = models.spirit_vessel_groups(skills)  # (its companion's damage is in Full DPS only)
+        if missing10.SLOWED_ENTRY not in forbidden and any(models.POISON_VS_SLOWED.match(e["text"].strip()) for e in source_lines):
+            m10_lines = [e["text"] for e in source_lines]  # (A67-615: one share for every Slow on the boss; after every model's)
+            mods, m10_slowed = missing10.one_slow(mods, m10_lines, missing10.slow_shares(build, m10_lines))
+            notes += m10_slowed
         return mods, notes, {**{g: None for g in energy_groups | mirage_groups | vessel_groups | toad_groups | doom_groups
                                                     | gemr1_be_groups  # (R10 GEMR1: Blade Eruption's Blade)
                                                     | annihilation_groups | tawhoa_groups | chayula_groups

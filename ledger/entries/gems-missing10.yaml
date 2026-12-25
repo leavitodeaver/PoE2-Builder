@@ -299,3 +299,36 @@
   sources: ["builder/search/missing10.py (passed_decay)", "tree node decay1 (Necrolyte), the 1.0 tree"]
   test_in_game: "With Herald of Chayula and Necrolyte, kill one of two Decayed enemies with an Attack: does the other's Decay go up?"
   status: proposed
+- id: model-missing10-slowed-poisons
+  title: "Poison duration against Slowed Enemies: one share of the fight for all the Slows on the boss"
+  kind: model
+  model: one_slow
+  match: '^$'
+  stats: ["poison_duration_+%_against_slowed_enemies"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING10 (AUDIT112's A67-615, an UNDERCOUNT; beside it a small OVERCOUNT). Path of Building's Slowed is on or off, so each timed Slow took
+    the line back to its own share: two took it back twice, and one beside a lasting Slow took it down to its own. Now the line holds while any
+    Slow does: 1 - the product of the shares each is off. Counted: the tool's own Slows, the Chilled, Maimed and Hindered boxes at their
+    shares, Temporal Chains while the boss is Cursed, Slows by your Presence. A Chill, Maim or Hinder that is on him part of the fight, with
+    nothing else, gave the whole line; now its share.
+  sources: ["builder/search/missing10.py (one_slow, slow_shares)", "PoB CalcPerform.lua, Condition:Slowed", "KeywordPopups Slow, 27643583"]
+  status: proposed
+- id: model-missing10-copies-dots
+  title: "The damage over time of the Spells that Idle Hands' Puppets and Align Fate's visages cast (Contagion, Essence Drain)"
+  kind: model
+  model: copies_dots
+  match: '^$'
+  stats: ["base_chaos_damage_to_deal_per_minute"]
+  skill: [Idle Hands, Align Fate]
+  confidence: LOW
+  notes: >-
+    MISSING10 (MISSING_LIST U164, THE USER's question of 25 Dec; an UNDERCOUNT). Each free cast's hit was counted, its damage over time not:
+    Contagion gave 0 and Essence Drain only its small hit. Now the debuff's damage a second x the share of the fight one of theirs is on the
+    boss (a Spell at random each interval; a new one refreshes the last; a ground x the boss's stay in it). 0 for the main skill's own and
+    for a Spell whose group is in a scored Full DPS (counted at all times there). Their Decay is a row, not scored: nothing read says
+    Dreamer's Wrath or Soul Extraction can use a clone's (UNVERIFIED). On packs: the same, no spreading.
+  sources: ["builder/search/missing10.py (copies_dots, copies_up)", "ContagionPlayer, EssenceDrainDotPlayer, IdleHandsPlayer, 27643583",
+            "KeywordPopups Remote and Decay, 27643583"]
+  test_in_game: "With Idle Hands, Herald of Chayula and a socketed Essence Drain you never cast: does Dreamer's Wrath explode on a target only a Puppet hit?"
+  status: proposed

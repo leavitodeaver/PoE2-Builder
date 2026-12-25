@@ -605,6 +605,155 @@ def shared_fate(build: Any, main: Any, forbidden=frozenset()) -> list[dict]:
              "play": f"Cry it as you reach a pack, then deal Chaos damage: +{added:,.0f} DPS' worth of clearing, without it 0"}]
 
 
+# --- A67-615: Poisons against a Slowed boss, with more than one Slow on him ------------------------------------------------------------------
+#
+# "% increased Duration of Poisons you inflict against Slowed Enemies" (models.POISON_VS_SLOWED): Path of Building's Slowed is on or
+# off, so each timed Slow the tool enters takes the line back to its OWN share of the fight (models.slowed_take_back, the Bitter Dead
+# rune, Herald of Plague's Hinder, Reprieve). Two of them took it back twice (Reprieve 10% and a rune 50%: below 0), and one beside a
+# Slow that stays took it down to its own share (AUDIT112's A67-615: too low). The boss is Slowed while ANY of them holds, so the
+# line gets one share, 1 - (1 - a) x (1 - b) ..., each on its own clock. The Slows Path of Building enters itself count at their
+# shares too: the Chilled, Maimed and Hindered boxes (conditions publishes them as Build.slow_shares), Temporal Chains while he is
+# Cursed, and Slows with no take-back (all fight, a tamed beast's Hinder aura its share alive). The Hindered box already holds the
+# Herald's share. A build with one of those boxes alone and part of the fight had the whole line (too HIGH): its share now.
+SLOWED_ENTRY = "model-missing10-slowed-poisons"
+SLOWED_BY = {"TornadoSlow": "the Tornado", "MoveSlow": "your main skill's ground", "SporeSlow": "the Cultist Archer's pods",
+             "BitterRune": "Bitter Dead's runes", "HeraldHinder": "Herald of Plague's Hinder", "model-missing9-reprieve": "Reprieve"}
+IN_PRESENCE_SLOWED = re.compile(r"^Enemies in your Presence are Slowed by \d+(?:\.\d+)?%$", re.I)
+
+
+def slow_shares(build: Any, texts: list[str]) -> dict[str, float]:
+    """The share of the fight each Slow Path of Building enters itself is on the boss."""
+    from builder.search import conditions, models
+
+    shares = {name: up for name, up in (getattr(build, "slow_shares", None) or {}).items() if up > 0}
+    if any(g.get("name") == "Temporal Chains" and g.get("enabled", True) for grp in build.groups() or [] if grp.get("enabled") is not False
+           for g in grp.get("gems") or []):
+        shares["Temporal Chains"] = models.number((getattr(build, "enemy_shares", None) or {}).get("Cursed", 1.0))
+    if any(IN_PRESENCE_SLOWED.match(str(t).strip()) for t in texts) and conditions.boss_in_presence(build, None).get("_boss_in_presence"):
+        shares["your Presence"] = 1.0
+    return {name: min(max(up, 0.0), 1.0) for name, up in shares.items() if up > 0}
+
+
+def one_slow(mods: list[dict], texts: list[str], own: dict[str, float]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): one share for the line above in place of each Slow's own; as they were with one Slow (or no line)."""
+    from builder.search import models
+
+    line = sum(float(m.group(1)) for t in texts if (m := models.POISON_VS_SLOWED.match(str(t).strip())))
+    if line <= 0:
+        return mods, []
+    shares, backs = dict(own), {}
+    for m in mods:
+        if m.get("name") == "EnemyPoisonDuration" and m.get("tag") in SLOWED_BY:
+            backs[m["tag"]] = models.number(m.get("value"))
+    for m in mods:
+        if not m.get("enemy") or m.get("name") not in ("ActionSpeed", "MovementSpeed") or models.number(m.get("value")) >= 0:
+            continue
+        tag = m.get("tag")
+        if tag == "HeraldHinder" and "Hindered" in own:  # (the box holds it)
+            continue
+        if tag == models.BEAST_TAG:  # (entered x its share alive)
+            up = -models.number(m["value"]) / (models.BEAST_HINDER[0] * models.TORNADO_SLOW_UNIQUE)
+        else:
+            up = 1.0 + backs.get(tag, 0.0) / line
+        name = SLOWED_BY.get(tag, "a tamed beast" if tag == models.BEAST_TAG else str(tag or "a Slow"))
+        shares[name] = max(shares.get(name, 0.0), min(max(up, 0.0), 1.0))
+    if not shares or (len(shares) == 1 and not own):
+        return mods, []
+    off = math.prod(1.0 - up for up in shares.values())
+    kept = [m for m in mods if not (m.get("name") == "EnemyPoisonDuration" and m.get("tag") in SLOWED_BY)]
+    if off > 0:
+        kept.append(models.raw_mod("EnemyPoisonDuration", "INC", -line * off, tag=SLOWED_ENTRY))
+    return kept, [{
+        "label": "Poisons last longer on a Slowed boss*", "value": f"+{line * (1 - off):.1f}% Poison duration", "confidence": "MEDIUM-LOW",
+        "entry": SLOWED_ENTRY,
+        "basis": f"your +{line:g}% against Slowed Enemies x the {1 - off:.0%} of the fight at least one Slow is on him: "
+                 + ", ".join(f"{name} {up:.0%}" for name, up in sorted(shares.items(), key=lambda x: -x[1]))
+                 + ". Each on its own clock; this replaces the share given in each Slow's own row",
+        "play": "Spread your Slows out: one that lands while another holds adds nothing here"}]
+
+
+# --- U164: what a Puppet's or a visage's cast leaves on the boss ----------------------------------------------------------------------------
+#
+# Idle Hands' Puppets (missing6.idle_hands) and Align Fate's visages (models.align_fate_model) cast your damaging Spells for free; the
+# tool counted each cast's HIT. A Spell's damage over time was left out: Contagion has no hit at all (read "its hit not read, 0") and
+# Essence Drain's debuff is most of it (gem level 20: a 138-257 hit, then 454.8 a second for 4 s; EssenceDrainPlayer /
+# EssenceDrainDotPlayer, 27643583). Now: the debuff's damage a second x the share of the fight one from them is on the boss. One is
+# cast each interval, a Spell at random (their models' reading, LOW), a new one only refreshes the last (no stacking read: the lower
+# reading). A ground (Flame Wall, Profane Ritual) also needs the boss to stay in it (bosses.stay_share). With damage over the whole
+# build scored (Full DPS) and the Spell's group in it, its debuff is already counted at all times: 0. The main skill's own: 0 (your
+# casts keep it up).
+#
+# Their DECAY (Contagion 47, Essence Drain 227 a second at 20) is a row, not scored: the game calls what a Clone performs a skill
+# "performed for you" (KeywordPopups Remote) and names no owner in Decay's text, but nothing read says that Dreamer's Wrath or Soul
+# Extraction takes a Puppet's (UNVERIFIED); and soul.decay_sources already has your own casts keep a socketed one up.
+COPIES_DOT_ENTRY = "model-missing10-copies-dots"
+CARRIED_DOTS = ("Contagion", "Essence Drain", "Soulrend")  # (on the enemy, not on the ground)
+
+
+def copies_up(spells: int, interval: float, seconds: float) -> float:
+    """The share of the fight one Spell's `seconds`-long effect is on, when each `interval` one of `spells` Spells is cast at random."""
+    if spells <= 0 or interval <= 0 or seconds <= 0:
+        return 0.0
+    whole, part = divmod(seconds / interval, 1.0)
+    return 1.0 - (1.0 - 1.0 / spells) ** whole * (1.0 - part / spells)
+
+
+def copies_dots(search: Any, build: Any, main: Any, found: list, owner: str, valid: list[str], level: dict, recovery: float,
+                forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the damage over time `owner`'s copies of you leave on the boss (the note above); `valid`, `level` and `recovery`
+    from missing6.copies_cast."""
+    from builder import rules10
+    from builder.preview import soul
+    from builder.search import bosses, fight_ramp, live_stats, missing6, models
+    from builder.search.context import skill_types_of
+
+    if not rules10.on() or COPIES_DOT_ENTRY in forbidden or main is None or not valid:
+        return [], []
+    if owner == missing6.IDLE_HANDS:  # (its own numbers where the skill's stats aren't read, as idle_hands)
+        level = {models.ALIGN_INTERVAL_STAT: live_stats.value(missing6.IDLE_SET, models.ALIGN_INTERVAL_STAT, missing6.IDLE_INTERVAL, 20),
+                 models.ALIGN_PER_SPELL_STAT: live_stats.value(missing6.IDLE_SET, models.ALIGN_PER_SPELL_STAT, missing6.IDLE_PER_SPELL),
+                 **{k: v for k, v in level.items() if models.number(v)}}
+    interval = models.align_fate_rate(level, len(valid), recovery)[1]
+    groups = {g["index"]: g for g in build.groups() or []}
+    full = bool(getattr(getattr(build, "objective", None), "full", False))
+    mods, parts, decays, added, seen = [], [], [], 0.0, {main.name}
+    for spell in found:
+        if spell.name not in valid or spell.name in seen or "DamageOverTime" not in skill_types_of(build.ctx, spell.name):
+            continue
+        seen.add(spell.name)
+        spot = (search.skill_spot(spell.group, spell.name) or (None, 1))[1]
+        sets = build.call("setRates", index=spell.group, active=spot)["sets"]
+        used = {spell.stat_set, "Damage over Time", *fight_ramp.BANK_USE_SETS.get(spell.name, ())}
+        row = max([x for x in sets if x.get("label") in used] or sets[:1], key=lambda x: models.number(x.get("TotalDot")), default={})
+        dot, seconds = models.number(row.get("TotalDot")), models.number(row.get("Duration"))
+        up, stays = copies_up(len(valid), interval, seconds), ""
+        if spell.name not in CARRIED_DOTS and up > 0:
+            share = bosses.stay_share(build.call("stats", fields=list(models.MODEL_FIELDS)),
+                                      models.number(row.get("AreaOfEffectRadius")) / 10, seconds)[0]
+            up, stays = up * share, f", the boss in it {share:.0%} of that"
+        group = groups.get(spell.group) or {}
+        if up <= 0 or dot <= 0:
+            parts.append(f"{spell.name}: no damage over time read, 0")
+            continue
+        if (decay := models.decay_per_second_10(spell.name, soul._gem_level(group, spell.name, build=build))) > 0:
+            decays.append(f"{spell.name} {decay * soul.decay_support_more(group):,.0f} Decay a second")
+        if full and group.get("fullDPS"):
+            parts.append(f"{spell.name}: its debuff is in your Full DPS at all times already, 0")
+            continue
+        added += dot * up
+        mods.append(models.added_input(f"CopiesDot{re.sub(r'[^A-Za-z]', '', owner + spell.name)}", dot * up))
+        parts.append(f"{spell.name}: {dot:,.0f} a second, {seconds:g} s a cast, on him {up:.0%} of the fight{stays} = {dot * up:,.0f} DPS")
+    if not parts:
+        return [], []
+    who = "Puppets" if owner == missing6.IDLE_HANDS else "visages"
+    return mods, [{
+        "label": f"{owner}: your {who}' damage over time*", "value": f"{added:,.0f} DPS", "confidence": "LOW", "entry": COPIES_DOT_ENTRY,
+        "basis": (f"one of your {len(valid)} Spells they may cast, at random, every {interval:.1f} s. " + "; ".join(parts)
+                  + (f". While it's on him it also puts on him: {', '.join(decays)}. Not counted: nothing read says your own skills can use "
+                     "a clone's Decay (the lower reading), and your own casts are taken to keep it up" if decays else "")),
+        "play": ""}]
+
+
 # --- U76: the Standards' buffs on your minions -----------------------------------------------------------------------------------------
 #
 # Four of Bannerlord's Standards buff Allies ("You do not count as your own Ally"; builder/preview/knight.py named them, 0). Their

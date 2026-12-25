@@ -834,3 +834,137 @@ def test_graven_stakes_holds_no_bosses_impales_on_map_packs():
     # Extractions at 40 a second: 20 a hit leave half an Impale, 24 with four extra Projectiles 0.6
     assert r10_models10.graven_stakes_mods([], 0.0, 40.0, 1.0)[0][0]["value"] == pytest.approx(7.5)
     assert r10_models10.graven_stakes_mods([], 0.0, 40.0, 1.0, 4.0)[0][0]["value"] == pytest.approx(9.0)
+
+
+# --- A67-615: one share for every Slow on the boss ---
+
+VS_SLOWED = "40% increased Duration of Poisons you inflict against Slowed Enemies"
+
+
+def slow(tag, share=None, value=-10.0, name="ActionSpeed"):
+    from builder.search import models
+
+    mods = [models.raw_mod(name, "INC", value, tag=tag, enemy=True)]
+    return mods if share is None else [*mods, models.raw_mod("EnemyPoisonDuration", "INC", -40 * (1 - share), tag=tag)]
+
+
+def left(mods):
+    """What stays of the 40%."""
+    return 40 + sum(m["value"] for m in mods if m["name"] == "EnemyPoisonDuration")
+
+
+def test_one_slow_is_as_it_was():
+    mods = slow("BitterRune", 0.5)
+    assert missing10.one_slow(mods, [VS_SLOWED], {}) == (mods, []) and left(mods) == 20
+    assert missing10.one_slow(mods + slow("MoveSlow"), ["+10 to Strength"], {"Chilled": 1.0}) == (mods + slow("MoveSlow"), [])
+
+
+def test_reprieve_beside_another_slow():
+    reprieve = slow("model-missing9-reprieve", 0.1)
+    assert left(reprieve + slow("BitterRune", 0.5)) == -16  # (before: taken back twice, below nothing)
+    got, note = missing10.one_slow(reprieve + slow("BitterRune", 0.5), [VS_SLOWED], {})
+    assert left(got) == pytest.approx(40 * (1 - 0.9 * 0.5)) and "55%" in note[0]["basis"]
+    assert sum(m.get("enemy", False) for m in got) == 2  # (the Slows themselves stay)
+    for lasting in ((slow("MoveSlow"), {}), ([], {"Temporal Chains": 1.0})):  # (one that stays all fight: the whole line)
+        got, _ = missing10.one_slow(reprieve + lasting[0], [VS_SLOWED], lasting[1])
+        assert left(got) == 40
+    got, _ = missing10.one_slow(reprieve, [VS_SLOWED], {"Chilled": 0.4})
+    assert left(got) == pytest.approx(40 * (1 - 0.9 * 0.6))
+
+
+def test_a_chill_part_of_the_fight_gives_its_share():
+    got, note = missing10.one_slow([], [VS_SLOWED], {"Chilled": 0.4})
+    assert left(got) == pytest.approx(16) and note[0]["entry"] == missing10.SLOWED_ENTRY
+
+
+def test_the_hindered_box_holds_the_heralds_share_and_a_beast_its_time_alive():
+    got, _ = missing10.one_slow(slow("HeraldHinder", 0.3, name="MovementSpeed"), [VS_SLOWED], {"Hindered": 0.3})
+    assert left(got) == pytest.approx(12)
+    from builder.search import models
+
+    got, _ = missing10.one_slow(slow(models.BEAST_TAG, None, -15 * 0.5, "MovementSpeed") + slow("BitterRune", 0.5), [VS_SLOWED], {})
+    assert left(got) == pytest.approx(40 * 0.75)
+
+
+def test_the_slows_path_of_building_enters_itself():
+    class Build:
+        slow_shares, enemy_shares = {"Chilled": 0.4, "Maimed": 0.0}, {"Cursed": 0.8}
+        gems = [{"name": "Temporal Chains"}]
+
+        def groups(self):
+            return [{"gems": self.gems}]
+
+    build = Build()
+    assert missing10.slow_shares(build, []) == {"Chilled": 0.4, "Temporal Chains": 0.8}
+    build.gems = [{"name": "Temporal Chains", "enabled": False}]
+    assert missing10.slow_shares(build, []) == {"Chilled": 0.4}
+
+
+@pytest.mark.parametrize("near", [True, False])
+def test_slowed_by_your_presence_needs_the_boss_in_it(monkeypatch, near):
+    monkeypatch.setattr(conditions, "boss_in_presence", lambda build, texts=None: {"_boss_in_presence": near, "_boss_presence_how": ""})
+
+    class Build:
+        def groups(self):
+            return []
+
+    assert missing10.slow_shares(Build(), ["Enemies in your Presence are Slowed by 20%"]) == ({"your Presence": 1.0} if near else {})
+
+
+# --- U164: the damage over time of a Puppet's or a visage's cast ---
+
+
+def test_how_long_a_copys_debuff_is_on_the_boss():
+    assert missing10.copies_up(1, 10, 4) == pytest.approx(0.4) and missing10.copies_up(2, 10, 4) == pytest.approx(0.2)
+    assert missing10.copies_up(1, 4, 5) == 1.0  # (each cast before the last runs out)
+    assert missing10.copies_up(2, 4, 8) == pytest.approx(0.75)  # (one of the last two casts was it)
+    assert missing10.copies_up(0, 4, 8) == missing10.copies_up(2, 4, 0) == 0.0
+
+
+def copies(names=("Contagion", "Essence Drain"), main="Glacial Cascade", full=False, owner="Idle Hands", radius=0.0):
+    from types import SimpleNamespace
+
+    from builder.search import models
+
+    types = {"Contagion": ["Spell", "DamageOverTime"], "Essence Drain": ["Spell", "DamageOverTime"], "Flame Wall": ["Spell", "DamageOverTime"],
+             "Arc": ["Spell"]}
+    rows = {"Contagion": [{"label": "Contagion", "TotalDot": 900.0, "Duration": 5.0}],
+            "Essence Drain": [{"label": "Projectile", "AverageDamage": 2e3, "TotalDot": 0.0, "Duration": 4.0},
+                              {"label": "Damage over Time", "TotalDot": 4500.0, "Duration": 4.0}],
+            "Flame Wall": [{"label": None, "TotalDot": 1000.0, "Duration": 6.0, "AreaOfEffectRadius": radius}], "Arc": [{"label": None}]}
+    found = [models.Skill(n, group=i + 2, spell=True, stat_set=rows[n][0]["label"]) for i, n in enumerate(names)]
+    groups = [{"index": s.group, "fullDPS": True, "gems": [{"name": s.name, "level": 20}]} for s in found]
+
+    def call(what, **kw):
+        if what == "setRates":
+            return {"sets": rows[names[kw["index"] - 2]]}
+        return {"skills": []} if what == "activeSkills" else dict(BOSS)
+    build = SimpleNamespace(call=call, groups=lambda: groups, objective=SimpleNamespace(full=full),
+                            ctx=SimpleNamespace(skill_types=lambda n: types.get(n, []), gems={k: {"skillTypes": v} for k, v in types.items()}))
+    search = SimpleNamespace(skill_spot=lambda group, name: (group, 1))
+    level = {models.ALIGN_INTERVAL_STAT: 14_000.0, models.ALIGN_PER_SPELL_STAT: 20.0}
+    return missing10.copies_dots(search, build, models.Skill(main, group=1, attack=True), found, owner, sorted(names), level, 1.0)
+
+
+def total(mods):
+    return sum(m["value"] for m in mods) / 100
+
+
+def test_a_puppets_essence_drain_and_contagion_deal_their_damage_over_time():
+    mods, (note,) = copies()
+    every = 14 / 1.4  # (two Spells, 20% more often each)
+    assert total(mods) == pytest.approx(4500 * 4 / every / 2 + 900 * 5 / every / 2, rel=1e-3)
+    assert "Essence Drain 227 Decay a second" in note["basis"] and "Not counted" in note["basis"]
+    assert total(copies(owner="Align Fate")[0]) == pytest.approx(total(mods)) and "visages" in copies(owner="Align Fate")[1][0]["label"]
+
+
+def test_no_damage_over_time_is_counted_twice():
+    mods, (note,) = copies(full=True)
+    assert mods == [] and "already" in note["basis"]  # (Full DPS scored: the group's debuff is in it at all times)
+    assert "Essence Drain" not in copies(main="Essence Drain")[1][0]["basis"].split("puts on him")[0]  # (your own casts keep it up)
+    assert copies(names=("Arc",)) == ([], [])  # (a Spell with only a hit: idle_hands has it)
+
+
+def test_a_puppets_ground_needs_the_boss_in_it():
+    still = 1000 * missing10.copies_up(1, 14 / 1.2, 6.0)
+    assert 0 < total(copies(names=("Flame Wall",), radius=5)[0]) < total(copies(names=("Flame Wall",), radius=40)[0]) < still + 1e-6
