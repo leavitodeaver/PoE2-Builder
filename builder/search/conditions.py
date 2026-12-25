@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
+from builder.search import squire  # (SQUIRE2: a companion's own rotation)
 from builder.search import missing4  # (MISSING4: Pinned, Armour Breaker's 1.0 quality)
 from builder.search import missing10  # (MISSING10: Encroaching Ground's growth)
 from builder.search import strikes  # (MISSING6: melee skills that Hit several times in one use)
@@ -1056,9 +1057,12 @@ def companion_firsts(groups: list[dict], gems: dict[str, dict]) -> dict[int, tup
         companion = next((n["name"] for n in listed if n.get("name") in AS_PLAYER_COMPANIONS), None) if ten else None
         if companion is None:
             continue
-        first = next((n["name"] for n in listed if n.get("name") != companion and not n.get("support")
-                      and models.companion_uses(companion, {**(gems.get(n["name"]) or {}), "support": bool(
-                          n.get("support") or (gems.get(n["name"]) or {}).get("support"))})), None)
+        used = [n["name"] for n in listed if n.get("name") != companion and not n.get("support")
+                and models.companion_uses(companion, {**(gems.get(n["name"]) or {}), "support": bool(
+                    n.get("support") or (gems.get(n["name"]) or {}).get("support"))})]
+        # (SQUIRE2, U143) the bridge's order (companionIds): a Combo skill, a Warcry or a Mark after the plain ones
+        first = next((n for n in used if not {"HasUsageCondition", "Warcry", "Mark"}
+                      & set((gems.get(n) or {}).get("skillTypes") or [])), used[0] if used else None)
         if first:
             out[g["index"]] = (first, companion)
     return out
@@ -1100,7 +1104,13 @@ def event_rates(groups: list[dict], gems: dict[str, dict], main_skill: str, main
                 continue
             if rate.get("index") in vessels:
                 first, owner = vessels[rate["index"]]
-                if kind not in COMPANION_AS_PLAYER:  # (GEMR30: the stats name Slams and Warcries only)
+                its = {n: u for n, u in (rate.get("companionUses") or {}).items()  # (SQUIRE2, U143: its whole rotation)
+                       if kind in ((gems.get(n) or {}).get("skillTypes") or [])}
+                if its and kind in COMPANION_AS_PLAYER:
+                    total += sum(its.values())
+                    parts.append(f"{owner}'s own rotation: " + ", ".join(f"{n} {u:.3f}/s" for n, u in its.items())
+                                 + f" (allow_minion_to_{kind.lower()}_as_a_player, 1.0)")
+                elif kind not in COMPANION_AS_PLAYER:  # (GEMR30: the stats name Slams and Warcries only)
                     parts.append(f"{name} in {owner}: the companion's {EVENT_KIND_LABEL.get(kind, kind)} is its own, "
                                  f"not yours (it triggers only Slam and Warcry effects as a player): 0")
                 elif kind in ((gems.get(first) or {}).get("skillTypes") or []):
@@ -20871,8 +20881,8 @@ class Conditions:
         # (MECHC45: the main skill as a Warcry / Totem / Mark event source at its share of the fight)
         events =event_rates(groups_now, self.build.ctx.gems, self.main_skill, main_types,
                              number(stats.get("Speed")) * _main_share(stats),
-                             lambda idx: self.build.call("useRates", indices=idx)["rates"], texts,
-                             models.press_choices(self.build)) if groups_now else {}
+                             lambda idx: squire.with_uses(self.build, self.build.call("useRates", indices=idx)["rates"]),
+                             texts, models.press_choices(self.build)) if groups_now else {}
         life_flask_up = self.life_flask_up() if any(DURING_LIFE_FLASK.search(t) for t in texts) else None
         item_uses = self._item_uses(lines, events) if any(
             ON_USE.search(line["text"]) and line["source"].startswith(USED_SLOTS) for line in lines) or any(

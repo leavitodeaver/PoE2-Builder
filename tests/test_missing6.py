@@ -2176,5 +2176,5 @@ def test_the_bridge_hands_a_line_broken_over_two_rows_over_whole():
     readers = [models.IGNITE_SPREAD, models.IGNITE_SPREAD, parse13_lines.WATCHER, r10_mechc2.GLORY_IF_LIFE_FLASK_RECENTLY,
                mecha2.LIGHT_RADIUS_IGNITE_LINE, r10_models10.POWER_REMNANT, conditions.FILL_CHARGES, models.GRENADE_FIRED]
     assert all(r.search(line) for r, (_, line) in zip(readers, whole)), whole
-    assert conditions._extra_charges([line for _, line in whole], "Power")[1] == 0.1
+    assert conditions._extra_charges([line for _, line in whole], "Power")[1] == pytest.approx(0.1)
     assert re.search(r"\tbridge\.wholeLines\(lines\)", text)  # (sourceLines calls it)

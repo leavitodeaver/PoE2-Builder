@@ -2436,7 +2436,7 @@ def test_an_ailment_consumed_by_a_skill_beside_the_main_one_is_carried_less():
     assert abs(c.side_consumed_ignite_scale(4.0, 2.0, 0.5, False, 0.5)[0] - 1 / 1.5) < 1e-9
 
     class FakeBuild:
-        ctx = SimpleNamespace(all_gems={"Elemental Discharge": {"description": "Consume Elemental Ailments on enemies"}})
+        ctx = SimpleNamespace(gems={}, all_gems={"Elemental Discharge": {"description": "Consume Elemental Ailments on enemies"}})
         stats = {"SkillDPS": [{"name": "Best Ignite DPS", "source": "Fireball", "dps": 1000.0, "count": 1}]}
         objective = SimpleNamespace(press_scales={})
 
@@ -2753,7 +2753,7 @@ def test_a_side_consumer_consumes_at_the_rate_its_damage_is_counted():
 
     def fake(rate):
         class B:
-            ctx = SimpleNamespace(all_gems={"Elemental Discharge": {"description": "Consume Elemental Ailments"}})
+            ctx = SimpleNamespace(gems={}, all_gems={"Elemental Discharge": {"description": "Consume Elemental Ailments"}})
 
             def call(self, name, **kw):
                 if name == "activeSkills":

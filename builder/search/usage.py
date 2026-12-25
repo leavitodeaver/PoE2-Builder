@@ -201,6 +201,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from builder import rules10
+from builder.search import squire  # (SQUIRE2: a companion's own Strikes and Combo)
 from builder.search.conditions import UPTIME
 from builder.search.context import gem_of
 from builder.search.flasks import THROW_CHARGES, THROW_POOL
@@ -523,7 +524,8 @@ class Usage:
             for gem in group["gems"]:
                 types = set(self.gem(gem["name"], gem.get("skillId")).get("skillTypes") or [])
                 builds = "Attack" in types if master else {"Attack", "Melee"} <= types and "Slam" not in types
-                if not gem["support"] and builds:
+                if not gem["support"] and builds and not squire.own_skill(group, gem["name"], {gem["name"]: self.gem(
+                        gem["name"], gem.get("skillId"))}):  # (SQUIRE2, U140: a companion's Strikes build its own Combo)
                     found.append((group.get("index"), gem["name"]))
         return found
 
@@ -537,6 +539,10 @@ class Usage:
     def combo_blocker(self, name: str, need: Requirement) -> str:
         """Why the Combo gem `name` is barred, or "" (module docstring, the press hook): barred with no builder in the
         build, or where a group holding it counts in Full DPS without a press cap (uncapped_groups)."""
+        held = self.combo_groups(name)
+        if held and all(squire.own_skill(g, name, {name: self.gem(name)}) for g in held):  # (SQUIRE2, U140)
+            return "" if all(squire.own_strikes(g, name, self.gem) for g in held) else (
+                "and the companion it is socketed in has no other Strike to build its Combo")
         builders = self.combo_builders(name)
         if not builders:
             return "and no skill of the build Strikes to build it (Combo comes from Strikes on the same weapon set)"

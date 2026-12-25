@@ -1137,13 +1137,10 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     if "Esteemed Mentor" in have:
         notes.append({"label": f"Summon Squire{ASTERISK}", "value": 0, "confidence": "LOW",
                       "basis": ("a Reviving Companion with the gear and melee skills you give it (90 to all Attributes, "
-                                "80% less Damage taken, 20% more Damage per different skill used in 8 s). (META2) Over "
-                                "PoB's 1.0 data its group is priced by the bridge (installSocketCompanions: the socketed "
-                                "Melee Attacks / Warcries / Marks, wielding a copy of your weapon: a stand-in for its own weapon, "
-                                "which the search doesn't choose yet) and the "
-                                "companion round fills it; its own gear is a second build the search doesn't make "
-                                "(not chosen), and this preview's rows add nothing to it (an UNDERCOUNT where no "
-                                f"1.0 group exists){ASTERISK}")})
+                                "80% less Damage taken, 20% more Damage per different skill used in 8 s). The passive only "
+                                "grants him: what he does is counted in his own skill group, with his own rows (his "
+                                "skills at his own pace, how long he lives, his Rage and Souls, builder/search/squire.py), "
+                                f"so this row adds nothing; 0 if the build has no Squire group{ASTERISK}")})
     if "Righteous Bastion" in have:
         notes.append({"label": f"Righteous Bastion{ASTERISK}", "value": "see its Guard row", "confidence": "MEDIUM",
                       "basis": (f"Guard for 4 s equal to 25% of Damage Blocked: the row 'Guard from Righteous Bastion', at the "

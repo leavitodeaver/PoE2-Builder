@@ -72,6 +72,7 @@ def test_a_seventh_process_gets_no_engine_and_a_dead_ones_slot_comes_back(monkey
 
 
 def test_worker_counts_inside_the_queue_come_from_its_processors(monkeypatch):
+    monkeypatch.setattr(settings, "memory_workers", lambda: None)  # (PERF187's limit by the run's memory room: 4 in POE2T38526)
     monkeypatch.setenv("PC_QUEUE_KIND", "test")
     assert settings.workers() == settings.max_workers() == min(slots.POOL_MAX, slots.available_processors())
     monkeypatch.delenv("PC_QUEUE_KIND")

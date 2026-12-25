@@ -47,6 +47,7 @@ from builder.search import persist_press  # (MECHR56: the pressable halves of Pe
 from builder.search import press_charge  # (MECHR59: who charges a pressed skill's time)
 from builder.search import follow_ups  # (MECHR64: a skill's second part PoB counts nonstop)
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
+from builder.search import squire  # (SQUIRE2: the Squire, and what reaches any Linked or Banner-near minion)
 from builder.search import missing7  # (MISSING7: what INVENTORY1 showed counted too high, or not at all)
 from builder.search import missing9  # (MISSING9: rows of MISSING_LIST.md nothing read)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
@@ -3735,6 +3736,10 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     guards = minion_guard_stats(build, found, wanted, rows, lives, player)  # (MECHB111: models.MINION_GUARD_ENTRY)
     fonts = font_leech_stats(build, wanted, rows, player)  # (MECHB111: models.FONT_ENTRY)
     ices = ice_armour_stats(found, wanted, rows)  # (MECHB112: models.ICE_ARMOUR's note)
+    link_x, link_how = squire.link_taken(build)  # (SQUIRE2 U142: a Link's "take less damage" on the minion you Link)
+    counts = {k: max((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == k and s.summon),
+                     default=1.0) for k in wanted} if link_x < 1.0 else {}
+    link_on = squire.linked_copy(build, counts) if counts else None
     # (MECHB92, R83-5) the Skeletal Clerics' two readings either side: two Heals on one minion add up / one a Cleric
     cleric_rows = {mode: minion_heals(build, found, rows, wanted, name, slow, player, split, mode)[0]
                    for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in k[0] for k in wanted) else {}
@@ -3768,6 +3773,11 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         kill_with_guard = guarded_kills(reviving_kills, segs)  # (MECHB111: your Guard on it, in the headline and every row)
         iced, iced_how = ices.get(copy, (0.0, ""))
         kill_with_guard = iced_kills(kill_with_guard, iced)  # (MECHB112: Ice Armour, the headline and every row)
+        plain_kills = kill_with_guard
+
+        def linked(kills, copy=copy):  # (SQUIRE2 U142: your Link on it, in the headline and every row but its own)
+            return squire.linked_kills(kills, link_x, counts[copy]) if copy == link_on else kills
+        kill_with_guard = linked(kill_with_guard)
         models._SHIELD_EXPLODED[0] = 0.0
         rate, how = kill_with_guard(*args, player=player, split=split, **rk)
         if shield is not None and models._SHIELD_EXPLODED[0] > 0:  # (R10 MODEL20: the headline walk's shields lost)
@@ -3788,6 +3798,8 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             how += guard_how
         if iced > 0:
             how += iced_how
+        if copy == link_on:
+            how += f"; {link_how} (one of its {counts[copy]:g})"
         if font > 0:
             how += f"; {font_how}"
         if heal > 0:
@@ -3815,11 +3827,14 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             at[models.MINION_NO_PROXIMAL] = kill_with_guard(*args, player=player, split=split,
                                                             **{k: v for k, v in rk.items() if k != "proximal"})[0]
         if segs:
-            at[models.MINION_NO_GUARD] = iced_kills(reviving_kills, iced)(*args, player=player, split=split, **rk)[0]
+            at[models.MINION_NO_GUARD] = linked(iced_kills(reviving_kills, iced))(*args, player=player, split=split, **rk)[0]
+        if copy == link_on:
+            at[squire.NO_LINK] = plain_kills(*args, player=player, split=split, **rk)[0]
         if iced > 0:
-            at[models.MINION_NO_ICE] = guarded_kills(reviving_kills, segs)(*args, player=player, split=split, **rk)[0]
+            at[models.MINION_NO_ICE] = linked(guarded_kills(reviving_kills, segs))(*args, player=player, split=split, **rk)[0]
         if rules10_quick.on():  # (MISSING6, U159)
-            at[models.MINION_NO_QUICK] = iced_kills(guarded_kills(boss_kills, segs), iced)(*args, player=player, split=split, **rk)[0]
+            at[models.MINION_NO_QUICK] = linked(iced_kills(guarded_kills(boss_kills, segs), iced))(
+                *args, player=player, split=split, **rk)[0]
         if font > 0:
             at[models.MINION_NO_FONT] = kill_with_guard(*args[:2], regens[copy] + heal, *args[3:], player=player,
                                                         split=split, **rk)[0]
@@ -11852,13 +11867,7 @@ class Assumptions:
         if any(models.BANNER_RES.match(t.strip()) for t in texts):  # (COVP2: models.BANNER_RES's note)
             covp2_mods, covp2_notes = models.banner_res_model(texts, any(
                 r.get("name") in conditions_mod.BANNERS and not r.get("disabled") for r in skills), forbidden)
-            from builder.search import r10_gemr1 as gemr3_br  # (R10 GEMR3, A67-366: Enduring Legacy's less magnitude)
-            br_scale = gemr3_br.enduring_legacy_any_scale(build, sorted({r.get("name") for r in skills if r.get(
-                "name") in conditions_mod.BANNERS and not r.get("disabled")}))
-            if br_scale != 1.0:
-                covp2_mods = [{**m, "scale": models.number(m.get("scale")) * br_scale} for m in covp2_mods]
-                covp2_notes = [{**n, "value": f"{n.get('value')} (x{br_scale:g}: Enduring Legacy's less Aura Magnitudes)"}
-                               for n in covp2_notes]
+            # (SQUIRE2, U146) each Banner grants it at its own magnitude: PoB's ExtraAuraEffect reads Enduring Legacy's less
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.SIGHT_HEAD.match(t.strip()) for t in texts):  # (COVP2: models.SIGHT_LINES' note)
             covp2_mods, covp2_notes = models.sacrifice_sight_model(  # (COVP3: R92-3's x0.75 in the headline)
@@ -12193,8 +12202,8 @@ class Assumptions:
             # +24.1% Attack Speed against the box's 14%).
             from builder.search import r10_gemr1 as gemr3_el  # (R10 GEMR3: Enduring Legacy's less Aura Magnitudes)
             war_speed = WAR_BANNER_SPEED * gemr3_el.enduring_legacy_scale(build, WAR_BANNER)
-            hand_mods = hand_mods + [models.line("1% increased Attack Speed", war_speed,
-                                                 when=[{"pob": "BannerPlanted"}])]
+            # (SQUIRE2, U150: an UNDERCOUNT) the bridge maps the stat on the Banner's own aura (installMinionBanners), so your
+            # Aura Magnitudes scale it and your minions get it too; the hand-written line on you is gone, the note stays
             hand_notes = hand_notes + [{
                 "label": "War Banner: its aura's 25% increased Attack Speed*",
                 "value": f"+{war_speed:g}% Attack Speed while a placed banner stands" + (
@@ -12202,8 +12211,8 @@ class Assumptions:
                     if war_speed != WAR_BANNER_SPEED else ""),
                 "basis": ("counted under PoB's Banner placed box, at the share of the fight its Glory gives (the 'Banner "
                           "placed' condition: one share for the banner's damage, Accuracy and this); PoB applies the "
-                          "banner's damage and Accuracy, not its Attack Speed (an UNDERCOUNT before); aura effect not "
-                          "read on it"),
+                          "banner's damage and Accuracy; the bridge maps its Attack Speed on the same aura (your Aura "
+                          "Magnitudes on top; your minions near you get it too)"),
                 "confidence": "MEDIUM (the banner share's)",
                 "play": "War Banner: fight inside the placed banner for +25% Attack Speed"}]
         # (MECHD15; the coverage templates base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply and
@@ -12222,9 +12231,9 @@ class Assumptions:
         if dread is not None:
             from builder.search import r10_gemr1 as gemr3_dl  # (R10 GEMR3: Enduring Legacy's less Aura Magnitudes)
             dread_scale = gemr3_dl.enduring_legacy_scale(build, DREAD_BANNER)
-            dread_mods, dread_notes = models.dread_banner_mods({k: models.number(v) * dread_scale for k, v in
-                                                                (dread.get("levelStats") or {}).items()})
-            hand_mods, hand_notes = hand_mods + dread_mods, hand_notes + dread_notes
+            hand_notes = hand_notes + models.dread_banner_mods({k: models.number(v) * dread_scale for k, v in
+                                                                (dread.get("levelStats") or {}).items()})[1]
+            # (SQUIRE2, U150) its lines are the bridge's (installMinionBanners), on the Banner's own aura
         # (MECHD15) Khatal's Rejuvenation: Cooldown Recovery from the supported skills' collected Remnants
         # (models.khatal_mods' note; the supply is remnant_supply over the supported sources only)
         khatal_rows = build.call("activeSkills", levelStats=[KALGUUR], supportStats=[models.KHATAL_STAT])["skills"]
@@ -13821,10 +13830,10 @@ class Assumptions:
             br_banners = sorted({n.get("name") for g in build.groups() if g.get("enabled", True) for n in g.get("gems") or []
                                  if n.get("enabled", True) and n.get("name") in conditions_mod.BANNERS})
             br_mods, br_rows = models.banner_regen_mods(texts, br_banners)
-            from builder.search import r10_gemr1 as gemr3_rg  # (R10 GEMR3, A67-366: Enduring Legacy's less magnitude)
+            from builder.search import r10_gemr1 as gemr3_rg  # (A67-366, U146: every Banner's)
             if (rg_scale := gemr3_rg.enduring_legacy_any_scale(build, br_banners)) != 1.0:
                 br_mods = [{**m, "scale": models.number(m.get("scale")) * rg_scale} for m in br_mods]
-                br_rows = [{**n, "value": f"{n.get('value')} (x{rg_scale:g}: Enduring Legacy's less Aura Magnitudes)"}
+                br_rows = [{**n, "value": f"{n.get('value')} (x{rg_scale:g}: each Banner's, Enduring Legacy's at less)"}
                            for n in br_rows]
             hand_mods, hand_notes = hand_mods + br_mods, hand_notes + br_rows
         if any(models.PROJECTILE_TAKEN.match(t.strip()) for t in texts):  # (SEARCHB20: Legacy of Legionstride)
@@ -15268,6 +15277,9 @@ class Assumptions:
                 alive_mods = alive_mods + persist_press.time_mods(main, grim_share, "Grim Resurrection presses")
                 grim_note["basis"] = grim_note.get("basis", "") + f". Grim Resurrection: {grim_how}; a button"
         hand_mods, hand_notes = hand_mods + alive_mods, hand_notes + alive_notes
+        his_mods, his_notes = squire.in_the_fight(  # (SQUIRE2, U143 / U145 / U149 / U150: a companion's every skill at its
+            build, found, build.minion_alive, set(self.minion_rage_supports(main)))  # own pace, his Rage, your Link)
+        hand_mods, hand_notes = hand_mods + his_mods, hand_notes + his_notes
         demise, demise_mods, demise_notes = self.explosive_demise(found, main)  # (MECHB68: its rate and explosion)
         hand_mods, hand_notes = hand_mods + demise_mods + self.command_mods, hand_notes + demise_notes
         tawhoa_groups: set[int] = set()
@@ -19094,7 +19106,8 @@ class Assumptions:
         m8_texts = [e["text"] for e in source_lines]
         if m8_more.HOLYFLAME_ENTRY not in forbidden and any(m8_more.HOLYFLAME_GRANT.match(t.strip()) for t in m8_texts):
             m8_mods, m8_notes = m8_more.holyflame_link(
-                m8_texts, main, number(build.call("stats", fields=["Life"]).get("Life")), m8_more.granted_level(build, m8_more.HOLYFLAME))
+                m8_texts, main, number(build.call("stats", fields=["Life"]).get("Life")), m8_more.granted_level(build, m8_more.HOLYFLAME),
+                given=any(n.get("entry") == squire.LINK_FIRE_ENTRY for n in his_notes))  # (SQUIRE2: its Fire once)
             mods, notes = mods + m8_mods, notes + m8_notes
         if m8_more.SERPENT_ENTRY not in forbidden and any(m8_more.SERPENT_GRANT.match(t.strip()) for t in m8_texts):
             notes = notes + m8_more.serpent_bearer(m8_texts, m8_objective.main_dps(getattr(build, "stats", None) or {}),
@@ -20755,6 +20768,8 @@ class Assumptions:
                 if not gem.get("enabled", True):
                     continue
                 name = gem["name"]
+                if squire.own_skill(group, name, self.build.ctx.gems):
+                    continue  # (SQUIRE2, U140: the companion's own skill: its Combo comes from its own Strikes)
                 cap = None
                 if not gem["support"] and name in THROW_CHARGES:
                     uses, how = self.throw_rate(name)
@@ -24048,7 +24063,8 @@ class Assumptions:
             events = conditions_mod.event_rates(
                 build.call("groups")["groups"], build.ctx.gems, main or "", main_types,
                 number(stats.get("Speed")) * main_share,  # (MECHC45: the main skill at its share of the fight)
-                lambda idx: build.call("useRates", indices=idx)["rates"], texts, models.press_choices(build))
+                lambda idx: squire.with_uses(build, build.call("useRates", indices=idx)["rates"]), texts,
+                models.press_choices(build))
             warcries, warcry_how = events.get("Warcry", (0.0, ""))
             if "Warcry" in main_types and warcries > 0:  # (MECHC74: MAIN_HIT_TAGS, the main skill's own Warcries)
                 warcry_main = min(1.0, number(stats.get("Speed")) * main_share / warcries)

@@ -101,8 +101,8 @@ def test_batch2_ledger_entries():
 def test_banner_lines_sight_and_circular_teachings():
     res = "Banners also grant +25% to all Elemental Resistances affected targets"
     mods, notes = models.banner_res_model([res], True)
-    assert mods == [models.line("+1% to all Elemental Resistances", 25.0, when=[{"pob": "BannerPlanted"}],
-                                tag=models.BANNER_RES_ENTRY)]
+    assert mods == [models.line("Banners also grant +25% to all Elemental Resistances", when=[{"pob": "BannerPlanted"}],
+                                tag=models.BANNER_RES_ENTRY)]  # (SQUIRE2, U146: PoB puts it on each Banner's aura)
     assert models.banner_res_model([res], False)[0] == [] and "no Banner skill" in models.banner_res_model([res], False)[1][0]["basis"]
     assert models.banner_linger(["Banner Buffs linger on you for 2 seconds after you leave the Area"])[0] == 2.0
     assert models.banner_linger(["10% increased Area of Effect"]) == (0.0, "")

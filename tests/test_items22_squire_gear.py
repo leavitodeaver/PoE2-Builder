@@ -36,6 +36,7 @@ def _option(name="Rare Gloves", price=2.0, raw="GLOVES A"):
 class FakeBuild:
     def __init__(self, groups, scores):
         self._groups, self.scores, self.squire_gear, self.sets, self.cases = groups, scores, {}, [], []
+        self.spent = lambda: 0.0
 
     def groups(self):
         return self._groups
@@ -46,6 +47,7 @@ class FakeBuild:
 
     def set_squire_gear(self, slot, option):
         self.sets.append((slot, option))
+        self.score = self.scores.get(option.raw, 0.0) if option else 0.0
         if option is None:
             self.squire_gear.pop(slot, None)
         else:
@@ -54,8 +56,12 @@ class FakeBuild:
 
 def _gear(build, built):
     g = object.__new__(gear_mod.Gear)
-    g.build, g.lam = build, 0.1
-    g._build_rare = lambda slot, deadline: (built(g, slot) if callable(built) else built)
+    g.build, g.lam, g.resolve = build, 0.1, None
+    g.ctx = SimpleNamespace(budget=math.inf, bases_by_name={}, gems={}, compiled=None, request=None)
+    g.options = lambda slot: []
+    g.ctx.data, g.ctx.item_options, g.ctx.level = SimpleNamespace(bases=[]), {}, 90
+    # (SQUIRE2, U144: every slot of his gets a round now, tests/test_squire2_gear.py; here his gloves)
+    g._build_rare = lambda slot, deadline: None if slot != "Gloves" else built(g, slot) if callable(built) else built
     return g
 
 
@@ -103,7 +109,7 @@ def test_build_rare_scores_through_the_squire_while_the_round_runs():
         return _option()
 
     g = _gear(build, built)
-    g.ctx = SimpleNamespace(budget=10.0)
+    g.ctx.budget = 10.0
     g.squire_gear_round(math.inf)
     assert seen == {"deltas": [(7.0, {})], "left": 7.0, "restriction": None}
     assert getattr(g, "_squire_slot", None) is None  # (your own Gloves scored as before after the round)
