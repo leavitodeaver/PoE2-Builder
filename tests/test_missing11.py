@@ -156,3 +156,58 @@ def test_the_explosion_extracts_one_of_the_swarms_impales(monkeypatch):
     shade["LedgerImpaleChance"] = shade["LedgerImpaleChanceCrit"] = 100.0  # (a hit that can Impale Extracts none)
     shade["LedgerImpaleCount"] = 0.0
     assert worth(sprint_blast=(5000.0, 3.0)) == pytest.approx(0.5 * 90)
+
+
+# --- A67-632 to 634: what the swarm's hits do to you -----------------------------------------------------------------------------
+FLAT = "ModSum:BASE:PhysicalDamageTakenWhenHit"
+
+
+def test_flat_physical_damage_taken_comes_off_the_swarms_hit_after_armour():
+    low, high = models.queens_procession_row_10(20)[:2]
+    mean = (low + high) / 2
+    assert models.self_hit_taken(low, high, {}) == mean
+    armoured = {"Armour": 10 * mean}
+    assert models.self_hit_taken(low, high, armoured) == pytest.approx(mean / 2)
+    # each roll on its own: a flat 5 off all of them, or more than the low rolls hold
+    assert models.self_hit_taken(low, high, {**armoured, FLAT: -5.0}) == pytest.approx(mean / 2 - 5, rel=0.02)
+    some = models.self_hit_taken(low, high, {FLAT: -mean})
+    assert some == pytest.approx((high - mean) / 4, rel=0.1)  # (half the rolls leave nothing, the others (high - mean) / 2)
+    assert models.self_hit_taken(low, high, {**armoured, FLAT: -61.0, "ModSum:BASE:DamageTaken": -20.0}) == 0.0
+    # half the hit gone: twice the hits in a bout; a flat line that adds damage shortens it
+    ticks = {f: models.queens_procession_model(90, {**_bar(10), FLAT: f}, 0.0, pob_row=ROW)[0]["swarm"]["ticks"]
+             for f in (0.0, -mean / 2, mean)}
+    assert ticks == {0.0: 10, -mean / 2: pytest.approx(21, abs=1), mean: 5}
+
+
+def test_the_swarms_hit_on_you_is_of_its_real_level():
+    def hurt(texts=(), **row):
+        return models.queens_procession_model(90, _bar(10), 0.0, list(texts), pob_row={**ROW, **row})[0]["swarm"]["hurt"]
+
+    def at(level):
+        return sum(models.queens_procession_row_10(level)[:2]) / 2
+    assert hurt() == at(20) and hurt(gemLevel=23) == at(23) and hurt(gemLevel=99) == at(40)
+    line = ["+3 to Level of all Skills"]
+    assert hurt(line) == at(23) and hurt(line, gemLevel=23) == at(23)  # (PoB's level has the line in it)
+
+
+def test_the_build_hands_its_flat_damage_taken_and_its_level_over():
+    groups = [{"index": 4, "enabled": True, "fullDPS": False, "skills": [{"name": QP}], "gems": []}]
+    asked = []
+
+    def call(what, **more):
+        if what == "useRates":
+            return {"rates": [dict(ROW)]}
+        asked.extend(more.get("fields") or ())
+        return {**_bar(10), FLAT: -1000.0, "SkillDPS": []} if what == "stats" else {"lines": []}
+    build = SimpleNamespace(call=call, groups=lambda: groups, stats={"CombinedDPS": 1000.0, "TotalDPS": 1000.0}, objective=None,
+                            ctx=SimpleNamespace(level=90, request=SimpleNamespace(boss=None)), sprint_blast=(5000.0, 3.0))
+    me = SimpleNamespace(build=build, grant_mods=[], cut_entries=lambda cuts: None)
+    assumptions.Assumptions.queens_procession_built(me, [{"group": 4, "name": QP, "gemLevel": 25}], [])
+    assert set(models.SELF_HIT_FLAT) <= set(asked) and build.queens_swarm["ticks"] == math.inf and build.queens_swarm["hurt"] == 0.0
+    # POBAFIX4's own part of an "Attack Hits" line (a boss's mix) is no flat damage of yours
+    line = "-1000 Physical Damage taken from Attack Hits"
+    from builder.search import bosses, pobafix4
+    delta = pobafix4.attack_flat_lines([line], bosses.of({"_boss": None}).name)[0][0]["value"]
+    build.call = lambda what, **more: ({"rates": [dict(ROW)]} if what == "useRates" else {**_bar(10), FLAT: delta, "SkillDPS": []})
+    assumptions.Assumptions.queens_procession_built(me, [{"group": 4, "name": QP}], [line])
+    assert build.queens_swarm["ticks"] == 10

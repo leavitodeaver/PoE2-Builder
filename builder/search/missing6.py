@@ -3124,7 +3124,7 @@ def sprint_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozen
         "label": label, "value": f"a pack in {seconds:.2f} s, not {fight:.2f}", "confidence": "LOW", "entry": MAP_SPRINT_ENTRY,
         "basis": (f"{what}, through the clear score's pack of {size:g}, {objective.PACK_RADIUS / 10:g} m round, at {speed:.1f} m/s: dead in "
                   f"{alone:.2f} s after {hits:.1f} hits on yourself ({swarm['hurt']:,.0f} Life each). "
-                  + ("You can't be Heavy Stunned while Sprinting, so you never stop" if ticks == math.inf else
+                  + ("They leave nothing, so they never stun you and you never stop" if ticks == math.inf else
                      f"{ticks:g} hits is what your Heavy Stun bar takes, so {ticks / hits:.1f} packs a bout, then {pause:g} s with {main.name}: "
                      f"{share:.0%} of packs at a sprint")
                   + ". Not counted: more explosions as monsters hit you, the shorter way between packs, the swarm's Impales"

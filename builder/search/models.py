@@ -36256,9 +36256,18 @@ QP_LOSS_DELAY, QP_BAR_EMPTY = 4.0, 2.0
 # main skill's and the other groups' Extractions (build.queens_procession_impales; MISSING3: with the main skill's own hits and
 # Extractions held to the time you don't sprint, missing3.main_beside_sprint), and the play sprints when the swarm's
 # damage over the main skill's plus that is above 0.
-# (MISSING6, U153) A bout had three gaps: Gloomform's explosion at each self-hit (missing6.SPRINT_BLAST's note), a build that
-# "Cannot be Heavy Stunned while Sprinting" (Edyrn's Tusks; its bout never ends: queens_procession_priced's `pool`), and the
+# (MISSING6, U153) A bout had two gaps: Gloomform's explosion at each self-hit (missing6.SPRINT_BLAST's note) and the
 # self-hits' cost in Life, which nothing charged (build.sprint_hurt, in assumptions' cost_damage a resolve later).
+# (MISSING11, AUDIT112 25 Dec) What a self-hit does to you:
+# - A67-632 (an OVERCOUNT, BIG): "Cannot be Heavy Stunned while Sprinting" (Edyrn's Tusks, Running Assault, Pale Sovereign's Demand
+#   with Moderate Agility) made the bout endless. It doesn't stop the stun of your OWN swarm: a player tested the body armour and the
+#   jewel with it (the bar fills, you are stunned, the bar stays full: youtube IOq31y7Lqr0 and WbF7XZT_Ft4, read by AUDIT112), and the
+#   skill's own stats fit (player_is_not_inherently_immune_to_heavy_stun, self_hits_apply_heavy_stun). So no line of a build is read here.
+# - A67-633 (an UNDERCOUNT, BIG): flat "Physical Damage taken from Hits" (Siren's Scales: -61 at level 20) comes off after Armour
+#   (self_hit_taken). A hit that leaves nothing builds no stun and costs no Life, and still sets off Gloomform's explosion (its maker
+#   shows it on 1.0.1): that bout lasts the whole fight (`pool`).
+# - A67-634 (LOW, an OVERCOUNT): the self damage is that of the skill's real level (PoB's gemLevel, "+N to Level" lines in it), as the
+#   swarm's own damage is; before, the level your character gives.
 QP_TICK_10 = 0.3
 QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000) on the main-hand weapon's damage)
     1: (6, 9, -7500), 2: (7, 11, -7300), 3: (8, 12, -7000), 4: (9, 14, -6700), 5: (11, 16, -6400), 6: (12, 18, -6200),
@@ -36291,6 +36300,24 @@ def queens_procession_uses(build, name, uses: float) -> float:
     return bout[0] if bout and bout[1] else 0.0
 
 
+SELF_HIT_FLAT = tuple(f"ModSum:BASE:{name}" for name in (  # (the stats PoB sums as flat damage taken from a Physical Hit, CalcDefence 2584)
+    "DamageTaken", "PhysicalDamageTaken", "DamageTakenWhenHit", "PhysicalDamageTakenWhenHit"))
+
+
+def self_hit_taken(low: float, high: float, stats: dict) -> float:
+    """(A67-633) What a Physical Hit you deal yourself, `low` to `high`, leaves on average: after your Armour (its own cap), then your
+    flat damage taken from Hits (below 0 it takes off), never under 0."""
+    armour, flat = max(number(stats.get("Armour")), 0.0), sum(number(stats.get(k)) for k in SELF_HIT_FLAT)
+    cap = (number(stats.get("PhysicalDamageReductionMax")) or 90.0) / 100
+
+    def left(hit: float) -> float:
+        reduced = min(armour / (armour + 10 * hit), cap) if armour > 0 and hit > 0 else 0.0
+        return max(hit * (1 - reduced) + flat, 0.0)
+    if not flat:
+        return left((low + high) / 2)
+    return sum(left(low + (high - low) * k / 20) for k in range(21)) / 21  # (a low roll may leave nothing where a high one does)
+
+
 def queens_procession_level(character_level: int) -> int:
     return max((i + 1 for i, req in enumerate(QP_LEVEL_REQUIREMENT) if req <= character_level), default=1)
 
@@ -36309,8 +36336,8 @@ def queens_procession_model(character_level: int, stats: dict, main_dps: float, 
     cdr = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for x in texts if (m := QP_CDR_LINE.match(x))) / 100
     if pob_row is not None and rules10.on():
-        immune = any(SPRINT_NO_HEAVY_STUN.match(x) or SPRINT_NO_HEAVY_STUN_HIT.match(x) for x in texts)
-        return queens_procession_priced(own, character_level, stats, main_dps, pob_row, impales, blast, pool, immune, sides)
+        real = int(number(pob_row.get("gemLevel"))) or own + bonus  # (A67-634)
+        return queens_procession_priced(max(1, min(40, real)), character_level, stats, main_dps, pob_row, impales, blast, pool, sides)
     rows = _queens_procession_rows(min(40, own + bonus), character_level, stats, main_dps, max(1 + cdr, 0.1),
                                    f"level {min(40, own + bonus)} (character level {character_level}: {own}"
                                    + (f", +{bonus} from your +level lines" if bonus else "") + ")")
@@ -36326,7 +36353,7 @@ def queens_procession_model(character_level: int, stats: dict, main_dps: float, 
 
 
 def _queens_procession_rows(level: int, character_level: int, stats: dict, main_dps: float, speed: float,
-                            level_how: str, immune: bool = False) -> list[dict]:
+                            level_how: str) -> list[dict]:
     from builder.search import recovery  # (recovery imports nothing of models at load)
 
     ten = rules10.on()
@@ -36339,28 +36366,27 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
         hit = (lo + hi) / 2 * (1 + QP_CRIT)  # (base crit 6% at the base +100% bonus)
         tick = QP_TICK
     self_hit = (self_lo + self_hi) / 2
-    armour = max(number(stats.get("Armour")), 0.0)
-    cap = (number(stats.get("PhysicalDamageReductionMax")) or 90.0) / 100
-    reduced = min(armour / (armour + 10 * self_hit), cap) if armour > 0 else 0.0
+    armour, flat = max(number(stats.get("Armour")), 0.0), sum(number(stats.get(k)) for k in SELF_HIT_FLAT)
+    taken = self_hit_taken(self_lo, self_hi, stats)  # (A67-633)
     threshold = number(stats.get("StunThreshold"))
     from builder.search import live_stats
 
     # (REL10, patch 1.0.1: "self hits inflict 300% more Stun buildup on the player", 100% before: the bouts were too long)
     self_stun = (1 + live_stats.value("QueensProcessionReservationPlayer", "locust_dash_self_hit_stun_multiplier_+%_final",
                                       (QP_SELF_STUN_MORE - 1) * 100) / 100) if ten else QP_SELF_STUN_MORE
-    per = (recovery.HEAVY_STUN_SCALE_PLAYER * self_hit * (1 - reduced) * QP_PLAYER_PHYSICAL_STUN * self_stun
-           / threshold) if threshold > 0 else 1.0
-    stun_at = max(1, math.ceil(1 / per - 1e-9)) if per > 0 and not immune else None  # the tick that Heavy Stuns you
+    per = (recovery.HEAVY_STUN_SCALE_PLAYER * taken * QP_PLAYER_PHYSICAL_STUN * self_stun
+           / threshold) if threshold > 0 else 1.0 if taken > 0 else 0.0
+    stun_at = max(1, math.ceil(1 / per - 1e-9)) if per > 0 else None  # the tick that Heavy Stuns you
     if stun_at is not None and stun_at <= 1:
         ticks, how = 0, "its first self-hit alone fills your Heavy Stun bar: no sprint bout without a stun"
     elif stun_at is None:
-        ticks, how = QP_MAX_STACKS, ("you can't be Heavy Stunned while Sprinting (that it holds for the swarm's own hits is "
-                                     "UNVERIFIED): the stacks reach the cap and stay" if immune else
-                                     "its self-hits build no Heavy Stun: the stacks reach the cap and stay")
+        ticks, how = QP_MAX_STACKS, (f"its self-hits of {self_lo:.0f} to {self_hi:.0f} leave nothing after {armour:,.0f} Armour and "
+                                     f"{flat:+.0f} Physical Damage taken from Hits, so they build no Heavy Stun: the stacks reach the cap and stay")
     else:
         ticks = stun_at - 1
-        how = (f"each self-hit fills {per:.1%} of your Heavy Stun bar (0.65 x {self_hit:.0f} x {1 - reduced:.0%} after "
-               f"{armour:,.0f} Armour x1.5 Physical x{self_stun:g} / Stun Threshold {threshold:,.0f}), so a bout stops after {ticks} ticks, "
+        how = (f"each self-hit fills {per:.1%} of your Heavy Stun bar (0.65 x {self_hit:.0f} x {taken / self_hit:.0%} after "
+               f"{armour:,.0f} Armour" + (f" and {flat:+.0f} Physical Damage taken from Hits" if flat else "") +
+               f" x1.5 Physical x{self_stun:g} / Stun Threshold {threshold:,.0f}), so a bout stops after {ticks} ticks, "
                "one short of the stun")
     if ticks <= 0:
         mult, stacks = 1.0, 0
@@ -36386,7 +36412,7 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
                       f"and the bar to clear; {sprint_dps:,.0f} DPS unscaled while sprinting") if ticks > 0 else
                      "Sprinting would Heavy Stun you at the first swarm hit: don't sprint into the boss"}]
     # (MECHR8: queens_procession_priced's bout; popped below)
-    rows[0].update(_ticks=ticks, _mult=mult, _how=how, _hurt=self_hit * (1 - reduced), _endless=stun_at is None)
+    rows[0].update(_ticks=ticks, _mult=mult, _how=how, _hurt=taken, _endless=stun_at is None)
     if ten:  # (GAP3) 1.0: the swarm Hits with the main-hand weapon (not read here): its DPS isn't priced; 0 as before
         row = rows[0]
         row["basis"] = (f"{level_how}: under the 1.0 files (27312575) the swarm Hits with your main-hand weapon's "
@@ -36422,7 +36448,7 @@ def sprint_loss(sides: Iterable[tuple[float, float, str]], bout: float, cycle: f
 
 def queens_procession_priced(level: int, character_level: int, stats: dict, main_dps: float,
                              pob_row: dict, impales: float = 0.0, blast: tuple = (0.0, ()), pool: float = 0.0,
-                             immune: bool = False, sides: tuple = ()) -> list[dict]:
+                             sides: tuple = ()) -> list[dict]:
     """(MECHR8, the manager 16 Dec 18:40) The 1.0 swarm priced from PoB's own row, now that the bridge makes the node grant
     QueensProcessionReservationPlayer (the overlay's skill; the line was {nil} before: an UNDERCOUNT for every Ritualist
     with Devotion to the King). PoB's row is a nonstop use at the attack speed and outside Full DPS (checked: POE2T30168, a
@@ -36437,11 +36463,11 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     in "added"): the play sprints when both together gain. "bout": (its hits a second over the fight, whether it sprints).
     (MISSING6, U153) `blast`: Gloomform's explosion at each of your self-hits: (its damage, the Minion deaths whose Heartbound Loop hits
     on you set it off too: minion_died_alone's). (MISSING11, A67-623) `sides`: the side skills you press, ((their DPS, seconds from one
-    press to the next, name), ...): sprint_loss. `immune`: you can't be Heavy Stunned while Sprinting, so one bout lasts the whole
+    press to the next, name), ...): sprint_loss. Where its hits on you leave nothing (self_hit_taken) one bout lasts the whole
     fight; its stacks grow over the boss's `pool` (0: the average on the way to 50, the lower reading). "swarm": what a map pack's
     reading needs (missing6.sprint_on_packs)."""
-    rows = _queens_procession_rows(level, character_level, stats, main_dps, 1.0, f"level {level} (PoB's, from the character "
-                                   f"level {character_level})", immune)
+    rows = _queens_procession_rows(level, character_level, stats, main_dps, 1.0, f"level {level} (character level {character_level}, "
+                                   "your +levels in it)")
     row = rows[0]
     speed = number(pob_row.get("speed"))
     per_use = number(pob_row.get("TotalDPS")) / speed if speed > 0 else 0.0
@@ -64900,8 +64926,8 @@ def parrying_defence_model(plan: "ParryPlan", texts: Iterable[str], forbidden: s
 #   to the other increases: N / (100 + theirs) of the regeneration, so x N% is the upper reading).
 SPRINT_NO_HEAVY_STUN = re.compile(r"^Cannot be Heavy Stunned while Sprinting$", re.I)
 # (MISSING6: a jewel's line on poe2db's Heavy_Stun page, "Pale Sovereign's Demand"; stat cannot_be_heavy_stunned_while_sprinting_if_
-# hit_recently, which no row of game 27643583's export carries, checked: every stat column of its 74 tables; so the search can't
-# offer it, and it counts for a build that has it already)
+# hit_recently, which no row of game 27643583's export carries, checked: every stat column of its 74 tables. The search offers it since
+# TRAIN193, with Moderate Agility: affinities_10.json. It doesn't stop the stun of Queen's Procession's own hits: A67-632)
 SPRINT_NO_HEAVY_STUN_HIT = re.compile(r"^Cannot be Heavy Stunned while Sprinting if you've been Hit Recently$", re.I)
 SPRINT_WARD_REGEN = re.compile(r"^(\d+(?:\.\d+)?)% increased Runic Ward Regeneration Rate while Sprinting$", re.I)
 # (MISSING8, U41: the Bat Idol's Bonded boots line, life_regeneration_per_minute_%_while_sprinting; was only in the row's head)

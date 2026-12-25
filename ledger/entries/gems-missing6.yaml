@@ -457,8 +457,10 @@
     without you (MISSING11, AUDIT112 A67-622: the boss's hits, Witchtoads while their curse lasts, a trigger that feeds itself), for a button
     ends the Sprint (all deaths before: an OVERCOUNT of up to x3). The side skills you press stop with the main one (A67-623), and each
     explosion Extracts one of the swarm's Impales (A67-624). A bout still stops one hit short of
-    your Heavy Stun, so Stun Threshold and Armour decide how long it lasts; a build that can't be Heavy Stunned while Sprinting (Edyrn's
-    Tusks, a jewel) never stops (UNVERIFIED that it holds for the swarm's own hits). New with it: the swarm's hits on you cost
+    your Heavy Stun, so Stun Threshold, Armour and flat Physical Damage taken from Hits (Siren's Scales) decide how long it lasts; where they
+    leave nothing of the swarm's hit it never stops (MISSING11, AUDIT112 A67-633). "Cannot be Heavy Stunned while Sprinting" (Edyrn's Tusks,
+    a jewel) does NOT stop the stun of the swarm's own hits (A67-632: tested by a player; it made the bout endless before, an OVERCOUNT of
+    x1.3 to x4). Those hits are of the skill's real level (A67-634). New with it: the swarm's hits on you cost
     Life (nothing charged them, an OVERCOUNT of defence). Without Queen's Procession a Hit trips you: counted for a build that can't be
     tripped, at the boss's landed hits; Heartbound Loop's alone are a row that counts 0 (UNVERIFIED whether they trip you).
   sources: ["builder/search/models.py (queens_procession_priced, minion_died_alone, sprint_loss)", "builder/search/missing6.py (SPRINT_BLAST's note, sprint_blast, pressed_sides, sprint_alone, keep_swarm)", "GrantedEffectStatSets ExplodeShadowIllusionSprintingPlayer, QueensProcessionReservationPlayer; ActiveSkills shadow_illusion, queens_procession_reservation; KeywordPopups Sprint, Hit; game 27643583", "1.0.1 patch notes lines 205, 222, 223, 345", "poe2db Queens_Procession, Shadow_Illusion, Heavy_Stun, Version_1.0.1 (25 Dec 2026)"]
