@@ -94,7 +94,7 @@ class ToySearch:
         self.build = ToyBuild(self.ctx, ToyObjective(goal))
         self.assumptions = types.SimpleNamespace(minion_cache=(None, {}), monster_short={})
         self.tree = types.SimpleNamespace(candidates={"kept": 1}, round=0)
-        self.press = {"Spark": 1.0}
+        self.press, self.mods, self.groups = {"Spark": 1.0}, ["the boss's"], []
         self.halves = None
         self.weighs = self.settles = self.resolves = 0
         self.best_set = {BOSS: 1, MAP: 1}
@@ -104,10 +104,11 @@ class ToySearch:
         self.build.refresh()
 
     def _scoring_state(self):
-        return copy.deepcopy({"play": self.press, "extra_groups": list(self.build.gems)})
+        return copy.deepcopy({"play": self.press, "assumptions": {"mods": self.mods, "extra_groups": self.build.gems}})
 
     def _put_scoring_state(self, saved):
-        self.press = copy.deepcopy(saved["play"])
+        self.press, self.mods = copy.deepcopy(saved["play"]), list(saved["assumptions"]["mods"])
+        self.groups = list(saved["assumptions"]["extra_groups"])
 
     def settle(self):
         self.settles += 1
@@ -299,7 +300,18 @@ def test_a_better_state_put_back_at_the_end_is_the_one_the_result_reads():
     assert halves.reads == reads  # (the same build: known already)
 
 
-def test_only_a_glance_at_the_map_leaves_the_floors_alone():
+def test_a_side_starts_from_its_own_models_and_the_builds_groups():
+    search, build, halves = begin()
+    halves._go(MAP)
+    search.mods = ["the map's"]
+    halves._go(BOSS)
+    assert search.mods == ["the boss's"]
+    search.put("Both")
+    halves._go(MAP)
+    assert search.mods == ["the map's"] and search.groups == ["Both"]  # (the groups are the build's, as they are now)
+
+
+def test_the_map_side_leaves_the_floors_alone():
     search, build, halves = begin(MAP)
     held, real = [], search.settle
     search.resolve = search.settle = lambda: (held.append((build.enemy_side, bool(getattr(search, "floors_held", False)))), real())[1]
@@ -307,7 +319,9 @@ def test_only_a_glance_at_the_map_leaves_the_floors_alone():
     halves._go(MAP)
     halves.measure()
     order = [row for i, row in enumerate(held) if i == 0 or held[i - 1] != row]
-    assert order == [(MAP, True), (MAP, False), (BOSS, False)] and search.floors_held is False
+    assert order == [(MAP, True), (BOSS, False)] and search.floors_held is True
+    halves.home()
+    assert search.floors_held is False  # (whichever way the search leaves the map side: Build.restore enters too)
 
 
 def test_a_known_side_is_read_with_one_settle():

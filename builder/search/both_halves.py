@@ -49,15 +49,26 @@ OWN_REQUEST = "_both_halves_request"  # ctx attribute while the map side is up: 
 # The configuration inputs that are the BUILD's, whichever side chose them last: the campaign's reward choices, the broken boss
 # faces and the coins' lines (bridge.resetConfig keeps the first two for the same reason)
 SHARED_INPUTS = re.compile(r"^(quest.*|configBossFaceBroken|customMods)$")
-# The parts of Search._scoring_state that are a side's own CHOICES and readings, handed back when the search returns to it: the
-# play (press rates, stance), the conditions' record and the part-time effects' ratios. The rest is worked out again from the
-# build as it is now (its groups may have moved since: the stat sets and granted groups are kept by group number)
-SIDE_PARTS = ("play", "conditions", "uptimes", "found_uptimes", "uptime_cache", "uptime_floor", "uptime_rows", "uptime_groups",
-              "play_notes", "press_rows", "upkeep_rows", "upkeep_dropped")
+# The parts of Search._scoring_state that belong to the BUILD: kept by group number, or read from its gems, so a side gets the
+# build's as they are now. Everything else is the side's own, handed back when the search returns to it: its choices (press
+# rates, stance), its conditions, its part-time ratios, and its models' last values, from which its next settle starts
+# (POE2T38054: from the other side's, an unchanged build took three settles: 103.49, 45.18, 44.02 DPS)
+BUILD_PARTS = ("totem_main", "unfed_metas")
+BUILD_FIELDS = {"assumptions": ("extra_groups", "stat_sets", "full_set", "infused", "infused_skipped"),
+                "objective": ("main_gem_count", "main_entry", "involvement")}
 # Caches the models keep and a restore leaves alone (Build.CARRY_SKIP, Search.NOT_CARRIED): each side fills its own
 SIDE_CACHES = {"build": ("_stock_fights",),
                "assumptions": ("minion_cache", "monster_short", "monster_rated", "_rest_cert", "_glory_feed_cache", "_breach_walk",
                                "_target_walk")}
+
+
+def side_state(live: dict, own: dict) -> dict:
+    """A side's own scoring state (`own`, as the search last left it) with the build's parts as they are now (`live`)."""
+    out = {**own, **{k: live[k] for k in BUILD_PARTS if k in live}}
+    for kind, names in BUILD_FIELDS.items():
+        if isinstance(own.get(kind), dict) and isinstance(live.get(kind), dict):
+            out[kind] = {**own[kind], **{k: live[kind][k] for k in names if k in live[kind]}}
+    return out
 
 
 def map_request(request: Any) -> Any:
@@ -154,6 +165,9 @@ class Halves:
         else:
             ctx.__dict__.pop(OWN_REQUEST, None)
         build.boss_stats = boss_stats(request)
+        # (the requirements are read beside the boss: a settle on the map leaves the floors' part-time changes as they stand.
+        # POE2T38054: reading them there took 7.5 of a crossing's 9.1 s)
+        self.search.floors_held = side == MAP
         self.base[side] = dict(build.call("resetConfig", **boss_config(request))["input"])
         build.enemy_side = side
 
@@ -245,10 +259,7 @@ class Halves:
         moved = {k: v for k, v in choices.items() if base.get(k) != v}
         if moved:
             build.call("setConfig", vars=moved, fields=[])
-        state = live["state"]
-        if own:
-            state = {**state, **{k: own["state"][k] for k in SIDE_PARTS if k in own["state"]}}
-        search._put_scoring_state(state)
+        search._put_scoring_state(side_state(live["state"], own["state"]) if own else live["state"])
         build.objective.half = None
         if carried:
             from builder.search import inner, play_state
@@ -338,13 +349,7 @@ class Halves:
         phase, build.phase = build.phase, "both halves"
         with self._whole():
             mine, snap = self._read(), build.snapshot()
-            # (the requirements are read beside the boss: a glance at the map leaves the floors' part-time changes as they stand)
-            glance, held = here == BOSS and not stay and not weigh, getattr(self.search, "floors_held", False)
-            self.search.floors_held = held or glance
-            try:
-                self.cross(MAP if here == BOSS else BOSS, weigh)
-            finally:
-                self.search.floors_held = held
+            self.cross(MAP if here == BOSS else BOSS, weigh)
             theirs = self._read()
             boss, on_map = (mine, theirs) if here == BOSS else (theirs, mine)
             self.now = {"dps": boss["dps"], "clear": on_map["clear"], "penalty": boss["penalty"],
