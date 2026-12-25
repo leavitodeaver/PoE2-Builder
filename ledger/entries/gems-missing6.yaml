@@ -93,10 +93,10 @@
     MISSING6 (U55 + U38, an UNDERCOUNT: PoB lists the skill with no monster in it, so 0). On a lone boss still 0. With adds: those
     that die within the Curse's radius of the boss; no more casts where the build already keeps the Curse on the boss. On a map:
     one cast a pack, those in its radius still alive after the 1.5 s delay. Counted only where they give more than the casts cost.
-    Each is read as a Normal monster of the area's level (PoB's ally damage table, a hit each 1.44 s, against the enemy's Armour),
+    Each is read as a Normal monster of twice the gem's level (40 at gem level 20; a hit each 1.44 s, against the enemy's Armour),
     x0.5 for Dominate and x1.25 for the hidden active_skill_hidden_minion_damage_+%_final 25. Not read: your Minion damage lines,
     Magic and Rare monsters' extra damage, monsters that can't be Dominated. Whose damage the half is taken of is UNVERIFIED: the
-    monster's own (the lower reading, counted) or a Spectre's (about 5.5 times more at level 82, a row in the note).
+    monster's own (the lower reading, counted) or a Spectre's (about 2.3 times more at level 40, a row in the note).
   sources: ["builder/search/missing6.py (dominated_for)", "DominatePlayer and SummonDominatedSpectrePlayer, games 27491293 and 27643583", "PoB Data/Misc.lua monsterDamageTable (counted), monsterAllyDamageTable (a row)"]
   status: proposed
 - id: model-missing6-idle-hands

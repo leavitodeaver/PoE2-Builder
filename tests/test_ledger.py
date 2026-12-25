@@ -394,9 +394,6 @@ def test_cov41_item_lines_translate_to_lines_pob_parses():
 # Stats two active ledger entries may both claim (overlapping skills), each pair reviewed: two different readers of one
 # stat, not one reader written twice. Add a pair here only with its reason.
 TWO_READERS = {
-    ("active_skill_requires_X_endurance_charges", "model-stats-charge-requirements", "model-missing6-warrior-totems"):
-        "two readers: usage.py lets the gem in only with a source of the Charge, and missing6.warrior_totems turns the Charges "
-        "a second into the Ancestral Warrior Totems kept up",
     # (TRAIN 170: the three lanes-met pairs with two code readers of different effects; read-only audit at f6501b7b)
     ("base_skill_detonation_time", "model-gem76-gas-grenade-cloud-fuse", "model-mech143-grenade-fuse"):
         "two readers of one fuse on different sets: MECH143 cuts Gas Grenade's Impact set (models.grenade fuse), GEM76's "
@@ -413,6 +410,9 @@ TWO_READERS = {
         "PoB's own Area flag from baseFlags for the listed skills; the bridge's model for sets PoB lacks it on",
     ("bear_slam_spend_X_rage_for_stronger_slam", "model-gem17-furious-slam-rage", "model-gem1-jagged-ground"):
         "two models: the Enraged slam's Rage gate (GEM17) and the Jagged Ground it leaves (GEM1)",
+    ("active_skill_requires_X_endurance_charges", "model-stats-charge-requirements", "model-missing6-warrior-totems"):
+        "two readers: usage.py lets the gem in only with a source of the Charge, and missing6.warrior_totems turns the Charges "
+        "a second into the Ancestral Warrior Totems kept up",
     ("lightning_damage_roll_always_min_or_max", "model-gem51-esh-prowess-lucky", "model-read-cov60-train151-readers"):
         "two readers: the bridge's Shock chance over the two rolls (MECH110 / MECH111, bridge.lua 726-756) and GEM51's "
         "hit-damage mean under Lucky Lightning (models.esh_lucky_model)",

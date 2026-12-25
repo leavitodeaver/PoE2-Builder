@@ -594,8 +594,9 @@ def test_a_raised_monster_deals_half_an_allys_hit_and_a_quarter_more(monkeypatch
 
 def test_dominate_counts_the_lower_of_its_two_readings():
     """(The manager, 24 Dec 17:25: until a source settles it, half of the monster's OWN damage; half of a Spectre's is a row.)"""
-    own, ally = (m6.dominated_dps(82, 0.0, t) for t in m6.DOMINATE_OF)
-    assert own * packs.MONSTER_HIT_EVERY == pytest.approx(353.7 / 2 * 1.25, rel=0.01) and own < ally / 5
+    assert models.pob_minion_level(20) == 40  # (twice the gem's level, not the area's 80 or 82)
+    own, ally = (m6.dominated_dps(40, 0.0, t) for t in m6.DOMINATE_OF)
+    assert own * packs.MONSTER_HIT_EVERY == pytest.approx(90.0 / 2 * 1.25, rel=0.01) and ally == pytest.approx(own * 2.27, rel=0.01)
 
 
 def test_at_most_twelve_fight_for_you_and_only_where_the_casts_pay():
@@ -614,7 +615,10 @@ def test_dominate_on_a_map_on_adds_and_on_a_lone_boss(monkeypatch):
     monkeypatch.setattr(bosses, "adds_near", lambda name, metres: (0.1, 0.5, "half of them"))
     mods, note, dps = m6.dominated_for(build, main, {}, True, 0.7)
     assert mods == [] and dps == pytest.approx(1200.0) and "Cursed by the casts you make for the boss" in note["basis"]
-    assert "800 DPS each" in note["basis"] and "not counted: 4,400 each" in note["basis"]
+    assert "800 DPS each" in note["basis"] and "not counted: 4,400 each" in note["basis"] and "Minion Level 40" in note["basis"]
+    build.ctx.level = 70  # (gem level 16: its Curse takes nothing above level 74, and a pinnacle boss's adds are 82)
+    assert m6.dominated_for(build, main, {}, True, 0.7)[2] == 0.0
+    build.ctx.level = 95
     monkeypatch.setattr(bosses, "adds_near", lambda name, metres: (0.0, 0.0, "no adds"))
     assert m6.dominated_for(build, main, {}, True, 0.7)[1]["value"] == 0
     monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)

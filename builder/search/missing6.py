@@ -776,9 +776,12 @@ def others_to_mark(build: Any) -> bool:
 # (base_number_of_dominated_spectres_allowed), and the hidden active_skill_hidden_minion_damage_+%_final 25 on top
 # (SummonDominatedSpectrePlayer; the fix the bridge gives Spectres and tamed beasts names those two). The same on games
 # 27491293 and 27643583. PoB lists the skill with no monster in it, so it deals nothing there. One raised monster is read as a
-# Normal one of the area's level, a hit each packs.MONSTER_HIT_EVERY s, against the enemy's Armour. HOW HARD it hits is open
-# (UNVERIFIED; the manager, 24 Dec 17:25: the LOWER reading counts until it is settled, the higher one is a row): half of the monster's
-# own damage (PoB's monsterDamageTable, 353.7 at level 82), or half of a Spectre's (monsterAllyDamageTable, 1,960.8). Not read: your Minion damage lines, Magic and Rare monsters' extra damage (both undercounts), monsters that can't be
+# Normal one, a hit each packs.MONSTER_HIT_EVERY s, against the enemy's Armour, of the skill's own Minion Level: twice its gem level, 40
+# at 20, as every minion gem's (poe2db's Dominate page, "Minion Level" column, read 24 Dec; PoB's data.minionLevelTable), not of the
+# area's 80 or 82, which an earlier reading took (an OVERCOUNT). HOW HARD it hits is open (UNVERIFIED: poe2db shows the 50 as a bare
+# stat, and the 1.0.0 and 1.0.1 patch notes don't say; the skill's name, its hidden 25% and "minion damage" in the stat lean to the
+# Spectre's). The manager, 24 Dec 17:25: the LOWER reading counts until it is settled, the higher one is a row: half of the monster's
+# own damage (PoB's monsterDamageTable, 90 a hit at level 40), or half of a Spectre's (monsterAllyDamageTable, 204). Not read: your Minion damage lines, Magic and Rare monsters' extra damage (both undercounts), monsters that can't be
 # Dominated, their walk to the next target (LOW).
 DOMINATE_SET, DOMINATED_SET = "DominatePlayer", "SummonDominatedSpectrePlayer"
 DOMINATE_ENTRY = "model-missing6-dominated-monsters"
@@ -820,11 +823,14 @@ def dominated_for(build: Any, main: Any, stats: dict, on_boss: bool, cast: float
                   ) -> tuple[list[dict], dict | None, float]:
     """(mods, note, DPS to add) of Dominate's raised monsters. `on_boss`: whether the build already keeps its Curse on the
     boss (then the adds that die beside the boss die Cursed for no more casts)."""
+    from builder.preview import new_nodes
     from builder.search import bosses, models, objective, packs
+    from builder.search.granted_level import granted_skill_level
     from builder.search.models import number
 
     if not rules10.on() or DOMINATE_ENTRY in forbidden or main is None:
         return [], None, 0.0
+    gem = granted_skill_level(int(number(getattr(getattr(build, "ctx", None), "level", 0))))
     seen = {**stats, **(getattr(build, "boss_stats", None) or {})}
     dps, targets = objective.main_dps({**seen, **(getattr(build, "stats", None) or {})}), 1.0
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
@@ -847,14 +853,15 @@ def dominated_for(build: Any, main: Any, stats: dict, on_boss: bool, cast: float
                f"the {DOMINATE_WAIT:g} s delay")
     else:
         level = 82.0
-        fighters = raises_fighters(bosses.PRESETS[boss].kills)
+        fighters = raises_fighters(bosses.PRESETS[boss].kills) if gem >= new_nodes.DOMINATE_REACH else ()  # (its Curse's level cap)
         raised, _, near = (bosses.adds_near(boss, metres + bosses.hit_radius({"_boss": boss})[0]) if fighters else
-                           (0.0, 0.0, "none that fights: a raised totem stands still and hits nothing"))
+                           (0.0, 0.0, "none that it can Curse and that fights: a raised totem stands still and hits nothing"))
         casts = 0.0 if on_boss else sum(k.share / k.every for k in fighters if k.every > 0)
         armour = number(bosses.defence_vars(boss).get("enemyArmour"))
         how = (f"the adds that die within its {metres:.1f} m of the boss ({near})"
                + (", Cursed by the casts you make for the boss" if on_boss else ", at one cast a wave"))
-    (each, low), (high, other) = sorted((dominated_dps(level, armour, t), t) for t in DOMINATE_OF)
+    own = models.pob_minion_level(gem)
+    (each, low), (high, other) = sorted((dominated_dps(own, armour, t), t) for t in DOMINATE_OF)
     up, gain, cost = dominated(raised, each, casts, cast, dps * targets)
     gain /= targets
     if raised <= 0:
@@ -863,7 +870,7 @@ def dominated_for(build: Any, main: Any, stats: dict, on_boss: bool, cast: float
     note = {
         "label": "Dominate: the monsters it raises*", "value": f"{gain:,.0f} DPS", "confidence": "LOW", "entry": DOMINATE_ENTRY,
         "basis": (f"{how}: {raised:.3f} Cursed monsters slain a second, each yours for {DOMINATED_SECONDS:g} s (at most "
-                  f"{DOMINATED_MOST:g}): {up:.1f} on average, {each:,.0f} DPS each (a Normal monster of level {level:.0f} at half of "
+                  f"{DOMINATED_MOST:g}): {up:.1f} on average, {each:,.0f} DPS each (a Normal monster of Minion Level {own:.0f}, twice the gem's level {gem}, at half of "
                   f"{DOMINATE_OF[low]} x1.25, against {armour:,.0f} Armour; row, not counted: {high:,.0f} each if it is half of "
                   f"{DOMINATE_OF[other]}, UNVERIFIED which)"
                   + (f"; each hits one monster, where your main skill reaches {targets:.1f}: 1/{targets:.1f} of it counts beside "
