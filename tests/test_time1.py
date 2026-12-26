@@ -868,7 +868,7 @@ def test_the_ledger_writes_each_pressed_skills_granted_uses_for_energy_feed(monk
 
 def _effect_hold_ledger(ask: float):
     # (TIME8; THE USER's Spirit Walker, POE2T11085 / 11086) a free main (persistent minions), a Command charged 6.7% of
-    # the fight paying 1M a second, and Wardbound Minions pressed for an effect (no damage of its own) asking `ask`
+    # the fight (what it pays is a round test number), and Wardbound Minions pressed for an effect (no damage of its own) asking `ask`
     rows = [{"index": 1, "name": "Morvak", "speed": 1.0, "castRate": 1.0, "totalDPS": 1000.0},
             {"index": 13, "name": "Wardbound Minions", "speed": 1.0, "castRate": 1.0, "totalDPS": 0.0}]
     spent = [{"rate": rows[1], "ratio": 1.0, "time": ask, "weight": 0.0}]
