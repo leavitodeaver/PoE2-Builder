@@ -397,6 +397,33 @@ function M.gems(gems)
 	end
 end
 
+-- 4c. (MISSING_LIST U231, E0's find, an UNDERCOUNT) a weapon's own attack (Quarterstaff Strike, Bow Shot, Mace Strike ...)
+--    when the off hand has no row of its own. 1.0's CharacterMeleeSkills files such an off hand under the weapon class
+--    "Any" (the game's table: OffHand 30 on every main hand); 0.5 filed it under "Unarmed", and that is the word this
+--    PoB's CalcSetup asks for, so every two-handed weapon, bow and crossbow, a single weapon with a shield, and a Spear
+--    with a Buckler had no "Default Attack" group on live data. Now an off hand without its own row reads the "Any" row,
+--    as PoB's own later code does (dev branch, itemLib.getDefaultSkills: skills[offType] or skills.Any). A row with its
+--    own entry keeps it. By a metatable, not a second entry: Data.lua resolves each list once, in place, with pairs().
+--    TrapTool stays out: its bases' implicit grants the same Shrapnel Trap already (Bases/traptool.lua; this PoB doesn't load those bases: POE2T38701).
+--    Left as it is: this PoB calls a shield "Unarmed" too, so a One Hand Sword or Spear beside a shield reads its
+--    empty-hand row, not "Any"; the two sword skills have the same numbers, the two spear skills differ by 0.4 m of reach
+--    (Skills/other.lua of game-27643583).
+M.applied.defaultAttackRows = 0
+M.OWN_IMPLICIT_SKILL = { TrapTool = true }
+
+function M.characterMeleeSkills(byMainHand)
+	for mainHand, byOffHand in pairs(byMainHand) do
+		local any = type(byOffHand) == "table" and byOffHand.Any
+		if any and not M.OWN_IMPLICIT_SKILL[mainHand] then
+			setmetatable(byOffHand, { __index = function()
+				return any
+			end })
+			M.applied.defaultAttackRows = M.applied.defaultAttackRows + 1
+		end
+	end
+	return byMainHand
+end
+
 -- 5. WEAPON_ROWS_10 (PBEXPORT9; ITEMS26's find, an UNDERCOUNT): weapon rows PoB's base export wrote with a damage key
 --    twice (the converted base damage, then the hidden added damage as its own key: Lua keeps the last), so the row
 --    lost the converted part. tools/pbexport/regen_pob_data.py's fix_bases_damage_sum makes the export write one sum

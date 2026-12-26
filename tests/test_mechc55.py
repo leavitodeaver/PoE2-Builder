@@ -197,7 +197,9 @@ def test_probe_war_banner_glory_takes_the_combo_builders_strikes(engine):
     print("PROBE banner feed", feed, box)
     assert feed is not None and feed[0] == "Quarterstaff Strike" and feed[1] > 0
     assert box is not None and "the build's other skills'" in box["evidence"] and "Quarterstaff Strike" in box["evidence"]
-    assert any(m.get("when") == [{"pob": "BannerPlanted"}] for m in search.assumptions.mods)
+    # (SQUIRE2, U150) the aura's Attack Speed is on the Banner's own aura now (the bridge's mapping); no line of ours beside it
+    assert any(n["label"].startswith("War Banner: its aura's 25% increased Attack Speed") for n in search.assumptions.active)
+    assert not any(m.get("when") == [{"pob": "BannerPlanted"}] for m in search.assumptions.mods)
 
 
 def test_her_declaration_shows_the_fed_and_never_leaving_rows():

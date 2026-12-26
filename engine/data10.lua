@@ -103,6 +103,17 @@ local function patched(path, chunk)
 			return gems
 		end
 	end
+	-- (U231) Data/CharacterMeleeSkills.lua, whose chunk returns the table: data10_patch.characterMeleeSkills lets an off
+	-- hand without a row of its own read the game's "Any" row (its note 4c)
+	if rel == "Data/CharacterMeleeSkills.lua" and patch.characterMeleeSkills then
+		return function(...)
+			local skills = chunk(...)
+			if type(skills) == "table" then
+				patch.characterMeleeSkills(skills)
+			end
+			return skills
+		end
+	end
 	-- (PBEXPORT9) Data/Bases/<type>.lua, called by PoB's Data.lua with data.itemBases: data10_patch.bases
 	local baseFile = rel:match("^Data/Bases/([%w_]+)%.lua$")
 	if baseFile and patch.bases then
