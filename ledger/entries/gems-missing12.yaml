@@ -10,9 +10,12 @@
   confidence: MEDIUM
   notes: >-
     MISSING12 (U197, U198, U192; OVERCOUNTS). The rotation read one need, Combo; anything else was used in turn as if free. Now Hammer
-    of the Gods, Sandblast and Ancestral Cry (Glory) and Eviscerate and Wind Serpent's Fury (Frenzy Charges) wait for it. Whether a
-    companion gains Glory is in no source read (checked: KeywordPopups Glory has no word on minions; two web searches; UNVERIFIED), so
-    the lower reading counts, none, and Sandblast's other reading is a row. Charges come from Sniper's Mark in his own gem (one an
+    of the Gods, Sandblast and Ancestral Cry (Glory) and Eviscerate and Wind Serpent's Fury (Frenzy Charges) wait for it. He builds the
+    Glory himself, by his own Heavy Stuns, Attack Hits and Ignites at your numbers (MEDIUM: monsters do so on their own skills in the game's
+    data, SpearOfSolarisRogueExileHuntress2 and RainOfSteelRogueExile; companions have a script of their own for all three skills; no
+    clip or guide shows him use one, checked: 28 clips' words, six web searches, the forum's bug threads), from 0 after each of his
+    deaths; "he gained none" is a row. Ancestral Cry: 8 s of the two spirits on his Strikes and 30% more on his Slams; its Volcanic Steps
+    and Eruptions aren't counted (an undercount). Charges come from Sniper's Mark in his own gem (one an
     Activation). Elemental Sundering's explosions need an Ailment each ("The pulse itself deals no damage"), Shield Wall a Slam, Warcry or
     Shield Charge, Frozen Locus his Glacial Cascade. A gem with only such skills and no source deals 1% of Path of Building's
     number, with a note that says why.
@@ -23,7 +26,7 @@
     his other slot takes a shield. A gem of his that he can't use with what he holds is no longer counted as yours. (U202) Supercharged
     Slam in his gem stopped the whole build (Path of Building reads a stage box his copy hasn't got): now one stage.
   sources: ["builder/search/squire_use.py sections 1 and 2", "ActiveSkills hammer_of_the_gods, sandblast, ancestral_cry, eviscerate, wind_serpents_fury, elemental_sundering, shield_wall, frozen_locus, game 27643583", "KeywordPopups Glory"]
-  test_in_game: "Put Hammer of the Gods alone in your Squire's gem and fight a boss he Heavy Stuns: does he ever use it?"
+  test_in_game: "Put Ancestral Cry beside a Strike in your Squire's gem and give him much Fire damage: does he shout and glow like Kaom?"
   status: proposed
 - id: model-missing12-squire-different-skills
   title: "The Squire's 20% more Damage for each different Skill used in the past 8 seconds: only those he used"
@@ -73,9 +76,14 @@
   notes: >-
     MISSING12 (U188, an UNDERCOUNT). "Gains 30% of Damage as extra Damage of the corresponding type for each type of Elemental Ailment on
     it", counted for your own Bell (models.bell_ailment_bonus), now for his: his hits put the Ailments on it at their own chances against
-    the Bell's threshold, gone with each Bell. Your hits on his Bell aren't counted: "can be Hit by your skills" doesn't say whose for his
-    (U187, UNVERIFIED; the boss clip we know shows a player with no attack), so a row says what they would give at most.
-  sources: ["builder/search/squire_use.py section 5", "engine/bridge.lua (minionSkillHit's gain)", "TempestBellPlayer, game 27643583"]
+    the Bell's threshold, gone with each Bell. Your hits don't ring his Bell (U187, MEDIUM): its
+    text's "your skills" are its owner's, and in his gem the owner is he. The game's data keeps a Bell's owner (is_bell_owner_id), names
+    others where they count (Flame Wall, Frozen Locus), and lets a minion use its owner's objects by a stat of its own, which exists for
+    Windstorms only (checked: all Stats ids with bell or owner; the skill stat tables, 27643583); a player's guide says so too, and in
+    the one clip where a player's Area Hit goes off at a Bell's edge it stays quiet. No clip of seven shows a hit squarely on his Bell,
+    so a row says what yours would give at most.
+  sources: ["builder/search/squire_use.py section 5", "engine/bridge.lua (minionSkillHit's gain)", "TempestBellPlayer, game 27643583",
+            "https://www.youtube.com/watch?v=HTT606gN4j4", "https://www.youtube.com/watch?v=pRjHckVSGIc"]
   status: proposed
 - id: model-missing12-spectre-beast-flat-damage
   title: "Flat Attack damage on Spectres and tamed beasts is multiplied by the monster's own damage (1.0.0)"

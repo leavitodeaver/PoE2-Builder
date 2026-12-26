@@ -111,7 +111,15 @@ def linked_kills(kills, taken: float, count: float):
 #   you), and takes nothing from your skills. Before, YOUR builder's Strikes were spent on it.
 # - A Bell of his: its shockwaves come from his Area Attacks' hits on it (as your own Bell's, models.tempest_bell_model):
 #   one per 0.3 s, a Bell gone after its Hits or its Duration, the quality's ramp from the Hits before; (MISSING12, U188) his
-#   Ignite, Chill and Shock on the Bell: 30% of its Physical damage as each Element. Not counted: your hits on his Bell.
+#   Ignite, Chill and Shock on the Bell: 30% of its Physical damage as each Element.
+#   YOUR HITS DON'T RING IT (MISSING12, U187; MEDIUM). Its text is "can be Hit by your skills", and in his gem the skill is his. The
+#   game's own data: the Bell keeps who made it (stat is_bell_owner_id); where a skill takes others' hits its text names them ("fired
+#   through the wall by you and Allies", Flame Wall; "can be damaged by you and enemies", Frozen Locus); and a minion needs a stat of
+#   its own to use its owner's objects as its own, which exists for Windstorms alone (minion_treats_windstorms_as_owned_by_owner, on
+#   Mirage Archer; checked: every Stats id with bell or owner in it, and the four skill stat tables, 27643583). A guide says the same
+#   ("struck by its user's own skills, so Bell setups for you are out", youtube HTT606gN4j4 6:28, before launch), and in the one clip
+#   where a player's own Area Hit goes off at the edge of a standing Bell of his, it stays quiet until his next spin (pRjHckVSGIc,
+#   84.35 s; no clip of seven shows a hit squarely on one). The other reading is a row (rotation's `filled`).
 # - ANCESTRAL SPIRITS (AUDIT112, an UNDERCOUNT): Ancestral Call I / II in his gem boosts his Strikes and his Tempest Bell. By the
 #   support's own data (game 27643583; the same in 27335028 and 27491293) it takes a Strike or SpecialAncestralBoost (the Bell) and
 #   leaves out NO_BOOST; its text says "Cannot Support Skills used by Minions", but his skills hold no type it leaves out
@@ -155,10 +163,11 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
     series: each use's time and lands); wave: a Bell's hit, every, limit, lasts, allowed, ramp, free; boost: {timer: the
     seconds between its Ancestral Boosts}; final: a series' last step is one. `spirits`: how many of a boost's two reach the
     boss (models.ANCESTOR_HITS_BOSS); `ring`: their Hits ring his Bells too; `shares`: boost_shares, worked out where not
-    given; `filled` (MISSING12, U187's other reading): your Hits bring each of his Bells to its last Hit. "boosts": {name: boosted uses a second}. (MISSING12, squire_use.py) A move may also hold: blocked (never used),
-    needs / gives (Charges a use), wants, steps_want, leaves, sets_off (squire_use.Ground), each (% more per different skill
-    used in the past 8 s), bell_puts (squire_use.bell_puts). "later": {name: the damage after its own hits, a second}; "kinds":
-    how many different skills count; "lit": what the Ailments on his Bell add to a shockwave."""
+    given; `filled` (the reading U187 found against): your Hits bring each of his Bells to its last Hit. "boosts": {name: boosted
+    uses a second}. (MISSING12, squire_use.py) A move may also hold: blocked (never used), needs / gives (Charges a use), wants, steps_want, leaves, sets_off (squire_use.Ground), each (% more per different skill
+    used in the past 8 s), bell_puts (squire_use.bell_puts); first (s before its first use, half its `every`: then whole cycles are
+    played), embodies (s that Ancestral Cry boosts his Strikes and Slams), kaom ("strike" / "slam": what that is for him). "later":
+    {name: the damage after its own hits, a second}; "kinds": how many different skills count; "lit": what the Ailments on his Bell add to a shockwave."""
     from builder.search import missing10, models, squire_use
 
     spirits = int(models.ANCESTOR_HITS_BOSS if spirits is None else spirits)
@@ -175,10 +184,12 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
     each = number(moves[0].get("each")) / 100 if moves else 0.0
     ground, charges, last_used, kinds = squire_use.Ground(models.CONSUME_IMMUNE), {}, {}, 0.0
     most = {k: max(v, squire_use.CHARGES_HELD) for m in can for k, v in (m.get("needs") or {}).items()}
-    now = combo = damage = lit = 0.0
+    now = combo = damage = lit = kaom = 0.0
     turn = hits = waves = step = 0
     last = None
-    ready = {m["name"]: 0.0 for m in waits}
+    ready = {m["name"]: m.get("first") or 0.0 for m in waits}
+    if cycle := max((m["every"] for m in can if m.get("first")), default=0.0):
+        fight = cycle * max(round(fight / cycle), 1)
     uses, boosts = {m["name"]: 0 for m in moves}, {m["name"]: 0 for m in moves}
     owed, afters = dict.fromkeys(uses, 0.0), dict.fromkeys(uses, 0.0)
     bells: list[dict] = []
@@ -201,9 +212,13 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
         size, kinds = (1 + each * different) / (1 + each * len(moves)), kinds + different * took
         rings = bells if move.get("area") and not move.get("wave") else []
         last_step = bool(move.get("final") and move.get("steps")) and (step + 1) % len(move["steps"]) == 0
-        boosted = 1.0 if last_step else shares.get(move["name"], 0.0)
+        embodied = move.get("kaom") if now < kaom else None  # (U192: Ancestral Cry's)
+        boosted = 1.0 if last_step or embodied == "strike" else shares.get(move["name"], 0.0)
         boosts[move["name"]] += boosted
-        damage += sum(dealt for _, dealt in lands) * (1 + boosted * spirits * missing10.ECHO_SIZE) * size
+        slam = 1 + squire_use.BOOSTED_SLAM / 100 if embodied == "slam" else 1.0
+        damage += sum(dealt for _, dealt in lands) * (1 + boosted * spirits * missing10.ECHO_SIZE) * size * slam
+        if move.get("embodies"):
+            kaom = now + took + move["embodies"]
         hits += len(lands)
         after, more_hits = ground.after(move, step, now, took)
         damage, hits = damage + after * size, hits + more_hits
@@ -280,6 +295,15 @@ def boost_shares(moves: list[dict], uses: dict[str, float]) -> dict[str, float]:
     return out
 
 
+def embodied_as(ctx, name: str, types: set[str]) -> str | None:
+    """What Ancestral Cry's Boost is for a companion's skill `name`: two spirits ("strike"), 30% more ("slam"), or nothing."""
+    from builder.search.context import is_strike, skill_types_of
+
+    if set(skill_types_of(ctx, name)) & set(NO_BOOST):
+        return None
+    return "slam" if "Slam" in types else "strike" if is_strike(ctx, name) and "HasUsageCondition" not in types else None
+
+
 def boosts_of(ctx, name: str, gems: set[str], texts: list[str] = ()) -> dict:
     """{"boost": {timer: seconds}, "final"} of a companion's skill `name`: what makes its uses Ancestrally Boosted, by the
     supports in its gem (`gems`) and the lines on its own weapon; {} for a skill the boost leaves out."""
@@ -305,7 +329,8 @@ def spirits_said(moves: list[dict], got: dict, counted: float) -> str:
         return ""
     without, one = (min(rotation(moves, spirits=n, ring=ring)["dps"] for ring in (False, True)) / counted for n in (0, 1))
     by = sorted({t.split(" on ")[0] for m in moves for t in m.get("boost") or ()}
-                | ({missing10.CRESCENDO} if any(m.get("final") and m.get("steps") for m in moves) else set()))
+                | ({missing10.CRESCENDO} if any(m.get("final") and m.get("steps") for m in moves) else set())
+                | {m["name"] for m in moves if m.get("embodies") and got["uses"][m["name"]] > 0})
     each = ", ".join(f"{n} {rate:.2f} times a second ({rate / got['uses'][n]:.0%} of its uses)" for n, rate in got["boosts"].items())
     return (f" {' and '.join(by)}: two ancestral spirits repeat {each} at 50% less, a Bell's shockwaves too. Without them "
             f"x{without:.3f}; with one of the two reaching the boss x{one:.3f}.")
@@ -374,10 +399,10 @@ def bell_wave(sets: dict, level: dict, texts: list[str], durability: float) -> d
             "free": any(models.BELL_WEAPON_UNCOUNTED.match(t.strip()) for t in texts)}
 
 
-def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False) -> list[dict]:
+def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False, stretch: float = 0.0) -> list[dict]:
     """The skills the companion of group `index` uses (bridge companionSkills), as `rotation` reads them; "counted": what
     PoB scores for it (its first damage set at will). `boss`: also read what your build keeps on the boss (it moves damage,
-    never a use), where a skill of his asks."""
+    never a use), where a skill of his asks. `stretch`: the seconds he fights in a row, for his Glory (0: not known)."""
     from builder.search import bosses, models, squire_use
     from builder.search.usage import requirements, usage_rules
 
@@ -424,12 +449,15 @@ def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False) -
             "puts": {k: min(number(used.get(f"{k}ChancePerHit")) / 100, 1.0) for k in squire_use.AILMENT_LASTS},
             "combo": next((q.amount for q in asked if q.kind == "combo"), 0.0),
             "every": every_of(types, cooldown, number(used.get("Duration"))),
-            "strike": {"Attack", "Melee"} <= types and "Slam" not in types, "area": "Area" in types,
+            "strike": {"Attack", "Melee"} <= types and "Slam" not in types, "area": "Area" in types, "attack": "Attack" in types,
+            "stun": number(used.get("HeavyStunBuildupAvg")), "sure": number(used.get("HitChance", 100.0)) / 100,
+            "kaom": embodied_as(getattr(build, "ctx", None), r["name"], types),
             "counted": squire_use.pob_counts(r["name"], first)})
     if any(m["name"] == squire_use.BAIT for m in moves):  # (A67-650; asked only then)
         on_him = squire_use.hits_on_him(build, index, told.get("position"), seen["_boss"])
         moves = [squire_use.baited(m, on_him) if m["name"] == squire_use.BAIT else m for m in moves]
-    return squire_use.settled(moves, rotation, squire_use.boss_state(build) if boss and squire_use.wants_boss(moves) else {})
+    return squire_use.settled(moves, rotation, squire_use.boss_state(build) if boss and squire_use.wants_boss(moves) else {},
+                              seen, stretch)
 
 
 def every_of(types: set[str], cooldown: float, duration: float) -> float:
@@ -458,7 +486,7 @@ def rotation_model(name: str, group: int | None, moves: list[dict]) -> tuple[lis
     yours = ""
     if got["waves"] > 0 and not any((m.get("wave") or {}).get("free") for m in moves):
         most = max(rotation(moves, filled=True)["dps"], got["dps"]) / counted
-        yours = (f' (its text: "can be Hit by your skills"; whose, no source says: if yours filled every Bell of his, x{most:.3f} at most)')
+        yours = (f" (only his own hits ring his Bell, by the game's data and a guide: MEDIUM; if yours did too, x{most:.3f} at most)")
     said = "; ".join(f"{m['name']} {got['uses'][m['name']]:.2f} uses a second"
                      + (" in a series of " + ", ".join(f"{sum(d for _, d in s['lands']):,.0f}" for s in m["steps"])
                         if m.get("steps") else
@@ -559,16 +587,25 @@ def his_lines(build) -> list[str]:
 # - Souls (KeywordPopups SoulEater: 1% increased Skill Speed each, 50 at most, one lost each 0.5 s after 4 s without
 #   eating): "Eat a Soul when you Hit an enemy with an Open Weakness" on his gear, with "Reveal Weaknesses against Rare and
 #   Unique enemies" (his, or yours: Build.open_weakness_up): assumptions.soul_eater_average, the reader of your own Souls, at
-#   his hits a second, the revealed 45% of the boss's Life in 3 or 4 segments.
+#   his hits a second, while a Weakness is open.
+# - HOW LONG ONE IS OPEN (MISSING12, U190; HIGH): not for a time but while the boss's LIFE is inside a marked piece of its bar,
+#   45% of it in all (KeywordPopups RevealWeakness). Timed on the bar in three players' clips: Xesht (youtube o3aPJFx4dM8: the
+#   pieces 14-23, 35-62 and 65-74% of Life = 45.0%, open three times for 9 to 10 s of a 48 s fight; jo8DoVRLFX8: the same
+#   three places) and Olroth (cKEbtoItkh0: 10-28, 34-43 and 64-82%). So its share of the TIME is 45% of the Life at 20% more
+#   damage: conditions.open_weakness_share, 41%, the least it can be (as if he dealt all the damage; the more is yours, the
+#   nearer 45%). Before: 45% of the time. WEAK_PLACES are those two bosses' pieces, the only ones measured; another boss's may
+#   stand elsewhere (MEDIUM), so his Souls are the mean over the two (evenly spread pieces gave 5 to 15% more Souls).
 # - The Weakness itself: "Enemies with an Open Weakness you can see take 20% more damage from you" (KeywordPopups Weakness):
-#   for the 45% his own gloves reveal, on his hits (MEDIUM-LOW: "you" read as the one who reveals it).
+#   for that share of the time his own gloves reveal, on his hits (MEDIUM-LOW: "you" read as the one who reveals it).
 # On a map a Rare has the Weakness, not the pack: missing4.map_facts' share of the time on Rares.
 # Caveats checked: "maximum Rage" / "eaten souls" lines on his items are read; a Rage support in his gem is
 # Assumptions.minion_rage_supports' (its model already holds him near the maximum: his items then add nothing here).
 HIS_RAGE = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage on (?:Melee |Attack )?Hit$", re.I)
 HIS_RAGE_MAX = re.compile(r"^([+-]\d+) to maximum Rage$", re.I)
 RAGE_CAP, RAGE_GAP, REVIVE = 30.0, 0.5, 8.0  # Rage; s between two gains; s he is dead at least (KeywordPopups Reviving)
-OPEN_SHARE, OPEN_MORE = 0.45, 20.0  # (KeywordPopups RevealWeakness; Weakness)
+OPEN_SHARE, OPEN_MORE = 0.45, 20.0  # (KeywordPopups RevealWeakness: of the boss's Life; Weakness)
+# (from, to) in % of the boss's Life, each clip's pieces: Xesht, Olroth
+WEAK_PLACES = (((14.3, 23.3), (34.7, 61.7), (65.4, 74.4)), ((10.2, 28.2), (33.6, 42.6), (63.8, 81.8)))
 RAGE_ENTRY, SOULS_ENTRY = "model-squire2-his-rage", "model-squire2-his-souls"
 
 
@@ -603,35 +640,49 @@ def own_rage(name: str, group: int | None, texts: list[str], hits: float, stretc
               "play": f"{name} builds Rage by hitting: about {held:.0f} on average, {held:.0f}% more Attack damage."}])
 
 
+def open_stretches(stretch: float, share: float) -> list[list[tuple[float, float]]]:
+    """For each boss of WEAK_PLACES, [(from, to)] in seconds of `stretch` when a Weakness of its is open: `share` of the time in
+    all, as its Life falls evenly through the pieces and evenly through the rest."""
+    out = []
+    for pieces in WEAK_PLACES:
+        inside = sum(high - low for low, high in pieces)
+        now, life, spans = 0.0, 100.0, []
+        for low, high in sorted(pieces, reverse=True):
+            now += (life - high) / (100 - inside) * (1 - share) * stretch
+            spans.append((now, now + (high - low) / inside * share * stretch))
+            now, life = spans[-1][1], low
+        out.append(spans)
+    return out
+
+
 def own_souls(name: str, group: int | None, texts: list[str], hits: float, stretch: float, yours: float = 0.0,
               rares: float = 1.0) -> tuple[list[dict], list[dict]]:
     """(mods, notes) of the Souls his items let him eat; `yours`: the share of the fight your own build shows the boss's
     Weakness; `rares`: the share of the time his target can have one (1 on a boss)."""
-    from builder.search import assumptions as a, models
+    from builder.search import assumptions as a, conditions, models
 
     if not any(a.SOUL_OPEN_WEAKNESS.match(t) for t in texts):
         return [], []
-    his = OPEN_SHARE if any(a.SOUL_REVEAL.match(t) for t in texts) else 0.0
+    his = conditions.open_weakness_share(1 / (1 + OPEN_MORE / 100), OPEN_SHARE) if any(a.SOUL_REVEAL.match(t) for t in texts) else 0.0
     share = max(his, yours) * rares
     if share <= 0 or stretch <= 0:
         return [], []
     cap = max([int(m.group(1)) for t in texts if (m := a.SOUL_MAX_SET.match(t))] or [a.SOUL_MAX]) \
         + sum(int(m.group(1)) for t in texts if (m := a.SOUL_MAX_PLUS.match(t)))
-    runs = [a.soul_eater_average(stretch, a.even_segments(stretch, share, k), hits, 0.0, cap) for k in a.SOUL_SEGMENTS]
+    runs = [a.soul_eater_average(stretch, spans, hits, 0.0, cap) for spans in open_stretches(stretch, share)]
     souls = sum(runs) / len(runs)
-    full = a.soul_eater_average(stretch, a.even_segments(stretch, 1.0, 1), hits, 0.0, cap)  # (MISSING12, U190: the other reading's row)
     mods = [models.raw_mod("Speed", "INC", souls, name, minion=True)]
     if his:
         mods.append(models.raw_mod("Damage", "MORE", OPEN_MORE * his * rares, name, minion=True))
     return models.in_group(mods, group, {name}), [{
-        "label": f"{name}: the Souls he eats*", "value": f"{souls:.1f} Souls on average", "confidence": "LOW-MEDIUM",
+        "label": f"{name}: the Souls he eats*", "value": f"{souls:.1f} Souls on average", "confidence": "MEDIUM",
         "entry": SOULS_ENTRY,
         "basis": (f"each of his {hits:.1f} hits a second eats a Soul while the boss has an Open Weakness, {share:.0%} of the "
-                  f"fight in 3 or 4 even stretches, {cap} at most, 1% increased Skill Speed each"
+                  f"fight in 3 stretches, {cap} at most, 1% increased Skill Speed each"
                   + (f"; and {OPEN_MORE:g}% more damage to the boss while it is open, {his * rares:.0%} of the time: "
                      f"+{OPEN_MORE * his * rares:.0f}%" if his else "")
-                  + f"; from 0 again after each death ({stretch:.0f} s of fighting in a row). How long a Weakness stays open is an estimate: "
-                  f"open all the time he would hold {full:.1f} Souls" + (f" and deal {OPEN_MORE:g}% more" if his else "")),
+                  + f"; from 0 again after each death ({stretch:.0f} s of fighting in a row). A Weakness is open while the boss's "
+                  f"Life is in a marked piece of its bar, {OPEN_SHARE:.0%} of it in all (timed in three boss clips), not for a time"),
         "play": f"{name} speeds up as he hits the boss's Open Weakness: about {souls:.0f} Souls on average."}]
 
 
@@ -698,11 +749,11 @@ def in_the_fight(build, found: list, alive: dict | None = None, raging=()) -> tu
     if on_map is not None:
         fight = 1800.0
     for index, name in held.items():
-        got = rotation_model(name, index, moves_of(build, index, texts if name == "Summon Squire" else [], boss=True))
+        stretch = life_stretch(number(models.copy_get(alive or {}, name, index, 1.0)), fight)
+        got = rotation_model(name, index, moves_of(build, index, texts if name == "Summon Squire" else [], boss=True, stretch=stretch))
         mods, notes = mods + got[0], notes + got[1]
         if name != "Summon Squire" or not texts or not got[2]:
             continue
-        stretch = life_stretch(number(models.copy_get(alive or {}, name, index, 1.0)), fight)
         hits = got[2]["hits"]
         fury = own_rage(name, index, texts, hits, stretch) if (name, index) not in raging else ([], [])
         souls = own_souls(name, index, texts, hits, stretch, conditions.open_weakness_up(build)[0],
