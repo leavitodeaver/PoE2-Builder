@@ -1068,6 +1068,36 @@ do
 		end
 	end
 	bridge.fixRadiusMods = fixRadiusMods
+	-- (MISSING13, U249; E2, 26 Dec, real PoB POE2T39007; an UNDERCOUNT) FIVE LINES THAT COUNT ON AN ITEM BUT GAVE A PASSIVE IN A CIRCLE
+	-- NOTHING: four by our own ledger's words (items14-surpassing-pierce, tree10a-impale-magnitude, tread3-es-to-stun-threshold,
+	-- tread3-es-to-ailment-threshold), which correct a plain line alone, and "increased Parry Damage", which PoB reads in its second
+	-- pass over a line (a skill's name), and a circle's line gets one pass (ModParser 7177: parseMod without its `order`). Such a
+	-- line is parsed as the plain line is. (checked: all 205 live circle lines, E2; the four entries' `replace`.)
+	local PLAIN = {
+		{ "^%+?([%d%.]+)%% Surpassing chance to Pierce a target$", "%1%% chance to Pierce an Enemy" },
+		{ "^([%d%.]+)%% increased Impale Magnitude$", "%1%% increased Impale Effect" },
+		{ "^Add ([%d%.]+)%% of maximum Energy Shield to your (%a+) Threshold$", "Gain %1%% of maximum Energy Shield as additional %2 Threshold" },
+		{ "^([%d%.]+)%% increased Parry Damage$", "%1%% increased Parry Damage" },
+	}
+	local function plainCircle(line)
+		local kind, inner = line:match("^(%a+) Passive Skills in Radius also grant (.+)$")
+		for _, pair in ipairs(inner and PLAIN or { }) do
+			if inner:match(pair[1]) then
+				return kind == "Small" and "Normal" or kind, inner, (inner:gsub(pair[1], pair[2]))
+			end
+		end
+	end
+	local function addPlain(node, out, data, kind, inner, words)
+		if not node or node.type ~= kind or node.isAttribute then
+			return
+		end
+		local list, extra = modLib.parseMod(words)
+		for _, mod in ipairs(list and not extra and list or { }) do
+			mod = copyTable(mod)
+			mod.parsedLine, mod.source = inner, data.modSource
+			out:AddMod(mod)
+		end
+	end
 	-- (POBA3B, AUDIT69 A67-72; probes POE2T18219 / 18220) the passive trees PoB loaded BEFORE the parse wrappers above were
 	-- installed keep PoB's raw parse: 15 nodes' "Empowered Attacks deal N% increased Damage" (Bolstering Yell, Internal
 	-- Bleeding, Explosive Empowerment, the 16% smalls) still carried Condition:Empowered, and the tree's "Minions deal 30%
@@ -1088,6 +1118,7 @@ do
 	modLib.parseMod = function(line, ...)
 		local list, extra = parseBefore(line, ...)
 		if type(list) == "table" and type(line) == "string" and line:lower():match("also grant ") then
+			local kind, inner, words = plainCircle(line)  -- (U249)
 			for k, mod in ipairs(list) do
 				if mod.name == "JewelFunc" and type(mod.value) == "table" and type(mod.value.func) == "function" then
 					local value = { }
@@ -1098,6 +1129,9 @@ do
 					value.func = function(node, out, data)
 						local start = #out
 						func(node, out, data)
+						if words and #out == start then
+							addPlain(node, out, data, kind, inner, words)
+						end
 						fixRadiusMods(out, start)
 					end
 					mod.value = value

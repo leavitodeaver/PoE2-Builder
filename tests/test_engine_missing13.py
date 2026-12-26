@@ -3,6 +3,7 @@ circles overlap (U248)."""
 from __future__ import annotations
 
 import faulthandler
+import re
 
 import pytest
 
@@ -132,6 +133,93 @@ def test_u248_two_increased_effects_add_up(engine, circles):
     got = worn(engine, "Life", {a: grown[0], b: grown[1]}) - none
     print("PROBE effects", here, there, shared, a_line, got, expected)
     assert got == pytest.approx(expected, rel=0.01)
+
+
+PLATE = "Rarity: Rare\nProbe Plate\nIron Cuirass\nItem Level: 80\nImplicits: 0\n+1000 to maximum Energy Shield"
+RING = "Rarity: Rare\nProbe Band\nIron Ring\nItem Level: 80\nImplicits: 0\n"
+
+
+def test_u249_lines_our_ledger_rewords_count_inside_a_circle_too(engine, circles):
+    """(E2's U249) A line our ledger rewords, or one with a skill's name in it, gave a passive in a Time-Lost jewel's circle
+    nothing; now what the same line gives on an item. The two Thresholds move a shown number."""
+    slot, near = circles[0][0], circles[1][0]
+    engine.call("equip", slot="Body Armour", raw=PLATE, fields=[])
+    try:
+        for name, kind in (("StunThreshold", "Stun"), ("AilmentThreshold", "Ailment")):
+            none = stat(engine, name)
+            once = worn(engine, name, {"Ring 1": RING + f"Gain 50% of maximum Energy Shield as additional {kind} Threshold"}) - none
+            line = f"Small Passive Skills in Radius also grant Add 50% of maximum Energy Shield to your {kind} Threshold"
+            circle = worn(engine, name, {slot: jewel(line)}) - none
+            print("PROBE U249", name, none, once, circle, len(near))
+            assert once > 0 and circle == pytest.approx(once * len(near), rel=5e-3)
+    finally:
+        engine.call("equip", slot="Body Armour", raw=None, fields=[])
+
+
+def passive_lines(engine):
+    out = {}
+    for row in engine.call("sourceLines")["lines"]:
+        if row["source"].startswith("passive:"):
+            out.setdefault(row["source"], []).append(row["text"])
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def first(text):
+    found = re.search(r"\d*\.?\d+", text)
+    return float(found.group()) if found else 0.0
+
+
+def words(text):
+    """(a line without its first number, the number): the same line of several passives in order."""
+    return re.sub(r"\d*\.?\d+", "#", text, count=1), first(text)
+
+
+def test_u250_our_models_read_a_passives_line_with_its_effect(engine, circles):
+    """(E2's U250) A Time-Lost jewel's own "Effect of Small Passive Skills in Radius" scales Path of Building's modifiers; the
+    lines our models read held the written numbers."""
+    slot, near = circles[0][0], circles[1][0]
+    nodes = {n["id"]: n for n in GameData().tree["nodes"]}
+    inside = {f"passive:{nodes[i]['name']}" for i in near}
+    before = passive_lines(engine)
+    engine.call("equip", slot=slot, raw=jewel("Small Passive Skills in Radius also grant 20% increased Damage",
+                                              "50% increased Effect of Small Passive Skills in Radius"), fields=[])
+    try:
+        after = passive_lines(engine)
+    finally:
+        engine.call("equip", slot=slot, raw=None, fields=[])
+    extra = [t for source, texts in after.items() if "(radius of" in source for t in texts]
+    moved = {s for s in before if before[s] != after[s]}
+    print("PROBE U250", [(s, before[s], after[s]) for s in sorted(moved)], extra)
+    assert extra == ["30% increased Damage"] * len(near)  # (20% x 1.5, as Path of Building scales the granted line)
+    assert passive_lines(engine) == before
+    assert moved and moved <= inside  # (by name: a passive outside the circle may share one)
+    for source in moved:
+        for old, new in zip(sorted(before[source], key=words), sorted(after[source], key=words)):
+            whole = first(old) == int(first(old))
+            assert words(old)[0] == words(new)[0]
+            assert first(new) == first(old) or first(new) == pytest.approx(
+                int(first(old) * 1.5 + 1e-9) if whole else first(old) * 1.5, abs=0 if whole else 0.1), (old, new)
+
+
+def test_u250_hulking_form(engine):
+    """The Titan's "50% increased effect of Small Passive Skills": a small passive's line for our models, never a Notable's."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setClass", className="Warrior", ascendancy="Titan")
+    nodes = GameData().tree["nodes"]
+    titan = next(n["id"] for n in nodes if n["name"] == "Hulking Form")
+    small = next(n for n in nodes if n["type"] == "Normal" and n.get("stats") == ["Minions deal 10% increased Damage"]
+                 and not n.get("ascendancy"))
+    other = next(n for n in nodes if n["type"] == "Notable" and not n.get("ascendancy")
+                 and any(s.startswith("Minions deal ") for s in n.get("stats") or []))
+    engine.call("allocate", add=[small["id"], other["id"]], fields=[])
+    before = passive_lines(engine)
+    engine.call("allocate", add=[titan], fields=[])
+    after = passive_lines(engine)
+    mine, notable = f"passive:{small['name']}", f"passive:{other['name']}"
+    print("PROBE U250 Titan", before[mine], after[mine], before[notable], after[notable])
+    assert "Minions deal 10% increased Damage" in before[mine] and "Minions deal 15% increased Damage" in after[mine]
+    assert before[notable] == after[notable]
 
 
 @pytest.fixture(scope="module")
