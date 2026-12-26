@@ -601,7 +601,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
         from builder.search import decay_hits
 
         try:
-            # (MECHR64, an OVERCOUNT of the Decay for Soul Extraction: 1.22 hits a second on THE USER's build) without the
+            # (MECHR64, an OVERCOUNT of the Decay for Soul Extraction: PoB's nonstop rate on a private build) without the
             # Herald's own group, as the gem's reader: its Dreamer's Wrath is pressed about once a fight and priced there
             own = tuple(g["index"] for g in build.groups() if g.get("enabled", True)
                         and any(x.get("name") == models.HERALD_OF_CHAYULA for x in g.get("gems") or []))

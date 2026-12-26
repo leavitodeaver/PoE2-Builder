@@ -596,7 +596,7 @@ Endurance-charge consumption, Empowered-attack extra damage.
 | **0. Cleanup + engine spike** ✅ 2026-10-22 | Deleted `target*`, `dist`, stray `--help` (~262 GB freed); old source/docs in `legacy/`; `git init`; PoB2 dev pinned; headless boot on PoB's LuaJIT; bridge; test builds; gates; worker pool; release cross-check tool | Gates 1–3 pass on 4 generated builds and 5 of the user's builds; the release reproduces the PoB app's numbers exactly on all 5; ~3,200 what-ifs/s measured |
 | **1. Data, requests, UI shell** ✅ 2026-10-22 | Data dump (`python -m builder.data dump`); poe.ninja price feed; request schema + constraint compiler with tests; local web page (`python -m builder.web`): request form, saved requests, paste a code or share link → stats + Requested vs Delivered | Done. The progress stream moves to Phase 2 with the optimizer it reports on |
 | **2. Optimizer core** ✅ 2026-10-23 | Skeletons + probes (successive halving, replicas); gems (accelerated gem what-ifs, persistent skills under Spirit); tree (lazy-greedy paths, Steiner pairs, prune/regrow, attribute choices, exact ascendancy enumeration); uniques-only gear with budget at the source; condition resolver + quest rewards; feasibility penalties; kicks; Full DPS finalize with reload check; web page runs (`Optimize`, streamed progress, result + code); CLI `python -m builder.search` | Done. Beats naive baselines on all four benchmark skeletons in 2 minutes: Ice Shot Deadeye ×3.2, Spark Stormweaver ×8.5, Boneshatter Titan ×3.6, Raise Zombie Infernalist ×9.7 Full DPS vs greedy + uniques (`benchmarks/results/optimizer-20261023-023030.json`), all feasible, code verified, independent recheck agrees. Gate 5: 30/30 random requests over three seeds. Gates 1–3 still pass, fidelity exact on the release |
-| **3. Rares, budget, sockets** ✅ 2026-10-23 (partly) | Done: rares built affix by affix with tier/roll caps per gear tier; a rare price model (uncalibrated until the user calibrates it); λ budget allocation; runes/Soul Cores/Idols in sockets with per-character limits; rare and unique jewels in tree sockets; skill-cost sustain floor; every skill as a main skill (granted skills, trigger-rate assumptions, stat sets); rare price calibration against the official trade site ✅ 2026-10-24 (§7, Phase 5 findings); dual wielding, weapon swap, flasks and charms, seed codes and the Ritualist's third ring ✅ 2026-10-24 (Phase 3 follow-up findings). radius and Time-Lost jewels, Megalomaniac, jewels that free nodes from the connection rule, and a tree validity check ✅ 2026-10-24 ("Radius jewels and other tree-changing items"). Not yet: timeless jewels, corruption/desecration, weapon-set passive points | Gate 4: 3 of 4 usable reference builds beaten at their own defences (Explosive Transmutation ×14, Resonating Shield ×4.4, Ice Nova ×24; `benchmarks/results/gate4-20261023-155225.json`). The miss: Ritualist Explosive Spear ×0.11, built on dual wielding and an item-granted keystone, neither modeled then; now dual wielding and the Ritualist's third ring are modeled, and the stat set and condition sources are searched on purpose (Gate 4's Ritualist swing, below): ×0.55, ×0.60 and ×0.34 on three consecutive 10-minute runs of the committed code (`benchmarks/results/gate4-20261024-192040.json`, `-193046`, `-194050`; ×0.47, ×0.60 and ×0.53 before `c02c380`, `-175338`, `-180401`, `-181427`), every floor met, up from ×0.05 or ×0.23 by luck of the stat set (`gate4-20261024-162050.json`, `-153535`). The rest of the gap: an item-granted keystone (Black Scythe Training) and Megalomaniac and Heart of the Well, which the search doesn't propose; the reference loaded as a seed starts at 608K and short of Spirit, with its code's own config switches reset (2.42M with them: enemy resistances at -100, six Frenzy Charges). The user's 4,000-Mana Gemling request is met; Little Minions meets its 1.5M DPS gate (1.92M) |
+| **3. Rares, budget, sockets** ✅ 2026-10-23 (partly) | Done: rares built affix by affix with tier/roll caps per gear tier; a rare price model (uncalibrated until the user calibrates it); λ budget allocation; runes/Soul Cores/Idols in sockets with per-character limits; rare and unique jewels in tree sockets; skill-cost sustain floor; every skill as a main skill (granted skills, trigger-rate assumptions, stat sets); rare price calibration against the official trade site ✅ 2026-10-24 (§7, Phase 5 findings); dual wielding, weapon swap, flasks and charms, seed codes and the Ritualist's third ring ✅ 2026-10-24 (Phase 3 follow-up findings). radius and Time-Lost jewels, Megalomaniac, jewels that free nodes from the connection rule, and a tree validity check ✅ 2026-10-24 ("Radius jewels and other tree-changing items"). Not yet: timeless jewels, corruption/desecration, weapon-set passive points | Gate 4: 3 of 4 usable reference builds beaten at their own defences (Explosive Transmutation ×14, Resonating Shield ×4.4, Ice Nova ×24; `benchmarks/results/gate4-20261023-155225.json`). The miss: Ritualist Explosive Spear ×0.11, built on dual wielding and an item-granted keystone, neither modeled then; now dual wielding and the Ritualist's third ring are modeled, and the stat set and condition sources are searched on purpose (Gate 4's Ritualist swing, below): ×0.55, ×0.60 and ×0.34 on three consecutive 10-minute runs of the committed code (`benchmarks/results/gate4-20261024-192040.json`, `-193046`, `-194050`; ×0.47, ×0.60 and ×0.53 before `c02c380`, `-175338`, `-180401`, `-181427`), every floor met, up from ×0.05 or ×0.23 by luck of the stat set (`gate4-20261024-162050.json`, `-153535`). The rest of the gap: an item-granted keystone (Black Scythe Training) and Megalomaniac and Heart of the Well, which the search doesn't propose; the reference loaded as a seed starts at a quarter of its DPS and short of Spirit, with its code's own config switches reset (they had enemy resistances at -100, six Frenzy Charges). The first real request, with a Mana floor, is met; Little Minions meets its 1.5M DPS gate (1.92M) |
 | **4. Ledger + exploits** (started 2026-10-24) | Done: PoB's own gap list (885 passive, 454 unique lines it ignores); per-build blind spots in every result; ledger kinds `pob_gap` (translate an ignored line into lines PoB calculates), `pob_wrong` (replace a unique line PoB miscalculates) and `condition` (skills that switch a correction on); first research pass over 30 high-impact mechanics (43 ledger entries in all); custom models for Elemental Archon, meta-skill Energy, Darkness, Traveller's Wisdom, Elemental Expression and Baryanic Leylines' larger Time-Lost radius (§6). Not yet: approval queue, calibration form, exploits, the remaining custom models | Asterisked results; at least one exploit that works on the current patch modeled end to end |
 | **5. Results polish** (started 2026-10-24) | Done: Requested vs Delivered; shopping list in every result (slot, base, a rare's target affixes with tier and roll range, a unique's name and variant, runes and lineage gems, price with its confidence, total against the budget) with official trade-site links made on click; a chosen unique version priced from the trade site on click, and a Price unique versions job whose prices the search budgets From Nothing and Controlled Metamorphosis with; test-in-game checklist for every asterisked or not-modeled line. Not yet: saved history | Gate 6 |
 | **6. 1.0 refresh** | After PoB2 ships 1.0 support: move pin, dump data, rerun benchmarks, ledger review + research; recheck the 0.5 jewel craft (`JEWEL_CRAFTS`: four mods plus the effect line) and the tier-1 cap; recalibrate rare prices | All gates green on 1.0 data |
@@ -1226,7 +1226,7 @@ full path. Now they cost one point.
   found. That start is a snapshot the search never ends below (gate 4's "never worse"). Uniques are
   priced from the table; the code's rares and magic items count as the user's own (no price). Share
   links are resolved as on the web page, and the result reports the code's own numbers under the
-  request. The Ritualist reference starts at 608K under gate 4's request (2.42M before the reset:
+  request. The Ritualist reference starts at a quarter of its DPS under gate 4's request (before the reset
   its code had the boss frozen, shocked and maimed at -100% elemental resistances with six Frenzy
   and three Power Charges), short of Spirit once its weapon-set-2 items go (they fed set 1 through
   the removed grant), so its line trades damage for a legal build.
@@ -1238,8 +1238,8 @@ full path. Now they cost one point.
 - **A skill's chosen stat set survived nothing** (fixed 2026-10-24, c02c380). PoB keeps the skill part
   and stat set it calculates on the gem instance, and the bridge's setGroup built new instances
   whenever it rewrote a group's gems, so every support swap, and every undo of one, reset the main
-  skill to its first stat set. The user's Abyssal Lich Glacial Lance run showed 1M+ while searching
-  (Explosion stat set, 1,021,145) and delivered 612,931 (Spear) after finalize's support polish.
+  skill to its first stat set. A Glacial Lance run showed the Explosion stat set's DPS while searching and
+  delivered x0.6 of it (Spear) after finalize's support polish.
   setGroup now carries each gem's part and stat set over. Search.run also keeps a snapshot of where
   it started and never ends below it: a pass the deadline cuts short can stop inside a block, and
   before any pass had finished without improving there was nothing to go back to. The run's last
@@ -1269,9 +1269,8 @@ full path. Now they cost one point.
   suffixes. Each affix is first scored alone, then the best gain is added until nothing pays. The
   gear tier sets item level, the best tier allowed and the roll: league start ilvl 68, tier ≥ 4,
   30% rolls; mid 78, tier ≥ 2, 50%; endgame 82, any tier, 70%; mirror 86, any, 100%. Rares took
-  Ice Shot Deadeye from 446k to 1.28M DPS on the same 20 divines, and the user's first request
-  (Gemling Glacial Lance, MoM, 4,000 Mana, 75% all resistances) from infeasible to met: 4,006 Mana,
-  77% everywhere, 314k DPS.
+  Ice Shot Deadeye from 446k to 1.28M DPS on the same 20 divines, and a first real request
+  (Mind over Matter, a Mana floor, 75% all resistances) from infeasible to met.
 - **Rare prices are an uncalibrated estimate**: 0.02 divine × 4 per tier-1 affix, × 1.8 per tier 2,
   × 1.25 per tier 3, × 1.05 otherwise, × 2 for the main weapon, labelled as such in the result.
   The trade-API calibration job isn't built yet.
@@ -1292,8 +1291,7 @@ full path. Now they cost one point.
   reached "2.4M" while spending 3,263 Mana/s against 114 regeneration and 1,166 Life/s with no
   recovery. Recovery (regeneration, leech, on-hit) covering under 10% of the per-second cost is now a
   requirement-style shortfall, and the result shows the share. Flasks weren't modeled then (they
-  now count at the rate their charges are sustained), so the bar is set from the user's own builds: their endgame references sustain 19% (Ritualist, 3.66M), 47% and
-  71%; a 25% bar rejected the strongest of them and halved an Ice Shot build's attack speed.
+  now count at the rate their charges are sustained), so the bar is set from real endgame builds, which sustain a fifth to two thirds; a 25% bar rejected the strongest of them and halved an Ice Shot build's attack speed.
 - **Every skill is a candidate.** Skills a passive or unique grants become skeletons that require
   their source; the skill screen no longer filters by skill type; the main skill's stat set (e.g.
   the Fire, Cold or Lightning storm) is chosen by score. Where PoB has no trigger for a skill, an
@@ -1338,14 +1336,14 @@ full path. Now they cost one point.
   lists as counts and the score treats each as a hard deficit.
 - **Feasibility comes first.** The score is log DPS minus weighted deficits plus a fixed cost for
   being short at all (3 for request floors, 8 for game limits: attributes, Spirit). Fixed weights
-  weren't enough: in the user's first test (Gemling, Glacial Lance, MoM, pure Armour, 75% all
-  resistances incl. chaos, 4,000 Mana) the search stopped at 1,758–2,165 Mana, because closing a
+  weren't enough: in a first real test (a Mana floor, pure Armour, 75% all
+  resistances incl. chaos) the search stopped at about half the Mana asked, because closing a
   big gap takes several moves that each lose a lot of DPS. Now a requirement still short after a
   pass, and no closer than before, gets its weight ×4 (up to ×64); on the second raise the tree is
-  cleared and regrown; results are ranked by shortfall first, then DPS. That run then reached 3,560
-  Mana with everything else met (with a Focus; 1H weapons now get Shield and Focus skeletons). Experiments put the ceiling there: ~2,900–3,100 Mana with the
-  other requirements held (4,777 with Mana alone), so the request needs rare gear (Phase 3). The
-  cost of a hard floor that can't be met is damage: the closest build had 8.5k DPS. The relaxation
+  cleared and regrown; results are ranked by shortfall first, then DPS. That run then reached 89% of
+  the Mana with everything else met (with a Focus; 1H weapons now get Shield and Focus skeletons). Experiments put the ceiling there: about three quarters of the Mana asked with the
+  other requirements held (a fifth more than asked with Mana alone), so the request needs rare gear (Phase 3). The
+  cost of a hard floor that can't be met is damage: the closest build had little left. The relaxation
   hint says so.
 - **Where the time goes** (one worker, ~250 what-ifs/s): full support sweeps (5 slots × ~250
   candidates), full gear sweeps (~350 items) and ascendancy enumeration are the expensive blocks,
@@ -1407,7 +1405,7 @@ full path. Now they cost one point.
 - **PoB warns but still calculates** when requirements aren't met (e.g. "You do not meet the
   Intelligence requirement"). The constraint layer must check requirements itself rather than
   rely on PoB rejecting the build.
-- **Real endgame builds are much heavier than test builds.** On the user's 27-group Ritualist:
+- **Real endgame builds are much heavier than test builds.** On a 27-group endgame build:
   load 1 s, full recalculation 0.4 s, what-if 100 ms with Full DPS vs 4.6 ms main-skill only.
   Main-skill screening is mandatory, not optional.
 

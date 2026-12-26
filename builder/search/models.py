@@ -21671,8 +21671,8 @@ def herald_of_chayula_model(main: Skill | None, scored: str | None, sets: list[d
 # build.decay_sources) (checked: every reader of "decay" in builder/ and engine/ by meaning: per_decay_consumed,
 # decay_to_consume, decay_sources, Herald of Chayula, Dreamer's Wrath: preview new_nodes / soul, complements' Decay
 # state (a label only), models' Decay tables).
-# (MECHR63) POE2T29506 saw no Full DPS from the Herald's group, but that isn't so on every build: on THE USER's, PoB's own
-# "Herald of Chayula" Full DPS entry scores the Explosion as a weapon hit nonstop (2,695 DPS at rest; MECHR62's reading user_join.json, 22 Dec), so
+# (MECHR63) POE2T29506 saw no Full DPS from the Herald's group, but that isn't so on every build: on a private one, PoB's own
+# "Herald of Chayula" Full DPS entry scores the Explosion as a weapon hit nonstop (some 2% of its DPS; MECHR62's reading, 22 Dec), so
 # Assumptions.models cuts that entry wherever this model runs. The passive's skill and the gem are ONE reader now
 # (new_nodes only lists the Decay sources), and decay_hits.attack_hits counts every non-Herald Attack that hits the boss.
 # The Decay a non-Herald Attack hit (HERALD_CHAYULA_DECAY_10 at the skill's level) x the build's attack hits on the boss, plus
@@ -38561,8 +38561,8 @@ def brambles_model(slam: str, slam_rate: float, slam_basis: str, row: dict) -> l
 # (Skyfall; MECHC54: counted since, GLORY_FROM_WARD), Walking Calamity's own source (MECHC59: counted since,
 # GLORY_FROM_RAGE), increased Glory generation and Daresso's Passion's lower cost.
 BOSS_POWER = 20
-# (MECHC55; the manager 00:10 23 Nov, the user's Oracle build: War Banner's Glory read from the main skill's hits alone,
-# 0.18 a second with Tempest Bell used 19% of the fight, though Quarterstaff Strike attacks the rest) The banners' Glory
+# (MECHC55; the manager 00:10 23 Nov, an Oracle build: War Banner's Glory read from the main skill's hits alone,
+# a few a minute with Tempest Bell used a fifth of the fight, though Quarterstaff Strike attacks the rest) The banners' Glory
 # comes from EVERY Attack hit you land: their buff skill's description "While active, Attacking enemies builds Glory"
 # (ActiveSkills war_banner_reservation / defiance_banner_reservation / dread_banner_reservation, game 26650308; the stat
 # active_skill_generates_mp_%_glory_per_attack_hit, no skill named). So stats[OTHER_ATTACK_HITS] = (the build's other
@@ -40986,9 +40986,9 @@ def uses_fit(g: dict) -> float:
     return mine + (1.0 - mine) * g["fit"]
 
 
-# (MECHR49 row 2, the manager 20 Dec 00:20; THE USER's 19 Dec build) An add a model credits to a pressed group may come
+# (MECHR49 row 2, the manager 20 Dec 00:20; a private build) An add a model credits to a pressed group may come
 # from only SOME of its asked uses: Gladiator's Prowess's Blood-and-Sand payoff on a side Cyclone comes from the uses that
-# find a Frenzy Charge, min(its asked presses, the Frenzy made: 0.014/s of 0.25-0.5/s asked), while its Strike and its
+# find a Frenzy Charge, min(its asked presses, the Frenzy made: a twentieth of what is asked), while its Strike and its
 # Parried consume come from every use. The ledger priced every asked second of it at the average, so the whole ask paid
 # 8,561 a second of time, under Blade Conduit's 10,018, and got none of the fight: the charge-fed uses (worth ~110,000 a
 # second of time each) went with the rest, and the press round's kept rate ended at Prowess 0% (real PoB POE2T35366:
@@ -41096,8 +41096,8 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     return scales, notes
 
 
-# (MECHR47; REFBUILD1 probe 5 POE2T35206 via the manager 19 Dec 20:38, THE USER's build, an UNDERCOUNT of ~15-20k DPS)
-# A COOLDOWN-GATED main (Tear Through Reality: PoB's Speed 0.32/s is its cooldown's, ~0.52 s a use) was given "the rest"
+# (MECHR47; REFBUILD1 probe 5 POE2T35206 via the manager 19 Dec 20:38, a private build, an UNDERCOUNT of an eighth of it or more)
+# A COOLDOWN-GATED main (Tear Through Reality: PoB's Speed ~0.3/s is its cooldown's, ~0.5 s a use) was given "the rest"
 # of the fight and priced each second at its whole DPS over that rest, so every pressed side skill (Cyclone, Blade
 # Conduit, Gladiator's Prowess, Sandblast) paid less a second and got 0, though the main can't use the time: its cooldown
 # leaves it idle. Now such a main needs only its own uses x its use time (main_need: PoB's Speed x press_action, the use

@@ -674,7 +674,7 @@ def use_share(stats: dict) -> float:
 # the main's DPS in PoB's output, which holds the cost cap's own cut (Assumptions.mana_cap's ManaCap "DPS" MORE). With
 # Mind over Matter the cap reads those hits' Mana drain, so a cut lengthened the fight, raised the drain and deepened
 # the cut a pass later: the cap fed itself, and where a pass ever held a low cut the build stayed there (THE USER's run1
-# + Lightning Coil with a 25% Mind over Matter ring: the mapping score 81,501 -> 3.2, "a pack dies in 299.19 s" where
+# + Lightning Coil with a 25% Mind over Matter ring: the mapping score fell to nothing, "a pack dies in 299.19 s" where
 # the uncut DPS kills it in ~7 s). The boss fight's length is already read at the main's FULL pace for the same cap
 # (flasks.FULL_PACE, R10 MODEL16: a fixed point, the answer not depending on the cut held); the pack's fight now is too:
 # its damage and uses / the cost caps' own share (the bridge's LedgerCostShare: the Mana and Runic Ward caps' lines, not

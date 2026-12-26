@@ -115,13 +115,13 @@ class Arm:
 
 
 def test_an_arm_is_read_at_rest_not_after_one_settle():
-    # THE USER's build standing (POE2T36741): 106,992 after one settle, then 114,338 / 114,257 / 114,350
-    a = Arm([106_991.8, 114_338.1, 114_257.3, 114_350.2, 114_299.8], settles=inner.DISTANCE_SETTLES)
+    # a private build standing (POE2T36741): 6% short after one settle, then three readings within 0.1%
+    a = Arm([94_000.0, 100_100.0, 100_030.0, 100_110.0, 100_060.0], settles=inner.DISTANCE_SETTLES)
     Search.settle_arm(a)
-    assert a.now == 114_257.3 and a.n == 3  # (moved by under 0.1%: at rest, no more settles)
-    b = Arm([168_789.0, 155_423.0, 155_406.0, 155_387.0])
+    assert a.now == 100_030.0 and a.n == 3  # (moved by under 0.1%: at rest, no more settles)
+    b = Arm([109_000.0, 100_050.0, 100_040.0, 100_030.0])
     Search.settle_arm(b)
-    assert b.now == 155_423.0 and b.n == 2  # (mid-search: two)
+    assert b.now == 100_050.0 and b.n == 2  # (mid-search: two)
 
 
 def test_an_arm_at_rest_costs_one_settle():

@@ -1,7 +1,7 @@
 """MECHR50 row 1 (REFBUILD3 M-O0): the main's press scale carries the objective's busy given back (models'
 _player_time_ledger), which Objective.dps takes off again as main_dps x busy. The by-source readers (dps_sources,
 involvement.entry_rows, full_dps_entry) applied the scale and never took the busy off: Tear Through Reality's rows read
-x(1 + busy). Numbers from real PoB POE2T35601 (THE USER's build at the press round). Pure."""
+x(1 + busy). Shaped as real PoB POE2T35601 read a private build at the press round; the numbers are round ones. Pure."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -12,11 +12,11 @@ from builder.search import involvement, objective as objective_mod
 from builder.search.inner import dps_sources
 
 MAIN = "Tear Through Reality"
-STATS = {"FullDPS": 100798.5, "SkillDPS": [
-    {"name": "Best Ignite DPS", "source": MAIN, "dps": 39592.0, "count": 1},
-    {"name": MAIN, "dps": 7869.0, "count": 1},
-    {"name": "Chayula's Will", "dps": 32657.0, "count": 1},
-    {"name": "Cyclone", "dps": 7230.0, "count": 1},
+STATS = {"FullDPS": 90_000.0, "SkillDPS": [
+    {"name": "Best Ignite DPS", "source": MAIN, "dps": 40_000.0, "count": 1},
+    {"name": MAIN, "dps": 8_000.0, "count": 1},
+    {"name": "Chayula's Will", "dps": 30_000.0, "count": 1},
+    {"name": "Cyclone", "dps": 7_000.0, "count": 1},
 ]}
 
 
@@ -33,18 +33,18 @@ def _ignite_key(scale):
 
 def test_dps_sources_take_the_busy_off_the_mains_entries():
     rows = {r["name"]: r["dps"] for r in dps_sources(_objective(), STATS, {})}
-    assert rows[f"Best Ignite DPS ({MAIN})"] == pytest.approx(39592.0, abs=0.1)
-    assert rows[MAIN] == pytest.approx(7869.0, abs=0.1)
-    assert rows["Chayula's Will"] == pytest.approx(32657.0)
-    assert rows["Cyclone"] == pytest.approx(7230.0 * 0.548, abs=0.1)
+    assert rows[f"Best Ignite DPS ({MAIN})"] == pytest.approx(40_000.0, abs=0.1)
+    assert rows[MAIN] == pytest.approx(8_000.0, abs=0.1)
+    assert rows["Chayula's Will"] == pytest.approx(30_000.0)
+    assert rows["Cyclone"] == pytest.approx(7_000.0 * 0.548, abs=0.1)
 
 
 def test_entry_rows_too_and_the_switch(monkeypatch):
     rows = {r["name"]: r["dps"] for r in involvement.entry_rows(_objective(), STATS, {}, MAIN, {})}
-    assert rows[MAIN] == pytest.approx(7869.0)
+    assert rows[MAIN] == pytest.approx(8_000.0)
     monkeypatch.setattr(objective_mod, "SOURCES_BUSY_OFF", False)
     rows = {r["name"]: r["dps"] for r in involvement.entry_rows(_objective(), STATS, {}, MAIN, {})}
-    assert rows[MAIN] == pytest.approx(7869.0 * 1.1331)
+    assert rows[MAIN] == pytest.approx(8_000.0 * 1.1331)
 
 
 def test_busy_back_only_on_the_mains_entries():

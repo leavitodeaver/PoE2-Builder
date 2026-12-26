@@ -1,6 +1,6 @@
 """SEARCHB40: the fine pass re-chooses the main group's quick coarse picks (coarse_fill.fine_supports). POE2T35480 /
-35481 (run1fixed 900 s seed 1, perf-186r): ON delivered the quick pass's tag-picked main set unchanged, 30,997 DPS
-against OFF's 130,770, whose fine pass filled the empty main with real trials. Pure: stand-ins, no PoB."""
+35481 (run1fixed 900 s seed 1, perf-186r): ON delivered the quick pass's tag-picked main set unchanged, a quarter
+of OFF's DPS, whose fine pass filled the empty main with real trials. Pure: stand-ins, no PoB."""
 from __future__ import annotations
 
 import types

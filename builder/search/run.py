@@ -198,7 +198,7 @@ def finalize_costs_args(run: "Run", quick: bool) -> dict:
 TASK_CLOSE = os.environ.get("POE2_SEARCH_TASK_CLOSE", "1") != "0"
 # (PERF188 row 1; SEARCHB39's POE2T35041: run1fixed, 900 s, 3 workers) the SLOWEST close-out was a single probe task's
 # ascendancy step running 127.65 s past its deadline (the other two: 2.05 / 2.59 s); ~131 s then came off each focus
-# round, which left both under 5 s, so neither ran (ON 43,940 vs OFF 141,754 DPS). One task's step overrun says little
+# round, which left both under 5 s, so neither ran (ON x0.3 of OFF's DPS). One task's step overrun says little
 # about the next round's tasks (it is that step's own leak, named in the task's "overrun"): the round's reading is now the
 # MEDIAN close-out of its tasks (TASK_CLOSE_MEDIAN), and what comes off a focus round is at most TASK_CLOSE_SHARE of its
 # seconds, so the fine pass always keeps most of its time; what a round still runs over comes off the next round's seconds

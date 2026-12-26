@@ -1,4 +1,4 @@
-"""SEARCHB48 row 4 (THE USER's Ice Shot request, POE2T37277): a run delivered 2,126 DPS that settles at 503. Its setup was built around
+"""SEARCHB48 row 4 (an Ice Shot request, POE2T37277): a run delivered four times the DPS it settles at. Its setup was built around
 Malice from Font of Power, a Sceptre, on a Bow: the item can't be worn there, so a side skill became the main group without the
 Full DPS flag, and the DPS fell back to a triggered skill used nonstop."""
 from __future__ import annotations

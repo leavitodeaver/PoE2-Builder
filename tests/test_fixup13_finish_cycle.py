@@ -1,6 +1,6 @@
-"""FIXUP13, AUDIT106 A67-505 (an OVERCOUNT hazard): THE USER's build alternates between two states each time the models
-are applied (83,519 / 83,444; PERF190's POE2T35470 / 35471). finish_to_rest compared PASS ends, so with an even number of
-applies a pass every pass ended on the same phase and read "at rest" on it (WEIGH_REST delivered 83,520). Now the
+"""FIXUP13, AUDIT106 A67-505 (an OVERCOUNT hazard): a private build alternates between two states each time the models
+are applied (0.09% apart; PERF190's POE2T35470 / 35471). finish_to_rest compared PASS ends, so with an even number of
+applies a pass every pass ended on the same phase and read "at rest" on it (WEIGH_REST delivered the higher). Now the
 delivered state is probed with the models applied again (inner.finish_cycle_probe): a 2-cycle delivers the LOWER state
 whatever phase the passes ended on. Pure: stand-in builds."""
 from __future__ import annotations
@@ -12,7 +12,7 @@ import pytest
 
 from builder.search import inner
 
-HIGH, LOW = 83519.0, 83444.0
+HIGH, LOW = 100_090.0, 100_000.0
 
 
 def _search(flips: bool, start: float, applies_a_pass: int, drift: float = 0.0, gems: bool = False):
@@ -53,7 +53,7 @@ def test_an_even_apply_pass_that_reads_at_rest_on_either_phase_delivers_the_lowe
     assert search.finish_at_rest  # (the pass ends repeat: the old guard saw no move)
     assert search.build.stats["dps"] == LOW
     assert search.finish_cycle["found"] == "2-cycle"
-    assert "alternate between two states" in search.finish_cycle_note and "83,444.0" in search.finish_cycle_note
+    assert "alternate between two states" in search.finish_cycle_note and "100,000.0" in search.finish_cycle_note
 
 
 @pytest.mark.parametrize("start", [HIGH, LOW])

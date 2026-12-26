@@ -1,4 +1,4 @@
-"""SEARCHB42 rows 1 and 2 (SEARCHB41's POE2T35576, run1fixed seed 3: quick coarse ON 19,934 vs OFF 95,244): the quick
+"""SEARCHB42 rows 1 and 2 (SEARCHB41's POE2T35576, run1fixed seed 3: quick coarse ON a fifth of OFF's DPS): the quick
 fill leaves the fine pass's sockets open: the main's once its re-choice by real trials has started, and a damage group's
 whose damage the score can't read yet. Pure: SEARCHB39's stand-ins, no PoB."""
 from __future__ import annotations

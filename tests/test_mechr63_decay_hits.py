@@ -1,4 +1,4 @@
-"""MECHR63 row 1 (THE USER's build): every hit that inflicts Herald of Chayula's Decay is counted once, with the 1.0
+"""MECHR63 row 1 (a private build): every hit that inflicts Herald of Chayula's Decay is counted once, with the 1.0
 passive held or not; PoB's weapon-hit entry for the Herald comes out; the Archon tornadoes and the Sandblast disk feed
 Glory. Pure: stand-in builds."""
 from __future__ import annotations
@@ -73,7 +73,7 @@ RATES = {(3, 1, ()): _row("Cyclone", 4.0), (3, 2, ()): _row("Volcanic Eruption",
 
 
 def test_the_passive_and_the_gem_read_the_same_hits():
-    """THE USER's build read 57 DPS with the 1.0 tree on and 1,354 with it off: one number now."""
+    """A private build read a 24th of the DPS with the 1.0 tree on that it read with it off: one number now."""
     per = models.decay_from_hits(models.HERALD_OF_CHAYULA, 1.0, 19)
     want = (0.4 + 4.0 * 0.25 + 4.0 * 0.25) * per  # (the main, Cyclone at its press share, one Eruption a Cyclone hit)
     got = []

@@ -1,5 +1,5 @@
-"""SEARCHB46 row 3: a granted skill the build also holds as a written group counts once, in the search too (THE USER's build
-delivered 139,088 and read 136,375 from its own code: Herald of Chayula counted twice)."""
+"""SEARCHB46 row 3: a granted skill the build also holds as a written group counts once, in the search too (a private build
+was delivered 2% above what its own code reads: Herald of Chayula counted twice)."""
 from types import SimpleNamespace
 
 from builder.search import inner

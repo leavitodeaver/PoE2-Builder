@@ -5575,7 +5575,7 @@ RAGE_EDGE_TOL = 0.01
 # smooth reading closes in, a step line's jumps back to one of its two values, so RAGE_SWING_FLIPS readings of two values, none
 # at rest, are the RAGE EDGE above and its lower state is held (before, a smooth swing that crossed a whole Rage was held at
 # its lower side too: an UNDERCOUNT of up to half a Rage). POE2_RAGE_SWING=0: as before.
-# THE ROUNDED STEP (POE2T38614, the same build with the step above alone: 281,950 to 285,306 Full DPS for ever, its Rage within
+# THE ROUNDED STEP (POE2T38614, the same build with the step above alone: its Full DPS 1.2% up and down for ever, its Rage within
 # 15.48 to 15.51): PoB rounds the damage base to whole numbers where types convert (CalcOffence 83, calcConvertedDamage), so a
 # weapon's "Adds 1 to 2 Chaos Damage per Rage" at 15.49 Rage counts 15 and at 15.51 counts 16, 0.9% of this build's damage, and
 # the agreeing point sits ON that step: just under it the fight is long enough for more Rage, just over it too short for as
@@ -7624,7 +7624,7 @@ DEBUFF_NOT_SOURCE = re.compile(r"\b(?:increased|reduced|more|less)\b|\bagainst\b
 # skills only items or passives grant (Context.all_gems has them). So a curse socketed in Bijouborne's item-granted Cast
 # on Charm Use found no "Meta" gem in its group and was read as "cast by hand every 9 s" (97% of the fight, its cast
 # time charged), though PoB marks it Triggered and its trigger rate was 0 (no charm fires on the worst-case boss): run1's
-# AFTER build read FullDPS 190,777 -> 250,851 with a Dominate that is never cast. With every gem read, the meta is found
+# AFTER build read x1.3 its FullDPS with a Dominate that is never cast. With every gem read, the meta is found
 # and the curse takes the meta's trigger rate (models.curse_uses: 0 a second -> 0% of the fight). A real gem name wins
 # in all_gems, so a gem Context.gems held reads the same. POE2_CURSE_ALL_GEMS=0: before.
 def curse_gems(ctx) -> dict:
@@ -10985,8 +10985,8 @@ def ignite_roll_chance(stats: dict, live: float, together: float = 1.0, fallback
 # raised the main's Ignited UPTIME but kept PoB's INSTANCE. PoB's instance is weighted by where its applications come
 # from: (hit x chanceFromHit + crit x chanceFromCrit) / (chanceFromHit + chanceFromCrit), chanceFromHit = OnHit x (1 -
 # crit), chanceFromCrit = OnCrit x crit (CalcOffence 5111-5121; its crit chance is raised only for a potential over 1,
-# 5352). A low-chance hit therefore Ignites mostly on crits, and its instance is near the crit's (THE USER's TTR Dash:
-# 24% a hit, ~59-63k an instance at potential 0.32; REFBUILD2, POE2T35210 / 35211). Live Flammability adds the SAME
+# 5352). A low-chance hit therefore Ignites mostly on crits, and its instance is near the crit's (a private build's TTR Dash:
+# about a quarter a hit, at a potential under 1; REFBUILD2, POE2T35210 / 35211). Live Flammability adds the SAME
 # chance to every hit (KeywordPopups Flammability: "the total Magnitude of Flammability on the target"), so the extra
 # Ignites come from crits and non-crits in their hit shares (1 - crit : crit), mostly non-crits. Ignite doesn't stack:
 # PoB's maxStacks 1 (CalcOffence 5229) and its "only top applications apply" shift for potential > 1 (5303-5306, 5352)
@@ -16507,11 +16507,11 @@ BRIDGE_FLAG_PREFIX = "bridgeCondition"  # (engine/bridge.lua installBridgeCondit
 
 
 def is_flag_var(var: str) -> bool:
-    """(FIXUP7, an OVERCOUNT up to ~38% on THE USER's run1, ROLES4 round 3) A config var whose 0 means OFF, so a 0 found
+    """(FIXUP7, an OVERCOUNT up to ~38% on one big build, ROLES4 round 3) A config var whose 0 means OFF, so a 0 found
     for it is written as False: PoB's check boxes (pob_check_vars, MECH86) and the bridge's own "bridgeCondition<Name>"
     flags. installBridgeConditions turned a flag on for any value Lua finds true, and Lua's 0 is true, so a condition
     found "never" (value 0.0: poba4.low_life_flag_condition's "never on Low Life ... no count-as line of yours" for any
-    build with an "on Low Life" line of its own) set Condition:LowLife all fight: run1's Full DPS 228,185 here vs 141,789
+    build with an "on Low Life" line of its own) set Condition:LowLife all fight: run1's Full DPS x1.6 of what it is
     when its exported code (which doesn't carry the bridge input) reloads in PoB. The bridge now also reads 0 as off."""
     return var in pob_check_vars() or var.startswith(BRIDGE_FLAG_PREFIX)
 

@@ -2,8 +2,8 @@
 
 The search's own items get the ledger's corrections where it builds them (Context.corrected_raw for uniques,
 ledger.items.corrected_item for rares / magic / normal items), but a pasted code's items were loaded as PoB reads them:
-none of the `pob_gap` stand-ins or `pob_wrong` fixes reached them. THE USER's Acolyte of Chayula code read Tear Through
-Reality at 74,832 as pasted against 446,375 with Benevolence's stand-ins (Chaos Incarnate's conversions, Chaos-can-Ignite
+none of the `pob_gap` stand-ins or `pob_wrong` fixes reached them. A private Acolyte of Chayula code read Tear Through
+Reality at a sixth, as pasted, of what it reads with Benevolence's stand-ins (Chaos Incarnate's conversions, Chaos-can-Ignite
 / Ignite-as-Chaos, "Attacks with this Weapon have 240% increased Magnitude of Ignite").
 
 `correct_loaded(call)` re-equips every equipped item (gear, flasks, charms, tree-socketed jewels: bridge.equipped's

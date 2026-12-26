@@ -1,4 +1,4 @@
-"""FIXUP7 (an OVERCOUNT up to ~38% on THE USER's run1, ROLES4 round 3): a bridge flag found "never" (0.0) is written OFF.
+"""FIXUP7 (an OVERCOUNT up to ~38% on one big build, ROLES4 round 3): a bridge flag found "never" (0.0) is written OFF.
 
 engine/bridge.lua's installBridgeConditions turned Condition:<Name> on for any value Lua finds true, and Lua's 0 is
 true; poba4.low_life_flag_condition returns (0.0, "never on Low Life ...") for every build with an "on Low Life" line of

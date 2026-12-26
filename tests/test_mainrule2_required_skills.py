@@ -147,16 +147,16 @@ def test_every_required_skills_group_counts_in_full_dps():
 
 
 def test_one_skills_entries_are_one_row_and_set_the_bar_together():
-    """(POE2T35267, THE USER's build: Herald of Chayula's PoB entry 1,940 and the model's 'Herald Of Chayula Gem
-    (computed outside PoB)' 965 showed as two skills) One skill: one row, one bar."""
+    """(POE2T35267, a private build: Herald of Chayula's PoB entry and the model's 'Herald Of Chayula Gem
+    (computed outside PoB)' showed as two skills) One skill: one row, one bar."""
     rows = [{"name": "Cyclone", "dps": 2500.0, "weight": 1.0, "why": "the main skill's own damage"},
-            {"name": "Herald of Chayula", "dps": 1940.0, "weight": 0.0, "why": "on its own"},
-            {"name": "Herald Of Chayula Gem (computed outside PoB)", "dps": 965.0, "weight": 0.0, "why": "on its own"}]
+            {"name": "Herald of Chayula", "dps": 2000.0, "weight": 0.0, "why": "on its own"},
+            {"name": "Herald Of Chayula Gem (computed outside PoB)", "dps": 1000.0, "weight": 0.0, "why": "on its own"}]
     table = involvement.skill_table(rows, ["Cyclone"])
     by = {r["skill"]: r for r in table["rows"]}
-    assert set(by) == {"Cyclone", "Herald of Chayula"} and by["Herald of Chayula"]["dps"] == 2905.0
+    assert set(by) == {"Cyclone", "Herald of Chayula"} and by["Herald of Chayula"]["dps"] == 3000.0
     assert len(by["Herald of Chayula"]["parts"]) == 2
-    assert table["bar"] == 2905.0 and table["flagged"] == ["Cyclone"]
+    assert table["bar"] == 3000.0 and table["flagged"] == ["Cyclone"]
     assert by["Cyclone"]["parts"][0]["why"] == "its own damage"  # (no "main skill" wording in the table)
 
 

@@ -9291,7 +9291,7 @@ do  -- (SEEDFIX1, RESEARCH114 Q1; an UNDERCOUNT. One block: the main chunk is at
 	-- patch 0.2.0: Detonating Arrow's skill gain now applies "before" non-skill conversion / gain). So what a SKILL'S OWN
 	-- stats gain as extra damage is then converted by the other sources' conversion. PoB adds every gain after all
 	-- conversion and never converts it (CalcOffence calcGainedDamage / gainTable), so Tear Through Reality's "Gains 100%
-	-- of damage as Fire" stayed Fire under Benevolence's Chaos Incarnate (THE USER's Dash: ~19k Fire of a ~197k hit).
+	-- of damage as Fire" stayed Fire under Benevolence's Chaos Incarnate (a private build's Dash: a tenth of its hit).
 	-- Here, before PoB's offence runs, each of the active skill's own gain mods (source = its granted effect's modSource,
 	-- or a Skill...GainAs name) into a type X is split by the non-skill conversion chain of X: the share converted onward
 	-- goes to the gain into the destination types instead. Supports' gains are left as PoB counts them (whether the game
@@ -13369,7 +13369,7 @@ local function installBridgeConditions()
 		for var, value in pairs(self.input or { }) do
 			local name = type(var) == "string" and var:match("^bridgeCondition(%w+)$")
 			-- (FIXUP7, an OVERCOUNT: Lua's 0 is true, so a condition found "never" (0.0) turned its flag ON all fight:
-			-- THE USER's run1 counted as on Low Life, 228,185 here vs 141,789 after the export's reload; conditions.is_flag_var)
+			-- one big build counted as on Low Life, x1.6 of its DPS after the export's reload; conditions.is_flag_var)
 			if name and value and value ~= 0 then
 				self.modList:NewMod("Condition:" .. name, "FLAG", true, "Config", { type = "Condition", var = "Combat" })
 			end

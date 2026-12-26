@@ -41,9 +41,9 @@ def test_the_build_is_made_usable_before_the_first_press_round_and_again_at_the_
 
 def test_past_the_hard_end_the_delivered_state_still_settles(monkeypatch):
     monkeypatch.setenv("POE2_SEARCH_DELIVER_AT_REST", "always")
-    s = Search(131_570.0, 130_609.0, 130_609.0)
+    s = Search(100_700.0, 100_000.0, 100_000.0)
     rest = inner.deliver_at_rest(s, Hard(-700.0), each=3.0, weigh=60.0)
-    assert rest["rested"] and not rest["weighed"] and rest["to"] == 130_609.0 and s.n == 2 and not s.weighed
+    assert rest["rested"] and not rest["weighed"] and rest["to"] == 100_000.0 and s.n == 2 and not s.weighed
     assert inner.rest_entry(rest, None)["label"] == "Settled to rest at the end"
 
 

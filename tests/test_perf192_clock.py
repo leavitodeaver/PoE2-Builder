@@ -1,5 +1,5 @@
 """PERF192: the finish's deadlines count the time its worker got the processor (clock.WorkedClock), so a busy PC makes a finish
-longer, not worse (run1fixed: 192,152 DPS against 176,612, POE2T37067 / 37163)."""
+longer, not worse (run1fixed: 8% less DPS before, POE2T37067 / 37163)."""
 from __future__ import annotations
 
 import inspect

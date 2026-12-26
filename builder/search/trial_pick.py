@@ -1,8 +1,8 @@
-"""(SEARCHB47 row 1; FRESH_AUDIT D59, THE USER's own Ice Shot request) Which UNFINISHED build a run goes on with, which
+"""(SEARCHB47 row 1; FRESH_AUDIT D59, an Ice Shot request) Which UNFINISHED build a run goes on with, which
 ones it finishes, and whether a required damage skill is used at all.
 
-What went wrong, read from that run's log (600 s, 3 engines): after one 60 s probe each, the Ice Shot setup read 395 DPS
-with a total gap of 12.10 to the requirements, a Plague Bearer setup 27 DPS with 11.98, both short of the same 12. The
+What went wrong, read from that run's log (600 s, 3 engines): after one 60 s probe each, the Ice Shot setup read 14 times
+the DPS of a Plague Bearer setup, with a total gap of 12.10 to the requirements against 11.98, both short of the same 12. The
 trials were ranked as finished builds are (objective.rank_key: the smaller total gap first, damage only on a tie), so a 1%
 smaller gap beat 14 times the damage; the finish then ran on that one setup, Ice Shot was pressed 0 times, and the result
 said every requirement was met.

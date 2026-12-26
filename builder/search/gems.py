@@ -387,8 +387,8 @@ SPIRIT_FILL_SETTLES = 4  # (LOW, a search-effort setting: about the skills a bui
 # 20 s, so the step ended with nothing. The winning trial's settled state is kept (Gems._hold) and put back from its snapshot, 0.5 s.
 # POE2_SEARCH_KEEP_WINNER=0: resolved a second time, as before
 KEEP_WINNER = os.environ.get("POE2_SEARCH_KEEP_WINNER", "1") != "0"
-# (SEARCHB49 row 2; POE2T37397, THE USER's Ice Shot request) That search delivered 4,241 DPS with Ice Shot held to 36% of its attacks by
-# its Mana cost, no requirement missed. One support swapped for one that moves the cost to Life: 11,409, still none missed. A full sweep
+# (SEARCHB49 row 2; POE2T37397, an Ice Shot request) That search delivered a build with Ice Shot held to 36% of its attacks by
+# its Mana cost, no requirement missed. One support swapped for one that moves the cost to Life: x2.7 the DPS, still none missed. A full sweep
 # would rank that swap first (state.cap_factor), but the sweep never ended there. So a support step on a main its costs hold back
 # first ranks the supports whose game text speaks of a cost, in every socket, and really tries the best two. POE2_SEARCH_COST_SWAP=0: off
 COST_SWAP = os.environ.get("POE2_SEARCH_COST_SWAP", "1") != "0"

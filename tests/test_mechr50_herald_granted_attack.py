@@ -1,4 +1,4 @@
-"""MECHR50 row 3 (REFBUILD3 U1, an UNDERCOUNT ~950 DPS on THE USER's build): the Herald of Chayula gem's side reader
+"""MECHR50 row 3 (REFBUILD3 U1, an UNDERCOUNT of some 1% on a private build): the Herald of Chayula gem's side reader
 dropped Chayula's Will (Archon of Chayula's tornadoes): a skill granted by another skill is in no gem table, so
 skill_types_of gave [] and "Attack" wasn't found, though PoB's data marks it an Attack. Now PoB's live activeSkills
 `attack` flag decides where the tables give no types. Pure: stand-in builds."""

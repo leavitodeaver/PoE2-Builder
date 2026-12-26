@@ -1,9 +1,9 @@
 """(MECHR63) The hits that inflict Herald of Chayula's Decay, read ONCE for every reader of it.
 
-THE USER's build (22 Dec 2026): with the 1.0 tree on (as the site runs) the passive Herald of the Dreamer's own reader
-(preview/new_nodes.py) counted the MAIN skill's hits alone (0.31 a second: 76 Decay a second, 57 DPS), while the gem's
-reader (assumptions.herald_of_chayula_gem) counted the build's other Attacks too (1,353.8 DPS) and stood down for the
-passive. Same skill, same code: POE2T36922 (tree setting off) rests at 136,376.0, POE2T36914 (on) at 135,518.9. Now there
+A private build (22 Dec 2026): with the 1.0 tree on (as the site runs) the passive Herald of the Dreamer's own reader
+(preview/new_nodes.py) counted the MAIN skill's hits alone, while the gem's reader (assumptions.herald_of_chayula_gem)
+counted the build's other Attacks too (24 times the DPS) and stood down for the passive. Same skill, same code:
+POE2T36922 (tree setting off) rests 0.6% above POE2T36914 (on). Now there
 is one reader, attack_hits below; the gem's reader scores the explosions in both cases, the passive's gives the Decay to
 Soul Extraction's reader.
 

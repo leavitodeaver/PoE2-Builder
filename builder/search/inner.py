@@ -61,7 +61,7 @@ from builder.search import lowlife_bundle
 from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_FROM_LIFE, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, buff_wait, entry_count, press_action
-# (SEARCHB38, REFBUILD1's POE2T35207 on THE USER's build, an OVERCOUNT of ~29k: walking while using skills is one PoB box
+# (SEARCHB38, REFBUILD1's POE2T35207 on a private build, an OVERCOUNT of a quarter or so: walking while using skills is one PoB box
 # (conditionMoving) for the whole build, so Tear Through Reality, which has no UsableWhileMoving type and no
 # can_perform_skill_while_moving, got THE USER's tree's "Attack Damage / Accuracy while moving". With the walking choice
 # made, each Full DPS entry of a skill that can't be used while moving and isn't triggered is read standing
@@ -316,12 +316,12 @@ def charge_fed_rate(build, name: str) -> tuple[float, str]:
                   f"it / {most:g} held = {rate:.4f} presses a second (the build's own charge gains)")
 
 
-# (MECHR49 row 2, the manager 20 Dec 00:20; THE USER's 19 Dec build, an UNDERCOUNT of the press round's choice) A skill
+# (MECHR49 row 2, the manager 20 Dec 00:20; a private build, an UNDERCOUNT of the press round's choice) A skill
 # that spends ONE charge a use (build.charge_wanted's one-a-use consumers: Gladiator's Prowess spends a Frenzy Charge to
 # enter Blood AND Sand Stance, Sand Scour, a Potential / Quench supported skill ...) does more on a use that finds a
-# charge than on one that doesn't, yet the press round tried only PRESS_RATES (0.25/s and up): on THE USER's build
-# Prowess was asked 0.25/s while 0.014/s Frenzy Charges are made (Valako's Roar's 2 starting uses over the 145 s fight,
-# MECHR48 cc8563497), so 94% of its asked presses found none, and the player-time ledger priced all of them at the
+# charge than on one that doesn't, yet the press round tried only PRESS_RATES (0.25/s and up): on that build
+# Prowess was asked 0.25/s while Valako's Roar's 2 starting uses are all the Frenzy Charges made in the fight
+# (MECHR48 cc8563497), so 94% of its asked presses found none, and the player-time ledger priced all of them at the
 # average (the charge-fed payoff spread over every asked press). Prowess still strikes with both swords and consumes
 # Parried without a charge, so neither "only with a charge" nor "every 4 s" is right by rule: both are tried for real.
 # Where the charges left for it (the charges made a second, build.charge_made, less what the other one-a-use consumers
@@ -557,10 +557,10 @@ WEIGH_FACTORS = os.environ.get("POE2_SEARCH_WEIGH_FACTORS", "1") != "0"
 # (round 3 row 1, POE2T35469) and still it missed: the same build (its key, its uptimes to 1e-8) read 0.09% off the last
 # weighing's DPS, the settles in between having left the models short of rest (UPKEEP_REST, 0.1%). WEIGH_REST: the reuse
 # first brings the models to rest (_models_at_rest, a fresh weighing's own first act) and compares that DPS, at uptime
-# factor 1, with the last weighing's own (its `on`; POE2T35466: the two read 83,831.4408 / 83,831.4456).
-# OFF BY DEFAULT (POE2T35470 / 35471): it skipped that weighing (57.4 -> 2.3 s) but delivered 83,520.006 where the
-# build delivers 83,443.931 (+0.09%, an OVERCOUNT): the build alternates between two states as the models are applied
-# again (finish_to_rest read 83,519 / 83,444 and the lower-of-two guard delivered the lower); the reuse's fewer applies
+# factor 1, with the last weighing's own (its `on`; POE2T35466: the two agree to eight digits).
+# OFF BY DEFAULT (POE2T35470 / 35471): it skipped that weighing (57.4 -> 2.3 s) but delivered 0.09% more than the
+# build does (an OVERCOUNT): the build alternates between two states as the models are applied
+# again (finish_to_rest read both and the lower-of-two guard delivered the lower); the reuse's fewer applies
 # left it on the higher one, the finish read "at rest" and the guard never saw the lower. POE2_SEARCH_WEIGH_REST=1: on.
 WEIGH_REST = os.environ.get("POE2_SEARCH_WEIGH_REST", "0") == "1"
 # (PERF190 round 3 row 1) A conditions round chose the calculated skill twice when its play choices moved: once after
@@ -1009,11 +1009,11 @@ FINISH_REST = 0.001  # (0.1%: the manager's)
 # settled state is delivered; still moving -> the lower of the last two, as before (the overcount guard holds). The plan
 # reserves one more finish pass for it (tail_costs.CONFIRM_PASS). POE2_SEARCH_FINISH_CONFIRM=0: as before.
 FINISH_CONFIRM = os.environ.get("POE2_SEARCH_FINISH_CONFIRM", "1") != "0"
-# (FIXUP13; AUDIT106 A67-505, an OVERCOUNT hazard) THE USER's build ALTERNATES between two states each time the models
-# are applied (83,519 / 83,444: 0.09%, under UPKEEP_REST, so the rest loop's own cycle guard never sees it; PERF190's
+# (FIXUP13; AUDIT106 A67-505, an OVERCOUNT hazard) a private build ALTERNATES between two states each time the models
+# are applied (0.09% apart, under UPKEEP_REST, so the rest loop's own cycle guard never sees it; PERF190's
 # POE2T35470 / 35471). The finish compares PASS ends, so when a pass holds an even number of applies every pass ends on
 # the same phase and reads "at rest" on whichever phase the apply count lands it: WEIGH_REST's fewer applies delivered
-# 83,520 (+0.09%). So the delivered state is probed: one more apply (the models re-applied once, exactly what flips it);
+# the higher one. So the delivered state is probed: one more apply (the models re-applied once, exactly what flips it);
 # if it moves (by over FINISH_CYCLE_TOL) a second apply follows. Back where it started: a 2-cycle, and the LOWER of the
 # two states is delivered, whatever phase the passes ended on. Not back (a slide, or a longer cycle): the lowest of the
 # three readings (the cautious reading, as A67-216's three). Not moved: at rest, nothing put back. A stand-in search with
@@ -1217,8 +1217,7 @@ LATE_SKIPS = os.environ.get("POE2_SEARCH_LATE_SKIPS", "1") != "0"
 # (PERF190 row 2) late_readings: past the hard end, the pre-fill block's play / resolve and the finish pass's conditions /
 # play / resolve take their readings without making their choices again. OFF BY DEFAULT, FOR THE MANAGER'S RULING: the
 # choices sit inside the finish passes (the overcount guard), and unlike final_choices they don't keep only a rise. Same
-# code, THE USER's build, 300 s hard end: ON (POE2T35459) finalize 597.0 s and DPS 83,212.9; OFF (POE2T35460) 1,072.3 s
-# and 83,179.6. The pass that skips the choices read +0.04% higher than the one that made them, and the lower-of-two guard
+# code, a private build, 300 s hard end: ON (POE2T35459) finalize 597.0 s; OFF (POE2T35460) 1,072.3 s. The pass that skips the choices read +0.04% higher than the one that made them, and the lower-of-two guard
 # delivered it: a small OVERcount, inside the finish's own at-rest tolerance (FINISH_REST 0.1%). POE2_SEARCH_LATE_READINGS=1: on.
 LATE_READINGS = os.environ.get("POE2_SEARCH_LATE_READINGS", "0") == "1"
 
@@ -1340,14 +1339,14 @@ def finish_note_entry(note: str) -> dict:
 
 # (SEARCHB45; THE MANAGER's ruling 21 Dec 22:45 on SEARCHB44's question) finalize settles the state it delivers to rest and
 # delivers THAT reading, labelled, inside the hard end. Before, a finish whose last pass ended one settle short of rest
-# delivered the unrested number: run1fixed 93,988 / 93,916 / 93,390 for 94,439 / 94,398 / 93,842 at rest (POE2T36731,
+# delivered the unrested number: run1fixed three times 0.5% under its DPS at rest (POE2T36731,
 # 36732, 36738; SEARCHB44's sweep: 9 of 88 saved results sat more than 0.5% below their own at-rest reading, none more
 # than 0.5% above). POE2_SEARCH_DELIVER_AT_REST=0: as before
 DELIVER_AT_REST = os.environ.get("POE2_SEARCH_DELIVER_AT_REST", "always") != "0"
 DELIVER_ROUNDS = 4  # settles at most (the four builds above rested in 1-2)
 # (PERF192 row 5) POE2_SEARCH_DELIVER_AT_REST=always, the default ("1": inside the hard end alone): past it too, with at most this
-# many plain settles (~3 CPU s each) and no weighing: past it nothing was settled, and THE USER's build went out at
-# 131,570 where one more settle reads 130,609 (POE2T37063), while the play guide after it ran 222 s. A time budget
+# many plain settles (~3 CPU s each) and no weighing: past it nothing was settled, and a private build went out
+# 0.7% above what one more settle reads (POE2T37063), while the play guide after it ran 222 s. A time budget
 DELIVER_LATE_ROUNDS = 2
 
 
@@ -2198,7 +2197,7 @@ class Search:
         # (R10 REL1; 1.0.0 line 1514) what the 1.0 load dropped from a 0.5 code: the 30% smaller jewel radius's passives
         self.radius_lost = import10.radius_losses(build, seed_xml)
         self.seed_notes.extend(import10.radius_notes(self.radius_lost))
-        # (SEEDFIX1, an UNDERCOUNT: THE USER's Benevolence code 74,832 -> 446,375) the code's items get the ledger's item
+        # (SEEDFIX1, an UNDERCOUNT: a private Benevolence code read a sixth of its DPS) the code's items get the ledger's item
         # corrections, as the search's own items do, before anything is scored, priced or locked (pasted_items)
         self.seed_notes.extend(pasted_items.correct_loaded(build.call, ctx.unique_gaps))
         # The code's configuration isn't trusted: a new build's, then the resolver turns on what
@@ -2353,7 +2352,7 @@ class Search:
             notes.append(f"removed {trimmed} passive(s) over a level {ctx.level} character's points")
         if play:
             # (SEARCHB44, an UNDERCOUNT) a Continue run's or pasted tool code's start is the build as it was DELIVERED: without
-            # its play run1fixed's 98,919 read 81,714, the floor the run is held to (play_state's note)
+            # its play run1fixed read x0.83 of itself, the floor the run is held to (play_state's note)
             dropped = play_state.put(self, play)
             notes.append("started from the play this code was delivered with (" + play_state.words(play).rstrip(".") + ")"
                          + (f"; not kept, no use of it here: {', '.join(dropped)}" if dropped else ""))
@@ -3072,12 +3071,12 @@ class Search:
         self.gear.sync_flasks()
 
     def fold_twins(self) -> bool:
-        """(SEARCHB46 row 3, an OVERCOUNT: THE USER's build delivered at 139,088, 136,375 from its own code) A granted
+        """(SEARCHB46 row 3, an OVERCOUNT: a private build delivered 2% above what its own code reads) A granted
         skill the build also holds as a written group (an import's, with its supports) is one skill in game: setup_seed
         folds the pair (GEM59, fold_granted_twins). But PoB makes a granted group anew, switched on, whenever its source
         is taken again (CalcSetup: the ascendancy step moving off the node and back), so the pair came back in the
-        search; include_granted then put the copy in Full DPS and Herald of Chayula counted twice (5,390 beside 2,695;
-        POE2T36886). Folded again at every load of a line's state and before a granted group may join Full DPS. True if
+        search; include_granted then put the copy in Full DPS and Herald of Chayula counted twice
+        (POE2T36886). Folded again at every load of a line's state and before a granted group may join Full DPS. True if
         a copy was switched off."""
         notes = fold_granted_twins(self.build)
         self.seed_notes.extend(n for n in notes if n not in self.seed_notes)
@@ -6653,8 +6652,8 @@ class Search:
         """(SEARCHB45, an UNDERCOUNT) One arm of the standing / walking trial settled until its DPS moves by under
         FINISH_REST of itself: at least ARM_SETTLES rounds, at most distance_settles where that is more (the finish). One
         settle runs the models once, on numbers the OTHER arm left (choose_roll_pace's note), so the scales walk_held reads
-        from the two arms rested on two half-moved readings. THE USER's build (POE2T36741): Full DPS standing 117,953 after
-        one settle, 125,636 at rest; walking 168,789, then 155,367; the main's standing share x0.597-0.709 for x0.826."""
+        from the two arms rested on two half-moved readings. A private build (POE2T36741): Full DPS standing 6% short after
+        one settle; walking 9% too high; the main's standing share x0.597-0.709 for x0.826."""
         build = self.build
         last = None
         for _ in range(max(ARM_SETTLES, getattr(self, "distance_settles", 1))):
@@ -7975,8 +7974,8 @@ class Search:
         adds to DPS"; run1 (data/results/20261214-143729-run1.json) delivered THE USER's required Sandblast with
         fullDPS false, so its damage was 0 and every support trial in it read +0%. include_in_full_dps put it in and took
         it out again because the score fell: probe POE2T28902 (POE2T28105's build) joined at its keep-up rate (once per
-        its 13 s duration, 0.08 uses/s) it charged 6.8% of the main's time and added its own ~60 DPS (objective 77,822 ->
-        74,895). Out of Full DPS that time was never charged, while the condition rows counted its hits (an
+        its 13 s duration, 0.08 uses/s) it charged 6.8% of the main's time and added next to nothing of its own (objective
+        -3.8%). Out of Full DPS that time was never charged, while the condition rows counted its hits (an
         OVERCOUNT of a required skill used for free). A required skill is used (THE USER's request), so it is in Full DPS
         at the build's own use rate (the press model: its cooldown, duration or chosen rate; no source: 0) and its time
         is charged. POE2_SEARCH_REQUIRED_DAMAGE_IN=0: the old rule (only when the score rises)."""
@@ -8817,7 +8816,7 @@ def use_cpu_clock(payload: dict, engine: Any = None) -> None:
 # (PERF192; the manager 22 Dec 15:30: "on a loaded PC a player gets a worse build: a product fault") The finish's windows and its
 # hard end count the time its worker got the processor (clock.WorkedClock), not the time that passed. On a busy PC the same
 # steps then make the same choices and the finish takes longer, where before each step was cut at less work: run1fixed,
-# one code and one state, 192,152 DPS at 377 processor seconds in 694 s, 176,612 at 238 in 548 (POE2T37067 / 37163: "unspent
+# one code and one state, 8% less DPS at 238 processor seconds in 548 s than at 377 in 694 (POE2T37163 / 37067: "unspent
 # spirit" stopped at 8.7 processor seconds against 25.7). THE USER's rule: never a worse result for being on time.
 # FINISH_SLOWEST: at most this many times the planned time (a third of a processor or more is a busy PC, less is a stuck
 # one). A time budget (LOW), not a game number. POE2_FINALIZE_WORKED_CLOCK=0: the time that passed, as before.
@@ -10561,7 +10560,7 @@ def press_end(hard: "FinalizeClock", owe: float = 0.0) -> float:
 
 
 def press_first_on() -> bool:
-    """(PERF192 row 2) POE2_FINALIZE_PRESS_FIRST, read at call time ("0": as before). ON since POE2T37063 / 37075 and 37066 / 37067: THE USER's build 131,570 -> 134,626 DPS, run1fixed 190,755 -> 192,152 (with the
+    """(PERF192 row 2) POE2_FINALIZE_PRESS_FIRST, read at call time ("0": as before). ON since POE2T37063 / 37075 and 37066 / 37067: a private build +2.3% DPS, run1fixed +0.7% (with the
     other PERF192 finish switches, at rest)."""
     return os.environ.get("POE2_FINALIZE_PRESS_FIRST", "1") != "0"
 
@@ -10569,9 +10568,9 @@ def press_first_on() -> bool:
 def usable_first_on() -> bool:
     """(PERF192 row 2) POE2_FINALIZE_USABLE_FIRST, read at call time ("0": as before): the handed build is
     held to what the character can use (usable_gems.fit) BEFORE finalize's first press round, and again at the end as
-    before. THE USER's build came to finalize short of Dexterity (POE2T37063): every step for 956 s chose, distanced and
-    weighed it with four side gems one level above what it can use, at a score of -4.87 (a hard shortfall); then the end's
-    fit took those four from 18 to 17 (136,328 -> 131,840 DPS, score +4.88; the main skill's level never moved), one more
+    before. A private build came to finalize short of Dexterity (POE2T37063): every step for 956 s chose, distanced and
+    weighed it with four side gems one level above what it can use, a hard shortfall; then the end's
+    fit took those four a level down (-3.3% DPS, no shortfall left; the main skill's level never moved), one more
     whole weighing, and choices that were made for another build."""
     return os.environ.get("POE2_FINALIZE_USABLE_FIRST", "1") != "0"
 
@@ -10579,14 +10578,14 @@ def usable_first_on() -> bool:
 def press_first_end(scoring: "FinalizeClock", polish_end: float, owe: float) -> float:
     """(PERF192 row 2) The end of finalize's FIRST press round, before anything measures the build. It was the polish's (50 s
     in, 0 s for a start), which passes before the round's own guards are done on a heavy build (fit_buttons' settle reads
-    every part-time effect the line had no ratio for): THE USER's build got no rate there, nor in the next round
+    every part-time effect the line had no ratio for): a private build got no rate there, nor in the next round
     (past the hard end by then), so every step up to the granted presses measured, distanced and weighed a build that
-    presses nothing (POE2T37060: 0 rates at 190 s and 786 s, then in 10 CPU s with no end 69,883 -> 133,220 DPS;
+    presses nothing (POE2T37060: 0 rates at 190 s and 786 s, then in 10 CPU s with no end x1.9 its DPS;
     POE2T32161 the same three times). With the switch on: the late rounds' own bound (press_end: the hard end less the
     required steps still to come; none for a start's score), never before the polish's; and the round goes past it until a
     skill has its rate (press_round's `sure`): on a busy PC it had passed at 145 s of a 300 s finish, before the first trial (no
-    rate, 47,609 DPS delivered, POE2T37076). With no end at all (POE2T37087) the first skill's rate took 59 CPU s and
-    47,603 -> 91,206 DPS, the other three 170 more and 92,226: they wait for the later rounds."""
+    rate, about half its DPS delivered, POE2T37076). With no end at all (POE2T37087) the first skill's rate took 59 CPU s and
+    gave x1.9 DPS, the other three 170 more and 1%: they wait for the later rounds."""
     return max(polish_end, press_end(scoring, owe)) if press_first_on() else polish_end
 
 
@@ -10956,7 +10955,7 @@ class FinalizeClock:
 # USER's build (PERF190: finalize ~708-785 s on a 300 s hard end; PERF191's POE2T36110 on t188: 906.7 s) that least
 # form is minutes long: one finish pass (358 s) and the play guide (75 s) start after the end. With the promise on,
 # finalize keeps two MARKS: the handed build, weighed ("weighed"), and the finished passes' state. No pre-finish mark
-# past the handed build: POE2T36116's pre-fill state read DPS 121,816 where the finish pass then read 111,415, so a
+# past the handed build: POE2T36116's pre-fill state read 9% more DPS than the finish pass then did, so a
 # state the finish hasn't passed can read ~9% high on this build; the handed build is the floor THE USER's rule names
 # ("never a worse state than its input"). Once the clock passes the hard end less the export after it (owed(light,
 # "finish pass")), the step running is stopped (the build's persistent promise stop: every evaluation raises) and every
@@ -10968,8 +10967,8 @@ class FinalizeClock:
 PROMISE = os.environ.get("POE2_FINALIZE_PROMISE", "0") == "1"
 # (PERF191 row 3) seconds past the hard end the promise still lets run before it stops (0: none). FOR THE MANAGER'S
 # RULING with the default: run1fixed's finalize (POE2T36112) ends 93 s past its hard end with its finish passes at rest
-# (134.7 s of them), so with no grace the promise there delivers the handed build (score 11.549 against the finished
-# 11.818); THE USER's (POE2T36110) runs 607 s past, which no small grace covers. A time budget, not a game rate.
+# (134.7 s of them), so with no grace the promise there delivers the handed build (score 0.27 under the finished
+# one); a private build (POE2T36110) runs 607 s past, which no small grace covers. A time budget, not a game rate.
 PROMISE_GRACE = float(os.environ.get("POE2_FINALIZE_PROMISE_GRACE", "0") or 0.0)
 PROMISE_FINISHED = "finished"  # (the mark finish_to_rest's state takes: it outranks every pre-finish mark)
 # (PERF192 row 5) with the press rates chosen first (press_first_on), one more mark: the state after finalize's own play
@@ -11430,7 +11429,7 @@ def spent_jewels_row(search: "Search") -> dict | None:
 
 
 # (SEARCHB41 row 1; the manager 20 Dec: "finalize never delivers a build below a requirement it was handed meeting")
-# POE2T35494 (run1fixed seed 2, quick coarse ON): finalize was handed Dex 103 / 86 and delivered 71 / 86, Sandblast
+# POE2T35494 (run1fixed seed 2, quick coarse ON): finalize was handed Dex to spare and delivered it 15 short, Sandblast
 # unusable; its gear step swapped the Body Armour's "+32 to Dexterity" for "+60 to Spirit" (timing "gear" +4.85). The
 # score weighs an attribute shortfall like any other, and Search.run's feasible_first keeps only the TOTAL shortfall
 # from growing, so with the build already short elsewhere (every arm: Chaos res) one game limit could be traded for

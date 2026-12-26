@@ -429,7 +429,7 @@ def note_trial(build: Any, seconds: float) -> None:
 
 def _middle(log: list[float]) -> float:
     """The middle time (the upper of two): one slow settle doesn't set the price. By the mean, a 14 s one among three of about 1 s
-    refused 28 real trials that fitted, and the finish of THE USER's Ice Shot request ended at 8,917 DPS instead of 13,000
+    refused 28 real trials that fitted, and the finish of an Ice Shot request ended at two thirds of its DPS
     (POE2T37392 / 37396)."""
     return sorted(log)[len(log) // 2]
 
