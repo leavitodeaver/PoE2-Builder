@@ -10854,6 +10854,14 @@ def companion_shares_needed(groups: int, kinds: int, limit: float, greust: bool)
     return not COMPANION_SHARE_SKIP or kinds < groups or groups > limit or greust
 
 
+# (TRAIN195, AUDIT112's A67-670, an OVERCOUNT) What a Mirage's attack MAKES was counted all fight: child_entry_cuts took the
+# group's first skill as the maker, and in a Mirage's group that is the meta, so Escape Shot's Ice Fragments kept PoB's 0.9
+# uses a second (132 DPS) while the Mirage that fires it is up 47% of the time (POE2T37538: 36.4 DPS are real; 26,172 of
+# 34,750 DPS on a filled Deadeye). Now the socketed attack is the maker, at its uses x the Mirage's share. The Mirage's less
+# damage isn't put on them: its support excludes Triggered skills (SupportMirageDeadeyePlayer, SupportMirageArcherPlayer:
+# excludeSkillTypes, game-27643583), and the Fragments are triggered; whether the game takes it off them some other way is
+# UNVERIFIED (then up to twice too high). POE2_MIRAGE_CHILDREN=0: before.
+MIRAGE_CHILDREN = os.environ.get("POE2_MIRAGE_CHILDREN", "1") != "0"
 # (ROLES1, AUDIT97 A67-319; Assumptions.child_entry_cuts' note) a part-pressed maker's triggered children at its press scale
 PARTIAL_CHILD_CUT = os.environ.get("POE2_PARTIAL_CHILD_CUT", "1") != "0"
 # (ROLES2, row 1: a possible UNDERCOUNT from A67-319) The group children whose own model (run before child_entry_cuts, in
@@ -17305,12 +17313,13 @@ class Assumptions:
         mirage_shots = None  # (MECHR67, D51: only Mirage Deadeye's Mirages are made by a shot)
         if any(s.name == "Mirage Deadeye" for s in found):
             mirage_shots = self.shots_fired(main, {s.group for s in found if s.name in models.MIRAGE_METAS})
+        self.mirage_ups = {}  # (A67-670: MIRAGE_CHILDREN's note)
         mirage_mods, mirage_notes, mirage_groups = models.mirage_model(
             found, main, {g["name"]: (g["level"], g.get("quality") or 0) for grp in build.groups() for g in grp["gems"]
                           if g.get("level")}, rolling=any(s.name == "Cast on Dodge" for s in found),
             shots=mirage_shots[:3] if mirage_shots else None, free_shot=mirage_shots[3] if mirage_shots else None,
             free_time=mirage_shots[4] if mirage_shots and getattr(getattr(build.ctx, "request", None), "max_buttons", None)
-            is None else None)  # (MISSING3: one more button)
+            is None else None, ups=self.mirage_ups)  # (MISSING3: one more button)
         hand_mods, hand_notes = hand_mods + mirage_mods, hand_notes + mirage_notes
         hollow_mods, hollow_notes = models.hollow_model(found, stats, [e["text"] for e in source_lines], main,
                                                         conditions_mod.inhibited_skills(build.groups()))  # (MECHB51)
@@ -32031,11 +32040,13 @@ class Assumptions:
                 out.add(g["index"])
         return out
 
-    def fragment_child_cut(self, group: dict, parent: str, scales: dict, cuts: dict, parts: list[str]) -> None:
+    def fragment_child_cut(self, group: dict, parent: str, scales: dict, cuts: dict, parts: list[str], at: int = 1,
+                           pace: str = "its press scale") -> None:
         """(MECHB83, item 2; models.fragment_child_keep) A pressed Escape Shot's / Fragments of the Past's "Ice
         Fragments" child in Full DPS: its entry held to the maker's real uses (its useRates speed x its press scale;
         PoB's speed when it has none: the main skill or a group pressed at PoB's rate) x its groups a use x the share
-        that reach the boss, one fragment hit a group; into `cuts` / `parts` (child_entry_cuts' tally)."""
+        that reach the boss, one fragment hit a group; into `cuts` / `parts` (child_entry_cuts' tally). `at`: the maker's
+        place among the group's skills (after the metas in a Mirage's group, A67-670); `pace`: what its scale is."""
         from builder.search import bosses
 
         build = self.build
@@ -32047,7 +32058,7 @@ class Assumptions:
         dps, speed = number(child.get("TotalDPS")), number(child.get("speed"))
         if dps <= 0 or speed <= 0:
             return
-        maker = next(iter(build.call("useRates", indices=[group["index"]], actives=[1])["rates"]), {})
+        maker = next(iter(build.call("useRates", indices=[group["index"]], actives=[at])["rates"]), {})
         press = number(scales[parent]) if parent in scales else 1.0
         uses = number(maker.get("speed")) * press
         sets = build.call("setRates", index=group["index"], active=position).get("sets") or []
@@ -32074,7 +32085,7 @@ class Assumptions:
                              f"{models.fragment_reach(fragments, radius, offset):.0%})")
             row = f"made at {where}: its arrow lands where you leapt from (R76-4, MEDIUM-HIGH)"
             # its own arrow lands there too: its impact must reach the boss (an OVERCOUNT where it can't)
-            sets1 = build.call("setRates", index=group["index"], active=1).get("sets") or []
+            sets1 = build.call("setRates", index=group["index"], active=at).get("sets") or []
             impact = max((number(s.get("AreaOfEffectRadius")) for s in sets1), default=0.0) / 10 \
                 or models.ESCAPE_ARROW_RADIUS
             own = number(maker.get("TotalDPS"))
@@ -32124,7 +32135,7 @@ class Assumptions:
                 self.entry_bases = {**have, name: number(have.get(name, 1.0)) + dps * (hits / speed - 1) / same}
                 cuts.setdefault(name, 0.0)  # (cut_entries then writes the name's scale)
         parts.append(f"{models.ICE_TIPPED_FRAGMENT} from {parent}: PoB's {dps:,.1f} DPS at {speed:.3g} uses/s x {keep:.0%}: "
-                     f"{parent} {uses:.3g} uses/s ({'its press scale ' + format(press, '.3g') if parent in scales else 'PoB rate'}) "
+                     f"{parent} {uses:.3g} uses/s ({pace + ' ' + format(press, '.3g') if parent in scales else 'PoB rate'}) "
                      f"x {groups:g} group(s) ({models.FRAGMENT_GROUPS[parent]}) x {reach:.0%} reaching the boss "
                      f"({fragments:g} fragments, {explosion:g} m explosions + its {edge:g} m + "
                      f"{models.FRAGMENT_AUTO_AIM:g} m pull, {row}) = {hits:.3g} "
@@ -32216,10 +32227,24 @@ class Assumptions:
             if not group.get("enabled", True) or not group.get("fullDPS") or len(group["skills"]) < 2:
                 continue
             parent = group["skills"][0]["name"]
+            # (A67-670: MIRAGE_CHILDREN's note) in a Mirage's group the maker is the socketed attack, not the meta
+            first, up = 0, None
+            if MIRAGE_CHILDREN and parent in models.MIRAGE_METAS:
+                up = (getattr(self, "mirage_ups", None) or {}).get(group["index"])
+                first = next((n for n, k in enumerate(group["skills"]) if k["name"] not in models.MIRAGE_METAS), 0)
+                if up is None or not 0 < first < len(group["skills"]) - 1:
+                    continue  # (no share read, or its attack makes nothing)
+                parent = group["skills"][first]["name"]
             if disabled is None:  # (bridge groups carry no disabled flag; activeSkills does)
                 disabled = {(s.get("group"), s["name"]) for s in build.call("activeSkills")["skills"] if s.get("disabled")}
             if (group["index"], parent) in disabled:  # (MECHB46, GEM26's sweep: Escape Shot beside a non-bow weapon)
                 keep, why = 0.0, f"{parent} can't be used (PoB marks it disabled: the build's weapon)"
+            elif first and parent in models.FRAGMENT_GROUPS:
+                self.fragment_child_cut(group, parent, {**scales, parent: up}, cuts, parts, first + 1,
+                                        "the share of time its Mirage is up,")
+                continue
+            elif first:
+                keep, why = up, f"a Mirage uses {parent}, up {up:.0%} of the time"
             elif parent in scales and number(scales[parent]) <= 0:
                 keep, why = 0.0, f"{parent} isn't used (press scale 0)"
             elif parent in missing3.SHARDS:  # (MISSING3: its Ice Fragments need an impact that consumed a Cold Infusion)
@@ -32249,7 +32274,7 @@ class Assumptions:
                 if not any(follow_ups.second_part(k["name"]) for k in group["skills"][1:]):
                     continue
                 keep, why = 1.0, f"{parent} is used as often as PoB counts it"  # (MECHR64: only its second part below)
-            for position, child in enumerate(group["skills"][1:], start=2):
+            for position, child in enumerate(group["skills"][first + 1:], start=first + 2):
                 if child.get("disabled") or child["name"] == parent:
                     continue
                 # (MECHR64: follow_ups' note) a second part (Embrace The Fall, a side Siege's Sand Dash) comes once a use

@@ -4041,13 +4041,15 @@ def mirage_duration(meta: str, level: int, quality: int) -> float:
 
 def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[int, int]],
                  rolling: bool = False, shots: tuple[float, float, str] | None = None,
-                 free_shot: str | None = None, free_time: float | None = None) -> tuple[list[dict], list[dict], set[int]]:
+                 free_shot: str | None = None, free_time: float | None = None,
+                 ups: dict | None = None) -> tuple[list[dict], list[dict], set[int]]:
     """Each Mirage's Attack scaled from PoB's always-on to the share of time its Mirage is up, and the dodge roll Mirage
     Archer needs. `gems` is {name: (level, quality)}; `rolling` when the build already counts on rolling every
     DODGE_EVERY s (Cast on Dodge). (MECHR67) `shots`: (Projectile Attacks you fire a second, the main skill's full speed,
     how) (Assumptions.shots_fired); None: a shot always ready (a unit test). `free_shot`: the bow's own attack that costs no
     Mana, if the build has one unpressed. (MISSING3) `free_time`: that attack's use time in seconds where the player may fire
-    it for the Mirage (None: not, a button cap). Returns (mods, notes, groups whose damage counts)."""
+    it for the Mirage (None: not, a button cap). (A67-670) `ups`: filled with {socket group: the share of time its Mirage is
+    up}, for what the Attack makes (Assumptions.child_entry_cuts). Returns (mods, notes, groups whose damage counts)."""
     mods: list[dict] = []
     notes: list[dict] = []
     groups: set[int] = set()
@@ -4110,6 +4112,8 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
                      f"level {level}, quality {quality} (duration modifiers not counted); PoB counts {attack.name} as used "
                      "all the time")
         cut = line("1% more Damage", 100 * (up - 1), skill=attack.name)
+        if ups is not None and source.group is not None:
+            ups[source.group] = up
         # (GLANCE1, TIME9 Finding 1, probe POE2T12004: A63-18's 7504012345 socketed Glacial Lance in its main group 3
         # AND in both Mirage groups; PoB tags this line by skill NAME, so the main took Mirage Deadeye's x0.5 and Mirage
         # Archer's x0 too (H 0, the time ledger paid it 0, Sundering took 100% of the fight). Pinned to the Mirage's own
