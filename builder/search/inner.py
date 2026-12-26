@@ -2888,6 +2888,10 @@ class Search:
         "objective": frozenset({"ctx", "base_full", "goal", "style", "penalties", "_fields", "on_death", "groups_enforced",
                                 "slots_hard", "multipliers", "points_slack", "penalty", "_found_for", "alt_batch",
                                 "half",  # (MISSING6, U104: Build.snapshot keeps it, beside the side it belongs to)
+                                # (TRAIN195, POE2T38573) the live Assumptions itself (SEARCHB49, djinn_main), whose own fields are
+                                # carried below: a copy of it was made for every state saved, and a restore put that copy in its
+                                # place, so a named djinn Command's share was read from the notes of the state it was saved in
+                                "assumed",
                                 "alt_case", "alt_recorder"}),
         # (kept by their own key, so right for any state: the monsters' ratings and the caches; ledger_switch: _switch's)
         "assumptions": frozenset({"build", "monster_short", "monster_rated", "minion_cache", "ledger_switch", "_rest_cert",

@@ -121,6 +121,18 @@ def test_the_key_moves_with_the_objectives_weights(engine, monkeypatch):
     assert gems.choice_key(False, ()) != gems.choice_key(True, ())
 
 
+def test_a_saved_state_never_swaps_the_live_assumptions_for_a_copy(engine):
+    """(TRAIN195, POE2T38573) Objective.assumed is the Search's own Assumptions; saved and put back like plain data, a restore left
+    an old copy there (and this memo's key changed with the copy's address at every reading)."""
+    search = two_skill_search(engine)
+    build = search.build
+    assert build.objective.assumed is search.assumptions
+    held = build.snapshot()
+    assert "assumed" not in held["search"]["rest"]["objective"]
+    build.restore(held)
+    assert build.objective.assumed is search.assumptions
+
+
 def test_the_key_reads_any_dict_keys_and_sets_in_a_fixed_order():
     """POE2T7805: the scoring state's uptime_floor has frozenset keys, which json.dumps refuses (the memo's check mode
     stopped a gate run's reference scoring)."""
