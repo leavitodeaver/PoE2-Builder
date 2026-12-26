@@ -1404,10 +1404,14 @@ def test_a_kept_support_move_is_where_the_hard_stop_goes_back_to(engine, monkeyp
     assert gems.checkpoint == search.checkpoint
     rounds = iter([True, True, False])
     monkeypatch.setattr(gems, "supports_round", lambda **kw: next(rounds, False))
-    marks = []
+    marks, kept = [], []
     gems.checkpoint = lambda: marks.append(1)
+    # (TRAIN195, POE2T38574) SEARCHB49's first fill comes before the rounds and marks the set it keeps: one mark more, this one its own
+    first_fill = gems_module.Gems.first_fill
+    monkeypatch.setattr(gems_module.Gems, "first_fill", lambda self, *a, **kw: kept.append((first_fill(self, *a, **kw), len(marks))) or kept[-1][0])
     gems.optimize_supports(float("inf"), rounds=3)
-    assert len(marks) == 2
+    assert kept == [(True, 1)]
+    assert len(marks) == 1 + 2
 
 
 def test_a_support_a_sweep_move_takes_out_joins_the_shortlist(engine, monkeypatch):
