@@ -44627,7 +44627,10 @@ def cooldown_trigger_rate(uses: float, chance: float, cooldown: float, stored: f
     # <= 1e-9, and at a 100% chance the divisor was 0. max(1, ...) is the formula's own limit there, uses x chance.
     if stored >= 2 and cooldown * uses > 1e-9:
         return uses * _stored_trigger_rate(round(cooldown * uses, 9), chance, int(stored))
-    return uses / (max(1, math.ceil(cooldown * uses - 1e-9)) + 1 / chance - 1)
+    waited = max(1, math.ceil(cooldown * uses - 1e-9))
+    if waited > 1:  # (TRAIN195: a what-if follows the uses the Cooldown eats, whole steps and all: fixed, 10% more speed read as 10% more triggers)
+        waited = like(waited, cooldown * uses)
+    return uses / (waited + 1 / chance - 1)
 
 
 def main_trigger_rate(stats: dict, events: float, cooldown: float, stored: float = 1) -> float:

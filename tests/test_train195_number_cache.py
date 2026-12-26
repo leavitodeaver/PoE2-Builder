@@ -101,13 +101,18 @@ def test_a_simulation_moves_as_it_does_when_it_is_played_again(function, args, n
         assert _slope(out, f"n{i}") == pytest.approx(min(max(true, -traced.MOST_POWER), traced.MOST_POWER), abs=1e-6)
 
 
-def test_a_trigger_its_cooldown_holds_back_does_not_grow_with_your_attack_speed():
-    """What a build plan is ranked by: a stored trigger fires as often as its cooldown lets it, so 5 % more attacks add next to nothing."""
-    def fired(uses):
-        return uses * models._stored_trigger_rate(round(4.0 * uses, 9), 0.6, 2)
-    uses = _read(3.0, "speed")
-    assert abs(_slope(fired(uses), "speed")) < 0.1
-    assert abs(math.log(fired(3.15) / fired(3.0)) / math.log(1.05)) < 0.1
+@pytest.mark.parametrize("stored", [1, 2])
+def test_a_trigger_its_cooldown_holds_back_does_not_grow_with_your_attack_speed(stored):
+    """What a build plan is ranked by: such a trigger fires about as often as its Cooldown lets it, so more attacks add next to nothing and a
+    shorter Cooldown adds nearly all of its own; one the Cooldown never holds back grows with the attacks."""
+    def fired(uses, cooldown):
+        return models.cooldown_trigger_rate(uses, 0.6, cooldown, stored)
+    rate = fired(_read(3.0, "speed"), _read(4.0, "cooldown"))
+    assert float(rate) == fired(3.0, 4.0)
+    assert abs(_slope(rate, "speed")) < 0.1 and _slope(rate, "cooldown") == pytest.approx(-0.95, abs=0.05)
+    assert abs(math.log(fired(6.0, 4.0) / fired(3.0, 4.0)) / math.log(2)) < 0.1
+    free = fired(_read(3.0, "speed"), 0.01)
+    assert _slope(free, "speed") == pytest.approx(1.0, abs=0.02)
 
 
 def test_what_it_was_asked_with_is_not_kept_alive():
