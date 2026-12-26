@@ -17765,6 +17765,53 @@ function bridge.wholeLines(lines)
 	end
 end
 
+-- (MISSING13, U250; E2, 26 Dec; an UNDERCOUNT, an overcount with a Large Time-Lost jewel) THE EFFECT OF A PASSIVE ON ITS OWN TEXT.
+-- "50% increased effect of Small Passive Skills" (the Titan's Hulking Form) and a Time-Lost jewel's "N% increased / reduced Effect of
+-- Small (Notable) Passive Skills in Radius" scale Path of Building's modifiers of the passive (CalcSetup 397-410, smallPassiveEffectNet
+-- above), but our models read the passive's text, which held the written number. The text's first number is scaled as PoB scales the
+-- modifier (ModStore 106-115: a whole number is cut to a whole number, another keeps one decimal). (checked: the 847 different lines of
+-- the live tree's small passives: the first number is the bonus in every one but the second row of a broken line, "used a Mana Flask in
+-- the past 8 seconds", which starts with a small letter and is left as it is; "Adds 1 to 7": PoB's own.) Not scaled, as PoB: Attribute,
+-- Ascendancy and Keystone passives.
+function bridge.passiveText(env)
+	local small = 0
+	for _, node in pairs(env and env.allocNodes or { }) do
+		if node.modList and node.modList.Sum then
+			small = small + node.modList:Sum("INC", nil, "SmallPassiveSkillEffect")
+		end
+	end
+	local function scaleOf(node)
+		local wanted = node.type == "Normal" and "JewelSmallPassiveSkillEffect" or node.type == "Notable" and "JewelNotablePassiveSkillEffect"
+		if not wanted or node.isAttribute or node.ascendancyName then
+			return 1
+		end
+		local inc = node.type == "Normal" and small or 0
+		for _, mod in ipairs(node.finalModList or { }) do
+			if mod.name == wanted and type(mod.value) == "number" then
+				local applies = true
+				for _, tag in ipairs(mod) do
+					if tag.type == "Condition" and tag.var and tag.var:match("^WeaponSet") then
+						applies = tonumber(tag.var:match("(%d)")) == env.weaponSet
+					end
+				end
+				inc = inc + (applies and mod.value or 0)
+			end
+		end
+		return math.max(0, 1 + inc / 100)
+	end
+	return function(node, text)
+		local scale = type(text) == "string" and not text:match("^%l") and node and scaleOf(node) or 1
+		if scale == 1 then
+			return text
+		end
+		return (text:gsub("%d*%.?%d+", function(n)
+			local value, whole = tonumber(n), not n:find("%.")
+			value = whole and math.modf(round(value * scale, 2)) or math.floor(value * scale * 10 + 1e-9) / 10
+			return string.format("%.10g", value)
+		end, 1))
+	end
+end
+
 -- Text of everything the build draws modifiers from, for evidence checks (does the build have a
 -- source of Onslaught, Frenzy Charges, Shock, ...): allocated passives, equipped item lines and
 -- the descriptions of enabled gems
@@ -17776,9 +17823,10 @@ function bridge.sourceLines()
 		end
 	end
 	local keystones = { }
+	local scaled = bridge.passiveText(build.calcsTab and build.calcsTab.mainEnv)  -- (U250)
 	for _, node in pairs(build.spec.allocNodes) do
 		for _, line in ipairs(node.sd or { }) do
-			add("passive:" .. (node.dn or node.id), line)
+			add("passive:" .. (node.dn or node.id), scaled(node, line))
 		end
 		if node.type == "Keystone" and node.dn then
 			keystones[node.dn] = true
@@ -17815,7 +17863,7 @@ function bridge.sourceLines()
 				keystones[node.dn] = true
 			end
 			for _, line in ipairs(node.sd or { }) do
-				add("passive:" .. (node.dn or node.id), line)
+				add("passive:" .. (node.dn or node.id), scaled(node, line))
 			end
 		end
 	end
@@ -17939,7 +17987,8 @@ function bridge.sourceLines()
 								if node and (node.type == wanted
 										or (node.type == "Normal" and not node.isAttribute and wanted == "Small")
 										or (node.type == "Normal" and node.isAttribute and wanted == "Attribute" and text:match("^[Cc]onquered"))) then
-									add("passive:" .. tostring(node.dn or id) .. " (radius of " .. tostring(item.title or item.name) .. ")", inner)
+									add("passive:" .. tostring(node.dn or id) .. " (radius of " .. tostring(item.title or item.name) .. ")",
+										scaled(node, inner))  -- (U250: PoB scales the granted line with the passive's own)
 								end
 							end
 						end
