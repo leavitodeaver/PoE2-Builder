@@ -31039,9 +31039,25 @@ DECEPTION_SPACING = 0.98  # of the clone's life between uses: "just before it ex
 # 1.57 s) readings A and B both keep the chain unbroken, so x4 stays the headline, but what resets "consecutively" is still
 # UNVERIFIED (no game text defines it: checked by R60-10 over every statdescription and ActiveSkills / KeywordPopups text),
 # so it is MEDIUM-LOW, with the row "a short gap or another Command in between breaks the chain": its stored uses' x1.5.
-# The play guide says to press it in runs, with Kelari's Brutality before a run, not between uses (maxroll's boss order),
-# which sidesteps the other-Command reading at no cost.
+# The play guide says to press it in runs, with Kelari's Brutality before a run, not between uses (maxroll's boss order).
+# (MISSING13 U271; AUDIT113's A67-684, an OVERCOUNT) That has a price: a run ends only where Deception's uses come more than
+# the clone's life apart, and the headline counted the whole run AND Brutality (and Judgment) on their cooldowns in between,
+# a play its own guide forbids. Now two plays are scored, each as it is played, and the better one is the headline:
+#   - the RUNS kept whole: Kelari's other Commands only between two runs (deception_pause), what they have stored
+#     (KELARI_STORED) and what comes back in the pause, in the time he has there; a run that never ends leaves them out (the
+#     uses before the fight's first run are not counted: the lower reading);
+#   - all of them AS THEY COME UP, each breaking the run (the cautious reading, R60-10's C2): Deception's stored uses spent
+#     together in between (x1.5 with 3), or the longer run a slower Command leaves (deception_broken).
+# The third, all as they come up with the run whole (the old headline: nothing shows that another Command breaks it, and
+# nothing that it doesn't, UNVERIFIED), is a row. A Command of ANOTHER djinn isn't read as breaking it: the bonus is a stat of
+# Kelari's own skill, "for each previous time this Skill has been used consecutively" (LOW).
 DECEPTION_RUNS = "Command Kelari's Deception in runs, with Kelari's Brutality before a run, not between its uses (R60-10). "
+DECEPTION_ENDLESS = ("Command Kelari's Deception again and again and leave his other Commands out: its run never ends, and one of "
+                     "them between its uses may break the run's bonus (R60-10). ")
+DECEPTION_WOVEN = ("Command Kelari's other Commands as they come up, and spend Deception's stored uses together in between: each "
+                   "of the others may start its bonus again (R60-10). ")
+# (uses stored: PoB minion.lua levels[1].storedUses, both trees; GrantedEffectsPerLevel 26650308 for Brutality's 2)
+KELARI_STORED = {"KnifeThrowSandDjinn": 2, "HandSlamSandDjinn": 1}
 
 
 @number_cache(maxsize=1024)
@@ -31104,6 +31120,41 @@ def deception_factor(cooldown: float, clone: float = DECEPTION_CLONE, uses: int 
                   f"use (R54-3, MEDIUM-LOW; one stored use refilling per cooldown and what resets the sequence: "
                   f"UNVERIFIED; its {uses} stored uses spent together: x{bunched:.2f}; the sequence lasting while Kelari "
                   f"is summoned, one player guide: x{1 + DECEPTION_CAP:g})")
+
+
+def sequence_bonus(uses: float) -> float:
+    """(MISSING13 U271) Kelari's Deception's mean bonus a use over runs of `uses` uses (a fraction: runs of the two whole
+    lengths around it); a run without end: the cap."""
+    if uses == math.inf:
+        return 1 + DECEPTION_CAP
+    uses = max(uses, 1.0)
+    whole, climb = int(uses), math.ceil(DECEPTION_CAP / DECEPTION_PER)
+    total = sum(1 + DECEPTION_PER * n for n in range(min(whole, climb))) + max(whole - climb, 0) * (1 + DECEPTION_CAP)
+    return (total + (uses - whole) * (1 + min(DECEPTION_PER * whole, DECEPTION_CAP))) / uses
+
+
+def deception_pause(period: float, clone: float = DECEPTION_CLONE) -> tuple[float, float]:
+    """(MISSING13 U271) (seconds from one of Deception's runs to the next, the seconds of them after the run's last use) with a
+    use every `period` s on average: deception_chain's runs, whose first use alone explodes no clone, so a run holds
+    1 / (1 - clone_explosions) uses, spaced just inside the clone's life. (inf, 0) where the run never ends."""
+    first = 1 - clone_explosions(period, clone)
+    if period <= clone or first <= 1e-9:
+        return math.inf, 0.0
+    uses = 1 / first
+    return uses * period, uses * period - (uses - 1) * DECEPTION_SPACING * clone
+
+
+def deception_broken(period: float, uses: float, clone: float = DECEPTION_CLONE) -> tuple[float, float, float]:
+    """(MISSING13 U271) deception_chain's three (mean bonus, clone explosions, bonus x explosion a use) with another Command
+    of Kelari's breaking the run after `uses` uses. The clone of the last one still explodes at the next use where the uses
+    come within its life (the other Command doesn't remove it)."""
+    if period <= clone:
+        bonus = sequence_bonus(uses)
+        return bonus, 1.0, bonus
+    first = 1 - clone_explosions(period, clone)
+    uses = max(min(uses, 1 / first if first > 1e-9 else math.inf), 1.0)
+    bonus = sequence_bonus(uses)
+    return bonus, 1 - 1 / uses, bonus - 1 / uses
 
 
 # A djinn's own time (MECH104; a possible OVERCOUNT: Kelari's Brutality and Deception, 0.8 s casts each every ~1.58 s on
@@ -31178,8 +31229,10 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
     the build has with {stat set: the bridge's minionSkillHit with it}; `player_dps`: the main skill's DPS a press's
     0.4 s costs (0 for a minion main skill); `chilled`: the share of the fight the boss stands on your Chilled Ground;
     `radius`: the scored boss's hit radius (bosses.hit_radius), for Brutality's blades."""
-    def score(command: DjinnCommand, hits: dict, share: float) -> tuple[float, dict, tuple | None, float]:
-        """(DPS, note, press, the share of the djinn's time it fills) at `share` of the Command's free use rate."""
+    def score(command: DjinnCommand, hits: dict, share: float, run: float | None = None
+              ) -> tuple[float, dict, tuple | None, float]:
+        """(DPS, note, press, the share of the djinn's time it fills) at `share` of the Command's free use rate; `run`:
+        Deception's uses before another Command breaks its run (None: nothing breaks it; MISSING13 U271)."""
         label = f"{command.name} (a djinn Command, added to the boss DPS)*"
         each = sum(number(h.get("AverageDamage")) or number(h.get("AverageHit")) for s, h in hits.items()
                    if s in command.sets)  # (MECH141: a row_sets hit is a row only)
@@ -31203,8 +31256,14 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
             blast = number(hits.get(1, {}).get("AverageDamage")) or number(hits.get(1, {}).get("AverageHit"))
             clone = number(hits.get(2, {}).get("AverageDamage")) or number(hits.get(2, {}).get("AverageHit"))
             period = cooldown / share  # (the djinn's time can space its uses past the clone's life)
-            seq, seq_how = deception_factor(period)
-            booms = clone_explosions(period)
+            if run is None:
+                seq, seq_how = deception_factor(period)
+                booms, both = clone_explosions(period), deception_chain(period)[2]
+            else:  # (MISSING13 U271: pressed among Kelari's other Commands, each breaking the run)
+                seq, booms, both = deception_broken(period, run)
+                seq_how = (f"x{seq:.2f} a use, its bonus starting again after each of Kelari's other Commands, {run:.3g} uses in "
+                           "between (its stored uses together, or the more the slower Command leaves; MEDIUM-LOW: what resets "
+                           "the sequence is UNVERIFIED, R60-10)")
             # (MECH149: the boss still within the clone's area when it explodes, at the next use)
             wait = period if period <= DECEPTION_CLONE else DECEPTION_SPACING * DECEPTION_CLONE
             stay, stay_how = (bosses.still_there(boss, DECEPTION_CLONE_RADIUS, wait) if boss is not None and clone > 0
@@ -31212,7 +31271,7 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
             clone_still = clone
             clone = clone * stay
             # (MECH104: a chain's first use has neither the bonus nor an explosion, so they are weighed together)
-            each = blast + clone * (deception_chain(period)[2] / seq if period > DECEPTION_CLONE else booms)
+            each = blast + clone * (both / seq if period > DECEPTION_CLONE else booms)
             factor = seq
             if period > DECEPTION_CLONE:
                 bunched = sum(1 + min(DECEPTION_PER * n, DECEPTION_CAP) for n in range(DECEPTION_USES)) / DECEPTION_USES
@@ -31225,7 +31284,7 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
                 bunched = sum(1 + min(DECEPTION_PER * n, DECEPTION_CAP) for n in range(DECEPTION_USES)) / DECEPTION_USES
                 rows = (f"; if a short gap or another Command in between breaks the chain (R60-10): "
                         f"{(blast + clone * booms) * bunched / max(period, 0.1):,.1f} DPS")
-            spaced += DECEPTION_RUNS
+            spaced = DECEPTION_WOVEN if run is not None else spaced + DECEPTION_RUNS
             how = (f"its blast {blast:,.0f} + the clone's explosion {clone:,.0f} (PoB's \"Hidden\" set) x {booms:.2f} a use "
                    f"(a use while the last clone lives explodes it: RESEARCH29 R29-3, HIGH)"
                    + (f", x{stay:.3f} the boss still within the clone's {DECEPTION_CLONE_RADIUS:g} m when it explodes "
@@ -31290,27 +31349,95 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
                      "play": (spaced + (f"Command {command.name} each time it is up" if command.pressed else command.name)
                               + f" (every {every:.3g} s): with it +{dps:,.1f} DPS; without it +0.")}, press, busy
 
-    yours: dict[tuple[str, float], float] = {}
-    free = {command.name: score(command, hits, 1.0) for command, hits in rows}
-    shares: dict[str, float] = {}
-    for djinn in {command.djinn for command, _ in rows}:
-        mine = [(c, h) for c, h in rows if c.djinn == djinn and free[c.name][3] > 0]
-        if sum(free[c.name][3] for c, _ in mine) <= 1:
-            continue
-        best = -1.0  # (each order of priority tried: Deception's worth isn't linear in its rate)
-        for order in itertools.permutations(mine):
+    def timed(mine: list, uses=lambda trial: None) -> tuple[float, dict[str, float], float | None]:
+        """(DPS, {Command: the share of its free rate}, Deception's uses a run) of `mine`, one djinn's Commands pressed as they
+        come up in the time he has; `uses`: those shares -> Deception's uses a run (score's `run`)."""
+        orders = itertools.permutations(mine) if sum(free[c.name][3] for c, _ in mine) > 1 else [mine]
+        best = None  # (each order of priority tried: Deception's worth isn't linear in its rate)
+        for order in orders:
             left, trial = 1.0, {}
             for c, _ in order:
                 trial[c.name] = min(1.0, left / free[c.name][3])
                 left = max(0.0, left - trial[c.name] * free[c.name][3])
-            worth = sum(score(c, h, trial[c.name])[0] for c, h in mine)
-            if worth > best:
-                best, chosen = worth, trial
-        shares.update(chosen)
+            run = uses(trial)
+            worth = sum(score(c, h, trial[c.name], run)[0] for c, h in mine)
+            if best is None or worth > best[0]:
+                best = worth, trial, run
+        return best
+
+    def deception_play(mine: list, own: tuple) -> None:
+        """(MISSING13 U271: DECEPTION_RUNS' note) Kelari's Commands `mine` with Deception (`own`) among them: the better of the
+        two plays into shares / broken / why, all three as rows on Deception's note."""
+        name, others = own[0].name, [x for x in mine if x is not own]
+
+        def rate(c: DjinnCommand) -> float:
+            return free[c.name][2][0]
+
+        def between(trial: dict[str, float]) -> float | None:
+            breaks = sum(trial[c.name] * rate(c) / KELARI_STORED.get(c.skill, 1) for c, _ in others if c.name in trial)
+            uses = trial[name] * rate(own[0])
+            return max(float(DECEPTION_USES), uses / breaks) if breaks > 0 and uses > 0 else None
+
+        kept = {name: min(1.0, 1 / free[name][3])}
+        period = 1 / (rate(own[0]) * kept[name])
+        cycle, pause = deception_pause(period)
+        left = pause - free[name][3] / rate(own[0])  # (his time after the run's last use)
+        for c, _ in sorted(others, key=lambda x: -free[x[0].name][0] / free[x[0].name][3]):
+            seconds, every = free[c.name][3] / rate(c), 1 / rate(c)
+            uses = (max(0.0, min(cycle / every, KELARI_STORED.get(c.skill, 1) + pause // every, left / seconds))
+                    if pause > 0 else 0.0)
+            left -= uses * seconds
+            kept[c.name] = uses * every / cycle if uses > 0 else 0.0
+        runs = sum(score(c, h, kept[c.name])[0] for c, h in mine)
+        woven = max((timed([own, *some], between) for n in range(1, len(others) + 1)
+                     for some in itertools.combinations(others, n)), key=lambda x: x[0])
+        both = timed(mine)[0]
+        ends = (f"a run ends every {cycle:.3g} s, {pause:.3g} s before the next" if pause > 0 else
+                f"at a use every {period:.3g} s the run never ends")
+        rows_of[name] = (f"; Kelari's Commands together (MISSING13 U271): Deception's runs kept whole, the others only between "
+                         f"two runs ({ends}): {runs:,.1f} DPS; all as they come up, each of the others breaking the run: "
+                         f"{woven[0]:,.1f} DPS; the better of the two is counted; if another Command does not break the run "
+                         f"(UNVERIFIED, R60-10): {both:,.1f} DPS")
+        if woven[0] > runs:
+            shares.update({c.name: woven[1].get(c.name, 0.0) for c, _ in mine})
+            if woven[2] is not None:
+                broken[name] = woven[2]
+            for c, _ in others:
+                if c.name not in woven[1]:
+                    why[c.name] = "not pressed: it would break Deception's run (R60-10) for less than it adds"
+            return
+        shares.update(kept)
+        for c, _ in others:
+            why[c.name] = (f"pressed only between two runs of Deception ({ends}), {kept[c.name]:.0%} of its own rate: between its "
+                           "uses it may break the run's bonus" if kept[c.name] > 0 else
+                           f"not pressed beside Deception: {ends}, and between its uses this Command may break the run's bonus"
+                           ) + f" (UNVERIFIED, R60-10); as it comes up: {free[c.name][0]:,.1f} DPS (MISSING13 U271)"
+        if pause <= 0:
+            endless.add(name)
+
+    yours: dict[tuple[str, float], float] = {}
+    free = {command.name: score(command, hits, 1.0) for command, hits in rows}
+    shares: dict[str, float] = {}
+    broken: dict[str, float] = {}  # {Deception: its uses a run, broken by the others}
+    why: dict[str, str] = {}  # {another of Kelari's Commands: why it is pressed less}
+    rows_of: dict[str, str] = {}
+    endless: set[str] = set()
+    for djinn in {command.djinn for command, _ in rows}:
+        mine = [(c, h) for c, h in rows if c.djinn == djinn and free[c.name][3] > 0]
+        own = next((x for x in mine if x[0].skill == "ExplosiveTeleportSandDjinn"), None)
+        if own is not None and len(mine) > 1:
+            deception_play(mine, own)
+        elif sum(free[c.name][3] for c, _ in mine) > 1:
+            shares.update(timed(mine)[1])
     total, notes, presses, taken = 0.0, [], {}, 0.0
     for command, hits in rows:
         share = shares.get(command.name, 1.0)
-        dps, note, press, _ = score(command, hits, share) if share < 1 else free[command.name]
+        dps, note, press, _ = (score(command, hits, share, broken.get(command.name))
+                               if share < 1 or command.name in broken else free[command.name])
+        if command.name in rows_of:
+            note["basis"] += rows_of[command.name]
+        if command.name in endless and "play" in note:
+            note["play"] = note["play"].replace(DECEPTION_RUNS, DECEPTION_ENDLESS)
         taken += yours.get((command.name, share if share < 1 else 1.0), 0.0)
         if recent is not None and command.djinn == DJINNS["Ruzhan"] and dps > 0:  # (RAMP13: its Recently bonus)
             head, each_use, recent_how = recent
@@ -31320,7 +31447,9 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
                                                       f"Recently: x{more:.2f} ({recent_how}; row x"
                                                       f"{1 + RUZHAN_RECENT_MORE / 100 * each_use:.2f})")}
             dps *= more
-        if share < 1:
+        if command.name in why:
+            note["basis"] = (note["basis"] + "; " if share > 0 else f"{command.name}: ") + why[command.name]
+        elif share < 1:
             note["basis"] += (f"; {command.djinn.split(',')[0]}'s Commands would fill "
                               f"{sum(free[c.name][3] for c, _ in rows if c.djinn == command.djinn):.0%} of its time, so "
                               f"this one runs at {share:.0%} of its rate (one Command at a time: MEDIUM-LOW, R55-3; "

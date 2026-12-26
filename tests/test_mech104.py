@@ -15,6 +15,14 @@ def brutality(damage=100.0, cooldown=1.58, rate=1.25):
     return BY["Kelari's Brutality"], {2: {"AverageDamage": damage, "Cooldown": cooldown, "CastRate": rate}}
 
 
+def judgment(damage=1000.0, cooldown=2.4, rate=2.5):  # (4 stages at that rate: 1.6 s; your own cast and channel: 2.4 s)
+    return BY["Kelari's Judgment"], {1: {"AverageDamage": damage, "Cooldown": cooldown, "CastRate": rate}}
+
+
+JUDGED = 1 + models.JUDGMENT_PER_STAGE * (models.JUDGMENT_STAGES - 1)
+
+
+# (MISSING13 U271: these two shared the time with Deception, whose run another Command may break: test_u271_kelari_plays.py)
 def test_a_use_takes_the_builds_own_cast_time_and_judgment_its_stages():
     assert models.djinn_use_seconds(*deception(rate=2.0)) == pytest.approx(0.5)
     assert models.djinn_use_seconds(BY["Kelari's Brutality"], {2: {}}) == pytest.approx(0.8)  # (PoB's base castTime)
@@ -24,24 +32,24 @@ def test_a_use_takes_the_builds_own_cast_time_and_judgment_its_stages():
 
 def test_commands_that_fit_the_djinns_time_are_not_cut():
     # at twice the base cast speed the two fill ~51%
-    rows = [deception(rate=2.5), brutality(rate=2.5)]
+    rows = [judgment(rate=10.0), brutality(rate=2.5)]
     dps, _, notes, presses = models.djinn_commands_model(rows, 0.0)
-    assert dps == pytest.approx(1000 * 4 / 1.58 + 100 * models.blades_on_boss(0.3) / 1.58)
+    assert dps == pytest.approx(1000 * JUDGED / 2.4 + 100 * models.blades_on_boss(0.3) / 1.58)
     assert not any("R55-3" in n["basis"] for n in notes)
     assert presses["Kelari's Brutality"][0] == pytest.approx(1 / 1.58)
 
 
 def test_commands_over_the_djinns_time_give_it_to_the_better_one_with_the_other_reading_as_a_row():
-    rows = [brutality(), deception()]  # (0.8 s each every 1.58 s: 101%)
+    rows = [brutality(), judgment()]  # (0.8 s every 1.58 s and 1.6 s every 2.4 s: 117%)
     dps, _, notes, presses = models.djinn_commands_model(rows, 0.0)
-    left = 1 - 0.8 / 1.58  # Deception first, Brutality in what is left
+    left = 1 - 1.6 / 2.4  # Judgment first, Brutality in what is left
     whole = 100 * models.blades_on_boss(0.3) / 1.58
-    assert dps == pytest.approx(1000 * 4 / 1.58 + whole * left / (0.8 / 1.58))
-    assert dps < 1000 * 4 / 1.58 + whole
+    assert dps == pytest.approx(1000 * JUDGED / 2.4 + whole * left / (0.8 / 1.58))
+    assert dps < 1000 * JUDGED / 2.4 + whole
     note = next(n for n in notes if n["label"].startswith("Kelari's Brutality"))
     assert "R55-3" in note["basis"] and f"{whole:,.1f} DPS" in note["basis"]
     assert presses["Kelari's Brutality"][0] < 1 / 1.58  # (the button cap sees the slower use)
-    assert presses["Kelari's Deception"][0] == pytest.approx(1 / 1.58)
+    assert presses["Kelari's Judgment"][0] == pytest.approx(1 / 2.4)
 
 
 def test_each_djinn_has_its_own_time():
